@@ -11,7 +11,7 @@ async function run(){
  const css=fs.readFileSync(path.join(ROOT,'packages/assistant-ui/assistant-workspace.css'),'utf8');
  const report={startedAt:new Date().toISOString(),sourceUI:true,temporaryChromeProfile:true,noDatabase:true,exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[],viewports:[]};
  try{
-  await withBrowser({certificate:fs.readFileSync(path.join(ROOT,'node_modules/webpack-dev-server/ssl/server.pem'))},report,async browser=>{
+  await withBrowser({certificate:require('./test-tls.cjs')()},report,async browser=>{
    const capture=async name=>{const result=await browser.send('Page.captureScreenshot',{format:'png'}),filename=path.join(OUTPUT,name+'.png');fs.writeFileSync(filename,Buffer.from(result.data,'base64'));report.screenshots.push(filename);};
    for(const [width,height,mobile]of [[1600,900,false],[390,844,true],[844,390,true],[667,375,true]]){
     await browser.send('Page.navigate',{url:'about:blank'});await browser.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});

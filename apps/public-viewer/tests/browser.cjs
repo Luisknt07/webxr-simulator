@@ -28,7 +28,7 @@ function probe(origin, route, method = 'GET') {
   });
 }
 async function staticServer(artifact) {
-  const base = fs.realpathSync(artifact), requests = [], pem = fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem')));
+  const base = fs.realpathSync(artifact), requests = [], pem = require('../../../tooling/qa/test-tls.cjs')();
   const mime = {'.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
   const server = https.createServer({key: pem, cert: pem}, (request, response) => {
     const entry = {method: request.method, path: new URL(request.url, 'https://localhost').pathname}; requests.push(entry);

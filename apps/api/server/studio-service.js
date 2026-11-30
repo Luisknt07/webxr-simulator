@@ -1,6 +1,7 @@
 'use strict';
 
-const {randomBytes, randomUUID, createHash, scrypt, timingSafeEqual} = require('node:crypto');
+const {randomBytes, randomUUID, createHash} = require('node:crypto');
+const {encodePassword, verifyPassword} = require('./passwords.cjs');
 const {ApiError, plain, safeTree} = require('./validation');
 const {ProjectAccess} = require('./project-access');
 const {createPracticeService}=require('./practice-service.cjs');
@@ -76,10 +77,6 @@ function pose(value) {
   return result;
 }
 function hash(value) { return createHash('sha256').update(value).digest('hex'); }
-function derive(password, salt) {
-  return new Promise((resolve, reject) => scrypt(password, salt, 64, {N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024},
-    (error, key) => error ? reject(error) : resolve(key)));
-}
 function cookieToken(req) {
   const cookies = (req.headers.cookie || '').split(';');
   const matches = cookies.map(part => part.trim()).filter(part => part.startsWith(COOKIE + '='));
@@ -244,7 +241,8 @@ class StudioService {
     const username = text(data.username, 3, 48).toLowerCase();
     if (!/^[a-z0-9][a-z0-9_.-]{2,47}$/.test(username)) fail(400, 'El nombre de administrador no es válido.');
     if (typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) fail(400, 'Usa una contraseña de entre 12 y 256 caracteres.');
-    const displayName = text(data.displayName || username, 1, 80), salt = randomBytes(32).toString('hex'), passwordHash = (await derive(data.password, salt)).toString('hex'), userId = randomUUID();
+    const displayName = text(data.displayName || username, 1, 80), userId = randomUUID();
+    const {salt, passwordHash} = await encodePassword(data.password);
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get()) fail(409, 'El administrador ya está configurado.', 'owner_already_configured');
@@ -364,8 +362,7 @@ class StudioService {
       if (typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) fail(400, 'Usa una contraseña de entre 12 y 256 caracteres.');
       if (this.db.prepare('SELECT 1 FROM studio_users WHERE username=?').get(username)) fail(409, 'Este usuario ya existe.', 'username_unavailable');
       const displayName = text(data.displayName || username, 1, 80);
-      const salt = randomBytes(32).toString('hex');
-      const passwordHash = (await derive(data.password, salt)).toString('hex');
+      const {salt, passwordHash} = await encodePassword(data.password);
       const userId = randomUUID();
       // Normal accounts create private projects within their quota. Invitation
       // codes can explicitly assign a read-only account instead.
@@ -391,9 +388,12 @@ class StudioService {
       const username = text(data.username, 3, 48).toLowerCase();
       if (typeof data.password !== 'string' || data.password.length > 256) fail(401, 'Usuario o contraseña incorrectos.', 'invalid_credentials');
       const row = this.db.prepare('SELECT * FROM studio_users WHERE username=?').get(username);
-      const candidate = await derive(data.password, row ? row.salt : 'unknown-user-constant-cost');
-      const expected = row ? Buffer.from(row.password_hash, 'hex') : Buffer.alloc(64);
-      if (!row || !timingSafeEqual(candidate, expected)) fail(401, 'Usuario o contraseña incorrectos.', 'invalid_credentials');
+      const {matches, replacement} = await verifyPassword(data.password, row);
+      if (!matches) fail(401, 'Usuario o contraseña incorrectos.', 'invalid_credentials');
+      if (replacement) {
+        this.db.prepare('UPDATE studio_users SET salt=?,password_hash=? WHERE id=? AND salt=? AND password_hash=?')
+          .run(replacement.salt, replacement.passwordHash, row.id, row.salt, row.password_hash);
+      }
       send(200, {user: this._session(req, res, row)});
     } else if (parts.length === 1 && parts[0] === 'logout' && method === 'POST') {
       const user = this.user(req, false);

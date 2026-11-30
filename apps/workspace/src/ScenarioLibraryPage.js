@@ -1,7 +1,7 @@
 import StudioClient from '../studio/StudioClient.js';
 import progressSchema from '../../../modules/logistica-industrial/practices/schema/PracticeProgress.cjs';
 import sessionSchema from '../../../modules/logistica-industrial/practices/schema/PracticeSession.cjs';
-import recipes from '../../../modules/logistica-industrial/practices/configurable/Recipes.cjs';
+import recipes from '../../../modules/logistica-industrial/practices/configurable/RecipeSelection.cjs';
 import routes from '../PlayRoute.cjs';
 
 /** Private DOM/data shell. It never imports a world, renderer, equipment rig or

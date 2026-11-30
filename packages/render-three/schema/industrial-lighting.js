@@ -31,18 +31,46 @@ function profile(config, indoor) {
 
 // A small room proxy supplies stable ceiling reflections to metal. Only this
 // proxy is rendered once into PMREM; it never captures the simulation scene.
-function reflectionRoom(THREE, industrial = false) {
+function reflectionRoom(THREE, config = {}) {
+  const industrial = config === true || config.industrialInterior === true;
   const scene = new THREE.Scene(), geometry = new THREE.BoxBufferGeometry(), materials = [];
   const box = (color, position, scale, inside, power = 1) => {
     const material = new THREE.MeshBasicMaterial({color, side: inside ? THREE.BackSide : THREE.FrontSide});
     material.color.convertSRGBToLinear().multiplyScalar(power); materials.push(material);
     const mesh = new THREE.Mesh(geometry, material); mesh.position.fromArray(position); mesh.scale.fromArray(scale); scene.add(mesh);
   };
-  box(industrial ? '#596369' : '#414743', [0, 2, 0], [20, 12, 24], true);
-  box(industrial ? '#3f4b52' : '#272d29', [0, -3.85, 0], [19.8, .1, 23.8]);
-  for (const x of [-5, 0, 5]) for (const z of [-7, 5]) box(industrial ? '#f3f7fa' : '#fff4e2', [x, 7.6, z], [2.4, .12, 6], false, industrial ? 1.8 : 1.6);
+  const tint = (base, authored, mix) => new THREE.Color(base).lerp(new THREE.Color(authored || base), mix);
+  box(tint(industrial ? '#596369' : '#414743', config.horizonColor, .08), [0, 2, 0], [20, 12, 24], true);
+  box(tint(industrial ? '#3f4b52' : '#272d29', config.groundColor, .12), [0, -3.85, 0], [19.8, .1, 23.8]);
+  const key = tint(industrial ? '#f3f7fa' : '#fff4e2', config.sunColor, .24);
+  const power = Number.isFinite(config.sunIntensity) ? Math.max(.65, Math.min(2.4, 1.65 * config.sunIntensity)) : industrial ? 1.8 : 1.6;
+  for (const x of [-5, 0, 5]) for (const z of [-7, 5]) box(key, [x, 7.6, z], [2.4, .12, 6], false, power);
   box(industrial ? '#a1aeb8' : '#9aa8b0', [-9.8, 3, 0], [.12, 3.2, 17], false, industrial ? 1 : .85);
   return {scene, dispose() {geometry.dispose(); materials.forEach(material => material.dispose());}};
 }
 
-module.exports = {isShell, isIndustrialInterior, profile, reflectionRoom};
+function captureReflections(THREE, renderer, config) {
+  if (!renderer?.capabilities || typeof renderer.getContext !== 'function' || !THREE.PMREMGenerator || renderer.xr?.isPresenting) return null;
+  const target = renderer.getRenderTarget();
+  const viewport = renderer.getViewport(new THREE.Vector4());
+  const scissor = renderer.getScissor(new THREE.Vector4());
+  const scissorTest = renderer.getScissorTest();
+  const enabledXR = renderer.xr?.enabled;
+  const proxy = reflectionRoom(THREE, config);
+  let generator;
+  try {
+    if (renderer.xr) renderer.xr.enabled = false;
+    generator = new THREE.PMREMGenerator(renderer);
+    return generator.fromScene(proxy.scene, .035, .1, 60);
+  } finally {
+    renderer.setRenderTarget(target);
+    renderer.setViewport(viewport);
+    renderer.setScissor(scissor);
+    renderer.setScissorTest(scissorTest);
+    if (renderer.xr) renderer.xr.enabled = enabledXR;
+    if (generator) generator.dispose();
+    proxy.dispose();
+  }
+}
+
+module.exports = {isShell, isIndustrialInterior, profile, reflectionRoom, captureReflections};

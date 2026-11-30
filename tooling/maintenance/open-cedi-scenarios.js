@@ -6,7 +6,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const {spawn} = require('node:child_process'), {X509Certificate, createHash} = require('node:crypto'), WebSocket = require('ws');
 const roomIds = require('../../packages/project-model/shared/studio-document').ROOM_IDS;
 const root = __layout.map(path.resolve(__layout.oldDir("scripts/open-cedi-scenarios.js"), '..')), artifacts = __layout.map(path.join(root, 'data/qa-studio'));
-const pem = fs.readFileSync(__layout.map(path.join(root, 'node_modules/webpack-dev-server/ssl/server.pem')));
+const pem = require('../qa/test-tls.cjs')();
 const fingerprint = createHash('sha256').update(new X509Certificate(pem).publicKey.export({type: 'spki', format: 'der'})).digest('base64');
 const names = ['CEDI · Clasificación y consolidación', 'CEDI · Packing y transferencias'];
 const originalId = 'ce14b39b-5d77-45ea-a85e-1d7e0d76e872';

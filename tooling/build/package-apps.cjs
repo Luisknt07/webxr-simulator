@@ -12,7 +12,7 @@ const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);
 const ASSET_CODE = new Set(['packages/tools/ai/assets/native-texture-ai-worker.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs']);
-const COMPILED = {'public-viewer': ['viewer.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
+const COMPILED = {'public-viewer': ['viewer.js', 'demo-scene.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
 const PRIVATE_SEGMENTS = new Set(['server', 'data', 'tests', 'test', 'node_modules', '.git', '.codex', '.agents']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const posix = value => value.split(path.sep).join('/');
@@ -29,6 +29,10 @@ function safePath(root, name, required = true) {
   const resolved = fs.realpathSync(current); if (!within(root, resolved)) error('unsafe_path', 'Publication input escapes its root: ' + name); return resolved;
 }
 function read(root, name) { const filename = safePath(root, name), stat = fs.statSync(filename); if (!stat.isFile() || stat.size > 512 * 1024 * 1024) error('invalid_input', 'Publication input must be a bounded regular file: ' + name); return fs.readFileSync(filename); }
+function compiledSource(root, application, name) {
+  const staged = 'data/build/compiled/' + application + '/' + name;
+  return safePath(root, staged, false) ? staged : 'artifacts/' + application + '/' + name;
+}
 function allowedAsset(name) {
   const parts = name.split('/'); if (parts.some(part => part.startsWith('.') || PRIVATE_SEGMENTS.has(part.toLowerCase()))) return false;
   if (/\.map(?:\.|$)/i.test(name) || /\.(?:sqlite\d*|db|pem|key|pfx|p12)(?:-|$)/i.test(name)) return false;
@@ -56,7 +60,7 @@ function workspaceCompilation(root) {
     if (!asset.name.endsWith('.js')) continue;
     // Only exact basenames attested by this compiler may expand the JS allowlist.
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}\.js$/.test(asset.name) || asset.name.includes('..') || names.has(asset.name) || !Number.isSafeInteger(asset.size) || asset.size < 0) error('invalid_compiled_asset', 'Webpack assets must be distinct bounded JS basenames.');
-    names.add(asset.name); const source = 'artifacts/workspace/' + asset.name, resolved = safePath(root, source), stat = fs.statSync(resolved);
+    names.add(asset.name); const source = compiledSource(root,'workspace',asset.name), resolved = safePath(root, source), stat = fs.statSync(resolved);
     if (!stat.isFile() || stat.size !== asset.size) error('compiled_size_mismatch', 'A compiled asset differs from its webpack size: ' + asset.name);
     assets.push({path: asset.name, size: asset.size});
   }
@@ -137,8 +141,8 @@ function makePlan(root, application, compilation) {
     if (bytes === undefined) { const filename = safePath(root, source); if (!fs.statSync(filename).isFile()) error('invalid_input', 'Missing publication file: ' + source); }
     files.set(output, {source, bytes});
   };
-  COMPILED[application].forEach(name => add(name, 'artifacts/' + application + '/' + name));
-  if (application === 'workspace' && compilation) compilation.assets.forEach(asset => add(asset.path, 'artifacts/workspace/' + asset.path));
+  COMPILED[application].forEach(name => add(name, compiledSource(root, application, name)));
+  if (application === 'workspace' && compilation) compilation.assets.forEach(asset => add(asset.path, compiledSource(root,application,asset.path)));
   add('index.html', 'apps/' + application + '/index.html');
   let scenes = [];
   if (application === 'public-viewer') {
@@ -196,7 +200,7 @@ function makePlan(root, application, compilation) {
     tutorialAssets(root).forEach(name=>add(name,name));
     ASSET_ROOTS.forEach(folder => walk(root, folder, name => { if (allowedAsset(name)) add(name, name); }, {skipPrivate: true}));
     const moduleMetadata=safePath(root,'data/build/workspace-catalog.json',false);
-    if(fs.existsSync(moduleMetadata)){
+    if(moduleMetadata){
       if(fs.statSync(moduleMetadata).size>8*1024*1024)error('module_assets','The workspace module metadata is too large.');
       const metadata=JSON.parse(fs.readFileSync(moduleMetadata,'utf8')),catalogSource=safePath(root,'data/build/workspace-catalog.mjs');
       if(metadata.format!=='smarttwin.workspace-catalog'||metadata.version!==1||!Array.isArray(metadata.assets)||metadata.assets.length>4096||digest(fs.readFileSync(catalogSource))!==metadata.catalogSha256)error('module_assets','The workspace module catalog does not match its receipt.');
@@ -259,7 +263,8 @@ function verifyExisting(root, application, compilation) {
     if (publication.format !== FORMAT || publication.version !== 1 || publication.application !== application || !Array.isArray(publication.files)) error('unsafe_output', 'Refusing to replace an artifact without a matching ownership manifest.');
     owned = new Set(publication.files.map(item => relative(item.path))); owned.add('publication.json');
   } else owned = new Set(COMPILED[application].flatMap(name => [name, name + '.map']));
-  // A subsequent webpack build may add a new lazy chunk beside an older receipt.
+  // A subsequent webpack build may add a reviewed entry beside an older receipt.
+  COMPILED[application].forEach(name => owned.add(name));
   if (application === 'workspace' && compilation) compilation.assets.forEach(asset => owned.add(asset.path));
   for (const name of existing) if (!owned.has(name)) error('unsafe_output', 'Refusing to delete a file not owned by the build: ' + name);
 }

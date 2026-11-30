@@ -16,6 +16,10 @@ function transform(input) {
   let source = String(input);
   if (!/\bREVISION\s*=\s*['"]112['"]/.test(source)) throw new Error('Three r112 compatibility requires the pinned revision 112 distribution.');
   if (source.includes('__webxrInstancingVariants')) throw new Error('Three r112 compatibility was applied twice.');
+  // Bound the legacy CSS parser before it sees text from an imported model.
+  // The native RGB, hex and HSL formats used by the framework fit in 128 chars.
+  source = replaceOne(source, /(setStyle: function \( style \) \{)/g,
+    '$1\n\n\t\tif ( typeof style !== "string" || style.length > 128 ) return this;\n\t\tstyle = style.trim();', 'bounded CSS colors');
   // WebGL may report null rather than an empty diagnostic string when context
   // loss lands during compilation, before the DOM loss event can pause work.
   // Preserve actual compiler messages while allowing that in-flight frame to

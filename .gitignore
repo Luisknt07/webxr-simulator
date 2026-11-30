@@ -81,3 +81,5 @@ typings/
 
 #bundle.js
 #bundle.js.map
+__pycache__/
+*.pyc

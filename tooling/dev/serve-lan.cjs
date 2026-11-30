@@ -3,6 +3,7 @@
 // changes. The public certificate must be trusted on each participating device.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),https=require('node:https'),http=require('node:http'),net=require('node:net'),{randomBytes}=require('node:crypto');
 const {startLocal}=require('./serve-local.cjs');
+const {createLocalCertificate}=require('./local-certificate.cjs');
 const ROOT=path.resolve(__dirname,'../..');
 function privateIPv4(address){return net.isIP(address)===4&&/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address);}
 function lanAddress(env=process.env,interfaces=os.networkInterfaces()){
@@ -12,8 +13,8 @@ function lanAddress(env=process.env,interfaces=os.networkInterfaces()){
 function certificates(directory,address){
  fs.mkdirSync(directory,{recursive:true,mode:0o700});const forge=require('node-forge'),pki=forge.pki,caPath=path.join(directory,'smarttwin-lan-ca.crt'),caKeyPath=path.join(directory,'ca-key.pem'),keyPath=path.join(directory,'server-key.pem'),certPath=path.join(directory,'server-cert.pem');
  if(!fs.existsSync(caPath)||!fs.existsSync(caKeyPath)){
-  const generated=require('selfsigned').generate([{name:'commonName',value:'SMART-TWIN Private LAN CA'}],{keySize:2048,days:1825,algorithm:'sha256',extensions:[{name:'basicConstraints',cA:true},{name:'keyUsage',keyCertSign:true,cRLSign:true}]});
-  fs.writeFileSync(caKeyPath,generated.private,{mode:0o600});fs.writeFileSync(caPath,generated.cert,{mode:0o644});
+  const generated=createLocalCertificate({name:'SMART-TWIN Private LAN CA',days:1825,authority:true});
+  fs.writeFileSync(caKeyPath,generated.key,{mode:0o600});fs.writeFileSync(caPath,generated.cert,{mode:0o644});
  }
  let renew=true;try{const cert=pki.certificateFromPem(fs.readFileSync(certPath,'utf8'));renew=cert.validity.notAfter<=new Date(Date.now()+86400000)||!cert.getExtension('subjectAltName').altNames.some(n=>n.ip===address);}catch(_){}
  if(renew){const ca=pki.certificateFromPem(fs.readFileSync(caPath,'utf8')),keys=pki.rsa.generateKeyPair(2048),cert=pki.createCertificate();cert.publicKey=keys.publicKey;cert.serialNumber='01'+randomBytes(16).toString('hex');cert.validity.notBefore=new Date(Date.now()-300000);cert.validity.notAfter=new Date(Date.now()+365*86400000);cert.setSubject([{name:'commonName',value:address}]);cert.setIssuer(ca.subject.attributes);cert.setExtensions([{name:'basicConstraints',cA:false},{name:'keyUsage',digitalSignature:true,keyEncipherment:true},{name:'extKeyUsage',serverAuth:true},{name:'subjectAltName',altNames:[{type:7,ip:address},{type:7,ip:'127.0.0.1'},{type:2,value:'localhost'}]}]);cert.sign(pki.privateKeyFromPem(fs.readFileSync(caKeyPath,'utf8')),forge.md.sha256.create());fs.writeFileSync(keyPath,pki.privateKeyToPem(keys.privateKey),{mode:0o600});fs.writeFileSync(certPath,pki.certificateToPem(cert)+fs.readFileSync(caPath,'utf8'),{mode:0o600});}

@@ -9,7 +9,19 @@ async function run(expected){
  try{await withBrowser(fixture,report,async b=>{
   const shot=async name=>{const result=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,(quest?'quest-':'desktop-')+name+'.png');fs.writeFileSync(file,Buffer.from(result.data,'base64'));report.screenshots.push(file);};
   if(quest)await b.send('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 OculusBrowser/40.0 Chrome/136.0 Mobile VR Safari/537.36'});
-  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Demo unavailable.',90000);
+  await b.send('Page.navigate',{url:fixture.origin+'/'});
+  await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');
+  report.welcome=await b.call(()=>({canvases:document.querySelectorAll('canvas').length,scene:!!window.smartTwinViewer,
+   sceneRequests:performance.getEntriesByType('resource').map(entry=>new URL(entry.name).pathname).filter(name=>/\/(?:demo-scene\.js|vr-robot-dispatch\.json)$/.test(name))}));
+  assert.deepEqual(report.welcome,{canvases:0,scene:false,sceneRequests:[]});
+  await b.evaluate('document.querySelector("#explore-demo").click()');
+  await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Demo unavailable.',90000);
+  assert(report.responses.some(row=>row.url===fixture.origin+'/demo-scene.js'&&row.status===200));
+  report.lighting=await b.call(()=>smartTwinViewer.getStats().lighting);
+  assert(report.lighting.reflectionReady && report.lighting.reflectionBuilds===1);
+  assert(report.lighting.shadowMaps<=1 && report.lighting.shadowMapSize<=2048);
+  assert(report.lighting.surfaceDetail.contactBytes<=86*1024);
+  if(!quest)assert(report.lighting.surfaceDetail.contactFootprints>0);
   report.setup=await b.call(quest=>{
    const a=smartTwinViewer,T=a.THREE,c=a.context,d=c.demo,s=d.simulation,dr=d.driving,r=[...s.records.values()].find(row=>row.components.vehicle),v=r.components.vehicle;c.renderer.setAnimationLoop(null);
    if(quest){const session=new EventTarget();session.visibilityState='visible';session.inputSources=[];session.frameRate=72;c.renderer.xr.getSession=()=>session;c.renderer.xr.getCamera=()=>c.camera;c.vrMode=true;}

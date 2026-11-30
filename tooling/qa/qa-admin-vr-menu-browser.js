@@ -8,7 +8,7 @@ const helper = require('./qa-project-workspace-browser');
 const ROOT = __layout.map(path.resolve(__layout.oldDir("scripts/qa-admin-vr-menu-browser.js"), '..')), OUTPUT = __layout.map(path.join(ROOT, 'data/qa-studio')), PREFIX = 'hello-admin-vr-browser-';
 const PASSWORD = 'Disposable-immersive-fixture-2026!';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const pem = () => fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem')));
+const pem = () => require('./test-tls.cjs')();
 function cleanup(directory) { const value = __layout.map(path.resolve(directory)); assert.equal(path.dirname(value), __layout.map(path.resolve(os.tmpdir()))); assert(path.basename(value).startsWith(PREFIX)); fs.rmSync(value, {recursive: true, force: true, maxRetries: 30, retryDelay: 250}); }
 const browserSource = helper.withBrowser.toString().replace(/'workspace-'/g, "'admin-vr-'").replace(/'project-workspace-browser\.json'/g, "'admin-vr-menu-browser.json'");
 const withBrowser = new Function('assert', 'fs', 'path', 'os', 'spawn', 'createHash', 'X509Certificate', 'WebSocket', 'OUTPUT', 'PREFIX', 'pem', 'delay', 'cleanup', 'return (' + browserSource + ');')

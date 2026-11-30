@@ -9,7 +9,7 @@ const ROOT = __layout.map(path.resolve(__layout.oldDir("scripts/qa-project-works
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const digest = data => createHash('sha256').update(data).digest('hex');
 const PASSWORD = 'Disposable-browser-fixture-2026!';
-const pem = () => fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem')));
+const pem = () => require('./test-tls.cjs')();
 function cleanup(directory) {
   const absolute = __layout.map(path.resolve(directory)); assert.equal(path.dirname(absolute), __layout.map(path.resolve(os.tmpdir()))); assert(path.basename(absolute).startsWith(PREFIX));
   fs.rmSync(absolute, {recursive: true, force: true, maxRetries: 15, retryDelay: 250});

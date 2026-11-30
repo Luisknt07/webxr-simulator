@@ -13,7 +13,7 @@ const SCOPED = ['environments', 'entities', 'spawns', 'groups', 'widgets', 'miss
 const option = key => { const index = process.argv.indexOf(key); return index < 0 ? null : process.argv[index + 1]; };
 const clone = value => JSON.parse(JSON.stringify(value)), hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const bytesHash = value => createHash('sha256').update(value).digest('hex'), delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const pem = fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem')));
+const pem = require('../qa/test-tls.cjs')();
 const helper = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/upgrade-cedi-examples.js"), 'open-cedi-scenarios.js')), 'utf8');
 const {differences, restoreRoomPrecision} = new Function('require', '__dirname', helper.slice(0, helper.indexOf('// Executed in Chrome')) + '\nreturn {differences,restoreRoomPrecision};')(require, __dirname);
 function requestRaw(url) { return new Promise((resolve, reject) => https.get({hostname: 'localhost', port: 8080, family: 4, path: url, ca: pem}, response => { const chunks = []; response.on('data', value => chunks.push(value)); response.on('end', () => response.statusCode >= 400 ? reject(new Error('HTTP ' + response.statusCode + ': ' + url)) : resolve(Buffer.concat(chunks))); }).on('error', reject)); }

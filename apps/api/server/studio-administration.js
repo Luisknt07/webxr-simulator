@@ -1,6 +1,7 @@
 'use strict';
 
-const {randomUUID, randomBytes, createHash, scrypt} = require('node:crypto');
+const {randomUUID, randomBytes, createHash} = require('node:crypto');
+const {encodePassword} = require('./passwords.cjs');
 const {ApiError, plain, safeTree} = require('./validation');
 const fail = (status, message, code = 'invalid_request') => { throw new ApiError(status, message, code); };
 const text = (value, max = 120, optional = false) => {
@@ -10,7 +11,6 @@ const text = (value, max = 120, optional = false) => {
 };
 const integer = (value, min, max) => { if (!Number.isSafeInteger(value) || value < min || value > max) fail(400, 'El número está fuera del intervalo permitido.'); return value; };
 const digest = value => createHash('sha256').update(value).digest('hex');
-const derive = (password, salt) => new Promise((resolve, reject) => scrypt(password, salt, 64, {N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024}, (error, key) => error ? reject(error) : resolve(key)));
 
 /** Teaching administration. All data APIs are owner-only; passwords, session
  * tokens and complete invitation codes are excluded from persisted audit data. */
@@ -111,7 +111,8 @@ class StudioAdministration {
       if (!/^[a-z0-9][a-z0-9_.-]{2,47}$/.test(username) || !['creator', 'viewer'].includes(role)) fail(400, 'Selecciona un usuario y un permiso válidos.');
       const groupId = data.groupId ? text(data.groupId, 200) : null;
       if (groupId && !this.db.prepare('SELECT 1 FROM studio_class_groups WHERE id=?').get(groupId)) fail(404, 'El grupo no existe.', 'not_found');
-      const accessCode = randomBytes(15).toString('base64url'), salt = randomBytes(32).toString('hex'), passwordHash = (await derive(accessCode, salt)).toString('hex'), userId = randomUUID();
+      const accessCode = randomBytes(15).toString('base64url'), userId = randomUUID();
+      const {salt, passwordHash} = await encodePassword(accessCode);
       if (req.studioWriteGuard) req.studioWriteGuard();
       this.db.exec('BEGIN IMMEDIATE');
       try {

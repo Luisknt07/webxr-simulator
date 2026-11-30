@@ -138,7 +138,7 @@ async function run() {
   const [fetched, protectedProject] = await Promise.all([request('/api/projects/' + projectId), request('/api/projects/' + ORIGINAL)]), before = fetched.project;
   assert.equal(before.revision, expected, 'The expected revision changed; nothing will be modified.');
   const beforeOriginal = {revision: protectedProject.project.revision, hash: hash(protectedProject.project.document)}, selected = targets(before.document);
-  const pem = fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem'))), fingerprint = createHash('sha256').update(new X509Certificate(pem).publicKey.export({type: 'spki', format: 'der'})).digest('base64');
+  const pem = require('../qa/test-tls.cjs')(), fingerprint = createHash('sha256').update(new X509Certificate(pem).publicKey.export({type: 'spki', format: 'der'})).digest('base64');
   const profile = fs.mkdtempSync(__layout.map(path.join(os.tmpdir(), 'hello-fit-l-'))); let browser, socket;
   try {
     browser = spawn(process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', ['--headless=new', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1600,1000', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, '--ignore-certificate-errors-spki-list=' + fingerprint, 'about:blank'], {windowsHide: true, stdio: 'ignore'});

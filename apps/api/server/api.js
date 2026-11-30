@@ -64,8 +64,8 @@ function verifyWrite(req, binary = false) {
   if (origin) {
     let allowed = false;
     try {
-      const parsed = new URL(origin);
-      allowed = ['http:', 'https:'].includes(parsed.protocol) && parsed.host === req.headers.host;
+      const protocol = req.studioSecure || req.socket?.encrypted ? 'https:' : 'http:';
+      allowed = origin === new URL(protocol + '//' + req.headers.host).origin;
     } catch (_) { /* Invalid Origin is rejected below. */ }
     if (!allowed) throw new ApiError(403, 'La solicitud debe venir del mismo sitio.', 'forbidden');
   }

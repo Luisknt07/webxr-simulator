@@ -1,6 +1,7 @@
 import progressSchema from '../schema/PracticeProgress.cjs';
 import PracticeSetupForm from './PracticeSetupForm.js';
 import operatingData from '../configurable/CediOperatingData.cjs';
+import recipeSelection from '../configurable/RecipeSelection.cjs';
 let nextBrowserId=0;
 const node=(tag,className,text)=>{const element=document.createElement(tag);if(className)element.className=className;if(text!==undefined)element.textContent=String(text);return element;};
 const optionsFor=(select,items)=>items.forEach(item=>{const option=node('option','',item.label);option.value=item.value;select.appendChild(option);});
@@ -31,7 +32,7 @@ export default class PracticeBrowser{
   const searchLabel=node('label','st-practice-search','Buscar práctica');this.search=node('input');this.search.type='search';this.search.maxLength=120;this.search.value=typeof preferred.query==='string'?preferred.query:'';this.search.placeholder='Buscar por nombre, código o tarea';this.search.setAttribute('data-practice-search','');this.search.setAttribute('aria-controls',this.id+'-list');searchLabel.appendChild(this.search);filters.appendChild(searchLabel);
   const metadata=node('div','st-practice-catalogue-meta');this.root.appendChild(metadata);this.count=node('p','st-practice-count','Cargando índice…');this.count.setAttribute('aria-live','polite');metadata.appendChild(this.count);this.status=node('p','st-practice-status');this.status.setAttribute('role','status');metadata.appendChild(this.status);this.list=node('div','st-practice-list');this.list.id=this.id+'-list';this.root.appendChild(this.list);
   this.search.addEventListener('input',()=>this.render());this.domain.addEventListener('change',()=>this.render());this.pageHide=()=>this.closeSetup(false);if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('pagehide',this.pageHide);
-  const loader=options.loadIndex||(()=>import('../configurable/index.cjs')),capLoader=options.loadCapabilities||(()=>import('../configurable/Recipes.cjs'));
+  const loader=options.loadIndex||(()=>import('../configurable/index.cjs')),capLoader=options.loadCapabilities||(()=>recipeSelection);
   this.ready=Promise.resolve().then(()=>Promise.all([loader(),capLoader()])).then(([value,capabilities])=>{if(this.disposed)return false;const data=value&&value.default||value;this.capabilities=capabilities&&capabilities.default||capabilities;this.index=data;this.records=data.entries||[];this.render();return true;}).catch(error=>{if(!this.disposed){this.status.setAttribute('data-state','error');this.status.textContent=failureText(error);}return false;});
  }
  preferenceIdentity(){try{const identity=typeof this.options.identity==='function'?this.options.identity():this.options.identity;return String(identity&&identity.id||identity&&identity.userId||this.options.userId||'anonymous').slice(0,120);}catch(error){return'anonymous';}}
@@ -60,17 +61,28 @@ export default class PracticeBrowser{
   stage.appendChild(node('span','st-practice-thumbnail-caption',typeof descriptor.caption==='string'?descriptor.caption:'Ilustración de referencia'));return stage;
  }
  field(parent,label,control){const wrapper=node('label','st-practice-field',label);wrapper.appendChild(control);parent.appendChild(wrapper);return control;}
- details(record,parent,validation){
+ async details(record,parent,validation){
   if(!this.available()||this.busy)return;this.closeSetup(false);this.openCard=parent;parent.open=false;const dialog=node('dialog','st-practice-setup-dialog');this.setupDialog=dialog;dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby',this.id+'-setup-title');dialog.setAttribute('data-practice-configuration',record.id);const header=node('header','st-practice-setup-dialog-head');dialog.appendChild(header);const title=node('h2','',record.id+' · '+record.title);title.id=this.id+'-setup-title';header.appendChild(title);const closer=node('button','st-practice-setup-close','← Volver al catálogo');closer.type='button';closer.setAttribute('data-practice-setup-close','');closer.setAttribute('aria-label','Cerrar configuración y volver al catálogo');closer.addEventListener('click',()=>{if(!this.busy)this.closeSetup();});header.appendChild(closer);dialog.addEventListener('cancel',event=>{event.preventDefault();if(!this.busy)this.closeSetup();});dialog.addEventListener('close',()=>{if(this.setupDialog===dialog)this.closeSetup();});dialog.addEventListener('click',event=>{if(event.target!==dialog||this.busy)return;const r=dialog.getBoundingClientRect&&dialog.getBoundingClientRect();if(r&&(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom))this.closeSetup();});
-  const body=node('div','st-practice-setup-dialog-body');dialog.appendChild(body);document.body.appendChild(dialog);const initial=Object.assign({},this.settings.get(record.key)||{},{executionMode:this.campaignMode?this.executionMode:'isolated'},/^CEDI-/.test(record.id)?{cediData:this.cediData}:{});
-  let definition=record;if(this.capabilities&&typeof this.capabilities.entry==='function'){try{definition=this.capabilities.entry(record.id);}catch(error){this.status.textContent=failureText(error);}}
-  const setup=new PracticeSetupForm(body,{record:Object.assign({},record,definition),definition,index:this.index,settings:initial,executionModeLocked:true,purpose:this.campaignMode?'play':'author',previewFactory:this.options.previewFactory,
-   plan:settings=>this.capabilities.plan(record.id,settings),capability:(mode,settings)=>{const cap=this.capability(record,mode,settings),currentValidation=this.validation(record);if(currentValidation&&(currentValidation.ready===false||currentValidation.passed===false))return{ready:false,reasons:currentValidation.errors||currentValidation.reasons||["La configuración requiere capacidades pendientes."]};return cap;},
-   access:settings=>this.campaignAccess(record,settings),onChange:settings=>{this.settings.set(record.key,settings);if(/^CEDI-/.test(record.id)&&settings.cediData){const data=operatingData.validate(settings.cediData);if(data.valid){this.cediData=data.value;this.savePreferences();}}},
-   onDocumentation:target=>this.options.onDocumentation&&this.options.onDocumentation(target),
-   onStart:async settings=>{const callback=this.campaignMode?this.options.onStart||this.options.onCreate:this.options.onCreate;if(!this.available()||this.busy||!callback)return;const permission=this.campaignAccess(record,settings);if(!permission.allowed)throw Error(permission.reason);this.busy=true;closer.disabled=true;this.status.setAttribute('data-state','busy');this.status.textContent="Validando los activos del escenario…";try{const value=await callback(record.id,settings);this.closeSetup(false);return value;}finally{this.busy=false;closer.disabled=false;}}
-  });
-  this.activeSetup=setup;if(dialog.showModal)dialog.showModal();else{dialog.setAttribute('open','');dialog.setAttribute('role','dialog');}if(closer.focus)closer.focus();
+  const body=node('div','st-practice-setup-dialog-body');
+  body.appendChild(node('p','st-practice-status','Cargando la configuración de la práctica…'));
+  dialog.appendChild(body);document.body.appendChild(dialog);
+  if(dialog.showModal)dialog.showModal();else{dialog.setAttribute('open','');dialog.setAttribute('role','dialog');}if(closer.focus)closer.focus();
+  try {
+   const recipes=typeof this.capabilities?.plan==='function'?this.capabilities:(await import(/* webpackChunkName: "configurable-practice-recipes" */ '../configurable/Recipes.cjs')).default;
+   if(this.setupDialog!==dialog)return;
+   if(!this.available()){this.closeSetup(false);return;}
+   const initial=Object.assign({},this.settings.get(record.key)||{},{executionMode:this.campaignMode?this.executionMode:'isolated'},/^CEDI-/.test(record.id)?{cediData:this.cediData}:{});
+   const definition=typeof recipes.entry==='function'?recipes.entry(record.id):record;
+   body.textContent='';
+   this.activeSetup=new PracticeSetupForm(body,{record:Object.assign({},record,definition),definition,index:this.index,settings:initial,executionModeLocked:true,purpose:this.campaignMode?'play':'author',previewFactory:this.options.previewFactory,
+    plan:settings=>recipes.plan(record.id,settings),capability:(mode,settings)=>{const cap=this.capability(record,mode,settings),currentValidation=this.validation(record);if(currentValidation&&(currentValidation.ready===false||currentValidation.passed===false))return{ready:false,reasons:currentValidation.errors||currentValidation.reasons||["La configuración requiere capacidades pendientes."]};return cap;},
+    access:settings=>this.campaignAccess(record,settings),onChange:settings=>{this.settings.set(record.key,settings);if(/^CEDI-/.test(record.id)&&settings.cediData){const data=operatingData.validate(settings.cediData);if(data.valid){this.cediData=data.value;this.savePreferences();}}},
+    onDocumentation:target=>this.options.onDocumentation&&this.options.onDocumentation(target),
+    onStart:async settings=>{const callback=this.campaignMode?this.options.onStart||this.options.onCreate:this.options.onCreate;if(!this.available()||this.busy||!callback)return;const permission=this.campaignAccess(record,settings);if(!permission.allowed)throw Error(permission.reason);this.busy=true;closer.disabled=true;this.status.setAttribute('data-state','busy');this.status.textContent="Validando los activos del escenario…";try{const value=await callback(record.id,settings);this.closeSetup(false);return value;}finally{this.busy=false;closer.disabled=false;}}
+   });
+  } catch(error) {
+   if(this.setupDialog===dialog)body.replaceChildren(node('p','st-practice-status',failureText(error)));
+  }
  }
  closeSetup(restoreFocus=true){const dialog=this.setupDialog;if(!dialog)return;this.setupDialog=null;const opener=this.openCard&&this.openCard.children[0];this.openCard=null;if(this.activeSetup)this.activeSetup.dispose();this.activeSetup=null;if(dialog.close&&dialog.open)dialog.close();dialog.remove();if(restoreFocus&&opener&&opener.focus)opener.focus();}
  refresh(){if(!this.disposed)this.render();}

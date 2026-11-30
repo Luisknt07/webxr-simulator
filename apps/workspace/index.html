@@ -222,17 +222,6 @@ body.vr-mode #desktop-reticle {
   <script src="packages/render-three/src/StartupStatus.js"></script>
   <script src="bundle.js" defer></script>
 
-  <script type="text/javascript">
-    function aclick(ev) {
-      ev.stopPropagation();
-    }
-
-    function setHandedness(link, hand) {
-      var currentURL = new URL(window.location);
-      currentURL.searchParams.set('handedness', hand);
-      link.href = currentURL.href;
-    }
-  </script>
 <link rel="stylesheet" href="packages/tools/editor/src/project-content.css">
 </head>
 <body>

@@ -16,7 +16,7 @@ async function run(action) {
     await new Promise((resolve, reject) => webpack({mode: 'development', context: ROOT, entry, devtool: false,
       output: {filename: 'compat.js', path: temporary, hashFunction: 'sha256'}, module: {rules: [config.module.rules[0]]}, resolve: {modules: [__layout.map(path.join(ROOT, 'node_modules'))]}},
     (error, stats) => error ? reject(error) : stats.hasErrors() ? reject(Error(stats.toString({all: false, errors: true}))) : resolve()));
-    const certificate = fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem')));
+    const certificate = require('./test-tls.cjs')();
     server = https.createServer({key: certificate, cert: certificate}, (request, response) => {
       if (request.url === '/compat.js') {response.writeHead(200, {'Content-Type': 'application/javascript'}); fs.createReadStream(__layout.map(path.join(temporary, 'compat.js'))).pipe(response);}
       else if (request.url === '/') {response.writeHead(200, {'Content-Type': 'text/html'}); response.end('<!doctype html><title>Renderer compatibility regression</title><style>body{margin:0;background:#111;color:#eee;font:20px sans-serif}canvas{width:900px;height:600px}pre{margin:20px}</style><script src="compat.js"></script>');}

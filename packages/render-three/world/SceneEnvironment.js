@@ -157,26 +157,14 @@ export default class SceneEnvironment {
   // A single reusable, prefiltered lighting texture supplies the long ceiling
   // reflections that let brushed metal read as metal. It is rendered once,
   // never captures the production scene and has no per-frame cube cameras.
-  createReflections(renderer, industrial = false) {
+  createReflections(renderer, config) {
     this.watchRenderer(renderer);
     if (this.contextLost) return null;
-    if (this.reflections && this.reflectionRenderer === renderer && this.reflectionProfile === industrial) return this.reflections.texture;
-    // r112 predates WebGLRenderer.isWebGLRenderer; inspect its public WebGL
-    // capabilities instead so the real renderer enters this path as well.
-    if (typeof renderer.getContext !== 'function' || !renderer.capabilities || !THREE.PMREMGenerator) return null;
+    if (this.reflections && this.reflectionRenderer === renderer && this.reflectionProfile === config) return this.reflections.texture;
+    if (this.editor.ctx?.vrMode || renderer.xr?.isPresenting) return this.reflections?.texture || null;
     if (this.reflections) {this.reflections.dispose(); this.reflections = null; this.reflectionRenderer = null; this.reflectionProfile = null;}
-    const proxy = industrialLighting.reflectionRoom(THREE, industrial);
-    const previous = {target: renderer.getRenderTarget(), xr: renderer.xr && renderer.xr.enabled,
-      viewport: renderer.getViewport(new THREE.Vector4()), scissor: renderer.getScissor(new THREE.Vector4()), scissorTest: renderer.getScissorTest()};
-    const generator = new THREE.PMREMGenerator(renderer);
-    try {
-      if (renderer.xr) renderer.xr.enabled = false;
-      this.reflections = generator.fromScene(proxy.scene, .035, .1, 60); this.reflectionRenderer = renderer; this.reflectionProfile = industrial; this.stats.reflectionBuilds++;
-    } finally {
-      renderer.setRenderTarget(previous.target); renderer.setViewport(previous.viewport); renderer.setScissor(previous.scissor); renderer.setScissorTest(previous.scissorTest);
-      if (renderer.xr) renderer.xr.enabled = previous.xr;
-      generator.dispose(); proxy.dispose();
-    }
+    this.reflections = industrialLighting.captureReflections(THREE, renderer, config);
+    if (this.reflections) {this.reflectionRenderer = renderer; this.reflectionProfile = config; this.stats.reflectionBuilds++;}
     return this.reflections && this.reflections.texture;
   }
 
@@ -189,7 +177,7 @@ export default class SceneEnvironment {
     this.stats.profile = profile + (xr ? '-xr' : '');
     this.stats.effectiveTier = limits && limits.tier || profile;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = config.exposure === undefined ? 1 : config.exposure;
-    if (!this.original.environment) this.scene.environment = this.createReflections(renderer, !!config.industrialInterior);
+    if (!this.original.environment) this.scene.environment = this.createReflections(renderer, config);
     const sun = this.original.lights.find(entry => entry.object.name === 'sun');
     const enabled = !this.recoveryShadowsDisabled && profile !== 'performance' && config.shadows === true && !!sun && !!renderer.shadowMap;
     if (renderer.shadowMap) { renderer.shadowMap.enabled = enabled; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
@@ -258,8 +246,7 @@ export default class SceneEnvironment {
       mesh.receiveShadow = true;
       // The warehouse's ceiling is above the virtual interior key. Excluding
       // its shell from casting keeps that one bounded key inside the building.
-      let shell = false;
-      for (let node = mesh; node && node !== root; node = node.parent) if ((node.userData || {}).editorIndustrialShell || /\b(?:CEDI|RV)\b.*(?:cubierta|muro|pared|piso|suelo|ventana|franja|cerramiento|luminaria|techo)/i.test(node.name || '')) { shell = true; break; }
+      const shell = industrialLighting.isShell(mesh);
       if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       mesh.getWorldScale(this.shadowScale);

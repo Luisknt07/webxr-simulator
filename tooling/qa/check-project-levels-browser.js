@@ -5,7 +5,7 @@ const __layout = require("../layout.cjs");
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), https = require('node:https');
 const {spawn} = require('node:child_process'), {X509Certificate, createHash} = require('node:crypto'), WebSocket = require('ws');
 const root = __layout.map(path.resolve(__layout.oldDir("scripts/check-project-levels-browser.js"), '..')), artifacts = __layout.map(path.join(root, 'data/qa-studio'));
-const pem = fs.readFileSync(__layout.map(path.join(root, 'node_modules/webpack-dev-server/ssl/server.pem')));
+const pem = require('./test-tls.cjs')();
 const fingerprint = createHash('sha256').update(new X509Certificate(pem).publicKey.export({type: 'spki', format: 'der'})).digest('base64');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function argument(name) { const index = process.argv.indexOf(name); if (index < 0 || !process.argv[index + 1]) throw new Error('Falta ' + name); return process.argv[index + 1]; }

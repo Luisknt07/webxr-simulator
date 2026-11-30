@@ -12,7 +12,7 @@ async function run(){
   const manifest=JSON.parse(fs.readFileSync(path.join(build.output,'publication.json'))),files=new Map();
   for(const file of manifest.files){const bytes=fs.readFileSync(path.join(build.output,file.path));assert.equal(hash(bytes),file.sha256);files.set('/'+file.path,bytes);}
   files.set('/',files.get('/index.html'));
-  const certificate=fs.readFileSync(path.join(ROOT,'node_modules/webpack-dev-server/ssl/server.pem'));
+  const certificate=require('./test-tls.cjs')();
   const server=https.createServer({key:certificate,cert:certificate},(req,res)=>{
     const name=new URL(req.url,'https://localhost').pathname,bytes=files.get(name);
     if(!bytes||!['GET','HEAD'].includes(req.method)){res.writeHead(404);res.end();return;}

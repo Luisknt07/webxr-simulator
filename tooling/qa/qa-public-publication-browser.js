@@ -30,7 +30,7 @@ async function startStaticServer() {
   // Exercise the exact allowlisted Pages artifact, never the larger checkout.
   // Otherwise undeployed files can make a broken publication appear healthy.
   const artifact = prepare(), siteRoot = fs.realpathSync(artifact.output);
-  const requests = [], certificate = fs.readFileSync(__layout.map(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem')));
+  const requests = [], certificate = require('./test-tls.cjs')();
   const mime = {'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.glb':'model/gltf-binary','.gltf':'model/gltf+json','.wasm':'application/wasm','.woff2':'font/woff2'};
   const server = https.createServer({key:certificate,cert:certificate}, (req,res) => {
     const pathname = new URL(req.url, 'https://localhost').pathname, entry = {path:pathname,method:req.method}; requests.push(entry);

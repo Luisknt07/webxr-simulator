@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "07b92cdf489a0bca0bce907438edc04ba2dc7c44",
-  "bundleSha256": "5c5aa86e9b3cd3baae8bafbbd96a52d07286e25b295b546f65bf0ca763b095e9",
+  "revision": "ed1abec289e4267b6db22ade4f0a5ebd2d82dff3",
+  "bundleSha256": "1d5c03d437fb461a600a9403e6fcf9dd7140b6a31fa637377f1923f59f06bc72",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -43,32 +43,36 @@
   ],
   "files": [
     {
-      "path": "13.js",
-      "sha256": "e0bd1116048da78fecb5371f1c9b0c9f1bbb40fef019312f7714fe60be3c8f73"
+      "path": "121.js",
+      "sha256": "69a983a4c10ef56fe72e371fa4159bc905ec4399b4d7c7f49b5068682510cd82"
     },
     {
-      "path": "14.js",
-      "sha256": "42a354b6461a8c3deb0141e0c5f654574bdca76d9dce5b484abdc9f7d3a1fb74"
+      "path": "239.js",
+      "sha256": "d08f12d25bfc1778c2bc8457e7d2f9f838c1db7f37247d70bed9191589381f0a"
     },
     {
-      "path": "15.js",
-      "sha256": "317a41332e00d2d39802d68adfce6f1978cf314f4fb9de98682a951ac76976ce"
+      "path": "410.js",
+      "sha256": "9d095bae9c2aada7a83955ab71bf1dff41b222e3201987c1b0811a1a939948b7"
     },
     {
-      "path": "16.js",
-      "sha256": "4d5c687095dde5687411f3ba3e0221b898ed01bd3c1d346c1d48f4ffebeaee5b"
+      "path": "485.js",
+      "sha256": "99327662568bb6d0d75b580d69a5c924685ecb9146bb11c55e4920073db81b93"
     },
     {
-      "path": "17.js",
-      "sha256": "688a34cd0a16a5c2e4e52b2ed07682aa8f657f7a9e0299f4c65a22313a6f92a0"
+      "path": "574.js",
+      "sha256": "4c213ea1f08216200e069fecb26ab2b354a9422cf8132e2ec63ddb2f4c049935"
     },
     {
-      "path": "18.js",
-      "sha256": "9c4c97d511bf0755adc94471bc776f2ab55b181dc938357d5f62c472794a9eca"
+      "path": "825.js",
+      "sha256": "caf50d51f5ddf4b1550828b2800f201f084a26f9e09b0d53241b9c4248dbb218"
     },
     {
-      "path": "3.js",
-      "sha256": "3da245a4949cce98d37e4f451cb47b63426d08e88084496b7d4fbc4c68cf60e5"
+      "path": "872.js",
+      "sha256": "b23592433ecafe0fce9b5085eca2a4cf7dad93e326e3d008dcce0fc5fffc3c03"
+    },
+    {
+      "path": "955.js",
+      "sha256": "4e97305ed2ce65a3fa5a76134a3d93d9bfdd2e762a5021ebdc3bd5cdc9e4e248"
     },
     {
       "path": "apps/workspace/scenario-library.css",
@@ -88,11 +92,11 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "5c5aa86e9b3cd3baae8bafbbd96a52d07286e25b295b546f65bf0ca763b095e9"
+      "sha256": "1d5c03d437fb461a600a9403e6fcf9dd7140b6a31fa637377f1923f59f06bc72"
     },
     {
       "path": "cad-worker.js",
-      "sha256": "3f0e53f736154c1b25cbe770fd7e09fc12dc84c898abc4e9ed80d6aed4c29d9c"
+      "sha256": "5722f4a14f995e1b950259384d3ca70ba9eaa3029e08719207274769ce6d736e"
     },
     {
       "path": "catalogue.html",
@@ -100,11 +104,15 @@
     },
     {
       "path": "collision-worker.js",
-      "sha256": "15342ff0fa39e77341d2daee8e73b394f53f63d4ba96f5bcd9088d1e31cc5e08"
+      "sha256": "95eb569cbcb3a143ca4f0ea1e0a237ba1901723c66a538b80f6ff6894c2681ec"
+    },
+    {
+      "path": "configurable-practice-recipes.js",
+      "sha256": "88cf2618d9360ac093bdff615240f44028a93daac53a62553b1e9aedd96998a0"
     },
     {
       "path": "configurable-practice-reference.js",
-      "sha256": "dd3a554ddbb758181b1d455525033205d6e1d53dce2c234307c1a7d7381ef94d"
+      "sha256": "08370a8bcae4737950defaadd783262f033645eedd0ddeed74d19551c3190093"
     },
     {
       "path": "editor-tools.json",
@@ -112,31 +120,31 @@
     },
     {
       "path": "index.html",
-      "sha256": "fb216a0908ce7a06e7aa989d0e5e0ccca365f487f7c49ecdeaebac794ea4472c"
+      "sha256": "3a6b4dfd77daf4ea6069bb3735179e79c2c5dc5fec89053155abdbe3b8724d11"
     },
     {
       "path": "logistics-documentation.js",
-      "sha256": "481faa350efb24e0a06616253676b9b9df8e759094b3592ed13ef05ac27e5afb"
+      "sha256": "b586528458e54524787834f83717c0611f98a808a0b7b4c05d55ed4d4cc6eb24"
     },
     {
       "path": "logistics-equipment-workspace.js",
-      "sha256": "1c7136ae14856a9180529063ecab7d3732d0fa538daf3df2b62dc0cb6d8c9fae"
+      "sha256": "ea5213fbf94838b4a6b48c35c09a1a152c6c6d3e2104649b9ff8721b63549038"
     },
     {
       "path": "logistics-practice-browser.js",
-      "sha256": "733f853efbf687a31e118e78efa9cc6b3a8efc53188e911a09f24914b4226d52"
+      "sha256": "2e34a5b6ab6b22871a69ce0c4b6b6e44f69e29ae896c09a217f47fba6df7800d"
     },
     {
       "path": "logistics-practice-index.js",
-      "sha256": "b4fe61172caf32729a53103ca7db870fdcab230e6ae76dc9799680fa8ef37980"
+      "sha256": "03951b2b7922c294d5f884fdf0f0c704e96a86b74f545ac51f794fe3ee161c3c"
     },
     {
       "path": "logistics-practice-scenes.js",
-      "sha256": "ca6f808ba6d35701dd9be5c81f28c998ae1ccd82b5ceacd99da5f0921d8e3f32"
+      "sha256": "9b4601ce4c7781828719a96660bd122918e1d0c000054799a537303e57157188"
     },
     {
       "path": "mesh-optimizer-worker.js",
-      "sha256": "e7c904085c2dce95771ba3b769efe4e111dc429ab4b2707bd1e4c214aac3d2ad"
+      "sha256": "201c709236816e6fddda0cfd29bf20d82ee9d6f54c8e25318573d042b2344241"
     },
     {
       "path": "modules/logistica-industrial/assets/blender/angel.blend",
@@ -3336,11 +3344,11 @@
     },
     {
       "path": "nexus-equipment-reference.js",
-      "sha256": "b834c8ab5bc079cf13d03a33119366f5528237b19288c98c86324fd3d0cb7c37"
+      "sha256": "3c82371b51f534c40673108043ade30bb007ab8d865417947f7035c69c4cd7e1"
     },
     {
       "path": "nexus-practices-reference.js",
-      "sha256": "ba9f452bd6288e8078ece2c230e79be5740dacc5d4a0e1ff845b0057735cbfa0"
+      "sha256": "4feb3c90720dae5483046131a69028fdbad4565133bf58cae023966b0fab98df"
     },
     {
       "path": "packages/assistant-ui/assistant-workspace.css",
@@ -3680,7 +3688,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "cb838ced9b085e2b187eb9c8dc8c82aba003b8e34c00ee688ed6cf480ee00784"
+      "sha256": "42cbc507cf0c35374d37149c418284c72e939c2cb299fbcc9279b26633d44aac"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4020,93 +4028,101 @@
     },
     {
       "path": "receiving-video-guide.js",
-      "sha256": "2d8722af5cf4e2408ec8eb6fc13e965ecd495bdd8f216e0c189b718d5399de68"
+      "sha256": "0d6669556dc4c7a8279663d15b9ac4df6a4f9002b48c6301a48242e3f09e9853"
     },
     {
       "path": "scenario-library.js",
-      "sha256": "5e3cafcf875d795ff6a7f908ac5ec528317395cac9bd63bc3e2ed8273bc99afe"
+      "sha256": "6739f0117c5fefdb850078a232f43ba8221c754784338e60781c832f90ce05f0"
     }
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "2f9cb33612590ca2cef7",
-    "statsSha256": "9a46607bf4dca58b0d13407b4c1956a4160359084f1b1398e61bf3565dff19da",
+    "hash": "f0e1784c04b3723aba87",
+    "statsSha256": "65dedd6006a3c8b0009ca7ea54e6b1a2d4848522f5c3fff0025692e80a57ad2e",
     "assets": [
       {
-        "path": "13.js",
-        "size": 63442
+        "path": "121.js",
+        "size": 3395
       },
       {
-        "path": "14.js",
-        "size": 17354
+        "path": "239.js",
+        "size": 534477
       },
       {
-        "path": "15.js",
-        "size": 2047
+        "path": "410.js",
+        "size": 63322
       },
       {
-        "path": "16.js",
-        "size": 2050
+        "path": "485.js",
+        "size": 2116
       },
       {
-        "path": "17.js",
-        "size": 3390
+        "path": "574.js",
+        "size": 7493
       },
       {
-        "path": "18.js",
-        "size": 3313
+        "path": "825.js",
+        "size": 2112
       },
       {
-        "path": "3.js",
-        "size": 7715
+        "path": "872.js",
+        "size": 3328
+      },
+      {
+        "path": "955.js",
+        "size": 17226
       },
       {
         "path": "bundle.js",
-        "size": 7808323
+        "size": 7500161
+      },
+      {
+        "path": "configurable-practice-recipes.js",
+        "size": 528170
       },
       {
         "path": "configurable-practice-reference.js",
-        "size": 7542
+        "size": 7626
       },
       {
         "path": "logistics-documentation.js",
-        "size": 999578
+        "size": 999653
       },
       {
         "path": "logistics-equipment-workspace.js",
-        "size": 4037
+        "size": 4088
       },
       {
         "path": "logistics-practice-browser.js",
-        "size": 15993
+        "size": 16242
       },
       {
         "path": "logistics-practice-index.js",
-        "size": 6538
+        "size": 6511
       },
       {
         "path": "logistics-practice-scenes.js",
-        "size": 730981
+        "size": 696166
       },
       {
         "path": "nexus-equipment-reference.js",
-        "size": 1298374
+        "size": 1298408
       },
       {
         "path": "nexus-practices-reference.js",
-        "size": 4014891
+        "size": 4014925
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3336221
+        "size": 3805780
       },
       {
         "path": "receiving-video-guide.js",
-        "size": 8831
+        "size": 8681
       },
       {
         "path": "scenario-library.js",
-        "size": 858622
+        "size": 75243
       }
     ]
   }

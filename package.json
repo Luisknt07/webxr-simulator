@@ -7,13 +7,11 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "prestart": "",
     "start": "node apps/api/index.cjs",
     "serve:local": "node tooling/dev/serve-local.cjs",
     "serve:lan": "node tooling/dev/serve-lan.cjs",
-    "prebuild": "",
     "build": "node tooling/build/build.cjs",
-    "watch": "node --openssl-legacy-provider tooling/build/watch.cjs",
+    "watch": "node tooling/build/watch.cjs",
     "test": "npm run test:framework && npm run test:api-production && npm run test:legacy && npm run test:vehicle-assistance && npm run test:warehouse-missions && npm run test:voice && npm run test:sectors",
     "test:browser": "node tooling/qa/workspace-production.cjs",
     "test:graphics": "node tests/legacy/test-adaptive-graphics.js && node tests/legacy/test-runtime-resource-memory.js && node tests/legacy/test-cosmetic-visual-lod.js && node tests/legacy/test-prepared-material-textures.js && node tests/legacy/test-device-controls.js && node tests/legacy/test-editor-graphics-settings.js && node tests/legacy/test-collision-broadphase.js && node tests/legacy/test-conveyor-path-normalization.js && node tests/legacy/test-room-assets-lifecycle.js && node tests/legacy/test-quest-frame-budget.js && node tests/legacy/test-static-architecture-batches.js && node tests/legacy/test-surface-texture-pool.js && node tests/legacy/test-surface-pixel-recipes.js && node tests/legacy/test-three-r112-instancing.js && node tests/legacy/test-runtime-work-budget.js && node tests/legacy/test-decal-work-budget.js && node tests/legacy/test-roller-instance-batches.js && node tests/legacy/test-dynamic-display-resolution.js && node tests/legacy/test-industrial-lighting-profile.js && node tests/legacy/test-industrial-surface-detail.js",
@@ -50,7 +48,7 @@
     "module:manifests": "node tooling/modules/generate-manifests.mjs",
     "admin:init": "node apps/api/admin.cjs",
     "module:discover": "node tooling/modules/discover.mjs",
-    "project:build": "node --openssl-legacy-provider tooling/build/project.mjs",
+    "project:build": "node tooling/build/project.mjs",
     "test:vehicle-assistance": "node tests/legacy/test-vehicle-control-guide.js && node tests/legacy/test-vehicle-driving.js && node tests/legacy/test-vehicle-control-workflow.js && node tests/legacy/test-vehicle-desktop-keyboard.js && node tests/legacy/test-vehicle-fork-camera.js && node tests/legacy/test-vehicle-fork-camera-residency.js && node tests/legacy/test-vehicle-camera-quality.js && node tests/legacy/test-vehicle-holographic-guide.js && node tests/legacy/test-vehicle-docking-coach-ui.js && node tests/legacy/test-vehicle-cab-panel-layout.js && node tests/legacy/test-vehicle-front-visibility.js && node tests/legacy/test-vehicle-compact-controls.js && node tests/legacy/test-vehicle-fine-controls.js && node tests/legacy/test-vehicle-docking-assistance.js && node tests/legacy/test-vehicle-inspection-mode.js && node tests/legacy/test-vehicle-auto-hologram.js && node tests/legacy/test-vehicle-facility-layout.js && node tests/legacy/test-vehicle-route-visibility.js && node tests/legacy/test-vehicle-route-without-hologram.js && node tests/legacy/test-vehicle-advisory-routes.js && node tests/legacy/test-vehicle-external-input.js && node tests/legacy/test-vehicle-remount-cargo.js && node tests/legacy/test-vehicle-aisle-guidance.js && node tests/legacy/test-vehicle-practice-start.js",
     "test:industrial-lighting": "node tests/legacy/test-industrial-lighting-profile.js && node tests/legacy/test-scene-environment.js && node tests/legacy/test-scene-entities.js && node tests/legacy/test-render-quality.js && node tests/legacy/test-industrial-surface-detail.js",
     "test:voice": "node --test packages/voice-assistant/tests/*.test.mjs tests/framework/voice-server.test.mjs && node tests/legacy/test-voice-assistant-ui.js && node tests/legacy/test-voice-context.js && node tooling/qa/voice-assistant.cjs --assets-only",
@@ -98,17 +96,14 @@
     "cannon-es": "0.20.0",
     "ecsy": "0.2.6",
     "meshoptimizer": "1.3.0",
-    "three": "^0.112.0",
-    "three-obj-loader": "^1.1.3",
-    "three-pointerlock": "0.0.2",
-    "troika-3d-text": "^0.16",
-    "webpack-dev-server": "^3.10.1",
-    "webxr-polyfill": "^2.0.1"
+    "three": "0.112.1",
+    "troika-3d-text": "0.16.0",
+    "webxr-polyfill": "2.0.1"
   },
   "devDependencies": {
-    "@babel/core": "^7.6.4",
-    "babel-loader": "^8.0.6",
-    "webpack": "^4.41.0",
-    "webpack-cli": "^3.3.9"
+    "node-forge": "1.4.4",
+    "terser-webpack-plugin": "5.6.1",
+    "webpack": "5.113.0",
+    "ws": "8.23.1"
   }
 }

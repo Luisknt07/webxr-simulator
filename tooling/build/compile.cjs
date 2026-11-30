@@ -9,7 +9,7 @@ webpack(selected).run((error,stats)=>{
  if(error){console.error(error.stack);process.exitCode=1;return;}
  const json=stats.toJson({all:false,hash:true,name:true,assets:true,modules:true,nestedModules:true,errors:true,errorDetails:true,warnings:true,children:true,timings:true});
  const children=json.children||[json];
- if(stats.hasErrors()){fs.writeFileSync(path.join(directory,'failed-compilation.json'),JSON.stringify(json));for(const child of children)for(const problem of child.errors||[])console.error((child.name||'build')+': '+String(problem).split('\n').slice(0,9).join('\n'));process.exitCode=1;return;}
+ if(stats.hasErrors()){fs.writeFileSync(path.join(directory,'failed-compilation.json'),JSON.stringify(json));for(const child of children)for(const problem of child.errors||[])console.error((child.name||'build')+': '+String(problem.message||problem).split('\n').slice(0,9).join('\n'));process.exitCode=1;return;}
  const file=path.join(directory,'webpack-stats.json');let previous={children:[]};try{previous=JSON.parse(fs.readFileSync(file,'utf8'));}catch(_){}
  const names=new Set(children.map(child=>child.name));const merged={errors:[],children:[...(previous.children||[]).filter(child=>!names.has(child.name)),...children]};fs.writeFileSync(file,JSON.stringify(merged));
  for(const child of children)console.log(child.name+': '+child.assets.filter(asset=>asset.name.endsWith('.js')).map(asset=>asset.name+' '+asset.size+' bytes').join(', '));

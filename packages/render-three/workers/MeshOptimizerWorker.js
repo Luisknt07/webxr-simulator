@@ -1,4 +1,4 @@
-import {MeshoptEncoder} from 'meshoptimizer/meshopt_encoder.js';
+import {MeshoptEncoder} from 'meshoptimizer/encoder';
 import {optimizeIndexRanges} from '../src/MeshIndexOptimizer.js';
 
 self.onmessage = async event => {

@@ -148,6 +148,7 @@ Las manos WebXR usan una piel articulada local de 25 juntas por mano. El índice
 - [Organización reutilizable, gestor de módulos y nuevos proyectos](docs/modular-projects.md)
 - [Proyectos independientes con Content, niveles e intercambio de módulos](docs/projects-content-levels.md)
 - [Seguridad y despliegue](docs/framework-security.md)
+- [Auditoría del framework y resultados](docs/framework-audit.md)
 - [Resultados de validación](docs/framework-validation.md)
 - [Auditoría del 30 de octubre de 2026: correcciones, pruebas y pendientes](docs/audit-2026-10-30.md)
 - [Pantalla inicial e instalaciones compactas de RV](docs/vr-facility-home.md)

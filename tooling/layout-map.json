@@ -288,11 +288,8 @@
     "assets/zapporthorn_small.basis": "modules/turismo/assets/zapporthorn_small.basis",
     "assets/zoomicon.png": "modules/turismo/assets/zoomicon.png",
     "bundle.js": "artifacts/workspace/bundle.js",
-    "bundle.js.map": "artifacts/workspace/bundle.js.map",
     "cad-worker.js": "artifacts/workspace/cad-worker.js",
-    "cad-worker.js.map": "artifacts/workspace/cad-worker.js.map",
     "collision-worker.js": "artifacts/workspace/collision-worker.js",
-    "collision-worker.js.map": "artifacts/workspace/collision-worker.js.map",
     "docs/adaptive-graphics.md": "docs/adaptive-graphics.md",
     "docs/admin-vr-interface.md": "docs/admin-vr-interface.md",
     "docs/audit-2026-10-29.md": "docs/audit-2026-10-29.md",
@@ -323,7 +320,6 @@
     "examples/industrial-study-fundamentals.json": "projects/smarttwin/examples/industrial-study-fundamentals.json",
     "index.html": "apps/workspace/index.html",
     "mesh-optimizer-worker.js": "artifacts/workspace/mesh-optimizer-worker.js",
-    "mesh-optimizer-worker.js.map": "artifacts/workspace/mesh-optimizer-worker.js.map",
     "package-lock.json": "package-lock.json",
     "package.json": "package.json",
     "packshaders.py": "tooling/assets/packshaders.py",
@@ -931,7 +927,6 @@
     "src/workers/CADWorker.js": "packages/tools/cad/workers/CADWorker.js",
     "src/workers/CollisionWorker.js": "packages/render-three/workers/CollisionWorker.js",
     "src/workers/MeshOptimizerWorker.js": "packages/render-three/workers/MeshOptimizerWorker.js",
-    "webpack.config.js": "tooling/build/webpack.legacy.cjs",
     "scripts/test-api-production.js": "tests/legacy/test-api-production.js"
   },
   "prefixes": {

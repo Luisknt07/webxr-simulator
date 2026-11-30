@@ -22,7 +22,9 @@ Si el navegador pierde y recupera el contexto WebGL, se reconstruyen los reflejo
 - Tornillería y herrajes estáticos pequeños o lejanos aprobados por la fábrica de equipos. Ahorro y Equilibrado pueden omitir sus dibujos; al acercarse o elegir Alta/Cinemática reaparecen. No se simplifican las siluetas, cargas, sensores, pulsadores, pantallas, rodillos animados ni su representación de colisión.
 - Concreto preparado a 256, 512 o 1024 píxeles, compartido por los pisos generados compatibles. La imagen se carga sólo cuando se necesita y se libera al salir. Los materiales originales o personalizados conservan sus mapas y colores. El relieve, rugosidad y desgaste editable se mantienen.
 
-La textura base de concreto se preparó con IA fuera de la experiencia. Su [procedencia y prompt](../res/materials/README.md) están incluidos. Además, **IA integrada · materiales** permite ejecutar un modelo neuronal local bajo demanda y reutilizar su resultado durante WebXR. La [guía de IA y Quest](native-ai-webxr.md) explica su uso y límites. El ajuste automático de rendimiento sigue siendo un controlador por mediciones, independiente de esa inferencia.
+La textura base de concreto se preparó con IA fuera de la experiencia. **IA integrada · materiales** ejecuta un modelo neuronal local bajo demanda y permite reutilizar su resultado durante WebXR. El ajuste adaptativo puede aplicarse con independencia de esa inferencia. [Procedencia de la textura](../modules/logistica-industrial/assets/recipes/README.md) · [Guía de IA y Quest](native-ai-webxr.md).
+
+La iluminación industrial combina materiales PBR, luz directa y reflejos HDR filtrados a partir de un entorno de iluminación compacto. El piso compatible usa una textura de contacto de 128 × 128 generada con las bases de las máquinas y estanterías fijas. La oclusión atenúa la luz indirecta en el mismo material del piso. Se recalcula al cambiar la distribución y no añade una pasada por fotograma. El visor público limita la sombra direccional a un mapa y adapta el presupuesto al dispositivo.
 
 ## Móvil y realidad virtual
 

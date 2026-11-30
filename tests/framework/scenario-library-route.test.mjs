@@ -53,15 +53,39 @@ test('the real campaign navigation leaves the renderer document; editor drafts a
 test('an explicit scene opens directly, and the real desktop menu opens the independent catalogue instead of a modal over 3D',async()=>{
  const location=new URL('https://private.invalid/play?scene=vr-robot-dispatch'),source=fs.readFileSync(path.join(root,'apps/workspace/studio/StudioExperience.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class StudioExperience','class StudioExperience'),Experience=new Function('window',source+'\nreturn StudioExperience;')({location});
  const opened=[],f={client:{},editor:{initialIdentity:Promise.resolve({user:{id:'alice'}}),document:{studio:{}},ready:Promise.resolve(),editorEnabled:false},ctx:{room:0},identity(){},tools:{refreshLabels(){}},education:{async restoreProgress(){}},applySpawn(){},open:page=>opened.push(page)};
- await Experience.prototype.initialize.call(f);assert.deepEqual(opened,[],'Scene selection must not immediately cover itself with a second catalogue.');
+ Object.setPrototypeOf(f,Experience.prototype);await f.initialize();assert.deepEqual(opened,[],'Scene selection must not immediately cover itself with a second catalogue.');
  let navigated=0;f.practiceCampaign={openCatalogue:()=>++navigated};Experience.prototype.open.call(f,'scenes');assert.equal(navigated,1);assert.deepEqual(opened,[]);
 });
 
 test('a fresh authenticated execution document restores the local settings reference before starting its practice',async()=>{
  const storage=new Map(),options={userId:'alice',storage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)}},book=require('../../modules/logistica-industrial/practices/configurable/CediOperatingData.cjs').defaults();book.products[0].unitMassKg=2;const location=new URL(routes.practiceURL('https://private.invalid','CEDI-01',{cediData:book,executionMode:'isolated',device:'mobile'},options)),source=fs.readFileSync(path.join(root,'apps/workspace/studio/StudioExperience.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class StudioExperience','class StudioExperience'),Experience=new Function('window',source+'\nreturn StudioExperience;')({location}),launches=[],messages=[];
- const f={client:{},editor:{initialIdentity:Promise.resolve({user:{id:'alice'}}),document:{studio:{}},ready:Promise.resolve(),editorEnabled:false},ctx:{room:0},identity(){},tools:{refreshLabels(){}},education:{async restoreProgress(){}},applySpawn(){},open(){throw Error('Catalogue must not cover a selected practice');},message:value=>messages.push(value),practiceCampaign:{navigationSettings:params=>routes.readPracticeSettings(params,options),launch:async(id,settings)=>launches.push({id,settings})}};await Experience.prototype.initialize.call(f);assert.equal(launches.length,1);assert.equal(launches[0].settings.cediData.products[0].unitMassKg,2);assert.equal(launches[0].settings.device,'mobile');assert.equal(launches[0].settings.executionMode,'isolated');assert.deepEqual(messages,[]);
+ const f={client:{},editor:{initialIdentity:Promise.resolve({user:{id:'alice'}}),document:{studio:{}},ready:Promise.resolve(),editorEnabled:false},ctx:{room:0},identity(){},tools:{refreshLabels(){}},education:{async restoreProgress(){}},applySpawn(){},open(){throw Error('Catalogue must not cover a selected practice');},message:value=>messages.push(value),practiceCampaign:{navigationSettings:params=>routes.readPracticeSettings(params,options),launch:async(id,settings)=>launches.push({id,settings})}};Object.setPrototypeOf(f,Experience.prototype);await f.initialize();assert.equal(launches.length,1);assert.equal(launches[0].settings.cediData.products[0].unitMassKg,2);assert.equal(launches[0].settings.device,'mobile');assert.equal(launches[0].settings.executionMode,'isolated');assert.deepEqual(messages,[]);
 });
-test('the catalogue entry dependency closure contains no renderer, world, scene compiler or 3D assets',()=>{
- const visited=new Set(),walk=file=>{if(visited.has(file))return;visited.add(file);const source=fs.readFileSync(file,'utf8');const expression=/(?:\bfrom\s*|\bimport\s*\(\s*(?:\/\*[^]*?\*\/\s*)?|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;let match;while((match=expression.exec(source))){const name=match[1];assert.notEqual(name,'three',file);if(!name.startsWith('.'))continue;const target=path.resolve(path.dirname(file),name);assert(!/\.(glb|gltf|obj|fbx|wasm)$/i.test(target));if(/\.(js|mjs|cjs)$/.test(target))walk(target);}};walk(path.join(root,'apps/workspace/src/scenario-library.js'));const paths=[...visited].map(file=>path.relative(root,file).replaceAll('\\','/'));assert(paths.some(name=>name.endsWith('PracticeBrowser.js')));assert(paths.some(name=>name.endsWith('DocumentationBrowser.js')));assert(paths.every(name=>!/src\/index.js|BrowserHost|PracticeSceneBuilder|SceneEditor|SimulationRuntime|IndustrialPrefabs|render-three/.test(name)),paths.join('\n'));
+test('catalogue browsing loads only data and UI and leaves the native preview behind its explicit lazy entry',()=>{
+ const visited=new Set(),deferred=new Set();
+ function walk(file){
+  if(visited.has(file))return;visited.add(file);
+  const source=fs.readFileSync(file,'utf8'),expression=/(?:\bfrom\s*|\bimport\s*\(\s*(?:\/\*[^]*?\*\/\s*)?|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
+  for(const match of source.matchAll(expression)){
+   const name=match[1];assert.notEqual(name,'three',file);
+   if(!name.startsWith('.'))continue;
+   const target=path.resolve(path.dirname(file),name);
+   if(name==='./PracticeConfigurationScene.js'){
+    assert(file.endsWith('PracticeConfigurationPreview.js')&&match[0].includes('webpackChunkName: "practice-configuration-preview"'));deferred.add('preview');continue;
+   }
+   if(name==='../configurable/Recipes.cjs'){
+    assert(file.endsWith('PracticeBrowser.js')&&match[0].includes('webpackChunkName: "configurable-practice-recipes"'));deferred.add('recipes');continue;
+   }
+   if(target.endsWith(path.join('documentation','PracticeBook.cjs'))){
+    assert(file.endsWith('ScenarioLibraryPage.js')&&match[0].startsWith('import('));deferred.add('documentation');continue;
+   }
+   assert(!/\.(glb|gltf|obj|fbx|wasm)$/i.test(target));
+   assert(!target.endsWith(path.join('data','source.json')),'The full source book belongs to the requested practice, not the catalogue.');
+   if(/\.(js|mjs|cjs)$/.test(target))walk(target);
+  }
+ }
+ walk(path.join(root,'apps/workspace/src/scenario-library.js'));
+ const paths=[...visited].map(file=>path.relative(root,file).replaceAll('\\','/'));
+ assert.deepEqual([...deferred].sort(),['documentation','preview','recipes']);assert(paths.some(name=>name.endsWith('PracticeBrowser.js')));assert(paths.some(name=>name.endsWith('DocumentationBrowser.js')));assert(paths.every(name=>!/src\/index.js|BrowserHost|PracticeSceneBuilder|SceneEditor|SimulationRuntime|IndustrialPrefabs|render-three/.test(name)),paths.join('\n'));
  const html=fs.readFileSync(path.join(root,'apps/workspace/catalogue.html'),'utf8');assert.match(html,/scenario-library.js/);assert.doesNotMatch(html,/bundle.js|StartupStatus|<canvas|\.glb|rel="(?:module)?preload"/i);
 });

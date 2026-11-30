@@ -25,7 +25,7 @@ async function startFixture(password, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX + 'data-')), errors = [];
   const bootstrap = spawnSync(process.execPath, [path.join(ROOT, 'apps/api/admin.cjs'), 'bootstrap', '--data-dir', directory, '--username', 'qa_production_owner', '--display-name', 'QA production owner', '--open-registration'], {cwd: ROOT, input: password, encoding: 'utf8', windowsHide: true});
   if (bootstrap.status !== 0) { cleanup(directory); throw new Error('Local owner bootstrap failed: ' + (bootstrap.stderr || bootstrap.stdout)); }
-  const certificate = fs.readFileSync(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem'));
+  const certificate = require('./test-tls.cjs')();
   let application;
   try {
     application = createApplication({host: '127.0.0.1', tls: options.httpLoopback?undefined:{key: certificate, cert: certificate}, allowInsecureLocal:options.httpLoopback===true, dataDir: directory, voice:options.voice, voiceFetch:options.voiceFetch,roomMedia:options.roomMedia, maintenanceIntervalMs: 0, onError: error => errors.push(error.stack || String(error))});

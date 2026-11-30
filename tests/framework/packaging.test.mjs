@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const {packageApps, FORMAT} = require('../../tooling/build/package-apps.cjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const compiled = {'public-viewer': ['viewer.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
+const compiled = {'public-viewer': ['viewer.js', 'demo-scene.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
 function write(root, filename, bytes = filename) { const output = path.join(root, filename); fs.mkdirSync(path.dirname(output), {recursive: true}); fs.writeFileSync(output, bytes); }
 function walk(directory, prefix = '') { return fs.readdirSync(directory, {withFileTypes: true}).flatMap(entry => entry.isDirectory() ? walk(path.join(directory, entry.name), prefix + entry.name + '/') : [prefix + entry.name]).sort(); }
 function fixture(t) {
@@ -19,6 +19,7 @@ function fixture(t) {
   write(root, 'apps/public-viewer/viewer.css', '.viewer{background:#123}'); write(root, 'apps/public-viewer/welcome.css', '.welcome-screen{background:#eef4f6;color:#183348}'); write(root, 'apps/public-viewer/config.js', 'window.CONFIG={sceneURL:"projects/smarttwin/scenes/vr-robot-dispatch.json"};');
   write(root, 'modules/turismo/assets/smart-twin-cover.jpg', 'approved public cover');
   write(root, 'packages/voice-assistant/voice-assistant.css', '.voice-assistant{}');
+  write(root, 'packages/voice-assistant/assets/jarvis-guide-v1.png', 'Approved synthetic avatar');
   write(root, 'packages/input-devices/input-device.css', '.input-device{}');
   write(root, 'packages/scene-capture/scene-capture.css', '.scene-capture-toolbar{}');
   write(root, 'packages/navigation-ui/experience-header.css', '.st-app-header{}');
@@ -27,6 +28,19 @@ function fixture(t) {
   write(root, 'apps/core-empty/index.html', '<link rel="stylesheet" href="core.css"><script defer src="core-empty.js"></script>'); write(root, 'apps/core-empty/core.css', 'body{margin:0}');
   write(root, 'apps/workspace/index.html', '<base href="/workspace/"><link rel="stylesheet" href="packages/render-three/src/workspace.css"><link rel="icon" href="projects/smarttwin/branding/icon.png"><script src="packages/render-three/src/StartupStatus.js"></script><script src="bundle.js"></script>');
   write(root, 'apps/workspace/catalogue.html', '<base href="/workspace/"><script defer src="scenario-library.js"></script>');
+  const collaboration = 'packages/tools/collaboration/assets/';
+  for (const name of ['dist/livekit-client.umd.js', 'LICENSE', 'provenance.json']) write(root, collaboration + 'livekit/' + name);
+  const humans = collaboration + 'humans/', source = [], files = [];
+  for (const base of ['human-f07', 'human-m04', 'human-f04', 'human-m06']) {
+    const model = base + '.glb';
+    write(root, humans + model, model); source.push({file: model, sha256: sha(model)});
+    for (const part of ['head', 'body']) {
+      const file = base + '-' + part + '-mask.png';
+      write(root, humans + file, file); files.push({file, bytes: Buffer.byteLength(file), sha256: sha(file)});
+    }
+  }
+  for (const name of ['LICENSE.md', 'provenance.json']) write(root, humans + name);
+  write(root, humans + 'customization.json', JSON.stringify({version: 1, source, files}));
   write(root, 'packages/render-three/src/workspace.css', '.world{background:url("../../../modules/turismo/assets/texture.png")}'); write(root, 'modules/logistica-industrial/functions/bandas/runtime/belt.css', '.belt{}'); write(root, 'apps/workspace/studio/studio.css', '.studio{}');
   write(root, 'packages/render-three/src/StartupStatus.js', 'window.startupReady=true;');
   for (const filename of ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm']) write(root, 'packages/render-three/vendor/' + filename);
@@ -50,7 +64,7 @@ test('three artifacts contain exact allowlisted files, SHA receipts and only one
     assert.equal(manifest.bundleSha256, manifest.files.find(file => file.path === compiled[output.application][0]).sha256);
   }
   const publicBuild = outputs.find(output => output.application === 'public-viewer'); assert.deepEqual(publicBuild.manifest.scenes, ['vr-robot-dispatch']);
-  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
+  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
   const catalog = JSON.parse(fs.readFileSync(path.join(publicBuild.directory, 'projects/smarttwin/scenes/catalog.json'))); assert.equal(catalog.scenes.length, 1); assert.equal(catalog.scenes[0].unexpectedSecret, undefined); assert.equal(catalog.privateAdminField, undefined); assert.equal(catalog.maxActive, 1);
   const empty = outputs.find(output => output.application === 'core-empty'); assert.deepEqual(empty.manifest.files.map(file => file.path), ['core-empty.js', 'core.css', 'index.html']); assert.deepEqual(empty.manifest.scenes, []);
   const workspace = outputs.find(output => output.application === 'workspace'); assert.deepEqual(workspace.manifest.scenes, ['private-training', 'vr-robot-dispatch']); const names = workspace.manifest.files.map(file => file.path);

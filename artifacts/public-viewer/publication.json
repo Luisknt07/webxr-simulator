@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "07b92cdf489a0bca0bce907438edc04ba2dc7c44",
-  "bundleSha256": "065582adb24d77ac9f43b5312e7bb5b53076952ff3f4034bac0c981a55622735",
+  "revision": "ed1abec289e4267b6db22ade4f0a5ebd2d82dff3",
+  "bundleSha256": "2d90620b84699506e980e10e1328d2502fe88af37d56f637ffc1292b8ee232fa",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -17,8 +17,12 @@
       "sha256": "3b3030941686baf54ec87537701806eac2df5803522ab292ac5ff9b76837d796"
     },
     {
+      "path": "demo-scene.js",
+      "sha256": "ac41e7bed8c5c6d73783d1cfc7da79f82448888ee75b466deea6fcea3430c2f9"
+    },
+    {
       "path": "index.html",
-      "sha256": "53e12b07260bc8559818191ad79b97d4fb3b1a5066ebe7299d83125894808e17"
+      "sha256": "d3c5208833b0eda4f79c66bef04dce8ce4a48e5ae0c91229d658ef6b2cdca875"
     },
     {
       "path": "modules/logistica-industrial/assets/robot-pilot/LICENSE.txt",
@@ -134,7 +138,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "065582adb24d77ac9f43b5312e7bb5b53076952ff3f4034bac0c981a55622735"
+      "sha256": "2d90620b84699506e980e10e1328d2502fe88af37d56f637ffc1292b8ee232fa"
     },
     {
       "path": "welcome.css",

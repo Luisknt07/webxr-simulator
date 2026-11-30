@@ -3,8 +3,6 @@ import industrialLighting from '../../packages/render-three/schema/industrial-li
 import industrialSurfaces from '../../packages/render-three/schema/industrial-surfaces.js';
 
 const bound = (value, fallback, low, high) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
-const SHELL = /\b(?:CEDI|RV)\b.*(?:cubierta|muro|pared|piso|suelo|ventana|franja|cerramiento|luminaria|techo)/i;
-const shell = object => {for (let node = object; node; node = node.parent) if ((node.userData || {}).editorIndustrialShell || SHELL.test(node.name || '')) return true; return false;};
 
 /** Interior illumination for the bounded public lesson. The authoring adapter
  * is intentionally absent: use only the validated surface/light data already
@@ -38,21 +36,13 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     reflections.dispose(); reflections = null; stats.reflectionReady = !!previous.environment;
   };
   const syncReflections = () => {
-    if (lost || previous.environment || reflections || reflectionAttempted || !renderer || !renderer.capabilities || !renderer.getContext || !THREE.PMREMGenerator) return;
+    if (lost || previous.environment || reflections || reflectionAttempted) return;
     reflectionAttempted = true;
-    const proxy = industrialLighting.reflectionRoom(THREE, !!config.industrialInterior), generator = new THREE.PMREMGenerator(renderer);
-    const saved = {target: renderer.getRenderTarget(), xr: renderer.xr && renderer.xr.enabled,
-      viewport: renderer.getViewport(new THREE.Vector4()), scissor: renderer.getScissor(new THREE.Vector4()), scissorTest: renderer.getScissorTest()};
-    try {
-      if (renderer.xr) renderer.xr.enabled = false;
-      reflections = generator.fromScene(proxy.scene, .035, .1, 60); scene.environment = reflections.texture;
-      if (ctx.performanceRenderTargets) ctx.performanceRenderTargets.add(reflections.texture);
-      stats.reflectionBuilds++; stats.reflectionReady = true;
-    } finally {
-      renderer.setRenderTarget(saved.target); renderer.setViewport(saved.viewport); renderer.setScissor(saved.scissor); renderer.setScissorTest(saved.scissorTest);
-      if (renderer.xr) renderer.xr.enabled = saved.xr;
-      generator.dispose(); proxy.dispose();
-    }
+    reflections = industrialLighting.captureReflections(THREE, renderer, config);
+    if (!reflections) return;
+    scene.environment = reflections.texture;
+    if (ctx.performanceRenderTargets) ctx.performanceRenderTargets.add(reflections.texture);
+    stats.reflectionBuilds++; stats.reflectionReady = true;
   };
   lights.forEach(object => {object.userData.editorRuntimeHelper = true; scene.add(object);});
   documentModel.additions.forEach(entry => {
@@ -64,7 +54,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
       // Roof/wall self-shadows made the previous compact room appear to have
       // overlapping triangular textures. The key represents light inside the
       // building; its shell receives shadows but must not block that key.
-      node.castShadow = !!descriptor.prefab && !shell(node) && !node.userData.editorRuntimeHelper;
+      node.castShadow = !!descriptor.prefab && !industrialLighting.isShell(node) && !node.userData.editorRuntimeHelper;
       if (!primitive) return;
       (Array.isArray(node.material) ? node.material : [node.material]).filter(Boolean).forEach(material => {
         if (!material.color || material.userData.studioColorSpace === 'linear') return;
@@ -98,10 +88,11 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     // not launch its offscreen GPU passes in an immersive recovery frame.
     if(!xr)syncReflections();
     surfaceDetail.sync(documentModel, documentModel.roomId, !!config.industrialInterior&&!headset, 0);
-    const shadowEnabled=config.shadows!==false&&!headset&&(!xr||current&&current.tier!=='economy');
+    const shadowEnabled=config.shadows!==false&&config.renderQuality!=='performance'&&!headset&&(!xr||current&&current.tier!=='economy');
     if(sun.castShadow!==shadowEnabled){sun.castShadow=shadowEnabled;if(!shadowEnabled)releaseShadow();}
     if(renderer&&renderer.shadowMap)renderer.shadowMap.enabled=shadowEnabled;
-    const limit = current && current[xr ? 'xrShadowMapSize' : 'shadowMapSize'], size = Math.min(1024, Number.isFinite(limit) && limit > 0 ? limit : 1024);
+    const limit = current && current[xr ? 'xrShadowMapSize' : 'shadowMapSize'];
+    const size = Math.min(xr ? 1024 : 2048, Number.isFinite(limit) && limit > 0 ? limit : 1024);
     if (sun.shadow.mapSize.x !== size) {releaseShadow(); sun.shadow.mapSize.set(size, size);}
     const lightLimit = current && Number.isFinite(current.pointLights) ? Math.max(0, current.pointLights) : 4;
     points.forEach((light, index) => {light.visible = index < (headset?Math.min(2,lightLimit):lightLimit);}); stats.pointLights = points.filter(light => light.visible).length; stats.shadowMapSize = sun.castShadow ? size : 0;stats.shadowMaps=sun.castShadow?1:0;
