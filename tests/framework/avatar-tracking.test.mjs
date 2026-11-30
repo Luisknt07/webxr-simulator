@@ -6,14 +6,15 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),T=require('three');
 const {capturePresence,captureXRBody,validPresence,HAND_JOINTS,BODY_JOINTS,XRHandMesh,PresenceAvatar,LocalDriverAvatar}=require('../support/load-room-presence.cjs');
 
-function rimClearance(rig, wheel) {
+function rimClearance(rig, wheel, part='legs', vertexFilter) {
  const inverse=new T.Matrix4().getInverse(wheel.object.matrixWorld),bind=new T.Vector4(),joint=new T.Vector4(),sum=new T.Vector4(),boneMatrix=new T.Matrix4();
  let gap=Infinity;
- for(const mesh of rig.parts.get('legs')){
+ for(const mesh of rig.parts.get(part)){
   if(!mesh.isSkinnedMesh)continue;
   mesh.skeleton.update();
   const attrs=mesh.geometry.attributes,transform=inverse.clone().multiply(mesh.matrixWorld).multiply(mesh.bindMatrixInverse);
   for(let i=0;i<attrs.position.count;i++){
+   if(vertexFilter&&!vertexFilter(mesh,i))continue;
    bind.set(attrs.position.getX(i),attrs.position.getY(i),attrs.position.getZ(i),1).applyMatrix4(mesh.bindMatrix);
    sum.set(0,0,0,0);
    for(const accessor of ['getX','getY','getZ','getW']){
@@ -22,7 +23,7 @@ function rimClearance(rig, wheel) {
     sum.add(joint.copy(bind).applyMatrix4(boneMatrix).multiplyScalar(weight));
    }
    sum.applyMatrix4(transform);
-   gap=Math.min(gap,Math.hypot(Math.hypot(sum.x,sum.y)-wheel.radius,sum.z)-.017);
+   gap=Math.min(gap,Math.hypot(Math.hypot(sum.x,sum.y)-wheel.radius,sum.z)-wheel.tubeRadius);
   }
  }
  return gap;
@@ -99,11 +100,27 @@ test('desktop cab animation keeps every avatar seated through both steering lock
       assert(wristWorld.distanceTo(new T.Vector3().fromArray(cab[side+'Grip']))<.001);
       const wristOnWheel=wheel.object.worldToLocal(wristWorld);
       assert(Math.abs(Math.hypot(wristOnWheel.x,wristOnWheel.y)-wheel.radius-.063)<.001);
-      assert(Math.abs(wristOnWheel.z-.060)<.001);
+      assert(Math.abs(wristOnWheel.z-.053)<.001);
       const fingerPoint=joint=>wheel.object.worldToLocal(bone(prefix+joint).getWorldPosition(new T.Vector3()));
       const knuckle=fingerPoint('Finger2'),tip=fingerPoint('Finger22');
       assert(knuckle.z>.01&&tip.z<-.012&&Math.abs(Math.hypot(tip.x,tip.y)-wheel.radius)<.04,
        base+' '+side+' fingers must wrap the real rim');
+      const thumb=bone(prefix+'Finger02').getWorldPosition(new T.Vector3());
+      assert(thumb.distanceTo(new T.Vector3().fromArray(cab.wheelGrips.thumbContacts[side]))<.004,
+       base+' '+side+' thumb must rest against the rim as the operator turns');
+      if(sample===0||sample===24||sample===72){
+       const thumbSurface=rimClearance(rig,wheel,side+'Hand',(mesh,index)=>{
+        const {skinIndex,skinWeight}=mesh.geometry.attributes;
+        let influence=0;
+        for(const accessor of ['getX','getY','getZ','getW']){
+         const joint=mesh.skeleton.bones[skinIndex[accessor](index)];
+         if((joint.userData.name||joint.name).startsWith('Bip01 '+prefix+'Finger0'))influence+=skinWeight[accessor](index);
+        }
+        return influence>.7;
+       });
+       assert(thumbSurface>-.003&&thumbSurface<.004,base+' '+side+' thumb skin must meet the rim surface');
+       assert(rimClearance(rig,wheel,side+'Hand')>-.003,base+' '+side+' hand must clear the solid ring');
+      }
       const rotation=lower.getWorldQuaternion(new T.Quaternion());
       if(previous[side])assert(rotation.angleTo(previous[side])<.09,base+' '+side+' forearm must turn continuously');
       previous[side]=rotation;
@@ -137,6 +154,28 @@ test('desktop operator reaches the lift lever and brake progressively in the mov
    });
    if(frame===25)displayed.forEach((point,i)=>assert(point.distanceTo(targetContacts[i])<.001));
   }
+ }finally{local.dispose();f.driving.dispose();}
+});
+test('looking down from the seat leaves the visible torso attached to its neutral neckline',async()=>{
+ const f=require('../legacy/test-vehicle-driving.js').setup(false);
+ assert(f.driving.mount(f.record.id));
+ const local=new LocalDriverAvatar(f.ctx),user={id:'neckline',avatar:{base:'human-f04'}};
+ try{
+  local.update(user,0);await local.rig.ready;
+  local.update(user,100);
+  const rig=local.rig,head=rig.bones.get('Bip01 Head');
+  const neutral=head.getWorldQuaternion(new T.Quaternion());
+  for(const [pitch,yaw] of [[-.62,0],[-.95,.24],[-1.24,-.32]]){
+   f.ctx.camera.rotation.set(pitch,yaw,0,'YXZ');
+   local.update(user,200+Math.abs(pitch)*100);
+   assert(head.getWorldQuaternion(new T.Quaternion()).angleTo(neutral)<1e-5,
+    'Camera pitch must not pull the head-weighted neckline through the near plane');
+   assert(rig.parts.get('head').every(mesh=>!mesh.visible));
+   assert(rig.parts.get('torso').every(mesh=>mesh.visible));
+  }
+  rig.update({...rig.last,firstPerson:false});
+  assert(head.getWorldQuaternion(new T.Quaternion()).angleTo(neutral)>.5);
+  assert(rig.parts.get('head').every(mesh=>mesh.visible));
  }finally{local.dispose();f.driving.dispose();}
 });
 test('a seated local XR sleeve joins the measured wrists on consecutive frames and releases lost tracking',async()=>{

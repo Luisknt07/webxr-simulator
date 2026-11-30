@@ -50,7 +50,27 @@ export function createAvatarRig(config={}){
    const axis=child.position.clone().sub(current.position).cross(normal).normalize().applyQuaternion(current.quaternion.clone().inverse());
    joints.push({bone:bone(prefix+name),axis,angle});
   }
-  wheelHands[side]={offset:inverseFrame.multiply(wrist.quaternion),joints};
+  wheelHands[side]={offset:inverseFrame.multiply(wrist.quaternion),joints,thumb:['Finger0','Finger01','Finger02'].map(name=>bone(prefix+name))};
+ }
+ function opposeThumb(hand,wrist,orientation,contact,weight){
+  const [base,joint,tip]=hand.thumb;
+  if(!contact||!base||!joint||!tip)return;
+  const start=relative(base.getWorldPosition(new THREE.Vector3()));
+  const end=relative(tip.getWorldPosition(new THREE.Vector3())).lerp(relative(vector(contact)),weight);
+  const direction=end.clone().sub(start),reach=direction.length();
+  if(reach<1e-5)return;
+  direction.divideScalar(reach);
+  const first=rig.rest.get(base).position.distanceTo(rig.rest.get(joint).position)*rig.renderScale;
+  const second=rig.rest.get(joint).position.distanceTo(rig.rest.get(tip).position)*rig.renderScale;
+  const length=THREE.Math.clamp(reach,Math.abs(first-second)+.001,first+second-.001);
+  const bend=relative(joint.getWorldPosition(new THREE.Vector3())).sub(start);
+  bend.addScaledVector(direction,-bend.dot(direction)).normalize();
+  const along=(first*first-second*second+length*length)/(2*length);
+  const middle=start.clone().addScaledVector(direction,along).addScaledVector(bend,Math.sqrt(Math.max(0,first*first-along*along)));
+  const thumbEnd=start.clone().addScaledVector(direction,length);
+  const handRotation=orientation.clone().multiply(rig.rest.get(wrist).quaternion.clone().inverse());
+  aim(base,joint,start,middle,handRotation);
+  aim(joint,tip,middle,thumbEnd,handRotation);
  }
  function gripWheel(side,forearm,wrist,from,to,grips){
   const hand=wheelHands[side],rotation=grips?.[side],weight=side==='right'?grips?.rightWeight??1:1;
@@ -72,6 +92,7 @@ export function createAvatarRig(config={}){
    joint.bone.quaternion.multiply(turn.setFromAxisAngle(joint.axis,joint.angle*weight));
    modified.add(joint.bone);
   }
+  opposeThumb(hand,wrist,resolved,grips.thumbContacts?.[side],weight);
  }
  function reset(){for(const b of modified){const r=rig.rest.get(b);b.position.copy(r.localPosition);b.quaternion.copy(r.localQuaternion);b.scale.copy(r.localScale);}modified.clear();rig.model.position.set(0,0,0);rig.model.quaternion.set(0,0,0,1);root.updateWorldMatrix(true,true);root.getWorldPosition(origin);}
  rig.profile=config;
@@ -107,7 +128,10 @@ export function createAvatarRig(config={}){
    for(const name of ['Pelvis','Spine','Spine1','Spine2']){const b=bone(name),rest=rig.rest.get(b),a=(rest.position.y-rig.rest.get(bone('Pelvis')).position.y)/Math.max(.01,rig.rest.get(bone('Spine2')).position.y-rig.rest.get(bone('Pelvis')).position.y),p=hips.clone().lerp(chest,Math.max(0,Math.min(1,a)));setWorld(b,p,bodyRotation.clone().multiply(rest.quaternion));}
   }
   const h=bone('Head'),headRest=rig.rest.get(h);
-  setWorld(h,cab?posedRest(h):state.mode==='vr'?headRest.position.clone().applyQuaternion(q):null,q.clone().multiply(headRest.quaternion));head.quaternion.copy(q);torso.quaternion.copy(bodyRotation);
+  // The torso retains skin weights from the neck/head seam. Keep that seam
+  // in its seated pose when the driver looks through the first-person camera.
+  if(!cab||!state.firstPerson)setWorld(h,cab?posedRest(h):state.mode==='vr'?headRest.position.clone().applyQuaternion(q):null,q.clone().multiply(headRest.quaternion));
+  head.quaternion.copy(q);torso.quaternion.copy(bodyRotation);
   const vr=state.mode==='vr';head.visible=!state.firstPerson;head.scale.setScalar(rig.renderScale);show('head',!state.firstPerson);show('torso',!!cab||mode!=='tracked');let legs=!vr;
   if(vr&&mode==='complete'&&hips){legs=true;for(const s of ['left','right'])if(!joint(s+'-upper-leg')||!joint(s+'-lower-leg')||!joint(s+'-foot-ankle'))legs=false;}
   show('legs',mode==='complete'&&legs);

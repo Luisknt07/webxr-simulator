@@ -93,13 +93,14 @@ function cab(b,rig,c,parent,standing=false) {
   const columnBottom=new THREE.Vector3(0,1.12,wheelCenter[2]).addScaledVector(normal,-(1.12-.455)/normal.y);
   const column=structural(b.rod('Columna de dirección conectada',columnBottom.toArray(),wheelCenter,.035,'accent',cabin));rig.steeringColumn=column;join(cabFloor,column);
   const wheel=group(cabin,'Volante · pivote',wheelCenter);wheel.rotation.x=wheelAngle;
-  const ring=d.torus('Aro real de volante',.17,.017,'rubber',wheel,[0,0,0]);ring.userData.vehiclePreserve=true;
+  const rimRadius=.17,rimTubeRadius=.017;
+  const ring=d.torus('Aro real de volante',rimRadius,rimTubeRadius,'rubber',wheel,[0,0,0]);ring.userData.vehiclePreserve=true;
   const hub=b.cylinder('Centro de volante',.049,.055,'accent',wheel,[0,0,0],16);hub.rotation.x=Math.PI/2;
   structural(hub);rig.steeringHub=hub;join(column,hub);
   for(let index=0;index<3;index++){const angle=Math.PI/2+index*Math.PI*2/3;const spoke=b.rod('Radio de volante',[0,0,0],[Math.cos(angle)*.153,Math.sin(angle)*.153,0],.009,'steel',wheel);spoke.userData.vehiclePreserve=true;}
   // The rim normal faces the operator: positive local-Z rotation is visibly
   // counter-clockwise/left. Logical steering is positive to the driver's right.
-  const grip=group(wheel,'Agarre del aro',[0,.17,0]);rig.controls.wheel={id:'steering',object:wheel,pivot:wheel,grip,axis:[0,0,1],inputSign:-1,pivotLocal:[0,0,0],radius:.17,maxAngle:1.25,restQuaternion:wheel.quaternion.clone()};rig.controls.steering=rig.controls.wheel;rig.steeringWheel=wheel;
+  const grip=group(wheel,'Agarre del aro',[0,rimRadius,0]);rig.controls.wheel={id:'steering',object:wheel,pivot:wheel,grip,axis:[0,0,1],inputSign:-1,pivotLocal:[0,0,0],radius:rimRadius,tubeRadius:rimTubeRadius,maxAngle:1.25,restQuaternion:wheel.quaternion.clone()};rig.controls.steering=rig.controls.wheel;rig.steeringWheel=wheel;
   const features=vehicles.supports(c),leverIds=['lift','tilt','reach','sideShift','turret'].filter(id=>features[id]);
   // Generic photo-guided hydraulic bank, in metres, not an OEM replica. The
   // operator faces +Z (right=-X). Front pivots and rearward bent handles put

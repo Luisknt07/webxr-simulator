@@ -22,15 +22,18 @@ export function captureOperatorPose(rig,activeControls=[],{exact=false}={}) {
     const angle=neutral+.30*Math.sin(turn)-turn;
     const radial=new THREE.Vector3(Math.cos(angle),Math.sin(angle),0);
     const wristRadius=radius+.063;
-    const position=point(wheel.object,radial.x*wristRadius,radial.y*wristRadius,.060);
+    const position=point(wheel.object,radial.x*wristRadius,radial.y*wristRadius,.053);
     if(!exact)return {position};
     // The wrist is just outside the rim. Orient the palm across the tube,
     // with the thumb towards the upper arc and the fingers wrapping it.
-    const direction=radial.clone().multiplyScalar(-.043).setZ(-.019).normalize();
+    const direction=radial.clone().multiplyScalar(-.043).setZ(-.015).normalize();
     const thumb=new THREE.Vector3(sign*radial.y,-sign*radial.x,0);
     const frame=new THREE.Matrix4().makeBasis(direction,thumb,new THREE.Vector3().crossVectors(direction,thumb));
     const rotation=wheel.object.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromRotationMatrix(frame));
-    return {position,rotation:rotation.toArray()};
+    const thumbAngle=angle-sign*.30,thumbRadius=radius+.002;
+    // Place the distal joint behind the pad so the skinned thumb meets the rim.
+    const thumbContact=point(wheel.object,Math.cos(thumbAngle)*thumbRadius,Math.sin(thumbAngle)*thumbRadius,(wheel.tubeRadius||.017)+.020);
+    return {position,rotation:rotation.toArray(),thumbContact:thumbContact.toArray()};
   };
   const lever=activeControls.find(control=>control.kind==='lever'&&(control.owner||Math.abs(control.object.userData.cabDisplayValue||0)>.04));
   const grip=lever?.descriptor.grip;
@@ -49,6 +52,9 @@ export function captureOperatorPose(rig,activeControls=[],{exact=false}={}) {
     leftGrip:packet(leftHand.position.toArray()),
     rightGrip:packet((grip?point(grip,0,.013,-.032):rightHand.position).toArray())
   };
-  if(exact&&leftHand.rotation)cab.wheelGrips={left:leftHand.rotation,right:rightHand.rotation,rightWrist:rightHand.position.toArray()};
+  if(exact&&leftHand.rotation)cab.wheelGrips={
+    left:leftHand.rotation,right:rightHand.rotation,rightWrist:rightHand.position.toArray(),
+    thumbContacts:{left:leftHand.thumbContact,right:rightHand.thumbContact}
+  };
   return {position,quaternion,cab};
 }
