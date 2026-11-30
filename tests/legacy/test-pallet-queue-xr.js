@@ -1,5 +1,5 @@
 const __layout = require("../../tooling/layout.cjs");
-// The existing production interaction contract uses WebXR trigger/select.
+// Panels use trigger/select; cargo uses nearby tracked grip and squeeze.
 // Reuse the actual controller bridge, RayControl, collisions and simulation;
 // only hardware/canvas boundaries are adapted, without synthetic grab commands.
 'use strict';
@@ -9,7 +9,7 @@ const path = require('node:path');
 const THREE = require('three');
 const text = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-pallet-queue-xr.js"), 'test-industrial-xr.js')), 'utf8'), start = text.indexOf('async function run()');
 assert(start > 0);
-const harness = new Function('require', '__dirname', text.slice(0, start) + '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,close};')(require, __dirname);
+const harness = new Function('require', '__dirname', text.slice(0, start) + '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,close,carryTo,xrHands};')(require, __dirname);
 const {advance, aim, away, button, select, press, vars, pickup, close} = harness;
 
 function setup() {
@@ -27,14 +27,11 @@ function setup() {
 }
 function queue(f) { return f.runtime.records.get(f.head.userData.editorId).components.palletQueue; }
 function tryPickup(f, object, hand) {
-  const product = f.runtime.products.get(object), center = product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(object.matrixWorld);
-  aim(f, hand, center); select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f); return product;
+  const product = f.runtime.products.get(object);
+  harness.xrHands.touch(f,product,hand);select(f,hand,'squeezestart');advance(f);select(f,hand,'squeezeend');advance(f);return product;
 }
 function carryTo(f, product, hand, center) {
-  hand.rotation.set(0, 0, 0); hand.position.y = 2.5; advance(f, 0.15);
-  hand.position.set(center.x, 2.5, center.z + product.holdDistance); advance(f, 0.15);
-  const offset = product.bounds.getCenter(new THREE.Vector3()).applyMatrix3(new THREE.Matrix3().setFromMatrix4(product.holdMatrix));
-  hand.position.y = center.y - offset.y + 0.025; advance(f, 0.15);
+  harness.carryTo(f,product,hand,center);
 }
 function depositOnQueue(f, object, hand) {
   const product = pickup(f, object, hand), record = f.runtime.records.get(f.head.userData.editorId);
@@ -43,7 +40,7 @@ function depositOnQueue(f, object, hand) {
   carryTo(f, product, hand, candidate.bounds.getCenter(new THREE.Vector3()));
   const placement = f.runtime.palletQueueRuntime.findPlacement(product);
   assert(placement && placement.accepted, 'Tracked-hand placement must reach the physical wooden pallet.');
-  select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f);
+  select(f, hand, 'squeezeend'); advance(f);
   assert.equal(product.heldBy, null); assert.equal(product.item.palletOwnerId, f.head.userData.editorId);
   return product;
 }
@@ -94,7 +91,7 @@ async function run() {
   const center = surface.clone().add(new THREE.Vector3(0, halfHeight + 0.012, 0));
   carryTo(f, heldTop, f.left, center);
   assert(f.runtime.findProductBelt(heldTop), 'The tracked hand reaches a free transport surface.');
-  select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
+  select(f, f.left, 'squeezeend'); advance(f);
   assert.equal(heldTop.heldBy, null); assert.equal(heldTop.item.beltId, f.tail.userData.editorId);
   assert.equal(heldTop.item.mesh, f.cartons[1], 'Manual stock-to-conveyor transfer preserves the authored product identity.');
   assert.equal(vars(f, f.tail).entryCount, 1); assert.equal(vars(f).delivered, 1); assert.equal(vars(f).received, 2);
@@ -113,6 +110,6 @@ async function run() {
   assert.equal((f.ctx.renderer.domElement._listeners.wheel || []).length, 0); assert.equal(f.runtime.productFeedback.bindings.size, 0);
   assert.equal(f.runtime.productFeedback.root.parent, null); assert(!f.head.children.some(object => object.name === 'Cargas de la estiba'));
   assert.equal(JSON.stringify(await f.document.serialize()), authored, 'Exiting XR restores authored boxes, controls, stock equipment and native input exactly.');
-  console.log('Pallet Queue WebXR: production bilateral trigger rays, dedicated physical controls, top-only picking, tracked pallet deposits, manual conveyor transfer and exact play cleanup passed.');
+  console.log('Pallet Queue WebXR: bilateral panel controls, contact grips, top-only picking, squeeze-release pallet deposits, manual conveyor transfer and exact play cleanup passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

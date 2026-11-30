@@ -2,6 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {THREE, setup, add, link, record, processor, inventory, vars, advance, close, phases} = require('./test-processor-runtime.js');
+const {touch}=require('../support/xr-test-hands.cjs')(THREE);
 function monitoredAdvance(f, seconds, machines = []) {
   for (let time = 0; time < seconds - 1e-9; time += 1 / 60) {
     advance(f, Math.min(1 / 60, seconds - time));
@@ -26,6 +27,7 @@ function unitMix(entries) {
 }
 function placeByHand(f, machine, object, hand, lift = 0) {
   const product = f.runtime.products.get(object); assert(product);
+  touch(f,product,hand);
   assert(f.runtime.pickupProduct(product, hand));
   const matrix = f.runtime.sourceRuntime.frontMatrix(record(f, machine), product.bounds, product.scale, processor(f, machine).input.position);
   if (lift) matrix.setPosition(new THREE.Vector3().setFromMatrixPosition(matrix).add(new THREE.Vector3(0, lift, 0)));

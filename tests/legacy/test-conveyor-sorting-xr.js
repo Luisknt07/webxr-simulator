@@ -1,5 +1,5 @@
 const __layout = require("../../tooling/layout.cjs");
-// Bilateral production WebXR trigger rays with real physical placement. Only
+// Bilateral WebXR panel rays and contact grips with real physical placement. Only
 // hardware/canvas boundaries are adapted by the shared industrial XR harness.
 'use strict';
 const assert = require('node:assert/strict');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const THREE = require('three');
 const text = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-conveyor-sorting-xr.js"), 'test-industrial-xr.js')), 'utf8'), start = text.indexOf('async function run()');
 assert(start > 0);
-const harness = new Function('require', '__dirname', text.slice(0, start) + '\nreturn {setup,advance,aim,away,select,press,vars,pickup};')(require, __dirname);
+const harness = new Function('require', '__dirname', text.slice(0, start) + '\nreturn {setup,advance,aim,away,select,press,vars,pickup,carryTo};')(require, __dirname);
 const {advance, aim, away, select, press, vars, pickup} = harness;
 
 function setup() {
@@ -30,17 +30,14 @@ function setup() {
 }
 function belt(f) { return f.runtime.records.get(f.head.userData.editorId).components.conveyor; }
 function carryTo(f, product, hand, center) {
-  hand.rotation.set(0, 0, 0); hand.position.y = 2.5; advance(f, .15);
-  hand.position.set(center.x, 2.5, center.z + product.holdDistance); advance(f, .15);
-  const offset = product.bounds.getCenter(new THREE.Vector3()).applyMatrix3(new THREE.Matrix3().setFromMatrix4(product.holdMatrix));
-  hand.position.y = center.y - offset.y + .025; advance(f, .15);
+  harness.carryTo(f,product,hand,center);
 }
 function deposit(f, product, hand, distance = .35, route = 'main') {
   const record = f.runtime.records.get(f.head.userData.editorId), b = belt(f), point = f.runtime.pathPoint(b.config, distance, route);
   const center = f.runtime.pathSurface(record, b, point).add(new THREE.Vector3(0, product.bounds.getSize(new THREE.Vector3()).multiply(product.scale).y / 2 + .012, 0));
   carryTo(f, product, hand, center);
   assert(f.runtime.findProductBelt(product), 'The tracked hand must physically reach the roller surface.');
-  select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f);
+  select(f, hand, 'squeezeend'); advance(f);
   assert.equal(product.heldBy, null); assert.equal(product.item.beltId, f.head.userData.editorId);
 }
 
@@ -73,6 +70,6 @@ async function run() {
   assert.equal(f.runtime.held.size, 0); assert(!Object.keys(f.ctx.raycontrol.states).some(name => name.startsWith(f.runtime.statePrefix)));
   Object.entries(f.ctx.raycontrol._listeners).forEach(([key, entries]) => assert.equal(entries.length, listeners[key] || 0));
   assert.equal(JSON.stringify(await f.document.serialize()), authored, 'Sorter XR restores authored poses, metadata and native input exactly.');
-  console.log('Conveyor sorting WebXR: real bilateral trigger pickup/deposit, immutable color/quality/SKU attributes, fixed branch decisions on recapture, private controls, native input isolation and exact cleanup passed.');
+  console.log('Conveyor sorting WebXR: real contact grip/squeeze release, immutable color/quality/SKU attributes, fixed branch decisions on recapture, private controls, native input isolation and exact cleanup passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

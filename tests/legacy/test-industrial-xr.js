@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const THREE = require('three');
+const xrHands=require('../support/xr-test-hands.cjs')(THREE);
 const ObjectPlacement = require('../support/load-object-placement')(THREE);
 const behaviorSchema = require('../../modules/logistica-industrial/contracts/behaviors.js');
 const automationSchema = require('../../modules/logistica-industrial/functions/flujo-materiales/schema/automation.js');
@@ -33,7 +34,7 @@ function block(text, marker) {
 }
 const dom = {createElement(tag) {
   assert.equal(tag, 'canvas'); const canvas = {width: 0, height: 0, text: []};
-  const drawing = {fillRect(x, y, width, height) { if (x === 0 && y === 0 && width === canvas.width && height === canvas.height) canvas.text = []; },
+  const drawing = {clearRect(){canvas.text=[];},fillRect(x, y, width, height) { if (x === 0 && y === 0 && width === canvas.width && height === canvas.height) canvas.text = []; },
     fillText(value) { canvas.text.push(String(value)); }, measureText(value) { return {width: String(value).length * 12}; }};
   canvas.getContext = () => drawing; return canvas;
 }};
@@ -145,13 +146,21 @@ function vars(f, object = f.head) { return f.runtime.records.get(object.userData
 function close(actual, expected, epsilon = 1e-7) { assert(Math.abs(actual - expected) <= epsilon, actual + ' != ' + expected); }
 function basis(object) { object.updateWorldMatrix(true, false); return [0, 1, 2, 4, 5, 6, 8, 9, 10].map(index => object.matrixWorld.elements[index]); }
 function unchangedBasis(object, expected) { basis(object).forEach((value, index) => close(value, expected[index])); }
+function followsGrip(product,controller){
+  const rotation=new THREE.Quaternion();product.directGrips.get(controller).offset.decompose(new THREE.Vector3(),rotation,new THREE.Vector3());
+  const expected=controller.userData.gripObject.getWorldQuaternion(new THREE.Quaternion()).multiply(rotation),actual=product.object.getWorldQuaternion(new THREE.Quaternion());
+  assert(1-Math.abs(expected.dot(actual))<1e-6,'Rigid cargo rotates with the measured grip without changing its grip offset.');
+}
 function pickup(f, object, controller) {
   const product = f.runtime.products.get(object); assert(product);
-  const center = product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(object.matrixWorld);
-  aim(f, controller, center); select(f, controller, 'selectstart'); select(f, controller, 'selectend'); advance(f);
-  assert.equal(product.heldBy, controller, 'An actual controller ray/trigger picks up the authored box.');
+  xrHands.touch(f,product,controller);select(f,controller,'squeezestart');advance(f);
+  assert(product.heldBy===controller,'A nearby tracked grip must pick up the authored box while squeeze is held.');
   assert.equal(f.runtime.held.get(controller), product);
   return product;
+}
+function carryTo(f,product,controller,center){
+  const current=product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(product.object.matrixWorld);
+  for(const point of [new THREE.Vector3(current.x,2.5,current.z),new THREE.Vector3(center.x,2.5,center.z),center]){xrHands.moveCenter(f,product,controller,point);advance(f,.4);}
 }
 function editorVRChange(f, inVR) {
   const method = block(source("packages/tools/editor/src/SceneEditor.js"), 'onVRChange(inVR)');
@@ -234,10 +243,13 @@ async function run() {
   const trigger = f.right.getObjectByName('trigger'); if (trigger) trigger.parent.remove(trigger); press(f, 'powerOn', f.right); press(f, 'powerOff', f.right);
 
   const obscuredProduct = f.runtime.products.get(f.cartons[0]), obscuredCenter = obscuredProduct.bounds.getCenter(new THREE.Vector3()).applyMatrix4(f.cartons[0].matrixWorld);
-  aim(f, f.left, obscuredCenter); const productWall = wall(f, obscuredCenter.clone().add(new THREE.Vector3(0, 0, 0.35))); advance(f);
+  aim(f, f.left, obscuredCenter);
   select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
-  assert.equal(obscuredProduct.heldBy, null, 'A real ray cannot pick up a product through a solid wall.'); removeWall(f, productWall);
-  const firstBasis = basis(f.cartons[0]), secondBasis = basis(f.cartons[1]);
+  assert.equal(obscuredProduct.heldBy,null,'A distant target ray cannot substitute for hand contact.');
+  xrHands.touch(f,obscuredProduct,f.left);const handPoint=f.left.userData.gripObject.getWorldPosition(new THREE.Vector3()),surfacePoint=obscuredProduct.bounds.clampPoint(obscuredProduct.object.worldToLocal(handPoint.clone()),new THREE.Vector3()).applyMatrix4(obscuredProduct.object.matrixWorld);
+  const productWall=wall(f,handPoint.clone().add(surfacePoint).multiplyScalar(.5));productWall.scale.z=.25;productWall.quaternion.copy(obscuredProduct.object.getWorldQuaternion(new THREE.Quaternion()));f.scene.updateMatrixWorld(true);f.ctx.collisionWorld.invalidate(productWall);
+  select(f,f.left,'squeezestart');select(f,f.left,'squeezeend');advance(f);
+  assert.equal(obscuredProduct.heldBy,null,'Even a nearby grip cannot pick through intervening solid geometry.');removeWall(f,productWall);
   const first = pickup(f, f.cartons[0], f.left), second = pickup(f, f.cartons[1], f.right);
   assert.equal(f.runtime.held.size, 2, 'Two hands can independently hold two different boxes.');
   assert.equal(f.runtime.productFeedback.disposed, false); assert.equal(f.runtime.productFeedback.root.parent, f.scene);
@@ -245,7 +257,7 @@ async function run() {
   assert(f.runtime.productFeedback.bindings.get(first.object).held && f.runtime.productFeedback.bindings.get(second.object).held);
   f.left.position.add(new THREE.Vector3(0.4, 0.2, 0)); f.left.rotation.set(0.8, -0.4, 0.3);
   f.right.position.add(new THREE.Vector3(-0.2, 0.35, 0.1)); f.right.rotation.set(-0.7, 0.6, -0.45); advance(f, 0.1);
-  unchangedBasis(f.cartons[0], firstBasis); unchangedBasis(f.cartons[1], secondBasis);
+  followsGrip(first,f.left);followsGrip(second,f.right);const firstBasis=basis(f.cartons[0]);
   // Move a hand rapidly through a thin wall. The box must remain on its
   // original side even though the tracked controller itself has no constraint.
   const previousBox = first.bounds.clone().applyMatrix4(first.object.matrixWorld), previousCenter = previousBox.getCenter(new THREE.Vector3());
@@ -254,17 +266,15 @@ async function run() {
   const stoppedBox = first.bounds.clone().applyMatrix4(first.object.matrixWorld), wallBox = new THREE.Box3().setFromObject(barrier);
   assert(stoppedBox.min.z >= wallBox.max.z - 0.005, 'A held XR box cannot cross a solid wall when its tracked hand crosses it.');
   unchangedBasis(f.cartons[0], firstBasis); removeWall(f, barrier);
-  // The next own trigger releases the held product through the actual adapter
-  // even when the controller is now aiming into empty space.
+  // Releasing squeeze drops only its own cargo, even away from the target ray.
   away(f, f.left); const beforeDropNative = Object.assign({}, f.native);
-  select(f, f.left, 'selectstart'); select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
+  select(f,f.left,'squeezeend');select(f,f.left,'squeezeend');advance(f);
   assert.equal(first.heldBy, null); assert.equal(second.heldBy, f.right);
-  assert.deepEqual(f.native, beforeDropNative, 'A duplicate trigger-down/drop cycle cannot regrab a box or leak a native background release.');
+  assert.deepEqual(f.native, beforeDropNative, 'Duplicate grip releases cannot regrab cargo or leak native background input.');
   const releasedFeedback = f.runtime.productFeedback.bindings.get(first.object);
-  assert(releasedFeedback && !releasedFeedback.held && releasedFeedback.remaining > 0, 'Releasing through the actual trigger produces the short green release feedback.');
+  assert(releasedFeedback && !releasedFeedback.held && releasedFeedback.remaining > 0, 'Releasing the actual grip produces the short green release feedback.');
   // A second hand cannot release or steal a box owned by the other controller.
-  aim(f, f.left, second.bounds.getCenter(new THREE.Vector3()).applyMatrix4(second.object.matrixWorld));
-  select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
+  xrHands.touch(f,second,f.left);select(f,f.left,'squeezestart');select(f,f.left,'squeezeend');advance(f);
   assert.equal(second.heldBy, f.right); assert.equal(f.runtime.held.get(f.right), second);
   disconnect(f, f.right); advance(f);
   assert.equal(second.heldBy, null); assert.equal(f.cartons[1].industrialHeld, undefined); assert.equal(f.runtime.held.size, 0);
@@ -279,18 +289,16 @@ async function run() {
   disconnect(f, f.left); advance(f, 0.3); assert(!f.runtime.getControlFeedback(paused.id).pressed); close(paused.cap.position.z, 0.025, 0.0001); connect(f, f.left);
 
   // Deposit an authored box with a tracked hand. Lift across the frame, lower
-  // onto the physical rollers, then release through the same trigger bridge.
+  // onto the physical rollers, then release the tracked controller grip.
   const deposited = pickup(f, f.cartons[0], f.left), conveyor = f.runtime.records.get(f.head.userData.editorId).components.conveyor;
-  f.left.rotation.set(0, 0, 0); f.left.position.y = 2.5; advance(f, 0.15);
-  f.left.position.set(-0.9, 2.5, 0.35); advance(f, 0.15);
-  const depositY = f.head.getWorldPosition(new THREE.Vector3()).y + conveyor.top + deposited.bounds.getSize(new THREE.Vector3()).y * deposited.scale.y / 2 + 0.025;
-  f.left.position.y = depositY + 0.025; advance(f, 0.15);
+  const halfHeight=deposited.bounds.clone().applyMatrix4(deposited.object.matrixWorld).getSize(new THREE.Vector3()).y/2;
+  carryTo(f,deposited,f.left,new THREE.Vector3(-.9,f.head.getWorldPosition(new THREE.Vector3()).y+conveyor.top+halfHeight+.012,0));
   const entries = vars(f).entryCount;
-  select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
+  select(f, f.left, 'squeezeend'); advance(f);
   assert.equal(deposited.heldBy, null); assert.equal(deposited.item.beltId, f.head.userData.editorId);
   assert.equal(deposited.item.mesh, f.cartons[0], 'Manual XR insertion retains the authored product identity.');
   assert.equal(vars(f).entryCount, entries + 1, 'A manual tracked-hand deposit emits one entry event.');
-  const sameBox = pickup(f, f.cartons[0], f.left); select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
+  const sameBox = pickup(f, f.cartons[0], f.left); select(f, f.left, 'squeezeend'); advance(f);
   assert.equal(sameBox.item.mesh, f.cartons[0]); assert.equal(vars(f).entryCount, entries + 1, 'Repositioning the same tracked product never duplicates its entry count.');
 
   // Both directions of input-mode change must clear old hands before the next
@@ -332,9 +340,9 @@ async function run() {
   assert.equal(generated.object.userData.editorRuntimeHelper, true); assert.equal(generated.object.userData.editorCollisionBody, true);
   pickup(spawned, generated.object, spawned.left);
   const generatedOutline = spawned.runtime.productFeedback.bindings.get(generated.object);
-  assert(generatedOutline && generatedOutline.held && generatedOutline.helper.visible, 'A spawned package picked up through the actual XR ray shows its cyan held outline.');
+  assert(generatedOutline && generatedOutline.held && generatedOutline.helper.visible, 'A spawned package picked up through the actual XR grip shows its cyan held outline.');
   assert(!generatedOutline.bounds.isEmpty(), 'Runtime-helper metadata cannot hide the generated product body from feedback measurement.');
-  select(spawned, spawned.left, 'selectstart'); select(spawned, spawned.left, 'selectend'); advance(spawned);
+  select(spawned, spawned.left, 'squeezeend'); advance(spawned);
   assert(!generatedOutline.held && generatedOutline.helper.visible, 'The generated package also shows its short release outline.');
   spawned.visuals.dispose(); spawned.runtime.stop();
   assert.equal(spawned.runtime.productFeedback.bindings.size, 0);
@@ -370,7 +378,8 @@ async function run() {
   // before the next ray pass, so the surviving physical hand remains usable.
   const hotplug = setup(), originalRight = hotplug.sources.get(hotplug.right);
   let activeSources = [hotplug.sources.get(hotplug.left), originalRight];
-  hotplug.ctx.renderer.xr.getSession = () => ({inputSources: activeSources});
+  const session=new THREE.EventDispatcher();session.visibilityState='visible';Object.defineProperty(session,'inputSources',{get:()=>activeSources});
+  hotplug.ctx.renderer.xr.getSession = () => session;
   hotplug.runtime.start('hall'); advance(hotplug);
   activeSources = [originalRight]; disconnect(hotplug, hotplug.left); hotplug.bridge.syncXRControllers();
   const survivor = hotplug.ctx.raycontrol.controllers.find(data => data.controller === hotplug.left);

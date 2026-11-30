@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {THREE, behaviorSchema, setup, add, config, record, processor, inventory, vars, advance} = require('./test-processor-runtime.js');
+const {touch}=require('../support/xr-test-hands.cjs')(THREE);
 const ConveyorAssembly = new Function('THREE', 'conveyorLayout', fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-pallet-queue-audit.js"), '../src/editor/ConveyorAssembly.js')), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace('export default class ConveyorAssembly', 'return class ConveyorAssembly'))(THREE, behaviorSchema.conveyorLayout);
 function queue(f, object) { return record(f, object).components.palletQueue; }
@@ -81,7 +82,9 @@ async function run() {
     const bottom = queue(f, b).items.find(item => item.palletSlot === 0).product;
     const top = queue(f, b).items.find(item => item.palletSlot === 2).product;
     const hand = new THREE.Group(); hand.position.set(10, 3, 10); f.scene.add(hand); f.ctx.vrMode = true;
+    touch(f,bottom,hand);
     assert(!f.runtime.pickupProduct(bottom, hand), 'The oldest cell layer cannot be extracted through two loads placed above it.');
+    touch(f,top,hand);
     assert(f.runtime.pickupProduct(top, hand)); assert.equal(vars(f, b).queued, 2); assert.equal(vars(f, b).delivered, 1);
     assert(!f.runtime.palletQueueRuntime.canPickup(bottom), 'Removing the upper layer still leaves the middle layer protecting the bottom.');
     assert(f.runtime.command(b.userData.editorId, 'dispatch'));
@@ -108,6 +111,7 @@ async function run() {
     resources.forEach(resource => resource.addEventListener('dispose', () => disposed++));
     f.runtime.start('hall'); const product = f.runtime.products.get(original), expectedBounds = product.bounds.clone();
     const hand = new THREE.Group(); hand.position.set(-5, 3, 4); f.scene.add(hand); f.ctx.vrMode = true;
+    touch(f,product,hand);
     assert(f.runtime.pickupProduct(product, hand));
     const placement = f.runtime.palletQueueRuntime.placement(record(f, stock), product); assert(placement);
     f.runtime.setProductMatrix(product, placement.matrix); assert(f.runtime.releaseProduct(product)); assert.equal(vars(f, stock).queued, 1);

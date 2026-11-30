@@ -9,7 +9,7 @@ const THREE = require('three');
 const harnessText = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-processor-xr.js"), 'test-industrial-xr.js')), 'utf8');
 const testStart = harnessText.indexOf('async function run()');
 assert(testStart > 0, 'The shared production XR harness must expose its setup before running assertions.');
-const harness = new Function('require', '__dirname', harnessText.slice(0, testStart) + '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,close};')(require, __dirname);
+const harness = new Function('require', '__dirname', harnessText.slice(0, testStart) + '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,close,carryTo,xrHands};')(require, __dirname);
 const {advance, aim, away, button, select, press, vars, pickup, close} = harness;
 
 function setup() {
@@ -31,19 +31,15 @@ function inputCenter(f, product) {
   return product.bounds.clone().applyMatrix4(f.runtime.sourceRuntime.frontMatrix(record, product.bounds, product.scale, machine.input.position)).getCenter(new THREE.Vector3());
 }
 function tryPickup(f, object, hand) {
-  const product = f.runtime.products.get(object), center = product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(object.matrixWorld);
-  aim(f, hand, center); select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f);
+  const product = f.runtime.products.get(object);
+  harness.xrHands.touch(f,product,hand);select(f,hand,'squeezestart');advance(f);select(f,hand,'squeezeend');advance(f);
   return product;
 }
 function deposit(f, object, hand) {
   const product = pickup(f, object, hand), center = inputCenter(f, product);
-  hand.rotation.set(0, 0, 0); hand.position.y = 2.5; advance(f, 0.15);
-  hand.position.set(center.x, 2.5, center.z + product.holdDistance); advance(f, 0.15);
-  // XR retains the authored box origin and basis. Its holding offset is 25 mm
-  // below the tracked hand, so place that origin above the receiver's deck.
-  hand.position.y = center.y + 0.025; advance(f, 0.15);
+  harness.carryTo(f,product,hand,center);
   assert(f.runtime.processorRuntime.findInput(product).accepted, 'Physical held-box placement must find a free, valid processor inlet.');
-  select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f);
+  select(f, hand, 'squeezeend'); advance(f);
   return product;
 }
 
@@ -84,18 +80,18 @@ async function run() {
   press(f, 'operator', f.right); assert.equal(vars(f).operatorAvailable, false);
   press(f, 'powerOff', f.left);
 
-  // Deposit one authored product with actual tracked-hand motion and trigger
-  // events. The processor then owns exactly one immutable handling identity.
+  // Deposit through tracked grip motion and squeeze release. The processor
+  // then owns exactly one immutable handling identity.
   const deposited = deposit(f, f.cartons[0], f.left), entry = deposited.sourceEntry;
   assert.equal(deposited.heldBy, null); assert.equal(f.runtime.held.size, 0);
   assert.equal(vars(f).entryCount, 1); assert.equal(vars(f).queued, 1);
   assert.equal(processor(f).input.queue[0], entry); assert.equal(entry.ownerId, f.head.userData.editorId);
   assert.equal(deposited.processorLocked, true);
+  press(f, 'powerOn', f.left); press(f, 'start', f.right);
+  assert.equal(vars(f).state, 'WAITING_OPERATOR'); assert.equal(vars(f).completed, 0);
   tryPickup(f, deposited.object, f.right); tryPickup(f, deposited.object, f.left);
   assert.equal(deposited.heldBy, null, 'Neither tracked hand can steal an accepted input before processing.');
   assert.equal(processor(f).input.queue.length, 1); assert.equal(vars(f).entryCount, 1);
-  press(f, 'powerOn', f.left); press(f, 'start', f.right);
-  assert.equal(vars(f).state, 'WAITING_OPERATOR'); assert.equal(vars(f).completed, 0);
   press(f, 'operator', f.left); assert(vars(f).settingUp); assert.equal(deposited.processorLocked, true);
   advance(f, 0.2); assert.equal(vars(f).state, 'PROCESSING');
   assert.equal(deposited.object.visible, false, 'A processing load is hidden inside the machine and remains unavailable to tracked rays.');
@@ -112,7 +108,7 @@ async function run() {
   assert.equal(output.heldBy, f.right); assert.equal(f.runtime.held.get(f.right), output); assert.equal(vars(f).exitCount, 1);
   f.right.rotation.set(0, 0, 0); f.right.position.y = 2.5; advance(f, 0.15);
   f.right.position.set(4, 2.5, 5); advance(f, 0.15);
-  select(f, f.right, 'selectstart'); select(f, f.right, 'selectend'); advance(f);
+  select(f, f.right, 'squeezeend'); advance(f);
   assert.equal(output.heldBy, null); assert.equal(vars(f).entryCount, 1, 'A release away from the inlet cannot duplicate its receipt.');
 
   // Leave immersive play with a box held and a physical button still down.

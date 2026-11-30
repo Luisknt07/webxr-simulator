@@ -18,6 +18,7 @@ function connect(f, from, to) {
   f.document.setTransform(to, {position: destination.toArray()});
 }
 function addHand(f, position = [0, 3, 5]) { const hand = new THREE.Group(); hand.position.fromArray(position); f.scene.add(hand); return hand; }
+const {touch:touchProduct}=require('../support/xr-test-hands.cjs')(THREE);
 function noOverlaps(items) {
   for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) assert(!items[a].box.clone().expandByScalar(-.001).intersectsBox(items[b].box.clone().expandByScalar(-.001)), 'Stacked loads never overlap.');
 }
@@ -33,7 +34,9 @@ async function run() {
   const bottom = queue(f, pallet).items.find(item => item.palletSlot === 0), top = queue(f, pallet).items.find(item => item.palletSlot === 2);
   assert(bottom && top); assert(top.box.min.y > bottom.box.max.y, 'The next layer uses the actual height of the supporting load.');
   const hand = addHand(f); f.ctx.vrMode = true;
+  touchProduct(f,bottom.product,hand);
   assert.equal(f.runtime.pickupProduct(bottom.product, hand), false, 'A lower load cannot be extracted through a load above it.');
+  touchProduct(f,top.product,hand);
   assert(f.runtime.pickupProduct(top.product, hand)); assert.equal(vars(f, pallet).delivered, 1); assert.equal(vars(f, pallet).queued, 2);
   assert.equal(f.runtime.pickupProduct(top.product, hand), false); assert.equal(vars(f, pallet).delivered, 1, 'A repeated grab never recounts a queue output.');
   f.runtime.stop(); assert.equal(JSON.stringify(await f.document.serialize()), before); assert.equal(Object.keys(f.ctx.raycontrol.states).length, 0);
@@ -41,11 +44,13 @@ async function run() {
   const manual = setup(), manualPallet = addQueue(manual, {columns: 1, rows: 1, layers: 1, capacity: 1}), authored = manual.document.addPrefab('hall', 'product');
   manual.document.setTransform(authored, {position: [0, 2, 4]}); const manualBefore = JSON.stringify(await manual.document.serialize()); manual.runtime.start('hall');
   const product = manual.runtime.products.get(authored), controller = addHand(manual); manual.ctx.vrMode = true;
+  touchProduct(manual,product,controller);
   assert(manual.runtime.pickupProduct(product, controller));
   const target = manual.runtime.palletQueueRuntime.placement(record(manual, manualPallet), product); assert(target);
   manual.runtime.setProductMatrix(product, target.matrix); assert(manual.runtime.releaseProduct(product));
   assert.equal(vars(manual, manualPallet).queued, 1); assert.equal(vars(manual, manualPallet).full, true); assert.equal(product.item.palletOwnerId, manualPallet.userData.editorId);
   assert.equal(queue(manual, manualPallet).queue[0].product.object, authored);
+  touchProduct(manual,product,controller);
   assert(manual.runtime.pickupProduct(product, controller)); assert.equal(vars(manual, manualPallet).delivered, 1); assert.equal(product.item.palletOwnerId, null);
   manual.runtime.stop(); assert.equal(JSON.stringify(await manual.document.serialize()), manualBefore, 'A manually stored authored asset returns to its exact document transform and parent.');
 
