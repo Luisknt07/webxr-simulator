@@ -9,7 +9,8 @@ watcher=compiler.watch({aggregateTimeout:400,ignored:[/node_modules/,/artifacts/
  if(error){console.error(error.message);return;}
  if(stats.hasErrors()){console.error(stats.toString({all:false,errors:true}));return;}
  const directory=path.join(ROOT,'data/build');fs.mkdirSync(directory,{recursive:true});
- fs.writeFileSync(path.join(directory,'webpack-stats.json'),JSON.stringify(stats.toJson({all:false,hash:true,name:true,assets:true,modules:true,nestedModules:true,errors:true,warnings:true,children:true,timings:true})));
+ const children=stats.stats.map(child=>child.toJson({all:false,hash:true,name:true,assets:true,errors:true}));
+ fs.writeFileSync(path.join(directory,'webpack-stats.json'),JSON.stringify({errors:[],children}));
  try{for(const item of packageApps())console.log(item.application+': '+item.manifest.bundleSha256);}catch(failure){console.error('Packaging failed: '+failure.message);}
 });
 })().catch(error=>{console.error(error.stack||error);process.exitCode=1;});

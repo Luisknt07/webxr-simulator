@@ -7,7 +7,7 @@ const bound = (value, fallback, low, high) => Number.isFinite(value) ? Math.max(
 /** Interior illumination for the bounded public lesson. The authoring adapter
  * is intentionally absent: use only the validated surface/light data already
  * in the selected snapshot, and restore all derived state during cleanup. */
-export default function createIndustrialEnvironment(scene, documentModel, ctx = {}) {
+export default function createIndustrialEnvironment(scene, documentModel, ctx = {}, finishes) {
   const authoredConfig = (documentModel.studio.environments || []).find(value => value.roomId === documentModel.roomId) || {};
   const config = industrialLighting.profile(authoredConfig, industrialLighting.isIndustrialInterior(documentModel, documentModel.roomId));
   const renderer = ctx.renderer, previous = {background: scene.background, fog: scene.fog,
@@ -27,8 +27,11 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   const stats = {pointLights: 0, primaryLights: 2, shadowMaps: sun.castShadow ? 1 : 0, shadowMapSize: 1024,
     profile: config.indoorLightingProfile || 'authored', exposure: renderer && renderer.toneMappingExposure, ambientIntensity: fill.intensity,
     reflectionBuilds: 0, reflectionReady: !!previous.environment};
-  let disposed = false, reflections = null, lost = false, reflectionAttempted = false;
+  let disposed = false, reflections = null, lost = false, reflectionAttempted = false, finishesActive = false;
   const surfaceDetail = new industrialSurfaces.Detail(THREE); stats.surfaceDetail = surfaceDetail.stats;
+  const ceiling = new industrialLighting.CeilingLighting(THREE);
+  ceiling.update(documentModel, documentModel.roomId, 0, config.industrialInterior);
+  stats.ceiling = ceiling.stats;
   const releaseReflections = () => {
     if (!reflections) return;
     if (ctx.performanceRenderTargets) ctx.performanceRenderTargets.delete(reflections.texture);
@@ -38,7 +41,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   const syncReflections = () => {
     if (lost || previous.environment || reflections || reflectionAttempted) return;
     reflectionAttempted = true;
-    reflections = industrialLighting.captureReflections(THREE, renderer, config);
+    reflections = industrialLighting.captureReflections(THREE, renderer, config, ceiling.reflectionLayout);
     if (!reflections) return;
     scene.environment = reflections.texture;
     if (ctx.performanceRenderTargets) ctx.performanceRenderTargets.add(reflections.texture);
@@ -80,14 +83,24 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     owner.traverse(node => (Array.isArray(node.material) ? node.material : [node.material]).filter(Boolean).forEach(material => {if (!markerMaterials.has(material)) markerMaterials.set(material, material.visible); material.visible = false;}));
   });
   const releaseShadow = () => {if (sun.shadow.map) {sun.shadow.map.dispose(); sun.shadow.map = null;}};
-  const sync = () => {
+  const sync = (delta = 0) => {
     if (disposed || lost) return;
     const current = ctx.graphics && ctx.graphics.getLimits ? ctx.graphics.getLimits() : null, xr = !!(ctx.vrMode || renderer && renderer.xr && renderer.xr.isPresenting);
     const headset=!!(ctx.graphics&&ctx.graphics.hints&&ctx.graphics.hints.standaloneXR);
+    const features = industrialLighting.budget(current, ctx.graphics?.hints, xr, config.renderQuality);
     // Keep one inexpensive room reflection prepared before entering XR; do
     // not launch its offscreen GPU passes in an immersive recovery frame.
     if(!xr)syncReflections();
-    surfaceDetail.sync(documentModel, documentModel.roomId, !!config.industrialInterior&&!headset, 0);
+    const areaLights = ceiling.sync(scene, renderer, features.areaLights);
+    fill.intensity = bound(industrialLighting.litIntensity(config, 'ambientIntensity', areaLights), .25, 0, 2);
+    sun.intensity = bound(industrialLighting.litIntensity(config, 'sunIntensity', areaLights), .6, 0, 2);
+    stats.ambientIntensity = fill.intensity;
+    surfaceDetail.sync(documentModel, documentModel.roomId, !!config.industrialInterior && (!headset || features.concreteEdge > 0), 0,
+      features.concreteEdge, Math.min(4, current?.maxAnisotropy || 2));
+    const finishEnabled = !!(config.industrialInterior && features.equipmentEdge);
+    if (finishEnabled) finishes?.sync(documentModel.roomId, delta);
+    else if (finishesActive) finishes?.dispose();
+    finishesActive = finishEnabled;
     const shadowEnabled=config.shadows!==false&&config.renderQuality!=='performance'&&!headset&&(!xr||current&&current.tier!=='economy');
     if(sun.castShadow!==shadowEnabled){sun.castShadow=shadowEnabled;if(!shadowEnabled)releaseShadow();}
     if(renderer&&renderer.shadowMap)renderer.shadowMap.enabled=shadowEnabled;
@@ -97,13 +110,13 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     const lightLimit = current && Number.isFinite(current.pointLights) ? Math.max(0, current.pointLights) : 4;
     points.forEach((light, index) => {light.visible = index < (headset?Math.min(2,lightLimit):lightLimit);}); stats.pointLights = points.filter(light => light.visible).length; stats.shadowMapSize = sun.castShadow ? size : 0;stats.shadowMaps=sun.castShadow?1:0;
   };
-  const canvas = renderer && renderer.domElement, loseContext = () => {lost = true; releaseShadow(); releaseReflections();},
+  const canvas = renderer && renderer.domElement, loseContext = () => {lost = true; releaseShadow(); releaseReflections(); ceiling.releaseLookupTextures();},
     restoreContext = () => {lost = false; reflectionAttempted = false; if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;};
   if (canvas && canvas.addEventListener) {canvas.addEventListener('webglcontextlost', loseContext); canvas.addEventListener('webglcontextrestored', restoreContext);}
   sync();
   return {sun, stats, sync, dispose() {
     if (disposed) return; disposed = true;
-    surfaceDetail.dispose();
+    ceiling.dispose(); surfaceDetail.dispose(); finishes?.dispose();
     if (canvas && canvas.removeEventListener) {canvas.removeEventListener('webglcontextlost', loseContext); canvas.removeEventListener('webglcontextrestored', restoreContext);}
     lights.forEach(light => scene.remove(light)); releaseShadow(); releaseReflections();
     shadows.forEach(saved => {saved.node.castShadow = saved.cast; saved.node.receiveShadow = saved.receive;});

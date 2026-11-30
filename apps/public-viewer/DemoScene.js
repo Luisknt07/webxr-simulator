@@ -7,6 +7,9 @@ import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-
 import SelectedSceneDocument from './SelectedSceneDocument.js';
 import {demoModule, DEMO_MODULE_ID, DEMO_FUNCTION_ID} from './DemoRuntime.js';
 import createIndustrialEnvironment from './IndustrialEnvironment.js';
+import IndustrialFinishSystem from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialFinishSystem.js';
+import industrialPBR from '../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js';
+import industrialRendering from '../../packages/render-three/schema/industrial-rendering.js';
 import {createVoiceModule} from '../../packages/voice-assistant/index.js';
 import {voicePort} from '../../modules/logistica-industrial/integrations/VoiceAssistantBridge.js';
 import {DemoRecovery} from './SceneResilience.js';
@@ -135,7 +138,12 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     // The public app is deliberately a single curated example, not an arbitrary
     // project loader or a URL-selectable project gallery.
     if (!snapshot.project || snapshot.project.id !== VIEWER_WORLD_ID) throw new Error('Este archivo no es la demostración pública autorizada.');
-    documentModel = new SelectedSceneDocument(snapshot, scene); lighting = createIndustrialEnvironment(scene, documentModel, ctx);
+    documentModel = new SelectedSceneDocument(snapshot, scene);
+    const finishes = new IndustrialFinishSystem(ctx, documentModel, {
+      profiles: industrialPBR.PUBLIC_PROFILES, edges: industrialRendering.EQUIPMENT_EDGES,
+      preserveMaps: true, stickers: false
+    });
+    lighting = createIndustrialEnvironment(scene, documentModel, ctx, finishes);
     ctx.beforeVoicePanelOpen = () => {closeMenu(); ctx.publicDialogOpen = false; input.reset(); ctx.desktopLook.unlock(); if (ctx.demo) ctx.demo.driving.resetInput();};
     host = createHost({catalog: createLocalCatalog([demoModule,createVoiceModule()]), worldId: VIEWER_WORLD_ID,
       grants: ['platform.scene', 'platform.document','platform.voice'], ports: {'platform.scene': ctx, 'platform.document': documentModel,'platform.voice':voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getDocument:()=>documentModel,getProject:()=>snapshot.project})}});
@@ -209,7 +217,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
       before({delta}) {
         const now=performance.now();sceneDrone.update(now);tourGuide.frame(now);
         const presentation=ctx.demo.presentation;
-        if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync());
+        if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
         if((!ctx.publicDialogOpen||ctx.demoOperationsOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta);}
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
@@ -219,7 +227,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     browser.start(); updateUI(); byId('loading').hidden = true; document.body.classList.add('ready');
     window.smartTwinViewer = Object.freeze({
       getStats: () => ({app: 'public-viewer', sceneId: 'vr-robot-dispatch', frameCount: browser.stats().frames, primaryRenders: browser.stats().primaryRenders, contextLost: browser.stats().contextLost,
-        render: {...renderer.info.render}, memory: {...renderer.info.memory}, graphics: graphics.getStats(), lighting: {...lighting.stats, surfaceDetail: {...lighting.stats.surfaceDetail}}, simulation: ctx.demo.stats(), renderBudget:ctx.demo.simulation.nativeRenderBanks&&ctx.demo.simulation.nativeRenderBanks.getStats(),contextRecovery:{losses:browser.stats().contextLosses,resources:browser.stats().contextResources},
+        render: {...renderer.info.render}, memory: {...renderer.info.memory}, graphics: graphics.getStats(), lighting: {...lighting.stats, ceiling: {...lighting.stats.ceiling}, surfaceDetail: {...lighting.stats.surfaceDetail}, equipment: finishes.getStats()}, simulation: ctx.demo.stats(), renderBudget:ctx.demo.simulation.nativeRenderBanks&&ctx.demo.simulation.nativeRenderBanks.getStats(),contextRecovery:{losses:browser.stats().contextLosses,resources:browser.stats().contextResources},
         activeFunctions: [DEMO_FUNCTION_ID,'assistant.voice'], requestsAPI: configuration.backendAvailable === true, immersive: ctx.vrMode,
         frameError: browser.stats().frameError, frameErrors: browser.stats().frameErrors, lastFrameError:browser.stats().lastFrameError,
         lastFailure:ctx.lastPublicFrameFailure||null,recovery:recovery.stats(),displayErrors:ctx.demo.presentation.stats()}),

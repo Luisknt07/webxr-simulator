@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "cd0fbd9dd35fe6552f2a93dd93115d4d46d26c8f",
-  "bundleSha256": "ca0542f1262e9ad3e02337e5507b85c24c80e7fcb73506c89b138f2a06cb1332",
+  "revision": "a7147c1b69ef5d4ccaba46efd5ad8198d87d5f0d",
+  "bundleSha256": "59e9a0fd2839aed98c2c7ea5e58107de129640cff2bb5d8e9ae77a78b43b89fb",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "ca0542f1262e9ad3e02337e5507b85c24c80e7fcb73506c89b138f2a06cb1332"
+      "sha256": "59e9a0fd2839aed98c2c7ea5e58107de129640cff2bb5d8e9ae77a78b43b89fb"
     },
     {
       "path": "cad-worker.js",
@@ -125,6 +125,10 @@
     {
       "path": "index.html",
       "sha256": "3a6b4dfd77daf4ea6069bb3735179e79c2c5dc5fec89053155abdbe3b8724d11"
+    },
+    {
+      "path": "industrial-area-light-data.js",
+      "sha256": "bc9cbfc597b0e89514fc3af6dd93e29d5dc03594b9dcfc7f10f0d6786b284781"
     },
     {
       "path": "logistics-documentation.js",
@@ -267,6 +271,14 @@
       "sha256": "1b616743cc91201bd811d897653bd81099f87bcdc043513e566d98ff4975083c"
     },
     {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-detail-1024.webp",
+      "sha256": "db6cc94bbd6564e463d024b587dda9807bdca0110eeb5fd1874c647098ace9b0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-detail-512.webp",
+      "sha256": "73bf8ef25aabd394ddd4fe5a91495f0f272e6dedcd686f6909768a788b41c6b1"
+    },
+    {
       "path": "modules/logistica-industrial/assets/materials/pbr/concrete-neutral-1024.jpg",
       "sha256": "ca2851d10b141ab9e32d17b07386895c42527d0f1ddc1ab143f6215df1553bdc"
     },
@@ -304,7 +316,7 @@
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/manifest.json",
-      "sha256": "7f5b9b87627ee9df3e38eccd17478c81777ba8ec538a70d0b3b9c716f79a9d4d"
+      "sha256": "73ce590ff6ccb36cb259a60f7834a40f6043c9a613e968284a29f0d21701371a"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/paint-color-1024.jpg",
@@ -3720,7 +3732,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "42cbc507cf0c35374d37149c418284c72e939c2cb299fbcc9279b26633d44aac"
+      "sha256": "88970c71a5886138f530a06af81873899b2bd93af797ac602f91882004e93a37"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4069,8 +4081,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "a47ddb0aa3781901b121",
-    "statsSha256": "f4b5b9d9059d0b2ffed3f0ec663f0bdda476f653e4f98565edae8b3a645ddfa9",
+    "hash": "5d529c74f704547ce87a",
+    "statsSha256": "ed42fd79a85565178e660e548e36eee9e4d2fc4932b5c11349093f39c0241219",
     "assets": [
       {
         "path": "121.js",
@@ -4110,7 +4122,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7518423
+        "size": 7527038
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4119,6 +4131,10 @@
       {
         "path": "configurable-practice-reference.js",
         "size": 7626
+      },
+      {
+        "path": "industrial-area-light-data.js",
+        "size": 247135
       },
       {
         "path": "logistics-documentation.js",
@@ -4150,7 +4166,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3805780
+        "size": 3805969
       },
       {
         "path": "receiving-video-guide.js",

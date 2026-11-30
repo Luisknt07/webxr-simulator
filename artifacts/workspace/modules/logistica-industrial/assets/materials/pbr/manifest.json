@@ -594,6 +594,11 @@
             "path": "modules/logistica-industrial/assets/materials/pbr/concrete-neutral-512.jpg",
             "bytes": 49001,
             "sha256": "f4686f9840fd16cefb0e04758d7c2f31005a83b065aefd19d6790685bc0ac9bc"
+          },
+          "detail": {
+            "path": "modules/logistica-industrial/assets/materials/pbr/concrete-detail-512.webp",
+            "bytes": 137694,
+            "sha256": "73bf8ef25aabd394ddd4fe5a91495f0f272e6dedcd686f6909768a788b41c6b1"
           }
         },
         "1024": {
@@ -616,6 +621,11 @@
             "path": "modules/logistica-industrial/assets/materials/pbr/concrete-neutral-1024.jpg",
             "bytes": 243154,
             "sha256": "ca2851d10b141ab9e32d17b07386895c42527d0f1ddc1ab143f6215df1553bdc"
+          },
+          "detail": {
+            "path": "modules/logistica-industrial/assets/materials/pbr/concrete-detail-1024.webp",
+            "bytes": 757302,
+            "sha256": "db6cc94bbd6564e463d024b587dda9807bdca0110eeb5fd1874c647098ace9b0"
           }
         }
       },

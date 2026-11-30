@@ -8,7 +8,11 @@ const safeMaterial=material=>material&&!Array.isArray(material)&&material.visibl
  (material.onBeforeCompile===THREE.Material.prototype.onBeforeCompile||material.staticInstanceBatchShader===material.onBeforeCompile)&&
  Object.values(material).every(value=>!value||!value.isTexture||!value.isCanvasTexture&&!value.isVideoTexture&&!value.isRenderTargetTexture)&&!material.displacementMap;
 const manufacturedTexture=texture=>texture&&texture.isDataTexture&&/^Microacabado fabricado \/ /.test(texture.name)&&texture.image&&ArrayBuffer.isView(texture.image.data)&&!texture.mipmaps.length&&!texture.onUpdate;
-const tintable=(object,textured=false)=>{const m=object.material;return !object.geometry.attributes.color&&(m.isMeshStandardMaterial||m.isMeshBasicMaterial)&&!m.vertexColors&&!m.alphaTest&&m.onBeforeCompile===THREE.Material.prototype.onBeforeCompile&&(!m.emissive||m.emissive.getHex()===0)&&Object.values(m).every(value=>!value||!value.isTexture||textured&&manufacturedTexture(value));};
+const sharedPhotographicTexture = texture => texture.userData?.sharedIndustrialTexture === true
+  && typeof texture.userData.industrialPhotographicKey === 'string' && !texture.onUpdate;
+const tintable=(object,textured=false)=>{const m=object.material;return !object.geometry.attributes.color&&(m.isMeshStandardMaterial||m.isMeshBasicMaterial)&&!m.vertexColors&&!m.alphaTest&&m.onBeforeCompile===THREE.Material.prototype.onBeforeCompile&&(!m.emissive||m.emissive.getHex()===0)&&Object.values(m).every(value=>!value||!value.isTexture||textured&&(manufacturedTexture(value)||sharedPhotographicTexture(value)));};
+// Tint banks still key on the exact map and sampler. Photo maps borrowed
+// from the active room retain their own resource owner and original UVs.
 // Explicit opt-in only: unify byte-identical immutable factory microfinishes
 // inside a separately editable actor, including after document reconstruction.
 // No displays, moving roller maps or textures owned by another actor are pooled.

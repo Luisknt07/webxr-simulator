@@ -12,7 +12,7 @@ const photographic=texture=>texture&&texture.userData&&texture.userData.industri
 function retainMaps(material,wanted){for(const field of ['map','normalMap','roughnessMap','bumpMap']){const texture=material[field];if(photographic(texture)&&texture.userData.industrialPhotographicKey)wanted.add(texture.userData.industrialPhotographicKey);}}
 /** Derived defaults only: authored surface-material bindings always take priority. */
 export default class IndustrialFinishSystem {
- constructor(ctx,document,options={}){this.ctx=ctx;this.document=document;this.bindings=new Map();this.stickers=new Map();this.elapsed=1;this.dirty=true;this.roomId=null;this.store=new IndustrialPBRTextures(ctx,()=>{this.dirty=true;},options);this.stats={rejectedStickers:0,projectedStickers:0};}
+ constructor(ctx,document,options={}){this.ctx=ctx;this.document=document;this.options=options;this.bindings=new Map();this.stickers=new Map();this.elapsed=1;this.dirty=true;this.roomId=null;this.store=new IndustrialPBRTextures(ctx,()=>{this.dirty=true;},options);this.stats={rejectedStickers:0,projectedStickers:0};}
  restore(material,binding){for(const key of ['map','normalMap','roughnessMap','roughness','metalness','bumpMap','normalScale'])if(material[key]===binding.installed[key])material[key]=binding.original[key];material.needsUpdate=true;delete material.userData.industrialPhotographicDefault;delete material.userData.industrialPhotographicBase;}
  bind(material,mesh,id,active,wanted){
   // Native machine paint already has its own scale-aware microfinish. The
@@ -38,17 +38,30 @@ export default class IndustrialFinishSystem {
   // A rolling texture retains its authored/moving UVs. Photographic normals and
   // roughness add detail independently, without changing belt/roller animation.
   const managed=texture=>texture&&texture.userData&&texture.userData.industrialPhotographicSource;
-  if(!material.normalMap||managed(material.normalMap)){material.normalMap=entry.textures.normal;material.normalScale=new THREE.Vector2(profile.normalStrength,profile.normalStrength);material.bumpMap=null;}
+  if((!material.normalMap||managed(material.normalMap))&&(!this.options.preserveMaps||!material.bumpMap)){material.normalMap=entry.textures.normal;material.normalScale=new THREE.Vector2(profile.normalStrength,profile.normalStrength);material.bumpMap=null;}
   if(!material.roughnessMap){material.roughnessMap=entry.textures.roughness;material.roughness=Math.min(1,Math.max(.15,material.roughness)/Math.max(.28,profile.roughnessMean));}
   else if(managed(material.roughnessMap))material.roughnessMap=entry.textures.roughness;
   const moving=mesh.userData.industrialRoller||mesh.userData.industrialBelt;
-  if(!moving&&(!material.map||material.map.isDataTexture||managed(material.map))&&!material.userData.surfaceMaterialBinding)material.map=entry.textures.neutral;
+  if(!moving&&(!material.map||!this.options.preserveMaps&&material.map.isDataTexture||managed(material.map))&&!material.userData.surfaceMaterialBinding)material.map=entry.textures.neutral;
   if(id==='paint')material.metalness=Math.min(.18,material.metalness);
   material.userData.industrialPhotographicDefault=id;material.userData.industrialPhotographicBase={roughness:original.roughness,metalness:original.metalness,normalScale:original.normalScale&&original.normalScale.toArray()};material.needsUpdate=true;const installed={};Object.keys(original).forEach(key=>installed[key]=material[key]);this.bindings.set(material,{key:entry.key,original,installed});retainMaps(material,wanted);
  }
  sync(roomId,delta=0){const current=this.ctx.editor&&this.ctx.editor.document;if(current&&current!==this.document){this.dispose();this.document=current;this.roomId=null;}this.elapsed+=delta||0;if(this.roomId!==String(roomId)){this.dispose();this.roomId=String(roomId);this.dirty=true;}const edge=this.store.edge();if(edge!==this.edge){this.edge=edge;this.dirty=true;}if(!this.dirty&&this.elapsed<.4)return;this.elapsed=0;this.dirty=false;
   const root=this.document.getRoot(roomId);if(!root)return;const active=new Set(),wanted=new Set(),anchors=new Set();root.updateWorldMatrix(true,true);
-  const visit=object=>{if(!object.visible||excluded(object))return;if(object.userData.industrialStickerAnchors){anchors.add(object);this.syncStickers(object);}if(object.isMesh&&object.geometry&&object.geometry.attributes.uv&&industrial(object)&&!object.userData.industrialFinishOverlay){values(object.material).forEach(material=>{if(!material||!material.isMeshStandardMaterial)return;if(material.userData.surfaceMaterialBinding){['map','normalMap','roughnessMap'].forEach(key=>{const texture=material[key];if(texture&&texture.userData&&texture.userData.industrialPhotographicKey)wanted.add(texture.userData.industrialPhotographicKey);});return;}const id=pbr.classify(material,object);if(id)this.bind(material,object,id,active,wanted);});}object.children.slice().forEach(visit);};visit(root);
+  const visit = object => {
+    if (!object.visible || excluded(object)) return;
+    if (this.options.stickers !== false && object.userData.industrialStickerAnchors) {anchors.add(object);this.syncStickers(object);}
+    if (object.isMesh && object.geometry?.attributes.uv && industrial(object)) {
+      values(object.material).forEach(material => {
+        if (!material?.isMeshStandardMaterial || active.has(material)) return;
+        if (material.userData.surfaceMaterialBinding) {retainMaps(material, wanted);return;}
+        const id = pbr.classify(material, object);
+        if (id && (!this.options.profiles || this.options.profiles.includes(id))) this.bind(material, object, id, active, wanted);
+      });
+    }
+    object.children.slice().forEach(visit);
+  };
+  visit(root);
   this.bindings.forEach((binding,material)=>{if(!active.has(material)){this.restore(material,binding);this.bindings.delete(material);}});this.stickers.forEach((entry,object)=>{if(!anchors.has(object)||!visible(object)){this.removeStickers(entry);this.stickers.delete(object);}});this.store.prune(wanted);
  }
  syncStickers(object){const anchors=object.userData.industrialStickerAnchors;if(!Array.isArray(anchors))return;const signature=JSON.stringify(anchors),targets=[];object.traverse(mesh=>{if(mesh.isMesh&&!mesh.isInstancedMesh&&mesh.geometry&&!excluded(mesh)&&visible(mesh)&&!values(mesh.material).some(m=>m&&(/text|label|screen|display|hmi/i.test(m.name)||m.isMeshBasicMaterial)))targets.push(mesh);});

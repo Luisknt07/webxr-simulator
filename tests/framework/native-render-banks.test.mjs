@@ -8,6 +8,28 @@ const Banks=new Function('THREE',source)(THREE);
 function fixture(){const root=new THREE.Group();root.userData.editorPrefabKey='robot';const parent=new THREE.Group();parent.userData.robotJoint='J1';root.add(parent);const material=new THREE.MeshStandardMaterial({color:'#d97628',roughness:.49,metalness:.17}),meshes=[];
  for(let i=0;i<5;i++){const g=new THREE.BoxBufferGeometry(.2,.3,.4);g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(g.attributes.position.count*3).fill(172),3,true));const object=new THREE.Mesh(g,material);object.name='Native component '+i;object.position.set(i*.3,.4,i*.1);object.rotation.y=i*.15;object.castShadow=object.receiveShadow=true;object.userData.editorId='native:fixture:'+i;parent.add(object);meshes.push(object);}root.updateMatrixWorld(true);return{root,parent,material,meshes,banks:new Banks()};}
 function cleanup(f){f.banks.dispose();for(const mesh of f.meshes)mesh.geometry.dispose();f.material.dispose();}
+test('shared photographic normal maps preserve opted-in rigid tint batching and exact samplers', () => {
+  const f = fixture(), map = new THREE.Texture(), distinct = new THREE.Texture();
+  map.userData = distinct.userData = {sharedIndustrialTexture:true, industrialPhotographicKey:'steel:512'};
+  const materials = f.meshes.map((mesh, index) => {
+    mesh.geometry.deleteAttribute('color');
+    const material = f.material.clone();
+    material.color.setRGB(.2 + index / 10, .28, .37);
+    material.normalMap = index === 4 ? distinct : map;
+    mesh.material = material;
+    return material;
+  });
+  try {
+    f.banks.sync([f.root], {texturedTintObjects:[f.root]});
+    assert.equal(f.banks.getStats().sources, 4);
+    assert.equal(f.banks.banks[0].material.normalMap, map);
+    assert.equal(f.banks.banks[0].material.vertexColors, THREE.VertexColors);
+    assert.equal(f.meshes[4].layers.mask, 1);
+  } finally {
+    cleanup(f);
+    materials.forEach(material => material.dispose()); map.dispose(); distinct.dispose();
+  }
+});
 test('rigid render banks retain original semantic meshes and exact PBR geometry, UVs, colours, rays and parent motion',()=>{
  const f=fixture();try{
   const before=cost([f.root]),ids=f.parent.children.slice(),original=f.meshes.map(o=>({g:o.geometry,m:o.material,position:Array.from(o.geometry.attributes.position.array)}));f.banks.sync([f.root]);

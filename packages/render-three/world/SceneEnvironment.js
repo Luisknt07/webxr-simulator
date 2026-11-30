@@ -44,6 +44,7 @@ export default class SceneEnvironment {
     this.contextRenderer = null; this.contextCanvas = null; this.contextLost = false; this.recoveryShadowsDisabled = false;
     this.stats = {profile: 'native', shadowMaps: 0, shadowMapSize: 0, shadowFocus: 'native', reflectionBuilds: 0, contextLost: false, contextRestores: 0, recoveryShadowFallback: false};
     this.surfaceDetail = new industrialSurfaces.Detail(THREE); this.stats.surfaceDetail = this.surfaceDetail.stats;
+    this.ceiling = new industrialLighting.CeilingLighting(THREE); this.stats.ceiling = this.ceiling.stats;
     this.onContextLost = event => {
       if (event && event.preventDefault) event.preventDefault();
       if (this.contextLost) return;
@@ -52,6 +53,7 @@ export default class SceneEnvironment {
       // its restore handler replaces those caches, an RT's CPU object remains
       // valid but its rendered pixels cannot be recovered by texture upload.
       this.releaseRenderTargets();
+      this.ceiling.releaseLookupTextures();
       const performance = this.editor.performance;
       if (performance && performance.releaseContextTextureHandles) performance.releaseContextTextureHandles();
     };
@@ -123,7 +125,7 @@ export default class SceneEnvironment {
   }
 
   restore() {
-    this.surfaceDetail.restoreBindings();
+    this.surfaceDetail.restoreBindings(); this.ceiling.dispose();
     if (!this.scene || !this.original) return;
     this.scene.background = this.original.background;
     this.scene.environment = this.original.environment;
@@ -160,11 +162,12 @@ export default class SceneEnvironment {
   createReflections(renderer, config) {
     this.watchRenderer(renderer);
     if (this.contextLost) return null;
-    if (this.reflections && this.reflectionRenderer === renderer && this.reflectionProfile === config) return this.reflections.texture;
+    const layout = this.ceiling.reflectionLayout;
+    if (this.reflections && this.reflectionRenderer === renderer && this.reflectionProfile === config && this.capturedLayout === layout) return this.reflections.texture;
     if (this.editor.ctx?.vrMode || renderer.xr?.isPresenting) return this.reflections?.texture || null;
     if (this.reflections) {this.reflections.dispose(); this.reflections = null; this.reflectionRenderer = null; this.reflectionProfile = null;}
-    this.reflections = industrialLighting.captureReflections(THREE, renderer, config);
-    if (this.reflections) {this.reflectionRenderer = renderer; this.reflectionProfile = config; this.stats.reflectionBuilds++;}
+    this.reflections = industrialLighting.captureReflections(THREE, renderer, config, layout);
+    if (this.reflections) {this.reflectionRenderer = renderer; this.reflectionProfile = config; this.capturedLayout = layout; this.stats.reflectionBuilds++;}
     return this.reflections && this.reflections.texture;
   }
 
@@ -176,6 +179,12 @@ export default class SceneEnvironment {
     const graphics = editor.ctx.graphics, limits = graphics && graphics.getLimits ? graphics.getLimits() : null;
     this.stats.profile = profile + (xr ? '-xr' : '');
     this.stats.effectiveTier = limits && limits.tier || profile;
+    const features = industrialLighting.budget(limits, graphics?.hints, xr, profile);
+    this.ceiling.update(editor.document, editor.roomId, editor.changeVersion, config.industrialInterior);
+    const areaLights = this.ceiling.sync(this.scene, renderer, features.areaLights);
+    if (this.interiorFill?.parent) this.interiorFill.intensity = industrialLighting.litIntensity(config, 'ambientIntensity', areaLights);
+    this.surfaceDetail.sync(editor.document, editor.roomId, !!config.industrialInterior, editor.changeVersion,
+      features.concreteEdge, Math.min(4, limits?.maxAnisotropy || 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = config.exposure === undefined ? 1 : config.exposure;
     if (!this.original.environment) this.scene.environment = this.createReflections(renderer, config);
     const sun = this.original.lights.find(entry => entry.object.name === 'sun');
@@ -183,6 +192,7 @@ export default class SceneEnvironment {
     if (renderer.shadowMap) { renderer.shadowMap.enabled = enabled; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
     if (!sun) return;
     const light = sun.object; light.castShadow = enabled;
+    light.intensity = industrialLighting.litIntensity(config, 'sunIntensity', areaLights);
     if (!enabled) {
       if (light.shadow !== sun.shadow && light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; }
       this.stats.shadowMaps = this.stats.shadowMapSize = 0; this.stats.shadowFocus = this.recoveryShadowsDisabled ? 'context-recovery-fallback' : 'disabled'; return;
@@ -279,7 +289,7 @@ export default class SceneEnvironment {
     if (this.contextLost) return;
     const authoredConfig = this.getConfig(), indoor = this.configCache.indoor;
     const signature = authoredConfig ? JSON.stringify(authoredConfig) + '|' + indoor : '';
-    if (signature === this.signature) { this.syncRender(this.resolvedConfig); this.surfaceDetail.sync(this.editor.document, this.editor.roomId, !!(this.resolvedConfig && this.resolvedConfig.industrialInterior), this.editor.changeVersion); return; }
+    if (signature === this.signature) {this.syncRender(this.resolvedConfig); return;}
     this.restore(); this.signature = signature;
     const config = this.resolvedConfig = industrialLighting.profile(authoredConfig, indoor);
     if (!config) {this.surfaceDetail.dispose(); return;}
@@ -297,7 +307,6 @@ export default class SceneEnvironment {
       scene.add(this.interiorFill);
     }
     this.syncRender(config);
-    this.surfaceDetail.sync(this.editor.document, this.editor.roomId, !!config.industrialInterior, this.editor.changeVersion);
     if (config.sky === 'native') return;
     scene.background = new THREE.Color(config.skyColor);
     if (config.sky !== 'day') return;

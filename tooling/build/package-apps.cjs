@@ -6,13 +6,15 @@ const {createHash, randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {discoverEditorTools} = require('./editor-tools.cjs');
 const {tutorialAssets} = require('./tutorial-assets.cjs');
+const {CONCRETE_DETAIL_FILES} = require('../../packages/render-three/schema/industrial-rendering.js');
+const {PUBLIC_PBR_FILES} = require('../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js');
 const ROOT = path.resolve(__dirname, '../..');
 const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = 'vr-robot-dispatch';
 const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);
 const ASSET_CODE = new Set(['packages/tools/ai/assets/native-texture-ai-worker.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs']);
-const COMPILED = {'public-viewer': ['viewer.js', 'demo-scene.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
+const COMPILED = {'public-viewer': ['viewer.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
 const PRIVATE_SEGMENTS = new Set(['server', 'data', 'tests', 'test', 'node_modules', '.git', '.codex', '.agents']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const posix = value => value.split(path.sep).join('/');
@@ -147,6 +149,7 @@ function makePlan(root, application, compilation) {
   let scenes = [];
   if (application === 'public-viewer') {
     add('viewer.css', 'apps/public-viewer/viewer.css'); add('config.js', 'apps/public-viewer/config.js');
+    for (const file of [...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt']) add(file, file);
     add('packages/voice-assistant/voice-assistant.css','packages/voice-assistant/voice-assistant.css');
     add('packages/input-devices/input-device.css','packages/input-devices/input-device.css');
     add('packages/scene-capture/scene-capture.css','packages/scene-capture/scene-capture.css');
@@ -286,6 +289,16 @@ function removeGenerated(root, directory) {
   const relativeDirectory = posix(path.relative(root, absolute)); safePath(root, relativeDirectory); listDirectory(root, relativeDirectory);
   fs.rmSync(absolute, {recursive: true, force: false});
 }
+function renameArtifact(source, destination) {
+  for (const pause of [0, 100, 250, 500, 1000]) {
+    if (pause) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+    try { fs.renameSync(source, destination); return; }
+    catch (failure) {
+      // Windows scanners can briefly keep newly staged assets open.
+      if (process.platform !== 'win32' || pause === 1000 || !['EPERM', 'EACCES', 'EBUSY'].includes(failure.code) || fs.existsSync(destination)) throw failure;
+    }
+  }
+}
 function revisionFor(root, supplied) {
   if (supplied !== undefined) { if (typeof supplied !== 'string' || !supplied || supplied.length > 160 || /[\u0000-\u001f]/.test(supplied)) error('invalid_revision', 'Invalid build revision.'); return supplied; }
   const result = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8', windowsHide: true});
@@ -313,14 +326,14 @@ function packageApps(options = {}) {
     }
     for (const item of stages) {
       const destination = path.join(artifacts, item.plan.application), backup = fs.existsSync(destination) ? path.join(artifacts, '.smarttwin-backup-' + item.plan.application + '-' + randomUUID()) : null;
-      verifyExisting(root, item.plan.application, compilation); if (backup) fs.renameSync(destination, backup);
-      const entry = {destination, backup, installed: false}; committed.push(entry); fs.renameSync(item.staging, destination); entry.installed = true;
+      verifyExisting(root, item.plan.application, compilation); if (backup) renameArtifact(destination, backup);
+      const entry = {destination, backup, installed: false}; committed.push(entry); renameArtifact(item.staging, destination); entry.installed = true;
     }
   } catch (failure) {
     const rollback = [];
     for (const entry of committed.reverse()) try {
-      if (entry.installed) { const rejected = path.join(artifacts, '.smarttwin-rejected-' + randomUUID()); fs.renameSync(entry.destination, rejected); removeGenerated(root, rejected); }
-      if (entry.backup) fs.renameSync(entry.backup, entry.destination);
+      if (entry.installed) { const rejected = path.join(artifacts, '.smarttwin-rejected-' + randomUUID()); renameArtifact(entry.destination, rejected); removeGenerated(root, rejected); }
+      if (entry.backup) renameArtifact(entry.backup, entry.destination);
     } catch (error) { rollback.push(error); }
     for (const {staging} of stages) if (fs.existsSync(staging)) try { removeGenerated(root, staging); } catch (error) { rollback.push(error); }
     if (rollback.length) throw new AggregateError([failure, ...rollback], 'Packaging and rollback failed.'); throw failure;

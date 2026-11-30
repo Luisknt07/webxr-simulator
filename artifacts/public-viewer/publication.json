@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "cd0fbd9dd35fe6552f2a93dd93115d4d46d26c8f",
-  "bundleSha256": "e9a3aa02ef2c158ca13f1697dacad57d750ff004e454672c811955684c35ba1b",
+  "revision": "a7147c1b69ef5d4ccaba46efd5ad8198d87d5f0d",
+  "bundleSha256": "10e6596b1f3a2e205e001523cda2bd6362c23d1d21d6b34ff75ced86c5655c49",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,11 +18,123 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "d97b6e456a3b446a4abe3963640909821321894a4892555a97b3ba87a0b14d1a"
+      "sha256": "5fca5d465929ddfc038b80454378f59a1f994f6c65d2dd42970e4179011e45ad"
     },
     {
       "path": "index.html",
       "sha256": "d3c5208833b0eda4f79c66bef04dce8ce4a48e5ae0c91229d658ef6b2cdca875"
+    },
+    {
+      "path": "industrial-area-light-data.js",
+      "sha256": "aa756e6b37d472bacd7872ceb53e67b65d11c0a9dabf6d3ba5c152c6ba2a5565"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/LICENSE.txt",
+      "sha256": "210f69d7dd9a70bcf6bc3a7eeb2a863d5c0601495b390a541df5ce01d8d26c4b"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/cardboard-neutral-256.jpg",
+      "sha256": "3e1edf05a392aee2c091d5729000aae9970573dbe7cc68713b7e86e9c19240f0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/cardboard-neutral-512.jpg",
+      "sha256": "14a3b49e99b0be8f997195d0657c9b30c71ee0aeb5a4b0ed177b851e9c8cb9a0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/cardboard-normal-256.jpg",
+      "sha256": "3295bbbe0e680ff6b8a221333583730fdaf6f2af6c78bcd8ed3fc30d42ace4b7"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/cardboard-normal-512.jpg",
+      "sha256": "fd3f060d5166e07ba37dc54d5849aecbaa73a2f830170f288b2124f05fd12619"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/cardboard-roughness-256.jpg",
+      "sha256": "8e2c935d54d70a0575c71145bb02ede2ca806d0e399196ad98e5105655514d60"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/cardboard-roughness-512.jpg",
+      "sha256": "da029e4e6b645fdbac312c3c953bcf46f58e517a93e5af45bc707ecd0132e609"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-detail-1024.webp",
+      "sha256": "db6cc94bbd6564e463d024b587dda9807bdca0110eeb5fd1874c647098ace9b0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-detail-512.webp",
+      "sha256": "73bf8ef25aabd394ddd4fe5a91495f0f272e6dedcd686f6909768a788b41c6b1"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-neutral-256.jpg",
+      "sha256": "0c32141cc1ca0cacaac2348b39e53f54897aab0b56385371df04e04a8226b0dd"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-neutral-512.jpg",
+      "sha256": "2a19f645210ba6772f2982c48e59475e809e305a2ae0089ddcb03ef201c8c3ae"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-normal-256.jpg",
+      "sha256": "afb650c5b1e337b904ed0d1bdff3577e1d96abee39f21aa61a3ca301e6b8d43b"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-normal-512.jpg",
+      "sha256": "2fcd3bc4fe1e171a889c805033d184a87fe3fbb1215a107e3128caf97148d5f8"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-roughness-256.jpg",
+      "sha256": "761646fb4f54893089809c5d9d9b48c33cd58b262c7c3c040f6ba803b7d9ce27"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-roughness-512.jpg",
+      "sha256": "aed796ac5ac1597b4991848fbc6cc78e0f9d56290b88b05609be075144aa8caa"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-neutral-256.jpg",
+      "sha256": "f9b22c9af407809a6b8a7975dfec5173cf46455dd69dd1f92f48fc9776f340d9"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-neutral-512.jpg",
+      "sha256": "426d2a776f030a75266a4c408509426e260e4082c4abc69fbab5f187fc4795d9"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-normal-256.jpg",
+      "sha256": "2ae5160826f4d6ea8f1fe8b567d0a3c18ca14c3760188ffe99ca50195b757698"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-normal-512.jpg",
+      "sha256": "52b2d9962bcc94eb093467ba659eebf7c169c2f4f9a53f814a519fc979690f83"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-roughness-256.jpg",
+      "sha256": "b9f9667b076f229e599074dc581e2fa3033cef4e73f338b44d5063f58ed5d9bd"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-roughness-512.jpg",
+      "sha256": "9fac5a788291f6fadf82d642b3d80d2933aead22fb818cfd04e342b175962104"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/wood-neutral-256.jpg",
+      "sha256": "b22f135dc4e16d8e868391bd32324ce99d516c042d05256ab4dd82d30241e9ca"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/wood-neutral-512.jpg",
+      "sha256": "34d8dec35b50e5aa4c3f29920b9310806378b0757ffcf3d925172fd18936e3f7"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/wood-normal-256.jpg",
+      "sha256": "8c22ab3124e4bb513596d6f312671000ffcbad6bc6624f3ab6b8ba79c5db834d"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/wood-normal-512.jpg",
+      "sha256": "382ae4849c2cdf1eac3a3c2119372a4081ab3c6c2f5010cab3ec1c30c890d097"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/wood-roughness-256.jpg",
+      "sha256": "824add1386a43f0866149126f3e37e023936d89e2dd5e6f3853424c54166c659"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/wood-roughness-512.jpg",
+      "sha256": "5c0a2afa9aacac8a6ef293a3e800206eb2e6d10f3536487d4c5f55708f96253d"
     },
     {
       "path": "modules/logistica-industrial/assets/robot-pilot/LICENSE.txt",
@@ -138,7 +250,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "e9a3aa02ef2c158ca13f1697dacad57d750ff004e454672c811955684c35ba1b"
+      "sha256": "10e6596b1f3a2e205e001523cda2bd6362c23d1d21d6b34ff75ced86c5655c49"
     },
     {
       "path": "welcome.css",

@@ -33,3 +33,37 @@ adapter.dispose();f.root.traverse(n=>{if(n.geometry)n.geometry.dispose();if(n.ma
 const copied=fixture(),copyAdapter=new detail.Detail(THREE);copyAdapter.sync(copied.doc,'hall',true,1);const copy=copied.walls[0].mesh.material.clone(),oldHook=copied.walls[0].mesh.material.onBeforeCompile;copy.onBeforeCompile=function(shader,renderer){oldHook.call(this,shader,renderer);shader.uniforms.editorCustomHook={value:1};};copied.walls[0].mesh.material=copy;copyAdapter.sync(copied.doc,'hall',true,2);
 const composed={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};copy.onBeforeCompile(composed,{});assert.equal((composed.vertexShader.match(/varying vec3 industrialPosition;/g)||[]).length,1,'Editing and cloning a material cannot duplicate the architecture shader declarations.');assert.equal((composed.fragmentShader.match(/vec2 industrialUv =/g)||[]).length,1);assert.equal(composed.uniforms.editorCustomHook.value,1);assert.equal(composed.uniforms.industrialDetailMap.value,copyAdapter.maps.get('wall'));copyAdapter.dispose();copied.root.traverse(node=>{if(node.geometry)node.geometry.dispose();if(node.material)node.material.dispose();});
 console.log('Industrial surface detail: wall orientations/metres, pooled relief, idle caching, overrides, restoration and composed editor-clone shaders passed.');
+
+const previousImage = global.Image, requested = [];
+global.Image = class {
+  constructor() {requested.push(this);}
+  removeAttribute(name) {assert.equal(name,'src');this.cancelled=true;}
+};
+const photographed = fixture(), photos = new detail.Detail(THREE);
+try {
+  photos.sync(photographed.doc, 'hall', true, 0, 512);
+  assert.equal(requested.length, 1);
+  assert(requested[0].src.endsWith('/concrete-detail-512.webp'));
+  Object.assign(requested[0], {naturalWidth:512, naturalHeight:512});
+  requested[0].onload();
+  photos.sync(photographed.doc, 'hall', true, 0, 512);
+  assert.equal(photos.stats.textures, 1);
+  assert.equal(photos.stats.photoEdge, 512);
+  assert.equal(photos.maps.size, 0);
+  const shared = photographed.floor.mesh.material.industrialDetailMap;
+  assert(photographed.walls.every(wall => wall.mesh.material.industrialDetailMap === shared));
+  assert.equal(photographed.floor.mesh.material.defines.INDUSTRIAL_SURFACE_PHOTO, 1);
+  let disposed = 0; shared.addEventListener('dispose', () => disposed++);
+  photos.sync(photographed.doc, 'hall', true, 0, 1024);
+  assert.equal(disposed, 1);
+  assert.equal(photos.stats.photoEdge, 0);
+  assert(!photographed.floor.mesh.material.defines.INDUSTRIAL_SURFACE_PHOTO);
+  photos.sync(photographed.doc, 'hall', false, 0);
+  assert(requested[1].cancelled);
+  assert.equal(photos.stats.textures, 0);
+} finally {
+  if (previousImage === undefined) delete global.Image;
+  else global.Image = previousImage;
+  photos.dispose();
+  photographed.root.traverse(mesh => {mesh.geometry?.dispose();mesh.material?.dispose();});
+}

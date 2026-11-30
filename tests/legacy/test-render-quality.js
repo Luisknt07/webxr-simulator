@@ -15,9 +15,10 @@ const vrWall = new THREE.Mesh(geometry, material), vrRoof = new THREE.Mesh(geome
 vrWall.name = 'RV · pared posterior'; vrRoof.name = 'RV · cubierta'; flaggedShell.userData.editorIndustrialShell = true; root.add(vrWall, vrRoof, flaggedShell);
 const inactive = new THREE.Mesh(geometry, material); other.add(inactive);
 const genericFloor = new THREE.Mesh(geometry, material); genericFloor.scale.set(30, .05, 30); genericFloor.position.y = -.03; root.add(genericFloor);
-const markingGroup = require('../../modules/logistica-industrial/functions/presentacion/schema/industrialFloor').createVisual(THREE, {type: 'industrialFloor', version: 1, bounds: [-10, -8, 10, 8], floorY: .02, zones: [[-3, -2, 3, 2]], signs: [[3, 3, 0, 1, 6]]}); root.add(markingGroup);
-const tallPaintBatch = markingGroup.children.find(mesh => mesh.name === 'Pintura de seguridad amarilla');
-assert(tallPaintBatch.geometry.boundingBox.max.y > 1.8, 'The same real batch contains floor paint and a vertical sign, so ground-height culling alone is insufficient.');
+const markingGroup = require('../../modules/logistica-industrial/functions/presentacion/schema/industrialFloor').createVisual(THREE, {type: 'industrialFloor', version: 1, bounds: [-10, -8, 10, 8], floorY: .02, zones: [[-3, -2, 3, 2]], signs: [[3, 3, 0, 1, 6, 2, 1]]}); root.add(markingGroup);
+const floorPaint = markingGroup.children.find(mesh => mesh.name === 'Pintura de seguridad amarilla');
+const mountedSign = markingGroup.children.find(mesh => mesh.material.isMeshBasicMaterial && mesh.geometry.boundingBox.max.y > 1.8);
+assert(mountedSign, 'Include a real wall-mounted sign to verify it never enters the shadow pass.');
 const renderer = {toneMapping: THREE.NoToneMapping, toneMappingExposure: .8, shadowMap: {enabled: false, type: THREE.BasicShadowMap}, xr: {isPresenting: false}};
 const camera = new THREE.PerspectiveCamera(); camera.position.set(3, 2, 7); camera.updateMatrixWorld(true);
 const config = Object.assign(schema.defaultEnvironment('hall'), {sky: 'color', renderQuality: 'high', shadows: true, exposure: 1.15});
@@ -33,7 +34,7 @@ assert(machine.castShadow && machine.receiveShadow); assert(floor.receiveShadow 
 assert([vrWall, vrRoof, flaggedShell].every(mesh => mesh.receiveShadow && !mesh.castShadow), 'Legacy RV wall/roof names and explicit facility shells must not shadow themselves into dark triangles.');
 assert(genericFloor.receiveShadow && !genericFloor.castShadow, 'An existing generic level floor also receives contact shadows without self-shadow acne.');
 assert(markingGroup.children.every(mesh => mesh.receiveShadow && !mesh.castShadow), 'Batched floor paint and lettering receive contact shadows without projecting false paint/sign silhouettes across routes.');
-assert(tallPaintBatch.material.roughness >= .96 && tallPaintBatch.material.metalness === 0);
+assert(floorPaint.material.roughness >= .96 && floorPaint.material.metalness === 0);
 assert(!helper.castShadow && !helper.receiveShadow && !inactive.castShadow && !inactive.receiveShadow, 'Helpers and inactive rooms do not become shadow work.');
 assert.equal(machine.geometry, geometry); assert.equal(machine.material, material);
 const initialScans = scans, target = sun.target;
@@ -78,10 +79,13 @@ const MockThree = Object.assign({}, THREE, {PMREMGenerator: class {
   fromScene(room) { reflectionPasses++; assert.equal(mockRenderer.xr.enabled, false); assert(room.children.length >= 8); return {texture: reflectionPasses === 1 ? reflectionTexture : new THREE.Texture({width: 768, height: 768}), dispose() { reflectionDisposals++; }}; }
   dispose() { generatorDisposals++; }
 }});
-const MockEnvironment = new Function('THREE', 'schema', 'industrialLighting', 'industrialSurfaces', source)(MockThree, schema, industrialLighting, industrialSurfaces), reflections = new MockEnvironment({});
+const MockEnvironment = new Function('THREE', 'schema', 'industrialLighting', 'industrialSurfaces', source)(MockThree, schema, industrialLighting, industrialSurfaces), cachedReflections = new MockEnvironment({});
 assert.equal(mockRenderer.isWebGLRenderer, undefined);
-assert.equal(reflections.createReflections(mockRenderer), reflectionTexture); assert.equal(mockRenderer.xr.enabled, true);
-assert.equal(reflections.createReflections(mockRenderer), reflectionTexture); assert.equal(reflectionPasses, 1); assert.equal(generatorDisposals, 1);
+assert.equal(cachedReflections.createReflections(mockRenderer), reflectionTexture); assert.equal(mockRenderer.xr.enabled, true);
+assert.equal(cachedReflections.createReflections(mockRenderer), reflectionTexture); assert.equal(reflectionPasses, 1); assert.equal(generatorDisposals, 1);
+cachedReflections.dispose();
+reflectionPasses = reflectionDisposals = generatorDisposals = 0;
+const reflections = new MockEnvironment({});
 const recoveryScene = new THREE.Scene(), recoveryRoot = new THREE.Group(), recoverySun = new THREE.DirectionalLight(); recoverySun.name = 'sun'; recoveryScene.add(recoveryRoot, recoverySun);
 const recoveryMesh = new THREE.Mesh(new THREE.BoxBufferGeometry(), new THREE.MeshStandardMaterial()); recoveryRoot.add(recoveryMesh);
 const recoveryConfig = Object.assign(schema.defaultEnvironment('hall'), {sky: 'color', renderQuality: 'high', shadows: true}), savedRecovery = JSON.stringify(recoveryConfig), nativeShadow = recoverySun.shadow;

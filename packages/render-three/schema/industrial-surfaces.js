@@ -1,5 +1,6 @@
 'use strict';
 const {FloorContactOcclusion, byteBudget} = require('../src/FloorContactOcclusion.cjs');
+const {CONCRETE_DETAIL_FILES} = require('./industrial-rendering.js');
 
 // Derived architecture detail, shared by the public viewer and Workspace.
 // As in SurfaceMaterialSystem, immutable seeded pixels are pooled; this smaller
@@ -49,22 +50,59 @@ function uvAt(kind, world, normal) {
   return kind === 'floor' ? [world[0] / PERIOD_M, world[2] / PERIOD_M] : Math.abs(normal[0]) > Math.abs(normal[2]) ? [world[2] / PERIOD_M, world[1] / PERIOD_M] : [world[0] / PERIOD_M, world[1] / PERIOD_M];
 }
 class Detail {
-  constructor(THREE) {this.THREE = THREE; this.bindings = new Map(); this.maps = new Map(); this.contact = new FloorContactOcclusion(THREE); this.lastScan = -Infinity; this.key = null; this.stats = {textures: 0, materials: 0, scans: 0, allocations: 0, bytes: 0, contactBytes: 0, contactFootprints: 0};}
+  constructor(THREE) {
+    this.THREE = THREE; this.bindings = new Map(); this.maps = new Map(); this.contact = new FloorContactOcclusion(THREE);
+    this.lastScan = -Infinity; this.key = null;
+    this.photo = null; this.request = null; this.photoEdge = 0;
+    this.stats = {textures: 0, materials: 0, scans: 0, allocations: 0, bytes: 0, photoEdge: 0, contactBytes: 0, contactFootprints: 0};
+  }
+  loadPhoto(edge, anisotropy) {
+    if (edge === this.photoEdge) return;
+    this.releasePhoto();
+    this.photoEdge = edge;
+    if (!edge || typeof Image !== 'function') return;
+    const image = this.request = new Image(), T = this.THREE;
+    image.onload = () => {
+      if (image !== this.request) return;
+      image.onload = image.onerror = null;
+      this.request = null;
+      if (image.naturalWidth !== edge || image.naturalHeight !== edge) return;
+      const texture = new T.Texture(image);
+      texture.name = 'Industrial · hormigón fotográfico PBR · ' + edge;
+      texture.encoding = T.LinearEncoding; texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      texture.minFilter = T.LinearMipmapLinearFilter; texture.magFilter = T.LinearFilter;
+      texture.anisotropy = anisotropy; texture.needsUpdate = true;
+      texture.userData = {industrialSurfaceDetail: true};
+      this.photo = texture; this.stats.allocations++;
+    };
+    image.onerror = () => {if (image === this.request) this.request = null;};
+    image.src = CONCRETE_DETAIL_FILES[edge === 1024 ? 1 : 0];
+  }
+  releasePhoto() {
+    if (this.request) {
+      this.request.onload = this.request.onerror = null;
+      this.request.removeAttribute('src');
+      this.request = null;
+    }
+    if (this.photo) {this.restoreBindings(); this.photo.dispose(); this.photo = null;}
+    this.photoEdge = 0;
+  }
   texture(kind) {
+    if (this.photo) return this.photo;
     if (this.maps.has(kind)) return this.maps.get(kind);
     const T = this.THREE, texture = new T.DataTexture(pixels(kind), SIZE, SIZE, T.RGBAFormat);
     texture.name = 'Industrial · ' + kind + ' · pigmento, rugosidad y relieve'; texture.encoding = T.LinearEncoding;
     texture.wrapS = texture.wrapT = T.RepeatWrapping; texture.magFilter = T.LinearFilter; texture.minFilter = T.LinearMipmapLinearFilter;
     texture.generateMipmaps = true; texture.anisotropy = 2; texture.needsUpdate = true;
     texture.userData = {industrialSurfaceDetail: true}; this.maps.set(kind, texture); this.stats.allocations++;
-    this.stats.textures = this.maps.size; this.stats.bytes = this.maps.size * SIZE * SIZE * 4 * 4 / 3; return texture;
+    return texture;
   }
   install(material, kind, floorY) {
     if (!material || !material.isMeshStandardMaterial || material.transparent && material.opacity < .95) return;
-    const existing = this.bindings.get(material);
-    if (existing && material.onBeforeCompile === existing.wrapper) {existing.floor.value = floorY; if (kind === 'floor') material.industrialContactMap = this.contact.texture; return;}
+    const existing = this.bindings.get(material), texture = this.texture(kind);
+    if (existing && existing.texture === texture && existing.kind === kind && material.onBeforeCompile === existing.wrapper) {existing.floor.value = floorY; if (kind === 'floor') material.industrialContactMap = this.contact.texture; return;}
     if (existing) {this.remove(material, existing); this.bindings.delete(material);}
-    const texture = this.texture(kind), previous = {compile: material.onBeforeCompile, defines: material.defines, extensions: material.extensions, detailMap: material.industrialDetailMap, contactMap: material.industrialContactMap, batchShader: material.staticArchitectureBatchShader};
+    const previous = {compile: material.onBeforeCompile, defines: material.defines, extensions: material.extensions, detailMap: material.industrialDetailMap, contactMap: material.industrialContactMap, batchShader: material.staticArchitectureBatchShader};
     const floor = {value: floorY}, isFloor = kind === 'floor', contact = this.contact;
     const wrapper = function(shader, renderer) {
       if (previous.compile) previous.compile.call(this, shader, renderer);
@@ -87,44 +125,63 @@ class Detail {
           reflectedLight.indirectSpecular *= visibility;
         }`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' +
-        'vec2 industrialUv = ' + (isFloor ? 'industrialPosition.xz' : '(abs(industrialNormal.x) > abs(industrialNormal.z) ? industrialPosition.zy : industrialPosition.xy)') + ' * 0.25;\n' +
+        'vec2 industrialUv = ' + (isFloor ? 'industrialPosition.xz' : '(abs(industrialNormal.x) > abs(industrialNormal.z) ? industrialPosition.zy : industrialPosition.xy)') + ';\n' +
+        '#ifdef INDUSTRIAL_SURFACE_PHOTO\nindustrialUv *= 1.0 / 2.1;\n#else\nindustrialUv *= 0.25;\n#endif\n' +
         'vec4 industrialSample = texture2D(industrialDetailMap, industrialUv);\n' +
         'float industrialMacro = sin(industrialPosition.x * 0.17 + industrialPosition.z * 0.13) * sin(industrialPosition.z * 0.21 - industrialPosition.x * 0.11);\n' +
+        '#ifdef INDUSTRIAL_SURFACE_PHOTO\n' +
+        'float industrialPigment = 0.91 + (industrialSample.a - 0.91) * 2.6 + industrialMacro * 0.035;\n' +
+        'diffuseColor.rgb *= clamp(industrialPigment, 0.56, 1.14);\n#else\n' +
         'float industrialPigment = 0.58 + industrialSample.r * 0.63 + industrialMacro * 0.025;\n' +
         'float industrialAge = industrialSample.a * ' + (isFloor ? '0.22' : '(0.12 + 0.18 * (1.0 - smoothstep(0.04, 0.8, industrialPosition.y - industrialFloorY)))') + ';\n' +
-        'diffuseColor.rgb *= mix(vec3(industrialPigment), vec3(0.61, 0.56, 0.49), industrialAge);');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.86 + industrialSample.g * 0.18), 0.68, 1.0);');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' +
-        'vec2 industrialDx = dFdx(industrialUv), industrialDy = dFdy(industrialUv);\n' +
-        'float industrialHx = (texture2D(industrialDetailMap, industrialUv + industrialDx).b - industrialSample.b) * 0.012;\n' +
-        'float industrialHy = (texture2D(industrialDetailMap, industrialUv + industrialDy).b - industrialSample.b) * 0.012;\n' +
-        'vec3 industrialSx = dFdx(-vViewPosition), industrialSy = dFdy(-vViewPosition);\n' +
-        'vec3 industrialR1 = cross(industrialSy, normal), industrialR2 = cross(normal, industrialSx);\n' +
-        'float industrialDet = dot(industrialSx, industrialR1);\n' +
-        'normal = normalize(max(abs(industrialDet), 0.00000001) * normal - sign(industrialDet) * (industrialHx * industrialR1 + industrialHy * industrialR2));');
+        'diffuseColor.rgb *= mix(vec3(industrialPigment), vec3(0.61, 0.56, 0.49), industrialAge);\n#endif');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        #ifdef INDUSTRIAL_SURFACE_PHOTO
+          roughnessFactor = clamp(roughnessFactor * (${isFloor ? '0.72' : '0.87'} + (industrialSample.b - 0.83) * 0.55), 0.48, 1.0);
+        #else
+          roughnessFactor = clamp(roughnessFactor * (0.86 + industrialSample.g * 0.18), 0.68, 1.0);
+        #endif`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec2 industrialDx = dFdx(industrialUv), industrialDy = dFdy(industrialUv);
+        vec3 industrialSx = dFdx(-vViewPosition), industrialSy = dFdy(-vViewPosition);
+        vec3 industrialR1 = cross(industrialSy, normal), industrialR2 = cross(normal, industrialSx);
+        #ifdef INDUSTRIAL_SURFACE_PHOTO
+          vec3 industrialTangent = industrialR1 * industrialDx.x + industrialR2 * industrialDy.x;
+          vec3 industrialBitangent = industrialR1 * industrialDx.y + industrialR2 * industrialDy.y;
+          float industrialScale = inversesqrt(max(max(dot(industrialTangent, industrialTangent), dot(industrialBitangent, industrialBitangent)), 1e-12));
+          vec2 industrialSlope = (industrialSample.rg * 2.0 - 1.0) * ${isFloor ? '0.24' : '0.36'};
+          normal = normalize(normal + industrialScale * (industrialSlope.x * industrialTangent + industrialSlope.y * industrialBitangent));
+        #else
+          float industrialHx = (texture2D(industrialDetailMap, industrialUv + industrialDx).b - industrialSample.b) * 0.012;
+          float industrialHy = (texture2D(industrialDetailMap, industrialUv + industrialDy).b - industrialSample.b) * 0.012;
+          float industrialDet = dot(industrialSx, industrialR1);
+          normal = normalize(max(abs(industrialDet), 0.00000001) * normal - sign(industrialDet) * (industrialHx * industrialR1 + industrialHy * industrialR2));
+        #endif`);
     };
     material.defines = Object.assign({}, material.defines, {INDUSTRIAL_SURFACE_DETAIL: isFloor ? 1 : 2});
+    if (texture === this.photo) material.defines.INDUSTRIAL_SURFACE_PHOTO = 1;
+    else delete material.defines.INDUSTRIAL_SURFACE_PHOTO;
     material.extensions = Object.assign({}, material.extensions, {derivatives: true}); material.onBeforeCompile = wrapper;
     if (material.userData && material.userData.staticArchitectureBatchKey) material.staticArchitectureBatchShader = wrapper;
     // Discoverable by the existing GPU texture accounting, outside serialized data.
     material.industrialDetailMap = texture; material.needsUpdate = true;
     if (isFloor) material.industrialContactMap = contact.texture;
-    this.bindings.set(material, {previous, wrapper, kind, floor}); this.stats.materials = this.bindings.size;
+    this.bindings.set(material, {previous, wrapper, kind, floor, texture}); this.stats.materials = this.bindings.size;
   }
   remove(material, state) {
     // Another editor/module may replace its shader while retaining the same
     // material. Never overwrite that newer hook, but retire our own samplers.
     if (material.onBeforeCompile === state.wrapper) {material.onBeforeCompile = state.previous.compile; material.defines = state.previous.defines; material.extensions = state.previous.extensions;}
-    if (material.industrialDetailMap === this.maps.get(state.kind)) {if (state.previous.detailMap === undefined) delete material.industrialDetailMap; else material.industrialDetailMap = state.previous.detailMap;}
+    if (material.industrialDetailMap === state.texture) {if (state.previous.detailMap === undefined) delete material.industrialDetailMap; else material.industrialDetailMap = state.previous.detailMap;}
     if (state.kind === 'floor' && material.industrialContactMap === this.contact.texture) {if (state.previous.contactMap === undefined) delete material.industrialContactMap; else material.industrialContactMap = state.previous.contactMap;}
     if (material.staticArchitectureBatchShader === state.wrapper) {if (state.previous.batchShader === undefined) delete material.staticArchitectureBatchShader; else material.staticArchitectureBatchShader = state.previous.batchShader;}
     material.needsUpdate = true;
   }
-  sync(document, roomId, enabled, version) {
+  sync(document, roomId, enabled, version, edge = 0, anisotropy = 2) {
     if (!enabled || !document || !document.additions) {this.dispose(); return;}
     const root = document.getRoot && document.getRoot(roomId), key = [document, roomId, root, root && root.visible, document.loadGeneration, version, document.additions.size];
     const now = Date.now(), changed = !this.key || key.some((value, index) => value !== this.key[index]);
-    if (!changed && now - this.lastScan < 350) return;
+    if (!changed && this.lastPhoto === this.photo && (!this.bindings.size || edge === this.photoEdge) && now - this.lastScan < 350) return;
     this.key = key; this.lastScan = now; this.stats.scans++;
     const candidates = [], live = new Set(), entries = [], ground = new this.THREE.Box3(); let floorY = root ? root.getWorldPosition(new this.THREE.Vector3()).y : 0;
     document.additions.forEach(entry => {
@@ -134,18 +191,33 @@ class Detail {
       if (kind === 'floor') {entry.object.updateWorldMatrix(true, true);const bounds = new this.THREE.Box3().setFromObject(entry.object);ground.union(bounds);floorY = ground.max.y;}
       entry.object.traverse(node => {
         if (!node.isMesh || !node.geometry || node.userData.editorHelper || node.userData.editorRuntimeHelper || node.userData.industrialFloorMarking || node.userData.editorGeometryReplaced) return;
-        (Array.isArray(node.material) ? node.material : [node.material]).filter(Boolean).forEach(material => {live.add(material); candidates.push({material, kind});});
+        (Array.isArray(node.material) ? node.material : [node.material]).forEach(material => {
+          if (material?.isMeshStandardMaterial && (!material.transparent || material.opacity >= .95)) {
+            live.add(material); candidates.push({material, kind});
+          }
+        });
       });
     });
     this.bindings.forEach((state, material) => {if (!live.has(material)) {this.remove(material, state); this.bindings.delete(material);}});
     if (changed) this.contact.update(entries, ground);
+    if (candidates.length) this.loadPhoto(edge, anisotropy);
+    this.lastPhoto = this.photo;
     this.stats.contactBytes = this.contact.texture ? byteBudget : 0;
     this.stats.contactFootprints = this.contact.footprints;
     candidates.forEach(({material, kind}) => this.install(material, kind, floorY)); this.stats.materials = this.bindings.size;
     if (!this.bindings.size) this.releaseMaps();
+    else {
+      if (this.photo) {this.maps.forEach(texture => texture.dispose()); this.maps.clear();}
+      this.stats.photoEdge = this.photo ? this.photoEdge : 0;
+      this.stats.textures = this.maps.size + (this.photo ? 1 : 0);
+      this.stats.bytes = Math.round((this.maps.size * SIZE * SIZE + this.stats.photoEdge ** 2) * 16 / 3);
+    }
   }
   restoreBindings() {this.bindings.forEach((state, material) => this.remove(material, state)); this.bindings.clear(); this.key = null; this.stats.materials = 0;}
-  releaseMaps() {this.maps.forEach(texture => texture.dispose()); this.maps.clear(); this.contact.dispose(); this.stats.textures = this.stats.bytes = this.stats.contactBytes = this.stats.contactFootprints = 0;}
+  releaseMaps() {
+    this.maps.forEach(texture => texture.dispose()); this.maps.clear(); this.contact.dispose(); this.releasePhoto(); this.lastPhoto = null;
+    this.stats.textures = this.stats.bytes = this.stats.photoEdge = this.stats.contactBytes = this.stats.contactFootprints = 0;
+  }
   dispose() {this.restoreBindings(); this.releaseMaps();}
 }
 module.exports = {Detail, pixels, kindOf, uvAt, SIZE, PERIOD_M};

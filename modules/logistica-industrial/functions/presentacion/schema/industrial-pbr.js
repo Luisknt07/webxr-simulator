@@ -9,6 +9,9 @@ const PROFILES=[
  {id:'concrete',name:'Hormigón industrial',provider:'Poly Haven',source:'https://polyhaven.com/a/concrete_floor',normalStrength:.17,roughnessMean:.8335,metalness:0,roughness:.89,color:'#999b93'}
 ];
 function path(id,channel,edge=512){if(!PROFILES.some(p=>p.id===id)||!['color','neutral','normal','roughness'].includes(channel)||![256,512,1024].includes(edge))throw Error('Material fotográfico inválido.');return "modules/logistica-industrial/assets/materials/pbr/"+id+'-'+channel+'-'+edge+'.jpg';}
+const PUBLIC_PROFILES = Object.freeze(['steel', 'wood', 'rubber', 'cardboard']);
+const PUBLIC_PBR_FILES = PUBLIC_PROFILES.flatMap(id => [256, 512].flatMap(edge =>
+  ['neutral', 'normal', 'roughness'].map(channel => path(id, channel, edge))));
 function classify(material,mesh){const label=[material.name,material.userData&&material.userData.industrialMaterialRole,mesh.name,mesh.userData&&mesh.userData.industrialMaterialRole].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  if(/decal|sticker|etiqueta|label|calcomania|shipping|barcode|text|screen|display|hmi|lente|emisor|reflector|haz laser/.test(label)||material.isShaderMaterial||material.isMeshBasicMaterial||material.opacity<.75||material.emissive&&material.emissiveIntensity>.1&&material.emissive.getHex()!==0)return null;
  const role=String(material.userData&&material.userData.industrialMaterialRole||'').toLowerCase();
@@ -26,4 +29,4 @@ function classify(material,mesh){const label=[material.name,material.userData&&m
  if(/steel|metal|acero|alumin|rodill|roller|llanta|rim|chrome|crom|shaft|eje |tornill|perno|tuerca|cilindro|vastago|piston|hidraulic|brida|fijacion|corredera|guias/.test(label)||material.metalness>.5)return 'steel';
  return material.metalness>.15?'paint':null;
 }
-module.exports={PROFILES,path,classify};
+module.exports={PROFILES,path,classify,PUBLIC_PROFILES,PUBLIC_PBR_FILES};
