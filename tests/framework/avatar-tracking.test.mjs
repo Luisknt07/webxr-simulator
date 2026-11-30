@@ -64,23 +64,102 @@ test('a real forklift anchors all four human rigs to its pedals and wheel and fo
   }
  }finally{f.driving.dispose();}
 });
+test('desktop cab animation keeps every avatar seated through both steering locks without stretching the sleeves',async()=>{
+ const f=require('../legacy/test-vehicle-driving.js').setup(false);
+ assert(f.driving.mount(f.record.id));
+ const steering=f.driving.cab.controls.find(control=>control.kind==='wheel');
+ const native=f.api.rig(f.record),wheel=native.controls.wheel;
+ try{
+  for(const base of ['human-f07','human-f04','human-m04','human-m06']){
+   const local=new LocalDriverAvatar(f.ctx),user={id:base,avatar:{base,bodyMode:'upper'}};
+   try{
+    local.update(user,0);await local.rig.ready;
+    const rig=local.rig,bone=name=>rig.bones.get('Bip01 '+name),previous={};
+    for(let sample=0;sample<=96;sample++){
+     // One turn in each direction, with the same continuous chassis motion
+     // seen in advance/reverse and with a render cadence faster than 30 Hz.
+     f.record.object.translateZ(sample<48?.021:-.021);
+     f.record.object.rotateY(.012*Math.cos(sample*Math.PI/48));
+     f.driving.cab.poseValue(steering,Math.sin(sample*Math.PI/48));
+     f.driving.follow();
+     local.update(user,1000+sample*1000/90);
+     const {cab}=f.driving.operatorPose({exact:true});
+     assert(bone('Pelvis').getWorldPosition(new T.Vector3()).distanceTo(new T.Vector3().fromArray(cab.hips))<1e-5,
+      base+' must move with the seat at every rendered frame');
+     for(const side of ['left','right']){
+      const prefix=side[0].toUpperCase()+' ',upper=bone(prefix+'UpperArm'),lower=bone(prefix+'Forearm'),wrist=bone(prefix+'Hand');
+      assert(rig.parts.get(side+'Arm').every(mesh=>mesh.visible));
+      assert(rig.parts.get(side+'Hand').every(mesh=>mesh.visible));
+      for(const [parent,child] of [[upper,lower],[lower,wrist]]){
+       const natural=rig.rest.get(parent).position.distanceTo(rig.rest.get(child).position)*rig.renderScale;
+       const actual=parent.getWorldPosition(new T.Vector3()).distanceTo(child.getWorldPosition(new T.Vector3()));
+       assert(Math.abs(actual-natural)<.001,base+' '+side+' must keep the native bone length');
+      }
+      const wristWorld=wrist.getWorldPosition(new T.Vector3());
+      assert(wristWorld.distanceTo(new T.Vector3().fromArray(cab[side+'Grip']))<.001);
+      const wristOnWheel=wheel.object.worldToLocal(wristWorld);
+      assert(Math.abs(Math.hypot(wristOnWheel.x,wristOnWheel.y)-wheel.radius-.063)<.001);
+      assert(Math.abs(wristOnWheel.z-.060)<.001);
+      const fingerPoint=joint=>wheel.object.worldToLocal(bone(prefix+joint).getWorldPosition(new T.Vector3()));
+      const knuckle=fingerPoint('Finger2'),tip=fingerPoint('Finger22');
+      assert(knuckle.z>.01&&tip.z<-.012&&Math.abs(Math.hypot(tip.x,tip.y)-wheel.radius)<.04,
+       base+' '+side+' fingers must wrap the real rim');
+      const rotation=lower.getWorldQuaternion(new T.Quaternion());
+      if(previous[side])assert(rotation.angleTo(previous[side])<.09,base+' '+side+' forearm must turn continuously');
+      previous[side]=rotation;
+     }
+     if(sample===24||sample===72)assert(rimClearance(rig,wheel)>.006);
+    }
+   }finally{local.dispose();}
+  }
+ }finally{f.driving.dispose();}
+});
+test('desktop operator reaches the lift lever and brake progressively in the moving cab',async()=>{
+ const f=require('../legacy/test-vehicle-driving.js').setup(false);
+ assert(f.driving.mount(f.record.id));
+ const local=new LocalDriverAvatar(f.ctx),user={id:'operator',avatar:{base:'human-f07'}};
+ try{
+  local.update(user,0);await local.rig.ready;
+  const keys=['leftFoot','rightGrip'];
+  const relative=point=>f.api.rig(f.record).cabin.worldToLocal(new T.Vector3().fromArray(point));
+  local.update(user,1000);
+  const start=keys.map(key=>relative(local.rig.last.cab[key]));
+  f.driving.cab.showInput({lift:.7,brake:1,throttle:0});
+  const target=f.driving.operatorPose({exact:true}).cab;
+  const targetContacts=keys.map(key=>relative(target[key]));
+  for(let frame=1;frame<=25;frame++){
+   f.record.object.position.z+=.019;f.record.object.rotateY(.01);f.driving.follow();
+   local.update(user,1000+frame*1000/60);
+   const displayed=keys.map(key=>relative(local.rig.last.cab[key]));
+   if(frame===1)displayed.forEach((point,i)=>{
+    assert(point.distanceTo(start[i])>.005&&point.distanceTo(start[i])<.032);
+    assert(point.distanceTo(targetContacts[i])>.035);
+   });
+   if(frame===25)displayed.forEach((point,i)=>assert(point.distanceTo(targetContacts[i])<.001));
+  }
+ }finally{local.dispose();f.driving.dispose();}
+});
 test('a seated local XR sleeve joins the measured wrists on consecutive frames and releases lost tracking',async()=>{
  const f=require('../legacy/test-vehicle-driving.js').setup(false);
  assert(f.driving.mount(f.record.id));f.ctx.vrMode=true;
- const local=new LocalDriverAvatar(f.ctx),cab=f.driving.operatorPose().cab;
+ const local=new LocalDriverAvatar(f.ctx),steering=f.driving.cab.controls.find(control=>control.kind==='wheel');
  const user={id:'cab-qa',avatar:{base:'human-f07',bodyMode:'upper'}};
  const tracks=['left','right'].map(side=>{
   const skin=new XRHandMesh(side),grip=new T.Group();
   f.ctx.cameraRig.add(skin.root);grip.xrInputVisual={skin};
   f.ctx.raycontrol.controllers.push({inputSource:{handedness:side,hand:{}},grip});
-  return {side,skin,originalColor:skin.material.color.clone(),reference:f.ctx.cameraRig.worldToLocal(new T.Vector3().fromArray(cab[side+'Grip']))};
+  return {side,skin,originalColor:skin.material.color.clone()};
  });
  try{
   local.update(user,0);await local.rig.ready;
-  for(let frame=0;frame<3;frame++){
+  for(let frame=0;frame<15;frame++){
+   f.driving.cab.poseValue(steering,Math.sin(frame*Math.PI/7));
    f.record.object.position.x+=.06;f.record.object.rotation.y+=.12;f.driving.follow();
-   for(const {skin,reference} of tracks){
-    skin.tracked(new Map(HAND_JOINTS.map((name,i)=>[name,new T.Matrix4().makeTranslation(reference.x+i*.001,reference.y+frame*.04,reference.z)])));
+   const {cab}=f.driving.operatorPose({exact:true});
+   for(const {side,skin} of tracks){
+    const point=new T.Vector3().fromArray(cab[side+'Grip']).add(new T.Vector3(0,Math.sin(frame*.6)*.035,0));
+    const reference=f.ctx.cameraRig.worldToLocal(point);
+    skin.tracked(new Map(HAND_JOINTS.map((name,i)=>[name,new T.Matrix4().makeTranslation(reference.x+i*.001,reference.y,reference.z)])));
    }
    local.update(user,100+frame*(1000/90));
    for(const {side,skin} of tracks){
@@ -92,7 +171,7 @@ test('a seated local XR sleeve joins the measured wrists on consecutive frames a
     assert(skin.material.color.equals(new T.Color(local.rig.skinTone).convertSRGBToLinear()));
    }
   }
-  tracks.forEach(({skin})=>{skin.root.visible=false;});local.update(user,150);
+  tracks.forEach(({skin})=>{skin.root.visible=false;});local.update(user,300);
   for(const {skin,side,originalColor} of tracks){
    assert(local.rig.parts.get(side+'Arm').every(mesh=>!mesh.visible));
    assert(local.rig.parts.get(side+'Hand').every(mesh=>!mesh.visible));

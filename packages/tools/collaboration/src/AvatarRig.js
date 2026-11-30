@@ -4,13 +4,15 @@ import XRHandMesh from '../../../render-three/src/XRHandMesh.js';
 import {HAND_JOINTS,BODY_JOINTS} from './AvatarTracking.js';
 import {createHumanAppearance} from './HumanAvatarAppearance.js';
 
-const UP=new THREE.Vector3(0,1,0),vector=row=>new THREE.Vector3().fromArray(row);
+const UP=new THREE.Vector3(0,1,0),SIDE=new THREE.Vector3(1,0,0),vector=row=>new THREE.Vector3().fromArray(row);
+const seatedLean=new THREE.Quaternion().setFromAxisAngle(SIDE,-.13);
 // Only this remote skin is retargeted. Device input and collisions are untouched.
 export function createAvatarRig(config={}){
  const root=new THREE.Group(),head=new THREE.Group(),torso=new THREE.Group(),hands={left:new THREE.Group(),right:new THREE.Group()};root.add(head,torso,hands.left,hands.right);
  const rig={root,head,torso,hands,status:'loading',model:null,disposed:false,remoteHands:{},parts:new Map(),bones:new Map(),rest:new Map(),last:null};
  const choice=humanChoice(config),mode=['tracked','upper','complete'].includes(config.bodyMode)?config.bodyMode:'upper';
  const origin=new THREE.Vector3(),modified=new Set(),jointPosition=new THREE.Vector3(),jointRotation=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1);
+ const wheelHands={};
  // A marker is only a temporary loading/error fallback. Every profile loads
  // one of the shipped humans, including legacy identity/capsule appearances.
  const markerMaterial=new THREE.MeshStandardMaterial({color:config.bodyColor||'#5cead5',roughness:.85,metalness:0});markerMaterial.color.convertSRGBToLinear();
@@ -31,6 +33,46 @@ export function createAvatarRig(config={}){
  function restPoint(b,yaw){return rig.rest.get(b).position.clone().multiplyScalar(rig.renderScale||1).applyQuaternion(yaw);}
  function aim(b,child,from,to,yaw){if(!b||!child)return;const axis=rig.rest.get(child).position.clone().sub(rig.rest.get(b).position).applyQuaternion(yaw).normalize(),direction=to.clone().sub(from).normalize();const q=new THREE.Quaternion().setFromUnitVectors(axis,direction).multiply(yaw.clone().multiply(rig.rest.get(b).quaternion));setWorld(b,from,q);}
  function show(part,visible){for(const mesh of rig.parts.get(part)||[])mesh.visible=visible;}
+ function calibrateWheelHand(side){
+  const prefix=side==='left'?'L ':'R ',rest=name=>rig.rest.get(bone(prefix+name));
+  const wrist=rest('Hand'),index=rest('Finger1'),middle=rest('Finger2'),ring=rest('Finger3'),little=rest('Finger4');
+  if(!wrist||!index||!middle||!ring||!little)return;
+  const along=middle.position.clone().lerp(ring.position,.5).sub(wrist.position).normalize();
+  const thumb=index.position.clone().sub(little.position);
+  thumb.addScaledVector(along,-thumb.dot(along)).normalize();
+  const normal=new THREE.Vector3().crossVectors(along,thumb);
+  const inverseFrame=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(along,thumb,normal)).inverse();
+  normal.multiplyScalar(side==='left'?-1:1);
+  const joints=[];
+  for(const finger of ['1','2','3','4'])for(const [suffix,next,angle] of [['','1',1.2],['1','2',.85]]){
+   const name='Finger'+finger+suffix,current=rest(name),child=rest('Finger'+finger+next);
+   if(!current||!child)continue;
+   const axis=child.position.clone().sub(current.position).cross(normal).normalize().applyQuaternion(current.quaternion.clone().inverse());
+   joints.push({bone:bone(prefix+name),axis,angle});
+  }
+  wheelHands[side]={offset:inverseFrame.multiply(wrist.quaternion),joints};
+ }
+ function gripWheel(side,forearm,wrist,from,to,grips){
+  const hand=wheelHands[side],rotation=grips?.[side],weight=side==='right'?grips?.rightWeight??1:1;
+  if(!hand||!rotation||weight<.001)return;
+  const inverseRoot=root.getWorldQuaternion(new THREE.Quaternion()).inverse();
+  const current=inverseRoot.clone().multiply(wrist.getWorldQuaternion(new THREE.Quaternion()));
+  const resolved=current.clone().slerp(new THREE.Quaternion().fromArray(rotation).multiply(hand.offset),weight);
+  // Share axial rotation with the forearm, keeping the elbow and wrist on
+  // their solved points and avoiding all of the twist at the sleeve seam.
+  const axis=to.clone().sub(from).normalize();
+  const relative=resolved.clone().multiply(current.inverse());
+  const twist=2*Math.atan2(relative.x*axis.x+relative.y*axis.y+relative.z*axis.z,relative.w);
+  const angle=THREE.Math.clamp(Math.atan2(Math.sin(twist),Math.cos(twist)),-.95,.95);
+  const forearmRotation=inverseRoot.multiply(forearm.getWorldQuaternion(new THREE.Quaternion()));
+  setWorld(forearm,null,new THREE.Quaternion().setFromAxisAngle(axis,angle).multiply(forearmRotation));
+  setWorld(wrist,null,resolved);
+  const turn=new THREE.Quaternion();
+  for(const joint of hand.joints){
+   joint.bone.quaternion.multiply(turn.setFromAxisAngle(joint.axis,joint.angle*weight));
+   modified.add(joint.bone);
+  }
+ }
  function reset(){for(const b of modified){const r=rig.rest.get(b);b.position.copy(r.localPosition);b.quaternion.copy(r.localQuaternion);b.scale.copy(r.localScale);}modified.clear();rig.model.position.set(0,0,0);rig.model.quaternion.set(0,0,0,1);root.updateWorldMatrix(true,true);root.getWorldPosition(origin);}
  rig.profile=config;
  rig.ready=acquireHuman(choice.id).then(async resource=>{
@@ -40,6 +82,7 @@ export function createAvatarRig(config={}){
    if(o.isMesh){let parent=o;while(parent&&!parent.userData.avatarPart)parent=parent.parent;const part=parent&&parent.userData.avatarPart||o.name;if(!rig.parts.has(part))rig.parts.set(part,[]);rig.parts.get(part).push(o);}
   });
   if(!bone('Head')||!bone('L UpperArm')||!bone('R UpperArm'))throw Error('El modelo humano no tiene el esqueleto esperado.');
+  for(const side of ['left','right'])calibrateWheelHand(side);
   rig.eyeInHead=root.getWorldPosition(new THREE.Vector3()).applyMatrix4(new THREE.Matrix4().getInverse(bone('Head').matrixWorld));
   rig.appearance=createHumanAppearance(rig.model,choice.id,{anchor:head});await rig.appearance.ready;if(rig.disposed)return rig;
   clearMarkers();rig.status='ready';rig.customize(rig.profile);if(rig.last)rig.update(rig.last);return rig;
@@ -52,7 +95,7 @@ export function createAvatarRig(config={}){
   rig.renderScale=state.mode==='vr'?1:1.6/choice.eyeHeight;rig.model.scale.setScalar(rig.renderScale);reset();
   const q=state.quaternion||new THREE.Quaternion(),euler=new THREE.Euler().setFromQuaternion(q,'YXZ'),yaw=new THREE.Quaternion().setFromAxisAngle(UP,euler.y),body=state.body&&state.body.joints;
   const joint=name=>{const row=body&&body[BODY_JOINTS.indexOf(name)];return row?relative(vector(row)):null;};
-  const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');let bodyRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize():yaw;
+  const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');let bodyRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize().multiply(seatedLean):yaw;
   const lShoulder=joint('left-arm-upper'),rShoulder=joint('right-arm-upper');
   if(lShoulder&&rShoulder){const across=rShoulder.clone().sub(lShoulder);if(across.length()>.12&&across.length()<.9)bodyRotation=new THREE.Quaternion().setFromAxisAngle(UP,Math.atan2(-across.z,across.x));}
   if(state.mode!=='vr'&&!body&&state.movement&&Number.isFinite(state.movement.yaw)&&!state.seated){const turn=Math.atan2(Math.sin(state.movement.yaw-euler.y),Math.cos(state.movement.yaw-euler.y));bodyRotation.setFromAxisAngle(UP,euler.y+Math.max(-1,Math.min(1,turn)));}
@@ -97,12 +140,23 @@ export function createAvatarRig(config={}){
    const shoulder=joint(s+'-arm-upper')||posedRest(upper);let elbow=joint(s+'-arm-lower'),hand=goal?relative(goal.position):cab&&!vr?relative(vector(cab[s+'Grip'])):joint(s+'-hand-wrist');
    const a=rig.rest.get(upper).position.distanceTo(rig.rest.get(lower).position)*rig.renderScale,b=rig.rest.get(lower).position.distanceTo(rig.rest.get(wrist).position)*rig.renderScale;
    if(!hand)hand=shoulder.clone().add(new THREE.Vector3(sign*(.035+.005*Math.sin(time*1.6)), -(a+b)*.93, -.025+Math.sin(phase+(s==='left'?Math.PI:0))*.18*stride+.008*Math.sin(time*1.6)).applyQuaternion(bodyRotation));
-   const d=hand.clone().sub(shoulder),distance=d.length(),reachable=distance<1.25*(a+b);
-   if(!elbow){const unit=d.clone().normalize(),bend=new THREE.Vector3(sign*.75,-.3,.65).applyQuaternion(bodyRotation);bend.addScaledVector(unit,-bend.dot(unit)).normalize();const c=Math.max(.03,Math.min(a+b-.001,distance)),along=(a*a-b*b+c*c)/(2*c);elbow=shoulder.clone().addScaledVector(unit,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));}
+   const unit=hand.clone().sub(shoulder).normalize(),maximum=a+b-(cab?.002:.001);
+   if(unit.lengthSq()<1e-8)unit.set(0,-1,0).applyQuaternion(bodyRotation);
+   if(cab&&goal)shoulder.addScaledVector(unit,THREE.Math.clamp(hand.distanceTo(shoulder)-maximum,0,.042));
+   const distance=hand.distanceTo(shoulder),reachable=cab?(!goal||distance<=maximum+.002):distance<1.25*(a+b);
+   if(!elbow){
+    const bend=(cab?new THREE.Vector3(sign*.46,-1,.24):new THREE.Vector3(sign*.75,-.3,.65)).applyQuaternion(bodyRotation);
+    bend.addScaledVector(unit,-bend.dot(unit)).normalize();
+    const minimum=cab?Math.max(.03,Math.abs(a-b)+.002):.03;
+    const length=THREE.Math.clamp(distance,minimum,maximum),along=(a*a-b*b+length*length)/(2*length);
+    elbow=shoulder.clone().addScaledVector(unit,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
+    if(cab&&!goal)hand=shoulder.clone().addScaledVector(unit,length);
+   }
    show(s+'Arm',(!!cab||mode!=='tracked')&&reachable&&(!vr||!!goal||!!body));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
    // The native XR mesh determines the visible wrist position. Joining the
    // sleeve here avoids a gap even when the device is close to full extension.
-   if(goal)setWorld(wrist,hand,null);
+   if(goal||cab&&!vr)setWorld(wrist,hand,null);
+   if(cab&&!vr&&!goal)gripWheel(s,lower,wrist,elbow,hand,cab.wheelGrips);
    const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&!vr&&(!!cab||mode!=='tracked'));
    let remote=rig.remoteHands[s];
    if(goal&&goal.joints&&!state.firstPerson){
@@ -111,7 +165,6 @@ export function createAvatarRig(config={}){
    }else{if(remote)remote.root.visible=false;handNode.visible=!!goal;}
    // Legacy peers have a wrist target, but no invented finger gestures.
    if(goal&&!goal.joints&&!state.firstPerson){show(s+'Hand',true);setWorld(wrist,hand,bodyRotation.clone().multiply(rig.rest.get(wrist).quaternion));}
-   if(cab&&!vr&&!goal)setWorld(wrist,hand,new THREE.Quaternion().setFromAxisAngle(UP,sign*.55).premultiply(bodyRotation).multiply(rig.rest.get(wrist).quaternion));
   }
   root.updateWorldMatrix(true,true);head.position.copy(rig.eyeInHead).applyMatrix4(h.matrixWorld);root.worldToLocal(head.position);root.updateWorldMatrix(true,true);
  };

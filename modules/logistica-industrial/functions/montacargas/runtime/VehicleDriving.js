@@ -440,10 +440,10 @@ export default class VehicleDriving {
     rig.quaternion.copy(rig.parent ? rig.parent.getWorldQuaternion(new THREE.Quaternion()).inverse().multiply(worldRotation) : worldRotation); rig.updateWorldMatrix(true, true);
     this.holographicGuide.update(); this.frontVisibility.update();
   }
-  operatorPose() {
+  operatorPose(options) {
     if(!this.id||!this.seat)return null;
     const visual=this.visualRoot;
-    return captureOperatorPose(visual&&visual.userData.vehicleRig,this.cab.controls);
+    return captureOperatorPose(visual&&visual.userData.vehicleRig,this.cab.controls,options);
   }
   cycleView() {
     if (this.ctx.vrMode) { this.docking.toggle(); this.updateHUD(); return true; }

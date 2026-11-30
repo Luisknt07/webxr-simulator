@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import {createAvatarRig} from './AvatarRig.js';
 import {capturePresence} from './AvatarTracking.js';
 
+const contactSpeeds=[['leftFoot',1.45],['rightGrip',1.6]];
+
 export default class LocalDriverAvatar {
-  constructor(ctx){this.ctx=ctx;this.lastUpdate=-Infinity;this.handColors=new Map();}
+  constructor(ctx){this.ctx=ctx;this.handColors=new Map();this.contacts=new Map();}
   matchHands(pose, tone) {
     const active=new Set();
     if(this.ctx.vrMode&&pose&&tone)for(const data of this.ctx.raycontrol?.controllers||[]){
@@ -19,13 +21,35 @@ export default class LocalDriverAvatar {
       material.color.copy(saved.color);this.handColors.delete(material);
     }
   }
+  moveContacts(cab, driverId, time) {
+    if(this.driverId!==driverId)this.contacts.clear();
+    const dt=Math.min(.1,Math.max(0,(time-this.contactTime)/1000))||0;
+    this.driverId=driverId;
+    this.contactTime=time;
+    const origin=new THREE.Vector3().fromArray(cab.hips);
+    const orientation=new THREE.Quaternion().fromArray(cab.quaternion).normalize(),inverse=orientation.clone().inverse();
+    const adjusted={...cab};
+    // Only transitions between controls need easing. Work in cab coordinates
+    // so brisk steering or reversing never puts the body behind the seat.
+    for(const [key,speed] of contactSpeeds){
+      const target=new THREE.Vector3().fromArray(cab[key]).sub(origin).applyQuaternion(inverse);
+      const previous=this.contacts.get(key)||target.clone();
+      const distance=previous.distanceTo(target);
+      if(distance>1e-6)previous.lerp(target,Math.min(1,speed*dt/distance));
+      this.contacts.set(key,previous);
+      adjusted[key]=previous.clone().applyQuaternion(orientation).add(origin).toArray();
+    }
+    if(cab.wheelGrips){
+      const distance=new THREE.Vector3().fromArray(adjusted.rightGrip).distanceTo(new THREE.Vector3().fromArray(cab.wheelGrips.rightWrist));
+      adjusted.wheelGrips={...cab.wheelGrips,rightWeight:Math.max(0,1-distance/.09)};
+    }
+    return adjusted;
+  }
   update(user,time) {
     const ctx=this.ctx,driver=ctx.operatorVehicle;
     if(!driver||!user?.avatar||!ctx.scene||ctx.roomTransition){this.dispose();return;}
-    if(!ctx.vrMode&&time-this.lastUpdate<1000/30)return;
-    this.lastUpdate=time;
     const pose=capturePresence(ctx,{wristOnly:true});
-    if(!pose?.cab||!pose.active){if(this.rig)this.rig.root.visible=false;this.matchHands();return;}
+    if(!pose?.cab||!pose.active){if(this.rig)this.rig.root.visible=false;this.contacts.clear();this.matchHands();return;}
     const key=user.id+':'+JSON.stringify(user.avatar);
     if(this.key!==key){
       this.dispose();this.key=key;
@@ -42,7 +66,8 @@ export default class LocalDriverAvatar {
       position:new THREE.Vector3().fromArray(pose[side].position),quaternion:new THREE.Quaternion().fromArray(pose[side].quaternion)
     };
     rig.root.position.fromArray(pose.position);
-    rig.update({quaternion:new THREE.Quaternion().fromArray(pose.quaternion),mode:pose.mode,seated:true,cab:pose.cab,hands,firstPerson:ctx.vrMode||!driver.chase});
+    const cab=this.moveContacts(pose.cab,driver.id,time);
+    rig.update({quaternion:new THREE.Quaternion().fromArray(pose.quaternion),mode:pose.mode,seated:true,cab,hands,firstPerson:ctx.vrMode||!driver.chase});
   }
-  dispose(){this.matchHands();if(this.rig)this.rig.dispose();this.rig=null;this.key=null;}
+  dispose(){this.matchHands();this.contacts.clear();if(this.rig)this.rig.dispose();this.rig=null;this.key=null;}
 }
