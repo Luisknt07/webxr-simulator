@@ -12,7 +12,11 @@ const drawPracticeLayout = new Function(read('modules/logistica-industrial/pract
 const PracticeImmersivePages = new Function('progressSchema', 'recipes', 'drawPracticeLayout', 'layoutCoordinates', 'operatingData', 'cediLayout', 'practiceDevice', read('modules/logistica-industrial/practices/ui/PracticeImmersivePages.js').replace('export default class PracticeImmersivePages', 'class PracticeImmersivePages') + '\nreturn PracticeImmersivePages;')(progressSchema, configurableRecipes, drawPracticeLayout, require('../../modules/logistica-industrial/practices/schema/PracticeLayoutCoordinates.cjs'), require('../../modules/logistica-industrial/practices/configurable/CediOperatingData.cjs'), require('../../modules/logistica-industrial/practices/configurable/CediLayout.cjs'), require('../../modules/logistica-industrial/practices/ui/PracticeDevice.cjs'));
 const XRMenuLauncher=new Function('THREE',read('packages/navigation-ui/XRMenuLauncher.js').replace('export default class XRMenuLauncher','class XRMenuLauncher')+'\nreturn XRMenuLauncher;')(THREE);
 const WorkshopImmersivePages=new Function(read('apps/workspace/studio/WorkshopImmersivePages.js').replace('export default class WorkshopImmersivePages','class WorkshopImmersivePages')+'\nreturn WorkshopImmersivePages;')();
-const Menu = new Function('spatial','WorkshopImmersivePages','THREE', 'PracticeImmersivePages','XRMenuLauncher', read("apps/workspace/studio/ImmersiveStudioMenu.js").replace('export default class ImmersiveStudioMenu', 'class ImmersiveStudioMenu') + '\nreturn ImmersiveStudioMenu;')(require('../../packages/navigation-ui/spatial-style.cjs'),WorkshopImmersivePages,THREE, PracticeImmersivePages,XRMenuLauncher);
+const avatarAppearance = require('../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const {HUMAN_AVATARS}=require('../support/load-room-presence.cjs');
+const Menu = new Function('spatial','WorkshopImmersivePages','THREE','PracticeImmersivePages','XRMenuLauncher','HUMAN_AVATARS','avatarAppearance',
+  'const {defaultHumanBase,normalizeAppearance,PRESENTATIONS,CLOTHING,EQUIPMENT,PRESETS,applyPreset}=avatarAppearance;\n'+read('apps/workspace/studio/ImmersiveStudioMenu.js').replace('export default class ImmersiveStudioMenu','class ImmersiveStudioMenu')+'\nreturn ImmersiveStudioMenu;'
+)(require('../../packages/navigation-ui/spatial-style.cjs'),WorkshopImmersivePages,THREE,PracticeImmersivePages,XRMenuLauncher,HUMAN_AVATARS,avatarAppearance);
 const user = id => ({id, username: id, displayName: 'Usuario ' + id, permissions: {editor: true, manageUsers: id === 'admin'}, preferences: {handedness: 'right', locomotion: 'smooth'}});
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return {promise, resolve}; };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -176,8 +180,27 @@ async function run() {
   head.menu.setVR(true); head.menu.tick(.016); toggleMenu(head); assert(Math.abs(head.menu.panel.position.x - 5) < 1e-8); assert(Math.abs(head.menu.panel.position.y - 1.92) < 1e-8, 'Reads r112 XR matrixWorld without recomposing its stale local pose.'); head.menu.dispose();
   const registration = harness(); registration.menu.setVR(true); registration.menu.tick(.016); registration.menu.open('register'); registration.menu.tick(.016);
   assert(registration.menu.regions.some(region => region.key === 'field:code'));
+  registration.client.register=async function(username,password,displayName,code,presentation){
+    registration.writes.push({kind:'register',username,code,presentation});
+    this.user={...user(username),avatar:{base:avatarAppearance.defaultHumanBase(presentation),configured:false,presentation}};
+  };
+  registration.studio.needsAvatarSetup=()=>registration.client.user.avatar.configured===false;
+  registration.studio.avatarSaved=async()=>{};
+  assert.equal(registration.menu.keyboardField,'username');
+  rayPress(registration,'register-avatar',0);rayPress(registration,'register-avatar',1);
   Object.assign(registration.menu.fields, {username: 'nuevo', password: 'registration-fixture-123', code: 'INVITE-FIXTURE'});
-  await registration.menu.authenticate(true); assert.equal(registration.writes[0].kind, 'register'); assert.equal(registration.writes[0].code, 'INVITE-FIXTURE'); assert.equal(registration.menu.fields.password, ''); assert.equal(registration.menu.fields.code, ''); registration.menu.dispose();
+  rayPress(registration,'authenticate');await flush();
+  assert.equal(registration.writes[0].kind,'register');assert.equal(registration.writes[0].code,'INVITE-FIXTURE');
+  assert.equal(registration.writes[0].presentation,'masculine');assert.equal(registration.menu.page,'avatar');
+  assert.equal(registration.menu.fields.password,'');assert.equal(registration.menu.fields.code,'');
+  rayPress(registration,'avatar-next');assert.equal(registration.menu.avatarDraft.base,'human-m06');
+  rayPress(registration,'avatar-next');rayPress(registration,'avatar-next');
+  rayPress(registration,'avatar-edit-headwear');rayPress(registration,'avatar-edit-gloves');rayPress(registration,'avatar-edit-vest');
+  rayPress(registration,'avatar-save');await flush();
+  const savedAvatar=registration.writes[1].avatar;
+  assert.equal(savedAvatar.base,'human-m06');assert.equal(savedAvatar.configured,true);
+  assert.equal(savedAvatar.appearance.headwear,'helmet');assert.equal(savedAvatar.appearance.gloves,'work');assert.equal(savedAvatar.appearance.vest,'hi-vis-yellow');
+  registration.menu.dispose();
   const rejected = harness(); rejected.menu.setVR(true); rejected.menu.tick(.016); rejected.menu.open('account'); rejected.client.login = async () => { throw new Error('Usuario o contraseña incorrectos.'); };
   Object.assign(rejected.menu.fields, {username: 'incorrecto', password: 'rejected-fixture-secret'}); await rejected.menu.authenticate(); rejected.menu.tick(.016);
   assert.equal(rejected.menu.busy, false); assert(rejected.menu.error.includes('incorrectos')); assert.equal(rejected.menu.fields.password, ''); assert(!rejected.menu.canvas.text.some(text => text.includes('rejected-fixture-secret'))); rejected.menu.dispose();

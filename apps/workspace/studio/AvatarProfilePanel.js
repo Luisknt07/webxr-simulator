@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {createAvatar} from '../../../packages/tools/collaboration/src/Avatar.js';
 import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
-import {normalizeAppearance,defaultHumanBase} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
+import {normalizeAppearance,defaultHumanBase,CLOTHING,EQUIPMENT,PRESETS,applyPreset} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 
 const node=(tag,text,parent,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;if(parent)parent.appendChild(n);return n;};
 const field=(parent,label,type,value='')=>{const row=node('label',label,parent),n=node('input',undefined,row);n.type=type;n.value=value;return n;};
@@ -12,26 +12,37 @@ export default function mountAvatarProfile(studio,content){
  let disposed=false,avatar=null,angle=0,ready=false,walking=false,walkFrame=null,photoPending=false,photoBlob=null,photoURL=null,profileImage=user.profileImage||null,fitPending=false;
  const current=()=>!disposed&&studio.client.user&&studio.client.user.id===user.id;
  content.dataset.avatarSetup=String(!configured);
- node('p',configured?'Personaliza tu apariencia y comprueba el resultado antes de guardarla.':config.base?'Puedes ajustar la apariencia que elegiste al crear tu cuenta.':'Elige la apariencia con la que quieres entrar a la sala.',content,'studio-muted');
- const label=node('label','Apariencia',content),choice=node('select',undefined,label);choice.dataset.avatarAppearance='';
+ if(!configured)node('p',config.base?'Tu avatar inicial ya está asignado. Personalízalo aquí o elige otra base.':'Elige una base para empezar.',content,'studio-muted');
+ const label=node('label','Modelo base',content,'studio-avatar-base-select'),choice=node('select',undefined,label);choice.dataset.avatarAppearance='';
  const empty=node('option','Selecciona una apariencia…',choice);empty.value='';
  for(const row of HUMAN_AVATARS){const option=node('option',row.presentation+' · '+row.label,choice);option.value=row.id;}choice.value=config.base;
- const cards=node('div',undefined,content,'studio-avatar-choices');
+ const cards=node('div',undefined,content,'studio-avatar-choices');cards.setAttribute('role','group');cards.setAttribute('aria-label','Modelo base');
  for(const row of HUMAN_AVATARS){const b=action(cards,row.presentation+' · '+row.label,()=>{choice.value=row.id;choice.dispatchEvent(new Event('change'));});b.dataset.avatarChoice=row.id;b.setAttribute('aria-pressed',String(config.base===row.id));}
  const device=node('section',undefined,content,'studio-avatar-device');node('strong','Cómo quieres aparecer en la sala',device);const canCamera=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&!studio.ctx.vrMode;node('p',studio.ctx.vrMode?'Para el visor se recomienda el avatar 3D con cabeza y manos.':canCamera?'Puedes usar tu avatar 3D o solicitar la cámara de este dispositivo. La cámara se abre solo al confirmar Entrar con cámara o al pulsar su botón.':'Se recomienda avatar 3D. La cámara requiere un dispositivo compatible y una conexión HTTPS.',device,'studio-muted');const representation=node('select',undefined,device);representation.dataset.avatarRepresentation='';for(const [value,text]of [['avatar','Avatar 3D personalizado'],['camera','Cámara en directo al entrar']]){const option=node('option',text,representation);option.value=value;option.disabled=value==='camera'&&!canCamera;}representation.value=canCamera&&initial.representation==='camera'?'camera':'avatar';
  const editor=node('div',undefined,content,'studio-avatar-editor'),visual=node('div',undefined,editor,'studio-avatar-visual'),fields=node('div',undefined,editor,'studio-avatar-fields');
  const preview=node('div',undefined,visual,'studio-avatar-preview'),status=node('p','Selecciona una apariencia para ver el rostro y el cuerpo en 3D.',visual,'studio-muted');status.setAttribute('role','status');status.dataset.avatarStatus='';preview.dataset.avatarReady='false';
  const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));renderer.setSize(340,300);renderer.outputEncoding=THREE.sRGBEncoding;preview.appendChild(renderer.domElement);
  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(35,340/300,.1,20);camera.position.set(.25,.01,-1.05);camera.lookAt(0,-.06,0);scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.5));const light=new THREE.DirectionalLight(0xffffff,.8);light.position.set(-2,3,-4);scene.add(light);
- const views=node('div',undefined,visual,'studio-actions');action(views,'Rostro',()=>{camera.position.set(.25,.01,-1.05);camera.lookAt(0,-.06,0);renderer.render(scene,camera);});action(views,'Cuerpo',()=>{camera.position.set(.6,-.05,-3.4);camera.lookAt(0,-.72,0);renderer.render(scene,camera);});
+ const frames={face:[[.25,.01,-1.04],[0,-.071,0]],body:[[.42,-.08,-3.25],[0,-.755,.06]],hands:[[.20,-.47,-1.66],[0,-.655,.04]]};
+ const frameView=(view,draw=true)=>{camera.position.fromArray(frames[view][0]);camera.lookAt(new THREE.Vector3().fromArray(frames[view][1]));if(draw)renderer.render(scene,camera);};
+ const views=node('div',undefined,visual,'studio-actions');action(views,'Rostro',()=>frameView('face'));action(views,'Cuerpo',()=>frameView('body'));action(views,'Manos',()=>frameView('hands'));
  const rotation=field(visual,'Girar vista previa','range','0');rotation.min='-180';rotation.max='180';rotation.addEventListener('input',()=>{angle=Number(rotation.value)*Math.PI/180;if(avatar)avatar.rotation.y=angle;renderer.render(scene,camera);});
  const walk=action(visual,'Ver caminar',()=>{walking=!walking;walk.textContent=walking?'Detener caminata':'Ver caminar';walk.setAttribute('aria-pressed',String(walking));if(walking){const start=performance.now();const animate=now=>{if(disposed||!walking)return;if(avatar&&ready){avatar.userData.rig.update({quaternion:new THREE.Quaternion(),hands:{},mode:'desktop',movement:{speed:1.2,phase:(now-start)/1000*4,time:now/1000}});renderer.render(scene,camera);}walkFrame=requestAnimationFrame(animate);};walkFrame=requestAnimationFrame(animate);}else{cancelAnimationFrame(walkFrame);if(avatar)avatar.userData.rig.update({quaternion:new THREE.Quaternion(),hands:{},mode:'desktop'});renderer.render(scene,camera);}});walk.dataset.avatarWalk='';
- const customize=node('section',undefined,fields,'studio-avatar-customize');node('strong','Personaliza tu avatar',customize);
+ const tabs=node('nav',undefined,fields,'studio-avatar-tabs'),sections=new Map(),tabButtons=new Map();tabs.setAttribute('aria-label','Personalización del avatar');
+ function selectTab(key){
+  for(const [name,section]of sections){section.hidden=name!==key;tabButtons.get(name).setAttribute('aria-pressed',String(name===key));}
+  if(key==='clothing')frameView('body');else if(key==='appearance'||key==='equipment')frameView('face');
+ }
+ for(const [key,title]of [['appearance','Aspecto'],['equipment','Equipo'],['clothing','Ropa'],['profile','Perfil']]){
+  const button=action(tabs,title,()=>selectTab(key));button.dataset.avatarTab=key;tabButtons.set(key,button);
+  sections.set(key,node('section',undefined,fields,'studio-avatar-customize'));
+ }
+ const customize=sections.get('appearance'),equipment=sections.get('equipment'),garments=sections.get('clothing'),profile=sections.get('profile');
  const appearanceControls=[];
  const live=()=>{if(!current()||!avatar)return;avatar.userData.rig.customize(config);renderer.render(scene,camera);preview.dataset.appearance=JSON.stringify(config.appearance);};
  function syncControls(){
   for(const {input,key}of appearanceControls){
-   if(key.startsWith('face.'))input.value=String(Math.round(config.appearance.face[key.slice(5)]*100));
+   if(key.includes('.')){const [group,field]=key.split('.');input.value=String(Math.round(config.appearance[group][field]*100));}
    else{
     const value=config.appearance[key];
     if(/^#[a-f0-9]{6}$/.test(value)&&![...input.options].some(option=>option.value===value))node('option','Color personalizado',input).value=value;
@@ -39,31 +50,42 @@ export default function mountAvatarProfile(studio,content){
    }
   }
  }
- function options(labelText,key,rows){const label=node('label',labelText,customize),input=node('select',undefined,label);input.dataset.avatarCustomize=key;for(const [value,text]of rows){const o=node('option',text,input);o.value=value;}input.addEventListener('change',()=>{config.appearance={...config.appearance,[key]:input.value};live();});appearanceControls.push({input,key});return input;}
+ function options(labelText,key,rows,parent=customize,view){
+  const label=node('label',labelText,parent),input=node('select',undefined,label);input.dataset.avatarCustomize=key;
+  for(const [value,text]of rows){const o=node('option',text,input);o.value=value;}
+  input.addEventListener('change',()=>{config.appearance={...config.appearance,[key]:input.value};if(view)frameView(view,false);live();});
+  appearanceControls.push({input,key});return input;
+ }
+ function sliders(parent,group,rows){
+  for(const [key,title]of rows){
+   const input=field(parent,title,'range',String(Math.round(config.appearance[group][key]*100)));
+   input.min='-100';input.max='100';input.step='1';input.dataset.avatarCustomize=group+'.'+key;
+   input.addEventListener('input',()=>{config.appearance={...config.appearance,[group]:{...config.appearance[group],[key]:Number(input.value)/100}};live();});
+   appearanceControls.push({input,key:group+'.'+key});
+  }
+ }
  options('Tono de piel','skinTone',[['original','Original'],['#f0cdb5','Claro rosado'],['#dfb190','Claro cálido'],['#c4916c','Medio'],['#aa7755','Moreno'],['#805439','Oscuro cálido'],['#543b2d','Oscuro profundo']]);
  options('Forma del cabello','hairStyle',[['original','Peinado original'],['compact','Más corto y compacto'],['volume','Más volumen']]);
  options('Color del cabello','hairColor',[['original','Original'],['#181514','Negro'],['#503522','Castaño oscuro'],['#88603b','Castaño claro'],['#c6a15d','Rubio'],['#9b492e','Cobrizo'],['#aaa8a0','Canoso']]);
  options('Color de ojos','eyeColor',[['original','Original'],['#66452c','Marrón'],['#98a268','Avellana'],['#54775c','Verde'],['#507fa6','Azul'],['#929a9e','Gris']]);
- for(const [key,title]of [['width','Ancho del rostro'],['jaw','Mandíbula'],['nose','Relieve de la nariz'],['height','Altura del rostro'],['cheeks','Pómulos'],['chin','Mentón'],['ears','Tamaño de las orejas']]){const input=field(customize,title,'range',String(Math.round(config.appearance.face[key]*100)));input.min='-100';input.max='100';input.step='1';input.dataset.avatarCustomize='face.'+key;input.addEventListener('input',()=>{config.appearance={...config.appearance,face:{...config.appearance.face,[key]:Number(input.value)/100}};live();});appearanceControls.push({input,key:'face.'+key});}
- const uniforms={
-  warehouse:{outfitStyle:'hi-vis-yellow',headwear:'helmet',eyewear:'safety',topColor:'#263c56',bottomColor:'#263c56'},
-  field:{outfitStyle:'hi-vis-orange',headwear:'helmet-white',eyewear:'safety',topColor:'#3c3c40',bottomColor:'#3c3c40'},
-  maintenance:{outfitStyle:'coveralls',headwear:'cap',eyewear:'safety',topColor:'#263c56',bottomColor:'#263c56'},
-  laboratory:{outfitStyle:'lab-coat',headwear:'none',eyewear:'safety',topColor:'#c5bfb2',bottomColor:'#3c3c40'}
- };
- const wardrobe=node('label','Conjuntos de trabajo',customize),uniform=node('select',undefined,wardrobe);
+ const faceGroup=node('details',undefined,customize);node('summary','Proporciones del rostro',faceGroup);
+ sliders(faceGroup,'face',[['width','Ancho del rostro'],['jaw','Mandíbula'],['nose','Relieve de la nariz'],['height','Altura del rostro'],['cheeks','Pómulos'],['chin','Mentón'],['ears','Tamaño de las orejas']]);
+ const buildGroup=node('details',undefined,customize);node('summary','Proporciones del cuerpo',buildGroup);
+ buildGroup.addEventListener('toggle',()=>{if(buildGroup.open)frameView('body');});
+ sliders(buildGroup,'body',[['build','Complexión'],['shoulders','Ancho de hombros']]);
+ const wardrobe=node('label','Conjuntos por profesión',garments),uniform=node('select',undefined,wardrobe);
  uniform.dataset.avatarUniform='';node('option','Elige un conjunto…',uniform).value='';
- for(const [key,text]of [['warehouse','Operación de almacén'],['field','Supervisión de planta'],['maintenance','Mantenimiento'],['laboratory','Laboratorio']])node('option',text,uniform).value=key;
- uniform.addEventListener('change',()=>{if(!Object.hasOwn(uniforms,uniform.value))return;config.appearance=normalizeAppearance({...config.appearance,...uniforms[uniform.value]});uniform.value='';syncControls();live();});
- options('Prenda de trabajo','outfitStyle',[['original','Original'],['workwear','Con bandas de seguridad'],['striped','A rayas'],['hi-vis-yellow','Chaleco reflectante amarillo'],['hi-vis-orange','Chaleco reflectante naranja'],['coveralls','Uniforme de mantenimiento'],['lab-coat','Bata de laboratorio']]);
- options('Gafas','eyewear',[['none','Sin gafas'],['glasses','Gafas de montura oscura'],['safety','Gafas de seguridad']]);
- options('Protección de cabeza','headwear',[['none','Sin casco'],['helmet','Casco industrial amarillo'],['helmet-white','Casco industrial blanco'],['cap','Gorra de trabajo']]);
- const clothing=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#c7b54f','Amarillo'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris oscuro'],['#c5bfb2','Beige claro']];options('Color de la prenda superior','topColor',clothing);options('Color del pantalón','bottomColor',clothing);
+ PRESETS.forEach(([label],index)=>{node('option',label,uniform).value=String(index);});
+ uniform.addEventListener('change',()=>{if(uniform.value==='')return;config.appearance=applyPreset(config.appearance,Number(uniform.value));uniform.value='';syncControls();frameView('body',false);live();});
+ options('Prenda','outfitStyle',CLOTHING,garments,'body');
+ for(const [label,key,view]of [['Cabeza','headwear','face'],['Gafas','eyewear','face'],['Mascarilla','facewear','face'],['Guantes','gloves','hands'],['Chaleco','vest','body']])options(label,key,EQUIPMENT[key],equipment,view);
+ const clothing=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#c7b54f','Amarillo'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris oscuro'],['#c5bfb2','Beige claro']];
+ options('Color de la prenda superior','topColor',clothing,garments);options('Color de la prenda inferior','bottomColor',clothing,garments);
  action(customize,'Restablecer personalización',()=>{config.appearance=normalizeAppearance();syncControls();live();});syncControls();
- const bodyLabel=node('label','Representación en la sala',fields),body=node('select',undefined,bodyLabel);for(const [value,text]of [['upper','Torso y brazos · recomendado'],['tracked','Cabeza y manos'],['complete','Cuerpo completo cuando haya datos']]){const option=node('option',text,body);option.value=value;}body.value=config.bodyMode||'upper';
- node('p','En RV, cabeza y manos siguen al visor. El torso y los brazos se adaptan a esos datos; las piernas necesitan seguimiento corporal.',fields,'studio-muted');
- const color=field(fields,'Color de identificación','color',config.bodyColor||'#5cead5'),name=field(fields,'Nombre visible','text',user.displayName);name.maxLength=80;
- const section=node('section',undefined,fields,'studio-avatar-photo');node('strong','Foto de perfil · opcional',section);const picture=node('img',undefined,section);picture.alt='Vista previa de tu foto de perfil';picture.hidden=!profileImage;if(profileImage)picture.src=profileImage;
+ const bodyLabel=node('label','Representación en la sala',profile),body=node('select',undefined,bodyLabel);for(const [value,text]of [['upper','Torso y brazos · recomendado'],['tracked','Cabeza y manos'],['complete','Cuerpo completo cuando haya datos']]){const option=node('option',text,body);option.value=value;}body.value=config.bodyMode||'upper';
+ node('p','En RV, las piernas requieren datos de seguimiento corporal.',profile,'studio-muted');
+ const color=field(profile,'Color de identificación','color',config.bodyColor||'#5cead5'),name=field(profile,'Nombre visible','text',user.displayName);name.maxLength=80;
+ const section=node('section',undefined,profile,'studio-avatar-photo');node('strong','Foto de perfil · opcional',section);const picture=node('img',undefined,section);picture.alt='Vista previa de tu foto de perfil';picture.hidden=!profileImage;if(profileImage)picture.src=profileImage;
  const upload=field(section,'Cargar foto JPG, PNG o WebP','file');upload.accept='image/jpeg,image/png,image/webp';upload.dataset.profilePhoto='';
  const photoStatus=node('p','Usa tu foto para sugerir proporciones del rostro y colores. El análisis se hace en este dispositivo.',section,'studio-muted');photoStatus.setAttribute('role','status');
  const fitButton=action(section,'Ajustar rostro desde esta foto',async()=>{
@@ -101,7 +123,7 @@ export default function mountAvatarProfile(studio,content){
   const model=avatar=createAvatar({...config,bodyMode:'complete'});scene.add(model);status.textContent='Cargando vista previa 3D…';
   model.userData.ready.then(()=>{if(!current()||avatar!==model)return;ready=model.userData.rig.status==='ready';model.rotation.y=angle;model.userData.rig.update({quaternion:new THREE.Quaternion(),hands:{},mode:'desktop'});renderer.render(scene,camera);preview.dataset.avatarReady=String(ready);preview.dataset.appearance=JSON.stringify(config.appearance);status.textContent=ready?'Vista previa de tu apariencia. Puedes cambiarla antes de guardar.':model.userData.rig.error;save.disabled=!ready||photoPending||fitPending;});
  }
- choice.addEventListener('change',()=>{config.base=choice.value;render();});render();
+ choice.addEventListener('change',()=>{config.base=choice.value;render();});selectTab('appearance');render();
  upload.addEventListener('change',async()=>{
   const file=upload.files&&upload.files[0];if(!file)return;photoPending=true;upload.disabled=true;save.disabled=true;remove.disabled=true;fitButton.disabled=true;
   let sourceURL;

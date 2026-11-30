@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "6033caf82b0bebe2e129f753b30eb5730f0c9017",
-  "bundleSha256": "af3eff54d1cd7ecf6c49640c822de01f3cbcc8d35b993f48c2c4dea3ea52df35",
+  "revision": "18680c117e73799ba12fa1bb5996650c4b982eab",
+  "bundleSha256": "e68dd2a8800f8747f6a9d77d6b43d8f5c7514d8b5c2eb63bf8c77a59080b3be7",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -88,7 +88,7 @@
     },
     {
       "path": "apps/workspace/studio/studio.css",
-      "sha256": "4fe316d1d7fc62b27f1661e98c6629df7ce5f8aca4eeea404183fa8956364a11"
+      "sha256": "c81761da631eaab42e3a46f020494c2175f4cc19c7bc24c0cda6464b29d05122"
     },
     {
       "path": "avatar-photo-fit.js",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "af3eff54d1cd7ecf6c49640c822de01f3cbcc8d35b993f48c2c4dea3ea52df35"
+      "sha256": "e68dd2a8800f8747f6a9d77d6b43d8f5c7514d8b5c2eb63bf8c77a59080b3be7"
     },
     {
       "path": "cad-worker.js",
@@ -4076,13 +4076,13 @@
     },
     {
       "path": "scenario-library.js",
-      "sha256": "6739f0117c5fefdb850078a232f43ba8221c754784338e60781c832f90ce05f0"
+      "sha256": "b8a78b71ab2397056ed6d95be283a20b68592b6a53be3136ac50488f1ae536ca"
     }
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "87c2a68c85c7122cafb7",
-    "statsSha256": "93ca6bd7e6194ac464966d583db1b2895a65b42bbf877ae19b7542b5ac318e23",
+    "hash": "c768dfbc32e3b8402d56",
+    "statsSha256": "1e1de22612cedc81414e38b942757033edc1f4bd1b2ab4b61c092fb17896a2b0",
     "assets": [
       {
         "path": "121.js",
@@ -4122,7 +4122,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7540771
+        "size": 7557014
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4174,7 +4174,7 @@
       },
       {
         "path": "scenario-library.js",
-        "size": 75243
+        "size": 75276
       }
     ]
   }

@@ -4,6 +4,7 @@ import StudioTools from '../../../modules/logistica-industrial/integrations/Stud
 import EducationRuntime from '../../../modules/educacion/functions/aprendizaje/runtime/EducationRuntime.js';
 import {avatarBadge} from '../../../packages/tools/collaboration/src/Avatar.js';
 import mountAvatarProfile from './AvatarProfilePanel.js';
+import {PRESENTATIONS} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 import {capturePresence,captureXRBody} from '../../../packages/tools/collaboration/src/AvatarTracking.js';
 import {captureSimulation, restoreSimulation} from '../../../modules/logistica-industrial/runtime/SimulationCheckpoint.js';
 import SharedGrabs from '../../../packages/tools/collaboration/src/SharedGrabs.js';
@@ -363,12 +364,14 @@ export default class StudioExperience {
     if (!this.online) el('p', this.connectionError || 'Cuentas no disponibles en esta copia estática.', form, 'studio-error');
     const username = input(form, 'Usuario', 'text'); username.autocomplete = 'username'; username.required = true;
     const displayName = register ? input(form, 'Nombre visible', 'text') : null;
+    const presentation = register ? el('select', undefined, el('label', 'Avatar inicial (opcional)', form)) : null;
+    if(presentation)for(const [value,label]of PRESENTATIONS)el('option',label,presentation).value=value;
     const code = register ? input(form, 'Código del docente o de registro · si lo recibiste', 'text') : null;
     if (code) { code.autocomplete = 'off'; code.maxLength = 80; }
     const password = input(form, 'Contraseña', 'password'); password.autocomplete = register ? 'new-password' : 'current-password'; password.required = true; password.minLength = 12;
     if (register) el('p', 'Usa al menos 12 caracteres. Tu cuenta incluye hasta 2 proyectos privados y 20 MiB. Tras más de 30 días sin ingresar se eliminan sus archivos. El docente puede proporcionarte un código de registro.', form, 'studio-muted');
     const submit = el('button', register ? 'Crear cuenta' : 'Entrar', form, 'studio-primary'); submit.type = 'submit'; submit.disabled = !this.online;
-    form.addEventListener('submit', event => { event.preventDefault(); this.guard(async () => { if (register) await this.client.register(username.value, password.value, displayName.value || username.value, code.value); else await this.client.login(username.value, password.value); password.value = ''; if (code) code.value = ''; await this.client.me(); await this.authenticated(); this.open('personal'); if (!this.needsAvatarSetup() && this.editor.editorEnabled && this.client.user.permissions.editor) this.editor.enter(); }); });
+    form.addEventListener('submit', event => { event.preventDefault(); this.guard(async () => { if (register) await this.client.register(username.value, password.value, displayName.value || username.value, code.value, presentation.value); else await this.client.login(username.value, password.value); password.value = ''; if (code) code.value = ''; await this.client.me(); await this.authenticated(); this.open('personal'); if (!this.needsAvatarSetup() && this.editor.editorEnabled && this.client.user.permissions.editor) this.editor.enter(); }); });
     button(this.content, register ? 'Ya tengo una cuenta' : 'Crear una cuenta', () => { this.content.textContent = ''; this.account(!register); });
   }
   async users() {

@@ -1,24 +1,25 @@
 import * as THREE from 'three';
 import {createAvatarRig} from './AvatarRig.js';
 import {capturePresence} from './AvatarTracking.js';
+import {GLOVE_SURFACES} from '../shared/avatar-appearance.cjs';
 
 const contactSpeeds=[['leftFoot',1.45],['rightGrip',1.6]];
 
 export default class LocalDriverAvatar {
   constructor(ctx){this.ctx=ctx;this.handColors=new Map();this.contacts=new Map();}
-  matchHands(pose, tone) {
+  matchHands(pose, surface) {
     const active=new Set();
-    if(this.ctx.vrMode&&pose&&tone)for(const data of this.ctx.raycontrol?.controllers||[]){
+    if(this.ctx.vrMode&&pose&&surface)for(const data of this.ctx.raycontrol?.controllers||[]){
       if(!pose[data.inputSource?.handedness])continue;
       const material=data.grip?.xrInputVisual?.skin?.material;
       if(!material?.color)continue;
       active.add(material);
       let saved=this.handColors.get(material);
-      if(!saved){saved={color:material.color.clone(),tone:null};this.handColors.set(material,saved);}
-      if(saved.tone!==tone){material.color.set(tone).convertSRGBToLinear();saved.tone=tone;}
+      if(!saved){saved={color:material.color.clone(),roughness:material.roughness,surface:null};this.handColors.set(material,saved);}
+      if(saved.surface!==surface){material.color.set(surface.color).convertSRGBToLinear();material.roughness=surface.roughness;saved.surface=surface;}
     }
     for(const [material,saved] of this.handColors)if(!active.has(material)){
-      material.color.copy(saved.color);this.handColors.delete(material);
+      material.color.copy(saved.color);material.roughness=saved.roughness;this.handColors.delete(material);
     }
   }
   moveContacts(cab, driverId, time) {
@@ -47,7 +48,12 @@ export default class LocalDriverAvatar {
   }
   update(user,time) {
     const ctx=this.ctx,driver=ctx.operatorVehicle;
-    if(!driver||!user?.avatar||!ctx.scene||ctx.roomTransition){this.dispose();return;}
+    if(!driver||!user?.avatar||!ctx.scene||ctx.roomTransition){
+      this.disposeRig();
+      const gloves=ctx.vrMode&&!ctx.roomTransition&&GLOVE_SURFACES[user?.avatar?.appearance?.gloves];
+      this.matchHands(gloves?capturePresence(ctx,{wristOnly:true}):null,gloves);
+      return;
+    }
     const pose=capturePresence(ctx,{wristOnly:true});
     if(!pose?.cab||!pose.active){if(this.rig)this.rig.root.visible=false;this.contacts.clear();this.matchHands();return;}
     const key=user.id+':'+JSON.stringify(user.avatar);
@@ -60,7 +66,7 @@ export default class LocalDriverAvatar {
     }
     const rig=this.rig;rig.root.visible=rig.status==='ready';
     if(!rig.root.visible)return;
-    this.matchHands(pose,rig.skinTone);
+    this.matchHands(pose,rig.handSurface);
     const hands={};
     for(const side of ['left','right'])if(pose[side])hands[side]={
       position:new THREE.Vector3().fromArray(pose[side].position),quaternion:new THREE.Quaternion().fromArray(pose[side].quaternion)
@@ -69,5 +75,6 @@ export default class LocalDriverAvatar {
     const cab=this.moveContacts(pose.cab,driver.id,time);
     rig.update({quaternion:new THREE.Quaternion().fromArray(pose.quaternion),mode:pose.mode,seated:true,cab,hands,firstPerson:ctx.vrMode||!driver.chase});
   }
-  dispose(){this.matchHands();this.contacts.clear();if(this.rig)this.rig.dispose();this.rig=null;this.key=null;}
+  disposeRig(){this.contacts.clear();if(this.rig)this.rig.dispose();this.rig=null;this.key=null;}
+  dispose(){this.matchHands();this.disposeRig();}
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-const require=createRequire(import.meta.url),T=require('three'),{acquireHuman,createHumanAppearance,PresenceAvatar}=require('../support/load-room-presence.cjs'),{normalizeAppearance}=require('../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const require=createRequire(import.meta.url),T=require('three'),{acquireHuman,createHumanAppearance,PresenceAvatar}=require('../support/load-room-presence.cjs'),{normalizeAppearance,applyPreset}=require('../../packages/tools/collaboration/shared/avatar-appearance.cjs');
 const custom={version:1,skinTone:'#805439',hairColor:'#c6a15d',eyeColor:'#54775c',topColor:'#457f96',bottomColor:'#263c56',hairStyle:'volume',outfitStyle:'workwear',face:{width:.7,jaw:.6,nose:.5}};
 test('native appearance changes isolated geometry/material uniforms, preserves skinning and restores the original',async()=>{
  for(const id of ['human-f07','human-m04','human-f04','human-m06']){
@@ -23,16 +23,41 @@ test('customization resources are bounded, licensed derivatives of the exact ori
 });
 test('appearance schema rejects unsupported styles, resource URLs and unsafe facial ranges',()=>{
  assert.equal(normalizeAppearance().hairStyle,'original');assert.equal(normalizeAppearance(custom).face.width,.7);for(const input of [{...custom,hairStyle:'remote'},{...custom,hairColor:'https://example.com/texture.png'},{...custom,face:{width:2}},{...custom,face:{jaw:NaN}},{...custom,photo:'secret'}])assert.throws(()=>normalizeAppearance(input));
+ assert.equal(normalizeAppearance({version:1,outfitStyle:'hi-vis-orange'}).vest,'hi-vis-orange');
+ assert.equal(applyPreset({...custom,vest:'hi-vis-orange',facewear:'respirator'},3).vest,'none');
+ assert.equal(applyPreset(custom,3).face.width,.7);
+ assert.throws(()=>normalizeAppearance({...custom,body:{build:1.1}}));
+ assert.throws(()=>normalizeAppearance({...custom,gloves:'external'}));
 });
-test('each native human fits protective eyewear and headwear on the head anchor and keeps the vest on the skinned clothing',async()=>{
+test('each native human fits protective head equipment, a skinned vest, gloves and professional drape',async()=>{
  for(const id of ['human-f07','human-f04','human-m04','human-m06']){
-  const avatar=new PresenceAvatar({displayName:'Operario',avatar:{base:id,appearance:{version:1,headwear:'helmet-white',eyewear:'safety',outfitStyle:'hi-vis-orange'}}});
+  const appearance={version:1,headwear:'helmet-white',eyewear:'safety',facewear:'respirator',gloves:'work',outfitStyle:'hi-vis-orange'};
+  const avatar=new PresenceAvatar({displayName:'Operario',avatar:{base:id,appearance}});
   await avatar.rig.ready;assert.equal(avatar.rig.status,'ready');
   const equipment=avatar.rig.head.getObjectByName('Accesorios del operario');
   assert(equipment?.getObjectByName('Gafas ajustadas a los ojos').visible);
   assert(equipment.getObjectByName('Protección de cabeza').visible);
-  assert(avatar.rig.parts.get('torso').some(mesh=>mesh.material.userData.avatarAppearance.stAvatarPattern.value===4));
-  avatar.rig.customize({base:id});assert(equipment.children.every(child=>!child.visible));
+  assert(equipment.getObjectByName('Mascarilla ajustada al rostro').visible);
+  const {rig}=avatar,vest=rig.model.getObjectByName('Chaleco reflectante ajustado');
+  assert(vest?.isSkinnedMesh&&vest.visible);
+  assert(vest.skeleton===rig.parts.get('torso')[0].skeleton);
+  assert.equal(rig.parts.get('leftHand')[0].material.userData.avatarAppearance.stAvatarGloved.value,1);
+  const torso=rig.parts.get('torso')[0],base=torso.geometry.attributes.position.array.slice();
+  for(const [outfitStyle,part]of [['lab-coat','Faldones articulados de la bata'],['dress','Falda articulada del vestido']]){
+   rig.customize({base:id,appearance:{...appearance,vest:'none',body:{build:.85,shoulders:-.7},outfitStyle}});
+   const drape=rig.model.getObjectByName(part);
+   assert(drape?.isSkinnedMesh&&drape.visible);assert(drape.geometry.attributes.position.array.every(Number.isFinite));
+   assert(drape.geometry.attributes.skinIndex.array.every(i=>i<drape.skeleton.bones.length));
+   assert.equal(vest.visible,false);
+   const legMaterial=rig.parts.get('legs').find(mesh=>mesh.material.name.endsWith('_body')).material;
+   rig.appearance.syncVisibility(true);
+   assert.equal(drape.visible,false);assert.equal(legMaterial.userData.avatarAppearance.stAvatarSeated.value,1);
+   rig.appearance.syncVisibility(false);
+   assert(drape.visible);assert.equal(legMaterial.userData.avatarAppearance.stAvatarSeated.value,0);
+  }
+  assert(torso.geometry.attributes.position.array.some((x,i)=>Math.abs(x-base[i])>.002));
+  rig.customize({base:id});assert(equipment.children.every(child=>!child.visible));
+  assert(torso.geometry.attributes.position.array.every((x,i)=>Math.abs(x-base[i])<1e-5));
   avatar.dispose();
  }
 });

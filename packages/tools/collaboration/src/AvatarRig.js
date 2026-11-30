@@ -3,6 +3,7 @@ import {acquireHuman,humanChoice} from './HumanAvatarAssets.js';
 import XRHandMesh from '../../../render-three/src/XRHandMesh.js';
 import {HAND_JOINTS,BODY_JOINTS} from './AvatarTracking.js';
 import {createHumanAppearance} from './HumanAvatarAppearance.js';
+import {GLOVE_SURFACES} from '../shared/avatar-appearance.cjs';
 
 const UP=new THREE.Vector3(0,1,0),SIDE=new THREE.Vector3(1,0,0),vector=row=>new THREE.Vector3().fromArray(row);
 const seatedLean=new THREE.Quaternion().setFromAxisAngle(SIDE,-.13);
@@ -108,7 +109,14 @@ export function createAvatarRig(config={}){
   rig.appearance=createHumanAppearance(rig.model,choice.id,{anchor:head});await rig.appearance.ready;if(rig.disposed)return rig;
   clearMarkers();rig.status='ready';rig.customize(rig.profile);if(rig.last)rig.update(rig.last);return rig;
  }).catch(error=>{if(rig.resource){rig.resource.release();rig.resource=null;}if(!rig.disposed){rig.status='error';rig.error='No se pudo cargar el avatar. Vuelve a elegirlo en Mi avatar.';}return rig;});
- rig.customize=profile=>{rig.profile=profile;if(!rig.appearance||rig.status!=='ready')return;const appearance=rig.appearance.apply(profile.appearance);rig.skinTone=appearance.skinTone==='original'?choice.skin:appearance.skinTone;for(const hand of Object.values(rig.remoteHands))hand.material.color.set(rig.skinTone).convertSRGBToLinear();};
+ function styleHand(hand){const surface=rig.handSurface||{color:choice.skin,roughness:.58};hand.material.color.set(surface.color).convertSRGBToLinear();hand.material.roughness=surface.roughness;}
+ rig.customize=profile=>{
+  rig.profile=profile;if(!rig.appearance||rig.status!=='ready')return;
+  const appearance=rig.appearance.apply(profile.appearance);
+  rig.skinTone=appearance.skinTone==='original'?choice.skin:appearance.skinTone;
+  rig.handSurface=GLOVE_SURFACES[appearance.gloves]||{color:rig.skinTone,roughness:.58};
+  for(const hand of Object.values(rig.remoteHands))styleHand(hand);
+ };
  rig.update=state=>{
   rig.last=state;if(!rig.model||rig.status!=='ready'){updateMarkers(state);return;}
   // Desktop collision/navigation uses a 1.6 m eye height. Keep the original
@@ -116,13 +124,34 @@ export function createAvatarRig(config={}){
   rig.renderScale=state.mode==='vr'?1:1.6/choice.eyeHeight;rig.model.scale.setScalar(rig.renderScale);reset();
   const q=state.quaternion||new THREE.Quaternion(),euler=new THREE.Euler().setFromQuaternion(q,'YXZ'),yaw=new THREE.Quaternion().setFromAxisAngle(UP,euler.y),body=state.body&&state.body.joints;
   const joint=name=>{const row=body&&body[BODY_JOINTS.indexOf(name)];return row?relative(vector(row)):null;};
-  const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');let bodyRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize().multiply(seatedLean):yaw;
+  const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');
+  const seatRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize():null;
+  let bodyRotation=seatRotation?seatRotation.clone().multiply(seatedLean):yaw;
   const lShoulder=joint('left-arm-upper'),rShoulder=joint('right-arm-upper');
   if(lShoulder&&rShoulder){const across=rShoulder.clone().sub(lShoulder);if(across.length()>.12&&across.length()<.9)bodyRotation=new THREE.Quaternion().setFromAxisAngle(UP,Math.atan2(-across.z,across.x));}
   if(state.mode!=='vr'&&!body&&state.movement&&Number.isFinite(state.movement.yaw)&&!state.seated){const turn=Math.atan2(Math.sin(state.movement.yaw-euler.y),Math.cos(state.movement.yaw-euler.y));bodyRotation.setFromAxisAngle(UP,euler.y+Math.max(-1,Math.min(1,turn)));}
-  const seatOffset=cab?relative(vector(cab.hips)).sub(restPoint(bone('Pelvis'),bodyRotation)):new THREE.Vector3();
-  const posedRest=b=>restPoint(b,bodyRotation).add(seatOffset);
+  const pelvis=bone('Pelvis'),neck=bone('Neck');
+  const seatOffset=cab?relative(vector(cab.hips)).sub(restPoint(pelvis,bodyRotation)):new THREE.Vector3();
+  const unadjusted=b=>restPoint(b,bodyRotation).add(seatOffset);
+  let trunkAdjustment=null,trunkHeight=0;
+  const pelvisHeight=rig.rest.get(pelvis)?.position.y;
+  if(seatRotation&&state.firstPerson&&neck){
+   // Tall rigs can place the neck in the cab camera even after hiding the head.
+   // Recline the upper spine around the anchored hips in the seat's frame.
+   const n=unadjusted(neck).applyQuaternion(seatRotation.clone().inverse());
+   const drop=THREE.Math.clamp(n.y+.092,0,.14),back=THREE.Math.clamp(.090-n.z,0,.14);
+   if(drop>.002||back>.002){
+    trunkAdjustment=new THREE.Vector3(0,-drop,back).applyQuaternion(seatRotation);
+    trunkHeight=Math.max(.20,rig.rest.get(neck).position.y-pelvisHeight);
+   }
+  }
+  const posedRest=b=>{
+   const position=unadjusted(b);
+   if(trunkAdjustment){const fraction=THREE.Math.clamp((rig.rest.get(b).position.y-pelvisHeight)/trunkHeight,0,1);position.addScaledVector(trunkAdjustment,fraction);}
+   return position;
+  };
   rig.model.position.copy(seatOffset);rig.model.quaternion.copy(bodyRotation);root.updateWorldMatrix(true,true);
+  if(trunkAdjustment)for(const name of ['Spine','Spine1','Spine2','Neck']){const upper=bone(name);if(upper)setWorld(upper,posedRest(upper),null);}
   if(hips&&chest&&hips.distanceTo(chest)>.15&&hips.distanceTo(chest)<.9){
    bodyRotation=new THREE.Quaternion().setFromUnitVectors(UP,chest.clone().sub(hips).normalize()).multiply(bodyRotation);
    for(const name of ['Pelvis','Spine','Spine1','Spine2']){const b=bone(name),rest=rig.rest.get(b),a=(rest.position.y-rig.rest.get(bone('Pelvis')).position.y)/Math.max(.01,rig.rest.get(bone('Spine2')).position.y-rig.rest.get(bone('Pelvis')).position.y),p=hips.clone().lerp(chest,Math.max(0,Math.min(1,a)));setWorld(b,p,bodyRotation.clone().multiply(rest.quaternion));}
@@ -184,12 +213,13 @@ export function createAvatarRig(config={}){
    const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&!vr&&(!!cab||mode!=='tracked'));
    let remote=rig.remoteHands[s];
    if(goal&&goal.joints&&!state.firstPerson){
-    if(!remote){remote=rig.remoteHands[s]=new XRHandMesh(s);remote.material.color.set(rig.skinTone||choice.skin).convertSRGBToLinear();remote.networkMatrices=new Map(HAND_JOINTS.map(name=>[name,new THREE.Matrix4()]));root.add(remote.root);}
+    if(!remote){remote=rig.remoteHands[s]=new XRHandMesh(s);styleHand(remote);remote.networkMatrices=new Map(HAND_JOINTS.map(name=>[name,new THREE.Matrix4()]));root.add(remote.root);}
     HAND_JOINTS.forEach((name,i)=>{const row=goal.joints[i];jointPosition.fromArray(row).sub(origin);jointRotation.fromArray(row,3);remote.networkMatrices.get(name).compose(jointPosition,jointRotation,one);});remote.tracked(remote.networkMatrices);handNode.visible=true;
    }else{if(remote)remote.root.visible=false;handNode.visible=!!goal;}
    // Legacy peers have a wrist target, but no invented finger gestures.
    if(goal&&!goal.joints&&!state.firstPerson){show(s+'Hand',true);setWorld(wrist,hand,bodyRotation.clone().multiply(rig.rest.get(wrist).quaternion));}
   }
+  rig.appearance.syncVisibility(!!cab);
   root.updateWorldMatrix(true,true);head.position.copy(rig.eyeInHead).applyMatrix4(h.matrixWorld);root.worldToLocal(head.position);root.updateWorldMatrix(true,true);
  };
  rig.dispose=()=>{if(rig.disposed)return;rig.disposed=true;clearMarkers();for(const s of Object.keys(rig.remoteHands))rig.remoteHands[s].dispose();if(rig.appearance)rig.appearance.dispose();if(rig.resource)rig.resource.release();if(root.parent)root.parent.remove(root);};

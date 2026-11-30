@@ -159,23 +159,28 @@ test('desktop operator reaches the lift lever and brake progressively in the mov
 test('looking down from the seat leaves the visible torso attached to its neutral neckline',async()=>{
  const f=require('../legacy/test-vehicle-driving.js').setup(false);
  assert(f.driving.mount(f.record.id));
- const local=new LocalDriverAvatar(f.ctx),user={id:'neckline',avatar:{base:'human-f04'}};
+ const local=new LocalDriverAvatar(f.ctx);
  try{
-  local.update(user,0);await local.rig.ready;
-  local.update(user,100);
-  const rig=local.rig,head=rig.bones.get('Bip01 Head');
-  const neutral=head.getWorldQuaternion(new T.Quaternion());
-  for(const [pitch,yaw] of [[-.62,0],[-.95,.24],[-1.24,-.32]]){
-   f.ctx.camera.rotation.set(pitch,yaw,0,'YXZ');
-   local.update(user,200+Math.abs(pitch)*100);
-   assert(head.getWorldQuaternion(new T.Quaternion()).angleTo(neutral)<1e-5,
-    'Camera pitch must not pull the head-weighted neckline through the near plane');
-   assert(rig.parts.get('head').every(mesh=>!mesh.visible));
-   assert(rig.parts.get('torso').every(mesh=>mesh.visible));
+  for(const base of ['human-f04','human-f07','human-m04','human-m06']){
+   const user={id:base,avatar:{base,appearance:{version:1,outfitStyle:'lab-coat',body:{build:.75,shoulders:-.55}}}};
+   local.update(user,0);await local.rig.ready;local.update(user,100);
+   const rig=local.rig,head=rig.bones.get('Bip01 Head'),neck=rig.bones.get('Bip01 Neck');
+   const neutral=head.getWorldQuaternion(new T.Quaternion());
+   for(const [pitch,yaw] of [[-.62,0],[-.95,.24],[-1.24,-.32]]){
+    f.ctx.camera.rotation.set(pitch,yaw,0,'YXZ');
+    local.update(user,200+Math.abs(pitch)*100);
+    const inverseSeat=new T.Quaternion().fromArray(rig.last.cab.quaternion).inverse();
+    const neckline=neck.getWorldPosition(new T.Vector3()).sub(rig.root.getWorldPosition(new T.Vector3())).applyQuaternion(inverseSeat);
+    assert(neckline.y<-.085&&neckline.z>.085,base+' neckline must clear the cab camera');
+    assert(head.getWorldQuaternion(new T.Quaternion()).angleTo(neutral)<1e-5,
+     'Camera pitch must not pull the head-weighted neckline through the near plane');
+    assert(rig.parts.get('head').every(mesh=>!mesh.visible));
+    assert(rig.parts.get('torso').every(mesh=>mesh.visible));
+   }
+   rig.update({...rig.last,firstPerson:false});
+   assert(head.getWorldQuaternion(new T.Quaternion()).angleTo(neutral)>.5);
+   assert(rig.parts.get('head').every(mesh=>mesh.visible));
   }
-  rig.update({...rig.last,firstPerson:false});
-  assert(head.getWorldQuaternion(new T.Quaternion()).angleTo(neutral)>.5);
-  assert(rig.parts.get('head').every(mesh=>mesh.visible));
  }finally{local.dispose();f.driving.dispose();}
 });
 test('a seated local XR sleeve joins the measured wrists on consecutive frames and releases lost tracking',async()=>{

@@ -3,7 +3,7 @@ import PracticeImmersivePages from '../../../modules/logistica-industrial/practi
 import XRMenuLauncher from '../../../packages/navigation-ui/XRMenuLauncher.js';
 import WorkshopImmersivePages from './WorkshopImmersivePages.js';
 import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
-import {defaultHumanBase,normalizeAppearance} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
+import {defaultHumanBase,normalizeAppearance,PRESENTATIONS,CLOTHING,EQUIPMENT,PRESETS,applyPreset} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 import spatial from '../../../packages/navigation-ui/spatial-style.cjs';
 
 const WIDTH = 1024, HEIGHT = 960, PAGE_SIZE = 6;
@@ -104,7 +104,7 @@ export default class ImmersiveStudioMenu {
     const ray = this.ctx.raycontrol; if (ray && this.state && ray.states[this.stateName] === this.state) ray.deactivateState(this.stateName);
     this.dirty = true;
   }
-  clearCredentials() { this.fields.username = ''; this.fields.password = ''; this.fields.code = '';this.fields.message='';this.fields.url=''; this.keyboardField = ''; this.shift = false; this.keyboardMode = 'letters'; }
+  clearCredentials() { this.fields.username = ''; this.fields.password = ''; this.fields.code = '';this.fields.message='';this.fields.url=''; this.avatarPresentation='';this.keyboardField = ''; this.shift = false; this.keyboardMode = 'letters'; }
   identityChanged() {
     if(this.practicePages)this.practicePages.dispose();this.practicePages=new PracticeImmersivePages(this);
     this.generation++; this.clearCredentials(); this.items = []; this.privateProject = null; this.listPage = 0;
@@ -186,12 +186,12 @@ export default class ImmersiveStudioMenu {
     if (!username || !password) { this.error = 'Escribe usuario y contraseña con el teclado del panel.'; this.dirty = true; return; }
     return this.run(async () => {
       try {
-        if (register) await this.client.register(username, password, username, code); else await this.client.login(username, password);
+        if (register) await this.client.register(username, password, username, code, this.avatarPresentation); else await this.client.login(username, password);
         if (this.studio.loggingOut || this.client.logoutPending) return;
         await this.client.me();
         if (this.studio.loggingOut || this.client.logoutPending) return;
         await this.studio.authenticated({immersive: true}); this.clearCredentials();
-        if (this.active && this.opened) { this.navigate('home'); this.notice = 'Sesión iniciada.'; }
+        if (this.active && this.opened) { this.navigate(this.studio.needsAvatarSetup?.()?'avatar':'home'); this.notice = 'Sesión iniciada.'; }
       } finally { this.fields.password = ''; this.fields.code = ''; }
     });
   }
@@ -314,8 +314,12 @@ export default class ImmersiveStudioMenu {
     if (this.keyboardField) { this.text('Teclado · ' + (this.keyboardField === 'password' ? 'contraseña oculta' : this.keyboardField === 'code' ? 'código' : 'usuario'), 46, keyboardY - 18, 24, C.dim); this.paintKeyboard(keyboardY); }
     else { this.text('Selecciona un campo y apunta a las teclas con el mando.', 46, keyboardY + 16, 27, C.dim); this.text('Pulsa el gatillo para escribir. La contraseña siempre se oculta.', 46, keyboardY + 60, 25, C.dim); }
     const y = register ? 852 : 795;
-    this.button('authenticate', this.busy ? 'Conectando…' : register ? 'Crear cuenta' : 'Iniciar sesión', 46, y, 552, 64, () => this.authenticate(register), {accent: true});
-    this.button('account-mode', register ? 'Ya tengo cuenta' : 'Crear cuenta', 620, y, 358, 64, () => { this.clearCredentials(); this.navigate(register ? 'account' : 'register'); }, {size: 26});
+    if(register){
+      const selected=Math.max(0,PRESENTATIONS.findIndex(([value])=>value===this.avatarPresentation));
+      this.button('register-avatar','Avatar · '+PRESENTATIONS[selected][1],46,y,345,64,()=>{this.avatarPresentation=PRESENTATIONS[(selected+1)%PRESENTATIONS.length][0];this.dirty=true;},{size:23});
+    }
+    this.button('authenticate', this.busy ? 'Conectando…' : register ? 'Crear cuenta' : 'Iniciar sesión', register?406:46, y, register?275:552, 64, () => this.authenticate(register), {accent: true});
+    this.button('account-mode', register ? 'Ya tengo cuenta' : 'Crear cuenta', register?699:620, y, register?279:358, 64, () => { this.clearCredentials(); this.navigate(register ? 'account' : 'register'); }, {size: 26});
   }
   paintRooms(){
     if(this.studio.needsAvatarSetup&&this.studio.needsAvatarSetup()){this.text('Elige tu apariencia antes de entrar a la sala.',46,230,29,C.dim);this.button('avatar-setup','Configurar mi avatar',46,320,932,70,()=>this.navigate('avatar'),{accent:true});return;}
@@ -376,10 +380,14 @@ export default class ImmersiveStudioMenu {
   }
   paintAvatar(){
     const user=this.client.user;if(!user){this.page='account';this.paintAccount();return;}
-    if(!this.avatarDraft||this.avatarDraft.userId!==user.id)this.avatarDraft={userId:user.id,base:user.avatar.configured?user.avatar.base:user.avatar.presentation&&defaultHumanBase(user.avatar.presentation)||'',appearance:JSON.parse(JSON.stringify(user.avatar.appearance||{version:1}))};
+    if(!this.avatarDraft||this.avatarDraft.userId!==user.id)this.avatarDraft={userId:user.id,base:user.avatar.configured?user.avatar.base:defaultHumanBase(user.avatar.presentation)||'',appearance:normalizeAppearance(user.avatar.appearance)};
     const draft=this.avatarDraft,appearance=draft.appearance,tab=this.avatarTab||0;
-    this.text(['Elige tu apariencia · avatar 3D recomendado para RV','Piel, cabello y ojos','Ropa y accesorios','Forma del rostro'][tab],46,200,27,C.dim);
-    const cycle=(key,title,rows,y)=>{const face=key.startsWith('face.'),field=face?key.slice(5):key,current=face?(appearance.face||{})[field]||0:appearance[field]||(key==='eyewear'||key==='headwear'?'none':'original'),index=Math.max(0,rows.findIndex(r=>r[0]===current));this.button('avatar-edit-'+key,title+': '+rows[index][1],46,y,932,52,()=>{const next=rows[(index+1)%rows.length][0];if(face)appearance.face={...appearance.face,[field]:next};else appearance[field]=next;this.dirty=true;},{size:24});};
+    this.text(['Modelo base','Piel, cabello y ojos','Ropa','Equipo de protección','Forma del rostro','Proporciones del cuerpo'][tab],46,200,27,C.dim);
+    const cycle=(key,title,rows,y)=>{
+      const [field,detail]=key.split('.'),current=detail?appearance[field][detail]:appearance[field];
+      const index=Math.max(0,rows.findIndex(row=>row[0]===current));
+      this.button('avatar-edit-'+key,title+' · '+rows[index][1],46,y,932,52,()=>{const next=rows[(index+1)%rows.length][0];if(detail)appearance[field][detail]=next;else appearance[field]=next;this.dirty=true;},{size:24});
+    };
     if(tab===0){
       HUMAN_AVATARS.forEach((row,i)=>this.button('avatar-'+row.id,row.presentation+' · '+row.label,46,250+i*88,932,68,()=>{draft.base=row.id;this.dirty=true;},{accent:draft.base===row.id,size:25}));
       if(user.profileImage)this.button('avatar-photo-fit','Ajustar desde mi foto de perfil',46,607,932,56,()=>this.run(async()=>{
@@ -393,9 +401,17 @@ export default class ImmersiveStudioMenu {
       }),{disabled:!draft.base,size:25});
     }
     if(tab===1){cycle('skinTone','Piel',[['original','Original'],['#f0cdb5','Claro'],['#c4916c','Medio'],['#aa7755','Moreno'],['#805439','Oscuro cálido'],['#543b2d','Oscuro profundo']],255);cycle('hairColor','Cabello',[['original','Original'],['#181514','Negro'],['#503522','Castaño'],['#c6a15d','Rubio'],['#9b492e','Cobrizo'],['#aaa8a0','Canoso']],335);cycle('hairStyle','Peinado',[['original','Original'],['compact','Compacto'],['volume','Con volumen']],415);cycle('eyeColor','Ojos',[['original','Original'],['#66452c','Marrón'],['#54775c','Verde'],['#507fa6','Azul'],['#929a9e','Gris']],495);}
-    if(tab===2){const colors=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris']];cycle('topColor','Prenda superior',colors,255);cycle('bottomColor','Pantalón',colors,325);cycle('outfitStyle','Prenda',[['original','Original'],['workwear','Bandas de trabajo'],['striped','Rayas'],['hi-vis-yellow','Chaleco amarillo'],['hi-vis-orange','Chaleco naranja'],['coveralls','Mantenimiento'],['lab-coat','Laboratorio']],395);cycle('eyewear','Gafas',[['none','Sin gafas'],['glasses','Montura oscura'],['safety','Seguridad']],465);cycle('headwear','Cabeza',[['none','Sin casco'],['helmet','Casco amarillo'],['helmet-white','Casco blanco'],['cap','Gorra']],535);}
-    if(tab===3)[['width','Ancho'],['jaw','Mandíbula'],['nose','Nariz'],['height','Altura'],['cheeks','Pómulos'],['chin','Mentón'],['ears','Orejas']].forEach(([key,title],i)=>cycle('face.'+key,title,[[0,'Original'],[.5,'+50%'],[1,'+100%'],[-1,'−100%'],[-.5,'−50%']],240+i*58));
-    this.button('avatar-prev','← '+(tab+1)+' / 4',46,680,445,54,()=>{this.avatarTab=(tab+3)%4;this.dirty=true;},{size:25});this.button('avatar-next','Siguiente →',514,680,464,54,()=>{this.avatarTab=(tab+1)%4;this.dirty=true;},{size:25});
+    if(tab===2){
+      const colors=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris']];
+      cycle('outfitStyle','Prenda',CLOTHING,250);cycle('topColor','Prenda superior',colors,330);cycle('bottomColor','Prenda inferior',colors,410);
+      const preset=draft.preset??-1;
+      this.button('avatar-preset',preset<0?'Conjunto por profesión':'Conjunto · '+PRESETS[preset][0],46,492,932,52,()=>{draft.preset=(preset+1)%PRESETS.length;draft.appearance=applyPreset(appearance,draft.preset);this.dirty=true;},{size:24});
+    }
+    if(tab===3)[['headwear','Cabeza'],['eyewear','Gafas'],['facewear','Mascarilla'],['gloves','Guantes'],['vest','Chaleco']].forEach(([key,title],i)=>cycle(key,title,EQUIPMENT[key],242+i*76));
+    const scale=[[0,'Original'],[.5,'+50%'],[1,'+100%'],[-1,'−100%'],[-.5,'−50%']];
+    if(tab===4)[['width','Ancho'],['jaw','Mandíbula'],['nose','Nariz'],['height','Altura'],['cheeks','Pómulos'],['chin','Mentón'],['ears','Orejas']].forEach(([key,title],i)=>cycle('face.'+key,title,scale,240+i*58));
+    if(tab===5){cycle('body.build','Complexión',scale,250);cycle('body.shoulders','Hombros',scale,330);}
+    this.button('avatar-prev','← '+(tab+1)+' / 6',46,680,445,54,()=>{this.avatarTab=(tab+5)%6;this.dirty=true;},{size:25});this.button('avatar-next','Siguiente →',514,680,464,54,()=>{this.avatarTab=(tab+1)%6;this.dirty=true;},{size:25});
     this.button('avatar-save',this.studio.avatarSession?'Guardar y entrar con avatar':'Guardar y continuar',46,755,932,70,()=>this.run(async()=>{await this.client.updateProfile({avatar:{...user.avatar,base:draft.base,appearance,representation:'avatar',configured:true}});await this.studio.avatarSaved();this.navigate('rooms');}),{disabled:!draft.base,accent:true});
   }
   paintSettings() {

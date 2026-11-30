@@ -45,7 +45,9 @@ export default class StudioClient {
     try { return (await pending).user; }
     finally { if (this.authenticationPending === pending) this.authenticationPending = null; }
   }
-  async register(username, password, displayName, code) { return this.authenticate('/register', {username, password, displayName, ...(code ? {code: code.trim()} : {})}); }
+  async register(username, password, displayName, code, avatarPresentation) {
+    return this.authenticate('/register', {username, password, displayName, ...(code ? {code: code.trim()} : {}), ...(avatarPresentation ? {avatarPresentation} : {})});
+  }
   async login(username, password) { return this.authenticate('/login', {username, password}); }
   async logout() {
     // Finish an earlier Set-Cookie exchange before revoking the session, even
