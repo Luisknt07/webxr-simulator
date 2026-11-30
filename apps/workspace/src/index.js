@@ -50,6 +50,8 @@ import { Text, Object3D, AreaChecker } from '../../../packages/render-three/ecs/
 import RayControl from '../../../packages/render-three/src/RayControl.js';
 import Teleport from '../../../packages/render-three/src/Teleport.js';
 import SceneEditor from '../../../packages/tools/editor/src/SceneEditor.js';
+import PublicDemoOperations from '../../../projects/smarttwin/PublicDemoOperations.js';
+import PublicDemoReceptionDisplay from '../../../projects/smarttwin/PublicDemoReceptionDisplay.js';
 import StudioExperience from '../studio/StudioExperience.js';
 import ProjectWorkspaceTabs from '../../../packages/tools/editor/src/ProjectWorkspaceTabs.js';
 import SceneCreationDialog from '../../../packages/tools/editor/src/SceneCreationDialog.js';
@@ -575,7 +577,12 @@ export function init() {
       gotoRoom,
       unlock: () => controls.unlock(),
       clearKeyboard: clearKeyboardState,
-      createProjectModules: projectModulesFor
+      createProjectModules: projectModulesFor,
+      createLineMonitorExtension: editor => {
+        const operations = new PublicDemoOperations(editor.simulation);
+        if (!operations.supportsReception()) return null;
+        return new PublicDemoReceptionDisplay(operations, {canOperate: () => !context.studio?.room || context.studio.room.role === 'host'});
+      }
     });
     context.editor.ready.then(async () => {
       window.addEventListener('pagehide',()=>{if(context.sceneCapture)context.sceneCapture.dispose();if(context.editor.projectModules)context.editor.projectModules.dispose().catch(()=>{});if(context.editor.contentBrowser)context.editor.contentBrowser.dispose();},{once:true});

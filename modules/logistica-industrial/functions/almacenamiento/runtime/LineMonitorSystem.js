@@ -190,7 +190,8 @@ export default class LineMonitorSystem {
     // Each outward-facing plane uses the same unmodified UVs. Rotating the rear
     // geometry preserves readable text and identical button coordinates there.
     const shell=owner.isMesh&&owner.geometry&&/^Box/.test(owner.geometry.type)?owner:owner.userData.editorDescriptor&&owner.userData.editorDescriptor.type==='box'?owner.children.find(o=>o.isMesh&&o.geometry&&/^Box/.test(o.geometry.type)&&!o.userData.editorRuntimeHelper):null,originalMaterial=shell&&shell.material,hiddenMaterial=originalMaterial&&[].concat(originalMaterial).map(m=>{const clone=m.clone();clone.visible=false;return clone;});if(hiddenMaterial)shell.material=Array.isArray(originalMaterial)?hiddenMaterial:hiddenMaterial[0];
-    const entry = {owner, config, canvas, drawing, texture, plane, backPlane, planes: [plane, backPlane], selectedId: config.targetId, page: this.extension?this.extension.pageId:'diagram', detailPage: 0, eventPage: 0, analysisPage: 0, equipmentPage: 0, equipmentOffset: 0,
+    const extension = this.extension?.matches?.(config) !== false ? this.extension : null;
+    const entry = {owner, config, canvas, drawing, texture, plane, backPlane, planes: [plane, backPlane], selectedId: config.targetId, extension, page: extension?extension.pageId:'diagram', detailPage: 0, eventPage: 0, analysisPage: 0, equipmentPage: 0, equipmentOffset: 0,
       moduleOnly: false, focused: false, selectedProductId: null, previewPart: '', preview: null, regions: [], presses: new Map(), dirty: true, elapsed: 0, editing: true, active: false, notice: '', signature: '', model: null};
     const state = {colliderMesh: entry.planes, handTouchable: true, controller: 'both', raycaster: true, consumeSelect: true, mergeSelection: true, captureSelect: true,
       isSelectable: (hit, controller) => this.valid(entry, hit, controller),
@@ -199,13 +200,16 @@ export default class LineMonitorSystem {
       onSelectEnd: (hit, controller) => this.release(entry, controller),
       onSelectCancel: (hit, controller) => this.release(entry, controller)};
     entry.shell=shell;entry.originalMaterial=originalMaterial;entry.hiddenMaterial=hiddenMaterial;entry.retiredSupports=[];
-    // Old immutable room snapshots can still contain the generated ceiling
-    // hardware. Retire only those named recipe parts, without editing a save.
+    // Older snapshots may still carry generated hardware for this monitor.
+    // Keep the current display attached without changing the saved room.
     if(/^Supervisión · dashboard/.test(owner.name)&&this.document.getObjects){
       for(const object of this.document.getObjects(owner.userData.editorRoom||this.roomId)){
-        if(!/^Supervisión · (tirante de techo|anclaje superior) del monitor$/.test(object.name)||!object.userData.editorDescriptor||object.userData.editorDescriptor.type!=='box')continue;
+        const oldCabinet=extension&&object.name==='Puesto de operación · carcasa del monitor';
+        const ceilingHardware=/^Supervisión · (tirante de techo|anclaje superior) del monitor$/.test(object.name);
+        if((!oldCabinet&&!ceilingHardware)||object.userData.editorDescriptor?.type!=='box')continue;
         const record={object,nonCollidable:object.userData.editorNonCollidable,materials:new Map()};object.userData.editorNonCollidable=true;
         object.traverse(mesh=>[].concat(mesh.material||[]).forEach(material=>{if(!record.materials.has(material))record.materials.set(material,material.visible);material.visible=false;}));entry.retiredSupports.push(record);
+        if(oldCabinet&&Math.abs(owner.scale.z)>.02)plane.position.z=backPlane.position.z+.018/Math.abs(owner.scale.z);
       }
       if(entry.retiredSupports.length&&this.ctx.collisionWorld&&this.ctx.collisionWorld.invalidate)this.ctx.collisionWorld.invalidate();
     }
@@ -242,9 +246,9 @@ export default class LineMonitorSystem {
     const pressed = Array.from(entry.presses.values()).some(key => key === region.key);
     entry.presses.set(controller, region.key); entry.dirty = true;
     if (pressed) return; // One virtual button has one action until both hands release it.
-    if (region.operation && this.extension) {
+    if (region.operation && entry.extension) {
       try {
-        if (this.extension.press(this, entry, region.operation) === false) return;
+        if (entry.extension.press(this, entry, region.operation) === false) return;
         this.confirmButton(entry, region.key);
         if (this.simulation.pulse) this.simulation.pulse(controller, .18, 25);
       } catch (error) { entry.notice = error.message; }
@@ -858,11 +862,12 @@ export default class LineMonitorSystem {
       aggregate.transferBlocked ? 'ESPERANDO SALIDA' : aggregate.powered === false ? 'APAGADA' : aggregate.running === false ? 'DETENIDA' : 'OPERATIVA';
     this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 540, 55, 15,
       aggregate.emergency ? COLORS.red : aggregate.palletFull || aggregate.transferBlocked ? COLORS.amber : COLORS.dim);
-    const pages=[['diagram','RESUMEN'],['analytics','ANALÍTICA'],['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];if(this.extension)pages.unshift([this.extension.pageId,this.extension.label]);
-    pages.forEach(([page,label],index)=>this.button(entry,page,label,20+index*(this.extension?100:116),70,this.extension?94:108,36,{page,active:entry.page===page,fontSize:this.extension?12:14}));
+    const extension = entry.extension;
+    const pages=[['diagram','RESUMEN'],['analytics','ANALÍTICA'],['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];if(extension)pages.unshift([extension.pageId,extension.label]);
+    pages.forEach(([page,label],index)=>this.button(entry,page,label,20+index*(extension?100:116),70,extension?94:108,36,{page,active:entry.page===page,fontSize:extension?12:14}));
     const scopeLabel = {line: 'LÍNEA', segment: 'TRAMO', module: 'MÓDULO'}[entry.config.scope || 'line'];
     this.button(entry, 'scope', entry.moduleOnly ? 'ALCANCE: MÓDULO' : 'ALCANCE: ' + scopeLabel, 724, 70, 280, 36);
-    if(this.extension&&entry.page===this.extension.pageId){this.extension.draw(this,entry);
+    if(extension&&entry.page===extension.pageId){extension.draw(this,entry);
     } else if (entry.page === 'diagram') {
       this.drawDiagram(entry, model, selected);
     } else if (entry.page === 'analytics') {
@@ -938,7 +943,7 @@ export default class LineMonitorSystem {
       const analyticsSignature = analytics && [analytics.observedSeconds, analytics.summary,
         analytics.machines.map(machine => [machine.id, machine.state, machine.metrics, machine.capacity, machine.contents]),
         samples.length, samples[0] && samples[0].time, samples[samples.length - 1], analytics.control];
-      const signature = JSON.stringify([this.extension&&this.extension.signature(),editing, entry.page, entry.detailPage, entry.eventPage, entry.analysisPage, entry.equipmentPage, entry.equipmentOffset, entry.selectedId, entry.selectedProductId, entry.focused, entry.moduleOnly, entry.previewMode, entry.previewTurn, entry.page === 'equipment' ? Math.floor(this.previewClock*2) : 0,
+      const signature = JSON.stringify([entry.extension?.signature(),editing, entry.page, entry.detailPage, entry.eventPage, entry.analysisPage, entry.equipmentPage, entry.equipmentOffset, entry.selectedId, entry.selectedProductId, entry.focused, entry.moduleOnly, entry.previewMode, entry.previewTurn, entry.page === 'equipment' ? Math.floor(this.previewClock*2) : 0,
         model.records.map(item => [item.id, item.object.name, item.object.matrixWorld.elements, item.config, item.variables]),
         model.products.map(item => [item.contour.map(point => point.toArray()), item.stage, item.sku, item.quality, item.defect]), model.events.map(item => item.id), model.snapshot && model.snapshot.variables, analyticsSignature]);
       if (entry.dirty || signature !== entry.signature) { entry.signature = signature; this.draw(entry, model); }
@@ -946,9 +951,16 @@ export default class LineMonitorSystem {
     Array.from(this.entries.keys()).forEach(owner => { if (!found.has(owner)) this.remove(owner); });
   }
 
-  dispose() {
+  setExtension(extension) {
+    if (this.extension === extension) return;
+    this.dispose();
+    this.extension = extension;
+  }
+
+  dispose({releaseExtension=false} = {}) {
     Array.from(this.entries.keys()).forEach(owner => this.remove(owner)); this.roomId = null;
     this.extension?.dispose?.();
+    if (releaseExtension) this.extension = null;
     this.previewCache.forEach(value => { value.canvas.width = value.canvas.height = 0; }); this.previewCache.clear(); nativeIllustration.clearCache();
     this.inventory = []; this.inventoryStamp = []; this.inventoryDirty = true; this.scanElapsed = 1;
   }

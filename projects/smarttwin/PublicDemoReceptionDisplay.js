@@ -5,6 +5,7 @@ import spatialPanel from '../../packages/render-three/src/SpatialPanel.cjs';
 const CARD_COUNT=3, IMAGE_LIMIT=18;
 const IMAGE_BUDGET={faces:1200,sourceFaces:3600,maxMeshes:48};
 const accent='#72d9ed', secondary='#bccee2';
+const browses=key=>key.startsWith('sku:')||key.startsWith('qty:')||['sku-prev','sku-next','load-prev','load-next'].includes(key);
 
 function disposeProductPreview(object){
  const resources=new Set();
@@ -20,9 +21,14 @@ function disposeProductPreview(object){
 
 /** Receipt and inspection occupy the same native monitor and reuse its ray and texture. */
 export default class PublicDemoReceptionDisplay {
- constructor(operations){this.operations=operations;this.pageId='receiving';this.label='RECEPCIÓN';this.images=new Map();}
- signature(){return this.operations.version;}
+ constructor(operations,{canOperate=()=>true}={}){
+  this.operations=operations;this.canOperate=canOperate;this.pageId='receiving';this.label='RECEPCIÓN';this.images=new Map();
+ }
+ matches(config){return config.targetId===this.operations.refs().source?.id;}
+ signature(){return [this.operations.version,this.canOperate()];}
+ step(delta){if(this.canOperate())this.operations.step(delta);}
  press(hmi,entry,key){
+  if(!this.canOperate()&&!browses(key))return false;
   const o=this.operations,s=o.snapshot();
   const index=(entry.receptionSku||0)%s.catalog.length,sku=s.catalog[index];
   const selected=s.loads.find(load=>load.id===entry.receptionLoadId)||s.loads[0];
@@ -85,7 +91,8 @@ export default class PublicDemoReceptionDisplay {
   const qty=entry.receptionQty||4,load=state.loads.find(row=>row.id===entry.receptionLoadId)||state.loads[0];
   entry.receptionLoadId=load?.id;
   const text=(value,x,y,size=17,color='#ecf5fb',width=470)=>hmi.text(entry,value,x,y,size,color,width);
-  const button=(key,label,x,y,width,height=42,options={})=>hmi.button(entry,'receiving:'+key,label,x,y,width,height,{operation:key,fontSize:14,...options});
+  const canOperate=this.canOperate();
+  const button=(key,label,x,y,width,height=42,options={})=>hmi.button(entry,'receiving:'+key,label,x,y,width,height,{operation:key,fontSize:14,...options,disabled:options.disabled||!canOperate&&!browses(key)});
   const drawing=entry.drawing;
   const pageStart=Math.floor(index/CARD_COUNT)*CARD_COUNT;
   text('1 · PRODUCTOS Y LOTES',20,136,20,accent);

@@ -890,7 +890,7 @@ export default class SceneEditor {
     if (this.finishes) this.finishes.dispose();
     this.industrialVisuals.dispose();
     this.industrialAudio.stop();
-    this.lineMonitors.dispose();
+    this.lineMonitors.dispose({releaseExtension:true});
     this.materials.dispose(); this.wearPaint.dispose();
     this.simulation.stop(); this.behaviors.stop(); this.interactions.stop();
   }
@@ -920,6 +920,7 @@ export default class SceneEditor {
   startRuntime() {
     this.simulationPaused = false;
     this.interactions.start(this.roomId); this.behaviors.start(this.roomId); this.simulation.start(this.roomId, {initialStock:'supported'});
+    if (this.hooks.createLineMonitorExtension) this.lineMonitors.setExtension(this.hooks.createLineMonitorExtension(this));
     const practiceData=this.document.studio&&this.document.studio.moduleData&&this.document.studio.moduleData['sector.logistics-industrial'];
     const practice=practiceData&&(practiceData.levels||[]).find(row=>row.roomId===this.roomId);
     if(practice&&(!practice.availability||practice.availability.ready!==false)&&(!this.projectModules||this.projectModules.canShowLevel('sector.logistics-industrial')))try{const host=this.ctx.studio&&this.ctx.studio.practiceCampaign;this.practiceController=new PracticeController(this,practice,host?host.controllerOptions(practice):{});}catch(error){this.toast('No se pudo iniciar la práctica: '+error.message);}
@@ -943,6 +944,7 @@ export default class SceneEditor {
       // Use the public viewer's frame budget for a held driving input. After
       // a slow paint, a short batch of collision steps keeps the cab responsive.
       const simulationDelta=this.ctx.drivingVehicle?Math.min(delta,.1):delta;
+      this.lineMonitors.extension?.step?.(simulationDelta);
       this.behaviors.execute(simulationDelta, time); this.simulation.execute(simulationDelta, time);
     }
     if (this.vehicleDriving) this.vehicleDriving.follow();
