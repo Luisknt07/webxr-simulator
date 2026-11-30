@@ -19,6 +19,7 @@ module.exports = THREE => {
   const LoadAssist = require('../../modules/logistica-industrial/functions/montacargas/runtime/VehicleLoadAssist.js').default;
   const GamepadInput = require('../../packages/input-devices/GamepadInput.js').default;
   const InputDevicePanel = require('../../packages/input-devices/InputDevicePanel.js').default;
-  const Driving = new Function('THREE', 'VehicleCabInteraction', 'VehicleDockingMonitor', 'VehicleControlGuide', 'VehicleHolographicGuide', 'VehicleFrontVisibility','VehicleLoadAssist', 'vehicles', 'GamepadInput', 'InputDevicePanel', read('VehicleDriving.js').replace('export default class VehicleDriving', 'return class VehicleDriving'))(THREE, Interaction, Monitor, Guide, HolographicGuide, FrontVisibility,LoadAssist, require('../../modules/logistica-industrial/functions/montacargas/schema/vehicles'), GamepadInput, InputDevicePanel);
+  const {captureOperatorPose}=require('../../modules/logistica-industrial/functions/montacargas/runtime/VehicleOperatorPose.js');
+  const Driving = new Function('THREE', 'VehicleCabInteraction', 'VehicleDockingMonitor', 'VehicleControlGuide', 'VehicleHolographicGuide', 'VehicleFrontVisibility','VehicleLoadAssist', 'vehicles', 'GamepadInput', 'InputDevicePanel', 'captureOperatorPose', read('VehicleDriving.js').replace('export default class VehicleDriving', 'return class VehicleDriving'))(THREE, Interaction, Monitor, Guide, HolographicGuide, FrontVisibility,LoadAssist, require('../../modules/logistica-industrial/functions/montacargas/schema/vehicles'), GamepadInput, InputDevicePanel,captureOperatorPose);
   return {Driving, Interaction, Monitor, ForkCamera, Labels, FrontVisibility};
 };

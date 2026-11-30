@@ -9,6 +9,7 @@ import {captureSimulation, restoreSimulation} from '../../../modules/logistica-i
 import SharedGrabs from '../../../packages/tools/collaboration/src/SharedGrabs.js';
 import RemotePresentation from '../../../packages/tools/collaboration/src/RemotePresentation.js';
 import PresenceAvatar from '../../../packages/tools/collaboration/src/PresenceAvatar.js';
+import LocalDriverAvatar from '../../../packages/tools/collaboration/src/LocalDriverAvatar.js';
 import RoomMedia from '../../../packages/tools/collaboration/src/RoomMedia.js';
 import RoomVisuals from '../../../packages/tools/collaboration/src/RoomVisuals.js';
 import SessionDock from '../../../packages/tools/collaboration/src/SessionDock.js';
@@ -18,6 +19,7 @@ import VehicleMissionOverlay from '../../../packages/tools/editor/src/VehicleMis
 import PracticeCampaignHost from '../../../modules/logistica-industrial/practices/runtime/PracticeCampaignHost.js';
 import {setEditorIcon} from '../../../packages/tools/editor/src/EditorIcons.js';
 import {getSceneCameraMode,setDroneFlight} from '../../../packages/render-three/SceneCameraMode.js';
+import {createSceneDrone} from '../../../packages/render-three/FlightDrone.js';
 import SceneCaptureController from '../../../packages/scene-capture/SceneCaptureController.js';
 import SceneCaptureToolbar from '../../../packages/scene-capture/SceneCaptureToolbar.js';
 import PracticeGuideAvatar from '../../../packages/assistant-ui/PracticeGuideAvatar.js';
@@ -58,7 +60,9 @@ export default class StudioExperience {
     this.roomMedia=new RoomMedia(this,{onChange:()=>{this.renderRoomMedia();this.renderParticipants();if(this.sessionDock)this.sessionDock.update();},onVisual:(value,stream)=>this.roomVisuals.receive(value,stream)});
     this.roomPresentation=new RoomPresentationView(this);
     this.workshop=new RoomWorkshop(this);this.workshopBrowserSurface=new WorkshopBrowserSurface(this);if(document.body)this.workshopBanner=mountWorkshopBanner(this);this.workshop.onOpenBrowser=item=>this.workshopBrowserSurface.open(item);this.workshop.onCloseBrowser=()=>{closeWorkshopBrowser(this);this.workshopBrowserSurface.close();};
-    window.addEventListener('pagehide',()=>{this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
+    this.localDriverAvatar=new LocalDriverAvatar(this.ctx);
+    this.sceneDrone=createSceneDrone(this.ctx);
+    window.addEventListener('pagehide',()=>{this.localDriverAvatar.dispose();this.sceneDrone.dispose();this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
     this.immersiveMenu = new ImmersiveStudioMenu(this);this.wristConsole=new XRWristConsole(this);
     this.missionOverlay = new VehicleMissionOverlay();
     this.practiceGuideAvatar = new PracticeGuideAvatar({context:this.ctx,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();},getTourState:()=>!this.editor.initializing&&!this.editor.loadingProject&&this.client.user&&!this.editor.practiceController?{title:this.editor.currentProject&&this.editor.currentProject.name||'Explora el escenario',lastMessage:this.ctx.drivingVehicle?'Manipula los mandos del vehículo; consulta Controles para conocer sus funciones.':this.ctx.desktopFlight?'Explora en dron. Q sube y E baja; pulsa Dron para volver a caminar.':'Recorre la escena y selecciona sus objetos. Usa Guía para consultar la documentación o Chat para preguntar.'}:null});
@@ -695,6 +699,9 @@ export default class StudioExperience {
       if (this.pendingRoomState && !this.sharedGrabs.holding && this.room && this.room.role !== 'host') { const state = this.pendingRoomState; this.pendingRoomState = null; try { this.applyRemoteState(state); } catch (error) { this.message(error.message); } }
     }
     const now = performance.now();
+    if(this.localDriverAvatar)this.localDriverAvatar.update(this.client.user,now);
+    if(this.sceneDrone)this.sceneDrone.update(now);
+    if(this.practiceGuideAvatar)this.practiceGuideAvatar.frame(now);
     if(this.roomPresentation)this.roomPresentation.tick();
     if(this.roomVisuals&&this.room)this.roomVisuals.tick(this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60);
     if(this.roomMedia&&this.room){this.roomMedia.tick();const delta=this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60,voice=this.roomMedia.voiceState();for(const [id,avatar]of this.avatars){const presence=avatar.userData.presence;if(presence){const remote=this.roomMedia.received.get(id);presence.voice(this.roomMedia.isMuted(id)||!remote||remote.muted,this.roomMedia.speakers.has(id),voice.requests.includes(id));presence.setVideo(this.roomMedia.videoElement(id));presence.tick(this.ctx.vrMode&&this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getCamera?this.ctx.renderer.xr.getCamera(this.ctx.camera):this.ctx.camera,delta);}}this.lastAvatarTime=now;}

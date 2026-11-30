@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {captureOperatorPose} from './VehicleOperatorPose.js';
 import VehicleCabInteraction from './VehicleCabInteraction.js';
 import VehicleDockingMonitor from './VehicleDockingMonitor.js';
 import VehicleControlGuide from './VehicleControlGuide.js';
@@ -132,7 +133,7 @@ export default class VehicleDriving {
     const cameraRig = this.ctx.cameraRig, camera = this.ctx.camera;
     cameraRig.updateWorldMatrix(true, true); seat.updateWorldMatrix(true, false);
     this.saved = {rigPosition: cameraRig.position.clone(), rigQuaternion: cameraRig.quaternion.clone(), cameraPosition: camera.position.clone(), cameraQuaternion: camera.quaternion.clone(), flight: this.ctx.desktopFlight};
-    this.id = id; this.seat = seat; this.visualRoot = visual; this.cabLayoutRig = this.cabLayout = null; this.roomId = this.simulation.roomId; this.ctx.drivingVehicle = id; this.ctx.desktopFlight = false; this.mode = 0;
+    this.id = id; this.seat = seat; this.visualRoot = visual; this.cabLayoutRig = this.cabLayout = null; this.roomId = this.simulation.roomId; this.ctx.drivingVehicle = id; this.ctx.operatorVehicle=this; this.ctx.desktopFlight = false; this.mode = 0;
     record.components.vehicle.driving = true; this.viewIndex = 0; this.chase = false; this.docking.visible = true; this.docking.page = 'alignment';
     this.operatorIntent = 'auto'; this.guidedEntry = null; this.guideUpdated = -Infinity; this.hudUpdated = -Infinity; this.xrControlMode = 'cab'; this.xrDriveDirection=1;this.worldPage = 'cab';
     const vehicleRotation = record.object.getWorldQuaternion(new THREE.Quaternion());
@@ -439,6 +440,11 @@ export default class VehicleDriving {
     rig.quaternion.copy(rig.parent ? rig.parent.getWorldQuaternion(new THREE.Quaternion()).inverse().multiply(worldRotation) : worldRotation); rig.updateWorldMatrix(true, true);
     this.holographicGuide.update(); this.frontVisibility.update();
   }
+  operatorPose() {
+    if(!this.id||!this.seat)return null;
+    const visual=this.visualRoot;
+    return captureOperatorPose(visual&&visual.userData.vehicleRig,this.cab.controls);
+  }
   cycleView() {
     if (this.ctx.vrMode) { this.docking.toggle(); this.updateHUD(); return true; }
     this.cab.pointer.reset();
@@ -483,7 +489,7 @@ export default class VehicleDriving {
     // Walking starts with a free cursor. Do not restore a previous lock or a
     // pending drag from the occupied cab after returning beside the vehicle.
     if (!ctx.vrMode) {this.releaseCursor(); if (ctx.desktopLook && ctx.desktopLook.reset) ctx.desktopLook.reset();}
-    if(this.options.keepCabWarm){this.cab.reset();this.docking.suspend();if(this.worldPanel)this.worldPanel.plane.visible=false;}else{this.cab.clear();this.docking.unmount();this.removeWorldPanel();} this.frontVisibility.unmount(); this.holographicGuide.unmount(); this.id = null; this.seat = null; this.saved = null; this.visualRoot = null; this.cabLayoutRig = this.cabLayout = null; ctx.drivingVehicle = null; if (ctx.resetCollisionPose) ctx.resetCollisionPose(); this.updateHUD(); return true;
+    if(this.options.keepCabWarm){this.cab.reset();this.docking.suspend();if(this.worldPanel)this.worldPanel.plane.visible=false;}else{this.cab.clear();this.docking.unmount();this.removeWorldPanel();} this.frontVisibility.unmount(); this.holographicGuide.unmount(); this.id = null; this.seat = null; this.saved = null; this.visualRoot = null; this.cabLayoutRig = this.cabLayout = null; ctx.drivingVehicle = null; if(ctx.operatorVehicle===this)delete ctx.operatorVehicle; if (ctx.resetCollisionPose) ctx.resetCollisionPose(); this.updateHUD(); return true;
   }
   features() { const record = this.record(); return record ? vehicles.supports(record.components.vehicle.config) : {}; }
   naturalLoads(){const record=this.record();return !!(record&&record.components.vehicle.config.naturalHandling!==false&&this.features().forks);}

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {createHost, createLocalCatalog} from '../../packages/core/index.js';
 import {createBrowserHost} from '../../packages/render-three/BrowserHost.js';
 import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/SceneCameraMode.js';
+import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
 import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-capture/index.js';
 import SelectedSceneDocument from './SelectedSceneDocument.js';
 import {demoModule, DEMO_MODULE_ID, DEMO_FUNCTION_ID} from './DemoRuntime.js';
@@ -123,6 +124,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
   browser.onDispose(()=>shortcuts.dispose());
   const tourGuide=new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState:()=>ctx.demo&&!stopped?{title:'Demostración industrial',lastMessage:ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. El menú conserva la guía completa del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja; vuelve a Caminar desde el botón Dron o Cámara.':'Recorre la instalación, apunta a un equipo y selecciónalo. Abre Ayuda para conocer el proceso o Chat para consultar.'}:null});
   browser.onDispose(()=>tourGuide.dispose());
+  const sceneDrone=createSceneDrone(ctx);browser.onDispose(()=>sceneDrone.dispose());
   const xrMenu=ctx.xrSceneMenu=new XRSceneMenu(ctx,{beforeOpen:()=>{closeMenu();if(ctx.voicePanel)ctx.voicePanel.close();},onRooms:openRooms,onBoard:toggleVehicle,onPause:()=>byId('pause').click(),onRestart:()=>byId('restart').click()});
   browser.onDispose(()=>{xrMenu.dispose();if(ctx.xrSceneMenu===xrMenu)delete ctx.xrSceneMenu;});
   ctx.beforeXRInput=()=>xrMenu.tick();browser.onDispose(()=>delete ctx.beforeXRInput);
@@ -205,6 +207,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     }
     browser.setFrameHandler({
       before({delta}) {
+        const now=performance.now();sceneDrone.update(now);tourGuide.frame(now);
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync());
         if((!ctx.publicDialogOpen||ctx.demoOperationsOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta);}

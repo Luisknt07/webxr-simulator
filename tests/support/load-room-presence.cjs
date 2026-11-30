@@ -2,11 +2,12 @@
 const fs=require('node:fs'),path=require('node:path'),T=require('three');
 const read=name=>fs.readFileSync(path.join(__dirname,'../../packages/tools/collaboration/src',name+'.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export \{.*\} from .*;\r?\n/gm,'').replace(/^export /gm,'').replace('default class','class');
 const dom={createElement:()=>({width:0,height:0,getContext:()=>null})};
-const tracking=new Function('THREE',read('AvatarTracking')+'\nreturn{validPose,validPresence,HAND_JOINTS,BODY_JOINTS,capturePresence,captureXRBody};')(T);
+const {normalizeCabPose}=require('../../packages/tools/collaboration/shared/cab-pose.cjs');
+const tracking=new Function('THREE','normalizeCabPose',read('AvatarTracking')+'\nreturn{validPose,validPresence,HAND_JOINTS,BODY_JOINTS,capturePresence,captureXRBody};')(T,normalizeCabPose);
 const {validPose,validPresence,HAND_JOINTS,BODY_JOINTS}=tracking;
 const {HUMAN_AVATARS,humanChoice}=new Function('THREE',read('HumanAvatarAssets')+'\nreturn{HUMAN_AVATARS,humanChoice};')(T);
-const {normalizeAppearance}=require('../../packages/tools/collaboration/shared/avatar-appearance.cjs');
-const appearanceModule=new Function('THREE','normalizeAppearance',read('HumanAvatarAppearance')+'\nreturn{createHumanAppearance};')(T,normalizeAppearance);
+const {normalizeAppearance,OUTFITS}=require('../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const appearanceModule=new Function('THREE','normalizeAppearance','OUTFITS',read('HumanAvatarAppearance')+'\nreturn{createHumanAppearance};')(T,normalizeAppearance,OUTFITS);
 const mask=new T.DataTexture(new Uint8Array([255,255,255]),1,1,T.RGBFormat),createHumanAppearance=(model,id,options={})=>appearanceModule.createHumanAppearance(model,id,{...options,loadMask:async()=>mask});
 const renderSource=name=>fs.readFileSync(path.join(__dirname,'../../packages/render-three/src',name+'.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'').replace('default class','class');
 const XRHandPose=new Function('THREE',renderSource('XRHandPose')+'\nreturn XRHandPose;')(T);
@@ -22,7 +23,8 @@ async function acquireHuman(id){
  const asset=await new Promise((resolve,reject)=>new GLTFLoader().parse(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),'',resolve,reject)),model=SkeletonUtils.clone(asset.scene);return{model,release(){if(model.parent)model.parent.remove(model);asset.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.skeleton&&o.skeleton.boneTexture)o.skeleton.boneTexture.dispose();});}};
 }
 const {createAvatarRig}=new Function('THREE','acquireHuman','humanChoice','XRHandMesh','HAND_JOINTS','BODY_JOINTS','createHumanAppearance',read('AvatarRig')+'\nreturn{createAvatarRig};')(T,acquireHuman,humanChoice,XRHandMesh,HAND_JOINTS,BODY_JOINTS,createHumanAppearance);
-const {PresenceAvatar}=new Function('THREE','document','createAvatarRig','validPose','validPresence',read('PresenceAvatar')+'\nreturn{PresenceAvatar};')(T,dom,createAvatarRig,validPose,validPresence);
+const {createFlightDrone}=require('../../packages/render-three/FlightDrone.js');
+const {PresenceAvatar}=new Function('THREE','document','createAvatarRig','validPose','validPresence','createFlightDrone',read('PresenceAvatar')+'\nreturn{PresenceAvatar};')(T,dom,createAvatarRig,validPose,validPresence,createFlightDrone);
 const {ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck}=new Function(read('RoomAudio')+'\nreturn{ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck};')();
 const RoomScreenShare=new Function(read('RoomScreenShare')+'\nreturn RoomScreenShare;')();
 const RoomPresentationView=new Function('THREE','spatialPanel',read('RoomPresentationView')+'\nreturn RoomPresentationView;')(T,require('../../packages/render-three/src/SpatialPanel.cjs'));

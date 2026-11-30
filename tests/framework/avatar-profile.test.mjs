@@ -20,6 +20,18 @@ test('first sign-in has no selected human and explicit male/female avatar confir
  for(const base of ['human-f07','human-f04','human-m04','human-m06']){const saved=await request('/api/studio/profile','PUT',{avatar:{...profile,base,configured:true}},owner.cookie);assert.equal(saved.status,200);assert.equal(saved.data.user.avatar.base,base);assert.equal(saved.data.user.avatar.configured,true);}
  const me=await request('/api/studio/me','GET',undefined,owner.cookie);assert.equal(me.data.user.avatar.configured,true);assert.equal(me.data.user.avatar.base,'human-m06');
 }));
+test('registration stores only the declared appearance base, with confirmation still pending',()=>fixture(async({request})=>{
+ for(const [avatarPresentation,base]of [['feminine','human-f04'],['masculine','human-m06']]){
+  const account=await request('/api/studio/register','POST',{username:'new_'+avatarPresentation,password:'Disposable-avatar-onboarding-2026',avatarPresentation});
+  assert.equal(account.status,201);
+  assert.equal(account.data.user.avatar.base,base);
+  assert.equal(account.data.user.avatar.configured,false);
+  assert.equal(account.data.user.avatar.presentation,avatarPresentation);
+  const current=await request('/api/studio/me','GET',undefined,account.cookie);
+  assert.equal(current.data.user.avatar.base,base);
+ }
+ assert.equal((await request('/api/studio/register','POST',{username:'unsupported',password:'Disposable-avatar-onboarding-2026',avatarPresentation:'remote'})).status,400);
+}));
 test('viewer accounts can upload bounded private profile photos without gaining general asset permissions',()=>fixture(async({request,owner})=>{
  const account=await request('/api/studio/register','POST',{username:'avatar_viewer',password:'Disposable-avatar-viewer-2026',displayName:'Usuario'});assert.equal(account.status,201);await request('/api/studio/users/'+account.data.user.id+'/role','PUT',{role:'viewer'},owner.cookie);
  const headers={'X-Asset-Mime':'image/png'},photo=await request('/api/studio/profile/photo','POST',png,account.cookie,headers);assert.equal(photo.status,201,JSON.stringify(photo.data));

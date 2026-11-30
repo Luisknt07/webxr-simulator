@@ -5,7 +5,8 @@ const {encodePassword, verifyPassword} = require('./passwords.cjs');
 const {ApiError, plain, safeTree} = require('./validation');
 const {ProjectAccess} = require('./project-access');
 const {createPracticeService}=require('./practice-service.cjs');
-const {normalizeAppearance}=require('../../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const {normalizeAppearance,defaultHumanBase}=require('../../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const {normalizeCabPose}=require('../../../packages/tools/collaboration/shared/cab-pose.cjs');
 
 const COOKIE = 'hello_studio_session';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -49,6 +50,7 @@ function avatar(value) {
   if(value.representation!==undefined){if(!['avatar','camera'].includes(value.representation))fail(400,'La representación no es compatible.');result.representation=value.representation;}
   if(value.bodyMode!==undefined){if(!['tracked','upper','complete'].includes(value.bodyMode))fail(400,'El modo corporal no es compatible.');result.bodyMode=value.bodyMode;}
   if(value.configured!==undefined){if(typeof value.configured!=='boolean'||value.configured&&!/^human-(?:f07|m04|f04|m06)$/.test(value.base))fail(400,'Selecciona una apariencia humana antes de continuar.');result.configured=value.configured;}
+  if(value.presentation!==undefined){if(!defaultHumanBase(value.presentation))fail(400,'La apariencia base del avatar no es compatible.');result.presentation=value.presentation;}
   if(value.appearance!==undefined){try{result.appearance=normalizeAppearance(value.appearance);}catch(error){fail(400,error.message);}}
   return result;
 }
@@ -73,6 +75,11 @@ function pose(value) {
   if(['desktop','vr'].includes(value.mode))result.mode=value.mode;
   if(['walk','fly','seated'].includes(value.locomotion))result.locomotion=value.locomotion;
   if(typeof value.seated==='boolean')result.seated=value.seated;
+  if(value.cab!==undefined){
+    const cab=result.seated===true&&normalizeCabPose(value.cab,result.position);
+    if(!cab)fail(400,'Postura de cabina inválida.');
+    result.cab=cab;
+  }
   if(typeof value.active==='boolean')result.active=value.active;
   return result;
 }
@@ -362,6 +369,9 @@ class StudioService {
       if (typeof data.password !== 'string' || data.password.length < 12 || data.password.length > 256) fail(400, 'Usa una contraseña de entre 12 y 256 caracteres.');
       if (this.db.prepare('SELECT 1 FROM studio_users WHERE username=?').get(username)) fail(409, 'Este usuario ya existe.', 'username_unavailable');
       const displayName = text(data.displayName || username, 1, 80);
+      const presentation=data.avatarPresentation,base=defaultHumanBase(presentation);
+      if(presentation!==undefined&&!base)fail(400,'La apariencia base del avatar no es compatible.');
+      const initialAvatar=base?{...DEFAULT_AVATAR,base,presentation}:DEFAULT_AVATAR;
       const {salt, passwordHash} = await encodePassword(data.password);
       const userId = randomUUID();
       // Normal accounts create private projects within their quota. Invitation
@@ -371,7 +381,7 @@ class StudioService {
         const owner = this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get();
         const invitation = owner && this.administration && this.administration.consumeRegistrationCode ? this.administration.consumeRegistrationCode(data.code) : null;
         this.db.prepare('INSERT INTO studio_users(id,username,salt,password_hash,display_name,avatar,image,preferences,role,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(userId, username, salt, passwordHash,
-          displayName, JSON.stringify(DEFAULT_AVATAR), null, JSON.stringify({handedness: 'right', locomotion: 'smooth'}), invitation && invitation.role || 'creator', this.now());
+          displayName, JSON.stringify(initialAvatar), null, JSON.stringify({handedness: 'right', locomotion: 'smooth'}), invitation && invitation.role || 'creator', this.now());
         if (!owner) this.db.prepare("INSERT INTO studio_settings VALUES('owner',?)").run(userId);
         this.access.ensureUser(userId);
         if (invitation && this.administration && this.administration.recordRegistration) this.administration.recordRegistration(userId, invitation);

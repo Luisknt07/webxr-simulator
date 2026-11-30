@@ -6,6 +6,43 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),T=require('three');
 const {capturePresence,captureXRBody,validPresence,HAND_JOINTS,BODY_JOINTS,XRHandMesh,PresenceAvatar}=require('../support/load-room-presence.cjs');
 
+test('a real forklift anchors all four human rigs to its pedals and wheel and follows the selected hydraulic lever',async()=>{
+ const f=require('../legacy/test-vehicle-driving.js').setup(false);
+ assert(f.driving.mount(f.record.id));
+ try{
+  const operator=f.driving.operatorPose(),state={...operator,seated:true,mode:'desktop',locomotion:'seated'};
+  assert(validPresence(state));
+  const far=structuredClone(state);far.cab.leftFoot[0]+=5;assert(!validPresence(far));
+  const lever=f.driving.cab.controls.find(row=>row.kind==='lever'&&row.channel==='lift');
+  f.driving.cab.showInput({lift:.7,brake:1,throttle:0});
+  const active=f.driving.operatorPose();
+  assert.notDeepEqual(active.cab.rightGrip,operator.cab.rightGrip);
+  assert.notDeepEqual(active.cab.leftFoot,operator.cab.leftFoot);
+  assert(new T.Vector3().fromArray(active.cab.rightGrip).distanceTo(lever.descriptor.grip.getWorldPosition(new T.Vector3()))<.05);
+  for(const base of ['human-f07','human-f04','human-m04','human-m06']){
+   const peer=new PresenceAvatar({displayName:'Operador',avatar:{base,bodyMode:'upper'}});
+   await peer.rig.ready;assert(peer.receive({...state,...active}));
+   peer.tick(null);
+   assert(peer.rig.parts.get('legs').every(mesh=>mesh.visible));
+   for(const [bone,key]of [['L Hand','leftGrip'],['R Hand','rightGrip'],['L Foot','leftFoot'],['R Foot','rightFoot']]){
+    const position=peer.rig.bones.get('Bip01 '+bone).getWorldPosition(new T.Vector3());
+    assert(position.distanceTo(new T.Vector3().fromArray(active.cab[key]))<.025,base+' '+bone);
+   }
+   peer.dispose();
+  }
+ }finally{f.driving.dispose();}
+});
+test('flight swaps the humanoid for the drone and walking restores its rig',async()=>{
+ const peer=new PresenceAvatar({displayName:'Piloto',avatar:{base:'human-f07'}});
+ await peer.rig.ready;
+ const pose={position:[0,3,0],quaternion:[0,0,0,1],mode:'desktop'};
+ assert(peer.receive({...pose,locomotion:'fly'}));peer.tick(null);
+ assert(peer.drone.object.visible&&!peer.rig.root.visible);
+ peer.receive({...pose,active:false,locomotion:'fly'});peer.tick(null);assert(!peer.drone.object.visible);
+ peer.receive({...pose,locomotion:'walk'});peer.tick(null);
+ assert(!peer.drone&&peer.rig.root.visible);peer.dispose();
+});
+
 test('real hand skin, without gripSpace, preserves all fingers through a translated/rotated vehicle rig',async()=>{
  const scene=new T.Scene(),rig=new T.Group(),camera=new T.PerspectiveCamera();scene.add(rig);rig.add(camera);rig.position.set(4,.2,-8);rig.rotation.y=.7;camera.position.set(0,1.65,0);
  const skin=new XRHandMesh('left');rig.add(skin.root);const native=new Map();HAND_JOINTS.forEach((name,i)=>native.set(name,new T.Matrix4().compose(new T.Vector3(-.3+i*.002,1.2,-.4),new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),i*.01),new T.Vector3(1,1,1))));skin.tracked(native);

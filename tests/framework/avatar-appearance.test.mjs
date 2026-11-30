@@ -24,3 +24,15 @@ test('customization resources are bounded, licensed derivatives of the exact ori
 test('appearance schema rejects unsupported styles, resource URLs and unsafe facial ranges',()=>{
  assert.equal(normalizeAppearance().hairStyle,'original');assert.equal(normalizeAppearance(custom).face.width,.7);for(const input of [{...custom,hairStyle:'remote'},{...custom,hairColor:'https://example.com/texture.png'},{...custom,face:{width:2}},{...custom,face:{jaw:NaN}},{...custom,photo:'secret'}])assert.throws(()=>normalizeAppearance(input));
 });
+test('each native human fits protective eyewear and headwear on the head anchor and keeps the vest on the skinned clothing',async()=>{
+ for(const id of ['human-f07','human-f04','human-m04','human-m06']){
+  const avatar=new PresenceAvatar({displayName:'Operario',avatar:{base:id,appearance:{version:1,headwear:'helmet-white',eyewear:'safety',outfitStyle:'hi-vis-orange'}}});
+  await avatar.rig.ready;assert.equal(avatar.rig.status,'ready');
+  const equipment=avatar.rig.head.getObjectByName('Accesorios del operario');
+  assert(equipment?.getObjectByName('Gafas ajustadas a los ojos').visible);
+  assert(equipment.getObjectByName('Protección de cabeza').visible);
+  assert(avatar.rig.parts.get('torso').some(mesh=>mesh.material.userData.avatarAppearance.stAvatarPattern.value===4));
+  avatar.rig.customize({base:id});assert(equipment.children.every(child=>!child.visible));
+  avatar.dispose();
+ }
+});

@@ -2,7 +2,7 @@
 
 El Workspace privado incorpora **✦ Asistente**, con conversación, fuentes y visuales. La voz contextual existente sigue disponible en **Voz**; sus preguntas avanzadas abren el asistente. La demostración pública conserva la guía local y no carga las herramientas del editor.
 
-Jarvis tiene una identidad visual propia: un robot de formas redondeadas, blanco perla, turquesa y ámbar suave, con mirada amable y un saludo de mano abierta. El retrato transparente se utiliza en la guía de escritorio/móvil y en la cabecera y lanzador del panel espacial de voz. La guía muestra estados de escucha, preparación y respuesta sin activar sensores ni consultas por su apariencia. En RV se pinta sobre el canvas y la textura existentes; no añade una cámara o bucle de renderizado. El PNG es una ilustración con apariencia 3D, no un personaje con rig corporal o sincronización labial. El archivo versionado y su prompt de generación están en `packages/voice-assistant/assets/jarvis-guide-v1.png` y `jarvis-guide-v1.json`.
+Jarvis tiene una identidad visual propia con formas redondeadas en blanco perla y turquesa. **Jarvis 3D** presenta un robot nativo en la escena y se puede alternar desde su guía o desde los ajustes de RV. Su luz, mirada, boca y brazos responden a los estados del servicio de voz y del agente. Comparte la cámara y el renderizador de la escena. La experiencia de voz y chat conserva su activación explícita. El retrato habitual sigue disponible en los controles de escritorio, móvil y en el lanzador espacial.
 
 ## Arquitectura y proveedores
 

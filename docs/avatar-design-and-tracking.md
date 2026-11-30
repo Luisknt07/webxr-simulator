@@ -1,7 +1,9 @@
 # Avatares humanos y seguimiento en SMART-TWIN
 
-En el primer inicio se abre **Elige tu avatar**, sin apariencia preseleccionada.
-Hay dos apariencias femeninas y dos masculinas, con vista previa 3D, giro,
+En el primer inicio se abre **Elige tu avatar**. La apariencia femenina o
+masculina declarada al registrarse propone una base editable. Si se omite esa
+opción, la persona elige la base al personalizar. Hay dos apariencias femeninas
+y dos masculinas, con vista previa 3D, giro,
 vista de rostro/cuerpo, representación corporal y color de identificación.
 **Guardar y continuar** conserva `avatar.configured:true` en el perfil y retoma
 el escenario o la invitación pendiente. Los perfiles antiguos deben confirmar
@@ -14,10 +16,12 @@ La cámara se solicita únicamente al confirmar esa opción o pulsar su botón.
 
 Los cuatro modelos admiten tono de piel, color de cabello y ojos, cabello
 original/compacto/con volumen, anchura del rostro, mandíbula y proyección de
-nariz, altura, pómulos, mentón y orejas. También hay gafas y casco industrial.
-La ropa conserva el corte de la base elegida; permite colores separados
-para la parte superior e inferior y acabado original, bandas de trabajo o
-rayas. No son prendas intercambiables ni un catálogo de peinados nuevos.
+nariz, altura, pómulos, mentón y orejas. Se puede configurar la montura de las
+gafas, gafas de seguridad, casco amarillo o blanco y gorra. Las monturas se
+ajustan al esqueleto de los ojos y la protección de cabeza acomoda el cabello
+bajo su carcasa. Los conjuntos de almacén, supervisión, mantenimiento y
+laboratorio preparan combinaciones editables. Los chalecos reflectantes y
+los uniformes siguen la ropa deformada por el rig, con ajustes independientes de color.
 La vista previa muestra los cambios inmediatamente y ofrece restaurarlos y
 ver caminar al modelo. La RV ofrece los mismos atributos en cuatro páginas
 de controles nativos. La caminata de PC/móvil y el balanceo de brazos son
@@ -39,9 +43,29 @@ en `tooling/modeling/build-avatar-customization-masks.cjs` y
 
 La foto de perfil es opcional: el navegador prepara un JPEG cuadrado de 512 px,
 el servidor limita cada foto a 256 KiB y la conserva con acceso autenticado.
-Las cuentas de participante también pueden cargarla y quitarla. La imagen se
-muestra en el perfil y en los participantes; todavía no modifica la malla facial
-ni se envía a un proveedor de IA.
+Las cuentas de participante también pueden cargarla y quitarla. **Ajustar rostro
+desde esta foto** analiza la foto nueva o la foto guardada en el navegador con
+MediaPipe y propone proporciones faciales y colores visibles. Los ajustes se
+aplican al borrador y se pueden editar antes de guardarlos. Al guardar se
+conservan selectores numéricos y colores, además de la foto si se eligió cargarla
+como imagen de perfil. El análisis carga un modelo local bajo demanda y libera
+la sesión al terminar. [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web).
+
+## Cabina y vuelo
+
+En un montacargas con asiento y pedalera, el rig usa la posición real del cojín,
+los contactos de los pedales y los mandos en movimiento. La mano derecha se
+desplaza hacia la palanca activa y la izquierda conserva el volante. El
+seguimiento de manos del visor prevalece para las manos medidas. La pelvis y las
+piernas se representan en el asiento con los puntos disponibles de la máquina.
+La primera persona oculta la cabeza del propio avatar y la vista de seguimiento
+muestra el cuerpo. Los participantes reciben la misma postura acotada por la
+posición de la cabina.
+
+**Vuelo dron** muestra un dron de inspección en la vista local y sustituye la
+representación humana en la sala. **Caminar** recupera el avatar con las
+comprobaciones peatonales existentes. Las figuras visuales se retiran al salir
+de su modo o de la escena.
 
 ### Viabilidad de rostro 3D desde una foto · 28 de noviembre de 2026
 
@@ -70,9 +94,9 @@ seguimiento existentes, optimizar mallas/texturas y guardar la versión aprobada
 como recurso privado. La elección de apariencia la hace la persona; no se
 solicita clasificación de género, etnia o identidad desde su foto.
 
-Esta revisión no incorpora todavía un motor de reconstrucción, cuenta de
-proveedor ni credenciales. La interfaz distingue la foto de perfil disponible
-de la reconstrucción 3D pendiente de integrar.
+El ajuste local utiliza los cuatro humanos existentes. Una reconstrucción GLB
+individual sigue siendo una integración distinta, con su propia validación de
+topología, texturas y compatibilidad de esqueleto.
 
 ### Cómo integrar MetaPerson con nuestra interfaz
 
@@ -142,7 +166,7 @@ Se retiran los personajes construidos con esferas y cilindros. Se incluyen cuatr
 
 La biblioteca oficial usa licencia MIT. Los archivos revisados se conservan en el servidor del proyecto; se incluyen licencia, revisión de origen y SHA-256 de cada entrada y GLB. No se necesita una cuenta de Microsoft, Meta, Ready Player Me ni un servicio de generación de avatares. [Repositorio y licencia oficiales](https://github.com/microsoft/Microsoft-Rocketbox).
 
-La personalización disponible permite escoger el humano y ajustar los atributos descritos arriba, ver de cerca su rostro, girarlo, examinar el cuerpo y elegir el modo de representación y el color de identificación. El nombre visible sigue siendo editable. La foto es opcional y no reconstruye todavía el rostro. Los controles faciales son modificaciones geométricas acotadas; no son captura biométrica ni importación libre de archivos externos.
+La personalización permite escoger el humano, ajustar el rostro manualmente o desde una foto, girarlo, examinar el cuerpo y elegir el modo de representación y el color de identificación. El nombre visible sigue siendo editable. Los controles faciales aplican deformaciones acotadas al rig elegido.
 
 Se ofrecen tres modos:
 

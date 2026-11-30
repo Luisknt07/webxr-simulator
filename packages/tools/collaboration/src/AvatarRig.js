@@ -52,41 +52,63 @@ export function createAvatarRig(config={}){
   rig.renderScale=state.mode==='vr'?1:1.6/choice.eyeHeight;rig.model.scale.setScalar(rig.renderScale);reset();
   const q=state.quaternion||new THREE.Quaternion(),euler=new THREE.Euler().setFromQuaternion(q,'YXZ'),yaw=new THREE.Quaternion().setFromAxisAngle(UP,euler.y),body=state.body&&state.body.joints;
   const joint=name=>{const row=body&&body[BODY_JOINTS.indexOf(name)];return row?relative(vector(row)):null;};
-  const hips=joint('hips'),chest=joint('chest');let bodyRotation=yaw;
+  const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');let bodyRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize():yaw;
   const lShoulder=joint('left-arm-upper'),rShoulder=joint('right-arm-upper');
   if(lShoulder&&rShoulder){const across=rShoulder.clone().sub(lShoulder);if(across.length()>.12&&across.length()<.9)bodyRotation=new THREE.Quaternion().setFromAxisAngle(UP,Math.atan2(-across.z,across.x));}
   if(state.mode!=='vr'&&!body&&state.movement&&Number.isFinite(state.movement.yaw)&&!state.seated){const turn=Math.atan2(Math.sin(state.movement.yaw-euler.y),Math.cos(state.movement.yaw-euler.y));bodyRotation.setFromAxisAngle(UP,euler.y+Math.max(-1,Math.min(1,turn)));}
-  rig.model.quaternion.copy(bodyRotation);root.updateWorldMatrix(true,true);
+  const seatOffset=cab?relative(vector(cab.hips)).sub(restPoint(bone('Pelvis'),bodyRotation)):new THREE.Vector3();
+  const posedRest=b=>restPoint(b,bodyRotation).add(seatOffset);
+  rig.model.position.copy(seatOffset);rig.model.quaternion.copy(bodyRotation);root.updateWorldMatrix(true,true);
   if(hips&&chest&&hips.distanceTo(chest)>.15&&hips.distanceTo(chest)<.9){
    bodyRotation=new THREE.Quaternion().setFromUnitVectors(UP,chest.clone().sub(hips).normalize()).multiply(bodyRotation);
    for(const name of ['Pelvis','Spine','Spine1','Spine2']){const b=bone(name),rest=rig.rest.get(b),a=(rest.position.y-rig.rest.get(bone('Pelvis')).position.y)/Math.max(.01,rig.rest.get(bone('Spine2')).position.y-rig.rest.get(bone('Pelvis')).position.y),p=hips.clone().lerp(chest,Math.max(0,Math.min(1,a)));setWorld(b,p,bodyRotation.clone().multiply(rest.quaternion));}
   }
-  const h=bone('Head'),headRest=rig.rest.get(h);setWorld(h,state.mode==='vr'?headRest.position.clone().applyQuaternion(q):null,q.clone().multiply(headRest.quaternion));head.quaternion.copy(q);torso.quaternion.copy(bodyRotation);
-  const vr=state.mode==='vr';show('head',true);show('torso',mode!=='tracked');let legs=!vr;
+  const h=bone('Head'),headRest=rig.rest.get(h);
+  setWorld(h,cab?posedRest(h):state.mode==='vr'?headRest.position.clone().applyQuaternion(q):null,q.clone().multiply(headRest.quaternion));head.quaternion.copy(q);torso.quaternion.copy(bodyRotation);
+  const vr=state.mode==='vr';head.visible=!state.firstPerson;head.scale.setScalar(rig.renderScale);show('head',!state.firstPerson);show('torso',!!cab||mode!=='tracked');let legs=!vr;
   if(vr&&mode==='complete'&&hips){legs=true;for(const s of ['left','right'])if(!joint(s+'-upper-leg')||!joint(s+'-lower-leg')||!joint(s+'-foot-ankle'))legs=false;}
   show('legs',mode==='complete'&&legs);
   if(!vr&&mode!=='tracked')show('legs',true);
+  if(cab){
+   show('legs',true);
+   for(const side of ['left','right']){
+    const prefix=side==='left'?'L ':'R ',thigh=bone(prefix+'Thigh'),calf=bone(prefix+'Calf'),foot=bone(prefix+'Foot');
+    const start=posedRest(thigh),desired=relative(vector(cab[side+'Foot'])),direction=desired.clone().sub(start);
+    const upperLength=rig.rest.get(thigh).position.distanceTo(rig.rest.get(calf).position)*rig.renderScale;
+    const lowerLength=rig.rest.get(calf).position.distanceTo(rig.rest.get(foot).position)*rig.renderScale;
+    const distance=Math.max(.05,Math.min(upperLength+lowerLength-.001,direction.length()));
+    direction.normalize();
+    const bend=new THREE.Vector3(side==='left'?-.15:.15,.65,-1).applyQuaternion(bodyRotation);
+    bend.addScaledVector(direction,-bend.dot(direction)).normalize();
+    const along=(upperLength**2-lowerLength**2+distance**2)/(2*distance);
+    const knee=start.clone().addScaledVector(direction,along).addScaledVector(bend,Math.sqrt(Math.max(0,upperLength**2-along**2)));
+    const ankle=start.clone().addScaledVector(direction,distance);
+    aim(thigh,calf,start,knee,bodyRotation);aim(calf,foot,knee,ankle,bodyRotation);
+    setWorld(foot,ankle,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.12).premultiply(bodyRotation).multiply(rig.rest.get(foot).quaternion));
+   }
+  }
   if(legs&&body)for(const s of ['left','right']){const prefix=s==='left'?'L ':'R ',a=joint(s+'-upper-leg'),b=joint(s+'-lower-leg'),c=joint(s+'-foot-ankle');if(a&&b&&c){aim(bone(prefix+'Thigh'),bone(prefix+'Calf'),a,b,bodyRotation);aim(bone(prefix+'Calf'),bone(prefix+'Foot'),b,c,bodyRotation);}}
   const movement=state.movement||{},stride=!vr&&!body&&!state.seated?Math.min(1,Math.max(0,movement.speed||0)/1.4):0,phase=Number.isFinite(movement.phase)?movement.phase:0,time=Number.isFinite(movement.time)?movement.time:0;
   // Locomotion is an explicitly represented animation for desktop/mobile.
   // Measured XR/body joints and wrist targets always take precedence.
-  if(!vr&&!body)for(const s of ['left','right']){const prefix=s==='left'?'L ':'R ',cycle=phase+(s==='left'?0:Math.PI),swing=Math.sin(cycle)*.36*stride,knee=Math.max(0,-Math.sin(cycle))*.6*stride+(state.seated?1.35:0),thigh=swing+(state.seated?1.25:0);for(const [name,angle]of [['Thigh',thigh],['Calf',thigh-knee],['Foot',0]]){const b=bone(prefix+name);if(b)setWorld(b,null,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle).premultiply(bodyRotation).multiply(rig.rest.get(b).quaternion));}}
+  if(!vr&&!body&&!cab)for(const s of ['left','right']){const prefix=s==='left'?'L ':'R ',cycle=phase+(s==='left'?0:Math.PI),swing=Math.sin(cycle)*.36*stride,knee=Math.max(0,-Math.sin(cycle))*.6*stride+(state.seated?1.35:0),thigh=swing+(state.seated?1.25:0);for(const [name,angle]of [['Thigh',thigh],['Calf',thigh-knee],['Foot',0]]){const b=bone(prefix+name);if(b)setWorld(b,null,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle).premultiply(bodyRotation).multiply(rig.rest.get(b).quaternion));}}
   for(const s of ['left','right']){
    const prefix=s==='left'?'L ':'R ',sign=s==='left'?-1:1,upper=bone(prefix+'UpperArm'),lower=bone(prefix+'Forearm'),wrist=bone(prefix+'Hand'),goal=state.hands&&state.hands[s];
-   const shoulder=joint(s+'-arm-upper')||restPoint(upper,bodyRotation);let elbow=joint(s+'-arm-lower'),hand=goal?relative(goal.position):joint(s+'-hand-wrist');
+   const shoulder=joint(s+'-arm-upper')||posedRest(upper);let elbow=joint(s+'-arm-lower'),hand=goal?relative(goal.position):cab?relative(vector(cab[s+'Grip'])):joint(s+'-hand-wrist');
    const a=rig.rest.get(upper).position.distanceTo(rig.rest.get(lower).position)*rig.renderScale,b=rig.rest.get(lower).position.distanceTo(rig.rest.get(wrist).position)*rig.renderScale;
    if(!hand)hand=shoulder.clone().add(new THREE.Vector3(sign*(.035+.005*Math.sin(time*1.6)), -(a+b)*.93, -.025+Math.sin(phase+(s==='left'?Math.PI:0))*.18*stride+.008*Math.sin(time*1.6)).applyQuaternion(bodyRotation));
    const d=hand.clone().sub(shoulder),distance=d.length(),reachable=distance<1.25*(a+b);
    if(!elbow){const unit=d.clone().normalize(),bend=new THREE.Vector3(sign*.75,-.3,.65).applyQuaternion(bodyRotation);bend.addScaledVector(unit,-bend.dot(unit)).normalize();const c=Math.max(.03,Math.min(a+b-.001,distance)),along=(a*a-b*b+c*c)/(2*c);elbow=shoulder.clone().addScaledVector(unit,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));}
-   show(s+'Arm',mode!=='tracked'&&reachable&&(!vr||!!goal||!!body));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
-   const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!vr&&!goal&&mode!=='tracked');
+   show(s+'Arm',(!!cab||mode!=='tracked')&&reachable&&(!vr||!!goal||!!body||!!cab));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
+   const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&(!!cab||!vr&&mode!=='tracked'));
    let remote=rig.remoteHands[s];
-   if(goal&&goal.joints){
+   if(goal&&goal.joints&&!state.firstPerson){
     if(!remote){remote=rig.remoteHands[s]=new XRHandMesh(s);remote.material.color.set(rig.skinTone||choice.skin).convertSRGBToLinear();remote.networkMatrices=new Map(HAND_JOINTS.map(name=>[name,new THREE.Matrix4()]));root.add(remote.root);}
     HAND_JOINTS.forEach((name,i)=>{const row=goal.joints[i];jointPosition.fromArray(row).sub(origin);jointRotation.fromArray(row,3);remote.networkMatrices.get(name).compose(jointPosition,jointRotation,one);});remote.tracked(remote.networkMatrices);handNode.visible=true;
    }else{if(remote)remote.root.visible=false;handNode.visible=!!goal;}
    // Legacy peers have a wrist target, but no invented finger gestures.
-   if(goal&&!goal.joints){show(s+'Hand',true);setWorld(wrist,hand,bodyRotation.clone().multiply(rig.rest.get(wrist).quaternion));}
+   if(goal&&!goal.joints&&!state.firstPerson){show(s+'Hand',true);setWorld(wrist,hand,bodyRotation.clone().multiply(rig.rest.get(wrist).quaternion));}
+   if(cab&&!goal)setWorld(wrist,hand,new THREE.Quaternion().setFromAxisAngle(UP,sign*.55).premultiply(bodyRotation).multiply(rig.rest.get(wrist).quaternion));
   }
   root.updateWorldMatrix(true,true);head.position.copy(rig.eyeInHead).applyMatrix4(h.matrixWorld);root.worldToLocal(head.position);root.updateWorldMatrix(true,true);
  };

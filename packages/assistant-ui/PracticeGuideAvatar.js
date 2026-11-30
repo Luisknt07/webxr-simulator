@@ -1,3 +1,5 @@
+import {createJarvisSceneCompanion} from './JarvisSceneCompanion.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const text = (value, maximum = 420) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, maximum) : '';
 const content = (node, value) => {if (node.textContent !== value) node.textContent = value;};
@@ -51,7 +53,8 @@ export class PracticeGuideAvatar {
       mic: ['M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5Z', 'M6 10v2a6 6 0 0 0 12 0v-2M12 18v4m-4 0h8'],
       chat: ['M21 11a8 8 0 0 1-8 8H8l-5 3 1.5-6A8 8 0 1 1 21 11Z', 'M8 11h.01M12 11h.01M16 11h.01'],
       close: ['m7 7 10 10M17 7 7 17'],
-      settings: ['M4 7h16M4 17h16M8 4v6m8 4v6']
+      settings: ['M4 7h16M4 17h16M8 4v6m8 4v6'],
+      companion: ['M6 5h12l3 4v8l-3 2H6l-3-2V9l3-4Zm2 5v3m8-3v3m-6 3h4']
     };
     for (const d of paths[name] || []) this.svg('path', {d}, node);
     return node;
@@ -132,6 +135,10 @@ export class PracticeGuideAvatar {
     this.status.setAttribute('role', 'status');
     this.status.setAttribute('aria-live', 'polite');
     this.settingsButton = this.button('settings', 'Ajustes de voz', this.bubble, () => this.openVoicePanel());
+    this.sceneButton=this.button('companion','Jarvis 3D',this.bubble,()=>this.toggleSceneCompanion());
+    this.sceneButton.setAttribute('aria-pressed','false');
+    this.sceneToggle=()=>this.toggleSceneCompanion();
+    this.ctx.toggleJarvis3D=this.sceneToggle;
 
     // Contain pointer gestures without intercepting keyboard movement globally.
     for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'wheel']) this.listen(this.element, type, event => event.stopPropagation());
@@ -246,6 +253,25 @@ export class PracticeGuideAvatar {
     return false;
   }
 
+  toggleSceneCompanion(){
+    this.pinnedScene=!this.pinnedScene;
+    if(this.sceneButton)this.sceneButton.setAttribute('aria-pressed',String(this.pinnedScene));
+    if(!this.pinnedScene)this.setExpanded(false);
+    return this.pinnedScene;
+  }
+
+  frame(now){
+    if(this.disposed)return;
+    const c=this.ctx,state=this.voiceState||{};
+    const phase=state.error?'error':state.listening?'listening':state.thinking||state.synthesizing||c.assistantAgent?.busy?'thinking':state.speaking?'speaking':'ready';
+    const active=!!(c.scene&&c.camera&&!c.roomTransition&&!c.editor?.active&&!c.drivingVehicle&&!c.desktopFlight&&!c.publicFrameFailure
+      &&(this.pinnedScene||this.expanded||state.speaking||state.listening||phase==='thinking'));
+    if(!active){if(this.sceneCompanion)this.sceneCompanion.hide();return;}
+    if(!this.sceneCompanion)this.sceneCompanion=createJarvisSceneCompanion(c);
+    this.sceneCompanion.object.visible=true;
+    this.sceneCompanion.update(now,phase);
+  }
+
   renderVoice() {
     if (this.disposed || !this.element) return;
     const state = this.voiceState || {}, busy = state.thinking || state.synthesizing;
@@ -308,6 +334,8 @@ export class PracticeGuideAvatar {
     if (this.disposed) return;
     this.disposed = true;
     if (this.unsubscribe) this.unsubscribe();
+    if(this.sceneCompanion)this.sceneCompanion.dispose();
+    if(this.ctx.toggleJarvis3D===this.sceneToggle)delete this.ctx.toggleJarvis3D;
     this.unsubscribe = null;
     this.listeners.splice(0).forEach(remove => remove());
     if (this.element && this.element.parentNode) this.element.parentNode.removeChild(this.element);

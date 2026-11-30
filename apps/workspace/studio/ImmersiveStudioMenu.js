@@ -3,6 +3,7 @@ import PracticeImmersivePages from '../../../modules/logistica-industrial/practi
 import XRMenuLauncher from '../../../packages/navigation-ui/XRMenuLauncher.js';
 import WorkshopImmersivePages from './WorkshopImmersivePages.js';
 import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
+import {defaultHumanBase,normalizeAppearance} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 import spatial from '../../../packages/navigation-ui/spatial-style.cjs';
 
 const WIDTH = 1024, HEIGHT = 960, PAGE_SIZE = 6;
@@ -375,13 +376,24 @@ export default class ImmersiveStudioMenu {
   }
   paintAvatar(){
     const user=this.client.user;if(!user){this.page='account';this.paintAccount();return;}
-    if(!this.avatarDraft||this.avatarDraft.userId!==user.id)this.avatarDraft={userId:user.id,base:user.avatar.configured?user.avatar.base:'',appearance:JSON.parse(JSON.stringify(user.avatar.appearance||{version:1}))};
+    if(!this.avatarDraft||this.avatarDraft.userId!==user.id)this.avatarDraft={userId:user.id,base:user.avatar.configured?user.avatar.base:user.avatar.presentation&&defaultHumanBase(user.avatar.presentation)||'',appearance:JSON.parse(JSON.stringify(user.avatar.appearance||{version:1}))};
     const draft=this.avatarDraft,appearance=draft.appearance,tab=this.avatarTab||0;
     this.text(['Elige tu apariencia · avatar 3D recomendado para RV','Piel, cabello y ojos','Ropa y accesorios','Forma del rostro'][tab],46,200,27,C.dim);
     const cycle=(key,title,rows,y)=>{const face=key.startsWith('face.'),field=face?key.slice(5):key,current=face?(appearance.face||{})[field]||0:appearance[field]||(key==='eyewear'||key==='headwear'?'none':'original'),index=Math.max(0,rows.findIndex(r=>r[0]===current));this.button('avatar-edit-'+key,title+': '+rows[index][1],46,y,932,52,()=>{const next=rows[(index+1)%rows.length][0];if(face)appearance.face={...appearance.face,[field]:next};else appearance[field]=next;this.dirty=true;},{size:24});};
-    if(tab===0){HUMAN_AVATARS.forEach((row,i)=>this.button('avatar-'+row.id,row.presentation+' · '+row.label,46,250+i*88,932,68,()=>{draft.base=row.id;this.dirty=true;},{accent:draft.base===row.id,size:25}));}
+    if(tab===0){
+      HUMAN_AVATARS.forEach((row,i)=>this.button('avatar-'+row.id,row.presentation+' · '+row.label,46,250+i*88,932,68,()=>{draft.base=row.id;this.dirty=true;},{accent:draft.base===row.id,size:25}));
+      if(user.profileImage)this.button('avatar-photo-fit','Ajustar desde mi foto de perfil',46,607,932,56,()=>this.run(async()=>{
+        const base=draft.base,before=draft.appearance,image=new Image();image.src=user.profileImage;await image.decode();
+        const {fitPhoto}=await import(/* webpackChunkName: "avatar-photo-fit" */ '../../../packages/tools/collaboration/src/AvatarPhotoFit.js');
+        if(this.client.user?.id!==user.id||this.avatarDraft!==draft)return;
+        const fit=await fitPhoto(image,document.baseURI);
+        if(this.client.user?.id!==user.id||this.avatarDraft!==draft||draft.base!==base)return;
+        Object.assign(before,normalizeAppearance({...before,...fit,face:{...before.face,...fit.face}}));
+        this.notice='Rostro ajustado. Revisa los cambios y guarda tu avatar.';this.dirty=true;
+      }),{disabled:!draft.base,size:25});
+    }
     if(tab===1){cycle('skinTone','Piel',[['original','Original'],['#f0cdb5','Claro'],['#c4916c','Medio'],['#aa7755','Moreno'],['#805439','Oscuro cálido'],['#543b2d','Oscuro profundo']],255);cycle('hairColor','Cabello',[['original','Original'],['#181514','Negro'],['#503522','Castaño'],['#c6a15d','Rubio'],['#9b492e','Cobrizo'],['#aaa8a0','Canoso']],335);cycle('hairStyle','Peinado',[['original','Original'],['compact','Compacto'],['volume','Con volumen']],415);cycle('eyeColor','Ojos',[['original','Original'],['#66452c','Marrón'],['#54775c','Verde'],['#507fa6','Azul'],['#929a9e','Gris']],495);}
-    if(tab===2){const colors=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris']];cycle('topColor','Prenda superior',colors,255);cycle('bottomColor','Pantalón',colors,325);cycle('outfitStyle','Acabado',[['original','Original'],['workwear','Bandas de trabajo'],['striped','Rayas']],395);cycle('eyewear','Gafas',[['none','Sin gafas'],['glasses','Montura oscura']],465);cycle('headwear','Casco',[['none','Sin casco'],['helmet','Industrial']],535);}
+    if(tab===2){const colors=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris']];cycle('topColor','Prenda superior',colors,255);cycle('bottomColor','Pantalón',colors,325);cycle('outfitStyle','Prenda',[['original','Original'],['workwear','Bandas de trabajo'],['striped','Rayas'],['hi-vis-yellow','Chaleco amarillo'],['hi-vis-orange','Chaleco naranja'],['coveralls','Mantenimiento'],['lab-coat','Laboratorio']],395);cycle('eyewear','Gafas',[['none','Sin gafas'],['glasses','Montura oscura'],['safety','Seguridad']],465);cycle('headwear','Cabeza',[['none','Sin casco'],['helmet','Casco amarillo'],['helmet-white','Casco blanco'],['cap','Gorra']],535);}
     if(tab===3)[['width','Ancho'],['jaw','Mandíbula'],['nose','Nariz'],['height','Altura'],['cheeks','Pómulos'],['chin','Mentón'],['ears','Orejas']].forEach(([key,title],i)=>cycle('face.'+key,title,[[0,'Original'],[.5,'+50%'],[1,'+100%'],[-1,'−100%'],[-.5,'−50%']],240+i*58));
     this.button('avatar-prev','← '+(tab+1)+' / 4',46,680,445,54,()=>{this.avatarTab=(tab+3)%4;this.dirty=true;},{size:25});this.button('avatar-next','Siguiente →',514,680,464,54,()=>{this.avatarTab=(tab+1)%4;this.dirty=true;},{size:25});
     this.button('avatar-save',this.studio.avatarSession?'Guardar y entrar con avatar':'Guardar y continuar',46,755,932,70,()=>this.run(async()=>{await this.client.updateProfile({avatar:{...user.avatar,base:draft.base,appearance,representation:'avatar',configured:true}});await this.studio.avatarSaved();this.navigate('rooms');}),{disabled:!draft.base,accent:true});
@@ -393,7 +405,8 @@ export default class ImmersiveStudioMenu {
     if (this.ctx.voicePanel) this.button('voice-assistant', 'Voz e instrucciones', 514, 275, 464, 66, () => {this.close(); this.ctx.voicePanel.open();}, {size: 25});
     this.button('volume-down', '− Volumen', 46, 365, 445, 66, () => { if (audio) audio.setVolume(Math.max(0, volume - .1)); this.dirty = true; });
     this.button('volume-up', '+ Volumen', 514, 365, 464, 66, () => { if (audio) audio.setVolume(Math.min(1, volume + .1)); this.dirty = true; });
-    if(this.editor.projectModules)this.button('project-modules','Módulos y niveles del proyecto',46,435,932,46,()=>this.navigate('modules'),{size:25});
+    if(this.editor.projectModules)this.button('project-modules','Módulos y niveles',46,435,this.ctx.toggleJarvis3D?445:932,46,()=>this.navigate('modules'),{size:25});
+    if(this.ctx.toggleJarvis3D)this.button('jarvis-3d','Alternar Jarvis 3D',514,435,464,46,()=>{this.close();this.ctx.toggleJarvis3D();},{size:25,disabled:!!this.ctx.drivingVehicle});
     this.text('Controles en realidad virtual', 46, 522, 28);
     this.text('Stick izquierdo: caminar · Derecho: giro de 30°', 46, 565, 25, C.dim);
     this.button('movement', this.ctx.studioLocomotion === 'teleport' ? 'Movimiento: solo teletransporte' : 'Movimiento: stick izquierdo y teletransporte', 46, 585, 932, 64, () => this.setPreferences({locomotion: this.ctx.studioLocomotion === 'teleport' ? 'smooth' : 'teleport'}), {size: 25});

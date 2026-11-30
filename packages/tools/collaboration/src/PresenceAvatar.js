@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {createAvatarRig} from './AvatarRig.js';
 import {validPose,validPresence} from './AvatarTracking.js';
+import {createFlightDrone} from '../../../render-three/FlightDrone.js';
 export {validPose} from './AvatarTracking.js';
 
 /** Lightweight remote presence; never a physics collider or a tracked joint. */
@@ -27,9 +28,9 @@ export default class PresenceAvatar {
   else if(this.videoRoot){this.videoRoot.visible=false;this.videoMaterial.map=null;this.videoMaterial.needsUpdate=true;}this.paint();
  }
  receive(pose,at=performance.now()){
-  if(!validPresence(pose))return false;this.target={position:new THREE.Vector3().fromArray(pose.position),quaternion:new THREE.Quaternion().fromArray(pose.quaternion),hands:{},seated:pose.seated===true,active:pose.active!==false,mode:pose.mode||'desktop',locomotion:pose.locomotion||'walk',body:pose.body||null};
+  if(!validPresence(pose))return false;this.target={position:new THREE.Vector3().fromArray(pose.position),quaternion:new THREE.Quaternion().fromArray(pose.quaternion),hands:{},seated:pose.seated===true,active:pose.active!==false,mode:pose.mode||'desktop',locomotion:pose.locomotion||'walk',body:pose.body||null,cab:pose.cab||null};
   for(const side of ['left','right'])if(validPose(pose[side]))this.target.hands[side]={position:new THREE.Vector3().fromArray(pose[side].position),quaternion:new THREE.Quaternion().fromArray(pose[side].quaternion),joints:pose[side].joints,source:pose[side].source};
-  const trackingText=!this.target.active?'Participante inactivo':this.target.mode==='vr'?(pose.body?'RV · cuerpo del visor, puede incluir estimación':Object.values(this.target.hands).some(h=>h.source==='tracked')?'RV · manos medidas · cuerpo estimado':'RV · manos de mando · cuerpo estimado'):'Escritorio · postura representada';if(trackingText!==this.trackingText){this.trackingText=trackingText;this.paint();}
+  const trackingText=!this.target.active?'Participante inactivo':this.target.locomotion==='fly'?'Dron de inspección':pose.cab?'Operador en cabina':this.target.mode==='vr'?(pose.body?'RV · cuerpo del visor, puede incluir estimación':Object.values(this.target.hands).some(h=>h.source==='tracked')?'RV · manos medidas · cuerpo estimado':'RV · manos de mando · cuerpo estimado'):'Escritorio · postura representada';if(trackingText!==this.trackingText){this.trackingText=trackingText;this.paint();}
    if(!this.lastPose||this.object.position.distanceToSquared(this.target.position)>9){this.object.position.copy(this.target.position);this.motionSpeed=0;this.motionPhase=0;}this.lastPose=at;return true;
  }
  tick(camera,delta=1/60){
@@ -37,8 +38,18 @@ export default class PresenceAvatar {
    const distanceMoved=Math.hypot(this.object.position.x-prior.x,this.object.position.z-prior.z),speed=target.seated||target.locomotion==='fly'?0:Math.min(3,distanceMoved/dt);this.motionSpeed=(this.motionSpeed||0)+(speed-(this.motionSpeed||0))*(1-Math.exp(-9*dt));const headYaw=new THREE.Euler().setFromQuaternion(this.head.quaternion,'YXZ').y,travelYaw=Math.atan2(prior.x-this.object.position.x,prior.z-this.object.position.z),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),desiredYaw=headYaw+Math.max(-1,Math.min(1,speed>.15?wrap(travelYaw-headYaw):0));if(this.motionYaw===undefined)this.motionYaw=desiredYaw;this.motionYaw+=wrap(desiredYaw-this.motionYaw)*(1-Math.exp(-5*dt));this.motionYaw=headYaw+Math.max(-1,Math.min(1,wrap(this.motionYaw-headYaw)));this.motionPhase=(this.motionPhase||0)+(speed>0?distanceMoved*5.2*(Math.cos(travelYaw-this.motionYaw)>=0?1:-1):0);
   const stale=performance.now()-this.lastPose>2500||!target.active;
    const videoReady=this.videoElement&&this.videoElement.readyState>=2;let distance=0;if(camera){camera.getWorldQuaternion(this.cameraQuaternion);this.label.quaternion.copy(this.cameraQuaternion);distance=camera.getWorldPosition(new THREE.Vector3()).distanceTo(this.object.position);this.rig.root.visible=distance>.45&&distance<20&&!stale&&!videoReady;this.label.visible=distance>.45;if(this.videoRoot){this.videoRoot.quaternion.copy(this.cameraQuaternion);const aspect=this.videoElement&&this.videoElement.videoWidth/this.videoElement.videoHeight;if(aspect>0)this.videoRoot.children[0].scale.set(Math.min(1,aspect/(4/3)),Math.min(1,(4/3)/aspect),1);this.videoRoot.visible=!!videoReady&&distance>.45&&distance<20;}}
-  if(stale){const text=target.active?'Seguimiento interrumpido':'Participante inactivo';if(this.trackingText!==text){this.trackingText=text;this.paint();}return;}
+  if(stale){if(this.drone)this.drone.object.visible=false;const text=target.active?'Seguimiento interrumpido':'Participante inactivo';if(this.trackingText!==text){this.trackingText=text;this.paint();}return;}
+   if(target.locomotion==='fly'){
+    this.rig.root.visible=false;
+    if(this.videoRoot)this.videoRoot.visible=false;
+    if(!this.drone){this.drone=createFlightDrone();this.object.add(this.drone.object);}
+    this.drone.object.position.copy(this.drone.update(this.head.quaternion,delta));
+    this.drone.object.visible=!camera||distance>.45&&distance<24;
+    return;
+   }
+   if(this.drone){this.drone.dispose();this.drone=null;}
+   if(!camera)this.rig.root.visible=true;
    this.poseElapsed=(this.poseElapsed||0)+delta;const interval=distance>12?.1:distance>5?1/30:1/60;if(this.rig.root.visible&&this.poseElapsed>=interval){this.poseElapsed=0;this.rig.update({...target,quaternion:this.head.quaternion,movement:{speed:this.motionSpeed,phase:this.motionPhase,yaw:this.motionYaw,time:performance.now()/1000}});}
  }
- dispose(){if(this.object.parent)this.object.parent.remove(this.object);this.rig.dispose();this.labelGeometry.dispose();this.labelMaterial.dispose();this.texture.dispose();if(this.videoTexture)this.videoTexture.dispose();if(this.videoGeometry)this.videoGeometry.dispose();if(this.videoMaterial)this.videoMaterial.dispose();}
+ dispose(){if(this.object.parent)this.object.parent.remove(this.object);if(this.drone)this.drone.dispose();this.rig.dispose();this.labelGeometry.dispose();this.labelMaterial.dispose();this.texture.dispose();if(this.videoTexture)this.videoTexture.dispose();if(this.videoGeometry)this.videoGeometry.dispose();if(this.videoMaterial)this.videoMaterial.dispose();}
 }

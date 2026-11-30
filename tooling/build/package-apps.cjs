@@ -192,6 +192,16 @@ function makePlan(root, application, compilation) {
     if(!Array.isArray(avatarMasks.source)||avatarMasks.source.length!==4)error('avatar_masks','Invalid avatar source receipt.');for(const item of avatarMasks.source)if(!/^human-(?:f07|m04|f04|m06)\.glb$/.test(item.file)||digest(read(root,avatarFolder+item.file))!==item.sha256)error('avatar_masks','Customization masks need the reviewed avatar meshes.');
     add(avatarFolder+'customization.json',avatarFolder+'customization.json');
     for(const item of avatarMasks.files){if(!/^human-(?:f07|m04|f04|m06)-(?:head|body)-mask\.png$/.test(item.file))error('avatar_masks','Invalid avatar mask path.');const file=avatarFolder+item.file,bytes=read(root,file);if(bytes.length!==item.bytes||digest(bytes)!==item.sha256)error('avatar_masks','Avatar mask differs from its receipt.');add(file,file);}
+    const faceFolder='packages/tools/collaboration/assets/face-landmarks/',faceModel=faceFolder+'face_landmarker.task';
+    if(safePath(root,faceModel,false)){
+      const model=read(root,faceModel);
+      if(digest(model)!=='64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff')error('face_landmarks','Face Landmarker must match the pinned model.');
+      for(const file of [faceModel,faceFolder+'LICENSE.txt',faceFolder+'NOTICE.md'])add(file,file);
+      for(const variant of ['internal','nosimd_internal'])for(const extension of ['js','wasm']){
+        const name='vision_wasm_'+variant+'.'+extension;
+        add(faceFolder+'wasm/'+name,'node_modules/@mediapipe/tasks-vision/wasm/'+name);
+      }
+    }
     documentationAssets(root).forEach(name => add(name, name));
     practiceAssets(root).forEach(name=>add(name,name));
     configurablePracticeAssets(root).forEach(name=>add(name,name));
