@@ -1,12 +1,12 @@
 'use strict';
-const C=require('cannon-es'),profiles=require('../shared/object-physics.cjs'),massProperties=require('../shared/product-mass.cjs');
+const C=require('cannon-es'),profiles=require('../shared/object-physics.cjs'),massProperties=require('../shared/product-mass.cjs'),boxCompounds=require('../shared/box-compounds.cjs');
 const STEP=1/120,MAX_BODIES=128,MAX_STATICS=512;
 // Only the authoritative simulator advances this world. Scene meshes, leases,
 // logical queues and persisted identities continue to belong to the simulator.
 function create(T,runtime,handling){
  const world=new C.World({gravity:new C.Vec3(0,-9.81,0),allowSleep:true});world.broadphase=new C.SAPBroadphase(world);world.solver.iterations=12;world.solver.tolerance=.001;
  world.defaultContactMaterial.friction=.45;world.defaultContactMaterial.restitution=.08;world.defaultContactMaterial.contactEquationStiffness=1e7;world.defaultContactMaterial.contactEquationRelaxation=4;
- const bodies=new Map(),statics=new Map(),forkKeys=new WeakMap(),material=new C.Material({friction:1,restitution:1}),V=()=>new T.Vector3(),Q=()=>new T.Quaternion(),M=()=>new T.Matrix4();let accumulator=0,scanAt=0,noticeAt=-Infinity;
+ const bodies=new Map(),statics=new Map(),forkKeys=new WeakMap(),compounds=new WeakMap(),material=new C.Material({friction:1,restitution:1}),V=()=>new T.Vector3(),Q=()=>new T.Quaternion(),M=()=>new T.Matrix4();let accumulator=0,scanAt=0,noticeAt=-Infinity;
  const api={world,bodies,statics,stats:{steps:0,substeps:0,active:0,sleeping:0,staticBodies:0,retired:0}};
  const visible=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true;};
  const pose=p=>{p.object.updateWorldMatrix(true,false);const pos=V(),q=Q(),scale=V();p.object.matrixWorld.decompose(pos,q,scale);return{pos,q,scale};};
@@ -55,6 +55,15 @@ function create(T,runtime,handling){
   for(const query of queries){
    for(const entry of collision.collisionEntries(query,{ignore})){
     if(needed.size>=MAX_STATICS)break;const object=entry.object,geometry=object.geometry;if(!geometry.boundingBox)geometry.computeBoundingBox();if(!geometry.boundingBox||geometry.boundingBox.isEmpty())continue;
+    if(object.userData.cadVisual){
+     if(!compounds.has(geometry))compounds.set(geometry,boxCompounds(T,geometry));const boxes=compounds.get(geometry);
+     if(boxes&&boxes.length>1){
+      const position=V(),rotation=Q(),scale=V();object.matrixWorld.decompose(position,rotation,scale);const signature=scale.toArray().join(',');let e=statics.get(object);
+      if(e&&(e.geometry!==geometry||e.signature!==signature)){world.removeBody(e.body);statics.delete(object);e=null;}
+      if(!e){const body=new C.Body({mass:0,material});for(const box of boxes){const size=box.getSize(V()).multiply(scale).toArray().map(Math.abs),center=box.getCenter(V()).multiply(scale);body.addShape(new C.Box(new C.Vec3(size[0]/2,size[1]/2,size[2]/2)),cv(center));}e={body,geometry,signature};world.addBody(body);statics.set(object,e);}
+      e.body.position.copy(cv(position));e.body.quaternion.copy(cq(rotation));e.body.aabbNeedsUpdate=true;needed.add(object);continue;
+     }
+    }
     if(object.userData.vehicleForkBlade){
      let actor=object;while(actor&&!actor.userData.editorId)actor=actor.parent;const record=actor&&runtime.records.get(actor.userData.editorId),vehicle=record&&record.components.vehicle,api=runtime.vehicleRuntime,tool=vehicle&&api&&api.rig(record).forks;
      if(tool){

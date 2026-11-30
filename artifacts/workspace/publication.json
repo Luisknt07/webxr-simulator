@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "f68e33b892beaa584ad6721b8ce3818561f8a4c6",
-  "bundleSha256": "94000038d1e28c09c5fde367d297c396c8f0c0f94696011947b2d116f8df9edc",
+  "revision": "07b92cdf489a0bca0bce907438edc04ba2dc7c44",
+  "bundleSha256": "5c5aa86e9b3cd3baae8bafbbd96a52d07286e25b295b546f65bf0ca763b095e9",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -44,7 +44,7 @@
   "files": [
     {
       "path": "13.js",
-      "sha256": "5a1e85732870e17667eff1e78bd2716ee00aaa4cb40bbe244c90b720fb382759"
+      "sha256": "e0bd1116048da78fecb5371f1c9b0c9f1bbb40fef019312f7714fe60be3c8f73"
     },
     {
       "path": "14.js",
@@ -52,23 +52,23 @@
     },
     {
       "path": "15.js",
-      "sha256": "f7fac4acc7829d5dae9d1aa09d0c663c317e59d46fee8703db4fb3f16054a52d"
+      "sha256": "317a41332e00d2d39802d68adfce6f1978cf314f4fb9de98682a951ac76976ce"
     },
     {
       "path": "16.js",
-      "sha256": "007fefe6fa7476eede602aeb7e1292cf0e225816fcd07f60a29453917d53e1e0"
+      "sha256": "4d5c687095dde5687411f3ba3e0221b898ed01bd3c1d346c1d48f4ffebeaee5b"
     },
     {
       "path": "17.js",
-      "sha256": "46869675ba4f30d01f36fb3fbcde77875b2f85b109cfea7490911741a77adbd3"
+      "sha256": "688a34cd0a16a5c2e4e52b2ed07682aa8f657f7a9e0299f4c65a22313a6f92a0"
     },
     {
       "path": "18.js",
-      "sha256": "f9860132a0e398cdcc31bd544a1228e20bb68c01396574864c44e363abae22ec"
+      "sha256": "9c4c97d511bf0755adc94471bc776f2ab55b181dc938357d5f62c472794a9eca"
     },
     {
       "path": "3.js",
-      "sha256": "30a6d1672d5a16d3b14b05639d645428e5a343de5871aed6bfcbb4b92460d7c4"
+      "sha256": "3da245a4949cce98d37e4f451cb47b63426d08e88084496b7d4fbc4c68cf60e5"
     },
     {
       "path": "apps/workspace/scenario-library.css",
@@ -88,7 +88,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "94000038d1e28c09c5fde367d297c396c8f0c0f94696011947b2d116f8df9edc"
+      "sha256": "5c5aa86e9b3cd3baae8bafbbd96a52d07286e25b295b546f65bf0ca763b095e9"
     },
     {
       "path": "cad-worker.js",
@@ -104,7 +104,7 @@
     },
     {
       "path": "configurable-practice-reference.js",
-      "sha256": "245d418c08dd1b6be2068e05c0ddb1d441d2c19a14f70529cc8d44c9120d235c"
+      "sha256": "dd3a554ddbb758181b1d455525033205d6e1d53dce2c234307c1a7d7381ef94d"
     },
     {
       "path": "editor-tools.json",
@@ -116,23 +116,23 @@
     },
     {
       "path": "logistics-documentation.js",
-      "sha256": "c7d172e338523c09ffe2abc35d8ac2582df6fd212ba8ff9f8a9900a43ea3fb26"
+      "sha256": "481faa350efb24e0a06616253676b9b9df8e759094b3592ed13ef05ac27e5afb"
     },
     {
       "path": "logistics-equipment-workspace.js",
-      "sha256": "e4c682ed499fc3fc50281b2426d5ab1516865ce45e18263d784c64cd9ee37c55"
+      "sha256": "1c7136ae14856a9180529063ecab7d3732d0fa538daf3df2b62dc0cb6d8c9fae"
     },
     {
       "path": "logistics-practice-browser.js",
-      "sha256": "43c66950b53f714bce307a3c9fed645436c4ea4ed7d847b448fe4498a314de6a"
+      "sha256": "733f853efbf687a31e118e78efa9cc6b3a8efc53188e911a09f24914b4226d52"
     },
     {
       "path": "logistics-practice-index.js",
-      "sha256": "50f2638983b557f5a51b57dca605779f3a1c1778166552929b95b3489a736259"
+      "sha256": "b4fe61172caf32729a53103ca7db870fdcab230e6ae76dc9799680fa8ef37980"
     },
     {
       "path": "logistics-practice-scenes.js",
-      "sha256": "e6dd176aaaf5f009e46e19f5c0b60ae43f6bfcd568563b67f3559b6935aa149f"
+      "sha256": "ca6f808ba6d35701dd9be5c81f28c998ae1ccd82b5ceacd99da5f0921d8e3f32"
     },
     {
       "path": "mesh-optimizer-worker.js",
@@ -3336,11 +3336,11 @@
     },
     {
       "path": "nexus-equipment-reference.js",
-      "sha256": "7631bc21cc77dde38695c902cb072e431017986eb5fa7e8a174bf87bf1b3b5bb"
+      "sha256": "b834c8ab5bc079cf13d03a33119366f5528237b19288c98c86324fd3d0cb7c37"
     },
     {
       "path": "nexus-practices-reference.js",
-      "sha256": "70df409cc50e693619ece4c4814a341648b189113c3da2377d643342b31187bc"
+      "sha256": "ba9f452bd6288e8078ece2c230e79be5740dacc5d4a0e1ff845b0057735cbfa0"
     },
     {
       "path": "packages/assistant-ui/assistant-workspace.css",
@@ -3680,7 +3680,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "69c9207a345022412a4ff617d099cd09b66e47959a46802b6feb7c83a2110b95"
+      "sha256": "cb838ced9b085e2b187eb9c8dc8c82aba003b8e34c00ee688ed6cf480ee00784"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4020,17 +4020,17 @@
     },
     {
       "path": "receiving-video-guide.js",
-      "sha256": "59678cf4a21eb27c89f312a1a370d0f09d1fe0d9d55df6f50982d54458d95765"
+      "sha256": "2d8722af5cf4e2408ec8eb6fc13e965ecd495bdd8f216e0c189b718d5399de68"
     },
     {
       "path": "scenario-library.js",
-      "sha256": "267d5aac06e21709572024fe28de0826ddf3b5038142b77e3ba851dae3b65b1e"
+      "sha256": "5e3cafcf875d795ff6a7f908ac5ec528317395cac9bd63bc3e2ed8273bc99afe"
     }
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "b55938d583efde88528c",
-    "statsSha256": "5c479d5a3ef809840ac3065cec81c71cb821f4306a6d2e876104942c22a88f98",
+    "hash": "2f9cb33612590ca2cef7",
+    "statsSha256": "9a46607bf4dca58b0d13407b4c1956a4160359084f1b1398e61bf3565dff19da",
     "assets": [
       {
         "path": "13.js",
@@ -4062,7 +4062,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7806908
+        "size": 7808323
       },
       {
         "path": "configurable-practice-reference.js",
@@ -4098,7 +4098,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3334650
+        "size": 3336221
       },
       {
         "path": "receiving-video-guide.js",
@@ -4106,7 +4106,7 @@
       },
       {
         "path": "scenario-library.js",
-        "size": 858778
+        "size": 858622
       }
     ]
   }

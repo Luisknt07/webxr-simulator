@@ -37,12 +37,13 @@ test('native rigid pallet colliders leave both pockets open and keep all origina
  }finally{f.runtime.stop();}
 });
 
-test('contact releases an accessible floor pallet from truck stock without duplicating its entry',()=>{
+test('a normal approach contact keeps the truck pallet in its bay and preserves inventory',()=>{
  const f=require('../support/public-demo-fixture.cjs')({manual:true}),s=f.runtime,a=s.vehicleRuntime,r=f.record(f.built.vehicle),v=r.components.vehicle;
  const p=s.products.get(f.built.incomingStock[1]),owner=s.records.get(p.item.palletOwnerId),count=owner.components.palletQueue.queue.length,entry=p.sourceEntry,object=p.object;
  try{
   const dock=a.pickupDock(r,{yaw:Math.PI},p);r.object.position.copy(dock.position).add(new T.Vector3(.25,0,1.25));r.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),dock.yaw);v.driving=true;v.parkingBrake=false;f.scene.updateMatrixWorld(true);s.invalidateCollision(r.object);
-  for(let i=0;i<300&&p.item.palletOwnerId;i++){f.scene.updateMatrixWorld(true);a.setInput(r,{throttle:1});s.execute(1/60);}
-  assert(!p.item.palletOwnerId,JSON.stringify({warning:v.warning,blocked:v.blocked,running:v.running,powered:v.powered,position:r.object.position.toArray(),pallet:p.object.getWorldPosition(new T.Vector3()).toArray(),speed:v.actualSpeed,owner:owner.id,rack:!!owner.components.palletQueue.rack}));assert.equal(owner.components.palletQueue.queue.length,count-1);assert.equal(p.sourceEntry,entry);assert.equal(p.sourceEntry.ownerId,'');assert.equal(p.object,object);assert.equal(s.productMetadata(p).mass,33);assert.equal(v.entry,null);
+  const initial=p.object.getWorldPosition(new T.Vector3());
+  for(let i=0;i<360;i++){f.scene.updateMatrixWorld(true);a.setInput(r,{throttle:1});s.execute(1/60);}
+  assert(v.blocked,'Wood still stops a misaligned tine.');assert.equal(p.item.palletOwnerId,owner.id);assert.equal(owner.components.palletQueue.queue.length,count);assert.equal(p.sourceEntry,entry);assert.equal(p.sourceEntry.ownerId,owner.id);assert.equal(p.object,object);assert.equal(s.productMetadata(p).mass,33);assert.equal(v.entry,null);assert(p.object.getWorldPosition(new T.Vector3()).distanceTo(initial)<.005);assert(!p.freeMotion);
  }finally{f.close();}
 });

@@ -22,13 +22,16 @@ function create(T,api){
    if(![body,...parts.forks].some(part=>{const probe=part.clone().expandByScalar(.008);return box.intersectsBox(probe)&&api.productIntersectsBox(p,p.object.matrixWorld,probe);}))continue;
    const owner=rt.records.get(p.item&&p.item.palletOwnerId||p.sourceEntry&&p.sourceEntry.ownerId);
    if(owner&&(!owner.components.palletQueue||owner.components.palletQueue.rack||!rt.palletQueueRuntime.canPickup(p)))continue;
-   const mass=rt.productMetadata(p).mass,settings=rt.manualProducts.settings(p),friction=settings.friction,motor=self*Math.abs(v.longitudinalAcceleration||0)*Math.abs(input.throttle||0),velocity=p.freeMotion&&p.freeMotion.velocity||V(),closing=Math.max(0,speed-velocity.dot(direction));
-   // Inelastic impact uses reduced mass; sustained thrust must also overcome
-   // floor friction. There is no fixed velocity kick at every blocked frame.
-   const impulse=Math.max(0,self*mass/(self+mass)*closing+(motor-friction*mass*9.81)*dt);
-   if(impulse/mass<.002)return false;
+   // A light tine touch stops the truck without ejecting stored cargo from
+   // its bay. Only a substantial collision can dislodge an unrestrained load.
+   if(owner&&speed<1.2){api.warn(record,'Contacto leve: detente y alinea las horquillas con las entradas del pallet.');return false;}
+   const mass=rt.productMetadata(p).mass,velocity=p.freeMotion&&p.freeMotion.velocity||V(),closing=Math.max(0,speed-velocity.dot(direction));
+   // The truck already stops at contact. Do not turn the requested motor
+   // torque into repeated kicks on a much lighter stationary pallet.
+   const change=Math.min(.12,closing*.2*self/(self+mass));
+   if(change<.002)return false;
    if(owner){rt.palletQueueRuntime.picked(p);if(p.item.palletOwnerId)return false;api.clearLock(p);}
-   p.directVelocity=velocity.clone().addScaledVector(direction,impulse/mass).clampLength(0,3);p.directAngular=p.freeMotion&&p.freeMotion.angular?p.freeMotion.angular.clone():V();rt.manualProducts.fall(p);rt.invalidateCollision(p.object);
+   p.directVelocity=velocity.clone().addScaledVector(direction,change).clampLength(0,.2);p.directAngular=p.freeMotion&&p.freeMotion.angular?p.freeMotion.angular.clone():V();rt.manualProducts.fall(p);rt.invalidateCollision(p.object);
    api.warn(record,'Contacto con un pallet: se desplaza según su masa y el rozamiento del suelo. Detente y alinea los huecos.');return true;
   }
   return false;
@@ -53,7 +56,9 @@ function create(T,api){
   const v=record.components.vehicle,entry=v.entry;if(!entry)return;const p=entry.product,tool=api.rig(record).forks,matrix=p.object.matrixWorld.clone(),q=tool.getWorldQuaternion(Q());
   api.clearLock(p);(rt.document.getRoot(rt.roomId)||rt.ctx.scene).add(p.object);rt.setProductMatrix(p,matrix);entry.ownerId='';v.entry=null;v.queue=[];v.loadMatrix=null;v.loadDynamics=null;v.lostLoads=(v.lostLoads||0)+1;
   p.directVelocity=state.velocity.clone().add(new T.Vector3(state.vx,0,state.vz).applyQuaternion(q)).clampLength(0,5);
-  const direction=Math.abs(force.x)>Math.abs(force.z)?new T.Vector3(0,0,-Math.sign(force.x)):new T.Vector3(Math.sign(force.z),0,0);p.directAngular=direction.applyQuaternion(q).multiplyScalar(1.8);p.unstableCargo=true;
+  // Gravity and real fork contacts supply the tipping moment. Adding a fixed
+  // spin here made a small loss of support look like a launched pallet.
+  p.directAngular=V();p.unstableCargo=true;
   rt.manualProducts.fall(p);p.freeMotion.forkIgnore={object:tool,until:rt.time+.4};rt.invalidateCollision(p.object);api.warn(record,reason);rt.event(record.id,'vehicle-load-lost',reason);
   if(rt.vehicleTraining&&rt.vehicleTraining.onCollision)rt.vehicleTraining.onCollision(record);
  };
@@ -83,9 +88,9 @@ function create(T,api){
   const pockets=api.productPockets(p),base=(p.manualBaseBounds||p.bounds).clone();if(pockets)base.max.y=pockets.maxY;
   const supportY=base.applyMatrix4(v.loadMatrix).max.y,height=Math.max(.04,center.y-supportY),zmpX=center.x+height*force.x/normal,zmpZ=center.z+height*force.z/normal;
   const left=v.config.forkSpread/2+v.config.forkWidth/2,back=Math.max(.02,box.min.z),front=Math.min(v.config.forkLength,box.max.z),margin=Math.min(left-Math.abs(zmpX),zmpZ-back,front-zmpZ),ratio=metadata.mass/Math.max(1,api.capacity(v,metadata));
-  s.unsafe=margin<-.012?s.unsafe+dt:Math.max(0,s.unsafe-dt*2);s.velocity.copy(velocity);v.loadCenter=center.z;
+  s.unsafe=margin<-.04?s.unsafe+dt:Math.max(0,s.unsafe-dt*2);s.velocity.copy(velocity);v.loadCenter=center.z;
   v.loadContact={massKg:metadata.mass,normalN:metadata.mass*normal,capacityKg:api.capacity(v,metadata),slipM:s.slip,speedMps:s.vz,marginM:margin,centerM:center.toArray(),friction:muStatic,stability:margin<0?'unstable':Math.abs(s.vz)>.025?'sliding':ratio>.9?'near-capacity':'supported',hydraulicFactor:model.factor(record),inertiaFactor:model.inertiaFactor(record),turnFactor:model.turnFactor(record)};
-  if(s.unsafe>.10||center.z>v.config.forkLength+.015||center.z<-.02){model.lose(record,s,force,'Carga perdida: el centro de presión salió del apoyo de las horquillas. Frena, baja y asegura la zona.');return;}
+  if(s.unsafe>.4||center.z>v.config.forkLength+.015||center.z<-.02){model.lose(record,s,force,'Carga perdida: el centro de presión salió del apoyo de las horquillas. Frena, baja y asegura la zona.');return;}
   if(Math.abs(s.vz)>.04)api.warn(record,'La carga se desliza: reduce la velocidad, baja y corrige la inclinación del mástil.');
   else if(margin<.035)api.warn(record,'Apoyo reducido: centra e introduce más las horquillas antes de transportar.');
  };
