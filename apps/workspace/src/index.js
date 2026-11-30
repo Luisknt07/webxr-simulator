@@ -954,6 +954,8 @@ function animate(time, frame) {
     if (collisionWorld) collisionWorld.invalidate();
     if (context.editor) context.editor.execute(delta, elapsedTime);
     constrainVRCamera();
+    // Hands and the moving cab share the final camera-rig transform for this frame.
+    if (context.studio) context.studio.updateLocalDriver();
     const docking = context.vehicleDriving && context.vehicleDriving.docking;
     if (docking && docking.renderBefore) docking.renderBefore(scene, delta);
     renderer.render(scene, camera);

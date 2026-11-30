@@ -122,7 +122,14 @@ export default class VehicleControlGuide {
     if (vehicle.parkingBrake) return model('parking', 'Freno de estacionamiento activo', 'Comprueba que el pasillo esté libre y libera el freno para desplazarte.', 'parkingBrake', '', true);
     if (speed === null) return model('waiting', 'Esperando estado de movimiento', 'Espera una lectura válida antes de tomar o depositar cargas.');
     if (vehicle.towedBy) return model('towed', 'Equipo remolcado', 'Opera el tractor que lleva este equipo; no conduzcas ambos a la vez.');
-    if (vehicle.blocked || vehicle.missionObstacle) return model('obstacle', 'Paso bloqueado', 'Frena y revisa el obstáculo o la carga antes de continuar.', 'brake', vehicle.warning || vehicle.missionStatus, true);
+    if (vehicle.blocked || vehicle.missionObstacle) {
+      const height = docking?.phase === 'pickup' && docking.heightAction;
+      if (stopped && height && !vehicle.missionObstacle && (height!=='level'||features.tilt)) {
+        const action=height==='lower'?'liftDown':height==='raise'?'liftUp':null;
+        return model('dock-height','Altura de horquillas',docking.reason,action,'Ajusta la altura con el vehículo detenido.',true);
+      }
+      return model('obstacle', 'Paso bloqueado', 'Frena y revisa el obstáculo o la carga antes de continuar.', 'brake', vehicle.warning || vehicle.missionStatus, true);
+    }
     const attached = !!vehicle.entry, stability = docking && docking.stability || {}, reason = docking && docking.reason || vehicle.warning || '';
     if (!attached && docking && docking.preparationRequired && vehicle.operatorInterlock && vehicle.operatorInterlock.scope === 'load') return model('load-interlock', vehicle.operatorInterlock.title, vehicle.operatorInterlock.instruction, 'practicePreparation', 'La preparación del muelle protege la retirada de su mercancía; el montacargas puede circular.', true);
     const capacity = stability.capacityKg, load = stability.loadKg, overloaded = finite(capacity) && finite(load) && load > capacity + 1e-6;

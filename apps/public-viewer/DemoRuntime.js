@@ -6,7 +6,6 @@ import CollisionWorld from '../../packages/render-three/src/CollisionWorld.js';
 import EquipmentStudyViewer from '../../modules/logistica-industrial/functions/presentacion/runtime/EquipmentStudyViewer.js';
 import LineMonitorSystem from '../../modules/logistica-industrial/functions/almacenamiento/runtime/LineMonitorSystem.js';
 import * as THREE from 'three';
-import seedPublicDemoStock from '../../projects/smarttwin/PublicDemoStock.cjs';
 import DemoVehicleEntry from './DemoVehicleEntry.js';
 import VehicleFacilityView from '../../modules/logistica-industrial/functions/montacargas/runtime/VehicleFacilityView.js';
 import PublicDemoOperations from '../../projects/smarttwin/PublicDemoOperations.js';
@@ -58,7 +57,7 @@ export const demoFunction = defineFunction({
         presentation.run('los indicadores visuales',()=>visuals.sync(document.roomId,delta,false));
         simulation.syncNativePresentation();
       },
-      restart() {interactions.stop();equipmentStudy.close(); driving.unmount(true); simulation.start(document.roomId); seedPublicDemoStock(THREE, simulation);operations.reset();interactions.start(document.roomId);monitors.invalidate(); presentation.reset(); session.paused = false; visuals.dirty = true;},
+      restart() {interactions.stop();equipmentStudy.close(); driving.unmount(true); simulation.start(document.roomId, {initialStock:'strict'});operations.reset();interactions.start(document.roomId);monitors.invalidate(); presentation.reset(); session.paused = false; visuals.dirty = true;},
       setPaused(value) {session.paused = !!value; driving.resetInput(); if (session.paused) simulation.releaseHeldProducts();},
       stats() {
         const records = Array.from(simulation.records.values()), robotRecords = records.filter(record => record.components.robot);
@@ -76,12 +75,12 @@ export const demoFunction = defineFunction({
       }
     };
     // Register cleanup before any attach/start operation can throw.
-    scope.onDispose(() => {interactions.stop();vehicleEntry.dispose();monitors.dispose();equipmentStudy.dispose();driving.dispose();facilityView.dispose(); visuals.dispose(); simulation.stop(); if (ctx.collisionWorld === collision) delete ctx.collisionWorld; if (ctx.demo === session) delete ctx.demo;});
+    scope.onDispose(() => {interactions.stop();vehicleEntry.dispose();monitors.dispose();equipmentStudy.dispose();driving.dispose();visuals.dispose(); simulation.stop(); if (ctx.collisionWorld === collision) delete ctx.collisionWorld; if (ctx.demo === session) delete ctx.demo;});
     scope.register('systems', 'logistics', session);
     // Explicit opt-in for this read-only lesson. Reuse the runtime's existing
     // rig-aware render banks and actor-local immutable microfinish pooling.
     simulation.nativeManufacturedBatching=true;
-    ctx.demo = session; simulation.start(document.roomId); seedPublicDemoStock(THREE, simulation);interactions.start(document.roomId); visuals.sync(document.roomId, 0, false);simulation.syncNativePresentation();
+    ctx.demo = session; simulation.start(document.roomId, {initialStock:'strict'});interactions.start(document.roomId); visuals.sync(document.roomId, 0, false);simulation.syncNativePresentation();
     driving.prepareCab(Array.from(simulation.records.values()).find(record=>record.components.vehicle));
   }
 });

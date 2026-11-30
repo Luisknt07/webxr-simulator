@@ -22,8 +22,8 @@ export function captureOperatorPose(rig,activeControls=[]) {
   const position=round(point(driverSeat).toArray());
   return {position,quaternion,cab:{
     quaternion,
-    hips:round(point(seatCushion,0,.158,.028).toArray()),
-    leftFoot:round((activeBrake?ankle(brake):point(cabin,brake.object.position.x,rig.cabDimensions.floor+.104,.12)).toArray()),
+    hips:round(point(seatCushion,0,.150,-.018).toArray()),
+    leftFoot:round((activeBrake?ankle(brake):point(cabin,brake.object.position.x,rig.cabDimensions.floor+.104,.21)).toArray()),
     rightFoot:round(ankle(throttle).toArray()),
     leftGrip:round(hand(1).toArray()),
     rightGrip:round((grip?point(grip,0,.013,-.032):hand(-1)).toArray())

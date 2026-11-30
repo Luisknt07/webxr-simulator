@@ -682,6 +682,8 @@ export default class StudioExperience {
     const simulation = this.editor.simulation; this.rawCommand = simulation.command.bind(simulation);
     simulation.command = (id, action, value, scope) => { if (!this.room || this.applyingNetwork) return this.rawCommand(id, action, value, scope); if (this.room.role === 'observer') { this.message('El observador tiene acceso de lectura.'); return false; } this.connection.action({type: 'control', objectId: id, action, value, scope}).catch(error => this.message(error.message)); return true; };
   }
+  updateLocalDriver() {this.localDriverAvatar?.update(this.client.user,performance.now());}
+
   tick(frame) {
     if(this.room)captureXRBody(this.ctx,frame);
     if(this.workshop)this.workshop.tick();if(this.workshopBrowserSurface)this.workshopBrowserSurface.tick();if(this.wristConsole)this.wristConsole.tick();if(this.workshopBanner)this.workshopBanner.update();
@@ -699,7 +701,6 @@ export default class StudioExperience {
       if (this.pendingRoomState && !this.sharedGrabs.holding && this.room && this.room.role !== 'host') { const state = this.pendingRoomState; this.pendingRoomState = null; try { this.applyRemoteState(state); } catch (error) { this.message(error.message); } }
     }
     const now = performance.now();
-    if(this.localDriverAvatar)this.localDriverAvatar.update(this.client.user,now);
     if(this.sceneDrone)this.sceneDrone.update(now);
     if(this.practiceGuideAvatar)this.practiceGuideAvatar.frame(now);
     if(this.roomPresentation)this.roomPresentation.tick();

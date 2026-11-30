@@ -383,7 +383,13 @@ export function guidanceRoute(driving, record, mission = guidanceTraining(drivin
     const yaw = Math.abs(headingDelta) > Math.PI / 2 ? travelYaw + Math.PI : travelYaw, startAt = start.clone().setY(floor), endAt = end.clone().setY(floor);
     if (canCheck) {
       const movement=endAt.clone().sub(startAt);let fraction=1,hit=false;
-      for(const envelope of locals){const box=routeBoxAt(envelope,startAt,yaw),endBox=routeBoxAt(envelope,endAt,yaw),startsBlocked=world.testBox(box,options),sweep=world.sweepBox(box,movement,options),endsBlocked=world.testBox(endBox,options);hit=hit||startsBlocked||sweep.blocked||endsBlocked;if(startsBlocked)fraction=0;else if(sweep.blocked)fraction=Math.min(fraction,Number.isFinite(sweep.fraction)?sweep.fraction:0);else if(endsBlocked)fraction=0;}
+      for(const envelope of locals){
+        const box=routeBoxAt(envelope,startAt,yaw);
+        if(world.testBox(box,options)){hit=true;fraction=0;break;}
+        const sweep=world.sweepBox(box,movement,options);
+        if(sweep.blocked){hit=true;fraction=Math.min(fraction,Number.isFinite(sweep.fraction)?sweep.fraction:0);if(!fraction)break;}
+        else if(world.testBox(routeBoxAt(envelope,endAt,yaw),options)){hit=true;fraction=0;break;}
+      }
       if(hit){
         blocked=true;blockedAt=start.clone();
         // The last metres into a pallet are deliberately height-sensitive.

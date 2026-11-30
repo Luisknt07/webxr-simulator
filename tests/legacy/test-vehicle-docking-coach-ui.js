@@ -46,7 +46,7 @@ const state={phase:'pickup',title:'Alinear las horquillas',instruction:'Centra a
 const guide={enabled:true,getState:()=>state,getTargets:()=>targets,setEnabled(value){this.enabled=value;},setTarget(value){state.targetId=value;state.targetName=(targets.find(target=>target.id===value)||{}).name||'';},nextTarget(){this.setTarget(state.targetId==='pallet-1'?'stock-1':'pallet-1');}};
 const snapshot={phase:'pickup',targetId:'pallet-1',ready:false,severity:'near',reason:'Completa la inserción.',errors:{lateralM:.02,verticalM:.04,yawRad:.03},insertion:{actualM:.24,requiredM:.6},geometry:{},stability:{loadKg:33,capacityKg:499}};
 let blocked=false,resets=0,hudUpdates=0;const commands=[];
-const vehicle={powered:true,running:true,parkingBrake:false};
+const vehicle={powered:true,running:true,parkingBrake:false,config:{naturalHandling:false}};
 visualRoot.userData.vehicleRig={forks,config:{family:'forklift'}};
 const record={id:'forklift',object:truck,components:{vehicle}},records=new Map([['forklift',record]]);
 const driving={ctx:{vrMode:false},id:'forklift',document,seat,holographicGuide:guide,visualRoot,simulation:{statePrefix:'qa-',roomId:'sound',document:{getRoot:()=>installation},records,products:new Map([['pallet-1',product]]),vehicleRuntime:{getDockingState:()=>snapshot}},record:()=>record,blocked:()=>blocked,

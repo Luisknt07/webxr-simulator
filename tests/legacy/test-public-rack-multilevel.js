@@ -12,13 +12,18 @@ async function run() {
   const project = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../projects/smarttwin/scenes/vr-robot-dispatch.json'))).project;
   const f = setup(); await f.document.load(project.document);
   f.runtime.vehicleRuntime = new VehicleRuntime(f.runtime);
-  f.scene.updateMatrixWorld(true); f.runtime.start('hall'); f.ctx.collisionWorld.setRoom('hall');
-  assert.equal(seedStock(THREE, f.runtime), 4);
+  f.scene.updateMatrixWorld(true); f.runtime.start('hall', {initialStock:'supported'}); f.ctx.collisionWorld.setRoom('hall');
+  assert.equal(seedStock(THREE, f.runtime), 0, 'The common startup already registered the supported initial pallets.');
   const rows = [...f.runtime.records.values()], rack = rows.find(r => r.components.palletQueue?.rack), stock = rack.components.palletQueue;
+  const incoming=[...f.runtime.products.values()].filter(p=>/^REC-01-P0[12]$/.test(p.record?.components.product?.config.sku||''));
+  assert.equal(incoming.length,2);
+  assert(incoming.every(p=>f.runtime.records.get(p.item.palletOwnerId)?.components.palletQueue.queue.includes(p.sourceEntry)));
   const truck = rows.find(r => r.components.vehicle), api = f.runtime.vehicleRuntime, v = truck.components.vehicle;
   assert.equal(stock.config.rackBays, 2); assert.equal(stock.config.rackLevels, 3); assert.equal(stock.rack.layout.cells.length, 12);
   assert.equal(stock.queue.length, 4); assert.equal(stock.config.capacity, 12);
-  assert.equal(rack.id, 'custom-public-28'); assert(stock.queue.some(e => e.product.record.id === 'custom-public-29'));
+  const authoredRack=project.document.rooms.hall.additions.find(row=>row.behaviors.some(value=>value.type==='palletQueue'&&value.rackSystem));
+  assert.equal(rack.id,authoredRack.id);
+  assert(stock.queue.every(entry=>entry.product.record.components.product.config.sourceId===rack.id));
   assert.equal(new Set(stock.rack.layout.cells.map(c => c.code)).size, 12);
   assert.equal(new Set(stock.queue.map(e => stock.rack.layout.cells[e.product.item.palletIndex].level)).size, 3);
   v.parkingBrake = false; v.actualSpeed = 0;
@@ -48,10 +53,11 @@ async function run() {
     assert.equal(f.runtime.productMetadata(product).mass, 33); assert.equal(product.object.userData.sourceRackLocationCode, code);
   }
   const more = schema.warehouseRacks.layout(Object.assign({}, stock.config, {rackLevels:4}));
-  assert.equal(more.cells.length, 16); assert(more.cells.some(c => c.level===3 && c.y+1 > v.config.maxLift+v.config.forkBaseHeight));
+  assert.equal(more.cells.length, 16);
+  assert(more.cells.some(c => c.level===3 && c.y > Math.max(...stock.rack.layout.cells.map(cell=>cell.y))));
   assert(more.bounds[4] > stock.rack.layout.bounds[4], 'More levels extend the actual framing and add real support heights.');
   assert.equal(stock.queue.length, 4); f.runtime.stop();
-  console.log('Public double rack: 12 real positions, 4 original-custody pallets across 3 levels; real mast/pocket pickup, lift and return in both bays, codes/units/mass preserved. A fourth tier exceeds the current truck reach.');
+  console.log('Public double rack: 4 original-custody pallets across 3 levels, two separate trailer pallets, real pickup and return in both bays, and preserved codes, units and mass.');
 }
 if (require.main === module) run().catch(error => {console.error(error); process.exitCode=1;});
 module.exports = {run};

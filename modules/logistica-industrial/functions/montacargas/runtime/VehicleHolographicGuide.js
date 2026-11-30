@@ -214,7 +214,20 @@ export default class VehicleHolographicGuide {
     // actual pickup/drop collision checks and native mission progress stay live.
     const lightweightGuide=!!(this.driving.options&&this.driving.options.lightweightCab||this.ctx.vrMode&&this.ctx.graphics&&this.ctx.graphics.hints&&this.ctx.graphics.hints.standaloneXR);
     if(lightweightGuide&&model.phase==='pickup'&&chosen&&chosen.allowed&&!ready)model.instruction='Acerca las horquillas al frente del pallet y confirma la toma cuando esté detenido.';
-    this.route = !lightweightGuide && chosen && chosen.allowed && !this.withdraw && !this.depart && !dockedAdvisory ? guidanceRoute(this.driving, record, mission, chosen) : null;
+    if (!lightweightGuide && chosen && chosen.allowed && !this.withdraw && !this.depart && !dockedAdvisory) {
+      const origin=point(record.object), target=chosen.dock?.position;
+      const stamp=[chosen.id,mission?.phase,mission?.waypointIndex,v.entry,v.blocked,this.ctx.editor?.changeVersion];
+      const previous=this.routeCache, pose=record.object.quaternion;
+      const reusable=!force&&this.driving.options?.schematicPlan&&previous&&time-previous.time<500
+        && stamp.every((value,index)=>value===previous.stamp[index])
+        && origin.distanceToSquared(previous.origin)<.16&&pose.angleTo(previous.pose)<.12
+        && Math.abs(v.pose.lift-previous.lift)<.08&&(!target&&!previous.target||target&&previous.target&&target.distanceToSquared(previous.target)<.01);
+      if(reusable)this.route=previous.route;
+      else{
+        this.route=guidanceRoute(this.driving,record,mission,chosen);
+        this.routeCache={time,stamp,origin,pose:pose.clone(),lift:v.pose.lift,target:target?.clone(),route:this.route};
+      }
+    } else this.route=this.routeCache=null;
     if (mission && mission.routeFault) this.route = Object.assign({distanceM: 0, index: mission.waypointIndex || 0, total: Array.isArray(mission.route) ? mission.route.length : 0}, this.route || {}, {
       arrows: [], points: [], blockedAt: point(record.object).setY(v.originWorld.y + .035), blocked: true, clear: false, note: mission.status || 'Vuelve al último punto válido y recorre las flechas conduciendo.'});
     model.routePath = this.route ? Object.freeze({points: Object.freeze((this.route.points || []).map(value => Object.freeze(value.toArray()))), blocked: !!this.route.blocked, dockingLimit:!!this.route.dockingLimit, stop: this.route.blockedAt ? Object.freeze(this.route.blockedAt.toArray()) : null}) : EMPTY_PATH;
@@ -351,6 +364,7 @@ export default class VehicleHolographicGuide {
     this.stats.targets = this.targets.length; this.root.updateWorldMatrix(true, true); this.routeRoot.updateWorldMatrix(true,true);
   }
   unmount() {
+    this.routeCache=null;
     for(const mesh of [this.dropBorder,this.dropAccent])if(mesh&&typeof mesh.dispose==='function')mesh.dispose();
     if (this.root && this.root.parent) this.root.parent.remove(this.root); if (this.routeRoot && this.routeRoot.parent) this.routeRoot.parent.remove(this.routeRoot); if (this.geometries) this.geometries.forEach(value => value.dispose()); if (this.materials) this.materials.forEach(value => value.dispose()); if (this.labelTexture) this.labelTexture.dispose();
     this.root = this.routeRoot = null; this.label = null; this.labelTexture = null; this.labelText = ''; this.labelCanvas = this.labelContext = null; this.geometries = null; this.materials = null; this.markers = []; this.targets = []; this.state = empty(); this.dropSelection = this.dropPlacement = this.dropSnapshot = null;

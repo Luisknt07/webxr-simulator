@@ -4,7 +4,29 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),T=require('three');
-const {capturePresence,captureXRBody,validPresence,HAND_JOINTS,BODY_JOINTS,XRHandMesh,PresenceAvatar}=require('../support/load-room-presence.cjs');
+const {capturePresence,captureXRBody,validPresence,HAND_JOINTS,BODY_JOINTS,XRHandMesh,PresenceAvatar,LocalDriverAvatar}=require('../support/load-room-presence.cjs');
+
+function rimClearance(rig, wheel) {
+ const inverse=new T.Matrix4().getInverse(wheel.object.matrixWorld),bind=new T.Vector4(),joint=new T.Vector4(),sum=new T.Vector4(),boneMatrix=new T.Matrix4();
+ let gap=Infinity;
+ for(const mesh of rig.parts.get('legs')){
+  if(!mesh.isSkinnedMesh)continue;
+  mesh.skeleton.update();
+  const attrs=mesh.geometry.attributes,transform=inverse.clone().multiply(mesh.matrixWorld).multiply(mesh.bindMatrixInverse);
+  for(let i=0;i<attrs.position.count;i++){
+   bind.set(attrs.position.getX(i),attrs.position.getY(i),attrs.position.getZ(i),1).applyMatrix4(mesh.bindMatrix);
+   sum.set(0,0,0,0);
+   for(const accessor of ['getX','getY','getZ','getW']){
+    const weight=attrs.skinWeight[accessor](i);if(!weight)continue;
+    boneMatrix.fromArray(mesh.skeleton.boneMatrices,attrs.skinIndex[accessor](i)*16);
+    sum.add(joint.copy(bind).applyMatrix4(boneMatrix).multiplyScalar(weight));
+   }
+   sum.applyMatrix4(transform);
+   gap=Math.min(gap,Math.hypot(Math.hypot(sum.x,sum.y)-wheel.radius,sum.z)-.017);
+  }
+ }
+ return gap;
+}
 
 test('a real forklift anchors all four human rigs to its pedals and wheel and follows the selected hydraulic lever',async()=>{
  const f=require('../legacy/test-vehicle-driving.js').setup(false);
@@ -28,9 +50,57 @@ test('a real forklift anchors all four human rigs to its pedals and wheel and fo
     const position=peer.rig.bones.get('Bip01 '+bone).getWorldPosition(new T.Vector3());
     assert(position.distanceTo(new T.Vector3().fromArray(active.cab[key]))<.025,base+' '+bone);
    }
+   const wheel=f.api.rig(f.record).controls.wheel;
+   wheel.object.updateWorldMatrix(true,false);
+   for(const mode of ['desktop','vr']){
+    for(const pose of [operator,active]){
+     peer.rig.root.position.fromArray(pose.position);
+     peer.rig.update({seated:true,cab:pose.cab,mode,quaternion:new T.Quaternion().fromArray(pose.quaternion),hands:{}});
+     const clearance=rimClearance(peer.rig,wheel);
+     assert(Number.isFinite(clearance)&&clearance>.006,base+' '+mode+' rim clearance '+clearance.toFixed(4)+' m');
+    }
+   }
    peer.dispose();
   }
  }finally{f.driving.dispose();}
+});
+test('a seated local XR sleeve joins the measured wrists on consecutive frames and releases lost tracking',async()=>{
+ const f=require('../legacy/test-vehicle-driving.js').setup(false);
+ assert(f.driving.mount(f.record.id));f.ctx.vrMode=true;
+ const local=new LocalDriverAvatar(f.ctx),cab=f.driving.operatorPose().cab;
+ const user={id:'cab-qa',avatar:{base:'human-f07',bodyMode:'upper'}};
+ const tracks=['left','right'].map(side=>{
+  const skin=new XRHandMesh(side),grip=new T.Group();
+  f.ctx.cameraRig.add(skin.root);grip.xrInputVisual={skin};
+  f.ctx.raycontrol.controllers.push({inputSource:{handedness:side,hand:{}},grip});
+  return {side,skin,originalColor:skin.material.color.clone(),reference:f.ctx.cameraRig.worldToLocal(new T.Vector3().fromArray(cab[side+'Grip']))};
+ });
+ try{
+  local.update(user,0);await local.rig.ready;
+  for(let frame=0;frame<3;frame++){
+   f.record.object.position.x+=.06;f.record.object.rotation.y+=.12;f.driving.follow();
+   for(const {skin,reference} of tracks){
+    skin.tracked(new Map(HAND_JOINTS.map((name,i)=>[name,new T.Matrix4().makeTranslation(reference.x+i*.001,reference.y+frame*.04,reference.z)])));
+   }
+   local.update(user,100+frame*(1000/90));
+   for(const {side,skin} of tracks){
+    const wrist=local.rig.bones.get('Bip01 '+side[0].toUpperCase()+' Hand').getWorldPosition(new T.Vector3());
+    const native=skin.bones.get('wrist').getWorldPosition(new T.Vector3());
+    assert(wrist.distanceTo(native)<1e-6,'Use the exact measurement and current vehicle transform each frame.');
+    assert(local.rig.parts.get(side+'Arm').some(mesh=>mesh.visible));
+    assert(local.rig.parts.get(side+'Hand').every(mesh=>!mesh.visible));
+    assert(skin.material.color.equals(new T.Color(local.rig.skinTone).convertSRGBToLinear()));
+   }
+  }
+  tracks.forEach(({skin})=>{skin.root.visible=false;});local.update(user,150);
+  for(const {skin,side,originalColor} of tracks){
+   assert(local.rig.parts.get(side+'Arm').every(mesh=>!mesh.visible));
+   assert(local.rig.parts.get(side+'Hand').every(mesh=>!mesh.visible));
+   assert(skin.material.color.equals(originalColor));
+  }
+ }finally{
+  local.dispose();tracks.forEach(({skin})=>skin.dispose());f.driving.dispose();
+ }
 });
 test('flight swaps the humanoid for the drone and walking restores its rig',async()=>{
  const peer=new PresenceAvatar({displayName:'Piloto',avatar:{base:'human-f07'}});

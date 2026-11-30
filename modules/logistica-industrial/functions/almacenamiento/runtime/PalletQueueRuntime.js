@@ -7,6 +7,30 @@ function visible(object) { for (let node = object; node; node = node.parent) if 
 export default class PalletQueueRuntime {
   constructor(runtime) { this.runtime = runtime; this.sequence = 0; this.identificationLabels = new Map(); this.nextIdentificationAt = 0; }
 
+  /** Restore custody only for authored products already resting in their configured store. */
+  seedAuthoredStock(strict = false) {
+    const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
+    const original = new THREE.Vector3(), orientation = new THREE.Quaternion();
+    let count = 0;
+    for (const product of this.runtime.products.values()) {
+      const sourceId = product.record?.components.product?.config.sourceId;
+      const source = this.runtime.records.get(sourceId);
+      if (!source?.components.palletQueue || product.item?.palletOwnerId || product.item?.beltId || product.vehicleOwnerId || product.heldBy) continue;
+      product.object.updateWorldMatrix(true, false);
+      const center = product.bounds.clone().applyMatrix4(product.object.matrixWorld).getCenter(new THREE.Vector3());
+      const placement = this.placement(source, product, [], center);
+      if (placement) placement.matrix.decompose(position, rotation, scale);
+      if (!placement || product.object.getWorldPosition(original).distanceTo(position) > .04 || product.object.getWorldQuaternion(orientation).angleTo(rotation) > .04) {
+        if (strict) throw new Error('El pallet inicial no está apoyado en una ubicación libre del almacén o del camión.');
+        continue;
+      }
+      const entry = this.runtime.sourceRuntime.entryForProduct(source, product);
+      if (this.receive(source, entry, true, placement)) count++;
+      else if (strict) throw new Error('No se pudo registrar el pallet de reserva en su ubicación.');
+    }
+    return count;
+  }
+
   attach(record, component) {
     const config = behaviorSchema.palletQueues.settings(component.config), helper = new THREE.Group(); component.config = config;
     helper.name = 'Cargas de la estiba'; helper.userData.editorRuntimeHelper = true; record.object.add(helper);

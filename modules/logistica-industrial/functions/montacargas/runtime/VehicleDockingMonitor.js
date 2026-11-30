@@ -38,7 +38,7 @@ export default class VehicleDockingMonitor {
   lightweightCab(){return !!(this.driving.options&&this.driving.options.lightweightCab);}
   facilityView(){return this.driving.options&&this.driving.options.facilityView;}
   localInspection(){return !!(this.facilityView()&&this.facilityView().inspection);}
-  schematicMap(){return !this.facilityView()&&(this.lightweightXR()||this.lightweightCab());}
+  schematicMap(){return this.driving.options?.schematicPlan || !this.facilityView()&&(this.lightweightXR()||this.lightweightCab());}
   get cameraEnabled() { return this.forkCamera.enabled && this.cameraSupported; }
   toggleCamera() { if (!this.cameraSupported) return false; const enabled = this.forkCamera.setEnabled(this.forceLayout || !this.cameraEnabled);if(!enabled)this.forkCamera.setRearView(false); this.forceLayout = false; this.update(true); return enabled; }
   toggleRearView() { if (!this.cameraSupported || this.lightweightXR() || this.driving.blocked()) return false; this.forceLayout = false; this.forkCamera.setEnabled(true); const rear = this.forkCamera.toggleRearView(); this.update(true); return rear; }
@@ -72,7 +72,7 @@ export default class VehicleDockingMonitor {
   postRender() { const result=this.forkCamera.postRender();if(this.mode==='layout'&&this.forkCamera.hasCurrentFrame()&&!this.liveMapPainted){this.paintLayout(this.facilityLayout.model);this.texture.needsUpdate=true;}this.updateCameraFallback();return result; }
   mount() {
     if(this.element&&this.preparedSeat===this.driving.seat&&this.driving.options&&this.driving.options.keepCabWarm){
-      this.cameraSupported=!!(this.driving.visualRoot&&this.driving.visualRoot.userData.vehicleRig.forks)&&(!this.lightweightXR()||this.localInspection());this.panels.hidden=false;this.forkCamera.enabled=true;this.forkCamera.setRearView(false);this.forkCamera.setFacility(null);this.lastUpdate=-Infinity;this.inspectionMode.reset();this.forceLayout=false;this.update(true);return;
+      this.cameraSupported=!!(this.driving.visualRoot&&this.driving.visualRoot.userData.vehicleRig.forks)&&(!this.lightweightXR()||this.localInspection());this.panels.hidden=false;this.forkCamera.enabled=this.cameraSupported&&(!this.lightweightCab()||this.localInspection());this.forkCamera.setRearView(false);this.forkCamera.setFacility(null);this.lastUpdate=-Infinity;this.inspectionMode.reset();this.forceLayout=false;this.update(true);return;
     }
     this.unmount(); const dom = this.driving.document;
     if (!dom || !dom.createElement) return;
@@ -159,7 +159,7 @@ export default class VehicleDockingMonitor {
     this.cameraSupported = !!(rig && rig.forks && rig.config && !['tow', 'cart'].includes(rig.config.family))&&(!this.lightweightXR()||this.localInspection());
     if (this.cameraSupported||this.facilityView()) this.forkCamera.mount({element: this.feedViewport, parent: this.driving.seat,
       planeLayout: {front: panelLayout.front, mirror: panelLayout.mirror}});
-    this.forkCamera.enabled=true;
+    this.forkCamera.enabled=this.cameraSupported&&(!this.lightweightCab()||this.localInspection());
     const input = this.ctx.raycontrol;
     this.stateName = this.driving.simulation.statePrefix + 'vehicle-docking-monitor';
     this.state = {colliderMesh: this.plane, handTouchable: true, controller: 'both', raycaster: true, consumeSelect: true, mergeSelection: true, captureSelect: true,
@@ -245,7 +245,7 @@ export default class VehicleDockingMonitor {
     if(this.plane&&this.plane.material.transparent!==(this.mode==='layout')){this.plane.material.transparent=this.mode==='layout';this.plane.material.depthWrite=this.mode!=='layout';this.plane.material.needsUpdate=true;}
     this.applyHologramState(!blocked&&this.inspectionMode.hologram);
     this.page=this.mode==='layout'?'layout':'alignment';
-    this.forkCamera.setAvailable(visible && !blocked && (!this.lightweightXR()||this.facilityView()||this.mode!=='layout'));
+    this.forkCamera.setAvailable(visible && !blocked && (this.mode!=='layout'||!this.schematicMap()));
     if(this.mode!=='layout'&&this.forkCamera.facility)this.forkCamera.setFacility(null);
     this.feed.hidden = this.mode==='layout'; this.cameraButton.setAttribute('aria-pressed', String(!!this.cameraEnabled));
     this.cameraButton.textContent=(this.lightweightCab()?'Inspección ':this.lightweightXR()?'Cámara auxiliar ':'Cámara auto ')+(this.cameraEnabled?'ON':'OFF')+' · C';
@@ -293,7 +293,7 @@ export default class VehicleDockingMonitor {
     }
     if(this.mode==='rear'){this.summary.textContent='Retrovisor · comprueba que el recorrido esté libre.';this.metrics.hidden=true;this.element.dataset.state='navigation';}
     this.element.dataset.state = this.mode==='rear'?'navigation':this.severity; this.canvas.setAttribute('aria-label', phase + '. ' + this.summary.textContent);
-    if(this.mode==='inspection'&&this.facilityView()){const layout=this.facilityLayout.update(record,{lesson,guide:guided,snapshot:data});this.paintLayout(layout,false);}else this.paint(data, phase, reason); this.texture.needsUpdate = true;
+    if(this.mode==='inspection'&&this.facilityView()&&!this.schematicMap()){const layout=this.facilityLayout.update(record,{lesson,guide:guided,snapshot:data});this.paintLayout(layout,false);}else this.paint(data, phase, reason); this.texture.needsUpdate = true;
     this.updateCameraFallback();
     this.lastUpdate=typeof performance==='undefined'?Date.now():performance.now();
   }

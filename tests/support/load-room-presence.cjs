@@ -23,6 +23,7 @@ async function acquireHuman(id){
  const asset=await new Promise((resolve,reject)=>new GLTFLoader().parse(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),'',resolve,reject)),model=SkeletonUtils.clone(asset.scene);return{model,release(){if(model.parent)model.parent.remove(model);asset.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.skeleton&&o.skeleton.boneTexture)o.skeleton.boneTexture.dispose();});}};
 }
 const {createAvatarRig}=new Function('THREE','acquireHuman','humanChoice','XRHandMesh','HAND_JOINTS','BODY_JOINTS','createHumanAppearance',read('AvatarRig')+'\nreturn{createAvatarRig};')(T,acquireHuman,humanChoice,XRHandMesh,HAND_JOINTS,BODY_JOINTS,createHumanAppearance);
+const LocalDriverAvatar=new Function('THREE','createAvatarRig','capturePresence',read('LocalDriverAvatar')+'\nreturn LocalDriverAvatar;')(T,createAvatarRig,tracking.capturePresence);
 const {createFlightDrone}=require('../../packages/render-three/FlightDrone.js');
 const {PresenceAvatar}=new Function('THREE','document','createAvatarRig','validPose','validPresence','createFlightDrone',read('PresenceAvatar')+'\nreturn{PresenceAvatar};')(T,dom,createAvatarRig,validPose,validPresence,createFlightDrone);
 const {ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck}=new Function(read('RoomAudio')+'\nreturn{ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck};')();
@@ -36,4 +37,4 @@ const WorkshopView=new Function('THREE','spatialPanel',read('WorkshopView')+'\nr
 const RoomWorkshop=new Function('THREE','schema','WorkshopView',read('RoomWorkshop')+'\nreturn RoomWorkshop;')(T,workshopSchema,WorkshopView);
 const wristSource=fs.readFileSync(path.join(__dirname,'../../packages/navigation-ui/XRWristConsole.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const XRWristConsole=new Function('THREE','spatial',wristSource+'\nreturn XRWristConsole;')(T,require('../../packages/navigation-ui/spatial-style.cjs'));
-module.exports={RoomWorkshop,WorkshopView,XRWristConsole,workshopSchema,PresenceAvatar,validPose,RoomMedia,RoomVisuals,RemotePresentation,createAvatarRig,createHumanAppearance,acquireHuman,XRHandMesh,ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck,RoomScreenShare,RoomPresentationView,...tracking};
+module.exports={RoomWorkshop,WorkshopView,XRWristConsole,workshopSchema,PresenceAvatar,LocalDriverAvatar,validPose,RoomMedia,RoomVisuals,RemotePresentation,createAvatarRig,createHumanAppearance,acquireHuman,XRHandMesh,ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck,RoomScreenShare,RoomPresentationView,...tracking};

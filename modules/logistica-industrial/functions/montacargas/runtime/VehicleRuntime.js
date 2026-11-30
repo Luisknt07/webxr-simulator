@@ -11,6 +11,13 @@ function approach(value,target,amount){return value<target?Math.min(target,value
 function matrixRotation(matrix){const rotation=new THREE.Quaternion();matrix.decompose(new THREE.Vector3(),rotation,new THREE.Vector3());return rotation;}
 function footprint(bounds,matrix,y=bounds.min.y){return [[bounds.min.x,y,bounds.min.z],[bounds.max.x,y,bounds.min.z],[bounds.max.x,y,bounds.max.z],[bounds.min.x,y,bounds.max.z]].map(point=>new THREE.Vector3().fromArray(point).applyMatrix4(matrix).toArray());}
 function within(object,parent){for(let node=object;node;node=node.parent)if(node===parent)return true;return false;}
+function tineSection(config, side, transform, start, end) {
+  const box = new THREE.Box3(), corner = new THREE.Vector3();
+  for (const z of [start, end]) for (const dx of [-config.forkWidth/2, config.forkWidth/2]) for (const y of [-config.forkThickness, 0]) {
+    box.expandByPoint(corner.set(side * config.forkSpread/2 + dx, y, z).applyMatrix4(transform));
+  }
+  return box;
+}
 
 /** Grounded kinematic industrial trucks. No rigid-body stability certification. */
 export default class VehicleRuntime {
@@ -61,14 +68,14 @@ export default class VehicleRuntime {
     throw new Error('Mando de vehículo no compatible: '+action);
   }
   productPockets(product){let pockets=product.object.userData.forkPockets||product.object.userData.sourceProduct&&product.object.userData.sourceProduct.forkPockets;if(!pockets)product.object.traverse(node=>{if(!pockets&&node.userData.forkPockets)pockets=node.userData.forkPockets;});return pockets;}
-  pocketClearance(record,product,side,forkMatrix,productMatrix){const c=record.components.vehicle.config,forks=this.rig(record).forks,pockets=this.productPockets(product);if(!pockets||!forks)return null;product.object.updateWorldMatrix(true,true);const matrix=forkMatrix||forks.matrixWorld,palletMatrix=productMatrix||product.object.matrixWorld;
+  pocketClearance(record,product,side,forkMatrix,productMatrix){const c=record.components.vehicle.config,forks=this.rig(record).forks,pockets=this.productPockets(product);if(!pockets||!forks)return null;product.object.updateWorldMatrix(true,false);const matrix=forkMatrix||forks.matrixWorld,palletMatrix=productMatrix||product.object.matrixWorld;
     const inverse=new THREE.Matrix4().getInverse(palletMatrix),transform=new THREE.Matrix4().multiplyMatrices(inverse,matrix),normal=new THREE.Vector3(0,1,0).transformDirection(palletMatrix),up=new THREE.Vector3(0,1,0).transformDirection(matrix);
     if(normal.dot(up)<.98)return null;const forward=new THREE.Vector3(0,0,1).transformDirection(transform),axis=Math.abs(forward.x)>Math.abs(forward.z)?'x':'z';
     if(Math.max(Math.abs(forward.x),Math.abs(forward.z))<.985||pockets.approachAxes&&!pockets.approachAxes.includes(axis))return null;
     const across=axis==='x'?'z':'x',centers=axis==='x'?pockets.centersZ:pockets.centersX,width=axis==='x'?(pockets.widthZ||pockets.width):(pockets.widthX||pockets.width);
     if(!Array.isArray(centers)||!Number.isFinite(width)||!Number.isFinite(pockets.minY)||!Number.isFinite(pockets.maxY))return null;
     const overlap=product.bounds.clone().applyMatrix4(new THREE.Matrix4().getInverse(transform)),start=Math.max(0,overlap.min.z),end=Math.min(c.forkLength,overlap.max.z);if(end<=start)return null;
-    const section=new THREE.Box3();for(const z of [start,end])for(const dx of [-c.forkWidth/2,c.forkWidth/2])for(const y of [-c.forkThickness,0])section.expandByPoint(new THREE.Vector3(side*c.forkSpread/2+dx,y,z).applyMatrix4(transform));
+    const section=tineSection(c,side,transform,start,end);
     const index=centers.findIndex(center=>section.min[across]>=center-width/2-1e-5&&section.max[across]<=center+width/2+1e-5);if(index<0||section.min.y<pockets.minY-1e-5||section.max.y>pockets.maxY+1e-5)return null;
     const scale=product.object.getWorldScale(new THREE.Vector3());
     return {index,axis,across,start,end,gap:Math.max(0,pockets.maxY-section.max.y)*Math.abs(scale.y),verticalM:(pockets.maxY-pockets.minY-(section.max.y-section.min.y))*Math.abs(scale.y),lateralM:Math.min(section.min[across]-(centers[index]-width/2),centers[index]+width/2-section.max[across])*Math.abs(scale[across]),widthM:width*Math.abs(scale[across])};
@@ -86,7 +93,7 @@ export default class VehicleRuntime {
     if(this.runtime.processorRuntime&&!this.runtime.processorRuntime.canPickup(product)||this.runtime.palletQueueRuntime&&!this.runtime.palletQueueRuntime.canPickup(product))return null;
     const stockOwner=product.item&&this.runtime.records.get(product.item.palletOwnerId);if(stockOwner&&!this.runtime.palletQueueRuntime.rackAccess(stockOwner,product,record,true))return null;
     const conveyor=product.item&&this.runtime.records.get(product.item.beltId);if(conveyor&&conveyor.components.conveyor&&Math.abs(conveyor.components.conveyor.actualSpeed)>.025)return null;
-    record.object.updateWorldMatrix(true,true);product.object.updateWorldMatrix(true,true);
+    forks.updateWorldMatrix(true,false);product.object.updateWorldMatrix(true,false);
     const inverseFork=new THREE.Matrix4().getInverse(forks.matrixWorld),localBox=product.bounds.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseFork,product.object.matrixWorld)),center=localBox.getCenter(new THREE.Vector3()),size=localBox.getSize(new THREE.Vector3());
     if(c.family==='cart')return Math.abs(center.x)<c.width*.4&&Math.abs(center.z)<c.length*.4&&Math.abs(localBox.min.y)<.1&&size.x<=c.width*1.3&&size.z<=c.length*1.3?{product,metadata,distance:center.length(),engage:0}:null;
     const start=Math.max(0,localBox.min.z),end=Math.min(c.forkLength,localBox.max.z),required=Math.min(c.forkLength*.58,size.z*.65);
@@ -205,7 +212,14 @@ export default class VehicleRuntime {
   dockingMetrics(record,product){const v=record.components.vehicle,c=v.config,forks=this.rig(record).forks,pockets=product&&this.productPockets(product);if(!product||!forks||!pockets)return null;product.object.updateWorldMatrix(true,true);forks.updateWorldMatrix(true,false);
     const transform=new THREE.Matrix4().getInverse(forks.matrixWorld).multiply(product.object.matrixWorld),box=product.bounds.clone().applyMatrix4(transform),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()),inverse=new THREE.Matrix4().getInverse(product.object.matrixWorld).multiply(forks.matrixWorld),forward=new THREE.Vector3(0,0,1).transformDirection(inverse),axis=Math.abs(forward.x)>Math.abs(forward.z)?'x':'z',angles=(pockets.approachAxes||['x','z']).reduce((all,value)=>all.concat(value==='x'?[Math.PI/2,-Math.PI/2]:[0,Math.PI]),[]),angle=Math.atan2(forward.x,forward.z),wrap=value=>Math.atan2(Math.sin(value),Math.cos(value));let yaw=Math.PI;angles.forEach(value=>{const difference=wrap(angle-value);if(Math.abs(difference)<Math.abs(yaw))yaw=difference;});
     const scale=forks.getWorldScale(new THREE.Vector3()),top=new THREE.Vector3(0,pockets.maxY,0).applyMatrix4(product.object.matrixWorld).y,forkY=forks.getWorldPosition(new THREE.Vector3()).y,left=this.pocketClearance(record,product,-1),right=this.pocketClearance(record,product,1),required=Math.min(c.forkLength*.58,size.z*.65)*Math.abs(scale.z),actual=Math.max(0,Math.min(c.forkLength,box.max.z)-Math.max(0,box.min.z))*Math.abs(scale.z),clear=[left,right].filter(Boolean);
-    return {axis,center,errors:{lateralM:center.x*Math.abs(scale.x),verticalM:forkY-top,yawRad:yaw},insertion:{actualM:actual,requiredM:required,ratio:required?actual/required:0,loadCenterM:center.z*Math.abs(scale.z),supported:actual>=required&&center.z>=Math.max(0,box.min.z)+.025&&center.z<=Math.min(c.forkLength,box.max.z)-.025&&!!left&&!!right&&left.index!==right.index},clearances:{forkGapM:clear.length===2?Math.min(left.lateralM,right.lateralM):null,pocketWidthM:clear.length?Math.min(...clear.map(value=>value.widthM)):null,verticalM:clear.length===2?Math.min(left.verticalM,right.verticalM):null},aligned:!!left&&!!right&&left.index!==right.index};
+    // Measure the tips at the mouth even before the first millimetre of
+    // insertion. A zero depth by itself cannot distinguish wood from a gap.
+    const start=clamp(box.min.z,0,c.forkLength),end=clamp(box.max.z,start,c.forkLength);
+    const tips=tineSection(c,-1,inverse,start,end).union(tineSection(c,1,inverse,start,end));
+    const above=tips.max.y-pockets.maxY,below=pockets.minY-tips.min.y;
+    const nearEntrance=box.min.z<c.forkLength+.65&&box.max.z>0;
+    const heightAction=!nearEntrance?null:above>.001&&below>.001?'level':above>.001?'lower':below>.001?'raise':null;
+    return {axis,center,heightAction,errors:{lateralM:center.x*Math.abs(scale.x),verticalM:forkY-top,yawRad:yaw},insertion:{actualM:actual,requiredM:required,ratio:required?actual/required:0,loadCenterM:center.z*Math.abs(scale.z),supported:actual>=required&&center.z>=Math.max(0,box.min.z)+.025&&center.z<=Math.min(c.forkLength,box.max.z)-.025&&!!left&&!!right&&left.index!==right.index},clearances:{forkGapM:clear.length===2?Math.min(left.lateralM,right.lateralM):null,pocketWidthM:clear.length?Math.min(...clear.map(value=>value.widthM)):null,verticalM:clear.length===2?Math.min(left.verticalM,right.verticalM):null},aligned:!!left&&!!right&&left.index!==right.index};
   }
   dockingGeometry(record,product,targetMatrix){const c=record.components.vehicle.config,rig=this.rig(record),forks=rig.forks,origin=record.object.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,1).transformDirection(record.object.matrixWorld),chassis=new THREE.Box3(new THREE.Vector3(-c.width/2,0,-c.length/2),new THREE.Vector3(c.width/2,0,c.length/2)),geometry={frame:{position:origin.toArray(),yaw:Math.atan2(forward.x,forward.z)},chassis:footprint(chassis,record.object.matrixWorld),forks:[],target:null,pockets:[]};
     if(forks&&vehicles.supports(c).forks)for(const side of [-1,1])geometry.forks.push(footprint(new THREE.Box3(new THREE.Vector3(side*c.forkSpread/2-c.forkWidth/2,0,0),new THREE.Vector3(side*c.forkSpread/2+c.forkWidth/2,0,c.forkLength)),forks.matrixWorld));
@@ -217,10 +231,22 @@ export default class VehicleRuntime {
   getDockingState(value){const record=this.record(value),v=record&&record.components.vehicle;if(!v)return null;record.object.updateWorldMatrix(true,true);const phase=v.entry?'drop':'pickup';let plan=phase==='drop'?this.releasePlan(record):this.pickupPlan(record),product=v.entry&&v.entry.product||plan.candidate&&plan.candidate.product;
     if(!product&&this.rig(record).forks){const tool=this.rig(record).forks.getWorldPosition(new THREE.Vector3());let distance=Infinity;this.runtime.products.forEach(candidate=>{if(candidate.heldBy||candidate.robotOwnerId||candidate.vehicleOwnerId&&!this.transferableCart(record,candidate)||!visible(candidate.object)||!this.compatible(candidate))return;const next=candidate.object.getWorldPosition(new THREE.Vector3()).distanceTo(tool);if(next<Math.min(distance,v.config.forkLength+1.6)){distance=next;product=candidate;}});}
     const metrics=this.dockingMetrics(record,product),metadata=product&&this.runtime.productMetadata(product),target=plan.targetId&&this.runtime.records.get(plan.targetId),id=target&&target.id||product&&product.record&&product.record.id||product&&product.sourceEntry&&product.sourceEntry.ownerId||'',capacity=plan.capacityKg===undefined?this.capacity(v,metadata,metrics&&metrics.insertion.loadCenterM):plan.capacityKg;let reason=plan.reason;
-    if(!plan.ready&&metrics&&phase==='pickup'&&reason.startsWith('Introduce ambas')){if(Math.abs(metrics.errors.yawRad)>.174)reason='Alinea el rumbo de las dos uñas con las entradas del pallet.';else if(Math.abs(metrics.errors.lateralM)>.13)reason='Centra ambas uñas en los dos huecos del pallet.';else if(metrics.insertion.actualM<metrics.insertion.requiredM)reason='Avanza lentamente: falta profundidad real de inserción.';else if(metrics.insertion.loadCenterM>v.config.forkLength-.025)reason='El centro de la carga queda fuera del apoyo de las uñas.';else if(!metrics.aligned)reason='Ajusta altura, separación o inclinación: ambas uñas deben caber por completo.';}
-    const attached=!!v.entry,raised=this.liftHeight(v)>.6,stable=attached&&metadata.mass<=capacity+1e-6,adjustable=this.operational(v)&&Math.abs(v.actualSpeed)<=.06&&!v.blocked&&product&&(!metadata||metadata.mass<=capacity+1e-6)&&(/^(Introduce|Alinea|Centra|Avanza|El centro|Ajusta|Baja|Nivela|El apoyo)/.test(reason));
+    let heightAction=null;
+    if(!plan.ready&&metrics&&phase==='pickup'&&reason.startsWith('Introduce ambas')){
+      if(Math.abs(metrics.errors.yawRad)>.174)reason='Alinea el rumbo de las dos uñas con las entradas del pallet.';
+      else if(Math.abs(metrics.errors.lateralM)>.13)reason='Centra ambas uñas en los dos huecos del pallet.';
+      else if(metrics.heightAction){
+        heightAction=metrics.heightAction;
+        reason=heightAction==='lower'?'Baja las horquillas hasta el hueco antes de avanzar.':
+          heightAction==='raise'?'Eleva las horquillas hasta el hueco antes de avanzar.':'Nivela el mástil para que ambas horquillas quepan en las entradas.';
+      }
+      else if(metrics.insertion.actualM<metrics.insertion.requiredM)reason='Avanza lentamente: falta profundidad real de inserción.';
+      else if(metrics.insertion.loadCenterM>v.config.forkLength-.025)reason='El centro de la carga queda fuera del apoyo de las uñas.';
+      else if(!metrics.aligned)reason='Ajusta altura, separación o inclinación: ambas uñas deben caber por completo.';
+    }
+    const attached=!!v.entry,raised=this.liftHeight(v)>.6,stable=attached&&metadata.mass<=capacity+1e-6,adjustable=this.operational(v)&&Math.abs(v.actualSpeed)<=.06&&(!v.blocked||heightAction)&&product&&(!metadata||metadata.mass<=capacity+1e-6)&&(/^(Introduce|Alinea|Centra|Avanza|El centro|Ajusta|Baja|Eleva|Nivela|El apoyo)/.test(reason));
     const destination=plan.targetId?{id:plan.targetId,kind:plan.kind}:null;if(destination&&plan.placement){if(Number.isInteger(plan.placement.palletIndex))destination.palletIndex=plan.placement.palletIndex;if(typeof plan.placement.locationCode==='string'&&plan.placement.locationCode)destination.locationCode=plan.placement.locationCode;}
-    return {phase,targetId:id,targetName:target&&target.object.name||product&&product.object.name||id||'Sin objetivo próximo',preparationRequired:phase==='pickup'&&!!this.pickupRestriction(record,product),ready:!!plan.ready,severity:plan.ready?'ready':adjustable?'near':'blocked',reason,errors:plan.errors||metrics&&metrics.errors||{lateralM:null,verticalM:null,yawRad:null},insertion:metrics&&metrics.insertion||{actualM:0,requiredM:0,ratio:0},clearances:metrics&&metrics.clearances||{forkGapM:null,pocketWidthM:null,verticalM:null},support:plan.support||null,destination,stability:{attached,stable,loadKg:metadata?metadata.mass:0,capacityKg:capacity,loadCenterM:attached?v.loadCenter:metrics&&metrics.insertion.loadCenterM||v.config.loadCenter,raised,turnSpeedLimited:raised||Math.abs(v.steering)>.001,kinematicCoupling:attached},geometry:this.dockingGeometry(record,product,phase==='drop'&&plan.matrix),units:{length:'m',angle:'rad',mass:'kg'}};
+    return {phase,targetId:id,targetName:target&&target.object.name||product&&product.object.name||id||'Sin objetivo próximo',preparationRequired:phase==='pickup'&&!!this.pickupRestriction(record,product),ready:!!plan.ready,severity:plan.ready?'ready':adjustable?'near':'blocked',reason,heightAction,errors:plan.errors||metrics&&metrics.errors||{lateralM:null,verticalM:null,yawRad:null},insertion:metrics&&metrics.insertion||{actualM:0,requiredM:0,ratio:0},clearances:metrics&&metrics.clearances||{forkGapM:null,pocketWidthM:null,verticalM:null},support:plan.support||null,destination,stability:{attached,stable,loadKg:metadata?metadata.mass:0,capacityKg:capacity,loadCenterM:attached?v.loadCenter:metrics&&metrics.insertion.loadCenterM||v.config.loadCenter,raised,turnSpeedLimited:raised||Math.abs(v.steering)>.001,kinematicCoupling:attached},geometry:this.dockingGeometry(record,product,phase==='drop'&&plan.matrix),units:{length:'m',angle:'rad',mass:'kg'}};
   }
   attachedParts(record){const document=this.runtime.document,parts=[],roomId=this.runtime.roomId;if(!document.additions)return parts;const rig=this.rig(record);document.additions.forEach(entry=>{const descriptor=entry.descriptor,attachment=descriptor&&descriptor.attachment,object=entry.object;if(!descriptor||descriptor.type!=='cad'||!attachment||attachment.targetId!==record.id||entry.roomId!==roomId||!object||!visible(object))return;const anchor=(attachment.part==='forks'?rig.forks:attachment.part==='cabin'?rig.cabin||rig.driverSeat:record.object)||record.object;anchor.updateWorldMatrix(true,false);object.updateWorldMatrix(true,true);const local=new THREE.Matrix4().compose(object.position,object.quaternion,object.scale),matrix=new THREE.Matrix4().multiplyMatrices(anchor.matrixWorld,local),inverse=new THREE.Matrix4().getInverse(object.matrixWorld),bounds=new THREE.Box3();object.traverse(mesh=>{if(!mesh.geometry)return;if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse,mesh.matrixWorld)));});if(!bounds.isEmpty())parts.push({object,matrix,bounds:bounds.applyMatrix4(matrix)});});return parts;}
   syncAttachedParts(record){this.attachedParts(record).forEach(part=>{const object=part.object;object.matrixAutoUpdate=false;object.matrix.copy(part.matrix);if(object.parent)object.matrix.premultiply(new THREE.Matrix4().getInverse(object.parent.matrixWorld));object.matrixWorldNeedsUpdate=true;object.updateMatrixWorld(true);this.runtime.invalidateCollision(object);});}
@@ -247,16 +273,24 @@ export default class VehicleRuntime {
     if(boxes.mast&&(swept(boxes.mast,previous&&previous.mast,options)||world.testBox(boxes.mast,options)))return false;
     for(const part of boxes.parts){if(world.isSolid&&!world.isSolid(part.object))continue;const before=previous&&previous.parts.find(value=>value.object===part.object);if(swept(part.bounds,before&&before.bounds,options)||world.testBox(part.bounds,options))return false;}
     if(!rig.forks||!vehicles.supports(c).forks)return true;
-    for(const side of [-1,1]){const index=side<0?0:1,box=boxes.forks[index],before=previous&&previous.forks[index],forkOptions={ignore:options.ignore.slice(),extraBoxes:[]};
-      let productBlocked=false;
-      this.runtime.products.forEach(product=>{if(productBlocked||product.vehicleOwnerId===record.id||!visible(product.object))return;const productBox=product.bounds.clone().applyMatrix4(product.object.matrixWorld),pass=!!this.pocketClearance(record,product,side)&&(!before||!before.intersectsBox(productBox)||!!this.pocketClearance(record,product,side,previous.matrix));
-        if(!pass){
-          // Test the actual boards/blocks instead of closing every opening
-          // with the aggregate cargo box. Sample the swept tine as well.
-          const travel=before?box.getCenter(new THREE.Vector3()).sub(before.getCenter(new THREE.Vector3())):new THREE.Vector3(),count=Math.max(1,Math.ceil(travel.length()/.01));
-          for(let sample=0;sample<=count;sample++){const probe=box.clone().translate(travel.clone().multiplyScalar(sample/count-1));if(productBox.intersectsBox(probe)&&this.productIntersectsBox(product,product.object.matrixWorld,probe)){productBlocked=true;break;}}
-        }});
-      if(productBlocked)return false;
+    const forkOptions={ignore:options.ignore,extraBoxes:[]},productBox=new THREE.Box3(),probe=new THREE.Box3(),offset=new THREE.Vector3();
+    for(const side of [-1,1]){
+      const index=side<0?0:1,box=boxes.forks[index],before=previous&&previous.forks[index];
+      const travel=before?box.getCenter(new THREE.Vector3()).sub(before.getCenter(new THREE.Vector3())):new THREE.Vector3();
+      const sweptFork=box.clone().union(box.clone().translate(offset.copy(travel).negate()));
+      const count=Math.max(1,Math.ceil(travel.length()/.01));
+      for(const product of this.runtime.products.values()){
+        if(product.vehicleOwnerId===record.id||!visible(product.object))continue;
+        productBox.copy(product.bounds).applyMatrix4(product.object.matrixWorld);
+        if(!sweptFork.intersectsBox(productBox))continue;
+        const pass=!!this.pocketClearance(record,product,side)&&(!before||!before.intersectsBox(productBox)||!!this.pocketClearance(record,product,side,previous.matrix));
+        if(pass)continue;
+        // Narrow phase tests the actual boards and the tine's swept volume.
+        for(let sample=0;sample<=count;sample++){
+          probe.copy(box).translate(offset.copy(travel).multiplyScalar(sample/count-1));
+          if(productBox.intersectsBox(probe)&&this.productIntersectsBox(product,product.object.matrixWorld,probe))return false;
+        }
+      }
       if(swept(box,before,forkOptions)||world.testBox(box,forkOptions))return false;
     }return true;
   }
@@ -359,10 +393,12 @@ export default class VehicleRuntime {
       next.add(new THREE.Vector3(0,0,c.wheelbase/2).applyQuaternion(worldQuaternion)).sub(new THREE.Vector3(0,0,c.wheelbase/2).applyQuaternion(nextRotation));
     }
     if(record.object.parent){next.applyMatrix4(new THREE.Matrix4().getInverse(record.object.parent.matrixWorld));nextRotation.premultiply(record.object.parent.getWorldQuaternion(new THREE.Quaternion()).inverse());}
-    record.object.position.copy(next);record.object.quaternion.copy(nextRotation);record.object.updateMatrix();record.object.updateWorldMatrix(true,true);v.pose.steer=v.steering;v.pose.wheelRoll+=distance/c.wheelRadius;updateVehiclePose(v.visualRoot,v.pose);
+    record.object.position.copy(next);record.object.quaternion.copy(nextRotation);record.object.updateMatrix();
+    v.pose.steer=v.steering;v.pose.wheelRoll+=distance/c.wheelRadius;
+    updateVehiclePose(v.visualRoot,v.pose,record.object);
     const world=this.runtime.ctx.collisionWorld,options=this.collisionOptions(record,v.entry&&v.entry.product),body=this.bodyBox(record),bodyMovement=body.getCenter(new THREE.Vector3()).sub(priorBody.getCenter(new THREE.Vector3()));const blocked=world&&(world.sweepBox(priorBody,bodyMovement,options).blocked||world.testBox(body,options))||!this.mechanismClear(record,priorMechanism)||!this.carry(record,true)||!this.trailerPose(record,delta);
-    if(blocked){if(manual)this.loadPhysics.impact(record,bodyMovement,Math.max(Math.abs(priorSpeed),Math.abs(v.actualSpeed)),delta,input);record.object.position.copy(p);record.object.quaternion.copy(q);record.object.updateMatrix();record.object.updateWorldMatrix(true,true);v.pose.wheelRoll=oldRoll;updateVehiclePose(v.visualRoot,v.pose);this.carry(record,false);v.actualSpeed=0;v.longitudinalAcceleration=0;if(manual&&!v.blocked&&this.runtime.vehicleTraining&&this.runtime.vehicleTraining.onCollision)this.runtime.vehicleTraining.onCollision(record);v.blocked=true;return;}
-    v.blocked=false;v.distance+=Math.abs(distance);v.batteryPercent=Math.max(0,v.batteryPercent-Math.abs(distance)*c.batteryDrainPerMeter);this.syncAttachedParts(record);this.runtime.invalidateCollision(record.object);
+    if(blocked){if(manual)this.loadPhysics.impact(record,bodyMovement,Math.max(Math.abs(priorSpeed),Math.abs(v.actualSpeed)),delta,input);record.object.position.copy(p);record.object.quaternion.copy(q);record.object.updateMatrix();v.pose.wheelRoll=oldRoll;updateVehiclePose(v.visualRoot,v.pose,record.object);this.carry(record,false);v.actualSpeed=0;v.longitudinalAcceleration=0;if(manual&&!v.blocked&&this.runtime.vehicleTraining&&this.runtime.vehicleTraining.onCollision)this.runtime.vehicleTraining.onCollision(record);v.blocked=true;return;}
+    v.blocked=false;v.distance+=Math.abs(distance);v.batteryPercent=Math.max(0,v.batteryPercent-Math.abs(distance)*c.batteryDrainPerMeter);this.syncAttachedParts(record);this.runtime.invalidateCollision(record.object,{worldMatricesCurrent:true});
   }
   step(delta){this.runtime.records.forEach(record=>{const v=record.components.vehicle;if(!v)return;v.hydraulicMoving=false;if(v.towedBy){const tractor=this.runtime.records.get(v.towedBy);v.actualSpeed=tractor&&tractor.components.vehicle?tractor.components.vehicle.actualSpeed:0;return;}v.elapsed+=delta;v.inputAge+=delta;if(!visible(record.object))return;if(v.paused){v.actualSpeed=0;v.longitudinalAcceleration=0;v.idleSeconds+=delta;return;}
       const manual=v.driving||this.runtime.ctx.drivingVehicle===record.id;

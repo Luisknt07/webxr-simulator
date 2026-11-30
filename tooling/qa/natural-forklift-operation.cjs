@@ -42,6 +42,44 @@ async function run(expected){
    const hz=quest?72:60;let peak=0;for(let i=0;i<hz*6;i++){q.c.scene.updateMatrixWorld(true);api.setInput(r,{throttle:1});s.execute(1/hz);stock.forEach((p,n)=>{peak=Math.max(peak,p.object.getWorldPosition(new T.Vector3()).distanceTo(starts[n]));});}
    dr.follow();dr.docking.update(true);q.render();return{hz,peak,blocked:v.blocked,stock:owner.components.palletQueue.queue.length,originals:stock.every((p,n)=>p.sourceEntry===entries[n]&&p.item.palletOwnerId===owner.id&&s.productMetadata(p).mass===33&&!p.freeMotion),units:stock.map(p=>p.sourceEntry.units),lost:v.lostLoads||0};
   },quest);assert(report.truckContact.blocked&&report.truckContact.originals);assert.equal(report.truckContact.stock,2);assert.equal(report.truckContact.lost,0);assert(report.truckContact.peak<.01);assert.deepEqual(report.truckContact.units,[4,4]);await shot('truck-contact-stable');
+  report.truckPickup=await b.call(quest=>{
+   const {T,s,r,v,c,dr}=__naturalFork,api=s.vehicleRuntime,hz=quest?72:60;
+   const bySku=sku=>[...s.products.values()].find(p=>p.record?.components.product?.config.sku===sku);
+   const pallet=bySku('REC-01-P01'),other=bySku('REC-01-P02'),owner=s.records.get(pallet.item.palletOwnerId),entry=pallet.sourceEntry;
+   const stockEntry=other.sourceEntry,stockPosition=other.object.getWorldPosition(new T.Vector3()),start=pallet.object.getWorldPosition(new T.Vector3());
+   const dock=api.pickupDock(r,{yaw:Math.PI},pallet),forks=api.rig(r).forks;
+   r.object.position.copy(dock.position).add(new T.Vector3(0,0,1.40));
+   r.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),dock.yaw);
+   v.actualSpeed=v.longitudinalAcceleration=v.steering=0;v.blocked=false;
+   api.applyPose(r,{...v.pose,lift:dock.toolY+.055-v.originWorld.y-v.config.forkBaseHeight,tilt:0,sideShift:0},false);
+   c.scene.updateMatrixWorld(true);s.invalidateCollision(r.object);
+   const tick=input=>{api.setInput(r,input);s.execute(1/hz);};
+   const forkHeight=()=>forks.getWorldPosition(new T.Vector3()).y;
+   for(let frame=0;frame<hz*6&&!v.blocked;frame++)tick({throttle:.34});
+   const contact=api.getDockingState(r),blocked=v.blocked;
+   const stockShift=pallet.object.getWorldPosition(new T.Vector3()).distanceTo(start);
+   for(let frame=0;frame<hz*2&&forkHeight()>dock.toolY-.012;frame++)tick({brake:1,lift:-.28});
+   const height=forkHeight();
+   let depth=0;
+   for(let frame=0;frame<hz*7;frame++){
+    tick({throttle:.32});
+    const data=api.dockingMetrics(r,pallet);depth=data.insertion.actualM;
+    if(v.blocked||data.insertion.supported&&depth>.55)break;
+   }
+   for(let frame=0;frame<hz;frame++)tick({brake:1});
+   for(let frame=0;frame<hz;frame++)tick({lift:1});
+   const pickup=v.entry===entry&&entry.product===pallet,origin=r.object.position.clone();
+   for(let frame=0;frame<hz*8;frame++)tick({throttle:-.38});
+   dr.follow();dr.docking.update(true);__naturalFork.render();
+   return {blocked,action:contact.heightAction,insertionAtContact:contact.insertion.actualM,stockShift,height,depth,pickup,
+    stillCarried:v.entry===entry,backedOut:r.object.position.distanceTo(origin),otherIntact:other.sourceEntry===stockEntry&&owner.components.palletQueue.queue.includes(stockEntry),
+    otherShift:other.object.getWorldPosition(new T.Vector3()).distanceTo(stockPosition),stockCount:owner.components.palletQueue.queue.length};
+  },quest);
+  assert(report.truckPickup.blocked);assert.equal(report.truckPickup.action,'lower');assert.equal(report.truckPickup.insertionAtContact,0);
+  assert(report.truckPickup.stockShift<.001&&report.truckPickup.depth>.52);
+  assert(report.truckPickup.pickup&&report.truckPickup.stillCarried&&report.truckPickup.backedOut>1);
+  assert(report.truckPickup.otherIntact&&report.truckPickup.otherShift<.001);assert.equal(report.truckPickup.stockCount,1);
+  await shot('truck-pallet-recovered-and-carried');
   report.health=await b.call(()=>{const q=__naturalFork,camera=q.dr.docking.forkCamera.getStats();return{frameError:q.a.getStats().frameError,webgl:q.c.renderer.getContext().getError(),camera,inspection:q.dr.options.facilityView.inspectionStats,worldPasses:q.renders.filter(row=>row.offscreen&&row.world).length,auxiliary:q.renders.filter(row=>row.offscreen&&!row.world).length,mainRenders:q.renders.filter(row=>!row.offscreen).length};});assert.equal(report.health.frameError,null);assert.equal(report.health.webgl,0);assert.equal(report.health.worldPasses,0);assert(report.health.auxiliary>0);assert(report.health.camera.estimatedGpuBytes<=12*1024*1024);assert.equal(report.health.camera.samples,0);
  });assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);report.passed=true;
  }catch(error){report.failure=error.stack;throw error;}finally{fs.writeFileSync(path.join(OUT,quest?'quest-report.json':'desktop-report.json'),JSON.stringify(report,null,2));await fixture.close();console.log(JSON.stringify({quest,passed:!!report.passed,path:OUT}));reports.push(report);}

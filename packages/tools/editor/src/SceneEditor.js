@@ -25,6 +25,7 @@ import LineMonitorSystem from '../../../../modules/logistica-industrial/function
 import SimulationRuntime from '../../../../modules/logistica-industrial/functions/flujo-materiales/runtime/SimulationRuntime.js';
 import PracticeController from '../../../../modules/logistica-industrial/practices/runtime/PracticeController.js';
 import VehicleDriving from '../../../../modules/logistica-industrial/functions/montacargas/runtime/VehicleDriving.js';
+import VehicleFacilityView from '../../../../modules/logistica-industrial/functions/montacargas/runtime/VehicleFacilityView.js';
 import CADWorkbench from '../../cad/src/CADWorkbench.js';
 import DesignToolHost from './DesignToolHost.js';
 import EquipmentStudyViewer from '../../../../modules/logistica-industrial/functions/presentacion/runtime/EquipmentStudyViewer.js';
@@ -194,7 +195,9 @@ export default class SceneEditor {
     this.interactions = new InteractionRuntime(ctx, this.document, this.library, text => this.toast(text));
     this.behaviors = new BehaviorRuntime(ctx, this.document, this.library, text => this.toast(text));
     this.simulation = new SimulationRuntime(ctx, this.document, text => this.toast(text));
-    this.vehicleDriving = typeof VehicleDriving === 'function' ? new VehicleDriving(ctx, this.simulation, {notify: text => this.toast(text)}) : null;
+    this.vehicleDriving = typeof VehicleDriving === 'function' ? new VehicleDriving(ctx, this.simulation, {
+      notify: text => this.toast(text), schematicPlan: true, facilityView: new VehicleFacilityView(ctx)
+    }) : null;
     this.cadWorkbench = typeof CADWorkbench === 'function' ? new CADWorkbench(this) : null;
     this.designTools = typeof DesignToolHost === 'function' ? new DesignToolHost(this) : null;
     this.equipmentStudy = typeof EquipmentStudyViewer === 'function' ? new EquipmentStudyViewer(ctx, this.document, this.simulation, {editor:this, notify:text=>this.toast(text)}) : null;
@@ -916,7 +919,7 @@ export default class SceneEditor {
   stopWearBrush() { this.wearBrushTool.stop(); this.refreshAssembly(); }
   startRuntime() {
     this.simulationPaused = false;
-    this.interactions.start(this.roomId); this.behaviors.start(this.roomId); this.simulation.start(this.roomId);
+    this.interactions.start(this.roomId); this.behaviors.start(this.roomId); this.simulation.start(this.roomId, {initialStock:'supported'});
     const practiceData=this.document.studio&&this.document.studio.moduleData&&this.document.studio.moduleData['sector.logistics-industrial'];
     const practice=practiceData&&(practiceData.levels||[]).find(row=>row.roomId===this.roomId);
     if(practice&&(!practice.availability||practice.availability.ready!==false)&&(!this.projectModules||this.projectModules.canShowLevel('sector.logistics-industrial')))try{const host=this.ctx.studio&&this.ctx.studio.practiceCampaign;this.practiceController=new PracticeController(this,practice,host?host.controllerOptions(practice):{});}catch(error){this.toast('No se pudo iniciar la práctica: '+error.message);}
@@ -936,7 +939,12 @@ export default class SceneEditor {
     this.syncSurfaceMaterials();
     this.performance.update(this.ctx.camera, delta);
     if (this.vehicleDriving) this.vehicleDriving.beforeStep();
-    if (!this.simulationPaused) { this.behaviors.execute(delta, time); this.simulation.execute(delta, time); }
+    if (!this.simulationPaused) {
+      // Use the public viewer's frame budget for a held driving input. After
+      // a slow paint, a short batch of collision steps keeps the cab responsive.
+      const simulationDelta=this.ctx.drivingVehicle?Math.min(delta,.1):delta;
+      this.behaviors.execute(simulationDelta, time); this.simulation.execute(simulationDelta, time);
+    }
     if (this.vehicleDriving) this.vehicleDriving.follow();
     if (this.document.syncCADAttachments) this.document.syncCADAttachments();
     this.industrialAudio.sync(this.roomId, delta, this.simulationPaused);

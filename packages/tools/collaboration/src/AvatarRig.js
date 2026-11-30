@@ -94,13 +94,16 @@ export function createAvatarRig(config={}){
   if(!vr&&!body&&!cab)for(const s of ['left','right']){const prefix=s==='left'?'L ':'R ',cycle=phase+(s==='left'?0:Math.PI),swing=Math.sin(cycle)*.36*stride,knee=Math.max(0,-Math.sin(cycle))*.6*stride+(state.seated?1.35:0),thigh=swing+(state.seated?1.25:0);for(const [name,angle]of [['Thigh',thigh],['Calf',thigh-knee],['Foot',0]]){const b=bone(prefix+name);if(b)setWorld(b,null,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle).premultiply(bodyRotation).multiply(rig.rest.get(b).quaternion));}}
   for(const s of ['left','right']){
    const prefix=s==='left'?'L ':'R ',sign=s==='left'?-1:1,upper=bone(prefix+'UpperArm'),lower=bone(prefix+'Forearm'),wrist=bone(prefix+'Hand'),goal=state.hands&&state.hands[s];
-   const shoulder=joint(s+'-arm-upper')||posedRest(upper);let elbow=joint(s+'-arm-lower'),hand=goal?relative(goal.position):cab?relative(vector(cab[s+'Grip'])):joint(s+'-hand-wrist');
+   const shoulder=joint(s+'-arm-upper')||posedRest(upper);let elbow=joint(s+'-arm-lower'),hand=goal?relative(goal.position):cab&&!vr?relative(vector(cab[s+'Grip'])):joint(s+'-hand-wrist');
    const a=rig.rest.get(upper).position.distanceTo(rig.rest.get(lower).position)*rig.renderScale,b=rig.rest.get(lower).position.distanceTo(rig.rest.get(wrist).position)*rig.renderScale;
    if(!hand)hand=shoulder.clone().add(new THREE.Vector3(sign*(.035+.005*Math.sin(time*1.6)), -(a+b)*.93, -.025+Math.sin(phase+(s==='left'?Math.PI:0))*.18*stride+.008*Math.sin(time*1.6)).applyQuaternion(bodyRotation));
    const d=hand.clone().sub(shoulder),distance=d.length(),reachable=distance<1.25*(a+b);
    if(!elbow){const unit=d.clone().normalize(),bend=new THREE.Vector3(sign*.75,-.3,.65).applyQuaternion(bodyRotation);bend.addScaledVector(unit,-bend.dot(unit)).normalize();const c=Math.max(.03,Math.min(a+b-.001,distance)),along=(a*a-b*b+c*c)/(2*c);elbow=shoulder.clone().addScaledVector(unit,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));}
-   show(s+'Arm',(!!cab||mode!=='tracked')&&reachable&&(!vr||!!goal||!!body||!!cab));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
-   const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&(!!cab||!vr&&mode!=='tracked'));
+   show(s+'Arm',(!!cab||mode!=='tracked')&&reachable&&(!vr||!!goal||!!body));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
+   // The native XR mesh determines the visible wrist position. Joining the
+   // sleeve here avoids a gap even when the device is close to full extension.
+   if(goal)setWorld(wrist,hand,null);
+   const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&!vr&&(!!cab||mode!=='tracked'));
    let remote=rig.remoteHands[s];
    if(goal&&goal.joints&&!state.firstPerson){
     if(!remote){remote=rig.remoteHands[s]=new XRHandMesh(s);remote.material.color.set(rig.skinTone||choice.skin).convertSRGBToLinear();remote.networkMatrices=new Map(HAND_JOINTS.map(name=>[name,new THREE.Matrix4()]));root.add(remote.root);}
@@ -108,7 +111,7 @@ export function createAvatarRig(config={}){
    }else{if(remote)remote.root.visible=false;handNode.visible=!!goal;}
    // Legacy peers have a wrist target, but no invented finger gestures.
    if(goal&&!goal.joints&&!state.firstPerson){show(s+'Hand',true);setWorld(wrist,hand,bodyRotation.clone().multiply(rig.rest.get(wrist).quaternion));}
-   if(cab&&!goal)setWorld(wrist,hand,new THREE.Quaternion().setFromAxisAngle(UP,sign*.55).premultiply(bodyRotation).multiply(rig.rest.get(wrist).quaternion));
+   if(cab&&!vr&&!goal)setWorld(wrist,hand,new THREE.Quaternion().setFromAxisAngle(UP,sign*.55).premultiply(bodyRotation).multiply(rig.rest.get(wrist).quaternion));
   }
   root.updateWorldMatrix(true,true);head.position.copy(rig.eyeInHead).applyMatrix4(h.matrixWorld);root.worldToLocal(head.position);root.updateWorldMatrix(true,true);
  };

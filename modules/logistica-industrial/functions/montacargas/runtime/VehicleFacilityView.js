@@ -50,5 +50,5 @@ export default class VehicleFacilityView {
   }
   for(const [source,mesh]of this.inspectionRows){source.updateWorldMatrix(true,false);mesh.matrix.copy(source.matrixWorld);mesh.matrixWorldNeedsUpdate=true;mesh.visible=!!source.parent;if(source.isInstancedMesh)mesh.count=source.count;}return this.inspectionScene;
  }
- dispose(){for(const row of this.rows.values())this.scene.remove(row.mesh);this.rows.clear();for(const mesh of this.inspectionRows.values())this.inspectionScene.remove(mesh);this.inspectionRows.clear();for(const material of this.materials.values())material.dispose();this.materials.clear();}
+ dispose(){for(const row of this.rows.values())this.scene.remove(row.mesh);this.rows.clear();for(const mesh of this.inspectionRows.values())this.inspectionScene.remove(mesh);this.inspectionRows.clear();for(const material of this.materials.values())material.dispose();this.materials.clear();this.scanned=this.inspectionScanned=-Infinity;}
 }

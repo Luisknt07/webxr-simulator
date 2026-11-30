@@ -115,7 +115,7 @@ export default class SimulationRuntime {
     this.nativeRenderBanks = typeof RuntimeNativeRenderBanks === 'function' ? new RuntimeNativeRenderBanks() : null;
   }
 
-  start(roomId) {
+  start(roomId, {initialStock} = {}) {
     this.stop();
     this.productFeedback = new ProductFeedback(this.ctx);
     this.roomId = roomId;
@@ -212,6 +212,7 @@ export default class SimulationRuntime {
       const candidate = this.findProductBelt(product, 0.05);
       if (candidate) this.captureProduct(product, candidate);
     });
+    if (initialStock && this.palletQueueRuntime.seedAuthoredStock) this.palletQueueRuntime.seedAuthoredStock(initialStock === 'strict');
     this.installProductInput();
     this.sourceRuntime.start();
     if (this.vehicleTraining) this.vehicleTraining.prepare();
@@ -1666,7 +1667,6 @@ export default class SimulationRuntime {
           if (group.memberIds.some(id => this.records.get(id).components.conveyor.actualSpeed !== 0)) group.runSeconds += step;
         });
         this.records.forEach(record => this.detect(record, step));
-        this.refreshVariables();
         this.automate();
         this.observeProduction(step); this.productionAnalytics.sample(this.time);
         remaining -= step;
@@ -1691,7 +1691,7 @@ export default class SimulationRuntime {
         editing: !this.running || !!(this.ctx.editor && this.ctx.editor.active),
         version: this.ctx.editor && this.ctx.editor.changeVersion || 0,
         staticObjects,
-        readOnly:!!this.nativeManufacturedBatching,
+        readOnly:!!this.nativeManufacturedBatching || this.ctx.editor?.canEditDocument?.() === false,
         texturedTintObjects
       });
     } catch (error) {
@@ -1723,9 +1723,9 @@ export default class SimulationRuntime {
     });
   }
 
-  invalidateCollision(object) {
+  invalidateCollision(object, options) {
     const world = this.ctx.collisionWorld;
-    if (world && world.invalidate) world.invalidate(object);
+    if (world && world.invalidate) world.invalidate(object, options);
   }
 
   move(record, delta) {
@@ -2276,41 +2276,43 @@ export default class SimulationRuntime {
   }
 
   refreshVariables() {
-    this.records.forEach(record => {
-      const variables = {};
-      const motion = record.components.motion;
-      if (motion) Object.assign(variables, {enabled: motion.enabled, speed: motion.speed, position: motion.position});
-      const belt = record.components.conveyor;
-      if (belt) {
-        this.updateSupplyState(belt);
-        ['enabled', 'powered', 'paused', 'autoSpawn', 'externalSupply', 'internalSupplyActive', 'supplyMode', 'running', 'speed', 'actualSpeed', 'emergency', 'inFlight', 'entryCount', 'exitCount', 'runSeconds', 'pendingInsert', 'palletCount', 'palletCapacity', 'palletFull', 'transferBlocked', 'routedMain', 'routedBranch', 'routingUnmatched',
-          'actuatorPosition', 'actuatorAngle', 'elevatorPosition', 'mechanismPhase', 'operatorAvailable', 'zonesOccupied', 'entryUnits', 'exitUnits'].forEach(key => { variables[key] = belt[key]; });
-        if (belt.actuatorStroke !== undefined) variables.actuatorStroke = belt.actuatorStroke;
-        const mechanism = belt.config.mechanism, ready = belt.mechanismPhase === 'ready';
-        const turnLimit = mechanism === 'merge' ? (belt.config.mergeAngle || 45) * Math.PI / 180 : Math.PI / 2;
-        Object.assign(variables, {mechanismReady: ready, mechanismBusy: !ready,
-          atLowerLevel: mechanism === 'elevator' && Math.abs(belt.elevatorPosition) < 1e-5,
-          atUpperLevel: mechanism === 'elevator' && Math.abs(belt.elevatorPosition - belt.config.rise) < 1e-5,
-          actuatorRetracted: belt.actuatorPosition < 1e-5 && Math.abs(belt.actuatorAngle) < 1e-5,
-          actuatorExtended: belt.actuatorPosition >= 1 - 1e-5 || ['turntable', 'merge'].includes(mechanism) && Math.abs(belt.actuatorAngle) >= turnLimit - 1e-5});
-        if (belt.zoneOccupied) belt.zoneOccupied.forEach((occupied, index) => { variables['zone' + (index + 1) + 'Occupied'] = occupied; });
-        if (belt.zoneSpeeds) belt.zoneSpeeds.forEach((speed, index) => { variables['zone' + (index + 1) + 'Speed'] = speed; });
-      }
-      const sensor = record.components.sensor;
-      if (record.components.source) Object.assign(variables, this.sourceRuntime.variables(record));
-      if (record.components.processor) Object.assign(variables, this.processorRuntime.variables(record));
-      if (record.components.palletQueue) Object.assign(variables, this.palletQueueRuntime.variables(record));
-      if (record.components.robot && this.robotRuntime) Object.assign(variables, this.robotRuntime.variables(record));
-      if (record.components.vehicle && this.vehicleRuntime) Object.assign(variables, this.vehicleRuntime.variables(record));
-      const inventory = record.components.source || record.components.palletQueue;
-      if (inventory) Object.assign(variables, {powered: inventory.powered !== false, emergency: !!inventory.emergency});
-      if (sensor) Object.assign(variables, {enabled: sensor.enabled, active: sensor.active, occupied: sensor.occupied, count: sensor.count});
-      if(sensor&&sensor.catalogueReadout)Object.assign(variables,{measurementKnown:sensor.catalogueReadout.known,measurementValue:sensor.catalogueReadout.value,measurementUnit:sensor.catalogueReadout.unit,measurementSource:sensor.catalogueReadout.source});
-      const product = this.products.get(record.object);
-      if (product) Object.assign(variables, {held: !!product.heldBy, onConveyor: !!(product.item && product.item.beltId), onPallet: !!(product.item && product.item.palletOwnerId)});
-      if (record.components.automation) variables.enabled = record.components.automation.enabled;
-      record.variables = variables;
-    });
+    this.records.forEach(record => { record.variables = this.readVariables(record); });
+  }
+
+  readVariables(record) {
+    const variables = {};
+    const motion = record.components.motion;
+    if (motion) Object.assign(variables, {enabled: motion.enabled, speed: motion.speed, position: motion.position});
+    const belt = record.components.conveyor;
+    if (belt) {
+      this.updateSupplyState(belt);
+      ['enabled', 'powered', 'paused', 'autoSpawn', 'externalSupply', 'internalSupplyActive', 'supplyMode', 'running', 'speed', 'actualSpeed', 'emergency', 'inFlight', 'entryCount', 'exitCount', 'runSeconds', 'pendingInsert', 'palletCount', 'palletCapacity', 'palletFull', 'transferBlocked', 'routedMain', 'routedBranch', 'routingUnmatched',
+        'actuatorPosition', 'actuatorAngle', 'elevatorPosition', 'mechanismPhase', 'operatorAvailable', 'zonesOccupied', 'entryUnits', 'exitUnits'].forEach(key => { variables[key] = belt[key]; });
+      if (belt.actuatorStroke !== undefined) variables.actuatorStroke = belt.actuatorStroke;
+      const mechanism = belt.config.mechanism, ready = belt.mechanismPhase === 'ready';
+      const turnLimit = mechanism === 'merge' ? (belt.config.mergeAngle || 45) * Math.PI / 180 : Math.PI / 2;
+      Object.assign(variables, {mechanismReady: ready, mechanismBusy: !ready,
+        atLowerLevel: mechanism === 'elevator' && Math.abs(belt.elevatorPosition) < 1e-5,
+        atUpperLevel: mechanism === 'elevator' && Math.abs(belt.elevatorPosition - belt.config.rise) < 1e-5,
+        actuatorRetracted: belt.actuatorPosition < 1e-5 && Math.abs(belt.actuatorAngle) < 1e-5,
+        actuatorExtended: belt.actuatorPosition >= 1 - 1e-5 || ['turntable', 'merge'].includes(mechanism) && Math.abs(belt.actuatorAngle) >= turnLimit - 1e-5});
+      if (belt.zoneOccupied) belt.zoneOccupied.forEach((occupied, index) => { variables['zone' + (index + 1) + 'Occupied'] = occupied; });
+      if (belt.zoneSpeeds) belt.zoneSpeeds.forEach((speed, index) => { variables['zone' + (index + 1) + 'Speed'] = speed; });
+    }
+    const sensor = record.components.sensor;
+    if (record.components.source) Object.assign(variables, this.sourceRuntime.variables(record));
+    if (record.components.processor) Object.assign(variables, this.processorRuntime.variables(record));
+    if (record.components.palletQueue) Object.assign(variables, this.palletQueueRuntime.variables(record));
+    if (record.components.robot && this.robotRuntime) Object.assign(variables, this.robotRuntime.variables(record));
+    if (record.components.vehicle && this.vehicleRuntime) Object.assign(variables, this.vehicleRuntime.variables(record));
+    const inventory = record.components.source || record.components.palletQueue;
+    if (inventory) Object.assign(variables, {powered: inventory.powered !== false, emergency: !!inventory.emergency});
+    if (sensor) Object.assign(variables, {enabled: sensor.enabled, active: sensor.active, occupied: sensor.occupied, count: sensor.count});
+    if(sensor&&sensor.catalogueReadout)Object.assign(variables,{measurementKnown:sensor.catalogueReadout.known,measurementValue:sensor.catalogueReadout.value,measurementUnit:sensor.catalogueReadout.unit,measurementSource:sensor.catalogueReadout.source});
+    const product = this.products.get(record.object);
+    if (product) Object.assign(variables, {held: !!product.heldBy, onConveyor: !!(product.item && product.item.beltId), onPallet: !!(product.item && product.item.palletOwnerId)});
+    if (record.components.automation) variables.enabled = record.components.automation.enabled;
+    return variables;
   }
 
   automate() {
@@ -2318,19 +2320,22 @@ export default class SimulationRuntime {
     // recurse within a step, and contradictory PLC controllers never win by
     // their incidental traversal order.
     const writes = [];
+    const snapshot = new Map();
     this.records.forEach(record => {
       const automation = record.components.automation;
-      if (!automation || !automation.enabled || !visible(record.object)) return;
+      if (!automation || !automation.enabled || !automation.rules.length || !visible(record.object)) return;
       automation.rules.forEach((entry, index) => {
         const rule = entry.rule;
         const source = this.records.get(rule.sourceId === 'self' ? record.id : rule.sourceId);
         const targetId = rule.targetId === 'self' ? record.id : rule.targetId;
         const target = this.records.get(targetId);
-        if (!source || !target || !Object.prototype.hasOwnProperty.call(source.variables, rule.variable) || !target.writable.some(field => field.key === rule.targetVariable)) {
+        if (source && !snapshot.has(source)) snapshot.set(source, this.readVariables(source));
+        const variables = snapshot.get(source);
+        if (!variables || !target || !Object.prototype.hasOwnProperty.call(variables, rule.variable) || !target.writable.some(field => field.key === rule.targetVariable)) {
           this.warn(record, 'rule-' + index, 'La regla ' + (index + 1) + ' de ' + record.object.name + ' tiene una referencia o variable no disponible.');
           entry.previous = false; return;
         }
-        const condition = compare(source.variables[rule.variable], rule.operator, rule.value);
+        const condition = compare(variables[rule.variable], rule.operator, rule.value);
         const fire = rule.edge === 'level' ? condition : rule.edge === 'rising' ? condition && !entry.previous : !condition && entry.previous;
         entry.previous = condition;
         if (fire) writes.push({record, index, targetId, key: rule.targetVariable, value: rule.set});

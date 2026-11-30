@@ -19,7 +19,11 @@ export function validPresence(pose){
  if(pose.body!==undefined&&pose.body!==null){const body=pose.body;if(body.source!=='device-body'||!Array.isArray(body.joints)||body.joints.length!==BODY_JOINTS.length||!body.joints.every(row=>row===null||validRow(row,8)&&[0,1,2].includes(row[7])&&near(row,pose.position,3.5)))return false;}
  return true;
 }
-function worldPose(object){object.updateWorldMatrix(true,false);return{position:object.getWorldPosition(position).toArray().map(round),quaternion:object.getWorldQuaternion(quaternion).toArray().map(round)};}
+function worldPose(object, exact = false) {
+  object.updateWorldMatrix(true,false);
+  const point=object.getWorldPosition(position).toArray(), orientation=object.getWorldQuaternion(quaternion).toArray();
+  return {position:exact?point:point.map(round),quaternion:exact?orientation:orientation.map(round)};
+}
 function visible(object){for(let n=object;n;n=n.parent)if(!n.visible)return false;return true;}
 function rowFromMatrix(value){value.decompose(position,quaternion,scale);return position.toArray().concat(quaternion.normalize().toArray()).map(round);}
 
@@ -38,7 +42,7 @@ export function captureXRBody(ctx,frame){
 /** Captures the exact same skinned hand joints used locally, including fingers.
  * Hand tracking does not require gripSpace. Controller fingers are labelled as
  * animated, not measured. No avatar IK feeds back into device input. */
-export function capturePresence(ctx){
+export function capturePresence(ctx,{wristOnly=false}={}){
  const xr=ctx.renderer&&ctx.renderer.xr,camera=xr&&xr.isPresenting?xr.getCamera(ctx.camera):ctx.camera;if(!camera)return null;
  // r112's ArrayCamera has an authoritative XR matrixWorld. Rebuilding it from
  // local position/quaternion can overwrite the current headset measurement.
@@ -48,10 +52,16 @@ export function capturePresence(ctx){
  if(operator){result.position=operator.position;result.cab=operator.cab;if(!ctx.vrMode&&ctx.operatorVehicle.chase)result.quaternion=operator.quaternion;}
  if(ctx.vrMode)for(const data of ctx.raycontrol&&ctx.raycontrol.controllers||[]){
   const side=data.inputSource&&data.inputSource.handedness;if(!['left','right'].includes(side))continue;
-  const skin=data.grip&&data.grip.xrInputVisual&&data.grip.xrInputVisual.skin;
-  if(skin&&visible(skin.root)&&HAND_JOINTS.every(name=>skin.bones.has(name))){
-   skin.root.updateWorldMatrix(true,true);const wrist=skin.bones.get('wrist'),hand=worldPose(wrist);hand.source=skin.mode==='tracked'?'tracked':'controller';hand.joints=HAND_JOINTS.map(name=>{const b=skin.bones.get(name);return rowFromMatrix(b.matrixWorld);});result[side]=hand;
-  }else if(!skin&&data.grip&&visible(data.grip))result[side]=worldPose(data.grip);
+  const skin=data.grip?.xrInputVisual?.skin,wrist=skin?.bones.get('wrist');
+  if(wrist&&visible(skin.root)){
+   const hand=worldPose(wrist,wristOnly);
+   if(!wristOnly&&HAND_JOINTS.every(name=>skin.bones.has(name))){
+    skin.root.updateWorldMatrix(true,true);
+    hand.source=skin.mode==='tracked'?'tracked':'controller';
+    hand.joints=HAND_JOINTS.map(name=>rowFromMatrix(skin.bones.get(name).matrixWorld));
+   }
+   result[side]=hand;
+  }else if(!skin&&!data.inputSource.hand&&data.grip&&visible(data.grip))result[side]=worldPose(data.grip,wristOnly);
  }
  if(ctx.vrMode&&ctx.xrBodyPacket&&!result.cab)result.body=ctx.xrBodyPacket;return result;
 }

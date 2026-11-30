@@ -287,7 +287,7 @@ export default class CollisionWorld {
 
   endFrame() { this.frameActive = false; }
 
-  invalidate(object) {
+  invalidate(object, {worldMatricesCurrent = false} = {}) {
     if (!object || !this.frameActive || this.dirty) { this.dirty = true; return; }
     // Simulation knows which actor changed. Update only that actor, including
     // newly spawned packages and detached helpers, instead of traversing a
@@ -299,7 +299,7 @@ export default class CollisionWorld {
       if (entry) this._removeEntry(entry);
     });
     if (within(object, this.root)) {
-      object.updateWorldMatrix(true, true);
+      if (!worldMatricesCurrent) object.updateWorldMatrix(true, true);
       object.traverse(node => this._addEntry(node));
     }
     this.snapshotVersion++;
