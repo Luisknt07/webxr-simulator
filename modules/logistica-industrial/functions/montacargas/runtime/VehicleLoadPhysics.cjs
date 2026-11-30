@@ -1,4 +1,5 @@
 'use strict';
+const massProperties=require('../../../../../packages/physics/shared/product-mass.cjs');
 // Bounded contact model for manually driven trucks. SI units; the configured
 // capacity remains the hydraulic limit. Custody is committed by VehicleRuntime.
 function create(T,api){
@@ -6,15 +7,31 @@ function create(T,api){
  const model={};
  model.enabled=record=>{const v=record.components.vehicle;return v.config.naturalHandling!==false&&!!api.rig(record).forks&&!['cart','tow'].includes(v.config.family)&&(v.driving||rt.ctx.drivingVehicle===record.id);};
  model.factor=record=>{const v=record.components.vehicle,m=v.entry&&rt.productMetadata(v.entry.product);return m?1/(1+.7*m.mass/Math.max(1,api.capacity(v,m))):1;};
- model.impact=(record,movement,speed,dt)=>{
-  if(!model.enabled(record)||movement.lengthSq()<1e-10||speed<.01)return;const v=record.components.vehicle,parts=api.mechanismBoxes(record),body=api.bodyBox(record),direction=movement.clone().normalize(),motor=(900+v.config.payloadKg*1.5)*v.config.acceleration;
+ model.inertiaFactor=record=>{const v=record.components.vehicle,m=v.entry?rt.productMetadata(v.entry.product).mass:0,self=v.config.vehicleMassKg||3200;return self/(self+m);};
+ model.turnFactor=record=>{
+  const v=record.components.vehicle;if(!v.entry)return 1;const p=v.entry.product,m=rt.productMetadata(p).mass,self=v.config.vehicleMassKg||3200;
+  const center=massProperties.center(T,rt,p).applyMatrix4(p.object.matrixWorld),height=(self*.55+m*Math.max(.1,center.y-v.originWorld.y))/(self+m);
+  return Math.min(1,.65/Math.max(.1,height));
+ };
+ model.impact=(record,movement,speed,dt,input={})=>{
+  if(!model.enabled(record)||movement.lengthSq()<1e-10||speed<.001)return false;const v=record.components.vehicle,parts=api.mechanismBoxes(record),body=api.bodyBox(record),direction=movement.clone().setY(0).normalize(),self=v.config.vehicleMassKg||3200;
   for(const p of rt.products.values()){
-   if(p.vehicleOwnerId||p.robotOwnerId||p.heldBy||p.packedInto||p.item&&(p.item.beltId||p.item.palletOwnerId)||!api.compatible(p))continue;
+   if(p.vehicleOwnerId||p.robotOwnerId||p.heldBy||p.packedInto||p.robotReservedBy||p.vehicleReservedBy||p.item&&p.item.beltId||!api.compatible(p)||rt.manualProducts.settings(p).mode==='fixed')continue;
    const box=p.bounds.clone().applyMatrix4(p.object.matrixWorld),center=box.getCenter(V());if(Math.abs(box.min.y-v.originWorld.y)>.08||center.sub(body.getCenter(V())).dot(direction)<=0)continue;
-   if(!box.clone().expandByScalar(.012).intersectsBox(body)&&!parts.forks.some(fork=>box.clone().expandByScalar(.012).intersectsBox(fork)))continue;
-   const mass=rt.productMetadata(p).mass,force=motor-.35*mass*9.81;if(force<=0)return;
-   const impulse=Math.min(.45,speed*.7+.03,force*dt/mass);p.directVelocity=direction.clone().multiplyScalar(impulse);p.directAngular=V();rt.manualProducts.sleeping.delete(p);rt.manualProducts.fall(p);p.freeMotion.forkIgnore={object:api.rig(record).forks,until:rt.time+.15};api.warn(record,'Contacto con un pallet: se desplaza según su masa y el rozamiento del suelo. Detente y alinea los huecos.');return;
+   // Only wood/cargo contact transmits force. Empty entry space is not solid.
+   if(![body,...parts.forks].some(part=>{const probe=part.clone().expandByScalar(.008);return box.intersectsBox(probe)&&api.productIntersectsBox(p,p.object.matrixWorld,probe);}))continue;
+   const owner=rt.records.get(p.item&&p.item.palletOwnerId||p.sourceEntry&&p.sourceEntry.ownerId);
+   if(owner&&(!owner.components.palletQueue||owner.components.palletQueue.rack||!rt.palletQueueRuntime.canPickup(p)))continue;
+   const mass=rt.productMetadata(p).mass,settings=rt.manualProducts.settings(p),friction=settings.friction,motor=self*Math.abs(v.longitudinalAcceleration||0)*Math.abs(input.throttle||0),velocity=p.freeMotion&&p.freeMotion.velocity||V(),closing=Math.max(0,speed-velocity.dot(direction));
+   // Inelastic impact uses reduced mass; sustained thrust must also overcome
+   // floor friction. There is no fixed velocity kick at every blocked frame.
+   const impulse=Math.max(0,self*mass/(self+mass)*closing+(motor-friction*mass*9.81)*dt);
+   if(impulse/mass<.002)return false;
+   if(owner){rt.palletQueueRuntime.picked(p);if(p.item.palletOwnerId)return false;api.clearLock(p);}
+   p.directVelocity=velocity.clone().addScaledVector(direction,impulse/mass).clampLength(0,3);p.directAngular=p.freeMotion&&p.freeMotion.angular?p.freeMotion.angular.clone():V();rt.manualProducts.fall(p);rt.invalidateCollision(p.object);
+   api.warn(record,'Contacto con un pallet: se desplaza según su masa y el rozamiento del suelo. Detente y alinea los huecos.');return true;
   }
+  return false;
  };
  model.before=(record,input,dt)=>{
   if(!model.enabled(record)||!api.operational(record.components.vehicle))return;
@@ -42,20 +59,32 @@ function create(T,api){
  };
  model.after=(record,input,dt)=>{
   if(!model.enabled(record))return;const v=record.components.vehicle;if(!v.entry){v.loadDynamics=null;v.loadContact=null;return;}
-  const p=v.entry.product,tool=api.rig(record).forks;tool.updateWorldMatrix(true,false);const point=tool.getWorldPosition(V()),q=tool.getWorldQuaternion(Q()),metadata=rt.productMetadata(p);
-  let s=v.loadDynamics;if(!s||s.id!==v.entry.id){s=v.loadDynamics={id:v.entry.id,last:point.clone(),velocity:V(),vx:0,vz:0,unsafe:0,slip:0};}
-  const velocity=point.clone().sub(s.last).divideScalar(dt),teleported=velocity.length()>8,acceleration=velocity.clone().sub(s.velocity).divideScalar(dt);s.last.copy(point);
+  if(!(dt>0))return;
+  const p=v.entry.product,tool=api.rig(record).forks;tool.updateWorldMatrix(true,false);const q=tool.getWorldQuaternion(Q()),metadata=rt.productMetadata(p),localCenter=massProperties.center(T,rt,p),center=localCenter.clone().applyMatrix4(v.loadMatrix);
+  let s=v.loadDynamics;const fresh=!s||s.id!==v.entry.id;if(fresh)s=v.loadDynamics={id:v.entry.id,last:V(),velocity:V(),vx:0,vz:0,unsafe:0,slip:0};
+  // Sample the supported centre, including angular acceleration, but subtract
+  // its own relative slip so sliding cannot feed back as fictitious inertia.
+  const anchor=center.clone();anchor.z-=s.slip;const point=anchor.applyMatrix4(tool.matrixWorld);
+  const velocity=fresh?new T.Vector3(0,0,v.actualSpeed).applyQuaternion(record.object.getWorldQuaternion(Q())):point.clone().sub(s.last).divideScalar(dt),teleported=!fresh&&point.distanceTo(s.last)>.5,acceleration=fresh?V():velocity.clone().sub(s.velocity).divideScalar(dt);s.last.copy(point);
   if(teleported){s.velocity.set(0,0,0);s.vx=s.vz=0;return;}
-  const inverse=q.clone().inverse(),gravity=new T.Vector3(0,-9.81,0).applyQuaternion(inverse),inertia=acceleration.applyQuaternion(inverse).multiplyScalar(-1),force=gravity.clone().add(inertia),normal=Math.max(1,-force.y),muStatic=.28,muKinetic=.22;
+  const inverse=q.clone().inverse(),gravity=new T.Vector3(0,-9.81,0).applyQuaternion(inverse),inertia=acceleration.applyQuaternion(inverse).multiplyScalar(-1),force=gravity.clone().add(inertia),normal=Math.max(.1,-force.y),settings=rt.manualProducts.settings(p),muStatic=clamp(settings.friction*.7,0,1.2),muKinetic=muStatic*.78;
   // Open longitudinal pockets allow sliding. Transverse runners initially
   // resist side translation; their two-tine support polygon governs tipping.
-  let az=force.z;if(Math.abs(s.vz)<.003&&Math.abs(az)<=muStatic*normal)s.vz=0;else{az-=muKinetic*normal*Math.sign(Math.abs(s.vz)>.003?s.vz:az);const prior=s.vz;s.vz=clamp(s.vz+az*dt,-2.5,2.5);if(prior&&Math.sign(prior)!==Math.sign(s.vz)&&Math.abs(force.z)<muStatic*normal)s.vz=0;}
-  const slide=s.vz*dt,previous=v.loadMatrix.clone();v.loadMatrix.elements[14]+=slide;s.slip+=slide;
-  if(Math.abs(slide)>.000001&&!api.carry(record,true)){v.loadMatrix.copy(previous);api.carry(record,false);s.vz=0;}
-  const box=p.bounds.clone().applyMatrix4(v.loadMatrix),center=box.getCenter(V()),pockets=api.productPockets(p),height=Math.max(.04,center.y-(pockets?pockets.maxY:box.min.y)),zmpX=center.x+height*force.x/normal,zmpZ=center.z+height*force.z/normal;
+  const beforeBox=p.bounds.clone().applyMatrix4(v.loadMatrix);let slide=0;const steps=Math.max(1,Math.ceil(dt/(1/120))),step=dt/steps;
+  for(let i=0;i<steps;i++){
+   const prior=s.vz;if(Math.abs(prior)<.003&&Math.abs(force.z)<=muStatic*normal)s.vz=0;else{const az=force.z-muKinetic*normal*Math.sign(Math.abs(prior)>.003?prior:force.z);s.vz=clamp(prior+az*step,-2.5,2.5);if(prior&&Math.sign(prior)!==Math.sign(s.vz)&&Math.abs(force.z)<=muStatic*normal)s.vz=0;}
+   slide+=(prior+s.vz)*.5*step;
+  }
+  // The heel/backrest is a physical stop for rearward motion.
+  if(slide<0&&beforeBox.min.z+slide<.008){slide=Math.min(0,.008-beforeBox.min.z);s.vz=0;}
+  const previous=v.loadMatrix.clone();v.loadMatrix.elements[14]+=slide;
+  if(Math.abs(slide)>.000001&&!api.carry(record,true)){v.loadMatrix.copy(previous);api.carry(record,false);s.vz=0;slide=0;}s.slip+=slide;
+  const box=p.bounds.clone().applyMatrix4(v.loadMatrix);center.copy(localCenter).applyMatrix4(v.loadMatrix);
+  const pockets=api.productPockets(p),base=(p.manualBaseBounds||p.bounds).clone();if(pockets)base.max.y=pockets.maxY;
+  const supportY=base.applyMatrix4(v.loadMatrix).max.y,height=Math.max(.04,center.y-supportY),zmpX=center.x+height*force.x/normal,zmpZ=center.z+height*force.z/normal;
   const left=v.config.forkSpread/2+v.config.forkWidth/2,back=Math.max(.02,box.min.z),front=Math.min(v.config.forkLength,box.max.z),margin=Math.min(left-Math.abs(zmpX),zmpZ-back,front-zmpZ),ratio=metadata.mass/Math.max(1,api.capacity(v,metadata));
   s.unsafe=margin<-.012?s.unsafe+dt:Math.max(0,s.unsafe-dt*2);s.velocity.copy(velocity);v.loadCenter=center.z;
-  v.loadContact={massKg:metadata.mass,normalN:metadata.mass*normal,capacityKg:api.capacity(v,metadata),slipM:s.slip,speedMps:s.vz,marginM:margin,stability:margin<0?'unstable':Math.abs(s.vz)>.025?'sliding':ratio>.9?'near-capacity':'supported',hydraulicFactor:model.factor(record)};
+  v.loadContact={massKg:metadata.mass,normalN:metadata.mass*normal,capacityKg:api.capacity(v,metadata),slipM:s.slip,speedMps:s.vz,marginM:margin,centerM:center.toArray(),friction:muStatic,stability:margin<0?'unstable':Math.abs(s.vz)>.025?'sliding':ratio>.9?'near-capacity':'supported',hydraulicFactor:model.factor(record),inertiaFactor:model.inertiaFactor(record),turnFactor:model.turnFactor(record)};
   if(s.unsafe>.10||center.z>v.config.forkLength+.015||center.z<-.02){model.lose(record,s,force,'Carga perdida: el centro de presión salió del apoyo de las horquillas. Frena, baja y asegura la zona.');return;}
   if(Math.abs(s.vz)>.04)api.warn(record,'La carga se desliza: reduce la velocidad, baja y corrige la inclinación del mástil.');
   else if(margin<.035)api.warn(record,'Apoyo reducido: centra e introduce más las horquillas antes de transportar.');

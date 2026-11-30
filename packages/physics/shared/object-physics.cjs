@@ -3,6 +3,7 @@
 // Serializable, renderer-independent settings. Imported meshes use the same
 // component and actor identity as native products; no model replacement occurs.
 const PRESETS = {
+ wood: {label:'Pallet de madera',shape:'box',friction:.45,restitution:.025,linearDamping:.04,angularDamping:.12,rollingResistance:.035,centerOfMassY:0},
  cardboard: {label:'Caja de cartón',shape:'box',friction:.65,restitution:.04,linearDamping:.06,angularDamping:.12,rollingResistance:.035,centerOfMassY:0},
  plastic: {label:'Plástico rígido',shape:'box',friction:.48,restitution:.12,linearDamping:.035,angularDamping:.06,rollingResistance:.018,centerOfMassY:0},
  bottle: {label:'Botella plástica / llena',shape:'bottle',friction:.42,restitution:.08,linearDamping:.025,angularDamping:.025,rollingResistance:.008,centerOfMassY:-.10},
@@ -14,9 +15,9 @@ const PRESETS = {
 const DEFAULTS={physicsProfile:'auto',physicsMode:'dynamic',physicsShape:'auto',physicsAxis:'auto',physicsStartAwake:false,grabbable:true,
  physicsFriction:.45,physicsRestitution:.1,physicsLinearDamping:.03,physicsAngularDamping:.05,physicsRollingResistance:.01,physicsCenterOfMassY:0,physicsThrowGain:1};
 const PARAMETERS={physicsFriction:['friction',0,2,.01],physicsRestitution:['restitution',0,.9,.01],physicsLinearDamping:['linearDamping',0,.95,.01],physicsAngularDamping:['angularDamping',0,.95,.01],physicsRollingResistance:['rollingResistance',0,.25,.001],physicsCenterOfMassY:['centerOfMassY',-.4,.4,.01],physicsThrowGain:['throwGain',0,2,.05]};
-function automatic(config={}){const type=config.productType||config.type;return type==='bottle'?'bottle':['drum','cylinder','reel'].includes(type)?'metal':type==='sack'?'soft':['crate','tote','jerrycan'].includes(type)?'plastic':'cardboard';}
+function automatic(config={}){const type=config.productType||config.type;return type==='pallet'?'wood':type==='bottle'?'bottle':['drum','cylinder','reel'].includes(type)?'metal':type==='sack'?'soft':['crate','tote','jerrycan'].includes(type)?'plastic':'cardboard';}
 function resolve(config={},metadata={}){
- const type=config.productType||metadata.productType||metadata.type,requested=config.physicsProfile||'auto',id=PRESETS[requested]?requested:automatic({productType:type}),preset=PRESETS[id];
+ const type=config.productType||metadata.productType||metadata.type,requested=config.physicsProfile||'auto',pallet=type==='pallet'||(config.loadMode||metadata.loadMode)==='pallet',id=PRESETS[requested]?requested:pallet?(config.palletMaterial==='plastic'?'plastic':'wood'):automatic({productType:type}),preset=PRESETS[id];
  const result=Object.assign({version:1,profile:id,mode:config.physicsMode||'dynamic',axis:config.physicsAxis&&config.physicsAxis!=='auto'?config.physicsAxis:type==='reel'?'z':'y',startAwake:config.physicsStartAwake===true,grabbable:config.grabbable!==false,throwGain:config.physicsThrowGain===undefined?1:config.physicsThrowGain},preset);
  if(requested==='custom')for(const key of Object.keys(PARAMETERS)){const value=config[key];if(typeof value==='number'&&Number.isFinite(value))result[PARAMETERS[key][0]]=value;}
  result.shape=config.physicsShape&&config.physicsShape!=='auto'?config.physicsShape:preset.shape;

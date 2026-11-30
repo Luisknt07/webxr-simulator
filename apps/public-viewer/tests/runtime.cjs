@@ -13,7 +13,7 @@ assert.equal(prefabLoader.resolve('../../robots/runtime/RobotPrefabs.js').create
 assert.equal(prefabLoader.resolve('../../montacargas/runtime/VehiclePrefabs.js').createVehicle, prefabLoader.createVehicle);
 assert.throws(() => prefabLoader.resolve('../../other/RobotPrefabs.js?code=arbitrary'), /no compatible/);
 const adapterSource = fs.readFileSync(__layout.map(path.join(ROOT, 'apps/public-viewer/SelectedSceneDocument.js')), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class SelectedSceneDocument', 'return class SelectedSceneDocument');
-const SelectedSceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', adapterSource)(THREE, schema, fixtures.prefabs.createIndustrialPrefab);
+const SelectedSceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', 'bakedPositions', adapterSource)(THREE, schema, fixtures.prefabs.createIndustrialPrefab, require('../../../packages/tools/cad/schema/position-codec.cjs'));
 const sceneFile = ['projects/smarttwin/scenes/vr-robot-dispatch.json', "projects/smarttwin/scenes/vr-robot-dispatch.json"].map(value => __layout.map(path.join(ROOT, value))).find(value => fs.existsSync(value));
 const snapshot = JSON.parse(fs.readFileSync(sceneFile, 'utf8')), saved = JSON.stringify(snapshot), scene = new THREE.Scene();
 const document = new SelectedSceneDocument(snapshot, scene), ctx = {scene};
@@ -23,7 +23,7 @@ const VehicleRuntime = require(__layout.map(path.join(ROOT, "tests/support/load-
 simulation.vehicleRuntime = new VehicleRuntime(simulation);
 simulation.start('hall');
 const seedPublicDemoStock = require(path.join(ROOT, 'projects/smarttwin/PublicDemoStock.cjs'));
-assert.equal(seedPublicDemoStock(THREE, simulation), 4, 'The demo adopts its four physically placed pallets into native rack custody.');
+assert.equal(seedPublicDemoStock(THREE, simulation), 6, 'The demo adopts its four rack pallets and two incoming truck pallets into native custody.');
 const vehicle = [...simulation.records.values()].find(record => record.components.vehicle), robot = [...simulation.records.values()].find(record => record.components.robot), belt = simulation.records.get(vehicle.components.vehicle.config.sourceId);
 const records = [...simulation.records.values()], robots = records.filter(record => record.components.robot), conveyors = records.filter(record => record.components.conveyor);
 const racks = records.filter(record => record.components.palletQueue && record.components.palletQueue.rack);
@@ -43,7 +43,8 @@ for (const record of robots) assert(record.components.robot.config.enabled && re
   'Both robots must be enabled and powered in the published configuration.');
 const architecture = [...document.additions.values()].map(entry => entry.object), walls = architecture.filter(object => /CEDI.*RV pared/.test(object.name)), roof = architecture.filter(object => /CEDI.*RV cubierta industrial cerrada/.test(object.name));
 assert.equal(walls.length, 2, 'The side walls and two opposite goods openings enclose the public cell.');
-assert.equal(architecture.filter(object=>document.getBehaviors(object).some(b=>b.type==='hingeDoor')).length,2);
+assert.equal(architecture.filter(object=>document.getBehaviors(object).some(b=>b.type==='hingeDoor')).length,1,'Personnel use the separate pedestrian exit; the two goods portals are truck docks.');
+assert.equal(records.filter(record=>record.components.palletQueue&&/pallets del camión|despacho al camión/.test(record.object.name)).length,2);
 assert.equal(roof.length, 1, 'The selected public cell must have one enclosed industrial roof.');
 assert.equal(architecture.filter(object => /RV luminaria LED de techo/.test(object.name)).length, 4);
 scene.updateMatrixWorld(true);
@@ -73,20 +74,29 @@ const analytics = monitors.map(entry => {
 assert(analytics.every(value => value && value.observedSeconds > 0 && value.machines.length > 0),
   'The authored dashboard must resolve to measured simulation telemetry.');
 for (const record of robots) assert(analytics.some(value => value.machines.some(machine => machine.id === record.id)), 'The robot appears in measured monitor telemetry.');
-const item = belt.components.conveyor.packages[0], product = item && item.product;
-assert(product); assert.equal(belt.components.conveyor.actualSpeed, 0, 'The real belt must stop for manual fork collection.');
-const metadata = simulation.productMetadata(product), entry = product.sourceEntry;
+const item = belt.components.conveyor.packages[0], produced = item && item.product;
+assert(produced); assert.equal(belt.components.conveyor.actualSpeed, 0, 'The real belt must stop for manual fork collection.');
+const metadata = simulation.productMetadata(produced);
 assert.equal(metadata.units, 4); assert.equal(metadata.mass, 33); assert.equal(metadata.loadMode, 'pallet');
-assert(simulation.vehicleRuntime.productPockets(product));
-const api = simulation.vehicleRuntime, v = vehicle.components.vehicle, direction = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicle.object.quaternion), yaw = Math.atan2(direction.x, direction.z);
-const dock = api.pickupDock(vehicle, {yaw, targetId: belt.id}, product); assert(dock);
+assert(simulation.vehicleRuntime.productPockets(produced));
+// Exercise the revised warehouse's stocked pallet with the published wide
+// tines. Production remains independently verified above and below.
+const product = [...simulation.products.values()].find(p=>p.record?.components.product?.config.sku==='DEMO-STOCK-01'), entry = product.sourceEntry;
+const stock = simulation.records.get(product.item.palletOwnerId).components.palletQueue, stockCount=stock.queue.length;
+const api = simulation.vehicleRuntime, v = vehicle.components.vehicle, direction = new THREE.Vector3(0, 0, -1), yaw = Math.PI;
+const dock = api.pickupDock(vehicle, {yaw}, product); assert(dock);
+// The revised home is in the truck aisle. Start this contact check at the
+// rack's actual approach pose, then insert using normal driving and collisions.
+vehicle.object.position.copy(dock.position).addScaledVector(direction, -2);
+vehicle.object.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dock.yaw);
+scene.updateMatrixWorld(true); simulation.invalidateCollision(vehicle.object); v.driving = true;
 assert(api.applyPose(vehicle, {...v.pose, lift: dock.toolY - v.originWorld.y - v.config.forkBaseHeight}, true));
 api.command(vehicle, 'parkingBrake', false);
 const tick = input => {api.setInput(vehicle, input); scene.updateMatrixWorld(true); simulation.execute(1 / 60);};
 for (let frame = 0; dock.position.clone().sub(vehicle.object.position).dot(direction) > .015 && frame < 60 * 40; frame++) tick({throttle: .08});
 for (let frame = 0; frame < 90; frame++) tick({brake: 1});
-assert(api.getDockingState(vehicle).ready, v.warning); assert(api.pickup(vehicle, product), v.warning);
-assert.equal(v.entry, entry); assert.equal(belt.components.conveyor.packages.length, 0); assert.equal(entry.product.object, product.object);
+assert(api.getDockingState(vehicle).ready, JSON.stringify({warning:v.warning,position:vehicle.object.position.toArray(),state:api.getDockingState(vehicle)})); assert(api.pickup(vehicle, product), v.warning);
+assert.equal(v.entry, entry); assert.equal(stock.queue.length, stockCount-1); assert.equal(entry.product.object, product.object);
 assert.equal(simulation.productMetadata(product).units, 4);
 api.setInput(vehicle, {brake: 1}); advance(120);
 const completed = robots.map(record => ({id: record.id, completed: record.components.robot.completed, fault: record.components.robot.fault}));
@@ -99,10 +109,10 @@ assert(peakProducts <= 40 && simulation.products.size <= 40, 'Finite production 
 assert.equal(JSON.stringify(snapshot), saved, 'Read-only loading and simulation must not mutate the snapshot.');
 simulation.stop(); assert.equal(simulation.products.size, 0);
 simulation.start('hall');
-assert.equal(seedPublicDemoStock(THREE, simulation), 4);
+assert.equal(seedPublicDemoStock(THREE, simulation), 6);
 for (const record of robots) assert.equal(simulation.records.get(record.id).components.robot.completed, 0, 'Restart restores the robot counter.');
 assert(simulation.records.get(racks[0].id).components.palletQueue.queue.length > 0, 'Restart restores the authored rack stock.'); simulation.stop();
 document.dispose(); assert.equal(document.objects.size, 0); assert.equal(document.root.parent, null);
 assert.throws(() => new SelectedSceneDocument({project: {document: {format: 'other'}}}, scene), /compatible/);
 console.log(JSON.stringify({app: 'public-viewer', objects: architecture.length, robots: completed, conveyors: conveyors.length, rackSlots: racks[0].components.palletQueue.rack.layout.cells.length,
-  monitorMachines: analytics.map(value => value.machines.length), finiteSources: finite, peakProducts, walls:4, roof:1, beltStop:true, physicalForkPickup:true, sameEntry:true, units:4, mass:33, restart:true, dispose:true}));
+  monitorMachines: analytics.map(value => value.machines.length), finiteSources: finite, peakProducts, walls:4, roof:1, beltStop:true, physicalForkPickup:true, pickupSource:'rack', sameEntry:true, units:4, mass:33, restart:true, dispose:true}));

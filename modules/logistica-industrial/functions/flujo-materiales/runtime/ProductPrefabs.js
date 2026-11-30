@@ -119,13 +119,20 @@ function pallet(config, height = .144) {
   const root = new THREE.Group(), b = builder(config), plastic = config.palletMaterial === 'plastic';
   const material = b.mat(plastic ? 'Pallet plástico' : 'Pallet madera', plastic ? config.color : '#b29463', 0, plastic ? .68 : .92, plastic ? null : 'wood');
   const w = config.width, d = config.depth, top = height * .74, bottom = height * .22;
+  // Keep the native solid pieces available to the rigid solver after render
+  // batching. A single box here would close the two real fork openings.
+  const contactBoxes = [], solid = (name, size, position) => {
+    b.box(root, name, size, material, position);
+    contactBoxes.push([position.map((v, i) => v - size[i] / 2), position.map((v, i) => v + size[i] / 2)]);
+  };
   for (const z of [-1, 0, 1]) {
-    b.box(root, 'Patín inferior', [w, bottom, d * .16], material, [0, bottom / 2, z * d * .39]);
-    for (const x of [-1, 0, 1]) b.box(root, 'Taco de apoyo / abertura horquillas', [w * .15, top - bottom, d * .16], material, [x * w * .4, (top + bottom) / 2, z * d * .39]);
+    solid('Patín inferior', [w, bottom, d * .16], [0, bottom / 2, z * d * .39]);
+    for (const x of [-1, 0, 1]) solid('Taco de apoyo / abertura horquillas', [w * .15, top - bottom, d * .16], [x * w * .4, (top + bottom) / 2, z * d * .39]);
   }
   const count = plastic ? 9 : 7;
   const boardDepth = d / count * .86;
-  for (let n = 0; n < count; n++) b.box(root, 'Tabla de cubierta / nervio', [w, height - top, boardDepth], material, [0, (height + top) / 2, (n / (count - 1) - .5) * (d - boardDepth)]);
+  for (let n = 0; n < count; n++) solid('Tabla de cubierta / nervio', [w, height - top, boardDepth], [0, (height + top) / 2, (n / (count - 1) - .5) * (d - boardDepth)]);
+  root.userData.palletBaseContactBoxes = contactBoxes;
   // Entries describe the actual clear spaces between the nine support blocks.
   // Their centers are asymmetric to the edge, rather than simply quarter-width.
   const pockets = Object.assign(productEquipment.forkPockets(height), {minY: bottom, maxY: top, centersX: [-w * .2, w * .2], centersZ: [-d * .195, d * .195], widthX: w * .25, widthZ: d * .23, approachAxes: ['x', 'z']});
@@ -218,6 +225,7 @@ function cargo(config, variant, placements, singleSpec) {
   if (loaded || empty || cage) {
     const standardHeight = config.palletMaterial === 'plastic' ? .16 : config.palletType === 'euro-1200x800' ? .144 : .15;
     const baseHeight = empty ? config.height : config.palletHeight || Math.min(standardHeight, config.height * .2), base = pallet(config, baseHeight); root.add(base); root.userData.forkPockets = base.userData.forkPockets;
+    if (!cage) root.userData.palletBaseContactBoxes = base.userData.palletBaseContactBoxes;
     if (loaded) {
       if (placements && singleSpec) placements.forEach(placement => { const object = fit(unit(singleSpec, singleSpec.variant || ({crate: 'crate', bottle: 'bottle'}[singleSpec.type] || 'box-medium')), {width: singleSpec.width, height: singleSpec.height, depth: singleSpec.depth}); object.position.set(placement.x + placement.width / 2 - config.width / 2, baseHeight + placement.y, placement.z + placement.depth / 2 - config.depth / 2); object.rotation.y = placement.rotated ? Math.PI / 2 : 0;object.userData.industrialPalletCargo={type:singleSpec.type||'box',baseHeight}; root.add(object); });
       else {
@@ -227,6 +235,10 @@ function cargo(config, variant, placements, singleSpec) {
           const object = fit(unit(spec, spec.variant), {width: config.width / columns * .96, height: (config.height - baseHeight) / layers, depth: config.depth / rows * .96}); object.position.set((col - (columns - 1) / 2) * config.width / columns, baseHeight + layer * (config.height - baseHeight) / layers, (row - (rows - 1) / 2) * config.depth / rows);object.userData.industrialPalletCargo={type:spec.productType,baseHeight}; root.add(object); }
       }
       root.updateMatrixWorld(true);
+      root.userData.palletCargoContactBoxes = root.children.filter(child => child !== base).map(child => {
+        const bounds = new THREE.Box3().setFromObject(child);
+        return [bounds.min.toArray(), bounds.max.toArray()];
+      });
       root.userData.palletIdentificationAnchors = root.children.filter(child => child !== base).map(child => {
         const bounds = new THREE.Box3().setFromObject(child), size = bounds.getSize(new THREE.Vector3());
         return {centerX: (bounds.min.x + bounds.max.x) / 2, frontZ: bounds.max.z, minY: bounds.min.y, maxY: bounds.max.y, width: size.x};

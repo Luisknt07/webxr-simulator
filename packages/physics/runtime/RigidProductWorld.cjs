@@ -1,12 +1,12 @@
 'use strict';
-const C=require('cannon-es'),profiles=require('../shared/object-physics.cjs');
+const C=require('cannon-es'),profiles=require('../shared/object-physics.cjs'),massProperties=require('../shared/product-mass.cjs');
 const STEP=1/120,MAX_BODIES=128,MAX_STATICS=512;
 // Only the authoritative simulator advances this world. Scene meshes, leases,
 // logical queues and persisted identities continue to belong to the simulator.
 function create(T,runtime,handling){
  const world=new C.World({gravity:new C.Vec3(0,-9.81,0),allowSleep:true});world.broadphase=new C.SAPBroadphase(world);world.solver.iterations=12;world.solver.tolerance=.001;
  world.defaultContactMaterial.friction=.45;world.defaultContactMaterial.restitution=.08;world.defaultContactMaterial.contactEquationStiffness=1e7;world.defaultContactMaterial.contactEquationRelaxation=4;
- const bodies=new Map(),statics=new Map(),material=new C.Material({friction:1,restitution:1}),V=()=>new T.Vector3(),Q=()=>new T.Quaternion(),M=()=>new T.Matrix4();let accumulator=0,scanAt=0,noticeAt=-Infinity;
+ const bodies=new Map(),statics=new Map(),forkKeys=new WeakMap(),material=new C.Material({friction:1,restitution:1}),V=()=>new T.Vector3(),Q=()=>new T.Quaternion(),M=()=>new T.Matrix4();let accumulator=0,scanAt=0,noticeAt=-Infinity;
  const api={world,bodies,statics,stats:{steps:0,substeps:0,active:0,sleeping:0,staticBodies:0,retired:0}};
  const visible=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true;};
  const pose=p=>{p.object.updateWorldMatrix(true,false);const pos=V(),q=Q(),scale=V();p.object.matrixWorld.decompose(pos,q,scale);return{pos,q,scale};};
@@ -15,10 +15,10 @@ function create(T,runtime,handling){
  const copy=(body,p,center)=>{const a=pose(p),position=center.clone().applyMatrix4(p.object.matrixWorld);body.position.copy(cv(position));body.quaternion.copy(cq(a.q));body.aabbNeedsUpdate=true;return a;};
  function shape(body,p,settings){
   const a=pose(p),dimensions=p.bounds.getSize(V()).multiply(a.scale).toArray().map(v=>Math.max(.004,Math.abs(v))),center=p.bounds.getCenter(V()),axis=['x','y','z'].indexOf(settings.axis),height=dimensions[axis],other=dimensions.filter((_,i)=>i!==axis),radius=Math.max(...other)/2;
-  const offset=V();offset[settings.axis]=settings.centerOfMassY*height;const localCenter=center.clone();localCenter[settings.axis]+=settings.centerOfMassY*p.bounds.getSize(V())[settings.axis];
+  const localCenter=massProperties.center(T,runtime,p);localCenter[settings.axis]+=settings.centerOfMassY*p.bounds.getSize(V())[settings.axis];const offset=localCenter.clone().sub(center).multiply(a.scale);
   const orientation=Q().setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3().setComponent(axis,1));
   const add=(s,along=0)=>{const point=V().setComponent(axis,along).sub(offset);body.addShape(s,cv(point),cq(orientation));};
-  const assembly=handling.assemblyLocalBoxes&&handling.assemblyLocalBoxes(p);
+  const assembly=handling.rigidContactBoxes&&handling.rigidContactBoxes(p);
   if(assembly){for(const box of assembly){const size=box.getSize(V()).multiply(a.scale),point=box.getCenter(V()).sub(localCenter).multiply(a.scale);body.addShape(new C.Box(cv(size.multiplyScalar(.5))),cv(point));}}
   else if(p.packing){
    const b=p.bounds,i=p.packing.inner,boxes=[new T.Box3(b.min.clone(),new T.Vector3(b.max.x,i.min.y,b.max.z)),new T.Box3(b.min.clone(),new T.Vector3(i.min.x,b.max.y,b.max.z)),new T.Box3(new T.Vector3(i.max.x,b.min.y,b.min.z),b.max.clone()),new T.Box3(b.min.clone(),new T.Vector3(b.max.x,b.max.y,i.min.z)),new T.Box3(new T.Vector3(b.min.x,b.min.y,i.max.z),b.max.clone())];
@@ -55,6 +55,14 @@ function create(T,runtime,handling){
   for(const query of queries){
    for(const entry of collision.collisionEntries(query,{ignore})){
     if(needed.size>=MAX_STATICS)break;const object=entry.object,geometry=object.geometry;if(!geometry.boundingBox)geometry.computeBoundingBox();if(!geometry.boundingBox||geometry.boundingBox.isEmpty())continue;
+    if(object.userData.vehicleForkBlade){
+     let actor=object;while(actor&&!actor.userData.editorId)actor=actor.parent;const record=actor&&runtime.records.get(actor.userData.editorId),vehicle=record&&record.components.vehicle,api=runtime.vehicleRuntime,tool=vehicle&&api&&api.rig(record).forks;
+     if(tool){
+      let keys=forkKeys.get(tool);if(!keys){keys=[{},{}];forkKeys.set(tool,keys);}const position=V(),rotation=Q(),scale=V();tool.matrixWorld.decompose(position,rotation,scale);const matrix=M().compose(position,rotation,new T.Vector3(1,1,1)),c=vehicle.config;
+      for(let i=0;i<2;i++){const side=i?1:-1,box=new T.Box3(new T.Vector3(side*c.forkSpread/2-c.forkWidth/2,-c.forkThickness,0),new T.Vector3(side*c.forkSpread/2+c.forkWidth/2,0,c.forkLength));box.min.multiply(scale);box.max.multiply(scale);syncStatic(keys[i],box,matrix);needed.add(keys[i]);}
+      continue;
+     }
+    }
     const a=V(),q=Q(),scale=V();object.matrixWorld.decompose(a,q,scale);const local=geometry.boundingBox.clone();local.min.multiply(scale);local.max.multiply(scale);const min=local.min.clone().min(local.max),max=local.max.clone().max(local.min);local.set(min,max);
     const matrix=M().compose(a,q,new T.Vector3(1,1,1));syncStatic(object,local,matrix);needed.add(object);
    }

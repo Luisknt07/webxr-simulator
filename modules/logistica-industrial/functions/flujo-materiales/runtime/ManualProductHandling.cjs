@@ -163,6 +163,18 @@ function create(THREE,runtime){
   if(!p.manualBaseBounds||!p.sourceEntry||!p.sourceEntry.members)return null;const inverse=M().getInverse(world(p.object)),boxes=[p.manualBaseBounds.clone()];
   for(const member of p.sourceEntry.members){const child=member.product||member.archivedProduct;if(child)boxes.push(child.bounds.clone().applyMatrix4(inverse.clone().multiply(world(child.object))));}return boxes;
  };
+ // Native pallet solids survive visual batching, including their open pockets.
+ // Imported products without this description keep their existing shape.
+ helper.rigidContactBoxes=p=>{
+  const inverse=M().getInverse(world(p.object)),boxes=[];let described=false;
+  p.object.traverse(node=>{const base=node.userData.palletBaseContactBoxes;if(!base)return;described=true;const matrix=inverse.clone().multiply(node.matrixWorld);
+   for(const pair of base)boxes.push(new THREE.Box3(V().fromArray(pair[0]),V().fromArray(pair[1])).applyMatrix4(matrix));
+   if(!p.manualBaseBounds)for(const pair of node.userData.palletCargoContactBoxes||[])boxes.push(new THREE.Box3(V().fromArray(pair[0]),V().fromArray(pair[1])).applyMatrix4(matrix));
+  });
+  if(!described)return helper.assemblyLocalBoxes(p);
+  if(p.manualBaseBounds&&p.sourceEntry)for(const member of p.sourceEntry.members||[]){const child=member.product||member.archivedProduct;if(child)boxes.push(child.bounds.clone().applyMatrix4(inverse.clone().multiply(world(child.object))));}
+  return boxes;
+ };
  helper.collision=(record,excluded,options)=>{
   for(const p of runtime.products.values())if(p.manualBaseBounds&&visible(p.object)&&excluded&&excluded.mesh!==p.object){const boxes=helper.assemblyLocalBoxes(p);if(!boxes)continue;options.ignore.push(p.object);const aggregate=p.bounds.clone().applyMatrix4(world(p.object));options.extraBoxes=options.extraBoxes.filter(box=>!box.equals(aggregate));options.extraBoxes.push(...boxes.map(box=>box.applyMatrix4(p.object.matrixWorld)));}
   for(const p of runtime.products.values())if(p.packing&&visible(p.object)&&excluded&&excluded.mesh!==p.object){options.ignore.push(p.object);options.extraBoxes=options.extraBoxes.filter(box=>!box.equals(p.bounds.clone().applyMatrix4(p.object.matrixWorld)));options.extraBoxes.push(...helper.containerBoxes(p));for(const child of p.packing.items.keys())if(!excluded||child.object!==excluded.mesh)options.extraBoxes.push(child.bounds.clone().applyMatrix4(child.object.matrixWorld));}

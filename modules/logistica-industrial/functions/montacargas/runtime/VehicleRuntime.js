@@ -248,8 +248,15 @@ export default class VehicleRuntime {
     for(const part of boxes.parts){if(world.isSolid&&!world.isSolid(part.object))continue;const before=previous&&previous.parts.find(value=>value.object===part.object);if(swept(part.bounds,before&&before.bounds,options)||world.testBox(part.bounds,options))return false;}
     if(!rig.forks||!vehicles.supports(c).forks)return true;
     for(const side of [-1,1]){const index=side<0?0:1,box=boxes.forks[index],before=previous&&previous.forks[index],forkOptions={ignore:options.ignore.slice(),extraBoxes:[]};
-      this.runtime.products.forEach(product=>{if(product.vehicleOwnerId===record.id||!visible(product.object))return;const productBox=product.bounds.clone().applyMatrix4(product.object.matrixWorld),pass=!!this.pocketClearance(record,product,side)&&(!before||!before.intersectsBox(productBox)||!!this.pocketClearance(record,product,side,previous.matrix));
-        if(!pass)forkOptions.extraBoxes.push(productBox);});
+      let productBlocked=false;
+      this.runtime.products.forEach(product=>{if(productBlocked||product.vehicleOwnerId===record.id||!visible(product.object))return;const productBox=product.bounds.clone().applyMatrix4(product.object.matrixWorld),pass=!!this.pocketClearance(record,product,side)&&(!before||!before.intersectsBox(productBox)||!!this.pocketClearance(record,product,side,previous.matrix));
+        if(!pass){
+          // Test the actual boards/blocks instead of closing every opening
+          // with the aggregate cargo box. Sample the swept tine as well.
+          const travel=before?box.getCenter(new THREE.Vector3()).sub(before.getCenter(new THREE.Vector3())):new THREE.Vector3(),count=Math.max(1,Math.ceil(travel.length()/.01));
+          for(let sample=0;sample<=count;sample++){const probe=box.clone().translate(travel.clone().multiplyScalar(sample/count-1));if(productBox.intersectsBox(probe)&&this.productIntersectsBox(product,product.object.matrixWorld,probe)){productBlocked=true;break;}}
+        }});
+      if(productBlocked)return false;
       if(swept(box,before,forkOptions)||world.testBox(box,forkOptions))return false;
     }return true;
   }
@@ -307,7 +314,8 @@ export default class VehicleRuntime {
     const target=hitch.clone().addScaledVector(direction,-distance);target.y=trailer.originWorld.y;const rotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(direction.x,direction.z));const p=other.object.position.clone(),q=other.object.quaternion.clone(),previous=this.mechanismBoxes(other);if(other.object.parent){target.applyMatrix4(new THREE.Matrix4().getInverse(other.object.parent.matrixWorld));rotation.premultiply(other.object.parent.getWorldQuaternion(new THREE.Quaternion()).inverse());}other.object.position.copy(target);other.object.quaternion.copy(rotation);other.object.updateMatrix();other.object.updateWorldMatrix(true,true);const world=this.runtime.ctx.collisionWorld,options=this.collisionOptions(other,trailer.entry&&trailer.entry.product);options.ignore.push(record.object);if(world&&world.testBox(this.bodyBox(other),options)||!this.mechanismClear(other,previous)||!this.carry(other,true)){other.object.position.copy(p);other.object.quaternion.copy(q);other.object.updateMatrix();other.object.updateWorldMatrix(true,true);return false;}trailer.distance+=other.object.getWorldPosition(new THREE.Vector3()).distanceTo(current);trailer.pose.wheelRoll+=Math.abs(v.actualSpeed)*delta/trailer.config.wheelRadius;updateVehiclePose(trailer.visualRoot,trailer.pose);this.syncAttachedParts(other);return true;}
   drive(record,delta,input){const v=record.components.vehicle,c=v.config,trailerRecord=this.runtime.records.get(v.trailerId),trailer=trailerRecord&&trailerRecord.components.vehicle;if(v.entry&&v.entry.product.vehicleReservedBy&&v.entry.product.vehicleReservedBy!==record.id||trailer&&(trailer.paused||trailer.emergency||trailer.parkingBrake||trailer.entry&&trailer.entry.product.vehicleReservedBy)){v.actualSpeed=0;v.blocked=true;return;}const pieces=Math.min(32,Math.max(1,Math.ceil(v.speed*delta/.05),Math.ceil(Math.abs(v.actualSpeed/c.wheelbase*Math.tan(c.steerLimit)*delta)/.04)));if(pieces>1&&delta>.001){for(let i=0;i<pieces;i++){this.drive(record,delta/pieces,input);if(v.blocked)break;}return;}const brake=v.parkingBrake||input.brake>0||!this.operational(v);let limit=v.speed,lift=this.liftHeight(v);if(v.entry&&lift>.6)limit*=lift>1.5?.18:.4;if(v.entry&&Math.abs(v.pose.turret)>.1)limit*=.25;
     const manual=c.mode!=='automatic'||v.driving||this.runtime.ctx.drivingVehicle===record.id,requestedSteer=input.steer*c.steerLimit;
-    const lateral=c.maxLateralAcceleration||.75,yawLimit=c.maxYawRate||.65;
+    const natural=this.loadPhysics.enabled(record),inertiaFactor=natural?this.loadPhysics.inertiaFactor(record):1;
+    const lateral=(c.maxLateralAcceleration||.75)*(natural?this.loadPhysics.turnFactor(record):1),yawLimit=c.maxYawRate||.65;
     const governingSteer=Math.max(Math.abs(requestedSteer),Math.abs(v.steering));
     if(manual&&governingSteer>.001){const turn=Math.tan(governingSteer);limit=Math.min(limit,Math.sqrt(lateral*c.wheelbase/turn),yawLimit*c.wheelbase/turn);}
     const priorSpeed=v.actualSpeed,desired=brake?0:input.throttle*(input.throttle>=0?limit:Math.min(c.reverseSpeed,limit)),opposite=v.actualSpeed*desired<0,target=opposite?0:desired;
@@ -318,13 +326,13 @@ export default class VehicleRuntime {
       if((brake||opposite||slowing)&&v.actualSpeed*(v.longitudinalAcceleration||0)>0)v.longitudinalAcceleration=0;
       const previousAcceleration=v.longitudinalAcceleration||0;
       if(brake||opposite||slowing){
-        const magnitude=brake||opposite?c.brakeDeceleration:Math.min(c.brakeDeceleration*.45,c.coastDeceleration||.65),wanted=Math.sign(error)*Math.min(magnitude,Math.sqrt(2*jerk*Math.abs(error)));
+        const magnitude=(brake||opposite?c.brakeDeceleration:Math.min(c.brakeDeceleration*.45,c.coastDeceleration||.65))*inertiaFactor,wanted=Math.sign(error)*Math.min(magnitude,Math.sqrt(2*jerk*Math.abs(error)));
         v.longitudinalAcceleration=approach(previousAcceleration,wanted,jerk*delta);
       }else{
         // Gentle take-up is symmetric in D/R and also applies to old saved
         // profiles. Torque grows continuously over the first 0.45 m/s.
         const t=clamp(Math.abs(v.actualSpeed)/.45,0,1),takeUp=.3+.7*t*t*(3-2*t);
-        const magnitude=c.acceleration*takeUp*(this.loadPhysics.enabled(record)?this.loadPhysics.factor(record):1);
+        const magnitude=c.acceleration*takeUp*inertiaFactor;
         // Critically damped velocity tracking eases acceleration back to zero
         // BEFORE cruise speed. A positive sqrt(error) demand instead keeps
         // pushing until the final frame and then abruptly discards torque.
@@ -353,7 +361,7 @@ export default class VehicleRuntime {
     if(record.object.parent){next.applyMatrix4(new THREE.Matrix4().getInverse(record.object.parent.matrixWorld));nextRotation.premultiply(record.object.parent.getWorldQuaternion(new THREE.Quaternion()).inverse());}
     record.object.position.copy(next);record.object.quaternion.copy(nextRotation);record.object.updateMatrix();record.object.updateWorldMatrix(true,true);v.pose.steer=v.steering;v.pose.wheelRoll+=distance/c.wheelRadius;updateVehiclePose(v.visualRoot,v.pose);
     const world=this.runtime.ctx.collisionWorld,options=this.collisionOptions(record,v.entry&&v.entry.product),body=this.bodyBox(record),bodyMovement=body.getCenter(new THREE.Vector3()).sub(priorBody.getCenter(new THREE.Vector3()));const blocked=world&&(world.sweepBox(priorBody,bodyMovement,options).blocked||world.testBox(body,options))||!this.mechanismClear(record,priorMechanism)||!this.carry(record,true)||!this.trailerPose(record,delta);
-    if(blocked){if(manual)this.loadPhysics.impact(record,bodyMovement,Math.max(Math.abs(priorSpeed),Math.abs(v.actualSpeed)),delta);record.object.position.copy(p);record.object.quaternion.copy(q);record.object.updateMatrix();record.object.updateWorldMatrix(true,true);v.pose.wheelRoll=oldRoll;updateVehiclePose(v.visualRoot,v.pose);this.carry(record,false);v.actualSpeed=0;v.longitudinalAcceleration=0;if(manual&&!v.blocked&&this.runtime.vehicleTraining&&this.runtime.vehicleTraining.onCollision)this.runtime.vehicleTraining.onCollision(record);v.blocked=true;return;}
+    if(blocked){if(manual)this.loadPhysics.impact(record,bodyMovement,Math.max(Math.abs(priorSpeed),Math.abs(v.actualSpeed)),delta,input);record.object.position.copy(p);record.object.quaternion.copy(q);record.object.updateMatrix();record.object.updateWorldMatrix(true,true);v.pose.wheelRoll=oldRoll;updateVehiclePose(v.visualRoot,v.pose);this.carry(record,false);v.actualSpeed=0;v.longitudinalAcceleration=0;if(manual&&!v.blocked&&this.runtime.vehicleTraining&&this.runtime.vehicleTraining.onCollision)this.runtime.vehicleTraining.onCollision(record);v.blocked=true;return;}
     v.blocked=false;v.distance+=Math.abs(distance);v.batteryPercent=Math.max(0,v.batteryPercent-Math.abs(distance)*c.batteryDrainPerMeter);this.syncAttachedParts(record);this.runtime.invalidateCollision(record.object);
   }
   step(delta){this.runtime.records.forEach(record=>{const v=record.components.vehicle;if(!v)return;v.hydraulicMoving=false;if(v.towedBy){const tractor=this.runtime.records.get(v.towedBy);v.actualSpeed=tractor&&tractor.components.vehicle?tractor.components.vehicle.actualSpeed:0;return;}v.elapsed+=delta;v.inputAge+=delta;if(!visible(record.object))return;if(v.paused){v.actualSpeed=0;v.longitudinalAcceleration=0;v.idleSeconds+=delta;return;}

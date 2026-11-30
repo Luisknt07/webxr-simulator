@@ -11,13 +11,14 @@ const FAMILIES = [
 const DEFAULTS = {type:'vehicle',enabled:true,variant:'forklift-electric-4w',family:'counterbalance',powered:true,running:true,
   mode:'manual',naturalHandling:true,parkingBrake:true,paused:false,emergency:false,lights:false,speed:2.2,reverseSpeed:1.5,acceleration:1.2,brakeDeceleration:3,
   accelerationJerk:.9,coastDeceleration:.65,steerRate:.65,steerReturnRate:.85,maxLateralAcceleration:.75,maxYawRate:.65,
-  steerLimit:.9,wheelbase:1.65,track:1.05,length:2.4,width:1.25,height:2.15,wheelRadius:.28,
+  steerLimit:.9,wheelbase:1.65,track:1.05,length:2.4,width:1.25,height:2.15,wheelRadius:.28,vehicleMassKg:3200,
   mastHeight:2.1,maxLift:4,liftSpeed:.35,initialLift:0,forkBaseHeight:.085,forkLength:1.05,forkWidth:.11,forkThickness:.045,forkSpread:.56,
   tiltLimit:.12,maxReach:0,reachSpeed:.25,maxSideShift:.15,turretLimit:0,payloadKg:1800,loadCenter:.5,capacityHeightLimit:2.5,
   maxTowKg:0,boomLength:2.1,maxBoomExtension:2.5,boomAngleLimit:1.15,boomPivotHeight:.95,
   frameColor:'#d9a92e',accentColor:'#26333b',forkColor:'#9eacb5',finish:'painted',wear:.22,detail:'balanced',visualModel:'auto',cabinStyle:'protected',cabInterior:true,decals:true,serial:'FLT-01',filletRadius:.025,
   waypointsJson:'[]',trainingTasksJson:'[]',routeLoop:true,sourceId:'',outputId:'',carryLift:.25,dockTolerance:.025,batteryPercent:100,batteryDrainPerMeter:.015};
-function variant(id,family,name,preset={}) { return {id,family,name,preset:Object.assign({},DEFAULTS,preset,{variant:id,family})}; }
+// Generic educational operating masses, editable independently of capacity.
+function variant(id,family,name,preset={}) { const masses={'forklift-electric-3w':2800,'forklift-ic':3900,'reach-truck':3200,stacker:850,'order-picker':1800,'vna-turret':4200,'rough-terrain':4500,telehandler:6500,'pallet-truck-manual':80,'pallet-truck-electric':650,'tow-tractor':1500,'transport-cart':150};return {id,family,name,preset:Object.assign({},DEFAULTS,{vehicleMassKg:masses[id]||DEFAULTS.vehicleMassKg},preset,{variant:id,family})}; }
 const VARIANTS = [
   variant('forklift-electric-3w','counterbalance','Contrabalanceado eléctrico · 3 ruedas',{length:2.05,width:1.12,wheelbase:1.42,track:.93,payloadKg:1400,steerLimit:1.05}),
   variant('forklift-electric-4w','counterbalance','Contrabalanceado eléctrico · 4 ruedas'),
@@ -48,6 +49,7 @@ function fields() { return [select('variant','Tipología de vehículo',VARIANTS)
   number('steerRate','Velocidad de dirección manual · rad/s',.1,2.5,.05),number('steerReturnRate','Retorno progresivo de dirección · rad/s',.1,3,.05),
   number('maxLateralAcceleration','Límite lateral manual · m/s²',.2,2,.05),number('maxYawRate','Velocidad angular máxima manual · rad/s',.15,1.5,.05),
   number('length','Largo de chasis · m',.45,6),number('width','Ancho · m',.45,3),number('height','Altura de cabina · m',.4,4),number('wheelbase','Distancia entre ejes · m',.3,4),number('track','Ancho entre ruedas · m',.3,2.8),number('wheelRadius','Radio de rueda · m',.06,.75),
+  number('vehicleMassKg','Masa operativa del vehículo · kg',50,20000,50),
   number('mastHeight','Mástil retraído · m',0,4),number('maxLift','Elevación máxima · m',0,12),number('liftSpeed','Velocidad de elevación · m/s',.02,1),number('initialLift','Elevación inicial · m',0,12),
   number('forkBaseHeight','Cara superior de horquilla baja · m',.04,.2,.005),number('forkLength','Largo de horquilla · m',.6,2.4),number('forkWidth','Ancho de cada uña · m',.05,.22,.005),number('forkThickness','Espesor de uña · m',.025,.09,.005),number('forkSpread','Separación entre uñas · m',.25,1.2),
   number('tiltLimit','Inclinación máxima de mástil · rad',0,.3,.01),number('maxReach','Retracción / extensión máxima · m',0,3),number('reachSpeed','Velocidad de extensión · m/s',.02,.6),number('maxSideShift','Desplazamiento lateral máximo · m',0,.4,.01),number('turretLimit','Giro de cabezal máximo · rad',0,Math.PI,.05),

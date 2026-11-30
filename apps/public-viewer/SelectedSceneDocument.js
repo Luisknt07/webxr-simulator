@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import behaviorSchema from '../../modules/logistica-industrial/contracts/behaviors.js';
 import {createIndustrialPrefab} from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
+import bakedPositions from '../../packages/tools/cad/schema/position-codec.cjs';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const PREFABS = new Set(['source', 'robot', 'conveyor', 'palletQueue', 'vehicle', 'product']);
@@ -24,7 +25,7 @@ function defaults(object, ownerId) {
 }
 
 /** Read-only format-1 adapter for this app's one approved snapshot. It has no
- * authoring, undo stack, asset importer, CAD loader, networking or persistence. */
+ * authoring, undo stack, asset importer, CAD engine, networking or persistence. */
 export default class SelectedSceneDocument {
   constructor(snapshot, scene) {
     const source = snapshot && snapshot.project && snapshot.project.document;
@@ -51,6 +52,19 @@ export default class SelectedSceneDocument {
       return createIndustrialPrefab(descriptor.prefab, descriptor.variant, config);
     }
     if (descriptor.type === 'industrialFloor') return behaviorSchema.industrialFloor.createVisual(THREE, descriptor);
+    if (descriptor.type === 'cad') {
+      // The approved snapshot contains baked dock/trailer solids. Read only
+      // their bounded triangle data; no recipe or modelling code is executed.
+      const positions = bakedPositions.decode(descriptor.mesh && descriptor.mesh.positions, 60000 * 9);
+      if (!/^#[0-9a-f]{6}$/i.test(descriptor.color || '')) throw new Error('Color de pieza inválido.');
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+      const material = new THREE.MeshStandardMaterial({color: descriptor.color, roughness: .48, metalness: .35});
+      if (material.color.convertSRGBToLinear) material.color.convertSRGBToLinear();
+      const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.cadVisual = true; return mesh;
+    }
     if (!PRIMITIVES.has(descriptor.type)) throw new Error('Recurso no incluido en la demostración: ' + (descriptor.prefab || descriptor.type));
     const geometry = descriptor.type === 'box' ? new THREE.BoxBufferGeometry(1, 1, 1) :
       descriptor.type === 'cylinder' ? new THREE.CylinderBufferGeometry(.5, .5, 1, 24) :
