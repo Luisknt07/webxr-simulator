@@ -342,6 +342,9 @@ async function run() {
   assert.equal(f.entry.presses.size, 2);
   h.select(f, f.left, 'selectend'); step(f); assert.equal(f.entry.presses.size, 1);
   h.select(f, f.right, 'selectend'); step(f); assert.equal(f.entry.presses.size, 0);
+  assert(f.monitor.buttonConfirmed(f.entry, 'pause'), 'A quick release leaves visible confirmation on the same button.');
+  step(f, .45);
+  assert(!f.monitor.buttonConfirmed(f.entry, 'pause'), 'Momentary confirmation expires without changing the selected page.');
   click(f, 'start'); assert(!h.vars(f).paused && h.vars(f).running);
   click(f, 'emergency', f.left); assert(h.vars(f).emergency && !h.vars(f).running);
   click(f, 'emergency', f.right); assert(h.vars(f).emergency, 'A dedicated virtual emergency button can only latch the stop.');

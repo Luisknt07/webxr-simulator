@@ -19,6 +19,13 @@ VehicleControlGuide.actions.forEach(action => DRIVE_KEYS.add(action.code));
 const dead = value => Number.isFinite(value) && Math.abs(value) > .18 ? Math.sign(value) * Math.min(1, (Math.abs(value) - .18) / .82) : 0;
 const progressive = (value, exponent) => Math.sign(value) * Math.pow(Math.abs(value), exponent);
 const shown = object => { for (let node = object; node; node = node.parent) if (!node.visible) return false; return true; };
+const trackedPad = data => {
+  const source = data.inputSource;
+  return !data.desktop && data.enabled !== false && source && !source.hand &&
+    (!source.targetRayMode || source.targetRayMode === 'tracked-pointer') &&
+    ['left', 'right'].includes(source.handedness) && source.gamepad?.mapping === 'xr-standard';
+};
+const trackedPose = data => shown(data.controller) && !(data.inputSource.gripSpace && data.grip && !shown(data.grip));
 
 /** Input/camera adapter only: load custody and vehicle motion belong to the
  * deterministic runtime. Headset tracking is never overwritten. */
@@ -63,16 +70,20 @@ export default class VehicleDriving {
       studio && studio.drawer && !studio.drawer.hidden || ctx.vrMode && (!session || session.visibilityState && session.visibilityState !== 'visible' || ctx.raycontrol && ctx.raycontrol.enabled === false);
   }
   panelSelectable(controller) {
-    // A ray emitted by a hand on the physical wheel/lever must not capture its
-    // trigger and cancel the grasp. Keep the other hand available for buttons.
-    const cab = this.cab, hand = controller && cab && cab.hands.get(controller);
-    const data = hand && hand.data || controller && this.ctx.raycontrol && this.ctx.raycontrol.controllers && this.ctx.raycontrol.controllers.find(value => value.controller === controller);
-    if (!hand && !data) return true;
-    if (hand && (hand.control || hand.hover || cab.owns(hand.source))) return false;
-    const pose = hand ? cab.pose(hand) : data.grip && data.grip.visible !== false ? data.grip : data.controller;
-    if (!pose) return false;
+    const pointer = controller?.userData?.xrDirectTouch ? controller.controller : controller;
+    const hand = this.cab.hands.get(pointer);
+    if (pointer?.userData?.xrRaySuppressed || hand?.control || hand && this.cab.owns(hand.source)) return false;
+    if (hand) return !!this.cab.pose(hand);
+    // Before the first cab sample, protect a hand that is already at a control.
+    const data = this.ctx.raycontrol?.controllers?.find(value => value.controller === pointer);
+    if (!data) return true;
+    const pose = data.grip && shown(data.grip) ? data.grip : data.controller;
+    if (!pose || !shown(pose)) return false;
     const point = pose.getWorldPosition(new THREE.Vector3());
-    return !cab.controls.some(control => {cab.frame(control); return cab.distance(control, point) <= Math.max(.16, control.descriptor.grabDistance || .105);});
+    return !this.cab.controls.some(control => {
+      this.cab.frame(control);
+      return this.cab.distance(control, point) <= Math.max(.16, control.descriptor.grabDistance || .105);
+    });
   }
   placeCabPanel(plane, position) {
     plane.position.fromArray(position);
@@ -136,6 +147,8 @@ export default class VehicleDriving {
     this.id = id; this.seat = seat; this.visualRoot = visual; this.cabLayoutRig = this.cabLayout = null; this.roomId = this.simulation.roomId; this.ctx.drivingVehicle = id; this.ctx.operatorVehicle=this; this.ctx.desktopFlight = false; this.mode = 0;
     record.components.vehicle.driving = true; this.viewIndex = 0; this.chase = false; this.docking.visible = true; this.docking.page = 'alignment';
     this.operatorIntent = 'auto'; this.guidedEntry = null; this.guideUpdated = -Infinity; this.hudUpdated = -Infinity; this.xrControlMode = 'cab'; this.xrDriveDirection=1;this.worldPage = 'cab';
+    this.gearNotice = null;
+    if (this.worldPanel) { this.worldPanel.hovers.clear(); this.worldPanel.pressFeedback = null; }
     const vehicleRotation = record.object.getWorldQuaternion(new THREE.Quaternion());
     this.mountHead = new THREE.Vector3(); this.yawOffset = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
     if (this.ctx.vrMode) {
@@ -148,7 +161,7 @@ export default class VehicleDriving {
     this.resetInput(); this.releaseCursor(); this.cab.mount(visual); if(this.docking.resetAssistance)this.docking.resetAssistance(); this.holographicGuide.mount(record); this.frontVisibility.mount(visual); this.buildHUD(); this.buildWorldPanel(record); this.docking.mount(); this.follow(); this.updateHUD();
     // Desktop instructions are already in the compact guide and controls;
     // a second entry toast would cover those controls on a narrow screen.
-    if(this.ctx.vrMode)this.notify(this.naturalLoads()?'Cabina RV: agarra y gira el volante con cualquiera de las manos. Gatillo derecho acelera; izquierdo frena. A derecho cambia avance/reversa detenido. B derecho permite bajar detenido.':'Cabina RV activa: agarre lateral en volante o palancas; stick izquierdo avanza, gatillo izquierdo frena. Click del stick derecho abre los mandos; B derecho permite bajar detenido.'); return true;
+    if(this.ctx.vrMode)this.notify(this.naturalLoads()?'Gatillo derecho para acelerar e izquierdo para frenar. Detente para cambiar con A del mando derecho o con D/R en el panel.':'Cabina RV activa: agarre lateral en volante o palancas; stick izquierdo avanza, gatillo izquierdo frena. Click del stick derecho abre los mandos; B derecho permite bajar detenido.'); return true;
   }
   resetInput(preservePads = false) {if(this.loadAssist&&this.loadAssist.pending)this.loadAssist.cancel(); if(this.fineControlActive)this.hudUpdated=-Infinity;this.fineControlActive=false;this.keys.forEach(key => this.blockedKeys.add(key)); this.keys.clear(); this.touches.clear(); if (!preservePads) {this.padState = new WeakMap(); if(this.externalInput&&(this.externalWasReady||this.externalInput.getState().armed))this.externalInput.reset();this.externalWasReady=false;} if (this.cab) this.cab.reset(); const record = this.record(); if (record && this.simulation.vehicleRuntime) this.simulation.vehicleRuntime.setInput(record, ZERO()); }
   releaseCursor() {
@@ -188,11 +201,32 @@ export default class VehicleDriving {
   }
   boardAndStart(id){if(!this.mount(id))return false;this.command('quickStart');return true;}
   triggerDrive(){return this.naturalLoads()&&this.xrControlMode==='cab';}
-  changeDriveDirection(){
-    const record=this.record(),v=record&&record.components.vehicle;if(!v||!this.naturalLoads())return false;
-    const accelerating=(this.ctx.raycontrol&&this.ctx.raycontrol.controllers||[]).some(data=>{const source=data.inputSource,b=source&&source.handedness==='right'&&source.gamepad&&source.gamepad.buttons&&source.gamepad.buttons[0];return b&&(b.pressed||b.value>.06);});
-    if(Math.abs(v.actualSpeed||0)>.06||Math.abs(v.input.throttle||0)>.05||accelerating){this.notify('Detente y suelta el gatillo derecho antes de cambiar entre avance y reversa.');return false;}
-    this.xrDriveDirection=this.xrDriveDirection===-1?1:-1;this.simulation.vehicleRuntime.setInput(record,ZERO());this.hudUpdated=-Infinity;this.updateHUD();this.notify((this.xrDriveDirection<0?'REVERSA seleccionada':'AVANCE seleccionado')+' · Gatillo derecho: acelerar · Gatillo izquierdo: frenar.');return true;
+  changeDriveDirection(direction = -this.xrDriveDirection, controller) {
+    const record = this.record(), vehicle = record?.components.vehicle;
+    if (!vehicle || !this.triggerDrive()) return false;
+    if (direction === this.xrDriveDirection) { this.gearNotice = null; return true; }
+    const rightPads = this.ctx.vrMode ? (this.ctx.raycontrol?.controllers || []).filter(data =>
+      trackedPad(data) && data.inputSource.handedness === 'right' && trackedPose(data)) : [];
+    const squeezing = rightPads.some(data => {
+      const trigger = data.inputSource.gamepad.buttons?.[0];
+      const selecting = controller === data.controller && data.selectionCapture?.some(entry => entry.state === this.worldState?.state);
+      return !selecting && trigger && (trigger.pressed || trigger.value > .06);
+    });
+    const physicalPedal = this.cab.controls.some(control => control.kind === 'pedal' && control.channel === 'throttle' && control.owner && Math.abs(control.value) > .05);
+    if (Math.abs(vehicle.actualSpeed || 0) > .06 || squeezing || physicalPedal || !rightPads.length && Math.abs(vehicle.input.throttle || 0) > .05) {
+      const message = 'Detente y suelta el acelerador para cambiar de marcha.';
+      this.gearNotice = {message, until: (this.simulation.time || 0) + 3};
+      this.hudUpdated = -Infinity;
+      this.paintWorldPanel();
+      this.notify(message);
+      return false;
+    }
+    this.xrDriveDirection = direction;
+    this.gearNotice = null;
+    this.simulation.vehicleRuntime.setInput(record, ZERO());
+    this.hudUpdated = -Infinity;
+    this.updateHUD();
+    return true;
   }
   quickStart(){
     const record=this.record(),v=record&&record.components.vehicle;if(!v||this.blocked())return false;
@@ -208,14 +242,17 @@ export default class VehicleDriving {
       if(!v.powered||!v.running||v.paused||v.emergency)throw Error('Revisa el estado del vehículo antes de arrancar.');
       if(v.parkingBrake)send('parkingBrake',false);
       this.machineInputBlocked=false;this.externalStopLatch=false;this.guideUpdated=this.hudUpdated=-Infinity;this.updateHUD();
-      this.notify(this.ctx.vrMode&&this.naturalLoads()?'Listo: gatillo derecho acelera, izquierdo frena. A derecho cambia avance/reversa detenido. Agarra y gira el volante con cualquier mano.':this.naturalLoads()?'Listo para conducir. Introduce ambas horquillas y eleva para tomar el peso; baja hasta apoyar y retrocede para descargar.':this.ctx.vrMode?'Listo. Suelta los controles y centra el stick izquierdo para conducir.':'Listo para conducir. Usa W/S y el volante o A/D.');return true;
+      this.notify(this.ctx.vrMode&&this.naturalLoads()?'Gatillo derecho para acelerar e izquierdo para frenar. Detente para cambiar con A del mando derecho o con D/R en el panel.':this.naturalLoads()?'Listo para conducir. Introduce ambas horquillas y eleva para tomar el peso; baja hasta apoyar y retrocede para descargar.':this.ctx.vrMode?'Listo. Suelta los controles y centra el stick izquierdo para conducir.':'Listo para conducir. Usa W/S y el volante o A/D.');return true;
     }catch(error){this.resetInput();this.notify(error.message);return false;}
   }
-  command(action) {
+  command(action, controller) {
     const record = this.record(); if (!record) return false;
     if(this.naturalLoads()&&['pickup','release','depositIntent'].includes(action)){this.notify('Introduce ambas horquillas y eleva para tomar; baja hasta el apoyo y retíralas para depositar.');return false;}
     if (this.blocked()) { this.notify('Cierra el menú o reanuda la simulación para usar la cabina.'); return false; }
-    try { if(action==='driveDirection')return this.changeDriveDirection();if(action==='quickStart')return this.quickStart();if(action==='practicePreparation')return this.openPracticePreparation(); if (action === 'mode') { this.mode = (this.mode + 1) % MODES.length; this.updateHUD(); return true; } if (action === 'exit') return this.unmount();
+    try {
+      if (action === 'driveDirection') return this.changeDriveDirection();
+      if (action === 'gearForward' || action === 'gearReverse') return this.changeDriveDirection(action === 'gearForward' ? 1 : -1, controller);
+      if(action==='quickStart')return this.quickStart();if(action==='practicePreparation')return this.openPracticePreparation(); if (action === 'mode') { this.mode = (this.mode + 1) % MODES.length; this.updateHUD(); return true; } if (action === 'exit') return this.unmount();
       if (action === 'cursor') return this.toggleCursor();
       if (action === 'controls') { this.worldPage = this.worldPage === 'cab' ? 'controls' : 'cab'; this.resetInput(); this.paintWorldPanel(); return true; }
       if (action === 'xrControls') { this.resetInput(); this.xrControlMode = this.xrControlMode === 'cab' ? 'controllers' : 'cab'; this.hudUpdated = -Infinity; this.updateHUD(); return true; }
@@ -264,44 +301,44 @@ export default class VehicleDriving {
   xrInput(input) {
     const ctx = this.ctx,triggerDrive=this.triggerDrive();let acceleration=0;
     for (const data of ctx.raycontrol && ctx.raycontrol.controllers || []) {
-      const source = data.inputSource, pad = source && source.gamepad;
-      if (data.desktop || data.enabled === false || !source || source.hand || source.targetRayMode && source.targetRayMode !== 'tracked-pointer' || !['left', 'right'].includes(source.handedness) || !pad || pad.mapping !== 'xr-standard') continue;
+      if (!trackedPad(data)) continue;
+      const source = data.inputSource, pad = source.gamepad, right = source.handedness === 'right';
       const axes = pad.axes || [], index = axes.length >= 4 ? 2 : 0, x = dead(axes[index]), y = dead(axes[index + 1]), buttons = pad.buttons || [];
       const pressed = index => !!(buttons[index] && (buttons[index].pressed || buttons[index].value > .6));
       const analog=index=>{const b=buttons[index],value=b?(Number.isFinite(b.value)?Math.max(0,Math.min(1,b.value)):b.pressed?1:0):0;return value>.06?(value-.06)/.94:0;};
       let state = this.padState.get(source);
       if (!state) { state = {armed: false, grip: pressed(1), click: pressed(3), primary: pressed(4), secondary: pressed(5)}; this.padState.set(source, state); }
-      const grip = pressed(1), click = pressed(3), primary = pressed(4), secondary = pressed(5), trigger = pressed(0);
-      const tracking = shown(data.controller) && !(source.gripSpace && data.grip && !shown(data.grip));
+      const grip = pressed(1), click = pressed(3), primary = pressed(4), secondary = pressed(5), trigger = analog(0);
       // A hand selecting a panel is not also a vehicle joystick. After a
       // capture or lost pose, it must return to neutral before driving again.
-      if (!tracking || data.selectionCapture || data.captureConsumed) {
+      if (!trackedPose(data) || data.selectionCapture || data.captureConsumed) {
         Object.assign(state, {armed: false, grip, click, primary, secondary});
         continue;
       }
       if (this.cab.releasedSources.has(source)) state.armed = false;
       const physical = this.cab.owns(source);
-      if (!x && !y && !grip && !trigger && !click && !primary && !secondary) state.armed = true;
+      if (!x && !y && (!grip || triggerDrive && right && physical) && !trigger && !click && !primary && !secondary) state.armed = true;
+      if (triggerDrive && right && primary && !state.primary) {
+        state.primary = true;
+        if (this.command('driveDirection')) { Object.assign(input, ZERO()); return; }
+      }
       if (state.armed) {
         // Fine stick movement meters traction/direction gently; full travel
         // retains full authority. The runtime owns actual acceleration/rates.
-        if (source.handedness === 'left') {
-          if(!triggerDrive)input.throttle = progressive(-y, 1.35);
+        if (!right) {
+          if (!triggerDrive && y) input.throttle = progressive(-y, 1.35);
           // Physical controls take priority below, but a free stick remains a
           // usable fallback without first finding a hidden mode switch.
           input.steer = progressive(x, 1.5);
           if (this.xrControlMode === 'controllers' && grip && !physical) input.brake = 1;
-          if (this.xrControlMode === 'cab') input.brake = Math.max(input.brake,analog(0));
+          if (this.xrControlMode === 'cab') input.brake = Math.max(input.brake,trigger);
           if (click && !state.click) this.command('horn');
           if (primary && !state.primary && !physical) {
             state.primary = true; this.command('parkingBrake'); Object.assign(input, ZERO()); return;
           }
         }
         else {
-          if(triggerDrive){
-            acceleration=progressive(analog(0),1.5);
-            if(primary&&!state.primary){state.primary=true;this.command('driveDirection');Object.assign(input,ZERO());return;}
-          }
+          if (triggerDrive) acceleration = progressive(trigger, 1.5);
           if (!physical) {
             if (this.mode === 0) { input.lift = -y; input.tilt = x; } else if (this.mode === 1) { input.reach = -y; input.sideShift = x; } else { input.lift = -y; input.turret = x; }
             if (!this.naturalLoads()&&this.xrControlMode === 'controllers' && grip && !state.grip) this.command(this.record().components.vehicle.entry ? 'release' : 'pickup');
@@ -659,13 +696,37 @@ export default class VehicleDriving {
     const texture = new THREE.CanvasTexture(canvas); texture.encoding = THREE.sRGBEncoding; texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter;
     const plane = new THREE.Mesh(new THREE.PlaneBufferGeometry(.82, .512), new THREE.MeshBasicMaterial({map: texture}));
     plane.name = 'Consola de conducción'; plane.userData.editorRuntimeHelper = true;
-    plane.visible = !!this.ctx.vrMode; this.seat.add(plane); this.worldPanel = {plane, context, texture, actions: [], regions: [], signature: ''};
+    plane.visible = !!this.ctx.vrMode; this.seat.add(plane);
+    const panel = this.worldPanel = {plane, context, texture, actions: [], regions: [], hovers: new Map(), signature: ''};
+    const regionAt = hit => {
+      if (!hit?.uv) return null;
+      const x = hit.uv.x * canvas.width, y = (1 - hit.uv.y) * canvas.height;
+      return panel.regions.find(region => x >= region.x && x < region.x + region.w && y >= region.y && y < region.y + region.h);
+    };
+    const hover = (hit, controller) => {
+      const action = regionAt(hit)?.action;
+      if (panel.hovers.get(controller) === action) return;
+      if (action) panel.hovers.set(controller, action); else panel.hovers.delete(controller);
+      this.hudUpdated = -Infinity;
+    };
     const name = this.simulation.statePrefix + 'vehicle-driving-panel', state = {colliderMesh: plane, handTouchable: true, controller: 'both', raycaster: true, consumeSelect: true, mergeSelection: true, captureSelect: true,
-      isSelectable: (hit, controller) => !!this.id && !!this.ctx.vrMode && plane.visible && !this.blocked() && this.panelSelectable(controller),
-      onSelectStart: (hit, controller) => { if (!state.isSelectable(hit, controller) || !hit || !hit.uv) return; const x = hit.uv.x * 1024, y = (1 - hit.uv.y) * 640;
-        const region = this.worldPanel.regions.find(value => x >= value.x && x < value.x + value.w && y >= value.y && y < value.y + value.h);
-        const definition=region&&VehicleControlGuide.actions.find(value=>value.action===region.action);
-        if(definition&&definition.continuous)this.touches.set(controller,definition.code);else if(region)this.command(region.action);
+      isSelectable: (hit, controller) => !!this.id && !!this.ctx.vrMode && plane.visible && !this.blocked() && this.panelSelectable(controller) && (!hit || !!regionAt(hit)),
+      onHover: (hit, pressed, controller) => hover(hit, controller),
+      onHoverLeave: (hit, pressed, controller) => hover(null, controller),
+      onSelectStart: (hit, controller) => {
+        const region = regionAt(hit);
+        if (!region || !state.isSelectable(hit, controller)) return;
+        const data = this.ctx.raycontrol?.controllers?.find(value => value.controller === controller);
+        const pad = data && this.padState.get(data.inputSource);
+        if (pad) pad.armed = false;
+        const definition = VehicleControlGuide.actions.find(value => value.action === region.action);
+        if (definition?.continuous) this.touches.set(controller, definition.code);
+        else if (this.command(region.action, controller) === false) return;
+        if (this.id && this.worldPanel === panel) {
+          panel.pressFeedback = {action: region.action, until: (this.simulation.time || 0) + .42};
+          this.hudUpdated = -Infinity;
+          this.paintWorldPanel();
+        }
       },
       onSelectEnd: (hit,controller)=>this.touches.delete(controller),
       onSelectCancel: (hit,controller)=>this.touches.delete(controller)};
@@ -675,7 +736,11 @@ export default class VehicleDriving {
   paintWorldPanel(record=this.record()) {
     const panel = this.worldPanel; if (!panel || !record) return;
     const v = this.state(record), next = this.nextStep || {}, full = this.worldPage === 'controls';
-    const signature = [v.actualSpeed, v.lift, v.loadKg, v.parkingBrake, v.powered, v.running, v.paused, v.emergency, v.operatorInterlock&&v.operatorInterlock.actionId, v.operatorInterlock&&v.operatorInterlock.label, next.stage, next.instruction, next.reason, next.action, this.mode, this.xrControlMode, this.xrDriveDirection, this.worldPage, this.operatorIntent, this.docking.visible, this.docking.cameraEnabled, this.docking.forkCamera.selectedFeed, this.holographicGuide.enabled, this.holographicGuide.getState().targetId].map(value => typeof value === 'number' ? value.toFixed(1) : value).join('|');
+    const now = this.simulation.time || 0, triggerDrive = this.triggerDrive(), reverse = this.xrDriveDirection < 0;
+    const gearMessage = this.gearNotice?.until > now ? this.gearNotice.message : '';
+    const pressed = panel.pressFeedback?.until > now ? panel.pressFeedback.action : '';
+    const hovered = new Set(panel.hovers.values());
+    const signature = [v.actualSpeed, v.lift, v.loadKg, v.parkingBrake, v.powered, v.running, v.paused, v.emergency, v.operatorInterlock&&v.operatorInterlock.actionId, v.operatorInterlock&&v.operatorInterlock.label, next.stage, next.instruction, next.reason, next.action, this.mode, this.xrControlMode, this.xrDriveDirection, this.worldPage, this.operatorIntent, this.docking.visible, this.docking.cameraEnabled, this.docking.forkCamera.selectedFeed, this.holographicGuide.enabled, this.holographicGuide.getState().targetId, gearMessage, pressed, ...hovered].map(value => typeof value === 'number' ? value.toFixed(1) : value).join('|');
     if (panel.signature === signature) return; panel.signature = signature;
     const needsStart=!v.powered||!v.running||v.paused||v.parkingBrake;
     panel.plane.scale.setScalar(full ? 1 : .68); this.placeCabPanel(panel.plane,this.ctx.vrMode&&!full&&needsStart&&!v.operatorInterlock?[0,-.30,.9]:this.cabPanelLayout().controls);
@@ -684,20 +749,26 @@ export default class VehicleDriving {
       words.forEach(word => { const candidate = line ? line + ' ' + word : word; if (line && (c.measureText ? c.measureText(candidate).width : candidate.length * size * .54) > width) { if (row < lines) c.fillText(line, x, y + row * (size + 6)); row++; line = word; } else line = candidate; });
       if (row < lines) c.fillText(line, x, y + row * (size + 6));
     };
-    c.fillStyle = '#0b1d28'; c.fillRect(0, 0, 1024, 640); c.fillStyle = '#8ce4d3'; text(full ? 'MANDOS DEL VEHÍCULO' : 'CABINA · ' + (this.xrControlMode === 'cab' ? 'MANDOS FÍSICOS' : 'STICKS ALTERNATIVOS'), 28, 42, 950, 29, 1);
-    c.fillStyle = '#eff6fb'; text(Number(v.actualSpeed || 0).toFixed(2) + ' m/s · ' + Number(v.loadKg || 0).toFixed(0) + ' kg · ' + (v.enabled===false ? 'PREPARACIÓN PENDIENTE' : !v.powered ? 'APAGADO' : v.emergency ? 'EMERGENCIA' : v.running ? 'MARCHA' : 'PARADO') + (this.triggerDrive()?' · '+(this.xrDriveDirection<0?'REVERSA R':'AVANCE D'):'') + ' · Freno ' + (v.parkingBrake ? 'P' : 'libre'), 28, 81, 965, 25, 1);
+    c.fillStyle = '#0b1d28'; c.fillRect(0, 0, 1024, 640); c.fillStyle = '#8ce4d3'; text(full ? 'MANDOS DEL VEHÍCULO' : 'CABINA · ' + (this.xrControlMode === 'cab' ? 'MANDOS FÍSICOS' : 'STICKS ALTERNATIVOS'), 28, 43, triggerDrive ? 660 : 950, 29, 1);
+    const gearColor = reverse ? '#ffe0a0' : '#9cebd9';
+    if (triggerDrive) {
+      c.fillStyle = gearColor; c.fillRect(710, 11, 286, 53);
+      c.fillStyle = '#0b2531'; text(reverse ? 'R · REVERSA' : 'D · AVANCE', 730, 50, 244, 34, 1);
+    }
+    c.fillStyle = '#eff6fb'; text(Number(v.actualSpeed || 0).toFixed(2) + ' m/s · ' + Number(v.loadKg || 0).toFixed(0) + ' kg · ' + (v.enabled===false ? 'PREPARACIÓN PENDIENTE' : !v.powered ? 'APAGADO' : v.emergency ? 'EMERGENCIA' : v.running ? 'MARCHA' : 'PARADO') + ' · Freno ' + (v.parkingBrake ? 'P' : 'libre'), 28, 81, 965, 25, 1);
     c.fillStyle = '#f1d286'; text(next.title || 'Siguiente paso', 28, 120, 960, 26, 1);
     c.fillStyle = '#edf5f8'; text(next.instruction, 28, 154, 955, 24, full ? 1 : 2);
-    if (!full&&!needsStart) { c.fillStyle = '#a9c5cf'; text(this.triggerDrive()?'Volante: agarra con izquierda o derecha y gira. Gatillo derecho: acelerar. Izquierdo: frenar. A derecho: avance/reversa detenido. Horquillas: insertar, elevar, apoyar y retirar.':this.naturalLoads()?'Sticks: conducir e hidráulica. Horquillas: insertar y elevar; bajar hasta apoyar y retroceder.':this.xrControlMode === 'cab' ? 'Stick izquierdo: conducir. Gatillo izquierdo: frenar. A: tomar / colocar pallet.' : 'Sticks: conducir/hidráulica · GRIP der.: carga · GRIP izq.: frenar.', 28, 215, 960, 23, 3); }
-    const definitions = this.definitions().filter(value => !value.continuous && !['view', 'cursor'].includes(value.action) && (value.action !== 'depositIntent' || record.components.vehicle.entry));
+    if (!full&&!needsStart) { c.fillStyle = '#a9c5cf'; text(triggerDrive?'Gatillo derecho para acelerar. Izquierdo para frenar. Apunta y pulsa para usar los botones.':this.naturalLoads()?'Sticks: conducir e hidráulica. Horquillas: insertar y elevar; bajar hasta apoyar y retroceder.':this.xrControlMode === 'cab' ? 'Stick izquierdo: conducir. Gatillo izquierdo: frenar. A: tomar / colocar pallet.' : 'Sticks: conducir/hidráulica · GRIP der.: carga · GRIP izq.: frenar.', 28, 215, 960, 23, 3); }
+    const definitions = this.definitions().filter(value => !value.continuous && !['view', 'cursor', 'driveDirection'].includes(value.action) && (value.action !== 'depositIntent' || record.components.vehicle.entry));
     const supported = new Set(definitions.map(value => value.action));
     const startAction=v.operatorInterlock?(!v.powered?'powerOn':!v.running||v.paused?'start':'parkingBrake'):'quickStart';
     let actions = full ? definitions.map(value => [value.action, value.label]) : [v.emergency?'resetEmergency':needsStart?startAction:'parkingBrake', record.components.vehicle.entry ? this.options.assistedLoads?'release':this.operatorIntent === 'deposit' ? 'release' : 'depositIntent' : 'pickup', 'emergency', 'exit'].filter(action => supported.has(action)).map(action => [action, VehicleControlGuide.actions.find(value => value.action === action).label]);
     if(this.options.assistedLoads)actions=actions.map(([action,label])=>[action,action==='pickup'?'Tomar pallet cercano':action==='release'?'Colocar en estantería':label]);
     if(v.operatorInterlock)actions=v.enabled===false&&!full?[['practicePreparation',v.operatorInterlock.label],['emergency','Emergencia'],['exit','Bajar del vehículo']]:[['practicePreparation',v.operatorInterlock.label]].concat(actions);
-    actions = actions.concat([['driveForward','Avanzar · mantener'],['driveReverse','Retroceder · mantener'],['brake','Frenar · mantener'],['xrControls', this.xrControlMode === 'cab' ? 'RV: Cabina → Sticks' : 'RV: Sticks → Cabina'], ['controls', full ? 'Volver a la cabina' : 'Todos los mandos']]);
-    if(!full&&supported.has('driveDirection'))actions.splice(1,0,['driveDirection','RV '+(this.xrDriveDirection<0?'REVERSA R':'AVANCE D')+' · A derecho']);
-    actions=actions.map(([action,label])=>[action,action==='driveDirection'?'RV '+(this.xrDriveDirection<0?'REVERSA R':'AVANCE D')+' · A derecho':label]);
+    const gears = [['gearForward','D · Avance'],['gearReverse','R · Reversa']];
+    if (triggerDrive) actions.splice(full ? 0 : 1, 0, ...gears);
+    else actions.push(['driveForward','Avanzar · mantener'],['driveReverse','Retroceder · mantener']);
+    actions.push(['brake','Frenar · mantener'],['xrControls', this.xrControlMode === 'cab' ? 'RV: Cabina → Sticks' : 'RV: Sticks → Cabina'], ['controls', full ? 'Volver a la cabina' : 'Todos los mandos']);
     panel.actions = actions; panel.regions = [];
     const launch=!full&&actions[0]&&actions[0][0]==='quickStart';
     if(launch){c.fillStyle='#19816c';c.fillRect(28,190,968,114);c.fillStyle='#ffffff';text('▶  ARRANCAR Y CONDUCIR',56,239,900,40,1);text('Enciende, habilita la marcha y libera el freno P',56,280,900,25,1);panel.regions.push({action:'quickStart',x:28,y:190,w:968,h:114});}
@@ -706,10 +777,15 @@ export default class VehicleDriving {
     const active = {powerOn: v.powered, start: v.running && !v.paused && !v.emergency, parkingBrake: v.parkingBrake, lights: v.lights, emergency: v.emergency, holographicGuide: this.holographicGuide.enabled, rearView: this.docking.forkCamera.selectedFeed === 'mirror'};
     grid.forEach(([action, label], index) => {
       const x = index % columns * width + 12, y = top + Math.floor(index / columns) * height + 4, w = width - 24, h = height - 8;
-      panel.regions.push({action, x, y, w, h}); c.fillStyle = action === 'emergency' ? '#763b41' : next.action === action && next.canAct ? '#655326' : active[action] ? '#226856' : '#254450'; c.fillRect(x, y, w, h);
-      c.fillStyle = '#edf7fa'; text(action === 'mode' ? 'Hidráulica: ' + MODES[this.mode] : action === 'holographicGuide' ? 'Holograma ' + (active.holographicGuide ? 'ON' : 'OFF') : action === 'rearView' ? 'Retrovisor ' + (active.rearView ? 'ON' : 'OFF') : label, x + 14, y + Math.min(32, h * .56), w - 28, full ? 21 : 27, full ? 1 : 2);
+      const selectedGear = action === (reverse ? 'gearReverse' : 'gearForward');
+      panel.regions.push({action, x, y, w, h});
+      c.fillStyle = selectedGear ? gearColor : action === pressed ? '#baf5e5' : action === 'emergency' ? '#763b41' : next.action === action && next.canAct ? '#655326' : active[action] ? '#226856' : hovered.has(action) ? '#3d6172' : '#254450'; c.fillRect(x, y, w, h);
+      c.fillStyle = selectedGear || action === pressed ? '#0b2531' : '#edf7fa';
+      text(action === 'mode' ? 'Hidráulica: ' + MODES[this.mode] : action === 'holographicGuide' ? 'Holograma ' + (active.holographicGuide ? 'ON' : 'OFF') : action === 'rearView' ? 'Retrovisor ' + (active.rearView ? 'ON' : 'OFF') : label, x + 14, y + Math.min(32, h * .56), w - 28, full ? 21 : 27, full ? 1 : 2);
     });
-    c.fillStyle = '#a9c5cf'; text('Apunta y pulsa el gatillo · Click del stick derecho: abrir mandos · B derecho: bajar detenido', 28, 625, 970, 20, 1); panel.texture.needsUpdate = true;
+    c.fillStyle = gearMessage ? '#ffe0a0' : '#a9c5cf';
+    text(gearMessage || (triggerDrive ? 'Detente, suelta el gatillo derecho y pulsa A o elige D/R en el panel.' : 'Apunta y pulsa el gatillo · Click del stick derecho: abrir mandos · B derecho: bajar detenido'), 28, 625, 970, 20, 1);
+    panel.texture.needsUpdate = true;
   }
   removeWorldPanel() { const panel = this.worldPanel, input = this.ctx.raycontrol; if (this.worldState && input) { const {name,state}=this.worldState; if (input.deactivateState) input.deactivateState(name); if (input.removeState) input.removeState(name); else if (input.states&&input.states[name]===state) delete input.states[name]; } this.worldState=null; if (panel) { if (panel.plane.parent) panel.plane.parent.remove(panel.plane); panel.plane.geometry.dispose(); panel.plane.material.dispose(); panel.texture.dispose(); } this.worldPanel=null; }
   dispose() { this.unmount(true);this.removeWorldPanel(); if(this.externalPanel)this.externalPanel.dispose();this.externalPanel=null;if(this.externalInput)this.externalInput.dispose();this.externalInput=null;this.externalCommands.length=0;this.ctx.externalDevicePanelOpen=false; this.cab.dispose(); this.docking.dispose(); this.options.facilityView?.dispose?.(); this.holographicGuide.dispose(); this.frontVisibility.dispose(); this.listeners.forEach(off=>off()); this.listeners=[]; if (this.hud && this.hud.remove) this.hud.remove(); this.hud=null; if (this.ctx.vehicleDriving===this) delete this.ctx.vehicleDriving; }

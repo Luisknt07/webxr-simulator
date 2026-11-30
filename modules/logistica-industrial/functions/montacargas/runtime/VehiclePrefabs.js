@@ -85,7 +85,8 @@ function cab(b,rig,c,parent,standing=false) {
   }
   for(const side of [-1,1]){d.solid('Escalón de acceso',[.19,.055,.42],'steel',cabin,[side*(x+.08),.28,-.08]);for(let n=-2;n<=2;n++)b.box('Relieve antideslizante',[.14,.009,.015],'rubber',cabin,[side*(x+.08),.312,-.08+n*.07]);d.hose('Manija de acceso',[[side*x,.72,-z-.02],[side*x,1.16,-z-.02],[side*x,1.23,-z+.05]],.019,cabin);}
   const dashSupport=structural(d.shapeExtrusion('Pedestal inclinado de salpicadero',[[-.105,-.24],[.105,-.24],[.17,.24],[-.17,.24]],.19,'accent',cabin,[0,.69,.40],.012));rig.dashSupport=dashSupport;join(cabFloor,dashSupport);
-  const console=d.solid('Consola de instrumentos',[Math.min(.54,c.width*.5),.20,.22],'accent',cabin,[0,1.03,.37]);console.rotation.x=-.15;structural(console);rig.dashboard=console;join(dashSupport,console);
+  const consoleWidth=Math.min(.54,c.width*.5);
+  const console=d.solid('Consola de instrumentos',[consoleWidth,.20,.22],'accent',cabin,[0,1.03,.37]);console.rotation.x=-.15;structural(console);rig.dashboard=console;join(dashSupport,console);
   const screen=b.box('Display de estado',[.21,.10,.009],'light',console,[0,.015,-.116]);screen.userData.vehiclePreserve=true;
   for(const side of [-1,1]){const gauge=b.cylinder('Aro de indicador',.038,.012,'steel',console,[side*.17,.025,-.12],14);gauge.rotation.x=Math.PI/2;const dot=b.cylinder('Piloto del tablero',.009,.009,side<0?'red':'light',console,[side*.22,-.01,-.13],8);dot.rotation.x=Math.PI/2;}
   const wheelAngle=-(Math.PI/2+.58),wheelCenter=[0,rig.seatCushion?1.23:1.12,.18],normal=new THREE.Vector3(0,-Math.sin(wheelAngle),Math.cos(wheelAngle));
@@ -141,7 +142,8 @@ function cab(b,rig,c,parent,standing=false) {
   };
   button('horn',wheel,[0,0,.034],'accent',.033,-1);
   ['ignition','lights','parkingBrake','emergency','resetEmergency'].forEach((id,index)=>{
-    const control=button(id,console,[id==='parkingBrake'?.22:-.16+index*.08,id==='parkingBrake'?.07:-.073,-.116],id==='emergency'?'red':'accent',id==='emergency'?.019:.016);
+    const position=id==='parkingBrake'?[consoleWidth/2-.026,.07,-.116]:[-.16+index*.08,-.073,-.116];
+    const control=button(id,console,position,id==='emergency'?'red':'accent',id==='emergency'?.019:.016);
     if(id==='ignition'){const key=b.box('Llave de contacto',[.007,.027,.009],'steel',control.object,[0,0,-.010]);key.userData.vehiclePreserve=true;}
   });
 }

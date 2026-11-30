@@ -96,7 +96,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   }
   // Face the pedestrian aisle from the side of the intake table.
   const consoleX=source.position.x-1.24,consoleZ=source.position.z-.35;
-  const dashboard=part('Supervisión · dashboard de recepción y producción','#152d38',[consoleX,1.56,consoleZ],[2.08,1.17,.12],[solid(),Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:source.userData.editorId,scope:'line',title:'RECEPCIÓN · PALETIZADO · DESPACHO',refreshHz:2})]);
+  const dashboard=part('Supervisión · dashboard de recepción y producción','#152d38',[consoleX,1.56,consoleZ],[2.08,1.17,.018],[Object.assign(solid(),{enabled:false}),Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:source.userData.editorId,scope:'line',title:'RECEPCIÓN · PALETIZADO · DESPACHO',refreshHz:2})]);
   document.setTransform(dashboard,{rotation:[0,-Math.PI/2,0]});
 
   const floor=document.addIndustrialFloorPresentation(roomId,{...traffic.markings(),type:'industrialFloor',version:1,bounds:[-9,-10,15,10],floorY:0,
@@ -132,20 +132,13 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     message('Embalaje manual','Toma por contacto y gira la muñeca: usa Agarre del mando, o cierra los dedos con manos libres. Caja de 12 kg: dos manos. Introduce hasta 12 botellas desde arriba; puedes volver a sacarlas. Mueve los pallets cargados con el montacargas.',[.1,2.2,-7.55],1.4)
   ];
   for(const index of [3,4])document.setTransform(messages[index],{rotation:[0,-Math.PI/2,0]});
-  // Bolt the cabinet to the table's outside steel rail. Keep both arms behind the active face.
+  // Hang the thin display from the outside rail, leaving the active face clear.
   const table=schema.productSources.layout(config(source));
   const rail=new THREE.Vector3(0,-.13,table.width/2-.05).applyQuaternion(source.quaternion).add(source.position);
-  const cabinetBottom=dashboard.position.y-dashboard.scale.y/2;
+  const screenBottom=dashboard.position.y-dashboard.scale.y/2,armStart=consoleX+.005;
   for(const [index,offset]of [-.40,.40].entries()){
-    const z=consoleZ+offset;
-    const cabinet=new THREE.Vector3(consoleX+dashboard.scale.z/2-.014,cabinetBottom+.072,z);
-    const attachment=rail.clone().setZ(z),direction=attachment.clone().sub(cabinet);
-    const arm=part('Puesto de operación · brazo lateral '+(index+1),'#3d505b',cabinet.clone().lerp(attachment,.5).toArray(),[direction.length(),.084,.10],[solid()]);
-    document.setTransform(arm,{rotation:[0,0,Math.atan2(direction.y,direction.x)]});
+    part('Puesto de operación · brazo lateral '+(index+1),'#3d505b',[(armStart+rail.x)/2,(screenBottom+rail.y+.07)/2,consoleZ+offset],[rail.x-armStart,.088,.10],[solid()]);
   }
-  // The opaque case keeps equipment from showing through the monitor.
-  const displayHousing=part('Puesto de operación · carcasa del monitor','#24323c',dashboard.position.toArray(),[dashboard.scale.x,dashboard.scale.y,dashboard.scale.z-.002],[solid()]);
-  document.setTransform(displayHousing,{rotation:[0,dashboard.rotation.y,0]});
   const studio=document.studio||{},existingIds=new Set(document.getObjects(roomId).map(object=>object.userData.editorId));
   document.setStudio({groups:(studio.groups||[]).map(group=>Object.assign({},group,{members:group.members.filter(id=>existingIds.has(id))})).concat({id:'public-demo-transfer-hall',name:'Demostración · transferencia de cajas y recorrido',roomId,members:additions.map(object=>object.userData.editorId)})});
   base.objects.push(...additions);base.conveyors.push(...belts);base.sources.push(source);base.receivers.push(rack,receivingDock.queue,dispatchDock.queue);base.links.push(...transferLinks);

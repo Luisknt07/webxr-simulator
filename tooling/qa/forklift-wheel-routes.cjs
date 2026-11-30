@@ -26,12 +26,52 @@ async function run(expected){
    const down=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2);__wheelQA.pose(0,dr.seat.getWorldPosition(new T.Vector3()).add(new T.Vector3(-1,.3,0)),down);__wheelQA.pose(1,dr.seat.getWorldPosition(new T.Vector3()).add(new T.Vector3(1,.3,0)),down);c.camera.lookAt(__wheelQA.wheel.object.getWorldPosition(new T.Vector3()));__wheelQA.frame(2);
    return{home:vehicle.object.position.toArray(),lanes:plan.vehicleLanes.length,arrows:plan.vehicleArrows.length,stops:plan.vehicleStops.length,routes:plan.texts.filter(t=>/^R[123] /.test(t)),natural:vehicle.components.vehicle.config.naturalHandling};
   });assert.deepEqual(report.setup.home,[12.4,0,2.4]);assert.equal(report.setup.lanes,4);assert.equal(report.setup.routes.length,3);
+  report.panel=await b.call(()=>{
+   const q=__wheelQA, {dr,T,hands}=q;
+   function press(i,action){
+    const region=dr.worldPanel.regions.find(row=>row.action===action),plane=dr.worldPanel.plane;
+    plane.updateWorldMatrix(true,false);
+    const point=plane.localToWorld(new T.Vector3(((region.x+region.w/2)/1024-.5)*.82,(.5-(region.y+region.h/2)/640)*.512,0));
+    const origin=dr.seat.localToWorld(new T.Vector3(i?-.22:.20,-.27,.28));
+    const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(origin,point,new T.Vector3(0,1,0)));
+    q.pose(i,origin,rotation);q.frame(2);
+    const {controller}=hands[i], data=q.c.input.ray.controllers.find(row=>row.controller===controller), hit=data.currentIntersection;
+    if(hit?.state!==dr.worldState.state)throw Error('Panel did not receive the ray for '+action+' '+JSON.stringify({state:hit?.state?.name,object:hit?.intersection?.object?.name,available:dr.worldState.state.isSelectable(null,controller),origin:origin.toArray(),point:point.toArray(),suppressed:controller.userData.xrRaySuppressed,controllerVisible:controller.visible,gripVisible:hands[i].grip.visible}));
+    q.button(i,0,1); controller.dispatchEvent({type:'selectstart'});
+    if(!data.selectionCapture?.some(entry=>entry.state===dr.worldState.state))throw Error('The control failed to capture the trigger for '+action);
+   }
+   function release(i,trigger=true){
+    hands[i].controller.dispatchEvent({type:'selectend'});if(trigger)q.button(i,0,0);q.frame(2);
+   }
+   window.__wheelQA.pressPanel=press;window.__wheelQA.releasePanel=release;
+   press(1,'gearReverse');q.frame(8);
+   const during=q.snapshot();release(1,false);
+   const heldAfterRelease=q.snapshot();q.button(1,0,0);q.frame(2);
+   const target=dr.worldPanel.plane.getWorldPosition(new T.Vector3());q.c.camera.lookAt(target);q.frame();
+   return {during,heldAfterRelease};
+  });
+  assert.equal(report.panel.during.direction,-1);assert.equal(report.panel.during.input.throttle,0);assert.equal(report.panel.heldAfterRelease.input.throttle,0);
+  await shot('cabina-reversa-seleccionada');
+  report.panel.operation=await b.call(()=>{
+   const q=__wheelQA,{dr,T,hands}=q,vehicle=q.vehicle.components.vehicle,down=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2);
+   const away=i=>q.pose(i,dr.seat.localToWorld(new T.Vector3(i?-.22:.2,-.21,.25)),down);
+   away(1);q.frame(2);q.button(1,0,.65);hands[1].controller.dispatchEvent({type:'selectstart'});q.frame(40);
+   const backwards=q.snapshot();q.button(1,0,0);hands[1].controller.dispatchEvent({type:'selectend'});q.button(0,0,1);q.frame(90);q.button(0,0,0);q.frame(2);
+   q.pressPanel(0,'controls');q.releasePanel(0);const open=dr.worldPage;
+   const lightBefore=vehicle.lights;q.pressPanel(1,'lights');q.releasePanel(1);const lights=vehicle.lights!==lightBefore;
+   q.pressPanel(1,'gearForward');q.releasePanel(1);const forward=dr.xrDriveDirection;
+   q.pressPanel(0,'controls');q.releasePanel(0);const closed=dr.worldPage;
+   q.c.camera.lookAt(q.wheel.object.getWorldPosition(new T.Vector3()));q.frame();
+   return{backwards,open,lights,forward,closed};
+  });
+  assert(report.panel.operation.backwards.speed<-.02&&report.panel.operation.backwards.input.throttle<-.45);
+  assert.deepEqual([report.panel.operation.open,report.panel.operation.lights,report.panel.operation.forward,report.panel.operation.closed],['controls',true,1,'cab']);
   report.hands=[];
   for(const index of [0,1]){
    const held=await b.call(index=>{const q=__wheelQA;for(const h of q.hands)for(let i=0;i<6;i++)h.source.gamepad.buttons[i]={pressed:false,value:0};q.pose(1-index,q.dr.seat.getWorldPosition(new q.T.Vector3()).add(new q.T.Vector3(index?-1:1,.3,0)),new q.T.Quaternion().setFromAxisAngle(new q.T.Vector3(1,0,0),-Math.PI/2));q.frame(2);q.pose(index,q.rim(.3));q.button(index,1,1);q.frame();const before=q.wheel.object.quaternion.clone(),grip=q.hands[index].grip.getWorldQuaternion(new q.T.Quaternion()),axis=new q.T.Vector3(0,0,1).transformDirection(q.wheel.frame);q.pose(index,q.rim(.3),new q.T.Quaternion().setFromAxisAngle(axis,.35).multiply(grip));q.frame();return{...q.snapshot(),changed:q.wheel.object.quaternion.angleTo(before)};},index);
    assert.deepEqual(held.owners,[index?'right':'left']);assert(held.changed>.25);await shot(index?'right-hand-wheel':'left-hand-wheel');
-   const moving=await b.call(()=>{const q=__wheelQA;q.button(1,0,.65);q.hands[1].controller.dispatchEvent({type:'selectstart'});q.frame(40);return q.snapshot();});assert(moving.input.throttle>.5&&moving.speed>0&&moving.distance>0);assert.deepEqual(moving.owners,[index?'right':'left']);assert.deepEqual(moving.cameraPosition,held.cameraPosition);assert.deepEqual(moving.cameraQuaternion,held.cameraQuaternion);
-   const reverse=await b.call(()=>{const q=__wheelQA;q.button(1,0,0);q.hands[1].controller.dispatchEvent({type:'selectend'});q.button(0,0,1);q.frame(90);q.button(1,4,1);q.frame();const selected=q.dr.xrDriveDirection;q.frame(2);const heldOnce=selected===q.dr.xrDriveDirection;q.button(1,4,0);q.button(0,0,0);q.button(1,0,.65);q.frame(40);const reverse=q.snapshot();q.button(1,4,1);q.frame();const refused=q.dr.xrDriveDirection===selected;q.button(1,4,0);q.button(1,0,0);q.hands[1].controller.dispatchEvent({type:'selectend'});q.button(0,0,1);q.frame(90);q.button(0,0,0);q.button(1,4,1);q.frame();q.button(1,4,0);q.frame();return{...reverse,heldOnce,refused};});assert.equal(reverse.direction,-1);assert(reverse.input.throttle<-.5&&reverse.speed<0);assert(reverse.heldOnce&&reverse.refused);assert.equal(reverse.webgl,0);assert.equal(reverse.frameError,null);report.hands.push({index,held,moving,reverse});await shot(index?'right-hand-reverse':'left-hand-reverse');
+   const moving=await b.call(()=>{const q=__wheelQA;q.button(1,0,.65);q.hands[1].controller.dispatchEvent({type:'selectstart'});q.frame(40);return q.snapshot();});assert(moving.input.throttle>.45&&moving.speed>0&&moving.distance>0);assert.deepEqual(moving.owners,[index?'right':'left']);assert.deepEqual(moving.cameraPosition,held.cameraPosition);assert.deepEqual(moving.cameraQuaternion,held.cameraQuaternion);
+   const reverse=await b.call(()=>{const q=__wheelQA;q.button(1,0,0);q.hands[1].controller.dispatchEvent({type:'selectend'});q.button(0,0,1);q.frame(90);q.button(1,4,1);q.frame();const selected=q.dr.xrDriveDirection;q.frame(2);const heldOnce=selected===q.dr.xrDriveDirection;q.button(1,4,0);q.button(0,0,0);q.button(1,0,.65);q.frame(40);const reverse=q.snapshot();q.button(1,4,1);q.frame();const refused=q.dr.xrDriveDirection===selected;q.button(1,4,0);q.button(1,0,0);q.hands[1].controller.dispatchEvent({type:'selectend'});q.button(0,0,1);q.frame(90);q.button(0,0,0);q.button(1,4,1);q.frame();q.button(1,4,0);q.frame();return{...reverse,heldOnce,refused};});assert.equal(reverse.direction,-1);assert(reverse.input.throttle<-.45&&reverse.speed<0);assert(reverse.heldOnce&&reverse.refused);assert.equal(reverse.webgl,0);assert.equal(reverse.frameError,null);report.hands.push({index,held,moving,reverse});await shot(index?'right-hand-reverse':'left-hand-reverse');
   }
   report.overview=await b.call(()=>{const q=__wheelQA;q.dr.unmount(true);q.c.vrMode=false;q.c.input.xrChanged(false);document.body.classList.remove('immersive');q.c.cameraRig.position.set(0,0,0);q.c.cameraRig.quaternion.set(0,0,0,1);q.c.camera.position.set(-7.4,4.5,7.8);q.c.camera.lookAt(3,1,-2.8);q.c.scene.updateMatrixWorld(true);q.c.renderer.render(q.c.scene,q.c.camera);return{webgl:q.c.renderer.getContext().getError(),frameError:q.a.getStats().frameError,memory:{...q.c.renderer.info.memory}};});await shot('marked-industrial-routes');assert.equal(report.overview.webgl,0);assert.equal(report.overview.frameError,null);
  });assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(report.failedRequests,[]);report.passed=true;

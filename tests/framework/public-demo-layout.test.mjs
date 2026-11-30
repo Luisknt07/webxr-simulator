@@ -36,13 +36,13 @@ test('public recipe keeps the robot flow, reachable stock, two truck docks and a
   assert.equal(monitor.scope,'line');
   assert(dashboard.position.distanceTo(transfer.source.position)<2,'The complete line controls belong beside the intake.');
   const station=f.document.getObjects('hall').filter(object=>object.name.startsWith('Puesto de operación · '));
-  assert.equal(station.length,3);
-  const [firstArm,secondArm,housing]=station.map(object=>new THREE.Box3().setFromObject(object));
+  assert.equal(station.length,2);
+  const [firstArm,secondArm]=station.map(object=>new THREE.Box3().setFromObject(object));
   const screen=new THREE.Box3().setFromObject(dashboard);
   const rail=new THREE.Box3().setFromObject(transfer.source.getObjectByName('Bastidor / FIFO'));
-  assert(screen.containsBox(housing));
+  assert(dashboard.scale.z<=.02,'A slim semitransparent face needs no full-size backing cabinet.');
   for(const arm of [firstArm,secondArm]){
-   assert(arm.intersectsBox(rail)&&arm.intersectsBox(housing),'Each arm joins the existing table frame to the monitor casing.');
+   assert(arm.intersectsBox(rail)&&arm.intersectsBox(screen),'Each arm joins the existing table frame to the rear of the screen.');
    assert(arm.min.y>floor.floorY+.7&&arm.min.x>screen.min.x,'The mount clears the floor and the active control face.');
    assert(transfer.belts.every(belt=>!new THREE.Box3().setFromObject(belt).intersectsBox(arm)));
   }

@@ -6,7 +6,7 @@ const hold = (action, label, code, key, vr, capability = '') =>
   Object.freeze({action, label, code, key, shift: false, vr, section: 'movement', capability, continuous: true});
 const ACTIONS = Object.freeze([
   command('quickStart','Arrancar y conducir','Enter','Enter','Botón Arrancar y conducir de la cabina'),
-  command('driveDirection','Sentido RV · avance / reversa','KeyF','Shift+F','A derecho, detenido y con el gatillo derecho suelto','operation',true,'naturalDrive'),
+  command('driveDirection','Sentido RV · avance / reversa','KeyF','Shift+F','A del mando derecho o D/R en el panel, con el vehículo detenido','operation',true,'naturalDrive'),
   command('powerOn', 'Encender', 'KeyB', 'B', 'Botón Encender de la cabina'),
   command('start', 'Marcha', 'KeyV', 'V', 'Botón Marcha de la cabina'),
   command('powerOff', 'Apagar', 'KeyB', 'Shift+B', 'Botón Apagar de la cabina', 'operation', true),

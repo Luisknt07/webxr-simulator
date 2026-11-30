@@ -227,6 +227,10 @@ export default class LineMonitorSystem {
   }
 
   release(entry, controller) { if (entry.presses.delete(controller)) entry.dirty = true; }
+  confirmButton(entry, key) { entry.pressFeedback = {key, until: this.previewClock + .42}; }
+  buttonConfirmed(entry, key) {
+    return entry.pressFeedback?.key === key && entry.pressFeedback.until > this.previewClock || Array.from(entry.presses.values()).includes(key);
+  }
   hover(entry,hit,controller){if(!entry.hovers)entry.hovers=new Map();const x=hit&&hit.uv&&hit.uv.x*WIDTH,y=hit&&hit.uv&&(1-hit.uv.y)*HEIGHT,region=hit&&hit.uv&&entry.regions.slice().reverse().find(r=>!r.disabled&&x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height&&(!r.polygon||inside({x,z:y},r.polygon))),key=region?region.key:null;if((entry.hovers.get(controller)||null)===key)return;if(key)entry.hovers.set(controller,key);else entry.hovers.delete(controller);entry.hoverDirty=true;}
 
   press(entry, hit, controller) {
@@ -238,7 +242,15 @@ export default class LineMonitorSystem {
     const pressed = Array.from(entry.presses.values()).some(key => key === region.key);
     entry.presses.set(controller, region.key); entry.dirty = true;
     if (pressed) return; // One virtual button has one action until both hands release it.
-    if(region.operation&&this.extension){try{this.extension.press(this,entry,region.operation);}catch(error){entry.notice=error.message;}return;}
+    if (region.operation && this.extension) {
+      try {
+        if (this.extension.press(this, entry, region.operation) === false) return;
+        this.confirmButton(entry, region.key);
+        if (this.simulation.pulse) this.simulation.pulse(controller, .18, 25);
+      } catch (error) { entry.notice = error.message; }
+      return;
+    }
+    this.confirmButton(entry, region.key);
     if (this.simulation.pulse) this.simulation.pulse(controller, .18, 25);
     if (region.product) { entry.selectedProductId = region.product; return; }
     if (region.part !== undefined) { entry.previewPart = region.part; return; }
@@ -443,11 +455,11 @@ export default class LineMonitorSystem {
   }
 
   button(entry, key, label, x, y, width, height, extra = {}) {
-    const pressed = Array.from(entry.presses.values()).includes(key),hovered=entry.hovers&&Array.from(entry.hovers.values()).includes(key), context = entry.drawing;
+    const pressed = this.buttonConfirmed(entry,key),hovered=entry.hovers&&Array.from(entry.hovers.values()).includes(key), context = entry.drawing;
     const intent={start:'rgba(55,142,106,.65)',stop:'#723f51',pause:'#67552e',emergency:'#94384d',resetEmergency:'#67552e'}[key],selected=extra.active&&!extra.disabled;
-    const fill=extra.disabled?'rgba(139,158,181,.12)':pressed?'#baf5e5':selected?'#9cebd9':hovered?'rgba(199,236,233,.22)':intent||'rgba(237,245,255,.09)';
-    spatialPanel.round(context,x,y,width,height,Math.min(12,height*.3),fill,extra.disabled?'rgba(215,232,255,.12)':selected?'#b7ffe9':hovered?'rgba(243,252,255,.65)':'rgba(219,236,255,.2)');
-    this.text(entry,label,x+10,y+height/2+6,extra.fontSize||16,extra.disabled?'#acbbce':selected||pressed?'#112c2c':COLORS.text,width-20);
+    const fill=pressed?'#baf5e5':extra.disabled?'rgba(139,158,181,.12)':selected?'#9cebd9':hovered?'rgba(199,236,233,.22)':intent||'rgba(237,245,255,.09)';
+    spatialPanel.round(context,x,y,width,height,Math.min(12,height*.3),fill,pressed||selected?'#b7ffe9':extra.disabled?'rgba(215,232,255,.12)':hovered?'rgba(243,252,255,.65)':'rgba(219,236,255,.2)');
+    this.text(entry,label,x+10,y+height/2+6,extra.fontSize||16,pressed||selected?'#112c2c':extra.disabled?'#acbbce':COLORS.text,width-20);
     entry.regions.push(Object.assign({key, x, y, width, height}, extra));
   }
 
@@ -912,10 +924,11 @@ export default class LineMonitorSystem {
       this.displayResolution.update(entry, delta, editing, shown);
       const active = shown && !editing && this.simulation.running, input = this.ctx.raycontrol;
       if (entry.active !== active && input) {
-        if (active) input.activateState(entry.name); else { input.deactivateState(entry.name); entry.presses.clear(); }
+        if (active) input.activateState(entry.name); else { input.deactivateState(entry.name); entry.presses.clear(); entry.pressFeedback = null; }
         entry.active = active; entry.dirty = true;
       }
       entry.elapsed += Math.max(0, Math.min(1, number(delta)));
+      if (entry.pressFeedback && entry.pressFeedback.until <= this.previewClock) { entry.pressFeedback = null; entry.dirty = true; }
       if(entry.hoverDirty&&entry.elapsed>=.067){entry.hoverDirty=false;entry.dirty=true;}
       const interval = 1 / Math.max(1, Math.min(10, number(config.refreshHz) || 4));
       if (!shown || !entry.dirty && entry.elapsed < interval) return;
@@ -935,6 +948,7 @@ export default class LineMonitorSystem {
 
   dispose() {
     Array.from(this.entries.keys()).forEach(owner => this.remove(owner)); this.roomId = null;
+    this.extension?.dispose?.();
     this.previewCache.forEach(value => { value.canvas.width = value.canvas.height = 0; }); this.previewCache.clear(); nativeIllustration.clearCache();
     this.inventory = []; this.inventoryStamp = []; this.inventoryDirty = true; this.scanElapsed = 1;
   }

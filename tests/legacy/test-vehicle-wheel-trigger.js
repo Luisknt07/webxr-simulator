@@ -29,6 +29,34 @@ for(const index of [0,1]){
   right.grip.visible=false;f.driving.beforeStep();assert.equal(f.v.input.throttle,0);right.grip.visible=true;f.driving.beforeStep();assert.equal(f.v.input.throttle,0,'Tracking recovery requires a released trigger.');
  }finally{f.driving.dispose();f.runtime.stop();}
 }
+const selector=fixture();
+try{
+ const {driving,v,hands}=selector, state=driving.worldState.state, [left,right]=hands;
+ const aimGear=(action,data)=>{
+  const {x,y,w,h}=driving.worldPanel.regions.find(region=>region.action===action);
+  const hit={uv:new T.Vector2((x+w/2)/1024,1-(y+h/2)/640)};
+  assert(state.isSelectable(hit,data.controller));
+  press(data,0,true);data.selectionCapture=[{state,intersection:hit}];data.captureConsumed=true;
+  state.onSelectStart(hit,data.controller);
+ };
+ const release=data=>{state.onSelectEnd(null,data.controller);data.selectionCapture=null;data.captureConsumed=false;};
+ selector.pose(right,rim(selector,.2));driving.beforeStep();
+ assert(driving.cab.hands.get(right.controller).hover,'The free hand is in reach of a physical control.');
+ aimGear('gearReverse',right);
+ assert.equal(driving.xrDriveDirection,-1,'The right trigger on R is a selection, not acceleration.');
+ driving.beforeStep();assert.equal(v.input.throttle,0);
+ release(right);driving.beforeStep();assert.equal(v.input.throttle,0,'A held trigger after selection does not accelerate.');
+ press(right,0,false);driving.beforeStep();
+ press(right,0,true);driving.beforeStep();assert(v.input.throttle<0);
+ aimGear('gearForward',left);assert.equal(driving.xrDriveDirection,-1,'A left-hand selection still respects a separate active accelerator.');
+ release(left);press(left,0,false);press(right,0,false);
+ aimGear('gearForward',right);assert.equal(driving.xrDriveDirection,1,'A gear command can use the current trigger state before the next physics frame.');
+ release(right);press(right,0,false);driving.beforeStep();
+ aimGear('gearForward',right);assert.equal(driving.xrDriveDirection,1,'Direct gear controls are idempotent.');
+ release(right);press(right,0,false);driving.beforeStep();
+ press(right,1,true);driving.beforeStep();assert(driving.cab.hands.get(right.controller).control);
+ press(right,4,true);driving.beforeStep();assert.equal(driving.xrDriveDirection,-1,'A switches gear with the right hand still on the wheel.');
+}finally{selector.driving.dispose();selector.runtime.stop();}
 // Source ordering is not left/right ordering in WebXR.
 const ordered=fixture();try{ordered.ctx.raycontrol.controllers=ordered.hands.slice().reverse();ordered.hands[1].inputSource.gamepad.buttons[0]={pressed:true,value:.6};ordered.driving.beforeStep();assert(ordered.v.input.throttle>.4&&ordered.v.input.throttle<.5);press(ordered.hands[0],0,true);ordered.driving.beforeStep();assert.equal(ordered.v.input.throttle,0);}finally{ordered.driving.dispose();ordered.runtime.stop();}
 for(const index of [0,1]){
