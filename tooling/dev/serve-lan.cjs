@@ -26,6 +26,7 @@ async function startLAN(env=process.env){
  const proxy=https.createServer(tls,(req,res)=>{
   if(req.url==='/smarttwin-lan-ca.crt'){res.writeHead(200,{'Content-Type':'application/x-x509-ca-cert','Content-Disposition':'attachment; filename="smarttwin-lan-ca.crt"','Cache-Control':'no-store'});return res.end(tls.ca);}
   const media=/^\/rtc(?:\/|\?|$)/.test(req.url),headers={...req.headers,'x-forwarded-proto':'https','x-forwarded-for':req.socket.remoteAddress};
+  delete headers['x-forwarded-host'];
   const upstream=http.request({hostname:'127.0.0.1',port:media?mediaPort:apiPort,path:req.url,method:req.method,headers},answer=>{res.writeHead(answer.statusCode,answer.headers);answer.pipe(res);});upstream.on('error',()=>{if(!res.headersSent)res.writeHead(503);res.end('Servicio local no disponible.');});req.pipe(upstream);
  });
  proxy.on('connection',socket=>{sockets.add(socket);socket.on('close',()=>sockets.delete(socket));});

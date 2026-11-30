@@ -15,6 +15,12 @@ async function startLocal(env=process.env){
  try{
   await freePort(apiPort);
   const serverEnv={...env,SMARTTWIN_API_HOST:'127.0.0.1',SMARTTWIN_API_PORT:String(apiPort),SMARTTWIN_ALLOW_INSECURE_LOCAL:'true'};
+  const tunnelFile=path.join(ROOT,'data/local-native-rooms/dev-tunnel-origin.txt');
+  const tunnelOrigin=env.SMARTTWIN_DEV_TUNNEL_ORIGIN ?? (fs.existsSync(tunnelFile)?fs.readFileSync(tunnelFile,'utf8').trim():'');
+  if(tunnelOrigin){
+   serverEnv.SMARTTWIN_DEV_TUNNEL_ORIGIN=tunnelOrigin;
+   serverEnv.SMARTTWIN_TRUSTED_PROXY_ADDRESSES=['127.0.0.1',env.SMARTTWIN_TRUSTED_PROXY_ADDRESSES].filter(Boolean).join(',');
+  }
   if(!env.SMARTTWIN_ROOM_URL){
    const mediaPort=port(env.SMARTTWIN_LOCAL_MEDIA_PORT,7880),iceTCP=port(env.SMARTTWIN_LOCAL_ICE_TCP_PORT,7881),iceUDP=port(env.SMARTTWIN_LOCAL_ICE_UDP_PORT,7882);
    if(new Set([apiPort,mediaPort,iceTCP,iceUDP]).size!==4)throw Error('Los servicios locales requieren puertos distintos.');await freePort(mediaPort);await freePort(iceTCP);

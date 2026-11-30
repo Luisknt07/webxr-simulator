@@ -65,7 +65,8 @@ function verifyWrite(req, binary = false) {
     let allowed = false;
     try {
       const protocol = req.studioSecure || req.socket?.encrypted ? 'https:' : 'http:';
-      allowed = origin === new URL(protocol + '//' + req.headers.host).origin;
+      const target = req.studioProxyOrigin || new URL(protocol + '//' + req.headers.host).origin;
+      allowed = origin === target || (origin === req.studioRewrittenOrigin && req.headers['sec-fetch-site'] === 'same-origin');
     } catch (_) { /* Invalid Origin is rejected below. */ }
     if (!allowed) throw new ApiError(403, 'La solicitud debe venir del mismo sitio.', 'forbidden');
   }

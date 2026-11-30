@@ -85,6 +85,19 @@ local. Consulta [dispositivos y replicación](docs/metaverse-devices-and-replica
 para puertos, preparación de sesión, cámara opcional y límites de validación.
 Si ya has configurado `SMARTTWIN_ROOM_URL`, se utiliza ese servicio de salas.
 
+Si reenvías el puerto **8081** desde **Ports** en VS Code, configura la dirección
+HTTPS que aparece en **Forwarded Address** antes de arrancar `serve:local` o
+`serve:lan`. El servidor usa esa dirección exacta para el inicio de sesión y el registro.
+
+```powershell
+$env:SMARTTWIN_DEV_TUNNEL_ORIGIN = 'https://tu-tunel-8081.use.devtunnels.ms'
+npm.cmd run serve:lan
+```
+
+Para conservarla en este equipo, también puedes guardarla en una sola línea en
+`data/local-native-rooms/dev-tunnel-origin.txt`. Actualiza el valor si VS Code cambia
+la dirección reenviada.
+
 Desde un PC conectado a una sala, **Compartir pantalla** abre el selector de
 pestaña, ventana o escritorio. Los demás ven la presentación en un monitor
 dentro del escenario y pueden ampliarla desde **Sala grupal**. Hay un presentador

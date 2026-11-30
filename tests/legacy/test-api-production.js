@@ -83,6 +83,27 @@ async function run(){
   assert.equal((await request(origin,'/api/studio/users/'+beta.data.user.id+'/role','PUT',{role:'viewer'},ownerCookie)).status,200);assert.equal((await request(origin,'/api/projects','POST',{name:'Forbidden',document},beta.cookie)).status,403);
   const secure=await start({trustedProxyAddresses:['192.0.2.1']});assert.equal((await request(secure.origin,'/api/studio/me','GET',undefined,ownerCookie,{'x-forwarded-proto':'https'})).status,426);
   const proxy=await start({trustedProxyAddresses:['127.0.0.1']}),proxied=await request(proxy.origin,'/api/studio/login','POST',{username:'local_owner',password:'Synthetic-owner-password-123'},undefined,{'x-forwarded-proto':'https','x-forwarded-for':'198.51.100.77'});assert.equal(proxied.status,200);assert(proxied.headers.get('set-cookie').includes('; Secure'));assert(proxied.headers.get('set-cookie').includes('; HttpOnly'));assert(proxy.app.api.studio.rate.has('login:198.51.100.77'),'Only an exact trusted proxy supplies the client rate-limit key.');
+
+  const tunnelOrigin='https://smarttwin-fixture-8081.use.devtunnels.ms';
+  const tunnelHeaders={'x-forwarded-proto':'https','x-forwarded-host':new URL(tunnelOrigin).host,'sec-fetch-site':'same-origin'};
+  const ownerCredentials={username:'local_owner',password:'Synthetic-owner-password-123'};
+  const tunnelLogin=(target,origin,headers=tunnelHeaders)=>request(target.origin,'/api/studio/login','POST',ownerCredentials,undefined,{...headers,Origin:origin});
+  assert.throws(()=>createApplication({...baseOptions,devTunnelOrigin:tunnelOrigin,allowInsecureLocal:true}),/loopback/);
+  assert.throws(()=>createApplication({...baseOptions,devTunnelOrigin:tunnelOrigin+'/play',trustedProxyAddresses:['127.0.0.1']}),/dirección HTTPS exacta/);
+  assert.equal((await tunnelLogin(proxy,tunnelOrigin)).status,403,'The forwarded host needs an explicitly configured origin.');
+  const tunnel=await start({allowInsecureLocal:true,trustedProxyAddresses:['127.0.0.1'],devTunnelOrigin:tunnelOrigin});
+  const session=await tunnelLogin(tunnel,tunnelOrigin);
+  assert.equal(session.status,200);
+  assert.match(session.headers.get('set-cookie'),/; HttpOnly; SameSite=Strict;.*; Secure/);
+  const tunnelSignup=await request(tunnel.origin,'/api/studio/register','POST',{username:'tunnel_member',password:'Synthetic-member-password-123'},undefined,{...tunnelHeaders,Origin:tunnel.origin});
+  assert.equal(tunnelSignup.status,201,'Dev Tunnels can rewrite a same-origin POST to the same loopback authority.');
+  assert.match(tunnelSignup.headers.get('set-cookie'),/; Secure/);
+  assert.equal((await tunnelLogin(tunnel,tunnelOrigin,{})).status,403,'Direct HTTP never borrows the configured tunnel origin.');
+  assert.equal((await tunnelLogin(tunnel,tunnel.origin,{})).status,200,'Direct local sign-in continues to use its own origin.');
+  assert.equal((await tunnelLogin(tunnel,tunnel.origin,{...tunnelHeaders,'sec-fetch-site':'same-site'})).status,403);
+  assert.equal((await tunnelLogin(tunnel,tunnelOrigin,{...tunnelHeaders,'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await tunnelLogin(tunnel,tunnelOrigin,{...tunnelHeaders,'x-forwarded-host':'other-fixture.use.devtunnels.ms'})).status,403);
+  assert.equal((await tunnelLogin(tunnel,'https://other-fixture.use.devtunnels.ms')).status,403);
   // Reproduce a real package exchange while both servers stay alive. Local
   // assets follow the new manifest; production remains pinned, and sessions
   // and the public/private boundary are unchanged.

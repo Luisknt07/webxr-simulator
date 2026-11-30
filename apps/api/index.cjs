@@ -12,6 +12,13 @@ const ROOT=path.resolve(__dirname,'../..'),PUBLIC_SCENE='vr-robot-dispatch';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ip=value=>String(value||'').replace(/^::ffff:/,'');
 const loopback=value=>['127.0.0.1','::1','localhost'].includes(value);
+function devTunnelOrigin(value){
+ if(!value)return null;
+ let url;
+ try{url=new URL(value);}catch(_){ /* Report the invalid configuration below. */ }
+ if(url?.protocol!=='https:'||!/^[a-z0-9.-]+\.devtunnels\.ms$/.test(url.hostname)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error('SMARTTWIN_DEV_TUNNEL_ORIGIN requiere la dirección HTTPS exacta del puerto reenviado.');
+ return url;
+}
 const artifactStamp=stat=>[stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(':');
 function relativePath(value){return typeof value==='string'&&value.length>0&&!value.startsWith('/')&&!value.includes(':')&&!value.includes('\\')&&!value.includes('%')&&!value.includes('\0')&&!value.split('/').some(part=>!part||part==='.'||part==='..');}
 function artifact(directory,publicProfile){
@@ -47,7 +54,9 @@ function login(res,next){
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.wasm':'application/wasm','.glb':'model/gltf-binary','.gltf':'model/gltf+json','.wav':'audio/wav','.ogg':'audio/ogg','.mp3':'audio/mpeg','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf'};
 function createApplication(options={}){
  const host=options.host||'127.0.0.1',trusted=new Set((options.trustedProxyAddresses||[]).map(ip)),allowLocal=options.allowInsecureLocal===true;
+ const tunnel=devTunnelOrigin(options.devTunnelOrigin);
  if([...trusted].some(value=>!net.isIP(value)))throw Error('Los proxies confiables deben declararse mediante direcciones IP exactas.');
+ if(tunnel&&(!loopback(host)||![...trusted].some(loopback)))throw Error('El túnel requiere que la API y su proxy confiable estén en loopback.');
  if(allowLocal&&!loopback(host))throw Error('HTTP sin TLS sólo se permite con escucha local explícita.');
  if(!options.tls&&!trusted.size&&!allowLocal)throw Error('Configura TLS o un proxy HTTPS confiable; para desarrollo local usa allowInsecureLocal explícito.');
  let publicBuild=artifact(options.publicDir||path.join(ROOT,'artifacts/public-viewer'),true),workspaceBuild=artifact(options.workspaceDir||path.join(ROOT,'artifacts/workspace'),false);
@@ -55,8 +64,17 @@ function createApplication(options={}){
    exampleCatalogPath:options.exampleCatalogPath||path.join(ROOT,'projects/smarttwin/scenes/catalog.json'),projectionsDir:options.projectionsDir||path.join(ROOT,'projects/smarttwin/scenes'),maintenanceIntervalMs:options.maintenanceIntervalMs,onError:options.onError});
  const handler=async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
-  const trustedPeer=trusted.has(ip(req.socket.remoteAddress)),forwardedAddress=req.headers['x-forwarded-for'];
-  req.studioSecure=!!req.socket.encrypted||(trustedPeer&&req.headers['x-forwarded-proto']==='https');
+  const peer=ip(req.socket.remoteAddress),trustedPeer=trusted.has(peer),forwardedAddress=req.headers['x-forwarded-for'];
+  const forwardedHTTPS=trustedPeer&&req.headers['x-forwarded-proto']==='https';
+  req.studioSecure=!!req.socket.encrypted||forwardedHTTPS;
+  if(tunnel&&forwardedHTTPS&&loopback(peer)&&req.headers['x-forwarded-host']===tunnel.host){
+   req.studioProxyOrigin=tunnel.origin;
+   // Dev Tunnels can rewrite Origin together with the upstream Host. Bound
+   // the rewrite to this listener's loopback authority and port.
+   const port=req.socket.localPort;
+   const localHost=['localhost','127.0.0.1','[::1]'].find(value=>req.headers.host===value+':'+port||req.headers.host===value);
+   if(localHost)req.studioRewrittenOrigin=new URL('http://'+localHost+':'+port).origin;
+  }
   // A configured proxy must overwrite, rather than append, this header. An
   // untrusted peer or an ambiguous chain never supplies the rate-limit key.
   req.studioClientAddress=trustedPeer&&typeof forwardedAddress==='string'&&net.isIP(forwardedAddress)?ip(forwardedAddress):ip(req.socket.remoteAddress);
@@ -115,7 +133,7 @@ async function main(){
  const env=process.env,port=Number(env.SMARTTWIN_API_PORT||8081);if(!Number.isInteger(port)||port<1||port>65535)throw Error('SMARTTWIN_API_PORT no es válido.');
  if(!!env.SMARTTWIN_TLS_KEY!==!!env.SMARTTWIN_TLS_CERT)throw Error('Configura la clave y el certificado TLS juntos.');
  const app=createApplication({host:env.SMARTTWIN_API_HOST||'127.0.0.1',dataDir:env.SMARTTWIN_DATA_DIR,publicDir:env.SMARTTWIN_PUBLIC_DIR,workspaceDir:env.SMARTTWIN_WORKSPACE_DIR,
-  trustedProxyAddresses:(env.SMARTTWIN_TRUSTED_PROXY_ADDRESSES||'').split(',').map(value=>value.trim()).filter(Boolean),allowInsecureLocal:env.SMARTTWIN_ALLOW_INSECURE_LOCAL==='true',
+  trustedProxyAddresses:(env.SMARTTWIN_TRUSTED_PROXY_ADDRESSES||'').split(',').map(value=>value.trim()).filter(Boolean),allowInsecureLocal:env.SMARTTWIN_ALLOW_INSECURE_LOCAL==='true',devTunnelOrigin:env.SMARTTWIN_DEV_TUNNEL_ORIGIN,
   roomMedia:{url:env.SMARTTWIN_ROOM_URL,loopbackURL:env.SMARTTWIN_ROOM_LOOPBACK_URL,inviteOrigin:env.SMARTTWIN_ROOM_INVITE_ORIGIN,serverURL:env.SMARTTWIN_ROOM_SERVER_URL,apiKey:env.SMARTTWIN_ROOM_API_KEY,apiSecret:env.SMARTTWIN_ROOM_API_SECRET},
   tls:env.SMARTTWIN_TLS_KEY?{key:fs.readFileSync(env.SMARTTWIN_TLS_KEY),cert:fs.readFileSync(env.SMARTTWIN_TLS_CERT)}:null});
  await new Promise((resolve,reject)=>{app.server.once('error',reject);app.server.listen(port,app.host,resolve);});console.log('SmartTwin API disponible en el puerto '+port+'.');
