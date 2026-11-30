@@ -25,16 +25,21 @@ async function run(){
      const maps=new Set(visual.children.filter(n=>n.material.map).map(n=>n.material.map));
      const signs=floor.userData.editorDescriptor.signs;
      const pedestrian=signs.find(s=>s[3]===0&&s[4]===4),station=c.studio.workshop.items.filter(item=>item.stationSlot);
-     return{meshes:visual.children.length,atlasCount:maps.size,opaque:!face.material.transparent&&face.material.depthWrite,vertexColours:face.geometry.attributes.color.count,signs:signs.length,floorSigns:signs.filter(s=>s.length===5||s[6]===0).length,wallSigns:signs.filter(s=>s[6]===1).length,pedestrianClear:station.length===2&&station.every(item=>Math.abs(pedestrian[1]-item.position[2])>.68+(item.size?.[0]||2.8)/2+.1),headersMounted:headers.every(h=>Math.abs(Math.abs(h.position.z)-10)<.082&&Math.abs(h.position.y-3.63)<.001),headersOpaque:headers.length===4&&headers.every(h=>!h.material.transparent&&h.material.depthWrite),headerColours:headers.map(h=>{const canvas=h.material.map.image;return [...canvas.getContext('2d').getImageData(canvas.width-8,8,1,1).data];}),webgl:c.renderer.getContext().getError()};
+     const queues=objects.filter(o=>/camión (REC|DES)-01/.test(o.name)&&c.editor.document.getBehaviors(o).some(b=>b.type==='palletQueue'));
+     return{meshes:visual.children.length,atlasCount:maps.size,opaque:!face.material.transparent&&face.material.depthWrite,vertexColours:face.geometry.attributes.color.count,signs:signs.length,floorSigns:signs.filter(s=>s.length===5||s[6]===0).length,wallSigns:signs.filter(s=>s[6]===1).length,truckQueues:queues.length,arrivingPallets:objects.filter(o=>/^REC-01-P/.test(o.name)).length,pedestrianClear:station.length===2&&station.every(item=>Math.abs(pedestrian[1]-item.position[2])>.68+(item.size?.[0]||2.8)/2+.1),headersMounted:headers.every(h=>Math.abs(Math.abs(h.position.z)-10)<.082&&Math.abs(h.position.y-3.03)<.001),headersOpaque:headers.length===2&&headers.every(h=>!h.material.transparent&&h.material.depthWrite),headerColours:headers.map(h=>{const canvas=h.material.map.image;return [...canvas.getContext('2d').getImageData(canvas.width-8,8,1,1).data];}),webgl:c.renderer.getContext().getError()};
     });
-    const result=report[name];assert(result.opaque&&result.headersOpaque&&result.headersMounted&&result.pedestrianClear);assert.equal(result.floorSigns,2);assert.equal(result.wallSigns,4);assert.equal(result.atlasCount,1);assert(result.meshes<=8&&result.signs===6&&result.vertexColours>100);assert.equal(result.webgl,0);
+    const result=report[name];assert(result.opaque&&result.headersOpaque&&result.headersMounted&&result.pedestrianClear);assert.equal(result.floorSigns,2);assert.equal(result.wallSigns,6);assert.equal(result.truckQueues,2);assert.equal(result.arrivingPallets,2);assert.equal(result.atlasCount,1);assert(result.meshes<=8&&result.signs===8&&result.vertexColours>100);assert.equal(result.webgl,0);
     assert(result.headerColours.some(c=>c[1]>100&&c[0]===0&&c[3]===255),'Exit has an opaque green field.');
     await shot(b,name+'-pedestrian-wall',[-5.6,1.8,8.2],[-8.92,1.75,7.8]);
     await shot(b,name+'-warehouse-wall',[11.5,1.8,2.7],[14.92,1.75,2.7]);
     await shot(b,name+'-forklift-warning',[6.35,2.8,5.6],[6.35,.03,3.8]);
     await shot(b,name+'-prohibition',[-1.65,2.8,4.8],[-1.65,.03,2.95]);
     await shot(b,name+'-floor',[10,4.7,8],[1,0,0]);
-    await shot(b,name+'-exit',[9.4,2.9,6.5],[9.4,3.63,10]);
+    await shot(b,name+'-exit',[-6.8,2.1,6.5],[-6.8,3.03,10]);
+    await shot(b,name+'-receiving-dock',[12.4,1.65,-6.5],[12.4,1.2,-12.8]);
+    await shot(b,name+'-dispatch-dock',[12.4,1.65,6.5],[12.4,1.2,12.8]);
+    await shot(b,name+'-truck-interior',[12.4,1.65,-9.7],[12.4,.95,-14.8]);
+    await shot(b,name+'-warehouse-layout',[-5.6,4.7,8.7],[5,.5,-3.5]);
    });
   }
   assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(report.failedRequests,[]);assert.deepEqual(fixture.errors,[]);report.passed=true;

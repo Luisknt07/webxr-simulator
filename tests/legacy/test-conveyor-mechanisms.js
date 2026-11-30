@@ -17,7 +17,7 @@ function code(file) { return fs.readFileSync(__layout.map(path.join(__layout.old
 const robotPrefabs = require('../support/load-robot-prefabs.js')(THREE);
 const prefabRequire = robotPrefabs.resolve;
 const prefabs = new Function('THREE', 'behaviorSchema', 'require', code("modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js") + '\nreturn {createIndustrialPrefab,createProductVisual,createSourceProductVisual};')(THREE, behaviorSchema, prefabRequire);
-const SceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', code("packages/project-model/src/SceneDocument.js").replace('default class SceneDocument', 'return class SceneDocument'))(THREE, behaviorSchema, prefabs.createIndustrialPrefab);
+const SceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab','require', code("packages/project-model/src/SceneDocument.js").replace('default class SceneDocument', 'return class SceneDocument'))(THREE, behaviorSchema, prefabs.createIndustrialPrefab,require('node:module').createRequire(path.join(__layout.root,'packages/project-model/src/SceneDocument.js')));
 const ProductFeedback = new Function('THREE', code("modules/logistica-industrial/functions/flujo-materiales/runtime/ProductFeedback.js").replace('default class ProductFeedback', 'return class ProductFeedback'))(THREE);
 const RobotRuntime = require('../support/load-robot-runtime.js')(THREE, robotPrefabs);
 const RuntimeNativeRenderBanks = new Function('THREE', code('modules/logistica-industrial/functions/presentacion/runtime/RuntimeNativeRenderBanks.js').replace('default class RuntimeNativeRenderBanks','return class RuntimeNativeRenderBanks'))(THREE);

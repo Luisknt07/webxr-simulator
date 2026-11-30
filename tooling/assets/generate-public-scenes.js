@@ -7,7 +7,7 @@ const publicTraffic=require('../../projects/smarttwin/PublicDemoTraffic.cjs');
 const read = file => fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/generate-public-scenes.js"), '..', file)), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
 const dependencies = require('../../tests/support/load-robot-prefabs')(THREE);
 const factory = new Function('THREE', 'behaviorSchema', 'require', read("modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js") + '\nreturn createIndustrialPrefab;')(THREE, schema, dependencies.resolve);
-const Document = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', read("packages/project-model/src/SceneDocument.js").replace('default class SceneDocument', 'return class SceneDocument'))(THREE, schema, factory);
+const Document = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab','require', read("packages/project-model/src/SceneDocument.js").replace('default class SceneDocument', 'return class SceneDocument'))(THREE, schema, factory,require('node:module').createRequire(path.join(__layout.root,'packages/project-model/src/SceneDocument.js')));
 
 // Reads production factories and bundled models only, never SQLite/accounts.
 class ExampleDocument extends Document { _newId() { let id; do {id = 'custom-public-' + this.nextId++;} while (this.objects.has(id)); return id; } }

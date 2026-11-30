@@ -7,7 +7,7 @@ function seedPublicDemoStock(THREE, simulation) {
   for (const product of simulation.products.values()) {
     const config = product.record && product.record.components.product && product.record.components.product.config;
     const source = config && simulation.records.get(config.sourceId);
-    if (!source || !source.components.palletQueue || !source.components.palletQueue.rack) continue;
+    if (!source || !source.components.palletQueue) continue;
     const api = simulation.palletQueueRuntime;
     product.object.updateWorldMatrix(true, true);
     const center = product.bounds.clone().applyMatrix4(product.object.matrixWorld).getCenter(new THREE.Vector3());
@@ -15,7 +15,7 @@ function seedPublicDemoStock(THREE, simulation) {
     const desiredRotation = new THREE.Quaternion();
     if (placement) placement.matrix.decompose(new THREE.Vector3(), desiredRotation, new THREE.Vector3());
     if (!placement || product.object.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3().setFromMatrixPosition(placement.matrix)) > .04 || product.object.getWorldQuaternion(new THREE.Quaternion()).angleTo(desiredRotation) > .04) {
-      throw new Error('El pallet inicial no está apoyado en una ubicación libre de la estantería.');
+      throw new Error('El pallet inicial no está apoyado en una ubicación libre del almacén o del camión.');
     }
     const entry = simulation.sourceRuntime.entryForProduct(source, product);
     if (!api.receive(source, entry, true, placement)) throw new Error('No se pudo registrar el pallet de reserva en la estantería.');

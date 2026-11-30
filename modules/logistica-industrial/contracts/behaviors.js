@@ -194,7 +194,7 @@ const definitions = [
   ]},
   {type: 'palletQueue', label: 'Pallet Queue / almacén temporal con estibas', fields: [
     checkbox('withPanel', 'Panel de control local', true),
-    number('palletCapacity', 'Posiciones de pallets', 1, 1, 4, 1), checkbox('acceptsPallets', 'Recibir pallets completos', false),
+    number('palletCapacity', 'Posiciones de pallets', 1, 1, 4, 1), number('palletBayColumns', 'Pallets por fila', 2, 1, 2, 1), checkbox('acceptsPallets', 'Recibir pallets completos', false),
     checkbox('palletize', 'Consolidar cajas reales sobre pallet para montacargas', false),
     number('palletizeLimit', 'Pallets vacíos disponibles por ejecución', 2, 1, 32, 1),
     {key: 'palletType', label: 'Formato de pallet', input: 'select', default: 'custom', options: productSources.pallets.types.map(value => ({value: value.id, label: value.label}))},
@@ -407,7 +407,7 @@ function normalizeBehaviors(list) {
       } else {
       warehouseRacks.FIELDS.forEach(field => delete result[field.key]);
       if (result.palletCapacity > 4) throw new Error('El almacén a piso admite hasta cuatro posiciones de pallet.');
-      ['capacity', 'columns', 'rows', 'layers', 'palletCapacity'].forEach(key => { if (!Number.isInteger(result[key])) throw new Error('El valor de ' + key + ' debe ser un entero.'); });
+      ['capacity', 'columns', 'rows', 'layers', 'palletCapacity','palletBayColumns'].forEach(key => { if (!Number.isInteger(result[key])) throw new Error('El valor de ' + key + ' debe ser un entero.'); });
       if (result.layoutMode === 'fit' && result.layers > 5) throw new Error('El empaque por dimensiones admite hasta 5 niveles.');
       if (result.layoutMode !== 'fit' && result.capacity > 128) throw new Error('La capacidad de cuadricula admite hasta 128 cargas.');
       if (result.capacity > (result.acceptsPallets ? result.palletCapacity : result.layoutMode === 'fit' ? 500 : result.columns * result.rows * result.layers * result.palletCapacity)) throw new Error('La capacidad supera las posiciones disponibles en las estibas.');

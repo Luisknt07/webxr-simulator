@@ -12,10 +12,10 @@ function settings(value = {}) {
   const base = pallets.dimensions(value), width = number(base.width, 1.2, 0.4, 4), depth = number(base.depth, 1.05, 0.4, 4);
   const fit = value.layoutMode === 'fit';
   const columns = number(value.columns, 4, 1, 8, true), rows = number(value.rows, 3, 1, 8, true), layers = number(value.layers, 4, 1, fit ? 5 : 8, true);
-  const palletCapacity = number(value.palletCapacity, 1, 1, 4, true), acceptsPallets = value.acceptsPallets === true;
+  const palletCapacity = number(value.palletCapacity, 1, 1, 4, true), palletBayColumns=number(value.palletBayColumns,2,1,2,true), acceptsPallets = value.acceptsPallets === true;
   const maximum = acceptsPallets ? palletCapacity : fit ? 500 : columns * rows * layers * palletCapacity;
   const capacity = number(value.capacity, Math.min(48, maximum), 1, Math.min(fit ? 500 : 128, maximum), true);
-  return Object.assign({}, value, {width, depth, columns, rows, layers, palletCapacity, acceptsPallets, capacity, palletHeight: base.height});
+  return Object.assign({}, value, {width, depth, columns, rows, layers, palletCapacity,palletBayColumns, acceptsPallets, capacity, palletHeight: base.height});
 }
 function bayCapacity(config, index) {
   if (racks.isRack(config)) return index >= 0 && index < racks.normalize(config).capacity ? 1 : 0;
@@ -25,7 +25,7 @@ function bayCapacity(config, index) {
 }
 function layout(value = {}) {
   if (racks.isRack(value)) return racks.layout(value);
-  const config = settings(value), bayColumns = config.palletCapacity === 1 ? 1 : 2, bayRows = Math.ceil(config.palletCapacity / bayColumns);
+  const config = settings(value), bayColumns = Math.min(config.palletCapacity,config.palletBayColumns), bayRows = Math.ceil(config.palletCapacity / bayColumns);
   // A tall stored load must leave room for the next load's leading half to
   // reach the transfer port. Legacy short-carton grids keep their old ports.
   const admission = config.layoutMode === 'fit' || config.palletType && config.palletType !== 'custom' ? config.width + .1 : .4;
