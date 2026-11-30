@@ -1,6 +1,7 @@
 'use strict';
 const pallets = require('./palletTypes.js');
 const productEquipment = require('./product-equipment.js');
+const objectPhysics = require('../../../../../packages/physics/shared/object-physics.cjs');
 
 const types = productEquipment.PRODUCT_TYPES.map(item => item.value);
 const MAX_CATALOG = 8;
@@ -28,7 +29,7 @@ function normalizeCatalog(value) {
     try { rows = JSON.parse(rows); } catch (_) { throw new Error('El catálogo debe contener una lista válida de productos.'); }
   }
   if (!Array.isArray(rows) || rows.length > MAX_CATALOG) throw new Error('El catálogo admite hasta 8 tipos de producto.');
-  const ids = new Set(), keys = ['id', 'name', 'type', 'width', 'height', 'depth', 'color', 'quality', 'defect', 'mass', 'base', 'variant', 'units', 'catalogueEquipmentId', 'materialClass'];
+  const ids = new Set(), keys = ['id', 'name', 'type', 'width', 'height', 'depth', 'color', 'quality', 'defect', 'mass', 'base', 'variant', 'units', 'catalogueEquipmentId', 'materialClass'].concat(objectPhysics.KEYS);
   return rows.map(row => {
     if (!plain(row) || Object.keys(row).some(key => !keys.includes(key))) throw new Error('El producto contiene campos no compatibles.');
     if (typeof row.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(row.id) || ids.has(row.id)) throw new Error('Cada producto necesita un código único de hasta 64 caracteres.');
@@ -47,7 +48,7 @@ function normalizeCatalog(value) {
     if (row.variant && productEquipment.getDefinition(row.variant).preset.productType !== row.type) throw new Error('El modelo visual no coincide con el tipo del producto.');
     if (row.units !== undefined && (!Number.isInteger(row.units) || row.units < 1 || row.units > 64)) throw new Error('Las unidades del producto deben estar entre 1 y 64.');
     const physical = Object.assign({}, row.mass === undefined ? {} : {mass: row.mass}, row.base === undefined ? {} : {base: row.base}, row.variant === undefined ? {} : {variant: row.variant}, row.units === undefined ? {} : {units: row.units});
-    return Object.assign({id: row.id, name: row.name.trim(), type: row.type, width: row.width, height: row.height, depth: row.depth, color: row.color.toLowerCase()}, normalizeQuality(row.quality, row.defect), physical, catalogue);
+    return Object.assign({id: row.id, name: row.name.trim(), type: row.type, width: row.width, height: row.height, depth: row.depth, color: row.color.toLowerCase()}, normalizeQuality(row.quality, row.defect), physical, catalogue, objectPhysics.normalize(row));
   });
 }
 function normalizeCatalogJSON(value) { return JSON.stringify(normalizeCatalog(value)); }
@@ -57,7 +58,7 @@ function singleSpec(config = {}) {
     mass: config.mass || 1, base: config.base || 'flat',
     quality: config.quality === 'defective' ? 'defective' : 'good',
     defect: config.quality === 'defective' ? (defects.includes(config.defect) && config.defect !== 'none' ? config.defect : 'damaged') : 'none'},
-  config.productVariant ? {variant: config.productVariant} : {}, config.units === undefined ? {} : {units: config.units});
+  config.productVariant ? {variant: config.productVariant} : {}, config.units === undefined ? {} : {units: config.units}, objectPhysics.normalize(config));
 }
 function assertLoadCompatible(spec, config = {}) {
   const recipe = spec.variant && productEquipment.getDefinition(spec.variant);

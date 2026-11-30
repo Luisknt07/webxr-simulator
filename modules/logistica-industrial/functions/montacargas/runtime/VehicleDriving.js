@@ -298,7 +298,7 @@ export default class VehicleDriving {
         }
         else {
           if(triggerDrive){
-            acceleration=analog(0);
+            acceleration=progressive(analog(0),1.5);
             if(primary&&!state.primary){state.primary=true;this.command('driveDirection');Object.assign(input,ZERO());return;}
           }
           if (!physical) {
@@ -394,11 +394,11 @@ export default class VehicleDriving {
    * the monitor's cached plan only; pickup/drop still check live geometry. */
   applyFineControl(record,input) {
     const snapshot=this.docking&&this.docking.snapshot,vehicle=record&&record.components.vehicle;
-    let active=false;
+    let proximity=0;
     if(vehicle&&snapshot&&snapshot.phase===(vehicle.entry?'drop':'pickup')){
       if(vehicle.entry){
         // Own carried-pallet geometry is always close. It is not a destination.
-        active=!!(snapshot.destination&&snapshot.destination.id&&snapshot.errors&&Number.isFinite(snapshot.errors.lateralM)&&Math.abs(snapshot.errors.lateralM)<=.6);
+        if(snapshot.destination&&snapshot.destination.id&&snapshot.errors&&Number.isFinite(snapshot.errors.lateralM))proximity=THREE.Math.clamp((.6-Math.abs(snapshot.errors.lateralM))/.3,0,1);
       }else{
         const geometry=snapshot.geometry,target=geometry&&geometry.target,pockets=geometry&&geometry.pockets;
         const polygon=value=>Array.isArray(value)&&value.length===4&&value.every(point=>Array.isArray(point)&&point.length>=3&&Number.isFinite(point[0])&&Number.isFinite(point[2]));
@@ -407,13 +407,26 @@ export default class VehicleDriving {
           if(forks){
             this.fineTarget.set(0,0,0);target.forEach(point=>{this.fineTarget.x+=point[0]/4;this.fineTarget.z+=point[2]/4;});
             forks.getWorldPosition(this.finePosition);
-            active=Math.hypot(this.finePosition.x-this.fineTarget.x,this.finePosition.z-this.fineTarget.z)<=vehicle.config.forkLength+.65||!!(snapshot.insertion&&Number.isFinite(snapshot.insertion.actualM)&&snapshot.insertion.actualM>0);
+            const distance=Math.hypot(this.finePosition.x-this.fineTarget.x,this.finePosition.z-this.fineTarget.z);
+            // Blend across 80 cm rather than switching between full speed and
+            // 35% at one cached proximity boundary. Withdrawing is progressive.
+            proximity=THREE.Math.clamp((vehicle.config.forkLength+1-distance)/.8,0,1);
+            if(snapshot.insertion&&Number.isFinite(snapshot.insertion.actualM)&&snapshot.insertion.actualM>0)proximity=1;
           }
         }
       }
     }
+    const active=proximity>0;
     if(active!==this.fineControlActive)this.hudUpdated=-Infinity;this.fineControlActive=active;
-    if(active){if(Number.isFinite(input.throttle))input.throttle*=.35;['lift','tilt','reach','sideShift','turret'].forEach(key=>{if(Number.isFinite(input[key]))input[key]*=.3;});}
+    if(active){
+      if(Number.isFinite(input.throttle))input.throttle*=1-.65*proximity;
+      ['tilt','reach','sideShift','turret'].forEach(key=>{if(Number.isFinite(input[key]))input[key]*=1-.7*proximity;});
+      const vertical=snapshot.errors&&snapshot.errors.verticalM;
+      // Meter only the final 6 cm towards actual contact. Raising to a shelf
+      // or withdrawing from a pocket retains the configured hydraulic speed.
+      const towardsContact=vehicle.entry?input.lift<0:input.lift*vertical<0||Math.abs(vertical)<.005;
+      if(Number.isFinite(vertical)&&Math.abs(vertical)<=.06&&towardsContact&&Number.isFinite(input.lift))input.lift*=1-.7*proximity;
+    }
     return input;
   }
   follow() {

@@ -11,7 +11,7 @@ const dom = {createElement(type) {
 }};
 const source = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-contextual-info.js"), '../src/editor/BehaviorRuntime.js')), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace('export default class BehaviorRuntime', 'return class BehaviorRuntime');
-const BehaviorRuntime = new Function('THREE', 'behaviorSchema', 'document', source)(THREE, schema, dom);
+const BehaviorRuntime = new Function('THREE', 'behaviorSchema', 'document','spatialPanel', source)(THREE, schema, dom,require('../../packages/render-three/src/SpatialPanel.cjs'));
 function board(id, x, z, overrides = {}) {
   const object = new THREE.Mesh(new THREE.BoxBufferGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
   object.name = 'Guía · ' + id; object.position.set(x, 1.55, z); object.scale.set(3, 2, .1);

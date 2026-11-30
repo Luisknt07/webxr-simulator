@@ -11,6 +11,7 @@ const ICONS = {
   microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8',
   assistant:'m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z',
   camera:'M3 6h5l2-3h4l2 3h5v15H3ZM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+  screen:'M3 4h18v13H3ZM8 21h8M12 17v4M8 10l4-4 4 4M12 6v8',
   controls:'M4 7h16M4 17h16M8 4v6M16 14v6',
   move:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
   account:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-3a8 6 0 0 1 16 0v3',

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import spatialPanel from '../../../../../packages/render-three/src/SpatialPanel.cjs';
 import behaviorSchema from '../../../contracts/behaviors.js';
 import DynamicDisplayResolution from '../../../../../packages/render-three/src/DynamicDisplayResolution.js';
 import nativeIllustration from '../../presentacion/runtime/NativeTechnicalIllustration.js';
@@ -6,7 +7,7 @@ import nativeIllustration from '../../presentacion/runtime/NativeTechnicalIllust
 const WIDTH = 1024, HEIGHT = 576, PAGE_SIZE = 10, PREVIEW_LIMIT = 4, PREVIEW_TRIANGLES = 10000;
 const MAP = {x: 20, y: 116, width: 660, height: 364, right: 680, bottom: 480};
 const MACHINE_TYPES = ['conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle'];
-const COLORS = {background: '#101e29', card: '#192d3c', text: '#ecf5fb', dim: '#a1b5c4', cyan: '#55d7f2', green: '#43d69b', amber: '#f2be55', red: '#f16b75'};
+const COLORS = {background: 'rgba(29,42,61,.83)', card: 'rgba(236,244,255,.065)', text: '#f3f7ff', dim: '#c5d2e4', cyan: '#9cebd9', green: '#8be5b7', amber: '#f5d58d', red: '#ffadb8'};
 const COMMANDS = [['start', 'MARCHA'], ['stop', 'PARAR'], ['pause', 'PAUSA'], ['powerOn', 'ENCENDER'], ['powerOff', 'APAGAR'],
   ['emergency', 'EMERGENCIA'], ['resetEmergency', 'REARMAR'], ['speedDown', '− VELOCIDAD'], ['speedUp', '+ VELOCIDAD']];
 let nextMonitor = 0;
@@ -174,18 +175,21 @@ export default class LineMonitorSystem {
   create(owner, config) {
     const dom = this.ctx.document || (typeof document !== 'undefined' ? document : null);
     if (!dom || !dom.createElement) return null;
-    const canvas = dom.createElement('canvas'); canvas.width = 256; canvas.height = 144;
+    const canvas = dom.createElement('canvas'); canvas.width = 256; canvas.height = 128;
     const drawing = canvas.getContext && canvas.getContext('2d'); if (!drawing) return null;
     const texture = new THREE.CanvasTexture(canvas); texture.encoding = THREE.sRGBEncoding;
-    texture.minFilter = THREE.LinearFilter; texture.magFilter = THREE.LinearFilter; texture.generateMipmaps = false;
-    const material = new THREE.MeshBasicMaterial({map: texture, toneMapped: false});
-    const geometry = new THREE.PlaneBufferGeometry(.98, .98);
+    texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter; texture.generateMipmaps = true;
+    const capabilities = this.ctx.renderer && this.ctx.renderer.capabilities;
+    texture.anisotropy = Math.min(4, capabilities && capabilities.getMaxAnisotropy ? capabilities.getMaxAnisotropy() : 1);
+    const material = spatialPanel.material(texture,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
+    const geometry = spatialPanel.geometry(.98,.98,.028);
     const plane = helper(new THREE.Mesh(geometry, material));
     plane.name = 'Monitor de línea · pantalla privada'; plane.position.z = .516; owner.add(plane);
     const backPlane = helper(new THREE.Mesh(geometry, material));
     backPlane.name = 'Monitor de línea · pantalla posterior'; backPlane.position.z = -.516; backPlane.rotation.y = Math.PI; owner.add(backPlane);
     // Each outward-facing plane uses the same unmodified UVs. Rotating the rear
     // geometry preserves readable text and identical button coordinates there.
+    const shell=owner.isMesh&&owner.geometry&&/^Box/.test(owner.geometry.type)?owner:owner.userData.editorDescriptor&&owner.userData.editorDescriptor.type==='box'?owner.children.find(o=>o.isMesh&&o.geometry&&/^Box/.test(o.geometry.type)&&!o.userData.editorRuntimeHelper):null,originalMaterial=shell&&shell.material,hiddenMaterial=originalMaterial&&[].concat(originalMaterial).map(m=>{const clone=m.clone();clone.visible=false;return clone;});if(hiddenMaterial)shell.material=Array.isArray(originalMaterial)?hiddenMaterial:hiddenMaterial[0];
     const entry = {owner, config, canvas, drawing, texture, plane, backPlane, planes: [plane, backPlane], selectedId: config.targetId, page: this.extension?this.extension.pageId:'diagram', detailPage: 0, eventPage: 0, analysisPage: 0, equipmentPage: 0, equipmentOffset: 0,
       moduleOnly: false, focused: false, selectedProductId: null, previewPart: '', preview: null, regions: [], presses: new Map(), dirty: true, elapsed: 0, editing: true, active: false, notice: '', signature: '', model: null};
     const state = {colliderMesh: entry.planes, handTouchable: true, controller: 'both', raycaster: true, consumeSelect: true, mergeSelection: true, captureSelect: true,
@@ -194,6 +198,17 @@ export default class LineMonitorSystem {
       onSelectStart: (hit, controller) => this.press(entry, hit, controller),
       onSelectEnd: (hit, controller) => this.release(entry, controller),
       onSelectCancel: (hit, controller) => this.release(entry, controller)};
+    entry.shell=shell;entry.originalMaterial=originalMaterial;entry.hiddenMaterial=hiddenMaterial;entry.retiredSupports=[];
+    // Old immutable room snapshots can still contain the generated ceiling
+    // hardware. Retire only those named recipe parts, without editing a save.
+    if(/^Supervisión · dashboard/.test(owner.name)&&this.document.getObjects){
+      for(const object of this.document.getObjects(owner.userData.editorRoom||this.roomId)){
+        if(!/^Supervisión · (tirante de techo|anclaje superior) del monitor$/.test(object.name)||!object.userData.editorDescriptor||object.userData.editorDescriptor.type!=='box')continue;
+        const record={object,nonCollidable:object.userData.editorNonCollidable,materials:new Map()};object.userData.editorNonCollidable=true;
+        object.traverse(mesh=>[].concat(mesh.material||[]).forEach(material=>{if(!record.materials.has(material))record.materials.set(material,material.visible);material.visible=false;}));entry.retiredSupports.push(record);
+      }
+      if(entry.retiredSupports.length&&this.ctx.collisionWorld&&this.ctx.collisionWorld.invalidate)this.ctx.collisionWorld.invalidate();
+    }
     entry.name = this.prefix + owner.userData.editorId; entry.state = state;
     const input = this.ctx.raycontrol;
     if (input && input.addState) input.addState(entry.name, state);
@@ -421,7 +436,7 @@ export default class LineMonitorSystem {
   }
 
   text(entry, text, x, y, size = 16, color = COLORS.text, maxWidth = WIDTH - x - 18) {
-    const context = entry.drawing; context.fillStyle = color; context.font = size + 'px sans-serif'; let value = short(text, 112);
+    const context = entry.drawing; context.fillStyle = color; context.font = (size>=20?'600 ':'400 ')+size+'px Arial'; let value = short(text, 112);
     const width = value => context.measureText ? context.measureText(value).width : value.length * size * .56;
     if (width(value) > maxWidth) { while (value.length > 1 && width(value + '…') > maxWidth) value = value.slice(0, -1); value += '…'; }
     context.fillText(value, x, y);
@@ -429,11 +444,10 @@ export default class LineMonitorSystem {
 
   button(entry, key, label, x, y, width, height, extra = {}) {
     const pressed = Array.from(entry.presses.values()).includes(key),hovered=entry.hovers&&Array.from(entry.hovers.values()).includes(key), context = entry.drawing;
-    const intent = {start: '#246247', stop: '#593846', pause: '#66532e', emergency: '#822d3c', resetEmergency: '#66532e'}[key];
-    context.fillStyle = extra.disabled ? '#26313b' : pressed ? '#76592b' : hovered?'#236f79':intent || (extra.active ? '#356270' : '#244455');
-    context.fillRect(x, y + (pressed ? 3 : 0), width, height - (pressed ? 3 : 0));
-    if (context.strokeRect) { context.strokeStyle = extra.disabled ? '#425563' : pressed?'#ffd169':hovered?'#efffff':key === 'emergency' ? '#ff8d97' : extra.active ? COLORS.cyan : '#466776'; context.lineWidth = hovered||pressed?4:extra.active ? 2 : 1; context.strokeRect(x, y + (pressed ? 3 : 0), width, height - (pressed ? 3 : 0)); }
-    this.text(entry, label, x + 10, y + height / 2 + 6, extra.fontSize || 16, extra.disabled ? '#8da2b2' : COLORS.text, width - 20);
+    const intent={start:'rgba(55,142,106,.65)',stop:'#723f51',pause:'#67552e',emergency:'#94384d',resetEmergency:'#67552e'}[key],selected=extra.active&&!extra.disabled;
+    const fill=extra.disabled?'rgba(139,158,181,.12)':pressed?'#baf5e5':selected?'#9cebd9':hovered?'rgba(199,236,233,.22)':intent||'rgba(237,245,255,.09)';
+    spatialPanel.round(context,x,y,width,height,Math.min(12,height*.3),fill,extra.disabled?'rgba(215,232,255,.12)':selected?'#b7ffe9':hovered?'rgba(243,252,255,.65)':'rgba(219,236,255,.2)');
+    this.text(entry,label,x+10,y+height/2+6,extra.fontSize||16,extra.disabled?'#acbbce':selected||pressed?'#112c2c':COLORS.text,width-20);
     entry.regions.push(Object.assign({key, x, y, width, height}, extra));
   }
 
@@ -501,7 +515,7 @@ export default class LineMonitorSystem {
   }
 
   drawDiagram(entry, model, selected) {
-    const context = entry.drawing; context.fillStyle = COLORS.card; context.fillRect(MAP.x, MAP.y, MAP.width, MAP.height);
+    const context = entry.drawing; spatialPanel.round(context,MAP.x,MAP.y,MAP.width,MAP.height,16,COLORS.card,'rgba(224,240,255,.12)');
     context.save(); context.beginPath(); context.rect(MAP.x, MAP.y, MAP.width, MAP.height); context.clip();
     model.links.forEach(link => this.line(entry, [link.source, link.target], model.project, '#3b5b70', 2));
     const region = (id, contour) => {
@@ -593,7 +607,7 @@ export default class LineMonitorSystem {
     context.restore();
     const product = model.products.find(item => item.id === entry.selectedProductId);
     this.drawOverviewCharts(entry, model);
-    context.fillStyle = COLORS.card; context.fillRect(20, 492, 660, 76);
+    spatialPanel.round(context,20,492,660,76,16,COLORS.card,'rgba(224,240,255,.12)');
     this.text(entry, product ? 'Producto · ' + product.name : selected ? 'Equipo · ' + selected.object.name : 'Selecciona un equipo en el plano', 32, 513, 17, COLORS.cyan, 636);
     const quality = product && ({good: 'Conforme', defective: 'Defectuosa', mixed: 'Mixta'}[product.quality] || product.quality || 'Sin atributo');
     const stock = selected && selected.config.type === 'palletQueue' && selected.variables;
@@ -614,7 +628,7 @@ export default class LineMonitorSystem {
     const cards = [['INGRESOS', number(summary.entryUnits) + ' u', COLORS.cyan], ['SALIDAS (ACUM.)', number(summary.exitUnits) + ' u', COLORS.green],
       ['TRABAJO ÚTIL', observed ? number(summary.utilization).toFixed(1) + '%' : '—', COLORS.green], ['CARGA / LÍMITE', observed ? number(summary.loadPercent).toFixed(1) + '%' : '—', summary.atCapacity ? COLORS.amber : COLORS.cyan]];
     cards.forEach(([label, value, color], index) => {
-      const x = 700 + index % 2 * 156, y = 116 + Math.floor(index / 2) * 76; entry.drawing.fillStyle = COLORS.card; entry.drawing.fillRect(x, y, 148, 66);
+      const x = 700 + index % 2 * 156, y = 116 + Math.floor(index / 2) * 76; spatialPanel.round(entry.drawing,x,y,148,66,13,COLORS.card,'rgba(224,240,255,.12)');
       this.text(entry, label, x + 10, y + 21, 12, COLORS.dim, 130); this.text(entry, value, x + 10, y + 51, 25, color, 130);
     });
     const stocks = model.records.filter(record => record.config.type === 'palletQueue');
@@ -627,7 +641,7 @@ export default class LineMonitorSystem {
 
   plot(entry, title, samples, series, box, options = {}) {
     const context = entry.drawing, area = {x: box.x + 40, y: box.y + 34, width: box.width - 52, height: box.height - 78};
-    context.fillStyle = COLORS.card; context.fillRect(box.x, box.y, box.width, box.height);
+    spatialPanel.round(context,box.x,box.y,box.width,box.height,16,COLORS.card,'rgba(224,240,255,.12)');
     this.text(entry, title, box.x + 12, box.y + 21, 16, COLORS.text, box.width - 24);
     const levels = options.levels || [], values = samples.flatMap(sample => series.map(line => sample[line.key])).concat(levels.map(level => level.value)).filter(Number.isFinite);
     if (!samples.length || !values.length) { this.text(entry, 'Sin muestras todavía', box.x + 20, box.y + 75, 15, COLORS.dim); return; }
@@ -676,7 +690,7 @@ export default class LineMonitorSystem {
       ];
       cards.forEach(([label, value, color], index) => {
         const x = 20 + index % 3 * 332, y = 158 + Math.floor(index / 3) * 98;
-        entry.drawing.fillStyle = COLORS.card; entry.drawing.fillRect(x, y, 320, 88); this.text(entry, label, x + 12, y + 24, 15, COLORS.dim, 296);
+        spatialPanel.round(entry.drawing,x,y,320,88,16,COLORS.card,'rgba(224,240,255,.12)'); this.text(entry, label, x + 12, y + 24, 15, COLORS.dim, 296);
         this.text(entry, value, x + 12, y + 62, index === 3 ? 20 : 24, color, 296);
       });
       const states = [['Trabajo útil', 'busySeconds', COLORS.green], ['Ocio', 'idleSeconds', COLORS.dim], ['Preparación', 'setupSeconds', COLORS.cyan],
@@ -776,7 +790,7 @@ export default class LineMonitorSystem {
     const pageSize = 8;
     const pages = Math.max(1, Math.ceil(rows.length / pageSize)); entry.equipmentOffset = Math.min(entry.equipmentOffset, pages - 1);
     rows.slice(entry.equipmentOffset * pageSize, (entry.equipmentOffset + 1) * pageSize).forEach(([key, value], index) => {
-      const y = 217 + index * 38; entry.drawing.fillStyle = entry.previewPart === key ? '#244b5d' : index % 2 ? COLORS.card : '#132632'; entry.drawing.fillRect(478, y - 19, 526, 37);
+      const y = 217 + index * 38; entry.drawing.fillStyle = entry.previewPart === key ? '#244b5d' : index % 2 ? COLORS.card : 'rgba(231,241,255,.025)'; entry.drawing.fillRect(478, y - 19, 526, 37);
       this.text(entry, key, 488, y + 2, 13, COLORS.dim, 142); this.text(entry, value, 642, y + 2, 15, COLORS.text, 352);
       if (entry.equipmentPage === 2 && key) entry.regions.push({key: 'part-row:' + selected.id + ':' + index, part: key, x: 478, y: y - 19, width: 526, height: 37});
     });
@@ -819,7 +833,7 @@ export default class LineMonitorSystem {
   draw(entry, model) {
     const context = entry.drawing; entry.regions = [];
     if (context.setTransform) context.setTransform(entry.canvas.width / WIDTH, 0, 0, entry.canvas.height / HEIGHT, 0, 0);
-    context.fillStyle = COLORS.background; context.fillRect(0, 0, WIDTH, HEIGHT);
+    spatialPanel.paint(context,WIDTH,HEIGHT,{radius:30});
     this.text(entry, short(entry.config.title || 'SUPERVISIÓN DE LÍNEA', 36), 20, 30, 23, COLORS.text, 500);
     this.text(entry, model.live ? 'EN VIVO · ' + model.records.length + ' equipos' : 'EDITAR · Pulsa Probar para operar', 20, 55, 15, model.live ? COLORS.green : COLORS.cyan);
     const selected = model.records.find(record => record.id === entry.selectedId), aggregate = entry.moduleOnly && selected ? selected.variables : model.snapshot && model.snapshot.variables || {};
@@ -850,7 +864,7 @@ export default class LineMonitorSystem {
       const keys = selected ? Object.keys(selected.variables).sort() : [], pages = Math.max(1, Math.ceil(keys.length / PAGE_SIZE));
       entry.detailPage = Math.min(entry.detailPage, pages - 1);
       keys.slice(entry.detailPage * PAGE_SIZE, (entry.detailPage + 1) * PAGE_SIZE).forEach((key, index) => {
-        context.fillStyle = index % 2 ? COLORS.card : '#132632'; context.fillRect(20, 149 + index * 33, 984, 32);
+        context.fillStyle = index % 2 ? COLORS.card : 'rgba(231,241,255,.025)'; context.fillRect(20, 149 + index * 33, 984, 32);
         this.text(entry, key, 32, 171 + index * 33); this.text(entry, valueText(selected.variables[key]), 425, 171 + index * 33);
       });
       this.text(entry, 'Página ' + (entry.detailPage + 1) + '/' + pages + ' · todas las variables del equipo', 240, 546, 15, COLORS.dim, 560);
@@ -876,6 +890,9 @@ export default class LineMonitorSystem {
       input.deactivateState(entry.name); delete input.states[entry.name];
     }
     entry.presses.clear(); entry.preview = null; entry.previewLabels = []; entry.planes.forEach(plane => { if (plane.parent) plane.parent.remove(plane); });
+    if(entry.hiddenMaterial){if([].concat(entry.shell.material||[]).every(m=>entry.hiddenMaterial.includes(m)))entry.shell.material=entry.originalMaterial;entry.hiddenMaterial.forEach(m=>m.dispose());}
+    for(const record of entry.retiredSupports||[]){record.materials.forEach((value,material)=>material.visible=value);if(record.nonCollidable===undefined)delete record.object.userData.editorNonCollidable;else record.object.userData.editorNonCollidable=record.nonCollidable;}
+    if(entry.retiredSupports&&entry.retiredSupports.length&&this.ctx.collisionWorld&&this.ctx.collisionWorld.invalidate)this.ctx.collisionWorld.invalidate();
     entry.plane.geometry.dispose(); entry.plane.material.dispose(); entry.texture.dispose(); entry.canvas.width = entry.canvas.height = 0; this.entries.delete(owner);
   }
 

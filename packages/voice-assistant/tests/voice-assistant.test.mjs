@@ -41,6 +41,21 @@ function setup(extra = {}) {
 }
 const turn = () => new Promise(resolve => setImmediate(resolve));
 
+test('automatic scene guidance never calls paid synthesis while explicit help can use it',async()=>{
+ let calls=0;const {assistant,synth}=setup({remoteState:()=>({speech:true}),synthesize:async()=>{calls++;throw Error('mock offline');}});
+ assistant.enable();assistant.step(1);assistant.step(1);assert.equal(calls,0);assert.equal(synth.spoken.length,1);
+ synth.end();assistant.ask('controls');await turn();assert.equal(calls,1);assistant.dispose();
+});
+
+test('recording timeout cancels unvoiced input and stops the sensor without a paid upload',async()=>{
+ for(const meterAvailable of [true,false]){
+  let uploads=0,stopped=0;class Recorder{static isTypeSupported(){return true;}constructor(){this.mimeType='audio/webm';this.state='inactive';}start(){this.state='recording';}stop(){this.state='inactive';this.ondataavailable?.({data:new Blob(['silence'],{type:'audio/webm'})});this.onstop?.();}}
+  const context=meterAvailable?{createMediaStreamSource:()=>({connect(){},disconnect(){}}),createAnalyser:()=>({getFloatTimeDomainData(samples){samples.fill(0);},disconnect(){}})}:null;
+  const {assistant,timers}=setup({remoteState:()=>({transcription:true}),MediaRecorder:Recorder,getAudioContext:()=>context,getUserMedia:async()=>({getTracks:()=>[{stop(){stopped++;}}]}),transcribe:async()=>{uploads++;return {text:'noise'};}});
+  assistant.listen();await turn();assert.equal(assistant.state().listening,true);[...timers.values()][0]();await turn();assert.equal(uploads,0);assert.equal(stopped,1);assert.equal(assistant.state().listening,false);assistant.dispose();
+ }
+});
+
 test('preferences never authorize autoplay and disposed listeners release', () => {
   const saved = [];
   const localStorage = {getItem: () => JSON.stringify({enabled: true, automatic: true, volume: 0.4, rate: 1.2}), setItem: (_, value) => saved.push(JSON.parse(value))};

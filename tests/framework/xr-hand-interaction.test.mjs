@@ -144,3 +144,7 @@ test('original hand ray teleport requires a fresh pinch, rejects intervening wal
   f.ctx.collisionWorld.rayBlocked=()=>true;f.step();assert.equal(f.hand.data.currentIntersection,null);
  }finally{teleport.dispose();f.dispose();}
 });
+
+test('free-space tools capture release over a wrist and cancel on lost session without clicking the wrist',()=>{
+ const f=fixture();try{f.ray.deactivateState('panel');f.hand.controller.visible=true;f.place(.12);const events={down:0,up:0,cancel:0},tool={controller:'both',workshopTool:true,raycaster:false,captureSelect:true,consumeSelect:true,isInputActive:()=>true,onSelectStart:()=>events.down++,onSelectEnd:()=>events.up++,onSelectCancel:()=>events.cancel++};f.ray.addState('free-tool',tool,true);f.ray.onSelectStart({target:f.hand.controller});assert.equal(events.down,1);assert(f.hand.data.selectionCapture.some(e=>e.state===tool));f.ray.activateState('panel');f.hand.data.currentIntersection={state:f.state,intersection:{object:f.plane,uv:{x:.5,y:.5}}};f.hand.data.intersections.panel=f.hand.data.currentIntersection.intersection;f.ray.onSelectEnd({target:f.hand.controller});assert.equal(events.up,1);assert.equal(f.events.down,0);f.ray.deactivateState('panel');f.hand.data.currentIntersection=null;f.ray.onSelectStart({target:f.hand.controller});f.session.visibilityState='hidden';f.session.dispatchEvent({type:'visibilitychange'});assert.equal(events.cancel,1);assert(!f.hand.data.active);}finally{f.dispose();}
+});

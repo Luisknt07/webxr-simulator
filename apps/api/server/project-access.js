@@ -39,6 +39,11 @@ class ProjectAccess {
         id TEXT PRIMARY KEY, project_id TEXT, room_id TEXT NOT NULL, name TEXT NOT NULL,
         enabled INTEGER NOT NULL DEFAULT 1, asset_ids TEXT NOT NULL DEFAULT '[]'
       );
+      CREATE TABLE IF NOT EXISTS studio_room_sources (
+        project_id TEXT PRIMARY KEY REFERENCES projects(id), source_id TEXT NOT NULL,
+        source_revision INTEGER NOT NULL, digest TEXT NOT NULL,
+        UNIQUE(source_id,digest)
+      );
       CREATE TABLE IF NOT EXISTS studio_cleanup_audit (
         id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, at INTEGER NOT NULL, details TEXT NOT NULL
       );
@@ -83,7 +88,7 @@ class ProjectAccess {
     const assetBytes = this.db.prepare('SELECT COALESCE(SUM(a.size),0) AS n FROM studio_asset_owners o JOIN assets a ON a.hash=o.asset_hash WHERE o.user_id=?').get(userId).n;
     const checkpointBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(state AS BLOB))),0) AS n FROM studio_checkpoints WHERE user_id=?').get(userId).n;
     const progressBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(value AS BLOB))),0) AS n FROM studio_progress WHERE user_id=?').get(userId).n;
-    const roomBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(state AS BLOB))),0) AS n FROM studio_rooms WHERE host_id=?').get(userId).n;
+    const roomBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(state AS BLOB))),0) AS n FROM studio_rooms WHERE host_id=?').get(userId).n + this.db.prepare('SELECT COALESCE(SUM(length(CAST(w.state AS BLOB))),0) AS n FROM studio_room_workshops w JOIN studio_rooms r ON r.id=w.room_id WHERE r.host_id=?').get(userId).n;
     const roomEventBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(e.payload AS BLOB))),0) AS n FROM studio_room_events e JOIN studio_rooms r ON r.id=e.room_id WHERE r.host_id=?').get(userId).n;
     const profile = this.db.prepare('SELECT length(CAST(COALESCE(image,\'\') || avatar || preferences AS BLOB)) AS n FROM studio_users WHERE id=?').get(userId);
     const usedBytes = documentBytes + telemetryBytes + assetBytes + checkpointBytes + progressBytes + roomBytes + roomEventBytes + (profile && profile.n || 0);
@@ -107,6 +112,9 @@ class ProjectAccess {
   owner(projectId) { this.store._requireProject(projectId); return this.db.prepare('SELECT user_id FROM studio_project_owners WHERE project_id=?').get(projectId)?.user_id || null; }
   role(user, projectId) {
     if (!user) return null;
+    // Catalog executions use an immutable, shared snapshot. Membership grants
+    // viewing only; even a site administrator cannot modify its revision.
+    if (this.roomSource(projectId)) return this.db.prepare('SELECT 1 FROM studio_members m JOIN studio_rooms r ON r.id=m.room_id WHERE m.user_id=? AND m.active=1 AND r.closed=0 AND r.project_id=? LIMIT 1').get(user.id, projectId) ? 'viewer' : null;
     const owner = this.owner(projectId); if (this.admin(user)) return 'admin'; if (owner === user.id) return 'owner';
     const shared = this.db.prepare('SELECT permission FROM studio_project_shares WHERE project_id=? AND user_id=?').get(projectId, user.id)?.permission;
     if (shared) return shared;
@@ -123,9 +131,27 @@ class ProjectAccess {
     const role = this.role(user, project.id);
     const editor = !!user && user.role === 'creator';
     const ownerId = this.owner(project.id);
-    return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role)}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {})});
+    const source = this.roomSource(project.id);
+    return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {})});
   }
-  list(user) { if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required'); return this.store.listProjects().filter(project => this.canRead(user, project.id)).map(project => this.metadata(user, project)); }
+  list(user) { if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required'); return this.store.listProjects().filter(project => !this.roomSource(project.id) && this.canRead(user, project.id)).map(project => this.metadata(user, project)); }
+  roomSource(projectId) { return this.db.prepare('SELECT * FROM studio_room_sources WHERE project_id=?').get(projectId); }
+  roomProject(user, projectId, revision) {
+    if (typeof projectId !== 'string') fail(400, 'Selecciona un escenario.');
+    const match = /^(public|library)-(.+)$/.exec(projectId);
+    if (!match) return this.service._project(projectId, revision, user);
+    const source = match[1] === 'public' ? this.publicProject(match[2]) : this.libraryProject(user, match[2]);
+    if (source.revision !== revision) fail(409, 'El escenario cambió. Vuelve a abrirlo antes de crear la sala.', 'checkpoint_incompatible');
+    const digest = createHash('sha256').update(JSON.stringify({revision:source.revision,document:source.document})).digest('hex');
+    const cached = this.db.prepare('SELECT project_id FROM studio_room_sources WHERE source_id=? AND digest=?').get(projectId, digest);
+    if (cached) return this.store.getProject(cached.project_id);
+    // Resolve the source on the server, never accept a client-supplied document
+    // as a free project. One validated snapshot serves every room and account.
+    return this.store.saveProject(null, {name:source.name,document:source.document}, {beforeCommit:({projectId:savedId}) => {
+      this.db.prepare('INSERT INTO studio_project_owners VALUES(?,NULL)').run(savedId);
+      this.db.prepare('INSERT INTO studio_room_sources VALUES(?,?,?,?)').run(savedId, projectId, source.revision, digest);
+    }});
+  }
   get(user, projectId, revision) {
     this.require(user, projectId); const project = this.store.getProject(projectId, revision), ownerId = this.owner(projectId);
     const storage = revision === undefined ? this.materializeProject(project, ownerId) : this.contentProjection.describe(project, ownerId);
@@ -211,8 +237,10 @@ class ProjectAccess {
       throw error;
     }
   }
-  async upload(user, req) {
-    if (!user || user.role !== 'creator' && !this.admin(user)) fail(user ? 403 : 401, 'Inicia sesión con permiso de edición.', 'editor_forbidden');
+  async upload(user, req, options = {}) {
+    const profilePhoto=options.profilePhoto===true;
+    if (!user || !profilePhoto&&user.role !== 'creator' && !this.admin(user)) fail(user ? 403 : 401, 'Inicia sesión con permiso de edición.', 'editor_forbidden');
+    if(profilePhoto&&!['image/jpeg','image/png','image/webp'].includes(req.headers['x-asset-mime']))fail(415,'Selecciona una foto JPG, PNG o WebP.');
     const administrator = this.admin(user);
     const remaining = administrator ? this.store.maxAssetBytes : this.usage(user.id).remainingBytes;
     const reserved = administrator ? 0 : this.inflight.get(user.id) || 0;
@@ -220,10 +248,11 @@ class ProjectAccess {
     if (!administrator && (!allowance || Number.isFinite(expected) && expected > allowance)) fail(413, 'El archivo supera el espacio disponible de tu cuenta.', 'storage_quota_exceeded');
     const reservation = Number.isSafeInteger(expected) && expected >= 0 ? expected : allowance;
     if (!administrator) this.inflight.set(user.id, reserved + reservation);
-    req.assetBudgetBytes = Math.min(allowance, this.store.maxAssetBytes);
+    req.assetBudgetBytes = Math.min(allowance, this.store.maxAssetBytes,profilePhoto?256*1024:Infinity);
     let asset;
     try {
       asset = await this.store.receiveAsset(req);
+      if(profilePhoto){const bytes=fs.readFileSync(this.store.asset(asset.sha256).filename),valid=asset.mime==='image/jpeg'?bytes.length>3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255:asset.mime==='image/png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';if(!valid)fail(400,'El archivo no contiene una foto compatible.');}
       if (req.studioWriteGuard) req.studioWriteGuard();
       this.db.exec('BEGIN IMMEDIATE');
       try { this.grantAsset(user.id, asset.sha256); this.checkQuota(user.id); this.db.exec('COMMIT'); }
@@ -329,7 +358,7 @@ class ProjectAccess {
     return this.publicCatalog().scenes.some(scene => scene.id === sceneId);
   }
   _deleteRoomRows(roomId) {
-    for (const table of ['studio_locks','studio_room_events','studio_members']) this.db.prepare('DELETE FROM ' + table + ' WHERE room_id=?').run(roomId);
+    for (const table of ['studio_workshop_locks','studio_room_workshops','studio_locks','studio_room_events','studio_members']) this.db.prepare('DELETE FROM ' + table + ' WHERE room_id=?').run(roomId);
     this.db.prepare('DELETE FROM studio_rooms WHERE id=?').run(roomId);
   }
   _deleteProjectRows(projectId) {

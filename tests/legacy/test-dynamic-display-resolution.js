@@ -3,13 +3,14 @@ const __layout = require("../../tooling/layout.cjs");
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), THREE = require('three');
 const schema = require('../../modules/logistica-industrial/contracts/behaviors'), Resolution = require('../support/load-dynamic-display-resolution')(THREE);
 const read = file => fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-dynamic-display-resolution.js"), '../src/editor', file)), 'utf8').replace(/^import .*;\r?\n/gm, '');
-const Monitor = new Function('THREE', 'behaviorSchema', 'DynamicDisplayResolution', 'nativeIllustration', read('LineMonitorSystem.js').replace('export default class LineMonitorSystem', 'return class LineMonitorSystem'))(THREE, schema, Resolution, require('../support/load-native-technical-illustration')(THREE));
+const Monitor = new Function('THREE', 'behaviorSchema', 'DynamicDisplayResolution', 'nativeIllustration', 'spatialPanel', read('LineMonitorSystem.js').replace('export default class LineMonitorSystem', 'return class LineMonitorSystem'))(THREE, schema, Resolution, require('../support/load-native-technical-illustration')(THREE), require('../../packages/render-three/src/SpatialPanel.cjs'));
 const Memory = new Function('THREE', read('RuntimeResourceMemory.js').replace('export default class RuntimeResourceMemory', 'return class RuntimeResourceMemory'))(THREE);
 function drawingCanvas() {
   let width = 0, height = 0;
   const canvas = {transforms: [], clears: [], text: [], resized: 0}, reset = () => {canvas.resized++; context.matrix = [1, 0, 0, 1, 0, 0];};
   const context = {matrix: [1, 0, 0, 1, 0, 0],
     setTransform(...values) {this.matrix = values; canvas.transforms.push(values);},
+    clearRect(x,y,w,h){if(!x&&!y){canvas.clears.push({logical:[w,h],physical:[w*this.matrix[0],h*this.matrix[3]]});canvas.text=[];}},
     fillRect(x, y, w, h) {if (!x && !y) {canvas.clears.push({logical: [w, h], physical: [w * this.matrix[0], h * this.matrix[3]]}); canvas.text = [];}},
     fillText(text) {canvas.text.push(String(text));}, measureText: text => ({width: String(text).length * 8}),
     beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, closePath() {}, fill() {}, save() {}, restore() {}, rect() {}, clip() {}, strokeRect() {}, setLineDash() {}};
@@ -32,13 +33,14 @@ for (let index = 0; index < 24; index++) {
 const document = {getObjects: () => boards, getObject: id => byId.get(id), getBehaviors: object => object.userData.editorBehaviors};
 const monitor = new Monitor(ctx, document, {running: false, products: new Map(), records: new Map(), events: []});
 monitor.sync('hall', 0, true); const entries = Array.from(monitor.entries.values()), originalTextures = entries.map(entry => entry.texture), authored = boards.map(board => JSON.stringify(board.userData.editorBehaviors));
-const fullBytes = memory(entries); assert.equal(fullBytes, 24 * 1024 * 576 * 4);
+const fullBytes = memory(entries); assert.equal(fullBytes, 24 * 2796204, '1024×512 RGBA canvases include their complete mip chain.');assert(fullBytes < 24 * 1024 * 576 * 4 * 1.2, 'Distant filtering adds less than 20% to the previous full-resolution budget.');
 monitor.sync('hall', .5, false); monitor.sync('hall', .5, false);
 const adaptiveBytes = memory(entries), dimensions = entries.reduce((counts, entry) => {counts[entry.canvas.width] = (counts[entry.canvas.width] || 0) + 1; return counts;}, {});
 assert.deepEqual(dimensions, {256: 16, 512: 6, 1024: 2}); assert(adaptiveBytes < fullBytes * .2);
 entries.forEach((entry, index) => {
   assert.equal(entry.texture, originalTextures[index]); assert.equal(entry.plane.material, entry.backPlane.material); assert.equal(entry.texture.image, entry.canvas);
-  assert.equal(entry.texture.generateMipmaps, false); assert.equal(entry.texture.minFilter, THREE.LinearFilter); assert.equal(entry.texture.encoding, THREE.sRGBEncoding);
+  assert.equal(entry.texture.generateMipmaps, true); assert.equal(entry.texture.minFilter, THREE.LinearMipmapLinearFilter); assert.equal(entry.texture.encoding, THREE.sRGBEncoding);
+  assert(THREE.Math.isPowerOfTwo(entry.canvas.width)&&THREE.Math.isPowerOfTwo(entry.canvas.height),'Every adaptive backing store remains legal for mipmaps in WebGL1.');assert(entry.plane.material.depthTest&&entry.plane.material.polygonOffset);
   assert.deepEqual(entry.drawing.matrix, [entry.canvas.width / 1024, 0, 0, entry.canvas.height / 576, 0, 0]);
   const clear = entry.canvas.clears.at(-1); assert.deepEqual(clear.logical, [1024, 576]); assert.deepEqual(clear.physical, [entry.canvas.width, entry.canvas.height]);
   assert(entry.regions.every(region => region.x + region.width <= 1024 && region.y + region.height <= 576));

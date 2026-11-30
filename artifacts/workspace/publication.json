@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "de53a0d59ba11e16beb68ec618447782511d3df3",
-  "bundleSha256": "bfac6588cf4dd7e2daa56f629b9636ca5614639a4b0c89d887e5ae0452c36054",
+  "revision": "b691533f33b5d6675ff1bc05e5c3627a520bb5b2",
+  "bundleSha256": "2c1c22856c98ff18ca44d0456fe799d6a9901cad77a85417ed8509517ecb1513",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -44,31 +44,31 @@
   "files": [
     {
       "path": "13.js",
-      "sha256": "57005887aa98bd8aca3d01ce21a736f8e7ec5ef454867d0fe3ed3623d7a1df68"
+      "sha256": "ac1a1408905ea83edc428c38d06218b54307bd39561bf16992afdcaf6b1b0baa"
     },
     {
       "path": "14.js",
-      "sha256": "5c5418538045352812f3acebf047f6a7f27007fc36b236c4930a906c13b40d99"
+      "sha256": "569fac370bb7d4f44a53ad2700204d596c4f946a6b063ffd91485bae9fc1dab4"
     },
     {
       "path": "15.js",
-      "sha256": "33f7b6a8557c040c86e59ba11d288f4ae517dcbd5c909ea83dbd4b416d61faa1"
+      "sha256": "ff2e9a9d1a4c96854a8e68d01b166fc2d7baf10a953f11359125d7550b726d57"
     },
     {
       "path": "16.js",
-      "sha256": "cd23e51855f6e2b6cff2e388c98246be14aefb9ca2e7808bb0e2369970c2b8cf"
+      "sha256": "93d0d9f2ae5e8b47a8b7ab69781632b3cacc7c7f056e259eced00e228ceb91a8"
     },
     {
       "path": "17.js",
-      "sha256": "b99e5537e2489a8bbd52c89979137496ccc3dabf013f4b82b0ed82d96ebfb567"
+      "sha256": "9505b4c3a9a2430f870c12ef8ec975005b426560848e041dcc305fd9dacb5eb5"
     },
     {
       "path": "18.js",
-      "sha256": "ea4f50b380dfb986cf8f59a28f1d392f7c1686868ec8a9de3fb957ca41148109"
+      "sha256": "d9adc0c180d214542432d7b5946d1c28e65c84bc2f55414abdf24c9bd5c2ae00"
     },
     {
       "path": "3.js",
-      "sha256": "dc5fe747c87589a163b24a18f66c498df1619a4ca00b3ad6e9c125f9f4ae6d00"
+      "sha256": "ab0db170842a2f89ab4ec99d7067f08a48e8b91d54a9ccd6af78740b7931caca"
     },
     {
       "path": "apps/workspace/scenario-library.css",
@@ -80,15 +80,15 @@
     },
     {
       "path": "apps/workspace/studio/interface.css",
-      "sha256": "2fa9ad0b0d31f08be142656bc0cbc585c7a93752f10feea25c50b8d4ed0f5922"
+      "sha256": "f751ffd76bda4adbe8725cf8f410e3f6d088a18b76c60eb01e42091930ac021d"
     },
     {
       "path": "apps/workspace/studio/studio.css",
-      "sha256": "9547e7ea75697cd997e7be58b2da8b32ab0e1669e59585e11026fc9f3d8f8904"
+      "sha256": "4fe316d1d7fc62b27f1661e98c6629df7ce5f8aca4eeea404183fa8956364a11"
     },
     {
       "path": "bundle.js",
-      "sha256": "bfac6588cf4dd7e2daa56f629b9636ca5614639a4b0c89d887e5ae0452c36054"
+      "sha256": "2c1c22856c98ff18ca44d0456fe799d6a9901cad77a85417ed8509517ecb1513"
     },
     {
       "path": "cad-worker.js",
@@ -104,7 +104,7 @@
     },
     {
       "path": "configurable-practice-reference.js",
-      "sha256": "6a2fd17f1bbfe263f4546025d2c6c724616d57bf97b61a51cfaf18572a07b8f0"
+      "sha256": "56bdd87cdc29f634cbc361a1fadd87daa665f503232934742d4d3d46bafb0caf"
     },
     {
       "path": "editor-tools.json",
@@ -112,27 +112,27 @@
     },
     {
       "path": "index.html",
-      "sha256": "b64d846d861e4818020496db3a12519fb62bb78eee87865917c4f6859c916912"
+      "sha256": "fb216a0908ce7a06e7aa989d0e5e0ccca365f487f7c49ecdeaebac794ea4472c"
     },
     {
       "path": "logistics-documentation.js",
-      "sha256": "15f6cad45ba5267bc780d23fafead2895fb33c48a872147005f50fed64ff4db0"
+      "sha256": "861fa28258cc7d3b4935495046ab8c6e05270dca7de3cca389584e07ccdeae4f"
     },
     {
       "path": "logistics-equipment-workspace.js",
-      "sha256": "fbaa015f0166ae7b6dc1adae022009aa4680dcc012cac7b66593c39bf60333d6"
+      "sha256": "81f2503e7230f4f0b4eea23993c84cc74914da815e28041f13ba27eff9cd21a9"
     },
     {
       "path": "logistics-practice-browser.js",
-      "sha256": "89cf9daf169c57cdb18f31a419bdec6996fbcda77b1ce4d0cc8ec14c6629da0b"
+      "sha256": "48466867053b1dd544a881e8a0e60941994c5c598bde661a1a8f907fc629d184"
     },
     {
       "path": "logistics-practice-index.js",
-      "sha256": "2a50417d8109dc6a7e6376a58302f858666a40964a03895e8736f948ded151f4"
+      "sha256": "04b238891c6a2e7486d9fe75f404d27cf274bd8e4512b9c4385903db5cf79f5b"
     },
     {
       "path": "logistics-practice-scenes.js",
-      "sha256": "b3b904d4072b139ad61a05fdd2243fe6cfcd5c994e510fc40ef0ed10095ed93a"
+      "sha256": "c7d7021f7a4413882d6342b29e0e3ba92e936f6714e891f5c982246f2fbce74c"
     },
     {
       "path": "mesh-optimizer-worker.js",
@@ -3336,11 +3336,11 @@
     },
     {
       "path": "nexus-equipment-reference.js",
-      "sha256": "22ffac976585f82fae14b9c12deeb6fcac36405f80faa3c47f0186d3c95f9826"
+      "sha256": "bff30b44db25ec18dd9828175203d483a5820d648de23ed400338c141a8c95b1"
     },
     {
       "path": "nexus-practices-reference.js",
-      "sha256": "ab25005bf4d0db435141e4923f1d45c4ddaae8dbd4607664c5070240605621b0"
+      "sha256": "3bff96f306e380c590a9726f9fd64c7b5a3e817f319a547e7d73e8e70823ef19"
     },
     {
       "path": "packages/assistant-ui/assistant-workspace.css",
@@ -3348,7 +3348,7 @@
     },
     {
       "path": "packages/assistant-ui/practice-guide-avatar.css",
-      "sha256": "218006909e175d8e959a2b5538646b3ca6fa91468c81ffc2604778854680f508"
+      "sha256": "7921a78a9662a5e7b8d4cc5d74f18d8ac58cccb8313c18a604bbfd6c6f4d0698"
     },
     {
       "path": "packages/documentation/documentation.css",
@@ -3487,16 +3487,52 @@
       "sha256": "17474e386e0b9e1a700cc3d06b2b0882a2c376d9c6b49c7f8274409b8f8d2352"
     },
     {
+      "path": "packages/tools/collaboration/assets/humans/customization.json",
+      "sha256": "2a705bf9db0c93ebe1163de65801d6a252981e6798614abab9fa1ca38f008629"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-f04-body-mask.png",
+      "sha256": "f7534adc6cf00d9839f4e61d2953f0445ac5eb2f0aea420fe4a8fea290f264c4"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-f04-head-mask.png",
+      "sha256": "78736fb748a416461a087b206660c228058f2ebbd01eaf38972b3839ee0922bc"
+    },
+    {
       "path": "packages/tools/collaboration/assets/humans/human-f04.glb",
       "sha256": "b409074e965dca58142e553a84d4a0d73a4fa07212fdea7c9a38f94f428eb416"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-f07-body-mask.png",
+      "sha256": "1bda7307d87aaa6cb473452c79266e14c31f9ffa69267027532396931cda4283"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-f07-head-mask.png",
+      "sha256": "45f5bac758e9bd1ad2cf6c3f460d9e851ee3b85613c1478de1df2b6781d635c8"
     },
     {
       "path": "packages/tools/collaboration/assets/humans/human-f07.glb",
       "sha256": "d0fb70c98f9b554a563739623c12ba7090cd1ab23e16b558123c5c79c19ec456"
     },
     {
+      "path": "packages/tools/collaboration/assets/humans/human-m04-body-mask.png",
+      "sha256": "4d732bababa8226026a9e311cf5e3581f4eaf232d1fedee350d7f15282826c8b"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-m04-head-mask.png",
+      "sha256": "ae6a62d64f9d4b90811bd7aaa733272bb9f4d9ea86e2486ef8124d7b61ad2a97"
+    },
+    {
       "path": "packages/tools/collaboration/assets/humans/human-m04.glb",
       "sha256": "909014434097eaf3e3c04a635a67d4672a3104e65c17402f64bdd8df7d5b58a8"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-m06-body-mask.png",
+      "sha256": "abbd3d8993222c82c2e4c41d652e91086123e3fe1d0528f22ac615cf8c1771a4"
+    },
+    {
+      "path": "packages/tools/collaboration/assets/humans/human-m06-head-mask.png",
+      "sha256": "752e3afdd9aab4b2c063960699e7cfbce33912ea68baaa6afccb12369907af9a"
     },
     {
       "path": "packages/tools/collaboration/assets/humans/human-m06.glb",
@@ -3611,6 +3647,14 @@
       "sha256": "8e2b6ebe8d2b639ebc30fbe9d9d69cd4a6ec2c708d93a1cde2236f19f2945e6c"
     },
     {
+      "path": "packages/voice-assistant/assets/jarvis-guide-v1.json",
+      "sha256": "202b6ad4d1e7217259004ec44cdeee9697f77a050404147ba640458fc0972bf2"
+    },
+    {
+      "path": "packages/voice-assistant/assets/jarvis-guide-v1.png",
+      "sha256": "dfc8be3a92acc57ee4de5f4fe08f0542fa96cc1e81e61f96e5b2bc3af4d352e5"
+    },
+    {
       "path": "packages/voice-assistant/assets/manifest.json",
       "sha256": "7bbdf5bcf2b4046044bbd4374d8268ca77d48d3a3aa7030192fb4cae79aee4e0"
     },
@@ -3632,11 +3676,11 @@
     },
     {
       "path": "packages/voice-assistant/voice-assistant.css",
-      "sha256": "151a3a7e8fee12ebcd565043906ab178800249b440ff38ba44f502bd3858d28d"
+      "sha256": "c878dc407ca37a6a327abbad2c51a19caaf0fc58598e8212e4c61b82a3ef9d42"
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "9d51299c0dde2d9e0d9bd62c5ac56fbcd769b663451b619c7e6639993ee32ab0"
+      "sha256": "3c187bad7be6c81bebf82b9b1ff0f688f244c2e95ba4c6799e6e7d69fed2f157"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -3832,15 +3876,15 @@
     },
     {
       "path": "projects/smarttwin/scenes/advanced-packing.json",
-      "sha256": "6ad4a2e2b8e919642fbac2d0a1900a95218ea8c0ca59ac5670098442ee2a5660"
+      "sha256": "eaad045f09ba34c9ae01cb1c86dbf8f3de2a48afb431f80f9b8ccaee74469b5c"
     },
     {
       "path": "projects/smarttwin/scenes/advanced-pallets.json",
-      "sha256": "0df53562173021342f73c1a31b6d25af1733e689fea29c116d16f237d59b09a5"
+      "sha256": "156592a6b65d83d2ffaaa6dbf2ac33906d52ba2f6e90129953baf8c370a815c4"
     },
     {
       "path": "projects/smarttwin/scenes/advanced-rework.json",
-      "sha256": "92d5ac9498cb0ddf2f35ef6668c2a3bc0927afa6849efe4cc347855f1f120cc1"
+      "sha256": "ec9c1bd9f49d18718f373ecfe22f01b37df002419f1da70db70c901946ae7ec5"
     },
     {
       "path": "projects/smarttwin/scenes/catalog.json",
@@ -3848,67 +3892,67 @@
     },
     {
       "path": "projects/smarttwin/scenes/cedi-packing-robotics.json",
-      "sha256": "429f030618f60a60402f29af2a327ba88adadb23a6317bdedef05baf33fe546a"
+      "sha256": "d07341db2fc0a1b4ae6bc4add9d7649618283009726ed950d0cc36f80a3c7524"
     },
     {
       "path": "projects/smarttwin/scenes/cedi-packing.json",
-      "sha256": "eb9e406081aa41a48a8729936a91027326d541ab4056bdb3b16bc1ea5b035c07"
+      "sha256": "7f866fa66c306aab166c96a37a426087164a17d947f245674e6c33f52f36229d"
     },
     {
       "path": "projects/smarttwin/scenes/cedi-sorting-robotics.json",
-      "sha256": "755fc1c7079896c040434f3ba938ee486f047c085b016c6f053e0fd01e44bfc8"
+      "sha256": "46ff789f25b1256c5014f7da41b6144c13dcaebed77da80cc6a239dbc857ce7a"
     },
     {
       "path": "projects/smarttwin/scenes/cedi-sorting.json",
-      "sha256": "987beca76a5a256976b66baa4285e5dd6a6471b91c32bd5ba0143ba47fe41895"
+      "sha256": "c13e1e1f08a383cfff6fa40ecf11a4ec144950b99cfc8051213126b90746c6b9"
     },
     {
       "path": "projects/smarttwin/scenes/forklift-training.json",
-      "sha256": "192247637eea1ce682977038e469a72ddc6e37a07ee1be48a608b9f9ec5eadfa"
+      "sha256": "4a652a6928adac2284c01114e46d190a757fe70a3edcaabe90185beea6408774"
     },
     {
       "path": "projects/smarttwin/scenes/industrial-lab-complete.json",
-      "sha256": "1aa452e657c912cacf6aee2da8cdb34fd80788945534a7f9b54c6f2e65cb3eb9"
+      "sha256": "35aba68c98e8841166191899165c8709623501845a7ba198ec896635cb178f6a"
     },
     {
       "path": "projects/smarttwin/scenes/inspection-sorting.json",
-      "sha256": "52418bcc3d1df4d12971e181b8e43319deac3bef550710c332620bf757360305"
+      "sha256": "cc9ab8e38f4f79630b1a9165aeec3409d2562d56717967dc7784edfea15f1c1a"
     },
     {
       "path": "projects/smarttwin/scenes/l-transfer.json",
-      "sha256": "4583dea5478524f9ec0e29bf5dc82b8e8b66e7da4d8d0b571beb3591fa2b84aa"
+      "sha256": "f28d1f057e3baa54be18e86826ab909a6034b51aee5e604c787b1db60464be22"
     },
     {
       "path": "projects/smarttwin/scenes/lab-assembly.json",
-      "sha256": "c2da42ca8bf220fcad24bd3f1bca9af28417f40633eb23fc0b1a320067a85a27"
+      "sha256": "e2f7f31611be76bbbbc2fa67721b82f188c4c814682feec31f4a53600a59a816"
     },
     {
       "path": "projects/smarttwin/scenes/lab-elevator.json",
-      "sha256": "cc97bb090209fec0d8e6cfa734d5571288969ac4774e0424718ba21f6ab3079d"
+      "sha256": "71f9cf844d5d34d130ae1d25fde9b5d511c406236be70ac0af3d34318be9ea12"
     },
     {
       "path": "projects/smarttwin/scenes/lab-gravity.json",
-      "sha256": "6ef9ea17b25e1c34f7eeb648c2c1d5adc52c9c0e46b93aedd0b10eb4af38bce4"
+      "sha256": "399b622a54df048a98aa559f37e1d997bfef2dd8c27a1292d09c28c153bdbc27"
     },
     {
       "path": "projects/smarttwin/scenes/lab-manual-l.json",
-      "sha256": "23ae0be5940a05885c3627a7bae556bb16c9bed18335df13e6018a6783f3f7b7"
+      "sha256": "aae9f01fd08d5c71e2112c53a073cf1742a8770a469445e8afe9bbb10aa4bc01"
     },
     {
       "path": "projects/smarttwin/scenes/lab-merge.json",
-      "sha256": "4d3772f9eb10e97de37cb88a1dff6270ecae4cc052667156e2a8179e6026801c"
+      "sha256": "e4ff9f30092309bc833fa8b601b23e6998a5466c32e2d55a44d5923d41cd08d6"
     },
     {
       "path": "projects/smarttwin/scenes/lab-pallets.json",
-      "sha256": "72fd90a35da37d5cb6e14477408f431fb33615d7214d156805a4db9f1ad4f394"
+      "sha256": "0fd4d420633a8164a51ed81f6e1c1ea31bb6393c3517ad29bd2bf02cc9412d9f"
     },
     {
       "path": "projects/smarttwin/scenes/lab-rectangle.json",
-      "sha256": "75feaee48666443e6c2af024d3f28fb96cfa04045edc3aec91c8f94a1aa5d552"
+      "sha256": "ed7f61a9812fcc753d82a47ad2b91e3bb9c06d469ca6035665090927c359bd27"
     },
     {
       "path": "projects/smarttwin/scenes/manual-station.json",
-      "sha256": "c9b51dcaebbded1baf0d3399a7155a3c52eee9d05496a2f4d80ced42708d4bf7"
+      "sha256": "4b6d2b2ed59fdde82af89699385b04b71169a2d6fd16c4608ad2cd50cf2c0f37"
     },
     {
       "path": "projects/smarttwin/scenes/original-hall.json",
@@ -3952,45 +3996,45 @@
     },
     {
       "path": "projects/smarttwin/scenes/robot-handling-line.json",
-      "sha256": "e3900b67e3d79937022f7af536efd38370d81bea39524807f3a6eb7a4690fc6d"
+      "sha256": "69c4755223bd24a0561fbcb6b91e322fcd2217eeb11d983b48dd86b2f10f9928"
     },
     {
       "path": "projects/smarttwin/scenes/robot-scara-sorting.json",
-      "sha256": "243317c62792d289e5b3e809de17c98afab7cfe52707268cb0fb0860c8b2c1ef"
+      "sha256": "07f8d9a65af159b27e0d38e251499e654a5a6713b240ab4cd64b319f5864af30"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "58cb311afef12e13161da6b6976ca49bd80dea01e3a664e25b3838c7e6102861"
+      "sha256": "b01694ed482f498e640ca0f7c2c783f15ffb9041805eab3d2c953b2b13106fdd"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",
-      "sha256": "a8be6d22b7af1990f7ec24722513430e29cc172780599bd1b3cb733d43c94c8c"
+      "sha256": "a119dc46d756b16d4d3362b90c2991d36272ded0d57ef4bad9dd9962b57fd49f"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-turn.json",
-      "sha256": "8dd9348d64da3af958f28b1471ae425a3b4ee09a68c7d8656984a69cc09cfeb6"
+      "sha256": "0346c30ad5c8faf16b52aaad9df267edeee539d0db597858df2340d64932ebcd"
     },
     {
       "path": "projects/smarttwin/scenes/vr-warehouse-missions.json",
-      "sha256": "3050b674e8d88348068eca45ed8ddd8b1cf4e0527d804063e45c01e5be7bb2a7"
+      "sha256": "d56aac85a77bae32a04cbd3c98270497cc50f727f90cb2ddd65ce573e85a640a"
     },
     {
       "path": "receiving-video-guide.js",
-      "sha256": "39d3bb11ca9b9d897da9cfcbe4cf009542b9a4a18de5a4bb84ca83da5b710027"
+      "sha256": "ed475125410ae5cf9164b5900fedfdee3a2746921acce9e59c6688014993529f"
     },
     {
       "path": "scenario-library.js",
-      "sha256": "6da59fe3854076bfe1b9b1772924ce888e00b6adc626bd399d733bc60be78147"
+      "sha256": "e0883b8964ec1c51cf119134758776f1d51645ed1d2992016f9045b13f8f0762"
     }
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "e6f48c4143ef0341922a",
-    "statsSha256": "60beb6bc1d8ef5220d5c1cd5b7bc425a7e9e0ebea2708d7b2be885ec20322404",
+    "hash": "c8095d4ce6d8bedfb23d",
+    "statsSha256": "d1d2da163e35b3c6ce612f2555a7069bff9cc7f02760eea60f05a04ded59890f",
     "assets": [
       {
         "path": "13.js",
-        "size": 63440
+        "size": 63442
       },
       {
         "path": "14.js",
@@ -4014,11 +4058,11 @@
       },
       {
         "path": "3.js",
-        "size": 7714
+        "size": 7715
       },
       {
         "path": "bundle.js",
-        "size": 7466795
+        "size": 7801804
       },
       {
         "path": "configurable-practice-reference.js",
@@ -4034,7 +4078,7 @@
       },
       {
         "path": "logistics-practice-browser.js",
-        "size": 15992
+        "size": 15993
       },
       {
         "path": "logistics-practice-index.js",
@@ -4042,7 +4086,7 @@
       },
       {
         "path": "logistics-practice-scenes.js",
-        "size": 730975
+        "size": 730981
       },
       {
         "path": "nexus-equipment-reference.js",
@@ -4054,7 +4098,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3179571
+        "size": 3332677
       },
       {
         "path": "receiving-video-guide.js",
@@ -4062,7 +4106,7 @@
       },
       {
         "path": "scenario-library.js",
-        "size": 855637
+        "size": 856007
       }
     ]
   }

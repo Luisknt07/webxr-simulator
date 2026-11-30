@@ -24,7 +24,7 @@ async function run() {
   assert.equal(system.getSlotDefaults(mesh, 'all').color, '#fff0d2', 'Managed colour extraction quantizes white channels correctly instead of truncating 255 to 254.');
   const floorGroup = require('../../modules/logistica-industrial/functions/presentacion/schema/industrialFloor').createVisual(THREE, {type: 'industrialFloor', version: 1, bounds: [-10, -8, 10, 8], floorY: .02, zones: [[-3, -2, 3, 2]], signs: [[3, 3, 0, 1, 6]]});
   const floorPaint = floorGroup.children.find(node => node.name === 'Pintura de seguridad amarilla'), paintBefore = floorPaint.material.color.toArray();
-  assert.equal(system.getSlotDefaults(floorPaint, 'all').color, '#cfb044', 'A linear floor-factory material returns its sRGB authoring colour for a subsequent roughness edit.');
+  assert.equal(system.getSlotDefaults(floorPaint, 'all').color, '#ffcc00', 'A linear floor-factory material returns its sRGB authoring colour for a subsequent roughness edit.');
   assert.deepEqual(floorPaint.material.color.toArray(), paintBefore, 'Extracting an editable factory colour never converts the live material twice.');
   floorGroup.children.forEach(node => { node.geometry.dispose(); node.material.dispose(); });
   await author({preset: 'paintedMetal', color: '#355567', emissiveMode: 'custom', emissive: '#808080', emissiveIntensity: .6});

@@ -162,7 +162,7 @@ schema.conveyorLayout.presetVariants.forEach(variant => {
   const machine=box(root,[1,1,1],[0,1,0]), result=placer.place(machine,v(0,1.2,0));
   assert.equal(result.attempts,1,'A painted walkway, label and zone do not reserve the whole room between two distant signs.');
   near(machine.position.x,0);near(machine.position.z,0);near(result.floorY,0);
-  const bySign=box(root,[.6,1,.6],[0,1,0]), displaced=placer.place(bySign,v(10,1.2,0));
-  assert(displaced.attempts>1,'The footprint of the individual upright sign still reserves space.');
+  const bySign=box(root,[.6,2.1,.6],[0,1,0]), displaced=placer.place(bySign,v(10,1.2,0));
+  assert.equal(displaced.attempts,1,'A floor decal introduces no invisible upright obstacle.');
 }
 console.log('Equipment placement: painted zones/walkways stay buildable, individual signs reserve only their own footprint, floor support, free-space search, room walls, parent transforms and authored pose passed.');

@@ -927,12 +927,11 @@ export default class SimulationRuntime {
         if (!this.running || this.ctx.editor && this.ctx.editor.active) return;
         controller = controller || this.ctx.desktopController || this.ctx.camera;
         if (!controller || !this.validInteraction(object, hit, controller, true)) return;
-        if(this.ctx.vrMode){const data=this.ctx.raycontrol.controllers.find(entry=>entry.controller===controller);this.manualProducts.request(product,controller,data&&data.inputSource.hand?'pinch':'grip-select');return;}
+        if(this.ctx.vrMode){const data=(this.ctx.raycontrol.controllers||[]).find(entry=>entry.controller===controller);this.manualProducts.request(product,controller,data&&data.inputSource&&data.inputSource.hand?'pinch':'grip-select');return;}
         if (product.heldBy === controller && product.holdInput === 'select') this.releaseProduct(product);
         else if (product.heldBy) return;
         else {
-          const data=this.ctx.raycontrol.controllers.find(entry=>entry.controller===controller);
-          this.pickupProduct(product, controller, data&&data.inputSource.hand?'pinch':'select');
+          this.pickupProduct(product, controller, 'select');
         }
       }, onSelectEnd: (hit, controller) => {this.releaseHeldProducts(controller, 'pinch');this.releaseHeldProducts(controller,'grip-select');},
       onSelectCancel: (hit, controller) => {this.releaseHeldProducts(controller, 'pinch');this.releaseHeldProducts(controller,'grip-select');}};
@@ -990,6 +989,7 @@ export default class SimulationRuntime {
       const handler = event => this.handleProductWheel(event);
       canvas.addEventListener('wheel', handler, {passive: false, capture: true});
       this.productWheelInput = {canvas, handler};
+      const keyTarget=canvas.ownerDocument||canvas,keyHandler=event=>this.handleProductKey(event);keyTarget.addEventListener('keydown',keyHandler,true);this.productKeyInput={target:keyTarget,handler:keyHandler};
     }
   }
 
@@ -1039,6 +1039,14 @@ export default class SimulationRuntime {
     const wheel = this.productWheelInput;
     if (wheel) wheel.canvas.removeEventListener('wheel', wheel.handler, true);
     this.productWheelInput = null;
+    if(this.productKeyInput)this.productKeyInput.target.removeEventListener('keydown',this.productKeyInput.handler,true);this.productKeyInput=null;
+  }
+
+  handleProductKey(event) {
+    if(!event||!this.running||this.ctx.vrMode||this.ctx.studioMenuOpen||this.ctx.publicDialogOpen||this.ctx.editor&&this.ctx.editor.active||event.ctrlKey||event.metaKey||event.altKey||event.repeat||!(event.code==='KeyR'||event.key&&event.key.toLowerCase()==='r'))return false;
+    const target=event.target;if(target&&(/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName)||target.isContentEditable))return false;
+    let held;this.held.forEach((p,c)=>{if(!c.userData.sharedRemoteGrab&&(c===this.ctx.desktopController||c.userData.isDesktop))held=p;});if(!held)return false;
+    this.manualProducts.resetOrientation(held,held.heldBy);this.updateProductPlacement(held,held.heldBy);if(event.preventDefault)event.preventDefault();if(event.stopPropagation)event.stopPropagation();return true;
   }
 
   handleProductWheel(event) {
@@ -1053,7 +1061,11 @@ export default class SimulationRuntime {
     if (![0, 1, 2].includes(mode)) return false;
     const canvas = this.productWheelInput && this.productWheelInput.canvas;
     const pixels = event.deltaY * (mode === 1 ? 16 : mode === 2 ? canvas && canvas.clientHeight || 800 : 1);
-    if(event.shiftKey||event.altKey){const matrix=held.holdMatrix.clone(),position=new THREE.Vector3(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3();matrix.decompose(position,rotation,scale);const axis=event.altKey?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0);rotation.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,THREE.Math.clamp(pixels,-200,200)*.004));held.holdMatrix.compose(position,rotation,scale);if(event.preventDefault)event.preventDefault();if(event.stopPropagation)event.stopPropagation();return true;}
+    if(event.shiftKey||event.altKey){
+      updateTree(held.object);const matrix=held.object.matrixWorld.clone(),center=held.bounds.getCenter(new THREE.Vector3()).applyMatrix4(matrix),axis=event.altKey?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0);
+      matrix.premultiply(new THREE.Matrix4().makeRotationAxis(axis,THREE.Math.clamp(pixels,-200,200)*.004));matrix.setPosition(new THREE.Vector3().setFromMatrixPosition(matrix).add(center.sub(held.bounds.getCenter(new THREE.Vector3()).applyMatrix4(matrix))));
+      held.holdMatrix=this.manualProducts.move(held,matrix,held.heldBy);this.manualProducts.resetMotion(held);this.updateProductPlacement(held,held.heldBy);if(event.preventDefault)event.preventDefault();if(event.stopPropagation)event.stopPropagation();return true;
+    }
     const distance = Number.isFinite(held.holdDistance) ? held.holdDistance : PRODUCT_HOLD_DISTANCE;
     held.holdDistance = THREE.Math.clamp(distance + THREE.Math.clamp(pixels, -400, 400) * 0.0012, PRODUCT_HOLD_MIN, PRODUCT_HOLD_MAX);
     if (event.preventDefault) event.preventDefault();
@@ -1071,7 +1083,7 @@ export default class SimulationRuntime {
     if (!controller || product.heldBy || this.held.has(controller) || controller.userData && controller.userData.grabbing) return false;
     if (this.ctx.drivingVehicle || product.vehicleOwnerId || product.robotOwnerId || product.robotReservedBy || product.vehicleReservedBy) return false;
     const handling=this.manualProducts.policy(product);if(!handling.allowed){this.notify(handling.reason);return false;}
-    if(this.ctx.vrMode&&!direct)return this.manualProducts.request(product,controller,inputMode);
+    if(this.ctx.vrMode&&!direct&&!controller.userData.sharedRemoteGrab)return this.manualProducts.request(product,controller,inputMode);
     const sector = this.document.studio && this.document.studio.moduleData && this.document.studio.moduleData['sector.logistics-industrial'];
     const practice = sector && (sector.levels || []).find(row => row.roomId === this.roomId && row.plan && row.plan.kind === 'configurable');
     if (practice) {
@@ -1115,6 +1127,7 @@ export default class SimulationRuntime {
       product.item.palletOwnerId = null; product.item.palletSlot = null;
       if (belt) this.refreshPalletState(owner, belt);
     }
+    this.manualProducts.unpack(product);
     updateTree(product.object);
     const matrix = product.object.matrixWorld.clone(), root = this.document.getRoot && this.document.getRoot(this.roomId) || this.ctx.scene;
     if (root && root !== product.object.parent) { root.add(product.object); this.setProductMatrix(product, matrix); }
@@ -1123,6 +1136,8 @@ export default class SimulationRuntime {
     product.holdMatrix = matrix.clone(); product.holdDistance = PRODUCT_HOLD_DISTANCE;
     product.heldBy = controller; product.holdInput = ['squeeze','pinch'].includes(inputMode) ? inputMode : 'select'; this.held.set(controller, product);
     controller.userData.xrHeldObject={object:product.object,held:true};
+    this.manualProducts.rigidWorld.remove(product);this.manualProducts.free.delete(product);this.manualProducts.sleeping.delete(product);product.freeMotion=null;product.physicsSleeping=false;this.manualProducts.resetMotion(product);
+    if(!this.ctx.vrMode&&!controller.userData.sharedRemoteGrab&&(controller===this.ctx.desktopController||controller.userData.isDesktop))this.manualProducts.resetOrientation(product,controller);
     if(direct){product.holdInput=inputMode;this.manualProducts.begin(product,controller,inputMode);}
     if(inputMode==='pinch'){
       const grip=controller.userData.gripObject;
@@ -1132,10 +1147,10 @@ export default class SimulationRuntime {
     this.sourceRuntime.picked(product);
     this.processorRuntime.picked(product);
     this.invalidateCollision(product.object);
-    this.productFeedback.hold(product.object);
+    if(!controller.userData.sharedRemoteGrab)this.productFeedback.hold(product.object);
     this.pulse(controller, 0.25, 45);
     this.event(product.record ? product.record.id : 'simulation', 'product-picked', this.ctx.vrMode ?
-      inputMode==='pinch'?'Caja agarrada. Mantén la pinza y abre los dedos para soltar.':'Caja agarrada. Gatillo: pulsar de nuevo para soltar. Agarre: mantener y soltar.' : 'Caja agarrada. Rueda: acercar / alejar. Vuelve a pulsar para soltarla.');
+      inputMode==='pinch'?'Objeto agarrado. Mantén la pinza y abre los dedos para soltar.':'Objeto agarrado. Gatillo: pulsar de nuevo para soltar. Agarre: mantener y soltar.' : 'Objeto agarrado. Rueda: distancia · Shift + rueda: girar · Alt + rueda: inclinar · R: orientación inicial. Pulsa para soltar.');
     this.refreshVariables();
     return true;
   }
@@ -1203,14 +1218,23 @@ export default class SimulationRuntime {
   }
 
   updateProductPlacement(product, controller) {
-    const candidate = this.findProductPlacement(product, controller);
+    if(controller&&controller.userData.sharedRemoteGrab)return null;
+    const packing=this.manualProducts.packPlan(product),plan=packing||this.manualProducts.packPlan(product,1.6);
+    let candidate=plan?{matrix:plan.matrix,bounds:product.bounds.clone().applyMatrix4(plan.matrix),target:plan.parent.object,kind:'container',distance:plan.distance,snapped:!!packing,goal:!packing}:this.findProductPlacement(product,controller);
+    // A distant ghost is advisory. Only the original near-placement resolver
+    // can confirm a release; showing a goal never teleports or packs a load.
+    if(!candidate){const process=this.processorRuntime.findInput(product,1.6),pallet=this.palletQueueRuntime.findPlacement(product,1.6);candidate=[process,pallet].filter(c=>c&&c.accepted&&c.bounds&&c.matrix).sort((a,b)=>a.distance-b.distance)[0]||null;if(candidate)candidate={...candidate,snapped:false,goal:true};}
     this.productFeedback.placement(product.object, candidate);
     return candidate;
   }
 
-  updateHeldProducts() {
-    this.manualProducts.poll();const seen=new Set();
+  updateHeldProducts(onlyProduct = null) {
+    const collisionWorld=this.ctx.collisionWorld,ownsFrame=collisionWorld&&collisionWorld.beginFrame&&collisionWorld.endFrame&&!collisionWorld.frameActive;
+    if(ownsFrame)collisionWorld.beginFrame();
+    try{
+    if(!onlyProduct)this.manualProducts.poll();const seen=new Set();
     this.held.forEach((product, controller) => {
+      if(onlyProduct&&product!==onlyProduct)return;
       if(seen.has(product))return;seen.add(product);if(product.directGrips){this.manualProducts.updateGrip(product);return;}
       if(product.holdInput==='pinch'){
         const contact=controller.userData.xrHandContact,grip=controller.userData.gripObject;
@@ -1253,8 +1277,10 @@ export default class SimulationRuntime {
         }
       }
       this.setProductMatrix(product, matrix);
+      this.manualProducts.sampleMotion(product);
       this.updateProductPlacement(product, controller);
     });
+    }finally{if(ownsFrame)collisionWorld.endFrame();}
   }
 
   findProductBelt(product, tolerance = 0.6) {
@@ -1332,8 +1358,9 @@ export default class SimulationRuntime {
       // A loose product settles onto the first solid surface below it. The
       // shared sweep prevents it from falling through floors or other boxes.
       const world = this.ctx.collisionWorld;
-      if (placement && placement.snapped) this.setProductMatrix(product, placement.matrix);
-      else if (world) this.manualProducts.fall(product);
+      const speed=product.directVelocity?product.directVelocity.length():0,spin=product.directAngular?product.directAngular.length():0;
+      if (placement && placement.snapped && speed<.15 && spin<.4) this.setProductMatrix(product, placement.matrix);
+      if (world) this.manualProducts.fall(product);
     }
     this.event(product.record ? product.record.id : 'simulation', 'product-released', onPallet ? 'Carga apilada en la estiba.' : onProcessor ? 'Carga colocada en la entrada del proceso.' : candidate ? 'Caja colocada en la banda.' : 'Caja soltada.');
     this.refreshVariables();
@@ -2158,6 +2185,7 @@ export default class SimulationRuntime {
   disposePackage(item) {
     if (this.palletQueueRuntime && this.palletQueueRuntime.removeIdentification) this.palletQueueRuntime.removeIdentification(item.mesh);
     this.productFeedback.remove(item.mesh);
+    const native=this.products.get(item.mesh);if(native&&native.nativeCargo){item.authored=true;item.product=native;}
     if (item.authored) {
       if (!this.stopping && item.mesh.parent) {
         updateTree(item.mesh);

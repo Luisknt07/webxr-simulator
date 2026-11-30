@@ -20,6 +20,7 @@ test('public recipe has a native dashboard, one robot, six belts, reachable stoc
  const f=fixture();try{
   const saved=await f.document.serialize(),rows=saved.rooms.hall.additions;
   const count=type=>rows.filter(row=>row.behaviors.some(b=>b.type===type)).length;
+  assert(!rows.some(row=>/tirante de techo del monitor|anclaje superior del monitor/.test(row.name)));
   assert.equal(count('robot'),1);assert.equal(count('conveyor'),6);assert.equal(count('lineMonitor'),1);assert.equal(count('hingeDoor'),2);assert.equal(count('info'),7);assert.equal(count('control'),0);
   assert(!rows.some(row=>row.name==='CEDI · RV pared frontal'||/guía de la práctica/.test(row.name)));
   validateDocument(saved,()=>{throw Error('No external imports');});
@@ -29,6 +30,17 @@ test('public recipe has a native dashboard, one robot, six belts, reachable stoc
   const floor=rows.find(row=>row.descriptor.type==='industrialFloor').descriptor;
   assert(floor.walkways.some(box=>box[0]<-6.4&&box[2]>-6.4&&box[1]<-9));assert(floor.walkways.some(box=>box[0]<9.4&&box[2]>9.4&&box[3]===10));
   assert(floor.crossings.length&&floor.bays.length&&floor.zones.length>=3);
+  const walls=f.document.getObjects('hall').filter(o=>/pared|dintel/.test(o.name));f.scene.updateMatrixWorld(true);
+  assert.equal(floor.signs.filter(s=>s[6]===1).length,4);assert.equal(floor.signs.filter(s=>s.length===5).length,2);
+  for(const [x,z,yaw,,,height,surface] of floor.signs){
+   if(surface!==1)continue;
+   const normal=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+   for(const dx of [-.68,.68])for(const dy of [-.25,.25]){
+    const point=new THREE.Vector3(x+dx*Math.cos(yaw),floor.floorY+height+dy,z-dx*Math.sin(yaw));
+    const hits=new THREE.Raycaster(point.addScaledVector(normal,.1),normal.clone().negate(),0,.2).intersectObjects(walls,true);
+    assert(hits.length&&Math.abs(hits[0].distance-.1)<1e-4,'Every corner of a wall sign touches an actual wall face.');
+   }
+  }
   for(const row of rows.filter(row=>row.behaviors.some(b=>b.type==='info')))assert.equal(row.behaviors.find(b=>b.type==='info').presentation,'contextual');
  }finally{dispose(f);}
 });
@@ -65,12 +77,20 @@ test('native message engine animates either door around its hinge, opens the col
  const f=fixture(),canvases=[];
  const dom={createElement(){const drawing={fillRect(){},clearRect(){},fillText(){},measureText:text=>({width:String(text).length*8})};const canvas={getContext:()=>drawing};canvases.push(canvas);return canvas;}};
  const source=fs.readFileSync('packages/tools/editor/src/BehaviorRuntime.js','utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class BehaviorRuntime','return class BehaviorRuntime');
- const Runtime=new Function('THREE','behaviorSchema','document',source)(THREE,schema,dom);
+ const Runtime=new Function('THREE','behaviorSchema','document','spatialPanel',source)(THREE,schema,dom,require('../../packages/render-three/src/SpatialPanel.cjs'));
  f.ctx.camera=new THREE.PerspectiveCamera();f.scene.add(f.ctx.camera);f.ctx.camera.position.set(-6,1.6,8.3);
  const adapter={getObjects:()=>f.built.doors,getBehaviors:object=>f.document.getBehaviors(object).filter(b=>b.type==='hingeDoor')};
  const runtime=new Runtime(f.ctx,adapter,null,()=>{});
  try{
   f.scene.updateMatrixWorld(true);f.ctx.collisionWorld.setRoom('hall');runtime.start('hall');assert.equal(runtime.states.length,2);
+  f.scene.updateMatrixWorld(true);const headers=[],lintels=f.document.getObjects('hall').filter(o=>/dintel/.test(o.name));f.scene.traverse(n=>{if(n.userData.industrialSpatialSign)headers.push(n);});assert.equal(headers.length,4);
+  for(const header of headers){
+   const normal=new THREE.Vector3(0,0,1).transformDirection(header.matrixWorld);
+   for(const x of [-1.49,1.49])for(const y of [-.28,.28]){
+    const corner=header.localToWorld(new THREE.Vector3(x,y,0));const hit=new THREE.Raycaster(corner,normal.clone().negate(),0,.02).intersectObjects(lintels,true)[0];
+    assert(hit&&Math.abs(hit.distance-.001)<1e-5,'Door lettering lies 1 mm from a lintel across its whole face.');
+   }
+  }
   for(const door of f.built.doors){
    const start=door.position.clone(),rotation=door.quaternion.clone(),x=start.x;
    const z=start.z,side=z<0?1:-1;f.ctx.camera.position.set(x,1.6,z+side*1.7);f.scene.updateMatrixWorld(true);

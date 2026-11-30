@@ -275,7 +275,9 @@ export class VoiceAssistant {
     this.value.transcript = clean(text);
     this.value.error = '';
     this.activeAutomaticKey = automaticKey;
-    if (this.value.voiceId === 'auto' && this.state().capabilities.remoteSpeech) {
+    // Background scene updates never spend provider credits. Paid speech
+    // belongs to deliberate questions; automatic guidance uses device audio.
+    if (!automaticKey && this.value.voiceId === 'auto' && this.state().capabilities.remoteSpeech) {
       this.value.speaking = true; this.value.synthesizing = true; this.value.status = 'Preparando voz natural…'; this.setDucked(true); this.emit();
       this.startRemoteSpeech(this.value.transcript, sampleId, generation);
       return true;
@@ -551,7 +553,8 @@ export class VoiceAssistant {
       };
       recorder.start(250); this.prepareMicrophoneMeter(stream);
       this.value.status = this.microphoneMeter ? 'Te escucho. La pregunta se envía al terminar la frase; también puedes pulsar el micrófono.' : 'Te escucho. Pulsa el micrófono otra vez para enviar la pregunta.';
-      this.timer(() => { if (generation === this.generation) this.endRecording(true); }, 12000); this.emit();
+      // An unattended timeout is not permission to upload silent recordings.
+      this.timer(() => { if (generation === this.generation) this.endRecording(!!(this.microphoneMeter && this.microphoneMeter.heard)); }, 12000); this.emit();
     } catch (_) {
       if (stream && this.microphoneStream !== stream) for (const track of stream.getTracks()) safeCall(track.stop.bind(track));
       if (!this.disposed && generation === this.generation) { this.releaseMicrophone(); this.clearTimer(); this.value.listening = false; this.value.status = 'No se pudo usar el micrófono. Comprueba el permiso o escribe tu pregunta.'; this.emit(); }
@@ -560,6 +563,7 @@ export class VoiceAssistant {
 
   endRecording(submit = true) {
     const recorder = this.recorder; if (!recorder) return false;
+    if (submit && this.microphoneMeter && !this.microphoneMeter.heard) submit = false;
     this.recordSubmit = submit; this.value.status = submit ? 'Procesando tu pregunta…' : 'Grabación cancelada.'; this.emit();
     if (recorder.state !== 'inactive') safeCall(recorder.stop.bind(recorder));
     return true;

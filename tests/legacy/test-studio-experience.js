@@ -20,7 +20,7 @@ class ImmersiveMenuMock { constructor(studio) { this.studio = studio; } open(pag
 class AdministrationMock { close() { calls.push(['administrationClose']); } }
 class PracticeGuideMock { constructor(options) { this.context=options.context;this.updates=0; } mount() {this.mounted=true;} update(){this.updates++;} dispose(){this.disposed=true;} }
 const Experience = new Function('presence','THREE', 'StudioClient', 'StudioRoomConnection', 'StudioTools', 'EducationRuntime', 'SharedGrabs', 'RemotePresentation', 'createAvatar', 'avatarBadge', 'DEFAULT_AVATAR', 'captureSimulation', 'restoreSimulation', 'window', 'AdminWorkspace', 'ImmersiveStudioMenu', 'document', 'VehicleMissionOverlay', 'PracticeCampaignHost', 'setEditorIcon','getSceneCameraMode','setDroneFlight','PracticeGuideAvatar',
-  'const {PresenceAvatar,RoomMedia,RoomVisuals,capturePresence,captureXRBody}=presence;\n'+code + '\nreturn StudioExperience;')(require('../support/load-room-presence.cjs'),THREE, class {}, class {}, class {}, class {}, class {}, class {}, createAvatar, () => ({}), {},
+  'const {PresenceAvatar,RoomMedia,RoomVisuals,capturePresence,captureXRBody,RoomWorkshop,XRWristConsole}=presence; const closeWorkshopBrowser=()=>{},openWorkshopBrowser=()=>{};const WorkshopBrowserSurface=class{open(){} close(){} tick(){} dispose(){}};const RoomPresentationView=class extends presence.RoomPresentationView{constructor(studio){super(studio,{createElement:()=>({getContext:()=>null})});}};\n'+code + '\nreturn StudioExperience;')(require('../support/load-room-presence.cjs'),THREE, class {}, class {}, class {}, class {}, class {}, class {}, createAvatar, () => ({}), {},
   (runtime, options) => { captures.push(options); if (runtime.held && !options.allowHeld) throw new Error('Suelta las cargas'); return {version: 1, time: runtime.time}; },
   (runtime, state, options) => { restores.push({runtime, state, options}); }, {location, addEventListener(type, listener) { windowListeners.set(type, listener); }}, AdministrationMock, ImmersiveMenuMock, {querySelectorAll() { return []; }}, VehicleMissionOverlay, PracticeCampaignHost, setEditorIcon,getSceneCameraMode,setDroneFlight,PracticeGuideMock);
 
@@ -118,6 +118,7 @@ async function run() {
     startup.joinRoom = async code => invitations.push(code);
     location.href = 'https://localhost:8080/?project=lab' + (query ? '&' + query : '');
     await startup.initialize();
+    if(expectedInvitation){assert.equal(invitations.length,0,'An invitation must wait for avatar confirmation.');assert(startup.avatarSession);await startup.avatarNext();}
     assert.deepEqual(transitions, expectedTarget === null ? [] : [expectedTarget], 'Explicit native level links take precedence over the project default.');
     assert.deepEqual(invitations, expectedInvitation ? [expectedInvitation] : [], 'Authenticated native-level navigation must never join a multiplayer room with that level ID.');
   }
@@ -230,7 +231,16 @@ async function run() {
   assert.deepEqual(calls.pop(), ['immersiveOpen', 'account'], 'An already open VR menu may show its login form.');
   immersive.ctx.goto = 8; immersive.ctx.teleport = {active: true, onHoverLeave() { calls.push(['teleportLeave']); }}; immersive.ctx.editorXylophone = {releaseHeld() { calls.push(['releaseStick']); }}; immersive.editor.simulation.onInputModeChange = () => calls.push(['inputModeChanged']);
   immersive.ctx.voicePanel={close(){calls.push(['closeVoice']);}};immersive.ctx.assistantWorkspace={close(){calls.push(['closeAssistant']);}};
+  const pendingAvatarEntry=()=>{};immersive.avatarSession=true;immersive.avatarNext=pendingAvatarEntry;immersive.close=preserve=>{if(!preserve){immersive.avatarSession=false;immersive.avatarNext=null;}};
   immersive.beforeImmersiveMenuOpen(); assert.equal(immersive.ctx.goto, null); assert.equal(immersive.ctx.teleport.active, false); assert(calls.some(value => value[0] === 'inputModeChanged')); assert(calls.some(value => value[0] === 'releaseStick'));assert(calls.some(value=>value[0]==='closeVoice')&&calls.some(value=>value[0]==='closeAssistant'),'Opening the native XR menu removes competing modal input gates.');
+  assert(immersive.avatarSession);assert.strictEqual(immersive.avatarNext,pendingAvatarEntry,'Switching to native XR configuration must preserve the pending room entry.');
+  const sharedInvitation=setup();sharedInvitation.room={code:'ABC123'};sharedInvitation.client.capabilities={roomRealtime:{inviteOrigin:'https://192.168.0.100:8443'}};assert.equal(new URL(sharedInvitation.roomInvitation()).origin,'https://192.168.0.100:8443');assert.equal(new URL(sharedInvitation.roomInvitation()).searchParams.get('room'),'ABC123');
+  const avatarEntry=setup();let confirmedEntries=0;avatarEntry.avatarSession=true;avatarEntry.avatarNext=async()=>{confirmedEntries++;};avatarEntry.identity=()=>{avatarEntry.avatarNext=null;};await avatarEntry.avatarSaved();assert.equal(confirmedEntries,1,'Identity refresh cannot discard an already confirmed avatar entry.');
+  const catalogHost=setup();catalogHost.client.user.permissions.editor=false;catalogHost.editor.currentProject={id:'public-vr-robot-dispatch',revision:1,name:'Escenario incluido'};
+  let finishCreate,createdRequests=0,createdOptions;catalogHost.client.createRoom=options=>{createdRequests++;createdOptions=options;return new Promise(resolve=>{finishCreate=resolve;});};catalogHost.attachRoom=async room=>{catalogHost.room=room;};
+  const creatingA=catalogHost.createSharedRoom(),creatingB=catalogHost.createSharedRoom();assert.equal(createdRequests,1,'Repeated entry must not create duplicate rooms.');assert.equal(createdOptions.projectId,'public-vr-robot-dispatch');assert.equal(catalogHost.editor.currentProject.id,'public-vr-robot-dispatch','Creating a catalog session must never save or replace a personal project.');finishCreate({id:'shared-catalog',role:'host'});await Promise.all([creatingA,creatingB]);assert.equal(catalogHost.room.role,'host');
+  assert.equal(catalogHost.roomCode('https://example.test/play?room=abcdef123456'),'ABCDEF123456');assert.equal(catalogHost.roomCode('ABCDEF-123456'),'ABCDEF123456');assert.throws(()=>catalogHost.roomCode('bad-code'),/12 caracteres/);
+  const fullQuota=setup();fullQuota.room={role:'host'};fullQuota.publishRoom=async()=>{throw Error('Espacio completo');};let leftAtQuota=false;fullQuota.leaveRoom=async()=>{leftAtQuota=true;fullQuota.room=null;};await fullQuota.exitRoom();assert(leftAtQuota,'An unsaved final snapshot must not prevent leaving the session.');
   assert.match(code, /password\.minLength = 12/, 'registration form matches actual password requirements');
   console.log('Studio experiencia: permisos, mandos con ámbito, autoridad, rechazo de acciones, snapshots sin recarga GPU y reanudación contextual OK.');
 }

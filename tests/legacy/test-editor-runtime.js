@@ -322,7 +322,7 @@ const prefabSource = sourceFor('IndustrialPrefabs.js').replace(/export const /g,
 const robotPrefabs = require('../support/load-robot-prefabs.js')(THREE);
 const prefabRequire = robotPrefabs.resolve;
 const {industrialPrefabs, createIndustrialPrefab, createProductVisual} = new Function('THREE', 'behaviorSchema', 'require', prefabSource)(THREE, behaviorSchema, prefabRequire);
-const browserGlobals = {THREE, behaviorSchema, automationSchema, materialSchema, wearSchema, createIndustrialPrefab, createProductVisual, document: dom, window: browserWindow, localStorage, URL: BrowserURL, Blob,
+const browserGlobals = {THREE,spatialPanel:require('../../packages/render-three/src/SpatialPanel.cjs'), behaviorSchema, automationSchema, materialSchema, wearSchema, createIndustrialPrefab, createProductVisual, document: dom, window: browserWindow, localStorage, URL: BrowserURL, Blob,
   setTimeout: () => 1, clearTimeout: () => {}};
 // The source fixture removes ESM imports; inject the real Content contract too
 // so offline JSON follows the same import path as the compiled editor.

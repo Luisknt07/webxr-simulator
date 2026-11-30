@@ -164,7 +164,7 @@ function frameHarness(options = {}) {
     syncXRControllers: invoke('syncControllers'),
     ecsyWorld: {execute: invoke('ecs')},
     scene, camera,
-    controllers: [{getObjectByName: () => ({}), boundingBox: {setFromObject: invoke('controllerBounds')}}],
+    controllers: [{userData:{gripObject:{visible:false}}, boundingBox: {makeEmpty: invoke('controllerBounds')}}],
     desktopController: {boundingBox: {setFromObject: invoke('desktopBounds')}},
     desktopControllerData: {currentIntersection: null},
     rooms: [{execute: invoke('room')}],

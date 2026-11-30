@@ -41,3 +41,16 @@ test('a produced pallet returns the original archived carton to manual custody w
   const proxies=[...s.manualProducts.proxies.values()].filter(row=>row.parent===pallet);assert.equal(proxies.length,3);s.products.delete(pallet.object);s.manualProducts.assemblyScanAt=0;s.manualProducts.poll();assert(proxies.every(row=>!s.manualProducts.proxies.has(row.product.object)&&!f.ctx.raycontrol.states[row.name]));s.products.set(pallet.object,pallet);
  }finally{f.close();}
 });
+
+test('desktop and XR release tilted bottles into upright non-overlapping slots and desktop can take them back out',()=>{
+ const f=fixture({manual:true}),r=f.runtime,T=f.THREE;try{
+  const box=r.products.get(f.built.packingBox),hand=new T.Group();hand.userData.isDesktop=true;f.scene.add(hand);f.ctx.desktopController=hand;const packed=[];
+  for(let i=0;i<6;i++){
+   f.ctx.vrMode=i%2===1;const p=r.products.get(f.built.packingUnits[i]);hand.position.copy(p.object.getWorldPosition(new T.Vector3()));f.scene.updateMatrixWorld(true);assert(r.pickupProduct(p,hand,'select',f.ctx.vrMode));
+   const position=box.bounds.getCenter(new T.Vector3()).applyMatrix4(box.object.matrixWorld);position.y=box.bounds.clone().applyMatrix4(box.object.matrixWorld).max.y+.065;const q=new T.Quaternion().setFromAxisAngle(new T.Vector3(i%2,0,i%2?0:1),1.35);r.setProductMatrix(p,new T.Matrix4().compose(position,q,p.scale));p.holdMatrix=p.object.matrixWorld.clone();
+   const plan=r.updateProductPlacement(p,hand);assert(plan&&plan.kind==='container'&&plan.snapped,'The guide and actual near release must agree for a sideways bottle.');assert(new T.Vector3(0,1,0).transformDirection(plan.matrix).y>.9999);assert(r.releaseProduct(p));assert.equal(p.packedInto,box);assert(new T.Vector3(0,1,0).transformDirection(p.object.matrixWorld).y>.9999);packed.push(p);
+  }
+  const occupied=[...box.packing.items.values()].map(v=>v.bounds);for(let i=0;i<occupied.length;i++){assert(box.packing.inner.containsBox(occupied[i]));for(let j=i+1;j<occupied.length;j++)assert(!occupied[i].clone().expandByScalar(-.0001).intersectsBox(occupied[j]));}
+  f.ctx.vrMode=false;const p=packed[0],mass=r.productMetadata(box).mass;assert(r.pickupProduct(p,hand));assert.equal(p.packedInto,null);assert.equal(box.packing.items.size,5);assert(Math.abs(r.productMetadata(box).mass-(mass-.35))<1e-8);assert(!box.sourceEntry.members.includes(p.sourceEntry));assert(p.object.parent===f.root);assert(!p.freeMotion);
+ }finally{f.close();}
+});

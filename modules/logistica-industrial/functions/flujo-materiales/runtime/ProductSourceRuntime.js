@@ -220,7 +220,7 @@ export default class ProductSourceRuntime {
     const product = entry.product;
     if (!product) return;
     entry.product = null;
-    if (product.record) {
+    if (product.record || product.nativeCargo) {
       // Authored assets belong to the document. Emptying a queue releases that
       // real object; stopping has already restored its original authored pose.
       if (!this.runtime.stopping) {

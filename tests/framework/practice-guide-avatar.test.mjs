@@ -35,17 +35,17 @@ function fixture({permission='prompt',recognition=true}={}) {
  return {ui,document,ctx,voice,calls,emit,permissions,subscribers,setPractice(value){practice=value;ui.update(value);}};
 }
 
-test('the original visible guide starts collapsed with three accessible actions and no media or narration',async()=>{
+test('Jarvis starts collapsed with one fixed local portrait, three accessible actions and no capture or narration',async()=>{
  const f=fixture();await flush();assert.equal(f.ui.element.hidden,false);assert.equal(f.ui.bubble.hidden,true);assert.equal(f.ui.launcher.getAttribute('aria-expanded'),'false');
  assert.equal(f.ui.voiceButton.getAttribute('aria-label'),'Activar voz');assert.equal(f.ui.microphoneButton.getAttribute('aria-label'),'Preguntar por voz');assert.equal(f.ui.chatButton.getAttribute('aria-label'),'Chat');
- assert.equal(all(f.ui.element).filter(node=>node.tagName==='svg'&&node.getAttribute('role')==='img').length,1);
- assert.equal(all(f.ui.element).some(node=>['img','iframe','audio','video','script'].includes(node.tagName)),false);
+ const portraits=all(f.ui.element).filter(node=>node.tagName==='img');assert.equal(portraits.length,1);assert.equal(portraits[0].getAttribute('src'),'packages/voice-assistant/assets/jarvis-guide-v1.png');assert.match(portraits[0].getAttribute('alt'),/Jarvis/);assert.match(f.ui.launcher.textContent,/Jarvis/);
+ assert.equal(all(f.ui.element).some(node=>['iframe','audio','video','script'].includes(node.tagName)),false);
  assert.equal(f.calls.filter(row=>row[0]==='permissionQuery').length,1);assert.equal(f.calls.some(row=>['listen','enabled','chat'].includes(row[0])),false);f.ui.dispose();
 });
 
 test('the bubble follows the native step and verified completion without commands or unsafe HTML',()=>{
  const f=fixture();f.ui.launcher.click();assert.equal(f.ui.bubble.hidden,false);assert.equal(f.ui.stepLabel.textContent,'PASO 1 DE 6');assert(f.ui.instruction.textContent.includes('puesto de recepción'));
- f.setPractice({step:{id:'inspect',title:'<img src=x> Verificar la carga',action:'Comprueba cantidades y referencias.'},session:{stepIndex:2}});assert.equal(f.ui.stepLabel.textContent,'PASO 3 DE 6');assert(f.ui.heading.textContent.includes('<img src=x>'));assert.equal(all(f.ui.element).some(node=>node.tagName==='img'),false);
+ f.setPractice({step:{id:'inspect',title:'<img src=x> Verificar la carga',action:'Comprueba cantidades y referencias.'},session:{stepIndex:2}});assert.equal(f.ui.stepLabel.textContent,'PASO 3 DE 6');assert(f.ui.heading.textContent.includes('<img src=x>'));assert.deepEqual(all(f.ui.element).filter(node=>node.tagName==='img').map(node=>node.getAttribute('src')),['packages/voice-assistant/assets/jarvis-guide-v1.png']);
  f.setPractice({session:{passed:true,stepIndex:6}});assert.equal(f.ui.heading.textContent,'Trabajo verificado');f.ui.closeButton.click();assert.equal(f.ui.expanded,false);f.ui.launcher.click();f.document.fire('keydown',{key:'Escape'});assert.equal(f.ui.expanded,false);f.ui.dispose();
 });
 
@@ -79,7 +79,7 @@ test('per-frame host updates do not resnapshot the complete practice inventory e
 test('the same companion adapts a tour without fabricated practice steps and returns to the native practice',()=>{
  const f=fixture(),controller=f.ctx.editor.practiceController;
  delete f.ctx.editor.practiceController;f.ui.getTourState=()=>({title:'Recorrido de la planta',lastMessage:'Selecciona un equipo para conocerlo.'});f.ui.update();
- assert.equal(f.ui.element.hidden,false);assert.equal(f.ui.element.getAttribute('data-guide-mode'),'tour');assert.equal(f.ui.stepLabel.textContent,'RECORRIDO LIBRE');assert.equal(f.ui.heading.textContent,'Recorrido de la planta');assert.equal(f.ui.launcher.getAttribute('aria-label'),'Abrir la guía del recorrido');assert.equal(f.ui.instruction.textContent,'Selecciona un equipo para conocerlo.');
+ assert.equal(f.ui.element.hidden,false);assert.equal(f.ui.element.getAttribute('data-guide-mode'),'tour');assert.equal(f.ui.stepLabel.textContent,'RECORRIDO LIBRE');assert.equal(f.ui.heading.textContent,'Recorrido de la planta');assert.equal(f.ui.launcher.getAttribute('aria-label'),'Jarvis · Abrir la guía del recorrido');assert.equal(f.ui.instruction.textContent,'Selecciona un equipo para conocerlo.');
  f.ctx.editor.practiceController=controller;f.ui.update();assert.equal(f.ui.element.getAttribute('data-guide-mode'),'practice');assert.equal(f.ui.stepLabel.textContent,'PASO 1 DE 6');
  f.ui.getTourState=()=>null;delete f.ctx.editor.practiceController;f.ui.update();assert.equal(f.ui.element.hidden,true);f.ui.dispose();
 });

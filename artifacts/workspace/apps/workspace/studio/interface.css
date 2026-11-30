@@ -22,6 +22,10 @@
 .studio-drawer [data-ed-icon]::before{content:'';display:inline-block;width:18px;height:18px;flex:0 0 18px;background:currentColor;mask:var(--ed-command-icon) center/contain no-repeat;-webkit-mask:var(--ed-command-icon) center/contain no-repeat;vertical-align:middle}
 .studio-drawer label,.studio-drawer dt,.studio-drawer h4{color:#334b63}.studio-drawer .studio-error{color:#a62d3d}.studio-drawer .studio-muted{color:#52667a}
 .studio-drawer .studio-primary{background:#008577;color:#fff;border-color:#008577}.studio-drawer .studio-action{color:#20334d;font-size:14px!important;min-height:44px;display:flex;align-items:center;gap:10px}
+/* Pair the light drawer's action colors instead of inheriting a pale hover. */
+body:not([data-practice-game=true]) .studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:is(.studio-primary,.primary,[aria-selected=true]):is(:hover,:focus-visible):not(:disabled){background:#006c61;color:#fff;border-color:#006c61}
+body:not([data-practice-game=true]) .studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:is(.studio-primary,.primary,[aria-selected=true]):active:not(:disabled){background:#00584f;color:#fff;border-color:#00584f}
+body:not([data-practice-game=true]) .studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:disabled{background:#e4eaf0;color:#526273;border-color:#c5d0dc;opacity:1;cursor:not-allowed}
 @media(max-width:1050px){
  body:has(.st-practice-panel[data-presentation=workspace]) .equipment-study-trigger{bottom:76px}
  body:has(.st-practice-panel[data-presentation=workspace]:not([data-practice-pane=scene])) .equipment-study-trigger{display:none!important}

@@ -16,6 +16,25 @@ function fixture(t,{plans,agentEnabled=true,isVisible=()=>false,research,handler
 }
 const call=(name,args={})=>({name,arguments:args});
 
+test('clear native tasks use guarded tools without paid reasoning even when AI is configured',async t=>{
+ const f=fixture(t,{plans:()=>{throw Error('Native tasks must not invoke the paid brain.');}});
+ for(const query of ['Jarvis, abre el inspector','Selecciona Caja','Asistente, renombra el seleccionado como Caja de Recepción','Consulta las variables de la simulación','Abre Despacho']){const result=await f.controller.ask(query,{speak:false});assert.equal(result.source,'local');assert.equal(result.error,undefined);}
+ assert.equal(f.requests.length,0);assert.equal(f.snapshot.selected.name,'Caja de Recepción');assert.equal(f.scope.roomId,'sound');assert.equal(f.controller.scope.roomId,'sound');assert.deepEqual(f.calls.map(row=>row.name),['show_panel','list_components','select_component','update_component','get_telemetry','open_scene']);assert.equal(f.narrations.length,0);
+});
+
+test('native-first tasks preserve permission failures and never fall through to paid reasoning',async t=>{
+ const f=fixture(t);f.snapshot.editable=false;const denied=await f.controller.ask('Renombra el seleccionado como Caja privada');assert.equal(denied.error,true);assert.match(denied.text,/permiso/);assert.equal(f.snapshot.selected.name,'Caja');assert.equal(f.requests.length,0);
+});
+
+test('compound or interpretive tasks still reach the model instead of being partially executed locally',async t=>{
+ for(const query of ['Abre el inspector y explica el componente','Selecciona Caja y renombra el seleccionado como Otra','Busca y compara FIFO y LIFO','Analiza los cuellos de botella de la simulación','Investiga cómo mejorar la máquina seleccionada','Busca en internet una solución para este proyecto']){const f=fixture(t);const result=await f.controller.ask(query,{speak:false});assert.equal(result.source,'ai');assert.equal(f.requests.length,1);assert.equal(f.calls.length,0);}
+});
+
+test('explicit web lookup can return verified sources without a separate reasoning call',async t=>{
+ const searches=[],f=fixture(t,{research:async request=>{searches.push(request);return {results:[{id:'source-native',title:'Fuente',url:'https://example.org/reference'}]};}});
+ const result=await f.controller.ask('Jarvis, busca en internet almacenamiento FIFO',{speak:false});assert.equal(result.source,'local');assert.equal(f.requests.length,0);assert.equal(searches.length,1);assert.equal(searches[0].args.query,'almacenamiento FIFO');assert.equal(f.controller.results[0].type,'source');assert.equal(f.controller.results[0].verified,true);
+});
+
 test('the bounded agent observes components, performs an authorized edit and then produces its final response',async t=>{
  const f=fixture(t,{plans:[{toolCalls:[call('inspect_component',{componentId:'box-1'})]},{toolCalls:[call('update_component',{componentId:'box-1',patch:{name:'Caja terminada'}})]},{text:'Renombré la caja; puedes deshacer el cambio.'}]});
  const result=await f.controller.ask('Renombra la caja seleccionada como Caja terminada');assert.equal(result.source,'ai');assert.equal(result.actions,2);assert.equal(f.snapshot.selected.name,'Caja terminada');assert.deepEqual(f.calls.map(row=>row.name),['inspect_component','update_component']);assert.equal(f.requests[1].steps[0].result.component.id,'box-1');assert.equal(f.requests[2].steps[1].result.updated.name,'Caja terminada');assert.equal(f.controller.busy,false);assert.equal(f.controller.state().tools[1].status,'complete');assert.equal(f.narrations.length,1);
@@ -48,7 +67,7 @@ test('account changes emit already-cleared conversation and visuals to subscribe
 });
 test('an external level change cancels pending work while an agent-owned authorized level change updates its scope',async t=>{
  const pending=deferred(),f=fixture(t,{plans:()=>pending.promise});const asking=f.controller.ask('Describe la sala');f.scope.roomId='sound';f.controller.step(.6);pending.resolve({text:'Old room answer'});assert.equal(await asking,false);assert.equal(f.narrations.length,0);
- const opening=deferred(),owned=fixture(t,{plans:[{toolCalls:[call('open_scene',{sceneId:'sound'})]},{text:'Estás en Despacho.'}],handlers:{open_scene:async()=>{owned.scope.roomId='sound';await opening.promise;return {opened:{id:'sound'}};}}});const navigation=owned.controller.ask('Abre Despacho');await Promise.resolve();await Promise.resolve();owned.controller.step(.6);assert.equal(owned.controller.busy,true);opening.resolve();const result=await navigation;assert.equal(result.error,undefined);assert.equal(owned.controller.scope.roomId,'sound');assert.equal(owned.requests[1].snapshot.roomId,'sound');
+ const opening=deferred(),owned=fixture(t,{plans:[{toolCalls:[call('open_scene',{sceneId:'sound'})]},{text:'Estás en Despacho.'}],handlers:{open_scene:async()=>{owned.scope.roomId='sound';await opening.promise;return {opened:{id:'sound'}};}}});const navigation=owned.controller.ask('Abre Despacho y explica el objetivo');await Promise.resolve();await Promise.resolve();owned.controller.step(.6);assert.equal(owned.controller.busy,true);opening.resolve();const result=await navigation;assert.equal(result.error,undefined);assert.equal(owned.controller.scope.roomId,'sound');assert.equal(owned.requests[1].snapshot.roomId,'sound');
 });
 test('equivalent repeated calls are stopped even when argument key ordering differs',async t=>{
  const f=fixture(t,{plans:[{toolCalls:[call('update_component',{componentId:'box-1',patch:{name:'Caja',visible:false}})]},{toolCalls:[call('update_component',{patch:{visible:false,name:'Caja'},componentId:'box-1'})]}]});const result=await f.controller.ask('Cambia el nombre y oculta la caja');assert.equal(result.error,true);assert.match(result.text,/repetida/);assert.equal(f.calls.length,1);

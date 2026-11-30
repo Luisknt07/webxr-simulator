@@ -30,7 +30,7 @@ function resolve(value={},kind='conveyor') {
  if(['turntable','liftTransfer','pusher','steer','merge'].includes(value.mechanism)||value.surface==='belt'||value.surface==='modular')return 'console';
  return 'compact';
 }
-function spec(value,kind){const id=resolve(value,kind);return Object.assign({id},SPECS[id]);}
+function spec(value,kind){const id=resolve(value,kind);return Object.assign({id,enclosureDepth:{compact:.075,pendant:.065,console:.085,cabinet:.11}[id]},SPECS[id]);}
 function field(){return {key:'panelDesign',label:'Modelo del panel de control',input:'select',default:'auto',options:DESIGNS.map(item=>({value:item.id,label:item.name}))};}
 function controlPosition(design,action,index){
  const mapped=design.controls&&design.controls[action];

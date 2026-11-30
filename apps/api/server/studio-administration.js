@@ -116,7 +116,7 @@ class StudioAdministration {
       this.db.exec('BEGIN IMMEDIATE');
       try {
         if (this.db.prepare('SELECT 1 FROM studio_users WHERE username=?').get(username)) fail(409, 'Este usuario ya existe.', 'username_unavailable');
-        this.db.prepare('INSERT INTO studio_users(id,username,salt,password_hash,display_name,avatar,image,preferences,role,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(userId, username, salt, passwordHash, displayName, JSON.stringify({version: 1, base: 'capsule', bodyColor: '#5cead5', accentColor: '#26364b', skinColor: '#d4a77e'}), null, JSON.stringify({handedness: 'right', locomotion: 'smooth'}), role, this.now());
+        this.db.prepare('INSERT INTO studio_users(id,username,salt,password_hash,display_name,avatar,image,preferences,role,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(userId, username, salt, passwordHash, displayName, JSON.stringify({version: 1, base: 'human-m04', bodyColor: '#5cead5', accentColor: '#26364b', skinColor: '#d4a77e',bodyMode:'upper'}), null, JSON.stringify({handedness: 'right', locomotion: 'smooth'}), role, this.now());
         if (this.service.access && this.service.access.ensureUser) this.service.access.ensureUser(userId);
         if (groupId) this.recordRegistration(userId, {groupId});
         this.audit(actor, 'user-created', userId, {role, groupId}); this.db.exec('COMMIT');

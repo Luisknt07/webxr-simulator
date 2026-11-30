@@ -16,7 +16,8 @@ function expand(name, stack = []) {
     if (words[0] === 'npm' && words[1] === 'run' && words.length === 3) return expand(words[2], stack.concat(name));
     if (words.shift() !== 'node') throw Error('Unsupported test command: ' + command);
     const file = words.pop();
-    if (!/^tests\/legacy\/test-[\w-]+\.js$/.test(file || '') || words.some(word => word !== '--experimental-vm-modules') || !fs.existsSync(path.join(ROOT, file))) throw Error('Unsupported test command: ' + command);
+    const testFile=/^tests\/legacy\/test-[\w-]+\.js$/.test(file||'')||/^tests\/framework\/[\w-]+\.test\.mjs$/.test(file||'');
+    if (!testFile || words.some(word => word !== '--experimental-vm-modules' && word !== '--test' && !/^--test-concurrency=[1-3]$/.test(word)) || !fs.existsSync(path.join(ROOT, file))) throw Error('Unsupported test command: ' + command);
     return [words.concat(file)];
   });
 }
@@ -40,7 +41,7 @@ function save() {
 }
 async function worker() {
   while (queue.length) {
-    const words = queue.shift(), file = words.find(word => word.endsWith('.js')), name = path.basename(file, '.js'), begin = Date.now();
+    const words = queue.shift(), file = words.find(word => /\.(?:js|mjs)$/.test(word)), name = path.basename(file, path.extname(file)), begin = Date.now();
     const scriptSha256Before = sha(path.join(ROOT, file));
     process.stdout.write('START ' + name + '\n');
     const result = await new Promise(resolve => {

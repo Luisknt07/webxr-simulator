@@ -3,18 +3,24 @@ const __layout = require("../../tooling/layout.cjs");
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), THREE = require('three');
 const code = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-studio-access-ux.js"), '../src/studio/StudioExperience.js')), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class StudioExperience', 'return class StudioExperience');
 class Element {
-  constructor(tag = 'div') { this.tag = tag; this.children = []; this.listeners = {}; this.attributes = {}; this.classList = {add() {}}; this.isConnected = true; }
+  constructor(tag = 'div') { this.tag = tag; this.children = []; this.listeners = {}; this.attributes = {}; this.dataset={};this.ownerDocument=document;this.classList = {add() {}}; this.isConnected = true; }
   set textContent(value) { this.text = value; this.children = []; } get textContent() { return (this.text || '') + this.children.map(value => value.textContent).join(' '); }
   appendChild(value) { this.children.push(value); value.parent = this; return value; } setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(type, callback) { this.listeners[type] = callback; } focus() {} remove() {} querySelectorAll() { return []; }
+  replaceChildren(...children){this.text='';this.children=[];children.forEach(c=>this.appendChild(c));}
+  querySelector(selector){return this.children.flatMap(c=>[c,...walk(c).slice(1)]).find(c=>c.tag===selector)||null;}
 }
-const document = {createElement: tag => new Element(tag), createTextNode: text => Object.assign(new Element('text'), {textContent: text})};
+const document = {createElement: tag => new Element(tag),createElementNS:(_,tag)=>new Element(tag), createTextNode: text => Object.assign(new Element('text'), {textContent: text})};
 let navigated; const location = new URL('https://localhost:8080/'); location.assign = value => { navigated = new URL(value); };
 class ImmersiveMenuMock { open(page) { this.page = page; } identityChanged() { this.identities = (this.identities || 0) + 1; } setVR(active) { this.active = active; } }
 class AdministrationMock { close() { this.closed = true; } async openModal() { this.modalOpened = true; } }
 const cameraModeSource=fs.readFileSync(path.resolve(__dirname,'../../packages/render-three/SceneCameraMode.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
 const {getSceneCameraMode,setDroneFlight}=new Function('THREE',cameraModeSource+'\nreturn{getSceneCameraMode,setDroneFlight};')(THREE);
-const Experience = new Function('THREE', 'document', 'window', 'localStorage', 'avatarBadge', 'DEFAULT_AVATAR', 'AdminWorkspace', 'ImmersiveStudioMenu', 'VehicleMissionOverlay', 'setEditorIcon','getSceneCameraMode','setDroneFlight', code)(THREE, document, {location}, {getItem() { return null; }}, () => new Element('avatar'), {}, AdministrationMock, ImmersiveMenuMock, require('../support/load-vehicle-mission-overlay')(), require('../support/load-editor-icons.cjs')().setEditorIcon,getSceneCameraMode,setDroneFlight);
+const headerSource=fs.readFileSync(path.resolve(__dirname,'../../packages/navigation-ui/ExperienceHeader.js'),'utf8').replace(/^export /gm,'');
+const createExperienceIcon=new Function(headerSource+'\nreturn createExperienceIcon;')();
+const menuSource=fs.readFileSync(path.resolve(__dirname,'../../packages/navigation-ui/ExperienceMenu.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
+const {menuAction,menuSection}=new Function('createExperienceIcon',menuSource+'\nreturn{menuAction,menuSection};')(createExperienceIcon);
+const Experience = new Function('THREE', 'document', 'window', 'localStorage', 'avatarBadge', 'DEFAULT_AVATAR', 'AdminWorkspace', 'ImmersiveStudioMenu', 'VehicleMissionOverlay', 'setEditorIcon','getSceneCameraMode','setDroneFlight','menuAction','menuSection', code)(THREE, document, {location}, {getItem() { return null; }}, () => new Element('avatar'), {}, AdministrationMock, ImmersiveMenuMock, require('../support/load-vehicle-mission-overlay')(), require('../support/load-editor-icons.cjs')().setEditorIcon,getSceneCameraMode,setDroneFlight,menuAction,menuSection);
 const walk = root => [root].concat(root.children.flatMap(walk));
 const labels = root => walk(root).filter(value => value.tag === 'button').map(value => value.textContent);
 const account = {id: 'u1', displayName: 'Ana', avatar: {}, permissions: {editor: true, manageUsers: true}};
@@ -23,7 +29,7 @@ function fixture(user = null) {
   const editor = {ctx, document: {rooms: new Map([['hall', {root: {visible: true}}]]), studio: {}}, currentProject: {id: 'p1', revision: 1}, roomId: 'hall',
     hooks: {clearKeyboard() {}, unlock() {}, async gotoRoom() {}}, projectSync: {stop() { editor.stopped = true; }}, clearObjectClipboard() { editor.clipboardCleared = true; },
     projectTabs: {syncIdentity() { editor.tabsCleared = true; }}, leave() { this.active = false; }};
-  Object.assign(experience, {editor, ctx, content, client: {user, configured: true}, accountButton: new Element('button'), avatars: new Map(),
+  Object.assign(experience, {editor, ctx, content, client: {user, configured: true},header:new Element('header'), accountButton: new Element('button'), avatars: new Map(),
     education: {accountChanged() {}, async restoreProgress() {}}, tools: {refreshLabels() {}}, message() {}, close() {}, open(page) { experience.lastPage = page; }, connection: {stop() {}},
     guard(action) { this.pending = Promise.resolve().then(action); return this.pending; }});
   experience.administration = new AdministrationMock(); experience.immersiveMenu = new ImmersiveMenuMock();
@@ -32,7 +38,7 @@ function fixture(user = null) {
 async function run() {
   const guest = fixture(); guest.personal(); const guestLabels = labels(guest.content);
   for (const text of ['Inicio', 'Escenarios', 'Activar vuelo dron', 'Ajustes', 'Controles y ayuda', 'Iniciar sesión']) assert.equal(guestLabels.filter(value=>value.includes(text)).length,1,'Each available guest action has one clear entry: '+text);
-  const flight=walk(guest.content).find(value=>value.tag==='button'&&value.textContent==='Activar vuelo dron');assert.equal(flight.attributes['data-ed-icon'],'move');flight.listeners.click();assert.equal(guest.ctx.desktopFlight,true);assert.equal(guest.lastPage,'personal','The moved flight action refreshes its menu state.');
+  const flight=walk(guest.content).find(value=>value.dataset.experienceAction==='flight');assert(flight.querySelector('svg'),'The flight action keeps its native menu icon.');flight.listeners.click();assert.equal(guest.ctx.desktopFlight,true);assert.equal(guest.lastPage,'personal','The moved flight action refreshes its menu state.');
   walk(guest.content).find(value => value.tag === 'button' && value.textContent.includes('Inicio')).listeners.click(); assert.equal(navigated.href, 'https://localhost:8080/', 'The home action works without account or editor privileges.');
   assert(!guestLabels.some(value => /avatar|multiusuario|editor|Nuevo escenario|Mis proyectos/.test(value)));
   const signed = fixture(account); signed.personal(); const signedLabels = labels(signed.content);

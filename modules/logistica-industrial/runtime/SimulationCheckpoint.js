@@ -6,7 +6,7 @@ const VERSION = 1;
 const MAX_NODES = 60000;
 const MAX_OBJECTS = 12000;
 const FORBIDDEN = new Set(['__proto__', 'prototype', 'constructor']);
-const TRANSIENT = new Set(['stateEntry', 'previousHeldFlag', 'heldBy']);
+const TRANSIENT = new Set(['stateEntry', 'previousHeldFlag', 'heldBy', 'directGrips', 'twoGrip', 'nextManualPreview', 'motionSample']);
 const loadIdentities = new WeakMap();
 
 function identity(product) {
@@ -33,6 +33,9 @@ function objectRegistry(runtime) {
     });
   };
   walk(root, 'room');
+  // Authored pallets can be mounted below an inventory helper. Their real
+  // cartons still need stable references even while that helper is skipped.
+  runtime.records.forEach(record=>walk(record.object,'actor:'+record.id));
   // A native panel may sit under a presentation helper whose generated child
   // path differs across clients. Its authored controls still have stable IDs.
   // Register their structural parents from the run's original hierarchy;
@@ -181,7 +184,7 @@ export function captureSimulation(runtime, options = {}) {
       key: registry.keys.get(object), parent: registry.keys.get(object.parent), matrix: object.matrix.toArray(), visible: object.visible,
       matrixAutoUpdate: object.matrixAutoUpdate,
       position: object.position.toArray(), quaternion: object.quaternion.toArray(), scale: object.scale.toArray(),
-      visual: product.record ? null : sourceVisual(product), name: object.name,
+      visual: product.record ? null : sourceVisual(product), nativeCargo:product.nativeCargo||null, name: object.name,
       metadata: Object.keys(object.userData).filter(key => key.startsWith('source') || key === 'productUnits')
         .reduce((result, key) => { result[key] = object.userData[key]; return result; }, {})});
   });
@@ -242,7 +245,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
         retained.set(descriptor.identity, product);
         return;
       }
-      if (product.record) runtime.processorRuntime.unregister(product);
+      if (product.record||product.nativeCargo) runtime.processorRuntime.unregister(product);
       else runtime.disposePackage(product.item || {mesh: product.object});
     });
     const registry = objectRegistry(runtime);
@@ -258,10 +261,11 @@ export function restoreSimulation(runtime, saved, options = {}) {
       const visual = descriptor.visual;
       if (!record && (!visual || !['source', 'box'].includes(visual.kind))) error('una carga no es compatible.');
       const prior = retained.get(descriptor.identity);
-      const object = prior ? prior.object : record ? record.object : visual.kind === 'source' ? createSourceProductVisual(visual.spec, visual.load) : createProductVisual();
+      let originalCargo=null;
+      if(descriptor.nativeCargo&&!prior){const cargo=descriptor.nativeCargo,owner=runtime.records.get(cargo.actorId);if(record||!owner||!owner.components.product||!Array.isArray(cargo.path)||!cargo.path.length||cargo.path.length>32||cargo.path.some(index=>!Number.isSafeInteger(index)||index<0))error('la referencia de la caja original no es válida.');originalCargo=owner.object;for(const index of cargo.path)originalCargo=originalCargo&&originalCargo.children[index];if(!originalCargo||!originalCargo.userData.industrialPalletCargo)error('falta la caja original de este pallet.');runtime.manualProducts.origins.set(originalCargo,{parent:originalCargo.parent,index:cargo.path[cargo.path.length-1],matrix:originalCargo.matrix.clone(),auto:originalCargo.matrixAutoUpdate});}
+      const object = prior ? prior.object : originalCargo || (record ? record.object : visual.kind === 'source' ? createSourceProductVisual(visual.spec, visual.load) : createProductVisual());
       if (!record) {
-        object.userData.editorRuntimeHelper = true;
-        object.userData.editorCollisionBody = true;
+        if(!descriptor.nativeCargo){object.userData.editorRuntimeHelper = true;object.userData.editorCollisionBody = true;}
         registry.add(descriptor.key, object);
         loadIdentities.set(object, descriptor.identity);
       }
@@ -314,6 +318,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
       if (!product || !productState.data || productState.data.object !== product.object) error('la identidad de una carga está dañada.');
       Object.keys(productState.data).forEach(key => { if (!TRANSIENT.has(key)) product[key] = productState.data[key]; });
       product.heldBy = null;
+      delete product.directGrips;delete product.twoGrip;
     });
     // Articulated meshes are derived state. Restore the product's saved bounds
     // and scale first (gripper span depends on both), then rebuild the rig pose
@@ -395,6 +400,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
     runtime.palletQueueRuntime.sequence = state.palletSequence;
     runtime.scopeGroups = state.scopes; runtime.scopeLookup = state.scopeLookup;
     ['time', 'droppedSeconds', 'packageCount', 'productSequence', 'runSequence', 'eventSequence', 'events', 'running'].forEach(key => { runtime[key] = state[key]; });
+    if(runtime.manualProducts&&runtime.manualProducts.restorePhysics)runtime.manualProducts.restorePhysics();
     runtime.records.forEach(record => {
       const belt = record.components.conveyor;
       if (belt) { if (belt.entryUnits === undefined) belt.entryUnits = belt.entryCount; if (belt.exitUnits === undefined) belt.exitUnits = belt.exitCount; }

@@ -7,14 +7,14 @@ export default class StudioClient {
     this.capabilities = null;
   }
 
-  async request(method, path, body) {
+  async request(method, path, body, options = {}) {
     let response; const identity = this.user && this.user.id;
     try {
       const expected = this.user && !['/me', '/login', '/register'].includes(path) ? {'X-Studio-User': this.user.id} : {};
       response = await fetch(this.base + path, {method, credentials: 'same-origin', cache: 'no-store',
         keepalive: path === '/progress' && method === 'PUT',
-        headers: Object.assign({Accept: 'application/json'}, body === undefined ? {} : {'Content-Type': 'application/json'}, expected),
-        body: body === undefined ? undefined : JSON.stringify(body)});
+        headers: Object.assign({Accept: 'application/json'}, body === undefined ? {} : options.binary?{'Content-Type':'application/octet-stream','X-Asset-Mime':body.type}:{'Content-Type': 'application/json'}, expected),
+        body: body === undefined ? undefined : options.binary?body:JSON.stringify(body)});
     } catch (_) { throw new Error('No se pudo conectar con Studio. Comprueba que el servidor siga ejecutándose.'); }
     let result;
     try { result = await response.json(); }
@@ -28,7 +28,7 @@ export default class StudioClient {
       throw error;
     }
     // Administrative responses describe a target account, never the session.
-    if (['/me', '/profile'].includes(path) && identity !== (this.user && this.user.id)) throw Object.assign(new Error('La cuenta cambió durante la solicitud.'), {code: 'stale_account_response'});
+    if (['/me', '/profile','/profile/photo'].includes(path) && identity !== (this.user && this.user.id)) throw Object.assign(new Error('La cuenta cambió durante la solicitud.'), {code: 'stale_account_response'});
     if (['/me', '/login', '/register', '/profile'].includes(path) && Object.prototype.hasOwnProperty.call(result, 'user')) this.user = result.user;
     return result;
   }
@@ -61,6 +61,7 @@ export default class StudioClient {
     finally { if (this.logoutPending === pending) this.logoutPending = null; }
   }
   async updateProfile(profile) { return (await this.request('PUT', '/profile', profile)).user; }
+  async uploadProfilePhoto(blob){return(await this.request('POST','/profile/photo',blob,{binary:true})).asset;}
   async listUsers() { return (await this.request('GET', '/users')).users; }
   async classroom() { return this.request('GET', '/classroom'); }
   async setUserRole(id, role) {
@@ -79,6 +80,8 @@ export default class StudioClient {
   async getCheckpoint(id) { return (await this.request('GET', '/checkpoints/' + encodeURIComponent(id))).checkpoint; }
   async deleteCheckpoint(id) { return this.request('DELETE', '/checkpoints/' + encodeURIComponent(id), {}); }
   async createRoom(options) { return (await this.request('POST', '/rooms', options)).room; }
+  async listRooms() { return (await this.request('GET', '/rooms')).rooms; }
+  async closeRoom(id) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/close', {}); }
   async joinRoom(code, role = 'participant') { return (await this.request('POST', '/rooms/join', {code, role})).room; }
   async getRoom(id, after = 0) { return (await this.request('GET', '/rooms/' + encodeURIComponent(id) + '?after=' + after)).room; }
   async roomPose(id, pose) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/pose', pose); }

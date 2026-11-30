@@ -4,6 +4,7 @@ const {randomBytes, randomUUID, createHash, scrypt, timingSafeEqual} = require('
 const {ApiError, plain, safeTree} = require('./validation');
 const {ProjectAccess} = require('./project-access');
 const {createPracticeService}=require('./practice-service.cjs');
+const {normalizeAppearance}=require('../../../packages/tools/collaboration/shared/avatar-appearance.cjs');
 
 const COOKIE = 'hello_studio_session';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -13,7 +14,7 @@ const MAX_STATE_BYTES = 4 * 1024 * 1024;
 const IDENTIFIER = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/;
 const COLORS = /^#[a-fA-F0-9]{6}$/;
 const AVATAR_BASES = ['identity','human-f07','human-m04','human-f04','human-m06','capsule','robot','explorer'];
-const DEFAULT_AVATAR = {version: 1, base: 'identity', bodyColor: '#5cead5', accentColor: '#26364b', skinColor: '#d4a77e',bodyMode:'upper'};
+const DEFAULT_AVATAR = {version: 1, base: 'identity', bodyColor: '#5cead5', accentColor: '#26364b', skinColor: '#d4a77e',bodyMode:'upper',configured:false};
 
 function fail(status, message, code) { throw new ApiError(status, message, code); }
 function text(value, minimum = 1, maximum = 120) {
@@ -44,7 +45,10 @@ function avatar(value) {
     if (typeof value[key] !== 'string' || !COLORS.test(value[key])) fail(400, 'El color del avatar no es válido.');
     result[key] = value[key].toLowerCase();
   });
+  if(value.representation!==undefined){if(!['avatar','camera'].includes(value.representation))fail(400,'La representación no es compatible.');result.representation=value.representation;}
   if(value.bodyMode!==undefined){if(!['tracked','upper','complete'].includes(value.bodyMode))fail(400,'El modo corporal no es compatible.');result.bodyMode=value.bodyMode;}
+  if(value.configured!==undefined){if(typeof value.configured!=='boolean'||value.configured&&!/^human-(?:f07|m04|f04|m06)$/.test(value.base))fail(400,'Selecciona una apariencia humana antes de continuar.');result.configured=value.configured;}
+  if(value.appearance!==undefined){try{result.appearance=normalizeAppearance(value.appearance);}catch(error){fail(400,error.message);}}
   return result;
 }
 function preferences(value) {
@@ -66,6 +70,7 @@ function pose(value) {
   if (value.left) result.left = pose(value.left);
   if (value.right) result.right = pose(value.right);
   if(['desktop','vr'].includes(value.mode))result.mode=value.mode;
+  if(['walk','fly','seated'].includes(value.locomotion))result.locomotion=value.locomotion;
   if(typeof value.seated==='boolean')result.seated=value.seated;
   if(typeof value.active==='boolean')result.active=value.active;
   return result;
@@ -158,6 +163,7 @@ class StudioService {
       const first = this.db.prepare('SELECT id FROM studio_users ORDER BY rowid LIMIT 1').get();
       if (first) this.db.prepare("INSERT OR IGNORE INTO studio_settings VALUES('owner',?)").run(first.id);
     }
+    const RoomWorkshop=require('./room-workshop.cjs');this.workshop=new RoomWorkshop(this);
     this.access = new ProjectAccess(this);
     const administrationPath = require('node:path').join(__dirname, 'studio-administration.js');
     if (require('node:fs').existsSync(administrationPath)) {
@@ -311,6 +317,7 @@ class StudioService {
     return {id: room.id, code: room.code, name: room.name, projectId: room.project_id, projectRevision: room.project_revision,
       roomId: room.room_id, hostId: room.host_id, role: member.role, revision: room.revision, sequence: latestSequence,
       stateSequence: room.state_sequence,
+      authorityOnline:members.some(row=>row.user_id===room.host_id&&row.seen_at>this.now()-PRESENCE_MS),
       voice:this.media&&this.media.voice.state(room.id),
       needsSnapshot, state: needsSnapshot ? JSON.parse(room.state) : undefined,
       // Every poll carries snapshot revision so clients can retrieve it when a
@@ -320,7 +327,7 @@ class StudioService {
         online: row.seen_at > this.now() - PRESENCE_MS, pose: row.pose && JSON.parse(row.pose)})),
       locks: this.db.prepare('SELECT object_id AS objectId,user_id AS userId,expires_at AS expiresAt FROM studio_locks WHERE room_id=?').all(room.id),
       events: events.map(row => ({sequence: row.sequence, userId: row.user_id, type: row.type, payload: JSON.parse(row.payload), at: row.created_at})),
-      permissions: {save: member.role === 'host', reset: member.role === 'host', manipulate: member.role !== 'observer'}};
+      permissions: {save: member.role === 'host', reset: member.role === 'host', manage: room.host_id === member.user_id, manipulate: member.role !== 'observer'}};
   }
 
   async handle(req, res, pathname) {
@@ -332,7 +339,8 @@ class StudioService {
     const method = req.method;
     const url = new URL(req.originalUrl || req.url, 'http://studio.invalid');
     const send = (status, value) => this.json(res, status, value, method);
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) this.verifyWrite(req);
+    const profilePhotoUpload=parts.length===2&&parts[0]==='profile'&&parts[1]==='photo'&&method==='POST';
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) this.verifyWrite(req,profilePhotoUpload);
     const body = async (limit = 65536) => {
       const value = await this.readBody(req, limit, 'La solicitud de Studio supera el límite permitido.');
       object(value, limit);
@@ -430,6 +438,9 @@ class StudioService {
         this.db.prepare('UPDATE studio_users SET display_name=?,avatar=?,image=?,preferences=? WHERE id=?')
           .run(displayName, JSON.stringify(avatarValue), image, JSON.stringify(preferenceValue), user.id);
         send(200, {user: this._profile(this.db.prepare('SELECT * FROM studio_users WHERE id=?').get(user.id))});
+      } else if(profilePhotoUpload){
+        this._limit(req,'profile-photo-'+user.id,12,60000);
+        send(201,{asset:await this.access.upload(user,req,{profilePhoto:true})});
       } else if (parts.length === 1 && parts[0] === 'progress' && method === 'GET') {
         const projectId = id(url.searchParams.get('projectId'));
         this.access.require(user, projectId);
@@ -479,17 +490,28 @@ class StudioService {
           this._compatible(row.project_id, row.project_revision);
           send(200, {checkpoint: this._checkpoint(row, true)});
         }
+      } else if (parts.length === 1 && parts[0] === 'rooms' && method === 'GET') {
+        const rooms = this.db.prepare(`SELECT r.*,m.role,u.display_name AS host_name FROM studio_rooms r
+          JOIN studio_members m ON m.room_id=r.id JOIN studio_users u ON u.id=r.host_id
+          WHERE m.user_id=? AND r.closed=0 ORDER BY r.created_at DESC,r.rowid DESC LIMIT 20`).all(user.id);
+        send(200, {rooms:rooms.map(room => ({id:room.id,code:room.code,name:room.name,role:room.role,hostName:room.host_name,
+          createdAt:new Date(room.created_at).toISOString(),authorityOnline:!!this.db.prepare('SELECT 1 FROM studio_members WHERE room_id=? AND user_id=? AND active=1 AND seen_at>?').get(room.id,room.host_id,this.now()-PRESENCE_MS),
+          online:this.db.prepare('SELECT COUNT(*) AS n FROM studio_members WHERE room_id=? AND active=1 AND seen_at>?').get(room.id,this.now()-PRESENCE_MS).n}))});
       } else if (parts.length === 1 && parts[0] === 'rooms' && method === 'POST') {
         this._limit(req, 'room-create-' + user.id, 30, 3600000);
         const data = await body(MAX_STATE_BYTES + 16384);
-        this._project(data.projectId, data.projectRevision, user);
-        this._compatible(data.projectId, data.projectRevision);
+        const current = this.user(req); this._expectedUser(req,current);
+        if (current.id !== user.id) fail(409, 'La cuenta cambió durante la solicitud.', 'session_changed');
+        const project = this.access.roomProject(user, data.projectId, data.projectRevision);
+        this._compatible(project.id, project.revision);
+        const sceneId = id(data.roomId);
+        if (!project.document.rooms[sceneId]) fail(400, 'El escenario no pertenece a este proyecto.', 'room_scene_invalid');
         const state = object(data.state || {});
         this.access.checkQuota(user.id, Buffer.byteLength(state));
         const roomId = randomUUID(), code = randomBytes(6).toString('hex').toUpperCase();
         const name = text(data.name || 'Sala compartida', 1, 100);
         this.db.prepare('INSERT INTO studio_rooms(id,code,host_id,project_id,project_revision,room_id,name,state,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
-          .run(roomId, code, user.id, data.projectId, data.projectRevision, id(data.roomId), name, state, this.now());
+          .run(roomId, code, user.id, project.id, project.revision, sceneId, name, state, this.now());
         this.db.prepare('INSERT INTO studio_members(room_id,user_id,role,seen_at) VALUES(?,?,?,?)').run(roomId, user.id, 'host', this.now());
         const context = this._room(roomId, user);
         send(201, {room: this._roomResult(context.room, context.member)});
@@ -513,6 +535,25 @@ class StudioService {
         this._event(room.id, user.id, 'joined', {role});
         const context = this._room(room.id, user);
         send(200, {room: this._roomResult(context.room, context.member)});
+      } else if (parts.length === 3 && parts[0] === 'rooms' && parts[2] === 'close' && method === 'POST') {
+        await body(1024);
+        const current = this.user(req); this._expectedUser(req,current);
+        if (current.id !== user.id) fail(409, 'La cuenta cambió durante la solicitud.', 'session_changed');
+        const room = this.db.prepare('SELECT * FROM studio_rooms WHERE id=? AND closed=0').get(id(parts[1]));
+        if (!room) fail(404, 'La sala no está disponible.', 'room_not_found');
+        if (room.host_id !== user.id) fail(403, 'Solo quien creó la sesión puede finalizarla.', 'host_required');
+        const members = this.db.prepare('SELECT user_id FROM studio_members WHERE room_id=? AND active=1').all(room.id);
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+          this.db.prepare("UPDATE studio_rooms SET closed=1,state='{}' WHERE id=?").run(room.id);
+          this.db.prepare('UPDATE studio_members SET active=0 WHERE room_id=?').run(room.id);
+          // A finished code cannot be resumed. Retire its transient payloads
+          // so invisible closed rooms cannot permanently exhaust the account.
+          for(const table of ['studio_locks','studio_workshop_locks','studio_room_events','studio_room_workshops'])this.db.prepare('DELETE FROM '+table+' WHERE room_id=?').run(room.id);
+          this.db.exec('COMMIT');
+        } catch(error) { this.db.exec('ROLLBACK'); throw error; }
+        if (this.media) for (const member of members) this.media.revoke(room.id,member.user_id);
+        send(200, {ok:true});
       } else if (parts.length >= 2 && parts[0] === 'rooms') {
         let {room, member} = this._room(parts[1], user);
         const roomBody = async limit => {
@@ -528,6 +569,10 @@ class StudioService {
           const after = integer(Number(cursor));
           if (after > room.next_sequence - 1) fail(409, 'El cursor de la sala se reinició. Recupera su estado.', 'room_cursor_invalid');
           send(200, {room: this._roomResult(room, member, after)});
+        } else if(parts.length===3&&parts[2]==='workshop'&&method==='GET'){
+          const since=url.searchParams.get('since');if(since!==null&&!/^\d{1,16}$/.test(since))fail(400,'Revisión de taller no válida.');send(200,this.workshop.read(room.id,since===null?undefined:since));
+        } else if(parts.length===3&&parts[2]==='workshop'&&method==='POST'){
+          this._limit(req,'room-workshop-'+user.id,180,10000);const data=await roomBody(65536);send(200,this.workshop.apply(user,room,member,data));
         } else if(parts.length===3&&parts[2]==='voice'&&method==='POST'){
           this._limit(req,'room-voice-'+user.id,60,60000);const data=await roomBody(2048);
           if(!this.media)fail(503,'El servicio de voz no está configurado.');
@@ -564,6 +609,7 @@ class StudioService {
           if (member.role === 'observer') fail(403, 'Los observadores no manipulan objetos.', 'observer_readonly');
           this.access.checkQuota(room.host_id, Buffer.byteLength(JSON.stringify(data)) + 1024);
           if (!['control', 'grab', 'release', 'pose-object', 'simulation'].includes(data.type)) fail(400, 'Acción de sala no compatible.');
+          if(member.role!=='host'&&data.type!=='release'){const authority=this.db.prepare('SELECT active,seen_at FROM studio_members WHERE room_id=? AND user_id=?').get(room.id,room.host_id);if(!authority||!authority.active||authority.seen_at<=this.now()-PRESENCE_MS)fail(409,'El creador de la sesión debe estar conectado para manipular objetos.','room_authority_offline');}
           const payload = {type: data.type};
           if (data.type === 'simulation') {
             if (member.role !== 'host') fail(403, 'Solo el anfitrión puede iniciar, pausar o reiniciar.', 'host_required');

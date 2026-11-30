@@ -40,7 +40,7 @@ function inspect(kind, variant) {
       ['start', 'stop', 'emergency', 'pause', 'powerOff', 'powerOn', 'speedUp', 'speedDown', 'insertBox'];
   assert.deepEqual(controls.map(control => control.userData.industrialAction), expectedActions,
     `${kind} retains every command and its persisted child path.`);
-  const cabinet = kind === 'processor' ? panel.children[0].children.find(mesh => mesh.material.color.getHexString() === '9cabb6') : panel.children[0];
+  const cabinet = kind === 'processor' ? panel.children[0].children.find(mesh => /Armario Processor$/.test(mesh.material.name)) : panel.children[0];
   const cabinetBounds = bounds(cabinet), inverse = new THREE.Matrix4().getInverse(panel.matrixWorld);
   const cabinetLocal = panelBounds(cabinet, inverse);
   const screen = panel.children.find(child => child.userData.industrialDisplay), screenBounds = bounds(screen);

@@ -55,7 +55,7 @@ class AudioLoaderAdapter {
 const runtimeThree = Object.assign({}, THREE, {PositionalAudio: AudioAdapter, AudioLoader: AudioLoaderAdapter});
 const source = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-behaviors.js"), '../src/editor/BehaviorRuntime.js')), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace('export default class BehaviorRuntime', 'return class BehaviorRuntime');
-const BehaviorRuntime = new Function('THREE', 'behaviorSchema', source)(runtimeThree, behaviorSchema);
+const BehaviorRuntime = new Function('THREE', 'behaviorSchema', 'spatialPanel',source)(runtimeThree, behaviorSchema,require('../../packages/render-three/src/SpatialPanel.cjs'));
 
 function harness(objects) {
   const nativeState = {colliderMesh: objects[0]};

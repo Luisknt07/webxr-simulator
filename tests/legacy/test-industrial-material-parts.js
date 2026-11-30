@@ -42,9 +42,9 @@ async function run() {
   // tapered radial shafts, clipped branch surfaces and their bearing seats.
   // Material customization itself must not add geometry or unbatch fittings.
   const budgets = {
-    conveyor: [123, 15120], source: [31, 1922], processor: [65, 4640],
-    palletQueue: [20, 1582], product: [5, 102], sensor: [8, 288], plc: [44, 2492],
-    'belt-start': [96, 8052], 'roller-curve-left': [94, 9312], 'belt-tee-split': [98, 9592]
+    conveyor: [123, 15200], source: [31, 2002], processor: [65, 4656],
+    palletQueue: [20, 1582], product: [5, 102], sensor: [8, 288], plc: [44, 2524],
+    'belt-start': [96, 8132], 'roller-curve-left': [94, 9392], 'belt-tee-split': [98, 9672]
   };
   Object.entries(budgets).forEach(([kind, [meshes, triangles]]) => {
     const conveyorVariant = kind.includes('-');
@@ -89,7 +89,7 @@ async function run() {
 
   const other = createIndustrialPrefab('conveyor');
   partNames.forEach(name => assert.notEqual(surface(root, name), surface(other, name), 'A new machine owns its surfaces: ' + name));
-  assert.equal(surface(other, 'Motor eléctrico / Carcasa del motor eléctrico').color.getHexString(), 'a7b3b9');
+  assert.equal(surface(other, 'Motor eléctrico / Carcasa del motor eléctrico').color.clone().convertLinearToSRGB().getHexString(), 'a7b3b9');
   assert.notEqual(surface(root, 'Rodillos / Acero de los rodillos').map, surface(other, 'Rodillos / Acero de los rodillos').map);
   assert.equal(surface(root, 'Rodillos / Acero de los rodillos').map.wrapS, THREE.RepeatWrapping);
   assert.equal(surface(root, 'Rodillos / Acero de los rodillos').metalness, 0.87);

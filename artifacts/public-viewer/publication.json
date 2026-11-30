@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "de53a0d59ba11e16beb68ec618447782511d3df3",
-  "bundleSha256": "c0207a290d2829d78548eb9d3c3d3b58883bc742d2fef1c90526087d61befccc",
+  "revision": "b691533f33b5d6675ff1bc05e5c3627a520bb5b2",
+  "bundleSha256": "6966ce40451ed3193825bdb660ada11a463815ee0c784a4265cbc19ddc1ba089",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -70,7 +70,7 @@
     },
     {
       "path": "packages/assistant-ui/practice-guide-avatar.css",
-      "sha256": "218006909e175d8e959a2b5538646b3ca6fa91468c81ffc2604778854680f508"
+      "sha256": "7921a78a9662a5e7b8d4cc5d74f18d8ac58cccb8313c18a604bbfd6c6f4d0698"
     },
     {
       "path": "packages/input-devices/input-device.css",
@@ -93,6 +93,10 @@
       "sha256": "8e2b6ebe8d2b639ebc30fbe9d9d69cd4a6ec2c708d93a1cde2236f19f2945e6c"
     },
     {
+      "path": "packages/voice-assistant/assets/jarvis-guide-v1.png",
+      "sha256": "dfc8be3a92acc57ee4de5f4fe08f0542fa96cc1e81e61f96e5b2bc3af4d352e5"
+    },
+    {
       "path": "packages/voice-assistant/assets/pickup.wav",
       "sha256": "5a5a46b216b9b22172fb868417dd7bda952ee7b9b6dbee9d2b00580382fa1fea"
     },
@@ -110,7 +114,7 @@
     },
     {
       "path": "packages/voice-assistant/voice-assistant.css",
-      "sha256": "151a3a7e8fee12ebcd565043906ab178800249b440ff38ba44f502bd3858d28d"
+      "sha256": "c878dc407ca37a6a327abbad2c51a19caaf0fc58598e8212e4c61b82a3ef9d42"
     },
     {
       "path": "projects/smarttwin/previews/vr-robot-dispatch.png",
@@ -122,7 +126,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "58cb311afef12e13161da6b6976ca49bd80dea01e3a664e25b3838c7e6102861"
+      "sha256": "b01694ed482f498e640ca0f7c2c783f15ffb9041805eab3d2c953b2b13106fdd"
     },
     {
       "path": "viewer.css",
@@ -130,7 +134,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "c0207a290d2829d78548eb9d3c3d3b58883bc742d2fef1c90526087d61befccc"
+      "sha256": "6966ce40451ed3193825bdb660ada11a463815ee0c784a4265cbc19ddc1ba089"
     },
     {
       "path": "welcome.css",

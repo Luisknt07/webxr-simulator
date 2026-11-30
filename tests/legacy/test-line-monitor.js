@@ -10,7 +10,7 @@ const behaviorSchema = require('../../modules/logistica-industrial/contracts/beh
 const text = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-line-monitor.js"), 'test-industrial-xr.js')), 'utf8');
 const h = new Function('require', '__dirname', text.slice(0, text.indexOf('async function run()')) + '\nreturn {setup,advance,aim,away,select,vars,wall,removeWall};')(require, __dirname);
 const source = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-line-monitor.js"), '../src/editor/LineMonitorSystem.js')), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class LineMonitorSystem', 'return class LineMonitorSystem');
-const Monitor = new Function('THREE', 'behaviorSchema', 'DynamicDisplayResolution', 'nativeIllustration', source)(THREE, behaviorSchema, require('../support/load-dynamic-display-resolution')(THREE), require('../support/load-native-technical-illustration')(THREE));
+const Monitor = new Function('THREE', 'behaviorSchema', 'DynamicDisplayResolution', 'nativeIllustration', 'spatialPanel', source)(THREE, behaviorSchema, require('../support/load-dynamic-display-resolution')(THREE), require('../support/load-native-technical-illustration')(THREE),require('../../packages/render-three/src/SpatialPanel.cjs'));
 function drawing() {
   const canvas = {width: 0, height: 0, text: []};
   const context = {fillRect(x, y, width, height) { if (!x && !y && width === canvas.width && height === canvas.height) canvas.text = []; },
@@ -73,6 +73,7 @@ async function currentProductCustody() {
   const sourcePanel = f.monitor.entries.get(boards[0]), beltPanel = f.monitor.entries.get(boards[1]);
   const product = f.runtime.records.get(source.userData.editorId).components.source.queue[0].product;
   assert.equal(sourcePanel.model.products.length, 1); assert.equal(beltPanel.model.products.length, 0);
+  product.object.updateWorldMatrix(true,true);const contact=new THREE.Box3().setFromObject(product.object).getCenter(new THREE.Vector3());f.left.position.copy(f.left.parent.worldToLocal(contact));f.left.updateMatrixWorld(true);
   assert(f.runtime.pickupProduct(product, f.left)); f.monitor.sync('hall', .25);
   assert.equal(sourcePanel.model.products[0].stage, 'held', 'An origin-traced load identifies that it is currently held, rather than in a queue or on a belt.');
   const record = f.runtime.records.get(f.head.userData.editorId), belt = record.components.conveyor;
@@ -209,6 +210,9 @@ async function mixedLine() {
   click(f, 'powerOn', f.left); click(f, 'start', f.right);
   assert(machines.every(object => f.runtime.records.get(object.userData.editorId).variables.running));
   const sourceState = f.runtime.records.get(source.userData.editorId).components.source, product = sourceState.queue[0].product;
+  // This source is ten metres from the HMI. Move the test hand to the load
+  // before checking the dashboard's custody and inventory representations.
+  product.object.updateWorldMatrix(true,true);const contact=new THREE.Box3().setFromObject(product.object).getCenter(new THREE.Vector3());f.left.position.copy(f.left.parent.worldToLocal(contact));f.left.updateMatrixWorld(true);
   assert(f.runtime.pickupProduct(product, f.left));
   const stockRecord = f.runtime.records.get(stock.userData.editorId), placement = f.runtime.palletQueueRuntime.placement(stockRecord, product);
   assert(placement); f.runtime.setProductMatrix(product, placement.matrix); assert(f.runtime.releaseProduct(product));
@@ -311,7 +315,7 @@ async function run() {
   const authored = JSON.stringify(await f.document.serialize());
   f.monitor = new Monitor(f.ctx, f.document, f.runtime);
   f.monitor.sync('hall', 0, true); f.entry = f.monitor.entries.get(f.board); assert(f.entry);
-  assert.equal(f.entry.canvas.width, 1024); assert.equal(f.entry.canvas.height, 576);
+  assert.equal(f.entry.canvas.width, 1024); assert.equal(f.entry.canvas.height, 512);
   assert.equal(f.entry.plane.parent, f.board); assert.equal(f.entry.plane.userData.editorRuntimeHelper, true);
   assert.equal(f.entry.plane.userData.editorNonCollidable, true); assert.equal(f.entry.active, false);
   assert.equal(f.entry.backPlane.parent, f.board); assert.equal(f.entry.backPlane.geometry, f.entry.plane.geometry); assert.equal(f.entry.backPlane.material, f.entry.plane.material);

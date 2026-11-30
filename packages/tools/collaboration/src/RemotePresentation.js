@@ -44,10 +44,11 @@ export default class RemotePresentation {
     this.previous.clear();
   }
 
-  tick(runtime = this.runtime) {
+  tick(runtime = this.runtime, externallyDriven) {
     if (!runtime) return;
     const now = performance.now();
     this.blends.forEach((blend, key) => {
+      if (externallyDriven && externallyDriven(key)) { this.blends.delete(key); return; }
       if (!runtime.products.has(blend.product.object) || blend.product.heldBy || blend.product.robotOwnerId || blend.product.vehicleOwnerId) { this.blends.delete(key); return; }
       const alpha = Math.min(1, Math.max(0, (now - blend.at) / this.duration));
       if (alpha === 1) { runtime.setProductMatrix(blend.product, blend.target); blend.product.object.matrixAutoUpdate = blend.automatic; this.blends.delete(key); return; }

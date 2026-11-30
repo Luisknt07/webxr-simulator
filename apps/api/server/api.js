@@ -153,7 +153,7 @@ function createApiHandler(options = {}) {
       if(pathname==='/studio/room-media/webhook'&&req.method==='POST'){await studio.media.webhook(req);return json(res,200,{ok:true});}
       const assetUpload = parts[0] === 'assets' && parts.length === 1 && req.method === 'POST';
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-        verifyWrite(req, assetUpload);
+        verifyWrite(req, assetUpload || pathname==='/studio/profile/photo'&&req.method==='POST');
         const initial = studio.user(req, false);
         // Body reads and streamed uploads yield to logout/role changes. Bind
         // their later commits to the account and authority that began them.

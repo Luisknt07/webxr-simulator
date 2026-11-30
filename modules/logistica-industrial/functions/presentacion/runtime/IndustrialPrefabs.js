@@ -247,7 +247,7 @@ function labelTexture(text) {
 }
 
 function label(name, text, width, height, position) {
-  const result = new THREE.Mesh(new THREE.PlaneBufferGeometry(width, height), new THREE.MeshBasicMaterial({map: labelTexture(text)}));
+  const result = new THREE.Mesh(new THREE.PlaneBufferGeometry(width, height), new THREE.MeshBasicMaterial({map: labelTexture(text), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2}));
   result.name = name; result.position.fromArray(position); return result;
 }
 
@@ -313,6 +313,12 @@ function sensor(name = 'Sensor de presencia', width = 1) {
   batchDetails(details); group.add(details); return group;
 }
 
+function roundedPanelShell(width,height,depth,radius=.035){
+  const x=-width/2,y=-height/2,r=radius,s=new THREE.Shape();
+  s.moveTo(x+r,y);s.lineTo(x+width-r,y);s.quadraticCurveTo(x+width,y,x+width,y+r);s.lineTo(x+width,y+height-r);s.quadraticCurveTo(x+width,y+height,x+width-r,y+height);s.lineTo(x+r,y+height);s.quadraticCurveTo(x,y+height,x,y+height-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);
+  const geometry=new THREE.ExtrudeBufferGeometry(s,{depth,bevelEnabled:false,steps:1,curveSegments:3});geometry.translate(0,0,-depth/2);return geometry;
+}
+
 function plc() {
   const group = component(new THREE.Group(), 'plc', [defaultBehavior('automation'), defaultBehavior('analytics')]); group.name = 'PLC simulado / panel de mando';
   group.userData.industrialStickerAnchors = [
@@ -321,6 +327,9 @@ function plc() {
   ];
   const make = builder();
   const cabinet = make.box('Armario', 1.02, 1.00, 0.28, '#abb5be', [0, 0.21, 0], {roughness: 0.34, metalness: 0.72});
+  cabinet.geometry.dispose();cabinet.geometry=roundedPanelShell(1.02,1,.28);
+  PANEL_SHELL_REST.set(cabinet,{positions:cabinet.geometry.attributes.position.array.slice(),normals:cabinet.geometry.attributes.normal.array.slice()});
+  cabinet.geometry.scale(1,1,.11/.28);cabinet.geometry.translate(0,0,.14-.11/2);
   const screen = make.box('Pantalla', 0.74, 0.28, 0.024, '#10232d', [0, 0.47, 0.172], {metalness: 0.05, roughness: 0.28, emissive: '#0d2735', emissiveIntensity: 0.35});
   screen.userData.industrialDisplay = true;
   const start = control('start'), stop = control('stop'), emergency = control('emergency');
@@ -355,10 +364,11 @@ function plc() {
     const lamp = new THREE.Mesh(new THREE.CylinderBufferGeometry(0.045, 0.045, 0.065, 20), material(color, {metalness: 0.1, roughness: 0.25, emissive: color, emissiveIntensity: 0.08}));
     lamp.name = 'Baliza ' + state; lamp.position.y = 0.20 + index * 0.074; lamp.userData.industrialTower = state; tower.add(lamp);
   });
-  group.add(tower); group.userData.industrialPanelDesign = 'cabinet'; return group;
+  group.add(tower); group.userData.industrialPanelDesign = 'cabinet';group.userData.industrialPanelEnclosureDepth=.11;return group;
 }
 
 const PANEL_DESIGN_REST = new WeakMap();
+const PANEL_SHELL_REST = new WeakMap();
 // This is the operating panel of the native machine, not a study-only model.
 // The original PLC and nine editable command actors retain their saved paths.
 function pilotCellConsole(panel, design, point) {
@@ -424,6 +434,9 @@ function applyPanelDesign(panel, config, kind) {
     PANEL_DESIGN_REST.set(panel, rest);
   }
   const cosine = Math.cos(design.tilt), sine = Math.sin(design.tilt), xScale = design.width / 1.02, zScale = design.depth / .28, centerZ = .14 - design.depth / 2;
+  // Separate shell thickness from the established operating/control frame.
+  // The face, HMI, command actors and saved child paths retain their poses.
+  const enclosureDepth=design.enclosureDepth||design.depth,shellScale=enclosureDepth/.28,shellCenter=.14-enclosureDepth/2;
   const point = (x, y, z, body = true) => {
     if (!body || !design.tilt) return new THREE.Vector3(x, y, z);
     return new THREE.Vector3(x, design.centerY + (y - design.centerY) * cosine - (z - centerZ) * sine, centerZ + (y - design.centerY) * sine + (z - centerZ) * cosine);
@@ -445,7 +458,9 @@ function applyPanelDesign(panel, config, kind) {
     material.color.set(color); if (material.userData.studioColorSpace === 'linear') material.color.convertSRGBToLinear();
   };
   const cabinet = panel.children[0], screen = panel.children[1];
-  if (cabinet) { auto(cabinet, new THREE.Vector3(0, design.centerY, centerZ), new THREE.Vector3(xScale, design.height, zScale), design.tilt); paint(cabinet.material, design.body); }
+  const shellRest=cabinet&&PANEL_SHELL_REST.get(cabinet);
+  if(shellRest&&!cabinet.userData.editorGeometryReplaced){cabinet.geometry.attributes.position.array.set(shellRest.positions);cabinet.geometry.attributes.normal.array.set(shellRest.normals);cabinet.geometry.attributes.position.needsUpdate=cabinet.geometry.attributes.normal.needsUpdate=true;cabinet.geometry.computeBoundingBox();cabinet.geometry.computeBoundingSphere();}
+  if (cabinet) { auto(cabinet, point(0, design.centerY, shellCenter), new THREE.Vector3(xScale, design.height, shellScale), design.tilt); paint(cabinet.material, design.body); }
   if (screen) {
     auto(screen, point(design.screen[2], design.screen[3], .172), new THREE.Vector3(design.screen[0] / .74, design.screen[1] / .28, 1), design.tilt);
     screen.userData.industrialPanelDesign = key;
@@ -473,9 +488,9 @@ function applyPanelDesign(panel, config, kind) {
     const positions = mesh.geometry.attributes.position, normals = mesh.geometry.attributes.normal, frame = /Marco de pantalla/.test(mesh.material.name || '');
     for (let i = 0; i < positions.count; i++) {
       const originalY = source.positions[i * 3 + 1], body = originalY >= -.29 - 1e-5;
-      const yScale = frame ? (design.screen[1] + .02) / .30 : body ? design.height : lowerScale, localXScale = frame ? (design.screen[0] + .07) / .81 : xScale, localZScale = frame ? 1 : zScale;
+      const yScale = frame ? (design.screen[1] + .02) / .30 : body ? design.height : lowerScale, localXScale = frame ? (design.screen[0] + .07) / .81 : xScale, localZScale = frame ? 1 : source.positions[i*3+2]>=.14?zScale:shellScale;
       const y = frame ? design.screen[3] + (originalY - .47) * yScale : body ? design.centerY + (originalY - .21) * design.height : -1.28 + (originalY + 1.28) * lowerScale;
-      const x = source.positions[i * 3] * localXScale + (frame ? design.screen[2] : 0), z = frame ? source.positions[i * 3 + 2] : source.positions[i * 3 + 2] * zScale + centerZ;
+      const x = source.positions[i * 3] * localXScale + (frame ? design.screen[2] : 0), originalZ=source.positions[i*3+2],z = frame ? originalZ : .14+(originalZ-.14)*localZScale;
       const p = point(x, y, z, body);
       positions.setXYZ(i, p.x, p.y, p.z);
       const n = new THREE.Vector3(source.normals[i * 3] / localXScale, source.normals[i * 3 + 1] / yScale, source.normals[i * 3 + 2] / localZScale);
@@ -508,6 +523,7 @@ function applyPanelDesign(panel, config, kind) {
   panel.userData.industrialStickerAnchors = [];
   panel.userData.industrialPanelDesign = key; panel.userData.industrialPanelApplied = key;
   panel.userData.industrialPanelKind = kind;
+  panel.userData.industrialPanelEnclosureDepth=enclosureDepth;
   return true;
 }
 
@@ -770,7 +786,7 @@ function compactMotor() {
   along(reducer, 'Retén del eje de salida', 0.035, 0.004, '#273944', [0, 0, 0.333], 'z', 16);
   [-1, 1].forEach(x => [-1, 1].forEach(y => along(reducer, 'Perno del reductor', 0.009, 0.014, '#c9d3da', [x * 0.077, -0.075 + y * 0.101, 0.335], 'z', 6)));
   along(reducer, 'Tapón de aceite', 0.014, 0.014, '#c4ced5', [0.105, -0.075, 0.18], 'x', 6);
-  along(mounting, 'Brida de acoplamiento al rodillo', 0.092, 0.026, '#b1bfc9', [0, 0, 0.072], 'z');
+  along(mounting, 'Brida de acoplamiento al rodillo', 0.092, 0.026, '#b1bfc9', [0, 0, 0.072], 'z', 24, {name:'Brida de acoplamiento al rodillo'});
   along(mounting, 'Eje de transmisión protegido', 0.027, 0.17, '#c2ccd2', [0, 0, 0.01], 'z', 16);
   mounting.add(make.box('Ménsula compacta del motor', 0.54, 0.028, 0.29, '#617784', [0.19, -0.25, 0.195]));
   mounting.add(make.box('Anclaje al bastidor', 0.20, 0.17, 0.028, '#81939f', [0, -0.16, 0.075]));

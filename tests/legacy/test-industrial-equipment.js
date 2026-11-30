@@ -21,7 +21,7 @@ const canvases = [];
 const dom = {createElement(tag) {
   assert.equal(tag, 'canvas');
   const canvas = {width: 0, height: 0, text: []};
-  const context = {fillRect(x, y, width, height) {
+  const context = {clearRect(){},fillRect(x, y, width, height) {
     if (x === 0 && y === 0 && width === canvas.width && height === canvas.height) canvas.text = [];
   }, fillText(value) { canvas.text.push(String(value)); }, measureText(value) { return {width: String(value).length * 12}; }};
   canvas.getContext = () => context; canvases.push(canvas); return canvas;

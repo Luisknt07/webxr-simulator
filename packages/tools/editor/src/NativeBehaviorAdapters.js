@@ -55,7 +55,7 @@ export function canvasCard(object, config, camera) {
     context.fillText(line, 45, y); line = ''; y += fontSize * 1.4;
   });
   const texture = new THREE.CanvasTexture(canvas); texture.encoding = THREE.sRGBEncoding;
-  const card = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, 0.75), new THREE.MeshBasicMaterial({map: texture, transparent: true, side: THREE.DoubleSide}));
+  const card = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, 0.75), new THREE.MeshBasicMaterial({map: texture, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2}));
   card.name = 'Información'; card.userData.editorRuntimeHelper = true;
   object.updateWorldMatrix(true, true);
   const inverse = new THREE.Matrix4().getInverse(object.matrixWorld), bounds = new THREE.Box3();
@@ -67,7 +67,11 @@ export function canvasCard(object, config, camera) {
   if (!bounds.isEmpty()) {
     const size = bounds.getSize(new THREE.Vector3());
     const scale = Math.max(0.05, Math.min(size.x || 1, size.y ? size.y / 0.75 : 1));
-    card.scale.set(scale, scale, 1); card.position.copy(bounds.getCenter(new THREE.Vector3())); card.position.z = bounds.max.z + 0.015;
+    card.scale.set(scale, scale, 1); card.position.copy(bounds.getCenter(new THREE.Vector3()));
+    // The owner can be a very shallow scaled box. A local 0.015 offset then
+    // becomes a fraction of a millimetre and competes with its backing face.
+    const depthScale = new THREE.Vector3().setFromMatrixColumn(object.matrixWorld, 2).length();
+    card.position.z = bounds.max.z + Math.max(.015, .002 / Math.max(depthScale, 1e-6));
   } else card.position.z = 0.015;
   object.add(card);
   let disposed = false;

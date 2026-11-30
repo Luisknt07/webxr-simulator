@@ -1,0 +1,14 @@
+{
+  "name": "Jarvis",
+  "version": 1,
+  "file": "jarvis-guide-v1.png",
+  "width": 1254,
+  "height": 1254,
+  "bytes": 1105488,
+  "sha256": "dfc8be3a92acc57ee4de5f4fe08f0542fa96cc1e81e61f96e5b2bc3af4d352e5",
+  "purpose": "Friendly virtual guide portrait for desktop and the spatial voice panel",
+  "assetType": "Transparent 3D-style raster illustration, not a rigged 3D model",
+  "generatedWith": "Built-in image_gen tool",
+  "createdOn": "2026-11-28",
+  "prompt": "Use case: stylized-concept. Asset type: finished character asset for SMART-TWIN's Jarvis guide avatar, shown in a desktop and VR assistant interface. Create ONE original, friendly, trustworthy small AI robot companion, premium softly stylized 3D character render. Rounded pearl-white ceramic head and compact torso, dark deep-teal inset face screen, two expressive soft mint eyes with gently raised inner brows, a small warm reassuring curved smile. Subtle teal trim and warm muted amber accents, articulated rounded arms and small hands, one hand lifted in a relaxed open-palmed welcoming gesture, the other relaxed. Compact rounded feet visible. Adult-friendly professional industrial education guide, calm helpful mentor personality; approachable and competent, not a toy or intimidating machine. Clean elegant manufactured details with restrained PBR materials, gentle ambient occlusion, soft balanced studio lighting, restrained mint emissive accents, no excessive bloom. Facing the viewer in a subtle three-quarter turn, looking toward the viewer, entire single character including feet and raised hand fully within frame, centered, generous transparent padding, designed to remain legible as a small UI portrait. Transparent background, genuinely clean alpha cutout, no scene, no base pedestal, no floor, no solid background. No text, letters, logos, watermark, weapons, sharp armor, human skin or imitation of an existing entertainment character. Square high-resolution composition."
+}

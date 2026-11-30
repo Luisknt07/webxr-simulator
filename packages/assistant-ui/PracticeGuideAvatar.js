@@ -58,29 +58,28 @@ export class PracticeGuideAvatar {
   }
 
   portrait(parent) {
-    const svg = this.svg('svg', {viewBox: '0 0 88 102', role: 'img', 'aria-label': 'Guía de prácticas con casco y auricular', class: 'st-guide-portrait'}, parent);
-    // Original, lightweight vector character. The helmet, headset, jacket and
-    // face remain legible at the small size used by the scene HUD.
-    this.svg('ellipse', {cx: 44, cy: 96, rx: 32, ry: 5, fill: '#021b23', opacity: .4}, svg);
-    this.svg('path', {d: 'M12 94v-9c0-15 13-25 32-25s32 10 32 25v9Z', fill: '#147d7f', stroke: '#47d8ce', 'stroke-width': 1.2}, svg);
-    this.svg('path', {d: 'm27 67 10 27h14l10-27-10-5H37Z', fill: '#073c4b'}, svg);
-    this.svg('path', {d: 'm27 72 8 22m26-22-8 22', stroke: '#d5f6ac', 'stroke-width': 4}, svg);
-    this.svg('path', {d: 'M36 55v10l8 8 8-8V55', fill: '#c99071'}, svg);
-    this.svg('rect', {x: 26, y: 23, width: 36, height: 39, rx: 16, fill: '#e6b28c', stroke: '#ffe4c9', 'stroke-width': .7}, svg);
-    this.svg('path', {d: 'M27 34c0-21 34-23 34 0l-5-7-15 2-12 8Z', fill: '#263238'}, svg);
-    this.svg('path', {d: 'M22 28C22 9 33 3 44 3s22 6 22 25Z', fill: '#68f1d5', stroke: '#b7ffed', 'stroke-width': 1.2}, svg);
-    this.svg('path', {d: 'M40 4v18m8-18v18', stroke: '#199f9d', 'stroke-width': 2.3}, svg);
-    this.svg('path', {d: 'M20 27h48v5H20Z', fill: '#279b9e', stroke: '#83f9df', 'stroke-width': 1}, svg);
-    this.svg('path', {d: 'M24 37v9m40-9v9', stroke: '#062b39', 'stroke-width': 7}, svg);
-    this.svg('path', {d: 'M65 43v8l-11 5', stroke: '#c3fff0', 'stroke-width': 2, fill: 'none'}, svg);
-    this.svg('rect', {x: 50, y: 53, width: 8, height: 4, rx: 2, fill: '#073340'}, svg);
-    this.svg('path', {d: 'M33 39h7m8 0h7', stroke: '#583b32', 'stroke-width': 1.7, 'stroke-linecap': 'round'}, svg);
-    for (const cx of [36, 51]) this.svg('circle', {cx, cy: 43, r: 1.4, fill: '#193039'}, svg);
-    this.svg('path', {d: 'm43 44-2 6h4m-7 4q6 4 12-1', stroke: '#9a5e4b', 'stroke-width': 1.2, 'stroke-linecap': 'round', fill: 'none'}, svg);
-    this.svg('path', {d: 'M18 83h10m32 0h10M44 75v19', stroke: '#7fe9dc', 'stroke-width': 1}, svg);
-    this.svg('rect', {x: 17, y: 77, width: 11, height: 8, rx: 2, fill: '#e9fcf0'}, svg);
-    this.svg('path', {d: 'm20 81 2 2 4-4', stroke: '#0e827f', 'stroke-width': 1.5, fill: 'none'}, svg);
-    return svg;
+    const frame = this.create('span', 'st-guide-portrait', '', parent);
+    // A small native fallback keeps the guide recognizable if the asset fails.
+    const svg = this.svg('svg', {viewBox: '0 0 100 116', 'aria-hidden': 'true', class: 'st-guide-fallback'}, frame);
+    for (const x of [34, 55]) this.svg('rect', {x, y: 96, width: 16, height: 15, rx: 6, fill: '#e9ede8', stroke: '#28796f', 'stroke-width': 2}, svg);
+    this.svg('rect', {x: 29, y: 59, width: 45, height: 42, rx: 17, fill: '#f1f0e9', stroke: '#368d83', 'stroke-width': 2}, svg);
+    this.svg('path', {d: 'M39 68h25l-4 18H43Z', fill: '#235851'}, svg);
+    this.svg('path', {d: 'M46 73h12', stroke: '#9dffe1', 'stroke-width': 3, 'stroke-linecap': 'round'}, svg);
+    this.svg('path', {d: 'M30 71 21 88m51-16 12-12 3-12', stroke: '#d9e6e0', 'stroke-width': 11, 'stroke-linecap': 'round', fill: 'none'}, svg);
+    this.svg('circle', {cx: 20, cy: 92, r: 6, fill: '#f6f1e7'}, svg);
+    this.svg('path', {d: 'm84 49-3-7m7 5 1-9m2 11 5-7', stroke: '#f6f1e7', 'stroke-width': 4, 'stroke-linecap': 'round'}, svg);
+    this.svg('rect', {x: 17, y: 4, width: 65, height: 57, rx: 24, fill: '#f4f2ec', stroke: '#4b9288', 'stroke-width': 2}, svg);
+    this.svg('rect', {x: 23, y: 13, width: 54, height: 41, rx: 17, fill: '#173e3b'}, svg);
+    for (const cx of [38, 62]) {this.svg('ellipse', {cx, cy: 31, rx: 6, ry: 8, fill: '#9af4d4'}, svg);this.svg('circle', {cx: cx+1, cy: 29, r: 2, fill: '#fffef0'}, svg);}
+    this.svg('path', {d: 'M42 44q8 7 16 0', stroke: '#a3f9da', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round'}, svg);
+    this.svg('path', {d: 'M41 8h17', stroke: '#e5b66f', 'stroke-width': 4, 'stroke-linecap': 'round'}, svg);
+    const image = this.create('img', 'st-guide-character', '', frame);
+    image.setAttribute('alt', 'Jarvis, tu guía virtual amigable');image.setAttribute('width', '100');image.setAttribute('height', '116');image.setAttribute('data-jarvis-portrait', '');
+    image.decoding = 'async';image.draggable = false;
+    this.listen(image, 'load', () => {frame.setAttribute('data-ready', 'true');});
+    this.listen(image, 'error', () => {frame.setAttribute('data-ready', 'false');image.hidden = true;});
+    image.setAttribute('src', 'packages/voice-assistant/assets/jarvis-guide-v1.png');
+    return frame;
   }
 
   button(name, label, parent, action) {
@@ -102,16 +101,16 @@ export class PracticeGuideAvatar {
     this.element = this.create('section', 'st-practice-guide', '', parent);
     this.element.setAttribute('data-practice-guide-avatar', '');
     this.element.setAttribute('data-expanded', 'false');
-    this.element.setAttribute('aria-label', 'Tu guía de práctica');
+    this.element.setAttribute('aria-label', 'Jarvis · Tu guía de práctica');
     this.element.hidden = true;
     this.launcher = this.create('button', 'st-guide-launcher', '', this.element);
     this.launcher.type = 'button';
     this.launcher.setAttribute('aria-expanded', 'false');
     this.launcher.setAttribute('aria-controls', this.id);
-    this.launcher.setAttribute('aria-label', 'Abrir la guía del paso actual');
+    this.launcher.setAttribute('aria-label', 'Jarvis · Abrir la guía del paso actual');
     this.portrait(this.launcher);
     const identity = this.create('span', 'st-guide-identity', '', this.launcher);
-    this.create('strong', '', 'Tu guía', identity);
+    this.create('strong', '', 'Jarvis', identity);
     this.activity = this.create('span', 'st-guide-activity', 'Disponible', identity);
     this.listen(this.launcher, 'click', event => {event.stopPropagation(); this.setExpanded(!this.expanded);});
     const actions = this.create('div', 'st-guide-actions', '', this.element);
@@ -192,7 +191,7 @@ export class PracticeGuideAvatar {
     this.bubble.hidden = !this.expanded;
     this.element.setAttribute('data-expanded', String(this.expanded));
     this.launcher.setAttribute('aria-expanded', String(this.expanded));
-    this.launcher.setAttribute('aria-label', this.expanded ? 'Ocultar la guía' : this.mode==='tour'?'Abrir la guía del recorrido':'Abrir la guía del paso actual');
+    this.launcher.setAttribute('aria-label', this.expanded ? 'Jarvis · Ocultar la guía' : this.mode==='tour'?'Jarvis · Abrir la guía del recorrido':'Jarvis · Abrir la guía del paso actual');
     return this.expanded;
   }
 
@@ -250,10 +249,10 @@ export class PracticeGuideAvatar {
   renderVoice() {
     if (this.disposed || !this.element) return;
     const state = this.voiceState || {}, busy = state.thinking || state.synthesizing;
-    const phase = state.listening ? 'listening' : state.speaking ? 'speaking' : busy ? 'thinking' : state.enabled ? 'ready' : 'off';
+    const phase = state.error ? 'error' : state.listening ? 'listening' : busy ? 'thinking' : state.speaking ? 'speaking' : state.enabled ? 'ready' : 'off';
     this.element.setAttribute('data-voice-state', phase);
     this.element.setAttribute('data-microphone-permission', this.permission);
-    content(this.activity, state.listening ? 'Escuchando' : state.speaking ? 'Hablando' : busy ? 'Consultando' : this.mode==='tour'?'Explora y consulta':'Tu siguiente paso');
+    content(this.activity, state.error ? 'Revisa el aviso' : state.listening ? 'Te escucho' : busy ? 'Preparando respuesta' : state.speaking ? 'Te acompaño' : 'Tu guía virtual');
     this.voiceButton.setAttribute('aria-pressed', String(!!state.enabled));
     this.voiceButton.setAttribute('aria-label', state.enabled ? 'Desactivar voz' : 'Activar voz');
     this.voiceButton.title = state.enabled ? 'Desactivar voz' : 'Activar voz';
@@ -285,7 +284,7 @@ export class PracticeGuideAvatar {
     }
     if(!state&&this.getTourState){try{const tour=this.getTourState();if(tour)state={...tour,tour:true};}catch(_){/* Scene changes may temporarily have no tour context. */}}
     const mode=state&&state.tour?'tour':'practice';
-    if(this.mode!==mode){this.mode=mode;this.element.setAttribute('data-guide-mode',mode);this.element.setAttribute('aria-label',mode==='tour'?'Tu guía del recorrido':'Tu guía de práctica');this.bubble.setAttribute('aria-label',mode==='tour'?'Guía del recorrido':'Indicación del paso actual');this.setExpanded(this.expanded);}
+    if(this.mode!==mode){this.mode=mode;this.element.setAttribute('data-guide-mode',mode);this.element.setAttribute('aria-label',mode==='tour'?'Jarvis · Tu guía del recorrido':'Jarvis · Tu guía de práctica');this.bubble.setAttribute('aria-label',mode==='tour'?'Guía del recorrido':'Indicación del paso actual');this.setExpanded(this.expanded);}
     const visible = !!state && !xr && !(editor && editor.active);
     this.element.hidden = !visible;
     if (!visible) {this.setExpanded(false); return;}

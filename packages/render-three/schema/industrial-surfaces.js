@@ -68,6 +68,10 @@ class Detail {
     const wrapper = function(shader, renderer) {
       if (previous.compile) previous.compile.call(this, shader, renderer);
       shader.uniforms.industrialDetailMap = {value: texture}; shader.uniforms.industrialFloorY = floor;
+      // Editor material copies can retain an earlier detail hook inside their
+      // own hook. Preserve that composition while injecting these GLSL names
+      // only once; the newest live adapter still supplies the uniforms above.
+      if (shader.vertexShader.includes('varying vec3 industrialPosition;')) return;
       shader.vertexShader = 'varying vec3 industrialPosition;\nvarying vec3 industrialNormal;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 industrialLocal = vec4(transformed, 1.0);\nvec3 industrialLocalNormal = normal;\n#ifdef USE_INSTANCING\nindustrialLocal = instanceMatrix * industrialLocal;\nindustrialLocalNormal = mat3(instanceMatrix) * industrialLocalNormal;\n#endif\nindustrialPosition = (modelMatrix * industrialLocal).xyz;\nindustrialNormal = normalize(mat3(modelMatrix) * industrialLocalNormal);');
       shader.fragmentShader = 'uniform sampler2D industrialDetailMap;\nuniform float industrialFloorY;\nvarying vec3 industrialPosition;\nvarying vec3 industrialNormal;\n' + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' +

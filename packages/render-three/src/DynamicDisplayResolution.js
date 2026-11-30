@@ -54,7 +54,10 @@ export default class DynamicDisplayResolution {
   }
 
   resize(entry, width) {
-    const height = Math.round(width * this.height / this.width);
+    const logicalHeight = Math.max(1, Math.round(width * this.height / this.width));
+    // Keep WebGL1 mip chains legal without shrinking an NPOT canvas during
+    // upload. Drawing and pointer UVs retain the original logical aspect ratio.
+    const height = entry.texture.generateMipmaps ? Math.pow(2, Math.floor(Math.log2(logicalHeight))) : logicalHeight;
     if (entry.canvas.width === width && entry.canvas.height === height) return false;
     entry.canvas.width = width; entry.canvas.height = height;
     if (entry.drawing.setTransform) entry.drawing.setTransform(width / this.width, 0, 0, height / this.height, 0, 0);

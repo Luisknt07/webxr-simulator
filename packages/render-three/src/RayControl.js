@@ -335,13 +335,21 @@ export default class RayControl extends EventDispatcher {
       // Check no raycaster states
       this.currentStates.forEach(state => {
         if (!this.allowedState(state)) return;
-        if (selected.some(entry => entry.state.consumeSelect)) return;
+        if (controllerData.captureConsumed || selected.some(entry => entry.state.consumeSelect)) return;
         if (controllerData.desktop && state.vrOnly) {
           return;
         }
         if (!this.matchController(controllerData, state.controller)) return;
         if (state.onSelectStart && !state.raycaster) {
           state.onSelectStart(controllerData.intersections[state.name], controller);
+          // Free-space tools also own their original press. A release over a
+          // wrist/menu must finish the tool, rather than begin a second action.
+          if (state.captureSelect && (!state.isInputActive || state.isInputActive(controller))) {
+            const entries = controllerData.selectionCapture || [];
+            entries.push({state, intersection: controllerData.intersections[state.name] || null});
+            controllerData.selectionCapture = entries;
+            controllerData.captureConsumed = controllerData.captureConsumed || !!state.consumeSelect;
+          }
         }
       });
     }
@@ -604,7 +612,7 @@ export default class RayControl extends EventDispatcher {
     return entries;
   }
 
-  allowedState(state) { return Boolean(state && !(state.teleport && this.ctx.teleport && this.ctx.teleport.blocked && this.ctx.teleport.blocked()) && (!(this.ctx && this.ctx.vrMode && this.ctx.voicePanelOpen) || state.voiceAssistantPanel === true) && (!(this.ctx && this.ctx.vrMode && this.ctx.studioMenuOpen) || state.xrMenu === true)); }
+  allowedState(state) { return Boolean(state && (!this.ctx.workshopToolActive||state.workshopTool||state.xrMenu||state.voiceAssistantPanel) && !(state.teleport && this.ctx.teleport && this.ctx.teleport.blocked && this.ctx.teleport.blocked()) && (!(this.ctx && this.ctx.vrMode && this.ctx.voicePanelOpen) || state.voiceAssistantPanel === true) && (!(this.ctx && this.ctx.vrMode && this.ctx.studioMenuOpen) || state.xrMenu === true)); }
 
   getIntersections( controller, colliderMesh ) {
     if (!colliderMesh || !controller.userData.isDesktop && controller.visible === false || controller.userData.xrRaySuppressed) return [];

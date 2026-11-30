@@ -19,7 +19,7 @@ for(const index of [0,1]){
   const first=held.value;f.pose(hand,rim(f,.5),new T.Quaternion().setFromAxisAngle(wheelAxis,.6).multiply(q));f.driving.beforeStep();assert(Math.abs(held.value-first-.3/held.descriptor.maxAngle)<1e-5,'Rim travel and wrist rotation are not doubled.');assert(f.camera.quaternion.equals(tracked));
   const stable=held.value;f.ctx.xrPoseSequence=20;f.driving.beforeStep();const once=held.value;f.object.rotation.y+=.01;f.scene.updateMatrixWorld(true);f.driving.beforeStep();assert.equal(held.value,once,'Repeated physics steps reuse the same XR sample.');f.object.rotation.y-=.01;f.scene.updateMatrixWorld(true);delete f.ctx.xrPoseSequence;
   // Right trigger still accelerates when that same hand owns the wheel.
-  right.inputSource.gamepad.buttons[0]={pressed:true,value:.55};f.driving.beforeStep();assert(f.v.input.throttle>.45&&f.v.input.throttle<.6);assert.equal(f.driving.cab.hands.get(hand.controller).control,held);
+  right.inputSource.gamepad.buttons[0]={pressed:true,value:.55};f.driving.beforeStep();assert(f.v.input.throttle>.3&&f.v.input.throttle<.4,'Half trigger provides a gentle maneuvering range.');assert.equal(f.driving.cab.hands.get(hand.controller).control,held);
   f.tick(1);assert(f.v.distance>.02,'The real vehicle travels under analog trigger input.');
   press(left,0,true);f.driving.beforeStep();assert.equal(f.v.input.throttle,0);assert.equal(f.v.input.brake,1);press(right,0,false);f.tick(1.2);assert(Math.abs(f.v.actualSpeed)<.01);
   press(right,4,true);f.driving.beforeStep();assert.equal(f.driving.xrDriveDirection,-1);assert.equal(f.driving.cab.hands.get(hand.controller).control,held,'Changing direction while stopped retains the wheel grasp.');f.driving.beforeStep();assert.equal(f.driving.xrDriveDirection,-1,'Holding A cannot oscillate the selected gear.');press(right,4,false);press(left,0,false);
@@ -30,7 +30,7 @@ for(const index of [0,1]){
  }finally{f.driving.dispose();f.runtime.stop();}
 }
 // Source ordering is not left/right ordering in WebXR.
-const ordered=fixture();try{ordered.ctx.raycontrol.controllers=ordered.hands.slice().reverse();ordered.hands[1].inputSource.gamepad.buttons[0]={pressed:true,value:.6};ordered.driving.beforeStep();assert(ordered.v.input.throttle>.5);press(ordered.hands[0],0,true);ordered.driving.beforeStep();assert.equal(ordered.v.input.throttle,0);}finally{ordered.driving.dispose();ordered.runtime.stop();}
+const ordered=fixture();try{ordered.ctx.raycontrol.controllers=ordered.hands.slice().reverse();ordered.hands[1].inputSource.gamepad.buttons[0]={pressed:true,value:.6};ordered.driving.beforeStep();assert(ordered.v.input.throttle>.4&&ordered.v.input.throttle<.5);press(ordered.hands[0],0,true);ordered.driving.beforeStep();assert.equal(ordered.v.input.throttle,0);}finally{ordered.driving.dispose();ordered.runtime.stop();}
 for(const index of [0,1]){
  const f=fixture(),data=f.hands[index];try{
   data.inputSource.hand={};const palm=new T.Matrix4().compose(data.grip.parent.worldToLocal(rim(f,.4)),new T.Quaternion(),new T.Vector3(1,1,1));data.controller.userData.xrHandContact={valid:true,pinching:false,grasping:false,graspMatrix:palm.toArray()};f.driving.beforeStep();

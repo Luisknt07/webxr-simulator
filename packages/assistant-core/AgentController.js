@@ -5,6 +5,20 @@ const abortError=()=>Object.assign(Error('La consulta se canceló.'),{code:'assi
 const clone=value=>cloneData(value,{maxDepth:16,maxNodes:40000});
 const canonical=value=>JSON.stringify(value,(key,item)=>{if(item&&typeof item==='object'&&!Array.isArray(item)){const result={};for(const name of Object.keys(item).sort())result[name]=item[name];return result;}return item;});
 const localCommand=value=>String(value||'').trim().replace(/^[¿¡\s]+/,'').replace(/^(?:jarvis|asistente)[,\s]*/i,'').replace(/^(?:por favor\s+)?(?:(?:puedes|podr[ií]as|quiero que|necesito que)\s+)?/i,'');
+const panelCommand=/^(?:abre|abrir|muestra|mostrar) (?:el |la |los )?(?:panel (?:de )?)?(contenido|niveles|escenas|modulos|inspector|jerarquia|simulacion|voz|editor|visor)$/;
+const metricsCommand=/^(?:muestra|mostrar|consulta|consultar|analiza|analizar) (?:las |los )?(?:metricas|variables|datos)(?: (?:de la|de|del) simulacion)?$/;
+const compoundCommand=/\b(?:y|luego|despues|ademas) (?:abre|muestra|selecciona|renombra|cambia|mueve|rota|resume|compara|analiza|explica|genera|crea|busca|guarda|exporta)\b/;
+function nativeCommand(query,snapshot,authority){
+ const command=localCommand(query),normal=normalizeCommand(command);if(compoundCommand.test(normal))return false;
+ if(panelCommand.test(normal)||metricsCommand.test(normal))return true;
+ if(/^selecciona\s+.{1,160}$/.test(normal))return true;
+ if(snapshot.selected&&/^(?:renombra|renombrar)\s+(?:el |la )?seleccionad[oa]\s+(?:a|como)\s+.+$/i.test(command))return true;
+ // Only an explicit literal lookup skips interpretation. Contextual research
+ // such as "investiga la máquina seleccionada" still needs the agent.
+ if(/^(?:busca|consulta) en internet\s+\S/.test(normal)&&! /\b(?:seleccionad[oa]s?|esta escena|este proyecto|mi proyecto|mi sesion|mis datos)\b/.test(normal))return true;
+ if(authority.navigate&&/^(?:abre|muestra|ve a|entra)\s/.test(normal)){const wanted=normal.replace(/^(?:abre|muestra|ve a|entra)\s+(?:(?:el nivel|la escena|el mapa)\s+)?/,'');return(snapshot.scenes||[]).filter(row=>normalizeCommand(row.id)===wanted||normalizeCommand(row.name)===wanted).length===1;}
+ return false;
+}
 /** A bounded agent loop over declared host capabilities. No editor, renderer,
  * browser control, credentials or machine commands belong to this core. */
 export class AgentController{
@@ -51,10 +65,10 @@ export class AgentController{
  }
  async local(query,run,authority){
   const command=localCommand(query),normal=normalizeCommand(command),snapshot=this.snapshot();let name,args,answer;
-  const panel=normal.match(/^(?:abre|abrir|muestra|mostrar) (?:el |la |los )?(?:panel (?:de )?)?(contenido|niveles|escenas|modulos|inspector|jerarquia|simulacion|voz|editor|visor)$/);
+  const panel=normal.match(panelCommand);
   if(panel){name='show_panel';args={panel:({contenido:'content',niveles:'scenes',escenas:'scenes',modulos:'modules',inspector:'inspector',jerarquia:'hierarchy',simulacion:'simulation',voz:'voice',editor:'editor',visor:'viewer'})[panel[1]]};answer='Se abrió el panel solicitado.';}
-  else if(/^(?:analiza|analizar|muestra.*(?:grafico|metricas)|grafica|informe|compara)/.test(normal)){name='get_telemetry';args={};answer='Estos son los datos disponibles de la simulación actual. Las unidades se indican en cada variable.';}
-  else if(/^(?:busca|investiga|consulta en internet)\b/.test(normal)){name='web_search';args={query:short(query.replace(/^(?:busca|investiga|consulta en internet)\s*/i,''),600)};answer='Se muestran las fuentes recuperadas. El contenido externo no controla el editor.';}
+  else if(metricsCommand.test(normal)||/^(?:analiza|analizar|muestra.*(?:grafico|metricas)|grafica|informe|compara)/.test(normal)){name='get_telemetry';args={};answer='Estos son los datos disponibles de la simulación actual. Las unidades se indican en cada variable.';}
+  else if(/^(?:busca|investiga|consulta en internet)\b/.test(normal)){name='web_search';args={query:short(command.replace(/^(?:(?:busca|investiga)(?: en internet)?|consulta en internet)\s*/i,''),600)};answer='Se muestran las fuentes recuperadas. El contenido externo no controla el editor.';}
   else if(authority.navigate&&/^(?:abre|muestra|ve a|entra)/.test(normal)){const wanted=normal.replace(/^(?:abre|muestra|ve a|entra)\s+(?:(?:el nivel|la escena|el mapa)\s+)?/,'');const scenes=(snapshot.scenes||[]).filter(row=>normalizeCommand(row.id)===wanted||normalizeCommand(row.name)===wanted);if(scenes.length===1){name='open_scene';args={sceneId:scenes[0].id};answer='Nivel abierto: '+scenes[0].name+'.';}}
   else if(/^selecciona\b/.test(normal)){const queryName=short(command.replace(/^selecciona\s*/i,''),160),listing=await this.execute('list_components',{query:queryName,limit:20},run,authority);if(listing.components&&listing.components.length===1){name='select_component';args={componentId:listing.components[0].id};answer='Componente seleccionado: '+listing.components[0].name+'.';}else answer='Encontré '+(listing.total||0)+' coincidencias. Indica el nombre exacto del componente.';}
   const rename=command.match(/^(?:renombra|renombrar)\s+(?:el |la )?seleccionad[oa]\s+(?:a|como)\s+(.+)$/i);if(!name&&rename&&snapshot.selected){name='update_component';args={componentId:snapshot.selected.id,patch:{name:rename[1].trim()}};answer='Se actualizó el nombre de la selección. Puedes deshacer el cambio.';}
@@ -67,7 +81,9 @@ export class AgentController{
   if(!this.conversation)this.conversation='conversation_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);const authority=commandAuthority(request),steps=[],executed=new Set();if(this.onBegin)this.onBegin();this.emit();let answer='',source='local';
   try{
    if(this.snapshot().available===false)throw Error('Espera a que termine de cargar un proyecto autorizado antes de consultar al asistente.');
-   const capabilities=this.capabilities();if(!capabilities.agent||!this.transport.plan)answer=await this.local(request,run,authority);
+   // Execute clear native requests through the same guarded registry even
+   // when a paid brain is configured. Unrecognized/compound tasks use the LLM.
+   const capabilities=this.capabilities();if(!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
    else{
     source='ai';for(let turn=0;turn<this.maxSteps;turn++){
      this.check(run);this.phase='thinking';this.status=turn?'Integrando el resultado de las acciones…':'Analizando tu petición…';this.emit();

@@ -74,6 +74,7 @@ typings/
 /backups/
 /dist/
 /artifacts/projects/
+/artifacts/.smarttwin-*/
 
 # next.js build output
 .next

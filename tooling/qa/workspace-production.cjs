@@ -1,7 +1,7 @@
 'use strict';
 // Real immutable production artifacts + real HTTPS/API/SQLite + disposable Chrome.
 // No repository account, project, session, database or external service is used.
-const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), https = require('node:https');
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), https = require('node:https'), http = require('node:http');
 const {spawn, spawnSync} = require('node:child_process'), {createHash, randomBytes, X509Certificate} = require('node:crypto'), WebSocket = require('ws');
 const {createApplication} = require('../../apps/api/index.cjs');
 const ROOT = path.resolve(__dirname, '../..'), OUTPUT = path.join(ROOT, 'data/qa-studio/workspace-production'), PREFIX = 'smarttwin-workspace-production-';
@@ -16,7 +16,7 @@ function request(origin, route, method = 'GET', data, cookie, expectedUser) {
     const bytes = data === undefined ? null : Buffer.from(JSON.stringify(data)), headers = {Accept: 'application/json'};
     if (bytes) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = bytes.length; headers.Origin = origin; }
     if (cookie) headers.Cookie = cookie; if (expectedUser) headers['X-Studio-User'] = expectedUser;
-    const req = https.request(new URL(route, origin), {method, family: 4, rejectUnauthorized: false, headers}, res => {
+    const req = (new URL(origin).protocol==='http:'?http:https).request(new URL(route, origin), {method, family: 4, rejectUnauthorized: false, headers}, res => {
       const chunks = []; res.on('data', bytes => chunks.push(bytes)); res.on('end', () => { const body = Buffer.concat(chunks), text = body.toString('utf8'); let json = null; try { json = JSON.parse(text); } catch (_) {} resolve({status: res.statusCode, headers: res.headers, json, text, sha256: hash(body)}); });
     }); req.on('error', reject); req.end(bytes || undefined);
   });
@@ -28,17 +28,17 @@ async function startFixture(password, options = {}) {
   const certificate = fs.readFileSync(path.join(ROOT, 'node_modules/webpack-dev-server/ssl/server.pem'));
   let application;
   try {
-    application = createApplication({host: '127.0.0.1', tls: {key: certificate, cert: certificate}, dataDir: directory, voice:options.voice, voiceFetch:options.voiceFetch,roomMedia:options.roomMedia, maintenanceIntervalMs: 0, onError: error => errors.push(error.stack || String(error))});
+    application = createApplication({host: '127.0.0.1', tls: options.httpLoopback?undefined:{key: certificate, cert: certificate}, allowInsecureLocal:options.httpLoopback===true, dataDir: directory, voice:options.voice, voiceFetch:options.voiceFetch,roomMedia:options.roomMedia, maintenanceIntervalMs: 0, onError: error => errors.push(error.stack || String(error))});
     await new Promise((resolve, reject) => { application.server.once('error', reject); application.server.listen(0, '127.0.0.1', resolve); });
   } catch (error) { if (application) await application.close(); cleanup(directory); throw error; }
-  return {application, certificate, errors, origin: 'https://localhost:' + application.server.address().port, async close() { await application.close(); cleanup(directory); }};
+  return {application, certificate, errors, origin: (options.httpLoopback?'http:':'https:')+'//localhost:' + application.server.address().port, async close() { await application.close(); cleanup(directory); }};
 }
 async function withBrowser(fixture, report, action) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX + 'chrome-')); let chrome, socket;
   const until = async (callback, message, timeout = 180000) => { const start = Date.now(); while (Date.now() - start < timeout) { const result = await callback(); if (result) return result; await delay(150); } throw new Error(message); };
   try {
     const fingerprint = createHash('sha256').update(new X509Certificate(fixture.certificate).publicKey.export({type: 'spki', format: 'der'})).digest('base64');
-    chrome = spawn(process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', ['--headless=new', ...(fixture.chromeArgs||[]), '--no-first-run', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--use-angle='+(fixture.renderBackend||'swiftshader'), '--enable-unsafe-swiftshader', '--window-size=1600,1000', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, '--ignore-certificate-errors-spki-list=' + fingerprint, 'about:blank'], {windowsHide: true, stdio: 'ignore'});
+    chrome = spawn(fixture.browserBinary || process.env.STUDIO_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', ['--headless=new', ...(fixture.chromeArgs||[]), '--no-first-run', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--use-angle='+(fixture.renderBackend||'swiftshader'), '--enable-unsafe-swiftshader', '--window-size=1600,1000', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, '--ignore-certificate-errors-spki-list=' + fingerprint, 'about:blank'], {windowsHide: true, stdio: 'ignore'});
     let launchError; chrome.on('error', error => { launchError = error; });
     const port = await until(() => { if (launchError) throw launchError; try { return Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]); } catch (_) { return null; } }, 'Disposable Chrome failed to start.', 20000);
     const pages = await fetch('http://127.0.0.1:' + port + '/json/list').then(response => response.json()); socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
@@ -48,7 +48,10 @@ async function withBrowser(fixture, report, action) {
       const event = JSON.parse(bytes);
       if (event.id && pending.has(event.id)) { const task = pending.get(event.id); pending.delete(event.id); event.error ? task.reject(new Error(event.error.message)) : task.resolve(event.result); }
       if (event.method === 'Runtime.exceptionThrown') report.exceptions.push(event.params.exceptionDetails.exception && event.params.exceptionDetails.exception.description || event.params.exceptionDetails.text);
-      if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') report.consoleErrors.push(event.params.args.map(value => value.value || value.description).join(' '));
+      if (event.method === 'Runtime.consoleAPICalled' && event.params.type === 'error') {
+        report.consoleErrors.push(event.params.args.map(value => value.value || value.description).join(' '));
+        if(report.consoleDetails)report.consoleDetails.push({browser:path.basename(fixture.browserBinary||process.env.STUDIO_CHROME||'chrome.exe'),timestamp:event.params.timestamp,args:event.params.args.map(value=>({value:value.value,description:value.description,preview:value.preview})),stack:event.params.stackTrace?.callFrames.slice(0,5)});
+      }
       if (event.method === 'Network.requestWillBeSent') { const request = event.params.request; requests.set(event.params.requestId, {url: request.url, method: request.method}); }
       if (event.method === 'Network.responseReceived') { const response = event.params.response; report.responses.push({url: response.url, status: response.status, type: event.params.type}); }
       if (event.method === 'Network.loadingFailed' && event.params.errorText !== 'net::ERR_ABORTED') report.failedRequests.push({...requests.get(event.params.requestId), error: event.params.errorText});
@@ -59,12 +62,33 @@ async function withBrowser(fixture, report, action) {
     const call = (callback, ...args) => evaluate('(' + callback.toString() + ')(' + args.map(value => JSON.stringify(value)).join(',') + ')');
     const screenshot = async name => { await delay(150); const result = await send('Page.captureScreenshot', {format: 'png'}), filename = path.join(OUTPUT, name + '.png'); fs.writeFileSync(filename, Buffer.from(result.data, 'base64')); report.screenshots.push(filename); };
     await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable');
+    if(fixture.traceRoomTransport)await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__qaMediaRequests=[];window.__qaPeerConnections=[];const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=constraints=>{window.__qaMediaRequests.push({constraints,stack:new Error().stack});return gum(constraints);};const PC=window.RTCPeerConnection;window.RTCPeerConnection=class extends PC{constructor(...args){super(...args);window.__qaPeerConnections.push(this);}};`});
     try { return await action({send, evaluate, call, until, screenshot}); }
     catch (error) { await screenshot('failure').catch(() => {}); report.pageText = await evaluate('document.body.innerText.slice(-10000)').catch(() => 'unavailable'); throw error; }
   } finally {
-    if (socket && socket.readyState === WebSocket.OPEN) { try { socket.send(JSON.stringify({id: 999999, method: 'Browser.close'})); } catch (_) {} await delay(500); socket.close(); }
-    if (chrome && chrome.exitCode === null) chrome.kill(); await delay(700); cleanup(profile);
+    // Windows may leave a GPU/utility child holding the disposable profile
+    // after its browser exits. Terminate only this spawned process tree while
+    // its parent handle is still alive; never target the user's browser.
+    if (process.platform === 'win32' && chrome && chrome.exitCode === null) {
+      spawnSync('taskkill.exe', ['/PID', String(chrome.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
+    } else if (socket && socket.readyState === WebSocket.OPEN) {
+      try { socket.send(JSON.stringify({id: 999999, method: 'Browser.close'})); } catch (_) {}
+      await delay(500);
+    }
+    if (socket) socket.close();
+    if (chrome && chrome.exitCode === null) chrome.kill();
+    await delay(1000); cleanup(profile);
   }
+}
+async function completeAvatarOnboarding(browser,base='human-m04',options={}){
+ const first=await browser.evaluate('context.studio.needsAvatarSetup()');if(!first&&!await browser.evaluate('context.studio.avatarSession'))return false;
+ await browser.until(()=>browser.evaluate('context.studio.page==="avatar"&&!!document.querySelector("[data-avatar-appearance]")'),'Avatar setup did not open.');
+ if(first){assert.equal(await browser.evaluate('document.querySelector("[data-avatar-appearance]").value'),'');assert(await browser.evaluate('document.querySelector("[data-avatar-save]").disabled'));}
+ await browser.call(base=>{const input=document.querySelector('[data-avatar-appearance]');input.value=base;input.dispatchEvent(new Event('change'));},base);
+ await browser.until(()=>browser.evaluate('document.querySelector(".studio-avatar-preview").dataset.avatarReady==="true"'),'Human preview did not load.',45000);
+ if(options.representation)await browser.call(value=>{const input=document.querySelector('[data-avatar-representation]');input.value=value;input.dispatchEvent(new Event('change'));},options.representation);
+ if(options.trustedConfirm){const point=await browser.call(()=>{const button=document.querySelector('[data-avatar-save]');button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};});for(const type of ['mousePressed','mouseReleased'])await browser.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});}else await browser.call(()=>document.querySelector('[data-avatar-save]').click());
+ await browser.until(()=>browser.evaluate('context.studio.client.user.avatar.configured===true&&!context.studio.busy&&(context.studio.drawer.hidden||context.studio.page!=="avatar")'),'Avatar choice did not persist or resume the requested destination.',90000);return true;
 }
 async function verifyAccess(fixture, password, report) {
   const get = (route, cookie) => request(fixture.origin, route, 'GET', undefined, cookie);
@@ -88,7 +112,7 @@ async function verifyEditor(fixture, owner, password, report) {
     console.log('Private production Chrome: login');
     await browser.send('Page.navigate', {url: fixture.origin + '/editor'}); await browser.until(() => browser.evaluate('location.pathname === "/login" && !!document.getElementById("login")'), 'Anonymous editor did not redirect to login.');
     await browser.call((username, password) => { const form = document.getElementById('login'); form.elements.username.value = username; form.elements.password.value = password; form.requestSubmit(); }, owner.username, password);
-    await ready(); await browser.evaluate('context.studio.ready'); await idle();
+    await ready(); await browser.evaluate('context.studio.ready');await completeAvatarOnboarding(browser); await idle();
     const identity = await browser.evaluate('({id:context.studio.client.user.id,canEdit:context.editor.canEditDocument(),base:document.baseURI,saveButton:context.editor.saveButton.isConnected,tree:context.editor.tree.isConnected,cookie:document.cookie})'); assert.equal(identity.id, owner.id); assert.equal(identity.canEdit, true); assert.equal(identity.saveButton, true); assert.equal(identity.tree, true); assert.equal(identity.cookie.includes('hello_studio_session'), false); assert.equal(new URL(identity.base).pathname, '/workspace/'); report.editor = {canEdit: true, base: identity.base, ui: true, sessionHiddenFromJS: true};
     const cookies = await browser.send('Network.getCookies', {urls: [fixture.origin]}); const session = cookies.cookies.find(cookie => cookie.name === 'hello_studio_session'); assert(session && session.httpOnly && session.secure && session.sameSite === 'Strict'); await browser.screenshot('editor-start');
     const wizard = async (method, title) => {
@@ -119,5 +143,5 @@ async function run(options = {}) {
   catch (error) { report.passed = false; report.failure = error.stack || String(error); throw error; }
   finally { report.completedAt = new Date().toISOString(); report.serverErrors = fixture.errors; fs.writeFileSync(path.join(OUTPUT, 'report.json'), JSON.stringify(report, null, 2)); await fixture.close(); }
 }
-module.exports = {run, request, startFixture, withBrowser};
+module.exports = {run, request, startFixture, withBrowser, completeAvatarOnboarding};
 if (require.main === module) { const flag = process.argv.indexOf('--expected-workspace-sha256'); run({expectedWorkspaceSha256: flag < 0 ? null : process.argv[flag + 1]}).catch(error => { console.error(error); process.exitCode = 1; }); }

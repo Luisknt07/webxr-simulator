@@ -18,7 +18,11 @@
 .st-practice-guide button {font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; pointer-events: auto;}
 .st-practice-guide button:focus-visible {outline: 3px solid #9affde; outline-offset: 3px;}
 .st-guide-launcher {position: relative; display: flex; flex-direction: column; align-items: center; justify-content: end; min-width: 82px; min-height: 92px; border: 0; border-radius: 18px; padding: 0 2px 2px; background: transparent;}
-.st-guide-portrait {display: block; width: 66px; height: 76px; filter: drop-shadow(0 3px 5px #001b2b90); transition: transform .18s ease;}
+.st-guide-portrait {position:relative;display:block;width:82px;height:96px;filter:drop-shadow(0 3px 5px #001b2b90);transition:transform .18s ease;}
+.st-guide-portrait > svg,.st-guide-character {position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;}
+.st-guide-character {opacity:0;transition:opacity .18s ease;}
+.st-guide-portrait[data-ready="true"] .st-guide-character {opacity:1;}
+.st-guide-portrait[data-ready="true"] .st-guide-fallback {visibility:hidden;}
 .st-guide-launcher:hover .st-guide-portrait, .st-guide-launcher[aria-expanded="true"] .st-guide-portrait {transform: translateY(-3px);}
 .st-guide-identity {display: flex; flex-direction: column; position: absolute; bottom: -1px; left: -2px; right: -2px; padding: 4px 6px; text-align: center; background: #06333eea; border: 1px solid #3ac9c3; border-radius: 10px; box-shadow: 0 3px 14px #00151b45;}
 .st-guide-identity strong {font-size: 12px; font-weight: 750;}
@@ -39,13 +43,17 @@
 .st-guide-status {margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #58a29d66; color: #aad4d0; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere;}
 .st-guide-bubble > .st-guide-action {margin-top: 10px; min-height: 36px; padding: 6px 9px; font-size: 11px; background: transparent; box-shadow: none;}
 .st-practice-guide[data-voice-state="listening"] .st-guide-action-mic, .st-practice-guide[data-voice-state="speaking"] .st-guide-action-voice {border-color: #9cffe5; background: #16847d; box-shadow: 0 0 0 3px #5bf3cd20;}
+.st-practice-guide[data-voice-state="listening"] .st-guide-identity {border-color:#bcffe8;box-shadow:0 0 14px #52d8bc48;}
+.st-practice-guide[data-voice-state="thinking"] .st-guide-identity {border-color:#e7c689;}
+.st-practice-guide[data-voice-state="speaking"] .st-guide-portrait {animation:jarvis-guide-speaking 2.4s ease-in-out infinite;}
+@keyframes jarvis-guide-speaking {0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
 .st-practice-guide[data-microphone-permission="denied"] .st-guide-action-mic {color: #ffc4a3; border-color: #ac765b;}
 body[data-practice-reading="true"] .st-guide-bubble {display: none !important;}
 
 @media (max-width: 700px) {
   .st-practice-guide {left: max(14px, env(safe-area-inset-left)); bottom: 18px; width: 208px; grid-template-columns: 64px 138px; gap: 6px;}
   .st-guide-launcher {min-width: 64px; min-height: 72px;}
-  .st-guide-portrait {width: 52px; height: 60px;}
+  .st-guide-portrait {width:64px;height:76px;}
   .st-guide-identity {padding: 3px 4px; bottom: -2px;}
   .st-guide-identity strong {font-size: 10px;}
   .st-guide-activity {font-size: 8px;}
@@ -60,7 +68,7 @@ body[data-practice-reading="true"] .st-guide-bubble {display: none !important;}
 @media (max-height: 500px) and (orientation: landscape) {
   .st-practice-guide {left: 14px; bottom: 18px; width: 208px; grid-template-columns: 64px 138px;}
   .st-guide-launcher {min-width: 64px; min-height: 72px;}
-  .st-guide-portrait {width: 52px; height: 60px;}
+  .st-guide-portrait {width:64px;height:76px;}
   .st-guide-identity {padding: 3px 4px;}
   .st-guide-identity strong {font-size: 10px;}
   .st-guide-activity {font-size: 8px;}
@@ -69,4 +77,4 @@ body[data-practice-reading="true"] .st-guide-bubble {display: none !important;}
   body[data-practice-controls-visible="true"] .st-practice-guide {top: auto; bottom: max(18px, env(safe-area-inset-bottom));}
   body[data-practice-controls-visible="true"] .st-guide-bubble {left: 204px; top: auto; bottom: 0; width: min(330px, calc(100vw - 236px)); max-height: calc(100dvh - 90px);}
 }
-@media (prefers-reduced-motion: reduce) {.st-practice-guide * {transition: none !important;}}
+@media (prefers-reduced-motion: reduce) {.st-practice-guide * {transition:none!important;animation:none!important;}}

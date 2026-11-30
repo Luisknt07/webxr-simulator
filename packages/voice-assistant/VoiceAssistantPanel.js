@@ -56,9 +56,12 @@ export class VoiceAssistantPanel {
 
     this.element = this.create('section', 'voice-assistant-panel', '', body); this.element.id = this.stateName; this.element.hidden = true;
     this.element.dataset.voiceAssistantPanel = ''; this.element.setAttribute('role', 'dialog'); this.element.setAttribute('aria-labelledby', this.stateName + '-title');
-    const header = this.create('div', 'voice-assistant-header', '', this.element), title = this.create('div', '', '', header);
-    this.create('span', 'voice-assistant-eyebrow', 'GUÍA DEL SIMULADOR', title);
-    const heading = this.create('h2', '', 'Asistente de voz', title); heading.id = this.stateName + '-title';
+    const header = this.create('div', 'voice-assistant-header', '', this.element);
+    this.jarvisPortrait = this.create('img', 'voice-assistant-portrait', '', header);this.jarvisPortrait.setAttribute('alt', '');this.jarvisPortrait.setAttribute('aria-hidden', 'true');this.jarvisPortrait.setAttribute('width', '52');this.jarvisPortrait.setAttribute('height', '64');this.jarvisPortrait.decoding = 'async';this.jarvisPortrait.draggable = false;
+    this.listen(this.jarvisPortrait, 'load', () => {this.dirty = true;});this.listen(this.jarvisPortrait, 'error', () => {this.jarvisPortrait.hidden = true;this.dirty = true;});this.jarvisPortrait.setAttribute('src', 'packages/voice-assistant/assets/jarvis-guide-v1.png');
+    const title = this.create('div', 'voice-assistant-identity', '', header);
+    this.create('span', 'voice-assistant-eyebrow', 'TU GUÍA VIRTUAL', title);
+    const heading = this.create('h2', '', 'Jarvis', title); heading.id = this.stateName + '-title';
     this.closeButton = this.buttonControl('close', '×', header, () => this.close(), 'voice-assistant-close'); this.closeButton.setAttribute('aria-label', 'Cerrar asistente de voz');
 
     this.status = this.create('p', 'voice-assistant-status', '', this.element); this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite');
@@ -288,17 +291,24 @@ export class VoiceAssistantPanel {
   }
   paintXRLauncher() {
     if (!this.xrDrawing || this.opened) return;
-    this.regions = []; this.xrButton('launcher', 'Voz', 0, 0, LAUNCHER_WIDTH, LAUNCHER_HEIGHT, () => this.open(), {size: 76});
+    this.regions = []; this.xrButton('launcher', 'Jarvis', 0, 0, LAUNCHER_WIDTH, LAUNCHER_HEIGHT, () => this.open(), {size: 68});
     const d = this.xrDrawing; d.fillStyle = COLORS.accent;
-    [[68, 62, 36], [88, 48, 64], [108, 56, 48]].forEach(([x, y, height]) => d.fillRect(x, y, 8, height));
+    if(!this.paintJarvis(6, 12, 136))[[68, 62, 36], [88, 48, 64], [108, 56, 48]].forEach(([x, y, height]) => d.fillRect(x, y, 8, height));
     this.xrTexture.needsUpdate = true; this.dirty = false;
+  }
+  paintJarvis(x, y, size) {
+    const image=this.jarvisPortrait,d=this.xrDrawing;if(!image||image.hidden||!image.complete||!image.naturalWidth||!d||typeof d.drawImage!=='function')return false;
+    // Reuse the existing panel canvas/texture, with no extra world mesh,
+    // camera, rendering loop or audio/AI request.
+    try{d.drawImage(image,x,y,size,size);return true;}catch(_){return false;}
   }
   paintXR() {
     if (!this.xrDrawing || !this.opened) return;
     const d = this.xrDrawing, m = this.model, samples = m.samples || [], sample = samples.find(value => value.id === this.sampleId), speech = m.speechSupported !== undefined ? m.speechSupported : m.capabilities && m.capabilities.speech;
     const recognition = m.recognitionSupported !== undefined ? m.recognitionSupported : m.capabilities && m.capabilities.recognition;
     this.regions = []; d.fillStyle = COLORS.background; d.fillRect(0, 0, WIDTH, HEIGHT); d.fillStyle = '#193642'; d.fillRect(0, 0, WIDTH, 110);
-    this.xrText('Asistente de voz', 38, 52, 35, COLORS.text, 'bold'); this.xrText('GUÍA DEL SIMULADOR', 40, 87, 20, COLORS.accent);
+    const portrait=this.paintJarvis(26, 10, 90), titleX=portrait?138:38;
+    this.xrText('Jarvis', titleX, 52, 35, COLORS.text, 'bold'); this.xrText('TU GUÍA VIRTUAL', titleX+2, 87, 20, COLORS.accent);
     this.xrButton('close', 'Cerrar', 712, 26, 146, 58, () => this.close());
     this.xrText(short(m.error || m.status || 'Listo para ayudarte.', 64), 40, 150, 24, m.error ? COLORS.error : COLORS.accent);
     this.xrWrap(m.transcript || 'Consulta el siguiente paso o prueba una grabación.', 40, 192, 812, 3, 27);
@@ -350,7 +360,7 @@ export class VoiceAssistantPanel {
     this.close(); this.releaseXRResources(); if (typeof this.unsubscribe === 'function') this.unsubscribe(); this.unsubscribe = null;
     this.listeners.splice(0).forEach(remove => remove());
     [this.element, this.launcher,this.microphoneLauncher].forEach(node => { if (node && node.parentNode) node.parentNode.removeChild(node); });
-    this.element = this.launcher = null; this.controls = {}; this.presses.clear(); this.hovers.clear(); this.disposed = true;
+    this.element = this.launcher = this.jarvisPortrait = null; this.controls = {}; this.presses.clear(); this.hovers.clear(); this.disposed = true;
   }
 }
 

@@ -120,6 +120,7 @@ async function run() {
   const authoredBox = authored.document.addPrefab('hall', 'product'); authored.document.setTransform(authoredBox, {position: [-3, 2, 0]});
   const authoredBefore = JSON.stringify(await authored.document.serialize()); authored.runtime.start('hall');
   const authoredProduct = authored.runtime.products.get(authoredBox), authoredHand = new THREE.Group(); authored.scene.add(authoredHand);
+  authoredHand.position.copy(authoredProduct.bounds.getCenter(new THREE.Vector3()).applyMatrix4(authoredProduct.object.matrixWorld));authored.scene.updateMatrixWorld(true);
   authored.ctx.vrMode = true; assert(authored.runtime.pickupProduct(authoredProduct, authoredHand));
   const authoredBeltRecord = record(authored, authoredBelt), authoredB = authoredBeltRecord.components.conveyor;
   authored.runtime.setProductMatrix(authoredProduct, authored.runtime.packageMatrix(authoredBeltRecord, authoredB, -2, {bounds: authoredProduct.bounds, scale: authoredProduct.scale, route: 'main'}));
@@ -134,10 +135,12 @@ async function run() {
   const xr = setup(), xrSource = addSource(xr, {initialCount: 1}), xrBelt = addBelt(xr);
   xr.runtime.start('hall'); xr.ctx.vrMode = true;
   const xrEntry = inventory(xr, xrSource).queue[0], xrProduct = xrEntry.product, xrHand = new THREE.Group(); xr.scene.add(xrHand);
+  xrHand.position.copy(xrProduct.bounds.getCenter(new THREE.Vector3()).applyMatrix4(xrProduct.object.matrixWorld));xr.scene.updateMatrixWorld(true);
   assert(xr.runtime.pickupProduct(xrProduct, xrHand)); assert.equal(vars(xr, xrSource).delivered, 1);
   const xrRecord = record(xr, xrBelt), xrConveyor = xrRecord.components.conveyor;
   xr.runtime.setProductMatrix(xrProduct, xr.runtime.packageMatrix(xrRecord, xrConveyor, -1, {bounds: xrProduct.bounds, scale: xrProduct.scale, route: 'main'}));
   assert(xr.runtime.releaseProduct(xrProduct)); assert.equal(xrConveyor.packages.length, 1);
+  xrHand.position.copy(xrProduct.bounds.getCenter(new THREE.Vector3()).applyMatrix4(xrProduct.object.matrixWorld));xr.scene.updateMatrixWorld(true);
   assert(xr.runtime.pickupProduct(xrProduct, xrHand)); assert.equal(vars(xr, xrSource).delivered, 1, 'Repeated XR pickup after a source load has entered another process never recounts its original source output.');
   xr.runtime.stop(); assert.equal(Object.keys(xr.ctx.raycontrol.states).length, 0);
 
@@ -152,7 +155,7 @@ async function run() {
   assert.equal(load.units, 8); assert.equal(vars(pallets, palletSource).generatedUnits, 16); assert.equal(pallets.runtime.products.size, 1);
   assert.equal(load.product.object.userData.sourceProduct.units, 8, 'A complete pallet represents its contained units without independently registering duplicate products.');
   const palletHand = new THREE.Group(); pallets.scene.add(palletHand); palletHand.position.set(5, 3, 0);
-  assert(pallets.runtime.pickupProduct(load.product, palletHand)); assert.equal(ps.delivered, 1); assert.equal(ps.deliveredUnits, 8);
+  assert(!pallets.runtime.pickupProduct(load.product, palletHand), 'A loaded pallet requires material-handling equipment instead of a remote hand grab.');assert.equal(ps.delivered, 0);assert.equal(ps.deliveredUnits, 0);
   pallets.runtime.stop();
 
   const oversized = setup(), bigSource = addSource(oversized, {initialCount: 1, width: .9, depth: .9, loadMode: 'pallet', palletColumns: 3, palletRows: 3}), smallQueue = addSource(oversized);

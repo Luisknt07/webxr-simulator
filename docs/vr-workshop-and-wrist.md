@@ -1,0 +1,225 @@
+# Taller compartido y reloj de herramientas RV
+
+El taller está en **Mi espacio → Taller: pizarra, metro y construcción**.
+Funciona con el visor 3D de escritorio y con mandos o pinza de manos en RV.
+
+## Estación lista dentro del escenario
+
+En la fábrica de despacho se prepara automáticamente una estación junto a la
+pared lateral: pizarra, bandeja de marcadores y borrador, más un monitor con pie.
+No hace falta crear los elementos desde los menús. En una sala, la prepara su
+creador y se replica para todos; reconectar no duplica los elementos. Si se borra
+un elemento, se respeta esa decisión. **Preparar espacio de trabajo** permite
+reponer los elementos que falten. **Ir al espacio de trabajo** acerca la cámara
+de escritorio; en RV se conserva el teletransporte del usuario.
+
+Pulsa **Pizarra** o **Marcador 3D** en la bandeja, elige uno de los seis colores y
+mantén pulsado sobre la superficie o en el aire. **Borrador**, **Deshacer**,
+**Limpiar** y **Terminar** están al alcance junto a la pizarra. Limpiar la pizarra
+respeta los permisos de su autor o del creador de la sala. El panel y el reloj
+conservan las opciones de grosor, medidas y movimiento.
+
+**Usar monitor** abre un documento web real alineado con la pantalla 3D en
+escritorio. Tiene dirección HTTPS, inicio, recarga, cierre y enlace para abrir
+fuera. Cada participante navega e interactúa por su cuenta; las nuevas
+direcciones se comparten, pero una página externa no se carga automáticamente
+en el navegador de los demás. Si ya tienen el monitor abierto, pueden aceptar
+la nueva dirección con **Ver dirección compartida**. Las páginas quedan aisladas
+en un iframe sin permisos de cámara o micrófono. Los sitios que prohíben
+integración mediante sus cabeceras deben abrirse en otra pestaña.
+
+**Video guía** reproduce el tutorial incluido sobre una textura de video real,
+también visible en RV. **Compartir PC** utiliza la presentación de la sala; el
+monitor en inicio reutiliza esa textura, sin capturar otra vez ni abrir otro
+decodificador. Para mostrar una página web o YouTube a todos, incluido un visor,
+abre y comparte esa pestaña desde un PC. HTML externo interactivo no se convierte
+en textura WebXR. El documento se proyecta sobre las cuatro esquinas del monitor;
+se cierra al entrar en RV, alejarse más de siete metros o editar el escenario, y
+se oculta cuando una pared impide ver el centro del monitor.
+
+## Reloj
+
+En RV aparece en la muñeca contraria a la mano preferida. Apunta con el otro
+mando y pulsa, o toca la pantalla con el índice de la otra mano. Al disponer de
+una sola mano o mando aparece un acceso frente al cuerpo, al alcance de ese
+mismo dispositivo. Se oculta si se pierde el seguimiento, cambia la visibilidad
+de la sesión, se abre un menú modal o se sale de RV.
+
+El reloj funciona como acceso: al tocarlo abre una ventana a 1,05 m que permanece
+fija en el espacio, aunque muevas la muñeca o la cabeza. Cualquiera de las manos
+puede seleccionar sus controles; solo la otra mano pulsa la esfera del reloj.
+Cerrar y volver a abrir coloca de nuevo la ventana frente a ti.
+
+Al abrirlo puedes activar el micrófono, cambiar la escucha, elegir herramientas
+y consultar el monitor. **Pantalla sala → Ver selección → Ocultar pantalla**
+alterna entre la presentación compartida y la pizarra o video seleccionado.
+**Mover / girar** ofrece desplazamientos por eje y rotaciones de 15° sobre el
+elemento seleccionado. **Taller / módulos** abre el panel completo, que también
+se conserva en los botones físicos de menú. No abre cámara ni micrófono por sí
+solo y reutiliza las texturas existentes, sin otro decodificador de video.
+
+## Paneles flotantes dentro del escenario
+
+La navegación conserva la barra de micrófono, cámara y sala, y los accesos
+circulares con sus etiquetas a la derecha. El rediseño visual se aplica a las
+interfaces del mundo 3D: dashboard de producción, navegador, presentación y
+pizarra. Se eliminan las patas, las bases y las carcasas opacas. Las superficies
+son redondeadas, con cristal translúcido, tarjetas suaves y controles legibles.
+
+El dashboard mantiene todas sus pestañas, m?tricas y acciones. La carcasa del
+primitivo se oculta solo mediante un material temporal; se conserva el objeto
+editable, su posición, su colisión y sus identificadores. Al retirar el componente
+se restaura el material original. Las superficies nuevas mantienen las mismas
+UV para los clics de ratón y los rayos de mandos o manos.
+
+Los sitios web y los videos conservan su imagen original. La transparencia se
+aplica al marco de navegación y a los fondos; no se atenúa una presentación o
+una p?gina web hasta hacerla ilegible. Los trazos de pizarra y marcador 3D se
+replican como antes. No se a?ade un desenfoque del escenario ni otro decodificador.
+
+`tooling/qa/floating-panels.cjs` verifica el dashboard, las superficies sin patas,
+la barra anterior, las etiquetas a la derecha, las pestañas mediante rayos y la
+estación compartida entre Chrome y Edge. Incluye trazos, video y navegación real
+en el monitor. Guarda capturas e informe en `data/qa-studio/floating-panels`.
+La interacción con poses controladas no sustituye una prueba física en Quest.
+
+### Señalética y carcasas finas
+
+La receta y el escenario publicado ya no incluyen los cuatro tirantes y anclajes
+del dashboard. Los snapshots antiguos ocultan únicamente esas piezas generadas
+por nombre, sin modificar el archivo del usuario; tampoco conservan su colisión.
+Al retirar el componente se restauran sus materiales y propiedades originales.
+
+Las señales de ruta flotan sin postes, conservan lectura independiente por ambos
+lados y comparten un atlas. Los destinos usan acento menta y los avisos de
+precaución conservan el ámbar. En las puertas queda un único rótulo fijo por lado,
+sin repetirlo en la hoja móvil. Las tarjetas de información usan el mismo fondo.
+
+El panel PLC conserva los actores, IDs, mandos y planos de operación. La carcasa
+tiene esquinas suaves y un espesor visual separado del marco funcional: la consola
+de banda pasa de 32 a 8,5 cm; compacta, terminal y armario usan 7,5, 6,5 y 11 cm.
+Los muebles de celda mantienen su diseño estructural propio.
+
+`tooling/qa/modern-scene-presentation.cjs` revisa el espesor, los rótulos, los rayos
+de los pulsadores y la misma escena entre Chrome y Edge, más la vista pública.
+La ejecución final pasó con dos cuentas en la misma sala: nueve mandos, carcasa
+de 8,5 cm, cero tirantes y cuatro rótulos de puerta redondeados. No registró
+excepciones, errores de consola ni solicitudes fallidas; WebGL devolvió cero.
+Las capturas y resultados están en `data/qa-studio/modern-scene-presentation/`.
+Las pruebas de ergonomía RV, diseños guardados, señales, puertas y circulación
+complementan esa revisión. La batería histórica completa de undo/redo de paneles
+reproduce un `RangeError: Array buffer allocation failed` también al retirar estos
+cambios; no se utiliza como evidencia de esta validación.
+
+## Pizarra y marcadores
+
+Crea una pizarra frente a ti, elige **Marcador de pizarra**, apunta a su superficie
+y mantén pulsado para escribir. Los colores y tres grosores se eligen en el panel;
+en el menú RV se puede alternar el color. **Borrador** elimina el segmento tocado
+si eres su autor o el creador de la sala. El autor de una pizarra y el creador
+pueden limpiarla completa. Los trazos están en coordenadas locales de la pizarra:
+se conservan unidos a ella cuando se mueve o gira.
+
+**Marcador 3D** dibuja en el espacio al mantener pulsado y mover la mano o el
+puntero. En RV se muestra el marcador junto a la punta. La muestra de puntero
+aparece antes de comenzar. Los segmentos se publican por lotes aproximadamente
+cada 400 ms y cada uno tiene hasta 48 puntos. **Deshacer** borra tu último
+segmento o elemento; no elimina objetos ajenos.
+
+## Metro y áreas
+
+**Medir distancia** utiliza dos impactos sobre superficies del escenario o del
+taller, en coordenadas mundiales, y muestra la distancia en metros. **Medir área**
+recoge los vértices del contorno en orden; finaliza con **Cerrar contorno** en
+la barra, el reloj o el panel RV. Se muestran metros cuadrados y perímetro.
+Se rechazan polígonos degenerados, cruzados o cuyos puntos no estén en el mismo
+plano, con tolerancia de un centímetro. La unidad del escenario es el metro;
+la fidelidad de una medida depende de las dimensiones del modelo digital.
+
+## Construcción modular
+
+La paleta incluye bloque, pared, suelo, columna y viga. Define ancho, alto y fondo
+en metros y coloca la pieza. Selecciona **Mover / rotar**, apunta, mantén el gatillo
+o pinza, mueve el mando y suelta. Con rejilla se ajusta la posición a 10 o 25 cm y
+el giro a 15°; sin rejilla conserva la orientación completa del mando.
+También hay edición numérica, duplicado y desplazamientos por eje desde el reloj.
+Las piezas son elementos de diseño visual, sin añadir física a la maquinaria.
+
+Cada movimiento reserva el elemento durante seis segundos, renovados al moverlo.
+La pose visual se replica por WebRTC hasta 15 Hz mientras está sujeto y se interpola
+en los demás clientes; HTTP guarda y confirma la pose hasta cada 160 ms y al soltar.
+Otra persona no puede moverlo simultáneamente. Si se pierde seguimiento o se
+cancela la herramienta, se retira el gesto. La reserva se libera al soltar, salir,
+perder la presencia o caducar. Los observadores consultan los elementos sin editar.
+
+## Navegador, YouTube y videos
+
+Pega una dirección HTTPS o un enlace de YouTube para añadir una pantalla. La URL
+se comparte y guarda; cada usuario decide cuándo abrir el contenido. YouTube
+utiliza su [reproductor integrado oficial](https://developers.google.com/youtube/player_parameters)
+con dominio de privacidad mejorada. La ventana integrada dispone de apertura en
+otra pestaña. Los sitios que prohíben marcos o requieren otro contexto deben
+abrirse así. La aplicación no convierte páginas HTML externas en texturas WebGL.
+
+En RV, los sitios y YouTube se ven abriendo la página en un PC y compartiendo
+esa pestaña mediante **Compartir pantalla**; la imagen aparece en el monitor y
+en el reloj. La presentación actual transmite imagen, sin audio del sistema.
+Los videos MP4/WebM directos que permitan reproducción y CORS sí se reproducen
+con imagen y sonido en su pantalla 3D, tras una acción del usuario. En escritorio
+usa **Reproducir video en 3D**; en RV selecciona la pantalla y pulsa **Abrir web /
+reproducir video**. El inicio, pausa y sonido del contenido externo son locales,
+no se fuerza la reproducción en los demás dispositivos.
+
+Se usa una ventana aislada por `sandbox`, sin navegación de la página principal
+ni acceso solicitado a cámara o micrófono. Solo se admiten HTTPS, sin usuario ni contraseña
+incrustados en la URL; no se guarda HTML arbitrario ni se ejecuta código de un objeto.
+La limitación entre contenido DOM y escenas inmersivas sigue el modelo de
+[WebXR](https://www.w3.org/TR/webxr/) y sus
+[DOM overlays](https://www.w3.org/TR/webxr-dom-overlays-1/).
+
+## Estado y límites
+
+Fuera de una sala, el estado es personal por cuenta, proyecto y escenario, guardado
+en el navegador. Dentro de una sala se guarda en SQLite y se recupera al entrar
+o recargar. La API comprueba miembro, rol, autor y reserva. Las revisiones evitan
+sobrescribir movimientos recientes y las respuestas de una sala anterior se ignoran.
+
+Hay hasta 160 elementos, 12.000 puntos y 1,5 MB por sala, incluidos en la cuota de
+su creador. Se permiten hasta 12 pizarras, 12 pantallas web y 40 medidas. Un
+cliente mantiene como máximo dos videos directos activos. Los datos se consultan
+cada 750 ms en reposo y 200 ms durante movimientos; solo se devuelve el contenido
+cuando cambia su revisión. Los objetos del taller son independientes de las
+reservas de cargas y de los checkpoints de las máquinas.
+
+Las comprobaciones automatizadas incluyen unidades geométricas, permisos y reservas,
+rayos sobre la pizarra real, giro y movimiento, cancelación por seguimiento, limpieza
+de recursos y reloj con uno o dos dispositivos. La prueba de navegador utiliza
+Chrome y Edge con datos temporales y video local incluido. El reloj se comprueba
+con poses controladas: hace falta confirmar comodidad, tacto, lectura y rendimiento
+en un visor físico. El informe se guarda en `data/qa-studio/workshop/report.json`.
+
+La auditoría previa tiene SHA-256 `3d51d05160681ed33ad692bcbaa2dde2ba8d71e584e8965c9e083fedbf303c55`. Pasaron 99 pruebas
+automatizadas y las comprobaciones de API, menús, agarres y salas. El taller se
+verificó entre dos navegadores y, por separado, la misma versión conservó cámara,
+avatares, voz y presentación con diez conexiones WebRTC. Los informes finales
+no registraron excepciones ni errores de consola.
+
+La [auditoría de RV y multiusuario](vr-audit-2026-11-28.md) detalla las correcciones,
+los límites y la evidencia de esta versión.
+
+## Comprobación de la estación · 29 de noviembre de 2026
+
+Publicación de Workspace: `f294323b670b6572e3f13004e04f9f4a3f91fb123cae78a2ab6dfed080dd9fe8`.
+Pasaron 36 pruebas de taller, API y proyección del monitor, más las dos suites
+heredadas de experiencia y menú inmersivo. La prueba de producción en Chrome y
+Edge utilizó cuentas, perfiles, datos y una página HTTPS temporales: verificó
+preparación sin duplicados, controles físicos mediante rayos sobre sus mallas,
+trazos de pizarra y de marcador 3D replicados, video incluido en el monitor,
+alineación del documento web, navegación y un clic real dentro de su iframe,
+cierre y reapertura, controles a 390 × 844 y recuperación al reconectar.
+
+La prueba final registró cero excepciones, errores de consola y solicitudes
+fallidas; ambos contextos WebGL devolvieron cero. El informe está en
+`data/qa-studio/workshop/report-station-final.json`, con capturas de la estación
+y de la página interactiva. Los mandos y manos usan las rutas existentes, pero
+esta comprobación no constituye una prueba en un visor físico.

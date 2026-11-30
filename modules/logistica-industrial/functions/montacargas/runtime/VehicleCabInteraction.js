@@ -172,7 +172,8 @@ export default class VehicleCabInteraction {
     }
     hand.control = control; control.owner = hand;hand.lastControlSample=undefined; hand.startPoint = this.local(control, point); hand.lastLocal = hand.startPoint.clone();
     hand.lastAngle = this.angle(control, point); hand.rotation = control.value * (control.descriptor.maxAngle || 1.25);
-    if(control.kind==='wheel'){const pose=this.wheelOrientation(hand,control);pose.previous.copy(pose.local);}
+    // Mouse/touch drags have screen-space rotation, without an XR hand pose.
+    if(control.kind==='wheel'&&!hand.pointer){const pose=this.wheelOrientation(hand,control);pose.previous.copy(pose.local);}
     if(control.kind==='button'){control.repeatAt=0;this.pressButton(control);}
     if(control.kind==='pedal')this.setValue(control,1);
     this.haptic(hand, .25); return true;

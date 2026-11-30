@@ -170,6 +170,10 @@ function testInfoEditorPreview() {
   assert.equal(text.visible, true); assert.equal(text.material.visible, false);
   runtime.dispose(); runtime.dispose();
   assert.equal(text.material.visible, true);
+  const thin=new Three.Mesh(new Three.BoxBufferGeometry(),new Three.MeshBasicMaterial());thin.scale.set(1.4,.8,.025);thin.updateMatrixWorld(true);
+  const thinCard=canvasCard(thin,info),front=new Three.Vector3(0,0,.5).applyMatrix4(thin.matrixWorld),face=thinCard.card.getWorldPosition(new Three.Vector3());
+  assert(face.z-front.z>=.002-1e-8,'A scaled information panel retains two millimetres of actual clearance.');assert(thinCard.card.material.depthTest&&thinCard.card.material.polygonOffset,'Surface text keeps real occlusion while separating depth from its backing.');
+  thinCard.dispose();thin.geometry.dispose();thin.material.dispose();
 }
 
 function testAreasAreAUnion() {

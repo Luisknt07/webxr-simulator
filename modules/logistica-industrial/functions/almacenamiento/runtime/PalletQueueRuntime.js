@@ -137,7 +137,9 @@ export default class PalletQueueRuntime {
     this.identificationLabels.forEach((state,object)=>{if(!active.has(object)){release(state);this.identificationLabels.delete(object);}});
     const plans=new Map();this.runtime.records.forEach(record=>{const c=record.components.palletQueue;if(c&&c.rack)(c.rack.assignments||[]).forEach(row=>plans.set(row.palletId,row.locationCode));});
     products.forEach(product=>{
-      const data=product.object.userData,id=this.palletIdentity(product),destination=plans.get(id)||'';
+      const data=product.object.userData,raw=product.record&&product.record.id||data.sourcePalletId||product.sourceEntry&&product.sourceEntry.id||data.sourceProductId||'load:'+product.object.uuid;
+      if(!data.sourcePalletId&&!data.sourceRackLocationCode&&!data.sourceRackLastLocationCode&&!plans.has(raw))return;
+      const id=this.palletIdentity(product),destination=plans.get(id)||'';
       if(!data.sourcePalletId&&!data.sourceRackLocationCode&&!destination&&!data.sourceRackLastLocationCode)return;
       data.sourcePalletId=id;data.sourceRackDestinationCode=destination;
       const location=destination||data.sourceRackLocationCode||data.sourceRackLastLocationCode,
@@ -741,6 +743,8 @@ export default class PalletQueueRuntime {
     this.runtime.records.forEach(record => {
       const component = record.components.palletQueue;
       if (!component || !component.enabled || !visible(record.object)) return;
+      const metadata=this.runtime.productMetadata(product),pallet=metadata.loadMode==='pallet'||metadata.productType==='pallet';
+      if(component.rack&&(component.rack.definition.acceptedLoad==='pallet'&&!pallet||component.rack.definition.acceptedLoad==='individual'&&pallet)||!component.rack&&component.config.acceptsPallets&&!pallet)return;
       const candidate = this.placement(record, product, [], center, false, receivingIgnore);
       if (!candidate) {
         const config = component.config, layout = behaviorSchema.conveyorLayout.palletQueueLayout(config);

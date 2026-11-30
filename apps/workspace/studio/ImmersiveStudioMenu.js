@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import PracticeImmersivePages from '../../../modules/logistica-industrial/practices/ui/PracticeImmersivePages.js';
 import XRMenuLauncher from '../../../packages/navigation-ui/XRMenuLauncher.js';
+import WorkshopImmersivePages from './WorkshopImmersivePages.js';
+import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
+import spatial from '../../../packages/navigation-ui/spatial-style.cjs';
 
 const WIDTH = 1024, HEIGHT = 960, PAGE_SIZE = 6;
 const ROOM_IDS = ['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5'];
-const C = {bg: '#10212d', card: '#203a49', active: '#326276', text: '#eef8fc', dim: '#aac4d2', accent: '#83ecd4', dark: '#082b28', error: '#ffb9b9'};
+const C = Object.assign({error:'#ffc2cb'},spatial.colors);
 let serial = 0;
 const short = (text, length = 58) => { const value = String(text === undefined ? '' : text); return value.length > length ? value.slice(0, length - 1) + '…' : value; };
 function helper(object) { Object.assign(object.userData, {editorHelper: true, editorRuntimeHelper: true, editorNonCollidable: true, studioImmersiveMenu: true}); object.frustumCulled = false; object.renderOrder = 10000; return object; }
@@ -16,10 +19,10 @@ export default class ImmersiveStudioMenu {
     this.studio = studio; this.editor = studio.editor; this.ctx = studio.ctx; this.client = studio.client; this.options = options;
     this.stateName = 'studio-immersive-menu-' + (++serial); this.active = false; this.opened = false; this.disposed = false;
     this.page = 'home'; this.regions = []; this.presses = new Map(); this.hovers = new Map(); this.padButtons = new WeakMap();
-    this.fields = {username: '', password: '', code: '',message:''}; this.keyboardField = ''; this.keyboardMode = 'letters'; this.shift = false;
+    this.fields = {username: '', password: '', code: '',message:'',url:''}; this.keyboardField = ''; this.keyboardMode = 'letters'; this.shift = false;
     this.items = []; this.listPage = 0; this.generation = 0; this.busy = false; this.notice = ''; this.error = ''; this.dirty = true;
-    this.practicePages=new PracticeImmersivePages(this);
-    this.handLauncher=new XRMenuLauncher(this.ctx,{open:()=>this.open('home'),isOpen:()=>this.opened,enabled:()=>this.active});
+    this.practicePages=new PracticeImmersivePages(this);this.workshopPages=new WorkshopImmersivePages(this);
+    this.handLauncher=new XRMenuLauncher(this.ctx,{open:()=>this.open('home'),isOpen:()=>this.opened,enabled:()=>this.active&&!this.studio.wristConsole});
     this.position = new THREE.Vector3(); this.headQuaternion = new THREE.Quaternion(); this.rotation = new THREE.Matrix4();
     this.forward = new THREE.Vector3(); this.right = new THREE.Vector3(); this.target = new THREE.Vector3(); this.lastTime = 0;
     this.controllerDisconnected = data => { this.release(data && data.controller); this.hovers.delete(data && data.controller); this.clearCredentials(); this.dirty = true; };
@@ -82,7 +85,7 @@ export default class ImmersiveStudioMenu {
     if (!this.panel || !this.headPose()) return;
     this.forward.set(0, 0, -1).applyQuaternion(this.headQuaternion); this.forward.y = 0;
     if (this.forward.lengthSq() < .01) this.forward.set(0, 0, -1); this.forward.normalize();
-    this.target.copy(this.position).addScaledVector(this.forward, 1.35); this.target.y = this.position.y - .08;
+    this.target.copy(this.position).addScaledVector(this.forward, 1.25); this.target.y = this.position.y - .08;
     this.panel.position.copy(this.target); this.panel.lookAt(this.position); this.panel.updateWorldMatrix(true, false);
   }
   open(page = 'home') {
@@ -92,6 +95,7 @@ export default class ImmersiveStudioMenu {
     this.placePanel(); this.navigate(page === 'personal' ? 'home' : page);
   }
   close() {
+    if(this.studio.avatarSession){this.studio.avatarSession=false;this.studio.avatarNext=null;}
     this.generation++; this.opened = false; this.ctx.studioMenuOpen = false; this.clearCredentials(); this.items = []; this.privateProject = null;
     this.regions = []; this.presses.clear(); this.hovers.clear(); this.error = ''; this.notice = ''; this.cancelWorldInput();
     if (this.panel) { this.panel.visible = false; this.drawing.fillStyle = C.bg; this.drawing.fillRect(0, 0, WIDTH, HEIGHT); this.texture.needsUpdate = true; }
@@ -99,7 +103,7 @@ export default class ImmersiveStudioMenu {
     const ray = this.ctx.raycontrol; if (ray && this.state && ray.states[this.stateName] === this.state) ray.deactivateState(this.stateName);
     this.dirty = true;
   }
-  clearCredentials() { this.fields.username = ''; this.fields.password = ''; this.fields.code = '';this.fields.message=''; this.keyboardField = ''; this.shift = false; this.keyboardMode = 'letters'; }
+  clearCredentials() { this.fields.username = ''; this.fields.password = ''; this.fields.code = '';this.fields.message='';this.fields.url=''; this.keyboardField = ''; this.shift = false; this.keyboardMode = 'letters'; }
   identityChanged() {
     if(this.practicePages)this.practicePages.dispose();this.practicePages=new PracticeImmersivePages(this);
     this.generation++; this.clearCredentials(); this.items = []; this.privateProject = null; this.listPage = 0;
@@ -128,10 +132,12 @@ export default class ImmersiveStudioMenu {
   release(controller) { if (this.presses.delete(controller)) this.dirty = true; }
 
   navigate(page) {
-    this.generation++; this.page = page; this.error = ''; this.notice = ''; this.listPage = 0; this.items = []; this.privateProject = null;
+    if(page!=='avatar'&&this.studio.avatarSession){this.studio.avatarSession=false;this.studio.avatarNext=null;}
+    if(page==='avatar'){this.avatarDraft=null;this.avatarTab=0;}
+    this.generation++; this.page = page; this.error = ''; this.notice = ''; this.listPage = 0; this.items = []; this.privateProject = null;this.roomManagementConfirmation=null;
     if (!['account', 'register', 'rooms'].includes(page)) this.clearCredentials(); this.dirty = true;
     if (['account', 'register'].includes(page) && !this.editor.staticPublic && !this.client.user) this.keyboardField = 'username';
-    if (page === 'practiceRoute' || page === 'scenes' || page === 'projects' || page === 'users' || page === 'progress' || page === 'classroom') this.loadList(page);
+    if (page === 'practiceRoute' || page === 'scenes' || page === 'projects' || page === 'users' || page === 'progress' || page === 'classroom'||page==='roomRecent') this.loadList(page);
   }
   async loadList(page) {
     const generation = this.generation, owner = this.client.user && this.client.user.id; this.loading = true; this.dirty = true;
@@ -144,6 +150,7 @@ export default class ImmersiveStudioMenu {
         const results = await Promise.all([access && access.publicCatalog ? access.publicCatalog() : this.editor.projectClient.request('GET', '/public/scenes'), owner ? this.editor.projectClient.request('GET', '/library/scenes') : Promise.resolve({scenes: []})]);
         items = (results[0].scenes || []).map(scene => ({key: 'public:' + scene.id, label: scene.name, detail: 'Público', scene, kind: 'public'})).concat((results[1].scenes || []).map(scene => ({key: 'library:' + scene.id, label: scene.name, detail: scene.collection || 'Ejemplo incluido', scene, kind: 'library'})));
       } else if (page === 'projects') items = (await this.editor.projectClient.listProjects()).map(project => ({key: project.id, label: project.name, detail: project.access && project.access.canEdit ? 'Proyecto autorizado · edición en escritorio' : 'Proyecto autorizado · consulta', project, kind: 'project'}));
+      else if(page==='roomRecent')items=(await this.client.listRooms()).map(room=>({key:room.id,label:room.name,detail:(room.role==='host'?'Tu sesión':room.hostName)+' · '+(room.authorityOnline?'Conectado':'Creador desconectado'),kind:'recent-session',room}));
       else if (page === 'users') {
         if (!this.client.user.permissions.manageUsers) throw new Error('Sólo el superadministrador puede consultar usuarios.');
         const result = await this.client.request('GET', '/admin/users'); items = result.users.map(user => ({key: user.id, label: user.displayName + ' · ' + user.username, detail: (user.quota && user.quota.projects || 0) + ' proyectos · ' + Number((user.quota && user.quota.usedBytes || 0) / 1048576).toFixed(1) + ' MiB · ' + (user.superadmin ? 'Superadministrador' : user.role === 'creator' ? 'Creador' : 'Explorador')}));
@@ -199,6 +206,7 @@ export default class ImmersiveStudioMenu {
   }
   async chooseItem(item) {
     if(this.practicePages.choose(item))return;
+    if(item.kind==='recent-session')return this.run(()=>this.studio.prepareRoomEntry(()=>this.studio.joinRoom(item.room.code,item.room.role)));
     if (!['public', 'library', 'project', 'room'].includes(item.kind)) return;
     return this.run(async () => {
       if (this.studio.room) throw new Error('Sal de la sala compartida antes de cambiar de escenario.');
@@ -221,14 +229,15 @@ export default class ImmersiveStudioMenu {
   }
   keyboard(value) {
     if (!this.keyboardField) return;
-    const key = this.keyboardField, maximum = key === 'message' ? 400 : key === 'password' ? 256 : key === 'code' ? 80 : 40;
+    const key = this.keyboardField, maximum = key === 'url' ? 2048 : key === 'message' ? 400 : key === 'password' ? 256 : key === 'code' ? 80 : 40;
     if (value === 'delete') this.fields[key] = this.fields[key].slice(0, -1);
     else if (value === 'clear') this.fields[key] = '';
     else if (value === 'shift') this.shift = !this.shift;
     else if (value === 'symbols') this.keyboardMode = this.keyboardMode === 'letters' ? 'symbols' : 'letters';
     else if (value === 'done') {
+      if(this.page==='workshopWeb'){return this.run(async()=>{const w=this.studio.workshop,target=w.items.find(item=>item.id===w.browserTargetId&&item.kind==='browser');if(target)await w.navigate(target.id,this.fields.url);else await w.create('browser',{url:this.fields.url});this.fields.url='';this.keyboardField='';this.navigate('workshopItems');});}
       if(this.page==='roomChat'){const message=this.fields.message;return this.run(async()=>{await this.studio.roomMedia.send(message);this.fields.message='';this.dirty=true;});}
-      if(this.page==='rooms'){const code=this.fields.code.trim();this.keyboardField='';return this.run(async()=>{await this.studio.joinRoom(code,'participant');this.fields.code='';this.navigate('rooms');});}
+      if(this.page==='rooms'){const code=this.fields.code.trim();this.keyboardField='';return this.run(async()=>{this.studio.prepareRoomEntry(()=>this.studio.joinRoom(code,'participant'));this.fields.code='';});}
       if (key === 'username') this.keyboardField = 'password';
       else if (key === 'password' && this.page === 'register') this.keyboardField = 'code';
       else { this.keyboardField = ''; this.dirty = true; return this.authenticate(this.page === 'register'); }
@@ -241,10 +250,10 @@ export default class ImmersiveStudioMenu {
   button(key, label, x, y, width, height, action, options = {}) {
     const d = this.drawing, active = Array.from(this.hovers.values()).includes(key), pressed = Array.from(this.presses.values()).includes(key) || this.pressedKey === key && this.lastTime < this.pressedUntil;
     const disabled = options.disabled || this.busy && !['close', 'home', 'exit-vr'].includes(key), accent = options.accent;
-    d.fillStyle = disabled ? '#253640' : pressed ? '#437686' : active ? C.active : options.danger ? '#603841' : accent ? C.accent : C.card; d.fillRect(x, y + (pressed ? 3 : 0), width, height);
-    if (d.strokeRect) { d.lineWidth = active || options.selected ? 3 : 1; d.strokeStyle = active || options.selected ? C.accent : '#527084'; d.strokeRect(x, y + (pressed ? 3 : 0), width, height); }
-    d.textAlign = 'center'; d.fillStyle = disabled ? '#8198a6' : accent && !active && !pressed ? C.dark : C.text; d.font = (options.bold ? 'bold ' : '') + (options.size || 28) + 'px Arial'; d.fillText(short(label, Math.max(5, Math.floor(width / ((options.size || 28) * .56)))), x + width / 2, y + height / 2 + 10 + (pressed ? 3 : 0));
-    this.regions.push({key, x, y, width, height, action, disabled});
+    const fill=disabled?C.disabled:options.danger?(pressed?'#8b4b59':active?'#804453':C.danger):accent?(pressed?'#82d8ba':active?'#c1f6e6':C.accent):pressed?'#43576d':active?C.active:C.card;
+    spatial.round(d,x,y+(pressed?3:0),width,height,Math.min(22,height/2),fill,active||options.selected?C.accent:'rgba(211,231,255,.2)',active||options.selected?3:1);
+    d.textAlign = 'center'; d.fillStyle = disabled ? C.dim : accent ? C.dark : C.text; d.font = (options.bold ? 'bold ' : '') + (options.size || 28) + 'px Arial'; d.fillText(short(label, Math.max(5, Math.floor(width / ((options.size || 28) * .56)))), x + width / 2, y + height / 2 + 10 + (pressed ? 3 : 0));
+    this.regions.push({key, label, x, y, width, height, action, disabled});
   }
   field(key, label, y) {
     this.text(label, 46, y - 10, 25, C.dim); const value = key === 'password' ? '•'.repeat(Math.min(this.fields.password.length, 30)) : this.fields[key];
@@ -256,7 +265,7 @@ export default class ImmersiveStudioMenu {
       keys.forEach((value, at) => this.button('key:' + index + ':' + at, this.shift ? value.toUpperCase() : value, x + at * (width + gap), y + index * 61, width, 52, () => this.keyboard(value), {size: 29}));
     });
     const next = this.keyboardField === 'username' || this.keyboardField === 'password' && this.page === 'register';
-    [['shift', 'Mayús'], ['symbols', this.keyboardMode === 'letters' ? 'Símbolos' : 'Letras'], ['delete', 'Borrar'], ['clear', 'Vaciar'], ['done', this.page==='roomChat'?'Enviar':next ? 'Siguiente' : this.page === 'register' ? 'Crear cuenta' : 'Entrar']].forEach(([key, label], index) => this.button('key:' + key, label, 46 + index * 187, y + 250, 176, 54, () => this.keyboard(key), {size: 24, accent: key === 'done'}));
+    [['shift', 'Mayús'], ['symbols', this.keyboardMode === 'letters' ? 'Símbolos' : 'Letras'], ['delete', 'Borrar'], ['clear', 'Vaciar'], ['done', this.page==='workshopWeb'?'Añadir':this.page==='roomChat'?'Enviar':next ? 'Siguiente' : this.page === 'register' ? 'Crear cuenta' : 'Entrar']].forEach(([key, label], index) => this.button('key:' + key, label, 46 + index * 187, y + 250, 176, 54, () => this.keyboard(key), {size: 24, accent: key === 'done'}));
   }
   paintList() {
     const pages = Math.max(1, Math.ceil(this.items.length / PAGE_SIZE)); this.listPage = Math.min(this.listPage, pages - 1);
@@ -276,6 +285,7 @@ export default class ImmersiveStudioMenu {
   paintHome() {
     const user = this.client.user; this.text(user ? 'Hola, ' + short(user.displayName, 35) : 'Explora como invitado o inicia sesión.', 46, 180, 32, C.dim);
     const actions = [['scenes', 'Escenarios', () => this.navigate('scenes')]];
+    if(this.studio.workshop)actions.push(['workshop','Taller · pizarra, metro y construcción',()=>this.navigate('workshop')]);
     if(user)actions.push(['rooms','Sala grupal · voz y participantes',()=>this.navigate('rooms')]);
     if(this.editor.practiceController)actions.push(['practice','Misión activa y guía',()=>this.navigate('practice')]);
     if (user) actions.push(['projects', 'Mis proyectos', () => this.navigate('projects')], ['classroom', 'Mis prácticas', () => this.navigate('classroom')], ['progress', 'Mi progreso', () => this.navigate('progress')]);
@@ -283,8 +293,8 @@ export default class ImmersiveStudioMenu {
     actions.push(['settings', 'Sonido y controles', () => this.navigate('settings')], ['controls', 'Controles del visor', () => this.navigate('controls')]);
     if (user && user.permissions.manageUsers) actions.push(['users', 'Usuarios · resumen', () => this.navigate('users')]);
     if (user) actions.push(['logout', 'Cerrar sesión', () => this.run(async () => { await this.studio.logout(); if (this.active && this.opened) { this.navigate('home'); this.notice = 'Sesión cerrada.'; } })]);
-    const spacing=Math.min(74,650/actions.length);
-    actions.forEach(([key, label, action], index) => this.button(key, label, 46, 225 + index * spacing, 932, 58, action, {accent: key === 'account'}));
+    const titles={scenes:'Escenarios',workshop:'Taller',rooms:'Sala grupal',practice:'Misión activa',projects:'Mis proyectos',classroom:'Mis prácticas',progress:'Mi progreso',settings:'Ajustes',controls:'Controles RV',users:'Administración',logout:'Cerrar sesión',account:'Iniciar sesión'},details={scenes:'Explora y aprende',workshop:'Pizarra, metro y módulos',rooms:'Voz y presentación',practice:'Continúa tu recorrido',projects:'Contenido de tu cuenta',classroom:'Actividades y evaluación',progress:'Resultados y avances',settings:'Sonido y preferencias',controls:'Mandos y manos',users:'Usuarios y recursos',logout:'Salir de tu cuenta',account:'Conecta tu espacio'};
+    actions.forEach(([key,label,action],index)=>{const x=46+index%2*478,y=225+Math.floor(index/2)*105;this.button(key,'',x,y,454,90,action,{accent:key==='account',danger:key==='logout'});this.regions[this.regions.length-1].label=titles[key]||label;const ink=key==='account'?C.dark:C.text;spatial.round(this.drawing,x+14,y+18,54,54,18,'rgba(255,255,255,.065)');spatial.icon(this.drawing,key,x+41,y+45,29,ink);this.text(titles[key]||label,x+84,y+38,27,ink,'bold');this.text(details[key]||'',x+84,y+67,21,key==='account'?C.dark:C.dim);});
     this.text(this.ctx.drivingVehicle?'Y (izquierdo): menú · manos: Menú RV.':'X (izquierdo) / A (derecho): menú · manos: Menú RV.', 46, 902, 25, C.dim);
   }
   paintAccount() {
@@ -307,26 +317,54 @@ export default class ImmersiveStudioMenu {
     this.button('account-mode', register ? 'Ya tengo cuenta' : 'Crear cuenta', 620, y, 358, 64, () => { this.clearCredentials(); this.navigate(register ? 'account' : 'register'); }, {size: 26});
   }
   paintRooms(){
+    if(this.studio.needsAvatarSetup&&this.studio.needsAvatarSetup()){this.text('Elige tu apariencia antes de entrar a la sala.',46,230,29,C.dim);this.button('avatar-setup','Configurar mi avatar',46,320,932,70,()=>this.navigate('avatar'),{accent:true});return;}
     if(!this.client.user){this.text('Inicia sesión con tu cuenta de esta instalación.',46,230,29,C.dim);this.button('room-login','Iniciar sesión',46,320,932,70,()=>this.navigate('account'),{accent:true});return;}
     const room=this.studio.room,media=this.studio.roomMedia;
     if(!room){
       this.text('Hasta 10 personas · sala propia de la universidad',46,185,27,C.dim);
-      this.button('room-create','Crear sala con este escenario',46,225,932,68,()=>this.run(async()=>{await this.studio.createSharedRoom();this.navigate('rooms');}),{accent:true});
+      this.button('room-create','Crear sala con este escenario',46,225,932,68,()=>this.run(async()=>{this.studio.prepareRoomEntry(()=>this.studio.createSharedRoom());}),{accent:true});
       this.field('code','Código de invitación',345);
-      if(this.keyboardField==='code')this.paintKeyboard(445);else{this.text('Escribe el código con el teclado del panel.',46,455,27,C.dim);this.button('room-join','Unirse a la sala',46,535,932,70,()=>this.run(async()=>{await this.studio.joinRoom(this.fields.code.trim(),'participant');this.fields.code='';this.navigate('rooms');}),{accent:true});}return;
+      if(this.keyboardField==='code')this.paintKeyboard(445);else{this.text('Escribe el código con el teclado del panel.',46,455,27,C.dim);this.button('room-join','Unirse a la sala',46,535,932,70,()=>this.run(async()=>{const code=this.fields.code.trim();this.studio.prepareRoomEntry(()=>this.studio.joinRoom(code,'participant'));this.fields.code='';}),{accent:true});this.button('room-recent','Mis sesiones recientes',46,650,932,68,()=>this.navigate('roomRecent'));}return;
     }
     this.text(short(room.name,54),46,185,31);this.text('Código: '+room.code,46,236,30,C.accent);
     const state=media&&media.status,connected=state==='connected';this.text(connected?'Tiempo real conectado':state==='unconfigured'?'Tiempo real pendiente de configurar':state==='connecting'?'Conectando…':'Tiempo real desconectado',46,284,25,C.dim);
     const voice=media.voiceState(),mine=this.client.user.id;
     this.button('room-microphone',media.microphoneLabel(),46,320,445,68,()=>this.run(()=>media.microphone()),{disabled:!connected,accent:connected&&!media.muted,size:25});
-    this.button('room-hand',voice.speakerId===mine?'Devolver palabra':voice.requests.includes(mine)?'Cancelar solicitud':'Pedir la palabra',514,320,464,68,()=>this.run(()=>media.hand()),{disabled:!connected,size:25});
-    this.button('room-listen',media.deafened?'Escuchar sala':'Silenciar escucha',46,405,445,60,()=>this.run(()=>media.listen()),{disabled:!connected,size:25});
-    if(room.role==='host')this.button('room-mute-all','Silenciar a todos',514,405,464,60,()=>this.run(()=>media.voiceAction('mute-all')),{disabled:!connected,size:25});
-    this.text(room.role==='host'?'Toca un nombre para conceder o retirar la palabra.':'Espera tu turno y después activa el micrófono.',46,497,24,C.dim);
-    room.participants.filter(p=>p.online).slice(0,10).forEach((p,i)=>this.button('room-person-'+p.id,(voice.requests.includes(p.id)?'✋ ':'')+short(p.displayName,23),46+(i%2)*468,520+Math.floor(i/2)*54,445,46,()=>this.run(()=>media.voiceAction(voice.speakerId===p.id?'mute-all':'grant',p.id)),{disabled:room.role!=='host'||!connected,accent:voice.speakerId===p.id,size:23}));
-    if(!connected&&state!=='unconfigured')this.button('room-reconnect','Reconectar',46,792,932,54,()=>this.run(()=>media.connect(room)),{size:26});
+    this.button('room-hand',voice.requests.includes(mine)?'Bajar la mano':'Levantar la mano',514,320,464,68,()=>this.run(()=>media.hand()),{disabled:!connected,size:25});
+    this.button('room-listen',media.listenLabel?media.listenLabel():media.deafened?'Escuchar sala':'Silenciar escucha',46,405,445,60,()=>this.run(()=>media.listen()),{disabled:!connected,size:25});
+    if(room.hostId===mine)this.button('room-mute-all','Silenciar a los demás',514,405,464,60,()=>this.run(()=>media.voiceAction('mute-all')),{disabled:!connected,size:25});
+    this.text(room.hostId===mine?'Toca un participante para silenciar su micrófono.':'Puedes encender y apagar tu micrófono cuando quieras.',46,497,24,C.dim);
+    room.participants.filter(p=>p.online).slice(0,10).forEach((p,i)=>this.button('room-person-'+p.id,(voice.requests.includes(p.id)?'✋ ':'')+short(p.displayName,23)+(media.isMuted(p.id)?' · apagado':' · encendido'),46+(i%2)*468,520+Math.floor(i/2)*54,445,46,()=>this.run(()=>media.voiceAction('mute',p.id)),{disabled:room.hostId!==mine||p.id===mine||!connected||media.isMuted(p.id),accent:!media.isMuted(p.id),size:23}));
+    if(connected&&media.screen)this.button('room-presentation','Presentación',46,792,445,54,()=>this.navigate('roomScreen'),{size:26});
+    if(!connected&&state!=='unconfigured')this.button('room-reconnect','Reconectar',46,792,445,54,()=>this.run(()=>media.connect(room)),{size:26});
+    this.button('room-manage',room.role==='host'?'Administrar sesión':'Detalles de sesión',514,792,464,54,()=>this.navigate('roomManage'),{size:26});
     this.button('room-chat','Chat de la sala',46,855,445,64,()=>this.navigate('roomChat'),{size:25});
-    this.button('room-leave','Salir de la sala',514,855,464,64,()=>this.run(async()=>{await this.studio.leaveRoom();this.navigate('home');}),{danger:true,size:25});
+    this.button('room-leave','Salir de la sala',514,855,464,64,()=>this.run(async()=>{await this.studio.exitRoom();this.navigate('rooms');}),{danger:true,size:25});
+  }
+  paintRoomManage(){
+    const room=this.studio.room;if(!room){this.page='rooms';this.paintRooms();return;}const host=room.hostId===this.client.user.id;
+    this.text(short(room.name,52),46,190,31);this.text('Código: '+room.code+' · '+(host?'Creador':room.role==='observer'?'Observador':'Participante'),46,245,28,C.accent);
+    this.button('room-avatar','Personalizar mi avatar',46,300,932,64,()=>this.navigate('avatar'));
+    if(host){
+      if(this.roomManagementConfirmation){const reset=this.roomManagementConfirmation==='reset';this.text(reset?'Se reiniciará la simulación para todos.':'Todos saldrán y el código dejará de funcionar.',46,420,28,C.error);
+        this.button('room-confirm-cancel','Cancelar',46,500,445,68,()=>{this.roomManagementConfirmation=null;this.dirty=true;});this.button('room-confirm',reset?'Reiniciar':'Finalizar para todos',514,500,464,68,()=>this.run(async()=>{if(reset)await this.studio.connection.action({type:'simulation',action:'reset'});else{await this.client.closeRoom(room.id);await this.studio.leaveRoom(false);this.navigate('rooms');}this.roomManagementConfirmation=null;}),{danger:true});
+      }else{
+        this.button('room-pause',this.editor.simulationPaused?'Reanudar simulación':'Pausar simulación',46,400,932,64,()=>this.run(()=>this.studio.connection.action({type:'simulation',action:this.editor.simulationPaused?'resume':'pause'})));
+        this.button('room-save','Guardar estado',46,484,932,64,()=>this.run(async()=>{await this.studio.publishRoom();this.notice='Estado guardado.';}));
+        this.button('room-reset','Reiniciar simulación',46,568,932,64,()=>{this.roomManagementConfirmation='reset';this.dirty=true;},{danger:true});
+        this.button('room-finish','Finalizar para todos',46,652,932,64,()=>{this.roomManagementConfirmation='close';this.dirty=true;},{danger:true});
+      }
+    }else this.text('El creador controla el reloj y administra la sesión.',46,420,28,C.dim);
+    this.button('room-manage-back','Volver a la sala',46,830,932,64,()=>this.navigate('rooms'));
+  }
+  paintRoomScreen(){
+    const room=this.studio.room,media=this.studio.roomMedia;if(!room||!media.screen){this.navigate('rooms');return;}const state=media.screen.state(),mine=this.client.user.id,creator=room.hostId===mine,person=room.participants.find(p=>p.id===state.presenterId);
+    this.text(state.presenterId?'Presenta: '+short(person&&person.displayName||'Participante',40):'No hay una pantalla compartida.',46,210,29,C.dim);
+    this.text('La presentación se ve en el monitor del escenario.',46,270,26,C.dim);this.text('Para compartir una pestaña o ventana, utiliza un PC.',46,310,25,C.dim);
+    this.button('screen-world','Ver monitor en el escenario',46,375,932,66,()=>this.close(),{accent:true,size:25});
+    if(creator||state.presenterId===mine)this.button('screen-place','Colocar monitor frente a mí',46,465,932,66,()=>this.run(async()=>{await media.screen.place();this.close();}),{size:25});
+    if(state.presenterId&&(creator||state.presenterId===mine))this.button('screen-stop','Detener presentación',46,555,932,66,()=>this.run(()=>media.screen.stopPresentation()),{danger:true,size:25});
+    this.button('screen-back','Volver a la sala',46,855,932,64,()=>this.navigate('rooms'),{size:25});
   }
   paintRoomChat(){
     const media=this.studio.roomMedia;if(!this.studio.room){this.page='rooms';this.paintRooms();return;}
@@ -334,6 +372,19 @@ export default class ImmersiveStudioMenu {
     this.field('message','Mensaje para la sala',385);if(this.keyboardField==='message')this.paintKeyboard(475);
     else this.button('chat-keyboard','Escribir mensaje',46,500,932,64,()=>{this.keyboardField='message';this.dirty=true;});
     this.button('chat-back','Volver a la sala',46,855,932,64,()=>this.navigate('rooms'),{size:25});
+  }
+  paintAvatar(){
+    const user=this.client.user;if(!user){this.page='account';this.paintAccount();return;}
+    if(!this.avatarDraft||this.avatarDraft.userId!==user.id)this.avatarDraft={userId:user.id,base:user.avatar.configured?user.avatar.base:'',appearance:JSON.parse(JSON.stringify(user.avatar.appearance||{version:1}))};
+    const draft=this.avatarDraft,appearance=draft.appearance,tab=this.avatarTab||0;
+    this.text(['Elige tu apariencia · avatar 3D recomendado para RV','Piel, cabello y ojos','Ropa y accesorios','Forma del rostro'][tab],46,200,27,C.dim);
+    const cycle=(key,title,rows,y)=>{const face=key.startsWith('face.'),field=face?key.slice(5):key,current=face?(appearance.face||{})[field]||0:appearance[field]||(key==='eyewear'||key==='headwear'?'none':'original'),index=Math.max(0,rows.findIndex(r=>r[0]===current));this.button('avatar-edit-'+key,title+': '+rows[index][1],46,y,932,52,()=>{const next=rows[(index+1)%rows.length][0];if(face)appearance.face={...appearance.face,[field]:next};else appearance[field]=next;this.dirty=true;},{size:24});};
+    if(tab===0){HUMAN_AVATARS.forEach((row,i)=>this.button('avatar-'+row.id,row.presentation+' · '+row.label,46,250+i*88,932,68,()=>{draft.base=row.id;this.dirty=true;},{accent:draft.base===row.id,size:25}));}
+    if(tab===1){cycle('skinTone','Piel',[['original','Original'],['#f0cdb5','Claro'],['#c4916c','Medio'],['#aa7755','Moreno'],['#805439','Oscuro cálido'],['#543b2d','Oscuro profundo']],255);cycle('hairColor','Cabello',[['original','Original'],['#181514','Negro'],['#503522','Castaño'],['#c6a15d','Rubio'],['#9b492e','Cobrizo'],['#aaa8a0','Canoso']],335);cycle('hairStyle','Peinado',[['original','Original'],['compact','Compacto'],['volume','Con volumen']],415);cycle('eyeColor','Ojos',[['original','Original'],['#66452c','Marrón'],['#54775c','Verde'],['#507fa6','Azul'],['#929a9e','Gris']],495);}
+    if(tab===2){const colors=[['original','Original'],['#263c56','Azul marino'],['#457f96','Azul'],['#2f6556','Verde'],['#b84c34','Terracota'],['#623f6b','Violeta'],['#3c3c40','Gris']];cycle('topColor','Prenda superior',colors,255);cycle('bottomColor','Pantalón',colors,325);cycle('outfitStyle','Acabado',[['original','Original'],['workwear','Bandas de trabajo'],['striped','Rayas']],395);cycle('eyewear','Gafas',[['none','Sin gafas'],['glasses','Montura oscura']],465);cycle('headwear','Casco',[['none','Sin casco'],['helmet','Industrial']],535);}
+    if(tab===3)[['width','Ancho'],['jaw','Mandíbula'],['nose','Nariz'],['height','Altura'],['cheeks','Pómulos'],['chin','Mentón'],['ears','Orejas']].forEach(([key,title],i)=>cycle('face.'+key,title,[[0,'Original'],[.5,'+50%'],[1,'+100%'],[-1,'−100%'],[-.5,'−50%']],240+i*58));
+    this.button('avatar-prev','← '+(tab+1)+' / 4',46,680,445,54,()=>{this.avatarTab=(tab+3)%4;this.dirty=true;},{size:25});this.button('avatar-next','Siguiente →',514,680,464,54,()=>{this.avatarTab=(tab+1)%4;this.dirty=true;},{size:25});
+    this.button('avatar-save',this.studio.avatarSession?'Guardar y entrar con avatar':'Guardar y continuar',46,755,932,70,()=>this.run(async()=>{await this.client.updateProfile({avatar:{...user.avatar,base:draft.base,appearance,representation:'avatar',configured:true}});await this.studio.avatarSaved();this.navigate('rooms');}),{disabled:!draft.base,accent:true});
   }
   paintSettings() {
     const audio = this.editor.industrialAudio, volume = audio ? audio.volume : .7;
@@ -403,13 +454,13 @@ export default class ImmersiveStudioMenu {
   }
   paint() {
     if (!this.drawing || !this.opened) return; this.regions = [];
-    const d = this.drawing; d.fillStyle = C.bg; d.fillRect(0, 0, WIDTH, HEIGHT); d.fillStyle = '#1a3443'; d.fillRect(0, 0, WIDTH, 126);
-    const names = {home: 'SMART-TWIN Simulator',rooms:'Sala grupal',roomChat:'Chat de la sala', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
-    this.text(names[this.page] || 'SMART-TWIN Simulator', 46, 70, this.page === 'home' ? 32 : 35, C.text, 'bold'); this.text(this.busy ? 'Procesando…' : 'Apunta y pulsa · con manos: toca o haz pinza', 46, 110, 22, C.dim);
-    this.button('exit-vr', this.exiting ? 'Saliendo…' : 'Salir de RV', 500, 28, 184, 64, () => this.exitVR(), {size: 23, danger: true, disabled: this.exiting});
-    this.button('close', '×', 886, 24, 92, 72, () => this.close(), {size: 42});
-    if (this.page !== 'home') this.button('home', '← Menú', 704, 28, 158, 64, () => this.navigate('home'), {size: 25});
-    if (this.page === 'home') this.paintHome(); else if(this.page==='roomChat')this.paintRoomChat();else if(this.page==='rooms')this.paintRooms();else if (this.page === 'account' || this.page === 'register') this.paintAccount(); else if (this.page === 'settings') this.paintSettings(); else if (this.page === 'modules') this.paintModules(); else if (this.page === 'controls') this.paintControls(); else if(this.practicePages.paint()){} else this.paintList();
+    const d = this.drawing; spatial.panel(d,WIDTH,HEIGHT);
+    const names = {workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',workshopWeb:'Navegador de la sala',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
+    this.text(short(names[this.page] || 'SMART-TWIN Simulator',27),46,67,this.page==='home'?31:32,C.text,'bold');this.text(this.busy?'Procesando…':'SMART-TWIN · Tu espacio inmersivo',46,106,22,C.dim);
+    this.button('exit-vr',this.exiting?'Saliendo…':'Salir de RV',600,34,168,64,()=>this.exitVR(),{size:23,danger:true,disabled:this.exiting});
+    this.button('close','×',904,30,74,72,()=>this.close(),{size:38});
+    if(this.page!=='home')this.button('home','Inicio',780,34,112,64,()=>this.navigate('home'),{size:23});
+    if (this.page === 'home') this.paintHome(); else if(this.page==='roomManage')this.paintRoomManage();else if(this.page==='roomChat')this.paintRoomChat();else if(this.page==='roomScreen')this.paintRoomScreen();else if(this.page==='avatar')this.paintAvatar();else if(this.page==='rooms')this.paintRooms();else if (this.page === 'account' || this.page === 'register') this.paintAccount(); else if (this.page === 'settings') this.paintSettings(); else if (this.page === 'modules') this.paintModules(); else if (this.page === 'controls') this.paintControls(); else if(this.workshopPages.paint()){}else if(this.practicePages.paint()){} else this.paintList();
     if (this.error || this.notice) { d.fillStyle = '#10212d'; d.fillRect(32, 918, WIDTH - 64, 38); this.text(short(this.error || this.notice, 90), 46, 945, 23, this.error ? C.error : C.accent); }
     this.texture.needsUpdate = true; this.dirty = false;
   }

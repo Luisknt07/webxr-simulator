@@ -436,6 +436,12 @@ export default class CollisionWorld {
     this.snapshotStale = false;
   }
 
+  collisionEntries(box, options = {}) {
+    this._ensureFresh();
+    return this._candidates(box).filter(entry => !(options.ignore || []).some(object => within(entry.object, object)) &&
+      !(options.extraBoxes && entry.object.userData.editorCollisionBody));
+  }
+
   triangles(box, options, callback) {
     const ignored = options.ignore || [];
     const triangle = new THREE.Triangle();

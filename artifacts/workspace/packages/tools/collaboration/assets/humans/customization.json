@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "generator": "tooling/modeling/build-avatar-customization-masks.cjs",
+  "channels": {
+    "head": [
+      "skin",
+      "hair",
+      "eyes"
+    ],
+    "body": [
+      "skin",
+      "unused",
+      "garment"
+    ]
+  },
+  "source": [
+    {
+      "file": "human-f07.glb",
+      "sha256": "d0fb70c98f9b554a563739623c12ba7090cd1ab23e16b558123c5c79c19ec456"
+    },
+    {
+      "file": "human-m04.glb",
+      "sha256": "909014434097eaf3e3c04a635a67d4672a3104e65c17402f64bdd8df7d5b58a8"
+    },
+    {
+      "file": "human-f04.glb",
+      "sha256": "b409074e965dca58142e553a84d4a0d73a4fa07212fdea7c9a38f94f428eb416"
+    },
+    {
+      "file": "human-m06.glb",
+      "sha256": "f5d5f98dadf7da052d8abd44361432196d8a692cb4110af59c2b2f1bc8153dd8"
+    }
+  ],
+  "files": [
+    {
+      "file": "human-f07-head-mask.png",
+      "bytes": 39483,
+      "sha256": "45f5bac758e9bd1ad2cf6c3f460d9e851ee3b85613c1478de1df2b6781d635c8",
+      "size": 512
+    },
+    {
+      "file": "human-f07-body-mask.png",
+      "bytes": 3134,
+      "sha256": "1bda7307d87aaa6cb473452c79266e14c31f9ffa69267027532396931cda4283",
+      "size": 256
+    },
+    {
+      "file": "human-m04-head-mask.png",
+      "bytes": 28060,
+      "sha256": "ae6a62d64f9d4b90811bd7aaa733272bb9f4d9ea86e2486ef8124d7b61ad2a97",
+      "size": 512
+    },
+    {
+      "file": "human-m04-body-mask.png",
+      "bytes": 2843,
+      "sha256": "4d732bababa8226026a9e311cf5e3581f4eaf232d1fedee350d7f15282826c8b",
+      "size": 256
+    },
+    {
+      "file": "human-f04-head-mask.png",
+      "bytes": 30910,
+      "sha256": "78736fb748a416461a087b206660c228058f2ebbd01eaf38972b3839ee0922bc",
+      "size": 512
+    },
+    {
+      "file": "human-f04-body-mask.png",
+      "bytes": 3240,
+      "sha256": "f7534adc6cf00d9839f4e61d2953f0445ac5eb2f0aea420fe4a8fea290f264c4",
+      "size": 256
+    },
+    {
+      "file": "human-m06-head-mask.png",
+      "bytes": 28319,
+      "sha256": "752e3afdd9aab4b2c063960699e7cfbce33912ea68baaa6afccb12369907af9a",
+      "size": 512
+    },
+    {
+      "file": "human-m06-body-mask.png",
+      "bytes": 3199,
+      "sha256": "abbd3d8993222c82c2e4c41d652e91086123e3fe1d0528f22ac615cf8c1771a4",
+      "size": 256
+    }
+  ]
+}

@@ -73,6 +73,31 @@ npm.cmd run admin:init -- bootstrap --username administrador
 npm.cmd run dev
 ```
 
+El arranque local también inicia LiveKit Server desde `data/vendor/livekit-1.13.11`
+para los avatares, chat y micrófono de las salas. Sus claves se conservan en
+`data/local-native-rooms/`, fuera de Git. Para servir lo ya compilado, utiliza
+`npm.cmd run serve:local`. Ambos procesos se detienen al cerrar el servidor.
+
+Para conectar móviles, PC y visores de la misma red utiliza `npm.cmd run serve:lan`.
+Inicia HTTPS/WSS, anuncia una dirección ICE de la red privada y muestra la URL
+compartida. Cada dispositivo debe confiar manualmente en el certificado público
+local. Consulta [dispositivos y replicación](docs/metaverse-devices-and-replication.md)
+para puertos, preparación de sesión, cámara opcional y límites de validación.
+Si ya has configurado `SMARTTWIN_ROOM_URL`, se utiliza ese servicio de salas.
+
+Desde un PC conectado a una sala, **Compartir pantalla** abre el selector de
+pestaña, ventana o escritorio. Los demás ven la presentación en un monitor
+dentro del escenario y pueden ampliarla desde **Sala grupal**. Hay un presentador
+a la vez; el creador puede detenerlo. Cámara y micrófono tienen controles propios.
+
+El [taller de RV y reloj de muñeca](docs/vr-workshop-and-wrist.md) incorpora
+pizarra, marcador 3D, medición de distancias y áreas, módulos con rejilla y
+reserva compartida, pantallas web y reproducción de video directo. Se abre
+desde **Mi espacio → Taller** o desde el reloj en el visor.
+La fábrica incluye una estación preparada con pizarra, marcadores, borrador y
+monitor. **Ir al espacio de trabajo** permite localizarla; el monitor reproduce
+el video guía, abre páginas interactivas en PC y muestra la presentación compartida.
+
 La CLI solicita la contraseña sin mostrarla. Conserva el directorio `data/` y haz copia de seguridad antes de una migración de datos. `dev` recompila y utiliza HTTP exclusivamente en loopback, por defecto `http://localhost:8081`. Abre `/login` y luego `/editor`. WebXR requiere un contexto seguro; para entrar desde Quest configura HTTPS con un certificado confiable para el visor.
 
 En el modo local explícito, el servidor detecta los nuevos manifiestos de `artifacts/` después de publicar una compilación y vuelve a verificar sus archivos sin reiniciar las cuentas ni las sesiones. Un archivo modificado sin su manifiesto válido sigue siendo rechazado. En producción se conserva la publicación cargada al arrancar; reinicia el servidor al desplegar otra versión.

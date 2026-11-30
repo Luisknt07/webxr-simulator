@@ -10,23 +10,27 @@ class RoomMedia {
  constructor(studio,options={}){
   this.studio=studio;this.now=options.now||Date.now;this.fetch=options.fetch||global.fetch;this.sessions=new Map();this.closed=false;this.pending=new Set();
   this.enabled=!!options.url;
+  if(options.inviteOrigin){const origin=new URL(options.inviteOrigin);if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw Error('La dirección de invitación requiere un origen HTTPS.');this.inviteOrigin=origin.origin;}
   if(this.enabled){
    const url=new URL(options.url),local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
    if(!(['wss:','ws:'].includes(url.protocol))||url.username||url.password||url.search||url.hash||url.pathname!=='/'||url.protocol==='ws:'&&!local)throw Error('El servidor de salas requiere WSS, o WS de desarrollo local.');
    if(typeof options.apiKey!=='string'||!/^[A-Za-z0-9_-]{8,120}$/.test(options.apiKey)||typeof options.apiSecret!=='string'||options.apiSecret.length<32)throw Error('Configura una clave y secreto privados de salas de al menos 32 caracteres.');
    this.url=url.origin;this.key=options.apiKey;this.secret=options.apiSecret;this.serverURL=(options.serverURL||this.url.replace(/^ws/,'http')).replace(/\/$/,'');
+   if(options.loopbackURL){const localURL=new URL(options.loopbackURL);if(localURL.protocol!=='ws:'||!['127.0.0.1','localhost','[::1]'].includes(localURL.hostname)||localURL.pathname!=='/'||localURL.search||localURL.hash||localURL.username||localURL.password)throw Error('La dirección alternativa requiere WebSocket de loopback.');this.loopbackURL=localURL.origin;}
    const backend=new URL(this.serverURL);if(!['https:','http:'].includes(backend.protocol)||backend.username||backend.password||backend.pathname!=='/'||backend.search||backend.hash)throw Error('Dirección interna de salas inválida.');
    this.timer=setInterval(()=>this.audit(),options.auditIntervalMs||5000);this.timer.unref?.();
   }
   this.voice=new RoomVoice(this);
  }
- capabilities(){return{enabled:this.enabled,provider:'self-hosted-webrtc',externalAccount:false,maxParticipants:this.studio.roomLimit||10};}
+ capabilities(){return{enabled:this.enabled,provider:'self-hosted-webrtc',camera:true,screenShare:true,inviteOrigin:this.inviteOrigin,externalAccount:false,maxParticipants:this.studio.roomLimit||10};}
  issue(req,user,room){
   if(!this.enabled)throw new ApiError(503,'El servidor de tiempo real aún no está configurado en esta instalación.','room_media_unconfigured');
   const now=Math.floor(this.now()/1000),roomName='smarttwin-'+room.id,exp=now+120;
-  const token=sign(this.secret,this.key,{sub:user.id,name:user.display_name,nbf:now-5,exp,video:{room:roomName,roomJoin:true,canSubscribe:true,canPublish:false,canPublishSources:['microphone'],canPublishData:true,canUpdateOwnMetadata:false}});
+  this.voice.clear(room.id,user.id);
+  const token=sign(this.secret,this.key,{sub:user.id,name:user.display_name,nbf:now-5,exp,video:{room:roomName,roomJoin:true,canSubscribe:true,canPublish:false,canPublishSources:['microphone','camera'],canPublishData:true,canUpdateOwnMetadata:false}});
   this.sessions.set(room.id+':'+user.id,{req:{headers:{cookie:req.headers.cookie}},userId:user.id,roomId:room.id,roomName});
-  return{url:this.url,token,expiresAt:exp*1000,participantId:user.id,roomName,maxParticipants:this.studio.roomLimit||10};
+  const remote=req.socket&&req.socket.remoteAddress,loopback=!req.studioSecure&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remote);
+  return{url:loopback&&this.loopbackURL||this.url,token,expiresAt:exp*1000,participantId:user.id,roomName,maxParticipants:this.studio.roomLimit||10};
  }
  revoke(roomId,userId){
   if(this.studio.db)this.voice.clear(roomId,userId);
@@ -58,15 +62,19 @@ class RoomMedia {
    try{if(entry&&entry.req){const user=this.studio.user(entry.req,false);if(user&&user.id===userId){this.studio._room(roomId,user,false);allowed=true;}}}catch(_){}
    if(!allowed)await this.revoke(roomId,userId);else await this.voice.enforce(roomId,userId);
   }
+  if(event.event==='track_unpublished'&&['SCREEN_SHARE',3].includes(event.track&&event.track.source)){
+   const name=event.room&&event.room.name,userId=event.participant&&event.participant.identity;if(typeof name==='string'&&/^smarttwin-[a-f0-9-]{36}$/.test(name)&&typeof userId==='string')await this.voice.presentation.unpublished(name.slice(10),userId,event.track.sid);
+  }
  }
  async rpc(roomId,method,data,missingOK=false){
   const now=Math.floor(this.now()/1000),token=sign(this.secret,this.key,{nbf:now-5,exp:now+30,video:{room:'smarttwin-'+roomId,roomAdmin:true}});
   try{const response=await this.fetch(this.serverURL+'/twirp/livekit.RoomService/'+method,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({room:'smarttwin-'+roomId,...data}),signal:AbortSignal.timeout(5000)});
    if(missingOK&&response.status===404)return null;if(!response.ok)throw Error('media');return await response.json();
-  }catch(_){throw new ApiError(503,'No se pudo aplicar el turno de voz. Intenta de nuevo.','room_voice_unavailable');}
+  }catch(_){throw new ApiError(503,'No se pudo actualizar el micrófono de la sala. Intenta de nuevo.','room_voice_unavailable');}
  }
  audit(){
   if(this.closed)return;
+  this.voice.presentation.audit();
   for(const entry of this.sessions.values())try{if(!entry.req)throw Error('revoked');const user=this.studio.user(entry.req,false);if(!user||user.id!==entry.userId)throw Error('revoked');const {member}=this.studio._room(entry.roomId,user,false);if(member.seen_at<=this.now()-45000)throw Error('offline');}catch(_){this.revoke(entry.roomId,entry.userId);}
  }
  close(){this.closed=true;clearInterval(this.timer);this.sessions.clear();}

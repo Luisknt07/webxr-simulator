@@ -58,15 +58,15 @@ export default class AdaptiveGraphics {
     this.applyFoveation(); this.notify(); return this.getStats();
   }
   updateCameraDepth(xr, camera) {
-    const target = xr && this.hints.standaloneXR ? camera || this.depthCamera : null;
+    const target = xr ? camera || this.depthCamera : null;
     if (this.depthCamera && this.depthCamera !== target) {
       if (this.depthCamera.near === .02) {this.depthCamera.near = this.originalNear; this.depthCamera.updateProjectionMatrix();}
       this.depthCamera = null; this.originalNear = null;
     }
-    // A 5 mm near plane wastes depth precision on distant floor paint and
-    // thin machine surfaces. Keep the far plane and all authored geometry;
-    // use a 2 cm near plane only for the standalone headset presentation.
-    if (target && !this.depthCamera && Number.isFinite(target.near) && target.near > 0 && target.near < .02) {
+    // Both standalone and PC headsets need a close interaction plane. Restore
+    // the sharper desktop projection on exit; never shorten the far plane or
+    // change a custom camera that deliberately clips beyond the normal range.
+    if (target && !this.depthCamera && Number.isFinite(target.near) && target.near > 0 && target.near <= .08 && target.near !== .02) {
       this.depthCamera = target; this.originalNear = target.near; target.near = .02; target.updateProjectionMatrix();
     }
   }

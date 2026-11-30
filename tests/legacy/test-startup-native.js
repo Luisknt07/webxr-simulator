@@ -48,8 +48,9 @@ function commonModule(file) {
   file = require.resolve(__layout.map(path.resolve(file)));
   if (commonModules.has(file)) return commonModules.get(file).exports;
   const module = {exports: {}}; commonModules.set(file, module);
+  if(file.endsWith('.json')){module.exports=new vm.Script('JSON.parse('+JSON.stringify(fs.readFileSync(file,'utf8'))+')',{filename:file}).runInContext(context);return module.exports;}
   const factory = new vm.Script('(function(require,module,exports){' + fs.readFileSync(file, 'utf8') + '\n})', {filename: file}).runInContext(context);
-  factory(name => commonModule(__layout.map(path.resolve(path.dirname(file), name))), module, module.exports);
+  factory(name => name==='three'?THREE:name.startsWith('.')?commonModule(__layout.map(path.resolve(path.dirname(file), name))):require(name), module, module.exports);
   return module.exports;
 }
 function syntheticModule(key, value) {

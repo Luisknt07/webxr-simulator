@@ -148,6 +148,7 @@ function makePlan(root, application, compilation) {
     add('packages/scene-capture/scene-capture.css','packages/scene-capture/scene-capture.css');
     add('packages/navigation-ui/experience-header.css','packages/navigation-ui/experience-header.css');
     add('packages/assistant-ui/practice-guide-avatar.css','packages/assistant-ui/practice-guide-avatar.css');
+    add('packages/voice-assistant/assets/jarvis-guide-v1.png','packages/voice-assistant/assets/jarvis-guide-v1.png');
     for (const id of ['welcome','pickup','route','deposit','completed','safety']) {
       const file='packages/voice-assistant/assets/'+id+'.wav'; add(file,file);
     }
@@ -183,6 +184,10 @@ function makePlan(root, application, compilation) {
     add('catalogue.html', 'apps/workspace/catalogue.html');
     for(const name of ['dist/livekit-client.umd.js','LICENSE','provenance.json']){const file='packages/tools/collaboration/assets/livekit/'+name;add(file,file);}
     for(const name of ['human-f07.glb','human-m04.glb','human-f04.glb','human-m06.glb','LICENSE.md','provenance.json']){const file='packages/tools/collaboration/assets/humans/'+name;add(file,file);}
+    const avatarFolder='packages/tools/collaboration/assets/humans/',avatarMasks=JSON.parse(read(root,avatarFolder+'customization.json'));if(avatarMasks.version!==1||avatarMasks.files.length!==8)error('avatar_masks','Invalid avatar customization receipt.');
+    if(!Array.isArray(avatarMasks.source)||avatarMasks.source.length!==4)error('avatar_masks','Invalid avatar source receipt.');for(const item of avatarMasks.source)if(!/^human-(?:f07|m04|f04|m06)\.glb$/.test(item.file)||digest(read(root,avatarFolder+item.file))!==item.sha256)error('avatar_masks','Customization masks need the reviewed avatar meshes.');
+    add(avatarFolder+'customization.json',avatarFolder+'customization.json');
+    for(const item of avatarMasks.files){if(!/^human-(?:f07|m04|f04|m06)-(?:head|body)-mask\.png$/.test(item.file))error('avatar_masks','Invalid avatar mask path.');const file=avatarFolder+item.file,bytes=read(root,file);if(bytes.length!==item.bytes||digest(bytes)!==item.sha256)error('avatar_masks','Avatar mask differs from its receipt.');add(file,file);}
     documentationAssets(root).forEach(name => add(name, name));
     practiceAssets(root).forEach(name=>add(name,name));
     configurablePracticeAssets(root).forEach(name=>add(name,name));

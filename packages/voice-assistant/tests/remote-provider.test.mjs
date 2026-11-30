@@ -4,6 +4,20 @@ import {RemoteVoiceProvider,voiceRequestContext} from '../RemoteVoiceProvider.js
 const deferred=()=>{let resolve;return {promise:new Promise(done=>resolve=done),resolve:value=>resolve(value)};};
 async function fixture(t,handler){let identity='owner-a#1';const calls=[];const window={AbortController,setTimeout,clearTimeout,btoa:input=>Buffer.from(input,'binary').toString('base64'),fetch:async(url,options)=>{calls.push({url,options});if(url.endsWith('/status'))return Response.json({configured:true,authenticated:true,answer:true,speech:true,transcription:true,reason:'ready'});return handler?handler(url,options):Response.json({text:'Sigue el pasillo hasta S01.'});}};const provider=new RemoteVoiceProvider({window,backendAvailable:true,getIdentity:()=>identity});t.after(()=>provider.dispose());provider.state();await provider.refresh();return {provider,calls,setIdentity:value=>{identity=value;}};}
 test('a static viewer makes no capability or AI requests',async t=>{let calls=0;const provider=new RemoteVoiceProvider({backendAvailable:false,window:{fetch(){calls++;}}});t.after(()=>provider.dispose());assert.equal(provider.state().answer,false);await provider.refresh();assert.equal(calls,0);await assert.rejects(provider.answerQuestion({query:'Ayuda'}),/no está configurada/);});
+
+test('repeating recent speech reuses audio without provider requests and survives native input detachment',async t=>{
+ const {provider,calls}=await fixture(t,()=>new Response(Uint8Array.from([1,2,3,4])));
+ const first=await provider.synthesize({text:'Paso actual'});structuredClone(first.audio,{transfer:[first.audio]});
+ const repeated=await provider.synthesize({text:'Paso actual'});assert.deepEqual([...new Uint8Array(repeated.audio)],[1,2,3,4]);assert.equal(calls.filter(row=>row.url.endsWith('/speech')).length,1);
+ const cancelled=new AbortController();cancelled.abort();await assert.rejects(provider.synthesize({text:'Paso actual',signal:cancelled.signal}),/contexto/);assert.equal(calls.filter(row=>row.url.endsWith('/speech')).length,1);
+ provider.speechCache.get('Paso actual').until=0;await provider.synthesize({text:'Paso actual'});assert.equal(calls.filter(row=>row.url.endsWith('/speech')).length,2);
+});
+
+test('speech reuse is bounded and released immediately on account changes and disposal',async t=>{
+ const {provider,calls,setIdentity}=await fixture(t,()=>new Response(new Uint8Array(1024*1024)));
+ for(let index=0;index<6;index++)await provider.synthesize({text:'Frase '+index});assert.equal(provider.speechCache.size,4);assert.equal(provider.speechCacheBytes,4*1024*1024);
+ setIdentity('owner-b#2');provider.state();assert.equal(provider.speechCache.size,0);await provider.refresh();await provider.synthesize({text:'Frase 5'});assert.equal(calls.filter(row=>row.url.endsWith('/speech')).length,7);provider.dispose();assert.equal(provider.speechCacheBytes,0);
+});
 test('questions send only same-origin bounded data, with account identity and short per-session history',async t=>{
  const {provider,calls}=await fixture(t);const snapshot={sessionKey:'project-one',projectId:'private-id',document:{secret:'private-world'},guidance:{spokenText:'Acércate despacio'},vehicle:{position:{x:1,z:2}},mission:{delivery:{id:'floor',code:'S01'}}};
  await provider.answerQuestion({query:'¿Dónde voy?',snapshot});await provider.answerQuestion({query:'¿Y después?',snapshot});const requests=calls.filter(row=>row.url.endsWith('/ask'));assert.equal(requests.length,2);assert.equal(requests[0].url,'/api/assistant/ask');assert.equal(requests[0].options.credentials,'same-origin');assert.equal(requests[0].options.headers['X-Studio-User'],'owner-a');assert(!requests[0].options.body.includes('private-id'));assert(!requests[0].options.body.includes('private-world'));assert.equal(JSON.parse(requests[1].options.body).history.length,2);

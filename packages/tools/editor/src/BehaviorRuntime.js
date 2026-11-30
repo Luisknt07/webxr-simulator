@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import behaviorSchema from '../../../../modules/logistica-industrial/contracts/behaviors.js';
+import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 
 const {normalizeBehaviors, simulationTypes = []} = behaviorSchema;
 let nextRuntimeId = 0;
@@ -35,11 +36,7 @@ function drawContextCard(canvas, config) {
   // Keep wrapping and physical lettering in the same logical layout while
   // rasterizing glyphs at the backing store's actual reading resolution.
   if(context.setTransform)context.setTransform(canvas.width/480,0,0,canvas.height/300,0,0);
-  if (context.clearRect) context.clearRect(0, 0, 480, 300);
-  context.fillStyle = '#102631';
-  if (context.beginPath && context.quadraticCurveTo && context.moveTo && context.lineTo && context.closePath && context.fill) {
-    context.beginPath(); context.moveTo(16, 0); context.lineTo(464, 0); context.quadraticCurveTo(480, 0, 480, 16); context.lineTo(480, 284); context.quadraticCurveTo(480, 300, 464, 300); context.lineTo(16, 300); context.quadraticCurveTo(0, 300, 0, 284); context.lineTo(0, 16); context.quadraticCurveTo(0, 0, 16, 0); context.closePath(); context.fill();
-  } else context.fillRect(0, 0, 480, 300);
+  spatialPanel.paint(context,480,300,{radius:20});
   context.textAlign = 'left'; context.textBaseline = 'top'; context.fillStyle = '#7fe0d2'; context.font = 'bold 12px sans-serif'; context.fillText('INFORMACIÓN', 22, 17);
   context.fillStyle = config.color || '#ffffff'; context.font = 'bold 22px sans-serif';
   const title = wrappedLines(context, config.title, 436).slice(0, 2); title.forEach((line, index) => context.fillText(line, 22, 39 + index * 27));
@@ -349,19 +346,19 @@ export default class BehaviorRuntime {
     const add=(geometry,material,position)=>{const mesh=new THREE.Mesh(geometry,material);mesh.position.fromArray(position);mesh.userData.editorRuntimeHelper=true;mesh.userData.editorNonCollidable=true;mesh.raycast=()=>{};object.add(mesh);helpers.push(mesh);return mesh;};
     let texture;
     if(typeof document!=='undefined'&&document.createElement){
-      const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;const drawing=canvas.getContext('2d');
-      if(drawing){drawing.fillStyle='#163330';drawing.fillRect(0,0,512,128);drawing.fillStyle='#e6fff1';drawing.textAlign='center';drawing.font='bold 44px sans-serif';drawing.fillText(config.label,256,53,490);drawing.font='22px sans-serif';drawing.fillText('PULSA PARA ABRIR / CERRAR',256,100,490);texture=new THREE.CanvasTexture(canvas);texture.encoding=THREE.sRGBEncoding;}
+      const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256;const drawing=canvas.getContext('2d');
+      if(drawing){spatialPanel.paintSafetySign(drawing,1024,256,config.label);texture=new THREE.CanvasTexture(canvas);texture.encoding=THREE.sRGBEncoding;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.anisotropy=4;}
     }
     for(const side of [-1,1]){
       const handle=add(new THREE.BoxBufferGeometry(.045,.10,.7),new THREE.MeshStandardMaterial({color:0xbac7c8,metalness:.65,roughness:.35}),[.38,-.05,side*.9]);handle.name='Manilla de '+config.label;
       add(new THREE.BoxBufferGeometry(.6,.23,.05),new THREE.MeshStandardMaterial({color:0x4b7985,metalness:.3,roughness:.25}),[0,.08,side*.52]);
       if(texture){
-        const label=add(new THREE.PlaneBufferGeometry(.88,.14),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}),[0,.34,side*.54]);if(side<0)label.rotation.y=Math.PI;
-        // Fixed lintel lettering remains visible while the leaf is open.
-        const header=new THREE.Mesh(new THREE.PlaneBufferGeometry(Math.abs(object.scale.x),.38),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
-        header.position.copy(rest.position).add(new THREE.Vector3(0,Math.abs(object.scale.y)/2+.23,side*.16).applyQuaternion(rest.quaternion));
+        // One fixed spatial sign per side stays readable with the door open.
+        const header=new THREE.Mesh(spatialPanel.geometry(Math.abs(object.scale.x),.56,.015),spatialPanel.material(texture,{transparent:false,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}));
+        header.position.copy(rest.position).add(new THREE.Vector3(0,Math.abs(object.scale.y)/2+.43,side*.081).applyQuaternion(rest.quaternion));
         header.quaternion.copy(rest.quaternion);if(side<0)header.rotateY(Math.PI);
         header.name='Rótulo fijo de '+config.label;header.userData.editorRuntimeHelper=true;header.userData.editorNonCollidable=true;header.raycast=()=>{};
+        header.userData.industrialSpatialSign=true;
         if(object.parent)object.parent.add(header);helpers.push(header);
       }
     }

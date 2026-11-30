@@ -3,12 +3,14 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {SkeletonUtils} from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export const HUMAN_AVATARS=[
- {id:'human-f07',label:'Persona 1 · cabello recogido',presentation:'Femenina',skin:'#d7b19b'},
- {id:'human-m04',label:'Persona 2 · cabello rizado y barba',presentation:'Masculina',skin:'#a67e60'},
- {id:'human-f04',label:'Persona 3 · cabello corto',presentation:'Femenina',skin:'#ddbda4'},
- {id:'human-m06',label:'Persona 4 · cabello corto',presentation:'Masculina',skin:'#d2ae94'}
+ {id:'human-f07',label:'Persona 1 · cabello recogido',presentation:'Femenina',skin:'#d7b19b',eyeHeight:1.61259},
+ {id:'human-m04',label:'Persona 2 · cabello rizado y barba',presentation:'Masculina',skin:'#a67e60',eyeHeight:1.68674},
+ {id:'human-f04',label:'Persona 3 · cabello corto',presentation:'Femenina',skin:'#ddbda4',eyeHeight:1.61579},
+ {id:'human-m06',label:'Persona 4 · cabello corto',presentation:'Masculina',skin:'#d2ae94',eyeHeight:1.68685}
 ];
-export function humanChoice(config){return HUMAN_AVATARS.find(row=>row.id===config.base)||null;}
+// Existing identity/capsule profiles use the shipped human too. Explicit human
+// selections always win; no account needs to be recreated or edited first.
+export function humanChoice(config={}){return HUMAN_AVATARS.find(row=>row.id===config.base)||HUMAN_AVATARS[1];}
 const cache=new Map();
 function disposeModel(scene){const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set();scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of o.material?Array.isArray(o.material)?o.material:[o.material]:[]){materials.add(m);for(const k of Object.keys(m))if(m[k]&&m[k].isTexture)textures.add(m[k]);}});skeletons.forEach(s=>{if(s.boneTexture)s.boneTexture.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());}
 /** Bounded local resources, shared geometry/textures, independent bones.

@@ -55,3 +55,8 @@ feed(quest.controller,12,1/30,{xr:true,session:sharpSession});assert(sharpLayer.
 quest.controller.setXRClarity('balanced');assert(sharpLayer.fixedFoveation>=.65);assert.equal(quest.storage.get('hello-webxr.xr-clarity.v1'),'balanced');
 quest.controller.tick(1/60,{xr:false});assert.equal(sharpLayer.fixedFoveation,0);assert.equal(depthCamera.near,.005);assert.equal(depthCamera.updates,2);quest.controller.dispose();
 console.log('Quest clarity: balanced startup, explicit sharp preference, bounded foveation with frame-pressure recovery, actual layer antialias diagnostic and exact XR-layer restoration passed.');
+for(const navigator of [{userAgent:'Desktop Chrome',deviceMemory:8,hardwareConcurrency:8},{userAgent:'OculusBrowser Quest 3',deviceMemory:8,hardwareConcurrency:8}]){
+ const sample=setup({navigator}),camera={near:.05,far:10000,updateProjectionMatrix(){}};sample.controller.tick(1/60,{xr:false,camera});assert.equal(camera.near,.05);
+ sample.controller.tick(1/90,{xr:true,camera});assert.equal(camera.near,.02,'Tethered and standalone hands share the same close interaction plane.');assert.equal(camera.far,10000);
+ sample.controller.tick(1/60,{xr:false,camera});assert.equal(camera.near,.05,'Desktop depth precision returns after XR.');sample.controller.dispose();
+}

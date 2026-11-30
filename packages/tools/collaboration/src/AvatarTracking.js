@@ -11,7 +11,7 @@ export function validPose(value){
 }
 function validRow(row,size=7){return Array.isArray(row)&&row.length===size&&row.every(Number.isFinite)&&row.slice(0,3).every(n=>Math.abs(n)<10000)&&Math.abs(Math.hypot(...row.slice(3,7))-1)<.01;}
 export function validPresence(pose){
- if(!validPose(pose)||pose.mode!==undefined&&!['desktop','vr'].includes(pose.mode))return false;
+ if(!validPose(pose)||pose.mode!==undefined&&!['desktop','vr'].includes(pose.mode)||pose.locomotion!==undefined&&!['walk','fly','seated'].includes(pose.locomotion))return false;
  const near=(a,b,r)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<=r;
  for(const side of ['left','right']){const hand=pose[side];if(!hand)continue;if(!validPose(hand)||!near(hand.position,pose.position,3.5))return false;if(hand.joints!==undefined&&(!['tracked','controller'].includes(hand.source)||!Array.isArray(hand.joints)||hand.joints.length!==25||!hand.joints.every(row=>validRow(row)&&near(row,hand.position,.5))))return false;}
  if(pose.body!==undefined&&pose.body!==null){const body=pose.body;if(body.source!=='device-body'||!Array.isArray(body.joints)||body.joints.length!==BODY_JOINTS.length||!body.joints.every(row=>row===null||validRow(row,8)&&[0,1,2].includes(row[7])&&near(row,pose.position,3.5)))return false;}
@@ -41,7 +41,7 @@ export function capturePresence(ctx){
  // r112's ArrayCamera has an authoritative XR matrixWorld. Rebuilding it from
  // local position/quaternion can overwrite the current headset measurement.
  let result;if(xr&&xr.isPresenting){const row=rowFromMatrix(camera.matrixWorld);result={position:row.slice(0,3),quaternion:row.slice(3,7)};}else result=worldPose(camera);
- result.mode=ctx.vrMode?'vr':'desktop';result.seated=!!ctx.drivingVehicle;const session=xr&&xr.getSession&&xr.getSession();result.active=ctx.vrMode?!(session&&session.visibilityState&&session.visibilityState!=='visible'):!(typeof document!=='undefined'&&document.hidden);if(!result.active)return result;
+ result.mode=ctx.vrMode?'vr':'desktop';result.seated=!!ctx.drivingVehicle;result.locomotion=result.seated?'seated':ctx.desktopFlight?'fly':'walk';const session=xr&&xr.getSession&&xr.getSession();result.active=ctx.vrMode?!(session&&session.visibilityState&&session.visibilityState!=='visible'):!(typeof document!=='undefined'&&document.hidden);if(!result.active)return result;
  if(ctx.vrMode)for(const data of ctx.raycontrol&&ctx.raycontrol.controllers||[]){
   const side=data.inputSource&&data.inputSource.handedness;if(!['left','right'].includes(side))continue;
   const skin=data.grip&&data.grip.xrInputVisual&&data.grip.xrInputVisual.skin;

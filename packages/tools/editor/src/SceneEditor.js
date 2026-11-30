@@ -2121,6 +2121,12 @@ export default class SceneEditor {
     }));
     paste.disabled = !this.behaviorClipboard || !this.behaviorClipboard.length;
     actions.appendChild(paste); section.appendChild(actions);
+    if(!behaviors.some(config=>config.type==='product')&&!(this.document.isNative&&this.document.isNative(object))&&!behaviors.some(config=>behaviorSchema.simulationTypes.includes(config.type))){
+      const physical=button('Activar física y agarre', 'Conservar este modelo y añadir masa, caída, giro, colisión y réplica multiusuario',()=>this.perform(()=>{
+        const component=behaviorSchema.defaultBehavior('product');component.sku='object-'+String(object.userData.editorId||'imported').replace(/[^a-zA-Z0-9_-]/g,'').slice(-40);
+        this.setEquipmentBehaviors(object,this.document.getBehaviors(object).filter(config=>config.type!=='collision').concat([{type:'collision',enabled:true,mode:'solid'},component]));
+      }));physical.setAttribute('data-physics-quick-setup','');actions.appendChild(physical);
+    }
     if (!behaviors.length) section.appendChild(el('p', 'ed-hint', 'Este objeto no tiene funciones asignadas. Añade una función o pega las de otro objeto.'));
     behaviors.forEach(config => {
       const definition = behaviorSchema.definitionFor(config.type);
@@ -2141,6 +2147,8 @@ export default class SceneEditor {
       const update = (key, value) => this.perform(() => this.setEquipmentBehaviors(object, this.document.getBehaviors(object).map(component => {
         if (component.type !== config.type) return component;
         const next = Object.assign({}, component, {[key]: value});
+        if(['product','source'].includes(next.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,key)&&key!=='physicsThrowGain')return Object.assign({},next,behaviorSchema.objectPhysics.values(component),{physicsProfile:'custom',[key]:value});
+        if(['product','source'].includes(next.type)&&key==='physicsProfile'&&value==='custom')return Object.assign({},next,behaviorSchema.objectPhysics.values(component));
         if(next.type==='palletQueue'&&behaviorSchema.warehouseRacks.isRack(component)&&key==='rackBays'&&component.rackBayWidths&&Number.isInteger(value)&&value>=1&&value<=8){const widths=component.rackBayWidths.split(',').map(Number);next.rackBayWidths=Array.from({length:value},(_,index)=>widths[index]||component.rackBayWidth).join(', ');}
         if (next.type === 'palletQueue' && key === 'rackSystem') {
           if(behaviorSchema.warehouseRacks.isRack(component)&&JSON.parse(component.rackAssignments||'[]').length)throw Error('Libera las reservas de esta fila antes de cambiar su sistema de almacenamiento.');
@@ -2324,7 +2332,7 @@ export default class SceneEditor {
         if (config.mode !== 'command' && field.key === 'command') return;
         if (config.mode === 'command' && field.key === 'value' && !['speedUp', 'speedDown', 'requestRetrieval', 'openAisle', 'prepareRackInput'].includes(config.command)) return;
       }
-      const fieldValue = ['info', 'billboard', 'product', 'source', 'palletQueue'].includes(config.type) && config[field.key] === undefined ? field.default : config[field.key];
+      const fieldValue = ['product','source'].includes(config.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,field.key)?behaviorSchema.objectPhysics.values(config)[field.key]:['info', 'billboard', 'product', 'source', 'palletQueue'].includes(config.type) && config[field.key] === undefined ? field.default : config[field.key];
       let input;
       if (config.type === 'palletQueue' && behaviorSchema.warehouseRacks.isRack(config) && field.key === 'rackSelectedSlot') {
         input = el('select');
@@ -2397,6 +2405,7 @@ export default class SceneEditor {
       ['Cabina y acabado por piezas', ['cabinStyle', 'cabInterior', 'decals', 'serial', 'filletRadius', 'frameColor', 'accentColor', 'forkColor', 'finish', 'wear', 'detail']]
     ] : config.type === 'product' ? [
       ['Modelo y dimensiones', ['variant', 'productType', 'width', 'height', 'depth', 'mass', 'units', 'loadMode']],
+      ['Física y manipulación', behaviorSchema.objectPhysics.KEYS],
       ['Pallet y contenido', ['palletType', 'palletMaterial', 'contents', 'base']],
       ['Aspecto y clasificación', ['color', 'labelColor', 'capColor', 'sku', 'quality', 'defect']],
       ['Alimentación', ['sourceId', 'initialVelocity']]

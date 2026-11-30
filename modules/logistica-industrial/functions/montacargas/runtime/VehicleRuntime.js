@@ -316,10 +316,22 @@ export default class VehicleRuntime {
       // Brake, lift-off and a lower governed speed cut propulsive torque
       // immediately; coasting/braking then ramps without a velocity jump.
       if((brake||opposite||slowing)&&v.actualSpeed*(v.longitudinalAcceleration||0)>0)v.longitudinalAcceleration=0;
-      const magnitude=brake||opposite?c.brakeDeceleration:slowing?Math.min(c.brakeDeceleration*.45,c.coastDeceleration||.65):c.acceleration*(this.loadPhysics.enabled(record)?this.loadPhysics.factor(record):1);
-      const wanted=Math.sign(error)*Math.min(magnitude,Math.sqrt(2*jerk*Math.abs(error)));
-      v.longitudinalAcceleration=approach(v.longitudinalAcceleration||0,wanted,jerk*delta);
-      const next=v.actualSpeed+v.longitudinalAcceleration*delta;
+      const previousAcceleration=v.longitudinalAcceleration||0;
+      if(brake||opposite||slowing){
+        const magnitude=brake||opposite?c.brakeDeceleration:Math.min(c.brakeDeceleration*.45,c.coastDeceleration||.65),wanted=Math.sign(error)*Math.min(magnitude,Math.sqrt(2*jerk*Math.abs(error)));
+        v.longitudinalAcceleration=approach(previousAcceleration,wanted,jerk*delta);
+      }else{
+        // Gentle take-up is symmetric in D/R and also applies to old saved
+        // profiles. Torque grows continuously over the first 0.45 m/s.
+        const t=clamp(Math.abs(v.actualSpeed)/.45,0,1),takeUp=.3+.7*t*t*(3-2*t);
+        const magnitude=c.acceleration*takeUp*(this.loadPhysics.enabled(record)?this.loadPhysics.factor(record):1);
+        // Critically damped velocity tracking eases acceleration back to zero
+        // BEFORE cruise speed. A positive sqrt(error) demand instead keeps
+        // pushing until the final frame and then abruptly discards torque.
+        const requestedJerk=clamp(4*error-4*previousAcceleration,-jerk,jerk);
+        v.longitudinalAcceleration=clamp(previousAcceleration+requestedJerk*delta,-magnitude,magnitude);
+      }
+      const next=v.actualSpeed+(brake||opposite||slowing?v.longitudinalAcceleration:(previousAcceleration+v.longitudinalAcceleration)*.5)*delta;
       if(Math.abs(error)<1e-8||Math.sign(error)*(target-next)<=0){v.actualSpeed=target;v.longitudinalAcceleration=0;}else v.actualSpeed=next;
     }else{v.actualSpeed=approach(v.actualSpeed,target,delta*(brake||opposite?c.brakeDeceleration:Math.abs(target)<Math.abs(v.actualSpeed)?c.brakeDeceleration*.45:c.acceleration));v.longitudinalAcceleration=(v.actualSpeed-priorSpeed)/Math.max(delta,1e-8);}
     const speed=Math.abs(v.actualSpeed),steeringLimit=manual?Math.min(c.steerLimit,Math.atan(lateral*c.wheelbase/Math.max(.01,speed*speed)),Math.atan(yawLimit*c.wheelbase/Math.max(.01,speed))):c.steerLimit;

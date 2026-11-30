@@ -2,6 +2,8 @@
 
 El Workspace privado incorpora **✦ Asistente**, con conversación, fuentes y visuales. La voz contextual existente sigue disponible en **Voz**; sus preguntas avanzadas abren el asistente. La demostración pública conserva la guía local y no carga las herramientas del editor.
 
+Jarvis tiene una identidad visual propia: un robot de formas redondeadas, blanco perla, turquesa y ámbar suave, con mirada amable y un saludo de mano abierta. El retrato transparente se utiliza en la guía de escritorio/móvil y en la cabecera y lanzador del panel espacial de voz. La guía muestra estados de escucha, preparación y respuesta sin activar sensores ni consultas por su apariencia. En RV se pinta sobre el canvas y la textura existentes; no añade una cámara o bucle de renderizado. El PNG es una ilustración con apariencia 3D, no un personaje con rig corporal o sincronización labial. El archivo versionado y su prompt de generación están en `packages/voice-assistant/assets/jarvis-guide-v1.png` y `jarvis-guide-v1.json`.
+
 ## Arquitectura y proveedores
 
 | Capa | Implementación | API opcional |
@@ -17,6 +19,50 @@ El Workspace privado incorpora **✦ Asistente**, con conversación, fuentes y v
 **DeepSeek + ElevenLabs es una combinación compatible con esta implementación.** La búsqueda nativa de DeepSeek permite reutilizar su clave; Tavily es opcional. El razonamiento usa llamadas a funciones en modo sin pensamiento para interacciones breves. Las voces y la transcripción pueden cambiarse sin reemplazar las herramientas del proyecto. Referencias: [herramientas de DeepSeek](https://api-docs.deepseek.com/guides/tool_calls/), [Search & Fetch](https://api-docs.deepseek.com/guides/search/), [voz de ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) y [transcripción de ElevenLabs](https://elevenlabs.io/docs/api-reference/speech-to-text/convert).
 
 No se ha incorporado escucha permanente ni conversación de audio simultánea en streaming: el micrófono existente recoge turnos breves, con permiso del usuario. Para una futura conversación de voz a voz por WebRTC puede añadirse otro adaptador, por ejemplo [OpenAI Realtime](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=realtime). Ese transporte no forma parte de esta entrega.
+
+### Consumo de voz bajo petición
+
+La narración automática del escenario utiliza las voces o grabaciones del dispositivo y no solicita síntesis de pago. Las consultas expresas sí pueden utilizar el proveedor configurado. La captura con analizador descarta una grabación sin voz detectada; el límite de doce segundos solo envía automáticamente si el analizador detectó una frase. Si no hay analizador, se requiere pulsar de nuevo para enviar y el tiempo máximo cancela la captura. La detección por energía no garantiza distinguir palabras de ruido.
+
+El adaptador conserva hasta ocho audios recientes durante sesenta segundos, con un máximo conjunto de 4 MiB, para reutilizar una misma narración sin otra solicitud de síntesis. La caché vive en memoria, se elimina al cambiar de identidad y al cerrar el adaptador, y entrega copias para permitir la decodificación nativa. No reutiliza respuestas de razonamiento ni resultados de herramientas; tampoco es una deduplicación entre dispositivos o procesos. Una configuración de voz cambiada en el servidor requiere recargar el cliente para invalidar inmediatamente sus audios recientes.
+
+Estos controles complementan los límites existentes por minuto y de concurrencia. Aún no hay cuota monetaria persistente, identificador idempotente por invocación ni una entrada Jarvis unificada entre escritorio y muñeca RV. Son requisitos de la siguiente integración, junto con el transporte de voz en streaming y las herramientas autorizadas de la sala compartida. El sondeo de estado no invoca al modelo. Las cuentas y claves API siguen siendo necesarias para probar voz real, facturación y latencia.
+
+### Diseño Jarvis revisado: servidor, escritorio y Quest
+
+**Propuesta de integración, todavía no implementada como agente de voz en tiempo real.** El servidor de SMART-TWIN alojaría la orquestación, identidad, cuotas, conocimiento y herramientas. DeepSeek aportaría el razonamiento y ElevenLabs la transcripción y síntesis. El PC, móvil o Quest sería cliente: no se necesita una GPU de inferencia en el servidor con este esquema. La selección de modelos no cambia el rol ni la autoridad del usuario.
+
+La única entrada lógica sería `Invocar Jarvis`, representada por el mismo botón en escritorio y en la muñeca RV. Cada pulsación abriría un turno acotado: captura → transcripción confirmada → razonamiento/herramientas → voz → reposo. Una segunda pulsación permitiría terminar la frase o interrumpir la respuesta. Escribir dentro de ese panel sería la alternativa accesible al dictado y utilizaría el mismo controlador de turnos. Abrir paneles, entrar en una sala, acercarse a un objeto o recibir mensajes de otros usuarios no iniciaría consultas de pago. No se incluye palabra de activación ni escucha ambiente en esta propuesta.
+
+El backend debe emitir un identificador de turno ligado a usuario, proyecto, sala y caducidad. Una exclusión mutua por usuario impediría sesiones duplicadas; el identificador y la secuencia de herramientas permitirían recuperar resultados ya aplicados sin repetir una edición o solicitud por doble clic, reconexión o reintento. Las decisiones compartidas pasarían por las APIs de sala y sus validaciones del servidor; no se aceptaría una confirmación del cliente como prueba de propiedad, rol o ejecución global. Un token de turno identifica una solicitud, pero no demuestra por sí solo que ocurrió una interacción humana.
+
+La voz progresiva necesitaría un transporte autenticado con cierre efectivo al terminar el turno. Scribe enviaría texto parcial solo para subtítulos; únicamente un segmento final confirmado autorizaría una consulta a DeepSeek. La síntesis enviaría frases completas y resultados verificados, nunca argumentos de herramientas ni una confirmación anticipada de éxito. Interrumpir detendría reproducción y trabajo pendiente; el registro de consumo conservaría lo ya enviado a proveedores. El reproductor requiere una cola acotada y un único reloj de audio para evitar cortes entre fragmentos.
+
+En escritorio: botón Jarvis, estado visible, transcripción y respuesta, acciones aplicadas, detener/repetir y controles de volumen. En Quest: botón de muñeca y panel espacial accesible con rayo o contacto, subtítulos legibles y estado de captura; el mismo cerebro y herramientas. El micrófono de Jarvis y el micrófono de la sala seguirían siendo funciones separadas. Por defecto la respuesta sería privada; una presentación compartida requeriría una acción explícita y una sola pista de audio replicada, evitando que cada participante genere otra síntesis. La animación de un avatar guía necesitaría un rig facial compatible y sincronización con ese audio, además del actual retrato de interfaz.
+
+Herramientas a incorporar al catálogo actual:
+
+| Área | Integración necesaria |
+| --- | --- |
+| Tutor | Estado real de misión, controles y manuales; citar la fuente y no inventar avances |
+| Simulación compartida | Consultar variables y solicitar pausa/reanudación mediante las APIs y autoridad de la sala |
+| Taller | Crear/seleccionar pizarra, marcadores, mediciones y módulos usando `RoomWorkshop` y sus contratos |
+| Presentaciones | Abrir un monitor o contenido compatible; la captura de pantalla/cámara conserva el gesto y permiso nativos |
+| Editor | Reutilizar transacciones y deshacer existentes, con límites por componente |
+| Memoria | Preferencias y documentos autorizados por usuario/proyecto; retención elegida y eliminación accesible |
+
+El control de consumo debe incluir un registro persistente de tokens, caracteres sintetizados y segundos de transcripción por usuario y proyecto, con reservas antes de enviar solicitudes y límites globales configurables. También requiere límites de salida, pasos de herramienta y duración de captura; caché de audio por voz/modelo/idioma/texto/identidad; contexto breve y recuperación selectiva de manuales. No se guardarían grabaciones por defecto. La búsqueda web sería explícita. Se deshabilitaría la generación especulativa para no pagar respuestas descartadas por una frase incompleta. Una tarifa monetaria requiere la tabla del modelo y plan contratados; la caché de contexto de DeepSeek reduce ciertas tarifas, no convierte el razonamiento en gratuito.
+
+Referencias oficiales consultadas el 28 de noviembre de 2026:
+
+- [DeepSeek: herramientas](https://api-docs.deepseek.com/guides/tool_calls/) y [caché de contexto](https://api-docs.deepseek.com/guides/kv_cache/).
+- [ElevenLabs: LLM personalizado](https://elevenlabs.io/docs/eleven-agents/customization/llm/custom-llm) y [herramientas del cliente y confianza](https://elevenlabs.io/docs/eleven-agents/customization/tools/client-tools). Su agente administrado admite LLM personalizado; esa opción no se combina con sus modelos integrales Realtime.
+- [ElevenLabs: transcripción, silencio y cierre de turnos](https://elevenlabs.io/docs/eleven-api/guides/how-to/speech-to-text/realtime/transcripts-and-commit-strategies). El audio enviado, incluido el silencio filtrado, se factura.
+- [ElevenLabs: modelos](https://elevenlabs.io/docs/overview/models) y [síntesis progresiva](https://elevenlabs.io/docs/api-reference/text-to-speech/stream). Evaluar `eleven_v4_turbo` y `eleven_flash_v2_5` con una voz española elegida; su latencia de modelo publicada no es la latencia completa de SMART-TWIN.
+- [LiveKit: turnos, interrupciones y generación especulativa](https://docs.livekit.io/agents/logic/turns/tuning/). Referencia de arquitectura; el SFU existente no incorpora por sí solo esas capacidades de agente.
+- [NVIDIA Audio2Face: arquitectura](https://docs.nvidia.com/ace/audio2face-3d-microservice/2.0/text/architecture/overview.html). Alternativa futura para animación facial que añade servicio, adaptación del rig y recursos de GPU; no es requisito del cerebro DeepSeek.
+
+Criterios de aceptación para esa integración: ninguna solicitud de pago al entrar o quedar inactivo; una sola ejecución por turno y acción pese a reintentos; sensores cerrados al cancelar/salir; rechazo de operaciones sin autoridad; audio privado sin duplicación en sala; medición de tiempo hasta primer audio y fallos de herramientas, y validación física de legibilidad, interacción y fluidez en Quest 3/3S. Las pruebas actuales simuladas no certifican esos resultados completos.
 
 ## Activación privada
 
@@ -42,6 +88,10 @@ La configuración OpenAI anterior mantiene compatibilidad: `SMARTTWIN_AI_PROVIDE
 ## Qué puede hacer
 
 El asistente recibe un resumen acotado del proyecto y nivel autorizado: selección, componentes, parámetros editables, misión, controles, vehículo y guía actual. Puede inspeccionar más información mediante herramientas. No observa otros proyectos ni conoce información ausente del contexto.
+
+Las órdenes simples reconocidas se ejecutan primero con las funciones nativas, incluso con IA configurada: abrir paneles o un nivel inequívoco, seleccionar por nombre, renombrar la selección y consultar métricas. Una búsqueda literal como «busca en internet almacenamiento FIFO» puede mostrar directamente fuentes sin una llamada adicional de razonamiento. Las tareas compuestas, explicativas o de investigación contextual («investiga la máquina seleccionada») continúan al agente. Todas las operaciones conservan el registro de herramientas, sus permisos y la cancelación por cambio de contexto; un rechazo no se reintenta mediante el modelo. Esto evita llamadas a DeepSeek, pero el dictado, la síntesis o la búsqueda utilizados pueden tener su propia facturación.
+
+Los informes administrativos existentes se calculan con la base de datos y se descargan en JSON desde Administración; conservan permisos de administración. No están conectados aún como herramienta exportable de Jarvis. `get_telemetry` presenta una tabla de variables actuales, sin sustituir un informe histórico. Para integrar reportes, el sistema debe calcular y validar cifras, fechas, filtros y procedencia con las APIs nativas y una plantilla; la IA solo redactaría un análisis opcional sobre un agregado breve. CSV/PDF, comparación de periodos, historial de tareas y cuotas de consumo persistentes requieren su propia integración y no se anuncian como disponibles actualmente.
 
 - Consultar contexto, niveles y componentes; seleccionar un equipo y abrir paneles.
 - Abrir un nivel disponible del proyecto actual, sin cambiar silenciosamente de proyecto. Con un vehículo ocupado se pide salir antes de cambiar de nivel.

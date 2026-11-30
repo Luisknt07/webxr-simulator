@@ -23,33 +23,51 @@ Foundation. No se requiere un servicio de Mozilla para este desarrollo.
 
 - Cuentas y salas mediante la API y SQLite existentes. El límite es diez miembros,
   incluido el instructor. Un observador puede hablar, pero no manipular cargas.
-- El instructor crea la sala desde un proyecto guardado. Al abrir un ejemplo de
-  consulta, se conserva una copia propia antes de crear la sala; requiere cuenta
-  creadora y respeta la cuota de proyectos.
+- Cualquier cuenta autenticada puede crear una sala con un escenario accesible,
+  incluso una cuenta exploradora sin permiso de edición. Crear una sala desde el
+  catálogo usa una instantánea inmutable, compartida por contenido y versión;
+  no crea proyectos personales ni consume el límite de dos proyectos. Los
+  proyectos privados conservan sus controles de acceso y revisión. El estado de
+  las salas sí se contabiliza en la cuota de almacenamiento de su creador.
+- El rol de creador de sesión depende de quién creó esa sala, no de ser
+  administrador del sitio. Solo su creador puede guardar el estado común,
+  pausar/reiniciar y finalizar la sesión para todos. La interfaz distingue Crear,
+  Unirse, Mis sesiones recientes y Administrar sesión, también en el panel RV.
+  Salir mantiene el código para reanudar; Finalizar requiere una segunda selección,
+  invalida el código y retira a todos de la sala, sus medios y reservas. Finalizar
+  también libera sus estados y trazos temporales de la cuota de almacenamiento;
+  los proyectos y las ejecuciones individuales guardadas se conservan.
 - LiveKit Server 1.13.11 de código abierto funciona en el mismo servidor universitario.
   El SDK de navegador 2.25.0 se conserva dentro del artefacto privado con su licencia
   y recibo de integridad; se carga al entrar a la sala y no se descarga de un CDN.
 - Cabeza y manos medidas se transmiten a 15 Hz; se interpolan avatares ligeros
   con nombres e indicador de voz. No se modifican las matrices del visor local.
-- Voz desactivada inicialmente. La sala usa turnos moderados: una sola persona
-  puede publicar micrófono. Los participantes piden la palabra; el anfitrión
-  concede o retira el turno y puede silenciar a todos. Conceder el turno nunca
-  activa remotamente el micrófono: su dueño debe pulsar para hablar.
+- Todos entran con el micrófono apagado. Cada participante puede encender o
+  apagar el suyo sin pedir permiso; varias personas pueden hablar a la vez.
+  Solo quien creó esa sesión puede silenciar a otra persona o a los demás.
+  Ser superadministrador no concede ese control en una sesión ajena. Nadie
+  puede encender el micrófono de otra persona. Después de un silencio del
+  creador, el participante puede volver a activarlo con su propio botón.
 - El permiso se aplica en LiveKit mediante `UpdateParticipant`, conservando
-  suscripciones y datos de presencia. Antes de conceder un turno se retiran
-  los anteriores; los cambios concurrentes se serializan por sala. Los tokens
-  de entrada siempre comienzan sin permiso de micrófono y el webhook firmado
-  aplica el turno vigente tras entrar. El servidor conserva la política en SQLite.
-- La barra inferior de una sesión reúne micrófono, pedir/devolver la palabra,
+  suscripciones y datos de presencia. Los cambios concurrentes se serializan
+  por sala y el estado de cada micrófono se conserva en SQLite. Los tokens de
+  entrada comienzan sin permiso de micrófono; entrar o reconectar no activa
+  ningún dispositivo. Levantar la mano es una señal opcional e independiente.
+- La barra inferior de una sesión reúne micrófono, levantar/bajar la mano,
   escucha, participantes, chat, personalización del avatar y salida. El acceso
   **Sala grupal** permanece arriba; se retira su duplicado lateral.
 - Cuatro humanos Rocketbox alojados localmente, con rostro y ropa texturizados,
   esqueleto de 80 huesos y elección libre de apariencia. La sala incluye las
   articulaciones de los dedos y el cuerpo opcional cuando el navegador lo
-  expone. El torso y los codos pueden ser estimados; no se inventan pasos con
-  la cabeza. Hay modos de cabeza/manos, torso o cuerpo disponible. Véase el
+  expone. El torso y los codos pueden ser estimados. PC y móvil incorporan
+  caminata representada; RV conserva la prioridad de las articulaciones medidas.
+  Hay modos de cabeza/manos, torso o cuerpo disponible. Véase el
   [análisis de avatares y seguimiento](avatar-design-and-tracking.md).
   El cartel muestra nombre, rol, estado de voz y tipo de seguimiento.
+- Cámara WebRTC opcional e independiente del micrófono, con pantalla de video
+  en la posición del participante y retorno al avatar al apagarla. La elección
+  y personalización aparecen antes de crear una sala o entrar con invitación.
+  [Conexión LAN segura y protocolo de replicación](metaverse-devices-and-replication.md).
 - Poses visuales de vehículos y cargas del instructor se envían a 10 Hz.
   Colas, identidad, masa, custodia y controles conservan la autoridad de los
   eventos autenticados y los estados de Studio. Los datos visuales de un
@@ -122,10 +140,10 @@ No se soluciona este caso llamando a un TURN público externo.
    falta iniciar sesión, conserva el destino al finalizar el acceso.
 3. Crear la sala o introducir el código. El enlace de invitación carga el visor
    y permite unirse antes de pedir el proyecto privado compartido.
-4. Usar la mano de la barra para pedir la palabra. El anfitrión abre Participantes
-   y turnos para concederla. Después, activar el micrófono; volver a pulsarlo
-   devuelve el turno. En RV están disponibles los turnos, micrófono, escucha,
-   chat y salida dentro del panel de Sala grupal.
+4. Pulsar el micrófono para encenderlo o apagarlo. La mano es opcional y no
+   solicita permiso. Quien creó la sesión puede abrir **Participantes y
+   micrófonos** y pulsar **Silenciar** o **Silenciar a los demás**. En RV se
+   utilizan los mismos controles dentro del panel de Sala grupal.
 5. El instructor conserva abierta la ejecución y comparte los controles admitidos.
 
 GitHub Pages sigue siendo la demostración individual estática. Las salas se abren
@@ -136,14 +154,31 @@ integración y copias de seguridad siguen siendo recursos de la institución.
 ## Verificación realizada
 
 La prueba `tooling/qa/autonomous-rooms.cjs` usa dos perfiles independientes de
-Chrome con la aplicación compilada y ocho clientes WebRTC adicionales. Verificó
-diez participantes en el SFU local, nueve avatares remotos, petición
-y concesión del turno desde la interfaz, retirada del micrófono anterior,
-recepción RTP de un único hablante y silencio general. También verificó chat
+Chrome/Edge con la aplicación compilada y ocho clientes WebRTC adicionales. Comprueba
+diez participantes en el SFU local, nueve avatares remotos, encendido y apagado
+propio, micrófonos simultáneos, silencio individual del creador y silencio de
+los demás conservando su propio micrófono. También comprueba recepción RTP y chat
 entre navegadores, movimiento visual compartido y expulsión al abandonar la sala. Los micrófonos
 eran sintéticos y todas las solicitudes HTTP/WebSocket se dirigían a localhost.
 No aparecieron errores de JavaScript ni WebGL. No sustituye la prueba de diez
 visores físicos, redes remotas, reconexión prolongada o saturación del servidor.
+
+Con `SMARTTWIN_QA_RESTART_MEDIA=1`, la misma prueba detiene y vuelve a iniciar
+solo su SFU desechable. Exige un SID nuevo para ambos navegadores, conexión
+mutua recuperada y micrófonos todavía apagados. Después ejecuta las pruebas
+habituales de diez participantes y recepción de audio. Conserva en
+`expectedRestartLogs` únicamente los diagnósticos de reconexión del SDK dentro
+del corte provocado; cualquier error desconocido o excepción de aplicación
+sigue haciendo fallar la prueba. No reinicia el servidor del usuario.
+
+LiveKit 1.13.11 registra `CPU monitoring unsupported on current platform` en
+Windows. Su [implementación oficial del monitor](https://github.com/livekit/protocol/blob/main/utils/hwstats/cpu_null.go)
+devuelve un monitor alternativo y continúa: quedan desactivadas sus decisiones
+de capacidad basadas en carga de CPU. El límite explícito de diez participantes
+y los permisos de micrófono siguen aplicándose. Tras un reinicio también puede
+registrar `could not restart participant` para la sesión anterior; el SDK
+recibe una orden de conexión nueva. La prueba anterior comprueba la recuperación
+real en lugar de aceptar solamente el texto «conectado» de la interfaz.
 
 Las pruebas de API comprueban autenticación, permisos de los tokens, rechazo de
 un undécimo miembro y firma de los webhooks. Las pruebas de presentación y
@@ -152,3 +187,40 @@ reservas de objetos y referencias de los controles nativos entre clientes.
 
 No se ha instalado nada en el servidor universitario desde esta sesión: faltan
 acceso, sistema operativo, nombres DNS, IP y configuración de red reales.
+
+## Corrección de creación y administración · 29 de noviembre de 2026
+
+La creación anterior copiaba cada escenario público a un proyecto personal y
+fallaba al alcanzar dos proyectos. Ahora `POST /api/studio/rooms` resuelve las
+referencias `public-*` y `library-*` en el servidor, valida la escena y guarda una
+instantánea de catálogo sin propietario, deduplicada por fuente, revisión y
+contenido. Su acceso es de lectura por pertenencia a una sala activa; no aparece
+en Mis proyectos y ni siquiera un administrador puede editarla. No se aceptan
+documentos arbitrarios del cliente para eludir la cuota de proyectos.
+
+`GET /api/studio/rooms` muestra hasta veinte salas recientes de la cuenta,
+incluidas aquellas de las que salió y puede reanudar. `POST /rooms/:id/close`
+admite únicamente a su creador, también después de salir; funciona con la cuota
+llena, libera estados y reservas y desactiva todas las membresías. Un participante
+detecta el cierre y retira la conexión, medios y avatares locales.
+
+Verificación:
+
+- `node --test tests/framework/room-media-server.test.mjs`: 23 pruebas, incluidas
+  creación sin permiso de edición con dos proyectos ocupados, reutilización del
+  catálogo, nueva revisión con contenido idéntico, cierre y liberación de cuota.
+- `node --test tests/framework/room-presence.test.mjs tests/framework/metaverse-devices.test.mjs`:
+  37 pruebas de presencia, medios, avatares y réplicas.
+- Suites legacy de experiencia, acceso, cliente, permisos de proyectos y menú RV,
+  incluido el control con ambos mandos de pausa/guardado/cierre confirmado.
+- `node tooling/qa/session-management.cjs`: Chrome y Edge reales con perfiles y
+  datos desechables, sin servicios externos. Una cuenta exploradora con dos
+  proyectos crea dos salas, reanuda la primera y conserva dos proyectos. Un
+  administrador que entra como participante carece de controles del creador.
+  Finalizar retira ambos clientes; cero excepciones, errores de consola o
+  solicitudes fallidas. Vista móvil de 390 × 844 sin desbordamiento y con blancos
+  de interacción de al menos 44 px, sin botones de salida tapados por la barra.
+
+Evidencia local: `data/qa-studio/session-management/report.json` y capturas de esa
+carpeta. La prueba RV usa mandos simulados; esta corrección no implica una nueva
+prueba física con Quest.

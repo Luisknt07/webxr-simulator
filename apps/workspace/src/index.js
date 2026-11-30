@@ -377,7 +377,9 @@ export function init() {
   renderer.xr.enabled = true;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(80, window.innerWidth / window.innerHeight, 0.005, 10000);
+  // Five centimetres preserve precision for distant signs, floor markings and
+  // thin equipment shells. XR temporarily uses its own close-interaction plane.
+  camera = new THREE.PerspectiveCamera(80, window.innerWidth / window.innerHeight, 0.05, 10000);
   camera.position.set(0, 1.6, 0);
   listener = new THREE.AudioListener();
   camera.add(listener);

@@ -9,9 +9,10 @@ export function voiceRequestContext(snapshot={}){
  * Questions and audio exist only while requested; context resets on identity. */
 export class RemoteVoiceProvider{
  constructor({window:win,backendAvailable=false,getIdentity=()=>'',onChange=()=>{}}={}){
+  this.speechCache=new Map();this.speechCacheBytes=0;
   this.window=win||(typeof window==='undefined'?null:window);this.backendAvailable=backendAvailable===true;this.getIdentity=getIdentity;this.onChange=onChange;this.identity=null;this.controllers=new Set();this.history=[];this.contextKey='';this.disposed=false;this.status={configured:false,authenticated:false,answer:false,speech:false,transcription:false,reason:this.backendAvailable?'checking':'static_viewer'};
  }
- syncIdentity(){const identity=String(this.getIdentity()||'');if(identity===this.identity)return;this.identity=identity;this.history=[];this.contextKey='';for(const controller of this.controllers)controller.abort();this.controllers.clear();const bound=!!identity.split('#')[0];this.status={configured:false,authenticated:false,answer:false,speech:false,transcription:false,reason:this.backendAvailable?bound?'checking':'sign_in':'static_viewer'};if(this.backendAvailable&&bound)Promise.resolve().then(()=>this.refresh()).catch(()=>{});}
+ syncIdentity(){const identity=String(this.getIdentity()||'');if(identity===this.identity)return;this.identity=identity;this.clearSpeechCache();this.history=[];this.contextKey='';for(const controller of this.controllers)controller.abort();this.controllers.clear();const bound=!!identity.split('#')[0];this.status={configured:false,authenticated:false,answer:false,speech:false,transcription:false,reason:this.backendAvailable?bound?'checking':'sign_in':'static_viewer'};if(this.backendAvailable&&bound)Promise.resolve().then(()=>this.refresh()).catch(()=>{});}
  state(){this.syncIdentity();return {...this.status};}
  async request(kind,body,signal){
   if(this.disposed||!this.backendAvailable||!this.window||!this.window.fetch)throw Error('La IA no está disponible aquí. Puedes usar la guía local.');
@@ -25,8 +26,23 @@ export class RemoteVoiceProvider{
  async refresh(){if(this.disposed||!this.backendAvailable)return this.state();this.syncIdentity();const identity=this.identity;if(!identity.split('#')[0])return this.state();try{const {data:value}=await this.request('status');if(this.disposed||identity!==String(this.getIdentity()||''))return this.state();this.status={configured:value.configured===true,authenticated:value.authenticated===true,answer:value.answer===true,agent:value.agent===true,search:value.search===true,speech:value.speech===true,transcription:value.transcription===true,reason:short(value.reason,40),voice:short(value.voice,40)};}catch(_){if(identity===this.identity)this.status={configured:false,authenticated:false,answer:false,speech:false,transcription:false,reason:'unavailable'};}if(!this.disposed)this.onChange();return {...this.status};}
  current(identity,signal){if(this.disposed||signal&&signal.aborted||identity!==String(this.getIdentity()||''))throw Error('La consulta cambió de contexto.');}
  async answerQuestion({query,snapshot={},signal}={}){if(!this.state().answer)throw Error('La IA no está configurada. La guía contextual sigue disponible.');const key=String(snapshot.sessionKey||'');if(key!==this.contextKey){this.contextKey=key;this.history=[];}const {data:value,identity}=await this.request('ask',{query:short(query,1024),snapshot:voiceRequestContext(snapshot),history:this.history.slice(-4)},signal);this.current(identity,signal);if(key!==this.contextKey)throw Error('El escenario cambió durante la consulta.');const answer=short(value.text);if(!answer)throw Error('No se recibió una respuesta de la IA.');this.history.push({role:'user',text:short(query,1024)},{role:'assistant',text:answer});this.history=this.history.slice(-4);return {text:answer,source:'ai'};}
- async synthesize({text,signal}={}){if(!this.state().speech)throw Error('La voz natural no está configurada.');const {data,identity}=await this.request('speech',{text:short(text)},signal);this.current(identity,signal);return data;}
+ clearSpeechCache(){this.speechCache.clear();this.speechCacheBytes=0;}
+ async synthesize({text,signal}={}){
+  if(!this.state().speech)throw Error('La voz natural no está configurada.');const identity=this.identity,input=short(text),now=Date.now();this.current(identity,signal);
+  // Small, short-lived, account-scoped audio reuse. Copy on read: native
+  // decodeAudioData can detach its input. Never cache questions or brain replies.
+  for(const [key,row]of this.speechCache)if(row.identity!==identity||row.until<=now){this.speechCacheBytes-=row.audio.byteLength;this.speechCache.delete(key);}
+  const cached=this.speechCache.get(input);if(cached)return {audio:cached.audio.slice(0),contentType:cached.contentType};
+  const {data}=await this.request('speech',{text:input},signal);this.current(identity,signal);
+  if(data.audio.byteLength<=4*1024*1024){
+   // A simultaneous request for this text may have completed first.
+   const previous=this.speechCache.get(input);if(previous){this.speechCacheBytes-=previous.audio.byteLength;this.speechCache.delete(input);}
+   while(this.speechCache.size>=8||this.speechCacheBytes+data.audio.byteLength>4*1024*1024){const key=this.speechCache.keys().next().value,row=this.speechCache.get(key);if(!row)break;this.speechCacheBytes-=row.audio.byteLength;this.speechCache.delete(key);}
+   this.speechCache.set(input,{identity,until:Date.now()+60000,audio:data.audio.slice(0),contentType:data.contentType});this.speechCacheBytes+=data.audio.byteLength;
+  }
+  return data;
+ }
  async transcribe({audio,mimeType,signal}={}){if(!this.state().transcription)throw Error('El dictado del servidor no está configurado.');const capturedIdentity=this.identity;if(!audio||audio.size>2*1024*1024)throw Error('Usa una pregunta de doce segundos como máximo.');const bytes=new Uint8Array(await audio.arrayBuffer());this.current(capturedIdentity,signal);let binary='';for(let at=0;at<bytes.length;at+=8192)binary+=String.fromCharCode(...bytes.subarray(at,at+8192));const base64=this.window.btoa?this.window.btoa(binary):btoa(binary);this.current(capturedIdentity,signal);const {data:value,identity}=await this.request('transcribe',{audio:base64,mimeType:short(mimeType||audio.type,100)},signal);this.current(identity,signal);return {text:short(value.text,1024)};}
- dispose(){if(this.disposed)return;this.disposed=true;for(const controller of this.controllers)controller.abort();this.controllers.clear();this.history=[];this.onChange=()=>{};}
+ dispose(){if(this.disposed)return;this.disposed=true;for(const controller of this.controllers)controller.abort();this.controllers.clear();this.clearSpeechCache();this.history=[];this.onChange=()=>{};}
 }
 export default RemoteVoiceProvider;

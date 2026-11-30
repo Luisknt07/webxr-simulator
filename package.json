@@ -9,6 +9,8 @@
   "scripts": {
     "prestart": "",
     "start": "node apps/api/index.cjs",
+    "serve:local": "node tooling/dev/serve-local.cjs",
+    "serve:lan": "node tooling/dev/serve-lan.cjs",
     "prebuild": "",
     "build": "node tooling/build/build.cjs",
     "watch": "node --openssl-legacy-provider tooling/build/watch.cjs",
@@ -92,6 +94,7 @@
   "homepage": "https://luisknt07.github.io/webxr-simulator/",
   "dependencies": {
     "@jscad/modeling": "2.13.0",
+    "cannon-es": "0.20.0",
     "ecsy": "0.2.6",
     "meshoptimizer": "1.3.0",
     "three": "^0.112.0",
