@@ -2,7 +2,7 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "18680c117e73799ba12fa1bb5996650c4b982eab",
+  "revision": "5004a43710906df302032b7fbf1e10005379ac63",
   "bundleSha256": "e68dd2a8800f8747f6a9d77d6b43d8f5c7514d8b5c2eb63bf8c77a59080b3be7",
   "scenes": [
     "advanced-packing",
@@ -4056,7 +4056,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "c598cad8d178bcd6744c6075934b5166ae1dedaa6d81518f8317ac63eb0d778f"
+      "sha256": "3ec0da93dc84a1ff871be4d06208d1668fb00be2acbfe01e163d72bd2913065c"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",

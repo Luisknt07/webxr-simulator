@@ -94,16 +94,17 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     pallet.updateWorldMatrix(true,true);const bounds=new THREE.Box3().setFromObject(pallet),center=bounds.getCenter(new THREE.Vector3());
     document.setTransform(pallet,{position:[anchor.x-center.x,anchor.y+.005-bounds.min.y,anchor.z-center.z]});incomingStock.push(pallet);
   }
-  const dashboard=part('Supervisión · dashboard de recepción y producción','#152d38',[14.865,1.85,-7.8],[2.8,1.575,.10],[solid(),Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:source.userData.editorId,scope:'line',title:'RECEPCIÓN · PALETIZADO · DESPACHO',refreshHz:2})]);
+  // Face the pedestrian aisle from the side of the intake table.
+  const consoleX=source.position.x-1.24,consoleZ=source.position.z-.35;
+  const dashboard=part('Supervisión · dashboard de recepción y producción','#152d38',[consoleX,1.56,consoleZ],[2.08,1.17,.12],[solid(),Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:source.userData.editorId,scope:'line',title:'RECEPCIÓN · PALETIZADO · DESPACHO',refreshHz:2})]);
   document.setTransform(dashboard,{rotation:[0,-Math.PI/2,0]});
-  // A spatial display has no ceiling stays, anchors or separate support actors.
 
   const floor=document.addIndustrialFloorPresentation(roomId,{...traffic.markings(),type:'industrialFloor',version:1,bounds:[-9,-10,15,10],floorY:0,
     walkways:[[-7.6,-9.5,-6,10],[-6,6.9,9.8,8.4]],
     zones:[[-2.7,-4.3,6.5,2.6],[-5.5,-5.8,-3.2,1.7],[4.0,-8.0,10.6,-4.6],[-1.5,-7.6,1.7,-5.9]],bays:[[7.5,3,10.8,5.8],[6.5,-9.65,10.3,-8.15]],crossings:[[8,5.9,10.8,6.9]],
     arrows:[[-6.8,-8,Math.PI],[-6.8,-3,Math.PI],[-6.8,3,Math.PI],[-3.5,7.6,Math.PI/2],[2,7.6,Math.PI/2],[7,7.6,Math.PI/2],[-6.8,9.1,Math.PI]],
-    texts:['02 PALETIZADO','01 LLEGADA DE CAJAS','05 ALMACEN A01','06 DESPACHO','INGRESO','SALIDA','RUTA PEATONAL','04 RECOGIDA','SUPERVISION Y CONTROL','R1 RECOGIDA','R2 ALMACEN','R3 DESPACHO','ALTO','RUTA MONTACARGAS','PUESTO INICIAL','PASO LENTO','PROHIBIDO EL PASO','CRUCE DE MONTACARGAS','MUELLE 01 · RECEPCIÓN','MUELLE 02 · DESPACHO','PREPARAR RECEPCIÓN','PREPARAR DESPACHO','R4 RECEPCIÓN'],
-    labels:[[1.3,2.1,0,3,.45,8],[-4.3,-7.4,0,3.5,.45,9],[7.5,-4.7,0,3,.45,10],[9.1,5.4,0,3.1,.4,29],[12.4,-8.9,0,2.7,.4,26],[12.4,8.9,Math.PI,2.7,.4,27],[1.5,7.9,0,3.8,.4,14],[5,2,0,2.2,.35,15],[14.35,-7.7,Math.PI/2,2.2,.28,16],[8.4,-9.2,0,2.8,.35,28],[-6.8,9.25,0,1.3,.3,13],
+    texts:['02 PALETIZADO','01 LLEGADA DE CAJAS','05 ALMACEN A01','06 DESPACHO','INGRESO','SALIDA','RUTA PEATONAL','04 RECOGIDA','CONTROL DE LÍNEA','R1 RECOGIDA','R2 ALMACEN','R3 DESPACHO','ALTO','RUTA MONTACARGAS','PUESTO INICIAL','PASO LENTO','PROHIBIDO EL PASO','CRUCE DE MONTACARGAS','MUELLE 01 · RECEPCIÓN','MUELLE 02 · DESPACHO','PREPARAR RECEPCIÓN','PREPARAR DESPACHO','R4 RECEPCIÓN'],
+    labels:[[1.3,2.1,0,3,.45,8],[-4.3,-7.4,0,3.5,.45,9],[7.5,-4.7,0,3,.45,10],[9.1,5.4,0,3.1,.4,29],[12.4,-8.9,0,2.7,.4,26],[12.4,8.9,Math.PI,2.7,.4,27],[1.5,7.9,0,3.8,.4,14],[5,2,0,2.2,.35,15],[consoleX+.65,consoleZ-1.23,0,1.7,.26,16],[8.4,-9.2,0,2.8,.35,28],[-6.8,9.25,0,1.3,.3,13],
       [9.1,-1.35,0,2,.25,17],[7.5,-3,0,2.3,.35,18],[12.4,5.1,Math.PI,2.3,.35,19],[12.4,-5.3,0,2.2,.3,30],[8.6,0,Math.PI/2,.9,.3,20],[12.6,-.4,Math.PI/2,2.2,.3,21],[12.4,3.35,0,2.6,.25,22],[12.4,-4.15,0,1.9,.25,23]],
     // Pedestrian / warehouse boards lie on the inner wall faces. Access
     // prohibition and vehicle crossing are painted at their floor boundary.
@@ -122,8 +123,8 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   for(let i=0;i<4;i++)packingUnits.push(workpiece('pieza pequeña '+(i+1),'cylinder',{sku:'PACK-PART-'+(i+1),productType:'cylinder',mass:.15,units:1,loadMode:'individual',width:.06,depth:.06,height:.06,color:'#d6b34a'},-.95+i*.13,-6.45));
   const twoHandBox=workpiece('caja para dos manos · 12 kg','box-small',{sku:'PACK-TWO-HANDS',productType:'box',mass:12,units:1,loadMode:'individual',width:.5,depth:.32,height:.24,color:'#6c8b9c'},0,-6.8);
   const messages=[
-    message('Inicio · recepción','REC-01 tiene dos pallets para descargar con el montacargas. Llévalos a almacén o a preparación. En el monitor de pared puedes autorizar también cajas para el robot. DES-01, al extremo opuesto, recibe los pallets que vas a cargar.',[14.7,1.6,-9]),
-    message('Llegada y recepción de cajas','Las unidades que autorices pasan por banda, rodillos, curva y descarga hasta el robot. El panel permite inspeccionar las tipologías admitidas, pausar las llegadas y retirar cargas libres de recepción.',[-5.3,1.6,2.2]),
+    message('Inicio · recepción','REC-01 tiene dos pallets para descargar con el montacargas. Llévalos a almacén o a preparación. Para alimentar al robot, usa el panel junto a la entrada de las bandas, por el pasillo verde. DES-01 recibe los pallets que vas a cargar.',[14.7,1.6,-9]),
+    message('Llegada y recepción de cajas','En el panel junto a la mesa de entrada, pulsa Preparar lote y luego Autorizar entradas. Las cajas pasan por la banda, los rodillos y la curva hasta el robot. Desde el mismo puesto puedes pausar las llegadas e inspeccionar las cargas.',[-5.3,1.6,2.2]),
     message('Una célula de paletizado','El robot agrupa las cajas recibidas en pallets de cuatro. Puedes cerrar un pallet parcial desde el panel cuando el robot libere la carga. Se conservan las mismas cajas y su masa. Observa desde fuera de la demarcación.',[-2.65,1.6,1.8]),
     message('Recogida y transporte','Agarra y gira el volante con izquierda o derecha. Gatillo derecho: acelerar. Izquierdo: frenar. A derecho: avance/reversa detenido y con el acelerador suelto. R1: recogida; R2: almacén; R3: cargar DES-01; R4: descargar REC-01. Inserta las horquillas y eleva; baja hasta apoyar y retíralas para dejar el pallet. Transporta bajo y con suavidad.',[14.7,1.6,1.2]),
     message('Almacén A01 / R01','Doce ubicaciones reales en tres niveles alcanzables por este montacargas. Acerca el pallet a un hueco libre, nivela y baja hasta que descanse en las vigas. Después retrocede para retirar las horquillas. También puedes llevarlo a DESPACHO.',[14.7,1.6,-4.1]),
@@ -131,6 +132,20 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     message('Embalaje manual','Toma por contacto y gira la muñeca: usa Agarre del mando, o cierra los dedos con manos libres. Caja de 12 kg: dos manos. Introduce hasta 12 botellas desde arriba; puedes volver a sacarlas. Mueve los pallets cargados con el montacargas.',[.1,2.2,-7.55],1.4)
   ];
   for(const index of [3,4])document.setTransform(messages[index],{rotation:[0,-Math.PI/2,0]});
+  // Bolt the cabinet to the table's outside steel rail. Keep both arms behind the active face.
+  const table=schema.productSources.layout(config(source));
+  const rail=new THREE.Vector3(0,-.13,table.width/2-.05).applyQuaternion(source.quaternion).add(source.position);
+  const cabinetBottom=dashboard.position.y-dashboard.scale.y/2;
+  for(const [index,offset]of [-.40,.40].entries()){
+    const z=consoleZ+offset;
+    const cabinet=new THREE.Vector3(consoleX+dashboard.scale.z/2-.014,cabinetBottom+.072,z);
+    const attachment=rail.clone().setZ(z),direction=attachment.clone().sub(cabinet);
+    const arm=part('Puesto de operación · brazo lateral '+(index+1),'#3d505b',cabinet.clone().lerp(attachment,.5).toArray(),[direction.length(),.084,.10],[solid()]);
+    document.setTransform(arm,{rotation:[0,0,Math.atan2(direction.y,direction.x)]});
+  }
+  // The opaque case keeps equipment from showing through the monitor.
+  const displayHousing=part('Puesto de operación · carcasa del monitor','#24323c',dashboard.position.toArray(),[dashboard.scale.x,dashboard.scale.y,dashboard.scale.z-.002],[solid()]);
+  document.setTransform(displayHousing,{rotation:[0,dashboard.rotation.y,0]});
   const studio=document.studio||{},existingIds=new Set(document.getObjects(roomId).map(object=>object.userData.editorId));
   document.setStudio({groups:(studio.groups||[]).map(group=>Object.assign({},group,{members:group.members.filter(id=>existingIds.has(id))})).concat({id:'public-demo-transfer-hall',name:'Demostración · transferencia de cajas y recorrido',roomId,members:additions.map(object=>object.userData.editorId)})});
   base.objects.push(...additions);base.conveyors.push(...belts);base.sources.push(source);base.receivers.push(rack,receivingDock.queue,dispatchDock.queue);base.links.push(...transferLinks);

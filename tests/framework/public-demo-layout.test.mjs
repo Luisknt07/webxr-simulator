@@ -30,6 +30,36 @@ test('public recipe keeps the robot flow, reachable stock, two truck docks and a
   const floor=rows.find(row=>row.descriptor.type==='industrialFloor').descriptor;
   assert(floor.walkways.some(box=>box[0]<-6.4&&box[2]>-6.4&&box[1]<-9&&box[3]===10),'The pedestrian lane reaches its own exit.');assert.equal(f.built.docks.length,2);assert.equal(f.built.incomingStock.length,2);
   assert(floor.crossings.length&&floor.bays.length&&floor.zones.length>=3);
+  const {dashboard,transfer}=f.built;
+  const monitor=f.document.getBehaviors(dashboard).find(row=>row.type==='lineMonitor');
+  assert.equal(monitor.targetId,transfer.source.userData.editorId);
+  assert.equal(monitor.scope,'line');
+  assert(dashboard.position.distanceTo(transfer.source.position)<2,'The complete line controls belong beside the intake.');
+  const station=f.document.getObjects('hall').filter(object=>object.name.startsWith('Puesto de operación · '));
+  assert.equal(station.length,3);
+  const [firstArm,secondArm,housing]=station.map(object=>new THREE.Box3().setFromObject(object));
+  const screen=new THREE.Box3().setFromObject(dashboard);
+  const rail=new THREE.Box3().setFromObject(transfer.source.getObjectByName('Bastidor / FIFO'));
+  assert(screen.containsBox(housing));
+  for(const arm of [firstArm,secondArm]){
+   assert(arm.intersectsBox(rail)&&arm.intersectsBox(housing),'Each arm joins the existing table frame to the monitor casing.');
+   assert(arm.min.y>floor.floorY+.7&&arm.min.x>screen.min.x,'The mount clears the floor and the active control face.');
+   assert(transfer.belts.every(belt=>!new THREE.Box3().setFromObject(belt).intersectsBox(arm)));
+  }
+  const aisle=floor.walkways.find(box=>box[0]<-6.8&&box[2]>-6.8&&box[1]<dashboard.position.z&&box[3]>dashboard.position.z);
+  assert(aisle);
+  for(const bounds of [firstArm,secondArm,screen]){
+   assert(bounds.min.x>aisle[2]+.05,'The whole station stays outside the marked pedestrian aisle.');
+  }
+  assert([transfer.source,...transfer.belts].every(object=>!new THREE.Box3().setFromObject(object).intersectsBox(screen)),'The monitor clears the equipment and its local controls.');
+  const eye=new THREE.Vector3((aisle[0]+aisle[2])/2,1.6,dashboard.position.z);
+  const outward=new THREE.Vector3(0,0,1).applyQuaternion(dashboard.quaternion);
+  const face=dashboard.localToWorld(new THREE.Vector3(0,0,.516));
+  assert(outward.dot(eye.clone().sub(face))>0,'The front of the monitor faces the pedestrian aisle.');
+  f.ctx.collisionWorld.setRoom('hall');
+  assert(f.ctx.collisionWorld.canOccupyCapsule(eye));
+  assert(!f.ctx.collisionWorld.rayBlocked(eye,face),'The front of the monitor is reachable from the aisle.');
+  assert(f.built.messages.every(object=>object.position.distanceTo(eye)>f.document.getBehaviors(object).find(row=>row.type==='info').revealDistance),'Contextual guides cannot cover the monitor from its operating position.');
   const exit=f.built.doors[0].position;for(const [x,z,yaw]of floor.arrows){if(x===-6.8)assert((exit.z-z)*-Math.cos(yaw)>0,'The left pedestrian arrows lead to the personnel exit.');else assert((exit.x-x)*-Math.sin(yaw)>0,'The cross-aisle pedestrian arrows lead toward the exit lane.');}
   const walls=f.document.getObjects('hall').filter(o=>/pared|dintel/.test(o.name));f.scene.updateMatrixWorld(true);
   assert.equal(floor.signs.filter(s=>s[6]===1).length,6);assert.equal(floor.signs.filter(s=>s.length===5).length,2);
