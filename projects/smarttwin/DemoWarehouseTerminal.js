@@ -1,5 +1,6 @@
 import PracticeWarehouseTerminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
 import data from '../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs';
+import photos from './DemoProductPhotos.cjs';
 import {publicDemoWarehouseScans} from '../../modules/logistica-industrial/scenarios/DemoWarehouseJournal.js';
 
 // The same native entry survives the source, belt, robot, vehicle and dispatch.
@@ -68,6 +69,10 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     if(!box)return row;
     return {...row,code:box.boxId,traceId:box.entryId,name:box.name,sku:box.sku,type:'Caja',units:1,massKg:Number(box.unitMassKg)||0,orders:box.lotId,lot:box.lotId,
       quality:box.quality||row.quality,defect:box.defect||row.defect,contents:[],place:id.code+' · '+place};
+  }
+  catalogPhoto(row,box) {
+    if(!box && (row.contents?.length || row.units!==1 || /^pallet$/i.test(row.type)))return null;
+    return photos.forSku(row.sku);
   }
   sections(rows,selected){
     const op=this.operations,inspections=Object.fromEntries(op.inspections);

@@ -1,14 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {createRequire} from 'node:module';
+import Terminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
 const require=createRequire(import.meta.url);
 const warehouse=require('../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs');
 const operating=require('../../modules/logistica-industrial/practices/configurable/CediOperatingData.cjs');
 const native=require('../support/load-practice-scenes.cjs')(),T=native.THREE;
-const src=fs.readFileSync(new URL('../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js',import.meta.url),'utf8')
- .replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
-const Terminal=new Function('THREE','warehouse',src+'\nreturn PracticeWarehouseTerminal;')(T,warehouse);
 test('desktop WMS releases captured look and returns it only to the original view, including the forklift cab',()=>{
   const keyboard=new EventTarget(),calls=[];
   const look={isLocked:true,unlock(){this.isLocked=false;calls.push('unlock');},lock(){this.isLocked=true;calls.push('lock');}};

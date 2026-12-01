@@ -63,6 +63,17 @@ async function run() {
       });
       assert.equal(result.selected,result.code);assert.equal(result.boxCount,8);assert.equal(result.units,8);
       assert.equal(result.labelCount,6);assert(result.tabletVisible);assert(result.boardDraws>0);assert(result.text.includes(result.code));
+      const photo=await browser.until(()=>browser.call(()=>{
+        const t=context.editor.practiceController.warehouse,row=t.selected;
+        const card=document.querySelector('.st-wms-product-card'),canvas=card?.querySelector('canvas[data-source="catalog"]');
+        if(!canvas?.checkVisibility()||card.dataset.code!==row.code||card.dataset.sku!==row.sku)return false;
+        const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),colors=new Set();
+        for(let i=0;i<data.length;i+=124)colors.add(data[i]*65536+data[i+1]*256+data[i+2]);
+        return {code:card.dataset.code,src:t.catalogPhoto(row)?.src,colors:colors.size};
+      }),'La tableta no presentó la foto del SKU escaneado',12000);
+      assert.equal(photo.code,result.code);assert(photo.colors>8);
+      assert(report.responses.some(response=>response.status===200&&new URL(response.url).pathname.endsWith('/'+photo.src)));
+      await browser.screenshot('warehouse-product-photo-receiving');
       const live=await browser.call(()=>{
         const terminal=context.editor.practiceController.warehouse,camera=context.camera;
         const [{root}]=terminal.labels.values(),cartons=root.children.find(mesh=>mesh.userData.warehouseBoxes);

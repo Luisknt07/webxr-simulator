@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "afcdfede89b40022666a96c62dac049b2b97f5b9",
-  "bundleSha256": "97771b37f2f53839f4bed705345a7b5c4ad90f090c78811fcc8c8960a3be2c3c",
+  "revision": "f3d3399b8fc3088d817a58dacfe203e5a98ee83e",
+  "bundleSha256": "e6b1356a12757badade20d90d50f415288705a0eddaee2a6cac7b53184454934",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "97771b37f2f53839f4bed705345a7b5c4ad90f090c78811fcc8c8960a3be2c3c"
+      "sha256": "e6b1356a12757badade20d90d50f415288705a0eddaee2a6cac7b53184454934"
     },
     {
       "path": "cad-worker.js",
@@ -661,6 +661,18 @@
     {
       "path": "modules/logistica-industrial/assets/study/siemens-servo.jpg",
       "sha256": "1d5e91e4d5862b43ce940475984009ba0c2beac5a3d05970111a55d8cf13e610"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/wms/demo-carton-blue.webp",
+      "sha256": "46ce806e38dcff528fae2a278776ed8a2db701b5fb1f2a8d5bb7a10e59000532"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/wms/demo-carton-natural.webp",
+      "sha256": "ac36bca50800368c9eecc2b715a8d416e60dad2781f662970e4f1d9ea1a2f5bc"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/wms/demo-crate.webp",
+      "sha256": "c0fbcb8f5f80ed372002c41b329179787b147e576006814bdfe4e012302f60f2"
     },
     {
       "path": "modules/logistica-industrial/documentation/assets/AL-01.png",
@@ -3432,7 +3444,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "c2f633485b9c9909456dbc661aac0a7dc472400969ea1b0803544593dec15aa6"
+      "sha256": "88271969a824e940e6086b8ab2a537c07c5e5589894abae1d7d4f9111af9661e"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -4133,8 +4145,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "0074bb82a3f25429aa47",
-    "statsSha256": "85e53e15d8e1542610c62ff8bcd41b493702796b2f48bb4f95c2319a08e054a7",
+    "hash": "8efe4ae7be684507b3ea",
+    "statsSha256": "35f9bd06d7f3cc096f5ee867c442f11eecdabfda334bfaf46ccd07e16706938e",
     "assets": [
       {
         "path": "121.js",
@@ -4174,7 +4186,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7659691
+        "size": 7669566
       },
       {
         "path": "configurable-practice-recipes.js",

@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "afcdfede89b40022666a96c62dac049b2b97f5b9",
-  "bundleSha256": "1795420369a5a92501b5d95262f9d723f05187f42e16382ef02941ac2648437d",
+  "revision": "f3d3399b8fc3088d817a58dacfe203e5a98ee83e",
+  "bundleSha256": "9dda2649b89e9ab9439945e5357abd6ff0ee45672eb5cf462cc1dd92e3cac9d5",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "e5ea44ac4c36a4707dab135e59c3b99587b318ddbeb272472f2a7b36da6facd4"
+      "sha256": "d4671e47b46cfc39b87bfda94f1588d4a89202c03e8de744cd38a46fd6ebdfb2"
     },
     {
       "path": "index.html",
@@ -233,6 +233,18 @@
       "sha256": "1d5e91e4d5862b43ce940475984009ba0c2beac5a3d05970111a55d8cf13e610"
     },
     {
+      "path": "modules/logistica-industrial/assets/wms/demo-carton-blue.webp",
+      "sha256": "46ce806e38dcff528fae2a278776ed8a2db701b5fb1f2a8d5bb7a10e59000532"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/wms/demo-carton-natural.webp",
+      "sha256": "ac36bca50800368c9eecc2b715a8d416e60dad2781f662970e4f1d9ea1a2f5bc"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/wms/demo-crate.webp",
+      "sha256": "c0fbcb8f5f80ed372002c41b329179787b147e576006814bdfe4e012302f60f2"
+    },
+    {
       "path": "packages/assistant-ui/practice-guide-avatar.css",
       "sha256": "7921a78a9662a5e7b8d4cc5d74f18d8ac58cccb8313c18a604bbfd6c6f4d0698"
     },
@@ -242,7 +254,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "c2f633485b9c9909456dbc661aac0a7dc472400969ea1b0803544593dec15aa6"
+      "sha256": "88271969a824e940e6086b8ab2a537c07c5e5589894abae1d7d4f9111af9661e"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -302,7 +314,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "1795420369a5a92501b5d95262f9d723f05187f42e16382ef02941ac2648437d"
+      "sha256": "9dda2649b89e9ab9439945e5357abd6ff0ee45672eb5cf462cc1dd92e3cac9d5"
     },
     {
       "path": "welcome.css",

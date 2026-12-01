@@ -3,8 +3,10 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {CONCRETE_DETAIL_FILES} = require('../../packages/render-three/schema/industrial-rendering.js');
 const {PUBLIC_PBR_FILES} = require('../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js');
 const architecturalFinishes = require('../../modules/logistica-industrial/functions/presentacion/schema/architectural-finishes.cjs');
+const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cjs');
 const SCENE='vr-robot-dispatch',FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg',`projects/smarttwin/previews/${SCENE}.png`,`projects/smarttwin/scenes/${SCENE}.json`,'projects/smarttwin/scenes/catalog.json'];
 FILES.push(...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files, 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt');
+FILES.push(...demoProductPhotos.files);
 FILES.push('packages/voice-assistant/voice-assistant.css','packages/voice-assistant/assets/jarvis-guide-v1.png','packages/input-devices/input-device.css','packages/scene-capture/scene-capture.css',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav'));
 // These are individually reviewed publication resources. A reference manifest
 // or a matching folder/extension must never expand this deployment allowlist.

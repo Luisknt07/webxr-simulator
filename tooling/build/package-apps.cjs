@@ -9,6 +9,7 @@ const {tutorialAssets} = require('./tutorial-assets.cjs');
 const {CONCRETE_DETAIL_FILES} = require('../../packages/render-three/schema/industrial-rendering.js');
 const {PUBLIC_PBR_FILES} = require('../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js');
 const architecturalFinishes = require('../../modules/logistica-industrial/functions/presentacion/schema/architectural-finishes.cjs');
+const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cjs');
 const ROOT = path.resolve(__dirname, '../..');
 const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = 'vr-robot-dispatch';
 const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
@@ -150,6 +151,7 @@ function makePlan(root, application, compilation) {
   let scenes = [];
   if (application === 'public-viewer') {
     add('viewer.css', 'apps/public-viewer/viewer.css'); add('config.js', 'apps/public-viewer/config.js');
+    for (const file of demoProductPhotos.files) add(file, file);
     for (const file of [...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files, 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt']) add(file, file);
     add('packages/voice-assistant/voice-assistant.css','packages/voice-assistant/voice-assistant.css');
     add('packages/input-devices/input-device.css','packages/input-devices/input-device.css');

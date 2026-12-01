@@ -16,6 +16,8 @@ test('the demo tablet follows the original truck cartons and restores the actual
     const native=terminal.identity(pallet),carton=native.boxes[0];
     assert.equal(native.code,'REC-01-P01');assert.deepEqual(native.boxes.map(b=>b.boxId),[1,2,3,4].map(i=>'REC-01-P01-C'+i));
     assert.equal(terminal.describe(pallet,carton).massKg,2);
+    assert.equal(terminal.catalogPhoto(terminal.describe(pallet)),null);
+    assert.equal(terminal.catalogPhoto(terminal.describe(pallet,carton),carton),null);
     f.runtime.manualProducts.expose(pallet);
     assert.deepEqual(terminal.identity(pallet).boxes.map(b=>b.boxId),native.boxes.map(b=>b.boxId));
     const entry=pallet.sourceEntry,live=f.runtime.manualProducts.detach(pallet,entry.members[0]);
@@ -25,6 +27,12 @@ test('the demo tablet follows the original truck cartons and restores the actual
     f.tick(1);
     const admitted=[...op.bindings].find(([,id])=>id===order.id);
     assert.ok(admitted);
+    terminal.loadIndex=new Map(op.loads().map(row=>[row.id,row]));
+    const product=[...f.runtime.products.values()].find(p=>p.sourceEntry?.id===admitted[0]);
+    const read=terminal.describe(product);
+    assert.equal(terminal.catalogPhoto(read)?.src,'modules/logistica-industrial/assets/wms/'+op.catalog[0].id+'.webp');
+    for(const item of op.catalog)assert.match(terminal.catalogPhoto({sku:item.id,units:1,type:item.type}).src,new RegExp(item.id+'\\.webp$'));
+    assert.equal(terminal.catalogPhoto({sku:op.catalog[0].id,units:4,contents:['C01','C02','C03','C04']}),null);
     op.inspect(admitted[0]);const copy=op.exportLedger();
     assert.ok(copy.movements.some(row=>row.id===admitted[0]&&row.kind==='Inspección'&&row.orderId===order.id));
     const receiver=new op.constructor(f.runtime);receiver.applyLedger(JSON.parse(JSON.stringify(copy)));

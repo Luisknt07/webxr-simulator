@@ -148,6 +148,13 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-warehouse-tablet select{max-width:100%;color:#d6fff3;font-weight:600}
 .st-warehouse-tablet ul{overflow-y:auto;overscroll-behavior:contain;margin:0;padding:1px 12px;list-style:none;text-align:left}
 .st-warehouse-tablet li{padding:6px 0;border-bottom:1px solid #2f4850;overflow-wrap:anywhere}
+.st-warehouse-tablet .st-wms-product-card{display:flex;align-items:center;gap:12px;padding-block:9px}
+.st-wms-product-card figure{flex:0 0 34%;max-width:150px;margin:0}
+.st-wms-product-card canvas{display:block;width:100%;height:auto;border-radius:5px}
+.st-wms-product-card figcaption{margin-top:3px;color:#afc6c4;font-size:.78em;line-height:1.2}
+.st-wms-product-card div{display:grid;min-width:0;gap:3px}
+.st-wms-product-card strong{color:#f1f8f5;line-height:1.2}
+.st-wms-product-card span{font-size:.9em;color:#c5e0db}
 .st-warehouse-tablet .st-wms-status{margin:0;padding:6px 12px;color:#b8ded2;font-size:.88em;border-top:1px solid #344f57}
 .st-warehouse-tablet .st-wms-actions{background:#1b343d;display:grid;grid-template-columns:1fr 1.4fr 1fr}
 .st-warehouse-tablet [data-wms-scan]{background:#79dcc0;color:#0f302d;border-color:#93e6ce;font-weight:700}

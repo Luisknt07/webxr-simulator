@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import warehouse from '../PracticeWarehouseData.cjs';
 import XRMenuLauncher from '../../../../../packages/navigation-ui/XRMenuLauncher.js';
+import {scannedPhoto} from './WarehouseProductPhoto.js';
+import catalog from '../CediProductCatalog.cjs';
 
 const PAGE_ROWS = 7;
-const SCAN_HINT = 'Apunta al código de una carga a menos de 3,5 m.';
+const LASER_AIM = 0xff433d, LASER_READY = 0xffbe43, LASER_READ = 0x39f79b;
+const BEAM_AXIS = new THREE.Vector3(0,1,0);
+const GUN_FORWARD = new THREE.Vector3(0,0,-1);
+const SCAN_HINT = 'Apunta a menos de 3,5 m. Ámbar indica etiqueta lista y verde confirma la lectura.';
 const attached = (node,root) => {
   for (; node; node = node.parent) {
     if (node.visible === false) return false;
@@ -88,11 +93,25 @@ export default class PracticeWarehouseTerminal {
     this.controller=controller;this.ctx=controller.editor.ctx;this.runtime=controller.runtime;
     this.manifest=controller.manifest;this.dom=dom;this.labels=new Map();this.logs=[];this.pending=new Map();
     this.page=0;this.nextAt=0;this.opened=false;this.ray=new THREE.Raycaster();this.ray.far=3.5;
+    this.rayNDC=new THREE.Vector2();this.laserTarget=new THREE.Vector3();this.nextAimAt=0;
+    this.emitterRay=new THREE.Raycaster();this.gunAim=new THREE.Vector3();
+    this.onAimMove=event=>{
+      if(this.opened&&!this.ctx.vrMode&&!this.dom.pointerLockElement)this.aimPointer={clientX:event.clientX,clientY:event.clientY};
+    };
+    this.onAimLeave=()=>{this.aimPointer=null;};
+    this.aimCanvas=this.ctx.renderer?.domElement;
+    this.aimCanvas?.addEventListener?.('pointermove',this.onAimMove,{passive:true});
+    this.aimCanvas?.addEventListener?.('pointerleave',this.onAimLeave);
     this.message=SCAN_HINT;
     this.onDesktopKey=event=>this.handleDesktopKey(event);
     dom.defaultView?.addEventListener('keydown',this.onDesktopKey,{capture:true});
   }
   identity(product){return warehouse.identity(product,this.manifest);}
+  catalogPhoto(row,box){
+    if(!box&&row.physicalItems.length>1)return null;
+    const profile=this.manifest.operatingData?.products.find(p=>p.sku===row.sku);
+    return catalog.profileFor(profile)?.image;
+  }
   describe(product,box){return box?warehouse.describeBox(this.runtime,this.manifest,product,box):warehouse.describe(this.runtime,this.manifest,product);}
   sections(rows,selected){return warehouse.terminalPages(this.manifest,rows,selected,this.logs,this.controller.workflow?.state,this.previous);}
   addLabel(product,code) {
@@ -197,6 +216,13 @@ export default class PracticeWarehouseTerminal {
     addBox(gun,.034,.018,.005,0x12272b,0,.018,-.125);
     addBox(gun,.026,.004,.002,0xe85b48,0,.019,-.129);
     addBox(gun,.012,.002,.008,0x55ceaa,0,.044,-.050);
+    const light=new THREE.MeshBasicMaterial({color:LASER_AIM,toneMapped:false,transparent:true,opacity:.9,depthWrite:false});
+    const beam=new THREE.CylinderBufferGeometry(.0026,.0026,1,6,1,true);
+    beam.translate(0,.5,0);
+    this.laser=helper(new THREE.Mesh(beam,light));
+    this.laser.name='Haz del lector WMS';this.laser.position.set(0,.019,-.132);this.laser.visible=false;gun.add(this.laser);
+    this.laserSpot=helper(new THREE.Mesh(new THREE.SphereBufferGeometry(.008,8,6),light));
+    this.laserSpot.name='Punto de lectura';this.laserSpot.visible=false;gun.add(this.laserSpot);
     this.tablet=helper(new THREE.Group());this.tablet.name='Terminal WMS';
     addBox(this.tablet,.274,.183,.014,0x152e36,0,0,0);
     this.screenSurface=sheet(this.dom,900,580);
@@ -221,7 +247,7 @@ export default class PracticeWarehouseTerminal {
       if(object.parent!==parent){parent.add(object);object.position.fromArray(position);object.rotation.set(...rotation);}
       object.visible=true;
     };
-    mount(this.gun,right||camera,right?[0,0,-.012]:[.19,-.14,-.32],right?[0,0,0]:[0,0,-.12]);
+    mount(this.gun,right||camera,right?[0,-.019,-.012]:[.19,-.14,-.32],right?[0,0,0]:[0,0,-.12]);
     if(this.ctx.vrMode)mount(this.tablet,left&&left.userData.gripObject&&left.userData.gripObject.visible?left.userData.gripObject:left||camera,left?[0,.08,-.075]:[-.15,-.15,-.45],left?[-.5,0,0]:[-.15,.16,0]);
     else this.tablet.visible=false;
     if(this.ctx.vrMode&&this.ctx.renderer?.xr?.getSession){
@@ -243,6 +269,8 @@ export default class PracticeWarehouseTerminal {
     }else{
       if(this.gun)this.gun.visible=false;
       if(this.tablet)this.tablet.visible=false;
+      this.aimPointer=null;this.aimResult=null;this.confirmedRead=null;this.nextAimAt=0;
+      if(this.laser)this.laser.visible=this.laserSpot.visible=false;
       this.hideDesktopPanel(true);
     }
     const btn=this.controller.panel?.dockButtons?.warehouse;if(btn)btn.setAttribute('aria-pressed',String(this.opened));
@@ -375,6 +403,18 @@ export default class PracticeWarehouseTerminal {
     finally{this.loading=false;}
   }
   step(by){if(!this.pages?.length)return;this.page=(this.page+by+this.pages.length)%this.pages.length;this.refresh();}
+  showProductCard(row,photo){
+    const card=this.dom.createElement('li');card.className='st-wms-product-card';
+    card.dataset.code=row.code;card.dataset.sku=row.sku;
+    const figure=this.dom.createElement('figure');
+    if(photo.source==='catalog'||photo.source==='model')figure.appendChild(photo.canvas);
+    const caption=this.dom.createElement('figcaption');caption.textContent=photo.caption;figure.appendChild(caption);
+    const summary=this.dom.createElement('div');
+    const name=this.dom.createElement('strong');name.textContent=row.name;
+    const reference=this.dom.createElement('span');reference.textContent='Referencia SKU · '+row.sku;
+    const code=this.dom.createElement('span');code.textContent='Etiqueta · '+row.code;
+    summary.append(name,reference,code);card.append(figure,summary);this.list.appendChild(card);
+  }
   refresh() {
     if(!this.opened)return;
     const rows=Array.from(this.runtime.products.values())
@@ -386,7 +426,13 @@ export default class PracticeWarehouseTerminal {
     this.page=Math.min(this.page,this.pages.length-1);const page=this.pages[this.page];
     const title=page.name+(page.parts>1?' · '+page.part+'/'+page.parts:'');
     const sections=this.pages.map((p,i)=>p.part===1?[i,p.name]:null).filter(Boolean);
-    const signature=JSON.stringify([page,sections,this.message,this.ctx.vrMode]);if(signature===this.lastSignature)return;this.lastSignature=signature;
+    const photo=page.name==='Lectura'&&page.part===1&&selected&&this.productPhoto;
+    let card=selected;
+    if(photo&&this.manifest.operatingData&&!this.selection?.box&&selected.physicalItems.length>1){
+      card={...selected,name:'Carga mixta',sku:selected.physicalItems.map(([sku,quantity])=>sku+' × '+quantity).join(' · ')};
+    }
+    const photoKey=photo&&[card.code,card.sku,photo.source];
+    const signature=JSON.stringify([page,sections,this.message,this.ctx.vrMode,photoKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
     if(this.panel&&!this.ctx.vrMode){
       this.pageNumber.textContent='Página '+(this.page+1)+' de '+this.pages.length;
       const sectionKey=JSON.stringify(sections);
@@ -396,19 +442,29 @@ export default class PracticeWarehouseTerminal {
         this.sectionKey=sectionKey;
       }
       this.section.value=String(this.page-page.part+1);
-      const contentKey=JSON.stringify([this.page,page.lines]);
+      const contentKey=JSON.stringify([this.page,page.lines,photoKey]);
       if(contentKey!==this.contentKey){
         this.list.textContent='';this.list.setAttribute('aria-label',title);
-        for(const line of page.lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
+        if(photo)this.showProductCard(card,photo);
+        const lines=photo?page.lines.slice(2):page.lines;
+        for(const line of lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
         this.list.scrollTop=0;this.contentKey=contentKey;
       }
-      this.status.textContent=this.message===SCAN_HINT?
-        'Pulsa una etiqueta o usa «Leer al centro» a menos de 3,5 m.':this.message;
+      this.status.textContent=this.message;
     }
     if(!this.screenSurface||!this.ctx.vrMode)return;
     const {ctx,texture}=this.screenSurface;
     ctx.fillStyle='#10282f';ctx.fillRect(0,0,900,580);ctx.fillStyle='#7ae1bd';ctx.font='bold 34px sans-serif';ctx.fillText('WMS   /   '+title,24,53,850);
-    ctx.fillStyle='#edf6f5';ctx.font='27px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,24,111+i*47,850));
+    if(photo){
+      if(photo.source==='catalog'||photo.source==='model')ctx.drawImage(photo.canvas,24,77,230,151);
+      ctx.fillStyle='#b5cbc9';ctx.font='19px sans-serif';ctx.fillText(photo.caption,24,251,234);
+      ctx.fillStyle='#edf6f5';ctx.font='bold 31px sans-serif';ctx.fillText(card.name,280,118,594);
+      ctx.font='25px sans-serif';ctx.fillText('Referencia SKU · '+card.sku,280,166,594);
+      ctx.fillText('Etiqueta · '+card.code,280,207,594);
+      ctx.font='23px sans-serif';page.lines.slice(2).forEach((line,i)=>ctx.fillText(line,24,289+i*36,850));
+    }else{
+      ctx.fillStyle='#edf6f5';ctx.font='27px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,24,111+i*47,850));
+    }
     ctx.fillStyle='#b5cbc9';ctx.font='22px sans-serif';ctx.fillText(this.message,24,468,850);
     ctx.fillStyle='#214a50';ctx.fillRect(0,490,900,90);ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';
     ['‹ Anterior','Guardar equipo','Siguiente ›'].forEach((s,i)=>ctx.fillText(s,30+i*300,549,262));texture.needsUpdate=true;
@@ -418,7 +474,7 @@ export default class PracticeWarehouseTerminal {
       source.updateWorldMatrix(true,false);this.ray.ray.origin.setFromMatrixPosition(source.matrixWorld);
       this.ray.ray.direction.set(0,0,-1).transformDirection(source.matrixWorld);
     }else{
-      const xy=new THREE.Vector2(),canvas=this.ctx.renderer?.domElement;
+      const xy=this.rayNDC.set(0,0),canvas=this.ctx.renderer?.domElement;
       if(evt&&Number.isFinite(evt.clientX)&&canvas&&!this.dom.pointerLockElement){
         const rect=canvas.getBoundingClientRect();xy.set(2*(evt.clientX-rect.left)/rect.width-1,1-2*(evt.clientY-rect.top)/rect.height);
       }
@@ -439,6 +495,16 @@ export default class PracticeWarehouseTerminal {
       this.screen.updateWorldMatrix(true,false);const touch=this.ray.intersectObject(this.screen)[0];
       if(touch){this.pressScreen(touch.uv);return true;}
     }
+    const result=this.readTarget(),now=Date.now();
+    this.aimResult=result;this.nextAimAt=now+100;
+    if(result?.product)this.confirmedRead={...result,until:now+450};
+    this.drawLaser(now);
+    if(!result?.product&&onlyIfLabel)return false;
+    if(result?.product)this.capture(result.product,result.box);
+    else this.message='Etiqueta fuera de la mira. Acércate a una cara etiquetada de la carga.';
+    this.refresh();return true;
+  }
+  readTarget(){
     const root=this.controller.editor.document.getRoot(this.manifest.roomId),labelOwners=new Map();
     for(const [p,label] of this.labels){
       if(!root||!attached(label.root,root))continue;
@@ -446,25 +512,84 @@ export default class PracticeWarehouseTerminal {
       for(const mesh of label.root.children)if(mesh.visible)labelOwners.set(mesh,p);
     }
     const hit=this.ray.intersectObjects([...labelOwners.keys()],false)[0];
-    let product=hit&&labelOwners.get(hit.object);
-    if(product){
-      // Ordinary clicks miss the small labels. Only inspect scene geometry
-      // for occlusion when there is an actual label within the scanner's reach.
-      const meshes=[];
-      root.updateWorldMatrix(true,true);
-      root.traverseVisible(n=>{if(n.isMesh&&!n.userData.editorHelper&&!n.userData.editorRuntimeHelper&&n.material?.visible!==false)meshes.push(n);});
-      const far=this.ray.far;this.ray.far=hit.distance;
-      try{
-        if(this.ray.intersectObjects(meshes,false).some(h=>h.distance<hit.distance&&!(h.object.material?.transparent&&h.object.material.opacity<.2)))product=null;
-      }finally{this.ray.far=far;}
+    if(!hit)return null;
+    // Only check the room geometry when a label is actually under the ray.
+    // The red aiming beam is depth-tested against the rendered scene on misses.
+    const meshes=[];
+    root.updateWorldMatrix(true,true);
+    root.traverseVisible(n=>{if(n.isMesh&&!n.userData.editorHelper&&!n.userData.editorRuntimeHelper&&n.material?.visible!==false)meshes.push(n);});
+    const nearestBlocker=ray=>ray.intersectObjects(meshes,false).find(h=>{
+      const material=Array.isArray(h.object.material)?h.object.material[h.face?.materialIndex]:h.object.material;
+      return h.distance<ray.far-.00001&&material?.visible!==false&&!(material?.transparent&&material.opacity<.2);
+    });
+    const far=this.ray.far;this.ray.far=hit.distance;
+    try{
+      const blocked=nearestBlocker(this.ray);
+      if(blocked)return {hit:blocked};
+    }finally{this.ray.far=far;}
+    // In desktop view the scanner is to one side of the camera. A rack post
+    // can hide a sticker from its aperture even when the central sight sees it.
+    if(this.laser&&this.gun.visible&&!this.ctx.vrMode){
+      this.aimDesktopGun(hit.point);
+      const optical=this.emitterRay;
+      this.gun.localToWorld(optical.ray.origin.copy(this.laser.position));
+      optical.ray.direction.subVectors(hit.point,optical.ray.origin);
+      optical.far=optical.ray.direction.length();optical.ray.direction.normalize();
+      const blocked=nearestBlocker(optical);if(blocked)return {hit:blocked};
     }
-    if(!product&&onlyIfLabel)return false;
-    if(product)this.capture(product,hit.object.userData.warehouseBoxes?.[Math.floor(hit.faceIndex/2)]);else this.message='Etiqueta fuera de la mira. Acércate a una cara etiquetada de la carga.';
-    this.refresh();return true;
+    return {hit,localPoint:hit.object.worldToLocal(hit.point.clone()),product:labelOwners.get(hit.object),
+      box:hit.object.userData.warehouseBoxes?.[Math.floor(hit.faceIndex/2)]};
+  }
+  aimDesktopGun(point){
+    const gun=this.gun,aim=gun.parent.worldToLocal(this.gunAim.copy(point));
+    // Draw the hand back when looking closely at a carton so the aperture
+    // remains on the operator's side of the sticker.
+    gun.position.z=Math.max(-.32,Math.min(-.025,aim.z+.23));
+    gun.quaternion.setFromUnitVectors(GUN_FORWARD,aim.sub(gun.position).normalize());gun.rotateZ(-.12);
+    gun.updateWorldMatrix(true,false);
+  }
+  drawLaser(now){
+    if(!this.laser||!this.gun.visible)return;
+    const result=this.aimResult,read=this.confirmedRead;
+    const confirmed=result?.product&&read?.product===result.product&&read.box===result.box&&now<read.until;
+    this.laser.material.color.setHex(confirmed?LASER_READ:result?.product?LASER_READY:LASER_AIM);
+    if(result?.product){
+      const contact=confirmed?read:result;
+      contact.hit.object.updateWorldMatrix(true,false);
+      contact.hit.object.localToWorld(this.laserTarget.copy(contact.localPoint));
+    }else if(result)this.laserTarget.copy(result.hit.point);
+    else this.ray.ray.at(this.ray.far,this.laserTarget);
+    if(!this.ctx.vrMode)this.aimDesktopGun(this.laserTarget);
+    this.gun.updateWorldMatrix(true,false);this.gun.worldToLocal(this.laserTarget);
+    this.laserSpot.position.copy(this.laserTarget);this.laserSpot.visible=!!result?.product;
+    this.laserSpot.scale.setScalar(confirmed?1.65:1);
+    const direction=this.laserTarget.sub(this.laser.position),length=direction.length();
+    this.laser.visible=length>.001;
+    if(this.laser.visible){
+      this.laser.quaternion.setFromUnitVectors(BEAM_AXIS,direction.divideScalar(length));
+      this.laser.scale.set(1,length,1);
+    }
+  }
+  updateLaser(now){
+    if(!this.laser)return;
+    const source=this.scannerHand;
+    const input=this.ctx.vrMode&&this.ctx.raycontrol?.controllers?.find(row=>row.controller===source);
+    if(!this.gun.visible||(this.ctx.vrMode?(!source||source.userData.xrTouchActive||source.userData.xrRaySuppressed||
+      input?.currentIntersection?.state.xrMenu):this.desktopBlocked())){
+      this.laser.visible=this.laserSpot.visible=false;this.nextAimAt=0;return;
+    }
+    this.setRay(source,this.aimPointer);
+    if(now>=this.nextAimAt){
+      this.aimResult=this.readTarget();this.nextAimAt=now+100;
+    }
+    this.drawLaser(now);
   }
   capture(product,box) {
     this.selection={product,box};
     const row=this.selected=this.describe(product,box);this.page=0;
+    this.productPhoto?.cancel?.();
+    this.productPhoto=scannedPhoto(this,product,box,row);
+    this.contentKey=null;this.lastSignature='';
     if(this.controller.options.canRecord&&!this.controller.options.canRecord()){
       this.message='Consulta de observador. El historial muestra las lecturas registradas en la sala.';return;
     }
@@ -486,14 +611,18 @@ export default class PracticeWarehouseTerminal {
   }
   update() {
     this.updateXRAccess();
-    if(this.opened){this.mountTools();this.syncDesktopPresentation();}
-    const now=Date.now();if(now<this.nextAt)return;this.nextAt=now+500;
+    const now=Date.now();
+    if(this.opened){this.mountTools();this.syncDesktopPresentation();this.updateLaser(now);}
+    if(now<this.nextAt)return;this.nextAt=now+500;
     this.reconcile();if(this.opened)this.refresh();
     if(this.pending.size&&now>=(this.retryAt||0))this.flush();
   }
   dispose(){
+    this.productPhoto?.cancel?.();this.productPhoto=null;
     this.releaseXRAccess();
     this.dom.defaultView?.removeEventListener('keydown',this.onDesktopKey,{capture:true});
+    this.aimCanvas?.removeEventListener?.('pointermove',this.onAimMove);
+    this.aimCanvas?.removeEventListener?.('pointerleave',this.onAimLeave);
     this.hideDesktopPanel(false);
     for(const {root} of this.labels.values())disposeTree(root);
     this.labels.clear();disposeTree(this.tablet);disposeTree(this.gun);if(this.panel)this.panel.remove();

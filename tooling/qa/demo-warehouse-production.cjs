@@ -290,11 +290,11 @@ async function photographDispatchDoor(b, profile) {
   return filename;
 }
 
-async function scanProduct(b, carton=false) {
-  return b.call(carton => {
+async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01'}={}) {
+  const scan=await b.call(async (carton,beamScreenshot,code) => {
     const ctx=window.smartTwinViewer?.context || window.context;
     const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;
-    const [product,label]=[...terminal.labels].find(([,label])=>label.code==='REC-01-P01') || [];
+    const [product,label]=[...terminal.labels].find(([,label])=>label.code===code) || [];
     if(!product)throw Error('No hay ninguna etiqueta física.');
     const mesh=label.root.children.find(child=>!!child.userData.warehouseBoxes===carton);
     if(!mesh)throw Error('Falta la etiqueta de '+(carton?'caja':'pallet')+' de recepción.');
@@ -305,17 +305,80 @@ async function scanProduct(b, carton=false) {
       point.fromBufferAttribute(vertices,0).add(camera.position.clone().fromBufferAttribute(vertices,2)).multiplyScalar(.5);
       mesh.localToWorld(point);direction=camera.position.clone().set(0,1,0);
     }
-    const origin=point.clone().addScaledVector(direction,.16), previous=camera.position.clone(), rotation=camera.quaternion.clone();
+    const origin=point.clone().addScaledVector(direction,.65), previous=camera.position.clone(), rotation=camera.quaternion.clone();
+    if(camera.parent)camera.parent.worldToLocal(origin);
+    const expected=carton?mesh.userData.warehouseBoxes[0].boxId:label.code;
+    let image;
     try {
-      camera.position.copy(camera.parent ? camera.parent.worldToLocal(origin) : origin);
-      camera.lookAt(point);camera.updateWorldMatrix(true,false);
-      const button=[...terminal.panel.querySelectorAll('button')].find(el=>el.textContent==='Leer al centro');
-      button.click();
+      const deadline=performance.now()+4000;
+      for(;;){
+        camera.position.copy(origin);camera.lookAt(point);camera.updateWorldMatrix(true,false);
+        terminal.update();
+        if(terminal.gun.visible&&terminal.laser.visible&&terminal.laser.material.color.getHex()===0xffbe43)break;
+        if(performance.now()>deadline)throw Error('El láser no señaló la etiqueta visible '+expected);
+        await new Promise(requestAnimationFrame);
+      }
+      terminal.panel.querySelector('[data-wms-scan]').click();
+      if(!terminal.laser.visible||terminal.laser.material.color.getHex()!==0x39f79b)throw Error('Falta la confirmación verde al leer '+expected);
+      if(beamScreenshot){
+        ctx.renderer.render(ctx.scene,camera);
+        image=ctx.renderer.domElement.toDataURL('image/png');
+      }
     } finally {
       camera.position.copy(previous);camera.quaternion.copy(rotation);camera.updateWorldMatrix(true,false);
     }
-    return {expected:carton?mesh.userData.warehouseBoxes[0].boxId:label.code,selected:terminal.selected?.code,units:terminal.selected?.units,labels:terminal.labels.size,logs:terminal.logs.length};
-  },carton);
+    return {expected,selected:terminal.selected?.code,sku:terminal.selected?.sku,units:terminal.selected?.units,
+      labels:terminal.labels.size,logs:terminal.logs.length,image};
+  },carton,beamScreenshot,code);
+  if(scan.image){
+    scan.screenshot=path.join(output,'dispatch-scanner-hit.png');
+    fs.writeFileSync(scan.screenshot,Buffer.from(scan.image.split(',')[1],'base64'));delete scan.image;
+  }
+  return scan;
+}
+
+async function inspectProductCard(b,scan) {
+  return b.until(()=>b.call(async({expected,sku})=>{
+    const card=document.querySelector('.st-warehouse-tablet:not([hidden]) .st-wms-product-card');
+    if(!card||card.dataset.code!==expected||card.dataset.sku!==sku||!card.innerText.includes(sku)||!card.getClientRects().length)return false;
+    const photo=card.querySelector('canvas');
+    if(!photo||!['catalog','model'].includes(photo.dataset.source))return false;
+    const bounds=photo.getBoundingClientRect(),pixel=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+    if(bounds.width<=0||bounds.height<=0||!card.contains(pixel))return false;
+    // Read the rendered pixels, so an empty portrait carrying a valid identifier cannot pass.
+    const sample=document.createElement('canvas');sample.width=48;sample.height=32;
+    const ctx=sample.getContext('2d');ctx.drawImage(photo,0,0,48,32);
+    const rgba=ctx.getImageData(0,0,48,32).data,colors=new Set();
+    for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>32)colors.add((rgba[i]<<16)|(rgba[i+1]<<8)|rgba[i+2]);
+    if(colors.size<=8)return false;
+    const digest=await crypto.subtle.digest('SHA-256',rgba);
+    const sha256=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+    return {code:expected,sku,source:photo.dataset.source,pixelColors:colors.size,sha256};
+  },scan),'Falta la ficha visible con la imagen y la referencia de '+scan.expected,12000);
+}
+
+async function inspectCatalogReceipt(b,report){
+  const sku='demo-carton-natural';
+  const lot=await b.call(sku=>{
+    const op=smartTwinViewer.context.demo.warehouse.operations;
+    if(op.receptionBelt().components.conveyor.running)op.holdReceiving();
+    const order=op.createOrder(sku,1);op.authorize(order.id);return order.id;
+  },sku);
+  const code=await b.until(()=>b.call(lot=>{
+    const terminal=smartTwinViewer.context.demo.warehouse;
+    for(const [product,label] of terminal.labels){
+      if(terminal.operations.bindings.get(product.sourceEntry?.id)===lot)return label.code;
+    }
+    return false;
+  },lot),'La caja admitida no recibió su etiqueta física.',20000);
+  const item=await scanProduct(b,{code});
+  assert.equal(item.selected,code);assert.equal(item.sku,sku);assert.equal(item.units,1);
+  const card=await inspectProductCard(b,item);assert.equal(card.source,'catalog');
+  const asset='/modules/logistica-industrial/assets/wms/'+sku+'.webp';
+  assert(report.responses.some(r=>new URL(r.url).pathname===asset&&r.status===200),'No se descargó la foto de catálogo que corresponde al SKU.');
+  assert.match(await b.evaluate('document.querySelector(".st-wms-product-card canvas").getAttribute("aria-label")'),/cartón kraft/i);
+  await b.screenshot('dispatch-catalog-product');
+  return {lot,card,asset};
 }
 
 // Look through a clear bay between two mullions. A glass mesh placed in
@@ -439,11 +502,18 @@ async function run() {
         if (profile === 'public') await inspectCabTablet(b);
         await openTablet(b);
         report.screenshots.push(await inspectWindow(b,profile));
-        const scan=state.scan=await scanProduct(b);
+        const scan=state.scan=await scanProduct(b,{beamScreenshot:profile==='public'});
         assert.equal(scan.selected,scan.expected);assert(scan.units>0);assert(scan.labels>=2);assert.equal(scan.logs,1);
+        state.palletCard=await inspectProductCard(b,scan);
+        if(scan.screenshot)report.screenshots.push(scan.screenshot);
         try {
-          const carton=state.carton=await scanProduct(b,true);
+          const carton=state.carton=await scanProduct(b,{carton:true});
           assert.equal(carton.selected,carton.expected);assert.equal(carton.units,1);assert.equal(carton.logs,2);
+          state.cartonCard=await inspectProductCard(b,carton);
+          if(state.palletCard.source==='model'&&state.cartonCard.source==='model'){
+            assert.notEqual(state.cartonCard.sha256,state.palletCard.sha256,'La caja conserva la fotografía del pallet completo.');
+          }
+          await b.screenshot('dispatch-product-card-'+profile);
         } catch(error) {report.errors.push(profile+': '+error.message);}
         const last=state.carton?.selected||scan.selected;
         await b.until(()=>b.evaluate('(window.smartTwinViewer?.context?.demo?.warehouse || window.context?.editor?.demoWarehouse)?.pending.size===0'),'No se confirmó la lectura.');
@@ -461,6 +531,7 @@ async function run() {
         await waitForScene(b,profile);
         await openTablet(b);await trace(b,last);
         state.historyReloaded=true;
+        if(profile==='public')state.catalogReceipt=await inspectCatalogReceipt(b,report);
         if(profile==='workspace')state.room=await sharedScope(b,fixture,password);
         console.log(JSON.stringify({profile,scanned:scan.selected,labels:scan.labels,panes:state.architecture.panes.length,maps:Object.keys(state.architecture.maps),historyAfterReload:true}));
       });

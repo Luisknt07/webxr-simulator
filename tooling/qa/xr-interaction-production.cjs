@@ -110,26 +110,60 @@ async function run({expectedPublicSha256} = {}) {
       });
       assert(report.teleport.aiming && report.teleport.valid && report.teleport.visible);
       assert(report.teleport.moved > .1); assert(report.teleport.headUnchanged); assert(report.teleport.menuCancelled && report.teleport.disconnected);
-      report.warehouse = await b.call(() => {
+      report.warehouse = await b.call(async () => {
         const {ctx,input,sources,session,frame,pose,THREE} = xrQA;
-        const terminal=ctx.demo.warehouse, driving=ctx.demo.driving, before=terminal.logs.length;
+        const terminal=ctx.demo.warehouse, driving=ctx.demo.driving;
         session.inputSources=sources;
         input.step(1/72,frame);
-        function aimAndSelect(mesh, x=0, y=0) {
+        const right=input.controllers[1];
+        function aim(mesh, x=0, y=0, distance=.22) {
           ctx.scene.updateMatrixWorld(true);
           mesh.geometry.computeBoundingBox();
           const box=mesh.geometry.boundingBox, target=box.getCenter(new THREE.Vector3());
           target.x+=x*(box.max.x-box.min.x);target.y+=y*(box.max.y-box.min.y);
-          const start=mesh.localToWorld(target.clone().add(new THREE.Vector3(0,0,.22)));
+          const start=mesh.localToWorld(target.clone().add(new THREE.Vector3(0,0,distance)));
           mesh.localToWorld(target);
-          const right=input.controllers[1];
           pose(1,right.parent.worldToLocal(start),right.parent.worldToLocal(target));
           input.step(1/72,frame);
+          terminal.update();
+        }
+        function trigger() {
           for(const type of ['selectstart','selectend']) right.dispatchEvent({type});
           terminal.update();
         }
+        function aimAndSelect(mesh,x,y){aim(mesh,x,y);trigger();}
+        async function scanPallet(){
+          const label=[...terminal.labels.values()].find(label=>label.code==='REC-01-P01');
+          const sticker=label?.root.children.find(mesh=>!mesh.userData.warehouseBoxes);
+          if(!sticker)throw Error('Falta la etiqueta física de recepción para la prueba RV.');
+          const until=async (condition,error)=>{
+            const end=performance.now()+5000;
+            while(!condition()){
+              if(performance.now()>end)throw Error(error);
+              await new Promise(requestAnimationFrame);
+              terminal.update();
+            }
+          };
+          aim(sticker,0,0,.65);
+          await until(()=>terminal.laser?.visible&&terminal.laser.material.color.getHex()===0xffbe43,'El mando no resaltó la etiqueta visible.');
+          const screen=terminal.screenSurface.ctx,drawImage=screen.drawImage;
+          let painted;
+          // Observe the actual image painted to the texture of the wrist display.
+          screen.drawImage=function(image,...args){
+            const result=drawImage.call(this,image,...args);
+            if(image===terminal.productPhoto?.canvas)painted=image;
+            return result;
+          };
+          try{
+            trigger();
+            if(terminal.selected?.code!==label.code||terminal.laser.material.color.getHex()!==0x39f79b)throw Error('El gatillo no confirmó el pallet de recepción.');
+            await until(()=>painted&&terminal.productPhoto.source,'La pantalla RV no dibujó la imagen del producto escaneado.');
+            return {code:terminal.selected.code,sku:terminal.selected.sku,source:terminal.productPhoto.source};
+          }finally{delete screen.drawImage;}
+        }
         const results=[];
         for (const cab of [false,true]) {
+          const before=terminal.logs.length;
           if (cab && !driving.mount(ctx.demo.stats().vehicle.id)) throw Error('No se pudo montar la cabina RV.');
           terminal.update();
           if (terminal.opened || !terminal.xrLauncher?.mesh?.visible) throw Error('El acceso RV no está disponible con la tableta guardada.');
@@ -138,12 +172,13 @@ async function run({expectedPublicSha256} = {}) {
           const firstPage=terminal.page;
           aimAndSelect(terminal.screen,.33,-.415);
           if (terminal.page===firstPage) throw Error('No se pudo pasar de página en la pantalla RV.');
+          const scanned=cab?null:await scanPallet();
           aimAndSelect(terminal.screen,0,-.415);
           if (terminal.opened) throw Error('No se pudo guardar la tableta desde su pantalla RV.');
           aimAndSelect(terminal.xrLauncher.mesh);
           aimAndSelect(terminal.xrLauncher.mesh);
           if (terminal.opened) throw Error('El acceso directo RV no guardó la tableta.');
-          results.push({cab,openedAndClosed:true,changedPage:true,extraScans:terminal.logs.length-before});
+          results.push({cab,openedAndClosed:true,changedPage:true,scanned,extraScans:terminal.logs.length-before-(scanned?1:0)});
         }
         driving.unmount(true);
         return results;
