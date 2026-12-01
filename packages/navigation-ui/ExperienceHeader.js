@@ -6,6 +6,7 @@ const ICONS = {
   guide:'M5 3h11l4 4v14H5zM15 3v5h5M8 12h9M8 16h9',
   results:'M4 4h16v16H4zM8 15v2M12 11v6M16 7v10',
   overview:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  tablet:'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM8 7h8M8 11h6M11 18h2',
   xr:'M3 6h18l1 12h-6l-4-4-4 4H2L3 6ZM6 9v5M4 11.5h4M16 10h.01M19 13h.01',
   menu:'M4 6h16M4 12h16M4 18h16',
   microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8',

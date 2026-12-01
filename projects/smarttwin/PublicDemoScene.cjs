@@ -2,6 +2,36 @@
 const traffic=require('./PublicDemoTraffic.cjs');
 const {buildPublicDemoDocks}=require('./PublicDemoDocks.cjs');
 
+function finishArchitecture(document, base, additions, part, batch, solid) {
+  const coat = (object, preset, color, repeatX, repeatY) => {
+    const behaviors = document.getBehaviors(object).filter(value => value.type !== 'surfaceMaterial');
+    document.setBehaviors(object, [...behaviors, {type:'surfaceMaterial',preset,color,repeatX,repeatY}]);
+  };
+  const floor = base.environment.floor;
+  coat(floor,'tile-concrete','#a6c1c5',floor.scale.x / 4,floor.scale.z / 4);
+  for (const face of additions.filter(object => /^CEDI · (pared de muelles|dintel de acceso)$/.test(object.name))) {
+    coat(face,'wall-panel','#c6b49d',face.scale.x / 4,face.scale.y / 4);
+  }
+  for (const wall of base.environment.walls.filter(object => object.name.includes('lateral'))) {
+    const side = wall.position.x < 0 ? 'oeste' : 'este', x = wall.position.x;
+    const length = wall.scale.z, halfLength = length / 2, clearHalf = halfLength - 1.3;
+    const sill = 3.72, glassBase = sill + .10, glassTop = 5.28, height = glassTop - glassBase;
+    const mid = (glassBase + glassTop) / 2;
+    // The low wall keeps the safety notices, whiteboard and access routes on
+    // their original solid face. The glazing occupies an actual upper opening.
+    document.setTransform(wall,{position:[x,sill / 2,0],scale:[.16,sill,length]});
+    coat(wall,'wall-panel','#c6b49d',length / 4,sill / 4);
+    const frames = [
+      [[x,sill+.05,0],[.16,.1,length]], [[x,(5.6+glassTop)/2,0],[.16,5.6-glassTop,length]]
+    ];
+    for (const end of [-1,1]) frames.push([[x,mid,end*(halfLength-.65)],[.16,height,1.3]]);
+    for (let bay = 1; bay < 6; bay++) frames.push([[x,mid,clearHalf*(bay/3-1)],[.11,height,.07]]);
+    batch('CEDI · perfiles del ventanal '+side,'#536772',frames,true,.55);
+    part('CEDI · vidrio del ventanal '+side,'#c7e2e9',[x,mid,0],[.018,height,clearHalf*2],
+      [solid(),{type:'surfaceMaterial',preset:'glass',color:'#c7e2e9',opacity:.19,roughness:.16}]);
+  }
+}
+
 /** Dedicated public recipe. Retain the physical robot/pallet/forklift cell;
  * use the other half of the room for observable carton transfers. */
 function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorAssembly}) {
@@ -139,8 +169,12 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   for(const [index,offset]of [-.40,.40].entries()){
     part('Puesto de operación · brazo lateral '+(index+1),'#3d505b',[(armStart+rail.x)/2,(screenBottom+rail.y+.07)/2,consoleZ+offset],[rail.x-armStart,.088,.10],[solid()]);
   }
+  // Append after operating equipment so published machine and descendant IDs
+  // stay stable for existing dashboards, saved rooms and invitations.
+  finishArchitecture(document,base,additions,part,dockLayout.batch,solid);
   const studio=document.studio||{},existingIds=new Set(document.getObjects(roomId).map(object=>object.userData.editorId));
-  document.setStudio({groups:(studio.groups||[]).map(group=>Object.assign({},group,{members:group.members.filter(id=>existingIds.has(id))})).concat({id:'public-demo-transfer-hall',name:'Demostración · transferencia de cajas y recorrido',roomId,members:additions.map(object=>object.userData.editorId)})});
+  document.setStudio({environments:(studio.environments||[]).map(value=>value.roomId===roomId?Object.assign({},value,{sky:'day',skyColor:'#a8c5d3',horizonColor:'#e3e5df',groundColor:'#87908e',sunColor:'#ffefd7',sunIntensity:1.05,ambientIntensity:.45,exposure:.98}):value),
+    groups:(studio.groups||[]).map(group=>Object.assign({},group,{members:group.members.filter(id=>existingIds.has(id))})).concat({id:'public-demo-transfer-hall',name:'Demostración · transferencia de cajas y recorrido',roomId,members:additions.map(object=>object.userData.editorId)})});
   base.objects.push(...additions);base.conveyors.push(...belts);base.sources.push(source);base.receivers.push(rack,receivingDock.queue,dispatchDock.queue);base.links.push(...transferLinks);
   return Object.assign(base,{publicDemo:true,transfer:{source,belts,receiver,expectedUnits:8},rack,stock:rackStock[0],rackStock,rackLayout,incomingStock,staging,docks:dockLayout.docks,monitors:[dashboard],dashboard,doors,messages,packingBox,packingUnits,twoHandBox,floorPresentation:floor,traffic});
 }

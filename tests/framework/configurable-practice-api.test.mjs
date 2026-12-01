@@ -74,6 +74,36 @@ test('a practice room preserves the host operating book across an invitation, ho
  assert.equal(alternate.status,201,JSON.stringify(alternate.data));assert.equal(alternate.data.room.projectId,room.projectId);
 }));
 
+test('demonstration tablet isolates personal and group journals and attributes each reading to its operator',()=>fixture(async f=>{
+ const host=await viewer(f),visitor=await viewer(f,'demo_visitor');
+ const journal=BASE+'/demo-scans',scan={eventId:'demo-scan-10',code:'REC-01-P01',sku:'DEMO-STOCK',place:'Camión REC-01',quality:'Pendiente',lot:'LOT-1',time:5,units:4};
+ const send=(path,body,session)=>f.request(path,body,{cookie:session.cookie});
+ assert.equal((await f.request(journal)).status,401);
+ const first=await send(journal,{...scan,actor:'Otro operador',savedAt:1},host);
+ assert.equal(first.status,200,JSON.stringify(first.data));
+ assert.equal(first.data.scan.actor,host.data.user.displayName);assert(first.data.scan.savedAt>1);
+ assert.deepEqual((await send(journal,scan,host)).data,first.data);
+ assert.equal((await send(journal,{...scan,units:9},host)).status,409);
+ assert.equal((await send(journal,{...scan,code:'<invalid>'},host)).status,400);
+ assert.deepEqual((await send(journal,undefined,visitor)).data.scans,[]);
+ const created=await send('/api/studio/rooms',{projectId:'public-vr-robot-dispatch',projectRevision:1,roomId:'hall'},host);
+ assert.equal(created.status,201,JSON.stringify(created.data));
+ const room=created.data.room,path=journal+'/'+room.id;
+ assert.deepEqual((await send(path,undefined,host)).data.scans,[]);
+ assert([403,404].includes((await send(path,undefined,visitor)).status));
+ assert.equal((await send('/api/studio/rooms/join',{code:room.code,role:'participant'},visitor)).status,200);
+ const shared=await send(path,scan,visitor);
+ assert.equal(shared.status,200,JSON.stringify(shared.data));assert.equal(shared.data.scan.actor,visitor.data.user.displayName);
+ await f.close();await f.open();
+ assert.deepEqual((await send(path,undefined,host)).data.scans,[shared.data.scan]);
+ assert.deepEqual((await send(journal,undefined,host)).data.scans,[first.data.scan]);
+ assert.equal((await send('/api/studio/rooms/join',{code:room.code,role:'observer'},visitor)).status,200);
+ assert.deepEqual((await send(path,undefined,visitor)).data.scans,[shared.data.scan]);
+ assert.equal((await send(path,{...scan,eventId:'demo-scan-11'},visitor)).status,403);
+ assert.equal((await send('/api/studio/rooms/'+room.id+'/close',{},host)).status,200);
+ assert.equal((await send(path,undefined,host)).status,404);
+}));
+
 test('warehouse captures survive restart, retry idempotently and belong to the attempt owner',()=>fixture(async f=>{
  const player=await viewer(f),other=await viewer(f,'warehouse_observer'),cookie=player.cookie,attempt=await start(f,cookie);
  const path=BASE+'/attempts/'+attempt.id+'/scans',scan={eventId:'scan-event-1',code:'CEDI-IN-P01',sku:'SKU-A',place:'Muelle E01',quality:'good',lot:'LOT-1',time:13,units:8};

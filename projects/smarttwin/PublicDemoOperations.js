@@ -14,6 +14,49 @@ export default class PublicDemoOperations {
   const source=this.refs().source;if(!source)return;
   this.run=this.simulation.runSequence;this.catalog=schema.productSources.normalizeCatalog(source.components.source.config.catalog);
   this.orders=[];this.inspections=new Map();this.shipments=[];this.withdrawn=0;this.receivingPaused=false;this.elapsed=3;this.sequence=0;this.version=0;
+  this.bindings=new Map();this.movements=[];this.custody=new Map();this.nextObservation=0;this.shippedCount=0;this.shippedUnits=0;
+ }
+ exportLedger(){
+  this.syncRun();if(!this.orders)return undefined;
+  return {version:1,orders:this.orders.map(o=>({...o})),catalog:this.catalog.map(p=>({...p})),
+   inspections:[...this.inspections].slice(-128).map(([id,row])=>({id,...row})),shipments:this.shipments.slice(-64).map(({id,name,sku,units,mass,time})=>({id,name,sku,units,mass,time})),
+   bindings:[...this.bindings].slice(-128).map(([id,orderId])=>({id,orderId})),movements:this.movements.slice(-128),withdrawn:this.withdrawn,receivingPaused:this.receivingPaused,sequence:this.sequence,shippedCount:this.shippedCount,shippedUnits:this.shippedUnits};
+ }
+ applyLedger(ledger){
+  this.syncRun();if(!this.orders||!ledger||ledger.version!==1)return;
+  const rows=(key,n)=>Array.isArray(ledger[key])?ledger[key].slice(-n).filter(v=>v&&typeof v==='object'):[];
+  const str=(s,n=128)=>typeof s==='string'?s.slice(0,n):'';
+  const num=(v,max=1e9)=>Number.isFinite(v)?Math.min(max,Math.max(0,v)):0;
+  const catalog=rows('catalog',8);if(catalog.length)this.catalog=schema.productSources.normalizeCatalog(catalog);
+  this.orders=rows('orders',32).map(o=>({id:str(o.id),sku:str(o.sku),quantity:Math.floor(num(o.quantity,16)),admitted:Math.floor(num(o.admitted,num(o.quantity,16))),authorized:o.authorized===true,cancelled:o.cancelled===true}));
+  this.inspections=new Map(rows('inspections',128).map(o=>[str(o.id),{time:num(o.time),quality:str(o.quality,32),defect:str(o.defect,64)}]));
+  this.shipments=rows('shipments',64).map(o=>({id:str(o.id),sku:str(o.sku),name:str(o.name),units:num(o.units),mass:num(o.mass),time:num(o.time)}));
+  this.bindings=new Map(rows('bindings',128).map(o=>[str(o.id),str(o.orderId)]));
+  this.movements=rows('movements',128).map(o=>({id:str(o.id),sku:str(o.sku),kind:str(o.kind,40),place:str(o.place,180),time:num(o.time),orderId:str(o.orderId)}));
+  this.custody.clear();for(const o of this.movements)this.custody.set(o.id,o.place);
+  this.shippedCount=Math.max(this.shipments.length,num(ledger.shippedCount));this.shippedUnits=Math.max(this.shipments.reduce((sum,row)=>sum+row.units,0),num(ledger.shippedUnits));
+  this.sequence=Math.max(Math.floor(num(ledger.sequence)),...this.orders.map(o=>/^L\d{1,9}$/.test(o.id)?Number(o.id.slice(1)):0));this.receivingPaused=ledger.receivingPaused===true;this.withdrawn=num(ledger.withdrawn);this.version++;
+ }
+ trace(row,kind){
+  const place=row.location||'';this.custody.set(row.id,place);
+  this.movements.push({id:row.id,sku:row.sku,kind,place,time:this.simulation.time,orderId:this.bindings.get(row.id)||''});
+  if(this.movements.length>128)this.movements.shift();
+ }
+ observeCustody(){
+  const time=this.simulation.time;if(time<this.nextObservation)return;
+  this.nextObservation=time+.5;
+  const live=new Set();for(const row of this.loads()){
+   live.add(row.id);
+   if(this.custody.get(row.id)!==row.location)this.trace(row,this.custody.has(row.id)?'Traslado':'Ingreso');
+   for(const child of row.contents){
+    live.add(child.id);const location=row.sku+' · '+row.location;
+    if(this.custody.get(child.id)!==location)this.trace({...child,location},'Dentro de carga');
+   }
+  }
+  for(const id of this.custody.keys())if(!live.has(id))this.custody.delete(id);
+  for(const history of [this.inspections,this.bindings])if(history.size>128){
+   for(const id of history.keys()){if(history.size<=128)break;if(!live.has(id))history.delete(id);}
+  }
  }
  syncRun(){if(this.run!==this.simulation.runSequence)this.reset();}
  event(type,message){this.version++;this.simulation.event(this.refs().source.id,type,message);}
@@ -43,10 +86,14 @@ export default class PublicDemoOperations {
  holdReceiving(){const belt=this.receptionBelt(),release=!belt.components.conveyor.running;const result=this.simulation.command(belt.id,release?'start':'stop',undefined,'module');this.event('receiving-hold',release?'Recepción liberada a la línea.':'Recepción retenida para inspección y retirada.');return result;}
  step(delta){
   this.syncRun();const {source}=this.refs();if(!source)return;const c=source.components.source;this.elapsed=Math.min(120,this.elapsed+delta);
+  this.observeCustody();
   if(this.receivingPaused||!c.enabled||!c.running||c.paused||c.emergency||this.elapsed<c.interval)return;
   const order=this.orders.find(o=>o.authorized&&!o.cancelled&&o.admitted<o.quantity);if(!order)return;
   c.config.catalog=JSON.stringify([this.catalog.find(p=>p.id===order.sku)]);
-  if(this.simulation.sourceRuntime.generate(source)){order.admitted++;this.elapsed=0;this.version++;this.simulation.refreshVariables();}
+  if(this.simulation.sourceRuntime.generate(source)){
+   const entry=c.queue[c.queue.length-1];if(entry)this.bindings.set(entry.id,order.id);
+   order.admitted++;this.elapsed=0;this.version++;this.simulation.refreshVariables();
+  }
  }
  command(action,targetId){
   if(!['powerOn','start','stop','pause','emergency','resetEmergency'].includes(action))throw Error('Mando no disponible.');
@@ -62,22 +109,22 @@ export default class PublicDemoOperations {
    const reserved=!!(p&&(p.heldBy||p.robotOwnerId||p.robotReservedBy||p.vehicleOwnerId||p.vehicleReservedBy));
    const damaged=(entry.members||[]).find(m=>m.spec.quality==='defective');
    const packing=p&&p.packing;
-   return{id:entry.id,sku:spec.id,name:packing?'Caja de embalaje · '+entry.units+' unidades':entry.members?'Pallet · '+entry.units+' unidades':spec.name,type:packing?'tote':entry.members?'pallet':spec.type,units:entry.units,mass:meta.mass===undefined?schema.productSources.entryMass(entry):meta.mass,width:meta.width||spec.width,depth:meta.depth||spec.depth,height:meta.height||spec.height,quality:damaged?'defective':meta.quality||spec.quality||'good',defect:damaged?damaged.spec.defect:meta.defect||spec.defect||'none',location:packing?'Mesa de embalaje':owner?owner.object.name:'En transferencia',inspected:!!inspection,inspection,withdrawable:[r.source&&r.source.id,r.arrival&&r.arrival.id].includes(entry.ownerId)&&!reserved,shippable:entry.ownerId===(r.dispatch&&r.dispatch.id)&&!reserved&&!!inspection,contents:(entry.members||[]).map(m=>({id:m.id,sku:m.spec.id,name:m.spec.name,units:m.units,mass:schema.productSources.entryMass(m),quality:m.spec.quality,defect:m.spec.defect}))};
+   return{id:entry.id,sku:spec.id,name:packing?'Caja de embalaje · '+entry.units+' unidades':entry.members?'Pallet · '+entry.units+' unidades':spec.name,type:packing?'tote':entry.members?'pallet':spec.type,units:entry.units,mass:meta.mass===undefined?schema.productSources.entryMass(entry):meta.mass,width:meta.width||spec.width,depth:meta.depth||spec.depth,height:meta.height||spec.height,quality:damaged?'defective':meta.quality||spec.quality||'good',defect:damaged?damaged.spec.defect:meta.defect||spec.defect||'none',location:p&&p.heldBy?'En mano':packing?'Mesa de embalaje':owner?owner.object.name:p&&!entry.ownerId&&!p.freeMotion?'En el piso':'En transferencia',inspected:!!inspection,inspection,withdrawable:[r.source&&r.source.id,r.arrival&&r.arrival.id].includes(entry.ownerId)&&!reserved,shippable:entry.ownerId===(r.dispatch&&r.dispatch.id)&&!reserved&&!!inspection,contents:(entry.members||[]).map(m=>({id:m.id,sku:m.spec.id,name:m.spec.name,units:m.units,mass:schema.productSources.entryMass(m),quality:m.spec.quality,defect:m.spec.defect}))};
   });
  }
- inspect(id){this.entry(id);const row=this.loads().find(p=>p.id===id);this.inspections.set(id,{time:this.simulation.time,quality:row.quality,defect:row.defect});this.event('load-inspected','Inspeccionada '+id+' · '+row.name+' · '+row.quality);return this.loads().find(p=>p.id===id);}
+ inspect(id){this.entry(id);const row=this.loads().find(p=>p.id===id);this.inspections.set(id,{time:this.simulation.time,quality:row.quality,defect:row.defect});this.trace(row,'Inspección');this.event('load-inspected','Inspeccionada '+id+' · '+row.name+' · '+row.quality);return this.loads().find(p=>p.id===id);}
  withdraw(id){
   const row=this.loads().find(load=>load.id===id);if(!row||!row.withdrawable)throw Error('Solo se retiran cargas libres de recepción; las cargas en proceso se conservan.');
   const e=this.entry(id),record=this.simulation.records.get(e.ownerId),units=e.units;
   if(!this.simulation.sourceRuntime.remove(record,e,'retirada de recepción'))throw Error('La carga cambió de propietario.');
-  this.simulation.processorRuntime.consume(e);this.simulation.sourceRuntime.materialize(record);this.withdrawn+=units;this.event('receiving-withdrawn','Retiradas '+units+' unidades de recepción.');
+  this.simulation.processorRuntime.consume(e);this.simulation.sourceRuntime.materialize(record);this.withdrawn+=units;this.trace(row,'Retirada');this.event('receiving-withdrawn','Retiradas '+units+' unidades de recepción.');
  }
  finishPallet(){const r=this.refs(),robot=r.robot.components.robot;if(robot.entry||!['idle','return','wait-output'].includes(robot.phase))throw Error('Espera a que el robot libere la carga antes de cerrar el pallet parcial.');const result=this.simulation.palletQueueRuntime.command(r.assembly,'sealPallet');if(!result)throw Error('No hay un pallet parcial libre para cerrar.');return result;}
  ship(id){
   const row=this.loads().find(load=>load.id===id);if(!row||!row.shippable)throw Error('Deposita la carga en DESPACHO e inspecciónala antes de confirmar la salida.');
   const entry=this.entry(id),r=this.refs().dispatch,index=entry.product.item.palletIndex;
   if(!this.simulation.palletQueueRuntime.releasePallet(r,index))throw Error('Despeja la carga y habilita despacho para expedir.');
-  this.shipments.push({...row,time:this.simulation.time});this.event('shipment-confirmed','Expedido '+row.id+' · '+row.units+' unidades / '+row.mass+' kg.');
+  this.shipments.push({...row,time:this.simulation.time});if(this.shipments.length>64)this.shipments.shift();this.shippedCount++;this.shippedUnits+=row.units;this.trace(row,'Expedición');this.event('shipment-confirmed','Expedido '+row.id+' · '+row.units+' unidades / '+row.mass+' kg.');
  }
  snapshot(){
   this.syncRun();const r=this.refs(),s=this.simulation,c=r.source.components.source,arrival=r.arrival.components.source,assembly=r.assembly.components.palletQueue,rack=r.rack.components.palletQueue,dispatch=r.dispatch.components.palletQueue;
@@ -89,6 +136,6 @@ export default class PublicDemoOperations {
   else if(ready){tone='ready';instruction='Pallet disponible en 04 RECOGIDA: A en Quest o G en escritorio. Deposita con A o K en almacén o despacho.';}
   else if(!this.orders.some(o=>o.authorized&&!o.cancelled&&o.admitted<o.quantity)&&!c.generatedUnits)instruction='Recepción espera tu orden: elige producto y cantidad, pulsa Preparar lote y después Autorizar entradas.';
   else if(assembly.queue.length&&!r.robot.components.robot.entry)instruction='Puedes completar el pallet con otro lote o detener el robot y pulsar Cerrar pallet parcial.';
-  return{time:s.time,tone,instruction,paused:!!s.getPanelSnapshot(r.source.id,'line').variables.paused,receivingPaused:this.receivingPaused,receptionHeld:!this.receptionBelt().components.conveyor.running,catalog:this.catalog.map(p=>({...p})),orders:this.orders.map(o=>({...o})),loads,shipments:this.shipments.slice(-8),withdrawn:this.withdrawn,shipped:this.shipments.length,shippedUnits:this.shipments.reduce((n,p)=>n+p.units,0),generated:c.generatedUnits,total:this.orders.reduce((n,o)=>n+(o.cancelled?o.admitted:o.quantity),0),arrived:arrival.receivedUnits,waiting:arrival.queue.length,palletized:r.robot.components.robot.completed,pallets:assembly.assembly.completed,partial:assembly.pallets[0].sealed?0:assembly.pallets[0].items.length,ready,stock:rack.queue.length,slots:rack.rack.layout.cells.length,dispatched:dispatch.queue.length,machines,events:s.events.filter(e=>r.records.some(row=>row.id===e.objectId)).slice(-6).reverse()};
+  return{time:s.time,tone,instruction,paused:!!s.getPanelSnapshot(r.source.id,'line').variables.paused,receivingPaused:this.receivingPaused,receptionHeld:!this.receptionBelt().components.conveyor.running,catalog:this.catalog.map(p=>({...p})),orders:this.orders.map(o=>({...o})),loads,shipments:this.shipments.slice(-8),withdrawn:this.withdrawn,shipped:this.shippedCount,shippedUnits:this.shippedUnits,generated:c.generatedUnits,total:this.orders.reduce((n,o)=>n+(o.cancelled?o.admitted:o.quantity),0),arrived:arrival.receivedUnits,waiting:arrival.queue.length,palletized:r.robot.components.robot.completed,pallets:assembly.assembly.completed,partial:assembly.pallets[0].sealed?0:assembly.pallets[0].items.length,ready,stock:rack.queue.length,slots:rack.rack.layout.cells.length,dispatched:dispatch.queue.length,machines,events:s.events.filter(e=>r.records.some(row=>row.id===e.objectId)).slice(-6).reverse()};
  }
 }

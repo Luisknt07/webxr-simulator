@@ -569,6 +569,7 @@ class StudioService {
           // A finished code cannot be resumed. Retire its transient payloads
           // so invisible closed rooms cannot permanently exhaust the account.
           for(const table of ['studio_locks','studio_workshop_locks','studio_room_events','studio_room_workshops'])this.db.prepare('DELETE FROM '+table+' WHERE room_id=?').run(room.id);
+          this.practices?.retireRoomJournal?.(room.id);
           this.db.exec('COMMIT');
         } catch(error) { this.db.exec('ROLLBACK'); throw error; }
         if (this.media) for (const member of members) this.media.revoke(room.id,member.user_id);

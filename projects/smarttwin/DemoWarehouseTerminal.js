@@ -1,0 +1,113 @@
+import PracticeWarehouseTerminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
+import data from '../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs';
+import {publicDemoWarehouseScans} from '../../modules/logistica-industrial/scenarios/DemoWarehouseJournal.js';
+
+// The same native entry survives the source, belt, robot, vehicle and dispatch.
+// Manual cartons already have an individual SKU that survives unpacking.
+function entryCode(entry,object) {
+  const sku=entry?.spec?.id||'';
+  if(/^(?:REC-01-P\d+|DEMO-STOCK-\d+)(?:-C\d+)?$/.test(sku))return sku;
+  const id=entry?.id||object.userData.editorId;
+  const authored=/^custom-public-(\d+)$/.exec(id);
+  if(authored)return 'DEM-A'+authored[1];
+  const match=/^custom-public-(\d+):(\d+):(\d+)(?::cargo(\d+))?$/.exec(id);
+  if(match)return 'DEM-'+match[1]+'-'+match[2]+'-'+match[3]+(match[4]===undefined?'':'-C'+(Number(match[4])+1));
+  return data.identity({record:{id},object},{}).code;
+}
+function stamp(seconds){return Math.floor(seconds||0)+' s';}
+
+export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
+  constructor(ctx,sceneDocument,operations,options={}) {
+    const dom=ctx.renderer.domElement.ownerDocument;
+    const controller={editor:{ctx,document:sceneDocument},runtime:operations.simulation,manifest:{roomId:operations.simulation.roomId},
+      options:{...options,onWarehouseScans:options.onWarehouseScans||publicDemoWarehouseScans},current:()=>!this.disposed&&(!options.current||options.current())};
+    super(controller,dom);this.operations=operations;this.loadIndex=new Map();this.codes=new Map();this.boxSignatures=new WeakMap();
+    this.onKey=event=>{
+      if(event.code!=='Digit8'||event.repeat||event.altKey||event.ctrlKey||event.metaKey||ctx.vrMode||ctx.editor?.active||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.studio?.drawer?.hidden===false||!controller.current())return;
+      if(event.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName))return;
+      event.preventDefault();this.toggle();
+    };dom.defaultView?.addEventListener('keydown',this.onKey);
+  }
+  identity(product) {
+    const entry=product.sourceEntry,object=product.object,sku=product.record?.components?.product?.config?.sku;
+    const code=/^(?:REC-01-P\d+|DEMO-STOCK-\d+)$/.test(sku||'')?sku:entryCode(product.record?{id:product.record.id}:entry,object);
+    const boxes=(entry?.members||[]).map(child=>{
+      const match=/:cargo(\d+)$/.exec(child.id);
+      return {boxId:entryCode(child,object),entryId:child.id,name:child.spec.name,sku:child.spec.id,unitMassKg:child.spec.mass,lotId:this.operations.bindings.get(child.id)||'',
+        quality:child.spec.quality,defect:child.spec.defect,...(match?{contactIndex:Number(match[1])}:{})};
+    });
+    // Native carton entries are allocated when a hand first comes close. The
+    // authored pallet already specifies their identities, count and unit mass.
+    if(!entry?.members&&entry&&product.record?.components.product?.config.manualUnpacking&&entry.units<=64){
+      for(let i=0;i<entry.units;i++){
+        const boxId=code+'-C'+(i+1);
+        boxes.push({boxId,entryId:entry.id+':cargo'+i,contactIndex:i,name:'Caja '+(i+1)+' · '+code,sku:boxId,unitMassKg:entry.spec.mass,lotId:'',quality:entry.spec.quality,defect:entry.spec.defect});
+      }
+    }
+    return {code,objectId:entry?.id||product.record?.id,boxes};
+  }
+  reconcile(){
+    for(const [product,label] of this.labels){
+      const signature=product.sourceEntry?.members?.map(m=>m.id).join('|')||'';
+      if(this.boxSignatures.get(product)!==signature){this.boxSignatures.set(product,signature);
+        // Keep the pallet's front labels and replace the carton atlas after a pick.
+        if(label.composition!==undefined&&label.composition!==signature)this.removeLabel(product);
+      }
+    }
+    super.reconcile();
+    for(const [product,label] of this.labels)label.composition=this.boxSignatures.get(product)??(product.sourceEntry?.members?.map(m=>m.id).join('|')||'');
+  }
+  refresh(){
+    if(!this.opened)return;
+    this.nativeLoads=this.operations.loads();this.loadIndex=new Map(this.nativeLoads.map(row=>[row.id,row]));
+    super.refresh();
+  }
+  describe(product,box) {
+    const entry=product.sourceEntry,id=this.identity(product),native=this.loadIndex.get(entry?.id),row=data.describe(this.runtime,{},product);
+    if(id.objectId)this.codes.set(id.objectId,id.code);
+    for(const item of id.boxes)this.codes.set(item.entryId,item.boxId);
+    const orders=[...new Set([this.operations.bindings.get(entry?.id),...id.boxes.map(b=>b.lotId)].filter(Boolean))].join(', ');
+    const place=product.heldBy?'En mano':native?.location||row.place;
+    Object.assign(row,{code:id.code,objectId:id.objectId,place,sku:native?.sku||row.sku,name:native?.name||row.name,type:native?.type||row.type,
+      lot:orders,orders,contents:id.boxes.map(b=>b.boxId),quality:native?.quality||row.quality,defect:native?.defect||row.defect});
+    if(!box)return row;
+    return {...row,code:box.boxId,traceId:box.entryId,name:box.name,sku:box.sku,type:'Caja',units:1,massKg:Number(box.unitMassKg)||0,orders:box.lotId,lot:box.lotId,
+      quality:box.quality||row.quality,defect:box.defect||row.defect,contents:[],place:id.code+' · '+place};
+  }
+  sections(rows,selected){
+    const op=this.operations,inspections=Object.fromEntries(op.inspections);
+    const pages=data.terminalPages({},rows,selected,[],{inspections}).filter(page=>page.name!=='Trazabilidad');
+    // Queued units can have no mesh yet. Include their native quantity exactly once.
+    const seen=new Set(rows.map(row=>row.objectId));
+    const physical=rows.concat(this.nativeLoads.filter(o=>!seen.has(o.id)).map(o=>({sku:o.sku,place:o.location,units:o.units,ownerId:o.location})));
+    pages.find(page=>page.name==='Existencias físicas').lines=data.physicalInventory(physical).map(o=>o.sku+' · '+o.quantity+' ud · '+o.place);
+    const unit=id=>this.codes.get(id)||id;
+    if(selected)pages.push({name:'Recorrido de la carga',lines:op.movements.filter(o=>o.id===(selected.traceId||selected.objectId)).slice().reverse().map(o=>o.kind+' · '+o.place+' · '+stamp(o.time))});
+    pages.push({name:'Recepción y lotes',lines:op.orders.map(o=>o.id+' · '+o.sku+' · '+o.admitted+'/'+o.quantity+' admitidas · '+(o.cancelled?'Cancelado':o.admitted===o.quantity?'Completo':o.authorized?'Autorizado':'Por autorizar'))},
+      {name:'Catálogo',lines:op.catalog.map(p=>p.id+' · '+p.name+' · '+p.mass+' kg')},
+      {name:'Inspecciones',lines:[...op.inspections].reverse().map(([id,i])=>unit(id)+' · '+(i.quality==='good'?'Conforme':i.quality)+' · '+i.defect+' · '+stamp(i.time))},
+      {name:'Expediciones',lines:op.shipments.slice().reverse().map(s=>unit(s.id)+' · '+s.sku+' · '+s.units+' ud · '+stamp(s.time))},
+      {name:'Movimientos',lines:op.movements.slice().reverse().map(o=>unit(o.id)+' · '+o.kind+' · '+o.place+' · '+stamp(o.time)+(o.orderId?' · '+o.orderId:''))},
+      {name:'Trazabilidad',lines:this.logs.slice().reverse().map(o=>o.code+' · '+o.place+' · '+stamp(o.time)+' · '+(o.savedAt?new Date(o.savedAt).toLocaleString('es')+' · '+o.actor:'Pendiente de guardar'))});
+    return pages;
+  }
+  toggle(){this.loaded=false;this.nextRead=Date.now()+5000;return super.toggle();}
+  update(){
+    if(this.opened&&Date.now()>=(this.nextRead||0)){this.nextRead=Date.now()+5000;this.loaded=false;this.load();}
+    super.update();
+  }
+  dispose(){this.disposed=true;this.dom.defaultView?.removeEventListener('keydown',this.onKey);super.dispose();}
+}
+
+export function syncWorkspaceDemoWarehouse(editor){
+  const operations=editor.lineMonitors?.extension?.operations,studio=editor.ctx.studio,client=studio?.client;
+  const userId=client?.user?.id||'',roomId=studio?.room?.id||'',run=editor.simulation.runSequence;
+  const same=()=>editor.lineMonitors?.extension?.operations===operations&&editor.simulation.runSequence===run&&
+    (editor.ctx.studio?.client?.user?.id||'')===userId&&(editor.ctx.studio?.room?.id||'')===roomId;
+  if(editor.demoWarehouse&&!editor.demoWarehouse.controller.current()){editor.demoWarehouse.dispose();editor.demoWarehouse=null;}
+  if(!operations||!editor.simulation.running||editor.active)return;
+  if(!editor.demoWarehouse)editor.demoWarehouse=new DemoWarehouseTerminal(editor.ctx,editor.document,operations,{
+    current:same,canRecord:()=>studio?.room?.role!=='observer',savedMessage:roomId?'Lectura guardada en la sala.':userId?'Lectura guardada en tu cuenta.':'Lectura guardada en este navegador.',
+    onWarehouseScans:userId?event=>client.demoWarehouseScans(event,roomId):publicDemoWarehouseScans});
+  editor.demoWarehouse.update();
+}

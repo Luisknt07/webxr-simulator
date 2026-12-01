@@ -123,3 +123,19 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
 /* Reserve a bottom lane for the tour companion on compact screens. */
 body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-study-trigger{bottom:116px;max-width:calc(100vw - 32px)}
 @media(max-width:700px){body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .scene-navigation-hint{bottom:104px;max-width:calc(100vw - 32px)}body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-study-trigger{bottom:151px}}
+
+.st-warehouse-tablet:not([hidden]){display:flex;flex-direction:column;gap:.42rem;position:fixed;z-index:150;left:max(12px,env(safe-area-inset-left));bottom:max(65px,env(safe-area-inset-bottom));width:min(385px,calc(100vw - 24px));max-height:55vh;overflow:auto;box-sizing:border-box;border:3px solid #354b51;border-radius:16px;padding:.9rem;color:#eef8f6;background:#112c35;box-shadow:0 9px 28px #091c2480;pointer-events:auto}
+.st-warehouse-tablet[hidden]{display:none}
+.st-warehouse-tablet .st-wms-toolbar{display:flex;justify-content:space-between;align-items:center;gap:.4rem;flex:none}
+.st-warehouse-tablet h3,.st-warehouse-tablet p{margin:.25rem 0}
+.st-warehouse-tablet h3{color:#91ebcf;font-size:1rem}
+.st-warehouse-tablet p{color:#b8d3d5;font-size:.83rem}
+.st-warehouse-tablet ul{padding:0;margin:0;list-style:none;min-height:0;overflow-y:auto}
+.st-warehouse-tablet li{padding:.3rem 0;border-bottom:1px solid #315057;overflow-wrap:anywhere}
+.st-warehouse-tablet button{background:#244951;border:1px solid #49717a;border-radius:.4rem;padding:.4rem;color:#effaf7;cursor:pointer}
+.st-warehouse-tablet button:hover,.st-warehouse-tablet button:focus-visible{background:#34615d}
+.st-warehouse-tablet select{width:100%;min-height:38px;background:#1b3b44;color:#eaf7f7;border:1px solid #53727d;border-radius:.4rem;padding:0 .45rem;font:inherit}
+
+.st-tour-shortcuts [hidden]{display:none}
+body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))):not(.vr-mode):not(.immersive):not(.editor-active):not([data-practice-game=true]) .st-tour-shortcuts:has([data-warehouse-action=tablet]:not([hidden])){display:flex!important;top:auto;bottom:5.4rem}
+body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))) .st-tour-shortcuts:has([data-warehouse-action=tablet]) button:not([data-warehouse-action=tablet]){display:none}

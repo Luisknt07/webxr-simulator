@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "c9cb670532ba15da64895f3a6b045ac21e6d2298",
-  "bundleSha256": "824f8023ecf985fc062bf3901d1982900e73f7498a24b5dddb911d1be0904641",
+  "revision": "e57189a74c3960d4fde18fa1457905dbe5c19051",
+  "bundleSha256": "dc30985c35e41b370d0f4a14bff5af44c71d165bacf5c26a78ec6a5ce9bfc21b",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "824f8023ecf985fc062bf3901d1982900e73f7498a24b5dddb911d1be0904641"
+      "sha256": "dc30985c35e41b370d0f4a14bff5af44c71d165bacf5c26a78ec6a5ce9bfc21b"
     },
     {
       "path": "cad-worker.js",
@@ -3048,7 +3048,7 @@
     },
     {
       "path": "modules/logistica-industrial/practices/ui/practice.css",
-      "sha256": "3747b3ff62c8f1501eccf12ea25b188e0322f6c8f989d0c74c146d280af5154d"
+      "sha256": "80e56483f662588e4c6db4d3179691b0dab759cb0ebcc02aa124aa5e368683f9"
     },
     {
       "path": "modules/turismo/assets/angel.basis",
@@ -3432,7 +3432,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "47741919a0c2cacd03ae75e47e15705e8184e21e50f2442a6b47882c81a0be55"
+      "sha256": "b2088e53cbb09006dd6d343bff76683399f46347196bcf979c97ecd6b21cb0c6"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -3784,7 +3784,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "bfb60da4f9db49f52b708a058d35ef7cc03e31564478fa25f05da980e8125407"
+      "sha256": "288235cd72db9b2ffb3b2cc96280406748ec25807b72f6d2454c573d9bd218c2"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4108,7 +4108,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "1167272af87c490f119cb9fd68df562cf095eb16ec9b3e035f37a06f6b5b6ba1"
+      "sha256": "cf67d6a234c3e23b7a7c7e0c71e922bb890ca02ae2b756938804a92dd1d62af2"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",
@@ -4128,13 +4128,13 @@
     },
     {
       "path": "scenario-library.js",
-      "sha256": "d2cae92088f53cb8dbd9d9006e96615ec5ab0e4f71afae67cb9f1bebfe747c8e"
+      "sha256": "3b46dcb09aa71339182a5fa05dd2bd8835e7d317056ec979335a76c99a8da89e"
     }
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "885f9bc008c6807b2a3a",
-    "statsSha256": "7ecfffa0306363fea7f6a111dbc85525dbb5c9c7785645ef80db8680011821ec",
+    "hash": "5070939e0b8e9545f6ac",
+    "statsSha256": "796553507db9915b6706a7d6eae23f7aac52b641c3eb88a0c5648c7a5d930edf",
     "assets": [
       {
         "path": "121.js",
@@ -4174,7 +4174,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7634598
+        "size": 7647893
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4218,7 +4218,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3822974
+        "size": 3823373
       },
       {
         "path": "receiving-video-guide.js",
@@ -4226,7 +4226,7 @@
       },
       {
         "path": "scenario-library.js",
-        "size": 75993
+        "size": 76150
       }
     ]
   }

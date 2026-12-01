@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto');
 const progress=require('../schema/PracticeProgress.cjs');
 const recipes=require('../configurable/Recipes.cjs');
 const sessionSchema=require('../schema/PracticeSession.cjs');
+const {normalizeScan,HISTORY_LIMIT}=require('../schema/WarehouseScan.cjs');
 const canonicalSettings=value=>sessionSchema.normalizeAttemptSettings(recipes.normalizedOptions(value));
 const stableEvidence=receipt=>JSON.stringify({config:receipt.config,done:receipt.checkpoint&&receipt.checkpoint.done,baseline:receipt.checkpoint&&receipt.checkpoint.baseline,penalty:receipt.checkpoint&&receipt.checkpoint.penalty});
 
@@ -17,8 +18,56 @@ module.exports=class PracticeProgressService {
    attempt_id TEXT NOT NULL REFERENCES logistics_practice_attempts(id) ON DELETE CASCADE,
    event_id TEXT NOT NULL, scanned_at INTEGER NOT NULL, observation TEXT NOT NULL,
    PRIMARY KEY(attempt_id,event_id));
+ CREATE TABLE IF NOT EXISTS logistics_demo_scans(
+   scope TEXT NOT NULL, event_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES studio_users(id) ON DELETE CASCADE,
+   room_id TEXT REFERENCES studio_rooms(id) ON DELETE CASCADE, scanned_at INTEGER NOT NULL, actor TEXT NOT NULL,
+   observation TEXT NOT NULL, PRIMARY KEY(scope,event_id));
+ CREATE INDEX IF NOT EXISTS logistics_demo_scan_room ON logistics_demo_scans(room_id);
  `);if(!this.db.prepare('PRAGMA table_info(logistics_practice_attempts)').all().some(row=>row.name==='checkpoint'))this.db.exec('ALTER TABLE logistics_practice_attempts ADD COLUMN checkpoint TEXT');this.initialized=true;}
  fail(status,message,code='practice_invalid'){throw this.host.error(status,message,code);}
+ scan(data){try{return normalizeScan(data);}catch(error){this.fail(400,error.message);}}
+ journalBytes(userId){
+  this.init();
+  return this.db.prepare(`SELECT COALESCE(SUM(length(CAST(observation AS BLOB))+length(CAST(actor AS BLOB))),0) AS n
+   FROM logistics_demo_scans WHERE scope=? OR room_id IN (SELECT id FROM studio_rooms WHERE host_id=?)`).get('user:'+userId,userId).n;
+ }
+ retireRoomJournal(roomId){this.init();this.db.prepare('DELETE FROM logistics_demo_scans WHERE room_id=?').run(roomId);}
+ async demoScans(req,roomId,method,body,user,send){
+  let event,chargedId=user.id;
+  if(method==='POST'){
+   this.host.limitScan(req,user.id);
+   event=this.scan(await body(3072));
+   const current=this.host.activeUser(req);
+   if(current.id!==user.id)this.fail(409,'La cuenta activa cambió. Vuelve a abrir la tableta.');
+   user=current;
+  }
+  if(roomId){
+   const {room,member}=this.host.roomAccess(roomId,user);
+   chargedId=room.host_id;
+   if(event&&member.role==='observer')this.fail(403,'Los observadores solo pueden consultar las lecturas.','observer_readonly');
+  }
+  const scope=roomId?'room:'+roomId:'user:'+user.id;
+  const unpack=row=>({...JSON.parse(row.observation),savedAt:row.scanned_at,actor:row.actor});
+  if(!event){
+   const rows=this.db.prepare('SELECT observation,scanned_at,actor FROM logistics_demo_scans WHERE scope=? ORDER BY rowid').all(scope);
+   send(200,{scans:rows.map(unpack),previous:[]});return true;
+  }
+  const observation=JSON.stringify(event);
+  let row;
+  this.db.exec('BEGIN IMMEDIATE');
+  try{
+   row=this.db.prepare('SELECT observation,scanned_at,actor FROM logistics_demo_scans WHERE scope=? AND event_id=?').get(scope,event.eventId);
+   if(row&&row.observation!==observation)this.fail(409,'El identificador de lectura ya corresponde a otro registro.');
+   if(!row){
+    row={observation,scanned_at:this.host.now(),actor:user.display_name};
+    this.db.prepare('INSERT INTO logistics_demo_scans(scope,event_id,user_id,room_id,scanned_at,actor,observation) VALUES(?,?,?,?,?,?,?)').run(scope,event.eventId,user.id,roomId,row.scanned_at,row.actor,observation);
+    this.db.prepare('DELETE FROM logistics_demo_scans WHERE scope=? AND rowid NOT IN (SELECT rowid FROM logistics_demo_scans WHERE scope=? ORDER BY rowid DESC LIMIT ?)').run(scope,scope,HISTORY_LIMIT);
+    this.host.checkQuota(chargedId);
+   }
+   this.db.exec('COMMIT');
+  }catch(error){this.db.exec('ROLLBACK');throw error;}
+  send(200,{recorded:true,scan:unpack(row)});return true;
+ }
  read(userId){const row=this.db.prepare('SELECT value FROM logistics_practice_progress WHERE user_id=?').get(userId),value=row?JSON.parse(row.value):null;return progress.normalize(value&&value.sourceSha256!==progress.SOURCE_SHA256?null:value,userId);}
  settings(data){const value=recipes.normalizedOptions(data),plan=recipes.plan(data.practiceId,Object.assign({},data,value));if(plan.cediData)value.cediData=plan.cediData;return value;}
  roomSetup(user,request){
@@ -39,6 +88,7 @@ module.exports=class PracticeProgressService {
  }
  async handle(req,res,parts,method,body,user,send){
   this.init();const route=parts.slice(1).join('/'),now=this.host.now();
+  if(parts[1]==='demo-scans'&&parts.length<=3&&['GET','POST'].includes(method))return this.demoScans(req,parts[2]||null,method,body,user,send);
   if(route==='progress'&&method==='GET'){send(200,{progress:this.read(user.id),routes:progress.ROUTES,capabilities:recipes.matrix(),sourceSha256:progress.SOURCE_SHA256});return true;}
   if(route==='attempts'&&method==='POST'){
    const data=await body(32768);let settings;try{settings=this.settings(data);}catch(error){this.fail(400,error.message);}
@@ -82,15 +132,7 @@ module.exports=class PracticeProgressService {
     const previous=this.db.prepare('SELECT s.observation,s.scanned_at FROM logistics_practice_scans s JOIN logistics_practice_attempts a ON a.id=s.attempt_id WHERE a.user_id=? AND a.practice_id=? AND a.id<>? ORDER BY s.scanned_at DESC,s.rowid DESC LIMIT 32').all(user.id,attempt.practice_id,attempt.id);
     send(200,{scans:rows.map(row=>JSON.parse(row.observation)),previous:previous.map(row=>({...JSON.parse(row.observation),savedAt:row.scanned_at}))});return true;
    }
-   const data=await body(3072),event={};
-   if(!data||typeof data!=='object'||Array.isArray(data))this.fail(400,'La lectura debe contener sus observaciones.');
-   for(const [key,max] of Object.entries({eventId:72,code:96,sku:128,place:180,quality:48,lot:180})){
-    if(typeof data[key]!=='string'||data[key].length>max||/[\x00-\x1f]/.test(data[key]))this.fail(400,'Campo de lectura no válido.');
-    event[key]=data[key];
-   }
-   if(!/^[a-zA-Z0-9-]{8,72}$/.test(event.eventId)||!/^[A-Z0-9. $/+%-]{1,96}$/.test(event.code)||
-    !event.sku||!event.place||!Number.isFinite(data.time)||data.time<0||!Number.isFinite(data.units)||data.units<0)this.fail(400,'Identidad o cantidad de lectura no válida.');
-   event.time=data.time;event.units=data.units;
+   const event=this.scan(await body(3072));
    const existing=this.db.prepare('SELECT observation FROM logistics_practice_scans WHERE attempt_id=? AND event_id=?').get(attempt.id,event.eventId);
    if(existing&&existing.observation!==JSON.stringify(event))this.fail(409,'El identificador de lectura ya corresponde a otro registro.');
    if(!existing){

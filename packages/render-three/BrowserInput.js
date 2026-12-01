@@ -34,8 +34,9 @@ export default class BrowserInput {
       ctx.cameraRig.add(controller); ctx.cameraRig.add(grip); this.controllers.push(controller);
       this.listen(controller, 'connected', event => {const data = this.ray.addController(controller, event.data); data.grip = grip;});
       this.listen(controller, 'disconnected', () => {this.ray.removeController(controller); updateXRGrip(ctx.renderer, controller, null, null);});
-      this.listen(controller, 'selectstart', () => this.ray.onSelectStart({target: controller}));
-      this.listen(controller, 'selectend', () => this.ray.onSelectEnd({target: controller}));
+      let toolPress=false;
+      this.listen(controller, 'selectstart', () => {toolPress=!!this.options.consumeSelect?.(controller);if(!toolPress)this.ray.onSelectStart({target:controller});});
+      this.listen(controller, 'selectend', () => {if(!toolPress)this.ray.onSelectEnd({target:controller});toolPress=false;});
     }
     ctx.controllers = this.controllers;
     this.listen(window, 'keydown', event => {
@@ -47,6 +48,7 @@ export default class BrowserInput {
     this.listen(document, 'visibilitychange', () => {if (document.hidden) this.reset();});
     this.listen(canvas, 'contextmenu', event => event.preventDefault());
     this.listen(canvas, 'pointerdown', event => {
+      if(event.button===0&&this.options.consumeSelect?.(null,event)){event.preventDefault();return;}
       if (!this.lookAllowed() || event.button !== 0 || this.lockPress || this.drag) return;
       if (this.options.desktopPointerLock && !this.pointerLockUnavailable && (!event.pointerType || event.pointerType === 'mouse')) {
         // The first press only captures the mouse. A later press uses the
@@ -120,7 +122,7 @@ export default class BrowserInput {
     this.ctx.scene.updateMatrixWorld(true); this.ray.execute(this.ctx, 0, 0);
     this.ray.onSelectStart({target: this.desktop}); return true;
   }
-  select() {if (this.beginSelect()) this.ray.onSelectEnd({target: this.desktop});}
+  select() {if(!this.options.consumeSelect?.(null)&&this.beginSelect())this.ray.onSelectEnd({target:this.desktop});}
   buildTouch() {
     const root = document.createElement('nav'); root.className = 'xr-browser-touch'; root.setAttribute('aria-label', 'Controles táctiles'); this.touch = root;
     for (const kind of ['move', 'look']) {

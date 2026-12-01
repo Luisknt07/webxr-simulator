@@ -220,4 +220,4 @@ class Detail {
   }
   dispose() {this.restoreBindings(); this.releaseMaps();}
 }
-module.exports = {Detail, pixels, kindOf, uvAt, SIZE, PERIOD_M};
+module.exports = {Detail, architecture: require('./architectural-surfaces.cjs'), pixels, kindOf, uvAt, SIZE, PERIOD_M};

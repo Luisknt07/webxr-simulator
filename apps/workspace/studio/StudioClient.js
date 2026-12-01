@@ -83,6 +83,10 @@ export default class StudioClient {
   async deleteCheckpoint(id) { return this.request('DELETE', '/checkpoints/' + encodeURIComponent(id), {}); }
   async createRoom(options) { return (await this.request('POST', '/rooms', options)).room; }
   async listRooms() { return (await this.request('GET', '/rooms')).rooms; }
+  demoWarehouseScans(event, roomId = '') {
+    const route = '/practices/demo-scans' + (roomId ? '/' + encodeURIComponent(roomId) : '');
+    return event === undefined ? this.request('GET', route) : this.request('POST', route, event);
+  }
   async closeRoom(id) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/close', {}); }
   async joinRoom(code, role = 'participant') { return (await this.request('POST', '/rooms/join', {code, role})).room; }
   async getRoom(id, after = 0) { return (await this.request('GET', '/rooms/' + encodeURIComponent(id) + '?after=' + after)).room; }

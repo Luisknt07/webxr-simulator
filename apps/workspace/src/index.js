@@ -51,6 +51,7 @@ import RayControl from '../../../packages/render-three/src/RayControl.js';
 import Teleport from '../../../packages/render-three/src/Teleport.js';
 import SceneEditor from '../../../packages/tools/editor/src/SceneEditor.js';
 import PublicDemoOperations from '../../../projects/smarttwin/PublicDemoOperations.js';
+import {syncWorkspaceDemoWarehouse} from '../../../projects/smarttwin/DemoWarehouseTerminal.js';
 import PublicDemoReceptionDisplay from '../../../projects/smarttwin/PublicDemoReceptionDisplay.js';
 import StudioExperience from '../studio/StudioExperience.js';
 import ProjectWorkspaceTabs from '../../../packages/tools/editor/src/ProjectWorkspaceTabs.js';
@@ -578,6 +579,7 @@ export function init() {
       unlock: () => controls.unlock(),
       clearKeyboard: clearKeyboardState,
       createProjectModules: projectModulesFor,
+      syncDemoWarehouse:syncWorkspaceDemoWarehouse,
       createLineMonitorExtension: editor => {
         const operations = new PublicDemoOperations(editor.simulation);
         if (!operations.supportsReception()) return null;
@@ -675,7 +677,7 @@ function onDesktopCanvasClick(event) {
 
 function onDesktopSelectStart(event) {
   if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen)) return;
-  const terminal=context.editor?.practiceController?.warehouse;
+  const terminal=context.editor?.practiceController?.warehouse||context.editor?.demoWarehouse;
   if(event.button===0&&terminal?.opened&&terminal.scan(null,event)){context.warehouseDesktopTrigger=true;return;}
   desktopVehicleAtMouseDown = context.drivingVehicle || null;
   if (context.vrMode || (context.editor && context.editor.active) || !desktopControllerData) return;
@@ -844,7 +846,8 @@ function onSelectStart(ev) {
   if (context.vrMode) {
     const data = raycontrol.controllers.find(entry => entry.controller === ev.target);
     if (context.studioMenuOpen || data && data.currentIntersection && data.currentIntersection.state.xrMenu) ev.target.userData.studioMenuTrigger = true;
-    else if(context.editor?.practiceController?.warehouse?.scan(ev.target)){ev.target.userData.warehouseTrigger=true;return;}
+    else {const terminal=context.editor?.practiceController?.warehouse||context.editor?.demoWarehouse;
+      if(terminal?.opened){terminal.scan(ev.target);ev.target.userData.warehouseTrigger=true;return;}}
   }
   // @FIXME Hack for Oculus Browser issue
   if (OculusBrowser) {

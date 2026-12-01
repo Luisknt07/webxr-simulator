@@ -49,9 +49,9 @@ function drawCode(ctx,code,width,y) {
 // All carton stickers on a load share a single mesh, atlas and draw call.
 // The native cargo bounds carry the box order used by the operating book.
 function cartonLabels(dom,product,boxes) {
-  if(boxes.length<2||boxes.length>64)return null;
+  if(!boxes.length||boxes.length>64)return null;
   let owner;
-  product.object.traverseVisible(node=>{if(!owner&&node.userData.palletCargoContactBoxes?.length===boxes.length)owner=node;});
+  product.object.traverseVisible(node=>{const bounds=node.userData.palletCargoContactBoxes;if(!owner&&bounds&&(bounds.length===boxes.length||boxes.every(box=>Number.isInteger(box.contactIndex)&&bounds[box.contactIndex])))owner=node;});
   if(!owner)return null;
   const codes=boxes.map(box=>box.boxId);
   if(codes.some(code=>!/^[A-Z0-9. $/+%-]{1,96}$/.test(code)))return null;
@@ -59,7 +59,8 @@ function cartonLabels(dom,product,boxes) {
   const height=THREE.Math.ceilPowerOfTwo(boxes.length)*128,surface=sheet(dom,width,height);if(!surface)return null;
   const transform=new THREE.Matrix4().getInverse(product.object.matrixWorld).multiply(owner.matrixWorld);
   const positions=[],uv=[],indices=[];
-  for(const [i,pair] of owner.userData.palletCargoContactBoxes.entries()){
+  for(const [i,box] of boxes.entries()){
+    const pair=owner.userData.palletCargoContactBoxes[box.contactIndex??i];
     drawCode(surface.ctx,codes[i],width,128*i);
     const [min,max]=pair,x=(min[0]+max[0])/2,z=(min[2]+max[2])/2;
     const w=Math.min((max[0]-min[0])*.72,.22),d=Math.min(w*.42,(max[2]-min[2])*.65);
@@ -84,6 +85,9 @@ export default class PracticeWarehouseTerminal {
     this.page=0;this.nextAt=0;this.opened=false;this.ray=new THREE.Raycaster();this.ray.far=3.5;
     this.message='Apunta al código de una carga a menos de 3,5 m.';
   }
+  identity(product){return warehouse.identity(product,this.manifest);}
+  describe(product,box){return box?warehouse.describeBox(this.runtime,this.manifest,product,box):warehouse.describe(this.runtime,this.manifest,product);}
+  sections(rows,selected){return warehouse.terminalPages(this.manifest,rows,selected,this.logs,this.controller.workflow?.state,this.previous);}
   addLabel(product,code) {
     const bounds=product.bounds;if(!bounds||bounds.isEmpty()||!product.object.parent)return;
     const pattern=warehouse.barcode(code),surface=sheet(this.dom,THREE.Math.ceilPowerOfTwo(Math.max(256,pattern.width*2)),128);if(!surface)return;
@@ -104,17 +108,18 @@ export default class PracticeWarehouseTerminal {
       label.position.z+=sign*.002;label.rotation.y=sign===1?0:Math.PI;root.add(label);
     }
     if(!root.children.length){g.dispose();material.dispose();texture.dispose();return;}
-    const cartons=cartonLabels(this.dom,product,warehouse.identity(product,this.manifest).boxes);
+    const cartons=cartonLabels(this.dom,product,this.identity(product).boxes);
     if(cartons)root.add(cartons);
     object.add(root);this.labels.set(product,{root,code});
   }
   reconcile() {
-    for(const [product,label] of this.labels)if(!this.runtime.products.has(product.object)||!product.object.parent){disposeTree(label.root);this.labels.delete(product);}
+    for(const product of this.labels.keys())if(!this.runtime.products.has(product.object)||!product.object.parent)this.removeLabel(product);
     for(const product of this.runtime.products.values()){
       if(this.labels.has(product)||!product.object.parent||!attached(product.object))continue;
-      this.addLabel(product,warehouse.identity(product,this.manifest).code);
+      this.addLabel(product,this.identity(product).code);
     }
   }
+  removeLabel(product){const label=this.labels.get(product);if(label){disposeTree(label.root);this.labels.delete(product);}}
   setupTools() {
     if(this.gun)return;
     const gun=this.gun=helper(new THREE.Group());gun.name='Lector óptico WMS';
@@ -179,9 +184,10 @@ export default class PracticeWarehouseTerminal {
   }
   async load(){
     if(this.loaded||this.loading||!this.controller.options.onWarehouseScans)return;
-    this.loading=true;
+    this.loading=true;const known=new Set(this.logs.map(row=>row.eventId));
     try{const result=await this.controller.options.onWarehouseScans();if(!this.controller.current())return;
-      const found=new Map((result.scans||[]).concat(this.logs).map(row=>[row.eventId,row]));this.logs=[...found.values()].slice(-128);this.previous=result.previous||[];this.loaded=true;
+      const local=this.logs.filter(row=>this.pending.has(row.eventId)||!known.has(row.eventId));
+      const found=new Map((result.scans||[]).concat(local).map(row=>[row.eventId,row]));this.logs=[...found.values()].slice(-128);this.previous=result.previous||[];this.loaded=true;
     }catch{if(this.controller.current())this.message='No se pudo consultar el historial guardado.';}
     finally{this.loading=false;}
   }
@@ -190,10 +196,10 @@ export default class PracticeWarehouseTerminal {
     if(!this.opened)return;
     const rows=Array.from(this.runtime.products.values())
       .filter(p=>p.object.parent&&!p.packedInto&&!p.palletAssemblyOwner)
-      .map(p=>warehouse.describe(this.runtime,this.manifest,p));
+      .map(p=>this.describe(p));
     const selected=this.selection?.box&&this.labels.has(this.selection.product)?
-      warehouse.describeBox(this.runtime,this.manifest,this.selection.product,this.selection.box):rows.find(row=>row.code===this.selected?.code)||this.selected;
-    this.pages=warehouse.terminalPages(this.manifest,rows,selected,this.logs,this.controller.workflow?.state,this.previous).flatMap(sectionRows);
+      this.describe(this.selection.product,this.selection.box):rows.find(row=>row.code===this.selected?.code)||this.selected;
+    this.pages=this.sections(rows,selected).flatMap(sectionRows);
     this.page=Math.min(this.page,this.pages.length-1);const page=this.pages[this.page];
     const title=page.name+(page.parts>1?' · '+page.part+'/'+page.parts:'');
     const sections=this.pages.map((p,i)=>p.part===1?[i,p.name]:null).filter(Boolean);
@@ -250,19 +256,24 @@ export default class PracticeWarehouseTerminal {
   }
   capture(product,box) {
     this.selection={product,box};
-    const row=this.selected=box?warehouse.describeBox(this.runtime,this.manifest,product,box):warehouse.describe(this.runtime,this.manifest,product);this.page=0;
+    const row=this.selected=this.describe(product,box);this.page=0;
+    if(this.controller.options.canRecord&&!this.controller.options.canRecord()){
+      this.message='Consulta de observador. El historial muestra las lecturas registradas en la sala.';return;
+    }
     const eventId=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
     const event={eventId,code:row.code,sku:row.sku,place:row.place,quality:row.quality,lot:row.lot,units:row.units,time:this.runtime.time};
     this.logs.push(event);if(this.logs.length>128)this.logs.shift();
-    if(this.controller.options.onWarehouseScans){this.pending.set(eventId,event);this.message='Lectura registrada en el equipo. Guardando en tu intento…';this.flush();}
+    if(this.controller.options.onWarehouseScans){this.pending.set(eventId,event);this.message='Lectura registrada en el equipo. Guardando…';this.flush();}
     else this.message='Lectura en el historial local de esta ejecución.';
   }
   async flush() {
     if(this.writing||!this.pending.size)return;this.writing=true;
     try{
-      for(const [id,event] of this.pending){await this.controller.options.onWarehouseScans(event);if(!this.controller.current())return;this.pending.delete(id);}
-      this.message='Lectura guardada en el historial de tu intento.';
-    }catch{if(this.controller.current())this.message='Lectura pendiente de conexión. Se reintentará en este intento.';}
+      for(const [id,event] of this.pending){const result=await this.controller.options.onWarehouseScans(event);if(!this.controller.current())return;
+        if(result?.scan){const i=this.logs.findIndex(row=>row.eventId===id);if(i>=0)this.logs[i]=result.scan;}
+        this.pending.delete(id);}
+      this.message=this.controller.options.savedMessage||'Lectura guardada en el historial de tu intento.';
+    }catch{if(this.controller.current())this.message='Lectura pendiente de conexión. Se reintentará mientras la sesión siga abierta.';}
     finally{this.writing=false;this.retryAt=Date.now()+5000;}
   }
   update() {

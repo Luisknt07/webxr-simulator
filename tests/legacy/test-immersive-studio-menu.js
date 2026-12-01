@@ -90,7 +90,12 @@ async function campaignPages(){
     // Locked campaign items still open their configuration for isolated preview;
     // the evaluated campaign start must remain blocked, not silently unlock.
     rayPress(f,'item:SF-02');assert.equal(f.menu.page,'practiceSetup');assert.equal(f.menu.practicePages.settings.executionMode,'isolated');rayPress(f,'practice-setting:executionMode');assert.equal(f.menu.practicePages.settings.executionMode,'campaign');assert(f.menu.regions.find(row=>row.key==='practice-start').disabled);rayPress(f,'practice-start');assert.equal(launches.length,0);
-    rayPress(f,'practice-setting:executionMode');assert.equal(f.menu.practicePages.settings.executionMode,'isolated');assert(!f.menu.regions.find(row=>row.key==='practice-start').disabled);
+    rayPress(f,'practice-setting:executionMode');assert.equal(f.menu.practicePages.settings.executionMode,'isolated');
+    for(let page=0;page<3;page++){
+      assert.equal(f.menu.practicePages.setupPage,page);assert(f.menu.regions.find(row=>row.key==='practice-start').disabled);
+      rayPress(f,'practice-start');assert.equal(launches.length,0);rayPress(f,'practice-setup-next',page%2);
+    }
+    assert.equal(f.menu.practicePages.setupPage,3);assert(!f.menu.regions.find(row=>row.key==='practice-start').disabled);
     f.menu.navigate('scenes');await flush();f.menu.tick(.016);rayPress(f,'item:cedi');await flush();f.menu.tick(.016);assert.equal(f.menu.items.length,5);assert.equal(f.menu.items[0].key,'CEDI-01');rayPress(f,'item:CEDI-01',0);assert.equal(f.menu.page,'practiceSetup');
     const pages=f.menu.practicePages;assert.equal(pages.settings.device,'vr');rayPress(f,'practice-setting:executionMode');assert.equal(pages.settings.executionMode,'campaign');assert(!f.menu.regions.some(row=>row.key==='practice-setting:device'));for(const key of ['mode','difficulty','caseId','executionMode','evaluation'])assert(f.menu.regions.find(row=>row.key==='practice-setting:'+key));
     rayPress(f,'practice-setting:difficulty',0);rayPress(f,'practice-setting:difficulty');assert.equal(pages.settings.difficulty,3);assert.equal(pages.settings.caseId,'A','D3 does not choose an incident case on behalf of the learner.');
@@ -99,6 +104,8 @@ async function campaignPages(){
     rayPress(f,'practice-help:voice');assert.equal(pages.settings.helps.voice,true);rayPress(f,'practice-help:voice');assert.equal(pages.settings.helps.voice,false);
     rayPress(f,'practice-setup-next',0);assert.equal(pages.setupPage,2);assert(!f.menu.regions.some(row=>row.key==='practice-layout:1'),'Only an active matching montage can expose native layout adjustments.');assert.deepEqual(pages.settings.layout,{preset:'prepared',overrides:[]});
     rayPress(f,'practice-setup-next');assert.equal(pages.setupPage,3);const sourceRecord=recipes.entry('CEDI-01');for(const step of sourceRecord.steps)assert(f.menu.canvas.text.some(value=>value.includes(step.title)));
+    assert(f.menu.regions.find(row=>row.key==='practice-start').disabled);rayPress(f,'practice-start');assert.equal(launches.length,0);
+    rayPress(f,'practice-setup-next',0);assert.equal(pages.setupPage,4);assert(f.menu.canvas.text.some(value=>value.includes('SKU')));assert(!f.menu.regions.find(row=>row.key==='practice-start').disabled);
     rayPress(f,'practice-start');await flush();assert.equal(launches.length,1);assert.equal(launches[0].id,'CEDI-01');assert.deepEqual(launches[0].settings,recipes.normalizedOptions({mode:'manual',caseId:'A',difficulty:3,executionMode:'campaign',evaluation:'assessed',device:'vr',helps:{text:true,voice:false,hints:'none'},cediData:require('../../modules/logistica-industrial/practices/configurable/CediOperatingData.cjs').defaults()}));assert(!f.menu.opened);assert(controller);assert.equal(controller.snapshot().totalUnits,48);assert.equal(fixture.runtime.products.size,6);
     f.menu.open('practice');f.menu.tick(.016);assert.equal(f.menu.panel,panel);assert.equal(f.menu.state,rayState);assert.equal(f.menu.group,group);assert.equal(f.canvases.length,1);
     assert(f.menu.regions.find(row=>row.key==='practice-next').disabled);rayPress(f,'practice-next');assert.equal(next.length,0);

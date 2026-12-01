@@ -48,6 +48,20 @@ assert.equal(records.filter(record=>record.components.palletQueue&&/pallets del 
 assert.equal(roof.length, 1, 'The selected public cell must have one enclosed industrial roof.');
 assert.equal(architecture.filter(object => /RV luminaria LED de techo/.test(object.name)).length, 4);
 scene.updateMatrixWorld(true);
+for (const wall of walls) {
+  const west = wall.position.x < 0, side = west ? 'oeste' : 'este';
+  const glass = architecture.find(object => object.name === 'CEDI · vidrio del ventanal ' + side);
+  const frame = architecture.find(object => object.name === 'CEDI · perfiles del ventanal ' + side);
+  const direction = new THREE.Vector3(west ? -1 : 1, 0, 0);
+  assert(glass && frame);
+  for (const z of [-7.3,-4.4,-1.45,1.45,4.4,7.3]) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(wall.position.x - direction.x,4.55,z),direction,0,2);
+    assert(ray.intersectObject(glass,true).length > 0);
+    assert.equal(ray.intersectObjects([wall,frame],true).length,0,'Daylight passes through each real upper opening.');
+    ray.ray.origin.y = 1.65;
+    assert(ray.intersectObject(wall,true).length > 0,'The original pedestrian-height boundary stays closed.');
+  }
+}
 for (let i=0;i<walls.length;i++) for (let j=i+1;j<walls.length;j++) {
   const a=new THREE.Box3().setFromObject(walls[i]), b=new THREE.Box3().setFromObject(walls[j]);
   const overlap=Math.max(0,Math.min(a.max.x,b.max.x)-Math.max(a.min.x,b.min.x))*Math.max(0,Math.min(a.max.y,b.max.y)-Math.max(a.min.y,b.min.y))*Math.max(0,Math.min(a.max.z,b.max.z)-Math.max(a.min.z,b.min.z));

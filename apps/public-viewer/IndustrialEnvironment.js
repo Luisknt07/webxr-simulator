@@ -29,6 +29,29 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     reflectionBuilds: 0, reflectionReady: !!previous.environment};
   let disposed = false, reflections = null, lost = false, reflectionAttempted = false, finishesActive = false;
   const surfaceDetail = new industrialSurfaces.Detail(THREE); stats.surfaceDetail = surfaceDetail.stats;
+  const architecture = industrialSurfaces.architecture, mapPool = new architecture.MapPool(THREE, ctx);
+  const mapped = [], textureRefs = new Set();
+  let mapEdge = 0;
+  function syncArchitecture() {
+    if (!mapped.length || typeof Image !== 'function') return;
+    const edge = mapPool.edge();
+    if (edge === mapEdge) return;
+    mapPool.release(textureRefs);
+    mapEdge = edge;
+    for (const {material, settings} of mapped) {
+      for (const [field, slot] of Object.entries(architecture.fields)) {
+        if (!settings[field] || (field === 'texture' && settings.colorMapMode === 'none')) continue;
+        material[slot] = null;
+        material.needsUpdate = true;
+        const entry = mapPool.acquire(settings[field], textureRefs, edge);
+        entry.ready.then(texture => {
+          if (!disposed && edge === mapEdge && texture) { material[slot] = texture; material.needsUpdate = true; }
+        }).catch(() => {
+          if (!disposed && !entry.reported) { entry.reported = true; console.warn('No se pudo cargar el acabado ' + settings[field]); }
+        });
+      }
+    }
+  }
   const ceiling = new industrialLighting.CeilingLighting(THREE);
   ceiling.update(documentModel, documentModel.roomId, 0, config.industrialInterior);
   stats.ceiling = ceiling.stats;
@@ -62,11 +85,20 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
       (Array.isArray(node.material) ? node.material : [node.material]).filter(Boolean).forEach(material => {
         if (!material.color || material.userData.studioColorSpace === 'linear') return;
         const saved = {material, color: material.color.clone(), roughness: material.roughness, metalness: material.metalness,
-          emissive: material.emissive && material.emissive.clone(), emissiveIntensity: material.emissiveIntensity, map: material.map, colorSpace: material.userData.studioColorSpace};
+          emissive: material.emissive && material.emissive.clone(), emissiveIntensity: material.emissiveIntensity,
+          opacity: material.opacity, transparent: material.transparent, depthWrite: material.depthWrite, colorSpace: material.userData.studioColorSpace};
         surfaces.push(saved);
         if (settings && settings.color) material.color.set(settings.color);
         material.color.convertSRGBToLinear(); material.userData.studioColorSpace = 'linear';
         material.roughness = settings ? settings.roughness : .94; material.metalness = settings ? settings.metalness : 0;
+        if (settings && settings.opacity < 1) { material.opacity = settings.opacity; material.transparent = true; material.depthWrite = false; }
+        if (settings && architecture.supports(settings)) {
+          saved.maps = Object.fromEntries(Object.values(architecture.fields).map(slot => [slot, material[slot]]));
+          saved.compile = material.onBeforeCompile; saved.normalScale = material.normalScale.clone();
+          architecture.installShader(THREE, material, settings);
+          material.normalScale.setScalar(settings.normalStrength ?? 1);
+          mapped.push({material, settings});
+        }
         if (settings && settings.emissiveMode === 'custom' && material.emissive) {material.emissive.set(settings.emissive).convertSRGBToLinear(); material.emissiveIntensity = settings.emissiveIntensity;}
         material.needsUpdate = true;
       });
@@ -85,6 +117,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   const releaseShadow = () => {if (sun.shadow.map) {sun.shadow.map.dispose(); sun.shadow.map = null;}};
   const sync = (delta = 0) => {
     if (disposed || lost) return;
+    syncArchitecture();
     const current = ctx.graphics && ctx.graphics.getLimits ? ctx.graphics.getLimits() : null, xr = !!(ctx.vrMode || renderer && renderer.xr && renderer.xr.isPresenting);
     const headset=!!(ctx.graphics&&ctx.graphics.hints&&ctx.graphics.hints.standaloneXR);
     const features = industrialLighting.budget(current, ctx.graphics?.hints, xr, config.renderQuality);
@@ -116,13 +149,15 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   sync();
   return {sun, stats, sync, dispose() {
     if (disposed) return; disposed = true;
-    ceiling.dispose(); surfaceDetail.dispose(); finishes?.dispose();
+    ceiling.dispose(); surfaceDetail.dispose(); finishes?.dispose(); mapPool.release(textureRefs);
     if (canvas && canvas.removeEventListener) {canvas.removeEventListener('webglcontextlost', loseContext); canvas.removeEventListener('webglcontextrestored', restoreContext);}
     lights.forEach(light => scene.remove(light)); releaseShadow(); releaseReflections();
     shadows.forEach(saved => {saved.node.castShadow = saved.cast; saved.node.receiveShadow = saved.receive;});
     markerMaterials.forEach((visible, material) => {material.visible = visible;});
     surfaces.forEach(saved => {const material = saved.material; material.color.copy(saved.color); material.roughness = saved.roughness; material.metalness = saved.metalness;
-      if (material.emissive && saved.emissive) material.emissive.copy(saved.emissive); material.emissiveIntensity = saved.emissiveIntensity; material.map = saved.map;
+      if (material.emissive && saved.emissive) material.emissive.copy(saved.emissive); material.emissiveIntensity = saved.emissiveIntensity;
+      material.opacity = saved.opacity; material.transparent = saved.transparent; material.depthWrite = saved.depthWrite;
+      if (saved.maps) {Object.assign(material, saved.maps); material.onBeforeCompile = saved.compile; material.normalScale.copy(saved.normalScale);}
       if (saved.colorSpace === undefined) delete material.userData.studioColorSpace; else material.userData.studioColorSpace = saved.colorSpace; material.needsUpdate = true;});
     scene.background = previous.background; scene.fog = previous.fog; scene.environment = previous.environment;
     if (renderer) {renderer.toneMappingExposure = previous.exposure; if (renderer.shadowMap) renderer.shadowMap.enabled = previous.shadows;}

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import DemoVehicleEntry from './DemoVehicleEntry.js';
 import VehicleFacilityView from '../../modules/logistica-industrial/functions/montacargas/runtime/VehicleFacilityView.js';
 import PublicDemoOperations from '../../projects/smarttwin/PublicDemoOperations.js';
+import DemoWarehouseTerminal from '../../projects/smarttwin/DemoWarehouseTerminal.js';
 import PublicDemoReceptionDisplay from '../../projects/smarttwin/PublicDemoReceptionDisplay.js';
 import {PresentationGuard} from './SceneResilience.js';
 import BehaviorRuntime from '../../packages/tools/editor/src/BehaviorRuntime.js';
@@ -52,12 +53,13 @@ export const demoFunction = defineFunction({
       // The host can execute several 60 Hz physical steps per browser frame.
       // Follow the final pose and validate the draw banks once before rendering.
       present(delta, frame) {
+        if(session.warehouse)presentation.run('la tableta WMS',()=>session.warehouse.update());
         if(session.paused)return;
         try{driving.follow(delta,frame);}catch(error){error.smartTwinStage='vista de la cabina';throw error;}
         presentation.run('los indicadores visuales',()=>visuals.sync(document.roomId,delta,false));
         simulation.syncNativePresentation();
       },
-      restart() {interactions.stop();equipmentStudy.close(); driving.unmount(true); simulation.start(document.roomId, {initialStock:'strict'});operations.reset();interactions.start(document.roomId);monitors.invalidate(); presentation.reset(); session.paused = false; visuals.dirty = true;},
+      restart() {session.warehouse?.dispose();interactions.stop();equipmentStudy.close(); driving.unmount(true); simulation.start(document.roomId, {initialStock:'strict'});operations.reset();mountWarehouse();interactions.start(document.roomId);monitors.invalidate(); presentation.reset(); session.paused = false; visuals.dirty = true;},
       setPaused(value) {session.paused = !!value; driving.resetInput(); if (session.paused) simulation.releaseHeldProducts();},
       stats() {
         const records = Array.from(simulation.records.values()), robotRecords = records.filter(record => record.components.robot);
@@ -75,12 +77,18 @@ export const demoFunction = defineFunction({
       }
     };
     // Register cleanup before any attach/start operation can throw.
-    scope.onDispose(() => {interactions.stop();vehicleEntry.dispose();monitors.dispose();equipmentStudy.dispose();driving.dispose();visuals.dispose(); simulation.stop(); if (ctx.collisionWorld === collision) delete ctx.collisionWorld; if (ctx.demo === session) delete ctx.demo;});
+    function mountWarehouse(){
+      if(!ctx.renderer?.domElement?.ownerDocument?.body)return;
+      const run=simulation.runSequence;
+      session.warehouse=new DemoWarehouseTerminal(ctx,document,operations,{current:()=>ctx.demo===session&&simulation.runSequence===run,savedMessage:'Lectura guardada en este navegador.'});
+    }
+    scope.onDispose(() => {session.warehouse?.dispose();interactions.stop();vehicleEntry.dispose();monitors.dispose();equipmentStudy.dispose();driving.dispose();visuals.dispose(); simulation.stop(); if (ctx.collisionWorld === collision) delete ctx.collisionWorld; if (ctx.demo === session) delete ctx.demo;});
     scope.register('systems', 'logistics', session);
     // Explicit opt-in for this read-only lesson. Reuse the runtime's existing
     // rig-aware render banks and actor-local immutable microfinish pooling.
     simulation.nativeManufacturedBatching=true;
     ctx.demo = session; simulation.start(document.roomId, {initialStock:'strict'});interactions.start(document.roomId); visuals.sync(document.roomId, 0, false);simulation.syncNativePresentation();
+    operations.syncRun();mountWarehouse();
     driving.prepareCab(Array.from(simulation.records.values()).find(record=>record.components.vehicle));
   }
 });

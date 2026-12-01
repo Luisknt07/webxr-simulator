@@ -6,6 +6,7 @@ const {createHash} = require('node:crypto');
 const {ApiError, plain} = require('./validation');
 const {ROOM_IDS} = require('../../../packages/project-model/shared/studio-document');
 const publicExamples = require('../../../projects/smarttwin/public-scenes');
+const {roomArchitecture} = require('../../../projects/smarttwin/RoomArchitecture.cjs');
 const {ProjectContentProjection} = require('./project-content');
 const DEFAULT_BYTES = 20 * 1024 * 1024, DAY = 86400000;
 const fail = (status, message, code) => { throw new ApiError(status, message, code); };
@@ -91,9 +92,10 @@ class ProjectAccess {
     const roomBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(state AS BLOB))),0) AS n FROM studio_rooms WHERE host_id=?').get(userId).n + this.db.prepare('SELECT COALESCE(SUM(length(CAST(w.state AS BLOB))),0) AS n FROM studio_room_workshops w JOIN studio_rooms r ON r.id=w.room_id WHERE r.host_id=?').get(userId).n;
     const roomEventBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(e.payload AS BLOB))),0) AS n FROM studio_room_events e JOIN studio_rooms r ON r.id=e.room_id WHERE r.host_id=?').get(userId).n;
     const profile = this.db.prepare('SELECT length(CAST(COALESCE(image,\'\') || avatar || preferences AS BLOB)) AS n FROM studio_users WHERE id=?').get(userId);
-    const usedBytes = documentBytes + telemetryBytes + assetBytes + checkpointBytes + progressBytes + roomBytes + roomEventBytes + (profile && profile.n || 0);
+    const journalBytes = this.service.practices?.journalBytes?.(userId) || 0;
+    const usedBytes = documentBytes + telemetryBytes + assetBytes + checkpointBytes + progressBytes + roomBytes + roomEventBytes + journalBytes + (profile && profile.n || 0);
     return {projects, usedBytes, documentBytes, frameworkProjects:framework.projects, frameworkBytes:framework.bytes, assetBytes, checkpointBytes, progressBytes, telemetryBytes, roomBytes, roomEventBytes,
-      maxProjects: quota.max_projects, storageBytes: quota.storage_bytes, remainingBytes: Math.max(0, quota.storage_bytes - usedBytes), lastSeenAt: new Date(quota.last_seen_at).toISOString()};
+      journalBytes, maxProjects: quota.max_projects, storageBytes: quota.storage_bytes, remainingBytes: Math.max(0, quota.storage_bytes - usedBytes), lastSeenAt: new Date(quota.last_seen_at).toISOString()};
   }
   setQuota(userId, value) {
     this.ensureUser(userId);
@@ -132,6 +134,7 @@ class ProjectAccess {
     const editor = !!user && user.role === 'creator';
     const ownerId = this.owner(project.id);
     const source = this.roomSource(project.id);
+    if (source) project = roomArchitecture(project, source.source_id, () => this.exampleProject('vr-robot-dispatch'));
     return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {})});
   }
   list(user) { if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required'); return this.store.listProjects().filter(project => !this.roomSource(project.id) && this.canRead(user, project.id)).map(project => this.metadata(user, project)); }

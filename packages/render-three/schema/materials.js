@@ -102,4 +102,4 @@ function fromAssignments(values, enabled = true) {
   return normalizeMaterial(Object.assign({}, entries[0], {enabled, overrides: entries.slice(1)}));
 }
 
-module.exports = {presets, materialTypes, architecture, fields, defaults, getPreset, normalizeMaterial, assignments, fromAssignments, MAX_ASSIGNMENTS};
+module.exports = {presets, materialTypes, architecture, architecturalRenderer: require('./architectural-surfaces.cjs'), fields, defaults, getPreset, normalizeMaterial, assignments, fromAssignments, MAX_ASSIGNMENTS};

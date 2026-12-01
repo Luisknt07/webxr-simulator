@@ -890,6 +890,7 @@ export default class SceneEditor {
   }
 
   stopRuntime() {
+    if(this.demoWarehouse){this.demoWarehouse.dispose();this.demoWarehouse=null;}
     if(this.practiceController){this.practiceController.dispose();this.practiceController=null;}
     if (this.equipmentStudy) this.equipmentStudy.close();
     if (this.performance && this.performance.clearPresentation) this.performance.clearPresentation();
@@ -964,6 +965,7 @@ export default class SceneEditor {
     this.wearPaint.sync(this.roomId);
     this.simulationPanel.tick();
     if(this.practiceController)this.practiceController.update();
+    this.hooks.syncDemoWarehouse?.(this);
     if (this.performance.syncPresentation) this.performance.syncPresentation(false);
     this.simulation.syncNativePresentation();
   }

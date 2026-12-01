@@ -242,9 +242,11 @@ export default class StudioExperience {
       {id:'guide',label:'Guía',icon:'guide',action:()=>this.guideButton.click()},
       {id:'flight',label:'Dron',icon:'move',action:()=>this.setDesktopFlight(!this.ctx.desktopFlight),getState:()=>{const state=getSceneCameraMode(this.ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
       {id:'controls',label:'Controles',icon:'controls',action:()=>this.open('controls')},
+      {id:'warehouse',label:'Tableta WMS',icon:'tablet',action:()=>this.editor.demoWarehouse?.toggle(),getState:()=>({hidden:!this.editor.demoWarehouse,pressed:!!this.editor.demoWarehouse?.opened,title:'Tableta WMS y lector · 8'})},
       {id:'camera',label:'Cámara',icon:'camera',action:()=>this.open('camera')},
       {id:'account',label:'Mi espacio',icon:'account',action:()=>this.open(this.client.user?'personal':'account')}
     ],onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();}});
+    this.tourShortcuts?.root?.querySelector?.('[data-tour-tool="warehouse"]')?.setAttribute('data-warehouse-action','tablet');
     this.drawer.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Escape') this.close(); if (event.key === 'Tab') { const buttons = Array.from(this.drawer.querySelectorAll('button,input,select,a')).filter(node => !node.disabled && !node.hidden && (!node.getClientRects || node.getClientRects().length)); const first = buttons[0], last = buttons[buttons.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } } });
     this.notice = el('output', undefined, document.body, 'studio-notice'); this.notice.hidden = true;
     this.controls = button(document.body, '⌘ Controles', () => this.open('controls'), 'studio-controls');
@@ -465,7 +467,8 @@ export default class StudioExperience {
     if ((!this.editor.currentProject && !((catalog||shared)&&this.practiceRoomSource())) || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
     if (!catalog && !shared && (/^(public-|library-)/.test(this.editor.currentProject.id) || ['public', 'template'].includes(this.editor.currentProject.access && this.editor.currentProject.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
     const ledger=(catalog||shared)&&this.editor.transientPractice&&this.editor.practiceController?.roomLedger?.();
-    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
+    const demoLedger=this.editor.lineMonitors?.extension?.operations?.exportLedger?.();
+    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
       camera: {position: this.ctx.cameraRig.position.toArray(), quaternion: this.ctx.cameraRig.quaternion.toArray(),
         headPosition: this.ctx.camera ? this.ctx.camera.position.toArray() : undefined, headQuaternion: this.ctx.camera ? this.ctx.camera.quaternion.toArray() : undefined}};
   }
@@ -488,6 +491,7 @@ export default class StudioExperience {
     if (this.editor.active) this.editor.leave(); await this.editor.applyServerProject(project);
     const index = ROOM_IDS.indexOf(roomId); if (index < 0) throw new Error('Sala de la sesión no compatible.'); if (this.ctx.room !== index) await this.editor.hooks.gotoRoom(index);
     restoreSimulation(this.editor.simulation, state.simulation);this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger); this.editor.simulationPaused = !!state.paused;
+    this.editor.lineMonitors?.extension?.operations?.applyLedger(state.demoLedger);
     // A late join or resumed checkpoint must not award historical events again.
     if (this.education && this.education.seenEvents) (this.editor.simulation.events || []).forEach(event => this.education.seenEvents.add(event.id));
     if (state.camera && Array.isArray(state.camera.position) && state.camera.position.length === 3 && state.camera.position.every(Number.isFinite)) this.ctx.cameraRig.position.fromArray(state.camera.position);
@@ -683,6 +687,7 @@ export default class StudioExperience {
   applyRemoteState(state) {
     if (this.presentation) this.presentation.before(this.editor.simulation);
     restoreSimulation(this.editor.simulation, state.simulation, {reuse: true});
+    this.editor.lineMonitors?.extension?.operations?.applyLedger(state.demoLedger);
     this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger);
     if (this.presentation) this.presentation.after(this.editor.simulation);
     if (this.education) (this.editor.simulation.events || []).forEach(event => this.education.event(event));

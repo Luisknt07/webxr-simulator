@@ -62,6 +62,9 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
   const browser = createBrowserHost({container: byId('viewer'), shadows: true, notify: notice,
     inputBlocked: () => !!ctx.publicDialogOpen,
     input: {desktopPointerLock: true, canWalk: () => !ctx.drivingVehicle && !ctx.publicDialogOpen, canInteract: () => !!ctx.demo && !ctx.demo.paused && !ctx.publicDialogOpen,
+      consumeSelect:(source,event)=>{const terminal=ctx.demo?.warehouse;if(!terminal?.opened||ctx.publicDialogOpen||ctx.studioMenuOpen||ctx.xrSceneMenu?.opened)return false;
+        if(source&&ctx.raycontrol.controllers.find(data=>data.controller===source)?.currentIntersection?.state?.xrMenu)return false;
+        terminal.scan(source,event);return true;},
       onReset: () => {if (ctx && ctx.demo) ctx.demo.driving.resetInput();}, time: () => ctx.demo ? ctx.demo.simulation.time : 0},
     recoverPresentationErrors: true,
     onFrameError: frameFailure,
@@ -122,10 +125,12 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     {id:'overview',label:'Vista',icon:'overview',action:()=>byId('overview').click(),getState:()=>({pressed:overview})},
     {id:'flight',label:'Dron',icon:'move',action:()=>byId('viewer-menu-camera').querySelector('[data-camera-mode='+(ctx.desktopFlight?'walk':'drone')+']').click(),getState:()=>{const state=getSceneCameraMode(ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
     {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
+    {id:'warehouse',label:'Tableta WMS',icon:'tablet',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS y lector · 8'})},
     {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()},
     {id:'guide',label:'Ayuda',icon:'guide',action:()=>openMenu('guide')},
     {id:'camera',label:'Cámara',icon:'camera',action:()=>openMenu('camera')}
   ],onInteract:releaseTourInput});
+  shortcuts.root.querySelector('[data-tour-tool="warehouse"]').dataset.warehouseAction='tablet';
   browser.onDispose(()=>shortcuts.dispose());
   const tourGuide=new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState:()=>ctx.demo&&!stopped?{title:'Demostración industrial',lastMessage:ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. El menú conserva la guía completa del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja; vuelve a Caminar desde el botón Dron o Cámara.':'Recorre la instalación, apunta a un equipo y selecciónalo. Abre Ayuda para conocer el proceso o Chat para consultar.'}:null});
   browser.onDispose(()=>tourGuide.dispose());

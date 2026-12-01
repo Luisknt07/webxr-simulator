@@ -1,0 +1,254 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {randomBytes} = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const {startFixture, withBrowser, completeAvatarOnboarding, request} = require('./workspace-production.cjs');
+
+const SCENE = '/play?scene=vr-robot-dispatch';
+const dock = '[data-warehouse-action="tablet"]';
+const tablet = '.st-warehouse-tablet:not([hidden])';
+const output = path.resolve(__dirname, '../../data/qa-studio/workspace-production');
+
+// The only 3D transform changed by this test is the inspection camera.
+function architecture() {
+  const ctx = window.smartTwinViewer?.context || window.context;
+  const doc = window.smartTwinViewer?.document || ctx.editor.document;
+  const root = doc.getRoot('hall');
+  const panes = [], maps = {};
+  root.traverseVisible(node => {
+    if (!node.isMesh) return;
+    const names = [];
+    for (let owner = node; owner && owner !== root; owner = owner.parent) names.push(owner.name);
+    const name = names.join(' / ');
+    for (const material of [].concat(node.material || [])) {
+      const urls = ['map','normalMap','roughnessMap','metalnessMap'].map(key => {
+        const img = material[key]?.image;
+        return img?.width > 0 ? (img.currentSrc || img.src || material[key].name || '') : '';
+      });
+      for (const group of ['FloorTile01','Wall01']) {
+        if (urls.every(url => url.includes(group))) {
+          maps[group] = {name, urls:urls.map(url => url.split('/').pop()), edge:material.map.image.width,
+            sharedSRM:material.roughnessMap===material.metalnessMap};
+        }
+      }
+      if (/ventana|vidrio|acristal|cristal|clerestor|window/i.test(name) &&
+          material.visible !== false && material.transparent && material.opacity > 0 && material.opacity < .94) {
+        panes.push({name, center:node.getWorldPosition(ctx.camera.position.clone()).toArray()});
+      }
+    }
+  });
+  return {panes, maps};
+}
+
+async function click(browser, selector) {
+  const point = await browser.call(selector => {
+    const el = document.querySelector(selector);
+    if (!el || el.disabled) throw Error('Control no disponible: '+selector);
+    el.scrollIntoView({block:'center'});
+    const rect = el.getBoundingClientRect(), x = rect.x+rect.width/2, y = rect.y+rect.height/2;
+    if (!rect.width || !rect.height || !el.contains(document.elementFromPoint(x,y))) throw Error('Control cubierto: '+selector);
+    return {x,y};
+  }, selector);
+  for (const type of ['mousePressed','mouseReleased']) await browser.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+}
+
+async function waitForScene(b, profile) {
+  if (profile==='public') {
+    await b.until(()=>b.evaluate('!!window.smartTwinViewer && smartTwinViewer.getStats().frameCount > 3'),'No se ejecutó la demostración pública.');
+  } else {
+    await b.until(()=>b.evaluate('!!window.context?.studio && !context.editor.initializing && !context.editor.loadingProject'),'No se ejecutó la demostración autenticada.');
+    await b.evaluate('context.studio.ready');
+    await completeAvatarOnboarding(b);
+    assert.equal(await b.evaluate('context.editor.currentProject?.publicSceneId || context.editor.currentProject?.librarySceneId'),'vr-robot-dispatch');
+  }
+}
+
+async function openTablet(b) {
+  await b.until(()=>b.call(s=>{const button=document.querySelector(s);return !!button&&!button.disabled&&button.getClientRects().length>0;},dock),'Falta el acceso visible a la tableta.',30000);
+  await click(b, dock);
+  await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'La tableta no se abrió.');
+}
+
+async function scanProduct(b, carton=false) {
+  return b.call(carton => {
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;
+    const [product,label]=[...terminal.labels].find(([,label])=>label.code==='REC-01-P01') || [];
+    if(!product)throw Error('No hay ninguna etiqueta física.');
+    const mesh=label.root.children.find(child=>!!child.userData.warehouseBoxes===carton);
+    if(!mesh)throw Error('Falta la etiqueta de '+(carton?'caja':'pallet')+' de recepción.');
+    const point=mesh.getWorldPosition(camera.position.clone());
+    let direction=camera.position.clone().set(0,0,1).applyQuaternion(mesh.getWorldQuaternion(camera.quaternion.clone()));
+    if(carton){
+      const vertices=mesh.geometry.attributes.position;
+      point.fromBufferAttribute(vertices,0).add(camera.position.clone().fromBufferAttribute(vertices,2)).multiplyScalar(.5);
+      mesh.localToWorld(point);direction=camera.position.clone().set(0,1,0);
+    }
+    const origin=point.clone().addScaledVector(direction,.16), previous=camera.position.clone(), rotation=camera.quaternion.clone();
+    try {
+      camera.position.copy(camera.parent ? camera.parent.worldToLocal(origin) : origin);
+      camera.lookAt(point);camera.updateWorldMatrix(true,false);
+      const button=[...terminal.panel.querySelectorAll('button')].find(el=>el.textContent==='Leer al centro');
+      button.click();
+    } finally {
+      camera.position.copy(previous);camera.quaternion.copy(rotation);camera.updateWorldMatrix(true,false);
+    }
+    return {expected:carton?mesh.userData.warehouseBoxes[0].boxId:label.code,selected:terminal.selected?.code,units:terminal.selected?.units,labels:terminal.labels.size,logs:terminal.logs.length};
+  },carton);
+}
+
+// Look through a clear bay between two mullions. A glass mesh placed in
+// front of an intact wall is detected by the short ray across the envelope.
+async function inspectWindow(b, profile) {
+  const result = await b.call(() => {
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse;
+    const root=terminal.controller.editor.document.getRoot('hall'), camera=ctx.camera;
+    let pane;
+    const solids=[];
+    root.updateWorldMatrix(true,true);
+    root.traverseVisible(node => {
+      if (!node.isMesh) return;
+      let name = '';
+      for (let parent=node;parent&&parent!==root;parent=parent.parent) name+=' '+parent.name;
+      if (/vidrio del ventanal/i.test(name)) pane=node;
+      else if (!node.userData.editorHelper && [].concat(node.material||[]).some(m=>m.visible!==false && (!m.transparent || m.opacity>.9))) solids.push(node);
+    });
+    if (!pane) throw Error('Falta el vidrio de la fachada.');
+    pane.geometry.computeBoundingBox();
+    const bounds=pane.geometry.boundingBox, target=bounds.getCenter(camera.position.clone());
+    target.z+=(bounds.max.z-bounds.min.z)*.09;pane.localToWorld(target);
+    const side=Math.sign(target.x);
+    const origin=target.clone();origin.x-=side*.32;
+    const ray=new terminal.ray.constructor(origin,camera.position.clone().set(side,0,0),0,.64);
+    const blocking=ray.intersectObjects(solids,false).map(hit=>hit.object.name || hit.object.parent?.name);
+    const previous=camera.position.clone(), rotation=camera.quaternion.clone(), original=ctx.renderer.getRenderTarget();
+    let image;
+    try {
+      const eye=target.clone();eye.x-=side*7.5;eye.z+=2;eye.y=1.8;
+      const aim=target.clone();aim.y-=1.4;
+      camera.position.copy(camera.parent?camera.parent.worldToLocal(eye):eye);camera.lookAt(aim);camera.updateWorldMatrix(true,false);
+      ctx.renderer.setRenderTarget(null);ctx.renderer.render(ctx.scene,camera);image=ctx.renderer.domElement.toDataURL('image/png');
+    } finally {
+      camera.position.copy(previous);camera.quaternion.copy(rotation);camera.updateWorldMatrix(true,false);ctx.renderer.setRenderTarget(original);
+    }
+    return {blocking,image};
+  });
+  assert.deepEqual(result.blocking,[],'Una malla opaca cierra la abertura del ventanal.');
+  const filename=path.join(output,'dispatch-clerestory-'+profile+'.png');
+  fs.writeFileSync(filename, Buffer.from(result.image.split(',')[1],'base64'));
+  return filename;
+}
+
+async function trace(b, code) {
+  await b.call(() => {
+    const el=document.querySelector('.st-warehouse-tablet select');
+    const option=[...el.options].find(o=>o.textContent==='Trazabilidad');
+    if (!option)throw Error('Falta la sección Trazabilidad.');
+    el.value=option.value;el.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.call(code=>document.querySelector('.st-warehouse-tablet ul')?.textContent.includes(code),code),'Trazabilidad no contiene el código registrado.');
+}
+
+async function sharedScope(b, fixture, password) {
+  await click(b,tablet+' .st-wms-toolbar button');
+  await click(b,'.studio-rooms');
+  await b.until(()=>b.evaluate('!!document.querySelector("[data-room-create]")'),'Falta el control para crear sala.');
+  await click(b,'[data-room-create]');
+  await completeAvatarOnboarding(b);
+  await b.until(()=>b.evaluate('!!context.studio.room && !context.editor.loadingProject && !context.studio.busy'),'La sala no abrió la demo.');
+  const room=await b.evaluate('({id:context.studio.room.id,code:context.studio.room.code})');
+  await click(b,'.studio-drawer [aria-label="Cerrar panel"]');
+  await openTablet(b);
+  await b.until(()=>b.evaluate('context.editor.demoWarehouse.loaded'),'No cargó el registro compartido.');
+  assert.equal(await b.evaluate('context.editor.demoWarehouse.logs.length'),0,'Lectura personal filtrada a una sala nueva.');
+  const captured=await scanProduct(b);
+  assert.equal(captured.selected,captured.expected);
+  await b.until(()=>b.evaluate('context.editor.demoWarehouse.pending.size===0'),'La lectura del grupo no terminó de guardarse.');
+  const username='qa_observador_demo';
+  assert.equal((await request(fixture.origin,'/api/studio/register','POST',{username,displayName:'Observador QA',password})).status,201);
+  const login=await request(fixture.origin,'/api/studio/login','POST',{username,password});
+  const cookie=login.headers['set-cookie'][0].split(';')[0], id=login.json.user.id, base='/api/studio/';
+  const endpoint=base+'practices/demo-scans/'+encodeURIComponent(room.id);
+  const enrolled=await request(fixture.origin,base+'rooms/join','POST',{code:room.code,role:'observer'},cookie,id);
+  assert.equal(enrolled.status,200);assert.equal(enrolled.json.room.role,'observer');
+  const observed=await request(fixture.origin,endpoint,'GET',undefined,cookie,id);
+  assert.equal(observed.status,200);assert.deepEqual(observed.json.scans.map(s=>s.code),[captured.expected]);
+  const denied=await request(fixture.origin,endpoint,'POST',observed.json.scans[0],cookie,id);assert.equal(denied.status,403);
+  const own=await request(fixture.origin,base+'practices/demo-scans','GET',undefined,cookie,id);assert.deepEqual(own.json.scans,[]);
+  return {hostScanned:captured.selected,observerRead:true,observerWrite:denied.status,personalReads:own.json.scans.length};
+}
+
+async function run() {
+  const only=process.argv.find(arg=>arg.startsWith('--profile='))?.slice(10);
+  if (only) assert(['public','workspace'].includes(only));
+  fs.mkdirSync(output,{recursive:true});
+  const password='Demostracion-QA-'+randomBytes(16).toString('hex');
+  const fixture=await startFixture(password,{httpLoopback:true,voice:{enabled:false,key:''}});
+  fixture.renderBackend=process.env.STUDIO_QA_ANGLE || 'd3d11';
+  const report={exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[],profiles:{},errors:[]};
+  try {
+    const guest=await request(fixture.origin,SCENE);
+    assert.equal(guest.status,302);assert.match(guest.headers.location,/^\/login\?next=/);
+    for (const profile of only?[only]:['public','workspace']) {
+      await withBrowser(fixture,report,async b=>{
+        const url=fixture.origin+(profile==='public' ? '/' : SCENE);
+        await b.send('Page.navigate',{url});
+        if (profile==='public') {
+          await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Falta la portada pública.');
+          await click(b,'#explore-demo');
+        } else {
+          await b.until(()=>b.evaluate('!!document.querySelector("#login")'),'Falta el inicio de sesión.');
+          await b.call(pwd=>{const form=document.querySelector('#login');form.elements.username.value='qa_production_owner';form.elements.password.value=pwd;form.requestSubmit();},password);
+        }
+        await waitForScene(b,profile);
+        const readArchitecture=()=>b.call(architecture);
+        const state=report.profiles[profile]={};
+        await b.until(async()=>{
+          const a=state.architecture=await readArchitecture();
+          return a.panes.length>=2 && a.maps.FloorTile01 && a.maps.Wall01;
+        },'Faltan ventanas visibles o materiales D/N/SRM en '+profile,45000);
+        for (const [asset, material] of Object.entries(state.architecture.maps)) {
+          assert.deepEqual(material.urls,['D','N','SRM','SRM'].map(channel=>asset+'-'+channel+'-'+material.edge+'.webp'));
+          assert([512,1024].includes(material.edge));assert(material.sharedSRM,'SRM duplicado innecesariamente.');
+        }
+        await b.screenshot('dispatch-architecture-'+profile);
+        await openTablet(b);
+        report.screenshots.push(await inspectWindow(b,profile));
+        const scan=state.scan=await scanProduct(b);
+        assert.equal(scan.selected,scan.expected);assert(scan.units>0);assert(scan.labels>=2);assert.equal(scan.logs,1);
+        try {
+          const carton=state.carton=await scanProduct(b,true);
+          assert.equal(carton.selected,carton.expected);assert.equal(carton.units,1);assert.equal(carton.logs,2);
+        } catch(error) {report.errors.push(profile+': '+error.message);}
+        const last=state.carton?.selected||scan.selected;
+        await b.until(()=>b.evaluate('(window.smartTwinViewer?.context?.demo?.warehouse || window.context?.editor?.demoWarehouse)?.pending.size===0'),'No se confirmó la lectura.');
+        await trace(b,scan.selected);await b.screenshot('dispatch-trace-'+profile);
+        await click(b,tablet+' .st-wms-toolbar button');
+        await openTablet(b);await trace(b,last);
+        const navigationStart=await b.evaluate('performance.timeOrigin');
+        await b.send('Page.reload',{ignoreCache:true});
+        await b.until(()=>b.call(previous=>performance.timeOrigin!==previous&&document.readyState==='complete',navigationStart),'La página de demostración no terminó de recargarse.');
+        if(profile==='public' && !await b.evaluate('!!window.smartTwinViewer')) {
+          await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Falta la portada después de recargar.');
+          const selector=await b.evaluate("document.querySelector('#gallery')?.getClientRects().length ? '#scene-grid .scene-open' : '#explore-demo'");
+          await click(b,selector);
+        }
+        await waitForScene(b,profile);
+        await openTablet(b);await trace(b,last);
+        state.historyReloaded=true;
+        if(profile==='workspace')state.room=await sharedScope(b,fixture,password);
+        console.log(JSON.stringify({profile,scanned:scan.selected,labels:scan.labels,panes:state.architecture.panes.length,maps:Object.keys(state.architecture.maps),historyAfterReload:true}));
+      });
+    }
+    const missingTextures=report.responses.filter(row=>/\/(FloorTile01|Wall01)-/.test(row.url)&&row.status>=400);
+    assert.deepEqual(missingTextures,[]);assert.deepEqual(report.exceptions,[]);assert.deepEqual(fixture.errors,[]);assert.deepEqual(report.errors,[]);
+  } catch(error) {
+    report.failure=error.stack;throw error;
+  } finally {
+    fs.writeFileSync(path.join(output,'dispatch-demo-report'+(only?'-'+only:'')+'.json'),JSON.stringify(report,null,2));
+    await fixture.close();
+  }
+}
+if(require.main===module)run().catch(error=>{console.error(error);process.exitCode=1;});
