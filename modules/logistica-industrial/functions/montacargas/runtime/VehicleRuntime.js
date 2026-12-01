@@ -19,6 +19,40 @@ function tineSection(config, side, transform, start, end) {
   return box;
 }
 
+function tineBounds(config, side) {
+  const x = side * config.forkSpread / 2, half = config.forkWidth / 2;
+  return new THREE.Box3(new THREE.Vector3(x - half, -config.forkThickness, .02), new THREE.Vector3(x + half, 0, config.forkLength));
+}
+
+function tineRadius(matrix, extent) {
+  const e = matrix.elements;
+  return extent.x * Math.hypot(e[0],e[1],e[2]) + extent.y * Math.hypot(e[4],e[5],e[6]) + extent.z * Math.hypot(e[8],e[9],e[10]);
+}
+
+function forkSweep(from, to, extent, worldRadius) {
+  const start = new THREE.Vector3(), end = new THREE.Vector3(), a = new THREE.Quaternion(), b = new THREE.Quaternion();
+  from.decompose(start, a, new THREE.Vector3());
+  to.decompose(end, b, new THREE.Vector3());
+  a.normalize(); b.normalize();
+  // An edited parent can have non-uniform scale. Preserve the complete
+  // linear part, including shear, while interpolating the rigid rotation.
+  const residual = (matrix, rotation) => new THREE.Matrix4().makeRotationFromQuaternion(rotation.clone().inverse()).multiply(matrix);
+  const axesA = residual(from, a), axesB = residual(to, b), delta = new THREE.Matrix4();
+  for (let i = 0; i < 12; i++) delta.elements[i] = axesB.elements[i] - axesA.elements[i];
+  const angle = a.angleTo(b), change = tineRadius(delta, extent);
+  const travel = start.distanceTo(end) + worldRadius * angle + change;
+  const position = new THREE.Vector3(), axes = new THREE.Matrix4(), rotation = new THREE.Quaternion();
+  return {
+    steps: Math.max(1, Math.ceil(travel / .01)),
+    arcMargin: worldRadius * (1 - Math.cos(angle / 2)) + change,
+    at(t, matrix) {
+      if (t === 0 || t === 1) return matrix.copy(t === 0 ? from : to);
+      for (let i = 0; i < 12; i++) axes.elements[i] = axesA.elements[i] + delta.elements[i] * t;
+      return matrix.makeRotationFromQuaternion(rotation.copy(a).slerp(b, t)).multiply(axes).setPosition(position.copy(start).lerp(end, t));
+    }
+  };
+}
+
 /** Grounded kinematic industrial trucks. No rigid-body stability certification. */
 export default class VehicleRuntime {
   constructor(runtime){this.runtime=runtime;this.carrierMeshes=new WeakMap();this.loadPhysics=vehicles.loadPhysics.create(THREE,this);}
@@ -255,7 +289,34 @@ export default class VehicleRuntime {
   // Testing its mast against an expanded world AABB would invent intersections
   // during every turn even though their relative pose has never changed.
   cargoCollisionOptions(record,product){return this.collisionOptions(record,product);}
-  productIntersectsBox(product,matrix,box){const currentInverse=new THREE.Matrix4().getInverse(product.object.matrixWorld),triangle=new THREE.Triangle();let collision=false;product.object.traverse(mesh=>{if(collision||!mesh.isMesh||!mesh.geometry||!visible(mesh))return;const geometry=mesh.geometry,position=geometry.attributes&&geometry.attributes.position,index=geometry.index;if(!position)return;if(!geometry.boundingBox)geometry.computeBoundingBox();const placed=new THREE.Matrix4().multiplyMatrices(matrix,new THREE.Matrix4().multiplyMatrices(currentInverse,mesh.matrixWorld)),local=box.clone().applyMatrix4(new THREE.Matrix4().getInverse(placed));if(!geometry.boundingBox.intersectsBox(local))return;const count=index?index.count:position.count,start=geometry.drawRange.start||0,end=Math.min(count,Number.isFinite(geometry.drawRange.count)?start+geometry.drawRange.count:count);for(let i=start;i+2<end;i+=3){triangle.a.fromBufferAttribute(position,index?index.getX(i):i);triangle.b.fromBufferAttribute(position,index?index.getX(i+1):i+1);triangle.c.fromBufferAttribute(position,index?index.getX(i+2):i+2);if(local.intersectsTriangle(triangle)){collision=true;break;}}});return collision;}
+  productIntersectsBox(product, matrix, box, worldToBox) {
+    const productToBox = matrix.clone();
+    if (worldToBox) productToBox.premultiply(worldToBox);
+    const transform = productToBox.multiply(new THREE.Matrix4().getInverse(product.object.matrixWorld));
+    const placed = new THREE.Matrix4(), inverse = new THREE.Matrix4(), local = new THREE.Box3(), triangle = new THREE.Triangle();
+    let collision = false;
+    product.object.traverse(mesh => {
+      if (collision || !mesh.isMesh || !mesh.geometry || !visible(mesh)) return;
+      for (let node = mesh; node; node = node.parent) {
+        if (node.userData.editorCollisionDisabled || node.userData.editorNonCollidable) return;
+        if (node === product.object) break;
+      }
+      const geometry = mesh.geometry;
+      if (!geometry.attributes || !geometry.attributes.position) return;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      placed.multiplyMatrices(transform, mesh.matrixWorld);
+      local.copy(box).applyMatrix4(inverse.getInverse(placed));
+      if (!geometry.boundingBox.intersectsBox(local)) return;
+      const tree = getGeometryTree(geometry);
+      collision = !!tree && tree.query(local, surface => {
+        triangle.a.copy(surface.a).applyMatrix4(placed);
+        triangle.b.copy(surface.b).applyMatrix4(placed);
+        triangle.c.copy(surface.c).applyMatrix4(placed);
+        return box.intersectsTriangle(triangle);
+      });
+    });
+    return collision;
+  }
   carrierIntersects(record,product,matrix){const world=this.runtime.ctx.collisionWorld;if(!world)return false;const v=record.components.vehicle,rig=this.rig(record),forks=rig.forks,left=forks&&this.pocketClearance(record,product,-1,forks.matrixWorld,matrix),right=forks&&this.pocketClearance(record,product,1,forks.matrixWorld,matrix),openSlots=left&&right&&left.index!==right.index;
     const meshes=root=>{let cached=this.carrierMeshes.get(root);if(!cached||cached.children!==root.children.length){const list=[];root.traverse(mesh=>{if(!mesh.isMesh||!mesh.geometry||within(mesh,product.object))return;for(let node=mesh;node;node=node.parent){if(!mesh.userData.editorCollisionBody&&(node.userData.editorHelper||node.userData.editorRuntimeHelper))return;if(node===root)break;}list.push(mesh);});cached={list,children:root.children.length};this.carrierMeshes.set(root,cached);}return cached.list;};
     const inverse=new THREE.Matrix4().getInverse(matrix),box=product.bounds.clone().expandByScalar(-.001),localBox=new THREE.Box3(),toCargo=new THREE.Matrix4(),toMesh=new THREE.Matrix4(),triangle=new THREE.Triangle();
@@ -276,32 +337,56 @@ export default class VehicleRuntime {
       const front = driving ? Math.max(.09, (rig.mastFront || 0) + .012) : .09;
       result.mast=new THREE.Box3(new THREE.Vector3(-c.width*.35,.02,-.08),new THREE.Vector3(c.width*.35,c.mastHeight+v.pose.lift,front)).applyMatrix4(rig.mast.matrixWorld);
     }
-    if(rig.forks&&vehicles.supports(c).forks)for(const side of [-1,1])result.forks.push(new THREE.Box3(new THREE.Vector3(side*c.forkSpread/2-c.forkWidth/2,-c.forkThickness,.02),new THREE.Vector3(side*c.forkSpread/2+c.forkWidth/2,0,c.forkLength)).applyMatrix4(rig.forks.matrixWorld));
+    if(rig.forks&&vehicles.supports(c).forks)for(const side of [-1,1])result.forks.push(tineBounds(c,side).applyMatrix4(rig.forks.matrixWorld));
     return result;
   }
   mechanismClear(record,previous,driving = false){const world=this.runtime.ctx.collisionWorld;if(!world)return true;const v=record.components.vehicle,c=v.config,rig=this.rig(record),options=this.collisionOptions(record,v.entry&&v.entry.product),boxes=this.mechanismBoxes(record,driving),swept=(box,before,settings)=>before&&world.sweepBox(before,box.getCenter(new THREE.Vector3()).sub(before.getCenter(new THREE.Vector3())),settings).blocked;
     if(boxes.mast&&(swept(boxes.mast,previous&&previous.mast,options)||world.testBox(boxes.mast,options)))return false;
     for(const part of boxes.parts){if(world.isSolid&&!world.isSolid(part.object))continue;const before=previous&&previous.parts.find(value=>value.object===part.object);if(swept(part.bounds,before&&before.bounds,options)||world.testBox(part.bounds,options))return false;}
     if(!rig.forks||!vehicles.supports(c).forks)return true;
-    const forkOptions={ignore:options.ignore,extraBoxes:[]},productBox=new THREE.Box3(),probe=new THREE.Box3(),offset=new THREE.Vector3();
+    if (!this.forksClearOfProducts(record, previous, boxes)) return false;
+    const forkOptions = {ignore:options.ignore, extraBoxes:[]};
+    return boxes.forks.every((box, i) => !swept(box,previous && previous.forks[i],forkOptions) && !world.testBox(box,forkOptions));
+  }
+
+  forksClearOfProducts(record, previous, boxes) {
+    if (!this.runtime.products.size) return true;
+    const c = record.components.vehicle.config, from = previous && previous.matrix || boxes.matrix, to = boxes.matrix;
+    const extent = new THREE.Vector3((c.forkSpread + c.forkWidth) / 2, c.forkThickness, c.forkLength);
+    const worldRadius = Math.max(tineRadius(from, extent), tineRadius(to, extent));
+    // A sphere around the travelling heel contains both blades through any
+    // rotation. Empty aisles need no interpolated poses or triangle queries.
+    const area = new THREE.Box3().setFromPoints([new THREE.Vector3().setFromMatrixPosition(from), new THREE.Vector3().setFromMatrixPosition(to)]).expandByScalar(worldRadius);
+    const candidates = [], bounds = new THREE.Box3();
+    for (const product of this.runtime.products.values()) {
+      if (product.vehicleOwnerId === record.id || !visible(product.object)) continue;
+      bounds.copy(product.bounds).applyMatrix4(product.object.matrixWorld);
+      if (area.intersectsBox(bounds)) candidates.push({product, bounds:bounds.clone()});
+    }
+    if (!candidates.length) return true;
+    const motion = forkSweep(from, to, extent, worldRadius), probe = new THREE.Box3();
+    const pose = new THREE.Matrix4(), inverse = new THREE.Matrix4();
     for(const side of [-1,1]){
       const index=side<0?0:1,box=boxes.forks[index],before=previous&&previous.forks[index];
-      const travel=before?box.getCenter(new THREE.Vector3()).sub(before.getCenter(new THREE.Vector3())):new THREE.Vector3();
-      const sweptFork=box.clone().union(box.clone().translate(offset.copy(travel).negate()));
-      const count=Math.max(1,Math.ceil(travel.length()/.01));
-      for(const product of this.runtime.products.values()){
-        if(product.vehicleOwnerId===record.id||!visible(product.object))continue;
-        productBox.copy(product.bounds).applyMatrix4(product.object.matrixWorld);
+      const sweptFork=box.clone().union(before || box).expandByScalar(motion.arcMargin);
+      // A supporting face can touch the underside of a deck without penetrating it.
+      const innerTine = tineBounds(c, side).expandByScalar(-.0001);
+      for(const {product,bounds:productBox} of candidates){
         if(!sweptFork.intersectsBox(productBox))continue;
-        const pass=!!this.pocketClearance(record,product,side)&&(!before||!before.intersectsBox(productBox)||!!this.pocketClearance(record,product,side,previous.matrix));
-        if(pass)continue;
-        // Narrow phase tests the actual boards and the tine's swept volume.
-        for(let sample=0;sample<=count;sample++){
-          probe.copy(box).translate(offset.copy(travel).multiplyScalar(sample/count-1));
-          if(productBox.intersectsBox(probe)&&this.productIntersectsBox(product,product.object.matrixWorld,probe))return false;
+        const pocket = this.pocketClearance(record, product, side);
+        const wasOverlapping = before && before.intersectsBox(productBox);
+        if (motion.steps === 1 && pocket && !wasOverlapping) continue;
+        if (motion.steps === 1 && wasOverlapping) {
+          const priorPocket = this.pocketClearance(record, product, side, previous.matrix);
+          if (priorPocket && pocket && priorPocket.axis === pocket.axis && priorPocket.index === pocket.index) continue;
+        }
+        for(let sample=0;sample<=motion.steps;sample++){
+          motion.at(sample / motion.steps, pose);
+          probe.copy(innerTine).applyMatrix4(pose);
+          if(!productBox.intersectsBox(probe) || this.pocketClearance(record,product,side,pose)) continue;
+          if(this.productIntersectsBox(product,product.object.matrixWorld,innerTine,inverse.getInverse(pose))) return false;
         }
       }
-      if(swept(box,before,forkOptions)||world.testBox(box,forkOptions))return false;
     }return true;
   }
   carry(record,check=true){const v=record.components.vehicle;if(!v.entry)return true;const product=v.entry.product,tool=this.rig(record).forks;record.object.updateWorldMatrix(true,true);const matrix=new THREE.Matrix4().multiplyMatrices(tool.matrixWorld,v.loadMatrix),box=product.bounds.clone().applyMatrix4(matrix),world=this.runtime.ctx.collisionWorld;

@@ -47,3 +47,107 @@ test('a normal approach contact keeps the truck pallet in its bay and preserves 
   assert(v.blocked,'Wood still stops a misaligned tine.');assert.equal(p.item.palletOwnerId,owner.id);assert.equal(owner.components.palletQueue.queue.length,count);assert.equal(p.sourceEntry,entry);assert.equal(p.sourceEntry.ownerId,owner.id);assert.equal(p.object,object);assert.equal(s.productMetadata(p).mass,33);assert.equal(v.entry,null);assert(p.object.getWorldPosition(new T.Vector3()).distanceTo(initial)<.005);assert(!p.freeMotion);
  }finally{f.close();}
 });
+
+test('the last millimetres of a seated fork can withdraw through the pallet mouth while the boards still block other movements', () => {
+ const f = h.fixture(), {api, record, pallet, scene, object, v} = f;
+ try {
+  const product = f.runtime.products.get(pallet), forks = api.rig(record).forks;
+  const mouth = product.bounds.clone().applyMatrix4(pallet.matrixWorld).min.z;
+  const ceiling = new T.Vector3(0, api.productPockets(product).maxY, 0).applyMatrix4(pallet.matrixWorld).y;
+  const seatedLift = ceiling - forks.getWorldPosition(new T.Vector3()).y;
+  function place(insertion, side = 0, raised = 0, yaw = 0) {
+   object.position.set(side, 0, 0);
+   object.rotation.set(0, yaw, 0);
+   scene.updateMatrixWorld(true);
+   api.applyPose(record, {...v.pose, lift: seatedLift + raised}, false);
+   scene.updateMatrixWorld(true);
+   const tip = new T.Vector3(0, 0, v.config.forkLength).applyMatrix4(forks.matrixWorld);
+   object.position.z += mouth + insertion - tip.z;
+   scene.updateMatrixWorld(true);
+  }
+  for (const [inside, outside] of [[.004, -.001], [.3, -.15]]) {
+   place(inside);
+   const before = api.mechanismBoxes(record, true);
+   for (const side of [-1, 1]) assert(api.pocketClearance(record, product, side));
+   place(outside);
+   assert.equal(api.pocketClearance(record, product, -1), null);
+   assert(api.mechanismClear(record, before, true), 'Retracting directly out of the clearance cannot strike the board it was supporting.');
+  }
+  place(.07, -.055, 0, .025);
+  f.root.rotation.y = Math.PI / 4;
+  scene.updateMatrixWorld(true);
+  const angled = api.mechanismBoxes(record, true);
+  for (const side of [-1, 1]) assert(api.pocketClearance(record, product, side));
+  object.translateZ(-.15);
+  scene.updateMatrixWorld(true);
+  assert(api.mechanismClear(record, angled, true), 'A slightly skewed but clear withdrawal also works at a diagonal warehouse heading.');
+  f.root.rotation.y = 0;
+  for (const [side, raised, yaw] of [[.25, 0, 0], [0, .03, 0], [0, 0, .3]]) {
+   place(.25);
+   const before = api.mechanismBoxes(record, true);
+   place(.25, side, raised, yaw);
+   assert.equal(api.mechanismClear(record, before, true), false, 'A turn, side shift or lift into pallet wood has to stop.');
+  }
+  place(.035, .25);
+  const againstWood = api.mechanismBoxes(record, true);
+  place(-.01, .25);
+  assert.equal(api.mechanismClear(record, againstWood, true), false, 'Starting in a solid block cannot claim a verified pocket exit.');
+  place(.004);
+  const leaving = api.mechanismBoxes(record, true), adjacent = pallet.clone(true);
+  adjacent.position.x = v.config.forkSpread / 2;
+  adjacent.position.z = leaving.forks[1].min.z - .03 - product.bounds.max.z;
+  f.root.add(adjacent);
+  f.runtime.products.set(adjacent, {...product, object:adjacent});
+  object.translateZ(-.15);
+  scene.updateMatrixWorld(true);
+  assert.equal(api.forksClearOfProducts(record, leaving, api.mechanismBoxes(record, true)), false, 'A second pallet still blocks the heel while the tip leaves the first pallet.');
+ } finally { f.runtime.stop(); }
+});
+
+test('a painted outline or a QR label adds no solid surface to the stock geometry', () => {
+ const f = h.fixture('forklift-electric-4w', false, false), stock = new T.Group();
+ const material = new T.MeshBasicMaterial(), geometry = new T.BoxBufferGeometry(.12, .12, .002);
+ try {
+  stock.userData.editorRuntimeHelper = true;
+  for (const [index, flag] of ['editorCollisionDisabled', 'editorNonCollidable', null].entries()) {
+   const group = new T.Group();
+   if (flag) group.userData[flag] = true;
+   group.position.x = index;
+   group.add(new T.Mesh(geometry, material));
+   stock.add(group);
+  }
+  stock.updateMatrixWorld(true);
+  for (let i = 0; i < 3; i++) {
+   const box = new T.Box3(new T.Vector3(i-.03,-.03,-.02), new T.Vector3(i+.03,.03,.02));
+   assert.equal(f.api.productIntersectsBox({object:stock},stock.matrixWorld,box), i === 2);
+  }
+ } finally { geometry.dispose(); material.dispose(); f.runtime.stop(); }
+});
+
+test('a tilted forklift under nonuniform scale tests the actual tip at both endpoints and in the middle of its sweep', () => {
+ const f = h.fixture('forklift-electric-4w', false, false), {api, record, scene, object, v} = f;
+ const geometry = new T.BoxBufferGeometry(.006,.006,.006), material = new T.MeshBasicMaterial(), block = new T.Mesh(geometry, material);
+ try {
+  f.root.scale.set(1.5,1,.7);
+  scene.updateMatrixWorld(true);
+  api.applyPose(record,{...v.pose,tilt:.24,lift:.5},false);
+  scene.updateMatrixWorld(true);
+  const start = api.mechanismBoxes(record,true);
+  const corner = new T.Vector3(v.config.forkSpread/2, -v.config.forkThickness/2, v.config.forkLength-.01);
+  const a = corner.clone().applyMatrix4(start.matrix);
+  object.position.x += .30;
+  scene.updateMatrixWorld(true);
+  const end = api.mechanismBoxes(record,true), b = corner.clone().applyMatrix4(end.matrix);
+  geometry.computeBoundingBox();
+  scene.add(block);
+  f.runtime.products.set(block,{object:block,bounds:geometry.boundingBox.clone()});
+  block.position.copy(a); block.updateMatrixWorld(true);
+  assert.equal(api.forksClearOfProducts(record,start,start),false);
+  block.position.copy(b); block.updateMatrixWorld(true);
+  assert.equal(api.forksClearOfProducts(record,end,end),false);
+  block.position.copy(a).lerp(b,.5); block.updateMatrixWorld(true);
+  assert(api.forksClearOfProducts(record,start,start));
+  assert(api.forksClearOfProducts(record,end,end));
+  assert.equal(api.forksClearOfProducts(record,start,end),false);
+ } finally { f.runtime.products.delete(block); geometry.dispose(); material.dispose(); f.runtime.stop(); }
+});
