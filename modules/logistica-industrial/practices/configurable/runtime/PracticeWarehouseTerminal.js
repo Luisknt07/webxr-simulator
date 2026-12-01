@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import warehouse from '../PracticeWarehouseData.cjs';
 import XRMenuLauncher from '../../../../../packages/navigation-ui/XRMenuLauncher.js';
+import {createWarehouseReader} from '../../../functions/almacenamiento/runtime/WarehouseReader.js';
 import {scannedPhoto} from './WarehouseProductPhoto.js';
+import {addPackingPage, pressPackingAction, productActionArea, selectedFullBox, showPackingAction} from './PackingChallengeTablet.js';
 import catalog from '../CediProductCatalog.cjs';
 
 const PAGE_ROWS = 7;
@@ -9,7 +11,6 @@ const LASER_AIM = 0xff433d, LASER_READY = 0xffbe43, LASER_READ = 0x39f79b;
 const BEAM_AXIS = new THREE.Vector3(0,1,0);
 const GUN_FORWARD = new THREE.Vector3(0,0,-1);
 const SCAN_HINT = 'Apunta a menos de 3,5 m. Ámbar indica etiqueta lista y verde confirma la lectura.';
-const TAKE_RECT = {x:280,y:218,w:455,h:48};
 const attached = (node,root) => {
   for (; node; node = node.parent) {
     if (node.visible === false) return false;
@@ -50,16 +51,48 @@ function sectionRows(page) {
   return pages;
 }
 function drawCode(ctx,code,width,y) {
-  const pattern=warehouse.barcode(code),scale=Math.floor(width/pattern.width);
-  const left=Math.floor((width-pattern.width*scale)/2);
-  ctx.fillStyle='#fff';ctx.fillRect(0,y,width,128);ctx.fillStyle='#111';
-  for(const [x,w] of pattern.bars)ctx.fillRect(left+x*scale,y+6,w*scale,85);
-  ctx.font='bold 23px monospace';ctx.textAlign='center';ctx.fillText(code,width/2,y+119,width-12);
+  const pattern=warehouse.barcode(code),scale=width/pattern.width;
+  ctx.fillStyle='#fff';ctx.fillRect(0,y,width,128);ctx.fillStyle='#101719';
+  for(const [x,w] of pattern.bars){
+    const left=Math.round(x*scale);
+    ctx.fillRect(left,y+7,Math.round((x+w)*scale)-left,80);
+  }
+  ctx.font='bold 28px monospace';ctx.textAlign='center';ctx.fillText(code,width/2,y+119,width-16);
+}
+
+// Project the print in the stock's own frame so that non-uniform bottle
+// dimensions, rebuilt prefabs and carried units keep the label on the body.
+function labelOnStock(object,stock,material){
+  if(!stock.geometry.boundingBox)stock.geometry.computeBoundingBox();
+  const bounds=stock.geometry.boundingBox,size=bounds.getSize(new THREE.Vector3());
+  const center=bounds.getCenter(new THREE.Vector3()),gap=Math.min(size.x,size.y)*.004;
+  let geometry;
+  if(stock.material.userData.warehouseLabelSurface==='sleeve'){
+    // Six native 15-degree facets match the 24-sided sleeve exactly.
+    const radiusX=size.x/2+gap,radiusZ=size.z/2+gap,arc=Math.PI/2;
+    const scale=stock.getWorldScale(new THREE.Vector3());
+    const height=Math.min(size.y*.82,radiusX*arc*.52*Math.abs(scale.x/scale.y));
+    geometry=new THREE.CylinderBufferGeometry(1,1,height,6,1,true,-arc/2,arc);
+    geometry.scale(radiusX,1,radiusZ);
+    // An aimed ray landing exactly on the shared +Z ridge can miss both
+    // triangles at oblique angles. Keep the target inside the adjacent facet.
+    const facet=arc/6,anchorX=radiusX*Math.sin(facet)*.35,anchorZ=radiusZ*(1+(Math.cos(facet)-1)*.35);
+    geometry.translate(-anchorX,0,-anchorZ);
+    center.x+=anchorX;center.z+=anchorZ;
+  }else{
+    geometry=new THREE.PlaneBufferGeometry(size.x*.985,size.y*.985);
+    center.z=bounds.max.z+gap;
+  }
+  const mesh=helper(new THREE.Mesh(geometry,material));
+  const frame=new THREE.Matrix4().getInverse(object.matrixWorld).multiply(stock.matrixWorld);
+  frame.multiply(new THREE.Matrix4().makeTranslation(center.x,center.y,center.z));
+  frame.decompose(mesh.position,mesh.quaternion,mesh.scale);
+  return mesh;
 }
 
 // All carton stickers on a load share a single mesh, atlas and draw call.
 // The native cargo bounds carry the box order used by the operating book.
-function cartonLabels(dom,product,boxes) {
+function cartonLabels(dom,product,boxes,anisotropy) {
   if(!boxes.length||boxes.length>64)return null;
   let owner;
   product.object.traverseVisible(node=>{const bounds=node.userData.palletCargoContactBoxes;if(!owner&&bounds&&(bounds.length===boxes.length||boxes.every(box=>Number.isInteger(box.contactIndex)&&bounds[box.contactIndex])))owner=node;});
@@ -68,6 +101,7 @@ function cartonLabels(dom,product,boxes) {
   if(codes.some(code=>!/^[A-Z0-9. $/+%-]{1,96}$/.test(code)))return null;
   const width=THREE.Math.ceilPowerOfTwo(Math.max(...codes.map(code=>warehouse.barcode(code).width*2)));
   const height=THREE.Math.ceilPowerOfTwo(boxes.length)*128,surface=sheet(dom,width,height);if(!surface)return null;
+  surface.texture.anisotropy=anisotropy;
   const transform=new THREE.Matrix4().getInverse(product.object.matrixWorld).multiply(owner.matrixWorld);
   const positions=[],uv=[],indices=[];
   for(const [i,box] of boxes.entries()){
@@ -93,17 +127,19 @@ export default class PracticeWarehouseTerminal {
   constructor(controller,dom) {
     this.controller=controller;this.ctx=controller.editor.ctx;this.runtime=controller.runtime;
     this.manifest=controller.manifest;this.dom=dom;this.labels=new Map();this.logs=[];this.pending=new Map();
-    this.page=0;this.nextAt=0;this.opened=false;this.ray=new THREE.Raycaster();this.ray.far=3.5;
+    this.page=0;this.nextAt=0;this.opened=false;this.scannerEquipped=false;
+    this.docks=[];this.dockPoint=new THREE.Vector3();this.ray=new THREE.Raycaster();this.ray.far=3.5;
+    if(this.runtime)this.runtime.warehouseTerminal=this;
     this.rayNDC=new THREE.Vector2();this.laserTarget=new THREE.Vector3();this.nextAimAt=0;
     this.emitterRay=new THREE.Raycaster();this.gunAim=new THREE.Vector3();
     this.onAimMove=event=>{
-      if(this.opened&&!this.ctx.vrMode&&!this.dom.pointerLockElement)this.aimPointer={clientX:event.clientX,clientY:event.clientY};
+      if(this.scannerEquipped&&!this.ctx.vrMode&&!this.dom.pointerLockElement)this.aimPointer={clientX:event.clientX,clientY:event.clientY};
     };
     this.onAimLeave=()=>{this.aimPointer=null;};
     this.aimCanvas=this.ctx.renderer?.domElement;
     this.aimCanvas?.addEventListener?.('pointermove',this.onAimMove,{passive:true});
     this.aimCanvas?.addEventListener?.('pointerleave',this.onAimLeave);
-    this.message=SCAN_HINT;
+    this.message='Puedes tomar el lector de la mesa o activarlo aquí.';
     this.onDesktopKey=event=>this.handleDesktopKey(event);
     dom.defaultView?.addEventListener('keydown',this.onDesktopKey,{capture:true});
   }
@@ -117,25 +153,34 @@ export default class PracticeWarehouseTerminal {
   sections(rows,selected){return warehouse.terminalPages(this.manifest,rows,selected,this.logs,this.controller.workflow?.state,this.previous);}
   addLabel(product,code) {
     const bounds=product.bounds;if(!bounds||bounds.isEmpty()||!product.object.parent)return;
-    const pattern=warehouse.barcode(code),surface=sheet(this.dom,THREE.Math.ceilPowerOfTwo(Math.max(256,pattern.width*2)),128);if(!surface)return;
+    const pattern=warehouse.barcode(code),surface=sheet(this.dom,THREE.Math.ceilPowerOfTwo(Math.max(512,pattern.width*2)),128);if(!surface)return;
     const {ctx,canvas,texture}=surface;drawCode(ctx,code,canvas.width,0);
+    texture.anisotropy=Math.min(4,this.ctx.renderer?.capabilities?.getMaxAnisotropy?.()||1);
     const root=helper(new THREE.Group());root.name='Etiqueta Code 39 · '+code;
     const object=product.object,center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
-    const w=Math.min(.33,size.x*.68),h=Math.min(w*.42,size.y*.46),g=new THREE.PlaneBufferGeometry(w,h);
+    const w=Math.min(.33,size.x*.68),h=Math.min(w*.42,size.y*.46);
     const material=new THREE.MeshBasicMaterial({map:texture,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1});
     // Locate the surface of the actual box, not the pallet runners underneath.
     object.updateWorldMatrix(true,true);
     const surfaces=[];object.traverseVisible(node=>{if(node.isMesh&&!node.userData.editorHelper)surfaces.push(node);});
-    for(const sign of [-1,1]){
+    const stock=surfaces.filter(node=>node.material?.userData?.warehouseLabelSurface);
+    const source=object.userData.sourceProduct||product.record?.components?.product?.config;
+    const individual=source?.loadMode!=='pallet'&&!this.identity(product).boxes.length&&!object.userData.forkPockets;
+    const printStock=individual&&stock.length===1?stock[0]:null;
+    if(printStock)root.add(labelOnStock(object,printStock,material));
+    const sides=printStock?(printStock.material.userData.warehouseLabelSurface==='sleeve'?[]:[-1]):[-1,1];
+    let g;
+    for(const sign of sides){
       const origin=new THREE.Vector3(center.x+.07*size.x,center.y+.13*size.y,center.z+sign*(size.z+.1));
       const target=origin.clone();target.z-=sign;object.localToWorld(origin);object.localToWorld(target);
       const hit=new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObjects(surfaces,false)[0];
       if(!hit)continue;
+      if(!g)g=new THREE.PlaneBufferGeometry(w,h);
       const label=helper(new THREE.Mesh(g,material));label.position.copy(object.worldToLocal(hit.point.clone()));
       label.position.z+=sign*.002;label.rotation.y=sign===1?0:Math.PI;root.add(label);
     }
-    if(!root.children.length){g.dispose();material.dispose();texture.dispose();return;}
-    const cartons=cartonLabels(this.dom,product,this.identity(product).boxes);
+    if(!root.children.length){material.dispose();texture.dispose();return;}
+    const cartons=cartonLabels(this.dom,product,this.identity(product).boxes,texture.anisotropy);
     if(cartons)root.add(cartons);
     object.add(root);this.labels.set(product,{root,code});
   }
@@ -146,7 +191,13 @@ export default class PracticeWarehouseTerminal {
       this.addLabel(product,this.identity(product).code);
     }
   }
-  removeLabel(product){const label=this.labels.get(product);if(label){disposeTree(label.root);this.labels.delete(product);}}
+  removeLabel(product){
+    const label=this.labels.get(product);
+    if(label){
+      if(this.readFlash?.parent?.parent===label.root)this.clearReadFlash();
+      disposeTree(label.root);this.labels.delete(product);
+    }
+  }
   xrAvailable() {
     const ctx=this.ctx, session=ctx.renderer?.xr?.getSession?.();
     return !!(ctx.vrMode && session && (!session.visibilityState||session.visibilityState==='visible') &&
@@ -169,7 +220,7 @@ export default class PracticeWarehouseTerminal {
       });
     }
     this.xrLauncher.update();
-    if(this.opened)ctx.warehouseXR=this;
+    if(this.opened||this.scannerEquipped)ctx.warehouseXR=this;
     else if(ctx.warehouseXR===this)delete ctx.warehouseXR;
     if(!this.opened||!this.screen)return;
     const ray=ctx.raycontrol,name=this.xrLauncher.name+'-screen';
@@ -183,23 +234,29 @@ export default class PracticeWarehouseTerminal {
   }
   pressScreen(uv) {
     if(!this.opened||!uv)return;
-    const x=uv.x*900,y=(1-uv.y)*580,rect=TAKE_RECT;
+    const x=uv.x*900,y=(1-uv.y)*580,rect=productActionArea;
+    if(this.runtime.packingChallenge && pressPackingAction(this,x,y))return;
     if(this.pages?.[this.page]?.name==='Lectura'&&this.pages[this.page].part===1&&this.productPhoto&&
-      x>=rect.x&&x<=rect.x+rect.w&&y>=rect.y&&y<=rect.y+rect.h&&this.canTakeSelection()){
+      x>=rect.x&&x<=rect.x+rect.width&&y>=rect.y&&y<=rect.y+rect.height&&this.canTakeSelection()){
       this.takeSelection();return;
     }
     if(uv.y>.16)return;
-    if(uv.x>=1/3&&uv.x<=2/3)this.toggle();else if(this.pages?.length)this.step(uv.x<1/3?-1:1);
+    if(uv.x<.25)this.step(-1);
+    else if(uv.x<.5)this.setScanner(!this.scannerEquipped);
+    else if(uv.x<.75)this.toggle();
+    else this.step(1);
   }
   consumeXRSelect(source) {
-    if(!this.opened||!this.xrAvailable())return false;
+    if(!this.xrAvailable())return false;
     const data=this.ctx.raycontrol.controllers.find(input=>input.controller===source);
-    if(data?.currentIntersection?.state.xrMenu)return false;
+    if(!data||data.enabled===false||data.currentIntersection?.state.xrMenu||!source.visible||
+      source.userData.xrTouchActive||source.userData.xrRaySuppressed||
+      data.inputSource?.hand&&!source.userData.xrHandContact?.valid)return false;
+    if(this.selectDock(source))return true;
+    if(!this.usesScannerHand(source))return false;
     // A poke was already handled by RayControl. Ignore a coincident pinch
     // and stale target rays after hand tracking or a grip disappears.
-    if(data && data.enabled!==false && source===this.scannerHand && source.visible &&
-      !source.userData.xrTouchActive && !source.userData.xrRaySuppressed &&
-      (!data.inputSource?.hand || source.userData.xrHandContact?.valid))this.scan(source);
+    this.scan(source);
     return true;
   }
   releaseXRAccess() {
@@ -213,19 +270,7 @@ export default class PracticeWarehouseTerminal {
   }
   setupTools() {
     if(this.gun)return;
-    const gun=this.gun=helper(new THREE.Group());gun.name='Lector óptico WMS';
-    const shell=new THREE.Shape();
-    shell.moveTo(-.024,-.014);shell.lineTo(-.018,-.022);shell.lineTo(.018,-.022);
-    shell.lineTo(.024,-.014);shell.lineTo(.023,.014);shell.lineTo(.014,.022);
-    shell.lineTo(-.014,.022);shell.lineTo(-.023,.014);shell.closePath();
-    const housing=helper(new THREE.Mesh(new THREE.ExtrudeBufferGeometry(shell,{depth:.084,bevelEnabled:true,bevelSize:.003,bevelThickness:.004,bevelSegments:1}),
-      new THREE.MeshStandardMaterial({color:0x243b40,roughness:.66,metalness:.14})));
-    housing.position.set(0,.019,-.12);gun.add(housing);
-    const grip=addBox(gun,.031,.074,.032,0x252e33,0,-.032,-.056);grip.rotation.x=-.28;
-    addBox(grip,.025,.015,.013,0xf0a13e,0,.016,-.018);
-    addBox(gun,.034,.018,.005,0x12272b,0,.018,-.125);
-    addBox(gun,.026,.004,.002,0xe85b48,0,.019,-.129);
-    addBox(gun,.012,.002,.008,0x55ceaa,0,.044,-.050);
+    const gun=this.gun=createWarehouseReader();gun.traverse(helper);gun.visible=false;
     const light=new THREE.MeshBasicMaterial({color:LASER_AIM,toneMapped:false,transparent:true,opacity:.9,depthWrite:false});
     const beam=new THREE.CylinderBufferGeometry(.0026,.0026,1,6,1,true);
     beam.translate(0,.5,0);
@@ -233,7 +278,7 @@ export default class PracticeWarehouseTerminal {
     this.laser.name='Haz del lector WMS';this.laser.position.set(0,.019,-.132);this.laser.visible=false;gun.add(this.laser);
     this.laserSpot=helper(new THREE.Mesh(new THREE.SphereBufferGeometry(.008,8,6),light));
     this.laserSpot.name='Punto de lectura';this.laserSpot.visible=false;gun.add(this.laserSpot);
-    this.tablet=helper(new THREE.Group());this.tablet.name='Terminal WMS';
+    this.tablet=helper(new THREE.Group());this.tablet.name='Terminal WMS';this.tablet.visible=false;
     addBox(this.tablet,.274,.183,.014,0x152e36,0,0,0);
     this.screenSurface=sheet(this.dom,900,580);
     if(this.screenSurface){
@@ -241,29 +286,127 @@ export default class PracticeWarehouseTerminal {
       this.screen.position.z=.0078;this.tablet.add(this.screen);
     }
   }
+  setupDocks() {
+    if(this.docksReady)return;
+    this.docksReady=true;
+    const doc=this.controller.editor.document,room=this.manifest.roomId;
+    const anchors=[...(this.runtime?.records?.values()||[])]
+      .filter(r=>r.components?.warehouseScanner).map(r=>r.object);
+    if(!anchors.length&&doc?.getBehaviors){
+      for(const obj of doc.getObjects(room))if(doc.getBehaviors(obj).some(c=>c.type==='warehouseScanner'&&c.enabled!==false))anchors.push(obj);
+    }
+    const root=doc?.getRoot?.(room);
+    if(!root||!anchors.length)return;
+    this.setupTools();
+    for(const anchor of anchors){
+      // Keep the portable reader at its manufactured size even on a scaled CAD base.
+      const view=helper(new THREE.Group());view.name='Lector WMS en su base';
+      for(const part of this.gun.children)if(part!==this.laser&&part!==this.laserSpot)view.add(part.clone());
+      root.add(view);
+      const dock={anchor,view};this.docks.push(dock);
+      this.positionDock(dock);
+    }
+  }
+  positionDock({anchor,view}) {
+    const parent=view.parent;
+    anchor.getWorldPosition(view.position);parent.worldToLocal(view.position);
+    parent.getWorldQuaternion(view.quaternion).inverse();
+    view.quaternion.multiply(anchor.getWorldQuaternion(this.dockRotation||(this.dockRotation=new THREE.Quaternion())));
+    view.translateY(.037);view.rotateZ(-Math.PI/2);view.translateZ(.075);
+    view.visible=attached(anchor,parent)&&!(this.scannerEquipped&&this.activeDock?.anchor===anchor);
+  }
+  usesScannerHand(source) {
+    return !!(this.scannerEquipped&&source&&source===this.scannerHand);
+  }
+  pickDock(dock,source) {
+    if(this.ctx.drivingVehicle||this.runtime?.held?.has(source||this.ctx.desktopController))return false;
+    if(this.scannerEquipped){
+      if(dock!==this.activeDock||source&&!this.usesScannerHand(source))return false;
+      this.setScanner(false);return true;
+    }
+    this.activeDock=dock;
+    return this.setScanner(true,source);
+  }
+  tryGrabDock(source) {
+    if(!this.xrAvailable()||!source?.visible||!this.docks.length)return false;
+    const pose=this.runtime.manualProducts?.pose(source);if(!pose)return false;
+    const point=this.dockPoint.setFromMatrixPosition(pose);
+    for(const dock of this.docks){
+      const center=dock.anchor.getWorldPosition(this.gunAim);
+      if(attached(dock.anchor,dock.view.parent)&&center.distanceToSquared(point)<.12*.12&&
+        !this.ctx.collisionWorld?.rayBlocked?.(point,center,{ignore:[dock.anchor,source]})&&this.pickDock(dock,source))return true;
+    }
+    return false;
+  }
+  selectDock(source,event) {
+    if(!this.docks.length||this.ctx.drivingVehicle)return false;
+    this.setRay(source,event);
+    let target=null,nearest=source?1.1:2.1;
+    for(const dock of this.docks){
+      if(!attached(dock.anchor,dock.view.parent))continue;
+      const meshes=dock.view.visible?[dock.view,dock.anchor]:[dock.anchor];
+      const hit=this.ray.intersectObjects(meshes,true)[0];
+      if(hit&&hit.distance<nearest&&!this.ctx.collisionWorld?.rayBlocked?.(this.ray.ray.origin,hit.point,{ignore:[dock.anchor,dock.view,source].filter(Boolean)})){
+        nearest=hit.distance;target=dock;
+      }
+    }
+    return !!target&&this.pickDock(target,source);
+  }
+  setScanner(equipped,source=null) {
+    if(!this.controller.current())return false;
+    if(equipped&&this.ctx.vrMode&&!source){
+      const available=this.ctx.raycontrol?.controllers?.filter(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&
+        row.inputSource?.handedness&&(!row.inputSource.hand||row.controller.userData.xrHandContact?.valid)&&!this.runtime?.held?.has(row.controller))||[];
+      source=(available.find(row=>row.inputSource.handedness===(this.ctx.handedness||'right'))||available[0])?.controller;
+      if(!source){this.runtime?.notify?.('Libera una mano y vuelve a activar el lector.');return false;}
+    }
+    if(equipped&&(!this.ctx.vrMode&&this.runtime?.held?.has(this.ctx.desktopController)||source&&this.runtime?.held?.has(source)))return false;
+    this.scannerEquipped=equipped;
+    this.equippedSide=source?this.ctx.raycontrol?.controllers?.find(row=>row.controller===source)?.inputSource?.handedness:null;
+    if(equipped){
+      this.activeDock=this.activeDock||this.docks[0]||null;
+      this.message=SCAN_HINT;this.mountTools();this.reconcile();
+      if(this.ctx.vrMode)this.ctx.warehouseXR=this;
+    }else{
+      if(this.scannerHand)this.runtime?.manualProducts?.resetHandActivation?.(this.scannerHand);
+      this.scannerHand=null;
+      if(this.gun)this.gun.visible=false;
+      if(this.laser)this.laser.visible=this.laserSpot.visible=false;
+      this.aimPointer=null;this.aimResult=null;this.confirmedRead=null;this.nextAimAt=0;
+      if(!this.opened&&this.ctx.warehouseXR===this)delete this.ctx.warehouseXR;
+      this.message='Lector guardado. Puedes consultar la tableta.';
+    }
+    for(const dock of this.docks)this.positionDock(dock);
+    this.lastSignature='';this.refresh();
+    this.runtime?.notify?.(equipped?'Lector listo. Apunta y pulsa para leer. Abre Tableta WMS para ver la ficha.':'Lector guardado.');
+    return equipped;
+  }
   mountTools() {
     const camera=this.ctx.camera;if(!camera)return;
     this.setupTools();
     const sources=this.ctx.raycontrol&&this.ctx.raycontrol.controllers||[];
-    const primary=this.ctx.handedness||'right';
+    const primary=this.equippedSide||this.ctx.handedness||'right';
     const hand=side=>sources.find(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&row.inputSource?.handedness===side&&
       (!row.inputSource.hand||row.controller.userData.xrHandContact?.valid))?.controller;
     const secondary=primary==='right'?'left':'right';
-    const right=this.ctx.vrMode&&(hand(primary)||hand(secondary)),other=this.ctx.vrMode&&hand(secondary);
-    const left=other!==right&&other;
-    this.scannerHand=right||null;
+    const usable=side=>{const c=hand(side);return c&&!this.runtime?.held?.has(c)?c:null;};
+    const right=this.ctx.vrMode&&(usable(primary)||!this.equippedSide&&usable(secondary)),other=this.ctx.vrMode&&usable(secondary);
+    // A body-mounted screen leaves the opposite hand available for physical packing.
+    const left=!this.scannerEquipped&&other!==right&&other;
+    this.scannerHand=this.scannerEquipped&&right||null;
     this.tabletHand=left||null;
     const mount=(object,parent,position,rotation)=>{
       if(object.parent!==parent){parent.add(object);object.position.fromArray(position);object.rotation.set(...rotation);}
       object.visible=true;
     };
-    mount(this.gun,right||camera,right?[0,-.019,-.012]:[.19,-.14,-.32],right?[0,0,0]:[0,0,-.12]);
-    if(this.ctx.vrMode)mount(this.tablet,left&&left.userData.gripObject&&left.userData.gripObject.visible?left.userData.gripObject:left||camera,left?[0,.08,-.075]:[-.15,-.15,-.45],left?[-.5,0,0]:[-.15,.16,0]);
+    if(this.scannerEquipped)mount(this.gun,right||camera,right?[0,-.019,-.012]:[.19,-.14,-.32],right?[0,0,0]:[0,0,-.12]);
+    else this.gun.visible=false;
+    if(this.ctx.vrMode&&this.opened)mount(this.tablet,left&&left.userData.gripObject&&left.userData.gripObject.visible?left.userData.gripObject:left||camera,left?[0,.08,-.075]:[-.20,-.19,-.47],left?[-.5,0,0]:[-.15,.16,0]);
     else this.tablet.visible=false;
     if(this.ctx.vrMode&&this.ctx.renderer?.xr?.getSession){
       const available=this.xrAvailable();
-      this.gun.visible=!!right&&available;
-      this.tablet.visible=available&&!!(right||sources.some(s=>s.inputSource?.hand&&s.controller.userData.xrHandContact?.pokeValid));
+      this.gun.visible=this.scannerEquipped&&!!right&&available;
+      this.tablet.visible=this.opened&&available&&!!(hand(primary)||hand(secondary)||sources.some(s=>s.inputSource?.hand&&s.controller.userData.xrHandContact?.pokeValid));
       if(left&&this.tablet.visible){
         const eyeCamera=this.ctx.renderer.xr.getCamera?.(camera)||camera;
         this.xrEye=this.xrEye||new THREE.Vector3();
@@ -273,31 +416,29 @@ export default class PracticeWarehouseTerminal {
   }
   toggle() {
     if(!this.controller.current())return false;
-    if(!this.opened&&this.runtime?.held?.size){
+    if(!this.ctx.vrMode&&!this.opened&&this.runtime?.held?.size){
       for(const hand of this.runtime.held.keys())if(!hand.userData.sharedRemoteGrab){
         this.runtime.notify?.('Suelta la carga para volver a usar el lector.');return false;
       }
     }
     if(!this.opened&&this.handTask){
       this.updateHandTask();
-      if(['held','pending','settling'].includes(this.handTask?.stage)){
+      if(!this.ctx.vrMode&&['held','pending','settling'].includes(this.handTask?.stage)){
         this.runtime.notify?.(this.handTask.hint);return false;
       }
-      this.clearHandTask();
-      this.productPhoto?.cancel?.();this.productPhoto=null;this.selection=null;
-      this.selected=null;this.page=0;this.message=SCAN_HINT;
+      if(!this.ctx.vrMode||this.handTask?.stage==='done'){
+        this.clearHandTask();
+        this.productPhoto?.cancel?.();this.productPhoto=null;this.selection=null;
+        this.selected=null;this.page=0;
+      }
     }
-    if(this.ctx.vrMode)this.runtime.manualProducts?.resetHandActivation?.();
     this.opened=!this.opened;this.lastSignature='';
     if(this.opened){
       if(this.ctx.vrMode)this.ctx.warehouseXR=this;
       this.mountTools();this.reconcile();this.syncDesktopPresentation();this.load();this.refresh();
     }else{
-      if(this.ctx.warehouseXR===this)delete this.ctx.warehouseXR;
-      if(this.gun)this.gun.visible=false;
+      if(!this.scannerEquipped&&this.ctx.warehouseXR===this)delete this.ctx.warehouseXR;
       if(this.tablet)this.tablet.visible=false;
-      this.aimPointer=null;this.aimResult=null;this.confirmedRead=null;this.nextAimAt=0;
-      if(this.laser)this.laser.visible=this.laserSpot.visible=false;
       this.hideDesktopPanel(true);
     }
     const btn=this.controller.panel?.dockButtons?.warehouse;if(btn)btn.setAttribute('aria-pressed',String(this.opened));
@@ -317,7 +458,7 @@ export default class PracticeWarehouseTerminal {
       this.desktopSceneActive&&(target===this.dom.body||target===this.dom.documentElement||target===this.ctx.renderer?.domElement));
   }
   blocksVehicleInput(){
-    return this.opened&&(this.ctx.vrMode||this.ownsDesktopFocus());
+    return this.ctx.vrMode?this.opened||this.scannerEquipped:this.opened&&this.ownsDesktopFocus();
   }
   leaveDesktopControls(){
     // The canvas need not be focusable. Following keys should target the scene.
@@ -398,8 +539,10 @@ export default class PracticeWarehouseTerminal {
     const head=add('header','',screen);head.className='st-wms-toolbar st-wms-head';
     add('strong','Tableta WMS',head);
     const button=(name,action,parent)=>{const b=add('button',name,parent);b.type='button';b.addEventListener('click',action);return b;};
-    const close=button('Guardar equipo',()=>this.toggle(),head);
-    close.setAttribute('data-wms-close','');close.setAttribute('aria-keyshortcuts','Escape 8');close.title='Guardar equipo (8 o Esc)';
+    this.scannerButton=button('Activar lector',()=>this.setScanner(!this.scannerEquipped),head);
+    this.scannerButton.setAttribute('data-wms-scanner','');
+    const close=button('Guardar tableta',()=>this.toggle(),head);
+    close.setAttribute('data-wms-close','');close.setAttribute('aria-keyshortcuts','Escape 8');close.title='Guardar tableta (8 o Esc)';
     const navigation=add('div','',screen);navigation.className='st-wms-navigation';
     const label=add('label','Consultar',navigation);
     this.section=add('select','',label);this.section.setAttribute('aria-label','Sección de la tableta');
@@ -412,7 +555,7 @@ export default class PracticeWarehouseTerminal {
     add('span','Clic en la escena para mirar, WASD para moverte y Tab para volver a la tableta.',help);
     const footer=add('div','',screen);footer.className='st-wms-toolbar st-wms-actions';
     const previous=button('Anterior',()=>this.step(-1),footer);previous.title='Página anterior (Re Pág)';
-    const scan=button('Leer al centro',()=>this.scan(),footer);
+    const scan=this.scanButton=button('Leer al centro',()=>this.scan(),footer);
     scan.setAttribute('data-wms-scan','');scan.title='Escanear la etiqueta en el centro de la escena';
     const next=button('Siguiente',()=>this.step(1),footer);next.title='Página siguiente (Av Pág)';
     panel.addEventListener('keydown',event=>this.handlePanelKey(event));
@@ -459,6 +602,7 @@ export default class PracticeWarehouseTerminal {
     const {product,box}=this.selection,xr=!!this.ctx.vrMode;
     const result=xr?null:this.runtime.pickScannedProduct(product,box);
     if(result&&!result.ok){this.handNotice=result.message;this.leaveDesktopControls();this.refresh();return false;}
+    if(!xr&&this.scannerEquipped)this.setScanner(false);
     this.toggle();
     const task=this.handTask={product:result?.product||(!box&&product),entryId:box?.entryId,boxId:box?.boxId,code:this.selected.code,
       stage:xr?'reach':result.pending?'pending':'held',xr};
@@ -522,7 +666,7 @@ export default class PracticeWarehouseTerminal {
       const button=(label,attr,action)=>{const b=this.dom.createElement('button');b.type='button';b.textContent=label;
         b.setAttribute(attr,'');b.addEventListener('click',action);panel.appendChild(b);return b;};
       this.releaseButton=button('Soltar producto','data-wms-release',()=>this.releaseSelection());
-      this.readerButton=button('Escanear otro','data-wms-reader',()=>this.toggle());
+      this.readerButton=button('Escanear otro','data-wms-reader',()=>{if(this.toggle())this.setScanner(true);});
       for(const type of ['pointerdown','pointerup','mousedown','mouseup','click'])panel.addEventListener(type,e=>e.stopPropagation());
       this.dom.body.appendChild(panel);
     }
@@ -561,7 +705,9 @@ export default class PracticeWarehouseTerminal {
       .map(p=>this.describe(p));
     const selected=this.selection?.box&&this.labels.has(this.selection.product)?
       this.describe(this.selection.product,this.selection.box):rows.find(row=>row.code===this.selected?.code)||this.selected;
-    this.pages=this.sections(rows,selected).flatMap(sectionRows);
+    const packing=this.runtime.packingChallenge?.status();
+    const groups=this.sections(rows,selected);
+    this.pages=(packing?.available ? addPackingPage(groups,packing) : groups).flatMap(sectionRows);
     this.page=Math.min(this.page,this.pages.length-1);const page=this.pages[this.page];
     const title=page.name+(page.parts>1?' · '+page.part+'/'+page.parts:'');
     const sections=this.pages.map((p,i)=>p.part===1?[i,p.name]:null).filter(Boolean);
@@ -570,10 +716,14 @@ export default class PracticeWarehouseTerminal {
     if(photo&&this.manifest.operatingData&&!this.selection?.box&&selected.physicalItems.length>1){
       card={...selected,name:'Carga mixta',sku:selected.physicalItems.map(([sku,quantity])=>sku+' × '+quantity).join(' · ')};
     }
-    const canTake=photo&&this.canTakeSelection(),notice=this.handNotice||this.message;
+    const canSeal=selectedFullBox(this,packing)&&this.canOperate();
+    const canTake=photo&&this.canTakeSelection()&&!canSeal,notice=this.handNotice||this.message;
     const photoKey=photo&&[card.code,card.sku,photo.source,canTake];
-    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
+    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey,this.scannerEquipped,canSeal]);if(signature===this.lastSignature)return;this.lastSignature=signature;
     if(this.panel&&!this.ctx.vrMode){
+      this.scannerButton.textContent=this.scannerEquipped?'Guardar lector':'Activar lector';
+      this.scannerButton.setAttribute('aria-pressed',String(this.scannerEquipped));
+      this.scanButton.disabled=!this.scannerEquipped;
       this.pageNumber.textContent='Página '+(this.page+1)+' de '+this.pages.length;
       const sectionKey=JSON.stringify(sections);
       if(sectionKey!==this.sectionKey){
@@ -582,7 +732,7 @@ export default class PracticeWarehouseTerminal {
         this.sectionKey=sectionKey;
       }
       this.section.value=String(this.page-page.part+1);
-      const contentKey=JSON.stringify([this.page,page.lines,photoKey]);
+      const contentKey=JSON.stringify([this.page,page.lines,photoKey,canSeal]);
       if(contentKey!==this.contentKey){
         this.list.textContent='';this.list.setAttribute('aria-label',title);
         if(photo)this.showProductCard(card,photo,canTake);
@@ -591,6 +741,7 @@ export default class PracticeWarehouseTerminal {
         this.list.scrollTop=0;this.contentKey=contentKey;
       }
       this.status.textContent=notice;
+      if(packing?.available)showPackingAction(this,page,packing);
     }
     if(!this.screenSurface||!this.ctx.vrMode)return;
     const {ctx,texture}=this.screenSurface;
@@ -602,8 +753,8 @@ export default class PracticeWarehouseTerminal {
       ctx.font='25px sans-serif';ctx.fillText('Referencia SKU · '+card.sku,280,166,594);
       ctx.fillText('Etiqueta · '+card.code,280,207,594);
       if(canTake){
-        const r=TAKE_RECT;ctx.fillStyle='#79dcc0';ctx.fillRect(r.x,r.y,r.w,r.h);
-        ctx.fillStyle='#0f302d';ctx.font='bold 25px sans-serif';ctx.fillText('Tomar producto · guardar lector',r.x+12,r.y+32,r.w-24);
+        const r=productActionArea;ctx.fillStyle='#79dcc0';ctx.fillRect(r.x,r.y,r.width,r.height);
+        ctx.fillStyle='#0f302d';ctx.font='bold 25px sans-serif';ctx.fillText('Tomar con la mano libre',r.x+12,r.y+32,r.width-24);
       }
       ctx.fillStyle='#edf6f5';
       ctx.font='23px sans-serif';page.lines.slice(2).forEach((line,i)=>ctx.fillText(line,24,289+i*36,850));
@@ -612,7 +763,9 @@ export default class PracticeWarehouseTerminal {
     }
     ctx.fillStyle='#b5cbc9';ctx.font='22px sans-serif';ctx.fillText(notice,24,468,850);
     ctx.fillStyle='#214a50';ctx.fillRect(0,490,900,90);ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';
-    ['‹ Anterior','Guardar equipo','Siguiente ›'].forEach((s,i)=>ctx.fillText(s,30+i*300,549,262));texture.needsUpdate=true;
+    if(this.scannerEquipped){ctx.fillStyle='#276951';ctx.fillRect(225,490,225,90);ctx.fillStyle='#fff';}
+    ['‹ Anterior',this.scannerEquipped?'Guardar lector':'Activar lector','Cerrar tableta','Siguiente ›'].forEach((s,i)=>ctx.fillText(s,12+i*225,549,202));texture.needsUpdate=true;
+    if(packing?.available)showPackingAction(this,page,packing);
   }
   setRay(source,evt) {
     if(source){
@@ -628,13 +781,13 @@ export default class PracticeWarehouseTerminal {
   }
   handleDesktopSelect(event){
     if(this.desktopBlocked()||!this.controller.current())return false;
-    if(!this.opened)return this.handTask?.stage==='pending'||this.releaseSelection();
-    if(this.scan(null,event,true))return true;
-    this.leaveDesktopControls();
+    if(this.handTask?.stage==='pending'||this.releaseSelection())return true;
+    if(this.selectDock(null,event)||this.scannerEquipped&&this.scan(null,event,true))return true;
+    if(this.opened)this.leaveDesktopControls();
     return false;
   }
   scan(source,evt,onlyIfLabel=false) {
-    if(!this.opened||!this.controller.current())return false;
+    if(!this.scannerEquipped||!this.controller.current())return false;
     if(source&&this.ctx.vrMode&&source!==this.scannerHand)return false;
     this.setRay(source,evt);
     if(source&&this.screen&&this.tablet.visible){
@@ -650,8 +803,52 @@ export default class PracticeWarehouseTerminal {
     // Preparing a new product thumbnail can take a frame on a busy GPU.
     // Keep the confirmation visible after the card is ready to display.
     const shownAt=Date.now();
-    if(result?.product)this.confirmedRead={...result,until:shownAt+450};
+    if(result?.product){
+      this.confirmedRead={...result,until:shownAt+450};
+      this.startReadFlash(result,shownAt);
+    }
     this.drawLaser(shownAt);return true;
+  }
+  startReadFlash({hit},now){
+    const face=hit.object;
+    if(!this.readFlash){
+      const material=new THREE.ShaderMaterial({
+        uniforms:{progress:{value:0},rows:{value:1},row:{value:0}},
+        vertexShader:'varying vec2 surfaceUV; void main(){surfaceUV=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+        fragmentShader:`
+          uniform float progress, rows, row;
+          varying vec2 surfaceUV;
+          void main(){
+            float y=(1.0-surfaceUV.y)*rows-row;
+            if(y<0.0||y>1.0)discard;
+            float sweep=1.0-smoothstep(0.0,0.16,abs(y-mix(-0.1,1.1,progress)));
+            gl_FragColor=vec4(mix(vec3(0.10,0.96,0.59),vec3(0.85,1.0,0.91),sweep),
+              (0.34+0.58*sweep)*(1.0-progress));
+          }`,
+        transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2
+      });
+      this.readFlash=helper(new THREE.Mesh(face.geometry,material));
+      this.readFlash.name='Destello de lectura';this.readFlash.raycast=()=>{};
+      this.readFlash.renderOrder=1;
+    }
+    // Reuse the hit face itself, including the curvature or carton atlas UVs.
+    const flash=this.readFlash,uniforms=flash.material.uniforms;
+    flash.geometry=face.geometry;
+    uniforms.rows.value=face.userData.warehouseBoxes?face.material.map.image.height/128:1;
+    uniforms.row.value=face.userData.warehouseBoxes?Math.floor(hit.faceIndex/2):0;
+    uniforms.progress.value=0;face.add(flash);
+    this.flashStartedAt=now;
+  }
+  clearReadFlash(){
+    const flash=this.readFlash;
+    if(flash?.parent)flash.parent.remove(flash);
+    if(flash)flash.geometry=null;
+  }
+  updateReadFlash(now){
+    if(!this.readFlash?.parent)return;
+    const progress=(now-this.flashStartedAt)/300;
+    if(progress>=1)this.clearReadFlash();
+    else this.readFlash.material.uniforms.progress.value=Math.max(0,progress);
   }
   readTarget(){
     const root=this.controller.editor.document.getRoot(this.manifest.roomId),labelOwners=new Map();
@@ -743,6 +940,7 @@ export default class PracticeWarehouseTerminal {
     if(!this.canOperate()){
       this.message='Consulta de observador. El historial muestra las lecturas registradas en la sala.';return;
     }
+    if(!box)this.runtime.packingChallenge?.registerScan(product);
     const eventId=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
     const event={eventId,code:row.code,sku:row.sku,place:row.place,quality:row.quality,lot:row.lot,units:row.units,time:this.runtime.time};
     this.logs.push(event);if(this.logs.length>128)this.logs.shift();
@@ -760,21 +958,29 @@ export default class PracticeWarehouseTerminal {
     finally{this.writing=false;this.retryAt=Date.now()+5000;}
   }
   update() {
+    this.setupDocks();
     this.updateXRAccess();
     const now=Date.now();
-    if(this.opened){this.mountTools();this.syncDesktopPresentation();this.updateLaser(now);}
+    this.updateReadFlash(now);
+    if(this.opened||this.scannerEquipped)this.mountTools();
+    if(this.opened)this.syncDesktopPresentation();
+    if(this.scannerEquipped)this.updateLaser(now);
     if(this.handTask)this.updateHandTask();
     if(now<this.nextAt)return;this.nextAt=now+500;
+    for(const dock of this.docks)this.positionDock(dock);
     this.reconcile();if(this.opened)this.refresh();
     if(this.pending.size&&now>=(this.retryAt||0))this.flush();
   }
   dispose(){
+    this.clearReadFlash();this.readFlash?.material.dispose();this.readFlash=null;
     this.productPhoto?.cancel?.();this.productPhoto=null;
     this.releaseXRAccess();
     this.dom.defaultView?.removeEventListener('keydown',this.onDesktopKey,{capture:true});
     this.aimCanvas?.removeEventListener?.('pointermove',this.onAimMove);
     this.aimCanvas?.removeEventListener?.('pointerleave',this.onAimLeave);
     this.hideDesktopPanel(false);
+    if(this.runtime?.warehouseTerminal===this)delete this.runtime.warehouseTerminal;
+    for(const {view} of this.docks)view.parent?.remove(view);
     this.handPanel?.remove();this.handTask=null;
     for(const {root} of this.labels.values())disposeTree(root);
     this.labels.clear();disposeTree(this.tablet);disposeTree(this.gun);if(this.panel)this.panel.remove();

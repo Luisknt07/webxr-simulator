@@ -539,7 +539,7 @@ function cardboardTexture() {
 function shippingTexture() {
   const data = new Uint8Array(128 * 64 * 4);
   for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) {
-    const dark = x > 10 && x < 117 && (y > 28 && y < 54 && ((x * 31 + Math.floor(x / 3)) % 11) < 5 || y > 10 && y < 15 && x < 83 || y > 20 && y < 23 && x < 62);
+    const dark = x > 10 && (y > 10 && y < 14 && x < 83 || y > 20 && y < 23 && x < 62);
     const offset = (y * 128 + x) * 4; data[offset] = data[offset + 1] = data[offset + 2] = dark ? 29 : 235; data[offset + 3] = 255;
   }
   const texture = new THREE.DataTexture(data, 128, 64, THREE.RGBAFormat); texture.encoding = THREE.sRGBEncoding; texture.needsUpdate = true; return texture;
@@ -559,6 +559,7 @@ export function createProductVisual(size = 0.25) {
   details.add(make.box('Unión de las solapas', size * 0.008, size * 0.002, size * 0.98, '#8d703f', [0, size * 0.509, 0], {roughness: 0.7, metalness: 0}));
   batchDetails(details); body.add(details);
   const shippingLabel = new THREE.Mesh(new THREE.PlaneBufferGeometry(size * 0.48, size * 0.24), new THREE.MeshStandardMaterial({map: shippingTexture(), roughness: 0.9, metalness: 0}));
+  shippingLabel.material.userData.warehouseLabelSurface = 'paper';
   shippingLabel.name = 'Etiqueta de envío y código de barras'; shippingLabel.position.set(size * 0.19, -size * 0.04, size * 0.502); body.add(shippingLabel);
   return body;
 }
@@ -600,7 +601,9 @@ function singleSourceProduct(spec) {
     shoulder.name = 'Hombro de botella'; shoulder.position.y = 0.77; group.add(shoulder);
     group.add(make.cylinder('Cuello de botella', 0.20, 0.11, color, [0, 0.905, 0], 24, glass));
     group.add(make.cylinder('Tapón de botella', 0.235, 0.04, '#dce4e9', [0, 0.98, 0], 24, {metalness: 0.02, roughness: 0.48}));
-    group.add(make.cylinder('Etiqueta de botella', 0.504, 0.27, '#e2e4d7', [0, 0.39, 0], 24, {metalness: 0, roughness: 0.8}));
+    const sleeve = make.cylinder('Etiqueta de botella', 0.504, 0.27, spec.labelColor || '#2c8898', [0, 0.39, 0], 24, {metalness: 0, roughness: 0.66});
+    sleeve.material.userData.warehouseLabelSurface = 'sleeve';
+    group.add(sleeve);
     batchDetails(group);
   } else {
     const box = createProductVisual(1);

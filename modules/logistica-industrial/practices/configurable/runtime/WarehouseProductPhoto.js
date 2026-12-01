@@ -15,25 +15,31 @@ function cartonFrame(object,box,boxes) {
 
 // A scan takes one small photograph using the active GPU context. The preview
 // meshes borrow the actual geometry and materials but never move a live load.
-function photograph(renderer,canvas,product,box,boxes) {
+function photograph(renderer,canvas,product,box,boxes,printedLabel) {
   if(!renderer?.readRenderTargetPixels||renderer.getContext().isContextLost())return false;
   const frame=box?cartonFrame(product.object,box,boxes):{root:product.object};
   if(!frame)return false;
   const scene=new THREE.Scene(),root=frame.root;
-  root.updateWorldMatrix(true,true);
+  product.object.updateWorldMatrix(true,true);
   const inverse=new THREE.Matrix4().getInverse(root.matrixWorld);
   const group=new THREE.Group();scene.add(group);
+  function addSurface(node){
+    const mesh=node.isInstancedMesh?new THREE.InstancedMesh(node.geometry,node.material,node.count):new THREE.Mesh(node.geometry,node.material);
+    if(node.isInstancedMesh)mesh.instanceMatrix=node.instanceMatrix;
+    mesh.matrixAutoUpdate=false;mesh.matrix.multiplyMatrices(inverse,node.matrixWorld);group.add(mesh);
+  }
   function visit(node){
     if(!node.visible||node.userData.editorHelper||node.userData.editorRuntimeHelper)return;
-    if(node.isMesh&&node.geometry){
-      const mesh=node.isInstancedMesh?new THREE.InstancedMesh(node.geometry,node.material,node.count):new THREE.Mesh(node.geometry,node.material);
-      if(node.isInstancedMesh)mesh.instanceMatrix=node.instanceMatrix;
-      mesh.matrixAutoUpdate=false;mesh.matrix.multiplyMatrices(inverse,node.matrixWorld);group.add(mesh);
-    }
+    if(node.isMesh&&node.geometry)addSurface(node);
     node.children.forEach(visit);
   }
   visit(root);
   if(!group.children.length)return false;
+  // Photograph the same ink as the physical object, without its scan beam or
+  // acknowledgement overlay. The carton atlas is clipped by the selected box.
+  for(const face of printedLabel?.root.children||[]){
+    if(face.visible&&face.isMesh&&(!box||face.userData.warehouseBoxes))addSurface(face);
+  }
   const bounds=frame.bounds||new THREE.Box3().setFromObject(group),size=bounds.getSize(new THREE.Vector3()),radius=size.length();
   if(!Number.isFinite(radius)||radius<=0)return false;
   const center=bounds.getCenter(new THREE.Vector3());
@@ -55,7 +61,8 @@ function photograph(renderer,canvas,product,box,boxes) {
   const clipping=[];
   if(frame.bounds)for(const axis of ['x','y','z']){
     const normal=new THREE.Vector3();normal[axis]=1;
-    clipping.push(new THREE.Plane(normal.clone(),-bounds.min[axis]+.0001),new THREE.Plane(normal.negate(),bounds.max[axis]+.0001));
+    const clearance=axis==='y'?.003:.0001;
+    clipping.push(new THREE.Plane(normal.clone(),-bounds.min[axis]+.0001),new THREE.Plane(normal.negate(),bounds.max[axis]+clearance));
   }
   const oldTarget=renderer.getRenderTarget(),cube=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
   const oldClipping=renderer.clippingPlanes,oldXR=renderer.xr.enabled,oldAutoClear=renderer.autoClear,oldShadow=renderer.shadowMap.enabled;
@@ -85,7 +92,7 @@ export function scannedPhoto(terminal,product,box,row){
   }
   const model=()=>{
     let ok=false;
-    try{ok=photograph(terminal.ctx.renderer,canvas,product,box,box?terminal.identity(product).boxes:[]);}catch{/* A lost context still permits a textual reading. */}
+    try{ok=photograph(terminal.ctx.renderer,canvas,product,box,box?terminal.identity(product).boxes:[],terminal.labels.get(product));}catch{/* A lost context still permits a textual reading. */}
     display(ok?'model':'unavailable',ok?'Vista del modelo escaneado':'Imagen no disponible');
   };
   const image=terminal.catalogPhoto(row,box);

@@ -142,7 +142,7 @@ export default class StudioTools {
           object.traverse(child => {
             if (!child.userData.editorId) return;
             const behaviors = document.getBehaviors(child).map(behavior => {
-              ['sourceId', 'targetId', 'outputId', 'branchId'].forEach(key => { if (references.has(behavior[key])) behavior[key] = remap(behavior[key]); else if (crossRoom && behavior[key] && !internal(behavior[key])) behavior[key] = ''; });
+              ['sourceId', 'targetId', 'outputId', 'branchId', 'packingRackId'].forEach(key => { if (references.has(behavior[key])) behavior[key] = remap(behavior[key]); else if (crossRoom && behavior[key] && !internal(behavior[key])) behavior[key] = ''; });
               if (behavior.type === 'robot' && behavior.destinationRulesJson) { const rules = JSON.parse(behavior.destinationRulesJson).filter(rule => !crossRoom || internal(rule.outputId)); rules.forEach(rule => { rule.outputId = remap(rule.outputId); }); behavior.destinationRulesJson = JSON.stringify(rules); }
               if (behavior.type === 'automation') { const rules = JSON.parse(behavior.rules).filter(rule => !crossRoom || internal(rule.sourceId) && internal(rule.targetId)); rules.forEach(rule => ['sourceId', 'targetId'].forEach(key => { rule[key] = remap(rule[key]); })); behavior.rules = JSON.stringify(rules); }
               return behavior;

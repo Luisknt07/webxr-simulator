@@ -163,6 +163,7 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-wms-hand-controls[data-placement=ready]{border-inline-start:3px solid #42e4a4}
 .st-wms-hand-controls:is([data-placement=aiming],[data-placement=blocked]){border-inline-start:3px solid #ffd34a}
 body:has(.st-wms-hand-controls[data-placement]:not([hidden],[data-placement=""])) .st-product-placement{display:none}
+body:has(.st-wms-hand-controls:not([hidden])) .equipment-study-trigger{display:none}
 .st-wms-hand-controls button:focus-visible{outline:2px solid white;outline-offset:2px}
 .st-product-placement:not([hidden]){
   position:fixed;z-index:45;left:max(14px,env(safe-area-inset-left));top:calc(var(--st-header-height,72px) + max(8px,env(safe-area-inset-top)));

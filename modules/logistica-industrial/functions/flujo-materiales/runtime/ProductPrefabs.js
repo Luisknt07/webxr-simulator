@@ -10,10 +10,18 @@ function surfaceTexture(kind, sku = '') {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const grain = ((x * 17 + y * 29 + seed) % 19) - 9;
     let value = kind === 'cloth' ? 208 + ((x % 3 === 0 || y % 3 === 0) ? -24 : 5) + grain : kind === 'wood' ? 212 + Math.sin(y * .8 + Math.sin(x * .15)) * 18 + grain : 224 + grain;
-    if (kind === 'label') value = y > 18 && y < 47 && ((x * 7 + Math.floor(x / 3) + seed) % 13 < 6) ? 28 : 235;
     const n = (y * size + x) * 4; data[n] = data[n + 1] = data[n + 2] = value; data[n + 3] = 255;
+    if (kind === 'wrap') {
+      const wave = .50 + .12 * Math.sin(x / size * Math.PI * 2);
+      const t = y / size;
+      const rgb = t < .065 || t > .935 ? [229,246,240] : t < wave ? [30,108,129] :
+        t < wave + .055 ? [196,235,219] : [52,154,162];
+      for (let channel = 0; channel < 3; channel++) data[n + channel] = rgb[channel];
+    }
   }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat); texture.encoding = THREE.sRGBEncoding; texture.needsUpdate = true; texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.userData = {productTextureKind: kind, productTextureSku: sku}; return texture;
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat); texture.encoding = THREE.sRGBEncoding; texture.needsUpdate = true; texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.userData = {productTextureKind: kind, productTextureSku: sku};
+  if (kind === 'wrap') { texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipMapLinearFilter; texture.magFilter = THREE.LinearFilter; }
+  return texture;
 }
 function builder(config) {
   const materials = new Map(), textures = new Map();
@@ -46,7 +54,9 @@ function builder(config) {
 function unit(config, variant) {
   const root = new THREE.Group(), b = builder(config), body = b.mat('Cuerpo', config.color, ['drum', 'cylinder', 'cage'].includes(variant) ? .65 : 0, variant === 'bottle' ? .22 : .68,
     ['box-small', 'box-medium', 'box-large', 'carton-bundle'].includes(variant) ? 'cardboard' : variant === 'sack' ? 'cloth' : null);
-  const dark = b.mat('Cierre y protecciones', config.capColor, .05, .5), metal = b.mat('Acero satinado', '#a2aeb3', .85, .36), label = b.mat('Etiqueta / trazabilidad', config.labelColor, 0, .92, 'label');
+  const dark = b.mat('Cierre y protecciones', config.capColor, .05, .5), metal = b.mat('Acero satinado', '#a2aeb3', .85, .36),
+    label = b.mat('Etiqueta / trazabilidad', config.labelColor, 0, variant === 'bottle' ? .62 : .92, variant === 'bottle' ? 'wrap' : null);
+  label.userData.warehouseLabelSurface = variant === 'bottle' ? 'sleeve' : 'paper';
   const sticker = (parent = root, position = [.22, .5, .504]) => b.box(parent, 'Etiqueta de producto / SKU', [.35, .19, .004], label, position);
   if (['crate', 'tote'].includes(variant)) {
     b.box(root, 'Fondo rígido', [1, .08, 1], body, [0, .04, 0]);
@@ -274,8 +284,12 @@ export function createProduct(variant, value = {}) {
   // discriminator must stay `product`; cargo identity lives in productType.
   root.userData.editorDefaultBehaviors = [Object.assign({enabled: true, sourceId: '', initialVelocity: 0}, config, {type: 'product'})];
   root.userData.productUnits = config.units;
-  root.userData.industrialStickerAnchors = [
-    {id: 'shipping', position: [-config.width * .19, config.height * .62, config.depth / 2], normal: [0, 0, 1], size: [Math.min(.18, config.width * .3), Math.min(.12, config.height * .22)]},
+  // The identification stock is already modeled. A bottle's handling mark
+  // belongs on the back of the sleeve, clear of the printed scan face.
+  root.userData.industrialStickerAnchors = config.variant === 'bottle' ? [
+    {id: 'fragile', position:[0, config.height * .38, -config.depth / 2], normal:[0,0,-1],
+      size:[config.width * .28, Math.min(config.width * .28, config.height * .19)]}
+  ] : [
     {id: 'fragile', position: [config.width / 2, config.height * .58, 0], normal: [1, 0, 0], size: [Math.min(.11, config.depth * .32), Math.min(.11, config.height * .22)]}
   ];
   root.userData.sourceProduct = Object.assign({id: config.sku, sku: config.sku, label: root.name, type: config.productType, productWidth: config.width, productHeight: config.height, productDepth: config.depth}, config,

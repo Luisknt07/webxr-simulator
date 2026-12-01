@@ -401,6 +401,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
     runtime.scopeGroups = state.scopes; runtime.scopeLookup = state.scopeLookup;
     ['time', 'droppedSeconds', 'packageCount', 'productSequence', 'runSequence', 'eventSequence', 'events', 'running'].forEach(key => { runtime[key] = state[key]; });
     if(runtime.manualProducts&&runtime.manualProducts.restorePhysics)runtime.manualProducts.restorePhysics();
+    runtime.packingChallenge?.restoreLids();
     runtime.records.forEach(record => {
       const belt = record.components.conveyor;
       if (belt) { if (belt.entryUnits === undefined) belt.entryUnits = belt.entryCount; if (belt.exitUnits === undefined) belt.exitUnits = belt.exitCount; }

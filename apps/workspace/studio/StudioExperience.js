@@ -242,7 +242,7 @@ export default class StudioExperience {
       {id:'guide',label:'Guía',icon:'guide',action:()=>this.guideButton.click()},
       {id:'flight',label:'Dron',icon:'move',action:()=>this.setDesktopFlight(!this.ctx.desktopFlight),getState:()=>{const state=getSceneCameraMode(this.ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
       {id:'controls',label:'Controles',icon:'controls',action:()=>this.open('controls')},
-      {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>this.editor.demoWarehouse?.toggle(),getState:()=>({hidden:!this.editor.demoWarehouse,pressed:!!this.editor.demoWarehouse?.opened,title:'Tableta WMS y lector · 8'})},
+      {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>this.editor.demoWarehouse?.toggle(),getState:()=>({hidden:!this.editor.demoWarehouse,pressed:!!this.editor.demoWarehouse?.opened,title:'Tableta WMS · 8'})},
       {id:'camera',label:'Cámara',icon:'camera',action:()=>this.open('camera')},
       {id:'account',label:'Mi espacio',icon:'account',action:()=>this.open(this.client.user?'personal':'account')}
     ],onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();}});
@@ -468,7 +468,8 @@ export default class StudioExperience {
     if (!catalog && !shared && (/^(public-|library-)/.test(this.editor.currentProject.id) || ['public', 'template'].includes(this.editor.currentProject.access && this.editor.currentProject.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
     const ledger=(catalog||shared)&&this.editor.transientPractice&&this.editor.practiceController?.roomLedger?.();
     const demoLedger=this.editor.lineMonitors?.extension?.operations?.exportLedger?.();
-    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
+    const packingScans=shared && this.editor.simulation.packingChallenge?.scanRegister();
+    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), ...(packingScans?{packingScans}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
       camera: {position: this.ctx.cameraRig.position.toArray(), quaternion: this.ctx.cameraRig.quaternion.toArray(),
         headPosition: this.ctx.camera ? this.ctx.camera.position.toArray() : undefined, headQuaternion: this.ctx.camera ? this.ctx.camera.quaternion.toArray() : undefined}};
   }
@@ -641,7 +642,16 @@ export default class StudioExperience {
   async receiveRoom(room) {
     if (!this.room || this.room.id !== room.id) return;
     const needsState = room.state && room.revision !== this.roomRevision;
-    if (needsState && this.room.role !== 'host') { if (this.sharedGrabs && this.sharedGrabs.holding) this.pendingRoomState = room.state; else this.applyRemoteState(room.state); }
+    if (needsState && this.room.role !== 'host') {
+      if (this.sharedGrabs?.holding) {
+        // Scan confirmations can arrive while the local hand owns a product transform.
+        this.editor.simulation.packingChallenge?.syncScanRegister(room.state.packingScans);
+        this.pendingRoomState = room.state;
+      } else {
+        this.pendingRoomState = null;
+        this.applyRemoteState(room.state);
+      }
+    }
     const previousVoice=this.room&&this.room.voice;if(previousVoice&&room.voice&&previousVoice.revision>room.voice.revision)room.voice=previousVoice;
     this.roomRevision = room.revision; this.room = room; this.roomError = room.authorityOnline===false?'El creador está desconectado. La simulación espera su regreso.':null;if(this.roomMedia)this.roomMedia.syncVoice(room.voice);if(room.authorityOnline===false&&this.roomVisuals)this.roomVisuals.clear();
     if (this.sharedGrabs) this.sharedGrabs.receiveRoom(room);

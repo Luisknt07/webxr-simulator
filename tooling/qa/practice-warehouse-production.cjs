@@ -43,6 +43,8 @@ async function run() {
       },dock);
       for(const type of ['mousePressed','mouseReleased'])await browser.send('Input.dispatchMouseEvent',{type,...target,button:'left',clickCount:1});
       await browser.until(()=>browser.evaluate('!!document.querySelector(".st-warehouse-tablet:not([hidden])")'),'Tablet invisible');
+      assert.equal(await browser.evaluate('context.editor.practiceController.warehouse.scannerEquipped'),false);
+      await click('[data-wms-scanner]');
       const result=await browser.call(()=>{
         const controller=context.editor.practiceController,terminal=controller.warehouse,camera=context.camera;
         const display=controller.receivingAnalytics.entries[0];

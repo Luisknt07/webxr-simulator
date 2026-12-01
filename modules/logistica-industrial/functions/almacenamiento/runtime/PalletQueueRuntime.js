@@ -615,6 +615,7 @@ export default class PalletQueueRuntime {
 
   placement(record, product, reservations = [], preferredCenter, markFull = false, receivingIgnore, requestedIndex) {
     const component = record.components.palletQueue;
+    if (!this.runtime.packingChallenge.allowsPallet(record,product)) return null;
     if (!component || component.queue.length + reservations.length >= component.config.capacity) return null;
     if(component.config.palletize&&(!component.pallets[0].assemblyProduct||component.pallets[0].sealed||this.runtime.productMetadata(product).loadMode==='pallet'))return null;
     if(component.rack)return this.rackPlacement(record,product,reservations,preferredCenter,receivingIgnore,false,requestedIndex);
@@ -667,6 +668,7 @@ export default class PalletQueueRuntime {
 
   receive(record, entry, manual = false, placement) {
     const component = record && record.components.palletQueue;
+    if (component && entry?.product && !this.runtime.packingChallenge.allowsPallet(record,entry.product)) return false;
     if (!component || !component.enabled || !manual && !this.operational(component) || !visible(record.object) || !entry.product || component.queue.includes(entry)) return false;
     const target = placement || (component.rack?this.rackPlacement(record,entry.product,[],undefined,undefined,!manual):this.placement(record, entry.product, [], undefined, true));
     if (!target) { component.blocked = true; return false; }
@@ -862,7 +864,7 @@ export default class PalletQueueRuntime {
     else if(action==='requestRetrieval')result=this.rackRequestRetrieval(record,value);
     else if(action==='openAisle')result=this.rackRequestAisle(record,value);
     else if(action==='prepareRackInput')result=this.rackPrepareInput(record);
-    else if (action === 'sealPallet') result = this.operational(component)&&behaviorSchema.palletQueues.physical.seal(THREE,this,record,true);
+    else if (action === 'sealPallet') result = record.id!==runtime.packingChallenge.stationId&&this.operational(component)&&behaviorSchema.palletQueues.physical.seal(THREE,this,record,true);
     else if (action === 'dispatch') result = this.dispatch(record);
     else if (action === 'dispatchPallet') result = this.releasePallet(record, component.pallets.findIndex((pallet, index) => this.bayFull(component, index)));
     else if (action === 'start') { runtime.setVariable(record.id, 'paused', false); result = runtime.setVariable(record.id, 'running', true); }

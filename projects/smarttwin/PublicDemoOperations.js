@@ -2,6 +2,7 @@ import schema from '../../modules/logistica-industrial/contracts/behaviors.js';
 
 /** Orders schedule the native source; inventory and dispatch keep native custody. */
 export default class PublicDemoOperations {
+ get packingChallenge(){return this.simulation.packingChallenge;}
  constructor(simulation){this.simulation=simulation;this.run=-1;this.reset();}
  records(){return [...this.simulation.records.values()].filter(r=>['source','robot','conveyor','palletQueue','vehicle'].some(type=>r.components[type]));}
  refs(){const records=this.records();return{records,source:records.find(r=>r.components.source&&r.components.source.config.delivery==='automatic'),robot:records.find(r=>r.components.robot),arrival:records.find(r=>r.components.source&&r.components.source.config.delivery==='manual'),assembly:records.find(r=>r.components.palletQueue&&r.components.palletQueue.config.palletize),pickup:records.find(r=>/^04 ·/.test(r.object.name)),rack:records.find(r=>r.components.palletQueue&&r.components.palletQueue.rack),dispatch:records.find(r=>/^06 ·/.test(r.object.name)),vehicle:records.find(r=>r.components.vehicle)};}

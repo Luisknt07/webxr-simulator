@@ -106,7 +106,7 @@ test('WMS shortcut equips and stows by trigger or fingertip with one input, on f
    assert(button.getWorldPosition(vec()).distanceTo(f.camera.getWorldPosition(vec()))<.65);
    f.aim(1,button);step();assert.equal(right.data.currentIntersection?.state,terminal.xrLauncher.state);
    f.ray.onSelectStart({target:right.controller});f.ray.onSelectEnd({target:right.controller});step();
-   assert(terminal.opened&&terminal.gun.parent===right.controller&&terminal.tablet.visible);
+   assert(terminal.opened&&!terminal.gun.visible&&terminal.tablet.visible);
    assert.equal(f.ray.allowedState({teleport:true}),false);
    assert.equal(terminal.consumeXRSelect(right.controller),false,'The scanner must not steal its own stow switch.');
    f.ray.onSelectStart({target:right.controller});f.ray.onSelectEnd({target:right.controller});step();
@@ -117,7 +117,8 @@ test('WMS shortcut equips and stows by trigger or fingertip with one input, on f
   f.finger(1,button,.1);f.finger(1,button,.004);step();assert(terminal.opened);
   f.finger(1,button,.004);step();assert(terminal.opened,'A resting fingertip must not stow the tablet again.');
   f.finger(1,terminal.screen,.1,.85,.08);f.finger(1,terminal.screen,.004,.85,.08);step();assert.equal(terminal.page,1);
-  f.finger(1,terminal.screen,.1,.5,.08);f.finger(1,terminal.screen,.004,.5,.08);step();assert(!terminal.opened,'The stow button on the native tablet accepts a fingertip.');
+  f.finger(1,terminal.screen,.1,.36,.08);f.finger(1,terminal.screen,.004,.36,.08);step();assert(terminal.scannerEquipped&&terminal.gun.visible,'Equip only on an explicit press.');
+  f.finger(1,terminal.screen,.1,.63,.08);f.finger(1,terminal.screen,.004,.63,.08);step();assert(!terminal.opened&&terminal.gun.visible,'Stowing the tablet keeps the scanner in hand.');
   f.finger(1,button,.1);f.finger(1,button,.004);step();assert(terminal.opened);
   f.session.visibilityState='visible-blurred';step();assert(!button.visible&&!terminal.gun.visible);
   delete right.controller.userData.xrHandContact;f.session.visibilityState='visible';step();

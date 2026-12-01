@@ -1,5 +1,6 @@
 'use strict';
 const traffic=require('./PublicDemoTraffic.cjs');
+const packingStation=require('../../modules/logistica-industrial/functions/almacenamiento/schema/packing-station.cjs');
 const {buildPublicDemoDocks}=require('./PublicDemoDocks.cjs');
 
 function finishArchitecture(document, base, additions, part, batch, solid) {
@@ -162,7 +163,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     message('Recogida y transporte','Agarra y gira el volante con izquierda o derecha. Gatillo derecho: acelerar. Izquierdo: frenar. A derecho: avance/reversa detenido y con el acelerador suelto. R1: recogida; R2: almacén; R3: cargar DES-01; R4: descargar REC-01. Inserta las horquillas y eleva; baja hasta apoyar y retíralas para dejar el pallet. Transporta bajo y con suavidad.',[14.7,1.6,1.2]),
     message('Almacén A01 / R01','Doce ubicaciones reales en tres niveles alcanzables por este montacargas. Acerca el pallet a un hueco libre, nivela y baja hasta que descanse en las vigas. Después retrocede para retirar las horquillas. También puedes llevarlo a DESPACHO.',[14.7,1.6,-4.1]),
     message('Fin · despacho','Carga el pallet dentro del camión DES-01: empieza por la posición del fondo y retírate en reversa. Inspecciona la carga y confirma Expedir en el panel para registrar su salida. Las bahías laterales sirven para preparar el siguiente pallet.',[14.7,1.6,8.0]),
-    message('Embalaje manual','Escanea una botella y elige Tomar producto en la tableta. Llévala sobre la caja abierta y suéltala. Caben 12 botellas. En RV toma por contacto con el agarre del mando o cerrando los dedos. Usa ambas manos para la caja de 12 kg y el montacargas para los pallets.',[.1,2.2,-7.55],1.4)
+    message('Embalaje manual','Inicia el reto en la tableta. Escanea tres botellas por caja, colócalas dentro y precinta la caja. Carga cuatro cajas en el pallet de suelo y llévalo con el montacargas al almacén A01. En RV puedes sostener el lector y manipular una botella con la otra mano.',[.1,2.2,-7.55],1.4)
   ];
   for(const index of [3,4])document.setTransform(messages[index],{rotation:[0,-Math.PI/2,0]});
   // Hang the thin display from the outside rail, leaving the active face clear.
@@ -175,10 +176,20 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   // Append after operating equipment so published machine and descendant IDs
   // stay stable for existing dashboards, saved rooms and invitations.
   finishArchitecture(document,base,additions,part,dockLayout.batch,solid);
+  const packingBoxes=[packingBox];
+  for(const [x,z] of [[.83,-7.20],[.83,-6.38],[.27,-7.20]]){
+    const number=packingBoxes.length+1;
+    packingBoxes.push(workpiece('caja de embalaje '+number,'tote',{...config(packingBox),sku:'PACK-BOX-'+number},x,z));
+  }
+  const packingPallet=add('palletQueue','Embalaje · pallet de suelo para cuatro cajas',undefined,{
+    ...packingStation,packingRackId:rack.userData.editorId
+  },[2.8,1,-6.5]);
+  const scannerDock=require('../../modules/logistica-industrial/functions/almacenamiento/schema/warehouse-scanner.cjs').addDock(document,roomId,[1.32,.932,-6.42]);
+  additions.push(scannerDock);
   const studio=document.studio||{},existingIds=new Set(document.getObjects(roomId).map(object=>object.userData.editorId));
   document.setStudio({environments:(studio.environments||[]).map(value=>value.roomId===roomId?Object.assign({},value,{sky:'day',skyColor:'#a8c5d3',horizonColor:'#e3e5df',groundColor:'#87908e',sunColor:'#ffefd7',sunIntensity:1.05,ambientIntensity:.45,exposure:.98}):value),
     groups:(studio.groups||[]).map(group=>Object.assign({},group,{members:group.members.filter(id=>existingIds.has(id))})).concat({id:'public-demo-transfer-hall',name:'Demostración · transferencia de cajas y recorrido',roomId,members:additions.map(object=>object.userData.editorId)})});
   base.objects.push(...additions);base.conveyors.push(...belts);base.sources.push(source);base.receivers.push(rack,receivingDock.queue,dispatchDock.queue);base.links.push(...transferLinks);
-  return Object.assign(base,{publicDemo:true,transfer:{source,belts,receiver,expectedUnits:8},rack,stock:rackStock[0],rackStock,rackLayout,incomingStock,staging,docks:dockLayout.docks,monitors:[dashboard],dashboard,doors,messages,packingBox,packingUnits,twoHandBox,floorPresentation:floor,traffic});
+  return Object.assign(base,{publicDemo:true,transfer:{source,belts,receiver,expectedUnits:8},rack,stock:rackStock[0],rackStock,rackLayout,incomingStock,staging,docks:dockLayout.docks,monitors:[dashboard],dashboard,doors,messages,packingBox,packingBoxes,packingPallet,packingUnits,twoHandBox,floorPresentation:floor,traffic});
 }
 module.exports={buildPublicDemoScene};

@@ -8,7 +8,17 @@ module.exports = function inspectPackingGuidance() {
   const box = [...runtime.products.values()].find(p => p.record?.components.product?.config.sku === 'PACK-BOX');
   const feedback = runtime.productFeedback, entry = feedback.bindings.get(bottle.object);
   if (!bottle.heldBy || entry?.placement?.target !== box.object || !entry.destination?.visible) {
-    throw Error('La guía de destino debe estar activa mientras se lleva la botella a la caja.');
+    const boxId=box.record.id,challenge=runtime.packingChallenge;
+    const target=entry?.placement?.target;
+    const candidates=[...runtime.products.values()].filter(product=>product.packing).map(product=>({
+      sku:product.record?.components.product?.config.sku,allowed:challenge.allowsUnit(product,bottle),
+      near:runtime.manualProducts.packPlan(bottle,1.6,product)?.distance
+    }));
+    throw Error('La guía de destino debe estar activa mientras se lleva la botella a la caja. '+JSON.stringify({
+      boxId,held:!!bottle.heldBy,guideTarget:target?.userData?.editorId,kind:entry?.placement?.kind,
+      destinationVisible:!!entry?.destination?.visible,phase:challenge.attempt?.phase,
+      bottleId:bottle.record.id,registered:challenge.attempt?.scanned, candidates
+    }));
   }
   const camera = ctx.camera, canvas = ctx.renderer.domElement.getBoundingClientRect();
   ctx.scene.updateMatrixWorld(true);

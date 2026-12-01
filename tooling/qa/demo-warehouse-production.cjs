@@ -69,8 +69,16 @@ async function openTablet(b) {
   await b.until(()=>b.call(s=>{const button=document.querySelector(s);return !!button&&!button.disabled&&button.getClientRects().length>0;},dock),'Falta el acceso visible a la tableta.',30000);
   assert.equal(await b.evaluate('!!document.pointerLockElement'),false,'El botón de la barra requiere el cursor libre.');
   assert.equal(await b.call(s=>!!document.querySelector(s),tablet),false,'La tableta ya estaba abierta antes del clic.');
+  const equipped=await b.evaluate('!!(window.smartTwinViewer?.context?.demo?.warehouse || window.context?.editor?.demoWarehouse)?.scannerEquipped');
   await click(b, dock);
   await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'El clic en la barra no abrió la tableta.',12000);
+  assert.equal(await b.call(s=>document.querySelector(s)?.getAttribute('aria-pressed'),tablet+' [data-wms-scanner]'),String(equipped),'Abrir la tableta cambió la mano del lector.');
+}
+
+async function equipScanner(b) {
+  const selector=tablet+' [data-wms-scanner]';
+  if(await b.call(s=>document.querySelector(s)?.getAttribute('aria-pressed')==='false',selector))await click(b,selector);
+  assert.equal(await b.call(s=>document.querySelector(s)?.getAttribute('aria-pressed'),selector),'true');
 }
 
 async function pressKey(b, key, code, windowsVirtualKeyCode) {
@@ -292,6 +300,7 @@ async function photographDispatchDoor(b, profile) {
 }
 
 async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01'}={}) {
+  await equipScanner(b);
   const scan=await b.call(async (carton,beamScreenshot,code) => {
     const ctx=window.smartTwinViewer?.context || window.context;
     const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;
@@ -321,6 +330,7 @@ async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01
       }
       terminal.panel.querySelector('[data-wms-scan]').click();
       if(!terminal.laser.visible||terminal.laser.material.color.getHex()!==0x39f79b)throw Error('Falta la confirmación verde al leer '+expected);
+      if(terminal.readFlash?.parent!==mesh)throw Error('El destello no apareció en la etiqueta '+expected);
       if(beamScreenshot){
         ctx.renderer.render(ctx.scene,camera);
         image=ctx.renderer.domElement.toDataURL('image/png');
@@ -435,9 +445,22 @@ async function trace(b, code) {
   await b.until(()=>b.call(code=>document.querySelector('.st-warehouse-tablet ul')?.textContent.includes(code),code),'Trazabilidad no contiene el código registrado.');
 }
 
+async function startBenchChallenge(b) {
+  await b.call(() => {
+    const select=document.querySelector('.st-warehouse-tablet select');
+    const page=[...select.options].find(option=>option.textContent==='Reto de empaque');
+    if(!page)throw Error('Falta el reto de la mesa en la tableta.');
+    select.value=page.value;select.dispatchEvent(new Event('change'));
+  });
+  await click(b,tablet+' [data-wms-packing-action]');
+  await b.until(()=>b.call(s=>document.querySelector(s+' ul')?.textContent.includes('En curso'),tablet),'No arrancó el cronómetro de la estación.');
+}
+
 // Exercise the scanned unit through the normal controls. Only the operator's
 // viewpoint is moved to traverse the packing bench in a repeatable way.
 async function packScannedBottle(b, peer) {
+  await startBenchChallenge(b);
+  await equipScanner(b);
   const identity=await b.call(async()=>{
     const ctx=window.smartTwinViewer?.context || window.context;
     const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;

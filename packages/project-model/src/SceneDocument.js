@@ -53,7 +53,7 @@ function cloneMaterial(material) {
 
 function remapBehaviorReferences(behaviors, references, clearExternal = false) {
   return clone(behaviors).map(behavior => {
-    ['sourceId', 'targetId', 'outputId', 'branchId'].forEach(key => {
+    ['sourceId', 'targetId', 'outputId', 'branchId', 'packingRackId'].forEach(key => {
       if (references.has(behavior[key])) behavior[key] = references.get(behavior[key]);
       else if (clearExternal && behavior[key]) behavior[key] = '';
     });

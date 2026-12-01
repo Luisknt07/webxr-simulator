@@ -290,7 +290,7 @@ export default class ImmersiveStudioMenu {
     if(user)actions.push(['rooms','Sala grupal · voz y participantes',()=>this.navigate('rooms')]);
     if(this.editor.practiceController)actions.push(['practice','Misión activa y guía',()=>this.navigate('practice')]);
     const warehouse=this.editor.practiceController?.warehouse||this.editor.demoWarehouse;
-    if(warehouse)actions.push(['warehouse',warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();warehouse.toggle();}]);
+    if(warehouse)actions.push(['warehouse',warehouse.opened?'Guardar WMS':'Tableta WMS',()=>{this.close();warehouse.toggle();}]);
     if (user) actions.push(['projects', 'Mis proyectos', () => this.navigate('projects')], ['classroom', 'Mis prácticas', () => this.navigate('classroom')], ['progress', 'Mi progreso', () => this.navigate('progress')]);
     else actions.push(['account', 'Iniciar sesión', () => this.navigate('account')]);
     actions.push(['settings', 'Sonido y controles', () => this.navigate('settings')], ['controls', 'Controles del visor', () => this.navigate('controls')]);

@@ -69,7 +69,7 @@ export default class PracticePanel{
   this.sidebarButtons.help=dock('guide','Ayuda','guide',()=>this.openHelp('guide'));this.sidebarButtons.help.setAttribute('aria-controls',this.learningHelp.id);this.sidebarButtons.help.setAttribute('data-practice-sidebar','help');dock('camera','Cámara','camera',()=>this.openHelp('camera')).setAttribute('aria-controls',this.learningHelp.id);
   if(this.controller.warehouse){
     const tablet=dock('warehouse','Tableta WMS','missions',()=>{this.closePanels('warehouse');this.controller.warehouse.toggle();});
-    tablet.setAttribute('aria-keyshortcuts','8');tablet.title='Tableta WMS y lector (8)';
+    tablet.setAttribute('aria-keyshortcuts','8');tablet.title='Tableta WMS (8)';
     this.helpGuide.appendChild(make('p','st-practice-note','Pulsa 8 para equipar la tableta, también en la cabina. Elige una sección o pulsa una etiqueta en la escena para leerla. Pulsa 8 o Esc para guardar el equipo.'));
   }
   this.missionBar=make('button','st-practice-active-mission');this.missionBar.type='button';this.missionBar.title='Abrir las instrucciones del paso actual';this.missionBar.setAttribute('aria-controls',this.learningRight.id);this.missionBar.appendChild(practiceIcon('missions',22));this.missionBar.appendChild(make('span','st-practice-mission-caption','Misión actual'));this.missionBar.appendChild(this.stepText);this.missionBar.appendChild(practiceIcon('chevron',18));this.missionBar.addEventListener('click',()=>this.setSidebar('instructions',!this.sidebarOpen.instructions));

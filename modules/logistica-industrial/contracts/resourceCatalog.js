@@ -9,6 +9,7 @@ const vehicleEquipment = require('../functions/montacargas/schema/vehicle-equipm
 const productEquipment = require('../functions/flujo-materiales/schema/product-equipment');
 const sceneResources = require('../../../packages/project-model/shared/scene-resources');
 const warehouseRacks = require('../functions/almacenamiento/schema/warehouseRacks');
+const packingStation = require('../functions/almacenamiento/schema/packing-station.cjs');
 const libraryTaxonomy = require('./libraryTaxonomy.js');
 const resourceFamilies = require('./resourceFamilies.js');
 const workshop = require('../../../packages/tools/collaboration/shared/workshop-surfaces.cjs');
@@ -124,6 +125,13 @@ const RESOURCES = [
   prefab('storage.queue', 'Acumulador FIFO', 'storage', 'Cola temporal con capacidad limitada, recepción de equipos y despacho manual o automático. Sin generación automática al insertarla.', 'source', 'queue', {ports: ['Entrada', 'Salida'], components: ['Superficie de carga', 'Soportes', 'Panel HMI'], parameters: ['Capacidad', 'Modo de despacho', 'Conexiones']}),
   prefab('storage.pallet', 'Almacén con estibas', 'storage', 'Almacenamiento temporal independiente con apilado visible, capacidad, retirada de la carga superior y despacho automático o manual.', 'palletQueue', undefined, {ports: ['Entrada', 'Salida'], components: ['Estiba', 'Cargas apiladas', 'Panel HMI'], parameters: ['Filas', 'Columnas', 'Capas', 'Capacidad', 'Conexiones'], synonyms: ['pallet queue', 'estibas', 'suelo', 'almacén']}),
   ...rackResources(),
+  prefab('storage.packing-challenge', 'Pallet de suelo · reto de empaque', 'storage',
+    'Vincula una estantería en el inspector e indica los prefijos SKU de las cajas abiertas y los productos de tu escena. El lector WMS registra cada unidad. El cronómetro finaliza cuando el montacargas entrega el pallet en la estantería.',
+    'palletQueue', undefined, {
+      action:{type:'prefab',kind:'palletQueue',config:packingStation},
+      components:['Pallet de suelo','Reto de empaque'], parameters:['Prefijos SKU','Unidades por caja','Cantidad de cajas','Estantería de entrega','Tiempo objetivo'],
+      synonyms:['misión','precintar','embalaje','cronómetro','pallet','cinta','tableta WMS']
+    }),
   resource('storage.dispenser', 'Dispensador de pallets', 'industrial', 'Separación y entrega controlada de estibas vacías.', {subcategory: 'storage'}),
   prefab('source.generator', 'Generador de productos', '', 'Función lógica Source con catálogo de hasta ocho tipos, dimensiones y calidad, generación individual o en pallets, cola limitada y conexiones de flujo. Su representación de trabajo no es una estación de alimentación industrial certificada.', 'source', undefined, {category: 'simulationtools', kind: 'simulationtool', ports: ['Entrada', 'Salida'], components: ['Representación de cola', 'Generación lógica', 'Panel HMI'], parameters: ['Catálogo', 'Intervalo', 'Límite', 'Capacidad', 'Tamaño', 'Calidad', 'Conexiones'], synonyms: ['source', 'generador', 'productos', 'origen']}),
   prefab('processor.process', 'Máquina de proceso', 'machines', 'Modelo didáctico de proceso por tiempos. Setup, capacidad paralela, operario, bloqueo y utilización independientes por instancia.', 'processor', undefined, {ports: ['Entrada', 'Salida'], components: ['Cámara de proceso', 'Soportes', 'Panel HMI'], parameters: ['Tiempo de proceso', 'Setup', 'Capacidad', 'Operario', 'Conexiones'], synonyms: ['processor', 'proceso', 'maquina']}),
@@ -146,6 +154,11 @@ const RESOURCES = [
       parameters: ['Título', 'Ancho', 'Posición y orientación', kind === 'board' ? 'Color inicial' : 'Dirección inicial'],
       interaction: ['Ratón y teclado', 'Mandos WebXR'], synonyms: kind === 'board' ? ['pizarra', 'marcador', 'taller'] : ['monitor', 'navegador', 'presentación', 'video', 'taller']
     });
+  }),
+  resource('warehouse.scanner', 'Lector de códigos y tableta WMS', 'interface', 'Coloca la base sobre una mesa. Al probar la escena puedes recoger el lector, consultar su tableta y leer las etiquetas de los productos nativos.', {
+    action: {type:'warehouseScanner'}, status:'functional', reason:'', thumbnail:{type:'procedural',key:'warehouse.scanner'},
+    components:['Base del lector WMS'], parameters:['Posición','Orientación'], interaction:['Ratón y teclado','Mandos WebXR'],
+    synonyms:['escáner','lector portátil','código de barras','trazabilidad','inventario','tableta']
   }),
   resource('widget.lineMonitor', 'Monitor de producción', 'interface', 'Pantalla 3D con plano, analítica y controles de producción. Al insertarla puedes vincularla al equipo seleccionado o elegir otro equipo y el alcance de toda la línea, un tramo o un solo módulo.', {
     action: {type: 'studio', method: 'addLineMonitor'}, kind: 'interface', status: 'functional', reason: '', thumbnail: {type: 'procedural', key: 'widget.lineMonitor'},

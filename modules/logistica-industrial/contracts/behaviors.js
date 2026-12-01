@@ -28,6 +28,7 @@ function checkbox(key, label, value) {
 
 const definitions = [
   ...workshop.surfaces.definitions,
+  {type: 'warehouseScanner', label: 'Base del lector WMS', fields: []},
   {type: 'hingeDoor', label: 'Puerta abatible interactiva', fields: [
     text('label', 'Rótulo', 'ACCESO', 40), checkbox('open', 'Abierta al iniciar', false),
     number('openAngle', 'Ángulo de apertura (°)', -95, -170, 170, 5),
@@ -199,6 +200,11 @@ const definitions = [
     number('palletCapacity', 'Posiciones de pallets', 1, 1, 4, 1), number('palletBayColumns', 'Pallets por fila', 2, 1, 2, 1), checkbox('acceptsPallets', 'Recibir pallets completos', false),
     checkbox('palletize', 'Consolidar cajas reales sobre pallet para montacargas', false),
     number('palletizeLimit', 'Pallets vacíos disponibles por ejecución', 2, 1, 32, 1),
+    text('packingBoxPrefix','Reto de empaque · prefijo SKU de cajas','',80),
+    text('packingUnitPrefix','Reto de empaque · prefijo SKU de productos','',80),
+    text('packingRackId','Reto de empaque · estantería de entrega','',400,'object'),
+    number('packingUnitsPerBox','Reto de empaque · unidades por caja',3,1,32,1),
+    number('packingTargetSeconds','Reto de empaque · tiempo objetivo (s)',300,10,7200,1),
     {key: 'palletType', label: 'Formato de pallet', input: 'select', default: 'custom', options: productSources.pallets.types.map(value => ({value: value.id, label: value.label}))},
     {key: 'palletMaterial', label: 'Material de pallet', input: 'select', default: 'wood', options: [{value: 'wood', label: 'Madera'}, {value: 'plastic', label: 'Plastico'}]},
     {key: 'layoutMode', label: 'Distribucion en estibas', input: 'select', default: 'grid', options: [{value: 'grid', label: 'Cuadricula configurada'}, {value: 'fit', label: 'Empaque por dimensiones reales (hasta 5 niveles)'}]},
@@ -299,6 +305,7 @@ function defaultBehavior(type) {
   const result = {type, enabled: true};
   definition.fields.forEach(field => { result[field.key] = field.default; });
   if (type === 'palletQueue') warehouseRacks.FIELDS.forEach(field => delete result[field.key]);
+  if (type === 'palletQueue') ['packingBoxPrefix','packingUnitPrefix','packingRackId','packingUnitsPerBox','packingTargetSeconds'].forEach(key=>delete result[key]);
   if (type === 'product') productOptionalFields.forEach(field => delete result[field.key]);
   return result;
 }
@@ -408,6 +415,8 @@ function normalizeBehaviors(list) {
     }
     if (value.type === 'palletQueue') {
       objectReference(result.outputId, true);
+      if (result.packingRackId) objectReference(result.packingRackId, true);
+      if (result.packingUnitsPerBox !== undefined && !Number.isInteger(result.packingUnitsPerBox)) throw new Error('La cantidad de productos por caja debe ser entera.');
       if (warehouseRacks.isRack(result)) {
         if(result.palletize)throw new Error('El paletizado físico utiliza una estación de construcción, no una estantería.');
         Object.assign(result, warehouseRacks.normalize(result));
@@ -470,5 +479,5 @@ function normalizeBehaviors(list) {
 }
 
 function fieldsFor(config){const definition=definitionFor(config.type),fields=definition?definition.fields.slice():[];if(!config.catalogueEquipmentId)return fields;for(const item of [number('height','Altura del modelo · m',1.5,.001,20,.01),number('wear','Desgaste del equipo',.12,0,1,.01),text('frameColor','Color de estructura','#466574',7,'color'),text('accentColor','Color de componentes','#e9b849',7,'color'),{key:'detail',label:'Detalle geométrico',input:'select',default:'balanced',options:[{value:'low',label:'Ligero'},{value:'balanced',label:'Equilibrado'},{value:'high',label:'Alto'}]}]){if(!fields.some(row=>row.key===item.key))fields.push(item);}return fields;}
-const simulationTypes = ['motion', 'conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle', 'sensor', 'product', 'automation', 'analytics', 'control'];
+const simulationTypes = ['motion', 'conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle', 'sensor', 'product', 'automation', 'analytics', 'control', 'warehouseScanner'];
 module.exports = {workshop, objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, assetReference, simulationTypes, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};

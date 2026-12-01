@@ -102,12 +102,26 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
 export function syncWorkspaceDemoWarehouse(editor){
   const operations=editor.lineMonitors?.extension?.operations,studio=editor.ctx.studio,client=studio?.client;
   const userId=client?.user?.id||'',roomId=studio?.room?.id||'',run=editor.simulation.runSequence;
-  const same=()=>editor.lineMonitors?.extension?.operations===operations&&editor.simulation.runSequence===run&&
+  const level=editor.simulation.roomId,project=editor.currentProject?.id||'', generation=editor.projectGeneration;
+  const same=()=>!editor.active&&editor.simulation.running&&editor.simulation.roomId===level&&editor.projectGeneration===generation&&
+    editor.lineMonitors?.extension?.operations===operations&&editor.simulation.runSequence===run&&
     (editor.ctx.studio?.client?.user?.id||'')===userId&&(editor.ctx.studio?.room?.id||'')===roomId;
   if(editor.demoWarehouse&&!editor.demoWarehouse.controller.current()){editor.demoWarehouse.dispose();editor.demoWarehouse=null;}
-  if(!operations||!editor.simulation.running||editor.active)return;
-  if(!editor.demoWarehouse)editor.demoWarehouse=new DemoWarehouseTerminal(editor.ctx,editor.document,operations,{
-    current:same,canRecord:()=>studio?.room?.role!=='observer',savedMessage:roomId?'Lectura guardada en la sala.':userId?'Lectura guardada en tu cuenta.':'Lectura guardada en este navegador.',
-    onWarehouseScans:userId?event=>client.demoWarehouseScans(event,roomId):publicDemoWarehouseScans});
+  if(!editor.simulation.running||editor.active||editor.practiceController?.warehouse)return;
+  if(!editor.demoWarehouse){
+    if(!operations && editor.warehouseDockRun!==run){
+      editor.warehouseDockRun=run;
+      editor.hasWarehouseDock=Array.from(editor.simulation.records.values()).some(record=>record.components.warehouseScanner);
+    }
+    if(!operations&&!editor.hasWarehouseDock)return;
+    const accountJournal=userId && (roomId || operations);
+    const options={current:same,canRecord:()=>studio?.room?.role!=='observer',
+      savedMessage:roomId?'Lectura guardada en la sala.':accountJournal?'Lectura guardada en tu cuenta.':'Lectura guardada en este navegador.',
+      onWarehouseScans:accountJournal?event=>client.demoWarehouseScans(event,roomId):operations?publicDemoWarehouseScans:
+        event=>publicDemoWarehouseScans(event,JSON.stringify([userId,project,level]),client?.user?.displayName||'Visitante')
+    };
+    if(operations)editor.demoWarehouse=new DemoWarehouseTerminal(editor.ctx,editor.document,operations,options);
+    else editor.demoWarehouse=new PracticeWarehouseTerminal({editor,runtime:editor.simulation,manifest:{roomId:level},options,current:same},editor.ctx.renderer.domElement.ownerDocument);
+  }
   editor.demoWarehouse.update();
 }

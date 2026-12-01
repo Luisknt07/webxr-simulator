@@ -117,7 +117,7 @@ async function run({expectedPublicSha256} = {}) {
         const terminal=ctx.demo.warehouse, driving=ctx.demo.driving;
         session.inputSources=sources;
         input.step(1/72,frame);
-        const right=input.controllers[1];
+        const [left,right]=input.controllers;
         function aim(mesh, x=0, y=0, distance=.22) {
           ctx.scene.updateMatrixWorld(true);
           mesh.geometry.computeBoundingBox();
@@ -134,6 +134,27 @@ async function run({expectedPublicSha256} = {}) {
           terminal.update();
         }
         function aimAndSelect(mesh,x,y){aim(mesh,x,y);trigger();}
+        function scanBottleLabel(sticker){
+          ctx.scene.updateMatrixWorld(true);
+          sticker.geometry.computeBoundingBox();
+          const target=sticker.localToWorld(sticker.geometry.boundingBox.getCenter(new THREE.Vector3()));
+          // Read the curved label from above the next row of bottles.
+          const forward=new THREE.Vector3(0,0,1).transformDirection(sticker.matrixWorld);
+          const start=target.clone().addScaledVector(forward,.17).add(new THREE.Vector3(0,.31,0));
+          pose(1,right.parent.worldToLocal(start),right.parent.worldToLocal(target));
+          input.step(1/72,frame);terminal.update();trigger();
+        }
+        function collectScanner(){
+          const dock=terminal.docks[0];
+          if(!dock?.view.visible)throw Error('Falta el lector en la mesa de embalaje.');
+          const palm=dock.anchor.getWorldPosition(new THREE.Vector3());palm.y+=.035;
+          const local=right.parent.worldToLocal(palm);
+          pose(1,local,local.clone().add(new THREE.Vector3(0,0,-1)));
+          input.step(1/72,frame);
+          for(const type of ['squeezestart','squeezeend'])right.dispatchEvent({type});
+          terminal.update();
+          if(terminal.opened||dock.view.visible||!terminal.usesScannerHand(right))throw Error('El agarre sobre la mesa no equipó el lector de forma independiente.');
+        }
         async function scanPallet(){
           const label=[...terminal.labels.values()].find(label=>label.code==='REC-01-P01');
           const sticker=label?.root.children.find(mesh=>!mesh.userData.warehouseBoxes);
@@ -168,18 +189,26 @@ async function run({expectedPublicSha256} = {}) {
           const bySKU=sku=>products.find(p=>p.record?.components.product?.config.sku===sku);
           const bottle=bySKU('PACK-BOTTLE-2'), carton=bySKU('PACK-BOX');
           const label=terminal.labels.get(bottle);
-          aimAndSelect(label.root.children[0]);
-          if(terminal.selection?.product!==bottle)throw Error('El escáner RV no seleccionó la botella de la mesa.');
+          scanBottleLabel(label.root.children[0]);
+          if(terminal.selection?.product!==bottle){
+            const hit=terminal.aimResult?.hit,ancestors=[];
+            for(let node=hit?.object;node;node=node.parent)ancestors.push(node.name);
+            throw Error('La botella de la mesa no se pudo leer. '+JSON.stringify({ancestors,point:hit?.point,distance:hit?.distance,origin:terminal.ray.ray.origin,label:label.root.children[0].getWorldPosition(new THREE.Vector3()),sku:terminal.selected?.sku}));
+          }
           aimAndSelect(terminal.screen,.055,.083);
-          if(terminal.opened||terminal.gun.visible||bottle.heldBy)throw Error('Tomar producto no dejó la mano libre para el contacto.');
+          if(terminal.opened||!terminal.usesScannerHand(right)||bottle.heldBy)throw Error('Tomar producto no dejó el lector en la mano derecha.');
           function moveGrip(point){
-            const local=right.parent.worldToLocal(point.clone());
-            pose(1,local,local.clone().add(new THREE.Vector3(0,0,-1)));
+            const local=left.parent.worldToLocal(point.clone());
+            pose(0,local,local.clone().add(new THREE.Vector3(0,0,-1)));
             input.step(1/72,frame);runtime.updateHeldProducts();terminal.update();
           }
           const initial=bottle.bounds.clone().applyMatrix4(bottle.object.matrixWorld).getCenter(new THREE.Vector3());
-          moveGrip(initial);right.dispatchEvent({type:'squeezestart'});terminal.update();
-          if(runtime.held.get(right)!==bottle)throw Error('El agarre físico RV no tomó la botella escaneada.');
+          moveGrip(initial);left.dispatchEvent({type:'squeezestart'});terminal.update();
+          if(runtime.held.get(left)!==bottle||!terminal.usesScannerHand(right))throw Error('No se pudo sostener la botella y el lector con manos distintas.');
+          const scansBefore=terminal.logs.length;
+          scanBottleLabel(label.root.children[0]);
+          if(terminal.logs.length!==scansBefore+1||terminal.selection?.product!==bottle||runtime.held.get(left)!==bottle)
+            throw Error('La lectura de la mano derecha interrumpió el agarre izquierdo.');
           const bounds=carton.bounds.clone().applyMatrix4(carton.object.matrixWorld),end=bounds.getCenter(new THREE.Vector3());
           end.y=bounds.max.y+.1;
           const from=initial.clone(),high=end.y+.35;
@@ -200,7 +229,7 @@ async function run({expectedPublicSha256} = {}) {
           const guide=xrQA.inspectPackingGuidance();
           ctx.renderer.render(ctx.scene,head);
           xrQA.packingView=ctx.renderer.domElement.toDataURL('image/png');
-          right.dispatchEvent({type:'squeezeend'});terminal.update();
+          left.dispatchEvent({type:'squeezeend'});terminal.update();
           if(bottle.packedInto!==carton||carton.packing.items.size!==1)throw Error('El agarre RV no dejó la botella dentro de la caja.');
           head.position.copy(previousPosition);head.quaternion.copy(previousOrientation);head.updateWorldMatrix(true,false);
           return {sku:bottle.classification.sku,box:carton.classification.sku,guide};
@@ -213,11 +242,17 @@ async function run({expectedPublicSha256} = {}) {
           if (terminal.opened || !terminal.xrLauncher?.mesh?.visible) throw Error('El acceso RV no está disponible con la tableta guardada.');
           aimAndSelect(terminal.xrLauncher.mesh);
           if (!terminal.opened || !terminal.tablet.visible) throw Error('El gatillo no abrió la tableta RV.');
+          if (terminal.scannerEquipped||terminal.gun.visible) throw Error('Abrir la tableta equipó el lector.');
+          if(!cab){
+            aimAndSelect(terminal.screen,.125,-.415);
+            collectScanner();
+            aimAndSelect(terminal.xrLauncher.mesh);
+          }
           const firstPage=terminal.page;
           aimAndSelect(terminal.screen,.33,-.415);
           if (terminal.page===firstPage) throw Error('No se pudo pasar de página en la pantalla RV.');
           const scanned=cab?null:await scanPallet();
-          aimAndSelect(terminal.screen,0,-.415);
+          aimAndSelect(terminal.screen,.125,-.415);
           if (terminal.opened) throw Error('No se pudo guardar la tableta desde su pantalla RV.');
           aimAndSelect(terminal.xrLauncher.mesh);
           aimAndSelect(terminal.xrLauncher.mesh);
@@ -227,9 +262,11 @@ async function run({expectedPublicSha256} = {}) {
             aimAndSelect(terminal.xrLauncher.mesh);packing=await packBottle();
             aimAndSelect(terminal.xrLauncher.mesh);
             if(!terminal.opened)throw Error('El lector RV no volvió después de embalar.');
+            aimAndSelect(terminal.screen,-.125,-.415);
+            if(terminal.scannerEquipped||!terminal.docks[0].view.visible)throw Error('Guardar el lector no lo devolvió a la mesa.');
             aimAndSelect(terminal.xrLauncher.mesh);
           }
-          results.push({cab,openedAndClosed:true,changedPage:true,scanned,packing,extraScans:terminal.logs.length-before-(scanned?1:0)-(packing?1:0)});
+          results.push({cab,openedAndClosed:true,changedPage:true,scanned,packing,extraScans:terminal.logs.length-before-(scanned?1:0)-(packing?2:0)});
         }
         driving.unmount(true);
         return results;

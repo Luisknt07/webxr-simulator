@@ -21,13 +21,17 @@ function dispose(root) {
   textures.forEach(value=>{if(!(value.userData&&value.userData.sharedIndustrialTexture))value.dispose();});materials.forEach(value=>value.dispose());geometry.forEach(value=>value.dispose());
 }
 function supported(resource) {return !!(resource&&resource.action&&resource.action.type==='prefab'&&resource.status!=='development'&&KEYS[resource.action.kind]);}
+// Named equipment variants already obtain their complete preset from the native
+// factory. Library presets for an untyped prefab are applied to the new instance.
+function nativePreset(action) { return action.variant ? {} : action.config || {}; }
 function baseFor(resource) {
   if(!supported(resource))return null;
   const action=resource.action,key=JSON.stringify([resource.id,resource.version,action.kind,action.variant,action.config]);
   if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
-  const object=createIndustrialPrefab(action.kind,action.variant);let base;
+  const object=createIndustrialPrefab(action.kind,action.variant,nativePreset(action));let base;
   try {base=(object.userData.editorDefaultBehaviors||[]).find(config=>config.type===action.kind);if(!base)return null;base=clone(base);} finally {dispose(object);}
   const rack=base.type==='palletQueue'&&schema.warehouseRacks.isRack(base),keys=KEYS[rack?'rack':base.type].slice();
+  if(base.packingBoxPrefix)keys.push('packingUnitsPerBox','packingTargetSeconds');
   // Geometry-specific choices stay on their actual mechanism. A straight belt
   // does not acquire a radius, nor a hand pallet truck a telescopic mast.
   if(base.type==='conveyor'){
@@ -76,10 +80,10 @@ export function normalize(resource,parameters={}) {
 }
 export function createConfiguredPrefab(resource,parameters={}) {
   if(!resource||!resource.action||resource.action.type!=='prefab')throw new Error('El recurso no es un equipo insertable.');
-  return createIndustrialPrefab(resource.action.kind,resource.action.variant,normalize(resource,parameters));
+  return createIndustrialPrefab(resource.action.kind,resource.action.variant,{...nativePreset(resource.action),...normalize(resource,parameters)});
 }
 export function applyToObject(document,object,resource,parameters={}) {
-  const patch=normalize(resource,parameters);if(!Object.keys(patch).length)return object;
+  const patch={...nativePreset(resource.action),...normalize(resource,parameters)};if(!Object.keys(patch).length)return object;
   const kind=resource.action.kind,behaviors=document.getBehaviors(object);
   if(!behaviors.some(config=>config.type===kind))throw new Error('La instancia no tiene la función del recurso.');
   document.setBehaviors(object,behaviors.map(config=>config.type===kind?Object.assign({},config,patch):config));return object;

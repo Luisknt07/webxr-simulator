@@ -106,6 +106,7 @@ export default class SimulationRuntime {
     this.actorMatrices = new WeakMap();
     this.productFeedback = new ProductFeedback(ctx);
     this.manualProducts = behaviorSchema.manualProductHandling.create(THREE,this);
+    this.packingChallenge = new behaviorSchema.manualProductHandling.PackingChallenge(THREE,this);
     this.sourceRuntime = new ProductSourceRuntime(this);
     this.processorRuntime = new ProcessorRuntime(this);
     this.palletQueueRuntime = new PalletQueueRuntime(this);
@@ -216,6 +217,7 @@ export default class SimulationRuntime {
     if (initialStock && this.palletQueueRuntime.seedAuthoredStock) this.palletQueueRuntime.seedAuthoredStock(initialStock === 'strict');
     this.installProductInput();
     this.sourceRuntime.start();
+    this.packingChallenge.bind();
     if (this.vehicleTraining) this.vehicleTraining.prepare();
     this.refreshVariables();
     this.productionAnalytics.reset(Array.from(this.records.values()).filter(record => this.machineComponent(record)).length);
@@ -224,6 +226,7 @@ export default class SimulationRuntime {
   }
 
   stop() {
+    this.packingChallenge.clearLids();
     if (this.nativeRenderBanks) this.nativeRenderBanks.reset();
     if (this.ctx.vehicleDriving) this.ctx.vehicleDriving.unmount(true);
     if (this.vehicleRuntime) this.vehicleRuntime.stop();
@@ -795,6 +798,7 @@ export default class SimulationRuntime {
 
   command(id, action, value, scope = 'module') {
     const record = this.records.get(id), belt = record && record.components.conveyor;
+    if (id === this.packingChallenge.stationId && ['startPackingChallenge','registerPackingScan','tapePackingBox'].includes(action)) return this.packingChallenge.perform(action,value);
     const line = scope === 'line' && this.lineLookup && this.lineLookup.get(id);
     if (line) return this.commandProductionLine(id, line, action, value);
     const inventory = record && (record.components.source || record.components.palletQueue);
@@ -1002,9 +1006,10 @@ export default class SimulationRuntime {
     const binding = {controller, down: false};
     binding.start = () => {
       const input = this.ctx.raycontrol;
-      if (!this.running || this.ctx.drivingVehicle || !this.ctx.vrMode || this.ctx.studioMenuOpen || this.ctx.warehouseXR?.opened || controller.userData && controller.userData.studioMenuTrigger || this.ctx.editor && this.ctx.editor.active ||
+      if (!this.running || this.ctx.drivingVehicle || !this.ctx.vrMode || this.ctx.studioMenuOpen || controller.userData && controller.userData.studioMenuTrigger || this.ctx.editor && this.ctx.editor.active ||
         !input || input.enabled === false || !data.enabled || data.active || binding.down || this.held.has(controller)) return;
       binding.down = true;
+      if(this.warehouseTerminal?.tryGrabDock(controller)||this.warehouseTerminal?.usesScannerHand(controller))return;
       const near=this.manualProducts.nearest(controller);if(!near)return;
       if(this.manualProducts.request(near.product,controller,'squeeze'))binding.product=near.product;
     };
@@ -1133,7 +1138,7 @@ export default class SimulationRuntime {
 
   pickupProduct(product, controller, inputMode = 'select', direct = false, secondGrip = null) {
     if (!controller || product.heldBy || this.held.has(controller) || controller.userData && controller.userData.grabbing) return false;
-    if (!controller.userData.sharedRemoteGrab && (this.ctx.drivingVehicle || this.ctx.vrMode && this.ctx.warehouseXR?.opened)) return false;
+    if (!controller.userData.sharedRemoteGrab && (this.ctx.drivingVehicle || this.ctx.vrMode && this.warehouseTerminal?.usesScannerHand(controller))) return false;
     if (product.vehicleOwnerId || product.robotOwnerId || product.robotReservedBy || product.vehicleReservedBy) return false;
     if (inputMode === 'scan' && this.desktopPickupProblem(product, controller)) return false;
     const container = product.packedInto;
@@ -1733,6 +1738,7 @@ export default class SimulationRuntime {
         if (this.robotRuntime) this.robotRuntime.step(step);
         if (this.vehicleRuntime) this.vehicleRuntime.step(step);
         if (this.vehicleTraining) this.vehicleTraining.step(step);
+        if (this.packingChallenge.stationId) this.packingChallenge.update();
         this.records.forEach(record => this.transport(record, step));
         this.scopeGroups.forEach(group => {
           if (group.memberIds.some(id => this.records.get(id).components.conveyor.actualSpeed !== 0)) group.runSeconds += step;

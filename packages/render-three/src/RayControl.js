@@ -612,7 +612,17 @@ export default class RayControl extends EventDispatcher {
     return entries;
   }
 
-  allowedState(state) { return Boolean(state && (!this.ctx.workshopToolActive||state.workshopTool||state.xrMenu||state.voiceAssistantPanel) && !(state.teleport && this.ctx.teleport && this.ctx.teleport.blocked && this.ctx.teleport.blocked()) && (!(this.ctx && this.ctx.vrMode && this.ctx.voicePanelOpen) || state.voiceAssistantPanel === true) && (!(this.ctx.vrMode && (this.ctx.studioMenuOpen || this.ctx.warehouseXR?.opened)) || state.xrMenu === true)); }
+  allowedState(state) {
+    if(!state)return false;
+    const ctx=this.ctx;
+    if(ctx.workshopToolActive&&!state.workshopTool&&!state.xrMenu&&!state.voiceAssistantPanel)return false;
+    if(state.teleport&&ctx.teleport?.blocked?.())return false;
+    if(!ctx.vrMode)return true;
+    if(ctx.voicePanelOpen&&!state.voiceAssistantPanel)return false;
+    if(ctx.studioMenuOpen)return state.xrMenu===true;
+    // Cargo requires physical hand contact. Its own contact check excludes the hand holding a reader.
+    return !ctx.warehouseXR?.opened||state.xrMenu===true||!!(state.directOnly&&state.handGrabHit);
+  }
 
   getIntersections( controller, colliderMesh ) {
     if (!colliderMesh || !controller.userData.isDesktop && controller.visible === false || controller.userData.xrRaySuppressed) return [];

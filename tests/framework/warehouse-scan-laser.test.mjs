@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import Terminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
+import {scannedPhoto} from '../../modules/logistica-industrial/practices/configurable/runtime/WarehouseProductPhoto.js';
+import loadProductPrefabs from '../support/load-product-prefabs.js';
 
 function fixture() {
   const room=new THREE.Group(),camera=new THREE.PerspectiveCamera(70,1,.01,30);
@@ -13,7 +15,7 @@ function fixture() {
   const object=new THREE.Group(),root=new THREE.Group(),product={object};
   const label=new THREE.Mesh(new THREE.PlaneBufferGeometry(.16,.10),new THREE.MeshBasicMaterial());
   label.userData.editorRuntimeHelper=true;root.add(label);object.add(root);room.add(object);
-  object.position.z=-1;device.labels.set(product,{root,code:'REC-01-P01'});device.opened=true;
+  object.position.z=-1;device.labels.set(product,{root,code:'REC-01-P01'});device.opened=true;device.scannerEquipped=true;
   device.mountTools();device.refresh=()=>{};
   const captured=[];device.capture=p=>captured.push(p);
   const color=()=>device.laser.material.color.getHex();
@@ -30,6 +32,7 @@ test('aiming and confirmation on the real scanner aperture only read exposed lab
     label.getWorldPosition(point);
     device.laserSpot.getWorldPosition(end);assert(end.distanceTo(point)<.0001);
     assert.equal(device.scan(),true);assert.deepEqual(captured,[product]);assert.equal(color(),0x39f79b);
+    assert.equal(device.readFlash.parent,label);assert.equal(device.readFlash.geometry,label.geometry);
     object.position.x+=.01;device.updateLaser(now+50);
     label.getWorldPosition(point);device.laserSpot.getWorldPosition(end);
     assert(end.distanceTo(point)<.0001,'The pulse stays on the moving label.');
@@ -45,8 +48,83 @@ test('aiming and confirmation on the real scanner aperture only read exposed lab
     device.updateLaser(now+1450);assert.equal(color(),0xff433d);
     assert.equal(device.handleDesktopSelect(),false);assert.deepEqual(captured,[product]);
     object.position.z=-.12;device.updateLaser(now+1600);assert.equal(color(),0xffbe43);
-    device.toggle();assert.equal(device.gun.visible,false);assert.equal(device.laser.visible,false);
+    device.updateReadFlash(device.flashStartedAt+301);assert.equal(device.readFlash.parent,null);
+    device.setScanner(false);assert.equal(device.gun.visible,false);assert.equal(device.laser.visible,false);
   }finally{device.dispose();wall.geometry.dispose();wall.material.dispose();}
+});
+
+test('the loose bottle has one serial printed around its colored sleeve and the optical ray hits the ink on either curved edge',()=>{
+  const {room,device,ctx}=fixture();
+  const {createProduct}=loadProductPrefabs(THREE);
+  const bottle=createProduct('bottle',{width:.075,height:.18,depth:.09});
+  const product={object:bottle,bounds:new THREE.Box3().setFromObject(bottle)};
+  const print=[];
+  device.dom.createElement=()=>({
+    getContext:()=>({fillRect:(...args)=>print.push(args),fillText(){},
+      createImageData:(w,h)=>({data:new Uint8Array(w*h*4)}),putImageData(){}})
+  });
+  device.identity=()=>({code:'DEM-A74',boxes:[]});
+  try{
+    const parent=new THREE.Group();parent.position.set(.4,.65,-.9);parent.rotation.y=.62;room.add(parent);parent.add(bottle);
+    device.addLabel(product,'DEM-A74');
+    const labels=device.labels.get(product).root.children;
+    assert.equal(labels.length,1);
+    let sleeve;bottle.traverse(n=>{if(n.material?.userData.warehouseLabelSurface==='sleeve')sleeve=n;});
+    assert.equal(sleeve.material.map.userData.productTextureKind,'wrap');
+    assert(!bottle.userData.industrialStickerAnchors.some(a=>a.id==='shipping'));
+    const face=labels[0],tex=face.material.map;
+    assert.equal(tex.generateMipmaps,true);assert.equal(tex.minFilter,THREE.LinearMipMapLinearFilter);assert(tex.image.width>=512);
+    assert(print.slice(1).every(rect=>rect.every(Number.isInteger)),'No bar uses subpixel canvas edges.');
+    // Read a horizontal line through the printed bars independently of the
+    // encoder, including both guard characters, spacers and quiet zones.
+    const line=new Uint8Array(tex.image.width);
+    for(const [x,y,w,h] of print.slice(1))if(y<=45&&y+h>45)line.fill(1,x,x+w);
+    const runs=[];
+    for(const pixel of line){
+      if(runs.at(-1)?.ink===pixel)runs.at(-1).width++;
+      else runs.push({ink:pixel,width:1});
+    }
+    const narrow=Math.min(...runs.map(r=>r.width));
+    assert(runs.shift().width>=10*narrow);assert(runs.pop().width>=10*narrow);
+    const symbols=new Map([[148,'*'],[25,'D'],[280,'E'],[322,'M'],[133,'-'],[265,'A'],[37,'7'],[49,'4']]);
+    let decoded='';
+    while(runs.length){
+      const glyph=runs.splice(0,9);
+      assert.equal(glyph.length,9);
+      const mask=glyph.reduce((bits,run)=>(bits<<1)|Number(run.width>2*narrow),0);
+      assert(symbols.has(mask));decoded+=symbols.get(mask);
+      if(runs.length)assert.equal(runs.shift().ink,0);
+    }
+    assert.equal(decoded,'*DEM-A74*');
+    parent.updateWorldMatrix(true,true);
+    const vertices=face.geometry.attributes.position,count=vertices.count/2;
+    for(const i of [1,3,5]){
+      const target=new THREE.Vector3().fromBufferAttribute(vertices,i).add(new THREE.Vector3().fromBufferAttribute(vertices,i+count)).multiplyScalar(.5);
+      face.localToWorld(target);
+      const normal=new THREE.Vector3().fromBufferAttribute(face.geometry.attributes.normal,i).transformDirection(face.matrixWorld);
+      const eye=target.clone().addScaledVector(normal,.23);eye.y+=.2;
+      ctx.camera.position.copy(eye);ctx.camera.lookAt(target);device.setRay();
+      assert.equal(device.readTarget()?.product,product,'Readable curved segment '+i);
+    }
+    // Operator looking down at the bench, with the real camera-to-gun offset.
+    const center=face.getWorldPosition(new THREE.Vector3());
+    const normal=new THREE.Vector3(0,0,1).applyQuaternion(face.getWorldQuaternion(new THREE.Quaternion()));
+    ctx.camera.position.copy(center).addScaledVector(normal,.32);ctx.camera.position.y+=.54;
+    ctx.camera.lookAt(center);device.scan();
+    assert(device.confirmedRead?.product===product,'The overhead reader captured the bottle on its work surface.');
+    assert.equal(device.readFlash.parent,face);
+
+    // The WMS photograph must use the same printed sleeve as this captured
+    // unit. Helpers such as the confirmation flash stay outside the portrait.
+    const materials=[];
+    Object.assign(ctx.renderer,{getContext:()=>({isContextLost:()=>false}),
+      getRenderTarget(){},getActiveCubeFace(){},getActiveMipmapLevel(){},setRenderTarget(){},readRenderTargetPixels(){},
+      render(scene){scene.traverse(n=>{if(n.isMesh)materials.push(n.material);});},
+      info:{autoReset:true,render:{}},xr:{enabled:false},shadowMap:{enabled:true}});
+    device.catalogPhoto=()=>null;
+    assert.equal(scannedPhoto(device,product,null,{name:'Botella'}).source,'model');
+    assert(materials.includes(face.material));assert(!materials.includes(device.readFlash.material));
+  }finally{device.dispose();}
 });
 
 test('free desktop cursor, centre reticle and XR hand aim light the same sticker that a press reads',()=>{

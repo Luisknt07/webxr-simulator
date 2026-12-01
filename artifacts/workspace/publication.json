@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "dcc133f460b0e47559e87ecac3fe9061e8bb78f6",
-  "bundleSha256": "b1ca3c348448a59bd26ca8b623ee0697a12374fb1cebc9e578ba0e2fffb554a5",
+  "revision": "bbd0f8ade09274bdb29f0410af877295a77791b7",
+  "bundleSha256": "002791e9e8523fd306d5d303c20a24e37150405a9ee50b6daf0b3ddb765ac173",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "b1ca3c348448a59bd26ca8b623ee0697a12374fb1cebc9e578ba0e2fffb554a5"
+      "sha256": "002791e9e8523fd306d5d303c20a24e37150405a9ee50b6daf0b3ddb765ac173"
     },
     {
       "path": "cad-worker.js",
@@ -3444,7 +3444,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "d81929df4de7e0b75f8568880254b8424c53ed5bcd5d6f189f98c77d8bc90480"
+      "sha256": "79a760c80dd99817839fa4e4a52cc05ea5eb90ad6171254af6477042e382c90e"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -3796,7 +3796,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "af85fd3de09c026dbed0cb12f1493d3dfbb0122a3ed779e6979a95439bb7b746"
+      "sha256": "ee21dcd9ae55f5b87dd560f4a381df0d9b548af25e6d23c9baa4af68eeee1848"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4120,7 +4120,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "c278e2ca7d3824d0fcf3548f433a388d33b051371167aef8ba1e07cd4871f19e"
+      "sha256": "880d641fa83e57d6f5cf6a3fef205d75a660da1ddfff1cec421f038ca67d5644"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",
@@ -4145,8 +4145,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "e7b532bc4d648b7c9f65",
-    "statsSha256": "5370ca196bebdcb356ff16f56c308723e8bdd8b3df25f1f83ce73cf292fe987d",
+    "hash": "5af54a134680f0c4d372",
+    "statsSha256": "a6996b829081f09e9e029cf9a649e56259246bd5ea911bdf53206e90fa597829",
     "assets": [
       {
         "path": "121.js",
@@ -4186,7 +4186,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7685714
+        "size": 7709895
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4230,7 +4230,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3826180
+        "size": 3835181
       },
       {
         "path": "receiving-video-guide.js",

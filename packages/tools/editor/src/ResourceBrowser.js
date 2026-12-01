@@ -3,6 +3,7 @@ import catalog from '../../../../modules/logistica-industrial/contracts/resource
 import {createIndustrialPrefab} from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
 import {setEditorIcon} from './EditorIcons.js';
 import WorkshopView from '../../collaboration/src/WorkshopView.js';
+import {createWarehouseReader} from '../../../../modules/logistica-industrial/functions/almacenamiento/runtime/WarehouseReader.js';
 
 const MIME = 'application/x-hello-studio-resource';
 const PRESET_MIME = 'application/x-smarttwin-resource-preset';
@@ -56,6 +57,7 @@ function procedural(resource) {
   const action = resource && resource.action;
   if (!action) throw new Error('Este recurso todavía no se puede insertar.');
   if (action.type === 'workshopSurface') return WorkshopView.resourcePreview(action.kind, resource.name);
+  if (action.type === 'warehouseScanner') return createWarehouseReader();
   if (action.type === 'prefab') return createIndustrialPrefab(action.kind, action.variant);
   if (action.type === 'studio' && action.method === 'addLineMonitor') {
     const group = new THREE.Group(), bezel = new THREE.Mesh(new THREE.BoxBufferGeometry(3, 1.75, .1), new THREE.MeshStandardMaterial({color: '#111e2a', roughness: .7})); group.add(bezel);

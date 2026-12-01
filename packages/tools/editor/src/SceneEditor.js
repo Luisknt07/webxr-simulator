@@ -2343,6 +2343,7 @@ export default class SceneEditor {
       if (config.type === 'palletQueue' && field.key === 'layers' && config.layoutMode === 'fit') field = Object.assign({}, field, {max: 5});
       if (config.type === 'palletQueue') {
         const rack = behaviorSchema.warehouseRacks.isRack(config), definition = rack && behaviorSchema.warehouseRacks.definition(config);
+        if (field.key.startsWith('packing') && !config.palletize) return;
         if (!rack && field.key !== 'rackSystem' && behaviorSchema.warehouseRacks.FIELDS.some(item => item.key === field.key)) return;
         if (!rack && field.key === 'palletCapacity') field = Object.assign({}, field, {max: 4});
         if (rack && ['columns', 'rows', 'layers', 'palletCapacity', 'layoutMode', 'maxStackHeight', 'autoRelease', 'releasePolicy', 'releaseInterval', 'autoReleasePressure', 'acceptsPallets', 'withPanel', 'rackAssignments'].includes(field.key)) return;
@@ -2386,6 +2387,14 @@ export default class SceneEditor {
       if (config.type === 'palletQueue' && behaviorSchema.warehouseRacks.isRack(config) && field.key === 'rackSelectedSlot') {
         input = el('select');
         behaviorSchema.warehouseRacks.layout(config).cells.forEach(cell => {const option = el('option', '', cell.code); option.value = cell.index; input.appendChild(option);}); input.value = fieldValue;
+      } else if (config.type === 'palletQueue' && field.key === 'packingRackId') {
+        input = el('select');
+        input.appendChild(el('option', '', 'Selecciona una estantería…'));input.firstChild.value = '';
+        for (const item of this.document.getObjects(this.roomId)) {
+          if (!this.document.getBehaviors(item).some(c => c.type === 'palletQueue' && behaviorSchema.warehouseRacks.isRack(c) && c.acceptsPallets)) continue;
+          const option = el('option', '', item.name);option.value = item.userData.editorId;input.appendChild(option);
+        }
+        input.value = fieldValue;
       } else if (['select', 'room', 'audio', 'image', 'object'].includes(field.input)) {
         input = el('select');
         const media = ['audio', 'image'].includes(field.input);
@@ -2735,6 +2744,10 @@ export default class SceneEditor {
         const object = this.createPlacedObject(() => this.document.addWorkshopSurface(this.roomId, action.kind));
         this.showInspectorTab('object');
         return object;
+      }
+      if (action.type === 'warehouseScanner') {
+        const {addDock} = require('../../../../modules/logistica-industrial/functions/almacenamiento/schema/warehouse-scanner.cjs');
+        return this.createPlacedObject(() => addDock(this.document, this.roomId));
       }
       if (action.type === 'primitive') return this.createPlacedObject(() => this.document.addPrimitive(this.roomId, action.kind));
       if (action.type === 'prefab') {

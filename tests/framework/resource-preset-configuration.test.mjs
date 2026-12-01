@@ -8,12 +8,42 @@ const presets=new Function('createIndustrialPrefab','schema',source+'\nreturn {d
 const resource=id=>{const row=catalog.RESOURCES.find(value=>value.id===id);assert(row,id);return row;};
 function release(root){const geometry=new Set(),materials=new Set(),textures=new Set();root.traverse(node=>{if(node.geometry)geometry.add(node.geometry);for(const m of(Array.isArray(node.material)?node.material:[node.material]).filter(Boolean)){materials.add(m);for(const k of Object.keys(m))if(m[k]&&m[k].isTexture)textures.add(m[k]);}});textures.forEach(v=>v.dispose());materials.forEach(v=>v.dispose());geometry.forEach(v=>v.dispose());}
 
+test('packing challenge library preset creates native floor storage with editable time, carton contents and destination',async()=>{
+ const row=resource('library:storage.packing-challenge'), config=require('../../modules/logistica-industrial/functions/almacenamiento/schema/packing-station.cjs');
+ const preview=presets.createConfiguredPrefab(row,{packingTargetSeconds:240,packingUnitsPerBox:2});
+ const fixture=native.fixture();
+ try{
+  const projected=preview.userData.editorDefaultBehaviors.find(c=>c.type==='palletQueue');
+  assert.equal(projected.capacity,4);assert.equal(projected.packingTargetSeconds,240);assert.equal(projected.packingUnitsPerBox,2);
+  const pallet=fixture.document.addPrefab('hall',row.action.kind),rack=fixture.document.addPrefab('hall','palletQueue','selective');
+  presets.applyToObject(fixture.document,pallet,row);
+  const behaviors=fixture.document.getBehaviors(pallet),queue=behaviors.find(c=>c.type==='palletQueue');
+  for(const [key,value] of Object.entries(config))assert.equal(queue[key],value,key);
+  queue.packingRackId=rack.userData.editorId;queue.packingUnitPrefix='SKU-';fixture.document.setBehaviors(pallet,behaviors);
+  assert.equal(fixture.document.getBehaviors(pallet).find(c=>c.type==='palletQueue').packingRackId,rack.userData.editorId);
+  native.validateDocument(await fixture.document.serialize(),value=>value);
+ }finally{release(preview);native.releaseGeometry(fixture);}
+});
+
 test('resource presets expose the actual machine defaults and only supported native configuration',()=>{
  for(const id of ['library:storage.rack','library:vehicle.forklift','library:vehicle.industrial','library:conveyor.straight','library:product.box']){
   const row=resource(id),description=presets.describe(row),actual=native.createIndustrialPrefab(row.action.kind,row.action.variant);
   try{const base=actual.userData.editorDefaultBehaviors.find(value=>value.type===row.action.kind);assert(description.fields.length>=4,id);for(const field of description.fields){assert.equal(description.values[field.key],base[field.key]);assert.equal(field.value,base[field.key]);}assert(!description.fields.some(field=>/Id$|rules|running|powered|output/i.test(field.key)));if(row.action.kind==='palletQueue')assert(!description.fields.some(field=>field.key==='withPanel'));}finally{release(actual);}
  }
  assert.deepEqual(presets.describe({action:{type:'workspace'}}),{fields:[],values:{}});
+});
+
+test('library scanner dock persists at the authored position in another native project',async()=>{
+ const row=resource('library:warehouse.scanner'),spec=require('../../modules/logistica-industrial/functions/almacenamiento/schema/warehouse-scanner.cjs');
+ const first=native.fixture(),second=native.fixture();
+ try{
+  const position=[1.2,.93,-3.8],dock=spec.addDock(first.document,'hall',position);
+  const saved=native.validateDocument(await first.document.serialize(),value=>value);
+  await second.document.load(saved);
+  const reopened=second.document.getObject(dock.userData.editorId);
+  assert.deepEqual(reopened.position.toArray(),position);
+  assert.ok(second.document.getBehaviors(reopened).some(b=>b.type===row.action.type&&b.enabled));
+ }finally{native.releaseGeometry(first);native.releaseGeometry(second);}
 });
 
 test('untrusted settings cannot inject variants, connections, scripts or unsafe numerical values',()=>{

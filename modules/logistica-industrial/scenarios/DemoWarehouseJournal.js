@@ -1,8 +1,8 @@
 import scanSchema from '../practices/schema/WarehouseScan.cjs';
 
 // IndexedDB serializes read/write transactions across tabs on the public origin.
-// This journal belongs only to the anonymous demonstration on this device.
-export function publicDemoWarehouseScans(event) {
+// A standalone project keeps its own scan history on this device.
+export function publicDemoWarehouseScans(event, scope = 'vr-robot-dispatch', actor = 'Visitante') {
   return new Promise((resolve, reject) => {
     const entry = event === undefined ? null : scanSchema.normalizeScan(event);
     const open = indexedDB.open('smarttwin.public-demo.warehouse', 1);
@@ -12,7 +12,7 @@ export function publicDemoWarehouseScans(event) {
       const db = open.result;
       const tx = db.transaction('journal', entry ? 'readwrite' : 'readonly');
       const journal = tx.objectStore('journal');
-      const read = journal.get('vr-robot-dispatch');
+      const read = journal.get(scope);
       let result, failure;
       read.onsuccess = () => {
         const scans = read.result || [];
@@ -23,10 +23,10 @@ export function publicDemoWarehouseScans(event) {
           tx.abort();
           return;
         }
-        const scan = found || {...entry, savedAt:Date.now(), actor:'Visitante'};
+        const scan = found || {...entry, savedAt:Date.now(), actor};
         if (!found) {
           scans.push(scan);
-          journal.put(scans.slice(-scanSchema.HISTORY_LIMIT), 'vr-robot-dispatch');
+          journal.put(scans.slice(-scanSchema.HISTORY_LIMIT), scope);
         }
         result = {recorded:true, scan};
       };

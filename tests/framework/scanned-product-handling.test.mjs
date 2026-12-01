@@ -63,7 +63,7 @@ test('a scanned bottle stays physical from desktop pickup through placement in t
     assert.equal(box.packing.items.size, 1);
     assert.equal(runtime.productMetadata(box).units, 1);
 
-    // A closed XR hand used for the tablet must reopen before taking the next bottle.
+    // Reserve only the scanner hand, even while the WMS display is open.
     ctx.vrMode = true;
     const xr = new THREE.Group(), grip = new THREE.Group();
     f.scene.add(xr, grip);
@@ -72,10 +72,10 @@ test('a scanned bottle stays physical from desktop pickup through placement in t
     xr.userData.gripObject = grip;
     const contact = xr.userData.xrHandContact = {valid:true, grasping:true, pinching:true};
     ctx.raycontrol.controllers = [{controller:xr,inputSource:{hand:{}},enabled:true}];
-    ctx.warehouseXR = {opened:true};
+    ctx.warehouseXR = runtime.warehouseTerminal = {opened:true,usesScannerHand:hand=>hand===xr,tryGrabDock:()=>false};
     assert.equal(runtime.manualProducts.request(other, xr, 'pinch'), false);
     runtime.manualProducts.resetHandActivation();
-    delete ctx.warehouseXR;
+    runtime.warehouseTerminal.usesScannerHand=()=>false;
     runtime.manualProducts.poll();
     assert.equal(runtime.manualProducts.request(other, xr, 'pinch'), false);
     contact.grasping = contact.pinching = false;

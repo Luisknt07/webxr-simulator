@@ -61,19 +61,22 @@ test('desktop packing shows the live placement instruction and failed releases i
   assert.equal(terminal.handPanel.dataset.placement,'');
   assert.equal(terminal.readerButton.hidden,false);
 });
-test('XR handoff stows the reader, waits for local contact, and reports the actual release outcome',()=>{
+test('XR handoff keeps the reader usable while the other hand takes a product and the tablet follows custody',()=>{
   const {terminal,product,hand,runtime,ctx}=handoffFixture(true);
-  let rearmed=0;runtime.manualProducts.resetHandActivation=()=>rearmed++;
+  const scannerHand=new T.Group();
+  terminal.scannerEquipped=true;terminal.scannerHand=scannerHand;
   ctx.warehouseXR=terminal;terminal.gun={visible:true};terminal.tablet={visible:true};
   terminal.pressScreen({x:.5,y:.8});assert(terminal.opened);
   terminal.pressScreen({x:.5,y:.59});
-  assert(!terminal.opened);assert(!terminal.gun.visible);assert(!terminal.tablet.visible);
-  assert.equal(rearmed,1);assert.equal(ctx.warehouseXR,undefined);assert.equal(terminal.handTask.stage,'reach');assert.equal(product.heldBy,undefined);
+  assert(!terminal.opened);assert(terminal.gun.visible);assert(!terminal.tablet.visible);
+  assert(terminal.usesScannerHand(scannerHand));assert(!terminal.usesScannerHand(hand));
+  assert.equal(ctx.warehouseXR,terminal);assert.equal(terminal.handTask.stage,'reach');assert.equal(product.heldBy,undefined);
   hand.userData.sharedRemoteGrab=true;runtime.held.set(hand,product);product.heldBy=hand;
   terminal.updateHandTask();assert.equal(terminal.handTask.stage,'reach');
-  delete hand.userData.sharedRemoteGrab;terminal.updateHandTask();assert.equal(terminal.handTask.stage,'held');assert.equal(terminal.toggle(),false);
+  delete hand.userData.sharedRemoteGrab;terminal.updateHandTask();assert.equal(terminal.handTask.stage,'held');assert.equal(terminal.toggle(),true);
   runtime.held.clear();product.heldBy=null;terminal.updateHandTask();assert.equal(terminal.handTask.hint,'Producto soltado.');
-  assert(terminal.toggle());assert.equal(ctx.warehouseXR,terminal);assert.equal(rearmed,2);
+  assert.equal(terminal.toggle(),false);assert.equal(ctx.warehouseXR,terminal);
+  terminal.setScanner(false);assert.equal(ctx.warehouseXR,undefined);
 });
 test('desktop WMS releases captured look and returns it only to the original view, including the forklift cab',()=>{
   const keyboard=new EventTarget(),calls=[];
@@ -130,6 +133,31 @@ test('Code 39 prints standard start/stop, symbol widths and clear margins',()=>{
  const book=operating.manifest(operating.defaults(),'CEDI-01'),rows=warehouse.inventory(book);
  assert.equal(rows.reduce((n,r)=>n+r.projected,0),12);assert.equal(rows.reduce((n,r)=>n+r.inbound,0),48);
 });
+test('a scanner on a scaled authoring anchor is picked and returned by desktop ray or XR grip while the tablet stays stowed',()=>{
+  const room=new T.Group(),camera=new T.PerspectiveCamera(65,1,.01,50),right=new T.Group(),left=new T.Group();
+  const anchor=new T.Mesh(new T.BoxBufferGeometry(1,1,1),new T.MeshStandardMaterial());
+  anchor.scale.set(.24,.02,.18);anchor.position.set(0,.95,-.45);room.add(anchor,right,left,camera);
+  const ctx={camera,renderer:{xr:{getSession:()=>({visibilityState:'visible'})}},
+    raycontrol:{controllers:[{controller:right,inputSource:{handedness:'right'}},{controller:left,inputSource:{handedness:'left'}}]}};
+  const runtime={products:new Map(),held:new Map(),records:new Map([['dock',{object:anchor,components:{warehouseScanner:{}}}]]),
+    manualProducts:{pose:hand=>{hand.updateWorldMatrix(true,false);return hand.matrixWorld;}}};
+  const terminal=new Terminal({editor:{ctx,document:{getRoot:()=>room}},runtime,manifest:{roomId:'hall'},options:{},current:()=>true},
+    {createElement:()=>({getContext:()=>null})});
+  terminal.refresh=()=>{};
+  terminal.setupDocks();room.updateMatrixWorld(true);
+  const dock=terminal.docks[0],size=new T.Box3().setFromObject(dock.view).getSize(new T.Vector3());
+  assert(dock.view.visible);assert(size.z>.09&&size.z<.16,'the dock must not scale the scanner');
+  assert(!terminal.gun.visible&&!terminal.tablet.visible);
+  camera.position.set(0,1.4,0);camera.lookAt(anchor.position);
+  assert(terminal.handleDesktopSelect());assert(!terminal.opened&&terminal.scannerEquipped&&!dock.view.visible);
+  assert(terminal.handleDesktopSelect());assert(!terminal.opened&&!terminal.scannerEquipped&&dock.view.visible);
+  ctx.vrMode=true;assert.equal(ctx.warehouseXR,undefined);
+  left.position.copy(anchor.position).y+=.035;
+  assert(terminal.tryGrabDock(left));assert(!terminal.opened&&terminal.usesScannerHand(left));assert.equal(ctx.warehouseXR,terminal);
+  assert(!terminal.tryGrabDock(right));assert(!dock.view.visible);
+  assert(terminal.tryGrabDock(left));assert(dock.view.visible);assert.equal(ctx.warehouseXR,undefined);
+  terminal.dispose();anchor.geometry.dispose();anchor.material.dispose();
+});
 test('loose products have distinct serial labels and live stock follows actual SKU and custody, including mixed pallets',()=>{
  const products=['A','B','C'].map(id=>({object:new T.Object3D(),record:{id:'LOAD-'+id},sourceEntry:{ownerId:'R1',units:2}}));
  const [a,b,c]=products;
@@ -159,7 +187,8 @@ test('real receiving load label reads its eight box identities; a solid object i
   assert.match(code,/^CEDI-IN-P/);const label=root.children[0];
   label.updateWorldMatrix(true,false);const point=label.getWorldPosition(new T.Vector3()),q=label.getWorldQuaternion(new T.Quaternion()),out=new T.Vector3(0,0,1).applyQuaternion(q);
   const camera=new T.PerspectiveCamera(70,1,.01,100);camera.position.copy(point).addScaledVector(out,.12);camera.lookAt(point);f.ctx.camera=camera;
-  terminal.opened=true;assert.equal(terminal.handleDesktopSelect(),true);assert.equal(terminal.selected.code,code);assert.equal(terminal.selected.contents.length,8);
+  terminal.opened=true;assert.equal(terminal.handleDesktopSelect(),false);terminal.scannerEquipped=true;
+  assert.equal(terminal.handleDesktopSelect(),true);assert.equal(terminal.selected.code,code);assert.equal(terminal.selected.contents.length,8);
   assert.equal(terminal.logs.length,1);assert.equal(terminal.ray.far,3.5);assert.equal(f.runtime.productMetadata(p).units,8);
   const savedMessage=terminal.message,savedSelection=terminal.selected,savedLog=terminal.logs[0];
   const expectNavigationClick=()=>{
@@ -190,12 +219,12 @@ test('real receiving load label reads its eight box identities; a solid object i
   const left=new T.Group(),right=new T.Group();
   f.ctx.vrMode=true;f.ctx.raycontrol={controllers:[{controller:left,inputSource:{handedness:'left'}},{controller:right,inputSource:{handedness:'right'}}]};
   f.ctx.handedness='right';terminal.mountTools();
-  assert.equal(terminal.gun.parent,right);assert.equal(terminal.tablet.parent,left);
+  assert.equal(terminal.gun.parent,right);assert.equal(terminal.tablet.parent,camera);
   right.position.copy(point).addScaledVector(out,.15);
   right.quaternion.setFromUnitVectors(new T.Vector3(0,0,-1),out.clone().negate());
   left.position.set(20,20,20);camera.lookAt(50,50,50);
   assert.equal(terminal.scan(left),false);assert(terminal.scan(right));assert.equal(terminal.selected.code,code);
   f.ctx.handedness='left';terminal.mountTools();
-  assert.equal(terminal.gun.parent,left);assert.equal(terminal.tablet.parent,right);
+  assert.equal(terminal.gun.parent,left);assert.equal(terminal.tablet.parent,camera);
  }finally{f.ctx.raycontrol=originalRaycontrol;f.ctx.vrMode=originalVr;terminal?.dispose();if(f.runtime.active)f.runtime.stop();native.releaseGeometry(f);}
 });
