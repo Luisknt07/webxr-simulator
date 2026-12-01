@@ -10,6 +10,28 @@ const read=name=>fs.readFileSync(path.resolve('packages/tools/collaboration/src/
 const RoomVisuals=new Function('THREE','validPose','productIdentity',read('RoomVisuals')+'\nreturn RoomVisuals;')(T,v=>Array.isArray(v.position)&&Array.isArray(v.quaternion),productIdentity);
 const settle=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 
+test('both XR hands must still be on a heavy carton when its shared reservation is granted',async()=>{
+ const f=setup(),r=f.runtime,carton=f.document.addPrefab('hall','product','box-small');
+ const config=f.document.getBehaviors(carton).find(row=>row.type==='product');
+ f.document.setBehaviors(carton,[{...config,mass:12,width:.5,depth:.3,height:.22}]);
+ f.document.setTransform(carton,{position:[0,1,0]});f.ctx.vrMode=true;
+ const hands=require('../support/xr-test-hands.cjs')(T),left=new T.Group(),right=new T.Group();
+ let grabs;
+ try{
+  r.start('hall');const product=r.products.get(carton),key=productIdentity(product);
+  hands.track(f,left);hands.track(f,right);left.position.set(-.26,1.1,0);right.position.set(.26,1.1,0);f.scene.updateMatrixWorld(true);
+  let acknowledge,sequence=0;const events=[];
+  const action=async payload=>{events.push(payload);const result={sequence:++sequence};if(payload.type==='grab')await new Promise(resolve=>{acknowledge=resolve;});return result;};
+  grabs=new SharedGrabs({room:{id:'room',role:'participant'},editor:{simulation:r},client:{user:{id:'guest'}},connection:{action},message(){}});
+  left.dispatchEvent({type:'squeezestart'});right.dispatchEvent({type:'squeezestart'});await settle();
+  assert.equal(grabs.stateFor(product),'pending');right.dispatchEvent({type:'squeezeend'});acknowledge();await settle();
+  assert.equal(grabs.stateFor(product),null);assert.equal(r.held.size,0);assert.equal(events.at(-1).type,'release');
+  left.dispatchEvent({type:'squeezeend'});left.dispatchEvent({type:'squeezestart'});right.dispatchEvent({type:'squeezestart'});await settle();
+  acknowledge();await settle();assert.equal(grabs.local.get(key)?.product===product,true);assert.equal(product.directGrips.size,2);
+  left.dispatchEvent({type:'squeezeend'});await settle();assert.equal(r.held.size,0);assert.equal(events.at(-1).type,'release');
+ }finally{grabs?.dispose();r.stop();}
+});
+
 test('a replicated upright reset lifts off the real floor before rotating and retains collision validation',async()=>{
  const f=setup();let grabs;try{
   const object=f.document.addPrefab('hall','product');f.document.setTransform(object,{position:[0,1,0]});f.runtime.start('hall');f.ctx.editor.simulation=f.runtime;const p=f.runtime.products.get(object),key=productIdentity(p),q=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI/2);f.runtime.setProductMatrix(p,new T.Matrix4().compose(new T.Vector3(0,.126,0),q,p.scale));

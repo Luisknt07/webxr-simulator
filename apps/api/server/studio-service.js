@@ -658,10 +658,14 @@ class StudioService {
                 DO UPDATE SET user_id=excluded.user_id,expires_at=excluded.expires_at`).run(room.id, payload.objectId, user.id, this.now() + LOCK_MS);
             } else if (data.type === 'release') {
               if (!lock || lock.user_id !== user.id && !hostRelease) fail(409, 'El objeto ya no está reservado por esta cuenta.', 'lock_expired');
-              this.db.prepare('DELETE FROM studio_locks WHERE room_id=? AND object_id=?').run(room.id, payload.objectId);
               payload.ownerId = lock.user_id;
               if (hostRelease && data.reason !== undefined) payload.reason = text(data.reason, 1, 200);
               if (data.pose) payload.pose = pose(data.pose);
+              if (data.containerId !== undefined) {
+                payload.containerId = id(data.containerId);
+                if (!payload.pose || payload.containerId === payload.objectId) fail(400, 'El depósito requiere una caja distinta y la posición de la carga.');
+              }
+              this.db.prepare('DELETE FROM studio_locks WHERE room_id=? AND object_id=?').run(room.id, payload.objectId);
             } else if (data.type === 'pose-object') {
               if (!lock || lock.user_id !== user.id) fail(409, 'Reserva el objeto antes de moverlo.', 'lock_required');
               payload.pose = pose(data.pose);

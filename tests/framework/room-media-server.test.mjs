@@ -15,6 +15,23 @@ test('station setup is atomic and repeatable; members navigate the monitor with 
  const held=await request(route,{action:'lock',id:monitor.id},owner.cookie);assert.equal((await request(route,{action:'navigate',id:monitor.id,url:'https://example.test/blocked',expectedRevision:2},guest.cookie)).status,409);await request(route,{action:'release',id:monitor.id,token:held.data.token},owner.cookie);
  assert.equal((await request(route,{action:'navigate',id:monitor.id,url:'javascript:alert(1)',expectedRevision:2},guest.cookie)).status,400);const tutorial=await request(route,{action:'navigate',id:monitor.id,url:'smarttwin://tutorial',expectedRevision:2},guest.cookie);assert.equal(tutorial.status,200);assert.equal(tutorial.data.items.find(v=>v.id===monitor.id).asset,'modules/logistica-industrial/practices/assets/tutorials/cedi-01-guide.mp4');
 }));
+test('a scanned unit has one holder; a valid packing release identifies its recipient carton in the shared history',()=>fixture(async({request,owner,room})=>{
+ const guest=await request('/api/studio/register',{username:'packing_guest',password:'Disposable-packing-guest-2026'});
+ await request('/api/studio/rooms/join',{code:room.code},guest.cookie);
+ const route='/api/studio/rooms/'+room.id;
+ const action=(payload,cookie=guest.cookie)=>request(route+'/action',payload,cookie);
+ const objectId='actor:bottle-2',containerId='actor:packing-carton';
+ const deposit={type:'release',objectId,containerId,pose:{position:[1,1,1],quaternion:[0,0,0,1]}};
+ assert.equal((await action({type:'grab',objectId})).status,200);
+ assert.equal((await action({...deposit,containerId:objectId})).status,400);
+ assert.equal((await action({type:'grab',objectId},owner.cookie)).status,409);
+ assert.equal((await action(deposit)).status,200);
+ const state=(await request(route+'?after=0',undefined,owner.cookie)).data.room;
+ assert.equal(state.locks.length,0);
+ assert.ok(state.events.some(event=>event.payload.type==='release'&&event.payload.objectId===objectId&&event.payload.containerId===containerId));
+ assert.equal((await action({type:'grab',objectId},owner.cookie)).status,200);
+},false));
+
 async function fixture(run,enabled=true){
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'smarttwin-room-media-')),calls=[],api=apiModule.createApiHandler({dataDir:directory,requireSecureCookies:false,maintenanceIntervalMs:0,roomMedia:enabled?{url:'ws://127.0.0.1:7880',apiKey:key,apiSecret:secret,fetch:async(url,options)=>{calls.push({url,options});return Response.json({});}}:{}}),server=http.createServer(api);
  try{

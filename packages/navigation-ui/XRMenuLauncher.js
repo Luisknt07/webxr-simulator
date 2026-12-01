@@ -4,18 +4,18 @@ let serial=0;
 /** Two measured hands: wrist entry. One hand, or tracked controllers without
  * the X/A/Y shortcut: reachable body entry. Tracking loss never keeps a pose. */
 export default class XRMenuLauncher {
-  constructor(ctx,{open,isOpen=()=>false,enabled=()=>true,label=()=>'Menú RV',bodyOffset=null}={}) {
+  constructor(ctx,{open,isOpen=()=>false,enabled=()=>true,label=()=>'Menú RV',hint=()=>'Apunta, pulsa o toca',bodyOffset=null}={}) {
     this.ctx=ctx;this.open=open;this.isOpen=isOpen;this.enabled=enabled;this.name=(bodyOffset?'xr-body-action-':'xr-hand-menu-')+(++serial);
-    this.label=label;this.bodyOffset=bodyOffset;this.up=new THREE.Vector3(0,1,0);
+    this.label=label;this.hint=hint;this.bodyOffset=bodyOffset;this.up=new THREE.Vector3(0,1,0);
     this.point=new THREE.Vector3();this.eye=new THREE.Vector3();this.forward=new THREE.Vector3();this.right=new THREE.Vector3();
   }
   paintLabel() {
-    const title=this.label();
-    if(this.lastLabel===title)return;
+    const title=this.label(),hint=this.hint();
+    if(this.lastLabel===title&&this.lastHint===hint)return;
     const d=this.drawing;
     d.fillStyle='#0a303d';d.fillRect(0,0,512,192);d.strokeStyle='#75e6ce';d.lineWidth=8;d.strokeRect(4,4,504,184);
-    d.fillStyle='#eafffa';d.textAlign='center';d.font='bold 60px sans-serif';d.fillText(title,256,85,484);d.font='30px sans-serif';d.fillText('Apunta, pulsa o toca',256,145);
-    this.lastLabel=title;this.texture.needsUpdate=true;
+    d.fillStyle='#eafffa';d.textAlign='center';d.font='bold 60px sans-serif';d.fillText(title,256,85,484);d.font='30px sans-serif';d.fillText(hint,256,145,484);
+    this.lastLabel=title;this.lastHint=hint;this.texture.needsUpdate=true;
   }
   ensure() {
     if(this.mesh){const ray=this.ctx.raycontrol;if(!ray.states[this.name])ray.addState(this.name,this.state,true);else if(ray.states[this.name]===this.state)ray.activateState(this.name);return true;}

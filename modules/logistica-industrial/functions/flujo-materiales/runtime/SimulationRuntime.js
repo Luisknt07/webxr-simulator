@@ -22,6 +22,7 @@ const PACKAGE_SIZE = 0.25;
 const PRODUCT_HOLD_DISTANCE = 0.35;
 const PRODUCT_HOLD_MIN = 0.2;
 const PRODUCT_HOLD_MAX = 3;
+const DESKTOP_PICK_REACH = 1.65;
 const PRODUCT_PLACEMENT_DISTANCE = 0.22;
 const PRODUCT_PREVIEW_DISTANCE = 0.6;
 const MAX_ROTATION_STEP = Math.PI / 90;
@@ -1001,7 +1002,7 @@ export default class SimulationRuntime {
     const binding = {controller, down: false};
     binding.start = () => {
       const input = this.ctx.raycontrol;
-      if (!this.running || this.ctx.drivingVehicle || !this.ctx.vrMode || this.ctx.studioMenuOpen || controller.userData && controller.userData.studioMenuTrigger || this.ctx.editor && this.ctx.editor.active ||
+      if (!this.running || this.ctx.drivingVehicle || !this.ctx.vrMode || this.ctx.studioMenuOpen || this.ctx.warehouseXR?.opened || controller.userData && controller.userData.studioMenuTrigger || this.ctx.editor && this.ctx.editor.active ||
         !input || input.enabled === false || !data.enabled || data.active || binding.down || this.held.has(controller)) return;
       binding.down = true;
       const near=this.manualProducts.nearest(controller);if(!near)return;
@@ -1080,11 +1081,73 @@ export default class SimulationRuntime {
     this.invalidateCollision(product.object);
   }
 
-  pickupProduct(product, controller, inputMode = 'select', direct = false) {
+  desktopPickupProblem(product, controller) {
+    const camera = this.ctx.camera;
+    if (!camera || !visible(product.object)) return 'El producto ya no está a la vista.';
+    camera.updateWorldMatrix(true, false);
+    product.object.updateWorldMatrix(true, false);
+    const eye = camera.getWorldPosition(new THREE.Vector3());
+    const contact = product.bounds.clampPoint(product.object.worldToLocal(eye.clone()), new THREE.Vector3()).applyMatrix4(product.object.matrixWorld);
+    if (eye.distanceTo(contact) > DESKTOP_PICK_REACH) return 'Acércate al producto escaneado para tomarlo.';
+    const screen = product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(product.object.matrixWorld).project(camera);
+    if (Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1 || Math.abs(screen.z) > 1) return 'Vuelve a mirar el producto escaneado.';
+    const world = this.ctx.collisionWorld;
+    if (world && world.rayBlocked && world.rayBlocked(eye, contact, {ignore:[product.object, controller]})) return 'Hay un obstáculo entre tu mano y el producto.';
+    return '';
+  }
+
+  pickScannedProduct(product, box = null, controller = this.ctx.desktopController) {
+    if (!this.running || !controller || this.ctx.vrMode || this.ctx.drivingVehicle || this.ctx.editor?.active) {
+      return {ok:false, message:'El agarre de escritorio requiere estar a pie en la escena.'};
+    }
+    if (!product?.object.parent || this.products.get(product.object) !== product) return {ok:false, message:'El producto ha cambiado de ubicación. Vuelve a escanearlo.'};
+    if (box) {
+      this.manualProducts.expose(product);
+      const members = product.sourceEntry?.members || [];
+      const member = members.find(entry => box.entryId && entry.id === box.entryId || box.boxId && entry.spec?.operationState?.boxId === box.boxId);
+      if (!member) return {ok:false, message:'Esta etiqueta corresponde al contenido del pallet. Escanea una unidad suelta o retíralo con el montacargas.'};
+      product = member.product || member.archivedProduct;
+      if (!product) return {ok:false, message:'La caja escaneada ya no está disponible.'};
+    }
+    const policy = this.manualProducts.policy(product);
+    const problem = this.desktopPickupProblem(product, controller);
+    if (problem || !policy.allowed) return {ok:false, message:problem || policy.reason};
+    if (!this.pickupProduct(product, controller, 'scan')) return {ok:false, message:'No se pudo tomar la unidad. Comprueba que esté libre y accesible.'};
+    const live = this.held.get(controller);
+    const pending = !live || live.object !== product.object;
+    return {ok:true, pending, product:pending ? product : live, message:pending ? 'Esperando la confirmación de la sala.' : 'Producto en mano. Apunta a la abertura de la caja y haz clic para colocarlo.'};
+  }
+
+  releaseScannedProduct(controller = this.ctx.desktopController) {
+    const product = this.held.get(controller);
+    if (!product) return {ok:false, message:'Tienes las manos libres.'};
+    let container = this.manualProducts.packPlan(product)?.parent;
+    if (!container && !this.ctx.vrMode && this.ctx.camera) {
+      const attempt = this.manualProducts.approachAimedBox(product, controller, DESKTOP_PICK_REACH);
+      if (attempt && !attempt.ok) return attempt;
+      container = attempt?.container;
+    }
+    const ok = this.releaseProduct(product, false, container);
+    return {ok, message:ok ? product.packedInto ? 'Producto colocado en la caja.' : 'Producto soltado.' : 'No hay espacio para soltar el producto aquí.'};
+  }
+
+  pickupProduct(product, controller, inputMode = 'select', direct = false, secondGrip = null) {
     if (!controller || product.heldBy || this.held.has(controller) || controller.userData && controller.userData.grabbing) return false;
-    if (this.ctx.drivingVehicle || product.vehicleOwnerId || product.robotOwnerId || product.robotReservedBy || product.vehicleReservedBy) return false;
+    if (!controller.userData.sharedRemoteGrab && (this.ctx.drivingVehicle || this.ctx.vrMode && this.ctx.warehouseXR?.opened)) return false;
+    if (product.vehicleOwnerId || product.robotOwnerId || product.robotReservedBy || product.vehicleReservedBy) return false;
+    if (inputMode === 'scan' && this.desktopPickupProblem(product, controller)) return false;
+    const container = product.packedInto;
+    if (container && (container.heldBy || container.vehicleOwnerId || container.robotOwnerId || container.robotReservedBy || container.vehicleReservedBy)) return false;
     const handling=this.manualProducts.policy(product);if(!handling.allowed){this.notify(handling.reason);return false;}
     if(this.ctx.vrMode&&!direct&&!controller.userData.sharedRemoteGrab)return this.manualProducts.request(product,controller,inputMode);
+    if (secondGrip) {
+      const other = secondGrip.controller;
+      if (!direct || !other || other === controller || this.held.has(other) ||
+        !this.manualProducts.near(product, controller) || !this.manualProducts.near(product, other)) return false;
+      const separation = new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(controller)).distanceTo(
+        new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(other)));
+      if (separation < .08) return false;
+    }
     const sector = this.document.studio && this.document.studio.moduleData && this.document.studio.moduleData['sector.logistics-industrial'];
     const practice = sector && (sector.levels || []).find(row => row.roomId === this.roomId && row.plan && row.plan.kind === 'configurable');
     if (practice) {
@@ -1111,6 +1174,11 @@ export default class SimulationRuntime {
           return false;
         }
       }
+    }
+    const proxy = this.manualProducts.proxies.get(product.object);
+    if (proxy) {
+      product = this.manualProducts.detach(proxy.parent, proxy.member);
+      if (!product) return false;
     }
     if (product.item && product.item.beltId) {
       const owner = this.records.get(product.item.beltId), belt = owner && owner.components.conveyor;
@@ -1140,6 +1208,7 @@ export default class SimulationRuntime {
     this.manualProducts.rigidWorld.remove(product);this.manualProducts.free.delete(product);this.manualProducts.sleeping.delete(product);product.freeMotion=null;product.physicsSleeping=false;this.manualProducts.resetMotion(product);
     if(!this.ctx.vrMode&&!controller.userData.sharedRemoteGrab&&(controller===this.ctx.desktopController||controller.userData.isDesktop))this.manualProducts.resetOrientation(product,controller);
     if(direct){product.holdInput=inputMode;this.manualProducts.begin(product,controller,inputMode);}
+    if (secondGrip) this.manualProducts.second(product, secondGrip.controller, secondGrip.input);
     if(inputMode==='pinch'){
       const grip=controller.userData.gripObject;
       product.pinchOffset=grip&&grip.visible?product.object.getWorldPosition(new THREE.Vector3()).sub(grip.getWorldPosition(new THREE.Vector3())):null;
@@ -1325,11 +1394,12 @@ export default class SimulationRuntime {
     return candidate;
   }
 
-  releaseProduct(product, force = false) {
+  releaseProduct(product, force = false, targetContainer = null) {
     if (!product.heldBy) return false;
     const controller = product.heldBy;
+    const packing=this.manualProducts.packPlan(product,0,targetContainer);
+    if(targetContainer&&!packing&&!force)return false;
     if(product.directGrips){this.manualProducts.end(product);this.held.set(controller,product);}
-    const packing=this.manualProducts.packPlan(product);
     if(packing){this.held.delete(controller);product.heldBy=null;product.holdInput=null;delete controller.userData.xrHeldObject;this.restoreProductCollision(product);this.productFeedback.release(product.object);this.manualProducts.pack(product,packing);this.refreshVariables();return true;}
     const placement = this.findProductPlacement(product, controller);
     const processorInput = this.processorRuntime.findInput(product);

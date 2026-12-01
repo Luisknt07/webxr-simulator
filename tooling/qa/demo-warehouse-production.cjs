@@ -434,7 +434,88 @@ async function trace(b, code) {
   await b.until(()=>b.call(code=>document.querySelector('.st-warehouse-tablet ul')?.textContent.includes(code),code),'Trazabilidad no contiene el código registrado.');
 }
 
-async function sharedScope(b, fixture, password) {
+// Exercise the scanned unit through the normal controls. Only the operator's
+// viewpoint is moved to traverse the packing bench in a repeatable way.
+async function packScannedBottle(b, peer) {
+  const identity=await b.call(async()=>{
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;
+    terminal.reconcile();
+    const entry=[...terminal.labels].find(([p])=>p.record?.components.product?.config.sku==='PACK-BOTTLE-2');
+    if(!entry)throw Error('Falta la botella de prueba de la mesa.');
+    const [product,label]=entry;
+    for(const face of label.root.children){
+      const target=face.getWorldPosition(camera.position.clone());
+      const normal=camera.position.clone().set(0,0,1).applyQuaternion(face.getWorldQuaternion(camera.quaternion.clone()));
+      const eye=target.clone().addScaledVector(normal,.32);eye.y+=.54;
+      camera.position.copy(camera.parent?camera.parent.worldToLocal(eye):eye);
+      camera.lookAt(target);camera.updateWorldMatrix(true,true);
+      terminal.setRay();if(terminal.readTarget()?.product===product)return {id:product.record.id,code:label.code};
+    }
+    throw Error('Ninguna cara de la botella se pudo escanear desde la mesa.');
+  });
+  await click(b,tablet+' [data-wms-scan]');
+  await b.until(()=>b.call(code=>document.querySelector('.st-wms-product-card')?.dataset.code===code,identity.code),'La ficha pertenece a otra botella.',8000);
+  await click(b,tablet+' [data-wms-take]');
+  const state=(browser)=>browser.call(id=>{
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const r=(ctx.editor?.demoWarehouse || ctx.demo.warehouse).runtime;
+    const p=[...r.products.values()].find(p=>p.record?.id===id);
+    return p && {held:!!p.heldBy,packed:p.packedInto?.record?.components.product?.config.sku,
+      count:p.packedInto?.packing.items.size,member:p.packedInto?.packing.items.has(p)};
+  },identity.id);
+  await b.until(async()=>(await state(b))?.held,'El control de la ficha no tomó la unidad escaneada.',12000);
+  if(peer)await peer.until(async()=>(await state(peer))?.held,'El segundo usuario no vio el agarre de la misma botella.',15000);
+  await b.call(async id=>{
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const r=(ctx.editor?.demoWarehouse || ctx.demo.warehouse).runtime,camera=ctx.camera;
+    const product=[...r.products.values()].find(p=>p.record?.id===id);
+    const box=[...r.products.values()].find(p=>p.record?.components.product?.config.sku==='PACK-BOX');
+    const rim=box.bounds.clone().applyMatrix4(box.object.matrixWorld);
+    const at=product.bounds.clone().applyMatrix4(product.object.matrixWorld).getCenter(camera.position.clone());
+    const end=rim.getCenter(at.clone());end.y=rim.max.y+.12;
+    const high=Math.max(rim.max.y+.48,at.y+.35);
+    const forward=camera.getWorldDirection(at.clone()),eye=camera.getWorldPosition(at.clone());
+    const depth=ctx.desktopController.getWorldPosition(at.clone()).sub(eye).dot(forward)+product.holdDistance;
+    const start=eye.addScaledVector(forward,depth);
+    for(const target of [at.clone().setY(high),end.clone().setY(high),end]){
+      for(let frame=1;frame<=18;frame++){
+        const eye=start.clone().lerp(target,frame/18).addScaledVector(forward,-depth);
+        camera.position.copy(camera.parent?camera.parent.worldToLocal(eye):eye);
+        camera.updateWorldMatrix(true,true);
+        await new Promise(requestAnimationFrame);
+      }
+      start.copy(target);
+    }
+    if(!r.manualProducts.packPlan(product))throw Error('El producto transportado no alcanzó la abertura de la caja.');
+  },identity.id);
+  await b.screenshot('dispatch-packing-ready'+(peer?'-shared':''));
+  if(peer){
+    await click(b,'[data-wms-release]');
+  }else{
+    const point=await b.call(()=>{
+      const ctx=window.smartTwinViewer?.context || window.context,canvas=ctx.renderer.domElement;
+      const rect=canvas.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+      if(document.elementFromPoint(x,y)!==canvas)throw Error('La interfaz cubre el punto de entrega.');
+      return {x,y};
+    });
+    for(const type of ['mousePressed','mouseReleased'])
+      await b.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+  }
+  for(const browser of peer?[b,peer]:[b]){
+    await browser.until(async()=>{
+      const p=await state(browser);
+      return p && !p.held && p.packed==='PACK-BOX' && p.count===1 && p.member;
+    },'La caja no recibió exactamente la botella escaneada.',15000);
+  }
+  await b.until(()=>b.evaluate("!!document.querySelector('[data-wms-reader]')?.getClientRects().length"),'Falta el control para volver a escanear después de soltar.');
+  if(await b.evaluate('!!document.pointerLockElement'))await tabletKey(b);
+  else await click(b,'[data-wms-reader]');
+  await b.until(()=>b.call(s=>!!document.querySelector(s+' [data-wms-scan]'),tablet),'El lector no volvió a estar disponible después del depósito.');
+  return {...identity,container:'PACK-BOX',units:1,peerVerified:!!peer,readerReady:true};
+}
+
+async function sharedScope(b, fixture, password,report) {
   await click(b,tablet+' [data-wms-close]');
   await click(b,'.studio-rooms');
   await b.until(()=>b.evaluate('!!document.querySelector("[data-room-create]")'),'Falta el control para crear sala.');
@@ -460,7 +541,21 @@ async function sharedScope(b, fixture, password) {
   assert.equal(observed.status,200);assert.deepEqual(observed.json.scans.map(s=>s.code),[captured.expected]);
   const denied=await request(fixture.origin,endpoint,'POST',observed.json.scans[0],cookie,id);assert.equal(denied.status,403);
   const own=await request(fixture.origin,base+'practices/demo-scans','GET',undefined,cookie,id);assert.deepEqual(own.json.scans,[]);
-  return {hostScanned:captured.selected,observerRead:true,observerWrite:denied.status,personalReads:own.json.scans.length};
+  const participant='qa_embalaje_demo';
+  assert.equal((await request(fixture.origin,base+'register','POST',{username:participant,displayName:'Operaria de embalaje',password})).status,201);
+  const packing=await withBrowser(fixture,report,async guest=>{
+    await guest.send('Page.navigate',{url:fixture.origin+SCENE+'&room='+room.code});
+    await guest.until(()=>guest.evaluate('!!document.querySelector("#login")'),'Falta el inicio de sesión del participante.');
+    await guest.call((user,password)=>{const form=document.querySelector('#login');form.elements.username.value=user;form.elements.password.value=password;form.requestSubmit();},participant,password);
+    await guest.until(()=>guest.evaluate('!!window.context?.studio && !context.editor.loadingProject'),'El participante no abrió la instalación.');
+    await guest.evaluate('context.studio.ready');await completeAvatarOnboarding(guest);
+    await guest.until(()=>guest.call(id=>context.studio.room?.id===id && !!context.editor.demoWarehouse?.controller.current(),room.id),'El participante no llegó a la mesa compartida.');
+    assert.equal(await guest.evaluate('context.studio.room.role'),'participant');
+    await guest.call(()=>context.studio.close());
+    await openTablet(guest);
+    return packScannedBottle(guest,b);
+  });
+  return {hostScanned:captured.selected,observerRead:true,observerWrite:denied.status,personalReads:own.json.scans.length,packing};
 }
 
 async function run() {
@@ -486,6 +581,12 @@ async function run() {
           await b.call(pwd=>{const form=document.querySelector('#login');form.elements.username.value='qa_production_owner';form.elements.password.value=pwd;form.requestSubmit();},password);
         }
         await waitForScene(b,profile);
+        if(process.argv.includes('--packing-only')){
+          await openTablet(b);
+          const result=profile==='public'?await packScannedBottle(b):await sharedScope(b,fixture,password,report);
+          report.profiles[profile]=result;
+          console.log(JSON.stringify({profile,...result}));return;
+        }
         const readArchitecture=()=>b.call(architecture);
         const state=report.profiles[profile]={};
         await b.until(async()=>{
@@ -531,8 +632,11 @@ async function run() {
         await waitForScene(b,profile);
         await openTablet(b);await trace(b,last);
         state.historyReloaded=true;
-        if(profile==='public')state.catalogReceipt=await inspectCatalogReceipt(b,report);
-        if(profile==='workspace')state.room=await sharedScope(b,fixture,password);
+        if(profile==='public'){
+          state.catalogReceipt=await inspectCatalogReceipt(b,report);
+          state.packing=await packScannedBottle(b);
+        }
+        if(profile==='workspace')state.room=await sharedScope(b,fixture,password,report);
         console.log(JSON.stringify({profile,scanned:scan.selected,labels:scan.labels,panes:state.architecture.panes.length,maps:Object.keys(state.architecture.maps),historyAfterReload:true}));
       });
     }

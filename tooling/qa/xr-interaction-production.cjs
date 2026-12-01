@@ -161,6 +161,34 @@ async function run({expectedPublicSha256} = {}) {
             return {code:terminal.selected.code,sku:terminal.selected.sku,source:terminal.productPhoto.source};
           }finally{delete screen.drawImage;}
         }
+        function packBottle(){
+          const runtime=terminal.runtime, products=[...runtime.products.values()];
+          const bySKU=sku=>products.find(p=>p.record?.components.product?.config.sku===sku);
+          const bottle=bySKU('PACK-BOTTLE-2'), carton=bySKU('PACK-BOX');
+          const label=terminal.labels.get(bottle);
+          aimAndSelect(label.root.children[0]);
+          if(terminal.selection?.product!==bottle)throw Error('El escáner RV no seleccionó la botella de la mesa.');
+          aimAndSelect(terminal.screen,.055,.083);
+          if(terminal.opened||terminal.gun.visible||bottle.heldBy)throw Error('Tomar producto no dejó la mano libre para el contacto.');
+          function moveGrip(point){
+            const local=right.parent.worldToLocal(point.clone());
+            pose(1,local,local.clone().add(new THREE.Vector3(0,0,-1)));
+            input.step(1/72,frame);runtime.updateHeldProducts();terminal.update();
+          }
+          const initial=bottle.bounds.clone().applyMatrix4(bottle.object.matrixWorld).getCenter(new THREE.Vector3());
+          moveGrip(initial);right.dispatchEvent({type:'squeezestart'});terminal.update();
+          if(runtime.held.get(right)!==bottle)throw Error('El agarre físico RV no tomó la botella escaneada.');
+          const bounds=carton.bounds.clone().applyMatrix4(carton.object.matrixWorld),end=bounds.getCenter(new THREE.Vector3());
+          end.y=bounds.max.y+.1;
+          const from=initial.clone(),high=end.y+.35;
+          for(const to of [initial.clone().setY(high),end.clone().setY(high),end]){
+            for(let i=1;i<=16;i++)moveGrip(from.clone().lerp(to,i/16));
+            from.copy(to);
+          }
+          right.dispatchEvent({type:'squeezeend'});terminal.update();
+          if(bottle.packedInto!==carton||carton.packing.items.size!==1)throw Error('El agarre RV no dejó la botella dentro de la caja.');
+          return {sku:bottle.classification.sku,box:carton.classification.sku};
+        }
         const results=[];
         for (const cab of [false,true]) {
           const before=terminal.logs.length;
@@ -178,7 +206,14 @@ async function run({expectedPublicSha256} = {}) {
           aimAndSelect(terminal.xrLauncher.mesh);
           aimAndSelect(terminal.xrLauncher.mesh);
           if (terminal.opened) throw Error('El acceso directo RV no guardó la tableta.');
-          results.push({cab,openedAndClosed:true,changedPage:true,scanned,extraScans:terminal.logs.length-before-(scanned?1:0)});
+          let packing=null;
+          if(!cab){
+            aimAndSelect(terminal.xrLauncher.mesh);packing=packBottle();
+            aimAndSelect(terminal.xrLauncher.mesh);
+            if(!terminal.opened)throw Error('El lector RV no volvió después de embalar.');
+            aimAndSelect(terminal.xrLauncher.mesh);
+          }
+          results.push({cab,openedAndClosed:true,changedPage:true,scanned,packing,extraScans:terminal.logs.length-before-(scanned?1:0)-(packing?1:0)});
         }
         driving.unmount(true);
         return results;

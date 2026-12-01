@@ -9,6 +9,16 @@ function create(THREE,runtime){
  const visible=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true;};
  const boundsOf=object=>{object.updateWorldMatrix(true,true);const inverse=M().getInverse(object.matrixWorld),box=new THREE.Box3();object.traverse(node=>{if(!node.geometry||node.userData.editorGeometryReplaced)return;if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();box.union(node.geometry.boundingBox.clone().applyMatrix4(M().multiplyMatrices(inverse,node.matrixWorld)));});return box;};
  const helper={runtime,free:new Set(),sleeping:new Set(),pending:new Map(),signals:new Map(),armed:new Map(),origins:new Map(),proxies:new Map(),scanAt:0};
+ const waitForOpenHand=new WeakSet();
+ helper.resetHandActivation=()=>{
+  helper.pending.clear();
+  for(const row of runtime.ctx.raycontrol?.controllers||[]){
+   const hand=row.controller,contact=hand?.userData.xrHandContact;
+   if(!contact)continue;
+   helper.armed.set(hand,false);
+   if(contact.grasping||contact.pinching)waitForOpenHand.add(hand);
+  }
+ };
  const physicsProfiles=require('../../../../../packages/physics/shared/object-physics.cjs');
  helper.rigidWorld=require('../../../../../packages/physics/runtime/RigidProductWorld.cjs').create(THREE,runtime,helper);
  helper.settings=p=>physicsProfiles.resolve(Object.assign({},p.sourceEntry&&p.sourceEntry.spec,p.object.userData.sourceProduct,p.record&&p.record.components.product&&p.record.components.product.config),runtime.productMetadata(p));
@@ -46,7 +56,8 @@ function create(THREE,runtime){
   return controller.visible===false?null:world(controller);
  };
  helper.near=(p,controller,tolerance=.085)=>{
-  if(!visible(p.object)||!helper.policy(p).allowed||runtime.ctx.drivingVehicle)return null;
+  if(!visible(p.object)||!helper.policy(p).allowed||runtime.ctx.drivingVehicle||runtime.ctx.warehouseXR?.opened)return null;
+  if(waitForOpenHand.has(controller))return null;
   const a=helper.pose(controller);if(!a)return null;const point=V().setFromMatrixPosition(a);p.object.updateWorldMatrix(true,false);
   let closest=p.bounds.clampPoint(p.object.worldToLocal(point.clone()),V()).applyMatrix4(p.object.matrixWorld);
   if(p.packing){let distance=Infinity;for(const box of helper.containerBoxes(p)){const candidate=box.clampPoint(point,V()),d=candidate.distanceTo(point);if(d<distance){distance=d;closest=candidate;}}}
@@ -72,9 +83,9 @@ function create(THREE,runtime){
   const policy=helper.policy(p);
   if(policy.two){const prior=helper.pending.get(p);if(!prior||prior.controller===controller||!helper.near(p,prior.controller)){helper.pending.set(p,{controller,input});runtime.notify('Acerca y cierra la otra mano: esta carga necesita dos manos.');return false;}
    if(V().setFromMatrixPosition(helper.pose(controller)).distanceTo(V().setFromMatrixPosition(helper.pose(prior.controller)))<.08)return false;
-   helper.pending.delete(p);const proxy=helper.proxies.get(p.object),live=proxy?helper.detach(proxy.parent,proxy.member):p;if(!live||!runtime.pickupProduct(live,prior.controller,prior.input,true))return false;return helper.second(live,controller,input);
+   helper.pending.delete(p);return runtime.pickupProduct(p,prior.controller,prior.input,true,{controller,input});
   }
-  const proxy=helper.proxies.get(p.object),live=proxy?helper.detach(proxy.parent,proxy.member):p;return !!live&&runtime.pickupProduct(live,controller,input,true);
+  return runtime.pickupProduct(p,controller,input,true);
  };
  helper.begin=(p,controller,input)=>{
   helper.rigidWorld.remove(p);helper.free.delete(p);helper.sleeping.delete(p);p.freeMotion=null;helper.unpack(p);
@@ -198,7 +209,7 @@ function create(THREE,runtime){
    const name=runtime.statePrefix+'unpack-'+(++runtime.productSequence),state={colliderMesh:p.object,directOnly:true,controller:'both',raycaster:true,consumeSelect:true,captureSelect:true,
     handGrabHit:controller=>helper.accessible(parent,p)?helper.near(p,controller):null,
     isSelectable:(hit,controller)=>helper.accessible(parent,p)&&(!runtime.ctx.vrMode||!!helper.near(p,controller))&&runtime.validInteraction(p.object,hit,controller,false),
-    onSelectStart:(hit,controller)=>{if(!helper.accessible(parent,p))return;if(runtime.ctx.vrMode){const data=runtime.ctx.raycontrol.controllers.find(row=>row.controller===controller);helper.request(p,controller,data&&data.inputSource.hand?'pinch':'grip-select');}else{const live=helper.detach(parent,member);if(live)runtime.pickupProduct(live,controller);}},
+    onSelectStart:(hit,controller)=>{if(!helper.accessible(parent,p)||!runtime.validInteraction(p.object,hit,controller,true))return;if(runtime.ctx.vrMode){const data=runtime.ctx.raycontrol.controllers.find(row=>row.controller===controller);helper.request(p,controller,data&&data.inputSource.hand?'pinch':'grip-select');}else runtime.pickupProduct(p,controller);},
     onSelectEnd:(hit,controller)=>{runtime.releaseHeldProducts(controller,'pinch');runtime.releaseHeldProducts(controller,'grip-select');},onSelectCancel:(hit,controller)=>runtime.releaseHeldProducts(controller)};
    helper.proxies.set(p.object,{parent,member,product:p,name,state});runtime.ctx.raycontrol.addState(name,state);runtime.ctx.raycontrol.activateState(name);runtime.states.push({name,state});
   }
@@ -218,11 +229,11 @@ function create(THREE,runtime){
   // Keep the base and remaining real carton bodies as the aggregate envelope.
   const box=parent.manualBaseBounds?parent.manualBaseBounds.clone():parent.bounds.clone();if(!parent.manualBaseBounds)box.max.y=box.min.y+(owner.spec.height||.144);const inverse=M().getInverse(world(parent.object));for(const m of owner.members){const p=m.product||m.archivedProduct;if(p)box.union(p.bounds.clone().applyMatrix4(inverse.clone().multiply(world(p.object))));}parent.bounds.copy(box);if(parent.item&&parent.item.box)parent.item.box.copy(box).applyMatrix4(parent.object.matrixWorld);helper.rigidWorld.remove(parent);runtime.invalidateCollision(parent.object);runtime.event('simulation','pallet-carton-picked','Caja retirada del pallet; quedan '+owner.units+' unidades.');return live;
  };
- helper.packPlan=(p,previewDistance=0)=>{
+ helper.packPlan=(p,previewDistance=0,container=null)=>{
   if(p.packing||runtime.productMetadata(p).loadMode==='pallet')return null;
   const preview=Number.isFinite(previewDistance)&&previewDistance>0,reach=preview?Math.min(2,previewDistance):0,current=world(p.object),currentCenter=p.bounds.getCenter(V()).applyMatrix4(current);let best=null;
   for(const parent of runtime.products.values()){
-   if(!parent.packing||parent===p||parent.heldBy&&parent.heldBy===p.heldBy||parent.packedInto||!visible(parent.object))continue;
+   if(container&&parent!==container||!parent.packing||parent===p||parent.heldBy&&parent.heldBy===p.heldBy||parent.packedInto||!visible(parent.object))continue;
    if(Y.clone().transformDirection(world(parent.object)).y<.85)continue;
    const packing=parent.packing,inner=packing.inner,local=M().getInverse(world(parent.object)).multiply(current);
    if(preview&&inner.clone().applyMatrix4(parent.object.matrixWorld).distanceToPoint(currentCenter)>reach)continue;
@@ -242,6 +253,52 @@ function create(THREE,runtime){
    }
   }return best;
  };
+ // Desktop fingers cannot track depth. Only the reticle entering a real, nearby
+ // opening from above assists placement. The native release still commits it.
+ helper.approachAimedBox=(p,controller,reach)=>{
+  const camera=runtime.ctx.camera,eye=camera.getWorldPosition(V()),sight=new THREE.Ray(eye,camera.getWorldDirection(V()));
+  let container=null,nearest=reach;
+  for(const candidate of runtime.products.values()){
+   if(!candidate.packing||candidate===p||!visible(candidate.object)||candidate.heldBy||candidate.vehicleOwnerId||candidate.robotOwnerId)continue;
+   const matrix=world(candidate.object),ray=sight.clone().applyMatrix4(M().getInverse(matrix)),inner=candidate.packing.inner;
+   if(ray.direction.y>=-.001||ray.origin.y<=inner.max.y)continue;
+   const top=ray.at((inner.max.y-ray.origin.y)/ray.direction.y,V());
+   if(top.x<inner.min.x||top.x>inner.max.x||top.z<inner.min.z||top.z>inner.max.z)continue;
+   top.applyMatrix4(matrix);
+   const distance=top.distanceTo(eye),w=runtime.ctx.collisionWorld;
+   if(distance>nearest||w&&w.rayBlocked&&w.rayBlocked(eye,top,{ignore:[p.object,controller]}))continue;
+   nearest=distance;container=candidate;
+  }
+  return container?helper.moveToContainerOpening(p,container,controller,reach):null;
+ };
+ helper.moveToContainerOpening=(p,container,controller,reach=1.65)=>{
+  if(!container?.packing||runtime.products.get(container.object)!==container||container.heldBy||container.vehicleOwnerId||container.robotOwnerId){
+   return {ok:false,message:'La caja ya no está disponible.'};
+  }
+  const plan=helper.packPlan(p,reach,container);
+  if(!plan)return {ok:false,message:'No hay un espacio compatible en la caja. Sigues sosteniendo el producto.'};
+  const target=plan.matrix.clone(),rim=container.packing.inner.clone().applyMatrix4(container.object.matrixWorld).max.y;
+  const bottom=p.bounds.clone().applyMatrix4(target).min.y;
+  target.elements[13]+=rim+.025-bottom;
+  const current=world(p.object),currentBottom=p.bounds.clone().applyMatrix4(current).min.y;
+  const lifted=current.clone();
+  lifted.elements[13]+=Math.max(0,rim+.025-currentBottom);
+  const above=target.clone();above.elements[13]+=Math.max(currentBottom-(rim+.025),0);
+  const collision=runtime.ctx.collisionWorld,ownFrame=collision?.beginFrame&&collision.endFrame&&!collision.frameActive;
+  if(ownFrame)collision.beginFrame();
+  try {
+   for(const waypoint of [lifted,above,target]){
+    const wantedPosition=V().setFromMatrixPosition(waypoint);
+    for(let step=0;step<8;step++){
+     const before=world(p.object),after=helper.move(p,waypoint,controller);
+     if(V().setFromMatrixPosition(after).distanceTo(wantedPosition)<.002||after.equals(before))break;
+    }
+    if(p.object.getWorldPosition(V()).distanceTo(wantedPosition)>.008)break;
+   }
+  }finally{if(ownFrame)collision.endFrame();}
+  p.holdMatrix=world(p.object);helper.resetMotion(p);
+  return helper.packPlan(p,0,container)?{ok:true,container}:{ok:false,message:'Acerca el producto por encima del borde de la caja. Sigues sosteniéndolo.'};
+ };
  helper.pack=(p,plan)=>{
   const parent=plan.parent,entry=helper.ensureEntry(p),owner=helper.ensureEntry(parent);if(parent===p||parent.packing.items.size>=parent.packing.limit)return false;
   if(!owner.members){owner.members=[];owner.load.containerTare=runtime.productMetadata(parent).mass;}
@@ -257,8 +314,10 @@ function create(THREE,runtime){
   const input=runtime.ctx.raycontrol;if(!input)return;
   if(runtime.time>=(helper.assemblyScanAt||0)){helper.assemblyScanAt=runtime.time+.25;const eye=runtime.ctx.camera&&runtime.ctx.camera.getWorldPosition(V());for(const p of [...runtime.products.values()]){if(!eye||runtime.ctx.drivingVehicle)continue;const b=p.bounds.clone().applyMatrix4(world(p.object));if(b.distanceToPoint(eye)<2.2)helper.expose(p);}for(const [object,proxy]of helper.proxies){if(runtime.products.get(proxy.parent.object)!==proxy.parent){runtime.ctx.raycontrol.deactivateState(proxy.name);delete runtime.ctx.raycontrol.states[proxy.name];runtime.states=runtime.states.filter(s=>s.name!==proxy.name);helper.proxies.delete(object);continue;}const enabled=!runtime.ctx.drivingVehicle&&visible(proxy.parent.object)&&(!eye||proxy.product.bounds.clone().applyMatrix4(world(proxy.product.object)).distanceToPoint(eye)<2.3);proxy.state.colliderMesh=enabled?proxy.product.object:[];}}
   if(!runtime.ctx.vrMode)return;
-  const blocked=input.enabled===false||runtime.ctx.studioMenuOpen||runtime.ctx.publicDialogOpen||runtime.ctx.drivingVehicle;
-  for(const data of input.controllers||[]){if(data.desktop||!data.inputSource||!data.inputSource.hand)continue;const c=data.controller,contact=c.userData.xrHandContact;if(blocked||!contact||!contact.valid)helper.armed.set(c,false);else if(!contact.grasping)helper.armed.set(c,true);const down=!blocked&&helper.armed.get(c)&&data.enabled!==false&&contact&&contact.valid&&contact.grasping,was=helper.signals.get(c)||false;helper.signals.set(c,!!down);
+  const blocked=input.enabled===false||runtime.ctx.studioMenuOpen||runtime.ctx.publicDialogOpen||runtime.ctx.drivingVehicle||runtime.ctx.warehouseXR?.opened;
+  for(const data of input.controllers||[]){if(data.desktop||!data.inputSource||!data.inputSource.hand)continue;const c=data.controller,contact=c.userData.xrHandContact;
+   if(contact?.valid&&!contact.grasping&&!contact.pinching)waitForOpenHand.delete(c);
+   if(blocked||!contact||!contact.valid||waitForOpenHand.has(c))helper.armed.set(c,false);else if(!contact.grasping)helper.armed.set(c,true);const down=!blocked&&helper.armed.get(c)&&data.enabled!==false&&contact&&contact.valid&&contact.grasping,was=helper.signals.get(c)||false;helper.signals.set(c,!!down);
    if(down&&!was){const held=runtime.held.get(c),grip=held&&held.directGrips&&held.directGrips.get(c);if(grip){grip.input='grasp';held.holdInput='grasp';grip.offset=M().getInverse(helper.pose(c)).multiply(world(held.object));helper.rebase(held);}else{const hit=helper.nearest(c);if(hit)helper.request(hit.product,c,'grasp');}}
    else if(!down&&was){const held=runtime.held.get(c),grip=held&&held.directGrips&&held.directGrips.get(c);if(!blocked&&contact&&contact.valid&&contact.pinching&&grip){grip.input='pinch';held.holdInput='pinch';grip.offset=M().getInverse(helper.pose(c)).multiply(world(held.object));helper.rebase(held);}else runtime.releaseHeldProducts(c,'grasp');}
   }

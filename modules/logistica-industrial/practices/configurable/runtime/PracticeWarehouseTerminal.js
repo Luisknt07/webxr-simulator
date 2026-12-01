@@ -9,6 +9,7 @@ const LASER_AIM = 0xff433d, LASER_READY = 0xffbe43, LASER_READ = 0x39f79b;
 const BEAM_AXIS = new THREE.Vector3(0,1,0);
 const GUN_FORWARD = new THREE.Vector3(0,0,-1);
 const SCAN_HINT = 'Apunta a menos de 3,5 m. Ámbar indica etiqueta lista y verde confirma la lectura.';
+const TAKE_RECT = {x:280,y:218,w:455,h:48};
 const attached = (node,root) => {
   for (; node; node = node.parent) {
     if (node.visible === false) return false;
@@ -160,7 +161,10 @@ export default class PracticeWarehouseTerminal {
     if(!this.xrLauncher){
       this.xrLauncher=new XRMenuLauncher(ctx,{
         open:()=>this.toggle(), enabled:()=>this.xrAvailable(),
-        label:()=>this.opened?'Guardar WMS':'Tableta WMS',
+        label:()=>this.opened?'Guardar WMS':this.handTask?.stage==='done'?'Escanear otro':
+          this.handTask?.stage==='held'?'Producto en mano':'Tableta WMS',
+        hint:()=>this.handTask?.xr?({reach:'Toca el producto y usa Agarre',held:'Suelta dentro de la caja',settling:'Esperando a la sala…',
+          done:this.handTask.hint}[this.handTask.stage]||'Apunta, pulsa o toca'):'Apunta, pulsa o toca',
         bodyOffset:{x:.29,y:-.22,z:.46}
       });
     }
@@ -178,7 +182,13 @@ export default class PracticeWarehouseTerminal {
     if(!ray.states[name])ray.addState(name,this.screenState,true);else ray.activateState(name);
   }
   pressScreen(uv) {
-    if(!this.opened||!uv||uv.y>.16)return;
+    if(!this.opened||!uv)return;
+    const x=uv.x*900,y=(1-uv.y)*580,rect=TAKE_RECT;
+    if(this.pages?.[this.page]?.name==='Lectura'&&this.pages[this.page].part===1&&this.productPhoto&&
+      x>=rect.x&&x<=rect.x+rect.w&&y>=rect.y&&y<=rect.y+rect.h&&this.canTakeSelection()){
+      this.takeSelection();return;
+    }
+    if(uv.y>.16)return;
     if(uv.x>=1/3&&uv.x<=2/3)this.toggle();else if(this.pages?.length)this.step(uv.x<1/3?-1:1);
   }
   consumeXRSelect(source) {
@@ -263,10 +273,27 @@ export default class PracticeWarehouseTerminal {
   }
   toggle() {
     if(!this.controller.current())return false;
+    if(!this.opened&&this.runtime?.held?.size){
+      for(const hand of this.runtime.held.keys())if(!hand.userData.sharedRemoteGrab){
+        this.runtime.notify?.('Suelta la carga para volver a usar el lector.');return false;
+      }
+    }
+    if(!this.opened&&this.handTask){
+      this.updateHandTask();
+      if(['held','pending','settling'].includes(this.handTask?.stage)){
+        this.runtime.notify?.(this.handTask.hint);return false;
+      }
+      this.clearHandTask();
+      this.productPhoto?.cancel?.();this.productPhoto=null;this.selection=null;
+      this.selected=null;this.page=0;this.message=SCAN_HINT;
+    }
+    if(this.ctx.vrMode)this.runtime.manualProducts?.resetHandActivation?.();
     this.opened=!this.opened;this.lastSignature='';
     if(this.opened){
+      if(this.ctx.vrMode)this.ctx.warehouseXR=this;
       this.mountTools();this.reconcile();this.syncDesktopPresentation();this.load();this.refresh();
     }else{
+      if(this.ctx.warehouseXR===this)delete this.ctx.warehouseXR;
       if(this.gun)this.gun.visible=false;
       if(this.tablet)this.tablet.visible=false;
       this.aimPointer=null;this.aimResult=null;this.confirmedRead=null;this.nextAimAt=0;
@@ -403,7 +430,108 @@ export default class PracticeWarehouseTerminal {
     finally{this.loading=false;}
   }
   step(by){if(!this.pages?.length)return;this.page=(this.page+by+this.pages.length)%this.pages.length;this.refresh();}
-  showProductCard(row,photo){
+  canOperate(){return this.ctx.studio?.room?.role!=='observer'&&this.controller.options.canRecord?.()!==false;}
+  canTakeSelection(){
+    if(!this.selection||this.ctx.drivingVehicle||!this.runtime.pickScannedProduct||!this.canOperate())return false;
+    let {product,box}=this.selection;
+    if(this.runtime.products.get(product.object)!==product){
+      // Synchronization can rebuild records between reading a sticker and pressing its button.
+      // Rebind only by the same physical actor/entry, never by a shared SKU.
+      const actor=product.record?.id,entry=product.sourceEntry?.id;
+      product=this.runtime.products.get(product.object)||[...this.runtime.products.values()].find(p=>
+        actor&&p.record?.id===actor||entry&&p.sourceEntry?.id===entry);
+      if(!product)return false;
+      const identity=this.identity(product);
+      if(box){box=identity.boxes.find(b=>b.boxId===this.selected.code);if(!box)return false;}
+      else if(identity.code!==this.selected.code)return false;
+      this.selection={product,box};
+    }
+    if(product.heldBy)return false;
+    if(box){
+      const {entryId,boxId}=box;
+      return !!(entryId&&product.record?.components.product?.config.manualUnpacking||
+        product.sourceEntry?.members?.some(m=>entryId&&m.id===entryId||boxId&&m.spec?.operationState?.boxId===boxId));
+    }
+    return !!this.runtime.manualProducts.policy(product).allowed;
+  }
+  takeSelection(){
+    if(!this.opened||!this.controller.current()||!this.canTakeSelection())return false;
+    const {product,box}=this.selection,xr=!!this.ctx.vrMode;
+    const result=xr?null:this.runtime.pickScannedProduct(product,box);
+    if(result&&!result.ok){this.handNotice=result.message;this.leaveDesktopControls();this.refresh();return false;}
+    this.toggle();
+    const task=this.handTask={product:result?.product||(!box&&product),entryId:box?.entryId,boxId:box?.boxId,code:this.selected.code,
+      stage:xr?'reach':result.pending?'pending':'held',xr};
+    task.hint=xr?'Toca la unidad escaneada y mantén el agarre. Suéltala dentro de la caja.':result.message;
+    this.runtime.notify?.(task.hint);
+    this.updateHandTask();return true;
+  }
+  releaseSelection(){
+    const task=this.handTask;
+    if(!task||task.xr||this.ctx.drivingVehicle)return false;
+    const held=this.runtime.held.get(this.ctx.desktopController);
+    if(!held||held!==task.product)return false;
+    const result=this.runtime.releaseScannedProduct();
+    task.hint=result.message;
+    if(result.ok)task.stage='settling';
+    this.updateHandTask();return true;
+  }
+  clearHandTask(){
+    this.handTask=null;this.handNotice='';
+    if(this.handPanel)this.handPanel.hidden=true;
+  }
+  updateHandTask(){
+    const task=this.handTask;
+    if(!task)return;
+    if(task.xr!==!!this.ctx.vrMode){this.clearHandTask();return;}
+    if(task.stage==='reach'||task.stage==='pending'){
+      for(const [hand,held] of this.runtime.held){
+        if(!hand.userData.sharedRemoteGrab&&(held===task.product||held.object===task.product?.object||
+          task.entryId&&held.sourceEntry?.id===task.entryId||task.boxId&&held.sourceEntry?.spec?.operationState?.boxId===task.boxId)){
+          task.product=held;break;
+        }
+      }
+    }
+    const roomState=task.product&&this.ctx.studio?.sharedGrabs?.stateFor(task.product);
+    const local=task.product?.heldBy&&this.runtime.held.get(task.product.heldBy)===task.product&&!task.product.heldBy.userData.sharedRemoteGrab;
+    if(local){
+      if(task.stage!=='held')task.hint=task.xr?'Lleva el producto hasta la abertura de la caja y abre la mano.':'Lleva el producto hasta la abertura de la caja y haz clic para soltarlo.';
+      task.stage='held';
+    }else if(task.stage==='pending'&&roomState!=='pending'){
+      task.stage='done';task.hint='La sala no confirmó el agarre. Puedes volver al lector.';
+    }else if(task.stage==='held'||task.stage==='settling'){
+      if(roomState==='releasing'){task.stage='settling';task.hint='Consultando la colocación en la sala…';}
+      else{
+        // A room checkpoint may have replaced the local representation of a detached carton.
+        const id=task.product.sourceEntry?.id;
+        const live=this.runtime.products.get(task.product.object)||
+          id&&[...this.runtime.products.values()].find(p=>p.sourceEntry?.id===id);
+        task.stage='done';task.hint=live?.packedInto?'Producto colocado en la caja.':live?'Producto soltado.':'Consulta la ubicación actual en la tableta.';
+        this.handNotice=task.hint;this.runtime.notify?.(task.hint);
+      }
+    }
+    if(!task.xr)this.showHandControls(task);
+  }
+  showHandControls(task){
+    if(!this.dom.body)return;
+    if(!this.handPanel){
+      const panel=this.handPanel=this.dom.createElement('aside');panel.className='st-wms-hand-controls';
+      panel.setAttribute('aria-label','Manipulación del producto');
+      this.handStatus=this.dom.createElement('span');this.handStatus.setAttribute('role','status');panel.appendChild(this.handStatus);
+      const button=(label,attr,action)=>{const b=this.dom.createElement('button');b.type='button';b.textContent=label;
+        b.setAttribute(attr,'');b.addEventListener('click',action);panel.appendChild(b);return b;};
+      this.releaseButton=button('Soltar producto','data-wms-release',()=>this.releaseSelection());
+      this.readerButton=button('Escanear otro','data-wms-reader',()=>this.toggle());
+      for(const type of ['pointerdown','pointerup','mousedown','mouseup','click'])panel.addEventListener(type,e=>e.stopPropagation());
+      this.dom.body.appendChild(panel);
+    }
+    this.handPanel.hidden=!!this.ctx.drivingVehicle||this.desktopBlocked()||!!this.ctx.practiceReadingPanelOpen;
+    const report=task.code+' · '+task.hint;
+    if(this.handStatus.textContent!==report)this.handStatus.textContent=report;
+    this.releaseButton.hidden=task.stage!=='held';
+    this.readerButton.hidden=task.stage!=='done';
+  }
+  showProductCard(row,photo,canTake){
     const card=this.dom.createElement('li');card.className='st-wms-product-card';
     card.dataset.code=row.code;card.dataset.sku=row.sku;
     const figure=this.dom.createElement('figure');
@@ -413,7 +541,12 @@ export default class PracticeWarehouseTerminal {
     const name=this.dom.createElement('strong');name.textContent=row.name;
     const reference=this.dom.createElement('span');reference.textContent='Referencia SKU · '+row.sku;
     const code=this.dom.createElement('span');code.textContent='Etiqueta · '+row.code;
-    summary.append(name,reference,code);card.append(figure,summary);this.list.appendChild(card);
+    summary.append(name,reference,code);
+    if(canTake){
+      const take=this.dom.createElement('button');take.type='button';take.textContent='Tomar producto';
+      take.setAttribute('data-wms-take','');take.addEventListener('click',()=>this.takeSelection());summary.appendChild(take);
+    }
+    card.append(figure,summary);this.list.appendChild(card);
   }
   refresh() {
     if(!this.opened)return;
@@ -431,8 +564,9 @@ export default class PracticeWarehouseTerminal {
     if(photo&&this.manifest.operatingData&&!this.selection?.box&&selected.physicalItems.length>1){
       card={...selected,name:'Carga mixta',sku:selected.physicalItems.map(([sku,quantity])=>sku+' × '+quantity).join(' · ')};
     }
-    const photoKey=photo&&[card.code,card.sku,photo.source];
-    const signature=JSON.stringify([page,sections,this.message,this.ctx.vrMode,photoKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
+    const canTake=photo&&this.canTakeSelection(),notice=this.handNotice||this.message;
+    const photoKey=photo&&[card.code,card.sku,photo.source,canTake];
+    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
     if(this.panel&&!this.ctx.vrMode){
       this.pageNumber.textContent='Página '+(this.page+1)+' de '+this.pages.length;
       const sectionKey=JSON.stringify(sections);
@@ -445,12 +579,12 @@ export default class PracticeWarehouseTerminal {
       const contentKey=JSON.stringify([this.page,page.lines,photoKey]);
       if(contentKey!==this.contentKey){
         this.list.textContent='';this.list.setAttribute('aria-label',title);
-        if(photo)this.showProductCard(card,photo);
+        if(photo)this.showProductCard(card,photo,canTake);
         const lines=photo?page.lines.slice(2):page.lines;
         for(const line of lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
         this.list.scrollTop=0;this.contentKey=contentKey;
       }
-      this.status.textContent=this.message;
+      this.status.textContent=notice;
     }
     if(!this.screenSurface||!this.ctx.vrMode)return;
     const {ctx,texture}=this.screenSurface;
@@ -461,11 +595,16 @@ export default class PracticeWarehouseTerminal {
       ctx.fillStyle='#edf6f5';ctx.font='bold 31px sans-serif';ctx.fillText(card.name,280,118,594);
       ctx.font='25px sans-serif';ctx.fillText('Referencia SKU · '+card.sku,280,166,594);
       ctx.fillText('Etiqueta · '+card.code,280,207,594);
+      if(canTake){
+        const r=TAKE_RECT;ctx.fillStyle='#79dcc0';ctx.fillRect(r.x,r.y,r.w,r.h);
+        ctx.fillStyle='#0f302d';ctx.font='bold 25px sans-serif';ctx.fillText('Tomar producto · guardar lector',r.x+12,r.y+32,r.w-24);
+      }
+      ctx.fillStyle='#edf6f5';
       ctx.font='23px sans-serif';page.lines.slice(2).forEach((line,i)=>ctx.fillText(line,24,289+i*36,850));
     }else{
       ctx.fillStyle='#edf6f5';ctx.font='27px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,24,111+i*47,850));
     }
-    ctx.fillStyle='#b5cbc9';ctx.font='22px sans-serif';ctx.fillText(this.message,24,468,850);
+    ctx.fillStyle='#b5cbc9';ctx.font='22px sans-serif';ctx.fillText(notice,24,468,850);
     ctx.fillStyle='#214a50';ctx.fillRect(0,490,900,90);ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';
     ['‹ Anterior','Guardar equipo','Siguiente ›'].forEach((s,i)=>ctx.fillText(s,30+i*300,549,262));texture.needsUpdate=true;
   }
@@ -482,7 +621,8 @@ export default class PracticeWarehouseTerminal {
     }
   }
   handleDesktopSelect(event){
-    if(!this.opened||this.desktopBlocked()||!this.controller.current())return false;
+    if(this.desktopBlocked()||!this.controller.current())return false;
+    if(!this.opened)return this.handTask?.stage==='pending'||this.releaseSelection();
     if(this.scan(null,event,true))return true;
     this.leaveDesktopControls();
     return false;
@@ -497,12 +637,15 @@ export default class PracticeWarehouseTerminal {
     }
     const result=this.readTarget(),now=Date.now();
     this.aimResult=result;this.nextAimAt=now+100;
-    if(result?.product)this.confirmedRead={...result,until:now+450};
-    this.drawLaser(now);
-    if(!result?.product&&onlyIfLabel)return false;
+    if(!result?.product&&onlyIfLabel){this.drawLaser(now);return false;}
     if(result?.product)this.capture(result.product,result.box);
     else this.message='Etiqueta fuera de la mira. Acércate a una cara etiquetada de la carga.';
-    this.refresh();return true;
+    this.refresh();
+    // Preparing a new product thumbnail can take a frame on a busy GPU.
+    // Keep the confirmation visible after the card is ready to display.
+    const shownAt=Date.now();
+    if(result?.product)this.confirmedRead={...result,until:shownAt+450};
+    this.drawLaser(shownAt);return true;
   }
   readTarget(){
     const root=this.controller.editor.document.getRoot(this.manifest.roomId),labelOwners=new Map();
@@ -585,12 +728,13 @@ export default class PracticeWarehouseTerminal {
     this.drawLaser(now);
   }
   capture(product,box) {
+    this.handNotice='';
     this.selection={product,box};
     const row=this.selected=this.describe(product,box);this.page=0;
     this.productPhoto?.cancel?.();
     this.productPhoto=scannedPhoto(this,product,box,row);
     this.contentKey=null;this.lastSignature='';
-    if(this.controller.options.canRecord&&!this.controller.options.canRecord()){
+    if(!this.canOperate()){
       this.message='Consulta de observador. El historial muestra las lecturas registradas en la sala.';return;
     }
     const eventId=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -614,6 +758,7 @@ export default class PracticeWarehouseTerminal {
     const now=Date.now();
     if(this.opened){this.mountTools();this.syncDesktopPresentation();this.updateLaser(now);}
     if(now<this.nextAt)return;this.nextAt=now+500;
+    this.updateHandTask();
     this.reconcile();if(this.opened)this.refresh();
     if(this.pending.size&&now>=(this.retryAt||0))this.flush();
   }
@@ -624,6 +769,7 @@ export default class PracticeWarehouseTerminal {
     this.aimCanvas?.removeEventListener?.('pointermove',this.onAimMove);
     this.aimCanvas?.removeEventListener?.('pointerleave',this.onAimLeave);
     this.hideDesktopPanel(false);
+    this.handPanel?.remove();this.handTask=null;
     for(const {root} of this.labels.values())disposeTree(root);
     this.labels.clear();disposeTree(this.tablet);disposeTree(this.gun);if(this.panel)this.panel.remove();
   }

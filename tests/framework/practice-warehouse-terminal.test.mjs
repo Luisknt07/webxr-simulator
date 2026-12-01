@@ -6,6 +6,51 @@ const require=createRequire(import.meta.url);
 const warehouse=require('../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs');
 const operating=require('../../modules/logistica-industrial/practices/configurable/CediOperatingData.cjs');
 const native=require('../support/load-practice-scenes.cjs')(),T=native.THREE;
+function handoffFixture(vrMode=false){
+  const hand=new T.Group(),product={record:{id:'BOTTLE-2'},object:new T.Group()},ctx={vrMode,desktopController:hand};
+  const runtime={held:new Map(),products:new Map([[product.object,product]]),manualProducts:{policy:()=>({allowed:true})},
+    pickScannedProduct(){throw Error('Unexpected pickup');}};
+  const controller={editor:{ctx},options:{},current:()=>true,runtime,manifest:{}};
+  const terminal=new Terminal(controller,{});
+  terminal.refresh=terminal.mountTools=terminal.reconcile=terminal.syncDesktopPresentation=()=>{};
+  terminal.selection={product};terminal.selected={code:'DEM-A74'};terminal.productPhoto={source:'model'};
+  terminal.pages=[{name:'Lectura',part:1}];terminal.opened=true;
+  return {terminal,product,hand,runtime,ctx,controller};
+}
+test('scanned unit stays in place on denial, then the tablet stows on a pickup and waits for room custody before confirming packing',()=>{
+  const {terminal,product,hand,runtime,ctx,controller}=handoffFixture();
+  controller.options.canRecord=()=>false;
+  assert(!terminal.canTakeSelection());assert(!terminal.takeSelection());
+  controller.options.canRecord=()=>true;
+  runtime.pickScannedProduct=target=>{assert.equal(target,product);return {ok:false,message:'Acércate al producto.'};};
+  assert(!terminal.takeSelection());assert(terminal.opened);assert.match(terminal.handNotice,/Acércate/);
+  let roomState='pending';
+  ctx.studio={sharedGrabs:{stateFor:()=>roomState}};
+  runtime.pickScannedProduct=target=>({ok:true,pending:true,product:target,message:'Esperando a la sala.'});
+  assert(terminal.takeSelection());assert(!terminal.opened);assert.equal(terminal.handTask.stage,'pending');
+  assert.equal(terminal.handleDesktopSelect(),true,'A second click while waiting cannot grab a different product.');
+  roomState='held';product.heldBy=hand;runtime.held.set(hand,product);terminal.updateHandTask();
+  assert.equal(terminal.handTask.stage,'held');assert.equal(terminal.toggle(),false);
+  runtime.releaseScannedProduct=()=>{runtime.held.clear();product.heldBy=null;product.packedInto={};roomState='releasing';return {ok:true,message:'Producto colocado en la caja.'};};
+  assert(terminal.handleDesktopSelect());assert.equal(terminal.handTask.stage,'settling');assert.doesNotMatch(terminal.handTask.hint,/colocado/);
+  assert.equal(terminal.handleDesktopSelect(),false);
+  roomState=null;terminal.updateHandTask();assert.equal(terminal.handTask.stage,'done');assert.match(terminal.handTask.hint,/colocado en la caja/);
+  assert(terminal.toggle());assert.equal(terminal.selection,null);assert.equal(terminal.productPhoto,null);assert.equal(terminal.handTask,null);
+});
+test('XR handoff stows the reader, waits for local contact, and reports the actual release outcome',()=>{
+  const {terminal,product,hand,runtime,ctx}=handoffFixture(true);
+  let rearmed=0;runtime.manualProducts.resetHandActivation=()=>rearmed++;
+  ctx.warehouseXR=terminal;terminal.gun={visible:true};terminal.tablet={visible:true};
+  terminal.pressScreen({x:.5,y:.8});assert(terminal.opened);
+  terminal.pressScreen({x:.5,y:.59});
+  assert(!terminal.opened);assert(!terminal.gun.visible);assert(!terminal.tablet.visible);
+  assert.equal(rearmed,1);assert.equal(ctx.warehouseXR,undefined);assert.equal(terminal.handTask.stage,'reach');assert.equal(product.heldBy,undefined);
+  hand.userData.sharedRemoteGrab=true;runtime.held.set(hand,product);product.heldBy=hand;
+  terminal.updateHandTask();assert.equal(terminal.handTask.stage,'reach');
+  delete hand.userData.sharedRemoteGrab;terminal.updateHandTask();assert.equal(terminal.handTask.stage,'held');assert.equal(terminal.toggle(),false);
+  runtime.held.clear();product.heldBy=null;terminal.updateHandTask();assert.equal(terminal.handTask.hint,'Producto soltado.');
+  assert(terminal.toggle());assert.equal(ctx.warehouseXR,terminal);assert.equal(rearmed,2);
+});
 test('desktop WMS releases captured look and returns it only to the original view, including the forklift cab',()=>{
   const keyboard=new EventTarget(),calls=[];
   const look={isLocked:true,unlock(){this.isLocked=false;calls.push('unlock');},lock(){this.isLocked=true;calls.push('lock');}};

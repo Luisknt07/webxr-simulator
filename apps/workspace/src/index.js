@@ -668,9 +668,9 @@ function setupDesktopPointer() {
 }
 
 function onDesktopCanvasClick(event) {
-  const scanned = tabletCanvasPress === 'scan';
+  const handledByTablet = tabletCanvasPress === 'terminal';
   tabletCanvasPress = null;
-  if (scanned || context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen) return;
+  if (handledByTablet || context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen) return;
   // Selecting the operator zone can mount a truck during mousedown. Keep the
   // cursor that mount just released so this same click cannot hide its HUD.
   // A later canvas press made from inside the cockpit can capture look again.
@@ -690,13 +690,10 @@ function onDesktopSelectStart(event) {
   }
   if (event.button !== 0) return;
   const terminal = context.editor?.practiceController?.warehouse || context.editor?.demoWarehouse;
-  if (terminal?.opened) {
-    const resumeLook = event.target === renderer.domElement && !terminal.sceneHasDesktopFocus(event.target);
-    if (terminal.handleDesktopSelect(event)) {tabletCanvasPress = 'scan'; return;}
-    // The first mouse click outside the tablet resumes looking. It must not
-    // also operate whatever machine happened to be under the centre reticle.
-    if (resumeLook) {tabletCanvasPress = 'look'; return;}
-  }
+  const resumeLook = terminal?.opened && event.target === renderer.domElement && !terminal.sceneHasDesktopFocus(event.target);
+  if (terminal?.handleDesktopSelect(event)) {tabletCanvasPress = 'terminal'; return;}
+  // The click that returns focus to the scene cannot also operate a machine.
+  if (resumeLook) {tabletCanvasPress = 'look'; return;}
   raycontrol.onSelectStart({target: desktopController});
 }
 

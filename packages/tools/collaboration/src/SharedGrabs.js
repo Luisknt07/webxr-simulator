@@ -29,8 +29,8 @@ export default class SharedGrabs {
     this.originalPickup = this.runtime.pickupProduct;
     this.originalRelease = this.runtime.releaseProduct;
     this.originalReleaseHeld = this.runtime.releaseHeldProducts;
-    this.pickupWrapper = (product, controller, inputMode, direct) => this.pickup(product, controller, inputMode, direct);
-    this.releaseWrapper = (product, force) => this.release(product, force);
+    this.pickupWrapper = (...args) => this.pickup(...args);
+    this.releaseWrapper = (...args) => this.release(...args);
     this.releaseHeldWrapper = (controller, inputMode) => this.releaseHeld(controller, inputMode);
     this.runtime.pickupProduct = this.pickupWrapper;
     this.runtime.releaseProduct = this.releaseWrapper;
@@ -38,6 +38,14 @@ export default class SharedGrabs {
   }
 
   get holding() { return !!(this.local.size || this.pending.size || this.releasing.size); }
+  stateFor(product) {
+    if (!product) return null;
+    const key = productIdentity(product);
+    if (this.pending.has(key)) return 'pending';
+    if (this.local.has(key)) return 'held';
+    if (this.releasing.has(key)) return 'releasing';
+    return null;
+  }
   get room() { return this.experience.room; }
   get userId() { return this.experience.client.user && this.experience.client.user.id; }
   message(value) { this.experience.message(value); }
@@ -46,47 +54,60 @@ export default class SharedGrabs {
     for(const proxy of manual.proxies.values())if(productIdentity(proxy.product)===key)return proxy.product;
   }
 
-  pickup(product, controller, inputMode = 'select', direct = false) {
-    if (!this.room) return this.rawPickup(product, controller, inputMode, direct);
+  pickup(product, controller, inputMode = 'select', direct = false, secondGrip = null) {
+    if (!this.room) return this.rawPickup(product, controller, inputMode, direct, secondGrip);
     if (this.room.role === 'observer') { this.message('El observador no puede manipular cargas.'); return false; }
     // Native hand contact/two-hand policy decides readiness first. Its direct
     // callback then acquires one lease, rather than recursively acquiring two.
     if(this.runtime.ctx.vrMode&&!direct)return this.rawPickup(product,controller,inputMode,false);
     if (!product || !controller || product.heldBy || this.runtime.held.has(controller)) return false;
     const key = productIdentity(product);
-    if (this.local.has(key) || this.pending.has(key)) return false;
+    if (this.local.has(key) || this.pending.has(key) || this.releasing.get(key)?.request) return false;
+    const hands = secondGrip ? [controller, secondGrip.controller] : [controller];
+    for (const pending of this.pending.values()) {
+      if (hands.includes(pending.controller) || pending.secondGrip && hands.includes(pending.secondGrip.controller)) return false;
+    }
     const generation = this.room.id, connection = this.experience.connection;
-    const request = {product, controller, inputMode, direct, cancelled: false};
+    const request = {product, controller, inputMode, direct, secondGrip, cancelled: false, sent: false};
     this.pending.set(key, request);
     const presence = this.experience.pose && this.experience.pose();
     const updatePresence = presence && this.experience.client.roomPose ? this.experience.client.roomPose(this.room.id, presence) : Promise.resolve();
     Promise.resolve(updatePresence).then(() => {
       if (!this.room || this.room.id !== generation || request.cancelled || this.pending.get(key) !== request) return null;
+      request.sent = true;
       return connection.action({type: 'grab', objectId: key});
-    }).then(result => {
+    }).then(async result => {
       if (!result) return;
       if (!this.room || this.room.id !== generation || request.cancelled) {
-        connection.action({type: 'release', objectId: key}).catch(() => {});
+        await connection.action({type: 'release', objectId: key}).catch(() => {});
+        if (this.releasing.get(key)?.request === request) this.releasing.delete(key);
         return;
       }
       const pending = this.pending.get(key);
       if (pending !== request) return;
       this.pending.delete(key);
-      if (!this.local.has(key) && !this.beginLocal(key, pending.product, pending.controller, pending.inputMode, pending.direct, result.sequence)) {
+      if (!this.local.has(key) && !this.beginLocal(key, pending, result.sequence)) {
         connection.action({type: 'release', objectId: key}).catch(() => {});
       }
     }).catch(error => {
       if (this.pending.get(key) === request) this.pending.delete(key);
+      if (this.releasing.get(key)?.request === request) this.releasing.delete(key);
       if (!request.cancelled && this.room && this.room.id === generation) this.message('No se pudo agarrar: ' + error.message);
     });
     return true;
   }
 
-  beginLocal(key, product, controller, inputMode = 'select', direct = false, lease = 0) {
-    const grip = inputMode === 'squeeze' && this.runtime.productGripInputs && this.runtime.productGripInputs.get(controller);
-    if (!this.runtime.running || inputMode === 'squeeze' && (!grip || !grip.down) ||
-      !this.runtime.products.has(product.object) || !this.rawPickup(product, controller, inputMode, direct)) return false;
-    this.releasing.delete(key);this.local.set(key, {product, controller, lease, at: performance.now(), lastSent: 0, lastVisual:-Infinity, sending: false});
+  beginLocal(key, request, lease) {
+    const {product, controller, inputMode, direct, secondGrip} = request;
+    const released = (hand, input) => input === 'squeeze' && !this.runtime.productGripInputs?.get(hand)?.down;
+    if (!this.runtime.running || request.cancelled || released(controller, inputMode) ||
+      secondGrip && released(secondGrip.controller, secondGrip.input)) return false;
+    const manual = this.runtime.manualProducts;
+    const proxy = manual.proxies.get(product.object);
+    if (proxy ? !manual.accessible(proxy.parent, product) : this.runtime.products.get(product.object) !== product) return false;
+    if (!this.rawPickup(product, controller, inputMode, direct, secondGrip)) return false;
+    const held = this.runtime.held.get(controller);
+    this.releasing.delete(key);this.local.set(key, {product:held, controller, lease, at: performance.now(), lastSent: 0, lastVisual:-Infinity, sending: false});
     return true;
   }
 
@@ -94,23 +115,28 @@ export default class SharedGrabs {
     // A network lease can arrive after the physical hand has already let go.
     // Cancel the request now; its eventual acknowledgement releases the lease.
     this.pending.forEach((request, key) => {
-      if ((!controller || request.controller === controller) && (!inputMode || request.inputMode === inputMode)) {
+      const matches = (hand, input) => (!controller || controller === hand) && (!inputMode || inputMode === input);
+      if (matches(request.controller, request.inputMode) || request.secondGrip && matches(request.secondGrip.controller, request.secondGrip.input)) {
         request.cancelled = true;
         this.pending.delete(key);
+        if (request.sent) this.releasing.set(key, {request, at:performance.now()});
       }
     });
     return this.rawReleaseHeld(controller, inputMode);
   }
 
-  release(product, force = false) {
-    if (!this.room) return this.rawRelease(product, force);
+  release(product, force = false, container = null) {
+    if (!this.room) return this.rawRelease(product, force, container);
     const key = productIdentity(product), entry = this.local.get(key);
     if (!entry) return false; // Remote hands are released by authority events.
     const pose = worldPose(product.object);
-    if (!this.rawRelease(product, force)) return false;
+    if (!this.rawRelease(product, force, container)) return false;
     this.local.delete(key);const release={at:performance.now(),lease:entry.lease,sequence:null};this.releasing.set(key,release);
     const generation = this.room.id;
-    this.experience.connection.action({type: 'release', objectId: key, pose}).then(result=>{if(this.room&&this.room.id===generation&&this.releasing.get(key)===release)release.sequence=result.sequence;})
+    const payload = {type: 'release', objectId: key, pose};
+    const packedInto = product.packedInto;
+    if (packedInto?.packing.items.has(product)) payload.containerId = productIdentity(packedInto);
+    this.experience.connection.action(payload).then(result=>{if(this.room&&this.room.id===generation&&this.releasing.get(key)===release)release.sequence=result.sequence;})
       .catch(error => {release.failed=true;this.message('La liberación se recuperará con el estado del anfitrión: ' + error.message);});
     return true;
   }
@@ -137,6 +163,54 @@ export default class SharedGrabs {
     const entry = this.remote.get(key);
     if (entry && entry.controller.parent) entry.controller.parent.remove(entry.controller);
     this.remote.delete(key);
+  }
+
+  clearContainerRim(entry, destination) {
+    const carton = entry.pickedFrom, person = this.participant(entry.userId);
+    if (!carton?.packing || !person?.pose || !Array.isArray(destination.position) ||
+      destination.position.length !== 3 || !destination.position.every(Number.isFinite)) return;
+    const goal = new THREE.Vector3().fromArray(destination.position);
+    if (goal.distanceTo(new THREE.Vector3().fromArray(person.pose.position)) > MAX_HOLD_REACH) return;
+    carton.object.updateWorldMatrix(true,false);
+    const opening = carton.packing.inner.clone().applyMatrix4(carton.object.matrixWorld);
+    const product = entry.product, position = product.object.getWorldPosition(new THREE.Vector3());
+    const bounds = product.bounds.clone().applyMatrix4(product.object.matrixWorld);
+    const center = bounds.getCenter(new THREE.Vector3());
+    if (center.x < opening.min.x || center.x > opening.max.x || center.z < opening.min.z || center.z > opening.max.z) return;
+    const finalCenter = center.clone().add(goal).sub(position);
+    if (finalCenter.x >= opening.min.x && finalCenter.x <= opening.max.x && finalCenter.z >= opening.min.z && finalCenter.z <= opening.max.z) return;
+    const rise = opening.max.y + .025 - bounds.min.y;
+    if (rise <= 0) return;
+    // A quick withdrawal can fit entirely between two network updates. Carry
+    // above the rim before moving sideways, using the usual swept controller.
+    const rotation = product.object.getWorldQuaternion(new THREE.Quaternion()).toArray();
+    position.y += rise;
+    if (this.moveRemote(entry,{position:position.toArray(),quaternion:rotation})) {
+      const across = [goal.x,Math.max(goal.y, position.y),goal.z];
+      this.moveRemote(entry,{position:across,quaternion:destination.quaternion});
+    }
+  }
+
+  releaseRemote(entry, payload) {
+    const target = payload.containerId && this.find(payload.containerId);
+    const person = this.participant(entry.userId);
+    let aligned = false;
+    if (target?.packing && person?.pose && payload.pose?.position?.length === 3 && payload.pose.position.every(Number.isFinite)) {
+      const finalPosition = new THREE.Vector3().fromArray(payload.pose.position);
+      const eye = new THREE.Vector3().fromArray(person.pose.position);
+      target.object.updateWorldMatrix(true, false);
+      const opening = target.packing.inner.clone().applyMatrix4(target.object.matrixWorld);
+      if (eye.distanceTo(finalPosition) <= MAX_HOLD_REACH && opening.distanceToPoint(finalPosition) < .45) {
+        // The desktop operator can lift and align in one frame between two network poses.
+        // Replay that same collision-checked approach on the authority.
+        aligned = this.runtime.manualProducts.moveToContainerOpening(entry.product, target, entry.controller).ok;
+      }
+    }
+    if (!aligned && payload.pose) {
+      if (!target) this.clearContainerRim(entry, payload.pose);
+      this.moveRemote(entry, payload.pose);
+    }
+    this.rawRelease(entry.product, true, aligned ? target : null);
   }
 
   moveRemote(entry, pose) {
@@ -200,7 +274,7 @@ export default class SharedGrabs {
       if (payload.reason && (payload.ownerId === this.userId || event.userId === this.userId)) this.message(payload.reason);
       if (this.room.role === 'host') {
         const remote = this.remote.get(key);
-        if (remote) { if (payload.pose) this.moveRemote(remote, payload.pose); this.rawRelease(remote.product, true); this.removeRemote(key); }
+        if (remote) { this.releaseRemote(remote, payload); this.removeRemote(key); }
         const product=this.find(key);if(product)product.replicationReleaseSequence=event.sequence;
       }
       return true;
@@ -209,21 +283,22 @@ export default class SharedGrabs {
     if (payload.type === 'grab') {
       if (event.userId === this.userId) {
         const pending = this.pending.get(key);
-        if (pending && !this.local.has(key)) { this.pending.delete(key); if (!this.beginLocal(key, pending.product, pending.controller, pending.inputMode, pending.direct, event.sequence)) this.cancelRemote(key, 'Esta carga ya no está disponible.'); }
+        if (pending && !pending.cancelled && !this.local.has(key)) { this.pending.delete(key); if (!this.beginLocal(key, pending, event.sequence)) this.cancelRemote(key, 'Esta carga ya no está disponible.'); }
         return true;
       }
       if (this.remote.has(key)) return true;
-      const person = this.participant(event.userId), controller = new THREE.Group();let product=this.find(key);
+      const person = this.participant(event.userId), controller = new THREE.Group(), product = this.find(key);
       controller.name = 'Mando remoto'; controller.userData.editorRuntimeHelper = true;controller.userData.sharedRemoteGrab=true;
       if (person && person.pose) { controller.position.fromArray(person.pose.position); controller.quaternion.fromArray(person.pose.quaternion); }
       if(product){product.object.updateWorldMatrix(true,false);controller.position.copy(product.object.getWorldPosition(new THREE.Vector3())).sub(new THREE.Vector3(0,-.025,-.35).applyQuaternion(controller.quaternion));}
       this.runtime.ctx.scene.add(controller);
-      const allowed=this.validGrab(product,person,controller),proxy=allowed&&this.runtime.manualProducts.proxies.get(product.object);if(proxy)product=this.runtime.manualProducts.detach(proxy.parent,proxy.member);
-      if (!allowed || !product || !this.rawPickup(product, controller)) {
+      const proxy = product && this.runtime.manualProducts.proxies.get(product.object);
+      const pickedFrom = product?.packedInto;
+      if (!this.validGrab(product, person, controller) || proxy && !this.runtime.manualProducts.accessible(proxy.parent, product) || !this.rawPickup(product, controller)) {
         controller.parent.remove(controller); this.cancelRemote(key, 'La carga está ocupada, fuera de alcance o detrás de un obstáculo.'); return true;
       }
       this.runtime.productFeedback.remove(product.object);
-      this.remote.set(key, {product, controller, userId: event.userId, lease:event.sequence, at: performance.now()});
+      this.remote.set(key, {product:this.runtime.held.get(controller), pickedFrom, controller, userId: event.userId, lease:event.sequence, at: performance.now()});
     } else {
       const entry = this.remote.get(key);
       if (entry && entry.userId === event.userId && !(entry.fastAt!==undefined&&performance.now()-entry.fastAt<200) && !this.moveRemote(entry, payload.pose)) this.cancelRemote(key, 'La carga debe permanecer cerca del usuario y en una posición válida.');

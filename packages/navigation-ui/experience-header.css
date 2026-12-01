@@ -155,6 +155,12 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-wms-product-card div{display:grid;min-width:0;gap:3px}
 .st-wms-product-card strong{color:#f1f8f5;line-height:1.2}
 .st-wms-product-card span{font-size:.9em;color:#c5e0db}
+.st-warehouse-tablet [data-wms-take],.st-wms-hand-controls button{background:#79dcc0;color:#10312f;border:1px solid #a1e8d2;border-radius:6px;font-weight:700}
+.st-wms-product-card [data-wms-take]{justify-self:start;margin-top:4px}
+.st-wms-hand-controls:not([hidden]){position:fixed;z-index:150;left:max(12px,env(safe-area-inset-left));bottom:max(76px,env(safe-area-inset-bottom));display:flex;align-items:center;flex-wrap:wrap;gap:8px;box-sizing:border-box;width:max-content;max-width:min(25rem,calc(100vw - 96px));padding:8px 12px;border:1px solid #53747a;border-radius:10px;background:#19333cf2;color:#edf7f5;font:500 14px/1.4 var(--st-ui-font,system-ui,sans-serif);pointer-events:none}
+.st-wms-hand-controls button{padding:5px 10px;min-height:32px;font-family:inherit;cursor:pointer;pointer-events:auto}
+.st-wms-hand-controls[hidden],.st-wms-hand-controls button[hidden]{display:none}
+.st-wms-hand-controls button:focus-visible{outline:2px solid white;outline-offset:2px}
 .st-warehouse-tablet .st-wms-status{margin:0;padding:6px 12px;color:#b8ded2;font-size:.88em;border-top:1px solid #344f57}
 .st-warehouse-tablet .st-wms-actions{background:#1b343d;display:grid;grid-template-columns:1fr 1.4fr 1fr}
 .st-warehouse-tablet [data-wms-scan]{background:#79dcc0;color:#0f302d;border-color:#93e6ce;font-weight:700}
