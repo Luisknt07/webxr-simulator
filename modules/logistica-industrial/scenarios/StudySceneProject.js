@@ -19,9 +19,9 @@ export function disposeStudyGeometry(root) {
   textures.forEach(value => value.dispose()); materials.forEach(value => value.dispose()); geometries.forEach(value => value.dispose());
 }
 
-export function studyWorkspace() {
+export function studyWorkspace(options={}) {
   const scene = new THREE.Scene(), roots = {};
-  const document = new SceneDocument({scene, editorRoots: roots});
+  const document = new SceneDocument({scene, editorRoots: roots},options);
   schema.studio.ROOM_IDS.forEach(id => { const root = new THREE.Group(); roots[id] = root; scene.add(root); document.registerRoom(id, root); });
   return {scene, document, roots};
 }

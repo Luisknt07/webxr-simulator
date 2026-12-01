@@ -29,8 +29,8 @@ export default class ScenarioLibraryPage {
    const owner=this.identity();if(!owner){this.revoke('Inicia sesión para consultar tus prácticas.');return false;}
    const result=await this.client.request('GET','/practices/progress');this.assert(owner,generation);this.progress=progressSchema.normalize(result.progress,owner);
    const module=await this.loadBrowser();this.assert(owner,generation);const Browser=module.default||module;
-   this.browser=new Browser(this.host,{mode:'campaign',presentation:'page',navigation:'external',identity:()=>this.client.user,progress:this.progress,isAvailable:()=>this.current(owner,generation),availability:(id,mode,settings)=>recipes.availability(id,mode,settings),onStart:(id,settings)=>this.start(id,settings,owner,generation),onDocumentation:target=>this.openDocumentation(target,owner,generation)});
-   const loaded=await this.browser.ready;this.assert(owner,generation);if(loaded===false)throw Error('No se pudo cargar el índice de prácticas. Recarga la biblioteca.');this.account.textContent=this.client.user.displayName||this.client.user.username||'Mi cuenta';this.editor.hidden=!(this.client.user.permissions&&this.client.user.permissions.editor);this.logout.hidden=false;this.message('');this.document.documentElement.setAttribute('data-library-state','ready');return true;
+   this.browser=new Browser(this.host,{mode:'campaign',presentation:'page',navigation:'external',identity:()=>this.client.user,progress:this.progress,isAvailable:()=>this.current(owner,generation),availability:(id,mode,settings)=>recipes.availability(id,mode,settings),onJoinRoom:input=>{this.assert(owner,generation);this.window.location.assign('/play?room='+routes.roomCode(input));},onStart:(id,settings,entry)=>this.start(id,settings,owner,generation,entry),onDocumentation:target=>this.openDocumentation(target,owner,generation)});
+   const loaded=await this.browser.ready;this.assert(owner,generation);if(loaded===false)throw Error('No se pudo cargar el índice de prácticas. Recarga la biblioteca.');this.account.textContent=this.client.user.displayName||this.client.user.username||'Mi cuenta';this.editor.hidden=!(this.client.user.permissions&&this.client.user.permissions.editor);this.logout.hidden=false;this.message('');this.document.documentElement.setAttribute('data-library-state','ready');const selected=new URLSearchParams(this.window.location.search).get('configure');if(selected)await this.browser.openRecord(selected);return true;
   }catch(error){if(!this.disposed&&generation===this.generation){this.clear();this.message(error.message||'No se pudo cargar la biblioteca.',true);this.document.documentElement.setAttribute('data-library-state','error');}return false;}
  }
  async verifySession(){
@@ -38,13 +38,13 @@ export default class ScenarioLibraryPage {
   await this.client.me();if(this.disposed||generation!==this.generation)return false;
   if(owner!==this.identity()){this.revoke('La sesión cambió. Recarga la biblioteca de esta cuenta.');return false;}return true;
  }
- async start(id,settings,owner,generation){
+ async start(id,settings,owner,generation,entry={}){
   this.assert(owner,generation);if(!await this.verifySession())throw Error('La sesión cambió. Inicia sesión para continuar.');this.assert(owner,generation);
   const canonical=recipes.normalizedOptions(Object.assign({executionMode:'campaign'},settings)),permission=progressSchema.access(this.progress,id,{author:canonical.executionMode==='isolated'});if(!permission.allowed)throw Error(permission.reason);
   const available=recipes.availability(id,canonical.mode,canonical);if(!available.ready&&!available.canConfigure)throw Error(available.reasons.join(' '));
   // No attempt is created here. The execution host rechecks account, progression
   // and configuration before requesting an attempt and constructing the world.
-  const url=routes.practiceURL(this.window.location.origin,id,sessionSchema.normalizeAttemptSettings(canonical),{userId:owner,window:this.window});this.assert(owner,generation);this.window.location.assign(url);return true;
+  const url=routes.practiceURL(this.window.location.origin,id,sessionSchema.normalizeAttemptSettings(canonical),{userId:owner,window:this.window});this.assert(owner,generation);const target=new URL(url);if(!target.searchParams.has('settingsRef'))throw Error('El navegador necesita almacenamiento local para abrir la configuración de esta práctica.');if(entry.createRoom)target.searchParams.set('group','create');this.window.location.assign(target.href);return true;
  }
  async openDocumentation(target,owner,generation){
   this.assert(owner,generation);const [module,data]=await this.loadDocumentation();this.assert(owner,generation);if(this.dialog){this.dialog.close();this.dialog.remove();if(this.documentation)this.documentation.dispose();}

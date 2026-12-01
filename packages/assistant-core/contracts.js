@@ -9,6 +9,8 @@ export const TOOL_DEFINITIONS=Object.freeze([
  {name:'get_context',description:'Lee el estado actual, permisos, nivel, selección y guía de la tarea. No cambia nada.',inputSchema:obj(),effect:'read',origin:'local'},
  {name:'list_scenes',description:'Lista los niveles disponibles del proyecto actual, con sus identificadores.',inputSchema:obj(),effect:'read',origin:'local'},
  {name:'open_scene',description:'Abre un nivel existente del mismo proyecto por su identificador exacto. No crea ni elimina proyectos.',inputSchema:obj({sceneId:string(180)},['sceneId']),effect:'navigate',origin:'local'},
+ {name:'search_library',description:'Busca recursos nativos de los módulos activos de la biblioteca del editor.',inputSchema:obj({query:string(160)},['query']),effect:'read',origin:'local'},
+ {name:'insert_library_resource',description:'Añade al nivel actual un recurso nativo identificado en la biblioteca. Requiere una petición explícita de inserción.',inputSchema:obj({resourceId:string(240)},['resourceId']),effect:'edit',origin:'local'},
  {name:'list_components',description:'Busca equipos u objetos del nivel actual por nombre y devuelve sus identificadores.',inputSchema:obj({query:string(160),limit:{type:'integer',minimum:1,maximum:80}}),effect:'read',origin:'local'},
  {name:'select_component',description:'Selecciona un objeto existente del nivel actual para inspeccionarlo.',inputSchema:obj({componentId:string(240)},['componentId']),effect:'present',origin:'local'},
  {name:'inspect_component',description:'Lee las propiedades y parámetros de un objeto actual o de la selección.',inputSchema:obj({componentId:string(240)}),effect:'read',origin:'local'},
@@ -46,5 +48,6 @@ export function commandAuthority(query){
  const explicitScene=/^(?:abre|abrir|entra|entrar|ve a|ir a|cambia|cambiar|muestra|mostrar)\s+(?:(?:a|al|a la|el|la|un|una)\s+)*(?:escena|nivel|mapa)\b/.test(command);
  const mode=/^(?:abre|abrir|muestra|mostrar|cambia|cambiar)\s+(?:(?:a|al|a la|el|la|modo|de)\s+)*(?:editor|visor|edicion|exploracion)\b/.test(command);
  const bare=command.match(/^(?:abre|abrir|entra|entrar|ve a|ir a)\s+(.+)$/),knownPanel=/^(?:(?:el|la|los|las|un|una)\s+)*(?:contenido|panel|inspector|modulos|jerarquia|simulacion|voz|resumen|fuentes|video|grafico|tabla|analisis|navegador)\b/;
- return {edit,navigate:explicitScene||mode||!!(bare&&!knownPanel.test(bare[1]))};
+ const insert=/^(?:agrega|anade|inserta|coloca)\s+.+\s+(?:de|desde)\s+la\s+biblioteca\b/.test(command);
+ return {...(insert?{insert:true}:{}),edit:edit||insert,navigate:explicitScene||mode||!!(bare&&!knownPanel.test(bare[1]))};
 }

@@ -161,16 +161,25 @@ export default class ProjectAccessView {
     this.galleryGeneration = (this.galleryGeneration || 0) + 1;
     if (this.sceneLibrary) this.sceneLibrary.dispose(); this.sceneLibrary = null;
   }
+  async catalogEntries(user) {
+    const publicCatalog = await this.publicCatalog();
+    const entries = (publicCatalog.scenes || []).map(scene => ({scene, included: false}));
+    if (user && !publicCatalog.previewAllExamples) {
+      const result = await this.editor.projectClient.request('GET', '/library/scenes');
+      const ids = new Set(entries.map(entry => entry.scene.id));
+      for (const scene of result.scenes || []) if (!ids.has(scene.id)) {
+        entries.push({scene, included: true}); ids.add(scene.id);
+      }
+    }
+    return {entries, publicCatalog};
+  }
+  catalogProject(entry) {
+    return entry.included ? this.editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(entry.scene.id)) : this.publicProject(entry.scene.id);
+  }
   async gallery(host, studio) {
     this.disposeGallery(); const generation = this.galleryGeneration, scope = this.identityGeneration;
-    const publicCatalog = await this.publicCatalog();
+    const {entries, publicCatalog} = await this.catalogEntries(studio.client.user);
     if (!host.isConnected || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;
-    const entries = (publicCatalog.scenes || []).map(scene => ({scene, included: false}));
-    if (studio.client.user && !publicCatalog.previewAllExamples) {
-      const result = await this.editor.projectClient.request('GET', '/library/scenes');
-      if (!host.isConnected || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;
-      (result.scenes || []).forEach(scene => { if (!entries.some(value => value.scene.id === scene.id)) entries.push({scene, included: true}); });
-    }
     this.sceneLibrary = new PublicSceneLibrary(host, studio, entries, {
       currentId: this.editor.currentProject && (this.editor.currentProject.publicSceneId || this.editor.currentProject.librarySceneId),
       requiresLogin: !studio.client.user && !this.staticPublic && !publicCatalog.previewAllExamples,
@@ -178,7 +187,7 @@ export default class ProjectAccessView {
         if (library.disposed || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;
         const scene = entry.scene, current = this.editor.currentProject;
         if (current && (current.publicSceneId === scene.id || current.librarySceneId === scene.id)) { studio.close(); return; }
-        const result = entry.included ? await this.editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(scene.id)) : await this.publicProject(scene.id);
+        const result = await this.catalogProject(entry);
         if (library.disposed || !host.isConnected || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;
         if (this.editor.active) await this.editor.leave();
         if (library.disposed || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;

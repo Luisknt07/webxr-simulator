@@ -28,6 +28,15 @@ test('the HTTP route requires a concrete selection, not a filter or empty/unsafe
 test('loading the full page consults identity/progress and creates only the catalogue, never an attempt',async()=>{
  const f=fixture();assert.equal(await f.page.ready,true);assert.deepEqual(f.requests.map(row=>row.path),['/me','/practices/progress']);assert.equal(f.instances.length,1);const browser=f.instances[0];assert.equal(browser.config.presentation,'page');assert.equal(browser.config.navigation,'external');assert.equal(browser.config.isAvailable(),true);assert.equal(f.elements.get('scenario-library-account').textContent,'Alicia');assert.equal(f.elements.get('editor').hidden,false);assert.equal(f.navigations.length,0);f.page.dispose();assert(browser.disposed);
 });
+test('setup can create a group or join an invitation without putting the operating book in the link',async()=>{
+ const f=fixture();await f.page.ready;const options=f.instances[0].config;
+ await options.onStart('CEDI-01',{executionMode:'isolated'},{createRoom:true});
+ const selected=new URL(f.navigations[0]);assert.equal(selected.searchParams.get('group'),'create');assert(!selected.searchParams.has('cediData'));
+ options.onJoinRoom('https://private.invalid/play?room=abcdef123456');
+ const invitation=new URL(f.navigations[1],f.window.location.origin);assert.equal(routes.playEntry(invitation.searchParams),'index.html');assert.equal(invitation.search,'?room=ABCDEF123456');
+ assert.throws(()=>options.onJoinRoom('código incompleto'));f.page.dispose();
+});
+
 test('explicit start preserves the full normalized configuration and leaves attempt creation to the execution host',async()=>{
  const f=fixture();await f.page.ready;const callback=f.instances[0].config.onStart;
  await assert.rejects(()=>callback('CEDI-02',{mode:'manual',caseId:'A',difficulty:1}),/CEDI-01/);assert.equal(f.navigations.length,0);
@@ -55,6 +64,24 @@ test('an explicit scene opens directly, and the real desktop menu opens the inde
  const opened=[],f={client:{},editor:{initialIdentity:Promise.resolve({user:{id:'alice'}}),document:{studio:{}},ready:Promise.resolve(),editorEnabled:false},ctx:{room:0},identity(){},tools:{refreshLabels(){}},education:{async restoreProgress(){}},applySpawn(){},open:page=>opened.push(page)};
  Object.setPrototypeOf(f,Experience.prototype);await f.initialize();assert.deepEqual(opened,[],'Scene selection must not immediately cover itself with a second catalogue.');
  let navigated=0;f.practiceCampaign={openCatalogue:()=>++navigated};Experience.prototype.open.call(f,'scenes');assert.equal(navigated,1);assert.deepEqual(opened,[]);
+});
+
+test('the included scene gallery opens during avatar confirmation and again after onboarding',async()=>{
+ class DrawerElement extends Element{
+  constructor(){super();this.dataset={};}
+  focus(){}
+ }
+ const document={createElement:()=>new DrawerElement()};
+ const source=fs.readFileSync(path.join(root,'apps/workspace/studio/StudioExperience.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class StudioExperience','class StudioExperience');
+ const Experience=new Function('document',source+'\nreturn StudioExperience;')(document);
+ const f=Object.assign(Object.create(Experience.prototype),{
+  ctx:{},drawer:new DrawerElement(),shade:new DrawerElement(),menuButton:new DrawerElement(),client:{user:{id:'alice'}},
+  editor:{hooks:{unlock(){},clearKeyboard(){}},accessView:{enabled:true,gallery(parent){const card=document.createElement('button');card.textContent='Sala principal';parent.appendChild(card);}}},
+  needsAvatarSetup:()=>false,identity(){},message(error){throw Error(error);}
+ });
+ f.avatarNext=()=>f.open('examples');
+ await f.guard(()=>f.avatarSaved());assert.equal(f.content.textContent,'Sala principal');assert.equal(f.busy,false);
+ f.open('examples');assert.equal(f.content.textContent,'Sala principal');assert.equal(f.drawer.getAttribute('aria-label'),'Biblioteca de escenarios');
 });
 
 test('a fresh authenticated execution document restores the local settings reference before starting its practice',async()=>{

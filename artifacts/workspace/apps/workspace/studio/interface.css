@@ -23,9 +23,9 @@
 .studio-drawer label,.studio-drawer dt,.studio-drawer h4{color:#334b63}.studio-drawer .studio-error{color:#a62d3d}.studio-drawer .studio-muted{color:#52667a}
 .studio-drawer .studio-primary{background:#008577;color:#fff;border-color:#008577}.studio-drawer .studio-action{color:#20334d;font-size:14px!important;min-height:44px;display:flex;align-items:center;gap:10px}
 /* Pair the light drawer's action colors instead of inheriting a pale hover. */
-body:not([data-practice-game=true]) .studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:is(.studio-primary,.primary,[aria-selected=true]):is(:hover,:focus-visible):not(:disabled){background:#006c61;color:#fff;border-color:#006c61}
-body:not([data-practice-game=true]) .studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:is(.studio-primary,.primary,[aria-selected=true]):active:not(:disabled){background:#00584f;color:#fff;border-color:#00584f}
-body:not([data-practice-game=true]) .studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:disabled{background:#e4eaf0;color:#526273;border-color:#c5d0dc;opacity:1;cursor:not-allowed}
+.studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:is(.studio-primary,.primary,[aria-selected=true]):is(:hover,:focus-visible):not(:disabled){background:#006c61;color:#fff;border-color:#006c61}
+.studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:is(.studio-primary,.primary,[aria-selected=true]):active:not(:disabled){background:#00584f;color:#fff;border-color:#00584f}
+.studio-drawer:not(.st-app-menu):not(.st-spatial-surface) button:disabled{background:#e4eaf0;color:#526273;border-color:#c5d0dc;opacity:1;cursor:not-allowed}
 @media(max-width:1050px){
  body:has(.st-practice-panel[data-presentation=workspace]) .equipment-study-trigger{bottom:76px}
  body:has(.st-practice-panel[data-presentation=workspace]:not([data-practice-pane=scene])) .equipment-study-trigger{display:none!important}
@@ -50,15 +50,15 @@ body[data-practice-game=true] .equipment-study-trigger:hover{background:#135c64;
 
 /* The native forklift instruments share their operational state. Driving can
    show both instruments; each remains independently available from its icon. */
-body[data-practice-game=true]{--practice-console-width:clamp(400px,32vw,560px)}
+body[data-practice-game=true]{--practice-console-width:clamp(295px,26vw,365px)}
 body[data-practice-game=true] #vehicle-operation-panels .vehicle-guidance-panel,
 body[data-practice-game=true] #vehicle-operation-panels .vehicle-operator-column .vehicle-driving-hud[data-layout][data-controls],
 body[data-practice-game=true] #vehicle-operation-panels .vehicle-navigation-display{display:none!important}
 body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-instrument=controls],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-operator-column .vehicle-driving-hud[data-layout][data-controls]:not([hidden]){
  display:block!important;position:fixed!important;inset:auto!important;top:84px!important;left:max(16px,env(safe-area-inset-left))!important;bottom:auto!important;
  width:var(--practice-console-width)!important;height:auto!important;max-height:calc(100dvh - 208px)!important;min-height:0!important;
- margin:0!important;padding:0 4px 4px!important;overflow:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;
- border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;z-index:79!important;
+ margin:0!important;padding:8px!important;overflow:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;
+ z-index:79!important;
  scrollbar-width:thin;scrollbar-color:#68b7b5 transparent;
 }
 body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-practice-instrument=layout],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-navigation-display:not([hidden]){
@@ -73,60 +73,18 @@ body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-pract
 body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-practice-instrument=layout],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-navigation-display[data-display] .vehicle-docking-body .vehicle-docking-plan canvas{
  width:100%!important;height:auto!important;max-height:calc(100dvh - 330px)!important;object-fit:contain;
 }
-/* Only the controls have surfaces. The console and family groups let the
-   installation remain visible between commands, including with all groups open. */
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-driving-header{
- display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:3px 8px!important;min-height:0!important;
- margin:0 0 6px!important;padding:0!important;background:none!important;border:0!important;color:#f0fffc;text-shadow:0 1px 4px #001820,0 0 8px #001820;
-}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-driving-name{font-size:14px!important;line-height:1.4!important;color:#f0fffc;white-space:normal!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-driving-summary{display:flex!important;flex-wrap:wrap!important;gap:4px 8px!important;white-space:normal!important;overflow:visible!important;font-size:12px!important;line-height:1.4!important;color:#d5eeec}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-status{font-size:11px!important;line-height:1.4!important;background:#153f42df;color:#c0f6db;padding:3px 7px;border-radius:6px;text-shadow:none}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] :is(.vehicle-hud-expand,.vehicle-hud-minimize,.vehicle-control-tabs,.vehicle-driving-hint){display:none!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-hud-actions{gap:5px!important;grid-row:1 / 3;align-self:start}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-hud-actions button{min-height:44px!important;min-width:44px!important;font-size:12px!important;padding:5px 8px!important;border-radius:8px}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-next-step{display:block!important;max-height:35px!important;margin:0 0 7px!important;padding:0!important;background:none!important;border:0!important;color:#e7fffa;overflow:auto;text-shadow:0 1px 4px #001820,0 0 8px #001820}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-next-step-title{font-size:12px!important;line-height:1.5!important;color:#bdfff0}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-next-step-text{display:none!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-groups{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px 10px!important;padding:0!important;background:none!important;border:0!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group:not([hidden]){display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;align-content:start;gap:5px!important;padding:0!important;margin:0!important;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group-title{display:block!important;grid-column:1/-1;font-size:11px!important;line-height:1.4!important;letter-spacing:.035em;margin:0 0 1px!important;color:#c9fff1;text-shadow:0 1px 4px #001820,0 0 7px #001820}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button{
- display:grid!important;grid-template-columns:17px minmax(0,1fr)!important;grid-template-rows:15px auto!important;align-items:center!important;align-content:center;
- column-gap:4px!important;row-gap:3px!important;min-width:0!important;min-height:48px!important;padding:6px 7px!important;
- border:1px solid #5f9999!important;border-radius:8px!important;background:#0d3542eb!important;color:#f0fffc!important;
- box-shadow:0 2px 7px #00191d22;font-size:14px!important;line-height:1.2!important;text-align:left;touch-action:manipulation;
-}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-icon{grid-column:1!important;grid-row:1!important;justify-self:start;font-size:16px!important;line-height:1!important;color:#a4eadf}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-label{grid-column:1/-1!important;grid-row:2!important;display:block;font-size:14px!important;line-height:1.18!important;font-weight:650;white-space:normal!important;overflow-wrap:anywhere!important;overflow:visible!important;text-overflow:clip!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-key{grid-column:2!important;grid-row:1!important;justify-self:end!important;align-self:center;font-size:10px!important;line-height:1.2!important;color:#c6e2e3;background:none!important;border:0!important;padding:0!important;white-space:nowrap}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button:hover:not(:disabled){background:#205f69f5!important;border-color:#b1f2df!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button[aria-pressed=true]{background:#1c6559f2!important;border-color:#94ecd0!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button[data-recommended=true]{border-color:#f3d77f!important;box-shadow:inset 3px 0 #f3d77f,0 1px 6px #00191d33}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button[data-vehicle-command=emergency]{background:#733b45ef!important;border-color:#e29298!important}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button:disabled{opacity:.48}
-body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button[hidden]{display:none!important}
 body[data-practice-game=true][data-practice-reading=true] #vehicle-operation-panels{visibility:hidden!important;pointer-events:none!important}
 body[data-practice-game=true][data-practice-reading=true] .equipment-study-trigger{display:none!important}
-/* Desktop commands keep a readable minimum width. Long commands occupy two
-   slots instead of breaking a word, without adding another control row. */
 @media(min-width:1001px) and (min-height:601px){
- body[data-practice-game=true]{--practice-console-width:clamp(560px,32vw,640px)}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls]{max-width:none!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-driving-header{gap:2px 8px!important;margin-bottom:5px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-driving-name{grid-column:1!important;grid-row:1!important;font-size:14px!important;line-height:1.25!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-driving-summary{grid-column:1!important;grid-row:2!important;margin:0!important;gap:3px 7px!important;font-size:11px!important;line-height:1.3!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-status{font-size:10px!important;padding:2px 5px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-hud-actions{grid-column:2!important;grid-row:1 / 3!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-next-step{max-height:20px!important;margin-bottom:5px!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important}
+ body[data-practice-game=true]{--practice-console-width:clamp(320px,24vw,365px)}
+ body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-instrument=controls],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-operator-column{
+  display:flex!important;flex-direction:column;gap:6px;position:fixed!important;inset:84px auto auto max(16px,env(safe-area-inset-left))!important;
+  width:var(--practice-console-width)!important;max-height:calc(100dvh - 208px)!important;overflow:auto;overscroll-behavior:contain;pointer-events:auto;
+ }
+ body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-instrument=controls],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-operator-column :is(.vehicle-guidance-panel,.vehicle-driving-hud[data-layout][data-controls]):not([hidden]){
+  display:block!important;position:relative!important;inset:auto!important;transform:none!important;width:100%!important;max-height:none!important;flex:none;
+ }
  body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-preparation-action:not([hidden]){box-sizing:border-box;display:block;width:100%;min-height:44px!important;max-height:44px!important;margin:0 0 6px!important;padding:5px 10px!important;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:650 13px/1.25 "Segoe UI",Arial,sans-serif!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-groups{gap:8px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group:not([hidden]){gap:4px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group-title{font-size:11px!important;line-height:1.2!important;margin:0!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button{min-height:44px!important;grid-template-rows:12px auto!important;row-gap:2px!important;column-gap:3px!important;padding:4px 6px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button:is([data-vehicle-action=driveReverse],[data-vehicle-action=emergency]){grid-column:span 2!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-label{font-size:14px!important;line-height:1.18!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-key{font-size:9px!important}
 }
 @media(max-width:700px){
  body[data-practice-game=true] .studio-drawer:not(.st-app-menu){inset:66px 8px 8px;width:calc(100vw - 16px);max-height:none;overflow:auto}
@@ -137,10 +95,6 @@ body[data-practice-game=true][data-practice-reading=true] .equipment-study-trigg
  }
  body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-practice-instrument=layout],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-navigation-display[data-expanded=true]:not([hidden]){left:8px!important;transform:none!important;width:calc(100vw - 94px)!important}
  body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-practice-instrument=layout],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-navigation-display[data-display] .vehicle-docking-body .vehicle-docking-plan canvas{max-height:calc(100dvh - 350px)!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-groups{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr))!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-label{font-size:13px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button{min-height:46px!important;padding:5px 6px!important}
  body[data-practice-game=true][data-practice-instrument=driving] #vehicle-operation-panels .vehicle-navigation-display:not([hidden]){max-height:min(29dvh,250px)!important}
  body[data-practice-game=true][data-practice-instrument=driving] #vehicle-operation-panels .vehicle-navigation-display[data-display] .vehicle-docking-body .vehicle-docking-plan canvas{max-height:min(17dvh,150px)!important}
  body[data-practice-game=true][data-practice-instrument=driving] #vehicle-operation-panels .vehicle-operator-column .vehicle-driving-hud[data-layout][data-controls]:not([hidden]){top:calc(134px + min(29dvh,250px))!important;max-height:calc(100dvh - 328px - min(29dvh,250px))!important}
@@ -167,10 +121,6 @@ body[data-practice-game=true][data-practice-reading=true] .equipment-study-trigg
  body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-instrument=controls],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-operator-column .vehicle-driving-hud[data-layout][data-controls]:not([hidden]){top:72px!important;left:8px!important;right:auto!important;width:var(--practice-console-width)!important;max-height:calc(100dvh - 180px)!important}
  body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-practice-instrument=layout],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-navigation-display:not([hidden]){top:72px!important;left:auto!important;right:142px!important;width:min(560px,calc(100vw - var(--practice-console-width) - 166px))!important;max-height:calc(100dvh - 144px)!important}
  body[data-practice-game=true]:is([data-practice-layout-visible=true],[data-practice-instrument=layout],[data-practice-instrument=driving]) #vehicle-operation-panels .vehicle-navigation-display[data-display] .vehicle-docking-body .vehicle-docking-plan canvas{max-height:calc(100dvh - 225px)!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-groups{grid-template-columns:minmax(0,1fr)!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr))!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-label{font-size:13px!important}
- body[data-practice-game=true] #vehicle-operation-panels .vehicle-driving-hud[data-controls] .vehicle-control-group button{min-height:44px!important;padding:5px 6px!important}
  body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-layout-visible=true]) .equipment-study-trigger{left:236px!important;right:auto!important;top:auto!important;bottom:calc(18px + env(safe-area-inset-bottom,0px))!important}
  body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-layout-visible=true]) .st-practice-panel[data-presentation=workspace][data-interface=game] .st-practice-active-mission{left:294px!important;right:auto!important;bottom:calc(18px + env(safe-area-inset-bottom,0px))!important;width:min(600px,calc(100% - 438px))!important;max-height:48px!important;min-height:44px!important;transform:none!important}
 }
@@ -185,14 +135,3 @@ body[data-practice-game=true][data-practice-reading=true] .equipment-study-trigg
  body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-layout-visible=true]) .equipment-study-trigger{left:258px!important}
  body[data-practice-game=true]:is([data-practice-controls-visible=true],[data-practice-layout-visible=true]) .st-practice-panel[data-presentation=workspace][data-interface=game] .st-practice-active-mission{left:316px!important;width:min(600px,calc(100% - 460px))!important}
 }
-
-/* Match the opened experience menu to the learner HUD without changing editor pages. */
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu){background:#0b2b37f7;color:#e5fcfa;border-color:#408b8e;--st-ink:#e5fcfa;--st-muted:#b9d8da;--st-border:#3d737c;--st-teal:#75e6ce}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) .studio-drawer-head{background:#0a303c;border-bottom-color:#3d737c}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) :is(h1,h2,h3,strong){color:#eafffa}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) :is(p,.studio-muted){color:#b9d8da}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) :is(button,input,select,textarea){background:#123d4a;color:#e5fcfa;border-color:#48828a}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) button:hover{background:#20565e}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) :is(button.primary,button[aria-selected=true]){background:#86e5cc;color:#092d33;border-color:#a3f2de}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) .studio-card{background:#103844;color:#d1e9e8;border-color:#3e7079}
-body[data-practice-game=true] .studio-drawer:not(.st-app-menu) a{color:#8cf1d8}

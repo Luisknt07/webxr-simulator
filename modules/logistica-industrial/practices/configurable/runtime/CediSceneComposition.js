@@ -166,8 +166,19 @@ export function createCediContextEquipment(row){
  return geometryFactory.createEquipmentGeometry(definition,config,{THREE,layout});
 }
 
+// The preview can show the entire plant. A playable level builds only the
+// surroundings needed for its stock movements and carries the full data ledger.
+const OPERATIONS={
+ 'CEDI-01':{zones:['receiving','inspection','quarantine'],from:'Muelle de recepción',to:'Control y liberación del ingreso',start:[-22,18],end:[-18,12],wall:[-1,10]},
+ 'CEDI-02':{zones:['reserveStorage','picking'],from:'Recepción de existencias',to:'Reserva y reposición de picking',start:[-20,12],end:[6,2],wall:[-1,-16]},
+ 'CEDI-03':{zones:['picking','consolidation'],from:'Orden de preparación',to:'Consolidación de pedidos',start:[2,8],end:[21,2],wall:[1,-2]},
+ 'CEDI-04':{zones:['packing','palletizing'],from:'Pedido consolidado',to:'Unidad de expedición',start:[5,10],end:[22,14],wall:[1,10]},
+ 'CEDI-05':{zones:['dispatch'],from:'Preparación de salida',to:'Muelle de expedición',start:[18,18],end:[14,20],wall:[1,17.1]}
+};
 export function buildCediContext(doc,roomId,plan,objects,api){
  if(!/^CEDI-0[1-5]$/.test(plan.id))return null;
+ const operation=api.operationOnly?OPERATIONS[plan.id]:null;
+ const includesZone=zone=>!operation||operation.zones.includes(zone);
  const banks=new Map(),entries=[],inventory=[],displayStock=[],stockCells=new Map(),rackLayouts=new Map(),geometrySet=new Set(),materialSet=new Set(),point=new THREE.Vector3(),book=operatingData.manifest(plan.cediData,plan.id);
  const finishRole=material=>material&&material.userData&&material.userData.industrialMaterialRole||'';
  function bake(key,zone,body,pose,label){
@@ -179,17 +190,24 @@ export function buildCediContext(doc,roomId,plan,objects,api){
    for(let parent=node;parent;parent=parent.parent)if(!parent.visible||parent.userData.editorGeometryReplaced)return;
    // Atlas glyphs cannot be flattened to colour-only CAD without becoming
    // opaque plates. Shared row/area codes are rendered by the floor/sign layer.
-   if(node.userData.warehouseRackLocationLabels)return;
+   if(node.userData.warehouseRackLocationLabels||node.userData.editorDecal)return;
    const g=node.geometry,a=g.attributes.position,index=g.index,total=index?index.count:a.count;
    const m=materials[0],role=finishRole(m),original=m&&m.color?m.color.clone():new THREE.Color('#7b8b8f'),hsl={};
    if(m&&m.userData&&m.userData.studioColorSpace==='linear')original.convertLinearToSRGB();original.getHSL(hsl);
    const description=role+' '+(m&&m.name||'')+' '+(node.name||'');
    const preset=/rubber|tire|seat|neum|asiento/i.test(description)||hsl.l<.13?'rubber':/wood|cardboard|carton|madera|tablas/i.test(description)?'wood':/steel|chrome|alumin|acero|metal/i.test(role)&&hsl.s<.25?'steel':hsl.s<.09?'steel':'paintedMetal';
-   // Keep the manufactured frame/beam/guard palette and SKU distinction. The
-   // former hue-only quantizer painted orange beams and blue racks alike.
-   const color=preset==='rubber'?'#27363c':preset==='steel'?(hsl.l<.35?'#52646b':'#abbabd'):preset==='wood'?(hsl.l>.7?'#d6c3a1':'#b79464'):hsl.h<.07?'#b96636':hsl.h<.14?'#d58b32':hsl.h<.2?'#d8b43a':hsl.h<.44?'#63816a':hsl.h<.59?'#588994':'#346483';
-   const bankKey=zone+':'+preset+':'+color;
-   if(!banks.has(bankKey))banks.set(bankKey,{zone,preset,color,positions:[],entries:[]});const bank=banks.get(bankKey);if(!bank.entries.includes(entry))bank.entries.push(entry);
+   // Baked steelwork carries the same authored sRGB paint as the live rack.
+   // In particular, pale blue and orange must not become a shared cyan/ochre.
+   const color='#'+[original.r,original.g,original.b].map(value=>Math.round(Math.max(0,Math.min(1,value))*255).toString(16).padStart(2,'0')).join('');
+   if(m&&(m.transparent&&m.opacity<.5||m.alphaMap||m.polygonOffset&&m.map))return;
+   const keyPrefix=zone+':'+preset;
+   let section=0,bankKey=keyPrefix;
+   while(banks.has(bankKey)&&banks.get(bankKey).positions.length+total*3>cad.MAX_TRIANGLES*9)bankKey=keyPrefix+':'+(++section);
+   if(!banks.has(bankKey))banks.set(bankKey,{zone,preset,positions:[],entries:[],colorRuns:[]});
+   const bank=banks.get(bankKey);if(!bank.entries.includes(entry))bank.entries.push(entry);
+   const last=bank.colorRuns[bank.colorRuns.length-1];
+   if(last&&last[1]===color)last[0]+=total/3;
+   else bank.colorRuns.push([total/3,color]);
    for(let i=0;i<total;i++){point.fromBufferAttribute(a,index?index.getX(i):i).applyMatrix4(node.matrixWorld);bank.positions.push(Math.round(point.x*1e5)/1e5,Math.round(point.y*1e5)/1e5,Math.round(point.z*1e5)/1e5);}
   });return entry;
  }
@@ -215,7 +233,7 @@ export function buildCediContext(doc,roomId,plan,objects,api){
    const entry=bake(key,rack.zone,body,position.concat(rack.yaw),long?'Long structural sections':loadType+' '+cell.code);
    displayStock.push({key,zone:rack.zone,sku:long?'REF-PERFIL':profile.sku,abc:profile.abc,handling:long?'long-stock':profile.handling,loadType,supportFixtureKey:fixtureKey,locationCode:cell.code,position:position.slice(),yaw:rack.yaw,contextKey:entry.key,operational:false});return entry;
   };
-  for(const row of CONTEXT){const [key,zone,kind,equipment,pose,active,values]=row;if(active===plan.id||plan.id==='CEDI-02'&&key==='picking-A')continue;
+  for(const row of CONTEXT){const [key,zone,kind,equipment,pose,active,values]=row;if(!includesZone(zone)||operation&&/^receiving-qc-/.test(key)||active===plan.id||plan.id==='CEDI-02'&&key==='picking-A')continue;
    const body=createCediContextEquipment(row);
    const config=rackConfig(body);
    if(config){
@@ -245,21 +263,27 @@ export function buildCediContext(doc,roomId,plan,objects,api){
   }
   // Floor picking is grouped into product lanes with gaps for the forks, not
   // random boxes in a circulation lane. Keep the validated z=-9..-5 aisle free.
-  for(let n=0;n<8;n++)addStock('picking-floor-'+n,'pickingFloor',[4.2+n*2.4,.005,-10.3],book.products[n%book.products.length],8,.75+n%3*.1,'P02-'+String(n+1).padStart(2,'0'));
-  for(let n=0;n<3;n++)addStock('quarantine-floor-'+n,'quarantine',[-7+n*2,.005,6.2],book.products[n%book.products.length],4,.6,'Q01-S0'+(n+1));
-  for(let n=0;n<4;n++)addStock('dispatch-stage-'+n,'dispatch',[5.1+n*1.6,.005,20.1],book.products[n%book.products.length],8,1,'DES-B0'+(n+1));
-  for(let n=0;n<2;n++){addStock('crossdock-fast-'+n,'crossDock',[-6+n*7,1.005,18.9],book.products[n%book.products.length],8,.85,'XD-0'+(n+1));displayStock[displayStock.length-1].supportFixtureKey='crossdock-buffer-'+n;displayStock[displayStock.length-1].loadType='pallet';}
+  if(includesZone('pickingFloor'))for(let n=0;n<8;n++)addStock('picking-floor-'+n,'pickingFloor',[4.2+n*2.4,.005,-10.3],book.products[n%book.products.length],8,.75+n%3*.1,'P02-'+String(n+1).padStart(2,'0'));
+  if(includesZone('quarantine'))for(let n=0;n<3;n++)addStock('quarantine-floor-'+n,'quarantine',[-7+n*2,.005,6.2],book.products[n%book.products.length],4,.6,'Q01-S0'+(n+1));
+  if(includesZone('dispatch'))for(let n=0;n<4;n++)addStock('dispatch-stage-'+n,'dispatch',[5.1+n*1.6,.005,20.1],book.products[n%book.products.length],8,1,'DES-B0'+(n+1));
+  if(includesZone('crossDock'))for(let n=0;n<2;n++){addStock('crossdock-fast-'+n,'crossDock',[-6+n*7,1.005,18.9],book.products[n%book.products.length],8,.85,'XD-0'+(n+1));displayStock[displayStock.length-1].supportFixtureKey='crossdock-buffer-'+n;displayStock[displayStock.length-1].loadType='pallet';}
   // The displayed reserve is a finite snapshot. It never registers phantom
   // runtime products or changes the active exercise's material conservation.
   for(let i=0;i<book.inventoryLocations.length;i++){
-   const location=book.inventoryLocations[i],profile=book.products.find(row=>row.sku===location.sku),cell=stockCells.get(location.locationCode);if(!cell)throw Error('La ubicación de inventario no existe en la reserva física: '+location.locationCode);const pose=cell.position.concat(0);
+   const location=book.inventoryLocations[i],profile=book.products.find(row=>row.sku===location.sku);
+   const record={sku:location.sku,abc:profile.abc,handling:profile.handling,quantity:location.quantity,locationCode:location.locationCode,boxIds:location.boxIds,status:'reference-stock'};
+   inventory.push(record);
+   if(!includesZone('reserveStorage'))continue;
+   const cell=stockCells.get(location.locationCode);
+   if(!cell)throw Error('La ubicación de inventario no existe en la reserva física: '+location.locationCode);
+   const pose=cell.position.concat(0);
    const body=createIndustrialPrefab('product','pallet-loaded',{width:1.2,depth:.8,height:.72,palletType:'euro-1200x800',palletMaterial:'wood',contents:'boxes',units:location.quantity,color:profile.color,detail:'low'});
-   const entry=bake('stock-'+i,'reserveStorage',body,pose,location.sku+' · '+location.locationCode);inventory.push({sku:location.sku,abc:profile.abc,handling:profile.handling,quantity:location.quantity,locationCode:location.locationCode,boxIds:location.boxIds,position:pose.slice(0,3),contextKey:entry.key,status:'reference-stock'});
+   const entry=bake('stock-'+i,'reserveStorage',body,pose,location.sku+' · '+location.locationCode);record.position=pose.slice(0,3);record.contextKey=entry.key;
   }
   // Safety cages and manual work bays. All clearances are authored around
   // existing native paths; no wall crosses the front cross-docking corridor.
   const hardware=new Map();
-  const part=(zone,color,name,p,size,rotation=[0,0,0])=>{if(!hardware.has(zone))hardware.set(zone,new THREE.Group());const mesh=new THREE.Mesh(new THREE.BoxBufferGeometry(...size),new THREE.MeshStandardMaterial({color,roughness:.7,metalness:.2}));mesh.name=name;mesh.position.fromArray(p);mesh.rotation.fromArray(rotation);hardware.get(zone).add(mesh);};
+  const part=(zone,color,name,p,size,rotation=[0,0,0])=>{if(!includesZone(zone))return;if(!hardware.has(zone))hardware.set(zone,new THREE.Group());const mesh=new THREE.Mesh(new THREE.BoxBufferGeometry(...size),new THREE.MeshStandardMaterial({color,roughness:.7,metalness:.2}));mesh.name=name;mesh.position.fromArray(p);mesh.rotation.fromArray(rotation);hardware.get(zone).add(mesh);};
   for(const[from,to]of PACKING_TRANSFER_GAPS){part('packing','#abbabd','Transfer bridge between actual conveyor and machine beds',[(from+to)/2,.994,-2.4],[to-from-.004,.012,.65]);for(const side of [-1,1])part('packing','#52646b','Transfer bridge support bracket',[(from+to)/2,.947,-2.4+side*.3],[to-from+.02,.05,.035]);}
   const fence=(zone,axis,at,from,to,opening)=>{
    const segments=opening?[[from,opening[0]],[opening[1],to]]:[[from,to]];
@@ -278,7 +302,7 @@ export function buildCediContext(doc,roomId,plan,objects,api){
   // QC operators work between each roller entry and the adjacent table/rack.
   // Yellow welded guards protect the collector, while the front and right
   // access remain open; no guard crosses a native pallet or forklift path.
-  for(const cell of receivingLayout.workcells()){
+  for(const cell of operation?[]:receivingLayout.workcells()){
    const x=cell.benchCenter[0],z=cell.benchCenter[2],guard=cell.guardLine;
    fence('inspection',guard.axis,guard.coordinate,guard.from,guard.to);
    fence('inspection','z',cell.branchX+.88,guard.coordinate,guard.coordinate+1.2);
@@ -304,24 +328,31 @@ export function buildCediContext(doc,roomId,plan,objects,api){
    part('packing','#d3bea0','Cartón preparado',[x+.6,1.19,-4],[.45,.36,.35]);part('packing','#617e91','Dispensador de etiqueta',[x-.7,1.13,-4],[.22,.22,.26]);
   }
   for(const[zone,body]of hardware)bake('guards-and-fixtures-'+zone,zone,body,[0,0,0,0],'Cerramientos, protecciones y puestos de '+zone);
+  if(!operation){
   const marks=doc.addIndustrialFloorPresentation(roomId,{type:'industrialFloor',version:1,bounds:[-32,-38,32,22],floorY:.034,
    texts:['A · ALTA ROTACIÓN','B · ROTACIÓN MEDIA','C · BAJA ROTACIÓN','ESPECIALES','RETENIDO · Q01','P02 · PICKING POR SKU','CROSS-DOCK · SALIDA RÁPIDA','PUESTOS MANUALES','PALETIZADO · ACCESO CONTROLADO','DESPACHO · LOTE Y DESTINO'],
    labels:[[-6,-35.6,0,7,.7,8],[12,-29.9,0,7,.7,9],[12,-12.8,0,7,.7,10],[28,-23.5,Math.PI/2,7,.7,11],[-4.5,5,0,5.5,.6,12],[12.6,-9.7,0,8,.5,13],[0,16.3,0,8,.7,14],[15,-4.5,0,7,.55,15],[27,10.6,0,5,.5,16],[8,18.6,0,6,.5,17]],
    arrows:[[-8,16,Math.PI/2],[0,16,Math.PI/2],[8,16,Math.PI/2]],signs:[[-15.8,-23.8,0,1,16],[-.8,6.8,0,1,12],[29,-23.5,Math.PI/2,1,11]]});
   doc.setProperty(marks,'name','CEDI · referencias ABC, producto, zonas y cross-docking');doc.setBehaviors(marks,[Object.assign(schema.defaultBehavior('collision'),{enabled:false})]);objects.push(marks);
+  }
+  if(!operation){
   const receivingMarks=doc.addIndustrialFloorPresentation(roomId,{type:'industrialFloor',version:1,bounds:[-30,-8.3,-15,8],floorY:.037,
    texts:['RECEPCIÓN · INSPECCIÓN DE CALIDAD','QC-01 · CONTEO Y ESTADO','QC-02 · MUESTREO Y MEDICIÓN','QC-03 · IDENTIDAD Y REGISTRO','ENTRADA DE PALLETS','SALIDA A CLASIFICACIÓN','PASO DE OPERARIOS','E04 · INSPECCIÓN DEL LOTE'],
    labels:[[-22.5,1.3,0,7.8,.63,8],[-26,-2.85,0,1.6,.24,9],[-21.5,-2.85,0,1.6,.24,10],[-17,-2.85,0,1.6,.24,11],[-28.25,1.7,0,2.1,.28,12],[-23.75,1.7,0,2.1,.28,12],[-19.25,1.7,0,2.1,.28,12],[-18,-7.55,0,4,.3,13],[-25,-7.65,0,5,.28,14],[-24,5.6,0,4.5,.4,15]],
    bays:[[-25.1,3.25,-22.9,4.75]],arrows:[[-28.25,1.95,Math.PI],[-23.75,1.95,Math.PI],[-19.25,1.95,Math.PI],[-16.15,-6.3,Math.PI/2]],
    signs:[[-26.1,-.15,0,1,9],[-21.6,-.15,0,1,10],[-17.1,-.15,0,1,11]]});
   doc.setProperty(receivingMarks,'name','Recepción · puestos QC, entrada de rodillos y salida en L');doc.setBehaviors(receivingMarks,[Object.assign(schema.defaultBehavior('collision'),{enabled:false})]);objects.push(receivingMarks);
+  }
   for(const bank of banks.values()){
    const positions=bank.positions.length?cad.encodePositions(bank.positions):null;if(!positions)continue;
-   const object=doc.addCAD(roomId,{type:'cad',recipe:{steps:[{id:'s1',op:'primitive.mesh',params:{positions},inputs:[]}],output:'s1'},mesh:{positions},color:bank.color,smoothingAngle:35,sourceData:{tool:'cedi-static-native-context',version:1,document:{layoutId:cediLayout.ID,zone:bank.zone,interactive:false,contextKeys:bank.entries.map(entry=>entry.key)}}});doc.setTransform(object,{position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]});
-   doc.setProperty(object,'name','CEDI · '+bank.zone+' · contexto estático');doc.setBehaviors(object,[Object.assign(schema.defaultBehavior('collision'),{enabled:true}),Object.assign(schema.defaultBehavior('surfaceMaterial'),{preset:bank.preset,color:bank.color,colorMapMode:'preserve',metalness:bank.preset==='steel'?.65:0,roughness:bank.preset==='rubber'?.9:.65,wear:.12,wearType:'scratches',seed:815})]);objects.push(object);bank.entries.forEach(entry=>entry.objectIds.push(oid(object)));
+   const solidColor=bank.colorRuns.length===1?bank.colorRuns[0][1]:null;
+   const mesh=solidColor?{positions}:{positions,colorRuns:bank.colorRuns};
+   const color=solidColor||'#ffffff';
+   const object=doc.addCAD(roomId,{type:'cad',recipe:{steps:[{id:'s1',op:'primitive.mesh',params:{positions},inputs:[]}],output:'s1'},mesh,color,smoothingAngle:35,sourceData:{tool:'cedi-static-native-context',version:1,document:{layoutId:cediLayout.ID,zone:bank.zone,interactive:false,contextKeys:bank.entries.map(entry=>entry.key)}}});doc.setTransform(object,{position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]});
+   doc.setProperty(object,'name','CEDI · '+bank.zone+' · contexto estático');doc.setBehaviors(object,[Object.assign(schema.defaultBehavior('collision'),{enabled:true}),Object.assign(schema.defaultBehavior('surfaceMaterial'),{preset:bank.preset,color,colorMapMode:'preserve',metalness:bank.preset==='steel'?.65:0,roughness:bank.preset==='rubber'?.9:.65,wear:.12,wearType:'scratches',seed:815})]);objects.push(object);bank.entries.forEach(entry=>entry.objectIds.push(oid(object)));
   }
  }finally{geometrySet.forEach(g=>g.dispose());materialSet.forEach(m=>m.dispose());}
- return{version:2,layoutId:cediLayout.ID,entries,inventory,displayStock,staticDraws:banks.size+2,simulationActors:0,receivingZone:receivingLayout.layout(),notice:'Las áreas de contexto son visibles y consultables; sus controles y cargas no forman parte del intento activo. Las existencias operativas se muestran por separado.'};
+ return{version:2,layoutId:cediLayout.ID,entries,inventory,displayStock,operation:operation?clone(operation):null,staticDraws:banks.size+(operation?0:2),simulationActors:0,receivingZone:receivingLayout.layout(),notice:'Las áreas de contexto son visibles y consultables; sus controles y cargas no forman parte del intento activo. Las existencias operativas se muestran por separado.'};
 }
 
 export function cediPracticePoses(id){return clone(POSES[id]||{});}

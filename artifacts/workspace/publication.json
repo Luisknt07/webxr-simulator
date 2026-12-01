@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "1b7aeea08246e15e47268e6fe832969a0d08f761",
-  "bundleSha256": "841c98b59534bd4eb533de9a6923272f10f2508f80b29e433115e1e78a32e099",
+  "revision": "c9cb670532ba15da64895f3a6b045ac21e6d2298",
+  "bundleSha256": "824f8023ecf985fc062bf3901d1982900e73f7498a24b5dddb911d1be0904641",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -52,7 +52,7 @@
     },
     {
       "path": "410.js",
-      "sha256": "9d095bae9c2aada7a83955ab71bf1dff41b222e3201987c1b0811a1a939948b7"
+      "sha256": "256f430226a262f24bb12e766802955b60d0188d9daa09fb7752f631fe91b342"
     },
     {
       "path": "485.js",
@@ -84,7 +84,7 @@
     },
     {
       "path": "apps/workspace/studio/interface.css",
-      "sha256": "f751ffd76bda4adbe8725cf8f410e3f6d088a18b76c60eb01e42091930ac021d"
+      "sha256": "9aeba21bf6655f757c573928618ea7dd0eee098d757b167d6d431abc492b067b"
     },
     {
       "path": "apps/workspace/studio/studio.css",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "841c98b59534bd4eb533de9a6923272f10f2508f80b29e433115e1e78a32e099"
+      "sha256": "824f8023ecf985fc062bf3901d1982900e73f7498a24b5dddb911d1be0904641"
     },
     {
       "path": "cad-worker.js",
@@ -104,7 +104,7 @@
     },
     {
       "path": "catalogue.html",
-      "sha256": "b647901b2efbe808aa893669d454316d19ca94a8c1d2c07945383c94d166e96a"
+      "sha256": "c84edf08416a64dbbeea1c5fd134bf9e3cd4bda538ac74b69881e812d824a7ba"
     },
     {
       "path": "collision-worker.js",
@@ -140,7 +140,7 @@
     },
     {
       "path": "logistics-practice-browser.js",
-      "sha256": "2e34a5b6ab6b22871a69ce0c4b6b6e44f69e29ae896c09a217f47fba6df7800d"
+      "sha256": "eabca779b489a8f27fc62c9f8e493e280271115f78650f32f8607e34e590b000"
     },
     {
       "path": "logistics-practice-index.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "logistics-practice-scenes.js",
-      "sha256": "f5cc8e25fd987b6dd32079ddb209ff35202c83a0e4a2b56de65a43b008952648"
+      "sha256": "217a2cee72958cdca4c203b417bf0b058a631200279b00aac28023edca4132a1"
     },
     {
       "path": "mesh-optimizer-worker.js",
@@ -205,6 +205,54 @@
     {
       "path": "modules/logistica-industrial/assets/materials/ai-industrial-concrete-v1-512.jpg",
       "sha256": "d619cfdf0e271c358421b1953710ad5138ab405549286ba03acc41dd35d00ee4"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-D-1024.webp",
+      "sha256": "4c088efacce904c137b525771c3a8d628253c8dfd552ca19594f1e00b8e9fdb1"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-D-512.webp",
+      "sha256": "4a8e7a03a74859b05277bbb6f9278558b55c2051432c93246fce928fff44bec0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-N-1024.webp",
+      "sha256": "32e7bc2bb038aac0673f0ca5a281d89d6e7c15ec1c2f7612921017dfc2f3ecd8"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-N-512.webp",
+      "sha256": "5e013c09f2460c9c932975dbdfbf7f175cc82b891a819def9ef339ed136d61fa"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-SRM-1024.webp",
+      "sha256": "bcdbffd42f2ad639b370b676f27ea6a72b1241c1123cd1005a789b79d41e9687"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-SRM-512.webp",
+      "sha256": "049a866301d9965a3e8136d627fecc9646d7939b348db94c8878bd87054f24c7"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-D-1024.webp",
+      "sha256": "1df20f28e85773d69f78c7b4cc2459e3b7d43fdcadd6874f8698053b1f72bc71"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-D-512.webp",
+      "sha256": "34b17ffc2c30f36bd34312e037773242d471ef29a026c1bda21d3061ab36ca34"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-N-1024.webp",
+      "sha256": "c16ec6e39a3936b6c8d2f5b242f7eeac770fde9c4196031045fd716c3b6d0263"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-N-512.webp",
+      "sha256": "655d129bca1c0d9f37d1e2c58cdbb70baf3531a6c67f037635aef63eb4a63b7e"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-SRM-1024.webp",
+      "sha256": "1b3671400e683c99c4063d9a7bd7043430b4840e0f8e831fa52179d2b04a57e9"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-SRM-512.webp",
+      "sha256": "937b6769c4ff63c706f92aa662cd4438e4c5548d2ff9ae754d85f039e5f2873a"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/LICENSE.txt",
@@ -3000,7 +3048,7 @@
     },
     {
       "path": "modules/logistica-industrial/practices/ui/practice.css",
-      "sha256": "f25891b39fb0335fb9eb8f891e38bbfa8fb6ac36c35d460be0332c3e4194385a"
+      "sha256": "3747b3ff62c8f1501eccf12ea25b188e0322f6c8f989d0c74c146d280af5154d"
     },
     {
       "path": "modules/turismo/assets/angel.basis",
@@ -3656,7 +3704,7 @@
     },
     {
       "path": "packages/tools/editor/src/editor.css",
-      "sha256": "9b05f4b733c31e49c9470a7cabf4b52964b9163941b5b969d0b6a7710bc17452"
+      "sha256": "2dad48f80af4126430d4f429345f4c3d76ca26082de1bc14ea15488233f1a02a"
     },
     {
       "path": "packages/tools/editor/src/floor-plan-editor.css",
@@ -3736,7 +3784,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "ecbd024de62e0a6f3415d8d7de6532876caebb65d2d9cd231049da5500e12858"
+      "sha256": "bfb60da4f9db49f52b708a058d35ef7cc03e31564478fa25f05da980e8125407"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4080,13 +4128,13 @@
     },
     {
       "path": "scenario-library.js",
-      "sha256": "b8a78b71ab2397056ed6d95be283a20b68592b6a53be3136ac50488f1ae536ca"
+      "sha256": "d2cae92088f53cb8dbd9d9006e96615ec5ab0e4f71afae67cb9f1bebfe747c8e"
     }
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "c6e1d4a852eccfaaecde",
-    "statsSha256": "091a59c585e2b802fec85e7479e76503872bf42e3494878c54bf283e8c6b7b5a",
+    "hash": "885f9bc008c6807b2a3a",
+    "statsSha256": "7ecfffa0306363fea7f6a111dbc85525dbb5c9c7785645ef80db8680011821ec",
     "assets": [
       {
         "path": "121.js",
@@ -4098,7 +4146,7 @@
       },
       {
         "path": "410.js",
-        "size": 63322
+        "size": 68390
       },
       {
         "path": "485.js",
@@ -4126,7 +4174,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7589507
+        "size": 7634598
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4150,7 +4198,7 @@
       },
       {
         "path": "logistics-practice-browser.js",
-        "size": 16242
+        "size": 16609
       },
       {
         "path": "logistics-practice-index.js",
@@ -4158,7 +4206,7 @@
       },
       {
         "path": "logistics-practice-scenes.js",
-        "size": 696165
+        "size": 700125
       },
       {
         "path": "nexus-equipment-reference.js",
@@ -4170,7 +4218,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3813885
+        "size": 3822974
       },
       {
         "path": "receiving-video-guide.js",
@@ -4178,7 +4226,7 @@
       },
       {
         "path": "scenario-library.js",
-        "size": 75276
+        "size": 75993
       }
     ]
   }

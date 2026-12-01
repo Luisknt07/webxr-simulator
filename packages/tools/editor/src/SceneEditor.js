@@ -212,6 +212,13 @@ export default class SceneEditor {
     this.sharing = new ProjectSharing(this);
     this.projectLibrary = new ProjectLibrary(this.projectClient, {
       onOpen: (project, roomId) => this.openServerProject(project, roomId),
+      listExamples: () => this.accessView.catalogEntries(this.accessView.user),
+      openExample: async entry => {
+        const scope = this.accessView.identityGeneration;
+        const {project} = await this.accessView.catalogProject(entry);
+        if(scope !== this.accessView.identityGeneration) throw Error('La cuenta cambió durante la apertura.');
+        return this.openServerProject(project, entry.scene.roomId);
+      },
       getCurrentProject: () => this.currentProject,
       listLevels: project => behaviorSchema.studio.sceneEntries(project.document).filter(scene => !this.accessView.enabled || !(project.document.studio && project.document.studio.scenes || []).length || scene.custom).sort((a, b) => Number(b.initial) - Number(a.initial) || Number(b.custom) - Number(a.custom) || a.index - b.index),
       onNew: name => this.studioTools ? this.studioTools.newProject(name) : this.createServerProject(name),
@@ -3076,10 +3083,12 @@ export default class SceneEditor {
 
   async openServerProject(project, roomId) {
     if (this.busy || this.loadingProject || this.pastingObject || this.importingFiles) throw new Error('Espera a que termine la operación actual.');
+    const scope = this.accessView && this.accessView.identityGeneration;
     const saved = await this.keepCurrentProject();
     if (saved && this.currentProject && this.currentProject.id === project.id) {
       project = await this.projectClient.getProject(project.id, project.historicalRevision);
     }
+    if (scope !== (this.accessView && this.accessView.identityGeneration)) throw new Error('La cuenta cambió durante la apertura.');
     const initialRoom = project.document && project.document.studio && project.document.studio.startRoomId;
     const targetRoomId = ROOM_IDS.includes(roomId) ? roomId : (!this.currentProject || this.currentProject.id !== project.id) && ROOM_IDS.includes(initialRoom) ? initialRoom : this.roomId;
     await this.applyServerProject(project, {roomId: targetRoomId});

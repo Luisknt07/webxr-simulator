@@ -77,6 +77,26 @@ test('the receiving board data rows are visible from a standing QC operator eye 
  }
 });
 
+test('CAD context banks preserve original paint per triangle through native descriptor normalization',()=>{
+ const {fixture,context}=setup();
+ const ids=new Set(context.entries.flatMap(row=>row.objectIds)),banks=[...ids].map(id=>fixture.document.getObject(id));
+ const bank=banks.find(object=>object.userData.editorDescriptor.mesh.colorRuns?.length>1);
+ assert(bank,'At least one finish contains differently painted parts.');
+ const descriptor=bank.userData.editorDescriptor,saved=cad.normalizeDescriptor(JSON.parse(JSON.stringify(descriptor)));
+ assert.deepEqual(saved.mesh.colorRuns,descriptor.mesh.colorRuns);
+ const mesh=meshes(bank)[0],colors=mesh.geometry.getAttribute('color');
+ assert.equal(colors.count,mesh.geometry.getAttribute('position').count);
+ assert.equal(mesh.material.vertexColors,T.VertexColors);
+ let start=0;
+ for(const [triangles,hex] of saved.mesh.colorRuns){
+  const source=new T.Color(hex).convertSRGBToLinear(),actual=new T.Vector3(colors.getX(start),colors.getY(start),colors.getZ(start));
+  assert(actual.distanceTo(new T.Vector3(source.r,source.g,source.b))<1e-5);
+  start+=triangles*3;
+ }
+ assert.equal(start,colors.count);
+ assert.throws(()=>cad.normalizeDescriptor({...descriptor,mesh:{...descriptor.mesh,colorRuns:[[1,'#123456']]}}));
+});
+
 test('the denser static world stays finite and its reference stock does not create active runtime products',()=>{
  const {fixture,built,context}=setup();fixture.runtime.start('hall');native.advance(fixture,.1);const costs=require('../support/practice-render-costs.cjs'),scope=[...new Set(built.objects)],contextIds=[...new Set(context.entries.flatMap(row=>row.objectIds))],contextObjects=contextIds.map(id=>fixture.document.getObject(id)),facilityObjects=built.manifest.facility.objects.map(row=>fixture.document.getObject(row.objectId)),authored=costs(scope),facility=costs(facilityObjects),reference=costs(contextObjects);
  assert(facility.drawCalls<90&&facility.triangles<35000,'The existing facility envelope remains unchanged.');assert.equal(reference.drawCalls,contextIds.length,'Each stored context bank must be a single real native draw.');assert.equal(context.staticDraws,reference.drawCalls+2);assert(reference.drawCalls<context.entries.length,'A mesh per context actor would defeat area/material batching.');

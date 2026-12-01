@@ -46,7 +46,46 @@ function flush() { return new Promise(resolve => setImmediate(resolve)); }
 
 async function run() {
   const photographic = require('../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr');
-  assert.equal(materialSchema.materialTypes.length, 10 + photographic.PROFILES.length);
+  assert.equal(materialSchema.materialTypes.length, 10 + photographic.PROFILES.length + materialSchema.architecture.presets.length);
+  for (const preset of materialSchema.architecture.presets) {
+    const config = materialSchema.normalizeMaterial({preset:preset.id});
+    assert.equal(config.roughnessMap, config.metalnessMap);
+    assert(config.normalStrength > 0);
+    for (const file of [config.texture,config.normalMap,config.roughnessMap]) {
+      const tier = materialSchema.architecture.assets.get(file);
+      assert(tier && [file,tier.high].every(name => fs.existsSync(path.resolve(__dirname,'../..',name))));
+    }
+  }
+  const architectural = fixture(), device = {graphics:{getLimits:()=>({tier:'high',textureEdge:1024})}};
+  const architecturalSystem = new System(device, architectural.document, {});
+  const load = THREE.TextureLoader.prototype.load, image = global.Image, urls=[];
+  try {
+    global.Image = class {};
+    THREE.TextureLoader.prototype.load = (url,done) => { urls.push(url); done(texture()); };
+    setConfig(architectural.owner,{preset:'tile-concrete',repeatX:4,repeatY:6});
+    setConfig(architectural.child,{preset:'tile-concrete',repeatX:1,repeatY:2});
+    await architecturalSystem.sync('hall');
+    const material=architectural.body.material, high=material.map, highDisposed=disposed(high);
+    assert.equal(urls.length,3,'The two meshes share three GPU maps, including one packed SRM.');
+    assert(urls.every(url=>url.endsWith('-1024.webp')));
+    assert.strictEqual(high,architectural.nested.material.map);
+    assert.equal(high.encoding,THREE.sRGBEncoding);
+    assert.equal(material.normalMap.encoding,THREE.LinearEncoding);
+    assert.strictEqual(material.roughnessMap,material.metalnessMap);
+    const shader=()=>({uniforms:{},vertexShader:'#include <uv_vertex>',fragmentShader:'#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n#include <lights_physical_fragment>'});
+    const a=shader(),b=shader();material.onBeforeCompile(a);architectural.nested.material.onBeforeCompile(b);
+    assert.deepEqual(a.uniforms.architectureRepeat.value.toArray(),[4,6]);
+    assert.deepEqual(b.uniforms.architectureRepeat.value.toArray(),[1,2]);
+    assert.equal(a.uniforms.nativeSurvives.value,1);
+    assert.match(a.fragmentShader,/texelRoughness\.r/);assert.match(a.fragmentShader,/texelRoughness\.b/);
+    device.vrMode=true;await architecturalSystem.sync('hall');
+    assert.equal(urls.length,6);assert(urls.slice(3).every(url=>url.endsWith('-512.webp')));
+    assert.equal(highDisposed(),1,'Changing profile releases the shared high-resolution texture exactly once.');
+    assert.strictEqual(architectural.body.material.map,architectural.nested.material.map);
+  } finally {
+    architecturalSystem.dispose();THREE.TextureLoader.prototype.load=load;
+    if(image===undefined)delete global.Image;else global.Image=image;
+  }
   assert.equal(photographic.PROFILES.length, 7);
   photographic.PROFILES.forEach(profile => {
     const config = materialSchema.normalizeMaterial({preset: 'photo-' + profile.id});

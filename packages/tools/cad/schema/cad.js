@@ -81,6 +81,16 @@ function normalizeDescriptor(value){if(!plain(value)||value.type!=='cad')throw E
  const positions=positionCodec.normalize(mesh.positions,MAX_TRIANGLES*9);
  const color=value.color||'#b6c4cc';if(typeof color!=='string'||!/^#[a-f0-9]{6}$/i.test(color))throw Error('Color CAD inválido.');
  const result={type:'cad',recipe,mesh:{positions},color:color.toLowerCase()};
+ if(mesh.colorRuns!==undefined){
+  const triangles=(Array.isArray(positions)?positions.length:positions.count)/9;
+  if(!Array.isArray(mesh.colorRuns)||!mesh.colorRuns.length||mesh.colorRuns.length>triangles)throw Error('Colores de la malla CAD inválidos.');
+  let count=0;
+  result.mesh.colorRuns=mesh.colorRuns.map(run=>{
+   if(!Array.isArray(run)||run.length!==2||!Number.isSafeInteger(run[0])||run[0]<=0||typeof run[1]!=='string'||!/^#[a-f0-9]{6}$/i.test(run[1]))throw Error('Grupo de color CAD inválido.');
+   count+=run[0];return [run[0],run[1].toLowerCase()];
+  });
+  if(count!==triangles)throw Error('Los grupos de color deben cubrir todos los triángulos de la malla CAD.');
+ }
  if(value.smoothingAngle!==undefined){if(typeof value.smoothingAngle!=='number'||!Number.isFinite(value.smoothingAngle)||value.smoothingAngle<0||value.smoothingAngle>80)throw Error('Ángulo de suavizado inválido.');result.smoothingAngle=value.smoothingAngle;}
  if(value.attachment!==undefined){const a=value.attachment;if(!plain(a)||typeof a.targetId!=='string'||!a.targetId.length||a.targetId.length>400||/[\x00-\x20<>]/.test(a.targetId)||!['frame','cabin','forks'].includes(a.part)||!Array.isArray(a.position)||a.position.length!==3||Array.from(a.position).some(v=>!Number.isFinite(v)||Math.abs(v)>20))throw Error('Anclaje CAD inválido.');result.attachment={targetId:a.targetId,part:a.part,position:a.position.slice()};}
  if(value.sourceData!==undefined)result.sourceData=normalizeSourceData(value.sourceData);

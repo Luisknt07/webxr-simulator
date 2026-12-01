@@ -42,7 +42,30 @@ function actor(doc,roomId,plan,row,objects){
  }
  object.userData.configurablePracticeAlias=row.alias;object.userData.configurablePracticeId=plan.id;row.objectId=id(object);row.actualPose={position:object.position.toArray(),rotation:object.rotation.toArray().slice(0,3),scale:object.scale.toArray()};row.actualCatalogueEquipmentId=d&&d.id||'';row.components=doc.getBehaviors(object).map(c=>c.type);return object;
 }
-function addFloorPlan(doc,roomId,plan,rows,objects){
+function mountWorkshop(doc,roomId,facility,context,objects){
+ const wall=context&&context.operation&&context.operation.wall;
+ for(const [index,kind] of ['board','browser'].entries()){
+  const surface=doc.addWorkshopSurface(roomId,kind);
+  const offset=index===0?-1.55:1.55;
+  // CEDI side walls are 18 cm thick. The workshop actor sits on the inside
+  // face and the reusable surface supplies its own shallow mounting offset.
+  const position=wall?[wall[0]*(facility.bounds.maxX-.09),1.65,wall[1]+offset]:[offset,1.65,facility.bounds.minZ+.2];
+  doc.setTransform(surface,{position,rotation:[0,wall?-wall[0]*Math.PI/2:0,0]});
+  objects.push(surface);
+ }
+}
+function addFloorPlan(doc,roomId,plan,rows,objects,operation,tasks){
+ if(operation){
+  const taskRoute=tasks&&tasks[0]&&tasks[0].route||[];
+  const points=taskRoute.map(p=>[p.x,0,p.z]).filter(p=>p.every(Number.isFinite));
+  if(!points.length)for(const [x,z] of [operation.start,operation.end])points.push([x,0,z]);
+  const floor=doc.addIndustrialFloorPresentation(roomId,{type:'industrialFloor',version:1,bounds:[-32,-38,32,22],floorY:.042,
+   texts:['INICIO · '+operation.from,'DESTINO · '+operation.to],
+   labels:[operation.start.concat(0,4.5,.48,8),operation.end.concat(0,4.5,.48,9)]});
+  doc.setProperty(floor,'name','Recorrido · '+operation.from+' → '+operation.to);
+  doc.setBehaviors(floor,[Object.assign(schema.defaultBehavior('collision'),{enabled:false})]);objects.push(floor);
+  return{points,referenceOnly:true,origin:operation.from,destination:operation.to,provenance:'active-operation'};
+ }
  if(/^CEDI-0[1-5]$/.test(plan.id)){
   const stock=plan.operatingData&&plan.operatingData.inventoryLocations||[],texts=['RESERVA A · ALTA ROTACIÓN','RESERVA B · ROTACIÓN MEDIA','RESERVA C · BAJA / ESPECIALES'].concat(stock.map(row=>row.sku+' · '+row.locationCode));
   const labels=[[-20,-12,0,6,.45,8],[-8,-12,0,6,.45,9],[12,-12,0,7.8,.45,10]].concat(stock.map((row,i)=>{const code=/R(\d+)-B01-M(\d+)-N(\d+)/.exec(row.locationCode),rack=code&&Number(code[1])===4?18:6,bay=code?Number(code[2]):1,level=code?Number(code[3]):1;return[rack-3+(bay-1)*2,-13.8+(level-1)*.3,0,1.9,.13,11+i];}));
@@ -110,23 +133,36 @@ export function buildConfigurablePracticeScene(doc,roomId,practiceId,options={})
   else built=buildPracticeMaterialFixtures(doc,roomId,plan,rows,objects,{add,set,queue,id,schema});
   const cediOperations=arrangeCediPractice(doc,plan,rows,built,objects,{set,facility});
   const operatingData=applyCediOperatingData(doc,plan,built,{set});
-  const receivingConveyors=buildReceivingConveyors(doc,roomId,plan,objects);
+  // These auxiliary workcells demonstrate a separate conveyor process. The active
+  // receiving recipe transfers its six loads by forklift directly to inspection.
+  const receivingConveyors=options.operationOnly?null:buildReceivingConveyors(doc,roomId,plan,objects);
   if(receivingConveyors)built.conveyorIds=built.conveyorIds.concat(receivingConveyors.conveyorIds);
-  const cediContext=buildCediContext(doc,roomId,plan,objects,{set});
+  const cediContext=buildCediContext(doc,roomId,plan,objects,{set,operationOnly:options.operationOnly===true});
   let receivingAnalytics;
-  if(cediContext){const board=createReceivingAnalyticsBoard(doc,roomId);objects.push(...board.objects);receivingAnalytics=Object.assign({},board);delete receivingAnalytics.objects;}
+  if(facility){
+   const terminal=rows.find(row=>row.role==='terminal')||rows[0],anchor=terminal&&doc.getObject(terminal.objectId);
+   const position=plan.id==='CEDI-01'?[-26,3.15,-4.5]:anchor?[anchor.position.x,3.35,anchor.position.z]:undefined;
+   const board=createReceivingAnalyticsBoard(doc,roomId,{position,ceiling:facility.bounds.height,title:plan.title});
+   objects.push(...board.objects);receivingAnalytics=Object.assign({},board);delete receivingAnalytics.objects;
+  }
   if(built.materialRecipe){built.materialRecipe.operationReady=!!plan.availability.ready;built.materialRecipe.validatedEvidence=plan.availability.evidence||null;}
   adjustments.push(...(facility&&facility.adaptations||[]),...(built.fixtureLayoutAdjustments||[]));
   layoutOverrides(doc,plan,rows,built,adjustments);
-  for(const row of rows){const object=doc.getObject(row.objectId);object.updateWorldMatrix(true,true);const box=new THREE.Box3().setFromObject(object),size=box.getSize(new THREE.Vector3());row.actualPose={position:object.position.toArray(),rotation:object.rotation.toArray().slice(0,3),scale:object.scale.toArray()};row.actualFootprint=[size.x,size.z,size.y];}
+  for(const row of rows){const object=doc.getObject(row.objectId);object.updateWorldMatrix(true,true);const box=new THREE.Box3().setFromObject(object),size=box.getSize(new THREE.Vector3());row.actualPose={position:object.position.toArray(),rotation:object.rotation.toArray().slice(0,3),scale:object.scale.toArray()};row.actualFootprint=[size.x,size.z,size.y];
+   if(cediOperations&&(Math.abs(object.position.x-row.sourceCenter[0])>1e-6||Math.abs(object.position.z-row.sourceCenter[2])>1e-6)){
+    adjustments.push({alias:row.alias,layoutId:cediOperations.layoutId,reason:'Ubicación de '+row.sourceName+' en el recorrido de '+plan.title+' dentro de la nave compartida.',sourceCenter:row.sourceCenter.slice(),actualPosition:row.actualPose.position.slice()});
+   }
+  }
   const equipmentAttachments=buildPracticeEquipmentAttachments(doc,roomId,plan,rows,objects);
-  const route=addFloorPlan(doc,roomId,plan,rows,objects),stageBindings=recipes.workflowRequirements(plan);
+  if(options.operationOnly)mountWorkshop(doc,roomId,facility,cediContext,objects);
+  const operation=cediContext&&cediContext.operation;
+  const route=addFloorPlan(doc,roomId,plan,rows,objects,operation,built.tasks),stageBindings=recipes.workflowRequirements(plan);
   const settings=recipes.normalizedOptions(plan);
   const manifest=Object.assign({version:2,practiceId:plan.id,title:plan.title,caseId:plan.caseId,mode:plan.mode,difficulty:plan.difficulty,roomId,kind:'configurable',expectedUnits:plan.expectedUnits,sku:plan.id+'-ORDER',steps:plan.steps,sourceSha256:plan.sourceSha256,sourceHashes:plan.sourceHashes,plan,settings,aliases:rows,layoutElements:rows,layoutAdjustments:adjustments,stageBindings,evidenceAdapter:{kind:'workflow'},availability:plan.availability,executionRoute:route,facility:facility&&Object.fromEntries(['version','profile','bounds','openings','adaptations','costs','environment','limits','objects','outdoor'].map(key=>[key,facility[key]])),validation:{coordinateMapping:'table centre -> centred world; no dimension scaling',mappedAliases:rows.length,sourceAliases:plan.modeDescription.equipment.length,modePolicy:'exactly one selected mode; no hidden actors for other modes',rv:measure(objects),executionReady:plan.availability.ready,limits:plan.availability.reasons}},built);
   manifest.equipmentAttachments=equipmentAttachments;
   if(receivingAnalytics)manifest.receivingAnalytics=receivingAnalytics;
   if(receivingConveyors)manifest.receivingConveyors=receivingConveyors;
-  if(cediOperations){manifest.cediOperations=cediOperations;manifest.cediContext=cediContext;manifest.operatingData=operatingData;manifest.facility.layoutId=facility.layoutId;manifest.facility.sharedLayout=facility.sharedLayout;manifest.facility.initialView=facility.initialView;manifest.executionRoute={points:facility.sharedLayout.aisles.safePolyline,referenceOnly:true,provenance:'shared-cedi-aisles; native task supplies final approach'};}
+  if(cediOperations){manifest.cediOperations=cediOperations;manifest.cediContext=cediContext;manifest.operatingData=operatingData;manifest.facility.layoutId=facility.layoutId;manifest.facility.sharedLayout=facility.sharedLayout;manifest.facility.initialView=operation&&plan.id!=='CEDI-01'?{eye:[operation.start[0]-2.5,1.65,operation.start[1]+2.5],target:[operation.start[0],.9,operation.start[1]]}:facility.initialView;if(!operation)manifest.executionRoute={points:facility.sharedLayout.aisles.safePolyline,referenceOnly:true,provenance:'shared-cedi-aisles; native task supplies final approach'};}
   manifest.sourceId=built.sourceIds[0]||rows[0].objectId;manifest.receiverId=built.receiverIds[0]||rows[rows.length-1].objectId;
   manifest.materialFixture={status:built.productIds.length?'native-seeded':'source-recipe-only',quantities:JSON.parse(JSON.stringify(plan.fixture)),physicalProductIds:built.productIds.slice(),notice:built.productIds.length?'Existencias físicas iniciales identificadas y conservadas por referencia. La evaluación exige además el adaptador y las pruebas del flujo; el registro no genera stock.':'Montaje de configuración: la receta de insumos está documentada; no se crean existencias ni se habilita evaluación antes de enlazar su adaptador material específico.'};
   const studio=doc.studio||{},moduleData=Object.assign({},studio.moduleData||{}),data=Object.assign({version:1,levels:[],attempts:[]},moduleData[MODULE]||{});data.levels=(data.levels||[]).filter(row=>row.roomId!==roomId).concat([manifest]);moduleData[MODULE]=data;doc.setStudio({moduleData,scenes:(studio.scenes||[]).filter(row=>row.id!==roomId).concat([{id:roomId,name:plan.id+' · '+plan.title,moduleId:MODULE}]),startRoomId:roomId});

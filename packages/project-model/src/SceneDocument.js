@@ -307,6 +307,7 @@ export default class SceneDocument {
     this.redoStack = [];
     this.transaction = null;
     this.nextId = 1;
+    this.idNamespace = options.idNamespace;
     this.loading = false;
     this.visuals = new Map();
     this.visualMasks = new Map();
@@ -928,7 +929,7 @@ export default class SceneDocument {
     let id;
     const pendingIds = new Set();
     this.pendingRooms.forEach(records => records.additions.forEach(record => pendingIds.add(record.id)));
-    do { id = 'custom-' + Date.now().toString(36) + '-' + this.nextId++; } while (this.objects.has(id) || pendingIds.has(id));
+    do { id = 'custom-' + (this.idNamespace || Date.now().toString(36)) + '-' + this.nextId++; } while (this.objects.has(id) || pendingIds.has(id));
     return id;
   }
 
@@ -1007,6 +1008,17 @@ export default class SceneDocument {
     for(let i=0;i<positions.length;i+=9){const nx=Math.abs(normals[i]),ny=Math.abs(normals[i+1]),nz=Math.abs(normals[i+2]);for(let k=0;k<3;k++){const p=i+k*3,j=p/3*2;uv[j]=(ny>=nx&&ny>=nz?positions[p]:nz>=nx?positions[p]:positions[p+2])*2;uv[j+1]=(ny>=nx&&ny>=nz?positions[p+2]:positions[p+1])*2;}}
     geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));geometry.computeBoundingBox(); geometry.computeBoundingSphere();
     const material = new THREE.MeshStandardMaterial({color: descriptor.color, roughness: 0.48, metalness: 0.35});
+    if (descriptor.mesh.colorRuns) {
+      const colors = new Float32Array(positions.length), tint = new THREE.Color();
+      let offset = 0;
+      for (const [triangles, color] of descriptor.mesh.colorRuns) {
+        tint.set(color).convertSRGBToLinear();
+        const end = offset + triangles * 9;
+        for (; offset < end; offset += 3) tint.toArray(colors, offset);
+      }
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors,3));
+      material.vertexColors = THREE.VertexColors;
+    }
     if (material.color.convertSRGBToLinear) material.color.convertSRGBToLinear();
     const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = true; mesh.receiveShadow = true;
     mesh.name = 'Pieza paramétrica'; mesh.userData.cadVisual = true; return mesh;

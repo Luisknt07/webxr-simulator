@@ -5,7 +5,7 @@ import cediLayout from '../CediLayout.cjs';
 // Persisted native architecture shared by all five CEDI exercises. Equipment,
 // pallets and operational controls are separate actors owned by the workflow.
 const FINISHES={
- wall:{name:'Cerramientos industriales',color:'#c3c9c7',preset:'paintedMetal',roughness:.82,wear:.07,wearType:'dirt'},
+ wall:{name:'Cerramientos industriales',color:'#c4b6a4',preset:'wall-panel'},
  concrete:{name:'Hormigón de pisos y cimentación',color:'#929994',preset:'concrete',roughness:.94,wear:.12,wearType:'dirt'},
  paving:{name:'Pavimento de patio',color:'#626c6b',preset:'concrete',roughness:.98,wear:.17,wearType:'dirt'},
  terrain:{name:'Terreno del parque industrial',color:'#75806d',preset:'concrete',roughness:1,wear:.14,wearType:'dirt'},
@@ -25,12 +25,13 @@ const FINISHES={
  lockers:{name:'Casilleros y armarios de servicio',color:'#738d99',preset:'paintedMetal',roughness:.72,wear:.1}
 };
 const round=value=>Math.round(value*1e6)/1e6;
-const material=key=>Object.assign(schema.defaultBehavior('surfaceMaterial'),{colorMapMode:'preserve',metalness:0,roughness:.8,clearcoat:0,repeatX:.2,repeatY:.2,seed:451},FINISHES[key]);
+const material=key=>Object.assign(key==='wall'?{type:'surfaceMaterial'}:Object.assign(schema.defaultBehavior('surfaceMaterial'),{metalness:0,roughness:.8,clearcoat:0}),{colorMapMode:'preserve',repeatX:.2,repeatY:.2,seed:451},FINISHES[key]);
 
 export function buildCediFacility(doc,roomId,plan,objects=[]){
  if(!/^CEDI-0[1-5]$/.test(plan.id))throw Error('La instalación compartida corresponde a CEDI-01 a CEDI-05.');
  const layout=cediLayout.layout(),bounds=layout.bounds,created=[],floors=[],parts=[],batches=new Map(),openings=[];
  const boxGeometry=new THREE.BoxBufferGeometry(1,1,1).toNonIndexed(),cylinderGeometry=new THREE.CylinderBufferGeometry(1,1,1,8,1).toNonIndexed();
+ const paintGeometry=new THREE.PlaneBufferGeometry(1,1).rotateX(-Math.PI/2).toNonIndexed();
  const vertex=new THREE.Vector3(),matrix=new THREE.Matrix4(),quaternion=new THREE.Quaternion();
  function geometry(key,source,position,scale,rotation,solid=false,partition='',role='detail'){
   const batchId=key+':'+(solid?'solid:'+partition:'detail'),array=source.attributes.position.array;
@@ -41,6 +42,10 @@ export function buildCediFacility(doc,roomId,plan,objects=[]){
  }
  function box(key,position,scale,solid=false,partition='',rotation=[0,0,0],role='detail'){
   if(position.concat(scale,rotation).some(value=>!Number.isFinite(value))||scale.some(value=>value<=0))throw Error('Geometría de instalación CEDI inválida.');
+  if(!solid && scale[1]<=.015 && !rotation[0] && !rotation[2] && ['white','red','yellow','ink','green'].includes(key)){
+   geometry(key,paintGeometry,[position[0],position[1]+scale[1]/2,position[2]],[scale[0],1,scale[2]],rotation);
+   return;
+  }
   geometry(key,boxGeometry,position,scale,rotation,solid,partition,role);if(solid)parts.push({finish:key,position,scale,rotation,partition});
  }
  function cylinder(key,position,radius,length,rotation=[0,0,0],solid=false,partition='',role='detail'){geometry(key,cylinderGeometry,position,[radius,length,radius],rotation,solid,partition,role);}
@@ -49,7 +54,8 @@ export function buildCediFacility(doc,roomId,plan,objects=[]){
  function slab(name,rect,top,key='concrete',role='ground'){
   const width=rect[2]-rect[0],depth=rect[3]-rect[1],object=doc.addPrimitive(roomId,'box',FINISHES[key].color);
   doc.setProperty(object,'name',name);doc.setTransform(object,{position:[(rect[0]+rect[2])/2,top-.12,(rect[1]+rect[3])/2],scale:[width,.24,depth]});
-  doc.setBehaviors(object,[schema.defaultBehavior('collision'),schema.defaultBehavior('teleport'),Object.assign(material(key),{repeatX:width/4,repeatY:depth/4})]);object.userData.practiceFacility={role,layoutId:layout.id,finish:key};floors.push(object);return own(object);
+  const surface=key==='concrete'?{type:'surfaceMaterial',preset:'tile-concrete',color:'#b1c4c6',name:'Loseta de hormigón'}:material(key);
+  doc.setBehaviors(object,[schema.defaultBehavior('collision'),schema.defaultBehavior('teleport'),Object.assign(surface,{repeatX:width/2.4,repeatY:depth/2.4})]);object.userData.practiceFacility={role,layoutId:layout.id,finish:key};floors.push(object);return own(object);
  }
  function groundRect(rect,key,partition){box(key,[(rect[0]+rect[2])/2,layout.apronY-.12,(rect[1]+rect[3])/2],[rect[2]-rect[0],.24,rect[3]-rect[1]],true,partition,[0,0,0],'outdoor-ground');}
  function surround(outer,inner){return[[outer.minX,outer.minZ,inner.minX,outer.maxZ],[inner.maxX,outer.minZ,outer.maxX,outer.maxZ],[inner.minX,outer.minZ,inner.maxX,inner.minZ],[inner.minX,inner.maxZ,inner.maxX,outer.maxZ]].filter(rect=>rect[2]>rect[0]&&rect[3]>rect[1]);}
@@ -138,16 +144,21 @@ export function buildCediFacility(doc,roomId,plan,objects=[]){
   supportRamp(admin.ramp,'administration');supportRamp(service.ramp,'maintenance');adminStairs();
   const frontHoles=layout.docks.map(d=>({center:d.center,width:d.width,bottom:0,height:d.height})).concat([{center:0,width:2.2,height:2.6},{center:-5.5,width:4.4,bottom:1.1,height:2.45},{center:5.5,width:3.5,bottom:2.35,height:3.05}]);
   const adminWindows=[{center:5,width:4.4,bottom:3.9,height:5.9}],adminPortal={center:5,width:2.4,height:2.6},maintenancePortal={center:-25,width:2.4,height:2.8};
-  wall('x',22,-32,32,bounds.height,frontHoles,layout.apronY);wall('x',bounds.minZ,-32,32,bounds.height,[],layout.apronY);wall('z',-32,bounds.minZ,22,bounds.height,[maintenancePortal],layout.apronY);wall('z',32,bounds.minZ,22,bounds.height,[adminPortal,...adminWindows],layout.apronY);
-  for(const z of [bounds.minZ,22]){box('concrete',[0,-.58,z+(z===22?.101:-.101)],[64,1.14,.018]);for(let x=-30;x<32;x+=3){if(z===22&&frontHoles.some(h=>x>h.center-h.width/2&&x<h.center+h.width/2))continue;box('trim',[x,bounds.height/2,z+(z===22?.107:-.107)],[.026,bounds.height-.8,.027]);}}
-  for(const x of [-32,32]){box('concrete',[x+Math.sign(x)*.101,-.58,-8],[.018,1.14,60]);for(let z=-35;z<22;z+=3){if(x===-32&&Math.abs(z+25)<1.5||x===32&&Math.abs(z-5)<1.5)continue;box('trim',[x+Math.sign(x)*.107,bounds.height/2,z],[.027,bounds.height-.8,.026]);}}
+  const clerestory=[-23,-7,9].map(center=>({center,width:10.4,bottom:6.35,height:8.45}));
+  wall('x',22,-32,32,bounds.height,frontHoles,layout.apronY);wall('x',bounds.minZ,-32,32,bounds.height,clerestory,layout.apronY);wall('z',-32,bounds.minZ,22,bounds.height,[maintenancePortal,...clerestory],layout.apronY);wall('z',32,bounds.minZ,22,bounds.height,[adminPortal,...adminWindows,...clerestory],layout.apronY);
+  for(const win of clerestory)for(const [axis,at] of [['x',bounds.minZ],['z',-32],['z',32]])window(axis,at,win.center,win.width,win.bottom,win.height);
+  // Seams belong to the panel normal map. Full-height seam strips would also
+  // run across the clear openings of the clerestory windows.
+  for(const z of [bounds.minZ,22])box('concrete',[0,-.58,z+(z===22?.101:-.101)],[64,1.14,.018]);
+  for(const x of [-32,32])box('concrete',[x+Math.sign(x)*.101,-.58,-8],[.018,1.14,60]);
   window('x',22,-5.5,4.4,1.1,2.45);window('x',22,5.5,3.5,2.35,3.05);window('z',32,5,4.4,3.9,5.9);frameDoor('x',22,0,2.2,2.6,'green');frameDoor('z',32,5,2.4,2.6,'green');frameDoor('z',-32,-25,2.4,2.8,'green');
   for(const dock of layout.docks){
    openings.push({...dock,purpose:dock.purpose==='receiving'?'Recepción':'Despacho',normal:[0,0,1]});frameDoor('x',22,dock.center,dock.width,dock.height);
    for(const side of [-1,1]){box('rubber',[dock.center+side*2.28,2.4,22.12],[.3,4.8,.34]);box('rubber',[dock.center+side*1.75,-.28,22.28],[.3,.85,.3]);box('yellow',[dock.center+side*2.48,.6,21.65],[.17,1.2,.17]);}
    box('rubber',[dock.center,4.98,22.12],[4.86,.28,.34]);box('roof',[dock.center,5.3,22],[4.65,.42,.5]);
    // Flush, physically supported transfer plates keep both deck heights zero.
-   box('trim',[dock.center,-.045,21.65],[2.9,.09,1.7],true,'dock-bridges',[0,0,0],'dock-bridge');
+   // A 1.5 mm lip separates the tread from the underlying floor at the joint.
+   box('trim',[dock.center,-.0435,21.65],[2.9,.09,1.7],true,'dock-bridges',[0,0,0],'dock-bridge');
    for(const x of [-.85,.85]){cylinder('trim',[dock.center+x,-.28,21.8],.055,.55,[Math.PI/4,0,0]);box('steel',[dock.center+x,-.5,21.9],[.12,.08,.7]);}
    for(const side of [-1,1])box('yellow',[dock.center+side*1.85,layout.apronY+.1,28.6],[.12,.2,5.6],true,'outdoor:dock-guides:'+dock.id,[0,0,0],'outdoor-envelope');paintRect([dock.center-2.45,23.1,dock.center+2.45,36.4],'yellow',layout.apronY+.012);
   }
@@ -209,7 +220,7 @@ export function buildCediFacility(doc,roomId,plan,objects=[]){
    doc.setBehaviors(object,[Object.assign(schema.defaultBehavior('collision'),{enabled:batch.solid}),...(['outdoor-ground','mezzanine-floor'].includes(batch.role)?[schema.defaultBehavior('teleport')]:[]),material(batch.key)]);
    object.userData.practiceFacility={role:batch.role,layoutId:layout.id,finish:batch.key,bakedParts:batch.parts,partition:batch.partition};own(object);triangles+=positions.length/9;
   }
-  const environment=Object.assign(schema.studio.defaultEnvironment(roomId),{sky:'color',skyColor:'#b8ccd3',horizonColor:'#d5dedc',groundColor:'#7e8b83',sunColor:'#fff1dc',sunIntensity:.95,ambientIntensity:.72,exposure:1.08,shadows:false,renderQuality:'balanced'});
+  const environment=Object.assign(schema.studio.defaultEnvironment(roomId),{sky:'day',skyColor:'#a6c0d0',horizonColor:'#e3e5df',groundColor:'#87908e',sunColor:'#ffefd7',sunIntensity:1.05,ambientIntensity:.45,exposure:.98,shadows:false,renderQuality:'balanced'});
   doc.setStudio({environments:(doc.studio&&doc.studio.environments||[]).filter(row=>row.roomId!==roomId).concat(environment)});
   const outdoor={version:1,siteBounds:layout.siteBounds,groundBounds:layout.groundBounds,physicalBounds:{...layout.groundBounds,minY:layout.apronY-.24,maxY:10.32},worldBoundary:{...layout.worldBoundary,floorY:layout.apronY},floorY:layout.apronY,
    pavementRects:pavingRects,terrainRects,roads,sourceFloorRects:[[bounds.minX,bounds.minZ,bounds.maxX,bounds.maxZ]],ramp:layout.aisles.pedestrianRamp,annexes:layout.annexes,
@@ -219,5 +230,5 @@ export function buildCediFacility(doc,roomId,plan,objects=[]){
    adaptations:[{kind:'unified-cedi-u-layout',reason:'CEDI-01 a CEDI-05 comparten la misma instalación, con recepción y despacho frontales, muelles a cota interior y patio deprimido. Las existencias y operaciones se configuran por práctica.',layoutId:layout.id}],
    costs:{bakedGeometryTriangles:triangles,batches:batches.size,parts:[...batches.values()].reduce((sum,batch)=>sum+batch.parts,0),dynamicLights:0,shadowMaps:0},
    limits:'Instalación didáctica genérica. Puertas abiertas y puentes fijos; el flujo, los camiones y el inventario se validan como actores nativos separados. No se calculan lux ni capacidad estructural de la nave.'};
- }finally{boxGeometry.dispose();cylinderGeometry.dispose();}
+ }finally{boxGeometry.dispose();cylinderGeometry.dispose();paintGeometry.dispose();}
 }

@@ -36,7 +36,15 @@ test('all ten facilities have real enclosed CAD envelopes, usable openings, text
         const a=floorBoxes[i],b=floorBoxes[j],dx=Math.min(a.max.x,b.max.x)-Math.max(a.min.x,b.min.x),dz=Math.min(a.max.z,b.max.z)-Math.max(a.min.z,b.min.z);
         assert(dx<1e-5||dz<1e-5,'Coplanar duplicate floor slabs cause texture fighting.');
       }
-      for(const floor of facility.floors){const material=f.document.getBehaviors(floor).find(row=>row.type==='surfaceMaterial');assert.equal(material.preset,'concrete');assert.equal(material.colorMapMode,'preserve');assert.equal(material.name,'Hormigón');assert(f.document.getBehaviors(floor).some(row=>row.type==='teleport'&&row.enabled));}
+      for(const floor of facility.floors){
+        const material=f.document.getBehaviors(floor).find(row=>row.type==='surfaceMaterial');
+        assert.equal(material.preset,floor===facility.floor?'tile-concrete':'concrete');
+        assert.equal(material.colorMapMode,'preserve');
+        if(floor===facility.floor){assert.match(material.texture,/FloorTile01-D/);assert.equal(material.roughnessMap,material.metalnessMap);}
+        assert(f.document.getBehaviors(floor).some(row=>row.type==='teleport'&&row.enabled));
+      }
+      const fixtureLayout=require('../../packages/render-three/schema/industrial-lighting.js').describeRoom(native.THREE,f.document,'hall');
+      assert(fixtureLayout?.fixtures.length>=4 && fixtureLayout.selected.length===4);
       const measures=costs(objects,{validate:(value,message)=>assert(value,message)});
       assert(measures.drawCalls-facility.outdoor.costs.batches<=38,'The unchanged interior keeps its original draw bound.');assert(facility.outdoor.costs.batches<=12,'The physical yard, outer boundary and two neighbouring warehouses add at most twelve static batches.');assert(measures.drawCalls<=50);assert(measures.triangles<26000);assert.equal(measures.lights,0);assert.equal(facility.costs.dynamicLights,0);assert.equal(facility.costs.shadowMaps,0);
       assert(facility.costs.parts>200,'Profiles, seams, fixtures and services are real geometry, not text-only claims.');
@@ -136,11 +144,13 @@ test('the actual configurable project persists exterior IDs and physical bounds 
     const built=native.buildConfigurablePracticeScene(f.document,'hall','CEDI-01',{mode:'manual',scene:f.scene});
     const saved=native.validateDocument(await f.document.serialize(),v=>v),level=saved.studio.moduleData['sector.logistics-industrial'].levels.find(row=>row.roomId==='hall');
     assert.deepEqual(level.facility.outdoor,built.manifest.facility.outdoor,'The real project manifest must include the exterior, not only temporary runtime userData.');
-    assert.equal(level.facility.outdoor.physicalBounds.minX,-94);assert.equal(level.facility.outdoor.physicalBounds.maxX,94);
-    assert.equal(level.facility.outdoor.worldBoundary.height,2.4);assert.equal(level.facility.outdoor.costs.batches,12);
+    const layout=require('../../modules/logistica-industrial/practices/configurable/CediLayout.cjs').layout();
+    assert.equal(level.facility.layoutId,layout.id);
+    for(const [axis,value] of Object.entries(layout.groundBounds))assert.equal(level.facility.outdoor.physicalBounds[axis],value);
+    assert.deepEqual(level.facility.outdoor.worldBoundary,{...layout.worldBoundary,floorY:layout.apronY});
     await next.document.load(saved);next.ctx.collisionWorld.setRoom('hall');
     assert(level.facility.outdoor.objectIds.every(id=>next.document.getObject(id)));
-    const b=level.facility.outdoor.worldBoundary,x=level.facility.outdoor.road.center;
-    assert.equal(next.ctx.collisionWorld.canOccupyCapsule(new native.THREE.Vector3(x,1.6,b.maxZ),{radius:.25,height:1.6,eyeHeight:1.6}),false,'The outer wall is present and physical in the saved actual practice project.');
+    const b=level.facility.outdoor.worldBoundary,road=level.facility.outdoor.roads[0],x=(road[0]+road[2])/2;
+    assert.equal(next.ctx.collisionWorld.canOccupyCapsule(new native.THREE.Vector3(x,b.floorY+1.6,b.maxZ),{radius:.25,height:1.6,eyeHeight:1.6}),false,'The outer wall is present and physical in the saved actual practice project.');
   }finally{native.releaseGeometry(f);native.releaseGeometry(next);}
 });

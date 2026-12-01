@@ -26,6 +26,19 @@ test('a local registry exposes only declared registered tools and rejects unknow
  assert.throws(()=>registry.register('execute_javascript',()=>{}),/declarada/);await assert.rejects(registry.execute('get_context',{code:'alert(1)'}));await assert.rejects(registry.execute('update_component',{componentId:'x',patch:{visible:false}}),/disponible/);await assert.rejects(registry.execute('get_context',{}, {expectedIdentity:'old'}),error=>error.code==='session_changed');
  registry.dispose();await assert.rejects(registry.execute('get_context'),error=>error.code==='assistant_disposed');
 });
+test('library lookups and placement use the active editable catalogue', async t => {
+ const {bridge,editor,document}=fixture(t);
+ const board={id:'workshop-board',name:'Pizarra para dibujo',kind:'surface',origin:'library',action:{type:'workshopSurface',kind:'board'}};
+ editor.resourceBrowser={resources:[board,{...board,id:'draft-board',status:'development'}]};
+ editor.placeResource=async resource=>document.addWorkshopSurface('hall',resource.action.kind);
+ const list=await bridge.registry.execute('search_library',{query:'pizarra dibujo'});
+ assert.deepEqual(list.resources.map(row=>row.id),[board.id]);
+ const placed=await bridge.registry.execute('insert_library_resource',{resourceId:board.id});
+ assert(document.getObject(placed.created.id));
+ await assert.rejects(bridge.registry.execute('insert_library_resource',{resourceId:'draft-board'}));
+ editor.editable=false;editor.active=false;
+ await assert.rejects(bridge.registry.execute('insert_library_resource',{resourceId:board.id}));
+});
 test('context and component reads stay inside the authorized current level and contain bounded declarative metadata',async t=>{
  const {bridge,item,foreign,editor}=fixture(t),context=await bridge.registry.execute('get_context',{});assert.equal(context.editable,true);assert(context.identity.includes('owner-a'));assert.equal(context.selected,null);assert(context.objects.some(row=>row.id===item.userData.editorId));assert(!JSON.stringify(context).includes(foreign.name));assert.equal(context.document,undefined);assert.equal(context.imports,undefined);
  const found=await bridge.registry.execute('list_components',{query:'pallet',limit:10});assert.equal(found.components.length,1);assert.equal(found.components[0].id,item.userData.editorId);await assert.rejects(bridge.registry.execute('inspect_component',{componentId:foreign.userData.editorId}),error=>error.code==='assistant_component_missing');

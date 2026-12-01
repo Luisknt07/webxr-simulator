@@ -64,7 +64,7 @@ test('depressed yard, parking, roads and closed outer boundary persist as ordina
   for(const entry of facility.outdoor.entrances){const y=(entry.floorY===undefined?-1.15:entry.floorY)+1.6,from=entry.axis==='x'?new T.Vector3(entry.center,y,entry.wallCoordinate-1):new T.Vector3(entry.wallCoordinate-1,y,entry.center),to=entry.axis==='x'?new T.Vector3(entry.center,y,entry.wallCoordinate+1):new T.Vector3(entry.wallCoordinate+1,y+.23,entry.center);assert(world.moveCapsule(from,to,capsule).distanceTo(to)<.02,'Site gate is obstructed: '+entry.id);}
   const from=new T.Vector3(29,.45,79.8),to=new T.Vector3(29,.45,81.5),stopped=world.moveCapsule(from,to,capsule);assert(stopped.z<80.4&&stopped.z>79.8,'World boundary must stop walking before the road edge.');
   assert(restored.some(object=>next.document.getBehaviors(object).some(config=>config.type==='surfaceMaterial'&&config.emissiveIntensity>1)));
-  assert.equal(next.document.studio.environments.find(row=>row.roomId==='hall').ambientIntensity,.72);
+  assert.deepEqual(next.document.studio.environments.find(row=>row.roomId==='hall'),facility.environment);
  }finally{native.releaseGeometry(f);native.releaseGeometry(next);}
 });
 

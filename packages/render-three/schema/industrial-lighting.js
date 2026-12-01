@@ -6,9 +6,10 @@ const {budget} = require('./industrial-rendering.js');
 // intact. Earlier industrial defaults used a low outdoor key and a fill from
 // below, while the visible LED meshes did not illuminate anything themselves.
 const SHELL = /\b(?:CEDI|RV)\b.*(?:cubierta|muro|pared|piso|suelo|ventana|franja|cerramiento|luminaria|techo)/i;
+const FIXTURE_BANK = /^(?:CEDI compartido|Instalación)\s*·\s*(?:Luminarias|Difusores) LED\b/i;
 const close = (a, b) => Math.abs(a - b) < .00001;
 function isShell(object) {
-  for (let node = object; node; node = node.parent) if ((node.userData || {}).editorIndustrialShell || SHELL.test(node.name || '')) return true;
+  for (let node = object; node; node = node.parent) if ((node.userData || {}).editorIndustrialShell || SHELL.test(node.name || '') || FIXTURE_BANK.test(node.name || '')) return true;
   return false;
 }
 function isIndustrialInterior(document, roomId) {
@@ -37,21 +38,51 @@ const isVisible = object => {
 const MAX_FIXTURES = 24, FIXTURE = /\bluminaria\s+LED\b/i;
 const ENCLOSURE = /\b(?:cubierta|muro|pared|piso|suelo|techo)\b/i;
 
+// A saved CAD bank contains unindexed triangles. Each rectangular diffuser has
+// two downward triangles with the same bounds, even after moving its actor.
+function readDiffusers(THREE, object, surface, facingDown, fixtures) {
+  object.updateWorldMatrix(true, true);
+  object.traverse(mesh => {
+    if (!mesh.userData.cadVisual || !mesh.geometry || !isVisible(mesh)) return;
+    const {position, normal} = mesh.geometry.attributes;
+    if (!position || !normal) return;
+    const orientation = mesh.getWorldQuaternion(new THREE.Quaternion());
+    const scale = mesh.getWorldScale(new THREE.Vector3()), seen = new Set();
+    for (let i = 0; i + 2 < position.count && fixtures.length < MAX_FIXTURES; i += 3) {
+      if (normal.getY(i) > -.99 || normal.getY(i+1) > -.99 || normal.getY(i+2) > -.99) continue;
+      const x0 = Math.min(position.getX(i), position.getX(i+1), position.getX(i+2));
+      const x1 = Math.max(position.getX(i), position.getX(i+1), position.getX(i+2));
+      const z0 = Math.min(position.getZ(i), position.getZ(i+1), position.getZ(i+2));
+      const z1 = Math.max(position.getZ(i), position.getZ(i+1), position.getZ(i+2));
+      const y = position.getY(i), key = [x0,x1,y,z0,z1].join(',');
+      const width = (x1-x0)*Math.abs(scale.x), depth = (z1-z0)*Math.abs(scale.z);
+      if (seen.has(key) || width < .12 || width > 12 || depth < .07 || depth > 6) continue;
+      seen.add(key);
+      fixtures.push({position:mesh.localToWorld(new THREE.Vector3((x0+x1)/2, y-.006, (z0+z1)/2)),
+        orientation:orientation.clone().multiply(facingDown), width, depth,
+        color:surface.emissive || '#f3f7fa', power:Math.min(2,surface.emissiveIntensity)});
+    }
+  });
+}
+
 function describeRoom(THREE, document, roomId) {
   if (!document?.additions?.size) return null;
   const fixtures = [], bounds = new THREE.Box3(), box = new THREE.Box3();
   const facingDown = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   document?.additions?.forEach(entry => {
     const {object, descriptor} = entry;
-    if (entry.roomId && entry.roomId !== roomId || !object || descriptor?.type !== 'box' || !isVisible(object)) return;
+    if (entry.roomId && entry.roomId !== roomId || !object || !isVisible(object)) return;
     const name = object.name || '';
+    const bank = descriptor?.type === 'cad' && FIXTURE_BANK.test(name);
+    if (!bank && descriptor?.type !== 'box') return;
     if (ENCLOSURE.test(name) && isShell(object) && !FIXTURE.test(name)) {
       object.updateWorldMatrix(true, true);
       bounds.union(box.setFromObject(object));
     }
-    if (fixtures.length >= MAX_FIXTURES || !FIXTURE.test(name)) return;
+    if (fixtures.length >= MAX_FIXTURES || !bank && !FIXTURE.test(name)) return;
     const surface = document.getBehaviors?.(object)?.find(behavior => behavior.type === 'surfaceMaterial' && behavior.enabled !== false);
     if (surface?.emissiveMode !== 'custom' || !(surface.emissiveIntensity > 0)) return;
+    if (bank) {readDiffusers(THREE, object, surface, facingDown, fixtures); return;}
     object.updateWorldMatrix(true, false);
     const position = object.getWorldPosition(new THREE.Vector3());
     const {x, y, z} = object.getWorldScale(new THREE.Vector3());
@@ -67,6 +98,8 @@ function describeRoom(THREE, document, roomId) {
     fixtures.forEach(fixture => bounds.expandByPoint(fixture.position));
     bounds.min.add(new THREE.Vector3(-5, -5.5, -5));
     bounds.max.add(new THREE.Vector3(5, .4, 5));
+  } else {
+    fixtures.forEach(fixture => bounds.expandByPoint(fixture.position));
   }
   const center = bounds.getCenter(new THREE.Vector3());
   // A stable spread of fixtures avoids moving lights as the operator turns.

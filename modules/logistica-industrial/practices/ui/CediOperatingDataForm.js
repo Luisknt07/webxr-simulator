@@ -6,13 +6,13 @@ const HANDLING=[['standard','Estándar'],['fragile','Frágil'],['keep-dry','Mant
 
 /** Editable operating records only. Geometry, custody and capacity belong to the host. */
 export default class CediOperatingDataForm{
- constructor(host,{value,onChange,practiceId='CEDI-01',onGuide}={}){
+ constructor(host,{value,onChange,practiceId='CEDI-01',onGuide,onNavigate}={}){
   this.value=clone(value||operatingData.defaults());this.catalog=operatingData.productCatalog;this.practiceId=practiceId;this.onGuide=onGuide;this.expandedTables=new Set();this.bindReferenceIds();this.onChange=onChange;this.disposed=false;this.root=node('section','st-cedi-data');this.root.setAttribute('aria-label','Datos de operación del CEDI');host.appendChild(this.root);
   this.root.appendChild(node('h3','','Datos de la operación'));
   this.root.appendChild(node('p','st-practice-note','Configura referencias, documentos y capacidad para esta instalación. Son datos del escenario; las ubicaciones, el apoyo físico y las operaciones se comprueban al prepararlo e interactuar.'));
   this.quickStart=node('section','st-cedi-quick-start');this.root.appendChild(this.quickStart);this.renderQuickStart();
   this.navigation=node('nav','st-cedi-data-tabs');this.navigation.setAttribute('aria-label','Secciones de datos del CEDI');this.root.appendChild(this.navigation);this.sections={};this.buttons={};
-  for(const [id,label]of [['products','1 · Productos'],['purchases','2 · Compras'],['inventory','3 · Inventario'],['demand','4 · Pedidos'],['capacity','5 · Capacidad']]){const button=node('button','',label);button.type='button';button.setAttribute('data-cedi-pane',id);button.addEventListener('click',()=>this.selectPane(id));this.navigation.appendChild(button);this.buttons[id]=button;const section=node('section','st-cedi-data-section');section.setAttribute('data-cedi-section',id);this.root.appendChild(section);this.sections[id]=section;}
+  for(const [id,label]of [['products','1 · Productos'],['purchases','2 · Compras'],['inventory','3 · Inventario'],['demand','4 · Pedidos'],['capacity','5 · Capacidad']]){const button=node('button','',label);button.type='button';button.setAttribute('data-cedi-pane',id);button.addEventListener('click',()=>onNavigate?onNavigate(id):this.selectPane(id));this.navigation.appendChild(button);this.buttons[id]=button;const section=node('section','st-cedi-data-section');section.setAttribute('data-cedi-section',id);this.root.appendChild(section);this.sections[id]=section;}
   this.summary=node('div','st-cedi-data-summary');this.summary.setAttribute('aria-live','polite');this.root.appendChild(this.summary);this.status=node('p','st-practice-status');this.status.setAttribute('role','status');this.root.appendChild(this.status);this.pane='products';this.render();
  }
  bindReferenceIds(){this.productReferenceIds=new WeakMap();this.supplierReferenceIds=new WeakMap();for(const row of this.value.products||[])this.productReferenceIds.set(row,row.sku);for(const row of this.value.suppliers||[])this.supplierReferenceIds.set(row,row.id);}

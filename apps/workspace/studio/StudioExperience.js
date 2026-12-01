@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import playRoutes from '../PlayRoute.cjs';
 import StudioClient, {StudioRoomConnection} from './StudioClient.js';
 import StudioTools from '../../../modules/logistica-industrial/integrations/StudioTools.js';
 import EducationRuntime from '../../../modules/educacion/functions/aprendizaje/runtime/EducationRuntime.js';
@@ -104,7 +105,7 @@ export default class StudioExperience {
   async continueInitialExperience(){
     const invitation = new URL(window.location).searchParams.get('room');
     if (invitation && !ROOM_IDS.includes(invitation) && this.client.user) {this.prepareRoomEntry(()=>this.joinRoom(invitation));return;}
-    if(new URL(window.location).pathname==='/play'){await this.editor.ready;const params=new URL(window.location).searchParams;if(params.has('practice')){try{const restored=this.practiceCampaign.navigationSettings(params);await this.practiceCampaign.launch(params.get('practice'),restored.settings);if(restored.notice)this.message(restored.notice);}catch(error){this.message(error.message);this.open('scenes');}}else if(!['scene','libraryScene','project'].some(key=>params.get(key)))this.open('scenes');if(params.get('panel')==='rooms')this.open('rooms');}
+    if(new URL(window.location).pathname==='/play'){await this.editor.ready;const params=new URL(window.location).searchParams;if(params.has('practice')){try{const restored=this.practiceCampaign.navigationSettings(params);if(!restored.restored){window.location.replace('/play?configure='+encodeURIComponent(params.get('practice')));return;}await this.practiceCampaign.launch(params.get('practice'),restored.settings);if(params.get('group')==='create'){await this.createSharedRoom();this.open('rooms');}}catch(error){this.message(error.message);this.open('scenes');}}else if(!['scene','libraryScene','project'].some(key=>params.get(key)))this.open('scenes');if(['rooms','scenes','examples'].includes(params.get('panel')))this.open(params.get('panel'));}
   }
   needsAvatarSetup(){return !!(this.client.user&&this.client.user.avatar&&this.client.user.avatar.configured!==true);}
   prepareRoomEntry(action){this.avatarSession=true;this.avatarNext=async()=>{await action();this.open('rooms');if(this.room&&this.client.user.avatar.representation==='camera'&&!this.ctx.vrMode)await this.roomMedia.requestCameraOnConnect();};this.open('avatar');}
@@ -289,12 +290,17 @@ export default class StudioExperience {
     if (this.administration) this.administration.close();
     if (!this.client.user && ['avatar', 'sessions', 'rooms','participants','chat', 'progress', 'users', 'classroom'].includes(page)) page = 'account';
     this.editor.hooks.unlock(); this.editor.hooks.clearKeyboard(); this.close(true); this.page = page; this.drawer.textContent = ''; this.drawer.hidden = false; this.shade.hidden = false; this.menuButton.setAttribute('aria-expanded', 'true');
-    this.drawer.className = 'studio-drawer' + (page === 'avatar' ? ' studio-avatar-editor-modal' : '') + (page === 'scenes' ? ' studio-scene-library-modal' : ['personal','camera','controls'].includes(page)?' st-app-menu':'');this.drawer.dataset.stPage=page; this.drawer.setAttribute('aria-label', page === 'scenes' ? 'Biblioteca de escenarios' : 'Mi espacio');
-    const head = el('div', undefined, this.drawer, 'studio-drawer-head'); el('h1', ({account: this.client.user ? 'Mi cuenta' : 'Iniciar sesión', avatar: this.avatarSession ? 'Prepárate para la sesión' : this.needsAvatarSetup() ? 'Elige tu avatar' : 'Mi avatar', sessions: 'Sesiones guardadas', rooms: 'Sesiones multiusuario',participants:'Participantes y micrófonos',chat:'Chat de la sala', progress: 'Mi progreso', settings: 'Ajustes', controls: 'Controles y ayuda', workshop:'Taller · herramientas y construcción',camera:'Cámara y navegación', scenes: 'Escenarios', classroom: 'Mis prácticas', users: 'Administración'})[page] || 'Mi espacio', head); const closer = button(head, '×', () => {if(this.avatarSession){this.avatarNext=null;this.avatarSession=false;}this.close();}); closer.setAttribute('aria-label', 'Cerrar panel');
+    this.drawer.className = 'studio-drawer' + (page === 'avatar' ? ' studio-avatar-editor-modal' : '') + (['scenes','examples'].includes(page) ? ' studio-scene-library-modal' : ['personal','camera','controls'].includes(page)?' st-app-menu':'');this.drawer.dataset.stPage=page; this.drawer.setAttribute('aria-label', ['scenes','examples'].includes(page) ? 'Biblioteca de escenarios' : 'Mi espacio');
+    const head = el('div', undefined, this.drawer, 'studio-drawer-head'); el('h1', ({examples:'Escenarios incluidos', account: this.client.user ? 'Mi cuenta' : 'Iniciar sesión', avatar: this.avatarSession ? 'Prepárate para la sesión' : this.needsAvatarSetup() ? 'Elige tu avatar' : 'Mi avatar', sessions: 'Sesiones guardadas', rooms: 'Sesiones multiusuario',participants:'Participantes y micrófonos',chat:'Chat de la sala', progress: 'Mi progreso', settings: 'Ajustes', controls: 'Controles y ayuda', workshop:'Taller · herramientas y construcción',camera:'Cámara y navegación', scenes: 'Escenarios', classroom: 'Mis prácticas', users: 'Administración'})[page] || 'Mi espacio', head); const closer = button(head, '×', () => {if(this.avatarSession){this.avatarNext=null;this.avatarSession=false;}this.close();}); closer.setAttribute('aria-label', 'Cerrar panel');
     this.content = el('div', undefined, this.drawer, 'studio-drawer-content');
     if(['rooms','participants','chat'].includes(page)){this.drawer.classList.add('studio-room-panel');this.drawer.setAttribute('aria-label',page==='rooms'?'Sesiones multiusuario':page==='participants'?'Participantes y micrófonos':'Chat de la sala');}
     if(['camera','controls'].includes(page))button(this.content,'← Volver al menú',()=>this.open('personal'),'st-menu-back');
-    if(page==='workshop'){this.workshopPanelCleanup=mountWorkshopPanel(this,this.content);}else if(page==='camera'){el('p','Elige cómo recorrer la instalación o guarda una foto y un vídeo de la vista 3D.',this.content,'st-menu-description');this.menuSceneTools=this.mountPracticeSceneTools(this.content);}else if(page==='participants')this.participants();else if(page==='chat')this.chat();else if (page === 'account') this.account(); else if (page === 'avatar') this.avatar(); else if (page === 'sessions') this.guard(() => this.sessions()); else if (page === 'rooms') this.rooms(); else if (page === 'progress') this.progress(); else if (page === 'settings') this.settings(); else if (page === 'controls') this.help(); else if (page === 'users') this.guard(() => this.users()); else if (page === 'classroom') this.guard(() => this.classroom()); else if (page === 'scenes') this.guard(() => this.scenes()); else this.personal();
+    if(page==='workshop'){this.workshopPanelCleanup=mountWorkshopPanel(this,this.content);}else if(page==='camera'){el('p','Elige cómo recorrer la instalación o guarda una foto y un vídeo de la vista 3D.',this.content,'st-menu-description');this.menuSceneTools=this.mountPracticeSceneTools(this.content);}else if(page==='participants')this.participants();else if(page==='chat')this.chat();else if (page === 'account') this.account(); else if (page === 'avatar') this.avatar(); else if (page === 'sessions') this.guard(() => this.sessions()); else if (page === 'rooms') this.rooms(); else if (page === 'progress') this.progress(); else if (page === 'settings') this.settings(); else if (page === 'controls') this.help(); else if (page === 'users') this.guard(() => this.users()); else if (page === 'classroom') this.guard(() => this.classroom()); else if (page === 'scenes' || page === 'examples') {
+      // Saving an avatar may open the gallery while that write still holds guard().
+      // Loading cards is a read; individual scene selections keep their write guard.
+      const content=this.content;
+      this.scenes(page==='examples').catch(error=>{if(content===this.content&&content.isConnected)this.message(error.message);});
+    } else this.personal();
     closer.focus();
   }
   needAccount() { if (!this.client.user) { this.open('account'); this.message('Inicia sesión para sincronizar esta información.'); return true; } return false; }
@@ -346,9 +352,9 @@ export default class StudioExperience {
     if (access && access.enabled && !access.canEdit()) await access.initialize(new URLSearchParams());
     await this.openEditor(); if (this.editor.projectLibrary) this.editor.projectLibrary.open();
   }
-  async scenes() {
+  async scenes(examplesOnly = false) {
     const content = this.content, access = this.editor.accessView;
-    if(this.client.user&&this.practiceCampaign){const browser=await this.practiceCampaign.catalogue(content,{onClose:()=>this.close()});if(browser)this.campaignBrowser=browser;return;}
+    if(!examplesOnly&&this.client.user&&this.practiceCampaign){const browser=await this.practiceCampaign.catalogue(content,{onClose:()=>this.close()});if(browser)this.campaignBrowser=browser;return;}
     if (access && access.enabled) return access.gallery(content, this);
     el('p', 'El catálogo público requiere el servidor de proyectos. Puedes explorar el escenario actual.', content, 'studio-muted');
   }
@@ -447,11 +453,19 @@ export default class StudioExperience {
     if (!checkpoints.length) el('p', 'Todavía no hay ejecuciones guardadas.', content);
     checkpoints.forEach(checkpoint => { const card = el('div', undefined, content, 'studio-card'); el('strong', checkpoint.name, card); el('p', new Date(checkpoint.createdAt).toLocaleString() + ' · revisión ' + checkpoint.projectRevision, card, 'studio-muted'); button(card, 'Reanudar', () => this.guard(async () => { const saved = await this.client.getCheckpoint(checkpoint.id); await this.loadExecution(saved.projectId, saved.projectRevision, saved.roomId, saved.state); this.close(); this.message('Ejecución reanudada.'); }), 'studio-primary'); button(card, 'Eliminar sesión', () => this.guard(async () => { await this.client.deleteCheckpoint(checkpoint.id); this.open('sessions'); })); });
   }
+  practiceRoomSource(){
+    if(!this.editor.transientPractice)return null;
+    const campaign=this.practiceCampaign,manifest=campaign?.activeManifest();
+    if(!manifest?.practiceId)return null;
+    if(campaign.attempt?.practiceId===manifest.practiceId)return {attemptId:campaign.attempt.id};
+    return {practiceId:manifest.practiceId,settings:manifest.settings||manifest.plan};
+  }
   captureExecution(shared = false, {catalog = false} = {}) {
     if (this.editor.active) throw new Error('Pulsa Probar antes de guardar una ejecución.');
-    if (!this.editor.currentProject || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
-    if (!catalog && (/^(public-|library-)/.test(this.editor.currentProject.id) || ['public', 'template'].includes(this.editor.currentProject.access && this.editor.currentProject.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
-    return {format: 'hello-studio-execution', version: 1, simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
+    if ((!this.editor.currentProject && !((catalog||shared)&&this.practiceRoomSource())) || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
+    if (!catalog && !shared && (/^(public-|library-)/.test(this.editor.currentProject.id) || ['public', 'template'].includes(this.editor.currentProject.access && this.editor.currentProject.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
+    const ledger=(catalog||shared)&&this.editor.transientPractice&&this.editor.practiceController?.roomLedger?.();
+    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
       camera: {position: this.ctx.cameraRig.position.toArray(), quaternion: this.ctx.cameraRig.quaternion.toArray(),
         headPosition: this.ctx.camera ? this.ctx.camera.position.toArray() : undefined, headQuaternion: this.ctx.camera ? this.ctx.camera.quaternion.toArray() : undefined}};
   }
@@ -465,12 +479,15 @@ export default class StudioExperience {
   async loadExecution(projectId, revision, roomId, state) {
     if (this.room) throw new Error('Sal de la sala compartida antes de reanudar otra ejecución.');
     if (!state || state.format !== 'hello-studio-execution' || state.version !== 1) throw new Error('La sesión usa un formato incompatible.');
-    const project = await this.editor.projectClient.getProject(projectId);
+    let project = await this.editor.projectClient.getProject(projectId);
     if (project.revision !== revision) throw new Error('El proyecto cambió desde esta sesión. Restaura su revisión original antes de reanudar.');
+    if(project.access?.sourceProjectId==='practice-template'){
+      project=await this.practiceCampaign.prepareSharedDocument(state.practice,project);
+    }
     if (this.editor.dirty) await this.editor.keepCurrentProject();
     if (this.editor.active) this.editor.leave(); await this.editor.applyServerProject(project);
     const index = ROOM_IDS.indexOf(roomId); if (index < 0) throw new Error('Sala de la sesión no compatible.'); if (this.ctx.room !== index) await this.editor.hooks.gotoRoom(index);
-    restoreSimulation(this.editor.simulation, state.simulation); this.editor.simulationPaused = !!state.paused;
+    restoreSimulation(this.editor.simulation, state.simulation);this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger); this.editor.simulationPaused = !!state.paused;
     // A late join or resumed checkpoint must not award historical events again.
     if (this.education && this.education.seenEvents) (this.editor.simulation.events || []).forEach(event => this.education.seenEvents.add(event.id));
     if (state.camera && Array.isArray(state.camera.position) && state.camera.position.length === 3 && state.camera.position.every(Number.isFinite)) this.ctx.cameraRig.position.fromArray(state.camera.position);
@@ -536,9 +553,10 @@ export default class StudioExperience {
     }
     el('p','Crea una sesión o entra con una invitación. Configurarás tu avatar antes de conectar.',content,'studio-muted');
     const create=el('section',undefined,content,'studio-card');el('h2','Crear una sesión',create);
-    el('strong',this.editor.currentProject&&this.editor.currentProject.name||'Abre un escenario para comenzar',create);
+    const practice=this.practiceRoomSource();
+    el('strong',practice?this.practiceCampaign.activeManifest().practiceId+' · práctica actual':this.editor.currentProject?.name||'Abre un escenario para comenzar',create);
     el('p','Tú serás el creador y controlarás la simulación. Las salas del catálogo no consumen tu límite de proyectos.',create,'studio-muted');
-    const start=button(create,'Crear sala con este escenario',()=>this.prepareRoomEntry(()=>this.createSharedRoom()),'studio-primary');start.disabled=!this.editor.currentProject||!!this.editor.active;start.dataset.roomCreate='';
+    const start=button(create,'Crear sala con este escenario',()=>this.prepareRoomEntry(()=>this.createSharedRoom()),'studio-primary');start.disabled=(!this.editor.currentProject&&!practice)||!!this.editor.active;start.dataset.roomCreate='';
     if(this.editor.active)el('p','Pulsa Probar para crear la sala con este escenario.',create,'studio-muted');
     const join=el('section',undefined,content,'studio-card');el('h2','Unirse a una sesión',join);
     const form=el('form',undefined,join,'studio-form'),code=input(form,'Código de invitación o enlace');code.placeholder='Ej. A1B2C3D4E5F6';code.maxLength=2048;code.autocomplete='off';code.spellcheck=false;code.required=true;code.dataset.roomCode='';
@@ -572,10 +590,9 @@ export default class StudioExperience {
     if(pause)pause.textContent=this.editor.simulationPaused?'Reanudar simulación':'Pausar simulación';
   }
   roomCode(value){
-    let code=String(value||'').trim();if(/^https?:\/\//i.test(code)){try{code=new URL(code).searchParams.get('room')||'';}catch(_){code='';}}
-    code=code.replace(/[\s-]/g,'').toUpperCase();if(!/^[A-F0-9]{12}$/.test(code))throw Error('Escribe los 12 caracteres del código o pega el enlace de invitación.');return code;
+    return playRoutes.roomCode(value);
   }
-  roomInvitation(){const media=this.client.capabilities&&this.client.capabilities.roomRealtime,origin=media&&media.inviteOrigin||new URL(window.location).origin,url=new URL('/play',origin);url.searchParams.set('scene','vr-robot-dispatch');url.searchParams.set('room',this.room.code);return url.href;}
+  roomInvitation(){const media=this.client.capabilities&&this.client.capabilities.roomRealtime,origin=media&&media.inviteOrigin||new URL(window.location).origin,url=new URL('/play',origin);url.searchParams.set('room',this.room.code);return url.href;}
   async joinRoom(code, role) { const invitation=this.roomCode(code);if(this.needsAvatarSetup()){this.avatarNext=async()=>{await this.joinRoom(invitation,role);this.open('rooms');};this.open('avatar');return;}const room = await this.client.joinRoom(invitation, role); await this.attachRoom(room); }
   async createSharedRoom(){
     if(this.needsAvatarSetup()){this.avatarNext=async()=>{await this.createSharedRoom();this.open('rooms');};this.open('avatar');return;}
@@ -583,18 +600,26 @@ export default class StudioExperience {
     this.enteringRoom=this.createSharedRoomNow();try{return await this.enteringRoom;}finally{this.enteringRoom=null;}
   }
   async createSharedRoomNow(){
-    if(this.editor.active)throw Error('Pulsa Probar antes de crear una sala.');const project=this.editor.currentProject;if(!project)throw Error('Abre un escenario antes de crear la sala.');
+    if(this.editor.active)throw Error('Pulsa Probar antes de crear una sala.');const project=this.editor.currentProject,practice=this.practiceRoomSource();if(!project&&!practice)throw Error('Abre un escenario antes de crear la sala.');
     if(this.room)throw Error('Sal de la sesión actual antes de crear otra.');
-    const state=this.captureExecution(false,{catalog:true}),source=project.access&&project.access.sourceProjectId;
+    const state=this.captureExecution(false,{catalog:true});
+    if(practice){
+      const manifest=this.practiceCampaign.activeManifest();
+      const room=await this.client.createRoom({name:(manifest.practiceId+' · '+(manifest.title||'Práctica grupal')).slice(0,100),practice,roomId:this.editor.roomId,state});
+      await this.attachRoom(room,{keepPractice:true});
+      return room;
+    }
+    const source=project.access&&project.access.sourceProjectId;
     const room=await this.client.createRoom({name:project.name.slice(0,100),projectId:source||project.id,projectRevision:source?project.access.sourceRevision:project.revision,roomId:this.editor.roomId,state});await this.attachRoom(room);return room;
   }
-  async attachRoom(room) {
+  async attachRoom(room,{keepPractice=false}={}) {
     if (this.room) await this.leaveRoom();
-    await this.loadExecution(room.projectId, room.projectRevision, room.roomId, room.state);
+    if(!keepPractice)await this.loadExecution(room.projectId, room.projectRevision, room.roomId, room.state);
     this.room = room; this.roomRevision = room.revision; this.editor.simulationPaused = room.role === 'host' ? !!room.state.paused : true; this.appliedEvents = new Set();
     if(this.roomVisuals)this.roomVisuals.clear();
     this.connection.connect(room); this.lastPublish = performance.now(); this.editor.toast('Sala conectada · ' + room.code);
     if(this.roomMedia)this.roomMediaReady=this.roomMedia.connect(room);
+    if(room.state?.practice&&new URL(window.location).pathname==='/play')history.replaceState(null,'','/play?room='+encodeURIComponent(room.code));
   }
   async leaveRoom(notify=true) {if(this.roomMedia)this.roomMedia.disconnect();if(this.roomPresentation)this.roomPresentation.clear(); if (this.sharedGrabs) this.sharedGrabs.detach(); if (this.presentation) this.presentation.clear();try{if(notify)await this.connection.leave();else this.connection.stop();}finally{this.room = null;this.roomError=null; this.roomRevision = 0; this.pendingRoomState = null; this.editor.simulationPaused = false; this.avatars.forEach(avatar => { if (avatar.parent) avatar.parent.remove(avatar); avatar.userData.dispose(); }); this.avatars.clear();if(this.sessionDock)this.sessionDock.update();} }
   async exitRoom(){
@@ -658,6 +683,7 @@ export default class StudioExperience {
   applyRemoteState(state) {
     if (this.presentation) this.presentation.before(this.editor.simulation);
     restoreSimulation(this.editor.simulation, state.simulation, {reuse: true});
+    this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger);
     if (this.presentation) this.presentation.after(this.editor.simulation);
     if (this.education) (this.editor.simulation.events || []).forEach(event => this.education.event(event));
     this.editor.simulationPaused = true;
@@ -673,7 +699,7 @@ export default class StudioExperience {
       if (!current()) return;
       if (event.type === 'action' && payload && this.room.role === 'host') {
         this.applyingNetwork = true;
-        try { if (payload.type === 'control') this.rawCommand(payload.objectId, payload.action, payload.value, payload.scope); else if (payload.type === 'simulation') { if (payload.action === 'reset') { if (this.sharedGrabs) this.sharedGrabs.detach(); this.editor.startRuntime(); } this.editor.simulationPaused = payload.action === 'pause'; } }
+        try { if(payload.type==='practice-command'&&this.editor.transientPractice){this.editor.practiceController?.perform(payload.action,payload.fields||{});}else if (payload.type === 'control') this.rawCommand(payload.objectId, payload.action, payload.value, payload.scope); else if (payload.type === 'simulation') { if (payload.action === 'reset') { if (this.sharedGrabs) this.sharedGrabs.detach(); this.editor.startRuntime(); } this.editor.simulationPaused = payload.action === 'pause'; } }
         catch (error) { this.message('Acción de sala rechazada: ' + error.message); }
         finally { this.applyingNetwork = false; }
       }

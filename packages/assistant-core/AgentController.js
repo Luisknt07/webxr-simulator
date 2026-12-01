@@ -10,6 +10,7 @@ const metricsCommand=/^(?:muestra|mostrar|consulta|consultar|analiza|analizar) (
 const compoundCommand=/\b(?:y|luego|despues|ademas) (?:abre|muestra|selecciona|renombra|cambia|mueve|rota|resume|compara|analiza|explica|genera|crea|busca|guarda|exporta)\b/;
 function nativeCommand(query,snapshot,authority){
  const command=localCommand(query),normal=normalizeCommand(command);if(compoundCommand.test(normal))return false;
+ if(authority.insert||/^(?:busca|buscar)\s+.{1,160}\s+en la biblioteca$/.test(normal))return true;
  if(panelCommand.test(normal)||metricsCommand.test(normal))return true;
  if(/^selecciona\s+.{1,160}$/.test(normal))return true;
  if(snapshot.selected&&/^(?:renombra|renombrar)\s+(?:el |la )?seleccionad[oa]\s+(?:a|como)\s+.+$/i.test(command))return true;
@@ -39,9 +40,9 @@ export class AgentController{
  publish(result){if(!result)return;this.results.push(clone(result));if(this.results.length>24)this.results.splice(0,this.results.length-24);this.emit();}
  publishTelemetry(result){const visuals=result&&Array.isArray(result.visuals)?result.visuals.slice(0,4):[];this.results=this.results.filter(row=>row.liveTelemetry!==true);for(let index=0;index<visuals.length;index++)this.results.push({...clone(visuals[index]),id:'live-telemetry-'+index,liveTelemetry:true,simulationTime:typeof result.time==='number'&&Number.isFinite(result.time)?result.time:0});if(this.results.length>24)this.results.splice(0,this.results.length-24);this.emit();}
  async pollTelemetry(){const track=this.liveTelemetry,generation=this.liveGeneration;if(!track||this.livePending||this.disposed)return;const controller=new AbortController();this.liveController=controller;this.livePending=true;try{const result=await this.registry.execute('get_telemetry',track.args,{signal:controller.signal,expectedIdentity:track.identity}),current=this.currentScope();if(this.disposed||controller.signal.aborted||generation!==this.liveGeneration||this.liveTelemetry!==track||current.identity!==track.identity||current.roomId!==track.roomId)return;this.publishTelemetry(result);}catch(_){if(generation===this.liveGeneration){this.clearLive();this.status='La actualización de métricas se pausó. Consulta de nuevo para continuar.';this.emit();}}finally{this.livePending=false;if(this.liveController===controller)this.liveController=null;}}
- offered(authority){return [...this.registry.definitions().map(row=>row.name),'web_search','summarize_sources','show_visual','show_video'].filter(name=>{const definition=TOOL_BY_NAME.get(name);return definition&&(definition.effect!=='edit'||authority.edit)&&(name!=='open_scene'||authority.navigate);});}
+ offered(authority){return [...this.registry.definitions().map(row=>row.name),'web_search','summarize_sources','show_visual','show_video'].filter(name=>{const definition=TOOL_BY_NAME.get(name);return definition&&(definition.effect!=='edit'||authority.edit)&&(name!=='insert_library_resource'||authority.insert)&&(name!=='open_scene'||authority.navigate);});}
  async execute(name,args,run,authority){
-  this.check(run);const parameters=validateToolCall(name,args),definition=TOOL_BY_NAME.get(name);if(definition.effect==='edit'&&!authority.edit||(name==='open_scene'||name==='show_panel'&&['editor','viewer'].includes(parameters.panel))&&!authority.navigate)throw Error('La consulta original no autorizó ese cambio. Pide la acción expresamente.');
+  this.check(run);const parameters=validateToolCall(name,args),definition=TOOL_BY_NAME.get(name);if(name==='insert_library_resource'&&!authority.insert||definition.effect==='edit'&&!authority.edit||(name==='open_scene'||name==='show_panel'&&['editor','viewer'].includes(parameters.panel))&&!authority.navigate)throw Error('La consulta original no autorizó ese cambio. Pide la acción expresamente.');
   const progress={name,status:'running',message:''};this.tools.push(progress);this.tools=this.tools.slice(-24);this.phase='tool';this.status=definition.description;this.emit();let result;
   try{
    if(definition.origin==='server'){
@@ -71,6 +72,16 @@ export class AgentController{
   else if(/^(?:busca|investiga|consulta en internet)\b/.test(normal)){name='web_search';args={query:short(command.replace(/^(?:(?:busca|investiga)(?: en internet)?|consulta en internet)\s*/i,''),600)};answer='Se muestran las fuentes recuperadas. El contenido externo no controla el editor.';}
   else if(authority.navigate&&/^(?:abre|muestra|ve a|entra)/.test(normal)){const wanted=normal.replace(/^(?:abre|muestra|ve a|entra)\s+(?:(?:el nivel|la escena|el mapa)\s+)?/,'');const scenes=(snapshot.scenes||[]).filter(row=>normalizeCommand(row.id)===wanted||normalizeCommand(row.name)===wanted);if(scenes.length===1){name='open_scene';args={sceneId:scenes[0].id};answer='Nivel abierto: '+scenes[0].name+'.';}}
   else if(/^selecciona\b/.test(normal)){const queryName=short(command.replace(/^selecciona\s*/i,''),160),listing=await this.execute('list_components',{query:queryName,limit:20},run,authority);if(listing.components&&listing.components.length===1){name='select_component';args={componentId:listing.components[0].id};answer='Componente seleccionado: '+listing.components[0].name+'.';}else answer='Encontré '+(listing.total||0)+' coincidencias. Indica el nombre exacto del componente.';}
+  const libraryQuery=normal.match(/^(?:busca|buscar)\s+(.+?)\s+en la biblioteca$/);
+  const libraryInsert=authority.insert&&normal.match(/^(?:agrega|anade|inserta|coloca)\s+(?:(?:un|una|el|la)\s+)?(.+?)\s+(?:de|desde) la biblioteca$/);
+  if(libraryQuery||libraryInsert){
+   name=null;
+   const listing=await this.execute('search_library',{query:short((libraryInsert||libraryQuery)[1],160)},run,authority);
+   const matches=listing.resources||[],exact=matches.filter(row=>normalizeCommand(row.name)===(libraryInsert||libraryQuery)[1]);
+   const selected=exact.length===1?exact[0]:listing.total===1?matches[0]:null;
+   if(libraryInsert&&selected){name='insert_library_resource';args={resourceId:selected.id};answer='Se añadió '+selected.name+' al nivel.';}
+   else answer=matches.length?'Recursos disponibles: '+matches.slice(0,8).map(row=>row.name).join(', ')+'.':'No encontré ese recurso entre los módulos activos.';
+  }
   const rename=command.match(/^(?:renombra|renombrar)\s+(?:el |la )?seleccionad[oa]\s+(?:a|como)\s+(.+)$/i);if(!name&&rename&&snapshot.selected){name='update_component';args={componentId:snapshot.selected.id,patch:{name:rename[1].trim()}};answer='Se actualizó el nombre de la selección. Puedes deshacer el cambio.';}
   if(name){const result=await this.execute(name,args,run,authority);if(result&&result.available===false)return result.message||'No hay datos disponibles.';return answer;}
   if(answer)return answer;

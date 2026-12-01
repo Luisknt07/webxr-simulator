@@ -172,6 +172,21 @@ async function run() {
   assert.deepEqual(levelOpens, [[lab.id, 'sound']], 'Opening a named level explicitly selects its owning project and room.');
   assert.equal(levels.overlay.hidden, true);
 
+  const room={id:'room-instance',name:'Demostración · sala grupal'};
+  const entry={scene:{id:'training',name:'Instalación de entrenamiento'}};
+  const sources=new ProjectLibrary({
+    async listProjects(){return [original,room];},async listRevisions(){return [];}
+  },{listExamples:async()=>({entries:[entry]}),openExample:async()=>{}});
+  await sources.open();
+  assert.deepEqual(sources.filteredCollection().map(item=>item.id),[original.id]);
+  sources.collection='rooms';
+  assert.deepEqual(sources.filteredCollection().map(item=>item.id),[room.id]);
+  sources.collection='examples';
+  await sources.loadExamples();
+  assert.deepEqual(sources.filteredCollection().map(item=>item.entry),[entry]);
+  assert.deepEqual(sources.projects,[original,room]);
+  sources.close();
+
   console.log('Project library: safe names, cross-project level discovery, explicit room opening/draft protection, versions, create/copy, retry, focus and stale results passed.');
 }
 

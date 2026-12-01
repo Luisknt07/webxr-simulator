@@ -34,7 +34,7 @@ test('ten source practices produce thirty separately selected native configurati
   for(const record of source.records)for(let modeIndex=0;modeIndex<MODES.length;modeIndex++){
    const mode=MODES[modeIndex],fixture=native.fixture(),row={id:record.id,mode,caseId:'A'},table=proof.modeTables.find(t=>t.practiceId===record.id&&t.mode===CODES[modeIndex]);
    try{
-    const options={mode,caseId:'A',difficulty:1,scene:fixture.scene},availability=native.configurableRecipes.availability(record.id,mode,options);row.ready=availability.ready;
+    const options={mode,caseId:'A',difficulty:1,scene:fixture.scene,operationOnly:true},availability=native.configurableRecipes.availability(record.id,mode,options);row.ready=availability.ready;
     if(!availability.ready){const before=fixture.document.getObjects('hall').map(o=>o.userData.editorId);assert.throws(()=>native.buildConfigurablePracticeScene(fixture.document,'hall',record.id,{...options,requireReady:true}));assert.deepEqual(fixture.document.getObjects('hall').map(o=>o.userData.editorId),before,'An unavailable evaluated run cannot author actors or cargo.');row.rejectsExecutionBeforeAuthoring=true;}
     else readyCount++;
     const built=native.buildConfigurablePracticeScene(fixture.document,'hall',record.id,options),aliases=built.manifest.aliases;
@@ -61,7 +61,9 @@ test('ten source practices produce thirty separately selected native configurati
     assert(measured.triangles<=budgets.triangleLimit,'Configuration exceeds 200k drawn triangles.');assert(measured.drawCalls<=budgets.drawCallRegressionLimit,'Configuration exceeds the measured 400-draw regression envelope; see the explicit 250-draw review.');
     assert.equal(measured.lights,0,'Native actors do not allocate extra dynamic scene lights.');assert(measured.physicalMeshes>0,'Real native collision meshes remain.');
     assert(built.manifest.executionRoute.referenceOnly,'Source numerical polylines are references, not a false clearance certification.');
-    const floor=built.objects.find(o=>o.name.startsWith('Interior'));assert(floor);same(floor.scale.x,record.interiorArea.width,'Source interior width');same(floor.scale.z,record.interiorArea.depth,'Source interior depth');
+    const facility=built.manifest.facility;
+    const floor=facility.sharedLayout?built.objects.find(o=>o.name.startsWith('CEDI compartido · piso interior')):built.objects.find(o=>o.name.startsWith('Interior'));
+    assert(floor);same(floor.scale.x,facility.sharedLayout?facility.bounds.maxX-facility.bounds.minX:record.interiorArea.width,'Physical interior width');same(floor.scale.z,facility.sharedLayout?facility.bounds.maxZ-facility.bounds.minZ:record.interiorArea.depth,'Physical interior depth');
     // Root points for native ground vehicles must lie on an actual collidable
     // floor, including trucks deliberately outside the interior source area.
     const floorBoxes=unique.filter(o=>o.scale.x>=3&&o.scale.z>=3&&o.position.y<0&&o.position.y>-.3).map(o=>new native.THREE.Box3().setFromObject(o));

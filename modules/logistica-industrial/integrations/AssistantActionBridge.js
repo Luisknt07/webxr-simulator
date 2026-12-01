@@ -2,7 +2,7 @@ import ActionRegistry from '../../../packages/assistant-core/ActionRegistry.js';
 import behaviorSchema from '../contracts/behaviors.js';
 
 const ROOM_IDS=['hall','sound','photogrammetry','vertigo','panoramastereo','panorama1','panorama2','panorama3','panorama4','panorama5'];
-const numericFields={conveyor:['speed','length','width','radius','curveAngle','supportHeight','rise','rollerPitch','zoneLength','mergeAngle','spawnInterval'],source:['capacity','interval','width','height','depth','palletColumns','palletRows','palletLayers','outputInterval'],processor:['processTime','setupTime','capacity','parallelism','outputCapacity','combineCount','splitCount','length','width','outputInterval'],palletQueue:['palletCapacity','width','depth','columns','rows','layers','capacity','rackBays','rackLevels','rackColumns','rackDepthSlots','rackBayWidth','rackSlotDepth','rackLevelHeight','rackBaseHeight','rackClearance','rackMaxLoadKg','rackLevelLoadKg','rackAisleWidth'],robot:['cycleTime','speed','reach','maxLoadKg'],vehicle:['maxSpeed','reverseSpeed','maxLiftHeight','maxLoadKg'],analytics:['interval']};
+const numericFields={conveyor:['speed','length','width','radius','curveAngle','supportHeight','rise','rollerPitch','zoneLength','mergeAngle','spawnInterval'],source:['capacity','interval','width','height','depth','palletColumns','palletRows','palletLayers','outputInterval'],processor:['processTime','setupTime','capacity','parallelism','outputCapacity','combineCount','splitCount','length','width','outputInterval'],palletQueue:['palletCapacity','width','depth','columns','rows','layers','capacity','rackBays','rackLevels','rackColumns','rackDepthSlots','rackBayWidth','rackSlotDepth','rackLevelHeight','rackBaseHeight','rackClearance','rackMaxLoadKg','rackLevelLoadKg','rackAisleWidth'],robot:['cycleTime','speed','reach','maxLoadKg'],vehicle:['maxSpeed','reverseSpeed','maxLiftHeight','maxLoadKg'],analytics:['interval'],surfaceMaterial:['metalness','roughness','wear','normalStrength','repeatX','repeatY','clearcoat','clearcoatRoughness'],workshopBoard:['width','yaw','pitch'],workshopBrowser:['width','yaw','pitch']};
 const error=(message,code)=>Object.assign(new Error(message),{code});
 const text=(value,max=200)=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
 const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -18,6 +18,7 @@ export class AssistantActionBridge{
     this.ctx=ctx;this.options=options;this.disposed=false;
     this.registry=new ActionRegistry({...options.registryOptions,getIdentity:()=>this.identity(),guard:execution=>this.guard(execution)});
     const register=(name,handler)=>this.registry.register(name,handler.bind(this));
+    register('search_library',this.searchLibrary);register('insert_library_resource',this.insertLibraryResource);
     register('get_context',()=>this.snapshot());register('list_scenes',()=>({scenes:this.scenes()}));register('list_components',this.listComponents);register('open_scene',this.openScene);register('select_component',this.selectComponent);register('inspect_component',this.inspectComponent);register('update_component',this.updateComponent);register('show_panel',this.showPanel);register('get_telemetry',this.telemetry);
   }
   get editor(){return this.options.editor||this.ctx.editor;}
@@ -47,6 +48,26 @@ export class AssistantActionBridge{
     return {...base,project:{id:text(e.currentProject&&e.currentProject.id,200),name:text(e.projectName||e.currentProject&&e.currentProject.name),revision:e.currentProject&&e.currentProject.revision||0,dirty:!!e.dirty},roomId:e.roomId,editable:!!(this.actor()&&this.actor().id&&e.active&&e.canEditDocument&&e.canEditDocument()),mode:e.active?'editor':'viewer',scenes:this.scenes(),selected:selected?this.describe(selected,{details:true}):null,objectCount:objects.length,objects:objects.slice(0,80).map(object=>this.describe(object))};
   }
   object(id){const e=this.editor,object=id?e.document.getObject(id):e.selected&&e.document.getEditableObject(e.selected);if(!object||!object.userData||e.document.getRoomForObject(object)!==e.roomId||object.userData.editorRuntimeHelper)throw error('El componente no está disponible en el nivel actual.','assistant_component_missing');return object;}
+  libraryResources(){
+    const e=this.ready(),browser=e.resourceBrowser;
+    if(!e.active||!browser)throw error('Abre la biblioteca en el editor.','assistant_panel_unavailable');
+    return browser.resources.filter(row=>row.origin==='library'&&row.action&&['workshopSurface','primitive','prefab'].includes(row.action.type)&&row.status!=='development'&&(!row.moduleId||!e.projectModules||e.projectModules.canShowLevel(row.moduleId)));
+  }
+  searchLibrary({query}){
+    const fold=value=>String(value||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const words=fold(query).split(/\s+/).filter(Boolean);
+    const matches=this.libraryResources().filter(row=>words.every(word=>fold([row.name,row.id,...(row.tags||[])].join(' ')).includes(word)));
+    return {resources:matches.slice(0,30).map(row=>({id:row.id,name:row.name,kind:row.kind})),total:matches.length};
+  }
+  async insertLibraryResource({resourceId},execution){
+    const editor=this.ready(true),resource=this.libraryResources().find(row=>row.id===resourceId);
+    if(!resource)throw error('Ese recurso no está disponible en la biblioteca activa.','assistant_component_missing');
+    execution.assertCurrent();
+    const node=await editor.placeResource(resource);
+    execution.assertCurrent();
+    if(!node||!node.isObject3D)throw error('El editor no pudo colocar el recurso.','assistant_edit_failed');
+    return {created:this.describe(node),undoAvailable:!!editor.document.canUndo};
+  }
   listComponents({query='',limit=40}={}){const needle=text(query).toLowerCase(),matches=this.objects().filter(object=>!needle||String(object.name||'').toLowerCase().includes(needle)||object.userData.editorId.includes(needle)||String(object.userData.editorPrefabKey||'').toLowerCase().includes(needle));return {components:matches.slice(0,Math.max(1,Math.min(100,limit))).map(object=>this.describe(object)),total:matches.length};}
   inspectComponent({componentId}={}){return {component:this.describe(this.object(componentId),{details:true})};}
   selectComponent({componentId}){const e=this.ready(),object=this.object(componentId);if(!e.active)throw error('Abre la edición para seleccionar un componente del inspector.','assistant_edit_forbidden');e.select(object);if(e.shell&&e.shell.setPanel)e.shell.setPanel('inspector',true);return {selected:this.describe(object,{details:true})};}

@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const warehouse=require('../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs');
+const operating=require('../../modules/logistica-industrial/practices/configurable/CediOperatingData.cjs');
+const native=require('../support/load-practice-scenes.cjs')(),T=native.THREE;
+const src=fs.readFileSync(new URL('../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js',import.meta.url),'utf8')
+ .replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
+const Terminal=new Function('THREE','warehouse',src+'\nreturn PracticeWarehouseTerminal;')(T,warehouse);
+test('Code 39 prints standard start/stop, symbol widths and clear margins',()=>{
+ const {bars,width}=warehouse.barcode('A');
+ assert.equal(bars[0][0],10);assert.equal(width-bars.at(-1)[0]-bars.at(-1)[1],10);
+ const sizes=bars.map(b=>b[1]);assert.deepEqual(sizes.slice(0,5),[1,1,3,3,1]);assert.deepEqual(sizes.slice(5,10),[3,1,1,1,3]);
+ const book=operating.manifest(operating.defaults(),'CEDI-01'),rows=warehouse.inventory(book);
+ assert.equal(rows.reduce((n,r)=>n+r.projected,0),12);assert.equal(rows.reduce((n,r)=>n+r.inbound,0),48);
+});
+test('loose products have distinct serial labels and live stock follows actual SKU and custody, including mixed pallets',()=>{
+ const products=['A','B','C'].map(id=>({object:new T.Object3D(),record:{id:'LOAD-'+id},sourceEntry:{ownerId:'R1',units:2}}));
+ const [a,b,c]=products;
+ const manifest={practiceId:'CEDI-05',materialRecipe:{stock:products.map(p=>({objectId:p.record.id,sku:'RICE'}))}};
+ const runtime={productMetadata:p=>({sku:'RICE',units:p.sourceEntry.units}),records:new Map([['R1',{object:{name:'Reserva'}}],['T1',{object:{name:'Camión'}}]])};
+ const observe=()=>products.map(p=>warehouse.describe(runtime,manifest,p));
+ assert.notEqual(warehouse.identity(a,manifest).code,warehouse.identity(b,manifest).code);
+ b.sourceEntry.ownerId='T1';
+ c.object.userData.cediLoad={palletId:'CEDI-OUT-P01',boxes:[{sku:'WATER',boxId:'W1'},{sku:'RICE',boxId:'R1'}]};
+ assert.equal(warehouse.identity(c,manifest).code,'CEDI-OUT-P01');
+ const expected=[{sku:'RICE',place:'Camión',quantity:2},{sku:'RICE',place:'Reserva',quantity:3},{sku:'WATER',place:'Reserva',quantity:1}];
+ assert.deepEqual(warehouse.physicalInventory(observe()),expected);
+ const pages=warehouse.terminalPages(manifest,observe(),null,[]);
+ assert(pages.find(page=>page.name==='Existencias físicas').lines.includes('RICE · 3 ud · Reserva'));
+ a.sourceEntry.ownerId='T1';
+ assert.equal(warehouse.physicalInventory(observe()).find(row=>row.sku==='RICE'&&row.place==='Camión').quantity,4);
+});
+test('real receiving load label reads its eight box identities; a solid object in front blocks the scanner',()=>{
+ const f=native.fixture(),dom={createElement:()=>({getContext:()=>({fillRect(){},fillText(){}})})};
+ const built=native.buildConfigurablePracticeScene(f.document,'hall','CEDI-01',{scene:f.scene,mode:'manual'});
+ let terminal;const originalRaycontrol=f.ctx.raycontrol,originalVr=f.ctx.vrMode;
+ try{
+  f.runtime.start('hall');native.advance(f,.1);
+  const controller={editor:{document:f.document,ctx:f.ctx},runtime:f.runtime,manifest:built.manifest,options:{},current:()=>true};
+  terminal=new Terminal(controller,dom);terminal.reconcile();assert.equal(terminal.labels.size,6);
+  const [p,{root,code}]=[...terminal.labels][0];
+  assert.match(code,/^CEDI-IN-P/);const label=root.children[0];
+  label.updateWorldMatrix(true,false);const point=label.getWorldPosition(new T.Vector3()),q=label.getWorldQuaternion(new T.Quaternion()),out=new T.Vector3(0,0,1).applyQuaternion(q);
+  const camera=new T.PerspectiveCamera(70,1,.01,100);camera.position.copy(point).addScaledVector(out,.12);camera.lookAt(point);f.ctx.camera=camera;
+  terminal.opened=true;assert(terminal.scan());assert.equal(terminal.selected.code,code);assert.equal(terminal.selected.contents.length,8);
+  assert.equal(terminal.logs.length,1);assert.equal(f.runtime.productMetadata(p).units,8);
+  const blockage=new T.Mesh(new T.BoxBufferGeometry(.25,.25,.025),new T.MeshBasicMaterial());
+  blockage.position.copy(point).addScaledVector(out,.05);blockage.quaternion.copy(q);f.root.add(blockage);
+  assert(terminal.scan());assert.equal(terminal.logs.length,1);assert.match(terminal.message,/fuera de la mira/);
+  f.root.remove(blockage);blockage.geometry.dispose();blockage.material.dispose();
+  const boxLabels=root.children.find(mesh=>mesh.userData.warehouseBoxes);
+  assert.equal(boxLabels.userData.warehouseBoxes.length,8);
+  const vertices=boxLabels.geometry.attributes.position;
+  const boxCenter=new T.Vector3().fromBufferAttribute(vertices,0).add(new T.Vector3().fromBufferAttribute(vertices,2)).multiplyScalar(.5);
+  boxLabels.localToWorld(boxCenter);camera.position.copy(boxCenter).y+=.16;camera.lookAt(boxCenter);
+  assert(terminal.scan());assert.equal(terminal.selected.code,code+'-B01');assert.equal(terminal.selected.units,1);
+  assert.equal(f.runtime.productMetadata(p).units,8);
+  const left=new T.Group(),right=new T.Group();
+  f.ctx.vrMode=true;f.ctx.raycontrol={controllers:[{controller:left,inputSource:{handedness:'left'}},{controller:right,inputSource:{handedness:'right'}}]};
+  f.ctx.handedness='right';terminal.mountTools();
+  assert.equal(terminal.gun.parent,right);assert.equal(terminal.tablet.parent,left);
+  right.position.copy(point).addScaledVector(out,.15);
+  right.quaternion.setFromUnitVectors(new T.Vector3(0,0,-1),out.clone().negate());
+  left.position.set(20,20,20);camera.lookAt(50,50,50);
+  assert.equal(terminal.scan(left),false);assert(terminal.scan(right));assert.equal(terminal.selected.code,code);
+  f.ctx.handedness='left';terminal.mountTools();
+  assert.equal(terminal.gun.parent,left);assert.equal(terminal.tablet.parent,right);
+ }finally{f.ctx.raycontrol=originalRaycontrol;f.ctx.vrMode=originalVr;terminal?.dispose();if(f.runtime.active)f.runtime.stop();native.releaseGeometry(f);}
+});

@@ -136,12 +136,20 @@ class ProjectAccess {
   }
   list(user) { if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required'); return this.store.listProjects().filter(project => !this.roomSource(project.id) && this.canRead(user, project.id)).map(project => this.metadata(user, project)); }
   roomSource(projectId) { return this.db.prepare('SELECT * FROM studio_room_sources WHERE project_id=?').get(projectId); }
+  practiceRoomTemplate() {
+    // This document carries no training data. Each room owns its private recipe in SQLite.
+    const source = {name:'Sala de práctica',revision:1,document:{format:'hello-webxr-editor',version:1,imports:[],rooms:{hall:{overrides:[],additions:[]}}}};
+    return this.immutableRoomProject('practice-template', source);
+  }
   roomProject(user, projectId, revision) {
     if (typeof projectId !== 'string') fail(400, 'Selecciona un escenario.');
     const match = /^(public|library)-(.+)$/.exec(projectId);
     if (!match) return this.service._project(projectId, revision, user);
     const source = match[1] === 'public' ? this.publicProject(match[2]) : this.libraryProject(user, match[2]);
     if (source.revision !== revision) fail(409, 'El escenario cambió. Vuelve a abrirlo antes de crear la sala.', 'checkpoint_incompatible');
+    return this.immutableRoomProject(projectId,source);
+  }
+  immutableRoomProject(projectId, source) {
     const digest = createHash('sha256').update(JSON.stringify({revision:source.revision,document:source.document})).digest('hex');
     const cached = this.db.prepare('SELECT project_id FROM studio_room_sources WHERE source_id=? AND digest=?').get(projectId, digest);
     if (cached) return this.store.getProject(cached.project_id);

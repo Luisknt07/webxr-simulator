@@ -512,11 +512,20 @@ class StudioService {
         const data = await body(MAX_STATE_BYTES + 16384);
         const current = this.user(req); this._expectedUser(req,current);
         if (current.id !== user.id) fail(409, 'La cuenta cambió durante la solicitud.', 'session_changed');
-        const project = this.access.roomProject(user, data.projectId, data.projectRevision);
+        if(data.practice!==undefined){
+          if(!this.practices)fail(400,'Este servidor no tiene el módulo de prácticas.');
+          object(data.practice,32768);
+        }
+        const practice = data.practice ? this.practices.roomSetup(user,data.practice) : null;
+        const project = practice ? this.access.practiceRoomTemplate() : this.access.roomProject(user, data.projectId, data.projectRevision);
+        if (!practice && this.access.roomSource(project.id)?.source_id==='practice-template') fail(400,'Configura la práctica antes de crear su sala.');
         this._compatible(project.id, project.revision);
         const sceneId = id(data.roomId);
         if (!project.document.rooms[sceneId]) fail(400, 'El escenario no pertenece a este proyecto.', 'room_scene_invalid');
-        const state = object(data.state || {});
+        if(data.state!==undefined&&!plain(data.state))fail(400,'Se esperaba un objeto JSON.');
+        const payload = {...data.state}; delete payload.practice;
+        if(practice)payload.practice=practice;
+        const state = object(payload);
         this.access.checkQuota(user.id, Buffer.byteLength(state));
         const roomId = randomUUID(), code = randomBytes(6).toString('hex').toUpperCase();
         const name = text(data.name || 'Sala compartida', 1, 100);
@@ -598,7 +607,11 @@ class StudioService {
           send(200, {ok: true});
         } else if (parts.length === 3 && parts[2] === 'state' && method === 'PUT') {
           const data = await roomBody(MAX_STATE_BYTES + 16384);
-          const state = object(data.state);
+          if(!plain(data.state))fail(400,'Se esperaba un objeto JSON.');
+          const incoming = {...data.state};delete incoming.practice;
+          if(member.role !== 'host') fail(403, 'Solo el anfitrión puede guardar el estado compartido.', 'host_required');
+          const practice=JSON.parse(room.state).practice;if(practice)incoming.practice=practice;
+          const state = object(incoming);
           this.db.exec('BEGIN IMMEDIATE');
           let sequence;
           try {
@@ -618,10 +631,18 @@ class StudioService {
           const data = await roomBody(16384);
           if (member.role === 'observer') fail(403, 'Los observadores no manipulan objetos.', 'observer_readonly');
           this.access.checkQuota(room.host_id, Buffer.byteLength(JSON.stringify(data)) + 1024);
-          if (!['control', 'grab', 'release', 'pose-object', 'simulation'].includes(data.type)) fail(400, 'Acción de sala no compatible.');
+          if (!['control', 'grab', 'release', 'pose-object', 'simulation', 'practice-command'].includes(data.type)) fail(400, 'Acción de sala no compatible.');
           if(member.role!=='host'&&data.type!=='release'){const authority=this.db.prepare('SELECT active,seen_at FROM studio_members WHERE room_id=? AND user_id=?').get(room.id,room.host_id);if(!authority||!authority.active||authority.seen_at<=this.now()-PRESENCE_MS)fail(409,'El creador de la sesión debe estar conectado para manipular objetos.','room_authority_offline');}
           const payload = {type: data.type};
-          if (data.type === 'simulation') {
+          if(data.type==='practice-command'){
+            if(!JSON.parse(room.state).practice)fail(400,'Esta sala no ejecuta una práctica.');
+            if(typeof data.action!=='string'||!(/^[a-z][a-z0-9-]{0,63}$/).test(data.action))fail(400,'Operación de práctica inválida.');
+            const fields=data.fields||{};
+            if(!plain(fields)||Object.keys(fields).length>16||Object.entries(fields).some(([key,value])=>
+              !(/^[a-z][a-zA-Z0-9]{0,39}$/).test(key)||['constructor','prototype'].includes(key)||
+              !(typeof value==='string'&&value.length<=200||typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean')))fail(400,'Campos de operación inválidos.');
+            payload.action=data.action;payload.fields=fields;
+          } else if (data.type === 'simulation') {
             if (member.role !== 'host') fail(403, 'Solo el anfitrión puede iniciar, pausar o reiniciar.', 'host_required');
             if (!['start', 'pause', 'resume', 'reset'].includes(data.action)) fail(400, 'Acción de simulación inválida.');
             payload.action = data.action;

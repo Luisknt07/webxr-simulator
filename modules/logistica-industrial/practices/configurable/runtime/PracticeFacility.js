@@ -17,14 +17,14 @@ const PROFILES = {
   'SF-05': {title:'TERMINADOS Y DESPACHO',zone:'DESPACHO',right:true}
 };
 const FINISHES = {
-  wall:{name:'Paneles de cerramiento',color:'#c3c9c6',preset:'paintedMetal',roughness:.79,wear:.075,wearType:'dirt',repeatX:.16,repeatY:.16},
+  wall:{name:'Paneles de cerramiento',color:'#c4b6a4',preset:'wall-panel',repeatX:.2,repeatY:.2},
   plinth:{name:'Zócalos de hormigón',color:'#8b928d',preset:'concrete',roughness:.94,wear:.13,wearType:'dirt',repeatX:.22,repeatY:.22},
   steel:{name:'Estructura y perfiles',color:'#46565b',preset:'paintedMetal',roughness:.62,metalness:.05,wear:.09,wearType:'chips'},
   roof:{name:'Cubierta y bandejas',color:'#99a6a9',preset:'steel',roughness:.73,metalness:.35,wear:.05,repeatX:.2,repeatY:.2},
   trim:{name:'Herrajes galvanizados',color:'#b2bec0',preset:'steel',roughness:.54,metalness:.75,wear:.06},
   yellow:{name:'Protecciones de impacto',color:'#d9ae32',preset:'paintedMetal',roughness:.77,wear:.16,wearType:'chips'},
   dark:{name:'Sellos y juntas',color:'#354144',preset:'rubber',roughness:.94,wear:.09},
-  glass:{name:'Vidrio alto difusor',color:'#a8c2ca',preset:'custom',roughness:.48,emissiveMode:'custom',emissive:'#a3bfcc',emissiveIntensity:.15},
+  glass:{name:'Vidrio alto difusor',color:'#bad6de',preset:'glass',opacity:.32,roughness:.16,clearcoat:1,emissiveMode:'custom',emissive:'#a3bfcc',emissiveIntensity:.05},
   light:{name:'Difusores LED',color:'#f8f4df',preset:'custom',roughness:.72,emissiveMode:'custom',emissive:'#fff4dc',emissiveIntensity:1.15},
   red:{name:'Protección contra incendios',color:'#b93e37',preset:'paintedMetal',roughness:.67,wear:.12,wearType:'chips'},
   green:{name:'Identificación de salida',color:'#19846a',preset:'paintedMetal',roughness:.85},
@@ -32,7 +32,7 @@ const FINISHES = {
   terrain:{name:'Terreno compactado del parque industrial',color:'#77806c',preset:'concrete',roughness:1,wear:.13,wearType:'dirt',repeatX:.09,repeatY:.09}
 };
 const round = n => Math.round(n * 1000000) / 1000000;
-const finish = (key, values={}) => Object.assign(schema.defaultBehavior('surfaceMaterial'),{colorMapMode:'preserve',metalness:0,roughness:.8,clearcoat:0,seed:311},FINISHES[key],values);
+const finish = (key, values={}) => Object.assign(key==='wall'?{type:'surfaceMaterial'}:Object.assign(schema.defaultBehavior('surfaceMaterial'),{metalness:0,roughness:.8,clearcoat:0}),{colorMapMode:'preserve',seed:311},FINISHES[key],values);
 
 /** Source floors and actor coordinates remain unchanged. A narrow physical
  * perimeter apron accommodates the building envelope outside operating lanes.
@@ -69,7 +69,8 @@ export function buildPracticeFacility(doc,roomId,plan,objects) {
   function beam(a,b,thickness=.065){const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),mid=start.clone().add(end).multiplyScalar(.5),q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),end.sub(start).normalize());const e=new THREE.Euler().setFromQuaternion(q);box('steel',mid.toArray(),[thickness,start.distanceTo(new THREE.Vector3(...b)),thickness],false,e.toArray().slice(0,3));}
   function slab(name,x,z,w,d,source=false) {
     const o=doc.addPrimitive(roomId,'box','#777c76');doc.setProperty(o,'name',name);doc.setTransform(o,{position:[x,-.12,z],scale:[w,.24,d]});
-    doc.setBehaviors(o,[schema.defaultBehavior('collision'),schema.defaultBehavior('teleport'),finish('plinth',{name:'Hormigón',preset:'concrete',color:'#777c76',roughness:.96,wear:.11,wearType:'dirt',repeatX:w/4,repeatY:d/4})]);
+    const surface=source?{type:'surfaceMaterial',name:'Loseta de hormigón',preset:'tile-concrete',color:'#b1c4c6',repeatX:w/2.4,repeatY:d/2.4}:finish('plinth',{name:'Hormigón',preset:'concrete',color:'#777c76',roughness:.96,wear:.11,wearType:'dirt',repeatX:w/4,repeatY:d/4});
+    doc.setBehaviors(o,[schema.defaultBehavior('collision'),schema.defaultBehavior('teleport'),surface]);
     o.userData.practiceFacility={role:source?'source-floor':'apron',practiceId:plan.id};objects.push(o);created.push(o);floors.push(o);return o;
   }
   function wall(axis,constant,min,max,holes=[],windows=false) {
@@ -271,7 +272,7 @@ export function buildPracticeFacility(doc,roomId,plan,objects) {
       labels:[[(bounds.minX+bounds.maxX)/2,frontZ,Math.PI,Math.min(8,span*.5),.55,8],[0,bounds.maxZ-.8,0,1.35,.32,10],[width*.22,backZ,0,Math.min(5,span*.25),.35,14]].concat(outdoor.markings.labels),
       signs:[[fireX+.45,fireZ-.08,Math.PI,0,11],[-width/2+1.5,bounds.maxZ-.48,Math.PI,1,12],[width/2+continuation-1.3,bounds.maxZ-.48,Math.PI,1,9]].concat(outdoor.markings.signs)});
     doc.setProperty(marks,'name','Instalación · señalética de seguridad y pasillos');doc.setBehaviors(marks,[Object.assign(schema.defaultBehavior('collision'),{enabled:false})]);marks.userData.practiceFacility={role:'signage',practiceId:plan.id};objects.push(marks);created.push(marks);
-    const environment=Object.assign(schema.studio.defaultEnvironment(roomId),{sky:'color',skyColor:'#b9c9cf',horizonColor:'#d7dfdc',groundColor:'#7f8b83',sunColor:'#fff4e0',sunIntensity:1.02,ambientIntensity:.58,exposure:1.02,shadows:false,renderQuality:'balanced'});
+    const environment=Object.assign(schema.studio.defaultEnvironment(roomId),{sky:'day',skyColor:'#a6c0d0',horizonColor:'#e3e5df',groundColor:'#87908e',sunColor:'#ffefd7',sunIntensity:1.05,ambientIntensity:.45,exposure:.98,shadows:false,renderQuality:'balanced'});
     doc.setStudio({environments:(doc.studio&&doc.studio.environments||[]).filter(row=>row.roomId!==roomId).concat(environment)});
     outdoor.objectIds=created.filter(object=>object.userData.practiceFacility.role.startsWith('outdoor-')).map(object=>object.userData.editorId);outdoor.signageObjectId=marks.userData.editorId;
     outdoor.costs={batches:outdoorBatches,bakedGeometryTriangles:outdoorTriangles,dynamicLights:0,shadowMaps:0};

@@ -675,6 +675,8 @@ function onDesktopCanvasClick(event) {
 
 function onDesktopSelectStart(event) {
   if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen)) return;
+  const terminal=context.editor?.practiceController?.warehouse;
+  if(event.button===0&&terminal?.opened&&terminal.scan(null,event)){context.warehouseDesktopTrigger=true;return;}
   desktopVehicleAtMouseDown = context.drivingVehicle || null;
   if (context.vrMode || (context.editor && context.editor.active) || !desktopControllerData) return;
   if (event.button === 2) {
@@ -687,6 +689,7 @@ function onDesktopSelectStart(event) {
 }
 
 function onDesktopSelectEnd(event) {
+  if(event.button===0&&context.warehouseDesktopTrigger){context.warehouseDesktopTrigger=false;return;}
   if (context.vrMode || (context.editor && context.editor.active) || !desktopControllerData) return;
   if (event.button !== 0) return;
   raycontrol.onSelectEnd({target: desktopController});
@@ -841,6 +844,7 @@ function onSelectStart(ev) {
   if (context.vrMode) {
     const data = raycontrol.controllers.find(entry => entry.controller === ev.target);
     if (context.studioMenuOpen || data && data.currentIntersection && data.currentIntersection.state.xrMenu) ev.target.userData.studioMenuTrigger = true;
+    else if(context.editor?.practiceController?.warehouse?.scan(ev.target)){ev.target.userData.warehouseTrigger=true;return;}
   }
   // @FIXME Hack for Oculus Browser issue
   if (OculusBrowser) {
@@ -859,6 +863,7 @@ function onSelectStart(ev) {
 }
 
 function onSelectEnd(ev) {
+  if(ev.target.userData.warehouseTrigger){delete ev.target.userData.warehouseTrigger;return;}
   // @FIXME Hack for Oculus Browser issue
   if (OculusBrowser) {
     const controller = ev.target;

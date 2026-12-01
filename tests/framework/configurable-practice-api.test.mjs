@@ -50,6 +50,45 @@ function noCompletions(value){for(const route of Object.values(value.progress.ro
 function rejected(result,status,message){assert.equal(result.status,status,message+': '+JSON.stringify(result.data));assert(!result.data.attempt,'A rejected request cannot return a playable attempt.');}
 async function start(f,cookie,settings={}){const result=await f.request(BASE+'/attempts',{practiceId:'CEDI-01',executionMode:'isolated',...settings},{cookie});assert.equal(result.status,201,JSON.stringify(result.data));return result.data.attempt;}
 
+test('a practice room preserves the host operating book across an invitation, host saves and restart',()=>fixture(async f=>{
+ const host=await viewer(f),guest=await viewer(f,'config_room_guest'),cookie=host.cookie;
+ const book=cediData.defaults();book.products[0].name='Lote del anfitrión';
+ const attempt=await start(f,cookie,{cediData:book});
+ const state={format:'hello-studio-execution',version:1,paused:false};
+ const request={name:'CEDI en equipo',practice:{attemptId:attempt.id},roomId:'hall',state};
+ assert.equal((await f.request('/api/studio/rooms',request,{cookie:guest.cookie})).status,404);
+ const created=await f.request('/api/studio/rooms',request,{cookie});assert.equal(created.status,201,JSON.stringify(created.data));
+ const room=created.data.room;assert.equal(room.role,'host');assert.equal(room.state.practice.settings.cediData.products[0].name,book.products[0].name);
+ const joined=await f.request('/api/studio/rooms/join',{code:room.code,role:'observer'},{cookie:guest.cookie});assert.equal(joined.status,200);
+ assert.deepEqual(joined.data.room.state.practice,room.state.practice);assert(!joined.data.room.permissions.manipulate);
+ const actionPath='/api/studio/rooms/'+room.id+'/action',order={type:'practice-command',action:'arrival-check',fields:{boxes:48,dockId:'E02'}};
+ assert.equal((await f.request(actionPath,order,{cookie:guest.cookie})).status,403);
+ assert.equal((await f.request(actionPath,{...order,fields:{boxes:[48]}},{cookie})).status,400);
+ assert.equal((await f.request(actionPath,order,{cookie})).status,200);
+ const path='/api/studio/rooms/'+room.id+'/state',update={state:{...state,practice:{practiceId:'SF-05'}},expectedRevision:room.revision,appliedSequence:room.stateSequence};
+ assert.equal((await f.request(path,update,{method:'PUT',cookie:guest.cookie})).status,403);
+ const saved=await f.request(path,update,{method:'PUT',cookie});assert.equal(saved.status,200,JSON.stringify(saved.data));
+ await f.close();await f.open();const restored=await f.request('/api/studio/rooms/'+room.id,undefined,{cookie:guest.cookie});
+ assert.equal(restored.status,200);assert.deepEqual(restored.data.room.state.practice,room.state.practice);
+ const alternate=await f.request('/api/studio/rooms',{...request,practice:{practiceId:'SF-05',settings:{mode:'manual',executionMode:'isolated'}}},{cookie});
+ assert.equal(alternate.status,201,JSON.stringify(alternate.data));assert.equal(alternate.data.room.projectId,room.projectId);
+}));
+
+test('warehouse captures survive restart, retry idempotently and belong to the attempt owner',()=>fixture(async f=>{
+ const player=await viewer(f),other=await viewer(f,'warehouse_observer'),cookie=player.cookie,attempt=await start(f,cookie);
+ const path=BASE+'/attempts/'+attempt.id+'/scans',scan={eventId:'scan-event-1',code:'CEDI-IN-P01',sku:'SKU-A',place:'Muelle E01',quality:'good',lot:'LOT-1',time:13,units:8};
+ assert.equal((await f.request(path,scan,{cookie})).status,200);assert.equal((await f.request(path,scan,{cookie})).status,200);
+ assert.equal((await f.request(path,{...scan,units:6},{cookie})).status,409);
+ assert.equal((await f.request(path,undefined,{cookie:other.cookie})).status,404);
+ assert.equal((await f.request(path,scan,{cookie:other.cookie})).status,404);
+ await f.close();await f.open();assert.deepEqual((await f.request(path,undefined,{cookie})).data.scans,[scan]);
+ const next=await start(f,cookie),unrelated=await start(f,other.cookie);
+ const history=async(attemptId,session)=>(await f.request(BASE+'/attempts/'+attemptId+'/scans',undefined,{cookie:session})).data;
+ const retained=await history(next.id,cookie);assert.deepEqual(retained.scans,[]);assert.equal(retained.previous[0].code,scan.code);
+ assert.deepEqual((await history(unrelated.id,other.cookie)).previous,[]);
+ noCompletions(await state(f,cookie));
+}));
+
 // This is deliberately NOT a successful simulated run. It supplies an empty
 // checkpoint and no native evidence to exercise hostile completion requests.
 // Positive physical completion is covered by the native receiving-flow suite.

@@ -40,6 +40,7 @@ export default class ProjectLibrary {
     this.client = client;
     this.callbacks = callbacks;
     this.projects = [];
+    this.collection = 'saved';
     this.selected = null;
     this.busy = false;
     this.loading = false;
@@ -96,11 +97,27 @@ export default class ProjectLibrary {
     this.listStatus = element('span');
     this.listStatus.setAttribute('role', 'status');
     this.refreshButton = button('Actualizar');
-    this.refreshButton.addEventListener('click', () => this.loadProjects());
+    this.refreshButton.addEventListener('click', () => this.collection === 'examples' ? this.loadExamples() : this.loadProjects());
     listHead.appendChild(this.listStatus);
     listHead.appendChild(this.refreshButton);
     this.list = element('ul', 'ed-project-list');
     this.list.setAttribute('aria-label', 'Proyectos guardados');
+    if (this.callbacks.listExamples) {
+      const groups = element('div', 'ed-project-list-head');
+      this.collectionButtons = [];
+      for (const [key, label] of [['saved','Guardados'],['rooms','Salas'],['examples','Escenarios incluidos']]) {
+        const choice = button(label);
+        choice.setAttribute('aria-pressed', String(key === this.collection));
+        choice.addEventListener('click', () => {
+          this.collection = key; this.selected = null; this.selectionGeneration++;
+          this.clearError(); this.renderDetails(); this.renderList();
+          this.collectionButtons.forEach(([id, item]) => item.setAttribute('aria-pressed',String(id === key)));
+          if(key === 'examples' && !this.examples) this.loadExamples();
+        });
+        this.collectionButtons.push([key, choice]); groups.appendChild(choice);
+      }
+      browser.appendChild(groups);
+    }
     browser.appendChild(searchField);
     browser.appendChild(listHead);
     browser.appendChild(this.list);
@@ -165,7 +182,9 @@ export default class ProjectLibrary {
     this.clearError();
     (mode === 'saveAs' ? this.copyName : this.search).focus();
     if (mode === 'saveAs') this.copyName.select();
+    this.examples = null;
     await this.loadProjects();
+    if(this.collection === 'examples' && !this.overlay.hidden) await this.loadExamples();
   }
 
   close() {
@@ -190,7 +209,7 @@ export default class ProjectLibrary {
       this.projects = projects;
       const current = this.callbacks.getCurrentProject && this.callbacks.getCurrentProject();
       const selectedId = this.selected && this.selected.id || current && current.id;
-      this.selected = projects.find(project => project.id === selectedId) || null;
+      this.selected = this.filteredCollection().find(project => project.id === selectedId) || null;
       this.loading = false;
       this.renderList();
       if (this.selected) await this.selectProject(this.selected);
@@ -208,10 +227,28 @@ export default class ProjectLibrary {
     }
   }
 
+  async loadExamples() {
+    const generation = this.generation;
+    try {
+      const {entries} = await this.callbacks.listExamples();
+      if (generation !== this.generation || this.overlay.hidden) return;
+      this.examples = entries.map(entry => ({id:'catalog:'+entry.scene.id, name:entry.scene.name, entry}));
+      if (this.collection === 'examples') this.renderList();
+    } catch(error) {
+      if (generation === this.generation && this.collection === 'examples' && !this.overlay.hidden) this.showError(error, () => this.loadExamples());
+    }
+  }
+
+  filteredCollection() {
+    if (!this.callbacks.listExamples) return this.projects;
+    if (this.collection === 'examples') return this.examples || [];
+    return this.projects.filter(project => (project.roomTemplate === true || / · sala grupal$/i.test(project.name)) === (this.collection === 'rooms'));
+  }
+
   renderList() {
     clear(this.list);
     const query = this.search.value.trim().toLocaleLowerCase('es');
-    const projects = this.projects.filter(project => project.name.toLocaleLowerCase('es').includes(query));
+    const projects = this.filteredCollection().filter(project => project.name.toLocaleLowerCase('es').includes(query));
     this.listStatus.textContent = this.loading ? 'Cargando proyectos…' : projects.length + (projects.length === 1 ? ' proyecto' : ' proyectos');
     if (!projects.length) {
       this.list.appendChild(element('li', 'ed-project-empty', this.loading ? 'Cargando…' : query ? 'No hay proyectos con ese nombre.' : 'Aún no hay proyectos. Crea uno o guarda una copia del escenario actual.'));
@@ -226,7 +263,7 @@ export default class ProjectLibrary {
       select.appendChild(element('strong', '', project.name));
       const current = this.callbacks.getCurrentProject && this.callbacks.getCurrentProject();
       if (current && current.id === project.id) select.appendChild(element('span', 'ed-project-current-label', 'Proyecto abierto'));
-      select.appendChild(element('span', '', 'Guardado: ' + dateLabel(timestamp(project, 'updated'))));
+      select.appendChild(element('span', '', project.entry ? project.entry.scene.collection || 'Escenario incluido' : dateLabel(timestamp(project, 'updated')) + (this.collection === 'rooms' ? ' · '+project.id.slice(0,8) : '')));
       select.addEventListener('click', () => this.selectProject(project));
       item.appendChild(select);
       this.list.appendChild(item);
@@ -244,6 +281,14 @@ export default class ProjectLibrary {
     }
     const project = this.selected;
     this.details.appendChild(element('h3', 'ed-project-name', project.name));
+    if (project.entry) {
+      const {scene} = project.entry;
+      this.details.appendChild(element('p','ed-project-hint',[scene.collection,scene.description].filter(Boolean).join(' · ')));
+      const open = button('Abrir escenario','primary');
+      open.addEventListener('click', () => this.runAction(() => this.callbacks.openExample(project.entry),'Abriendo escenario…'));
+      this.details.appendChild(open);
+      return;
+    }
     const metadata = element('dl', 'ed-project-metadata');
     [['Creado', dateLabel(timestamp(project, 'created'))], ['Último guardado', dateLabel(timestamp(project, 'updated'))]].forEach(pair => {
       metadata.appendChild(element('dt', '', pair[0]));
@@ -295,6 +340,7 @@ export default class ProjectLibrary {
     this.clearError();
     this.renderList();
     this.renderDetails();
+    if(project.entry) return;
     const tasks = await Promise.allSettled([
       this.client.listRevisions(project.id),
       this.callbacks.listLevels ? this.client.getProject(project.id).then(value => this.callbacks.listLevels(value)) : Promise.resolve(null)

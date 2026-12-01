@@ -231,6 +231,7 @@ export default class SurfaceMaterialSystem {
     this.ctx = ctx || {}; this.document = document; this.library = library; this.notify = notify || (() => {});
     this.states = new Map(); this.meshBindings = new WeakMap(); this.owned = new WeakSet(); this.configurations = new WeakMap();
     this.proceduralPool = new Map(); this.pooledTextures = new WeakSet();
+    this.architecturalMaps = new Map();
     this.dirty = true; this.roomId = null; this.ready = DONE;
     this.stats = {scans: 0, applications: 0, textureLoads: 0, proceduralPoolHits: 0, proceduralTextures: 0, proceduralReferences: 0};
   }
@@ -264,6 +265,13 @@ export default class SurfaceMaterialSystem {
     });
     state.groups.forEach(group => {
       group.generation++;
+      for (const url of group.architecturalUrls || []) {
+        const entry = this.architecturalMaps.get(url);
+        if (entry && --entry.refs === 0) {
+          this.architecturalMaps.delete(url);
+          if (entry.texture) entry.texture.dispose();
+        }
+      }
       if (group.preparedTicket) group.preparedTicket.release();
       if (group.preparedBindings) group.preparedBindings.forEach(uniforms => { uniforms.preparedConcreteMap.value = null; uniforms.preparedConcreteStrength.value = 0; });
       group.materials.forEach(material => material.dispose());
@@ -328,7 +336,7 @@ export default class SurfaceMaterialSystem {
       if (key === 'map' && config.colorMapMode === 'none') return;
       if (original[key] && original[key].isTexture) material[key] = this._cloneTexture(state, original[key], key === 'map');
     });
-    if (config.colorMapMode !== 'none' && !material.map && (config.preset !== 'custom' && config.preset !== 'glass' || config.wear > 0)) {
+    if (config.colorMapMode !== 'none' && !material.map && !materialSchema.architecture.assets.has(config.texture) && (config.preset !== 'custom' && config.preset !== 'glass' || config.wear > 0)) {
       if (!state.base) state.base = this._procedural(state, 'base', proceduralBase);
       material.map = state.base;
     }
@@ -346,6 +354,22 @@ export default class SurfaceMaterialSystem {
       if (!state.wear) state.wear = this._procedural(state, 'wear', proceduralWear);
       installWear(material, original, config, state.wear);
     } else material.onBeforeCompile = original.onBeforeCompile;
+    const nativeMaps = Object.keys(MAP_FIELDS).map(field => config[field]).filter(Boolean);
+    if (nativeMaps.length && nativeMaps.every(asset => materialSchema.architecture.assets.has(asset))) {
+      state.architectural = true;
+      const previous = material.onBeforeCompile;
+      const srm = materialSchema.architecture.assets.get(config.roughnessMap)?.channel === 'SRM';
+      material.onBeforeCompile = function(shader, renderer) {
+        previous.call(this, shader, renderer);
+        shader.uniforms.architectureRepeat = {value: new THREE.Vector2(config.repeatX, config.repeatY)};
+        shader.vertexShader = 'uniform vec2 architectureRepeat;\n' + shader.vertexShader.replace('#include <uv_vertex>',
+          '#include <uv_vertex>\n#ifdef USE_UV\nvUv = uv * architectureRepeat;\n#endif');
+        if (srm) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>',
+          '#include <lights_physical_fragment>\n#ifdef USE_ROUGHNESSMAP\nmaterial.specularColor = mix(vec3(.08 * texelRoughness.r), diffuseColor.rgb, metalnessFactor);\n#endif');
+        if (srm && config.roughnessMap === config.metalnessMap) shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>',
+          '#if defined(USE_ROUGHNESSMAP) && defined(USE_METALNESSMAP)\nfloat metalnessFactor = metalness * texelRoughness.b;\n#else\n#include <metalnessmap_fragment>\n#endif');
+      };
+    }
     if (this.ctx.preparedMaterials && preparedConcreteFloor(state, original)) this._prepareConcrete(state, material);
     if (original.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) material.staticInstanceBatchShader = material.onBeforeCompile;
     // Only generated, static architectural boxes with the standard base shader
@@ -398,6 +422,9 @@ export default class SurfaceMaterialSystem {
 
   _load(state, field, asset) {
     if (field === 'texture' && state.config.colorMapMode === 'none') return DONE;
+    if (state.architectural && materialSchema.architecture.assets.has(asset) && typeof Image === 'function') {
+      return this._loadArchitecture(state, field, asset);
+    }
     if (!asset || !this.library || !this.library.instantiate) return DONE;
     const ownerState = state.root || state;
     const generation = state.generation;
@@ -428,6 +455,42 @@ export default class SurfaceMaterialSystem {
       ownerState.failed = true;
       if (!ownerState.reported.has(asset)) { ownerState.reported.add(asset); this.notify('No se pudo cargar el mapa del material. ' + (error.message || 'Comprueba la imagen.')); }
     });
+  }
+
+  _loadArchitecture(state, field, asset) {
+    const limits = this.ctx.graphics?.getLimits?.() || {};
+    const profile = materialSchema.architecture.assets.get(asset);
+    const root = state.root || state;
+    root.architectureEdge = this._architectureEdge();
+    const url = root.architectureEdge === 1024 ? profile.high : asset;
+    let entry = this.architecturalMaps.get(url);
+    if (!entry) {
+      entry = {refs: 0, texture: null};
+      this.architecturalMaps.set(url, entry);
+      this.stats.textureLoads++;
+      entry.ready = new Promise((resolve, reject) => new THREE.TextureLoader().load(url, resolve, undefined, reject)).then(texture => {
+        if (this.architecturalMaps.get(url) !== entry) { texture.dispose(); return null; }
+        texture.encoding = profile.channel === 'D' ? THREE.sRGBEncoding : THREE.LinearEncoding;
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.anisotropy = Math.min(limits.maxAnisotropy || 4, this.ctx.renderer?.capabilities?.getMaxAnisotropy?.() || 1);
+        texture.name = url;
+        entry.texture = texture;
+        return texture;
+      });
+    }
+    if (!state.architecturalUrls) state.architecturalUrls = new Set();
+    if (!state.architecturalUrls.has(url)) { state.architecturalUrls.add(url); entry.refs++; }
+    return entry.ready.then(texture => {
+      if (!texture || !this._alive(state)) return;
+      for (const material of state.copies.values()) { material[MAP_FIELDS[field]] = texture; material.needsUpdate = true; }
+    }).catch(() => {
+      if (this._alive(state) && !entry.reported) { entry.reported = true; this.notify('No se pudo cargar el acabado ' + url); }
+    });
+  }
+
+  _architectureEdge() {
+    const limits = this.ctx.graphics?.getLimits?.() || {};
+    return !this.ctx.vrMode && !this.ctx.renderer?.xr?.isPresenting && ['high','ultra'].includes(limits.tier) && (limits.textureEdge || 1024)>=1024 ? 1024 : 512;
   }
 
   getSlots(owner) {
@@ -475,8 +538,9 @@ export default class SurfaceMaterialSystem {
       // Cheap checks on customized meshes detect a mechanical rebuild without
       // scanning every unrelated object or mistaking IndustrialVisuals clones
       // for authored material changes.
+      const edge = this._architectureEdge();
       for (const state of this.states.values()) {
-        if (this._configuration(state.owner) !== state.config) { this.dirty = true; break; }
+        if (this._configuration(state.owner) !== state.config || state.architectureEdge && state.architectureEdge !== edge) { this.dirty = true; break; }
         for (const [mesh, entry] of state.meshes) if (!within(mesh, state.owner) || mesh.geometry !== entry.geometry || mesh.userData.editorGeometryReplaced ||
           !materials(mesh).every(material => Array.from(entry.binding.states).some(bound => this._derived(material, bound)) || entry.originals.includes(material))) { this.dirty = true; break; }
         if (this.dirty) break;
@@ -510,7 +574,7 @@ export default class SurfaceMaterialSystem {
     });
     this.states.forEach((state, owner) => {
       const rows = desired.get(owner), config = owners.get(owner);
-      const unchanged = config && !state.failed && JSON.stringify(config) === state.signature && rows.length === state.meshes.size && rows.every(row => {
+      const unchanged = config && !state.failed && (!state.architectureEdge || state.architectureEdge === this._architectureEdge()) && JSON.stringify(config) === state.signature && rows.length === state.meshes.size && rows.every(row => {
         const old = state.meshes.get(row.mesh); return old && old.geometry === row.mesh.geometry && old.originals.length === row.originals.length && old.originals.every((material, index) => material === row.originals[index]) && old.selected.every((value, index) => value === row.selected[index]);
       });
       if (!unchanged) { this._dispose(state); this.states.delete(owner); }

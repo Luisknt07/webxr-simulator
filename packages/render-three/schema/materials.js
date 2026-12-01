@@ -21,7 +21,9 @@ const presets = [
   {id: 'concrete', label: 'Hormigón', description: 'Hormigón rugoso con grano fino.', values: {color: '#929590', metalness: 0, roughness: 0.96}}
 ];
 const photographic = require('../../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js');
+const architecture = require('../../../modules/logistica-industrial/functions/presentacion/schema/architectural-finishes.cjs');
 photographic.PROFILES.forEach(profile => presets.push({id:'photo-'+profile.id,label:profile.name+' · PBR CC0',description:'Mapas fotográficos locales de '+profile.provider+'. Se aplica sólo a la parte elegida.',values:{color:profile.color,metalness:profile.metalness,roughness:Math.min(1,profile.roughness/Math.max(.28,profile.roughnessMean)),texture:photographic.path(profile.id,'neutral'),normalMap:photographic.path(profile.id,'normal'),normalStrength:profile.normalStrength,roughnessMap:photographic.path(profile.id,'roughness')}}));
+presets.push(...architecture.presets);
 const materialTypes = presets.map(preset => preset.id);
 function number(key, label, min, max, step) { return {key, label, input: 'number', default: defaults[key], min, max, step}; }
 function text(key, label, maxLength, input = 'text') { return {key, label, input, default: defaults[key], maxLength}; }
@@ -76,7 +78,7 @@ function normalizeAssignment(value = {}, strict = false) {
   });
   // Old projects and guarded upgrades retain their literal descriptions.
   // Absence means the source model's normal scale; new photo presets opt in.
-  if (value.normalStrength === undefined && !result.preset.startsWith('photo-')) delete result.normalStrength;
+  if (value.normalStrength === undefined && !result.preset.startsWith('photo-') && !architecture.presets.some(preset => preset.id === result.preset)) delete result.normalStrength;
   if (!/^(?:all|index:(?:0|[1-9][0-9]{0,2})|mesh:(?:root|(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){0,47}):(?:0|[1-9][0-9]{0,2})|(?:name|part):[^\x00-\x1f\x7f]+)$/.test(result.slot) || result.slot.startsWith('index:') && Number(result.slot.slice(6)) > 255 || result.slot.startsWith('mesh:') && Number(result.slot.slice(result.slot.lastIndexOf(':') + 1)) > 255) throw new Error('Selecciona una parte o un material de destino válido.');
   ['texture', 'normalMap', 'roughnessMap', 'metalnessMap'].forEach(key => assetReference(result[key]));
   return result;
@@ -100,4 +102,4 @@ function fromAssignments(values, enabled = true) {
   return normalizeMaterial(Object.assign({}, entries[0], {enabled, overrides: entries.slice(1)}));
 }
 
-module.exports = {presets, materialTypes, fields, defaults, getPreset, normalizeMaterial, assignments, fromAssignments, MAX_ASSIGNMENTS};
+module.exports = {presets, materialTypes, architecture, fields, defaults, getPreset, normalizeMaterial, assignments, fromAssignments, MAX_ASSIGNMENTS};

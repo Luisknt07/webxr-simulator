@@ -17,12 +17,25 @@ function native(doc,roomId,kind,name,variant,values,position){const object=doc.a
 function environment(doc,roomId,plan){
  const objects=[],w=plan.referenceLayout.area.width,depth=plan.referenceLayout.area.depth;
  const part=(name,color,position,scale,collide=true)=>{const o=doc.addPrimitive(roomId,'box',color);doc.setProperty(o,'name',name);doc.setTransform(o,{position,scale});doc.setBehaviors(o,[Object.assign(schema.defaultBehavior('collision'),{enabled:collide})]);objects.push(o);return o;};
- const finish=(preset,color)=>Object.assign(schema.defaultBehavior('surfaceMaterial'),{preset,color,roughness:.82,metalness:0});
- const floor=part('Instalación · suelo de hormigón','#8b9392',[0,-.12,0],[w,.24,depth]);doc.setBehaviors(floor,[schema.defaultBehavior('collision'),schema.defaultBehavior('teleport'),finish('concrete','#8b9392')]);
- for(const x of [-w/2,w/2]){const wall=part('Instalación · pared lateral','#a6aaa4',[x,3,0],[.18,6,depth]);doc.setBehaviors(wall,[schema.defaultBehavior('collision'),finish('concrete','#a6aaa4')]);}
- const back=part('Instalación · pared posterior','#a6aaa4',[0,3,-depth/2],[w,6,.18]);doc.setBehaviors(back,[schema.defaultBehavior('collision'),finish('concrete','#a6aaa4')]);
+ const finish=(preset,color,repeatX,repeatY)=>({type:'surfaceMaterial',preset,color,repeatX,repeatY});
+ const floor=part('Instalación · suelo de hormigón','#b1c4c6',[0,-.12,0],[w,.24,depth]);doc.setBehaviors(floor,[schema.defaultBehavior('collision'),schema.defaultBehavior('teleport'),finish('tile-concrete','#b1c4c6',w/4,depth/4)]);
+ for(const x of [-w/2,w/2]){const wall=part('Instalación · pared lateral','#d3c7b9',[x,3,0],[.18,6,depth]);doc.setBehaviors(wall,[schema.defaultBehavior('collision'),finish('wall-panel','#d3c7b9',depth/6,1)]);}
+ const back=part('Instalación · pared posterior','#d3c7b9',[0,3,-depth/2],[w,6,.18]);doc.setBehaviors(back,[schema.defaultBehavior('collision'),finish('wall-panel','#d3c7b9',w/6,1)]);
  part('Instalación · techo industrial','#45535c',[0,6,0],[w,.16,depth]);
- for(const x of [-w*.3,0,w*.3]){part('Viga de techo','#34434b',[x,5.82,0],[.18,.2,depth]);for(const z of [-depth*.25,depth*.25]){const light=part('Luminaria LED','#e9f0e7',[x,5.68,z],[1.8,.05,.18],false);doc.setBehaviors(light,[Object.assign(schema.defaultBehavior('surfaceMaterial'),{preset:'custom',color:'#e9f0e7',emissive:'#c7d6cb',emissiveIntensity:.5,roughness:.4,metalness:0})]);}}
+ const columns=[-w*.3,0,w*.3],unitBox=new THREE.BoxBufferGeometry(1,1,1);
+ try{
+  const bank=(name,color,centers,size,behaviors)=>{
+   const vertices=unitBox.getAttribute('position'),indices=unitBox.getIndex(),positions=[];
+   for(const [x,y,z] of centers)for(let i=0;i<indices.count;i++){
+    const j=indices.getX(i);
+    positions.push(x+size[0]*vertices.getX(j),y+size[1]*vertices.getY(j),z+size[2]*vertices.getZ(j));
+   }
+   const object=doc.addCAD(roomId,{type:'cad',color,smoothingAngle:0,mesh:{positions},recipe:{steps:[{id:'s1',op:'primitive.mesh',params:{positions},inputs:[]}],output:'s1'}});
+   doc.setProperty(object,'name',name);doc.setBehaviors(object,behaviors);objects.push(object);
+  };
+  bank('Instalación · Vigas de techo','#34434b',columns.map(x=>[x,5.82,0]),[.18,.2,depth],[schema.defaultBehavior('collision')]);
+  bank('Instalación · Difusores LED','#f8f5e8',columns.flatMap(x=>[-depth*.25,depth*.25].map(z=>[x,5.68,z])),[1.8,.05,.18],[{type:'collision',enabled:false},{type:'surfaceMaterial',preset:'custom',color:'#f8f5e8',emissiveMode:'custom',emissive:'#fff3dc',emissiveIntensity:1.15,roughness:.64}]);
+ }finally{unitBox.dispose();}
  for(const x of [-w/2+2,w/2-2]){part('Pasillo peatonal · límite de equipo','#478c7c',[x,.012,0],[1.2,.018,depth-2],false);}
   doc.setStudio({environments:(doc.studio&&doc.studio.environments||[]).filter(row=>row.roomId!==roomId).concat([Object.assign(schema.studio.defaultEnvironment(roomId),{sky:'color',skyColor:'#b5c0c5',horizonColor:'#b5c0c5',groundColor:'#84918f',sunIntensity:.8,ambientIntensity:.5,shadows:false,renderQuality:'balanced'})])});
  return objects;
@@ -178,7 +191,7 @@ export function buildPracticeScene(doc,roomId,practiceId,options={}){
 }
 
 export async function compilePracticeProject(practiceId,options={}){
- const workspace=studyWorkspace(),roomId='hall';try{const built=buildPracticeScene(workspace.document,roomId,practiceId,Object.assign({},options,{scene:workspace.scene}));const document=await workspace.document.serialize();
+ const workspace=studyWorkspace(options.operationOnly?{idNamespace:'practice-'+practiceId.toLowerCase()}:{}),roomId='hall';try{const built=buildPracticeScene(workspace.document,roomId,practiceId,Object.assign({},options,{scene:workspace.scene}));const document=await workspace.document.serialize();
   if(options.nativeDocument&&options.nativeDocument.native)options.nativeDocument.native.forEach((entry,nativeId)=>{if(entry.roomId===roomId&&entry.object.parent===options.nativeDocument.getRoot(roomId))document.rooms[roomId].overrides.push({id:nativeId,visible:false});});
   return{name:'Práctica '+practiceId+' · '+built.plan.title+' · '+built.plan.caseId,document,reports:[built.report]};
  }finally{disposeStudyGeometry(workspace.scene);}

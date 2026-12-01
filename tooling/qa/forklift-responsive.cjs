@@ -25,7 +25,7 @@ function createFixture({css, sources}) {
   const Driving = new Function('THREE', 'VehicleControlGuide', sources.driving)({Vector3:class{}}, Guide);
   const Mission = new Function(sources.mission)();
   const d = Object.create(Driving.prototype);
-  Object.assign(d, {document, window, listeners:[], id:'vehicle', touches:new Map(), ctx:{}, command:action=>{window.__commands.push(action);return true;}, resetInput(){this.touches.clear();}, blocked:()=>false});
+  Object.assign(d, {document, window, listeners:[], id:'vehicle', simulation:{records:new Map()}, touches:new Map(), ctx:{}, command:action=>{window.__commands.push(action);return true;}, resetInput(){this.touches.clear();}, blocked:()=>false});
   window.__commands = []; d.buildHUD();
   const supported = new Set(Guide.definitions({forks:true,lift:true,sideShift:true,tilt:true}, {maxTowKg:0}).map(row=>row.action));
   for (const [key,button] of d.controlButtons) button.hidden = !supported.has(key);

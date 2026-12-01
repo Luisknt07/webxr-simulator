@@ -137,6 +137,21 @@ export default class MaterialInspector {
       this.targets.set(object, value); editor.renderInspector();
     });
     const available = supports(slot);
+    const architecture = materialSchema.architecture.presets;
+    const finishes = this.details(section,'Pisos y paredes · materiales PBR',false,object);
+    const swatches = node('div',undefined,'ed-photo-finishes');
+    finishes.appendChild(swatches);
+    for (const preset of architecture) {
+      const item = node('button', undefined, 'ed-button ed-photo-finish');
+      item.type = 'button'; item.disabled = !available;
+      item.setAttribute('aria-pressed', String(current?.preset === preset.id));
+      const preview = node('img');
+      preview.src = preset.values.texture; preview.alt = ''; preview.loading = 'lazy';
+      item.appendChild(preview); item.appendChild(node('span', preset.label));
+      item.addEventListener('click', () => this.update(object, materialSchema.getPreset(preset.id), slot));
+      swatches.appendChild(item);
+    }
+    finishes.appendChild(node('p','El mapa de color admite tinte. El mapa normal aporta relieve. El mapa SRM guarda la reflexión especular, la rugosidad y el metalizado en los canales rojo, verde y azul.','ed-hint'));
     if (typeof photographic !== 'undefined') {
       const gallery=this.details(section,'Acabados fotográficos · CC0',false,object),row=node('div',undefined,'ed-photo-finishes');gallery.appendChild(row);
       photographic.PROFILES.forEach(profile=>{const item=node('button',undefined,'ed-button ed-photo-finish');item.type='button';item.disabled=!available;item.title=profile.name+' · '+profile.provider;const preview=node('img');preview.src=photographic.path(profile.id,'color',256);preview.alt=profile.name;preview.loading='lazy';item.appendChild(preview);item.appendChild(node('span',profile.name));item.addEventListener('click',()=>this.update(object,Object.assign({type:'surfaceMaterial',enabled:true},materialSchema.getPreset('photo-'+profile.id),{slot}),slot));row.appendChild(item);});
@@ -155,7 +170,7 @@ export default class MaterialInspector {
       else {
         const previous = current || this.defaults(object, slot);
         const maps = {};
-        if (!choice.value.startsWith('photo-')) ['texture', 'normalMap', 'normalStrength', 'roughnessMap', 'metalnessMap', 'colorMapMode', 'repeatX', 'repeatY'].forEach(key => { maps[key] = previous[key]; });
+        if (!choice.value.startsWith('photo-') && !architecture.some(preset => preset.id === choice.value)) ['texture', 'normalMap', 'normalStrength', 'roughnessMap', 'metalnessMap', 'colorMapMode', 'repeatX', 'repeatY'].forEach(key => { maps[key] = previous[key]; });
         this.update(object, Object.assign({type: 'surfaceMaterial', enabled: true}, choice.value === 'custom' ? previous : materialSchema.getPreset(choice.value), maps, {preset: choice.value, slot}), slot);
       }
     });

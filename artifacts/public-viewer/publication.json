@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "1b7aeea08246e15e47268e6fe832969a0d08f761",
-  "bundleSha256": "c16c22997f56f560eaad438c08ab00426b8fe6526501bf33e2d874e1837ce8de",
+  "revision": "c9cb670532ba15da64895f3a6b045ac21e6d2298",
+  "bundleSha256": "7ebc96ab5a716c34569336ab97fbda15ab3ad9e41e339da699d6832856125598",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "4cf7ecbc8292c0c1afa8b9d0de9a7ca516b999df0a8903b8f3d1919b8e2b6d9d"
+      "sha256": "ceb83ad3859cd2808d0d6de223762c1e3ac154186e5026d48012707e9b1f8c15"
     },
     {
       "path": "index.html",
@@ -27,6 +27,54 @@
     {
       "path": "industrial-area-light-data.js",
       "sha256": "aa756e6b37d472bacd7872ceb53e67b65d11c0a9dabf6d3ba5c152c6ba2a5565"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-D-1024.webp",
+      "sha256": "4c088efacce904c137b525771c3a8d628253c8dfd552ca19594f1e00b8e9fdb1"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-D-512.webp",
+      "sha256": "4a8e7a03a74859b05277bbb6f9278558b55c2051432c93246fce928fff44bec0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-N-1024.webp",
+      "sha256": "32e7bc2bb038aac0673f0ca5a281d89d6e7c15ec1c2f7612921017dfc2f3ecd8"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-N-512.webp",
+      "sha256": "5e013c09f2460c9c932975dbdfbf7f175cc82b891a819def9ef339ed136d61fa"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-SRM-1024.webp",
+      "sha256": "bcdbffd42f2ad639b370b676f27ea6a72b1241c1123cd1005a789b79d41e9687"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-SRM-512.webp",
+      "sha256": "049a866301d9965a3e8136d627fecc9646d7939b348db94c8878bd87054f24c7"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-D-1024.webp",
+      "sha256": "1df20f28e85773d69f78c7b4cc2459e3b7d43fdcadd6874f8698053b1f72bc71"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-D-512.webp",
+      "sha256": "34b17ffc2c30f36bd34312e037773242d471ef29a026c1bda21d3061ab36ca34"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-N-1024.webp",
+      "sha256": "c16ec6e39a3936b6c8d2f5b242f7eeac770fde9c4196031045fd716c3b6d0263"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-N-512.webp",
+      "sha256": "655d129bca1c0d9f37d1e2c58cdbb70baf3531a6c67f037635aef63eb4a63b7e"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-SRM-1024.webp",
+      "sha256": "1b3671400e683c99c4063d9a7bd7043430b4840e0f8e831fa52179d2b04a57e9"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/architecture/Wall01-SRM-512.webp",
+      "sha256": "937b6769c4ff63c706f92aa662cd4438e4c5548d2ff9ae754d85f039e5f2873a"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/LICENSE.txt",
@@ -250,11 +298,11 @@
     },
     {
       "path": "viewer.css",
-      "sha256": "9fda352f9c5e9a2601e5a9e687b0da335a87b1412aa227015f37f6f2668dc481"
+      "sha256": "2af4c0e1d3f87e02f25c91241dde98a4a0f31f9ead2ca333d9570d68abb33bfb"
     },
     {
       "path": "viewer.js",
-      "sha256": "c16c22997f56f560eaad438c08ab00426b8fe6526501bf33e2d874e1837ce8de"
+      "sha256": "7ebc96ab5a716c34569336ab97fbda15ab3ad9e41e339da699d6832856125598"
     },
     {
       "path": "welcome.css",
