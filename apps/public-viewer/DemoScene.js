@@ -63,8 +63,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     inputBlocked: () => !!ctx.publicDialogOpen,
     input: {desktopPointerLock: true, canWalk: () => !ctx.drivingVehicle && !ctx.publicDialogOpen, canInteract: () => !!ctx.demo && !ctx.demo.paused && !ctx.publicDialogOpen,
       consumeSelect:(source,event)=>{const terminal=ctx.demo?.warehouse;if(!terminal?.opened||ctx.publicDialogOpen||ctx.studioMenuOpen||ctx.xrSceneMenu?.opened)return false;
-        if(source)return terminal.consumeXRSelect(source);
-        terminal.scan(source,event);return true;},
+        return source ? terminal.consumeXRSelect(source) : terminal.handleDesktopSelect(event);},
       onReset: () => {if (ctx && ctx.demo) ctx.demo.driving.resetInput();}, time: () => ctx.demo ? ctx.demo.simulation.time : 0},
     recoverPresentationErrors: true,
     onFrameError: frameFailure,

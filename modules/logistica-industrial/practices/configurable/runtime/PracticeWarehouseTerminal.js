@@ -4,9 +4,12 @@ import XRMenuLauncher from '../../../../../packages/navigation-ui/XRMenuLauncher
 
 const PAGE_ROWS = 7;
 const SCAN_HINT = 'Apunta al código de una carga a menos de 3,5 m.';
-const attached = node => {
-  for (; node; node = node.parent) if (node.visible === false) return false;
-  return true;
+const attached = (node,root) => {
+  for (; node; node = node.parent) {
+    if (node.visible === false) return false;
+    if (node === root) return true;
+  }
+  return !root;
 };
 function sheet(dom,width,height) {
   const canvas = dom.createElement('canvas');
@@ -250,15 +253,44 @@ export default class PracticeWarehouseTerminal {
     return ctx.vrMode||ctx.editor?.active||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.studio?.drawer?.hidden===false||
       ctx.assistantPanelOpen||ctx.externalDevicePanelOpen||ctx.voicePanelOpen;
   }
+  ownsDesktopFocus(target=this.dom.activeElement){
+    return !!(this.desktopActive&&target?.nodeType&&this.panel?.contains(target));
+  }
+  sceneHasDesktopFocus(target){
+    if(!this.desktopActive||this.ctx.vrMode)return false;
+    return !!(this.ctx.desktopLook?.isLocked||this.dom.pointerLockElement||
+      this.desktopSceneActive&&(target===this.dom.body||target===this.dom.documentElement||target===this.ctx.renderer?.domElement));
+  }
+  blocksVehicleInput(){
+    return this.opened&&(this.ctx.vrMode||this.ownsDesktopFocus());
+  }
+  leaveDesktopControls(){
+    // The canvas need not be focusable. Following keys should target the scene.
+    if(this.ownsDesktopFocus())this.dom.activeElement.blur();
+    this.desktopSceneActive=true;this.previousFocus=null;this.restoreLook=false;
+  }
+  handlePanelKey(event){
+    if(event.target===this.panel&&this.desktopActive&&this.opened&&!this.ctx.drivingVehicle&&
+      /^Key[WASD]$/.test(event.code)&&!event.repeat&&!event.isComposing&&!event.defaultPrevented&&
+      !event.ctrlKey&&!event.altKey&&!event.metaKey&&!this.desktopBlocked()&&!this.ctx.practiceReadingPanelOpen&&this.controller.current()){
+      // Allow this original keydown to bubble to the same walking controller
+      // that will receive its keyup. Child controls keep their native keys.
+      this.leaveDesktopControls();
+      return;
+    }
+    event.stopPropagation();
+  }
   handleDesktopKey(event){
     if(event.defaultPrevented||event.repeat||event.altKey||event.ctrlKey||event.metaKey||this.desktopBlocked()||!this.controller.current())return;
-    const target=event.target,inside=!!target?.nodeType&&this.panel?.contains(target);
+    const target=event.target,inside=this.ownsDesktopFocus(target);
     if(!inside&&(target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName)))return;
     if(event.code==='Digit8'||event.key==='8'&&event.code==='Numpad8'){
       if(!this.opened&&this.ctx.practiceReadingPanelOpen)this.controller.panel?.closePanels?.('warehouse');
       this.toggle();
+    }else if(this.opened&&(event.code==='Tab'||event.code==='Escape')&&this.sceneHasDesktopFocus(target)){
+      this.takeDesktopControls();this.panel.focus({preventScroll:true});
     }else if(this.opened&&event.code==='Escape')this.toggle();
-    else if(this.opened&&(event.code==='PageUp'||event.code==='PageDown'))this.step(event.code==='PageUp'?-1:1);
+    else if(inside&&(event.code==='PageUp'||event.code==='PageDown'))this.step(event.code==='PageUp'?-1:1);
     else return;
     event.preventDefault();event.stopImmediatePropagation();
   }
@@ -269,6 +301,12 @@ export default class PracticeWarehouseTerminal {
     if(!this.panel)return;
     this.desktopActive=true;
     this.previousFocus=this.dom.activeElement;
+    this.panel.hidden=false;this.lastSignature='';
+    this.takeDesktopControls();
+    this.panel.focus({preventScroll:true});
+  }
+  takeDesktopControls(){
+    this.desktopSceneActive=false;
     this.openedVehicle=this.ctx.drivingVehicle;
     const look=this.ctx.desktopLook;
     this.restoreLook=!!(look?.isLocked||this.dom.pointerLockElement);
@@ -278,22 +316,28 @@ export default class PracticeWarehouseTerminal {
     this.ctx.input?.reset?.();
     this.ctx.vehicleDriving?.resetInput?.();
     this.ctx.mobileNavigation?.reset?.('warehouse');
-    this.panel.hidden=false;this.lastSignature='';
-    this.panel.focus({preventScroll:true});
   }
   hideDesktopPanel(resumeLook){
     if(this.panel)this.panel.hidden=true;
     if(!this.desktopActive)return;
-    this.desktopActive=false;
+    this.desktopActive=false;this.desktopSceneActive=false;
     const focus=this.previousFocus,restore=this.restoreLook&&resumeLook&&!this.desktopBlocked()&&this.openedVehicle===this.ctx.drivingVehicle;
     this.restoreLook=false;this.previousFocus=null;this.openedVehicle=null;
     if(resumeLook&&focus?.isConnected)focus.focus?.({preventScroll:true});
-    if(restore)this.ctx.desktopLook?.lock?.();
+    if(restore&&!this.ctx.desktopLook?.isLocked&&!this.dom.pointerLockElement)this.ctx.desktopLook?.lock?.();
   }
   ensurePanel() {
     if(this.panel||!this.dom.body)return;
     const panel=this.panel=this.dom.createElement('section');panel.className='st-warehouse-tablet';panel.hidden=true;
     panel.tabIndex=-1;panel.setAttribute('aria-label','Tableta WMS');
+    panel.addEventListener('focusin',event=>{
+      if(this.desktopActive&&this.desktopSceneActive&&!this.ownsDesktopFocus(event.relatedTarget))this.takeDesktopControls();
+    });
+    panel.addEventListener('focusout',event=>{
+      if(this.desktopActive&&event.relatedTarget&&!this.ownsDesktopFocus(event.relatedTarget)){
+        this.desktopSceneActive=true;this.previousFocus=null;this.restoreLook=false;
+      }
+    });
     const add=(tag,text,parent=panel)=>{const node=this.dom.createElement(tag);node.textContent=text;parent.appendChild(node);return node;};
     const screen=add('div','');screen.className='st-wms-screen';
     const head=add('header','',screen);head.className='st-wms-toolbar st-wms-head';
@@ -307,13 +351,17 @@ export default class PracticeWarehouseTerminal {
     this.section.addEventListener('change',()=>{this.page=Number(this.section.value);this.refresh();});
     this.pageNumber=add('span','',navigation);this.pageNumber.className='st-wms-pagination';
     this.list=add('ul','',screen);this.list.tabIndex=0;this.list.setAttribute('aria-label','Datos de almacén');
-    this.status=add('p','',screen);this.status.className='st-wms-status';this.status.setAttribute('role','status');
+    const help=add('p','',screen);help.className='st-wms-status';
+    this.status=add('span','',help);this.status.setAttribute('role','status');
+    add('br','',help);
+    add('span','Clic en la escena para mirar, WASD para moverte y Tab para volver a la tableta.',help);
     const footer=add('div','',screen);footer.className='st-wms-toolbar st-wms-actions';
     const previous=button('Anterior',()=>this.step(-1),footer);previous.title='Página anterior (Re Pág)';
     const scan=button('Leer al centro',()=>this.scan(),footer);
     scan.setAttribute('data-wms-scan','');scan.title='Escanear la etiqueta en el centro de la escena';
     const next=button('Siguiente',()=>this.step(1),footer);next.title='Página siguiente (Av Pág)';
-    for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','wheel','keydown','keyup'])
+    panel.addEventListener('keydown',event=>this.handlePanelKey(event));
+    for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','wheel','keyup'])
       panel.addEventListener(type,event=>event.stopPropagation());
     this.dom.body.appendChild(panel);
   }
@@ -355,7 +403,7 @@ export default class PracticeWarehouseTerminal {
         this.list.scrollTop=0;this.contentKey=contentKey;
       }
       this.status.textContent=this.message===SCAN_HINT?
-        'Pulsa una etiqueta en la escena o usa «Leer al centro» a menos de 3,5 m.':this.message;
+        'Pulsa una etiqueta o usa «Leer al centro» a menos de 3,5 m.':this.message;
     }
     if(!this.screenSurface||!this.ctx.vrMode)return;
     const {ctx,texture}=this.screenSurface;
@@ -377,7 +425,13 @@ export default class PracticeWarehouseTerminal {
       this.ctx.camera.updateWorldMatrix(true,false);this.ray.setFromCamera(xy,this.ctx.camera);
     }
   }
-  scan(source,evt) {
+  handleDesktopSelect(event){
+    if(!this.opened||this.desktopBlocked()||!this.controller.current())return false;
+    if(this.scan(null,event,true))return true;
+    this.leaveDesktopControls();
+    return false;
+  }
+  scan(source,evt,onlyIfLabel=false) {
     if(!this.opened||!this.controller.current())return false;
     if(source&&this.ctx.vrMode&&source!==this.scannerHand)return false;
     this.setRay(source,evt);
@@ -385,13 +439,26 @@ export default class PracticeWarehouseTerminal {
       this.screen.updateWorldMatrix(true,false);const touch=this.ray.intersectObject(this.screen)[0];
       if(touch){this.pressScreen(touch.uv);return true;}
     }
-    const root=this.controller.editor.document.getRoot(this.manifest.roomId),meshes=[];
-    const labelOwners=new Map();
-    for(const [p,label] of this.labels)for(const mesh of label.root.children)labelOwners.set(mesh,p);
-    root.updateWorldMatrix(true,true);
-    root.traverseVisible(n=>{if(n.isMesh&&(labelOwners.has(n)||!n.userData.editorHelper&&!n.userData.editorRuntimeHelper)&&n.material?.visible!==false)meshes.push(n);});
-    const hit=this.ray.intersectObjects(meshes,false).find(h=>!(h.object.material?.transparent&&h.object.material.opacity<.2));
-    const product=hit&&labelOwners.get(hit.object);
+    const root=this.controller.editor.document.getRoot(this.manifest.roomId),labelOwners=new Map();
+    for(const [p,label] of this.labels){
+      if(!root||!attached(label.root,root))continue;
+      label.root.updateWorldMatrix(true,true);
+      for(const mesh of label.root.children)if(mesh.visible)labelOwners.set(mesh,p);
+    }
+    const hit=this.ray.intersectObjects([...labelOwners.keys()],false)[0];
+    let product=hit&&labelOwners.get(hit.object);
+    if(product){
+      // Ordinary clicks miss the small labels. Only inspect scene geometry
+      // for occlusion when there is an actual label within the scanner's reach.
+      const meshes=[];
+      root.updateWorldMatrix(true,true);
+      root.traverseVisible(n=>{if(n.isMesh&&!n.userData.editorHelper&&!n.userData.editorRuntimeHelper&&n.material?.visible!==false)meshes.push(n);});
+      const far=this.ray.far;this.ray.far=hit.distance;
+      try{
+        if(this.ray.intersectObjects(meshes,false).some(h=>h.distance<hit.distance&&!(h.object.material?.transparent&&h.object.material.opacity<.2)))product=null;
+      }finally{this.ray.far=far;}
+    }
+    if(!product&&onlyIfLabel)return false;
     if(product)this.capture(product,hit.object.userData.warehouseBoxes?.[Math.floor(hit.faceIndex/2)]);else this.message='Etiqueta fuera de la mira. Acércate a una cara etiquetada de la carga.';
     this.refresh();return true;
   }

@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "d83054100c98943ae096f31c1059a160aa8c5d42",
-  "bundleSha256": "a62f0125bb4a9d049525f0a2bb9473244cff7e90fb1515502cf513d2b3133d83",
+  "revision": "afcdfede89b40022666a96c62dac049b2b97f5b9",
+  "bundleSha256": "97771b37f2f53839f4bed705345a7b5c4ad90f090c78811fcc8c8960a3be2c3c",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "a62f0125bb4a9d049525f0a2bb9473244cff7e90fb1515502cf513d2b3133d83"
+      "sha256": "97771b37f2f53839f4bed705345a7b5c4ad90f090c78811fcc8c8960a3be2c3c"
     },
     {
       "path": "cad-worker.js",
@@ -3432,7 +3432,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "0f06fb4d0623d39385dfefd436d545e1cd4832723080e0af5e035eb5b5ba8654"
+      "sha256": "c2f633485b9c9909456dbc661aac0a7dc472400969ea1b0803544593dec15aa6"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -4133,8 +4133,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "a9dc6d93f5e1ebb02a91",
-    "statsSha256": "a8afceea7f545a507ba79013b92db5dff62745a3bfaac26042b7bd4ffa0da974",
+    "hash": "0074bb82a3f25429aa47",
+    "statsSha256": "85e53e15d8e1542610c62ff8bcd41b493702796b2f48bb4f95c2319a08e054a7",
     "assets": [
       {
         "path": "121.js",
@@ -4174,7 +4174,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7657369
+        "size": 7659691
       },
       {
         "path": "configurable-practice-recipes.js",

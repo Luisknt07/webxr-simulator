@@ -80,6 +80,7 @@ var scene, parent, renderer, camera, controls, context = {};
 var raycontrol, teleport, controllers = [];
 var desktopController, desktopControllerData;
 let desktopVehicleAtMouseDown = null;
+let tabletCanvasPress = null;
 var keyboardState = {};
 let roomNavigation;
 let suspendedRoom;
@@ -667,8 +668,9 @@ function setupDesktopPointer() {
 }
 
 function onDesktopCanvasClick(event) {
-  if (context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen ||
-      context.editor?.practiceController?.warehouse?.opened || context.editor?.demoWarehouse?.opened) return;
+  const scanned = tabletCanvasPress === 'scan';
+  tabletCanvasPress = null;
+  if (scanned || context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen) return;
   // Selecting the operator zone can mount a truck during mousedown. Keep the
   // cursor that mount just released so this same click cannot hide its HUD.
   // A later canvas press made from inside the cockpit can capture look again.
@@ -677,9 +679,8 @@ function onDesktopCanvasClick(event) {
 }
 
 function onDesktopSelectStart(event) {
+  if (event.button === 0) tabletCanvasPress = null;
   if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen)) return;
-  const terminal=context.editor?.practiceController?.warehouse||context.editor?.demoWarehouse;
-  if(event.button===0&&terminal?.opened&&terminal.scan(null,event)){context.warehouseDesktopTrigger=true;return;}
   desktopVehicleAtMouseDown = context.drivingVehicle || null;
   if (context.vrMode || (context.editor && context.editor.active) || !desktopControllerData) return;
   if (event.button === 2) {
@@ -688,11 +689,19 @@ function onDesktopSelectStart(event) {
     return;
   }
   if (event.button !== 0) return;
+  const terminal = context.editor?.practiceController?.warehouse || context.editor?.demoWarehouse;
+  if (terminal?.opened) {
+    const resumeLook = event.target === renderer.domElement && !terminal.sceneHasDesktopFocus(event.target);
+    if (terminal.handleDesktopSelect(event)) {tabletCanvasPress = 'scan'; return;}
+    // The first mouse click outside the tablet resumes looking. It must not
+    // also operate whatever machine happened to be under the centre reticle.
+    if (resumeLook) {tabletCanvasPress = 'look'; return;}
+  }
   raycontrol.onSelectStart({target: desktopController});
 }
 
 function onDesktopSelectEnd(event) {
-  if(event.button===0&&context.warehouseDesktopTrigger){context.warehouseDesktopTrigger=false;return;}
+  if (event.button === 0 && tabletCanvasPress) return;
   if (context.vrMode || (context.editor && context.editor.active) || !desktopControllerData) return;
   if (event.button !== 0) return;
   raycontrol.onSelectEnd({target: desktopController});

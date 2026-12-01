@@ -77,7 +77,7 @@ export default class BrowserInput {
       if (!press || press.id !== event.pointerId || event.button !== 0) return;
       this.lockPress = null; this.drag = null;
       if (press.hold) this.ray.onSelectEnd({target: this.desktop});
-      else if (press.select && ctx.desktopLook.isLocked || press.distance < 8) this.select();
+      else if (press.select && ctx.desktopLook.isLocked || press.distance < 8) this.select(true);
     });
     this.listen(canvas, 'pointercancel', () => this.clearPointerPress());
     this.listen(canvas, 'lostpointercapture', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
@@ -122,7 +122,10 @@ export default class BrowserInput {
     this.ctx.scene.updateMatrixWorld(true); this.ray.execute(this.ctx, 0, 0);
     this.ray.onSelectStart({target: this.desktop}); return true;
   }
-  select() {if(!this.options.consumeSelect?.(null)&&this.beginSelect())this.ray.onSelectEnd({target:this.desktop});}
+  select(toolCheckedOnPress = false) {
+    if (!toolCheckedOnPress && this.options.consumeSelect?.(null)) return;
+    if (this.beginSelect()) this.ray.onSelectEnd({target:this.desktop});
+  }
   buildTouch() {
     const root = document.createElement('nav'); root.className = 'xr-browser-touch'; root.setAttribute('aria-label', 'Controles táctiles'); this.touch = root;
     for (const kind of ['move', 'look']) {

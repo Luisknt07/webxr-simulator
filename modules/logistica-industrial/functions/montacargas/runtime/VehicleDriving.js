@@ -65,10 +65,13 @@ export default class VehicleDriving {
   notify(message) { if (this.options.notify) this.options.notify(message); else if (this.ctx.editor && this.ctx.editor.toast) this.ctx.editor.toast(message); }
   authority() { const room = this.ctx.studio && this.ctx.studio.room; return !room || room.role === 'host'; }
   record() { return this.id && this.simulation.records.get(this.id); }
+  warehouseTerminal() {
+    return this.ctx.editor?.practiceController?.warehouse || this.ctx.editor?.demoWarehouse || this.ctx.demo?.warehouse;
+  }
   blocked() {
     const ctx = this.ctx, editor = ctx.editor, studio = ctx.studio;
     const xr = ctx.renderer && ctx.renderer.xr, session = xr && xr.getSession && xr.getSession();
-    return !this.authority() || !this.simulation.running || ctx.demo?.warehouse?.opened || editor && (editor.active || editor.loadingProject || editor.busy || editor.simulationPaused || editor.practiceController?.warehouse?.opened || editor.demoWarehouse?.opened) ||
+    return !this.authority() || !this.simulation.running || this.warehouseTerminal()?.blocksVehicleInput() || editor && (editor.active || editor.loadingProject || editor.busy || editor.simulationPaused) ||
       ctx.studioMenuOpen || (ctx.voicePanelOpen || ctx.assistantPanelOpen || ctx.externalDevicePanelOpen || ctx.vehiclePreparationOpen || ctx.practiceReadingPanelOpen) || ctx.publicDialogOpen || ctx.roomTransition || ctx.xrEntryPending || ctx.xrExitPending || this.document && this.document.hidden ||
       studio && studio.drawer && !studio.drawer.hidden || ctx.vrMode && (!session || session.visibilityState && session.visibilityState !== 'visible' || ctx.raycontrol && ctx.raycontrol.enabled === false);
   }
@@ -286,6 +289,10 @@ export default class VehicleDriving {
   key(event, down) {
     const target = event.target || {}, typing = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || '');
     if (!down) { this.blockedKeys.delete(event.code); this.keys.delete(event.code); }
+    const warehouse=this.warehouseTerminal();
+    // The cab listens on window capture, before the controls of the tablet.
+    // Leave native button, list and select keys intact while it owns focus.
+    if(warehouse?.opened&&(warehouse.ownsDesktopFocus(target)||event.code==='Tab'&&warehouse.sceneHasDesktopFocus(target)))return;
     // A native video/dialog must retain Space, arrows and Tab for playback and
     // focus. Reset driving without consuming those browser controls.
     if (this.ctx.externalDevicePanelOpen || this.ctx.publicDialogOpen || this.ctx.vehiclePreparationOpen || this.ctx.practiceReadingPanelOpen) { this.resetInput(); return; }

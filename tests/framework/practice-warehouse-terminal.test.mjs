@@ -32,6 +32,31 @@ test('desktop WMS releases captured look and returns it only to the original vie
   ctx.publicDialogOpen=true;assert.equal(press('Digit8'),false);ctx.publicDialogOpen=false;
   terminal.dispose();assert.equal(press('Digit8'),false);
 });
+test('a fresh walking key passes through the tablet frame on foot and keeps reading controls and cab input separate',()=>{
+  const dom={body:{nodeType:1}},ctx={};
+  const terminal=new Terminal({editor:{ctx},current:()=>true},dom);
+  const controls=['SELECT','UL','BUTTON'].map(tagName=>({nodeType:1,tagName}));
+  const panel=terminal.panel={nodeType:1,focus(){dom.activeElement=this;},blur(){dom.activeElement=dom.body;},
+    contains(target){return target===this||controls.includes(target);}};
+  terminal.opened=true;terminal.desktopActive=true;panel.focus();
+  const press=(code,repeat=false)=>{
+    const event={code,repeat,target:dom.activeElement,stopPropagation(){this.stopped=true;}};
+    terminal.handlePanelKey(event);
+    return !event.stopped;
+  };
+  for(const code of ['KeyW','KeyA','KeyS','KeyD']){
+    assert.equal(press(code),true,code);assert.equal(dom.activeElement,dom.body);assert.equal(terminal.opened,true);
+    const tab={target:dom.body,code:'Tab',preventDefault(){this.prevented=true;},stopImmediatePropagation(){}};
+    terminal.handleDesktopKey(tab);assert(tab.prevented);assert.equal(dom.activeElement,panel);
+    assert.equal(press(code,true),false,'Holding a key while returning with Tab cannot resume walking.');
+    assert.equal(dom.activeElement,panel);
+  }
+  for(const control of controls){
+    dom.activeElement=control;assert.equal(press('KeyW'),false);assert.equal(dom.activeElement,control);
+  }
+  ctx.drivingVehicle='forklift';panel.focus();assert.equal(press('KeyW'),false);
+  assert.equal(dom.activeElement,panel);assert.equal(terminal.blocksVehicleInput(),true);
+});
 test('Code 39 prints standard start/stop, symbol widths and clear margins',()=>{
  const {bars,width}=warehouse.barcode('A');
  assert.equal(bars[0][0],10);assert.equal(width-bars.at(-1)[0]-bars.at(-1)[1],10);
@@ -68,10 +93,25 @@ test('real receiving load label reads its eight box identities; a solid object i
   assert.match(code,/^CEDI-IN-P/);const label=root.children[0];
   label.updateWorldMatrix(true,false);const point=label.getWorldPosition(new T.Vector3()),q=label.getWorldQuaternion(new T.Quaternion()),out=new T.Vector3(0,0,1).applyQuaternion(q);
   const camera=new T.PerspectiveCamera(70,1,.01,100);camera.position.copy(point).addScaledVector(out,.12);camera.lookAt(point);f.ctx.camera=camera;
-  terminal.opened=true;assert(terminal.scan());assert.equal(terminal.selected.code,code);assert.equal(terminal.selected.contents.length,8);
-  assert.equal(terminal.logs.length,1);assert.equal(f.runtime.productMetadata(p).units,8);
+  terminal.opened=true;assert.equal(terminal.handleDesktopSelect(),true);assert.equal(terminal.selected.code,code);assert.equal(terminal.selected.contents.length,8);
+  assert.equal(terminal.logs.length,1);assert.equal(terminal.ray.far,3.5);assert.equal(f.runtime.productMetadata(p).units,8);
+  const savedMessage=terminal.message,savedSelection=terminal.selected,savedLog=terminal.logs[0];
+  const expectNavigationClick=()=>{
+    assert.equal(terminal.handleDesktopSelect(),false,'An ordinary canvas press returns to scene controls.');
+    assert.equal(terminal.ray.far,3.5);assert.equal(terminal.message,savedMessage);assert.equal(terminal.selected,savedSelection);
+    assert.deepEqual(terminal.logs,[savedLog]);
+  };
+  camera.lookAt(camera.position.clone().add(out));expectNavigationClick();
+  camera.lookAt(point);
+  // Aim straight at the same cached label after transferring its pallet to
+  // a different room, away from any legitimate labels in this warehouse.
+  const formerParent=p.object.parent,outside=new T.Group();formerParent.updateWorldMatrix(true,false);
+  outside.matrixAutoUpdate=false;outside.matrix.makeTranslation(400,0,0).multiply(formerParent.matrixWorld);outside.add(p.object);
+  camera.position.x+=400;camera.lookAt(point.clone().add(new T.Vector3(400,0,0)));expectNavigationClick();
+  formerParent.add(p.object);camera.position.x-=400;camera.lookAt(point);
   const blockage=new T.Mesh(new T.BoxBufferGeometry(.25,.25,.025),new T.MeshBasicMaterial());
   blockage.position.copy(point).addScaledVector(out,.05);blockage.quaternion.copy(q);f.root.add(blockage);
+  expectNavigationClick();
   assert(terminal.scan());assert.equal(terminal.logs.length,1);assert.match(terminal.message,/fuera de la mira/);
   f.root.remove(blockage);blockage.geometry.dispose();blockage.material.dispose();
   const boxLabels=root.children.find(mesh=>mesh.userData.warehouseBoxes);

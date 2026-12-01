@@ -72,10 +72,109 @@ async function openTablet(b) {
   await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'El clic en la barra no abrió la tableta.',12000);
 }
 
-async function tabletKey(b) {
+async function pressKey(b, key, code, windowsVirtualKeyCode) {
   for (const type of ['keyDown','keyUp']) {
-    await b.send('Input.dispatchKeyEvent', {type, key:'8', code:'Digit8', windowsVirtualKeyCode:56});
+    await b.send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode});
   }
+}
+
+const tabletKey=b=>pressKey(b,'8','Digit8',56);
+
+// Locate an actual exposed patch of the scene. The mounted cab has a map and a
+// controls HUD over the same canvas, so an unverified coordinate is ambiguous.
+async function resumeScene(b) {
+  const point=await b.call(()=>{
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const canvas=ctx.renderer.domElement, rect=canvas.getBoundingClientRect();
+    for(const v of [.35,.22,.48,.64,.76]){
+      for(const u of [.5,.38,.62,.25,.75,.15,.85]){
+        const x=Math.round(rect.left+u*rect.width),y=Math.round(rect.top+v*rect.height);
+        if(document.elementFromPoint(x,y)===canvas && document.elementFromPoint(x+36,y+5)===canvas)return {x,y};
+      }
+    }
+    throw Error('La tableta o las barras cubren la zona de interacción de la escena.');
+  });
+  await b.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  for(const type of ['mousePressed','mouseReleased']){
+    await b.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+  }
+  await b.until(()=>b.call(s=>{
+    const frame=document.querySelector(s);
+    return !!frame && !frame.contains(document.activeElement);
+  },tablet),'El clic en la escena no cedió el foco mientras la tableta estaba visible.',8000);
+  return point;
+}
+
+async function returnToTablet(b) {
+  await pressKey(b,'Tab','Tab',9);
+  await b.until(()=>b.call(s=>!document.pointerLockElement && document.querySelector(s)?.contains(document.activeElement),tablet),
+    'Tab no recuperó el cursor y el foco de la tableta abierta.',8000);
+}
+
+function cameraPose() {
+  const camera=(window.smartTwinViewer?.context || window.context).camera;
+  return {eye:camera.getWorldPosition(camera.position.clone()).toArray(),
+    view:camera.getWorldDirection(camera.position.clone()).toArray()};
+}
+
+async function walkAndReturnToTablet(b, failure) {
+  const {eye:start}=await b.call(cameraPose);
+  const walkKey={key:'w',code:'KeyW',windowsVirtualKeyCode:87};
+  await b.send('Input.dispatchKeyEvent',{type:'keyDown',...walkKey});
+  try {
+    const distance=await b.until(async()=>{
+      const {eye}=await b.call(cameraPose);
+      const meters=Math.hypot(eye[0]-start[0],eye[2]-start[2]);
+      return meters>.025 && meters;
+    },failure,8000);
+    // Return to the panel before releasing W. No held key may leak between the two.
+    await returnToTablet(b);
+    const drift=await b.call(async()=>{
+      const ctx=window.smartTwinViewer?.context || window.context, c=ctx.camera;
+      const eye=c.getWorldPosition(c.position.clone());
+      for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
+      const end=c.getWorldPosition(c.position.clone());
+      return Math.hypot(eye.x-end.x,eye.z-end.z);
+    });
+    assert(drift<.005,'El operario siguió caminando después de devolver el foco a la tableta: '+drift+' m.');
+    return distance;
+  } finally {
+    await b.send('Input.dispatchKeyEvent',{type:'keyUp',...walkKey});
+  }
+}
+
+async function walkWithTablet(b) {
+  assert(await b.call(s=>document.activeElement===document.querySelector(s),tablet),
+    'Al abrirse, la carcasa de la tableta debe recibir el foco.');
+  const distanceFromTablet=await walkAndReturnToTablet(b,'W no permitió caminar desde la tableta recién abierta sin hacer clic en la escena.');
+  const start=await b.call(cameraPose), point=await resumeScene(b);
+  const mode=await b.until(()=>b.call(()=>{
+    const ctx=window.smartTwinViewer?.context || window.context;
+    if(document.pointerLockElement===ctx.renderer.domElement)return 'captured';
+    return ctx.input?.pointerLockUnavailable && 'drag';
+  }),'La escena no permitió mirar con la tableta abierta.',8000);
+  if(mode==='drag')await b.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+  try {
+    for(const dx of [12,24,36]){
+      await b.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x+dx,y:point.y+5,buttons:mode==='drag'?1:0});
+    }
+  } finally {
+    if(mode==='drag')await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+36,y:point.y+5,button:'left',clickCount:1});
+  }
+  const turned=await b.until(async()=>{
+    const {view}=await b.call(cameraPose);
+    const difference=Math.hypot(...view.map((v,i)=>v-start.view[i]));
+    return difference>.004 && difference;
+  },'Mover el ratón con la tableta visible no giró la cámara.',8000);
+  const distance=await walkAndReturnToTablet(b,'W no desplazó al operario después de pulsar la escena con la tableta abierta.');
+  const select=tablet+' select', before=await b.call(s=>document.querySelector(s).value,select);
+  await pressKey(b,'PageDown','PageDown',34);
+  await b.until(()=>b.call((s,previous)=>document.querySelector(s)?.value!==previous,select,before),
+    'Av Pág no cambió la sección de la tableta.',8000);
+  await click(b,tablet+' .st-wms-actions button:first-child');
+  assert.equal(await b.call(s=>document.querySelector(s).value,select),before,'El botón Anterior no devolvió la sección inicial.');
+  assert.equal(await b.evaluate('!!document.pointerLockElement'),false,'Navegar dentro de la tableta capturó el cursor.');
+  return {mode,distanceFromTablet,distance,turned};
 }
 
 async function inspectTabletControls(b, profile) {
@@ -85,9 +184,9 @@ async function inspectTabletControls(b, profile) {
   },dock);
   assert(shortcut,'Falta el atajo visible 8 en el botón de la tableta.');
   let walkingInput;
+  await b.send('Page.bringToFront');
+  await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});
   if (profile === 'public') {
-    await b.send('Page.bringToFront');
-    await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});
     await click(b,'#viewer canvas');
     await b.until(()=>b.evaluate('!!document.pointerLockElement || smartTwinViewer.context.input.pointerLockUnavailable'),
       'El simulador no habilitó los controles de vista al pulsar la escena.',8000);
@@ -112,17 +211,18 @@ async function inspectTabletControls(b, profile) {
   },tablet);
   await b.screenshot('dispatch-tablet-'+profile);
   assert(layout.inside && layout.visible && !layout.blocked.length, 'Pantalla o controles fuera de alcance: '+JSON.stringify(layout));
+  const walking=await walkWithTablet(b);
   await tabletKey(b);
   await b.until(()=>b.call(s=>!document.querySelector(s),tablet),'La segunda pulsación de 8 debe guardar la tableta.',8000);
-  if (walkingInput==='captured') {
+  if (walking.mode==='captured') {
     // Closing the device requests pointer lock asynchronously. Release it only
     // once the browser has actually restored the same canvas the player used.
-    await b.until(()=>b.evaluate("document.pointerLockElement===document.querySelector('#viewer canvas')"),
+    await b.until(()=>b.evaluate('document.pointerLockElement===(window.smartTwinViewer?.context || window.context).renderer.domElement'),
       'Guardar la tableta no devolvió la captura al visor.',8000);
     await b.call(()=>document.exitPointerLock());
     await b.until(()=>b.evaluate('!document.pointerLockElement'),'El visor no liberó el cursor para usar la barra.',8000);
   }
-  return {...layout,walkingInput};
+  return {...layout,walkingInput,walking};
 }
 
 async function inspectCabTablet(b) {
@@ -136,8 +236,25 @@ async function inspectCabTablet(b) {
     await tabletKey(b);
     await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'La tecla 8 no abrió la tableta en cabina.',8000);
     await b.screenshot('dispatch-tablet-cab');
+    const lightState=()=>b.evaluate('!!smartTwinViewer.context.demo.driving.state().lights');
+    const before=await lightState();
+    await pressKey(b,'n','KeyN',78);
+    assert.equal(await lightState(),before,'La tableta envió una tecla de consulta al montacargas.');
+    await resumeScene(b);
+    await pressKey(b,'n','KeyN',78);
+    await b.until(async()=>await lightState()!==before,'El clic en la escena no devolvió el mando de luces a la cabina.',8000);
+    await pressKey(b,'n','KeyN',78);
+    const cabCaptured=await b.evaluate('!!document.pointerLockElement');
+    await returnToTablet(b);
     await click(b,tablet+' [data-wms-close]');
     await b.until(()=>b.call(s=>!document.querySelector(s),tablet),'El control de guardar no cerró la tableta en cabina.',8000);
+    // Returning from the scene restores the previous look mode when stowed.
+    // Release it to test the on-screen access a second time.
+    if(cabCaptured){
+      await b.until(()=>b.evaluate('!!document.pointerLockElement'),'No se restauró la vista que usaba la cabina.',8000);
+      await b.call(()=>document.exitPointerLock());
+      await b.until(()=>b.evaluate('!document.pointerLockElement'),'No volvió el cursor para abrir la barra de cabina.',8000);
+    }
     await openTablet(b);
     assert(await b.evaluate('!!smartTwinViewer.context.demo.driving.id'),'La tableta hizo bajar al operario.');
     await click(b,tablet+' [data-wms-close]');
