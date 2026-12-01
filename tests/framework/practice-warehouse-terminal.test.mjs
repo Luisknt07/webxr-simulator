@@ -37,6 +37,30 @@ test('scanned unit stays in place on denial, then the tablet stows on a pickup a
   roomState=null;terminal.updateHandTask();assert.equal(terminal.handTask.stage,'done');assert.match(terminal.handTask.hint,/colocado en la caja/);
   assert(terminal.toggle());assert.equal(terminal.selection,null);assert.equal(terminal.productPhoto,null);assert.equal(terminal.handTask,null);
 });
+test('desktop packing shows the live placement instruction and failed releases in the existing hand controls',()=>{
+  const {terminal,runtime,product,hand}=handoffFixture();
+  terminal.dom.body={};
+  terminal.handPanel={dataset:{}};
+  terminal.handStatus={};terminal.releaseButton={};terminal.readerButton={};
+  const task=terminal.handTask={stage:'held',xr:false,product,code:'DEM-A74',hint:'Producto en mano.'};
+  terminal.opened=false;terminal.nextAt=Infinity;
+  product.heldBy=hand;runtime.held.set(hand,product);
+  runtime.productFeedback={placementHint(object){
+    assert.equal(object,product.object);
+    return {ready:true,text:'Suelta para colocar dentro'};
+  }};
+  terminal.update();
+  assert.equal(terminal.handPanel.dataset.placement,'ready');
+  assert.equal(terminal.handStatus.textContent,'DEM-A74 · Suelta para colocar dentro');
+  assert.equal(terminal.releaseButton.hidden,false);
+  task.releaseBlocked=true;task.hint='La caja está llena.';
+  terminal.showHandControls(task);
+  assert.equal(terminal.handStatus.textContent,'DEM-A74 · La caja está llena.');
+  task.stage='done';task.hint='Producto colocado en la caja.';
+  terminal.showHandControls(task);
+  assert.equal(terminal.handPanel.dataset.placement,'');
+  assert.equal(terminal.readerButton.hidden,false);
+});
 test('XR handoff stows the reader, waits for local contact, and reports the actual release outcome',()=>{
   const {terminal,product,hand,runtime,ctx}=handoffFixture(true);
   let rearmed=0;runtime.manualProducts.resetHandActivation=()=>rearmed++;

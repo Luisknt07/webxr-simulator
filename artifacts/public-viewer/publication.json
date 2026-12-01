@@ -2,7 +2,7 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "804eef449c7ea58ddb836f39113d24d833dbaad2",
+  "revision": "dcc133f460b0e47559e87ecac3fe9061e8bb78f6",
   "bundleSha256": "9dda2649b89e9ab9439945e5357abd6ff0ee45672eb5cf462cc1dd92e3cac9d5",
   "scenes": [
     "vr-robot-dispatch"
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "1c945c3642bd940988902e731ff7ecc469c2ea7fdb74f78172620e8d830ba27c"
+      "sha256": "e7ac1c5d826124bc20c7cb02dcd43f28a4961a5ae8673be6884a18051a64524a"
     },
     {
       "path": "index.html",
@@ -254,7 +254,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "382499488671c0b2bf87f1aef52b32df84795ce2a546604269bd5f7ebbc6c63b"
+      "sha256": "d81929df4de7e0b75f8568880254b8424c53ed5bcd5d6f189f98c77d8bc90480"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",

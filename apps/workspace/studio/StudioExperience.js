@@ -749,7 +749,15 @@ export default class StudioExperience {
     const data = this.ctx.desktopControllerData;
     const current = data && data.currentIntersection, hit = current && (current.intersection || current);
     let object = hit && hit.object; while (object && !object.userData.editorId) object = object.parent;
-    this.contextHint.hidden = !object || this.editor.active || this.ctx.vrMode || !this.drawer.hidden;
-    if (object && !this.contextHint.hidden) { const action = this.ctx.mobileNavigation && this.ctx.mobileNavigation.active ? 'Pulsa Accionar' : 'Clic para interactuar'; this.contextHint.textContent = object.name ? object.name + ' · ' + action : action; }
+    const warehouse = this.editor.practiceController?.warehouse || this.editor.demoWarehouse;
+    // Scanning and carrying give the primary action a different meaning.
+    const handling = this.editor.simulation?.held?.has(this.ctx.desktopController) ||
+      (warehouse?.handTask && warehouse.handTask.stage !== 'done');
+    this.contextHint.hidden = !object || this.editor.active || this.ctx.vrMode || !this.drawer.hidden || !!warehouse?.opened || !!handling;
+    if (!this.contextHint.hidden) {
+      const action = this.ctx.mobileNavigation?.active ? 'Pulsa Accionar' : 'Clic para interactuar';
+      const text = object.name ? object.name + ' · ' + action : action;
+      if (this.contextHint.textContent !== text) this.contextHint.textContent = text;
+    }
   }
 }

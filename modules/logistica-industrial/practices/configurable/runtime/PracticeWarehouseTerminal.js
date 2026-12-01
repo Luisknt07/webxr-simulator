@@ -473,6 +473,7 @@ export default class PracticeWarehouseTerminal {
     if(!held||held!==task.product)return false;
     const result=this.runtime.releaseScannedProduct();
     task.hint=result.message;
+    task.releaseBlocked=!result.ok;
     if(result.ok)task.stage='settling';
     this.updateHandTask();return true;
   }
@@ -525,11 +526,16 @@ export default class PracticeWarehouseTerminal {
       for(const type of ['pointerdown','pointerup','mousedown','mouseup','click'])panel.addEventListener(type,e=>e.stopPropagation());
       this.dom.body.appendChild(panel);
     }
-    this.handPanel.hidden=!!this.ctx.drivingVehicle||this.desktopBlocked()||!!this.ctx.practiceReadingPanelOpen;
-    const report=task.code+' · '+task.hint;
+    const hidden=!!(this.ctx.drivingVehicle||this.desktopBlocked()||this.ctx.practiceReadingPanelOpen);
+    if(this.handPanel.hidden!==hidden)this.handPanel.hidden=hidden;
+    const guide=task.stage==='held'&&this.runtime.productFeedback?.placementHint(task.product?.object);
+    const placement=guide?(task.releaseBlocked?'blocked':guide.ready?'ready':'aiming'):'';
+    if(this.handPanel.dataset.placement!==placement)this.handPanel.dataset.placement=placement;
+    const report=task.code+' · '+(guide&&!task.releaseBlocked?guide.text:task.hint);
     if(this.handStatus.textContent!==report)this.handStatus.textContent=report;
-    this.releaseButton.hidden=task.stage!=='held';
-    this.readerButton.hidden=task.stage!=='done';
+    const hideRelease=task.stage!=='held',hideReader=task.stage!=='done';
+    if(this.releaseButton.hidden!==hideRelease)this.releaseButton.hidden=hideRelease;
+    if(this.readerButton.hidden!==hideReader)this.readerButton.hidden=hideReader;
   }
   showProductCard(row,photo,canTake){
     const card=this.dom.createElement('li');card.className='st-wms-product-card';
@@ -757,8 +763,8 @@ export default class PracticeWarehouseTerminal {
     this.updateXRAccess();
     const now=Date.now();
     if(this.opened){this.mountTools();this.syncDesktopPresentation();this.updateLaser(now);}
+    if(this.handTask)this.updateHandTask();
     if(now<this.nextAt)return;this.nextAt=now+500;
-    this.updateHandTask();
     this.reconcile();if(this.opened)this.refresh();
     if(this.pending.size&&now>=(this.retryAt||0))this.flush();
   }

@@ -4,6 +4,7 @@ const {randomBytes} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {startFixture, withBrowser, completeAvatarOnboarding, request} = require('./workspace-production.cjs');
+const inspectPackingGuidance = require('./packing-guide-probe.cjs');
 
 const SCENE = '/play?scene=vr-robot-dispatch';
 const dock = '[data-warehouse-action="tablet"]';
@@ -487,8 +488,35 @@ async function packScannedBottle(b, peer) {
       }
       start.copy(target);
     }
-    if(!r.manualProducts.packPlan(product))throw Error('El producto transportado no alcanzó la abertura de la caja.');
+    // Make the same final adjustment an operator would make looking down. A
+    // network-authoritative grip can settle at a different depth from the ray.
+    end.y=rim.max.y+.04;
+    const until=performance.now()+1800;
+    while(performance.now()<until){
+      await new Promise(requestAnimationFrame);
+      const center=product.bounds.getCenter(at.clone()).applyMatrix4(product.object.matrixWorld);
+      const correction=end.clone().sub(center);
+      if(correction.length()<.012)continue;
+      const eye=camera.getWorldPosition(at.clone()).add(correction.clampLength(0,.025));
+      camera.position.copy(camera.parent?camera.parent.worldToLocal(eye):eye);
+      camera.updateWorldMatrix(true,true);
+    }
   },identity.id);
+  await b.evaluate('window.qaPackingGuidance=('+inspectPackingGuidance.toString()+'); true');
+  const guide=await b.call(async()=>{
+    let sample;
+    const phases={};
+    const deadline=performance.now()+1200;
+    do {
+      await new Promise(requestAnimationFrame);
+      sample=window.qaPackingGuidance();
+      const p=sample.physics, state=[p.canPack,p.snapped,p.displayed.includes(p.hint)].join('/');
+      phases[state]=(phases[state]||0)+1;
+    } while(performance.now()<deadline);
+    delete window.qaPackingGuidance;
+    return {...sample,phases};
+  });
+  console.log(JSON.stringify({placement:guide.physics,phases:guide.phases,room:!!peer}));
   await b.screenshot('dispatch-packing-ready'+(peer?'-shared':''));
   if(peer){
     await click(b,'[data-wms-release]');
@@ -512,7 +540,14 @@ async function packScannedBottle(b, peer) {
   if(await b.evaluate('!!document.pointerLockElement'))await tabletKey(b);
   else await click(b,'[data-wms-reader]');
   await b.until(()=>b.call(s=>!!document.querySelector(s+' [data-wms-scan]'),tablet),'El lector no volvió a estar disponible después del depósito.');
-  return {...identity,container:'PACK-BOX',units:1,peerVerified:!!peer,readerReady:true};
+  assert(guide.physics.localGrip && guide.physics.taskProduct && !guide.physics.remote);
+  // A room participant may remain above the opening until the assisted release.
+  // Both clients must observe the actual delivery, and every settled HUD sample
+  // must reflect whether the product fits at the participant's current height.
+  assert(Object.keys(guide.phases).every(phase=>phase==='true/true/true'||phase==='false/false/true'),
+    'La franja debe coincidir con la física del producto: '+JSON.stringify(guide.phases));
+  if(!peer)assert(guide.phases['true/true/true'],'La botella local debe alcanzar una posición válida de entrega.');
+  return {...identity,container:'PACK-BOX',units:1,peerVerified:!!peer,readerReady:true,guide};
 }
 
 async function sharedScope(b, fixture, password,report) {

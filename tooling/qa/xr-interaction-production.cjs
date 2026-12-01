@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {createHash, randomBytes} = require('node:crypto');
 const {startFixture, withBrowser, request} = require('./workspace-production.cjs');
+const inspectPackingGuidance = require('./packing-guide-probe.cjs');
 const ROOT = path.resolve(__dirname, '../..'), OUT = path.join(ROOT, 'data/qa-studio/xr-interaction-production');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 async function run({expectedPublicSha256} = {}) {
@@ -110,6 +111,7 @@ async function run({expectedPublicSha256} = {}) {
       });
       assert(report.teleport.aiming && report.teleport.valid && report.teleport.visible);
       assert(report.teleport.moved > .1); assert(report.teleport.headUnchanged); assert(report.teleport.menuCancelled && report.teleport.disconnected);
+      await b.evaluate('xrQA.inspectPackingGuidance = (' + inspectPackingGuidance.toString() + '); true');
       report.warehouse = await b.call(async () => {
         const {ctx,input,sources,session,frame,pose,THREE} = xrQA;
         const terminal=ctx.demo.warehouse, driving=ctx.demo.driving;
@@ -161,7 +163,7 @@ async function run({expectedPublicSha256} = {}) {
             return {code:terminal.selected.code,sku:terminal.selected.sku,source:terminal.productPhoto.source};
           }finally{delete screen.drawImage;}
         }
-        function packBottle(){
+        async function packBottle(){
           const runtime=terminal.runtime, products=[...runtime.products.values()];
           const bySKU=sku=>products.find(p=>p.record?.components.product?.config.sku===sku);
           const bottle=bySKU('PACK-BOTTLE-2'), carton=bySKU('PACK-BOX');
@@ -185,9 +187,23 @@ async function run({expectedPublicSha256} = {}) {
             for(let i=1;i<=16;i++)moveGrip(from.clone().lerp(to,i/16));
             from.copy(to);
           }
+          // Lean over the opening while keeping the tracked hand over the carton.
+          const head=ctx.camera, previousPosition=head.position.clone(), previousOrientation=head.quaternion.clone();
+          const eye=end.clone().add(new THREE.Vector3(0,.63,.8));
+          head.position.copy(head.parent.worldToLocal(eye));head.lookAt(end);head.updateWorldMatrix(true,false);
+          const deadline=performance.now()+5000;
+          do{
+            await new Promise(requestAnimationFrame);
+            runtime.updateHeldProducts();runtime.productFeedback.update(1/72);
+            if(performance.now()>deadline)throw Error('La guía RV no apuntó al interior de la caja.');
+          }while(runtime.productFeedback.bindings.get(bottle.object)?.placement?.target!==carton.object);
+          const guide=xrQA.inspectPackingGuidance();
+          ctx.renderer.render(ctx.scene,head);
+          xrQA.packingView=ctx.renderer.domElement.toDataURL('image/png');
           right.dispatchEvent({type:'squeezeend'});terminal.update();
           if(bottle.packedInto!==carton||carton.packing.items.size!==1)throw Error('El agarre RV no dejó la botella dentro de la caja.');
-          return {sku:bottle.classification.sku,box:carton.classification.sku};
+          head.position.copy(previousPosition);head.quaternion.copy(previousOrientation);head.updateWorldMatrix(true,false);
+          return {sku:bottle.classification.sku,box:carton.classification.sku,guide};
         }
         const results=[];
         for (const cab of [false,true]) {
@@ -208,7 +224,7 @@ async function run({expectedPublicSha256} = {}) {
           if (terminal.opened) throw Error('El acceso directo RV no guardó la tableta.');
           let packing=null;
           if(!cab){
-            aimAndSelect(terminal.xrLauncher.mesh);packing=packBottle();
+            aimAndSelect(terminal.xrLauncher.mesh);packing=await packBottle();
             aimAndSelect(terminal.xrLauncher.mesh);
             if(!terminal.opened)throw Error('El lector RV no volvió después de embalar.');
             aimAndSelect(terminal.xrLauncher.mesh);
@@ -219,6 +235,13 @@ async function run({expectedPublicSha256} = {}) {
         return results;
       });
       assert(report.warehouse.every(row=>row.extraScans===0));
+      const delivery=report.warehouse.find(row=>row.packing).packing.guide.physics;
+      assert(delivery.canPack && delivery.snapped && delivery.localGrip && delivery.displayed===delivery.hint);
+      const packingView=await b.call(()=>xrQA.packingView);
+      assert.match(packingView,/^data:image\/png;base64,/);
+      const packingImage=path.join(OUT,'packing-placement.png');
+      fs.writeFileSync(packingImage,Buffer.from(packingView.split(',')[1],'base64'));
+      report.screenshots.push(packingImage);
       assert.deepEqual(report.exceptions, []); assert.deepEqual(report.consoleErrors, []); assert.deepEqual(report.failedRequests, []); report.passed = true;
     });
   } catch (error) {report.failure = error.stack; throw error;}

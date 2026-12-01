@@ -21,7 +21,59 @@ function assertAuthored(rows) {
     assert.strictEqual(row.node.material, row.material); assert.equal(JSON.stringify(row.node.userData), row.userData);
   });
 }
+function checkPlacementMessages() {
+  const panels = [], draw = {clearRect() {}, fillRect() {}, fillText() {}};
+  const document = {
+    body: {appendChild(panel) { panels.push(panel); }},
+    createElement(tag) {
+      if (tag === 'canvas') return {getContext: () => draw};
+      return {hidden: false, dataset: {}, setAttribute() {}, append() {}, remove() { this.removed = true; }};
+    }
+  };
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, 1.2, 0.01, 100);
+  const head = camera.clone(), ctx = {scene, camera, document, renderer: {xr: {getCamera: () => head}}};
+  const feedback = new ProductFeedback(ctx);
+  const bottle = new THREE.Mesh(new THREE.CylinderBufferGeometry(.03, .03, .16), new THREE.MeshBasicMaterial());
+  const carton = new THREE.Group(); carton.name = 'Caja de embalaje';
+  scene.add(bottle, carton, camera, head);
+  const candidate = {target: carton, kind: 'container', bounds: new THREE.Box3(new THREE.Vector3(-.03, 0, -.03), new THREE.Vector3(.03, .16, .03))};
+  try {
+    feedback.hold(bottle); feedback.placement(bottle, candidate); feedback.update(0);
+    assert.equal(panels.length, 1);
+    assert.equal(panels[0].className, 'st-product-placement');
+    assert.equal(feedback.panelTitle.textContent, 'Lleva el objeto al interior de la caja');
+    assert.equal(feedback.panelDetail.textContent, carton.name);
+    assert(!feedback.root.children.some(child => child.isSprite), 'No desktop label renders in the scene over the carton.');
+    ctx.vrMode = true;
+    for (const position of [[0, 1.1, 1.4], [.5, 1.6, -.8], [-.75, .85, .3]]) {
+      head.position.fromArray(position); head.lookAt(carton.position); head.updateMatrixWorld(true);
+      feedback.update(0);
+      const label = feedback.xrInstruction, center = label.getWorldPosition(new THREE.Vector3());
+      const corner = head.worldToLocal(center).add(new THREE.Vector3(label.scale.x / 2, -label.scale.y / 2, 0));
+      const projected = head.localToWorld(corner).project(head);
+      assert(projected.x < -.1 && projected.y > .24, 'Even the nearest label corner remains above and left of the carton in the tracked view.');
+      assert(label.visible && panels[0].hidden);
+      assert.deepEqual(new THREE.Raycaster().intersectObject(label), []);
+    }
+    candidate.snapped = true; feedback.update(0);
+    assert.equal(feedback.placementHint(bottle).ready, true);
+    ctx.vrMode = false; feedback.update(0);
+    assert(!feedback.xrInstruction.visible && !panels[0].hidden);
+    assert.equal(feedback.panelTitle.textContent, 'Suelta para colocar dentro');
+    assert.equal(panels.length, 1, 'Returning from XR reuses the desktop panel.');
+    carton.visible = false; feedback.update(0);
+    assert.equal(feedback.placementHint(bottle), null); assert(panels[0].hidden);
+    carton.visible = true; feedback.update(0);
+    assert(!panels[0].hidden);
+    feedback.release(bottle);
+    assert(panels[0].hidden && !feedback.xrInstruction.visible);
+  } finally {
+    feedback.dispose(); bottle.geometry.dispose(); bottle.material.dispose();
+  }
+  assert(panels[0].removed);
+}
 async function run() {
+  checkPlacementMessages();
   const scene = new THREE.Scene(), room = new THREE.Group(); scene.add(room);
   const document = new SceneDocument({}); document.registerRoom('hall', room);
   const object = document.addPrimitive('hall', 'box');
