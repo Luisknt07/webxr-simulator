@@ -32,3 +32,56 @@ test('holding forward with misaligned forks cannot launch either truck pallet at
  }
  console.log('Gentle insertion measurements:',JSON.stringify(traces));
 });
+
+test('aligned forks enter stored truck pallets while the chassis and mast stop at the load',()=>{
+ const f=fixture({manual:true}),s=f.runtime,a=s.vehicleRuntime,r=f.record(f.built.vehicle),v=r.components.vehicle,world=f.ctx.collisionWorld;
+ const [first,second]=f.built.incomingStock.map(o=>s.products.get(o)).sort((a,b)=>center(b).z-center(a).z);
+ const axis=new T.Vector3(0,1,0),starts=[center(first),center(second)];
+ const tick=(hz,input)=>{
+  world.beginFrame();
+  try{a.setInput(r,input);s.time+=1/hz;a.step(1/hz);}finally{world.endFrame();}
+ };
+ function approach(product,hz){
+  const dock=a.pickupDock(r,{yaw:Math.PI},product);
+  r.object.position.copy(dock.position).add(new T.Vector3(0,0,.35));
+  r.object.quaternion.setFromAxisAngle(axis,dock.yaw);
+  v.driving=true;v.parkingBrake=false;v.blocked=false;v.actualSpeed=v.longitudinalAcceleration=v.steering=0;
+  a.applyPose(r,{...v.pose,lift:dock.toolY-v.originWorld.y-v.config.forkBaseHeight,tilt:0},false);
+  f.scene.updateMatrixWorld(true);s.invalidateCollision(r.object);
+  const load=product.item.box.clone().expandByScalar(-.003);
+  let contactFrames=0;
+  for(let frame=0;frame<hz*5&&contactFrames<hz/4;frame++){
+   tick(hz,{throttle:1});
+   if(v.blocked)contactFrames++;
+   for(const part of [a.bodyBox(r),a.mechanismBoxes(r,true).mast])assert(!part.expandByScalar(-.003).intersectsBox(load),'Only the aligned horizontal tines may enter the pallet.');
+  }
+  assert(contactFrames>=hz/4,'Holding forward must stop the truck at the pallet.');
+  assert(a.dockingMetrics(r,product).insertion.supported,'The stop must retain enough insertion for lifting.');
+  const plan=a.pickupPlan(r,product),heel=a.rig(r).forks.getWorldPosition(new T.Vector3()).z;
+  assert(plan.ready,JSON.stringify({reason:plan.reason,heelGap:heel-product.item.box.max.z,lift:v.pose.lift}));
+ }
+ try{
+  approach(first,72);
+  assert(center(first).distanceTo(starts[0])<.01&&center(second).distanceTo(starts[1])<.01);
+  for(let frame=0;frame<72;frame++)tick(72,{lift:1});
+  assert(v.entry?.product===first,a.pickupPlan(r,first).reason||v.warning);
+  for(let frame=0;frame<180;frame++)tick(72,{throttle:-1});
+  assert(center(first).distanceTo(starts[0])>.4,'The first pallet can be withdrawn on the forks.');
+  assert(center(second).distanceTo(starts[1])<.01,'The next pallet stays in its bay.');
+
+  const destination=f.record(f.built.destination);
+  const drop=a.dropDock(r,{reverse:false},a.missionDestination(r,{targetId:destination.id,action:'drop'}));
+  assert(drop);
+  r.object.position.copy(drop.position);r.object.quaternion.setFromAxisAngle(axis,drop.yaw);
+  v.actualSpeed=v.longitudinalAcceleration=0;
+  f.scene.updateMatrixWorld(true);
+  a.applyPose(r,{...v.pose,lift:drop.toolY-v.originWorld.y-v.config.forkBaseHeight+.12,tilt:0},false);
+  s.invalidateCollision(r.object);
+  for(let frame=0;frame<90;frame++)tick(72,{lift:-1});
+  for(let frame=0;frame<288&&v.entry;frame++)tick(72,{throttle:-1});
+  assert(!v.entry&&first.item.palletOwnerId===destination.id,'The first pallet can be deposited intact.');
+  approach(second,90);
+  for(let frame=0;frame<90;frame++)tick(90,{lift:1});
+  assert(v.entry?.product===second,a.pickupPlan(r,second).reason||v.warning);
+ }finally{f.close();}
+});

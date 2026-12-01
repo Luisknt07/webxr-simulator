@@ -1771,9 +1771,9 @@ export default class SimulationRuntime {
     }
   }
 
-  collisionWorld(object) {
+  collisionWorld(object, stopBefore) {
     const world = this.ctx.collisionWorld;
-    return world && (!world.isSolid || world.isSolid(object)) ? world : null;
+    return world && (!world.isSolid || world.isSolid(object, stopBefore)) ? world : null;
   }
 
   packageCollisionOptions(record, excluded) {
@@ -1788,7 +1788,9 @@ export default class SimulationRuntime {
       const palletQueue = source.components.palletQueue;
       if (palletQueue) palletQueue.items.forEach(item => {
         ignore.push(item.mesh);
-        if (item !== excluded && visible(item.mesh) && this.collisionWorld(item.mesh)) extraBoxes.push(item.box);
+        // A stored load has its own collision settings. The queue can have a
+        // non-solid floor marking even while it holds solid pallets.
+        if (item !== excluded && visible(item.mesh) && this.collisionWorld(item.mesh, palletQueue.helper)) extraBoxes.push(item.box);
       });
       if (!belt) return;
       belt.packages.forEach(item => {

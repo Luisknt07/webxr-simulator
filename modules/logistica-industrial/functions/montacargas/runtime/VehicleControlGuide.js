@@ -122,7 +122,8 @@ export default class VehicleControlGuide {
     if (vehicle.parkingBrake) return model('parking', 'Freno de estacionamiento activo', 'Comprueba que el pasillo esté libre y libera el freno para desplazarte.', 'parkingBrake', '', true);
     if (speed === null) return model('waiting', 'Esperando estado de movimiento', 'Espera una lectura válida antes de tomar o depositar cargas.');
     if (vehicle.towedBy) return model('towed', 'Equipo remolcado', 'Opera el tractor que lleva este equipo; no conduzcas ambos a la vez.');
-    if (vehicle.blocked || vehicle.missionObstacle) {
+    const readyToLift = stopped && !vehicle.entry && config.naturalHandling === true && features.forks && docking?.phase === 'pickup' && docking.ready === true;
+    if (vehicle.missionObstacle || vehicle.blocked && !readyToLift) {
       const height = docking?.phase === 'pickup' && docking.heightAction;
       if (stopped && height && !vehicle.missionObstacle && (height!=='level'||features.tilt)) {
         const action=height==='lower'?'liftDown':height==='raise'?'liftUp':null;

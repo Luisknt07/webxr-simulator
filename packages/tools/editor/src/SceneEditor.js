@@ -932,7 +932,7 @@ export default class SceneEditor {
     if (!this.pendingEdits && !this.loadingProject && !this.document.loading) this.lineMonitors.sync(this.roomId, 0, false);
     if (this.simulationPanel) this.simulationPanel.modeChanged();
   }
-  execute(delta, time) {
+  execute(delta, time, frame) {
     if (this.equipmentStudy) this.equipmentStudy.update(delta);
     if (this.designTools) this.designTools.update();
     if (this.document.syncCADAttachments) this.document.syncCADAttachments();
@@ -947,7 +947,7 @@ export default class SceneEditor {
       this.lineMonitors.extension?.step?.(simulationDelta);
       this.behaviors.execute(simulationDelta, time); this.simulation.execute(simulationDelta, time);
     }
-    if (this.vehicleDriving) this.vehicleDriving.follow();
+    if (this.vehicleDriving) this.vehicleDriving.follow(delta, frame);
     if (this.document.syncCADAttachments) this.document.syncCADAttachments();
     this.industrialAudio.sync(this.roomId, delta, this.simulationPaused);
     if (!this.pendingEdits && !this.loadingProject && !this.document.loading) this.industrialVisuals.sync(this.roomId, this.simulationPaused ? 0 : delta, false);

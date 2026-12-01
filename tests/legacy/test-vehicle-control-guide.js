@@ -29,6 +29,8 @@ const state = overrides => Object.assign({config:flt,enabled:true,powered:true,r
 const ready = {phase:'pickup',targetId:'pallet-1',ready:true,severity:'ready',reason:'Ambas uñas insertadas; centro de carga apoyado.',errors:{lateralM:0,verticalM:0,yawRad:0},insertion:{actualM:.7,requiredM:.6},stability:{loadKg:100,capacityKg:1800}};
 const evaluate = (vehicle=state(), docking=ready, extra={}) => guide.evaluate(Object.assign({vehicle,features:forks,docking},extra));
 assert.equal(evaluate(state({config:natural})).action,'liftUp','Natural handling tells the operator to raise the inserted forks.');
+assert.equal(evaluate(state({config:natural,blocked:true})).action,'liftUp','A contact stop with a validated load keeps the lifting instruction.');
+assert.equal(evaluate(state({config:natural,blocked:true}),{...ready,ready:false}).action,'brake');
 assert(!Guide.definitions(forks,natural).some(value=>['pickup','release','depositIntent'].includes(value.action)));
 assert.equal(guide.evaluate().canAct,false); assert.equal(evaluate(state({enabled:false})).stage,'unavailable');
 assert.equal(evaluate(state({powered:false,emergency:true})).action,'resetEmergency');

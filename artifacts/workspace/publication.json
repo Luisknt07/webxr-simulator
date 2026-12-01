@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "c407f927911c05c2f5b408438738e0d69804c419",
-  "bundleSha256": "2260ef18b8f16dd6e3fa44ef44c6530b4af6a083647223c6bd4f70ef86b7e369",
+  "revision": "1b7aeea08246e15e47268e6fe832969a0d08f761",
+  "bundleSha256": "841c98b59534bd4eb533de9a6923272f10f2508f80b29e433115e1e78a32e099",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -48,7 +48,7 @@
     },
     {
       "path": "239.js",
-      "sha256": "d08f12d25bfc1778c2bc8457e7d2f9f838c1db7f37247d70bed9191589381f0a"
+      "sha256": "f526cb99a42df1ff826dd7dfd5e4ae75c0a1d7f2ac1228ca4c7d6a4e88ae6b7c"
     },
     {
       "path": "410.js",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "2260ef18b8f16dd6e3fa44ef44c6530b4af6a083647223c6bd4f70ef86b7e369"
+      "sha256": "841c98b59534bd4eb533de9a6923272f10f2508f80b29e433115e1e78a32e099"
     },
     {
       "path": "cad-worker.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "configurable-practice-recipes.js",
-      "sha256": "88cf2618d9360ac093bdff615240f44028a93daac53a62553b1e9aedd96998a0"
+      "sha256": "8a3440113489311011f9224e4f9e13f640845b89a8ddc68dcfe3e419cb1e3635"
     },
     {
       "path": "configurable-practice-reference.js",
@@ -3736,7 +3736,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "5489c9341e07e5a64a3d5e54cbdf0742586fe04e88b49771257b7f13ed5332f4"
+      "sha256": "ecbd024de62e0a6f3415d8d7de6532876caebb65d2d9cd231049da5500e12858"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4085,8 +4085,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "b54a1cfe68086a47f66d",
-    "statsSha256": "2f43b923eedaeaa01732d5b4bc0adfd90c5260f3d665527a2b2fbfa668cae489",
+    "hash": "c6e1d4a852eccfaaecde",
+    "statsSha256": "091a59c585e2b802fec85e7479e76503872bf42e3494878c54bf283e8c6b7b5a",
     "assets": [
       {
         "path": "121.js",
@@ -4094,7 +4094,7 @@
       },
       {
         "path": "239.js",
-        "size": 534477
+        "size": 534493
       },
       {
         "path": "410.js",
@@ -4126,11 +4126,11 @@
       },
       {
         "path": "bundle.js",
-        "size": 7587464
+        "size": 7589507
       },
       {
         "path": "configurable-practice-recipes.js",
-        "size": 528170
+        "size": 528186
       },
       {
         "path": "configurable-practice-reference.js",
@@ -4170,7 +4170,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3813844
+        "size": 3813885
       },
       {
         "path": "receiving-video-guide.js",

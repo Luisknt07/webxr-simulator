@@ -271,7 +271,9 @@ function mast(b,rig,c,parent) {
   const preserve=object=>{object.userData.vehiclePreserve=true;return object;};
   preserve(chainStage.bridge);chainStage.rails.forEach(preserve);
   const axle=preserve(b.cylinder('Eje transversal de poleas',.014,.44,'steel',chainFrame,[0,pulleyY,pulleyZ],12));axle.rotation.z=Math.PI/2;
-  const lowerBridge=preserve(b.box('Puente inferior de anclaje de cadena',[railWidth*.8,.06,.06],'steel',chainFrame,[0,anchorY,chainStage.stageZ]));
+  const bridgeDepth=.06;
+  const lowerBridge=preserve(b.box('Puente inferior de anclaje de cadena',[railWidth*.8,.06,bridgeDepth],'steel',chainFrame,[0,anchorY,chainStage.stageZ]));
+  rig.mastFront=chainStage.stageZ+bridgeDepth/2;
   rig.mastPulleyMounts=[];rig.mastChains=[];
   for(const side of [-1,1]){
     const bracket=preserve(b.box('Oreja de apoyo de polea',[.035,.12,.16],'steel',chainFrame,[side*.213,pulleyY,chainStage.stageZ-.055]));

@@ -237,11 +237,11 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
       byId('reticle').classList.toggle('hovering', !!ctx.desktopControllerData.currentIntersection);
     }
     browser.setFrameHandler({
-      before({delta}) {
+      before({delta, frame}) {
         const now=performance.now();sceneDrone.update(now);tourGuide.frame(now);
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
-        if((!ctx.publicDialogOpen||ctx.demoOperationsOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta);}
+        if((!ctx.publicDialogOpen||ctx.demoOperationsOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta,frame);}
         presentation.run('el taller',()=>{workshop.tick();workshopBrowser.tick();});
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));

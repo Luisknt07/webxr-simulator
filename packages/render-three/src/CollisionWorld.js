@@ -367,9 +367,9 @@ export default class CollisionWorld {
     this.refresh();
   }
 
-  configuration(object) {
+  configuration(object, stopBefore) {
     let sensor = false;
-    for (let node = object; node; node = node.parent) {
+    for (let node = object; node && node !== stopBefore; node = node.parent) {
       const data = node.userData || {};
       const list = Array.isArray(data.editorBehaviors) ? data.editorBehaviors :
         Array.isArray(data.editorDefaultBehaviors) ? data.editorDefaultBehaviors : [];
@@ -381,8 +381,8 @@ export default class CollisionWorld {
     return {enabled: true, mode: sensor ? 'trigger' : 'solid'};
   }
 
-  isSolid(object) {
-    const config = this.configuration(object);
+  isSolid(object, stopBefore) {
+    const config = this.configuration(object, stopBefore);
     return config.enabled !== false && config.mode !== 'trigger';
   }
 

@@ -24,7 +24,7 @@ function create(T,api){
    if(owner&&(!owner.components.palletQueue||owner.components.palletQueue.rack||!rt.palletQueueRuntime.canPickup(p)))continue;
    // A light tine touch stops the truck without ejecting stored cargo from
    // its bay. Only a substantial collision can dislodge an unrestrained load.
-   if(owner&&speed<1.2){api.warn(record,'Contacto leve: detente y alinea las horquillas con las entradas del pallet.');return false;}
+   if(owner&&speed<1.2){api.warn(record,'Contacto leve con el pallet. Suelta el acelerador y comprueba el apoyo de ambas horquillas.');return false;}
    const mass=rt.productMetadata(p).mass,velocity=p.freeMotion&&p.freeMotion.velocity||V(),closing=Math.max(0,speed-velocity.dot(direction));
    // The truck already stops at contact. Do not turn the requested motor
    // torque into repeated kicks on a much lighter stationary pallet.

@@ -959,7 +959,7 @@ function animate(time, frame) {
     // Native ECS/controller interactions may have moved colliders since walking.
     // All following simulation queries reuse this snapshot and targeted updates.
     if (collisionWorld) collisionWorld.invalidate();
-    if (context.editor) context.editor.execute(delta, elapsedTime);
+    if (context.editor) context.editor.execute(delta, elapsedTime, frame);
     constrainVRCamera();
     // Hands and the moving cab share the final camera-rig transform for this frame.
     if (context.studio) context.studio.updateLocalDriver();

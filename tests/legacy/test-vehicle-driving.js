@@ -132,7 +132,54 @@ press(cabLeft, 1, true); press(cabRight, 1, true); cabMode.driving.beforeStep();
 press(cabLeft, 0, true); cabMode.driving.beforeStep(); assert.equal(cabMode.v.input.brake, 1, 'The left trigger operates the cab brake.'); press(cabLeft, 0, false);
 axis(cabLeft, 0, 0); axis(cabRight, 0, 0); press(cabLeft, 1, false); press(cabRight, 1, false); cabMode.driving.beforeStep();
 press(cabRight, 3, true); cabMode.driving.beforeStep(); assert.equal(cabMode.driving.worldPage, 'controls'); cabMode.driving.beforeStep(); assert.equal(cabMode.driving.worldPage, 'controls', 'A held right-stick click cannot repeatedly toggle the control panel.'); press(cabRight, 3, false); cabMode.driving.beforeStep(); press(cabRight, 3, true); cabMode.driving.beforeStep(); assert.equal(cabMode.driving.worldPage, 'cab');
-assert(cabMode.camera.quaternion.equals(cabHead) && cabMode.camera.position.equals(cabPosition), 'Default cab actions preserve the actual tracked headset pose.'); cabMode.driving.unmount(true); cabMode.driving.dispose(); cabMode.runtime.stop();
+assert(cabMode.camera.quaternion.equals(cabHead) && cabMode.camera.position.equals(cabPosition), 'Default cab actions preserve the actual tracked headset pose.'); cabMode.driving.unmount(true);
+
+function verifySeatedTracking(f) {
+  const {camera, cameraRig, driving, ctx, record, v} = f;
+  const reference = {}, rotation = camera.quaternion.clone(), hand = new THREE.Group();
+  cameraRig.add(hand);
+  ctx.renderer.xr.getReferenceSpace = () => reference;
+  let emulated = false;
+  const frame = {getViewerPose(space) {assert.equal(space, reference); return {emulatedPosition: emulated, transform: {position: camera.position}};}};
+  const step = (count = 1) => {for (let i = 0; i < count; i++) driving.follow(1/72, frame);};
+  const eye = () => camera.getWorldPosition(new THREE.Vector3());
+  const seat = () => driving.seat.getWorldPosition(new THREE.Vector3());
+  const adjustSeat = () => {
+    const {x, y, w, h} = driving.worldPanel.regions.find(region => region.action === 'adjustSeat');
+    driving.worldState.state.onSelectStart({uv: {x: (x + w/2)/1024, y: 1 - (y + h/2)/640}}, new THREE.Group());
+  };
+
+  ctx.xrReferenceSpaceType = 'local-floor';
+  camera.position.set(.12, 1.72, .08);
+  assert(driving.mount(record.id));
+  step(); near(eye().distanceTo(seat()), 0);
+  camera.position.y -= .4; step(12);
+  near(eye().y, seat().y - .4, 1e-5); // A brief crouch is still tracked.
+  camera.position.y += .4; step(12);
+  camera.position.set(.21, 1.08, -.09);
+  hand.position.copy(camera.position).add(new THREE.Vector3(.28, -.31, -.38));
+  const handGap = hand.getWorldPosition(new THREE.Vector3()).sub(eye());
+  step(42); near(eye().distanceTo(seat()), 0);
+  near(hand.getWorldPosition(new THREE.Vector3()).sub(eye()).distanceTo(handGap), 0);
+  assert(camera.quaternion.equals(rotation) && camera.position.equals(new THREE.Vector3(.21, 1.08, -.09)));
+  camera.position.y -= .10; step(48);
+  near(eye().y, seat().y - .10); // Looking down after calibration moves the real view.
+  v.actualSpeed = .25; adjustSeat(); step();
+  near(eye().y, seat().y - .10);
+  v.actualSpeed = 0; emulated = true; adjustSeat(); step();
+  near(eye().y, seat().y - .10);
+  emulated = false; adjustSeat(); step(); near(eye().distanceTo(seat()), 0);
+  assert(driving.unmount(true));
+
+  ctx.xrReferenceSpaceType = 'local';
+  camera.position.set(0, 0, 0); // A different chair with the XR origin established while seated.
+  assert(driving.mount(record.id)); step(); near(eye().distanceTo(seat()), 0);
+  v.actualSpeed = .25; step(); v.actualSpeed = 0;
+  camera.position.y = -.35; step(48); near(eye().y, seat().y - .35);
+  assert(driving.unmount(true));
+  cameraRig.remove(hand);
+}
+verifySeatedTracking(cabMode); cabMode.driving.dispose(); cabMode.runtime.stop();
 
 const towing = setup(true), towRecord = towing.addVehicle('tow-tractor', [4, 0, 0]); towing.record = towRecord; assert(towing.driving.mount(towRecord.id)); verifyWorldGrid(towing);
 assert(towing.driving.command('controls')); assert(towing.driving.worldPanel.actions.some(([action]) => action === 'couple') && towing.driving.worldPanel.actions.some(([action]) => action === 'uncouple')); assert(!towing.driving.worldPanel.actions.some(([action]) => action === 'pickup' || action === 'release'), 'A tow tractor exposes its hitch and omits unsupported fork-cargo commands.'); towing.driving.unmount(true); towing.driving.dispose(); towing.runtime.stop();

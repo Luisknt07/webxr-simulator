@@ -15,6 +15,9 @@ const ZERO = () => ({throttle: 0, steer: 0, brake: 1, lift: 0, tilt: 0, reach: 0
 const DRIVE_KEYS = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyT', 'KeyZ', 'KeyX', 'KeyJ', 'KeyL', 'KeyU', 'KeyO', 'KeyF', 'KeyG', 'KeyK', 'KeyH', 'KeyP', 'KeyV', 'KeyB', 'KeyN', 'KeyC', 'Tab']);
 const MODES = ['Mástil', 'Alcance / lateral', 'Torreta'];
 const VIEWS = ['Cabina', 'Seguimiento'];
+const SEAT_ADJUSTMENT_WINDOW = 20;
+const SEATED_HEIGHT_DROP = .30;
+const SEATED_SETTLING_TIME = .5;
 VehicleControlGuide.actions.forEach(action => DRIVE_KEYS.add(action.code));
 const dead = value => Number.isFinite(value) && Math.abs(value) > .18 ? Math.sign(value) * Math.min(1, (Math.abs(value) - .18) / .82) : 0;
 const progressive = (value, exponent) => Math.sign(value) * Math.pow(Math.abs(value), exponent);
@@ -151,12 +154,14 @@ export default class VehicleDriving {
     if (this.worldPanel) { this.worldPanel.hovers.clear(); this.worldPanel.pressFeedback = null; }
     const vehicleRotation = record.object.getWorldQuaternion(new THREE.Quaternion());
     this.mountHead = new THREE.Vector3(); this.yawOffset = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+    this.seatAdjustment = null;
     if (this.ctx.vrMode) {
       const tracked = this.ctx.renderer.xr.getCamera(camera), head = new THREE.Vector3().setFromMatrixPosition(tracked.matrixWorld);
       this.mountHead.copy(head).applyMatrix4(new THREE.Matrix4().getInverse(cameraRig.matrixWorld));
       const forward = new THREE.Vector3(0, 0, -1).transformDirection(tracked.matrixWorld), target = new THREE.Vector3(0, 0, 1).applyQuaternion(vehicleRotation);
       const deltaYaw = Math.atan2(target.x, target.z) - Math.atan2(forward.x, forward.z), initial = cameraRig.getWorldQuaternion(new THREE.Quaternion()).premultiply(new THREE.Quaternion().setFromAxisAngle(UP, deltaYaw));
       this.yawOffset.copy(vehicleRotation).inverse().multiply(initial);
+      if (rig.seatCushion) this.seatAdjustment = {remaining: SEAT_ADJUSTMENT_WINDOW, sample: new THREE.Vector3(), steadyFor: 0, requested: false};
     } else { camera.position.set(0, 0, 0); camera.quaternion.set(0, 0, 0, 1); }
     this.resetInput(); this.releaseCursor(); this.cab.mount(visual); if(this.docking.resetAssistance)this.docking.resetAssistance(); this.holographicGuide.mount(record); this.frontVisibility.mount(visual); this.buildHUD(); this.buildWorldPanel(record); this.docking.mount(); this.follow(); this.updateHUD();
     // Desktop instructions are already in the compact guide and controls;
@@ -250,6 +255,7 @@ export default class VehicleDriving {
     if(this.naturalLoads()&&['pickup','release','depositIntent'].includes(action)){this.notify('Introduce ambas horquillas y eleva para tomar; baja hasta el apoyo y retíralas para depositar.');return false;}
     if (this.blocked()) { this.notify('Cierra el menú o reanuda la simulación para usar la cabina.'); return false; }
     try {
+      if (action === 'adjustSeat') return this.requestSeatAdjustment(record.components.vehicle);
       if (action === 'driveDirection') return this.changeDriveDirection();
       if (action === 'gearForward' || action === 'gearReverse') return this.changeDriveDirection(action === 'gearForward' ? 1 : -1, controller);
       if(action==='quickStart')return this.quickStart();if(action==='practicePreparation')return this.openPracticePreparation(); if (action === 'mode') { this.mode = (this.mode + 1) % MODES.length; this.updateHUD(); return true; } if (action === 'exit') return this.unmount();
@@ -467,8 +473,67 @@ export default class VehicleDriving {
     }
     return input;
   }
-  follow() {
+  canAdjustSeat(vehicle) {
+    return Math.abs(vehicle.actualSpeed || 0) <= .025 && Math.abs(vehicle.input?.throttle || 0) <= .02;
+  }
+  requestSeatAdjustment(vehicle) {
+    const adjustment = this.seatAdjustment;
+    if (!this.ctx.vrMode || !adjustment) return false;
+    if (!this.canAdjustSeat(vehicle)) {
+      this.notify('Detén el montacargas y suelta el acelerador para ajustar el asiento.');
+      return false;
+    }
+    adjustment.requested = true;
+    adjustment.remaining = 0;
+    this.resetInput();
+    return true;
+  }
+  updateSeatAdjustment(delta, frame, vehicle) {
+    const adjustment = this.seatAdjustment;
+    if (!adjustment || !frame || !this.ctx.vrMode || (!adjustment.requested && !adjustment.remaining)) return;
+    if (!this.canAdjustSeat(vehicle)) {
+      adjustment.remaining = 0;
+      adjustment.requested = false;
+      return;
+    }
+    adjustment.remaining = Math.max(0, adjustment.remaining - delta);
+    if (this.blocked()) {
+      adjustment.steadyFor = 0;
+      return;
+    }
+    const reference = this.ctx.renderer.xr.getReferenceSpace?.();
+    const pose = reference && frame.getViewerPose?.(reference), point = pose?.transform?.position;
+    if (!point || pose.emulatedPosition || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
+      if (adjustment.requested) this.notify('Espera a que el visor recupere el seguimiento y pulsa Ajustar asiento.');
+      adjustment.requested = false;
+      adjustment.steadyFor = 0;
+      return;
+    }
+    // The first sustained drop after boarding can be a person sitting down.
+    // Use relative tracking so this also works with a seated or local XR origin.
+    if (!adjustment.requested) {
+      if (this.mountHead.y - point.y < SEATED_HEIGHT_DROP) {
+        adjustment.steadyFor = 0;
+        return;
+      }
+      const sample = adjustment.sample;
+      if (!adjustment.steadyFor || Math.hypot(point.x - sample.x, point.y - sample.y, point.z - sample.z) > .025) {
+        sample.set(point.x, point.y, point.z);
+        adjustment.steadyFor = 0;
+      }
+      adjustment.steadyFor += delta;
+      if (adjustment.steadyFor < SEATED_SETTLING_TIME) return;
+    }
+    // Move the shared rig origin once, keeping all native head and hand poses.
+    this.mountHead.set(point.x, point.y, point.z);
+    adjustment.remaining = 0;
+    adjustment.requested = false;
+    this.resetInput();
+    this.notify('Asiento ajustado a tu posición.');
+  }
+  follow(delta = 0, frame) {
     const record = this.record(); if (!record || !this.seat) return;
+    this.updateSeatAdjustment(delta, frame, record.components.vehicle);
     const rig = this.ctx.cameraRig; record.object.updateWorldMatrix(true, true); this.seat.getWorldPosition(this.position);
     const worldRotation = record.object.getWorldQuaternion(new THREE.Quaternion()).multiply(this.yawOffset);
     if (this.chase && !this.ctx.vrMode) this.position.add(new THREE.Vector3(0, 1.5, -4).applyQuaternion(record.object.getWorldQuaternion(new THREE.Quaternion())));
@@ -528,7 +593,7 @@ export default class VehicleDriving {
     if (!ctx.vrMode) {this.releaseCursor(); if (ctx.desktopLook && ctx.desktopLook.reset) ctx.desktopLook.reset();}
     if(this.options.keepCabWarm){this.cab.reset();this.docking.suspend();if(this.worldPanel)this.worldPanel.plane.visible=false;}else{this.cab.clear();this.docking.unmount();this.removeWorldPanel();}
     if(!this.options.keepCabWarm)this.options.facilityView?.dispose?.();
-    this.frontVisibility.unmount(); this.holographicGuide.unmount(); this.id = null; this.seat = null; this.saved = null; this.visualRoot = null; this.cabLayoutRig = this.cabLayout = null; ctx.drivingVehicle = null; if(ctx.operatorVehicle===this)delete ctx.operatorVehicle; if (ctx.resetCollisionPose) ctx.resetCollisionPose(); this.updateHUD(); return true;
+    this.frontVisibility.unmount(); this.holographicGuide.unmount(); this.id = null; this.seat = null; this.seatAdjustment = null; this.saved = null; this.visualRoot = null; this.cabLayoutRig = this.cabLayout = null; ctx.drivingVehicle = null; if(ctx.operatorVehicle===this)delete ctx.operatorVehicle; if (ctx.resetCollisionPose) ctx.resetCollisionPose(); this.updateHUD(); return true;
   }
   features() { const record = this.record(); return record ? vehicles.supports(record.components.vehicle.config) : {}; }
   naturalLoads(){const record=this.record();return !!(record&&record.components.vehicle.config.naturalHandling!==false&&this.features().forks);}
@@ -736,11 +801,12 @@ export default class VehicleDriving {
   paintWorldPanel(record=this.record()) {
     const panel = this.worldPanel; if (!panel || !record) return;
     const v = this.state(record), next = this.nextStep || {}, full = this.worldPage === 'controls';
+    const adjustableSeat = this.ctx.vrMode && !!this.seatAdjustment;
     const now = this.simulation.time || 0, triggerDrive = this.triggerDrive(), reverse = this.xrDriveDirection < 0;
     const gearMessage = this.gearNotice?.until > now ? this.gearNotice.message : '';
     const pressed = panel.pressFeedback?.until > now ? panel.pressFeedback.action : '';
     const hovered = new Set(panel.hovers.values());
-    const signature = [v.actualSpeed, v.lift, v.loadKg, v.parkingBrake, v.powered, v.running, v.paused, v.emergency, v.operatorInterlock&&v.operatorInterlock.actionId, v.operatorInterlock&&v.operatorInterlock.label, next.stage, next.instruction, next.reason, next.action, this.mode, this.xrControlMode, this.xrDriveDirection, this.worldPage, this.operatorIntent, this.docking.visible, this.docking.cameraEnabled, this.docking.forkCamera.selectedFeed, this.holographicGuide.enabled, this.holographicGuide.getState().targetId, gearMessage, pressed, ...hovered].map(value => typeof value === 'number' ? value.toFixed(1) : value).join('|');
+    const signature = [v.actualSpeed, v.lift, v.loadKg, v.parkingBrake, v.powered, v.running, v.paused, v.emergency, v.operatorInterlock&&v.operatorInterlock.actionId, v.operatorInterlock&&v.operatorInterlock.label, next.stage, next.instruction, next.reason, next.action, this.mode, this.xrControlMode, this.xrDriveDirection, this.worldPage, this.operatorIntent, this.docking.visible, this.docking.cameraEnabled, this.docking.forkCamera.selectedFeed, this.holographicGuide.enabled, this.holographicGuide.getState().targetId, adjustableSeat, gearMessage, pressed, ...hovered].map(value => typeof value === 'number' ? value.toFixed(1) : value).join('|');
     if (panel.signature === signature) return; panel.signature = signature;
     const needsStart=!v.powered||!v.running||v.paused||v.parkingBrake;
     panel.plane.scale.setScalar(full ? 1 : .68); this.placeCabPanel(panel.plane,this.ctx.vrMode&&!full&&needsStart&&!v.operatorInterlock?[0,-.30,.9]:this.cabPanelLayout().controls);
@@ -768,7 +834,10 @@ export default class VehicleDriving {
     const gears = [['gearForward','D · Avance'],['gearReverse','R · Reversa']];
     if (triggerDrive) actions.splice(full ? 0 : 1, 0, ...gears);
     else actions.push(['driveForward','Avanzar · mantener'],['driveReverse','Retroceder · mantener']);
-    actions.push(['brake','Frenar · mantener'],['xrControls', this.xrControlMode === 'cab' ? 'RV: Cabina → Sticks' : 'RV: Sticks → Cabina'], ['controls', full ? 'Volver a la cabina' : 'Todos los mandos']);
+    actions.push(['brake','Frenar · mantener']);
+    if (adjustableSeat) actions.push(['adjustSeat', 'Ajustar asiento']);
+    if (full || !adjustableSeat) actions.push(['xrControls', this.xrControlMode === 'cab' ? 'RV: Cabina → Sticks' : 'RV: Sticks → Cabina']);
+    actions.push(['controls', full ? 'Volver a la cabina' : 'Todos los mandos']);
     panel.actions = actions; panel.regions = [];
     const launch=!full&&actions[0]&&actions[0][0]==='quickStart';
     if(launch){c.fillStyle='#19816c';c.fillRect(28,190,968,114);c.fillStyle='#ffffff';text('▶  ARRANCAR Y CONDUCIR',56,239,900,40,1);text('Enciende, habilita la marcha y libera el freno P',56,280,900,25,1);panel.regions.push({action:'quickStart',x:28,y:190,w:968,h:114});}

@@ -51,9 +51,9 @@ export const demoFunction = defineFunction({
       },
       // The host can execute several 60 Hz physical steps per browser frame.
       // Follow the final pose and validate the draw banks once before rendering.
-      present(delta) {
+      present(delta, frame) {
         if(session.paused)return;
-        try{driving.follow();}catch(error){error.smartTwinStage='vista de la cabina';throw error;}
+        try{driving.follow(delta,frame);}catch(error){error.smartTwinStage='vista de la cabina';throw error;}
         presentation.run('los indicadores visuales',()=>visuals.sync(document.roomId,delta,false));
         simulation.syncNativePresentation();
       },
