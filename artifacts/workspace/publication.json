@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "e57189a74c3960d4fde18fa1457905dbe5c19051",
-  "bundleSha256": "dc30985c35e41b370d0f4a14bff5af44c71d165bacf5c26a78ec6a5ce9bfc21b",
+  "revision": "6a1d97b58ce00635e6aa8fb8bc4caf200164669e",
+  "bundleSha256": "958a5800136288de6e9522f973dc6ac0a9536f75765a0368e24ff5697f137639",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "dc30985c35e41b370d0f4a14bff5af44c71d165bacf5c26a78ec6a5ce9bfc21b"
+      "sha256": "958a5800136288de6e9522f973dc6ac0a9536f75765a0368e24ff5697f137639"
     },
     {
       "path": "cad-worker.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "e27f8c6f1e45654b816d5cd63736169fa42bcfb909c09018dfbe4e370e07217e"
+      "sha256": "acb842efde6bea5a1bfc289ac2e4d9746bdf2e2bca43fbf7e91a7841e40b6fe7"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -3432,7 +3432,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "b2088e53cbb09006dd6d343bff76683399f46347196bcf979c97ecd6b21cb0c6"
+      "sha256": "0f06fb4d0623d39385dfefd436d545e1cd4832723080e0af5e035eb5b5ba8654"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -4108,7 +4108,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "cf67d6a234c3e23b7a7c7e0c71e922bb890ca02ae2b756938804a92dd1d62af2"
+      "sha256": "1153bf553c23a5487934fbaa930c8518868b750bfabb5f8ebd2d49e0e3f76cff"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",
@@ -4133,8 +4133,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "5070939e0b8e9545f6ac",
-    "statsSha256": "796553507db9915b6706a7d6eae23f7aac52b641c3eb88a0c5648c7a5d930edf",
+    "hash": "711c80eaf56a55815902",
+    "statsSha256": "11949a9da6b0c35efe4bc9dae445c9af5f24303fbeda406631b20172cd146f94",
     "assets": [
       {
         "path": "121.js",
@@ -4174,7 +4174,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7647893
+        "size": 7654473
       },
       {
         "path": "configurable-practice-recipes.js",

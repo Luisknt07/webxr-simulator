@@ -1,15 +1,7 @@
 'use strict';
 
-// Catalog-room executions pin their original machines, messages, checkpoints
-// and document revision. Project only the fixed building finish for old rooms.
-// Personal copies have no immutable catalog source and never enter this path.
-function roomArchitecture(project, sourceId, readCatalog) {
-  if (!['public-vr-robot-dispatch','library-vr-robot-dispatch'].includes(sourceId)) return project;
-  const document = project.document, room = document?.rooms?.hall, rows = room?.additions;
-  if (!rows) return project;
-  const walls = rows.filter(row => /^CEDI · RV pared lateral (izquierda|derecha)$/.test(row.name));
-  if (walls.length !== 2 || !walls.every(row => row.descriptor.type === 'box' && row.scale[1] === 5.6 && row.position[1] === 2.8)) return project;
-  const current = readCatalog().document, authored = current.rooms.hall.additions;
+function withClerestories(project, walls, current) {
+  const document = project.document, room = document.rooms.hall, rows = room.additions, authored = current.rooms.hall.additions;
   const windows = authored.filter(row => /^CEDI · (?:perfiles|vidrio) del ventanal /.test(row.name));
   if (windows.length !== 4) return project;
   const newRows = windows.map(row => ({...row, id:'custom-architecture-'+row.id}));
@@ -31,6 +23,43 @@ function roomArchitecture(project, sourceId, readCatalog) {
   for (const key of ['sky','skyColor','horizonColor','groundColor','sunColor','sunIntensity','ambientIntensity','exposure']) light[key] = daylight[key];
   const studio = {...document.studio,environments:document.studio.environments.map(env => env.roomId === 'hall' ? {...env,...light} : env)};
   return {...project,document:{...document,studio,rooms:{...document.rooms,hall:{...room,additions}}}};
+}
+
+// Catalog-room executions pin their own actors, revisions and operation state.
+// Upgrade only the recognized old building geometry. Personal copies never enter.
+function roomArchitecture(project, sourceId, readCatalog) {
+  if (!['public-vr-robot-dispatch','library-vr-robot-dispatch'].includes(sourceId)) return project;
+  const rows = project.document?.rooms?.hall?.additions;
+  if (!rows) return project;
+  const walls = rows.filter(row => /^CEDI · RV pared lateral (izquierda|derecha)$/.test(row.name));
+  const oldWalls = walls.length === 2 && walls.every(row => row.descriptor.type === 'box' && row.scale[1] === 5.6 && row.position[1] === 2.8);
+  // Old seccional panels occupy their lintels and are baked in world coordinates.
+  // The corrected panels are centred in their local frame.
+  const legacyDocks = rows.filter(row => /^(REC-01|DES-01) · puerta seccional elevada$/.test(row.name) &&
+    row.descriptor.type === 'cad' && row.position.every(value => value === 0)).map(row => row.name.slice(0,6));
+  if (!oldWalls && !legacyDocks.length) return project;
+  const current = readCatalog().document;
+  if (oldWalls) project = withClerestories(project,walls,current);
+  if (!legacyDocks.length) return project;
+  const authored = current.rooms.hall.additions, document = project.document, room = document.rooms.hall;
+  const replacements = new Set(legacyDocks.flatMap(id => [
+    id+' · puerta seccional elevada', id+' · abrigo y topes de muelle', id+' · guías y perfiles interiores',
+    id==='REC-01' ? 'Recepción · pallets del camión REC-01' : '06 · despacho al camión DES-01'
+  ]));
+  const additions = room.additions.map(row => {
+    if (row.name === 'Salida peatonal · marco') {
+      const frame = authored.find(other => other.name === row.name && Math.abs(row.position[0]-other.position[0]) < .01);
+      if (frame) return {...row,position:frame.position};
+    }
+    if (/^CEDI · vidrio del ventanal /.test(row.name) && [-9,15].includes(row.position[0])) {
+      const glass = authored.find(other => other.name === row.name);
+      if (glass) return {...row,position:glass.position};
+    }
+    if (!replacements.has(row.name) || row.descriptor.type !== 'cad') return row;
+    const reference = authored.find(other => other.name === row.name);
+    return reference ? {...row,descriptor:reference.descriptor,position:reference.position} : row;
+  });
+  return {...project,document:{...document,rooms:{...document.rooms,hall:{...room,additions}}}};
 }
 
 module.exports = {roomArchitecture};

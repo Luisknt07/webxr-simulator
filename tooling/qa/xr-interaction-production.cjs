@@ -10,14 +10,19 @@ async function run({expectedPublicSha256} = {}) {
   assert.match(expectedPublicSha256 || '', /^[a-f0-9]{64}$/);
   const bundle = fs.readFileSync(path.join(ROOT, 'artifacts/public-viewer/viewer.js'));
   assert.equal(hash(bundle), expectedPublicSha256);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'artifacts/public-viewer/publication.json'))).bundleSha256, expectedPublicSha256);
+  const publication = JSON.parse(fs.readFileSync(path.join(ROOT, 'artifacts/public-viewer/publication.json')));
+  assert.equal(publication.bundleSha256, expectedPublicSha256);
+  const demoSha256 = hash(fs.readFileSync(path.join(ROOT, 'artifacts/public-viewer/demo-scene.js')));
+  assert.equal(publication.files.find(file => file.path === 'demo-scene.js')?.sha256, demoSha256);
   fs.mkdirSync(OUT, {recursive: true}); fs.mkdirSync(path.join(ROOT, 'data/qa-studio/workspace-production'), {recursive: true});
-  const report = {startedAt: new Date().toISOString(), publicSha256: expectedPublicSha256, physicalQuestTest: false,
+  const report = {startedAt: new Date().toISOString(), publicSha256: expectedPublicSha256, demoSha256, physicalQuestTest: false,
     hardwareAdapter: 'XRInputSource/gamepad and XRFrame poses', syntheticUIProbe: true, temporaryDataOnly: true,
     exceptions: [], consoleErrors: [], failedRequests: [], responses: [], screenshots: []};
-  const fixture = await startFixture('Disposable-XR-' + randomBytes(16).toString('hex'), {voice: {enabled: false, key: ''}});
+  const fixture = await startFixture('Disposable-XR-' + randomBytes(16).toString('hex'), {httpLoopback: true, voice: {enabled: false, key: ''}});
+  fixture.renderBackend = process.env.STUDIO_QA_ANGLE || 'd3d11';
   try {
     const served = await request(fixture.origin, '/viewer.js'); assert.equal(served.status, 200); assert.equal(served.sha256, expectedPublicSha256);
+    const servedDemo = await request(fixture.origin, '/demo-scene.js'); assert.equal(servedDemo.status, 200); assert.equal(servedDemo.sha256, demoSha256);
     await withBrowser(fixture, report, async b => {
       const shot = async name => {const value = await b.send('Page.captureScreenshot', {format: 'png'}), file = path.join(OUT, name + '.png'); fs.writeFileSync(file, Buffer.from(value.data, 'base64')); report.screenshots.push(file);};
       await b.send('Emulation.setDeviceMetricsOverride', {width: 1280, height: 800, deviceScaleFactor: 1, mobile: false});
@@ -57,8 +62,12 @@ async function run({expectedPublicSha256} = {}) {
         if (!hit || data.currentIntersection.state !== state || !data.pointer?.visible) throw Error('The bundled right ray must reach the exact world dashboard surface.');
         const cursorError = data.pointer.getWorldPosition(new THREE.Vector3()).distanceTo(hit.point);
         input.ray.onSelectStart({target: input.controllers[1]}); input.ray.onSelectEnd({target: input.controllers[1]});
-        const visuals = input.controllers.map(controller => ({mode: controller.userData.xrHandVisualMode, visible: controller.userData.gripObject?.xrInputVisual?.root.visible,
-          fingers: (controller.userData.gripObject?.xrInputVisual?.fingers.length || 0) + Number(!!controller.userData.gripObject?.xrInputVisual?.thumb)}));
+        const visuals = input.controllers.map(controller => {
+          const grip = controller.userData.gripObject, skin = grip.xrInputVisual.skin;
+          const fingers = ['thumb','index-finger','middle-finger','ring-finger','pinky-finger'];
+          return {mode: controller.userData.xrHandVisualMode, visible: grip.visible && skin.root.visible,
+            fingers: fingers.filter(finger => skin.bones.has(finger + '-tip')).length};
+        });
         const before = data.grip.xrInputVisual.fingers.map(f => f.map(j => j.rotation.x));
         sources[1].gamepad.buttons[0] = {pressed: true, touched: true, value: 1}; sources[1].gamepad.buttons[1] = {pressed: true, touched: true, value: 1};
         input.step(1 / 72, frame);
@@ -82,6 +91,8 @@ async function run({expectedPublicSha256} = {}) {
       report.teleport = await b.call(() => {
         const {ctx, input, sources, session, frame, pose, THREE, probe} = xrQA;
         input.ray.deactivateState('qa-xr-probe'); ctx.scene.remove(probe); probe.geometry.dispose(); probe.material.dispose();
+        const defaultArc = ctx.xrTeleportArc;
+        ctx.xrTeleportArc = true;
         const before = ctx.cameraRig.position.clone(), head = ctx.camera.position.clone(), destination = new THREE.Vector3(3, 0, 5);
         pose(1, new THREE.Vector3(3.3, 1.35, 6.6), destination); input.step(1 / 72, frame);
         sources[1].gamepad.axes[3] = -1; input.step(1 / 72, frame);
@@ -94,15 +105,56 @@ async function run({expectedPublicSha256} = {}) {
         sources[1].gamepad.axes[3] = 0; ctx.studioMenuOpen = false; input.step(1 / 72, frame);
         session.inputSources = []; input.step(1 / 72, frame);
         const disconnected = input.controllers.every(c => !c.userData.gripObject.visible);
+        ctx.xrTeleportArc = defaultArc;
         return {aiming, valid, visible, moved, headUnchanged, menuCancelled, disconnected};
       });
       assert(report.teleport.aiming && report.teleport.valid && report.teleport.visible);
       assert(report.teleport.moved > .1); assert(report.teleport.headUnchanged); assert(report.teleport.menuCancelled && report.teleport.disconnected);
+      report.warehouse = await b.call(() => {
+        const {ctx,input,sources,session,frame,pose,THREE} = xrQA;
+        const terminal=ctx.demo.warehouse, driving=ctx.demo.driving, before=terminal.logs.length;
+        session.inputSources=sources;
+        input.step(1/72,frame);
+        function aimAndSelect(mesh, x=0, y=0) {
+          ctx.scene.updateMatrixWorld(true);
+          mesh.geometry.computeBoundingBox();
+          const box=mesh.geometry.boundingBox, target=box.getCenter(new THREE.Vector3());
+          target.x+=x*(box.max.x-box.min.x);target.y+=y*(box.max.y-box.min.y);
+          const start=mesh.localToWorld(target.clone().add(new THREE.Vector3(0,0,.22)));
+          mesh.localToWorld(target);
+          const right=input.controllers[1];
+          pose(1,right.parent.worldToLocal(start),right.parent.worldToLocal(target));
+          input.step(1/72,frame);
+          for(const type of ['selectstart','selectend']) right.dispatchEvent({type});
+          terminal.update();
+        }
+        const results=[];
+        for (const cab of [false,true]) {
+          if (cab && !driving.mount(ctx.demo.stats().vehicle.id)) throw Error('No se pudo montar la cabina RV.');
+          terminal.update();
+          if (terminal.opened || !terminal.xrLauncher?.mesh?.visible) throw Error('El acceso RV no está disponible con la tableta guardada.');
+          aimAndSelect(terminal.xrLauncher.mesh);
+          if (!terminal.opened || !terminal.tablet.visible) throw Error('El gatillo no abrió la tableta RV.');
+          const firstPage=terminal.page;
+          aimAndSelect(terminal.screen,.33,-.415);
+          if (terminal.page===firstPage) throw Error('No se pudo pasar de página en la pantalla RV.');
+          aimAndSelect(terminal.screen,0,-.415);
+          if (terminal.opened) throw Error('No se pudo guardar la tableta desde su pantalla RV.');
+          aimAndSelect(terminal.xrLauncher.mesh);
+          aimAndSelect(terminal.xrLauncher.mesh);
+          if (terminal.opened) throw Error('El acceso directo RV no guardó la tableta.');
+          results.push({cab,openedAndClosed:true,changedPage:true,extraScans:terminal.logs.length-before});
+        }
+        driving.unmount(true);
+        return results;
+      });
+      assert(report.warehouse.every(row=>row.extraScans===0));
       assert.deepEqual(report.exceptions, []); assert.deepEqual(report.consoleErrors, []); assert.deepEqual(report.failedRequests, []); report.passed = true;
     });
-  } finally {report.serverErrors = fixture.errors; await fixture.close(); fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2) + '\n');}
+  } catch (error) {report.failure = error.stack; throw error;}
+  finally {report.serverErrors = fixture.errors; await fixture.close(); fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2) + '\n');}
   return report;
 }
 module.exports = {run};
-if (require.main === module) run({expectedPublicSha256: process.env.ST_REVIEWED_PUBLIC_SHA256})
+if (require.main === module) run({expectedPublicSha256: process.argv[2] || process.env.ST_REVIEWED_PUBLIC_SHA256})
   .then(r => console.log(JSON.stringify({passed: r.passed, output: OUT}))).catch(error => {console.error(error); process.exitCode = 1;});

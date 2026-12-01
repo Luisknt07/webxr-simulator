@@ -9,6 +9,29 @@ const native=require('../support/load-practice-scenes.cjs')(),T=native.THREE;
 const src=fs.readFileSync(new URL('../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js',import.meta.url),'utf8')
  .replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const Terminal=new Function('THREE','warehouse',src+'\nreturn PracticeWarehouseTerminal;')(T,warehouse);
+test('desktop WMS releases captured look and returns it only to the original view, including the forklift cab',()=>{
+  const keyboard=new EventTarget(),calls=[];
+  const look={isLocked:true,unlock(){this.isLocked=false;calls.push('unlock');},lock(){this.isLocked=true;calls.push('lock');}};
+  const dom={defaultView:keyboard,activeElement:{isConnected:true,focus(){calls.push('focus launcher');}}};
+  const ctx={desktopLook:look,drivingVehicle:{},vehicleDriving:{resetInput(){calls.push('reset cab');}}};
+  const controller={editor:{ctx},runtime:{},manifest:{},options:{},current:()=>true};
+  const terminal=new Terminal(controller,dom);
+  const device={hidden:true,focus(){calls.push('focus device');},remove(){},contains:()=>false};
+  terminal.ensurePanel=()=>{terminal.panel=device;};
+  terminal.mountTools=terminal.reconcile=terminal.refresh=()=>{};
+  const press=code=>{const event=new Event('keydown',{cancelable:true});event.code=code;keyboard.dispatchEvent(event);return event.defaultPrevented;};
+  assert(press('Digit8'));assert.equal(terminal.opened,true);assert.equal(device.hidden,false);
+  assert.deepEqual(calls,['unlock','reset cab','focus device']);
+  assert(press('Escape'));assert.equal(device.hidden,true);assert.equal(look.isLocked,true);
+  assert.deepEqual(calls.slice(-2),['focus launcher','lock']);
+  // A freely moving cursor stays free on foot. Switching to XR also relinquishes desktop focus.
+  look.isLocked=false;ctx.drivingVehicle=null;assert(press('Digit8'));ctx.vrMode=true;terminal.syncDesktopPresentation();
+  assert.equal(device.hidden,true);assert.equal(press('Digit8'),false);
+  ctx.vrMode=false;terminal.syncDesktopPresentation();assert.equal(device.hidden,false);
+  assert(press('Digit8'));assert.equal(look.isLocked,false);
+  ctx.publicDialogOpen=true;assert.equal(press('Digit8'),false);ctx.publicDialogOpen=false;
+  terminal.dispose();assert.equal(press('Digit8'),false);
+});
 test('Code 39 prints standard start/stop, symbol widths and clear margins',()=>{
  const {bars,width}=warehouse.barcode('A');
  assert.equal(bars[0][0],10);assert.equal(width-bars.at(-1)[0]-bars.at(-1)[1],10);

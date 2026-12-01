@@ -242,7 +242,7 @@ export default class StudioExperience {
       {id:'guide',label:'Guía',icon:'guide',action:()=>this.guideButton.click()},
       {id:'flight',label:'Dron',icon:'move',action:()=>this.setDesktopFlight(!this.ctx.desktopFlight),getState:()=>{const state=getSceneCameraMode(this.ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
       {id:'controls',label:'Controles',icon:'controls',action:()=>this.open('controls')},
-      {id:'warehouse',label:'Tableta WMS',icon:'tablet',action:()=>this.editor.demoWarehouse?.toggle(),getState:()=>({hidden:!this.editor.demoWarehouse,pressed:!!this.editor.demoWarehouse?.opened,title:'Tableta WMS y lector · 8'})},
+      {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>this.editor.demoWarehouse?.toggle(),getState:()=>({hidden:!this.editor.demoWarehouse,pressed:!!this.editor.demoWarehouse?.opened,title:'Tableta WMS y lector · 8'})},
       {id:'camera',label:'Cámara',icon:'camera',action:()=>this.open('camera')},
       {id:'account',label:'Mi espacio',icon:'account',action:()=>this.open(this.client.user?'personal':'account')}
     ],onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();}});

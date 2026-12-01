@@ -612,7 +612,7 @@ export default class RayControl extends EventDispatcher {
     return entries;
   }
 
-  allowedState(state) { return Boolean(state && (!this.ctx.workshopToolActive||state.workshopTool||state.xrMenu||state.voiceAssistantPanel) && !(state.teleport && this.ctx.teleport && this.ctx.teleport.blocked && this.ctx.teleport.blocked()) && (!(this.ctx && this.ctx.vrMode && this.ctx.voicePanelOpen) || state.voiceAssistantPanel === true) && (!(this.ctx && this.ctx.vrMode && this.ctx.studioMenuOpen) || state.xrMenu === true)); }
+  allowedState(state) { return Boolean(state && (!this.ctx.workshopToolActive||state.workshopTool||state.xrMenu||state.voiceAssistantPanel) && !(state.teleport && this.ctx.teleport && this.ctx.teleport.blocked && this.ctx.teleport.blocked()) && (!(this.ctx && this.ctx.vrMode && this.ctx.voicePanelOpen) || state.voiceAssistantPanel === true) && (!(this.ctx.vrMode && (this.ctx.studioMenuOpen || this.ctx.warehouseXR?.opened)) || state.xrMenu === true)); }
 
   getIntersections( controller, colliderMesh ) {
     if (!colliderMesh || !controller.userData.isDesktop && controller.visible === false || controller.userData.xrRaySuppressed) return [];

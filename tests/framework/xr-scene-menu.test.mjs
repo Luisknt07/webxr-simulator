@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import PracticeWarehouseTerminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three');
 const source=file=>fs.readFileSync(file,'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
@@ -23,7 +24,7 @@ function fixture(){
  const aim=(index,target,u=.5,v=.5)=>{const p=point(target,u,v),normal=vec(0,0,1).transformDirection(target.matrixWorld),origin=p.clone().addScaledVector(normal,.5),c=controls[index].controller;c.position.copy(rig.worldToLocal(origin));const q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(origin,p,vec(0,1,0)));c.quaternion.copy(rig.getWorldQuaternion(new THREE.Quaternion()).inverse().multiply(q));scene.updateMatrixWorld(true);};
  const click=(key,index=1)=>{const r=menu.regions.find(r=>r.key===key);assert(r,'Missing region '+key);aim(index,menu.mesh,(r.x+r.w/2)/1024,1-(r.y+r.h/2)/960);step();assert.equal(controls[index].data.currentIntersection?.state,menu.state);ray.onSelectStart({target:controls[index].controller});ray.onSelectEnd({target:controls[index].controller});step();};
  const hand=(index,wrist)=>{const c=controls[index];delete c.inputSource.gamepad;c.inputSource.hand=new Map();c.controller.userData.xrHandContact={pokeValid:true,valid:true,pinching:false,wrist:wrist.clone(),indexTip:wrist.clone().add(vec(0,0,-.1)),indexDistal:wrist.clone().add(vec(0,0,-.07)),indexRadius:.007};return c;};
- const finger=(index,target,gap=.1)=>{const normal=vec(0,0,1).transformDirection(target.matrixWorld),p=point(target).addScaledVector(normal,gap),contact=controls[index].controller.userData.xrHandContact;Object.assign(contact,{indexTip:rig.worldToLocal(p.clone()),indexDistal:rig.worldToLocal(p.clone().addScaledVector(normal,.025)),wrist:rig.worldToLocal(p.clone().addScaledVector(normal,.12))});step();};
+ const finger=(index,target,gap=.1,u=.5,v=.5)=>{const normal=vec(0,0,1).transformDirection(target.matrixWorld),p=point(target,u,v).addScaledVector(normal,gap),contact=controls[index].controller.userData.xrHandContact;Object.assign(contact,{indexTip:rig.worldToLocal(p.clone()),indexDistal:rig.worldToLocal(p.clone().addScaledVector(normal,.025)),wrist:rig.worldToLocal(p.clone().addScaledVector(normal,.12))});step();};
  const dispose=()=>{menu.dispose();ray.dispose();beam.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});ctx.assets.beam_tex.dispose();};
  return{ctx,menu,ray,scene,rig,camera,session,controls,calls,canvases,step,toggle,click,hand,finger,aim,dispose};
 }
@@ -88,6 +89,43 @@ test('tracked controllers without X/A/Y retain a real ray-selectable menu entry'
  const f=fixture();try{
   for(const row of f.controls)row.inputSource.gamepad.buttons.length=2;f.step();const launcher=f.menu.launcher;assert(launcher.mesh.visible);f.aim(1,launcher.mesh);f.step();assert.equal(f.controls[1].data.currentIntersection?.state,launcher.state);f.ray.onSelectStart({target:f.controls[1].controller});f.ray.onSelectEnd({target:f.controls[1].controller});assert(f.menu.opened);
  }finally{f.dispose();}
+});
+
+test('WMS shortcut equips and stows by trigger or fingertip with one input, on foot and in the cab',()=>{
+ const f=fixture();
+ const terminal=new PracticeWarehouseTerminal({editor:{ctx:f.ctx},runtime:{products:new Map()},manifest:{},current:()=>true,options:{}},f.ctx.document);
+ try{
+  const step=()=>{terminal.update();f.step();};
+  const right=f.controls[1];
+  f.ctx.raycontrol.removeController(f.controls[0].controller);
+  for(const vehicle of [null,'forklift']){
+   f.ctx.drivingVehicle=vehicle;
+   step();
+   const button=terminal.xrLauncher.mesh;
+   assert(button.visible);
+   assert(button.getWorldPosition(vec()).distanceTo(f.camera.getWorldPosition(vec()))<.65);
+   f.aim(1,button);step();assert.equal(right.data.currentIntersection?.state,terminal.xrLauncher.state);
+   f.ray.onSelectStart({target:right.controller});f.ray.onSelectEnd({target:right.controller});step();
+   assert(terminal.opened&&terminal.gun.parent===right.controller&&terminal.tablet.visible);
+   assert.equal(f.ray.allowedState({teleport:true}),false);
+   assert.equal(terminal.consumeXRSelect(right.controller),false,'The scanner must not steal its own stow switch.');
+   f.ray.onSelectStart({target:right.controller});f.ray.onSelectEnd({target:right.controller});step();
+   assert(!terminal.opened);assert(f.ray.allowedState({teleport:true}));
+  }
+  f.hand(1,vec(.15,1.2,-.4));step();
+  const button=terminal.xrLauncher.mesh;
+  f.finger(1,button,.1);f.finger(1,button,.004);step();assert(terminal.opened);
+  f.finger(1,button,.004);step();assert(terminal.opened,'A resting fingertip must not stow the tablet again.');
+  f.finger(1,terminal.screen,.1,.85,.08);f.finger(1,terminal.screen,.004,.85,.08);step();assert.equal(terminal.page,1);
+  f.finger(1,terminal.screen,.1,.5,.08);f.finger(1,terminal.screen,.004,.5,.08);step();assert(!terminal.opened,'The stow button on the native tablet accepts a fingertip.');
+  f.finger(1,button,.1);f.finger(1,button,.004);step();assert(terminal.opened);
+  f.session.visibilityState='visible-blurred';step();assert(!button.visible&&!terminal.gun.visible);
+  delete right.controller.userData.xrHandContact;f.session.visibilityState='visible';step();
+  assert(!button.visible&&!terminal.gun.visible&&!terminal.tablet.visible,'Tracking loss cannot reuse a prior scan pose.');
+  f.ctx.vrMode=false;terminal.updateXRAccess();
+  assert(!button.parent);assert(!terminal.xrLauncher);assert(!f.ctx.warehouseXR);
+  assert(!Object.keys(f.ray.states).some(k=>k.endsWith('-screen')));
+ }finally{terminal.dispose();f.dispose();}
 });
 
 test('public session exit has one pending request, supports rejection/retry and never fabricates an exit',async()=>{

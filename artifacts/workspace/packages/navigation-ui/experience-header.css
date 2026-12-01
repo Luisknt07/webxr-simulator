@@ -124,18 +124,49 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
 body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-study-trigger{bottom:116px;max-width:calc(100vw - 32px)}
 @media(max-width:700px){body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .scene-navigation-hint{bottom:104px;max-width:calc(100vw - 32px)}body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-study-trigger{bottom:151px}}
 
-.st-warehouse-tablet:not([hidden]){display:flex;flex-direction:column;gap:.42rem;position:fixed;z-index:150;left:max(12px,env(safe-area-inset-left));bottom:max(65px,env(safe-area-inset-bottom));width:min(385px,calc(100vw - 24px));max-height:55vh;overflow:auto;box-sizing:border-box;border:3px solid #354b51;border-radius:16px;padding:.9rem;color:#eef8f6;background:#112c35;box-shadow:0 9px 28px #091c2480;pointer-events:auto}
+.st-warehouse-tablet:not([hidden]){
+  position:fixed;z-index:150;left:max(16px,env(safe-area-inset-left));bottom:max(70px,env(safe-area-inset-bottom));
+  width:clamp(355px,41vw,580px);height:clamp(300px,42vh,410px);max-width:calc(100vw - 32px);max-height:calc(100dvh - 108px);
+  display:grid;box-sizing:border-box;padding:12px 20px;border:2px solid #33474d;border-radius:24px;
+  color:#ecf5f3;background:linear-gradient(145deg,#42545a 0%,#26383f 21%,#16272f 63%,#33454b 100%);
+  box-shadow:inset 0 1px 1px #829296,inset 0 0 0 3px #2b3e46,inset 0 -3px 1px #0d191e,0 4px 0 #0d1a21,0 12px 26px #09161b77;
+  font:500 14px/1.4 var(--st-ui-font,system-ui,sans-serif);pointer-events:auto;isolation:isolate;color-scheme:dark;
+}
 .st-warehouse-tablet[hidden]{display:none}
-.st-warehouse-tablet .st-wms-toolbar{display:flex;justify-content:space-between;align-items:center;gap:.4rem;flex:none}
-.st-warehouse-tablet h3,.st-warehouse-tablet p{margin:.25rem 0}
-.st-warehouse-tablet h3{color:#91ebcf;font-size:1rem}
-.st-warehouse-tablet p{color:#b8d3d5;font-size:.83rem}
-.st-warehouse-tablet ul{padding:0;margin:0;list-style:none;min-height:0;overflow-y:auto}
-.st-warehouse-tablet li{padding:.3rem 0;border-bottom:1px solid #315057;overflow-wrap:anywhere}
-.st-warehouse-tablet button{background:#244951;border:1px solid #49717a;border-radius:.4rem;padding:.4rem;color:#effaf7;cursor:pointer}
-.st-warehouse-tablet button:hover,.st-warehouse-tablet button:focus-visible{background:#34615d}
-.st-warehouse-tablet select{width:100%;min-height:38px;background:#1b3b44;color:#eaf7f7;border:1px solid #53727d;border-radius:.4rem;padding:0 .45rem;font:inherit}
+.st-warehouse-tablet::before,.st-warehouse-tablet::after{content:"";position:absolute;top:50%;transform:translateY(-50%);pointer-events:none}
+.st-warehouse-tablet::before{left:7px;width:5px;height:5px;border:1px solid #62747a;border-radius:50%;background:#091820}
+.st-warehouse-tablet::after{right:7px;width:4px;height:28px;background:repeating-linear-gradient(to bottom,#101f25 0 2px,transparent 2px 4px);border-radius:2px}
+.st-warehouse-tablet:focus{outline:0}
+.st-warehouse-tablet .st-wms-screen{display:grid;grid-template-rows:auto auto minmax(32px,1fr) auto auto;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;border-radius:10px;background:#112a32;border:1px solid #091820;box-shadow:0 0 0 2px #12232a}
+.st-warehouse-tablet .st-wms-toolbar,.st-warehouse-tablet .st-wms-navigation{display:flex;align-items:center;gap:8px;padding:7px 12px;min-width:0}
+.st-warehouse-tablet .st-wms-head{justify-content:space-between;background:#183b42;border-bottom:1px solid #375660}
+.st-wms-head strong{font-size:1.13em;font-weight:700;letter-spacing:.01em}
+.st-warehouse-tablet .st-wms-navigation{justify-content:space-between;background:#17303a}
+.st-wms-navigation label{display:flex;align-items:center;gap:7px;min-width:0;margin:0;color:#cee1df;font:inherit}
+.st-wms-pagination{flex:none;font-size:.83em;color:#c7d9d9;font-variant-numeric:tabular-nums}
+.st-warehouse-tablet select,.st-warehouse-tablet button{appearance:auto;min-width:0;min-height:32px;height:auto;box-sizing:border-box;border:1px solid #557078;border-radius:6px;padding:4px 9px;background:#243e47;color:#edf7f5;font:inherit;line-height:1.25;cursor:pointer}
+.st-warehouse-tablet select{max-width:100%;color:#d6fff3;font-weight:600}
+.st-warehouse-tablet ul{overflow-y:auto;overscroll-behavior:contain;margin:0;padding:1px 12px;list-style:none;text-align:left}
+.st-warehouse-tablet li{padding:6px 0;border-bottom:1px solid #2f4850;overflow-wrap:anywhere}
+.st-warehouse-tablet .st-wms-status{margin:0;padding:6px 12px;color:#b8ded2;font-size:.88em;border-top:1px solid #344f57}
+.st-warehouse-tablet .st-wms-actions{background:#1b343d;display:grid;grid-template-columns:1fr 1.4fr 1fr}
+.st-warehouse-tablet [data-wms-scan]{background:#79dcc0;color:#0f302d;border-color:#93e6ce;font-weight:700}
+.st-warehouse-tablet button:hover{filter:brightness(1.16)}
+.st-warehouse-tablet :is(select,button,ul):focus-visible{outline:2px solid #b0ffe8;outline-offset:-2px}
+@media(max-width:640px){
+  .st-warehouse-tablet:not([hidden]){left:8px;bottom:max(12px,env(safe-area-inset-bottom));width:min(400px,calc(100vw - 16px));max-width:calc(100vw - 16px);height:min(300px,45dvh);max-height:calc(100dvh - 70px);padding:8px 13px;border-radius:18px;font-size:13px}
+  .st-warehouse-tablet::before{left:3px}.st-warehouse-tablet::after{right:3px}
+  .st-warehouse-tablet .st-wms-navigation,.st-warehouse-tablet .st-wms-toolbar{padding:5px 7px}
+}
+@media(max-height:520px) and (min-width:641px){
+  .st-warehouse-tablet:not([hidden]){bottom:8px;height:min(265px,70dvh);padding:6px 15px}
+}
 
 .st-tour-shortcuts [hidden]{display:none}
+:is(.st-tour-shortcuts,.st-practice-game-dock) button[aria-keyshortcuts="8"]::after{
+  content:attr(aria-keyshortcuts);position:absolute;z-index:2;right:0;top:0;box-sizing:border-box;display:grid;place-items:center;
+  min-width:17px;height:17px;padding:0 3px;border:1px solid #98b7b9;border-radius:4px;background:#102c35;color:#f0fffa;
+  font:700 12px/1 system-ui,sans-serif;pointer-events:none;
+}
 body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))):not(.vr-mode):not(.immersive):not(.editor-active):not([data-practice-game=true]) .st-tour-shortcuts:has([data-warehouse-action=tablet]:not([hidden])){display:flex!important;top:auto;bottom:5.4rem}
 body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))) .st-tour-shortcuts:has([data-warehouse-action=tablet]) button:not([data-warehouse-action=tablet]){display:none}

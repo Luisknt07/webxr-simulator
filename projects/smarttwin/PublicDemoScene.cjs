@@ -27,7 +27,8 @@ function finishArchitecture(document, base, additions, part, batch, solid) {
     for (const end of [-1,1]) frames.push([[x,mid,end*(halfLength-.65)],[.16,height,1.3]]);
     for (let bay = 1; bay < 6; bay++) frames.push([[x,mid,clearHalf*(bay/3-1)],[.11,height,.07]]);
     batch('CEDI · perfiles del ventanal '+side,'#536772',frames,true,.55);
-    part('CEDI · vidrio del ventanal '+side,'#c7e2e9',[x,mid,0],[.018,height,clearHalf*2],
+    // The glazing sits in the outer rebate, behind the five vertical mullions.
+    part('CEDI · vidrio del ventanal '+side,'#c7e2e9',[x+Math.sign(x)*.069,mid,0],[.018,height,clearHalf*2],
       [solid(),{type:'surfaceMaterial',preset:'glass',color:'#c7e2e9',opacity:.19,roughness:.16}]);
   }
 }

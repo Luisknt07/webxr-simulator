@@ -22,11 +22,6 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     const controller={editor:{ctx,document:sceneDocument},runtime:operations.simulation,manifest:{roomId:operations.simulation.roomId},
       options:{...options,onWarehouseScans:options.onWarehouseScans||publicDemoWarehouseScans},current:()=>!this.disposed&&(!options.current||options.current())};
     super(controller,dom);this.operations=operations;this.loadIndex=new Map();this.codes=new Map();this.boxSignatures=new WeakMap();
-    this.onKey=event=>{
-      if(event.code!=='Digit8'||event.repeat||event.altKey||event.ctrlKey||event.metaKey||ctx.vrMode||ctx.editor?.active||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.studio?.drawer?.hidden===false||!controller.current())return;
-      if(event.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName))return;
-      event.preventDefault();this.toggle();
-    };dom.defaultView?.addEventListener('keydown',this.onKey);
   }
   identity(product) {
     const entry=product.sourceEntry,object=product.object,sku=product.record?.components?.product?.config?.sku;
@@ -96,7 +91,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     if(this.opened&&Date.now()>=(this.nextRead||0)){this.nextRead=Date.now()+5000;this.loaded=false;this.load();}
     super.update();
   }
-  dispose(){this.disposed=true;this.dom.defaultView?.removeEventListener('keydown',this.onKey);super.dispose();}
+  dispose(){this.disposed=true;super.dispose();}
 }
 
 export function syncWorkspaceDemoWarehouse(editor){

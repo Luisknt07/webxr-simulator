@@ -70,6 +70,95 @@ async function openTablet(b) {
   await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'La tableta no se abrió.');
 }
 
+async function tabletKey(b) {
+  for (const type of ['keyDown','keyUp']) {
+    await b.send('Input.dispatchKeyEvent', {type, key:'8', code:'Digit8', windowsVirtualKeyCode:56});
+  }
+}
+
+async function inspectTabletControls(b, profile) {
+  const shortcut=await b.call(s=>{
+    const button=document.querySelector(s), badge=button && getComputedStyle(button,'::after');
+    return button?.getAttribute('aria-keyshortcuts')==='8' && badge.content.includes('8') && badge.display!=='none';
+  },dock);
+  assert(shortcut,'Falta el atajo visible 8 en el botón de la tableta.');
+  let walkingInput;
+  if (profile === 'public') {
+    await b.send('Page.bringToFront');
+    await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+    await click(b,'#viewer canvas');
+    await b.until(()=>b.evaluate('!!document.pointerLockElement || smartTwinViewer.context.input.pointerLockUnavailable'),
+      'El simulador no habilitó los controles de vista al pulsar la escena.',8000);
+    walkingInput=await b.evaluate("document.pointerLockElement ? 'captured' : 'drag'");
+  }
+  await tabletKey(b);
+  await b.until(()=>b.call(s=>!!document.querySelector(s) && !document.pointerLockElement,tablet),
+    'La tecla 8 debe abrir la tableta y liberar el cursor.',8000);
+  const layout = await b.call(s=>{
+    const frame=document.querySelector(s), screen=frame.querySelector('.st-wms-screen');
+    if (!screen) throw Error('Falta la pantalla dentro de la carcasa.');
+    const controls=[...frame.querySelectorAll('select,button')];
+    const blocked=controls.flatMap(control=>{
+      const r=control.getBoundingClientRect();
+      const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      if(r.width>0 && r.height>0 && control.contains(hit))return [];
+      return [{control:control.getAttribute('aria-label')||control.value||control.textContent,over:hit?.className||hit?.tagName}];
+    });
+    const rect=frame.getBoundingClientRect();
+    return {blocked,visible:rect.left>=0 && rect.top>=0 && rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1,
+      inside:screen.contains(frame.querySelector('select')) && screen.contains(frame.querySelector('ul'))};
+  },tablet);
+  await b.screenshot('dispatch-tablet-'+profile);
+  assert(layout.inside && layout.visible && !layout.blocked.length, 'Pantalla o controles fuera de alcance: '+JSON.stringify(layout));
+  await tabletKey(b);
+  await b.until(()=>b.call(s=>!document.querySelector(s),tablet),'La segunda pulsación de 8 debe guardar la tableta.',8000);
+  if (walkingInput==='captured') await b.call(()=>document.exitPointerLock());
+  return {...layout,walkingInput};
+}
+
+async function inspectCabTablet(b) {
+  // Use the native cab as a fixture; opening and closing the tablet use trusted input.
+  await b.call(()=>{
+    const demo=smartTwinViewer.context.demo;
+    if (!demo.driving.mount(demo.stats().vehicle.id)) throw Error('No se pudo probar la tableta desde la cabina.');
+  });
+  try {
+    await tabletKey(b);
+    await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'La tecla 8 no abrió la tableta en cabina.',8000);
+    await b.screenshot('dispatch-tablet-cab');
+    await click(b,tablet+' [data-wms-close]');
+    await b.until(()=>b.call(s=>!document.querySelector(s),tablet),'El control de guardar no cerró la tableta en cabina.',8000);
+    await openTablet(b);
+    assert(await b.evaluate('!!smartTwinViewer.context.demo.driving.id'),'La tableta hizo bajar al operario.');
+    await click(b,tablet+' [data-wms-close]');
+  } finally {
+    await b.call(()=>smartTwinViewer.context.demo.driving.unmount(true));
+  }
+}
+
+async function photographDispatchDoor(b, profile) {
+  const image=await b.call(()=>{
+    const ctx=window.smartTwinViewer?.context || window.context;
+    const {camera,renderer}=ctx, previous=camera.position.clone(), rotation=camera.quaternion.clone();
+    const original=renderer.getRenderTarget();
+    try {
+      const eye=previous.clone().set(10.5,1.7,5.5);
+      camera.position.copy(camera.parent ? camera.parent.worldToLocal(eye) : eye);
+      camera.lookAt(12.4,3.25,10);
+      camera.updateWorldMatrix(true,false);
+      renderer.setRenderTarget(null);
+      renderer.render(ctx.scene,camera);
+      return renderer.domElement.toDataURL('image/png');
+    } finally {
+      camera.position.copy(previous);camera.quaternion.copy(rotation);camera.updateWorldMatrix(true,false);
+      renderer.setRenderTarget(original);
+    }
+  });
+  const filename=path.join(output,'dispatch-door-'+profile+'.png');
+  fs.writeFileSync(filename,Buffer.from(image.split(',')[1],'base64'));
+  return filename;
+}
+
 async function scanProduct(b, carton=false) {
   return b.call(carton => {
     const ctx=window.smartTwinViewer?.context || window.context;
@@ -152,7 +241,7 @@ async function trace(b, code) {
 }
 
 async function sharedScope(b, fixture, password) {
-  await click(b,tablet+' .st-wms-toolbar button');
+  await click(b,tablet+' [data-wms-close]');
   await click(b,'.studio-rooms');
   await b.until(()=>b.evaluate('!!document.querySelector("[data-room-create]")'),'Falta el control para crear sala.');
   await click(b,'[data-room-create]');
@@ -214,6 +303,9 @@ async function run() {
           assert([512,1024].includes(material.edge));assert(material.sharedSRM,'SRM duplicado innecesariamente.');
         }
         await b.screenshot('dispatch-architecture-'+profile);
+        report.screenshots.push(await photographDispatchDoor(b,profile));
+        state.tabletControls=await inspectTabletControls(b,profile);
+        if (profile === 'public') await inspectCabTablet(b);
         await openTablet(b);
         report.screenshots.push(await inspectWindow(b,profile));
         const scan=state.scan=await scanProduct(b);
@@ -225,7 +317,7 @@ async function run() {
         const last=state.carton?.selected||scan.selected;
         await b.until(()=>b.evaluate('(window.smartTwinViewer?.context?.demo?.warehouse || window.context?.editor?.demoWarehouse)?.pending.size===0'),'No se confirmó la lectura.');
         await trace(b,scan.selected);await b.screenshot('dispatch-trace-'+profile);
-        await click(b,tablet+' .st-wms-toolbar button');
+        await click(b,tablet+' [data-wms-close]');
         await openTablet(b);await trace(b,last);
         const navigationStart=await b.evaluate('performance.timeOrigin');
         await b.send('Page.reload',{ignoreCache:true});

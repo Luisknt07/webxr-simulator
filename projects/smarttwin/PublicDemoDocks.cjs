@@ -22,7 +22,11 @@ function buildPublicDemoDocks({THREE,schema,document,roomId,additions,part}){
  const queue=(dock)=>{
   const config=Object.assign(schema.defaultBehavior('palletQueue'),{running:true,withPanel:false,palletCapacity:3,palletBayColumns:1,capacity:3,acceptsPallets:true,palletType:'euro-1200x800',width:1.2,depth:.8,columns:1,rows:1,layers:1,delivery:'manual',autoRelease:false});
   const layout=schema.palletQueues.layout(config),marks=[];
-  for(const bay of layout.pallets){const [x,y,z]=bay.position;for(const side of [-1,1]){marks.push([[x+side*.63,y+.002,z],[.025,.004,.86]]);marks.push([[x,y+.002,z+side*.43],[1.24,.004,.025]]);}}
+  const strip=.025, halfWidth=.63, halfLength=.43;
+  for(const bay of layout.pallets){const [x,y,z]=bay.position;for(const side of [-1,1]){
+   marks.push([[x+side*halfWidth,y+.004,z],[strip,.004,2*halfLength+strip]]);
+   marks.push([[x,y+.004,z+side*halfLength],[2*halfWidth-strip,.004,strip]]);
+  }}
   const object=batch((dock.outward<0?'Recepción · pallets del camión ':'06 · despacho al camión ')+dock.id,'#e2bf3c',marks,false);
   document.setBehaviors(object,[config,Object.assign(collision(),{enabled:false}),finish('#e2bf3c')]);document.setTransform(object,{position:[dock.x,1,dock.queueZ],rotation:[0,dock.yaw,0]});
   return object;
@@ -37,14 +41,21 @@ function buildPublicDemoDocks({THREE,schema,document,roomId,additions,part}){
   const floor=batch(dock.id+' · piso de la caja de carga','#8f7a59',[[[x,-.07,middle],[w,.14,CARGO.length]]]);
   document.setBehaviors(floor,[collision(),schema.defaultBehavior('teleport'),finish('#8f7a59')]);
   const bridge=batch(dock.id+' · placa niveladora enrasada','#9ca9af',[[[x,-.046,z-s*.10],[2.38,.10,.90]]],true,.65);
+  const sealZ=z-s*.18, sealBase=.015, sealTop=3.34, jambHeight=sealTop-sealBase;
   const seals=batch(dock.id+' · abrigo y topes de muelle','#27343a',[
-   [[x-1.68,1.7,z],[.20,3.4,.30]],[[x+1.68,1.7,z],[.20,3.4,.30]],[[x,3.45,z],[3.56,.22,.30]],
+   [[x-1.68,sealBase+jambHeight/2,sealZ],[.20,jambHeight,.20]],[[x+1.68,sealBase+jambHeight/2,sealZ],[.20,jambHeight,.20]],
+   [[x,3.45,sealZ],[3.56,.22,.20]],
    [[x-1.40,.35,z-s*.12],[.16,.70,.22]],[[x+1.40,.35,z-s*.12],[.16,.70,.22]]
   ]);
-  const raisedDoor=batch(dock.id+' · puerta seccional elevada','#607c8b',[[[x,3.92,z],[3.15,.66,.16]]]);
+  // Mount the raised panel inside the hall, leaving a service gap to the
+  // finished lintel. Its own local origin also survives CAD serialization.
+  const panelThickness=.065, panelZ=z-s*.13, panelFace=panelZ-s*panelThickness/2;
+  const raisedDoor=batch(dock.id+' · puerta seccional elevada','#607c8b',[[[0,0,0],[3.15,.66,panelThickness]]]);
+  document.setTransform(raisedDoor,{position:[x,3.92,panelZ]});
   const rails=[];for(const side of [-1,1])for(const y of [.36,.92,1.55])rails.push([[x+side*(w/2-.012),y,middle],[.018,.045,CARGO.length-.10]]);
-  for(let i=1;i<8;i++)rails.push([[x-w/2+i*w/8,.002,middle],[.006,.004,CARGO.length-.02]]);
-  for(const y of [3.68,3.88,4.08])rails.push([[x,y,z-s*.09],[3.12,.018,.012]]);
+  const jointStart=z+s*.37, jointEnd=end-s*.01;
+  for(let i=1;i<8;i++)rails.push([[x-w/2+i*w/8,.00075,(jointStart+jointEnd)/2],[.006,.0015,Math.abs(jointEnd-jointStart)]]);
+  for(const y of [3.68,3.88,4.08])rails.push([[x,y,panelFace-s*.004],[3.12,.018,.014]]);
   batch(dock.id+' · guías y perfiles interiores','#89979c',rails,false,.55);
   batch(dock.id+' · protecciones amarillas','#e2bf3c',[[[x-1.83,.55,z-s*.38],[.14,1.1,.14]],[[x+1.83,.55,z-s*.38],[.14,1.1,.14]]]);
   const lamp=batch(dock.id+' · iluminación interior','#e2ebdf',[[[x,2.875,middle],[.11,.015,CARGO.length-.5]]],false);
@@ -60,7 +71,7 @@ function buildPublicDemoDocks({THREE,schema,document,roomId,additions,part}){
   }
   if(left<14.92)part('CEDI · pared de muelles','#777e80',[(left+14.92)/2,2.8,z],[14.92-left,5.6,.16],[collision(),finish('#777e80')]);
  }
- for(const dx of [-.63,.63])part('Salida peatonal · marco','#25846c',[-6.8+dx,1.325,10],[.045,2.65,.20],[collision(),finish('#25846c')]);
+ for(const dx of [-.625,.625])part('Salida peatonal · marco','#25846c',[-6.8+dx,1.325,10],[.045,2.65,.20],[collision(),finish('#25846c')]);
  doors.push(part('Salida peatonal de emergencia','#2c847b',[-6.8,1.3,10],[1.15,2.6,.065],[collision(),finish('#2c847b'),Object.assign(schema.defaultBehavior('hingeDoor'),{label:'SALIDA PEATONAL',openAngle:-95,duration:.7,distance:3})]));
  return{docks,doors,batch,CARGO};
 }

@@ -2,15 +2,15 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "e57189a74c3960d4fde18fa1457905dbe5c19051",
-  "bundleSha256": "5d1d3ac44705caeb62efcee2e936923a59e843197a6342c22d6edebb198bd2f5",
+  "revision": "6a1d97b58ce00635e6aa8fb8bc4caf200164669e",
+  "bundleSha256": "1795420369a5a92501b5d95262f9d723f05187f42e16382ef02941ac2648437d",
   "scenes": [
     "vr-robot-dispatch"
   ],
   "files": [
     {
       "path": "config.js",
-      "sha256": "a5dbd78a77df1718dc5a246a24aa3246bac1b1d80098ad341ebb4f845c05686a"
+      "sha256": "cb23f25bf472fcc691492a4cec4aac2a2ba6815b74cf2f861c4456241c319fe0"
     },
     {
       "path": "cover.jpg",
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "16cb0bc537bafcdc7f78961415a056ea629d5ce276d242760df6205bbe4e372c"
+      "sha256": "ba666b2e9332a236ceb52d762139806fa52ea7f896afef5c4f6cafb3ca51e719"
     },
     {
       "path": "index.html",
@@ -242,7 +242,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "b2088e53cbb09006dd6d343bff76683399f46347196bcf979c97ecd6b21cb0c6"
+      "sha256": "0f06fb4d0623d39385dfefd436d545e1cd4832723080e0af5e035eb5b5ba8654"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -294,7 +294,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "cf67d6a234c3e23b7a7c7e0c71e922bb890ca02ae2b756938804a92dd1d62af2"
+      "sha256": "1153bf553c23a5487934fbaa930c8518868b750bfabb5f8ebd2d49e0e3f76cff"
     },
     {
       "path": "viewer.css",
@@ -302,7 +302,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "5d1d3ac44705caeb62efcee2e936923a59e843197a6342c22d6edebb198bd2f5"
+      "sha256": "1795420369a5a92501b5d95262f9d723f05187f42e16382ef02941ac2648437d"
     },
     {
       "path": "welcome.css",

@@ -667,7 +667,8 @@ function setupDesktopPointer() {
 }
 
 function onDesktopCanvasClick(event) {
-  if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen)) return;
+  if (context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen ||
+      context.editor?.practiceController?.warehouse?.opened || context.editor?.demoWarehouse?.opened) return;
   // Selecting the operator zone can mount a truck during mousedown. Keep the
   // cursor that mount just released so this same click cannot hide its HUD.
   // A later canvas press made from inside the cockpit can capture look again.
@@ -806,6 +807,7 @@ function setupControllers() {
       const data = raycontrol.addController(this, event.data); data.grip = this.userData.gripObject;
     } );
     controller.addEventListener( 'disconnected', function () {
+      delete this.userData.warehouseTrigger;
       if (this.userData.controllerModel) this.remove(this.userData.controllerModel);
       delete this.userData.controllerModel;
       updateXRGrip(renderer, this, null, null);
@@ -847,7 +849,7 @@ function onSelectStart(ev) {
     const data = raycontrol.controllers.find(entry => entry.controller === ev.target);
     if (context.studioMenuOpen || data && data.currentIntersection && data.currentIntersection.state.xrMenu) ev.target.userData.studioMenuTrigger = true;
     else {const terminal=context.editor?.practiceController?.warehouse||context.editor?.demoWarehouse;
-      if(terminal?.opened){terminal.scan(ev.target);ev.target.userData.warehouseTrigger=true;return;}}
+      if(terminal?.consumeXRSelect(ev.target)){ev.target.userData.warehouseTrigger=true;return;}}
   }
   // @FIXME Hack for Oculus Browser issue
   if (OculusBrowser) {

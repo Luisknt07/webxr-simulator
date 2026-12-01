@@ -73,13 +73,13 @@ body{
   overflow: hidden;
   font-family: "Segoe UI", Arial, sans-serif;
 }
-header {
+body > header {
   position: absolute;
   width: calc(100vw - 1rem);
   margin-top: 1rem;
   text-align: right;
 }
-footer {
+body > footer {
   position: absolute;
   bottom: 0;
   width: 100vw;
@@ -90,21 +90,21 @@ footer {
   margin: 0.3rem 1.5rem;
   width: 200px;
 }
-header a {
+body > header a {
   text-decoration: none;
   color: #000;
   margin-left: 0.8rem;
   vertical-align: top;
 }
-header a path{
+body > header a path{
   fill: #000;
 }
-header a:hover {
+body > header a:hover {
   color: #059;
   text-decoration: underline;
   text-underline-offset: 6px;
 }
-header a:hover path, #mrlogo:hover path.mrlogobg{
+body > header a:hover path, #mrlogo:hover path.mrlogobg{
   fill: #059;
 }
 #handedness a{

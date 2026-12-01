@@ -78,7 +78,7 @@ export default class XRSceneMenu {
         ['drive',driving&&driving.id?'Bajar del vehículo':'Subir y arrancar',()=>{this.close();if(this.options.onBoard()===false){this.open();this.error='Detén el vehículo y acércate a la cabina.';}},!nearby],['pause',ctx.demo&&ctx.demo.paused?'Continuar simulación':'Pausar simulación',()=>{this.options.onPause();}],
         ['restart','Reiniciar escenario',()=>{this.close();this.options.onRestart();}],['recenter','Recentrar este menú',()=>this.place()]];
       if(this.options.onRooms)rows.unshift(['rooms','Sala grupal · crear o unirse',()=>{this.close();this.options.onRooms();}]);
-      if(ctx.demo?.warehouse)rows.push(['warehouse','Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);
+      if(ctx.demo?.warehouse)rows.push(['warehouse',ctx.demo.warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);
       if(ctx.toggleJarvis3D)rows.push(['jarvis-3d','Alternar Jarvis 3D',()=>{this.close();ctx.toggleJarvis3D();},!!ctx.drivingVehicle]);
       const spacing=Math.min(138,560/Math.ceil(rows.length/2));
       rows.forEach(([key,label,action,disabled],i)=>this.button(key,label,42+(i%2)*480,180+Math.floor(i/2)*spacing,458,Math.min(98,spacing-6),action,disabled));

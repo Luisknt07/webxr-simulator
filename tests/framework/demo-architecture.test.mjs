@@ -8,6 +8,42 @@ const catalog = require('../../projects/smarttwin/scenes/vr-robot-dispatch.json'
 const {roomArchitecture} = require('../../projects/smarttwin/RoomArchitecture.cjs');
 const rows = catalog.document.rooms.hall.additions;
 const finish = row => row.behaviors.find(b => b.type === 'surfaceMaterial');
+const cad = require('../../packages/tools/cad/schema/position-codec.cjs');
+function staticBoxes(row) {
+  const matrix = new THREE.Matrix4().compose(new THREE.Vector3(...row.position),new THREE.Quaternion(...row.quaternion),new THREE.Vector3(...row.scale));
+  if (row.descriptor.type === 'box') return [new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5)).applyMatrix4(matrix)];
+  if (row.descriptor.type !== 'cad') return [];
+  const coordinates = cad.decode(row.descriptor.mesh.positions,540000), boxes = [];
+  // These authored CAD banks contain unindexed axis-aligned boxes, 12 triangles each.
+  assert.equal(coordinates.length%108,0,row.name);
+  for (let offset=0;offset<coordinates.length;offset+=108) {
+    const points = [];
+    for (let at=offset;at<offset+108;at+=3) points.push(new THREE.Vector3().fromArray(coordinates,at));
+    assert.equal(new Set(points.map(p=>p.toArray().join(','))).size,8,row.name);
+    boxes.push(new THREE.Box3().setFromPoints(points).applyMatrix4(matrix));
+  }
+  return boxes;
+}
+test('the authored building, frames, raised doors, bridge plates, cargo seams and bay paint have no competing faces', () => {
+  const boxes = rows.filter(row => row.visible!==false && !row.name.startsWith('Guía')).flatMap(row=>staticBoxes(row).map(box=>({name:row.name,box})));
+  for (const [i,a] of boxes.entries()) for (let j=i+1;j<boxes.length;j++) {
+    const b = boxes[j];
+    for (const [normal,u,v] of [['x','y','z'],['y','z','x'],['z','x','y']]) {
+      const overlap = axis => Math.min(a.box.max[axis],b.box.max[axis])-Math.max(a.box.min[axis],b.box.min[axis]);
+      if (Math.min(overlap(u),overlap(v))<.0001) continue;
+      for (const face of ['min','max']) assert(Math.abs(a.box[face][normal]-b.box[face][normal])>.0001,
+        a.name+' / '+b.name+' share '+(overlap(u)*overlap(v)).toFixed(5)+' m² on their '+face+' '+normal+' faces');
+    }
+  }
+  for (const [id,sign] of [['REC-01',-1],['DES-01',1]]) {
+    const panel = staticBoxes(rows.find(row=>row.name===id+' · puerta seccional elevada'))[0];
+    const wall = staticBoxes(rows.find(row=>row.name==='CEDI · dintel de acceso' && row.position[0]===12.4 && Math.sign(row.position[2])===sign))[0];
+    assert(sign>0 ? wall.min.z-panel.max.z>.01 : panel.min.z-wall.max.z>.01);
+    const ribs = staticBoxes(rows.find(row=>row.name===id+' · guías y perfiles interiores')).filter(box=>box.min.y>3.5);
+    assert.equal(ribs.length,3);
+    for (const rib of ribs) assert(sign>0 ? rib.min.z<panel.min.z-.005 : rib.max.z>panel.max.z+.005);
+  }
+});
 const environmentCode = readFileSync(new URL('../../apps/public-viewer/IndustrialEnvironment.js',import.meta.url),'utf8')
   .replace(/^import .*;\r?\n/gm,'').replace('export default function createIndustrialEnvironment','return function createIndustrialEnvironment');
 const createEnvironment = new Function('THREE','industrialLighting','industrialSurfaces',environmentCode)(THREE,
@@ -83,4 +119,19 @@ test('only immutable old demo-room shells receive clerestories while saved equip
     assert.equal(roomArchitecture(result,source,()=>catalog),result);
     assert.equal(roomArchitecture(catalog,source,()=>catalog),catalog);
   }
+});
+
+test('an immutable session that already has windows also upgrades its old dock faces and preserves queue state', () => {
+  const project = structuredClone(catalog), legacy = project.document.rooms.hall.additions;
+  const raised = legacy.find(row => row.name==='DES-01 · puerta seccional elevada');
+  raised.position = [0,0,0];
+  const queue = legacy.find(row=>row.name.endsWith('al camión DES-01'));
+  const queueState = queue.behaviors.find(b => b.type==='palletQueue'); queueState.running=false;
+  const result = roomArchitecture(project,'public-vr-robot-dispatch',()=>catalog);
+  const newRows = result.document.rooms.hall.additions;
+  assert.equal(legacy.length,newRows.length);
+  assert.deepEqual(newRows.find(row=>row.id===raised.id).position,[12.4,3.92,9.87]);
+  assert.equal(newRows.find(row=>row.id===queue.id).behaviors,queue.behaviors);
+  assert.deepEqual(raised.position,[0,0,0]);
+  assert.equal(roomArchitecture(result,'public-vr-robot-dispatch',()=>catalog),result);
 });

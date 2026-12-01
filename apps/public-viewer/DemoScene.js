@@ -63,7 +63,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     inputBlocked: () => !!ctx.publicDialogOpen,
     input: {desktopPointerLock: true, canWalk: () => !ctx.drivingVehicle && !ctx.publicDialogOpen, canInteract: () => !!ctx.demo && !ctx.demo.paused && !ctx.publicDialogOpen,
       consumeSelect:(source,event)=>{const terminal=ctx.demo?.warehouse;if(!terminal?.opened||ctx.publicDialogOpen||ctx.studioMenuOpen||ctx.xrSceneMenu?.opened)return false;
-        if(source&&ctx.raycontrol.controllers.find(data=>data.controller===source)?.currentIntersection?.state?.xrMenu)return false;
+        if(source)return terminal.consumeXRSelect(source);
         terminal.scan(source,event);return true;},
       onReset: () => {if (ctx && ctx.demo) ctx.demo.driving.resetInput();}, time: () => ctx.demo ? ctx.demo.simulation.time : 0},
     recoverPresentationErrors: true,
@@ -125,7 +125,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     {id:'overview',label:'Vista',icon:'overview',action:()=>byId('overview').click(),getState:()=>({pressed:overview})},
     {id:'flight',label:'Dron',icon:'move',action:()=>byId('viewer-menu-camera').querySelector('[data-camera-mode='+(ctx.desktopFlight?'walk':'drone')+']').click(),getState:()=>{const state=getSceneCameraMode(ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
     {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
-    {id:'warehouse',label:'Tableta WMS',icon:'tablet',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS y lector · 8'})},
+    {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS y lector · 8'})},
     {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()},
     {id:'guide',label:'Ayuda',icon:'guide',action:()=>openMenu('guide')},
     {id:'camera',label:'Cámara',icon:'camera',action:()=>openMenu('camera')}

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import warehouse from '../PracticeWarehouseData.cjs';
+import XRMenuLauncher from '../../../../../packages/navigation-ui/XRMenuLauncher.js';
 
 const PAGE_ROWS = 7;
+const SCAN_HINT = 'Apunta al código de una carga a menos de 3,5 m.';
 const attached = node => {
   for (; node; node = node.parent) if (node.visible === false) return false;
   return true;
@@ -83,7 +85,9 @@ export default class PracticeWarehouseTerminal {
     this.controller=controller;this.ctx=controller.editor.ctx;this.runtime=controller.runtime;
     this.manifest=controller.manifest;this.dom=dom;this.labels=new Map();this.logs=[];this.pending=new Map();
     this.page=0;this.nextAt=0;this.opened=false;this.ray=new THREE.Raycaster();this.ray.far=3.5;
-    this.message='Apunta al código de una carga a menos de 3,5 m.';
+    this.message=SCAN_HINT;
+    this.onDesktopKey=event=>this.handleDesktopKey(event);
+    dom.defaultView?.addEventListener('keydown',this.onDesktopKey,{capture:true});
   }
   identity(product){return warehouse.identity(product,this.manifest);}
   describe(product,box){return box?warehouse.describeBox(this.runtime,this.manifest,product,box):warehouse.describe(this.runtime,this.manifest,product);}
@@ -120,6 +124,61 @@ export default class PracticeWarehouseTerminal {
     }
   }
   removeLabel(product){const label=this.labels.get(product);if(label){disposeTree(label.root);this.labels.delete(product);}}
+  xrAvailable() {
+    const ctx=this.ctx, session=ctx.renderer?.xr?.getSession?.();
+    return !!(ctx.vrMode && session && (!session.visibilityState||session.visibilityState==='visible') &&
+      !ctx.studioMenuOpen&&!ctx.publicDialogOpen&&!ctx.voicePanelOpen&&!ctx.assistantPanelOpen&&
+      !ctx.externalDevicePanelOpen&&!ctx.xrEntryPending&&!ctx.xrExitPending&&!ctx.roomTransition&&this.controller.current());
+  }
+  updateXRAccess() {
+    const ctx=this.ctx, session=ctx.vrMode&&ctx.renderer?.xr?.getSession?.();
+    if(this.xrSession!==session && this.xrLauncher)this.releaseXRAccess();
+    if(!session||!ctx.raycontrol?.addState)return;
+    this.xrSession=session;
+    if(!this.xrLauncher){
+      this.xrLauncher=new XRMenuLauncher(ctx,{
+        open:()=>this.toggle(), enabled:()=>this.xrAvailable(),
+        label:()=>this.opened?'Guardar WMS':'Tableta WMS',
+        bodyOffset:{x:.29,y:-.22,z:.46}
+      });
+    }
+    this.xrLauncher.update();
+    if(this.opened)ctx.warehouseXR=this;
+    else if(ctx.warehouseXR===this)delete ctx.warehouseXR;
+    if(!this.opened||!this.screen)return;
+    const ray=ctx.raycontrol,name=this.xrLauncher.name+'-screen';
+    if(!this.screenState){
+      this.screenState={xrMenu:true,handTouchable:true,vrOnly:true,controller:'both',raycaster:true,
+        captureSelect:true,consumeSelect:true,colliderMesh:this.screen,
+        isSelectable:(hit,c)=>!!(this.opened&&this.xrAvailable()&&this.tablet.visible&&hit?.uv&&hit.distance<2&&(c?.controller||c)!==this.tabletHand),
+        onSelectStart:hit=>this.pressScreen(hit.uv)};
+    }
+    if(!ray.states[name])ray.addState(name,this.screenState,true);else ray.activateState(name);
+  }
+  pressScreen(uv) {
+    if(!this.opened||!uv||uv.y>.16)return;
+    if(uv.x>=1/3&&uv.x<=2/3)this.toggle();else if(this.pages?.length)this.step(uv.x<1/3?-1:1);
+  }
+  consumeXRSelect(source) {
+    if(!this.opened||!this.xrAvailable())return false;
+    const data=this.ctx.raycontrol.controllers.find(input=>input.controller===source);
+    if(data?.currentIntersection?.state.xrMenu)return false;
+    // A poke was already handled by RayControl. Ignore a coincident pinch
+    // and stale target rays after hand tracking or a grip disappears.
+    if(data && data.enabled!==false && source===this.scannerHand && source.visible &&
+      !source.userData.xrTouchActive && !source.userData.xrRaySuppressed &&
+      (!data.inputSource?.hand || source.userData.xrHandContact?.valid))this.scan(source);
+    return true;
+  }
+  releaseXRAccess() {
+    if(this.ctx.warehouseXR===this)delete this.ctx.warehouseXR;
+    if(this.xrLauncher){
+      const ray=this.ctx.raycontrol,name=this.xrLauncher.name+'-screen';
+      if(this.screenState&&ray.states[name]===this.screenState){ray.deactivateState(name);delete ray.states[name];}
+      this.xrLauncher.dispose();
+    }
+    this.xrLauncher=null;this.screenState=null;this.xrSession=null;this.scannerHand=null;this.tabletHand=null;
+  }
   setupTools() {
     if(this.gun)return;
     const gun=this.gun=helper(new THREE.Group());gun.name='Lector óptico WMS';
@@ -148,11 +207,13 @@ export default class PracticeWarehouseTerminal {
     this.setupTools();
     const sources=this.ctx.raycontrol&&this.ctx.raycontrol.controllers||[];
     const primary=this.ctx.handedness||'right';
-    const hand=side=>sources.find(row=>!row.desktop&&row.controller.visible&&row.inputSource&&row.inputSource.handedness===side)?.controller;
+    const hand=side=>sources.find(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&row.inputSource?.handedness===side&&
+      (!row.inputSource.hand||row.controller.userData.xrHandContact?.valid))?.controller;
     const secondary=primary==='right'?'left':'right';
     const right=this.ctx.vrMode&&(hand(primary)||hand(secondary)),other=this.ctx.vrMode&&hand(secondary);
     const left=other!==right&&other;
     this.scannerHand=right||null;
+    this.tabletHand=left||null;
     const mount=(object,parent,position,rotation)=>{
       if(object.parent!==parent){parent.add(object);object.position.fromArray(position);object.rotation.set(...rotation);}
       object.visible=true;
@@ -160,26 +221,100 @@ export default class PracticeWarehouseTerminal {
     mount(this.gun,right||camera,right?[0,0,-.012]:[.19,-.14,-.32],right?[0,0,0]:[0,0,-.12]);
     if(this.ctx.vrMode)mount(this.tablet,left&&left.userData.gripObject&&left.userData.gripObject.visible?left.userData.gripObject:left||camera,left?[0,.08,-.075]:[-.15,-.15,-.45],left?[-.5,0,0]:[-.15,.16,0]);
     else this.tablet.visible=false;
+    if(this.ctx.vrMode&&this.ctx.renderer?.xr?.getSession){
+      const available=this.xrAvailable();
+      this.gun.visible=!!right&&available;
+      this.tablet.visible=available&&!!(right||sources.some(s=>s.inputSource?.hand&&s.controller.userData.xrHandContact?.pokeValid));
+      if(left&&this.tablet.visible){
+        const eyeCamera=this.ctx.renderer.xr.getCamera?.(camera)||camera;
+        this.xrEye=this.xrEye||new THREE.Vector3();
+        this.tablet.lookAt(this.xrEye.setFromMatrixPosition(eyeCamera.matrixWorld));
+      }
+    }
   }
   toggle() {
     if(!this.controller.current())return false;
     this.opened=!this.opened;this.lastSignature='';
-    if(this.opened){this.mountTools();this.reconcile();this.ensurePanel();this.load();this.refresh();}
-    else{if(this.gun)this.gun.visible=false;if(this.tablet)this.tablet.visible=false;if(this.panel)this.panel.hidden=true;}
+    if(this.opened){
+      this.mountTools();this.reconcile();this.syncDesktopPresentation();this.load();this.refresh();
+    }else{
+      if(this.gun)this.gun.visible=false;
+      if(this.tablet)this.tablet.visible=false;
+      this.hideDesktopPanel(true);
+    }
     const btn=this.controller.panel?.dockButtons?.warehouse;if(btn)btn.setAttribute('aria-pressed',String(this.opened));
     return this.opened;
   }
+  desktopBlocked(){
+    const ctx=this.ctx;
+    return ctx.vrMode||ctx.editor?.active||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.studio?.drawer?.hidden===false||
+      ctx.assistantPanelOpen||ctx.externalDevicePanelOpen||ctx.voicePanelOpen;
+  }
+  handleDesktopKey(event){
+    if(event.defaultPrevented||event.repeat||event.altKey||event.ctrlKey||event.metaKey||this.desktopBlocked()||!this.controller.current())return;
+    const target=event.target,inside=!!target?.nodeType&&this.panel?.contains(target);
+    if(!inside&&(target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName)))return;
+    if(event.code==='Digit8'||event.key==='8'&&event.code==='Numpad8'){
+      if(!this.opened&&this.ctx.practiceReadingPanelOpen)this.controller.panel?.closePanels?.('warehouse');
+      this.toggle();
+    }else if(this.opened&&event.code==='Escape')this.toggle();
+    else if(this.opened&&(event.code==='PageUp'||event.code==='PageDown'))this.step(event.code==='PageUp'?-1:1);
+    else return;
+    event.preventDefault();event.stopImmediatePropagation();
+  }
+  syncDesktopPresentation(){
+    if(this.ctx.vrMode){if(this.desktopActive)this.hideDesktopPanel(false);return;}
+    if(this.desktopActive)return;
+    this.ensurePanel();
+    if(!this.panel)return;
+    this.desktopActive=true;
+    this.previousFocus=this.dom.activeElement;
+    this.openedVehicle=this.ctx.drivingVehicle;
+    const look=this.ctx.desktopLook;
+    this.restoreLook=!!(look?.isLocked||this.dom.pointerLockElement);
+    if(this.restoreLook){if(look?.unlock)look.unlock();else this.dom.exitPointerLock?.();}
+    const hooks=this.controller.editor.hooks||this.ctx.editor?.hooks;
+    hooks?.clearKeyboard?.();
+    this.ctx.input?.reset?.();
+    this.ctx.vehicleDriving?.resetInput?.();
+    this.ctx.mobileNavigation?.reset?.('warehouse');
+    this.panel.hidden=false;this.lastSignature='';
+    this.panel.focus({preventScroll:true});
+  }
+  hideDesktopPanel(resumeLook){
+    if(this.panel)this.panel.hidden=true;
+    if(!this.desktopActive)return;
+    this.desktopActive=false;
+    const focus=this.previousFocus,restore=this.restoreLook&&resumeLook&&!this.desktopBlocked()&&this.openedVehicle===this.ctx.drivingVehicle;
+    this.restoreLook=false;this.previousFocus=null;this.openedVehicle=null;
+    if(resumeLook&&focus?.isConnected)focus.focus?.({preventScroll:true});
+    if(restore)this.ctx.desktopLook?.lock?.();
+  }
   ensurePanel() {
     if(this.panel||!this.dom.body)return;
-    const panel=this.panel=this.dom.createElement('section');panel.className='st-warehouse-tablet';panel.setAttribute('aria-label','Tableta WMS');
+    const panel=this.panel=this.dom.createElement('section');panel.className='st-warehouse-tablet';panel.hidden=true;
+    panel.tabIndex=-1;panel.setAttribute('aria-label','Tableta WMS');
     const add=(tag,text,parent=panel)=>{const node=this.dom.createElement(tag);node.textContent=text;parent.appendChild(node);return node;};
-    const head=add('div','');head.className='st-wms-toolbar';add('strong','Tableta WMS',head);
+    const screen=add('div','');screen.className='st-wms-screen';
+    const head=add('header','',screen);head.className='st-wms-toolbar st-wms-head';
+    add('strong','Tableta WMS',head);
     const button=(name,action,parent)=>{const b=add('button',name,parent);b.type='button';b.addEventListener('click',action);return b;};
-    button('Guardar equipo',()=>this.toggle(),head);
-    this.section=add('select','');this.section.setAttribute('aria-label','Sección de la tableta');
+    const close=button('Guardar equipo',()=>this.toggle(),head);
+    close.setAttribute('data-wms-close','');close.setAttribute('aria-keyshortcuts','Escape 8');close.title='Guardar equipo (8 o Esc)';
+    const navigation=add('div','',screen);navigation.className='st-wms-navigation';
+    const label=add('label','Consultar',navigation);
+    this.section=add('select','',label);this.section.setAttribute('aria-label','Sección de la tableta');
     this.section.addEventListener('change',()=>{this.page=Number(this.section.value);this.refresh();});
-    this.heading=add('h3','');this.list=add('ul','');this.status=add('p','');this.status.setAttribute('role','status');
-    const footer=add('div','');footer.className='st-wms-toolbar';button('Anterior',()=>this.step(-1),footer);button('Leer al centro',()=>this.scan(),footer);button('Siguiente',()=>this.step(1),footer);
+    this.pageNumber=add('span','',navigation);this.pageNumber.className='st-wms-pagination';
+    this.list=add('ul','',screen);this.list.tabIndex=0;this.list.setAttribute('aria-label','Datos de almacén');
+    this.status=add('p','',screen);this.status.className='st-wms-status';this.status.setAttribute('role','status');
+    const footer=add('div','',screen);footer.className='st-wms-toolbar st-wms-actions';
+    const previous=button('Anterior',()=>this.step(-1),footer);previous.title='Página anterior (Re Pág)';
+    const scan=button('Leer al centro',()=>this.scan(),footer);
+    scan.setAttribute('data-wms-scan','');scan.title='Escanear la etiqueta en el centro de la escena';
+    const next=button('Siguiente',()=>this.step(1),footer);next.title='Página siguiente (Av Pág)';
+    for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','wheel','keydown','keyup'])
+      panel.addEventListener(type,event=>event.stopPropagation());
     this.dom.body.appendChild(panel);
   }
   async load(){
@@ -191,7 +326,7 @@ export default class PracticeWarehouseTerminal {
     }catch{if(this.controller.current())this.message='No se pudo consultar el historial guardado.';}
     finally{this.loading=false;}
   }
-  step(by){this.page=(this.page+by+this.pages.length)%this.pages.length;this.refresh();}
+  step(by){if(!this.pages?.length)return;this.page=(this.page+by+this.pages.length)%this.pages.length;this.refresh();}
   refresh() {
     if(!this.opened)return;
     const rows=Array.from(this.runtime.products.values())
@@ -204,8 +339,8 @@ export default class PracticeWarehouseTerminal {
     const title=page.name+(page.parts>1?' · '+page.part+'/'+page.parts:'');
     const sections=this.pages.map((p,i)=>p.part===1?[i,p.name]:null).filter(Boolean);
     const signature=JSON.stringify([page,sections,this.message,this.ctx.vrMode]);if(signature===this.lastSignature)return;this.lastSignature=signature;
-    if(this.panel){
-      this.panel.hidden=!!this.ctx.vrMode;this.heading.textContent=title;this.list.textContent='';
+    if(this.panel&&!this.ctx.vrMode){
+      this.pageNumber.textContent='Página '+(this.page+1)+' de '+this.pages.length;
       const sectionKey=JSON.stringify(sections);
       if(sectionKey!==this.sectionKey){
         this.section.textContent='';
@@ -213,8 +348,14 @@ export default class PracticeWarehouseTerminal {
         this.sectionKey=sectionKey;
       }
       this.section.value=String(this.page-page.part+1);
-      for(const line of page.lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
-      this.status.textContent=this.message;
+      const contentKey=JSON.stringify([this.page,page.lines]);
+      if(contentKey!==this.contentKey){
+        this.list.textContent='';this.list.setAttribute('aria-label',title);
+        for(const line of page.lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
+        this.list.scrollTop=0;this.contentKey=contentKey;
+      }
+      this.status.textContent=this.message===SCAN_HINT?
+        'Pulsa una etiqueta en la escena o usa «Leer al centro» a menos de 3,5 m.':this.message;
     }
     if(!this.screenSurface||!this.ctx.vrMode)return;
     const {ctx,texture}=this.screenSurface;
@@ -238,11 +379,11 @@ export default class PracticeWarehouseTerminal {
   }
   scan(source,evt) {
     if(!this.opened||!this.controller.current())return false;
-    if(source&&this.scannerHand&&source!==this.scannerHand)return false;
+    if(source&&this.ctx.vrMode&&source!==this.scannerHand)return false;
     this.setRay(source,evt);
     if(source&&this.screen&&this.tablet.visible){
       this.screen.updateWorldMatrix(true,false);const touch=this.ray.intersectObject(this.screen)[0];
-      if(touch){if(touch.uv.y<.16){if(touch.uv.x<1/3)this.step(-1);else if(touch.uv.x>2/3)this.step(1);else this.toggle();}return true;}
+      if(touch){this.pressScreen(touch.uv);return true;}
     }
     const root=this.controller.editor.document.getRoot(this.manifest.roomId),meshes=[];
     const labelOwners=new Map();
@@ -277,10 +418,17 @@ export default class PracticeWarehouseTerminal {
     finally{this.writing=false;this.retryAt=Date.now()+5000;}
   }
   update() {
-    if(this.opened)this.mountTools();
+    this.updateXRAccess();
+    if(this.opened){this.mountTools();this.syncDesktopPresentation();}
     const now=Date.now();if(now<this.nextAt)return;this.nextAt=now+500;
     this.reconcile();if(this.opened)this.refresh();
     if(this.pending.size&&now>=(this.retryAt||0))this.flush();
   }
-  dispose(){for(const {root} of this.labels.values())disposeTree(root);this.labels.clear();disposeTree(this.tablet);disposeTree(this.gun);if(this.panel)this.panel.remove();}
+  dispose(){
+    this.releaseXRAccess();
+    this.dom.defaultView?.removeEventListener('keydown',this.onDesktopKey,{capture:true});
+    this.hideDesktopPanel(false);
+    for(const {root} of this.labels.values())disposeTree(root);
+    this.labels.clear();disposeTree(this.tablet);disposeTree(this.gun);if(this.panel)this.panel.remove();
+  }
 }
