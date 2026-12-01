@@ -84,7 +84,12 @@ test('the same eight cartons traverse every belt and the real robot makes two 33
    f.tick(1/30);belts.forEach((belt,index)=>belt.packages.forEach(item=>seen[index].add(item.product.object)));assert.equal(robot.fault,'');
   }
   const s=operations.snapshot();assert.equal(s.generated,8);assert.equal(s.arrived,8);assert.equal(s.palletized,8);assert.equal(s.pallets,2);assert.equal(s.waiting,0);
-  const pallets=[...f.runtime.products.values()].filter(product=>product.sourceEntry?.load?.physicalAssembly);
+  const assemblies=[...f.runtime.products.values()].filter(product=>product.sourceEntry?.load?.physicalAssembly);
+  const manualPallet=record(f.built.packingPallet).components.palletQueue.pallets[0].assemblyProduct;
+  assert(manualPallet && assemblies.includes(manualPallet));
+  assert.equal(manualPallet.sourceEntry.units,0,'The idle manual station keeps its own empty floor pallet.');
+  const pallets=assemblies.filter(product=>product.sourceEntry.originId===record(f.built.palletizer).id);
+  assert.equal(assemblies.length,pallets.length+1);
   assert.equal(pallets.length,2);const originals=new Set(pallets.flatMap(product=>product.sourceEntry.members.map(entry=>entry.product.object)));assert.equal(originals.size,8);
   for(const crossed of seen)assert.deepEqual(crossed,originals,'The physical pallet members crossed every transport segment.');
   for(const product of pallets){assert.equal(f.runtime.productMetadata(product).mass,33);assert.equal(product.sourceEntry.members.length,4);assert(product.sourceEntry.members.every(entry=>entry.product.object.parent===product.object));}
