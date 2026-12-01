@@ -5,13 +5,12 @@ Funciona con el visor 3D de escritorio y con mandos o pinza de manos en RV.
 
 ## Estación lista dentro del escenario
 
-En la fábrica de despacho se prepara automáticamente una estación junto a la
-pared lateral: pizarra, bandeja de marcadores y borrador, más un monitor con pie.
-No hace falta crear los elementos desde los menús. En una sala, la prepara su
-creador y se replica para todos; reconectar no duplica los elementos. Si se borra
-un elemento, se respeta esa decisión. **Preparar espacio de trabajo** permite
-reponer los elementos que falten. **Ir al espacio de trabajo** acerca la cámara
-de escritorio; en RV se conserva el teletransporte del usuario.
+En la fábrica de despacho, la pizarra, los marcadores y el monitor se preparan
+en la pared lateral al abrir la demostración pública o el modo individual. Cada
+navegador guarda su propio taller. En una sala, el creador prepara la estación y
+el servidor la sincroniza para los participantes. **Preparar espacio de trabajo**
+permite reponer los elementos que falten. **Ir al espacio de trabajo** acerca la
+cámara de escritorio. En RV se conserva el teletransporte del usuario.
 
 Pulsa **Pizarra** o **Marcador 3D** en la bandeja, elige uno de los seis colores y
 mantén pulsado sobre la superficie o en el aire. **Borrador**, **Deshacer**,
@@ -28,9 +27,10 @@ la nueva dirección con **Ver dirección compartida**. Las páginas quedan aisla
 en un iframe sin permisos de cámara o micrófono. Los sitios que prohíben
 integración mediante sus cabeceras deben abrirse en otra pestaña.
 
-**Video guía** reproduce el tutorial incluido sobre una textura de video real,
-también visible en RV. **Compartir PC** utiliza la presentación de la sala; el
-monitor en inicio reutiliza esa textura, sin capturar otra vez ni abrir otro
+**Video guía** reproduce el tutorial incluido al entrar con una cuenta. En la
+demostración pública, **Guía** abre las instrucciones del escenario.
+**Compartir PC** utiliza la presentación de la sala. El monitor en inicio
+reutiliza esa textura, sin capturar otra vez ni abrir otro
 decodificador. Para mostrar una página web o YouTube a todos, incluido un visor,
 abre y comparte esa pestaña desde un PC. HTML externo interactivo no se convierte
 en textura WebXR. El documento se proyecta sobre las cuatro esquinas del monitor;

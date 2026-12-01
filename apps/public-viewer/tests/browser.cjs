@@ -96,7 +96,19 @@ async function run() {
       });
       assert.equal(initial.hash, expected); assert(!initial.editor && !initial.studio); assert(initial.canvas.width > 300 && initial.canvas.height > 300); report.initial = initial;
       assert(!new URL(await b.evaluate('location.href')).pathname.includes('login'), 'The demo launches anonymously without redirecting to login.');
-      await b.until(() => b.evaluate('smartTwinViewer.context.demo.interactions.contextual.length===6'), 'The six contextual station guides did not initialize.');
+      await b.until(() => b.evaluate('smartTwinViewer.context.workshop?.stationPrepared'), 'The factory workshop did not initialize in the anonymous scene.');
+      report.workshop = await b.call(() => {
+        const ctx=smartTwinViewer.context, workshop=ctx.workshop;
+        return {slots:workshop.items.map(item=>item.stationSlot).sort(),wall:workshop.view.group.parent===ctx.scene,room:!!workshop.roomId};
+      });
+      assert.deepEqual(report.workshop,{slots:['board','browser'],wall:true,room:false});
+      report.contextual = await b.call(() => {
+        const {context, document: scene} = smartTwinViewer;
+        const authored = scene.getObjects(scene.roomId).filter(object => scene.getBehaviors(object).some(config => config.type === 'info' && config.enabled && config.presentation === 'contextual'));
+        return {authored: authored.map(object => object.userData.editorId).sort(), active: context.demo.interactions.contextual.map(guide => guide.object.userData.editorId).sort()};
+      });
+      assert(report.contextual.authored.length > 0);
+      assert.deepEqual(report.contextual.active, report.contextual.authored, 'Every authored contextual guide should initialize.');
       report.installation = await b.call(() => {
         const api=smartTwinViewer, demo=api.context.demo, records=Array.from(demo.simulation.records.values()), rack=records.find(value=>value.components.palletQueue?.rack);
         return {robots:records.filter(value=>value.components.robot).map(value=>({id:value.id,enabled:value.components.robot.config.enabled,powered:value.components.robot.config.powered})),
@@ -144,6 +156,11 @@ async function run() {
       await b.call(() => document.getElementById('pause').click());
       const liveBefore = await b.evaluate('smartTwinViewer.getStats().simulation.time');
       await b.until(() => b.evaluate('smartTwinViewer.getStats().simulation.time>' + (liveBefore + .1)), 'The real animation loop must resume the simulation after pause.');
+      await clickVisible(b,'#viewer-menu-toggle');await clickVisible(b,'#operations');
+      await clickVisible(b,'[data-receiving="prepare"]');await clickVisible(b,'[data-receiving="authorize"]');
+      report.receiving = await b.call(() => smartTwinViewer.context.demo.operations.snapshot().orders);
+      assert.equal(report.receiving.length,1);assert.equal(report.receiving[0].quantity,4);assert(report.receiving[0].authorized);
+      await clickVisible(b,'.demo-operations-header button');
       report.flowClockFixture = await b.call(async () => {
         // SwiftShader may render only a few frames per wall-clock second.
         // After proving real RAF progress, advance the SAME native runtime in
@@ -170,7 +187,8 @@ async function run() {
           products: products.map(product => ({metadata: s.productMetadata(product), id: product.id, pockets: !!s.vehicleRuntime.productPockets(product)}))};
       });
       assert(report.flow.robots.every(robot=>robot.completed>=1&&!robot.fault));
-      assert(report.flow.sources.every(source=>source.limit>0&&source.generated<=source.limit)); assert(report.flow.products.length<=20);
+      assert(report.flow.sources.every(source=>source.limit>0&&source.generated<=source.limit));
+      assert(report.flow.products.length<=initial.stats.simulation.products+report.receiving[0].quantity);
       assert(report.flow.products.some(value => value.metadata.units === 4 && value.metadata.mass === 33 && value.pockets));
       await b.screenshot('public-viewer-single-robot-connected-belts');
       // A reviewable capture of the exact live installation, independent from

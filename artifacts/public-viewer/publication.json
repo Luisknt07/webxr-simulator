@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "3e0ec7071fef8d945614a3abab272129fa86ed03",
-  "bundleSha256": "2d5d2cfdaaf53928babb19b3bd3bd16d195e3349da06b01a9cfceeb61f0efabc",
+  "revision": "f4c2d8b4c5578a214102fc3d0a2e0ed647533f2e",
+  "bundleSha256": "3688a9978839b1b81a6860d2581e9eb9a1b873cabdc94098c53a922188d8458e",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,11 +18,11 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "12ad054a104216eb4d651debb02995474437eb60667daec56807c0a2485d8339"
+      "sha256": "7fae582b9101b33d49e6c24eb780c41e9a3dfc71a7ea8efa06eb25c82f80705e"
     },
     {
       "path": "index.html",
-      "sha256": "d3c5208833b0eda4f79c66bef04dce8ce4a48e5ae0c91229d658ef6b2cdca875"
+      "sha256": "06226f94c6ffa596fde3ec5402ecca9cc44a1f8b058b7cd1e2b9a245a09b938f"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -197,6 +197,10 @@
       "sha256": "47741919a0c2cacd03ae75e47e15705e8184e21e50f2442a6b47882c81a0be55"
     },
     {
+      "path": "packages/navigation-ui/workshop-browser.css",
+      "sha256": "9f1905837e96e3e4f5381d26f21433d71b91498e0fb91dba883c19a380732ef8"
+    },
+    {
       "path": "packages/scene-capture/scene-capture.css",
       "sha256": "adf62e08ac18a01b647d904e546eff0c71c60764a8174b56aba6bc93625e5811"
     },
@@ -250,7 +254,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "2d5d2cfdaaf53928babb19b3bd3bd16d195e3349da06b01a9cfceeb61f0efabc"
+      "sha256": "3688a9978839b1b81a6860d2581e9eb9a1b873cabdc94098c53a922188d8458e"
     },
     {
       "path": "welcome.css",

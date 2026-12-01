@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three');
-const source=fs.readFileSync(new URL('../../apps/workspace/studio/WorkshopBrowserSurface.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
+const source=fs.readFileSync(new URL('../../packages/tools/collaboration/src/WorkshopBrowserSurface.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const Surface=new Function('THREE','schema',source+'\nreturn WorkshopBrowserSurface;')(THREE,require('../../packages/tools/collaboration/shared/workshop.cjs'));
 test('a projected monitor maps screen and interior points at 90 degree world rotation, oblique views and mobile sizes',()=>{
  const surface=new Surface({},{});surface.root={style:{}};const panel=new THREE.Object3D();panel.position.set(-8.5,1.6,.7);panel.rotation.y=Math.PI/2;panel.updateMatrixWorld(true);

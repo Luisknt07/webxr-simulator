@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "3e0ec7071fef8d945614a3abab272129fa86ed03",
-  "bundleSha256": "44bc043a2e7e2c078b1d6b4f137856927b7e29bb4ad2a0a7c721e57e35b617cc",
+  "revision": "f4c2d8b4c5578a214102fc3d0a2e0ed647533f2e",
+  "bundleSha256": "89a4a8f4d6acce132156c04476e5f97d99e7ba5937cc7c9068ba944999874892",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -88,7 +88,7 @@
     },
     {
       "path": "apps/workspace/studio/studio.css",
-      "sha256": "c81761da631eaab42e3a46f020494c2175f4cc19c7bc24c0cda6464b29d05122"
+      "sha256": "d3a6ad4e0c35418a2f88e53c15dec1d1677ea266a208ac98937b34c55174b8ea"
     },
     {
       "path": "avatar-photo-fit.js",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "44bc043a2e7e2c078b1d6b4f137856927b7e29bb4ad2a0a7c721e57e35b617cc"
+      "sha256": "89a4a8f4d6acce132156c04476e5f97d99e7ba5937cc7c9068ba944999874892"
     },
     {
       "path": "cad-worker.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "3a6b4dfd77daf4ea6069bb3735179e79c2c5dc5fec89053155abdbe3b8724d11"
+      "sha256": "e27f8c6f1e45654b816d5cd63736169fa42bcfb909c09018dfbe4e370e07217e"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -3387,6 +3387,10 @@
       "sha256": "47741919a0c2cacd03ae75e47e15705e8184e21e50f2442a6b47882c81a0be55"
     },
     {
+      "path": "packages/navigation-ui/workshop-browser.css",
+      "sha256": "9f1905837e96e3e4f5381d26f21433d71b91498e0fb91dba883c19a380732ef8"
+    },
+    {
       "path": "packages/render-three/src/StartupStatus.js",
       "sha256": "a3c4f233977377c9261754b3f2f083dcebe7a34b1cec4f55079cc679c72b77bb"
     },
@@ -4081,8 +4085,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "c0eeb7b42aedddd8b421",
-    "statsSha256": "6f9224fae006a045a95f2fa2046bfefbd6c13904cf01726df826036f7daf7789",
+    "hash": "5979e159b7dd9a42b4a5",
+    "statsSha256": "97062685bded81c96f3fd330d2cabdcdef3a426037411efc077189e9247f440c",
     "assets": [
       {
         "path": "121.js",
@@ -4122,7 +4126,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7576003
+        "size": 7576514
       },
       {
         "path": "configurable-practice-recipes.js",

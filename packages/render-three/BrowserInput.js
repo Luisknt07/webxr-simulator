@@ -26,7 +26,7 @@ export default class BrowserInput {
     ctx.desktopControllerData = this.ray.addController(this.desktop, {handedness: 'right'}, aim);
     this.document = canvas.ownerDocument || document;
     const input = this;
-    ctx.desktopLook = {get isLocked() {return input.document.pointerLockElement === canvas;}, lock: () => this.lockLook(), unlock: () => this.unlockLook(), reset: () => {this.clearDrag(); this.lockPress = null;}};
+    ctx.desktopLook = {get isLocked() {return input.document.pointerLockElement === canvas;}, lock: () => this.lockLook(), unlock: () => this.unlockLook(), reset: () => this.clearPointerPress()};
     this.locomotion = new XRLocomotion(ctx); ctx.xrLocomotion = this.locomotion;
     for (let index = 0; index < 2; index++) {
       const controller = ctx.renderer.xr.getController(index), grip = createXRGrip(ctx.renderer, controller, index);
@@ -47,15 +47,19 @@ export default class BrowserInput {
     this.listen(document, 'visibilitychange', () => {if (document.hidden) this.reset();});
     this.listen(canvas, 'contextmenu', event => event.preventDefault());
     this.listen(canvas, 'pointerdown', event => {
-      if (!this.lookAllowed() || event.button !== 0) return;
+      if (!this.lookAllowed() || event.button !== 0 || this.lockPress || this.drag) return;
       if (this.options.desktopPointerLock && !this.pointerLockUnavailable && (!event.pointerType || event.pointerType === 'mouse')) {
         // The first press only captures the mouse. A later press uses the
         // centre ray, never the browser cursor's former screen coordinates.
-        this.lockPress = {id: event.pointerId, select: ctx.desktopLook.isLocked};
-        if (!ctx.desktopLook.isLocked) this.lockLook();
+        const locked = ctx.desktopLook.isLocked, hold = locked && ctx.workshopToolActive;
+        this.lockPress = {id: event.pointerId, select: locked, hold};
+        if (hold) this.beginSelect();
+        if (!locked) this.lockLook();
         return;
       }
-      this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0}; canvas.setPointerCapture(event.pointerId);
+      const hold = !!ctx.workshopToolActive;
+      this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, hold}; canvas.setPointerCapture(event.pointerId);
+      if (hold) this.beginSelect();
     });
     this.listen(canvas, 'pointermove', event => {
       if (ctx.desktopLook.isLocked) return;
@@ -67,26 +71,34 @@ export default class BrowserInput {
     });
     this.listen(this.document, 'pointermove', event => {if (ctx.desktopLook.isLocked && this.lookAllowed()) this.look(event.movementX, event.movementY);});
     this.listen(canvas, 'pointerup', event => {
-      const press = this.lockPress; this.lockPress = null;
-      if (press) {if (press.id === event.pointerId && press.select && ctx.desktopLook.isLocked) this.select(); return;}
-      const drag = this.drag; this.drag = null; if (drag && drag.id === event.pointerId && drag.distance < 8) this.select();
+      const press = this.lockPress || this.drag;
+      if (!press || press.id !== event.pointerId || event.button !== 0) return;
+      this.lockPress = null; this.drag = null;
+      if (press.hold) this.ray.onSelectEnd({target: this.desktop});
+      else if (press.select && ctx.desktopLook.isLocked || press.distance < 8) this.select();
     });
-    this.listen(canvas, 'pointercancel', () => {this.clearDrag(); this.lockPress = null;});
-    this.listen(canvas, 'lostpointercapture', () => {this.drag = null;});
+    this.listen(canvas, 'pointercancel', () => this.clearPointerPress());
+    this.listen(canvas, 'lostpointercapture', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
     this.listen(window, 'pointerup', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
     this.listen(window, 'pointerup', event => this.releaseFlightPointer(event.pointerId));
     this.listen(window, 'pointercancel', event => this.releaseFlightPointer(event.pointerId));
-    this.listen(this.document, 'pointerlockchange', () => {this.clearDrag(); if (!ctx.desktopLook.isLocked) this.lockPress = null;});
+    this.listen(this.document, 'pointerlockchange', () => {if (!ctx.desktopLook.isLocked) this.clearPointerPress();});
     this.listen(this.document, 'pointerlockerror', () => this.disablePointerLock());
     this.buildTouch();
   }
   listen(target, name, handler, options) {target.addEventListener(name, handler, options); this.listeners.push(() => target.removeEventListener(name, handler, options));}
   clearDrag() {
     const drag = this.drag; this.drag = null;
+    if (drag && drag.hold) this.ray.cancelSelect(this.ctx.desktopControllerData);
     if (drag && this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(drag.id)) this.canvas.releasePointerCapture(drag.id);
   }
+  clearPointerPress() {
+    this.clearDrag();
+    const press = this.lockPress; this.lockPress = null;
+    if (press && press.hold) this.ray.cancelSelect(this.ctx.desktopControllerData);
+  }
   lookAllowed() {return !this.disposed && !this.ctx.vrMode && !this.ctx.vehicleCabPointerActive && !this.ctx.publicDialogOpen && !this.ctx.studioMenuOpen && !(this.ctx.voicePanelOpen || this.ctx.assistantPanelOpen || this.ctx.externalDevicePanelOpen);}
-  disablePointerLock() {this.pointerLockUnavailable = true; this.clearDrag(); this.lockPress = null;}
+  disablePointerLock() {this.pointerLockUnavailable = true; this.clearPointerPress();}
   lockLook() {
     if (!this.lookAllowed() || this.pointerLockUnavailable || this.canvas.isConnected === false) return;
     if (typeof this.canvas.requestPointerLock !== 'function') {this.disablePointerLock(); return;}
@@ -95,7 +107,7 @@ export default class BrowserInput {
     catch (_) {this.disablePointerLock();}
   }
   unlockLook() {
-    this.clearDrag(); this.lockPress = null;
+    this.clearPointerPress();
     if (this.document.pointerLockElement === this.canvas && this.document.exitPointerLock) this.document.exitPointerLock();
   }
   look(x, y) {
@@ -103,11 +115,12 @@ export default class BrowserInput {
     this.euler.setFromQuaternion(this.ctx.camera.quaternion, 'YXZ'); this.euler.y -= x * .003; this.euler.x = Math.max(-1.45, Math.min(1.45, this.euler.x - y * .003));
     this.ctx.camera.quaternion.setFromEuler(this.euler);
   }
-  select() {
-    if (this.ctx.vrMode || (this.ctx.voicePanelOpen || this.ctx.assistantPanelOpen || this.ctx.externalDevicePanelOpen) || this.options.canInteract && !this.options.canInteract()) return;
+  beginSelect() {
+    if (this.ctx.vrMode || (this.ctx.voicePanelOpen || this.ctx.assistantPanelOpen || this.ctx.externalDevicePanelOpen) || this.options.canInteract && !this.options.canInteract()) return false;
     this.ctx.scene.updateMatrixWorld(true); this.ray.execute(this.ctx, 0, 0);
-    this.ray.onSelectStart({target: this.desktop}); this.ray.onSelectEnd({target: this.desktop});
+    this.ray.onSelectStart({target: this.desktop}); return true;
   }
+  select() {if (this.beginSelect()) this.ray.onSelectEnd({target: this.desktop});}
   buildTouch() {
     const root = document.createElement('nav'); root.className = 'xr-browser-touch'; root.setAttribute('aria-label', 'Controles táctiles'); this.touch = root;
     for (const kind of ['move', 'look']) {
@@ -152,7 +165,7 @@ export default class BrowserInput {
     if (Number.isFinite(id) && point.button.hasPointerCapture && point.button.hasPointerCapture(id)) {try {point.button.releasePointerCapture(id);} catch (_) {}}
   }
   reset() {
-    this.keys.clear(); this.axes.x = this.axes.y = this.axes.z = 0; this.flightBoost = false; for (const id of Array.from(this.flightPointers.keys())) this.releaseFlightPointer(id); this.pointers.clear(); this.clearDrag(); this.lockPress = null; this.locomotion.reset();
+    this.keys.clear(); this.axes.x = this.axes.y = this.axes.z = 0; this.flightBoost = false; for (const id of Array.from(this.flightPointers.keys())) this.releaseFlightPointer(id); this.pointers.clear(); this.clearPointerPress(); this.locomotion.reset();
     this.ray.controllers.forEach(data => this.ray.cancelSelect(data));
     if (this.options.onReset) this.options.onReset();
   }

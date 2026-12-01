@@ -59,6 +59,22 @@ test('direct video is explicitly pausable and no more than two local video decod
 test('measurement captions face the real XR view rather than the desktop mirror camera',async()=>{
  const f=fixture();await f.w.create('measure',{points:[[0,0,0],[1,0,0]],position:[0,0,0]});const xrCamera=new THREE.PerspectiveCamera();xrCamera.rotation.y=.7;xrCamera.updateMatrixWorld(true);f.studio.ctx.vrMode=true;f.studio.ctx.renderer={xr:{getCamera:()=>xrCamera}};f.w.view.tick();const label=[...f.w.view.billboards][0],world=label.getWorldQuaternion(new THREE.Quaternion());assert(world.angleTo(xrCamera.quaternion)<1e-6);assert(world.angleTo(f.studio.ctx.camera.quaternion)>.5);f.w.dispose();
 });
+test('the factory station starts in a guest scene even when browser storage is unavailable',async()=>{
+ const f=fixture();
+ try{
+  f.studio.client.user=null;
+  f.studio.editor.document={getObjects:()=>[{name:'Embalaje manual · tablero de trabajo'}]};
+  f.w.storage={getItem:()=>null,setItem:()=>{throw Error('Storage unavailable');}};
+  f.w.tick();await f.w.queue;await flush();
+  assert(f.w.stationPrepared);
+  assert.deepEqual(f.w.items.map(item=>item.stationSlot),['board','browser']);
+  const ids=f.w.items.map(item=>item.id);
+  f.w.tick();assert.deepEqual(f.w.items.map(item=>item.id),ids);
+  const pen=f.w.view.controls.find(node=>node.userData.workshopAction==='draw');
+  f.studio.ctx.drivingVehicle='vehicle';f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'select');
+  delete f.studio.ctx.drivingVehicle;f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'draw');
+ }finally{f.w.dispose();}
+});
 test('prepared station has physical tool controls, stores one board and monitor, and keeps writing on the same board',async()=>{
  const f=fixture();try{await f.w.prepareStation({position:[0,1.6,-2.5],quaternion:[0,0,0,1]});await f.w.prepareStation();assert.equal(f.w.items.length,2);const board=f.w.items.find(v=>v.stationSlot==='board'),monitor=f.w.items.find(v=>v.stationSlot==='browser');assert.equal(monitor.type,'home');assert(f.w.stationPrepared);assert(f.w.view.controls.length>=12);
   const pen=f.w.view.controls.find(v=>v.userData.workshopAction==='draw');f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'draw');assert.equal(f.w.selectedId,board.id);f.controller.position.set(-1.7,1.6,0);f.scene.updateMatrixWorld(true);f.w.press(f.controller);assert(f.w.gesture);f.controller.position.x+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&v.boardId===board.id));

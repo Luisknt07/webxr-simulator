@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import schema from '../../../packages/tools/collaboration/shared/workshop.cjs';
+import schema from '../shared/workshop.cjs';
 
 // A real desktop document, aligned with the room's monitor. External HTML is
 // never read or rasterized; immersive viewers use the existing video/share path.
@@ -18,12 +18,18 @@ export default class WorkshopBrowserSurface{
   // Nested CSS camera/object rotations at exactly 90 degrees paint correctly in
   // Chromium but lose pointer hits; one homography keeps inputs and iframes live.
   this.layer=this.element('div');Object.assign(this.layer.style,{position:'fixed',left:'0',top:'0',pointerEvents:'none',zIndex:'800'});this.layer.className='studio-station-browser-layer';Object.assign(root.style,{position:'absolute',left:'0',top:'0',transformOrigin:'0 0'});this.layer.appendChild(root);this.dom.body.appendChild(this.layer);this.load(item);this.tick();
+  if(this.address&&this.layer.style.display!=='none')this.address.focus({preventScroll:true});
  }
  async navigate(url){const source=schema.webSource(url.trim()),id=this.id,generation=this.generation,w=this.studio.workshop;this.message('Cargando…');let item={...w.items.find(v=>v.id===id),...source};if(w.editable){await w.navigate(id,source.url);item=w.items.find(v=>v.id===id);}if(this.id!==id||this.generation!==generation)return;if(item.type==='video'){this.close();return w.openBrowser(item);}this.load(item);}
  load(item){
   if(!item||!this.content)return;this.unload();this.loaded={...item};this.loadedUrl=item.url;this.address.value=item.type==='home'?'':item.url;this.external.hidden=item.type==='home'||!!item.asset;this.external.href=item.type==='home'?'about:blank':item.url;this.accept.hidden=true;this.message(this.studio.room?'Dirección compartida · la navegación es personal':'Navegador personal');
   if(item.type==='home'){
-   const home=this.element('div',undefined,this.content);home.className='studio-station-browser-home';this.element('h1','Tu monitor de trabajo',home);this.element('p','Escribe una dirección HTTPS o abre uno de estos recursos.',home);const choices=this.element('div',undefined,home);this.button('Video guía del escenario',()=>this.navigate('smarttwin://tutorial'),choices);this.button('YouTube',()=>this.navigate('https://www.youtube.com/watch?v=M7lc1UVf-VE'),choices);this.button('Compartir pestaña del PC',()=>this.studio.workshop.stationAction('share',this.id),choices);this.button('Ampliar presentación',()=>{const p=this.studio.roomPresentation;if(p&&p.element)p.openExpanded();else this.message('Aún no hay una presentación compartida.');},choices);this.element('p','En RV puedes ver el video o la presentación compartida en este mismo monitor.',home);return;
+   const home=this.element('div',undefined,this.content);home.className='studio-station-browser-home';this.element('h1','Tu monitor de trabajo',home);this.element('p','Escribe una dirección HTTPS o abre uno de estos recursos.',home);const choices=this.element('div',undefined,home),workshop=this.studio.workshop;
+   this.button(workshop.guideLabel,()=>{const id=this.id;this.close();return workshop.stationAction('tutorial',id);},choices);
+   this.button('YouTube',()=>this.navigate('https://www.youtube.com/watch?v=M7lc1UVf-VE'),choices);
+   this.button('Compartir pestaña del PC',()=>workshop.stationAction('share',this.id),choices);
+   if(this.studio.room)this.button('Ampliar presentación',()=>{const p=this.studio.roomPresentation;if(p&&p.element)p.openExpanded();else this.message('Aún no hay una presentación compartida.');},choices);
+   this.element('p','En RV puedes ver el video o la presentación compartida en este mismo monitor.',home);return;
   }
   if(item.type==='video'){this.close();this.studio.workshop.openBrowser(item);return;}
   if(new URL(item.url).origin===new URL(this.dom.baseURI).origin){this.element('p','Abre las páginas de esta aplicación en otra pestaña.',this.content);return;}
@@ -32,9 +38,9 @@ export default class WorkshopBrowserSurface{
  unload(){if(this.frame){this.frame.src='about:blank';this.frame.remove();this.frame=null;}if(this.content)this.content.textContent='';}
  tick(){
   if(!this.root)return;const s=this.studio,w=s.workshop,entry=w.view&&w.view.nodes.get(this.id),canvas=s.ctx.renderer&&s.ctx.renderer.domElement,camera=s.ctx.camera;
-  if(!entry||s.ctx.vrMode||s.editor.active||!canvas||!camera){this.close();return;}
+  if(!entry||s.ctx.vrMode||s.editor.active||s.ctx.drivingVehicle||!canvas||!camera){this.close();return;}
   const panel=entry.node.userData.browserPanel;panel.updateWorldMatrix(true,false);camera.updateWorldMatrix(true,false);camera.matrixWorldInverse.getInverse(camera.matrixWorld);const p=panel.getWorldPosition(new THREE.Vector3()),eye=camera.getWorldPosition(new THREE.Vector3()),normal=new THREE.Vector3(0,0,1).transformDirection(panel.matrixWorld),distance=eye.distanceTo(p),projected=p.clone().project(camera);
-  if(distance>7){this.close();return;}let visible=normal.dot(eye.clone().sub(p))>0&&!s.ctx.studioMenuOpen&&projected.z>=-1&&projected.z<=1&&Math.abs(projected.x)<2&&Math.abs(projected.y)<2;
+  if(distance>7){this.close();return;}let visible=normal.dot(eye.clone().sub(p))>0&&!s.ctx.studioMenuOpen&&!s.ctx.publicDialogOpen&&projected.z>=-1&&projected.z<=1&&Math.abs(projected.x)<2&&Math.abs(projected.y)<2;
   if(performance.now()-(this.lastOcclusion||0)>120){this.lastOcclusion=performance.now();const world=s.ctx.collisionWorld;this.occluded=!!(world&&world.rayBlocked&&world.rayBlocked(eye,p));}visible=visible&&!this.occluded;this.layer.style.display=visible?'':'none';
   if(!visible)return;const rect=canvas.getBoundingClientRect();this.width=rect.width;this.height=rect.height;Object.assign(this.layer.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});if(!this.project(panel,camera,rect))this.layer.style.display='none';
   const current=w.items.find(v=>v.id===this.id);this.accept.hidden=!current||current.url===this.loadedUrl;if(!this.accept.hidden)this.message('Hay una nueva dirección compartida.');

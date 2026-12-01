@@ -17,6 +17,8 @@ import XRAccessDialog from './XRAccessDialog.js';
 import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
 import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
+import RoomWorkshop from '../../packages/tools/collaboration/src/RoomWorkshop.js';
+import WorkshopBrowserSurface from '../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 
 const byId = id => document.getElementById(id);
@@ -150,6 +152,27 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     await host.activate(DEMO_MODULE_ID, {functions: [DEMO_FUNCTION_ID]});
     await host.activate('shared.assistance', {functions:['assistant.voice']});
     if (stopped) {await host.dispose({force: true}); return;}
+
+    const workshopHost = {
+      ctx, client: {user: null}, message: notice, close: closeMenu, beforeImmersiveMenuOpen: () => input.reset(),
+      editor: {document: documentModel, roomId: documentModel.roomId, root: documentModel.root, active: false,
+        hooks: {unlock: () => ctx.desktopLook.unlock(), clearKeyboard: () => input.reset()}}
+    };
+    const workshop = ctx.workshop = workshopHost.workshop = new RoomWorkshop(workshopHost, {
+      guideLabel: 'Guía', onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide'), onRequestRoom: openRooms
+    });
+    const workshopBrowser = new WorkshopBrowserSurface(workshopHost);
+    workshop.onOpenBrowser = item => {
+      const panel = workshop.view.nodes.get(item.id)?.node.userData.browserPanel;
+      if (panel) camera.lookAt(panel.getWorldPosition(new THREE.Vector3()));
+      workshopBrowser.open(item);
+    };
+    workshop.onCloseBrowser = () => workshopBrowser.close();
+    browser.onDispose(() => {workshop.dispose(); delete ctx.workshop;});
+    listen(window, 'keydown', event => {
+      if (event.code === 'Escape' && !ctx.vrMode && workshop.mode !== 'select') workshop.setMode('select');
+    });
+    workshop.tick();
     pose(ctx, 'walk');
     tourGuide.mount();
     const tools = document.createElement('div'); tools.className = 'st-menu-camera-tools'; tools.setAttribute('aria-label', 'Cámara y captura del escenario');
@@ -219,6 +242,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
         if((!ctx.publicDialogOpen||ctx.demoOperationsOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta);}
+        presentation.run('el taller',()=>{workshop.tick();workshopBrowser.tick();});
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
       },

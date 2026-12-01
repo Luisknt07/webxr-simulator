@@ -42,6 +42,43 @@ function fixture(){
 const pointer=id=>({pointerId:id,button:0});
 const near=(actual,expected)=>assert(Math.abs(actual-expected)<1e-8,actual+' != '+expected);
 
+test('the desktop workshop keeps selection held during mouse look and cancels when capture is lost',()=>{
+ for(const locked of [true,false]){
+  const {input,ctx,canvas,document,world}=fixture();
+  input.options.desktopPointerLock=locked;
+  document.pointerLockElement=locked?canvas:null;
+  const events=[];
+  input.ray.onSelectStart=()=>events.push('press');
+  input.ray.onSelectEnd=()=>events.push('release');
+  input.ray.cancelSelect=()=>events.push('cancel');
+  const mouse={...pointer(1),pointerType:'mouse',clientX:40,clientY:40};
+  try{
+   ctx.workshopToolActive=true;
+   canvas.fire('pointerdown',mouse);
+   assert.deepEqual(events,['press']);
+   const before=ctx.camera.quaternion.clone();
+   if(locked)document.fire('pointermove',{movementX:14,movementY:-8});
+   else canvas.fire('pointermove',{...mouse,clientX:54,clientY:32,buttons:1});
+   assert(!ctx.camera.quaternion.equals(before));
+   assert.deepEqual(events,['press']);
+   canvas.fire('pointerup',mouse);
+   assert.deepEqual(events,['press','release']);
+
+   canvas.fire('pointerdown',mouse);
+   if(locked){document.pointerLockElement=null;document.fire('pointerlockchange');document.pointerLockElement=canvas;}
+   else canvas.releasePointerCapture(mouse.pointerId);
+   canvas.fire('pointerup',mouse);
+   assert.deepEqual(events,['press','release','press','cancel']);
+
+   ctx.workshopToolActive=false;
+   canvas.fire('pointerdown',mouse);
+   assert.equal(events.length,4);
+   canvas.fire('pointerup',mouse);
+   assert.deepEqual(events.slice(4),['press','release']);
+  }finally{input.dispose();world.dispose();}
+ }
+});
+
 test('either held Shift doubles walking speed, releases normally, normalizes diagonals and retains real wall collisions',()=>{
  for(const shift of ['ShiftLeft','ShiftRight']){
   const f=fixture();try{

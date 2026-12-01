@@ -1,0 +1,12 @@
+.studio-room-video-source{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;pointer-events:none}
+.studio-station-browser-layer{overflow:hidden;pointer-events:none}
+.studio-station-browser{width:1024px;height:576px;box-sizing:border-box;display:flex;flex-direction:column;background:rgba(24,37,56,.88);color:#eef6ff;border:1px solid #e6f1ff40;border-radius:32px;overflow:hidden;font:18px 'Segoe UI',Arial,sans-serif;backface-visibility:hidden;box-shadow:0 12px 36px #08132230;pointer-events:auto}
+.studio-station-browser-bar{display:flex;align-items:center;gap:8px;padding:14px 18px;background:#1d2b40ed;margin:0;flex:0 0 auto}
+.studio-station-browser button,.studio-station-browser a{font:inherit;border-radius:7px;cursor:pointer}
+.studio-station-browser button{border:1px solid #e3f0ff30;padding:10px 15px;background:#eef5ff10;color:#eef7ff;white-space:nowrap;border-radius:16px}
+.studio-station-browser button:hover{background:#a6eadb;color:#102c31}
+.studio-station-browser-bar input{flex:1;min-width:0;padding:11px 18px;border:1px solid #e0f0ff29;border-radius:24px;font:inherit;background:#111f32a6;color:#eef7ff}
+.studio-station-browser-links{display:flex;align-items:center;gap:12px;padding:9px 18px;font-size:14px;background:#25344aeb;flex:0 0 auto}
+.studio-station-browser-links a{color:#b8ebdf;white-space:nowrap}.studio-station-browser-links span{flex:1}.studio-station-browser-links button{padding:5px 9px;font-size:14px}
+.studio-station-browser-content{flex:1;min-height:0;position:relative;background:white}.studio-station-browser-content iframe{display:block;width:100%;height:100%;border:0;background:white}
+.studio-station-browser-home{box-sizing:border-box;padding:30px 40px;height:100%;background:linear-gradient(135deg,#405570ed,#23334bea);color:#eef6ff}.studio-station-browser-home h1{font-size:34px;margin:0 0 14px;font-weight:600;letter-spacing:-.6px}.studio-station-browser-home p{font-size:20px;line-height:1.4;color:#ccd9e8}.studio-station-browser-home>div{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:24px 0}.studio-station-browser-home button{padding:19px;background:#f0f7ff0d;font-size:20px;text-align:left;border-radius:22px}

@@ -30,7 +30,7 @@ import mountRoomPresentationControls from './RoomPresentationControls.js';
 import RoomWorkshop from '../../../packages/tools/collaboration/src/RoomWorkshop.js';
 import XRWristConsole from '../../../packages/navigation-ui/XRWristConsole.js';
 import mountWorkshopPanel,{mountWorkshopBanner,openWorkshopBrowser,closeWorkshopBrowser} from './WorkshopPanel.js';
-import WorkshopBrowserSurface from './WorkshopBrowserSurface.js';
+import WorkshopBrowserSurface from '../../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
 import {connectExperienceHeader} from '../../../packages/navigation-ui/ExperienceHeader.js';
 import {menuAction,menuSection,mountTourShortcuts} from '../../../packages/navigation-ui/ExperienceMenu.js';
 
