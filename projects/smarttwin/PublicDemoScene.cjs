@@ -89,6 +89,8 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   document.setProperty(base.pickup,'name','04 · recogida de pallets con montacargas');
   const staging=base.destination;document.setProperty(staging,'name','Preparación · bahías de pallets para despacho');
   patch(base.palletizer,{palletizeLimit:8});
+  // Present the two wide pockets to the marked R1 approach at the outlet.
+  document.setTransform(base.palletizer,{rotation:[0,-Math.PI/2,0]});
   document.setTransform(base.vehicle,{position:traffic.HOME.position.slice(),rotation:[0,traffic.HOME.yaw,0]});
   // Centre both real tines in the 1.20 m pallet's front pockets. The compact
   // transfer template's 0.312 m spacing hugs their inner edges in this cell.

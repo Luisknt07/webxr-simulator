@@ -15,9 +15,21 @@ const location=resource=>{assert(resource);const {group,subgroup}=taxonomy.locat
 const family=resource=>{assert(resource);const result=families.familyFor(resource);assert(result,resource.id);return result.id;};
 
 test('every registered equipment and every source article has a valid specific library path',()=>{
- assert.equal(catalog.LEGACY_RESOURCES.length,108);
- assert.equal(resources.length,108+equipment.DEFINITIONS.length);
+ assert.equal(catalog.LEGACY_RESOURCES.length,111);
+ assert.equal(resources.length,111+equipment.DEFINITIONS.length);
  assert.equal(byId.size,resources.length,'No identity is lost to family presentation.');
+ const additions=[
+  ['conveyor.pallet-rollers','prefab','conveyor','pallet-rollers','TR','straight'],
+  ['workshop.board','workshopSurface','board',undefined,'COMMON','interface'],
+  ['workshop.browser','workshopSurface','browser',undefined,'COMMON','interface']
+ ];
+ for(const [id,type,kind,variant,group,subgroup] of additions){
+  const resource=native(id);
+  assert(resource,id);
+  assert.equal(resource.status,'functional',id);
+  assert.deepEqual([resource.action.type,resource.action.kind,resource.action.variant],[type,kind,variant],id);
+  assert.deepEqual(location(resource),[group,subgroup],id);
+ }
  for(const resource of resources){
   const paths=taxonomy.memberships(resource);assert(paths.length,resource.id);
   for(const path of paths){const group=taxonomy.GROUPS.find(group=>group.id===path.group);assert(group,resource.id);assert(group.children.some(child=>child[0]===path.subgroup),resource.id+' / '+JSON.stringify(path));}

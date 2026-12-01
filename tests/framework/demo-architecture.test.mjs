@@ -135,3 +135,22 @@ test('an immutable session that already has windows also upgrades its old dock f
   assert.deepEqual(raised.position,[0,0,0]);
   assert.equal(roomArchitecture(result,'public-vr-robot-dispatch',()=>catalog),result);
 });
+
+test('only the demo assembly bed is reoriented toward R1 in old catalog rooms', () => {
+  const project = structuredClone(catalog), rows = project.document.rooms.hall.additions;
+  const bed = rows.find(row => row.behaviors.some(b => b.type === 'palletQueue' && b.palletize));
+  const authored = bed.quaternion.slice();
+  assert(Math.abs(authored[1]+Math.SQRT1_2)<1e-8);
+  bed.quaternion = [0,0,0,1];
+  assert.equal(roomArchitecture(project,'personal-project',()=>catalog),project);
+  const result = roomArchitecture(project,'public-vr-robot-dispatch',()=>catalog);
+  const updated = result.document.rooms.hall.additions;
+  for (let i=0;i<rows.length;i++) {
+    if (rows[i]===bed) {
+      assert.deepEqual(updated[i].quaternion,authored);
+      assert.equal(updated[i].behaviors,bed.behaviors);
+    } else assert.equal(updated[i],rows[i]);
+  }
+  assert.deepEqual(bed.quaternion,[0,0,0,1]);
+  assert.equal(roomArchitecture(result,'public-vr-robot-dispatch',()=>catalog),result);
+});

@@ -99,7 +99,7 @@ test('198 bounded local PNGs are byte-identical to the supplied illustrations an
 });
 
 test('all native resources stay real; related-only conceptual equipment never gains an insertion action',()=>{
- assert.equal(native.length,108);assert.equal(new Set(native.map(resource=>resource.id)).size,108);
+ assert.equal(native.length,111);assert.equal(new Set(native.map(resource=>resource.id)).size,111);
  const byId=new Map(native.map(resource=>[resource.id,resource]));
  const pending=taxonomy.pendingResources(native),decorated=taxonomy.decorate(native),pendingById=new Map(pending.map(resource=>[resource.articleId,resource]));
  for(const expected of proof.equipment){

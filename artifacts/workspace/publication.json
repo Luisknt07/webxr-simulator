@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "95473f7a888209ccc7a522ee3d8ee4356645f56f",
-  "bundleSha256": "4a2715bd6283a77e3e33650208c1c8f412487210c10956838296659ff16b4661",
+  "revision": "d83054100c98943ae096f31c1059a160aa8c5d42",
+  "bundleSha256": "a62f0125bb4a9d049525f0a2bb9473244cff7e90fb1515502cf513d2b3133d83",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -48,7 +48,7 @@
     },
     {
       "path": "239.js",
-      "sha256": "f526cb99a42df1ff826dd7dfd5e4ae75c0a1d7f2ac1228ca4c7d6a4e88ae6b7c"
+      "sha256": "94fd2a40dccd174db6e17cbb90aa45bba7b7b732b89126e74d62997860eb23d5"
     },
     {
       "path": "410.js",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "4a2715bd6283a77e3e33650208c1c8f412487210c10956838296659ff16b4661"
+      "sha256": "a62f0125bb4a9d049525f0a2bb9473244cff7e90fb1515502cf513d2b3133d83"
     },
     {
       "path": "cad-worker.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "configurable-practice-recipes.js",
-      "sha256": "8a3440113489311011f9224e4f9e13f640845b89a8ddc68dcfe3e419cb1e3635"
+      "sha256": "68c4ada342268e5e09da00dd4b1902d7864fcbab312dd08cf89db24ed7a572a2"
     },
     {
       "path": "configurable-practice-reference.js",
@@ -3660,7 +3660,7 @@
     },
     {
       "path": "packages/tools/editor/assets/catalog.json",
-      "sha256": "42cf31c1d9d9f22ccc0bba4f880bb560c68e83b9c95e1673d1cd5dcfc14f4dea"
+      "sha256": "cbe01dee6bd46b1897ddf5021618e30c961a4a3595033e6ab5006a7da32a8176"
     },
     {
       "path": "packages/tools/editor/assets/previews/blend_0f68dad69a763090.png",
@@ -3784,7 +3784,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "288235cd72db9b2ffb3b2cc96280406748ec25807b72f6d2454c573d9bd218c2"
+      "sha256": "e64eaf93999dd1839a597cf72d32de6021bf93ec64c88dbb382096ba42324d96"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4108,7 +4108,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "1153bf553c23a5487934fbaa930c8518868b750bfabb5f8ebd2d49e0e3f76cff"
+      "sha256": "dce21f2658f11ab02e6aafca3fe63dbb3de8010a86b2d500f1e2d4aac88376b7"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",
@@ -4133,8 +4133,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "42941f1225b52bdc942a",
-    "statsSha256": "b9c56e48d226c7265abe14acb1e0f63597217b116beff215d291e8b941c6dfe9",
+    "hash": "a9dc6d93f5e1ebb02a91",
+    "statsSha256": "a8afceea7f545a507ba79013b92db5dff62745a3bfaac26042b7bd4ffa0da974",
     "assets": [
       {
         "path": "121.js",
@@ -4142,7 +4142,7 @@
       },
       {
         "path": "239.js",
-        "size": 534493
+        "size": 535183
       },
       {
         "path": "410.js",
@@ -4174,11 +4174,11 @@
       },
       {
         "path": "bundle.js",
-        "size": 7656061
+        "size": 7657369
       },
       {
         "path": "configurable-practice-recipes.js",
-        "size": 528186
+        "size": 528876
       },
       {
         "path": "configurable-practice-reference.js",
@@ -4218,7 +4218,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3823373
+        "size": 3824063
       },
       {
         "path": "receiving-video-guide.js",

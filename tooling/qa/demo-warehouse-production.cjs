@@ -66,8 +66,10 @@ async function waitForScene(b, profile) {
 
 async function openTablet(b) {
   await b.until(()=>b.call(s=>{const button=document.querySelector(s);return !!button&&!button.disabled&&button.getClientRects().length>0;},dock),'Falta el acceso visible a la tableta.',30000);
+  assert.equal(await b.evaluate('!!document.pointerLockElement'),false,'El botón de la barra requiere el cursor libre.');
+  assert.equal(await b.call(s=>!!document.querySelector(s),tablet),false,'La tableta ya estaba abierta antes del clic.');
   await click(b, dock);
-  await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'La tableta no se abrió.');
+  await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'El clic en la barra no abrió la tableta.',12000);
 }
 
 async function tabletKey(b) {
@@ -112,7 +114,14 @@ async function inspectTabletControls(b, profile) {
   assert(layout.inside && layout.visible && !layout.blocked.length, 'Pantalla o controles fuera de alcance: '+JSON.stringify(layout));
   await tabletKey(b);
   await b.until(()=>b.call(s=>!document.querySelector(s),tablet),'La segunda pulsación de 8 debe guardar la tableta.',8000);
-  if (walkingInput==='captured') await b.call(()=>document.exitPointerLock());
+  if (walkingInput==='captured') {
+    // Closing the device requests pointer lock asynchronously. Release it only
+    // once the browser has actually restored the same canvas the player used.
+    await b.until(()=>b.evaluate("document.pointerLockElement===document.querySelector('#viewer canvas')"),
+      'Guardar la tableta no devolvió la captura al visor.',8000);
+    await b.call(()=>document.exitPointerLock());
+    await b.until(()=>b.evaluate('!document.pointerLockElement'),'El visor no liberó el cursor para usar la barra.',8000);
+  }
   return {...layout,walkingInput};
 }
 
@@ -123,6 +132,7 @@ async function inspectCabTablet(b) {
     if (!demo.driving.mount(demo.stats().vehicle.id)) throw Error('No se pudo probar la tableta desde la cabina.');
   });
   try {
+    await b.until(()=>b.evaluate("document.body.classList.contains('driving') && !document.pointerLockElement"),'La barra no llegó al modo cabina.',8000);
     await tabletKey(b);
     await b.until(()=>b.call(s=>!!document.querySelector(s),tablet),'La tecla 8 no abrió la tableta en cabina.',8000);
     await b.screenshot('dispatch-tablet-cab');
@@ -133,6 +143,10 @@ async function inspectCabTablet(b) {
     await click(b,tablet+' [data-wms-close]');
   } finally {
     await b.call(()=>smartTwinViewer.context.demo.driving.unmount(true));
+    // The driving HUD updates synchronously, but the public toolbar moves from
+    // the bottom corner back to the walking dock on its next presentation tick.
+    await b.until(()=>b.evaluate("!document.body.classList.contains('driving') && !smartTwinViewer.context.drivingVehicle && !document.pointerLockElement"),
+      'Al salir de la cabina no volvió la barra a su posición de caminata con el cursor libre.',8000);
   }
 }
 

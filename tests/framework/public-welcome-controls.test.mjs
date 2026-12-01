@@ -12,7 +12,14 @@ function fixture(configuration={},baseURI='https://studio.example/'){
  const element=tag=>({tagName:tag.toUpperCase(),children:[],listeners:new Map(),attributes:new Map(),classList:{add(){},remove(){},toggle(){}},hidden:false,open:false,textContent:'',
   append(...rows){this.children.push(...rows);},appendChild(row){this.children.push(row);return row;},setAttribute(key,value){this.attributes.set(key,String(value));},removeAttribute(key){this.attributes.delete(key);},
   addEventListener(key,callback){if(!this.listeners.has(key))this.listeners.set(key,[]);this.listeners.get(key).push(callback);},
-  querySelector(){return null;},showModal(){this.open=true;},close(){this.open=false;for(const callback of this.listeners.get('close')||[])callback({});},remove(){this.removed=true;},focus(){},
+  querySelector(selector){
+   for(const child of this.children){
+    const matches=selector.startsWith('.') ? (child.className||'').split(/\s+/).includes(selector.slice(1)) : child.tagName===selector.toUpperCase();
+    if(matches)return child;
+    const nested=child.querySelector(selector);if(nested)return nested;
+   }
+   return null;
+  },showModal(){this.open=true;},close(){this.open=false;for(const callback of this.listeners.get('close')||[])callback({});},remove(){this.removed=true;},focus(){},
   async click(){const event={preventDefault(){this.defaultPrevented=true;}};for(const callback of this.listeners.get('click')||[])await callback(event);return event;}});
  for(const match of html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const node=element(match[1]);node.id=match[2];const href=match[0].match(/\bhref="([^"]*)"/);if(href)node.href=href[1];elements.set(node.id,node);}
  const brand=element('a'),body=element('body');
@@ -48,6 +55,10 @@ test('server exploration opens the independent catalogue through login, without 
 
 test('static hosting opens the actual access explanation instead of requesting a private editor or API',async()=>{
  const f=fixture({backendAvailable:false},'https://example.github.io/webxr-simulator/');assert.deepEqual(f.errors,[]);assert.equal(f.elements.get('editor-access').href,'#workspace-access');
- const event=await f.elements.get('editor-access').click();assert.equal(event.defaultPrevented,true);const dialog=f.document.body.children.find(node=>node.id==='workspace-access');assert(dialog&&dialog.open);assert(dialog.children.some(node=>node.textContent.includes('servidor privado')));
+ const event=await f.elements.get('editor-access').click();assert.equal(event.defaultPrevented,true);const dialog=f.document.body.children.find(node=>node.id==='workspace-access');assert(dialog&&dialog.open);
+ assert.equal(dialog.querySelector('h2').textContent,'Tu espacio de trabajo privado');assert.match(dialog.querySelector('p').textContent,/servidor privado/);
+ await dialog.querySelector('button').click();assert.equal(dialog.open,false);
+ await f.elements.get('rooms-access').click();assert(dialog.open);assert.equal(dialog.querySelector('h2').textContent,'Sala grupal');assert.match(dialog.querySelector('p').textContent,/código/);
+ await dialog.querySelector('button').click();assert.equal(dialog.open,false);
  assert.deepEqual(f.assignments,[]);assert.deepEqual(f.navigationCalls,[]);await f.elements.get('explore-scenes').click();assert.deepEqual(f.navigationCalls,['gallery']);
 });

@@ -219,9 +219,14 @@ async function run() {
           record=Array.from(simulation.records.values()).find(record=>record.components.vehicle),v=record.components.vehicle,
           belt=simulation.records.get(v.config.sourceId),api=simulation.vehicleRuntime;
         for(let frame=0;frame<30*60&&belt.components.conveyor.actualSpeed;frame++) {ctx.scene.updateMatrixWorld(true);ctx.demo.step(1/60);if(frame%180===0)await new Promise(resolve=>setTimeout(resolve,0));}
-        const product=belt.components.conveyor.packages[0]?.product,direction=new T.Vector3(0,0,1).applyQuaternion(record.object.quaternion),
-          yaw=Math.atan2(direction.x,direction.z),dock=product&&api.pickupDock(record,{yaw,targetId:belt.id},product);
+        const product=belt.components.conveyor.packages[0]?.product,dock=product&&api.pickupDock(record,{targetId:belt.id},product);
         if(!dock)throw Error('The native forklift source has no collectable pallet.');
+        // Stage the endwise R1 approach. Accelerate, brake and insert the two
+        // tines using the running simulation from outside the pallet.
+        const direction=new T.Vector3(Math.sin(dock.yaw),0,Math.cos(dock.yaw));
+        record.object.position.copy(dock.position).addScaledVector(direction,-1.25);
+        record.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),dock.yaw);
+        ctx.scene.updateMatrixWorld(true);simulation.invalidateCollision(record.object);
         const before=record.object.position.toArray();
         if(!api.applyPose(record,{...v.pose,lift:dock.toolY-v.originWorld.y-v.config.forkBaseHeight},true))throw Error('Native lift adjustment failed.');
         api.command(record,'parkingBrake',false);
@@ -232,8 +237,7 @@ async function run() {
         }
         for(let frame=0;frame<90;frame++){api.setInput(record,{brake:1});ctx.scene.updateMatrixWorld(true);simulation.execute(1/60);}
         api.setInput(record,{});api.command(record,'parkingBrake',true);
-        // Place only the observer near the cab, then use the visible UI to
-        // mount. Vehicle travel above used native acceleration/collisions.
+        // Place the observer by the stationary cab to mount through its UI.
         ctx.input.reset();ctx.desktopLook.unlock();ctx.cameraRig.position.set(0,0,0);ctx.cameraRig.quaternion.set(0,0,0,1);
         ctx.camera.position.copy(record.object.position).add(new T.Vector3(1.5,1.65,1.5));ctx.camera.lookAt(record.object.position);ctx.scene.updateMatrixWorld(true);
         return {fixtureOnly:true,frames,before,after:record.object.position.toArray(),dockingReady:api.getDockingState(record).ready,warning:v.warning};

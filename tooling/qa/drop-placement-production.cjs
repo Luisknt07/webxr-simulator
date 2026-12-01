@@ -28,7 +28,7 @@ async function run({expectedPublicSha256}={}){
     for(let i=0;i<3600&&!belt.components.conveyor.packages.length;i++){ctx.scene.updateMatrixWorld(true);s.execute(1/60);}
     for(let i=0;i<1800&&belt.components.conveyor.actualSpeed;i++){ctx.scene.updateMatrixWorld(true);s.execute(1/60);}
     const product=belt.components.conveyor.packages[0]&&belt.components.conveyor.packages[0].product;if(!product)throw Error('The real robot did not supply a pallet.');
-    const direction=new T.Vector3(0,0,1).applyQuaternion(record.object.quaternion),dock=s.vehicleRuntime.pickupDock(record,{yaw:Math.atan2(direction.x,direction.z),targetId:belt.id},product);
+    const dock=s.vehicleRuntime.pickupDock(record,{targetId:belt.id},product);
     if(!dock)throw Error('The real pickup dock was not available.');
     record.object.position.copy(dock.position);record.object.rotation.y=dock.yaw;record.object.updateMatrixWorld(true);s.vehicleRuntime.applyPose(record,{...v.pose,lift:dock.toolY-v.originWorld.y-v.config.forkBaseHeight},false);
     const d=ctx.demo.driving;if(!d.mount(record.id))throw Error('The truck could not be mounted.');d.command('power',true);d.command('start',true);d.command('parkingBrake',false);d.follow();d.holographicGuide.update(true);d.docking.update(true);

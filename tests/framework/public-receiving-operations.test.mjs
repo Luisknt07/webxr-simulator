@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),fixture=require('../support/public-demo-fixture.cjs');
+const {buildGuidanceTargets}=require('../../modules/logistica-industrial/functions/montacargas/runtime/VehicleGuidancePlanner.js');
 
 test('reception requires authorization, preserves declared SKU/quality and cancels only pending quantities',()=>{
  const f=fixture({manual:true}),o=f.operations;try{
@@ -26,8 +27,23 @@ test('three received plastic crates become a real partial pallet and can be fork
   const belt=f.record(f.built.pickup),product=belt.components.conveyor.packages[0]?.product;assert(product,'The closed partial pallet reaches collection physically.');
   const entry=product.sourceEntry;assert.equal(entry.units,3);assert.equal(entry.members.length,3);assert.equal(s.productMetadata(product).mass,31);assert(entry.members.every(m=>m.spec.id==='demo-crate'&&m.product.object.parent===product.object));
   entry.members[0].spec.quality='defective';entry.members[0].spec.defect='damaged';assert.equal(o.snapshot().loads.find(p=>p.id===entry.id).quality,'defective','Inspection must reveal a damaged carton inside an assembled pallet.');
-  const truck=f.record(f.built.vehicle),v=truck.components.vehicle,api=s.vehicleRuntime,forward=new T.Vector3(0,0,1).applyQuaternion(truck.object.quaternion),dock=api.pickupDock(truck,{targetId:belt.id,yaw:Math.atan2(forward.x,forward.z)},product);assert(dock);
-  s.setVariable(belt.id,'running',false);truck.object.position.copy(dock.position);truck.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),dock.yaw);f.scene.updateMatrixWorld(true);assert(api.applyPose(truck,{...v.pose,lift:dock.toolY-v.originWorld.y-v.config.forkBaseHeight},false));assert(api.pickup(truck,product),v.warning);assert.equal(v.entry,entry);
+  const truck=f.record(f.built.vehicle),v=truck.components.vehicle,api=s.vehicleRuntime;
+  const outlet=f.schema.conveyorLayout.ports(belt.components.conveyor.config).output,approach=s.pathVector(belt,-outlet.tx,-outlet.tz).normalize();
+  // Stand closer to the side panels than the outlet. R1 must still lead
+  // the operator to the accessible, endwise pickup instead of the chassis.
+  truck.object.position.copy(product.object.getWorldPosition(new T.Vector3())).add(new T.Vector3(0,0,3.5));truck.object.position.y=0;f.scene.updateMatrixWorld(true);
+  const guidance=buildGuidanceTargets({simulation:s,ctx:f.ctx},truck).find(value=>value.product===product);
+  assert(guidance?.allowed,guidance?.reason);assert.equal(guidance.targetId,belt.id);
+  const dock=guidance.dock;assert(dock);
+  assert(new T.Vector3(Math.sin(dock.yaw),0,Math.cos(dock.yaw)).dot(approach)>.999,'The two front pockets must face the marked R1 approach at the conveyor outlet.');
+  s.setVariable(belt.id,'running',false);truck.object.position.copy(dock.position).addScaledVector(approach,-1.25);truck.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),dock.yaw);
+  v.driving=true;f.scene.updateMatrixWorld(true);s.invalidateCollision(truck.object);
+  assert(api.applyPose(truck,{...v.pose,lift:dock.toolY-v.originWorld.y-v.config.forkBaseHeight},true));
+  api.command(truck,'parkingBrake',false);
+  for(let i=0;i<1200&&dock.position.clone().sub(truck.object.position).dot(approach)>.015;i++){api.setInput(truck,{throttle:.12});f.tick(1/30);assert(!v.blocked,v.warning);}
+  api.setInput(truck,{brake:1});f.tick(1.5);api.setInput(truck,{});api.command(truck,'parkingBrake',true);
+  assert(truck.object.position.distanceTo(dock.position)<.06,'The forklift must physically reach the conveyor from R1.');
+  assert(api.pickup(truck,product),v.warning);assert.equal(v.entry,entry);
   const dispatch=f.record(f.built.destination),placement=s.palletQueueRuntime.placement(dispatch,product);assert(placement);const destination={kind:'stock',targetId:dispatch.id,matrix:placement.matrix,placement};
   const drop=api.dropDock(truck,{},destination);truck.object.position.copy(drop.position);truck.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),drop.yaw);f.scene.updateMatrixWorld(true);assert(api.applyPose(truck,{...v.pose,lift:drop.toolY-v.originWorld.y-v.config.forkBaseHeight},false));api.carry(truck,false);f.scene.updateMatrixWorld(true);assert(api.release(truck,destination),v.warning);
   assert.throws(()=>o.ship(entry.id),/inspecciónala/);o.inspect(entry.id);assert(o.snapshot().loads.find(p=>p.id===entry.id).shippable);o.ship(entry.id);const result=o.snapshot();assert.equal(result.shipped,1);assert.equal(result.shippedUnits,3);assert.equal(result.shipments[0].mass,31);assert.equal(dispatch.components.palletQueue.queue.length,0);assert(!s.products.has(product.object));

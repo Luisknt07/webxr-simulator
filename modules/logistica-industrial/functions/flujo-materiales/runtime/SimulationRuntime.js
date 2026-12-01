@@ -1392,6 +1392,7 @@ export default class SimulationRuntime {
     const existingItem = product.item;
     let item = Object.assign({}, existingItem || {mesh: product.object, authored: !!product.record, product,
       box: new THREE.Box3(), previous: new THREE.Box3(), swept: new THREE.Box3()});
+    if (Number.isFinite(candidate.orientationOffset)) item.orientationOffset = candidate.orientationOffset;
     let decision = product.routingDecisions.get(record.id) || this.routeDecision(belt, product);
     let route = candidate.route || decision.route, resolvedOffset = offset;
     if (belt.config.layout === 'tee' && belt.config.junctionMode !== 'merge') {

@@ -36,8 +36,7 @@ async function run() {
         for(let i=0;i<1800 && belt.components.conveyor.actualSpeed;i++){ctx.scene.updateMatrixWorld(true);sim.execute(1/60);}
         const product=belt.components.conveyor.packages[0]?.product;
         if(!product) throw Error('Robot did not supply pallet');
-        const v=vehicle.components.vehicle, yaw=Math.atan2(new T.Vector3(0,0,1).applyQuaternion(vehicle.object.quaternion).x,new T.Vector3(0,0,1).applyQuaternion(vehicle.object.quaternion).z);
-        const dock=sim.vehicleRuntime.pickupDock(vehicle,{yaw,targetId:belt.id},product);
+        const v=vehicle.components.vehicle,dock=sim.vehicleRuntime.pickupDock(vehicle,{targetId:belt.id},product);
         vehicle.object.position.copy(dock.position).addScaledVector(new T.Vector3(Math.sin(dock.yaw),0,Math.cos(dock.yaw)),-.8);
         vehicle.object.rotation.y=dock.yaw; vehicle.object.updateMatrixWorld(true);
         sim.vehicleRuntime.applyPose(vehicle,{...v.pose,lift:dock.toolY-v.originWorld.y-v.config.forkBaseHeight},false);

@@ -29,7 +29,9 @@ test('public fallback is its own integrated demo with one public static image; p
 test('filters normalize accents, search tasks/objectives and preserve category, level-zero and exploration semantics',()=>{
   const cards=sceneEntries({scenes:[{id:'manual-demo',name:'Mesa',collection:'Trabajo',included:true,objective:'Evaluar trazabilidad',tasks:['Inspección del envío'],difficulty:0,mode:'explore'},{id:'other-demo',name:'Otro',collection:'Trabajo',difficulty:2,mode:'manual'}]},true);
   assert.equal(normalizeSceneSearch(' InspeCCIÓN '),'inspeccion');
-  assert.deepEqual(filterSceneEntries(cards,{query:'inspeccion'}).map(card=>card.id),['manual-demo']);assert.deepEqual(filterSceneEntries(cards,{query:'TRAZABILIDAD'}).map(card=>card.id),['manual-demo']);
+  assert.deepEqual(filterSceneEntries(cards,{query:'inspeccion'}).map(card=>card.id),['vr-robot-dispatch','manual-demo']);
+  assert.deepEqual(filterSceneEntries(cards,{query:'inspeccion',category:'Trabajo'}).map(card=>card.id),['manual-demo']);
+  assert.deepEqual(filterSceneEntries(cards,{query:'TRAZABILIDAD'}).map(card=>card.id),['manual-demo']);
   assert.deepEqual(filterSceneEntries(cards,{category:'Trabajo',difficulty:'0',mode:'explore'}).map(card=>card.id),['manual-demo']);
   assert.equal(filterSceneEntries(cards,{category:'Trabajo',difficulty:'2',mode:'manual'}).length,1);assert.equal(filterSceneEntries(cards,{category:'Wrong'}).length,0);
 });

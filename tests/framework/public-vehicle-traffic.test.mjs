@@ -2,13 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),traffic=require('../../projects/smarttwin/PublicDemoTraffic.cjs'),schema=require('../../modules/logistica-industrial/contracts/behaviors.js');
-test('marked R1/R2/R3 paths and sampled truck turns clear native machinery and stay separate from pedestrian paint',()=>{
+test('marked R1/R2/R3/R4 paths and sampled truck turns clear native machinery and stay separate from pedestrian paint',()=>{
  const f=require('../support/public-demo-fixture.cjs')({manual:true}),T=f.THREE,r=[...f.runtime.records.values()].find(r=>r.components.vehicle),api=f.runtime.vehicleRuntime,world=f.ctx.collisionWorld;
  try{
   assert.deepEqual(r.object.position.toArray(),traffic.HOME.position);assert(r.object.quaternion.angleTo(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),traffic.HOME.yaw))<1e-6);
-  const plan=f.built.floorPresentation.userData.editorDescriptor;assert.equal(plan.vehicleLanes.length,4);assert(plan.vehicleArrows.length>=12);assert.equal(plan.vehicleStops.length,4);
+  const plan=f.built.floorPresentation.userData.editorDescriptor;assert.equal(plan.vehicleLanes.length,4);assert(plan.vehicleArrows.length>=12);
+  const expectedStops = [
+    [8,-1.15,8.12,1.15], [5.2,-4.6,7.7,-4.48], [8.3,-4.6,10.8,-4.48]
+  ];
+  const {DOCKS} = require('../../projects/smarttwin/PublicDemoDocks.cjs');
+  for (const [routeId, dockId] of [['R3','DES-01'], ['R4','REC-01']]) {
+    const route = traffic.ROUTES.find(route => route.id === routeId);
+    const dock = DOCKS.find(dock => dock.id === dockId);
+    assert(route && dock && route.name.includes(dock.id) && plan.texts.includes(dock.label));
+    const z = dock.z - dock.outward * 1.36;
+    expectedStops.push([dock.x - 1.4, z - .06, dock.x + 1.4, z + .06]);
+  }
+  assert.equal(plan.vehicleStops.length, expectedStops.length);
+  for (const bounds of expectedStops) {
+    assert(plan.vehicleStops.some(stop => bounds.every((value, i) => Math.abs(stop[i] - value) < 1e-6)),
+      'Missing physical stop line at ' + bounds.join(', '));
+  }
   for(const road of plan.vehicleLanes){assert(Math.min(road[2]-road[0],road[3]-road[1])>=3);for(const walk of plan.walkways)assert(!(road[0]<walk[2]&&road[2]>walk[0]&&road[1]<walk[3]&&road[3]>walk[1]),'Vehicle lanes do not become pedestrian shortcuts.');}
-  assert(['R1 RECOGIDA','R2 ALMACEN','R3 DESPACHO'].every(label=>plan.texts.includes(label)));
+  assert(['R1 RECOGIDA','R2 ALMACEN','R3 DESPACHO','R4 RECEPCIÓN'].every(label=>plan.texts.includes(label)));
   const drawing={clearRect(){},fillText(){}},visual=schema.industrialFloor.createVisual(T,plan,()=>({getContext:()=>drawing})),textures=new Set();let meshes=0;
   visual.traverse(n=>{if(n.isMesh){meshes++;if(n.material.map)textures.add(n.material.map);}});assert(meshes<=8);assert.equal(textures.size,1);assert.equal([...textures][0].image.height,1024,'All routes and signs reuse the same bounded floor atlas.');
   visual.traverse(n=>{if(n.geometry)n.geometry.dispose();if(n.material)n.material.dispose();});textures.forEach(t=>t.dispose());

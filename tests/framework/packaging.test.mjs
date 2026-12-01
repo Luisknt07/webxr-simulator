@@ -14,7 +14,10 @@ const materialFiles = [
   'LICENSE.txt', 'concrete-detail-512.webp', 'concrete-detail-1024.webp',
   ...['steel', 'wood', 'rubber', 'cardboard'].flatMap(id => [256, 512].flatMap(edge =>
     ['neutral', 'normal', 'roughness'].map(channel => `${id}-${channel}-${edge}.jpg`)))
-].map(name => materialFolder + name);
+].map(name => materialFolder + name).concat(
+  ['FloorTile01', 'Wall01'].flatMap(surface => ['D', 'N', 'SRM'].flatMap(channel =>
+    [512, 1024].map(edge => `modules/logistica-industrial/assets/materials/architecture/${surface}-${channel}-${edge}.webp`)))
+);
 function write(root, filename, bytes = filename) { const output = path.join(root, filename); fs.mkdirSync(path.dirname(output), {recursive: true}); fs.writeFileSync(output, bytes); }
 function walk(directory, prefix = '') { return fs.readdirSync(directory, {withFileTypes: true}).flatMap(entry => entry.isDirectory() ? walk(path.join(directory, entry.name), prefix + entry.name + '/') : [prefix + entry.name]).sort(); }
 function fixture(t) {
@@ -29,6 +32,7 @@ function fixture(t) {
   write(root, 'packages/input-devices/input-device.css', '.input-device{}');
   write(root, 'packages/scene-capture/scene-capture.css', '.scene-capture-toolbar{}');
   write(root, 'packages/navigation-ui/experience-header.css', '.st-app-header{}');
+  write(root, 'packages/navigation-ui/workshop-browser.css', '.workshop-browser{}');
   write(root, 'packages/assistant-ui/practice-guide-avatar.css', '.st-practice-guide{}');
   for (const id of ['welcome','pickup','route','deposit','completed','safety']) write(root, 'packages/voice-assistant/assets/'+id+'.wav', 'approved test audio '+id);
   for (const file of materialFiles) write(root, file);
@@ -72,7 +76,7 @@ test('three artifacts contain exact allowlisted files, SHA receipts and only one
     assert.equal(manifest.bundleSha256, manifest.files.find(file => file.path === compiled[output.application][0]).sha256);
   }
   const publicBuild = outputs.find(output => output.application === 'public-viewer'); assert.deepEqual(publicBuild.manifest.scenes, ['vr-robot-dispatch']);
-  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
+  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
   const catalog = JSON.parse(fs.readFileSync(path.join(publicBuild.directory, 'projects/smarttwin/scenes/catalog.json'))); assert.equal(catalog.scenes.length, 1); assert.equal(catalog.scenes[0].unexpectedSecret, undefined); assert.equal(catalog.privateAdminField, undefined); assert.equal(catalog.maxActive, 1);
   const empty = outputs.find(output => output.application === 'core-empty'); assert.deepEqual(empty.manifest.files.map(file => file.path), ['core-empty.js', 'core.css', 'index.html']); assert.deepEqual(empty.manifest.scenes, []);
   const workspace = outputs.find(output => output.application === 'workspace'); assert.deepEqual(workspace.manifest.scenes, ['private-training', 'vr-robot-dispatch']); const names = workspace.manifest.files.map(file => file.path);

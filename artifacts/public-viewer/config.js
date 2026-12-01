@@ -1,7 +1,7 @@
 /* Public deployment configuration only. Never put credentials or private
  * project documents here. An authenticated backend can be hosted separately. */
 window.SMARTTWIN_PUBLIC_VIEWER_CONFIG = Object.freeze(Object.assign({
-  sceneURL: 'projects/smarttwin/scenes/vr-robot-dispatch.json?v=dock-clearance-20261201',
+  sceneURL: 'projects/smarttwin/scenes/vr-robot-dispatch.json?v=pallet-outlet-20261201',
   backendAvailable: false,
   apiOrigin: '',
   workspaceURL: ''

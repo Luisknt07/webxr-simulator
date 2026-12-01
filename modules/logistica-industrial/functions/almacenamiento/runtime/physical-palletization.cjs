@@ -58,12 +58,21 @@ function dispatch(THREE,api,record) {
  const runtime=api.runtime,c=record.components.palletQueue,pallet=c.pallets[0],product=pallet.assemblyProduct,entry=product&&product.sourceEntry,target=runtime.records.get(c.config.outputId),belt=target&&target.components.conveyor;
  if(!pallet.sealed||!product||!entry||!belt)return false;
  if(!belt.enabled||!belt.powered||belt.paused||belt.emergency)return false;
- const offset=-runtime.pathLength(belt.config)/2,item=Object.assign({},product.item,{bounds:product.bounds,scale:product.scale,route:'main',lateral:0}),matrix=runtime.packageMatrix(target,belt,offset,item);
+ const offset=-runtime.pathLength(belt.config)/2,item=Object.assign({},product.item,{bounds:product.bounds,scale:product.scale,route:'main',lateral:0,orientationOffset:0});
+ // The first chain receives the pallet in its authored heading. It cannot
+ // rotate the pallet or accept one wider than its usable deck.
+ product.object.updateWorldMatrix(true,false);
+ const inlet=runtime.packageMatrix(target,belt,offset,item),along=new THREE.Vector3().setFromMatrixColumn(inlet,0).normalize(),up=new THREE.Vector3().setFromMatrixColumn(inlet,1).normalize();
+ const across=new THREE.Vector3().setFromMatrixColumn(inlet,2).normalize(),heading=new THREE.Vector3().setFromMatrixColumn(product.object.matrixWorld,0).normalize();
+ item.orientationOffset=Math.atan2(up.dot(new THREE.Vector3().crossVectors(along,heading)),along.dot(heading));
+ const matrix=runtime.packageMatrix(target,belt,offset,item),size=product.bounds.getSize(new THREE.Vector3());
+ const width=['x','y','z'].reduce((sum,axis,i)=>sum+Math.abs(new THREE.Vector3().setFromMatrixColumn(matrix,i).dot(across))*size[axis],0);
+ if(width+.01>belt.config.width*runtime.widthScale(target,runtime.pathPoint(belt.config,0,'main'))){c.blocked=true;return false;}
  product.object.updateWorldMatrix(true,true);const actual=product.object.getWorldPosition(new THREE.Vector3()),desired=new THREE.Vector3().setFromMatrixPosition(matrix),a=product.object.getWorldQuaternion(new THREE.Quaternion()),b=new THREE.Quaternion();matrix.decompose(new THREE.Vector3(),b,new THREE.Vector3());
  // A physical handoff is only valid at the adjoining conveyor inlet. Do not
  // transport a completed pallet across a room merely because IDs are linked.
  if(actual.distanceTo(desired)>.035||1-Math.abs(a.dot(b))>.001){c.blocked=true;return false;}
- if(!runtime.captureProduct(product,{record:target,belt,offset,lateral:0,route:'main'})){c.blocked=true;return false;}
+ if(!runtime.captureProduct(product,{record:target,belt,offset,lateral:0,route:'main',orientationOffset:item.orientationOffset})){c.blocked=true;return false;}
  runtime.sourceRuntime.remove(record,entry,'pallet físico completo',c.inventory);api.removeItem(c,product);pallet.assemblyProduct=null;pallet.sealed=false;c.dispatchedPallets++;runtime.setVariable(target.id,'running',true);return true;
 }
 function dispose(runtime,product) {

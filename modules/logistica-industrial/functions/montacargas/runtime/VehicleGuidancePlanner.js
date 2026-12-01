@@ -7,7 +7,7 @@ export function guidanceVisible(object) { for (let node = object; node; node = n
 const position = object => object.getWorldPosition(new THREE.Vector3());
 const label = (value, fallback) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 160) : fallback;
 function priority(a, b) { return Number(b.preferred) - Number(a.preferred) || Number(!!a.occupied) - Number(!!b.occupied) || a.distanceM - b.distanceM; }
-function ownerId(product) { return product.sourceEntry && product.sourceEntry.ownerId || product.item && (product.item.beltId || product.item.palletOwnerId) || product.record && product.record.id || ''; }
+function ownerId(product) { return product.item && (product.item.beltId || product.item.palletOwnerId) || product.sourceEntry && product.sourceEntry.ownerId || product.record && product.record.id || ''; }
 function productId(product) { return String(product.record && product.record.id || product.object.userData && product.object.userData.sourcePalletId || product.sourcePalletId || product.sourceEntry && product.sourceEntry.id || product.object.uuid); }
 function matchesProduct(product, id) { return !id || [productId(product), product.record && product.record.id, product.sourcePalletId, product.sourceEntry && product.sourceEntry.id].includes(id); }
 export function guidanceTraining(driving, record) {
@@ -99,13 +99,23 @@ function pickupApproach(api, record, target) {
   const base = Math.atan2(direction.x, direction.z), axes = pockets.approachAxes || ['x', 'z'], here = position(record.object), choices = [];
   const owner = api.runtime.records.get(target.targetId), stock = owner && owner.components.palletQueue;
   const cell = stock && stock.rack && api.runtime.palletQueueRuntime.rackCell(stock, product.item.palletIndex);
+  const belt = owner && owner.components.conveyor, vehicle = record.components.vehicle.config;
+  let outletApproach;
+  if (belt && owner.id === vehicle.sourceId && product.item.beltId === owner.id) {
+    const route = product.item.route || 'main', length = api.runtime.pathLength(belt.config, route), sign = Math.sign(belt.speed) || 1;
+    const end = api.runtime.pathPoint(belt.config, sign > 0 ? length : 0, route);
+    const longitudinal = product.item.offset * sign;
+    if (length / 2 - longitudinal <= Math.max(product.bounds.max.x-product.bounds.min.x, product.bounds.max.z-product.bounds.min.z) / 2 + .05)
+      outletApproach = api.runtime.pathVector(owner, end.tx, end.tz).normalize().multiplyScalar(-sign);
+  }
   for (const axis of axes) for (const side of [0, Math.PI]) {
     const yaw = base + (axis === 'x' ? Math.PI / 2 : 0) + side, dock = api.pickupDock(record, {targetId: target.targetId, yaw}, product);
     if (!dock) continue;
     if (cell) {const local = owner.object.worldToLocal(dock.position.clone()); if (cell.pickFace === 'front' && local.z < cell.position[2] - .05 || cell.pickFace === 'rear' && local.z > cell.position[2] + .05) continue;}
-    choices.push({dock, distance: dock.position.distanceTo(here)});
+    const atOutlet = !!outletApproach && new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)).dot(outletApproach) > .985;
+    choices.push({dock, atOutlet, distance: dock.position.distanceTo(here)});
   }
-  choices.sort((a,b) => a.distance - b.distance); return choices[0] && choices[0].dock;
+  choices.sort((a,b) => Number(b.atOutlet)-Number(a.atOutlet) || a.distance - b.distance); return choices[0] && choices[0].dock;
 }
 
 /** Read-only suggestions. Final readiness always comes from getDockingState;

@@ -37,16 +37,25 @@ function roomArchitecture(project, sourceId, readCatalog) {
   // The corrected panels are centred in their local frame.
   const legacyDocks = rows.filter(row => /^(REC-01|DES-01) · puerta seccional elevada$/.test(row.name) &&
     row.descriptor.type === 'cad' && row.position.every(value => value === 0)).map(row => row.name.slice(0,6));
-  if (!oldWalls && !legacyDocks.length) return project;
+  // The old assembly bed faced the side panel instead of the R1 outlet.
+  const oldBed = rows.find(row => row.name === '03 · formación de pallets de cuatro cajas' &&
+    row.behaviors.some(b => b.type === 'palletQueue' && b.palletize) &&
+    row.quaternion?.every((value,i) => value === (i === 3 ? 1 : 0)));
+  if (!oldWalls && !legacyDocks.length && !oldBed) return project;
   const current = readCatalog().document;
   if (oldWalls) project = withClerestories(project,walls,current);
-  if (!legacyDocks.length) return project;
+  if (!legacyDocks.length && !oldBed) return project;
   const authored = current.rooms.hall.additions, document = project.document, room = document.rooms.hall;
   const replacements = new Set(legacyDocks.flatMap(id => [
     id+' · puerta seccional elevada', id+' · abrigo y topes de muelle', id+' · guías y perfiles interiores',
     id==='REC-01' ? 'Recepción · pallets del camión REC-01' : '06 · despacho al camión DES-01'
   ]));
   const additions = room.additions.map(row => {
+    if (oldBed && row.id === oldBed.id) {
+      const reference = authored.find(other => other.id === row.id && other.name === row.name);
+      if (reference) return {...row,quaternion:reference.quaternion};
+    }
+    if (!legacyDocks.length) return row;
     if (row.name === 'Salida peatonal · marco') {
       const frame = authored.find(other => other.name === row.name && Math.abs(row.position[0]-other.position[0]) < .01);
       if (frame) return {...row,position:frame.position};
