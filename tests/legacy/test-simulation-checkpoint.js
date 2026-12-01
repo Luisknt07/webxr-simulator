@@ -60,6 +60,23 @@ function roundtrip(f, delta = 1) {
 }
 
 async function run() {
+  const classroom = setup();
+  classroom.document.addWorkshopSurface('hall', 'board');
+  assert.throws(() => captureSimulation(classroom.runtime), /Inicia la simulación/);
+  classroom.runtime.start('hall');
+  assert.equal(classroom.runtime.records.size, 0);
+  advance(classroom, .2);
+  const emptyCheckpoint = JSON.parse(JSON.stringify(captureSimulation(classroom.runtime)));
+  assert.equal(emptyCheckpoint.configuration, '[]');
+  assert.deepEqual(emptyCheckpoint.descriptors, []);
+  const start = classroom.runtime.start.bind(classroom.runtime);
+  let restarts = 0;
+  classroom.runtime.start = (...args) => { restarts++; return start(...args); };
+  restoreSimulation(classroom.runtime, emptyCheckpoint, {reuse: true});
+  assert.equal(restarts, 0, 'An empty shared scene keeps its current runtime during snapshot updates.');
+  classroom.runtime.stop();
+  assert.throws(() => captureSimulation(classroom.runtime), /Inicia la simulación/);
+
   const f = setup(), src = add(f, 'source', {initialCount: 4, outputInterval: .1}), processor = add(f, 'processor', {setupTime: .4, setupPolicy: 'eachBatch', processTime: .6, parallelism: 2});
   link(f, src, processor); const before = JSON.stringify(await f.document.serialize());
   f.runtime.start('hall'); advance(f, .35);

@@ -14,6 +14,7 @@ const conveyorRouting = require('../functions/bandas/schema/conveyorRouting.js')
 const robots = require('../functions/robots/schema/robots.js');
 const vehicles = require('../functions/montacargas/schema/vehicles.js');
 const productEquipment = require('../functions/flujo-materiales/schema/product-equipment.js');
+const workshop = require('../../../packages/tools/collaboration/shared/workshop.cjs');
 
 function number(key, label, value, min, max, step) {
   return {key, label, input: 'number', default: value, min, max, step};
@@ -26,6 +27,7 @@ function checkbox(key, label, value) {
 }
 
 const definitions = [
+  ...workshop.surfaces.definitions,
   {type: 'hingeDoor', label: 'Puerta abatible interactiva', fields: [
     text('label', 'Rótulo', 'ACCESO', 40), checkbox('open', 'Abierta al iniciar', false),
     number('openAngle', 'Ángulo de apertura (°)', -95, -170, 170, 5),
@@ -364,6 +366,11 @@ function normalizeBehaviors(list) {
       }
       result[field.key] = field.input === 'color' ? item.toLowerCase() : item;
     });
+    if (value.type === 'workshopBrowser') {
+      const address = result.startUrl.trim();
+      if (address.startsWith('smarttwin:')) throw new Error('La dirección inicial debe usar HTTPS.');
+      result.startUrl = address ? workshop.webSource(address).url : '';
+    }
     if (value.type === 'product') {
       if(result.packingEnabled&&!['tote','crate'].includes(result.productType))throw new Error('El llenado manual necesita un contenedor abierto o una caja plástica abierta.');
       if (value.variant) Object.assign(result, productEquipment.normalize(Object.assign({}, result, value)));
@@ -464,4 +471,4 @@ function normalizeBehaviors(list) {
 
 function fieldsFor(config){const definition=definitionFor(config.type),fields=definition?definition.fields.slice():[];if(!config.catalogueEquipmentId)return fields;for(const item of [number('height','Altura del modelo · m',1.5,.001,20,.01),number('wear','Desgaste del equipo',.12,0,1,.01),text('frameColor','Color de estructura','#466574',7,'color'),text('accentColor','Color de componentes','#e9b849',7,'color'),{key:'detail',label:'Detalle geométrico',input:'select',default:'balanced',options:[{value:'low',label:'Ligero'},{value:'balanced',label:'Equilibrado'},{value:'high',label:'Alto'}]}]){if(!fields.some(row=>row.key===item.key))fields.push(item);}return fields;}
 const simulationTypes = ['motion', 'conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle', 'sensor', 'product', 'automation', 'analytics', 'control'];
-module.exports = {objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, assetReference, simulationTypes, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};
+module.exports = {workshop, objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, assetReference, simulationTypes, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};

@@ -164,7 +164,7 @@ function sourceVisual(product) {
  * GPU geometry/materials and XR controller handles are deliberately references.
  */
 export function captureSimulation(runtime, options = {}) {
-  if (!runtime.roomId || !runtime.records.size) throw new Error('Inicia la simulación antes de guardar una sesión.');
+  if (!runtime.roomId || (!runtime.running && !runtime.records.size)) throw new Error('Inicia la simulación antes de guardar una sesión.');
   if (runtime.held.size && options.allowHeld !== true) throw new Error('Suelta las cargas antes de guardar la sesión.');
   if (runtime.palletQueueRuntime && runtime.palletQueueRuntime.captureRackPose) runtime.records.forEach(record => {if (record.components.palletQueue && record.components.palletQueue.rack) runtime.palletQueueRuntime.captureRackPose(record);});
   const registry = objectRegistry(runtime), allProducts = Array.from(runtime.products.values());
@@ -228,7 +228,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
   if (!saved || saved.format !== FORMAT || saved.version !== VERSION || !Array.isArray(saved.descriptors) || saved.descriptors.length > 500 ||
     typeof saved.roomId !== 'string' || typeof saved.configuration !== 'string') error('el formato o la versión no son compatibles.');
   if (!saved.graph || !Array.isArray(saved.graph.nodes) || saved.graph.nodes.length > MAX_NODES) error('el estado está dañado.');
-  const reuse = options.reuse === true && runtime.roomId === saved.roomId && runtime.records.size && configuration(runtime) === saved.configuration;
+  const reuse = options.reuse === true && runtime.roomId === saved.roomId && (runtime.running || runtime.records.size) && configuration(runtime) === saved.configuration;
   if (reuse && runtime.held.size) error('suelta las cargas antes de actualizar el estado compartido.');
   if (runtime.ctx && runtime.ctx.vehicleDriving && runtime.ctx.drivingVehicle) runtime.ctx.vehicleDriving.unmount(true);
   if (!reuse) runtime.start(saved.roomId);

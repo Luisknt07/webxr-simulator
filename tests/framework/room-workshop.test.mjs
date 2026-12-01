@@ -2,12 +2,96 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three'),{RoomWorkshop,XRWristConsole,workshopSchema:schema}=require('../support/load-room-presence.cjs');
+const behaviorSchema=require('../../modules/logistica-industrial/contracts/behaviors.js');
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function fixture(){
  const canvases=[],dom={createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,strokes:0},drawing={fillRect(){},strokeRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){canvas.strokes++;}};canvas.getContext=()=>drawing;canvases.push(canvas);return canvas;}},storage=new Map(),scene=new THREE.Scene(),root=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controller=new THREE.Group(),rayContext=new THREE.Group();rayContext.name='raycasterContext';controller.add(rayContext);controller.position.set(0,1.6,0);camera.position.set(0,1.6,1);scene.add(root,camera,controller);scene.updateMatrixWorld(true);const states={},ray={states,controllers:[{controller,enabled:true,inputSource:{handedness:'left'}}],addState(name,state){states[name]=state;},activateState(){},deactivateState(){},cancelSelect(){},clearHover(){}},studio={ctx:{scene,camera,raycontrol:ray,document:dom,handedness:'right'},client:{user:{id:'me'}},editor:{root,currentProject:{id:'project'},roomId:'hall'},room:null,pose:()=>({position:[0,1.6,0],quaternion:[0,0,0,1]}),message(text){this.lastMessage=text;},guard:async fn=>fn(),immersiveMenu:{open(){},dirty:false},roomMedia:{muted:true,deafened:false,microphone:async()=>{},listen:async()=>{}}};const w=studio.workshop=new RoomWorkshop(studio,{document:dom,storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});w.tick();return{w,studio,dom,scene,root,controller,ray,canvases,storage};
 }
 test('measurement uses world meters, planar polygon area and rejects crossings, degenerate and non-planar areas',()=>{
  assert.equal(schema.metrics([[0,0,0],[3,4,0]]).length,5);assert.deepEqual(schema.metrics([[0,0,0],[4,0,0],[4,0,3],[0,0,3]],true),{length:14,area:12});assert.throws(()=>schema.metrics([[0,0,0],[1,0,0],[2,0,0]],true));assert.throws(()=>schema.metrics([[0,0,0],[2,2,0],[0,3,0],[3,0,0]],true));assert.throws(()=>schema.metrics([[0,0,0],[1,0,0],[1,1,0],[0,1,.1]],true));assert.throws(()=>schema.webSource('data:text/html,hello'));assert.equal(schema.webSource('https://example.com/movie.mp4').type,'video');
+});
+
+test('authored workshop surfaces remain visible in the editor and keep their own use state across reopening',async()=>{
+ const f=fixture(),editor=f.studio.editor,boardOwner=new THREE.Group(),wall=new THREE.Group();
+ const thumbnail=f.w.view.constructor.resourcePreview('board','Pizarra interactiva',f.dom);
+ thumbnail.traverse(part=>assert(!part.userData.editorRuntimeHelper,'Catalogue camera fit must include the preview.'));
+ assert(!new THREE.Box3().setFromObject(thumbnail).isEmpty());f.w.view.disposeNode(thumbnail);
+ const board=behaviorSchema.defaultBehavior('workshopBoard'),monitor=behaviorSchema.defaultBehavior('workshopBrowser');
+ Object.assign(board,{title:'Anotaciones de laboratorio',color:'#e14343'});
+ Object.assign(monitor,{title:'Material de clase',startUrl:'https://example.test/first',offsetZ:.2,width:3});
+ Object.assign(boardOwner.userData,{editorId:'custom-board',editorDescriptor:{type:'workshopSurface'},editorBehaviors:[board]});
+ Object.assign(wall.userData,{editorId:'custom-wall',editorBehaviors:[monitor]});
+ boardOwner.position.set(0,1.6,-2); wall.position.set(4,1.6,-2); wall.scale.set(7,3,.3);
+ f.root.add(boardOwner,wall);
+ editor.document={getObjects:()=>f.root.children,getBehaviors:object=>behaviorSchema.normalizeBehaviors(object.userData.editorBehaviors)};
+ editor.active=true; editor.changeVersion=1; f.w.tick();
+ const boardId=schema.surfaces.itemId('board','custom-board'),monitorId=schema.surfaces.itemId('browser','custom-wall');
+ const preview=f.w.view.nodes.get(boardId).node,screen=f.w.view.nodes.get(monitorId).node;
+ assert.equal(preview.parent,boardOwner);assert.equal(screen.parent,wall);assert.equal(preview.userData.editorVisualOwnerId,boardOwner.userData.editorId);
+ assert.equal(f.w.view.group.visible,false);assert(preview.visible&&screen.visible);
+ assert(Math.abs(screen.getWorldScale(new THREE.Vector3()).x-1.25)<1e-6);
+ const first=screen.getWorldPosition(new THREE.Vector3());wall.position.x+=2;f.w.tick();
+ assert(Math.abs(screen.getWorldPosition(new THREE.Vector3()).x-first.x-2)<1e-6);
+
+ editor.active=false; f.w.tick(); f.w.stationAction('draw',boardId);
+ f.w.press(f.controller);assert.equal(f.w.gesture.boardId,boardId);
+ f.controller.position.x=.28;f.w.tick();await f.w.release(f.controller);await f.w.queue;
+ assert.equal(f.w.items.find(item=>item.boardId===boardId).color,'#e14343');
+ await f.w.navigate(monitorId,'https://example.test/live');
+ const saved=JSON.parse(f.storage.get('smarttwin-workshop:'+f.w.contextKey));
+ assert.deepEqual(saved.map(item=>item.kind).sort(),['browser','stroke']);
+ assert(!saved.some(item=>item.id===boardId));
+ await assert.rejects(f.w.send('delete',{id:boardId}),/editor/);
+ f.w.dispose();assert.equal(preview.parent,null);
+
+ const reopened=f.studio.workshop=new RoomWorkshop(f.studio,{document:f.dom,storage:{getItem:key=>f.storage.get(key),setItem:(key,value)=>f.storage.set(key,value)}});
+ reopened.tick();assert(reopened.items.some(item=>item.boardId===boardId));
+ assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/live');
+ monitor.startUrl='https://example.test/revised';editor.changeVersion++;reopened.tick();
+ assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/revised');
+ f.root.remove(boardOwner);editor.changeVersion++;reopened.tick();
+ assert(!reopened.items.some(item=>item.id===boardId||item.boardId===boardId));
+ reopened.dispose();
+});
+
+test('catalogue surfaces are common resources and room writes reference the saved project revision',()=>{
+ const catalogue=require('../../modules/logistica-industrial/contracts/resourceCatalog.js');
+ for(const id of ['library:workshop.board','library:workshop.browser']){
+  const resource=catalogue.RESOURCES.find(value=>value.id===id);
+  assert.equal(resource.status,'functional');assert.equal(resource.moduleId,undefined);
+  assert.equal(catalogue.libraryTaxonomy.location(resource).subgroup,'interface');
+ }
+ const {validateDocument}=require('../../apps/api/server/validation.js'),RoomState=require('../../apps/api/server/room-workshop.cjs');
+ const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(':memory:');
+ const record=(id,type)=>({id,name:id,descriptor:{type:'workshopSurface'},position:[0,1.6,-2],quaternion:[0,0,0,1],scale:[1,1,1],behaviors:[behaviorSchema.defaultBehavior(type)]});
+ const document=validateDocument({format:'hello-webxr-editor',version:1,imports:[],rooms:{
+  hall:{overrides:[],additions:[record('custom-board','workshopBoard'),record('custom-monitor','workshopBrowser')]},
+  sound:{overrides:[],additions:[record('custom-other','workshopBoard')]}
+ }},item=>item);
+ assert.throws(()=>behaviorSchema.normalizeBehaviors([{type:'workshopBrowser',startUrl:'javascript:alert(1)'}]),/HTTPS/);
+ assert.throws(()=>behaviorSchema.normalizeBehaviors([{type:'workshopBrowser',startUrl:'https://user:secret@example.test'}]),/credenciales/);
+ db.exec("CREATE TABLE studio_rooms(id TEXT PRIMARY KEY); INSERT INTO studio_rooms VALUES ('room'); CREATE TABLE studio_members(room_id TEXT,user_id TEXT,active INTEGER,role TEXT,seen_at INTEGER);");
+ let projectReads=0;
+ const server=new RoomState({db,now:()=>1000,access:{checkQuota(){}},store:{getProject(id,revision){
+  assert.equal(id,'project');assert.equal(revision,7);projectReads++;return{document};
+ }}});
+ const room={id:'room',project_id:'project',project_revision:7,room_id:'hall',host_id:'host'},host={id:'host'},guest={id:'guest'};
+ const boardId=schema.surfaces.itemId('board','custom-board'),monitorId=schema.surfaces.itemId('browser','custom-monitor');
+ const draw=id=>({action:'create',item:{kind:'stroke',boardId:id,points:[[0,0,0],[.2,.2,0]]}});
+ try{
+  assert.throws(()=>server.apply(guest,room,{role:'observer'},draw(boardId)),error=>error.status===403);
+  const snapshot=server.apply(guest,room,{role:'participant'},draw(boardId));
+  assert(snapshot.items.some(item=>item.boardId===boardId));
+  assert.throws(()=>server.apply(guest,room,{role:'participant'},draw(schema.surfaces.itemId('board','custom-other'))),/disponible/);
+  assert.throws(()=>server.apply(host,room,{role:'host'},{action:'delete',id:boardId}),/editor/);
+  const nav={action:'navigate',id:monitorId,url:'https://example.test/class',expectedRevision:0};
+  const updated=server.apply(guest,room,{role:'participant'},nav);
+  assert.equal(updated.items.find(item=>item.id===monitorId).url,nav.url);
+  assert.throws(()=>server.apply(guest,room,{role:'participant'},nav),/cambió/);
+  const cleared=server.apply(host,room,{role:'host'},{action:'clear-board',id:boardId});
+  assert(!cleared.items.some(item=>item.boardId===boardId));
+  assert.equal(projectReads,1);
+ }finally{db.close();}
 });
 test('real board ray hits become local strokes; the 3D marker records a separate world trace and local preferences survive reload',async()=>{
  const f=fixture(),board=await f.w.create('board');f.w.setMode('draw');f.w.press(f.controller);assert(f.w.gesture);f.controller.position.x=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;const stroke=f.w.items.find(v=>v.kind==='stroke');assert.equal(stroke.boardId,board.id);assert(Math.abs(stroke.points[1][0]-.2)<.001);assert.equal(f.w.view.nodes.get(stroke.id).node.visible,false);assert(f.w.view.nodes.get(board.id).node.userData.boardCanvas.strokes>0);

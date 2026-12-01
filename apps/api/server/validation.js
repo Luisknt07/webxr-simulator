@@ -1,6 +1,6 @@
 'use strict';
 
-const {normalizeBehaviors} = require('../../../modules/logistica-industrial/contracts/behaviors');
+const {normalizeBehaviors, workshop} = require('../../../modules/logistica-industrial/contracts/behaviors');
 
 const ROOM_IDS = new Set(['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5']);
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -119,7 +119,7 @@ const variants = value.prefab === 'vehicle' ? require('../../../modules/logistic
   if (['box', 'sphere', 'plane', 'cylinder'].includes(value.type)) {
     return {type: value.type, color: colorValue(value.color || '#60a5fa')};
   }
-  if (value.type === 'decal' || value.type === 'audioZone') return {type: value.type};
+  if (value.type === 'decal' || value.type === 'audioZone' || value.type === workshop.surfaces.descriptorType) return {type: value.type};
   if (value.type === 'industrialFloor') return require('../../../modules/logistica-industrial/functions/presentacion/schema/industrialFloor').normalize(value);
   if (typeof value.importId === 'string' && IMPORT_ID.test(value.importId)) {
     if (!importIds.has(value.importId)) invalid('Falta un archivo importado utilizado por la escena.');
@@ -204,7 +204,12 @@ function validateDocument(data, normalizeImport) {
       }
       return record;
     });
-    rooms[roomId] = {overrides, additions};
+    const roomState = {overrides, additions}, panels = {board: 0, browser: 0};
+    for (const config of workshop.surfaces.savedSurfaces(roomState, true).values()) {
+      const kind = workshop.surfaces.kindOf(config.type);
+      if (++panels[kind] > workshop.KIND_LIMITS[kind]) invalid('El nivel alcanzó el límite de ' + workshop.surfaces.kinds[kind].label.toLowerCase() + '.');
+    }
+    rooms[roomId] = roomState;
   }
   const result = {format: data.format, version: 1, rooms, imports: imports.map(normalizeImport)};
   if (data.studio !== undefined) {

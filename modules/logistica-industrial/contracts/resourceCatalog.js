@@ -11,6 +11,7 @@ const sceneResources = require('../../../packages/project-model/shared/scene-res
 const warehouseRacks = require('../functions/almacenamiento/schema/warehouseRacks');
 const libraryTaxonomy = require('./libraryTaxonomy.js');
 const resourceFamilies = require('./resourceFamilies.js');
+const workshop = require('../../../packages/tools/collaboration/shared/workshop-surfaces.cjs');
 const VERSION = 1;
 const STATUS = {functional: 'Funcional', visual: 'Solo visual', development: 'En desarrollo'};
 const FOLDERS = [
@@ -135,6 +136,17 @@ const RESOURCES = [
   resource('environment.floor', 'Suelo', 'environment', 'Plano visual editable. Añade los componentes de colisión o teletransporte según el uso.', {action: {type: 'primitive', kind: 'plane'}, status: 'visual', thumbnail: {type: 'procedural', key: 'environment.floor'}, dimensions: {units: 'm', configurable: true}, components: ['Malla'], parameters: ['Escala', 'Material', 'Color'], reason: ''}),
   resource('environment.block', 'Bloque', 'environment', 'Geometría básica para construir paredes, soportes y elementos visuales.', {action: {type: 'primitive', kind: 'box'}, status: 'visual', thumbnail: {type: 'procedural', key: 'environment.block'}, dimensions: {units: 'm', configurable: true}, components: ['Malla'], parameters: ['Escala', 'Material', 'Color'], reason: ''}),
   resource('signage.decal', 'Decal', 'signage', 'Proyecta una imagen o desgaste sobre una superficie. Elige la imagen y apunta al suelo, pared o equipo.', {action: {type: 'decal'}, status: 'functional', components: ['Proyector de decal'], parameters: ['Imagen', 'Tamaño', 'Opacidad', 'Desgaste'], interaction: ['Colocación en superficie'], reason: '', synonyms: ['flecha', 'marca', 'etiqueta', 'pintura', 'desgaste']}),
+  ...Object.entries(workshop.kinds).map(([kind, surface]) => {
+    const key = 'workshop.' + kind;
+    return resource(key, surface.label, 'interface', kind === 'board'
+      ? 'Pizarra de escena con marcadores, borrador y trazos que se conservan al volver. Puedes colocarla por separado o vincularla a una pared, mesa u otro objeto.'
+      : 'Pantalla de escena para abrir páginas HTTPS en escritorio, reproducir videos y mostrar presentaciones en una sala. Puedes colocarla por separado o vincularla a un objeto.', {
+      action: {type: workshop.descriptorType, kind}, status: 'functional', reason: '', thumbnail: {type: 'procedural', key},
+      dimensions: {units: 'm', width: workshop.width, height: surface.height, configurable: true},
+      parameters: ['Título', 'Ancho', 'Posición y orientación', kind === 'board' ? 'Color inicial' : 'Dirección inicial'],
+      interaction: ['Ratón y teclado', 'Mandos WebXR'], synonyms: kind === 'board' ? ['pizarra', 'marcador', 'taller'] : ['monitor', 'navegador', 'presentación', 'video', 'taller']
+    });
+  }),
   resource('widget.lineMonitor', 'Monitor de producción', 'interface', 'Pantalla 3D con plano, analítica y controles de producción. Al insertarla puedes vincularla al equipo seleccionado o elegir otro equipo y el alcance de toda la línea, un tramo o un solo módulo.', {
     action: {type: 'studio', method: 'addLineMonitor'}, kind: 'interface', status: 'functional', reason: '', thumbnail: {type: 'procedural', key: 'widget.lineMonitor'},
     components: ['Pantalla 3D', 'Monitor de línea', 'Vínculo al equipo'], parameters: ['Equipo', 'Alcance', 'Título', 'Posición', 'Escala'], dimensions: {width: 3, height: 1.6875, depth: .09, units: 'm', configurable: true},

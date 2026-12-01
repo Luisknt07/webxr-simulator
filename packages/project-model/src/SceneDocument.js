@@ -167,7 +167,7 @@ const variants = value.prefab === 'vehicle' ? behaviorSchema.vehicles.variants :
     return descriptor;
   }
   if (typeof value.nativeId === 'string' && /^native:[a-zA-Z0-9_-]+:root(?:\.\d+)*$/.test(value.nativeId) && value.nativeId.length <= 400) return {nativeId: value.nativeId};
-  if (value.type === 'decal' || value.type === 'audioZone') return {type: value.type};
+  if (value.type === 'decal' || value.type === 'audioZone' || value.type === behaviorSchema.workshop.surfaces.descriptorType) return {type: value.type};
   if (value.type === 'industrialFloor') return behaviorSchema.industrialFloor.normalize(value);
   if (PRIMITIVES.includes(value.type)) {
     return {type: value.type, color: colorValue(value.color || '#60a5fa')};
@@ -397,7 +397,19 @@ export default class SceneDocument {
     this._requireObject(object);
     const oldRack=this.getBehaviors(object).find(config=>config.type==='palletQueue'&&behaviorSchema.warehouseRacks.isRack(config));
     const behaviors = this._withRackAddress(normalizeBehaviors(value), object.userData.editorRoom, object.userData.editorId, !oldRack);
+    this._checkWorkshopCapacity(object.userData.editorRoom, behaviors, object);
     return this._action(() => { object.userData.editorBehaviors = behaviors; this._syncConveyor(object); });
+  }
+
+  _checkWorkshopCapacity(roomId, behaviors, exclude) {
+    const {surfaces, KIND_LIMITS} = behaviorSchema.workshop;
+    for (const requested of behaviors) {
+      const kind = surfaces.kindOf(requested.type);
+      if (!kind || !requested.enabled) continue;
+      const count = this.getObjects(roomId).filter(object => object !== exclude &&
+        (object.userData.editorBehaviors || object.userData.editorDefaultBehaviors || []).some(config => config.enabled && config.type === requested.type)).length;
+      if (count >= KIND_LIMITS[kind]) throw new Error('Este nivel admite hasta ' + KIND_LIMITS[kind] + ' paneles de este tipo.');
+    }
   }
 
   _withRackAddress(behaviors, roomId, excludeId, allocate = false) {
@@ -556,7 +568,7 @@ export default class SceneDocument {
     if (descriptor.type === 'cad') return this._cadVisual(descriptor);
     if (descriptor.prefab) return createIndustrialPrefab(descriptor.prefab, descriptor.variant);
     if (descriptor.nativeId) return this._cloneNative(descriptor.nativeId);
-    if (descriptor.type === 'decal' || descriptor.type === 'audioZone') return new THREE.Group();
+    if (descriptor.type === 'decal' || descriptor.type === 'audioZone' || descriptor.type === behaviorSchema.workshop.surfaces.descriptorType) return new THREE.Group();
     if (descriptor.type === 'industrialFloor') return behaviorSchema.industrialFloor.createVisual(THREE, descriptor);
     if (PRIMITIVES.includes(descriptor.type)) return this._primitive(descriptor);
     if (!this.assetLibrary) throw new Error('La biblioteca de recursos no está disponible.');
@@ -1071,6 +1083,19 @@ export default class SceneDocument {
   addPrefab(roomId, kind, variant) {
     const descriptor = descriptorValue(Object.assign({prefab: kind}, variant ? {variant} : {}));
     return this._action(() => this._attach(roomId, descriptor, createIndustrialPrefab(kind, variant)));
+  }
+
+  addWorkshopSurface(roomId, kind) {
+    const schema = behaviorSchema.workshop.surfaces;
+    if (!Object.hasOwn(schema.kinds, kind)) throw new Error('Selecciona una pizarra o un monitor de la biblioteca.');
+    const surface = schema.kinds[kind], content = new THREE.Group();
+    content.userData.editorDefaultBehaviors = [behaviorSchema.defaultBehavior(surface.type)];
+    this._checkWorkshopCapacity(roomId, content.userData.editorDefaultBehaviors);
+    return this._action(() => {
+      const object = this._attach(roomId, {type: schema.descriptorType}, content);
+      object.name = surface.label;
+      return object;
+    });
   }
 
   // Persist only the projector anchor and configuration. DecalSystem owns the

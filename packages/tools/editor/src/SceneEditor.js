@@ -714,7 +714,7 @@ export default class SceneEditor {
       const hits = ray.intersectObject(this.root, true).filter(hit => {
         const object = hit.object;
         const materials = Array.isArray(object.material) ? object.material : [object.material];
-        return visibleInTree(object) && !object.userData.editorHelper && (!object.userData.editorRuntimeHelper || object.userData.editorInfoPreview || object.userData.editorDecal) &&
+        return visibleInTree(object) && !object.userData.editorHelper && (!object.userData.editorRuntimeHelper || object.userData.editorInfoPreview || object.userData.editorDecal || object.userData.editorWorkshopSurface) &&
           !object.userData.editorGeometryReplaced && !materials.every(material => material && material.visible === false);
       });
       if (this.decalPlacement) {
@@ -1291,7 +1291,14 @@ export default class SceneEditor {
     const own = !this.document.transaction;
     if (own) this.document.begin();
     try {
-      this.equipmentPlacement.place(object, this.orbit.target);
+      if (object.userData.editorDescriptor?.type === behaviorSchema.workshop.surfaces.descriptorType) {
+        const target = this.orbit.target.clone();
+        target.y = Math.max(target.y, this.root.getWorldPosition(new THREE.Vector3()).y + 1.6);
+        const front = this.camera.getWorldPosition(new THREE.Vector3()).sub(target);
+        const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(front.x, front.z));
+        const rotation = this.root.getWorldQuaternion(new THREE.Quaternion()).inverse().multiply(facing);
+        this.document.setTransform(object, {position: this.root.worldToLocal(target).toArray(), quaternion: rotation.toArray()});
+      } else this.equipmentPlacement.place(object, this.orbit.target);
       if (own) this.document.commit();
       this.select(object);
     } catch (error) { if (own) this.document.cancel(); throw error; }
@@ -2248,10 +2255,33 @@ export default class SceneEditor {
     available.forEach(definition => { const option = el('option', '', definition.label); option.value = definition.type; add.appendChild(option); });
     addRow.appendChild(add);
     const addButton = button('+ Función', 'Añadir una función reutilizable a este objeto', () => this.perform(() => {
+      if (behaviorSchema.workshop.surfaces.kindOf(add.value)) return this.linkWorkshopSurface(object, add.value);
       if (add.value) this.document.setBehaviors(object, this.document.getBehaviors(object).concat([behaviorSchema.defaultBehavior(add.value)]));
     }));
     addButton.disabled = !available.length; addRow.appendChild(addButton); section.appendChild(addRow);
     if (object.userData.editorDefaultBehaviors && object.userData.editorDefaultBehaviors.length) section.appendChild(button('Restaurar funciones originales', 'Recuperar las funciones y parámetros originales del objeto', () => this.perform(() => this.setEquipmentBehaviors(object, JSON.parse(JSON.stringify(object.userData.editorDefaultBehaviors))))));
+  }
+
+  linkWorkshopSurface(object, type) {
+    if (!object || object.userData.editorRoom !== this.roomId) throw new Error('Selecciona el objeto del escenario al que quieres vincular el panel.');
+    const behaviors = this.document.getBehaviors(object);
+    if (behaviors.some(config => config.type === type)) throw new Error('Este objeto ya tiene esa función. Puedes ajustarla en el inspector.');
+    const config = behaviorSchema.defaultBehavior(type);
+    const rotation = object.getWorldQuaternion(new THREE.Quaternion());
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(rotation);
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (!bounds.isEmpty()) {
+      const center = bounds.getCenter(new THREE.Vector3()).sub(object.getWorldPosition(new THREE.Vector3())).applyQuaternion(rotation.inverse());
+      const half = bounds.getSize(new THREE.Vector3()).multiplyScalar(.5);
+      config.offsetY = THREE.Math.clamp(center.y, -25, 25);
+      config.offsetZ = THREE.Math.clamp(center.z + Math.abs(normal.x) * half.x + Math.abs(normal.y) * half.y + Math.abs(normal.z) * half.z + .04, -25, 25);
+      config.offsetX = THREE.Math.clamp(center.x, -25, 25);
+    }
+    const other = behaviors.find(row => behaviorSchema.workshop.surfaces.kindOf(row.type));
+    if (other) config.offsetX = THREE.Math.clamp(other.offsetX + (other.width + config.width) / 2 + .2, -25, 25);
+    this.document.setBehaviors(object, behaviors.concat(config));
+    this.showInspectorTab('object');
+    return object;
   }
 
   renderBehaviorFields(parent, config, update) {
@@ -2691,6 +2721,12 @@ export default class SceneEditor {
     if (action.type === 'studio') return this.studioTools && typeof this.studioTools[action.method] === 'function' && this.studioTools[action.method]();
     return this.perform(() => {
       if (generation !== this.projectGeneration || roomId !== this.roomId || !this.active || !this.canEditDocument() || current.moduleId && this.projectModules && !this.projectModules.canShowLevel(current.moduleId)) return;
+      if (action.type === behaviorSchema.workshop.surfaces.descriptorType) {
+        if (settings.link) return this.linkWorkshopSurface(this.selected, behaviorSchema.workshop.surfaces.kinds[action.kind].type);
+        const object = this.createPlacedObject(() => this.document.addWorkshopSurface(this.roomId, action.kind));
+        this.showInspectorTab('object');
+        return object;
+      }
       if (action.type === 'primitive') return this.createPlacedObject(() => this.document.addPrimitive(this.roomId, action.kind));
       if (action.type === 'prefab') {
         const object = this.createPlacedObject(() => {

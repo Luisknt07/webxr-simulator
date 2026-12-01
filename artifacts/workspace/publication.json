@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "f4c2d8b4c5578a214102fc3d0a2e0ed647533f2e",
-  "bundleSha256": "89a4a8f4d6acce132156c04476e5f97d99e7ba5937cc7c9068ba944999874892",
+  "revision": "c407f927911c05c2f5b408438738e0d69804c419",
+  "bundleSha256": "2260ef18b8f16dd6e3fa44ef44c6530b4af6a083647223c6bd4f70ef86b7e369",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "89a4a8f4d6acce132156c04476e5f97d99e7ba5937cc7c9068ba944999874892"
+      "sha256": "2260ef18b8f16dd6e3fa44ef44c6530b4af6a083647223c6bd4f70ef86b7e369"
     },
     {
       "path": "cad-worker.js",
@@ -3736,7 +3736,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "52dd950acb47f3ae6951d68764762ce6bfea315ae287704149f450d5d2697f31"
+      "sha256": "5489c9341e07e5a64a3d5e54cbdf0742586fe04e88b49771257b7f13ed5332f4"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4085,8 +4085,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "5979e159b7dd9a42b4a5",
-    "statsSha256": "97062685bded81c96f3fd330d2cabdcdef3a426037411efc077189e9247f440c",
+    "hash": "b54a1cfe68086a47f66d",
+    "statsSha256": "2f43b923eedaeaa01732d5b4bc0adfd90c5260f3d665527a2b2fbfa668cae489",
     "assets": [
       {
         "path": "121.js",
@@ -4126,7 +4126,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7576514
+        "size": 7587464
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4170,7 +4170,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3805881
+        "size": 3813844
       },
       {
         "path": "receiving-video-guide.js",

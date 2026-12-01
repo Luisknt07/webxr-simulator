@@ -12,6 +12,20 @@ el servidor la sincroniza para los participantes. **Preparar espacio de trabajo*
 permite reponer los elementos que falten. **Ir al espacio de trabajo** acerca la
 cámara de escritorio. En RV se conserva el teletransporte del usuario.
 
+## Pizarra y monitor en proyectos propios
+
+En el editor, abre **Biblioteca → Recursos comunes → Interfaz y monitores**.
+La **Pizarra interactiva** y el **Monitor web y presentaciones** se pueden añadir
+como objetos del nivel. También puedes seleccionar una pared, mesa u otro objeto
+y pulsar **Vincular al objeto seleccionado** en la ficha del recurso.
+
+En **Funciones / Componentes** del inspector, puedes cambiar el título, el ancho,
+la posición relativa y la orientación. La pizarra tiene un color inicial de
+marcador. El monitor admite una dirección HTTPS de inicio. Guarda el proyecto y
+entra en **Probar** para usar los controles del panel. El nivel guarda los paneles
+y sus ajustes. Los trazos y la navegación durante el uso se guardan en el taller
+personal o en la sala compartida.
+
 Pulsa **Pizarra** o **Marcador 3D** en la bandeja, elige uno de los seis colores y
 mantén pulsado sobre la superficie o en el aire. **Borrador**, **Deshacer**,
 **Limpiar** y **Terminar** están al alcance junto a la pizarra. Limpiar la pizarra

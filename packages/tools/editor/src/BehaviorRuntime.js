@@ -131,7 +131,7 @@ export default class BehaviorRuntime {
         // Persistent surfaces, including monitor mouse/VR interaction, retain
         // their own renderers and lifecycle across authoring and play.
         if (!config.enabled || config.type === 'collision' || config.type === 'decal' || config.type === 'lineMonitor' || config.type === 'surfaceMaterial' || config.type === 'surfaceWear' || config.type === 'machineAudio' || config.type === 'audioZone' ||
-            nativeTypes.includes(config.type) || simulationTypes.includes(config.type)) return;
+            nativeTypes.includes(config.type) || simulationTypes.includes(config.type) || behaviorSchema.workshop.surfaces.kindOf(config.type)) return;
         if (config.type === 'billboard' && contextualInfo) return;
         try {
           const component = this.create(object, config);

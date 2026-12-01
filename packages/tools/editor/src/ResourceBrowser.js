@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import catalog from '../../../../modules/logistica-industrial/contracts/resourceCatalog.js';
 import {createIndustrialPrefab} from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
 import {setEditorIcon} from './EditorIcons.js';
+import WorkshopView from '../../collaboration/src/WorkshopView.js';
 
 const MIME = 'application/x-hello-studio-resource';
 const PRESET_MIME = 'application/x-smarttwin-resource-preset';
@@ -9,7 +10,7 @@ const TABS = [['library', 'Biblioteca'], ['project', 'Proyecto'], ['favorites', 
 const STORAGE_KEY = 'hello-studio-resource-browser-v1:';
 const taxonomy = catalog.libraryTaxonomy;
 const ICONS = {model: '◇', image: '▧', audio: '♫', video: '▶', text: '{ }', source: '◉', template: '▣', scene: '▱'};
-const TYPE_NAMES = {model: 'Modelo 3D', image: 'Imagen', audio: 'Audio', video: 'Vídeo', text: 'Datos', source: 'Blender', template: 'Plantilla', scene: 'Escenario', simulationtool: 'Herramienta de simulación'};
+const TYPE_NAMES = {model: 'Modelo 3D', image: 'Imagen', audio: 'Audio', video: 'Vídeo', text: 'Datos', source: 'Blender', template: 'Plantilla', scene: 'Escenario', interface: 'Interfaz', simulationtool: 'Herramienta de simulación'};
 const DOMAINS=[['all','Todos'],['logistics','Logística'],['industrial','Industrial'],['shared','Compartidos']];
 const DOMAIN_GROUPS={logistics:new Set(['VE','AL','MU','PI','EM']),industrial:new Set(['RO','EO','MA']),shared:new Set(['TR','UC','SE','SI','FLOW','COMMON','FILES'])};
 const GROUP_ICONS={TR:'conveyor',VE:'vehicle',RO:'robot',AL:'rack',EO:'machine',MA:'machine',MU:'machine',PI:'person',EM:'product',UC:'product',SE:'safety',SI:'chip',FLOW:'chip',COMMON:'environment',FILES:'folder'};
@@ -54,6 +55,7 @@ function disposeObject(object) {
 function procedural(resource) {
   const action = resource && resource.action;
   if (!action) throw new Error('Este recurso todavía no se puede insertar.');
+  if (action.type === 'workshopSurface') return WorkshopView.resourcePreview(action.kind, resource.name);
   if (action.type === 'prefab') return createIndustrialPrefab(action.kind, action.variant);
   if (action.type === 'studio' && action.method === 'addLineMonitor') {
     const group = new THREE.Group(), bezel = new THREE.Mesh(new THREE.BoxBufferGeometry(3, 1.75, .1), new THREE.MeshStandardMaterial({color: '#111e2a', roughness: .7})); group.add(bezel);
@@ -536,7 +538,7 @@ export default class ResourceBrowser {
     if (!resource || !resource.action || resource.status === 'development') { this._message(resource && resource.reason || 'Este recurso solo se puede previsualizar.'); return; }
     const current = this.resources.find(item => item.id === resource.id);
     if (!current || !this._canInsert(current)) {this._message('El recurso requiere un módulo disponible y permiso de edición. Actualiza la biblioteca.'); return false;}
-    try {if(this.invalidConfigurations.has(current.id))throw new Error('Corrige los parámetros antes de añadir este equipo.');const parameters=this._configuration(current,settings.parameters).values;this._call('onPlace', current,{parameters});return true;}
+    try {if(this.invalidConfigurations.has(current.id))throw new Error('Corrige los parámetros antes de añadir este equipo.');const parameters=this._configuration(current,settings.parameters).values;this._call('onPlace', current,{parameters,...(settings.link===true?{link:true}:{})});return true;}
     catch(error){this._message(error.message);return false;}
   }
   dropEvent(event) {
@@ -619,6 +621,10 @@ export default class ResourceBrowser {
     if (resource.subcategory === 'conveyors' && resource.equipmentId && this.options.onExploreEquipment) actions.appendChild(button('Explorar equipo', 'Consultar partes, funcionamiento, controles, conexiones y aplicaciones del modelo real', () => this._call('onExploreEquipment', resource)));
     if (resource.action) {const insert = button(resource.action.type === 'scene' ? 'Abrir escenario' : resource.action.type === 'workspace' ? 'Editar recurso' : '+ Añadir al escenario', resource.action.type === 'workspace' ? 'Abrir su espacio de trabajo' : 'Crear una instancia independiente del recurso', () => this.place(resource), 'primary'); insert.setAttribute('data-resource-insert',resource.id);insert.disabled = !this._canInsert(resource); actions.appendChild(insert);}
     else if (resource.reason) this.preview.appendChild(node('p', 'studio-resource-pending', resource.reason));
+    if (resource.action?.type === 'workshopSurface') {
+      const link = button('Vincular al objeto seleccionado', 'El panel sigue la posición y orientación del objeto', () => this.place(resource, {link: true}));
+      link.setAttribute('data-resource-link', resource.id); link.disabled = !this._canInsert(resource); actions.appendChild(link);
+    }
     if (this.options.onDocumentation && (resource.articleId || resource.documentationLinks && resource.documentationLinks.length)) actions.appendChild(button('▤ Documentación y concepto', 'Abrir ficha, imagen, conexiones y funcionamiento documentado', () => this._documentation(resource)));
     if (resource.asset && resource.asset.kind === 'image' && this.options.onImageAction) {
       actions.appendChild(button('Colocar decal', 'Proyectar esta imagen sobre una superficie', () => this._call('onImageAction', resource.asset, 'decal')));

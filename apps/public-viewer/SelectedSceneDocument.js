@@ -46,6 +46,7 @@ export default class SelectedSceneDocument {
     } catch (error) { this.dispose(); throw error; }
   }
   instantiate(descriptor, behaviors) {
+    if (descriptor.type === behaviorSchema.workshop.surfaces.descriptorType) return new THREE.Group();
     if (PREFABS.has(descriptor.prefab)) {
       const config = behaviors.find(value => value.type === descriptor.prefab);
       if (!config) throw new Error('Falta la configuración de ' + descriptor.prefab + '.');
