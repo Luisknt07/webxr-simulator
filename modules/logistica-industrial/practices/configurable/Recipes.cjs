@@ -25,6 +25,7 @@ function availability(id,mode='manual',options={}){
 }
 function plan(id,options={}){
  const row=entry(id),settings=normalizedOptions(options),fixture=clone(FIXTURES[id]),availabilityValue=availability(id,settings.mode,settings);
+ if(id!=='CEDI-01'&&settings.receivingDesign)throw Error('El diseñador de recepción corresponde a CEDI-01.');
  if(id.startsWith('CEDI-'))settings.cediData=cediOperatingData.normalize(settings.cediData);
  else if(settings.cediData!==undefined)throw Error('Los datos operativos del CEDI no se aplican a Smart Factory.');
  if(options.requireReady&&!availabilityValue.ready)throw Error(availabilityValue.reasons.join(' '));
@@ -34,6 +35,9 @@ function plan(id,options={}){
  if(options.units!==undefined&&Number(options.units)!==units)throw Error('La práctica utiliza su lote de fuente: '+units+' unidades.');
  const result=Object.assign({version:2,id,key:row.key,title:row.title,domain:row.domain,moduleId:MODULE_ID,kind:'configurable',units,expectedUnits:units,fixture,objective:row.objective,initialConditions:row.fixtureText,fixtureText:row.fixtureText,sourceRow:clone(row),interiorArea:clone(row.interiorArea),referenceLayout:{area:clone(row.interiorArea),coordinateMapping:'table-centres; X=x-width/2, Z=y-depth/2',equipment:clone(row.modes[settings.mode].equipment)},diagrams:clone(row.diagrams),sourceSha256:source.sources[1].sha256,sourceHashes:source.sources.map(s=>({filename:s.filename,sha256:s.sha256})),steps:row.steps.map((step,index)=>Object.assign({},step,{guard:GUARDS[index]})),modeDescription:clone(row.modes[settings.mode]),difficultyDescription:{id:'D'+settings.difficulty,name:['Guiada','Configurable','Diagnóstico y mejora'][settings.difficulty-1],text:'La dificultad es independiente de la automatización y del caso elegido.'},casesText:row.casesText,caseDescription:settings.caseId==='A'?'Caso base sin daños ni fallos aleatorios.':settings.caseId==='B'?'Alternativa compatible: comparar sin crear otra práctica.':row.casesText,result:row.result,indicators:clone(row.indicators),allowedChanges:row.allowedChanges,continuity:row.continuity,availability:availabilityValue,limits:'Escenario didáctico con activos y custodia nativos. Las cotas de fuente son hipótesis; no certifica equipos OEM, seguridad industrial ni rendimiento físico del visor.'},settings);
  if(id.startsWith('CEDI-')){result.operatingData=cediOperatingData.manifest(settings.cediData,id);result.operatingGuide=cediOperatingData.operationalGuide(settings);}
+ if(id==='CEDI-01'){
+  result.steps=result.steps.map((step,index)=>({...step,action:cediOperatingData.receivingScenarios.guidance(settings,index)}));
+ }
  const bindings=require('./LayoutBindings.cjs');result.layoutBindings=bindings.bindings(result);
  const aliases=new Set(result.layoutBindings.map(r=>r.alias));for(const key of Object.keys(settings.equipmentSelections))if(!aliases.has(key))throw Error('El alias elegido no pertenece al montaje: '+key);
  for(const row of settings.layout.overrides)if(!aliases.has(row.alias))throw Error('El alias de posición no pertenece al montaje: '+row.alias);

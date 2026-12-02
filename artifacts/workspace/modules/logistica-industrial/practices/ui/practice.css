@@ -351,6 +351,11 @@
 .st-practice-setup[data-guided=true] .st-practice-setup-configuration>[hidden],.st-practice-setup[data-guided=true] .st-cedi-quick-start[hidden]{display:none!important}
 .st-practice-setup[data-guided=true]>.st-practice-setup-footer{grid-template-columns:minmax(0,1fr) auto auto}
 .st-practice-session-choice .st-practice-field{margin-bottom:12px}
+.st-practice-setup[data-guided=true] .st-practice-field[data-choice-source]{display:none}
+.st-receiving-intro{display:grid;grid-template-columns:minmax(95px,36%) 1fr;align-items:center;gap:1rem;margin:0 0 1rem}
+.st-receiving-intro img{width:100%;height:auto;border-radius:.6rem;background:white}
+.st-receiving-intro ol{margin:.4rem 0 0;padding-left:1.2rem}.st-receiving-intro li{margin:.25rem 0}
+@media(max-width:420px){.st-receiving-intro{gap:.6rem;grid-template-columns:minmax(75px,27%) 1fr}}
 .st-practice-setup-back{padding:8px 16px;border:1px solid #aec5c1;border-radius:6px;background:#fff;color:#28564d}
 .st-practice-setup[data-guided=true] button:disabled{opacity:.6}
 @media(max-width:700px){.st-practice-setup[data-live-preview=true][data-guided=true]>.st-practice-setup-footer{grid-template-columns:auto minmax(0,1fr)}.st-practice-setup[data-guided=true]>.st-practice-setup-footer>.st-practice-status{grid-column:1/-1}}
@@ -751,7 +756,8 @@ body[data-practice-layout=active]:not([data-practice-game=true]):has(.st-practic
  body.mobile-navigation-active .st-practice-panel[data-interface=game] .st-practice-game-toast{bottom:calc(328px + env(safe-area-inset-bottom,0px))}
 }
 @media(max-height:600px) and (orientation:landscape){
- body.mobile-navigation-active .st-practice-panel[data-interface=game] .st-practice-game-dock{bottom:calc(116px + env(safe-area-inset-bottom,0px));align-content:start}
+ body.mobile-navigation-active .st-practice-panel[data-interface=game] .st-practice-game-dock{grid-template-columns:repeat(3,60px);bottom:calc(116px + env(safe-area-inset-bottom,0px));align-content:start}
+ body.mobile-navigation-active .st-practice-panel[data-presentation=workspace][data-interface=game] [data-practice-drawer]{right:204px!important;width:min(430px,calc(100% - 216px))!important}
  body.mobile-navigation-active .st-practice-panel[data-presentation=workspace][data-interface=game] .st-practice-active-mission{display:none!important}
  body.mobile-navigation-active .st-practice-panel[data-interface=game] .st-practice-game-toast{top:72px;bottom:auto;left:12px;transform:none;width:min(470px,calc(100% - 166px));max-height:calc(100dvh - 208px);overflow:auto}
 }

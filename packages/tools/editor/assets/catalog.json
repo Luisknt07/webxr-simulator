@@ -256,6 +256,90 @@
     "kind": "image"
   },
   {
+    "path": "materials/architecture/FloorTile01-D-1024.webp",
+    "name": "FloorTile01-D-1024.webp",
+    "extension": "webp",
+    "size": 41656,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/FloorTile01-D-512.webp",
+    "name": "FloorTile01-D-512.webp",
+    "extension": "webp",
+    "size": 10184,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/FloorTile01-N-1024.webp",
+    "name": "FloorTile01-N-1024.webp",
+    "extension": "webp",
+    "size": 1125938,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/FloorTile01-N-512.webp",
+    "name": "FloorTile01-N-512.webp",
+    "extension": "webp",
+    "size": 237274,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/FloorTile01-SRM-1024.webp",
+    "name": "FloorTile01-SRM-1024.webp",
+    "extension": "webp",
+    "size": 767622,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/FloorTile01-SRM-512.webp",
+    "name": "FloorTile01-SRM-512.webp",
+    "extension": "webp",
+    "size": 166850,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/Wall01-D-1024.webp",
+    "name": "Wall01-D-1024.webp",
+    "extension": "webp",
+    "size": 106356,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/Wall01-D-512.webp",
+    "name": "Wall01-D-512.webp",
+    "extension": "webp",
+    "size": 26136,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/Wall01-N-1024.webp",
+    "name": "Wall01-N-1024.webp",
+    "extension": "webp",
+    "size": 359534,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/Wall01-N-512.webp",
+    "name": "Wall01-N-512.webp",
+    "extension": "webp",
+    "size": 96014,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/Wall01-SRM-1024.webp",
+    "name": "Wall01-SRM-1024.webp",
+    "extension": "webp",
+    "size": 1043674,
+    "kind": "image"
+  },
+  {
+    "path": "materials/architecture/Wall01-SRM-512.webp",
+    "name": "Wall01-SRM-512.webp",
+    "extension": "webp",
+    "size": 237744,
+    "kind": "image"
+  },
+  {
     "path": "materials/pbr/LICENSE.txt",
     "name": "LICENSE.txt",
     "extension": "txt",
@@ -365,6 +449,20 @@
     "name": "concrete-color-512.jpg",
     "extension": "jpg",
     "size": 82125,
+    "kind": "image"
+  },
+  {
+    "path": "materials/pbr/concrete-detail-1024.webp",
+    "name": "concrete-detail-1024.webp",
+    "extension": "webp",
+    "size": 757302,
+    "kind": "image"
+  },
+  {
+    "path": "materials/pbr/concrete-detail-512.webp",
+    "name": "concrete-detail-512.webp",
+    "extension": "webp",
+    "size": 137694,
     "kind": "image"
   },
   {

@@ -15,7 +15,9 @@ test('each CEDI level mounts only its operation while preserving stock identitie
       const active = native.buildConfigurablePracticeScene(play.document,'hall',code,{...options,operationOnly:true});
       const context = active.manifest.cediContext, operation = context.operation;
       assert.equal(full.manifest.cediContext.operation,null);
-      assert(context.entries.every(row => operation.zones.includes(row.zone) && !row.interactive),code);
+      assert(context.entries.every(row => !row.interactive),code);
+      if(code==='CEDI-01')assert(context.entries.some(row=>!operation.zones.includes(row.zone)),'Receiving keeps the other departments visible as static scenery');
+      else assert(context.entries.every(row=>operation.zones.includes(row.zone)),code);
       assert(context.entries.length < full.manifest.cediContext.entries.length,code);
       assert.deepEqual(ledger(context.inventory),ledger(full.manifest.cediContext.inventory),code);
       assert.deepEqual(active.manifest.operatingData.inventoryLocations,full.manifest.operatingData.inventoryLocations,code);

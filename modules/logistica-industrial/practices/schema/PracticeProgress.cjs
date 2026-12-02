@@ -22,7 +22,7 @@ function access(progress,practiceId,{author=false}={}){
  const route=routeFor(practiceId);if(!route)return{allowed:false,reason:'La práctica no pertenece a una ruta de campaña.'};const index=route.practiceIds.indexOf(practiceId),rows=progress&&progress.routes&&progress.routes[route.id]&&progress.routes[route.id].completed||[],completed=rows.find(row=>row.practiceId===practiceId),prerequisite=index?route.practiceIds[index-1]:null;
  return{allowed:author||index<=rows.length,completed:!!completed,locked:!author&&index>rows.length,routeId:route.id,routeTitle:route.title,position:index+1,total:route.practiceIds.length,prerequisite,next:route.practiceIds[index+1]||null,bestScore:completed&&completed.score||null,reason:!author&&index>rows.length?'Supera un caso de '+prerequisite+' para desbloquear esta práctica.':''};
 }
-function validateCompletion(receipt){
+function validateCompletion(receipt,{allowUnmetGoal=false}={}){
  if(!receipt||receipt.format!=='smarttwin.practice-completion'||receipt.version!==1||receipt.sourceSha256!==SOURCE_SHA256||JSON.stringify(receipt).length>120000)throw Error('Falta un resultado completo y acotado de la simulación.');
  const route=routeFor(receipt.practiceId);if(!route||route.id!==receipt.routeId)throw Error('Ruta y práctica no coinciden.');identifier(receipt.attemptId,'intento');
  const config=sessionSchema.normalizeConfig(receipt.config);if(config.practiceId!==receipt.practiceId||config.expectedUnits<1)throw Error('El resultado pertenece a otra práctica.');
@@ -34,8 +34,10 @@ function validateCompletion(receipt){
  }
  observation=receipt.finalEvidence;if(!observation||observation.time<time||observation.initialUnits!==initial)throw Error('El estado final no corresponde al mismo intento.');replay.penalty=checkpoint.penalty;const result=replay.observe();
  if(config.evidenceAdapter&&sessionSchema.GUARDS.some(guard=>!replay.guard(guard,observation,true).accepted))throw Error('Los registros documentales finales fueron alterados o ya no coinciden con la orden.');
- if(!result.passed||result.score<75||result.criticalReasons.length||!replay.guard('close').accepted)throw Error('La práctica todavía no reúne los objetivos materiales, puntuación y seguridad requeridos.');
- return{practiceId:receipt.practiceId,routeId:route.id,attemptId:receipt.attemptId,mode:config.mode,caseId:config.caseId,difficulty:config.difficulty,score:result.score,verified:true,executionMode:config.settings&&config.settings.executionMode||'campaign',evaluation:config.settings&&config.settings.evaluation||'assessed'};
+ const measured=result.receivingResult;
+ const accepted=result.passed&&result.score>=75;
+ if((!accepted&&!(allowUnmetGoal&&measured&&result.completed))||result.criticalReasons.length||!replay.guard('close').accepted)throw Error('La práctica todavía no reúne los objetivos materiales, puntuación y seguridad requeridos.');
+ return{...(measured?{passed:accepted,receivingResult:measured}:{}),practiceId:receipt.practiceId,routeId:route.id,attemptId:receipt.attemptId,mode:config.mode,caseId:config.caseId,difficulty:config.difficulty,score:result.score,verified:true,executionMode:config.settings&&config.settings.executionMode||'campaign',evaluation:config.settings&&config.settings.evaluation||'assessed'};
 }
 function mergeCompletion(progress,receipt,{userId,now=new Date().toISOString()}={}){
  const output=normalize(progress,userId),result=validateCompletion(receipt);if(result.executionMode!=='campaign'||result.evaluation!=='assessed')return output;const permission=access(output,result.practiceId);if(!permission.allowed)throw Error(permission.reason);const rows=output.routes[result.routeId].completed,existing=rows.find(row=>row.practiceId===result.practiceId);
@@ -43,6 +45,6 @@ function mergeCompletion(progress,receipt,{userId,now=new Date().toISOString()}=
  rows.push(Object.assign({},result,{completedAt:now}));delete rows[rows.length-1].routeId;delete rows[rows.length-1].executionMode;delete rows[rows.length-1].evaluation;return normalize(output,userId);
 }
 function receipt(config,session,{attemptId,routeId,sourceSha256=SOURCE_SHA256}={}){
- const normalized=sessionSchema.normalizeConfig(config),state=session.state();if(!state.passed)throw Error('El intento aún no ha sido aprobado.');const value={format:'smarttwin.practice-completion',version:1,sourceSha256,practiceId:normalized.practiceId,routeId:routeId||routeFor(normalized.practiceId)&&routeFor(normalized.practiceId).id,attemptId,config:normalized,checkpoint:session.serialize(),finalEvidence:state.evidence};validateCompletion(value);return value;
+ const normalized=sessionSchema.normalizeConfig(config),state=session.state();if(!state.passed&&!state.receivingResult)throw Error('El intento aún no ha sido aprobado.');const value={format:'smarttwin.practice-completion',version:1,sourceSha256,practiceId:normalized.practiceId,routeId:routeId||routeFor(normalized.practiceId)&&routeFor(normalized.practiceId).id,attemptId,config:normalized,checkpoint:session.serialize(),finalEvidence:state.evidence};validateCompletion(value,{allowUnmetGoal:true});return value;
 }
 module.exports={SOURCE_SHA256,ROUTES,MODES,DIFFICULTIES,empty,normalize,routeFor,access,validateCompletion,mergeCompletion,receipt};

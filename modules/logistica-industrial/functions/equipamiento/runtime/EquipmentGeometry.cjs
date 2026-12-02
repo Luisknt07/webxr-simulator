@@ -393,7 +393,22 @@ function carrier(b){
  }
  if(v==='inventory-drone'){box('frame','plastic',[0,H*.4,0],[L*.35,H*.2,W*.35]);for(const x of [-1,1])for(const z of [-1,1]){beam('frame','paint',[0,H*.4,0],[x*L*.37,H*.4,z*W*.37],.025);cylinder('drive','steel',[x*L*.37,H*.43,z*W*.37],.035,.06);box('actuator','plastic',[x*L*.37,H*.47,z*W*.37],[L*.30,.009,.018]);}return;}
  if(v==='freight-truck'){
-   box('frame','steel',[0,F+H*.18,0],[L*.95,.16,W*.78],'Chasis del camión');box('enclosure','paint',[-L*.30,F+H*.47,0],[L*.27,H*.70,W*.90],'Cabina');box('enclosure','optical',[-L*.44,F+H*.66,0],[.018,H*.20,W*.74],'Parabrisas');box('surface','paint',[L*.17,F+H*.34,0],[L*.60,H*.06,W*.94],'Caja de carga');for(const x of [-L*.30,L*.19,L*.35])for(const z of [-1,1]){cylinder('drive','rubber',[x,F+H*.16,z*W*.44],H*.16,W*.13,'z',20,'Neumático');cylinder('drive','steel',[x,F+H*.16,z*W*.51],H*.08,.012,'z',12,'Llanta');}return;
+   box('frame','steel',[0,F+H*.18,0],[L*.95,.16,W*.78],'Chasis del camión');
+   box('enclosure','paint',[-L*.30,F+H*.47,0],[L*.27,H*.70,W*.90],'Cabina');
+   box('enclosure','optical',[-L*.44,F+H*.66,0],[.018,H*.20,W*.74],'Parabrisas');
+   const deck=F+H*.37,roof=deck+Math.max(2.78,H*.9),sideHeight=roof-deck;
+   box('surface','paint',[L*.17,deck-H*.03,0],[L*.60,H*.06,W*.94],'Piso del furgón');
+   const enclosure=component('enclosure');
+   box(component('cargo-roof','Cubierta',enclosure),'steel',[L*.17,roof,0],[L*.60,.055,W],'Techo del furgón');
+   box(component('cargo-bulkhead','Testero',enclosure),'steel',[-L*.13,deck+sideHeight/2,0],[.055,sideHeight,W],'Mamparo delantero');
+   for(const side of [-1,1]){
+    // Keep each wall in its own collision bounds so the space between the walls is traversable.
+    const wall=component(side<0?'cargo-left':'cargo-right',side<0?'Costado izquierdo':'Costado derecho',enclosure);
+    box(wall,'steel',[L*.17,deck+sideHeight/2,side*(W/2-.021)],[L*.60,sideHeight,.042],'Panel lateral del furgón');
+    box(wall,'rubber',[L*.17,deck+.27,side*(W/2-.05)],[L*.59,.12,.034],'Defensa interior');
+    for(const offset of [-.12,.03,.18,.33,.465])box(wall,'paint',[L*offset,deck+sideHeight/2,side*(W/2-.058)],[.048,sideHeight,.03],'Montante de la caja');
+   }
+   for(const x of [-L*.30,L*.19,L*.35])for(const z of [-1,1]){cylinder('drive','rubber',[x,F+H*.16,z*W*.44],H*.16,W*.13,'z',20,'Neumático');cylinder('drive','steel',[x,F+H*.16,z*W*.51],H*.08,.012,'z',12,'Llanta');}return;
  }
  // Side loader's payload platform and side mast differ from a forklift front.
  box('frame','paint',[0,F+.17,0],[L,.34,W],'Chasis lateral');for(const x of [-1,1])for(const z of [-1,1])cylinder('drive','rubber',[x*L*.36,F+.18,z*W*.47],.18,.10,'z',16);

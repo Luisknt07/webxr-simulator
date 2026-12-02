@@ -127,6 +127,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     {id:'overview',label:'Vista',icon:'overview',action:()=>byId('overview').click(),getState:()=>({pressed:overview})},
     {id:'flight',label:'Dron',icon:'move',action:()=>byId('viewer-menu-camera').querySelector('[data-camera-mode='+(ctx.desktopFlight?'walk':'drone')+']').click(),getState:()=>{const state=getSceneCameraMode(ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
     {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
+    {id:'missions',label:'Misiones',icon:'results',action:()=>ctx.demo?.warehouse?.openMissions(),getState:()=>({hidden:!ctx.demo?.warehouse?.missionTablet,pressed:!!ctx.demo?.warehouse?.opened && ctx.demo.warehouse.missionTablet?.reading==='Misiones de la demo'})},
     {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS · 8'})},
     {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()},
     {id:'guide',label:'Ayuda',icon:'guide',action:()=>openMenu('guide')},
@@ -134,7 +135,10 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
   ],onInteract:releaseTourInput});
   shortcuts.root.querySelector('[data-tour-tool="warehouse"]').dataset.warehouseAction='tablet';
   browser.onDispose(()=>shortcuts.dispose());
-  const tourGuide=new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState:()=>ctx.demo&&!stopped?{title:'Demostración industrial',lastMessage:ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. El menú conserva la guía completa del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja; vuelve a Caminar desde el botón Dron o Cámara.':'Recorre la instalación, apunta a un equipo y selecciónalo. Abre Ayuda para conocer el proceso o Chat para consultar.'}:null});
+  const tourGuide=new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState:()=>ctx.demo&&!stopped?{
+    title:'Demostración industrial',
+    lastMessage:ctx.demo.warehouse?.missionTablet?.guideInstruction || (ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. Abre Controles para consultar la guía del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja. Pulsa Dron para volver a caminar.':'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.')
+  }:null});
   browser.onDispose(()=>tourGuide.dispose());
   const sceneDrone=createSceneDrone(ctx);browser.onDispose(()=>sceneDrone.dispose());
   const xrMenu=ctx.xrSceneMenu=new XRSceneMenu(ctx,{beforeOpen:()=>{closeMenu();if(ctx.voicePanel)ctx.voicePanel.close();},onRooms:openRooms,onBoard:toggleVehicle,onPause:()=>byId('pause').click(),onRestart:()=>byId('restart').click()});

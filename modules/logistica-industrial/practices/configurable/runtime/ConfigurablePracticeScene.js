@@ -88,10 +88,15 @@ function receiving(doc,roomId,plan,rows,objects,adjustments){
  const restraint=add(doc,roomId,objects,'processor','E02 · calzos y retenedor del muelle','catalogue:equipment.dock.restraint',{running:false,withPanel:false,length:1.5,width:1,height:1.2},[-23.5,1,-1.5]);
  const reader=add(doc,roomId,objects,'sensor','E04 · lector de identidad real','catalogue:equipment.sensor.barcode-rf',{withPanel:false,sourceId:id(inspectionBay)},[-6.3,1,-6.5]);
  const scale=add(doc,roomId,objects,'processor','E04 · báscula de plataforma · pesaje opcional','catalogue:equipment.sensor.platform-scale',{running:false,withPanel:false,length:1.5,width:1,height:1},[-3,1,-6.4]);
- rows.find(row=>row.alias==='E02').componentObjectIds=[id(restraint)];rows.find(row=>row.alias==='E04').componentObjectIds=[id(reader),id(scale),id(inspectionBay)];
+ const readerIds=[id(reader)];
+ for(let n=1;n<(plan.receivingDesign?.readers||1);n++){
+  const extra=add(doc,roomId,objects,'sensor','E04 · lector de inspección '+(n+1),'catalogue:equipment.sensor.barcode-rf',{withPanel:false,sourceId:id(inspectionBay)},[-6.3,1,-6.5+n*.45]);
+  readerIds.push(id(extra));
+ }
+ rows.find(row=>row.alias==='E02').componentObjectIds=[id(restraint)];rows.find(row=>row.alias==='E04').componentObjectIds=[...readerIds,id(scale),id(inspectionBay)];
  for(let i=0;i<6;i++){
   const position=[-19+12*.17+(i-2.5)*1.26,bedTop,seatZ],seat=queue(doc,roomId,objects,'E01 · asiento cargado P'+String(i+1).padStart(2,'0'),position),sku='CEDI-01-P'+String(i+1).padStart(2,'0');sourceIds.push(id(seat));
-  const product=add(doc,roomId,objects,'product',sku+' · 8 cajas × 5 kg + tara 20 kg','pallet-loaded',{sourceId:id(seat),sku,productType:'pallet',loadMode:'pallet',units:8,mass:60,palletTareKg:20,width:1.2,depth:.8,height:.72,palletType:'euro-1200x800',palletMaterial:'wood',contents:'boxes',quality:'good',defect:'none',color:'#b8935e'},[position[0],bedTop+.005,position[2]]);
+  const product=add(doc,roomId,objects,'product',sku+' · 8 cajas × 5 kg + tara 20 kg','pallet-loaded',{sourceId:id(seat),sku,productType:'pallet',loadMode:'pallet',units:8,mass:60,palletTareKg:20,width:1.2,depth:.8,height:.72,palletType:'euro-1200x800',palletMaterial:'wood',contents:'boxes',quality:plan.caseId==='C'&&i===0?'defective':'good',defect:plan.caseId==='C'&&i===0?'damaged':'none',color:'#b8935e'},[position[0],bedTop+.005,position[2]]);
   product.userData.configurableLoadIdentity={palletId:sku,lotId:'LOTE-CEDI-01-001',orderId:'ORD-CEDI-01-048',boxIds:Array.from({length:8},(_,n)=>sku+'-B'+String(n+1).padStart(2,'0'))};palletIds.push(id(product));stock.push({product,seat,position});
  }
  const releasedRoot=byAlias('E07'),quarantineRoot=byAlias('E05'),releasedPositions=[[6.8,0,-5],[8.3,0,-5],[12.9,0,-6],[14.4,0,-6],[12.9,0,-3.5],[14.4,0,-3.5]],receiverIds=[],quarantineIds=[id(quarantineRoot)];
@@ -104,16 +109,21 @@ function receiving(doc,roomId,plan,rows,objects,adjustments){
  stock.forEach((row,i)=>{
   const pickupApproach={x:row.position[0],z:seatZ+4.5},inspectApproach={x:inspectionCenter[0],z:inspectionCenter[2]+3};
   const target=releasedPositions[i],destinationApproach={x:target[0],z:target[2]+3};
-  tasks.push({id:'cedi-receive-'+i,name:'P'+(i+1)+' · descargar, detenerse en E04, inspeccionar/registrar y entregar',productId:id(row.product),sourceId:id(row.seat),destinationId:receiverIds[i],destinationSlot:0,pickupRoute:[pickupApproach],route:[pickupApproach,{x:row.position[0]+2.7,z:6.3},{x:-2.8,z:6.3},{x:inspectionCenter[0],z:5.2},inspectApproach,{x:inspectionCenter[0],z:2},{x:-2.8,z:3.1},{x:target[0]+2.7,z:3.1},{x:target[0],z:2},destinationApproach]});
+  tasks.push({id:'cedi-receive-'+i,name:'P'+(i+1)+' · descargar, detenerse en E04, inspeccionar/registrar y entregar',productId:id(row.product),sourceId:id(row.seat),destinationId:plan.caseId==='C'&&i===0?quarantineIds[0]:receiverIds[i],destinationSlot:0,pickupRoute:[pickupApproach],route:[pickupApproach,{x:row.position[0]+2.7,z:6.3},{x:-2.8,z:6.3},{x:inspectionCenter[0],z:5.2},inspectApproach,{x:inspectionCenter[0],z:2},{x:-2.8,z:3.1},{x:target[0]+2.7,z:3.1},{x:target[0],z:2},destinationApproach]});
  });
+ const belt=rows.some(row=>row.alias==='E06')?byAlias('E06'):null;
+ const agv=rows.some(row=>row.alias==='E09')?byAlias('E09'):null;
+ if(belt)set(doc,belt,{running:true,speed:.35,width:1.45,length:2.4,withPanel:false});
+ if(agv&&belt)set(doc,agv,{sourceId:id(belt),outputId:receiverIds[0],payloadKg:1200,tool:'fork',mode:'automatic',running:false});
  const selectedVehicle=catalogue.definition(rows.find(row=>row.alias==='E03').catalogueEquipmentId);
  set(doc,vehicle,Object.assign({},schema.vehicles.defaults(selectedVehicle.nativeVariant),{catalogueEquipmentId:selectedVehicle.id,mode:'manual',powered:true,running:true,parkingBrake:true,forkLength:1.2,loadCenter:.6,forkSpread:.48,sourceId:sourceIds[0],outputId:id(inspectionBay),speed:.7,reverseSpeed:.5,trainingTasksJson:JSON.stringify(tasks),waypointsJson:'[]',routeLoop:false,detail:'balanced',cabInterior:true}));
  doc.setTransform(vehicle,{position:[stock[0].position[0],0,seatZ+4.5],rotation:[0,Math.PI,0]});
  adjustments.push({alias:'E03',reason:'Inicio en aproximación lateral recta al primer pallet, fuera del camión. La pose de dibujo se sustituye por una aproximación comprobable sin giro sobre el muelle.',actualPosition:vehicle.position.toArray()});
- return {sourceIds,receiverIds,productIds:palletIds,palletIds,vehicleIds:[id(vehicle)],robotIds:[],conveyorIds:[],processIds:[id(vehicle)],tasks,receiving:{orderId:'ORD-CEDI-01-048',lotId:'LOTE-CEDI-01-001',inspectionIds:[id(inspectionBay)],inspectionCenter,quarantineIds,truckId:id(truck),restraintId:id(restraint),readerId:id(reader),scaleId:id(scale),unitsPerPallet:8,palletMassKg:60,continuationIds:receiverIds.slice(2),identities:stock.map(row=>({objectId:id(row.product),palletId:row.product.userData.configurableLoadIdentity.palletId,boxIds:row.product.userData.configurableLoadIdentity.boxIds,initialOwnerId:id(row.seat)}))},links:stock.map((row,index)=>({source:id(row.seat),target:id(vehicle),custody:'native-vehicle-pickup',destination:receiverIds[index]}))};
+ return {sourceIds,receiverIds,productIds:palletIds,palletIds,vehicleIds:[id(vehicle)],robotIds:agv?[id(agv)]:[],conveyorIds:belt?[id(belt)]:[],processIds:[id(vehicle)],tasks,receiving:{orderId:'ORD-CEDI-01-048',lotId:'LOTE-CEDI-01-001',inspectionIds:[id(inspectionBay)],inspectionCenter,quarantineIds,truckId:id(truck),restraintId:id(restraint),readerId:id(reader),readerIds,scaleId:id(scale),unitsPerPallet:8,palletMassKg:60,continuationIds:receiverIds.slice(2),identities:stock.map(row=>({objectId:id(row.product),palletId:row.product.userData.configurableLoadIdentity.palletId,boxIds:row.product.userData.configurableLoadIdentity.boxIds,initialOwnerId:id(row.seat)}))},links:stock.map((row,index)=>({source:id(row.seat),target:id(vehicle),custody:'native-vehicle-pickup',destination:tasks[index].destinationId}))};
 }
 function layoutOverrides(doc,plan,rows,built,adjustments){
  for(const override of plan.layout.overrides){
+  if(built.receiving&&['E04','E08'].includes(override.alias))continue;
   const row=rows.find(row=>row.alias===override.alias),object=doc.getObject(row.objectId),ids=new Set([row.objectId].concat(row.componentObjectIds||[]));
   if(built.receiving){if(row.alias==='E01')built.sourceIds.concat(built.palletIds).forEach(value=>ids.add(value));if(row.alias==='E05')built.receiving.quarantineIds.forEach(value=>ids.add(value));if(row.alias==='E07')built.receiverIds.forEach(value=>ids.add(value));}
   const origin=object.position.clone(),yaw=THREE.Math.degToRad(override.yaw||0)-object.rotation.y,rotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw),target=new THREE.Vector3(override.x,origin.y,override.z);
@@ -140,9 +150,9 @@ export function buildConfigurablePracticeScene(doc,roomId,practiceId,options={})
   const cediContext=buildCediContext(doc,roomId,plan,objects,{set,operationOnly:options.operationOnly===true});
   let receivingAnalytics;
   if(facility){
-   const terminal=rows.find(row=>row.role==='terminal')||rows[0],anchor=terminal&&doc.getObject(terminal.objectId);
-   const position=plan.id==='CEDI-01'?[-26,3.15,-4.5]:anchor?[anchor.position.x,3.35,anchor.position.z]:undefined;
-   const board=createReceivingAnalyticsBoard(doc,roomId,{position,ceiling:facility.bounds.height,title:plan.title});
+   const terminal=rows.find(row=>plan.id==='CEDI-01'?row.alias==='E08':row.role==='terminal')||rows[0],anchor=terminal&&doc.getObject(terminal.objectId);
+   const position=anchor?[anchor.position.x,1.8,anchor.position.z-1.4]:undefined;
+   const board=createReceivingAnalyticsBoard(doc,roomId,{position,floating:true,ceiling:facility.bounds.height,title:plan.title});
    objects.push(...board.objects);receivingAnalytics=Object.assign({},board);delete receivingAnalytics.objects;
   }
   if(built.materialRecipe){built.materialRecipe.operationReady=!!plan.availability.ready;built.materialRecipe.validatedEvidence=plan.availability.evidence||null;}

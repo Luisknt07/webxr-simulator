@@ -3,7 +3,7 @@
 // UI state is exercised without manufacturing simulation evidence or moving cargo.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {createHash,randomBytes}=require('node:crypto');
-const {startFixture,withBrowser,request}=require('./workspace-production.cjs');
+const {startFixture,withBrowser,request,completeAvatarOnboarding}=require('./workspace-production.cjs');
 const ROOT=path.resolve(__dirname,'../..'),OUT=path.join(ROOT,'data/qa-studio/practice-hud-production');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function run({expectedWorkspaceSha256}={}){
@@ -77,13 +77,21 @@ async function run({expectedWorkspaceSha256}={}){
    await until(()=>b.evaluate('document.querySelectorAll(".st-practice-card").length===10'),'Missing practice catalogue');
    await click('[data-practice-id="CEDI-01"]>summary');
    await until(()=>b.evaluate('!!document.querySelector(".st-practice-live-preview[data-state=ready]")'),'Missing configuration preview');
+   for(const step of ['participation','case','difficulty','mode','evaluation','products','purchases','inventory','demand','capacity']){
+    const selector='.st-practice-create[data-practice-next="'+step+'"]';
+    await until(()=>b.call(sel=>!!document.querySelector(sel+':not(:disabled)'),selector),'Missing setup step '+step);
+    await click(selector);
+   }
    await click('.st-practice-create');
+   await until(()=>b.evaluate('!!window.context&&(context.studio?.page==="avatar"||!!context.editor?.practiceController)'),'Missing onboarding or native practice');
+   if(await b.evaluate('context.studio.page==="avatar"'))await completeAvatarOnboarding(b);
    await until(()=>b.evaluate('!!window.context&&!!context.editor?.practiceController&&!context.studio.practiceCampaign.busy'),'Missing native practice');await delay(400);
    await b.evaluate('document.fonts ? document.fonts.ready.then(()=>true) : true');
    report.initial=await observation();assert.equal(report.initial.units,48);
    report.desktop=await layout();fullScene(report.desktop);assert(report.desktop.drawers.every(drawer=>drawer.expanded==='false'&&!drawer.panel));assert.equal(report.desktop.reading,false);await shot('desktop-full-scene');
    await until(()=>b.evaluate('!!document.querySelector(".st-practice-guide:not([hidden])")'),'Missing contextual practice guide avatar');
-   report.avatar=await b.call(()=>{const root=document.querySelector('.st-practice-guide'),p=context.editor.practiceController.state(),r=root.getBoundingClientRect();return{hidden:root.hidden,expanded:root.querySelector('.st-guide-launcher').getAttribute('aria-expanded'),bubbleHidden:root.querySelector('.st-guide-bubble').hidden,step:root.querySelector('.st-guide-step').textContent,title:root.querySelector('.st-guide-bubble h3').textContent,nativeTitle:p.step.title,portrait:!!root.querySelector('svg[role="img"]'),voice:context.voiceAssistant.state().enabled,microphone:root.querySelector('[data-guide-action="mic"]').getAttribute('aria-pressed'),rect:{x:r.x,y:r.y,right:r.right,bottom:r.bottom}};});
+   await until(()=>b.evaluate('document.querySelector(".st-guide-character")?.naturalWidth > 0'),'Missing Jarvis portrait');
+   report.avatar=await b.call(()=>{const root=document.querySelector('.st-practice-guide'),p=context.editor.practiceController.state(),r=root.getBoundingClientRect();return{hidden:root.hidden,expanded:root.querySelector('.st-guide-launcher').getAttribute('aria-expanded'),bubbleHidden:root.querySelector('.st-guide-bubble').hidden,step:root.querySelector('.st-guide-step').textContent,title:root.querySelector('.st-guide-bubble h3').textContent,nativeTitle:p.step.title,portrait:!!root.querySelector('.st-guide-portrait[data-ready="true"] .st-guide-character'),voice:context.voiceAssistant.state().enabled,microphone:root.querySelector('[data-guide-action="mic"]').getAttribute('aria-pressed'),rect:{x:r.x,y:r.y,right:r.right,bottom:r.bottom}};});
    assert.equal(report.avatar.expanded,'false');assert.equal(report.avatar.bubbleHidden,true);assert.equal(report.avatar.portrait,true);assert.equal(report.avatar.title,report.avatar.nativeTitle);assert.match(report.avatar.step,/1.*6/);assert.equal(report.avatar.microphone,'false');
    await click('.st-guide-launcher');assert.equal(await b.evaluate('document.querySelector(".st-guide-bubble").hidden'),false);report.avatarBubbleDesktop=await checkGuideBubble();await shot('desktop-contextual-guide');
    await click('.st-practice-guide [data-guide-action="settings"]');await until(()=>b.evaluate('context.voicePanel.opened&&!context.voicePanel.element.hidden'),'Guide settings must open the actual native voice panel');assert.equal(await b.evaluate('document.querySelector(".st-guide-bubble").hidden'),true);await shot('desktop-native-voice-settings');await click('.voice-assistant-close');assert.equal(await b.evaluate('context.voicePanel.opened'),false);

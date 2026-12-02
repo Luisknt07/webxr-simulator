@@ -15,6 +15,10 @@ function normalizeScan(data) {
   }
   event.time = data.time;
   event.units = data.units;
+  if (data.demoAttempt !== undefined) {
+    if (typeof data.demoAttempt !== 'string' || !/^[a-zA-Z0-9-]{8,72}$/.test(data.demoAttempt)) throw Error('Identificador de misión no válido.');
+    event.demoAttempt = data.demoAttempt;
+  }
   return event;
 }
 module.exports = {HISTORY_LIMIT, normalizeScan};

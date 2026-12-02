@@ -80,7 +80,10 @@ export const demoFunction = defineFunction({
     function mountWarehouse(){
       if(!ctx.renderer?.domElement?.ownerDocument?.body)return;
       const run=simulation.runSequence;
-      session.warehouse=new DemoWarehouseTerminal(ctx,document,operations,{current:()=>ctx.demo===session&&simulation.runSequence===run,savedMessage:'Lectura guardada en este navegador.'});
+      session.warehouse=new DemoWarehouseTerminal(ctx,document,operations,{
+        current:()=>ctx.demo===session&&simulation.runSequence===run,
+        onRestartTurn:()=>session.restart(),savedMessage:'Lectura guardada en este navegador.'
+      });
     }
     scope.onDispose(() => {session.warehouse?.dispose();interactions.stop();vehicleEntry.dispose();monitors.dispose();equipmentStudy.dispose();driving.dispose();visuals.dispose(); simulation.stop(); if (ctx.collisionWorld === collision) delete ctx.collisionWorld; if (ctx.demo === session) delete ctx.demo;});
     scope.register('systems', 'logistics', session);

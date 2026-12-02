@@ -71,6 +71,12 @@ export default class PracticeConfigurationScene{
    this.setRoof(this.roof);this.onStatus('Configuración nativa · sin iniciar la simulación.','ready');this.requestRender();
   }catch(error){if(next)next.dispose();if(!this.disposed&&generation===this.generation)this.onStatus(error.message||'No se pudo preparar la vista nativa.','error');}
  }
+ groundAt(event){
+  const rect=this.renderer.domElement.getBoundingClientRect();if(!rect.width||!rect.height||this.view!=='2d')return null;
+  const p=new THREE.Vector3(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height,0).unproject(this.camera);
+  return [p.x,p.z];
+ }
+ focusStation([x,z]){this.center.x=x;this.center.z=z;this.zoom=3.5;this.requestRender();}
  setView(value){this.view=value==='3d'?'3d':'2d';this.pointer=null;this.requestRender();}
  setRoof(value){this.roof=!!value;if(this.model)this.model.roofs.forEach(object=>{object.visible=this.roof&&this.view==='3d';});this.requestRender();}
  fit(){this.zoom=1;this.azimuth=.75;this.elevation=.9;this.requestRender();}

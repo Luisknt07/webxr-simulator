@@ -50,15 +50,49 @@ function noCompletions(value){for(const route of Object.values(value.progress.ro
 function rejected(result,status,message){assert.equal(result.status,status,message+': '+JSON.stringify(result.data));assert(!result.data.attempt,'A rejected request cannot return a playable attempt.');}
 async function start(f,cookie,settings={}){const result=await f.request(BASE+'/attempts',{practiceId:'CEDI-01',executionMode:'isolated',...settings},{cookie});assert.equal(result.status,201,JSON.stringify(result.data));return result.data.attempt;}
 
+test('receiving goals, next-practice access and anonymous benchmarks use comparable completed runs',()=>fixture(async f=>{
+ const first=await viewer(f,'receiving_student_one'),second=await viewer(f,'receiving_student_two');
+ async function finish(cookie,name,readers,{executionMode='campaign',goal='resources'}={}){
+  const attempt=await start(f,cookie,{mode:'automatic',executionMode,evaluation:'assessed',receivingDesign:{name,readers,goal,role:'manager'}});
+  const config=incompleteReceipt(attempt).config,requirements=config.evidenceAdapter.requirements;
+  let snapshot={sourceUnits:48,processedUnits:0,receiverUnits:0,totalUnits:48,initialUnits:48,selectedSku:config.sku,
+   time:0,travelMetres:0,stageEvidence:[],blocked:false,paused:false,emergency:false,faultInjected:false,faultRecovered:true};
+  const session=new sessionSchema.PracticeSession(config,{snapshot:()=>snapshot});
+  for(const [index,step] of requirements.entries()){
+   const time=(index+1)*60;
+   snapshot={...snapshot,time,travelMetres:(index+1)*32,stageEvidence:[...snapshot.stageEvidence,{guard:step.guard,eventId:step.eventId,actorAliases:step.actorAliases,time}]};
+   if(index===requirements.length-1)Object.assign(snapshot,{sourceUnits:0,receiverUnits:48,finalizedUnits:48});
+   assert.equal(session.act(step.guard).accepted,true);
+  }
+  const receipt=progress.receipt(config,session,{attemptId:attempt.id});
+  const result=await f.request(BASE+'/progress',{receipt},{cookie});
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  return result.data;
+ }
+ const failed=await finish(first.cookie,'Dos lectores',2);
+ assert.equal(failed.comparison.own[0].passed,false);
+ assert.equal(progress.access(failed.progress,'CEDI-02').allowed,false);
+ const isolated=await finish(second.cookie,'Referencia de prueba',1,{executionMode:'isolated'});
+ assert.equal(progress.access(isolated.progress,'CEDI-02').allowed,false);
+ const retried=await finish(first.cookie,'Un lector',1);
+ assert.deepEqual(retried.comparison.own.map(row=>[row.name,row.current,row.passed]),[['Un lector',true,true],['Dos lectores',false,false]]);
+ assert.deepEqual(retried.comparison.peer,{seconds:360,metres:192,readers:1});
+ assert.equal(progress.access(retried.progress,'CEDI-02').allowed,true);
+ assert.equal(progress.access(retried.progress,'CEDI-03').allowed,false);
+ const differentGoal=await finish(first.cookie,'Objetivo de distancia',2,{goal:'travel'});
+ assert.equal(differentGoal.comparison.own.length,1);assert.equal(differentGoal.comparison.peer,null);
+}));
+
 test('a practice room preserves the host operating book across an invitation, host saves and restart',()=>fixture(async f=>{
  const host=await viewer(f),guest=await viewer(f,'config_room_guest'),cookie=host.cookie;
  const book=cediData.defaults();book.products[0].name='Lote del anfitrión';
- const attempt=await start(f,cookie,{cediData:book});
+ const attempt=await start(f,cookie,{cediData:book,mode:'automatic',caseId:'C',receivingDesign:{name:'Control en equipo',role:'supervisor',goal:'service',readers:2}});
  const state={format:'hello-studio-execution',version:1,paused:false};
  const request={name:'CEDI en equipo',practice:{attemptId:attempt.id},roomId:'hall',state};
  assert.equal((await f.request('/api/studio/rooms',request,{cookie:guest.cookie})).status,404);
  const created=await f.request('/api/studio/rooms',request,{cookie});assert.equal(created.status,201,JSON.stringify(created.data));
  const room=created.data.room;assert.equal(room.role,'host');assert.equal(room.state.practice.settings.cediData.products[0].name,book.products[0].name);
+ assert.equal(room.state.practice.settings.mode,'automatic');assert.deepEqual(room.state.practice.settings.receivingDesign,attempt.settings.receivingDesign);
  const joined=await f.request('/api/studio/rooms/join',{code:room.code,role:'observer'},{cookie:guest.cookie});assert.equal(joined.status,200);
  assert.deepEqual(joined.data.room.state.practice,room.state.practice);assert(!joined.data.room.permissions.manipulate);
  const actionPath='/api/studio/rooms/'+room.id+'/action',order={type:'practice-command',action:'arrival-check',fields:{boxes:48,dockId:'E02'}};
@@ -233,7 +267,7 @@ test('editable CEDI data is validated, bound to the authenticated attempt and ca
  }
  rejected(await f.request(BASE+'/attempts',{practiceId:'SF-01',executionMode:'isolated',cediData:input},{cookie}),400,'CEDI-only data must not leak into Smart Factory');
  rejected(await f.request(BASE+'/attempts',{practiceId:'CEDI-02',executionMode:'campaign',cediData:input},{cookie}),403,'Operating data cannot bypass predecessor completion');
- for(const mode of ['semiautomatic','automatic'])rejected(await f.request(BASE+'/attempts',{practiceId:'CEDI-01',executionMode:'isolated',mode,cediData:input},{cookie}),400,'Operating data cannot authorize unverified automation');
+ for(const mode of ['semiautomatic','automatic']){const response=await f.request(BASE+'/attempts',{practiceId:'CEDI-01',executionMode:'isolated',mode,cediData:input},{cookie});assert.equal(response.data.attempt.settings.mode,mode);rejected(await f.request(BASE+'/attempts',{practiceId:'CEDI-02',executionMode:'isolated',mode,cediData:input},{cookie}),400,'Operating data cannot authorize unverified storage automation');}
  const receipt=incompleteReceipt(attempt);
  for(const mutate of [x=>x.products[0].unitMassKg=4,x=>x.inboundOrders[0].lotId='OTHER-LOT',x=>x.capacities.palletPositions=13]){
   const forged=clone(receipt);mutate(forged.config.settings.cediData);rejected(await f.request(BASE+'/progress',{receipt:forged},{cookie}),409,'Operating data is part of attempt identity');

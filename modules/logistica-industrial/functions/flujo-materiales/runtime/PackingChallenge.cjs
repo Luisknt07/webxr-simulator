@@ -39,6 +39,10 @@ class PackingChallenge {
   }
 
   start() { return this.stationId && this.runtime.command(this.stationId, 'startPackingChallenge'); }
+  checkSupplies() {
+    if (this.boxes.size < this.station.config.capacity || this.units.size < this.station.config.capacity * this.quota) throw Error('Faltan cajas o productos de la misión en esta instalación.');
+    if ([...this.boxes].some(key => this.product(key)?.packing?.items.size)) throw Error('Vacía las cajas de la estación antes de iniciar el cronómetro.');
+  }
   scanRegister() {
     const attempt = this.attempt;
     if (attempt?.phase !== 'running') return null;
@@ -83,8 +87,7 @@ class PackingChallenge {
     if (action === 'startPackingChallenge') {
       if (attempt.phase === 'running') return true;
       if (attempt.phase === 'completed') throw Error('Reinicia el escenario para medir un nuevo intento con las cajas vacías.');
-      if (this.boxes.size < this.station.config.capacity || this.units.size < this.station.config.capacity * this.quota) throw Error('Faltan cajas o productos de la misión en esta instalación.');
-      if ([...this.boxes].some(key => this.product(key)?.packing?.items.size)) throw Error('Vacía las cajas de la estación antes de iniciar el cronómetro.');
+      this.checkSupplies();
       attempt.phase = 'running';
       attempt.started = this.runtime.time;
       this.runtime.event(this.stationId,'packing-started','Comienza el reto de empaque.');

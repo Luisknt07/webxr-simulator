@@ -45,7 +45,8 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     assert.equal(challenge.status().phase,'ready');
     const boxes=f.built.packingBoxes.map(o=>runtime.products.get(o)), bottles=f.built.packingUnits.slice(0,12).map(o=>runtime.products.get(o));
     assert.equal(challenge.registerScan(bottles[0]),false);
-    challenge.start();
+    const missions=f.operations.missions;
+    missions.start({route:'packing',role:'operator',goal:'time',layout:'lower',slots:[1,6],sku:'demo-carton-natural'});
     f.tick(.15);
     assert.ok(station.components.palletQueue.pallets[0].assemblyProduct);
     assert.throws(()=>challenge.seal(boxes[0]),/escaneados/);
@@ -67,6 +68,7 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     }
     f.tick(.1);
     assert.equal(challenge.status().palletized,4);
+    missions.observe();assert(missions.active,'Palletization alone does not complete delivery to the rack.');
     const pallet=station.components.palletQueue.queue[0];
     assert.equal(pallet.members.length,4);
     assert.ok(Math.abs(runtime.productMetadata(pallet.product).mass-(25+4*.7+12*.35))<.01);
@@ -94,6 +96,7 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     assert.ok(rack.components.palletQueue.queue.some(entry=>entry.id===live.id));
     challenge.update();
     assert.equal(challenge.status().phase,'completed');
+    missions.observe();assert.equal(missions.results[0].outcome,'passed');assert.equal(missions.results[0].quantity,4);
     const elapsed=challenge.status().elapsed;
     f.tick(.1);assert.equal(challenge.status().elapsed,elapsed);
   } finally {f.close();}

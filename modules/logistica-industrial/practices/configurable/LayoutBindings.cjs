@@ -89,6 +89,10 @@ function bindings(plan){
   const definition=catalogue.definition(selected);if(!definition||!definition.nativeKind)throw Error('The source alias has no native representation.');
   const components=(spec.componentEquipmentIds||[]).slice();components.forEach(equipmentId=>{if(!catalogue.definition(equipmentId))throw Error('Unknown source subcomponent binding.');});
   const result=Object.assign({},JSON.parse(JSON.stringify(spec)),{alias:item.alias,sourceName:item.name,count:item.count,documentCenter:item.center.slice(),sourceCenterDocument:item.center.slice(),sourceCenter:[item.center[0]-area.width/2,0,item.center[1]-area.depth/2],sourceDimensions:item.footprint.slice(),catalogueEquipmentId:selected,nativeKind:definition.nativeKind,nativeVariant:definition.nativeVariant||'',allowedEquipmentIds:allowed,componentEquipmentIds:components,componentsText:item.componentsText,provenance:JSON.parse(JSON.stringify(item.provenance)),bindingStatus:'semantic-native-binding; not geometry/contact/operation verification',config:Object.assign({withPanel:false},spec.config||{})});
+  if(allowed.length>1){
+   result.defaultEquipmentId=spec.catalogueEquipmentId;
+   result.equipmentChoices=equipmentChoices(result);
+  }
   delete result.choices;return result;
  });
 }

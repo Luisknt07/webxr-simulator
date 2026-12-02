@@ -1,4 +1,5 @@
 import schema from '../../modules/logistica-industrial/contracts/behaviors.js';
+import DemoMissions from './DemoMissions.js';
 
 /** Orders schedule the native source; inventory and dispatch keep native custody. */
 export default class PublicDemoOperations {
@@ -16,10 +17,11 @@ export default class PublicDemoOperations {
   this.run=this.simulation.runSequence;this.catalog=schema.productSources.normalizeCatalog(source.components.source.config.catalog);
   this.orders=[];this.inspections=new Map();this.shipments=[];this.withdrawn=0;this.receivingPaused=false;this.elapsed=3;this.sequence=0;this.version=0;
   this.bindings=new Map();this.movements=[];this.custody=new Map();this.nextObservation=0;this.shippedCount=0;this.shippedUnits=0;
+  this.missions=new DemoMissions(this,this.missions?.results,this.missions?.plans);
  }
  exportLedger(){
   this.syncRun();if(!this.orders)return undefined;
-  return {version:1,orders:this.orders.map(o=>({...o})),catalog:this.catalog.map(p=>({...p})),
+  return {version:1,missions:this.missions.exportState(),orders:this.orders.map(o=>({...o})),catalog:this.catalog.map(p=>({...p})),
    inspections:[...this.inspections].slice(-128).map(([id,row])=>({id,...row})),shipments:this.shipments.slice(-64).map(({id,name,sku,units,mass,time})=>({id,name,sku,units,mass,time})),
    bindings:[...this.bindings].slice(-128).map(([id,orderId])=>({id,orderId})),movements:this.movements.slice(-128),withdrawn:this.withdrawn,receivingPaused:this.receivingPaused,sequence:this.sequence,shippedCount:this.shippedCount,shippedUnits:this.shippedUnits};
  }
@@ -37,6 +39,7 @@ export default class PublicDemoOperations {
   this.custody.clear();for(const o of this.movements)this.custody.set(o.id,o.place);
   this.shippedCount=Math.max(this.shipments.length,num(ledger.shippedCount));this.shippedUnits=Math.max(this.shipments.reduce((sum,row)=>sum+row.units,0),num(ledger.shippedUnits));
   this.sequence=Math.max(Math.floor(num(ledger.sequence)),...this.orders.map(o=>/^L\d{1,9}$/.test(o.id)?Number(o.id.slice(1)):0));this.receivingPaused=ledger.receivingPaused===true;this.withdrawn=num(ledger.withdrawn);this.version++;
+  this.missions.restore(ledger.missions);
  }
  trace(row,kind){
   const place=row.location||'';this.custody.set(row.id,place);
@@ -55,6 +58,7 @@ export default class PublicDemoOperations {
    }
   }
   for(const id of this.custody.keys())if(!live.has(id))this.custody.delete(id);
+  this.missions.observe();
   for(const history of [this.inspections,this.bindings])if(history.size>128){
    for(const id of history.keys()){if(history.size<=128)break;if(!live.has(id))history.delete(id);}
   }
@@ -126,6 +130,7 @@ export default class PublicDemoOperations {
   const entry=this.entry(id),r=this.refs().dispatch,index=entry.product.item.palletIndex;
   if(!this.simulation.palletQueueRuntime.releasePallet(r,index))throw Error('Despeja la carga y habilita despacho para expedir.');
   this.shipments.push({...row,time:this.simulation.time});if(this.shipments.length>64)this.shipments.shift();this.shippedCount++;this.shippedUnits+=row.units;this.trace(row,'Expedición');this.event('shipment-confirmed','Expedido '+row.id+' · '+row.units+' unidades / '+row.mass+' kg.');
+  this.missions.shipment(row);
  }
  snapshot(){
   this.syncRun();const r=this.refs(),s=this.simulation,c=r.source.components.source,arrival=r.arrival.components.source,assembly=r.assembly.components.palletQueue,rack=r.rack.components.palletQueue,dispatch=r.dispatch.components.palletQueue;
@@ -133,6 +138,7 @@ export default class PublicDemoOperations {
   const machines=r.records.map(record=>{const c=s.machineComponent(record),v=record.variables;return{id:record.id,name:record.object.name,state:c.emergency?'Emergencia':c.paused?'Pausa':c.powered===false?'Apagado':!c.running?'Detenido':v.blocked||v.transferBlocked?'Esperando':'En marcha',paused:!!c.paused,emergency:!!c.emergency};});
   let instruction='Inicio: prepara una tipología y cantidad en RECEPCIÓN y autoriza la entrada. Fin: deposita en DESPACHO, inspecciona y confirma Expedir.',tone='live';
   if(machines.some(m=>m.emergency)){tone='danger';instruction='Emergencia enclavada. Revisa el área, pulsa Rearmar y después Iniciar.';}
+  else if(this.missions.active)instruction=this.missions.instruction();
   else if(!c.running){tone='stopped';instruction='Línea detenida. Pulsa Iniciar para continuar las cargas y los lotes existentes.';}
   else if(ready){tone='ready';instruction='Pallet disponible en 04 RECOGIDA: A en Quest o G en escritorio. Deposita con A o K en almacén o despacho.';}
   else if(!this.orders.some(o=>o.authorized&&!o.cancelled&&o.admitted<o.quantity)&&!c.generatedUnits)instruction='Recepción espera tu orden: elige producto y cantidad, pulsa Preparar lote y después Autorizar entradas.';

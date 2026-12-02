@@ -155,6 +155,12 @@ export function buildCediFacility(doc,roomId,plan,objects=[]){
   for(const dock of layout.docks){
    openings.push({...dock,purpose:dock.purpose==='receiving'?'Recepción':'Despacho',normal:[0,0,1]});frameDoor('x',22,dock.center,dock.width,dock.height);
    for(const side of [-1,1]){box('rubber',[dock.center+side*2.28,2.4,22.12],[.3,4.8,.34]);box('rubber',[dock.center+side*1.75,-.28,22.28],[.3,.85,.3]);box('yellow',[dock.center+side*2.48,.6,21.65],[.17,1.2,.17]);}
+   const occupied=plan.id==='CEDI-01'&&dock.center===-22||plan.id==='CEDI-05'&&dock.center===14;
+   if(occupied){
+    const halfInside=1.23,sideWidth=dock.width/2-halfInside,clearHeight=2.81;
+    for(const sign of [-1,1])box('rubber',[dock.center+sign*(halfInside+sideWidth/2),clearHeight/2,22.35],[sideWidth,clearHeight,.32]);
+    box('rubber',[dock.center,(clearHeight+dock.height)/2,22.35],[dock.width,dock.height-clearHeight,.32]);
+   }
    box('rubber',[dock.center,4.98,22.12],[4.86,.28,.34]);box('roof',[dock.center,5.3,22],[4.65,.42,.5]);
    // Flush, physically supported transfer plates keep both deck heights zero.
    // A 1.5 mm lip separates the tread from the underlying floor at the joint.

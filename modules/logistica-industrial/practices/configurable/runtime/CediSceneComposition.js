@@ -13,7 +13,7 @@ import geometryFactory from '../../../functions/equipamiento/runtime/EquipmentGe
 // areas use baked versions of the very same native equipment, without timers,
 // stock producers, controls or an additional renderer.
 const POSES={
- 'CEDI-01':{E01:[-22,-1.147,27.9,Math.PI/2],E02:[-22,1,20.5,Math.PI/2],E03:[-22,0,17,0],E04:[-27,1,4,0],E05:[-6,1,3,0],E07:[-18,1,10,0],E08:[-27,1.28,9,0]},
+ 'CEDI-01':{E01:[-22,-1.147,27.9,Math.PI/2],E02:[-22,1,20.5,Math.PI/2],E03:[-22,0,17,0],E04:[-27,1,4,0],E05:[-6,1,3,0],E06:[-15,1,2,0],E09:[-12,0,2,0],E07:[-18,1,10,0],E08:[-27,1.28,9,0]},
  'CEDI-02':{E01:[-20,1,10,0],E02:[-20,1,-15,0],E03:[-8,1,-15,0],E04:[6,1,0,0],E05:[-20,0,14.5,Math.PI],E06:[-15,1.28,5,0],E07:[-6,1,3,0],E08:[-9,0,10,0]},
  'CEDI-03':{E01:[2,1.28,6,0],E02:[6,1,0,0],E03:[15,1,0,0],E04:[4,0,4,0],E05:[21,1,0,0],E06:[21,1,4,0],E07:[15,1,5,0]},
  'CEDI-04':{E01:[5,1,8,0],E02:[12,1,8,0],E03:[18,1,8,0],E04:[22,1,12,0],E05:[18,1,12,0],E06:[13,1,12,0],E07:[22,0,15.5,Math.PI],E08:[7,1.28,12,0]},
@@ -25,7 +25,10 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 
 export function arrangeCediPractice(doc,plan,rows,built,objects,api){
  if(!/^CEDI-0[1-5]$/.test(plan.id))return null;
- const byAlias=alias=>doc.getObject(rows.find(row=>row.alias===alias).objectId),moved=new Set(),transforms=new Map(),poses=POSES[plan.id];
+ const byAlias=alias=>doc.getObject(rows.find(row=>row.alias===alias).objectId),moved=new Set(),transforms=new Map(),poses={...POSES[plan.id]};
+ // The segregated intake bay opens directly onto the receiving aisle, clear of packaging stock.
+ if(built.receiving&&plan.caseId==='C')poses.E05=[-14,1,9,0];
+ if(built.receiving)for(const move of plan.layout.overrides.filter(row=>['E04','E08'].includes(row.alias)))poses[move.alias]=[move.x,poses[move.alias][1],move.z,THREE.Math.degToRad(move.yaw||0)];
  for(const row of rows){
   const root=doc.getObject(row.objectId),pose=poses[row.alias];if(!pose)continue;
   const from=root.position.clone(),forward=new THREE.Vector3(0,0,1).applyQuaternion(root.quaternion),yaw=pose[3]-Math.atan2(forward.x,forward.z),q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw),to=new THREE.Vector3(...pose.slice(0,3));
@@ -43,7 +46,10 @@ export function arrangeCediPractice(doc,plan,rows,built,objects,api){
  // Receiving had individually positioned fixtures rather than alias children.
  if(built.receiving){
   const r=built.receiving;for(const key of ['inspectionIds','quarantineIds'])for(const id of r[key]||[]){const object=doc.getObject(id);if(!object||moved.has(id))continue;const fn=transforms.get(key==='inspectionIds'?'E04':'E05');doc.setTransform(object,{position:fn(object.position).toArray()});moved.add(id);}
-  r.inspectionCenter=[-24,0,4];r.inspectionExit={x:-24,z:14.5};for(const id of r.inspectionIds){const object=doc.getObject(id);doc.setTransform(object,{position:[-24,1,4],rotation:[0,0,0]});}
+  const desk=byAlias('E04').position,[cx,cz]=operatingData.receivingScenarios.inspectionBay(desk.x,desk.z);
+  r.inspectionCenter=[cx,0,cz];r.inspectionExit={x:cx,z:14.5};
+  for(const id of r.inspectionIds)doc.setTransform(doc.getObject(id),{position:[cx,1,cz],rotation:[0,0,0]});
+  if(plan.caseId==='C')for(const id of r.quarantineIds)doc.setTransform(doc.getObject(id),{rotation:[0,Math.PI,0]});
   for(const [index,id]of built.sourceIds.entries()){
    const seat=doc.getObject(id),product=doc.getObject(built.palletIds[index]),z=23+index*.98;
    doc.setTransform(seat,{position:[-22,1,z],rotation:[0,0,0]});doc.setTransform(product,{position:[-22,.005,z],rotation:[0,0,0]});
@@ -52,7 +58,7 @@ export function arrangeCediPractice(doc,plan,rows,built,objects,api){
   // receiver heading to its authored approach avoids driving through either
   // the inspection scale or pallets already released in the front row.
   for(const [index,id]of built.receiverIds.entries())doc.setTransform(doc.getObject(id),{position:[-20+(index%3)*1.5,1,9+Math.floor(index/3)*1.7],rotation:[0,Math.PI,0]});
-  for(const [id,position]of [[r.restraintId,[-23.6,-.147,27]],[r.readerId,[-25.5,1,4]],[r.scaleId,[-21.5,1,4]]])if(id&&doc.getObject(id))doc.setTransform(doc.getObject(id),{position,rotation:[0,id===r.restraintId?Math.PI/2:0,0]});
+  for(const [id,position]of [[r.restraintId,[-23.6,-.147,27]],...(r.readerIds||[r.readerId]).map((id,n)=>[id,[desk.x+1.5,1,desk.z+n*.5]]),[r.scaleId,[cx+2.5,1,cz]]])if(id&&doc.getObject(id))doc.setTransform(doc.getObject(id),{position,rotation:[0,id===r.restraintId?Math.PI/2:0,0]});
  }
  if(plan.id==='CEDI-05'){
   for(const [index,id]of built.receiverIds.entries())doc.setTransform(doc.getObject(id),{position:[14,1,23+(1-index)*.98],rotation:[0,0,0]});
@@ -62,7 +68,7 @@ export function arrangeCediPractice(doc,plan,rows,built,objects,api){
  for(const task of built.tasks||[]){
   const source=doc.getObject(task.sourceId),target=doc.getObject(task.destinationId),product=doc.getObject(task.productId);if(!source||!target)continue;
   const pickup=approach(source),destination=approach(target);
-  if(plan.id==='CEDI-01'){pickup.x=-22;pickup.z=19;destination.x=target.position.x;destination.z=target.position.z+3;task.route=[pickup,{x:-22,z:14},{x:-24,z:10},{x:-24,z:6.5},clone(built.receiving.inspectionExit),{x:-12,z:16.5},{x:destination.x,z:14.5},destination];}
+  if(plan.id==='CEDI-01'){pickup.x=-22;pickup.z=19;destination.x=target.position.x;destination.z=target.position.z+3;task.route=[pickup,{x:-22,z:14},{x:built.receiving.inspectionCenter[0],z:10},{x:built.receiving.inspectionCenter[0],z:built.receiving.inspectionCenter[2]+2.5},clone(built.receiving.inspectionExit),{x:-12,z:16.5},{x:destination.x,z:14.5},destination];}
   else if(plan.id==='CEDI-02'){task.route=[pickup,{x:pickup.x,z:7},{x:-12,z:7},{x:-12,z:-7},{x:destination.x,z:-7},destination];}
   else {pickup.z=source.position.z-3.5;destination.z=target.position.z-3.5;task.route=[pickup,{x:27,z:12},{x:27,z:18},{x:destination.x,z:18},destination];}
   task.pickupRoute=[pickup];
@@ -233,7 +239,7 @@ export function buildCediContext(doc,roomId,plan,objects,api){
    const entry=bake(key,rack.zone,body,position.concat(rack.yaw),long?'Long structural sections':loadType+' '+cell.code);
    displayStock.push({key,zone:rack.zone,sku:long?'REF-PERFIL':profile.sku,abc:profile.abc,handling:long?'long-stock':profile.handling,loadType,supportFixtureKey:fixtureKey,locationCode:cell.code,position:position.slice(),yaw:rack.yaw,contextKey:entry.key,operational:false});return entry;
   };
-  for(const row of CONTEXT){const [key,zone,kind,equipment,pose,active,values]=row;if(!includesZone(zone)||operation&&/^receiving-qc-/.test(key)||active===plan.id||plan.id==='CEDI-02'&&key==='picking-A')continue;
+  for(const row of CONTEXT){const [key,zone,kind,equipment,pose,active,values]=row;if(!includesZone(zone)&&!(plan.id==='CEDI-01'&&/^(reserve-[ABC]|reserve-rear-0-0$|picking-A$|packing-manual-1$|asrs-crane-rack-0$|special-enclosed$)/.test(key))||operation&&/^receiving-qc-/.test(key)||active===plan.id||plan.id==='CEDI-02'&&key==='picking-A')continue;
    const body=createCediContextEquipment(row);
    const config=rackConfig(body);
    if(config){

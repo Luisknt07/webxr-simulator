@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),fixture=require('../support/public-demo-fixture.cjs');
 const {buildGuidanceTargets}=require('../../modules/logistica-industrial/functions/montacargas/runtime/VehicleGuidancePlanner.js');
+const {defaultPlan}=require('../../projects/smarttwin/DemoMissions.js');
 
 test('reception requires authorization, preserves declared SKU/quality and cancels only pending quantities',()=>{
  const f=fixture({manual:true}),o=f.operations;try{
@@ -19,13 +20,15 @@ test('reception requires authorization, preserves declared SKU/quality and cance
  }finally{f.close();}
 });
 
-test('three received plastic crates become a real partial pallet and can be forked, inspected and shipped',()=>{
+for(const count of [3,4]) test(count+' crates form a real pallet that can be forked, inspected and shipped',()=>{
  const f=fixture({manual:true}),o=f.operations,s=f.runtime,T=f.THREE;try{
-  o.createOrder('demo-crate',3);o.authorize();const robot=f.record(f.built.robot).components.robot;
-  for(let i=0;i<100*30&&!(robot.completed===3&&!robot.entry&&['idle','return'].includes(robot.phase));i++){f.tick(1/30);assert.equal(robot.fault,'');}
-  assert.equal(robot.completed,3);assert(o.finishPallet());f.tick(22);
+  if(count===4)o.missions.start({...defaultPlan(),route:'dispatch',sku:'demo-crate'});
+  else o.createOrder('demo-crate',count);
+  o.authorize();const robot=f.record(f.built.robot).components.robot;
+  for(let i=0;i<160*30&&!(robot.completed===count&&!robot.entry&&['idle','return'].includes(robot.phase));i++){f.tick(1/30);assert.equal(robot.fault,'');}
+  assert.equal(robot.completed,count);if(count===3)assert(o.finishPallet());f.tick(22);
   const belt=f.record(f.built.pickup),product=belt.components.conveyor.packages[0]?.product;assert(product,'The closed partial pallet reaches collection physically.');
-  const entry=product.sourceEntry;assert.equal(entry.units,3);assert.equal(entry.members.length,3);assert.equal(s.productMetadata(product).mass,31);assert(entry.members.every(m=>m.spec.id==='demo-crate'&&m.product.object.parent===product.object));
+  const entry=product.sourceEntry,mass=25+count*2;assert.equal(entry.units,count);assert.equal(entry.members.length,count);assert.equal(s.productMetadata(product).mass,mass);assert(entry.members.every(m=>m.spec.id==='demo-crate'&&m.product.object.parent===product.object));
   entry.members[0].spec.quality='defective';entry.members[0].spec.defect='damaged';assert.equal(o.snapshot().loads.find(p=>p.id===entry.id).quality,'defective','Inspection must reveal a damaged carton inside an assembled pallet.');
   const truck=f.record(f.built.vehicle),v=truck.components.vehicle,api=s.vehicleRuntime;
   const outlet=f.schema.conveyorLayout.ports(belt.components.conveyor.config).output,approach=s.pathVector(belt,-outlet.tx,-outlet.tz).normalize();
@@ -46,6 +49,11 @@ test('three received plastic crates become a real partial pallet and can be fork
   assert(api.pickup(truck,product),v.warning);assert.equal(v.entry,entry);
   const dispatch=f.record(f.built.destination),placement=s.palletQueueRuntime.placement(dispatch,product);assert(placement);const destination={kind:'stock',targetId:dispatch.id,matrix:placement.matrix,placement};
   const drop=api.dropDock(truck,{},destination);truck.object.position.copy(drop.position);truck.object.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),drop.yaw);f.scene.updateMatrixWorld(true);assert(api.applyPose(truck,{...v.pose,lift:drop.toolY-v.originWorld.y-v.config.forkBaseHeight},false));api.carry(truck,false);f.scene.updateMatrixWorld(true);assert(api.release(truck,destination),v.warning);
-  assert.throws(()=>o.ship(entry.id),/inspecciónala/);o.inspect(entry.id);assert(o.snapshot().loads.find(p=>p.id===entry.id).shippable);o.ship(entry.id);const result=o.snapshot();assert.equal(result.shipped,1);assert.equal(result.shippedUnits,3);assert.equal(result.shipments[0].mass,31);assert.equal(dispatch.components.palletQueue.queue.length,0);assert(!s.products.has(product.object));
+  assert.throws(()=>o.ship(entry.id),/inspecciónala/);o.inspect(entry.id);assert(o.snapshot().loads.find(p=>p.id===entry.id).shippable);o.ship(entry.id);const result=o.snapshot();assert.equal(result.shipped,1);assert.equal(result.shippedUnits,count);assert.equal(result.shipments[0].mass,mass);assert.equal(dispatch.components.palletQueue.queue.length,0);assert(!s.products.has(product.object));
+  if(count===4){
+    assert.equal(o.missions.active,null);assert.equal(o.missions.results.at(-1).outcome,'passed');assert.equal(o.missions.results.at(-1).quantity,4);
+    o.missions.start({...defaultPlan(),route:'dispatch',sku:'demo-crate'});
+    assert.equal(o.orders.length,2,'El despacho anterior ya dejó libre la línea.');
+  }
  }finally{f.close();}
 });

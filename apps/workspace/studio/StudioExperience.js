@@ -67,7 +67,10 @@ export default class StudioExperience {
     window.addEventListener('pagehide',()=>{this.localDriverAvatar.dispose();this.sceneDrone.dispose();this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
     this.immersiveMenu = new ImmersiveStudioMenu(this);this.wristConsole=new XRWristConsole(this);
     this.missionOverlay = new VehicleMissionOverlay();
-    this.practiceGuideAvatar = new PracticeGuideAvatar({context:this.ctx,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();},getTourState:()=>!this.editor.initializing&&!this.editor.loadingProject&&this.client.user&&!this.editor.practiceController?{title:this.editor.currentProject&&this.editor.currentProject.name||'Explora el escenario',lastMessage:this.ctx.drivingVehicle?'Manipula los mandos del vehículo; consulta Controles para conocer sus funciones.':this.ctx.desktopFlight?'Explora en dron. Q sube y E baja; pulsa Dron para volver a caminar.':'Recorre la escena y selecciona sus objetos. Usa Guía para consultar la documentación o Chat para preguntar.'}:null});
+    this.practiceGuideAvatar = new PracticeGuideAvatar({context:this.ctx,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();},getTourState:()=>!this.editor.initializing&&!this.editor.loadingProject&&this.client.user&&!this.editor.practiceController?{
+      title:this.editor.currentProject&&this.editor.currentProject.name||'Explora el escenario',
+      lastMessage:this.editor.demoWarehouse?.missionTablet?.guideInstruction || (this.ctx.drivingVehicle?'Manipula los mandos del vehículo. Consulta Controles para conocer sus funciones.':this.ctx.desktopFlight?'Explora en dron. Q sube y E baja. Pulsa Dron para volver a caminar.':this.editor.demoWarehouse?.missionTablet?'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.':'Recorre la escena y selecciona sus objetos. Usa Guía para consultar la documentación o Chat para preguntar.')
+    }:null});
     this.practiceGuideAvatar.mount();
     const startRuntime = editor.startRuntime.bind(editor);
     editor.startRuntime = () => { if (this.sharedGrabs) this.sharedGrabs.detach(); startRuntime(); this.applySpawn(); };
@@ -105,10 +108,11 @@ export default class StudioExperience {
   async continueInitialExperience(){
     const invitation = new URL(window.location).searchParams.get('room');
     if (invitation && !ROOM_IDS.includes(invitation) && this.client.user) {this.prepareRoomEntry(()=>this.joinRoom(invitation));return;}
-    if(new URL(window.location).pathname==='/play'){await this.editor.ready;const params=new URL(window.location).searchParams;if(params.has('practice')){try{const restored=this.practiceCampaign.navigationSettings(params);if(!restored.restored){window.location.replace('/play?configure='+encodeURIComponent(params.get('practice')));return;}await this.practiceCampaign.launch(params.get('practice'),restored.settings);if(params.get('group')==='create'){await this.createSharedRoom();this.open('rooms');}}catch(error){this.message(error.message);this.open('scenes');}}else if(!['scene','libraryScene','project'].some(key=>params.get(key)))this.open('scenes');if(['rooms','scenes','examples'].includes(params.get('panel')))this.open(params.get('panel'));}
+    if(new URL(window.location).pathname==='/play'){await this.editor.ready;const params=new URL(window.location).searchParams;if(params.has('practice')){try{const restored=this.practiceCampaign.navigationSettings(params);if(!restored.restored){window.location.replace('/play?configure='+encodeURIComponent(params.get('practice')));return;}await this.practiceCampaign.startConfigured(params.get('practice'),restored.settings,{createRoom:params.get('group')==='create'});}catch(error){this.message(error.message);this.open('scenes');}}else if(!['scene','libraryScene','project'].some(key=>params.get(key)))this.open('scenes');if(['rooms','scenes','examples'].includes(params.get('panel')))this.open(params.get('panel'));}
   }
   needsAvatarSetup(){return !!(this.client.user&&this.client.user.avatar&&this.client.user.avatar.configured!==true);}
-  prepareRoomEntry(action){this.avatarSession=true;this.avatarNext=async()=>{await action();this.open('rooms');if(this.room&&this.client.user.avatar.representation==='camera'&&!this.ctx.vrMode)await this.roomMedia.requestCameraOnConnect();};this.open('avatar');}
+  showConnectedRoom(){if(this.room?.state?.practice)this.close();else this.open('rooms');}
+  prepareRoomEntry(action){this.avatarSession=true;this.avatarNext=async()=>{await action();this.showConnectedRoom();if(this.room&&this.client.user.avatar.representation==='camera'&&!this.ctx.vrMode)await this.roomMedia.requestCameraOnConnect();};this.open('avatar');}
   async avatarSaved(){const next=this.avatarNext;this.avatarNext=null;this.avatarSession=false;this.identity();this.close();if(next){try{await next();}catch(error){this.open('rooms');this.message(error.message);}}else this.open('personal');}
   identity() {
     if(this.practiceCampaign)this.practiceCampaign.identityChanged();
@@ -242,6 +246,7 @@ export default class StudioExperience {
       {id:'guide',label:'Guía',icon:'guide',action:()=>this.guideButton.click()},
       {id:'flight',label:'Dron',icon:'move',action:()=>this.setDesktopFlight(!this.ctx.desktopFlight),getState:()=>{const state=getSceneCameraMode(this.ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
       {id:'controls',label:'Controles',icon:'controls',action:()=>this.open('controls')},
+      {id:'missions',label:'Misiones',icon:'results',action:()=>this.editor.demoWarehouse?.openMissions?.(),getState:()=>({hidden:!this.editor.demoWarehouse?.missionTablet,pressed:!!this.editor.demoWarehouse?.opened && this.editor.demoWarehouse.missionTablet?.reading==='Misiones de la demo'})},
       {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>this.editor.demoWarehouse?.toggle(),getState:()=>({hidden:!this.editor.demoWarehouse,pressed:!!this.editor.demoWarehouse?.opened,title:'Tableta WMS · 8'})},
       {id:'camera',label:'Cámara',icon:'camera',action:()=>this.open('camera')},
       {id:'account',label:'Mi espacio',icon:'account',action:()=>this.open(this.client.user?'personal':'account')}
@@ -598,9 +603,9 @@ export default class StudioExperience {
     return playRoutes.roomCode(value);
   }
   roomInvitation(){const media=this.client.capabilities&&this.client.capabilities.roomRealtime,origin=media&&media.inviteOrigin||new URL(window.location).origin,url=new URL('/play',origin);url.searchParams.set('room',this.room.code);return url.href;}
-  async joinRoom(code, role) { const invitation=this.roomCode(code);if(this.needsAvatarSetup()){this.avatarNext=async()=>{await this.joinRoom(invitation,role);this.open('rooms');};this.open('avatar');return;}const room = await this.client.joinRoom(invitation, role); await this.attachRoom(room); }
+  async joinRoom(code, role) { const invitation=this.roomCode(code);if(this.needsAvatarSetup()){this.avatarNext=async()=>{await this.joinRoom(invitation,role);this.showConnectedRoom();};this.open('avatar');return;}const room = await this.client.joinRoom(invitation, role); await this.attachRoom(room); }
   async createSharedRoom(){
-    if(this.needsAvatarSetup()){this.avatarNext=async()=>{await this.createSharedRoom();this.open('rooms');};this.open('avatar');return;}
+    if(this.needsAvatarSetup()){this.avatarNext=async()=>{await this.createSharedRoom();this.showConnectedRoom();};this.open('avatar');return;}
     if(this.enteringRoom)return this.enteringRoom;
     this.enteringRoom=this.createSharedRoomNow();try{return await this.enteringRoom;}finally{this.enteringRoom=null;}
   }
@@ -703,6 +708,12 @@ export default class StudioExperience {
     if (this.education) (this.editor.simulation.events || []).forEach(event => this.education.event(event));
     this.editor.simulationPaused = true;
   }
+  restartSimulationTurn() {
+    const previous=this.editor.lineMonitors?.extension?.operations?.missions;
+    this.editor.startRuntime();
+    const current=this.editor.lineMonitors?.extension?.operations?.missions;
+    if(previous && current)current.restore({plans:previous.plans,results:previous.results});
+  }
   async applyEvents(events, roomUpdate) {
     const applied = this.appliedEvents, roomId = roomUpdate && roomUpdate.id || this.room && this.room.id;
     const current = () => this.room && this.room.id === roomId && this.appliedEvents === applied;
@@ -714,7 +725,14 @@ export default class StudioExperience {
       if (!current()) return;
       if (event.type === 'action' && payload && this.room.role === 'host') {
         this.applyingNetwork = true;
-        try { if(payload.type==='practice-command'&&this.editor.transientPractice){this.editor.practiceController?.perform(payload.action,payload.fields||{});}else if (payload.type === 'control') this.rawCommand(payload.objectId, payload.action, payload.value, payload.scope); else if (payload.type === 'simulation') { if (payload.action === 'reset') { if (this.sharedGrabs) this.sharedGrabs.detach(); this.editor.startRuntime(); } this.editor.simulationPaused = payload.action === 'pause'; } }
+        try {
+          if(payload.type==='practice-command' && this.editor.transientPractice)this.editor.practiceController?.perform(payload.action,payload.fields||{});
+          else if(payload.type==='control')this.rawCommand(payload.objectId,payload.action,payload.value,payload.scope);
+          else if(payload.type==='simulation'){
+            if(payload.action==='reset')this.restartSimulationTurn();
+            this.editor.simulationPaused=payload.action==='pause';
+          }
+        }
         catch (error) { this.message('Acción de sala rechazada: ' + error.message); }
         finally { this.applyingNetwork = false; }
       }

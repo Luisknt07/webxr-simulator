@@ -22,7 +22,7 @@ export function createReceivingAnalyticsBoard(document,roomId,options={}){
  display.userData.cediReceivingAnalytics={version:1,source:'native-receiving-ledger'};
  const yaw=rotation[1]||0,local=(x,y,z)=>[position[0]+Math.cos(yaw)*x+Math.sin(yaw)*z,y,position[2]-Math.sin(yaw)*x+Math.cos(yaw)*z];
  const top=position[1]+height/2,ceiling=options.ceiling||10.2;
- for(const side of [-1,1]){part('WMS · Suspensión de techo','#384746',local(side*width*.37,(top+ceiling)/2,0),[.02,ceiling-top,.02]);part('WMS · Anclaje superior','#354341',local(side*width*.37,ceiling-.022,0),[.12,.045,.1]);}
+ if(!options.floating)for(const side of [-1,1]){part('WMS · Suspensión de techo','#384746',local(side*width*.37,(top+ceiling)/2,0),[.02,ceiling-top,.02]);part('WMS · Anclaje superior','#354341',local(side*width*.37,ceiling-.022,0),[.12,.045,.1]);}
  // Persist the editor standby legend through the existing native text atlas.
  // The native atlas adds .023 m above its authored floor. Account for that
  // in the root pose rather than relying on a negative floorY surviving import.

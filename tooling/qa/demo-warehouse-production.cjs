@@ -215,11 +215,18 @@ async function inspectTabletControls(b, profile) {
       return [{control:control.getAttribute('aria-label')||control.value||control.textContent,over:hit?.className||hit?.tagName}];
     });
     const rect=frame.getBoundingClientRect();
-    return {blocked,visible:rect.left>=0 && rect.top>=0 && rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1,
+    const guide=document.querySelector('.st-practice-guide:not([hidden])');
+    const guideButtons=guide ? [...guide.querySelectorAll('.st-guide-launcher,.st-guide-actions button')].filter(button=>button.getClientRects().length) : [];
+    const coveredGuideButtons=guideButtons.filter(button=>{
+      const bounds=button.getBoundingClientRect();
+      return rect.left<bounds.right && rect.right>bounds.left && rect.top<bounds.bottom && rect.bottom>bounds.top;
+    }).map(button=>button.getAttribute('aria-label')||button.textContent);
+    return {blocked,coveredGuideButtons,visible:rect.left>=0 && rect.top>=0 && rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1,
       inside:screen.contains(frame.querySelector('select')) && screen.contains(frame.querySelector('ul'))};
   },tablet);
   await b.screenshot('dispatch-tablet-'+profile);
   assert(layout.inside && layout.visible && !layout.blocked.length, 'Pantalla o controles fuera de alcance: '+JSON.stringify(layout));
+  assert.deepEqual(layout.coveredGuideButtons,[],'La tableta debe dejar libres los controles de Jarvis.');
   const walking=await walkWithTablet(b);
   await tabletKey(b);
   await b.until(()=>b.call(s=>!document.querySelector(s),tablet),'La segunda pulsación de 8 debe guardar la tableta.',8000);
@@ -573,7 +580,41 @@ async function packScannedBottle(b, peer) {
   return {...identity,container:'PACK-BOX',units:1,peerVerified:!!peer,readerReady:true,guide};
 }
 
-async function sharedScope(b, fixture, password,report) {
+const missionDock='[data-tour-tool="missions"]';
+const terminalRef='(window.smartTwinViewer?.context?.demo?.warehouse || window.context?.editor?.demoWarehouse)';
+async function configureMission(b) {
+  await b.until(()=>b.call(s=>!!document.querySelector(s)?.getClientRects().length,missionDock),'Falta el acceso a Misiones.');
+  await click(b,missionDock);
+  await click(b,'[data-demo-action="map"]');
+  await b.until(()=>b.evaluate(`/REC-01.*A01.*Tu posición/.test(document.querySelector('.st-demo-mission-controls canvas')?.getAttribute('aria-label'))`),'El plano no ubica el muelle, la estantería y al usuario.');
+  await click(b,'[data-demo-action="missions"]');
+  await click(b,'[data-demo-action="plan"]');
+  await b.until(()=>b.evaluate('document.querySelectorAll("[data-demo-slot]").length===12'),'Falta el plano de posiciones del rack.');
+  assert(await b.evaluate('document.querySelector(\'[data-demo-slot="0"]\').disabled'),'La celda inicial de DEMO-STOCK-01 se ofrece como libre.');
+  await click(b,'[data-demo-slot="4"]');
+  await click(b,'[data-demo-action="save"]');
+  await click(b,'[data-demo-action="start"]');
+  await b.until(()=>b.evaluate(terminalRef+'.operations.missions.active?.plan.layout==="custom"'),'No arrancó el plan personalizado.');
+  assert.deepEqual(await b.evaluate(terminalRef+'.operations.missions.active.plan.slots'),[4,6]);
+  return await b.evaluate(terminalRef+'.operations.missions.active.id');
+}
+async function stopMission(b) {
+  await click(b,missionDock);
+  await click(b,'[data-demo-action="stop"]');
+  await click(b,'[data-demo-action="finish"]');
+  await b.until(()=>b.evaluate('document.querySelector(".st-demo-results tbody tr")?.textContent.includes("Interrumpido")'),'Falta el resultado del intento.');
+}
+async function restartMissionTurn(b,attempt) {
+  const sequence=await b.evaluate(terminalRef+'.runtime.runSequence');
+  await click(b,'[data-demo-action="new-turn"]');
+  await click(b,'[data-demo-action="restart"]');
+  await b.until(()=>b.evaluate(terminalRef+'?.runtime.runSequence>'+sequence+' && '+terminalRef+'?.controller.current()'),'No arrancó el siguiente turno.',45000);
+  await click(b,missionDock);
+  await click(b,'[data-demo-action="recall"]');
+  assert.deepEqual(await b.evaluate(terminalRef+'.missionTablet.plan.slots'),[4,6]);
+  assert.equal(await b.evaluate(terminalRef+'.operations.missions.results.at(-1).id'),attempt);
+}
+async function sharedScope(b, fixture, password,report,missionsOnly=false) {
   await click(b,tablet+' [data-wms-close]');
   await click(b,'.studio-rooms');
   await b.until(()=>b.evaluate('!!document.querySelector("[data-room-create]")'),'Falta el control para crear sala.');
@@ -599,6 +640,8 @@ async function sharedScope(b, fixture, password,report) {
   assert.equal(observed.status,200);assert.deepEqual(observed.json.scans.map(s=>s.code),[captured.expected]);
   const denied=await request(fixture.origin,endpoint,'POST',observed.json.scans[0],cookie,id);assert.equal(denied.status,403);
   const own=await request(fixture.origin,base+'practices/demo-scans','GET',undefined,cookie,id);assert.deepEqual(own.json.scans,[]);
+  const attempt=missionsOnly?await configureMission(b):null;
+  if(attempt)await click(b,tablet+' [data-wms-close]');
   const participant='qa_embalaje_demo';
   assert.equal((await request(fixture.origin,base+'register','POST',{username:participant,displayName:'Operaria de embalaje',password})).status,201);
   const packing=await withBrowser(fixture,report,async guest=>{
@@ -611,6 +654,18 @@ async function sharedScope(b, fixture, password,report) {
     assert.equal(await guest.evaluate('context.studio.room.role'),'participant');
     await guest.call(()=>context.studio.close());
     await openTablet(guest);
+    if(attempt){
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse.operations.missions.active?.id===id,attempt),'El invitado no recibió la misión del anfitrión.',45000);
+      await click(guest,missionDock);
+      assert.equal(await guest.evaluate('!!document.querySelector("[data-demo-action=stop]")'),false);
+      const scan=await scanProduct(guest);
+      await b.until(()=>b.call(code=>context.editor.demoWarehouse.operations.missions.active?.scanned.includes(code),scan.expected),'La lectura del participante no llegó al anfitrión con la tableta guardada.',45000);
+      assert.equal(await b.evaluate(terminalRef+'.operations.missions.quantity()'),0);
+      await stopMission(b);
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse.operations.missions.results.some(r=>r.id===id&&r.outcome==='stopped'),attempt),'El resultado no llegó al invitado.',45000);
+      await restartMissionTurn(b,attempt);
+      return {attempt,participantScan:scan.selected,sharedResult:true,repeated:true};
+    }
     return packScannedBottle(guest,b);
   });
   return {hostScanned:captured.selected,observerRead:true,observerWrite:denied.status,personalReads:own.json.scans.length,packing};
@@ -639,6 +694,24 @@ async function run() {
           await b.call(pwd=>{const form=document.querySelector('#login');form.elements.username.value='qa_production_owner';form.elements.password.value=pwd;form.requestSubmit();},password);
         }
         await waitForScene(b,profile);
+        if(process.argv.includes('--missions-only')){
+          let result;
+          if(profile==='public'){
+            const attempt=await configureMission(b);
+            assert.equal(await b.evaluate(terminalRef+'.scannerEquipped'),false);
+            const scan=await scanProduct(b);
+            assert.equal(await b.evaluate(terminalRef+'.operations.missions.active.scanned.length'),1);
+            assert.equal(await b.evaluate(terminalRef+'.operations.missions.quantity()'),0);
+            await stopMission(b);
+            const saved=await b.evaluate('JSON.parse(localStorage.getItem('+terminalRef+'.missionTablet.cacheKey))');
+            assert.equal(saved.results.at(-1).id,attempt);assert.equal(saved.plans.at(-1).layout,'custom');
+            await restartMissionTurn(b,attempt);
+            result={attempt,scan:scan.selected,planSaved:true,resultSaved:true,repeated:true};
+          }else{
+            await openTablet(b);result=await sharedScope(b,fixture,password,report,true);
+          }
+          report.profiles[profile]=result;console.log(JSON.stringify({profile,...result}));return;
+        }
         if(process.argv.includes('--packing-only')){
           await openTablet(b);
           const result=profile==='public'?await packScannedBottle(b):await sharedScope(b,fixture,password,report);

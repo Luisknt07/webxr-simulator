@@ -1,7 +1,8 @@
 'use strict';
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
 const progress=require('../schema/PracticeProgress.cjs');
 const recipes=require('../configurable/Recipes.cjs');
+const receivingScenarios=require('../configurable/ReceivingScenarios.cjs');
 const sessionSchema=require('../schema/PracticeSession.cjs');
 const {normalizeScan,HISTORY_LIMIT}=require('../schema/WarehouseScan.cjs');
 const canonicalSettings=value=>sessionSchema.normalizeAttemptSettings(recipes.normalizedOptions(value));
@@ -14,6 +15,11 @@ module.exports=class PracticeProgressService {
  CREATE TABLE IF NOT EXISTS logistics_practice_progress(user_id TEXT PRIMARY KEY REFERENCES studio_users(id) ON DELETE CASCADE,value TEXT NOT NULL,updated_at INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS logistics_practice_attempts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES studio_users(id) ON DELETE CASCADE,practice_id TEXT NOT NULL,source_sha256 TEXT NOT NULL,settings TEXT NOT NULL,created_at INTEGER NOT NULL,completed_at INTEGER,receipt TEXT,checkpoint TEXT);
  CREATE INDEX IF NOT EXISTS logistics_practice_attempt_owner ON logistics_practice_attempts(user_id,created_at);
+ CREATE TABLE IF NOT EXISTS logistics_receiving_results(
+   attempt_id TEXT PRIMARY KEY REFERENCES logistics_practice_attempts(id) ON DELETE CASCADE,
+   user_id TEXT NOT NULL REFERENCES studio_users(id) ON DELETE CASCADE, cohort TEXT NOT NULL,
+   passed INTEGER NOT NULL, seconds INTEGER NOT NULL, metres REAL NOT NULL, readers INTEGER NOT NULL, outcome TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS logistics_receiving_cohort ON logistics_receiving_results(cohort,user_id);
  CREATE TABLE IF NOT EXISTS logistics_practice_scans(
    attempt_id TEXT NOT NULL REFERENCES logistics_practice_attempts(id) ON DELETE CASCADE,
    event_id TEXT NOT NULL, scanned_at INTEGER NOT NULL, observation TEXT NOT NULL,
@@ -69,7 +75,22 @@ module.exports=class PracticeProgressService {
   send(200,{recorded:true,scan:unpack(row)});return true;
  }
  read(userId){const row=this.db.prepare('SELECT value FROM logistics_practice_progress WHERE user_id=?').get(userId),value=row?JSON.parse(row.value):null;return progress.normalize(value&&value.sourceSha256!==progress.SOURCE_SHA256?null:value,userId);}
- settings(data){const value=recipes.normalizedOptions(data),plan=recipes.plan(data.practiceId,Object.assign({},data,value));if(plan.cediData)value.cediData=plan.cediData;return value;}
+ settings(data){
+  const value=recipes.normalizedOptions(data);
+  if(data.practiceId==='CEDI-01'&&!value.receivingDesign)value.receivingDesign=receivingScenarios.design();
+  const plan=recipes.plan(data.practiceId,{...data,...value});
+  if(plan.cediData)value.cediData=plan.cediData;
+  return value;
+ }
+ receivingComparison(attempt,settings,result,userId){
+  const scenario=receivingScenarios,goal=result.goal;
+  const cohort=createHash('sha256').update(JSON.stringify([scenario.rules.version,attempt.source_sha256,settings.caseId,settings.mode,settings.difficulty,settings.device,settings.helps,settings.evaluation,goal,settings.cediData])).digest('hex');
+  this.db.prepare('INSERT OR IGNORE INTO logistics_receiving_results(attempt_id,user_id,cohort,passed,seconds,metres,readers,outcome) VALUES(?,?,?,?,?,?,?,?)').run(attempt.id,userId,cohort,Number(result.passed),result.seconds,result.metres,result.readers,JSON.stringify(result));
+  const own=this.db.prepare('SELECT outcome,attempt_id FROM logistics_receiving_results WHERE cohort=? AND user_id=? ORDER BY rowid DESC LIMIT 64').all(cohort,userId).map(row=>({...JSON.parse(row.outcome),current:row.attempt_id===attempt.id}));
+  const order={service:'seconds,metres,readers',travel:'metres,seconds,readers',resources:'readers,seconds,metres'}[goal];
+  const peer=this.db.prepare('SELECT seconds,metres,readers FROM logistics_receiving_results WHERE cohort=? AND user_id<>? AND passed=1 ORDER BY '+order+' LIMIT 1').get(cohort,userId);
+  return {own:[...scenario.rank(own.filter(row=>row.passed),goal),...scenario.rank(own.filter(row=>!row.passed),goal)],peer:peer||null};
+ }
  roomSetup(user,request){
   this.init();
   if(!request||typeof request!=='object')this.fail(400,'Selecciona una práctica.');
@@ -116,13 +137,18 @@ module.exports=class PracticeProgressService {
    if(!Array.isArray(config.steps)||JSON.stringify(config.steps.map(step=>[step.id,step.guard]))!==JSON.stringify(canonical.steps.map(step=>[step.id,step.guard])))this.fail(400,'Los objetivos no corresponden a esta práctica.');
    try{const expected=sessionSchema.normalizeAdapter({kind:'workflow',requirements:recipes.workflowRequirements(canonical)}),actual=sessionSchema.normalizeAdapter(config.evidenceAdapter);if(JSON.stringify(expected)!==JSON.stringify(actual))this.fail(400,'Las etapas y los actores no corresponden al proceso original.');}catch(error){this.fail(400,error.message);}
    if(attempt.completed_at&&stableEvidence(JSON.parse(attempt.receipt))!==stableEvidence(receipt))this.fail(409,'Este intento ya tiene un resultado confirmado. Inicia otro ensayo para cambiarlo.');
-   let merged;try{progress.validateCompletion(receipt);merged=settings.executionMode==='campaign'&&settings.evaluation==='assessed'?progress.mergeCompletion(this.read(user.id),receipt,{userId:user.id,now:new Date(now).toISOString()}):this.read(user.id);}catch(error){this.fail(400,error.message);}
+   let merged,verified;try{verified=progress.validateCompletion(receipt,{allowUnmetGoal:true});merged=verified.passed!==false&&settings.executionMode==='campaign'&&settings.evaluation==='assessed'?progress.mergeCompletion(this.read(user.id),receipt,{userId:user.id,now:new Date(now).toISOString()}):this.read(user.id);}catch(error){this.fail(400,error.message);}
    // SQLite serializes this synchronous merge and write; a delayed request must
    // still satisfy the currently persisted predecessor chain.
+   let comparison=null;
+   this.db.exec('BEGIN IMMEDIATE');try{
    this.db.prepare('INSERT INTO logistics_practice_progress(user_id,value,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').run(user.id,JSON.stringify(merged),now);
    this.db.prepare('UPDATE logistics_practice_attempts SET completed_at=?,receipt=? WHERE id=? AND user_id=?').run(now,JSON.stringify(receipt),attempt.id,user.id);
    this.db.prepare('DELETE FROM logistics_practice_attempts WHERE id IN (SELECT id FROM logistics_practice_attempts WHERE user_id=? AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT -1 OFFSET 64)').run(user.id);
-   send(200,{progress:merged,access:progress.access(merged,receipt.practiceId)});return true;
+   if(verified.receivingResult)comparison=this.receivingComparison(attempt,settings,{...verified.receivingResult,score:verified.score,passed:verified.passed},user.id);
+   this.db.exec('COMMIT');
+   }catch(error){this.db.exec('ROLLBACK');throw error;}
+   send(200,{progress:merged,access:progress.access(merged,receipt.practiceId),comparison});return true;
   }
   if(parts.length===4&&parts[1]==='attempts'&&parts[3]==='scans'&&['GET','POST'].includes(method)){
    const attempt=this.db.prepare('SELECT id,practice_id FROM logistics_practice_attempts WHERE id=? AND user_id=?').get(parts[2],user.id);

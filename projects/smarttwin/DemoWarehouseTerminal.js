@@ -2,6 +2,7 @@ import PracticeWarehouseTerminal from '../../modules/logistica-industrial/practi
 import data from '../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs';
 import photos from './DemoProductPhotos.cjs';
 import {publicDemoWarehouseScans} from '../../modules/logistica-industrial/scenarios/DemoWarehouseJournal.js';
+import DemoMissionTablet from './DemoMissionTablet.js';
 
 // The same native entry survives the source, belt, robot, vehicle and dispatch.
 // Manual cartons already have an individual SKU that survives unpacking.
@@ -23,6 +24,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     const controller={editor:{ctx,document:sceneDocument},runtime:operations.simulation,manifest:{roomId:operations.simulation.roomId},
       options:{...options,onWarehouseScans:options.onWarehouseScans||publicDemoWarehouseScans},current:()=>!this.disposed&&(!options.current||options.current())};
     super(controller,dom);this.operations=operations;this.loadIndex=new Map();this.codes=new Map();this.boxSignatures=new WeakMap();
+    if(operations.supportsReception())this.missionTablet=new DemoMissionTablet(this,options.historyScope||'public');
   }
   identity(product) {
     const entry=product.sourceEntry,object=product.object,sku=product.record?.components?.product?.config?.sku;
@@ -57,6 +59,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     if(!this.opened)return;
     this.nativeLoads=this.operations.loads();this.loadIndex=new Map(this.nativeLoads.map(row=>[row.id,row]));
     super.refresh();
+    this.missionTablet?.render();
   }
   describe(product,box) {
     const entry=product.sourceEntry,id=this.identity(product),native=this.loadIndex.get(entry?.id),row=data.describe(this.runtime,{},product);
@@ -77,6 +80,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
   sections(rows,selected){
     const op=this.operations,inspections=Object.fromEntries(op.inspections);
     const pages=data.terminalPages({},rows,selected,[],{inspections}).filter(page=>page.name!=='Trazabilidad');
+    if(this.missionTablet)pages.splice(1,0,...this.missionTablet.pages());
     // Queued units can have no mesh yet. Include their native quantity exactly once.
     const seen=new Set(rows.map(row=>row.objectId));
     const physical=rows.concat(this.nativeLoads.filter(o=>!seen.has(o.id)).map(o=>({sku:o.sku,place:o.location,units:o.units,ownerId:o.location})));
@@ -92,11 +96,30 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     return pages;
   }
   toggle(){this.loaded=false;this.nextRead=Date.now()+5000;return super.toggle();}
-  update(){
-    if(this.opened&&Date.now()>=(this.nextRead||0)){this.nextRead=Date.now()+5000;this.loaded=false;this.load();}
-    super.update();
+  openMissions(){this.missionTablet?.open();}
+  pressScreen(uv){if(this.opened && this.missionTablet?.press(uv))return;super.pressScreen(uv);}
+  tagScan(event){
+    const m=this.operations.missions,a=m?.active;
+    if(a?.plan.route!=='receiving' || !a.destinations.some(d=>d.sku===event.code) || event.sku!==event.code || event.units!==4)return;
+    const entry=[...this.runtime.sourceRuntime.entries].find(e=>e.spec.id===event.code);
+    if(!entry || entry.ownerId!==entry.product?.record?.components.product.config.sourceId)return;
+    event.demoAttempt=a.id;
+    if(this.missionTablet?.authority)m.registerScan(event);
   }
-  dispose(){this.disposed=true;super.dispose();}
+  async load(){
+    await super.load();
+    const m=this.operations.missions;
+    if(this.controller.current() && this.missionTablet?.authority && m?.active?.plan.route==='receiving')
+      for(const scan of this.logs)m.registerScan(scan);
+  }
+  update(){
+    const now=Date.now(),m=this.operations.missions;
+    const awaitRoomScans=this.missionTablet?.room && this.missionTablet.authority && m?.active?.plan.route==='receiving' && m.active.scanned.length<2;
+    if((this.opened || awaitRoomScans) && now>=(this.nextRead||0)){this.nextRead=now+(awaitRoomScans?2000:5000);this.loaded=false;this.load();}
+    super.update();
+    if(this.missionTablet && now>=(this.nextMissionUpdate||0)){this.nextMissionUpdate=now+250;this.missionTablet.tick();}
+  }
+  dispose(){this.missionTablet?.dispose();this.disposed=true;super.dispose();}
 }
 
 export function syncWorkspaceDemoWarehouse(editor){
@@ -115,7 +138,12 @@ export function syncWorkspaceDemoWarehouse(editor){
     }
     if(!operations&&!editor.hasWarehouseDock)return;
     const accountJournal=userId && (roomId || operations);
-    const options={current:same,canRecord:()=>studio?.room?.role!=='observer',
+    const options={current:same,canRecord:()=>studio?.room?.role!=='observer',historyScope:JSON.stringify([userId,project,level]),
+      onRestartTurn:studio && (()=>{
+        if(!same())return;
+        if(!studio.room)return studio.restartSimulationTurn();
+        if(studio.room.role==='host')return studio.connection.action({type:'simulation',action:'reset'});
+      }),
       savedMessage:roomId?'Lectura guardada en la sala.':accountJournal?'Lectura guardada en tu cuenta.':'Lectura guardada en este navegador.',
       onWarehouseScans:accountJournal?event=>client.demoWarehouseScans(event,roomId):operations?publicDemoWarehouseScans:
         event=>publicDemoWarehouseScans(event,JSON.stringify([userId,project,level]),client?.user?.displayName||'Visitante')

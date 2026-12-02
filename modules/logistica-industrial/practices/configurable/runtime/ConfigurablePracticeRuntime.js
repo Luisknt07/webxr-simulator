@@ -11,7 +11,7 @@ const options=values=>values.map(value=>({value,label:String(value)}));
 export default class ConfigurablePracticeRuntime{
  constructor(editor,manifest){
   if(manifest.materialRecipe)return new MaterialPracticeRuntime(editor,manifest);
-  this.editor=editor;this.runtime=editor.simulation;this.manifest=manifest;this.lastMessage='Revisa la orden y el muelle; conduce con los controles nativos.';this.disposed=false;
+  this.editor=editor;this.runtime=editor.simulation;this.manifest=manifest;this.lastMessage='Empieza en Registro. Contrasta la orden de 48 cajas con el camión del muelle E02 y comprueba los calzos antes de descargar.';this.disposed=false;
   const restored=manifest.workflowState;
   this.state=restored&&restored.version===1?copy(restored):{version:1,arrival:null,secured:false,inspections:{},dispositions:{},registrations:{},unloaded:[],closed:false};
   this.ids=(manifest.palletIds||manifest.productIds||[]).slice();this.receiving=manifest.receiving||{};
@@ -40,7 +40,7 @@ export default class ConfigurablePracticeRuntime{
  observe(){
   const units=[],missing=[],unexpected=[],duplicates=[],custodyMismatch=[],custody=new Map(),sourceIds=new Set(this.manifest.sourceIds||[]),receivers=new Set(this.manifest.receiverIds||[]),quarantine=new Set(this.receiving.quarantineIds||[]),inspection=new Set(this.receiving.inspectionIds||[]);
   const own=(entry,record)=>{if(!entry||!entry.product)return;const rows=custody.get(entry.product)||[];rows.push(record.id);custody.set(entry.product,rows);};
-  this.runtime.records.forEach(record=>{const c=record.components;if(c.source)(c.source.queue||[]).forEach(entry=>own(entry,record));if(c.palletQueue)(c.palletQueue.queue||[]).forEach(entry=>own(entry,record));if(c.processor){(c.processor.input.queue||[]).forEach(entry=>own(entry,record));(c.processor.output.queue||[]).forEach(entry=>own(entry,record));(c.processor.jobs||[]).forEach(job=>(job.inputs||[]).forEach(entry=>own(entry,record)));}if(c.vehicle&&c.vehicle.entry)own(c.vehicle.entry,record);if(c.robot&&c.robot.entry)own(c.robot.entry,record);if(c.conveyor)(c.conveyor.packages||[]).forEach(item=>{const product=item.product;if(product&&product.sourceEntry)own(product.sourceEntry,record);});});
+  this.runtime.records.forEach(record=>{const c=record.components;if(c.source)(c.source.queue||[]).forEach(entry=>own(entry,record));if(c.palletQueue)(c.palletQueue.queue||[]).forEach(entry=>own(entry,record));if(c.processor){(c.processor.input.queue||[]).forEach(entry=>own(entry,record));(c.processor.output.queue||[]).forEach(entry=>own(entry,record));(c.processor.jobs||[]).forEach(job=>(job.inputs||[]).forEach(entry=>own(entry,record)));}if(c.vehicle&&c.vehicle.entry)own(c.vehicle.entry,record);if(c.robot&&c.robot.entry)own(c.robot.entry,record);if(c.conveyor)(c.conveyor.packages||[]).forEach(item=>{const product=item.product;if(product)own({product},record);});});
   for(const id of this.ids){const product=this.product(id);if(!product){missing.push(id);continue;}const metadata=this.runtime.productMetadata(product),owners=custody.get(product)||[],owner=owners[0]||this.owner(product),vehicle=product.vehicleOwnerId&&this.runtime.records.get(product.vehicleOwnerId),v=vehicle&&vehicle.components.vehicle;
    const position=product.object.getWorldPosition(product.object.position.clone()),inInspection=inspection.has(owner)||!!(v&&Math.abs(v.actualSpeed)<.06&&position.y<.6&&Math.hypot(position.x-this.receiving.inspectionCenter[0],position.z-this.receiving.inspectionCenter[2])<=2.2);
    if(owners.length>1)duplicates.push(id);if(owners.length!==1||product.sourceEntry&&product.sourceEntry.ownerId&&product.sourceEntry.ownerId!==owner)custodyMismatch.push(id);
@@ -52,7 +52,33 @@ export default class ConfigurablePracticeRuntime{
   const foreignIds=Array.from(this.runtime.products.values()).filter(product=>!this.ids.includes(product.record&&product.record.id||product.object&&product.object.userData.editorId)).map(product=>product.record&&product.record.id||product.object.uuid);
   const materialBalance={expectedPallets:6,actualPallets:units.length,expectedUnits:48,actualUnits:units.reduce((sum,row)=>sum+row.units,0),missing,duplicates,custodyMismatch,invalidMetadata:unexpected,foreignIds};
   const criticalReasons=[];if(missing.length)criticalReasons.push('Faltan pallets físicos identificados.');if(duplicates.length)criticalReasons.push('Una carga presenta más de una custodia activa.');if(custodyMismatch.length)criticalReasons.push('La identidad no coincide con su cola de custodia real.');if(unexpected.length)criticalReasons.push('La carga real no coincide con 8 cajas / 60 kg por pallet.');if(foreignIds.length)criticalReasons.push('Hay cargas ajenas a la orden de seis pallets.');if(materialBalance.actualUnits!==48)criticalReasons.push('El balance no conserva las 48 cajas de la orden.');if((this.manifest.aliases||[]).some(row=>!this.alias(row.alias)))criticalReasons.push('Falta un actor nativo del montaje original.');
+  if(!criticalReasons.length&&this.state.secured&&this.manifest.mode!=='manual')this.readStation(units);
   return {units,materialBalance,criticalReasons};
+ }
+ readStation(units){
+  let changed=false;
+  for(const row of units){
+   if(!row.inInspection||row.inSource)continue;
+   if(!this.state.inspections[row.id]){
+    this.state.inspections[row.id]={units:row.units,massKg:row.massKg,lotId:row.lotId,ownerId:row.ownerId,time:this.runtime.time,source:'E04'};
+    this.lastMessage='E04 leyó '+row.productSku+' · '+row.units+' cajas · '+row.massKg+' kg. Confirma su clasificación.';
+    changed=true;
+   }
+   const firstPending=this.manifest.caseId==='B'&&row.id!==this.ids[0]&&!this.state.registrations[this.ids[0]];
+   if(this.manifest.mode==='automatic'&&row.quality==='good'&&!firstPending&&!this.state.registrations[row.id]){
+    this.state.dispositions[row.id]={decision:'released',time:this.runtime.time};
+    this.state.registrations[row.id]={orderId:this.receiving.orderId,lotId:row.lotId,units:row.units,quality:'released',time:this.runtime.time};
+    this.lastMessage='Recepción automática registrada. Lleva la carga conforme a E07 o entrégala al transportador E06.';
+    changed=true;
+   }
+  }
+  const robot=this.alias('E09'),r=robot?.components.robot;
+  if(r&&!r.entry&&!r.candidate){
+   const staged=units.find(row=>row.ownerId===this.alias('E06')?.id&&this.state.registrations[row.id]?.quality==='released');
+   if(staged){r.config.outputId=this.manifest.tasks.find(task=>task.productId===staged.id).destinationId;if(!r.running&&!r.fault)this.runtime.setVariable(robot.id,'running',true);}
+   else if(r.running&&r.phase==='idle')this.runtime.setVariable(robot.id,'running',false);
+  }
+  if(changed)this.save();
  }
  save(){
   this.manifest.workflowState=copy(this.state);
@@ -91,6 +117,7 @@ export default class ConfigurablePracticeRuntime{
    const expected=pallet.quality==='good'?'released':'quarantine';if(payload.decision!==expected)throw Error('La decisión no corresponde al estado físico y la calidad de ese pallet.');
    this.state.dispositions[pallet.id]={decision:expected,time:this.runtime.time};this.lastMessage=expected==='released'?'Carga conforme: puede ir a E07.':'Carga retenida: deposítala en E05.';
   }else if(type==='register-pallet'){
+   if(this.manifest.caseId==='B'&&pallet&&pallet.id!==this.ids[0]&&!this.state.registrations[this.ids[0]])throw Error('La orden prioritaria exige registrar primero el pallet P01.');
    if(!pallet||!this.state.dispositions[pallet.id]||payload.orderId!==this.receiving.orderId)throw Error('Relaciona identidad, inspección, calidad y orden antes de registrar.');
    if(!this.state.registrations[pallet.id])this.state.registrations[pallet.id]={orderId:payload.orderId,lotId:pallet.lotId,units:pallet.units,quality:this.state.dispositions[pallet.id].decision,time:this.runtime.time};
    this.lastMessage='Recepción registrada una sola vez. La acción no crea ni mueve existencias.';
@@ -106,7 +133,7 @@ export default class ConfigurablePracticeRuntime{
   // retains all earlier live preconditions, including actual source removal.
   for(let index=1;index<conditions.length;index++)conditions[index]=conditions[index]&&conditions[index-1];
   const stageEvidence=conditions.flatMap((ok,index)=>ok&&conserved?[{guard:GUARDS[index],eventId:this.manifest.stageBindings[index].requiredEvent,actorAliases:this.manifest.stageBindings[index].actorAliases.slice(),quantity:index?48:6,time:this.runtime.time,details:{palletIds:this.ids.slice(),physicalUnits:o.materialBalance.actualUnits,registeredPallets:Object.keys(this.state.registrations).length}}]:[]),sourceUnits=o.units.filter(row=>row.inSource).reduce((s,row)=>s+row.units,0),receiverUnits=o.units.filter(row=>row.inReleased).reduce((s,row)=>s+row.units,0),retainedUnits=o.units.filter(row=>row.inQuarantine).reduce((s,row)=>s+row.units,0);
-  return {sourceUnits,processedUnits:Math.max(0,48-sourceUnits),receiverUnits,retainedUnits,finalizedUnits:receiverUnits+retainedUnits,totalUnits:o.materialBalance.actualUnits,initialUnits:48,time:this.runtime.time,blocked:!conserved,paused:false,emergency:(this.manifest.vehicleIds||[]).some(id=>{const record=this.runtime.records.get(id);return record&&record.components.vehicle&&record.components.vehicle.emergency;}),selectedSku:this.manifest.sku,identified:!!this.state.arrival,prepared,documentValidated:all(this.state.registrations),destinationConfirmed:conditions[5],faultInjected:false,faultRecovered:true,stageEvidence,criticalReasons:o.criticalReasons,materialBalance:o.materialBalance,pallets:o.units,ledger:copy(this.state)};
+  return {travelMetres:this.alias('E03')?.components.vehicle?.distance||0,sourceUnits,processedUnits:Math.max(0,48-sourceUnits),receiverUnits,retainedUnits,finalizedUnits:receiverUnits+retainedUnits,totalUnits:o.materialBalance.actualUnits,initialUnits:48,time:this.runtime.time,blocked:!conserved,paused:false,emergency:(this.manifest.vehicleIds||[]).some(id=>{const record=this.runtime.records.get(id);return record&&record.components.vehicle&&record.components.vehicle.emergency;}),selectedSku:this.manifest.sku,identified:!!this.state.arrival,prepared,documentValidated:all(this.state.registrations),destinationConfirmed:conditions[5],faultInjected:o.units.some(row=>row.quality!=='good'),faultRecovered:o.units.filter(row=>row.quality!=='good').every(row=>row.inQuarantine&&this.state.registrations[row.id]?.quality==='quarantine'),stageEvidence,criticalReasons:o.criticalReasons,materialBalance:o.materialBalance,pallets:o.units,ledger:copy(this.state)};
  }
  dispose(){this.disposed=true;}
 }

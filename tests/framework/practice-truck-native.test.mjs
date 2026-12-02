@@ -5,8 +5,19 @@ const require=createRequire(import.meta.url),native=require('../support/load-pra
 function checkTruck(root){
  let nativeRoot;root.traverse(node=>{if(node.userData.robotRig)nativeRoot=node;});const rig=nativeRoot&&nativeRoot.userData.robotRig,body=nativeRoot&&nativeRoot.children.find(child=>child.userData.catalogueGeometryBody);assert(rig&&body);assert(rig.joints.length);assert(rig.tool);
  let oldMeshes=0;nativeRoot.children.filter(child=>child.userData.robotVisual).forEach(child=>child.traverse(node=>{if(node.isMesh)oldMeshes++;}));assert.equal(oldMeshes,0,'A freight truck cannot contain the original cartesian gantry mesh.');assert.equal(rig.collisionBodies.length,0);assert.equal(rig.collisionGroups.length,0);
- const names=[];body.traverse(node=>names.push(...node.userData.equipmentSourceParts||[],node.name));for(const part of ['Caja de carga','Cabina','Neumático','Llanta'])assert(names.some(name=>name.includes(part)),part+' remains real truck geometry.');
- const height=new native.THREE.Box3().setFromObject(body).getSize(new native.THREE.Vector3()).y;assert(height<3.2,'The retired gantry must not inflate the truck height.');root.updateWorldMatrix(true,true);assert(rig.tool.matrixWorld.elements.every(Number.isFinite));
+ const names=[];body.traverse(node=>names.push(...node.userData.equipmentSourceParts||[],node.name));for(const part of ['Piso del furgón','Techo del furgón','Panel lateral del furgón','Mamparo delantero','Cabina','Neumático','Llanta'])assert(names.some(name=>name.includes(part)),part+' remains real truck geometry.');
+ const height=new native.THREE.Box3().setFromObject(body).getSize(new native.THREE.Vector3()).y;assert(height>=3.6&&height<=4.15,'Enclosed truck body must clear the loading aperture at realistic height: '+height);root.updateWorldMatrix(true,true);assert(rig.tool.matrixWorld.elements.every(Number.isFinite));
+ for(const role of ['cargo-left','cargo-right']){
+  const wall=body.getObjectByProperty('name',role==='cargo-left'?'Costado izquierdo':'Costado derecho');
+  assert.equal(wall?.userData.equipmentPartRole,role);
+  const meshes=wall.children.filter(child=>child.isMesh);
+  assert(meshes.length>0);
+  for(const mesh of meshes){
+   mesh.geometry.computeBoundingBox();
+   const bounds=mesh.geometry.boundingBox;
+   assert(bounds.max.z-bounds.min.z<.20,'Collision bounds of a single truck wall must leave the cargo aisle clear.');
+  }
+ }
  return body;
 }
 test('parked freight trucks retain native identity and anchors but no superposed gantry after refresh and save/reload',async()=>{

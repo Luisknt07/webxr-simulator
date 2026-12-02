@@ -25,7 +25,7 @@ export default class RoomPresentationView {
  }
  closeExpanded(){if(!this.overlay)return;const overlay=this.overlay;this.overlay=null;if(this.element&&this.studio.roomMedia.screen.element()===this.element)this.dom.body.appendChild(this.element);if(this.dom.fullscreenElement===overlay&&this.dom.exitFullscreen)this.dom.exitFullscreen().catch(()=>{});overlay.remove();if(this.previousFocus&&this.previousFocus.isConnected)this.previousFocus.focus();this.videoHost=null;}
  tick(){
-  const s=this.studio,state=s.roomMedia.screen.state();this.object.visible=!!s.room&&!!state.monitor;if(!this.object.visible){this.setElement(null);if(!s.room){this.closeExpanded();if(this.object.parent)this.object.parent.remove(this.object);}return;}
+  const s=this.studio,state=s.roomMedia.screen.state();this.object.visible=!!s.room&&!!state.monitor&&!!state.presenterId;if(!this.object.visible){this.setElement(null);if(!s.room){this.closeExpanded();if(this.object.parent)this.object.parent.remove(this.object);}return;}
   const scene=s.ctx.scene||s.editor.root;if(this.object.parent!==scene)scene.add(this.object);this.object.position.fromArray(state.monitor.position);this.object.quaternion.fromArray(state.monitor.quaternion);
   const person=s.room.participants.find(p=>p.id===state.presenterId),name=person&&person.displayName||'Participante';this.paintLabel(state.presenterId?'Presenta '+name:'Sin presentación · comparte desde un PC');this.setElement(s.roomMedia.screen.element());
   const ready=!!this.element&&this.element.readyState>=2,map=ready?this.videoTexture:this.placeholderTexture;if(this.screenMaterial.map!==map){this.screenMaterial.map=map;this.screenMaterial.needsUpdate=true;}
