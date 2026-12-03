@@ -63,6 +63,30 @@ test('provider errors do not disclose upstream bodies or keys and repeated queri
  for(let i=0;i<16;i++){const result=await request('/api/assistant/ask',{query:'Ayuda'},{cookie:owner.cookie});assert.equal(result.status,502);assert(!JSON.stringify(result.data).includes('upstream-secret'));}assert.equal((await request('/api/assistant/ask',{query:'Otra'},{cookie:owner.cookie})).status,429);assert.equal(calls.length,16);
 },{provider:async()=>new Response('upstream-secret',{status:500})}));
 test('context filtering includes only concise useful simulator facts',()=>{const context=contextData({projectId:'p',guidance:{spokenText:'Paso actual',text:'Todo el diálogo'},vehicle:{position:{x:2,z:4,password:'secret'},model:{secret:'blocked'}},mission:{delivery:{id:'f',code:'S01',key:'secret'}}});assert.equal(context.projectId,undefined);assert.deepEqual(context.vehicle.position,{x:2,z:4});assert.deepEqual(context.mission.delivery,{id:'f',code:'S01'});assert.equal(context.guidance.text,'Paso actual');assert.equal(context.vehicle.model,undefined);});
+test('location questions carry warehouse facts while requests for steps and critical alerts keep their instructions',()=>fixture(async({request,owner,calls})=>{
+ const instruction='Registra el pallet en la tableta WMS.';
+ const snapshot={controls:'Pulsa G.',nextStep:instruction,guidance:{spokenText:instruction},mission:{instruction,pickup:{code:'REC-01'},delivery:{code:'A02-R03'}},route:{instruction},vehicle:{control:'G',loaded:true}};
+ async function ask(query){
+  const res=await request('/api/assistant/ask',{query,snapshot},{cookie:owner.cookie});
+  assert.equal(res.status,200);
+  const input=JSON.parse(calls.at(-1).options.body).input;
+  return JSON.parse(input.at(-1).content).contextoActual;
+ }
+ const locations=await ask('¿Dónde recojo el pallet y cuál es su destino?');
+ assert.equal(locations.mission.pickup.code,'REC-01');
+ assert.equal(locations.mission.delivery.code,'A02-R03');
+ assert.equal(locations.vehicle.loaded,true);
+ assert.equal(locations.controls,undefined);
+ assert.equal(locations.vehicle.control,undefined);
+ assert(!JSON.stringify(locations).includes(instruction));
+ const steps=await ask('¿Cuál es el destino y qué hago después?');
+ assert.equal(steps.guidance.text,instruction);
+ assert.equal(steps.controls,snapshot.controls);
+ snapshot.guidance={critical:true,spokenText:'Detente. Hay un obstáculo en el pasillo.'};
+ const alert=await ask('¿Cuál es el destino?');
+ assert.equal(alert.guidance.critical,true);
+ assert.equal(alert.guidance.text,snapshot.guidance.spokenText);
+}));
 test('concurrent body reads recheck the two-request account limit before reserving a provider call',async()=>{
  const bodies=[],responses=[],calls=[],actor={id:'synthetic-owner'},studio={user:()=>actor,_expectedUser(){}},service=voiceModule.createVoiceService({studio,config:{enabled:true,apiKey:'synthetic-test-only'},readBody:()=>{const body=deferred();bodies.push(body);return body.promise;},json:(res,status,data)=>{res.data=data;res.writableEnded=true;},fetch:()=>{const response=deferred();responses.push(response);calls.push('provider');return response.promise;}});
  const res=()=>Object.assign(new EventEmitter(),{writableEnded:false}),pending=Array.from({length:3},()=>service.handle({method:'POST'},res(),'/assistant/ask'));

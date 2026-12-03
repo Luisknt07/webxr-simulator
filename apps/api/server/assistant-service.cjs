@@ -23,8 +23,8 @@ function createAssistantService({studio,json,readBody,config,fetch:fetcher=globa
   try{
    if(kind==='agent'||kind==='research'){const result=kind==='agent'?await agent.plan(body,{actor,signal:controller.signal}):await agent.consult(body,{actor,signal:controller.signal});guard();json(res,200,result);}
    else if(kind==='ask'){
-    const query=text(body.query,1024);if(!query)fail(400,'Escribe o dicta una pregunta.','invalid_question');const context=contextData(body.snapshot),history=(Array.isArray(body.history)?body.history:[]).slice(-4).filter(row=>row&&['user','assistant'].includes(row.role)).map(row=>({role:row.role,content:text(row.text,700)}));
-    const response=await providers.answer({messages:[...history,{role:'user',content:JSON.stringify({pregunta:query,contextoActual:context})}],instructions:voiceInstructions,tools:[],signal:controller.signal,maxTokens:320});guard();json(res,200,{text:spokenText(response.text),source:'ai'});
+    const query=text(body.query,1024);if(!query)fail(400,'Escribe o dicta una pregunta.','invalid_question');const context=contextData(body.snapshot,query),history=(Array.isArray(body.history)?body.history:[]).slice(-4).filter(row=>row&&['user','assistant'].includes(row.role)).map(row=>({role:row.role,content:text(row.text,700)}));
+    const response=await providers.answer({messages:[...history,{role:'user',content:JSON.stringify({contextoActual:context,pregunta:query})}],instructions:voiceInstructions,tools:[],signal:controller.signal,maxTokens:320});guard();json(res,200,{text:spokenText(response.text),source:'ai'});
    }else if(kind==='speech'){
     const input=spokenText(body.text);if(!input)fail(400,'No hay texto para narrar.','invalid_speech');const result=await providers.synthesize({text:input,signal:controller.signal});guard();res.writeHead(200,{'Content-Type':result.contentType,'Content-Length':result.audio.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',Vary:'Cookie'});res.end(result.audio);
    }else{
