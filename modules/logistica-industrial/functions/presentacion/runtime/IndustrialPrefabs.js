@@ -1250,7 +1250,7 @@ function preserveHiddenMechanical(previous, next) {
   });
 }
 
-function disposeDetached(objects, root) {
+export function disposeDetached(objects, root) {
   const live = new Set();
   const resources = (object, visit) => object.traverse(node => {
     if (node.geometry) visit(node.geometry);

@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import createFixture from '../support/public-demo-fixture.cjs';
+import EquipmentTablet from '../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentTablet.js';
+import catalog from '../../modules/logistica-industrial/functions/equipamiento/schema/equipmentDesign.cjs';
+import {captureSimulation,restoreSimulation} from '../../modules/logistica-industrial/runtime/SimulationCheckpoint.js';
+
+function station(t) {
+  const f=createFixture({manual:true});
+  t.after(()=>f.close());
+  const storage=new Map();
+  const terminal={
+    ctx:f.ctx,runtime:f.runtime,operations:f.operations,manifest:{roomId:'hall'},controller:{current:()=>true,options:{}},
+    opened:true,canOperate:()=>true,dom:{defaultView:{localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}}},
+    refresh(){this.pages=this.equipment.pages();}
+  };
+  f.ctx.camera=new f.THREE.PerspectiveCamera();
+  f.root.add(f.ctx.camera);
+  terminal.equipment=new EquipmentTablet(terminal);
+  terminal.refresh();
+  return {f,terminal,tablet:terminal.equipment};
+}
+
+test('the demo tablet detects nearby native equipment and does not steal a pinned view',t=>{
+  const {tablet,f}=station(t);
+  const robot=tablet.units().find(r=>r.components.robot);
+  f.ctx.camera.position.copy(robot.object.position);
+  assert.equal(tablet.observe(),true);
+  assert.equal(tablet.focus,robot.id);
+  assert.equal(tablet.observe(),false);
+  const nearby=tablet.pages().find(page=>page.name==='Equipo cercano');
+  assert.ok(nearby.lines.includes(robot.object.name));
+  tablet.selectTarget(robot.id);
+  f.ctx.camera.position.set(40,1,40);
+  tablet.observe();
+  assert.equal(tablet.focus,robot.id);
+  tablet.follow=true;
+  tablet.observe();
+  assert.equal(tablet.target(),null);
+});
+
+test('Jarvis plans, native models, saved alternatives and shared checkpoints use the same design',async t=>{
+  const {tablet,f,terminal}=station(t),rt=f.runtime;
+  const robot=tablet.units().find(r=>r.components.robot);
+  const vehicle=tablet.units().find(r=>r.components.vehicle);
+  const rack=tablet.units().find(r=>tablet.target(r.id).kind==='palletQueue');
+  const original=robot.object;
+  assert.match(tablet.command('Cambia el robot por un SCARA'),/preparada/i);
+  assert.match(tablet.command('Cambia la herramienta del robot por una pinza'),/preparada/i);
+  assert.match(tablet.command('Ajusta la velocidad del robot a 0.8'),/preparada/i);
+  assert.match(tablet.command('Cambia el montacargas por una transpaleta manual'),/preparada/i);
+  tablet.stage({id:rack.id,kind:'palletQueue',model:'equipment.storage.double-deep'});
+  const before=JSON.stringify(tablet.draft);
+  assert.match(tablet.command('Ajusta la velocidad del robot a 700'),/entre/);
+  assert.equal(JSON.stringify(tablet.draft),before);
+  assert.equal(rt.records.get(robot.id).object,original);
+  assert.match(tablet.command('Guarda el diseño como Turno de prueba'),/guardado/i);
+  assert.equal(new EquipmentTablet(terminal).saved[0].name,'Turno de prueba');
+  await tablet.apply();
+  const live=()=>rt.records.get(robot.id).components.robot.config;
+  assert.equal(live().variant,'scara');
+  assert.equal(live().catalogueToolId,'equipment.tool.parallel-gripper');
+  assert.equal(live().speed,0.8);
+  assert.equal(rt.records.get(vehicle.id).components.vehicle.config.variant,'pallet-truck-manual');
+  assert.equal(rt.records.get(rack.id).components.palletQueue.config.rackSystem,'double-deep');
+  const saved=captureSimulation(rt);
+  assert.equal(saved.equipmentDesign.name,'Turno de prueba');
+  tablet.session.select(null,'hall');
+  rt.start('hall');
+  assert.equal(rt.records.get(robot.id).object,original);
+  restoreSimulation(rt,saved);
+  assert.equal(live().variant,'scara');
+  assert.equal(tablet.session.active.name,'Turno de prueba');
+  f.ctx.studio={room:{role:'participant'}};
+  assert.match(tablet.command('Cambia el robot por un delta'),/anfitrión/);
+  await assert.rejects(()=>tablet.apply(),/anfitrión/);
+});
+
+test('equipment additions use library definitions and invalid layout changes are atomic',async t=>{
+  const {tablet,f}=station(t);
+  const id=tablet.add(catalog.byId.get('equipment.storage.selective'),[6,3]);
+  assert.ok(id);
+  const before=JSON.stringify(tablet.draft);
+  assert.throws(()=>tablet.stage({id,kind:'palletQueue',at:[499,499]}),/piso/);
+  assert.equal(JSON.stringify(tablet.draft),before);
+  await tablet.apply();
+  assert.ok(f.runtime.records.get(id).components.palletQueue);
+  tablet.session.select(null,'hall');
+  f.runtime.start('hall');
+  assert.equal(f.document.additions.has(id),false);
+});
+
+test('Jarvis reports on the plant and builds a storage layout from native equipment',t=>{
+  const {tablet,f}=station(t);
+  f.ctx.camera.position.set(6,1,3);
+  assert.match(tablet.command('Muéstrame el estado de la planta'),/utilización/i);
+  assert.match(tablet.command('¿Cuál es el estado del robot?'),/robot de paletizado/i);
+  assert.match(tablet.command('Diseña un layout de almacenamiento'),/propuesta preparada/i);
+  assert.deepEqual(tablet.draft.edits.map(e=>e.model),['equipment.storage.selective','equipment.vehicle.reach-truck']);
+  assert.notDeepEqual(tablet.draft.edits[0].at,tablet.draft.edits[1].at);
+});
+
+test('room members share saved designs and measured production without exposing the personal library',t=>{
+  const {tablet,terminal,f}=station(t);
+  tablet.command('Cambia el robot por un SCARA');
+  tablet.save('Diseño individual');
+  const room={id:'room-1',role:'host',state:{}};
+  f.ctx.studio={room};
+  const host=new EquipmentTablet(terminal);
+  assert.deepEqual(host.saved,[]);
+  host.command('Cambia el robot por un SCARA');
+  host.save('Diseño de grupo');
+  host.beginMeasurement();
+  f.runtime.time+=61;
+  host.tick();
+  assert.equal(host.results.length,1);
+  assert.equal(host.results[0].seconds,61);
+  const group=host.session.roomLibrary;
+  assert.equal(group.roomId,room.id);
+  assert.equal(group.data.revision,2);
+  // A newly joined client receives only the state sent by the authority.
+  delete host.session.roomLibrary;
+  room.role='participant';
+  const guest=new EquipmentTablet(terminal);
+  assert.deepEqual(guest.saved,[]);
+  room.state.equipmentLibrary=JSON.parse(JSON.stringify(group.data));
+  guest.tick();
+  assert.deepEqual(guest.saved.map(p=>p.name),['Diseño de grupo']);
+  assert.deepEqual(guest.results,host.results);
+  assert.throws(()=>guest.beginMeasurement(),/anfitrión/);
+  assert.throws(()=>guest.save('Propuesta'),/anfitrión/);
+  f.ctx.studio.room={id:'other-room',role:'host',state:{}};
+  assert.deepEqual(new EquipmentTablet(terminal).saved,[]);
+  f.ctx.studio.room=null;
+  assert.equal(new EquipmentTablet(terminal).saved[0].name,'Diseño individual');
+});

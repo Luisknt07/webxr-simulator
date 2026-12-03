@@ -129,6 +129,24 @@ test('WMS shortcut equips and stows by trigger or fingertip with one input, on f
  }finally{terminal.dispose();f.dispose();}
 });
 
+test('the WMS follows the opposite wrist with two inputs and stays operable after losing either input',()=>{
+ for(const primary of ['left','right']){
+  const f=fixture(),terminal=new PracticeWarehouseTerminal({editor:{ctx:f.ctx},runtime:{products:new Map()},manifest:{},current:()=>true,options:{}},f.ctx.document);
+  try{
+   f.ctx.handedness=primary;
+   const controlling=f.controls.find(row=>row.inputSource.handedness===primary),wrist=f.controls.find(row=>row!==controlling);
+   terminal.update();f.step();assert.equal(terminal.xrLauncher.owner,wrist.controller);
+   terminal.toggle();terminal.update();assert.equal(terminal.tabletHand,wrist.controller);
+   assert.equal(terminal.tablet.parent,wrist.controller);assert(!terminal.xrLauncher.mesh.visible);
+   f.ray.removeController(controlling.controller);
+   terminal.update();terminal.update();f.step();
+   assert.equal(terminal.tablet.parent,f.camera);assert.equal(terminal.tabletHand,null);assert(terminal.xrLauncher.mesh.visible);
+   f.aim(f.controls.indexOf(wrist),terminal.xrLauncher.mesh);f.step();
+   f.ray.onSelectStart({target:wrist.controller});f.ray.onSelectEnd({target:wrist.controller});assert(!terminal.opened);
+  }finally{terminal.dispose();f.dispose();}
+ }
+});
+
 test('public session exit has one pending request, supports rejection/retry and never fabricates an exit',async()=>{
  const f=fixture();try{
   f.menu.open();let reject;f.session.end=()=>{f.calls.push('end');return new Promise((resolve,fail)=>{reject=fail;});};const request=f.menu.exit();await f.menu.exit();assert.equal(f.calls.filter(x=>x==='end').length,1);assert(f.ctx.xrExitPending);

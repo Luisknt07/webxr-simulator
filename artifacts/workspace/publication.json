@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "c0b6b7db6f26dd83a6aa643c6634647ee8660951",
-  "bundleSha256": "7b0fc5d5e5d7274c67137806dd93467a808a27f7d94ebf4dedb58bbf6250dd9c",
+  "revision": "cf56318984da7c1ecdfa90334ef28cf49ea5ce74",
+  "bundleSha256": "b39be8815b451de6d762b83adb4e3dcac3a3c5438bc463b069a8cb38e7c6fc56",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "7b0fc5d5e5d7274c67137806dd93467a808a27f7d94ebf4dedb58bbf6250dd9c"
+      "sha256": "b39be8815b451de6d762b83adb4e3dcac3a3c5438bc463b069a8cb38e7c6fc56"
     },
     {
       "path": "cad-worker.js",
@@ -3444,7 +3444,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "ff34db1e2c7c934b3ae083b0702c81bccfc28c6beeac3edd5d7547192f6d7446"
+      "sha256": "d70e28ae652a0d42ae3a874f9eaa078cb3260653b5663af15c7ceb75f29eb591"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -3796,7 +3796,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "2919e44d888ce4cae6d560f1bbb7fa22046b1e5c1a778ded9d5fd9efa49fd67c"
+      "sha256": "b04347cd11902a1781c87d7bff64c6fa454214225bbad179a015bfa6335b8bf5"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4145,8 +4145,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "41af32385dbadd506cca",
-    "statsSha256": "12c6f197c138a86793722e082bf942b76ea1415b785981da51700204bc41edea",
+    "hash": "39a95e7dd01cbac01454",
+    "statsSha256": "165bb2e9635276f7e09f24c7b07867d98bcb02e80c5c5f62f161074e140e6c75",
     "assets": [
       {
         "path": "121.js",
@@ -4186,7 +4186,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7761890
+        "size": 7801002
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4230,7 +4230,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3838777
+        "size": 3839009
       },
       {
         "path": "receiving-video-guide.js",

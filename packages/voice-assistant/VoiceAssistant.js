@@ -175,6 +175,15 @@ export class VoiceAssistant {
     const intent = resolveVoiceIntent(query);
     if (intent === 'stop') { this.stop(); return {intent, text: 'Voz detenida.', spoken: false}; }
     if (intent === 'repeat') return this.repeat();
+    if(!this.options.requestAgent&&this.options.designCommand){
+      const text=this.options.designCommand(clean(query));
+      if(text){
+        this.setEnabled(true);this.stop(false);this.lastResponse={intent:'design',text};
+        this.value.lastIntent='design';this.value.source='local';this.value.transcript=text;
+        const spoken=!this.isPaused(this.snapshot())&&this.speak(text);
+        this.emit();return {intent:'design',text,spoken};
+      }
+    }
     if(typeof this.options.requestAgent==='function'&&(intent==='unknown'||intent==='content'&&normalize(query)!=='content'||/\b(abre|abrir|edita|editar|modifica|modificar|cambia|cambiar|ajusta|selecciona|renombra|mueve|mover|busca|investiga|internet|grafico|grafica|analiza|resume|resumen|video|configura)\b/.test(normalize(query)))){this.setEnabled(true);this.stop(false);this.value.lastIntent='agent';return this.options.requestAgent(clean(query));}
     const snapshot = this.snapshot();
     this.adoptSnapshot(snapshot);

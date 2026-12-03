@@ -17,10 +17,11 @@ export default class PalletQueueRuntime {
       const source = this.runtime.records.get(sourceId);
       if (!source?.components.palletQueue || product.item?.palletOwnerId || product.item?.beltId || product.vehicleOwnerId || product.heldBy) continue;
       product.object.updateWorldMatrix(true, false);
-      const center = product.bounds.clone().applyMatrix4(product.object.matrixWorld).getCenter(new THREE.Vector3());
-      const placement = this.placement(source, product, [], center);
+      const worldBounds = product.bounds.clone().applyMatrix4(product.object.matrixWorld);
+      const remapped = this.runtime.equipmentDesign?.initialRackPlacement(source, product, worldBounds);
+      const placement = remapped || this.placement(source, product, [], worldBounds.getCenter(new THREE.Vector3()));
       if (placement) placement.matrix.decompose(position, rotation, scale);
-      if (!placement || product.object.getWorldPosition(original).distanceTo(position) > .04 || product.object.getWorldQuaternion(orientation).angleTo(rotation) > .04) {
+      if (!placement || (!remapped && (product.object.getWorldPosition(original).distanceTo(position) > .04 || product.object.getWorldQuaternion(orientation).angleTo(rotation) > .04))) {
         if (strict) throw new Error('El pallet inicial no está apoyado en una ubicación libre del almacén o del camión.');
         continue;
       }

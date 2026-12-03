@@ -94,7 +94,9 @@ export class AgentController{
    if(this.snapshot().available===false)throw Error('Espera a que termine de cargar un proyecto autorizado antes de consultar al asistente.');
    // Execute clear native requests through the same guarded registry even
    // when a paid brain is configured. Unrecognized/compound tasks use the LLM.
-   const capabilities=this.capabilities();if(!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
+   const capabilities=this.capabilities(),design=this.designCommand?.(request);
+   if(design)answer=design;
+   else if(!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
    else{
     source='ai';for(let turn=0;turn<this.maxSteps;turn++){
      this.check(run);this.phase='thinking';this.status=turn?'Integrando el resultado de las acciones…':'Analizando tu petición…';this.emit();

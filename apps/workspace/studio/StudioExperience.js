@@ -474,7 +474,10 @@ export default class StudioExperience {
     const ledger=(catalog||shared)&&this.editor.transientPractice&&this.editor.practiceController?.roomLedger?.();
     const demoLedger=this.editor.lineMonitors?.extension?.operations?.exportLedger?.();
     const packingScans=shared && this.editor.simulation.packingChallenge?.scanRegister();
-    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), ...(packingScans?{packingScans}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
+    const library=this.editor.simulation.equipmentDesign?.roomLibrary;
+    const equipmentLibrary=shared && this.room?.role==='host' &&
+      (library?.roomId===this.room.id ? library.data : this.room.state?.equipmentLibrary);
+    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), ...(packingScans?{packingScans}:{}), ...(equipmentLibrary?{equipmentLibrary}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
       camera: {position: this.ctx.cameraRig.position.toArray(), quaternion: this.ctx.cameraRig.quaternion.toArray(),
         headPosition: this.ctx.camera ? this.ctx.camera.position.toArray() : undefined, headQuaternion: this.ctx.camera ? this.ctx.camera.quaternion.toArray() : undefined}};
   }

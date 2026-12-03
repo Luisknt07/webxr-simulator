@@ -219,12 +219,14 @@ test('real receiving load label reads its eight box identities; a solid object i
   const left=new T.Group(),right=new T.Group();
   f.ctx.vrMode=true;f.ctx.raycontrol={controllers:[{controller:left,inputSource:{handedness:'left'}},{controller:right,inputSource:{handedness:'right'}}]};
   f.ctx.handedness='right';terminal.mountTools();
-  assert.equal(terminal.gun.parent,right);assert.equal(terminal.tablet.parent,camera);
+  assert.equal(terminal.gun.parent,right);assert.equal(terminal.tablet.parent,left);
   right.position.copy(point).addScaledVector(out,.15);
   right.quaternion.setFromUnitVectors(new T.Vector3(0,0,-1),out.clone().negate());
   left.position.set(20,20,20);camera.lookAt(50,50,50);
   assert.equal(terminal.scan(left),false);assert(terminal.scan(right));assert.equal(terminal.selected.code,code);
   f.ctx.handedness='left';terminal.mountTools();
-  assert.equal(terminal.gun.parent,left);assert.equal(terminal.tablet.parent,camera);
+  assert.equal(terminal.gun.parent,left);assert.equal(terminal.tablet.parent,right);
+  f.ctx.raycontrol.controllers=f.ctx.raycontrol.controllers.filter(row=>row.controller===right);
+  terminal.scannerEquipped=false;terminal.mountTools();assert.equal(terminal.tablet.parent,camera);
  }finally{f.ctx.raycontrol=originalRaycontrol;f.ctx.vrMode=originalVr;terminal?.dispose();if(f.runtime.active)f.runtime.stop();native.releaseGeometry(f);}
 });

@@ -134,7 +134,8 @@ export function syncWorkspaceDemoWarehouse(editor){
   if(!editor.demoWarehouse){
     if(!operations && editor.warehouseDockRun!==run){
       editor.warehouseDockRun=run;
-      editor.hasWarehouseDock=Array.from(editor.simulation.records.values()).some(record=>record.components.warehouseScanner);
+      editor.hasWarehouseDock=Array.from(editor.simulation.records.values()).some(record=>
+        record.components.warehouseScanner||editor.simulation.machineComponent?.(record));
     }
     if(!operations&&!editor.hasWarehouseDock)return;
     const accountJournal=userId && (roomId || operations);

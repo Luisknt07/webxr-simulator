@@ -4,9 +4,9 @@ let serial=0;
 /** Two measured hands: wrist entry. One hand, or tracked controllers without
  * the X/A/Y shortcut: reachable body entry. Tracking loss never keeps a pose. */
 export default class XRMenuLauncher {
-  constructor(ctx,{open,isOpen=()=>false,enabled=()=>true,label=()=>'Menú RV',hint=()=>'Apunta, pulsa o toca',bodyOffset=null}={}) {
+  constructor(ctx,{open,isOpen=()=>false,enabled=()=>true,label=()=>'Menú RV',hint=()=>'Apunta, pulsa o toca',bodyOffset=null,wristSide=null}={}) {
     this.ctx=ctx;this.open=open;this.isOpen=isOpen;this.enabled=enabled;this.name=(bodyOffset?'xr-body-action-':'xr-hand-menu-')+(++serial);
-    this.label=label;this.hint=hint;this.bodyOffset=bodyOffset;this.up=new THREE.Vector3(0,1,0);
+    this.label=label;this.hint=hint;this.bodyOffset=bodyOffset;this.wristSide=wristSide;this.up=new THREE.Vector3(0,1,0);
     this.point=new THREE.Vector3();this.eye=new THREE.Vector3();this.forward=new THREE.Vector3();this.right=new THREE.Vector3();
   }
   paintLabel() {
@@ -43,7 +43,14 @@ export default class XRMenuLauncher {
     const camera=xr.getCamera?xr.getCamera(ctx.camera):ctx.camera;ctx.cameraRig.updateWorldMatrix(true,true);this.eye.setFromMatrixPosition(camera.matrixWorld);
     this.forward.set(0,0,-1).transformDirection(camera.matrixWorld);this.forward.y=0;if(this.forward.lengthSq()<.01)this.forward.set(0,0,-1);this.forward.normalize();this.right.crossVectors(this.forward,this.up);
     this.owner=null;
-    if(this.bodyOffset){this.point.copy(this.eye).addScaledVector(this.forward,this.bodyOffset.z).addScaledVector(this.right,this.bodyOffset.x);this.point.y+=this.bodyOffset.y;}
+    const wrist=this.wristSide&&hands.length+controllers.length>1&&[...hands,...controllers].find(input=>input.inputSource.handedness===this.wristSide());
+    if(wrist){
+      const controller=wrist.controller,grip=controller.userData.gripObject,contact=controller.userData.xrHandContact;
+      this.owner=controller;
+      if(contact?.wrist)this.point.copy(contact.wrist).applyMatrix4((grip?.parent||controller.parent).matrixWorld);
+      else (grip?.visible?grip:controller).getWorldPosition(this.point);
+      this.point.addScaledVector(this.right,wrist.inputSource.handedness==='left'?-.105:.105);this.point.y+=.055;
+    }else if(this.bodyOffset){this.point.copy(this.eye).addScaledVector(this.forward,this.bodyOffset.z).addScaledVector(this.right,this.bodyOffset.x);this.point.y+=this.bodyOffset.y;}
     else if(hands.length>1){const hand=hands.find(data=>data.inputSource.handedness==='left')||hands[0],controller=hand.controller,parent=controller.userData.gripObject&&controller.userData.gripObject.parent||controller.parent;
       this.owner=controller;this.point.copy(controller.userData.xrHandContact.wrist).applyMatrix4(parent.matrixWorld).addScaledVector(this.right,-.14);this.point.y+=.045;
     }else{this.point.copy(this.eye).addScaledVector(this.forward,.55).addScaledVector(this.right,-.28);this.point.y-=.30;}

@@ -96,8 +96,12 @@ export default class SelectedSceneDocument {
     };
     content.children.forEach((child, index) => visit(child, String(index)));
     if (descriptor.prefab === 'conveyor' && createIndustrialPrefab.enforceOptions) createIndustrialPrefab.enforceOptions(content, behaviors.find(value => value.type === 'conveyor'));
-    this.objects.set(record.id, object); this.additions.set(record.id, {id: record.id, roomId: this.roomId, descriptor, object, nodes});
+    this.objects.set(record.id, object); this.additions.set(record.id, {id: record.id, roomId: this.roomId, descriptor, object, nodes, sourceRecord:record});
     return object;
+  }
+  attachEquipmentTrial(roomId, record) {
+    if (roomId !== this.roomId) throw new Error('La instalación cambió.');
+    return this.attach(record);
   }
   getRoot(roomId) { return roomId === this.roomId ? this.root : null; }
   getObject(id) { return this.objects.get(id) || null; }

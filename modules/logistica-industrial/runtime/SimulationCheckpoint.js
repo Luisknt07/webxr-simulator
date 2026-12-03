@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {designSession} from '../functions/equipamiento/runtime/EquipmentDesignSession.js';
 import {createProductVisual, createSourceProductVisual} from '../functions/presentacion/runtime/IndustrialPrefabs.js';
 
 const FORMAT = 'hello-studio-execution';
@@ -205,7 +206,9 @@ export function captureSimulation(runtime, options = {}) {
     productSequence: runtime.productSequence, runSequence: runtime.runSequence, eventSequence: runtime.eventSequence,
     events: runtime.events, running: runtime.running,
     productionAnalytics: runtime.productionAnalytics && runtime.productionAnalytics.exportState({historySamples: options.analyticsHistorySamples})}, registry.keys);
-  return {format: FORMAT, version: VERSION, roomId: runtime.roomId, configuration: configuration(runtime), descriptors, graph};
+  const layout=runtime.equipmentDesign?.active;
+  return {format: FORMAT, version: VERSION, roomId: runtime.roomId, configuration: configuration(runtime), descriptors, graph,
+    ...(layout?.edits.length ? {equipmentDesign:layout} : {})};
 }
 
 function transform(object, saved, registry) {
@@ -228,11 +231,14 @@ export function restoreSimulation(runtime, saved, options = {}) {
   if (!saved || saved.format !== FORMAT || saved.version !== VERSION || !Array.isArray(saved.descriptors) || saved.descriptors.length > 500 ||
     typeof saved.roomId !== 'string' || typeof saved.configuration !== 'string') error('el formato o la versión no son compatibles.');
   if (!saved.graph || !Array.isArray(saved.graph.nodes) || saved.graph.nodes.length > MAX_NODES) error('el estado está dañado.');
-  const reuse = options.reuse === true && runtime.roomId === saved.roomId && (runtime.running || runtime.records.size) && configuration(runtime) === saved.configuration;
-  if (reuse && runtime.held.size) error('suelta las cargas antes de actualizar el estado compartido.');
+  if (options.reuse && runtime.held.size) error('suelta las cargas antes de actualizar el estado compartido.');
+  const previous=runtime.equipmentDesign?.active;
+  const design=runtime.equipmentDesign || (saved.equipmentDesign && designSession(runtime));
+  const changed=design && design.select(saved.equipmentDesign,saved.roomId);
+  const reuse = !changed && options.reuse === true && runtime.roomId === saved.roomId && (runtime.running || runtime.records.size) && configuration(runtime) === saved.configuration;
   if (runtime.ctx && runtime.ctx.vehicleDriving && runtime.ctx.drivingVehicle) runtime.ctx.vehicleDriving.unmount(true);
-  if (!reuse) runtime.start(saved.roomId);
   try {
+    if (!reuse) runtime.start(saved.roomId);
     if (configuration(runtime) !== saved.configuration) error('cambió la configuración del escenario.');
     if (runtime.records.size > MAX_OBJECTS) error('hay demasiados objetos.');
     // Shared-room updates retain meshes, materials and real interaction states
@@ -413,6 +419,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
     return runtime.getSnapshot();
   } catch (cause) {
     runtime.stop();
+    if(design)design.select(previous,saved.roomId);
     throw cause;
   }
 }

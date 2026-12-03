@@ -144,6 +144,8 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-warehouse-tablet .st-wms-toolbar,.st-warehouse-tablet .st-wms-navigation{display:flex;align-items:center;gap:8px;padding:7px 12px;min-width:0}
 .st-warehouse-tablet .st-wms-head{justify-content:space-between;background:#183b42;border-bottom:1px solid #375660}
 .st-wms-head strong{font-size:1.13em;font-weight:700;letter-spacing:.01em}
+.st-warehouse-tablet .wms-equipment-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:5px;padding:6px 0}
+.st-warehouse-tablet .wms-equipment-actions button{min-height:32px;white-space:normal}
 .st-warehouse-tablet .st-wms-navigation{justify-content:space-between;background:#17303a}
 .st-wms-navigation label{display:flex;align-items:center;gap:7px;min-width:0;margin:0;color:#cee1df;font:inherit}
 .st-wms-pagination{flex:none;font-size:.83em;color:#c7d9d9;font-variant-numeric:tabular-nums}

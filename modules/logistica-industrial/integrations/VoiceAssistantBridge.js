@@ -10,6 +10,7 @@ export function voicePort(ctx, options = {}) {
   const identity=()=>{const client=ctx.studio&&ctx.studio.client||ctx.editor&&ctx.editor.ctx.studio&&ctx.editor.ctx.studio.client;return (client&&client.user&&client.user.id||'')+'#'+(ctx.editor&&ctx.editor.accessView&&ctx.editor.accessView.identityGeneration||0);};
   const remote=new RemoteVoiceProvider({window,backendAvailable:options.backendAvailable===true,getIdentity:identity});
   return {window, document: dom, samples, assetBaseURL: new URL('packages/voice-assistant/assets/', dom.baseURI).href,
+    designCommand:query=>(ctx.editor?.simulation?.warehouseTerminal||ctx.demo?.simulation?.warehouseTerminal)?.equipment?.command(query),
     remoteState:()=>remote.state(),answerQuestion:request=>remote.answerQuestion(request),synthesize:request=>remote.synthesize(request),transcribe:request=>remote.transcribe(request),
     getSnapshot: () => {
       const result = createVoiceSnapshot(ctx, {editor: ctx.editor, simulation: ctx.demo && ctx.demo.simulation, driving: ctx.demo && ctx.demo.driving, document: options.getDocument && options.getDocument(), project: options.getProject && options.getProject()});

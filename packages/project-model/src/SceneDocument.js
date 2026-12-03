@@ -1092,6 +1092,12 @@ export default class SceneDocument {
     });
   }
 
+  attachEquipmentTrial(roomId, record) {
+    const {prefab, variant} = record.descriptor;
+    const config = record.behaviors.find(row => row.type === prefab);
+    return this._attach(roomId,record.descriptor,createIndustrialPrefab(prefab,variant,config),record);
+  }
+
   addPrefab(roomId, kind, variant) {
     const descriptor = descriptorValue(Object.assign({prefab: kind}, variant ? {variant} : {}));
     return this._action(() => this._attach(roomId, descriptor, createIndustrialPrefab(kind, variant)));
@@ -1498,7 +1504,8 @@ export default class SceneDocument {
     this.rooms.forEach((room, roomId) => {
       rooms[roomId] = {
         overrides: room.nativeIds.filter(id => this.overrides.has(id)).map(id => Object.assign({id}, clone(this.overrides.get(id)))),
-        additions: Array.from(this.additions.values()).filter(entry => entry.roomId === roomId).map(entry => this._additionRecord(entry))
+        additions: Array.from(this.additions.values(), entry => this.trialOriginals?.has(entry.id) ? this.trialOriginals.get(entry.id) : entry)
+          .filter(entry => entry && entry.roomId === roomId).map(entry => this._additionRecord(entry))
           .concat(clone(this.pendingRooms.get(roomId) && this.pendingRooms.get(roomId).additions || []))
       };
     });

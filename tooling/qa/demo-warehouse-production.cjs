@@ -614,7 +614,27 @@ async function restartMissionTurn(b,attempt) {
   assert.deepEqual(await b.evaluate(terminalRef+'.missionTablet.plan.slots'),[4,6]);
   assert.equal(await b.evaluate(terminalRef+'.operations.missions.results.at(-1).id'),attempt);
 }
-async function sharedScope(b, fixture, password,report,missionsOnly=false) {
+async function applyEquipmentDesign(b) {
+  await click(b,tablet+' [data-wms-equipment]');
+  const result=await b.call(async()=>{
+    const ctx=window.smartTwinViewer?.context||window.context;
+    const t=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
+    const robot=t.equipment.units().find(r=>r.components.robot);
+    const query='Cambia el robot por un SCARA';
+    const answer=(await (ctx.assistantAgent?.ask(query,{speak:false})||ctx.voiceAssistant.ask(query))).text;
+    return {id:robot.id,answer,prior:robot.components.robot.config.variant};
+  });
+  assert.match(result.answer,/preparada/i);
+  assert.notEqual(result.prior,'scara');
+  for(const action of ['Biblioteca','Guardar diseño','Aplicar diseño','Iniciar turno'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
+  await b.until(()=>b.call(id=>{
+    const ctx=window.smartTwinViewer?.context||window.context;
+    const t=ctx.demo?.warehouse||ctx.editor?.demoWarehouse;
+    return t?.controller.current()&&t.runtime.records.get(id)?.components.robot.config.variant==='scara';
+  },result.id),'El turno no montó el robot SCARA.',45000);
+  return result;
+}
+async function sharedScope(b, fixture, password,report,missionsOnly=false,equipmentOnly=false) {
   await click(b,tablet+' [data-wms-close]');
   await click(b,'.studio-rooms');
   await b.until(()=>b.evaluate('!!document.querySelector("[data-room-create]")'),'Falta el control para crear sala.');
@@ -626,20 +646,25 @@ async function sharedScope(b, fixture, password,report,missionsOnly=false) {
   await openTablet(b);
   await b.until(()=>b.evaluate('context.editor.demoWarehouse.loaded'),'No cargó el registro compartido.');
   assert.equal(await b.evaluate('context.editor.demoWarehouse.logs.length'),0,'Lectura personal filtrada a una sala nueva.');
-  const captured=await scanProduct(b);
-  assert.equal(captured.selected,captured.expected);
-  await b.until(()=>b.evaluate('context.editor.demoWarehouse.pending.size===0'),'La lectura del grupo no terminó de guardarse.');
-  const username='qa_observador_demo';
-  assert.equal((await request(fixture.origin,'/api/studio/register','POST',{username,displayName:'Observador QA',password})).status,201);
-  const login=await request(fixture.origin,'/api/studio/login','POST',{username,password});
-  const cookie=login.headers['set-cookie'][0].split(';')[0], id=login.json.user.id, base='/api/studio/';
-  const endpoint=base+'practices/demo-scans/'+encodeURIComponent(room.id);
-  const enrolled=await request(fixture.origin,base+'rooms/join','POST',{code:room.code,role:'observer'},cookie,id);
-  assert.equal(enrolled.status,200);assert.equal(enrolled.json.room.role,'observer');
-  const observed=await request(fixture.origin,endpoint,'GET',undefined,cookie,id);
-  assert.equal(observed.status,200);assert.deepEqual(observed.json.scans.map(s=>s.code),[captured.expected]);
-  const denied=await request(fixture.origin,endpoint,'POST',observed.json.scans[0],cookie,id);assert.equal(denied.status,403);
-  const own=await request(fixture.origin,base+'practices/demo-scans','GET',undefined,cookie,id);assert.deepEqual(own.json.scans,[]);
+  const base='/api/studio/';
+  let scanChecks={};
+  if(!equipmentOnly){
+    const captured=await scanProduct(b);
+    assert.equal(captured.selected,captured.expected);
+    await b.until(()=>b.evaluate('context.editor.demoWarehouse.pending.size===0'),'La lectura del grupo no terminó de guardarse.');
+    const username='qa_observador_demo';
+    assert.equal((await request(fixture.origin,base+'register','POST',{username,displayName:'Observador QA',password})).status,201);
+    const login=await request(fixture.origin,base+'login','POST',{username,password});
+    const cookie=login.headers['set-cookie'][0].split(';')[0], id=login.json.user.id;
+    const endpoint=base+'practices/demo-scans/'+encodeURIComponent(room.id);
+    const enrolled=await request(fixture.origin,base+'rooms/join','POST',{code:room.code,role:'observer'},cookie,id);
+    assert.equal(enrolled.status,200);assert.equal(enrolled.json.room.role,'observer');
+    const observed=await request(fixture.origin,endpoint,'GET',undefined,cookie,id);
+    assert.equal(observed.status,200);assert.deepEqual(observed.json.scans.map(s=>s.code),[captured.expected]);
+    const denied=await request(fixture.origin,endpoint,'POST',observed.json.scans[0],cookie,id);assert.equal(denied.status,403);
+    const own=await request(fixture.origin,base+'practices/demo-scans','GET',undefined,cookie,id);assert.deepEqual(own.json.scans,[]);
+    scanChecks={hostScanned:captured.selected,observerRead:true,observerWrite:denied.status,personalReads:own.json.scans.length};
+  }
   const attempt=missionsOnly?await configureMission(b):null;
   if(attempt)await click(b,tablet+' [data-wms-close]');
   const participant='qa_embalaje_demo';
@@ -654,6 +679,13 @@ async function sharedScope(b, fixture, password,report,missionsOnly=false) {
     assert.equal(await guest.evaluate('context.studio.room.role'),'participant');
     await guest.call(()=>context.studio.close());
     await openTablet(guest);
+    if(equipmentOnly){
+      const changed=await applyEquipmentDesign(b);
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.runtime.records.get(id)?.components.robot.config.variant==='scara',changed.id),'El participante no recibió el SCARA del anfitrión.',45000);
+      assert.equal(await guest.evaluate(terminalRef+'.equipment.editable'),false);
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.equipment.saved.some(plan=>plan.edits.some(e=>e.id===id && e.model==='equipment.robot.scara')),changed.id),'El participante no recibió el diseño guardado por el anfitrión.',45000);
+      return {changed,sharedDesign:true,sharedLibrary:true};
+    }
     if(attempt){
       await guest.until(()=>guest.call(id=>context.editor.demoWarehouse.operations.missions.active?.id===id,attempt),'El invitado no recibió la misión del anfitrión.',45000);
       await click(guest,missionDock);
@@ -668,7 +700,7 @@ async function sharedScope(b, fixture, password,report,missionsOnly=false) {
     }
     return packScannedBottle(guest,b);
   });
-  return {hostScanned:captured.selected,observerRead:true,observerWrite:denied.status,personalReads:own.json.scans.length,packing};
+  return {...scanChecks,packing};
 }
 
 async function run() {
@@ -694,6 +726,11 @@ async function run() {
           await b.call(pwd=>{const form=document.querySelector('#login');form.elements.username.value='qa_production_owner';form.elements.password.value=pwd;form.requestSubmit();},password);
         }
         await waitForScene(b,profile);
+        if(process.argv.includes('--equipment-only')){
+          await openTablet(b);
+          const result=profile==='public'?await applyEquipmentDesign(b):await sharedScope(b,fixture,password,report,false,true);
+          report.profiles[profile]=result;console.log(JSON.stringify({profile,...result}));return;
+        }
         if(process.argv.includes('--missions-only')){
           let result;
           if(profile==='public'){
