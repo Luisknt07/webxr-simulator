@@ -2,6 +2,24 @@
 
 Revisión del 29 y 30 de noviembre de 2026. El inventario inicial corresponde a `ed1abec`. La revisión incluyó el código versionado, los manifiestos, los puntos de entrada, el árbol instalado de npm y pruebas del servidor, la composición y el renderizador.
 
+## Comprobación del 3 de diciembre de 2026
+
+| Área | Qué se comprobó |
+| --- | --- |
+| Jarvis y voz | DeepSeek respondió una consulta real y devolvió cinco fuentes en una búsqueda. ElevenLabs sintetizó una instrucción en español y entregó 41.003 bytes de audio MP3. La API mostró estas funciones disponibles para una cuenta autenticada. El dictado de esta instalación usa el navegador. |
+| Tableta WMS | En la demostración, el anfitrión cambió un robot articulado de seis ejes por un paletizador compatible de cuatro. La tableta mostró las imágenes de los modelos y descartó el SCARA para esa celda. En un segundo navegador, el participante recibió el equipo instalado y el diseño guardado en modo de consulta. |
+| Reutilización | En Chrome, el proyecto de agricultura activó y retiró funciones y restauró su inventario. La voz se verificó además como módulo opcional. Cada proyecto aporta sus misiones, sus controles y las alternativas que valida su biblioteca. [Integración de la voz en otro proyecto](voice-assistant.md#módulo-reutilizable). |
+| Credenciales | La búsqueda de las dos claves y su codificación Base64 dio cero coincidencias en los 11.849 objetos Git inspeccionados y en los 4.299 archivos revisados del árbol y las distribuciones. El empaquetado rechaza formatos de clave de proveedor. Se comprobó que el archivo de configuración privado solo concede acceso a la cuenta que ejecuta el servicio, SYSTEM y administradores locales. |
+| Simulación | Se verificaron las misiones de almacén, el contacto de las horquillas con el pallet y la cámara de aproximación. Las pruebas cubrieron escritorio y entradas XR simuladas. Queda pendiente la comprobación con un visor físico. |
+
+La suite del framework registró 1.144 pruebas. En la primera pasada completa hubo 1.142 aprobadas, un bloqueo intermitente de Windows al publicar una copia de una función y una omisión por falta de permiso para crear enlaces simbólicos de archivo. Se corrigió la copia y se reprodujo el bloqueo en su prueba de regresión. En la repetición de copia, compilación modular y publicación pasaron 38 de 39 pruebas. La única omisión fue la misma prueba de enlaces. Las pruebas de uniones de directorios y de protección de destinos pasaron. El flujo de publicación en GitHub ejecuta las pruebas de credenciales y enlaces sobre Ubuntu y comprueba que todas se hayan ejecutado antes de desplegar el visor.
+
+La colección de regresión industrial cubrió 307 programas contando las repeticiones. En el laboratorio, la clasificación y el empaque se simularon 20 minutos por escenario. Generaron 2.473, 387 y 633 cargas respectivamente. Al cierre, la suma de las unidades despachadas y del inventario físico coincidió con lo generado, conservando referencia, masa y origen. Se comprobó además que cada identificador de carga era único.
+
+La auditoría de dependencias registró tres avisos altos asociados al analizador de colores de Three.js. La distribución incorpora la corrección de ese analizador. La actualización de Three.js y la verificación de compatibilidad con WebXR siguen pendientes. [Detalle de la dependencia](framework-security.md#riesgos-conocidos-y-alcance-de-las-pruebas).
+
+Una clave compartida por mensajería debe renovarse en el proveedor. El administrador puede sustituir el valor en el almacenamiento privado de la instalación y reiniciar la API. La inspección del repositorio y sus distribuciones cubre la aplicación. La revisión de consumos y accesos de terceros corresponde al historial de cada cuenta del proveedor. [Configuración privada de Jarvis](intelligent-assistant.md#activación-privada).
+
 ## Estructura y reutilización
 
 | Capa | Responsabilidad |

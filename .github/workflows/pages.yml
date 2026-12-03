@@ -26,6 +26,11 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Test publication isolation and credential checks on Linux
+        shell: bash
+        run: |
+          node --test --test-reporter=tap tests/framework/publication.test.mjs tests/framework/documentation-publication.test.mjs | tee "$RUNNER_TEMP/publication-tests.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/publication-tests.tap"
       - name: Configure Pages
         uses: actions/configure-pages@v5
       # Deploy only the isolated public application. Workspace, API, source,

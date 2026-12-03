@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {readFile, access, realpath, rm} from 'node:fs/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import path from 'node:path';
@@ -49,11 +50,23 @@ test('machine-readable sector manifests and package file allowlists describe exi
   assert.deepEqual(requireClosure(sectorModules, 'sector.agriculture', ['agriculture.harvest']).map(entry => entry.id), ['logistics.storage', 'agriculture.harvest']);
 });
 
-test('copy CLI copies actual schema/runtime/UI/server/tests under a new namespace and never copies legacy machinery', async () => {
+test('copy CLI copies actual schema/runtime/UI/server/tests under a new namespace and never copies legacy machinery', async context => {
   const folder = 'storage-copy-' + randomUUID(), originalIndex = new URL('../../modules/logistica-industrial/functions/almacenamiento/index.js', import.meta.url), original = await readFile(originalIndex, 'utf8');
+  let simulatedLock = false;
+  if (process.platform === 'win32') {
+    const rename = fs.renameSync;
+    context.mock.method(fs, 'renameSync', (source, destination) => {
+      if (!simulatedLock && path.basename(destination) === folder) {
+        simulatedLock = true;
+        throw Object.assign(new Error('A scanner is holding the newly written directory.'), {code: 'EPERM'});
+      }
+      return rename(source, destination);
+    });
+  }
   let receipt, host;
   try {
     receipt = await copyFunction({functionId: 'logistics.storage', sector: 'agricultura', folder, id: 'agriculture.storage-copy'});
+    if (process.platform === 'win32') assert.ok(simulatedLock);
     assert.ok(receipt.files.includes('schema.js')); assert.ok(receipt.files.includes('server.js')); assert.ok(receipt.files.includes('contract.test.mjs')); assert.equal(receipt.files.some(file => file.startsWith('runtime/') || file.startsWith('schema/')), false);
     const copyDescriptor = (await import(pathToFileURL(receipt.descriptor).href)).default;
     const copyModule = defineModule({id: 'sector.copied-storage', version: '1.0.0', functions: [copyDescriptor]});

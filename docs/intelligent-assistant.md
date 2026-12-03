@@ -74,12 +74,12 @@ SMARTTWIN_AI_PROVIDER=deepseek
 SMARTTWIN_DEEPSEEK_API_KEY=<clave privada>
 SMARTTWIN_SEARCH_PROVIDER=deepseek
 SMARTTWIN_TTS_PROVIDER=elevenlabs
-SMARTTWIN_STT_PROVIDER=elevenlabs
+SMARTTWIN_STT_PROVIDER=browser
 SMARTTWIN_ELEVENLABS_API_KEY=<clave privada>
 SMARTTWIN_ELEVENLABS_VOICE_ID=<voz elegida en tu cuenta>
 ```
 
-Se necesitan acceso y cuota en las cuentas API. Selecciona una voz con buen español en ElevenLabs y proporciona su identificador; no se inventa un identificador ni se clona una persona. Sin estas credenciales, las funciones locales siguen operativas y las capacidades cloud se muestran como no configuradas. La calidad acústica final depende de la voz elegida y debe escucharse con esa cuenta.
+Selecciona una voz con soporte para español en ElevenLabs y guarda su identificador. El ejemplo usa ElevenLabs para narración y el navegador para dictado. Si el proyecto necesita transcripción de servidor, selecciona `SMARTTWIN_STT_PROVIDER=elevenlabs`. Las funciones remotas requieren acceso y cuota en la cuenta correspondiente. La guía y la voz locales están disponibles también sin credenciales.
 
 Los modelos predeterminados son `deepseek-flash`, `eleven_multilingual_v2` y `scribe_v2`; pueden configurarse con `SMARTTWIN_AI_CHAT_MODEL`, `SMARTTWIN_VOICE_TTS_MODEL` y `SMARTTWIN_VOICE_STT_MODEL`. Para Tavily utiliza `SMARTTWIN_SEARCH_PROVIDER=tavily` y `SMARTTWIN_TAVILY_API_KEY`. DeepSeek Search limita la consulta a 128 caracteres Unicode; el servidor comunica ese límite. No se implementó un proxy para descargar URLs arbitrarias.
 

@@ -1,9 +1,10 @@
-import {readFile, writeFile, mkdir, realpath, stat, rename, rm} from 'node:fs/promises';
+import {readFile, writeFile, mkdir, realpath, lstat, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createHash, randomUUID} from 'node:crypto';
 import {requireClosure} from '../../packages/core/index.js';
 import {discoverLocalModules} from './discover.mjs';
+import {renameDirectorySync} from '../rename-directory.cjs';
 import {functionManifest, identifier, fail} from '../../packages/contracts/index.js';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
@@ -26,7 +27,7 @@ export async function copyFunction({functionId, sector, folder, id, version} = {
   const parent = path.join(targetSector, 'functions'); await mkdir(parent, {recursive: true}); const resolvedParent = await realpath(parent);
   if (!inside(targetSector, resolvedParent)) fail('invalid_copy_path', 'The function folder must stay inside its target sector.');
   const destination = path.resolve(resolvedParent, folder); if (!inside(resolvedParent, destination)) fail('invalid_copy_path', 'Unsafe destination.');
-  try { await stat(destination); fail('copy_exists', 'The destination exists; copies never overwrite another function.'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try { await lstat(destination); fail('copy_exists', 'The destination exists; copies never overwrite another function.'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (!Array.isArray(source.metadata.files) || !source.metadata.files.length || !/^[A-Za-z_]\w*$/.test(source.metadata.manifestExport)) fail('nonportable_function', 'This function has not declared a complete portable file package.');
   const files = new Map(), hashes = {};
   for (const name of source.metadata.files) {
@@ -45,8 +46,22 @@ export async function copyFunction({functionId, sector, folder, id, version} = {
   files.set('copy-manifest.json', Buffer.from(JSON.stringify(receipt, null, 2) + '\n'));
   const staging = path.join(resolvedParent, `.copy-${folder}-${randomUUID()}`);
   await mkdir(staging);
-  try { for (const [name, contents] of files) { const output = path.resolve(staging, name); if (!inside(staging, output)) fail('invalid_copy_path', 'Unsafe output file.'); await mkdir(path.dirname(output), {recursive: true}); await writeFile(output, contents, {flag: 'wx'}); } await rename(staging, destination); }
-  catch (error) { const checked = path.resolve(staging); if (inside(resolvedParent, checked) && path.basename(checked).startsWith('.copy-')) await rm(checked, {recursive: true, force: true}); throw error; }
+  try {
+    for (const [name, contents] of files) {
+      const output = path.resolve(staging, name);
+      if (!inside(staging, output)) fail('invalid_copy_path', 'Unsafe output file.');
+      await mkdir(path.dirname(output), {recursive: true});
+      await writeFile(output, contents, {flag: 'wx'});
+    }
+    renameDirectorySync(staging, destination);
+  } catch (error) {
+    const checked = path.resolve(staging);
+    if (inside(resolvedParent, checked) && path.basename(checked).startsWith('.copy-')) {
+      await rm(checked, {recursive: true, force: true, maxRetries: 4, retryDelay: 100});
+    }
+    if (error.code === 'EEXIST' || error.code === 'ENOTEMPTY') fail('copy_exists', 'The destination exists; copies never overwrite another function.');
+    throw error;
+  }
   return {destination, descriptor: path.join(destination, 'module.js'), ...receipt};
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
