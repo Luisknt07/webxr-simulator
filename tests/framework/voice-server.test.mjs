@@ -43,6 +43,22 @@ test('generated speech and transcription are authenticated, bounded and never wr
 test('a late response after logout cannot be delivered to a changed account',()=>{
  const started=deferred(),release=deferred();return fixture(async({request,owner})=>{const pending=request('/api/assistant/ask',{query:'¿Qué hago?'},{cookie:owner.cookie});await started.promise;const logout=await request('/api/studio/logout',{}, {cookie:owner.cookie});assert.equal(logout.status,200);release.resolve();const answer=await pending;assert.equal(answer.status,401);assert(!answer.data.text);},{provider:async()=>{started.resolve();await release.promise;return new Response(JSON.stringify({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'This must never escape'}]}]}));}});
 });
+test('spoken warehouse references preserve identifiers and quantities without reading formatting aloud',async()=>{
+ const marked='Recoge en **REC-01** y entrega en `A02_R03`. Cantidad: 3 * 4.';
+ const expected='Recoge en REC-01 y entrega en A02_R03. Cantidad: 3 * 4.';
+ const provider=async url=>url.endsWith('/audio/speech')
+  ? new Response('audio',{headers:{'Content-Type':'audio/mpeg'}})
+  : Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:marked}]}]});
+ await fixture(async({request,owner,calls})=>{
+  const session={cookie:owner.cookie};
+  const reply=await request('/api/assistant/ask',{query:'¿Dónde recojo y entrego?'},session);
+  assert.equal(reply.status,200);
+  assert.equal(reply.data.text,expected);
+  const speech=await request('/api/assistant/speech',{text:marked},session);
+  assert.equal(speech.status,200);
+  assert.equal(JSON.parse(calls[1].options.body).input,expected);
+ },{provider});
+});
 test('provider errors do not disclose upstream bodies or keys and repeated queries are rate limited',()=>fixture(async({request,owner,calls})=>{
  for(let i=0;i<16;i++){const result=await request('/api/assistant/ask',{query:'Ayuda'},{cookie:owner.cookie});assert.equal(result.status,502);assert(!JSON.stringify(result.data).includes('upstream-secret'));}assert.equal((await request('/api/assistant/ask',{query:'Otra'},{cookie:owner.cookie})).status,429);assert.equal(calls.length,16);
 },{provider:async()=>new Response('upstream-secret',{status:500})}));

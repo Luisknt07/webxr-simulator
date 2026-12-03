@@ -1,6 +1,11 @@
 'use strict';
 const {ApiError}=require('./validation'),{configuration,createProviders}=require('./assistant-providers.cjs'),{createResearch}=require('./assistant-research.cjs'),{createAgentService}=require('./assistant-agent.cjs');
 const text=(value,max=700)=>typeof value==='string'?value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/\s+/g,' ').trim().slice(0,max):'';
+function spokenText(value) {
+ return text(value,1200)
+  .replace(/`([^`]+)`|\*\*(?!\s)([^*]+?)(?<!\s)\*\*/g,(_match,code,emphasis)=>code ?? emphasis)
+  .slice(0,700);
+}
 const fail=(status,message,code)=>{throw new ApiError(status,message,code);};
 function createAssistantService({studio,json,readBody,config,fetch:fetcher=globalThis.fetch,now=Date.now,contextData,voiceInstructions}={}){
  const settings=configuration(config),providers=createProviders({config,fetch:fetcher}),research=createResearch({config,fetch:fetcher}),agent=createAgentService({providers,research,now}),active=new Set(),rates=new Map();let closed=false;
@@ -19,9 +24,9 @@ function createAssistantService({studio,json,readBody,config,fetch:fetcher=globa
    if(kind==='agent'||kind==='research'){const result=kind==='agent'?await agent.plan(body,{actor,signal:controller.signal}):await agent.consult(body,{actor,signal:controller.signal});guard();json(res,200,result);}
    else if(kind==='ask'){
     const query=text(body.query,1024);if(!query)fail(400,'Escribe o dicta una pregunta.','invalid_question');const context=contextData(body.snapshot),history=(Array.isArray(body.history)?body.history:[]).slice(-4).filter(row=>row&&['user','assistant'].includes(row.role)).map(row=>({role:row.role,content:text(row.text,700)}));
-    const response=await providers.answer({messages:[...history,{role:'user',content:JSON.stringify({pregunta:query,contextoActual:context})}],instructions:voiceInstructions,tools:[],signal:controller.signal,maxTokens:320});guard();json(res,200,{text:text(response.text,700),source:'ai'});
+    const response=await providers.answer({messages:[...history,{role:'user',content:JSON.stringify({pregunta:query,contextoActual:context})}],instructions:voiceInstructions,tools:[],signal:controller.signal,maxTokens:320});guard();json(res,200,{text:spokenText(response.text),source:'ai'});
    }else if(kind==='speech'){
-    const input=text(body.text,700);if(!input)fail(400,'No hay texto para narrar.','invalid_speech');const result=await providers.synthesize({text:input,signal:controller.signal});guard();res.writeHead(200,{'Content-Type':result.contentType,'Content-Length':result.audio.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',Vary:'Cookie'});res.end(result.audio);
+    const input=spokenText(body.text);if(!input)fail(400,'No hay texto para narrar.','invalid_speech');const result=await providers.synthesize({text:input,signal:controller.signal});guard();res.writeHead(200,{'Content-Type':result.contentType,'Content-Length':result.audio.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',Vary:'Cookie'});res.end(result.audio);
    }else{
     const mime=text(body.mimeType,100).split(';')[0].toLowerCase(),extension={'audio/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/wav':'wav','audio/x-wav':'wav'}[mime],encoded=body.audio;
     if(!extension||typeof encoded!=='string'||!encoded.length||encoded.length>2800000||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded))fail(400,'La grabación no tiene un formato compatible.','invalid_audio');const bytes=Buffer.from(encoded,'base64');if(!bytes.length||bytes.length>2*1024*1024)fail(413,'La grabación es demasiado grande.','audio_too_large');const valid=mime==='audio/webm'?bytes.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3])):mime==='audio/ogg'?bytes.toString('ascii',0,4)==='OggS':mime==='audio/mp4'?bytes.toString('ascii',4,8)==='ftyp':bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WAVE';if(!valid)fail(400,'La grabación no coincide con su formato.','invalid_audio');const result=await providers.transcribe({audio:bytes,mimeType:mime,signal:controller.signal});guard();json(res,200,{text:text(result.text,1024)});
