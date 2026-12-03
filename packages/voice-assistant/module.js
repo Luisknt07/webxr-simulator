@@ -17,6 +17,7 @@ export function createVoiceFunction(options = {}) {
       const settings = {...options, ...(port.options || {}), ...port};
       const remote = settings.remote && scope.own(new RemoteVoiceProvider({window: settings.window, ...settings.remote}));
       if (remote) {
+        settings.remoteProvider = remote;
         settings.remoteState = () => remote.state();
         settings.answerQuestion = request => remote.answerQuestion(settings.enrichRemoteSnapshot
           ? {...request, snapshot: settings.enrichRemoteSnapshot(request.snapshot)}

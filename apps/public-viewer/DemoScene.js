@@ -38,7 +38,7 @@ function pose(ctx, mode) {
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
 
-export async function startDemo({configuration, sceneURL, notice, openRooms, onBrowser}) {
+export async function startDemo({configuration, sceneURL, notice, openRooms, getVoiceUserId, onBrowser}) {
   let ctx, recovery=null;
   function frameFailure(event) {
     if (!ctx || ctx.publicFrameFailure) return;
@@ -159,7 +159,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, onB
     lighting = createIndustrialEnvironment(scene, documentModel, ctx, finishes);
     ctx.beforeVoicePanelOpen = () => {closeMenu(); ctx.publicDialogOpen = false; input.reset(); ctx.desktopLook.unlock(); if (ctx.demo) ctx.demo.driving.resetInput();};
     host = createHost({catalog: createLocalCatalog([demoModule,createVoiceModule()]), worldId: VIEWER_WORLD_ID,
-      grants: ['platform.scene', 'platform.document','platform.voice'], ports: {'platform.scene': ctx, 'platform.document': documentModel,'platform.voice':voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getDocument:()=>documentModel,getProject:()=>snapshot.project})}});
+      grants: ['platform.scene', 'platform.document','platform.voice'], ports: {'platform.scene': ctx, 'platform.document': documentModel,'platform.voice':voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getUserId:getVoiceUserId,getDocument:()=>documentModel,getProject:()=>snapshot.project})}});
     await host.activate(DEMO_MODULE_ID, {functions: [DEMO_FUNCTION_ID]});
     await host.activate('shared.assistance', {functions:['assistant.voice']});
     if (stopped) {await host.dispose({force: true}); return;}

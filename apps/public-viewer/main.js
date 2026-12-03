@@ -12,6 +12,7 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 const SCENE_URL = configuration.sceneURL || 'projects/smarttwin/scenes/vr-robot-dispatch.json';
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
+let voiceUserId = '';
 
 function accountURL() {
   const configured = configuration.workspaceURL || (configuration.apiOrigin ? new URL('login?next=%2Fplay', configuration.apiOrigin.replace(/\/?$/, '/')).href : configuration.backendAvailable === true ? new URL('/login?next=%2Fplay', document.baseURI).href : '');
@@ -59,7 +60,7 @@ byId('rooms-access').addEventListener('click',openRooms);
 async function start(isCurrent) {
   const {startDemo} = await import(/* webpackChunkName: "demo-scene" */ './DemoScene.js');
   if (!isCurrent()) return null;
-  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, onBrowser(browser) {
+  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, getVoiceUserId: () => voiceUserId, onBrowser(browser) {
     activeBrowser = browser;
     return () => {if (activeBrowser === browser) activeBrowser = null;};
   }});
@@ -81,6 +82,7 @@ try {
   else editorLink.addEventListener('click',event=>{event.preventDefault();openAccess();});
   gallery = mountGallery({document, configuration, baseURI: document.baseURI, fetcher: (url, options) => fetch(url, options), workspaceURL, onAccess: openAccess,
     onStateChange(state) {
+      voiceUserId = state.backend && state.user ? state.user.id : '';
       const target = state.user && state.backend ? new URL('/play', document.baseURI).href : workspaceURL || '#workspace-access';
       practiceURL=state.backend?target:workspaceURL;
       accessLinks.forEach(link => {link.href = target;});

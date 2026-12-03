@@ -45,19 +45,20 @@ export function sceneEntries(catalog, authenticated = false) {
 export async function loadGallery({configuration = {}, baseURI, fetcher, signal} = {}) {
   const origin = backendOrigin(configuration, baseURI), fallback = {scenes: [{...PUBLIC_SCENE}], user: null, backend: !!origin, unavailable: false};
   if (!origin) return fallback;
+  let account = null;
   try {
     const options = {credentials: 'same-origin', cache: 'no-store', signal};
     const response = await fetcher(origin + '/api/studio/me', options);
     if (!response.ok) return {...fallback, unavailable: true};
     const profile = await response.json(), user = profile && profile.user;
     if (!user || typeof user.id !== 'string' || !user.id) return fallback;
-    const account = {name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};
+    account = {id: user.id, name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};
     const catalogResponse = await fetcher(origin + '/api/library/scenes', options);
     if (!catalogResponse.ok) return {...fallback, user: account, unavailable: true};
     return {scenes: sceneEntries(await catalogResponse.json(), true), user: account, backend: true, unavailable: false};
   } catch (error) {
     if (signal && signal.aborted) throw error;
-    return {...fallback, unavailable: true};
+    return {...fallback, user: account, unavailable: true};
   }
 }
 

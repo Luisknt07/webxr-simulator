@@ -131,6 +131,9 @@ export class PracticeGuideAvatar {
     this.closeButton = this.button('close', 'Cerrar indicación', header, () => this.setExpanded(false));
     this.heading = this.create('h3', '', '', this.bubble);
     this.instruction = this.create('p', 'st-guide-instruction', '', this.bubble);
+    this.question = this.create('h3', '', '', this.bubble);
+    this.answer = this.create('p', 'st-guide-instruction', '', this.bubble);
+    this.answer.setAttribute('aria-live', 'polite');
     this.status = this.create('p', 'st-guide-status', '', this.bubble);
     this.status.setAttribute('role', 'status');
     this.status.setAttribute('aria-live', 'polite');
@@ -286,7 +289,14 @@ export class PracticeGuideAvatar {
     this.microphoneButton.setAttribute('aria-label', state.listening ? 'Terminar pregunta por voz' : 'Preguntar por voz');
     this.microphoneButton.title = this.permission === 'denied' ? 'Micrófono bloqueado por el navegador' : state.listening ? 'Terminar pregunta por voz' : 'Preguntar por voz';
     this.chatButton.setAttribute('aria-pressed', String(!!(this.ctx.assistantPanelOpen || this.ctx.voicePanelOpen)));
+    const conversation = !!(state.listening || state.question);
+    this.stepLabel.hidden = this.heading.hidden = this.instruction.hidden = conversation;
+    this.question.hidden = !state.question;
+    this.answer.hidden = !conversation || !state.transcript;
+    content(this.question, text(state.question, 1024));
+    content(this.answer, conversation ? text(state.transcript, 1200) : '');
     const remote = state.capabilities && state.capabilities.remoteAnswer;
+    this.status.hidden = !!state.transcript && state.status === state.transcript && conversation && !this.notice && !state.error;
     content(this.status, this.notice || (state.listening ? 'Escuchando. Pulsa Mic de nuevo para terminar.' : state.error || text(state.status, 220)) || (remote ? 'Asistente conectado. Puedes preguntar por voz o en Chat.' : 'Pulsa Voz para escuchar o Chat para consultar.'));
   }
 

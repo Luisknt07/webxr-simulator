@@ -1,4 +1,5 @@
 import {cloneData} from '../contracts/index.js';
+import {isAssistantCommand} from '../contracts/assistant-request.js';
 import {TOOL_BY_NAME,validateToolCall,commandAuthority,normalizeCommand} from './contracts.js';
 const short=(value,max=1600)=>String(value||'').replace(/\s+/g,' ').trim().slice(0,max);
 const abortError=()=>Object.assign(Error('La consulta se canceló.'),{code:'assistant_cancelled'});
@@ -7,6 +8,9 @@ const canonical=value=>JSON.stringify(value,(key,item)=>{if(item&&typeof item===
 const localCommand=value=>String(value||'').trim().replace(/^[¿¡\s]+/,'').replace(/^(?:jarvis|asistente)[,\s]*/i,'').replace(/^(?:por favor\s+)?(?:(?:puedes|podr[ií]as|quiero que|necesito que)\s+)?/i,'');
 const panelCommand=/^(?:abre|abrir|muestra|mostrar) (?:el |la |los )?(?:panel (?:de )?)?(contenido|niveles|escenas|modulos|inspector|jerarquia|simulacion|voz|editor|visor)$/;
 const metricsCommand=/^(?:muestra|mostrar|consulta|consultar|analiza|analizar) (?:las |los )?(?:metricas|variables|datos)(?: (?:de la|de|del) simulacion)?$/;
+// Questions about a selected object or live measurement need the project's read tools.
+const projectLookup=/\b(?:seleccionad[oa]|en (?:mi|este) proyecto|(?:datos|metricas|variables) (?:en vivo|actuales|de la simulacion)|en la biblioteca|alternativas compatibles)\b/;
+const nextStepQuestion=/^(?:que (?:hago|debo hacer|tengo que hacer)(?: ahora)?|(?:cual es )?(?:el )?siguiente paso)$/;
 const compoundCommand=/\b(?:y|luego|despues|ademas) (?:abre|muestra|selecciona|renombra|cambia|mueve|rota|resume|compara|analiza|explica|genera|crea|busca|guarda|exporta)\b/;
 function nativeCommand(query,snapshot,authority){
  const command=localCommand(query),normal=normalizeCommand(command);if(compoundCommand.test(normal))return false;
@@ -23,8 +27,8 @@ function nativeCommand(query,snapshot,authority){
 /** A bounded agent loop over declared host capabilities. No editor, renderer,
  * browser control, credentials or machine commands belong to this core. */
 export class AgentController{
- constructor({registry,getSnapshot=()=>({}),getScope,transport={},onBegin,onNarrate,onStop,isVisible=()=>false,maxSteps=8}={}){
-  if(!registry)throw Error('El agente necesita un registro de acciones.');Object.assign(this,{registry,getSnapshot,getScope,transport,onBegin,onNarrate,onStop,isVisible});this.maxSteps=Math.max(1,Math.min(12,maxSteps));this.listeners=new Set();this.messages=[];this.results=[];this.tools=[];this.history=[];this.sequence=0;this.disposed=false;this.busy=false;this.phase='ready';this.status='Pregunta o pide una acción sobre el proyecto actual.';this.conversation='';this.scope=null;this.identityElapsed=0;this.liveElapsed=0;this.liveGeneration=0;this.livePending=false;
+ constructor({registry,getSnapshot=()=>({}),getScope,transport={},onBegin,onNarrate,onError,onStop,isVisible=()=>false,maxSteps=8}={}){
+  if(!registry)throw Error('El agente necesita un registro de acciones.');Object.assign(this,{registry,getSnapshot,getScope,transport,onBegin,onNarrate,onError,onStop,isVisible});this.maxSteps=Math.max(1,Math.min(12,maxSteps));this.listeners=new Set();this.messages=[];this.results=[];this.tools=[];this.history=[];this.sequence=0;this.disposed=false;this.busy=false;this.phase='ready';this.status='Pregunta o pide una acción sobre el proyecto actual.';this.conversation='';this.scope=null;this.identityElapsed=0;this.liveElapsed=0;this.liveGeneration=0;this.livePending=false;
  }
  state(){return {busy:this.busy,phase:this.phase,status:this.status,messages:this.messages.map(row=>({...row})),results:this.results.map(clone),tools:this.tools.map(row=>({...row})),capabilities:this.capabilities()};}
  capabilities(){return typeof this.transport.state==='function'?this.transport.state():{};}
@@ -33,7 +37,16 @@ export class AgentController{
  snapshot(){return this.getSnapshot()||{};}
  currentScope(){const snapshot=this.getScope?this.getScope():this.snapshot();return {identity:String(snapshot.identity||''),roomId:String(snapshot.roomId||'')};}
  check(run,scope=this.scope){if(this.disposed||run!==this.sequence||!this.controller||this.controller.signal.aborted)throw abortError();const current=this.currentScope();if(scope&&(scope.identity!==current.identity||!this.transitioning&&scope.roomId!==current.roomId))throw Object.assign(Error('La cuenta, el proyecto o el nivel cambió. Vuelve a pedir la acción.'),{code:'session_changed'});}
- syncContext(){const current=this.currentScope();if(this.lastIdentity!==undefined&&this.lastIdentity!==current.identity){this.history=[];this.messages=[];this.results=[];this.tools=[];this.conversation='';this.stop('Cambió la cuenta o el proyecto. La conversación anterior se cerró.');}if(this.lastRoomId!==undefined&&this.lastRoomId!==current.roomId)this.clearLive();this.lastRoomId=current.roomId;this.lastIdentity=current.identity;if(this.busy&&!this.transitioning&&this.scope&&(this.scope.identity!==current.identity||this.scope.roomId!==current.roomId))this.stop('El contexto cambió. Puedes hacer una nueva consulta.');}
+ syncContext(){
+  const current=this.currentScope();
+  const accountChanged=this.lastIdentity!==undefined&&this.lastIdentity!==current.identity;
+  const roomChanged=this.lastRoomId!==undefined&&this.lastRoomId!==current.roomId;
+  if(accountChanged||roomChanged&&!this.transitioning){
+   this.history=[];this.messages=[];this.results=[];this.tools=[];this.conversation='';
+   this.stop('Cambió la cuenta, el proyecto o el nivel. Puedes iniciar una nueva conversación.');
+  }
+  this.lastRoomId=current.roomId;this.lastIdentity=current.identity;
+ }
  step(delta=0){const elapsed=Number.isFinite(delta)?Math.max(0,delta):0;this.identityElapsed+=elapsed;this.liveElapsed+=elapsed;if(this.identityElapsed>=.5){this.identityElapsed=0;this.syncContext();}if(this.liveElapsed<2)return;this.liveElapsed=0;let visible=false;try{visible=this.isVisible()===true;}catch(_){}if(visible&&!this.disposed&&!this.busy&&!this.livePending&&this.liveTelemetry)this.pollTelemetry();}
  clearLive(){this.liveGeneration++;this.liveTelemetry=null;this.liveElapsed=0;if(this.liveController)this.liveController.abort();this.liveController=null;}
  stop(message='Consulta detenida.'){if(this.controller)this.controller.abort();this.controller=null;this.clearLive();this.sequence++;this.busy=false;this.transitioning=false;this.phase='ready';this.status=message;if(this.onStop)this.onStop();this.emit();}
@@ -57,7 +70,7 @@ export class AgentController{
     const url=new URL(parameters.url);if(url.protocol!=='https:'||url.username||url.password||!['youtube.com','www.youtube.com','youtu.be','www.youtube-nocookie.com','youtube-nocookie.com','vimeo.com','www.vimeo.com'].includes(url.hostname))throw Error('Utiliza una URL pública de YouTube o Vimeo.');result={type:'video',url:url.href,title:parameters.title||'Video relacionado'};this.publish(result);
    }else{
     if(name==='open_scene')this.transitioning=true;
-    try{result=await this.registry.execute(name,parameters,{signal:this.controller.signal,expectedIdentity:this.scope.identity});if(name==='open_scene'){const current=this.currentScope();if(current.identity!==this.scope.identity)throw Error('El proyecto cambió al abrir el nivel.');this.scope.roomId=current.roomId;}}
+    try{result=await this.registry.execute(name,parameters,{signal:this.controller.signal,expectedIdentity:this.scope.identity});if(name==='open_scene'){const current=this.currentScope();if(current.identity!==this.scope.identity)throw Error('El proyecto cambió al abrir el nivel.');this.scope.roomId=current.roomId;this.lastRoomId=current.roomId;}}
     finally{this.transitioning=false;}
     this.check(run);if(name==='get_telemetry'){this.clearLive();if(result&&result.available!==false)this.liveTelemetry={args:clone(parameters),identity:this.scope.identity,roomId:this.scope.roomId};this.publishTelemetry(result);}else if(result&&Array.isArray(result.visuals))for(const visual of result.visuals.slice(0,4))this.publish(visual);
    }
@@ -66,6 +79,7 @@ export class AgentController{
  }
  async local(query,run,authority){
   const command=localCommand(query),normal=normalizeCommand(command),snapshot=this.snapshot();let name,args,answer;
+  if(nextStepQuestion.test(normal))return snapshot.guidance?.spokenText||snapshot.guidance?.text||'No hay un siguiente paso disponible en esta escena.';
   const panel=normal.match(panelCommand);
   if(panel){name='show_panel';args={panel:({contenido:'content',niveles:'scenes',escenas:'scenes',modulos:'modules',inspector:'inspector',jerarquia:'hierarchy',simulacion:'simulation',voz:'voice',editor:'editor',visor:'viewer'})[panel[1]]};answer='Se abrió el panel solicitado.';}
   else if(metricsCommand.test(normal)||/^(?:analiza|analizar|muestra.*(?:grafico|metricas)|grafica|informe|compara)/.test(normal)){name='get_telemetry';args={};answer='Estos son los datos disponibles de la simulación actual. Las unidades se indican en cada variable.';}
@@ -85,18 +99,29 @@ export class AgentController{
   const rename=command.match(/^(?:renombra|renombrar)\s+(?:el |la )?seleccionad[oa]\s+(?:a|como)\s+(.+)$/i);if(!name&&rename&&snapshot.selected){name='update_component';args={componentId:snapshot.selected.id,patch:{name:rename[1].trim()}};answer='Se actualizó el nombre de la selección. Puedes deshacer el cambio.';}
   if(name){const result=await this.execute(name,args,run,authority);if(result&&result.available===false)return result.message||'No hay datos disponibles.';return answer;}
   if(answer)return answer;
-  const guidance=snapshot.guidance||{};return short(guidance.spokenText||guidance.text||snapshot.objective||'Puedo abrir niveles y paneles, seleccionar componentes y mostrar métricas. Para razonamiento avanzado configura el proveedor de IA en el servidor.',1200);
+  return 'No pude resolver esa petición con los controles locales. Puedes pedir que abra un panel o consulte las métricas.';
  }
  async ask(query,{speak=true}={}){
   const request=short(query,2048);if(!request||this.disposed)return false;this.syncContext();this.stop('Preparando la consulta…');const run=this.sequence,scope=this.currentScope();this.scope=scope;this.controller=new AbortController();this.busy=true;this.phase='thinking';this.status='Revisando el estado actual…';this.tools=[];this.messages.push({role:'user',text:request});this.messages=this.messages.slice(-24);
-  if(!this.conversation)this.conversation='conversation_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);const authority=commandAuthority(request),steps=[],executed=new Set();if(this.onBegin)this.onBegin();this.emit();let answer='',source='local';
+  if(!this.conversation)this.conversation='conversation_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);const authority=commandAuthority(request),steps=[],executed=new Set();if(this.onBegin)this.onBegin(request,{speak});this.emit();let answer='',source='local';
   try{
-   if(this.snapshot().available===false)throw Error('Espera a que termine de cargar un proyecto autorizado antes de consultar al asistente.');
-   // Execute clear native requests through the same guarded registry even
-   // when a paid brain is configured. Unrecognized/compound tasks use the LLM.
-   const capabilities=this.capabilities(),design=this.designCommand?.(request);
-   if(design)answer=design;
-   else if(!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
+   const capabilities=this.transport.ready?await this.transport.ready():this.capabilities();
+   this.check(run);
+   const command=isAssistantCommand(request)||authority.edit||authority.navigate;
+   const normal=normalizeCommand(localCommand(request));
+   const lookup=capabilities.agent&&this.transport.plan&&projectLookup.test(normal);
+   const guideOnly=!capabilities.answer&&nextStepQuestion.test(normal);
+   const direct=!command&&!lookup&&!guideOnly&&typeof this.transport.answer==='function';
+   const snapshot=this.snapshot();
+   if(snapshot.available===false)throw Error('Espera a que termine de cargar un proyecto autorizado antes de consultar al asistente.');
+   const design=command&&this.designCommand?.(request);
+   if(direct){
+    if(!capabilities.answer)throw Error(capabilities.reason==='sign_in'?'Inicia sesión en Mi espacio para conversar con Jarvis.':'No se pudo conectar con la IA. Vuelve a intentarlo.');
+    const reply=await this.transport.answer({query:request,snapshot,history:this.history.slice(-4),signal:this.controller.signal});
+    answer=short(reply?.text,700);source='ai';
+    if(!answer)throw Error('La IA no devolvió una respuesta. Vuelve a intentarlo.');
+   }else if(design)answer=design;
+   else if(guideOnly||!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
    else{
     source='ai';for(let turn=0;turn<this.maxSteps;turn++){
      this.check(run);this.phase='thinking';this.status=turn?'Integrando el resultado de las acciones…':'Analizando tu petición…';this.emit();
@@ -106,8 +131,8 @@ export class AgentController{
     }
     if(!answer)answer=!steps.length?'No recibí una respuesta útil de la IA. Puedes pedir una acción concreta o utilizar la guía local.':steps.some(step=>step.result&&step.result.error)?'Algunas acciones no pudieron completarse. Revisa sus resultados en el panel y ajusta la petición.':'Se obtuvieron los resultados indicados en el panel. Puedes continuar con una petición más concreta.';
    }
-   this.check(run);this.messages.push({role:'assistant',text:answer,source});this.messages=this.messages.slice(-24);this.history.push({role:'user',text:request},{role:'assistant',text:short(answer,3000)});this.history=this.history.slice(-6);this.busy=false;this.phase='ready';this.status=source==='ai'?'Respuesta de IA con herramientas verificadas.':'Acción o guía local del simulador.';this.emit();if(speak&&this.onNarrate)this.onNarrate(answer,source);return {text:answer,source,actions:steps.length};
-  }catch(error){if(this.disposed||run!==this.sequence)return false;this.busy=false;this.phase='error';this.status=short(error.message,600);this.messages.push({role:'assistant',text:this.status,source:'system'});this.emit();return {text:this.status,source:'system',error:true};}
+   this.check(run);this.messages.push({role:'assistant',text:answer,source});this.messages=this.messages.slice(-24);this.history.push({role:'user',text:request},{role:'assistant',text:short(answer,3000)});this.history=this.history.slice(-6);this.busy=false;this.phase='ready';this.status=source==='ai'?'Respuesta de Jarvis.':'Acción o guía local del simulador.';this.emit();if(speak&&this.onNarrate)this.onNarrate(answer,source);return {text:answer,source,actions:steps.length};
+  }catch(error){if(this.disposed||run!==this.sequence)return false;this.busy=false;this.phase='error';this.status=short(error.message,600);this.messages.push({role:'assistant',text:this.status,source:'system'});this.emit();if(speak&&this.onError)this.onError(this.status);return {text:this.status,source:'system',error:true};}
  }
  dispose(){if(this.disposed)return;this.stop();this.disposed=true;this.listeners.clear();this.history=[];this.messages=[];this.results=[];this.tools=[];}
 }

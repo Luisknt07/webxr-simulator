@@ -42,7 +42,7 @@ function setup(extra = {}) {
 const turn = () => new Promise(resolve => setImmediate(resolve));
 
 test('automatic scene guidance never calls paid synthesis while explicit help can use it',async()=>{
- let calls=0;const {assistant,synth}=setup({remoteState:()=>({speech:true}),synthesize:async()=>{calls++;throw Error('mock offline');}});
+ let calls=0;const {assistant,synth}=setup({automatic:true,remoteState:()=>({speech:true}),synthesize:async()=>{calls++;throw Error('mock offline');}});
  assistant.enable();assistant.step(1);assistant.step(1);assert.equal(calls,0);assert.equal(synth.spoken.length,1);
  synth.end();assistant.ask('controls');await turn();assert.equal(calls,1);assistant.dispose();
 });
@@ -65,6 +65,7 @@ test('preferences never authorize autoplay and disposed listeners release', () =
   assistant.step(1);
   assert.equal(synth.spoken.length, 0);
   assert.equal(assistant.state().enabled, false);
+  assert.equal(assistant.state().automatic, false, 'legacy defaults must not enable unsolicited narration');
   assert.equal(assistant.state().volume, 0.4);
   assert.equal(assistant.state().rate, 1.2);
   assert.equal(assistant.state().voices.length, 1);
@@ -102,7 +103,10 @@ test('fixed Spanish intents read exact live context and never invent an answer',
   assistant.ask('objetivo'); assert.equal(synth.spoken.at(-1).text, 'Traslada dos palés.');
   assert.equal(synth.cancelled, 1, 'a new request replaces the single owned utterance');
   const unknown = assistant.ask('¿Cuánto costará la gasolina mañana?');
-  assert.match(unknown.text, /siguiente paso, el objetivo, los controles/);
+  assert.match(unknown.text, /conexión con la IA/);
+  assert.equal(unknown.spoken, false);
+  assert.equal(synth.spoken.length, 2);
+  for (const question of ['¿Qué puedo hacer con un robot?', '¿Qué significa control de calidad?', '¿Qué es la seguridad alimentaria?']) assert.equal(resolveVoiceIntent(question), 'unknown');
   assert.equal(unknown.intent, 'unknown'); assistant.dispose();
 });
 
@@ -135,7 +139,7 @@ test('voiceschanged selects Spanish voice without overwriting other listeners', 
 });
 
 test('automatic narration dedupes real phases, resets each run and requires verified completion', () => {
-  const env = setup({guidanceInterval: 0.5}); const {assistant, synth} = env;
+  const env = setup({automatic: true, guidanceInterval: 0.5}); const {assistant, synth} = env;
   assistant.enable(); assistant.step(1); assert.equal(synth.spoken.length, 1);
   synth.end(); env.snapshot.guidance.text = 'Texto cambiado por distancia, misma fase.';
   assistant.step(1); assert.equal(synth.spoken.length, 1);
@@ -159,7 +163,7 @@ test('unsupported TTS uses local recording, retains exact guidance text and cann
   assert.equal(answer.spoken, true); assert.equal(media.at(-1).src, '/voice/assets/pickup.wav');
   assert.equal(assistant.state().transcript, 'Alinea las horquillas con el palé.');
   env.snapshot.guidance = {key: 'drop', text: 'Misión completada.', sampleId: 'completed', completed: true, completionVerified: false};
-  assistant.ask('next'); assert.equal(media.at(-1).src, '/voice/assets/welcome.wav');
+  assert.equal(assistant.ask('next').spoken, false); assert.equal(media.length, 1);
   assert.match(assistant.state().transcript, /todavía debe ser verificada/);
   env.snapshot.guidance.completionVerified = true;
   assistant.ask('next'); assert.equal(media.at(-1).src, '/voice/assets/completed.wav');
@@ -173,14 +177,14 @@ test('missing Spanish voices use recordings until voiceschanged publishes a Span
   synth.voices = [{voiceURI: 'english', name: 'English', lang: 'en-US'}]; synth.dispatch('voiceschanged');
   assistant.ask('next'); assert.equal(synth.spoken.length, 0); assert.equal(media.at(-1).src, 'pickup.wav');
   synth.voices = []; synth.dispatch('voiceschanged');
-  assistant.ask('objective'); assert.equal(synth.spoken.length, 0); assert.equal(media.at(-1).src, 'welcome.wav');
+  assert.equal(assistant.ask('objective').spoken, false); assert.equal(synth.spoken.length, 0); assert.equal(media.length, 1);
   synth.voices = [{voiceURI: 'spanish', name: 'Sabina', lang: 'es-MX', localService: true}]; synth.dispatch('voiceschanged');
   assistant.ask('controls'); assert.equal(synth.spoken.at(-1).lang, 'es-MX'); assert.equal(synth.spoken.at(-1).voice.voiceURI, 'spanish');
   assistant.dispose();
 });
 
 test('manual answers keep priority over ordinary automatic changes; urgent host guidance interrupts', () => {
-  const env = setup(); const {assistant, synth} = env;
+  const env = setup({automatic: true}); const {assistant, synth} = env;
   assistant.ask('next'); assert.equal(synth.spoken.length, 1);
   env.snapshot.guidance = {key: 'route-1', text: 'Primera instrucción en ruta.'}; assistant.step(1);
   env.snapshot.guidance = {key: 'route-2', text: 'Última instrucción en ruta.'}; assistant.step(1);
@@ -194,7 +198,7 @@ test('manual answers keep priority over ordinary automatic changes; urgent host 
 });
 
 test('automatic guidance cancels obsolete speech, debounces transient changes and speaks only the current short instruction', () => {
-  const env = setup({guidanceInterval: 0.5}); const {assistant, synth} = env;
+  const env = setup({automatic: true, guidanceInterval: 0.5}); const {assistant, synth} = env;
   env.snapshot.guidance.spokenText = 'Alinea las dos entradas.';
   assistant.enable(); assistant.step(.2); assistant.step(.2); assert.equal(synth.spoken.length, 0);
   assistant.step(.2); assert.equal(synth.spoken.at(-1).text, 'Alinea las dos entradas.');
@@ -230,21 +234,21 @@ test('AI questions receive read-only live context and late answers cannot cross 
   reply({text: 'No se debe leer.', source: 'ai'}); assert.equal(await pending, false); assistant.dispose();
 });
 
-test('an unavailable AI falls back to honest bounded local help, never inventing success', async () => {
+test('an unavailable AI reports the unanswered question without narrating unrelated advice', async () => {
   const {assistant, synth} = setup({remoteState: () => ({answer: true}), answerQuestion: async () => { throw Error('offline'); }});
   const result = await assistant.ask('¿Qué me recomiendas para mejorar?');
-  assert.equal(result.source, 'local'); assert.match(result.text, /Avanza despacio/); assert.match(assistant.state().status, /Ayuda del simulador/);
-  assert.equal(synth.spoken.at(-1).text, result.text); assistant.dispose();
+  assert.equal(result.source, 'local'); assert.match(result.text, /no pudo consultar la IA/); assert.equal(assistant.state().status, result.text);
+  assert.equal(result.spoken, false); assert.equal(synth.spoken.length, 0); assistant.dispose();
 });
 
-test('cloud speech uses the shared context, aborts stale synthesis and falls back to device voice when unavailable', async () => {
+test('cloud speech uses the shared context, aborts stale synthesis and keeps the caption when unavailable', async () => {
   let resolveAudio, request, sources = 0, stopped = 0;
   const context = {state: 'running', destination: {}, async decodeAudioData(bytes) { assert(bytes instanceof ArrayBuffer); return {}; }, createGain() { return {gain: {}, connect() {}, disconnect() {}}; }, createBufferSource() { sources++; return {playbackRate: {}, connect() {}, disconnect() {}, start() {}, stop() { stopped++; }}; }};
   const {assistant, synth} = setup({remoteState: () => ({speech: true}), getAudioContext: () => context, synthesize: options => { request = options; return new Promise(resolve => { resolveAudio = resolve; }); }});
   assistant.ask('next'); assert.equal(assistant.state().synthesizing, true); assistant.stop(); assert.equal(request.signal.aborted, true);
   resolveAudio({audio: new ArrayBuffer(20), contentType: 'audio/mpeg'}); await turn(); assert.equal(sources, 0, 'late audio cannot allocate a shared source');
   assistant.ask('controls'); resolveAudio({audio: new ArrayBuffer(20), contentType: 'audio/mpeg'}); await turn(); assert.equal(sources, 1); assert.equal(assistant.state().synthesizing, false); assert.equal(synth.spoken.length, 0);
-  assistant.stop(); assert.equal(stopped, 1); assistant.options.synthesize = async () => { throw Error('offline'); }; assistant.ask('next'); await turn(); assert.equal(synth.spoken.length, 1, 'same exact text falls back to the device voice'); assistant.dispose();
+  assistant.stop(); assert.equal(stopped, 1); assistant.options.synthesize = async () => { throw Error('offline'); }; assistant.ask('next'); await turn(); assert.equal(synth.spoken.length, 0); assert.match(assistant.state().status, /voz natural/); assert.equal(assistant.state().transcript, 'Alinea las horquillas con el palé.'); assistant.dispose();
 });
 
 test('an explicit device voice bypasses configured cloud synthesis', () => {
@@ -253,22 +257,22 @@ test('an explicit device voice bypasses configured cloud synthesis', () => {
   assistant.setVoice('es-default'); assistant.ask('next'); assert.equal(remoteCalls, 0); assert.equal(synth.spoken.at(-1).voice.voiceURI, 'es-default'); assistant.dispose();
 });
 
-test('blocked shared audio resume has a bounded device fallback and a late resume cannot play duplicate cloud audio', async () => {
+test('blocked shared audio resume keeps the caption and a late resume cannot play duplicate cloud audio', async () => {
   let resume, decoded = 0, sources = 0;
   const pendingResume = new Promise(resolve => { resume = resolve; });
   const context = {state: 'suspended', resume: () => pendingResume, async decodeAudioData() { decoded++; return {}; }, createBufferSource() { sources++; return {}; }};
   const {assistant, synth, timers} = setup({remoteState: () => ({speech: true}), getAudioContext: () => context, synthesize: async () => ({audio: new ArrayBuffer(20), contentType: 'audio/mpeg'})});
   assistant.ask('next'); await turn(); assert.equal(assistant.state().synthesizing, true); assert.equal(timers.size, 1);
-  const timeout = [...timers.values()][0]; timeout(); assert.equal(assistant.state().synthesizing, false); assert.equal(synth.spoken.length, 1); assert.equal(sources, 0);
-  resume(); await turn(); assert.equal(decoded, 0, 'late resume cannot even begin decoding after fallback'); assert.equal(sources, 0); assert.equal(synth.spoken.length, 1); assistant.dispose();
+  const timeout = [...timers.values()][0]; timeout(); assert.equal(assistant.state().synthesizing, false); assert.equal(synth.spoken.length, 0); assert.equal(sources, 0);
+  resume(); await turn(); assert.equal(decoded, 0, 'late resume cannot even begin decoding after timeout'); assert.equal(sources, 0); assert.equal(synth.spoken.length, 0); assistant.dispose();
 });
 
-test('slow shared audio decoding has a bounded device fallback and late decode cannot allocate a source', async () => {
+test('slow shared audio decoding keeps the caption and late decode cannot allocate a source', async () => {
   let decode, sources = 0;
   const context = {state: 'running', decodeAudioData: () => new Promise(resolve => { decode = resolve; }), createBufferSource() { sources++; return {}; }};
   const {assistant, synth, timers} = setup({remoteState: () => ({speech: true}), getAudioContext: () => context, synthesize: async () => ({audio: new ArrayBuffer(20), contentType: 'audio/mpeg'})});
-  assistant.ask('next'); await turn(); assert.equal(typeof decode, 'function'); [...timers.values()][0](); assert.equal(synth.spoken.length, 1); assert.equal(assistant.state().synthesizing, false);
-  decode({}); await turn(); assert.equal(sources, 0); assert.equal(synth.spoken.length, 1); assistant.dispose();
+  assistant.ask('next'); await turn(); assert.equal(typeof decode, 'function'); [...timers.values()][0](); assert.equal(synth.spoken.length, 0); assert.equal(assistant.state().synthesizing, false);
+  decode({}); await turn(); assert.equal(sources, 0); assert.equal(synth.spoken.length, 0); assistant.dispose();
 });
 
 test('recorded microphone questions are explicit, bounded, submitted on toggle and release every media track', async () => {

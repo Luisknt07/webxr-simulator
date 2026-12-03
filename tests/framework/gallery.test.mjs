@@ -38,6 +38,16 @@ test('catalogue failures and foreign capability URLs fall back without disclosin
   assert.throws(()=>sceneURL({id:'../../data'},origin));assert.throws(()=>sceneURL({id:'private-scene'},null));
 });
 
+test('a failed scene catalogue keeps the confirmed account for the public demo assistant', async () => {
+  const result = await loadGallery({...settings, fetcher: async url => {
+    if (url.endsWith('/me')) return response({user:{id:'account-1', displayName:'Operador'}});
+    throw new Error('Catalogue unavailable');
+  }});
+  assert.equal(result.user.id, 'account-1');
+  assert.equal(result.unavailable, true);
+  assert.deepEqual(result.scenes.map(scene=>scene.id), [PUBLIC_SCENE_ID]);
+});
+
 test('catalogue rows are bounded, deduplicated and anonymous output stays restricted',()=>{
   const catalog={scenes:[{id:'vr-robot-turn',name:'Private'},{id:PUBLIC_SCENE_ID,name:'<img src=x onerror=evil()>',collection:'Public'},{id:PUBLIC_SCENE_ID,name:'Duplicate'},...Array.from({length:150},(_,i)=>({id:'scene-'+i,name:'Scene '+i}))]};
   const anonymous=sceneEntries(catalog);assert.equal(anonymous.length,1);assert.equal(anonymous[0].id,PUBLIC_SCENE_ID);assert.equal(anonymous[0].name,PUBLIC_SCENE.name);

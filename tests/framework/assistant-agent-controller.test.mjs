@@ -16,6 +16,33 @@ function fixture(t,{plans,agentEnabled=true,isVisible=()=>false,research,handler
 }
 const call=(name,args={})=>({name,arguments:args});
 
+test('actual questions go to conversation, keep follow-ups and isolate a different scene', async t => {
+ const f=fixture(t), turns=[];
+ f.transport.ready=async()=>({answer:true,agent:true});
+ f.transport.answer=async({query,history})=>{turns.push({query,history});return {text:'Respuesta breve '+turns.length};};
+ for(const query of ['¿Qué puedo hacer con un pallet?', '¿Y si está dañado?']) {
+  assert.equal((await f.controller.ask(query)).source,'ai');
+ }
+ assert.deepEqual(turns[0].history,[]);
+ assert.deepEqual(turns[1].history.map(row=>row.text),[turns[0].query,'Respuesta breve 1']);
+ f.scope.roomId='sound';
+ await f.controller.ask('¿Qué es una orden de compra?');
+ assert.deepEqual(turns[2].history,[]);
+ assert.equal(f.requests.length,0);
+ assert.equal(f.calls.length,0);
+});
+
+test('project-specific questions keep read tools and disconnected questions explain sign-in', async t => {
+ const f=fixture(t,{plans:[{toolCalls:[call('get_telemetry')]},{text:'La velocidad medida es 1,25.'}]});
+ f.transport.ready=async()=>({answer:true,agent:true});
+ f.transport.answer=async()=>{throw Error('Unexpected conversation request');};
+ assert.match((await f.controller.ask('¿A qué velocidad va la banda seleccionada?')).text,/1,25/);
+ assert.deepEqual(f.calls.map(row=>row.name),['get_telemetry']);
+ f.transport.ready=async()=>({answer:false,agent:false,reason:'sign_in'});
+ assert.match((await f.controller.ask('¿Para qué sirve un pallet?')).text,/Inicia sesión/);
+ assert.match((await f.controller.ask('¿Qué hago ahora?')).text,/pallet/);
+});
+
 test('clear native tasks use guarded tools without paid reasoning even when AI is configured',async t=>{
  const f=fixture(t,{plans:()=>{throw Error('Native tasks must not invoke the paid brain.');}});
  for(const query of ['Jarvis, abre el inspector','Selecciona Caja','Asistente, renombra el seleccionado como Caja de Recepción','Consulta las variables de la simulación','Abre Despacho']){const result=await f.controller.ask(query,{speak:false});assert.equal(result.source,'local');assert.equal(result.error,undefined);}

@@ -201,6 +201,11 @@ async function verifyBrowser(fixture, b, password, report) {
   assert.notEqual(report.warehouse.snapshot.guidance.completed, true);
   await open();
   report.privatePanelLayout = await panelLayout();
+  await b.call(() => {
+    const voices = document.querySelector('select[aria-label="Voz del dispositivo"]');
+    voices.value = 'qa:es-mx';
+    voices.dispatchEvent(new Event('change', {bubbles: true}));
+  });
   await click('[data-voice-action="next"]');
   report.nativeNext = await b.call(() => ({utterance: __voiceNativeQA.utterances.at(-1), snapshot: __voiceQA.assistant.snapshot(), state: __voiceQA.assistant.state(), count: __voiceNativeQA.utterances.length}));
   assert.equal(report.nativeNext.utterance.text, report.nativeNext.snapshot.guidance.spokenText||report.nativeNext.snapshot.guidance.text); assert.equal(report.nativeNext.state.lastIntent, 'next'); assert.equal(report.nativeNext.utterance.lang, 'es-MX');
@@ -235,8 +240,13 @@ async function verifyBrowser(fixture, b, password, report) {
   await b.call(() => __voiceNativeQA.recognition.onerror({error: 'not-allowed'}));
   report.microphoneDenied = await b.call(() => __voiceQA.assistant.state()); assert.equal(report.microphoneDenied.listening, false); assert.match(report.microphoneDenied.status, /permiso/);
   await click('[data-voice-action="mic"]');
+  const utterancesBeforeQuestion = await b.evaluate('__voiceNativeQA.utterances.length');
   await b.call(() => __voiceNativeQA.recognition.onresult({resultIndex: 0, results: [[{transcript: 'qué hago ahora'}]]}));
-  report.microphoneIntent = await b.call(() => ({state: __voiceQA.assistant.state(), utterance: __voiceNativeQA.utterances.at(-1)})); assert.equal(report.microphoneIntent.state.lastIntent, 'next'); assert.equal(report.microphoneIntent.state.listening, false); assert.equal(report.microphoneIntent.utterance.text, report.nativeNext.utterance.text);
+  await until(() => b.call(before => __voiceNativeQA.utterances.length > before, utterancesBeforeQuestion), 'The spoken question did not produce an answer.');
+  report.microphoneIntent = await b.call(() => ({state: __voiceQA.assistant.state(), utterance: __voiceNativeQA.utterances.at(-1)}));
+  assert.equal(report.microphoneIntent.state.question, 'qué hago ahora');
+  assert.equal(report.microphoneIntent.state.listening, false);
+  assert.equal(report.microphoneIntent.utterance.text, report.nativeNext.utterance.text);
   await stop(); await b.screenshot('voice-private-live-mission');
   report.privateMobile = [];
   for (const [width, height] of [[390, 844], [844, 390]]) {
@@ -274,32 +284,31 @@ async function verifyBrowser(fixture, b, password, report) {
     return {...result, releases, stateRemoved: !ctx.raycontrol.states[result.stateName], meshReleased: !panel.xrPanel, panelClosed: !ctx.voicePanelOpen, cameraUnchanged: camera.every((value, index) => Math.abs(value - pose(ctx.camera)[index]) < 1e-9) && rig.every((value, index) => Math.abs(value - pose(ctx.camera.parent)[index]) < 1e-9)};
   });
   assert(report.xr.launcherVisible && report.xr.visible && report.xr.worldSpace && report.xr.stateRegistered && report.xr.suspendedHidden && report.xr.voiceStoppedOnSuspend && report.xr.speakingBeforeSuspend && report.xr.stateRemoved && report.xr.meshReleased && report.xr.panelClosed && report.xr.cameraUnchanged); assert(report.xr.activeSnapshot.immersiveActive); assert.equal(report.xr.countAfter, report.xr.countBefore + 1); assert.equal(report.xr.utterance.text, report.xr.activeSnapshot.guidance.spokenText||report.xr.activeSnapshot.guidance.text); assert(report.xr.firstVolume < report.xr.initialVolume); assert.equal(report.xr.firstVolume, report.xr.heldVolume); assert.deepEqual(report.xr.releases, {geometry: 1, material: 1, texture: 1});
+  await b.call(() => __voiceQA.assistant.setVoice('auto'));
   await b.send('Page.removeScriptToEvaluateOnNewDocument', {identifier: native.identifier});
 
   const unsupported = await b.send('Page.addScriptToEvaluateOnNewDocument', {source: '(' + unsupportedSpeechFixture.toString() + ')();'});
-  console.log('Voice production QA: unsupported-TTS text and real recording fallback');
+  console.log('Voice production QA: unmatched prompts stay in captions without device TTS');
   await b.send('Page.navigate', {url: fixture.origin + '/editor?libraryScene=vr-warehouse-missions'}); await privateReady(); await b.evaluate('context.studio.ready');
   await b.call(() => { if (context.editor.active) context.editor.leave(); context.editor.simulationPaused = false; });
   await until(() => b.evaluate('Boolean(context.editor.simulation && context.editor.simulation.running && !context.editor.busy)'), 'Fallback lesson runtime unavailable.');
   await attach(); await b.call(() => __voiceQA.assistant.setAutomatic(false)); await open();
   await click('[data-voice-action="objective"]');
-  await until(() => b.evaluate('Boolean(__voiceQA.assistant.source && __voiceQA.assistant.source.buffer || __voiceQA.assistant.audio && !__voiceQA.assistant.audio.paused && __voiceQA.assistant.audio.readyState >= 2)'), 'Unsupported-TTS fallback did not play the real generic recording.');
   report.unsupported = await b.call(() => ({state: __voiceQA.assistant.state(), snapshot: __voiceQA.assistant.snapshot(), caption: document.querySelector('.voice-assistant-caption').textContent, microphoneDisabled: document.querySelector('[data-voice-action="mic"]').disabled, voiceDisabled: document.querySelector('select[aria-label="Voz del dispositivo"]').disabled, voiceSelection: document.querySelector('select[aria-label="Voz del dispositivo"]').value, sourceDuration: __voiceQA.assistant.source && __voiceQA.assistant.source.buffer.duration, mediaSource: __voiceQA.assistant.audio && __voiceQA.assistant.audio.src}));
-  assert.equal(report.unsupported.state.speechSupported, false); assert.equal(report.unsupported.state.recognitionSupported, false); assert(report.unsupported.microphoneDisabled && report.unsupported.voiceDisabled); assert.equal(report.unsupported.voiceSelection, 'auto'); assert.equal(report.unsupported.caption, report.unsupported.snapshot.objective); assert.match(report.unsupported.state.status, /grabado/);
-  if (report.unsupported.sourceDuration) assert(Math.abs(report.unsupported.sourceDuration - welcome.duration) < .002); else assert.match(report.unsupported.mediaSource, /welcome\.wav$/);
-  await stop(); await b.screenshot('voice-unsupported-text-and-recording');
+  assert.equal(report.unsupported.state.speechSupported, false); assert.equal(report.unsupported.state.recognitionSupported, false); assert(report.unsupported.microphoneDisabled && report.unsupported.voiceDisabled); assert.equal(report.unsupported.voiceSelection, 'auto'); assert.equal(report.unsupported.caption, report.unsupported.snapshot.objective); assert.equal(report.unsupported.state.speaking, false);
+  assert(!report.unsupported.sourceDuration && !report.unsupported.mediaSource);
+  await stop(); await b.screenshot('voice-unsupported-captions');
   await b.send('Page.removeScriptToEvaluateOnNewDocument', {identifier: unsupported.identifier});
   // Some browsers expose the API but have not installed a usable Spanish
-  // voice. That common condition must also select the actual WAV fallback.
+  // voice. Keep unmatched instructions in captions in that case as well.
   const empty = await b.send('Page.addScriptToEvaluateOnNewDocument', {source: '(' + nativeSpeechFixture.toString() + ')(true);'});
   await b.send('Page.navigate', {url: fixture.origin + '/editor?libraryScene=vr-warehouse-missions'}); await privateReady(); await b.evaluate('context.studio.ready');
   await b.call(() => { if (context.editor.active) context.editor.leave(); context.editor.simulationPaused = false; });
   await until(() => b.evaluate('Boolean(context.editor.simulation && context.editor.simulation.running && !context.editor.busy)'), 'Empty-voice-list runtime unavailable.');
   await attach(); await b.call(() => __voiceQA.assistant.setAutomatic(false)); await open(); await click('[data-voice-action="objective"]');
-  await until(() => b.evaluate('Boolean(__voiceQA.assistant.source && __voiceQA.assistant.source.buffer || __voiceQA.assistant.audio && !__voiceQA.assistant.audio.paused && __voiceQA.assistant.audio.readyState >= 2)'), 'Empty Spanish voice list did not use the actual recording fallback.');
   report.emptyNativeVoices = await b.call(() => ({state: __voiceQA.assistant.state(), utteranceCount: __voiceNativeQA.utterances.length, caption: document.querySelector('.voice-assistant-caption').textContent, objective: __voiceQA.assistant.snapshot().objective, voiceSelection: document.querySelector('select[aria-label="Voz del dispositivo"]').value, sourceDuration: __voiceQA.assistant.source && __voiceQA.assistant.source.buffer.duration, mediaSource: __voiceQA.assistant.audio && __voiceQA.assistant.audio.src}));
-  assert.equal(report.emptyNativeVoices.state.speechSupported, true); assert.equal(report.emptyNativeVoices.state.voices.length, 0); assert.equal(report.emptyNativeVoices.utteranceCount, 0); assert.equal(report.emptyNativeVoices.voiceSelection, 'auto'); assert.equal(report.emptyNativeVoices.caption, report.emptyNativeVoices.objective); assert.match(report.emptyNativeVoices.state.status, /grabado/);
-  if (report.emptyNativeVoices.sourceDuration) assert(Math.abs(report.emptyNativeVoices.sourceDuration - welcome.duration) < .002); else assert.match(report.emptyNativeVoices.mediaSource, /welcome\.wav$/);
+  assert.equal(report.emptyNativeVoices.state.speechSupported, true); assert.equal(report.emptyNativeVoices.state.voices.length, 0); assert.equal(report.emptyNativeVoices.utteranceCount, 0); assert.equal(report.emptyNativeVoices.voiceSelection, 'auto'); assert.equal(report.emptyNativeVoices.caption, report.emptyNativeVoices.objective); assert.equal(report.emptyNativeVoices.state.speaking, false);
+  assert(!report.emptyNativeVoices.sourceDuration && !report.emptyNativeVoices.mediaSource);
   await stop();
   // Use a normal owned project in this disposable database. Library templates
   // are read-only, so authoring visibility must not bypass their access rules.

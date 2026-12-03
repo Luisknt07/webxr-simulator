@@ -6,7 +6,11 @@ import {createVoiceSnapshot} from './VoiceContext.js';
 export function voicePort(ctx, options = {}) {
   const dom = options.document || window.document;
   const samples = samplesManifest.samples.map(row => ({id: row.id, label: row.title, text: row.text, src: row.file}));
-  const identity=()=>{const client=ctx.studio&&ctx.studio.client||ctx.editor&&ctx.editor.ctx.studio&&ctx.editor.ctx.studio.client;return (client&&client.user&&client.user.id||'')+'#'+(ctx.editor&&ctx.editor.accessView&&ctx.editor.accessView.identityGeneration||0);};
+  const identity=()=>{
+    const client=ctx.studio?.client || ctx.editor?.ctx?.studio?.client;
+    const id=options.getUserId ? options.getUserId() : client?.user?.id;
+    return (id || '')+'#'+(ctx.editor?.accessView?.identityGeneration || 0);
+  };
   const equipment=()=>(ctx.editor?.simulation?.warehouseTerminal||ctx.demo?.simulation?.warehouseTerminal)?.equipment;
   return {window, document: dom, samples, assetBaseURL: new URL('packages/voice-assistant/assets/', dom.baseURI).href,
     designCommand:query=>equipment()?.command(query),

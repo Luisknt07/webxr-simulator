@@ -1,6 +1,6 @@
 # Asistente inteligente de SmartTwin
 
-El Workspace privado incorpora **✦ Asistente**, con conversación, fuentes y visuales. La voz contextual existente sigue disponible en **Voz**; sus preguntas avanzadas abren el asistente. La demostración pública conserva la guía local y no carga las herramientas del editor.
+El Workspace incorpora **✦ Asistente** para conversar, consultar fuentes y utilizar herramientas del proyecto. **Chat** y **Mic** comparten la conversación. La demostración también admite preguntas y voz natural con una sesión autenticada. Los visitantes pueden consultar la guía local.
 
 Jarvis tiene una identidad visual propia con formas redondeadas en blanco perla y turquesa. **Jarvis 3D** presenta un robot nativo en la escena y se puede alternar desde su guía o desde los ajustes de RV. Su luz, mirada, boca y brazos responden a los estados del servicio de voz y del agente. Comparte la cámara y el renderizador de la escena. La experiencia de voz y chat conserva su activación explícita. El retrato habitual sigue disponible en los controles de escritorio, móvil y en el lanzador espacial.
 
@@ -10,7 +10,7 @@ Jarvis tiene una identidad visual propia con formas redondeadas en blanco perla 
 | --- | --- | --- |
 | Razonamiento y elección de herramientas | Agente acotado por permisos y contratos | DeepSeek u OpenAI |
 | Consulta de Internet | Búsqueda con texto recuperado y fuentes | DeepSeek Search; Tavily como alternativa |
-| Voz natural | Una narración activa, cancelación y contexto de misión | ElevenLabs u OpenAI; voces del dispositivo como respaldo |
+| Voz natural | Una respuesta hablada a la vez, con cancelación y texto visible | ElevenLabs u OpenAI en selección automática, o una voz del dispositivo elegida en los ajustes |
 | Micrófono | Pregunta breve, envío por silencio o pulsación | ElevenLabs Scribe u OpenAI; reconocimiento del navegador como respaldo |
 | Control del proyecto | Herramientas propias del framework y APIs del editor | No necesita otra API |
 | Análisis visual | Tablas y gráficos SVG declarativos | No necesita otra API |

@@ -1,3 +1,5 @@
+import {isAssistantCommand} from '../contracts/assistant-request.js';
+
 const SETTINGS_KEY = 'smarttwin.voice-assistant.v1';
 const MAX_TEXT = 1200;
 const clamp = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
@@ -11,17 +13,17 @@ const short = (value, limit = 260) => { const line = clean(value); if (line.leng
 export function resolveVoiceIntent(query) {
   const text = normalize(query);
   if (['next', 'objective', 'controls', 'content', 'repeat', 'stop', 'recommendation', 'location', 'safety', 'status'].includes(text)) return text;
-  if (/\b(repite|repetir|otra vez)\b/.test(text)) return 'repeat';
-  if (/\b(silencio|calla|detente|deja de hablar|para la voz)\b/.test(text)) return 'stop';
-  if (/\b(perdido|perdida|donde estoy|por donde|como llego|ruta|camino)\b/.test(text)) return 'location';
-  if (/\b(recomienda|recomendacion|consejo|consejos|sugiere|mejorar)\b/.test(text)) return 'recommendation';
-  if (/\b(no puedo|no me deja|atascado|atascada|atorado|atorada|trabado|trabada|no funciona|por que no)\b/.test(text)) return 'recommendation';
-  if (/\b(seguridad|peligro|riesgo|precaucion|emergencia)\b/.test(text)) return 'safety';
-  if (/\b(puntuacion|puntos|progreso|estado|cuanto llevo)\b/.test(text)) return 'status';
-  if (/\b(objetivo|mision|meta|tarea|destino|ubicacion|cargar|descargar)\b/.test(text) || /\b(?:donde|adonde)\b.*\b(?:llevo|llevar|dejo|dejar|pallet|palet|pale)\b/.test(text)) return 'objective';
-  if (/\b(controles|control|teclas|botones|manejar|conducir)\b/.test(text)) return 'controls';
-  if (/\b(contenido|escena|sala|explica|explicar|equipos|cartel|texto)\b/.test(text)) return 'content';
-  if (/\b(siguiente|continuar|ahora|hacer|paso|ayuda|guiame|instruccion)\b/.test(text)) return 'next';
+  const command = text.replace(/^(?:jarvis |por favor )+/, '').replace(/ por favor$/, '').trim();
+  if (/^(?:repite(?:lo| la respuesta)?|repetir|otra vez)$/.test(command)) return 'repeat';
+  if (/^(?:silencio|calla(?:te)?|detente|deja de hablar|para la voz)$/.test(command)) return 'stop';
+  if (/^(?:estoy perdid[oa]|donde estoy|por donde (?:voy|sigo)|ruta|camino)$/.test(command)) return 'location';
+  if (/^(?:un consejo|consejos?|recomendacion|estoy (?:atascad[oa]|trabad[oa])|no puedo avanzar)$/.test(command)) return 'recommendation';
+  if (/^(?:seguridad|precauciones|riesgos de esta (?:escena|tarea))$/.test(command)) return 'safety';
+  if (/^(?:(?:mi |cual es mi )?(?:puntuacion|progreso|estado)|cuanto llevo)$/.test(command)) return 'status';
+  if (/^(?:(?:cual es |dime )?(?:(?:el|la|mi) )?(?:objetivo|mision|meta|tarea|destino|ubicacion)|cargar|descargar)$/.test(command) || /^(?:donde|adonde) (?:llevo|dejo) (?:el|este) (?:pallet|palet|pale)$/.test(command)) return 'objective';
+  if (/^(?:(?:muestra(?:me)?|dime) (?:los|las) )?(?:controles|teclas|botones)$/.test(command)) return 'controls';
+  if (/^(?:(?:lee|leer) (?:el|este) (?:cartel|texto)|explicame esta (?:escena|sala)|contenido(?: de la escena)?)$/.test(command)) return 'content';
+  if (/^(?:(?:cual es |dime )?(?:el )?siguiente paso|(?:que (?:hago|debo hacer|tengo que hacer))(?: ahora)?|como (?:continuo|empiezo)|ayuda|guiame|continuar|instruccion)$/.test(command)) return 'next';
   return 'unknown';
 }
 
@@ -54,13 +56,14 @@ export class VoiceAssistant {
     }));
     let settings = {};
     try { settings = object(JSON.parse(this.storage && this.storage.getItem(options.storageKey || SETTINGS_KEY) || '{}')); } catch (_) { /* Invalid settings do not block help. */ }
+    this.guidanceOptIn = settings.guidanceOptIn === true;
     this.value = {
-      enabled: false, automatic: settings.automatic === undefined ? options.automatic !== false : settings.automatic !== false, speaking: false, listening: false,
+      enabled: false, automatic: this.guidanceOptIn ? settings.automatic === true : options.automatic === true && settings.automatic !== false, speaking: false, listening: false,
       volume: clamp(settings.volume === undefined ? options.volume : settings.volume, 0, 1, 0.8), rate: clamp(settings.rate === undefined ? options.rate : settings.rate, 0.6, 1.5, 1),
       voiceId: typeof settings.voiceId === 'string' ? settings.voiceId : typeof options.voiceId === 'string' ? options.voiceId : 'auto', voices: [],
       speechSupported: !!(this.synthesis && this.Utterance), recognitionSupported: !!this.Recognition,
       capabilities: {speech: !!(this.synthesis && this.Utterance), recognition: !!this.Recognition, audio: !!(this.Audio || options.getAudioContext)},
-      status: 'Voz desactivada. Actívala para escuchar la ayuda.', error: '', transcript: '', lastIntent: '', source: 'local', thinking: false, synthesizing: false, disposed: false
+      status: 'Voz desactivada. Actívala para escuchar la ayuda.', error: '', question: '', transcript: '', lastIntent: '', source: 'local', thinking: false, synthesizing: false, disposed: false
     };
     this.onVoicesChanged = () => this.refreshVoices();
     this.listenTo(this.synthesis, 'voiceschanged', this.onVoicesChanged);
@@ -83,7 +86,7 @@ export class VoiceAssistant {
     this.value.capabilities.remoteTranscription = remote.transcription === true && typeof this.options.transcribe === 'function' && capture;
     this.value.recognitionSupported = !!this.Recognition || this.value.capabilities.remoteTranscription;
     this.value.capabilities.recognition = this.value.recognitionSupported;
-    return {...this.value, thinking:this.value.thinking||safeCall(this.options.agentBusy)===true, remote:{configured:remote.configured===true,authenticated:remote.authenticated===true,reason:clean(remote.reason)}, voices: this.value.voices.map(voice => ({...voice})), samples: this.samples.slice(), capabilities: {...this.value.capabilities}};
+    return {...this.value, thinking:this.value.thinking||safeCall(this.options.agentBusy)===true, remote:{configured:remote.configured===true,authenticated:remote.authenticated===true,reason:clean(remote.reason),voice:clean(remote.voice)}, voices: this.value.voices.map(voice => ({...voice})), samples: this.samples.slice(), capabilities: {...this.value.capabilities}};
   }
 
   subscribe(callback) {
@@ -101,7 +104,7 @@ export class VoiceAssistant {
 
   save() {
     const {automatic, volume, rate, voiceId} = this.value;
-    try { if (this.storage) this.storage.setItem(this.options.storageKey || SETTINGS_KEY, JSON.stringify({automatic, volume, rate, voiceId})); } catch (_) { /* Help also works without persistence. */ }
+    try { if (this.storage) this.storage.setItem(this.options.storageKey || SETTINGS_KEY, JSON.stringify({automatic, guidanceOptIn: this.guidanceOptIn, volume, rate, voiceId})); } catch (_) { /* Help also works without persistence. */ }
   }
 
   refreshVoices() {
@@ -135,7 +138,7 @@ export class VoiceAssistant {
   }
   enable() { return this.setEnabled(true); }
   disable() { return this.setEnabled(false); }
-  setAutomatic(value) { if (this.disposed) return; this.value.automatic = !!value; if (!value) { this.pendingGuidance = null; if (this.activeAutomaticKey) this.stop(false); } this.save(); this.emit(); }
+  setAutomatic(value) { if (this.disposed) return; this.guidanceOptIn = true; this.value.automatic = !!value; if (!value) { this.pendingGuidance = null; if (this.activeAutomaticKey) this.stop(false); } this.save(); this.emit(); }
   setVoice(id) { if (this.disposed) return; this.value.voiceId = typeof id === 'string' ? id : 'auto'; this.save(); this.emit(); }
   setVolume(value) { if (this.disposed) return; this.value.volume = clamp(value, 0, 1, this.value.volume); if (this.audio) this.audio.volume = this.value.volume; if (this.gain) this.gain.gain.value = this.value.volume; this.save(); this.emit(); }
   setRate(value) { if (this.disposed) return; this.value.rate = clamp(value, 0.6, 1.5, this.value.rate); if (this.audio) this.audio.playbackRate = this.value.rate; this.save(); this.emit(); }
@@ -144,7 +147,7 @@ export class VoiceAssistant {
   isPaused(snapshot) { return snapshot.paused === true || snapshot.hidden === true || snapshot.immersiveActive !== true && !!(this.document && this.document.hidden); }
   adoptSnapshot(snapshot) {
     const session = String(snapshot.sessionKey || `${snapshot.roomId || ''}:${snapshot.projectId || ''}:${snapshot.restartKey || ''}`);
-    if (session !== this.session) { this.stop(false); this.session = session; this.narrated.clear(); this.playedAutomaticSamples.clear(); this.pendingGuidance = null; this.lastAutomaticAt = -Infinity; this.lastResponse = null; }
+    if (session !== this.session) { this.stop(false); this.session = session; this.narrated.clear(); this.playedAutomaticSamples.clear(); this.pendingGuidance = null; this.lastAutomaticAt = -Infinity; this.lastResponse = null; this.value.question = ''; this.value.transcript = ''; }
   }
   guidance(snapshot) {
     const raw = typeof snapshot.guidance === 'string' ? {text: snapshot.guidance} : object(snapshot.guidance || snapshot.currentGuidance);
@@ -163,10 +166,10 @@ export class VoiceAssistant {
     if (intent === 'recommendation') return short([snapshot.recommendation || 'Avanza despacio y comprueba que el pasillo esté libre.', guidance.spokenText || guidance.text].filter(Boolean).join(' '), 450);
     if (intent === 'safety') return short(snapshot.safety || 'Comprueba el pasillo, mantén la carga baja durante el traslado y detén el vehículo antes de recoger o depositar un pallet.', 450);
     if (intent === 'status') return short(snapshot.progress || snapshot.objective || guidance.spokenText || guidance.text, 450);
-    return 'Puedo indicar el siguiente paso, el objetivo, los controles, el contenido de esta escena y recomendaciones. Prueba: ¿qué hago ahora?';
+    return this.state().remote.reason === 'sign_in' ? 'Inicia sesión en Mi espacio para conversar con Jarvis. La guía de la escena está disponible aquí.' : 'La conversación con Jarvis requiere una conexión con la IA. Puedes consultar el objetivo y los controles desde la guía.';
   }
 
-  contextKey(snapshot) { return String(snapshot.sessionKey || `${snapshot.roomId || ''}:${snapshot.projectId || ''}:${snapshot.restartKey || ''}`) + '|' + this.guidance(snapshot).key; }
+  contextKey(snapshot) { return String(snapshot.sessionKey || `${snapshot.roomId || ''}:${snapshot.projectId || ''}:${snapshot.restartKey || ''}`) + (this.trackAnswerGuidance ? '|' + this.guidance(snapshot).key : ''); }
   controller() { const Controller = this.options.AbortController || this.window && this.window.AbortController || (typeof AbortController !== 'undefined' ? AbortController : null); return Controller ? new Controller() : null; }
   remember(key) { if (!key) return; this.narrated.add(key); if (this.narrated.size > 128) this.narrated.delete(this.narrated.values().next().value); }
 
@@ -175,7 +178,14 @@ export class VoiceAssistant {
     const intent = resolveVoiceIntent(query);
     if (intent === 'stop') { this.stop(); return {intent, text: 'Voz detenida.', spoken: false}; }
     if (intent === 'repeat') return this.repeat();
-    if(!this.options.requestAgent&&this.options.designCommand){
+    const snapshot = this.snapshot();
+    this.adoptSnapshot(snapshot);
+    const shortcut = intent !== 'unknown' && normalize(query) === intent;
+    if (shortcut && safeCall(this.options.agentBusy)) safeCall(this.options.stopAgent);
+    this.lastResponse = null;
+    this.value.question = shortcut ? '' : clean(query);
+    this.value.transcript = '';
+    if(!shortcut && !this.options.requestAgent && this.options.designCommand && isAssistantCommand(query)){
       const text=this.options.designCommand(clean(query));
       if(text){
         this.setEnabled(true);this.stop(false);this.lastResponse={intent:'design',text};
@@ -184,14 +194,20 @@ export class VoiceAssistant {
         this.emit();return {intent:'design',text,spoken};
       }
     }
-    if(typeof this.options.requestAgent==='function'&&(intent==='unknown'||intent==='content'&&normalize(query)!=='content'||/\b(abre|abrir|edita|editar|modifica|modificar|cambia|cambiar|ajusta|selecciona|renombra|mueve|mover|busca|investiga|internet|grafico|grafica|analiza|resume|resumen|video|configura)\b/.test(normalize(query)))){this.setEnabled(true);this.stop(false);this.value.lastIntent='agent';return this.options.requestAgent(clean(query));}
-    const snapshot = this.snapshot();
-    this.adoptSnapshot(snapshot);
+    if (!shortcut && typeof this.options.requestAgent === 'function') {
+      this.value.lastIntent = 'agent';
+      return this.options.requestAgent(clean(query));
+    }
     const guidance = this.guidance(snapshot);
-    const remote = this.state().capabilities.remoteAnswer;
-    if (remote && !['next', 'objective', 'controls', 'content'].includes(normalize(query)) && ['unknown', 'recommendation', 'location', 'safety', 'status', 'content'].includes(intent)) return this.askRemote(query, intent, snapshot);
+    const state = this.state();
+    if (!shortcut && typeof this.options.answerQuestion === 'function' && (state.capabilities.remoteAnswer || ['checking','unavailable'].includes(state.remote.reason))) return this.askRemote(query, intent, snapshot);
     const text = this.localAnswer(intent, snapshot, guidance);
     this.setEnabled(true);
+    if (intent === 'unknown') {
+      this.stop(false);
+      this.value.source = 'local'; this.value.transcript = text; this.value.status = text;
+      this.emit(); return {intent, text, spoken: false};
+    }
     this.lastResponse = {intent, text, sampleId: intent === 'next' ? guidance.sampleId : undefined};
     this.value.lastIntent = intent;
     this.value.source = 'local';
@@ -204,8 +220,9 @@ export class VoiceAssistant {
 
   async askRemote(query, intent, snapshot) {
     this.setEnabled(true); this.stop(false);
+    this.trackAnswerGuidance = /\b(?:est[aeo]s?|aqui|ahora|siguiente paso|mi (?:objetivo|mision|ubicacion))\b/.test(normalize(query));
     const generation = this.generation, context = this.contextKey(snapshot), controller = this.controller();
-    this.answerAbort = controller; this.answerContext = context; this.value.thinking = true; this.value.status = 'Consultando tu situación actual…'; this.value.error = ''; this.value.lastIntent = intent; this.emit();
+    this.answerAbort = controller; this.answerContext = context; this.value.thinking = true; this.value.status = 'Consultando a Jarvis…'; this.value.error = ''; this.value.lastIntent = intent; this.emit();
     let answer, source = 'ai', fallback = false;
     try {
       const result = await this.options.answerQuestion({query: clean(query).slice(0, 1024), snapshot, signal: controller && controller.signal});
@@ -213,22 +230,23 @@ export class VoiceAssistant {
       if (!answer) throw Error('empty_answer');
     } catch (_) {
       if (this.disposed || generation !== this.generation || controller && controller.signal.aborted) return false;
-      answer = this.localAnswer(intent, snapshot); source = 'local'; fallback = true;
+      answer = 'Jarvis no pudo consultar la IA para responder a tu pregunta. Vuelve a intentarlo.'; source = 'local'; fallback = true;
     }
     if (this.disposed || generation !== this.generation || context !== this.contextKey(this.snapshot()) || this.isPaused(this.snapshot())) {
       if (!this.disposed && generation === this.generation) this.stop(false);
       return false;
     }
     this.answerAbort = null; this.answerContext = null; this.value.thinking = false; this.value.source = source; this.value.transcript = answer;
-    this.lastResponse = {intent: 'answer', text: answer};
-    const spoken = this.speak(answer);
-    if (fallback) this.value.status = 'Ayuda del simulador. La consulta de IA no está disponible en este momento.';
+    this.lastResponse = fallback ? null : {intent: 'answer', text: answer};
+    const spoken = !fallback && this.speak(answer);
+    if (fallback) this.value.status = answer;
     this.emit(); return {intent, text: answer, source, spoken};
   }
 
   repeat() {
     if (this.disposed) return false;
     this.adoptSnapshot(this.snapshot());
+    if (!this.lastResponse && this.value.question) return this.state().thinking ? false : this.ask(this.value.question);
     if (!this.lastResponse || this.lastResponse.intent === 'next') return this.ask('next');
     const {intent, text, sampleId} = this.lastResponse;
     this.setEnabled(true);
@@ -286,10 +304,16 @@ export class VoiceAssistant {
     this.activeAutomaticKey = automaticKey;
     // Background scene updates never spend provider credits. Paid speech
     // belongs to deliberate questions; automatic guidance uses device audio.
-    if (!automaticKey && this.value.voiceId === 'auto' && this.state().capabilities.remoteSpeech) {
+    const state = this.state();
+    if (!automaticKey && this.value.voiceId === 'auto' && typeof this.options.synthesize === 'function' &&
+        (state.capabilities.remoteSpeech || ['checking', 'unavailable'].includes(state.remote.reason))) {
       this.value.speaking = true; this.value.synthesizing = true; this.value.status = 'Preparando voz natural…'; this.setDucked(true); this.emit();
       this.startRemoteSpeech(this.value.transcript, sampleId, generation);
       return true;
+    }
+    if (!automaticKey && this.value.voiceId === 'auto' && state.remote.authenticated) {
+      this.finish(generation, 'Voz natural no disponible. Puedes leer la respuesta o elegir una voz del dispositivo en Ajustes.');
+      return false;
     }
     return this.speakDevice(text, sampleId, generation);
   }
@@ -338,7 +362,8 @@ export class VoiceAssistant {
     const current = () => !this.disposed && generation === this.generation && !fallbackStarted && !(controller && controller.signal.aborted);
     const fallback = () => {
       if (!current()) return;
-      fallbackStarted = true; if (controller) controller.abort(); this.speechAbort = null; this.clearTimer(); this.releaseAudio(); this.speakDevice(text, sampleId, generation);
+      fallbackStarted = true; if (controller) controller.abort(); this.speechAbort = null;
+      this.finish(generation, 'No se pudo reproducir la voz natural. Puedes leer la respuesta o elegir una voz del dispositivo en Ajustes.');
     };
     this.timer(fallback, 20000);
     try {
@@ -380,8 +405,7 @@ export class VoiceAssistant {
     // Generic recordings must never claim that the current mission is completed.
     const requested = this.samples.find(sample => sample.id === sampleId && sample.id !== 'completed');
     const completed = sampleId === 'completed' && verified ? this.samples.find(sample => sample.id === 'completed') : null;
-    const generic = this.samples.find(sample => sample.id === 'welcome') || this.samples.find(sample => sample.id === 'safety');
-    const sample = exact || requested || completed || generic;
+    const sample = exact || requested || completed;
     // A recording is generic support, not synthesized live content. Automatic
     // prompts must never replay the same clip at every tiny approach change.
     if (sample && this.activeAutomaticKey) {
@@ -484,7 +508,15 @@ export class VoiceAssistant {
   listen() {
     if (this.disposed) return false;
     this.adoptSnapshot(this.snapshot());
-    if (this.value.listening) { if (this.recorder) return this.endRecording(true); this.stop(); return false; }
+    if (this.value.listening) {
+      if (this.recorder) return this.endRecording(true);
+      if (this.recognition && typeof this.recognition.stop === 'function') {
+        try { this.recognition.stop(); return true; } catch (_) { /* Recognition may already have ended. */ }
+      }
+      this.stop(); return false;
+    }
+    if (safeCall(this.options.agentBusy)) safeCall(this.options.stopAgent);
+    this.value.question = ''; this.value.transcript = '';
     if (this.state().capabilities.remoteTranscription) return this.startRecording();
     if (!this.Recognition) { this.value.status = 'El reconocimiento de voz no está disponible. Usa los botones o escribe una consulta.'; this.emit(); return false; }
     this.setEnabled(true);
@@ -500,8 +532,7 @@ export class VoiceAssistant {
       recognition.maxAlternatives = 1;
       recognition.onresult = event => {
         if (this.disposed || generation !== this.generation) return;
-        const result = event && event.results && event.results[event.resultIndex || 0];
-        const transcript = clean(result && result[0] && result[0].transcript);
+        const transcript = clean(Array.from(event?.results || []).filter(result => result.isFinal !== false).map(result => result[0]?.transcript || '').join(' '));
         this.abortRecognition();
         this.clearTimer();
         this.value.listening = false;
@@ -707,10 +738,11 @@ export class VoiceAssistant {
     const debounce = guidance.critical ? 0.1 : clamp(this.options.guidanceDebounce, 0.2, 3, 0.6);
     const interval = guidance.critical ? 0 : clamp(this.options.guidanceInterval, 0.5, 15, 2.4);
     if (this.pendingGuidance.age < debounce || this.clock - this.lastAutomaticAt < interval) return;
-    if (this.value.speaking && !guidance.critical) return;
+    if (this.value.speaking) return;
     this.remember(guidance.key);
     this.lastResponse = {intent: 'next', text: guidance.spokenText || guidance.text, sampleId: guidance.sampleId};
     this.value.lastIntent = 'next';
+    this.value.question = '';
     this.value.source = 'local'; this.lastAutomaticAt = this.clock; this.pendingGuidance = null;
     this.speak(this.lastResponse.text, guidance.sampleId, guidance.key);
   }

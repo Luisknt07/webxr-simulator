@@ -72,7 +72,7 @@ export class VoiceAssistantPanel {
     const toggles = this.create('div', 'voice-assistant-toggles', '', this.element);
     this.buttonControl('enabled', 'Activar voz', toggles, () => this.assistant.setEnabled(!this.model.enabled), 'voice-assistant-primary');
     const auto = this.create('label', 'voice-assistant-auto', '', toggles), checkbox = this.create('input', '', '', auto); checkbox.type = 'checkbox';
-    checkbox.setAttribute('aria-label', 'Narrar instrucciones automáticamente'); this.controls.automatic = checkbox; this.create('span', '', 'Guía automática', auto);
+    checkbox.setAttribute('aria-label', 'Narrar instrucciones automáticamente'); this.controls.automatic = checkbox; this.create('span', '', 'Leer los pasos con la voz del dispositivo', auto);
     this.listen(checkbox, 'change', () => this.assistant.setAutomatic(checkbox.checked));
 
     const queries = this.create('div', 'voice-assistant-queries', '', this.element); queries.setAttribute('aria-label', 'Consultar ayuda del simulador');
@@ -133,8 +133,9 @@ export class VoiceAssistantPanel {
     this.caption.textContent = model.transcript || 'Escucha una indicación o consulta el siguiente paso.';
     this.controls.enabled.textContent = model.enabled ? 'Voz activada' : 'Activar voz'; this.controls.enabled.setAttribute('aria-pressed', String(!!model.enabled));
     this.controls.automatic.checked = !!model.automatic;
-    const voices = [{id: 'auto', label: remote.remoteSpeech?'Automática · voz natural IA':'Automática · español'}].concat((model.voices || []).filter(voice => voice.id !== 'auto').map(voice => ({id: voice.id, label: voice.name + (voice.lang ? ' · ' + voice.lang : '')})));
-    this.options(this.controls.voice, voices, model.voiceId || 'auto', 'voiceSignature'); this.controls.voice.disabled = !speech;
+    const naturalVoice = model.remote?.voice || 'voz natural';
+    const voices = [{id: 'auto', label: remote.remoteSpeech ? 'Automática · ' + naturalVoice : 'Automática'}].concat((model.voices || []).filter(voice => voice.id !== 'auto').map(voice => ({id: voice.id, label: voice.name + (voice.lang ? ' · ' + voice.lang : '')})));
+    this.options(this.controls.voice, voices, model.voiceId || 'auto', 'voiceSignature'); this.controls.voice.disabled = !speech && !remote.remoteSpeech;
     const volume = number(model.volume, .8), rate = number(model.rate, 1);
     this.controls.volume.value = String(volume); this.controls.volumeValue.textContent = Math.round(volume * 100) + '%';
     this.controls.rate.value = String(rate); this.controls.rateValue.textContent = rate.toFixed(2).replace(/0$/, '') + '×';
@@ -142,7 +143,12 @@ export class VoiceAssistantPanel {
     this.options(this.controls.sample, samples.length ? samples : [{id: '', label: 'Sin grabaciones disponibles'}], this.sampleId, 'sampleSignature');
     this.controls.sample.disabled = !samples.length; this.controls.samplePlay.disabled = !samples.length;
     this.controls.repeat.disabled = !model.transcript; this.controls.stop.disabled = !model.speaking && !model.listening&&!model.thinking&&!model.synthesizing;
-    this.provider.textContent=remote.remoteAnswer?(natural?'IA conectada · voz generada por IA':'IA conectada · voz del dispositivo'):model.remote&&model.remote.reason==='sign_in'?'Guía local · abre tu espacio e inicia sesión para usar IA':'Guía local · IA y voz natural pendientes de configurar';this.provider.dataset.connected=String(!!remote.remoteAnswer);this.questionSend.disabled=!!model.thinking;this.questionInput.disabled=!!model.thinking;
+    const playback = natural ? naturalVoice + ' generada por IA' : model.voiceId && model.voiceId !== 'auto' ? 'voz del dispositivo' : 'respuesta en texto';
+    this.provider.textContent = remote.remoteAnswer ? 'IA conectada · ' + playback
+      : model.remote?.reason === 'sign_in' ? 'Inicia sesión en Mi espacio para conversar con Jarvis.'
+      : model.remote?.reason === 'checking' ? 'Conectando con Jarvis…' : 'Guía local disponible. La IA está desconectada.';
+    this.provider.dataset.connected = String(!!remote.remoteAnswer);
+    this.questionSend.disabled = !!model.thinking; this.questionInput.disabled = !!model.thinking;
     this.microphoneLauncher.disabled=!recognition;this.microphoneLauncher.setAttribute('aria-pressed',String(!!model.listening));this.microphoneLauncher.title=model.listening?'Terminar pregunta':'Preguntar por voz';
     this.controls.mic.disabled = !recognition; this.controls.mic.textContent = model.listening ? 'Enviar pregunta' : '🎙 Preguntar'; this.controls.mic.setAttribute('aria-pressed', String(!!model.listening));
     this.controls.mic.title = recognition ? 'Haz una pregunta con el micrófono del dispositivo' : 'El dictado no está disponible en este navegador';
@@ -327,7 +333,7 @@ export class VoiceAssistantPanel {
     this.xrButton('rateDown', '−', 638, 708, 100, 50, () => this.assistant.setRate(Math.max(.6, rate - .1)), {size: 32});
     this.xrButton('rateUp', '+', 756, 708, 100, 50, () => this.assistant.setRate(Math.min(1.5, rate + .1)), {size: 32});
     const voice = (m.voices || []).find(value => value.id === m.voiceId);
-    this.xrButton('voice', speech ? 'Voz: ' + short(voice ? voice.name : 'Automática · español', 46) : 'Subtítulos y grabaciones', 40, 777, 816, 54, () => this.cycleVoice(), {disabled: !speech, size: 24});
+    this.xrButton('voice', speech ? 'Voz: ' + short(voice ? voice.name : m.remote?.voice || 'Automática', 46) : 'Subtítulos y grabaciones', 40, 777, 816, 54, () => this.cycleVoice(), {disabled: !speech, size: 24});
     this.xrButton('repeat', 'Repetir', 40, 850, 396, 58, () => this.assistant.repeat(), {disabled: !m.transcript});
     this.xrButton('stop', 'Detener', 460, 850, 396, 58, () => this.assistant.stop(), {disabled: !m.speaking && !m.listening&&!m.thinking&&!m.synthesizing});
     this.xrButton('mic', m.listening ? 'Terminar y enviar pregunta' : recognition ? 'Preguntar con micrófono' : 'Micrófono no disponible · usa las consultas', 40, 928, 816, 58, () => this.assistant.listen(), {disabled: !recognition, size: 24});
