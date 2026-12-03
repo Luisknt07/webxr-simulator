@@ -344,12 +344,12 @@ export default class VehicleRuntime {
     if(boxes.mast&&(swept(boxes.mast,previous&&previous.mast,options)||world.testBox(boxes.mast,options)))return false;
     for(const part of boxes.parts){if(world.isSolid&&!world.isSolid(part.object))continue;const before=previous&&previous.parts.find(value=>value.object===part.object);if(swept(part.bounds,before&&before.bounds,options)||world.testBox(part.bounds,options))return false;}
     if(!rig.forks||!vehicles.supports(c).forks)return true;
-    if (!this.forksClearOfProducts(record, previous, boxes)) return false;
     const forkOptions = {ignore:options.ignore, extraBoxes:[]};
+    if (!this.forksClearOfProducts(record, previous, boxes, forkOptions.ignore)) return false;
     return boxes.forks.every((box, i) => !swept(box,previous && previous.forks[i],forkOptions) && !world.testBox(box,forkOptions));
   }
 
-  forksClearOfProducts(record, previous, boxes) {
+  forksClearOfProducts(record, previous, boxes, checkedProducts) {
     if (!this.runtime.products.size) return true;
     const c = record.components.vehicle.config, from = previous && previous.matrix || boxes.matrix, to = boxes.matrix;
     const extent = new THREE.Vector3((c.forkSpread + c.forkWidth) / 2, c.forkThickness, c.forkLength);
@@ -387,7 +387,13 @@ export default class VehicleRuntime {
           if(this.productIntersectsBox(product,product.object.matrixWorld,innerTine,inverse.getInverse(pose))) return false;
         }
       }
-    }return true;
+    }
+    // The pocket sweep above resolves contact with each nearby load. Rechecking a
+    // joined pallet mesh as a closed volume can fill its open fork channels.
+    if (checkedProducts) for (const {product} of candidates) {
+      if (!checkedProducts.includes(product.object)) checkedProducts.push(product.object);
+    }
+    return true;
   }
   carry(record,check=true){const v=record.components.vehicle;if(!v.entry)return true;const product=v.entry.product,tool=this.rig(record).forks;record.object.updateWorldMatrix(true,true);const matrix=new THREE.Matrix4().multiplyMatrices(tool.matrixWorld,v.loadMatrix),box=product.bounds.clone().applyMatrix4(matrix),world=this.runtime.ctx.collisionWorld;
     if(check&&world){const options=this.cargoCollisionOptions(record,product),movement=box.getCenter(new THREE.Vector3()).sub(product.item.box.getCenter(new THREE.Vector3())),sweep=world.sweepBox(product.item.box,movement,options);if(sweep.blocked||world.testBox(box,options)||this.carrierIntersects(record,product,matrix)){v.blocked=true;return false;}}

@@ -49,22 +49,33 @@ async function run() {
 
   // Historical complete-model costs measured before indexed fitting batches.
   // Steer/distributor intentionally gain previously missing physical supports.
-  const beforeBytes = [1416176,688496,1416176,707696,1014512,590192,590192,688496,689336,688496,1225400,1338296,1021496,632888,1178168,631408,1505264,694000,1424768,790400,981176,599480,507008,877040,877040];
-  // Current manufactured models include fitted HMI fronts and mitred rails
-  // with duplicate T approaches removed. Their historical triangle totals are
-  // no longer a lower bound: exact indexing preservation is proved above.
-  const fabricatedTris = [15368,7788,11168,7988,11184,6764,6764,7788,7908,7788,13684,14860,11388,7340,13280,13524,16996,15616,15904,9296,11084,7108,1704,9752,9752];
+  // Pair the current detail count with the pre-indexing allocation by model.
+  // Pallet rollers were introduced after that baseline and have their own budget.
+  const budgets = {
+    'roller-motor': [15448,1416176], belt: [7868,688496], 'roller-gravity': [11168,1416176],
+    'pallet-chain': [8068,707696], 'pallet-rollers': [12888,null], 'roller-curve': [11264,1014512],
+    'belt-curve': [6844,590192], 'modular-curve': [6844,590192], 'belt-incline': [7868,688496],
+    'cleated-incline': [7988,689336], 'modular-incline': [7868,688496], 'popup-belt': [13828,1225400],
+    'popup-chain': [15004,1338296], 'roller-turntable': [11468,1021496], 'pallet-turntable': [7420,632888],
+    pusher: [13360,1178168], steer: [13604,631408], 'merge-angle': [17284,1505264],
+    distributor: [15696,694000], 'roller-zones': [15984,1424768], 'belt-zones': [9376,790400],
+    'box-elevator': [11164,981176], 'pallet-elevator': [7188,599480], 'loading-table': [1704,507008],
+    'manual-station': [9832,877040], 'automatic-station': [9832,877040]
+  };
   const metrics = [];
-  schema.conveyorEquipment.listEquipment().forEach((definition, index) => {
+  const definitions = schema.conveyorEquipment.listEquipment();
+  assert.deepEqual(Object.keys(budgets).sort(), definitions.map(row => row.variant).sort());
+  definitions.forEach(definition => {
     const root = factory('conveyor', definition.variant), stats = factory.stats(root), steer = ['steer','distributor'].includes(definition.preset.mechanism);
+    const [triangles, beforeBytes] = budgets[definition.variant];
     assert(stats.meshes < 150 && stats.triangles < 30000);
+    assert.equal(stats.triangles, triangles, definition.variant + ' retains all manufactured detail triangles.');
     if (!steer) {
-      assert.equal(stats.triangles, fabricatedTris[index], definition.variant + ' retains all manufactured detail triangles.');
-      assert(stats.bufferBytes < beforeBytes[index] * .76, definition.variant + ' reduces typed-buffer allocation by at least24%.');
+      assert(stats.bufferBytes < (beforeBytes === null ? 730000 : beforeBytes * .76), definition.variant + ' stays within its typed-buffer budget.');
     } else assert(stats.draws < (definition.variant === 'steer' ? 126 : 132), 'More complete physical equipment still uses fewer draws.');
     metrics.push({id: definition.id, ...stats}); dispose(root);
   });
-  assert.equal(metrics.length, 25);
+  assert.equal(metrics.length, definitions.length);
 
   for (const variant of ['steer', 'distributor']) for (const width of [.3, 1, 2]) {
     const root = factory('conveyor', variant, {width, length: Math.max(2.4, width * 2)}); root.updateMatrixWorld(true);
@@ -184,6 +195,6 @@ async function run() {
   }
   fs.mkdirSync(__layout.map(path.join(__layout.oldDir("scripts/test-industrial-steer-optimization.js"), '../data/qa-studio')), {recursive:true});
   fs.writeFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-industrial-steer-optimization.js"), '../data/qa-studio/industrial-optimized-resources.json')), JSON.stringify({units:'allocated typed-buffer bytes; visible base-pass draws; triangles', metrics}, null, 2));
-  console.log('Industrial optimization: exact indexed triangles/UV/normals,25 bounded variants, supported matte steer decks, physical yaw banks, no repeated uploads, actor/copy/reopen isolation and measured resources passed.');
+  console.log('Industrial optimization: exact indexed triangles/UV/normals, ' + metrics.length + ' bounded variants, physical yaw banks, actor/copy/reopen isolation and measured resources passed.');
 }
 run().catch(error => {console.error(error);process.exitCode=1;});

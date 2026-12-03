@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "12c06ddb45b02a1b841c2d064c4a9c774c8274fc",
-  "bundleSha256": "ad6b404f42e13a72488653f84f709f89912284ca2d295d1e774f6fcd5206450f",
+  "revision": "a14f4e79ea4d0612c7622b6a64325ba15381da03",
+  "bundleSha256": "b45f250fe32c73c57781433aa6d620b0413f9c83cd44d417c23107832dd0cd46",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "ad6b404f42e13a72488653f84f709f89912284ca2d295d1e774f6fcd5206450f"
+      "sha256": "b45f250fe32c73c57781433aa6d620b0413f9c83cd44d417c23107832dd0cd46"
     },
     {
       "path": "cad-worker.js",
@@ -108,7 +108,7 @@
     },
     {
       "path": "collision-worker.js",
-      "sha256": "95eb569cbcb3a143ca4f0ea1e0a237ba1901723c66a538b80f6ff6894c2681ec"
+      "sha256": "44c5e7e25a147876f4d76ce6705de6f66fc259fcd0d6f85cdce3c884a346a6b0"
     },
     {
       "path": "configurable-practice-recipes.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "logistics-practice-scenes.js",
-      "sha256": "d27c55cfeed0dc66699a9a47f36448ca17e3e366dcbcb586694661fd193d218c"
+      "sha256": "6714586e877bf1699de8ac8aa6b00052a895b1e5d6383fd571526bd8128a6c63"
     },
     {
       "path": "mesh-optimizer-worker.js",
@@ -3796,7 +3796,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "b04347cd11902a1781c87d7bff64c6fa454214225bbad179a015bfa6335b8bf5"
+      "sha256": "2879d77f94848483110615199556502e9933fcfe9dd8b21332237199ee4646b6"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4145,8 +4145,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "a0d2e9e215d074a27970",
-    "statsSha256": "8bcaaa658af578ad860ff22d9a8fb8e0eb3f2b99f16f0d9061e0d90f5d466cb9",
+    "hash": "df3e42bcdaca9090f118",
+    "statsSha256": "3c916ef131e8a7b3862c96a54e15685777b8df9dd8564f5b1ef4cec718d4a43e",
     "assets": [
       {
         "path": "121.js",
@@ -4186,7 +4186,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7812955
+        "size": 7813689
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4218,7 +4218,7 @@
       },
       {
         "path": "logistics-practice-scenes.js",
-        "size": 701786
+        "size": 701857
       },
       {
         "path": "nexus-equipment-reference.js",
@@ -4230,7 +4230,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3839009
+        "size": 3839084
       },
       {
         "path": "receiving-video-guide.js",

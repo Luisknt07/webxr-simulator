@@ -15,7 +15,7 @@ const temporary = fs.mkdtempSync(__layout.map(path.join(os.tmpdir(), 'hello-stud
 const dataDir = __layout.map(path.resolve(temporary));
 let now = Date.now();
 const store = new ProjectStore({dataDir});
-const project = store.saveProject(null, {name: 'Studio test', document: {format: 'hello-webxr-editor', version: 1, rooms: {}, imports: []}});
+const project = store.saveProject(null, {name: 'Studio test', document: {format: 'hello-webxr-editor', version: 1, rooms: {hall: {additions: [], overrides: []}}, imports: []}});
 const json = (res, status, data) => {
   res.writeHead(status, {'Content-Type': 'application/json'});
   res.end(JSON.stringify(data));
@@ -78,7 +78,7 @@ async function main() {
   assert.equal(result.value.user.password, undefined);
   const stored = store.db.prepare('SELECT * FROM studio_users WHERE id=?').get(creator.id);
   assert.notEqual(stored.password_hash, credentials.password);
-  assert.equal(stored.password_hash.length, 128);
+  assert.match(stored.password_hash, /^s2:[a-f0-9]{128}$/);
   assert.equal(stored.salt.length, 64);
   const rawCookie = creatorCookie.slice(COOKIE.length + 1);
   assert.equal(store.db.prepare('SELECT token_hash FROM studio_sessions').get().token_hash.includes(rawCookie), false, 'session token stored only as hash');

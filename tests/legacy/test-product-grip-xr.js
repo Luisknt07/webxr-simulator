@@ -10,28 +10,12 @@ const text = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/tes
 const start = text.indexOf('async function run()');
 assert(start > 0);
 const harness = new Function('require', '__dirname', text.slice(0, start) +
-  '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,basis,unchangedBasis,connect,disconnect,wall,removeWall};')(require, __dirname);
-const {setup, advance, aim, away, button, select, press, vars, pickup, basis, unchangedBasis, connect, disconnect, wall, removeWall} = harness;
+  '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,xrHands,followsGrip,carryTo,connect,disconnect,wall,removeWall};')(require, __dirname);
+const {setup, advance, aim, away, button, select, press, vars, pickup, xrHands, followsGrip, carryTo, connect, disconnect, wall, removeWall} = harness;
 function grip(f, object, hand) {
-  const product = f.runtime.products.get(object);
-  assert(product);
-  const center = product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(object.matrixWorld);
-  aim(f, hand, center);
-  select(f, hand, 'squeezestart');
-  advance(f);
-  assert.equal(product.heldBy, hand, 'The actual grip event picks the ray-selected product.');
+  const product = pickup(f, object, hand);
   assert.equal(product.holdInput, 'squeeze');
   return product;
-}
-function carry(f, product, hand, matrix) {
-  hand.rotation.set(0, 0, 0);
-  hand.position.y = 3;
-  advance(f, 0.15);
-  const position = new THREE.Vector3().setFromMatrixPosition(matrix);
-  hand.position.x = position.x; hand.position.z = position.z + product.holdDistance;
-  advance(f, 0.15);
-  hand.position.y = position.y + 0.025;
-  advance(f, 0.15);
 }
 
 async function controlsAndLifecycle() {
@@ -41,10 +25,11 @@ async function controlsAndLifecycle() {
   f.runtime.start('hall'); advance(f);
   assert.deepEqual(counts(f.left), initial[0].map(value => value + 1));
   assert.deepEqual(counts(f.right), initial[1].map(value => value + 1));
-  const firstBasis = basis(f.cartons[0]), secondBasis = basis(f.cartons[1]);
   const first = grip(f, f.cartons[0], f.left), second = grip(f, f.cartons[1], f.right);
-  f.left.rotation.set(0.6, 0.7, -0.5); f.right.rotation.set(-0.8, 0.4, 0.2); advance(f);
-  unchangedBasis(f.cartons[0], firstBasis); unchangedBasis(f.cartons[1], secondBasis);
+  f.left.position.add(new THREE.Vector3(0.4, 0.2, 0));
+  f.right.position.add(new THREE.Vector3(-0.2, 0.35, 0.1));
+  f.left.rotation.set(0.8, -0.4, 0.3); f.right.rotation.set(-0.7, 0.6, -0.45); advance(f, 0.1);
+  followsGrip(first, f.left); followsGrip(second, f.right);
   select(f, f.left, 'squeezestart'); advance(f);
   assert.equal(first.heldBy, f.left, 'A duplicate grip-down cannot toggle an owned box off.');
   const before = Object.assign({}, f.native);
@@ -65,15 +50,24 @@ async function controlsAndLifecycle() {
   select(f, f.right, 'squeezestart'); select(f, f.right, 'squeezeend'); advance(f);
   assert.equal(f.runtime.getControlFeedback(pause.id).sequence, sequence, 'Grip never operates physical panel buttons.');
   press(f, 'powerOn', f.right);
-  const center = first.bounds.getCenter(new THREE.Vector3()).applyMatrix4(first.object.matrixWorld);
-  aim(f, f.left, center);
-  const obstacle = wall(f, center.clone().add(new THREE.Vector3(0, 0, 0.35))); advance(f);
-  select(f, f.left, 'squeezestart'); select(f, f.left, 'squeezeend'); advance(f);
-  assert.equal(first.heldBy, null, 'Grip cannot pick a box through a solid wall.'); removeWall(f, obstacle);
-  pickup(f, first.object, f.left);
+  xrHands.touch(f, first, f.left);
+  const hand = f.left.userData.gripObject.getWorldPosition(new THREE.Vector3());
+  const surface = first.bounds.clampPoint(first.object.worldToLocal(hand.clone()), new THREE.Vector3()).applyMatrix4(first.object.matrixWorld);
+  const obstacle = wall(f, hand.clone().lerp(surface, 0.5));
+  obstacle.scale.z = 0.25;
+  obstacle.quaternion.copy(first.object.getWorldQuaternion(new THREE.Quaternion()));
+  f.scene.updateMatrixWorld(true);
+  f.ctx.collisionWorld.invalidate(obstacle);
+  select(f, f.left, 'squeezestart'); advance(f);
+  assert.equal(first.heldBy, null, 'Grip cannot pick a nearby box through a solid wall.');
+  select(f, f.left, 'squeezeend'); removeWall(f, obstacle);
+  xrHands.touch(f, first, f.left);
+  advance(f);
+  select(f, f.left, 'selectstart'); advance(f);
+  assert(first.heldBy === f.left, 'A trigger at the physical grip can acquire the product.');
   select(f, f.left, 'squeezestart'); select(f, f.left, 'squeezeend'); advance(f);
   assert.equal(first.heldBy, f.left, 'Grip-up does not release a load picked with the trigger.');
-  select(f, f.left, 'selectstart'); select(f, f.left, 'selectend'); advance(f);
+  select(f, f.left, 'selectend'); advance(f);
   assert.equal(first.heldBy, null);
   grip(f, first.object, f.left);
   f.ctx.raycontrol.disable(); advance(f);
@@ -109,7 +103,7 @@ async function sourceToQueue() {
   const record = f.runtime.records.get(f.tail.userData.editorId);
   const candidate = f.runtime.palletQueueRuntime.placement(record, product);
   assert(candidate);
-  carry(f, product, f.left, candidate.matrix);
+  carryTo(f, product, f.left, product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(candidate.matrix));
   assert(f.runtime.palletQueueRuntime.findPlacement(product).accepted);
   select(f, f.left, 'squeezeend'); advance(f);
   assert.equal(product.heldBy, null); assert.equal(product.item.palletOwnerId, record.id);
@@ -126,6 +120,6 @@ async function sourceToQueue() {
 async function run() {
   await controlsAndLifecycle();
   await sourceToQueue();
-  console.log('Product WebXR grip: real bilateral hold/release, fixed orientation, trigger isolation, obstruction, optional grip, source-to-pallet flow, disconnect/reconnect, mode cancellation and exact cleanup passed.');
+  console.log('Product WebXR grip: bilateral hold/release, tracked wrist rotation, trigger isolation, obstruction, source-to-pallet flow, reconnect and cleanup passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

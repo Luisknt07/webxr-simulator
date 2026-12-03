@@ -17,6 +17,18 @@ test('Pages receives only one verified scene, even with sensitive repository sib
  const root=fixture(t);fs.mkdirSync(path.join(root,'data'));fs.writeFileSync(path.join(root,'data/private.sqlite'),'private');fs.writeFileSync(path.join(root,'.env'),'secret fixture');
  const result=preparePages({root,revision:'a'.repeat(40)});assert.equal(result.files,FILES.length+1);assert.equal(result.publication.revision,'a'.repeat(40));assert.equal(fs.existsSync(path.join(result.target,'data')),false);assert.equal(fs.existsSync(path.join(result.target,'.env')),false);assert.equal(fs.existsSync(path.join(result.target,'.nojekyll')),true);assert.equal(STUDY_FILES.length,9);assert.equal(CAD_NOTES.length,3);for(const file of STUDY_FILES.concat(CAD_NOTES,'welcome.css','demo-scene.js'))assert(fs.statSync(path.join(result.target,file)).isFile());
 });
+test('matching hashes cannot publish a provider credential in a reviewed asset',t=>{
+ const root=fixture(t),dir=path.join(root,'artifacts/public-viewer'),file=STUDY_FILES[0];
+ const target=path.join(dir,file),manifestPath=path.join(dir,'publication.json');
+ const manifest=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
+ for(const prefix of ['sk_','sk-']){
+  const bytes=Buffer.concat([Buffer.from([255,0]),Buffer.from(prefix+'a'.repeat(48))]);
+  fs.writeFileSync(target,bytes);
+  manifest.files.find(row=>row.path===file).sha256=createHash('sha256').update(bytes).digest('hex');
+  fs.writeFileSync(manifestPath,JSON.stringify(manifest));
+  assert.throws(()=>verifyPublic({root}),{code:'public_credential'});
+ }
+});
 test('publication rejects tampered code and unlisted files',t=>{
  const root=fixture(t),dir=path.join(root,'artifacts/public-viewer'),code=path.join(dir,'viewer.js'),original=fs.readFileSync(code);
  fs.appendFileSync(code,'\n// tampered');assert.throws(()=>verifyPublic({root}),/hash mismatch/);fs.writeFileSync(code,original);

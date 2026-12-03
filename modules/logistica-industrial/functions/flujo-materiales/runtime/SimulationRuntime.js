@@ -215,11 +215,12 @@ export default class SimulationRuntime {
       const candidate = this.findProductBelt(product, 0.05);
       if (candidate) this.captureProduct(product, candidate);
     });
-    if (initialStock && this.palletQueueRuntime.seedAuthoredStock) this.palletQueueRuntime.seedAuthoredStock(initialStock === 'strict');
     this.installProductInput();
     this.sourceRuntime.start();
     this.packingChallenge.bind();
     if (this.vehicleTraining) this.vehicleTraining.prepare();
+    // Missions claim their assigned slots first. The stock pass skips loads already in custody.
+    if (initialStock && this.palletQueueRuntime.seedAuthoredStock) this.palletQueueRuntime.seedAuthoredStock(initialStock === 'strict');
     this.refreshVariables();
     this.productionAnalytics.reset(Array.from(this.records.values()).filter(record => this.machineComponent(record)).length);
     this.observeProduction(0); this.productionAnalytics.sample(0, true);

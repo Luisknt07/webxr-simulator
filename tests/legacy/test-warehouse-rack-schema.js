@@ -10,7 +10,14 @@ const cases=[
 ];
 // These hashes were captured from the committed pre-rack algorithm, including
 // property order and exact numbers: old stocks are not silently re-authored.
-for(const [config,expected] of cases){const actual={config:queues.settings(config),layout:queues.layout(config),quotas:[0,1,2,3].map(i=>queues.bayCapacity(queues.settings(config),i))};assert.equal(crypto.createHash('sha256').update(JSON.stringify(actual)).digest('hex'),expected);}
+for (const [config, expected] of cases) {
+  const settings = queues.settings(config);
+  // Truck docks added this authoring option after the legacy snapshots.
+  const {palletBayColumns, ...legacySettings} = settings;
+  assert.equal(palletBayColumns, 2);
+  const actual = {config: legacySettings, layout: queues.layout(config), quotas: [0, 1, 2, 3].map(i => queues.bayCapacity(settings, i))};
+  assert.equal(crypto.createHash('sha256').update(JSON.stringify(actual)).digest('hex'), expected);
+}
 assert.equal(racks.SYSTEMS.length,14);assert.equal(new Set(racks.SYSTEMS.map(s=>s.id)).size,14);assert.equal(queues.racks,racks);
 function assertCellEnvelopes(layout,label){
   const b=layout.bounds,epsilon=1e-9;

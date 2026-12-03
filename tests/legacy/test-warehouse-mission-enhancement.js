@@ -39,7 +39,7 @@ async function run() {
   assert.deepEqual(after.studio.environments, before.studio.environments); assert.deepEqual(after.studio.scenes, before.studio.scenes);
   const history = d.undoStack.length, repeated = addWarehouseMissionExperience(d, 'hall'); assert.equal(repeated.changed, false); assert.deepEqual(await d.serialize(), after); assert.equal(d.undoStack.length, history);
   const restored = setup(); await restored.document.load(after); const reopened = addWarehouseMissionExperience(restored.document, 'hall'); assert.equal(reopened.changed, false); assert.deepEqual(round(await restored.document.serialize()), round(after));
-  f.runtime.vehicleRuntime = new VehicleRuntime(f.runtime); f.runtime.vehicleTraining = new Training(f.runtime); f.scene.updateMatrixWorld(true); f.runtime.start('hall');
+  f.runtime.vehicleRuntime = new VehicleRuntime(f.runtime); f.runtime.vehicleTraining = new Training(f.runtime); f.scene.updateMatrixWorld(true); f.runtime.start('hall', {initialStock: 'supported'});
   const truck = f.runtime.records.get(built.vehicleId); assert.equal(f.runtime.vehicleTraining.guidance(truck).phase, 'pickup', f.runtime.vehicleTraining.guidance(truck).status);
   const first = f.runtime.vehicleTraining.guidance(truck); assert.equal(first.score, 0); assert.equal(first.scoreMax, 495); assert.equal(first.total, 3);
   for (const task of built.tasks) {

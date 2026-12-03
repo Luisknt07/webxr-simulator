@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import schema from '../../../contracts/behaviors.js';
 import catalogue from '../../../functions/equipamiento/schema/equipmentCatalog.cjs';
 import recipes from '../Recipes.cjs';
+import receivingLayout from '../CediReceivingLayout.cjs';
 import {studySceneBase,studyWorkspace,disposeStudyGeometry} from '../../../scenarios/StudySceneProject.js';
 import {buildPracticeFacility} from './PracticeFacility.js';
 import {buildCediFacility} from './CediFacility.js';
@@ -151,7 +152,8 @@ export function buildConfigurablePracticeScene(doc,roomId,practiceId,options={})
   let receivingAnalytics;
   if(facility){
    const terminal=rows.find(row=>plan.id==='CEDI-01'?row.alias==='E08':row.role==='terminal')||rows[0],anchor=terminal&&doc.getObject(terminal.objectId);
-   const position=anchor?[anchor.position.x,1.8,anchor.position.z-1.4]:undefined;
+   const operator=receivingConveyors&&plan.id==='CEDI-01'&&receivingLayout.workcells()[0].operatorCenter;
+   const position=operator?[operator[0],2.03,operator[2]-.55]:anchor?[anchor.position.x,1.8,anchor.position.z-1.4]:undefined;
    const board=createReceivingAnalyticsBoard(doc,roomId,{position,floating:true,ceiling:facility.bounds.height,title:plan.title});
    objects.push(...board.objects);receivingAnalytics=Object.assign({},board);delete receivingAnalytics.objects;
   }

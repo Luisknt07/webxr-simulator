@@ -6,7 +6,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const schema = require('../../modules/logistica-industrial/contracts/behaviors');
 const source = file => fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-cedi-xr.js"), '..', file)), 'utf8').replace(/^import .*$/gm, '').replace(/export default /g, '').replace(/^export /gm, '');
 const fixture = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-cedi-xr.js"), 'test-industrial-xr.js')), 'utf8');
-const h = new Function('require', '__dirname', fixture.slice(0, fixture.indexOf('async function run()')) + '\nreturn {setup,advance,press,aim,away,select};')(require, __dirname);
+const h = new Function('require', '__dirname', fixture.slice(0, fixture.indexOf('async function run()')) + '\nreturn {setup,advance,press,pickup,followsGrip,select};')(require, __dirname);
 const Assembly = new Function('THREE', 'conveyorLayout', source("modules/logistica-industrial/functions/bandas/runtime/ConveyorAssembly.js") + '\nreturn ConveyorAssembly;')(THREE, schema.conveyorLayout);
 const build = new Function('THREE', 'ConveyorAssembly', require('../support/load-industrial-continuous')() + source("modules/logistica-industrial/scenarios/IndustrialCediScenarios.js") + '\nreturn buildIndustrialCediScenario;')(THREE, Assembly);
 const id = object => object.userData.editorId;
@@ -34,13 +34,13 @@ async function scenario(kind) {
   f.runtime.sourceRuntime.materialize(sourceRecord);
   const product = sourceState.queue[0] && sourceState.queue[0].product;
   assert(product, 'The stopped Source exposes a real load for manual handling.');
-  const hand = kind === 'sorting' ? f.left : f.right, center = product.bounds.getCenter(new THREE.Vector3()).applyMatrix4(product.object.matrixWorld);
-  h.aim(f, hand, center); h.select(f, hand, 'squeezestart'); h.advance(f);
-  assert(product.heldBy === hand, 'A real tracked squeeze acquires the actual generated CEDI product.');
+  const hand = kind === 'sorting' ? f.left : f.right;
+  h.pickup(f, product.object, hand);
   assert.equal(product.holdInput, 'squeeze'); assert.equal(product.sourceEntry.ownerId, '');
-  const basis = [0, 1, 2, 4, 5, 6, 8, 9, 10].map(index => product.holdMatrix.elements[index]);
-  hand.rotation.set(.45, -.2, .3); h.advance(f);
-  basis.forEach((value, index) => assert(Math.abs(product.object.matrixWorld.elements[[0, 1, 2, 4, 5, 6, 8, 9, 10][index]] - value) < 1e-7, 'Tilting a tracked hand cannot tilt the held box.'));
+  hand.position.y += .4;
+  h.advance(f, .2);
+  hand.rotation.set(.45, -.2, .3); h.advance(f, .2);
+  h.followsGrip(product, hand);
   h.select(f, hand, 'selectstart'); h.select(f, hand, 'selectend'); h.advance(f);
   assert(product.heldBy === hand, 'Trigger events cannot accidentally drop a grip-held CEDI load.');
   hand.dispatchEvent({type: 'disconnected', data: f.sources.get(hand)}); h.advance(f);

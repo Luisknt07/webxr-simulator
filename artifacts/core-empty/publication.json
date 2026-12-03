@@ -2,13 +2,13 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "core-empty",
-  "revision": "12c06ddb45b02a1b841c2d064c4a9c774c8274fc",
-  "bundleSha256": "f643dbe77c19c31a606650ae0adc96b0fe214ddbcfc6dbbc9df1728aa09b3c8f",
+  "revision": "a14f4e79ea4d0612c7622b6a64325ba15381da03",
+  "bundleSha256": "5ceffc442a886d37a6d51dff7501c7cb48a3df8d07e07bee13d6347d53da8fa1",
   "scenes": [],
   "files": [
     {
       "path": "core-empty.js",
-      "sha256": "f643dbe77c19c31a606650ae0adc96b0fe214ddbcfc6dbbc9df1728aa09b3c8f"
+      "sha256": "5ceffc442a886d37a6d51dff7501c7cb48a3df8d07e07bee13d6347d53da8fa1"
     },
     {
       "path": "core.css",

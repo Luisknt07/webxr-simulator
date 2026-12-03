@@ -6,7 +6,11 @@ const original = fs.readFileSync(require.resolve('three'), 'utf8'), patched = tr
 assert.throws(() => transform(original.replace("REVISION = '112'", "REVISION = '113'")), /pinned revision/);
 assert.throws(() => transform(patched), /applied twice/);
 assert.throws(() => transform(original.replace('function initMaterial(', 'function changedInitMaterial(')), /matched 0 times/);
-assert.doesNotThrow(() => new Function(patched));
+const patchedExports = {};
+new Function('exports', 'module', patched)(patchedExports, {exports: patchedExports});
+for (const [css, expected] of [['rgb( 20, 30, 40 )', 0x141e28], ['hsl( 120, 100%, 50% )', 0x00ff00]]) {
+  assert.equal(new patchedExports.Color().setStyle(css).getHex(), expected);
+}
 for (const argument of ['program', 'shader', 'glVertexShader', 'glFragmentShader']) {
   const method = argument === 'program' ? 'getProgramInfoLog' : 'getShaderInfoLog', safeLog = '( gl.' + method + '( ' + argument + ' ) || \'\' ).trim()';
   assert(patched.includes(safeLog)); const readLog = new Function('gl', argument, 'return ' + safeLog);

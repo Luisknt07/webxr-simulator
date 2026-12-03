@@ -4,7 +4,7 @@ const __layout = require("../layout.cjs");
 // helpers. Only --apply writes, and all three reviewed revisions commit once.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), THREE = require('three');
 const {DatabaseSync, backup} = require('node:sqlite');
-const schema = require('../../modules/logistica-industrial/contracts/behaviors'), materials = require('../../packages/render-three/schema/materials'), {validateDocument} = require('../../apps/api/server/validation');
+const schema = require('../../modules/logistica-industrial/contracts/behaviors'), materials = require('../../packages/render-three/schema/materials');
 const publication = require('./publish-study-projects'), presentation = require('./upgrade-industrial-presentation'), floorMigration = require('./upgrade-industrial-floor');
 const ROOT = __layout.root, clone = value => JSON.parse(JSON.stringify(value)), hash = presentation.hash;
 const TARGETS = presentation.TARGETS.map((target, index) => Object.assign({}, target, {baseRevision: [16, 3, 3][index], nextRevision: [17, 4, 4][index], baseHash: ['124a4b3e0ab275fdb9144b76474c0e84dba5635b951a59f03a179c1c999c4060', 'f83c66aeece14c0b11397d75623bb93ef0902551567119646486e619cb734fe6', '316371e58946a39c6259b702cc32ab87c821a2dd66221600393283c2fc1f3983'][index], candidateFile: 'equipment-' + target.key + '-candidate.json'}));
@@ -142,7 +142,8 @@ function verifyCandidate(before, proposed, manifest, target) {
     change.affectedGroupIds.forEach(id => allAffectedGroups.add(id)); assert.equal(hash(after.overrides), hash(previous.overrides));
   });
   const groups = updatedGroups(before.studio.groups, manifest); const changedGroups = groups.filter((row, index) => hash(row) !== hash(before.studio.groups[index])).map(row => row.id); assert.deepEqual([...allAffectedGroups].sort(), changedGroups.sort(), 'Only reported monitor-group memberships may change.'); expected.studio.groups = groups;
-  assert.deepEqual(proposed, expected, 'Candidate changed simulation, controls/nodes, geometry, custom materials, floorplan, Studio metadata, imports or protected rooms.'); const document = validateDocument(proposed, value => value); assert.deepEqual(document, expected);
+  assert.deepEqual(proposed, expected, 'Candidate changed simulation, controls/nodes, geometry, custom materials, floorplan, Studio metadata, imports or protected rooms.');
+  const document = presentation.validateStoredCandidate(proposed);
   const protectedRooms = Object.keys(before.rooms).filter(id => !target.rooms.includes(id)).map(roomId => ({roomId, hash: hash(before.rooms[roomId])})); protectedRooms.forEach(row => assert.equal(hash(document.rooms[row.roomId]), row.hash));
   return {document, payloadHash: hash(document), protectedRooms, changedPaths: presentation.expandedDifferences(before, document).map(change => change.path).sort()};
 }
@@ -190,7 +191,10 @@ async function apply(options) {
     try { assert.deepEqual(sourceState(), report.sources); const initial = publication.inventory(database); assert.deepEqual(presentation.otherProjectsState(initial), report.otherProjects); projects = [];
       for (const {target, artifact, safe} of plans) { const {before} = presentation.guardBase(database, target), action = presentation.targetAction(database, safe, target); if (action.startsWith('create-')) { const timestamp = new Date().toISOString(), updated = database.prepare('UPDATE projects SET revision=?,updated_at=? WHERE id=? AND revision=?').run(target.nextRevision, timestamp, target.id, target.baseRevision); assert.equal(updated.changes, 1); database.prepare('INSERT INTO revisions(project_id,revision,name,document,created_at) VALUES(?,?,?,?,?)').run(target.id, target.nextRevision, before.current_name, JSON.stringify(safe.document), timestamp); writes.push({projectId: target.id, beforeRevision: target.baseRevision, revision: target.nextRevision}); } assert.equal(hash(savedVersion(database, target)), safe.payloadHash); projects.push({...artifact, action, revision: target.nextRevision}); }
       const after = publication.inventory(database); presentation.assertOtherProjectsUnchanged(initial, after); TARGETS.forEach(target => presentation.guardBase(database, target)); assert.equal(after.revisions.length - initial.revisions.length, writes.length); database.exec('COMMIT');
-    } catch (error) { database.exec('ROLLBACK'); throw error; }
+    } catch (error) {
+      if (database.isTransaction) database.exec('ROLLBACK');
+      throw error;
+    }
     TARGETS.forEach(target => writeJSON(__layout.map(path.join(options.exportsDir, target.exportFile)), savedVersion(database, target))); const result = {...report, mode: 'applied', appliedAt: new Date().toISOString(), projects, writes, applyBackup: snapshot, exportWritten: true, originalUnchanged: true, otherProjectsUnchanged: true}; writeJSON(options.reportFile, result); return result;
   } finally { database.close(); }
 }

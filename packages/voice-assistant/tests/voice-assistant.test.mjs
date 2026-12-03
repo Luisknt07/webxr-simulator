@@ -386,3 +386,37 @@ test('portable module requires its capability and releases service plus UI throu
   await host.remove('shared.assistance'); assert.equal(service.state().disposed, true); assert.equal(uiDisposed, 1);
   assert.equal(host.status().services.length, 0); await host.dispose();
 });
+
+test('independent projects bind remote voice to their own signed-in user and release it on removal', async t => {
+  async function mount(account) {
+    const env = setup();
+    env.assistant.dispose();
+    const project = {identity: account + '#1', requests: []};
+    env.win.fetch = async (url, options) => {
+      project.requests.push([url, options.headers['X-Studio-User']]);
+      return Response.json({configured: true, authenticated: true, speech: true});
+    };
+    const port = {...env.options, remote: {backendAvailable: true, getIdentity: () => project.identity},
+      createUI(service) { project.service = service; }};
+    project.host = createHost({catalog: [createVoiceModule()], grants: ['platform.voice'], ports: {'platform.voice': port}});
+    t.after(() => project.host.dispose());
+    await project.host.activate('shared.assistance');
+    await turn();
+    return project;
+  }
+  const first = await mount('worker');
+  const second = await mount('teacher');
+  assert.equal(first.service.state().capabilities.remoteSpeech, true);
+  assert.equal(second.service.state().capabilities.remoteSpeech, true);
+  first.identity = '';
+  assert.equal(first.service.state().capabilities.remoteSpeech, false);
+  assert.equal(second.service.state().remote.authenticated, true);
+  first.identity = 'supervisor#2';
+  first.service.state();
+  await turn();
+  assert.deepEqual(first.requests, [['/api/assistant/status', 'worker'], ['/api/assistant/status', 'supervisor']]);
+  assert.deepEqual(second.requests, [['/api/assistant/status', 'teacher']]);
+  await first.host.remove('shared.assistance');
+  assert.equal(first.service.state().disposed, true);
+  assert.equal(second.service.state().capabilities.remoteSpeech, true);
+});

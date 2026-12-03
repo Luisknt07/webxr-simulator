@@ -12,6 +12,8 @@ Las seis muestras son bienvenida, recogida, ruta, depósito, finalización y seg
 
 ## Módulo reutilizable
 
+Para conectar otro proyecto, registra `createVoiceModule()` en su catálogo y concede `platform.voice`. El puerto del proyecto entrega `getSnapshot()` con su propia misión y controles. Para usar la API privada, añade `remote: {backendAvailable: true, getIdentity}`. `getIdentity()` devuelve el identificador autenticado seguido de `#` y una revisión de la sesión. Devuelve una cadena vacía al salir. La aplicación puede aportar `enrichRemoteSnapshot(snapshot)` para añadir las alternativas de equipos que su biblioteca ya validó. La ruta de la API es del mismo origen y las claves se configuran en el servidor de cada instalación.
+
 `packages/voice-assistant` exporta un servicio sin Three.js ni dependencias del editor. El módulo opcional `shared.assistance`, función `assistant.voice`, recibe la capacidad `platform.voice` y publica `world.voice`. El puerto aporta `getSnapshot`, voces/muestras, acceso al audio y la fábrica de interfaz. Al retirar el módulo se cancelan voz, audio, micrófono, callbacks, listeners y recursos del panel; el motor central y los equipos conservan su estado.
 
 El adaptador industrial de `modules/logistica-industrial/integrations/VoiceContext.js` produce un snapshot de solo lectura: guía física, misión actual, ubicación, contenido y controles. No sustituye `SimulationRuntime.onEvent`, no escribe inventario y no interpreta respuestas como comandos de máquinas. La finalización solo se anuncia cuando la misión real está completa y verificada; un depósito pendiente de retirar las horquillas no equivale a una misión terminada.
@@ -22,7 +24,9 @@ El micrófono se activa solo al pulsarlo. Con transcripción de servidor disponi
 
 ## Activar IA y voz natural en el servidor
 
-Configura estas variables en el entorno privado del proceso API y reinícialo:
+La API lee la configuración al arrancar. Para usar DeepSeek en la conversación y ElevenLabs en la voz, selecciona ambos proveedores y una voz de tu cuenta en el entorno del servidor o en `data/local-assistant.env`. Reinicia la API después de cambiar una clave o una voz. La guía incluye los nombres de las variables y un ejemplo con marcadores. [Configuración privada de Jarvis](intelligent-assistant.md#activación-privada)
+
+Para instalaciones que utilizan OpenAI, el adaptador admite las siguientes variables.
 
 | Variable | Valor |
 | --- | --- |
@@ -33,7 +37,7 @@ Configura estas variables en el entorno privado del proceso API y reinícialo:
 | `SMARTTWIN_VOICE_NAME` | Opcional; por defecto `cedar` |
 | `SMARTTWIN_VOICE_STT_MODEL` | Opcional; por defecto `gpt-4o-mini-transcribe` |
 
-Se requiere una cuenta de API con acceso a esos modelos y cuota. No se reutiliza la sesión de ChatGPT/Codex y no se incluyen credenciales en Git, HTML o JavaScript público. Sin clave y activación explícita, el servidor mantiene disponibles las funciones locales y no realiza solicitudes al proveedor. La calidad de la voz neuronal no se ha verificado en vivo en una instalación sin credenciales.
+Cada proveedor requiere una cuenta de API con acceso y cuota. Cuando la integración está desactivada, Jarvis conserva la guía local y las voces del dispositivo. La publicación comprueba los archivos que recibe el navegador y se detiene si detecta el formato de una clave de DeepSeek o ElevenLabs.
 
 Los endpoints `/api/assistant/ask`, `/speech` y `/transcribe` exigen sesión, mismo origen, límites por cuenta y revalidación de identidad tras operaciones asíncronas. El estado público de capacidades no contiene claves. Solo se envían la pregunta y datos acotados de la escena consultada: objetivo, instrucción, controles, contenido seleccionado, misión y vehículo. El servidor no busca otros proyectos. Se conserva como máximo un historial corto en memoria del navegador, separado por cuenta y escenario; no se escribe un registro de conversaciones ni se guardan grabaciones en disco. Las preguntas y el audio que se consultan sí se envían al proveedor configurado. El adaptador OpenAI Responses utiliza `store:false`; no equivale por sí solo a una política de retención cero del proveedor.
 

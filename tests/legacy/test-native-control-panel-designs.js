@@ -36,10 +36,18 @@ async function run(){
  assert.equal(signatures.size,4,'The choices must be physically distinct panels.');
  const d=document(),objects=[d.addPrefab('hall','conveyor','roller-start'),d.addPrefab('hall','robot','articulated-general')];
  for(const object of objects){
-  const p=panel(d,object),original=p.children.slice(),entry=d.additions.get(object.userData.editorId),controls=Array.from(entry.nodes.values()).filter(node=>d.getBehaviors(node).some(row=>row.type==='control')),controlIds=controls.map(node=>node.userData.editorId),bounds=measure(p);
+  const p=panel(d,object),entry=d.additions.get(object.userData.editorId),controls=Array.from(entry.nodes.values()).filter(node=>d.getBehaviors(node).some(row=>row.type==='control')),controlIds=controls.map(node=>node.userData.editorId),bounds=measure(p);
+  // The cell console's detachable service cable is absent on the four standalone panels.
+  const gland = p.parent.userData.robotPanelCableState?.gland;
+  const original = p.children.filter(child => child !== gland).map(child => child.uuid);
+  if (gland) {
+    const accessory = measure(gland);
+    bounds.meshes -= accessory.meshes;
+    bounds.triangles -= accessory.triangles;
+  }
   for(const id of ids){
    const old=config(d,object),before=d.undoStack.length;d.setBehaviors(object,d.getBehaviors(object).map(row=>row.type===old.type?Object.assign({},row,{panelDesign:id}):row));
-   assert.equal(d.undoStack.length,before+1);assert.equal(panel(d,object),p,'Panel actor remains identical.');assert.deepEqual(p.children,original,'Persisted descendants remain identical.');assert.deepEqual(measure(p),bounds);assert.equal(p.userData.industrialPanelDesign,id);
+   assert.equal(d.undoStack.length,before+1);assert.equal(panel(d,object),p,'Panel actor remains identical.');assert.deepEqual(p.children.map(child => child.uuid),original,'Persisted descendants remain identical.');assert.deepEqual(measure(p),bounds);assert.equal(p.userData.industrialPanelDesign,id);
    assert.deepEqual(controls.map(node=>node.userData.editorId),controlIds);for(const control of controls)assert.equal(d.getBehaviors(control).find(row=>row.type==='control').targetId,object.userData.editorId);
    assert.deepEqual(Object.assign({},config(d,object),{panelDesign:old.panelDesign}),old,'A visual choice cannot alter machine operation.');
    const changed=await d.serialize();assert(d.undo());assert.equal(config(d,object).panelDesign,old.panelDesign);assert.equal(panel(d,object).userData.industrialPanelDesign,panels.resolve(old,old.type));assert(d.redo());assert.deepEqual(await d.serialize(),changed,'Undo and redo retain panel design and all actor state.');

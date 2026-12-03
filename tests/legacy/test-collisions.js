@@ -85,6 +85,22 @@ const v = (x, y, z) => new THREE.Vector3(x, y, z);
 }
 
 {
+  const {root, world} = fixture(), positions = [];
+  for (const [size, center] of [
+    [[2, 6, 6], [1, 0, 0]], [[1, 4, 4], [1.5, 0, 0]], [[0.1, 0.1, 0.1], [-1, -2, -2]]
+  ]) {
+    const piece = new THREE.BoxBufferGeometry(...size).toNonIndexed().translate(...center);
+    positions.push(...piece.attributes.position.array);
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  root.add(new THREE.Mesh(merged, new THREE.MeshBasicMaterial()));
+  world.refresh();
+  assert(!world.insideSolid(v(-0.5, 0, 0)), 'Coincident exit faces on two solids leave the approach aisle clear.');
+  assert(world.insideSolid(v(1.4, 0, 0)), 'The overlapping pieces still block their actual interior.');
+}
+
+{
   const {root, world} = fixture(); box(root, [4, 4, 4], [0, 0, 0]);
   assert(!world.canOccupyCapsule(v(0, 1.6, 0)), 'A capsule wholly inside a closed solid cannot be a teleport destination.');
   assert(world.testBox(new THREE.Box3(v(-0.1, -0.1, -0.1), v(0.1, 0.1, 0.1))), 'A package wholly inside a solid is blocked at spawn.');

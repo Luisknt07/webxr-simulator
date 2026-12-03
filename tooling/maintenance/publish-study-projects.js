@@ -158,7 +158,10 @@ async function apply(options) {
       assert.equal(after.projects.length - before.projects.length, writes.length); assert.equal(after.revisions.length - before.revisions.length, writes.length);
       assert.equal(new Set(results.map(project => project.id)).size, 2); results.forEach(candidate => assert.equal(hash(currentProject(database, candidate.id).document), candidate.contentHash));
       database.exec('COMMIT');
-    } catch (error) { database.exec('ROLLBACK'); throw error; }
+    } catch (error) {
+      if (database.isTransaction) database.exec('ROLLBACK');
+      throw error;
+    }
     const after = inventory(database); assertExistingUnchanged(before, after); const protectedProjects = protectedState(database, reviewed.protectedProjects);
     const report = {...reviewed, mode: 'applied', appliedAt: new Date().toISOString(), applyBackup: snapshot, protectedProjects, afterInventoryHash: after.fingerprint, writes,
       projects: results.map(({document, ...candidate}) => ({...candidate, sceneCount: candidate.reports.length, urls: projectURLs(options.baseURL, candidate, candidate.reports)})), existingProjectsUnchanged: true};

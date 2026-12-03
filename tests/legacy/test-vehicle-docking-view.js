@@ -29,8 +29,20 @@ key(desktop,'KeyC',true,{shiftKey:true});key(desktop,'KeyC',false,{shiftKey:true
 for (const pose of [{lift: 0, tilt: 0}, {lift: .72, tilt: .04}, {lift: 2.7, tilt: -.08, sideShift: .08}]) {
   assert(desktop.api.applyPose(desktop.record, Object.assign({}, desktop.v.pose, pose), false)); desktop.driving.follow();
   desktop.driving.docking.update(true); const feed = desktop.driving.docking.forkCamera, framing = feed.frame(desktop.driving.docking.snapshot), eye = feed.camera.getWorldPosition(new THREE.Vector3()), target = framing.aim.clone();
-  const eyeLocal = eye.clone().applyMatrix4(new THREE.Matrix4().getInverse(rig.forks.matrixWorld)); near(eyeLocal.x, 0); near(eyeLocal.y, .07); near(eyeLocal.z, -1.35);
-  const frontalDirection = feed.camera.getWorldDirection(new THREE.Vector3()).transformDirection(new THREE.Matrix4().getInverse(rig.forks.matrixWorld)); near(frontalDirection.x, 0); assert(frontalDirection.y <= 0 && frontalDirection.y >= -Math.sin(15 * Math.PI / 180) - 1e-7); assert(frontalDirection.z >= Math.cos(15 * Math.PI / 180) - 1e-7);
+  const inverseForks = new THREE.Matrix4().getInverse(rig.forks.matrixWorld);
+  const eyeLocal = eye.clone().applyMatrix4(inverseForks);
+  const frontalDirection = feed.camera.getWorldDirection(new THREE.Vector3()).transformDirection(inverseForks);
+  if (framing.approach) {
+    assert(framing.approach > 0 && framing.approach <= 1 && frontalDirection.z > 0);
+    for (const side of [-1, 1]) {
+      const tip = new THREE.Vector3(side * desktop.config.forkSpread / 2, 0, desktop.config.forkLength);
+      tip.applyMatrix4(rig.forks.matrixWorld).project(feed.camera);
+      assert(Math.abs(tip.x) < 1 && Math.abs(tip.y) < 1, 'The approach frame keeps both physical forks visible.');
+    }
+  } else {
+    near(eyeLocal.x, 0); near(eyeLocal.y, .07); near(eyeLocal.z, -1.35);
+    near(frontalDirection.x, 0); assert(frontalDirection.y <= 0 && frontalDirection.y >= -Math.sin(15 * Math.PI / 180) - 1e-7); assert(frontalDirection.z >= Math.cos(15 * Math.PI / 180) - 1e-7);
+  }
   near(feed.camera.getWorldDirection(new THREE.Vector3()).dot(target.sub(eye).normalize()), 1);
   assert(desktop.camera.quaternion.equals(new THREE.Quaternion()));
   assert(desktop.camera.getWorldPosition(new THREE.Vector3()).distanceTo(rig.driverSeat.getWorldPosition(new THREE.Vector3())) < 1e-7, 'The cab camera stays at the seat while auxiliary framing follows the real tines.');
@@ -135,7 +147,16 @@ inspection.driving.dispose(); inspection.runtime.stop();
 // The VR helper shares one canvas and uses the existing rays for both hands.
 // Its auxiliary camera never modifies the headset's tracked local pose.
 const vr = setup(true,true), trackingQ = vr.camera.quaternion.clone(), trackingP = vr.camera.position.clone(); assert(vr.driving.mount(vr.record.id));
-const vrMonitor = vr.driving.docking, rigPose = vr.cameraRig.matrixWorld.clone(); assert(vrMonitor.element.hidden); assert(vrMonitor.plane.visible); assert.equal(vrMonitor.mode,'inspection');assert.equal(vrMonitor.state.controller, 'both'); assert(vrMonitor.state.isSelectable()); assert(vr.driving.worldPanel.regions.length <= 6); assert(vr.driving.worldPanel.actions.some(([action]) => action === 'controls'));
+const vrMonitor = vr.driving.docking, rigPose = vr.cameraRig.matrixWorld.clone(); assert(vrMonitor.element.hidden); assert(vrMonitor.plane.visible); assert.equal(vrMonitor.mode,'inspection');assert.equal(vrMonitor.state.controller, 'both'); assert(vrMonitor.state.isSelectable());
+const cabRegions = vr.driving.worldPanel.regions;
+for (const action of ['emergency', 'exit', 'brake', 'controls']) assert(cabRegions.some(region => region.action === action));
+for (const [index, region] of cabRegions.entries()) {
+  assert(region.w > 0 && region.h > 0 && region.x >= 0 && region.x + region.w <= 1024 && region.y >= 0 && region.y + region.h <= 640);
+  for (const other of cabRegions.slice(index + 1)) {
+    assert(region.x + region.w <= other.x || other.x + other.w <= region.x || region.y + region.h <= other.y || other.y + other.h <= region.y,
+      'Cab buttons must have separate ray targets: ' + region.action + ' and ' + other.action);
+  }
+}
 vrMonitor.state.onSelectStart({uv: new THREE.Vector2(680 / 768, 1 - 30 / 432)}); assert.equal(vrMonitor.forkCamera.selectedFeed, 'mirror'); assert.equal(vrMonitor.mode,'rear');assert.equal(vrMonitor.page, 'alignment');assert.equal(vrMonitor.plane.visible,false,'The rear image replaces the inspection screen without an overlapping diagram.');
 vr.driving.command('rearView');assert.equal(vrMonitor.forkCamera.selectedFeed,'front');assert.equal(vrMonitor.mode,'inspection');assert(vrMonitor.plane.visible,'The console rear-view command returns to automatic inspection.');
 // Moving the actual unheld pallet changes proximity naturally; no private

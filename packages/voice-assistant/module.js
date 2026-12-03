@@ -1,5 +1,6 @@
 import {defineFunction, defineModule} from '../contracts/index.js';
 import {createVoiceAssistant} from './VoiceAssistant.js';
+import {RemoteVoiceProvider} from './RemoteVoiceProvider.js';
 
 export const voiceFunctionManifest = Object.freeze({
   id: 'assistant.voice', version: '1.0.0', capabilities: ['platform.voice'],
@@ -13,10 +14,31 @@ export function createVoiceFunction(options = {}) {
   return defineFunction({...voiceFunctionManifest,
     register(scope) {
       const port = scope.port('platform.voice') || {};
-      const assistant = scope.own(createVoiceAssistant({...options, ...(port.options || {}), ...port}));
+      const settings = {...options, ...(port.options || {}), ...port};
+      const remote = settings.remote && scope.own(new RemoteVoiceProvider({window: settings.window, ...settings.remote}));
+      if (remote) {
+        settings.remoteState = () => remote.state();
+        settings.answerQuestion = request => remote.answerQuestion(settings.enrichRemoteSnapshot
+          ? {...request, snapshot: settings.enrichRemoteSnapshot(request.snapshot)}
+          : request);
+        settings.synthesize = request => remote.synthesize(request);
+        settings.transcribe = request => remote.transcribe(request);
+      }
+      const assistant = scope.own(createVoiceAssistant(settings));
+      if (remote) {
+        remote.onChange = () => assistant.emit();
+        remote.state();
+      }
       sessions.set(scope, assistant);
       scope.provide('world.voice', assistant);
-      scope.register('systems', 'guidance', {phase: 100, step: delta => assistant.step(delta)});
+      let elapsed = 0;
+      scope.register('systems', 'guidance', {phase: 100, step(delta) {
+        if (remote) {
+          elapsed += Number.isFinite(delta) ? Math.max(0, delta) : 0;
+          if (elapsed >= 1) { elapsed = 0; remote.state(); }
+        }
+        assistant.step(delta);
+      }});
       if (typeof port.createUI === 'function') {
         const panel = port.createUI(assistant, scope);
         if (panel && typeof panel.dispose === 'function') scope.own(panel);

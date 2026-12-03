@@ -20,6 +20,9 @@ function transform(input) {
   // The native RGB, hex and HSL formats used by the framework fit in 128 chars.
   source = replaceOne(source, /(setStyle: function \( style \) \{)/g,
     '$1\n\n\t\tif ( typeof style !== "string" || style.length > 128 ) return this;\n\t\tstyle = style.trim();', 'bounded CSS colors');
+  // Apply the r125 Color parser fix while retaining the r112 geometry API.
+  source = replaceOne(source, /(\(\?:rgb\|hsl\)a\?\)\\\()\\s\*/g, '$1', 'CSS color function header');
+  source = replaceOne(source, /var components = m\[ 2 \];/g, 'var components = m[ 2 ].trim();', 'CSS color components');
   // WebGL may report null rather than an empty diagnostic string when context
   // loss lands during compilation, before the DOM loss event can pause work.
   // Preserve actual compiler messages while allowing that in-flight frame to

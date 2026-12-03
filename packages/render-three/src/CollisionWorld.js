@@ -4,6 +4,11 @@ import {getGeometryTree} from './GeometryAcceleration.js';
 const SKIN = 0.002;
 const EPSILON = 1e-9;
 const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+const OCCUPANCY_DIRECTIONS = [
+  new THREE.Vector3(0.81231, 0.23457, 0.53129).normalize(),
+  new THREE.Vector3(-0.41323, 0.85153, -0.32279).normalize(),
+  new THREE.Vector3(0.21337, -0.51659, 0.82931).normalize()
+];
 const geometryTrees = new WeakMap();
 const geometryBounds = new WeakMap();
 const BROADPHASE_CELL = 4;
@@ -140,6 +145,33 @@ function treeFor(geometry) {
   const tree = triangles.length ? buildTree(triangles) : null;
   geometryTrees.set(geometry, {version, tree});
   return tree;
+}
+
+// A CAD mesh can contain overlapping solids whose exit faces coincide. Count
+// the orientation of each crossed face so both solids retain their interiors
+// and a clear aisle outside them stays traversable.
+function containsSolidPoint(tree, point) {
+  const hit = new THREE.Vector3(), normal = new THREE.Vector3(), barycentric = new THREE.Vector3();
+  for (const direction of OCCUPANCY_DIRECTIONS) {
+    const ray = new THREE.Ray(point, direction);
+    let winding = 0, onEdge = false;
+    const intersect = triangle => {
+      if (!ray.intersectTriangle(triangle.a, triangle.b, triangle.c, false, hit) || hit.distanceToSquared(point) <= SKIN * SKIN) return false;
+      triangle.getBarycoord(hit, barycentric);
+      if (Math.min(barycentric.x, barycentric.y, barycentric.z) < 1e-8) onEdge = true;
+      winding += Math.sign(triangle.getNormal(normal).dot(direction));
+      return false;
+    };
+    const visit = node => {
+      if (!ray.intersectsBox(node.box)) return;
+      if (node.triangles) node.triangles.forEach(({triangle}) => intersect(triangle));
+      else { visit(node.left); visit(node.right); }
+    };
+    if (tree.queryRay) tree.queryRay(ray, intersect); else visit(tree);
+    // Two triangles of the same face share their edge. A different ray avoids
+    // counting that face twice without merging separate pieces of geometry.
+    if (!onEdge || direction === OCCUPANCY_DIRECTIONS[OCCUPANCY_DIRECTIONS.length - 1]) return winding !== 0;
+  }
 }
 
 function queryTree(node, box, callback) {
@@ -625,23 +657,7 @@ export default class CollisionWorld {
       if (!tree || !closedSurface(tree)) continue;
       const inverse = this._inverse(entry);
       const localPoint = point.clone().applyMatrix4(inverse);
-      const direction = new THREE.Vector3(0.81231, 0.23457, 0.53129).normalize();
-      const ray = new THREE.Ray(localPoint, direction), hits = [];
-      const intersect = triangle => {
-        if (triangle.getArea() < 1e-12) return false;
-        const hit = ray.intersectTriangle(triangle.a, triangle.b, triangle.c, false, new THREE.Vector3());
-        if (hit && hit.distanceTo(localPoint) > SKIN) hits.push(hit.distanceTo(localPoint));
-        return false;
-      };
-      const visit = node => {
-        if (!ray.intersectsBox(node.box)) return;
-        if (!node.triangles) { visit(node.left); visit(node.right); return; }
-        node.triangles.forEach(({triangle}) => intersect(triangle));
-      };
-      if (tree.queryRay) tree.queryRay(ray, intersect); else visit(tree);
-      hits.sort((a, b) => a - b);
-      const crossings = hits.filter((distance, index) => !index || distance - hits[index - 1] > 1e-6);
-      if (crossings.length % 2) return entry;
+      if (containsSolidPoint(tree, localPoint)) return entry;
     }
     return null;
   }

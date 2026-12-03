@@ -343,7 +343,11 @@ function inspectorFixture() {
 test('photo gallery modifies just the selected part, persists maps and keeps the rest intact', async () => {
   const {doc, actor, inspector, nodes} = inspectorFixture(), slot = inspector.target(actor);
   assert.notEqual(slot, 'all'); const buttons = nodes.filter(node => node.tag === 'button' && node.className && node.className.split(' ').includes('ed-photo-finish'));
-  assert.equal(buttons.length, 7); buttons[2].fire('click');
+  const thumbnails = buttons.map(button => button.children.find(child => child.tag === 'img')?.src);
+  for (const preset of materialSchema.architecture.presets) assert(thumbnails.includes(preset.values.texture));
+  for (const profile of pbr.PROFILES) assert(thumbnails.includes(pbr.path(profile.id, 'color', 256)));
+  assert.equal(new Set(thumbnails).size, buttons.length, 'Each finish appears once.');
+  buttons[thumbnails.indexOf(pbr.path('cardboard', 'color', 256))].fire('click');
   const assignments = materialSchema.assignments(doc.getBehaviors(actor).find(item => item.type === 'surfaceMaterial'));
   assert.equal(assignments.length, 1); assert.equal(assignments[0].slot, slot); assert.equal(assignments[0].normalMap, pbr.path('cardboard', 'normal'));
   const saved = await doc.serialize(), reopened = setup(); await reopened.load(saved);

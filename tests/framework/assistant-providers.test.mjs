@@ -10,9 +10,9 @@ test('local server configuration enables chat independently of voice and respect
  const directory=mkdtempSync(join(tmpdir(),'smarttwin-agent-'));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  assert.equal(localConfig.localAssistantConfig(directory,{}).enabled,false);
- writeFileSync(join(directory,'local-assistant.env'),'SMARTTWIN_VOICE_AI_ENABLED=true\nSMARTTWIN_AI_PROVIDER=deepseek\nSMARTTWIN_DEEPSEEK_API_KEY=file-secret\nSMARTTWIN_TTS_PROVIDER=elevenlabs\nSMARTTWIN_STT_PROVIDER=elevenlabs\n');
+ writeFileSync(join(directory,'local-assistant.env'),'SMARTTWIN_VOICE_AI_ENABLED=true\nSMARTTWIN_AI_PROVIDER=deepseek\nSMARTTWIN_SEARCH_PROVIDER=deepseek\nSMARTTWIN_DEEPSEEK_API_KEY=file-secret\nSMARTTWIN_TTS_PROVIDER=elevenlabs\nSMARTTWIN_STT_PROVIDER=elevenlabs\n');
  const config=localConfig.localAssistantConfig(directory,{SMARTTWIN_DEEPSEEK_API_KEY:'env-secret'});
- assert.equal(config.deepseekKey,'env-secret');
+ assert.equal(config.deepseekKey,'env-secret');assert.equal(config.searchProvider,'deepseek');
  const status=createProviders({config}).status();
  assert.equal(status.answer,true);assert.equal(status.speech,false);assert.equal(status.transcription,false);
  assert.doesNotMatch(JSON.stringify(status),/secret/);

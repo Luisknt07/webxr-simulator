@@ -12,25 +12,13 @@ const fixture = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/
 const boundary = fixture.indexOf('async function run()');
 assert(boundary > 0);
 const harness = new Function('require', '__dirname', fixture.slice(0, boundary) +
-  '\nreturn {setup,advance,aim,away,button,select,press,vars,pickup,close};')(require, __dirname);
-const {advance, aim, away, button, select, press, vars, close} = harness;
-function pickup(f, object, hand) {
-  const product = f.runtime.products.get(object);
-  assert(product, 'The physical product must be registered.');
-  const metadata = object.userData.sourceProduct;
-  // The centre of a multi-column pallet can be empty air between its boxes.
-  // Point at one real package surface; the whole pallet remains one load.
-  const target = metadata && metadata.loadMode === 'pallet' ? new THREE.Vector3(
-    -(metadata.palletColumns - 1) / 2 * (metadata.productWidth + 0.02),
-    0.15 + metadata.productHeight / 2,
-    (metadata.palletRows - 1) / 2 * (metadata.productDepth + 0.02)) : product.bounds.getCenter(new THREE.Vector3());
-  const center = target.applyMatrix4(object.matrixWorld);
-  aim(f, hand, center, new THREE.Vector3(0, 0, 1), metadata && metadata.loadMode === 'pallet' ? 0.35 : 0.7);
-  select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f);
-  // Avoid handing Node an entire circular Three scene for a failed diff.
-  assert(product.heldBy === hand, 'The actual controller ray must acquire the physical product.');
-  assert(f.runtime.held.get(hand) === product, 'The tracked hand must own the same product record.');
-  return product;
+  '\nreturn {setup,advance,away,select,press,vars,pickup,carryTo,xrHands,close};')(require, __dirname);
+const {advance, away, select, press, vars, pickup, carryTo, xrHands, close} = harness;
+function tryLiftingPallet(f, product, hand) {
+  xrHands.touch(f, product, hand);
+  select(f, hand, 'squeezestart'); advance(f);
+  assert(!product.heldBy, 'A hand cannot carry a loaded pallet.');
+  release(f, hand);
 }
 function update(f, object, type, changes) {
   f.document.setBehaviors(object, f.document.getBehaviors(object).map(config => config.type === type ? Object.assign({}, config, changes) : config));
@@ -45,15 +33,13 @@ function flags(f, object) {
   return Object.fromEntries(['powered', 'running', 'paused', 'emergency', 'speed', 'entryCount', 'exitCount', 'inFlight',
     'queued', 'generated', 'delivered', 'received', 'operatorAvailable', 'completed'].map(key => [key, state[key]]));
 }
-function release(f, hand) { select(f, hand, 'selectstart'); select(f, hand, 'selectend'); advance(f); }
+function release(f, hand) { select(f, hand, 'squeezeend'); advance(f); }
 function deposit(f, product, hand) {
   const record = f.runtime.records.get(f.head.userData.editorId), belt = record.components.conveyor;
   const point = f.runtime.pathPoint(belt.config, 0.35), surface = f.runtime.pathSurface(record, belt, point);
   const halfHeight = product.bounds.getSize(new THREE.Vector3()).multiply(product.scale).y / 2;
   const center = surface.clone().add(new THREE.Vector3(0, halfHeight + 0.012, 0));
-  hand.rotation.set(0, 0, 0); hand.position.y = 3.5; advance(f, 0.15);
-  hand.position.set(center.x, 3.5, center.z + product.holdDistance); advance(f, 0.15);
-  hand.position.y = center.y + 0.025; advance(f, 0.15);
+  carryTo(f, product, hand, center);
   assert(f.runtime.findProductBelt(product), 'The actual tracked pose reaches the physical transport deck.');
   release(f, hand); assert.equal(product.heldBy, null); assert.equal(product.item.beltId, f.head.userData.editorId);
   return product.item;
@@ -153,19 +139,23 @@ async function source(loadMode, variant) {
     press(f, 'generate', left); assert.equal(vars(f).generated, generated + 2, 'Both tracked controls respect the FIFO limit.');
     const entry = f.runtime.records.get(f.head.userData.editorId).components.source.queue[0];
     assert(entry.product, 'The real generated front load is physically exposed.');
-    const product = pickup(f, entry.product.object, left);
-    assert.equal(product.sourceEntry.id, entry.id); assert.equal(entry.ownerId, '');
-    assert.equal(vars(f).queued, 1); assert.equal(vars(f).deliveredUnits, vars(f).delivered * (loadMode === 'pallet' ? 4 : 1));
-    if (loadMode === 'pallet') assert.equal(product.object.userData.sourceProduct.units, 4, 'One tracked grip holds the complete pallet rather than duplicating its contained units.');
-    // Clear the wide load above the Source deck before moving it past the
-    // cabinet; a diagonal shortcut can correctly collide with the panel.
-    left.rotation.set(0, 0, 0); left.position.y = 3.5; advance(f, 0.15);
-    left.position.set(8, 3.5, 6 + product.holdDistance); advance(f, 0.15);
-    release(f, left); assert.equal(product.heldBy, null);
+    const product = entry.product;
+    if (loadMode === 'pallet') {
+      tryLiftingPallet(f, product, left);
+      assert.equal(vars(f).queued, 2);
+      assert.equal(entry.ownerId, f.head.userData.editorId);
+      assert.equal(entry.units, 4);
+    } else {
+      pickup(f, product.object, left);
+      assert.equal(product.sourceEntry.id, entry.id); assert.equal(entry.ownerId, '');
+      assert.equal(vars(f).queued, 1); assert.equal(vars(f).deliveredUnits, vars(f).delivered);
+      carryTo(f, product, left, new THREE.Vector3(8, 2.5, 6));
+      release(f, left); assert.equal(product.heldBy, null);
+    }
     const delivered = vars(f).delivered;
     press(f, 'dispatch', right); assert.equal(vars(f).delivered, delivered, 'An unconnected outlet cannot silently delete a queued physical load.');
     press(f, 'clearQueue', left); assert.equal(vars(f).queued, 0);
-    assert(f.runtime.products.has(product.object), 'Clearing FIFO cannot delete a load already taken by a tracked hand.');
+    if (loadMode !== 'pallet') assert(f.runtime.products.has(product.object), 'Clearing FIFO cannot delete a load already taken by a tracked hand.');
     assert.deepEqual(flags(f, f.unrelated), initialOther);
   }
   await cleanup(f, authored);
@@ -203,9 +193,14 @@ async function sourceFlow(loadMode) {
   assert.equal(vars(f, belt).inFlight, 1); assert.equal(f.runtime.packageCount, 1);
   assert.equal(vars(f, queue).deliveredUnits, loadMode === 'pallet' ? 4 : 1);
   press(f, 'stop', f.left, belt);
-  pickup(f, body, f.right); assert.equal(item.product.heldBy, f.right);
-  assert.equal(vars(f, queue).delivered, 1, 'Picking up a downstream product cannot recount the original FIFO dispatch.');
-  away(f, f.right); release(f, f.right);
+  if (loadMode === 'pallet') {
+    tryLiftingPallet(f, item.product, f.right);
+    assert.equal(vars(f, belt).inFlight, 1);
+  } else {
+    pickup(f, body, f.right);
+    away(f, f.right); release(f, f.right);
+  }
+  assert.equal(vars(f, queue).delivered, 1, 'A downstream grip cannot recount the original FIFO dispatch.');
   await cleanup(f, authored);
 }
 async function processor(mode) {
@@ -234,11 +229,13 @@ async function processor(mode) {
 }
 async function run() {
   const definitions = schema.conveyorEquipment.listEquipment();
-  assert.equal(definitions.length, 25); assert.equal(new Set(definitions.map(value => value.family)).size, 8);
+  assert.equal(new Set(definitions.map(value => value.id)).size, definitions.length);
+  assert(definitions.some(value => value.id === 'conveyor.automatic-station'));
+  assert.deepEqual(new Set(definitions.map(value => value.family)), new Set(schema.conveyorEquipment.FAMILIES.map(value => value.id)));
   for (const definition of definitions) await conveyor(definition);
   await source('individual'); await source('pallet'); await source('individual', 'queue');
   await sourceFlow('individual'); await sourceFlow('pallet');
   for (const mode of ['process', 'combiner', 'separator']) await processor(mode);
-  console.log('Equipment catalogue WebXR: all 25 conveyors / 8 families, Source individual and complete pallet, FIFO Queue and Processor/Combiner/Separator use real bilateral controller rays, animated physical caps, isolated machine state, compatible loads and exact play cleanup.');
+  console.log('Equipment catalogue WebXR: ' + definitions.length + ' conveyors, sources, FIFO and processors passed controller input, custody and cleanup checks.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

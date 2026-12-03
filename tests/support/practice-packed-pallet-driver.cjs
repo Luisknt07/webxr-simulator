@@ -2,7 +2,10 @@
 const assert=require('node:assert/strict');
 module.exports=function packedPalletDriver(native,f,workflow,built){
  const record=workflow.alias('E07'),v=record.components.vehicle,api=f.runtime.vehicleRuntime,d=require('./practice-manual-driver.cjs')(native,f,record),THREE=native.THREE;
- api.command(record,'parkingBrake',false);const source=workflow.alias(built.manifest.practiceId==='CEDI-04'?'E04':'E03'),origin=source.object.position,aisle=Math.min(built.manifest.facility.bounds.maxZ-2.5,origin.z+4),delivered=[];
+ api.command(record,'parkingBrake',false);
+ const cedi=built.manifest.practiceId==='CEDI-04',source=workflow.alias(cedi?'E04':'E03'),origin=source.object.position;
+ // Start each quarter turn in the marked vehicle aisle so the loaded forks clear the staging bays.
+ const aisle=cedi?require('../../modules/logistica-industrial/practices/configurable/CediLayout.cjs').LAYOUT.aisles.safePolyline.at(-1)[2]:Math.min(built.manifest.facility.bounds.maxZ-2.5,origin.z+4),delivered=[];
  function transfer({assembly,index}){
   const receiver=f.runtime.records.get(built.receiverIds[index]),target=receiver.object.position;assert(receiver);
   if(process.env.PRACTICE_DRIVER_DEBUG)console.log('packed-pickup',index,record.object.position.toArray(),assembly.object.getWorldPosition(new THREE.Vector3()).toArray());

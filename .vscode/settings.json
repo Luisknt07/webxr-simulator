@@ -3,6 +3,10 @@
     "8080": {
       "label": "HELLO Studio HTTPS / WebXR",
       "protocol": "https"
+    },
+    "8081": {
+      "label": "SMART-TWIN Simulator",
+      "protocol": "http"
     }
   }
 }

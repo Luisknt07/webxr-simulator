@@ -33,6 +33,26 @@ function differences(before, after, prefix = '', result = []) {
 function expandedDifferences(before, after) {
   return differences(before, after).flatMap(change => change.path.endsWith('/layers') && typeof change.before === 'string' && typeof change.after === 'string' ? differences(JSON.parse(change.before), JSON.parse(change.after), change.path) : [change]);
 }
+// New object defaults are valid on read. Historical revisions retain their
+// reviewed bytes, including array order and every value originally present.
+function validateStoredCandidate(proposed) {
+  function checkStored(value, normalized, location) {
+    if (value === null || typeof value !== 'object') {
+      assert.deepEqual(normalized, value, location);
+      return;
+    }
+    assert(normalized && typeof normalized === 'object', location);
+    assert.equal(Array.isArray(normalized), Array.isArray(value), location);
+    if (Array.isArray(value)) assert.equal(normalized.length, value.length, location);
+    for (const key of Object.keys(value)) {
+      const field = location + '/' + key;
+      assert(Object.hasOwn(normalized, key), field);
+      checkStored(value[key], normalized[key], field);
+    }
+  }
+  checkStored(proposed, validateDocument(proposed, value => value), '');
+  return proposed;
+}
 function buildCandidate(before, target = TARGETS[0]) {
   const candidate = clone(before); assert(candidate.studio && Array.isArray(candidate.studio.environments));
   for (const roomId of target.rooms) {
@@ -63,7 +83,7 @@ function preservation(before, after, target = TARGETS[0]) {
 function verifyCandidate(before, proposed, target = TARGETS[0]) {
   const expected = buildCandidate(before, target);
   assert.deepEqual(proposed, expected, 'El candidato contiene cambios fuera de la presentación pasiva autorizada.');
-  const document = validateDocument(proposed, value => value); assert.deepEqual(document, expected, 'La validación alteró el alcance del candidato.');
+  const document = validateStoredCandidate(proposed);
   const protectedRooms = preservation(before, document, target), changes = expandedDifferences(before, document), paths = changes.map(change => change.path);
   assert.equal(new Set(paths).size, paths.length);
   changes.forEach(change => {
@@ -137,7 +157,10 @@ async function apply(options) {
         assert.equal(projectVersion(database, target.id, target.nextRevision).rawHash, safe.payloadHash); results.push({...artifact, action, revision: target.nextRevision});
       }
       const after = inventory(database); assertOtherProjectsUnchanged(initial, after); TARGETS.forEach(target => guardBase(database, target)); assert.equal(after.revisions.length - initial.revisions.length, writes.length); database.exec('COMMIT');
-    } catch (error) { database.exec('ROLLBACK'); throw error; }
+    } catch (error) {
+      if (database.isTransaction) database.exec('ROLLBACK');
+      throw error;
+    }
     const after = inventory(database); assert.deepEqual(otherProjectsState(after), report.otherProjects);
     TARGETS.forEach(target => { guardBase(database, target); writeJSON(__layout.map(path.join(options.exportsDir, target.exportFile)), projectVersion(database, target.id, target.nextRevision).document); });
     const result = {...report, mode: 'applied', appliedAt: new Date().toISOString(), projects: results, applyBackup: snapshot, writes, exportWritten: true, afterInventoryHash: after.fingerprint, otherProjectsUnchanged: true, originalUnchanged: true}; writeJSON(options.reportFile, result); return result;
@@ -145,5 +168,5 @@ async function apply(options) {
 }
 function summary(report, options) { return {mode: report.mode, writes: report.writes.length, projects: report.projects.map(project => ({id: project.id, name: project.name, revision: project.revision || project.baseRevision, action: project.action, payloadHash: project.payloadHash, counts: project.counts, protectedRooms: project.protectedRooms.length})), reportFile: options.reportFile, exportWritten: report.exportWritten, originalUnchanged: true}; }
 async function run(argv = process.argv.slice(2)) { const options = optionsFrom(argv), report = await (options.apply ? apply(options) : prepare(options)); console.log(JSON.stringify(summary(report, options), null, 2)); return report; }
-module.exports = {run, prepare, apply, optionsFrom, buildCandidate, verifyCandidate, preservation, expandedDifferences, guardBase, targetAction, assertOtherProjectsUnchanged, otherProjectsState, TARGETS, PROJECT, ORIGINAL, BASE_REVISION, NEXT_REVISION, BASE_HASH, ORIGINAL_HASH, ROOMS, ENVIRONMENT, hash};
+module.exports = {run, prepare, apply, optionsFrom, buildCandidate, verifyCandidate, validateStoredCandidate, preservation, expandedDifferences, guardBase, targetAction, assertOtherProjectsUnchanged, otherProjectsState, TARGETS, PROJECT, ORIGINAL, BASE_REVISION, NEXT_REVISION, BASE_HASH, ORIGINAL_HASH, ROOMS, ENVIRONMENT, hash};
 if (require.main === module) run().catch(error => { console.error(error); process.exitCode = 1; });

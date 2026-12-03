@@ -101,7 +101,7 @@ test('settings persist the canonical operating book and checkpoint identity reje
 
 test('operator mode and difficulty guidance cannot claim unverified automation or award campaign progress',()=>{
  for(const id of ids)for(const mode of ['manual','semiautomatic','automatic'])for(const difficulty of [1,2,3]){
-  const plan=recipes.plan(id,{mode,difficulty,cediData:data.defaults(),executionMode:'campaign'});assert.equal(plan.availability.ready,mode==='manual');assert.equal(plan.operatingGuide.mode.id,mode);assert.equal(plan.operatingGuide.difficulty.level,difficulty);assert.equal(plan.operatingGuide.execution.id,'campaign');assert.equal(plan.expectedUnits,id==='CEDI-01'||id==='CEDI-02'?48:12);
+  const plan=recipes.plan(id,{mode,difficulty,cediData:data.defaults(),executionMode:'campaign'});assert.equal(plan.availability.ready,id==='CEDI-01'||mode==='manual');if(id==='CEDI-01'&&mode!=='manual')assert.equal(plan.availability.evidence,'tests/native/receiving-automatic-layout.test.mjs');assert.equal(plan.operatingGuide.mode.id,mode);assert.equal(plan.operatingGuide.difficulty.level,difficulty);assert.equal(plan.operatingGuide.execution.id,'campaign');assert.equal(plan.expectedUnits,id==='CEDI-01'||id==='CEDI-02'?48:12);
   if(mode!=='manual')assert(plan.operatingGuide.mode.system.includes('validado')||plan.operatingGuide.mode.system.includes('prueba fin a fin'));
  }
  assert(data.operationalGuide({executionMode:'isolated'}).execution.progression.includes('no desbloquea'));

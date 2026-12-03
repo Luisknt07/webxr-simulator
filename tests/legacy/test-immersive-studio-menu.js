@@ -99,7 +99,13 @@ async function campaignPages(){
     f.menu.navigate('scenes');await flush();f.menu.tick(.016);rayPress(f,'item:cedi');await flush();f.menu.tick(.016);assert.equal(f.menu.items.length,5);assert.equal(f.menu.items[0].key,'CEDI-01');rayPress(f,'item:CEDI-01',0);assert.equal(f.menu.page,'practiceSetup');
     const pages=f.menu.practicePages;assert.equal(pages.settings.device,'vr');rayPress(f,'practice-setting:executionMode');assert.equal(pages.settings.executionMode,'campaign');assert(!f.menu.regions.some(row=>row.key==='practice-setting:device'));for(const key of ['mode','difficulty','caseId','executionMode','evaluation'])assert(f.menu.regions.find(row=>row.key==='practice-setting:'+key));
     rayPress(f,'practice-setting:difficulty',0);rayPress(f,'practice-setting:difficulty');assert.equal(pages.settings.difficulty,3);assert.equal(pages.settings.caseId,'A','D3 does not choose an incident case on behalf of the learner.');
-    rayPress(f,'practice-setting:mode');assert.equal(pages.settings.mode,'semiautomatic');assert(f.menu.canvas.text.some(value=>value.includes('sin evaluaci\u00f3n')));rayPress(f,'practice-setting:mode',0);assert.equal(pages.settings.mode,'automatic');rayPress(f,'practice-setting:mode');assert.equal(pages.settings.mode,'manual');
+    for (const [mode, hand] of [['semiautomatic',1], ['automatic',0], ['manual',1]]) {
+      rayPress(f,'practice-setting:mode',hand);
+      assert.equal(pages.settings.mode,mode);
+      assert(host.availability('CEDI-01',mode,pages.settings).ready);
+      assert(f.menu.canvas.text.includes('Iniciar práctica'));
+      assert(f.menu.regions.find(row=>row.key==='practice-start').disabled,'Each mode must finish configuration before launch.');
+    }
     rayPress(f,'practice-setup-next');assert.equal(pages.setupPage,1);for(const key of ['text','voice','hints'])assert(f.menu.regions.find(row=>row.key==='practice-help:'+key));
     rayPress(f,'practice-help:voice');assert.equal(pages.settings.helps.voice,true);rayPress(f,'practice-help:voice');assert.equal(pages.settings.helps.voice,false);
     rayPress(f,'practice-setup-next',0);assert.equal(pages.setupPage,2);assert(!f.menu.regions.some(row=>row.key==='practice-layout:1'),'Only an active matching montage can expose native layout adjustments.');assert.deepEqual(pages.settings.layout,{preset:'prepared',overrides:[]});

@@ -62,6 +62,7 @@ typings/
 # dotenv environment variables file
 .env
 .env.*
+local-assistant.env
 !.env.example
 *.key
 *.p12

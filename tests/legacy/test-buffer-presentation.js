@@ -5,6 +5,17 @@ const __layout = require("../../tooling/layout.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const {THREE, setup, add, link, record, processor, inventory, vars, phases} = require('./test-processor-runtime');
+const {touch} = require('../support/xr-test-hands.cjs')(THREE);
+function pickUpCase(f, product) {
+  const hand = touch(f, product, new THREE.Group());
+  if (f.runtime.pickupProduct(product, hand)) return;
+  assert(f.runtime.manualProducts.policy(product).two, 'Only a two-hand case should wait for the second grip.');
+  const other = touch(f, product, new THREE.Group());
+  const alongFace = new THREE.Vector3(.1, 0, 0).applyQuaternion(product.object.getWorldQuaternion(new THREE.Quaternion()));
+  other.position.add(alongFace);
+  other.updateWorldMatrix(true, true);
+  assert(f.runtime.pickupProduct(product, other), 'Two separated nearby grips can lift a wide case.');
+}
 const visible = object => { for (let node = object; node; node = node.parent) if (!node.visible) return false; return true; };
 function noOverlap(f) {
   const loads = [...f.runtime.products.values()].filter(product => visible(product.object)).map(product => {
@@ -72,8 +83,8 @@ async function run() {
     if(waiting) assert.equal(waiting.ownerId,sink.userData.editorId);
     phases(f,machine); if(receiverKind==='processor') phases(f,receiver);
     // A stale front-entry reference must never steal/hide an actively held load.
-    const held = inventory(f,sink).queue[0].product, hand = new THREE.Group(); hand.position.set(0,3,8); f.scene.add(hand); f.ctx.vrMode=true;
-    assert(f.runtime.pickupProduct(held,hand)); held.object.updateWorldMatrix(true,true);
+    const held = inventory(f,sink).queue[0].product; f.ctx.vrMode=true;
+    pickUpCase(f,held); held.object.updateWorldMatrix(true,true);
     const heldMatrix = held.object.matrixWorld.clone(), entry=held.sourceEntry;
     assert.equal(f.runtime.sourceRuntime.present(record(f,sink),inventory(f,sink),entry),null);
     assert(held.object.visible && held.object.matrixWorld.equals(heldMatrix),'Presentation never hides or repositions a tracked grab.');
@@ -90,9 +101,8 @@ async function run() {
     });
     let disposals=0; authored.forEach(object=>object.traverse(node=>{if(node.geometry)node.geometry.addEventListener('dispose',()=>disposals++);}));
     const before=JSON.stringify(await f.document.serialize()); f.runtime.start('hall'); f.ctx.vrMode=true;
-    const hand=new THREE.Group(); hand.position.set(0,3,8); f.scene.add(hand);
     authored.forEach((object,index)=>{
-      const product=f.runtime.products.get(object); assert(f.runtime.pickupProduct(product,hand));
+      const product=f.runtime.products.get(object); pickUpCase(f,product);
       const matrix=f.runtime.sourceRuntime.frontMatrix(record(f,machine),product.bounds,product.scale,processor(f,machine).input.position);
       if(index)matrix.setPosition(new THREE.Vector3().setFromMatrixPosition(matrix).add(new THREE.Vector3(0,.35,0)));
       f.runtime.setProductMatrix(product,matrix); assert(f.runtime.releaseProduct(product),'A normal tracked manual drop still accepts internal FIFO capacity.');

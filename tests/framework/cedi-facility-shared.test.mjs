@@ -17,12 +17,16 @@ const meshList=objects=>objects.flatMap(object=>{const meshes=[];object.traverse
 const signature=objects=>createHash('sha256').update(JSON.stringify(objects.map(object=>{const meshes=[];object.traverse(node=>{if(node.isMesh)meshes.push({positions:Array.from(node.geometry.attributes.position.array),matrix:node.matrixWorld.elements});});return{name:object.name,meshes};}))).digest('hex');
 
 test('five CEDI practices use an identical 64 by 60 metre native facility and four front docks',()=>{
- let expected;for(let n=1;n<=5;n++){
+ let expected,baseRubberParts;for(const n of [2,1,3,4,5]){
   const {f,objects,facility}=setup('CEDI-0'+n);try{
    const layout=cedi.layout();assert.equal(facility.layoutId,layout.id);assert.deepEqual(facility.sharedLayout,layout);assert.deepEqual(facility.initialView,{eye:[-27,1.65,16],target:[-18,1,9]});assert.deepEqual(facility.bounds,layout.bounds);
    assert.deepEqual(facility.floor.position.toArray(),[0,-.12,-8]);assert.deepEqual(facility.floor.scale.toArray(),[64,.24,60]);
    const docks=facility.openings.filter(row=>row.bridgeRect);assert.equal(docks.length,4);assert.deepEqual(docks.map(row=>row.center),[-22,-14,14,22]);assert.equal(docks.filter(row=>row.purpose==='Recepción').length,2);assert.equal(docks.filter(row=>row.purpose==='Despacho').length,2);assert(docks.every(row=>row.wallCoordinate===22&&row.deckY===0&&row.apronY===-1.15));
-   const fingerprint=signature(objects);if(expected)assert.equal(fingerprint,expected,'A different practice must not regenerate a different building.');expected=fingerprint;
+   // An occupied dock adds two jamb seals and one header to the shared rubber draw call.
+   const rubber=objects.find(object=>object.userData.practiceFacility.finish==='rubber'&&object.userData.practiceFacility.role==='detail');
+   const parts=rubber.userData.practiceFacility.bakedParts;if(n===2)baseRubberParts=parts;
+   assert.equal(parts,baseRubberParts+(n===1||n===5?3:0));
+   const fingerprint=signature(objects.filter(object=>object!==rubber));if(expected)assert.equal(fingerprint,expected,'A different practice must not regenerate a different building.');expected=fingerprint;
    const measured=costs(objects);assert(measured.drawCalls<90,JSON.stringify(measured));assert(measured.triangles<35000);assert.equal(measured.lights,0);assert.equal(facility.costs.dynamicLights,0);assert.equal(facility.costs.shadowMaps,0);assert(facility.costs.parts>2200);
    assert(facility.fixtures.some(row=>row.kind==='two-toilets-basin-mirror'));assert(facility.fixtures.some(row=>row.kind==='six-lockers-and-bench'));assert(facility.fixtures.some(row=>row.kind==='workbench-tool-nests-service-cabinet'));
   }finally{native.releaseGeometry(f);}

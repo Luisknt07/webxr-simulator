@@ -1,6 +1,7 @@
 'use strict';
 // Production publication is an explicit file plan, never a copy of the repo.
 const fs = require('node:fs');
+const {assertPublicBytes} = require('./public-credentials.cjs');
 const path = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
@@ -320,13 +321,16 @@ function packageApps(options = {}) {
       const files = [];
       for (const name of [...plan.files.keys()].sort()) {
         const file = plan.files.get(name), bytes = file.bytes === undefined ? read(root, file.source) : file.bytes; totalBytes += bytes.length;
+        assertPublicBytes(bytes);
         if (totalBytes > 2 * 1024 * 1024 * 1024) error('publication_limit', 'Publication exceeds its bounded size.');
         const output = path.resolve(staging, ...name.split('/')); if (!within(staging, output)) error('unsafe_output', 'Invalid staged output.'); fs.mkdirSync(path.dirname(output), {recursive: true}); fs.writeFileSync(output, bytes, {flag: 'wx'}); files.push({path: name, sha256: digest(bytes)});
       }
       const primary = COMPILED[plan.application][0], bundle = files.find(file => file.path === primary);
       plan.manifest = {format: FORMAT, version: 1, application: plan.application, revision, bundleSha256: bundle.sha256, scenes: plan.scenes, files};
       if (plan.compilation) plan.manifest.compilation = plan.compilation;
-      fs.writeFileSync(path.join(staging, 'publication.json'), JSON.stringify(plan.manifest, null, 2) + '\n', {flag: 'wx'});
+      const receipt = JSON.stringify(plan.manifest, null, 2) + '\n';
+      assertPublicBytes(receipt);
+      fs.writeFileSync(path.join(staging, 'publication.json'), receipt, {flag: 'wx'});
     }
     for (const item of stages) {
       const destination = path.join(artifacts, item.plan.application), backup = fs.existsSync(destination) ? path.join(artifacts, '.smarttwin-backup-' + item.plan.application + '-' + randomUUID()) : null;

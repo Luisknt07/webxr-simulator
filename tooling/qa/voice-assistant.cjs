@@ -196,7 +196,7 @@ async function verifyBrowser(fixture, b, password, report) {
     const a = __voiceQA.assistant; a.setAutomatic(false);
     return {vehicleId: vehicle.id, actualGuidance: d.holographicGuide.getState(), mission: s.vehicleTraining.guidance(vehicle), snapshot: a.snapshot(), microphoneStarts: __voiceNativeQA.microphoneStarts};
   });
-  assert.equal(report.warehouse.mission.phase, 'pickup'); assert.equal(report.warehouse.mission.completed, 0); assert.equal(report.warehouse.microphoneStarts, 0);
+  assert.equal(report.warehouse.mission.phase, 'pickup', report.warehouse.mission.status); assert.equal(report.warehouse.mission.completed, 0); assert.equal(report.warehouse.microphoneStarts, 0);
   assert(report.warehouse.snapshot.guidance.text.includes(report.warehouse.actualGuidance.instruction), 'Narration must include the live forklift instruction.');
   assert.notEqual(report.warehouse.snapshot.guidance.completed, true);
   await open();

@@ -99,7 +99,7 @@ test('198 bounded local PNGs are byte-identical to the supplied illustrations an
 });
 
 test('all native resources stay real; related-only conceptual equipment never gains an insertion action',()=>{
- assert.equal(native.length,111);assert.equal(new Set(native.map(resource=>resource.id)).size,111);
+ assert.equal(native.length,113);assert.equal(new Set(native.map(resource=>resource.id)).size,native.length);
  const byId=new Map(native.map(resource=>[resource.id,resource]));
  const pending=taxonomy.pendingResources(native),decorated=taxonomy.decorate(native),pendingById=new Map(pending.map(resource=>[resource.articleId,resource]));
  for(const expected of proof.equipment){
@@ -116,7 +116,7 @@ test('all native resources stay real; related-only conceptual equipment never ga
  const relatedResources=(bindings.links[relatedOnly.id]||[]).map(link=>({...byId.get(link.resourceId),documentationLinks:[{articleId:relatedOnly.id,relation:'family'}]}));
  const conceptual=taxonomy.pendingResources(relatedResources).find(resource=>resource.articleId===relatedOnly.id);
  assert(conceptual,'A functioning related machine alone must not make this source type insertable.');assert.equal(conceptual.action,null);assert.equal(conceptual.status,'development');
- const assets=require('../../packages/tools/editor/assets/catalog.json');assert.equal(assets.length,188);
+ const assets=require('../../packages/tools/editor/assets/catalog.json');assert.equal(assets.length,202);
  for(const asset of assets){const resource=resources.assetResource(asset);assert.equal(resource.asset,asset,'Library browsing retains the original asset; it does not synthesize a replacement model.');}
 });
 

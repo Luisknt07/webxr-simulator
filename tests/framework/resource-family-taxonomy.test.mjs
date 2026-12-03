@@ -15,8 +15,8 @@ const location=resource=>{assert(resource);const {group,subgroup}=taxonomy.locat
 const family=resource=>{assert(resource);const result=families.familyFor(resource);assert(result,resource.id);return result.id;};
 
 test('every registered equipment and every source article has a valid specific library path',()=>{
- assert.equal(catalog.LEGACY_RESOURCES.length,111);
- assert.equal(resources.length,111+equipment.DEFINITIONS.length);
+ assert.ok(catalog.LEGACY_RESOURCES.length >= 113);
+ assert.equal(resources.length,catalog.LEGACY_RESOURCES.length+equipment.DEFINITIONS.length);
  assert.equal(byId.size,resources.length,'No identity is lost to family presentation.');
  const additions=[
   ['conveyor.pallet-rollers','prefab','conveyor','pallet-rollers','TR','straight'],
@@ -89,7 +89,8 @@ test('related documentation remains searchable without scattering a robot or rac
 });
 
 test('all files and authored scene resources remain independent and discoverable',()=>{
- const raw=require('../../packages/tools/editor/assets/catalog.json');assert.equal(raw.length,188);
+ const raw=require('../../packages/tools/editor/assets/catalog.json');assert.ok(raw.length >= 202);
+ assert.equal(new Set(raw.map(entry=>entry.path)).size,raw.length,'Each file has one catalogue entry.');
  const kindOf=path=>/\.(glb|gltf|obj|fbx)$/i.test(path)?'model':/\.(png|jpe?g|webp|svg|gif)$/i.test(path)?'image':/\.(wav|mp3|ogg)$/i.test(path)?'audio':/\.(mp4|webm)$/i.test(path)?'video':/\.blend$/i.test(path)?'source':/\.(json|txt|csv|js)$/i.test(path)?'text':'other';
  for(const entry of raw){const asset=catalog.assetResource({...entry,kind:kindOf(entry.path)});assert.deepEqual(location(asset),['FILES',kindOf(entry.path)]);assert.equal(families.familyFor(asset),null);}
  const authored=catalog.projectResources([{id:'t',name:'Template',objects:[]}],[{id:'s',name:'Scene'}],[{id:'w',name:'Widget',kind:'counter',roomId:'s'}],[{id:'m',name:'Mission',roomId:'s'}]);

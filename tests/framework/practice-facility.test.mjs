@@ -12,6 +12,13 @@ const source=fs.readFileSync(path.join(ROOT,filename),'utf8').replace(/^import .
 const {buildPracticeFacility}=new Function('THREE','schema',source+'\nreturn {buildPracticeFacility};')(native.THREE,native.schema);
 const report=[];
 
+function buildFacility(f, plan, objects) {
+  f.document.begin();
+  const facility = buildPracticeFacility(f.document, 'hall', plan, objects);
+  f.document.commit();
+  return facility;
+}
+
 function assertGate(actors,gate,THREE){
   const meshes=[];actors.forEach(actor=>actor.traverse(node=>{if(node.isMesh)meshes.push(node);}));
   for(const y of [.3,1.5,2.8])for(const fraction of [-.32,0,.32]){
@@ -26,7 +33,7 @@ test('all ten facilities have real enclosed CAD envelopes, usable openings, text
   for(const entry of native.configurableRecipes.list()){
     const f=native.fixture(),plan=native.configurableRecipes.plan(entry.id,{mode:'manual'}),objects=[];
     try{
-      f.document.begin();const facility=buildPracticeFacility(f.document,'hall',plan,objects);f.document.commit();f.root.updateWorldMatrix(true,true);
+      const facility=buildFacility(f,plan,objects);f.root.updateWorldMatrix(true,true);
       assert.equal(facility.floor.scale.x,plan.interiorArea.width);assert.equal(facility.floor.scale.z,plan.interiorArea.depth);assert.deepEqual(facility.floor.position.toArray(),[0,-.12,0]);
       assert(facility.floor.name.startsWith('Interior'));
       assert(facility.openings.some(row=>row.purpose==='Salida peatonal'));assert(facility.openings.some(row=>row.side==='left'));
@@ -62,7 +69,7 @@ test('outdoor ground physically joins every original pad, preserves routes and e
   for(const entry of native.configurableRecipes.list()){
     const f=native.fixture(),next=native.fixture(),objects=[];
     try{
-      const plan=native.configurableRecipes.plan(entry.id,{mode:'manual'}),facility=buildPracticeFacility(f.document,'hall',plan,objects),out=facility.outdoor;
+      const plan=native.configurableRecipes.plan(entry.id,{mode:'manual'}),facility=buildFacility(f,plan,objects),out=facility.outdoor;
       f.root.updateWorldMatrix(true,true);f.ctx.collisionWorld.setRoom('hall');
       assert(out.objectIds.length>0);assert.equal(out.context.length,2);assert.equal(out.entrances[0].width,10);assert.equal(out.entrances[1].width,2);
       const ground=objects.filter(o=>facility.floors.includes(o)||o.userData.practiceFacility.role==='outdoor-ground');
@@ -106,7 +113,7 @@ test('outdoor ground physically joins every original pad, preserves routes and e
 test('native collision leaves interior stock locations empty and blocks real wall material after reload',async()=>{
   const f=native.fixture(),next=native.fixture(),objects=[];
   try{
-    const facility=buildPracticeFacility(f.document,'hall',native.configurableRecipes.plan('CEDI-03'),objects);
+    const facility=buildFacility(f,native.configurableRecipes.plan('CEDI-03'),objects);
     const candidate=f.document.addPrimitive('hall','box','#c9b37b');f.document.setBehaviors(candidate,[native.schema.defaultBehavior('collision')]);f.document.setTransform(candidate,{scale:[.8,.36,.8]});
     f.ctx.collisionWorld.setRoom('hall');
     for(const y of [.205,.905,1.605,3])for(const x of [-8.25,0,8.25])for(const z of [-5,0,5]){
@@ -125,7 +132,7 @@ test('native collision leaves interior stock locations empty and blocks real wal
 test('receiving keeps its six-pallet operational crossing clear after a real save and reload',async()=>{
   const f=native.fixture(),next=native.fixture(),objects=[];
   try{
-    const facility=buildPracticeFacility(f.document,'hall',native.configurableRecipes.plan('CEDI-01'),objects),gate=facility.openings.find(row=>row.side==='left'),physical=objects.filter(row=>f.document.getBehaviors(row).some(b=>b.type==='collision'&&b.enabled));
+    const facility=buildFacility(f,native.configurableRecipes.plan('CEDI-01'),objects),gate=facility.openings.find(row=>row.side==='left'),physical=objects.filter(row=>f.document.getBehaviors(row).some(b=>b.type==='collision'&&b.enabled));
     f.root.updateWorldMatrix(true,true);
     assertGate(physical,{...gate,center:6.3,width:2.7},native.THREE);
     assert(facility.bounds.maxX>22,'The preserved CEDI-02 continuation remains inside the building.');

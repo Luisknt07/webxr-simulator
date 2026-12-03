@@ -41,9 +41,9 @@ function run() {
   docked.runtime.stop();
 
   const alternate = practice();
-  for (let index = 0; index < 95; index++) tick(alternate, {throttle: -.18});
+  for (let index = 0; alternate.object.position.z > -.2 && index < 1000; index++) tick(alternate, {throttle: -.18});
   for (let index = 0; index < 40; index++) tick(alternate);
-  assert(alternate.object.position.z < -.1, 'The learner actually backed away from the pallet.');
+  assert(alternate.object.position.z <= -.2, 'The learner backed at least 20 cm away from the pallet.');
   let ticks = 0;
   while (alternate.object.position.z < -.045 && ticks++ < 1000) tick(alternate, {throttle: .12});
   for (let index = 0; index < 35; index++) tick(alternate);

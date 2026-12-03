@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import publicCredentials from './public-credentials.cjs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -77,10 +78,13 @@ export function buildProject({root = REPOSITORY, projectPath, name} = {}) {
   if (!Array.isArray(stats.assets) || stats.assets.length !== 1 || stats.assets[0].name !== 'project.js') fail('project_compile', 'The project must emit exactly its selected browser bundle.');
   const files = [];
   const add = (relative, bytes) => {
+    publicCredentials.assertPublicBytes(bytes);
     const destination = path.resolve(staged, relative); if (!within(staged, destination)) fail('project_output', 'A publication path escapes its staging directory.');
     fs.mkdirSync(path.dirname(destination), {recursive: true}); fs.writeFileSync(destination, bytes); files.push({path: relative, size: bytes.length, sha256: digest(bytes)});
   };
-  const bundle = fs.readFileSync(path.join(staged, 'project.js')); files.push({path: 'project.js', size: bundle.length, sha256: digest(bundle)});
+  const bundle = fs.readFileSync(path.join(staged, 'project.js'));
+  publicCredentials.assertPublicBytes(bundle);
+  files.push({path: 'project.js', size: bundle.length, sha256: digest(bundle)});
   add('index.html', fs.readFileSync(checkedPath(root, 'apps/project-viewer/index.html')));
   add('viewer.css', fs.readFileSync(checkedPath(root, 'apps/project-viewer/viewer.css')));
   add('modules.css', fs.readFileSync(checkedPath(root, 'apps/project-viewer/modules.css')));
@@ -88,7 +92,9 @@ export function buildProject({root = REPOSITORY, projectPath, name} = {}) {
   const manifest = {format: 'smarttwin.project-publication', version: 1, application: 'project-viewer', worldId: resolved.project.worldId,
     projectSha256: projectHash, bundleSha256: digest(bundle), selections: generated.composition.selections, functions: generated.composition.functions,
     manifestSources: generated.composition.manifests, files: files.sort((a,b) => a.path.localeCompare(b.path)), referenceScene: true, statePersistence: 'memory'};
-  fs.writeFileSync(path.join(staged, 'publication.json'), JSON.stringify(manifest, null, 2));
+  const publication = JSON.stringify(manifest, null, 2);
+  publicCredentials.assertPublicBytes(publication);
+  fs.writeFileSync(path.join(staged, 'publication.json'), publication);
   const parent = ensureDirectory(root, 'artifacts/projects'), output = path.join(parent, buildName);
   if (!within(root, staged) || !within(parent, output) || fs.existsSync(output)) fail('project_output', 'Invalid immutable project publication target.');
   // Both absolute directory targets were verified inside this repository.
