@@ -38,7 +38,12 @@ async function request(fetcher,url,{key,header='Authorization',body,signal,form=
  let response;
  try{response=await fetcher(url,{method:'POST',redirect:'error',headers:{[header]:header==='Authorization'?'Bearer '+key:key,...(!form?{'Content-Type':'application/json'}:{})},body:form?body:JSON.stringify(body),signal});}
  catch(_){fail(signal&&signal.aborted?408:502,signal&&signal.aborted?'La consulta se canceló.':'No se pudo conectar con el proveedor del asistente.',signal&&signal.aborted?'assistant_cancelled':'assistant_unavailable');}
- if(!response||!response.ok){if(response&&response.body)await response.body.cancel();fail(response&&response.status===429?429:502,'El proveedor no pudo completar la consulta.','assistant_provider_error');}
+ if(!response||!response.ok){
+  if(response?.body)await response.body.cancel();
+  if(response?.status===402)fail(503,'El proveedor del asistente indica que el saldo es insuficiente.','assistant_provider_balance');
+  if([401,403].includes(response?.status))fail(502,'El proveedor rechazó la credencial o sus permisos. Revisa la configuración del servidor.','assistant_provider_credentials');
+  fail(response?.status===429?429:502,'El proveedor no pudo completar la consulta.','assistant_provider_error');
+ }
  return limitedBytes(response,maximum,signal);
 }
 function parseJSON(bytes){try{return JSON.parse(bytes.toString('utf8'));}catch(_){fail(502,'El proveedor no devolvió datos válidos.','assistant_invalid_response');}}

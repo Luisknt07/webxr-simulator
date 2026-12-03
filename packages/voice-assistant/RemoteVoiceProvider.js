@@ -2,6 +2,7 @@ const short=(value,max=700)=>typeof value==='string'?value.replace(/\s+/g,' ').t
 const facts=value=>{const result={};if(!value||typeof value!=='object')return result;for(const [key,item]of Object.entries(value).slice(0,30)){if(typeof item==='boolean'||typeof item==='number'&&Number.isFinite(item))result[key]=item;else if(typeof item==='string')result[key]=short(item,200);}return result;};
 export function voiceRequestContext(snapshot={}){
  const result={};for(const key of ['objective','controls','content','nextStep'])result[key]=short(snapshot[key],key==='content'?1800:900);
+ if(snapshot.equipmentAlternatives)result.equipmentAlternatives=short(snapshot.equipmentAlternatives,1200);
  const g=snapshot.guidance||snapshot.currentGuidance||{};result.guidance={text:short(g.spokenText||g.text,500),completed:g.completed===true,completionVerified:g.completionVerified===true,critical:g.critical===true};
  for(const key of ['mission','vehicle','route'])result[key]=facts(snapshot[key]);for(const key of ['pickup','delivery'])if(snapshot.mission&&snapshot.mission[key])result.mission[key]=facts(snapshot.mission[key]);if(snapshot.vehicle&&snapshot.vehicle.position)result.vehicle.position=facts(snapshot.vehicle.position);return result;
 }

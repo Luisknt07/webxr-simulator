@@ -9,9 +9,11 @@ export function voicePort(ctx, options = {}) {
   const samples = samplesManifest.samples.map(row => ({id: row.id, label: row.title, text: row.text, src: row.file}));
   const identity=()=>{const client=ctx.studio&&ctx.studio.client||ctx.editor&&ctx.editor.ctx.studio&&ctx.editor.ctx.studio.client;return (client&&client.user&&client.user.id||'')+'#'+(ctx.editor&&ctx.editor.accessView&&ctx.editor.accessView.identityGeneration||0);};
   const remote=new RemoteVoiceProvider({window,backendAvailable:options.backendAvailable===true,getIdentity:identity});
+  const equipment=()=>(ctx.editor?.simulation?.warehouseTerminal||ctx.demo?.simulation?.warehouseTerminal)?.equipment;
   return {window, document: dom, samples, assetBaseURL: new URL('packages/voice-assistant/assets/', dom.baseURI).href,
-    designCommand:query=>(ctx.editor?.simulation?.warehouseTerminal||ctx.demo?.simulation?.warehouseTerminal)?.equipment?.command(query),
-    remoteState:()=>remote.state(),answerQuestion:request=>remote.answerQuestion(request),synthesize:request=>remote.synthesize(request),transcribe:request=>remote.transcribe(request),
+    designCommand:query=>equipment()?.command(query),
+    equipmentContext:()=>equipment()?.assistantContext(),
+    remoteState:()=>remote.state(),answerQuestion:request=>remote.answerQuestion({...request,snapshot:{...request.snapshot,equipmentAlternatives:equipment()?.assistantContext()}}),synthesize:request=>remote.synthesize(request),transcribe:request=>remote.transcribe(request),
     getSnapshot: () => {
       const result = createVoiceSnapshot(ctx, {editor: ctx.editor, simulation: ctx.demo && ctx.demo.simulation, driving: ctx.demo && ctx.demo.driving, document: options.getDocument && options.getDocument(), project: options.getProject && options.getProject()});
       const xr = ctx.renderer && ctx.renderer.xr, session = xr && xr.getSession && xr.getSession();

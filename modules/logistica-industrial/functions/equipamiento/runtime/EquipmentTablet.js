@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import catalog from '../schema/equipmentDesign.cjs';
 import {designSession} from './EquipmentDesignSession.js';
 import interpret from './EquipmentDesignCommands.js';
+import EquipmentModelCards from './EquipmentModelCards.js';
 import {equipmentFinding,processFinding} from './EquipmentMonitoringAgents.js';
 
 const NEAR='Equipo cercano', PLANT='Planta y procesos', DESIGN='Diseño del escenario', COMPARE='Comparar diseños';
@@ -10,6 +11,11 @@ const number=value=>Number(value||0).toLocaleString('es',{maximumFractionDigits:
 const round=value=>Math.round(value*100)/100;
 const kindOf=record=>Object.keys(catalog.specialists).find(kind=>record.components[kind] && (kind!=='palletQueue'||record.components[kind].rack));
 const button=(label,run)=>({label,run});
+const primaryActions=new Set(['Aplicar cambio','Iniciar turno','Proponer modelo']);
+function xrButtonRect(i,count) {
+  const rowHeight=Math.min(65,210/Math.ceil(count/3));
+  return {x:24+i%3*286,y:233+Math.floor(i/3)*rowHeight,width:273,height:rowHeight-9};
+}
 
 export default class EquipmentTablet {
   constructor(terminal){
@@ -18,6 +24,7 @@ export default class EquipmentTablet {
     if(this.session.identity!==this.session.scope(this.level))this.session.select(null,this.level);
     this.seen=this.session.active;this.draft=catalog.plan(this.seen);
     this.follow=true;this.mode='overview';this.index=0;
+    this.modelCards=new EquipmentModelCards(terminal);
     this.eye=new THREE.Vector3();this.point=new THREE.Vector3();
     this.key='smarttwin.equipment.design.v1.'+JSON.stringify([terminal.controller.options?.historyScope||this.ctx.editor?.currentProject?.id||'demo',this.ctx.studio?.client?.user?.id||'',terminal.manifest.practiceId||'',this.level]);
     this.saved=[];this.results=[];
@@ -72,14 +79,35 @@ export default class EquipmentTablet {
     const added=this.draft.edits.find(e=>e.add&&e.id===id);
     return added?{id,kind:added.kind,name:catalog.byId.get(added.model).title}:null;
   }
-  config(target){
-    const edit=this.draft.edits.find(e=>e.id===target.id);
+  installed(target){return target?.record?.components[target.kind]?.config;}
+  baseline(target){
     const original=this.session.originals.get(target.id);
-    const base=original?this.runtime.document.getBehaviors(original.object).find(c=>c.type===target.kind):target.record?.components[target.kind]?.config;
+    return (original?this.runtime.document.getBehaviors(original.object).find(c=>c.type===target.kind):this.installed(target))||{};
+  }
+  config(target){
+    const edit=this.draft.edits.find(e=>e.id===target.id),base=this.baseline(target);
     if(!edit)return base||{};
     return catalog.configure(edit,base);
   }
-  selectTarget(id){this.focus=id;this.follow=false;this.mode='overview';this.index=0;}
+  alternatives(target){
+    const spec=catalog.specialists[target.kind],installed=this.installed(target)||this.config(target);
+    const base=this.baseline(target);
+    return catalog.compatibleModels(target.kind,base.type?base:installed)
+      .filter(model=>model.nativeVariant!==spec.variant(installed));
+  }
+  assistantContext(){
+    const target=this.target(),spec=catalog.specialists[target?.kind],installed=this.installed(target);
+    if(!spec||!installed)return '';
+    const model=spec.models.find(m=>m.nativeVariant===spec.variant(installed));
+    return [target.name,model?.title,catalog.recommend(target.kind,this.baseline(target),installed)].filter(Boolean).join('. ');
+  }
+  selectTarget(id){if(this.focus!==id)this.notice='';this.focus=id;this.follow=false;this.mode='overview';this.index=0;}
+  loadProposal(value){
+    this.assertEditable();
+    const plan=catalog.plan(value);
+    for(const edit of plan.edits)this.session.build(edit,this.level,plan.edits);
+    this.draft=plan;this.focus=null;this.choose('overview');this.notice='Diseño cargado como propuesta.';
+  }
   observe(){
     if(this.session.active!==this.seen){this.seen=this.session.active;this.draft=catalog.plan(this.seen);this.mode='overview';}
     if(!this.follow||this.terminal.scannerEquipped||this.terminal.handTask||!this.ctx.camera)return false;
@@ -97,7 +125,7 @@ export default class EquipmentTablet {
     }
     if(prior<3.6 && (!near||best+.45>=prior))return false;
     if(near===this.focus)return false;
-    this.focus=near;this.mode='overview';this.index=0;
+    this.focus=near;this.mode='overview';this.index=0;this.notice='';
     return !!near;
   }
   origin(){
@@ -108,10 +136,23 @@ export default class EquipmentTablet {
   }
   stage(change){
     this.assertEditable();
+    const target=this.target(change.id);
+    if(change.model&&target && target.kind===change.kind){
+      const base=this.baseline(target);
+      const reason=catalog.replacementReason(change.kind,base.type?base:this.config(target),catalog.byId.get(change.model));
+      if(reason)throw new Error('Reemplazo incompatible. '+reason);
+    }
     let next=catalog.amend(this.draft,change);
     if(next.name===this.session.active.name)next={...next,name:('Variante '+(this.saved.length+1))};
     this.session.build(next.edits.find(e=>e.id===change.id),this.level,next.edits);
-    this.draft=next;this.follow=false;this.notice='Cambio preparado en '+next.name+'.';
+    let detail='Propuesta lista';
+    if(change.model)detail=catalog.byId.get(change.model).title;
+    else if(change.tool)detail=catalog.tools.find(t=>t.id===change.tool).title;
+    else if(change.values)detail=catalog.specialists[change.kind].fields
+      .filter(f=>Object.hasOwn(change.values,f.key)).map(f=>[f.label,number(change.values[f.key]),f.unit].filter(Boolean).join(' ')).join(' · ');
+    else if(change.at)detail='Posición X '+number(change.at[0])+' m · Z '+number(change.at[1])+' m';
+    else if(change.links)detail=Object.entries(change.links).map(([k,id])=>(k==='sourceId'?'Entrada':'Salida')+' · '+this.target(id)?.name).join(' · ');
+    this.draft=next;this.follow=false;this.notice=detail+'. Pulsa «Aplicar cambio» para verlo en la escena.';
   }
   add(model,center=this.origin()){
     this.assertEditable();
@@ -141,15 +182,23 @@ export default class EquipmentTablet {
     for(const edit of this.draft.edits)this.session.build(edit,this.level,this.draft.edits);
     const prior=this.session.active;
     if(!this.session.select(this.draft,this.level))throw new Error('Ese diseño ya está activo.');
-    this.applying=true;this.session.reopen=true;
+    this.applying=true;
     const restart=()=>this.ctx.studio?.restartSimulationTurn?this.ctx.studio.restartSimulationTurn():this.ctx.demo?.restart?this.ctx.demo.restart():rt.start(this.level,{initialStock:'strict'});
     try{
       await restart();
       if(!rt.running)throw new Error('El escenario no pudo iniciar el turno.');
+      for(const edit of this.draft.edits){
+        const live=rt.records.get(edit.id)?.components[edit.kind]?.config;
+        if(!live || (edit.model&&catalog.specialists[edit.kind].variant(live)!==catalog.byId.get(edit.model).nativeVariant) ||
+            (edit.tool&&live.catalogueToolId!==edit.tool) || Object.entries(edit.values||{}).some(([k,v])=>live[k]!==v))
+          throw new Error('El escenario no confirmó el cambio de equipo.');
+      }
     }catch(error){
-      this.session.select(prior,this.level);await restart();throw error;
+      this.session.select(prior,this.level);await restart();
+      this.session.reopen={id:this.focus,notice:error.message};throw error;
     }finally{this.applying=false;}
-    this.seen=this.session.active;this.notice='Diseño activo en el turno.';
+    this.seen=this.session.active;this.notice='Cambio aplicado en la escena · '+this.seen.name+'.';
+    this.session.reopen={id:this.focus,notice:this.notice};
     if(this.ctx.studio?.room?.role==='host')await this.ctx.studio.publishRoom();
   }
   counters(ids){
@@ -187,8 +236,9 @@ export default class EquipmentTablet {
   }
   tick(){
     if(this.roomId)this.syncLibrary();
-    if(this.session.reopen && this.terminal.controller.current()){
-      this.session.reopen=false;this.open(DESIGN);
+    if(this.session.reopen && this.terminal.controller.current() && this.runtime.running){
+      const {id,notice}=this.session.reopen;
+      this.session.reopen=false;this.selectTarget(id);this.notice=notice;this.open(DESIGN);
     }
     const m=this.measure;if(!m)return;
     const dt=this.runtime.time-m.time;
@@ -218,14 +268,39 @@ export default class EquipmentTablet {
   editPage(){
     const target=this.target(),spec=catalog.specialists[target?.kind],cfg=spec?this.config(target):null;
     const actions=[],lines=[this.draft.name+(target?' · '+target.name:'')];
+    const cards=[],live=spec&&this.installed(target);
+    const installedModel=live&&spec.models.find(m=>m.nativeVariant===spec.variant(live));
+    const pending=JSON.stringify(this.draft.edits)!==JSON.stringify(this.session.active.edits);
+    const installedCard=()=>{if(live)cards.push(this.modelCards.card('Instalado',installedModel,target.record));};
+    const proposal=model=>cards.push(this.modelCards.card('Propuesta',model,null,cfg));
     const back=button('Volver',()=>this.choose('overview'));
     const stage=data=>this.stage({id:target.id,kind:target.kind,...data});
     const picker=(items,fn)=>{const p=this.cycle(items,fn);lines.push(p.label);actions.push(...p.actions,back);};
     const navigate=(label,key)=>button(label,()=>this.choose(key));
     if(this.mode==='units')picker(this.units().map(r=>({id:r.id,name:r.object.name})).concat(this.draft.edits.filter(e=>e.add&&!this.runtime.records.has(e.id)).map(e=>({id:e.id,name:catalog.byId.get(e.model).title}))),e=>this.selectTarget(e.id));
-    else if(this.mode==='models'&&spec)picker(spec.models,m=>stage({model:m.id}));
-    else if(this.mode==='tools'&&target?.kind==='robot')picker(catalog.tools,m=>stage({tool:m.id}));
-    else if(this.mode==='add')picker(catalog.allModels,m=>this.add(m));
+    else if(this.mode==='models'&&spec){
+      installedCard();
+      const options=this.alternatives(target);
+      if(options.length){
+        const i=((this.index%options.length)+options.length)%options.length,model=options[i];
+        const base=this.baseline(target);
+        const preview=catalog.configure({kind:target.kind,model:model.id,add:!base.type},base);
+        cards.push(this.modelCards.card('Compatible · '+(i+1)+' de '+options.length,model,null,preview));
+        lines.push('Puesto compatible · '+model.title);
+        if(options.length>1)actions.push(button('‹ Modelo',()=>this.index--),button('Modelo ›',()=>this.index++));
+        if(this.editable)actions.push(button('Proponer modelo',()=>{stage({model:model.id});this.choose('overview');}));
+      }else lines.push('Sin reemplazo compatible para la tarea y los requisitos actuales.');
+      actions.push(back);
+    }else if(this.mode==='tools'&&target?.kind==='robot'){
+      const options=catalog.compatibleTools(cfg);
+      if(options.length){
+        const m=options[((this.index%options.length)+options.length)%options.length];
+        cards.push(this.modelCards.card('Herramienta',m));picker(options,m=>{stage({tool:m.id});this.choose('overview');});
+      }else{lines.push('Este puesto utiliza una herramienta dedicada a su operación.');actions.push(back);}
+    }else if(this.mode==='add'){
+      const models=catalog.allModels,m=models[((this.index%models.length)+models.length)%models.length];
+      cards.push(this.modelCards.card('Equipo nuevo',m));picker(models,m=>this.add(m));
+    }
     else if(this.mode==='fields'&&spec){
       const f=spec.fields[(this.index%spec.fields.length+spec.fields.length)%spec.fields.length],v=Number(cfg[f.key]??f.min);
       const adjust=direction=>stage({values:{[f.key]:round(Math.min(f.max,Math.max(f.min,v+direction*f.step)))}});
@@ -244,24 +319,36 @@ export default class EquipmentTablet {
       lines.push('Vincula los puntos de recogida y entrega.');
       actions.push(navigate('Entrada','sourceId'),navigate('Salida','outputId'),back);
     }else if(this.mode==='scenarios'){
-      if(this.editable)picker([catalog.empty(),...this.saved].map(plan=>({title:plan.name,plan})),({plan})=>{this.draft=catalog.plan(plan);this.focus=null;this.choose('overview');this.notice='Diseño cargado como propuesta.';});
+      if(this.editable)picker([catalog.empty(),...this.saved].map(plan=>({title:plan.name,plan})),({plan})=>this.loadProposal(plan));
       else{lines.push(...this.saved.map(plan=>plan.name+' · '+plan.edits.length+' equipos configurados'));if(!this.saved.length)lines.push('Aún no hay diseños guardados.');actions.push(back);}
     }else if(this.mode==='apply'){
+      installedCard();
+      const change=target&&this.draft.edits.find(e=>e.id===target.id);
+      if(change?.model&&installedModel?.id!==change.model)proposal(catalog.byId.get(change.model));
       lines.push('Iniciar otro turno restablece las cargas y contadores.');
       actions.push(button('Iniciar turno',()=>this.apply()),back);
     }else if(this.mode==='library'){
       actions.push(navigate('Añadir equipo','add'),navigate('Mis diseños','scenarios'),button('Guardar diseño',()=>this.save()),navigate('Aplicar diseño','apply'),back);
     }else{
-      lines.push(this.editable?'Elige el equipo o abre la biblioteca.':'Consulta de equipos y del diseño activo.');
+      installedCard();
+      const change=target&&this.draft.edits.find(e=>e.id===target.id);
+      if(change?.model&&installedModel?.id!==change.model)proposal(catalog.byId.get(change.model));
+      else if(change?.tool&&change.tool!==live?.catalogueToolId)proposal(catalog.tools.find(m=>m.id===change.tool));
+      lines.push(spec?'Puesto · '+target.name:'Elige un equipo de la instalación.');
       actions.push(navigate('Elegir equipo','units'));
+      if(spec)actions.push(navigate('Modelos compatibles','models'));
       if(this.editable){
-        if(spec)actions.push(navigate('Modelo','models'),navigate('Propiedades','fields'),navigate('Posición','position'));
-        if(target?.kind==='robot')actions.push(navigate('Herramienta','tools'),navigate('Conexiones','connections'));
+        if(spec)actions.push(navigate('Propiedades','fields'),navigate('Posición','position'));
+        if(target?.kind==='robot'){
+          if(catalog.compatibleTools(cfg).length)actions.push(navigate('Herramienta','tools'));
+          actions.push(navigate('Conexiones','connections'));
+        }
         actions.push(navigate('Biblioteca','library'));
       }else if(this.roomId)actions.push(navigate('Diseños de la sala','scenarios'));
       actions.push(button('Comparar',()=>this.open(COMPARE)));
     }
-    return {name:DESIGN,lines:[...lines,this.notice||this.draft.edits.length+' equipos con cambios preparados.'],actions};
+    if(pending && this.editable && this.mode!=='apply')actions.unshift(navigate('Aplicar cambio','apply'));
+    return {name:DESIGN,lines:[...lines,this.notice||'Diseño activo · '+this.session.active.name],actions,cards};
   }
   pages(){
     const target=this.target(),row=this.runtime.productionAnalytics.entries.get(target?.id)?.row;
@@ -274,10 +361,16 @@ export default class EquipmentTablet {
       const spec=catalog.specialists[target.kind],c=component?.config;
       if(c){
         const model=spec.models.find(m=>m.nativeVariant===spec.variant(c));
-        if(model)near.lines.push(model.title+(target.kind==='robot'?' · '+(catalog.tools.find(t=>t.toolType===c.tool)?.title||c.tool):''));
+        if(model){
+          near.cards=[this.modelCards.card('Instalado',model,target.record)];
+          near.lines.push(model.title+(target.kind==='robot'?' · '+(catalog.tools.find(t=>t.toolType===c.tool)?.title||c.tool):''));
+        }
         near.lines.push(spec.fields.map(f=>f.label+' '+number(component[f.key]??c[f.key])+' '+f.unit).join(' · '));
       }else near.lines.push('Equipo propuesto.');
     }
+    if(target?.kind)near.actions.push(button('Modelos compatibles',()=>{
+      this.selectTarget(target.id);this.choose('models');this.open(DESIGN);
+    }));
     if(component&&this.editable){
       const record=target.record,speed=record.writable.find(f=>f.key==='speed');
       if(record.writable.some(f=>f.key==='running'))near.actions.push(button(component.running?'Detener equipo':'Arrancar equipo',()=>this.setOperating(record.id,'running',!component.running)));
@@ -303,22 +396,44 @@ export default class EquipmentTablet {
     if(!this.ctx.studio?.room||this.ctx.studio.room.role==='host')compareActions.unshift(button('Medir diseño activo',()=>{if(!this.measure)this.beginMeasurement();}));
     const pages=[near,plant,this.editPage(),{name:COMPARE,lines,actions:compareActions}];
     if(this.results.length)pages.push({name:'Historial de diseños',lines:[...this.results].reverse().map(describe)});
-    this.views=new Map(pages.map(p=>[p.name,p.actions||[]]));return pages.map(({name,lines})=>({name,lines}));
+    this.views=new Map(pages.map(p=>[p.name,p.actions||[]]));
+    this.cards=new Map(pages.map(p=>[p.name,p.cards||[]]));
+    return pages.map(({name,lines})=>({name,lines}));
   }
   controls(page){return this.views?.get(page?.name)||[];}
+  visuals(page){return this.cards?.get(page?.name)||[];}
+  statusFor(page){
+    if(page?.name!==DESIGN)return '';
+    if(this.mode==='apply')return 'Iniciar otro turno restablece las cargas y los contadores.';
+    if(this.mode==='models')return page.lines[1];
+    return this.notice||'Diseño activo · '+this.session.active.name;
+  }
   renderDOM(page){
     const actions=this.controls(page);if(!actions.length)return;
-    const li=this.terminal.dom.createElement('li');li.className='wms-equipment-actions';
-    for(const a of actions){const b=this.terminal.dom.createElement('button');b.type='button';b.textContent=a.label;b.dataset.equipmentAction=a.label;b.onclick=()=>this.operation(a.run);li.appendChild(b);}
-    this.terminal.list.appendChild(li);
+    const {dom,list}=this.terminal;
+    const menu=dom.createElement('li'),primary=dom.createElement('li');
+    menu.className='wms-equipment-actions';primary.className='wms-equipment-actions wms-equipment-primary';
+    for(const a of actions){
+      const b=dom.createElement('button');b.type='button';b.textContent=a.label;b.dataset.equipmentAction=a.label;
+      b.onclick=()=>this.operation(a.run);
+      (primaryActions.has(a.label)?primary:menu).appendChild(b);
+    }
+    if(menu.childElementCount)list.insertBefore(menu,list.firstChild);
+    const cards=this.visuals(page);
+    if(cards.length)this.modelCards.render(cards);
+    if(primary.childElementCount)list.insertBefore(primary,list.firstChild);
   }
   draw(ctx,page){
     ctx.fillStyle='#31515a';ctx.fillRect(714,10,160,50);ctx.fillStyle='#fff';ctx.font='bold 23px sans-serif';ctx.fillText('Equipos',731,43,129);
-    this.controls(page).forEach((a,i)=>{const x=24+i%3*286,y=233+Math.floor(i/3)*65;ctx.fillStyle='#255251';ctx.fillRect(x,y,273,55);ctx.fillStyle='#fff';ctx.fillText(a.label,x+10,y+35,252);});
+    const cards=this.visuals(page);
+    if(cards.length)this.modelCards.draw(ctx,cards);
+    const actions=this.controls(page);
+    actions.forEach((a,i)=>{const r=xrButtonRect(i,actions.length);ctx.fillStyle=primaryActions.has(a.label)?'#297862':'#255251';ctx.fillRect(r.x,r.y,r.width,r.height);ctx.fillStyle='#fff';ctx.font='bold 23px sans-serif';ctx.fillText(a.label,r.x+10,r.y+r.height/2+8,252);});
   }
   press(page,x,y){
     if(x>=714&&x<=874&&y>=10&&y<=60){this.open(NEAR);return true;}
-    const a=this.controls(page).find((_,i)=>{const l=24+i%3*286,t=233+Math.floor(i/3)*65;return x>=l&&x<=l+273&&y>=t&&y<=t+55;});
+    const actions=this.controls(page);
+    const a=actions.find((_,i)=>{const r=xrButtonRect(i,actions.length);return x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height;});
     if(!a)return false;this.operation(a.run);return true;
   }
   command(query){return interpret(this,query,{NEAR,PLANT,DESIGN,COMPARE});}

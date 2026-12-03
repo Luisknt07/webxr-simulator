@@ -620,18 +620,29 @@ async function applyEquipmentDesign(b) {
     const ctx=window.smartTwinViewer?.context||window.context;
     const t=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
     const robot=t.equipment.units().find(r=>r.components.robot);
-    const query='Cambia el robot por un SCARA';
+    const query='¿Qué modelos compatibles hay para el robot?';
     const answer=(await (ctx.assistantAgent?.ask(query,{speak:false})||ctx.voiceAssistant.ask(query))).text;
     return {id:robot.id,answer,prior:robot.components.robot.config.variant};
   });
-  assert.match(result.answer,/preparada/i);
-  assert.notEqual(result.prior,'scara');
-  for(const action of ['Biblioteca','Guardar diseño','Aplicar diseño','Iniciar turno'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
+  assert.match(result.answer,/paletizador/i);
+  assert.doesNotMatch(result.answer,/scara/i);
+  assert.notEqual(result.prior,'palletizer');
+  const images=await b.call(()=>Array.from(document.querySelectorAll('.st-warehouse-tablet:not([hidden]) [data-equipment-model]'),card=>{
+    const canvas=card.querySelector('canvas');
+    if(!canvas)return null;
+    const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    const colors=new Set();
+    for(let i=0;i<pixels.length;i+=16)colors.add(pixels[i]*65536+pixels[i+1]*256+pixels[i+2]);
+    return {id:card.dataset.equipmentModel,colors:colors.size};
+  }));
+  assert.deepEqual(images.map(row=>row?.id),['equipment.robot.articulated','equipment.robot.four-axis-palletizer']);
+  assert.ok(images.every(row=>row.colors>20),'Las vistas previas deben mostrar los modelos renderizados.');
+  for(const action of ['Proponer modelo','Biblioteca','Guardar diseño','Volver','Aplicar cambio','Iniciar turno'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
   await b.until(()=>b.call(id=>{
     const ctx=window.smartTwinViewer?.context||window.context;
     const t=ctx.demo?.warehouse||ctx.editor?.demoWarehouse;
-    return t?.controller.current()&&t.runtime.records.get(id)?.components.robot.config.variant==='scara';
-  },result.id),'El turno no montó el robot SCARA.',45000);
+    return t?.controller.current()&&t.opened&&t.equipment.focus===id&&t.runtime.records.get(id)?.components.robot.config.variant==='palletizer';
+  },result.id),'El turno no mostró el paletizador instalado en la tableta.',45000);
   return result;
 }
 async function sharedScope(b, fixture, password,report,missionsOnly=false,equipmentOnly=false) {
@@ -681,9 +692,9 @@ async function sharedScope(b, fixture, password,report,missionsOnly=false,equipm
     await openTablet(guest);
     if(equipmentOnly){
       const changed=await applyEquipmentDesign(b);
-      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.runtime.records.get(id)?.components.robot.config.variant==='scara',changed.id),'El participante no recibió el SCARA del anfitrión.',45000);
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.runtime.records.get(id)?.components.robot.config.variant==='palletizer',changed.id),'El participante no recibió el paletizador del anfitrión.',45000);
       assert.equal(await guest.evaluate(terminalRef+'.equipment.editable'),false);
-      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.equipment.saved.some(plan=>plan.edits.some(e=>e.id===id && e.model==='equipment.robot.scara')),changed.id),'El participante no recibió el diseño guardado por el anfitrión.',45000);
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.equipment.saved.some(plan=>plan.edits.some(e=>e.id===id && e.model==='equipment.robot.four-axis-palletizer')),changed.id),'El participante no recibió el diseño guardado por el anfitrión.',45000);
       return {changed,sharedDesign:true,sharedLibrary:true};
     }
     if(attempt){

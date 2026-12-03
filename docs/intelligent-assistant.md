@@ -66,7 +66,7 @@ Criterios de aceptación para esa integración: ninguna solicitud de pago al ent
 
 ## Activación privada
 
-Configura las siguientes variables **en el entorno del proceso servidor**, fuera del repositorio y de los proyectos, y reinicia la API:
+La API lee estas variables al arrancar. En una instalación local puedes guardarlas en `local-assistant.env` dentro del directorio privado de datos del servidor (por defecto, `data/`). Las variables del proceso tienen prioridad. Después de un cambio, reinicia la API. DeepSeek puede contestar mientras se configura la voz.
 
 ```text
 SMARTTWIN_VOICE_AI_ENABLED=true

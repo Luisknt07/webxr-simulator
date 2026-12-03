@@ -82,6 +82,11 @@ function photograph(renderer,canvas,product,box,boxes,printedLabel) {
   }
 }
 
+export function equipmentPhoto(terminal,object){
+  const canvas=terminal.dom.createElement('canvas');canvas.width=WIDTH;canvas.height=HEIGHT;
+  return photograph(terminal.ctx.renderer,canvas,{object}) ? canvas : null;
+}
+
 export function scannedPhoto(terminal,product,box,row){
   const dom=terminal.dom,canvas=dom.createElement('canvas');canvas.width=WIDTH;canvas.height=HEIGHT;
   const photo={canvas,source:'pending',caption:'Cargando imagen'};

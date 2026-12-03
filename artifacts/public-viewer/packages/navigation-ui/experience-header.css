@@ -144,8 +144,17 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-warehouse-tablet .st-wms-toolbar,.st-warehouse-tablet .st-wms-navigation{display:flex;align-items:center;gap:8px;padding:7px 12px;min-width:0}
 .st-warehouse-tablet .st-wms-head{justify-content:space-between;background:#183b42;border-bottom:1px solid #375660}
 .st-wms-head strong{font-size:1.13em;font-weight:700;letter-spacing:.01em}
-.st-warehouse-tablet .wms-equipment-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:5px;padding:6px 0}
-.st-warehouse-tablet .wms-equipment-actions button{min-height:32px;white-space:normal}
+.st-warehouse-tablet .wms-equipment-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(119px,100%),1fr));gap:5px;padding:6px 0}
+.st-warehouse-tablet .wms-equipment-primary{position:sticky;top:0;z-index:1;background:#192e36}
+.st-warehouse-tablet .wms-equipment-actions button{min-height:32px;white-space:normal;overflow-wrap:normal;line-height:1.15}
+.st-warehouse-tablet .wms-equipment-actions :is([data-equipment-action="Aplicar cambio"],[data-equipment-action="Iniciar turno"],[data-equipment-action="Proponer modelo"]){background:#86dec1;color:#12332c;border-color:#a5efd7}
+.st-warehouse-tablet .wms-equipment-models{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:8px}
+.wms-equipment-models figure{display:grid;grid-template-columns:minmax(58px,32%) 1fr;align-items:center;gap:8px;background:#203a43;border:1px solid #42606a;border-radius:6px;margin:0;padding:7px}
+.wms-equipment-models canvas{width:100%;height:auto;border-radius:4px}
+.wms-equipment-models figcaption{display:grid;gap:3px;font-size:.82em;line-height:1.2;color:#c4d9dc}
+.wms-equipment-models strong{font-size:1.14em;color:#fff}
+.wms-equipment-models small{font-weight:700;color:#9ae6cb}
+.wms-preview-unavailable{font-size:.75em;color:#ccdadd}
 .st-warehouse-tablet .st-wms-navigation{justify-content:space-between;background:#17303a}
 .st-wms-navigation label{display:flex;align-items:center;gap:7px;min-width:0;margin:0;color:#cee1df;font:inherit}
 .st-wms-pagination{flex:none;font-size:.83em;color:#c7d9d9;font-variant-numeric:tabular-nums}

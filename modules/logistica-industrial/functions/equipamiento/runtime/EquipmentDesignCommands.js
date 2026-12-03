@@ -21,7 +21,10 @@ function resolve(tablet,kind,words){
 }
 export default function interpret(tablet,raw,pages){
   const words=normalize(String(raw||'')).replace(/[¿?¡!]/g,'').replace(/^jarvis[, ]*/,'').replace(/^por favor[, ]+/,'').trim();
-  const hint=kindHint(words),model=matches(catalog.allModels,words),tool=matches(catalog.tools,words);
+  // Resolve the installed equipment independently of the requested destination.
+  const pair=/\b(?:cambia\w*|sustitu\w*|reemplaz\w*)\s+(.+?)\s+(?:por|a)\s+(.+)/.exec(words);
+  const subject=pair?.[1]||words,destination=pair?.[2]||words;
+  const hint=kindHint(subject),model=matches(catalog.allModels,destination),tool=matches(catalog.tools,destination);
   const modelKind=model&&Object.keys(catalog.specialists).find(k=>catalog.specialists[k].models.includes(model));
   const design=/\b(layout|diseno|escenarios?|distribucion)\b/.test(words);
   const start=/^(?:por favor[, ]+)?(disena|crea|construye|prop[oó]n|genera|agrega|anade|incluye|coloca|cambia|sustituye|reemplaza|configura|pon|edita|modifica|ajusta|mueve|guarda|aplica)\b/;
@@ -44,12 +47,17 @@ export default function interpret(tablet,raw,pages){
     tablet.process=words.includes('proceso');tablet.open(pages.PLANT);
     return tablet.pages().find(p=>p.name===pages.PLANT).lines.join('. ');
   }
-  if(help&&(hint||design)&&/recom|conviene|opcion|mejor|sugier/.test(words)){
-    if(!hint)return 'Para almacenar pallets en altura prueba un rack selectivo y un equipo de elevación. Para alimentación repetitiva prueba un robot vinculado a una entrada y una salida. Mide ambos diseños con el mismo lote.';
+  const alternatives=/compatib|alternativ|equivalent|recom|conviene|opcion|mejor|sugier|reemplazo/.test(words);
+  if(((help||report||/^(hay|existe|puedo|podria|es posible|seria posible|se puede)\b/.test(words)) && (alternatives||pair)) &&
+      (hint||modelKind||/equipo|modelo/.test(words))){
     try{
-      const target=resolve(tablet,hint,words);
+      const target=resolve(tablet,hint||tablet.target()?.kind||modelKind,subject);
+      const base=tablet.baseline(target),installed=tablet.installed(target)||tablet.config(target);
+      const config=base.type?base:installed;
       const finding=equipmentFinding(target.record,tablet.runtime.productionAnalytics.entries.get(target.id)?.row);
-      return [finding?.text,catalog.recommend(hint,target.record?.components[hint]?.config)].filter(Boolean).join(' ');
+      const reason=model&&catalog.replacementReason(target.kind,config,model);
+      tablet.selectTarget(target.id);tablet.choose('models');tablet.open(pages.DESIGN);
+      return [reason&&('Reemplazo incompatible. '+reason),finding?.text,catalog.recommend(target.kind,config,installed)].filter(Boolean).join(' ');
     }catch(error){return error.message;}
   }
   if(!start.test(words)||!(model||tool||hint||design||/equipo cercano/.test(words)))return null;
@@ -88,17 +96,24 @@ export default function interpret(tablet,raw,pages){
     if(/^(agrega|anade|incluye|coloca|crea)\b/.test(words)&&model){
       tablet.add(model);tablet.open(pages.DESIGN);return model.title+' añadido a la propuesta.';
     }
-    const target=resolve(tablet,tool?'robot':modelKind||hint,words),kind=target.kind;
+    const target=resolve(tablet,hint||tablet.target()?.kind||modelKind||(tool?'robot':null),subject),kind=target.kind;
     const edit={id:target.id,kind};
     const spec=catalog.specialists[kind],fields=spec.fields;
     const position=/\bx\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)\s*[,; ]+\s*z\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)/.exec(words);
     if(position)edit.at=position.slice(1).map(v=>Number(v.replace(',','.')));
     else if(tool)edit.tool=tool.id;
-    else if(model)edit.model=model.id;
+    else if(model){
+      if(!spec.models.includes(model))return 'Reemplazo incompatible. El modelo pertenece a otra tipología de equipo.';
+      edit.model=model.id;
+    }
     else{
       const f=fields.find(f=>words.includes(normalize(f.label))||words.includes(normalize(f.key))||f.key==='rackMaxLoadKg'&&words.includes('carga')||f.key==='speed'&&words.includes('velocidad'));
       const v=/(-?\d+(?:[.,]\d+)?)\s*(?:m\/s|m|kg|s|niveles|modulos)?[ .]*$/.exec(words);
-      if(!f||!v)return 'Para '+target.name+' puedes elegir '+spec.models.map(m=>m.title).join(', ')+' o ajustar '+fields.map(f=>f.label.toLowerCase()).join(', ')+'.';
+      if(!f||!v){
+        const names=tablet.alternatives(target).map(m=>m.title);
+        return (names.length?'Alternativas compatibles para '+target.name+' · '+names.join(', ')+'. ':'La biblioteca no tiene otro modelo compatible para este puesto. ')+
+          'Propiedades editables · '+fields.map(f=>f.label.toLowerCase()).join(', ')+'.';
+      }
       edit.values={[f.key]:Number(v[1].replace(',','.'))};
     }
     tablet.stage(edit);tablet.selectTarget(target.id);tablet.open(pages.DESIGN);

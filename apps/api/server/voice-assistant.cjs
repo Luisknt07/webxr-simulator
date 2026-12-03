@@ -9,6 +9,7 @@ const INSTRUCTIONS='Eres la guía de voz de SmartTwin, un simulador educativo. R
 
 function contextData(raw){
  const source=object(raw),result={};
+ if(source.equipmentAlternatives)result.equipmentAlternatives=text(source.equipmentAlternatives,1200);
  for(const key of ['objective','controls','content','nextStep'])if(typeof source[key]==='string')result[key]=text(source[key],key==='content'?1800:900);
  const guidance=object(source.guidance||source.currentGuidance);result.guidance={text:text(guidance.spokenText||guidance.text,500),completed:guidance.completed===true,completionVerified:guidance.completionVerified===true,critical:guidance.critical===true};
  // Only short plain facts leave this boundary. No document, asset URL, account,
@@ -18,5 +19,5 @@ function contextData(raw){
 }
 const {configuration}=require('./assistant-providers.cjs');
 const {createAssistantService}=require('./assistant-service.cjs');
-const createVoiceService=options=>createAssistantService({...options,contextData,voiceInstructions:INSTRUCTIONS});
+const createVoiceService=options=>createAssistantService({...options,contextData,voiceInstructions:INSTRUCTIONS+' Para sustituir un equipo consulta únicamente las alternativas validadas por la tableta en equipmentAlternatives. Si falta ese dato, pide seleccionar el puesto en Equipos.'});
 module.exports={createVoiceService,contextData,configuration};

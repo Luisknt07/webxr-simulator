@@ -8,7 +8,12 @@ import {createAssistantActions} from './AssistantActionBridge.js';
 export function assistantPort(ctx){return {create({voice}){
  const actions=createAssistantActions(ctx),identity=()=>{const client=ctx.studio&&ctx.studio.client||ctx.editor&&ctx.editor.ctx.studio&&ctx.editor.ctx.studio.client;return (client&&client.user&&client.user.id||'')+'#'+(ctx.editor&&ctx.editor.accessView&&ctx.editor.accessView.identityGeneration||0);};
  const remote=new RemoteVoiceProvider({window,backendAvailable:true,getIdentity:identity});let panel,disposed=false,elapsed=0;
- const agent=new AgentController({registry:actions.registry,isVisible:()=>!!(panel&&panel.opened&&panel.tab==='visuals'),getScope:()=>({identity:actions.bridge.identity(),roomId:ctx.editor&&ctx.editor.roomId||''}),getSnapshot:()=>{const current=actions.snapshot();return current.available?{...voice.snapshot(),...current}:current;},transport:{state:()=>remote.state(),plan:async({signal,...body})=>(await remote.request('agent',body,signal)).data,research:async({signal,...body})=>(await remote.request('research',body,signal)).data},onBegin(){voice.setEnabled(true);voice.stop(false);},onNarrate(text,source){voice.adoptSnapshot(voice.snapshot());voice.value.lastIntent='agent';voice.value.source=source;voice.lastResponse={intent:'answer',text};voice.speak(text.slice(0,700));},onStop(){voice.stop(false);}});
+ async function plan({signal,snapshot,...body}) {
+   const equipmentAlternatives=voice.options.equipmentContext?.();
+   const context=equipmentAlternatives?{...snapshot,equipmentAlternatives}:snapshot;
+   return (await remote.request('agent',{...body,snapshot:context},signal)).data;
+ }
+ const agent=new AgentController({registry:actions.registry,isVisible:()=>!!(panel&&panel.opened&&panel.tab==='visuals'),getScope:()=>({identity:actions.bridge.identity(),roomId:ctx.editor&&ctx.editor.roomId||''}),getSnapshot:()=>{const current=actions.snapshot();return current.available?{...voice.snapshot(),...current}:current;},transport:{state:()=>remote.state(),plan,research:async({signal,...body})=>(await remote.request('research',body,signal)).data},onBegin(){voice.setEnabled(true);voice.stop(false);},onNarrate(text,source){voice.adoptSnapshot(voice.snapshot());voice.value.lastIntent='agent';voice.value.source=source;voice.lastResponse={intent:'answer',text};voice.speak(text.slice(0,700));},onStop(){voice.stop(false);}});
  remote.onChange=()=>agent.emit();remote.state();panel=new AssistantWorkspacePanel({document:window.document,context:ctx,agent});panel.mount();ctx.assistantAgent=agent;ctx.assistantWorkspace=panel;
  agent.designCommand=voice.options.designCommand;
  const previous={requestAgent:voice.options.requestAgent,agentBusy:voice.options.agentBusy,stopAgent:voice.options.stopAgent};

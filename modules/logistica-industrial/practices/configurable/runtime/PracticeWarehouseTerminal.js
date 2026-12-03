@@ -734,11 +734,13 @@ export default class PracticeWarehouseTerminal {
       card={...selected,name:'Carga mixta',sku:selected.physicalItems.map(([sku,quantity])=>sku+' × '+quantity).join(' · ')};
     }
     const canSeal=selectedFullBox(this,packing)&&this.canOperate();
-    const canTake=photo&&this.canTakeSelection()&&!canSeal,notice=this.handNotice||this.message;
+    const canTake=photo&&this.canTakeSelection()&&!canSeal,notice=this.equipment?.statusFor(page)||this.handNotice||this.message;
     const photoKey=photo&&[card.code,card.sku,photo.source,canTake];
     const actionLabels=this.equipment?.controls(page).map(action=>action.label);
     const equipmentTarget=actionLabels?.length?this.equipment.focus:null;
-    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey,this.scannerEquipped,canSeal,equipmentTarget,actionLabels]);if(signature===this.lastSignature)return;this.lastSignature=signature;
+    const modelKey=this.equipment?.visuals(page).map(card=>[card.key,card.label]);
+    const nearbyCard=page.name==='Equipo cercano'&&modelKey?.length;
+    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey,this.scannerEquipped,canSeal,equipmentTarget,actionLabels,modelKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
     if(this.panel&&!this.ctx.vrMode){
       this.scannerButton.textContent=this.scannerEquipped?'Guardar lector':'Activar lector';
       this.scannerButton.setAttribute('aria-pressed',String(this.scannerEquipped));
@@ -751,15 +753,16 @@ export default class PracticeWarehouseTerminal {
         this.sectionKey=sectionKey;
       }
       this.section.value=String(this.page-page.part+1);
-      const contentKey=JSON.stringify([this.page,page.lines,photoKey,canSeal,equipmentTarget,actionLabels]);
+      const contentKey=JSON.stringify([this.page,page.lines,photoKey,canSeal,equipmentTarget,actionLabels,modelKey]);
       if(contentKey!==this.contentKey){
-        const scrollTop=this.contentPage===this.page?this.list.scrollTop:0;
+        const equipmentView=actionLabels?.length?this.equipment.mode:null;
+        const scrollTop=this.contentPage===this.page&&this.contentEquipmentView===equipmentView?this.list.scrollTop:0;
         this.list.textContent='';this.list.setAttribute('aria-label',title);
         if(photo)this.showProductCard(card,photo,canTake);
-        const lines=photo?page.lines.slice(2):page.lines;
+        const lines=modelKey?.length&&!nearbyCard?[]:photo?page.lines.slice(2):page.lines;
         for(const line of lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
         this.equipment?.renderDOM(page);
-        this.list.scrollTop=scrollTop;this.contentPage=this.page;this.contentKey=contentKey;
+        this.list.scrollTop=scrollTop;this.contentPage=this.page;this.contentEquipmentView=equipmentView;this.contentKey=contentKey;
       }
       this.status.textContent=notice;
       if(packing?.available)showPackingAction(this,page,packing);
@@ -779,9 +782,10 @@ export default class PracticeWarehouseTerminal {
       }
       ctx.fillStyle='#edf6f5';
       ctx.font='23px sans-serif';page.lines.slice(2).forEach((line,i)=>ctx.fillText(line,24,289+i*36,850));
-    }else if(actionLabels?.length){
-      ctx.fillStyle='#edf6f5';ctx.font='23px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,24,89+i*28,850));
-    }else{
+    }else if(nearbyCard||(!modelKey?.length&&actionLabels?.length)){
+      const x=nearbyCard?461:24;
+      ctx.fillStyle='#edf6f5';ctx.font='23px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,x,89+i*28,874-x));
+    }else if(!modelKey?.length){
       ctx.fillStyle='#edf6f5';ctx.font='27px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,24,111+i*47,850));
     }
     this.equipment?.draw(ctx,page);

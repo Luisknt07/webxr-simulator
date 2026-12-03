@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import localConfig from '../../apps/api/server/local-assistant-config.cjs';
 import providerModule from '../../apps/api/server/assistant-providers.cjs';
 const {configuration,createProviders}=providerModule;
+test('local server configuration enables chat independently of voice and respects environment overrides',t=>{
+ const directory=mkdtempSync(join(tmpdir(),'smarttwin-agent-'));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ assert.equal(localConfig.localAssistantConfig(directory,{}).enabled,false);
+ writeFileSync(join(directory,'local-assistant.env'),'SMARTTWIN_VOICE_AI_ENABLED=true\nSMARTTWIN_AI_PROVIDER=deepseek\nSMARTTWIN_DEEPSEEK_API_KEY=file-secret\nSMARTTWIN_TTS_PROVIDER=elevenlabs\nSMARTTWIN_STT_PROVIDER=elevenlabs\n');
+ const config=localConfig.localAssistantConfig(directory,{SMARTTWIN_DEEPSEEK_API_KEY:'env-secret'});
+ assert.equal(config.deepseekKey,'env-secret');
+ const status=createProviders({config}).status();
+ assert.equal(status.answer,true);assert.equal(status.speech,false);assert.equal(status.transcription,false);
+ assert.doesNotMatch(JSON.stringify(status),/secret/);
+});
 const base={enabled:true,key:'synthetic-openai',deepseekKey:'synthetic-deepseek',elevenlabsKey:'synthetic-elevenlabs',elevenlabsVoiceId:'SyntheticVoice123'};
 const tool={type:'function',function:{name:'inspect_component',description:'Inspecciona un componente',parameters:{type:'object',properties:{id:{type:'string'}},required:['id'],additionalProperties:false}}};
 const chat=(content='Respuesta del simulador',tool_calls)=>Response.json({choices:[{message:{role:'assistant',content,...(tool_calls?{tool_calls}:{}),reasoning_content:'private reasoning that must never leave the adapter'}}]});

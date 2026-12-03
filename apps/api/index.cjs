@@ -133,6 +133,7 @@ async function main(){
  const env=process.env,port=Number(env.SMARTTWIN_API_PORT||8081);if(!Number.isInteger(port)||port<1||port>65535)throw Error('SMARTTWIN_API_PORT no es válido.');
  if(!!env.SMARTTWIN_TLS_KEY!==!!env.SMARTTWIN_TLS_CERT)throw Error('Configura la clave y el certificado TLS juntos.');
  const app=createApplication({host:env.SMARTTWIN_API_HOST||'127.0.0.1',dataDir:env.SMARTTWIN_DATA_DIR,publicDir:env.SMARTTWIN_PUBLIC_DIR,workspaceDir:env.SMARTTWIN_WORKSPACE_DIR,
+  voice:require('./server/local-assistant-config.cjs').localAssistantConfig(env.SMARTTWIN_DATA_DIR||path.join(ROOT,'data'),env),
   trustedProxyAddresses:(env.SMARTTWIN_TRUSTED_PROXY_ADDRESSES||'').split(',').map(value=>value.trim()).filter(Boolean),allowInsecureLocal:env.SMARTTWIN_ALLOW_INSECURE_LOCAL==='true',devTunnelOrigin:env.SMARTTWIN_DEV_TUNNEL_ORIGIN,
   roomMedia:{url:env.SMARTTWIN_ROOM_URL,loopbackURL:env.SMARTTWIN_ROOM_LOOPBACK_URL,inviteOrigin:env.SMARTTWIN_ROOM_INVITE_ORIGIN,serverURL:env.SMARTTWIN_ROOM_SERVER_URL,apiKey:env.SMARTTWIN_ROOM_API_KEY,apiSecret:env.SMARTTWIN_ROOM_API_SECRET},
   tls:env.SMARTTWIN_TLS_KEY?{key:fs.readFileSync(env.SMARTTWIN_TLS_KEY),cert:fs.readFileSync(env.SMARTTWIN_TLS_CERT)}:null});
