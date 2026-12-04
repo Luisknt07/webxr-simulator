@@ -614,7 +614,32 @@ async function restartMissionTurn(b,attempt) {
   assert.deepEqual(await b.evaluate(terminalRef+'.missionTablet.plan.slots'),[4,6]);
   assert.equal(await b.evaluate(terminalRef+'.operations.missions.results.at(-1).id'),attempt);
 }
-async function applyEquipmentDesign(b) {
+async function replaceVehicleInChat(b,profile) {
+  const workspace=profile==='workspace';
+  const panel=workspace?'[data-assistant-workspace]':'[data-voice-assistant-panel]';
+  const input=panel+(workspace?' textarea':' .voice-assistant-question input');
+  const send=panel+(workspace?' [data-assistant-send]':' .voice-assistant-question button');
+  const answer=panel+(workspace?' .assistant-ui-message-assistant:last-child p':' .voice-assistant-caption');
+  const turns=[
+    ['Puedes cambiar al del montacarril que está actualmente a un transpaleta manual.','Sustitución preparada'],
+    ['Confirmar cambio','Cambio aplicado']
+  ];
+  for(const [query,expected] of turns){
+    const opened=await b.call(selector=>!!document.querySelector(selector+':not([hidden])'),panel);
+    if(!opened)await click(b,'.st-practice-guide:not([hidden]) [data-guide-action="chat"]');
+    await click(b,input);
+    await b.call(selector=>document.querySelector(selector).select(),input);
+    await b.send('Input.insertText',{text:query});
+    await click(b,send);
+    await b.until(()=>b.call((selector,expected)=>{
+      const reply=document.querySelector(selector)?.textContent||'';
+      return reply.includes(expected)&&/transpaleta manual/i.test(reply);
+    },answer,expected),'Jarvis no mostró «'+expected+'» para la transpaleta en el chat.',45000);
+  }
+  if(await b.call(selector=>!!document.querySelector(selector+':not([hidden])'),panel))
+    await click(b,panel+(workspace?' [aria-label="Cerrar el asistente"]':' [data-voice-action="close"]'));
+}
+async function applyEquipmentDesign(b,profile) {
   await click(b,tablet+' [data-wms-equipment]');
   const result=await b.call(async()=>{
     const ctx=window.smartTwinViewer?.context||window.context;
@@ -637,13 +662,60 @@ async function applyEquipmentDesign(b) {
   }));
   assert.deepEqual(images.map(row=>row?.id),['equipment.robot.articulated','equipment.robot.four-axis-palletizer']);
   assert.ok(images.every(row=>row.colors>20),'Las vistas previas deben mostrar los modelos renderizados.');
-  for(const action of ['Proponer modelo','Biblioteca','Guardar diseño','Volver','Aplicar cambio','Iniciar turno'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
+  for(const action of ['Cambiar modelo','Volver','Biblioteca','Guardar diseño','Volver','Aplicar cambio','Confirmar cambio'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
   await b.until(()=>b.call(id=>{
     const ctx=window.smartTwinViewer?.context||window.context;
     const t=ctx.demo?.warehouse||ctx.editor?.demoWarehouse;
     return t?.controller.current()&&t.opened&&t.equipment.focus===id&&t.runtime.records.get(id)?.components.robot.config.variant==='palletizer';
   },result.id),'El turno no mostró el paletizador instalado en la tableta.',45000);
-  return result;
+  const vehicleId=await b.call(()=>{
+    const ctx=window.smartTwinViewer?.context||window.context;
+    const t=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
+    return t.equipment.units().find(r=>r.components.vehicle).id;
+  });
+  await replaceVehicleInChat(b,profile);
+  await b.until(()=>b.call(id=>{
+    const ctx=window.smartTwinViewer?.context||window.context;
+    const t=ctx.demo?.warehouse||ctx.editor?.demoWarehouse;
+    const record=t?.runtime.records.get(id);
+    return t?.controller.current()&&record?.components.vehicle.config.variant==='pallet-truck-manual'&&record.object.name==='Transpaleta manual';
+  },vehicleId),'La instrucción de Jarvis no instaló la transpaleta en el puesto original.',45000);
+  return {...result,vehicleId};
+}
+async function changeVehicleOnTablet(b,id,model,variant) {
+  const action=label=>tablet+' [data-equipment-action="'+label+'"]';
+  await b.until(()=>b.call(id=>{
+    const t=window.smartTwinViewer.context.demo.warehouse;
+    return t.opened&&t.equipment.focus===id&&t.controller.current();
+  },id),'La tableta no volvió al puesto del vehículo.',45000);
+  const station=await b.call(id=>{
+    const terminal=window.smartTwinViewer.context.demo.warehouse;
+    return {name:terminal.runtime.records.get(id).object.name,count:terminal.equipment.units().length};
+  },id);
+  await click(b,tablet+' [data-wms-equipment]');
+  await click(b,action('Elegir equipo'));
+  for(let i=0;i<station.count;i++){
+    const current=await b.call(s=>[...document.querySelectorAll(s+' ul > li')].filter(line=>!line.childElementCount)[1]?.textContent,tablet);
+    if(current===station.name)break;
+    assert.ok(current&&i+1<station.count,'Falta el vehículo '+station.name+' en la lista de puestos.');
+    await click(b,action('Opción ›'));
+  }
+  await click(b,action('Seleccionar'));
+  await click(b,action('Modelos compatibles'));
+  const visited=new Set();
+  for(;;) {
+    const alternative=await b.call(s=>document.querySelectorAll(s+' [data-equipment-model]')[1]?.dataset.equipmentModel,tablet);
+    assert.ok(alternative&&!visited.has(alternative),'Falta el modelo '+model+' entre las alternativas de la tableta.');
+    if(alternative===model)break;
+    visited.add(alternative);
+    await click(b,action('Modelo ›'));
+  }
+  await click(b,action('Cambiar modelo'));
+  await click(b,action('Confirmar cambio'));
+  await b.until(()=>b.call((id,variant)=>{
+    const t=window.smartTwinViewer.context.demo.warehouse;
+    return t.controller.current()&&t.runtime.records.get(id)?.components.vehicle.config.variant===variant;
+  },id,variant),'El vehículo seleccionado en la tableta no apareció en la escena.',45000);
 }
 async function sharedScope(b, fixture, password,report,missionsOnly=false,equipmentOnly=false) {
   await click(b,tablet+' [data-wms-close]');
@@ -691,8 +763,9 @@ async function sharedScope(b, fixture, password,report,missionsOnly=false,equipm
     await guest.call(()=>context.studio.close());
     await openTablet(guest);
     if(equipmentOnly){
-      const changed=await applyEquipmentDesign(b);
+      const changed=await applyEquipmentDesign(b,'workspace');
       await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.runtime.records.get(id)?.components.robot.config.variant==='palletizer',changed.id),'El participante no recibió el paletizador del anfitrión.',45000);
+      await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.runtime.records.get(id)?.components.vehicle.config.variant==='pallet-truck-manual',changed.vehicleId),'El participante no recibió la transpaleta del anfitrión.',45000);
       assert.equal(await guest.evaluate(terminalRef+'.equipment.editable'),false);
       await guest.until(()=>guest.call(id=>context.editor.demoWarehouse?.equipment.saved.some(plan=>plan.edits.some(e=>e.id===id && e.model==='equipment.robot.four-axis-palletizer')),changed.id),'El participante no recibió el diseño guardado por el anfitrión.',45000);
       return {changed,sharedDesign:true,sharedLibrary:true};
@@ -739,7 +812,12 @@ async function run() {
         await waitForScene(b,profile);
         if(process.argv.includes('--equipment-only')){
           await openTablet(b);
-          const result=profile==='public'?await applyEquipmentDesign(b):await sharedScope(b,fixture,password,report,false,true);
+          const result=profile==='public'?await applyEquipmentDesign(b,profile):await sharedScope(b,fixture,password,report,false,true);
+          if(profile==='public'){
+            await changeVehicleOnTablet(b,result.vehicleId,'equipment.vehicle.counterbalance','forklift-electric-4w');
+            await changeVehicleOnTablet(b,result.vehicleId,'equipment.vehicle.pallet-truck-manual','pallet-truck-manual');
+            result.tabletRoundTrip=true;
+          }
           report.profiles[profile]=result;console.log(JSON.stringify({profile,...result}));return;
         }
         if(process.argv.includes('--missions-only')){

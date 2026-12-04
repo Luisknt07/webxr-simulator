@@ -147,7 +147,7 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-warehouse-tablet .wms-equipment-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(119px,100%),1fr));gap:5px;padding:6px 0}
 .st-warehouse-tablet .wms-equipment-primary{position:sticky;top:0;z-index:1;background:#192e36}
 .st-warehouse-tablet .wms-equipment-actions button{min-height:32px;white-space:normal;overflow-wrap:normal;line-height:1.15}
-.st-warehouse-tablet .wms-equipment-actions :is([data-equipment-action="Aplicar cambio"],[data-equipment-action="Iniciar turno"],[data-equipment-action="Proponer modelo"]){background:#86dec1;color:#12332c;border-color:#a5efd7}
+.st-warehouse-tablet .wms-equipment-primary button{background:#86dec1;color:#12332c;border-color:#a5efd7}
 .st-warehouse-tablet .wms-equipment-models{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:8px}
 .wms-equipment-models figure{display:grid;grid-template-columns:minmax(58px,32%) 1fr;align-items:center;gap:8px;background:#203a43;border:1px solid #42606a;border-radius:6px;margin:0;padding:7px}
 .wms-equipment-models canvas{width:100%;height:auto;border-radius:4px}

@@ -83,6 +83,7 @@ class EquipmentDesignSession {
     }
     if(edit.at){this.validatePosition(edit.id,edit.at,roomId,edits);record.position=[edit.at[0],record.position[1],edit.at[1]];}
     if(edit.model && schema.specialists[edit.kind].variant(base)!==variant){
+      record.name=schema.byId.get(edit.model).title;
       record.nodes={};record.descriptor={prefab:edit.kind,variant};
     }else record.descriptor={...record.descriptor,variant};
     record.behaviors=[...record.behaviors.filter(c=>c.type!==edit.kind),config];

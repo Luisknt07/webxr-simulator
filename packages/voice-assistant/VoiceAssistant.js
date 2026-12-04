@@ -1,5 +1,3 @@
-import {isAssistantCommand} from '../contracts/assistant-request.js';
-
 const SETTINGS_KEY = 'smarttwin.voice-assistant.v1';
 const MAX_TEXT = 1200;
 const clamp = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
@@ -185,13 +183,20 @@ export class VoiceAssistant {
     this.lastResponse = null;
     this.value.question = shortcut ? '' : clean(query);
     this.value.transcript = '';
-    if(!shortcut && !this.options.requestAgent && this.options.designCommand && isAssistantCommand(query)){
-      const text=this.options.designCommand(clean(query));
-      if(text){
-        this.setEnabled(true);this.stop(false);this.lastResponse={intent:'design',text};
-        this.value.lastIntent='design';this.value.source='local';this.value.transcript=text;
-        const spoken=!this.isPaused(this.snapshot())&&this.speak(text);
-        this.emit();return {intent:'design',text,spoken};
+    if(!shortcut && !this.options.requestAgent && this.options.designCommand){
+      const design=this.options.designCommand(clean(query));
+      if(design){
+        this.setEnabled(true);this.stop(false);
+        const generation=this.generation;
+        const finish=text=>{
+          if(this.disposed||this.generation!==generation)return false;
+          this.adoptSnapshot(this.snapshot());
+          this.lastResponse={intent:'design',text};
+          this.value.lastIntent='design';this.value.source='local';this.value.transcript=text;
+          const spoken=!this.isPaused(this.snapshot())&&this.speak(text);
+          this.emit();return {intent:'design',text,spoken};
+        };
+        return typeof design.then==='function'?design.then(finish):finish(design);
       }
     }
     if (!shortcut && typeof this.options.requestAgent === 'function') {

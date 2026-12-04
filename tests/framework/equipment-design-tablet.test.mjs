@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import createFixture from '../support/public-demo-fixture.cjs';
 import EquipmentTablet from '../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentTablet.js';
 import catalog from '../../modules/logistica-industrial/functions/equipamiento/schema/equipmentDesign.cjs';
+import vehicles from '../../modules/logistica-industrial/functions/montacargas/schema/vehicles.js';
+import AgentController from '../../packages/assistant-core/AgentController.js';
 import {captureSimulation,restoreSimulation} from '../../modules/logistica-industrial/runtime/SimulationCheckpoint.js';
 
 function station(t) {
@@ -55,7 +57,7 @@ test('Jarvis plans, native models, saved alternatives and shared checkpoints use
   assert.match(tablet.command('Cambia el robot por un paletizador'),/preparada/i);
   assert.match(tablet.command('Cambia la herramienta del robot por una pinza'),/preparada/i);
   assert.match(tablet.command('Ajusta la velocidad del robot a 0.8'),/preparada/i);
-  assert.match(tablet.command('Cambia el montacargas por una transpaleta manual'),/incompatible/i);
+  assert.match(tablet.command('Cambia el montacargas por una estantería selectiva'),/incompatible/i);
   assert.throws(()=>tablet.stage({id:rack.id,kind:'palletQueue',model:'equipment.storage.double-deep'}),/incompatible/i);
   const before=JSON.stringify(tablet.draft);
   assert.match(tablet.command('Ajusta la velocidad del robot a 700'),/entre/);
@@ -84,6 +86,67 @@ test('Jarvis plans, native models, saved alternatives and shared checkpoints use
   f.ctx.studio={room:{role:'participant'}};
   assert.match(tablet.command('Cambia el robot por un delta'),/anfitrión/);
   await assert.rejects(()=>tablet.apply(),/anfitrión/);
+});
+
+test('Jarvis replaces the actual demo forklift and the tablet can restore it at the same station',async t=>{
+  const {tablet,f}=station(t);
+  const vehicle=tablet.units().find(r=>r.components.vehicle);
+  const robot=tablet.units().find(r=>r.components.robot);
+  const id=vehicle.id,originalVariant=vehicle.components.vehicle.config.variant;
+  const agent=new AgentController({registry:{},getSnapshot:()=>({available:true,editable:false,identity:'demo',roomId:'hall'}),
+    transport:{ready(){assert.fail('Native design commands must work offline.');}}});
+  t.after(()=>agent.dispose());
+  agent.designCommand=query=>tablet.command(query);
+  const ask=async query=>(await agent.ask(query,{speak:false})).text;
+  const current=()=>f.runtime.records.get(id);
+  tablet.selectTarget(robot.id);
+  assert.match(await ask('¿Puedo cambiar el montacargas por una transpaleta manual?'),/transpaleta manual/i);
+  assert.equal(tablet.draft.edits.length,0);
+  assert.match(await ask('Cambia el montacargas por otro equipo'),/puedes elegir.*transpaleta manual/i);
+  assert.equal(tablet.mode,'models');
+  assert.match(await ask('La transpaleta manual'),/preparada.*transpaleta manual/i);
+  assert.equal(current().object,vehicle.object);
+  const request='Puedes cambiar al del montacarril que está actualmente a un transpaleta manual.';
+  assert.match(await ask(request),/preparada.*transpaleta manual/i);
+  assert.equal(tablet.focus,id);
+  assert.equal(current().object,vehicle.object);
+  f.ctx.drivingVehicle=true;
+  assert.match(await ask('Confirmar cambio'),/baja del vehículo/i);
+  f.ctx.drivingVehicle=null;
+  assert.match(await ask('Confirmar cambio'),/cambio aplicado.*transpaleta manual/i);
+  assert.notEqual(current().object,vehicle.object);
+  assert.equal(current().object.name,'Transpaleta manual');
+  assert.equal(current().components.vehicle.config.variant,'pallet-truck-manual');
+  assert.equal(current().components.vehicle.config.maxLift,.12);
+  assert.equal(f.document.additions.get(id).descriptor.variant,'catalogue:equipment.vehicle.pallet-truck-manual');
+  assert.equal(f.runtime.records.get(robot.id).object,robot.object);
+  assert.match(await ask('Confirmar cambio'),/no hay un cambio pendiente/i);
+
+  tablet.selectTarget(id);
+  const press=label=>tablet.editPage().actions.find(a=>a.label===label).run();
+  press('Modelos compatibles');
+  const options=tablet.alternatives(tablet.target());
+  assert.ok(options.some(m=>m.nativeVariant===originalVariant));
+  for(let i=0;i<options.findIndex(m=>m.nativeVariant===originalVariant);i++)press('Modelo ›');
+  press('Cambiar modelo');
+  assert.equal(current().components.vehicle.config.variant,'pallet-truck-manual');
+  await press('Confirmar cambio');
+  assert.equal(current().components.vehicle.config.variant,originalVariant);
+  assert.equal(current().object.name,vehicle.object.name);
+  assert.equal(f.document.additions.get(id).descriptor.variant,'catalogue:'+options.find(m=>m.nativeVariant===originalVariant).id);
+});
+
+test('floor transport does not relax the height, payload and task requirements of other stations',()=>{
+  const base=vehicles.defaults('forklift-electric-4w');
+  const jack=catalog.byId.get('equipment.vehicle.pallet-truck-manual');
+  const reason=overrides=>catalog.replacementReason('vehicle',{...base,...overrides},jack);
+  assert.equal(reason({}),'');
+  assert.match(reason({initialLift:.5}),/elevación/);
+  assert.match(reason({waypointsJson:'[{"x":0,"z":0,"lift":1.4}]'}),/1.4 m/);
+  assert.match(reason({mode:'automatic'}),/elevación/);
+  const task={id:'one',name:'Ubicar',productId:'pallet',sourceId:'dock',destinationId:'rack',destinationSlot:1};
+  assert.match(reason({trainingTasksJson:JSON.stringify([task])}),/elevación/);
+  assert.match(reason({payloadKg:2100}),/capacidad/);
 });
 
 test('equipment additions use library definitions and invalid layout changes are atomic',async t=>{

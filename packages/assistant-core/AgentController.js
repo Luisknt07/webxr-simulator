@@ -105,23 +105,25 @@ export class AgentController{
   const request=short(query,2048);if(!request||this.disposed)return false;this.syncContext();this.stop('Preparando la consulta…');const run=this.sequence,scope=this.currentScope();this.scope=scope;this.controller=new AbortController();this.busy=true;this.phase='thinking';this.status='Revisando el estado actual…';this.tools=[];this.messages.push({role:'user',text:request});this.messages=this.messages.slice(-24);
   if(!this.conversation)this.conversation='conversation_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);const authority=commandAuthority(request),steps=[],executed=new Set();if(this.onBegin)this.onBegin(request,{speak});this.emit();let answer='',source='local';
   try{
-   const capabilities=this.transport.ready?await this.transport.ready():this.capabilities();
+   const snapshot=this.snapshot();
+   if(snapshot.available===false)throw Error('Espera a que termine de cargar un proyecto autorizado antes de consultar al asistente.');
+   this.check(run);
+   const pendingDesign=this.designCommand?.(request);
+   const design=typeof pendingDesign?.then==='function'?await pendingDesign:pendingDesign;
+   const capabilities=design?this.capabilities():this.transport.ready?await this.transport.ready():this.capabilities();
    this.check(run);
    const command=isAssistantCommand(request)||authority.edit||authority.navigate;
    const normal=normalizeCommand(localCommand(request));
    const lookup=capabilities.agent&&this.transport.plan&&projectLookup.test(normal);
    const guideOnly=!capabilities.answer&&nextStepQuestion.test(normal);
    const direct=!command&&!lookup&&!guideOnly&&typeof this.transport.answer==='function';
-   const snapshot=this.snapshot();
-   if(snapshot.available===false)throw Error('Espera a que termine de cargar un proyecto autorizado antes de consultar al asistente.');
-   const design=command&&this.designCommand?.(request);
-   if(direct){
+   if(design)answer=design;
+   else if(direct){
     if(!capabilities.answer)throw Error(capabilities.reason==='sign_in'?'Inicia sesión en Mi espacio para conversar con Jarvis.':'No se pudo conectar con la IA. Vuelve a intentarlo.');
     const reply=await this.transport.answer({query:request,snapshot,history:this.history.slice(-4),signal:this.controller.signal});
     answer=short(reply?.text,700);source='ai';
     if(!answer)throw Error('La IA no devolvió una respuesta. Vuelve a intentarlo.');
-   }else if(design)answer=design;
-   else if(guideOnly||!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
+   }else if(guideOnly||!capabilities.agent||!this.transport.plan||nativeCommand(request,this.snapshot(),authority))answer=await this.local(request,run,authority);
    else{
     source='ai';for(let turn=0;turn<this.maxSteps;turn++){
      this.check(run);this.phase='thinking';this.status=turn?'Integrando el resultado de las acciones…':'Analizando tu petición…';this.emit();

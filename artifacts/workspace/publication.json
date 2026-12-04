@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "5b680ffb0e61ef44848ecc1f568cfc6f75b72f87",
-  "bundleSha256": "e1e1fae376448f757d6bbc1ff5a203c697106294e67349521c3a9fc823edc799",
+  "revision": "4d18400290fb37b5ad221a56df225449c29a1929",
+  "bundleSha256": "983b24372ad2f23799bafddd20221d8488d73bd805423874a66ebd85fd7ad06d",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -48,7 +48,7 @@
     },
     {
       "path": "239.js",
-      "sha256": "9d4cc4556482f492c195b8d1a0f8a11cc5ea2977fb3446fe0b21b16f5340c67d"
+      "sha256": "2908ca0e48e4b655e3da48032039ccfd1b17f2b01fd0befe11a89ddf9ec468c9"
     },
     {
       "path": "410.js",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "e1e1fae376448f757d6bbc1ff5a203c697106294e67349521c3a9fc823edc799"
+      "sha256": "983b24372ad2f23799bafddd20221d8488d73bd805423874a66ebd85fd7ad06d"
     },
     {
       "path": "cad-worker.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "configurable-practice-recipes.js",
-      "sha256": "67842ed76a9c8b61b492a59be698f0272ca9414af6f9cec042a61155a2f85870"
+      "sha256": "7ee99cf9ae8f58c7ffb71e9e0b94057252a6570c2e24ffaba585dbc41da5c040"
     },
     {
       "path": "configurable-practice-reference.js",
@@ -3444,7 +3444,7 @@
     },
     {
       "path": "packages/navigation-ui/experience-header.css",
-      "sha256": "47521a03f6ba0d05a549503ef708387ebc2b3e1c5e93f452a10ffcce89ec9769"
+      "sha256": "74ae8feb89244aaee7bfef0e1c9c358ed6ca030c0116e4aa2eba812a29dac020"
     },
     {
       "path": "packages/navigation-ui/workshop-browser.css",
@@ -3796,7 +3796,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "2879d77f94848483110615199556502e9933fcfe9dd8b21332237199ee4646b6"
+      "sha256": "cd824fc436b4b486eb5cafdc4d0ef0bdb55808b4715f807a6d0e431abcc7dd65"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4024,7 +4024,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/forklift-training.json",
-      "sha256": "b814b3cc3dcf00d43e5ae55efc12b9302ae507237cd53f2f8f498ad747cf89c7"
+      "sha256": "135d74037c73f02cd9b4b7a8aef04320a01225f6d77bb67d1d24bdca292c5d36"
     },
     {
       "path": "projects/smarttwin/scenes/industrial-lab-complete.json",
@@ -4145,8 +4145,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "4920e67e3e3b406c0594",
-    "statsSha256": "236b028459eb49fd1067c6e1daf3ecaafbf20a3ff450d6c40d702dcddbc94cec",
+    "hash": "5cb4318d574e93c00667",
+    "statsSha256": "b3c1b0d78f5be5984fa25bd1f81fd24c089b2b4b4a4131fbb4b4ed8580d6eb31",
     "assets": [
       {
         "path": "121.js",
@@ -4154,7 +4154,7 @@
       },
       {
         "path": "239.js",
-        "size": 536102
+        "size": 536129
       },
       {
         "path": "410.js",
@@ -4186,11 +4186,11 @@
       },
       {
         "path": "bundle.js",
-        "size": 7817966
+        "size": 7820833
       },
       {
         "path": "configurable-practice-recipes.js",
-        "size": 529795
+        "size": 529822
       },
       {
         "path": "configurable-practice-reference.js",
@@ -4230,7 +4230,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3839084
+        "size": 3839111
       },
       {
         "path": "receiving-video-guide.js",

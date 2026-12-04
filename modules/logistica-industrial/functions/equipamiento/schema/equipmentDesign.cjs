@@ -85,9 +85,12 @@ function replacementReason(kind, base, model) {
     if (next.family !== base.family && (base.taskEnabled || base.taskProgramJson || hasCustomJointTravel(base)))
       return 'El programa o los límites articulares del puesto requieren la cinemática instalada.';
   } else if (kind === 'vehicle') {
-    const onFloor = value => value.maxLift < 0.3;
-    if (onFloor(base) !== onFloor(next) || (!onFloor(base) && next.maxLift < base.maxLift))
-      return 'La función de elevación o la altura del puesto no coincide.';
+    const freeHandling = base.mode === 'manual' && vehicles.training.parse(base).length === 0;
+    const requiredLift = freeHandling
+      ? Math.max(base.initialLift || 0, ...vehicles.parseWaypoints(base).map(point => point.lift || 0))
+      : base.maxLift;
+    if (next.maxLift < requiredLift)
+      return 'El puesto exige una elevación de '+requiredLift+' m y este modelo alcanza '+next.maxLift+' m.';
     if (next.payloadKg < base.payloadKg || (base.maxReach || 0) > (next.maxReach || 0))
       return 'El puesto requiere mayor capacidad de carga o alcance.';
     if (!spec.models.some(m => m.nativeVariant === current))
@@ -171,6 +174,9 @@ function configure(edit, base = {}) {
     // These describe this installation, independently of the replacement machine.
     for (const key of ['enabled','running','powered','withPanel','mode','sourceId','targetId','outputId','outputPort','delivery','waypointsJson','routeLoop','trainingTasksJson','taskProgramJson','taskEnabled','rackAisleCode','rackRowCode','rackAssignments']) {
       if (Object.hasOwn(base,key)) config[key] = base[key];
+    }
+    if (edit.kind === 'vehicle') {
+      for (const key of ['naturalHandling','initialLift']) if (Object.hasOwn(base,key)) config[key] = base[key];
     }
     if (edit.kind === 'robot') {
       for (const key of ['operation','tool','catalogueToolId','toolMassKg','acceptedTypes','requireKnownMass','maxProductWidth','maxProductDepth','maxProductHeight','destinationRulesJson'])

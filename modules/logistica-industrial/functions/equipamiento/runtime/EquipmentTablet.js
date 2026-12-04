@@ -11,7 +11,7 @@ const number=value=>Number(value||0).toLocaleString('es',{maximumFractionDigits:
 const round=value=>Math.round(value*100)/100;
 const kindOf=record=>Object.keys(catalog.specialists).find(kind=>record.components[kind] && (kind!=='palletQueue'||record.components[kind].rack));
 const button=(label,run)=>({label,run});
-const primaryActions=new Set(['Aplicar cambio','Iniciar turno','Proponer modelo']);
+const primaryActions=new Set(['Aplicar cambio','Confirmar cambio','Cambiar modelo']);
 function xrButtonRect(i,count) {
   const rowHeight=Math.min(65,210/Math.ceil(count/3));
   return {x:24+i%3*286,y:233+Math.floor(i/3)*rowHeight,width:273,height:rowHeight-9};
@@ -102,6 +102,17 @@ export default class EquipmentTablet {
     return [target.name,model?.title,catalog.recommend(target.kind,this.baseline(target),installed)].filter(Boolean).join('. ');
   }
   selectTarget(id){if(this.focus!==id)this.notice='';this.focus=id;this.follow=false;this.mode='overview';this.index=0;}
+  prepareReplacement(target,model){
+    this.assertEditable();
+    const spec=catalog.specialists[target.kind],live=this.installed(target);
+    if(live&&spec.variant(live)===model.nativeVariant)return model.title+' ya está instalado en este puesto.';
+    this.stage({id:target.id,kind:target.kind,model:model.id});
+    this.selectTarget(target.id);
+    this.choose('apply');
+    this.notice='Sustitución preparada para '+target.name+' por '+model.title+'. '+catalog.application(model).use+'.';
+    this.open(DESIGN);
+    return this.notice+' Di «Confirmar cambio» o pulsa ese botón en la tableta. Se reinician las cargas y los contadores del turno.';
+  }
   loadProposal(value){
     this.assertEditable();
     const plan=catalog.plan(value);
@@ -176,7 +187,8 @@ export default class EquipmentTablet {
   async apply(){
     this.assertEditable();
     const rt=this.runtime,t=this.terminal;
-    if(!t.controller.current()||this.applying)return;
+    if(!t.controller.current())throw new Error('La instalación cambió. Vuelve a seleccionar el equipo.');
+    if(this.applying)throw new Error('El cambio ya está en curso.');
     if(this.ctx.drivingVehicle||rt.held?.size||this.ctx.studio?.sharedGrabs?.size||t.operations?.missions?.active||rt.packingChallenge?.status()?.phase==='running')
       throw new Error('Baja del vehículo, libera las cargas y termina la misión antes de cambiar el turno.');
     for(const edit of this.draft.edits)this.session.build(edit,this.level,this.draft.edits);
@@ -197,9 +209,13 @@ export default class EquipmentTablet {
       this.session.select(prior,this.level);await restart();
       this.session.reopen={id:this.focus,notice:error.message};throw error;
     }finally{this.applying=false;}
-    this.seen=this.session.active;this.notice='Cambio aplicado en la escena · '+this.seen.name+'.';
+    this.seen=this.session.active;
+    const change=this.seen.edits.find(e=>e.id===this.focus);
+    const title=change?.model&&catalog.byId.get(change.model)?.title;
+    this.notice='Cambio aplicado en la escena · '+(title||this.seen.name)+'.';
     this.session.reopen={id:this.focus,notice:this.notice};
     if(this.ctx.studio?.room?.role==='host')await this.ctx.studio.publishRoom();
+    return this.notice;
   }
   counters(ids){
     const analytics=this.runtime.productionAnalytics;
@@ -288,7 +304,8 @@ export default class EquipmentTablet {
         cards.push(this.modelCards.card('Compatible · '+(i+1)+' de '+options.length,model,null,preview));
         lines.push('Puesto compatible · '+model.title);
         if(options.length>1)actions.push(button('‹ Modelo',()=>this.index--),button('Modelo ›',()=>this.index++));
-        if(this.editable)actions.push(button('Proponer modelo',()=>{stage({model:model.id});this.choose('overview');}));
+        if(this.editable)actions.push(button('Cambiar modelo',()=>this.prepareReplacement(target,model)));
+        else lines.push('El anfitrión puede cambiar el modelo en un escenario libre.');
       }else lines.push('Sin reemplazo compatible para la tarea y los requisitos actuales.');
       actions.push(back);
     }else if(this.mode==='tools'&&target?.kind==='robot'){
@@ -326,7 +343,8 @@ export default class EquipmentTablet {
       const change=target&&this.draft.edits.find(e=>e.id===target.id);
       if(change?.model&&installedModel?.id!==change.model)proposal(catalog.byId.get(change.model));
       lines.push('Iniciar otro turno restablece las cargas y contadores.');
-      actions.push(button('Iniciar turno',()=>this.apply()),back);
+      if(pending&&this.editable)actions.push(button('Confirmar cambio',()=>this.apply()));
+      actions.push(back);
     }else if(this.mode==='library'){
       actions.push(navigate('Añadir equipo','add'),navigate('Mis diseños','scenarios'),button('Guardar diseño',()=>this.save()),navigate('Aplicar diseño','apply'),back);
     }else{
@@ -353,7 +371,7 @@ export default class EquipmentTablet {
   pages(){
     const target=this.target(),row=this.runtime.productionAnalytics.entries.get(target?.id)?.row;
     const state=stateNames[row?.state]||row?.state||'Sin lectura';
-    const near={name:NEAR,lines:[target?.name||'Acércate a un equipo de la instalación.',target?state+' · Entrada '+number(row?.entryUnits)+' ud · Salida '+number(row?.exitUnits)+' ud':'Detección automática a 3 m.'],actions:[]};
+    const near={name:NEAR,lines:[target?.name||'Acércate a un equipo o pulsa «Elegir equipo».',target?state+' · Entrada '+number(row?.entryUnits)+' ud · Salida '+number(row?.exitUnits)+' ud':'Detección automática a 3 m.'],actions:[]};
     const component=this.runtime.machineComponent(target?.record);
     const finding=equipmentFinding(target?.record,row);
     if(finding)near.lines.push(finding.text);
@@ -371,6 +389,7 @@ export default class EquipmentTablet {
     if(target?.kind)near.actions.push(button('Modelos compatibles',()=>{
       this.selectTarget(target.id);this.choose('models');this.open(DESIGN);
     }));
+    near.actions.push(button('Elegir equipo',()=>{this.choose('units');this.open(DESIGN);}));
     if(component&&this.editable){
       const record=target.record,speed=record.writable.find(f=>f.key==='speed');
       if(record.writable.some(f=>f.key==='running'))near.actions.push(button(component.running?'Detener equipo':'Arrancar equipo',()=>this.setOperating(record.id,'running',!component.running)));
@@ -404,7 +423,7 @@ export default class EquipmentTablet {
   visuals(page){return this.cards?.get(page?.name)||[];}
   statusFor(page){
     if(page?.name!==DESIGN)return '';
-    if(this.mode==='apply')return 'Iniciar otro turno restablece las cargas y los contadores.';
+    if(this.mode==='apply')return this.notice||'Confirma para iniciar el turno con el diseño elegido.';
     if(this.mode==='models')return page.lines[1];
     return this.notice||'Diseño activo · '+this.session.active.name;
   }
