@@ -639,19 +639,41 @@ async function replaceVehicleInChat(b,profile) {
   if(await b.call(selector=>!!document.querySelector(selector+':not([hidden])'),panel))
     await click(b,panel+(workspace?' [aria-label="Cerrar el asistente"]':' [data-voice-action="close"]'));
 }
+async function openNearEquipment(b,id) {
+  await click(b,tablet+' [data-wms-close]');
+  await b.call(id=>{
+    const ctx=window.smartTwinViewer?.context||window.context;
+    const terminal=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
+    const record=terminal.runtime.records.get(id),camera=ctx.camera;
+    const center=record.object.getWorldPosition(camera.position.clone());
+    const eye=center.clone();eye.x-=1.8;eye.y+=1.5;eye.z+=1.25;
+    const aim=center.clone();
+    aim.y+=record.components.vehicle?.config.variant==='pallet-truck-manual' ? .28 : .85;
+    camera.position.copy(camera.parent?camera.parent.worldToLocal(eye):eye);
+    camera.lookAt(aim);camera.updateWorldMatrix(true,false);
+  },id);
+  await openTablet(b);
+  await b.until(()=>b.call((id,s)=>{
+    const ctx=window.smartTwinViewer?.context||window.context;
+    const t=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
+    return t.equipment.focus===id&&t.pages[t.page]?.name==='Equipo cercano'&&
+      !!document.querySelector(s+' [data-equipment-model] canvas');
+  },id,tablet),'La ficha con la imagen del equipo apuntado no apareció al abrir la tableta.',18000);
+}
 async function applyEquipmentDesign(b,profile) {
-  await click(b,tablet+' [data-wms-equipment]');
-  const result=await b.call(async()=>{
+  const result=await b.call(()=>{
     const ctx=window.smartTwinViewer?.context||window.context;
     const t=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
     const robot=t.equipment.units().find(r=>r.components.robot);
-    const query='¿Qué modelos compatibles hay para el robot?';
-    const answer=(await (ctx.assistantAgent?.ask(query,{speak:false})||ctx.voiceAssistant.ask(query))).text;
-    return {id:robot.id,answer,prior:robot.components.robot.config.variant};
+    return {id:robot.id,prior:robot.components.robot.config.variant};
   });
-  assert.match(result.answer,/paletizador/i);
-  assert.doesNotMatch(result.answer,/scara/i);
   assert.notEqual(result.prior,'palletizer');
+  await openNearEquipment(b,result.id);
+  assert.ok(await b.call(s=>document.querySelector(s+' ul').textContent.includes('Alcance nominal del brazo'),tablet),'El alcance del robot debe aparecer al abrir su ficha.');
+  await click(b,tablet+' [data-equipment-action="Ver propiedades"]');
+  assert.ok(await b.call(s=>/alcance/i.test(document.querySelector(s+' ul').textContent),tablet),'La ficha debe incluir el alcance del robot.');
+  await click(b,tablet+' [data-equipment-action="Volver al equipo"]');
+  await click(b,tablet+' [data-equipment-replacement="equipment.robot.four-axis-palletizer"]');
   const images=await b.call(()=>Array.from(document.querySelectorAll('.st-warehouse-tablet:not([hidden]) [data-equipment-model]'),card=>{
     const canvas=card.querySelector('canvas');
     if(!canvas)return null;
@@ -662,12 +684,13 @@ async function applyEquipmentDesign(b,profile) {
   }));
   assert.deepEqual(images.map(row=>row?.id),['equipment.robot.articulated','equipment.robot.four-axis-palletizer']);
   assert.ok(images.every(row=>row.colors>20),'Las vistas previas deben mostrar los modelos renderizados.');
-  for(const action of ['Cambiar modelo','Volver','Biblioteca','Guardar diseño','Volver','Aplicar cambio','Confirmar cambio'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
+  await click(b,tablet+' [data-equipment-action="Confirmar cambio"]');
   await b.until(()=>b.call(id=>{
     const ctx=window.smartTwinViewer?.context||window.context;
     const t=ctx.demo?.warehouse||ctx.editor?.demoWarehouse;
     return t?.controller.current()&&t.opened&&t.equipment.focus===id&&t.runtime.records.get(id)?.components.robot.config.variant==='palletizer';
   },result.id),'El turno no mostró el paletizador instalado en la tableta.',45000);
+  for(const action of ['Biblioteca','Guardar diseño','Volver'])await click(b,tablet+' [data-equipment-action="'+action+'"]');
   const vehicleId=await b.call(()=>{
     const ctx=window.smartTwinViewer?.context||window.context;
     const t=ctx.demo?.warehouse||ctx.editor.demoWarehouse;
@@ -688,29 +711,8 @@ async function changeVehicleOnTablet(b,id,model,variant) {
     const t=window.smartTwinViewer.context.demo.warehouse;
     return t.opened&&t.equipment.focus===id&&t.controller.current();
   },id),'La tableta no volvió al puesto del vehículo.',45000);
-  const station=await b.call(id=>{
-    const terminal=window.smartTwinViewer.context.demo.warehouse;
-    return {name:terminal.runtime.records.get(id).object.name,count:terminal.equipment.units().length};
-  },id);
-  await click(b,tablet+' [data-wms-equipment]');
-  await click(b,action('Elegir equipo'));
-  for(let i=0;i<station.count;i++){
-    const current=await b.call(s=>[...document.querySelectorAll(s+' ul > li')].filter(line=>!line.childElementCount)[1]?.textContent,tablet);
-    if(current===station.name)break;
-    assert.ok(current&&i+1<station.count,'Falta el vehículo '+station.name+' en la lista de puestos.');
-    await click(b,action('Opción ›'));
-  }
-  await click(b,action('Seleccionar'));
-  await click(b,action('Modelos compatibles'));
-  const visited=new Set();
-  for(;;) {
-    const alternative=await b.call(s=>document.querySelectorAll(s+' [data-equipment-model]')[1]?.dataset.equipmentModel,tablet);
-    assert.ok(alternative&&!visited.has(alternative),'Falta el modelo '+model+' entre las alternativas de la tableta.');
-    if(alternative===model)break;
-    visited.add(alternative);
-    await click(b,action('Modelo ›'));
-  }
-  await click(b,action('Cambiar modelo'));
+  await openNearEquipment(b,id);
+  await click(b,tablet+' [data-equipment-replacement="'+model+'"]');
   await click(b,action('Confirmar cambio'));
   await b.until(()=>b.call((id,variant)=>{
     const t=window.smartTwinViewer.context.demo.warehouse;

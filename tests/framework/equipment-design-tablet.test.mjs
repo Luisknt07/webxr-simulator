@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import createFixture from '../support/public-demo-fixture.cjs';
 import EquipmentTablet from '../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentTablet.js';
+import EquipmentProximity from '../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentProximity.js';
 import catalog from '../../modules/logistica-industrial/functions/equipamiento/schema/equipmentDesign.cjs';
 import vehicles from '../../modules/logistica-industrial/functions/montacargas/schema/vehicles.js';
 import AgentController from '../../packages/assistant-core/AgentController.js';
@@ -39,6 +41,62 @@ test('the demo tablet detects nearby native equipment and does not steal a pinne
   tablet.follow=true;
   tablet.observe();
   assert.equal(tablet.target(),null);
+});
+
+test('standing in a floor bay finds physical equipment at your side without aiming and returns to the bay when it moves away',()=>{
+  const proximity=new EquipmentProximity(),head=new THREE.PerspectiveCamera();
+  head.position.y=1.6;
+  head.updateWorldMatrix(true,false);
+  const floor={id:'bay',object:new THREE.Mesh(new THREE.BoxGeometry(4,.02,4)),components:{palletQueue:{}}};
+  const vehicle={id:'vehicle',object:new THREE.Mesh(new THREE.BoxGeometry(.5,2,1)),components:{vehicle:{}}};
+  vehicle.object.position.set(2.4,1,0);
+  assert.equal(proximity.nearest([floor,vehicle],head,null,floor.id),vehicle.id);
+  vehicle.object.position.x=5;
+  assert.equal(proximity.nearest([floor,vehicle],head,null,vehicle.id),floor.id);
+});
+
+test('opening beside the dispatch bay selects the aimed forklift and offers its installed properties and replacements',async t=>{
+  const {tablet,f,terminal}=station(t),camera=f.ctx.camera;
+  const vehicle=tablet.units().find(r=>r.components.vehicle);
+  const robot=tablet.units().find(r=>r.components.robot);
+  const aim=vehicle.object.getWorldPosition(new f.THREE.Vector3());
+  aim.y+=1;
+  camera.position.copy(vehicle.object.position).add(new f.THREE.Vector3(-1.8,1.5,1.7));
+  camera.lookAt(aim);
+  tablet.selectTarget(robot.id);
+  tablet.beginProximity();
+  assert.equal(tablet.observe(),true);
+  assert.equal(tablet.focus,vehicle.id);
+  const nearby=tablet.pages().find(page=>page.name==='Equipo cercano');
+  assert.equal(tablet.visuals(nearby)[0].record.object,vehicle.object);
+  assert.equal(nearby.singlePage,true);
+  assert.ok(nearby.lines.some(line=>/elevación/i.test(line)));
+  const actions=tablet.controls(nearby);
+  actions.find(action=>action.label==='Ver propiedades').run();
+  const properties=tablet.editPage();
+  assert.ok(properties.lines.some(line=>/elevación/i.test(line)));
+  assert.ok(properties.lines.length>7,'Desktop shows the entire property sheet in a single scrollable view.');
+  properties.actions.find(action=>action.label==='Volver al equipo').run();
+  assert.equal(tablet.mode,'overview');
+
+  // Using XR head and wrist coordinates must work with the base camera elsewhere.
+  const head=new f.THREE.PerspectiveCamera(),wrist=new f.THREE.Group();
+  head.position.copy(camera.position);wrist.position.copy(camera.position);wrist.position.y-=.45;
+  f.root.add(head,wrist);head.lookAt(aim);head.updateWorldMatrix(true,false);
+  camera.position.set(40,1,40);f.ctx.vrMode=true;
+  f.ctx.renderer={xr:{getCamera:()=>head}};terminal.tablet=wrist;
+  tablet.beginProximity();assert.equal(tablet.observe(),true);assert.equal(tablet.focus,vehicle.id);
+  const xrNear=tablet.pages().find(page=>page.name===nearby.name);
+  const xrActions=tablet.controls(xrNear);
+  assert.ok(xrActions.filter(a=>a.modelId).every(a=>a.modelId.startsWith('equipment.vehicle.')));
+  const i=xrActions.findIndex(action=>action.modelId==='equipment.vehicle.pallet-truck-manual');
+  assert.notEqual(i,-1);
+  assert.equal(tablet.press(xrNear,35+i%3*286,245+Math.floor(i/3)*Math.min(65,210/Math.ceil(xrActions.length/3))),true);
+  assert.equal(f.runtime.records.get(vehicle.id).object,vehicle.object);
+  assert.match(tablet.statusFor(tablet.editPage()),/reinician las cargas y los contadores/);
+  await tablet.editPage().actions.find(action=>action.label==='Confirmar cambio').run();
+  assert.equal(f.runtime.records.get(vehicle.id).components.vehicle.config.variant,'pallet-truck-manual');
+  assert.equal(f.runtime.records.get(robot.id).object,robot.object);
 });
 
 test('Jarvis plans, native models, saved alternatives and shared checkpoints use the same design',async t=>{

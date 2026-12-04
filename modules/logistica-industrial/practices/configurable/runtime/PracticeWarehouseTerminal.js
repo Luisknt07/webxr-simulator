@@ -47,6 +47,7 @@ function addBox(parent,w,h,d,color,x,y,z) {
 }
 function sectionRows(page) {
   const lines=page.lines.length?page.lines:['Sin registros.'];
+  if(page.singlePage)return [{name:page.name,lines,part:1,parts:1}];
   const pages=[];
   for(let start=0;start<lines.length;start+=PAGE_ROWS)pages.push({name:page.name,lines:lines.slice(start,start+PAGE_ROWS),part:start/PAGE_ROWS+1,parts:Math.ceil(lines.length/PAGE_ROWS)});
   return pages;
@@ -128,7 +129,7 @@ export default class PracticeWarehouseTerminal {
   constructor(controller,dom) {
     this.controller=controller;this.ctx=controller.editor.ctx;this.runtime=controller.runtime;
     this.manifest=controller.manifest;this.dom=dom;this.labels=new Map();this.logs=[];this.pending=new Map();
-    this.page=0;this.nextAt=0;this.opened=false;this.scannerEquipped=false;
+    this.page=0;this.nextAt=0;this.opened=false;this.scannerEquipped=false;this.unreadScan=false;
     this.docks=[];this.dockPoint=new THREE.Vector3();this.ray=new THREE.Raycaster();this.ray.far=3.5;
     if(this.runtime){
       this.runtime.warehouseTerminal=this;
@@ -370,6 +371,7 @@ export default class PracticeWarehouseTerminal {
     this.scannerEquipped=equipped;
     this.equippedSide=source?this.ctx.raycontrol?.controllers?.find(row=>row.controller===source)?.inputSource?.handedness:null;
     if(equipped){
+      if(this.equipment)this.equipment.follow=false;
       this.activeDock=this.activeDock||this.docks[0]||null;
       this.message=SCAN_HINT;this.mountTools();this.reconcile();
       if(this.ctx.vrMode)this.ctx.warehouseXR=this;
@@ -427,7 +429,7 @@ export default class PracticeWarehouseTerminal {
       }
     }
   }
-  toggle() {
+  toggle(followNearby=true) {
     if(!this.controller.current())return false;
     if(!this.ctx.vrMode&&!this.opened&&this.runtime?.held?.size){
       for(const hand of this.runtime.held.keys())if(!hand.userData.sharedRemoteGrab){
@@ -447,6 +449,15 @@ export default class PracticeWarehouseTerminal {
     }
     this.opened=!this.opened;this.lastSignature='';
     if(this.opened){
+      if(followNearby&&!this.handTask){
+        if(this.unreadScan&&this.selection){
+          if(this.equipment)this.equipment.follow=false;
+          this.page=0;
+        }else if(this.equipment){
+          this.equipment.beginProximity();
+        }
+        this.unreadScan=false;
+      }
       if(this.ctx.vrMode)this.ctx.warehouseXR=this;
       this.mountTools();this.reconcile();this.syncDesktopPresentation();this.load();this.refresh();
     }else{
@@ -721,10 +732,15 @@ export default class PracticeWarehouseTerminal {
       this.describe(this.selection.product,this.selection.box):rows.find(row=>row.code===this.selected?.code)||this.selected;
     const packing=this.runtime.packingChallenge?.status();
     const groups=this.sections(rows,selected);
+    const previous=this.pages?.[this.page];
     const showNearby=this.equipment?.observe();
     if(this.equipment)groups.push(...this.equipment.pages());
     this.pages=(packing?.available ? addPackingPage(groups,packing) : groups).flatMap(sectionRows);
     if(showNearby)this.page=this.pages.findIndex(p=>p.name==='Equipo cercano');
+    else if(previous){
+      const first=this.pages.findIndex(p=>p.name===previous.name);
+      if(first>=0)this.page=first+Math.min(previous.part||1,this.pages[first].parts)-1;
+    }
     this.page=Math.max(0,Math.min(this.page,this.pages.length-1));const page=this.pages[this.page];
     const title=page.name+(page.parts>1?' · '+page.part+'/'+page.parts:'');
     const sections=this.pages.map((p,i)=>p.part===1?[i,p.name]:null).filter(Boolean);
@@ -756,13 +772,13 @@ export default class PracticeWarehouseTerminal {
       const contentKey=JSON.stringify([this.page,page.lines,photoKey,canSeal,equipmentTarget,actionLabels,modelKey]);
       if(contentKey!==this.contentKey){
         const equipmentView=actionLabels?.length?this.equipment.mode:null;
-        const scrollTop=this.contentPage===this.page&&this.contentEquipmentView===equipmentView?this.list.scrollTop:0;
+        const scrollTop=this.contentPage===this.page&&this.contentEquipmentView===equipmentView&&this.contentEquipmentTarget===equipmentTarget?this.list.scrollTop:0;
         this.list.textContent='';this.list.setAttribute('aria-label',title);
         if(photo)this.showProductCard(card,photo,canTake);
         const lines=modelKey?.length&&!nearbyCard?[]:photo?page.lines.slice(2):page.lines;
         for(const line of lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
         this.equipment?.renderDOM(page);
-        this.list.scrollTop=scrollTop;this.contentPage=this.page;this.contentEquipmentView=equipmentView;this.contentKey=contentKey;
+        this.list.scrollTop=scrollTop;this.contentPage=this.page;this.contentEquipmentView=equipmentView;this.contentEquipmentTarget=equipmentTarget;this.contentKey=contentKey;
       }
       this.status.textContent=notice;
       if(packing?.available)showPackingAction(this,page,packing);
@@ -960,6 +976,8 @@ export default class PracticeWarehouseTerminal {
   }
   capture(product,box) {
     this.handNotice='';
+    if(this.equipment)this.equipment.follow=false;
+    this.unreadScan=!this.opened;
     this.selection={product,box};
     const row=this.selected=this.describe(product,box);this.page=0;
     this.productPhoto?.cancel?.();

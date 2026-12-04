@@ -47,9 +47,9 @@ export default class DemoMissionTablet {
   }
   open(name=missionPage){
     const t=this.terminal;
-    if(!t.opened && !t.toggle())return;
+    if(!t.opened && !t.toggle(false))return;
     const index=t.pages?.findIndex(p=>p.name===name);
-    if(index>=0){t.page=index;t.lastSignature='';t.refresh();}
+    if(index>=0){if(t.equipment)t.equipment.follow=false;t.page=index;t.lastSignature='';t.refresh();}
   }
   selectedResult(){
     const results=this.missions.results;

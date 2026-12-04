@@ -17,6 +17,26 @@ function handoffFixture(vrMode=false){
   terminal.pages=[{name:'Lectura',part:1}];terminal.opened=true;
   return {terminal,product,hand,runtime,ctx,controller};
 }
+test('opening the tablet shows a pending scan once and resumes equipment tracking with the reader in hand',()=>{
+  const {terminal,product}=handoffFixture();
+  let follows=0;
+  terminal.equipment={follow:true,beginProximity(){this.follow=true;follows++;}};
+  terminal.dom.createElement=()=>({});
+  terminal.describe=()=>({name:'Botella',sku:'PACK-BOTTLE-2',code:'DEM-A74',units:1});
+  terminal.catalogPhoto=()=>null;
+  terminal.scannerEquipped=true;
+  terminal.toggle();
+  terminal.capture(product);
+  assert.equal(terminal.toggle(),true);
+  assert.equal(terminal.page,0);
+  assert.equal(terminal.equipment.follow,false);
+  assert.equal(follows,0);
+  terminal.toggle();
+  assert.equal(terminal.toggle(),true);
+  assert.equal(follows,1);
+  assert.equal(terminal.equipment.follow,true);
+  assert.equal(terminal.scannerEquipped,true);
+});
 test('scanned unit stays in place on denial, then the tablet stows on a pickup and waits for room custody before confirming packing',()=>{
   const {terminal,product,hand,runtime,ctx,controller}=handoffFixture();
   controller.options.canRecord=()=>false;

@@ -95,7 +95,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
       {name:'Trazabilidad',lines:this.logs.slice().reverse().map(o=>o.code+' · '+o.place+' · '+stamp(o.time)+' · '+(o.savedAt?new Date(o.savedAt).toLocaleString('es')+' · '+o.actor:'Pendiente de guardar'))});
     return pages;
   }
-  toggle(){this.loaded=false;this.nextRead=Date.now()+5000;return super.toggle();}
+  toggle(followNearby=true){this.loaded=false;this.nextRead=Date.now()+5000;return super.toggle(followNearby);}
   openMissions(){this.missionTablet?.open();}
   pressScreen(uv){if(this.opened && this.missionTablet?.press(uv))return;super.pressScreen(uv);}
   tagScan(event){
