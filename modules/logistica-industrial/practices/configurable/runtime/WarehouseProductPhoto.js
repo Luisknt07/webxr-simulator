@@ -29,7 +29,7 @@ function photograph(renderer,canvas,product,box,boxes,printedLabel) {
     mesh.matrixAutoUpdate=false;mesh.matrix.multiplyMatrices(inverse,node.matrixWorld);group.add(mesh);
   }
   function visit(node){
-    if(!node.visible||node.userData.editorHelper||node.userData.editorRuntimeHelper)return;
+    if(!node.visible||node.userData.editorHelper||(node.userData.editorRuntimeHelper&&!node.userData.packingBoxLid))return;
     if(node.isMesh&&node.geometry)addSurface(node);
     node.children.forEach(visit);
   }

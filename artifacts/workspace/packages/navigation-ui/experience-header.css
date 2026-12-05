@@ -164,6 +164,9 @@ body:has(.st-practice-guide[data-guide-mode=tour]:not([hidden])) .equipment-stud
 .st-warehouse-tablet ul{overflow-y:auto;overscroll-behavior:contain;margin:0;padding:1px 12px;list-style:none;text-align:left}
 .st-warehouse-tablet li{padding:6px 0;border-bottom:1px solid #2f4850;overflow-wrap:anywhere}
 .st-warehouse-tablet .st-wms-product-card{display:flex;align-items:center;gap:12px;padding-block:9px}
+.st-warehouse-tablet [data-wms-packing-row]{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.st-warehouse-tablet [data-wms-packing-row] strong{flex:1 0 100%;color:#d3e9e3}
+.st-warehouse-tablet [data-wms-packing-action]:first-of-type{background:#79dcc0;color:#10312f;font-weight:700}
 .st-wms-product-card figure{flex:0 0 34%;max-width:150px;margin:0}
 .st-wms-product-card canvas{display:block;width:100%;height:auto;border-radius:5px}
 .st-wms-product-card figcaption{margin-top:3px;color:#afc6c4;font-size:.78em;line-height:1.2}

@@ -84,7 +84,7 @@ export default class DemoMissionTablet {
     }else{
       lines=[resources[p.route],ruleText(p.route,p.goal,m.limits(p.route)),
         p.route==='receiving'?'Elige dónde dejar cada pallet. Las celdas ocupadas están bloqueadas.':
-        p.route==='dispatch'?'El monitor recibirá un pedido de cuatro cajas de la referencia elegida.':'Escanea tres unidades por caja, precinta las cuatro y entrega el pallet al rack.'];
+        p.route==='dispatch'?'El monitor recibirá un pedido de cuatro cajas de la referencia elegida.':'Escanea tres unidades por caja. Escanea la caja para cerrar sus solapas y aplicar cinta. Entrega el pallet de cuatro cajas a la estantería.'];
       if(p.route==='receiving'){
         const preview=m.receiptPreview(p.slots);
         if(preview)lines.push('Por centros en planta: '+meters(preview.distance)+' · Apoyo más alto: '+meters(preview.height)+'.');

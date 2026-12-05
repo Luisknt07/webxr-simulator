@@ -4,7 +4,7 @@ import EquipmentTablet from '../../../functions/equipamiento/runtime/EquipmentTa
 import XRMenuLauncher from '../../../../../packages/navigation-ui/XRMenuLauncher.js';
 import {createWarehouseReader} from '../../../functions/almacenamiento/runtime/WarehouseReader.js';
 import {scannedPhoto} from './WarehouseProductPhoto.js';
-import {addPackingPage, pressPackingAction, productActionArea, selectedFullBox, showPackingAction} from './PackingChallengeTablet.js';
+import {addPackingPage, packingControls, pressPackingAction, productActionArea, showPackingAction} from './PackingChallengeTablet.js';
 import catalog from '../CediProductCatalog.cjs';
 
 const PAGE_ROWS = 7;
@@ -163,7 +163,6 @@ export default class PracticeWarehouseTerminal {
     texture.anisotropy=Math.min(4,this.ctx.renderer?.capabilities?.getMaxAnisotropy?.()||1);
     const root=helper(new THREE.Group());root.name='Etiqueta Code 39 · '+code;
     const object=product.object,center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
-    const w=Math.min(.33,size.x*.68),h=Math.min(w*.42,size.y*.46);
     const material=new THREE.MeshBasicMaterial({map:texture,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1});
     // Locate the surface of the actual box, not the pallet runners underneath.
     object.updateWorldMatrix(true,true);
@@ -173,16 +172,28 @@ export default class PracticeWarehouseTerminal {
     const individual=source?.loadMode!=='pallet'&&!this.identity(product).boxes.length&&!object.userData.forkPockets;
     const printStock=individual&&stock.length===1?stock[0]:null;
     if(printStock)root.add(labelOnStock(object,printStock,material));
-    const sides=printStock?(printStock.material.userData.warehouseLabelSurface==='sleeve'?[]:[-1]):[-1,1];
-    let g;
-    for(const sign of sides){
-      const origin=new THREE.Vector3(center.x+.07*size.x,center.y+.13*size.y,center.z+sign*(size.z+.1));
-      const target=origin.clone();target.z-=sign;object.localToWorld(origin);object.localToWorld(target);
-      const hit=new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObjects(surfaces,false)[0];
-      if(!hit)continue;
-      if(!g)g=new THREE.PlaneBufferGeometry(w,h);
-      const label=helper(new THREE.Mesh(g,material));label.position.copy(object.worldToLocal(hit.point.clone()));
-      label.position.z+=sign*.002;label.rotation.y=sign===1?0:Math.PI;root.add(label);
+    const ends=printStock?(printStock.material.userData.warehouseLabelSurface==='sleeve'?[]:[-1]):[-1,1];
+    // A row of open packing cartons can hide both end labels. The same code
+    // on a side remains reachable below the flaps and the ends of the tape.
+    const faces=product.packing?[['z',ends],['x',[-1,1]]]:[['z',ends]];
+    for(const [axis,signs] of faces){
+      const across=axis==='z'?'x':'z';
+      const width=Math.min(.33,size[across]*.68),height=Math.min(width*.42,size.y*.46);
+      let geometry;
+      for(const sign of signs){
+        const origin=center.clone();
+        origin[across]+=.07*size[across];
+        origin.y+=size.y*(product.packing?-.06:.13);
+        origin[axis]+=sign*(size[axis]+.1);
+        const target=origin.clone();target[axis]-=sign;object.localToWorld(origin);object.localToWorld(target);
+        const hit=new THREE.Raycaster(origin,target.sub(origin).normalize()).intersectObjects(surfaces,false)[0];
+        if(!hit)continue;
+        if(!geometry)geometry=new THREE.PlaneBufferGeometry(width,height);
+        const label=helper(new THREE.Mesh(geometry,material));label.position.copy(object.worldToLocal(hit.point.clone()));
+        label.position[axis]+=sign*.002;
+        label.rotation.y=axis==='x'?sign*Math.PI/2:(sign===1?0:Math.PI);
+        root.add(label);
+      }
     }
     if(!root.children.length){material.dispose();texture.dispose();return;}
     const cartons=cartonLabels(this.dom,product,this.identity(product).boxes,texture.anisotropy);
@@ -217,7 +228,7 @@ export default class PracticeWarehouseTerminal {
     if(!this.xrLauncher){
       this.xrLauncher=new XRMenuLauncher(ctx,{
         open:()=>this.toggle(), isOpen:()=>this.opened&&!!this.tabletHand, enabled:()=>this.xrAvailable(),
-        label:()=>this.opened?'Guardar WMS':this.handTask?.stage==='done'?'Escanear otro':
+        label:()=>this.opened?'Guardar WMS':this.handTask?.stage==='done'?(this.handTask.cartonId&&!this.unreadScan?'Preparar caja':'Escanear otro'):
           this.handTask?.stage==='held'?'Producto en mano':'Tableta WMS',
         hint:()=>this.handTask?.xr?({reach:'Toca el producto y usa Agarre',held:'Suelta dentro de la caja',settling:'Esperando a la sala…',
           done:this.handTask.hint}[this.handTask.stage]||'Apunta, pulsa o toca'):'Apunta, pulsa o toca',
@@ -429,27 +440,36 @@ export default class PracticeWarehouseTerminal {
       }
     }
   }
-  toggle(followNearby=true) {
+  toggle(followNearby=true, {showCarton=true}={}) {
     if(!this.controller.current())return false;
     if(!this.ctx.vrMode&&!this.opened&&this.runtime?.held?.size){
       for(const hand of this.runtime.held.keys())if(!hand.userData.sharedRemoteGrab){
         this.runtime.notify?.('Suelta la carga para volver a usar el lector.');return false;
       }
     }
+    let carton;
     if(!this.opened&&this.handTask){
       this.updateHandTask();
       if(!this.ctx.vrMode&&['held','pending','settling'].includes(this.handTask?.stage)){
         this.runtime.notify?.(this.handTask.hint);return false;
       }
       if(!this.ctx.vrMode||this.handTask?.stage==='done'){
+        if(showCarton&&!this.unreadScan&&this.handTask?.stage==='done'&&this.handTask.cartonId){
+          carton=this.runtime.packingChallenge?.product(this.handTask.cartonId);
+        }
         this.clearHandTask();
-        this.productPhoto?.cancel?.();this.productPhoto=null;this.selection=null;
-        this.selected=null;this.page=0;
+        if(!this.unreadScan){
+          this.productPhoto?.cancel?.();this.productPhoto=null;this.selection=null;
+          this.selected=null;this.page=0;
+        }
       }
     }
     this.opened=!this.opened;this.lastSignature='';
     if(this.opened){
-      if(followNearby&&!this.handTask){
+      if(carton){
+        this.selectProductCard(carton);
+        this.message='Caja de embalaje seleccionada.';
+      }else if(followNearby&&!this.handTask){
         if(this.unreadScan&&this.selection){
           if(this.equipment)this.equipment.follow=false;
           this.page=0;
@@ -676,6 +696,7 @@ export default class PracticeWarehouseTerminal {
         const id=task.product.sourceEntry?.id;
         const live=this.runtime.products.get(task.product.object)||
           id&&[...this.runtime.products.values()].find(p=>p.sourceEntry?.id===id);
+        task.cartonId=live?.packedInto?.record?.id;
         task.stage='done';task.hint=live?.packedInto?'Producto colocado en la caja.':live?'Producto soltado.':'Consulta la ubicación actual en la tableta.';
         this.handNotice=task.hint;this.runtime.notify?.(task.hint);
       }
@@ -691,7 +712,8 @@ export default class PracticeWarehouseTerminal {
       const button=(label,attr,action)=>{const b=this.dom.createElement('button');b.type='button';b.textContent=label;
         b.setAttribute(attr,'');b.addEventListener('click',action);panel.appendChild(b);return b;};
       this.releaseButton=button('Soltar producto','data-wms-release',()=>this.releaseSelection());
-      this.readerButton=button('Escanear otro','data-wms-reader',()=>{if(this.toggle())this.setScanner(true);});
+      this.cartonButton=button('Preparar caja','data-wms-carton',()=>this.toggle(false));
+      this.readerButton=button('Escanear otro','data-wms-reader',()=>{if(this.toggle(false,{showCarton:false}))this.setScanner(true);});
       for(const type of ['pointerdown','pointerup','mousedown','mouseup','click'])panel.addEventListener(type,e=>e.stopPropagation());
       this.dom.body.appendChild(panel);
     }
@@ -704,6 +726,7 @@ export default class PracticeWarehouseTerminal {
     if(this.handStatus.textContent!==report)this.handStatus.textContent=report;
     const hideRelease=task.stage!=='held',hideReader=task.stage!=='done';
     if(this.releaseButton.hidden!==hideRelease)this.releaseButton.hidden=hideRelease;
+    this.cartonButton.hidden=hideReader||!task.cartonId;
     if(this.readerButton.hidden!==hideReader)this.readerButton.hidden=hideReader;
   }
   showProductCard(row,photo,canTake){
@@ -744,19 +767,24 @@ export default class PracticeWarehouseTerminal {
     this.page=Math.max(0,Math.min(this.page,this.pages.length-1));const page=this.pages[this.page];
     const title=page.name+(page.parts>1?' · '+page.part+'/'+page.parts:'');
     const sections=this.pages.map((p,i)=>p.part===1?[i,p.name]:null).filter(Boolean);
-    const photo=page.name==='Lectura'&&page.part===1&&selected&&this.productPhoto;
+    const reading=page.name==='Lectura'&&page.part===1&&selected;
+    if(reading&&this.selection&&this.productPhoto?.source==='model'){
+      const {product,box}=this.selection,state=this.cartonPhotoState(product,box);
+      if(state!=null&&state!==this.productPhotoState)this.updateProductPhoto(product,box,selected,state);
+    }
+    const photo=reading&&this.productPhoto;
     let card=selected;
     if(photo&&this.manifest.operatingData&&!this.selection?.box&&selected.physicalItems.length>1){
       card={...selected,name:'Carga mixta',sku:selected.physicalItems.map(([sku,quantity])=>sku+' × '+quantity).join(' · ')};
     }
-    const canSeal=selectedFullBox(this,packing)&&this.canOperate();
-    const canTake=photo&&this.canTakeSelection()&&!canSeal,notice=this.equipment?.statusFor(page)||this.handNotice||this.message;
-    const photoKey=photo&&[card.code,card.sku,photo.source,canTake];
+    const boxControls=this.packingButtons=packingControls(this,page,packing);
+    const canTake=photo&&this.canTakeSelection(),notice=this.equipment?.statusFor(page)||this.handNotice||this.message;
+    const photoKey=photo&&[card.code,card.sku,photo.source,canTake,this.productPhotoState];
     const actionLabels=this.equipment?.controls(page).map(action=>action.label);
     const equipmentTarget=actionLabels?.length?this.equipment.focus:null;
     const modelKey=this.equipment?.visuals(page).map(card=>[card.key,card.label]);
     const nearbyCard=page.name==='Equipo cercano'&&modelKey?.length;
-    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey,this.scannerEquipped,canSeal,equipmentTarget,actionLabels,modelKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
+    const signature=JSON.stringify([page,sections,notice,this.ctx.vrMode,photoKey,this.scannerEquipped,boxControls,equipmentTarget,actionLabels,modelKey]);if(signature===this.lastSignature)return;this.lastSignature=signature;
     if(this.panel&&!this.ctx.vrMode){
       this.scannerButton.textContent=this.scannerEquipped?'Guardar lector':'Activar lector';
       this.scannerButton.setAttribute('aria-pressed',String(this.scannerEquipped));
@@ -769,19 +797,23 @@ export default class PracticeWarehouseTerminal {
         this.sectionKey=sectionKey;
       }
       this.section.value=String(this.page-page.part+1);
-      const contentKey=JSON.stringify([this.page,page.lines,photoKey,canSeal,equipmentTarget,actionLabels,modelKey]);
+      const contentKey=JSON.stringify([this.page,page.lines,photoKey,boxControls,equipmentTarget,actionLabels,modelKey]);
       if(contentKey!==this.contentKey){
         const equipmentView=actionLabels?.length?this.equipment.mode:null;
-        const scrollTop=this.contentPage===this.page&&this.contentEquipmentView===equipmentView&&this.contentEquipmentTarget===equipmentTarget?this.list.scrollTop:0;
+        const packingTarget=boxControls?.id;
+        const sameContent=this.contentPage===this.page&&this.contentPackingTarget===packingTarget&&
+          this.contentEquipmentView===equipmentView&&this.contentEquipmentTarget===equipmentTarget;
+        const scrollTop=sameContent?this.list.scrollTop:0;
         this.list.textContent='';this.list.setAttribute('aria-label',title);
+        showPackingAction(this,boxControls);
         if(photo)this.showProductCard(card,photo,canTake);
         const lines=modelKey?.length&&!nearbyCard?[]:photo?page.lines.slice(2):page.lines;
         for(const line of lines){const li=this.dom.createElement('li');li.textContent=line;this.list.appendChild(li);}
         this.equipment?.renderDOM(page);
-        this.list.scrollTop=scrollTop;this.contentPage=this.page;this.contentEquipmentView=equipmentView;this.contentEquipmentTarget=equipmentTarget;this.contentKey=contentKey;
+        this.list.scrollTop=scrollTop;this.contentPage=this.page;this.contentPackingTarget=packingTarget;
+        this.contentEquipmentView=equipmentView;this.contentEquipmentTarget=equipmentTarget;this.contentKey=contentKey;
       }
       this.status.textContent=notice;
-      if(packing?.available)showPackingAction(this,page,packing);
     }
     if(!this.screenSurface||!this.ctx.vrMode)return;
     const {ctx,texture}=this.screenSurface;
@@ -797,19 +829,19 @@ export default class PracticeWarehouseTerminal {
         ctx.fillStyle='#0f302d';ctx.font='bold 25px sans-serif';ctx.fillText('Tomar con la mano libre',r.x+12,r.y+32,r.width-24);
       }
       ctx.fillStyle='#edf6f5';
-      ctx.font='23px sans-serif';page.lines.slice(2).forEach((line,i)=>ctx.fillText(line,24,289+i*36,850));
+      ctx.font='23px sans-serif';page.lines.slice(2,boxControls?4:undefined).forEach((line,i)=>ctx.fillText(line,24,289+i*36,850));
     }else if(nearbyCard||(!modelKey?.length&&actionLabels?.length)){
       const x=nearbyCard?461:24;
       ctx.fillStyle='#edf6f5';ctx.font='23px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,x,89+i*28,874-x));
     }else if(!modelKey?.length){
-      ctx.fillStyle='#edf6f5';ctx.font='27px sans-serif';page.lines.forEach((line,i)=>ctx.fillText(line,24,111+i*47,850));
+      ctx.fillStyle='#edf6f5';ctx.font='27px sans-serif';page.lines.slice(0,boxControls?5:undefined).forEach((line,i)=>ctx.fillText(line,24,111+i*47,850));
     }
     this.equipment?.draw(ctx,page);
     ctx.fillStyle='#b5cbc9';ctx.font='22px sans-serif';ctx.fillText(notice,24,468,850);
     ctx.fillStyle='#214a50';ctx.fillRect(0,490,900,90);ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';
     if(this.scannerEquipped){ctx.fillStyle='#276951';ctx.fillRect(225,490,225,90);ctx.fillStyle='#fff';}
     ['‹ Anterior',this.scannerEquipped?'Guardar lector':'Activar lector','Cerrar tableta','Siguiente ›'].forEach((s,i)=>ctx.fillText(s,12+i*225,549,202));texture.needsUpdate=true;
-    if(packing?.available)showPackingAction(this,page,packing);
+    showPackingAction(this,boxControls);
   }
   setRay(source,evt) {
     if(source){
@@ -974,15 +1006,29 @@ export default class PracticeWarehouseTerminal {
     }
     this.drawLaser(now);
   }
-  capture(product,box) {
-    this.handNotice='';
-    if(this.equipment)this.equipment.follow=false;
-    this.unreadScan=!this.opened;
-    this.selection={product,box};
-    const row=this.selected=this.describe(product,box);this.page=0;
+  cartonPhotoState(product,box) {
+    if(box||!product.packing)return null;
+    const challenge=this.runtime.packingChallenge,lid=challenge?.lids?.get(product.object);
+    if(!lid||challenge.movingLids.has(lid))return null;
+    return [lid.closed,lid.sealed,product.packing.items.size].join('/');
+  }
+  updateProductPhoto(product,box,row,state) {
     this.productPhoto?.cancel?.();
     this.productPhoto=scannedPhoto(this,product,box,row);
-    this.contentKey=null;this.lastSignature='';
+    this.productPhotoState=state;
+  }
+  selectProductCard(product,box) {
+    this.handNotice='';
+    if(this.equipment)this.equipment.follow=false;
+    this.selection={product,box};
+    const row=this.selected=this.describe(product,box);this.page=0;
+    this.updateProductPhoto(product,box,row,this.cartonPhotoState(product,box));
+    this.contentKey=null;this.lastSignature='';this.pages=null;
+    return row;
+  }
+  capture(product,box) {
+    this.unreadScan=!this.opened;
+    const row=this.selectProductCard(product,box);
     if(!this.canOperate()){
       this.message='Consulta de observador. El historial muestra las lecturas registradas en la sala.';return;
     }

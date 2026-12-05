@@ -776,6 +776,7 @@ export default class StudioExperience {
     // the latest replicated transforms so no held/released outline stays behind.
     const feedbackDelta=this.lastFeedbackTime?Math.min(.1,(now-this.lastFeedbackTime)/1000):1/60;this.lastFeedbackTime=now;
     if(this.editor.simulation&&this.editor.simulation.productFeedback)this.editor.simulation.productFeedback.update(this.editor.simulationPaused?feedbackDelta:0);
+    if(this.room && this.room.role !== 'host' && this.editor.simulationPaused) this.editor.simulation?.packingChallenge?.updateLids(feedbackDelta);
     if (this.room && this.room.role === 'host' && now - this.lastPublish > 750) { this.lastPublish = now; this.publishRoom().catch(error => this.message('Estado compartido pendiente: ' + error.message)); }
     const data = this.ctx.desktopControllerData;
     const current = data && data.currentIntersection, hit = current && (current.intersection || current);

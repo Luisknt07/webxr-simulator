@@ -31,6 +31,28 @@ test('cancelling the first hand or losing tracked pose cannot leave a latent two
  const f=fixture({mass:12,width:.5});try{f.left.pose([-.26,1.1,0]);f.right.pose([.26,1.1,0]);f.left.down();f.left.up();assert.equal(f.runtime.manualProducts.pending.size,0);f.right.down();assert.equal(f.product.heldBy,null);}finally{f.close();}
 });
 
+test('a tracked grip slides along a wall while pressed against it, then withdraws and releases',()=>{
+ const f=fixture();
+ try{
+  const wall=new T.Mesh(new T.BoxBufferGeometry(.05,2,2),new T.MeshBasicMaterial());
+  wall.position.set(.55,1.2,0);f.root.add(wall);f.ctx.collisionWorld.invalidate(wall);
+  f.left.down();
+  f.left.pose([.7,1.1,0]);f.tick(.25);
+  const atWall=f.object.getWorldPosition(new T.Vector3());
+  assert(atWall.x>.3 && atWall.x<.53);
+  const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),.15);
+  f.left.pose([.7,1.43,.16],tilt);f.tick(.25);
+  const slid=f.object.getWorldPosition(new T.Vector3());
+  assert(slid.y-atWall.y>.29 && slid.z-atWall.z>.15,'A blocked wrist turn must still allow motion parallel to the surface.');
+  assert(f.product.bounds.clone().applyMatrix4(f.object.matrixWorld).max.x<.529);
+  f.left.pose([-.16,1.43,.16],tilt);f.tick(.25);
+  assert(f.object.position.x<.04);
+  assert(f.object.getWorldQuaternion(new T.Quaternion()).angleTo(tilt)<.001);
+  assert.equal(f.product.heldBy,f.left.controller);
+  f.left.up();assert.equal(f.product.heldBy,null);
+ }finally{f.close();}
+});
+
 test('a tracked whole-hand grasp is contact based, cancels tracking loss and requires fresh open fingers after a menu',()=>{
  const f=fixture();try{f.left.data.inputSource.hand=new Map();f.left.controller.userData.xrHandContact={valid:true,grasping:false};f.tick();f.left.controller.userData.xrHandContact.grasping=true;f.tick();assert.equal(f.product.heldBy,f.left.controller);assert.equal(f.product.holdInput,'grasp');f.ctx.publicDialogOpen=true;f.tick();assert.equal(f.product.heldBy,null);f.ctx.publicDialogOpen=false;f.tick();assert.equal(f.product.heldBy,null);f.left.controller.userData.xrHandContact.grasping=false;f.tick();const pos=f.product.bounds.getCenter(new T.Vector3()).applyMatrix4(f.object.matrixWorld);f.left.pose(pos.toArray());f.left.controller.userData.xrHandContact.grasping=true;f.tick();assert.equal(f.product.heldBy,f.left.controller);f.left.controller.userData.xrHandContact.valid=false;f.tick();assert.equal(f.product.heldBy,null);}finally{f.close();}
 });

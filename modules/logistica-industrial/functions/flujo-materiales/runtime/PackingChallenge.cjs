@@ -1,4 +1,13 @@
 'use strict';
+const {isClosed} = require('../../../../../packages/physics/shared/packing-box.cjs');
+const PackingBoxLid = require('./PackingBoxLid.cjs');
+
+const transitions = new Map([
+  ['closePackingBox', {from:'open', to:'closed', event:'packing-box-closed', message:'Solapas cerradas. Aplica cinta sobre la junta.'}],
+  ['tapePackingBox', {from:'closed', to:'sealed', event:'packing-box-taped', message:'Caja precintada y lista para trasladar.'}],
+  ['untapePackingBox', {from:'sealed', to:'closed', event:'packing-box-untaped', message:'Cinta retirada. Ya puedes abrir las solapas.'}],
+  ['openPackingBox', {from:'closed', to:'open', event:'packing-box-opened', message:'Caja abierta. Puedes retirar las unidades.'}]
+]);
 
 // The queue component owns the stopwatch and registrations so the ordinary
 // execution checkpoint replicates one authoritative attempt to every headset.
@@ -9,6 +18,7 @@ class PackingChallenge {
     this.boxes = new Set();
     this.units = new Set();
     this.lids = new Map();
+    this.movingLids = new Set();
   }
 
   bind() {
@@ -27,6 +37,7 @@ class PackingChallenge {
       record.components.palletQueue.packingAttempt = {phase:'ready', started:0, finished:0, scanned:[], sealed:[], palletId:''};
       break;
     }
+    this.restoreLids();
   }
 
   get station() { return this.runtime.records.get(this.stationId)?.components.palletQueue; }
@@ -42,6 +53,7 @@ class PackingChallenge {
   checkSupplies() {
     if (this.boxes.size < this.station.config.capacity || this.units.size < this.station.config.capacity * this.quota) throw Error('Faltan cajas o productos de la misión en esta instalación.');
     if ([...this.boxes].some(key => this.product(key)?.packing?.items.size)) throw Error('Vacía las cajas de la estación antes de iniciar el cronómetro.');
+    if ([...this.boxes].some(key => isClosed(this.product(key)?.packing)) || this.station.queue.length) throw Error('Prepara las cajas abiertas y el pallet vacío antes de iniciar el cronómetro.');
   }
   scanRegister() {
     const attempt = this.attempt;
@@ -59,26 +71,59 @@ class PackingChallenge {
     if (this.attempt?.phase !== 'running' || !this.units.has(id) || this.attempt.scanned.includes(id)) return false;
     return this.runtime.command(this.stationId, 'registerPackingScan', id);
   }
-  seal(product) {
-    if (!product || !this.boxes.has(product.record?.id)) throw Error('Escanea la caja que quieres precintar.');
+  isBoxAction(action) { return transitions.has(action); }
+
+  requestBox(product, action) {
+    if (!this.isBoxAction(action) || !product?.packing || this.product(product.record?.id) !== product) throw Error('Selecciona una caja de embalaje disponible.');
     const ctx = this.runtime.ctx;
     const eye = ctx.vrMode && ctx.renderer?.xr?.getCamera ? ctx.renderer.xr.getCamera(ctx.camera) : ctx.camera;
     if (eye) {
       product.object.updateWorldMatrix(true,false);
       const bounds = product.bounds.clone().applyMatrix4(product.object.matrixWorld);
-      if (bounds.distanceToPoint(eye.getWorldPosition(new this.THREE.Vector3())) > 1.8) throw Error('Acércate a la caja para aplicar la cinta.');
+      if (bounds.distanceToPoint(eye.getWorldPosition(new this.THREE.Vector3())) > 1.8) throw Error('Acércate a la caja para manipular las solapas o la cinta.');
     }
-    return this.runtime.command(this.stationId, 'tapePackingBox', product.record.id);
+    return this.runtime.command(product.record.id, action);
+  }
+
+  applyBox(product, action) {
+    const transition = transitions.get(action);
+    if (!this.runtime.running || !transition || !product?.packing) return false;
+    const packing = product.packing, id = product.record.id;
+    const state = packing.sealed ? 'sealed' : isClosed(packing) ? 'closed' : 'open';
+    if (state === transition.to) return true;
+    if (state !== transition.from) throw Error(state === 'sealed' ? 'Retira la cinta antes de abrir las solapas.' :
+      state === 'open' ? 'Cierra las solapas antes de aplicar la cinta.' : 'Comprueba el estado de la caja.');
+    if (product.heldBy || product.packedInto || product.palletAssemblyOwner || product.vehicleOwnerId || product.vehicleReservedBy ||
+        product.robotOwnerId || product.robotReservedBy || product.processorLocked || product.item?.palletOwnerId || product.item?.beltId ||
+        this.runtime.records.get(product.sourceEntry?.ownerId)?.components.palletQueue) throw Error('Deja la caja en la mesa para manipularla.');
+    const scored = this.attempt?.phase === 'running' && this.boxes.has(id);
+    if (scored && (action === 'closePackingBox' || action === 'tapePackingBox') &&
+        (packing.items.size !== this.quota || ![...packing.items.keys()].every(unit => this.units.has(unit.record?.id) && this.attempt.scanned.includes(unit.record.id)))) {
+      throw Error('La caja necesita '+this.quota+' productos escaneados dentro para precintarla.');
+    }
+    packing.closed = transition.to !== 'open';
+    packing.sealed = transition.to === 'sealed';
+    if (scored && packing.sealed && !this.attempt.sealed.includes(id)) this.attempt.sealed.push(id);
+    if (scored && action === 'untapePackingBox') this.attempt.sealed = this.attempt.sealed.filter(key => key !== id);
+    this.syncLid(product, false);
+    if (action === 'closePackingBox' || action === 'openPackingBox') {
+      this.runtime.manualProducts.rigidWorld.remove(product);
+      this.runtime.invalidateCollision(product.object);
+    }
+    this.runtime.event(id, transition.event, transition.message);
+    return true;
   }
 
   allowsUnit(box, unit) {
-    if (box.packing?.sealed) return false;
+    if (isClosed(box.packing)) return false;
     if (this.attempt?.phase !== 'running' || !this.boxes.has(box.record?.id)) return true;
     return this.units.has(unit.record?.id) && this.attempt.scanned.includes(unit.record.id) && box.packing.items.size < this.quota;
   }
 
   allowsPallet(record, product) {
-    return record.id !== this.stationId || (this.attempt?.phase === 'running' && !!product.packing?.sealed && this.attempt.sealed.includes(product.record?.id));
+    if (record.id !== this.stationId) return true;
+    const id = product.record?.id;
+    return this.boxes.has(id) && !!product.packing?.sealed && (this.attempt?.phase === 'ready' || this.attempt?.sealed.includes(id));
   }
 
   perform(action, id) {
@@ -100,16 +145,7 @@ class PackingChallenge {
       if (!attempt.scanned.includes(id)) attempt.scanned.push(id);
       return true;
     }
-    if (action !== 'tapePackingBox' || !this.boxes.has(id)) return false;
-    if (attempt.sealed.includes(id)) return true;
-    if (!product?.packing || product.heldBy || product.packedInto || product.vehicleOwnerId || product.item?.palletOwnerId) throw Error('Apoya la caja sobre la mesa para precintarla.');
-    const contents = [...product.packing.items.keys()];
-    if (contents.length !== this.quota || !contents.every(unit => this.units.has(unit.record?.id) && attempt.scanned.includes(unit.record.id))) throw Error('La caja necesita '+this.quota+' productos escaneados dentro antes de aplicar la cinta.');
-    product.packing.sealed = true;
-    attempt.sealed.push(id);
-    this.showLid(product);
-    this.runtime.event(this.stationId,'packing-box-taped','Caja precintada con '+contents.length+' productos registrados.');
-    return true;
+    return action === 'tapePackingBox' && this.boxes.has(id) && this.applyBox(product, action);
   }
 
   palletized() {
@@ -150,7 +186,7 @@ class PackingChallenge {
     if (attempt.phase === 'completed') instruction = 'Pallet entregado. Tiempo final registrado.';
     else if (attempt.phase === 'running') {
       if (palletized >= requiredBoxes) instruction = 'Lleva el pallet con el montacargas a una ubicación libre de la estantería.';
-      else if (readyBoxId) instruction = 'Escanea la caja llena y aplica la cinta.';
+      else if (readyBoxId) instruction = 'Escanea la caja llena, cierra las solapas y aplica la cinta.';
       else if (attempt.sealed.length > palletized) instruction = 'Toma la caja precintada y déjala en el pallet de suelo.';
       else instruction = 'Escanea y coloca '+this.quota+' productos en una caja.';
     }
@@ -158,36 +194,38 @@ class PackingChallenge {
       requiredBoxes, unitsPerBox:this.quota, readyBoxId, boxProgress, instruction};
   }
 
-  showLid(product) {
-    const object = product.object;
-    if (this.lids.has(object)) return;
-    const T = this.THREE, size = product.bounds.getSize(new T.Vector3()), center = product.bounds.getCenter(new T.Vector3());
-    const lid = new T.Group(), geometry = new T.BoxGeometry(1,1,1);
-    const board = new T.MeshStandardMaterial({color:0xbda177,roughness:.91}), adhesive = new T.MeshStandardMaterial({color:0xd7b677,roughness:.36});
-    const piece = (mat,x,y,z,width,height,depth) => {
-      const mesh = new T.Mesh(geometry,mat); mesh.position.set(x,y,z);mesh.scale.set(width,height,depth);lid.add(mesh);
-    };
-    const top = product.bounds.max.y;
-    piece(board,center.x,top-.002,center.z,size.x,.004,size.z);
-    piece(adhesive,center.x,top+.001,center.z,size.x*.14,.002,size.z);
-    for(const side of [-1,1]) piece(adhesive,center.x,top-size.y*.10,center.z+side*(size.z/2+.0005),size.x*.14,size.y*.20,.001);
-    lid.userData.editorRuntimeHelper = true;lid.name = 'Tapas y cinta de embalaje';
-    object.add(lid);this.lids.set(object,{lid,geometry,board,adhesive});
+  syncLid(product, snap) {
+    let lid = this.lids.get(product.object);
+    if (!lid) {
+      lid = new PackingBoxLid(this.THREE, product);
+      this.lids.set(product.object, lid);
+    }
+    lid.closed = isClosed(product.packing);
+    lid.sealed = Boolean(product.packing.sealed);
+    if (snap) {
+      lid.snap(lid.closed, lid.sealed);
+      this.movingLids.delete(lid);
+    } else this.movingLids.add(lid);
   }
-  restoreLids() {
-    if (!this.stationId) return;
-    const sealed = new Set();
+  updateLids(seconds) {
+    for (const lid of this.movingLids) if (lid.step(lid.closed, lid.sealed, seconds)) this.movingLids.delete(lid);
+  }
+  restoreLids(animate = false) {
+    const seen = new Set();
     for (const products of [this.runtime.products,this.runtime.processorRuntime.archive]) {
-      for (const product of products.values()) if (product.packing?.sealed) {
-        sealed.add(product.object);
-        this.showLid(product);
+      for (const product of products.values()) if (product.packing) {
+        seen.add(product.object);
+        const lid = this.lids.get(product.object);
+        if (!animate || !lid) this.syncLid(product, true);
+        else if (lid.closed !== isClosed(product.packing) || lid.sealed !== Boolean(product.packing.sealed)) this.syncLid(product, false);
       }
     }
-    for (const object of this.lids.keys()) if (!sealed.has(object)) this.removeLid(object);
+    for (const object of this.lids.keys()) if (!seen.has(object)) this.removeLid(object);
   }
   removeLid(object) {
-    const {lid,geometry,board,adhesive} = this.lids.get(object);
-    object.remove(lid);geometry.dispose();board.dispose();adhesive.dispose();
+    const lid = this.lids.get(object);
+    this.movingLids.delete(lid);
+    lid.dispose();
     this.lids.delete(object);
   }
   clearLids() { for (const object of this.lids.keys()) this.removeLid(object); }

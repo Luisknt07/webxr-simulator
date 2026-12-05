@@ -154,6 +154,13 @@ async function run() {
   assert.equal(f.ctx.collisionWorld.testBox(boxBounds, {ignore: [f.carton, f.desktop]}), false);
   unchangedOrientation(f, originalOrientation, originalBasis);
   centered(f);
+  const contactReach = reach(f);
+  f.camera.position.x += .18; f.camera.position.y += .12; advance(f);
+  centered(f);
+  assert(Math.abs(reach(f) - contactReach) < .003, 'The box slides sideways and up along the wall while the desired depth remains behind it.');
+  const beforePull = reach(f);
+  wheel(f, {deltaY: -100});
+  close(reach(f), Math.max(.2, beforePull - .12), 'The first reverse wheel tick pulls the box away from its actual contact depth.');
   for (let index = 0; index < 30; index++) f.target.wheel({deltaY: -10000}); advance(f);
   close(reach(f), 0.2, 'The operator can pull the box away from contact.');
   wall.visible = false; f.ctx.collisionWorld.invalidate(wall);

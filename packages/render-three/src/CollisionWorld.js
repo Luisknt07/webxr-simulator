@@ -248,12 +248,13 @@ function shrinkBox(box) {
 
 // Continuous separating-axis test for a translating AABB against one triangle.
 // Surface geometry keeps hollow rooms hollow and handles thin walls at speed.
-function sweepTriangle(box, movement, triangle) {
+function sweepTriangle(box, movement, triangle, normal) {
   const center = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   const edges = [triangle.b.clone().sub(triangle.a), triangle.c.clone().sub(triangle.b), triangle.a.clone().sub(triangle.c)];
-  const axes = AXES.concat([triangle.getNormal(new THREE.Vector3())]);
+  const face = triangle.getNormal(new THREE.Vector3());
+  const axes = AXES.concat([face]);
   edges.forEach(edge => AXES.forEach(axis => axes.push(new THREE.Vector3().crossVectors(edge, axis))));
-  let enter = -Infinity, exit = Infinity;
+  let enter = -Infinity, exit = Infinity, contactAxis;
   for (const axis of axes) {
     if (axis.lengthSq() < 1e-14) continue;
     const a = triangle.a.dot(axis), b = triangle.b.dot(axis), c = triangle.c.dot(axis);
@@ -264,31 +265,61 @@ function sweepTriangle(box, movement, triangle) {
       if (origin + radius < low || origin - radius > high) return null;
     } else {
       const first = (low - radius - origin) / speed, last = (high + radius - origin) / speed;
-      enter = Math.max(enter, Math.min(first, last)); exit = Math.min(exit, Math.max(first, last));
+      const near = Math.min(first, last);
+      if (near > enter) { enter = near; contactAxis = axis; }
+      exit = Math.min(exit, Math.max(first, last));
       if (enter > exit) return null;
     }
   }
   if (exit < 0 || enter > 1) return null;
-  // Existing contact may move out of penetration; never trap an authored actor.
-  if (enter < -1e-7) return null;
+  if (enter < -1e-7) {
+    if (!normal) return null;
+    // With a grip already grazing this face, only resist motion farther into it.
+    normal.copy(face);
+    if (face.dot(center) < face.dot(triangle.a)) normal.negate();
+    return movement.dot(normal) < -EPSILON ? 0 : null;
+  }
+  if (normal) {
+    normal.copy(contactAxis).normalize();
+    if (normal.dot(movement) > 0) normal.negate();
+  }
   return Math.max(0, enter);
 }
 
-function sweepOtherBox(box, movement, other) {
+function sweepOtherBox(box, movement, other, normal) {
   const center = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   const expanded = other.clone().expandByVector(half);
-  if (expanded.containsPoint(center)) return null;
-  let enter = -Infinity, exit = Infinity;
+  if (expanded.containsPoint(center)) {
+    if (!normal) return null;
+    let nearest = Infinity;
+    for (const key of ['x', 'y', 'z']) {
+      const low = center[key] - expanded.min[key], high = expanded.max[key] - center[key];
+      if (Math.min(low, high) < nearest) {
+        nearest = Math.min(low, high);
+        normal.set(0, 0, 0);
+        normal[key] = low < high ? -1 : 1;
+      }
+    }
+    return movement.dot(normal) < -EPSILON ? 0 : null;
+  }
+  let enter = -Infinity, exit = Infinity, contactAxis;
   for (const key of ['x', 'y', 'z']) {
     if (Math.abs(movement[key]) < EPSILON) {
       if (center[key] < expanded.min[key] || center[key] > expanded.max[key]) return null;
     } else {
       const first = (expanded.min[key] - center[key]) / movement[key], last = (expanded.max[key] - center[key]) / movement[key];
-      enter = Math.max(enter, Math.min(first, last)); exit = Math.min(exit, Math.max(first, last));
+      const near = Math.min(first, last);
+      if (near > enter) { enter = near; contactAxis = key; }
+      exit = Math.min(exit, Math.max(first, last));
       if (enter > exit) return null;
     }
   }
-  return exit >= 0 && enter <= 1 ? Math.max(0, enter) : null;
+  if (exit < 0 || enter > 1) return null;
+  if (normal) {
+    normal.set(0, 0, 0);
+    normal[contactAxis] = -Math.sign(movement[contactAxis]);
+  }
+  return Math.max(0, enter);
 }
 
 /** Kinematic surface collisions shared by authoring, desktop, WebXR and equipment. */
@@ -706,21 +737,42 @@ export default class CollisionWorld {
     return this.triangles(inner, options, triangle => inner.intersectsTriangle(triangle)) || this.insideSolid(inner.getCenter(new THREE.Vector3()), options);
   }
 
-  sweepBox(box, movement, options = {}) {
+  sweepBox(box, movement, options = {}, normal = null) {
     this._ensureFresh();
     const inner = shrinkBox(box), broad = box.clone().union(box.clone().translate(movement));
     let fraction = 1;
+    const candidate = normal && new THREE.Vector3();
+    const record = hit => {
+      if (hit === null || hit >= fraction) return;
+      fraction = hit;
+      if (normal) normal.copy(candidate);
+    };
     this.triangles(broad, options, triangle => {
-      const hit = sweepTriangle(inner, movement, triangle);
-      if (hit !== null) fraction = Math.min(fraction, hit);
+      record(sweepTriangle(inner, movement, triangle, candidate));
       return false;
     });
     (options.extraBoxes || []).forEach(other => {
-      const hit = sweepOtherBox(inner, movement, shrinkBox(other));
-      if (hit !== null) fraction = Math.min(fraction, hit);
+      if (broad.intersectsBox(other)) record(sweepOtherBox(inner, movement, shrinkBox(other), candidate));
     });
     if (fraction < 1 && movement.length() > EPSILON) fraction = Math.max(0, fraction - SKIN / movement.length());
     return {fraction, blocked: fraction < 1, movement: movement.clone().multiplyScalar(fraction)};
+  }
+
+  // A held object can slide along a face and then along a second face at a corner.
+  slideBox(box, movement, options = {}) {
+    const bounds = box.clone(), remaining = movement.clone();
+    const travelled = new THREE.Vector3(), normal = new THREE.Vector3();
+    for (let i = 0; i < 3 && remaining.lengthSq() > 1e-12; i++) {
+      const hit = this.sweepBox(bounds, remaining, options, normal);
+      travelled.add(hit.movement);
+      if (!hit.blocked) break;
+      bounds.translate(hit.movement);
+      remaining.sub(hit.movement);
+      const inward = remaining.dot(normal);
+      if (inward >= -EPSILON) break;
+      remaining.addScaledVector(normal, -inward);
+    }
+    return travelled;
   }
 
   moveObject(object, desiredLocalPosition, options = {}) {

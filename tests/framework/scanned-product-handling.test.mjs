@@ -54,8 +54,7 @@ test('a scanned bottle stays physical from desktop pickup through placement in t
     assert.equal(runtime.releaseScannedProduct().ok, false, 'The box is full.');
     assert.equal(runtime.held.get(hand), bottle, 'Retain the bottle for another destination.');
     box.packing.limit = limit;
-    const placed = runtime.releaseScannedProduct();
-    assert.equal(placed.ok, true, placed.message);
+    bottle.stateEntry.state.onSelectStart({point:center(bottle)}, hand);
     assert.equal(bottle.packedInto, box);
     assert.equal(box.packing.items.size, 1);
     assert.equal(runtime.held.has(hand), false);

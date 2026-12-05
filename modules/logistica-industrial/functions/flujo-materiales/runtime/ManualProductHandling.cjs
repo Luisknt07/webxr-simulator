@@ -1,4 +1,5 @@
 'use strict';
+const packingBox=require('../../../../../packages/physics/shared/packing-box.cjs');
 
 // Native product custody stays in SimulationRuntime. This bounded, 60 Hz
 // contact solver adds direct rigid grips, loose-body motion and open packing.
@@ -42,7 +43,7 @@ function create(THREE,runtime){
   const settings=helper.settings(p);if(settings.mode==='dynamic'&&settings.startAwake)helper.fall(p);
  };
  helper.policy=p=>{
-  if(p.packedInto?.packing?.sealed)return{allowed:false,reason:'La caja está precintada.'};
+  if(packingBox.isClosed(p.packedInto?.packing))return{allowed:false,reason:p.packedInto.packing.sealed?'Retira la cinta y abre las solapas de la caja.':'Abre las solapas de la caja para retirar el producto.'};
   const m=runtime.productMetadata(p),s=size(p),span=Math.max(...s),pallet=m.loadMode==='pallet'||m.productType==='pallet'||m.productType==='cage';
   const settings=helper.settings(p);if(settings.mode==='fixed'||!settings.grabbable)return{allowed:false,reason:'Este objeto está anclado o tiene el agarre desactivado.'};
   if(pallet&&(m.units>1||p.sourceEntry&&p.sourceEntry.members&&p.sourceEntry.members.length))return{allowed:false,reason:'Pallet cargado: utiliza el montacargas. Puedes retirar las cajas accesibles.'};
@@ -97,15 +98,12 @@ function create(THREE,runtime){
  helper.profile=p=>{const type=runtime.productMetadata(p).productType;return type==='bottle'?'pole':type==='cylinder'?'knob':'generic';};
  helper.dropHand=(p,controller,force=false)=>{
   if(!p.directGrips||!p.directGrips.has(controller))return false;
+  if(p.directGrips.size===1)return runtime.releaseProduct(p,force);
   p.directGrips.delete(controller);runtime.held.delete(controller);delete controller.userData.xrHeldObject;
-  if(p.directGrips.size){
-   const next=[...p.directGrips.keys()][0];p.heldBy=next;p.holdInput=p.directGrips.get(next).input;
-   const pose=helper.pose(next);if(pose)p.directGrips.get(next).offset=M().getInverse(pose).multiply(world(p.object));p.twoGrip=null;
-   if(helper.policy(p).two){helper.end(p);return runtime.releaseProduct(p,true);}
-   return true;
-  }
-  // Keep the last owner until native release commits placement/custody.
-  p.heldBy=controller;runtime.held.set(controller,p);helper.end(p);return runtime.releaseProduct(p,force);
+  const next=p.directGrips.keys().next().value;p.heldBy=next;p.holdInput=p.directGrips.get(next).input;
+  if(helper.policy(p).two)return runtime.releaseProduct(p,true);
+  const pose=helper.pose(next);if(pose)p.directGrips.get(next).offset=M().getInverse(pose).multiply(world(p.object));p.twoGrip=null;
+  return true;
  };
  helper.end=p=>{if(p.directGrips)for(const c of p.directGrips.keys()){runtime.held.delete(c);delete c.userData.xrHeldObject;}p.directGrips=null;p.twoGrip=null;};
  helper.options=(p,c)=>{
@@ -114,16 +112,39 @@ function create(THREE,runtime){
   if(p.directGrips)for(const hand of p.directGrips.keys()){options.ignore.push(hand);const grip=hand.userData.gripObject;if(grip)options.ignore.push(grip);}
   return options;
  };
+ helper.translate=(bounds,movement,options)=>{
+  const collision=runtime.ctx.collisionWorld;
+  if(!collision)return movement;
+  if(collision.slideBox)return collision.slideBox(bounds,movement,options);
+  const swept=collision.sweepBox(bounds,movement,options).movement;
+  return collision.testBox(bounds.clone().translate(swept),options)?V():swept;
+ };
  helper.move=(p,wanted,controller)=>{
-  const initial=world(p.object),pos=V(),rot=Q(),scale=V(),nextPos=V(),nextRot=Q(),nextScale=V();initial.decompose(pos,rot,scale);wanted.decompose(nextPos,nextRot,nextScale);
-  const angle=rot.angleTo(nextRot),distance=pos.distanceTo(nextPos),fraction=Math.min(1,.3/Math.max(.3,distance),(Math.PI/3)/Math.max(Math.PI/3,angle)),rotation=nextRot.clone();nextPos.lerpVectors(pos,nextPos,fraction);nextRot.copy(rot).slerp(rotation,fraction);
-  const count=Math.min(12,Math.max(1,Math.ceil(distance*fraction/.04),Math.ceil(angle*fraction/(Math.PI/36)))),w=runtime.ctx.collisionWorld;
-  for(let i=1;i<=count;i++){
-   const matrix=M().compose(pos.clone().lerp(nextPos,i/count),rot.clone().slerp(nextRot,i/count),scale),before=p.bounds.clone().applyMatrix4(p.object.matrixWorld),after=p.bounds.clone().applyMatrix4(matrix),motion=after.getCenter(V()).sub(before.getCenter(V()));
-   if(w){const options=helper.options(p,controller),hit=w.sweepBox(before,motion,options);if(hit.blocked||w.testBox(after,options))break;}
-   runtime.setProductMatrix(p,matrix);
+  const initial=world(p.object),pivot=p.bounds.getCenter(V()),center=pivot.clone().applyMatrix4(initial);
+  const motion=pivot.clone().applyMatrix4(wanted).sub(center).clampLength(0,.3);
+  const currentRotation=Q(),wantedRotation=Q();
+  initial.decompose(V(),currentRotation,V());wanted.decompose(V(),wantedRotation,V());
+  const turn=wantedRotation.normalize().multiply(currentRotation.normalize().inverse());
+  const angle=Q().angleTo(turn);
+  if(motion.lengthSq()<1e-12&&angle<1e-6)return initial;
+  const options=helper.options(p,controller),collision=runtime.ctx.collisionWorld;
+  const travelled=motion.lengthSq()>1e-12?helper.translate(p.bounds.clone().applyMatrix4(initial),motion,options):V();
+  center.add(travelled);
+  let accepted=initial.clone().setPosition(V().setFromMatrixPosition(initial).add(travelled));
+  if(angle>=1e-6){
+   // Test rotation about the visible center independently: a wrist touching a
+   // carton may still slide up its side, even if there is no clearance to turn.
+   const arc=Math.min(angle,Math.PI/3),steps=Math.ceil(arc/(Math.PI/36)),basis=initial.clone().setPosition(V());
+   for(let step=1;step<=steps;step++){
+    const rotation=Q().slerp(turn,arc*step/(steps*angle));
+    const candidate=M().makeRotationFromQuaternion(rotation).multiply(basis);
+    candidate.setPosition(center.clone().sub(pivot.clone().applyMatrix4(candidate)));
+    if(collision&&collision.testBox(p.bounds.clone().applyMatrix4(candidate),options))break;
+    accepted=candidate;
+   }
   }
-  return world(p.object);
+  if(!accepted.equals(initial))runtime.setProductMatrix(p,accepted);
+  return accepted;
  };
  helper.resetOrientation=(p,controller)=>{
   const current=world(p.object),reference=p.restMatrix;if(!reference)return false;
@@ -152,8 +173,13 @@ function create(THREE,runtime){
    const axis=after.clone().normalize(),swing=Q().setFromUnitVectors(before.normalize(),axis),handDelta=Q().setFromRotationMatrix(a).multiply(base.handQ.clone().inverse()).slerp(Q().setFromRotationMatrix(b).multiply(base.handQB.clone().inverse()),.5),twistQ=handDelta.multiply(swing.clone().inverse()),projection=axis.clone().multiplyScalar(new THREE.Vector3(twistQ.x,twistQ.y,twistQ.z).dot(axis)),twist=new THREE.Quaternion(projection.x,projection.y,projection.z,twistQ.w).normalize(),delta=twist.multiply(swing),position=V(),rotation=Q(),scale=V();base.pose.decompose(position,rotation,scale);position.sub(base.a.clone().add(base.b).multiplyScalar(.5)).applyQuaternion(delta).add(pa.add(pb).multiplyScalar(.5));target=M().compose(position,delta.multiply(rotation),scale);
   }}
   helper.move(p,target,primary);helper.sampleMotion(p);
-  const previewTime=typeof performance!=='undefined'?performance.now()/1000:Date.now()/1000;
-  if(previewTime>=(p.nextManualPreview||0)){p.nextManualPreview=previewTime+.1;runtime.updateProductPlacement(p,primary);}
+  helper.preview(p,primary);
+ };
+ helper.preview=(p,controller)=>{
+  const now=typeof performance!=='undefined'?performance.now()/1000:Date.now()/1000;
+  if(now<(p.nextManualPreview||0))return;
+  p.nextManualPreview=now+.1;
+  runtime.updateProductPlacement(p,controller);
  };
  helper.fall=p=>{if(helper.settings(p).mode==='fixed')return;helper.rigidWorld.remove(p);helper.free.add(p);helper.sleeping.delete(p);p.physicsSleeping=false;p.freeMotion={velocity:p.directVelocity?p.directVelocity.clone():V(),angular:p.directAngular?p.directAngular.clone():V(),rest:0};};
  helper.legacyPhysics=(dt,only)=>{
@@ -168,10 +194,7 @@ function create(THREE,runtime){
  };
  helper.physics=dt=>{if(runtime.ctx.collisionWorld&&runtime.ctx.collisionWorld.collisionEntries){helper.rigidWorld.step(dt);const overflow=new Set([...helper.free].filter(p=>!helper.rigidWorld.bodies.has(p)));helper.rigidWorld.stats.overflow=overflow.size;if(overflow.size)helper.legacyPhysics(dt,overflow);}else helper.legacyPhysics(dt);};
  helper.restorePhysics=()=>helper.rigidWorld.restore();
- helper.containerBoxes=p=>{
-  if(p.packing.sealed)return [p.bounds.clone().applyMatrix4(p.object.matrixWorld)];
-  const b=p.bounds,i=p.packing.inner,boxes=[new THREE.Box3(b.min.clone(),new THREE.Vector3(b.max.x,i.min.y,b.max.z)),new THREE.Box3(b.min.clone(),new THREE.Vector3(i.min.x,b.max.y,b.max.z)),new THREE.Box3(new THREE.Vector3(i.max.x,b.min.y,b.min.z),b.max.clone()),new THREE.Box3(b.min.clone(),new THREE.Vector3(b.max.x,b.max.y,i.min.z)),new THREE.Box3(new THREE.Vector3(b.min.x,b.min.y,i.max.z),b.max.clone())];return boxes.map(box=>box.applyMatrix4(p.object.matrixWorld));
- };
+ helper.containerBoxes=p=>packingBox.contactBoxes(THREE,p).map(box=>box.applyMatrix4(p.object.matrixWorld));
  helper.assemblyLocalBoxes=p=>{
   if(!p.manualBaseBounds||!p.sourceEntry||!p.sourceEntry.members)return null;const inverse=M().getInverse(world(p.object)),boxes=[p.manualBaseBounds.clone()];
   for(const member of p.sourceEntry.members){const child=member.product||member.archivedProduct;if(child)boxes.push(child.bounds.clone().applyMatrix4(inverse.clone().multiply(world(child.object))));}return boxes;
@@ -190,7 +213,16 @@ function create(THREE,runtime){
  };
  helper.collision=(record,excluded,options)=>{
   for(const p of runtime.products.values())if(p.manualBaseBounds&&visible(p.object)&&excluded&&excluded.mesh!==p.object){const boxes=helper.assemblyLocalBoxes(p);if(!boxes)continue;options.ignore.push(p.object);const aggregate=p.bounds.clone().applyMatrix4(world(p.object));options.extraBoxes=options.extraBoxes.filter(box=>!box.equals(aggregate));options.extraBoxes.push(...boxes.map(box=>box.applyMatrix4(p.object.matrixWorld)));}
-  for(const p of runtime.products.values())if(p.packing&&visible(p.object)&&excluded&&excluded.mesh!==p.object){options.ignore.push(p.object);options.extraBoxes=options.extraBoxes.filter(box=>!box.equals(p.bounds.clone().applyMatrix4(p.object.matrixWorld)));options.extraBoxes.push(...helper.containerBoxes(p));for(const child of p.packing.items.keys())if(!excluded||child.object!==excluded.mesh)options.extraBoxes.push(child.bounds.clone().applyMatrix4(child.object.matrixWorld));}
+  for(const p of runtime.products.values()){
+   if(!p.packing||!visible(p.object)||!excluded||excluded.mesh===p.object)continue;
+   options.ignore.push(p.object);
+   const aggregate=p.bounds.clone().applyMatrix4(p.object.matrixWorld);
+   options.extraBoxes=options.extraBoxes.filter(box=>!box.equals(aggregate));
+   options.extraBoxes.push(...helper.containerBoxes(p));
+   for(const child of p.packing.items.keys()){
+    if(child.object!==excluded.mesh)options.extraBoxes.push(child.bounds.clone().applyMatrix4(child.object.matrixWorld));
+   }
+  }
   return options;
  };
  helper.ensureEntry=p=>{if(!p.sourceEntry){const record=p.record||{id:'manual-packing',components:{}},entry=runtime.sourceRuntime.entryForProduct(record,p);if(p.record&&runtime.productMetadata(p).loadMode==='pallet'){entry.id='native:'+p.record.id;p.object.userData.sourceProductId=entry.id;}}return p.sourceEntry;};
@@ -258,10 +290,11 @@ function create(THREE,runtime){
  // Desktop fingers cannot track depth. Only the reticle entering a real, nearby
  // opening from above assists placement. The native release still commits it.
  helper.approachAimedBox=(p,controller,reach)=>{
+  if(p.packing||runtime.productMetadata(p).loadMode==='pallet')return null;
   const camera=runtime.ctx.camera,eye=camera.getWorldPosition(V()),sight=new THREE.Ray(eye,camera.getWorldDirection(V()));
   let container=null,nearest=reach;
   for(const candidate of runtime.products.values()){
-   if(!candidate.packing||candidate===p||!visible(candidate.object)||candidate.heldBy||candidate.vehicleOwnerId||candidate.robotOwnerId)continue;
+   if(!candidate.packing||packingBox.isClosed(candidate.packing)||candidate===p||!visible(candidate.object)||candidate.heldBy||candidate.vehicleOwnerId||candidate.robotOwnerId)continue;
    const matrix=world(candidate.object),ray=sight.clone().applyMatrix4(M().getInverse(matrix)),inner=candidate.packing.inner;
    if(ray.direction.y>=-.001||ray.origin.y<=inner.max.y)continue;
    const top=ray.at((inner.max.y-ray.origin.y)/ray.direction.y,V());
@@ -309,6 +342,7 @@ function create(THREE,runtime){
   parent.object.add(p.object);runtime.setProductMatrix(p,plan.matrix);helper.rigidWorld.remove(p);helper.free.delete(p);helper.sleeping.delete(p);p.physicsSleeping=false;p.freeMotion=null;p.directVelocity=V();p.directAngular=V();runtime.invalidateCollision(parent.object);runtime.event('simulation','container-packed','Caja: '+owner.units+' unidades colocadas; masa total '+runtime.productMetadata(parent).mass.toFixed(2)+' kg.');return true;
  };
  helper.unpack=p=>{
+  if(packingBox.isClosed(p.packedInto?.packing))return false;
   const parent=p.packedInto;if(!parent)return;const matrix=world(p.object),entry=p.sourceEntry,owner=parent.sourceEntry;parent.packing.items.delete(p);owner.members=owner.members.filter(e=>e!==entry);owner.units=owner.members.reduce((n,m)=>n+m.units,0);entry.ownerId='';runtime.sourceRuntime.entries.add(entry);p.packedInto=null;const root=runtime.document.getRoot(runtime.roomId);root.add(p.object);runtime.setProductMatrix(p,matrix);runtime.invalidateCollision(parent.object);
  };
  helper.capacity=(p,unit)=>{if(!p.packing)return 0;const a=p.packing.inner.getSize(V()).multiply(p.scale),b=unit.bounds.getSize(V()).multiply(unit.scale);return Math.min(p.packing.limit,Math.floor((a.x+.004)/(b.x+.004))*Math.floor((a.z+.004)/(b.z+.004))*Math.floor((a.y+.003)/(b.y+.003)));};
@@ -330,7 +364,7 @@ function create(THREE,runtime){
   helper.physics(dt);
   for(const p of runtime.products.values())if(p.unstableCargo&&Y.clone().transformDirection(p.object.matrixWorld).y<.7)helper.spillPallet(p,p.freeMotion&&p.freeMotion.velocity||V(),p.freeMotion&&p.freeMotion.angular||V());
   if(runtime.time>=helper.scanAt){helper.scanAt=runtime.time+.1;for(const p of helper.sleeping){if(!runtime.products.has(p.object)||p.heldBy||p.packedInto){helper.sleeping.delete(p);continue;}const w=runtime.ctx.collisionWorld,box=p.bounds.clone().applyMatrix4(p.object.matrixWorld),support=helper.rigidWorld.supported(p);if(support===false||support===null&&w&&!w.sweepBox(box,new THREE.Vector3(0,-.004,0),helper.options(p)).blocked){helper.sleeping.delete(p);p.directVelocity=V();p.directAngular=V();helper.fall(p);}}}
-  for(const p of runtime.products.values())if(p.packing&&!p.packing.sealed&&p.packing.items.size){const up=Y.clone().transformDirection(p.object.matrixWorld);if(up.y<.5)for(const child of [...p.packing.items.keys()]){const offset=child.object.getWorldPosition(V()).sub(p.object.getWorldPosition(V()));child.directVelocity=(p.directVelocity||V()).clone().add((p.directAngular||V()).clone().cross(offset)).clampLength(0,3);child.directAngular=(p.directAngular||V()).clone();helper.unpack(child);helper.fall(child);}}
+  for(const p of runtime.products.values())if(p.packing&&!packingBox.isClosed(p.packing)&&p.packing.items.size){const up=Y.clone().transformDirection(p.object.matrixWorld);if(up.y<.5)for(const child of [...p.packing.items.keys()]){const offset=child.object.getWorldPosition(V()).sub(p.object.getWorldPosition(V()));child.directVelocity=(p.directVelocity||V()).clone().add((p.directAngular||V()).clone().cross(offset)).clampLength(0,3);child.directAngular=(p.directAngular||V()).clone();helper.unpack(child);helper.fall(child);}}
  };
  helper.stop=()=>{helper.rigidWorld.clear();for(const [object,origin]of [...helper.origins].sort((a,b)=>(a[1].index||0)-(b[1].index||0))){if(origin.parent&&object.parent!==origin.parent)origin.parent.add(object);if(origin.parent&&Number.isInteger(origin.index)){const children=origin.parent.children,index=children.indexOf(object);children.splice(index,1);children.splice(Math.min(origin.index,children.length),0,object);}object.matrix.copy(origin.matrix);object.matrixAutoUpdate=origin.auto;object.matrix.decompose(object.position,object.quaternion,object.scale);}helper.origins.clear();helper.free.clear();helper.sleeping.clear();helper.pending.clear();helper.signals.clear();helper.armed.clear();helper.proxies.clear();};
  return helper;

@@ -463,17 +463,14 @@ async function startBenchChallenge(b) {
   await b.until(()=>b.call(s=>document.querySelector(s+' ul')?.textContent.includes('En curso'),tablet),'No arrancó el cronómetro de la estación.');
 }
 
-// Exercise the scanned unit through the normal controls. Only the operator's
-// viewpoint is moved to traverse the packing bench in a repeatable way.
-async function packScannedBottle(b, peer) {
-  await startBenchChallenge(b);
+async function scanBenchProduct(b, sku) {
   await equipScanner(b);
-  const identity=await b.call(async()=>{
+  const identity=await b.call(sku=>{
     const ctx=window.smartTwinViewer?.context || window.context;
     const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;
     terminal.reconcile();
-    const entry=[...terminal.labels].find(([p])=>p.record?.components.product?.config.sku==='PACK-BOTTLE-2');
-    if(!entry)throw Error('Falta la botella de prueba de la mesa.');
+    const entry=[...terminal.labels].find(([p])=>p.record?.components.product?.config.sku===sku);
+    if(!entry)throw Error('Falta el producto de la mesa: '+sku);
     const [product,label]=entry;
     for(const face of label.root.children){
       const target=face.getWorldPosition(camera.position.clone());
@@ -483,10 +480,37 @@ async function packScannedBottle(b, peer) {
       camera.lookAt(target);camera.updateWorldMatrix(true,true);
       terminal.setRay();if(terminal.readTarget()?.product===product)return {id:product.record.id,code:label.code};
     }
-    throw Error('Ninguna cara de la botella se pudo escanear desde la mesa.');
-  });
+    throw Error('Ninguna etiqueta accesible en '+sku);
+  },sku);
   await click(b,tablet+' [data-wms-scan]');
-  await b.until(()=>b.call(code=>document.querySelector('.st-wms-product-card')?.dataset.code===code,identity.code),'La ficha pertenece a otra botella.',8000);
+  await b.until(()=>b.call(code=>document.querySelector('.st-wms-product-card')?.dataset.code===code,identity.code),'La ficha pertenece a otro producto.',8000);
+  return identity;
+}
+
+async function verifySharedCarton(participant, host) {
+  const {id}=await scanBenchProduct(participant,'PACK-BOX');
+  for(const [action,fold,tape] of [
+    ['closePackingBox',1,0],['tapePackingBox',1,1],['untapePackingBox',1,0],['openPackingBox',0,0]
+  ]){
+    const selector=tablet+' [data-wms-packing-action="'+action+'"]';
+    await participant.until(()=>participant.call(s=>!!document.querySelector(s),selector),'Falta el control '+action);
+    await click(participant,selector);
+    for(const client of [host,participant]){
+      await client.until(()=>client.call((id,fold,tape)=>{
+        const challenge=window.context.editor.demoWarehouse.runtime.packingChallenge;
+        const product=challenge.product(id),lid=challenge.lids.get(product?.object);
+        return lid?.fold===fold && lid.tape===tape && !!product.packing.closed===!!fold && !!product.packing.sealed===!!tape;
+      },id,fold,tape),'La sala no sincronizó '+action,15000);
+    }
+  }
+}
+
+// Only move the viewpoint in code; the operator scans, takes and releases
+// the unit through the normal controls.
+async function packScannedBottle(b, peer) {
+  if(peer)await verifySharedCarton(b,peer);
+  await startBenchChallenge(b);
+  const identity=await scanBenchProduct(b,'PACK-BOTTLE-2');
   await click(b,tablet+' [data-wms-take]');
   const state=(browser)=>browser.call(id=>{
     const ctx=window.smartTwinViewer?.context || window.context;
@@ -567,8 +591,16 @@ async function packScannedBottle(b, peer) {
     },'La caja no recibió exactamente la botella escaneada.',15000);
   }
   await b.until(()=>b.evaluate("!!document.querySelector('[data-wms-reader]')?.getClientRects().length"),'Falta el control para volver a escanear después de soltar.');
-  if(await b.evaluate('!!document.pointerLockElement'))await tabletKey(b);
-  else await click(b,'[data-wms-reader]');
+  if(peer && !await b.evaluate('!!document.pointerLockElement')){
+    await click(b,'[data-wms-reader]');
+  }else{
+    await b.until(()=>b.evaluate("!!document.querySelector('[data-wms-carton]')?.getClientRects().length"),'Falta el acceso a la caja que recibió la botella.');
+    if(await b.evaluate('!!document.pointerLockElement'))await tabletKey(b);
+    else await click(b,'[data-wms-carton]');
+    await b.until(()=>b.call(s=>document.querySelector(s+' [data-wms-packing-row] strong')?.textContent==='Abierta · 1 unidad de 3 para el reto'&&
+      document.querySelector(s+' .st-wms-product-card')?.dataset.sku==='PACK-BOX',tablet),'La tableta no abrió la ficha de la caja que recibió el producto.');
+    await equipScanner(b);
+  }
   await b.until(()=>b.call(s=>!!document.querySelector(s+' [data-wms-scan]'),tablet),'El lector no volvió a estar disponible después del depósito.');
   assert(guide.physics.localGrip && guide.physics.taskProduct && !guide.physics.remote);
   // A room participant may remain above the opening until the assisted release.
@@ -577,7 +609,7 @@ async function packScannedBottle(b, peer) {
   assert(Object.keys(guide.phases).every(phase=>phase==='true/true/true'||phase==='false/false/true'),
     'La franja debe coincidir con la física del producto: '+JSON.stringify(guide.phases));
   if(!peer)assert(guide.phases['true/true/true'],'La botella local debe alcanzar una posición válida de entrega.');
-  return {...identity,container:'PACK-BOX',units:1,peerVerified:!!peer,readerReady:true,guide};
+  return {...identity,container:'PACK-BOX',units:1,peerVerified:!!peer,sharedCartonCycle:!!peer,readerReady:true,guide};
 }
 
 const missionDock='[data-tour-tool="missions"]';

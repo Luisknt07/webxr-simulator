@@ -141,6 +141,30 @@ const v = (x, y, z) => new THREE.Vector3(x, y, z);
   assert(queue.movement.z > -0.71 && queue.movement.z < -0.69, 'Packages stop before the next package.');
 }
 
+for (const meshWall of [false, true]) {
+  const {root, world} = fixture();
+  const wall = new THREE.Box3(v(0, .5, -.5), v(.3, 1.5, .5));
+  const options = {extraBoxes: meshWall ? [] : [wall]};
+  if (meshWall) box(root, [.3, 1, 1], [.15, 1, 0]);
+  const bottle = new THREE.Box3(v(-.1, .95, -.1), v(.006, 1.15, .1));
+  const slide = world.slideBox(bottle, v(.15, .17, .13), options);
+  assert(slide.distanceTo(v(0, .17, .13)) < 1e-5, 'Shallow existing contact allows lifting and sliding beside a carton.');
+  assert(world.slideBox(bottle, v(-.08, 0, 0), options).distanceTo(v(-.08, 0, 0)) < 1e-5, 'The next outward movement clears the wall.');
+}
+
+{
+  const {world} = fixture();
+  const bottle = new THREE.Box3(v(-.4, .95, -.4), v(-.2, 1.15, -.2));
+  const options = {extraBoxes: [
+    new THREE.Box3(v(0, .5, -1), v(.3, 2, 1)),
+    new THREE.Box3(v(-1, .5, 0), v(1, 2, .3)),
+  ]};
+  const slide = world.slideBox(bottle, v(.5, .18, .5), options);
+  assert(Math.abs(slide.x - .2) < .004 && Math.abs(slide.z - .2) < .004, 'The sweep stops at both faces within their contact skins.');
+  assert(Math.abs(slide.y - .18) < 1e-5, 'Contact with two faces leaves the vertical axis free.');
+  assert(!world.testBox(bottle.translate(slide), options), 'The held bottle stays outside both solids.');
+}
+
 {
   const {root, world} = fixture();
   const parent = new THREE.Group(); parent.position.set(3, 0, 1); parent.rotation.y = Math.PI / 2; parent.scale.x = 2; root.add(parent);

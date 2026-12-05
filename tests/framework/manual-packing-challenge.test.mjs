@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from '../support/public-demo-fixture.cjs';
 import {captureSimulation,restoreSimulation} from '../../modules/logistica-industrial/runtime/SimulationCheckpoint.js';
-import {selectedFullBox,pressPackingAction,productActionArea} from '../../modules/logistica-industrial/practices/configurable/runtime/PackingChallengeTablet.js';
+import {packingControls,pressPackingAction,productActionArea} from '../../modules/logistica-industrial/practices/configurable/runtime/PackingChallengeTablet.js';
 
 test('a participant may pack after the host confirms the scan while the physical snapshot is deferred',()=>{
   const f=fixture({manual:true});
@@ -23,19 +23,70 @@ test('a participant may pack after the host confirms the scan while the physical
   } finally {f.close();}
 });
 
-test('the tablet tapes the selected full carton and respects the observer role',()=>{
-  const product={record:{id:'second'}}, state={available:true,phase:'running',unitsPerBox:3,readyBoxId:'first',
-    boxProgress:['first','second'].map(id=>({id,count:3,sealed:false}))};
-  let taped;
-  const terminal={selection:{product},pages:[{name:'Lectura',part:1}],page:0,canOperate:()=>false,refresh(){},
-    runtime:{packingChallenge:{status:()=>state,seal:target=>{taped=target;}}}};
-  assert.equal(selectedFullBox(terminal,state),true);
-  const {x,y}=productActionArea;
-  pressPackingAction(terminal,x+4,y+4);assert.equal(taped,undefined);
-  terminal.canOperate=()=>true;
-  assert.equal(pressPackingAction(terminal,x+4,y+4),true);assert.equal(taped,product);
-  state.boxProgress[1].sealed=true;
-  assert.equal(selectedFullBox(terminal,state),false);
+test('the wrist tablet works on the scanned carton and keeps grab and flap buttons separate',()=>{
+  const f=fixture({manual:true});
+  try {
+    const challenge=f.runtime.packingChallenge, product=f.runtime.products.get(f.built.packingBoxes[1]);
+    const page={name:'Lectura',part:1}, terminal={selection:{product},runtime:f.runtime,canOperate:()=>false,
+      refresh(){this.packingButtons=packingControls(this,page,challenge.status());}};
+    terminal.refresh();
+    assert.deepEqual(terminal.packingButtons.actions,[]);
+    assert.equal(pressPackingAction(terminal,80,405),false);
+    terminal.canOperate=()=>true;
+    terminal.refresh();
+    assert.equal(pressPackingAction(terminal,productActionArea.x+4,productActionArea.y+4),false);
+    assert.equal(pressPackingAction(terminal,80,405),true);
+    assert.equal(product.packing.closed,true);
+    assert.deepEqual(terminal.packingButtons.actions,['tapePackingBox','openPackingBox']);
+    assert.equal(pressPackingAction(terminal,680,405),true);
+    assert.equal(product.packing.closed,false);
+    assert.notEqual(f.runtime.products.get(f.built.packingBoxes[0]).packing.closed,true);
+  } finally {f.close();}
+});
+
+test('a free carton keeps its twelve original bottles through closure, taping, restore and reopening',()=>{
+  const f=fixture({manual:true});
+  try {
+    const runtime=f.runtime, manual=runtime.manualProducts, challenge=runtime.packingChallenge;
+    let carton=runtime.products.get(f.built.packingBoxes[0]);
+    const bottles=f.built.packingUnits.slice(0,12).map(o=>runtime.products.get(o));
+    for(const bottle of bottles) assert.ok(manual.pack(bottle,manual.packPlan(bottle,2,carton)));
+    const ids=bottles.map(p=>p.record.id), mass=runtime.productMetadata(carton).mass;
+    const act=action=>runtime.command(carton.record.id,action);
+    assert.throws(()=>act('tapePackingBox'),/solapas/);
+    assert.ok(act('closePackingBox'));
+    assert.equal(manual.containerBoxes(carton).length,1);
+    assert.equal(manual.unpack(bottles[0]),false);
+    const lid=challenge.lids.get(carton.object);
+    challenge.updateLids(.3);
+    assert.ok(lid.fold>0&&lid.fold<1);
+    assert.equal(lid.strip.visible,false);
+    assert.ok(act('tapePackingBox'));
+    challenge.updateLids(.5);challenge.updateLids(.6);
+    assert.equal(lid.strip.visible,true);
+    assert.throws(()=>act('openPackingBox'),/cinta/);
+    // Previously saved cartons only carry the sealed flag.
+    delete carton.packing.closed;
+    const snapshot=JSON.parse(JSON.stringify(captureSimulation(runtime)));
+    restoreSimulation(runtime,snapshot,{reuse:true});
+    carton=challenge.product(carton.record.id);
+    assert.ok(challenge.lids.get(carton.object).strip.visible);
+    assert.equal(manual.containerBoxes(carton).length,1);
+    assert.equal(runtime.productMetadata(carton).mass,mass);
+    assert.ok(act('untapePackingBox'));
+    assert.equal(manual.policy(challenge.product(ids[0])).allowed,false);
+    assert.ok(act('openPackingBox'));
+    challenge.updateLids(.7);challenge.updateLids(.7);
+    assert.equal(challenge.lids.get(carton.object).strip.visible,false);
+    assert.equal(manual.containerBoxes(carton).length,5);
+    assert.deepEqual([...carton.packing.items.keys()].map(p=>p.record.id),ids);
+    const first=challenge.product(ids[0]);
+    assert.equal(manual.policy(first).allowed,true);
+    manual.unpack(first);
+    assert.equal(first.packedInto,null);
+    assert.equal(runtime.productMetadata(carton).units,11);
+    assert.ok(Math.abs(runtime.productMetadata(carton).mass+runtime.productMetadata(first).mass-mass)<1e-7);
+  } finally {f.close();}
 });
 
 test('manual station requires twelve distinct scans, four taped cartons and delivery of the same pallet by forklift',()=>{
@@ -49,7 +100,7 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     missions.start({route:'packing',role:'operator',goal:'time',layout:'lower',slots:[1,6],sku:'demo-carton-natural'});
     f.tick(.15);
     assert.ok(station.components.palletQueue.pallets[0].assemblyProduct);
-    assert.throws(()=>challenge.seal(boxes[0]),/escaneados/);
+    assert.throws(()=>runtime.command(boxes[0].record.id,'closePackingBox'),/escaneados/);
     assert.equal(runtime.palletQueueRuntime.placement(station,boxes[0]),null);
     assert.equal(runtime.manualProducts.packPlan(bottles[0],2,boxes[0]),null);
     for(const [i,box] of boxes.entries()){
@@ -60,7 +111,21 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
         assert.ok(plan,'three real bottles fit in the native carton');
         assert.equal(runtime.manualProducts.pack(bottle,plan),true);
       }
-      assert.equal(challenge.seal(box),true);
+      const command=action=>runtime.command(box.record.id,action);
+      assert.equal(command('closePackingBox'),true);
+      assert.equal(runtime.palletQueueRuntime.placement(station,box),null);
+      assert.equal(command('tapePackingBox'),true);
+      assert.equal(command('tapePackingBox'),true);
+      assert.equal(challenge.status().sealed,i+1);
+      if(i===0){
+        assert.equal(command('untapePackingBox'),true);
+        assert.equal(challenge.status().sealed,0);
+        assert.equal(command('openPackingBox'),true);
+        runtime.manualProducts.unpack(bottles[0]);
+        assert.throws(()=>command('closePackingBox'),/escaneados/);
+        assert.ok(runtime.manualProducts.pack(bottles[0],runtime.manualProducts.packPlan(bottles[0],2,box)));
+        assert.ok(command('closePackingBox'));assert.ok(command('tapePackingBox'));
+      }
       assert.equal(runtime.manualProducts.policy(bottles[i*3]).allowed,false);
       assert.ok(box.object.children.some(child=>child.name==='Tapas y cinta de embalaje'));
       const entry=box.sourceEntry;

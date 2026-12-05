@@ -1,4 +1,5 @@
 'use strict';
+const packingBox=require('../shared/packing-box.cjs');
 const C=require('cannon-es'),profiles=require('../shared/object-physics.cjs'),massProperties=require('../shared/product-mass.cjs'),boxCompounds=require('../shared/box-compounds.cjs');
 const STEP=1/120,MAX_BODIES=128,MAX_STATICS=512;
 // Only the authoritative simulator advances this world. Scene meshes, leases,
@@ -21,7 +22,7 @@ function create(T,runtime,handling){
   const assembly=handling.rigidContactBoxes&&handling.rigidContactBoxes(p);
   if(assembly){for(const box of assembly){const size=box.getSize(V()).multiply(a.scale),point=box.getCenter(V()).sub(localCenter).multiply(a.scale);body.addShape(new C.Box(cv(size.multiplyScalar(.5))),cv(point));}}
   else if(p.packing){
-   const b=p.bounds,i=p.packing.inner,boxes=[new T.Box3(b.min.clone(),new T.Vector3(b.max.x,i.min.y,b.max.z)),new T.Box3(b.min.clone(),new T.Vector3(i.min.x,b.max.y,b.max.z)),new T.Box3(new T.Vector3(i.max.x,b.min.y,b.min.z),b.max.clone()),new T.Box3(b.min.clone(),new T.Vector3(b.max.x,b.max.y,i.min.z)),new T.Box3(new T.Vector3(b.min.x,b.min.y,i.max.z),b.max.clone())];
+   const boxes=packingBox.contactBoxes(T,p);
    for(const box of boxes){const size=box.getSize(V()).multiply(a.scale),point=box.getCenter(V()).sub(localCenter).multiply(a.scale);body.addShape(new C.Box(cv(size.multiplyScalar(.5))),cv(point));}
   }else if(settings.shape==='sphere')body.addShape(new C.Sphere(Math.max(...dimensions)/2),cv(offset.clone().negate()));
   else if(settings.shape==='bottle'){add(new C.Cylinder(radius*.92,radius,height*.76,16),-height*.12);add(new C.Cylinder(radius*.42,radius*.92,height*.1,16),height*.31);add(new C.Cylinder(radius*.42,radius*.42,height*.14,12),height*.43);}

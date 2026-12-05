@@ -29,9 +29,74 @@ async function run(expected){
   });assert(report.insert.held&&report.insert.packed&&report.insert.recovered);assert.equal(report.insert.units,1);assert.equal(report.insert.remaining,0);
   report.fill=await b.call(()=>{
    const q=__manualQA,{T,s,box,bottles}=q,originals=bottles.map(p=>p.object.uuid);for(const p of bottles){s.manualProducts.free.delete(p);s.manualProducts.sleeping.delete(p);s.setProductMatrix(p,new T.Matrix4().compose(box.object.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.26,0)),new T.Quaternion(),p.scale));const plan=s.manualProducts.packPlan(p);if(!plan)throw Error('No native packing seat.');s.manualProducts.pack(p,plan);}
-   const extra=[...s.products.values()].find(p=>s.productMetadata(p).sku==='PACK-PART-1'),extraMatrix=extra.object.matrixWorld.clone();s.setProductMatrix(extra,extraMatrix.clone().setPosition(box.object.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.26,0))));const overflow=!!s.manualProducts.packPlan(extra);s.setProductMatrix(extra,extraMatrix);q.pose(0,new T.Vector3(-.1,1.45,-6));q.pose(1,new T.Vector3(1.5,1.45,-6));q.tick(.1);q.view([.9,1.85,-5.3],[.65,1.02,-6.8]);
+   const extra=[...s.products.values()].find(p=>s.productMetadata(p).sku==='PACK-PART-1'),extraMatrix=extra.object.matrixWorld.clone();s.setProductMatrix(extra,extraMatrix.clone().setPosition(box.object.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.26,0))));const overflow=!!s.manualProducts.packPlan(extra);s.setProductMatrix(extra,extraMatrix);q.pose(0,new T.Vector3(-.1,1.45,-6));q.pose(1,new T.Vector3(1.5,1.45,-6));q.tick(.1);
+   const center=box.bounds.getCenter(new T.Vector3()).applyMatrix4(box.object.matrixWorld);
+   q.view(center.clone().add(new T.Vector3(.55,.8,.24)).toArray(),center.toArray());
    return{units:s.productMetadata(box).units,mass:s.productMetadata(box).mass,originals,packed:[...box.packing.items.keys()].map(p=>p.object.uuid),overflow,population:s.products.size};
   });assert.equal(report.fill.units,12);assert(Math.abs(report.fill.mass-4.9)<1e-7);assert.deepEqual(report.fill.packed,report.fill.originals);assert.equal(report.fill.overflow,false);assert.equal(report.fill.population,report.setup.products);await shot('twelve-original-bottles-packed');
+  report.sealing=await b.call(()=>{
+   const q=__manualQA,{T,c,d,s,box,bottles}=q,terminal=d.warehouse;
+   c.vrMode=false;c.desktopControllerData.enabled=true;
+   if(!terminal.opened)terminal.toggle(false);
+   terminal.setScanner(true);terminal.reconcile();
+   let found=false;
+   const sight=[];
+   for(const mesh of terminal.labels.get(box).root.children){
+    if(mesh.userData.warehouseBoxes)continue;
+    const point=mesh.getWorldPosition(new T.Vector3());
+    const normal=new T.Vector3(0,0,1).applyQuaternion(mesh.getWorldQuaternion(new T.Quaternion()));
+    for(const elevation of [.4,.18,0]){
+     const eye=point.clone().addScaledVector(normal,.58);eye.y+=elevation;
+     c.camera.position.copy(c.camera.parent?c.camera.parent.worldToLocal(eye):eye);
+     c.camera.lookAt(point);c.camera.updateWorldMatrix(true,true);
+     terminal.setRay();
+     const reading=terminal.readTarget();
+     if(reading?.product===box){found=true;break;}
+     sight.push({origin:terminal.ray.ray.origin.toArray(),point:point.toArray(),blockedBy:reading?.hit.object.name,product:reading?.product?.record?.id});
+    }
+    if(found)break;
+   }
+   if(!found)throw Error('No se pudo apuntar a la etiqueta de la caja: '+JSON.stringify(sight));
+   terminal.panel.querySelector('[data-wms-scan]').click();
+   if(terminal.selection?.product!==box)throw Error('La lectura no seleccionó la caja.');
+   terminal.setScanner(false);
+   const openPhoto=terminal.productPhoto.canvas.toDataURL();
+   const act=action=>{
+    const button=terminal.panel.querySelector('[data-wms-packing-action="'+action+'"]');
+    if(!button)throw Error('Botón de embalaje ausente: '+action);
+    const bounds=button.getBoundingClientRect(),visible=terminal.list.getBoundingClientRect();
+    if(!bounds.height||bounds.top<visible.top-1||bounds.bottom>visible.bottom+1)throw Error('La acción queda fuera de la pantalla de la tableta: '+action);
+    button.click();
+   };
+   act('closePackingBox');q.tick(.8);
+   const lid=s.packingChallenge.lids.get(box.object);
+   const folded=box.packing.closed&&!box.packing.sealed&&lid.fold===1&&!lid.strip.visible;
+   act('tapePackingBox');q.tick(.65);terminal.refresh();
+   const center=box.bounds.getCenter(new T.Vector3()).applyMatrix4(box.object.matrixWorld);
+   q.view(center.clone().add(new T.Vector3(.58,.57,.68)).toArray(),center.toArray());
+   return {folded,taped:box.packing.sealed&&lid.strip.visible,photoUpdated:terminal.productPhoto.source==='model'&&terminal.productPhoto.canvas.toDataURL()!==openPhoto,locked:!s.manualProducts.policy(bottles[0]).allowed,count:box.packing.items.size};
+  });
+  assert.deepEqual(report.sealing,{folded:true,taped:true,photoUpdated:true,locked:true,count:12});await shot('taped-carton-ready');
+  report.reopening=await b.call(()=>{
+   const q=__manualQA,{T,c,d,s,box,bottles}=q,terminal=d.warehouse;
+   c.vrMode=true;c.desktopControllerData.enabled=false;terminal.mountTools();terminal.lastSignature='';terminal.refresh();
+   const tap=x=>terminal.pressScreen({x:x/900,y:1-405/580});
+   tap(80);q.tick(.65);
+   const untaped=!box.packing.sealed&&box.packing.closed;
+   tap(680);q.tick(.8);terminal.toggle(false);
+   const lid=s.packingChallenge.lids.get(box.object),p=bottles[0];
+   const opened=!box.packing.closed&&lid.fold===0&&!lid.strip.visible;
+   const original=p.object,center=p.bounds.getCenter(new T.Vector3()).applyMatrix4(p.object.matrixWorld);
+   q.pose(0,center);q.down(0);
+   const recovered=s.held.get(q.hands[0].controller)===p&&p.object===original&&box.packing.items.size===11;
+   q.pose(0,center.clone().add(new T.Vector3(0,.4,0)));q.tick(.2);
+   q.pose(0,box.object.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.36,0)));q.tick(.3);q.up(0);
+   q.pose(0,new T.Vector3(-.1,1.45,-6));q.tick(.1);
+   const middle=box.bounds.getCenter(new T.Vector3()).applyMatrix4(box.object.matrixWorld);
+   q.view(middle.clone().add(new T.Vector3(.42,.95,.18)).toArray(),middle.toArray());
+   return {untaped,opened,recovered,repacked:p.packedInto===box,count:box.packing.items.size};
+  });
+  assert.deepEqual(report.reopening,{untaped:true,opened:true,recovered:true,repacked:true,count:12});await shot('reopened-carton');
   report.carryFilled=await b.call(()=>{const q=__manualQA,{T,s,box,bottles}=q,bounds=box.bounds.clone().applyMatrix4(box.object.matrixWorld),point=bounds.getCenter(new T.Vector3());point.x=bounds.min.x-.015;q.pose(0,point);q.down(0);const held=box.heldBy===q.hands[0].controller,before=bottles[0].object.getWorldPosition(new T.Vector3());q.pose(0,point.add(new T.Vector3(0,.3,0)));q.tick(.25);const lift=bottles[0].object.getWorldPosition(new T.Vector3()).y-before.y;q.up(0);q.tick(1.5);return{held,lift,units:s.productMetadata(box).units,mass:s.productMetadata(box).mass,allInside:bottles.every(p=>p.packedInto===box)};});assert(report.carryFilled.held&&report.carryFilled.lift>.25&&report.carryFilled.allInside);assert.equal(report.carryFilled.units,12);assert(Math.abs(report.carryFilled.mass-4.9)<1e-7);
   report.pallet=await b.call(()=>{const q=__manualQA,{s,T}=q,p=[...s.products.values()].find(p=>p.item?.palletOwnerId&&!p.packing);q.pose(0,p.bounds.getCenter(new T.Vector3()).applyMatrix4(p.object.matrixWorld));q.down(0);const blocked=!p.heldBy;q.up(0);s.manualProducts.expose(p);const mass=s.productMetadata(p).mass,member=p.sourceEntry.members.find(m=>s.manualProducts.accessible(p,m.product||m.archivedProduct)),original=member.product||member.archivedProduct,identity=original.object.uuid,bounds=original.bounds.clone().applyMatrix4(original.object.matrixWorld),center=bounds.getCenter(new T.Vector3()),two=s.manualProducts.policy(original).two;q.pose(0,center.clone().add(new T.Vector3(two?-.15:0,0,0)));q.down(0);if(two){q.pose(1,center.clone().add(new T.Vector3(.15,0,0)));q.down(1);}return{blocked,two,directGrip:s.held.get(q.hands[0].controller)?.object===original.object,identity,actual:member.product.object.uuid,units:s.productMetadata(p).units,massBefore:mass,massAfter:s.productMetadata(p).mass+s.productMetadata(member.product).mass};});assert(report.pallet.blocked&&report.pallet.directGrip);assert.equal(report.pallet.identity,report.pallet.actual);assert.equal(report.pallet.units,3);assert.equal(report.pallet.massBefore,report.pallet.massAfter);
   report.health=await b.call(()=>({error:smartTwinViewer.getStats().frameError,webgl:smartTwinViewer.context.renderer.getContext().getError(),products:smartTwinViewer.context.demo.simulation.products.size}));assert.equal(report.health.error,null);assert.equal(report.health.webgl,0);
