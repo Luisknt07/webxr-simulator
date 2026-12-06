@@ -145,17 +145,14 @@ function create(THREE,runtime){
   const pose=heldPose(p,next);if(pose)p.directGrips.get(next).offset=M().getInverse(pose).multiply(world(p.object));p.twoGrip=null;helper.resetMotion(p);
   return true;
  };
- helper.cancelHand=(hand,selectedProduct)=>{
-  const held=runtime.held.get(hand);
-  if(selectedProduct&&held!==selectedProduct){
-   if(helper.pending.get(selectedProduct)?.controller===hand)helper.pending.delete(selectedProduct);
-   return;
-  }
-  if(held?.directGrips?.has(hand)){
-   helper.resetMotion(held);
-   if(hand.userData.xrHandContact)waitForOpenHand.add(hand);
-  }
-  if(held||helper.pending.size)runtime.releaseHeldProducts(hand);
+ helper.cancelGrabs=(hand,selectedProduct)=>{
+  runtime.held.forEach((product,owner)=>{
+   if((hand&&owner!==hand)||(selectedProduct&&selectedProduct!==product)||!product.directGrips?.has(owner))return;
+   helper.resetMotion(product);
+   if(owner.userData.xrHandContact)waitForOpenHand.add(owner);
+  });
+  // A room reservation can still be in flight before a product appears in held.
+  runtime.releaseHeldProducts(hand,undefined,selectedProduct);
  };
  helper.end=p=>{if(p.directGrips)for(const c of p.directGrips.keys()){runtime.held.delete(c);delete c.userData.xrHeldObject;}p.directGrips=null;p.twoGrip=null;};
  helper.options=(p,c)=>{
@@ -203,10 +200,20 @@ function create(THREE,runtime){
   if([0,1,2,4,5,6,8,9,10].every(i=>Math.abs(current.elements[i]-reference.elements[i])<1e-9)){p.holdMatrix=current;return true;}
   const center=p.bounds.getCenter(V()).applyMatrix4(current),target=reference.clone().setPosition(V());target.setPosition(center.clone().sub(p.bounds.getCenter(V()).applyMatrix4(target)));
   const before=p.bounds.clone().applyMatrix4(current),w=runtime.ctx.collisionWorld,radius=p.bounds.getSize(V()).multiply(p.object.getWorldScale(V())).length()/2;
-  const supported=w&&w.sweepBox(before,new THREE.Vector3(0,-Math.max(.03,radius),0),helper.options(p,controller)).blocked,lift=supported?Math.max(0,before.min.y-(center.y-radius)):0;
-  // Lift before turning a bottle lying on a real floor/table, instead of
-  // rotating its lower half through the support or a neighbouring product.
-  if(lift>.0001){const raised=current.clone().setPosition(V().setFromMatrixPosition(current).addScaledVector(Y,lift+.003));for(let i=0;i<3;i++)helper.move(p,raised,controller);target.elements[13]+=lift+.003;}
+  if(w){
+   // A fallen cylinder's visual bounds can extend below its physical support.
+   // Sweep a thin footprint from its centre to find the top of the floor or table.
+   const probe=before.clone();probe.min.y=center.y;probe.max.y=center.y+.01;
+   const support=w.sweepBox(probe,V().set(0,before.min.y-center.y-Math.max(.03,radius),0),helper.options(p,controller));
+   if(support.blocked){
+    const lift=radius+support.movement.y+.003;
+    if(lift>.0001){
+     const raised=current.clone();raised.elements[13]+=lift;
+     for(let i=0;i<3;i++)helper.move(p,raised,controller);
+     target.elements[13]+=lift;
+    }
+   }
+  }
   for(let i=0;i<3;i++)helper.move(p,target,controller);
   p.holdMatrix=world(p.object);helper.resetMotion(p);return true;
  };
@@ -220,7 +227,7 @@ function create(THREE,runtime){
  helper.updateGrip=p=>{
   const policy=helper.policy(p);if(!policy.allowed||policy.two&&p.directGrips.size<2){runtime.notify(policy.reason||'Esta carga necesita dos manos.');runtime.releaseProduct(p,true);return;}
   const [primary,secondary]=p.directGrips.keys(),a=heldPose(p,primary),b=secondary&&heldPose(p,secondary);
-  if(!a||secondary&&!b){helper.cancelHand(!a?primary:secondary);return;}
+  if(!a||secondary&&!b){helper.cancelGrabs(!a?primary:secondary);return;}
   let target=a.clone().multiply(p.directGrips.get(primary).offset);
   if(b&&p.twoGrip){const base=p.twoGrip,pa=V().setFromMatrixPosition(a),pb=V().setFromMatrixPosition(b),before=base.b.clone().sub(base.a),after=pb.clone().sub(pa);if(before.length()>.05&&after.length()>.05){
    const axis=after.clone().normalize(),swing=Q().setFromUnitVectors(before.normalize(),axis),handDelta=Q().setFromRotationMatrix(a).multiply(base.handQ.clone().inverse()).slerp(Q().setFromRotationMatrix(b).multiply(base.handQB.clone().inverse()),.5),twistQ=handDelta.multiply(swing.clone().inverse()),projection=axis.clone().multiplyScalar(new THREE.Vector3(twistQ.x,twistQ.y,twistQ.z).dot(axis)),twist=new THREE.Quaternion(projection.x,projection.y,projection.z,twistQ.w).normalize(),delta=twist.multiply(swing),position=V(),rotation=Q(),scale=V();base.pose.decompose(position,rotation,scale);position.sub(base.a.clone().add(base.b).multiplyScalar(.5)).applyQuaternion(delta).add(pa.add(pb).multiplyScalar(.5));target=M().compose(position,delta.multiply(rotation),scale);
@@ -297,7 +304,7 @@ function create(THREE,runtime){
     handGrabHit:controller=>runtime.ctx.vrMode&&helper.accessible(parent,p)?helper.near(p,controller):null,
     isSelectable:(hit,controller)=>helper.accessible(parent,p)&&(!runtime.ctx.vrMode||hit?.direct||!!helper.near(p,controller))&&runtime.validInteraction(p.object,hit,controller,false),
     onSelectStart:(hit,controller)=>{if(!helper.accessible(parent,p)||!runtime.validInteraction(p.object,hit,controller,true))return;if(runtime.ctx.vrMode){const data=runtime.ctx.raycontrol.controllers.find(row=>row.controller===controller);helper.request(p,controller,data&&data.inputSource.hand?'pinch':'grip-select');}else runtime.pickupProduct(p,controller);},
-    onSelectEnd:(hit,controller)=>helper.endSelect(controller),onSelectCancel:(hit,controller)=>{if(runtime.ctx.vrMode)helper.cancelHand(controller,p);}};
+    onSelectEnd:(hit,controller)=>helper.endSelect(controller),onSelectCancel:(hit,controller)=>{if(runtime.ctx.vrMode)helper.cancelGrabs(controller,p);}};
    helper.proxies.set(p.object,{parent,member,product:p,name,state});runtime.ctx.raycontrol.addState(name,state);runtime.ctx.raycontrol.activateState(name);runtime.states.push({name,state});
   }
  };
@@ -425,7 +432,7 @@ function create(THREE,runtime){
    const hand=data.controller,contact=hand.userData.xrHandContact;
    if(blocked||data.enabled===false||!contact?.valid){
     if(runtime.held.has(hand)||helper.signals.get(hand)||contact?.grasping||contact?.pinching)waitForOpenHand.add(hand);
-    helper.cancelHand(hand);
+    helper.cancelGrabs(hand);
     helper.armed.set(hand,false);helper.signals.set(hand,false);continue;
    }
    if(!contact.grasping&&!contact.pinching)waitForOpenHand.delete(hand);

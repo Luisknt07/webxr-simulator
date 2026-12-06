@@ -61,7 +61,7 @@ test('desktop packing shows the live placement instruction and failed releases i
   const {terminal,runtime,product,hand}=handoffFixture();
   terminal.dom.body={};
   terminal.handPanel={dataset:{}};
-  terminal.handStatus={};terminal.releaseButton={};terminal.readerButton={};
+  terminal.handStatus={};terminal.releaseButton={};terminal.cartonButton={};terminal.readerButton={};
   const task=terminal.handTask={stage:'held',xr:false,product,code:'DEM-A74',hint:'Producto en mano.'};
   terminal.opened=false;terminal.nextAt=Infinity;
   product.heldBy=hand;runtime.held.set(hand,product);
@@ -73,6 +73,7 @@ test('desktop packing shows the live placement instruction and failed releases i
   assert.equal(terminal.handPanel.dataset.placement,'ready');
   assert.equal(terminal.handStatus.textContent,'DEM-A74 · Suelta para colocar dentro');
   assert.equal(terminal.releaseButton.hidden,false);
+  assert.equal(terminal.cartonButton.hidden,true);
   task.releaseBlocked=true;task.hint='La caja está llena.';
   terminal.showHandControls(task);
   assert.equal(terminal.handStatus.textContent,'DEM-A74 · La caja está llena.');
@@ -80,6 +81,9 @@ test('desktop packing shows the live placement instruction and failed releases i
   terminal.showHandControls(task);
   assert.equal(terminal.handPanel.dataset.placement,'');
   assert.equal(terminal.readerButton.hidden,false);
+  assert.equal(terminal.cartonButton.hidden,true);
+  task.cartonId='PACK-BOX';terminal.showHandControls(task);
+  assert.equal(terminal.cartonButton.hidden,false);
 });
 test('XR handoff keeps the reader usable while the other hand takes a product and the tablet follows custody',()=>{
   const {terminal,product,hand,runtime,ctx}=handoffFixture(true);

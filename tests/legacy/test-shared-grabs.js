@@ -152,10 +152,11 @@ async function run() {
 
   const connection = guestExperience.connection;
   let acknowledge;
-  guestExperience.connection = {action(payload) {
+  const delayedConnection = {action(payload) {
     if (payload.type !== 'grab') return connection.action(payload);
     return connection.action(payload).then(result => new Promise(resolve => { acknowledge = () => resolve(result); }));
   }};
+  guestExperience.connection = delayedConnection;
   grip.down = true;
   assert(participant.runtime.pickupProduct(guestCurrent, hand, 'squeeze')); await settle();
   assert.equal(typeof acknowledge, 'function'); assert.equal(locks.get(key), 'guest');
@@ -164,6 +165,16 @@ async function run() {
   assert.equal(guestCurrent.heldBy, null); assert.equal(hostProduct.heldBy, null);
   assert.equal(guestGrabs.pending.size, 0); assert.equal(hostGrabs.remote.size, 0); assert.equal(locks.size, 0,
     'A lease that arrives after grip-up is released, including its authoritative remote preview.');
+
+  acknowledge = null; grip.down = true;
+  assert(participant.runtime.pickupProduct(guestCurrent, hand, 'squeeze')); await settle();
+  const otherProduct = guestGrabs.find(productIdentity(host.runtime.products.get(bottleObject)));
+  participant.runtime.manualProducts.cancelGrabs(hand, otherProduct);
+  assert.equal(guestGrabs.pending.size, 1, 'Losing contact with a different object keeps this reservation.');
+  participant.runtime.manualProducts.cancelGrabs(hand, guestCurrent);
+  assert.equal(guestGrabs.pending.size, 0);
+  acknowledge(); await flush();
+  assert.equal(guestCurrent.heldBy, null); assert.equal(locks.size, 0);
 
   acknowledge = null; grip.down = true;
   assert(participant.runtime.pickupProduct(guestCurrent, hand, 'squeeze')); await settle();
@@ -211,14 +222,23 @@ async function run() {
   const xrBottle = guestGrabs.find(keyXR);
   people[1].pose.position = [3.65,1.8,2.5];
   participant.ctx.vrMode = true; participant.ctx.raycontrol.enabled = true;
-  const releaseHand = async () => {
-    xrHand.dispatchEvent({type:'squeezeend'}); await flush();
+  const releaseHand = async (controller = xrHand) => {
+    controller.dispatchEvent({type:'squeezeend'}); await flush();
     return events.filter(e => e.payload.type === 'release' && e.payload.objectId === keyXR).at(-1)?.payload;
   };
   const carry = point => {
     xr.moveCenter(participant, xrBottle, xrHand, point);
     for (let i=0;i<8;i++) participant.runtime.updateHeldProducts(xrBottle);
   };
+  acknowledge = null; guestExperience.connection = delayedConnection;
+  xr.touch(participant,xrBottle,xrHand);xrHand.dispatchEvent({type:'squeezestart'});await settle();
+  assert.equal(typeof acknowledge, 'function');
+  xrHand.position.x += .5; xrHand.updateWorldMatrix(true, true);
+  acknowledge(); await flush();
+  assert.equal(xrBottle.heldBy, null, 'A delayed room acknowledgement cannot pull a bottle back to a distant hand.');
+  assert.equal(locks.size, 0); assert.equal(hostGrabs.remote.size, 0);
+  xrHand.dispatchEvent({type:'squeezeend'}); guestExperience.connection = connection;
+
   xr.touch(participant,xrBottle,xrHand);xrHand.dispatchEvent({type:'squeezestart'});await flush();
   assert.equal(xrBottle.heldBy === xrHand, true);
   const rim = guestCarton.packing.inner.clone().applyMatrix4(guestCarton.object.matrixWorld);
@@ -234,7 +254,16 @@ async function run() {
   assert.equal(hostGrabs.remote.get(keyXR)?.product === hostBottle,true);
   const clear = center(xrBottle);clear.y = rim.max.y+.25;carry(clear);clear.z-=.55;carry(clear);
   assert.equal(participant.runtime.manualProducts.packPlan(xrBottle),null);
-  const looseXR = await releaseHand();
+  const receivingHand = new THREE.Group();
+  xr.touch(participant,xrBottle,receivingHand);receivingHand.dispatchEvent({type:'squeezestart'});await flush();
+  assert.equal(xrBottle.directGrips.size, 2);
+  const beforeHandoff = center(xrBottle);
+  await releaseHand();
+  participant.runtime.updateHeldProducts(xrBottle);
+  assert.equal(xrBottle.heldBy === receivingHand, true);
+  assert(center(xrBottle).distanceTo(beforeHandoff) < .001, 'Changing hands keeps the product in place.');
+  assert.equal(locks.get(keyXR), 'guest', 'The room lease lasts until the second hand opens.');
+  const looseXR = await releaseHand(receivingHand);
   assert.equal(looseXR?.containerId,undefined,'A later release outside the box cannot reuse its previous recipient.');
   assert(!hostBottle.packedInto && !xrBottle.packedInto);
   hostGrabs.dispose(); guestGrabs.dispose(); host.runtime.stop(); participant.runtime.stop();

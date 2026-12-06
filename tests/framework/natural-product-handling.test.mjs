@@ -92,7 +92,7 @@ test('cancelling a pending two-hand contact preserves the product already held b
   const handling=f.runtime.manualProducts,otherCarton={};
   handling.pending.set(otherCarton,{controller:f.left.controller,input:'pinch'});
   f.left.down();
-  handling.cancelHand(f.left.controller,otherCarton);
+  handling.cancelGrabs(f.left.controller,otherCarton);
   assert.equal(handling.pending.size,0);
   assert.ok(f.product.heldBy===f.left.controller);
   f.left.up();assert.ok(!f.product.heldBy);

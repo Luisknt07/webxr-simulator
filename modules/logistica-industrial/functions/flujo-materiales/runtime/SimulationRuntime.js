@@ -952,7 +952,7 @@ export default class SimulationRuntime {
           this.pickupProduct(product, controller, 'select');
         }
       }, onSelectEnd: (hit, controller) => this.manualProducts.endSelect(controller),
-      onSelectCancel: (hit, controller) => {if(this.ctx.vrMode)this.manualProducts.cancelHand(controller, product);}};
+      onSelectCancel: (hit, controller) => {if(this.ctx.vrMode)this.manualProducts.cancelGrabs(controller, product);}};
     product.stateEntry = {name, state};
     this.ctx.raycontrol.addState(name, state); this.ctx.raycontrol.activateState(name);
     this.states.push(product.stateEntry);
@@ -985,7 +985,7 @@ export default class SimulationRuntime {
     this.productGripInputs = new Map();
     if (input && input.addEventListener) {
       const cancel = data => {
-        if (data && data.controller) this.manualProducts.cancelHand(data.controller);
+        if (data && data.controller) this.manualProducts.cancelGrabs(data.controller);
         const grip = this.productGripInputs.get(data && data.controller);
         if (grip) { grip.down = false; grip.product = null; }
         this.controlFeedback.forEach(entry => {
@@ -1172,10 +1172,11 @@ export default class SimulationRuntime {
     if (container && (container.heldBy || container.vehicleOwnerId || container.robotOwnerId || container.robotReservedBy || container.vehicleReservedBy)) return false;
     const handling=this.manualProducts.policy(product);if(!handling.allowed){this.notify(handling.reason);return false;}
     if(this.ctx.vrMode&&!direct&&!controller.userData.sharedRemoteGrab)return this.manualProducts.request(product,controller,inputMode);
+    if (direct && (this.manualProducts.inputBlocked() || !this.manualProducts.near(product, controller, inputMode))) return false;
     if (secondGrip) {
       const other = secondGrip.controller;
       if (!direct || !other || other === controller || this.held.has(other) ||
-        !this.manualProducts.near(product, controller,inputMode) || !this.manualProducts.near(product, other,secondGrip.input)) return false;
+        !this.manualProducts.near(product, other,secondGrip.input)) return false;
       const separation = new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(controller,inputMode)).distanceTo(
         new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(other,secondGrip.input)));
       if (separation < .08) return false;
@@ -1470,17 +1471,22 @@ export default class SimulationRuntime {
     return true;
   }
 
-  releaseHeldProducts(controller, inputMode) {
-    for(const [product,pending]of this.manualProducts.pending)if((!controller||pending.controller===controller)&&(!inputMode||pending.input===inputMode))this.manualProducts.pending.delete(product);
-    Array.from(this.held.entries()).forEach(([owner, product]) => {
-      if(product.directGrips){const grip=product.directGrips.get(owner);if((!controller||owner===controller)&&grip&&(!inputMode||grip.input===inputMode))this.manualProducts.dropHand(product,owner,true);return;}
-      if ((!controller || owner === controller) && (!inputMode || product.holdInput === inputMode)) this.releaseProduct(product, true);
+  releaseHeldProducts(controller, inputMode, selectedProduct) {
+    for (const [product, pending] of this.manualProducts.pending) {
+      if ((!selectedProduct || selectedProduct === product) && (!controller || controller === pending.controller) &&
+          (!inputMode || inputMode === pending.input)) this.manualProducts.pending.delete(product);
+    }
+    this.held.forEach((product, owner) => {
+      if ((selectedProduct && selectedProduct !== product) || (controller && owner !== controller)) return;
+      if (product.directGrips) {
+        const grip = product.directGrips.get(owner);
+        if (grip && (!inputMode || grip.input === inputMode)) this.manualProducts.dropHand(product, owner, true);
+      } else if (!inputMode || product.holdInput === inputMode) this.releaseProduct(product, true);
     });
   }
 
   onInputModeChange() {
-    for(const controller of this.held.keys())this.manualProducts.cancelHand(controller);
-    this.manualProducts.pending.clear();
+    this.manualProducts.cancelGrabs();
     if (this.productGripInputs) this.productGripInputs.forEach(binding => { binding.down = false; binding.product = null; });
     this.controlFeedback.forEach(entry => { entry.controllers.clear(); entry.hovering.clear(); entry.until = 0; });
     const input = this.ctx.raycontrol;

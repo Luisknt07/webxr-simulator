@@ -31,7 +31,7 @@ export default class SharedGrabs {
     this.originalReleaseHeld = this.runtime.releaseHeldProducts;
     this.pickupWrapper = (...args) => this.pickup(...args);
     this.releaseWrapper = (...args) => this.release(...args);
-    this.releaseHeldWrapper = (controller, inputMode) => this.releaseHeld(controller, inputMode);
+    this.releaseHeldWrapper = (...args) => this.releaseHeld(...args);
     this.runtime.pickupProduct = this.pickupWrapper;
     this.runtime.releaseProduct = this.releaseWrapper;
     this.runtime.releaseHeldProducts = this.releaseHeldWrapper;
@@ -111,10 +111,11 @@ export default class SharedGrabs {
     return true;
   }
 
-  releaseHeld(controller, inputMode) {
+  releaseHeld(controller, inputMode, selectedProduct) {
     // A network lease can arrive after the physical hand has already let go.
     // Cancel the request now; its eventual acknowledgement releases the lease.
     this.pending.forEach((request, key) => {
+      if (selectedProduct && selectedProduct !== request.product) return;
       const matches = (hand, input) => (!controller || controller === hand) && (!inputMode || inputMode === input);
       if (matches(request.controller, request.inputMode) || request.secondGrip && matches(request.secondGrip.controller, request.secondGrip.input)) {
         request.cancelled = true;
@@ -122,7 +123,7 @@ export default class SharedGrabs {
         if (request.sent) this.releasing.set(key, {request, at:performance.now()});
       }
     });
-    return this.rawReleaseHeld(controller, inputMode);
+    return this.rawReleaseHeld(controller, inputMode, selectedProduct);
   }
 
   release(product, force = false, container = null) {
