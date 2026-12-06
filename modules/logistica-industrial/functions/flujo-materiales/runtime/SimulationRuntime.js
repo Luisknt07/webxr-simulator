@@ -1021,7 +1021,7 @@ export default class SimulationRuntime {
       if (!this.running || !this.ctx.vrMode || this.manualProducts.inputBlocked() || controller.userData?.studioMenuTrigger ||
         !input || !data.enabled || data.active || binding.down || this.held.has(controller)) return;
       binding.down = true;
-      if(this.warehouseTerminal?.tryGrabDock(controller)||this.warehouseTerminal?.usesScannerHand(controller))return;
+      if(this.warehouseTerminal?.tryGrabDock(controller)||this.warehouseTerminal?.usesToolHand(controller))return;
       const near=this.manualProducts.nearest(controller,'squeeze');if(!near)return;
       if(this.manualProducts.request(near.product,controller,'squeeze'))binding.product=near.product;
     };
@@ -1165,7 +1165,7 @@ export default class SimulationRuntime {
 
   pickupProduct(product, controller, inputMode = 'select', direct = false, secondGrip = null) {
     if (!controller || product.heldBy || this.held.has(controller) || controller.userData && controller.userData.grabbing) return false;
-    if (!controller.userData.sharedRemoteGrab && (this.ctx.drivingVehicle || this.ctx.vrMode && this.warehouseTerminal?.usesScannerHand(controller))) return false;
+    if (!controller.userData.sharedRemoteGrab && (this.ctx.drivingVehicle || this.ctx.vrMode && this.warehouseTerminal?.usesToolHand(controller))) return false;
     if (product.vehicleOwnerId || product.robotOwnerId || product.robotReservedBy || product.vehicleReservedBy) return false;
     if (inputMode === 'scan' && this.desktopPickupProblem(product, controller)) return false;
     const container = product.packedInto;

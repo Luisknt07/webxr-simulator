@@ -145,9 +145,9 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     signs:[[-8.92,7.8,Math.PI/2,0,4,1.75,1],[6.35,3.8,0,1,25],[-1.65,2.95,0,2,24],[14.92,-2.8,-Math.PI/2,5,18,1.75,1],[14.92,2.7,-Math.PI/2,5,19,1.75,1],[14.92,.2,-Math.PI/2,1,23,1.75,1],[12.4,-9.92,0,5,26,4.65,1],[12.4,9.92,Math.PI,5,27,4.65,1]]});
   document.setProperty(floor,'name','DEMOSTRACIÓN · rutas R1/R2/R3/R4, muelles y recorrido peatonal');additions.push(floor);
   const doors=dockLayout.doors;
-  const message=(title,text,position,width=1.3)=>part('Guía · '+title,'#172d42',position,[width,.625*width,.025],[Object.assign(schema.defaultBehavior('info'),{
+  const message=(title,text,position,width=1.3,options)=>part('Guía · '+title,'#172d42',position,[width,.625*width,.025],[Object.assign(schema.defaultBehavior('info'),{
     title,text,presentation:'contextual',width,revealDistance:4.5,fadeDistance:.65,fadeTime:.22,gazeAngle:105,fontSize:.045
-  })]);
+  },options)]);
   // A separate manual station uses native open cargo and individual bodies.
   part('Embalaje manual · tablero de trabajo','#52626b',[.1,.88,-6.8],[2.8,.08,1.2],[solid()]);
   for(const x of [-1.1,1.3])for(const z of [-7.25,-6.35])part('Embalaje manual · pata de mesa','#354854',[x,.42,z],[.07,.84,.07],[solid()]);
@@ -163,7 +163,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     message('Recogida y transporte','Agarra y gira el volante con izquierda o derecha. Gatillo derecho: acelerar. Izquierdo: frenar. A derecho: avance/reversa detenido y con el acelerador suelto. R1: recogida; R2: almacén; R3: cargar DES-01; R4: descargar REC-01. Inserta las horquillas y eleva; baja hasta apoyar y retíralas para dejar el pallet. Transporta bajo y con suavidad.',[14.7,1.6,1.2]),
     message('Almacén A01 / R01','Doce ubicaciones reales en tres niveles alcanzables por este montacargas. Acerca el pallet a un hueco libre, nivela y baja hasta que descanse en las vigas. Después retrocede para retirar las horquillas. También puedes llevarlo a DESPACHO.',[14.7,1.6,-4.1]),
     message('Fin · despacho','Carga el pallet dentro del camión DES-01: empieza por la posición del fondo y retírate en reversa. Inspecciona la carga y confirma Expedir en el panel para registrar su salida. Las bahías laterales sirven para preparar el siguiente pallet.',[14.7,1.6,8.0]),
-    message('Embalaje manual','En el reto, escanea tres botellas por caja y colócalas dentro. Escanea la caja y usa Cerrar solapas y Aplicar cinta en la tableta. Lleva cuatro cajas precintadas al pallet y transpórtalo a A01. Para sacar botellas, deja la caja en la mesa, retira la cinta y abre las solapas.',[.1,2.2,-7.55],1.4)
+    message('Embalaje manual','Pulsa el reloj para iniciar el reto. Para sacar botellas de una caja, toca la cinta y después una solapa.',[-1.0,.72,-6.185],.60,{revealDistance:1.25,gazeAngle:38,fontSize:.028})
   ];
   for(const index of [3,4])document.setTransform(messages[index],{rotation:[0,-Math.PI/2,0]});
   // Hang the thin display from the outside rail, leaving the active face clear.

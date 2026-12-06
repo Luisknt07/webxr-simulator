@@ -5,6 +5,7 @@ import XRMenuLauncher from '../../../../../packages/navigation-ui/XRMenuLauncher
 import {createWarehouseReader} from '../../../functions/almacenamiento/runtime/WarehouseReader.js';
 import {scannedPhoto} from './WarehouseProductPhoto.js';
 import {addPackingPage, packingControls, pressPackingAction, productActionArea, showPackingAction} from './PackingChallengeTablet.js';
+import PackingWorkbench from './PackingWorkbench.js';
 import catalog from '../CediProductCatalog.cjs';
 
 const PAGE_ROWS = 7;
@@ -138,9 +139,15 @@ export default class PracticeWarehouseTerminal {
     this.rayNDC=new THREE.Vector2();this.laserTarget=new THREE.Vector3();this.nextAimAt=0;
     this.emitterRay=new THREE.Raycaster();this.gunAim=new THREE.Vector3();
     this.onAimMove=event=>{
-      if(this.scannerEquipped&&!this.ctx.vrMode&&!this.dom.pointerLockElement)this.aimPointer={clientX:event.clientX,clientY:event.clientY};
+      if((this.scannerEquipped||this.workbench?.equipped)&&!this.ctx.vrMode&&!this.dom.pointerLockElement){
+        this.aimPointer={clientX:event.clientX,clientY:event.clientY};
+        if(this.workbench?.dragging)this.workbench.desktopRoll(event);
+      }
     };
-    this.onAimLeave=()=>{this.aimPointer=null;};
+    this.onAimLeave=()=>{
+      this.aimPointer=null;
+      if(this.workbench?.dragging&&!this.dom.pointerLockElement)this.workbench.cancelStroke();
+    };
     this.aimCanvas=this.ctx.renderer?.domElement;
     this.aimCanvas?.addEventListener?.('pointermove',this.onAimMove,{passive:true});
     this.aimCanvas?.addEventListener?.('pointerleave',this.onAimLeave);
@@ -270,7 +277,7 @@ export default class PracticeWarehouseTerminal {
     if(!data||data.enabled===false||data.currentIntersection?.state.xrMenu||!source.visible||
       source.userData.xrTouchActive||source.userData.xrRaySuppressed||
       data.inputSource?.hand&&!source.userData.xrHandContact?.valid)return false;
-    if(this.selectDock(source))return true;
+    if(this.selectDock(source)||this.workbench?.select(source))return true;
     if(!this.usesScannerHand(source))return false;
     // A poke was already handled by RayControl. Ignore a coincident pinch
     // and stale target rays after hand tracking or a grip disappears.
@@ -336,6 +343,7 @@ export default class PracticeWarehouseTerminal {
   usesScannerHand(source) {
     return !!(this.scannerEquipped&&source&&source===this.scannerHand);
   }
+  usesToolHand(source) { return this.usesScannerHand(source)||!!this.workbench?.ownsHand(source); }
   pickDock(dock,source) {
     if(this.ctx.drivingVehicle||this.runtime?.held?.has(source||this.ctx.desktopController))return false;
     if(this.scannerEquipped){
@@ -346,7 +354,9 @@ export default class PracticeWarehouseTerminal {
     return this.setScanner(true,source);
   }
   tryGrabDock(source) {
-    if(!this.xrAvailable()||!source?.visible||!this.docks.length)return false;
+    if(!this.xrAvailable()||!source?.visible)return false;
+    if(this.workbench?.tryGrab(source))return true;
+    if(!this.docks.length)return false;
     const pose=this.runtime.manualProducts?.pose(source);if(!pose)return false;
     const point=this.dockPoint.setFromMatrixPosition(pose);
     for(const dock of this.docks){
@@ -374,11 +384,12 @@ export default class PracticeWarehouseTerminal {
     if(!this.controller.current())return false;
     if(equipped&&this.ctx.vrMode&&!source){
       const available=this.ctx.raycontrol?.controllers?.filter(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&
-        row.inputSource?.handedness&&(!row.inputSource.hand||row.controller.userData.xrHandContact?.valid)&&!this.runtime?.held?.has(row.controller))||[];
+        row.inputSource?.handedness&&(!row.inputSource.hand||row.controller.userData.xrHandContact?.valid)&&!this.runtime?.held?.has(row.controller)&&!this.workbench?.ownsHand(row.controller))||[];
       source=(available.find(row=>row.inputSource.handedness===(this.ctx.handedness||'right'))||available[0])?.controller;
       if(!source){this.runtime?.notify?.('Libera una mano y vuelve a activar el lector.');return false;}
     }
-    if(equipped&&(!this.ctx.vrMode&&this.runtime?.held?.has(this.ctx.desktopController)||source&&this.runtime?.held?.has(source)))return false;
+    if(equipped&&(!this.ctx.vrMode&&this.runtime?.held?.has(this.ctx.desktopController)||source&&(this.runtime?.held?.has(source)||this.workbench?.ownsHand(source))))return false;
+    if(equipped&&!this.ctx.vrMode&&this.workbench?.equipped)this.workbench.park();
     this.scannerEquipped=equipped;
     this.equippedSide=source?this.ctx.raycontrol?.controllers?.find(row=>row.controller===source)?.inputSource?.handedness:null;
     if(equipped){
@@ -408,7 +419,7 @@ export default class PracticeWarehouseTerminal {
     const hand=side=>sources.find(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&row.inputSource?.handedness===side&&
       (!row.inputSource.hand||row.controller.userData.xrHandContact?.valid))?.controller;
     const secondary=primary==='right'?'left':'right';
-    const usable=side=>{const c=hand(side);return c&&!this.runtime?.held?.has(c)?c:null;};
+    const usable=side=>{const c=hand(side);return c&&!this.runtime?.held?.has(c)&&!this.workbench?.ownsHand(c)?c:null;};
     const right=this.ctx.vrMode&&(usable(primary)||!this.equippedSide&&usable(secondary)),other=this.ctx.vrMode&&hand(secondary);
     // The wrist display follows tracking without claiming the hand for cargo.
     const left=other&&hand(primary)&&(!this.scannerEquipped||other!==right)?other:null;
@@ -524,7 +535,9 @@ export default class PracticeWarehouseTerminal {
     if(event.defaultPrevented||event.repeat||event.altKey||event.ctrlKey||event.metaKey||this.desktopBlocked()||!this.controller.current())return;
     const target=event.target,inside=this.ownsDesktopFocus(target);
     if(!inside&&(target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName)))return;
-    if(event.code==='Digit8'||event.key==='8'&&event.code==='Numpad8'){
+    if(event.code==='Escape'&&this.workbench?.equipped&&!this.ctx.vrMode){
+      this.workbench.park();
+    }else if(event.code==='Digit8'||event.key==='8'&&event.code==='Numpad8'){
       if(!this.opened&&this.ctx.practiceReadingPanelOpen)this.controller.panel?.closePanels?.('warehouse');
       this.toggle();
     }else if(this.opened&&(event.code==='Tab'||event.code==='Escape')&&this.sceneHasDesktopFocus(target)){
@@ -642,15 +655,15 @@ export default class PracticeWarehouseTerminal {
     }
     return !!this.runtime.manualProducts.policy(product).allowed;
   }
-  takeSelection(){
-    if(!this.opened||!this.controller.current()||!this.canTakeSelection())return false;
+  takeSelection(fromScene=false){
+    if(!this.opened&&!fromScene||!this.controller.current()||!this.canTakeSelection())return false;
     const {product,box}=this.selection,xr=!!this.ctx.vrMode;
     const result=xr?null:this.runtime.pickScannedProduct(product,box);
     if(result&&!result.ok){this.handNotice=result.message;this.leaveDesktopControls();this.refresh();return false;}
     if(!xr&&this.scannerEquipped)this.setScanner(false);
-    this.toggle();
+    if(!fromScene)this.toggle();
     const task=this.handTask={product:result?.product||(!box&&product),entryId:box?.entryId,boxId:box?.boxId,code:this.selected.code,
-      stage:xr?'reach':result.pending?'pending':'held',xr};
+      stage:xr?'reach':result.pending?'pending':'held',xr,resumeReader:fromScene&&!xr};
     task.hint=xr?'Toca la unidad escaneada y mantén el agarre. Suéltala dentro de la caja.':result.message;
     this.runtime.notify?.(task.hint);
     this.updateHandTask();return true;
@@ -700,6 +713,9 @@ export default class PracticeWarehouseTerminal {
         task.stage='done';task.hint=live?.packedInto?'Producto colocado en la caja.':live?'Producto soltado.':'Consulta la ubicación actual en la tableta.';
         this.handNotice=task.hint;this.runtime.notify?.(task.hint);
       }
+    }
+    if(task.resumeReader&&task.stage==='done'){
+      this.clearHandTask();this.setScanner(true);return;
     }
     if(!task.xr)this.showHandControls(task);
   }
@@ -858,9 +874,23 @@ export default class PracticeWarehouseTerminal {
   handleDesktopSelect(event){
     if(this.desktopBlocked()||!this.controller.current())return false;
     if(this.handTask?.stage==='pending'||this.releaseSelection())return true;
-    if(this.selectDock(null,event)||this.scannerEquipped&&this.scan(null,event,true))return true;
+    if(this.selectDock(null,event)||this.scannerEquipped&&this.scan(null,event,true)||this.workbench?.select(null,event))return true;
     if(this.opened)this.leaveDesktopControls();
     return false;
+  }
+  takeReadUnit(result){
+    const attempt=this.runtime?.packingChallenge?.attempt;
+    const selected=this.selection?.product;
+    if(attempt?.phase!=='running'||!selected||selected.packedInto||this.selection.box||
+        !attempt.scanned.includes(selected.record?.id))return false;
+    if(result?.product)return result.product===selected&&!result.box&&this.takeSelection(true);
+    // After a successful read, the whole bottle is a handle. Keep the same
+    // reach and line-of-sight checks used by the ordinary desktop grip.
+    const body=result?.hit||this.ray.intersectObject(selected.object,true).find(hit=>
+      !hit.object.userData.editorRuntimeHelper&&attached(hit.object,selected.object));
+    if(!body||!attached(body.object,selected.object)||
+        this.ctx.collisionWorld?.rayBlocked?.(this.ray.ray.origin,body.point,{ignore:[selected.object,this.ctx.desktopController]}))return false;
+    return this.takeSelection(true);
   }
   scan(source,evt,onlyIfLabel=false) {
     if(!this.scannerEquipped||!this.controller.current())return false;
@@ -872,6 +902,7 @@ export default class PracticeWarehouseTerminal {
     }
     const result=this.readTarget(),now=Date.now();
     this.aimResult=result;this.nextAimAt=now+100;
+    if(onlyIfLabel&&!source&&this.takeReadUnit(result))return true;
     if(!result?.product&&onlyIfLabel){this.drawLaser(now);return false;}
     if(result?.product)this.capture(result.product,result.box);
     else this.message='Etiqueta fuera de la mira. Acércate a una cara etiquetada de la carga.';
@@ -1057,6 +1088,13 @@ export default class PracticeWarehouseTerminal {
     this.setupDocks();
     this.updateXRAccess();
     const now=Date.now();
+    const challenge=this.runtime.packingChallenge;
+    if(this.workbench&&this.workbench.station!==challenge?.station)this.releaseWorkbench();
+    if(!this.workbench&&challenge?.attempt&&challenge.boxes.size){
+      const root=this.controller.editor.document?.getRoot?.(this.manifest.roomId);
+      if(root)this.workbench=new PackingWorkbench(this,root,sheet);
+    }
+    if(this.workbench)this.workbench.update(now);
     this.updateReadFlash(now);
     if(this.opened||this.scannerEquipped)this.mountTools();
     if(this.opened)this.syncDesktopPresentation();
@@ -1068,7 +1106,11 @@ export default class PracticeWarehouseTerminal {
     this.reconcile();if(this.opened)this.refresh();
     if(this.pending.size&&now>=(this.retryAt||0))this.flush();
   }
+  releaseWorkbench(){
+    if(this.workbench){this.workbench.dispose();disposeTree(this.workbench.view.group);this.workbench=null;}
+  }
   dispose(){
+    this.releaseWorkbench();
     this.clearReadFlash();this.readFlash?.material.dispose();this.readFlash=null;
     this.productPhoto?.cancel?.();this.productPhoto=null;
     this.releaseXRAccess();

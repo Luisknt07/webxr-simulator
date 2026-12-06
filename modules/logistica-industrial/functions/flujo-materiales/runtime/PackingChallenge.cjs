@@ -174,24 +174,43 @@ class PackingChallenge {
     }
   }
 
+  nextTask(boxProgress, readyBoxId, palletized) {
+    const attempt = this.attempt;
+    if (attempt.phase === 'ready') return {step:'start', instruction:'Pulsa el reloj de la mesa para iniciar el reto.'};
+    if (attempt.phase === 'completed') return {step:'done', instruction:'Pallet entregado. Tiempo final registrado.'};
+    if (palletized >= this.station.config.capacity) return {step:'deliver', targetId:this.station.config.packingRackId, instruction:'Lleva el pallet con el montacargas a la estantería.'};
+    const full = boxProgress.find(row => row.id === readyBoxId);
+    if (full?.closed) return {step:'tape', targetId:full.id, instruction:'Toma la cinta y recorre la junta de extremo a extremo.'};
+    if (full) return {step:'fold', targetId:full.id, instruction:'Toca una solapa de la caja llena para cerrarla.'};
+    const looseBox = boxProgress.find(row => row.sealed && this.product(row.id) && !this.station.queue.some(entry => entry.product?.record?.id === row.id));
+    if (looseBox && attempt.sealed.length > palletized) {
+      if (this.product(looseBox.id).heldBy) return {step:'stack',targetId:this.stationId,instruction:'Suelta la caja en el pallet de suelo.'};
+      return {step:'pallet', targetId:looseBox.id, instruction:'Toma la caja precintada y llévala al pallet de suelo.'};
+    }
+    const looseUnits = attempt.scanned.map(id => this.product(id)).filter(unit => unit && !unit.packedInto);
+    if (looseUnits.some(unit => unit.heldBy)) {
+      const box = boxProgress.find(row => !row.closed && row.count > 0 && row.count < this.quota) || boxProgress.find(row => !row.closed);
+      return {step:'insert',targetId:box?.id,instruction:'Suelta el producto dentro de una caja abierta.'};
+    }
+    if (looseUnits.length) return {step:'pack', targetId:looseUnits[0].record.id, instruction:'Toma el producto registrado para llevarlo a la caja.'};
+    const targetId = [...this.units].find(id => !attempt.scanned.includes(id) && this.product(id));
+    return {step:'scan',targetId,instruction:'Usa el lector de la mesa para escanear un producto.'};
+  }
+
   status() {
     const attempt = this.attempt;
     if (!attempt) return {available:false};
     const requiredBoxes = this.station.config.capacity, targetSeconds = this.station.config.packingTargetSeconds || 300;
     const elapsed = attempt.phase === 'ready' ? 0 : Math.max(0, (attempt.phase === 'completed' ? attempt.finished : this.runtime.time) - attempt.started);
     const palletized = attempt.phase === 'completed' ? requiredBoxes : this.palletized();
-    const boxProgress = [...this.boxes].map(id => ({id, count:this.product(id)?.packing?.items.size || (attempt.sealed.includes(id) ? this.quota : 0), sealed:attempt.sealed.includes(id)}));
+    const boxProgress = [...this.boxes].map(id => {
+      const packing = this.product(id)?.packing;
+      return {id, count:packing?.items.size ?? (attempt.sealed.includes(id) ? this.quota : 0),
+        closed:!!packing && isClosed(packing), sealed:attempt.sealed.includes(id)};
+    });
     const readyBoxId = boxProgress.find(row => !row.sealed && row.count === this.quota)?.id;
-    let instruction = 'Inicia el cronómetro con las cajas vacías.';
-    if (attempt.phase === 'completed') instruction = 'Pallet entregado. Tiempo final registrado.';
-    else if (attempt.phase === 'running') {
-      if (palletized >= requiredBoxes) instruction = 'Lleva el pallet con el montacargas a una ubicación libre de la estantería.';
-      else if (readyBoxId) instruction = 'Escanea la caja llena, cierra las solapas y aplica la cinta.';
-      else if (attempt.sealed.length > palletized) instruction = 'Toma la caja precintada y déjala en el pallet de suelo.';
-      else instruction = 'Escanea y coloca '+this.quota+' productos en una caja.';
-    }
     return {available:true, phase:attempt.phase, elapsed, targetSeconds, scanned:attempt.scanned.length, sealed:attempt.sealed.length, palletized,
-      requiredBoxes, unitsPerBox:this.quota, readyBoxId, boxProgress, instruction};
+      requiredBoxes, unitsPerBox:this.quota, readyBoxId, boxProgress, ...this.nextTask(boxProgress,readyBoxId,palletized)};
   }
 
   syncLid(product, snap) {

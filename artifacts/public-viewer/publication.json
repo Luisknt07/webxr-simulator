@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "166906c2793cbcb4723b7ae064c6fc6be438b962",
-  "bundleSha256": "968665ab69263e2f5b7a785d6dd2bae94944c8038ddb38ca76c210afcf164b4c",
+  "revision": "87ab1f67a94cb70570c57cf1e4962214d7d60f57",
+  "bundleSha256": "73811611048c169e08aa3c7419aa2cca65259095b1bff2adb94eca666c4080f0",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "405720cc26a4183a86c091d7f85f0251d590d445aa317ed6051e7d23194350a4"
+      "sha256": "5f463db0e43764a70927bd3531360a9b2ae661294cf25a97a8667fcf4e381702"
     },
     {
       "path": "index.html",
@@ -306,15 +306,15 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "68a2533f17ebe99c90c2c0e314d01f8ed65c4ae1c51b156d63826a79ec541743"
+      "sha256": "4e4d9ed0f859273b8aeeaab530aee73b932878a75ee8edea3176df571b6b25b3"
     },
     {
       "path": "viewer.css",
-      "sha256": "2af4c0e1d3f87e02f25c91241dde98a4a0f31f9ead2ca333d9570d68abb33bfb"
+      "sha256": "f78cd29fc314e1a0594e1077bca24b819bc3c010269c33fac230526ee4986b87"
     },
     {
       "path": "viewer.js",
-      "sha256": "968665ab69263e2f5b7a785d6dd2bae94944c8038ddb38ca76c210afcf164b4c"
+      "sha256": "73811611048c169e08aa3c7419aa2cca65259095b1bff2adb94eca666c4080f0"
     },
     {
       "path": "welcome.css",

@@ -71,7 +71,7 @@ function create(THREE,runtime){
   return controller.visible===false?null:world(controller);
  };
  helper.near=(p,controller,input='pinch',tolerance)=>{
-  if(!visible(p.object)||runtime.ctx.drivingVehicle||runtime.warehouseTerminal?.usesScannerHand(controller))return null;
+  if(!visible(p.object)||runtime.ctx.drivingVehicle||runtime.warehouseTerminal?.usesToolHand(controller))return null;
   if(waitForOpenHand.has(controller))return null;
   const a=helper.pose(controller,input);if(!a)return null;
   if(tolerance===undefined)tolerance=input==='grasp' ? .055 : controller.userData.xrHandContact ? .022 : .045;
@@ -449,7 +449,7 @@ function create(THREE,runtime){
      if(!(contact.grasping&&changeGrip(held,hand,'grasp')))runtime.releaseHeldProducts(hand,'pinch');
     }
    }else if(!held&&down&&!was&&!data.active){
-    if(runtime.warehouseTerminal?.tryGrabDock(hand)||runtime.warehouseTerminal?.usesScannerHand(hand))continue;
+    if(runtime.warehouseTerminal?.tryGrabDock(hand)||runtime.warehouseTerminal?.usesToolHand(hand))continue;
     const hit=helper.nearest(hand,'grasp');
     if(hit)helper.request(hit.product,hand,'grasp');
    }else if(was&&!down)runtime.releaseHeldProducts(hand,'grasp');

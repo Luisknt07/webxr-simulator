@@ -4,7 +4,7 @@ const title = 'Reto de empaque';
 const actionArea = {x: 24, y: 378, width: 852, height: 57};
 export const productActionArea = {x: 280, y: 218, width: 455, height: 48};
 
-function clock(seconds) {
+export function clock(seconds) {
   const total = Math.max(0, Math.floor(seconds || 0));
   return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
 }

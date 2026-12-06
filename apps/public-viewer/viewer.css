@@ -213,6 +213,7 @@
 .scene-active .scene-navigation-hint{display:block;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);margin:0;padding:8px 14px;max-width:calc(100vw - 32px);box-sizing:border-box;border:1px solid #71999d55;border-radius:24px;background:#162731d9;color:#d3e5e7;font-size:11px;line-height:1.4;text-align:center;pointer-events:none;z-index:3}
 .scene-active.look-locked .scene-navigation-hint{opacity:.55}
 .scene-active .equipment-study-trigger{bottom:calc(64px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 32px);min-height:44px}
+.scene-active:has(.viewer-notice.visible) .equipment-study-trigger:not(:focus-visible){visibility:hidden}
 .scene-active .scene-navigation-hint{bottom:calc(14px + env(safe-area-inset-bottom,0px));max-height:38px;overflow:hidden}
 .scene-active.driving .scene-navigation-hint,.immersive .scene-navigation-hint,.immersive .scene-navigation-action{display:none}
 .scene-active .viewer-notice{bottom:124px}

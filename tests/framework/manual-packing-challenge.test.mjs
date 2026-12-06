@@ -94,6 +94,7 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
   try {
     const runtime=f.runtime, challenge=runtime.packingChallenge, station=f.record(f.built.packingPallet);
     assert.equal(challenge.status().phase,'ready');
+    assert.equal(challenge.status().step,'start');
     const boxes=f.built.packingBoxes.map(o=>runtime.products.get(o)), bottles=f.built.packingUnits.slice(0,12).map(o=>runtime.products.get(o));
     assert.equal(challenge.registerScan(bottles[0]),false);
     const missions=f.operations.missions;
@@ -105,18 +106,26 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     assert.equal(runtime.manualProducts.packPlan(bottles[0],2,boxes[0]),null);
     for(const [i,box] of boxes.entries()){
       for(const bottle of bottles.slice(i*3,i*3+3)){
+        assert.equal(challenge.status().step,'scan');
         assert.equal(challenge.registerScan(bottle),true);
         assert.equal(challenge.registerScan(bottle),false);
+        assert.equal(challenge.status().step,'pack');
+        assert.equal(challenge.status().targetId,bottle.record.id);
         const plan=runtime.manualProducts.packPlan(bottle,2,box);
         assert.ok(plan,'three real bottles fit in the native carton');
         assert.equal(runtime.manualProducts.pack(bottle,plan),true);
       }
       const command=action=>runtime.command(box.record.id,action);
+      assert.equal(challenge.status().step,'fold');
+      assert.equal(challenge.status().targetId,box.record.id);
       assert.equal(command('closePackingBox'),true);
+      assert.equal(challenge.status().step,'tape');
       assert.equal(runtime.palletQueueRuntime.placement(station,box),null);
       assert.equal(command('tapePackingBox'),true);
       assert.equal(command('tapePackingBox'),true);
       assert.equal(challenge.status().sealed,i+1);
+      assert.equal(challenge.status().step,'pallet');
+      assert.equal(challenge.status().targetId,box.record.id);
       if(i===0){
         assert.equal(command('untapePackingBox'),true);
         assert.equal(challenge.status().sealed,0);
@@ -133,6 +142,7 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     }
     f.tick(.1);
     assert.equal(challenge.status().palletized,4);
+    assert.equal(challenge.status().step,'deliver');
     missions.observe();assert(missions.active,'Palletization alone does not complete delivery to the rack.');
     const pallet=station.components.palletQueue.queue[0];
     assert.equal(pallet.members.length,4);
@@ -161,6 +171,7 @@ test('manual station requires twelve distinct scans, four taped cartons and deli
     assert.ok(rack.components.palletQueue.queue.some(entry=>entry.id===live.id));
     challenge.update();
     assert.equal(challenge.status().phase,'completed');
+    assert.equal(challenge.status().step,'done');
     missions.observe();assert.equal(missions.results[0].outcome,'passed');assert.equal(missions.results[0].quantity,4);
     const elapsed=challenge.status().elapsed;
     f.tick(.1);assert.equal(challenge.status().elapsed,elapsed);

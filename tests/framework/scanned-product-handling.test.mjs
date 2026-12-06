@@ -71,10 +71,10 @@ test('a scanned bottle stays physical from desktop pickup through placement in t
     xr.userData.gripObject = grip;
     const contact = xr.userData.xrHandContact = {valid:true, grasping:true, pinching:true};
     ctx.raycontrol.controllers = [{controller:xr,inputSource:{hand:{}},enabled:true}];
-    ctx.warehouseXR = runtime.warehouseTerminal = {opened:true,usesScannerHand:hand=>hand===xr,tryGrabDock:()=>false};
+    ctx.warehouseXR = runtime.warehouseTerminal = {opened:true,usesToolHand:hand=>hand===xr,tryGrabDock:()=>false};
     assert.equal(runtime.manualProducts.request(other, xr, 'pinch'), false);
     runtime.manualProducts.resetHandActivation();
-    runtime.warehouseTerminal.usesScannerHand=()=>false;
+    runtime.warehouseTerminal.usesToolHand=()=>false;
     runtime.manualProducts.poll();
     assert.equal(runtime.manualProducts.request(other, xr, 'pinch'), false);
     contact.grasping = contact.pinching = false;
