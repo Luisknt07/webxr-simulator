@@ -56,3 +56,97 @@ test('a tracked grip slides along a wall while pressed against it, then withdraw
 test('a tracked whole-hand grasp is contact based, cancels tracking loss and requires fresh open fingers after a menu',()=>{
  const f=fixture();try{f.left.data.inputSource.hand=new Map();f.left.controller.userData.xrHandContact={valid:true,grasping:false};f.tick();f.left.controller.userData.xrHandContact.grasping=true;f.tick();assert.equal(f.product.heldBy,f.left.controller);assert.equal(f.product.holdInput,'grasp');f.ctx.publicDialogOpen=true;f.tick();assert.equal(f.product.heldBy,null);f.ctx.publicDialogOpen=false;f.tick();assert.equal(f.product.heldBy,null);f.left.controller.userData.xrHandContact.grasping=false;f.tick();const pos=f.product.bounds.getCenter(new T.Vector3()).applyMatrix4(f.object.matrixWorld);f.left.pose(pos.toArray());f.left.controller.userData.xrHandContact.grasping=true;f.tick();assert.equal(f.product.heldBy,f.left.controller);f.left.controller.userData.xrHandContact.valid=false;f.tick();assert.equal(f.product.heldBy,null);}finally{f.close();}
 });
+
+test('opening a hand after changing from a palm grip to a pinch releases the bottle without a native select event',()=>{
+ const f=fixture();
+ try{
+  f.left.data.inputSource.hand=new Map();
+  const contact=f.left.controller.userData.xrHandContact={valid:true, pinchValid:true, pinching:false, grasping:false};
+  f.tick();contact.grasping=true;f.tick();
+  assert.ok(f.product.heldBy===f.left.controller);
+  contact.grasping=false;contact.pinching=true;f.tick();
+  assert.equal(f.product.holdInput,'pinch');
+  contact.pinching=false;f.tick();
+  assert.ok(!f.product.heldBy && !f.runtime.held.size);
+ }finally{f.close();}
+});
+
+test('a light bottle can pass between adjacent hands at its real width without jumping',()=>{
+ const f=fixture({variant:'bottle',productType:'bottle',width:.06,depth:.06,height:.15,mass:.35});
+ try{
+  const center=f.product.bounds.getCenter(new T.Vector3()).applyMatrix4(f.object.matrixWorld);
+  f.left.pose(center.clone().add(new T.Vector3(-.034,0,0)).toArray());
+  f.right.pose(center.clone().add(new T.Vector3(.034,0,0)).toArray());
+  f.left.down();f.right.down();
+  assert.equal(f.product.directGrips?.size,2);
+  const before=f.object.getWorldPosition(new T.Vector3());
+  f.left.up();f.tick();assert.ok(f.product.heldBy===f.right.controller);
+  assert.ok(before.distanceTo(f.object.getWorldPosition(new T.Vector3()))<.001);
+  f.right.up();assert.ok(!f.product.heldBy);
+ }finally{f.close();}
+});
+
+test('cancelling a pending two-hand contact preserves the product already held by that hand',()=>{
+ const f=fixture();
+ try{
+  const handling=f.runtime.manualProducts,otherCarton={};
+  handling.pending.set(otherCarton,{controller:f.left.controller,input:'pinch'});
+  f.left.down();
+  handling.cancelHand(f.left.controller,otherCarton);
+  assert.equal(handling.pending.size,0);
+  assert.ok(f.product.heldBy===f.left.controller);
+  f.left.up();assert.ok(!f.product.heldBy);
+ }finally{f.close();}
+});
+
+test('pinching uses fingertip contact and keeps its anchor while the other fingers curl',()=>{
+ const f=fixture();
+ try{
+  f.left.data.inputSource.hand=new Map();
+  const contact=f.left.controller.userData.xrHandContact={valid:true,pinchValid:true,pinching:true,grasping:false};
+  const surface=f.product.bounds.getCenter(new T.Vector3());
+  surface.x=f.product.bounds.min.x;f.object.localToWorld(surface);
+  f.left.pose(surface.clone().add(new T.Vector3(-.06,0,0)).toArray());
+  assert.ok(!f.runtime.manualProducts.near(f.product,f.left.controller));
+  f.left.pose(surface.clone().add(new T.Vector3(-.008,0,0)).toArray());
+  assert.ok(f.runtime.manualProducts.request(f.product,f.left.controller,'pinch'));
+  f.tick();const before=f.object.getWorldPosition(new T.Vector3());
+  contact.graspMatrix=new T.Matrix4().makeTranslation(surface.x+.09,surface.y,surface.z).toArray();
+  contact.grasping=true;f.tick();
+  assert.equal(f.product.holdInput,'pinch');
+  assert.ok(before.distanceTo(f.object.getWorldPosition(new T.Vector3()))<.001);
+ }finally{f.close();}
+});
+
+test('losing tracking during a fast movement drops the product without the last hand impulse',()=>{
+ const f=fixture();
+ try{
+  f.left.data.inputSource.hand=new Map();
+  const contact=f.left.controller.userData.xrHandContact={valid:true,pinching:false,grasping:false};
+  f.tick();contact.grasping=true;f.tick();
+  assert.ok(f.product.heldBy===f.left.controller);
+  f.left.pose([.05,1.36,.08]);f.tick();
+  assert.ok(f.product.directVelocity.length()>.5);
+  contact.valid=false;f.tick();
+  assert.ok(!f.product.heldBy && f.product.freeMotion);
+  assert.ok(Math.hypot(f.product.freeMotion.velocity.x,f.product.freeMotion.velocity.z)<.001);
+  assert.ok(f.product.freeMotion.angular.length()<.001);
+ }finally{f.close();}
+});
+
+test('the empty interior of a rotated open carton cannot be grabbed as if it were a solid face',()=>{
+ const f=fixture({variant:'tote',packingEnabled:true,width:.4,depth:.3,height:.25});
+ try{
+  f.left.data.inputSource.hand=new Map();
+  f.left.controller.userData.xrHandContact={valid:true,pinchValid:true,pinching:true};
+  const rim=f.product.packing.inner;
+  f.document.setTransform(f.object,{rotation:[0,Math.PI/4,0]});
+  f.scene.updateMatrixWorld(true);
+  const point=rim.getCenter(new T.Vector3());point.x=rim.max.x-.04;
+  f.left.pose(f.object.localToWorld(point.clone()).toArray());
+  assert.ok(!f.runtime.manualProducts.near(f.product,f.left.controller));
+  point.x=rim.max.x;
+  f.left.pose(f.object.localToWorld(point).toArray());
+  assert.ok(f.runtime.manualProducts.near(f.product,f.left.controller));
+ }finally{f.close();}
+});

@@ -365,7 +365,7 @@ export default class SimulationRuntime {
   validInteraction(object, hit, controller, checkObstruction) {
     if (!visible(object) || hit && hit.distance > 6) return false;
     if (!hit && !controller) return true;
-    const origin = this.interactionOrigin(controller);
+    const origin = hit?.direct && hit.origin || this.interactionOrigin(controller);
     if (!origin) return true; // Programmatic control calls have no spatial ray.
     if (object.userData.industrialAction) {
       object.updateWorldMatrix(true, false);
@@ -931,14 +931,14 @@ export default class SimulationRuntime {
     if (!this.ctx.raycontrol) return product;
     const name = this.statePrefix + 'product-' + (++this.productSequence);
     const state = {colliderMesh: object, controller: 'both', raycaster: true, directOnly:true,consumeSelect: true, mergeSelection: true, captureSelect: true,
-      handGrabHit: controller => this.manualProducts.near(product,controller),
+      handGrabHit: controller => this.ctx.vrMode ? this.manualProducts.near(product,controller) : null,
       isSelectable: (hit, controller) => {
         if (!this.ctx.vrMode && product.packing?.items.size) {
           for (let node = hit?.actualObject || hit?.object; node && node !== object; node = node.parent) {
             if (this.products.has(node)) return false;
           }
         }
-        return this.manualProducts.policy(product).allowed && (!this.ctx.vrMode || !!this.manualProducts.near(product, controller)) &&
+        return this.manualProducts.policy(product).allowed && (!this.ctx.vrMode || hit?.direct || !!this.manualProducts.near(product, controller)) &&
           this.validInteraction(object, hit, controller, false);
       },
       onSelectStart: (hit, controller) => {
@@ -951,8 +951,8 @@ export default class SimulationRuntime {
         else {
           this.pickupProduct(product, controller, 'select');
         }
-      }, onSelectEnd: (hit, controller) => {this.releaseHeldProducts(controller, 'pinch');this.releaseHeldProducts(controller,'grip-select');},
-      onSelectCancel: (hit, controller) => {this.releaseHeldProducts(controller, 'pinch');this.releaseHeldProducts(controller,'grip-select');}};
+      }, onSelectEnd: (hit, controller) => this.manualProducts.endSelect(controller),
+      onSelectCancel: (hit, controller) => {if(this.ctx.vrMode)this.manualProducts.cancelHand(controller, product);}};
     product.stateEntry = {name, state};
     this.ctx.raycontrol.addState(name, state); this.ctx.raycontrol.activateState(name);
     this.states.push(product.stateEntry);
@@ -985,7 +985,7 @@ export default class SimulationRuntime {
     this.productGripInputs = new Map();
     if (input && input.addEventListener) {
       const cancel = data => {
-        if (data && data.controller) this.releaseHeldProducts(data.controller);
+        if (data && data.controller) this.manualProducts.cancelHand(data.controller);
         const grip = this.productGripInputs.get(data && data.controller);
         if (grip) { grip.down = false; grip.product = null; }
         this.controlFeedback.forEach(entry => {
@@ -1018,11 +1018,11 @@ export default class SimulationRuntime {
     const binding = {controller, down: false};
     binding.start = () => {
       const input = this.ctx.raycontrol;
-      if (!this.running || this.ctx.drivingVehicle || !this.ctx.vrMode || this.ctx.studioMenuOpen || controller.userData && controller.userData.studioMenuTrigger || this.ctx.editor && this.ctx.editor.active ||
-        !input || input.enabled === false || !data.enabled || data.active || binding.down || this.held.has(controller)) return;
+      if (!this.running || !this.ctx.vrMode || this.manualProducts.inputBlocked() || controller.userData?.studioMenuTrigger ||
+        !input || !data.enabled || data.active || binding.down || this.held.has(controller)) return;
       binding.down = true;
       if(this.warehouseTerminal?.tryGrabDock(controller)||this.warehouseTerminal?.usesScannerHand(controller))return;
-      const near=this.manualProducts.nearest(controller);if(!near)return;
+      const near=this.manualProducts.nearest(controller,'squeeze');if(!near)return;
       if(this.manualProducts.request(near.product,controller,'squeeze'))binding.product=near.product;
     };
     binding.end = () => {
@@ -1175,9 +1175,9 @@ export default class SimulationRuntime {
     if (secondGrip) {
       const other = secondGrip.controller;
       if (!direct || !other || other === controller || this.held.has(other) ||
-        !this.manualProducts.near(product, controller) || !this.manualProducts.near(product, other)) return false;
-      const separation = new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(controller)).distanceTo(
-        new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(other)));
+        !this.manualProducts.near(product, controller,inputMode) || !this.manualProducts.near(product, other,secondGrip.input)) return false;
+      const separation = new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(controller,inputMode)).distanceTo(
+        new THREE.Vector3().setFromMatrixPosition(this.manualProducts.pose(other,secondGrip.input)));
       if (separation < .08) return false;
     }
     const sector = this.document.studio && this.document.studio.moduleData && this.document.studio.moduleData['sector.logistics-industrial'];
@@ -1479,7 +1479,8 @@ export default class SimulationRuntime {
   }
 
   onInputModeChange() {
-    this.releaseHeldProducts();
+    for(const controller of this.held.keys())this.manualProducts.cancelHand(controller);
+    this.manualProducts.pending.clear();
     if (this.productGripInputs) this.productGripInputs.forEach(binding => { binding.down = false; binding.product = null; });
     this.controlFeedback.forEach(entry => { entry.controllers.clear(); entry.hovering.clear(); entry.until = 0; });
     const input = this.ctx.raycontrol;

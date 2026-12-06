@@ -33,6 +33,19 @@ function tracked(ctx,ray,parent,name='right'){
  };
  return{controller,inputSource,data,grip,place,dispose(){ray.removeController(controller);disposeXRGrip(controller);}};
 }
+
+test('gesture detection and the rendered hand share one measured pose per joint per frame',()=>{
+ const scene=new THREE.Scene(),controller=new THREE.Group();scene.add(controller);
+ const renderer={xr:{getReferenceSpace:()=>({})}},grip=createXRGrip(renderer,controller,0);scene.add(grip);
+ const names=['wrist','thumb-tip','index-finger-tip','middle-finger-phalanx-proximal','middle-finger-tip','ring-finger-tip'];
+ const hand=new Map(names.map(name=>[name,{name}])),counts=new Map();
+ const frame={getJointPose(joint){counts.set(joint,(counts.get(joint)||0)+1);return{radius:.007,transform:{matrix:new THREE.Matrix4().toArray()}};}};
+ try{
+  updateXRGrip(renderer,controller,{hand,handedness:'left'},frame);
+  assert.equal(counts.size,names.length);
+  assert.ok([...counts.values()].every(value=>value===1));
+ }finally{disposeXRGrip(controller);}
+});
 function fixture(){
  const scene=new THREE.Scene(),rig=new THREE.Group();scene.add(rig);rig.position.set(2,.2,1);rig.rotation.y=.42;
  const session=new THREE.EventDispatcher();session.visibilityState='visible';
@@ -97,12 +110,13 @@ test('production industrial cap accepts measured index, and real cargo uses pinc
   industrial.select(f,hand.controller,'selectstart');assert.equal(product.heldBy===hand.controller,true,'Native pinch-down picks the box.');assert.equal(product.holdInput,'pinch');
   assert.equal(hand.controller.userData.xrHeldObject.object,product.object);
   industrial.advance(f);const position=product.object.getWorldPosition(vec());
-  hand.place(center.clone().add(vec(0,.08,0)),vec(0,0,1),{pinch:true});industrial.advance(f);assert(product.object.getWorldPosition(vec()).y>position.y+.04);
+  hand.controller.visible=false;
+  hand.place(center.clone().add(vec(0,.08,0)),vec(0,0,1),{pinch:true});industrial.advance(f);assert(product.object.getWorldPosition(vec()).y>position.y+.04,'Measured fingers still carry the load when the target ray disappears.');
   industrial.select(f,hand.controller,'squeezestart');industrial.select(f,hand.controller,'squeezeend');assert.equal(product.heldBy===hand.controller,true);
   industrial.select(f,hand.controller,'selectend');assert.equal(product.heldBy,null);
   assert.equal(hand.controller.userData.xrHeldObject,undefined,'Dropping retires the visual grip together with custody.');
   industrial.advance(f,.1);const next=product.bounds.getCenter(vec()).applyMatrix4(product.object.matrixWorld);
-  hand.place(next,vec(0,0,1),{pinch:true});industrial.aim(f,hand.controller,next);industrial.select(f,hand.controller,'selectstart');assert.equal(product.heldBy===hand.controller,true,'A fresh pinch can pick the released box.');
+  hand.place(next,vec(0,0,1),{pinch:true});industrial.advance(f);industrial.select(f,hand.controller,'selectstart');assert.equal(product.heldBy===hand.controller,true,'A fresh direct pinch can pick the box without a target ray.');
   hand.place(next,vec(0,0,1),{thumb:false});industrial.advance(f);assert.equal(product.heldBy,null,'Lost measured pinch tracking cancels cargo custody.');
  }finally{hand.dispose();f.visuals.dispose();f.runtime.stop();f.ctx.raycontrol.dispose();}
 });

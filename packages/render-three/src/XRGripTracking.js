@@ -5,6 +5,56 @@ const UP = new THREE.Vector3(0, 1, 0);
 const FINGERS = ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
 const JOINTS = ['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'];
 FINGERS.slice(1).forEach(finger => ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].forEach(part => JOINTS.push(finger + '-' + part)));
+function validPose(pose) {
+  const values = pose?.transform?.matrix;
+  if (!values || values.length !== 16) return false;
+  for (let i = 0; i < 16; i++) if (!Number.isFinite(values[i])) return false;
+  return true;
+}
+
+function sampleHand(source, frame, reference, poses) {
+  poses.clear();
+  if (!reference || !frame?.getJointPose) return;
+  for (const name of JOINTS) {
+    const joint = source.hand.get ? source.hand.get(name) : source.hand[name];
+    if (!joint) continue;
+    try {
+      const pose = frame.getJointPose(joint, reference);
+      if (validPose(pose)) poses.set(name, pose);
+    } catch (_) { /* A joint may disappear while the session loses tracking. */ }
+  }
+}
+const jointPoint = pose => new THREE.Vector3().fromArray(pose.transform.matrix, 12);
+const PALM_FINGERS = ['index-finger', 'middle-finger', 'pinky-finger'];
+const GRASP_FINGERS = ['middle-finger', 'ring-finger', 'pinky-finger'];
+
+function measurePalm(contact, poses, wrist, wasGrasping) {
+  const knuckles = new THREE.Vector3();
+  let count = 0;
+  for (const finger of PALM_FINGERS) {
+    const joint = poses.get(finger + '-phalanx-proximal');
+    if (joint) {knuckles.add(jointPoint(joint)); count++;}
+  }
+  if (!count) return;
+  knuckles.divideScalar(count);
+  const direction = knuckles.clone().sub(contact.wrist);
+  const span = direction.length();
+  if (span < .025) return;
+  direction.divideScalar(span);
+  const palm = contact.wrist.clone().lerp(knuckles, .5);
+  contact.palm = palm;
+  contact.graspMatrix = new THREE.Matrix4().fromArray(wrist.transform.matrix).setPosition(palm).toArray();
+  const reach = Math.max(.045, Math.min(.105, span));
+  let curled = 0;
+  for (const finger of GRASP_FINGERS) {
+    const tip = poses.get(finger + '-tip');
+    if (!tip) continue;
+    const point = jointPoint(tip), base = poses.get(finger + '-phalanx-proximal');
+    if (point.distanceTo(palm) <= reach * (wasGrasping ? 1.16 : .98) &&
+        point.sub(base ? jointPoint(base) : knuckles).dot(direction) <= reach * (wasGrasping ? .42 : .25)) curled++;
+  }
+  contact.grasping = curled >= 2;
+}
 const inputHelper = object => {
   Object.assign(object.userData, {editorRuntimeHelper: true, editorNonCollidable: true, xrInputVisual: true});
   object.frustumCulled = false; object.raycast = () => {}; return object;
@@ -71,7 +121,7 @@ class XRInputVisual {
       batch.mesh.instanceMatrix.needsUpdate = true;
     });
   }
-  update(source, frame, reference, controller, delta) {
+  update(source, frame, reference, controller, delta, poses) {
     const active = Boolean(source && (source.hand || controller.visible !== false)), tracked = active && source.hand;
     this.root.visible = active && !tracked; this.tracked.visible = false;
     if (!active) {if(this.skin){this.skin.root.visible=false;this.skin.pose.reset();}return;}
@@ -83,10 +133,8 @@ class XRInputVisual {
       if (this.tracked.parent !== this.grip.parent) this.grip.parent.add(this.tracked);
       let count = 0;
       this.joints.forEach((mesh, name) => {
-        const joint = source.hand.get ? source.hand.get(name) : source.hand[name]; let pose;
-        try {pose = joint && frame.getJointPose(joint, reference);} catch (_) {pose = null;}
-        const values=pose&&pose.transform&&pose.transform.matrix;
-        mesh.visible = Boolean(values&&values.length===16&&Array.from(values).every(Number.isFinite));
+        const pose = poses.get(name);
+        mesh.visible = !!pose;
         if (mesh.visible) {const matrix=this.jointMatrices.get(name)||new THREE.Matrix4();matrix.fromArray(pose.transform.matrix);this.jointMatrices.set(name,matrix);mesh.position.setFromMatrixPosition(matrix); mesh.scale.setScalar(Math.min(.012, Math.max(.004, pose.radius || .007))); count++;}else this.jointMatrices.set(name,null);
       });
       this.links.forEach(link => {
@@ -138,42 +186,34 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
   if (source.hand) {
     // Hands have joint spaces, usually no gripSpace. Use the measured pinch
     // centre for contact and the wrist orientation; never invent a joint pose.
-    const jointPose = name => {try {const joint=source.hand.get?source.hand.get(name):source.hand[name];return joint&&reference&&frame&&frame.getJointPose?frame.getJointPose(joint,reference):null;} catch (_) {return null;}};
-    const wrist=jointPose('wrist'),thumb=jointPose('thumb-tip'),index=jointPose('index-finger-tip'),distal=jointPose('index-finger-phalanx-distal');
-    const matrixOf = pose => {const matrix=pose&&pose.transform&&pose.transform.matrix;return matrix&&matrix.length===16&&Array.from(matrix).every(Number.isFinite)?matrix:null;};
-    const valid=!!(matrixOf(wrist)&&matrixOf(thumb)&&matrixOf(index));
-    const prior=controller.userData.xrHandContact;
-    const contact=controller.userData.xrHandContact={valid,pinching:false};
-    contact.grasping=false;
-    if(matrixOf(wrist)){
-      const wristPoint=new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(wrist))),palm=wristPoint.clone();let anchors=1;
-      for(const name of ['index-finger-phalanx-proximal','middle-finger-phalanx-proximal','pinky-finger-phalanx-proximal']){const pose=jointPose(name);if(matrixOf(pose)){palm.add(new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(pose))));anchors++;}}
-      palm.divideScalar(anchors);const tips=[];
-      for(const name of ['middle-finger-tip','ring-finger-tip','pinky-finger-tip']){const pose=jointPose(name);if(matrixOf(pose))tips.push(new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(pose))).distanceTo(palm));}
-      contact.grasping=anchors>=2&&tips.length>=2&&tips.filter(distance=>distance<(prior&&prior.grasping?.095:.075)).length>=2;
-      if(anchors>=2){contact.palm=palm;const matrix=new THREE.Matrix4().fromArray(matrixOf(wrist));matrix.setPosition(palm);contact.graspMatrix=matrix.toArray();}
-      if(contact.grasping)contact.valid=true;
+    const poses = grip.xrJointSamples || (grip.xrJointSamples = new Map());
+    sampleHand(source, frame, reference, poses);
+    const wrist = poses.get('wrist'), thumb = poses.get('thumb-tip'), index = poses.get('index-finger-tip');
+    const distal = poses.get('index-finger-phalanx-distal'), prior = controller.userData.xrHandContact;
+    const contact = controller.userData.xrHandContact = {
+      pinchValid: !!(wrist && thumb && index), pokeValid: !!(wrist && index && distal), pinching: false, grasping: false
+    };
+    if (wrist) {
+      contact.wrist = jointPoint(wrist);
+      measurePalm(contact, poses, wrist, prior?.grasping);
     }
-    // Reference-space measurements, transformed by the current rig by each
-    // consumer. Poking does not require a thumb pose or a target-ray pose.
-    contact.pokeValid=!!(matrixOf(wrist)&&matrixOf(index)&&matrixOf(distal));
-    if(contact.pokeValid){
-      const point=pose=>new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(pose)));
-      contact.indexTip=point(index);contact.indexDistal=point(distal);contact.wrist=point(wrist);
-      contact.indexRadius=Number.isFinite(index.radius)?Math.max(.003,Math.min(.012,index.radius)):.007;
+    if (index) contact.indexTip = jointPoint(index);
+    if (contact.pokeValid) {
+      contact.indexDistal = jointPoint(distal);
+      contact.indexRadius = Number.isFinite(index.radius) ? Math.max(.003, Math.min(.012, index.radius)) : .007;
     }
-    grip.visible=contact.valid;
-    if(!valid&&contact.grasping){grip.matrix.fromArray(contact.graspMatrix);grip.matrix.decompose(grip.position,grip.quaternion,grip.scale);grip.updateMatrixWorld(true);}
-    if(valid){
-      const a=new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(thumb))),b=new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(index)));
-      const distance=a.distanceTo(b);contact.pinching=distance<(prior&&prior.pinching?.045:.025);
-      contact.thumbTip=a.clone();contact.pinchDistance=distance;
-      if(!contact.indexTip)contact.indexTip=b.clone();
-      if(!contact.wrist)contact.wrist=new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(matrixOf(wrist)));
-      grip.matrix.fromArray(matrixOf(wrist));grip.matrix.setPosition(a.add(b).multiplyScalar(.5));
-      grip.matrix.decompose(grip.position,grip.quaternion,grip.scale);grip.updateMatrixWorld(true);
+    if (contact.pinchValid) {
+      contact.thumbTip = jointPoint(thumb);
+      contact.pinchDistance = contact.thumbTip.distanceTo(contact.indexTip);
+      contact.pinching = contact.pinchDistance < (prior?.pinching ? .045 : .025);
+      grip.matrix.fromArray(wrist.transform.matrix).setPosition(contact.thumbTip.clone().lerp(contact.indexTip, .5));
+    } else if (contact.grasping) {
+      grip.matrix.fromArray(contact.graspMatrix);
     }
-    if(visual)visual.update(source,frame,reference,controller,delta);return;
+    grip.visible = contact.valid = contact.pinchValid || contact.grasping;
+    if (grip.visible) {grip.matrix.decompose(grip.position, grip.quaternion, grip.scale); grip.updateMatrixWorld(true);}
+    if (visual) visual.update(source, frame, reference, controller, delta, poses);
+    return;
   }
   delete controller.userData.xrHandContact;
   if (grip.userData.xrManagedGrip) {if (visual) visual.update(source, frame, reference, controller, delta); return;}
@@ -181,7 +221,7 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
   if (source.gripSpace && reference && frame && frame.getPose) {
     try {pose = frame.getPose(source.gripSpace, reference);} catch (_) { /* Lost/ended XR frame. */ }
   }
-  grip.visible = Boolean(pose && pose.transform && pose.transform.matrix);
+  grip.visible = validPose(pose);
   if (grip.visible) {grip.matrix.fromArray(pose.transform.matrix); grip.matrix.decompose(grip.position, grip.quaternion, grip.scale); grip.updateMatrixWorld(true);}
   if (visual) {visual.update(source, frame, reference, controller, delta); visual.root.visible = visual.root.visible && grip.visible;if(visual.skin){visual.skin.root.visible=visual.skin.root.visible&&grip.visible;if(!grip.visible)visual.skin.pose.reset();}}
 }
@@ -189,6 +229,7 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
 export function disposeXRGrip(controller) {
   const grip = controller.userData.gripObject, visual = grip && grip.xrInputVisual;
   if (visual) {visual.dispose(); delete grip.xrInputVisual;}
+  if (grip) delete grip.xrJointSamples;
   delete controller.userData.xrHandVisualMode;
   delete controller.userData.xrHandContact;
 }

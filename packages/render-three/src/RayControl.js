@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import EventDispatcher from './EventDispatcher.js';
 
 var tempMatrix = new THREE.Matrix4();
+const missingTargetRay = data => !data.desktop && data.controller.visible === false;
+const directContact = entry => entry?.state.directOnly && entry.intersection?.direct;
+
+function hasTrackedGrip(data) {
+  const tracking = data.controller.userData;
+  return data.inputSource?.hand ? tracking.xrHandContact?.valid : tracking.gripObject?.visible;
+}
+
+function ownsDirectPress(data) {
+  if (data.selectionCapture?.length) return data.selectionCapture.every(directContact);
+  return data.captureConsumed && data.controller.userData.xrHeldObject?.held;
+}
+
 export var rayMaterial;
 const validStateController = [
   "primary",
@@ -323,9 +336,10 @@ export default class RayControl extends EventDispatcher {
     let controller = evt.target;
     let controllerData = this.controllers.find(c => c.controller === controller);
     if (controllerData && controllerData.inputSource.hand && !(controller.userData.xrHandContact && controller.userData.xrHandContact.valid)) return;
-    if (controllerData && controllerData.enabled && (controllerData.desktop || controller.visible !== false) && !controller.userData.xrTouchActive && !controllerData.controller.userData.xrRaySuppressed && !controllerData.active) {
-      controllerData.active = true;
+    if (controllerData && controllerData.enabled && !controller.userData.xrTouchActive && !controller.userData.xrRaySuppressed && !controllerData.active) {
       const selected = this.selectionEntries(controllerData);
+      if (missingTargetRay(controllerData) && !selected.length) return;
+      controllerData.active = true;
       // Industrial controls capture their original press until release. Native
       // teleport/graffiti still use the current hit at release as before.
       controllerData.selectionCapture = selected.some(entry => entry.state.captureSelect) ? selected.slice() : null;
@@ -334,7 +348,7 @@ export default class RayControl extends EventDispatcher {
 
       // Check no raycaster states
       this.currentStates.forEach(state => {
-        if (!this.allowedState(state)) return;
+        if (missingTargetRay(controllerData) || !this.allowedState(state)) return;
         if (controllerData.captureConsumed || selected.some(entry => entry.state.consumeSelect)) return;
         if (controllerData.desktop && state.vrOnly) {
           return;
@@ -475,9 +489,10 @@ export default class RayControl extends EventDispatcher {
       let controllerData = this.controllers[c];
       this.updateHandTouch(controllerData);
       if(controllerData.active&&controllerData.inputSource.hand&&!(controllerData.controller.userData.xrHandContact&&controllerData.controller.userData.xrHandContact.valid))this.cancelSelect(controllerData);
-      // r112 hides targetRaySpace when getPose() returns null, but keeps its
-      // previous matrix. Never actuate or hover from that stale tracked pose.
-      if (!controllerData.enabled || !controllerData.desktop && controllerData.controller.visible === false || controllerData.controller.userData.xrRaySuppressed) {
+      // A headset can still track the hand or grip while its pointing ray is lost.
+      const directOnly = missingTargetRay(controllerData);
+      if (directOnly && controllerData.active && !ownsDirectPress(controllerData)) this.cancelSelect(controllerData);
+      if (!controllerData.enabled || directOnly && !hasTrackedGrip(controllerData) || controllerData.controller.userData.xrRaySuppressed) {
         if (!controllerData.inputSuspended && (controllerData.active || controllerData.selectionCapture)) this.cancelSelect(controllerData);
         controllerData.inputSuspended = true;
         if (controllerData.line0) controllerData.line0.visible = controllerData.lineBasic.visible = false;
@@ -492,7 +507,7 @@ export default class RayControl extends EventDispatcher {
 
       for (var i = 0; i < this.currentStates.length; i++) {
         let state = this.currentStates[i];
-        if (!this.allowedState(state)) { controllerData.intersections[state.name] = null; continue; }
+        if (!this.allowedState(state) || directOnly && !(state.directOnly && state.handGrabHit)) { controllerData.intersections[state.name] = null; continue; }
         if (!state.raycaster) {
           continue;
         }
@@ -594,9 +609,10 @@ export default class RayControl extends EventDispatcher {
   }
 
   selectionEntries(controllerData) {
-    if (!controllerData.enabled || !controllerData.desktop && controllerData.controller.visible === false || controllerData.controller.userData.xrRaySuppressed) return [];
+    if (!controllerData.enabled || controllerData.controller.userData.xrRaySuppressed) return [];
     const current = controllerData.currentIntersection;
     if (!current || !this.allowedState(current.state)) return [];
+    if (missingTargetRay(controllerData)) return hasTrackedGrip(controllerData) && directContact(current) ? [current] : [];
     const entries = [current];
     Object.keys(controllerData.intersections).forEach(name => {
       const state = this.states[name], hit = controllerData.intersections[name];
@@ -681,7 +697,8 @@ export default class RayControl extends EventDispatcher {
 
     let controllerData = this.controllers.find(c => c.controller === evt.target)
     if (!controllerData || !controllerData.active) { return; }
-    if (!controllerData.enabled || !controllerData.desktop && controllerData.controller.visible === false || controllerData.controller.userData.xrRaySuppressed) { this.cancelSelect(controllerData); return; }
+    if (!controllerData.enabled || controllerData.controller.userData.xrRaySuppressed ||
+        missingTargetRay(controllerData) && !(hasTrackedGrip(controllerData) && ownsDirectPress(controllerData))) { this.cancelSelect(controllerData); return; }
 
     if (controllerData) {
       const captured = controllerData.selectionCapture || this.selectionEntries(controllerData);
@@ -691,7 +708,7 @@ export default class RayControl extends EventDispatcher {
 
       // Check no raycaster states
       this.currentStates.forEach(state => {
-        if (!this.allowedState(state)) return;
+        if (missingTargetRay(controllerData) || !this.allowedState(state)) return;
         if (controllerData.captureConsumed || selected.some(entry => entry.state.consumeSelect)) return;
         if (controllerData.desktop && state.vrOnly) return;
         if (!this.matchController(controllerData, state.controller)) return;

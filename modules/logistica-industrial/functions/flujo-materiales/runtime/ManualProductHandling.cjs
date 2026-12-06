@@ -11,6 +11,11 @@ function create(THREE,runtime){
  const boundsOf=object=>{object.updateWorldMatrix(true,true);const inverse=M().getInverse(object.matrixWorld),box=new THREE.Box3();object.traverse(node=>{if(!node.geometry||node.userData.editorGeometryReplaced)return;if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();box.union(node.geometry.boundingBox.clone().applyMatrix4(M().multiplyMatrices(inverse,node.matrixWorld)));});return box;};
  const helper={runtime,free:new Set(),sleeping:new Set(),pending:new Map(),signals:new Map(),armed:new Map(),origins:new Map(),proxies:new Map(),scanAt:0};
  const waitForOpenHand=new WeakSet();
+ helper.inputBlocked=()=>{
+  const ctx=runtime.ctx, visibility=ctx.raycontrol?.inputSession?.visibilityState;
+  return ctx.raycontrol?.enabled===false||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.voicePanelOpen||
+   ctx.workshopToolActive||ctx.drivingVehicle||ctx.editor?.active||Boolean(visibility&&visibility!=='visible');
+ };
  helper.resetHandActivation=(onlyHand=null)=>{
   for(const [product,grip] of helper.pending)if(!onlyHand||grip.controller===onlyHand)helper.pending.delete(product);
   for(const row of runtime.ctx.raycontrol?.controllers||[]){
@@ -50,49 +55,84 @@ function create(THREE,runtime){
   if(m.mass>25||span>1.4)return{allowed:false,reason:'Esta carga requiere equipo de manutención por su masa o tamaño.'};
   return{allowed:true,two:m.mass>8||span>.45,mass:m.mass};
  };
- helper.pose=controller=>{
+ helper.pose=(controller,input='pinch')=>{
   if(!controller)return null;
   const contact=controller.userData.xrHandContact,grip=controller.userData.gripObject;
-  if(contact){if(!contact.valid||!grip||!grip.visible)return null;if(contact.grasping&&contact.graspMatrix){const a=M().fromArray(contact.graspMatrix);if(grip.parent)a.premultiply(world(grip.parent));return a;}}
+  if(contact){
+   if(!contact.valid||!grip||!grip.visible)return null;
+   if(input==='grasp'&&contact.graspMatrix){
+    const palm=M().fromArray(contact.graspMatrix);
+    if(grip.parent)palm.premultiply(world(grip.parent));
+    return palm;
+   }
+   if(input!=='grasp'&&contact.pinchValid===false)return null;
+  }
   if(grip){if(!grip.visible)return null;return world(grip);}
   return controller.visible===false?null:world(controller);
  };
- helper.near=(p,controller,tolerance=.085)=>{
-  if(!visible(p.object)||!helper.policy(p).allowed||runtime.ctx.drivingVehicle||runtime.warehouseTerminal?.usesScannerHand(controller))return null;
+ helper.near=(p,controller,input='pinch',tolerance)=>{
+  if(!visible(p.object)||runtime.ctx.drivingVehicle||runtime.warehouseTerminal?.usesScannerHand(controller))return null;
   if(waitForOpenHand.has(controller))return null;
-  const a=helper.pose(controller);if(!a)return null;const point=V().setFromMatrixPosition(a);p.object.updateWorldMatrix(true,false);
-  let closest=p.bounds.clampPoint(p.object.worldToLocal(point.clone()),V()).applyMatrix4(p.object.matrixWorld);
-  if(p.packing){let distance=Infinity;for(const box of helper.containerBoxes(p)){const candidate=box.clampPoint(point,V()),d=candidate.distanceTo(point);if(d<distance){distance=d;closest=candidate;}}}
+  const a=helper.pose(controller,input);if(!a)return null;
+  if(tolerance===undefined)tolerance=input==='grasp' ? .055 : controller.userData.xrHandContact ? .022 : .045;
+  p.object.updateWorldMatrix(true,false);
+  const point=V().setFromMatrixPosition(a),local=p.object.worldToLocal(point.clone());
+  let closest=p.bounds.clampPoint(local,V()).applyMatrix4(p.object.matrixWorld);
+  if(point.distanceToSquared(closest)>tolerance*tolerance||!helper.policy(p).allowed)return null;
+  if(p.packing){
+   let best=Infinity;
+   for(const box of packingBox.contactBoxes(THREE,p)){
+    const candidate=box.clampPoint(local,V()).applyMatrix4(p.object.matrixWorld),d=candidate.distanceToSquared(point);
+    if(d<best){best=d;closest=candidate;}
+   }
+  }
   const distance=point.distanceTo(closest);
-  if(distance>tolerance)return null;const hit={object:p.object,point:closest,distance,direct:true};return runtime.validInteraction(p.object,hit,controller,true)?hit:null;
+  if(distance>tolerance)return null;const hit={object:p.object,point:closest,origin:point,distance,direct:true};return runtime.validInteraction(p.object,hit,controller,true)?hit:null;
  };
- helper.nearest=controller=>{let best=null;for(const [p,pending]of helper.pending)if(pending.controller!==controller){const hit=helper.near(p,controller);if(hit)return{product:p,hit};}const products=[...runtime.products.values(),...[...helper.proxies.values()].filter(proxy=>helper.accessible(proxy.parent,proxy.product)).map(proxy=>proxy.product)];for(const p of products){const hit=helper.near(p,controller);if(hit&&(!best||hit.distance<best.hit.distance))best={product:p,hit};}return best;};
+ helper.nearest=(controller,input)=>{
+  let best=null;
+  const consider=p=>{
+   const hit=helper.near(p,controller,input);
+   if(hit&&(!best||hit.distance<best.hit.distance))best={product:p,hit};
+  };
+  for(const p of runtime.products.values())consider(p);
+  for(const proxy of helper.proxies.values())if(helper.accessible(proxy.parent,proxy.product))consider(proxy.product);
+  return best;
+ };
+ const gripState=(p,controller,input,pose)=>({
+  input,sawPinch:input==='pinch'&&!!controller.userData.xrHandContact?.pinching,
+  offset:M().getInverse(pose).multiply(world(p.object))
+ });
+ const heldPose=(p,hand)=>helper.pose(hand,p.directGrips.get(hand).input);
  helper.second=(p,controller,input)=>{
-  if(!p.directGrips||p.directGrips.has(controller)||runtime.held.has(controller)||!helper.near(p,controller))return false;
-  const first=helper.pose(p.heldBy),second=helper.pose(controller);if(!first||!second||V().setFromMatrixPosition(first).distanceTo(V().setFromMatrixPosition(second))<.08)return false;
-  p.directGrips.set(controller,{input,offset:M().getInverse(second).multiply(world(p.object))});runtime.held.set(controller,p);controller.userData.xrHeldObject={object:p.object,held:true,profile:helper.profile(p)};helper.rebase(p);return true;
+  if(!p.directGrips||p.directGrips.has(controller)||runtime.held.has(controller)||!helper.near(p,controller,input))return false;
+  const first=heldPose(p,p.heldBy),second=helper.pose(controller,input);
+  if(!first||!second)return false;
+  if(helper.policy(p).two&&V().setFromMatrixPosition(first).distanceTo(V().setFromMatrixPosition(second))<.08)return false;
+  p.directGrips.set(controller,gripState(p,controller,input,second));runtime.held.set(controller,p);controller.userData.xrHeldObject={object:p.object,held:true,profile:helper.profile(p)};helper.rebase(p);return true;
  };
  helper.rebase=p=>{
   const grips=[...p.directGrips.keys()];if(grips.length<2)return;
-  const a=helper.pose(grips[0]),b=helper.pose(grips[1]);if(!a||!b)return;
+  const a=heldPose(p,grips[0]),b=heldPose(p,grips[1]);if(!a||!b)return;
+  if(V().setFromMatrixPosition(a).distanceTo(V().setFromMatrixPosition(b))<.08){p.twoGrip=null;return;}
   p.twoGrip={a:V().setFromMatrixPosition(a),b:V().setFromMatrixPosition(b),pose:world(p.object),handQ:Q().setFromRotationMatrix(a),handQB:Q().setFromRotationMatrix(b)};
  };
  helper.request=(p,controller,input)=>{
-  if(!runtime.running||runtime.ctx.studioMenuOpen||runtime.ctx.publicDialogOpen||runtime.ctx.drivingVehicle||runtime.ctx.editor&&runtime.ctx.editor.active)return false;
-  if(!helper.near(p,controller))return false;
+  if(!runtime.running||helper.inputBlocked())return false;
+  if(!helper.near(p,controller,input))return false;
   if(runtime.held.has(controller))return false;
   if(p.heldBy)return helper.second(p,controller,input);
   const policy=helper.policy(p);
-  if(policy.two){const prior=helper.pending.get(p);if(!prior||prior.controller===controller||!helper.near(p,prior.controller)){helper.pending.set(p,{controller,input});runtime.notify('Acerca y cierra la otra mano: esta carga necesita dos manos.');return false;}
-   if(V().setFromMatrixPosition(helper.pose(controller)).distanceTo(V().setFromMatrixPosition(helper.pose(prior.controller)))<.08)return false;
+  if(policy.two){const prior=helper.pending.get(p);if(!prior||prior.controller===controller||!helper.near(p,prior.controller,prior.input)){helper.pending.set(p,{controller,input});runtime.notify('Acerca y cierra la otra mano: esta carga necesita dos manos.');return false;}
+   if(V().setFromMatrixPosition(helper.pose(controller,input)).distanceTo(V().setFromMatrixPosition(helper.pose(prior.controller,prior.input)))<.08)return false;
    helper.pending.delete(p);return runtime.pickupProduct(p,prior.controller,prior.input,true,{controller,input});
   }
   return runtime.pickupProduct(p,controller,input,true);
  };
  helper.begin=(p,controller,input)=>{
   helper.rigidWorld.remove(p);helper.free.delete(p);helper.sleeping.delete(p);p.freeMotion=null;helper.unpack(p);
-  const pose=helper.pose(controller);if(!pose)return;
-  p.directGrips=new Map([[controller,{input,offset:M().getInverse(pose).multiply(world(p.object))}]]);p.directVelocity=V();p.directAngular=V();p.directLast=world(p.object);p.directAt=runtime.time;p.nextManualPreview=0;
+  const pose=helper.pose(controller,input);if(!pose)return;
+  p.directGrips=new Map([[controller,gripState(p,controller,input,pose)]]);p.directVelocity=V();p.directAngular=V();p.directLast=world(p.object);p.directAt=runtime.time;p.nextManualPreview=0;
   controller.userData.xrHeldObject={object:p.object,held:true,profile:helper.profile(p)};
  };
  helper.profile=p=>{const type=runtime.productMetadata(p).productType;return type==='bottle'?'pole':type==='cylinder'?'knob':'generic';};
@@ -102,8 +142,20 @@ function create(THREE,runtime){
   p.directGrips.delete(controller);runtime.held.delete(controller);delete controller.userData.xrHeldObject;
   const next=p.directGrips.keys().next().value;p.heldBy=next;p.holdInput=p.directGrips.get(next).input;
   if(helper.policy(p).two)return runtime.releaseProduct(p,true);
-  const pose=helper.pose(next);if(pose)p.directGrips.get(next).offset=M().getInverse(pose).multiply(world(p.object));p.twoGrip=null;
+  const pose=heldPose(p,next);if(pose)p.directGrips.get(next).offset=M().getInverse(pose).multiply(world(p.object));p.twoGrip=null;helper.resetMotion(p);
   return true;
+ };
+ helper.cancelHand=(hand,selectedProduct)=>{
+  const held=runtime.held.get(hand);
+  if(selectedProduct&&held!==selectedProduct){
+   if(helper.pending.get(selectedProduct)?.controller===hand)helper.pending.delete(selectedProduct);
+   return;
+  }
+  if(held?.directGrips?.has(hand)){
+   helper.resetMotion(held);
+   if(hand.userData.xrHandContact)waitForOpenHand.add(hand);
+  }
+  if(held||helper.pending.size)runtime.releaseHeldProducts(hand);
  };
  helper.end=p=>{if(p.directGrips)for(const c of p.directGrips.keys()){runtime.held.delete(c);delete c.userData.xrHeldObject;}p.directGrips=null;p.twoGrip=null;};
  helper.options=(p,c)=>{
@@ -167,9 +219,10 @@ function create(THREE,runtime){
  };
  helper.updateGrip=p=>{
   const policy=helper.policy(p);if(!policy.allowed||policy.two&&p.directGrips.size<2){runtime.notify(policy.reason||'Esta carga necesita dos manos.');runtime.releaseProduct(p,true);return;}
-  const hands=[...p.directGrips.keys()];for(const c of hands)if(!helper.pose(c)){helper.dropHand(p,c,true);return;}
-  const primary=hands[0],a=helper.pose(primary);let target=a.clone().multiply(p.directGrips.get(primary).offset);
-  if(hands.length===2&&p.twoGrip){const base=p.twoGrip,b=helper.pose(hands[1]),pa=V().setFromMatrixPosition(a),pb=V().setFromMatrixPosition(b),before=base.b.clone().sub(base.a),after=pb.clone().sub(pa);if(before.length()>.05&&after.length()>.05){
+  const [primary,secondary]=p.directGrips.keys(),a=heldPose(p,primary),b=secondary&&heldPose(p,secondary);
+  if(!a||secondary&&!b){helper.cancelHand(!a?primary:secondary);return;}
+  let target=a.clone().multiply(p.directGrips.get(primary).offset);
+  if(b&&p.twoGrip){const base=p.twoGrip,pa=V().setFromMatrixPosition(a),pb=V().setFromMatrixPosition(b),before=base.b.clone().sub(base.a),after=pb.clone().sub(pa);if(before.length()>.05&&after.length()>.05){
    const axis=after.clone().normalize(),swing=Q().setFromUnitVectors(before.normalize(),axis),handDelta=Q().setFromRotationMatrix(a).multiply(base.handQ.clone().inverse()).slerp(Q().setFromRotationMatrix(b).multiply(base.handQB.clone().inverse()),.5),twistQ=handDelta.multiply(swing.clone().inverse()),projection=axis.clone().multiplyScalar(new THREE.Vector3(twistQ.x,twistQ.y,twistQ.z).dot(axis)),twist=new THREE.Quaternion(projection.x,projection.y,projection.z,twistQ.w).normalize(),delta=twist.multiply(swing),position=V(),rotation=Q(),scale=V();base.pose.decompose(position,rotation,scale);position.sub(base.a.clone().add(base.b).multiplyScalar(.5)).applyQuaternion(delta).add(pa.add(pb).multiplyScalar(.5));target=M().compose(position,delta.multiply(rotation),scale);
   }}
   helper.move(p,target,primary);helper.sampleMotion(p);
@@ -241,10 +294,10 @@ function create(THREE,runtime){
   }
   for(const member of owner.members){const p=member.product||member.archivedProduct;if(!p||helper.proxies.has(p.object)||runtime.products.has(p.object))continue;p.sourceEntry=member;
    const name=runtime.statePrefix+'unpack-'+(++runtime.productSequence),state={colliderMesh:p.object,directOnly:true,controller:'both',raycaster:true,consumeSelect:true,captureSelect:true,
-    handGrabHit:controller=>helper.accessible(parent,p)?helper.near(p,controller):null,
-    isSelectable:(hit,controller)=>helper.accessible(parent,p)&&(!runtime.ctx.vrMode||!!helper.near(p,controller))&&runtime.validInteraction(p.object,hit,controller,false),
+    handGrabHit:controller=>runtime.ctx.vrMode&&helper.accessible(parent,p)?helper.near(p,controller):null,
+    isSelectable:(hit,controller)=>helper.accessible(parent,p)&&(!runtime.ctx.vrMode||hit?.direct||!!helper.near(p,controller))&&runtime.validInteraction(p.object,hit,controller,false),
     onSelectStart:(hit,controller)=>{if(!helper.accessible(parent,p)||!runtime.validInteraction(p.object,hit,controller,true))return;if(runtime.ctx.vrMode){const data=runtime.ctx.raycontrol.controllers.find(row=>row.controller===controller);helper.request(p,controller,data&&data.inputSource.hand?'pinch':'grip-select');}else runtime.pickupProduct(p,controller);},
-    onSelectEnd:(hit,controller)=>{runtime.releaseHeldProducts(controller,'pinch');runtime.releaseHeldProducts(controller,'grip-select');},onSelectCancel:(hit,controller)=>runtime.releaseHeldProducts(controller)};
+    onSelectEnd:(hit,controller)=>helper.endSelect(controller),onSelectCancel:(hit,controller)=>{if(runtime.ctx.vrMode)helper.cancelHand(controller,p);}};
    helper.proxies.set(p.object,{parent,member,product:p,name,state});runtime.ctx.raycontrol.addState(name,state);runtime.ctx.raycontrol.activateState(name);runtime.states.push({name,state});
   }
  };
@@ -347,18 +400,54 @@ function create(THREE,runtime){
  };
  helper.capacity=(p,unit)=>{if(!p.packing)return 0;const a=p.packing.inner.getSize(V()).multiply(p.scale),b=unit.bounds.getSize(V()).multiply(unit.scale);return Math.min(p.packing.limit,Math.floor((a.x+.004)/(b.x+.004))*Math.floor((a.z+.004)/(b.z+.004))*Math.floor((a.y+.003)/(b.y+.003)));};
  helper.spillPallet=(parent,velocity,angular)=>{helper.expose(parent);const owner=parent.sourceEntry;if(!owner||!owner.members)return;for(const member of [...owner.members].reverse()){const child=helper.detach(parent,member);if(!child)continue;child.directVelocity=velocity.clone().clampLength(0,5);child.directAngular=angular.clone();helper.fall(child);}parent.unstableCargo=false;};
+ const changeGrip=(product,hand,input)=>{
+  const pose=helper.pose(hand,input);
+  if(!pose)return false;
+  product.directGrips.set(hand,gripState(product,hand,input,pose));
+  if(product.heldBy===hand)product.holdInput=input;
+  helper.rebase(product);
+  helper.resetMotion(product);
+  return true;
+ };
+ helper.endSelect=hand=>{
+  const product=runtime.held.get(hand),contact=hand?.userData.xrHandContact;
+  if(product?.directGrips?.get(hand)?.input==='pinch'&&contact?.valid&&contact.grasping&&changeGrip(product,hand,'grasp'))return;
+  runtime.releaseHeldProducts(hand,'pinch');
+  runtime.releaseHeldProducts(hand,'grip-select');
+ };
  helper.poll=()=>{
   const input=runtime.ctx.raycontrol;if(!input)return;
   if(runtime.time>=(helper.assemblyScanAt||0)){helper.assemblyScanAt=runtime.time+.25;const eye=runtime.ctx.camera&&runtime.ctx.camera.getWorldPosition(V());for(const p of [...runtime.products.values()]){if(!eye||runtime.ctx.drivingVehicle)continue;const b=p.bounds.clone().applyMatrix4(world(p.object));if(b.distanceToPoint(eye)<2.2)helper.expose(p);}for(const [object,proxy]of helper.proxies){if(runtime.products.get(proxy.parent.object)!==proxy.parent){runtime.ctx.raycontrol.deactivateState(proxy.name);delete runtime.ctx.raycontrol.states[proxy.name];runtime.states=runtime.states.filter(s=>s.name!==proxy.name);helper.proxies.delete(object);continue;}const enabled=!runtime.ctx.drivingVehicle&&visible(proxy.parent.object)&&(!eye||proxy.product.bounds.clone().applyMatrix4(world(proxy.product.object)).distanceToPoint(eye)<2.3);proxy.state.colliderMesh=enabled?proxy.product.object:[];}}
   if(!runtime.ctx.vrMode)return;
-  const blocked=input.enabled===false||runtime.ctx.studioMenuOpen||runtime.ctx.publicDialogOpen||runtime.ctx.drivingVehicle;
-  for(const data of input.controllers||[]){if(data.desktop||!data.inputSource||!data.inputSource.hand)continue;const c=data.controller,contact=c.userData.xrHandContact;
-   if(contact?.valid&&!contact.grasping&&!contact.pinching)waitForOpenHand.delete(c);
-   if(blocked||!contact||!contact.valid||waitForOpenHand.has(c))helper.armed.set(c,false);else if(!contact.grasping)helper.armed.set(c,true);const down=!blocked&&helper.armed.get(c)&&data.enabled!==false&&contact&&contact.valid&&contact.grasping,was=helper.signals.get(c)||false;helper.signals.set(c,!!down);
-   if(down&&!was){if(runtime.warehouseTerminal?.tryGrabDock(c)||runtime.warehouseTerminal?.usesScannerHand(c))continue;const held=runtime.held.get(c),grip=held&&held.directGrips&&held.directGrips.get(c);if(grip){grip.input='grasp';held.holdInput='grasp';grip.offset=M().getInverse(helper.pose(c)).multiply(world(held.object));helper.rebase(held);}else{const hit=helper.nearest(c);if(hit)helper.request(hit.product,c,'grasp');}}
-   else if(!down&&was){const held=runtime.held.get(c),grip=held&&held.directGrips&&held.directGrips.get(c);if(!blocked&&contact&&contact.valid&&contact.pinching&&grip){grip.input='pinch';held.holdInput='pinch';grip.offset=M().getInverse(helper.pose(c)).multiply(world(held.object));helper.rebase(held);}else runtime.releaseHeldProducts(c,'grasp');}
+  const blocked=helper.inputBlocked();
+  for(const data of input.controllers||[]){
+   if(data.desktop||!data.inputSource?.hand)continue;
+   const hand=data.controller,contact=hand.userData.xrHandContact;
+   if(blocked||data.enabled===false||!contact?.valid){
+    if(runtime.held.has(hand)||helper.signals.get(hand)||contact?.grasping||contact?.pinching)waitForOpenHand.add(hand);
+    helper.cancelHand(hand);
+    helper.armed.set(hand,false);helper.signals.set(hand,false);continue;
+   }
+   if(!contact.grasping&&!contact.pinching)waitForOpenHand.delete(hand);
+   if(waitForOpenHand.has(hand))continue;
+   if(!contact.grasping)helper.armed.set(hand,true);
+   const was=helper.signals.get(hand),down=!!contact.grasping&&helper.armed.get(hand);
+   helper.signals.set(hand,!!down);
+   const held=runtime.held.get(hand),grip=held?.directGrips?.get(hand);
+   if(grip?.input==='grasp'){
+    if(!contact.grasping&&!(contact.pinching&&changeGrip(held,hand,'pinch')))runtime.releaseHeldProducts(hand,'grasp');
+   }else if(grip?.input==='pinch'){
+    if(contact.pinching)grip.sawPinch=true;
+    else if(grip.sawPinch||contact.pinchValid===false){
+     if(!(contact.grasping&&changeGrip(held,hand,'grasp')))runtime.releaseHeldProducts(hand,'pinch');
+    }
+   }else if(!held&&down&&!was&&!data.active){
+    if(runtime.warehouseTerminal?.tryGrabDock(hand)||runtime.warehouseTerminal?.usesScannerHand(hand))continue;
+    const hit=helper.nearest(hand,'grasp');
+    if(hit)helper.request(hit.product,hand,'grasp');
+   }else if(was&&!down)runtime.releaseHeldProducts(hand,'grasp');
   }
-  for(const [p,pending]of helper.pending)if(blocked||!helper.near(p,pending.controller,.12))helper.pending.delete(p);
+  for(const [p,pending]of helper.pending)if(blocked||!helper.near(p,pending.controller,pending.input,.12))helper.pending.delete(p);
  };
  helper.step=dt=>{
   helper.physics(dt);
