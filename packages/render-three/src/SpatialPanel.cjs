@@ -20,4 +20,5 @@ function paint(d,w,h,options={}){
  round(d,1,1,w-2,h-2,options.radius||Math.min(w,h)*.055,fill,options.stroke||'rgba(224,240,255,.32)');
 }
 function material(map,options={}){return new THREE.MeshBasicMaterial(Object.assign({map,toneMapped:false,transparent:true,depthTest:true,depthWrite:false},options));}
-module.exports={geometry,round,paint,material,paintSafetySign:require('./SafetySigns.cjs').paint};
+const {SpatialPanelGrip,handle:gripHandle} = require('./SpatialPanelGrip.cjs');
+module.exports={geometry,round,paint,material,SpatialPanelGrip,gripHandle,paintSafetySign:require('./SafetySigns.cjs').paint};

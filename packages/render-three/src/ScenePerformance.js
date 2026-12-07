@@ -348,6 +348,16 @@ export default class ScenePerformance {
     return box;
   }
 
+  // Display faces can be hidden by the previous visibility pass. Use their
+  // transformed geometry to decide when a relocated panel should wake again.
+  isGeometryInView(mesh) {
+    if (this.disposed || !this.frustums.length || !mesh.geometry) return true;
+    mesh.updateWorldMatrix(true, false);
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    this.testBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld).expandByScalar(.5);
+    return this.frustums.some(frustum => frustum.intersectsBox(this.testBox));
+  }
+
   isVisible(object) {
     if (!object || this.disposed) return true;
     for (let parent = object; parent; parent = parent.parent) if (!parent.visible) return false;

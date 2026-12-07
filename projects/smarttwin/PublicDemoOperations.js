@@ -5,7 +5,7 @@ import DemoMissions from './DemoMissions.js';
 export default class PublicDemoOperations {
  get packingChallenge(){return this.simulation.packingChallenge;}
  constructor(simulation){this.simulation=simulation;this.run=-1;this.reset();}
- records(){return [...this.simulation.records.values()].filter(r=>['source','robot','conveyor','palletQueue','vehicle'].some(type=>r.components[type]));}
+ records(){return [...this.simulation.records.values()].filter(r=>r!==this.packingChallenge?.supplyRecord&&['source','robot','conveyor','palletQueue','vehicle'].some(type=>r.components[type]));}
  refs(){const records=this.records();return{records,source:records.find(r=>r.components.source&&r.components.source.config.delivery==='automatic'),robot:records.find(r=>r.components.robot),arrival:records.find(r=>r.components.source&&r.components.source.config.delivery==='manual'),assembly:records.find(r=>r.components.palletQueue&&r.components.palletQueue.config.palletize),pickup:records.find(r=>/^04 ·/.test(r.object.name)),rack:records.find(r=>r.components.palletQueue&&r.components.palletQueue.rack),dispatch:records.find(r=>/^06 ·/.test(r.object.name)),vehicle:records.find(r=>r.components.vehicle)};}
  supportsReception(){
   if(!this.catalog?.some(product=>product.id==='demo-carton-natural'))return false;
@@ -94,8 +94,7 @@ export default class PublicDemoOperations {
   this.observeCustody();
   if(this.receivingPaused||!c.enabled||!c.running||c.paused||c.emergency||this.elapsed<c.interval)return;
   const order=this.orders.find(o=>o.authorized&&!o.cancelled&&o.admitted<o.quantity);if(!order)return;
-  c.config.catalog=JSON.stringify([this.catalog.find(p=>p.id===order.sku)]);
-  if(this.simulation.sourceRuntime.generate(source)){
+  if(this.simulation.sourceRuntime.generate(source,this.catalog.find(p=>p.id===order.sku))){
    const entry=c.queue[c.queue.length-1];if(entry)this.bindings.set(entry.id,order.id);
    order.admitted++;this.elapsed=0;this.version++;this.simulation.refreshVariables();
   }

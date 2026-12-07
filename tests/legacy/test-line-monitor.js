@@ -316,9 +316,10 @@ async function run() {
   f.monitor = new Monitor(f.ctx, f.document, f.runtime);
   f.monitor.sync('hall', 0, true); f.entry = f.monitor.entries.get(f.board); assert(f.entry);
   assert.equal(f.entry.canvas.width, 1024); assert.equal(f.entry.canvas.height, 512);
-  assert.equal(f.entry.plane.parent, f.board); assert.equal(f.entry.plane.userData.editorRuntimeHelper, true);
+  assert(f.entry.frame.parent === f.board && f.entry.plane.parent === f.entry.frame);
+  assert.equal(f.entry.plane.userData.editorRuntimeHelper, true);
   assert.equal(f.entry.plane.userData.editorNonCollidable, true); assert.equal(f.entry.active, false);
-  assert.equal(f.entry.backPlane.parent, f.board); assert.equal(f.entry.backPlane.geometry, f.entry.plane.geometry); assert.equal(f.entry.backPlane.material, f.entry.plane.material);
+  assert(f.entry.backPlane.parent === f.entry.frame); assert.equal(f.entry.backPlane.geometry, f.entry.plane.geometry); assert.equal(f.entry.backPlane.material, f.entry.plane.material);
   assert.equal(f.entry.state.colliderMesh.length, 2, 'Both outward-facing displays share one canvas, material and interaction state.');
   assert(new THREE.Vector3(0, 0, 1).applyQuaternion(f.entry.backPlane.quaternion).z < -.99999, 'The rear surface faces outward instead of showing mirrored front-face pixels.');
   assert(f.entry.canvas.text.some(value => value.includes('EDITAR')));

@@ -194,31 +194,50 @@ export default class ProductSourceRuntime {
     if (!this.canPlace(record, product.bounds, object.matrixWorld, product)) {
       this.dematerialize(entry); source.blocked = true; return null;
     }
+    this.runtime.packingChallenge?.materialized(entry);
     return product;
   }
 
-  generate(record) {
+  generateBatch(record, spec, quantity, purchaseId) {
+    const source = record.components.source;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 16) throw Error('Selecciona entre 1 y 16 unidades.');
+    if (!this.runtime.running || !source?.enabled || !source.running || source.paused || source.emergency || !visible(record.object)) throw Error('La bandeja de reposición está inactiva.');
+    if (quantity + source.queue.length > source.config.capacity || quantity + this.liveLoads() > MAX_LOADS ||
+        (source.config.totalLimit && quantity + source.generated > source.config.totalLimit)) throw Error('Espacio insuficiente. Retira unidades de la bandeja o reduce el lote.');
+    for (let index = 0; index < quantity; index++) this.enqueue(record, spec, purchaseId);
+    this.materialize(record);
+    return true;
+  }
+
+  generate(record, requestedSpec) {
     const source = record.components.source;
     if (!source || !source.enabled || !visible(record.object)) return false;
     const config = source.config;
     if (source.queue.length >= config.capacity || config.totalLimit && source.generated >= config.totalLimit || this.liveLoads() >= MAX_LOADS) {
       source.generationBlocked = true; source.blocked = true; return false;
     }
-    const spec = sources.specAt(config, source.generated);
+    const selection = requestedSpec ? {...config, catalog: [requestedSpec], generationMode: 'sequence'} : config;
+    this.enqueue(record, sources.specAt(selection, source.generated));
+    this.materialize(record);
+    return true;
+  }
+
+  enqueue(record, spec, purchaseId) {
+    const source = record.components.source, config = source.config;
     const entry = {id: record.id + ':' + this.runtime.runSequence + ':' + (++this.sequence), originId: record.id, ownerId: record.id,
       spec: Object.assign({}, spec), load: {loadMode: config.loadMode, palletColumns: config.palletColumns, palletRows: config.palletRows, palletLayers: config.palletLayers,
         palletType: config.palletType, palletMaterial: config.palletMaterial, palletPacking: config.palletPacking, palletWidth: config.palletWidth, palletDepth: config.palletDepth},
       units: sources.unitsFor(config, spec), lineage: [record.id], product: null};
+    if (purchaseId) entry.purchaseId = purchaseId;
     this.entries.add(entry); source.queue.push(entry); source.generated++; source.generatedUnits += entry.units;
     source.generationBlocked = false;
     this.runtime.event(record.id, 'source-generated', 'Carga generada: ' + spec.name + ' (' + entry.units + ' ud.).');
-    this.materialize(record);
-    return true;
   }
 
   dematerialize(entry) {
     const product = entry.product;
     if (!product) return;
+    this.runtime.packingChallenge?.forgetGenerated(entry);
     entry.product = null;
     if (product.record || product.nativeCargo) {
       // Authored assets belong to the document. Emptying a queue releases that

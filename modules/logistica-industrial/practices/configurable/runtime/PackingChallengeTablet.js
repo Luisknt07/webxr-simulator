@@ -15,7 +15,8 @@ export function addPackingPage(sections, state) {
   const lines = [
     heading + ' · ' + clock(state.elapsed) + ' / objetivo ' + clock(state.targetSeconds),
     state.requiredBoxes + ' cajas de ' + state.unitsPerBox + ' unidades · ' + state.scanned + ' unidades registradas',
-    state.sealed + ' cajas precintadas · ' + state.palletized + ' en el pallet',
+    state.sealed + ' cajas precintadas · ' + state.palletized + ' en el pallet' +
+      (state.tapeRemaining === undefined ? '' : ' · Cinta para ' + state.tapeRemaining + ' cierres'),
     state.instruction
   ];
   return [sections[0], {name:title, lines}, ...sections.slice(1)];
@@ -35,12 +36,12 @@ export function packingControls(terminal, page, state) {
     return {id:null, status:'Empieza con las cajas abiertas y vacías.', actions:operate ? ['startPackingChallenge'] : []};
   }
   const selection = terminal.selection;
-  let product = !selection?.box && selection?.product?.packing && challenge.product(selection.product.record?.id);
-  if (page.name === title && state?.phase === 'running' && !challenge.boxes.has(product?.record?.id)) {
+  let product = !selection?.box && selection?.product?.packing && challenge.product(challenge.idOf(selection.product));
+  if (page.name === title && state?.phase === 'running' && !challenge.boxes.has(challenge.idOf(product))) {
     product = challenge.product(state.readyBoxId);
   }
   if (!product?.packing) return null;
-  const {packing, record:{id}} = product;
+  const {packing} = product, id = challenge.idOf(product);
   const count = packing.items.size;
   let status, actions;
   if (packing.sealed) {

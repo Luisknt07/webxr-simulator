@@ -130,7 +130,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   }
   // Face the pedestrian aisle from the side of the intake table.
   const consoleX=source.position.x-1.24,consoleZ=source.position.z-.35;
-  const dashboard=part('Supervisión · dashboard de recepción y producción','#152d38',[consoleX,1.56,consoleZ],[2.08,1.17,.018],[Object.assign(solid(),{enabled:false}),Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:source.userData.editorId,scope:'line',title:'RECEPCIÓN · PALETIZADO · DESPACHO',refreshHz:2})]);
+  const dashboard=part('Supervisión · dashboard de recepción y producción','#152d38',[consoleX,1.56,consoleZ],[2.08,1.17,.018],[Object.assign(solid(),{enabled:false}),Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:source.userData.editorId,scope:'line',stationView:'receiving',title:'RECEPCIÓN · ENTRADA DE CAJAS',refreshHz:2})]);
   document.setTransform(dashboard,{rotation:[0,-Math.PI/2,0]});
 
   const floor=document.addIndustrialFloorPresentation(roomId,{...traffic.markings(),type:'industrialFloor',version:1,bounds:[-9,-10,15,10],floorY:0,
@@ -163,7 +163,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
     message('Recogida y transporte','Agarra y gira el volante con izquierda o derecha. Gatillo derecho: acelerar. Izquierdo: frenar. A derecho: avance/reversa detenido y con el acelerador suelto. R1: recogida; R2: almacén; R3: cargar DES-01; R4: descargar REC-01. Inserta las horquillas y eleva; baja hasta apoyar y retíralas para dejar el pallet. Transporta bajo y con suavidad.',[14.7,1.6,1.2]),
     message('Almacén A01 / R01','Doce ubicaciones reales en tres niveles alcanzables por este montacargas. Acerca el pallet a un hueco libre, nivela y baja hasta que descanse en las vigas. Después retrocede para retirar las horquillas. También puedes llevarlo a DESPACHO.',[14.7,1.6,-4.1]),
     message('Fin · despacho','Carga el pallet dentro del camión DES-01: empieza por la posición del fondo y retírate en reversa. Inspecciona la carga y confirma Expedir en el panel para registrar su salida. Las bahías laterales sirven para preparar el siguiente pallet.',[14.7,1.6,8.0]),
-    message('Embalaje manual','Pulsa el reloj para iniciar el reto. Para sacar botellas de una caja, toca la cinta y después una solapa.',[-1.0,.72,-6.185],.60,{revealDistance:1.25,gazeAngle:38,fontSize:.028})
+    message('Embalaje manual','Inicia el reto en el reloj. Escanea y empaca tres productos por caja. Pide productos, cajas y cinta en el panel de abastecimiento junto a esta mesa.',[-1.0,.72,-6.185],.60,{revealDistance:1.25,gazeAngle:38,fontSize:.028})
   ];
   for(const index of [3,4])document.setTransform(messages[index],{rotation:[0,-Math.PI/2,0]});
   // Hang the thin display from the outside rail, leaving the active face clear.
@@ -186,10 +186,31 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   },[2.8,1,-6.5]);
   const scannerDock=require('../../modules/logistica-industrial/functions/almacenamiento/schema/warehouse-scanner.cjs').addDock(document,roomId,[1.32,.932,-6.42]);
   additions.push(scannerDock);
+  const packingSupply=add('source','Embalaje · bandeja de reposición',undefined,{
+    running:true,autoGenerate:false,initialCount:0,totalLimit:0,capacity:24,delivery:'manual',withPanel:false,
+    loadMode:'individual',generationMode:'sequence',
+    catalog:JSON.stringify(require('../../modules/logistica-industrial/functions/flujo-materiales/schema/packing-supplies.cjs').catalog)
+  },[-2.23,.92,-6.8]);
+  patch(packingPallet,{packingSupplySourceId:packingSupply.userData.editorId,packingTapePerRoll:6});
+  const monitors=[dashboard];
+  function stationPanel(target,title,position,yaw=0,stationView='station') {
+    const behavior=Object.assign(schema.defaultBehavior('lineMonitor'),{targetId:target.userData.editorId,scope:'module',stationView,title,refreshHz:2});
+    const panel=part('Panel de estación · '+title,'#152d38',position,[1.72,.968,.018],[Object.assign(solid(),{enabled:false}),behavior]);
+    document.setTransform(panel,{rotation:[0,yaw,0]});
+    monitors.push(panel);
+  }
+  stationPanel(packingSupply,'EMPAQUE · ABASTECIMIENTO',[-2.15,1.62,-7.67],0,'packing');
+  stationPanel(base.robot,'ROBOT · TRANSFERENCIA',[-2.2,1.65,2.35]);
+  stationPanel(base.palletizer,'PALETIZADO',[2.1,1.65,2.75]);
+  stationPanel(base.pickup,'RECOGIDA DE PALLETS',[4.9,1.65,2.75]);
+  stationPanel(rack,'ALMACENAMIENTO · A01',[5.28,1.62,-6.85],-Math.PI/2);
+  stationPanel(staging,'PREPARACIÓN · DESPACHO',[7.05,1.62,4.75],-Math.PI/2);
+  stationPanel(receivingDock.queue,'MUELLE · RECEPCIÓN',[10.07,1.62,-9.6]);
+  stationPanel(dispatchDock.queue,'MUELLE · DESPACHO',[10.3,1.62,9.6],Math.PI);
   const studio=document.studio||{},existingIds=new Set(document.getObjects(roomId).map(object=>object.userData.editorId));
   document.setStudio({environments:(studio.environments||[]).map(value=>value.roomId===roomId?Object.assign({},value,{sky:'day',skyColor:'#a8c5d3',horizonColor:'#e3e5df',groundColor:'#87908e',sunColor:'#ffefd7',sunIntensity:1.05,ambientIntensity:.45,exposure:.98}):value),
     groups:(studio.groups||[]).map(group=>Object.assign({},group,{members:group.members.filter(id=>existingIds.has(id))})).concat({id:'public-demo-transfer-hall',name:'Demostración · transferencia de cajas y recorrido',roomId,members:additions.map(object=>object.userData.editorId)})});
-  base.objects.push(...additions);base.conveyors.push(...belts);base.sources.push(source);base.receivers.push(rack,receivingDock.queue,dispatchDock.queue);base.links.push(...transferLinks);
-  return Object.assign(base,{publicDemo:true,transfer:{source,belts,receiver,expectedUnits:8},rack,stock:rackStock[0],rackStock,rackLayout,incomingStock,staging,docks:dockLayout.docks,monitors:[dashboard],dashboard,doors,messages,packingBox,packingBoxes,packingPallet,packingUnits,twoHandBox,floorPresentation:floor,traffic});
+  base.objects.push(...additions);base.conveyors.push(...belts);base.sources.push(source,packingSupply);base.receivers.push(rack,receivingDock.queue,dispatchDock.queue);base.links.push(...transferLinks);
+  return Object.assign(base,{publicDemo:true,transfer:{source,belts,receiver,expectedUnits:8},rack,stock:rackStock[0],rackStock,rackLayout,incomingStock,staging,docks:dockLayout.docks,monitors,dashboard,doors,messages,packingBox,packingBoxes,packingPallet,packingSupply,packingUnits,twoHandBox,floorPresentation:floor,traffic});
 }
 module.exports={buildPublicDemoScene};

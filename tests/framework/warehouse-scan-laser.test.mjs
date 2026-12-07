@@ -124,6 +124,10 @@ test('the loose bottle has one serial printed around its colored sleeve and the 
     device.catalogPhoto=()=>null;
     assert.equal(scannedPhoto(device,product,null,{name:'Botella'}).source,'model');
     assert(materials.includes(face.material));assert(!materials.includes(device.readFlash.material));
+    Object.assign(product.object.userData,{editorRuntimeHelper:true,editorCollisionBody:true});
+    materials.length=0;
+    assert.equal(scannedPhoto(device,product,null,{name:'Botella de reposición'}).source,'model');
+    assert(materials.includes(face.material));assert(!materials.includes(device.readFlash.material));
   }finally{device.dispose();}
 });
 

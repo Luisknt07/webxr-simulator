@@ -2,10 +2,29 @@ import {createCargoVisual} from '../../modules/logistica-industrial/functions/fl
 import illustration from '../../modules/logistica-industrial/functions/presentacion/runtime/NativeTechnicalIllustration.js';
 import spatialPanel from '../../packages/render-three/src/SpatialPanel.cjs';
 
+import supplies from '../../modules/logistica-industrial/functions/flujo-materiales/schema/packing-supplies.cjs';
+
 const CARD_COUNT=3, IMAGE_LIMIT=18;
 const IMAGE_BUDGET={faces:1200,sourceFaces:3600,maxMeshes:48};
 const accent='#72d9ed', secondary='#bccee2';
-const browses=key=>key.startsWith('sku:')||key.startsWith('qty:')||['sku-prev','sku-next','load-prev','load-next'].includes(key);
+const browses=key=>key.startsWith('provider:')||key.startsWith('receipt:')||key.startsWith('sku:')||key.startsWith('qty:')||['dest-line','dest-packing','sku-prev','sku-next','load-prev','load-next'].includes(key);
+const sizes=[{label:'Compacto',scale:.85},{label:'Estándar',scale:1},{label:'Grande',scale:1.15}];
+const finishes=[{label:'Azul',color:'#468ba7'},{label:'Ámbar',color:'#d8a441'},{label:'Verde',color:'#438e75'}];
+
+function supplyVariant(sku,draft){
+ const scale=sizes[draft.size].scale;
+ const length=value=>Math.max(.05,Math.round(value*scale*1000)/1000);
+ return {templateId:sku.templateId||sku.id,type:sku.type,color:draft.color,width:length(sku.width),depth:length(sku.depth),height:length(sku.height),
+  mass:Math.max(.01,Math.round(sku.mass*scale**3*1000)/1000)};
+}
+
+function destination(entry,state,supply){
+ const packing=Boolean(supply && (entry.config?.stationView==='packing' || (!entry.config?.stationView || entry.config.stationView==='general') && entry.packingMode));
+ const catalog=packing?supply.catalog:state.catalog;
+ const selection=packing?'packingSku':'receptionSku',quantity=packing?'packingQty':'receptionQty';
+ const index=(entry[selection]||0)%catalog.length;
+ return {packing,catalog,index,selection,quantity,sku:catalog[index],qty:entry[quantity]||(packing?1:4)};
+}
 
 function disposeProductPreview(object){
  const resources=new Set();
@@ -19,27 +38,60 @@ function disposeProductPreview(object){
  resources.forEach(resource=>resource.dispose());
 }
 
-/** Receipt and inspection occupy the same native monitor and reuse its ray and texture. */
+/** Station-specific purchasing and receiving actions use the native monitor controls. */
 export default class PublicDemoReceptionDisplay {
  constructor(operations,{canOperate=()=>true}={}){
   this.operations=operations;this.canOperate=canOperate;this.pageId='receiving';this.label='RECEPCIÓN';this.images=new Map();
  }
- matches(config){return config.targetId===this.operations.refs().source?.id;}
- signature(){return [this.operations.version,this.canOperate()];}
+ matches(config){
+  if(config.stationView==='receiving'||config.stationView==='packing')return true;
+  return (!config.stationView||config.stationView==='general')&&config.targetId===this.operations.refs().source?.id;
+ }
+ labelFor(config){return config.stationView==='packing'?'ABASTECIMIENTO':this.label;}
+ signature(){
+  const supply=this.operations.packingChallenge?.supplyStatus();
+  return [this.operations.version,this.canOperate(),supply?.queued,supply?.front,supply?.tapeRemaining,supply?.catalog.length,supply?.purchases?.length];
+ }
  step(delta){if(this.canOperate())this.operations.step(delta);}
  press(hmi,entry,key){
   if(!this.canOperate()&&!browses(key))return false;
   const o=this.operations,s=o.snapshot();
-  const index=(entry.receptionSku||0)%s.catalog.length,sku=s.catalog[index];
+  const challenge=o.packingChallenge,supply=challenge?.supplyStatus();
+  if(entry.config?.stationView==='packing'&&!supply)return false;
+  const {packing,catalog,index,sku,qty,quantity,selection}=destination(entry,s,supply);
   const selected=s.loads.find(load=>load.id===entry.receptionLoadId)||s.loads[0];
-  if(key==='sku-prev'||key==='sku-next')entry.receptionSku=(index+(key==='sku-next'?1:-1)+s.catalog.length)%s.catalog.length;
-  else if(key.startsWith('sku:')){
-   const next=s.catalog.findIndex(item=>item.id===key.slice(4));
-   if(next<0)return false;
-   entry.receptionSku=next;
+  if(key.startsWith('dest-')||key.startsWith('sku:')||key==='sku-prev'||key==='sku-next'){
+   entry.supplyDraft=null;entry.supplyNotice='';
   }
-  else if(key.startsWith('qty:'))entry.receptionQty=Math.max(1,Math.min(16,(entry.receptionQty||4)+Number(key.slice(4))));
-  else if(key==='prepare')o.createOrder(sku.id,entry.receptionQty||4);
+  if(key==='dest-line'||key==='dest-packing'){
+   if(['packing','receiving'].includes(entry.config?.stationView)||key==='dest-packing'&&!supply)return false;
+   entry.packingMode=key==='dest-packing';
+  }
+  else if(key==='sku-prev'||key==='sku-next')entry[selection]=(index+(key==='sku-next'?1:-1)+catalog.length)%catalog.length;
+  else if(key.startsWith('sku:')){
+   const next=catalog.findIndex(item=>item.id===key.slice(4));
+   if(next<0)return false;
+   entry[selection]=next;
+  }
+  else if(key.startsWith('qty:'))entry[quantity]=Math.max(1,Math.min(16,qty+Number(key.slice(4))));
+  else if(packing&&key.startsWith('provider:')){
+   const provider=key.slice(9);
+   if(!challenge.article(sku.id)?.offers.some(row=>row.supplierId===provider))return false;
+   entry.supplierId=provider;
+  }
+  else if(packing&&key.startsWith('receipt:')){
+   entry.receiptOffset=Math.max(0,Math.min(supply.purchases.length-1,(entry.receiptOffset||0)+Number(key.slice(8))));
+  }
+  else if(key==='prepare'){
+   if(packing){
+    if(!challenge.orderSupply(sku.id,qty,entry.supplierId))return false;
+    entry.receiptOffset=0;
+    entry.supplyNotice=qty+' × '+sku.name+' en la bandeja de la mesa.';
+   }else o.createOrder(sku.id,qty);
+  }
+  else if(key==='refill-tape'&&packing){
+   challenge.refillTape(entry.supplierId);entry.receiptOffset=0;entry.supplyNotice='Rollo nuevo colocado en el dispensador.';
+  }
   else if(key==='authorize')o.authorize();
   else if(key==='pause')o.pauseReceiving();
   else if(key==='hold'){if(o.holdReceiving()===false)return false;}
@@ -48,8 +100,24 @@ export default class PublicDemoReceptionDisplay {
    if(order)o.cancelOrder(order.id);
   }
   else if(key==='new-sku'){
-   o.addProduct({name:sku.name+' · nuevo SKU',type:sku.type,color:sku.color,mass:sku.mass,quality:sku.quality});
-   entry.receptionSku=o.catalog.length-1;
+   if(packing){
+    if(sku.type==='tote'||!supply.canCreate)return false;
+    entry.supplyDraft={size:1,color:sku.color};
+   }else{
+    o.addProduct({name:sku.name+' · nuevo SKU',type:sku.type,color:sku.color,mass:sku.mass,quality:sku.quality});
+    entry.receptionSku=o.catalog.length-1;
+   }
+  }
+  else if(packing&&entry.supplyDraft&&(key.startsWith('size:')||key.startsWith('color:')||key==='save-sku'||key==='cancel-sku')){
+   const draft=entry.supplyDraft;
+   if(key.startsWith('size:')&&sizes[Number(key.slice(5))])draft.size=Number(key.slice(5));
+   else if(key.startsWith('color:')&&finishes[Number(key.slice(6))])draft.color=finishes[Number(key.slice(6))].color;
+   else if(key==='save-sku'){
+    const created=challenge.createSupplyProduct(supplyVariant(sku,draft));
+    entry[selection]=catalog.length;
+    entry.supplyNotice=created.id+' creado. Elige la cantidad y envíala a la mesa.';
+    entry.supplyDraft=null;
+   }else if(key==='cancel-sku')entry.supplyDraft=null;
   }
   else if((key==='load-prev'||key==='load-next')&&selected){
    const at=s.loads.indexOf(selected)+(key==='load-next'?1:-1)+s.loads.length;
@@ -87,16 +155,24 @@ export default class PublicDemoReceptionDisplay {
  }
 
  draw(hmi,entry){
-  const state=this.operations.snapshot(),index=(entry.receptionSku||0)%state.catalog.length,sku=state.catalog[index];
-  const qty=entry.receptionQty||4,load=state.loads.find(row=>row.id===entry.receptionLoadId)||state.loads[0];
+  const state=this.operations.snapshot(),supply=this.operations.packingChallenge?.supplyStatus();
+  if(entry.config?.stationView==='packing'&&!supply){hmi.text(entry,'Abastecimiento de empaque inactivo',24,150,22,'#83dde3');return;}
+  const {packing,catalog,index,sku,qty}=destination(entry,state,supply);
+  const load=state.loads.find(row=>row.id===entry.receptionLoadId)||state.loads[0];
   entry.receptionLoadId=load?.id;
   const text=(value,x,y,size=17,color='#ecf5fb',width=470)=>hmi.text(entry,value,x,y,size,color,width);
   const canOperate=this.canOperate();
   const button=(key,label,x,y,width,height=42,options={})=>hmi.button(entry,'receiving:'+key,label,x,y,width,height,{operation:key,fontSize:14,...options,disabled:options.disabled||!canOperate&&!browses(key)});
   const drawing=entry.drawing;
   const pageStart=Math.floor(index/CARD_COUNT)*CARD_COUNT;
-  text('1 · PRODUCTOS Y LOTES',20,136,20,accent);
-  state.catalog.slice(pageStart,pageStart+CARD_COUNT).forEach((product,slot)=>{
+  if(entry.config?.stationView==='packing')text('1 · CATÁLOGO DE EMPAQUE',20,136,20,accent);
+  else if(entry.config?.stationView==='receiving')text('1 · RECEPCIÓN EN BANDA',20,136,20,accent);
+  else if(supply){
+   text('1 · DESTINO',20,135,18,accent,121);
+   button('dest-line','BANDA',143,112,118,31,{active:!packing});
+   button('dest-packing','MESA DE EMPAQUE',271,112,229,31,{active:packing});
+  }else text('1 · PRODUCTOS Y LOTES',20,136,20,accent);
+  catalog.slice(pageStart,pageStart+CARD_COUNT).forEach((product,slot)=>{
    const x=20+slot*161,y=151,selected=product.id===sku.id,key='sku:'+product.id;
    button(key,'',x,y,154,112,{active:selected});
    const image=this.image(entry,product);
@@ -107,11 +183,31 @@ export default class PublicDemoReceptionDisplay {
   });
   button('sku-prev','◀',20,274,46,31);
   button('sku-next','▶',74,274,46,31);
-  text((index+1)+' / '+state.catalog.length+' · '+sku.name,130,295,14,secondary,248);
-  button('new-sku','NUEVO SKU',381,274,119,31,{disabled:state.catalog.length>=8});
-  text('Cantidad · '+qty+' unidades',20,331,16);
-  [-4,-1,1,4].forEach((n,slot)=>button('qty:'+n,(n>0?'+':'')+n,20+slot*62,341,56,38,{disabled:n<0?qty===1:qty===16}));
-  button('prepare','PREPARAR LOTE',276,341,224,38);
+  text((index+1)+' / '+catalog.length+' · '+sku.name,130,295,14,secondary,248);
+  button('new-sku','NUEVO SKU',381,274,119,31,{disabled:packing?!supply.canCreate||sku.type==='tote':catalog.length>=8});
+  if(packing&&entry.supplyDraft){
+   const draft=entry.supplyDraft,variant=supplyVariant(sku,draft);
+   text('Nueva referencia · '+sku.name,20,333,17,accent);
+   sizes.forEach(({label},i)=>button('size:'+i,label,20+i*161,348,154,36,{active:draft.size===i}));
+   finishes.forEach(({label,color},i)=>button('color:'+i,label,20+i*161,395,154,36,{active:draft.color===color}));
+   text([variant.width,variant.depth,variant.height].map(n=>Math.round(n*1000)/10).join(' × ')+' cm · '+variant.mass+' kg',20,463,16,secondary);
+   button('cancel-sku','VOLVER',20,485,154,44);
+   button('save-sku','GUARDAR REFERENCIA',184,485,316,44);
+  }else{
+   text('Cantidad · '+qty+' unidades',20,331,16);
+   [-4,-1,1,4].forEach((n,slot)=>button('qty:'+n,(n>0?'+':'')+n,20+slot*62,341,56,38,{disabled:n<0?qty===1:qty===16}));
+   button('prepare',packing?'COMPRAR Y RECIBIR':'PREPARAR LOTE',276,341,224,38,{disabled:packing&&qty+supply.queued>supply.capacity});
+  }
+  if(packing&&!entry.supplyDraft){
+   text('Bandeja · '+supply.queued+' / '+supply.capacity+' unidades',20,407,17,accent);
+   text(supply.front?'Retira '+supply.front+' para que salga la siguiente unidad.':'Recoge el pedido en la bandeja junto a las cajas.',20,437,15,secondary);
+   text('Cinta para '+supply.tapeRemaining+' cierres',20,487,16,supply.tapeRemaining?secondary:'#ffcd83',226);
+   button('refill-tape','REPONER ROLLO',266,456,234,42,{disabled:supply.tapeRemaining>0});
+   const tapeOffers=this.operations.packingChallenge.article('PACK-TAPE').offers;
+   const roll=tapeOffers.find(row=>row.supplierId===entry.supplierId)||tapeOffers[0];
+   text('Rollo · '+supplies.money(roll.unitPriceCents)+' · '+roll.supplier,20,518,14,secondary);
+   if(entry.supplyNotice)text(entry.supplyNotice,20,539,14,'#82e4b8');
+  }else if(!packing){
   const pending=state.orders.filter(order=>!order.cancelled&&order.admitted<order.quantity);
   text(pending.length+' lotes pendientes · '+state.generated+' entradas / '+state.total+' previstas',20,408,16,secondary);
   button('authorize','AUTORIZAR ENTRADAS',20,420,234,40,{disabled:!pending.length});
@@ -119,7 +215,30 @@ export default class PublicDemoReceptionDisplay {
   button('cancel','CANCELAR PENDIENTES',20,470,234,40,{disabled:!pending.length});
   button('seal','CERRAR PALLET PARCIAL',266,470,234,40,{disabled:!state.partial});
   text('Pallet parcial '+state.partial+'/4 · Retiradas '+state.withdrawn+' · Expedidos '+state.shipped,20,542,15,'#82e4b8');
+  }
 
+  if(packing){
+   const article=this.operations.packingChallenge.article(sku.id);
+   if(!article){text('Referencia sin ficha de compra',524,136,18,accent);return;}
+   text('2 · FICHA Y COMPRA',524,136,20,accent);
+   text(sku.id+' · '+article.category,524,169,18);
+   text('Marca · '+article.brand,524,198);
+   text('Origen · '+article.origin,524,225);
+   text('Proveedor y precio por unidad',524,261,16,secondary);
+   const offer=article.offers.find(row=>row.supplierId===entry.supplierId)||article.offers[0];
+   article.offers.forEach((row,i)=>button('provider:'+row.supplierId,row.supplier+' · '+supplies.money(row.unitPriceCents),524,270+i*39,472,34,{active:row===offer}));
+   text('Total de '+qty+' ud. · '+supplies.money(qty*offer.unitPriceCents),524,372,18,accent);
+   const offset=Math.min(entry.receiptOffset||0,supply.purchases.length-1),receipt=supply.purchases[supply.purchases.length-1-offset];
+   text('COMPRAS RECIBIDAS · '+supply.purchases.length,524,414,16,accent);
+   if(receipt){
+    text(receipt.id+' · '+receipt.lot,524,441,15);
+    text(receipt.quantity+' × '+receipt.name+' · '+supplies.money(receipt.totalCents),524,466,16);
+    text(receipt.supplier+' · '+receipt.origin,524,489,14,secondary);
+    button('receipt:1','◀ ANTERIOR',524,499,225,37,{disabled:offset>=supply.purchases.length-1});
+    button('receipt:-1','MÁS RECIENTE ▶',759,499,237,37,{disabled:offset<=0});
+   }else text('Al recibir el primer pedido aparecerá aquí su lote.',524,449,15,secondary);
+   return;
+  }
   text('2 · INSPECCIÓN DE CARGAS',524,136,20,accent);
   spatialPanel.round(drawing,524,151,171,136,12,'rgba(17,32,46,.71)','rgba(212,235,249,.24)');
   if(load){

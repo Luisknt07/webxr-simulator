@@ -1,3 +1,5 @@
+import PackingSupplyForm from './PackingSupplyForm.js';
+
 export default class DemoOperationsPanel {
  constructor({document,window,operations,onOpen,onClose,onRestart,onStart,notify}){
   Object.assign(this,{document,window,operations,onOpen,onClose,onRestart,notify});this.opened=false;this.elapsed=0;
@@ -5,7 +7,12 @@ export default class DemoOperationsPanel {
   this.dialog=el('dialog',document.body,null,'demo-operations');this.dialog.setAttribute('aria-label','Dashboard de operación de la instalación');
   const header=el('header',this.dialog,null,'demo-operations-header');el('h2',header,'Dashboard de operación');this.closeButton=el('button',header,'Cerrar');this.closeButton.type='button';this.closeButton.addEventListener('click',()=>this.close());
   el('p',this.dialog,'Llegada de cajas → Recepción → Paletizado → Recogida → Almacén o despacho','demo-operations-route');this.status=el('p',this.dialog,null,'demo-operations-status');
-  const navigation=el('nav',this.dialog,null,'demo-operations-controls demo-operations-nav');navigation.setAttribute('aria-label','Secciones del panel');for(const [id,label]of [['reception','Recepción'],['inspection','Inspección y salida'],['machines','Máquinas']]){const button=el('button',navigation,label);button.type='button';button.addEventListener('click',()=>this.dialog.querySelector('[data-section="'+id+'"]').scrollIntoView({block:'start'}));}
+  const navigation=el('nav',this.dialog,null,'demo-operations-controls demo-operations-nav');navigation.setAttribute('aria-label','Secciones del panel');
+  for(const [id,label]of [['reception','Recepción'],['packing-supply','Mesa de empaque'],['inspection','Inspección y salida'],['machines','Máquinas']]){
+   const button=el('button',navigation,label);button.type='button';
+   if(id==='packing-supply')this.packingNav=button;
+   button.addEventListener('click',()=>this.dialog.querySelector('[data-section="'+id+'"]').scrollIntoView({block:'start'}));
+  }
   const grid=el('div',this.dialog,null,'demo-operations-kpis');this.values=new Map();
   for(const [key,label]of [['generated','Unidades admitidas'],['arrived','Recibidas por el robot'],['waiting','Cajas en espera'],['palletized','Cajas paletizadas'],['pallets','Pallets terminados'],['ready','Pallets en recogida'],['stock','Ocupación del almacén'],['dispatched','Pallets en despacho'],['withdrawn','Retiradas de recepción'],['shipped','Pallets expedidos'],['shippedUnits','Unidades expedidas'],['partial','Cajas del pallet parcial']]){const card=el('div',grid);this.values.set(key,el('strong',card));el('span',card,label);}
   const action=(parent,label,run,key)=>{const b=el('button',parent,label);b.type='button';b.dataset.receiving=key;b.addEventListener('click',()=>{try{run();this.refresh();}catch(e){notify(e.message);}});return b;};
@@ -24,6 +31,7 @@ export default class DemoOperationsPanel {
   this.productFields.type=field(productForm,'Tipo','select');for(const [value,label]of [['box','Caja de cartón'],['crate','Caja plástica retornable']]){const option=el('option',this.productFields.type,label);option.value=value;}
   this.productFields.quality=field(productForm,'Estado declarado','select');for(const [value,label]of [['good','Conforme'],['defective','Dañado · para inspección']]){const option=el('option',this.productFields.quality,label);option.value=value;}
   const add=el('button',productForm,'Registrar producto');add.type='submit';add.dataset.receiving='add-product';productForm.addEventListener('submit',e=>{e.preventDefault();try{const p=operations.addProduct(Object.fromEntries(Object.entries(this.productFields).map(([key,input])=>[key,input.value])));this.refresh();this.sku.value=p.id;this.productFields.id.value='SKU-'+(operations.catalog.length+1);details.open=false;}catch(error){notify(error.message);}});
+  this.packingSupply=new PackingSupplyForm({root:this.dialog,el,field,action,operations,notify,refresh:()=>this.refresh()});
   const inspection=el('section',this.dialog,null,'demo-reception');inspection.dataset.section='inspection';el('h3',inspection,'2 · Inspección y salida de mercancías');this.load=field(inspection,'Carga real','select');this.load.dataset.receiving='load';this.load.addEventListener('change',()=>this.refresh());this.loadInfo=el('p',inspection,null,'demo-load-info');
   const loadActions=el('div',inspection,null,'demo-operations-controls');this.inspect=action(loadActions,'Inspeccionar',()=>operations.inspect(this.load.value),'inspect');this.withdraw=action(loadActions,'Retirar de recepción',()=>operations.withdraw(this.load.value),'withdraw');this.ship=action(loadActions,'Expedir desde despacho',()=>operations.ship(this.load.value),'ship');action(loadActions,'Cerrar pallet parcial',()=>operations.finishPallet(),'seal');
   el('p',inspection,'Las cargas en transporte se conservan. Para expedir, lleva el pallet con el montacargas a DESPACHO e inspecciónalo. Un pallet parcial conserva sus cajas y su masa reales.');this.shipments=el('p',inspection);
@@ -42,6 +50,8 @@ export default class DemoOperationsPanel {
  step(delta){if(!this.opened)return;this.elapsed+=delta;if(this.elapsed>=.5){this.elapsed=0;this.refresh();}}
  refresh(){
   const s=this.operations.snapshot();this.status.textContent=s.instruction;this.status.dataset.tone=s.tone;
+  this.packingSupply.refresh();
+  this.packingNav.hidden=this.packingSupply.section.hidden;
   for(const [key,node]of this.values)node.textContent=key==='generated'?s.generated+' / '+s.total:key==='stock'?s.stock+' / '+s.slots:String(s[key]);
   const catalogSignature=JSON.stringify(s.catalog);if(this.catalogSignature!==catalogSignature){this.catalogSignature=catalogSignature;const selected=this.sku.value;this.sku.replaceChildren();for(const p of s.catalog){const option=this.document.createElement('option');option.value=p.id;option.textContent=p.id+' · '+p.name+' · '+(p.type==='crate'?'plástico':'cartón')+' · '+p.mass+' kg';this.sku.appendChild(option);}if(s.catalog.some(p=>p.id===selected))this.sku.value=selected;}
   const orderSignature=JSON.stringify(s.orders);if(this.orderSignature!==orderSignature){this.orderSignature=orderSignature;this.orders.replaceChildren();for(const order of s.orders){const li=this.document.createElement('li');li.textContent=order.id+' · '+order.sku+' · '+order.admitted+'/'+order.quantity+' admitidas · '+(order.cancelled?'Cancelado':order.admitted===order.quantity?'Admitido':order.authorized?'Autorizado':'Pendiente')+' ';if(!order.cancelled&&order.admitted<order.quantity){const cancel=this.document.createElement('button');cancel.type='button';cancel.textContent='Cancelar pendientes';cancel.dataset.order=order.id;cancel.addEventListener('click',()=>{try{this.operations.cancelOrder(order.id);this.refresh();}catch(e){this.notify(e.message);}});li.appendChild(cancel);}this.orders.appendChild(li);}}

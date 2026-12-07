@@ -1,6 +1,7 @@
 import PracticeWarehouseTerminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
 import data from '../../modules/logistica-industrial/practices/configurable/PracticeWarehouseData.cjs';
 import photos from './DemoProductPhotos.cjs';
+import supplies from '../../modules/logistica-industrial/functions/flujo-materiales/schema/packing-supplies.cjs';
 import {publicDemoWarehouseScans} from '../../modules/logistica-industrial/scenarios/DemoWarehouseJournal.js';
 import DemoMissionTablet from './DemoMissionTablet.js';
 
@@ -61,6 +62,17 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     super.refresh();
     this.missionTablet?.render();
   }
+  packingTrace(product) {
+    const challenge=this.runtime?.packingChallenge;
+    if (!challenge) return null;
+    const purchase=challenge.purchaseFor(product);
+    if (purchase) return {purchase,lot:purchase.lot,orders:purchase.id};
+    const id=challenge.idOf(product);
+    if (!challenge.units.has(id) && !challenge.boxes.has(id)) return null;
+    const sku=product.record?.components.product?.config.sku || product.sourceEntry?.spec.id;
+    const model=challenge.baseCatalog.find(spec=>supplies.matches(sku,spec.id));
+    return model ? {article:challenge.article(model.id),lot:'INI-'+model.id} : null;
+  }
   describe(product,box) {
     const entry=product.sourceEntry,id=this.identity(product),native=this.loadIndex.get(entry?.id),row=data.describe(this.runtime,{},product);
     if(id.objectId)this.codes.set(id.objectId,id.code);
@@ -69,7 +81,20 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     const place=product.heldBy?'En mano':native?.location||row.place;
     Object.assign(row,{code:id.code,objectId:id.objectId,place,sku:native?.sku||row.sku,name:native?.name||row.name,type:native?.type||row.type,
       lot:orders,orders,contents:id.boxes.map(b=>b.boxId),quality:native?.quality||row.quality,defect:native?.defect||row.defect});
-    if(!box)return row;
+    if(!box){
+      Object.assign(row,this.packingTrace(product));
+      if (product.packing?.items.size) {
+        row.packedLots=[...product.packing.items.keys()].map(unit=>{
+          const label=this.identity(unit).code,trace=this.packingTrace(unit);
+          return trace?.lot ? label+' · '+trace.lot : label;
+        });
+      }
+      const tapeLot=this.runtime?.packingChallenge?.attempt?.boxTapeLots?.[id.objectId];
+      if(tapeLot)row.tapeLot=tapeLot;
+      return row;
+    }
+    const packed=product.packing && [...product.packing.items.keys()].find(unit=>unit.sourceEntry?.id===box.entryId);
+    if (packed) return {...this.describe(packed),place:id.code+' · '+place};
     return {...row,code:box.boxId,traceId:box.entryId,name:box.name,sku:box.sku,type:'Caja',units:1,massKg:Number(box.unitMassKg)||0,orders:box.lotId,lot:box.lotId,
       quality:box.quality||row.quality,defect:box.defect||row.defect,contents:[],place:id.code+' · '+place};
   }
@@ -80,6 +105,17 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
   sections(rows,selected){
     const op=this.operations,inspections=Object.fromEntries(op.inspections);
     const pages=data.terminalPages({},rows,selected,[],{inspections}).filter(page=>page.name!=='Trazabilidad');
+    const order=selected?.purchase,reading=pages.find(page=>page.name==='Lectura');
+    if(order && reading)reading.lines.splice(1,0,order.brand+' · '+order.category,'Origen · '+order.origin,'Proveedor · '+order.supplier,order.id+' · '+order.lot,'Precio unitario · '+supplies.money(order.unitPriceCents));
+    if(selected?.article && reading){
+      const article=selected.article;
+      reading.lines.splice(1,0,article.brand+' · '+article.category,'Origen · '+article.origin,'Existencia inicial · '+selected.lot,
+        ...article.offers.map(offer=>'Reposición · '+offer.supplier+' · '+supplies.money(offer.unitPriceCents)));
+    }
+    if(selected?.packedLots?.length && reading)reading.lines.push('Unidades empacadas',...selected.packedLots);
+    if(selected?.tapeLot && reading)reading.lines.push('Lote de cinta · '+selected.tapeLot);
+    const supply=this.runtime?.packingChallenge?.supplyStatus?.();
+    if(supply)pages.push({name:'Compras de empaque',lines:supply.purchases?.length?[...supply.purchases].reverse().map(o=>o.id+' · '+o.lot+' · '+o.quantity+' × '+o.name+' · '+o.supplier+' · '+supplies.money(o.totalCents)):['Las compras se registran al recibir material en la mesa.']});
     if(this.missionTablet)pages.splice(1,0,...this.missionTablet.pages());
     // Queued units can have no mesh yet. Include their native quantity exactly once.
     const seen=new Set(rows.map(row=>row.objectId));
@@ -92,7 +128,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
       {name:'Inspecciones',lines:[...op.inspections].reverse().map(([id,i])=>unit(id)+' · '+(i.quality==='good'?'Conforme':i.quality)+' · '+i.defect+' · '+stamp(i.time))},
       {name:'Expediciones',lines:op.shipments.slice().reverse().map(s=>unit(s.id)+' · '+s.sku+' · '+s.units+' ud · '+stamp(s.time))},
       {name:'Movimientos',lines:op.movements.slice().reverse().map(o=>unit(o.id)+' · '+o.kind+' · '+o.place+' · '+stamp(o.time)+(o.orderId?' · '+o.orderId:''))},
-      {name:'Trazabilidad',lines:this.logs.slice().reverse().map(o=>o.code+' · '+o.place+' · '+stamp(o.time)+' · '+(o.savedAt?new Date(o.savedAt).toLocaleString('es')+' · '+o.actor:'Pendiente de guardar'))});
+      {name:'Trazabilidad',lines:this.logs.slice().reverse().map(o=>o.code+' · '+o.place+' · '+(o.lot?o.lot+' · ':'')+stamp(o.time)+' · '+(o.savedAt?new Date(o.savedAt).toLocaleString('es')+' · '+o.actor:'Pendiente de guardar'))});
     return pages;
   }
   toggle(followNearby=true){this.loaded=false;this.nextRead=Date.now()+5000;return super.toggle(followNearby);}

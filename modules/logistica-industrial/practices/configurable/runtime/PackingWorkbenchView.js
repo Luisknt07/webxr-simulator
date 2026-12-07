@@ -16,9 +16,9 @@ function makeDispenser() {
     const section = [[inner,-width/2],[outer,-width/2],[outer,width/2],[inner,width/2],[inner,-width/2]];
     const mesh = new THREE.Mesh(new THREE.LatheBufferGeometry(section.map(([r,y]) => new THREE.Vector2(r,y)),32),material);
     mesh.rotation.z = -Math.PI/2;
-    mesh.position.set(0,.058,.018); group.add(mesh);
+    mesh.position.set(0,.058,.018); group.add(mesh); return mesh;
   };
-  roll(.017,.022,.053,core); roll(.022,.050,.051,amber);
+  roll(.017,.022,.053,core); roll(.022,.050,.051,amber).name='Rollo de cinta';
   const handle = new THREE.Mesh(new THREE.CylinderBufferGeometry(.016,.019,.105,12),grip);
   handle.rotation.x = -.24; group.add(handle);
   const side = new THREE.BoxBufferGeometry(.005,.024,.094);
@@ -50,6 +50,7 @@ export default class PackingWorkbenchView {
     this.board.name = 'Cronómetro del reto de empaque'; this.group.add(this.board);
     this.board.position.set(-.09,.54,-.94);
     this.tool = makeDispenser(); this.group.add(this.tool);
+    this.tapeRoll = this.tool.getObjectByName('Rollo de cinta');
     this.dock = new THREE.Object3D(); this.group.add(this.dock);
     this.dock.position.set(-1.04,.048,.03); this.dock.rotation.y = -.62;
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({map:this.tagSurface?.texture,transparent:true,depthWrite:false,toneMapped:false}));
@@ -95,6 +96,7 @@ export default class PackingWorkbenchView {
     mesh.updateWorldMatrix(false,false);
   }
   guide(state,toolHeld,near,feedback) {
+    this.tapeRoll.visible = state.tapeRemaining !== 0;
     const t = this.terminal, cam = t.ctx.vrMode && t.ctx.renderer.xr?.getCamera?.(t.ctx.camera) || t.ctx.camera;
     cam.getWorldPosition(this.eye);
     const eyeLocal = this.group.worldToLocal(this.vec.copy(this.eye));

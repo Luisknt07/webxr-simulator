@@ -203,6 +203,8 @@ const definitions = [
     text('packingBoxPrefix','Reto de empaque · prefijo SKU de cajas','',80),
     text('packingUnitPrefix','Reto de empaque · prefijo SKU de productos','',80),
     text('packingRackId','Reto de empaque · estantería de entrega','',400,'object'),
+    text('packingSupplySourceId','Mesa de empaque · fuente de reposición','',400,'object'),
+    number('packingTapePerRoll','Mesa de empaque · precintos por rollo',6,1,100,1),
     number('packingUnitsPerBox','Reto de empaque · unidades por caja',3,1,32,1),
     number('packingTargetSeconds','Reto de empaque · tiempo objetivo (s)',300,10,7200,1),
     {key: 'palletType', label: 'Formato de pallet', input: 'select', default: 'custom', options: productSources.pallets.types.map(value => ({value: value.id, label: value.label}))},
@@ -241,6 +243,10 @@ const definitions = [
   {type: 'analytics', label: 'Registro de variables', fields: [number('interval', 'Muestrear cada (s)', 1, 0.1, 60, 0.1)]},
   {type: 'lineMonitor', label: 'Monitor interactivo de línea (ratón / VR)', fields: [
     text('targetId', 'Equipo principal de la línea', '', 400, 'object'),
+    {key:'stationView',label:'Puesto del monitor',input:'select',default:'general',options:[
+      {value:'general',label:'Supervisión general'},{value:'receiving',label:'Recepción'},
+      {value:'packing',label:'Abastecimiento de empaque'},{value:'station',label:'Equipo de la estación'}
+    ]},
     {key: 'scope', label: 'Alcance', input: 'select', default: 'line', options: [{value: 'line', label: 'Toda la línea conectada'}, {value: 'segment', label: 'Tramo de transportadores'}, {value: 'module', label: 'Solo este equipo'}]},
     text('title', 'Título del monitor', 'Monitor de producción', 120),
     number('refreshHz', 'Actualizaciones por segundo', 4, 1, 10, 1)
@@ -304,8 +310,9 @@ function defaultBehavior(type) {
   if (type === 'machineAudio' || type === 'audioZone') return machineAudio.normalize(type, {type});
   const result = {type, enabled: true};
   definition.fields.forEach(field => { result[field.key] = field.default; });
+  if (type === 'lineMonitor') delete result.stationView;
   if (type === 'palletQueue') warehouseRacks.FIELDS.forEach(field => delete result[field.key]);
-  if (type === 'palletQueue') ['packingBoxPrefix','packingUnitPrefix','packingRackId','packingUnitsPerBox','packingTargetSeconds'].forEach(key=>delete result[key]);
+  if (type === 'palletQueue') ['packingBoxPrefix','packingUnitPrefix','packingRackId','packingSupplySourceId','packingTapePerRoll','packingUnitsPerBox','packingTargetSeconds'].forEach(key=>delete result[key]);
   if (type === 'product') productOptionalFields.forEach(field => delete result[field.key]);
   return result;
 }
@@ -416,6 +423,7 @@ function normalizeBehaviors(list) {
     if (value.type === 'palletQueue') {
       objectReference(result.outputId, true);
       if (result.packingRackId) objectReference(result.packingRackId, true);
+      if (result.packingSupplySourceId) objectReference(result.packingSupplySourceId, true);
       if (result.packingUnitsPerBox !== undefined && !Number.isInteger(result.packingUnitsPerBox)) throw new Error('La cantidad de productos por caja debe ser entera.');
       if (warehouseRacks.isRack(result)) {
         if(result.palletize)throw new Error('El paletizado físico utiliza una estación de construcción, no una estantería.');

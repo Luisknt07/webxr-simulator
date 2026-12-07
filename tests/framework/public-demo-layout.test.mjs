@@ -21,7 +21,7 @@ test('public recipe keeps the robot flow, reachable stock, two truck docks and a
   const saved=await f.document.serialize(),rows=saved.rooms.hall.additions;
   const count=type=>rows.filter(row=>row.behaviors.some(b=>b.type===type)).length;
   assert(!rows.some(row=>/tirante de techo del monitor|anclaje superior del monitor/.test(row.name)));
-  assert.equal(count('robot'),1);assert.equal(count('conveyor'),6);assert.equal(count('lineMonitor'),1);assert.equal(count('hingeDoor'),1);assert.equal(count('info'),7);assert.equal(count('control'),0);
+  assert.equal(count('robot'),1);assert.equal(count('conveyor'),6);assert.equal(count('lineMonitor'),9);assert.equal(count('hingeDoor'),1);assert.equal(count('info'),7);assert.equal(count('control'),0);
   assert(!rows.some(row=>row.name==='CEDI · RV pared frontal'||/guía de la práctica/.test(row.name)));
   validateDocument(saved,()=>{throw Error('No external imports');});
   assert.equal(f.built.rackLayout.cells.length,12);assert.equal(f.built.rackStock.length,4);
@@ -34,6 +34,11 @@ test('public recipe keeps the robot flow, reachable stock, two truck docks and a
   const monitor=f.document.getBehaviors(dashboard).find(row=>row.type==='lineMonitor');
   assert.equal(monitor.targetId,transfer.source.userData.editorId);
   assert.equal(monitor.scope,'line');
+  const stations=rows.flatMap(row=>row.behaviors.filter(b=>b.type==='lineMonitor'));
+  assert.equal(new Set(stations.map(b=>b.targetId)).size,9);
+  assert.equal(monitor.stationView,'receiving');
+  assert.equal(stations.filter(b=>b.stationView==='packing').length,1);
+  assert.ok(stations.filter(b=>b!==monitor && b.stationView!=='receiving').every(b=>b.scope==='module'));
   assert(dashboard.position.distanceTo(transfer.source.position)<2,'The complete line controls belong beside the intake.');
   const station=f.document.getObjects('hall').filter(object=>object.name.startsWith('Puesto de operación · '));
   assert.equal(station.length,2);

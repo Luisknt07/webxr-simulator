@@ -306,9 +306,9 @@ async function photographDispatchDoor(b, profile) {
   return filename;
 }
 
-async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01'}={}) {
+async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01',eyeAbove=0}={}) {
   await equipScanner(b);
-  const scan=await b.call(async (carton,beamScreenshot,code) => {
+  const scan=await b.call(async (carton,beamScreenshot,code,eyeAbove) => {
     const ctx=window.smartTwinViewer?.context || window.context;
     const terminal=ctx.editor?.demoWarehouse || ctx.demo.warehouse, camera=ctx.camera;
     const [product,label]=[...terminal.labels].find(([,label])=>label.code===code) || [];
@@ -323,6 +323,7 @@ async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01
       mesh.localToWorld(point);direction=camera.position.clone().set(0,1,0);
     }
     const origin=point.clone().addScaledVector(direction,.65), previous=camera.position.clone(), rotation=camera.quaternion.clone();
+    origin.y+=eyeAbove;
     if(camera.parent)camera.parent.worldToLocal(origin);
     const expected=carton?mesh.userData.warehouseBoxes[0].boxId:label.code;
     let image;
@@ -332,7 +333,10 @@ async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01
         camera.position.copy(origin);camera.lookAt(point);camera.updateWorldMatrix(true,false);
         terminal.update();
         if(terminal.gun.visible&&terminal.laser.visible&&terminal.laser.material.color.getHex()===0xffbe43)break;
-        if(performance.now()>deadline)throw Error('El láser no señaló la etiqueta visible '+expected);
+        if(performance.now()>deadline){
+          const names=[];for(let node=terminal.aimResult?.hit?.object;node;node=node.parent)if(node.name)names.push(node.name);
+          throw Error('El láser no señaló '+expected+' · contacto: '+(names.slice(0,4).join(' / ')||'sin contacto'));
+        }
         await new Promise(requestAnimationFrame);
       }
       terminal.panel.querySelector('[data-wms-scan]').click();
@@ -347,7 +351,7 @@ async function scanProduct(b,{carton=false,beamScreenshot=false,code='REC-01-P01
     }
     return {expected,selected:terminal.selected?.code,sku:terminal.selected?.sku,units:terminal.selected?.units,
       labels:terminal.labels.size,logs:terminal.logs.length,image};
-  },carton,beamScreenshot,code);
+  },carton,beamScreenshot,code,eyeAbove);
   if(scan.image){
     scan.screenshot=path.join(output,'dispatch-scanner-hit.png');
     fs.writeFileSync(scan.screenshot,Buffer.from(scan.image.split(',')[1],'base64'));delete scan.image;
@@ -397,6 +401,99 @@ async function inspectCatalogReceipt(b,report){
   assert.match(await b.evaluate('document.querySelector(".st-wms-product-card canvas").getAttribute("aria-label")'),/cartón kraft/i);
   await b.screenshot('dispatch-catalog-product');
   return {lot,card,asset};
+}
+
+async function inspectStationPanels(b) {
+  return b.call(async () => {
+    const ctx=smartTwinViewer.context, {monitors,operations,warehouse}=ctx.demo;
+    const entries=[...monitors.entries.values()];
+    const packing=entries.find(entry=>entry.config.stationView==='packing');
+    const receiving=entries.find(entry=>entry.config.stationView==='receiving');
+    if(!packing||!receiving)throw Error('Faltan los monitores de recepción y empaque.');
+    const camera=ctx.camera, face=packing.plane, originalPosition=camera.position.clone(), originalRotation=camera.quaternion.clone();
+    const otherPosition=receiving.frame.position.clone(), otherScale=receiving.frame.scale.clone();
+    face.updateWorldMatrix(true,false);
+    const vector=(x,y,z)=>camera.position.clone().set(x,y,z);
+    const normal=vector(0,0,1).transformDirection(face.matrixWorld);
+    const facePoint=(u,v)=>{face.updateWorldMatrix(true,false);return face.localToWorld(vector((u-.5)*.98,(v-.5)*.98,0));};
+    const center=facePoint(.5,.5), eye=center.clone().addScaledVector(normal,1.5);
+    const pointer=new camera.constructor(),ray=new warehouse.ray.constructor();
+    pointer.userData={isDesktop:true};
+    function pointAt(world){
+      pointer.position.copy(world).addScaledVector(normal,.35);pointer.lookAt(world);pointer.updateWorldMatrix(true,false);
+      ray.set(pointer.position,normal.clone().negate());
+      const hit=ray.intersectObject(face,false)[0];
+      if(!hit||!packing.state.isSelectable(hit,pointer)){
+        const runtime=monitors.simulation,origin=runtime.interactionOrigin(pointer);
+        throw Error('El monitor de empaque no acepta el puntero '+JSON.stringify({distance:hit?.distance,uv:hit?.uv,front:face.worldToLocal(origin.clone()).z,running:runtime.running,owner:packing.owner.visible,visible:face.visible,active:packing.active,editing:packing.editing,input:ctx.raycontrol.enabled,valid:hit&&runtime.validInteraction(packing.owner,hit,pointer,true)}));
+      }
+      return hit;
+    }
+    function button(operation){
+      const region=packing.regions.find(item=>item.operation===operation&&!item.disabled);
+      if(!region)throw Error('Falta el control de empaque '+operation);
+      const hit=pointAt(facePoint((region.x+region.width/2)/1024,1-(region.y+region.height/2)/576));
+      packing.state.onSelectStart(hit,pointer);packing.state.onSelectEnd(hit,pointer);
+    }
+    try{
+      camera.position.copy(camera.parent?camera.parent.worldToLocal(eye):eye);camera.lookAt(center);camera.updateWorldMatrix(true,false);
+      for(let i=0;i<24;i++){await new Promise(requestAnimationFrame);if(packing.active&&packing.regions.some(r=>r.operation==='prepare'))break;}
+      const anchor=facePoint(0,0),corner=facePoint(1,1),hit=pointAt(facePoint(.983,.971));
+      packing.state.onSelectStart(hit,pointer);
+      if(packing.grip.gesture?.grip.kind!=='resize')throw Error('La esquina no inició el escalado.');
+      pointer.position.add(corner.clone().sub(anchor).multiplyScalar(.2));
+      packing.state.onSelectEnd(hit,pointer);
+      const scale=packing.frame.scale.x;
+      if(Math.abs(scale-1.2)>.015||facePoint(0,0).distanceTo(anchor)>.004)throw Error('El escalado desplazó la esquina opuesta.');
+      const start=facePoint(.5,.95),barHit=pointAt(start);
+      packing.state.onSelectStart(barHit,pointer);pointer.position.y+=.12;packing.state.onSelectEnd(barHit,pointer);
+      if(Math.abs(facePoint(.5,.95).y-start.y-.12)>.004)throw Error('La barra no arrastró el panel.');
+      button('provider:PR-02');button('prepare');
+      const orders=operations.packingChallenge.supplyStatus().purchases;
+      const last=orders[orders.length-1];
+      if(last?.supplierId!=='PR-02'||!receiving.frame.position.equals(otherPosition)||!receiving.frame.scale.equals(otherScale))
+        throw Error('Falló la compra en el panel trasladado o se movió la recepción.');
+      return {count:entries.length,scale,order:last.id,supplier:last.supplier};
+    }finally{
+      camera.position.copy(originalPosition);camera.quaternion.copy(originalRotation);camera.updateWorldMatrix(true,false);
+    }
+  });
+}
+
+async function inspectPackingSupply(b) {
+  const section='.demo-operations[open] [data-section="packing-supply"]',sku='QA-REPUESTO';
+  await click(b,'#viewer-menu-toggle');
+  await click(b,'#operations');
+  await click(b,section+' summary');
+  await b.call((section,sku)=>{
+    const fields=document.querySelector(section+' details form').elements;
+    fields.model.value='PACK-SENSOR';fields.model.dispatchEvent(new Event('change'));
+    fields.sku.value=sku;fields.productName.value='Repuesto rectangular';
+  },section,sku);
+  await click(b,section+' details button[type="submit"]');
+  assert.equal(await b.call(s=>document.querySelector(s+' [name="sku"]').value,section),sku);
+  await click(b,section+' > form button[type="submit"]');
+  assert.match(await b.call(s=>document.querySelector(s+' .demo-load-info').textContent,section),/1 \/ 24/);
+  await click(b,'.demo-operations[open] header button');
+  await openTablet(b);
+  const code=await b.until(()=>b.call(sku=>{
+    const terminal=smartTwinViewer.context.demo.warehouse;
+    terminal.reconcile();
+    return [...terminal.labels].find(([p])=>p.sourceEntry?.spec.id===sku)?.[1].code;
+  },sku),'El repuesto de la bandeja no tiene etiqueta física.',15000);
+  const reading=await scanProduct(b,{code,eyeAbove:.45});
+  assert.equal(reading.selected,code);assert.equal(reading.sku,sku);assert.equal(reading.units,1);
+  const card=await inspectProductCard(b,reading);
+  const purchase=await b.call(code=>{
+    const term=smartTwinViewer.context.demo.warehouse;
+    const product=[...term.labels].find(([,label])=>label.code===code)?.[0];
+    const row=term.describe(product);
+    return {order:row.orders,lot:row.lot,brand:row.purchase?.brand,supplier:row.purchase?.supplier};
+  },code);
+  assert.match(purchase.order,/^OC-/);assert.match(purchase.lot,/^LT-/);
+  assert.ok(purchase.brand && purchase.supplier);
+  await click(b,tablet+' [data-wms-close]');
+  return {code,sku,card,purchase,panels:await inspectStationPanels(b)};
 }
 
 // Look through a clear bay between two mullions. A glass mesh placed in
@@ -844,6 +941,10 @@ async function run() {
           await b.call(pwd=>{const form=document.querySelector('#login');form.elements.username.value='qa_production_owner';form.elements.password.value=pwd;form.requestSubmit();},password);
         }
         await waitForScene(b,profile);
+        if(process.argv.includes('--supplies-only')&&profile==='public'){
+          const result=await inspectPackingSupply(b);
+          report.profiles[profile]=result;console.log(JSON.stringify({profile,...result}));return;
+        }
         if(process.argv.includes('--equipment-only')){
           await openTablet(b);
           const result=profile==='public'?await applyEquipmentDesign(b,profile):await sharedScope(b,fixture,password,report,false,true);

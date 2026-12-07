@@ -183,29 +183,31 @@ export default class LineMonitorSystem {
     texture.anisotropy = Math.min(4, capabilities && capabilities.getMaxAnisotropy ? capabilities.getMaxAnisotropy() : 1);
     const material = spatialPanel.material(texture,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     const geometry = spatialPanel.geometry(.98,.98,.028);
+    const frame = helper(new THREE.Group());
+    owner.add(frame);
     const plane = helper(new THREE.Mesh(geometry, material));
-    plane.name = 'Monitor de línea · pantalla privada'; plane.position.z = .516; owner.add(plane);
+    plane.name = 'Monitor de línea · pantalla privada'; plane.position.z = .516; frame.add(plane);
     const backPlane = helper(new THREE.Mesh(geometry, material));
-    backPlane.name = 'Monitor de línea · pantalla posterior'; backPlane.position.z = -.516; backPlane.rotation.y = Math.PI; owner.add(backPlane);
+    backPlane.name = 'Monitor de línea · pantalla posterior'; backPlane.position.z = -.516; backPlane.rotation.y = Math.PI; frame.add(backPlane);
     // Each outward-facing plane uses the same unmodified UVs. Rotating the rear
     // geometry preserves readable text and identical button coordinates there.
     const shell=owner.isMesh&&owner.geometry&&/^Box/.test(owner.geometry.type)?owner:owner.userData.editorDescriptor&&owner.userData.editorDescriptor.type==='box'?owner.children.find(o=>o.isMesh&&o.geometry&&/^Box/.test(o.geometry.type)&&!o.userData.editorRuntimeHelper):null,originalMaterial=shell&&shell.material,hiddenMaterial=originalMaterial&&[].concat(originalMaterial).map(m=>{const clone=m.clone();clone.visible=false;return clone;});if(hiddenMaterial)shell.material=Array.isArray(originalMaterial)?hiddenMaterial:hiddenMaterial[0];
     const extension = this.extension?.matches?.(config) !== false ? this.extension : null;
-    const entry = {owner, config, canvas, drawing, texture, plane, backPlane, planes: [plane, backPlane], selectedId: config.targetId, extension, page: extension?extension.pageId:'diagram', detailPage: 0, eventPage: 0, analysisPage: 0, equipmentPage: 0, equipmentOffset: 0,
-      moduleOnly: false, focused: false, selectedProductId: null, previewPart: '', preview: null, regions: [], presses: new Map(), dirty: true, elapsed: 0, editing: true, active: false, notice: '', signature: '', model: null};
+    const entry = {owner, config, canvas, drawing, texture, frame, grip:new spatialPanel.SpatialPanelGrip(frame), plane, backPlane, planes: [plane, backPlane], selectedId: config.targetId, extension, page: extension?extension.pageId:config.stationView==='station'?'control':'diagram', detailPage: 0, eventPage: 0, analysisPage: 0, equipmentPage: 0, equipmentOffset: 0,
+      moduleOnly: config.stationView==='station'||config.stationView==='packing', focused: false, selectedProductId: null, previewPart: '', preview: null, regions: [], presses: new Map(), dirty: true, elapsed: 0, editing: true, active: false, notice: '', signature: '', model: null};
     const state = {colliderMesh: entry.planes, handTouchable: true, controller: 'both', raycaster: true, consumeSelect: true, mergeSelection: true, captureSelect: true,
       isSelectable: (hit, controller) => this.valid(entry, hit, controller),
       onHover:(hit,pressed,controller)=>this.hover(entry,hit,controller),onHoverLeave:(hit,pressed,controller)=>this.hover(entry,null,controller),
       onSelectStart: (hit, controller) => this.press(entry, hit, controller),
       onSelectEnd: (hit, controller) => this.release(entry, controller),
-      onSelectCancel: (hit, controller) => this.release(entry, controller)};
+      onSelectCancel: (hit, controller) => this.release(entry, controller, true)};
     entry.shell=shell;entry.originalMaterial=originalMaterial;entry.hiddenMaterial=hiddenMaterial;entry.retiredSupports=[];
     // Older snapshots may still carry generated hardware for this monitor.
     // Keep the current display attached without changing the saved room.
     if(/^Supervisión · dashboard/.test(owner.name)&&this.document.getObjects){
       for(const object of this.document.getObjects(owner.userData.editorRoom||this.roomId)){
         const oldCabinet=extension&&object.name==='Puesto de operación · carcasa del monitor';
-        const ceilingHardware=/^Supervisión · (tirante de techo|anclaje superior) del monitor$/.test(object.name);
+        const ceilingHardware=/^Supervisión · (tirante de techo|anclaje superior) del monitor$|^Puesto de operación · brazo lateral [12]$/.test(object.name);
         if((!oldCabinet&&!ceilingHardware)||object.userData.editorDescriptor?.type!=='box')continue;
         const record={object,nonCollidable:object.userData.editorNonCollidable,materials:new Map()};object.userData.editorNonCollidable=true;
         object.traverse(mesh=>[].concat(mesh.material||[]).forEach(material=>{if(!record.materials.has(material))record.materials.set(material,material.visible);material.visible=false;}));entry.retiredSupports.push(record);
@@ -224,13 +226,13 @@ export default class LineMonitorSystem {
     if (!this.simulation.running || entry.editing || !visible(entry.owner) || !hit || !hit.uv || hit.distance > 6 || !entry.planes.includes(face) || !face.visible) return false;
     const input = this.ctx.raycontrol;
     if (input && input.enabled === false) return false;
-    const origin = this.simulation.interactionOrigin ? this.simulation.interactionOrigin(controller) : controller && controller.getWorldPosition(new THREE.Vector3());
+    const origin = hit.direct && hit.origin || (this.simulation.interactionOrigin ? this.simulation.interactionOrigin(controller) : controller && controller.getWorldPosition(new THREE.Vector3()));
     face.updateWorldMatrix(true, false);
     if (origin && face.worldToLocal(origin.clone()).z <= 0) return false;
     return !this.simulation.validInteraction || this.simulation.validInteraction(entry.owner, hit, controller, true);
   }
 
-  release(entry, controller) { if (entry.presses.delete(controller)) entry.dirty = true; }
+  release(entry, controller, cancelled = false) { entry.grip?.end(controller,cancelled); if (entry.presses.delete(controller)) entry.dirty = true; }
   confirmButton(entry, key) { entry.pressFeedback = {key, until: this.previewClock + .42}; }
   buttonConfirmed(entry, key) {
     return entry.pressFeedback?.key === key && entry.pressFeedback.until > this.previewClock || Array.from(entry.presses.values()).includes(key);
@@ -238,7 +240,11 @@ export default class LineMonitorSystem {
   hover(entry,hit,controller){if(!entry.hovers)entry.hovers=new Map();const x=hit&&hit.uv&&hit.uv.x*WIDTH,y=hit&&hit.uv&&(1-hit.uv.y)*HEIGHT,region=hit&&hit.uv&&entry.regions.slice().reverse().find(r=>!r.disabled&&x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height&&(!r.polygon||inside({x,z:y},r.polygon))),key=region?region.key:null;if((entry.hovers.get(controller)||null)===key)return;if(key)entry.hovers.set(controller,key);else entry.hovers.delete(controller);entry.hoverDirty=true;}
 
   press(entry, hit, controller) {
-    if (!this.valid(entry, hit, controller) || entry.presses.has(controller)) return;
+    if (!this.valid(entry, hit, controller) || entry.presses.has(controller) || entry.grip?.gesture) return;
+    if (entry.grip && spatialPanel.gripHandle(hit.uv)) {
+      if (entry.grip.begin(hit,controller,entry.backPlane)) this.simulation.pulse?.(controller,.13,18);
+      return;
+    }
     const x = hit.uv.x * WIDTH, y = (1 - hit.uv.y) * HEIGHT;
     const region = entry.regions.slice().reverse().find(item => x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height &&
       (!item.polygon || inside({x, z: y}, item.polygon)));
@@ -850,7 +856,7 @@ export default class LineMonitorSystem {
     const context = entry.drawing; entry.regions = [];
     if (context.setTransform) context.setTransform(entry.canvas.width / WIDTH, 0, 0, entry.canvas.height / HEIGHT, 0, 0);
     spatialPanel.paint(context,WIDTH,HEIGHT,{radius:30});
-    this.text(entry, short(entry.config.title || 'SUPERVISIÓN DE LÍNEA', 36), 20, 30, 23, COLORS.text, 500);
+    this.text(entry, short(entry.config.title || 'SUPERVISIÓN DE LÍNEA', 36), 28, 30, 22, COLORS.text, 435);
     this.text(entry, model.live ? 'EN VIVO · ' + model.records.length + ' equipos' : 'EDITAR · Pulsa Probar para operar', 20, 55, 15, model.live ? COLORS.green : COLORS.cyan);
     const selected = model.records.find(record => record.id === entry.selectedId), aggregate = entry.moduleOnly && selected ? selected.variables : model.snapshot && model.snapshot.variables || {};
     const measured = model.analytics && model.analytics.summary || {};
@@ -863,10 +869,11 @@ export default class LineMonitorSystem {
     this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 540, 55, 15,
       aggregate.emergency ? COLORS.red : aggregate.palletFull || aggregate.transferBlocked ? COLORS.amber : COLORS.dim);
     const extension = entry.extension;
-    const pages=[['diagram','RESUMEN'],['analytics','ANALÍTICA'],['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];if(extension)pages.unshift([extension.pageId,extension.label]);
+    const pages=[['diagram','RESUMEN'],['analytics','ANALÍTICA'],['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];if(extension)pages.unshift([extension.pageId,extension.labelFor?.(entry.config)||extension.label]);
     pages.forEach(([page,label],index)=>this.button(entry,page,label,20+index*(extension?100:116),70,extension?94:108,36,{page,active:entry.page===page,fontSize:extension?12:14}));
+    this.text(entry,'⠿ Mover',466,30,14,COLORS.dim,66);
     const scopeLabel = {line: 'LÍNEA', segment: 'TRAMO', module: 'MÓDULO'}[entry.config.scope || 'line'];
-    this.button(entry, 'scope', entry.moduleOnly ? 'ALCANCE: MÓDULO' : 'ALCANCE: ' + scopeLabel, 724, 70, 280, 36);
+    this.button(entry, 'scope', entry.moduleOnly ? 'ALCANCE: MÓDULO' : 'ALCANCE: ' + scopeLabel, 724, 70, 280, 36,{disabled:entry.config.stationView==='station'||entry.config.stationView==='packing'});
     if(extension&&entry.page===extension.pageId){extension.draw(this,entry);
     } else if (entry.page === 'diagram') {
       this.drawDiagram(entry, model, selected);
@@ -897,6 +904,11 @@ export default class LineMonitorSystem {
       this.button(entry, 'next', 'SIGUIENTE ▶', 824, 520, 180, 38);
     }
     if (entry.notice) this.text(entry, entry.notice, 20, 572, 13, COLORS.red);
+    context.fillStyle=COLORS.cyan;
+    for(const x of [9,WIDTH-9])for(const y of [9,HEIGHT-9]) {
+      context.fillRect(x===9?x:x-16,y,16,2);
+      context.fillRect(x,y===9?y:y-13,2,13);
+    }
     entry.texture.needsUpdate = true; entry.dirty = false; this.stats.draws++;
   }
 
@@ -906,6 +918,7 @@ export default class LineMonitorSystem {
     if (input && input.states && input.states[entry.name] === entry.state) {
       input.deactivateState(entry.name); delete input.states[entry.name];
     }
+    entry.grip.gesture = null; entry.frame.parent?.remove(entry.frame);
     entry.presses.clear(); entry.preview = null; entry.previewLabels = []; entry.planes.forEach(plane => { if (plane.parent) plane.parent.remove(plane); });
     if(entry.hiddenMaterial){if([].concat(entry.shell.material||[]).every(m=>entry.hiddenMaterial.includes(m)))entry.shell.material=entry.originalMaterial;entry.hiddenMaterial.forEach(m=>m.dispose());}
     for(const record of entry.retiredSupports||[]){record.materials.forEach((value,material)=>material.visible=value);if(record.nonCollidable===undefined)delete record.object.userData.editorNonCollidable;else record.object.userData.editorNonCollidable=record.nonCollidable;}
@@ -925,11 +938,15 @@ export default class LineMonitorSystem {
       if (JSON.stringify(entry.config) !== JSON.stringify(config) || entry.editing !== editing) { entry.dirty = true; entry.signature = ''; }
       entry.config = config; entry.editing = editing;
       const performance = this.ctx.performanceVisibility;
-      const shown = visible(owner) && (!performance || !performance.isVisible || performance.isVisible(owner)); entry.planes.forEach(plane => { plane.visible = shown; });
+      if(entry.active) entry.grip.update();
+      const inView = entry.grip.gesture || (entry.grip.moved && performance?.isGeometryInView
+        ? performance.isGeometryInView(entry.plane) : !performance?.isVisible || performance.isVisible(owner));
+      const shown = visible(owner) && Boolean(inView);
+      entry.planes.forEach(plane => { plane.visible = shown; });
       this.displayResolution.update(entry, delta, editing, shown);
       const active = shown && !editing && this.simulation.running, input = this.ctx.raycontrol;
       if (entry.active !== active && input) {
-        if (active) input.activateState(entry.name); else { input.deactivateState(entry.name); entry.presses.clear(); entry.pressFeedback = null; }
+        if (active) input.activateState(entry.name); else { input.deactivateState(entry.name); entry.grip.gesture=null; entry.presses.clear(); entry.pressFeedback = null; }
         entry.active = active; entry.dirty = true;
       }
       entry.elapsed += Math.max(0, Math.min(1, number(delta)));

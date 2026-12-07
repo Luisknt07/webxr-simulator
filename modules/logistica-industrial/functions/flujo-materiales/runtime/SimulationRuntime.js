@@ -801,7 +801,7 @@ export default class SimulationRuntime {
 
   command(id, action, value, scope = 'module') {
     const record = this.records.get(id), belt = record && record.components.conveyor;
-    if (id === this.packingChallenge.stationId && ['startPackingChallenge','registerPackingScan','tapePackingBox'].includes(action)) return this.packingChallenge.perform(action,value);
+    if (id === this.packingChallenge.stationId && (this.packingChallenge.isBoxAction(action) || ['startPackingChallenge','registerPackingScan'].includes(action))) return this.packingChallenge.perform(action,value);
     if (this.packingChallenge.isBoxAction(action)) return this.packingChallenge.applyBox(this.products.get(record?.object),action);
     const line = scope === 'line' && this.lineLookup && this.lineLookup.get(id);
     if (line) return this.commandProductionLine(id, line, action, value);

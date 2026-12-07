@@ -14,6 +14,11 @@ test('the demo tablet follows the original truck cartons and restores the actual
     Object.assign(terminal,{operations:op,runtime:f.runtime,loadIndex:new Map(op.loads().map(row=>[row.id,row])),codes:new Map(),logs:[]});
     const pallet=[...f.runtime.products.values()].find(p=>p.record?.components.product?.config.sku==='REC-01-P01');
     const native=terminal.identity(pallet),carton=native.boxes[0];
+    terminal.nativeLoads=op.loads();
+    const stock=terminal.describe(f.runtime.products.get(f.built.packingUnits[0]));
+    const stockLines=terminal.sections([stock],stock).find(page=>page.name==='Lectura').lines;
+    assert.ok(stockLines.includes('Existencia inicial · INI-PACK-BOTTLE'));
+    for(const offer of stock.article.offers)assert.ok(stockLines.some(line=>line.startsWith('Reposición · '+offer.supplier+' · USD ')));
     assert.equal(native.code,'REC-01-P01');assert.deepEqual(native.boxes.map(b=>b.boxId),[1,2,3,4].map(i=>'REC-01-P01-C'+i));
     assert.equal(terminal.describe(pallet,carton).massKg,2);
     assert.equal(terminal.catalogPhoto(terminal.describe(pallet)),null);

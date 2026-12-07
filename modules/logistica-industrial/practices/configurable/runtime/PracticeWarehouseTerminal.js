@@ -709,7 +709,7 @@ export default class PracticeWarehouseTerminal {
         const id=task.product.sourceEntry?.id;
         const live=this.runtime.products.get(task.product.object)||
           id&&[...this.runtime.products.values()].find(p=>p.sourceEntry?.id===id);
-        task.cartonId=live?.packedInto?.record?.id;
+        task.cartonId=this.runtime.packingChallenge?.idOf(live?.packedInto);
         task.stage='done';task.hint=live?.packedInto?'Producto colocado en la caja.':live?'Producto soltado.':'Consulta la ubicación actual en la tableta.';
         this.handNotice=task.hint;this.runtime.notify?.(task.hint);
       }
@@ -882,7 +882,7 @@ export default class PracticeWarehouseTerminal {
     const attempt=this.runtime?.packingChallenge?.attempt;
     const selected=this.selection?.product;
     if(attempt?.phase!=='running'||!selected||selected.packedInto||this.selection.box||
-        !attempt.scanned.includes(selected.record?.id))return false;
+        !attempt.scanned.includes(this.runtime.packingChallenge.idOf(selected)))return false;
     if(result?.product)return result.product===selected&&!result.box&&this.takeSelection(true);
     // After a successful read, the whole bottle is a handle. Keep the same
     // reach and line-of-sight checks used by the ordinary desktop grip.

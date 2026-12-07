@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {designSession} from '../functions/equipamiento/runtime/EquipmentDesignSession.js';
-import {createProductVisual, createSourceProductVisual} from '../functions/presentacion/runtime/IndustrialPrefabs.js';
+import {createProductVisual} from '../functions/presentacion/runtime/IndustrialPrefabs.js';
 
 const FORMAT = 'hello-studio-execution';
 const VERSION = 1;
@@ -269,7 +269,7 @@ export function restoreSimulation(runtime, saved, options = {}) {
       const prior = retained.get(descriptor.identity);
       let originalCargo=null;
       if(descriptor.nativeCargo&&!prior){const cargo=descriptor.nativeCargo,owner=runtime.records.get(cargo.actorId);if(record||!owner||!owner.components.product||!Array.isArray(cargo.path)||!cargo.path.length||cargo.path.length>32||cargo.path.some(index=>!Number.isSafeInteger(index)||index<0))error('la referencia de la caja original no es válida.');originalCargo=owner.object;for(const index of cargo.path)originalCargo=originalCargo&&originalCargo.children[index];if(!originalCargo||!originalCargo.userData.industrialPalletCargo)error('falta la caja original de este pallet.');runtime.manualProducts.origins.set(originalCargo,{parent:originalCargo.parent,index:cargo.path[cargo.path.length-1],matrix:originalCargo.matrix.clone(),auto:originalCargo.matrixAutoUpdate});}
-      const object = prior ? prior.object : originalCargo || (record ? record.object : visual.kind === 'source' ? createSourceProductVisual(visual.spec, visual.load) : createProductVisual());
+      const object = prior ? prior.object : originalCargo || (record ? record.object : visual.kind === 'source' ? runtime.sourceRuntime.createVisual(visual.spec, visual.load) : createProductVisual());
       if (!record) {
         if(!descriptor.nativeCargo){object.userData.editorRuntimeHelper = true;object.userData.editorCollisionBody = true;}
         registry.add(descriptor.key, object);

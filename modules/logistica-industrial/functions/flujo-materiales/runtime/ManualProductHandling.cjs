@@ -38,13 +38,26 @@ function create(THREE,runtime){
   const seconds=Math.max(1/120,Math.min(.2,elapsed));p.directVelocity.lerp(translation.divideScalar(seconds).clampLength(0,6),.65);
   if(delta.w<0){delta.x*=-1;delta.y*=-1;delta.z*=-1;delta.w*=-1;}const angle=2*Math.acos(Math.min(1,delta.w)),axis=V().set(delta.x,delta.y,delta.z);if(axis.lengthSq()>1e-12)axis.normalize().multiplyScalar(Math.min(12,angle/seconds));p.directAngular.lerp(axis,.65);p.motionSample={matrix:current,time:runtime.time,wall:now};
  };
+ const packingInterior=bounds=>{
+  const inner=bounds.clone(),size=inner.getSize(V()),wall=Math.max(.006,Math.min(size.x,size.z)*.065);
+  inner.min.add(new THREE.Vector3(wall,size.y*.085,wall));inner.max.add(new THREE.Vector3(-wall,-.006,-wall));
+  return inner;
+ };
+ const packingLimit=32;
+ helper.enablePacking=p=>{
+  if(p.packing)return;
+  p.packing={inner:packingInterior(p.bounds),items:new Map(),limit:packingLimit};
+  const entry=helper.ensureEntry(p);
+  if(!Array.isArray(entry.members)){entry.members=[];entry.units=0;}
+  entry.load.containerTare??=p.classification.mass;
+ };
  helper.register=p=>{
   // Keep the authored basis, not the last pose left by a falling rigid body.
   // It is plain Matrix4 state and survives ordinary execution checkpoints.
   if(!p.restMatrix)p.restMatrix=world(p.object);
   if(p.record)helper.origins.set(p.object,{parent:p.object.parent,index:p.object.parent&&p.object.parent.children.indexOf(p.object),matrix:p.object.matrix.clone(),auto:p.object.matrixAutoUpdate});
   const c=p.record&&p.record.components.product&&p.record.components.product.config;
-  if(c&&c.packingEnabled){const b=p.bounds.clone(),s=b.getSize(V()),t=Math.max(.006,Math.min(s.x,s.z)*.065);b.min.add(new THREE.Vector3(t,s.y*.085,t));b.max.add(new THREE.Vector3(-t,-.006,-t));p.packing={inner:b,items:new Map(),limit:32};const entry=helper.ensureEntry(p);entry.members=[];entry.units=0;entry.load.containerTare=p.classification.mass;}
+  if(c&&c.packingEnabled)helper.enablePacking(p);
   const settings=helper.settings(p);if(settings.mode==='dynamic'&&settings.startAwake)helper.fall(p);
  };
  helper.policy=p=>{
@@ -405,7 +418,14 @@ function create(THREE,runtime){
   if(packingBox.isClosed(p.packedInto?.packing))return false;
   const parent=p.packedInto;if(!parent)return;const matrix=world(p.object),entry=p.sourceEntry,owner=parent.sourceEntry;parent.packing.items.delete(p);owner.members=owner.members.filter(e=>e!==entry);owner.units=owner.members.reduce((n,m)=>n+m.units,0);entry.ownerId='';runtime.sourceRuntime.entries.add(entry);p.packedInto=null;const root=runtime.document.getRoot(runtime.roomId);root.add(p.object);runtime.setProductMatrix(p,matrix);runtime.invalidateCollision(parent.object);
  };
- helper.capacity=(p,unit)=>{if(!p.packing)return 0;const a=p.packing.inner.getSize(V()).multiply(p.scale),b=unit.bounds.getSize(V()).multiply(unit.scale);return Math.min(p.packing.limit,Math.floor((a.x+.004)/(b.x+.004))*Math.floor((a.z+.004)/(b.z+.004))*Math.floor((a.y+.003)/(b.y+.003)));};
+ const gridCapacity=(space,unit,limit)=>Math.min(limit,
+  Math.floor((space.x+.004)/(unit.x+.004))*Math.floor((space.z+.004)/(unit.z+.004))*Math.floor((space.y+.003)/(unit.y+.003)));
+ helper.cartonCapacity=(spec,unit)=>{
+  const bounds=new THREE.Box3(V(),new THREE.Vector3(spec.width,spec.height,spec.depth));
+  return gridCapacity(packingInterior(bounds).getSize(V()),unit,packingLimit);
+ };
+ helper.capacityForSize=(p,unit)=>p?.packing?gridCapacity(p.packing.inner.getSize(V()).multiply(p.scale),unit,p.packing.limit):0;
+ helper.capacity=(p,unit)=>helper.capacityForSize(p,unit.bounds.getSize(V()).multiply(unit.scale));
  helper.spillPallet=(parent,velocity,angular)=>{helper.expose(parent);const owner=parent.sourceEntry;if(!owner||!owner.members)return;for(const member of [...owner.members].reverse()){const child=helper.detach(parent,member);if(!child)continue;child.directVelocity=velocity.clone().clampLength(0,5);child.directAngular=angular.clone();helper.fall(child);}parent.unstableCargo=false;};
  const changeGrip=(product,hand,input)=>{
   const pose=helper.pose(hand,input);
