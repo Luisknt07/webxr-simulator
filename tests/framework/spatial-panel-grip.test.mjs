@@ -5,6 +5,47 @@ import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const T = require('three');
 const {SpatialPanelGrip} = require('../../packages/render-three/src/SpatialPanelGrip.cjs');
+const bindDesktop = require('../../packages/render-three/src/DesktopPanelPointer.cjs');
+
+test('desktop begins on press, captures a locked drag, and leaves panel buttons clickable', () => {
+  const handlers = new Map(), doc = {defaultView:{
+    addEventListener:(name,fn)=>handlers.set(name,fn), removeEventListener:name=>handlers.delete(name)
+  }};
+  const canvas = {ownerDocument:doc, getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})};
+  const camera = new T.PerspectiveCamera(50,4/3,.01,100);
+  const root = new T.Group(), frame = new T.Group();
+  const face = new T.Mesh(new T.PlaneBufferGeometry(.98,.98),new T.MeshBasicMaterial());
+  root.add(frame); frame.add(face); root.position.z = -2;
+  const grip = new SpatialPanelGrip(frame);
+  const dispose = bindDesktop({camera,renderer:{domElement:canvas}},[{frame,grip,planes:[face],active:true}],()=>true);
+  const send = (type,fields={}) => {
+    let consumed = false;
+    handlers.get(type)({type,target:canvas,button:0,pointerId:1,cancelable:true,clientX:400,clientY:300,
+      movementX:0,movementY:0,preventDefault(){consumed=true;},stopImmediatePropagation(){},...fields});
+    return consumed;
+  };
+  try {
+    doc.pointerLockElement = canvas;
+    assert.equal(send('pointerdown'),false);
+    camera.position.y = .45;
+    assert.ok(send('pointerdown'));
+    assert.ok(grip.gesture);
+    assert.ok(send('pointermove',{movementX:60}));
+    assert.ok(frame.position.x > .1);
+    assert.ok(send('pointerup'));
+    assert.equal(grip.gesture,null);
+    doc.pointerLockElement = null;
+    root.updateWorldMatrix(true,true);
+    const corner = face.localToWorld(new T.Vector3(.47,.47,0)).project(camera);
+    const cursor = {clientX:(corner.x+1)*400,clientY:(1-corner.y)*300};
+    assert.ok(send('pointerdown',cursor));
+    send('pointermove',{clientX:cursor.clientX+50,clientY:cursor.clientY-50});
+    assert.ok(frame.scale.x > 1);
+    send('pointercancel');
+    assert.equal(grip.gesture,null);
+  } finally {dispose(); face.geometry.dispose(); face.material.dispose();}
+  assert.equal(handlers.size,0);
+});
 
 function panel() {
   const owner = new T.Group(), frame = new T.Group(), front = new T.Group(), back = new T.Group();

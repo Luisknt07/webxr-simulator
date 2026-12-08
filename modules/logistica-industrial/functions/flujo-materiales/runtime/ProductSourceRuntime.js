@@ -11,7 +11,7 @@ function visible(object) {
 }
 function visualSignature(entry){return JSON.stringify([entry.spec.type,entry.spec.variant,entry.spec.catalogueEquipmentId,entry.spec.width,entry.spec.height,entry.spec.depth,entry.spec.color,entry.spec.materialClass,entry.load&&entry.load.loadMode]);}
 
-/** FIFO inventory keeps waiting loads as data and only exposes its first load. */
+/** Line buffers expose the FIFO head. A manual packing tray exposes each load that fits. */
 export default class ProductSourceRuntime {
   constructor(runtime) {
     this.runtime = runtime;
@@ -152,7 +152,7 @@ export default class ProductSourceRuntime {
     // A captured hand owns its pose. Never hide or pull an in-flight grab back
     // to an inventory display, even if a caller still holds the old entry.
     if (product.heldBy && !options.accepting) { source.blocked = true; return null; }
-    const matrix = this.frontMatrix(record, product.bounds, product.scale, source.position);
+    const matrix = this.frontMatrix(record, product.bounds, product.scale, options.position || source.position);
     if (!this.canPlace(record, product.bounds, matrix, product)) {
       product.object.visible = false; source.blocked = true; return null;
     }
@@ -171,8 +171,63 @@ export default class ProductSourceRuntime {
   materialize(record, source = record.components.source) {
     const entry = source && source.queue[0];
     if (!entry || !visible(record.object)) return null;
-    if (entry.product) return this.present(record, source, entry);
-    const bounds = this.loadBounds(entry), scale = entry.scale && new THREE.Vector3().fromArray(entry.scale), matrix = this.frontMatrix(record, bounds, scale, source.position);
+    if (this.runtime.packingChallenge?.supplyRecord === record && source === record.components.source) {
+      if (source.queue.some(row => !row.product?.object.visible)) this.fillPackingTray(record, source);
+      return entry.product?.object.visible ? entry.product : null;
+    }
+    return this.materializeAt(record, source, entry, source.position);
+  }
+
+  fillPackingTray(record, source) {
+    const {length, width} = sources.layout(source.config);
+    const surface = source.position || record.object.userData.industrialSource?.queuePosition;
+    const height = (Array.isArray(surface) ? surface[1] : surface?.y) || 0;
+    const gap = .025, left = -length / 2 + gap, near = -width / 2 + gap;
+    const occupied = [];
+    source.helper.updateWorldMatrix(true, false);
+    const inverse = new THREE.Matrix4().getInverse(source.helper.matrixWorld);
+    const footprint = product => {
+      product.object.updateWorldMatrix(true, false);
+      return product.bounds.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, product.object.matrixWorld));
+    };
+    this.runtime.products.forEach(product => {
+      if (!product.object.visible || product.heldBy) return;
+      const box = footprint(product);
+      if (box.max.x > left && box.min.x < length / 2 - gap && box.max.z > near && box.min.z < width / 2 - gap &&
+          box.min.y < height + .08 && box.max.y > height - .015) occupied.push(box);
+    });
+    const deckScale = source.helper.getWorldScale(new THREE.Vector3());
+    const fits = box => box.min.x >= left - 1e-6 && box.min.z >= near - 1e-6 &&
+      box.max.x <= length / 2 - gap && box.max.z <= width / 2 - gap &&
+      occupied.every(other => box.max.x + gap <= other.min.x + 1e-6 || other.max.x + gap <= box.min.x + 1e-6 ||
+        box.max.z + gap <= other.min.z + 1e-6 || other.max.z + gap <= box.min.z + 1e-6);
+    for (const row of source.queue) {
+      if (row.product?.object.visible) continue;
+      const bounds = row.product ? row.product.bounds.clone() : this.loadBounds(row);
+      if (row.scale) bounds.applyMatrix4(new THREE.Matrix4().makeScale(...row.scale.map((s,i) => s / deckScale.getComponent(i))));
+      const xs = [left, ...occupied.map(b => b.max.x + gap)].sort((a,b) => a-b);
+      const zs = [near, ...occupied.map(b => b.max.z + gap)].sort((a,b) => a-b);
+      let placed = false;
+      for (const z of new Set(zs)) {
+        for (const x of new Set(xs)) {
+          const offset = new THREE.Vector3(x - bounds.min.x, height, z - bounds.min.z);
+          if (!fits(bounds.clone().translate(offset))) continue;
+          const product = this.materializeAt(record, source, row, offset);
+          if (!product) continue;
+          occupied.push(footprint(product));
+          placed = true;
+          break;
+        }
+        if (placed) break;
+      }
+      if (!placed) source.blocked = true;
+    }
+    source.packingRetry = source.queue.some(row => !row.product?.object.visible) ? .25 : 0;
+  }
+
+  materializeAt(record, source, entry, position) {
+    if (entry.product) return this.present(record, source, entry, {position});
+    const bounds = this.loadBounds(entry), scale = entry.scale && new THREE.Vector3().fromArray(entry.scale), matrix = this.frontMatrix(record, bounds, scale, position);
     if (!this.canPlace(record, bounds, matrix)) { source.blocked = true; return null; }
     const object = this.createVisual(entry.spec, entry.load);
     object.name = entry.spec.name + ' · ' + entry.id;
@@ -185,7 +240,7 @@ export default class ProductSourceRuntime {
     const product = this.runtime.registerProduct(object, null, item);
     item.product = product; item.bounds = product.bounds; item.scale = product.scale;
     product.sourceId = ''; product.sourceEntry = entry; entry.product = product;entry.visualSignature=visualSignature(entry);
-    this.runtime.setProductMatrix(product, this.frontMatrix(record, product.bounds, scale, source.position));
+    this.runtime.setProductMatrix(product, this.frontMatrix(record, product.bounds, scale, position));
     product.scale.copy(object.getWorldScale(new THREE.Vector3()));
     entry.scale = product.scale.toArray();
     item.box.copy(product.bounds).applyMatrix4(object.matrixWorld); item.previous.copy(item.box); item.swept.copy(item.box);
@@ -471,7 +526,8 @@ export default class ProductSourceRuntime {
         source.elapsed = Math.min(source.interval, source.elapsed + delta);
         if (source.elapsed >= source.interval && this.generate(record)) source.elapsed = 0;
       }
-      this.materialize(record);
+      if (source.packingRetry > 0) source.packingRetry -= delta;
+      else this.materialize(record);
       if (source.running && !source.paused && source.config.delivery === 'automatic') {
         source.outputElapsed = Math.min(source.outputInterval, source.outputElapsed + delta);
         if (source.outputElapsed >= source.outputInterval && source.queue.length && this.dispatch(record)) source.outputElapsed = 0;

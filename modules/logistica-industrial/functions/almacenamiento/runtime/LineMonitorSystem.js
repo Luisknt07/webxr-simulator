@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import spatialPanel from '../../../../../packages/render-three/src/SpatialPanel.cjs';
+import bindDesktopPanelPointer from '../../../../../packages/render-three/src/DesktopPanelPointer.cjs';
+import StationProgress from '../../../runtime/StationProgress.js';
 import behaviorSchema from '../../../contracts/behaviors.js';
 import DynamicDisplayResolution from '../../../../../packages/render-three/src/DynamicDisplayResolution.js';
 import nativeIllustration from '../../presentacion/runtime/NativeTechnicalIllustration.js';
@@ -150,6 +152,7 @@ export default class LineMonitorSystem {
   constructor(ctx, document, simulation, options = {}) {
     this.ctx = ctx; this.document = document; this.simulation = simulation;
     this.extension=options.extension||null;
+    this.progress = new StationProgress(this);
     this.entries = new Map(); this.roomId = null;
     this.inventory = []; this.inventoryStamp = []; this.inventoryDirty = true; this.scanElapsed = 1;
     this.prefix = 'industrial-line-monitor-' + (++nextMonitor) + '-';
@@ -218,7 +221,9 @@ export default class LineMonitorSystem {
     entry.name = this.prefix + owner.userData.editorId; entry.state = state;
     const input = this.ctx.raycontrol;
     if (input && input.addState) input.addState(entry.name, state);
-    this.entries.set(owner, entry); return entry;
+    this.entries.set(owner, entry);
+    if (!this.unbindPointer) this.unbindPointer = bindDesktopPanelPointer(this.ctx,this.entries,(item,hit,input)=>this.valid(item,hit,input));
+    return entry;
   }
 
   valid(entry, hit, controller) {
@@ -268,7 +273,15 @@ export default class LineMonitorSystem {
     if (region.key === 'preview-turn') { entry.previewTurn = ((entry.previewTurn || 0) + 1) % 4; return; }
     if (region.node) { entry.selectedId = region.node; entry.selectedProductId = null; entry.previewPart = ''; entry.detailPage = 0; return; }
     if (region.key === 'view') { entry.focused = !entry.focused; return; }
-    if (region.page) { entry.page = region.page; return; }
+    if (region.page) {
+      entry.page = region.page;
+      if (entry.page === 'progress' && !this.ctx.studio?.room) this.progress.run('status');
+      return;
+    }
+    if (region.key === 'quick-save' || region.key === 'quick-resume') {
+      this.progress.run(region.key === 'quick-save' ? 'save' : 'resume');
+      return;
+    }
     if (region.analysis !== undefined) { entry.analysisPage = region.analysis; return; }
     if (region.equipment !== undefined) { entry.equipmentPage = region.equipment; entry.equipmentOffset = 0; return; }
     if (region.key === 'machine-previous' || region.key === 'machine-next') {
@@ -277,8 +290,8 @@ export default class LineMonitorSystem {
     }
     if (region.key === 'scope') { entry.moduleOnly = !entry.moduleOnly; return; }
     if (region.key === 'previous' || region.key === 'next') {
-      const key = entry.page === 'events' ? 'eventPage' : entry.page === 'analytics' ? 'analysisPage' : entry.page === 'equipment' ? 'equipmentOffset' : 'detailPage';
-      entry[key] = Math.max(0, entry[key] + (region.key === 'next' ? 1 : -1)); return;
+      const key = {events:'eventPage', analytics:'analysisPage', equipment:'equipmentOffset', stock:'stockPage'}[entry.page] || 'detailPage';
+      entry[key] = Math.max(0, (entry[key] || 0) + (region.key === 'next' ? 1 : -1)); return;
     }
     if (!region.action) return;
     const scope = region.targetId ? 'module' : entry.moduleOnly ? 'module' : entry.config.scope || 'line';
@@ -748,8 +761,10 @@ export default class LineMonitorSystem {
   drawEquipment(entry, model, selected) {
     ['INFORMACIÓN', 'CONTENIDOS', 'PARTES', 'FUNCIONAMIENTO'].forEach((label, index) => this.button(entry, 'equipment-' + index, label, 20 + index * 248, 112, 236, 36, {equipment: index, active: entry.equipmentPage === index}));
     if (!selected) { this.text(entry, 'No hay un equipo conectado al monitor.', 30, 190, 20, COLORS.dim); return; }
-    this.button(entry, 'machine-previous', '◀', 20, 153, 38, 36);
-    this.button(entry, 'machine-next', '▶', 966, 153, 38, 36);
+    if (model.records.length > 1) {
+      this.button(entry, 'machine-previous', '◀', 20, 153, 38, 36);
+      this.button(entry, 'machine-next', '▶', 966, 153, 38, 36);
+    }
     this.text(entry, selected.object.name, 72, 177, 20, COLORS.cyan, 686);
     this.button(entry, 'preview-turn', 'GIRAR VISTA', 774, 153, 180, 36);
     this.drawPreview(entry, selected);
@@ -826,15 +841,20 @@ export default class LineMonitorSystem {
     entry.drawing.fillStyle = COLORS.card; entry.drawing.fillRect(20, 116, 660, 442); entry.drawing.fillRect(700, 116, 304, 442);
     this.text(entry, entry.moduleOnly ? 'CONTROL · EQUIPO SELECCIONADO' : 'CONTROL · RED CONECTADA', 36, 148, 18, COLORS.cyan, 624);
     this.text(entry, entry.moduleOnly && selected ? selected.object.name : model.records.length + ' equipos · las otras redes son independientes', 36, 175, 15, COLORS.dim, 624);
-    COMMANDS.forEach(([action, label], index) => {
+    let index = 0;
+    COMMANDS.forEach(([action, label]) => {
       const field = ['powerOn', 'powerOff'].includes(action) ? 'powered' : ['speedUp', 'speedDown'].includes(action) ? 'speed' : action === 'resetEmergency' ? 'emergency' : action === 'pause' ? 'paused' : 'running';
       const supported = targets.some(record => !(record.config.type === 'vehicle' && ['pause', 'speedUp', 'speedDown'].includes(action)) && Object.prototype.hasOwnProperty.call(record.variables, field) &&
         (!['powered', 'speed'].includes(field) || record.config.type !== 'conveyor' || !record.config.drive || record.config.drive === 'motor'));
+      if (entry.config.stationView === 'station' && !supported) return;
       this.button(entry, action, label, 36 + index % 3 * 212, 194 + Math.floor(index / 3) * 72, 200, 54, {action, disabled: !model.live || !supported});
+      index++;
     });
-    this.text(entry, 'EMERGENCIA detiene y queda enclavada.', 36, 446, 17, COLORS.red, 624);
-    this.text(entry, 'REARMAR libera la emergencia; MARCHA vuelve a iniciar.', 36, 477, 15, COLORS.dim, 624);
-    this.text(entry, 'El alcance de la cabecera define qué equipos reciben cada orden.', 36, 516, 14, COLORS.dim, 624);
+    if (entry.regions.some(region => region.action === 'emergency')) {
+      this.text(entry, 'EMERGENCIA detiene y queda enclavada.', 36, 446, 17, COLORS.red, 624);
+      this.text(entry, 'Después de rearmar, pulsa MARCHA para continuar.', 36, 477, 15, COLORS.dim, 624);
+    }
+    if (entry.config.stationView !== 'station') this.text(entry, 'El alcance de la cabecera define qué equipos reciben cada orden.', 36, 516, 14, COLORS.dim, 624);
     this.text(entry, 'ACCIÓN MANUAL DEL EQUIPO', 716, 147, 15, COLORS.cyan, 272);
     this.text(entry, selected ? selected.object.name : 'Sin equipo', 716, 176, 18, COLORS.text, 272);
     this.text(entry, 'Actúa sólo sobre esta selección.', 716, 201, 13, COLORS.dim, 272);
@@ -847,8 +867,10 @@ export default class LineMonitorSystem {
       this.text(entry, selected && selected.config.type === 'palletQueue' ? 'Sin una estiba completa' : 'Este equipo no requiere', 716, 253, 16, COLORS.dim);
       this.text(entry, selected && selected.config.type === 'palletQueue' ? 'disponible para retirar.' : 'una acción manual de ciclo.', 716, 279, 16, COLORS.dim);
     }
-    this.button(entry, 'machine-previous', '◀ EQUIPO', 716, 420, 132, 40);
-    this.button(entry, 'machine-next', 'EQUIPO ▶', 856, 420, 132, 40);
+    if (model.records.length > 1) {
+      this.button(entry, 'machine-previous', '◀ EQUIPO', 716, 420, 132, 40);
+      this.button(entry, 'machine-next', 'EQUIPO ▶', 856, 420, 132, 40);
+    }
     this.button(entry, 'equipment-link', 'VER FICHA Y MODELO', 716, 482, 272, 42, {page: 'equipment'});
   }
 
@@ -861,20 +883,62 @@ export default class LineMonitorSystem {
     const selected = model.records.find(record => record.id === entry.selectedId), aggregate = entry.moduleOnly && selected ? selected.variables : model.snapshot && model.snapshot.variables || {};
     const measured = model.analytics && model.analytics.summary || {};
     const firstNumber = (...values) => number(values.find(value => typeof value === 'number' && Number.isFinite(value)));
-    this.text(entry, 'Entradas ' + firstNumber(measured.entryUnits, aggregate.entryUnits, aggregate.entryCount, aggregate.generated, aggregate.received) + ' u' +
-      '   Salidas ' + firstNumber(measured.exitUnits, aggregate.exitUnits, aggregate.exitCount, aggregate.delivered) + ' u' +
-      '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 540, 30, 16);
     const status = aggregate.emergency ? 'EMERGENCIA' : aggregate.paused ? 'PAUSA' : aggregate.palletFull ? 'ESTIBAS LLENAS' :
       aggregate.transferBlocked ? 'ESPERANDO SALIDA' : aggregate.powered === false ? 'APAGADA' : aggregate.running === false ? 'DETENIDA' : 'OPERATIVA';
-    this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 540, 55, 15,
-      aggregate.emergency ? COLORS.red : aggregate.palletFull || aggregate.transferBlocked ? COLORS.amber : COLORS.dim);
     const extension = entry.extension;
-    const pages=[['diagram','RESUMEN'],['analytics','ANALÍTICA'],['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];if(extension)pages.unshift([extension.pageId,extension.labelFor?.(entry.config)||extension.label]);
-    pages.forEach(([page,label],index)=>this.button(entry,page,label,20+index*(extension?100:116),70,extension?94:108,36,{page,active:entry.page===page,fontSize:extension?12:14}));
+    const packing = entry.config.stationView === 'packing' && extension;
+    const station = entry.config.stationView === 'station';
+    const supply = packing && extension.operations?.packingChallenge?.supplyStatus();
+    if (packing) {
+      this.text(entry, 'Mesa de empaque', 540, 30, 16);
+      if (supply) this.text(entry, 'Bandeja · ' + supply.queued + ' / ' + supply.capacity + '    Cinta · ' + supply.tapeRemaining + ' cierres', 540, 55, 15, COLORS.dim);
+    } else if (station) {
+      this.text(entry, selected?.object.name || entry.config.title, 540, 30, 16);
+      this.text(entry, status, 540, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
+    } else {
+      this.text(entry, 'Entradas ' + firstNumber(measured.entryUnits, aggregate.entryUnits, aggregate.entryCount, aggregate.generated, aggregate.received) + ' u' +
+        '   Salidas ' + firstNumber(measured.exitUnits, aggregate.exitUnits, aggregate.exitCount, aggregate.delivered) + ' u' +
+        '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 540, 30, 16);
+      this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 540, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
+    }
+    const pages = packing ? [[extension.pageId,'ABASTECER'],['stock','EXISTENCIAS']] :
+      [['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];
+    if (!packing && !station) {
+      pages.unshift(['diagram','RESUMEN'],['analytics','ANALÍTICA']);
+      if (extension) pages.unshift([extension.pageId, extension.labelFor?.(entry.config) || extension.label]);
+    }
+    pages.push(['progress','PARTIDA']);
+    const tabWidth = (packing || station ? 988 : 804) / pages.length;
+    pages.forEach(([page,label],i) => this.button(entry,page,label,20+i*tabWidth,70,tabWidth-6,36,{page,active:entry.page===page,fontSize:14}));
     this.text(entry,'⠿ Mover',466,30,14,COLORS.dim,66);
-    const scopeLabel = {line: 'LÍNEA', segment: 'TRAMO', module: 'MÓDULO'}[entry.config.scope || 'line'];
-    this.button(entry, 'scope', entry.moduleOnly ? 'ALCANCE: MÓDULO' : 'ALCANCE: ' + scopeLabel, 724, 70, 280, 36,{disabled:entry.config.stationView==='station'||entry.config.stationView==='packing'});
+    this.text(entry,'Arrastra el título · Escala desde una esquina',200,55,12,COLORS.dim,330);
+    if (!packing && !station) {
+      const scopeLabel = {line:'LÍNEA', segment:'TRAMO', module:'MÓDULO'}[entry.config.scope || 'line'];
+      this.button(entry, 'scope', 'ALCANCE: ' + (entry.moduleOnly ? 'MÓDULO' : scopeLabel), 828, 70, 176, 36);
+    }
     if(extension&&entry.page===extension.pageId){extension.draw(this,entry);
+    } else if (entry.page === 'progress') {
+      const room = this.ctx.studio?.room;
+      this.text(entry, 'Progreso de la partida', 32, 166, 24, COLORS.cyan);
+      this.text(entry, room ? 'El anfitrión guarda el estado compartido de esta sala.' : 'Guarda la operación para continuar desde este punto en este navegador.', 32, 209, 17);
+      this.button(entry,'quick-save','GUARDAR PROGRESO',32,255,304,58,{disabled:!model.live || this.progress.busy || (room && room.role !== 'host')});
+      if (!room) this.button(entry,'quick-resume','REANUDAR GUARDADO',360,255,304,58,{disabled:!model.live || this.progress.busy || !this.progress.hasSave});
+      this.text(entry,this.progress.message,32,367,17,COLORS.dim,950);
+    } else if (entry.page === 'stock') {
+      this.text(entry,'Existencias de empaque',28,144,21,COLORS.cyan);
+      ['Referencia','Pedido acumulado','Disponible','Por colocar'].forEach((label,i)=>this.text(entry,label,[28,505,703,859][i],180,16,COLORS.dim));
+      const catalog = supply?.catalog || [], pages = Math.max(1,Math.ceil(catalog.length / 10));
+      entry.stockPage = Math.min(entry.stockPage || 0,pages-1);
+      catalog.slice(entry.stockPage*10,(entry.stockPage+1)*10).forEach((spec,i)=>{
+        const row = supply.stock[spec.id], y = 211 + i*30;
+        this.text(entry,spec.name,28,y,16,COLORS.text,450);
+        [row.ordered,row.available,row.pending].forEach((n,j)=>this.text(entry,String(n),[505,703,859][j],y,16));
+      });
+      if (pages > 1) {
+        this.button(entry,'previous','◀ ANTERIOR',20,520,180,38,{disabled:entry.stockPage === 0});
+        this.text(entry,'Página '+(entry.stockPage+1)+' / '+pages,445,546,15,COLORS.dim);
+        this.button(entry,'next','SIGUIENTE ▶',824,520,180,38,{disabled:entry.stockPage === pages-1});
+      }
     } else if (entry.page === 'diagram') {
       this.drawDiagram(entry, model, selected);
     } else if (entry.page === 'analytics') {
@@ -975,6 +1039,8 @@ export default class LineMonitorSystem {
   }
 
   dispose({releaseExtension=false} = {}) {
+    this.progress = new StationProgress(this);
+    this.unbindPointer?.(); this.unbindPointer = null;
     Array.from(this.entries.keys()).forEach(owner => this.remove(owner)); this.roomId = null;
     this.extension?.dispose?.();
     if (releaseExtension) this.extension = null;

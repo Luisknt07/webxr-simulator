@@ -742,7 +742,19 @@ export default class StudioExperience {
       this.appliedEvents.add(event.sequence); if (this.appliedEvents.size > 4000) this.appliedEvents.delete(this.appliedEvents.values().next().value);
     }
   }
-  async publishRoom() { if (!this.room || this.room.role !== 'host' || this.publishing) return; this.publishing = true; try { await this.connection.save(this.captureExecution(true)); } finally { this.publishing = false; } }
+  async publishRoom() {
+    const roomId = this.room?.id;
+    if (!roomId || this.room.role !== 'host') return;
+    if (this.publishing) {
+      await this.publishing.catch(() => {});
+      if (this.room?.id !== roomId || this.room.role !== 'host') throw Error('La sala cambió durante el guardado.');
+      if (this.publishing) return this.publishing;
+    }
+    const pending = this.connection.save(this.captureExecution(true));
+    this.publishing = pending;
+    try { await pending; }
+    finally { if (this.publishing === pending) this.publishing = false; }
+  }
   bindSimulation() {
     const simulation = this.editor.simulation; this.rawCommand = simulation.command.bind(simulation);
     simulation.command = (id, action, value, scope) => { if (!this.room || this.applyingNetwork) return this.rawCommand(id, action, value, scope); if (this.room.role === 'observer') { this.message('El observador tiene acceso de lectura.'); return false; } this.connection.action({type: 'control', objectId: id, action, value, scope}).catch(error => this.message(error.message)); return true; };
@@ -777,7 +789,7 @@ export default class StudioExperience {
     const feedbackDelta=this.lastFeedbackTime?Math.min(.1,(now-this.lastFeedbackTime)/1000):1/60;this.lastFeedbackTime=now;
     if(this.editor.simulation&&this.editor.simulation.productFeedback)this.editor.simulation.productFeedback.update(this.editor.simulationPaused?feedbackDelta:0);
     if(this.room && this.room.role !== 'host' && this.editor.simulationPaused) this.editor.simulation?.packingChallenge?.updateLids(feedbackDelta);
-    if (this.room && this.room.role === 'host' && now - this.lastPublish > 750) { this.lastPublish = now; this.publishRoom().catch(error => this.message('Estado compartido pendiente: ' + error.message)); }
+    if (this.room && this.room.role === 'host' && !this.publishing && now - this.lastPublish > 750) { this.lastPublish = now; this.publishRoom().catch(error => this.message('Estado compartido pendiente: ' + error.message)); }
     const data = this.ctx.desktopControllerData;
     const current = data && data.currentIntersection, hit = current && (current.intersection || current);
     let object = hit && hit.object; while (object && !object.userData.editorId) object = object.parent;

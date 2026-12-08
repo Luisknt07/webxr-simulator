@@ -86,8 +86,10 @@ export default class PackingSupplyForm {
    const roll=challenge.article('PACK-TAPE').offers.find(row=>row.supplierId===offer.supplierId);
    if(roll)this.refill.textContent='Reponer rollo · '+supplies.money(roll.unitPriceCents);
   }
-  this.stock.textContent='En la bandeja: '+supply.queued+' / '+supply.capacity+
-   (supply.front?' · Siguiente: '+supply.front:'')+' · Cinta disponible para '+supply.tapeRemaining+' cierres.';
+  const stock=supply.stock[this.sku.value];
+  this.stock.textContent=(stock?'Pedido acumulado · '+stock.ordered+' ud. · Disponible · '+stock.available+
+   ' ud. · Por colocar · '+stock.pending+' ud. · ':'')+'Bandeja · '+supply.queued+' / '+supply.capacity+
+   ' · Cinta disponible para '+supply.tapeRemaining+' cierres.';
   const last=supply.purchases?.at(-1);
   if(last)this.stock.textContent+=' Última compra · '+last.id+' · '+last.lot+' · '+last.supplier+' · '+supplies.money(last.totalCents);
   this.refill.disabled=supply.tapeRemaining>0;

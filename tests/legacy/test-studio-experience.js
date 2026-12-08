@@ -171,6 +171,24 @@ async function run() {
   assert.equal(captures[captures.length - 1].allowHeld, true, 'shared publication preserves current host-held load pose without blocking');
   assert.equal(captures[captures.length - 1].analyticsHistorySamples, 2, 'Frequent shared publications send only the two newest real analytic points.');
   assert.equal(g.publishing, false);
+  const saving = setup();
+  saving.room = {id: 'r1', role: 'host'};
+  const writes = [];
+  let finishPrior;
+  saving.connection.save = snapshot => {
+    writes.push(snapshot);
+    return writes.length === 1 ? new Promise(resolve => { finishPrior = resolve; }) : Promise.resolve();
+  };
+  const tickSave = saving.publishRoom();
+  saving.ctx.cameraRig.position.x = 4;
+  const explicitSave = saving.publishRoom();
+  const secondPress = saving.publishRoom();
+  assert.equal(writes.length, 1);
+  finishPrior();
+  await Promise.all([tickSave, explicitSave, secondPress]);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].camera.position[0], 4);
+  assert.equal(saving.publishing, false);
   g.editor.simulation.held = false; g.captureExecution();
   assert.equal(captures[captures.length - 1].analyticsHistorySamples, undefined, 'Manual sessions and initial room creation keep the complete analytics window.');
   g.editor.active = true;

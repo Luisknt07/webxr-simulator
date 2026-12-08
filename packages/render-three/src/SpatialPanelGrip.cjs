@@ -5,8 +5,8 @@ const THREE = require('three');
 // shape stay in equipment coordinates while either face can be manipulated.
 function handle(uv) {
   if (!uv) return null;
-  const x = uv.x < .041 ? -1 : uv.x > .959 ? 1 : 0;
-  const y = uv.y < .065 ? -1 : uv.y > .935 ? 1 : 0;
+  const x = uv.x < .055 ? -1 : uv.x > .945 ? 1 : 0;
+  const y = uv.y < .07 ? -1 : uv.y > .93 ? 1 : 0;
   if (x && y) return {kind:'resize', x, y};
   return uv.y > .9 ? {kind:'move'} : null;
 }
@@ -22,6 +22,7 @@ class SpatialPanelGrip {
   }
   sample(gesture, point) {
     const input = gesture.input;
+    if (input.userData?.spatialPanelRay) return Boolean(input.userData.spatialPanelRay.intersectPlane(gesture.plane,point));
     if (input.userData?.xrDirectTouch) {
       const hand = input.controller;
       const contact = hand?.userData.xrHandContact;

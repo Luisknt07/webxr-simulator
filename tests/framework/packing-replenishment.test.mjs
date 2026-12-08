@@ -33,7 +33,11 @@ test('the packing monitor purchases supplies for the bench and the challenge acc
     }
     assert.equal(f.operations.orders.length,0);
     assert.equal(tray.queue.length,2);
-    assert.equal(tray.queue[1].product,null);
+    assert.ok(tray.queue.every(entry=>entry.product?.object.visible));
+    const footprints=tray.queue.map(({product})=>product.bounds.clone().applyMatrix4(product.object.matrixWorld));
+    assert.ok(!footprints[0].intersectsBox(footprints[1]));
+    assert.ok(manual.policy(tray.queue[1].product).allowed);
+    assert.deepEqual(ch.supplyStatus().stock[sensor.id],{ordered:1,available:1,pending:0});
     const purchases=ch.supplyStatus().purchases;
     assert.equal(purchases.length,2);
     assert.equal(purchases[1].supplierId,'PR-02');
@@ -101,7 +105,7 @@ test('the bench directs the operator to replenish the missing material',()=>{
     for(const id of ch.boxes)ch.product(id).object.visible=false;
     assert.match(ch.status().instruction,/caja abierta/);
     ch.orderSupply('PACK-BOX',1);
-    assert.match(ch.status().instruction,/cajas pendientes/);
+    assert.equal(ch.status().step,'scan');
   } finally {f.close();}
 });
 

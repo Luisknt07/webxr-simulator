@@ -50,7 +50,7 @@ export default class PublicDemoReceptionDisplay {
  labelFor(config){return config.stationView==='packing'?'ABASTECIMIENTO':this.label;}
  signature(){
   const supply=this.operations.packingChallenge?.supplyStatus();
-  return [this.operations.version,this.canOperate(),supply?.queued,supply?.front,supply?.tapeRemaining,supply?.catalog.length,supply?.purchases?.length];
+  return [this.operations.version,this.canOperate(),supply?.queued,supply?.stock,supply?.tapeRemaining,supply?.catalog.length,supply?.purchases?.length];
  }
  step(delta){if(this.canOperate())this.operations.step(delta);}
  press(hmi,entry,key){
@@ -199,8 +199,9 @@ export default class PublicDemoReceptionDisplay {
    button('prepare',packing?'COMPRAR Y RECIBIR':'PREPARAR LOTE',276,341,224,38,{disabled:packing&&qty+supply.queued>supply.capacity});
   }
   if(packing&&!entry.supplyDraft){
-   text('Bandeja · '+supply.queued+' / '+supply.capacity+' unidades',20,407,17,accent);
-   text(supply.front?'Retira '+supply.front+' para que salga la siguiente unidad.':'Recoge el pedido en la bandeja junto a las cajas.',20,437,15,secondary);
+   const stock=supply.stock[sku.id];
+   text('Pedido acumulado · '+stock.ordered+' ud.   Disponible · '+stock.available+' ud.',20,407,17,accent);
+   text('Por colocar · '+stock.pending+' ud.   Bandeja · '+supply.queued+' / '+supply.capacity,20,437,15,secondary);
    text('Cinta para '+supply.tapeRemaining+' cierres',20,487,16,supply.tapeRemaining?secondary:'#ffcd83',226);
    button('refill-tape','REPONER ROLLO',266,456,234,42,{disabled:supply.tapeRemaining>0});
    const tapeOffers=this.operations.packingChallenge.article('PACK-TAPE').offers;

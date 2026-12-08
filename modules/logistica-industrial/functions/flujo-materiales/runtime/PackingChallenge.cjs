@@ -87,8 +87,21 @@ class PackingChallenge {
   supplyStatus() {
     if (!this.supplyRecord || !this.attempt) return null;
     const source = this.supplyRecord.components.source;
-    return {catalog:this.baseCatalog.concat(this.attempt.extraCatalog || []), queued:source.queue.length,
-      capacity:source.config.capacity, front:source.queue[0]?.spec.name, purchases:this.attempt.purchases || [], canCreate:(this.attempt.extraCatalog || []).length < 4, tapeRemaining:this.tapeRemaining, tapePerRoll:this.tapePerRoll};
+    const catalog = this.baseCatalog.concat(this.attempt.extraCatalog || []);
+    const purchases = this.attempt.purchases || [];
+    const stock = Object.fromEntries(catalog.map(spec => [spec.id, {ordered:0, available:0, pending:0}]));
+    for (const order of purchases) if (stock[order.sku]) stock[order.sku].ordered += order.quantity;
+    for (const entry of source.queue) {
+      if (!entry.product?.object.visible && stock[entry.spec.id]) stock[entry.spec.id].pending += entry.units;
+    }
+    for (const group of [this.units, this.boxes]) for (const id of group) {
+      const product = this.product(id);
+      if (!this.isLoose(id) || product.heldBy || product.packing?.items.size || (product.packing && isClosed(product.packing))) continue;
+      const sku = product.sourceEntry?.spec.id || catalog.find(spec => matches(product.record?.components.product?.config.sku, spec.id))?.id;
+      if (stock[sku]) stock[sku].available += product.sourceEntry?.units || 1;
+    }
+    return {catalog, stock, purchases, queued:source.queue.length, capacity:source.config.capacity, front:source.queue[0]?.spec.name,
+      canCreate:(this.attempt.extraCatalog || []).length < 4, tapeRemaining:this.tapeRemaining, tapePerRoll:this.tapePerRoll};
   }
 
   requireFit(spec) {
