@@ -24,6 +24,8 @@ test('reopening a saved shift restores purchases, units, panel placement and the
     simulation.packingChallenge.orderSupply('PACK-SENSOR',3);
     frame.position.set(2,1,-3);
     frame.scale.setScalar(1.4);
+    frame.rotation.set(.1,.42,-.17);
+    const orientation = frame.quaternion.clone();
     rig.position.set(1,0,2);
     await before.run('save');
     assert.match(before.message,/guardado/);
@@ -31,6 +33,7 @@ test('reopening a saved shift restores purchases, units, panel placement and the
     frame.position.set(0,0,0);
     rig.position.set(0,0,0);
     frame.scale.setScalar(1);
+    frame.rotation.set(0,0,0);
     demo.paused = false;
     const after = open();
     await after.run('status');
@@ -40,7 +43,11 @@ test('reopening a saved shift restores purchases, units, panel placement and the
     assert.deepEqual(simulation.packingChallenge.supplyStatus().stock['PACK-SENSOR'],{ordered:3,available:3,pending:0});
     assert.deepEqual(frame.position.toArray(),[2,1,-3]);
     assert.deepEqual(frame.scale.toArray(),[1.4,1.4,1.4]);
+    assert.ok(Math.abs(frame.quaternion.dot(orientation)) > .999999);
     assert.deepEqual(rig.position.toArray(),[1,0,2]);
     assert.ok(panel.grip.moved && demo.paused);
+    saves.get(after.scope()).panels[0].pop();
+    await after.run('resume');
+    assert.deepEqual(frame.quaternion.toArray(),[0,0,0,1]);
   } finally { f.close(); }
 });

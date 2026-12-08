@@ -2,7 +2,7 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "core-empty",
-  "revision": "385b57506de104ee773fca5aa3ccaa79f817fe0c",
+  "revision": "15093ced1f8d69038068af74650d52f8bd51fb09",
   "bundleSha256": "210dc258f72cf2de2e4adb823e7b81996ee9c42cff67de10252f2d29024578f9",
   "scenes": [],
   "files": [

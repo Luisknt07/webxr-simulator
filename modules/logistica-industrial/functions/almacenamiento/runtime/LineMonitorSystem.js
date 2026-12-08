@@ -186,7 +186,7 @@ export default class LineMonitorSystem {
     texture.anisotropy = Math.min(4, capabilities && capabilities.getMaxAnisotropy ? capabilities.getMaxAnisotropy() : 1);
     const material = spatialPanel.material(texture,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     const geometry = spatialPanel.geometry(.98,.98,.028);
-    const frame = helper(new THREE.Group());
+    const frame = helper(new spatialPanel.SpatialPanelFrame());
     owner.add(frame);
     const plane = helper(new THREE.Mesh(geometry, material));
     plane.name = 'Monitor de línea · pantalla privada'; plane.position.z = .516; frame.add(plane);
@@ -247,7 +247,7 @@ export default class LineMonitorSystem {
   press(entry, hit, controller) {
     if (!this.valid(entry, hit, controller) || entry.presses.has(controller) || entry.grip?.gesture) return;
     if (entry.grip && spatialPanel.gripHandle(hit.uv)) {
-      if (entry.grip.begin(hit,controller,entry.backPlane)) this.simulation.pulse?.(controller,.13,18);
+      if (entry.grip.begin(hit,controller,this.ctx.camera)) this.simulation.pulse?.(controller,.13,18);
       return;
     }
     const x = hit.uv.x * WIDTH, y = (1 - hit.uv.y) * HEIGHT;
@@ -878,8 +878,8 @@ export default class LineMonitorSystem {
     const context = entry.drawing; entry.regions = [];
     if (context.setTransform) context.setTransform(entry.canvas.width / WIDTH, 0, 0, entry.canvas.height / HEIGHT, 0, 0);
     spatialPanel.paint(context,WIDTH,HEIGHT,{radius:30});
-    this.text(entry, short(entry.config.title || 'SUPERVISIÓN DE LÍNEA', 36), 28, 30, 22, COLORS.text, 435);
-    this.text(entry, model.live ? 'EN VIVO · ' + model.records.length + ' equipos' : 'EDITAR · Pulsa Probar para operar', 20, 55, 15, model.live ? COLORS.green : COLORS.cyan);
+    this.text(entry, short(entry.config.title || 'SUPERVISIÓN DE LÍNEA', 36), 28, 30, 22, COLORS.text, 390);
+    this.text(entry, model.live ? 'EN VIVO · ' + model.records.length + ' equipos' : 'EDITAR · Pulsa Probar para operar', 20, 55, 15, model.live ? COLORS.green : COLORS.cyan, 177);
     const selected = model.records.find(record => record.id === entry.selectedId), aggregate = entry.moduleOnly && selected ? selected.variables : model.snapshot && model.snapshot.variables || {};
     const measured = model.analytics && model.analytics.summary || {};
     const firstNumber = (...values) => number(values.find(value => typeof value === 'number' && Number.isFinite(value)));
@@ -890,16 +890,16 @@ export default class LineMonitorSystem {
     const station = entry.config.stationView === 'station';
     const supply = packing && extension.operations?.packingChallenge?.supplyStatus();
     if (packing) {
-      this.text(entry, 'Mesa de empaque', 540, 30, 16);
-      if (supply) this.text(entry, 'Bandeja · ' + supply.queued + ' / ' + supply.capacity + '    Cinta · ' + supply.tapeRemaining + ' cierres', 540, 55, 15, COLORS.dim);
+      this.text(entry, 'Mesa de empaque', 680, 30, 16);
+      if (supply) this.text(entry, 'Bandeja · ' + supply.queued + ' / ' + supply.capacity + '    Cinta · ' + supply.tapeRemaining + ' cierres', 680, 55, 15, COLORS.dim);
     } else if (station) {
-      this.text(entry, selected?.object.name || entry.config.title, 540, 30, 16);
-      this.text(entry, status, 540, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
+      this.text(entry, selected?.object.name || entry.config.title, 680, 30, 16);
+      this.text(entry, status, 680, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
     } else {
       this.text(entry, 'Entradas ' + firstNumber(measured.entryUnits, aggregate.entryUnits, aggregate.entryCount, aggregate.generated, aggregate.received) + ' u' +
         '   Salidas ' + firstNumber(measured.exitUnits, aggregate.exitUnits, aggregate.exitCount, aggregate.delivered) + ' u' +
-        '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 540, 30, 16);
-      this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 540, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
+        '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 680, 30, 16);
+      this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 680, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
     }
     const pages = packing ? [[extension.pageId,'ABASTECER'],['stock','EXISTENCIAS']] :
       [['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];
@@ -910,8 +910,14 @@ export default class LineMonitorSystem {
     pages.push(['progress','PARTIDA']);
     const tabWidth = (packing || station ? 988 : 804) / pages.length;
     pages.forEach(([page,label],i) => this.button(entry,page,label,20+i*tabWidth,70,tabWidth-6,36,{page,active:entry.page===page,fontSize:14}));
-    this.text(entry,'⠿ Mover',466,30,14,COLORS.dim,66);
-    this.text(entry,'Arrastra el título · Escala desde una esquina',200,55,12,COLORS.dim,330);
+    const turnX = WIDTH * spatialPanel.rotationGrip.left, turnWidth = WIDTH * (spatialPanel.rotationGrip.right - spatialPanel.rotationGrip.left);
+    spatialPanel.round(context,429,8,turnX-436,30,7,'#304953',COLORS.dim);
+    spatialPanel.round(context,turnX+2,8,turnWidth-4,30,7,'#304953',COLORS.dim);
+    this.text(entry,'✥ Mover',442,29,16,COLORS.text,86);
+    this.text(entry,'↻ Girar',turnX+17,29,16,COLORS.text,86);
+    const inXR = this.ctx.vrMode || this.ctx.renderer?.xr?.isPresenting;
+    this.text(entry,inXR ? 'Mueve la mano o gira la muñeca · Escala por las esquinas' :
+      'Arrastra · Rueda para acercar o girar · Escala por las esquinas',205,55,13,COLORS.dim,460);
     if (!packing && !station) {
       const scopeLabel = {line:'LÍNEA', segment:'TRAMO', module:'MÓDULO'}[entry.config.scope || 'line'];
       this.button(entry, 'scope', 'ALCANCE: ' + (entry.moduleOnly ? 'MÓDULO' : scopeLabel), 828, 70, 176, 36);

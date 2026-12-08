@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 
 const require = createRequire(import.meta.url);
 const T = require('three');
-const {SpatialPanelGrip} = require('../../packages/render-three/src/SpatialPanelGrip.cjs');
+const {SpatialPanelGrip, SpatialPanelFrame} = require('../../packages/render-three/src/SpatialPanelGrip.cjs');
 const bindDesktop = require('../../packages/render-three/src/DesktopPanelPointer.cjs');
 
 test('desktop begins on press, captures a locked drag, and leaves panel buttons clickable', () => {
@@ -30,25 +30,43 @@ test('desktop begins on press, captures a locked drag, and leaves panel buttons 
     camera.position.y = .45;
     assert.ok(send('pointerdown'));
     assert.ok(grip.gesture);
-    assert.ok(send('pointermove',{movementX:60}));
-    assert.ok(frame.position.x > .1);
+    assert.ok(send('pointermove',{movementX:60,movementY:-35}));
+    assert.ok(frame.position.x > .1 && frame.position.y > .06);
+    assert.ok(send('wheel',{deltaY:200,deltaMode:0}));
+    assert.ok(Math.abs(frame.position.z + .4) < 1e-6);
+    assert.ok(send('wheel',{deltaY:-200,deltaMode:0}));
+    assert.ok(Math.abs(frame.position.z) < 1e-6);
     assert.ok(send('pointerup'));
     assert.equal(grip.gesture,null);
+    assert.equal(send('wheel',{deltaY:100}),false);
     doc.pointerLockElement = null;
-    root.updateWorldMatrix(true,true);
-    const corner = face.localToWorld(new T.Vector3(.47,.47,0)).project(camera);
-    const cursor = {clientX:(corner.x+1)*400,clientY:(1-corner.y)*300};
+    const project = (x,y) => {
+      root.updateWorldMatrix(true,true);
+      const p = face.localToWorld(new T.Vector3(x,y,0)).project(camera);
+      return {clientX:(p.x+1)*400,clientY:(1-p.y)*300};
+    };
+    const cursor = project(.47,.47);
     assert.ok(send('pointerdown',cursor));
     send('pointermove',{clientX:cursor.clientX+50,clientY:cursor.clientY-50});
     assert.ok(frame.scale.x > 1);
     send('pointercancel');
     assert.equal(grip.gesture,null);
+    const rotate = project(.09,.45);
+    assert.ok(send('pointerdown',rotate));
+    const destination = {clientX:rotate.clientX+75,clientY:rotate.clientY+45};
+    send('pointermove',destination);
+    assert.ok(Math.abs(frame.quaternion.x) > .03 && Math.abs(frame.quaternion.y) > .03);
+    const dragged = frame.quaternion.clone();
+    assert.ok(send('wheel',{deltaY:100}));
+    assert.ok(Math.abs(frame.quaternion.dot(dragged)) < .995);
+    send('pointerup',destination);
+    assert.equal(send('pointerdown',project(0,0)),false);
   } finally {dispose(); face.geometry.dispose(); face.material.dispose();}
   assert.equal(handlers.size,0);
 });
 
 function panel() {
-  const owner = new T.Group(), frame = new T.Group(), front = new T.Group(), back = new T.Group();
+  const owner = new T.Group(), frame = new SpatialPanelFrame(), front = new T.Group(), back = new T.Group();
   owner.position.set(3, 1.5, -2);
   owner.rotation.y = .37;
   owner.scale.set(2.08, 1.17, .018);
@@ -77,10 +95,12 @@ test('either side and every corner resize around the opposite corner in world sp
   for (const desktop of [true, false]) {
     for (const side of ['front', 'back']) {
       for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        const p = panel(), face = p[side], start = pointOn(face, x * .49, y * .49);
+        const p = panel(), face = p[side];
+        p.frame.rotation.set(.27,-.19,.12);
+        const start = pointOn(face, x * .49, y * .49);
         const anchor = pointOn(face, -x * .49, -y * .49), controller = pointer(face, start, desktop);
         const hit = {object:face, uv:{x:x > 0 ? .98 : .02, y:y > 0 ? .98 : .02}, point:start};
-        assert.ok(p.grip.begin(hit, controller, p.back));
+        assert.ok(p.grip.begin(hit, controller));
         controller.position.addScaledVector(start.clone().sub(anchor), .4);
         p.grip.end(controller);
         assert.ok(Math.abs(p.frame.scale.x - 1.4) < 1e-6);
@@ -93,7 +113,7 @@ test('either side and every corner resize around the opposite corner in world sp
 });
 
 test('direct fingertip drag remains captured by one hand and never catches button presses', () => {
-  const {grip, frame, front, back} = panel(), hand = new T.Group(), rig = new T.Group();
+  const {grip, frame, front} = panel(), hand = new T.Group(), rig = new T.Group();
   const start = pointOn(front, 0, .45), hit = {object:front, point:start, uv:{x:.5, y:.95}};
   rig.position.set(-1, 0, 2);
   rig.add(hand);
@@ -101,8 +121,8 @@ test('direct fingertip drag remains captured by one hand and never catches butto
   const tip = rig.worldToLocal(start.clone());
   hand.userData.xrHandContact = {indexTip:tip, pokeValid:true};
   const input = {controller:hand, userData:{xrDirectTouch:true}};
-  assert.equal(grip.begin({...hit, uv:{x:.5, y:.5}}, input, back), false);
-  assert.ok(grip.begin(hit, input, back));
+  assert.equal(grip.begin({...hit, uv:{x:.5, y:.5}}, input), false);
+  assert.ok(grip.begin(hit, input));
   grip.end({});
   assert.ok(grip.gesture);
   const before = frame.getWorldPosition(new T.Vector3());
@@ -114,4 +134,42 @@ test('direct fingertip drag remains captured by one hand and never catches butto
   grip.end(input, true);
   assert.ok(frame.getWorldPosition(new T.Vector3()).distanceTo(before) < 1e-6);
   assert.equal(grip.gesture, null);
+});
+
+test('wrist rotation keeps the grip in hand and the mounted screen rectangular on both faces', () => {
+  for (const side of ['front','back']) {
+    const p = panel(), face = p[side], rig = new T.Group(), hand = new T.Group();
+    const anchor = new T.Vector3(.09,.45,0), start = pointOn(face,anchor.x,anchor.y);
+    rig.position.set(.3,1,.1);
+    rig.rotation.y = -.4;
+    rig.add(hand);
+    rig.updateWorldMatrix(true,true);
+    hand.userData.xrHandContact = {indexTip:rig.worldToLocal(start.clone()),pokeValid:true};
+    const input = {controller:hand, userData:{xrDirectTouch:true}};
+    assert.ok(p.grip.begin({object:face,point:start,uv:{x:.59,y:.95}},input));
+    hand.rotation.set(.23,.51,-.33);
+    hand.userData.xrHandContact.indexTip.add(new T.Vector3(.10,-.03,-.21));
+    p.grip.end(input);
+    assert.ok(1-Math.abs(p.frame.quaternion.w) > .03);
+    assert.ok(pointOn(face,anchor.x,anchor.y).distanceTo(rig.localToWorld(hand.userData.xrHandContact.indexTip.clone())) < 1e-6);
+    const center = pointOn(face,0,0);
+    const width = pointOn(face,1,0).sub(center), height = pointOn(face,0,1).sub(center);
+    assert.ok(Math.abs(width.length()-2.08) < 1e-6 && Math.abs(height.length()-1.17) < 1e-6);
+    assert.ok(Math.abs(width.dot(height)) < 1e-6);
+  }
+});
+
+test('a controller can turn the display with its tracked wrist while its pointing ray stays still', () => {
+  const p = panel();
+  const start = pointOn(p.front,.09,.45);
+  const controller = pointer(p.front,start,false);
+  const ray = new T.Group(), wrist = new T.Group();
+  ray.name = 'raycasterContext';
+  controller.add(ray);
+  controller.userData.gripObject = wrist;
+  assert.ok(p.grip.begin({object:p.front,point:start,uv:{x:.59,y:.95}},controller));
+  wrist.rotation.z = .62;
+  p.grip.end(controller);
+  assert.ok(1 - Math.abs(p.frame.quaternion.w) > .04);
+  assert.ok(start.distanceTo(pointOn(p.front,.09,.45)) < 1e-6);
 });

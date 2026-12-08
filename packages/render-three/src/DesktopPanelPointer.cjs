@@ -47,11 +47,11 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
     }
     if (!selected || !handle(nearest.uv)) return;
     controller.userData.spatialPanelRay = raycaster.ray;
-    if (!selected.grip.begin(nearest,controller,selected.backPlane)) {
+    if (!selected.grip.begin(nearest,controller,ctx.camera)) {
       delete controller.userData.spatialPanelRay;
       return;
     }
-    drag = {entry:selected,controller,id:event.pointerId};
+    drag = {entry:selected,controller,id:event.pointerId,locked:doc.pointerLockElement === canvas};
     consumeClick = true;
     consume(event);
     if (!doc.pointerLockElement) canvas.setPointerCapture?.(drag.id);
@@ -76,11 +76,23 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
       if (event.type === 'click') consumeClick = false;
     }
   }
+  function wheel(event) {
+    if (!drag) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.getBoundingClientRect().height : 1;
+    if (drag.entry.grip.wheel(event.deltaY * unit)) consume(event);
+  }
+  function lockChange() {
+    if (drag?.locked && doc.pointerLockElement !== canvas) end();
+  }
   const handlers = {pointerdown:down,pointermove:move,pointerup:end,pointercancel:end,lostpointercapture:end,blur:end,
     mousedown:mouse,mousemove:mouse,mouseup:mouse,click:mouse};
   for (const [name,fn] of Object.entries(handlers)) win.addEventListener(name,fn,true);
+  win.addEventListener('wheel',wheel,{capture:true,passive:false});
+  doc.addEventListener?.('pointerlockchange',lockChange);
   return () => {
     end();
+    win.removeEventListener('wheel',wheel,true);
+    doc.removeEventListener?.('pointerlockchange',lockChange);
     for (const [name,fn] of Object.entries(handlers)) win.removeEventListener(name,fn,true);
   };
 };

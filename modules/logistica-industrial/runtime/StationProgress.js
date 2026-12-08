@@ -53,7 +53,9 @@ export default class StationProgress {
       }
       const key = this.scope(), operations = extension?.operations;
       if (action === 'save') {
-        const panels = Array.from(entries.values(), ({owner, frame}) => [owner.userData.editorId, frame.position.toArray(), frame.scale.toArray()]);
+        const panels = Array.from(entries.values(), ({owner, frame}) => [
+          owner.userData.editorId, frame.position.toArray(), frame.scale.toArray(), frame.quaternion.toArray()
+        ]);
         const data = {simulation:captureSimulation(simulation), panels, savedAt:Date.now(),
           demo:operations?.exportLedger?.(), practice:editor?.practiceController?.roomLedger?.(),
           paused:ctx.demo?.paused ?? editor?.simulationPaused, position:ctx.cameraRig?.position.toArray(), heading:ctx.cameraRig?.quaternion.toArray()};
@@ -77,13 +79,16 @@ export default class StationProgress {
           ctx.cameraRig.position.fromArray(data.position);
           ctx.cameraRig.quaternion.fromArray(data.heading);
         }
-        const placements = new Map(data.panels.map(([id, position, scale]) => [id, {position, scale}]));
+        const placements = new Map(data.panels.map(([id, position, scale, rotation]) => [id, {position, scale, rotation}]));
         for (const {owner, frame, grip} of entries.values()) {
           const saved = placements.get(owner.userData.editorId);
           if (saved) {
+            if (grip?.gesture) grip.end(grip.gesture.input, true);
             frame.position.fromArray(saved.position);
             frame.scale.fromArray(saved.scale);
-            frame.updateMatrixWorld(true);
+            if (saved.rotation) frame.quaternion.fromArray(saved.rotation);
+            else frame.quaternion.set(0,0,0,1);
+            frame.updateWorldMatrix(true,true);
             if (grip) grip.moved = true;
           }
         }
