@@ -117,7 +117,7 @@ class EquipmentDesignSession {
   }
   assertTurnAvailable(operations) {
     const {ctx} = this.runtime;
-    if (this.applying) throw new Error('El cambio ya está en curso.');
+    if (this.applying || this.runtime.facilityLayout?.applying) throw new Error('Hay un ajuste de la instalación o de un equipo en curso.');
     if (ctx.drivingVehicle || this.runtime.held?.size || ctx.studio?.sharedGrabs?.size ||
         operations?.missions?.active || this.runtime.packingChallenge?.status()?.phase === 'running') {
       throw new Error('Baja del vehículo, libera las cargas y termina la misión antes de cambiar el turno.');

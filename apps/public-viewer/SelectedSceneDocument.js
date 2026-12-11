@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import behaviorSchema from '../../modules/logistica-industrial/contracts/behaviors.js';
 import {createIndustrialPrefab} from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
 import bakedPositions from '../../packages/tools/cad/schema/position-codec.cjs';
+import {facilityFinishSlot} from '../../modules/logistica-industrial/runtime/FacilityLayout.js';
+import {physicalSurfaceMaterial} from '../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const PREFABS = new Set(['source', 'robot', 'conveyor', 'palletQueue', 'vehicle', 'product']);
@@ -84,6 +86,11 @@ export default class SelectedSceneDocument {
     if (content.userData.editorConveyorTop !== undefined) object.userData.editorConveyorTop = content.userData.editorConveyorTop;
     defaults(content, record.id); object.userData.editorDefaultBehaviors = content.userData.editorDefaultBehaviors;
     object.add(content); state(object, record); this.root.add(object);
+    if (facilityFinishSlot({object, descriptor}) && content.material.isMeshStandardMaterial) {
+      const original = content.material;
+      content.material = physicalSurfaceMaterial(original);
+      original.dispose();
+    }
     const nodes = new Map();
     const visit = (node, path) => {
       if (node.userData.editorPrefabNode) {

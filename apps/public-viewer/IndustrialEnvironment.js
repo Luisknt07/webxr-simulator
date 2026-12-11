@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import industrialLighting from '../../packages/render-three/schema/industrial-lighting.js';
 import industrialSurfaces from '../../packages/render-three/schema/industrial-surfaces.js';
+import {facilityLayoutSession} from '../../modules/logistica-industrial/runtime/FacilityLayout.js';
+import FacilityComponents from '../../modules/logistica-industrial/runtime/FacilityComponents.js';
+import FacilitySurfaceFinishes from '../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js';
 
 const bound = (value, fallback, low, high) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
 
@@ -31,26 +34,72 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   const surfaceDetail = new industrialSurfaces.Detail(THREE); stats.surfaceDetail = surfaceDetail.stats;
   const architecture = industrialSurfaces.architecture, mapPool = new architecture.MapPool(THREE, ctx);
   const mapped = [], textureRefs = new Set();
+  const facilityComponents = new FacilityComponents();
+  const facilitySurfaceFinishes = new FacilitySurfaceFinishes();
   let mapEdge = 0;
+  let design = null, designEdge = 0, designRefs = new Set(), replacements = [];
+  function loadMaps(material, settings, refs, edge, current) {
+    if (typeof Image !== 'function') return;
+    for (const [field, slot] of Object.entries(architecture.fields)) {
+      if (!settings[field] || (field === 'texture' && settings.colorMapMode === 'none')) continue;
+      const entry = mapPool.acquire(settings[field], refs, edge);
+      material[slot] = entry.texture;
+      material.needsUpdate = true;
+      entry.ready.then(texture => {
+        if (!disposed && current() && texture) { material[slot] = texture; material.needsUpdate = true; }
+      }).catch(() => {
+        if (!disposed && current() && !entry.reported) { entry.reported = true; console.warn('No se pudo cargar el acabado ' + settings[field]); }
+      });
+    }
+  }
   function syncArchitecture() {
     if (!mapped.length || typeof Image !== 'function') return;
     const edge = mapPool.edge();
     if (edge === mapEdge) return;
     mapPool.release(textureRefs);
     mapEdge = edge;
-    for (const {material, settings} of mapped) {
-      for (const [field, slot] of Object.entries(architecture.fields)) {
-        if (!settings[field] || (field === 'texture' && settings.colorMapMode === 'none')) continue;
-        material[slot] = null;
-        material.needsUpdate = true;
-        const entry = mapPool.acquire(settings[field], textureRefs, edge);
-        entry.ready.then(texture => {
-          if (!disposed && edge === mapEdge && texture) { material[slot] = texture; material.needsUpdate = true; }
-        }).catch(() => {
-          if (!disposed && !entry.reported) { entry.reported = true; console.warn('No se pudo cargar el acabado ' + settings[field]); }
-        });
-      }
+    for (const {material, settings} of mapped) loadMaps(material, settings, textureRefs, edge, () => edge === mapEdge);
+  }
+  function restoreDesign() {
+    for (const {mesh, original, installed, owned} of replacements) {
+      if (mesh.material === installed) mesh.material = original;
+      owned.forEach(material => material.dispose());
     }
+    replacements = [];
+  }
+  function syncFacilityDesign(next) {
+    const edge = mapPool.edge();
+    if (next === design && (!next || edge === designEdge)) return;
+    facilitySurfaceFinishes.dispose();
+    restoreDesign();
+    const previousRefs = designRefs, refs = designRefs = new Set();
+    design = next; designEdge = edge;
+    next?.forEach((settings, object) => {
+      const mesh = object.children[0];
+      if (!mesh.isMesh || mesh.userData.editorRuntimeHelper || mesh.userData.editorGeometryReplaced) return;
+      const original = mesh.material, owned = [];
+      const paint = base => {
+        if (!base?.isMeshStandardMaterial || base.transparent && base.opacity < 1) return base;
+        const material = base.clone();
+        material.color.set(settings.color).convertSRGBToLinear();
+        material.roughness = settings.roughness; material.metalness = settings.metalness;
+        if (material.isMeshPhysicalMaterial) {
+          material.clearcoat = settings.clearcoat;
+          material.clearcoatRoughness = settings.clearcoatRoughness;
+        }
+        for (const slot of Object.values(architecture.fields)) material[slot] = null;
+        if (architecture.supports(settings)) {
+          architecture.installShader(THREE, material, settings);
+          material.normalScale.setScalar(settings.normalStrength ?? 1);
+          loadMaps(material, settings, refs, edge, () => designRefs === refs);
+        }
+        owned.push(material);
+        return material;
+      };
+      const installed = Array.isArray(original) ? original.map(paint) : paint(original);
+      if (owned.length) { mesh.material = installed; replacements.push({mesh, original, installed, owned}); }
+    });
+    mapPool.release(previousRefs);
   }
   const ceiling = new industrialLighting.CeilingLighting(THREE);
   ceiling.update(documentModel, documentModel.roomId, 0, config.industrialInterior);
@@ -95,6 +144,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
         if (settings && architecture.supports(settings)) {
           saved.maps = Object.fromEntries(Object.values(architecture.fields).map(slot => [slot, material[slot]]));
           saved.compile = material.onBeforeCompile; saved.normalScale = material.normalScale.clone();
+          saved.metalOverride = material.architectureMetalOverride;
           architecture.installShader(THREE, material, settings);
           material.normalScale.setScalar(settings.normalStrength ?? 1);
           mapped.push({material, settings});
@@ -118,6 +168,12 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   const sync = (delta = 0) => {
     if (disposed || lost) return;
     syncArchitecture();
+    const simulation = ctx.demo?.simulation;
+    const plan = simulation && (simulation.facilityLayout || (documentModel.studio.facilityAppearances?.length && facilityLayoutSession(simulation)));
+    const appearance = plan ? plan.appearancePresentation(documentModel.roomId) : null;
+    syncFacilityDesign(appearance?.materials || null);
+    facilitySurfaceFinishes.sync(plan?.appearanceFinishes(documentModel.roomId));
+    facilityComponents.sync(appearance?.components || null);
     const current = ctx.graphics && ctx.graphics.getLimits ? ctx.graphics.getLimits() : null, xr = !!(ctx.vrMode || renderer && renderer.xr && renderer.xr.isPresenting);
     const headset=!!(ctx.graphics&&ctx.graphics.hints&&ctx.graphics.hints.standaloneXR);
     const features = industrialLighting.budget(current, ctx.graphics?.hints, xr, config.renderQuality);
@@ -125,11 +181,15 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     // not launch its offscreen GPU passes in an immersive recovery frame.
     if(!xr)syncReflections();
     const areaLights = ceiling.sync(scene, renderer, features.areaLights);
-    fill.intensity = bound(industrialLighting.litIntensity(config, 'ambientIntensity', areaLights), .25, 0, 2);
-    sun.intensity = bound(industrialLighting.litIntensity(config, 'sunIntensity', areaLights), .6, 0, 2);
+    const lighting = plan?.lighting(documentModel.roomId);
+    fill.color.set(lighting?.fill || config.horizonColor || '#c5ced2');
+    sun.color.set(lighting?.key || config.sunColor || '#fff1df');
+    fill.intensity = bound(industrialLighting.litIntensity(config, 'ambientIntensity', areaLights), .25, 0, 2) * (lighting?.ambient || 1);
+    sun.intensity = bound(industrialLighting.litIntensity(config, 'sunIntensity', areaLights), .6, 0, 2) * (lighting?.direct || 1);
+    if (renderer) renderer.toneMappingExposure = bound(config.exposure, .87, .4, 2) * (lighting?.exposure || 1);
     stats.ambientIntensity = fill.intensity;
     surfaceDetail.sync(documentModel, documentModel.roomId, !!config.industrialInterior && (!headset || features.concreteEdge > 0), 0,
-      features.concreteEdge, Math.min(4, current?.maxAnisotropy || 2));
+      features.concreteEdge, Math.min(4, current?.maxAnisotropy || 2), design);
     const finishEnabled = !!(config.industrialInterior && features.equipmentEdge);
     if (finishEnabled) finishes?.sync(documentModel.roomId, delta);
     else if (finishesActive) finishes?.dispose();
@@ -149,6 +209,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   sync();
   return {sun, stats, sync, dispose() {
     if (disposed) return; disposed = true;
+    facilityComponents.dispose(); facilitySurfaceFinishes.dispose(); restoreDesign(); mapPool.release(designRefs);
     ceiling.dispose(); surfaceDetail.dispose(); finishes?.dispose(); mapPool.release(textureRefs);
     if (canvas && canvas.removeEventListener) {canvas.removeEventListener('webglcontextlost', loseContext); canvas.removeEventListener('webglcontextrestored', restoreContext);}
     lights.forEach(light => scene.remove(light)); releaseShadow(); releaseReflections();
@@ -157,7 +218,10 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     surfaces.forEach(saved => {const material = saved.material; material.color.copy(saved.color); material.roughness = saved.roughness; material.metalness = saved.metalness;
       if (material.emissive && saved.emissive) material.emissive.copy(saved.emissive); material.emissiveIntensity = saved.emissiveIntensity;
       material.opacity = saved.opacity; material.transparent = saved.transparent; material.depthWrite = saved.depthWrite;
-      if (saved.maps) {Object.assign(material, saved.maps); material.onBeforeCompile = saved.compile; material.normalScale.copy(saved.normalScale);}
+      if (saved.maps) {
+        Object.assign(material, saved.maps); material.onBeforeCompile = saved.compile;
+        material.normalScale.copy(saved.normalScale); material.architectureMetalOverride = saved.metalOverride;
+      }
       if (saved.colorSpace === undefined) delete material.userData.studioColorSpace; else material.userData.studioColorSpace = saved.colorSpace; material.needsUpdate = true;});
     scene.background = previous.background; scene.fog = previous.fog; scene.environment = previous.environment;
     if (renderer) {renderer.toneMappingExposure = previous.exposure; if (renderer.shadowMap) renderer.shadowMap.enabled = previous.shadows;}

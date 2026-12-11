@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {designSession} from '../functions/equipamiento/runtime/EquipmentDesignSession.js';
+import {facilityLayoutSession} from './FacilityLayout.js';
+import facilityDesigns from '../functions/presentacion/schema/facility-designs.cjs';
 import {createProductVisual} from '../functions/presentacion/runtime/IndustrialPrefabs.js';
 
 const FORMAT = 'hello-studio-execution';
@@ -207,8 +209,12 @@ export function captureSimulation(runtime, options = {}) {
     events: runtime.events, running: runtime.running,
     productionAnalytics: runtime.productionAnalytics && runtime.productionAnalytics.exportState({historySamples: options.analyticsHistorySamples})}, registry.keys);
   const layout=runtime.equipmentDesign?.active;
+  const facilityLayout = runtime.facilityLayout?.mounted?.spec;
+  const appearance = runtime.facilityLayout?.turnAppearance(runtime.roomId)?.value;
+  const facilityAppearance = appearance?.components || appearance?.textures || appearance?.finishes || appearance?.lighting ? appearance : appearance?.id;
   return {format: FORMAT, version: VERSION, roomId: runtime.roomId, configuration: configuration(runtime), descriptors, graph,
-    ...(layout?.edits.length ? {equipmentDesign:layout} : {})};
+    ...(layout?.edits.length ? {equipmentDesign:layout} : {}), ...(facilityLayout ? {facilityLayout} : {}),
+    ...(facilityAppearance ? {facilityAppearance} : {})};
 }
 
 function transform(object, saved, registry) {
@@ -231,12 +237,25 @@ export function restoreSimulation(runtime, saved, options = {}) {
   if (!saved || saved.format !== FORMAT || saved.version !== VERSION || !Array.isArray(saved.descriptors) || saved.descriptors.length > 500 ||
     typeof saved.roomId !== 'string' || typeof saved.configuration !== 'string') error('el formato o la versión no son compatibles.');
   if (!saved.graph || !Array.isArray(saved.graph.nodes) || saved.graph.nodes.length > MAX_NODES) error('el estado está dañado.');
+  let appearance;
+  if (saved.facilityAppearance !== undefined) {
+    try { appearance = facilityDesigns.normalize(saved.facilityAppearance); }
+    catch (_) { error('el diseño de la instalación no es compatible.'); }
+  }
   if (options.reuse && runtime.held.size) error('suelta las cargas antes de actualizar el estado compartido.');
   const previous=runtime.equipmentDesign?.active;
+  const previousLayout = runtime.facilityLayout?.active;
+  const facility = runtime.facilityLayout || ((saved.facilityLayout || saved.facilityAppearance) && facilityLayoutSession(runtime));
+  const facilityChanged = facility && facility.select(saved.facilityLayout, saved.roomId);
   const design=runtime.equipmentDesign || (saved.equipmentDesign && designSession(runtime));
   const changed=design && design.select(saved.equipmentDesign,saved.roomId);
-  const reuse = !changed && options.reuse === true && runtime.roomId === saved.roomId && (runtime.running || runtime.records.size) && configuration(runtime) === saved.configuration;
+  const reuse = !facilityChanged && !changed && options.reuse === true && runtime.roomId === saved.roomId && (runtime.running || runtime.records.size) && configuration(runtime) === saved.configuration;
   if (runtime.ctx && runtime.ctx.vehicleDriving && runtime.ctx.drivingVehicle) runtime.ctx.vehicleDriving.unmount(true);
+  const ctx = runtime.ctx;
+  const rebind = !reuse && (facility?.active || facility?.mounted);
+  const interactions = rebind ? (ctx.demo?.simulation === runtime ? [ctx.demo.interactions] :
+    ctx.editor?.simulation === runtime ? [ctx.editor.interactions, ctx.editor.behaviors] : []).filter(Boolean) : [];
+  interactions.forEach(layer => layer.stop());
   try {
     if (!reuse) runtime.start(saved.roomId);
     if (configuration(runtime) !== saved.configuration) error('cambió la configuración del escenario.');
@@ -416,11 +435,15 @@ export function restoreSimulation(runtime, saved, options = {}) {
     runtime.refreshVariables();
     if (runtime.productionAnalytics) { runtime.observeProduction(0); runtime.productionAnalytics.importState(state.productionAnalytics); }
     if (runtime.ctx.collisionWorld) runtime.ctx.collisionWorld.invalidate();
+    facility?.restoreAppearance(saved.roomId, appearance);
     return runtime.getSnapshot();
   } catch (cause) {
     runtime.stop();
     if(design)design.select(previous,saved.roomId);
+    if (facility) facility.select(previousLayout, saved.roomId);
     throw cause;
+  } finally {
+    if (runtime.running) interactions.forEach(layer => layer.start(saved.roomId));
   }
 }
 

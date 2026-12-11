@@ -155,11 +155,11 @@ export default class WorkshopView{
   node.matrixWorldNeedsUpdate = true;
  }
  sync(items,snap=false){const ids=new Set(items.map(v=>v.id));for(const [id]of this.nodes)if(!ids.has(id))this.remove(id);const now=performance.now();
-  for(const item of items){let entry=this.nodes.get(item.id), priorPanel;if(entry&&(entry.item.label!==item.label||item.kind==='browser'&&entry.item.url!==item.url)){priorPanel=entry;this.remove(item.id);entry=null;}const fresh=!entry;if(!entry){this.build(item);entry=this.nodes.get(item.id);if(priorPanel?.frame&&entry.frame){entry.frame.position.copy(priorPanel.frame.position);entry.frame.quaternion.copy(priorPanel.frame.quaternion);entry.frame.scale.copy(priorPanel.frame.scale);entry.bar.setMode(priorPanel.bar.mode);}}entry.item=item;entry.revision=item.revision;const surface=this.workshop.projectSurfaces?.get(item.id);if(surface){this.applyProjectPose(entry,surface);continue;}const drag=this.workshop.gesture,lease=this.workshop.moving.get(item.id),visual=entry.visualAt&&now-entry.visualAt<500&&lease&&lease.leaseId===entry.visualLeaseId;if(!visual||snap){entry.targetPosition.fromArray(item.position);entry.targetQuaternion.fromArray(item.quaternion).normalize();}if(!drag||drag.id!==item.id){if(fresh||snap||!this.workshop.roomId||entry.node.position.distanceToSquared(entry.targetPosition)>9){entry.node.position.copy(entry.targetPosition);entry.node.quaternion.copy(entry.targetQuaternion);}}entry.node.visible=!(item.kind==='stroke'&&item.boardId);}
+  for(const item of items){let entry=this.nodes.get(item.id), priorPanel;if(entry&&(entry.item.label!==item.label||item.kind==='browser'&&entry.item.url!==item.url)){priorPanel=entry;this.remove(item.id);entry=null;}const fresh=!entry;if(!entry){this.build(item);entry=this.nodes.get(item.id);if(priorPanel?.frame&&entry.frame){entry.frame.position.copy(priorPanel.frame.position);entry.frame.quaternion.copy(priorPanel.frame.quaternion);entry.frame.scale.copy(priorPanel.frame.scale);entry.bar.setMode(priorPanel.bar.mode);}}entry.item=item;entry.revision=item.revision;const surface=this.workshop.projectSurfaces?.get(item.id);if(surface){this.applyProjectPose(entry,surface);continue;}const drag=this.workshop.gesture,lease=this.workshop.moving.get(item.id),visual=entry.visualAt&&now-entry.visualAt<500&&lease&&lease.leaseId===entry.visualLeaseId;if(!visual||snap){entry.targetPosition.fromArray(item.position);this.workshop.offsetStationPanel?.(item,entry.targetPosition);entry.targetQuaternion.fromArray(item.quaternion).normalize();}if(!drag||drag.id!==item.id){if(fresh||snap||!this.workshop.roomId||entry.node.position.distanceToSquared(entry.targetPosition)>9){entry.node.position.copy(entry.targetPosition);entry.node.quaternion.copy(entry.targetQuaternion);}}entry.node.visible=!(item.kind==='stroke'&&item.boardId);}
   const byBoard=new Map();for(const stroke of items)if(stroke.boardId){if(!byBoard.has(stroke.boardId))byBoard.set(stroke.boardId,[]);byBoard.get(stroke.boardId).push(stroke);}
   for(const item of items)if(item.kind==='board'){const entry=this.nodes.get(item.id),canvas=entry.node.userData.boardCanvas,d=canvas.getContext('2d');if(!d)continue;const width=canvas.workshopLogicalWidth,height=canvas.workshopLogicalHeight,strokes=byBoard.get(item.id)||[],signature=strokes.map(v=>v.id+':'+v.revision).join('|');if(entry.signature===signature)continue;entry.signature=signature;spatialPanel.paint(d,width,height,{fill:'rgba(244,249,251,.92)',stroke:'rgba(255,255,255,.7)'});d.lineCap='round';d.lineJoin='round';for(const stroke of strokes){d.strokeStyle=stroke.color;d.lineWidth=stroke.width/2.4*width;d.beginPath();stroke.points.forEach((p,i)=>d[i?'lineTo':'moveTo']((p[0]/2.4+.5)*width,(.5-p[1]/1.4)*height));d.stroke();}entry.node.userData.boardTexture.needsUpdate=true;}
  }
- visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
+ visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
 
  cursor(point,direction,pen=false,color='#0cc9a2'){if(!point){if(this.pointer)this.pointer.visible=false;return;}if(!this.pointer){this.pointer=new THREE.Group();this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(.009,8,6),new THREE.MeshBasicMaterial({color,toneMapped:false,depthTest:false}));this.pen=new THREE.Mesh(new THREE.CylinderBufferGeometry(.006,.008,.09,8),new THREE.MeshStandardMaterial({color:'#264552',roughness:.55}));this.pen.rotation.x=Math.PI/2;this.pen.position.z=.05;this.pointer.add(this.tip,this.pen);this.pointer.traverse(o=>{Object.assign(o.userData,{editorRuntimeHelper:true,editorNonCollidable:true});o.raycast=()=>{};});this.tip.renderOrder=999;this.group.add(this.pointer);}this.pointer.visible=true;this.pointer.position.copy(point);if(direction)this.pointer.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);this.tip.material.color.set(color);this.pen.visible=pen;}
  preview(points,color='#0cc9a2'){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest:false}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);}
@@ -168,7 +168,47 @@ export default class WorkshopView{
  stopVideo(id){const e=this.videos.get(id);if(e){const entry=this.nodes.get(id);if(entry&&entry.node.parent){const panel=entry.node.userData.browserPanel;panel.material.map=entry.node.userData.browserHomeMap;panel.material.needsUpdate=true;panel.scale.set(1,1,1);}e.video.pause();e.video.removeAttribute('src');e.video.load();e.video.remove();e.map.dispose();this.videos.delete(id);}}
  disposeNode(node){const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
  remove(id){const entry=this.nodes.get(id);if(entry){entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
- tick(){const s=this.studio,now=performance.now(),dt=this.lastTick?Math.min(.1,Math.max(0,(now-this.lastTick)/1000)):1/60;this.lastTick=now;this.group.visible=!s.editor.active;const scene=s.ctx.scene||s.editor.root;if(scene&&this.group.parent!==scene)scene.add(this.group);const alpha=1-Math.exp(-22*dt);for(const [id,entry]of this.nodes){entry.bar?.setView(true,!s.editor.active);if(entry.surface)this.applyProjectPose(entry,entry.surface);else if(!this.workshop.gesture||this.workshop.gesture.id!==id){entry.node.position.lerp(entry.targetPosition,alpha);entry.node.quaternion.slerp(entry.targetQuaternion,alpha);}if(entry.item.kind==='browser'&&!this.videos.has(id)){const presentation=s.roomPresentation,map=entry.item.type==='home'&&presentation&&presentation.element&&presentation.element.readyState>=2&&presentation.videoTexture||entry.node.userData.browserHomeMap;if(map!==entry.node.userData.browserHomeMap)this.borrowedMaps.add(map);const panel=entry.node.userData.browserPanel;if(panel.material.map!==map){panel.material.map=map;panel.material.needsUpdate=true;}}}const xr=s.ctx.renderer&&s.ctx.renderer.xr,camera=s.ctx.vrMode&&xr&&xr.getCamera?xr.getCamera(s.ctx.camera):s.ctx.camera;if(camera){camera.getWorldQuaternion(this.headQuaternion);for(const label of this.billboards)label.quaternion.copy(label.parent.getWorldQuaternion(this.parentQuaternion).inverse().multiply(this.headQuaternion));}for(const [id,e]of this.videos){const n=this.nodes.get(id);if(n&&e.video.videoWidth){const aspect=e.video.videoWidth/e.videoHeight;n.node.userData.browserPanel.scale.set(Math.min(1,aspect/1.7778),Math.min(1,1.7778/aspect),1);}}}
+ tick() {
+  const studio = this.studio, now = performance.now(), editing = studio.editor.active;
+  const dt = this.lastTick ? Math.min(.1, Math.max(0, (now - this.lastTick) / 1000)) : 1 / 60;
+  this.lastTick = now;
+  const showStation = editing && this.workshop.showStationInEditor === true && this.workshop.factoryStation;
+  this.group.visible = !editing || Boolean(showStation);
+  const scene = studio.ctx.scene || studio.editor.root;
+  if (scene && this.group.parent !== scene) scene.add(this.group);
+  const alpha = 1 - Math.exp(-22 * dt);
+  for (const [id, entry] of this.nodes) {
+   entry.bar?.setView(true, !editing);
+   if (entry.surface) this.applyProjectPose(entry, entry.surface);
+   else if (this.workshop.gesture?.id !== id) {
+    entry.node.position.lerp(entry.targetPosition, alpha);
+    entry.node.quaternion.slerp(entry.targetQuaternion, alpha);
+   }
+   if (this.workshop.showStationInEditor && !entry.surface) {
+    if (editing) entry.node.visible = Boolean(showStation && entry.item.stationSlot === 'board');
+    else entry.node.visible = !(entry.item.kind === 'stroke' && entry.item.boardId);
+   }
+   if (entry.item.kind === 'browser' && !this.videos.has(id)) {
+    const presentation = studio.roomPresentation, home = entry.node.userData.browserHomeMap;
+    const map = entry.item.type === 'home' && presentation?.element?.readyState >= 2 && presentation.videoTexture || home;
+    if (map !== home) this.borrowedMaps.add(map);
+    const panel = entry.node.userData.browserPanel;
+    if (panel.material.map !== map) { panel.material.map = map; panel.material.needsUpdate = true; }
+   }
+  }
+  const xr = studio.ctx.renderer?.xr;
+  const camera = studio.ctx.vrMode && xr?.getCamera ? xr.getCamera(studio.ctx.camera) : studio.ctx.camera;
+  if (camera) {
+   camera.getWorldQuaternion(this.headQuaternion);
+   for (const label of this.billboards) label.quaternion.copy(label.parent.getWorldQuaternion(this.parentQuaternion).inverse().multiply(this.headQuaternion));
+  }
+  for (const [id, entry] of this.videos) {
+   const node = this.nodes.get(id);
+   if (!node || !entry.video.videoWidth) continue;
+   const aspect = entry.video.videoWidth / entry.video.videoHeight;
+   node.node.userData.browserPanel.scale.set(Math.min(1, aspect / 1.7778), Math.min(1, 1.7778 / aspect), 1);
+  }
+ }
 
  clear(){if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;this.pen=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}

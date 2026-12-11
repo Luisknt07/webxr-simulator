@@ -13,6 +13,9 @@ import BehaviorRuntime from './BehaviorRuntime.js';
 import InfoPanelPreview from './InfoPanelPreview.js';
 import DecalSystem from './DecalSystem.js';
 import SurfaceMaterialSystem from './SurfaceMaterialSystem.js';
+import {facilityLayoutSession} from '../../../../modules/logistica-industrial/runtime/FacilityLayout.js';
+import FacilityComponents from '../../../../modules/logistica-industrial/runtime/FacilityComponents.js';
+import FacilitySurfaceFinishes from '../../../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js';
 import WearPaintSystem from './WearPaintSystem.js';
 import WearBrush from './WearBrush.js';
 import MaterialInspector from './MaterialInspector.js';
@@ -775,6 +778,8 @@ export default class SceneEditor {
     this.hooks.clearKeyboard();
     this.ctx.goto = null;
     this.active = true;
+    try { this.simulation.facilityLayout?.adoptTurn(); }
+    catch (error) { this.toast(error.message); }
     this.ctx.raycontrol.disable();
     prepareNativeEdit(this.ctx, this.root);
     this.infoPreview.sync(this.roomId, this.camera);
@@ -905,26 +910,40 @@ export default class SceneEditor {
     if(this.practiceController){this.practiceController.dispose();this.practiceController=null;}
     if (this.equipmentStudy) this.equipmentStudy.close();
     if (this.performance && this.performance.clearPresentation) this.performance.clearPresentation();
+    this.facilityComponents?.dispose();
+    this.facilitySurfaceFinishes?.dispose();
     if (this.simulationPanel) this.simulationPanel.endSession();
     if (this.finishes) this.finishes.dispose();
     this.industrialVisuals.dispose();
     this.industrialAudio.stop();
     this.lineMonitors.dispose({releaseExtension:true});
     this.materials.dispose(); this.wearPaint.dispose();
-    this.simulation.stop(); this.behaviors.stop(); this.interactions.stop();
+    this.behaviors.stop(); this.interactions.stop(); this.simulation.stop();
   }
 
   syncSurfaceMaterials() {
     if (this.pendingEdits || this.loadingProject || this.document.loading || this.transform && this.transform.dragging) return;
-    if ((this.materials.dirty || this.materials.roomId !== this.roomId) && this.performance.clearPresentation) this.performance.clearPresentation();
-    const ready = this.materials.sync(this.roomId);
+    const facility = this.simulation.facilityLayout || (this.document.studio?.facilityAppearances?.length && facilityLayoutSession(this.simulation));
+    const appearance = facility ? facility.appearancePresentation(this.roomId) : null;
+    const overrides = appearance?.materials || null, models = appearance?.components || null;
+    const appearanceChanged = this.materials.overrides !== overrides;
+    const sameRoom = this.materials.roomId === this.roomId;
+    const componentsChanged = (this.facilityComponents?.models || null) !== models;
+    if ((appearanceChanged || componentsChanged || this.materials.dirty || !sameRoom) && this.performance.clearPresentation) this.performance.clearPresentation();
+    const ready = this.materials.sync(this.roomId, overrides);
+    const finishes = facility ? facility.appearanceFinishes(this.roomId) : null;
+    if (finishes && !this.facilitySurfaceFinishes) this.facilitySurfaceFinishes = new FacilitySurfaceFinishes();
+    this.facilitySurfaceFinishes?.sync(finishes);
+    if (models && !this.facilityComponents) this.facilityComponents = new FacilityComponents();
+    this.facilityComponents?.sync(models);
     // Animated rollers own private texture copies. Rebind those wrappers when
     // an asynchronous PBR image finishes loading, keeping its native motion.
     if (ready && ready.then && ready !== this.materialReady) {
       this.materialReady = ready;
       ready.then(() => {
         if (this.materialReady !== ready) return;
-        this.industrialVisuals.dispose(); this.industrialVisuals.invalidate(); this.performance.invalidate();
+        if (!sameRoom || !appearanceChanged) { this.industrialVisuals.dispose(); this.industrialVisuals.invalidate(); }
+        this.performance.invalidate();
       }).catch(error => this.toast(error.message));
     }
   }
@@ -938,7 +957,7 @@ export default class SceneEditor {
   stopWearBrush() { this.wearBrushTool.stop(); this.refreshAssembly(); }
   startRuntime({initialStock = 'supported', keepView = false} = {}) {
     this.simulationPaused = false;
-    if (keepView) {
+    if (keepView || this.simulation.facilityLayout?.active) {
       this.interactions.stop(); this.behaviors.stop();
       this.simulation.start(this.roomId, {initialStock});
       this.interactions.start(this.roomId); this.behaviors.start(this.roomId);
@@ -966,7 +985,7 @@ export default class SceneEditor {
     this.syncSurfaceMaterials();
     this.performance.update(this.ctx.camera, delta);
     if (this.vehicleDriving) this.vehicleDriving.beforeStep();
-    if (!this.simulationPaused) {
+    if (!this.simulationPaused && (!this.ctx.facilityLayoutOpen || this.ctx.facilityAppearanceOpen)) {
       // Use the public viewer's frame budget for a held driving input. After
       // a slow paint, a short batch of collision steps keeps the cab responsive.
       const simulationDelta=this.ctx.drivingVehicle?Math.min(delta,.1):delta;

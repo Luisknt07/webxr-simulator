@@ -242,7 +242,7 @@ export default class SurfaceMaterialSystem {
   _derived(material, state) { return !!material && material.userData && material.userData.surfaceMaterialBinding === state.id; }
   _configuration(object) {
     const data = object.userData || {};
-    const raw = (data.editorBehaviors || data.editorDefaultBehaviors || []).find(item => item.type === 'surfaceMaterial' && item.enabled !== false);
+    const raw = this.overrides?.get(object) || (data.editorBehaviors || data.editorDefaultBehaviors || []).find(item => item.type === 'surfaceMaterial' && item.enabled !== false);
     const cached = this.configurations.get(object);
     if (cached && cached.raw === raw) return cached.config;
     const config = raw ? normalizeMaterial(raw) : null;
@@ -287,7 +287,7 @@ export default class SurfaceMaterialSystem {
 
   dispose() {
     this.states.forEach(state => this._dispose(state)); this.states.clear();
-    this.dirty = true; this.roomId = null; this.ready = DONE;
+    this.dirty = true; this.roomId = null; this.ready = DONE; this.overrides = null;
   }
 
   _cloneTexture(state, source, color, flipY) {
@@ -491,9 +491,10 @@ export default class SurfaceMaterialSystem {
     return result && materialSchema.assignments(result)[0];
   }
 
-  sync(roomId) {
+  sync(roomId, overrides = null) {
     roomId = String(roomId);
     if (this.roomId !== roomId) { this.dispose(); this.roomId = roomId; }
+    if (this.overrides !== overrides) { this.overrides = overrides; this.invalidate(); }
     if (!this.dirty) {
       // Cheap checks on customized meshes detect a mechanical rebuild without
       // scanning every unrelated object or mistaking IndustrialVisuals clones

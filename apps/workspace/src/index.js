@@ -609,7 +609,7 @@ export function init() {
 }
 
 function onKeyDown(event) {
-  if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen || context.practiceReadingPanelOpen) || context.editor && context.editor.active || context.drivingVehicle) return;
+  if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen || context.practiceReadingPanelOpen || context.facilityLayoutOpen) || context.editor && context.editor.active || context.drivingVehicle) return;
   const target = event.target;
   if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || '')) {
     return;
@@ -952,7 +952,7 @@ function animate(time, frame) {
       return;
     }
 
-    updateKeyboardMovement(delta);
+    if (!context.facilityLayoutOpen) updateKeyboardMovement(delta);
     syncXRControllers(frame, delta);
     if (context.studio && context.studio.immersiveMenu) context.studio.immersiveMenu.tick(delta);
     if (context.xrLocomotion) context.xrLocomotion.tick(delta);

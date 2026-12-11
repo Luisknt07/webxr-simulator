@@ -177,9 +177,9 @@ class Detail {
     if (material.staticArchitectureBatchShader === state.wrapper) {if (state.previous.batchShader === undefined) delete material.staticArchitectureBatchShader; else material.staticArchitectureBatchShader = state.previous.batchShader;}
     material.needsUpdate = true;
   }
-  sync(document, roomId, enabled, version, edge = 0, anisotropy = 2) {
+  sync(document, roomId, enabled, version, edge = 0, anisotropy = 2, overrides = null) {
     if (!enabled || !document || !document.additions) {this.dispose(); return;}
-    const root = document.getRoot && document.getRoot(roomId), key = [document, roomId, root, root && root.visible, document.loadGeneration, version, document.additions.size];
+    const root = document.getRoot && document.getRoot(roomId), key = [document, roomId, root, root && root.visible, document.loadGeneration, version, document.additions.size, overrides];
     const now = Date.now(), changed = !this.key || key.some((value, index) => value !== this.key[index]);
     if (!changed && this.lastPhoto === this.photo && (!this.bindings.size || edge === this.photoEdge) && now - this.lastScan < 350) return;
     this.key = key; this.lastScan = now; this.stats.scans++;
@@ -187,6 +187,7 @@ class Detail {
     document.additions.forEach(entry => {
       if (entry.roomId && entry.roomId !== roomId || !entry.object) return;
       if (changed) entries.push(entry);
+      if (overrides?.has(entry.object)) return;
       const kind = kindOf(entry, document); if (!kind) return;
       if (kind === 'floor') {entry.object.updateWorldMatrix(true, true);const bounds = new this.THREE.Box3().setFromObject(entry.object);ground.union(bounds);floorY = ground.max.y;}
       entry.object.traverse(node => {

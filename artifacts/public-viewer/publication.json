@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "a5ed06bc182de724defb45a3086521ad15430754",
-  "bundleSha256": "42957c9463b87337321f793895d5e1ed1f7f1ec3ad58cd8199e1c62cc1a03a8c",
+  "revision": "cc82aae62341a7e859739dfde17d0ada32278f88",
+  "bundleSha256": "fcb08f6917af36a50c74305ef3b2d096d5e2292201a5103a25c8b4489f7a3bb7",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,11 +18,11 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "7d0fb9ec6d2783610efff23fc73bd784047de9097648d30c52cfc310f28ba1a3"
+      "sha256": "adef4468b03c297db8c3be0830a94e17b9ee6e57b793dda6524978f974586ade"
     },
     {
       "path": "index.html",
-      "sha256": "06226f94c6ffa596fde3ec5402ecca9cc44a1f8b058b7cd1e2b9a245a09b938f"
+      "sha256": "fb3a53bf9149fe63dd051591a9e1884d7d682715dd4f54be07ba89f49d666a14"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -113,12 +113,48 @@
       "sha256": "73bf8ef25aabd394ddd4fe5a91495f0f272e6dedcd686f6909768a788b41c6b1"
     },
     {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-neutral-1024.jpg",
+      "sha256": "ca2851d10b141ab9e32d17b07386895c42527d0f1ddc1ab143f6215df1553bdc"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-neutral-512.jpg",
+      "sha256": "f4686f9840fd16cefb0e04758d7c2f31005a83b065aefd19d6790685bc0ac9bc"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-normal-1024.jpg",
+      "sha256": "2ec558c6c5a7ac200f13319fa9f2388c7777ddb7db7919108904ca890ad34847"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-normal-512.jpg",
+      "sha256": "8ec2d79be0ab37e32892c31d6474dabedd5cd8cefe24951b874642ef1d401556"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-roughness-1024.jpg",
+      "sha256": "43bf8525cd3cf9696ef579426b8869f9bbbfbd6b40ab8ced62b23afe89c7c3e9"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/concrete-roughness-512.jpg",
+      "sha256": "f9ba5d203970151e9180b4ec7e08ca6e05005b9509ded2cce89111eb9c511eb0"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-color-1024.jpg",
+      "sha256": "07118ac2374b4648e5a414516ab8679e0cd18a2880be41dd8acb113a6889e6f1"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-color-512.jpg",
+      "sha256": "3eefd167b6775a88e5c4b2b530e5e8e531f1ba3f518b10703ede2e1e34eeac1c"
+    },
+    {
       "path": "modules/logistica-industrial/assets/materials/pbr/rubber-neutral-256.jpg",
       "sha256": "0c32141cc1ca0cacaac2348b39e53f54897aab0b56385371df04e04a8226b0dd"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/rubber-neutral-512.jpg",
       "sha256": "2a19f645210ba6772f2982c48e59475e809e305a2ae0089ddcb03ef201c8c3ae"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-normal-1024.jpg",
+      "sha256": "6235789050148fa2e112d6251dfea4cc4c7301e4e1c5430e786af1a5eaa9e4e0"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/rubber-normal-256.jpg",
@@ -129,12 +165,24 @@
       "sha256": "2fcd3bc4fe1e171a889c805033d184a87fe3fbb1215a107e3128caf97148d5f8"
     },
     {
+      "path": "modules/logistica-industrial/assets/materials/pbr/rubber-roughness-1024.jpg",
+      "sha256": "8d0993e5a7582033988aff5dd635aac03ab9fa0bd5f46d13b5a5dbb217892ff1"
+    },
+    {
       "path": "modules/logistica-industrial/assets/materials/pbr/rubber-roughness-256.jpg",
       "sha256": "761646fb4f54893089809c5d9d9b48c33cd58b262c7c3c040f6ba803b7d9ce27"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/rubber-roughness-512.jpg",
       "sha256": "aed796ac5ac1597b4991848fbc6cc78e0f9d56290b88b05609be075144aa8caa"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-color-1024.jpg",
+      "sha256": "6da745ad77d35f3b75e338debe7d3c493ffceaa6773847dd323852c049799545"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-color-512.jpg",
+      "sha256": "99935fe3eb8cf45c497e45c8badc3e14356706177116238201ec6ab330a2be04"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/steel-neutral-256.jpg",
@@ -145,12 +193,20 @@
       "sha256": "426d2a776f030a75266a4c408509426e260e4082c4abc69fbab5f187fc4795d9"
     },
     {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-normal-1024.jpg",
+      "sha256": "ea43efe2c3eb5a1d0787d9967573cb9658f7da79dcc0e7563b840fd93b4eb3df"
+    },
+    {
       "path": "modules/logistica-industrial/assets/materials/pbr/steel-normal-256.jpg",
       "sha256": "2ae5160826f4d6ea8f1fe8b567d0a3c18ca14c3760188ffe99ca50195b757698"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/steel-normal-512.jpg",
       "sha256": "52b2d9962bcc94eb093467ba659eebf7c169c2f4f9a53f814a519fc979690f83"
+    },
+    {
+      "path": "modules/logistica-industrial/assets/materials/pbr/steel-roughness-1024.jpg",
+      "sha256": "ce2eb10508682ad10b0c9bd50a480dd41519d2a2f916b18ea9b1fb272cea1086"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/pbr/steel-roughness-256.jpg",
@@ -257,6 +313,10 @@
       "sha256": "acc89b814fbbaa1171652b9609e6ff18d565f55d2d114b5080854198b026295f"
     },
     {
+      "path": "packages/navigation-ui/facility-layout.css",
+      "sha256": "fc77e06123f647ae52ffcb193c5953ebe4e12aebbb5075927b1530607f432ec0"
+    },
+    {
       "path": "packages/navigation-ui/workshop-browser.css",
       "sha256": "9f1905837e96e3e4f5381d26f21433d71b91498e0fb91dba883c19a380732ef8"
     },
@@ -314,7 +374,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "42957c9463b87337321f793895d5e1ed1f7f1ec3ad58cd8199e1c62cc1a03a8c"
+      "sha256": "fcb08f6917af36a50c74305ef3b2d096d5e2292201a5103a25c8b4489f7a3bb7"
     },
     {
       "path": "welcome.css",

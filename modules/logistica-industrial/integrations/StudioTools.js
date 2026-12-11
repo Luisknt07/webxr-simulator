@@ -358,13 +358,16 @@ export default class StudioTools {
     const snapshots = document.getObjects(editor.roomId).filter(object => object.parent === editor.root && object.visible).map(object => document.captureObject(object));
     const linkedStudio = this.linkedStudio(snapshots, true);
     const sourceEnvironment = (document.studio && document.studio.environments || []).find(item => item.roomId === editor.roomId);
+    const facilityAppearances = document.studio?.facilityAppearances || [];
+    const appearance = facilityAppearances.find(item => item.roomId === editor.roomId);
     const environment = clone(sourceEnvironment || schema.studio.defaultEnvironment(editor.roomId));
     if (!sourceEnvironment && !document.getObjects(editor.roomId).filter(object => document.isNative(object)).every(object => !object.visible)) environment.sky = 'native';
     const before = document.capture(), historyLength = document.undoStack.length;
     try {
       const roomId = await this.newScene({defaults: false}); if (!roomId) return;
       if (snapshots.length) await this.placeTemplate({objects: snapshots, linkedStudio}, {preservePosition: true});
-      document.setStudio({environments: (document.studio.environments || []).filter(item => item.roomId !== roomId).concat(Object.assign(environment, {roomId}))});
+      document.setStudio({environments: (document.studio.environments || []).filter(item => item.roomId !== roomId).concat(Object.assign(environment, {roomId})),
+        ...(appearance ? {facilityAppearances: facilityAppearances.concat({...appearance, roomId})} : {})});
       if (editor.entities) editor.entities.sync();
       document.undoStack.splice(historyLength); document.undoStack.push(before);
     } catch (error) { document.transaction = null; document._restore(before); document.undoStack.splice(historyLength); throw error; }

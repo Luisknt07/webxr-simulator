@@ -4,6 +4,7 @@ import bindDesktopPanelPointer from '../../../render-three/src/DesktopPanelPoint
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import WorkshopView from './WorkshopView.js';
 let serial=0;
+const factoryWallX = schema.STATION_POSE.position[0] - .5;
 const isLocalPanel = item => (item.kind === 'board' || item.kind === 'browser') && !schema.surfaces.parseId(item.id);
 function isResizeHit(hit, immersive = false) {
  const surface = hit?.actualObject || hit?.object;
@@ -12,6 +13,7 @@ function isResizeHit(hit, immersive = false) {
 export default class RoomWorkshop{
  constructor(studio,options={}){
   this.studio=studio;this.ctx=studio.ctx;this.dom=options.document||this.ctx.document||(typeof document!=='undefined'?document:null);
+  this.showStationInEditor = options.showStationInEditor === true;
   try{this.storage=options.storage===undefined?globalThis.localStorage:options.storage;}catch(_){this.storage=null;}
   this.guideLabel=options.guideLabel||'Video guía';this.onGuide=options.onGuide;this.onRequestRoom=options.onRequestRoom;
   this.sessionItems = []; this.projectSurfaces = new Map();
@@ -28,6 +30,25 @@ export default class RoomWorkshop{
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
  get inputBlocked(){const {editor}=this.studio,ctx=this.ctx;return this.blocked||editor.active||editor.loadingProject||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.roomTransition||!!ctx.drivingVehicle;}
+ offsetStationPanel(item, position, direction = 1) {
+  if (item.stationSlot && this.facilityOffset) position.addScaledVector(this.facilityOffset, direction);
+  return position;
+ }
+ syncFacility() {
+  const layout = (this.ctx.demo?.simulation || this.studio.editor.simulation)?.facilityLayout;
+  if (!layout && !this.facilitySession) return;
+  if (this.facilitySession === layout && this.facilityPlan === layout?.mounted &&
+      this.facilityLevel === this.projectLevel && this.facilityVersion === this.projectVersion &&
+      this.facilityDocument === this.projectDocument) return;
+  this.facilitySession = layout;
+  this.facilityPlan = layout?.mounted;
+  this.facilityLevel = this.projectLevel;
+  this.facilityVersion = this.projectVersion;
+  this.facilityDocument = this.projectDocument;
+  this.facilityRuntimeOffset = layout?.workshopOffset();
+  this.facilityOffset = this.factoryStation ? layout?.workshopOffset(factoryWallX) : this.facilityRuntimeOffset;
+  this.view?.sync(this.items, true);
+ }
  key(){const s=this.studio;return s.room?'room:'+s.room.id:'local:'+(s.client.user&&s.client.user.id||'guest')+':'+(s.editor.currentProject&&s.editor.currentProject.id||'scene')+':'+s.editor.roomId;}
  syncContext(){
   const key = this.key();
@@ -241,7 +262,7 @@ export default class RoomWorkshop{
   this.panelGesture=null;
   return true;
  }
- async release(controller){if(this.endPanelGesture(controller))return;const g=this.gesture;if(!g||controller&&g.controller!==controller||g.finishing)return;g.finishing=true;if(g.id){try{if(g.sending)await g.sending;if(g.generation!==this.generation||this.gesture!==g)return;if(g.token&&!g.waiting){const node=this.view.nodes.get(g.id).node;await this.send('transform',{id:g.id,token:g.token,expectedRevision:g.item.revision,pose:{position:node.position.toArray(),quaternion:node.quaternion.toArray()}});}}catch(e){this.studio.message(e.message);}finally{this.releaseLock(g);if(this.gesture===g)this.gesture=null;if(this.view)this.view.sync(this.items,true);}}else{this.flushStroke(g);this.gesture=null;this.view.preview([]);}}
+ async release(controller){if(this.endPanelGesture(controller))return;const g=this.gesture;if(!g||controller&&g.controller!==controller||g.finishing)return;g.finishing=true;if(g.id){try{if(g.sending)await g.sending;if(g.generation!==this.generation||this.gesture!==g)return;if(g.token&&!g.waiting){const node=this.view.nodes.get(g.id).node,position=this.offsetStationPanel(g.item,node.position.clone(),-1);await this.send('transform',{id:g.id,token:g.token,expectedRevision:g.item.revision,pose:{position:position.toArray(),quaternion:node.quaternion.toArray()}});}}catch(e){this.studio.message(e.message);}finally{this.releaseLock(g);if(this.gesture===g)this.gesture=null;if(this.view)this.view.sync(this.items,true);}}else{this.flushStroke(g);this.gesture=null;this.view.preview([]);}}
  flushStroke(g){if(g.points.length<2)return;const points=g.points;g.points=[points[points.length-1]];g.lastCommit=performance.now();this.send('create',{item:{kind:'stroke',color:this.color,width:this.width,points,boardId:g.boardId,position:[0,0,0],quaternion:[0,0,0,1]}}).catch(e=>{this.studio.message(e.message);this.cancel();});}
  cancel(controller){this.endPanelGesture(controller,true);const g=this.gesture;if(!g||controller&&g.controller!==controller)return;this.gesture=null;if(g.id)this.releaseLock(g);if(this.view){this.view.preview([]);this.view.cursor(null);this.view.sync(this.items,true);}}
  async finishMeasure(){if(this.measurePending)return;if(this.points.length<(this.mode==='area'?3:2)){this.studio.message('Marca más puntos para completar la medición.');return;}const request=this.measurePending={},source=this.points,points=source.slice(),area=this.mode==='area',generation=this.generation;try{await this.create('measure',{points,area,position:[0,0,0],quaternion:[0,0,0,1]});if(generation===this.generation&&this.points===source){this.points=[];this.view.preview([]);}}catch(e){this.studio.message(e.message);}finally{if(this.measurePending===request)this.measurePending=null;}this.changed();}
@@ -264,10 +285,10 @@ export default class RoomWorkshop{
    resizeMarks.material.opacity = aimed || (enabled && grip.gesture?.grip.kind === 'resize') ? 1 : .75;
   }
  }
- tick(){if(this.disposed)return;this.syncContext();if(this.blocked)return;this.syncProjectSurfaces();const now=performance.now();if(this.wasVR&&!this.ctx.vrMode)this.setMode('select');if(!this.editable&&this.mode!=='select')this.setMode('select');if(this.roomId&&now-this.lastPoll>(this.moving.size?200:750)){this.lastPoll=now;this.poll();}if(this.view){this.view.tick();if(this.ctx.vrMode||this.wasVR)this.updateResizeMarks();}this.wasVR=!!this.ctx.vrMode;const ray=this.ctx.raycontrol;if(ray&&!ray.states[this.stateName])ray.addState(this.stateName,this.state,true);if(ray&&!ray.states[this.controlsName])ray.addState(this.controlsName,this.controlsState,true);if(this.view)this.controlsState.colliderMesh=Array.from(this.view.nodes.values()).filter(e=>['board','browser'].includes(e.item.kind)).map(e=>e.node);
+ tick(){if(this.disposed)return;this.syncContext();if(this.blocked)return;this.syncProjectSurfaces();this.syncFacility();const now=performance.now();if(this.wasVR&&!this.ctx.vrMode)this.setMode('select');if(!this.editable&&this.mode!=='select')this.setMode('select');if(this.roomId&&now-this.lastPoll>(this.moving.size?200:750)){this.lastPoll=now;this.poll();}if(this.view){this.view.tick();if(this.ctx.vrMode||this.wasVR)this.updateResizeMarks();}this.wasVR=!!this.ctx.vrMode;const ray=this.ctx.raycontrol;if(ray&&!ray.states[this.stateName])ray.addState(this.stateName,this.state,true);if(ray&&!ray.states[this.controlsName])ray.addState(this.controlsName,this.controlsState,true);if(this.view)this.controlsState.colliderMesh=Array.from(this.view.nodes.values()).filter(e=>['board','browser'].includes(e.item.kind)).map(e=>e.node);
   if(this.factoryStation&&!this.stationPrepared&&!this.stationAttempted&&this.revision>=0&&!this.studio.editor.initializing&&!this.studio.editor.loadingProject&&(!this.roomId||this.studio.client.user&&this.studio.room.role==='host')){this.stationAttempted=true;this.prepareStation().catch(e=>{this.error=e.message;this.changed();});}
   const session=this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getSession&&this.ctx.renderer.xr.getSession();if(this.inputBlocked||session&&session.visibilityState&&session.visibilityState!=='visible'){this.cancel();if(this.view)this.view.cursor(null);return;}if(this.panelGesture){if(this.panelGesture.gesture)this.panelGesture.update(this.panelGesture.gesture.input,this.ctx.camera);else this.panelGesture=null;}if(now-(this.lastCursorTime||0)>33){this.lastCursorTime=now;this.updateCursor();}const g=this.gesture;if(!g||g.finishing)return;const data=ray&&(ray.controllers||[]).find(v=>v.controller===g.controller);if(data&&(data.enabled===false||g.controller.visible===false||data.inputSource&&data.inputSource.hand&&!(g.controller.userData.xrHandContact&&g.controller.userData.xrHandContact.valid))){this.cancel();return;}
-  if(g.id){if(g.waiting)return;const r=this.controllerRay(g.controller),entry=this.view.nodes.get(g.id);if(!r||!entry)return;const matrix=r.source.matrixWorld.clone().multiply(g.offset),p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();matrix.decompose(p,q,scale);if(p.distanceTo(r.origin)>15)return;if(this.grid){p.toArray().forEach((v,i)=>p.setComponent(i,Math.round(v/this.grid)*this.grid));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');q.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.round(e.y/(Math.PI/12))*Math.PI/12);}entry.node.position.copy(p);entry.node.quaternion.copy(q);this.publishVisual(g,p,q,now);if(g.roomId&&!g.sending&&now-(g.lastSent||0)>160){g.lastSent=now;g.sending=this.send('transform',{id:g.id,token:g.token,expectedRevision:g.item.revision,pose:{position:p.toArray(),quaternion:q.toArray()}}).then(()=>{if(g.generation===this.generation)g.item=this.items.find(v=>v.id===g.id)||g.item;}).catch(e=>{this.studio.message(e.message);this.cancel();}).finally(()=>g.sending=null);}if(now-g.renew>2000){g.renew=now;this.send('lock',{id:g.id,token:g.token}).catch(e=>{this.studio.message(e.message);this.cancel();});}return;}
+  if(g.id){if(g.waiting)return;const r=this.controllerRay(g.controller),entry=this.view.nodes.get(g.id);if(!r||!entry)return;const matrix=r.source.matrixWorld.clone().multiply(g.offset),p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();matrix.decompose(p,q,scale);if(p.distanceTo(r.origin)>15)return;if(this.grid){p.toArray().forEach((v,i)=>p.setComponent(i,Math.round(v/this.grid)*this.grid));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');q.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.round(e.y/(Math.PI/12))*Math.PI/12);}entry.node.position.copy(p);entry.node.quaternion.copy(q);this.offsetStationPanel(g.item,p,-1);this.publishVisual(g,p,q,now);if(g.roomId&&!g.sending&&now-(g.lastSent||0)>160){g.lastSent=now;g.sending=this.send('transform',{id:g.id,token:g.token,expectedRevision:g.item.revision,pose:{position:p.toArray(),quaternion:q.toArray()}}).then(()=>{if(g.generation===this.generation)g.item=this.items.find(v=>v.id===g.id)||g.item;}).catch(e=>{this.studio.message(e.message);this.cancel();}).finally(()=>g.sending=null);}if(now-g.renew>2000){g.renew=now;this.send('lock',{id:g.id,token:g.token}).catch(e=>{this.studio.message(e.message);this.cancel();});}return;}
   const value=this.point(g.controller,g.boardId),point=Array.isArray(value)?value:value&&value.point;if(!point)return;const last=g.points[g.points.length-1];if(Math.hypot(...point.map((n,i)=>n-last[i]))<.005)return;g.points.push(point);if(!g.boardId)this.view.preview(g.points,this.color);else{const node=this.view.nodes.get(g.boardId).frame;this.view.preview(g.points.map(p=>node.localToWorld(new THREE.Vector3().fromArray(p).setZ(.042)).toArray()),this.color);}if(g.points.length>=48||now-g.lastCommit>400)this.flushStroke(g);
  }
  updateCursor(){if(!this.view)return;if(this.mode==='select'){this.view.cursor(null);return;}const ray=this.ctx.raycontrol,rows=(ray&&ray.controllers||[]).filter(d=>!d.inputSource||!d.inputSource.hand||d.controller.userData.xrHandContact&&d.controller.userData.xrHandContact.valid),data=rows.find(d=>d.enabled!==false&&(this.ctx.vrMode?!d.desktop:d.desktop)&&d.inputSource&&d.inputSource.handedness===(this.ctx.handedness||'right'))||rows.find(d=>d.enabled!==false&&(this.ctx.vrMode?!d.desktop:d.desktop));const controller=this.gesture&&this.gesture.controller||data&&data.controller;if(!controller||controller.visible===false||data&&data.currentIntersection&&data.currentIntersection.state.xrMenu){this.view.cursor(null);return;}const source=this.controllerRay(controller);let point;if(this.mode==='pen3d'&&source)point=source.origin.clone().addScaledVector(source.direction,this.ctx.vrMode ? .28 : this.depth);else{const hit=this.hit(controller,['draw','erase'].includes(this.mode));point=hit&&hit.point;}this.view.cursor(point,source&&source.direction,this.mode==='pen3d'&&!!this.ctx.vrMode,this.color);}

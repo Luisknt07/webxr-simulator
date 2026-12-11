@@ -49,7 +49,8 @@ async function run() {
   assert.equal(materialSchema.materialTypes.length, 10 + photographic.PROFILES.length + materialSchema.architecture.presets.length);
   for (const preset of materialSchema.architecture.presets) {
     const config = materialSchema.normalizeMaterial({preset:preset.id});
-    assert.equal(config.roughnessMap, config.metalnessMap);
+    const roughness = materialSchema.architecture.assets.get(config.roughnessMap);
+    assert.equal(config.metalnessMap, roughness?.channel === 'SRM' ? config.roughnessMap : '');
     assert(config.normalStrength > 0);
     for (const file of [config.texture,config.normalMap,config.roughnessMap]) {
       const tier = materialSchema.architecture.assets.get(file);

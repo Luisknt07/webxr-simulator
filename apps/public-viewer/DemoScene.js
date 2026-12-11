@@ -21,6 +21,8 @@ import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
 import RoomWorkshop from '../../packages/tools/collaboration/src/RoomWorkshop.js';
 import WorkshopBrowserSurface from '../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
 import DemoOperationsPanel from './DemoOperationsPanel.js';
+import FacilityLayoutPanel from '../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
+import FacilityLayoutBoard from '../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
 
 const byId = id => document.getElementById(id);
 const PUBLIC_SCENE_ID = 'vr-robot-dispatch';
@@ -31,12 +33,14 @@ function pose(ctx, mode) {
   ctx.input.reset(); ctx.cameraRig.position.set(0, 0, 0); ctx.cameraRig.quaternion.set(0, 0, 0, 1);
   ctx.desktopFlight = false; ctx.desktopFlightAnchor = null;
   if (!ctx.vrMode && ctx.desktopLook) {ctx.desktopLook.unlock(); ctx.desktopLook.reset();}
+  const bounds = ctx.demo.simulation.facilityLayout?.mounted?.bounds;
+  const within = (axis, value) => bounds ? THREE.Math.clamp(value, bounds.min[axis] + .45, bounds.max[axis] - .45) : value;
   if (ctx.vrMode) {
     // Only the rig changes in XR. The native headset pose remains untouched.
-    ctx.cameraRig.position.set(-6.4, ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0, -8.6);
+    ctx.cameraRig.position.set(within('x', -6.4), ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0, within('z', -8.6));
   } else if (mode === 'overview') {
-    ctx.camera.position.set(-7.4, 4.6, 7.8); ctx.camera.lookAt(3, 1, -2.8);
-  } else {ctx.camera.position.set(-6.4, 1.65, -8.6); ctx.camera.lookAt(-8.65, 1.85, -6.8);}
+    ctx.camera.position.set(within('x', -7.4), within('y', 4.6), within('z', 7.8)); ctx.camera.lookAt(3, 1, -2.8);
+  } else {ctx.camera.position.set(within('x', -6.4), within('y', 1.65), within('z', -8.6)); ctx.camera.lookAt(within('x', -8.65), 1.85, within('z', -6.8));}
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
 
@@ -85,7 +89,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
     if (window.smartTwinViewer && window.smartTwinViewer.context === ctx) window.smartTwinViewer = null;});
   const dispose = () => browser.dispose();
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -109,7 +113,6 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
   for(const back of menu.querySelectorAll('.st-menu-back'))listen(back,'click',()=>{const page=menuPage;showMenuPage('home');byId('menu-'+page).focus();});
   listen(byId('viewer-menu-close'), 'click', closeMenu);
   listen(byId('menu-home'),'click',()=>{closeMenu();byId('home-link').click();});
-  listen(byId('menu-scenes'),'click',()=>{closeMenu();byId('back-scenes').click();});
   listen(byId('menu-voice'),'click',()=>{closeMenu();const launcher=document.querySelector('[data-voice-assistant-toggle]');if(launcher)launcher.click();});
   listen(byId('menu-overview'),'click',()=>{closeMenu();byId('overview').click();});
   listen(byId('menu-xr'),'click',()=>{closeMenu();const xr=byId('xr-action').querySelector('button');if(xr)xr.click();});
@@ -118,6 +121,13 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
   listen(menu, 'close', () => {if(menu.open)return;ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); input.reset(); menuToggle.setAttribute('aria-expanded', 'false');});
   browser.onDispose(closeMenu);
   const releaseTourInput=()=>{input.reset();ctx.desktopLook.unlock();if(ctx.demo)ctx.demo.driving.resetInput();};
+  const openScenarios = () => { closeMenu(); releaseTourInput(); byId('back-scenes').click(); };
+  listen(byId('menu-scenes'), 'click', openScenarios);
+  const facilityPanel = new FacilityLayoutPanel({document, runtime: () => ctx.demo?.simulation, notify: notice,
+    onOpen: () => { closeMenu(); releaseTourInput(); ctx.publicDialogOpen = true; },
+    onClose: () => { ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); releaseTourInput(); menuToggle.focus(); }});
+  browser.onDispose(() => facilityPanel.dispose());
+  listen(byId('menu-facility'), 'click', () => facilityPanel.open());
   const headerActions = document.querySelector('.viewer-header .header-actions');
   const sceneEditButton = createSceneEditButton(headerActions, () => {
     releaseTourInput();
@@ -136,7 +146,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
     input.reset();return result;
   };
   const shortcuts=mountTourShortcuts({document,actions:[
-    {id:'scenes',label:'Escenarios',icon:'scenes',action:()=>byId('back-scenes').click()},
+    {id:'scenes',label:'Escenarios',icon:'scenes',action:openScenarios},
     {id:'overview',label:'Vista',icon:'overview',action:()=>byId('overview').click(),getState:()=>({pressed:overview})},
     {id:'flight',label:'Dron',icon:'move',action:()=>byId('viewer-menu-camera').querySelector('[data-camera-mode='+(ctx.desktopFlight?'walk':'drone')+']').click(),getState:()=>{const state=getSceneCameraMode(ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
     {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
@@ -185,6 +195,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
     const workshop = ctx.workshop = workshopHost.workshop = new RoomWorkshop(workshopHost, {
       guideLabel: 'Guía', onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide'), onRequestRoom: openRooms
     });
+    const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
     const workshopBrowser = new WorkshopBrowserSurface(workshopHost);
     workshop.onOpenBrowser = item => {
       const panel = workshop.view.nodes.get(item.id)?.node.userData.browserPanel;
@@ -192,7 +203,7 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
       workshopBrowser.open(item);
     };
     workshop.onCloseBrowser = () => workshopBrowser.close();
-    browser.onDispose(() => {workshop.dispose(); delete ctx.workshop;});
+    browser.onDispose(() => {facilityBoard.dispose(); workshop.dispose(); delete ctx.workshop;});
     listen(window, 'keydown', event => {
       if (event.code === 'Escape' && !ctx.vrMode && workshop.mode !== 'select') workshop.setMode('select');
     });
@@ -267,8 +278,8 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
         const now=performance.now();sceneDrone.update(now);tourGuide.frame(now);
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
-        if((!ctx.publicDialogOpen||ctx.demoOperationsOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta,frame);}
-        presentation.run('el taller',()=>{workshop.tick();workshopBrowser.tick();});
+        if((!ctx.publicDialogOpen||ctx.demoOperationsOpen||ctx.facilityAppearanceOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta,frame);}
+        presentation.run('el taller',()=>{workshop.tick();workshopBrowser.tick();facilityBoard.tick();facilityPanel.tick();});
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
       },

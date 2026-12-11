@@ -4,9 +4,10 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {CONCRETE_DETAIL_FILES} = require('../../packages/render-three/schema/industrial-rendering.js');
 const {PUBLIC_PBR_FILES} = require('../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js');
 const architecturalFinishes = require('../../modules/logistica-industrial/functions/presentacion/schema/architectural-finishes.cjs');
+const facilityDesigns = require('../../modules/logistica-industrial/functions/presentacion/schema/facility-designs.cjs');
 const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cjs');
 const SCENE='vr-robot-dispatch',FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg',`projects/smarttwin/previews/${SCENE}.png`,`projects/smarttwin/scenes/${SCENE}.json`,'projects/smarttwin/scenes/catalog.json'];
-FILES.push(...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files, 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt');
+FILES.push(...new Set([...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files]), 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt');
 FILES.push(...demoProductPhotos.files);
 FILES.push('packages/voice-assistant/voice-assistant.css','packages/voice-assistant/assets/jarvis-guide-v1.png','packages/input-devices/input-device.css','packages/scene-capture/scene-capture.css',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav'));
 // These are individually reviewed publication resources. A reference manifest
@@ -27,7 +28,7 @@ const CAD_NOTES=[
  'modules/logistica-industrial/assets/robot-pilot/NOTICE.txt',
  'modules/logistica-industrial/assets/robot-pilot/provenance.json'
 ];
-FILES.push(...STUDY_FILES,...CAD_NOTES,'packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/assistant-ui/practice-guide-avatar.css');
+FILES.push(...STUDY_FILES,...CAD_NOTES,'packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/navigation-ui/facility-layout.css','packages/assistant-ui/practice-guide-avatar.css');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function verifyPublic(options={}){
  const root=fs.realpathSync(options.root||path.resolve(__dirname,'../..')),directory=path.join(root,'artifacts/public-viewer');
@@ -46,7 +47,16 @@ function verifyPublic(options={}){
  const snapshot=JSON.parse(fs.readFileSync(path.join(directory,`projects/smarttwin/scenes/${SCENE}.json`),'utf8')),project=snapshot.project;
  const keys=(object,allowed)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).every(key=>allowed.includes(key));
  const document=project&&project.document,studio=document&&document.studio,access=project&&project.access;
- if(!keys(snapshot,['project'])||!keys(project,['id','name','revision','document','access','allowedRoomIds','publicSceneId'])||project.publicSceneId!==SCENE||!keys(access,['role','canEdit','canShare'])||access.role!=='public'||access.canEdit!==false||access.canShare!==false||!keys(document,['format','version','rooms','imports','studio'])||!Array.isArray(document.imports)||document.imports.length||!document.rooms||Object.keys(document.rooms).length!==1||!keys(studio,['version','environments','entities','spawns','missions','groups','startRoomId'])||JSON.stringify(project.allowedRoomIds)!==JSON.stringify(Object.keys(document.rooms)))throw Error('The public snapshot has private or editable content.');
+ if(!keys(snapshot,['project'])||!keys(project,['id','name','revision','document','access','allowedRoomIds','publicSceneId'])||project.publicSceneId!==SCENE||!keys(access,['role','canEdit','canShare'])||access.role!=='public'||access.canEdit!==false||access.canShare!==false||!keys(document,['format','version','rooms','imports','studio'])||!Array.isArray(document.imports)||document.imports.length||!document.rooms||Object.keys(document.rooms).length!==1||!keys(studio,['version','environments','entities','spawns','missions','groups','startRoomId','facilityAppearances'])||JSON.stringify(project.allowedRoomIds)!==JSON.stringify(Object.keys(document.rooms)))throw Error('The public snapshot has private or editable content.');
+ const appearances=studio.facilityAppearances;
+ if(appearances!==undefined){
+  if(!Array.isArray(appearances)||appearances.length>1)throw Error('The public snapshot has an invalid facility design.');
+  for(const row of appearances){
+   if(!keys(row,['roomId','id','components','textures','finishes','lighting'])||row.roomId!==project.allowedRoomIds[0])throw Error('The public snapshot has an invalid facility design.');
+   const {roomId,...appearance}=row;
+   facilityDesigns.normalize(appearance);
+  }
+ }
  return {root,directory,manifest,files:actual.length,bytes};
 }
 module.exports={verifyPublic,SCENE,FILES,STUDY_FILES,CAD_NOTES};

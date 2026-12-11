@@ -180,19 +180,24 @@ export default class SceneEnvironment {
     this.stats.profile = profile + (xr ? '-xr' : '');
     this.stats.effectiveTier = limits && limits.tier || profile;
     const features = industrialLighting.budget(limits, graphics?.hints, xr, profile);
+    const lighting = editor.simulation?.facilityLayout?.lighting(editor.roomId);
     this.ceiling.update(editor.document, editor.roomId, editor.changeVersion, config.industrialInterior);
     const areaLights = this.ceiling.sync(this.scene, renderer, features.areaLights);
-    if (this.interiorFill?.parent) this.interiorFill.intensity = industrialLighting.litIntensity(config, 'ambientIntensity', areaLights);
+    if (this.interiorFill?.parent) {
+      this.interiorFill.color.set(lighting?.fill || config.horizonColor);
+      this.interiorFill.intensity = industrialLighting.litIntensity(config, 'ambientIntensity', areaLights) * (lighting?.ambient || 1);
+    }
     this.surfaceDetail.sync(editor.document, editor.roomId, !!config.industrialInterior, editor.changeVersion,
-      features.concreteEdge, Math.min(4, limits?.maxAnisotropy || 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = config.exposure === undefined ? 1 : config.exposure;
+      features.concreteEdge, Math.min(4, limits?.maxAnisotropy || 2), editor.materials?.overrides);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = (config.exposure ?? 1) * (lighting?.exposure || 1);
     if (!this.original.environment) this.scene.environment = this.createReflections(renderer, config);
     const sun = this.original.lights.find(entry => entry.object.name === 'sun');
     const enabled = !this.recoveryShadowsDisabled && profile !== 'performance' && config.shadows === true && !!sun && !!renderer.shadowMap;
     if (renderer.shadowMap) { renderer.shadowMap.enabled = enabled; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
     if (!sun) return;
     const light = sun.object; light.castShadow = enabled;
-    light.intensity = industrialLighting.litIntensity(config, 'sunIntensity', areaLights);
+    light.color.set(lighting?.key || config.sunColor);
+    light.intensity = industrialLighting.litIntensity(config, 'sunIntensity', areaLights) * (lighting?.direct || 1);
     if (!enabled) {
       if (light.shadow !== sun.shadow && light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; }
       this.stats.shadowMaps = this.stats.shadowMapSize = 0; this.stats.shadowFocus = this.recoveryShadowsDisabled ? 'context-recovery-fallback' : 'disabled'; return;

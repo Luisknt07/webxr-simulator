@@ -38,8 +38,9 @@ export default class StaticArchitectureBatches {
     if (!material || material.visible === false || material.transparent || material.opacity !== 1 || material.isShaderMaterial || material.isRawShaderMaterial || material.skinning || material.morphTargets || material.clippingPlanes && material.clippingPlanes.length) return null;
     const token = material.userData && material.userData.staticArchitectureBatchKey;
     if (!plainShader(material) && (!token || material.staticArchitectureBatchShader !== material.onBeforeCompile)) return null;
+    const packedMetalOverride = material.architectureMetalOverride?.value ?? 0;
     const cached = this.materialKeys.get(material), definitions = material.defines || {};
-    if (cached && cached.token === token && cached.shader === material.onBeforeCompile && PROPS.every((key, i) => material[key] === cached.props[i]) &&
+    if (cached && cached.token === token && cached.packedMetalOverride === packedMetalOverride && cached.shader === material.onBeforeCompile && PROPS.every((key, i) => material[key] === cached.props[i]) &&
       COLORS.every((key, i) => cached.colors[i] && cached.colors[i].equals ? material[key] && material[key].equals(cached.colors[i]) : material[key] === cached.colors[i]) &&
       Object.keys(definitions).length === cached.defineKeys.length && cached.defineKeys.every(key => definitions[key] === cached.defines[key]) &&
       MAPS.every((key, i) => {
@@ -47,8 +48,8 @@ export default class StaticArchitectureBatches {
         return value === entry.texture && TEX_PROPS.every((name, at) => value[name] === entry.props[at]) && ['offset', 'repeat', 'center', 'matrix'].every(name => value[name] && value[name].equals(entry[name]));
       })) return cached.key;
     const maps = MAPS.map(key => this.textureKey(material[key])); if (maps.includes(false)) return null;
-    const key = JSON.stringify([token || '', PROPS.map(key => material[key]), COLORS.map(key => material[key] && material[key].toArray ? material[key].toArray() : material[key]), definitions, maps]);
-    this.materialKeys.set(material, {key, token, shader: material.onBeforeCompile, props: PROPS.map(key => material[key]), colors: COLORS.map(key => material[key] && material[key].clone ? material[key].clone() : material[key]),
+    const key = JSON.stringify([token || '', packedMetalOverride, PROPS.map(key => material[key]), COLORS.map(key => material[key] && material[key].toArray ? material[key].toArray() : material[key]), definitions, maps]);
+    this.materialKeys.set(material, {key, token, packedMetalOverride, shader: material.onBeforeCompile, props: PROPS.map(key => material[key]), colors: COLORS.map(key => material[key] && material[key].clone ? material[key].clone() : material[key]),
       defineKeys: Object.keys(definitions), defines: Object.assign({}, definitions), maps: MAPS.map(key => {const texture = material[key]; return texture ? {texture, props: TEX_PROPS.map(key => texture[key]), offset: texture.offset.clone(), repeat: texture.repeat.clone(), center: texture.center.clone(), matrix: texture.matrix.clone()} : null;})});
     return key;
   }

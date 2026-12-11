@@ -245,6 +245,7 @@ export default class EditorShell {
         ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product')))]
       ]],
       ['Escenario', [
+        ['Plano de la instalación…', () => e.ctx?.studio?.openFacilityLayout(), '', () => Boolean(e.ctx?.studio?.openFacilityLayout)],
         ['Prácticas · Logística y manufactura', () => this.openWorkspace('practices')],
         ['Catálogo de escenas…', () => this.openSceneCatalog()],
         ['Construir con instrucciones…', () => e.sceneGuide && e.sceneGuide.open()],

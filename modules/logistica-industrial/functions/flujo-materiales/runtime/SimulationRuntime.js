@@ -120,6 +120,8 @@ export default class SimulationRuntime {
   start(roomId, {initialStock} = {}) {
     this.stop();
     this.equipmentDesign?.mount(roomId);
+    try { this.facilityLayout?.mount(roomId); }
+    catch (error) { this.equipmentDesign?.unmount(); throw error; }
     this.productFeedback = new ProductFeedback(this.ctx);
     this.roomId = roomId;
     this.runSequence++;
@@ -289,6 +291,7 @@ export default class SimulationRuntime {
     this.packageCount = 0;
     this.running = false;
     this.stopping = false;
+    this.facilityLayout?.unmount();
     this.equipmentDesign?.unmount();
   }
 

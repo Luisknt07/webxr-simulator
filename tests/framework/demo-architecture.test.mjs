@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
+import createEnvironment from '../../apps/public-viewer/IndustrialEnvironment.js';
 
 const require = createRequire(import.meta.url), THREE = require('three');
 const catalog = require('../../projects/smarttwin/scenes/vr-robot-dispatch.json').project;
@@ -44,11 +45,6 @@ test('the authored building, frames, raised doors, bridge plates, cargo seams an
     for (const rib of ribs) assert(sign>0 ? rib.min.z<panel.min.z-.005 : rib.max.z>panel.max.z+.005);
   }
 });
-const environmentCode = readFileSync(new URL('../../apps/public-viewer/IndustrialEnvironment.js',import.meta.url),'utf8')
-  .replace(/^import .*;\r?\n/gm,'').replace('export default function createIndustrialEnvironment','return function createIndustrialEnvironment');
-const createEnvironment = new Function('THREE','industrialLighting','industrialSurfaces',environmentCode)(THREE,
-  require('../../packages/render-three/schema/industrial-lighting.js'),require('../../packages/render-three/schema/industrial-surfaces.js'));
-
 test('public demo binds the six authored PBR images, shares textures and releases the desktop tier on entering XR', async () => {
   const scene = new THREE.Scene(), additions = new Map(), settings = new Map(), loads = [], releases = [];
   const selected = rows.filter(row => /suelo continuo|pared lateral|vidrio del ventanal|pared de muelles|dintel de acceso/.test(row.name));

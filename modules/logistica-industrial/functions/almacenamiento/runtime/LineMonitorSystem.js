@@ -547,7 +547,8 @@ export default class LineMonitorSystem {
     const objects = snapshot && snapshot.memberIds && this.document.getObject ? snapshot.memberIds.map(id => this.document.getObject(id)).filter(Boolean) : this.document.getObjects(roomId);
     objects.forEach(object => {
       const config = machineConfig(this.document, object); if (!config) return;
-      const id = object.userData.editorId, record = live && this.simulation.records.get(id);
+      const id = object.userData.editorId;
+      const record = live ? this.simulation.records.get(id) : undefined;
       all.set(id, {id, object, config, record, variables: record ? record.variables : Object.assign({}, config,
         {state: 'EDITAR / PROBAR', actualSpeed: 0, entryCount: 0, exitCount: 0, generated: 0, delivered: 0, queued: 0, utilization: 0, completed: 0})});
     });

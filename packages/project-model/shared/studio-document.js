@@ -1,5 +1,7 @@
 'use strict';
 
+const facilityDesigns = require('../../../modules/logistica-industrial/functions/presentacion/schema/facility-designs.cjs');
+
 // Optional, additive extension of editor format 1. Older documents need no migration.
 const ROOM_IDS = ['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5'];
 const ROOM_NAMES = ['Sala principal', 'Sala de sonido', 'Fotogrametría', 'Vértigo', 'Panorama estéreo', 'Panorama 1', 'Panorama 2', 'Panorama 3', 'Panorama 4', 'Panorama 5'];
@@ -122,6 +124,11 @@ function normalize(value) {
     if(result.scenes&&result.scenes.some(scene=>result.deletedScenes.includes(scene.id))||result.deletedScenes.includes(result.startRoomId))throw new Error('Un nivel activo no puede estar eliminado.');
   }
   if (value.environments !== undefined) result.environments = unique(list(value.environments, 10, environmentValue), 'roomId', 'Entornos de niveles');
+  if (value.facilityAppearances !== undefined) {
+    result.facilityAppearances = unique(list(value.facilityAppearances, 10, ({roomId, ...appearance}) => ({
+      roomId: choice(roomId, ROOM_IDS), ...facilityDesigns.normalize(appearance)
+    })), 'roomId', 'Diseños de instalaciones');
+  }
   if (value.organization !== undefined) {
     const source = value.organization;
     if (!plain(source)) throw new Error('Organización de proyecto inválida.');

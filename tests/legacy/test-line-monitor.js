@@ -337,6 +337,11 @@ async function rackConfiguration() {
   assert.equal(serialized.find(record => record.id === beltId).behaviors.find(config => config.type === 'conveyor').speed, speed);
   f.monitor.dispose(); f.runtime.stop();
   assert.equal(f.document.getObject(id), rack);
+  f.monitor.sync('hall', 0, true);
+  const authoringPanel = f.monitor.entries.get(f.board);
+  assert.equal(authoringPanel.model.live, false);
+  assert(authoringPanel.canvas.text.includes('0 / 12 posiciones ocupadas'), 'The editor displays the authored rack layout after stopping simulation.');
+  f.monitor.dispose();
 }
 
 async function authoringReferences() {

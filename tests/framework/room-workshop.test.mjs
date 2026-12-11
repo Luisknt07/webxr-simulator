@@ -14,6 +14,7 @@ test('measurement uses world meters, planar polygon area and rejects crossings, 
 
 test('authored workshop surfaces remain visible in the editor and keep their own use state across reopening',async()=>{
  const f=fixture(),editor=f.studio.editor,boardOwner=new THREE.Group(),wall=new THREE.Group();
+ f.w.showStationInEditor = true;
  const thumbnail=f.w.view.constructor.resourcePreview('board','Pizarra interactiva',f.dom);
  thumbnail.traverse(part=>assert(!part.userData.editorRuntimeHelper,'Catalogue camera fit must include the preview.'));
  assert(!new THREE.Box3().setFromObject(thumbnail).isEmpty());f.w.view.disposeNode(thumbnail);
@@ -196,6 +197,15 @@ test('prepared station has physical tool controls, stores one board and monitor,
   const pen=f.w.view.controls.find(v=>v.userData.workshopAction==='draw');f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'draw');assert.equal(f.w.selectedId,board.id);f.controller.position.set(-1.7,1.6,0);f.scene.updateMatrixWorld(true);f.w.press(f.controller);assert(f.w.gesture);f.controller.position.x+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&v.boardId===board.id));
   const space=f.w.view.controls.find(v=>v.userData.workshopAction==='pen3d');f.w.controlPress({object:space},f.controller);assert.equal(f.w.mode,'pen3d');f.w.press(f.controller);f.controller.position.y+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&!v.boardId));
   await f.w.navigate(monitor.id,'https://example.test/presentation');assert.equal(f.w.items.find(v=>v.id===monitor.id).url,'https://example.test/presentation');assert(f.w.view.controls.every(v=>v.parent),'Navigation retires old monitor controls.');
+  f.w.showStationInEditor = true;
+  f.w.factoryStation = true;
+  f.studio.editor.active = true;
+  f.w.view.tick();
+  assert(f.w.view.group.visible && f.w.view.nodes.get(board.id).node.visible);
+  assert.equal(f.w.view.nodes.get(monitor.id).node.visible, false);
+  f.studio.editor.active = false;
+  f.w.view.tick();
+  assert(f.w.view.nodes.get(monitor.id).node.visible);
   const count=f.w.items.length,other=new RoomWorkshop(f.studio,{document:f.dom,storage:{getItem:k=>f.storage.get(k),setItem:(k,v)=>f.storage.set(k,v)}});other.syncContext();assert(other.stationPrepared);assert.equal(other.items.length,count);assert(other.items.some(v=>v.stationSlot==='board'));other.dispose();
  }finally{f.w.dispose();}
 });

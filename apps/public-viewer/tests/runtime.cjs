@@ -13,7 +13,10 @@ assert.equal(prefabLoader.resolve('../../robots/runtime/RobotPrefabs.js').create
 assert.equal(prefabLoader.resolve('../../montacargas/runtime/VehiclePrefabs.js').createVehicle, prefabLoader.createVehicle);
 assert.throws(() => prefabLoader.resolve('../../other/RobotPrefabs.js?code=arbitrary'), /no compatible/);
 const adapterSource = fs.readFileSync(__layout.map(path.join(ROOT, 'apps/public-viewer/SelectedSceneDocument.js')), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class SelectedSceneDocument', 'return class SelectedSceneDocument');
-const SelectedSceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', 'bakedPositions', adapterSource)(THREE, schema, fixtures.prefabs.createIndustrialPrefab, require('../../../packages/tools/cad/schema/position-codec.cjs'));
+const {facilityFinishSlot} = require('../../../modules/logistica-industrial/runtime/FacilityLayout.js');
+const {physicalSurfaceMaterial} = require('../../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js');
+const SelectedSceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', 'bakedPositions', 'facilityFinishSlot', 'physicalSurfaceMaterial', adapterSource)(
+  THREE, schema, fixtures.prefabs.createIndustrialPrefab, require('../../../packages/tools/cad/schema/position-codec.cjs'), facilityFinishSlot, physicalSurfaceMaterial);
 const sceneFile = ['projects/smarttwin/scenes/vr-robot-dispatch.json', "projects/smarttwin/scenes/vr-robot-dispatch.json"].map(value => __layout.map(path.join(ROOT, value))).find(value => fs.existsSync(value));
 const snapshot = JSON.parse(fs.readFileSync(sceneFile, 'utf8')), saved = JSON.stringify(snapshot), scene = new THREE.Scene();
 const document = new SelectedSceneDocument(snapshot, scene), ctx = {scene};

@@ -11,6 +11,9 @@ function supports(config) {
 function installShader(THREE, material, config) {
   const previous = material.onBeforeCompile;
   const srm = assets.get(config.roughnessMap)?.channel === 'SRM';
+  const packedMetal = srm && config.roughnessMap === config.metalnessMap;
+  const metalOverride = packedMetal ? {value: 0} : null;
+  if (metalOverride) material.architectureMetalOverride = metalOverride;
   material.onBeforeCompile = function(shader, renderer) {
     previous.call(this, shader, renderer);
     shader.uniforms.architectureRepeat = {value: new THREE.Vector2(config.repeatX, config.repeatY)};
@@ -18,8 +21,11 @@ function installShader(THREE, material, config) {
       '#include <uv_vertex>\n#ifdef USE_UV\nvUv = uv * architectureRepeat;\n#endif');
     if (srm) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>',
       '#include <lights_physical_fragment>\n#ifdef USE_ROUGHNESSMAP\nmaterial.specularColor = mix(vec3(.08 * texelRoughness.r), diffuseColor.rgb, metalnessFactor);\n#endif');
-    if (srm && config.roughnessMap === config.metalnessMap) shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>',
-      '#if defined(USE_ROUGHNESSMAP) && defined(USE_METALNESSMAP)\nfloat metalnessFactor = metalness * texelRoughness.b;\n#else\n#include <metalnessmap_fragment>\n#endif');
+    if (metalOverride) {
+      shader.uniforms.architectureMetalOverride = metalOverride;
+      shader.fragmentShader = 'uniform float architectureMetalOverride;\n' + shader.fragmentShader.replace('#include <metalnessmap_fragment>',
+        '#if defined(USE_ROUGHNESSMAP) && defined(USE_METALNESSMAP)\nfloat metalnessFactor = metalness * mix(texelRoughness.b, 1.0, architectureMetalOverride);\n#else\n#include <metalnessmap_fragment>\n#endif');
+    }
   };
 }
 

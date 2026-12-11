@@ -8,6 +8,8 @@ import mountAvatarProfile from './AvatarProfilePanel.js';
 import {PRESENTATIONS} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 import {capturePresence,captureXRBody} from '../../../packages/tools/collaboration/src/AvatarTracking.js';
 import {captureSimulation, restoreSimulation} from '../../../modules/logistica-industrial/runtime/SimulationCheckpoint.js';
+import FacilityLayoutPanel from '../../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
+import FacilityLayoutBoard from '../../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
 import SharedGrabs from '../../../packages/tools/collaboration/src/SharedGrabs.js';
 import RemotePresentation from '../../../packages/tools/collaboration/src/RemotePresentation.js';
 import PresenceAvatar from '../../../packages/tools/collaboration/src/PresenceAvatar.js';
@@ -61,7 +63,9 @@ export default class StudioExperience {
     this.roomVisuals=new RoomVisuals(this);
     this.roomMedia=new RoomMedia(this,{onChange:()=>{this.renderRoomMedia();this.renderParticipants();if(this.sessionDock)this.sessionDock.update();},onVisual:(value,stream)=>this.roomVisuals.receive(value,stream)});
     this.roomPresentation=new RoomPresentationView(this);
-    this.workshop=new RoomWorkshop(this);this.workshopBrowserSurface=new WorkshopBrowserSurface(this);if(document.body)this.workshopBanner=mountWorkshopBanner(this);this.workshop.onOpenBrowser=item=>this.workshopBrowserSurface.open(item);this.workshop.onCloseBrowser=()=>{closeWorkshopBrowser(this);this.workshopBrowserSurface.close();};
+    this.workshop=new RoomWorkshop(this,{showStationInEditor:true});this.workshopBrowserSurface=new WorkshopBrowserSurface(this);if(document.body)this.workshopBanner=mountWorkshopBanner(this);this.workshop.onOpenBrowser=item=>this.workshopBrowserSurface.open(item);this.workshop.onCloseBrowser=()=>{closeWorkshopBrowser(this);this.workshopBrowserSurface.close();};
+    this.facilityBoard = new FacilityLayoutBoard(this.workshop, () => editor.simulation);
+    window.addEventListener('pagehide', () => { this.facilityBoard.dispose(); this.facilityPanel?.dispose(); }, {once: true});
     this.localDriverAvatar=new LocalDriverAvatar(this.ctx);
     this.sceneDrone=createSceneDrone(this.ctx);
     window.addEventListener('pagehide',()=>{this.localDriverAvatar.dispose();this.sceneDrone.dispose();this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
@@ -334,6 +338,7 @@ export default class StudioExperience {
     add(navigation,'home','Inicio','home',()=>this.goHome());
     add(navigation,'scenes','Escenarios','scenes',()=>this.open('scenes'));
     const explore=menuSection(content,'Explorar');
+    add(explore,'facility','Plano de la instalación','overview',()=>this.openFacilityLayout());
     add(explore,'workshop','Taller: pizarra, metro y construcción','controls',()=>this.open('workshop'));
     add(explore,'guide','Guía del escenario','guide',()=>{this.close();this.guideButton.click();});
     add(explore,'camera','Cámara y navegación','camera',()=>this.open('camera'));
@@ -358,6 +363,20 @@ export default class StudioExperience {
       button(content, 'Cerrar sesión', () => this.guard(() => this.logout()));
     }
     else button(content, 'Iniciar sesión', () => this.open('account'), 'studio-primary');
+  }
+  openFacilityLayout() {
+    const {ctx, editor} = this;
+    if (!this.facilityPanel) {
+      const resetInput = () => { editor.hooks.unlock(); editor.hooks.clearKeyboard(); editor.clearNavigation(); };
+      this.facilityPanel = new FacilityLayoutPanel({document, runtime: () => editor.simulation, notify: message => this.message(message),
+        onOpen: () => { this.close(); resetInput(); ctx.facilityLayoutOpen = true; ctx.publicDialogOpen = true; },
+        onClose: () => {
+          ctx.facilityLayoutOpen = false; ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); resetInput();
+          const trigger = editor.active ? editor.shell?.menus.find(menu => menu.trigger.textContent === 'Escenario')?.trigger : this.menuButton;
+          trigger?.focus();
+        }});
+    }
+    this.facilityPanel.open();
   }
   goHome() {
     // A normal document navigation retains SceneEditor's beforeunload guard
@@ -469,6 +488,7 @@ export default class StudioExperience {
     this.ctx.goto = null;
   }
   onVRChange(active) {
+    if (active) this.facilityPanel?.close();
     if (active) {
       this.close(); if (this.administration) this.administration.close();
       this.editor.projectLibrary.close();
@@ -831,6 +851,7 @@ export default class StudioExperience {
   tick(frame) {
     if(this.room)captureXRBody(this.ctx,frame);
     if(this.workshop)this.workshop.tick();if(this.workshopBrowserSurface)this.workshopBrowserSurface.tick();if(this.wristConsole)this.wristConsole.tick();if(this.workshopBanner)this.workshopBanner.update();
+    this.facilityBoard?.tick(); this.facilityPanel?.tick();
     if(this.sceneSaveButton)this.sceneSaveButton.hidden = !this.editor.lineMonitors?.progress;
     if(this.sceneEditButton)this.sceneEditButton.hidden = !this.canOpenSceneEditor();
     if(this.tourShortcuts)this.tourShortcuts.update();

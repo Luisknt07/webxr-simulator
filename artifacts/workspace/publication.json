@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "a5ed06bc182de724defb45a3086521ad15430754",
-  "bundleSha256": "4fac147adc9b7ff5c032c226bd22b9e4f1d95ad81f6e4174c076d9e4fe864d5e",
+  "revision": "cc82aae62341a7e859739dfde17d0ada32278f88",
+  "bundleSha256": "cd0bef9366f3668108fc3e03f796e76bab62df290dc9fce915cf421f25e1ca53",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "4fac147adc9b7ff5c032c226bd22b9e4f1d95ad81f6e4174c076d9e4fe864d5e"
+      "sha256": "cd0bef9366f3668108fc3e03f796e76bab62df290dc9fce915cf421f25e1ca53"
     },
     {
       "path": "cad-worker.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "acb842efde6bea5a1bfc289ac2e4d9746bdf2e2bca43fbf7e91a7841e40b6fe7"
+      "sha256": "6d891bbec451656af5239edb6434816f2e9ac7f92f874db1e60911dd5072cc76"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -3447,6 +3447,10 @@
       "sha256": "acc89b814fbbaa1171652b9609e6ff18d565f55d2d114b5080854198b026295f"
     },
     {
+      "path": "packages/navigation-ui/facility-layout.css",
+      "sha256": "fc77e06123f647ae52ffcb193c5953ebe4e12aebbb5075927b1530607f432ec0"
+    },
+    {
       "path": "packages/navigation-ui/workshop-browser.css",
       "sha256": "9f1905837e96e3e4f5381d26f21433d71b91498e0fb91dba883c19a380732ef8"
     },
@@ -3796,7 +3800,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "c37f9d6b14e21767b02a892bbbe650aa5aa0477adacf218453f556aa85a6d278"
+      "sha256": "8e366338ecc3f0793cf80d4b3b07f30c0eaba1cd401c467983460fed6122c72c"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4145,8 +4149,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "d1a37722aebd97836aaa",
-    "statsSha256": "3771e611cb477fff6ff5e0aa1bea9a609042f8b08446f34d6f0bc7d30c9ca46d",
+    "hash": "2af2141084567ed8d03a",
+    "statsSha256": "772fa8da564eaa517006aad7fc689ae63df2ad5aa3401d89d55708b8f5a144fe",
     "assets": [
       {
         "path": "121.js",
@@ -4186,7 +4190,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 7937673
+        "size": 8018803
       },
       {
         "path": "configurable-practice-recipes.js",
@@ -4230,7 +4234,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3854256
+        "size": 3861469
       },
       {
         "path": "receiving-video-guide.js",

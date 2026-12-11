@@ -1492,7 +1492,7 @@ export default class SceneDocument {
       });
       if (this.studio) {
         const patch = {};
-        ['entities', 'spawns', 'groups', 'widgets', 'missions', 'environments'].forEach(key => { if (this.studio[key]) patch[key] = this.studio[key].filter(item => item.roomId !== roomId); });
+        ['entities', 'spawns', 'groups', 'widgets', 'missions', 'environments', 'facilityAppearances'].forEach(key => { if (this.studio[key]) patch[key] = this.studio[key].filter(item => item.roomId !== roomId); });
         if (Object.keys(patch).length) this.setStudio(patch);
       }
     });
@@ -1505,7 +1505,8 @@ export default class SceneDocument {
       rooms[roomId] = {
         overrides: room.nativeIds.filter(id => this.overrides.has(id)).map(id => Object.assign({id}, clone(this.overrides.get(id)))),
         additions: Array.from(this.additions.values(), entry => this.trialOriginals?.has(entry.id) ? this.trialOriginals.get(entry.id) : entry)
-          .filter(entry => entry && entry.roomId === roomId).map(entry => this._additionRecord(entry))
+          .filter(entry => entry && entry.roomId === roomId)
+          .map(entry => this.facilityOriginals?.has(entry.id) ? clone(this.facilityOriginals.get(entry.id)) : this._additionRecord(entry))
           .concat(clone(this.pendingRooms.get(roomId) && this.pendingRooms.get(roomId).additions || []))
       };
     });

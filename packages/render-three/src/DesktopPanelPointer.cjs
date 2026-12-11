@@ -26,8 +26,9 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid, buttons) 
         ndc.y -= 2 * event.movementY / rect.height;
       }
     } else ndc.set(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height);
-    ctx.camera.updateWorldMatrix(true,false);
-    raycaster.setFromCamera(ndc,ctx.camera);
+    const camera = buttons?.camera?.() || ctx.camera;
+    camera.updateWorldMatrix(true,false);
+    raycaster.setFromCamera(ndc,camera);
     return true;
   }
   function hitOn(entry) {
@@ -45,7 +46,7 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid, buttons) 
     const controller = ctx.desktopController || ctx.camera;
     let nearest = null, selected = null;
     for (const entry of entries.values()) {
-      if (!entry.active || entry.grip.gesture) continue;
+      if (!entry.active || entry.grip?.gesture) continue;
       const hit = hitOn(entry);
       if (hit && (!nearest || hit.distance < nearest.distance) && valid(entry,hit,controller)) {
         nearest = hit;
@@ -56,6 +57,7 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid, buttons) 
     const locked = doc.pointerLockElement === canvas;
     let button;
     if (hitHandle(nearest)) {
+      if (!selected.grip) return;
       controller.userData.spatialPanelRay = raycaster.ray;
       if (!selected.grip.begin(nearest,controller,ctx.camera)) {
         delete controller.userData.spatialPanelRay;

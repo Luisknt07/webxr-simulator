@@ -280,7 +280,7 @@ class ProjectAccess {
     // organization can contain names from every private scene. Project only
     // explicit scene-owned fields so future global extensions stay private.
     const sourceStudio = result.studio || {}, studio = {version: 1, startRoomId: roomId};
-    for (const key of ['scenes','environments','entities','spawns','widgets','missions','groups']) if (sourceStudio[key]) studio[key] = sourceStudio[key].filter(item => (item.roomId || item.id) === roomId);
+    for (const key of ['scenes','environments','entities','spawns','widgets','missions','groups','facilityAppearances']) if (sourceStudio[key]) studio[key] = sourceStudio[key].filter(item => (item.roomId || item.id) === roomId);
     result.studio = studio;
     return result;
   }
