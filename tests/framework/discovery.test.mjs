@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {discoverLocalModules, resolveProjectComposition, writeProjectComposition} from '../../tooling/modules/discover.mjs';
 import {generateManifests} from '../../tooling/modules/generate-manifests.mjs';
 import {copyModuleSource} from '../../tooling/modules/copy-function.mjs';
+import {createFrameworkProject} from '../../tooling/projects/create-project.mjs';
 const SOURCE = fileURLToPath(new URL('../../', import.meta.url));
 const write = (root, filename, contents) => { const target = path.join(root, filename); fs.mkdirSync(path.dirname(target), {recursive: true}); fs.writeFileSync(target, typeof contents === 'string' ? contents : JSON.stringify(contents)); };
 function fixture(t) {
@@ -34,6 +35,31 @@ function addFunction(root, {folder = 'nuevo', sectorId = 'sector.new-sector', id
   return manifest;
 }
 const project = (moduleId, functions) => ({format: 'smarttwin.project', version: 1, worldId: 'world.discovered', modules: [{id: moduleId, version: '1.0.0', ...(functions ? {functions} : {})}], entities: []});
+
+test('the generator creates distinct empty and selected projects without overwriting existing ones', t => {
+  const root = fixture(t);
+  const template = fs.readFileSync(path.join(SOURCE, 'projects/framework-base/project.json'), 'utf8');
+  write(root, 'projects/framework-base/project.json', template);
+  const empty = createFrameworkProject({root, slug: 'proyecto-vacio'});
+  const visit = createFrameworkProject({root, slug: 'visita-museo', title: 'Visita al museo', functions: ['tourism.routes', 'tourism.routes']});
+  assert.equal(empty.project.worldId, 'world.proyecto-vacio');
+  assert.deepEqual(empty.project.modules, []);
+  assert.equal(visit.project.id, 'project.visita-museo');
+  assert.equal(visit.project.worldId, 'world.visita-museo');
+  assert.equal(visit.project.title, 'Visita al museo');
+  const {functions} = resolveProjectComposition({root, projectPath: 'projects/visita-museo/project.json'});
+  assert.deepEqual(functions.map(entry => entry.id), ['tourism.routes']);
+  assert.equal(globalThis.discoveryPoison, undefined);
+
+  const original = fs.readFileSync(visit.file, 'utf8');
+  assert.throws(() => createFrameworkProject({root, slug: 'visita-museo', all: true}), /Ya existe un proyecto/);
+  assert.equal(fs.readFileSync(visit.file, 'utf8'), original);
+  assert.throws(() => createFrameworkProject({root, slug: 'desconocido', functions: ['missing.function']}), /Función desconocida/);
+  assert.equal(fs.existsSync(path.join(root, 'projects/desconocido')), false);
+  assert.throws(() => createFrameworkProject({root, slug: '../fuera'}), /identificador/);
+  const all = createFrameworkProject({root, slug: 'todos', all: true});
+  assert.deepEqual(all.project.modules.flatMap(module => module.functions).sort(), ['agriculture.harvest', 'logistics.storage', 'tourism.routes']);
+});
 
 test('JSON discovery builds and boots Agriculture with only harvest plus storage, never an all-sector catalog', async t => {
   const root = fixture(t); const discovered = discoverLocalModules({root}); assert.equal(discovered.modules.length, 3); assert.equal(globalThis.discoveryPoison, undefined);

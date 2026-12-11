@@ -40,6 +40,20 @@ data/                             Datos privados, temporales y resultados locale
 
 Los nombres internos de las funciones existentes pueden ser distintos; el manifiesto declara sus archivos reales. La plantilla nueva usa esta estructura. No es necesario mover archivos antiguos ni reescribir rutas guardadas para utilizarla.
 
+## Crear un proyecto con funciones instaladas
+
+El generador crea un manifiesto en una carpeta nueva de `projects/` a partir de la plantilla del núcleo. Cada proyecto recibe su propio identificador de mundo.
+
+```sh
+npm.cmd run framework:create -- --list
+npm.cmd run framework:create -- --project laboratorio
+npm.cmd run framework:create -- --project visita-museo --title "Visita al museo" --function tourism.routes
+npm.cmd run project:build -- --project projects/laboratorio/project.json
+npm.cmd run project:build -- --project projects/visita-museo/project.json
+```
+
+Repite `--function` para combinar funciones instaladas o usa `--all` para seleccionarlas todas. El compilador resuelve las dependencias de la selección.
+
 ## Crear otro sector
 
 ```sh
