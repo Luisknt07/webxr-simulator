@@ -68,9 +68,36 @@ export default class ProjectAccessView {
     this.user = identity.user || null;
     editor.initialIdentity = identity;
     editor.projectClient.identityProvider = () => this.user && this.user.id;
-    const rawId = parameters.get('project') || this.requestedProjectId;
+    const directEdit = editor.editorEnabled && parameters.get('editScene') === '1';
+    const rawId = parameters.get('project') || (!directEdit && this.requestedProjectId);
     const explicitId = rawId && !/^(public-|library-)/.test(rawId) ? rawId : null;
     const libraryId = parameters.get('libraryScene') || (rawId && rawId.startsWith('library-') ? rawId.slice(8) : null);
+    if (directEdit) {
+      if (!this.user) {
+        this.pendingEditParameters = new URLSearchParams(parameters);
+        editor.accessLoadFailed = true;
+        return false;
+      }
+      if (!this.user.permissions?.editor) throw new Error('Tu cuenta necesita acceso al editor para modificar este escenario.');
+      let target;
+      if (explicitId) {
+        target = await editor.projectClient.getProject(explicitId);
+        if (!target.access?.canEdit) throw new Error('Tu cuenta no tiene permiso para editar este proyecto.');
+      } else {
+        const publicId = parameters.get('scene') || (rawId && rawId.startsWith('public-') ? rawId.slice(7) : null);
+        if (!publicId && !libraryId) throw new Error('Selecciona el escenario que quieres editar.');
+        const source = libraryId
+          ? await editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(libraryId))
+          : await this.publicProject(publicId);
+        target = { name: ('Copia de ' + source.project.name).slice(0, 120), document: source.project.document, revision: 0, localImport: true, access: { canEdit: true, role: 'owner' } };
+      }
+      if (scope !== this.identityGeneration) return false;
+      await editor.applyServerProject(target, { roomId: parameters.get('room'), accessGeneration: scope });
+      if (scope !== this.identityGeneration) return false;
+      editor.accessLoadFailed = false;
+      this.pendingEditParameters = null;
+      return true;
+    }
     if (explicitId && !this.user && !/^(public-|library-)/.test(explicitId)) this.requestedProjectId = explicitId;
     if (explicitId && this.user && !/^public-|^library-/.test(explicitId)) {
       try { const project = await editor.projectClient.getProject(explicitId); if (scope !== this.identityGeneration) return false; await editor.applyServerProject(project, {roomId: parameters.get('room'), accessGeneration: scope}); return true; }
@@ -132,6 +159,7 @@ export default class ProjectAccessView {
   }
   async accountChanged(user, options = {}) {
     const old = this.user && this.user.id; this.user = user || null;
+    if (old && old !== this.user?.id) this.pendingEditParameters = null;
     if (old === (this.user && this.user.id) && !options.reload) return;
     this.disposeGallery();
     this.generation++; this.identityGeneration++; const editor = this.editor;
@@ -149,9 +177,9 @@ export default class ProjectAccessView {
       // Hide a previous identity's world immediately, before the network read.
       editor.document.rooms.forEach(entry => { if (entry.root) entry.root.visible = false; });
       await this.loadPublic();
-    } else if (editor.editorEnabled && !options.preserveWorld) {
-      const parameters = new URL(window.location).searchParams;
-      if (!this.requestedProjectId) { parameters.delete('scene'); parameters.delete('libraryScene'); if (/^(public-|library-)/.test(parameters.get('project') || '')) parameters.delete('project'); }
+    } else if (editor.editorEnabled && (!options.preserveWorld || this.pendingEditParameters)) {
+      const parameters = this.pendingEditParameters || new URL(window.location).searchParams;
+      if (!this.requestedProjectId && parameters.get('editScene') !== '1') { parameters.delete('scene'); parameters.delete('libraryScene'); if (/^(public-|library-)/.test(parameters.get('project') || '')) parameters.delete('project'); }
       await this.initialize(parameters);
     }
     if (canvas) canvas.style.visibility = '';

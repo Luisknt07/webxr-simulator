@@ -51,6 +51,39 @@ async function run() {
     const publicEditor = harness(user, true); await publicEditor.view.initialize(new URLSearchParams('project=public-inspection-sorting')); assert.equal(publicEditor.editor.currentProject.publicSceneId, 'inspection-sorting');
     const denied = harness(null); await denied.view.initialize(new URLSearchParams('libraryScene=fundamentals-sound')); assert(!denied.calls.some(value => value.startsWith('/library/')));
 
+    for (const [source, name] of [['scene=inspection-sorting', 'Inspection'], ['libraryScene=fundamentals-sound', 'Included']]) {
+      const direct = harness(user, true);
+      await direct.view.initialize(new URLSearchParams(source + '&editScene=1&room=sound'));
+      assert.equal(direct.editor.currentProject.name, 'Copia de ' + name);
+      assert.equal(direct.editor.currentProject.id, undefined);
+      assert.equal(direct.editor.currentProject.localImport, true);
+      assert.equal(direct.editor.roomId, 'sound');
+      assert.equal(direct.view.canEdit(), true);
+      assert(!direct.calls.includes('listProjects'));
+    }
+    const own = harness(user, true);
+    await own.view.initialize(new URLSearchParams('project=private-a&editScene=1'));
+    assert.equal(own.editor.currentProject, privateProject);
+    const readonly = harness(user, true);
+    readonly.editor.privatePending = {...privateProject, access: {role: 'viewer', canEdit: false}};
+    await assert.rejects(readonly.view.initialize(new URLSearchParams('project=private-a&editScene=1')), /permiso/);
+    assert.equal(readonly.applied.length, 0);
+    const noEditor = harness({id: 'viewer', permissions: {editor: false}}, true);
+    await assert.rejects(noEditor.view.initialize(new URLSearchParams('scene=inspection-sorting&editScene=1')), /acceso al editor/);
+    assert.equal(noEditor.applied.length, 0);
+    const missing = harness(user, true);
+    await assert.rejects(missing.view.initialize(new URLSearchParams('editScene=1')), /Selecciona el escenario/);
+    assert(!missing.calls.includes('listProjects'));
+    let sessionUser = null;
+    const resumed = harness(null, true, (_method, pathname) => pathname === '/studio/me' ? {user: sessionUser} : undefined);
+    await resumed.view.initialize(new URLSearchParams('scene=inspection-sorting&editScene=1'));
+    assert.equal(resumed.editor.accessLoadFailed, true);
+    assert.equal(resumed.applied.length, 0);
+    sessionUser = user;
+    await resumed.view.accountChanged(user, {preserveWorld: true});
+    assert.equal(resumed.editor.currentProject.name, 'Copia de Inspection');
+    assert.equal(resumed.editor.accessLoadFailed, false);
+
     const editing = harness(user, true); await editing.view.initialize(new URLSearchParams()); assert.equal(editing.editor.currentProject.id, 'private-a'); assert.equal(editing.view.canEdit(), true);
     editing.editor.currentProject.access = {role: 'viewer', canEdit: false}; assert.equal(editing.view.canEdit(), false);
     editing.editor.active = true; editing.editor.creatingScene = true; editing.editor.authoringRoomId = 'photogrammetry';

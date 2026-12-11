@@ -11,6 +11,8 @@ const ICONS = {
   menu:'M4 6h16M4 12h16M4 18h16',
   microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8',
   assistant:'m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z',
+  save:'M4 3h13l4 4v14H3V3ZM7 3v6h9V3M7 21v-8h10v8',
+  edit:'m15 5 4 4M4 20l4-1L21 6l-4-4L4 15z',
   camera:'M3 6h5l2-3h4l2 3h5v15H3ZM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
   screen:'M3 4h18v13H3ZM8 21h8M12 17v4M8 10l4-4 4 4M12 6v8',
   controls:'M4 7h16M4 17h16M8 4v6M16 14v6',
@@ -31,6 +33,29 @@ export function createExperienceIcon(dom, action) {
   const svg=dom.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('st-header-icon');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
   const path=dom.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',ICONS[action]||ICONS.scenes);svg.appendChild(path);return svg;
 }
+function sceneAction(actions, action, label, title, onOpen) {
+  const dom = actions.ownerDocument;
+  const button = dom.createElement('button');
+  button.type = 'button';
+  button.className = 'st-header-action';
+  button.dataset.stAction = action;
+  button.title = title;
+  button.setAttribute('aria-label', label);
+  button.append(createExperienceIcon(dom, action), dom.createTextNode(label));
+  button.hidden = true;
+  button.addEventListener('click', onOpen);
+  actions.prepend(button);
+  return button;
+}
+export function createSceneSaveButton(actions, onOpen) {
+  const button = sceneAction(actions, 'save', 'Guardar', 'Guardar y ver escenas guardadas', onOpen);
+  button.setAttribute('aria-haspopup', 'dialog');
+  return button;
+}
+export function createSceneEditButton(actions, onOpen) {
+  return sceneAction(actions, 'edit', 'Editar escenario', 'Abrir el escenario actual en el editor', onOpen);
+}
+
 export function connectExperienceHeader(header, {brand, actions, controls={}, onInteract}={}) {
   if(!header||!brand||!actions)return {dispose(){}};
   const dom=header.ownerDocument,view=dom.defaultView||window;

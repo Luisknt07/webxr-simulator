@@ -54,6 +54,37 @@ test('authored workshop surfaces remain visible in the editor and keep their own
  reopened.dispose();
 });
 
+test('restoring a local workshop layout updates both panels and keeps current workshop content',async()=>{
+ const f=fixture();
+ try {
+  await f.w.prepareStation({position:[0,1.6,-3],quaternion:[0,0,0,1]});
+  const board=f.w.items.find(item=>item.stationSlot==='board');
+  const monitor=f.w.items.find(item=>item.stationSlot==='browser');
+  const saved=f.w.captureLocalPanelPoses();
+  await f.w.send('transform',{id:board.id,pose:{position:[1,1.6,-2],quaternion:[0,1,0,0]}});
+  await f.w.send('transform',{id:monitor.id,pose:{position:[2,1.6,-3],quaternion:[0,1,0,0]}});
+  await f.w.navigate(monitor.id,'https://example.test/monitor');
+  const revision=f.w.revision;
+  await f.w.restoreLocalPanelPoses(saved);
+  assert.equal(f.w.revision,revision+1);
+  assert.deepEqual(f.w.captureLocalPanelPoses(),saved);
+  assert.equal(f.w.items.find(item=>item.id===monitor.id).url,'https://example.test/monitor');
+  for(const pose of saved) assert.deepEqual(f.w.view.nodes.get(pose.id).node.position.toArray(),pose.position);
+  const stored=JSON.parse(f.storage.get('smarttwin-workshop:'+f.w.contextKey));
+  assert.deepEqual(stored.map(({id,position,quaternion})=>({id,position,quaternion})),saved);
+
+  const newRevision=f.w.revision;
+  await f.w.restoreLocalPanelPoses([{id:board.id,position:[2000,0,0],quaternion:[0,0,0,1]}]);
+  assert.equal(f.w.revision,newRevision);
+  const pending=f.w.restoreLocalPanelPoses(saved);
+  f.studio.room={id:'shared',role:'host'};
+  await pending;
+  await f.w.restoreLocalPanelPoses(saved);
+  assert.equal(f.w.captureLocalPanelPoses(),undefined);
+  assert.equal(f.w.revision,newRevision);
+ }finally{f.w.dispose();}
+});
+
 test('catalogue surfaces are common resources and room writes reference the saved project revision',()=>{
  const catalogue=require('../../modules/logistica-industrial/contracts/resourceCatalog.js');
  for(const id of ['library:workshop.board','library:workshop.browser']){

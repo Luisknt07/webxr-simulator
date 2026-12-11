@@ -43,7 +43,20 @@ function openAccess(purpose) {
   }
   accessDialog.querySelector('h2').textContent=purpose==='rooms'?'Sala grupal':'Tu espacio de trabajo privado';
   accessDialog.querySelector('p').textContent=purpose==='rooms'?'Crea una sesión o únete con un código desde el servidor de SMART-TWIN de tu institución. Abre su dirección e inicia sesión para compartir el escenario y conversar con tu grupo.':'La demostración está abierta a todos. Para explorar más escenarios, crear y guardar proyectos, abre el servidor privado de tu organización. Solicita la dirección a su administrador.';
+  if (purpose === 'edit') {
+    accessDialog.querySelector('h2').textContent = 'Editar escenario';
+    accessDialog.querySelector('p').textContent = 'Abre el servidor de SMART-TWIN de tu organización e inicia sesión con una cuenta de edición. En la demostración, pulsa Editar escenario para personalizar una copia.';
+  }
   if (accessDialog.showModal) accessDialog.showModal(); else accessDialog.setAttribute('open', '');
+}
+
+function openEditor(sceneId) {
+  const access = accountURL();
+  if (!access) return openAccess('edit');
+  const url = new URL('/editor', access);
+  url.searchParams.set('scene', sceneId);
+  url.searchParams.set('editScene', '1');
+  window.location.assign(url.href);
 }
 
 async function openRooms(){
@@ -60,7 +73,7 @@ byId('rooms-access').addEventListener('click',openRooms);
 async function start(isCurrent) {
   const {startDemo} = await import(/* webpackChunkName: "demo-scene" */ './DemoScene.js');
   if (!isCurrent()) return null;
-  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, getVoiceUserId: () => voiceUserId, onBrowser(browser) {
+  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, openEditor, getVoiceUserId: () => voiceUserId, onBrowser(browser) {
     activeBrowser = browser;
     return () => {if (activeBrowser === browser) activeBrowser = null;};
   }});

@@ -15,6 +15,7 @@ import {voicePort} from '../../modules/logistica-industrial/integrations/VoiceAs
 import {DemoRecovery} from './SceneResilience.js';
 import XRAccessDialog from './XRAccessDialog.js';
 import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
+import {createSceneEditButton,createSceneSaveButton} from '../../packages/navigation-ui/ExperienceHeader.js';
 import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
 import RoomWorkshop from '../../packages/tools/collaboration/src/RoomWorkshop.js';
@@ -22,7 +23,8 @@ import WorkshopBrowserSurface from '../../packages/tools/collaboration/src/Works
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 
 const byId = id => document.getElementById(id);
-const VIEWER_WORLD_ID = 'public-vr-robot-dispatch';
+const PUBLIC_SCENE_ID = 'vr-robot-dispatch';
+const VIEWER_WORLD_ID = 'public-' + PUBLIC_SCENE_ID;
 
 function pose(ctx, mode) {
   if (!ctx.demo || ctx.demo.driving.id && !ctx.demo.driving.unmount()) return false;
@@ -38,7 +40,7 @@ function pose(ctx, mode) {
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
 
-export async function startDemo({configuration, sceneURL, notice, openRooms, getVoiceUserId, onBrowser}) {
+export async function startDemo({configuration, sceneURL, notice, openRooms, openEditor, getVoiceUserId, onBrowser}) {
   let ctx, recovery=null;
   function frameFailure(event) {
     if (!ctx || ctx.publicFrameFailure) return;
@@ -116,6 +118,17 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, get
   listen(menu, 'close', () => {if(menu.open)return;ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); input.reset(); menuToggle.setAttribute('aria-expanded', 'false');});
   browser.onDispose(closeMenu);
   const releaseTourInput=()=>{input.reset();ctx.desktopLook.unlock();if(ctx.demo)ctx.demo.driving.resetInput();};
+  const headerActions = document.querySelector('.viewer-header .header-actions');
+  const sceneEditButton = createSceneEditButton(headerActions, () => {
+    releaseTourInput();
+    openEditor(PUBLIC_SCENE_ID);
+  });
+  browser.onDispose(() => sceneEditButton.remove());
+  const sceneSaveButton=createSceneSaveButton(headerActions,()=>{
+    releaseTourInput();
+    ctx.demo?.monitors?.progress.openPanel();
+  });
+  browser.onDispose(()=>sceneSaveButton.remove());
   const toggleVehicle=()=>{
     if(ctx.demo.paused)ctx.demo.setPaused(false);
     const driving=ctx.demo.driving,vehicle=driving.nearest();closeMenu();let result=false;
@@ -232,6 +245,8 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, get
       } catch (error) {frameFailure({phase:'restart',message:error.message,error});}
     });
     function updateUI() {
+      sceneEditButton.hidden = false;
+      sceneSaveButton.hidden = !ctx.demo?.monitors?.progress;
       shortcuts.update();tourGuide.update();
       const stats = ctx.demo.stats(), driving = !!ctx.demo.driving.id;
       const cameraMode = getSceneCameraMode(ctx); tools.dataset.mode = cameraMode.mode;

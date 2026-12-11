@@ -372,6 +372,14 @@ export default class SceneEditor {
       this.staticPublic = true;
       this.storageAvailable = false;
     }
+    if (this.editorEnabled && parameters.get('editScene') === '1' && (this.staticPublic || !this.accessView.enabled)) {
+      this.accessLoadFailed = true;
+      this.document.rooms.forEach(entry => { if (entry.root) entry.root.visible = false; });
+      this.initializing = false;
+      this.toast('El editor necesita conexión con el espacio de trabajo para abrir este escenario.');
+      this.updateStatus();
+      return;
+    }
     if (this.accessView.enabled) {
       try { await this.accessView.initialize(parameters); }
       catch (error) { this.toast('Escenarios: ' + error.message); this.accessLoadFailed = true; }
@@ -436,7 +444,7 @@ export default class SceneEditor {
     if(levels.length){await this.hooks.gotoRoom(levels[0].index);if(this.projectGeneration!==generation)return;}
     else{this.simulation.stop();if(this.root){this.moduleHiddenRoot=this.root;this.root.visible=false;}this.toast('No hay niveles disponibles para este módulo. Selecciona otro desde Módulos.');}
   }
-  canEditDocument() { return !this.transientPractice && (!this.accessView || this.accessView.canEdit()); }
+  canEditDocument() { return !this.accessLoadFailed && !this.transientPractice && (!this.accessView || this.accessView.canEdit()); }
   scopedStorageKey(key) { const user = this.ctx.studio && this.ctx.studio.client.user || this.accessView && this.accessView.user; return this.accessView && this.accessView.enabled ? key + ':' + (user ? user.id : 'guest') : key; }
 
   buildUI() {
@@ -2884,7 +2892,7 @@ export default class SceneEditor {
       const url = new URL(window.location);
       if (project && project.publicSceneId) { url.searchParams.set('scene', project.publicSceneId); url.searchParams.delete('project'); if (ROOM_IDS.includes(url.searchParams.get('room'))) url.searchParams.delete('room'); }
       else if (project && project.librarySceneId) { url.searchParams.set('libraryScene', project.librarySceneId); url.searchParams.delete('project'); url.searchParams.delete('scene'); url.searchParams.delete('room'); }
-      else if (project && (this.editorEnabled || this.explicitProject)) { url.searchParams.set('project', project.id); url.searchParams.set('room', this.roomId); url.searchParams.delete('scene'); }
+      else if (project?.id && (this.editorEnabled || this.explicitProject)) { url.searchParams.set('project', project.id); url.searchParams.set('room', this.roomId); url.searchParams.delete('scene'); url.searchParams.delete('libraryScene'); url.searchParams.delete('editScene'); }
       else url.searchParams.delete('project');
       url.searchParams.delete('editor');
       window.history.replaceState(null, '', url.href);

@@ -275,13 +275,18 @@ export default class LineMonitorSystem {
     if (region.key === 'view') { entry.focused = !entry.focused; return; }
     if (region.page) {
       entry.page = region.page;
-      if (entry.page === 'progress' && !this.ctx.studio?.room) this.progress.run('status');
+      if (entry.page === 'progress') {
+        entry.progressPage = 0;
+        this.progress.run('status');
+      }
       return;
     }
-    if (region.key === 'quick-save' || region.key === 'quick-resume') {
-      this.progress.run(region.key === 'quick-save' ? 'save' : 'resume');
+    if (region.key === 'quick-save') {
+      entry.progressPage = 0;
+      this.progress.run('save');
       return;
     }
+    if (region.saveId != null) { this.progress.run('resume',region.saveId); return; }
     if (region.analysis !== undefined) { entry.analysisPage = region.analysis; return; }
     if (region.equipment !== undefined) { entry.equipmentPage = region.equipment; entry.equipmentOffset = 0; return; }
     if (region.key === 'machine-previous' || region.key === 'machine-next') {
@@ -290,7 +295,7 @@ export default class LineMonitorSystem {
     }
     if (region.key === 'scope') { entry.moduleOnly = !entry.moduleOnly; return; }
     if (region.key === 'previous' || region.key === 'next') {
-      const key = {events:'eventPage', analytics:'analysisPage', equipment:'equipmentOffset', stock:'stockPage'}[entry.page] || 'detailPage';
+      const key = {events:'eventPage', analytics:'analysisPage', equipment:'equipmentOffset', stock:'stockPage', progress:'progressPage'}[entry.page] || 'detailPage';
       entry[key] = Math.max(0, (entry[key] || 0) + (region.key === 'next' ? 1 : -1)); return;
     }
     if (!region.action) return;
@@ -907,7 +912,7 @@ export default class LineMonitorSystem {
       pages.unshift(['diagram','RESUMEN'],['analytics','ANALÍTICA']);
       if (extension) pages.unshift([extension.pageId, extension.labelFor?.(entry.config) || extension.label]);
     }
-    pages.push(['progress','PARTIDA']);
+    pages.push(['progress','PARTIDAS']);
     const tabWidth = (packing || station ? 988 : 804) / pages.length;
     pages.forEach(([page,label],i) => this.button(entry,page,label,20+i*tabWidth,70,tabWidth-6,36,{page,active:entry.page===page,fontSize:14}));
     const turnX = WIDTH * spatialPanel.rotationGrip.left, turnWidth = WIDTH * (spatialPanel.rotationGrip.right - spatialPanel.rotationGrip.left);
@@ -925,11 +930,27 @@ export default class LineMonitorSystem {
     if(extension&&entry.page===extension.pageId){extension.draw(this,entry);
     } else if (entry.page === 'progress') {
       const room = this.ctx.studio?.room;
-      this.text(entry, 'Progreso de la partida', 32, 166, 24, COLORS.cyan);
-      this.text(entry, room ? 'El anfitrión guarda el estado compartido de esta sala.' : 'Guarda la operación para continuar desde este punto en este navegador.', 32, 209, 17);
-      this.button(entry,'quick-save','GUARDAR PROGRESO',32,255,304,58,{disabled:!model.live || this.progress.busy || (room && room.role !== 'host')});
-      if (!room) this.button(entry,'quick-resume','REANUDAR GUARDADO',360,255,304,58,{disabled:!model.live || this.progress.busy || !this.progress.hasSave});
-      this.text(entry,this.progress.message,32,367,17,COLORS.dim,950);
+      this.text(entry,'Escenas guardadas',32,148,24,COLORS.cyan);
+      this.text(entry,room ? 'El anfitrión guarda el estado compartido de la sala.' : 'Partidas de este escenario en este navegador',32,181,17);
+      this.button(entry,'quick-save','GUARDAR PROGRESO',748,141,228,44,{disabled:!model.live || this.progress.busy || (room && room.role !== 'host')});
+      if (!room) {
+        const saves = this.progress.saves;
+        const pageCount = Math.max(1,Math.ceil(saves.length / 5));
+        entry.progressPage = Math.min(entry.progressPage || 0,pageCount-1);
+        const offset = entry.progressPage * 5;
+        if (!saves.length && !this.progress.busy) this.text(entry,'Aún no hay partidas guardadas.',32,249,18);
+        saves.slice(offset,offset+5).forEach((save,i) => {
+          const y = 205+i*48;
+          this.text(entry,save.name || 'Partida · '+new Date(save.savedAt).toLocaleString('es'),32,y+27,17,COLORS.text,750);
+          this.button(entry,'resume-'+save.id,'Reanudar',802,y,174,40,{saveId:save.id,disabled:!model.live || this.progress.busy});
+        });
+        if (pageCount > 1) {
+          this.button(entry,'previous','◀ Anterior',32,506,158,42,{disabled:entry.progressPage===0});
+          this.text(entry,'Página '+(entry.progressPage+1)+' / '+pageCount,442,533,16,COLORS.dim);
+          this.button(entry,'next','Siguiente ▶',818,506,158,42,{disabled:entry.progressPage===pageCount-1});
+        }
+      }
+      this.text(entry,this.progress.message,32,473,17,COLORS.dim,940);
     } else if (entry.page === 'stock') {
       this.text(entry,'Existencias de empaque',28,144,21,COLORS.cyan);
       ['Referencia','Pedido acumulado','Disponible','Por colocar'].forEach((label,i)=>this.text(entry,label,[28,505,703,859][i],180,16,COLORS.dim));
@@ -1036,6 +1057,7 @@ export default class LineMonitorSystem {
       if (entry.dirty || signature !== entry.signature) { entry.signature = signature; this.draw(entry, model); }
     });
     Array.from(this.entries.keys()).forEach(owner => { if (!found.has(owner)) this.remove(owner); });
+    if (!editing && this.simulation.running && !this.ctx.studio?.room && !this.progress.original) this.progress.rememberOriginal();
   }
 
   setExtension(extension) {
@@ -1045,6 +1067,7 @@ export default class LineMonitorSystem {
   }
 
   dispose({releaseExtension=false} = {}) {
+    this.progress.closePanel();
     this.progress = new StationProgress(this);
     this.unbindPointer?.(); this.unbindPointer = null;
     Array.from(this.entries.keys()).forEach(owner => this.remove(owner)); this.roomId = null;

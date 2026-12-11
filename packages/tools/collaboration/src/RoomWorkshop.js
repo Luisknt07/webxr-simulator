@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import schema from '../shared/workshop.cjs';
 import WorkshopView from './WorkshopView.js';
 let serial=0;
+const isLocalPanel = item => (item.kind === 'board' || item.kind === 'browser') && !schema.surfaces.parseId(item.id);
 export default class RoomWorkshop{
  constructor(studio,options={}){
   this.studio=studio;this.ctx=studio.ctx;this.dom=options.document||this.ctx.document||(typeof document!=='undefined'?document:null);
@@ -79,6 +80,24 @@ export default class RoomWorkshop{
   if (this.view) this.view.sync(this.items);
  }
 
+ captureLocalPanelPoses() {
+  if (this.disposed || this.studio.room) return;
+  this.syncContext();
+  return this.sessionItems.filter(isLocalPanel).map(({id, position, quaternion}) => ({
+   id, position: [...position], quaternion: [...quaternion]
+  }));
+ }
+
+ restoreLocalPanelPoses(poses) {
+  if (this.disposed || this.studio.room || !Array.isArray(poses) || poses.length > schema.MAX_ITEMS) return;
+  const panelPoses = new Map();
+  for (const entry of poses) {
+   if (typeof entry?.id !== 'string' || !Array.isArray(entry.position) || !Array.isArray(entry.quaternion)) continue;
+   try { panelPoses.set(entry.id, schema.pose(entry)); } catch (_) { /* An invalid pose leaves the panel in its current place. */ }
+  }
+  if (panelPoses.size) return this.send('restore-local-panel-poses', {panelPoses});
+ }
+
  receive(value,generation=this.generation){if(generation!==this.generation||value.revision<this.revision)return;if(value.stationPrepared!==undefined)this.stationPrepared=value.stationPrepared;if(value.moving&&(!(value.sampledAt<this.movingAt)||value.revision>this.revision)){this.movingAt=value.sampledAt;this.moving=new Map(value.moving.map(v=>[v.id,v]));for(const [id,v]of this.visuals)if(!this.moving.has(id)||this.moving.get(id).leaseId!==v.leaseId)this.visuals.delete(id);}if(value.items){this.sessionItems=value.items;this.revision=value.revision;this.updateItems();this.changed();}else if(value.moving&&this.view)this.view.sync(this.items);}
  receiveVisual(value,ownerId,stream){const lease=value&&this.moving.get(value.id);if(!this.studio.room||!lease||lease.ownerId!==ownerId||lease.leaseId!==value.leaseId||!Number.isSafeInteger(value.sequence)||value.sequence<1||!this.view||!this.view.nodes.has(value.id))return false;const prior=this.visuals.get(value.id);if(prior&&prior.leaseId===value.leaseId&&prior.stream===stream&&value.sequence<=prior.sequence)return false;let pose;try{pose=schema.pose(value.pose);}catch(_){return false;}if(!value.pose||!value.pose.position||!value.pose.quaternion)return false;const now=performance.now();this.visuals.set(value.id,{leaseId:value.leaseId,stream,sequence:value.sequence,at:now});if(this.visuals.size>64)this.visuals.delete(this.visuals.keys().next().value);this.view.visual(value.id,pose,value.leaseId,now);this.visualReceived=(this.visualReceived||0)+1;return true;}
  publishVisual(g,p,q,now){const media=this.studio.roomMedia;if(!g.leaseId||!media||media.status!=='connected'||!media.publish||now-(g.lastVisualSend||0)<66)return;g.lastVisualSend=now;const task=media.publish({id:g.id,leaseId:g.leaseId,sequence:g.visualSequence=(g.visualSequence||0)+1,pose:{position:p.toArray(),quaternion:q.toArray()}},'st.workshop.v1');if(task&&task.catch)task.catch(()=>{});}
@@ -116,6 +135,7 @@ export default class RoomWorkshop{
   this.syncContext();if(!this.editable)return Promise.reject(Error('El observador solo puede consultar el taller.'));this.syncProjectSurfaces();const generation=this.generation,roomId=this.roomId;
   const task=this.queue.catch(()=>{}).then(async()=>{
    if(generation!==this.generation)throw Error('La sala cambió.');let result;
+   if (action === 'restore-local-panel-poses' && (roomId || this.studio.room || this.disposed || this.key() !== this.contextKey)) return;
    if(schema.surfaces.parseId(data.id)&&!['navigate','clear-board'].includes(action))throw Error('Edita el panel en el editor del escenario.');
    if(roomId)result=await this.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/workshop',{action,...data});
    else{
@@ -127,6 +147,11 @@ export default class RoomWorkshop{
      const missing=schema.stationItems(data.pose).filter(value=>!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(items.length>=schema.MAX_ITEMS||items.filter(v=>v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
     }else if(action==='create'){
      if(items.length>=schema.MAX_ITEMS)throw Error('Borra algunos elementos para continuar.');const normalized=schema.item(data.item);if(schema.KIND_LIMITS[normalized.kind]&&items.filter(v=>v.kind===normalized.kind&&!schema.surfaces.parseId(v.id)).length>=schema.KIND_LIMITS[normalized.kind])throw Error('Hay demasiadas pantallas o medidas en este taller.');if(normalized.boardId&&!this.items.some(item=>item.id===normalized.boardId&&item.kind==='board'))throw Error('La pizarra ya no está disponible.');const value={...normalized,id:crypto.randomUUID(),revision:1,ownerId};items.push(value);result={id:value.id};
+    }else if(action==='restore-local-panel-poses'){
+     const panels=items.filter(item=>isLocalPanel(item)&&data.panelPoses.has(item.id));
+     if(!panels.length)return;
+     this.cancel();
+     for(const panel of panels)Object.assign(panel,data.panelPoses.get(panel.id),{revision:panel.revision+1});
     }else if(!target)throw Error('El elemento ya no existe.');
     else if(action==='transform')Object.assign(target,schema.pose(data.pose),{revision:target.revision+1});
     else if(action==='navigate'){

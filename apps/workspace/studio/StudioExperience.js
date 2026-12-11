@@ -32,7 +32,7 @@ import RoomWorkshop from '../../../packages/tools/collaboration/src/RoomWorkshop
 import XRWristConsole from '../../../packages/navigation-ui/XRWristConsole.js';
 import mountWorkshopPanel,{mountWorkshopBanner,openWorkshopBrowser,closeWorkshopBrowser} from './WorkshopPanel.js';
 import WorkshopBrowserSurface from '../../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
-import {connectExperienceHeader} from '../../../packages/navigation-ui/ExperienceHeader.js';
+import {connectExperienceHeader,createSceneEditButton,createSceneSaveButton} from '../../../packages/navigation-ui/ExperienceHeader.js';
 import {menuAction,menuSection,mountTourShortcuts} from '../../../packages/navigation-ui/ExperienceMenu.js';
 
 const ROOM_IDS = ['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5'];
@@ -97,6 +97,11 @@ export default class StudioExperience {
     catch (error) { this.online = false; this.connectionError = error.message; }
     if (this.client.configured && (!this.client.user || !this.client.user.permissions.editor) && this.editor.active) { this.editor.leave(); this.open('account'); }
     this.identity();
+    if (this.editor.editorEnabled && new URL(window.location).searchParams.get('editScene') === '1' && !this.client.user) {
+      this.open('account');
+      this.message('Inicia sesión para editar este escenario.');
+      return;
+    }
     const studio = this.editor.document.studio;
     const requestedRoom = new URL(window.location).searchParams.get('room');
     if (!this.editor.editorEnabled && !ROOM_IDS.includes(requestedRoom) && studio && ROOM_IDS.includes(studio.startRoomId) && ROOM_IDS.indexOf(studio.startRoomId) !== this.ctx.room) await this.editor.hooks.gotoRoom(ROOM_IDS.indexOf(studio.startRoomId));
@@ -223,6 +228,11 @@ export default class StudioExperience {
     this.header = el('nav', undefined, document.body, 'studio-header'); this.header.setAttribute('aria-label', 'SMART-TWIN Simulator');
     const brand = el('a', undefined, this.header, 'studio-brand'); brand.href = '/'; brand.title = 'Volver al inicio de SmartTwin'; brand.setAttribute('aria-label', 'SmartTwin · Volver al inicio'); el('i',undefined,brand,'studio-cube'); const brandText=el('span',undefined,brand,'studio-brand-copy');el('strong', 'SMART-TWIN Simulator', brandText);el('small','Simulación industrial y logística',brandText);
     const actions = el('div', undefined, this.header, 'studio-header-actions');
+    this.sceneEditButton=createSceneEditButton(actions,()=>this.guard(()=>this.openSceneEditor()));
+    this.sceneSaveButton=createSceneSaveButton(actions,()=>{
+      this.editor.practiceController?.panel?.closePanels('saved-scenes');
+      this.editor.lineMonitors?.progress.openPanel();
+    });
     this.practicesButton=button(actions,'Prácticas',()=>this.editor.editorEnabled&&this.practiceCampaign.openCatalogue?this.practiceCampaign.openCatalogue():this.open('scenes'),'studio-practices');
     studioIcon(this.practicesButton,'practice');
     this.guideButton=button(actions,'Guía',()=>this.editor.practiceController?this.practiceCampaign.openGuide('guide'):this.editor.shell.openDocumentation(),'studio-guide');
@@ -351,10 +361,47 @@ export default class StudioExperience {
     // not clear dirty state or silently save/discard while leaving the page.
     window.location.assign(new URL('/', window.location.href).href);
   }
-  openEditor() { if (this.needAccount()) return; if (!this.client.user.permissions.editor) { this.message('Tu cuenta no tiene permiso de edición.'); return; } if (this.editor.editorEnabled) { this.close(); return this.editor.enter(); } const url = new URL('/editor', window.location), project = this.editor.currentProject; if (project && project.id && !/^(public-|library-)/.test(project.id) && (!project.access || project.access.canEdit === true)) { url.searchParams.set('project', project.id); if (ROOM_IDS.includes(this.editor.roomId)) url.searchParams.set('room', this.editor.roomId); } window.location.assign(url.href); }
+  openEditor({ currentScene = true } = {}) {
+    if (this.needAccount()) return;
+    if (!this.client.user.permissions.editor) { this.message('Tu cuenta no tiene permiso de edición.'); return; }
+    if (this.editor.editorEnabled) { this.close(); return this.editor.enter(); }
+    if (currentScene && this.canOpenSceneEditor()) return this.openSceneEditor();
+    window.location.assign(new URL('/editor', window.location).href);
+  }
+  canOpenSceneEditor() {
+    const editor = this.editor, project = editor.currentProject;
+    if (editor.active || editor.loadingProject || editor.initializing || editor.accessLoadFailed || editor.staticPublic) return false;
+    if ((this.room && this.room.role !== 'host') || (this.client.user && !this.client.user.permissions?.editor)) return false;
+    return Boolean(editor.transientPractice || (editor.editorEnabled && editor.canEditDocument()) || project?.publicSceneId || project?.librarySceneId || (project?.id && (!project.access || project.access.canEdit === true)));
+  }
+  async openSceneEditor() {
+    if (!this.canOpenSceneEditor()) return;
+    const editor = this.editor, project = editor.currentProject;
+    if (editor.editorEnabled && editor.canEditDocument()) { this.close(); return editor.enter(); }
+    const url = new URL('/editor', window.location);
+    if (editor.transientPractice) {
+      if (this.needAccount()) return;
+      const identity = this.client.user.id, generation = editor.projectGeneration;
+      this.sceneEditButton.disabled = true;
+      try {
+        const doc = await editor.document.serialize();
+        if (editor.projectGeneration !== generation || this.client.user?.id !== identity) return;
+        const copy = await editor.projectClient.createProject(('Copia de ' + (editor.projectName || 'la práctica')).slice(0, 120), doc);
+        if (editor.projectGeneration !== generation || this.client.user?.id !== identity) return;
+        url.searchParams.set('project', copy.id);
+      } finally { this.sceneEditButton.disabled = false; }
+    } else if (project?.publicSceneId) url.searchParams.set('scene', project.publicSceneId);
+    else if (project?.librarySceneId) url.searchParams.set('libraryScene', project.librarySceneId);
+    else if (project?.id) url.searchParams.set('project', project.id);
+    else return;
+    if (ROOM_IDS.includes(editor.roomId)) url.searchParams.set('room', editor.roomId);
+    url.searchParams.set('editScene','1');
+    editor.hooks.unlock?.(); editor.hooks.clearKeyboard?.();
+    window.location.assign(url.href);
+  }
   async openProjects() {
     if (this.needAccount()) return;
-    if (!this.editor.editorEnabled) return this.openEditor();
+    if (!this.editor.editorEnabled) return this.openEditor({ currentScene: false });
     const access = this.editor.accessView;
     if (access && access.enabled && !access.canEdit()) await access.initialize(new URLSearchParams());
     await this.openEditor(); if (this.editor.projectLibrary) this.editor.projectLibrary.open();
@@ -384,7 +431,22 @@ export default class StudioExperience {
     const password = input(form, 'Contraseña', 'password'); password.autocomplete = register ? 'new-password' : 'current-password'; password.required = true; password.minLength = 12;
     if (register) el('p', 'Usa al menos 12 caracteres. Tu cuenta incluye hasta 2 proyectos privados y 20 MiB. Tras más de 30 días sin ingresar se eliminan sus archivos. El docente puede proporcionarte un código de registro.', form, 'studio-muted');
     const submit = el('button', register ? 'Crear cuenta' : 'Entrar', form, 'studio-primary'); submit.type = 'submit'; submit.disabled = !this.online;
-    form.addEventListener('submit', event => { event.preventDefault(); this.guard(async () => { if (register) await this.client.register(username.value, password.value, displayName.value || username.value, code.value, presentation.value); else await this.client.login(username.value, password.value); password.value = ''; if (code) code.value = ''; await this.client.me(); await this.authenticated(); this.open('personal'); if (!this.needsAvatarSetup() && this.editor.editorEnabled && this.client.user.permissions.editor) this.editor.enter(); }); });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      this.guard(async () => {
+        if (register) await this.client.register(username.value, password.value, displayName.value || username.value, code.value, presentation.value);
+        else await this.client.login(username.value, password.value);
+        password.value = ''; if (code) code.value = '';
+        await this.client.me(); await this.authenticated();
+        if (this.editor.editorEnabled && new URL(window.location).searchParams.get('editScene') === '1' && this.editor.canEditDocument()) {
+          if (this.needsAvatarSetup()) { this.avatarNext = () => this.editor.enter(); this.open('avatar'); }
+          else { this.close(); this.editor.enter(); }
+        } else {
+          this.open('personal');
+          if (!this.needsAvatarSetup() && this.editor.editorEnabled && this.editor.canEditDocument()) this.editor.enter();
+        }
+      });
+    });
     button(this.content, register ? 'Ya tengo una cuenta' : 'Crear una cuenta', () => { this.content.textContent = ''; this.account(!register); });
   }
   async users() {
@@ -764,6 +826,8 @@ export default class StudioExperience {
   tick(frame) {
     if(this.room)captureXRBody(this.ctx,frame);
     if(this.workshop)this.workshop.tick();if(this.workshopBrowserSurface)this.workshopBrowserSurface.tick();if(this.wristConsole)this.wristConsole.tick();if(this.workshopBanner)this.workshopBanner.update();
+    if(this.sceneSaveButton)this.sceneSaveButton.hidden = !this.editor.lineMonitors?.progress;
+    if(this.sceneEditButton)this.sceneEditButton.hidden = !this.canOpenSceneEditor();
     if(this.tourShortcuts)this.tourShortcuts.update();
     if(this.sessionDock)this.sessionDock.update();
     this.syncSceneCapture();
