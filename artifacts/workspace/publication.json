@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "cc82aae62341a7e859739dfde17d0ada32278f88",
-  "bundleSha256": "cd0bef9366f3668108fc3e03f796e76bab62df290dc9fce915cf421f25e1ca53",
+  "revision": "a55ae56c1cbd8fd1714d0df0807a54d0bf7ce466",
+  "bundleSha256": "d095e045b52d16eeacdc1569c1df84879843d1b446d6b8cf015b69681f2dd8fa",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "cd0bef9366f3668108fc3e03f796e76bab62df290dc9fce915cf421f25e1ca53"
+      "sha256": "d095e045b52d16eeacdc1569c1df84879843d1b446d6b8cf015b69681f2dd8fa"
     },
     {
       "path": "cad-worker.js",
@@ -3724,7 +3724,7 @@
     },
     {
       "path": "packages/tools/editor/src/floor-plan-editor.css",
-      "sha256": "50f145fe475ed7a84e97ed416b7de1a54a98fad72c992752e018002ab74a181f"
+      "sha256": "96e31252902c398b06d8feb0acfbe692459556c3d26582d91839aa32b02b0230"
     },
     {
       "path": "packages/tools/editor/src/library-navigation.css",
@@ -4149,8 +4149,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "2af2141084567ed8d03a",
-    "statsSha256": "772fa8da564eaa517006aad7fc689ae63df2ad5aa3401d89d55708b8f5a144fe",
+    "hash": "fc85b34ef0c8495a59b8",
+    "statsSha256": "be359b2ac37b9b1ff2ac4241ff3d456e18a39e820bd6f16c5f9a1f6a90923385",
     "assets": [
       {
         "path": "121.js",
@@ -4190,7 +4190,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 8018803
+        "size": 8023668
       },
       {
         "path": "configurable-practice-recipes.js",

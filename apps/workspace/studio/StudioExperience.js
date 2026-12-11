@@ -369,6 +369,7 @@ export default class StudioExperience {
     if (!this.facilityPanel) {
       const resetInput = () => { editor.hooks.unlock(); editor.hooks.clearKeyboard(); editor.clearNavigation(); };
       this.facilityPanel = new FacilityLayoutPanel({document, runtime: () => editor.simulation, notify: message => this.message(message),
+        onEditSignage: object => editor.shell.openFloorPlan(object),
         onOpen: () => { this.close(); resetInput(); ctx.facilityLayoutOpen = true; ctx.publicDialogOpen = true; },
         onClose: () => {
           ctx.facilityLayoutOpen = false; ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); resetInput();

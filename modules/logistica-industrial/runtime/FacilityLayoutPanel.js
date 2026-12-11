@@ -19,7 +19,7 @@ function button(parent, text, click, className) {
 }
 
 export default class FacilityLayoutPanel {
-  constructor({document, runtime, onOpen, onClose, notify}) {
+  constructor({document, runtime, onOpen, onClose, onEditSignage, notify}) {
     this.runtime = runtime;
     this.onOpen = onOpen; this.onClose = onClose; this.notify = notify;
     const dialog = this.dialog = element(document.body, 'dialog', '', 'facility-layout');
@@ -29,6 +29,12 @@ export default class FacilityLayoutPanel {
     this.title = element(header, 'h2', 'Plano de la instalación');
     const headerActions = element(header, 'div', '', 'facility-layout-header-actions');
     this.appearanceButton = button(headerActions, 'Cambiar instalación', () => this.showAppearance(!this.showingAppearance));
+    if (onEditSignage) this.signageButton = button(headerActions, 'Editar señalización', () => {
+      const selection = this.controls.site.items.find(row => row.id === this.controls.selected && row.role === 'floorPlan');
+      this.close();
+      this.finishClose();
+      onEditSignage(selection?.entry.object);
+    });
     this.closeButton = button(headerActions, 'Cerrar', () => this.close());
     const body = this.body = element(shell, 'div', '', 'facility-layout-body');
     const drawing = element(body, 'section', '', 'facility-layout-drawing');
@@ -405,6 +411,10 @@ export default class FacilityLayoutPanel {
     this.restoreButton.hidden = !controls.canReset;
     this.closeButton.disabled = this.cancelButton.disabled = Boolean(busy);
     this.appearanceButton.disabled = Boolean(busy);
+    if (this.signageButton) {
+      this.signageButton.hidden = this.showingAppearance || !controls.session.editing || !controls.session.runtime.ctx.editor.canEditDocument();
+      this.signageButton.disabled = Boolean(busy);
+    }
     for (const [id, control] of this.designButtons) {
       control.disabled = Boolean(busy || controls.appearanceBlocked);
       control.setAttribute('aria-pressed', String(controls.isDesignActive(id)));

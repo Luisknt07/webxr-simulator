@@ -5,9 +5,9 @@ Esta revisión permite construir equipos dentro de las zonas pintadas, diseñar 
 ## Editar pasillos y nombres
 
 1. Abre una variante editable de la plantilla y entra en el editor. Los ejemplos públicos conservan su acceso de consulta.
-2. Usa **Añadir → Pasillos, zonas y textos de piso…**. También puedes seleccionar la capa **RV · pasillos y textos editables** y pulsar **Editar pasillos y textos** en el inspector.
-3. Añade pasillos, zonas de trabajo, bahías, pasos peatonales, flechas, textos de piso o carteles. Ajusta X/Z, medidas y, cuando corresponde, giro. Los rectángulos de pasillos y zonas usan los ejes locales del nivel.
-4. Escribe el nombre directamente en las filas **Texto en piso** o **Cartel**. Pulsa **Aplicar diseño** y después **Guardar**.
+2. Usa **Escenario → Señalización del piso…**. También puedes abrir **Editar señalización** desde el plano de la instalación o desde el inspector de la capa.
+3. Pulsa una marca en la planta para encontrar su fila. Edita el texto, las medidas o el giro según el tipo de marca. Con **Ubicar en la planta** puedes elegir una posición nueva. **Quitar** elimina la marca de la edición en curso.
+4. Elige el tipo de marca en **Nueva marca** y pulsa **Añadir**. Puedes crear pasillos, perímetros de precaución, bahías, cruces, carriles de montacargas, flechas blancas o amarillas, líneas de alto, textos y carteles. Pulsa **Aplicar cambios** y después **Guardar**.
 
 Los cambios admiten deshacer/rehacer y mantienen la identidad de la capa. Se guardan y reabren con el proyecto o su JSON. La ventana rechaza una aplicación si el nivel, proyecto, permiso de edición o capa cambiaron mientras estaba abierta.
 

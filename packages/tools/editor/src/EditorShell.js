@@ -246,6 +246,7 @@ export default class EditorShell {
       ]],
       ['Escenario', [
         ['Plano de la instalación…', () => e.ctx?.studio?.openFacilityLayout(), '', () => Boolean(e.ctx?.studio?.openFacilityLayout)],
+        ['Señalización del piso…', () => this.openFloorPlan(e.selected), '', () => e.canEditDocument()],
         ['Prácticas · Logística y manufactura', () => this.openWorkspace('practices')],
         ['Catálogo de escenas…', () => this.openSceneCatalog()],
         ['Construir con instrucciones…', () => e.sceneGuide && e.sceneGuide.open()],

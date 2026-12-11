@@ -1456,8 +1456,8 @@ export default class SceneEditor {
     this.field(header, 'Visible', visible).addEventListener('change', () => this.perform(() => this.document.setProperty(object, 'visible', visible.checked)));
     if (native) header.appendChild(el('p', 'ed-native-info', describeNative(object) || 'Objeto original. Su nombre y sus conexiones nativas se mantienen. Quitar lo oculta sin romper referencias.'));
     if (object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'industrialFloor') {
-      const floor = this.section('PISO · PASILLOS Y TEXTOS');
-      floor.appendChild(button('Editar pasillos y textos', 'Cambiar posiciones, tamaños y nombres de piso y carteles', () => this.shell && this.shell.openFloorPlan(object)));
+      const floor = this.section('SEÑALIZACIÓN DEL PISO');
+      floor.appendChild(button('Editar señalización', 'Modificar, añadir o quitar marcas y carteles en la planta', () => this.shell && this.shell.openFloorPlan(object)));
     }
     const info = this.document.getBehaviors(object).find(component => component.type === 'info');
     if (info) {

@@ -1,17 +1,47 @@
-.ed-scene-name-dialog.ed-floor-plan-dialog { width: min(1080px, calc(100vw - 40px)); max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); overflow: auto; }
+.ed-scene-name-dialog.ed-floor-plan-dialog { width: min(1080px, calc(100vw - 40px)); max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); overflow: auto; color: #e6eff7; color-scheme: dark; }
 .ed-floor-plan-dialog form { display: grid; gap: 14px; }
-.ed-floor-plan-dialog h2, .ed-floor-plan-dialog p { margin: 0; }
-.ed-floor-plan-bounds { display: flex; flex-wrap: wrap; gap: 12px; }
-.ed-floor-plan-bounds label { display: grid; gap: 5px; flex: 1 1 130px; }
+.xr-editor .ed-scene-name-dialog.ed-floor-plan-dialog h2 { margin: 0; color: #eef8fa; font-size: 1.2rem; }
+.ed-floor-plan-dialog p { margin: 0; }
+.xr-editor .ed-floor-plan-dialog .ed-hint { color: #b9d0db; }
+.xr-editor .ed-floor-plan-dialog :is(input, select, button) {
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid #496674;
+  border-radius: 6px;
+  background: #10212b;
+  color: #ecf5f7;
+}
+.xr-editor .ed-floor-plan-dialog button:hover:not(:disabled) { border-color: #a6d7ce; }
+.xr-editor .ed-floor-plan-dialog button.primary { border-color: #a9e1d5; background: #a9e1d5; color: #153332; }
+.ed-floor-plan-overview { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(250px, 1fr); gap: 16px; align-items: start; }
+.ed-floor-plan-overview canvas { display: block; width: 100%; border: 1px solid #456373; border-radius: 8px; cursor: pointer; }
+.ed-floor-plan-overview canvas.is-placing { cursor: crosshair; }
+.ed-floor-plan-tools { display: grid; gap: 10px; align-content: start; }
+.ed-floor-plan-tools button[aria-pressed=true] { border-color: #8cd5c5; background: #23454b; }
+.ed-floor-plan-status { min-height: 1.4em; color: #aedece; }
+.ed-floor-plan-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.ed-floor-plan-add label, .ed-floor-plan-bounds label { display: grid; gap: 5px; }
+.ed-floor-plan-add select { min-width: 0; width: 100%; }
+.ed-floor-plan-tools details summary { cursor: pointer; color: #cee3ea; }
+.ed-floor-plan-bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .ed-floor-plan-bounds input { width: 100%; box-sizing: border-box; }
-.ed-floor-plan-scroll { overflow: auto; max-height: 48vh; }
+.ed-floor-plan-scroll { overflow: auto; max-height: 36vh; border: 1px solid #364650; border-radius: 8px; scroll-padding-top: 34px; }
 .ed-floor-plan-scroll table { border-collapse: collapse; width: 100%; text-align: left; }
 .ed-floor-plan-scroll th, .ed-floor-plan-scroll td { padding: 7px 5px; border-bottom: 1px solid #364650; white-space: nowrap; }
+.ed-floor-plan-scroll thead { position: sticky; top: 0; z-index: 1; }
+.ed-floor-plan-scroll th { background: #1a303c; }
+.ed-floor-plan-scroll tr[data-selected] { background: #23444b; }
+.ed-floor-plan-scroll td:first-child { cursor: pointer; }
+.ed-floor-plan-scroll td:first-child select { display: block; margin-top: 5px; }
 .ed-floor-plan-dialog .ed-floor-plan-scroll input { width: 76px; box-sizing: border-box; }
 .ed-floor-plan-dialog .ed-floor-plan-scroll input[type=text] { width: 195px; }
-.ed-floor-plan-scroll input:disabled { opacity: .35; }
+.ed-floor-plan-scroll input:disabled { visibility: hidden; }
 .ed-floor-plan-dialog button { cursor: pointer; }
 .ed-floor-plan-dialog .ed-error:empty { display: none; }
 .ed-floor-plan-dialog .ed-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.ed-floor-plan-dialog .ed-actions button { flex: 0 0 auto; width: auto; min-height: 32px; padding: 6px 12px; }
+.xr-editor .ed-floor-plan-dialog .ed-actions button { flex: 0 0 auto; width: auto; padding-inline: 12px; }
 .ed-floor-plan-dialog::backdrop { background: #06121bcc; }
+@media (max-width: 750px) {
+  .ed-floor-plan-overview { grid-template-columns: minmax(0, 1fr); }
+  .ed-floor-plan-scroll { max-height: 42vh; }
+}
