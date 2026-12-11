@@ -2,7 +2,7 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "8771405735b6bbc9551ade9c776d30bf9b548bce",
+  "revision": "82db81dae405fa87eeb8d612a0cff6b33731c1e7",
   "bundleSha256": "e9cd43b45d480cfccf7bf30281b24be0be9301502be414b619c1cdbae0e829e7",
   "scenes": [
     "vr-robot-dispatch"
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "135324c6500ed425968b96f6c2bbc7b2b6f1503f18f0c0d8668e8a467c1958cf"
+      "sha256": "c32568dc49aca106a0c8f9449cbbbd407d2de8f4eb6e025d56fb79ca8200a28c"
     },
     {
       "path": "index.html",
@@ -26,7 +26,7 @@
     },
     {
       "path": "industrial-area-light-data.js",
-      "sha256": "aa756e6b37d472bacd7872ceb53e67b65d11c0a9dabf6d3ba5c152c6ba2a5565"
+      "sha256": "58c6d01645595bb37d375e1f5002633ce055396fab4fe8bb142902f9852a7526"
     },
     {
       "path": "modules/logistica-industrial/assets/materials/architecture/FloorTile01-D-1024.webp",

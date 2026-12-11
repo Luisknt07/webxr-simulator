@@ -97,6 +97,7 @@ export default class XRSceneMenu {
       ]:[
         'Caminar: stick izquierdo. Girar: stick derecho hacia un lado y volver al centro.',
         'Seleccionar: apunta con el rayo y pulsa gatillo; con manos haz pinza. Toca los pulsadores con el índice y retíralo para rearmar.',
+        'Usa los iconos del panel. Mantén el gatillo o la pinza en Mover, Girar o una esquina y arrastra. En la pizarra puedes dibujar con el índice.',
         'Teletransporte: apunta al suelo, mantén gatillo o pinza y suelta sobre un destino libre. Se desactiva al conducir.',
         'Montacargas: grip o pinza cerca del volante o palanca; mover la mano acciona el control. Suelta para dejarlo en neutro.',
         'En cabina: gatillo derecho acelera; izquierdo frena. A derecho alterna avance/reversa detenido y sin acelerar. X freno P, B bajar, Y izquierdo menú. Los sticks son una alternativa.'

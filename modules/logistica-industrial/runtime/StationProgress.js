@@ -101,6 +101,7 @@ export default class StationProgress {
         ]);
     return {simulation:captureSimulation(simulation), panels, savedAt:Date.now(),
           workshopPanelPoses:this.workshop?.captureLocalPanelPoses(),
+          workshop:this.workshop?.view?.capturePanelLayout?.(),
           demo:operations?.exportLedger?.(), practice:editor?.practiceController?.roomLedger?.(),
           paused:ctx.demo?.paused ?? editor?.simulationPaused, position:ctx.cameraRig?.position.toArray(), heading:ctx.cameraRig?.quaternion.toArray()};
   }
@@ -178,7 +179,7 @@ export default class StationProgress {
           ctx.cameraRig.quaternion.fromArray(data.heading);
         }
         const placements = new Map((data.panels || []).map(([id, position, scale, rotation]) => [id, {position, scale, rotation}]));
-        for (const {owner, frame, grip} of entries.values()) {
+        for (const {owner, frame, grip, bar} of entries.values()) {
           const saved = placements.get(owner.userData.editorId);
           if (saved) {
             if (grip?.gesture) grip.end(grip.gesture.input, true);
@@ -186,6 +187,8 @@ export default class StationProgress {
             frame.scale.fromArray(saved.scale);
             if (saved.rotation) frame.quaternion.fromArray(saved.rotation);
             else frame.quaternion.set(0,0,0,1);
+            grip?.levelOrientation?.();
+            bar?.setMode('open');
             frame.updateWorldMatrix(true,true);
             if (grip) grip.moved = true;
           }
@@ -194,6 +197,7 @@ export default class StationProgress {
           await this.workshop.restoreLocalPanelPoses(data.workshopPanelPoses);
           if (!current()) return false;
         }
+        this.workshop?.view?.restorePanelLayout?.(data.workshop);
         this.message = 'Partida reanudada · ' + new Date(data.savedAt).toLocaleString();
       }
       return true;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three'),{RoomWorkshop,XRWristConsole,workshopSchema:schema}=require('../support/load-room-presence.cjs');
 const behaviorSchema=require('../../modules/logistica-industrial/contracts/behaviors.js');
+const {hitHandle}=require('../../packages/render-three/src/SpatialPanel.cjs');
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function fixture(){
  const canvases=[],dom={createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,strokes:0},drawing={fillRect(){},strokeRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){canvas.strokes++;}};canvas.getContext=()=>drawing;canvases.push(canvas);return canvas;}},storage=new Map(),scene=new THREE.Scene(),root=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controller=new THREE.Group(),rayContext=new THREE.Group();rayContext.name='raycasterContext';controller.add(rayContext);controller.position.set(0,1.6,0);camera.position.set(0,1.6,1);scene.add(root,camera,controller);scene.updateMatrixWorld(true);const states={},ray={states,controllers:[{controller,enabled:true,inputSource:{handedness:'left'}}],addState(name,state){states[name]=state;},activateState(){},deactivateState(){},cancelSelect(){},clearHover(){}},studio={ctx:{scene,camera,raycontrol:ray,document:dom,handedness:'right'},client:{user:{id:'me'}},editor:{root,currentProject:{id:'project'},roomId:'hall'},room:null,pose:()=>({position:[0,1.6,0],quaternion:[0,0,0,1]}),message(text){this.lastMessage=text;},guard:async fn=>fn(),immersiveMenu:{open(){},dirty:false},roomMedia:{muted:true,deafened:false,microphone:async()=>{},listen:async()=>{}}};const w=studio.workshop=new RoomWorkshop(studio,{document:dom,storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});w.tick();return{w,studio,dom,scene,root,controller,ray,canvases,storage};
@@ -203,7 +204,62 @@ test('station monitor borrows the existing presentation without another decoder 
 });
 
 test('prepared board and browser are rounded floating surfaces without the old shells, legs or feet',async()=>{
- const f=fixture();await f.w.prepareStation();
- for(const item of f.w.items.filter(v=>v.stationSlot)){const node=f.w.view.nodes.get(item.id).node;assert(!node.children.some(o=>o.geometry&&/^Box/.test(o.geometry.type)&&o.geometry.parameters.height>.3));assert(!node.children.some(o=>o.position.y<-1.4));const face=item.kind==='board'?node.children.find(o=>o.userData.workshopBoard):node.userData.browserPanel;assert.equal(face.geometry.type,'ShapeBufferGeometry');assert(face.material.transparent&&face.material.depthTest&&!face.material.depthWrite);}
- assert(f.w.view.controls.length>=16);f.w.dispose();
+ const f = fixture();
+ try {
+  await f.w.prepareStation();
+  for (const item of f.w.items.filter(item => item.stationSlot)) {
+   const {node, frame, planes, bar} = f.w.view.nodes.get(item.id);
+   assert.equal(frame.parent, node);
+   assert(!frame.children.some(part => part.geometry && /^Box/.test(part.geometry.type) && part.geometry.parameters.height > .3));
+   assert(!frame.children.some(part => part.position.y < -1.4));
+   const face = item.kind === 'board' ? frame.children.find(part => part.userData.workshopBoard) : node.userData.browserPanel;
+   assert.equal(face.parent, frame);
+   assert.equal(face.geometry.type, 'ShapeBufferGeometry');
+   assert(face.material.transparent && face.material.depthTest && !face.material.depthWrite);
+   assert(planes.includes(face));
+   const strip = bar.planes[0], title = planes.find(part => part.userData.workshopAction === 'panel-move');
+   strip.geometry.computeBoundingBox();
+   title.geometry.computeBoundingBox();
+   assert.equal(strip.position.y,title.position.y);
+   assert(strip.position.y+strip.geometry.boundingBox.min.y > face.geometry.boundingBox.max.y);
+   assert(strip.position.x+strip.geometry.boundingBox.min.x > title.position.x+title.geometry.boundingBox.max.x);
+   assert.equal(strip.userData.spatialPanelControls.length,5);
+   const tool = f.w.view.controls.find(part => part.userData.workshopId === item.id &&
+    part.userData.workshopAction === (item.kind === 'board' ? 'draw' : 'browser'));
+   assert(face.geometry.boundingBox.min.y-tool.position.y < .25,'The main tools stay close to the surface.');
+   assert(!planes.some(part => part.userData.spatialPanelHandle?.kind === 'resize'));
+   const marks = face.getObjectByName('WorkshopResizeMarks');
+   assert(marks);
+   marks.geometry.computeBoundingBox();
+   assert(face.geometry.boundingBox.containsBox(marks.geometry.boundingBox));
+   for (const x of [-1,1]) for (const y of [-1,1]) {
+    const uv = {x:.5+x*.47,y:.5+y*.46};
+    assert.deepEqual(hitHandle({object:face,uv}),{kind:'resize',x,y});
+   }
+   assert.equal(hitHandle({object:face,uv:{x:.5,y:.5}}),null);
+  }
+  assert(f.w.view.controls.length >= 16);
+ } finally { f.w.dispose(); }
+});
+
+test('the board corner can start a stroke while the drawing tool is active',async()=>{
+ const f = fixture();
+ try {
+  await f.w.prepareStation();
+  const board = f.w.items.find(item => item.stationSlot === 'board');
+  const {frame,grip} = f.w.view.nodes.get(board.id);
+  const face = frame.children.find(part => part.userData.workshopBoard);
+  face.updateWorldMatrix(true,false);
+  const point = face.localToWorld(new THREE.Vector3(-1.14,.64,0));
+  const normal = new THREE.Vector3(0,0,1).transformDirection(face.matrixWorld);
+  f.controller.position.copy(point).add(normal);
+  f.controller.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),normal.negate());
+  const hit = f.w.hit(f.controller);
+  assert.equal(hit.object,face);
+  assert.equal(hitHandle(hit).kind,'resize');
+  f.w.setMode('draw');
+  f.w.controlPress(hit,f.controller);
+  assert.equal(f.w.gesture?.boardId,board.id);
+  assert.equal(grip.gesture,null);
+ } finally { f.w.dispose(); }
 });

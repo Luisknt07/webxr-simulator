@@ -37,8 +37,10 @@ const RoomMedia=new Function('validPose','validPresence','ROOM_AUDIO_CAPTURE','R
 const RoomVisuals=new Function('THREE','validPose','productIdentity',read('RoomVisuals')+'\nreturn RoomVisuals;')(T,validPose,p=>p.sourceEntry&&p.sourceEntry.id||p.object.uuid);
 const RemotePresentation=new Function('THREE','productIdentity',read('RemotePresentation')+'\nreturn RemotePresentation;')(T,p=>p.sourceEntry&&p.sourceEntry.id||p.object.uuid);
 const workshopSchema=require('../../packages/tools/collaboration/shared/workshop.cjs');
-const WorkshopView=new Function('THREE','spatialPanel',read('WorkshopView')+'\nreturn WorkshopView;')(T,require('../../packages/render-three/src/SpatialPanel.cjs'));
-const RoomWorkshop=new Function('THREE','schema','WorkshopView',read('RoomWorkshop')+'\nreturn RoomWorkshop;')(T,workshopSchema,WorkshopView);
+const spatialPanel=require('../../packages/render-three/src/SpatialPanel.cjs');
+const WorkshopView=new Function('THREE','spatialPanel',read('WorkshopView')+'\nreturn WorkshopView;')(T,spatialPanel);
+const bindDesktopPanelPointer=require('../../packages/render-three/src/DesktopPanelPointer.cjs');
+const RoomWorkshop=new Function('THREE','schema','WorkshopView','bindDesktopPanelPointer','spatialPanel',read('RoomWorkshop')+'\nreturn RoomWorkshop;')(T,workshopSchema,WorkshopView,bindDesktopPanelPointer,spatialPanel);
 const wristSource=fs.readFileSync(path.join(__dirname,'../../packages/navigation-ui/XRWristConsole.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const XRWristConsole=new Function('THREE','spatial',wristSource+'\nreturn XRWristConsole;')(T,require('../../packages/navigation-ui/spatial-style.cjs'));
 module.exports={RoomWorkshop,WorkshopView,XRWristConsole,workshopSchema,PresenceAvatar,LocalDriverAvatar,validPose,RoomMedia,RoomVisuals,RemotePresentation,createAvatarRig,createHumanAppearance,acquireHuman,HUMAN_AVATARS,XRHandMesh,ROOM_AUDIO_CAPTURE,ROOM_AUDIO_PUBLISH,RoomAudioCheck,RoomScreenShare,RoomPresentationView,...tracking};

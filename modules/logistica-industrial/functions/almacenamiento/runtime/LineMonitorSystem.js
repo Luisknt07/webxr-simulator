@@ -192,6 +192,7 @@ export default class LineMonitorSystem {
     plane.name = 'Monitor de línea · pantalla privada'; plane.position.z = .516; frame.add(plane);
     const backPlane = helper(new THREE.Mesh(geometry, material));
     backPlane.name = 'Monitor de línea · pantalla posterior'; backPlane.position.z = -.516; backPlane.rotation.y = Math.PI; frame.add(backPlane);
+    plane.userData.spatialPanelResizeArea = backPlane.userData.spatialPanelResizeArea = {width:.055,height:.07,anchorOpposite:true};
     // Each outward-facing plane uses the same unmodified UVs. Rotating the rear
     // geometry preserves readable text and identical button coordinates there.
     const shell=owner.isMesh&&owner.geometry&&/^Box/.test(owner.geometry.type)?owner:owner.userData.editorDescriptor&&owner.userData.editorDescriptor.type==='box'?owner.children.find(o=>o.isMesh&&o.geometry&&/^Box/.test(o.geometry.type)&&!o.userData.editorRuntimeHelper):null,originalMaterial=shell&&shell.material,hiddenMaterial=originalMaterial&&[].concat(originalMaterial).map(m=>{const clone=m.clone();clone.visible=false;return clone;});if(hiddenMaterial)shell.material=Array.isArray(originalMaterial)?hiddenMaterial:hiddenMaterial[0];
@@ -218,11 +219,17 @@ export default class LineMonitorSystem {
       }
       if(entry.retiredSupports.length&&this.ctx.collisionWorld&&this.ctx.collisionWorld.invalidate)this.ctx.collisionWorld.invalidate();
     }
+    const bar = entry.bar = new spatialPanel.SpatialPanelBar({document:dom,frame,faces:[plane,backPlane],
+      title:config.title || 'Monitor de producción',width:.43,height:.102,y:-.59});
+    entry.planes.push(...bar.planes);
     entry.name = this.prefix + owner.userData.editorId; entry.state = state;
     const input = this.ctx.raycontrol;
     if (input && input.addState) input.addState(entry.name, state);
     this.entries.set(owner, entry);
-    if (!this.unbindPointer) this.unbindPointer = bindDesktopPanelPointer(this.ctx,this.entries,(item,hit,input)=>this.valid(item,hit,input));
+    if (!this.unbindPointer) this.unbindPointer = bindDesktopPanelPointer(this.ctx,this.entries,(item,hit,input)=>this.valid(item,hit,input), {
+      at: (item,uv,hit) => spatialPanel.panelControl(hit)?.id || this.regionAt(item,uv)?.key,
+      activate: (item,hit,input) => { this.press(item,hit,input); this.release(item,input); }
+    });
     return entry;
   }
 
@@ -242,18 +249,42 @@ export default class LineMonitorSystem {
   buttonConfirmed(entry, key) {
     return entry.pressFeedback?.key === key && entry.pressFeedback.until > this.previewClock || Array.from(entry.presses.values()).includes(key);
   }
-  hover(entry,hit,controller){if(!entry.hovers)entry.hovers=new Map();const x=hit&&hit.uv&&hit.uv.x*WIDTH,y=hit&&hit.uv&&(1-hit.uv.y)*HEIGHT,region=hit&&hit.uv&&entry.regions.slice().reverse().find(r=>!r.disabled&&x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height&&(!r.polygon||inside({x,z:y},r.polygon))),key=region?region.key:null;if((entry.hovers.get(controller)||null)===key)return;if(key)entry.hovers.set(controller,key);else entry.hovers.delete(controller);entry.hoverDirty=true;}
+  regionAt(entry,uv) {
+    if (!uv) return null;
+    const x = uv.x * WIDTH, y = (1 - uv.y) * HEIGHT;
+    for (let index = entry.regions.length - 1; index >= 0; index--) {
+      const item = entry.regions[index];
+      if (x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height &&
+          (!item.polygon || inside({x,z:y},item.polygon))) return item.disabled ? null : item;
+    }
+    return null;
+  }
+
+  hover(entry,hit,controller) {
+    if (!entry.hovers) entry.hovers = new Map();
+    const control = spatialPanel.panelControl(hit);
+    entry.bar.hover(control,controller);
+    const key = control ? null : this.regionAt(entry,hit?.uv)?.key;
+    if (entry.hovers.get(controller) === key) return;
+    if (key) entry.hovers.set(controller,key);
+    else entry.hovers.delete(controller);
+    entry.hoverDirty = true;
+  }
 
   press(entry, hit, controller) {
     if (!this.valid(entry, hit, controller) || entry.presses.has(controller) || entry.grip?.gesture) return;
-    if (entry.grip && spatialPanel.gripHandle(hit.uv)) {
+    const control = spatialPanel.panelControl(hit);
+    if (control && entry.bar.activate(control,entry.grip)) {
+      entry.dirty = true;
+      this.simulation.pulse?.(controller,.13,18);
+      return;
+    }
+    if (entry.grip && spatialPanel.hitHandle(hit,this.ctx.vrMode)) {
       if (entry.grip.begin(hit,controller,this.ctx.camera)) this.simulation.pulse?.(controller,.13,18);
       return;
     }
-    const x = hit.uv.x * WIDTH, y = (1 - hit.uv.y) * HEIGHT;
-    const region = entry.regions.slice().reverse().find(item => x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height &&
-      (!item.polygon || inside({x, z: y}, item.polygon)));
-    if (!region || region.disabled) return;
+    const region = this.regionAt(entry,hit.uv);
+    if (!region) return;
     const pressed = Array.from(entry.presses.values()).some(key => key === region.key);
     entry.presses.set(controller, region.key); entry.dirty = true;
     if (pressed) return; // One virtual button has one action until both hands release it.
@@ -895,15 +926,15 @@ export default class LineMonitorSystem {
     const station = entry.config.stationView === 'station';
     const supply = packing && extension.operations?.packingChallenge?.supplyStatus();
     if (packing) {
-      this.text(entry, 'Mesa de empaque', 680, 30, 16);
+      this.text(entry, 'Mesa de empaque', 756, 30, 16, COLORS.text, 238);
       if (supply) this.text(entry, 'Bandeja · ' + supply.queued + ' / ' + supply.capacity + '    Cinta · ' + supply.tapeRemaining + ' cierres', 680, 55, 15, COLORS.dim);
     } else if (station) {
-      this.text(entry, selected?.object.name || entry.config.title, 680, 30, 16);
+      this.text(entry, selected?.object.name || entry.config.title, 756, 30, 16, COLORS.text, 238);
       this.text(entry, status, 680, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
     } else {
       this.text(entry, 'Entradas ' + firstNumber(measured.entryUnits, aggregate.entryUnits, aggregate.entryCount, aggregate.generated, aggregate.received) + ' u' +
         '   Salidas ' + firstNumber(measured.exitUnits, aggregate.exitUnits, aggregate.exitCount, aggregate.delivered) + ' u' +
-        '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 680, 30, 16);
+        '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 756, 30, 14, COLORS.text, 238);
       this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 680, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
     }
     const pages = packing ? [[extension.pageId,'ABASTECER'],['stock','EXISTENCIAS']] :
@@ -915,14 +946,7 @@ export default class LineMonitorSystem {
     pages.push(['progress','PARTIDAS']);
     const tabWidth = (packing || station ? 988 : 804) / pages.length;
     pages.forEach(([page,label],i) => this.button(entry,page,label,20+i*tabWidth,70,tabWidth-6,36,{page,active:entry.page===page,fontSize:14}));
-    const turnX = WIDTH * spatialPanel.rotationGrip.left, turnWidth = WIDTH * (spatialPanel.rotationGrip.right - spatialPanel.rotationGrip.left);
-    spatialPanel.round(context,429,8,turnX-436,30,7,'#304953',COLORS.dim);
-    spatialPanel.round(context,turnX+2,8,turnWidth-4,30,7,'#304953',COLORS.dim);
-    this.text(entry,'✥ Mover',442,29,16,COLORS.text,86);
-    this.text(entry,'↻ Girar',turnX+17,29,16,COLORS.text,86);
-    const inXR = this.ctx.vrMode || this.ctx.renderer?.xr?.isPresenting;
-    this.text(entry,inXR ? 'Mueve la mano o gira la muñeca · Escala por las esquinas' :
-      'Arrastra · Rueda para acercar o girar · Escala por las esquinas',205,55,13,COLORS.dim,460);
+    this.text(entry,'Arrastra las esquinas para ajustar el tamaño',205,55,13,COLORS.dim,460);
     if (!packing && !station) {
       const scopeLabel = {line:'LÍNEA', segment:'TRAMO', module:'MÓDULO'}[entry.config.scope || 'line'];
       this.button(entry, 'scope', 'ALCANCE: ' + (entry.moduleOnly ? 'MÓDULO' : scopeLabel), 828, 70, 176, 36);
@@ -1010,6 +1034,7 @@ export default class LineMonitorSystem {
       input.deactivateState(entry.name); delete input.states[entry.name];
     }
     entry.grip.gesture = null; entry.frame.parent?.remove(entry.frame);
+    entry.bar.dispose();
     entry.presses.clear(); entry.preview = null; entry.previewLabels = []; entry.planes.forEach(plane => { if (plane.parent) plane.parent.remove(plane); });
     if(entry.hiddenMaterial){if([].concat(entry.shell.material||[]).every(m=>entry.hiddenMaterial.includes(m)))entry.shell.material=entry.originalMaterial;entry.hiddenMaterial.forEach(m=>m.dispose());}
     for(const record of entry.retiredSupports||[]){record.materials.forEach((value,material)=>material.visible=value);if(record.nonCollidable===undefined)delete record.object.userData.editorNonCollidable;else record.object.userData.editorNonCollidable=record.nonCollidable;}
@@ -1030,12 +1055,16 @@ export default class LineMonitorSystem {
       entry.config = config; entry.editing = editing;
       const performance = this.ctx.performanceVisibility;
       if(entry.active) entry.grip.update();
+      const interactive = !editing && this.simulation.running;
+      const expanded = !interactive || entry.bar.mode === 'open';
+      const strip = entry.bar.planes[0];
       const inView = entry.grip.gesture || (entry.grip.moved && performance?.isGeometryInView
-        ? performance.isGeometryInView(entry.plane) : !performance?.isVisible || performance.isVisible(owner));
+        ? (expanded && performance.isGeometryInView(entry.plane)) || (interactive && performance.isGeometryInView(strip))
+        : !performance?.isVisible || performance.isVisible(owner));
       const shown = visible(owner) && Boolean(inView);
-      entry.planes.forEach(plane => { plane.visible = shown; });
-      this.displayResolution.update(entry, delta, editing, shown);
-      const active = shown && !editing && this.simulation.running, input = this.ctx.raycontrol;
+      entry.bar.setView(shown,interactive);
+      this.displayResolution.update(entry, delta, editing, shown && expanded);
+      const active = shown && interactive, input = this.ctx.raycontrol;
       if (entry.active !== active && input) {
         if (active) input.activateState(entry.name); else { input.deactivateState(entry.name); entry.grip.gesture=null; entry.presses.clear(); entry.pressFeedback = null; }
         entry.active = active; entry.dirty = true;
@@ -1044,7 +1073,7 @@ export default class LineMonitorSystem {
       if (entry.pressFeedback && entry.pressFeedback.until <= this.previewClock) { entry.pressFeedback = null; entry.dirty = true; }
       if(entry.hoverDirty&&entry.elapsed>=.067){entry.hoverDirty=false;entry.dirty=true;}
       const interval = 1 / Math.max(1, Math.min(10, number(config.refreshHz) || 4));
-      if (!shown || !entry.dirty && entry.elapsed < interval) return;
+      if (!shown || !expanded || !entry.dirty && entry.elapsed < interval) return;
       entry.elapsed = 0;
       const model = this.layout(entry, roomId); entry.model = model;
       const analytics = model.analytics, samples = analytics && analytics.history || [];

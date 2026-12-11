@@ -1,10 +1,10 @@
 'use strict';
 const THREE = require('three');
-const {handle} = require('./SpatialPanelGrip.cjs');
+const {hitHandle} = require('./SpatialPanelGrip.cjs');
 
 // Desktop look uses pointer lock. Keep a virtual pointer during a drag so
 // the panel moves under the mouse while the camera remains still.
-module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
+module.exports = function bindDesktopPanelPointer(ctx, entries, valid, buttons) {
   const canvas = ctx.renderer?.domElement;
   const doc = canvas?.ownerDocument;
   const win = doc?.defaultView;
@@ -30,6 +30,14 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
     raycaster.setFromCamera(ndc,ctx.camera);
     return true;
   }
+  function hitOn(entry) {
+    const visible = entry.planes.filter(plane => {
+      for (let object = plane; object; object = object.parent) if (!object.visible) return false;
+      plane.updateWorldMatrix(true,false);
+      return true;
+    });
+    return raycaster.intersectObjects(visible,false)[0];
+  }
   function down(event) {
     if (drag) return;
     consumeClick = false;
@@ -38,20 +46,26 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
     let nearest = null, selected = null;
     for (const entry of entries.values()) {
       if (!entry.active || entry.grip.gesture) continue;
-      entry.frame.updateWorldMatrix(true,true);
-      const hit = raycaster.intersectObjects(entry.planes,false)[0];
+      const hit = hitOn(entry);
       if (hit && (!nearest || hit.distance < nearest.distance) && valid(entry,hit,controller)) {
         nearest = hit;
         selected = entry;
       }
     }
-    if (!selected || !handle(nearest.uv)) return;
-    controller.userData.spatialPanelRay = raycaster.ray;
-    if (!selected.grip.begin(nearest,controller,ctx.camera)) {
-      delete controller.userData.spatialPanelRay;
-      return;
+    if (!selected) return;
+    const locked = doc.pointerLockElement === canvas;
+    let button;
+    if (hitHandle(nearest)) {
+      controller.userData.spatialPanelRay = raycaster.ray;
+      if (!selected.grip.begin(nearest,controller,ctx.camera)) {
+        delete controller.userData.spatialPanelRay;
+        return;
+      }
+    } else {
+      button = (!locked || buttons?.whenLocked) && buttons?.at(selected,nearest.uv,nearest);
+      if (!button) return;
     }
-    drag = {entry:selected,controller,id:event.pointerId,locked:doc.pointerLockElement === canvas};
+    drag = {entry:selected,controller,id:event.pointerId,locked,button};
     consumeClick = true;
     consume(event);
     if (!doc.pointerLockElement) canvas.setPointerCapture?.(drag.id);
@@ -59,15 +73,24 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
   function move(event) {
     if (!drag || drag.id !== event.pointerId) return;
     consume(event);
-    if (aim(event,false)) drag.entry.grip.update();
+    if (!drag.button && aim(event,false)) drag.entry.grip.update();
   }
   function end(event) {
     if (!drag || (event?.pointerId != null && drag.id !== event.pointerId)) return;
-    const {entry,controller,id} = drag;
+    const {entry,controller,id,button} = drag;
     drag = null;
-    if (event?.type === 'pointerup') { aim(event,false); consume(event); }
-    entry.grip.end(controller,event?.type !== 'pointerup');
-    delete controller.userData.spatialPanelRay;
+    const released = event?.type === 'pointerup';
+    if (released) consume(event);
+    if (button) {
+      if (released && entry.active && aim(event,false)) {
+        const hit = hitOn(entry);
+        if (hit && valid(entry,hit,controller) && buttons.at(entry,hit.uv,hit) === button) buttons.activate(entry,hit,controller);
+      }
+    } else {
+      if (released && aim(event,false)) entry.grip.update();
+      entry.grip.end(controller,!released);
+      delete controller.userData.spatialPanelRay;
+    }
     if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
   }
   function mouse(event) {
@@ -77,7 +100,7 @@ module.exports = function bindDesktopPanelPointer(ctx, entries, valid) {
     }
   }
   function wheel(event) {
-    if (!drag) return;
+    if (!drag || drag.button) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.getBoundingClientRect().height : 1;
     if (drag.entry.grip.wheel(event.deltaY * unit)) consume(event);
   }

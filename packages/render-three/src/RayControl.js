@@ -372,7 +372,7 @@ export default class RayControl extends EventDispatcher {
   releaseHandTouch(data, cancel = false, state) {
     const touch = data.handTouch, entry = touch && touch.entry;
     if (state && (!entry || entry.state !== state)) return;
-    if (touch) {touch.entry = null; touch.armed = false;}
+    if (touch) {touch.entry = null; touch.currentHit = null; touch.armed = false;}
     delete data.controller.userData.xrTouchActive;
     if (!entry) return;
     const callback = cancel ? entry.state.onSelectCancel : entry.state.onSelectEnd;
@@ -398,7 +398,8 @@ export default class RayControl extends EventDispatcher {
       // Independent identity balances a physical press without releasing a
       // simultaneous native trigger. The origin is the measured wrist.
       touch.token = {userData: {xrDirectTouch: true}, controller,
-        getWorldPosition: target => target.copy(touch.wrist), getObjectByName: () => null};
+        getWorldPosition: target => target.copy(touch.wrist), getObjectByName: () => null,
+        getTouchHit: () => touch.currentHit};
     }
     touch.wrist.copy(contact.wrist).applyMatrix4(parent.matrixWorld);
     const tip = contact.indexTip.clone().applyMatrix4(parent.matrixWorld), distal = contact.indexDistal.clone().applyMatrix4(parent.matrixWorld);
@@ -435,12 +436,14 @@ export default class RayControl extends EventDispatcher {
         // Sliding to another cap requires withdrawal before another press.
         controller.userData.xrTouchActive = !!near;
         if(!near)touch.armed=true;
+      } else {
+        touch.currentHit = near.hit;
       }
       return;
     }
     if (!near) {touch.armed = true; return;}
     if (!touch.armed || contact.pinching || near.hit.distance - .04 > contact.indexRadius + .003) return;
-    touch.armed = false; touch.entry = near;
+    touch.armed = false; touch.entry = near; touch.currentHit = near.hit;
     if (near.state.onHover) near.state.onHover(near.hit, true, touch.token);
     if (near.state.onSelectStart) near.state.onSelectStart(near.hit, touch.token);
   }

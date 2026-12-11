@@ -8,6 +8,7 @@ const Events=new Function(source('packages/render-three/src/EventDispatcher.js')
 const Ray=new Function('THREE','EventDispatcher',source('packages/render-three/src/RayControl.js').replace('default class RayControl','return class RayControl'))(THREE,Events);
 const Teleport=new Function('THREE',source('packages/render-three/src/Teleport.js').replace('default class Teleport','return class Teleport'))(THREE);
 const {createXRGrip,updateXRGrip,disposeXRGrip}=require('../support/load-xr-grip.js')(THREE);
+const {RoomWorkshop}=require('../support/load-room-presence.cjs');
 const vec=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 
 test('whole-hand grip uses measured wrist and curled finger joints, tolerates an occluded thumb and cancels a missing wrist',()=>{
@@ -88,6 +89,144 @@ test('contact cancels on menus, obstruction, session blur and state removal; nat
   f.ctx.renderer.xr.getSession=()=>null;f.place(.006);assert.equal(f.events.down,4);assert(!f.hand.controller.userData.xrTouchActive);
  }finally{f.dispose();}
  assert.equal((f.session._listeners.squeezestart||[]).length,0);
+});
+
+async function workshopFixture() {
+ const f = fixture();
+ f.ray.deactivateState('panel');
+ f.rig.remove(f.plane);
+ f.rig.position.set(0,0,0);
+ f.rig.quaternion.set(0,0,0,1);
+ const camera = f.ctx.camera = new THREE.PerspectiveCamera();
+ camera.position.set(0,1.65,-1);
+ f.rig.add(camera);
+ f.ctx.renderer.xr.getCamera = () => camera;
+ const root = new THREE.Group();
+ f.scene.add(root);
+ const w = new RoomWorkshop({ctx:f.ctx,client:{user:{id:'guest'}},editor:{root,currentProject:{id:'demo'},roomId:'hall'},message(){}}, {
+  document:{createElement:()=>({getContext:()=>null})},storage:null
+ });
+ await w.prepareStation({position:[0,1.6,-3],quaternion:[0,0,0,1]});
+ w.tick();
+ f.scene.updateMatrixWorld(true);
+ return {...f,w,step(){f.step();w.tick();},dispose(){w.dispose();f.dispose();}};
+}
+
+test('a trigger and a hand pinch operate the workshop bars and resize the workshop panels in VR',async()=>{
+ const f = await workshopFixture();
+ const left = new THREE.Group();
+ f.rig.add(left);
+ const controllerData = f.ray.addController(left,{handedness:'left',targetRayMode:'tracked-pointer'});
+ try {
+  for (const {item,node,frame,grip,bar,resizeMarks} of f.w.view.nodes.values()) {
+   const data = item.kind === 'board' ? controllerData : f.hand.data;
+   const controller = data.controller;
+   const step = () => {
+    if (data.inputSource.hand) f.hand.place(controller.getWorldPosition(vec()),vec(0,0,1),{pinch:true});
+    f.step();
+   };
+   const aim = target => {
+    controller.position.copy(frame.getWorldPosition(vec())).add(vec(-.18,0,2));
+    controller.position.y = 1.25;
+    controller.quaternion.setFromUnitVectors(vec(0,0,-1),target.clone().sub(controller.position).normalize());
+    step();
+    assert(data.currentIntersection?.state === f.w.controlsState,`${item.kind} control must be under the ray`);
+   };
+   const toolbar = action => {
+    const plane = bar.planes[0], {spatialPanelControls:controls} = plane.userData;
+    const index = controls.findIndex(control => control.id === action);
+    assert(index >= 0);
+    plane.updateWorldMatrix(true,false);
+    plane.geometry.computeBoundingBox();
+    const {min,max} = plane.geometry.boundingBox;
+    return plane.localToWorld(vec(min.x + (max.x-min.x)*(index+.5)/controls.length,0,0));
+   };
+   const press = kind => {
+    f.ray.onSelectStart({target:controller});
+    if (kind) assert.equal(grip.gesture?.grip.kind,kind);
+   };
+   const release = () => {
+    f.ray.onSelectEnd({target:controller});
+    assert(!grip.gesture,'Releasing the original input ends the drag');
+   };
+   const shift = (x,y,z=0) => {controller.position.add(vec(x,y,z));step();};
+   const click = action => {aim(toolbar(action));press();release();};
+
+   assert.equal(bar.planes[0].userData.spatialPanelControls.length,5);
+
+   const initial = frame.position.clone();
+   aim(toolbar('move'));
+   assert(bar.hints[0].visible,'An aimed icon needs its label.');
+   press('move');
+   shift(.18,.12,.1);
+   release();
+   assert(frame.position.distanceTo(initial) > .15);
+
+   aim(toolbar('rotate'));
+   press('rotate');
+   shift(.27,0);
+   const turned = frame.quaternion.clone();
+   assert(Math.abs(turned.y) > .02 && Math.abs(turned.x) < 1e-6 && Math.abs(turned.z) < 1e-6);
+   shift(0,.3);
+   release();
+   assert(1-Math.abs(frame.quaternion.dot(turned)) < 1e-8);
+   aim(toolbar('align'));
+   press();
+   release();
+   assert(Math.abs(frame.quaternion.w) > .999999);
+
+   const face = resizeMarks.parent, {max} = face.geometry.boundingBox;
+   face.updateWorldMatrix(true,false);
+   aim(face.localToWorld(vec(max.x-.2,max.y-.2,0)));
+   assert.equal(resizeMarks.material.opacity,1);
+   press('resize');
+   shift(.22,.14);
+   release();
+   assert(frame.scale.x > 1.05);
+
+   const layout = f.w.view.capturePanelLayout()[item.id];
+   aim(toolbar('minimize'));
+   press();
+   release();
+   assert.equal(bar.mode,'minimized');
+   assert(!face.visible && bar.planes[0].parent === frame);
+   click('restore');
+   assert(face.visible);
+   assert.equal(bar.planes[0].userData.spatialPanelControls.length,5);
+   click('close');
+   assert.equal(bar.mode,'closed');
+   assert(!face.visible && bar.planes[0].parent === node);
+   click('restore');
+   assert.equal(bar.mode,'open');
+   assert(face.visible);
+   assert.deepEqual(f.w.view.capturePanelLayout()[item.id],layout);
+   assert.equal(bar.planes[0].userData.spatialPanelControls.length,5);
+  }
+ } finally {f.dispose();}
+});
+
+test('an index touch draws across a board corner and lifting it ends the stroke',async()=>{
+ const f = await workshopFixture();
+ try {
+  const board = [...f.w.view.nodes.values()].find(entry => entry.item.kind === 'board');
+  const face = board.resizeMarks.parent;
+  f.hand.controller.visible = false;
+  f.w.stationAction('draw',board.item.id);
+  const touch = (x,y,gap) => {f.hand.place(face.localToWorld(vec(x,y,gap)));f.step();};
+  touch(-1.08,.58,.12);
+  touch(-1.08,.58,.005);
+  assert.equal(f.w.gesture?.boardId,board.item.id);
+  assert(!board.grip.gesture,'The drawing corner must not resize the board');
+  touch(-.93,.48,.005);
+  touch(-.65,.36,.005);
+  touch(-.65,.36,.12);
+  await f.w.queue;
+  assert(!f.w.gesture,'Lifting the finger must end the stroke');
+  const strokes = f.w.items.filter(item => item.boardId === board.item.id);
+  assert.equal(strokes.length,1);
+  assert.equal(strokes[0].points.length,3);
+  assert(Math.abs(strokes[0].points[2][0]+.65) < .01);
+ } finally {f.dispose();}
 });
 
 const industrialText=fs.readFileSync('tests/legacy/test-industrial-xr.js','utf8');

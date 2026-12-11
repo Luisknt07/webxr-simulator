@@ -320,7 +320,15 @@ async function run() {
   assert.equal(f.entry.plane.userData.editorRuntimeHelper, true);
   assert.equal(f.entry.plane.userData.editorNonCollidable, true); assert.equal(f.entry.active, false);
   assert(f.entry.backPlane.parent === f.entry.frame); assert.equal(f.entry.backPlane.geometry, f.entry.plane.geometry); assert.equal(f.entry.backPlane.material, f.entry.plane.material);
-  assert.equal(f.entry.state.colliderMesh.length, 2, 'Both outward-facing displays share one canvas, material and interaction state.');
+  assert.equal(f.entry.state.colliderMesh.length, 4, 'Both outward-facing displays and both bars share one interaction state.');
+  assert(f.entry.bar.planes.every(plane => f.entry.state.colliderMesh.includes(plane) && !plane.visible));
+  assert.equal(f.entry.bar.planes[0].material, f.entry.bar.planes[1].material);
+  for (const strip of f.entry.bar.planes) {
+    assert.deepEqual(strip.userData.spatialPanelControls.map(control => control.id),['move','rotate','align','minimize','close']);
+    strip.geometry.computeBoundingBox();
+    f.entry.plane.geometry.computeBoundingBox();
+    assert(strip.position.y+strip.geometry.boundingBox.max.y < f.entry.plane.geometry.boundingBox.min.y);
+  }
   assert(new THREE.Vector3(0, 0, 1).applyQuaternion(f.entry.backPlane.quaternion).z < -.99999, 'The rear surface faces outward instead of showing mirrored front-face pixels.');
   assert(f.entry.canvas.text.some(value => value.includes('EDITAR')));
   assert.equal(f.entry.model.records.length, 2, 'Static authoring preview follows the actual saved output graph.');
@@ -334,7 +342,8 @@ async function run() {
   assert(path.points[0].distanceTo(new THREE.Vector3(actual.x, actual.y || 0, actual.z).applyMatrix4(f.head.matrixWorld)) < 1e-8,
     'Diagram paths use the same world-transformed production layout as the physical conveyor.');
   const geometry = f.entry.plane.geometry, material = f.entry.plane.material, texture = f.entry.texture;
-  const disposals = [geometry, material, texture].map(countDispose);
+  const {geometry:barGeometry,material:barMaterial,texture:barTexture} = f.entry.bar;
+  const disposals = [geometry, material, texture, barGeometry, barMaterial, barTexture].map(countDispose);
   click(f, 'powerOn', f.left); assert(h.vars(f).powered && h.vars(f, f.tail).powered); assert.equal(h.vars(f, f.unrelated).powered, false);
   click(f, 'start', f.right); assert(h.vars(f).running && h.vars(f, f.tail).running);
   aimRegion(f, f.left, 'pause'); aimRegion(f, f.right, 'pause', .7, true);

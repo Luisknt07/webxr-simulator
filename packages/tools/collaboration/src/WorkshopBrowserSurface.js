@@ -38,8 +38,9 @@ export default class WorkshopBrowserSurface{
  unload(){if(this.frame){this.frame.src='about:blank';this.frame.remove();this.frame=null;}if(this.content)this.content.textContent='';}
  tick(){
   if(!this.root)return;const s=this.studio,w=s.workshop,entry=w.view&&w.view.nodes.get(this.id),canvas=s.ctx.renderer&&s.ctx.renderer.domElement,camera=s.ctx.camera;
-  if(!entry||s.ctx.vrMode||s.editor.active||s.ctx.drivingVehicle||!canvas||!camera){this.close();return;}
+  if(!entry||entry.bar?.mode==='closed'||s.ctx.vrMode||s.editor.active||s.ctx.drivingVehicle||!canvas||!camera){this.close();return;}
   for(let parent=entry.node;parent;parent=parent.parent)if(!parent.visible){this.close();return;}
+  if(entry.bar?.mode==='minimized'){this.layer.style.display='none';return;}
   const panel=entry.node.userData.browserPanel;panel.updateWorldMatrix(true,false);camera.updateWorldMatrix(true,false);camera.matrixWorldInverse.getInverse(camera.matrixWorld);const p=panel.getWorldPosition(new THREE.Vector3()),eye=camera.getWorldPosition(new THREE.Vector3()),normal=new THREE.Vector3(0,0,1).transformDirection(panel.matrixWorld),distance=eye.distanceTo(p),projected=p.clone().project(camera);
   if(distance>7){this.close();return;}let visible=normal.dot(eye.clone().sub(p))>0&&!s.ctx.studioMenuOpen&&!s.ctx.publicDialogOpen&&projected.z>=-1&&projected.z<=1&&Math.abs(projected.x)<2&&Math.abs(projected.y)<2;
   if(performance.now()-(this.lastOcclusion||0)>120){this.lastOcclusion=performance.now();const world=s.ctx.collisionWorld;this.occluded=!!(world&&world.rayBlocked&&world.rayBlocked(eye,p));}visible=visible&&!this.occluded;this.layer.style.display=visible?'':'none';
