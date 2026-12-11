@@ -71,12 +71,14 @@ async function run() {
   assert(!f.entry.regions.some(region => region.action));
   assert(f.entry.preview && f.entry.preview.meshCount > 0 && f.entry.preview.triangleCount > 100 && f.entry.preview.triangleCount <= 10000,
     'The equipment view projects real mesh triangles within the explicit CPU budget.');
-  assert(f.entry.previewLabels.length > 0 && f.entry.previewLabels.every(label => label.height >= 36));
   assert(f.entry.preview.parts.some(part => /bastidor|superficie|rodillos/i.test(part.name)), 'Part annotations come from the selected physical model.');
   const initial = f.entry.preview, firstCache = Array.from(f.monitor.previewCache.values())[0], builds = f.monitor.stats.previewBuilds;
   f.monitor.invalidate(); f.monitor.sync('hall', 0);
   assert.equal(f.monitor.stats.previewBuilds, builds, 'An unchanged mesh reuses its projected canvas rather than rebuilding it every telemetry draw.');
-  const label = f.entry.regions.find(region => region.part !== undefined); click(f, label.key);
+  click(f, 'equipment-2');
+  const labels = f.entry.regions.filter(region => region.part !== undefined);
+  assert(labels.length && labels.every(label => label.height >= 36));
+  const label = labels[0]; click(f, label.key);
   assert.equal(f.entry.previewPart, label.part); assert.equal(f.monitor.stats.previewBuilds, builds, 'Part emphasis reuses the same geometry cache.');
   click(f, 'preview-turn'); assert.equal(f.entry.previewTurn, 1);
   assert.notDeepEqual(f.entry.preview.faces[0].points, initial.faces[0].points, 'Rotating the preview reveals another side without rotating the real equipment.');

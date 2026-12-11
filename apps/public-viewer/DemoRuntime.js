@@ -5,6 +5,7 @@ import IndustrialVisuals from '../../modules/logistica-industrial/functions/pres
 import CollisionWorld from '../../packages/render-three/src/CollisionWorld.js';
 import EquipmentStudyViewer from '../../modules/logistica-industrial/functions/presentacion/runtime/EquipmentStudyViewer.js';
 import LineMonitorSystem from '../../modules/logistica-industrial/functions/almacenamiento/runtime/LineMonitorSystem.js';
+import {createQuickEquipmentEditor} from '../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentDesignSession.js';
 import * as THREE from 'three';
 import DemoVehicleEntry from './DemoVehicleEntry.js';
 import VehicleFacilityView from '../../modules/logistica-industrial/functions/montacargas/runtime/VehicleFacilityView.js';
@@ -31,7 +32,9 @@ export const demoFunction = defineFunction({
     const driving = new VehicleDriving(ctx, simulation, {notify: ctx.notify,keepCabWarm:true,lightweightCab:true,quickStartOnEntry:true,facilityView});
     const visuals = new IndustrialVisuals(ctx, document, simulation);
     const equipmentStudy = new EquipmentStudyViewer(ctx, document, simulation, {notify:ctx.notify});
-    const monitors = new LineMonitorSystem(ctx, document, simulation,{extension:new PublicDemoReceptionDisplay(operations)});
+    const monitors = new LineMonitorSystem(ctx, document, simulation, {
+      extension: new PublicDemoReceptionDisplay(operations), quickEditor: createQuickEquipmentEditor(simulation)
+    });
     const vehicleEntry=new DemoVehicleEntry(ctx,simulation,driving);
     // Reuse the existing contextual-message and behavior engine, with only
     // these two presentation behaviors and no authoring/library capabilities.

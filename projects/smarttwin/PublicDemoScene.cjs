@@ -203,7 +203,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   stationPanel(base.robot,'ROBOT · TRANSFERENCIA',[-2.2,1.65,2.35]);
   stationPanel(base.palletizer,'PALETIZADO',[2.1,1.65,2.75]);
   stationPanel(base.pickup,'RECOGIDA DE PALLETS',[4.9,1.65,2.75]);
-  stationPanel(rack,'ALMACENAMIENTO · A01',[5.28,1.62,-6.85],-Math.PI/2);
+  stationPanel(rack,'ALMACENAMIENTO · A01',[4.05,1.62,-8.18],-Math.PI/2);
   stationPanel(staging,'PREPARACIÓN · DESPACHO',[7.05,1.62,4.75],-Math.PI/2);
   stationPanel(receivingDock.queue,'MUELLE · RECEPCIÓN',[10.07,1.62,-9.6]);
   stationPanel(dispatchDock.queue,'MUELLE · DESPACHO',[10.3,1.62,9.6],Math.PI);

@@ -6,12 +6,23 @@ import behaviorSchema from '../../../contracts/behaviors.js';
 import DynamicDisplayResolution from '../../../../../packages/render-three/src/DynamicDisplayResolution.js';
 import nativeIllustration from '../../presentacion/runtime/NativeTechnicalIllustration.js';
 
-const WIDTH = 1024, HEIGHT = 576, PAGE_SIZE = 10, PREVIEW_LIMIT = 4, PREVIEW_TRIANGLES = 10000;
+const WIDTH = 1024, HEIGHT = 576, PAGE_SIZE = 10, PREVIEW_LIMIT = 4;
 const MAP = {x: 20, y: 116, width: 660, height: 364, right: 680, bottom: 480};
+const MODEL = {x: 20, y: 156, width: 438, height: 326};
 const MACHINE_TYPES = ['conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle'];
 const COLORS = {background: 'rgba(29,42,61,.83)', card: 'rgba(236,244,255,.065)', text: '#f3f7ff', dim: '#c5d2e4', cyan: '#9cebd9', green: '#8be5b7', amber: '#f5d58d', red: '#ffadb8'};
-const COMMANDS = [['start', 'MARCHA'], ['stop', 'PARAR'], ['pause', 'PAUSA'], ['powerOn', 'ENCENDER'], ['powerOff', 'APAGAR'],
-  ['emergency', 'EMERGENCIA'], ['resetEmergency', 'REARMAR'], ['speedDown', '− VELOCIDAD'], ['speedUp', '+ VELOCIDAD']];
+const COMMANDS = [['start', 'MARCHA', 'running'], ['stop', 'PARAR', 'running'], ['pause', 'PAUSA', 'paused'],
+  ['powerOn', 'ENCENDER', 'powered'], ['powerOff', 'APAGAR', 'powered'], ['emergency', 'EMERGENCIA', 'emergency'],
+  ['resetEmergency', 'REARMAR', 'emergency'], ['speedDown', '− VELOCIDAD', 'speed'], ['speedUp', '+ VELOCIDAD', 'speed']];
+const AUTOMATIC_RACKS = ['lift', 'miniload', 'cube', 'carousel'];
+const FLOW_LABELS = {start: 'LIBERAR FLUJO', stop: 'RETENER FLUJO', pause: 'PAUSAR FLUJO'};
+const RACK_FIELD_LABELS = {rackBays: 'Módulos', rackLevels: 'Filas / niveles', rackColumns: 'Columnas por módulo',
+  rackBayWidth: 'Ancho de módulo · m', rackSlotDepth: 'Paso de fondo · m', rackDepthSlots: 'Posiciones a fondo',
+  rackLevelHeight: 'Separación entre niveles · m', rackBaseHeight: 'Altura del primer apoyo · m', rackMaxLoadKg: 'Carga por posición · kg',
+  rackBanks: 'Filas móviles', rackAisleWidth: 'Ancho de pasillo · m', rackTransferHeight: 'Altura de transferencia · m'};
+const QUICK_FIELD_LABELS = {initialCount: 'Cargas iniciales', interval: 'Intervalo de generación · s', outputInterval: 'Intervalo de despacho · s',
+  maxLoad: 'Carga máxima · kg', clearance: 'Altura libre · m', parallelism: 'Puestos simultáneos', palletCapacity: 'Posiciones de pallet',
+  maxStackHeight: 'Altura de apilado · m', releaseInterval: 'Tiempo de retiro · s', length: 'Longitud · m', width: 'Ancho · m'};
 let nextMonitor = 0;
 function visible(object) { for (let node = object; node; node = node.parent) if (!node.visible) return false; return true; }
 function number(value) { return typeof value === 'number' && Number.isFinite(value) ? value : 0; }
@@ -19,6 +30,44 @@ function short(value, length = 46) { const text = String(value === undefined ? '
 function valueText(value) { return typeof value === 'boolean' ? value ? 'Sí' : 'No' : typeof value === 'number' ? Number.isInteger(value) ? String(value) : value.toFixed(2) : short(value && typeof value === 'object' ? JSON.stringify(value) : value, 66); }
 function rawBehaviors(document, object) { return object.userData.editorBehaviors || object.userData.editorDefaultBehaviors || document.getBehaviors(object); }
 function machineConfig(document, object) { return rawBehaviors(document, object).find(value => MACHINE_TYPES.includes(value.type)); }
+function rackDefinition(config) { return config.type === 'palletQueue' && behaviorSchema.warehouseRacks.definition(config); }
+function rackLayout(selected) { return selected.record?.components.palletQueue?.rack?.layout || behaviorSchema.warehouseRacks.layout(selected.config); }
+function rackInformation(selected) {
+  const {config, definition, height, length, width} = rackLayout(selected);
+  const m = value => valueText(value) + ' m';
+  const distribution = config.rackBays + ' módulos · ' + config.rackLevels + ' niveles · ' + config.rackColumns + ' columnas';
+  return [
+    ['Distribución', distribution], ['Posiciones a fondo', config.rackDepthSlots + ' por columna'],
+    ...(definition.mechanism === 'mobile' ? [['Filas móviles', config.rackBanks]] : []),
+    ['Frente × fondo × alto', [length, width, height].map(valueText).join(' × ') + ' m'],
+    ['Primer apoyo', m(config.rackBaseHeight)], ['Entre niveles', m(config.rackLevelHeight)],
+    ['Carga por posición', valueText(config.rackMaxLoadKg) + ' kg (simulados)'],
+    ['Rotación', {direct: 'Acceso directo', fifo: 'FIFO · primera entrada, primera salida', lifo: 'LIFO · última entrada, primera salida'}[definition.policy]],
+    ['Acceso', 'Carga ' + (definition.loadFace === 'rear' ? 'posterior' : 'frontal') + ' · retiro ' + (definition.pickFace === 'rear' ? 'posterior' : 'frontal')]];
+}
+function supportsCommand(selected, action, field) {
+  const {config, record, variables} = selected;
+  const rack = rackDefinition(config);
+  if (rack && rack.mechanism !== 'mobile' && !AUTOMATIC_RACKS.includes(rack.mechanism)) return false;
+  if (config.type === 'palletQueue' && !rack && !config.autoRelease && !(config.delivery === 'automatic' && config.outputId)) return false;
+  if (config.type === 'conveyor' && config.drive && config.drive !== 'motor' && !['running', 'emergency'].includes(field)) return false;
+  if (field === 'speed' && config.type !== 'conveyor') return false;
+  if (config.type === 'vehicle') {
+    if (behaviorSchema.vehicles.supports(config).manual && ['powered', 'emergency'].includes(field)) return false;
+    if (action === 'pause' && config.mode === 'manual') return false;
+  }
+  return record ? record.writable.some(item => item.key === field) : Object.hasOwn(variables, field);
+}
+function controlLabel(targets, action, label) {
+  if (targets.every(({config}) => config.type === 'conveyor' && config.drive && config.drive !== 'motor')) return FLOW_LABELS[action] || label;
+  if (targets.length !== 1) return label;
+  const config = targets[0].config;
+  if (config.type === 'source') return {start: 'ACTIVAR ENTRADA', stop: 'DETENER ENTRADA', powerOn: 'HABILITAR FUENTE', powerOff: 'DESHABILITAR FUENTE'}[action] || label;
+  if (config.type === 'palletQueue' && !rackDefinition(config)) return FLOW_LABELS[action] || {powerOn: 'HABILITAR SALIDA', powerOff: 'BLOQUEAR SALIDA'}[action] || label;
+  if (config.type === 'vehicle') return {start: 'HABILITAR VEHÍCULO', stop: 'DETENER VEHÍCULO'}[action] || label;
+  return label;
+}
+function controlTargets(entry, model) { return entry.moduleOnly ? model.records.filter(record => record.id === entry.selectedId) : model.records; }
 function destinations(config) {
   const result = [config.outputId, config.branchId].filter(Boolean);
   if (config.type === 'robot' && behaviorSchema.robots && behaviorSchema.robots.parseDestinationRules) behaviorSchema.robots.parseDestinationRules(config).forEach(rule => result.push(rule.outputId));
@@ -30,10 +79,20 @@ function equipmentCommands(selected) {
   if (config.type === 'source') return [['generate', 'GENERAR'], ['dispatch', 'DESPACHAR'], ['clearQueue', 'VACIAR COLA']];
   if (config.type === 'processor') return (config.requiresOperator ? [['operator', 'OPERARIO']] : []).concat(config.delivery === 'manual' ? [['dispatch', 'DESPACHAR']] : []);
   if (config.type === 'robot') return (config.mode === 'manual' ? [['cycle', 'SOLICITAR CICLO']] : []).concat([['home', 'VOLVER A ORIGEN']]);
-  if (config.type === 'vehicle') return (['tow', 'cart'].includes(config.family) ? [['couple', 'ENGANCHAR'], ['uncouple', 'DESENGANCHAR']] : [['pickup', 'TOMAR CARGA'], ['release', 'DEPOSITAR']]).concat([['parkingBrake', 'FRENO P'], ['lights', 'LUCES'], ['horn', 'BOCINA']]);
+  if (config.type === 'vehicle') {
+    const capabilities = behaviorSchema.vehicles.supports(config);
+    const handling = capabilities.hitch ? [['couple', 'ENGANCHAR'], ['uncouple', 'DESENGANCHAR']] : [['pickup', 'TOMAR CARGA'], ['release', 'DEPOSITAR']];
+    return handling.concat([['parkingBrake', 'FRENO DE ESTACIONAMIENTO']], capabilities.manual ? [] : [['lights', 'LUCES'], ['horn', 'BOCINA']]);
+  }
   if (config.type === 'conveyor' && config.mechanism === 'loading' && config.drive !== 'manual') return (
     (config.requiresOperator ? [['operator', 'OPERARIO']] : []).concat(config.loadingMode === 'manual' ? [['dispatch', 'SOLICITAR CICLO']] : []));
-  if (config.type === 'palletQueue') return (number(selected.variables.completePallets) > 0 ? [['dispatchPallet', 'RETIRAR ESTIBA COMPLETA']] : []).concat(config.outputId ? [['dispatch', 'DESPACHAR']] : []);
+  if (config.type === 'palletQueue') {
+    const rack = rackDefinition(config);
+    if (rack) return (rack.mechanism === 'push-back' ? [['prepareRackInput', 'PREPARAR CARRIL DE CARGA']] : [])
+      .concat(config.outputId ? [['dispatch', 'TRANSFERIR AL RECEPTOR']] : []);
+    return (number(selected.variables.completePallets) > 0 ? [['dispatchPallet', 'RETIRAR ESTIBA COMPLETA']] : [])
+      .concat(config.outputId ? [['dispatch', 'DESPACHAR']] : []);
+  }
   return [];
 }
 function stateColor(variables, editing) { return editing ? COLORS.cyan : variables.emergency ? COLORS.red : variables.paused || variables.blocked || variables.transferBlocked || variables.full ? COLORS.amber : variables.powered === false || variables.running === false || variables.enabled === false ? COLORS.dim : COLORS.green; }
@@ -72,11 +131,61 @@ function stateName(value) {
     queued: 'En cola', processing: 'En proceso', available: 'Disponible', stored: 'Almacenada', held: 'En mano',
     input: 'Entrada', output: 'Salida', transport: 'En transporte', waiting: 'En espera', receive: 'Recepción', actuating: 'Actuación', transfer: 'En transferencia'}[String(value).toLowerCase()] || value;
 }
+function equipmentInformation(selected, measured) {
+  const {config, variables: v} = selected, capacity = measured?.capacity;
+  const rows = [['ID', selected.id], ['Tipo / modo', machineName(config)],
+    ['Estado', stateName(measured?.state || v.state || (v.running ? 'En marcha' : 'Detenido'))]];
+  const m = value => valueText(value) + ' m';
+  const seconds = value => valueText(value) + ' s';
+  const delivery = config.delivery === 'automatic' ? 'Automática' : 'Manual';
+  const operator = config.requiresOperator ? v.operatorAvailable ? 'Disponible' : 'Requerido / no disponible' : 'No requerido';
+  if (config.type === 'conveyor') {
+    rows.push(['Accionamiento', {motor: 'Motorizado', gravity: 'Por gravedad', manual: 'Manual'}[config.drive]],
+      ['Longitud × ancho', m(config.length) + ' × ' + m(config.width)], ['Velocidad medida', valueText(v.actualSpeed) + ' m/s'],
+      ['Cargas en tránsito', number(v.inFlight)]);
+    if (config.drive === 'motor') rows.push(['Consigna', valueText(v.speed ?? config.speed) + ' m/s']);
+    if (config.mechanism === 'loading') rows.push(['Operario', operator]);
+  } else if (config.type === 'source') {
+    rows.push(['Cola de productos', valueText(v.queued) + ' / ' + valueText(config.capacity)], ['Siguiente producto', v.nextProduct || 'Cola vacía'],
+      ['Generación', v.autoGenerate ? 'Cada ' + seconds(v.interval ?? config.interval) : 'Manual'], ['Entrega', delivery], ['Unidades generadas', number(v.generatedUnits)]);
+  } else if (config.type === 'processor') {
+    rows.push(['Ciclo / preparación', seconds(v.processTime ?? config.processTime) + ' / ' + seconds(v.setupTime ?? config.setupTime)], ['Operario', operator],
+      ['Cargas simultáneas', config.parallelism], ['Colas de entrada / salida', number(v.queued) + ' / ' + number(v.outputQueued)],
+      ['Unidades procesadas', number(v.completedUnits)], ['Entrega', delivery]);
+  } else if (config.type === 'palletQueue') {
+    rows.push(['Inventario actual', valueText(v.queuedUnits) + ' u · ' + valueText(v.queued) + ' cargas'],
+      ['Estibas completas', valueText(v.completePallets) + ' / ' + valueText(config.palletCapacity)],
+      ['Distribución', config.layoutMode === 'fit' ? 'Por dimensiones · hasta ' + config.layers + ' capas' : config.columns + ' × ' + config.rows + ' × ' + config.layers + ' por estiba'],
+      ['Capacidad de almacenamiento', valueText(capacity?.configured ?? config.capacity) + ' cargas'],
+      ['Estibas retiradas', number(v.dispatchedPallets)], ['Retiro automático', config.autoRelease ? config.releasePolicy === 'stockFull' ? 'Al completar todas las estibas' : 'Al completar una estiba' : 'Desactivado']);
+  } else if (config.type === 'robot') {
+    rows.push(['Secuencia', v.phaseText || 'Disponible al ejecutar'], ['Herramienta / operación', config.tool + ' / ' + config.operation],
+      ['Carga / capacidad', valueText(v.loadKg) + ' / ' + valueText(config.payloadKg) + ' kg'], ['Alcance nominal', m(config.reach)],
+      ['Ciclo / preparación', seconds(config.cycleTime) + ' / ' + seconds(config.setupTime)],
+      ['Recogida / receptor', short(config.sourceId || 'Sin vincular', 25) + ' → ' + short(config.outputId || 'Sin vincular', 25)],
+      ['TCP local (m)', [v.tcpX, v.tcpY, v.tcpZ].map(value => number(value).toFixed(2)).join(' / ')], ['Interbloqueo', v.faultLabel || v.fault || 'Sin alarma']);
+  } else if (config.type === 'vehicle') {
+    const capabilities = behaviorSchema.vehicles.supports(config);
+    rows.push(['Modo de conducción', config.mode === 'automatic' ? 'Ruta automática' : 'Manual'],
+      ['Velocidad medida', valueText(v.actualSpeed) + ' m/s'], ['Carga / capacidad efectiva', valueText(v.loadKg) + ' / ' + valueText(v.capacityKg ?? config.payloadKg) + ' kg'],
+      ['Distancia recorrida', m(number(v.distance))], ['Freno de estacionamiento', v.parkingBrake ? 'Accionado' : 'Liberado']);
+    if (capabilities.lift) rows.push(['Altura de elevación', m(number(v.lift)) + ' / ' + m(config.maxLift)]);
+    if (capabilities.reach) rows.push(['Alcance de horquillas', m(number(v.reach))]);
+    if (capabilities.hitch) rows.push(['Remolque', v.trailerId ? 'Enganchado' : 'Desenganchado']);
+    if (config.mode === 'automatic' && v.missionStatus) rows.push(['Misión', v.missionStatus]);
+    if (v.warning) rows.push(['Aviso', v.warning]);
+  }
+  return rows;
+}
 function machineName(config) {
   const definition = config.type === 'conveyor' ? behaviorSchema.conveyorEquipment.resolveVariant(config) :
-    config.type === 'robot' ? behaviorSchema.robotEquipment && behaviorSchema.robotEquipment.resolveVariant(config) : config.type === 'vehicle' && behaviorSchema.vehicleEquipment && behaviorSchema.vehicleEquipment.getDefinition(config.variant);
+    config.type === 'robot' ? behaviorSchema.robotEquipment && behaviorSchema.robotEquipment.resolveVariant(config) :
+    config.type === 'vehicle' ? behaviorSchema.vehicleEquipment && behaviorSchema.vehicleEquipment.getDefinition(config.variant) : rackDefinition(config);
   return definition ? definition.name : config.type === 'source' ? 'Generador / cola FIFO' : config.type === 'processor' ?
     {combiner: 'Combinador', separator: 'Separador', processor: 'Procesador'}[config.mode] || 'Procesador' : config.type === 'palletQueue' ? 'Almacén temporal de estibas' : config.type;
+}
+function equipmentTitle(selected) {
+  return rackDefinition(selected.config) ? machineName(selected.config) + ' · ' + behaviorSchema.warehouseRacks.addressPrefix(selected.config) : selected.object.name;
 }
 function inside(point, polygon) {
   let result = false;
@@ -95,11 +204,17 @@ function operation(config) {
       (config.mode === 'manual' ? 'El panel solicita cada ciclo.' : 'Inicia ciclos automáticamente mientras haya carga.') +
       ' Comprueba alcance, masa declarada y disponibilidad del destino. Una parada conserva la carga. No simula fuerzas ni navegación SLAM.';
   }
-  if (config.type === 'source') return 'Genera cargas cada ' + config.interval + ' s y conserva una cola limitada a ' + config.capacity + '. Salida ' + (config.delivery === 'automatic' ? 'automática hacia un receptor disponible.' : 'manual: recoger o despachar la próxima carga.');
+  if (config.type === 'source') return (config.autoGenerate ? 'Genera cargas cada ' + config.interval + ' s. ' : 'Recibe y genera cargas a solicitud del operador. ') +
+    'Conserva una cola limitada a ' + config.capacity + ' cargas. Salida ' + (config.delivery === 'automatic' ? 'automática hacia un receptor disponible.' : 'manual mediante recogida o despacho.');
   if (config.type === 'processor') return (config.mode === 'combiner' ? 'Combina entradas en una carga.' : config.mode === 'separator' ? 'Separa una carga en varias salidas.' : 'Procesa cada carga aceptada.') + ' Ciclo ' + config.processTime + ' s; setup ' + config.setupTime + ' s. ' + (config.requiresOperator ? 'Requiere un operario disponible.' : 'No requiere operario.') + ' Una salida ocupada conserva la carga.';
-  if (config.type === 'palletQueue') return 'Almacena hasta ' + config.capacity + ' cargas en ' + config.palletCapacity + ' estibas. Conserva la identidad de cada carga. El retiro manual respeta las cajas superiores; la salida automática espera al receptor.';
+  if (config.type === 'palletQueue') {
+    const rack = rackDefinition(config);
+    if (rack) return rack.description + (rack.requiresReach ? ' Usa equipo de doble alcance para las posiciones traseras.' : '');
+    return 'Almacena hasta ' + config.capacity + ' cargas en ' + config.palletCapacity + ' estibas. Conserva la identidad de cada carga. El retiro manual respeta las cajas superiores. La salida automática espera al receptor.';
+  }
   const mechanism = {zones: 'Acumula por zonas y retiene cuando la siguiente está ocupada.', liftTransfer: 'Centra, eleva y transfiere sólo cuando el receptor está disponible.', turntable: 'Centra la carga, gira la mesa y confirma la salida.', pusher: 'El empujador desvía la carga y vuelve a su posición inicial.', steer: 'Orienta las ruedas hacia la salida seleccionada.', distributor: 'Clasifica mediante reglas y confirma el receptor antes de liberar.', merge: 'Reserva el cruce para unir entradas sin superponer cargas.', elevator: 'Recibe, eleva, entrega y regresa al nivel de entrada.', loading: 'Puesto de carga temporizado con liberación según su modo de operación.'}[config.mechanism];
-  return (mechanism || 'Transporta sobre la trayectoria y superficie configuradas.') + (config.drive === 'gravity' ? ' Movimiento cinemático por pendiente e impulso de entrada.' : ' Consigna ' + config.speed + ' m/s.') + ' Los sensores de presencia detectan ocupación; no miden calidad real.';
+  const drive = {gravity: ' Movimiento cinemático por pendiente e impulso de entrada.', manual: ' La carga avanza por intervención del operador.'}[config.drive] || ' Consigna ' + config.speed + ' m/s.';
+  return (mechanism || 'Transporta sobre la trayectoria y superficie configuradas.') + drive + ' Los sensores de presencia detectan ocupación; no miden calidad real.';
 }
 function partDescription(name) {
   const descriptions = [
@@ -152,11 +267,16 @@ export default class LineMonitorSystem {
   constructor(ctx, document, simulation, options = {}) {
     this.ctx = ctx; this.document = document; this.simulation = simulation;
     this.extension=options.extension||null;
+    this.quickEditor = options.quickEditor;
     this.progress = new StationProgress(this);
     this.entries = new Map(); this.roomId = null;
     this.inventory = []; this.inventoryStamp = []; this.inventoryDirty = true; this.scanElapsed = 1;
     this.prefix = 'industrial-line-monitor-' + (++nextMonitor) + '-';
     this.previewCache = new Map(); this.previewClock = 0; this.stats = {draws: 0, previewBuilds: 0, previewBuildMilliseconds: 0, peakPreviewBuildMilliseconds: 0};
+    if (ctx.renderer?.getContext && ctx.camera && ctx.scene) {
+      this.hologram = nativeIllustration.createHologram(ctx.scene);
+      this.hologramEye = new THREE.Vector3(); this.hologramLook = new THREE.Vector3(); this.hologramOffset = new THREE.Vector3();
+    }
     this.displayResolution = new DynamicDisplayResolution(ctx, WIDTH, HEIGHT);
   }
 
@@ -299,13 +419,14 @@ export default class LineMonitorSystem {
     this.confirmButton(entry, region.key);
     if (this.simulation.pulse) this.simulation.pulse(controller, .18, 25);
     if (region.product) { entry.selectedProductId = region.product; return; }
-    if (region.part !== undefined) { entry.previewPart = region.part; return; }
-    if (region.previewMode) { entry.previewMode = region.previewMode; return; }
-    if (region.key === 'preview-turn') { entry.previewTurn = ((entry.previewTurn || 0) + 1) % 4; return; }
+    if (region.part !== undefined) { entry.previewPart = entry.previewPart === region.part ? '' : region.part; return; }
+    if (region.key === 'preview-turn') { entry.previewTurn = (entry.previewTurn || 0) + 1; return; }
     if (region.node) { entry.selectedId = region.node; entry.selectedProductId = null; entry.previewPart = ''; entry.detailPage = 0; return; }
     if (region.key === 'view') { entry.focused = !entry.focused; return; }
     if (region.page) {
       entry.page = region.page;
+      if (entry.quickDraft) entry.quickDraft.confirm = false;
+      entry.notice = '';
       if (entry.page === 'progress') {
         entry.progressPage = 0;
         this.progress.run('status');
@@ -317,9 +438,19 @@ export default class LineMonitorSystem {
       this.progress.run('save');
       return;
     }
+    if (region.quickEdit) { this.editEquipment(entry, region); return; }
+    if (region.rackAction) {
+      const record = this.simulation.records.get(entry.selectedId), queue = record?.components.palletQueue, rack = queue?.rack;
+      if (!rack) return;
+      const {rackAction: action, value} = region;
+      const allowed = action === 'openAisle' ? rack.definition.mechanism === 'mobile' && value < queue.config.rackBanks :
+        AUTOMATIC_RACKS.includes(rack.definition.mechanism) && queue.items.some(item => item.palletIndex === value);
+      if (allowed) this.equipmentCommand(entry, record.id, action, value);
+      return;
+    }
     if (region.saveId != null) { this.progress.run('resume',region.saveId); return; }
     if (region.analysis !== undefined) { entry.analysisPage = region.analysis; return; }
-    if (region.equipment !== undefined) { entry.equipmentPage = region.equipment; entry.equipmentOffset = 0; return; }
+    if (region.equipment !== undefined) { entry.equipmentPage = region.equipment; entry.equipmentOffset = 0; entry.previewPart = ''; return; }
     if (region.key === 'machine-previous' || region.key === 'machine-next') {
       const ids = entry.model.records.map(record => record.id), current = ids.indexOf(entry.selectedId);
       entry.selectedId = ids[(current + (region.key === 'machine-next' ? 1 : -1) + ids.length) % ids.length]; entry.selectedProductId = null; entry.previewPart = ''; entry.equipmentOffset = 0; entry.detailPage = 0; return;
@@ -330,26 +461,82 @@ export default class LineMonitorSystem {
       entry[key] = Math.max(0, (entry[key] || 0) + (region.key === 'next' ? 1 : -1)); return;
     }
     if (!region.action) return;
-    const scope = region.targetId ? 'module' : entry.moduleOnly ? 'module' : entry.config.scope || 'line';
-    const targetId = region.targetId || (entry.moduleOnly ? entry.selectedId : this.targetId(entry));
     if (region.targetId) {
       const selected = entry.model.records.find(record => record.id === region.targetId);
-      if (!selected || !equipmentCommands(selected).some(([action]) => action === region.action)) return;
+      if (equipmentCommands(selected).some(([action]) => action === region.action)) this.equipmentCommand(entry, selected.id, region.action);
+      return;
     }
+    const command = COMMANDS.find(([action]) => action === region.action);
+    if (!command) return;
+    const [action, , field] = command;
+    const scope = entry.moduleOnly ? 'module' : entry.config.scope || 'line';
+    const targetId = entry.moduleOnly ? entry.selectedId : this.targetId(entry);
+    const targets = controlTargets(entry, entry.model);
+    const supported = targets.filter(record => supportsCommand(record, action, field));
+    if (!supported.length) return;
+    const integrated = scope === 'line' && this.simulation.lineLookup?.has(targetId);
+    const scoped = supported.length === targets.length && (scope === 'module' || integrated || targets.every(({config}) => !config.drive || config.drive === 'motor'));
     try {
       // A separate red emergency and yellow reset must not toggle each other.
-      if (region.action === 'emergency') {
-        const panel = this.simulation.getPanelSnapshot(targetId, scope), ids = panel && panel.memberIds || [targetId];
-        ids.forEach(id => {
-          const record = this.simulation.records.get(id);
-          if (!record) return;
-          if (record.writable.some(field => field.key === 'emergency')) {
-            if (!record.variables.emergency) this.simulation.command(id, 'emergency', undefined, 'module');
-          } else if (record.writable.some(field => field.key === 'running')) this.simulation.command(id, 'stop', undefined, 'module');
+      if (action === 'emergency') {
+        supported.filter(record => !record.variables.emergency).forEach(record => this.simulation.command(record.id, action, undefined, 'module'));
+      } else if (scoped || integrated && field === 'speed') {
+        this.simulation.command(targetId, action, undefined, scope);
+      } else {
+        // Validate every startup before changing any equipment in a mixed group.
+        if (action === 'start') supported.forEach(({id, config}) => {
+          const passiveConveyor = config.type === 'conveyor' && config.drive && config.drive !== 'motor';
+          this.simulation.validateVariable(this.simulation.records.get(id), passiveConveyor ? 'paused' : 'running', !passiveConveyor);
         });
-      } else this.simulation.command(targetId, region.action, undefined, scope);
+        const pause = !supported.some(record => record.variables.paused);
+        supported.filter(record => action !== 'pause' || Boolean(record.variables.paused) !== pause)
+          .forEach(record => this.simulation.command(record.id, action, undefined, 'module'));
+      }
       entry.notice = '';
     } catch (error) { entry.notice = short(error.message, 110); }
+  }
+
+  equipmentCommand(entry, id, action, value) {
+    try {
+      const result = this.simulation.command(id, action, value, 'module');
+      entry.notice = result === false ? this.simulation.records.get(id)?.variables.rackStatus || 'Acción no disponible en este momento.' : '';
+    } catch (error) { entry.notice = short(error.message, 110); }
+  }
+
+  editEquipment(entry, region) {
+    const draft = entry.quickDraft, id = entry.selectedId;
+    if (!draft || draft.record !== this.simulation.records.get(id) || entry.quickApplying || this.quickEditor.status(id)) return;
+    const action = region.quickEdit;
+    if (action === 'field') { entry.quickField = region.field; return; }
+    entry.notice = ''; entry.quickSaved = null;
+    if (action === 'discard') { entry.quickDraft = null; return; }
+    if (action === 'review' || action === 'cancel') { draft.confirm = action === 'review'; return; }
+    if (action === 'apply') {
+      if (!draft.confirm || !draft.changed) return;
+      draft.confirm = false; entry.quickApplying = true;
+      Promise.resolve().then(() => this.quickEditor.apply(id, draft.model, draft.values)).then(() => {
+        entry.quickDraft = null; entry.quickSaved = id;
+        this.simulation.notify?.('Equipo actualizado en la partida.');
+      }).catch(error => { entry.notice = short(error.message, 140); this.simulation.notify?.(error.message); }).finally(() => {
+        entry.quickApplying = false; this.invalidate();
+      });
+      return;
+    }
+    let model = draft.model, values = {...draft.values};
+    if (action === 'type') { model = region.value; values = {}; }
+    if (action === 'adjust') {
+      const field = draft.fields.find(field => field.key === region.field);
+      if (!field) return;
+      const step = field.key === 'rackMaxLoadKg' ? 50 : field.step;
+      const next = Math.min(field.max, Math.max(field.min, draft.config[field.key] + step * region.direction));
+      values[field.key] = Math.round(next * 1000) / 1000;
+    }
+    try {
+      const preview = this.quickEditor.preview(id, model, values);
+      const initial = draft.record.components[draft.kind].config;
+      const changed = ['variant', 'rackSystem', 'rackBayWidths', ...Object.keys(values)].some(key => initial[key] !== preview.config[key]);
+      entry.quickDraft = {...preview, values, changed, confirm: false};
+    } catch (error) { entry.notice = short(error.message, 140); }
   }
 
   records(entry, roomId) {
@@ -543,17 +730,17 @@ export default class LineMonitorSystem {
 
   preview(selected, entry) {
     const hints = this.ctx.graphics && this.ctx.graphics.hints || {}, limited = !!(this.ctx.vrMode || hints.mobile || hints.standaloneXR), budget = limited ? {faces:2000,sourceFaces:4000,maxMeshes:160} : undefined;
-    const mode = nativeIllustration.MODES.includes(entry.previewMode) ? entry.previewMode : 'isometric', key = selected.id + ':' + (entry.previewTurn || 0) + ':' + mode + (limited ? ':light' : ':full');
+    const turn = (entry.previewTurn || 0) % 4, key = selected.id + ':' + turn + (limited ? ':light' : ':full');
     const previous = this.previewCache.get(key);
     if (previous && !entry.dirty && this.previewClock - previous.checkedAt < .5) return previous;
     const meshes = previewMeshes(selected.object, budget);
-    const signature = JSON.stringify([selected.object.name, selected.config, mode, meshes.sourceTriangles, meshes.truncatedMeshes, meshes.omittedInstances, meshes.map(value => [value.geometry.uuid, value.position.version, value.geometry.index && value.geometry.index.version, value.geometry.attributes.normal && value.geometry.attributes.normal.version, value.start, value.count, value.names, value.mesh.visible, value.matrix.elements,
+    const signature = JSON.stringify([selected.object.name, selected.config, meshes.sourceTriangles, meshes.truncatedMeshes, meshes.omittedInstances, meshes.map(value => [value.geometry.uuid, value.position.version, value.geometry.index && value.geometry.index.version, value.geometry.attributes.normal && value.geometry.attributes.normal.version, value.start, value.count, value.names, value.mesh.visible, value.matrix.elements,
       value.materials.map(material => material && [material.uuid, material.color && material.color.getHex(), material.opacity, material.visible, material.roughness, material.metalness])])]);
     const cached = this.previewCache.get(key);
     if (cached && cached.signature === signature) { this.previewCache.delete(key); cached.checkedAt = this.previewClock; this.previewCache.set(key, cached); return cached; }
     if (cached) { cached.canvas.width = cached.canvas.height = 0; this.previewCache.delete(key); }
     const dom = this.ctx.document || (typeof document !== 'undefined' ? document : null), canvas = dom.createElement('canvas'); canvas.width = 438; canvas.height = 326;
-    const model = previewModel(meshes, equipmentParts(selected), entry.previewTurn || 0, mode, budget), context = canvas.getContext('2d');
+    const model = previewModel(meshes, equipmentParts(selected), turn, 'isometric', budget), context = canvas.getContext('2d');
     const bounds = model.bounds, scale = Math.min(372 / Math.max(.1, bounds.maxX - bounds.minX), 246 / Math.max(.1, bounds.maxY - bounds.minY));
     model.project = point => ({x: 219 + (point.x - (bounds.minX + bounds.maxX) / 2) * scale, y: 155 + (point.y - (bounds.minY + bounds.maxY) / 2) * scale});
     context.fillStyle = '#122432'; context.fillRect(0, 0, canvas.width, canvas.height);
@@ -568,21 +755,61 @@ export default class LineMonitorSystem {
   }
 
   drawPreview(entry, selected) {
-    const cached = this.preview(selected, entry), model = cached.model, context = entry.drawing, offset = {x: 20, y: 190};
+    const cached = this.preview(selected, entry), model = cached.model, context = entry.drawing;
     entry.preview = model;
-    if (context.drawImage) context.drawImage(cached.canvas, offset.x, offset.y);
-    else { context.fillStyle = '#122432'; context.fillRect(offset.x, offset.y, 438, 326); this.previewFaces(context, model, offset); }
-    if (entry.previewPart) this.previewFaces(context, model, offset, entry.previewPart);
-    const parts = model.parts.filter(part => part.point).slice(0, 4), slots = [[8, 10], [294, 10], [8, 278], [294, 278]];
-    entry.previewLabels = [];
-    parts.forEach((part, index) => {
-      const [x, y] = slots[index], point = model.project(part.point), width = 136;
-      this.line(entry, [{x: offset.x + x + width / 2, y: offset.y + y + 18}, {x: offset.x + point.x, y: offset.y + point.y}], value => value, entry.previewPart === part.name ? COLORS.cyan : '#6b8b9f', 1);
-      this.button(entry, 'preview-part:' + selected.id + ':' + index, short(part.name, 19), offset.x + x, offset.y + y, width, 36, {part: part.name, fontSize: 13, active: entry.previewPart === part.name});
-      entry.previewLabels.push({name: part.name, point, x: offset.x + x, y: offset.y + y, width, height: 36});
-    });
-    [['isometric','ISO'],['front','FRONTAL'],['top','PLANTA'],['exploded','DESPIECE']].forEach(([mode,label],index) => this.button(entry, 'preview-mode:'+mode, label, 20+index*111, 520, 105, 34, {previewMode:mode,active:model.mode===mode,fontSize:12}));
-    this.text(entry, model.truncatedMeshes ? 'Vista parcial \u00b7 '+model.omittedInstances+' superficies fuera del l\u00edmite' : model.simplifiedMeshes ? 'Envolvente de detalle \u00b7 '+model.simplifiedMeshes+' piezas densas' : 'Geometr\u00eda actual \u00b7 proyecci\u00f3n Anatomy', 28, 569, 12, (model.simplifiedMeshes || model.truncatedMeshes) ? COLORS.amber : COLORS.dim, 428);
+    if (context.drawImage) context.drawImage(cached.canvas, MODEL.x, MODEL.y);
+    else { context.fillStyle = '#122432'; context.fillRect(MODEL.x, MODEL.y, MODEL.width, MODEL.height); this.previewFaces(context, model, MODEL); }
+    if (entry.previewPart) this.previewFaces(context, model, MODEL, entry.previewPart);
+  }
+
+  updateHologram(delta) {
+    const hologram = this.hologram;
+    if (!hologram) return;
+    const camera = this.ctx.camera, eye = camera.getWorldPosition(this.hologramEye), look = camera.getWorldDirection(this.hologramLook);
+    let target, best = Infinity;
+    for (const entry of this.entries.values()) {
+      if (!entry.panelOpen || entry.editing || entry.page !== 'equipment' || !entry.model?.live) continue;
+      const item = entry.model.records.find(record => record.id === entry.selectedId);
+      if (!item) continue;
+      const offset = entry.plane.getWorldPosition(this.hologramOffset).sub(eye);
+      const distance = offset.length(), facing = offset.dot(look) / Math.max(.01, distance);
+      if (distance > 6 || facing < .35) continue;
+      const score = distance / (facing * facing);
+      if (score < best) { best = score; target = {entry, item}; }
+    }
+    const previous = this.hologramEntry;
+    this.hologramEntry = target?.entry;
+    if (previous !== this.hologramEntry) {
+      if (previous) previous.dirty = true;
+      if (this.hologramEntry) this.hologramEntry.dirty = true;
+    }
+    if (!target) { hologram.hide(); return; }
+    const {entry, item} = target;
+    const revision = item.hologramRevision ??= JSON.stringify(item.config);
+    hologram.turn = entry.previewTurn || 0;
+    if (hologram.object !== item.object || hologram.revision !== revision) {
+      hologram.load(item.object, equipmentParts(item), revision);
+      entry.hologramStock = null; entry.dirty = true;
+    }
+    hologram.highlight(entry.previewPart);
+    const stock = item.record?.components.palletQueue, rack = stock?.rack;
+    const stockSignature = rack && [item.variables.rackLocations, item.variables.rackOpenAisle,
+      item.variables.rackBusy ? Math.floor(this.previewClock * 5) : 0].join('|');
+    if (rack && entry.hologramStock !== stockSignature) {
+      const runtime = this.simulation.palletQueueRuntime;
+      const locations = runtime.locations(item.record);
+      const occupied = new Map(stock.items.map(load => [load.palletIndex, load]));
+      const slots = locations.map(row => {
+        const cell = rack.layout.cells[row.index], load = occupied.get(row.index);
+        const height = load ? Math.min(cell.clearHeight * .9, Math.abs(load.bounds.max.y - load.bounds.min.y) * Math.abs(load.scale.y)) : row.status === 'reserved' ? .11 : .026;
+        return {status: row.status, position: runtime.rackPoint(stock, cell), width: row.width * .76, depth: row.depth * .74, height: Math.max(.015, height)};
+      });
+      hologram.setLocations(slots); entry.hologramStock = stockSignature;
+    }
+    const front = entry.plane, toEye = this.hologramOffset.copy(eye).sub(front.getWorldPosition(hologram.position));
+    const normal = hologram.normal.set(0, 0, 1).transformDirection(front.matrixWorld);
+    const face = toEye.dot(normal) >= 0 ? front : entry.backPlane;
+    hologram.show(face, (MODEL.x + MODEL.width / 2) / WIDTH, 1 - (MODEL.y + MODEL.height / 2) / HEIGHT, delta);
   }
 
   drawDiagram(entry, model, selected) {
@@ -795,104 +1022,114 @@ export default class LineMonitorSystem {
   }
 
   drawEquipment(entry, model, selected) {
-    ['INFORMACIÓN', 'CONTENIDOS', 'PARTES', 'FUNCIONAMIENTO'].forEach((label, index) => this.button(entry, 'equipment-' + index, label, 20 + index * 248, 112, 236, 36, {equipment: index, active: entry.equipmentPage === index}));
     if (!selected) { this.text(entry, 'No hay un equipo conectado al monitor.', 30, 190, 20, COLORS.dim); return; }
+    const rack = rackDefinition(selected.config), multi = model.records.length > 1;
+    const spatial = this.hologram && model.live;
+    const shown = spatial && this.hologramEntry === entry && this.hologram.root.parent;
     if (model.records.length > 1) {
-      this.button(entry, 'machine-previous', '◀', 20, 153, 38, 36);
-      this.button(entry, 'machine-next', '▶', 966, 153, 38, 36);
+      this.button(entry, 'machine-previous', '◀', 20, 112, 38, 36);
+      this.button(entry, 'machine-next', '▶', 420, 112, 38, 36);
     }
-    this.text(entry, selected.object.name, 72, 177, 20, COLORS.cyan, 686);
-    this.button(entry, 'preview-turn', 'GIRAR VISTA', 774, 153, 180, 36);
-    this.drawPreview(entry, selected);
-    const measured = model.analytics && model.analytics.machines && model.analytics.machines.find(machine => machine.id === selected.id), capacity = measured && measured.capacity;
-    let rows = [];
-    if (entry.equipmentPage === 0) {
-      rows = [['ID', selected.id], ['Tipo / modo', machineName(selected.config)],
-        ['Estado', stateName(measured && measured.state || selected.variables.state || (selected.variables.running ? 'En marcha' : 'Detenida'))],
-        ['Límite de cargas', capacity ? valueText(capacity.occupied) + ' / ' + valueText(capacity.configured) : valueText(selected.config.capacity || selected.config.maxPackages)],
-        ['Uso del límite', capacity ? valueText(capacity.percent) + '%' : 'Disponible al ejecutar'],
-        ['Carga presente', capacity ? valueText(capacity.units) + ' unidades' : valueText(selected.variables.queued || selected.variables.inFlight)],
-        [selected.config.type === 'processor' ? 'Ciclo / preparación' : selected.config.type === 'source' ? 'Intervalo de generación' : 'Dimensiones / distribución',
-          selected.config.type === 'processor' ? valueText(selected.config.processTime) + ' s / ' + valueText(selected.config.setupTime) + ' s' : selected.config.type === 'source' ? valueText(selected.config.interval) + ' s' :
-            selected.config.type === 'palletQueue' ? selected.config.layoutMode === 'fit' ? 'Por dimensiones · hasta ' + selected.config.layers + ' niveles' : selected.config.columns + ' × ' + selected.config.rows + ' × ' + selected.config.layers + ' · ' + selected.config.palletCapacity + ' estibas' : selected.config.length + ' × ' + selected.config.width + ' m'],
-        ['Operario', selected.config.requiresOperator ? selected.variables.operatorAvailable ? 'Disponible' : 'Requerido / no disponible' : 'No requerido']];
-      if (selected.config.type === 'palletQueue') rows.splice(3, 0,
-        ['Inventario actual', valueText(selected.variables.queuedUnits) + ' u · ' + valueText(selected.variables.queued) + ' cargas'],
-        ['Recibidas acumuladas', valueText(selected.variables.receivedUnits) + ' unidades'],
-        ['Despachadas acumuladas', valueText(selected.variables.deliveredUnits) + ' unidades'],
-        ['Estibas retiradas', valueText(selected.variables.dispatchedPallets)],
-        ['Estibas completas', valueText(selected.variables.completePallets) + ' / ' + valueText(selected.config.palletCapacity)],
-        ['Capacidad física', selected.config.layoutMode === 'fit' ? 'Depende de las dimensiones reales de cada carga' : 'Según retícula configurada'],
-        ['Retiro automático', selected.config.autoRelease ? selected.config.releasePolicy === 'stockFull' ? 'Al completar todas las estibas' : 'Al completar una estiba' : 'Desactivado']);
-      if (selected.config.type === 'robot') rows.splice(3, 0,
-        ['Secuencia', selected.variables.phaseText || (model.live ? selected.variables.phase : 'Disponible al ejecutar')],
-        ['Herramienta / operación', selected.config.tool + ' / ' + selected.config.operation],
-        ['Carga / capacidad', valueText(selected.variables.loadKg) + ' / ' + valueText(selected.config.payloadKg) + ' kg'],
-        ['Alcance nominal', valueText(selected.config.reach) + ' m'],
-        ['Ciclo / preparación', valueText(selected.config.cycleTime) + ' s / ' + valueText(selected.config.setupTime) + ' s'],
-        ['Recogida / receptor', short(selected.config.sourceId || 'Sin vincular', 25) + ' → ' + short(selected.config.outputId || 'Sin vincular', 25)],
-        ['TCP local (m)', [selected.variables.tcpX, selected.variables.tcpY, selected.variables.tcpZ].map(value => number(value).toFixed(2)).join(' / ')],
-        ['Interbloqueo', selected.variables.faultLabel || selected.variables.fault || 'Sin alarma']);
-    } else if (entry.equipmentPage === 1) {
+    const title = multi ? equipmentTitle(selected) : spatial ? 'Holograma' : 'Modelo del equipo';
+    this.text(entry, title, multi ? 70 : 20, 136, 18, COLORS.cyan, multi ? 338 : 430);
+    if (spatial) {
+      spatialPanel.round(entry.drawing, MODEL.x, MODEL.y, MODEL.width, MODEL.height, 16, 'rgba(13,28,41,.64)', 'rgba(137,232,244,.20)');
+      if (!shown) this.text(entry, 'Acércate para ver el modelo 3D', 56, 320, 18, COLORS.dim, 364);
+      else if (this.hologram.simplified) this.text(entry, 'Vista simplificada', 30, 176, 12, COLORS.dim, 410);
+      if (rack && shown) {
+        [['free', 'Libre'], ['reserved', 'Reservada'], ['occupied', 'Ocupada']].forEach(([status, label], index) => {
+          const x = 30 + index * 134;
+          entry.drawing.fillStyle = nativeIllustration.SLOT_COLORS[status]; entry.drawing.fillRect(x, 497, 11, 11);
+          this.text(entry, label, x + 18, 507, 14, COLORS.text, 110);
+        });
+      }
+    } else this.drawPreview(entry, selected);
+    if (!spatial || shown) this.button(entry, 'preview-turn', '↻ GIRAR', 20, 523, 124, 36, {fontSize: 14});
+
+    if (rack && entry.equipmentPage === 1) { entry.equipmentPage = 0; entry.equipmentOffset = 0; }
+    const page = entry.equipmentPage;
+    this.text(entry, page === 2 ? 'Componentes' : page === 1 ? 'Cargas' : 'Ficha', 478, 136, 20, COLORS.cyan, 240);
+    if (!rack && page === 0) this.button(entry, 'equipment-1', 'CARGAS', 738, 112, 116, 36, {equipment: 1, fontSize: 14});
+    this.button(entry, page ? 'equipment-0' : 'equipment-2', page ? '← FICHA' : 'PARTES', 874, 112, 130, 36, {equipment: page ? 0 : 2, fontSize: 14});
+    const measured = model.analytics?.machines?.find(machine => machine.id === selected.id);
+    let rows = [], rowTop = 158;
+    if (page === 0) {
+      const description = operation(selected.config);
+      const lines = this.equipmentLines(entry, description, 510, 14);
+      lines.slice(0, 3).forEach((line, i) => this.text(entry, i === 2 && lines.length > 3 ? line + '…' : line, 484, 173 + i * 19, 14, COLORS.dim, 511));
+      rowTop += Math.min(lines.length, 3) * 19 + 8;
+      rows = rack ? rackInformation(selected) : equipmentInformation(selected, measured);
+      if (rack && selected.variables.rackBlocked) rows.unshift(['Estado', selected.variables.rackStatus]);
+      if (measured?.blockReason) rows.unshift(['Bloqueo', measured.blockReason]);
+    } else if (page === 1) {
       const contents = measured && measured.contents || [];
       rows = contents.map((load, index) => [String(index + 1).padStart(2, '0') + ' · ' + short(load.name || load.sku || load.id, 35),
         (load.units || 1) + ' u · ' + short(stateName(load.stage), 20) + ' · ' + number(load.width).toFixed(2) + ' × ' + number(load.depth).toFixed(2) + ' × ' + number(load.height).toFixed(2) + ' m']);
       if (!rows.length) rows.push(['Sin cargas registradas', !model.live ? 'Pulsa Probar para ver las cargas reales.' : measured ? 'El equipo está vacío.' : 'Aún no hay telemetría de contenidos.']);
       if (selected.config.type === 'palletQueue') rows.unshift(['Inventario actual', valueText(selected.variables.queuedUnits) + ' unidades en ' + valueText(selected.variables.queued) + ' cargas'],
         ['Retiradas de stock', valueText(selected.variables.deliveredUnits) + ' u · ' + valueText(selected.variables.dispatchedPallets) + ' estibas completas']);
-    } else if (entry.equipmentPage === 2) {
-      rows = equipmentParts(selected).map(part => [part.name, part.function]);
     } else {
-      const words = operation(selected.config).split(' '), lines = []; let line = '';
-      words.forEach(word => { if ((line + ' ' + word).length > 72) { lines.push(line); line = word; } else line += (line ? ' ' : '') + word; }); if (line) lines.push(line);
-      rows = lines.map((line, index) => [index ? '' : 'Secuencia', line]);
-      rows.push(['Condición de bloqueo', model.analytics && model.analytics.summary && model.analytics.summary.blockReason || 'La transferencia exige espacio y un receptor compatible.']);
-      rows.push(['Modelo', 'Simulación didáctica de eventos y cinemática; sin conexión a un PLC real.']);
+      rows = equipmentParts(selected).map(part => [part.name, part.function]);
+      if (!rows.length) rows.push(['Componentes', 'Consulta la geometría del equipo.']);
     }
-    entry.drawing.font = '15px sans-serif';
-    const rowWidth = value => entry.drawing.measureText ? entry.drawing.measureText(value).width : value.length * 8;
-    rows = rows.flatMap(([key, value]) => {
-      const text = String(value), result = []; let remaining = text;
-      while (remaining.length > 47 || rowWidth(remaining) > 352) {
-        let end = Math.min(46, remaining.length - 1); while (end > 1 && rowWidth(remaining.slice(0, end)) > 352) end--;
-        const space = remaining.lastIndexOf(' ', end); if (space > end / 2) end = space;
-        result.push([result.length ? '' : key, remaining.slice(0, end)]); remaining = remaining.slice(end).trim();
-      }
-      result.push([result.length ? '' : key, remaining]); return result;
-    });
-    const pageSize = 8;
+    const rowHeight = page === 0 ? 34 : 46;
+    const pageSize = Math.floor((517 - rowTop) / rowHeight);
     const pages = Math.max(1, Math.ceil(rows.length / pageSize)); entry.equipmentOffset = Math.min(entry.equipmentOffset, pages - 1);
     rows.slice(entry.equipmentOffset * pageSize, (entry.equipmentOffset + 1) * pageSize).forEach(([key, value], index) => {
-      const y = 217 + index * 38; entry.drawing.fillStyle = entry.previewPart === key ? '#244b5d' : index % 2 ? COLORS.card : 'rgba(231,241,255,.025)'; entry.drawing.fillRect(478, y - 19, 526, 37);
-      this.text(entry, key, 488, y + 2, 13, COLORS.dim, 142); this.text(entry, value, 642, y + 2, 15, COLORS.text, 352);
-      if (entry.equipmentPage === 2 && key) entry.regions.push({key: 'part-row:' + selected.id + ':' + index, part: key, x: 478, y: y - 19, width: 526, height: 37});
+      const y = rowTop + index * rowHeight;
+      const interactive = page === 2 && (this.hologram?.object === selected.object ? this.hologram.groups.some(group => group.names.includes(key)) : entry.preview?.parts.some(part => part.point && part.name === key));
+      const active = interactive && entry.previewPart === key, regionKey = 'part-row:' + selected.id + ':' + index;
+      const hovered = interactive && Array.from(entry.hovers?.values() || []).includes(regionKey);
+      entry.drawing.fillStyle = active ? '#214c59' : hovered ? '#293f55' : index % 2 ? COLORS.card : 'rgba(231,241,255,.025)';
+      entry.drawing.fillRect(478, y, 526, rowHeight - 1);
+      if (interactive) entry.regions.push({key: regionKey, part: key, x: 478, y, width: 526, height: rowHeight - 1});
+      const lines = page ? this.equipmentLines(entry, value, 337, 14) : [value];
+      this.text(entry, key, 488, y + (page ? 26 : 22), 14, active || hovered ? COLORS.cyan : COLORS.dim, 157);
+      lines.slice(0, 2).forEach((line, i) => this.text(entry, line, 656, y + (lines.length > 1 ? 17 + i * 17 : page ? 26 : 22), 14, COLORS.text, 337));
     });
-    this.button(entry, 'previous', '◀ ANTERIOR', 478, 520, 160, 38, {disabled: entry.equipmentOffset === 0});
-    this.button(entry, 'next', 'SIGUIENTE ▶', 844, 520, 160, 38, {disabled: entry.equipmentOffset >= pages - 1});
-    this.text(entry, (entry.equipmentOffset + 1) + ' / ' + pages, 718, 545, 16, COLORS.dim, 104);
+    if (pages > 1) {
+      if (entry.equipmentOffset > 0) this.button(entry, 'previous', '◀', 478, 523, 56, 36);
+      this.text(entry, (entry.equipmentOffset + 1) + ' / ' + pages, 548, 546, 14, COLORS.dim);
+      if (entry.equipmentOffset < pages - 1) this.button(entry, 'next', '▶', 620, 523, 56, 36);
+    }
+  }
+
+  equipmentLines(entry, value, width, size) {
+    const context = entry.drawing; context.font = size + 'px Arial';
+    const measure = text => context.measureText ? context.measureText(text).width : text.length * size * .56;
+    const lines = []; let line = '';
+    for (const word of String(value).split(' ')) {
+      const next = line ? line + ' ' + word : word;
+      if (line && measure(next) > width) { lines.push(line); line = word; }
+      else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
   }
 
   drawControl(entry, model, selected) {
-    const targets = entry.moduleOnly ? model.records.filter(record => record.id === entry.selectedId) : model.records;
+    const targets = controlTargets(entry, model);
+    const rack = selected && rackDefinition(selected.config);
     entry.drawing.fillStyle = COLORS.card; entry.drawing.fillRect(20, 116, 660, 442); entry.drawing.fillRect(700, 116, 304, 442);
-    this.text(entry, entry.moduleOnly ? 'CONTROL · EQUIPO SELECCIONADO' : 'CONTROL · RED CONECTADA', 36, 148, 18, COLORS.cyan, 624);
-    this.text(entry, entry.moduleOnly && selected ? selected.object.name : model.records.length + ' equipos · las otras redes son independientes', 36, 175, 15, COLORS.dim, 624);
+    this.text(entry, entry.moduleOnly ? machineName(selected?.config || {type: ''}).toUpperCase() : 'CONTROL · RED CONECTADA', 36, 148, 18, COLORS.cyan, 624);
+    this.text(entry, entry.moduleOnly && selected ? equipmentTitle(selected) : model.records.length + ' equipos', 36, 175, 15, COLORS.dim, 624);
     let index = 0;
-    COMMANDS.forEach(([action, label]) => {
-      const field = ['powerOn', 'powerOff'].includes(action) ? 'powered' : ['speedUp', 'speedDown'].includes(action) ? 'speed' : action === 'resetEmergency' ? 'emergency' : action === 'pause' ? 'paused' : 'running';
-      const supported = targets.some(record => !(record.config.type === 'vehicle' && ['pause', 'speedUp', 'speedDown'].includes(action)) && Object.prototype.hasOwnProperty.call(record.variables, field) &&
-        (!['powered', 'speed'].includes(field) || record.config.type !== 'conveyor' || !record.config.drive || record.config.drive === 'motor'));
-      if (entry.config.stationView === 'station' && !supported) return;
-      this.button(entry, action, label, 36 + index % 3 * 212, 194 + Math.floor(index / 3) * 72, 200, 54, {action, disabled: !model.live || !supported});
+    COMMANDS.forEach(([action, label, field]) => {
+      const supported = targets.filter(record => supportsCommand(record, action, field));
+      if (!supported.length) return;
+      this.button(entry, action, controlLabel(supported, action, label), 36 + index % 3 * 212, 194 + Math.floor(index / 3) * 72, 200, 54, {action, disabled: !model.live, fontSize: 14});
       index++;
     });
+    if (!index && rack) {
+      this.text(entry, selected.variables.rackStatus || 'Almacenamiento', 36, 228, 18, COLORS.dim, 624);
+    }
     if (entry.regions.some(region => region.action === 'emergency')) {
       this.text(entry, 'EMERGENCIA detiene y queda enclavada.', 36, 446, 17, COLORS.red, 624);
-      this.text(entry, 'Después de rearmar, pulsa MARCHA para continuar.', 36, 477, 15, COLORS.dim, 624);
+      this.text(entry, 'Rearma la emergencia antes de reanudar la operación.', 36, 477, 15, COLORS.dim, 624);
     }
     if (entry.config.stationView !== 'station') this.text(entry, 'El alcance de la cabecera define qué equipos reciben cada orden.', 36, 516, 14, COLORS.dim, 624);
     this.text(entry, 'ACCIÓN MANUAL DEL EQUIPO', 716, 147, 15, COLORS.cyan, 272);
-    this.text(entry, selected ? selected.object.name : 'Sin equipo', 716, 176, 18, COLORS.text, 272);
+    this.text(entry, selected ? equipmentTitle(selected) : 'Sin equipo', 716, 176, 18, COLORS.text, 272);
     this.text(entry, 'Actúa sólo sobre esta selección.', 716, 201, 13, COLORS.dim, 272);
     const contextual = equipmentCommands(selected);
     contextual.forEach(([action, label], index) => {
@@ -900,14 +1137,100 @@ export default class LineMonitorSystem {
       this.button(entry, 'equipment-action-' + action, text, 716, 220 + index * 58, 272, 46, {action, targetId: selected.id, disabled: !model.live, fontSize: 14});
     });
     if (!contextual.length) {
-      this.text(entry, selected && selected.config.type === 'palletQueue' ? 'Sin una estiba completa' : 'Este equipo no requiere', 716, 253, 16, COLORS.dim);
-      this.text(entry, selected && selected.config.type === 'palletQueue' ? 'disponible para retirar.' : 'una acción manual de ciclo.', 716, 279, 16, COLORS.dim);
+      this.text(entry, rack ? 'Consulta el acceso en Ubicaciones.' : 'Sin acciones manuales disponibles.', 716, 253, 14, COLORS.dim, 272);
     }
     if (model.records.length > 1) {
       this.button(entry, 'machine-previous', '◀ EQUIPO', 716, 420, 132, 40);
       this.button(entry, 'machine-next', 'EQUIPO ▶', 856, 420, 132, 40);
     }
-    this.button(entry, 'equipment-link', 'VER FICHA Y MODELO', 716, 482, 272, 42, {page: 'equipment'});
+  }
+
+  drawRackLocations(entry, selected, rack) {
+    const layout = rackLayout(selected), config = layout.config;
+    const rows = selected.record ? this.simulation.palletQueueRuntime.locations(selected.record) : layout.cells;
+    const occupied = rows.filter(row => row.status === 'occupied').length, reserved = rows.filter(row => row.status === 'reserved').length;
+    this.text(entry, behaviorSchema.warehouseRacks.addressPrefix(config) + ' · ' + rack.label, 24, 136, 20, COLORS.cyan, 976);
+    this.text(entry, occupied + ' ocupadas · ' + reserved + ' reservadas · ' + (rows.length - occupied - reserved) + ' libres', 24, 165, 16, COLORS.dim);
+    if (rack.mechanism === 'mobile') {
+      const state = selected.record?.components.palletQueue.rack;
+      for (let i = 0; i < config.rackBanks; i++) this.button(entry, 'aisle-' + i, 'ABRIR PASILLO ' + (i + 1), 24 + 188 * i, 181, 176, 38,
+        {rackAction: 'openAisle', value: i, active: state?.openAisle === i, disabled: !state || selected.variables.rackBusy, fontSize: 13});
+    }
+    if (selected.variables.rackBusy || selected.variables.rackBlocked) this.text(entry, selected.variables.rackStatus, 24, 240, 15, COLORS.amber, 976);
+    const size = 5, pages = Math.max(1, Math.ceil(rows.length / size));
+    entry.detailPage = Math.min(entry.detailPage, pages - 1);
+    rows.slice(entry.detailPage * size, (entry.detailPage + 1) * size).forEach((row, index) => {
+      const y = 251 + index * 50;
+      entry.drawing.fillStyle = COLORS.card;
+      entry.drawing.fillRect(20, y, 984, 44);
+      this.text(entry, row.code, 32, y + 28, 17, COLORS.text, 320);
+      const status = row.status === 'occupied' ? row.palletId : row.status === 'reserved' ? 'Reserva · ' + row.assignedPalletId : 'Libre';
+      this.text(entry, status, 365, y + 28, 17, row.status === 'reserved' ? COLORS.amber : COLORS.dim, 380);
+      if (row.status === 'occupied' && AUTOMATIC_RACKS.includes(rack.mechanism)) {
+        const presented = selected.variables.rackPresentedSlot === row.index;
+        this.button(entry, 'retrieve-' + row.index, presented ? 'EN LA VENTANA' : 'SOLICITAR RETIRO', 782, y + 2, 210, 40,
+          {rackAction: 'requestRetrieval', value: row.index, disabled: presented || Boolean(selected.variables.rackBusy), fontSize: 14});
+      }
+    });
+    if (pages > 1) {
+      if (entry.detailPage > 0) this.button(entry, 'previous', '◀', 20, 520, 56, 38);
+      this.text(entry, (entry.detailPage + 1) + ' / ' + pages, 94, 546, 14, COLORS.dim);
+      if (entry.detailPage < pages - 1) this.button(entry, 'next', '▶', 170, 520, 56, 38);
+    }
+  }
+
+  drawQuickEdit(entry, model, selected) {
+    this.text(entry, equipmentTitle(selected), 24, 136, 18, COLORS.cyan, model.records.length > 1 ? 810 : 976);
+    if (model.records.length > 1) {
+      this.button(entry, 'machine-previous', '◀', 864, 113, 60, 36);
+      this.button(entry, 'machine-next', '▶', 940, 113, 60, 36);
+    }
+    const blocked = this.quickEditor.status(selected.id);
+    if (blocked) { this.text(entry, blocked, 24, 182, 17, COLORS.dim, 976); return; }
+    if (entry.quickDraft?.record !== selected.record) entry.quickDraft = {...this.quickEditor.settings(selected.id), values: {}};
+    const draft = entry.quickDraft, {config, models} = draft;
+    const locked = draft.confirm || entry.quickApplying;
+    if (models.length > 1) {
+      const current = models.findIndex(choice => choice.value === draft.model);
+      this.button(entry, 'quick-type-previous', '◀', 24, 153, 62, 42, {quickEdit: 'type', value: models[(current + models.length - 1) % models.length].value, disabled: locked});
+      this.text(entry, models[current]?.label || machineName(config), 106, 180, 22, COLORS.text, 790);
+      this.button(entry, 'quick-type-next', '▶', 938, 153, 62, 42, {quickEdit: 'type', value: models[(current + 1) % models.length].value, disabled: locked});
+    }
+    if (draft.rack) {
+      const layout = behaviorSchema.warehouseRacks.layout(config);
+      this.text(entry, layout.cells.length + ' posiciones · ' + [layout.length, layout.width, layout.height].map(valueText).join(' × ') + ' m (frente × fondo × alto)',
+        24, 218, 16, COLORS.dim, 976);
+    }
+    const top = draft.rack ? 229 : models.length > 1 ? 209 : 156;
+    const activeField = draft.fields.find(field => field.key === entry.quickField) || draft.fields[0];
+    draft.fields.forEach((field, index) => {
+      const x = 24 + index % 2 * 496, y = top + Math.floor(index / 2) * 52;
+      const value = config[field.key], uneven = field.key === 'rackBayWidth' && config.rackBayWidths;
+      const active = field === activeField, key = 'quick-field-' + field.key;
+      const hovered = Array.from(entry.hovers?.values() || []).includes(key);
+      entry.drawing.fillStyle = active ? '#264658' : hovered ? '#30465a' : COLORS.card;
+      entry.drawing.fillRect(x, y, 480, 48);
+      const label = (draft.rack && RACK_FIELD_LABELS[field.key]) || QUICK_FIELD_LABELS[field.key] || (field.label + (field.unit ? ' · ' + field.unit : ''));
+      this.text(entry, label, x + 10, y + 30, 15, COLORS.text, active ? 225 : 332);
+      const displayValue = uneven ? 'Variable' : field.key === 'maxStackHeight' && value === 0 ? 'Libre' : valueText(value);
+      this.text(entry, displayValue, x + (active ? 324 : 374), y + 30, 17, COLORS.cyan, 96);
+      entry.regions.push({key, x, y, width: 480, height: 48, quickEdit: 'field', field: field.key, disabled: locked});
+      if (active) {
+        this.button(entry, 'quick-minus-' + field.key, '−', x + 246, y + 4, 60, 40,
+          {quickEdit: 'adjust', field: field.key, direction: -1, disabled: locked || value <= field.min});
+        this.button(entry, 'quick-plus-' + field.key, '+', x + 412, y + 4, 60, 40,
+          {quickEdit: 'adjust', field: field.key, direction: 1, disabled: locked || value >= field.max});
+      }
+    });
+    const notice = entry.quickApplying ? 'Aplicando los ajustes…' : draft.confirm ? 'Confirma el reinicio del turno con estos ajustes.' :
+      entry.quickSaved === selected.id ? 'Cambios aplicados. Puedes guardarlos en Partidas.' : draft.changed ? 'Aplicar ajustes reinicia el turno.' : 'Selecciona el parámetro que quieras ajustar.';
+    this.text(entry, notice, 24, 510, 16, draft.confirm ? COLORS.amber : COLORS.dim, 976);
+    if (draft.changed && !entry.quickApplying) {
+      this.button(entry, 'quick-discard', draft.confirm ? 'VOLVER' : 'DESCARTAR CAMBIOS', 24, 521, 250, 36,
+        {quickEdit: draft.confirm ? 'cancel' : 'discard', fontSize: 14});
+      this.button(entry, draft.confirm ? 'quick-confirm' : 'quick-apply', draft.confirm ? 'CONFIRMAR Y REINICIAR' : 'APLICAR AJUSTES',
+        688, 521, 312, 36, {quickEdit: draft.confirm ? 'apply' : 'review', active: true, fontSize: 14});
+    }
   }
 
   draw(entry, model) {
@@ -915,8 +1238,9 @@ export default class LineMonitorSystem {
     if (context.setTransform) context.setTransform(entry.canvas.width / WIDTH, 0, 0, entry.canvas.height / HEIGHT, 0, 0);
     spatialPanel.paint(context,WIDTH,HEIGHT,{radius:30});
     this.text(entry, short(entry.config.title || 'SUPERVISIÓN DE LÍNEA', 36), 28, 30, 22, COLORS.text, 390);
-    this.text(entry, model.live ? 'EN VIVO · ' + model.records.length + ' equipos' : 'EDITAR · Pulsa Probar para operar', 20, 55, 15, model.live ? COLORS.green : COLORS.cyan, 177);
+    this.text(entry, model.live ? 'EN VIVO · ' + model.records.length + (model.records.length === 1 ? ' equipo' : ' equipos') : 'EDITAR · Pulsa Probar para operar', 20, 55, 15, model.live ? COLORS.green : COLORS.cyan, 330);
     const selected = model.records.find(record => record.id === entry.selectedId), aggregate = entry.moduleOnly && selected ? selected.variables : model.snapshot && model.snapshot.variables || {};
+    const rack = selected && rackDefinition(selected.config);
     const measured = model.analytics && model.analytics.summary || {};
     const firstNumber = (...values) => number(values.find(value => typeof value === 'number' && Number.isFinite(value)));
     const status = aggregate.emergency ? 'EMERGENCIA' : aggregate.paused ? 'PAUSA' : aggregate.palletFull ? 'ESTIBAS LLENAS' :
@@ -929,24 +1253,37 @@ export default class LineMonitorSystem {
       this.text(entry, 'Mesa de empaque', 756, 30, 16, COLORS.text, 238);
       if (supply) this.text(entry, 'Bandeja · ' + supply.queued + ' / ' + supply.capacity + '    Cinta · ' + supply.tapeRemaining + ' cierres', 680, 55, 15, COLORS.dim);
     } else if (station) {
-      this.text(entry, selected?.object.name || entry.config.title, 756, 30, 16, COLORS.text, 238);
-      this.text(entry, status, 680, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
+      this.text(entry, selected ? equipmentTitle(selected) : entry.config.title, 680, 30, 16, COLORS.text, 320);
+      const rackStatus = rack && (number(selected.variables.palletCount) + ' / ' + rackLayout(selected).cells.length + ' posiciones ocupadas');
+      this.text(entry, rackStatus || status, 680, 55, 15, !rack && aggregate.emergency ? COLORS.red : COLORS.dim, 320);
     } else {
       this.text(entry, 'Entradas ' + firstNumber(measured.entryUnits, aggregate.entryUnits, aggregate.entryCount, aggregate.generated, aggregate.received) + ' u' +
         '   Salidas ' + firstNumber(measured.exitUnits, aggregate.exitUnits, aggregate.exitCount, aggregate.delivered) + ' u' +
         '   En línea ' + firstNumber(aggregate.inFlight, aggregate.queued), 756, 30, 14, COLORS.text, 238);
       this.text(entry, 'Utilización ' + firstNumber(measured.utilization, aggregate.utilization).toFixed(1) + '% · ' + status, 680, 55, 15, aggregate.emergency ? COLORS.red : COLORS.dim);
     }
-    const pages = packing ? [[extension.pageId,'ABASTECER'],['stock','EXISTENCIAS']] :
-      [['equipment','EQUIPO'],['control','CONTROL'],['details','VARIABLES'],['events','EVENTOS']];
+    const pages = packing ? [[extension.pageId,'ABASTECER'],['stock','EXISTENCIAS']] : [['equipment','EQUIPO']];
+    if (!packing) {
+      const targets = controlTargets(entry, model);
+      const hasControl = equipmentCommands(selected).length || targets.some(record => COMMANDS.some(([action, , field]) => supportsCommand(record, action, field)));
+      if (hasControl || !station && model.records.length > 1) pages.push(['control','CONTROL']);
+      pages.push(['details', rack ? 'UBICACIONES' : 'VARIABLES'], ['events','EVENTOS']);
+    }
+    if (selected && this.quickEditor) pages.splice(1, 0, ['quick-edit','EDICIÓN RÁPIDA']);
     if (!packing && !station) {
       pages.unshift(['diagram','RESUMEN'],['analytics','ANALÍTICA']);
       if (extension) pages.unshift([extension.pageId, extension.labelFor?.(entry.config) || extension.label]);
     }
     pages.push(['progress','PARTIDAS']);
-    const tabWidth = (packing || station ? 988 : 804) / pages.length;
-    pages.forEach(([page,label],i) => this.button(entry,page,label,20+i*tabWidth,70,tabWidth-6,36,{page,active:entry.page===page,fontSize:14}));
-    this.text(entry,'Arrastra las esquinas para ajustar el tamaño',205,55,13,COLORS.dim,460);
+    if (!pages.some(([page]) => page === entry.page)) entry.page = pages[0][0];
+    const quickWidth = pages.some(([page]) => page === 'quick-edit') ? 164 : 0;
+    const tabWidth = ((packing || station ? 988 : 804) - quickWidth) / (pages.length - Number(Boolean(quickWidth)));
+    let tabX = 20;
+    pages.forEach(([page,label]) => {
+      const width = page === 'quick-edit' ? quickWidth : tabWidth;
+      this.button(entry,page,label,tabX,70,width-6,36,{page,active:entry.page===page,fontSize: width < 100 ? 12 : 14});
+      tabX += width;
+    });
     if (!packing && !station) {
       const scopeLabel = {line:'LÍNEA', segment:'TRAMO', module:'MÓDULO'}[entry.config.scope || 'line'];
       this.button(entry, 'scope', 'ALCANCE: ' + (entry.moduleOnly ? 'MÓDULO' : scopeLabel), 828, 70, 176, 36);
@@ -998,6 +1335,10 @@ export default class LineMonitorSystem {
       this.drawEquipment(entry, model, selected);
     } else if (entry.page === 'control') {
       this.drawControl(entry, model, selected);
+    } else if (entry.page === 'quick-edit') {
+      this.drawQuickEdit(entry, model, selected);
+    } else if (entry.page === 'details' && rack) {
+      this.drawRackLocations(entry, selected, rack);
     } else if (entry.page === 'details') {
       this.text(entry, selected ? selected.object.name : 'Sin equipo conectado', 20, 134, 20, COLORS.cyan);
       const keys = selected ? Object.keys(selected.variables).sort() : [], pages = Math.max(1, Math.ceil(keys.length / PAGE_SIZE));
@@ -1014,7 +1355,7 @@ export default class LineMonitorSystem {
       if (!model.events.length) this.text(entry, 'No hay eventos de esta línea.', 24, 160, 18, COLORS.dim);
       this.text(entry, 'Página ' + (entry.eventPage + 1) + '/' + pages + ' · eventos de la línea', 240, 546, 15, COLORS.dim, 560);
     }
-    if (['analytics', 'details', 'events'].includes(entry.page)) {
+    if (entry.page === 'analytics' || entry.page === 'events' || entry.page === 'details' && !rack) {
       this.button(entry, 'previous', '◀ ANTERIOR', 20, 520, 180, 38);
       this.button(entry, 'next', 'SIGUIENTE ▶', 824, 520, 180, 38);
     }
@@ -1029,13 +1370,14 @@ export default class LineMonitorSystem {
 
   remove(owner) {
     const entry = this.entries.get(owner); if (!entry) return;
+    if (this.hologramEntry === entry) { this.hologram.clear(); this.hologramEntry = null; }
     const input = this.ctx.raycontrol;
     if (input && input.states && input.states[entry.name] === entry.state) {
       input.deactivateState(entry.name); delete input.states[entry.name];
     }
     entry.grip.gesture = null; entry.frame.parent?.remove(entry.frame);
     entry.bar.dispose();
-    entry.presses.clear(); entry.preview = null; entry.previewLabels = []; entry.planes.forEach(plane => { if (plane.parent) plane.parent.remove(plane); });
+    entry.presses.clear(); entry.preview = null; entry.planes.forEach(plane => { if (plane.parent) plane.parent.remove(plane); });
     if(entry.hiddenMaterial){if([].concat(entry.shell.material||[]).every(m=>entry.hiddenMaterial.includes(m)))entry.shell.material=entry.originalMaterial;entry.hiddenMaterial.forEach(m=>m.dispose());}
     for(const record of entry.retiredSupports||[]){record.materials.forEach((value,material)=>material.visible=value);if(record.nonCollidable===undefined)delete record.object.userData.editorNonCollidable;else record.object.userData.editorNonCollidable=record.nonCollidable;}
     if(entry.retiredSupports&&entry.retiredSupports.length&&this.ctx.collisionWorld&&this.ctx.collisionWorld.invalidate)this.ctx.collisionWorld.invalidate();
@@ -1062,6 +1404,7 @@ export default class LineMonitorSystem {
         ? (expanded && performance.isGeometryInView(entry.plane)) || (interactive && performance.isGeometryInView(strip))
         : !performance?.isVisible || performance.isVisible(owner));
       const shown = visible(owner) && Boolean(inView);
+      entry.panelOpen = shown && expanded;
       entry.bar.setView(shown,interactive);
       this.displayResolution.update(entry, delta, editing, shown && expanded);
       const active = shown && interactive, input = this.ctx.raycontrol;
@@ -1080,18 +1423,23 @@ export default class LineMonitorSystem {
       const analyticsSignature = analytics && [analytics.observedSeconds, analytics.summary,
         analytics.machines.map(machine => [machine.id, machine.state, machine.metrics, machine.capacity, machine.contents]),
         samples.length, samples[0] && samples[0].time, samples[samples.length - 1], analytics.control];
-      const signature = JSON.stringify([entry.extension?.signature(),editing, entry.page, entry.detailPage, entry.eventPage, entry.analysisPage, entry.equipmentPage, entry.equipmentOffset, entry.selectedId, entry.selectedProductId, entry.focused, entry.moduleOnly, entry.previewMode, entry.previewTurn, entry.page === 'equipment' ? Math.floor(this.previewClock*2) : 0,
+      const signature = JSON.stringify([entry.extension?.signature(),editing, entry.page, entry.detailPage, entry.eventPage, entry.analysisPage, entry.equipmentPage, entry.equipmentOffset, entry.selectedId, entry.selectedProductId, entry.focused, entry.moduleOnly, entry.previewTurn, entry.page === 'equipment' && (!this.hologram || !model.live) ? Math.floor(this.previewClock*2) : 0, this.quickEditor?.status(entry.selectedId),
         model.records.map(item => [item.id, item.object.name, item.object.matrixWorld.elements, item.config, item.variables]),
         model.products.map(item => [item.contour.map(point => point.toArray()), item.stage, item.sku, item.quality, item.defect]), model.events.map(item => item.id), model.snapshot && model.snapshot.variables, analyticsSignature]);
       if (entry.dirty || signature !== entry.signature) { entry.signature = signature; this.draw(entry, model); }
     });
     Array.from(this.entries.keys()).forEach(owner => { if (!found.has(owner)) this.remove(owner); });
+    this.updateHologram(Math.max(0, number(delta)));
     if (!editing && this.simulation.running && !this.ctx.studio?.room && !this.progress.original) this.progress.rememberOriginal();
   }
 
-  setExtension(extension) {
+  setExtension(extension, {keepPanels = false} = {}) {
     if (this.extension === extension) return;
-    this.dispose();
+    if (keepPanels) {
+      this.extension?.dispose?.();
+      this.entries.forEach(entry => { entry.extension = extension?.matches?.(entry.config) !== false ? extension : null; });
+      this.invalidate();
+    } else this.dispose();
     this.extension = extension;
   }
 
@@ -1103,6 +1451,7 @@ export default class LineMonitorSystem {
     this.extension?.dispose?.();
     if (releaseExtension) this.extension = null;
     this.previewCache.forEach(value => { value.canvas.width = value.canvas.height = 0; }); this.previewCache.clear(); nativeIllustration.clearCache();
+    this.hologram?.clear(); this.hologramEntry = null;
     this.inventory = []; this.inventoryStamp = []; this.inventoryDirty = true; this.scanElapsed = 1;
   }
 }

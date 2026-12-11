@@ -185,27 +185,13 @@ export default class EquipmentTablet {
     this.assertEditable();
     const rt=this.runtime,t=this.terminal;
     if(!t.controller.current())throw new Error('La instalación cambió. Vuelve a seleccionar el equipo.');
-    if(this.applying)throw new Error('El cambio ya está en curso.');
-    if(this.ctx.drivingVehicle||rt.held?.size||this.ctx.studio?.sharedGrabs?.size||t.operations?.missions?.active||rt.packingChallenge?.status()?.phase==='running')
-      throw new Error('Baja del vehículo, libera las cargas y termina la misión antes de cambiar el turno.');
-    for(const edit of this.draft.edits)this.session.build(edit,this.level,this.draft.edits);
-    const prior=this.session.active;
-    if(!this.session.select(this.draft,this.level))throw new Error('Ese diseño ya está activo.');
-    this.applying=true;
+    this.session.assertTurnAvailable(t.operations);
     const restart=()=>this.ctx.studio?.restartSimulationTurn?this.ctx.studio.restartSimulationTurn():this.ctx.demo?.restart?this.ctx.demo.restart():rt.start(this.level,{initialStock:'strict'});
     try{
-      await restart();
-      if(!rt.running)throw new Error('El escenario no pudo iniciar el turno.');
-      for(const edit of this.draft.edits){
-        const live=rt.records.get(edit.id)?.components[edit.kind]?.config;
-        if(!live || (edit.model&&catalog.specialists[edit.kind].variant(live)!==catalog.byId.get(edit.model).nativeVariant) ||
-            (edit.tool&&live.catalogueToolId!==edit.tool) || Object.entries(edit.values||{}).some(([k,v])=>live[k]!==v))
-          throw new Error('El escenario no confirmó el cambio de equipo.');
-      }
+      await this.session.apply(this.draft,this.level,restart);
     }catch(error){
-      this.session.select(prior,this.level);await restart();
       this.session.reopen={id:this.focus,notice:error.message};throw error;
-    }finally{this.applying=false;}
+    }
     this.seen=this.session.active;
     const change=this.seen.edits.find(e=>e.id===this.focus);
     const title=change?.model&&catalog.byId.get(change.model)?.title;

@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "82db81dae405fa87eeb8d612a0cff6b33731c1e7",
-  "bundleSha256": "05bad8ac49fb6413cae65b347f8acd1e7c9c19eccf5ff7854ae6723cdffb4c6c",
+  "revision": "a5ed06bc182de724defb45a3086521ad15430754",
+  "bundleSha256": "4fac147adc9b7ff5c032c226bd22b9e4f1d95ad81f6e4174c076d9e4fe864d5e",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "05bad8ac49fb6413cae65b347f8acd1e7c9c19eccf5ff7854ae6723cdffb4c6c"
+      "sha256": "4fac147adc9b7ff5c032c226bd22b9e4f1d95ad81f6e4174c076d9e4fe864d5e"
     },
     {
       "path": "cad-worker.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "configurable-practice-recipes.js",
-      "sha256": "7ee99cf9ae8f58c7ffb71e9e0b94057252a6570c2e24ffaba585dbc41da5c040"
+      "sha256": "4012e85c3b65b20164c26e33e161aa73e8cca0705d54f2022d12a152841bfe62"
     },
     {
       "path": "configurable-practice-reference.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "logistics-practice-scenes.js",
-      "sha256": "6714586e877bf1699de8ac8aa6b00052a895b1e5d6383fd571526bd8128a6c63"
+      "sha256": "fbb9b7f68e5d84e892632db2a7f997191c542767604a85ba1417925610e1c6a1"
     },
     {
       "path": "mesh-optimizer-worker.js",
@@ -3796,7 +3796,7 @@
     },
     {
       "path": "practice-configuration-preview.js",
-      "sha256": "238ae6f96716e6a1f007b8b946784279cd8144c7ebe06fa68cee1dbfe51ae2ba"
+      "sha256": "c37f9d6b14e21767b02a892bbbe650aa5aa0477adacf218453f556aa85a6d278"
     },
     {
       "path": "projects/smarttwin/branding/apple-touch-icon-114x114.png",
@@ -4120,7 +4120,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "2fb443849015065ebaf4bc1b0d536d9429e9ab4c4cc4cc49ceebd6243f0dd6f4"
+      "sha256": "c36c90c41babd1457003f4129f2fb3f8e357a90a2013829af973986eaff17252"
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-transfer.json",
@@ -4145,8 +4145,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "62095c877db05f18cd00",
-    "statsSha256": "e04fb1dedced752e5410f9bb63f8b34f02635fccfd4b5c330cbfb3b99bbbfb60",
+    "hash": "d1a37722aebd97836aaa",
+    "statsSha256": "3771e611cb477fff6ff5e0aa1bea9a609042f8b08446f34d6f0bc7d30c9ca46d",
     "assets": [
       {
         "path": "121.js",
@@ -4186,11 +4186,11 @@
       },
       {
         "path": "bundle.js",
-        "size": 7910114
+        "size": 7937673
       },
       {
         "path": "configurable-practice-recipes.js",
-        "size": 529822
+        "size": 529831
       },
       {
         "path": "configurable-practice-reference.js",
@@ -4218,7 +4218,7 @@
       },
       {
         "path": "logistics-practice-scenes.js",
-        "size": 701857
+        "size": 701866
       },
       {
         "path": "nexus-equipment-reference.js",
@@ -4230,7 +4230,7 @@
       },
       {
         "path": "practice-configuration-preview.js",
-        "size": 3854247
+        "size": 3854256
       },
       {
         "path": "receiving-video-guide.js",

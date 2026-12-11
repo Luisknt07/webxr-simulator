@@ -1,9 +1,24 @@
 'use strict';
 
 const catalog = require('./equipmentCatalog.cjs');
+const behaviors = require('../../../contracts/behaviors.js');
 const robots = require('../../robots/schema/robots.js');
 const vehicles = require('../../montacargas/schema/vehicles.js');
 const racks = require('../../almacenamiento/schema/warehouseRacks.js');
+
+function rackModels(config) {
+  const installed = racks.definition(config);
+  return racks.SYSTEMS.concat(racks.CATALOGUE_SYSTEMS).filter(system => system.acceptedLoad === installed?.acceptedLoad);
+}
+
+function rackFields(system) {
+  const keys = ['rackBays', 'rackLevels', 'rackColumns', 'rackBayWidth', 'rackSlotDepth', 'rackLevelHeight', 'rackBaseHeight', 'rackMaxLoadKg'];
+  if (['drive-in', 'drive-through', 'pallet-flow', 'push-back', 'carton-flow'].includes(system.id) || system.catalogue && system.mechanism === 'miniload') keys.push('rackDepthSlots');
+  if (system.mechanism === 'mobile') keys.push('rackBanks', 'rackAisleWidth');
+  if (['lift', 'miniload', 'cube', 'carousel'].includes(system.mechanism)) keys.push('rackTransferHeight');
+  const fixed = system.mechanism === 'carousel' || system.id === 'vertical-lift' ? ['rackBays', 'rackColumns'] : [];
+  return keys.filter(key => !fixed.includes(key)).map(key => racks.FIELDS.find(field => field.key === key));
+}
 
 const models = (group, names) => names.map(name => catalog.definition('equipment.' + group + '.' + name));
 const field = (key, label, unit, min, max, step) => ({key, label, unit, min, max, step});
@@ -26,6 +41,65 @@ const specialists = {
     defaults: vehicles.defaults, variant: c => c.variant
   }
 };
+const QUICK_PROPERTIES = {
+  conveyor: ['speed', 'clearance', 'maxLoad', 'length', 'width', 'radius', 'zoneLength', 'verticalSpeed', 'operationTime', 'turnTime', 'actuatorTime'],
+  source: ['capacity', 'initialCount', 'interval', 'outputInterval'],
+  processor: ['processTime', 'setupTime', 'capacity', 'outputCapacity', 'parallelism', 'combineCount', 'splitCount', 'outputInterval'],
+  palletQueue: ['palletCapacity', 'columns', 'rows', 'layers', 'maxStackHeight', 'capacity', 'outputInterval', 'releaseInterval'],
+  robot: ['speed', 'reach', 'cycleTime', 'setupTime'],
+  vehicle: ['speed', 'reverseSpeed', 'liftSpeed', 'reachSpeed']
+};
+const CONVEYOR_DIMENSIONS = ['length', 'width', 'radius'];
+const QUICK_STEPS = {maxLoad: 5, processTime: .5, setupTime: .5, interval: .5, outputInterval: .5, speed: .05, liftSpeed: .05, reachSpeed: .05};
+
+function propertyFields(kind) {
+  const specialistFields = specialists[kind]?.fields || [];
+  const fields = behaviors.definitionFor(kind).fields;
+  return specialistFields.concat(QUICK_PROPERTIES[kind].filter(key => !specialistFields.some(item => item.key === key)).map(key => {
+    const definition = fields.find(item => item.key === key);
+    return {...definition, unit: '', step: QUICK_STEPS[key] || definition.step || 1, integer: definition.step >= 1 && Number.isInteger(definition.min)};
+  }));
+}
+
+function quickFields(config, connected = false) {
+  const kind = config.type;
+  if (kind === 'palletQueue' && racks.isRack(config)) return rackFields(racks.definition(config));
+  let keys = QUICK_PROPERTIES[kind];
+  if (!keys) return [];
+  if (kind === 'conveyor') {
+    const mechanism = {zones: 'zoneLength', elevator: 'verticalSpeed', loading: 'operationTime',
+      turntable: 'turnTime', liftTransfer: 'actuatorTime', pusher: 'actuatorTime', steer: 'actuatorTime'}[config.mechanism];
+    const dimensions = connected ? [] : config.layout.startsWith('curve') ? ['radius', 'width'] : ['length', 'width'];
+    keys = ['clearance', 'maxLoad', ...(config.drive === 'motor' ? ['speed'] : []), ...dimensions, ...(mechanism ? [mechanism] : [])];
+  } else if (kind === 'source') {
+    keys = ['capacity', 'initialCount', ...(config.autoGenerate ? ['interval'] : []), ...(config.delivery === 'automatic' ? ['outputInterval'] : [])];
+  } else if (kind === 'processor') {
+    keys = keys.filter(key => key === 'combineCount' ? config.mode === 'combiner' : key === 'splitCount' ? config.mode === 'separator' :
+      key !== 'outputInterval' || config.delivery === 'automatic');
+  } else if (kind === 'palletQueue') {
+    keys = ['capacity', ...(config.palletize ? [] : ['palletCapacity']), ...(!config.acceptsPallets ?
+      config.layoutMode === 'fit' ? ['layers', 'maxStackHeight'] : ['columns', 'rows', 'layers'] : []),
+    ...(config.delivery === 'automatic' ? ['outputInterval'] : []), ...(config.autoRelease ? ['releaseInterval'] : [])];
+  } else if (kind === 'vehicle') {
+    const capabilities = vehicles.supports(config);
+    keys = keys.filter(key => key !== 'liftSpeed' && key !== 'reachSpeed' || (key === 'liftSpeed' ? capabilities.lift : capabilities.reach));
+  }
+  const fields = propertyFields(kind);
+  const parameters = kind === 'conveyor' && behaviors.conveyorEquipment.getDefinition(config.equipmentId)?.parameters;
+  return keys.map(key => {
+    const base = fields.find(item => item.key === key), limits = parameters && parameters.find(item => item.key === key);
+    if (kind === 'palletQueue') {
+      if (key === 'palletCapacity') return {...base, max: 4};
+      if (key === 'layers' && config.layoutMode === 'fit') return {...base, max: 5};
+      if (key === 'capacity') {
+        const physicalLimit = config.acceptsPallets ? config.palletCapacity : config.layoutMode === 'fit' ? 500 :
+          Math.min(config.palletize ? 32 : 128, config.palletCapacity * config.columns * config.rows * config.layers);
+        return {...base, max: physicalLimit};
+      }
+    }
+    return limits ? {...base, min: limits.min ?? base.min, max: limits.max ?? base.max} : base;
+  });
+}
 const tools = models('tool', ['parallel-gripper','vacuum-single','vacuum-area','forks']);
 const allModels = Object.values(specialists).flatMap(s => s.models);
 const byId = new Map(allModels.map(model => [model.id, model]));
@@ -114,7 +188,7 @@ function compatibleTools(config) {
 
 function validateField(spec, key, value) {
   const f = spec.fields.find(row => row.key === key);
-  if (!f || !Number.isFinite(value) || value < f.min || value > f.max || (f.step >= 1 && !Number.isInteger(value))) {
+  if (!f || !Number.isFinite(value) || value < f.min || value > f.max || ((f.integer ?? f.step >= 1) && !Number.isInteger(value))) {
     throw new Error(f ? f.label + ' debe estar entre ' + f.min + ' y ' + f.max + ' ' + f.unit + '.' : 'Propiedad ajena al equipo.');
   }
   return Math.round(value * 1000) / 1000;
@@ -125,8 +199,8 @@ function plan(value) {
       typeof value.name !== 'string' || !value.name.trim() || value.name.length > 64) throw new Error('Diseño de escenario inválido.');
   const ids = new Set();
   const edits = value.edits.map(edit => {
-    const spec = plain(edit) && Object.hasOwn(specialists,edit.kind) && specialists[edit.kind];
-    if (!spec || !cleanId(edit.id) || ids.has(edit.id)) throw new Error('Equipo de diseño inválido o repetido.');
+    if (!plain(edit) || !Object.hasOwn(QUICK_PROPERTIES, edit.kind) || !cleanId(edit.id) || ids.has(edit.id)) throw new Error('Equipo de diseño inválido o repetido.');
+    const spec = specialists[edit.kind];
     ids.add(edit.id);
     const row = {id:edit.id, kind:edit.kind};
     if (edit.add === true) {
@@ -134,8 +208,12 @@ function plan(value) {
       row.add = true;
     }
     if (edit.model != null) {
-      if (!spec.models.some(m => m.id === edit.model)) throw new Error('Modelo incompatible con el equipo.');
+      if (!spec?.models.some(m => m.id === edit.model)) throw new Error('Modelo incompatible con el equipo.');
       row.model = edit.model;
+    }
+    if (edit.rackSystem != null) {
+      if (row.kind !== 'palletQueue' || row.model && !row.add || !racks.definition(edit.rackSystem)) throw new Error('Tipo de estantería inválido.');
+      row.rackSystem = edit.rackSystem;
     }
     if (edit.tool != null) {
       if (row.kind !== 'robot' || !tools.some(t => t.id === edit.tool)) throw new Error('Herramienta incompatible.');
@@ -148,7 +226,8 @@ function plan(value) {
     if (edit.values != null) {
       if (!plain(edit.values)) throw new Error('Propiedades inválidas.');
       row.values = {};
-      for (const key of Object.keys(edit.values).sort()) row.values[key] = validateField(spec,key,edit.values[key]);
+      const fields = row.rackSystem ? rackFields(racks.definition(row.rackSystem)) : propertyFields(row.kind);
+      for (const key of Object.keys(edit.values).sort()) row.values[key] = validateField({fields},key,edit.values[key]);
     }
     if(edit.links != null){
       if(row.kind !== 'robot' || !plain(edit.links)) throw new Error('Conexión incompatible.');
@@ -162,8 +241,29 @@ function plan(value) {
   });
   return {version:1,name:value.name.trim(),edits};
 }
+function configureRack(edit, base) {
+  const system = rackModels(base).find(model => model.id === edit.rackSystem);
+  if (!system) throw new Error('La estantería debe conservar el tipo de carga de esta instalación.');
+  const config = {...base};
+  if (base.rackSystem !== system.id) {
+    Object.assign(config, racks.defaults(system.id));
+    for (const key of ['rackAisleCode', 'rackRowCode', 'rackAssignments', 'palletType', 'palletMaterial']) {
+      if (Object.hasOwn(base, key)) config[key] = base[key];
+    }
+    config.catalogueEquipmentId = catalog.DEFINITIONS.find(model => model.role === 'storage' && model.nativeVariant === system.id)?.id || '';
+  }
+  Object.assign(config, edit.values);
+  if (Object.hasOwn(edit.values || {}, 'rackBayWidth')) config.rackBayWidths = '';
+  if (config.rackBayWidths && config.rackBays !== base.rackBays) {
+    const widths = racks.bayWidths(base);
+    config.rackBayWidths = Array.from({length: config.rackBays}, (_, index) => widths[index] ?? config.rackBayWidth).join(', ');
+  }
+  return racks.normalize({...config, type: 'palletQueue'});
+}
+
 function configure(edit, base = {}) {
   const specialist = specialists[edit.kind], model = byId.get(edit.model);
+  if (edit.rackSystem) return configureRack(edit, edit.add ? racks.defaults(model.nativeVariant) : base);
   const config = {...base};
   if (edit.model && !edit.add) {
     const reason = replacementReason(edit.kind,base,model);
@@ -205,8 +305,12 @@ function amend(value, change) {
   else {
     const previous = edits[i], merged = {...previous,...change};
     // Model-specific values should only carry over when editing the same model.
-    if (change.model && change.model !== previous.model) delete merged.values;
-    if (change.values) merged.values = {...merged.values,...change.values};
+    if (Object.hasOwn(change, 'model') && change.model !== previous.model) { delete merged.values; delete merged.rackSystem; }
+    if (change.rackSystem) {
+      if (!merged.add) delete merged.model;
+      merged.values = change.values || {};
+    }
+    else if (change.values) merged.values = {...merged.values,...change.values};
     if (change.links) merged.links = {...previous.links,...change.links};
     edits[i] = merged;
   }
@@ -217,4 +321,4 @@ function recommend(kind, config, installed = config) {
   if (!options.length) return 'La biblioteca no tiene otro modelo compatible con la tarea y la capacidad de este puesto.';
   return options.map(m => {const {use,where}=application(m);return m.title+' · '+use+'. Uso habitual en '+where.toLowerCase()+'.';}).join(' ');
 }
-module.exports = {specialists,tools,allModels,byId,empty,plan,amend,configure,application,replacementReason,compatibleModels,compatibleTools,recommend,normalizeText};
+module.exports = {specialists,tools,allModels,byId,empty,plan,amend,configure,application,replacementReason,compatibleModels,compatibleTools,recommend,normalizeText,rackModels,rackFields,quickFields,CONVEYOR_DIMENSIONS};

@@ -22,6 +22,7 @@ import IndustrialVisuals from '../../../../modules/logistica-industrial/function
 import IndustrialFinishSystem from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialFinishSystem.js';
 import IndustrialAudioSystem from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js';
 import LineMonitorSystem from '../../../../modules/logistica-industrial/functions/almacenamiento/runtime/LineMonitorSystem.js';
+import {createQuickEquipmentEditor} from '../../../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentDesignSession.js';
 import SimulationRuntime from '../../../../modules/logistica-industrial/functions/flujo-materiales/runtime/SimulationRuntime.js';
 import PracticeController from '../../../../modules/logistica-industrial/practices/runtime/PracticeController.js';
 import VehicleDriving from '../../../../modules/logistica-industrial/functions/montacargas/runtime/VehicleDriving.js';
@@ -206,7 +207,9 @@ export default class SceneEditor {
     this.finishes = typeof IndustrialFinishSystem === 'function' ? new IndustrialFinishSystem(ctx, this.document) : null;
     this.industrialAudio = new IndustrialAudioSystem(ctx, this.document, this.simulation, this.library, text => this.toast(text));
     this.audioControls = []; this.industrialAudio.onChange = () => this.refreshAudioControls();
-    this.lineMonitors = new LineMonitorSystem(ctx, this.document, this.simulation);
+    this.lineMonitors = new LineMonitorSystem(ctx, this.document, this.simulation, {
+      quickEditor: createQuickEquipmentEditor(this.simulation)
+    });
     this.projectClient = new ProjectClient();
     this.accessView = new ProjectAccessView(this);
     this.sharing = new ProjectSharing(this);
@@ -933,10 +936,17 @@ export default class SceneEditor {
 
   startWearBrush(object = this.selected) { this.clearAssembly(); this.wearBrushTool.start(object); }
   stopWearBrush() { this.wearBrushTool.stop(); this.refreshAssembly(); }
-  startRuntime() {
+  startRuntime({initialStock = 'supported', keepView = false} = {}) {
     this.simulationPaused = false;
-    this.interactions.start(this.roomId); this.behaviors.start(this.roomId); this.simulation.start(this.roomId, {initialStock:'supported'});
-    if (this.hooks.createLineMonitorExtension) this.lineMonitors.setExtension(this.hooks.createLineMonitorExtension(this));
+    if (keepView) {
+      this.interactions.stop(); this.behaviors.stop();
+      this.simulation.start(this.roomId, {initialStock});
+      this.interactions.start(this.roomId); this.behaviors.start(this.roomId);
+    } else {
+      this.interactions.start(this.roomId); this.behaviors.start(this.roomId);
+      this.simulation.start(this.roomId, {initialStock});
+    }
+    if (this.hooks.createLineMonitorExtension) this.lineMonitors.setExtension(this.hooks.createLineMonitorExtension(this), {keepPanels: keepView});
     const practiceData=this.document.studio&&this.document.studio.moduleData&&this.document.studio.moduleData['sector.logistics-industrial'];
     const practice=practiceData&&(practiceData.levels||[]).find(row=>row.roomId===this.roomId);
     if(practice&&(!practice.availability||practice.availability.ready!==false)&&(!this.projectModules||this.projectModules.canShowLevel('sector.logistics-industrial')))try{const host=this.ctx.studio&&this.ctx.studio.practiceCampaign;this.practiceController=new PracticeController(this,practice,host?host.controllerOptions(practice):{});}catch(error){this.toast('No se pudo iniciar la práctica: '+error.message);}

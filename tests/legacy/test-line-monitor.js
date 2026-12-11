@@ -153,11 +153,13 @@ async function analyticsAndEquipment() {
   f.monitor.invalidate(); f.monitor.sync('hall', 0);
   assert.equal(JSON.stringify(f.runtime.getAnalyticsSnapshot(f.head.userData.editorId, 'line')), before, 'Drawing charts cannot alter statistics or advance simulation time.');
   click(f, 'equipment'); assert.equal(f.entry.page, 'equipment');
+  assert(/Los\s+sensores\s+de\s+presencia/.test(f.entry.canvas.text.join(' ')));
+  assert(!f.entry.regions.some(region => region.key === 'equipment-3' || region.key.startsWith('preview-mode:')));
   click(f, 'equipment-2'); assert(f.entry.canvas.text.some(text => text.includes('Bastidor') || text.includes('Superficie')));
-  click(f, 'equipment-3'); assert(/Los\s+sensores\s+de\s+presencia/.test(f.entry.canvas.text.join(' ')));
+  click(f, 'equipment-0');
   click(f, 'equipment-1'); assert(f.entry.canvas.text.some(text => text.includes('Sin cargas') || text.includes(' u · ')));
   click(f, 'machine-next'); assert.equal(f.entry.selectedId, f.tail.userData.editorId);
-  click(f, 'equipment-0'); assert(f.entry.canvas.text.includes('Límite de cargas'));
+  click(f, 'equipment-0'); assert(f.entry.canvas.text.includes('Cargas en tránsito'));
   assert(f.entry.regions.every(region => region.x >= 0 && region.y >= 0 && region.x + region.width <= 1024 && region.y + region.height <= 576),
     'Every new analytics/equipment control stays inside the physical screen.');
   f.monitor.dispose(); f.visuals.dispose(); f.runtime.stop();
@@ -169,6 +171,7 @@ async function mixedLine() {
   const source = f.document.addPrefab('hall', 'source'), fifo = f.document.addPrefab('hall', 'source', 'queue');
   const processor = f.document.addPrefab('hall', 'processor'), stock = f.document.addPrefab('hall', 'palletQueue');
   const machines = [source, fifo, f.head, processor, stock];
+  const controlled = [source, fifo, f.head, processor];
   machines.forEach((object, index) => {
     f.document.setBehaviors(object, f.document.getBehaviors(object).map(config => {
       if (!['source', 'conveyor', 'processor', 'palletQueue'].includes(config.type)) return config;
@@ -196,19 +199,20 @@ async function mixedLine() {
   assert.equal(sourceProduct.heldBy, null, 'Selecting a monitor footprint only inspects metadata; it never grabs the real load.');
   assert(Math.abs(diagramProduct.size.width - f.runtime.productMetadata(sourceProduct).width) < 1e-8);
   click(f, 'powerOn', f.left); click(f, 'start', f.right);
-  assert(machines.every(object => f.runtime.records.get(object.userData.editorId).variables.running));
-  click(f, 'pause', f.left); assert(machines.every(object => f.runtime.records.get(object.userData.editorId).variables.paused));
-  click(f, 'start', f.right); assert(machines.every(object => !f.runtime.records.get(object.userData.editorId).variables.paused));
-  click(f, 'emergency', f.left); assert(machines.every(object => !f.runtime.records.get(object.userData.editorId).variables.running));
+  assert(controlled.every(object => h.vars(f, object).running));
+  click(f, 'pause', f.left); assert(controlled.every(object => h.vars(f, object).paused));
+  assert(!h.vars(f, stock).paused, 'A manual buffer keeps accepting stock during a line pause.');
+  click(f, 'start', f.right); assert(controlled.every(object => !h.vars(f, object).paused));
+  click(f, 'emergency', f.left); assert(controlled.every(object => !h.vars(f, object).running));
   click(f, 'resetEmergency', f.right); click(f, 'start', f.left);
   click(f, 'node:' + processor.userData.editorId, f.left); click(f, 'scope', f.right); click(f, 'powerOff', f.left);
   assert.equal(f.runtime.records.get(processor.userData.editorId).variables.powered, false);
   click(f, 'scope', f.right); click(f, 'stop', f.left); click(f, 'start', f.right);
-  assert(machines.every(object => !f.runtime.records.get(object.userData.editorId).variables.running),
-    'An unpowered processor blocks the whole start before any Source, FIFO, conveyor or stock changes state.');
+  assert(controlled.every(object => !h.vars(f, object).running),
+    'An unpowered processor blocks the whole start before any Source, FIFO or conveyor changes state.');
   assert(f.entry.notice.includes('Enciende'));
   click(f, 'powerOn', f.left); click(f, 'start', f.right);
-  assert(machines.every(object => f.runtime.records.get(object.userData.editorId).variables.running));
+  assert(controlled.every(object => h.vars(f, object).running));
   const sourceState = f.runtime.records.get(source.userData.editorId).components.source, product = sourceState.queue[0].product;
   // This source is ten metres from the HMI. Move the test hand to the load
   // before checking the dashboard's custody and inventory representations.
@@ -221,9 +225,118 @@ async function mixedLine() {
   assert.equal(f.entry.model.snapshot.variables.storedUnits, 1);
   click(f, 'node:' + source.userData.editorId, f.left); click(f, 'scope', f.right);
   click(f, 'control');
-  assert(f.entry.regions.find(region => region.key === 'speedUp').disabled, 'A Source module does not expose fictitious transport-speed commands.');
+  assert(!f.entry.regions.some(region => region.key === 'speedUp'), 'A Source module does not expose fictitious transport-speed commands.');
   f.visuals.dispose(); f.runtime.stop(); f.monitor.dispose();
   assert.equal(JSON.stringify(await f.document.serialize()), authored);
+}
+
+async function rackConfiguration() {
+  const {createQuickEquipmentEditor} = require('../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentDesignSession.js');
+  const f = h.setup(), rack = f.document.addPrefab('hall', 'palletQueue', 'selective');
+  const id = rack.userData.editorId;
+  f.document.setTransform(rack, {position: [12, 1, -5]});
+  f.document.setBehaviors(f.head, f.document.getBehaviors(f.head).map(config => config.type === 'conveyor' ? {...config, outputId: id} : config));
+  f.board = f.document.addPrimitive('hall', 'box');
+  f.document.setTransform(f.board, {position: [0, 2.2, 4], scale: [3.6, 2.025, .12]});
+  f.document.setBehaviors(f.board, [{type: 'lineMonitor', targetId: id, scope: 'module', stationView: 'station'}]);
+  const line = f.document.addPrimitive('hall', 'box');
+  f.document.setTransform(line, {position: [0, 2.2, 9], scale: [3.6, 2.025, .12]});
+  f.document.setBehaviors(line, [{type: 'lineMonitor', targetId: f.head.userData.editorId, scope: 'line'}]);
+  f.ctx.document = {createElement: drawing};
+  f.ctx.renderer = {getContext() { return {}; }};
+  f.ctx.camera.position.set(0, 2.2, 6.7); f.ctx.camera.lookAt(0, 2.2, 4);
+  const restart = () => f.runtime.start('hall', {initialStock: 'strict'});
+  const restarts = [];
+  f.ctx.editor = {simulation: f.runtime, canEditDocument: () => false,
+    currentProject: {id: 'public-example', publicSceneId: 'example', access: {role: 'public'}},
+    startRuntime(options) { restarts.push(options); f.runtime.start('hall', options); }};
+  const quickEditor = createQuickEquipmentEditor(f.runtime);
+  f.monitor = new Monitor(f.ctx, f.document, f.runtime, {quickEditor});
+  f.scene.updateMatrixWorld(true); f.ctx.collisionWorld.invalidate();
+  restart(); step(f);
+  f.entry = f.monitor.entries.get(line);
+  assert(f.entry.model.records.some(record => record.id === id));
+  const rackState = () => f.runtime.records.get(id).components.palletQueue;
+  const rackVariables = () => [rackState().powered, rackState().running, rackState().paused, rackState().emergency];
+  const operating = rackVariables();
+  click(f, 'powerOff'); click(f, 'emergency');
+  assert.deepEqual(rackVariables(), operating, 'A passive rack is outside the motor and emergency controls of its connected line.');
+  assert(h.vars(f).emergency, 'Motors in the group still respond to the line panel.');
+  f.entry = f.monitor.entries.get(f.board);
+  assert.equal(f.entry.page, 'equipment');
+  assert(!f.entry.regions.some(region => region.key === 'control' || region.action));
+  assert(f.entry.canvas.text.includes('Distribución') && f.entry.canvas.text.some(text => text.includes('Selectiva convencional')));
+  assert(f.entry.canvas.text.includes('EDICIÓN RÁPIDA'));
+  assert.equal(f.entry.regions.filter(region => region.page === 'quick-edit').length, 1);
+  const hologram = f.monitor.hologram;
+  assert.equal(hologram.root.parent, f.scene);
+  assert.equal(hologram.object, rack);
+  const shape = hologram.groups[0].surface.geometry, disposed = countDispose(shape);
+  assert(hologram.triangles > 100 && hologram.triangles <= 24000);
+  assert.equal(hologram.locations.get('free').geometry.drawRange.count / 36, 12);
+  const cell = rackState().rack.layout.cells[0];
+  f.runtime.command(id, 'assignLocation', {locationCode: cell.code, palletId: 'QA-01'}); step(f, .25);
+  assert.equal(hologram.locations.get('reserved').geometry.drawRange.count / 36, 1);
+  assert.equal(hologram.locations.get('free').geometry.drawRange.count / 36, 11);
+  click(f, 'equipment-2');
+  const part = f.entry.regions.find(region => region.part);
+  click(f, part.key);
+  assert.equal(hologram.highlighted, part.part);
+  const initialTurn = hologram.spin.rotation.y;
+  click(f, 'preview-turn'); step(f, .25);
+  assert(hologram.spin.rotation.y > initialTurn + .4);
+  assert.equal(rack.rotation.y, 0);
+  click(f, 'details');
+  assert(f.entry.canvas.text.some(value => value.startsWith('A01-R01-B01-M01-N01-P01-F01')));
+  assert.equal(hologram.root.parent, null);
+  click(f, 'quick-edit');
+  f.ctx.studio = {room: {role: 'participant'}}; step(f,.25);
+  assert(f.entry.canvas.text.some(text => text.includes('El anfitrión puede')));
+  assert(!f.entry.regions.some(region => region.quickEdit));
+  delete f.ctx.studio; step(f,.25);
+  click(f, 'quick-type-next');
+  const width = behaviorSchema.warehouseRacks.layout(f.entry.quickDraft.config).width;
+  for (const field of ['rackBays', 'rackLevels', 'rackLevelHeight']) {
+    click(f, 'quick-field-' + field);
+    assert.equal(f.entry.regions.filter(region => region.quickEdit === 'adjust').length, 2);
+    click(f, 'quick-plus-' + field);
+  }
+  const planned = f.entry.quickDraft.config;
+  assert.equal(rackState().config.rackSystem, 'selective', 'Configure is a draft until confirmed.');
+  click(f, 'quick-apply'); click(f, 'quick-confirm');
+  await new Promise(resolve => setImmediate(resolve)); step(f);
+  assert.equal(f.entry.notice, '');
+  const live = rackState();
+  assert.equal(live.config.rackSystem, 'double-deep');
+  assert.equal(live.config.rackBays, 3);
+  assert.equal(live.config.rackLevels, 4);
+  assert.equal(live.config.rackLevelHeight, planned.rackLevelHeight);
+  assert.equal(live.rack.layout.cells.length, 48);
+  assert.equal(live.rack.layout.width, width);
+  const trial = f.document.getObject(id), beltId = f.head.userData.editorId;
+  assert.notEqual(trial, rack);
+  assert.equal(trial.children[0].userData.warehouseRackSystem, 'double-deep');
+  click(f, 'equipment'); step(f, .25);
+  assert.equal(hologram.object, trial);
+  assert.equal(disposed(), 1);
+  assert.equal(hologram.locations.get('free').geometry.drawRange.count / 36, 48);
+
+  f.entry = f.monitor.entries.get(line);
+  click(f, 'quick-edit');
+  assert(!f.entry.regions.some(region => region.key === 'quick-field-length' || region.key === 'quick-field-rackBays'));
+  assert.throws(() => quickEditor.preview(beltId, '', {length: 4.2}), /transportador conectado/);
+  const speed = f.runtime.records.get(beltId).components.conveyor.config.speed;
+  click(f, 'quick-field-speed'); click(f, 'quick-plus-speed'); click(f, 'quick-apply'); click(f, 'quick-confirm');
+  await new Promise(resolve => setImmediate(resolve)); step(f);
+  assert.equal(f.entry.notice, '');
+  assert.equal(f.runtime.records.get(beltId).components.conveyor.config.speed, speed + .05);
+  assert.deepEqual(restarts, [{initialStock:'strict', keepView:true}, {initialStock:'supported', keepView:true}]);
+  assert.equal(rackState().rack.layout.cells.length, 48, 'A quick edit keeps the previous adjustments to the same turn design.');
+  const serialized = (await f.document.serialize()).rooms.hall.additions;
+  assert.equal(serialized.find(record => record.id === id).behaviors.find(config => config.type === 'palletQueue').rackSystem, 'selective');
+  assert.equal(serialized.find(record => record.id === beltId).behaviors.find(config => config.type === 'conveyor').speed, speed);
+  f.monitor.dispose(); f.runtime.stop();
+  assert.equal(f.document.getObject(id), rack);
 }
 
 async function authoringReferences() {
@@ -399,6 +512,7 @@ async function run() {
   disposals.forEach(count => assert.equal(count(), 1));
   assert.equal(JSON.stringify(await f.document.serialize()), authored, 'Real monitor use never mutates the saved equipment, graph or authored controls.');
   await mixedLine();
+  await rackConfiguration();
   await authoringReferences();
   await denseCaptions();
   await currentProductCustody();

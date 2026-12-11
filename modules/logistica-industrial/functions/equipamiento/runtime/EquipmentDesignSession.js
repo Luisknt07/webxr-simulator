@@ -11,6 +11,93 @@ export function designSession(runtime) {
   return runtime.equipmentDesign || (runtime.equipmentDesign = new EquipmentDesignSession(runtime));
 }
 
+function connectedConveyor(doc, id, config, level) {
+  if (config.outputId || config.branchId) return true;
+  for (const entry of doc.additions.values()) {
+    if (entry.id === id || entry.roomId !== level || !physical(entry)) continue;
+    if (doc.getBehaviors(entry.object).some(row => [row.sourceId, row.targetId, row.outputId, row.branchId].includes(id))) return true;
+  }
+  return false;
+}
+
+function modelChoices(config, base) {
+  if (behaviors.warehouseRacks.isRack(config)) return schema.rackModels(base).map(model => ({value: model.id, label: model.label}));
+  if (!['robot', 'vehicle'].includes(config.type)) return [];
+  const installed = config.type === 'robot' ? behaviors.robotEquipment.resolveVariant(base) : behaviors.vehicleEquipment.getDefinition(base.variant);
+  const models = schema.compatibleModels(config.type, base).filter(model => model.nativeVariant !== base.variant);
+  return [{value: '', label: installed?.name || base.variant}, ...models.map(model => ({value: model.id, label: model.title}))];
+}
+
+export function createQuickEquipmentEditor(runtime) {
+  const {ctx, document} = runtime;
+  const status = id => {
+    const room = ctx.studio?.room, editor = ctx.editor;
+    if (!runtime.running || editor?.active) return 'Inicia la simulación para probar estos ajustes.';
+    if (ctx.roomTransition || editor?.loadingProject) return 'Espera a que termine de cargar el escenario.';
+    if (room && room.role !== 'host') return 'El anfitrión puede aplicar ajustes en la sala.';
+    if (editor?.transientPractice || editor?.practiceController) return 'Esta práctica usa la configuración asignada.';
+    const entry = document.additions.get(id), kind = entry?.descriptor.prefab;
+    if (!kind || !runtime.records.get(id)?.components[kind] || !['conveyor','source','processor','palletQueue','robot','vehicle'].includes(kind)) {
+      return 'Selecciona un equipo configurable de la escena.';
+    }
+    if (ctx.demo?.simulation === runtime) return '';
+    const project = editor?.currentProject;
+    const catalogueScene = project?.access?.role === 'public' && project.publicSceneId || project?.access?.role === 'library' && project.librarySceneId;
+    if (editor?.simulation === runtime && !editor.accessLoadFailed && (catalogueScene || editor.canEditDocument())) return '';
+    return 'La edición rápida requiere acceso de edición a este proyecto.';
+  };
+  const settings = id => {
+    const blocked = status(id);
+    if (blocked) throw new Error(blocked);
+    const entry = document.additions.get(id), kind = entry.descriptor.prefab, record = runtime.records.get(id);
+    const config = record.components[kind].config;
+    const session = designSession(runtime);
+    const original = session.originals.get(id) || entry;
+    const base = document.getBehaviors(original.object).find(row => row.type === kind) || config;
+    const models = modelChoices(config, base), rack = behaviors.warehouseRacks.isRack(config);
+    const model = rack ? config.rackSystem : models.find(choice => schema.byId.get(choice.value)?.nativeVariant === config.variant)?.value || '';
+    const connected = kind === 'conveyor' && connectedConveyor(document, id, config, runtime.roomId);
+    return {record, kind, config, rack, model, models, connected, fields: schema.quickFields(config, connected)};
+  };
+  const stage = (id, model, values) => {
+    const current = settings(id), {kind, rack, connected} = current;
+    const session = runtime.equipmentDesign, level = runtime.roomId;
+    const previous = session.active.edits.find(edit => edit.id === id);
+    const changingType = model !== current.model;
+    if (changingType && !current.models.some(choice => choice.value === model)) throw new Error('El modelo no está disponible para este puesto.');
+    const change = {id, kind, values};
+    if (rack) {
+      change.rackSystem = model;
+      change.values = {...(!changingType ? previous?.values : {}), ...values};
+    } else if (changingType) {
+      change.model = model || null;
+    }
+    const next = schema.amend(session.active, change);
+    const record = session.build(next.edits.find(edit => edit.id === id), level, next.edits);
+    const config = record.behaviors.find(row => row.type === kind);
+    const fields = schema.quickFields(config, connected);
+    if (Object.keys(values).some(key => !fields.some(field => field.key === key))) throw new Error('Ese ajuste no se aplica a este equipo.');
+    return {session, level, next, preview: {...current, model, config, fields}};
+  };
+  return {
+    status, settings,
+    preview(id, model, values) { return stage(id, model, values).preview; },
+    async apply(id, model, values) {
+      const {session, level, next, preview} = stage(id, model, values);
+      const operations = ctx.demo?.operations || ctx.editor?.lineMonitors?.extension?.operations;
+      session.assertTurnAvailable(operations);
+      const restart = () => {
+        if (ctx.demo?.simulation === runtime) return ctx.demo.restart();
+        const options = {initialStock: preview.kind === 'palletQueue' ? 'strict' : 'supported', keepView: true};
+        if (ctx.studio?.restartSimulationTurn) return ctx.studio.restartSimulationTurn(options);
+        return ctx.editor.startRuntime(options);
+      };
+      await session.apply(next, level, restart);
+      if (ctx.studio?.room?.role === 'host') await ctx.studio.publishRoom();
+    }
+  };
+}
+
 class EquipmentDesignSession {
   constructor(runtime) {
     this.runtime=runtime;
@@ -27,6 +114,36 @@ class EquipmentDesignSession {
     if(changed)this.active=next;
     this.identity=identity;
     return changed;
+  }
+  assertTurnAvailable(operations) {
+    const {ctx} = this.runtime;
+    if (this.applying) throw new Error('El cambio ya está en curso.');
+    if (ctx.drivingVehicle || this.runtime.held?.size || ctx.studio?.sharedGrabs?.size ||
+        operations?.missions?.active || this.runtime.packingChallenge?.status()?.phase === 'running') {
+      throw new Error('Baja del vehículo, libera las cargas y termina la misión antes de cambiar el turno.');
+    }
+  }
+  async apply(next, level, restart) {
+    if (this.applying) throw new Error('El cambio ya está en curso.');
+    const expected = next.edits.map(edit => this.build(edit, level, next.edits).behaviors.find(row => row.type === edit.kind));
+    const prior = this.active;
+    if (!this.select(next, level)) throw new Error('Ese diseño ya está activo.');
+    this.applying = true;
+    try {
+      await restart();
+      if (!this.runtime.running) throw new Error('El escenario no pudo iniciar el turno.');
+      for (const [index, edit] of next.edits.entries()) {
+        const live = this.runtime.records.get(edit.id)?.components[edit.kind]?.config, config = expected[index];
+        if (!live || (edit.model || edit.rackSystem) && schema.specialists[edit.kind].variant(live) !== schema.specialists[edit.kind].variant(config) ||
+            edit.tool && live.catalogueToolId !== config.catalogueToolId || Object.keys(edit.values || {}).some(key => live[key] !== config[key])) {
+          throw new Error('El escenario no confirmó el cambio de equipo.');
+        }
+      }
+    } catch (error) {
+      this.select(prior, level);
+      await restart();
+      throw error;
+    } finally { this.applying = false; }
   }
   record(entry) {
     const doc=this.runtime.document;
@@ -60,12 +177,16 @@ class EquipmentDesignSession {
     const record=existing?this.record(existing):{id:edit.id,name:schema.byId.get(edit.model).title,descriptor:{prefab:edit.kind},position:[0,floorY,0],quaternion:[0,0,0,1],scale:[1,1,1],visible:true,interaction:{type:'none'},behaviors:[],nodes:{}};
     record.behaviors=record.behaviors||doc.getBehaviors(existing.object);
     const original=record.behaviors.find(c=>c.type===edit.kind);
-    if(existing && (!original || edit.kind==='palletQueue' && !behaviors.warehouseRacks.isRack(original)))throw new Error('Este puesto no admite ese diseño.');
+    if(existing && (!original || edit.kind==='palletQueue' && (edit.model || edit.rackSystem) && !behaviors.warehouseRacks.isRack(original)))throw new Error('Este puesto no admite ese diseño.');
     const base=original || {};
     const next=schema.configure(edit,base);
     const config=behaviors.normalizeBehaviors([{...behaviors.defaultBehavior(edit.kind),...next}])[0];
-    const variant=schema.specialists[edit.kind].variant(config);
-    if(edit.kind==='palletQueue'){
+    const variant=schema.specialists[edit.kind]?.variant(config);
+    if(edit.kind==='conveyor' && schema.CONVEYOR_DIMENSIONS.some(key=>Object.hasOwn(edit.values||{},key))){
+      if(connectedConveyor(doc,edit.id,base,roomId))throw new Error('Las medidas de un transportador conectado se ajustan desde el editor de escenario.');
+      record.nodes={};
+    }
+    if(edit.kind==='palletQueue' && behaviors.warehouseRacks.isRack(config)){
       if(edit.add){
         record.position[1]-=behaviors.warehouseRacks.layout(config).floor;
         const rows=new Set([...doc.additions.values()].filter(e=>e.roomId===roomId&&(!this.originals.has(e.id)||this.originals.get(e.id))).flatMap(e=>(doc.getBehaviors(e.object)||[]).filter(b=>behaviors.warehouseRacks.isRack(b)).map(b=>b.rackRowCode)));
@@ -82,10 +203,13 @@ class EquipmentDesignSession {
       if(key==='outputId') config.targetId=id;
     }
     if(edit.at){this.validatePosition(edit.id,edit.at,roomId,edits);record.position=[edit.at[0],record.position[1],edit.at[1]];}
-    if(edit.model && schema.specialists[edit.kind].variant(base)!==variant){
+    if(edit.rackSystem){
+      if(variant!==base.rackSystem||Object.keys(edit.values||{}).some(key=>key!=='rackMaxLoadKg'&&config[key]!==base[key]))record.nodes={};
+      record.descriptor={...record.descriptor,variant};
+    }else if(edit.model && schema.specialists[edit.kind].variant(base)!==variant){
       record.name=schema.byId.get(edit.model).title;
       record.nodes={};record.descriptor={prefab:edit.kind,variant};
-    }else record.descriptor={...record.descriptor,variant};
+    }else if(variant) record.descriptor={...record.descriptor,variant};
     record.behaviors=[...record.behaviors.filter(c=>c.type!==edit.kind),config];
     return record;
   }

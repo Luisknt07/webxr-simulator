@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import technicalProjection from '../../../../../packages/render-three/src/TechnicalProjection.js';
+import EquipmentHologram, {SLOT_COLORS} from './EquipmentHologram.js';
 
 const LIMITS = Object.freeze({meshes:400, faces:10000, sourceFaces:20000});
 const MODES = ['isometric','front','rear','side','top','exploded'];
@@ -109,6 +110,19 @@ function addEdges(faces,edges) {
 const BOX_FACES=[[0,1,3],[0,3,2],[4,6,7],[4,7,5],[0,4,5],[0,5,1],[2,3,7],[2,7,6],[0,2,6],[0,6,4],[1,5,7],[1,7,3]];
 const BOX_EDGES=(()=>{const values=new Map();BOX_FACES.forEach((ids,triangle)=>{for(let a=0;a<3;a++){const b=(a+1)%3,key=[ids[a],ids[b]].sort().join(':');if(!values.has(key))values.set(key,[]);values.get(key).push({triangle,a,b});}});return Array.from(values.values());})();
 
+function partMatches(entry, parts) {
+  let semantic = parts.findIndex(part => part.preferredRoles?.includes(entry.role) || part.preferredNames?.includes(entry.mesh.name));
+  if (semantic < 0) for (const id of entry.componentIds || []) {
+    semantic = parts.findIndex(part => part.componentIds?.includes(id));
+    if (semantic >= 0) break;
+  }
+  return parts.map((part, index) => {
+    if (part.jointId) return entry.jointId ? entry.jointId === part.jointId : Boolean(part.jointNodeName && entry.names.includes(part.jointNodeName.toLowerCase()));
+    if (part.integratedWith) return semantic >= 0 && parts[semantic].id === part.integratedWith;
+    return semantic >= 0 ? index === semantic : part.roles?.includes(entry.role) || part.match?.some(match => entry.names.includes(String(match).toLowerCase()));
+  });
+}
+
 /** Project complete source surfaces. Dense individual replacements use a
  * labelled closed envelope; individual triangles are never sampled away. */
 function build(meshes,parts=[],turn=0,requestedMode='isometric',options={}) {
@@ -121,7 +135,8 @@ function build(meshes,parts=[],turn=0,requestedMode='isometric',options={}) {
     const matrix=rotation.clone().multiply(entry.matrix),box=new THREE.Box3();
     if(entry.geometry.boundingBox)box.copy(entry.geometry.boundingBox);else{const p=entry.position,cached=BOUNDS.get(entry.geometry);if(cached&&cached.attribute===p&&cached.version===p.version)box.copy(cached.box);else{for(let i=0;i<p.count;i++)box.expandByPoint(new THREE.Vector3().fromBufferAttribute(p,i));BOUNDS.set(entry.geometry,{attribute:p,version:p.version,box:box.clone()});}}
     const worldBox=box.clone().applyMatrix4(matrix);bounds.union(worldBox);sourceTriangles+=entry.count;
-    let semantic=parts.findIndex(part=>(part.preferredRoles||[]).includes(entry.role)||(part.preferredNames||[]).includes(entry.mesh.name));if(semantic<0)for(const id of entry.componentIds||[]){semantic=parts.findIndex(part=>(part.componentIds||[]).includes(id));if(semantic>=0)break;}const matches=parts.map((part,index)=>part.jointId?(entry.jointId?entry.jointId===part.jointId:!!part.jointNodeName&&entry.names.includes(part.jointNodeName.toLowerCase())):part.integratedWith?semantic>=0&&parts[semantic].id===part.integratedWith:semantic>=0?index===semantic:(part.roles||[]).includes(entry.role)||(part.match||[]).some(match=>entry.names.includes(String(match).toLowerCase())));return{entry,matrix,box,worldBox,matches,part:matches.findIndex(Boolean)};
+    const matches = partMatches(entry, parts);
+    return {entry,matrix,box,worldBox,matches,part:matches.findIndex(Boolean)};
   });
   if(bounds.isEmpty())bounds.set(new THREE.Vector3(-1,0,-1),new THREE.Vector3(1,1,1));
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),groups=new Map();
@@ -176,4 +191,5 @@ function paint(context,model,offset={x:0,y:0},highlight) {
   });context.globalAlpha=1;
 }
 function clearCache(){TOPOLOGY.clear();cachedTriangles=0;}
-export default {capture,build,paint,clearCache,MODES,LIMITS};
+function createHologram(scene) { return new EquipmentHologram(scene, capture, partMatches); }
+export default {capture,build,paint,clearCache,createHologram,SLOT_COLORS,MODES,LIMITS};

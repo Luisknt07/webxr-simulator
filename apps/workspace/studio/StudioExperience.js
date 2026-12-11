@@ -73,7 +73,11 @@ export default class StudioExperience {
     }:null});
     this.practiceGuideAvatar.mount();
     const startRuntime = editor.startRuntime.bind(editor);
-    editor.startRuntime = () => { if (this.sharedGrabs) this.sharedGrabs.detach(); startRuntime(); this.applySpawn(); };
+    editor.startRuntime = options => {
+      if (this.sharedGrabs) this.sharedGrabs.detach();
+      startRuntime(options);
+      if (!options?.keepView) this.applySpawn();
+    };
     const applyProject = editor.applyServerProject.bind(editor);
     editor.applyServerProject = async (project, ...options) => {
       await this.education.saveProgress();
@@ -774,9 +778,9 @@ export default class StudioExperience {
     if (this.education) (this.editor.simulation.events || []).forEach(event => this.education.event(event));
     this.editor.simulationPaused = true;
   }
-  restartSimulationTurn() {
+  restartSimulationTurn(options) {
     const previous=this.editor.lineMonitors?.extension?.operations?.missions;
-    this.editor.startRuntime();
+    this.editor.startRuntime(options);
     const current=this.editor.lineMonitors?.extension?.operations?.missions;
     if(previous && current)current.restore({plans:previous.plans,results:previous.results});
   }
