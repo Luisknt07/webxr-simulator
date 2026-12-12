@@ -43,12 +43,12 @@ export default class StationSavesPanel {
       if (room.role === 'host') button(dialog, 'Guardar sala', () => this.act('save'), 'primary');
       button(dialog, 'Mis sesiones recientes', () => { this.close(); studio.open('rooms'); });
     } else {
-      element(dialog, 'p', 'Guarda el progreso y la posición de los paneles de este escenario en este navegador.');
+      element(dialog, 'p', 'Crea una copia del recorrido con el progreso, la instalación y la posición de los paneles en este navegador.');
       const form = element(dialog, 'form');
       this.name = nameField(form, 'Nombre de la escena');
       this.name.placeholder = 'Opcional';
       const actions = element(form, 'div', null, 'st-save-actions');
-      const save = element(actions, 'button', 'Guardar progreso', 'primary');
+      const save = element(actions, 'button', 'Guardar copia', 'primary');
       save.type = 'submit';
       form.addEventListener('submit', event => { event.preventDefault(); this.act('save', null, this.name.value); });
       button(actions, 'Nueva desde la original', () => this.act('new', null, this.name.value));

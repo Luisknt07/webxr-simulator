@@ -538,6 +538,55 @@ export default class CollisionWorld {
     });
   }
 
+  placeUprightPanel(anchor, facing, width, height, options = {}) {
+    // Visibility probes and physics keep the room index up to date. Reuse
+    // that index for the card's changing yaw between probes.
+    if (!this.snapshotRoot || this.snapshotRoot !== this.root) this._ensureFresh();
+    else this.stats.queries++;
+    const margin = .035;
+    const right = new THREE.Vector3().crossVectors(AXES[1], facing);
+    const extents = new THREE.Vector3(width / 2 + margin, height / 2 + margin, margin);
+    const panelBox = new THREE.Box3(extents.clone().negate(), extents);
+    const frame = new THREE.Matrix4().makeBasis(right, AXES[1], facing);
+    const inverse = new THREE.Matrix4(), bounds = new THREE.Box3(), local = new THREE.Triangle();
+    const normal = new THREE.Vector3(), delta = new THREE.Vector3(), push = new THREE.Vector3();
+    const center = anchor.clone();
+
+    // Test the full upright rectangle against actual collider faces. A second
+    // pass also resolves another face at a corner without changing the yaw.
+    for (let pass = 0; pass < 5; pass++) {
+      frame.setPosition(center);
+      inverse.getInverse(frame);
+      bounds.copy(panelBox).applyMatrix4(frame);
+      let correction = 0;
+      this.triangles(bounds, options, triangle => {
+        triangle.getNormal(normal);
+        const horizontal = Math.hypot(normal.x, normal.z);
+        if (horizontal < .75) return false;
+        local.copy(triangle);
+        local.a.applyMatrix4(inverse); local.b.applyMatrix4(inverse); local.c.applyMatrix4(inverse);
+        if (!panelBox.intersectsTriangle(local)) return false;
+
+        // Stay on the original side even while a card is fading from view.
+        const originalSide = normal.dot(delta.copy(anchor).sub(triangle.a));
+        if ((Math.abs(originalSide) > SKIN ? originalSide : normal.dot(facing)) < 0) normal.negate();
+        const reach = extents.x * Math.abs(normal.dot(right)) + extents.y * Math.abs(normal.y) +
+          extents.z * Math.abs(normal.dot(facing));
+        const distance = normal.dot(delta.copy(center).sub(triangle.a));
+        const amount = (reach + SKIN - distance) / horizontal;
+        if (amount > correction) {
+          correction = amount;
+          push.set(normal.x / horizontal, 0, normal.z / horizontal);
+        }
+        return false;
+      });
+      if (!correction) return center;
+      center.addScaledVector(push, correction);
+      if (center.distanceToSquared(anchor) > width * width) break;
+    }
+    return null;
+  }
+
   moveSphere(start, desired, radius = 0.18, options = {}) {
     return this.moveCapsule(start, desired, Object.assign({}, options, {radius, height: radius * 2, eyeHeight: radius}));
   }

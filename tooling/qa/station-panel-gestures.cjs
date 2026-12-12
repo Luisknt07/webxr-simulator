@@ -367,7 +367,7 @@ async function exerciseWorkshopAndSaves(browser) {
     await browser.until(() => browser.evaluate('!document.querySelector(".st-scene-saves[open]")'),'Scene did not reopen.');
   };
   await show();
-  await click('Guardar progreso','','Taller');
+  await click('Guardar copia','','Taller');
   await contains('Taller');
   await click('Renombrar','Taller');
   await click('Guardar nombre','Taller','Taller editado');

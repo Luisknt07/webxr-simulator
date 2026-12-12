@@ -8,13 +8,16 @@ const useOriginalTexture = {id: original, label: 'Textura original'};
 const components = {
   walls: {label: 'Muros', options: [originalComponent('Muros originales'),
     {id: 'panels', label: 'Paneles modulares', detail: 'Paños prefabricados con juntas en relieve'},
-    {id: 'ribbed', label: 'Chapa nervada', detail: 'Pliegues verticales de chapa'}]},
+    {id: 'ribbed', label: 'Chapa nervada', detail: 'Pliegues verticales de chapa'},
+    {id: 'horizontal-panels', label: 'Panel sándwich horizontal', detail: 'Nervaduras horizontales de perfil bajo'}]},
   roof: {label: 'Cubierta', options: [originalComponent('Cubierta original'),
     {id: 'gable', label: 'Dos aguas', detail: 'Dos faldones unidos por la cumbrera'},
-    {id: 'barrel', label: 'Cubierta curva', detail: 'Bóveda de cañón con testeros cerrados'}]},
+    {id: 'barrel', label: 'Cubierta curva', detail: 'Bóveda de cañón con testeros cerrados'},
+    {id: 'shed', label: 'Una pendiente', detail: 'Faldón continuo con cierre en los laterales'}]},
   beams: {label: 'Vigas', options: [originalComponent('Vigas originales'),
     {id: 'i-beam', label: 'Perfil I', detail: 'Alma vertical y alas superior e inferior'},
-    {id: 'truss', label: 'Cercha metálica', detail: 'Perfiles abiertos con diagonales'}]}
+    {id: 'truss', label: 'Cercha metálica', detail: 'Perfiles abiertos con diagonales'},
+    {id: 'box-girder', label: 'Perfil tubular', detail: 'Sección rectangular hueca con reborde visible'}]}
 };
 const texture = (id, label, preset, color, module, extra) => ({id, label, swatches: [color], finish: {preset, color, module, ...extra}});
 const tiles = texture('tile', 'Loseta de hormigón', 'tile-concrete', '#bcc0bb', 3.8);
@@ -22,11 +25,24 @@ const concrete = texture('concrete', 'Hormigón visto', 'poured-concrete', '#bbb
 const metal = texture('metal-panel', 'Lámina acanalada', 'wall-panel', '#859caa', 3.4);
 const brushed = texture('brushed', 'Acero satinado', 'brushed-cladding', '#e0e5e8', 2.8);
 const light = texture('light-panel', 'Panel liso marfil', 'custom', '#e7e4d7', 0, {metalness: .05, roughness: .62});
+const epoxyBlue = texture('epoxy-blue', 'Epoxi azul petróleo', 'custom', '#29748f', 0,
+  {metalness: 0, roughness: .38, clearcoat: .28});
+const sealed = texture('sealed-concrete', 'Hormigón sellado', 'poured-concrete', '#b1ada2', 2.6,
+  {metalness: 0, roughness: .55, clearcoat: .2, normalStrength: .6});
+const whitePanel = texture('white-panel', 'Panel sanitario blanco', 'custom', '#e3edf0', 0,
+  {metalness: .04, roughness: .53, clearcoat: .16});
+const graphitePanel = texture('graphite-panel', 'Chapa grafito', 'wall-panel', '#71818e', 3.4,
+  {metalness: .18, roughness: .63});
+const galvanized = texture('galvanized-satin', 'Galvanizado satinado', 'brushed-cladding', '#c4cfd3', 3.1,
+  {metalness: .78, roughness: .62});
 const textures = {
-  slab: {label: 'Piso', options: [useDesign, useOriginalTexture, tiles, concrete, texture('grip', 'Caucho antideslizante', 'grip-floor', '#a3b0ac', 2.4),
-    texture('epoxy', 'Epoxi verde satinado', 'custom', '#658477', 0, {metalness: 0, roughness: .42, clearcoat: .18})]},
-  walls: {label: 'Paredes', options: [useDesign, useOriginalTexture, metal, concrete, light, brushed]},
-  roof: {label: 'Techo', options: [useDesign, useOriginalTexture, metal, concrete, light, brushed]}
+  slab: {label: 'Piso', options: [useDesign, useOriginalTexture, tiles, concrete,
+    texture('jointed-concrete', 'Hormigón con juntas', 'poured-concrete', '#aeb3af', 2.6),
+    texture('grip', 'Caucho antideslizante', 'grip-floor', '#a3b0ac', 2.4),
+    texture('epoxy', 'Epoxi verde satinado', 'custom', '#658477', 0, {metalness: 0, roughness: .42, clearcoat: .18}),
+    epoxyBlue, sealed]},
+  walls: {label: 'Paredes', options: [useDesign, useOriginalTexture, metal, concrete, light, brushed, graphitePanel, whitePanel]},
+  roof: {label: 'Techo', options: [useDesign, useOriginalTexture, metal, concrete, light, brushed, galvanized, whitePanel]}
 };
 const finishFields = [
   {key: 'metalness', label: 'Metalizado', min: 0, max: 1, step: .05, base: 0},
@@ -65,6 +81,16 @@ const designs = [
     walls: {preset: 'wall-panel', color: '#ede7d5', module: 5},
     roof: {preset: 'wall-panel', color: '#ced6d1', module: 5},
     beams: {preset: 'paintedMetal', color: '#a36531', roughness: .63}
+  }},
+  {id: 'insulated-warehouse', label: 'Almacén de ambiente controlado', detail: 'Paneles horizontales blancos y piso epoxi azul',
+    components: {walls: 'horizontal-panels', roof: 'shed', beams: 'box-girder'}, surfaces: {
+    slab: epoxyBlue.finish, walls: whitePanel.finish, roof: whitePanel.finish,
+    beams: {preset: 'paintedMetal', color: '#526c7b', metalness: .16, roughness: .62}
+  }},
+  {id: 'maintenance-bay', label: 'Nave de mantenimiento', detail: 'Hormigón sellado, chapa grafito y estructura tubular',
+    components: {walls: 'ribbed', roof: 'shed', beams: 'box-girder'}, surfaces: {
+    slab: sealed.finish, walls: graphitePanel.finish, roof: galvanized.finish,
+    beams: {preset: 'paintedMetal', color: '#d1a24d', metalness: .17, roughness: .58}
   }}
 ];
 

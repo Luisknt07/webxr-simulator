@@ -4,6 +4,7 @@ const {normalizeRules, objectReference} = require('../functions/flujo-materiales
 const conveyorLayout = require('../functions/bandas/schema/conveyors.js');
 const materialSchema = require('../../../packages/render-three/schema/materials.js');
 const wearSchema = require('../../../packages/render-three/schema/wear.js');
+const infoMessages = require('../../../packages/render-three/schema/info-messages.cjs');
 const machineAudio = require('../functions/presentacion/schema/machineAudio.js');
 const controlPanels = require('../functions/presentacion/schema/control-panels.js');
 const productSources = require('../functions/flujo-materiales/schema/productSources.js');
@@ -63,9 +64,16 @@ const definitions = [
     {key: 'axis', label: 'Orientación', input: 'select', default: 'full', options: [{value: 'full', label: 'Hacia la cámara'}, {value: 'yaw', label: 'Sólo giro horizontal'}]}
   ]},
   {type: 'info', label: 'Panel de información', fields: [
+    {key: 'messageType', label: 'Tipo de mensaje', input: 'select', default: 'information', options: infoMessages.styles},
     text('title', 'Título', '', 160), text('text', 'Texto', '', 2000, 'textarea'),
-    number('fontSize', 'Tamaño de letra', 0.05, 0.01, 1, 0.01), text('color', 'Color de texto', '#ffffff', 7, 'color'),
-    {key: 'presentation', label: 'Presentación', input: 'select', default: 'always', options: [{value: 'always', label: 'Panel permanente'}, {value: 'contextual', label: 'Tarjeta cercana según la mirada'}]},
+    number('fontSize', 'Tamaño de letra', 0.05, 0.01, 1, 0.01),
+    text('backgroundColor', 'Color de fondo', infoMessages.styles[0].backgroundColor, 7, 'color'),
+    text('accentColor', 'Color de acento', infoMessages.styles[0].accentColor, 7, 'color'),
+    text('color', 'Color de texto', '#ffffff', 7, 'color'),
+    number('backgroundOpacity', 'Opacidad del fondo', .94, .5, 1, .01),
+    {key: 'presentation', label: 'Presentación', input: 'select', default: 'always', options: [
+      {value: 'always', label: 'Panel permanente'}, {value: 'nearby', label: 'Al acercarse'}, {value: 'contextual', label: 'Al mirar de cerca'}
+    ]},
     number('revealDistance', 'Distancia de lectura (m)', 5, .5, 30, .5), number('fadeDistance', 'Desvanecimiento al alejarse (m)', .75, .1, 5, .1),
     number('fadeTime', 'Tiempo de transición (s)', .22, .05, 2, .05), number('gazeAngle', 'Ángulo de mirada (°)', 110, 20, 160, 5), number('width', 'Ancho de tarjeta (m)', 1, .6, 2, .1)
   ]},
@@ -242,7 +250,7 @@ const definitions = [
   {type: 'automation', label: 'Automatización por reglas', fields: [text('rules', 'Reglas JSON (sin ejecutar código)', '[]', 32000, 'textarea')]},
   {type: 'analytics', label: 'Registro de variables', fields: [number('interval', 'Muestrear cada (s)', 1, 0.1, 60, 0.1)]},
   {type: 'lineMonitor', label: 'Monitor interactivo de línea (ratón / VR)', fields: [
-    text('targetId', 'Equipo principal de la línea', '', 400, 'object'),
+    text('targetId', 'Equipo vinculado', '', 400, 'object'),
     {key:'stationView',label:'Puesto del monitor',input:'select',default:'general',options:[
       {value:'general',label:'Supervisión general'},{value:'receiving',label:'Recepción'},
       {value:'packing',label:'Abastecimiento de empaque'},{value:'station',label:'Equipo de la estación'}
@@ -310,6 +318,7 @@ function defaultBehavior(type) {
   if (type === 'machineAudio' || type === 'audioZone') return machineAudio.normalize(type, {type});
   const result = {type, enabled: true};
   definition.fields.forEach(field => { result[field.key] = field.default; });
+  if (type === 'info') ['messageType', 'backgroundColor', 'accentColor', 'backgroundOpacity'].forEach(key => delete result[key]);
   if (type === 'lineMonitor') delete result.stationView;
   if (type === 'palletQueue') warehouseRacks.FIELDS.forEach(field => delete result[field.key]);
   if (type === 'palletQueue') ['packingBoxPrefix','packingUnitPrefix','packingRackId','packingSupplySourceId','packingTapePerRoll','packingUnitsPerBox','packingTargetSeconds'].forEach(key=>delete result[key]);
@@ -488,4 +497,11 @@ function normalizeBehaviors(list) {
 
 function fieldsFor(config){const definition=definitionFor(config.type),fields=definition?definition.fields.slice():[];if(!config.catalogueEquipmentId)return fields;for(const item of [number('height','Altura del modelo · m',1.5,.001,20,.01),number('wear','Desgaste del equipo',.12,0,1,.01),text('frameColor','Color de estructura','#466574',7,'color'),text('accentColor','Color de componentes','#e9b849',7,'color'),{key:'detail',label:'Detalle geométrico',input:'select',default:'balanced',options:[{value:'low',label:'Ligero'},{value:'balanced',label:'Equilibrado'},{value:'high',label:'Alto'}]}]){if(!fields.some(row=>row.key===item.key))fields.push(item);}return fields;}
 const simulationTypes = ['motion', 'conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle', 'sensor', 'product', 'automation', 'analytics', 'control', 'warehouseScanner'];
-module.exports = {workshop, objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, assetReference, simulationTypes, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};
+const monitorEquipmentTypes = ['conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle'];
+
+function isStandaloneMonitor(behaviors) {
+  return behaviors.some(config => config.type === 'lineMonitor') &&
+    !behaviors.some(config => monitorEquipmentTypes.includes(config.type));
+}
+
+module.exports = {workshop, objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, assetReference, simulationTypes, monitorEquipmentTypes, isStandaloneMonitor, infoMessages, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};

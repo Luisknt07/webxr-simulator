@@ -322,7 +322,7 @@ const prefabSource = sourceFor('IndustrialPrefabs.js').replace(/export const /g,
 const robotPrefabs = require('../support/load-robot-prefabs.js')(THREE);
 const prefabRequire = robotPrefabs.resolve;
 const {industrialPrefabs, createIndustrialPrefab, createProductVisual} = new Function('THREE', 'behaviorSchema', 'require', prefabSource)(THREE, behaviorSchema, prefabRequire);
-const browserGlobals = {THREE,spatialPanel:require('../../packages/render-three/src/SpatialPanel.cjs'), behaviorSchema, automationSchema, materialSchema, wearSchema, createIndustrialPrefab, createProductVisual, document: dom, window: browserWindow, localStorage, URL: BrowserURL, Blob,
+const browserGlobals = {THREE,spatialPanel:require('../../packages/render-three/src/SpatialPanel.cjs'), infoMessageCard:require('../../packages/render-three/src/InfoMessageCard.cjs'), behaviorSchema, automationSchema, materialSchema, wearSchema, createIndustrialPrefab, createProductVisual, document: dom, window: browserWindow, localStorage, URL: BrowserURL, Blob,
   setTimeout: () => 1, clearTimeout: () => {}};
 // The source fixture removes ESM imports; inject the real Content contract too
 // so offline JSON follows the same import path as the compiled editor.
@@ -1182,8 +1182,11 @@ async function testEditorNavigation() {
     assert.equal(editor.toolButtons[mode].classList.contains('active'), true);
     key('Space', {repeat: true}); assert.equal(editor.toolMode, mode, 'Holding Space advances only once per press.');
   }
-  await editor.toolButtons.scale.click(); key('Space', {target: editor.toolButtons.scale});
-  assert.equal(editor.toolMode, 'translate', 'Space cycles from the tool selected with the mouse.');
+  await editor.toolButtons.scale.click();
+  assert.equal(key('Space', {target: editor.toolButtons.scale}).prevented, false, 'A focused button keeps its native keyboard activation.');
+  assert.equal(editor.toolMode, 'scale');
+  assert(key('Space').prevented);
+  assert.equal(editor.toolMode, 'translate', 'Space cycles from the current tool when focus returns to the view.');
   key('KeyE'); key('KeyR'); assert.equal(editor.toolMode, 'translate', 'Old E/R tool shortcuts are removed.'); await release('KeyE');
 
   const assertPaused = (message) => {

@@ -36,9 +36,8 @@ export const demoFunction = defineFunction({
       extension: new PublicDemoReceptionDisplay(operations), quickEditor: createQuickEquipmentEditor(simulation)
     });
     const vehicleEntry=new DemoVehicleEntry(ctx,simulation,driving);
-    // Reuse the existing contextual-message and behavior engine, with only
-    // these two presentation behaviors and no authoring/library capabilities.
-    const interactionTypes=new Set(['info','hingeDoor']);
+    // Reuse authored messages and doors within the public scene.
+    const interactionTypes=new Set(['info','billboard','hingeDoor']);
     const interactions=new BehaviorRuntime(ctx,{getObjects:room=>document.getObjects(room).filter(object=>document.getBehaviors(object).some(value=>interactionTypes.has(value.type))),
       getBehaviors:object=>document.getBehaviors(object).filter(value=>interactionTypes.has(value.type))},null,ctx.notify);
     const presentation=new PresentationGuard({onError(record,error){console.warn('Public display ('+record.name+'):',error);if(record.disabled&&ctx.notify)ctx.notify('Se desactivó temporalmente '+record.name+'. La simulación continúa.');}});

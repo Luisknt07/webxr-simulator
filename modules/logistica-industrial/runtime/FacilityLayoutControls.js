@@ -2,6 +2,7 @@ import {FACILITY_ROLE, facilitySurfaceSlots, previewFacility} from './FacilityLa
 import facilityDesigns from '../functions/presentacion/schema/facility-designs.cjs';
 
 export const FACILITY_DIMENSIONS = [['width', 'Ancho', 500], ['depth', 'Fondo', 500], ['height', 'Altura libre', 50]];
+export const FACILITY_STEPS = [.001, .01, .05, .1, .5, 1, 5];
 export const FACILITY_KEYPAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', ',', '0', '⌫'];
 export const FACILITY_KEYPAD_LIMIT = 12;
 export const FACILITY_DESIGNS = facilityDesigns.designs;
@@ -33,8 +34,10 @@ export const FACILITY_LEGEND = [['Perímetro', '#9ed8cf'], ['Equipos', PALETTE.e
 
 const OUTLINE_ONLY = new Set(['slab', 'roof', 'floorPlan']);
 const OVERHEAD = new Set(['roof', 'beam', 'fixture', 'glazing', 'lintel']);
-const number = new Intl.NumberFormat('es', {maximumFractionDigits: 2});
-export const formatFacilityMeasure = value => Number.isFinite(value) ? number.format(Math.abs(value) < .001 ? 0 : value) : '—';
+const number = new Intl.NumberFormat('es', {maximumFractionDigits: 3});
+export const formatFacilityMeasure = value => Number.isFinite(value) ? number.format(Math.abs(value) < .0005 ? 0 : value) : '—';
+export const facilityStepLabel = step => formatFacilityMeasure(step < .01 ? step * 1000 : step < 1 ? step * 100 : step) +
+  (step < .01 ? ' mm' : step < 1 ? ' cm' : ' m');
 export const facilityDimensions = bounds => [bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z, bounds.max.y - bounds.min.y];
 export const facilityDimensionText = bounds => facilityDimensions(bounds).map(formatFacilityMeasure).join(' × ') + ' m';
 const rectangle = bounds => [bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z];
@@ -125,6 +128,12 @@ class FacilityLayoutControls {
     this.draft[key] = value;
     this.origin = false;
     this.revise();
+  }
+
+  nudge(key, direction, step) {
+    const range = FACILITY_DIMENSIONS.find(([name]) => name === key), value = this.draft?.[key];
+    if (!range || !Number.isFinite(value) || !FACILITY_STEPS.includes(step)) return;
+    this.edit(key, Math.max(2, Math.min(range[2], Number((value + direction * step).toFixed(6)))));
   }
 
   chooseAppearance(design) {
@@ -334,7 +343,7 @@ export function facilityObjectAt(regions, x, y) {
   return best?.id || '';
 }
 
-export function drawFacilityMap(context, width, height, controls) {
+export function drawFacilityMap(context, width, height, controls, {precision = false} = {}) {
   const {site, current, proposal, session, selected} = controls;
   const regions = [];
   context.save();
@@ -345,7 +354,8 @@ export function drawFacilityMap(context, width, height, controls) {
   const items = site.items.filter(row => !OUTLINE_ONLY.has(row.role) && (!OVERHEAD.has(row.role) || row.id === selected));
   items.forEach(row => viewport.union(target?.changes.get(row.id)?.bounds || row.bounds));
   const [spanX, spanZ] = facilityDimensions(viewport);
-  const zoom = Math.max(.001, Math.min((width - 58) / Math.max(1, spanX), (height - 56) / Math.max(1, spanZ)));
+  const narrow = precision && width < 350;
+  const zoom = Math.max(.001, Math.min((width - (narrow ? 36 : 58)) / Math.max(1, spanX), (height - (narrow ? 38 : 56)) / Math.max(1, spanZ)));
   const x = value => width / 2 + (value - (viewport.min.x + viewport.max.x) / 2) * zoom;
   const y = value => height / 2 + (value - (viewport.min.z + viewport.max.z) / 2) * zoom;
   const drawRect = (values, fill, stroke, dashed = false) => {
@@ -357,10 +367,42 @@ export function drawFacilityMap(context, width, height, controls) {
     }
   };
   drawRect(rectangle(bounds), '#182e3a');
+  if (precision) {
+    const interval = [1, 2, 5, 10, 20, 50, 100].find(value => value * zoom >= 24) || 100;
+    context.lineWidth = 1;
+    context.strokeStyle = '#accbd22c';
+    context.beginPath();
+    for (let value = Math.ceil(bounds.min.x / interval) * interval; value < bounds.max.x; value += interval) {
+      context.moveTo(x(value), y(bounds.min.z)); context.lineTo(x(value), y(bounds.max.z));
+    }
+    for (let value = Math.ceil(bounds.min.z / interval) * interval; value < bounds.max.z; value += interval) {
+      context.moveTo(x(bounds.min.x), y(value)); context.lineTo(x(bounds.max.x), y(value));
+    }
+    context.stroke();
+    const scaleWidth = interval * zoom;
+    if (scaleWidth < width / 2) {
+      context.font = '600 11px system-ui'; context.textAlign = 'left'; context.fillStyle = '#bfd4da';
+      context.fillText(formatFacilityMeasure(interval) + ' m', 10, height - 15);
+      context.strokeStyle = '#bfd4da';
+      context.beginPath(); context.moveTo(10, height - 5); context.lineTo(10, height - 9);
+      context.lineTo(10 + scaleWidth, height - 9); context.lineTo(10 + scaleWidth, height - 5); context.stroke();
+    }
+  }
   for (const marking of site.markings) {
     const p = marking.position, descriptor = target?.changes.get(marking.id)?.descriptor || marking.descriptor;
-    for (const [kind, color] of [['walkways', '#27634f'], ['vehicleLanes', '#505348'], ['zones', '#314859'], ['bays', '#596273']]) {
+    for (const [kind, color] of [['walkways', '#27634f'], ['vehicleLanes', '#505348'], ['zones', '#314859'], ['bays', '#596273'], ['crossings', '#a2aeb5']]) {
       for (const [x1, z1, x2, z2] of descriptor[kind] || []) drawRect([x1 + p.x, z1 + p.z, x2 + p.x, z2 + p.z], color);
+    }
+    if (!precision) continue;
+    for (const stroke of descriptor.paintStrokes || []) {
+      context.strokeStyle = stroke.color;
+      context.lineWidth = Math.max(1, stroke.width * zoom);
+      context.beginPath();
+      for (const [index, [px, pz]] of stroke.points.entries()) {
+        if (index) context.lineTo(x(px + p.x), y(pz + p.z));
+        else context.moveTo(x(px + p.x), y(pz + p.z));
+      }
+      context.stroke();
     }
   }
   context.lineWidth = 1;
@@ -382,8 +424,18 @@ export function drawFacilityMap(context, width, height, controls) {
     const box = row.role === 'floorPlan' ? bounds : target?.changes.get(row.id)?.bounds || row.bounds;
     drawRect(rectangle(box), null, '#fff2b0');
   }
+  if (precision && perimeterChanged && controls.draft) {
+    const reference = (axis, anchor) => anchor === 'min' ? current.min[axis] : anchor === 'max' ? current.max[axis] :
+      (current.min[axis] + current.max[axis]) / 2;
+    const anchorX = x(reference('x', controls.draft.anchorX)), anchorZ = y(reference('z', controls.draft.anchorZ));
+    context.strokeStyle = '#ffce80'; context.lineWidth = 1.5; context.setLineDash([3, 3]);
+    context.beginPath();
+    context.moveTo(anchorX, y(bounds.min.z)); context.lineTo(anchorX, y(bounds.max.z));
+    context.moveTo(x(bounds.min.x), anchorZ); context.lineTo(x(bounds.max.x), anchorZ);
+    context.stroke(); context.setLineDash([]);
+  }
   const [spanWidth, spanDepth] = facilityDimensions(bounds);
-  context.fillStyle = '#dbe8ef'; context.font = '600 13px system-ui'; context.textAlign = 'center';
+  context.fillStyle = '#dbe8ef'; context.font = precision ? '600 11px system-ui' : '600 13px system-ui'; context.textAlign = 'center';
   context.fillText('N  ·  ' + formatFacilityMeasure(spanWidth) + ' m', x((bounds.min.x + bounds.max.x) / 2), y(bounds.min.z) - 9);
   context.translate(x(bounds.min.x) - 10, y((bounds.min.z + bounds.max.z) / 2));
   context.rotate(-Math.PI / 2); context.fillText(formatFacilityMeasure(spanDepth) + ' m', 0, 0);

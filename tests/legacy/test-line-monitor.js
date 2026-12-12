@@ -510,7 +510,11 @@ async function run() {
   const beforeDraws = f.monitor.stats.draws;
   for (let index = 0; index < 60; index++) step(f);
   assert(f.monitor.stats.draws - beforeDraws <= 4, 'Visible live telemetry redraws at the configured 4 Hz.');
+  assert.equal(f.monitor.editorOwnerForScreen(f.entry.plane), null, 'The editor picker ignores simulation screens.');
   f.monitor.sync('hall', 0, true); assert.equal(f.entry.active, false); assert(f.entry.model.records.every(record => record.variables.entryCount === 0));
+  assert.equal(f.monitor.editorOwnerForScreen(f.entry.plane), f.board);
+  assert.equal(f.monitor.editorOwnerForScreen(f.entry.backPlane), f.board);
+  assert.equal(f.monitor.editorOwnerForScreen(f.entry.bar.planes[0]), null, 'Only the monitor faces select the authored object.');
   f.visuals.dispose(); f.runtime.stop(); f.monitor.dispose();
   assert.equal(f.monitor.entries.size, 0); assert.equal(f.entry.plane.parent, null);
   assert(!Object.keys(f.ctx.raycontrol.states).some(key => key.startsWith(f.monitor.prefix)));

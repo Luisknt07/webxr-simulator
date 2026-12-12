@@ -199,6 +199,17 @@ export default class ProjectClient {
     return (await this.request('GET', '/projects/' + encodeURIComponent(id) + suffix)).project;
   }
   async listRevisions(id) { return (await this.request('GET', '/projects/' + encodeURIComponent(id) + '/revisions')).revisions; }
+  async getCatalogScene(source, sceneId, edit = false) {
+    const path = '/library/original-scenes/' + encodeURIComponent(source) + '/' + encodeURIComponent(sceneId);
+    return (await this.request('GET', path + (edit ? '?edit=1' : ''))).project;
+  }
+  async saveCatalogOriginal({source, sceneId}, name, document, expectedRevision) {
+    const identity = this.scopeIdentity();
+    const savedDocument = await this.stageDocument(snapshot(document));
+    this.assertIdentity(identity);
+    return (await this.request('PUT', '/library/original-scenes/' + encodeURIComponent(source) + '/' + encodeURIComponent(sceneId),
+      {name, document: savedDocument, expectedRevision})).project;
+  }
   async createProject(name, document) {
     const identity = this.scopeIdentity();
     const savedDocument = await this.stageDocument(snapshot(document));

@@ -214,7 +214,13 @@ export default class ImmersiveStudioMenu {
       if (this.editor.dirty) throw new Error('Conserva tus cambios desde el editor antes de abrir otro escenario.');
       const generation = this.generation, owner = this.client.user && this.client.user.id;
       let project, roomId;
-      if (item.kind === 'public' || item.kind === 'library') { const access = this.editor.accessView; const result = item.kind === 'public' && access && access.publicProject ? await access.publicProject(item.scene.id) : await this.editor.projectClient.request('GET', '/' + item.kind + '/scenes/' + encodeURIComponent(item.scene.id)); project = result.project; roomId = item.scene.roomId; }
+      if (item.kind === 'public' || item.kind === 'library') {
+        const access = this.editor.accessView;
+        const result = access?.catalogScene ? await access.catalogScene(item.kind, item.scene.id) :
+          item.kind === 'public' && access?.publicProject ? await access.publicProject(item.scene.id) :
+          await this.editor.projectClient.request('GET', '/' + item.kind + '/scenes/' + encodeURIComponent(item.scene.id));
+        project = result.project; roomId = item.scene.roomId;
+      }
       else if (item.kind === 'project') {
         project = await this.editor.projectClient.getProject(item.project.id);
         const scenes = project.document.studio && project.document.studio.scenes || [];

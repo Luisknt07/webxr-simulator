@@ -38,7 +38,60 @@ function harness() {
   return {editor, tools, document};
 }
 
+function testGroupedMonitor() {
+  const {editor, tools, document} = harness();
+  const monitor = document.addPrimitive('hall', 'box');
+  const machine = document.addPrefab('hall', 'conveyor', 'roller-middle');
+  const other = document.addPrimitive('hall', 'box');
+  document.setTransform(monitor, {position: [0, 1.5, 2]});
+  document.setTransform(other, {position: [4, 0, 0]});
+  const id = object => object.userData.editorId;
+  document.setBehaviors(monitor, [{type: 'lineMonitor', targetId: id(machine), scope: 'line'}]);
+  const members = [monitor, machine, other].map(id);
+  document.setStudio({groups: [{id: 'monitor-group', name: 'Installation', roomId: 'hall', members}]});
+  const pose = object => [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()];
+  const machinePose = pose(machine), otherPose = pose(other);
+  const drag = (mode, change) => {
+    editor.toolMode = mode;
+    editor.transform.dragging = true;
+    editor.transform.dispatchEvent({type: 'dragging-changed', value: true});
+    change();
+    editor.transform.dispatchEvent({type: 'objectChange'});
+    editor.transform.dragging = false;
+    editor.transform.dispatchEvent({type: 'dragging-changed', value: false});
+  };
+
+  editor.select(monitor);
+  assert.deepEqual(tools.objects(), [monitor]);
+  for (const [mode, change] of [
+    ['translate', () => { monitor.position.x += 1; }],
+    ['rotate', () => { monitor.rotation.y += Math.PI / 2; }],
+    ['scale', () => { monitor.scale.x *= 2; }]
+  ]) {
+    const previous = pose(monitor);
+    drag(mode, change);
+    assert.notDeepEqual(pose(monitor), previous);
+    assert.deepEqual(pose(machine), machinePose, `Monitor ${mode} must leave its linked machine in place.`);
+    assert.deepEqual(pose(other), otherPose, `Monitor ${mode} must leave the other group members in place.`);
+  }
+  assert.deepEqual(document.studio.groups[0].members, members);
+  assert.equal(document.getBehaviors(monitor)[0].targetId, id(machine));
+
+  editor.select(machine);
+  tools.selectObject(monitor, {shiftKey: true});
+  assert.deepEqual(tools.objects(), [machine, monitor]);
+  drag('translate', () => { monitor.position.x += 1; });
+  assert.equal(machine.position.x, machinePose[0] + 1, 'Explicitly selecting a monitor and a machine transforms both.');
+  assert.deepEqual(pose(other), otherPose, 'Explicit selection only moves its chosen members.');
+
+  const monitorX = monitor.position.x;
+  editor.select(other);
+  drag('translate', () => { other.position.x += 2; });
+  assert.equal(monitor.position.x, monitorX + 2, 'Dragging a regular group member still moves the saved group.');
+}
+
 async function run() {
+  testGroupedMonitor();
   const {editor, tools, document} = harness();
   const legacy = await document.serialize(); assert(!Object.hasOwn(legacy, 'studio'));
   assert.equal(studioSchema.sceneEntries(document).length, 10, 'The level inventory does not depend on optional Studio labels.');

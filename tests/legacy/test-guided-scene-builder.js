@@ -34,6 +34,32 @@ async function run() {
   assert.equal(guide.planFromInstruction('3 bandas en recta, longitud 3,2 metros, velocidad de 0,8 m/s').speed, .8);
   assert(!guidedPlanDiagram(Object.assign({}, requested, {title: '<script>alert(1)</script>'})).includes('<script>'));
   const resource = catalog.RESOURCES.find(value => value.id === 'library:widget.lineMonitor'); assert(resource); assert.equal(resource.action.method, 'addLineMonitor'); assert(catalog.matches(resource, 'monitor widget'));
+  {
+    const f = harness.setup(), robot = f.document.addPrefab('hall', 'robot', 'articulated-general'), lift = f.document.addPrefab('hall', 'vehicle', 'forklift-electric-4w');
+    f.document.setTransform(robot, {position: [4, 0, -3], rotation: [0, Math.PI / 2, 0]});
+    const e = {document: f.document, roomId: 'hall', selected: robot, active: true, ctx: {}, inspector: {}, orbit: {target: new THREE.Vector3()},
+      canEditDocument: () => true, perform: async action => action(), select(object) { this.selected = object; }, showInspectorTab(tab) { this.tab = tab; }};
+    const widgets = new monitor.MonitorWidgetTools(e), depth = f.document.undoStack.length;
+    const screen = await widgets.add();
+    assert.equal(e.selected, screen);
+    assert.equal(e.tab, 'object');
+    assert.equal(f.document.undoStack.length, depth + 1);
+    assert.equal(widgets.config(screen).targetId, robot.userData.editorId);
+    assert.equal(widgets.config(screen).stationView, 'station');
+    assert.equal(widgets.config(screen).scope, 'module');
+    assert(widgets.bindingOptions(screen).some(option => option.value === lift.userData.editorId), 'Vehicle and robot bindings use the same equipment types as the monitor renderer.');
+    const initial = screen.position.clone(), robotPosition = robot.position.clone();
+    await widgets.place(screen, 'left');
+    assert(screen.position.distanceTo(initial) > .5);
+    assert(robot.position.equals(robotPosition));
+    assert.notEqual(screen.parent, robot);
+    await f.document.undo();
+    assert(f.document.getObject(screen.userData.editorId).position.distanceTo(initial) < 1e-6);
+    f.document.setBehaviors(robot, [...f.document.getBehaviors(robot), {type: 'lineMonitor', targetId: lift.userData.editorId}]);
+    assert.equal(widgets.placementTarget(robot), null, 'The placement shortcut must never move an entire machine just because it has a monitor.');
+    validateDocument(await f.document.serialize(), value => value);
+    release(f);
+  }
   for (const options of [{shape: 'straight', conveyorCount: 2}, {shape: 'l', conveyorCount: 3}, {shape: 'l', conveyorCount: 5, turn: 'curve'}, {shape: 't', conveyorCount: 6, routing: 'quality'}, {shape: 'y', conveyorCount: 5}, {shape: 'l', conveyorCount: 3, automatic: false}, {shape: 'straight', conveyorCount: 2, processor: 'process'}]) {
     const f = harness.setup(), depth = f.document.undoStack.length, before = await f.document.serialize(), plan = guide.normalizePlan(Object.assign({quantity: 12}, options));
     const result = buildGuidedScene(f.document, 'hall', plan, {scene: f.scene});

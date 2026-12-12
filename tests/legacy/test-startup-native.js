@@ -29,6 +29,8 @@ const THREE = Object.assign({}, baseThree, {
 });
 function canvas() {
   const draw = new Proxy({
+    textRuns: [],
+    fillText(text) { this.textRuns.push(text); },
     getImageData() { return {data: new Uint8ClampedArray(4)}; },
     measureText() { return {width: 0}; }
   }, {get(target, key) { return key in target ? target[key] : () => {}; }});
@@ -209,18 +211,28 @@ async function testNativePanoramaSelection(ctx, document) {
 }
 
 async function testNativeInformationPanels(ctx, document) {
-  const infoPanels = await load("modules/turismo/functions/museo/stations/InfoPanels.js");
+  const {default: BehaviorRuntime} = await load("packages/tools/editor/src/BehaviorRuntime.js");
   const panel = document.getObjects('hall').find(object =>
     document.getBehaviors(object).some(behavior => behavior.type === 'info' && behavior.title === '¡BIENVENIDO!'));
   assert.ok(panel, 'Use the real WELCOME panel created from the shipped hall');
   const glyph = panel.getObjectByName('textMesh');
-  assert.ok(glyph && glyph.text.includes('¡BIENVENIDO!'), 'The native ECS creates the translated panel text before editor registration');
+  assert.ok(glyph && !glyph.isMesh, 'The original text slot is registered without generating a second display');
   const panelId = panel.userData.editorId, glyphId = glyph.userData.editorId;
   assert.equal(document.getObject(glyphId), glyph, 'Generated text keeps its saved native ID for project compatibility');
   assert.equal(document.getEditableObject(glyph), panel, 'Clicking native SDF letters selects their whole information panel');
   assert(!document.getObjects('hall').includes(glyph), 'Generated SDF letters are not separate authoring objects');
   const before = await document.serialize();
   const info = object => document.getBehaviors(object).find(behavior => behavior.type === 'info');
+  assert.equal(info(panel).messageType, 'welcome');
+  assert.equal(info(panel).presentation, 'nearby');
+  const runtime = new BehaviorRuntime(ctx, {
+    getObjects: () => [panel],
+    getBehaviors: object => document.getBehaviors(object)
+  }, null, message => assert.fail(message));
+  const cameraPosition = ctx.camera.position.clone();
+  const bringCamera = offset => ctx.camera.position.copy(panel.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3(offset, 0, 0));
+  const card = () => panel.children.find(child => child.userData.editorRuntimeHelper);
+  const renderedText = () => card().material.map.image.getContext('2d').textRuns;
   const editText = (object, title, text) => {
     const behaviors = document.getBehaviors(object);
     const config = behaviors.find(behavior => behavior.type === 'info');
@@ -229,10 +241,22 @@ async function testNativeInformationPanels(ctx, document) {
   };
   try {
     editText(panel, 'Bienvenidos al laboratorio', 'Recorre el escenario.\nPuedes editar este texto y sus tildes: simulación.');
-    infoPanels.execute(ctx, 0, 0);
-    ctx.world.execute(0, 0);
-    assert.equal(glyph.text, info(panel).title + '\n \n' + info(panel).text,
-      'Editing the native info properties updates the actual ECS text');
+    const styles = document.getBehaviors(panel);
+    Object.assign(styles.find(behavior => behavior.type === 'info'), {
+      messageType: 'guide', backgroundColor: '#19323f', accentColor: '#ffb84c', backgroundOpacity: .8
+    });
+    document.setBehaviors(panel, styles);
+    runtime.start('hall');
+    bringCamera(6);
+    runtime.execute(.1, 0);
+    assert(!card(), 'The legacy proximity panel remains lazy outside its reading distance');
+    bringCamera(2);
+    runtime.execute(.1, .1);
+    assert(renderedText().includes('Bienvenidos al laboratorio'));
+    assert(renderedText().includes('INSTRUCCIONES'));
+    assert(renderedText().includes('Puedes editar este texto y sus tildes: simulación.'));
+    runtime.stop();
+    assert(!card(), 'Leaving play mode releases the card');
     const snapshot = document.captureObject(glyph);
     assert.equal(snapshot.record.descriptor.nativeId, panelId, 'Ctrl+C over letters captures the panel asset instead of an uncloneable TextMesh');
     const copy = await document.pasteObject(snapshot, 'hall', 1.25);
@@ -254,12 +278,16 @@ async function testNativeInformationPanels(ctx, document) {
       'Saving and reopening preserves the copied text, formatting and billboard behavior');
     assert.equal(info(panel).title, 'Título original', 'Saving and reopening also preserves the native title override');
     assert.equal(document.getObject(glyphId), glyph, 'The native text identity survives loading saved panel edits');
-    infoPanels.execute(ctx, 0, 0);
-    ctx.world.execute(0, 0);
-    assert.equal(glyph.text, 'Título original\n \nContenido del panel original.', 'The reopened native panel renders its saved Spanish text');
+    runtime.start('hall');
+    runtime.execute(.1, 0);
+    assert(renderedText().includes('Contenido del panel original.'));
+    assert(renderedText().includes('INSTRUCCIONES'));
+    assert.equal(info(panel).accentColor, '#ffb84c');
+    assert.equal(info(restored).backgroundOpacity, .8);
   } finally {
+    runtime.stop();
+    ctx.camera.position.copy(cameraPosition);
     await document.load(before);
-    infoPanels.execute(ctx, 0, 0);
     ctx.world.execute(0, 0);
   }
 }

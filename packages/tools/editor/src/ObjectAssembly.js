@@ -33,7 +33,7 @@ export default class ObjectAssembly {
     const data = object.userData || {};
     if (data.editorHelper || data.editorRuntimeHelper) return false;
     const behaviors = document.getBehaviors(object);
-    if (behaviors.some(config => ['conveyor', 'sensor', 'control', 'portal', 'float', 'painting', 'graffiti', 'note',
+    if (behaviors.some(config => ['conveyor', 'sensor', 'control', 'lineMonitor', 'portal', 'float', 'painting', 'graffiti', 'note',
       'billboard', 'info', 'decal', 'sound', 'animation', 'news', 'teleport', 'motion'].includes(config.type))) return false;
     if (behaviors.some(config => config.type === 'collision' && (config.enabled === false || config.mode === 'trigger'))) return false;
     const product = behaviors.find(config => config.type === 'product');

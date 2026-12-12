@@ -146,7 +146,7 @@ function buildPublicDemoScene({THREE,schema,document,roomId,scene,base,ConveyorA
   document.setProperty(floor,'name','DEMOSTRACIÓN · rutas R1/R2/R3/R4, muelles y recorrido peatonal');additions.push(floor);
   const doors=dockLayout.doors;
   const message=(title,text,position,width=1.3,options)=>part('Guía · '+title,'#172d42',position,[width,.625*width,.025],[Object.assign(schema.defaultBehavior('info'),{
-    title,text,presentation:'contextual',width,revealDistance:4.5,fadeDistance:.65,fadeTime:.22,gazeAngle:105,fontSize:.045
+    title,text,messageType:'guide',presentation:'contextual',width,revealDistance:4.5,fadeDistance:.65,fadeTime:.22,gazeAngle:105,fontSize:.045
   },options)]);
   // A separate manual station uses native open cargo and individual bodies.
   part('Embalaje manual · tablero de trabajo','#52626b',[.1,.88,-6.8],[2.8,.08,1.2],[solid()]);

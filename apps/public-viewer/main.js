@@ -45,7 +45,7 @@ function openAccess(purpose) {
   accessDialog.querySelector('p').textContent=purpose==='rooms'?'Crea una sesión o únete con un código desde el servidor de SMART-TWIN de tu institución. Abre su dirección e inicia sesión para compartir el escenario y conversar con tu grupo.':'La demostración está abierta a todos. Para explorar más escenarios, crear y guardar proyectos, abre el servidor privado de tu organización. Solicita la dirección a su administrador.';
   if (purpose === 'edit') {
     accessDialog.querySelector('h2').textContent = 'Editar escenario';
-    accessDialog.querySelector('p').textContent = 'Abre el servidor de SMART-TWIN de tu organización e inicia sesión con una cuenta de edición. En la demostración, pulsa Editar escenario para personalizar una copia.';
+    accessDialog.querySelector('p').textContent = 'Abre el servidor de SMART-TWIN de tu organización e inicia sesión con una cuenta de edición. Con Editar escenario puedes abrir el original disponible en tu espacio.';
   }
   if (accessDialog.showModal) accessDialog.showModal(); else accessDialog.setAttribute('open', '');
 }

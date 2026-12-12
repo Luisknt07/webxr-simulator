@@ -31,7 +31,28 @@ assert(full.children.length<=8);assert.equal(new Set(full.children.filter(m=>m.m
 const face=full.children.find(m=>m.name.startsWith('Señales de seguridad')),colors=face.geometry.attributes.color;
 for(const color of Object.values(signs.COLORS)){const c=new THREE.Color(color).convertSRGBToLinear();assert(Array.from({length:colors.count},(_,i)=>i).some(i=>Math.abs(colors.getX(i)-c.r)<1e-5&&Math.abs(colors.getY(i)-c.g)<1e-5&&Math.abs(colors.getZ(i)-c.b)<1e-5),'Missing safety colour '+color);}
 for(const mesh of full.children){const g=mesh.geometry,p=g.attributes.position,n=g.attributes.normal;for(let i=0;i<g.index.count;i+=3){const a=g.index.getX(i),b=g.index.getX(i+1),c=g.index.getX(i+2),cross=new THREE.Vector3().fromBufferAttribute(p,b).sub(new THREE.Vector3().fromBufferAttribute(p,a)).cross(new THREE.Vector3().fromBufferAttribute(p,c).sub(new THREE.Vector3().fromBufferAttribute(p,a)));assert(cross.dot(new THREE.Vector3().fromBufferAttribute(n,a))>0,'Every sign, stripe and floor arrow has outward winding.');}}
-assert.throws(()=>factory.normalize({...all,signs:[[0,0,0,6,4]]}),/Tipo de señal/);
+assert.throws(()=>factory.normalize({...all,signs:[[0,0,0,signs.catalog.length,4]]}),/Tipo de señal/);
 for(const tuple of [[0,0,0,1,4,-1,1],[0,0,0,1,4,1,2],[0,0,0,1,4,1]])assert.throws(()=>factory.normalize({...all,signs:[tuple]}));
 assert(face.geometry.boundingBox.max.y<.031,'Legacy signs are attached to the floor instead of floating at eye height.');
+for (const preset of signs.catalog.slice(6)) {
+  assert.deepEqual(signs.specification('TEXTO PERSONALIZADO', preset.kind), {category: preset.category, symbol: preset.symbol});
+  const {polygons} = signs.artwork(preset.text, preset.kind);
+  for (const {points} of polygons) {
+    assert(points.every(point => point.every(Number.isFinite)), preset.label);
+    for (let index = 0; index < points.length; index++) {
+      const [a, b, c] = [0, 1, 2].map(offset => points[(index + offset) % points.length]);
+      assert((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) >= -1e-9, preset.label + ' uses convex pieces with outward winding');
+    }
+  }
+}
+const dense = {type: all.type, version: all.version, bounds: all.bounds, floorY: all.floorY};
+assert.equal(factory.createVisual(THREE, dense).children.length, 0, 'A blank paint layer does not draw slab joints over the floor texture.');
+const presets = signs.catalog.slice(6, 6 + factory.LIMITS.signs - 1).concat(signs.catalog.at(-1));
+dense.texts = presets.map(preset => preset.text);
+dense.signs = presets.map((preset, index) => [index % 8 - 4, Math.floor(index / 8) - 4, 0, preset.kind, factory.LABELS.length + index]);
+const denseVisual = factory.createVisual(THREE, dense, () => ({getContext: () => ({clearRect() {}, fillText() {}})}));
+const atlas = denseVisual.children.find(mesh => mesh.material.map).material.map.image;
+assert.deepEqual([atlas.width, atlas.height], [1024, 1024]);
+assert.equal(denseVisual.children.filter(mesh => mesh.material.map).length, 2);
+assert.equal(new Set(denseVisual.children.filter(mesh => mesh.material.map).map(mesh => mesh.material.map)).size, 1);
 console.log('Industrial signs: floor/wall mounting, millimetre surface clearance, outward readable faces, standard pictograms/colours, floor stripes, one atlas and at most eight batches passed.');

@@ -77,6 +77,64 @@ async function run() {
     assert.equal((await request('/api/projects/' + projectId, 'PUT', {name: 'Too large', expectedRevision: oldRevision, document: large}, alpha.cookie)).data.code, 'storage_quota_exceeded'); assert.equal(store.getProject(projectId).revision, oldRevision); assert.deepEqual(api.studio.access.usage(alpha.user.id), beforeUsage);
     assert.equal((await request('/api/assets', 'POST', Buffer.alloc(2048), alpha.cookie)).data.code, 'storage_quota_exceeded');
     api.studio.access.setQuota(alpha.user.id, {maxProjects: 3, storageBytes: 40 * 1024 * 1024}); assert.equal((await request('/api/projects', 'POST', {name: 'Expanded quota', document: empty()}, alpha.cookie)).status, 201);
+
+    const originalUrl = '/api/library/original-scenes/public/l-transfer';
+    const openOriginal = (identity, edit) => request(originalUrl + (edit ? '?edit=1' : ''), 'GET', undefined, identity.cookie);
+    const saveOriginal = (identity, document, expectedRevision, headers) => request(originalUrl, 'PUT',
+      {name: 'Updated L', document, expectedRevision}, identity.cookie, headers);
+    const baseline = (await request('/api/public/scenes/l-transfer')).data.project;
+    const initial = (await openOriginal(alpha, true)).data.project;
+    assert.equal(initial.id, null);
+    assert.equal(initial.revision, 0);
+    assert.equal(initial.catalogOriginal.scope, 'account');
+    assert.equal(initial.catalogView.key, baseline.id);
+    assert.equal((await request(originalUrl)).status, 401);
+    const authored = empty();
+    const box = {id: 'custom-original-fixture', name: 'Measuring block', descriptor: {type: 'box'}, position: [1,0,0], quaternion: [0,0,0,1], scale: [1,1,1]};
+    authored.rooms.hall.additions.push(box);
+    assert.equal((await saveOriginal(alpha, authored, 0, {'x-studio-user': beta.user.id})).status, 409);
+    const original = await saveOriginal(alpha, authored, 0);
+    assert.equal(original.status, 200, JSON.stringify(original.data));
+    const stored = original.data.project;
+    assert.equal(stored.revision, 1);
+    assert.equal(api.studio.access.usage(alpha.user.id).projects, 3);
+    assert.equal((await request('/api/projects', 'POST', {name: 'Still over quota', document: empty()}, alpha.cookie)).data.code, 'project_quota_exceeded');
+    assert.equal((await saveOriginal(alpha, authored, 0)).status, 409);
+    assert.equal((await openOriginal(alpha, true)).data.project.id, stored.id);
+    const revising = structuredClone(authored);
+    revising.rooms.hall.additions[0].position[0] = 2;
+    const revision = await saveOriginal(alpha, revising, stored.revision);
+    assert.equal(revision.data.project.id, stored.id);
+    assert.equal(revision.data.project.revision, 2);
+    assert.equal((await saveOriginal(alpha, authored, stored.revision)).status, 409);
+    const inScene = (await openOriginal(alpha, false)).data.project;
+    assert.equal(inScene.access.canEdit, false);
+    assert.deepEqual(inScene.catalogView, revision.data.project.catalogView);
+    assert.equal(inScene.document.rooms.hall.additions[0].position[0], 2);
+    assert.deepEqual((await openOriginal(beta, false)).data.project.document, baseline.document);
+    assert.equal((await request('/api/projects/' + stored.id, 'GET', undefined, beta.cookie)).status, 403);
+
+    const sharedDocument = structuredClone(authored);
+    sharedDocument.rooms.sound = {overrides: [], additions: []};
+    for (const roomId of ['hall', 'sound']) {
+      const upload = await request('/api/assets', 'POST', Buffer.from('Shared original fixture ' + roomId), admin.cookie, {'x-asset-mime': 'text/plain'});
+      assert.equal(upload.status, 201);
+      const id = 'import-original-' + roomId;
+      sharedDocument.imports.push({...upload.data.asset, id, path: roomId + '.txt'});
+      sharedDocument.rooms[roomId].additions.push({...box, id: 'custom-import-' + roomId, descriptor: {importId: id}});
+    }
+    const shared = await saveOriginal(admin, sharedDocument, 0);
+    assert.equal(shared.data.project.catalogOriginal.scope, 'workspace');
+    const sharedView = (await openOriginal(beta, false)).data.project.document;
+    assert.equal(sharedView.rooms.hall.additions[0].position[0], 1);
+    assert.deepEqual(Object.keys(sharedView.rooms), ['hall']);
+    assert.deepEqual(sharedView.imports.map(record => record.id), ['import-original-hall']);
+    assert.equal((await request(sharedDocument.imports[0].url, 'GET', undefined, beta.cookie)).status, 200);
+    assert.equal((await request(sharedDocument.imports[1].url, 'GET', undefined, beta.cookie)).status, 403);
+    assert.equal((await request(sharedDocument.imports[0].url)).status, 401);
+    assert.equal((await openOriginal(alpha, false)).data.project.document.rooms.hall.additions[0].position[0], 2);
+    assert.deepEqual((await request('/api/public/scenes/l-transfer')).data.project.document, baseline.document);
+
     const tooPublic = await request('/api/publication/scenes', 'PUT', {scenes: [0,1,2].map(i => ({id: 'scene-' + i, projectId, roomId: 'hall', name: 'Public ' + i}))}, admin.cookie); assert.equal(tooPublic.data.code, 'public_scene_limit');
     assert.equal((await request('/api/publication/scenes', 'PUT', {scenes: []}, beta.cookie)).status, 403);
     const gp = await request('/api/projects', 'POST', {name: 'Inactive gamma', document: empty()}, gamma.cookie); assert.equal(gp.status, 201);
@@ -84,7 +142,7 @@ async function run() {
     const dry = api.studio.access.maintenance({dryRun: true}); assert(dry.eligible.some(value => value.userId === gamma.user.id)); assert(dry.skipped.some(value => value.userId === alpha.user.id)); assert.equal(store.getProject(gp.data.project.id).revision, 1);
     const clean = api.studio.access.maintenance({dryRun: false}); assert(clean.deleted.includes(gamma.user.id)); assert.throws(() => store.getProject(gp.data.project.id)); assert.equal(store.getProject(projectId).revision, oldRevision); assert.equal(store.getProject(legacy.id).revision, 1); assert(api.studio.db.prepare('SELECT 1 FROM studio_users WHERE id=?').get(gamma.user.id)); assert.throws(() => api.studio.access.userFolder('../outside'));
     assert.deepEqual(errors, []);
-    console.log('Project access: private ownership and legacy protection, authenticated library/two public projections, 2-project/20MiB quotas and atomic rollback, private assets, viewer/editor sharing, user folders and future 30-day cleanup protections passed.');
+    console.log('Project access: private ownership and legacy protection, authenticated projections, original scene persistence, 2-project/20MiB quotas and atomic rollback, private assets, sharing, user folders and 30-day cleanup passed.');
   } finally { await new Promise(resolve => server.close(resolve)); api.close(); const checked = __layout.map(path.resolve(temporary)); assert(checked.startsWith(__layout.map(path.resolve(os.tmpdir())) + path.sep) && path.basename(checked).startsWith('hello-project-access-')); fs.rmSync(checked, {recursive: true, force: true}); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

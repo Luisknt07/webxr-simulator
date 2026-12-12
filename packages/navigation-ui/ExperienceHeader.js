@@ -48,7 +48,7 @@ function sceneAction(actions, action, label, title, onOpen) {
   return button;
 }
 export function createSceneSaveButton(actions, onOpen) {
-  const button = sceneAction(actions, 'save', 'Guardar', 'Guardar y ver escenas guardadas', onOpen);
+  const button = sceneAction(actions, 'save', 'Guardar', 'Guardar una copia del recorrido y abrir escenas guardadas', onOpen);
   button.setAttribute('aria-haspopup', 'dialog');
   return button;
 }

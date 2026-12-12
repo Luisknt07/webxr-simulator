@@ -2,12 +2,11 @@ import * as THREE from 'three';
 import bindDesktopPanelPointer from '../../../packages/render-three/src/DesktopPanelPointer.cjs';
 import spatialPanel from '../../../packages/render-three/src/SpatialPanel.cjs';
 import {facilityLayoutSession} from './FacilityLayout.js';
-import {FACILITY_ANCHORS, FACILITY_APPEARANCE_GROUPS, FACILITY_APPEARANCE_TABS, FACILITY_DESIGNS, FACILITY_DIMENSIONS, FACILITY_FINISH_COLORS, FACILITY_FINISH_FIELDS, FACILITY_FINISH_GROUPS, FACILITY_FINISH_PRESETS, FACILITY_FLOOR_BLUE, FACILITY_KEYPAD_KEYS, FACILITY_LEGEND, FACILITY_LIGHTS, describeFacilitySelection, drawFacilityMap, facilityFinishText,
-  facilityDimensions, facilityDimensionText, facilityLayoutControls, facilityObjectAt, formatFacilityMeasure} from './FacilityLayoutControls.js';
+import {FACILITY_ANCHORS, FACILITY_APPEARANCE_GROUPS, FACILITY_APPEARANCE_TABS, FACILITY_DESIGNS, FACILITY_DIMENSIONS, FACILITY_FINISH_COLORS, FACILITY_FINISH_FIELDS, FACILITY_FINISH_GROUPS, FACILITY_FINISH_PRESETS, FACILITY_FLOOR_BLUE, FACILITY_KEYPAD_KEYS, FACILITY_LEGEND, FACILITY_LIGHTS, FACILITY_STEPS, describeFacilitySelection, drawFacilityMap, facilityFinishText,
+  facilityDimensions, facilityDimensionText, facilityLayoutControls, facilityObjectAt, facilityStepLabel, formatFacilityMeasure} from './FacilityLayoutControls.js';
 
 const WIDTH = 1024, HEIGHT = 576, BOARD_WIDTH = 2.85, BOARD_HEIGHT = BOARD_WIDTH * HEIGHT / WIDTH;
 const MAP = {x: 24, y: 78, width: 536, height: 368};
-const STEPS = [.1, .5, 1, 5];
 const TEXT = '#eff8fa', MUTED = '#b9d2db', ACCENT = '#a8e0d5', ERROR = '#ffd0bb';
 
 export default class FacilityLayoutBoard {
@@ -21,7 +20,7 @@ export default class FacilityLayoutBoard {
     this.eye = new THREE.Vector3();
     this.sceneQuaternion = new THREE.Quaternion();
     this.presses = new Map();
-    this.stepIndex = 1;
+    this.stepIndex = FACILITY_STEPS.indexOf(.5);
     this.appearanceTab = 'designs';
   }
 
@@ -169,13 +168,6 @@ export default class FacilityLayoutBoard {
     if (this.controls === controls && this.plane) this.paintIfChanged();
   }
 
-  step(key, direction, maximum) {
-    const controls = this.controls, [width, depth, height] = facilityDimensions(controls.current);
-    const base = Number.isFinite(controls.draft[key]) ? controls.draft[key] : {width, depth, height}[key];
-    const value = Math.round((base + direction * STEPS[this.stepIndex]) * 1000) / 1000;
-    controls.edit(key, THREE.Math.clamp(value, 2, maximum));
-  }
-
   text(value, x, y, size = 20, color = TEXT, width = 406) {
     const d = this.drawing;
     d.font = '600 ' + size + 'px system-ui'; d.fillStyle = color;
@@ -224,7 +216,7 @@ export default class FacilityLayoutBoard {
     this.text('Medidas actuales', 586, 85, 21);
     this.text(facilityDimensionText(controls.current) + ' · ' + formatFacilityMeasure(width * depth) + ' m²', 586, 114, 20, ACCENT);
     if (this.showingAppearance) this.drawDesigns();
-    else if (controls.keypad) this.drawKeypad();
+    else if (controls.keypad?.source === 'board') this.drawKeypad();
     else {
       if (!controls.blocked) this.drawFields();
       const detail = controls.proposal?.issues[0];
@@ -235,9 +227,23 @@ export default class FacilityLayoutBoard {
   }
 
   showAppearanceTab(tab, slot = this.appearanceSlot) {
+    if (tab !== this.appearanceTab || slot !== this.appearanceSlot) this.appearancePage = null;
     this.appearanceTab = tab;
     this.appearanceSlot = slot;
     this.drawnVersion = null;
+  }
+
+  pageOf(options, size, y, activeId) {
+    const pages = Math.ceil(options.length / size);
+    const active = options.findIndex(option => option.id === activeId);
+    const index = Math.max(0, Math.min(pages - 1, this.appearancePage ?? Math.floor(active / size)));
+    if (pages > 1) {
+      const change = offset => { this.appearancePage = index + offset; this.drawnVersion = null; };
+      this.button('page-previous', '‹', 586, y, 76, 29, () => change(-1), index > 0 && !this.controls.busy);
+      this.text((index + 1) + ' / ' + pages, 770, y + 15, 17, MUTED, 75);
+      this.button('page-next', '›', 923, y, 76, 29, () => change(1), index + 1 < pages && !this.controls.busy);
+    }
+    return options.slice(index * size, (index + 1) * size);
   }
 
   drawDesigns() {
@@ -250,7 +256,7 @@ export default class FacilityLayoutBoard {
       left += widths[index] + 5;
     });
     if (tab === 'designs') {
-      FACILITY_DESIGNS.forEach((design, index) => this.drawAppearanceOption(design, 'design:' + design.id, 188 + index * 69,
+      this.pageOf(FACILITY_DESIGNS, 5, 497, c.appearance).forEach((design, index) => this.drawAppearanceOption(design, 'design:' + design.id, 188 + index * 60,
         c.isDesignActive(design.id), enabled, () => c.chooseAppearance(design.id)));
     } else if (tab === 'finishes') {
       this.drawFinishes(enabled);
@@ -263,15 +269,17 @@ export default class FacilityLayoutBoard {
           () => this.showAppearanceTab(tab, slot), !c.busy && c.appearanceSlots.has(slot), slot === current));
       const group = FACILITY_APPEARANCE_GROUPS[tab][current];
       const textures = tab === 'textures', available = enabled && c.appearanceSlots.has(current);
+      const spacing = textures ? 33 : 61;
       const customize = () => this.showAppearanceTab('finishes', current);
-      group.options.forEach((option, index) => {
+      const options = textures ? this.pageOf(group.options, 7, 469, c.appearanceOption(tab, current)) : group.options;
+      options.forEach((option, index) => {
         const active = c.appearanceOption(tab, current) === option.id;
-        this.drawAppearanceOption(option, 'option:' + option.id, 237 + index * (textures ? 41 : 61), active, available, () => {
+        this.drawAppearanceOption(option, 'option:' + option.id, 237 + index * spacing, active, available, () => {
           if (!active) c.chooseAppearanceOption(tab, current, option.id);
           if (textures && (active || option.id === 'original' && c.appearanceOption(tab, current) === option.id)) customize();
-        }, textures ? 36 : 54, textures);
+        }, textures ? spacing - 3 : 54, textures);
       });
-      if (textures) this.button('customize-texture', 'Personalizar acabado · ' + group.label, 586, 489, 413, 45, customize, available, true);
+      if (textures) this.button('customize-texture', 'Personalizar acabado · ' + group.label, 586, 506, 413, 42, customize, available, true);
     }
     const status = c.appearanceError || c.appearanceBlocked;
     if (status) this.text(status, 586, 566, 17, c.appearanceError ? ERROR : MUTED);
@@ -337,16 +345,16 @@ export default class FacilityLayoutBoard {
   drawFields() {
     const c = this.controls, enabled = !c.busy;
     this.text('Nuevas medidas', 586, 149, 21);
-    this.button('step', 'Paso ' + formatFacilityMeasure(STEPS[this.stepIndex]) + ' m', 846, 132, 153, 35,
-      () => { this.stepIndex = (this.stepIndex + 1) % STEPS.length; }, enabled);
-    FACILITY_DIMENSIONS.forEach(([key, label, maximum], index) => {
+    this.button('step', 'Paso ' + facilityStepLabel(FACILITY_STEPS[this.stepIndex]), 846, 132, 153, 35,
+      () => { this.stepIndex = (this.stepIndex + 1) % FACILITY_STEPS.length; }, enabled);
+    FACILITY_DIMENSIONS.forEach(([key, label], index) => {
       const y = 177 + index * 51;
       this.text(label, 586, y + 21, 20, TEXT, 149);
-      this.button(key + '-down', '−', 742, y, 53, 42, () => this.step(key, -1, maximum), enabled);
+      this.button(key + '-down', '−', 742, y, 53, 42, () => c.nudge(key, -1, FACILITY_STEPS[this.stepIndex]), enabled);
       const value = Number.isFinite(c.draft[key]) ? String(c.draft[key]).replace('.', ',') : '—';
       this.button('edit-' + key, value + ' m  ⌨', 803, y, 135, 42,
         () => this.showKeypad(key), enabled);
-      this.button(key + '-up', '+', 946, y, 53, 42, () => this.step(key, 1, maximum), enabled);
+      this.button(key + '-up', '+', 946, y, 53, 42, () => c.nudge(key, 1, FACILITY_STEPS[this.stepIndex]), enabled);
     });
     FACILITY_ANCHORS.forEach(([key, label, options], index) => {
       const selected = options.findIndex(([value]) => c.draft[key] === value);

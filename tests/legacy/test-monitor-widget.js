@@ -23,18 +23,36 @@ function makeDom() {
 }
 function fixture() {
   const f = harness.setup(), dom = makeDom(), messages = [];
-  const editor = {active: true, roomId: 'hall', projectGeneration: 1, document: f.document, ctx: {document: dom, scene: f.scene}, hooks: {renderScene: f.scene}, orbit: {target: new THREE.Vector3()}, toast: message => messages.push(message), select(object) { this.selected = object; }, focus() {}, async perform(action) { try { return await action(); } catch (error) { messages.push(error.message); return undefined; } }};
+  const editor = {
+    active: true, editable: true, roomId: 'hall', projectGeneration: 1, document: f.document,
+    ctx: {document: dom, scene: f.scene}, hooks: {renderScene: f.scene}, orbit: {target: new THREE.Vector3()},
+    inspector: {scrollTop: 100}, toast: message => messages.push(message), focus() {},
+    canEditDocument() { return this.editable; },
+    select(object) { this.selected = object; },
+    showInspectorTab(tab) { this.inspectorTab = tab; },
+    async perform(action) { try { return await action(); } catch (error) { messages.push(error.message); return undefined; } }
+  };
   return Object.assign(f, {editor, dom, messages});
 }
 async function run() {
   {
     const f = fixture(), machine = f.document.addPrefab('hall', 'conveyor'); f.editor.selected = machine; const tools = new monitor.MonitorWidgetTools(f.editor), before = f.document.undoStack.length;
     const inserted = await tools.add(); assert(inserted); assert.equal(f.document.undoStack.length, before + 1, 'Inserting a configured monitor is one undo action.');
-    assert.equal(f.document.getBehaviors(inserted)[0].targetId, machine.userData.editorId); assert(tools.dialog);
-    const selects = tools.dialog.querySelectorAll('select'), inputs = tools.dialog.querySelectorAll('input'); selects[1].value = 'module'; inputs[0].value = 'Monitor de prueba'; tools.dialog.querySelectorAll('form')[0].onsubmit({preventDefault() {}});
-    assert.equal(f.document.getBehaviors(inserted)[0].scope, 'module'); assert.equal(f.document.getBehaviors(inserted)[0].title, 'Monitor de prueba'); assert.equal(tools.dialog, null);
-    tools.openBinding(inserted); f.editor.projectGeneration++; const saved = JSON.stringify(f.document.getBehaviors(inserted)); tools.dialog.querySelectorAll('form')[0].onsubmit({preventDefault() {}}); assert.equal(JSON.stringify(f.document.getBehaviors(inserted)), saved); assert(tools.dialog.textContent.includes('El nivel cambió'));
-    tools.dispose(); assert.equal(f.dom.body.children.length, 0); release(f);
+    assert.equal(tools.config(inserted).targetId, machine.userData.editorId);
+    assert.equal(tools.config(inserted).scope, 'module');
+    assert.equal(f.editor.selected, inserted);
+    assert.equal(f.editor.inspectorTab, 'object');
+    assert.equal(f.editor.inspector.scrollTop, 0);
+    assert(tools.bindingOptions(inserted).some(option => option.value === machine.userData.editorId));
+    assert.equal(f.dom.body.children.length, 0, 'Monitor settings open in the inspector.');
+
+    f.editor.editable = false;
+    f.editor.select(machine);
+    tools.openBinding(inserted);
+    assert.equal(f.editor.selected, machine);
+    assert.equal(await tools.add(), undefined);
+    assert.equal(f.document.undoStack.length, before + 1);
+    release(f);
   }
   {
     const f = fixture(), ui = new SceneGuideChat(f.editor); ui.open(); assert(ui.layer); ui.prompt.value = 'Quiero tres transportadores de rodillos en L con 3 tipos de productos y monitor'; ui.interpret(); assert.equal(ui.plan.conveyorCount, 3); assert.equal(ui.plan.shape, 'l');
@@ -47,6 +65,6 @@ async function run() {
   {
     const f = fixture(), ui = new SceneGuideChat(f.editor); ui.open(); f.editor.perform = async () => undefined; await ui.construct(); assert(ui.layer, 'A swallowed editor operation failure must not close the proposal or claim success.'); assert(ui.error.textContent.includes('No se pudo')); assert(!f.messages.some(value => value.includes('Línea creada'))); ui.dispose(); release(f);
   }
-  console.log('Monitor widget and guide: selected/local binding, scope, one undo, stale-project guards, manual/assisted review and honest failure state passed.');
+  console.log('Monitor widget and guide: inspector selection, local binding, scope, one undo, editing permissions, stale-project guards and assisted review passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

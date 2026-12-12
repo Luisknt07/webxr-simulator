@@ -1,5 +1,6 @@
 import SceneCatalogBrowser from './SceneCatalogBrowser.js';
 import FloorPlanEditor from './FloorPlanEditor.js';
+import FacilityLayoutPanel from '../../../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import DocumentationBrowser from '../../../documentation/DocumentationBrowser.js';
 import {setEditorIcon} from './EditorIcons.js';
 
@@ -56,9 +57,10 @@ export default class EditorShell {
     this.sceneCatalog = null;
     if (editor.resourceBrowser && editor.resourceBrowser.options) editor.resourceBrowser.options.onScenes = () => this.openSceneCatalog();
     this.ui.classList.add('ed-studio');this.ui.classList.add('ed-light');
-    this.buildToolbar(); this.buildMenus(); this.buildWorkspace(); this.buildSplitters(); this.buildPreviewControls(); this.buildPanelDock();
+    this.buildToolbar(); this.buildMenus(); this.buildWorkspace(); this.buildSplitters(); this.buildPreviewControls(); this.buildPanelControls();
     this.applyLayout();
     if(window.addEventListener)window.addEventListener('resize',()=>this.applyLayout(false));
+    if (window.addEventListener) window.addEventListener('pagehide', () => this.facilityDock?.dispose(), {once: true});
     document.addEventListener('pointerdown', event => { if (this.menuIndex >= 0 && !contains(this.menubar, event.target)) this.closeMenus(); });
     document.addEventListener('keydown', event => {
       if (event.code === 'Escape' && this.menuIndex >= 0) { event.preventDefault(); this.closeMenus(true); }
@@ -81,9 +83,25 @@ export default class EditorShell {
     return tools[method](...args);
   }
 
-  openFloorPlan(object) {
+  floorPlanEditor() {
     if (!this.floorPlan) this.floorPlan = new FloorPlanEditor(this.editor);
-    return this.floorPlan.open(object);
+    return this.floorPlan;
+  }
+
+  openFloorPlan(object) { return this.floorPlanEditor().open(object); }
+
+  mountFacilityInspector(host) {
+    const editor = this.editor;
+    if (!editor.active || editor.inspector.hidden || !editor.simulation?.document?.additions) return;
+    if (!this.facilityDock) {
+      this.facilityDock = new FacilityLayoutPanel({document: host.ownerDocument, host, runtime: () => editor.simulation,
+        notify: message => editor.toast(message),
+        onExpand: () => editor.ctx.studio?.openFacilityLayout(),
+        onFocusObject: object => { editor.select(object); editor.focus(); },
+        onPreview: (bounds, invalid) => editor.previewFacilityBounds(bounds, invalid)});
+    }
+    if (this.facilityDock.dialog.parentNode !== host) host.appendChild(this.facilityDock.dialog);
+    this.facilityDock.open();
   }
 
   requestSceneName({title = 'Nuevo escenario', value = 'Nuevo escenario', confirmLabel = 'Crear'} = {}) {
@@ -146,6 +164,9 @@ export default class EditorShell {
     this.newButton = button('Nuevo escenario', () => this.run(() => this.studio('newScene')), 'ed-primary-command');icon(this.newButton,'new');
     this.newButton.title = 'Crear un escenario en una sala disponible'; toolbar.appendChild(this.newButton);
     toolbar.appendChild(editor.saveButton);icon(editor.saveButton,'save');
+    const facility = button('Instalación', () => editor.showInspectorTab('facility'), 'ed-facility-command');
+    facility.title = 'Editar las medidas, la estructura y los acabados de la instalación';
+    icon(facility, 'environment'); toolbar.appendChild(facility);
     const guide = button('Guía', () => editor.sceneGuide ? editor.sceneGuide.open() : editor.toast('La guía se está preparando.'));
     guide.title = 'Construir un escenario a partir de instrucciones';icon(guide,'guide');toolbar.appendChild(guide);
     const documentation=button('Documentación', () => this.openDocumentation(), 'ed-documentation-open');icon(documentation,'book');toolbar.appendChild(documentation);
@@ -234,8 +255,9 @@ export default class EditorShell {
         ['Diseño paramétrico CAD…', () => e.cadWorkbench && e.cadWorkbench.open()],
         ['Estudiar equipo seleccionado · 2D / 3D', () => e.equipmentStudy && e.equipmentStudy.open(e.selected), '', () => Boolean(e.equipmentStudy && e.equipmentStudy.canStudy(e.selected))],
         ['Herramientas opcionales (compatibilidad)…', () => e.designTools && e.designTools.manage(), '', () => Boolean(e.designTools)],
-        ['Monitor de producción', () => e.monitorWidgets && e.monitorWidgets.add()],
-        ['Vincular monitor seleccionado…', () => e.monitorWidgets && e.monitorWidgets.openBinding(e.selected), '', selected],
+        ['Monitor de producción', () => e.monitorWidgets.add(), '', () => Boolean(e.monitorWidgets && e.canEditDocument())],
+        ['Configurar monitor seleccionado', () => e.monitorWidgets.openBinding(), '', () => Boolean(e.monitorWidgets?.config(e.selected))],
+        ['Mensaje interactivo', mutate(() => e.createInfoMessage()), '', () => typeof e.createInfoMessage === 'function' && e.canEditDocument()],
         ...[['box', 'Cubo'], ['sphere', 'Esfera'], ['plane', 'Plano'], ['cylinder', 'Cilindro']].map(([kind, label]) => [label, mutate(() => e.createPlacedObject(() => e.document.addPrimitive(e.roomId, kind)))]),
         null, ['Luz', () => this.studio('addLight'), '', canStudio], ['Cámara', () => this.studio('addCamera'), '', canStudio],
         ['Decal de imagen', () => { this.openResources('project'); e.startDecalPlacement(); }],
@@ -245,7 +267,9 @@ export default class EditorShell {
         ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product')))]
       ]],
       ['Escenario', [
+        ['Editar instalación', () => e.showInspectorTab('facility')],
         ['Plano de la instalación…', () => e.ctx?.studio?.openFacilityLayout(), '', () => Boolean(e.ctx?.studio?.openFacilityLayout)],
+        ['Señalización en 3D', () => e.showInspectorTab('signage'), '', () => e.canEditDocument()],
         ['Señalización del piso…', () => this.openFloorPlan(e.selected), '', () => e.canEditDocument()],
         ['Prácticas · Logística y manufactura', () => this.openWorkspace('practices')],
         ['Catálogo de escenas…', () => this.openSceneCatalog()],
@@ -488,16 +512,44 @@ export default class EditorShell {
       });
       this.splitters[name] = splitter; this.ui.appendChild(splitter);
     });
-    this.reopen = node('div', 'ed-reopen-panels');
-    [['resources', 'Biblioteca'], ['inspector', 'Inspector'], ['hierarchy', 'Jerarquía']].forEach(([key, label]) => {
-      const control = button(label, () => this.setPanel(key, true)); control.setAttribute('data-panel',key); this.reopen.appendChild(control);
-    });
-    this.editor.viewport.appendChild(this.reopen);
   }
 
-  buildPanelDock() {
-    this.panelDock=node('nav','ed-panel-dock');this.panelDock.setAttribute('aria-label','Paneles del editor');
-    [['resources','Biblioteca'],['scene','Escena'],['object','Objeto'],['hierarchy','Jerarquía']].forEach(([pane,title])=>{const control=button(title,()=>this.showPanel(pane));control.setAttribute('data-editor-pane',pane);this.panelDock.appendChild(control);});this.ui.appendChild(this.panelDock);
+  buildPanelControls() {
+    const {assets, inspector, viewport} = this.editor;
+    assets.id = 'ed-library-panel';
+    inspector.id = 'ed-inspector-panel';
+    this.sidebarToggles = [];
+
+    const addToggle = (host, name, label, panel, compactScreen = false) => {
+      const control = button(label, () => {
+        if (compactScreen) this.closeWorkspace();
+        this.setPanel(name, panel.hidden);
+      }, 'ed-sidebar-toggle');
+      control.setAttribute('data-panel', name);
+      control.setAttribute('aria-controls', panel.id);
+      if (compactScreen) control.setAttribute('data-editor-pane', name);
+      else icon(control, 'chevron');
+      host.appendChild(control);
+      this.sidebarToggles.push({control, label, panel});
+    };
+
+    const sidebars = node('div', 'ed-sidebar-controls');
+    addToggle(sidebars, 'resources', 'Biblioteca', assets);
+    addToggle(sidebars, 'inspector', 'Inspector', inspector);
+    viewport.appendChild(sidebars);
+    this.hierarchyShortcut = button('Jerarquía', () => this.setPanel('hierarchy', true), 'ed-hierarchy-shortcut');
+    viewport.appendChild(this.hierarchyShortcut);
+
+    this.panelDock = node('nav', 'ed-panel-dock');
+    this.panelDock.setAttribute('aria-label', 'Paneles del editor');
+    addToggle(this.panelDock, 'resources', 'Biblioteca', assets, true);
+    for (const [pane, label] of [['scene', 'Escena'], ['object', 'Objeto'], ['hierarchy', 'Jerarquía']]) {
+      const control = button(label, () => this.showPanel(pane));
+      control.setAttribute('data-editor-pane', pane);
+      this.panelDock.appendChild(control);
+    }
+    addToggle(this.panelDock, 'inspector', 'Inspector', inspector, true);
+    this.ui.appendChild(this.panelDock);
   }
   showPanel(pane) {
     this.closeWorkspace();
@@ -525,6 +577,11 @@ export default class EditorShell {
     this.ui.style.setProperty('--ed-right',this.layout.inspector?this.layout.right+'px':'0px');
     this.ui.style.setProperty('--ed-bottom','0px');
     this.editor.inspector.hidden=!this.layout.inspector||narrow&&this.mobilePanel!=='inspector';
+    if (this.editor.inspector.hidden) this.facilityDock?.close();
+    else if (this.editor.inspectorTab === 'facility' && this.editor.facilityInspector && !this.editor.facilityInspector.hidden) {
+      this.mountFacilityInspector(this.editor.facilityInspector);
+    }
+    this.editor.floorSignage?.syncActivation();
     this.editor.hierarchy.hidden=this.editor.inspector.hidden||this.editor.inspectorTab!=='hierarchy';
     this.editor.assets.hidden=!this.layout.resources||narrow&&this.mobilePanel!=='resources';
     const resourcesActive=Boolean(this.editor.active);
@@ -535,8 +592,20 @@ export default class EditorShell {
       this.editor.resourceBrowser.render();
     }
     ['left','right','bottom'].forEach(key=>{const splitter=this.splitters[key];splitter.hidden=key==='bottom'||narrow||!this.layout[key==='left'?'resources':'inspector'];splitter.setAttribute('aria-valuenow',Math.round(this.layout[key]));splitter.tabIndex=splitter.hidden?-1:0;});
-    Array.from(this.reopen.children).forEach(control=>{const key=control.getAttribute('data-panel');control.hidden=key==='hierarchy'?this.layout.inspector&&this.editor.inspectorTab==='hierarchy':this.layout[key];});
-    if(this.panelDock)Array.from(this.panelDock.children).forEach(control=>{const pane=control.getAttribute('data-editor-pane'),active=pane==='scene'?this.mobilePanel==='scene':pane==='resources'?this.mobilePanel==='resources':this.mobilePanel==='inspector'&&this.editor.inspectorTab===pane;control.setAttribute('aria-pressed',String(active));control.classList.toggle('active',active);});
+    this.hierarchyShortcut.hidden = !this.editor.inspector.hidden && this.editor.inspectorTab === 'hierarchy';
+    for (const {control, label, panel} of this.sidebarToggles) {
+      const expanded = !panel.hidden;
+      control.setAttribute('aria-expanded', String(expanded));
+      control.title = (expanded ? 'Plegar ' : 'Desplegar ') + label.toLowerCase();
+      control.classList.toggle('active', expanded);
+    }
+    for (const control of this.panelDock.children) {
+      if (control.classList.contains('ed-sidebar-toggle')) continue;
+      const pane = control.getAttribute('data-editor-pane');
+      const active = pane === 'scene' ? this.mobilePanel === 'scene' : !this.editor.inspector.hidden && this.editor.inspectorTab === pane;
+      control.setAttribute('aria-pressed', String(active));
+      control.classList.toggle('active', active);
+    }
     if(persist)try{localStorage.setItem(LAYOUT_KEY,JSON.stringify(this.layout));}catch(_){}
     if(this.editor.orbit)this.editor.resize();
   }

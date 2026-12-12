@@ -44,21 +44,26 @@ export default class StudioTools {
     editor.transform.addEventListener('dragging-changed', event => {
       if (!event.value) { this.groupTransform = null; return; }
       const anchor = editor.selected; if (!anchor) return;
+      const multiple = this.selection.size > 1;
+      // A standalone monitor can be repositioned within a saved group.
+      if (!multiple && schema.isStandaloneMonitor(editor.document.getBehaviors(anchor))) {
+        this.groupTransform = null; return;
+      }
       // Resizing one linked machine changes its own dimensions. Its neighbours
       // are fitted by the assembly solver; implicit groups must not scale them
       // and their products a second time. Explicit multiselection stays a group.
-      if (editor.toolMode === 'scale' && this.selection.size <= 1 && editor.assembly && editor.assembly.supported(anchor)) {
+      if (editor.toolMode === 'scale' && !multiple && editor.assembly && editor.assembly.supported(anchor)) {
         this.groupTransform = null; return;
       }
       // The physical assembly tool already owns a whole-line move or an
       // explicit Ctrl detach. Applying an implicit Studio group afterwards
       // would move unrelated modules and undo the user's detach choice.
-      if (editor.toolMode === 'translate' && this.selection.size <= 1 && editor.assembly &&
+      if (editor.toolMode === 'translate' && !multiple && editor.assembly &&
           editor.dragAssembly === editor.assembly && editor.assembly.drag) {
         this.groupTransform = null; return;
       }
       const group = (editor.document.studio && editor.document.studio.groups || []).find(group => group.members.includes(anchor.userData.editorId));
-      const members = this.selection.size > 1 ? this.objects() : group ? group.members.map(id => editor.document.getObject(id)).filter(Boolean) : [];
+      const members = multiple ? this.objects() : group ? group.members.map(id => editor.document.getObject(id)).filter(Boolean) : [];
       anchor.updateWorldMatrix(true, false);
       this.groupTransform = {anchor, inverse: new THREE.Matrix4().getInverse(anchor.matrixWorld), members: members.filter(object => object !== anchor).map(object => { object.updateWorldMatrix(true, false); return {object, matrix: object.matrixWorld.clone()}; })};
     });

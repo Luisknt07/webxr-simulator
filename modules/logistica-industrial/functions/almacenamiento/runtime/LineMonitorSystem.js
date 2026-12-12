@@ -9,7 +9,7 @@ import nativeIllustration from '../../presentacion/runtime/NativeTechnicalIllust
 const WIDTH = 1024, HEIGHT = 576, PAGE_SIZE = 10, PREVIEW_LIMIT = 4;
 const MAP = {x: 20, y: 116, width: 660, height: 364, right: 680, bottom: 480};
 const MODEL = {x: 20, y: 156, width: 438, height: 326};
-const MACHINE_TYPES = ['conveyor', 'source', 'processor', 'palletQueue', 'robot', 'vehicle'];
+const MACHINE_TYPES = behaviorSchema.monitorEquipmentTypes;
 const COLORS = {background: 'rgba(29,42,61,.83)', card: 'rgba(236,244,255,.065)', text: '#f3f7ff', dim: '#c5d2e4', cyan: '#9cebd9', green: '#8be5b7', amber: '#f5d58d', red: '#ffadb8'};
 const COMMANDS = [['start', 'MARCHA', 'running'], ['stop', 'PARAR', 'running'], ['pause', 'PAUSA', 'paused'],
   ['powerOn', 'ENCENDER', 'powered'], ['powerOff', 'APAGAR', 'powered'], ['emergency', 'EMERGENCIA', 'emergency'],
@@ -283,6 +283,11 @@ export default class LineMonitorSystem {
   invalidate() { this.inventoryDirty = true; this.entries.forEach(entry => { entry.dirty = true; }); }
 
   targetId(entry) { return !entry.config.targetId || entry.config.targetId === 'self' ? entry.owner.userData.editorId : entry.config.targetId; }
+
+  editorOwnerForScreen(screen) {
+    const owner = screen?.parent?.parent, entry = this.entries.get(owner);
+    return entry?.editing && (screen === entry.plane || screen === entry.backPlane) ? owner : null;
+  }
 
   owners(roomId, delta) {
     this.scanElapsed += Math.max(0, number(delta));
@@ -1395,6 +1400,18 @@ export default class LineMonitorSystem {
       if (!config) return; found.add(owner);
       const entry = this.entries.get(owner) || this.create(owner, config); if (!entry) return;
       if (JSON.stringify(entry.config) !== JSON.stringify(config) || entry.editing !== editing) { entry.dirty = true; entry.signature = ''; }
+      const changedView = entry.config.stationView !== config.stationView;
+      if (changedView || entry.config.targetId !== config.targetId) {
+        const extension = this.extension?.matches?.(config) !== false ? this.extension : null;
+        if (changedView || extension !== entry.extension) {
+          entry.moduleOnly = config.stationView === 'station' || config.stationView === 'packing';
+          entry.page = extension ? extension.pageId : config.stationView === 'station' ? 'control' : 'diagram';
+        }
+        entry.extension = extension;
+        entry.selectedId = config.targetId;
+        entry.selectedProductId = null;
+        entry.quickDraft = null;
+      }
       entry.config = config; entry.editing = editing;
       const performance = this.ctx.performanceVisibility;
       if(entry.active) entry.grip.update();

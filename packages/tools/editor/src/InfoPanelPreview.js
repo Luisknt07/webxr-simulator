@@ -51,9 +51,11 @@ export default class InfoPanelPreview {
       // its stale SDF text while the ECS system is paused in the editor.
       this.hideGeneratedText(object, record);
       const visual = this.document.visuals && this.document.visuals.get(data.editorId);
-      const signature = info ? JSON.stringify([info.title, info.text, info.fontSize, info.color,
-        visual && visual.content && visual.content.uuid]) : null;
-      if (record.signature === signature && Boolean(record.component) === Boolean(info)) return;
+      const signature = info ? JSON.stringify([info, visual?.content?.uuid]) : null;
+      if (record.signature === signature && Boolean(record.component) === Boolean(info)) {
+        record.component?.execute();
+        return;
+      }
       if (record.component) { record.component.dispose(); record.component = null; }
       record.signature = signature;
       if (!info) return;

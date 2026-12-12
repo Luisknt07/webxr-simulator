@@ -7,7 +7,7 @@ const Three = require('three');
 const root = __layout.map(path.resolve(__layout.oldDir("scripts/test-native-behaviors.js"), '..'));
 function load(file, injected, names) {
   const read = name => fs.readFileSync(__layout.map(path.join(root, name)), 'utf8').replace(/^import .*$/mg, '').replace(/export default /g, '').replace(/export /g, '');
-  const sandbox = Object.assign({console, THREE: Three}, injected);
+  const sandbox = Object.assign({console, THREE: Three, infoMessageCard: require('../../packages/render-three/src/InfoMessageCard.cjs')}, injected);
   vm.createContext(sandbox);
   vm.runInContext(read("packages/tools/editor/src/NativeBehaviorAdapters.js"), sandbox);
   if (file) vm.runInContext(read(file), sandbox);
@@ -138,6 +138,11 @@ function testInfoEditorPreview() {
   assert(canvases[2].draw.texts.some(value => value.includes('Texto nuevo')));
   assert.equal(canvases[2].draw.fillStyle, '#abcdef');
   assert.equal(text.material.visible, false);
+  const beforeStyle = helperOf(panel);
+  Object.assign(info, {messageType: 'warning', backgroundColor: '#252019', accentColor: '#ffaa55'});
+  preview.sync('hall', camera);
+  assert.notEqual(helperOf(panel), beforeStyle, 'Style changes redraw the preview without a text edit');
+  assert(helperOf(panel).material.map.image.draw.texts.includes('PRECAUCIÓN'));
   const beforeVisual = helperOf(panel);
   document.visuals.set(panel.userData.editorId, {content: new Three.Group()});
   preview.sync('hall', camera);

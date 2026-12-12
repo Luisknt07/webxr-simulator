@@ -61,6 +61,23 @@ async function run() {
       assert.equal(direct.view.canEdit(), true);
       assert(!direct.calls.includes('listProjects'));
     }
+    const canonicalAuthor = harness(user, true), canonicalViewer = harness(user, false);
+    const catalogOriginal = {source: 'public', sceneId: 'inspection-sorting', roomId: 'sound', scope: 'account'};
+    const readOriginal = {...publicProject('inspection-sorting'), revision: 2, catalogView: {key: 'catalog:original-a', revision: 2}};
+    const editOriginal = {...readOriginal, id: 'original-a', revision: 1, catalogOriginal, access: {role: 'owner', canEdit: true}};
+    delete editOriginal.allowedRoomIds;
+    for (const {editor, view} of [canonicalAuthor, canonicalViewer]) {
+      editor.serverCapabilities.catalogOriginalEdits = true;
+      editor.projectClient.getCatalogScene = async (source, id, edit) => {
+        assert.equal(source, 'public');
+        assert.equal(id, 'inspection-sorting');
+        assert.equal(edit, editor.editorEnabled);
+        return edit ? editOriginal : readOriginal;
+      };
+      await view.initialize(new URLSearchParams('scene=inspection-sorting' + (editor.editorEnabled ? '&editScene=1' : '')));
+      assert.equal(editor.currentProject, editor.editorEnabled ? editOriginal : readOriginal);
+      assert.equal(editor.roomId, 'sound');
+    }
     const own = harness(user, true);
     await own.view.initialize(new URLSearchParams('project=private-a&editScene=1'));
     assert.equal(own.editor.currentProject, privateProject);

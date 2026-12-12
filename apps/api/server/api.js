@@ -174,7 +174,17 @@ function createApiHandler(options = {}) {
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) studio.requireEditor(req);
       if (parts.length === 1 && parts[0] === 'health' && ['GET', 'HEAD'].includes(req.method)) {
         json(res, 200, {storage: 'sqlite', version: 1,
-          limits: {maxAssetBytes: store.maxAssetBytes, maxProjectBytes: maximum, defaultMaxProjects: 2, defaultStorageBytes: 20971520}, capabilities: {assetUpload: true, privateProjects: true, publicSceneCatalog: true, projectSharing: true}}, req.method);
+          limits: {maxAssetBytes: store.maxAssetBytes, maxProjectBytes: maximum, defaultMaxProjects: 2, defaultStorageBytes: 20971520}, capabilities: {assetUpload: true, privateProjects: true, publicSceneCatalog: true, projectSharing: true, catalogOriginalEdits: true}}, req.method);
+      } else if (parts[0] === 'library' && parts[1] === 'original-scenes' && parts.length === 4 && ['GET', 'PUT'].includes(req.method)) {
+        const [, , source, scene] = parts;
+        if (req.method === 'GET') {
+          const editing = new URL(req.originalUrl || req.url, 'http://local.invalid').searchParams.get('edit') === '1';
+          json(res, 200, {project: access.originals.open(actor, source, scene, editing)});
+        } else {
+          const payload = await readBody(req, maximum, projectLimitMessage(maximum));
+          const editor = req.studioWriteGuard ? req.studioWriteGuard() : studio.requireEditor(req);
+          json(res, 200, {project: access.originals.save(editor, source, scene, payload)});
+        }
       } else if (parts[0] === 'public' && parts[1] === 'scenes' && req.method === 'GET' && parts.length <= 3) {
         json(res, 200, parts.length === 2 ? access.publicCatalog() : {project: access.publicProject(parts[2])});
       } else if (parts[0] === 'library' && parts[1] === 'scenes' && req.method === 'GET' && parts.length <= 3) {

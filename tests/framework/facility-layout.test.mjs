@@ -57,6 +57,12 @@ test('facility dimensions adapt the building, loading docks and routes through a
 
   const controls = facilityLayoutControls(session);
   controls.sync();
+  const baseWidth = controls.draft.width;
+  controls.nudge('width', 1, .001);
+  assert.equal(controls.draft.width, Number((baseWidth + .001).toFixed(6)));
+  assert.ok(controls.different && controls.canApply);
+  controls.nudge('width', -1, .001);
+  assert.equal(controls.draft.width, baseWidth);
   controls.edit('depth', 25);
   const turn = runtime.runSequence, time = runtime.time, records = Array.from(runtime.records.values());
   const cargo = Array.from(runtime.products.values()), assets = Array.from(document.additions.values(), ({object}) => [object, object.matrix.clone()]);
@@ -276,10 +282,17 @@ test('facility components keep their clearance and collision surface while chang
   assert.equal(gable.boundingBox.min.x, -.5);
   assert.equal(barrel.boundingBox.max.z, .5);
   assert.ok(gable.attributes.position.count < barrel.attributes.position.count);
-  gable.dispose(); barrel.dispose();
+  const shed = facilityComponentGeometry({type: 'shed', role: 'roof', size: span});
+  assert.equal(shed.boundingBox.min.y, -.5);
+  assert.ok(shed.boundingBox.max.y > .5);
+  assert.ok(shed.attributes.position.count < gable.attributes.position.count);
+  gable.dispose(); barrel.dispose(); shed.dispose();
   for (const [type, role, size] of [
     ['panels', 'side', new THREE.Vector3(.16, 5.6, 20)], ['ribbed', 'end', new THREE.Vector3(24, 5.6, .16)],
-    ['i-beam', 'beam', new THREE.Vector3(24, .25, .16)], ['truss', 'beam', new THREE.Vector3(24, .25, .16)]
+    ['horizontal-panels', 'side', new THREE.Vector3(.16, 5.6, 20)],
+    ['horizontal-panels', 'end', new THREE.Vector3(24, 5.6, .16)],
+    ['i-beam', 'beam', new THREE.Vector3(24, .25, .16)], ['truss', 'beam', new THREE.Vector3(24, .25, .16)],
+    ['box-girder', 'beam', new THREE.Vector3(24, .25, .16)]
   ]) {
     const geometry = facilityComponentGeometry({type, role, size});
     for (const axis of ['x', 'y', 'z']) {
@@ -288,6 +301,7 @@ test('facility components keep their clearance and collision surface while chang
     }
     assert.ok(geometry.attributes.position.count > 36 && geometry.attributes.position.count < 4800);
     assert.equal(geometry.attributes.position.count, geometry.attributes.uv.count);
+    assert.ok(geometry.attributes.normal.array.every(Number.isFinite));
     geometry.dispose();
   }
 
@@ -314,5 +328,9 @@ test('facility components keep their clearance and collision surface while chang
   assert.equal(disposed, 1);
   prior.dispose(); source.material.dispose(); original.dispose();
   assert.deepEqual(facilityDesigns.normalize('metal-logistics'), {id: 'metal-logistics'});
+  assert.deepEqual(facilityDesigns.preset('insulated-warehouse').components,
+    {walls: 'horizontal-panels', roof: 'shed', beams: 'box-girder'});
+  assert.deepEqual(facilityDesigns.normalize({id: 'maintenance-bay', textures: {slab: 'sealed-concrete', roof: 'galvanized-satin'}}).textures,
+    {slab: 'sealed-concrete', roof: 'galvanized-satin'});
   assert.throws(() => facilityDesigns.normalize({id: 'original', textures: {roof: 'external-map'}}), /no compatible/);
 });

@@ -494,7 +494,6 @@ export default class StudioExperience {
       this.close(); if (this.administration) this.administration.close();
       this.editor.projectLibrary.close();
       if (this.editor.sceneGuide) this.editor.sceneGuide.close();
-      if (this.editor.monitorWidgets) this.editor.monitorWidgets.close();
       if (this.editor.sceneCreationDialog) this.editor.sceneCreationDialog.dispose();
       if (this.editor.sharePanel) this.editor.sharePanel.hidden = true;
       if (this.editor.conveyorViewer && this.editor.conveyorViewer.close) this.editor.conveyorViewer.close();
@@ -556,7 +555,7 @@ export default class StudioExperience {
   }
   captureExecution(shared = false, {catalog = false} = {}) {
     if (this.editor.active) throw new Error('Pulsa Probar antes de guardar una ejecución.');
-    if ((!this.editor.currentProject && !((catalog||shared)&&this.practiceRoomSource())) || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
+    if ((!this.editor.currentProject?.id && !((catalog||shared)&&this.practiceRoomSource())) || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
     if (!catalog && !shared && (/^(public-|library-)/.test(this.editor.currentProject.id) || ['public', 'template'].includes(this.editor.currentProject.access && this.editor.currentProject.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
     const ledger=(catalog||shared)&&this.editor.transientPractice&&this.editor.practiceController?.roomLedger?.();
     const demoLedger=this.editor.lineMonitors?.extension?.operations?.exportLedger?.();

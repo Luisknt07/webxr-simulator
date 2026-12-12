@@ -44,7 +44,7 @@ export default class ProjectAccessView {
     if (!catalog.scenes.some(scene => scene.id === previous.publicSceneId && scene.original === true)) return false;
     const target = catalog.scenes.find(scene => scene.original === true && scene.roomId === roomId);
     if (!target) return false;
-    const result = await this.publicProject(target.id);
+    const result = await this.catalogScene('public', target.id);
     if (scope !== this.identityGeneration || generation !== this.generation || editor.currentProject !== previous) return false;
     if (editor.active) editor.leave();
     await editor.applyServerProject(result.project, {roomId, accessGeneration: scope});
@@ -86,10 +86,9 @@ export default class ProjectAccessView {
       } else {
         const publicId = parameters.get('scene') || (rawId && rawId.startsWith('public-') ? rawId.slice(7) : null);
         if (!publicId && !libraryId) throw new Error('Selecciona el escenario que quieres editar.');
-        const source = libraryId
-          ? await editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(libraryId))
-          : await this.publicProject(publicId);
-        target = { name: ('Copia de ' + source.project.name).slice(0, 120), document: source.project.document, revision: 0, localImport: true, access: { canEdit: true, role: 'owner' } };
+        const {project} = await this.catalogScene(libraryId ? 'library' : 'public', libraryId || publicId, true);
+        target = project.catalogOriginal ? project : {name: ('Copia de ' + project.name).slice(0, 120),
+          document: project.document, revision: 0, localImport: true, access: {canEdit: true, role: 'owner'}};
       }
       if (scope !== this.identityGeneration) return false;
       await editor.applyServerProject(target, { roomId: parameters.get('room'), accessGeneration: scope });
@@ -115,7 +114,7 @@ export default class ProjectAccessView {
       editor.currentProject = null; editor.dirty = false; return true;
     }
     if (libraryId && this.user) {
-      const result = await editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(libraryId));
+      const result = await this.catalogScene('library', libraryId);
       if (scope !== this.identityGeneration) return false;
       await editor.applyServerProject(result.project, {accessGeneration: scope}); return true;
     }
@@ -128,7 +127,7 @@ export default class ProjectAccessView {
     const catalog = await this.publicCatalog(); this.catalog = catalog.scenes || [];
     const scene = this.catalog.find(value => value.id === id) || this.catalog[0];
     if (!scene) throw new Error('No hay escenas públicas disponibles. Inicia sesión para abrir tus proyectos.');
-    const result = await this.publicProject(scene.id);
+    const result = await this.catalogScene('public', scene.id);
     if (generation !== this.generation) return false;
     if (editor.active) editor.leave();
     await editor.applyServerProject(result.project, {roomId: scene.roomId});
@@ -166,7 +165,6 @@ export default class ProjectAccessView {
     const canvas = editor.ctx.renderer && editor.ctx.renderer.domElement; if (canvas) canvas.style.visibility = 'hidden';
     editor.projectSync.stop(); editor.clearObjectClipboard();
     if (editor.sceneGuide) editor.sceneGuide.close();
-    if (editor.monitorWidgets) editor.monitorWidgets.close();
     if (editor.sceneCreationDialog) editor.sceneCreationDialog.dispose();
     if (editor.sharePanel) { editor.sharePanel.hidden = true; if (editor.sharing && editor.sharing.host) { editor.sharing.host.remove(); editor.sharing.host = null; } if (editor.shareLinkInput) editor.shareLinkInput.value = ''; }
     if (editor.projectLibrary) { const library = editor.projectLibrary; library.close(); library.projects = []; library.selected = null; if (library.list) library.list.textContent = ''; if (library.details) library.details.textContent = ''; }
@@ -202,7 +200,14 @@ export default class ProjectAccessView {
     return {entries, publicCatalog};
   }
   catalogProject(entry) {
-    return entry.included ? this.editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(entry.scene.id)) : this.publicProject(entry.scene.id);
+    return this.catalogScene(entry.included ? 'library' : 'public', entry.scene.id);
+  }
+  async catalogScene(source, id, edit = false) {
+    const editor = this.editor;
+    if (!this.staticPublic && this.user && editor.serverCapabilities?.catalogOriginalEdits) {
+      return {project: await editor.projectClient.getCatalogScene(source, id, edit)};
+    }
+    return source === 'library' ? editor.projectClient.request('GET', '/library/scenes/' + encodeURIComponent(id)) : this.publicProject(id);
   }
   async gallery(host, studio) {
     this.disposeGallery(); const generation = this.galleryGeneration, scope = this.identityGeneration;

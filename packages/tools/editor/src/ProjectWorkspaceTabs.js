@@ -16,7 +16,11 @@ export default class ProjectWorkspaceTabs {
   scope() { return {ownerId: this.identity, identityEpoch: this.identityEpoch}; }
   sameScope(scope) { return Boolean(!this.disposed && scope && scope.ownerId && scope.ownerId === this.identity && scope.ownerId === this.userKey() && scope.identityEpoch === this.identityEpoch); }
   assertScope(scope) { if (!this.sameScope(scope)) throw Object.assign(new Error('La cuenta cambió. Abre el proyecto desde la sesión actual.'), {code: 'session_changed'}); }
-  key(project = this.editor.currentProject) { return project && project.id ? 'project:' + project.id : 'draft:' + this.identity; }
+  key(project = this.editor.currentProject) {
+    const original = project?.catalogOriginal;
+    if (original) return 'original:' + original.source + ':' + original.sceneId;
+    return project?.id ? 'project:' + project.id : 'draft:' + this.identity;
+  }
   editable(project = this.editor.currentProject) { const access = project && project.access; return !access || !['public', 'template', 'viewer'].includes(access.role) && access.canEdit !== false && access.write !== false; }
   roomIndex(roomId) { return Array.from(this.editor.document.rooms.keys()).indexOf(roomId); }
   build() {
@@ -78,7 +82,7 @@ export default class ProjectWorkspaceTabs {
   async restore(entry, roomId) {
     this.assertScope(entry);
     const editor = this.editor, target = roomId || entry.roomId;
-    await this.original.apply({id: entry.project && entry.project.id, name: entry.name, revision: entry.project && entry.project.revision, historicalRevision: entry.historicalRevision, access: entry.project && entry.project.access, document: entry.serialized}, {roomId: target, workspaceSnapshot: entry.snapshot});
+    await this.original.apply({...entry.project, name: entry.name, historicalRevision: entry.historicalRevision, document: entry.serialized}, {roomId: target, workspaceSnapshot: entry.snapshot});
     this.assertScope(entry);
     editor.document.undoStack.splice(0, editor.document.undoStack.length, ...entry.undo); editor.document.redoStack.splice(0, editor.document.redoStack.length, ...entry.redo);
     editor.currentProject = entry.project && Object.assign({}, entry.project); editor.projectName = entry.name; editor.dirty = entry.dirty; editor.historicalRevision = entry.historicalRevision;
@@ -108,7 +112,7 @@ export default class ProjectWorkspaceTabs {
   async activate(key) {
     this.syncIdentity(); this.safe(); const entry = this.entries.get(key); if (!entry || key === this.activeKey) return;
     this.assertScope(entry);
-    const project = entry.project ? await this.editor.projectClient.getProject(entry.project.id) : {name: entry.name, document: entry.serialized};
+    const project = entry.project?.id ? await this.editor.projectClient.getProject(entry.project.id) : {...entry.project, name: entry.name, document: entry.serialized};
     this.assertScope(entry);
     return this.open(project, entry.roomId);
   }

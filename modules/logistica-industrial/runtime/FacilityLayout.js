@@ -198,6 +198,8 @@ function signsAndRoutes(row, mapX, mapZ, wallX, wallZ, roofDelta) {
   const old = row.descriptor, p = row.position;
   const [x1, z1, x2, z2] = old.bounds;
   const model = {...old, bounds: [mapX(x1 + p.x) - p.x, mapZ(z1 + p.z) - p.z, mapX(x2 + p.x) - p.x, mapZ(z2 + p.z) - p.z]};
+  if (old.paintStrokes) model.paintStrokes = old.paintStrokes.map(stroke => ({...stroke,
+    points: stroke.points.map(([x, z]) => [mapX(x + p.x) - p.x, mapZ(z + p.z) - p.z])}));
   for (const key of Object.keys(floorSchema.LIMITS)) {
     const vehicleMarking = key.startsWith('vehicle');
     model[key] = (old[key] || []).map(values => {
@@ -538,13 +540,16 @@ class FacilityLayoutSession {
     const key = [roomId, JSON.stringify([appearance.id, appearance.components, appearance.textures]), document.loadGeneration,
       document.additions.size, ctx.editor?.changeVersion, this.mounted];
     if (this.appearanceCache && key.every((value, index) => value === this.appearanceCache.key[index])) return this.appearanceCache;
-    const materials = new Map(), components = new Map();
+    const materials = new Map(), components = new Map(), slabJoints = new Map();
     document.additions.forEach(entry => {
       const {object} = entry, source = object.children[0];
       if (entry.roomId !== roomId || entry.descriptor.prefab || !source?.isMesh) return;
       const role = roleOf(entry, object.name), slot = appearanceSurfaces.get(role);
       const config = materialFor(appearance, object, role, slot);
       if (config) materials.set(entry.object, config);
+      if (role === 'slab' && appearance.textures?.slab === 'jointed-concrete') {
+        slabJoints.set(object, {key: object.scale.toArray().join(':'), size: object.scale.clone()});
+      }
       const component = facilityDesigns.components[slot]?.options.find(option => option.id === appearance.components?.[slot]);
       if (component) {
         const size = object.scale.clone();
@@ -553,7 +558,8 @@ class FacilityLayoutSession {
     });
     this.appearanceCache = {key,
       materials: retainMap(this.appearanceCache?.materials, materials, (a, b) => a && JSON.stringify(a) === JSON.stringify(b)),
-      components: retainMap(this.appearanceCache?.components, components, (a, b) => a?.key === b.key)};
+      components: retainMap(this.appearanceCache?.components, components, (a, b) => a?.key === b.key),
+      slabJoints: retainMap(this.appearanceCache?.slabJoints, slabJoints, (a, b) => a?.key === b.key)};
     return this.appearanceCache;
   }
 
@@ -573,11 +579,11 @@ class FacilityLayoutSession {
     return meshes;
   }
 
-  finishBase(site, slot) {
+  finishBase(site, slot, appearance = this.appearance()) {
     const row = site?.items.find(item => item.entry && facilityFinishSlot(item.entry) === slot);
     if (!row) return null;
     const {object, descriptor} = row.entry;
-    const config = materialFor(this.appearance(), object, row.role, slot) ||
+    const config = materialFor(appearance, object, row.role, slot) ||
       this.runtime.document.getBehaviors(object).find(value => value.type === 'surfaceMaterial' && value.enabled !== false);
     const packed = materialSchema.architecture.assets.get(config?.metalnessMap)?.channel === 'SRM';
     return {...config, color: config?.color || descriptor.color || '#a0aaa9', metalness: packed ? 0 : config?.metalness};

@@ -4,6 +4,7 @@ import {TransformControls} from 'three/examples/jsm/controls/TransformControls.j
 import AssetLibrary from './AssetLibrary.js';
 import AssetThumbnails from './AssetThumbnails.js';
 import EditorShell from './EditorShell.js';
+import FloorSignageTool from './FloorSignageTool.js';
 import ResourceBrowser from './ResourceBrowser.js';
 import resourcePresets from './ResourcePresetConfiguration.js';
 import {usage as resourceUsage, remove as removeResource} from '../../../../apps/workspace/studio/ResourceOperations.js';
@@ -15,6 +16,7 @@ import DecalSystem from './DecalSystem.js';
 import SurfaceMaterialSystem from './SurfaceMaterialSystem.js';
 import {facilityLayoutSession} from '../../../../modules/logistica-industrial/runtime/FacilityLayout.js';
 import FacilityComponents from '../../../../modules/logistica-industrial/runtime/FacilityComponents.js';
+import FacilitySlabJoints from '../../../../modules/logistica-industrial/runtime/FacilitySlabJoints.js';
 import FacilitySurfaceFinishes from '../../../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js';
 import WearPaintSystem from './WearPaintSystem.js';
 import WearBrush from './WearBrush.js';
@@ -73,7 +75,7 @@ const FUNCTION_SOURCE = {
   graffiti: ["modules/turismo/functions/museo/stations/Graffiti.js", 'Mantener pulsado sobre una superficie con coordenadas UV para pintar.'],
   note: ["modules/turismo/functions/museo/stations/Xylophone.js", 'Reproduce la nota al golpearla con una baqueta; cada copia conserva su propio audio.'],
   grab: ["modules/turismo/functions/museo/stations/Xylophone.js", 'Gatillo al tocar el objeto en VR; clic derecho para agarrar o soltar en escritorio.'],
-  info: ["modules/turismo/functions/museo/stations/InfoPanels.js", 'Muestra un panel con su propio texto, color y tamaño.'],
+  info: ["packages/render-three/src/InfoMessageCard.cjs", 'Muestra un mensaje 3D con tipos, colores y opciones de proximidad.'],
   billboard: ["packages/render-three/ecs/systems/BillboardSystem.js", 'Orienta el objeto hacia el visitante durante el recorrido.'],
   sound: ["modules/turismo/functions/museo/rooms/Sound.js", 'Audio del objeto al pulsarlo o por reproducción automática.'],
   machineAudio: ["modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js", 'Audio espacial sincronizado con el movimiento, los ciclos y las pulsaciones reales; admite un clip propio.'],
@@ -293,29 +295,34 @@ export default class SceneEditor {
       this.clearNavigation();
       if (event.value) this.stopOrbitMotion();
       this.orbit.enabled = this.active && !event.value;
+      const target = this.transform.object || this.selected;
+      const explicitGroup = this.studioTools?.selection.size > 1;
+      const keepPresentation = Boolean(target && !explicitGroup && behaviorSchema.isStandaloneMonitor(this.document.getBehaviors(target)));
       if (event.value) {
-        if (this.performance.clearPresentation) this.performance.clearPresentation();
-        this.industrialVisuals.dispose(); this.materials.dispose(); this.document.begin();
-        const resizeTarget = this.transform.object || this.selected;
-        const explicitGroup = this.studioTools && this.studioTools.selection.size > 1;
-        this.resizeReflow = this.toolMode === 'scale' && !explicitGroup && this.assembly.supported(resizeTarget) ?
-          this.assembly.captureReflow(resizeTarget) : null;
+        if (!keepPresentation) {
+          if (this.performance.clearPresentation) this.performance.clearPresentation();
+          this.industrialVisuals.dispose();
+          this.materials.dispose();
+        }
+        this.document.begin();
+        this.resizeReflow = this.toolMode === 'scale' && !explicitGroup && this.assembly.supported(target) ?
+          this.assembly.captureReflow(target) : null;
         if (this.resizeReflow && !this.resizeReflow.edges.length) this.resizeReflow = null;
-        this.dragAssembly = this.toolMode === 'translate' ? this.assemblyFor(this.transform.object || this.selected) : null;
+        this.dragAssembly = this.toolMode === 'translate' ? this.assemblyFor(target) : null;
         this.clearAssembly();
-        if (this.dragAssembly) this.dragAssembly.begin(this.transform.object || this.selected, {component: !explicitGroup && !this.detachDragModifier, detach: this.detachDragModifier});
+        if (this.dragAssembly) this.dragAssembly.begin(target, {component: !explicitGroup && !this.detachDragModifier, detach: this.detachDragModifier});
       } else if (!this.cancellingTransform) {
         this.perform(() => {
           try {
             if (this.dragAssembly) this.dragAssembly.end();
             this.dragAssembly = null;
             if (this.resizeReflow) this.applyEquipmentReflow(this.resizeReflow);
-            else this.assembly.detachSeparated(this.transform.object || this.selected);
+            else this.assembly.detachSeparated(target);
             this.resizeReflow = null;
             this.detachDragModifier = false;
             this.document.commit(); this.syncNative();
           } catch (error) { this.resizeReflow = null; this.clearAssembly(); this.document.cancel(); throw error; }
-        });
+        }, {keepPresentation});
       }
     });
     this.transform.addEventListener('objectChange', () => {
@@ -332,15 +339,20 @@ export default class SceneEditor {
     });
     this.bindViewport();
     document.addEventListener('keydown', event => this.onKey(event));
-    document.addEventListener('keyup', event => this.navigationKeys.delete(event.code), true);
+    document.addEventListener('keyup', event => {
+      this.navigationKeys.delete(event.code);
+      this.floorSignage?.onKeyUp(event);
+    }, true);
     document.addEventListener('focusin', event => {
       if (event.target !== ctx.renderer.domElement) this.clearNavigation();
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') { this.clearNavigation(); this.wearBrushTool.cancelStroke(); }
+      if (document.visibilityState === 'hidden') {
+        this.clearNavigation(); this.wearBrushTool.cancelStroke(); this.floorSignage?.cancelGesture(); this.floorSignage?.leaveViewport();
+      }
       this.resetPerformancePanel();
     });
-    window.addEventListener('blur', () => { this.clearNavigation(); this.wearBrushTool.cancelStroke(); });
+    window.addEventListener('blur', () => { this.clearNavigation(); this.wearBrushTool.cancelStroke(); this.floorSignage?.cancelGesture(); this.floorSignage?.leaveViewport(); });
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('smarttwin-practice-layout', () => this.resize());
     window.addEventListener('beforeunload', event => {
@@ -695,6 +707,26 @@ export default class SceneEditor {
     this.renderInspector();
   }
 
+  viewportRay(event, ray = new THREE.Raycaster()) {
+    const rect = this.ctx.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height || event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) return null;
+    const pointer = new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
+    this.camera.updateMatrixWorld(true);
+    this.root.updateMatrixWorld(true);
+    ray.setFromCamera(pointer, this.camera);
+    return ray;
+  }
+
+  viewportHits(ray, pickMonitorScreens = false) {
+    return ray.intersectObject(this.root, true).filter(({object}) => {
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      if (!visibleInTree(object) || object.userData.editorGeometryReplaced || materials.every(material => material && material.visible === false)) return false;
+      if (pickMonitorScreens && this.lineMonitors?.editorOwnerForScreen(object)) return true;
+      return !object.userData.editorHelper && (!object.userData.editorRuntimeHelper || object.userData.editorInfoPreview || object.userData.editorDecal || object.userData.editorWorkshopSurface);
+    });
+  }
+
   bindViewport() {
     const canvas = this.ctx.renderer.domElement;
     if (this.editorEnabled) {
@@ -710,41 +742,43 @@ export default class SceneEditor {
     canvas.addEventListener('wheel', event => {
       if (!this.active || this.ctx.vrMode || this.transform.dragging || this.wearBrush || this.decalPlacement) return;
       event.preventDefault(); event.stopImmediatePropagation();
+      if (this.floorSignage?.gesture) return;
       const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.viewport.clientHeight || 600 : 1);
       this.pendingZoom = THREE.Math.clamp((this.pendingZoom || 0) + THREE.Math.clamp(pixels, -160, 160) * .0012, -.65, .65);
     }, {capture: true, passive: false});
     canvas.addEventListener('pointerdown', event => {
       if (!this.active) return;
       if (canvas.focus) canvas.focus({preventScroll: true});
+      if (this.floorSignage?.down(event)) { down = null; return; }
       if (this.wearBrush && this.wearBrushTool.down(event)) { down = null; return; }
       if (event.button === 0) down = [event.clientX, event.clientY];
     });
-    canvas.addEventListener('pointermove', event => { if (this.active && this.wearBrush) this.wearBrushTool.move(event); });
-    canvas.addEventListener('pointercancel', event => this.wearBrushTool.cancelStroke(event));
-    canvas.addEventListener('lostpointercapture', event => this.wearBrushTool.cancelStroke(event));
+    canvas.addEventListener('pointermove', event => {
+      if (this.active && this.wearBrush) this.wearBrushTool.move(event);
+      this.floorSignage?.move(event);
+    });
+    const cancelPointer = event => { this.wearBrushTool.cancelStroke(event); this.floorSignage?.cancelGesture(event); };
+    canvas.addEventListener('pointercancel', cancelPointer);
+    canvas.addEventListener('lostpointercapture', cancelPointer);
+    canvas.addEventListener('pointerleave', () => this.floorSignage?.leaveViewport());
     canvas.addEventListener('pointerup', event => {
+      if (this.floorSignage?.up(event)) { down = null; return; }
       if (this.active && this.wearBrush && this.wearBrushTool.up(event)) { down = null; return; }
       if (!this.active || event.button !== 0 || !down) return;
       const moved = Math.hypot(event.clientX - down[0], event.clientY - down[1]); down = null;
       if (moved > 4 || (!this.decalPlacement && this.transform.axis) || this.transform.dragging) return;
-      const rect = canvas.getBoundingClientRect();
-      const pointer = new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
-      this.camera.updateMatrixWorld(true);
-      const ray = new THREE.Raycaster(); ray.setFromCamera(pointer, this.camera);
-      this.root.updateMatrixWorld(true);
-      const hits = ray.intersectObject(this.root, true).filter(hit => {
-        const object = hit.object;
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        return visibleInTree(object) && !object.userData.editorHelper && (!object.userData.editorRuntimeHelper || object.userData.editorInfoPreview || object.userData.editorDecal || object.userData.editorWorkshopSurface) &&
-          !object.userData.editorGeometryReplaced && !materials.every(material => material && material.visible === false);
-      });
+      const ray = this.viewportRay(event);
+      if (!ray) return;
+      const hits = this.viewportHits(ray, !this.decalPlacement);
       if (this.decalPlacement) {
         const surface = hits.find(hit => this.decals.isSurface(hit.object));
         if (surface) this.perform(() => this.placeDecalAtHit(surface, ray.ray.direction));
         else this.toast('Apunta a una pared, suelo o superficie visible para colocar el decal.');
         return;
       }
-      this.select(hits.length ? this.document.getEditableObject(hits[0].object) : null);
+      const hit = hits[0]?.object, monitor = this.lineMonitors?.editorOwnerForScreen(hit);
+      if (monitor && this.monitorWidgets) this.monitorWidgets.openBinding(monitor);
+      else this.select(hit ? this.document.getEditableObject(hit) : null);
     });
     this.viewport.addEventListener('dragover', event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; });
     this.viewport.addEventListener('drop', event => {
@@ -808,6 +842,8 @@ export default class SceneEditor {
     if (this.equipmentStudy) this.equipmentStudy.close();
     if (this.loadingProject) return this.toast('Espera a que termine de cargar el proyecto.');
     if (this.designTools) this.designTools.close();
+    this.floorSignage?.stop();
+    this.shell?.facilityDock?.close();
     if (this.transform.dragging) this.transform.dragging = false;
     this.cancelDecalPlacement();
     this.clearAssembly();
@@ -857,7 +893,13 @@ export default class SceneEditor {
     if (this.shell) this.shell.modeChanged();
   }
 
-  beforeRoomChange() { if (this.equipmentStudy) this.equipmentStudy.close(); if (this.designTools) this.designTools.close(); this.cancelTransformDrag(); this.clearAssembly(true); this.clearNavigation(); this.cancelDecalPlacement(); this.decals.dispose(); this.infoPreview.dispose(); this.stopRuntime(); this.select(null); }
+  beforeRoomChange() {
+    if (this.equipmentStudy) this.equipmentStudy.close();
+    if (this.designTools) this.designTools.close();
+    if (this.inspectorTab === 'signage') { this.inspectorTab = 'object'; this.floorSignage?.stop(); }
+    this.cancelTransformDrag(); this.clearAssembly(true); this.clearNavigation(); this.cancelDecalPlacement();
+    this.decals.dispose(); this.infoPreview.dispose(); this.stopRuntime(); this.select(null);
+  }
   afterRoomChange() {
     this.resetPerformancePanel();
     this.collisionWorld.setRoom(this.roomId);
@@ -902,6 +944,7 @@ export default class SceneEditor {
     if (this.selected && !this.pendingEdits && !this.loadingProject && !this.document.loading) this.box.update();
     this.hooks.renderScene.updateMatrixWorld(true);
     this.ctx.renderer.render(this.hooks.renderScene, this.camera);
+    this.floorSignage?.updateGuides();
     this.updatePerformancePanel(delta);
   }
 
@@ -911,6 +954,7 @@ export default class SceneEditor {
     if (this.equipmentStudy) this.equipmentStudy.close();
     if (this.performance && this.performance.clearPresentation) this.performance.clearPresentation();
     this.facilityComponents?.dispose();
+    this.facilitySlabJoints?.dispose();
     this.facilitySurfaceFinishes?.dispose();
     if (this.simulationPanel) this.simulationPanel.endSession();
     if (this.finishes) this.finishes.dispose();
@@ -936,6 +980,8 @@ export default class SceneEditor {
     this.facilitySurfaceFinishes?.sync(finishes);
     if (models && !this.facilityComponents) this.facilityComponents = new FacilityComponents();
     this.facilityComponents?.sync(models);
+    if (appearance?.slabJoints && !this.facilitySlabJoints) this.facilitySlabJoints = new FacilitySlabJoints();
+    this.facilitySlabJoints?.sync(appearance?.slabJoints || null);
     // Animated rollers own private texture copies. Rebind those wrappers when
     // an asynchronous PBR image finishes loading, keeping its native motion.
     if (ready && ready.then && ready !== this.materialReady) {
@@ -953,7 +999,10 @@ export default class SceneEditor {
     if (!this.pendingEdits && !this.loadingProject && !this.document.loading) this.wearPaint.sync(this.roomId);
   }
 
-  startWearBrush(object = this.selected) { this.clearAssembly(); this.wearBrushTool.start(object); }
+  startWearBrush(object = this.selected) {
+    if (this.floorSignage?.enabled) this.showInspectorTab('object');
+    this.clearAssembly(); this.wearBrushTool.start(object);
+  }
   stopWearBrush() { this.wearBrushTool.stop(); this.refreshAssembly(); }
   startRuntime({initialStock = 'supported', keepView = false} = {}) {
     this.simulationPaused = false;
@@ -980,6 +1029,7 @@ export default class SceneEditor {
   execute(delta, time, frame) {
     if (this.equipmentStudy) this.equipmentStudy.update(delta);
     if (this.designTools) this.designTools.update();
+    this.shell?.facilityDock?.tick();
     if (this.document.syncCADAttachments) this.document.syncCADAttachments();
     this.root.updateMatrixWorld(true);
     this.syncSurfaceMaterials();
@@ -1081,6 +1131,7 @@ export default class SceneEditor {
   }
   setTool(mode) {
     if ((!TOOL_MODES.includes(mode) && mode !== 'select') || this.transform.dragging) return;
+    if (this.floorSignage?.enabled) this.showInspectorTab('object');
     this.toolMode = mode;
     if (mode === 'select') this.transform.detach();
     else { this.transform.setMode(mode); if (this.selected && this.active) this.transform.attach(this.selected); }
@@ -1111,7 +1162,7 @@ export default class SceneEditor {
   }
 
   updateNavigation(delta) {
-    if (!this.active || this.ctx.vrMode || this.loadingProject || this.transform.dragging || this.keyboardOverlayOpen() ||
+    if (!this.active || this.ctx.vrMode || this.loadingProject || this.transform.dragging || this.floorSignage?.gesture || this.keyboardOverlayOpen() ||
       isTyping({target: document.activeElement || {}})) {
       this.clearNavigation();
       return;
@@ -1138,7 +1189,7 @@ export default class SceneEditor {
     object = this.document.getEditableObject(object);
     if (this.wearBrush && object !== this.wearBrush.owner) this.stopWearBrush();
     this.selected = object;
-    if ((object || this.loadingProject) && !this.selectingHierarchy) this.inspectorTab = 'object';
+    if ((object || this.loadingProject) && !this.selectingHierarchy && (this.inspectorTab !== 'facility' || this.loadingProject)) this.inspectorTab = 'object';
     if (object && this.active && !this.decalPlacement && !this.wearBrush) {
       if (this.toolMode !== 'select') this.transform.attach(object); else this.transform.detach();
       this.box.setFromObject(object); this.box.visible = visibleInTree(object) && !(object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'audioZone');
@@ -1167,7 +1218,7 @@ export default class SceneEditor {
   refreshAssembly() {
     if (!this.assembly) return;
     const tool = this.assemblyFor(this.selected);
-    if (!this.active || this.loadingProject || this.document.loading || this.decalPlacement || this.wearBrush || !this.selected || this.document.getObject(this.selected.userData.editorId) !== this.selected || !tool) {
+    if (!this.active || this.loadingProject || this.document.loading || this.decalPlacement || this.wearBrush || this.floorSignage?.enabled || !this.selected || this.document.getObject(this.selected.userData.editorId) !== this.selected || !tool) {
       this.clearAssembly(); return;
     }
     (tool === this.assembly ? this.objectAssembly : this.assembly).clear();
@@ -1274,7 +1325,7 @@ export default class SceneEditor {
     this.syncNative();
     if (this.selected && !this.document.getObject(this.selected.userData.editorId)) this.selected = null;
     if (this.transform && this.active) {
-      if (this.selected && this.toolMode !== 'select') this.transform.attach(this.selected); else this.transform.detach();
+      if (this.selected && this.toolMode !== 'select' && !this.floorSignage?.enabled) this.transform.attach(this.selected); else this.transform.detach();
     }
     this.renderTree(); this.renderInspector(); this.updateStatus();
     const generation = this.projectGeneration;
@@ -1316,13 +1367,15 @@ export default class SceneEditor {
     } finally { this.importingFiles = false; this.updateStatus(); }
   }
 
-  async perform(action) {
+  async perform(action, {keepPresentation = false} = {}) {
     if (this.loadingProject) { this.toast('Espera a que termine de cargar el proyecto.'); return; }
     this.pendingEdits++;
     try {
-      this.industrialVisuals.dispose();
-      if (this.performance.clearPresentation) this.performance.clearPresentation();
-      this.materials.dispose();
+      if (!keepPresentation) {
+        this.industrialVisuals.dispose();
+        if (this.performance.clearPresentation) this.performance.clearPresentation();
+        this.materials.dispose();
+      }
       const result = await action();
       if (this.ctx.roomAssets && result && result.isObject3D) await this.ctx.roomAssets.prepareDependencies(this.root);
       if (result && result.isObject3D) this.select(result);
@@ -1337,7 +1390,8 @@ export default class SceneEditor {
     const own = !this.document.transaction;
     if (own) this.document.begin();
     try {
-      if (object.userData.editorDescriptor?.type === behaviorSchema.workshop.surfaces.descriptorType) {
+      if (object.userData.editorDescriptor?.type === behaviorSchema.workshop.surfaces.descriptorType ||
+          object.userData.editorBehaviors?.some(config => config.type === 'info')) {
         const target = this.orbit.target.clone();
         target.y = Math.max(target.y, this.root.getWorldPosition(new THREE.Vector3()).y + 1.6);
         const front = this.camera.getWorldPosition(new THREE.Vector3()).sub(target);
@@ -1359,6 +1413,21 @@ export default class SceneEditor {
       this.document.commit();
       return object;
     } catch (error) { this.document.cancel(); throw error; }
+  }
+
+  createInfoMessage() {
+    const object = this.createPlacedObject(() => {
+      const panel = this.document.addPrimitive(this.roomId, 'box', '#142732');
+      this.document.setProperty(panel, 'name', 'Mensaje interactivo');
+      this.document.setTransform(panel, {scale: [1.3, .8125, .02]});
+      this.document.setBehaviors(panel, [
+        {...behaviorSchema.defaultBehavior('info'), title: 'Nuevo mensaje', presentation: 'contextual', width: 1.3},
+        {type: 'collision', enabled: false}
+      ]);
+      return panel;
+    });
+    this.showInspectorTab('object');
+    return object;
   }
 
   emptyRoom() {
@@ -1421,6 +1490,10 @@ export default class SceneEditor {
   }
 
   renderInspector() {
+    if (this.inspectorTab === 'facility' && this.renderedInspectorTab === 'facility' && this.facilityInspector?.parentNode === this.inspector) {
+      this.shell?.mountFacilityInspector?.(this.facilityInspector);
+      return;
+    }
     const sameObject = this.inspectedObject === this.selected, previousTab = this.renderedInspectorTab;
     const scrollTop = sameObject ? this.inspector.scrollTop : 0;
     this.inspectedObject = this.selected;
@@ -1428,10 +1501,21 @@ export default class SceneEditor {
     if (this.renderedInspectorTab) this.inspectorScroll[this.renderedInspectorTab] = this.inspector.scrollTop || 0;
     this.inspectorTab = this.inspectorTab || 'object'; this.renderedInspectorTab = this.inspectorTab;
     this.inspector.textContent = '';
-    const inspectorHeader = el('div', 'ed-panel-title', 'INSPECTOR');
-    if (this.shell) inspectorHeader.appendChild(button('›', 'Plegar inspector · Ventana permite abrirlo de nuevo', () => this.shell.setPanel('inspector', false), 'ed-panel-collapse'));
-    this.inspector.appendChild(inspectorHeader);
+    this.inspector.appendChild(el('div', 'ed-panel-title', 'INSPECTOR'));
     this.renderInspectorTabs();
+    if (this.inspectorTab !== 'facility') this.shell?.facilityDock?.close();
+    if (this.inspectorTab === 'signage' && this.signageInspector) {
+      this.floorSignage ||= new FloorSignageTool(this);
+      this.floorSignage.mount(this.signageInspector);
+      this.inspector.scrollTop = this.inspectorScroll.signage || 0;
+      return;
+    }
+    this.floorSignage?.stop();
+    if (this.inspectorTab === 'facility' && this.facilityInspector) {
+      this.shell?.mountFacilityInspector?.(this.facilityInspector);
+      this.inspector.scrollTop = this.inspectorScroll.facility || 0;
+      return;
+    }
     const object = this.selected;
     if (!object) {
       const empty = el('div', 'ed-empty');
@@ -1455,17 +1539,17 @@ export default class SceneEditor {
     const visible = el('input'); visible.type = 'checkbox'; visible.checked = object.visible;
     this.field(header, 'Visible', visible).addEventListener('change', () => this.perform(() => this.document.setProperty(object, 'visible', visible.checked)));
     if (native) header.appendChild(el('p', 'ed-native-info', describeNative(object) || 'Objeto original. Su nombre y sus conexiones nativas se mantienen. Quitar lo oculta sin romper referencias.'));
+    const monitor = this.monitorWidgets?.config(object);
+    if (monitor) this.renderLineMonitorSettings(object, monitor);
+    else if (this.monitorWidgets?.equipment(object) === object) {
+      header.appendChild(button('Añadir monitor', 'Colocar un monitor de producción vinculado a este equipo', () => this.monitorWidgets.add(object), 'ed-monitor-add'));
+    }
     if (object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'industrialFloor') {
       const floor = this.section('SEÑALIZACIÓN DEL PISO');
       floor.appendChild(button('Editar señalización', 'Modificar, añadir o quitar marcas y carteles en la planta', () => this.shell && this.shell.openFloorPlan(object)));
     }
     const info = this.document.getBehaviors(object).find(component => component.type === 'info');
-    if (info) {
-      const text = this.section('TEXTO DEL PANEL');
-      text.appendChild(el('p', 'ed-hint', 'Edita el título y el contenido. Al salir del campo verás el cambio en la escena. Ctrl C / Ctrl V copia el panel completo cuando no estás escribiendo.'));
-      const update = (key, value) => this.perform(() => this.document.setBehaviors(object, this.document.getBehaviors(object).map(component => component.type === 'info' ? Object.assign({}, component, {[key]: value}) : component)));
-      this.renderBehaviorFields(text, info, update);
-    }
+    if (info) this.renderInfoMessageSettings(object, info);
     const decal = this.document.getBehaviors(object).find(component => component.type === 'decal');
     const decalAnchor = object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'decal';
     const audioAnchor = object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'audioZone';
@@ -1478,7 +1562,8 @@ export default class SceneEditor {
     }
     const transform = this.section('TRANSFORMACIÓN');
     this.transformInputs = {};
-    [['position', 'Posición · m'], ['rotation', 'Rotación · °'], ['scale', 'Escala']].forEach(([property, label]) => {
+    const sizeLabel = monitor && object.userData.editorDescriptor?.type === 'box' ? 'Tamaño · m' : 'Escala';
+    [['position', 'Posición · m'], ['rotation', 'Rotación · °'], ['scale', sizeLabel]].forEach(([property, label]) => {
       transform.appendChild(el('div', 'ed-hint', label));
       const row = el('div', 'ed-xyz');
       this.transformInputs[property] = [];
@@ -1515,7 +1600,7 @@ export default class SceneEditor {
   }
 
   showInspectorTab(tab) {
-    if (!['object', 'resource', 'hierarchy'].includes(tab)) return;
+    if (!['object', 'resource', 'hierarchy', 'facility', 'signage'].includes(tab)) return;
     this.inspectorTab = tab;
     if (this.shell && this.shell.layout) { if(tab==='hierarchy')this.shell.layout.hierarchy=true; this.shell.setPanel('inspector', true); }
     this.renderInspector();
@@ -1526,9 +1611,12 @@ export default class SceneEditor {
     this.inspector.classList.toggle('ed-inspector-hierarchy-active', this.inspectorTab === 'hierarchy');
     const tabs = el('div', 'ed-inspector-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Contenido del inspector');
     this.inspectorTabButtons = new Map();
-    const definitions=[['object','Objeto'],['resource','Recurso'],['hierarchy','Jerarquía']];
-    definitions.forEach(([id, title], index) => {
-      const control = button(title, id==='hierarchy'?'Árbol de objetos y búsqueda en la escena':id==='object'?'Propiedades del objeto de la escena':'Ficha y vista previa del recurso de la biblioteca', () => this.showInspectorTab(id));
+    const definitions = [['object', 'Objeto', 'Propiedades del objeto de la escena'], ['resource', 'Recurso', 'Ficha y vista previa del recurso de la biblioteca'],
+      ['hierarchy', 'Jerarquía', 'Árbol de objetos y búsqueda en la escena']];
+    if (this.editorEnabled) definitions.push(['facility', 'Instalación', 'Medidas, materiales y componentes de la instalación'],
+      ['signage', 'Señalización', 'Pintar y editar señalización directamente en la vista 3D']);
+    definitions.forEach(([id, title, description], index) => {
+      const control = button(title, description, () => this.showInspectorTab(id));
       control.setAttribute('role', 'tab'); control.id = 'ed-inspector-tab-' + id; control.setAttribute('aria-controls', 'ed-inspector-' + id);
       control.setAttribute('aria-selected', String(this.inspectorTab === id)); control.tabIndex = this.inspectorTab === id ? 0 : -1;
       control.addEventListener('keydown', event => {
@@ -1542,10 +1630,45 @@ export default class SceneEditor {
     this.inspectorContent = el('div', 'ed-inspector-object'); this.inspectorContent.id = 'ed-inspector-object'; this.inspectorContent.setAttribute('role', 'tabpanel'); this.inspectorContent.setAttribute('aria-labelledby', 'ed-inspector-tab-object'); this.inspectorContent.hidden = this.inspectorTab !== 'object'; this.inspector.appendChild(this.inspectorContent);
     const resource = el('div', 'ed-inspector-resource'); resource.id = 'ed-inspector-resource'; resource.setAttribute('role', 'tabpanel'); resource.setAttribute('aria-labelledby', 'ed-inspector-tab-resource'); resource.hidden = this.inspectorTab !== 'resource'; this.inspector.appendChild(resource);
     if(this.hierarchy){this.hierarchy.id='ed-inspector-hierarchy';this.hierarchy.setAttribute('role','tabpanel');this.hierarchy.setAttribute('aria-labelledby','ed-inspector-tab-hierarchy');this.hierarchy.hidden=this.inspectorTab!=='hierarchy';this.inspector.appendChild(this.hierarchy);}
+    if (this.editorEnabled) {
+      const facility = this.facilityInspector = el('div', 'ed-inspector-facility');
+      facility.id = 'ed-inspector-facility'; facility.setAttribute('role', 'tabpanel'); facility.setAttribute('aria-labelledby', 'ed-inspector-tab-facility');
+      facility.hidden = this.inspectorTab !== 'facility'; this.inspector.appendChild(facility);
+      const signage = this.signageInspector = el('div', 'ed-inspector-signage');
+      signage.id = 'ed-inspector-signage'; signage.setAttribute('role', 'tabpanel'); signage.setAttribute('aria-labelledby', 'ed-inspector-tab-signage');
+      signage.hidden = this.inspectorTab !== 'signage'; this.inspector.appendChild(signage);
+    }
     if (this.resourceBrowser && this.resourceBrowser.setPreviewHost) {
       this.resourceBrowser.setPreviewHost(resource);
       this.resourceBrowser.setPreviewVisible(this.inspectorTab === 'resource' && !this.inspector.hidden);
     }
+  }
+
+  previewFacilityBounds(bounds, invalid = false) {
+    const prior = this.facilityPreview;
+    if (!bounds || !this.active || !this.root) {
+      if (prior) {
+        prior.parent?.remove(prior);
+        prior.geometry.dispose();
+        prior.material.dispose();
+        this.facilityPreview = null;
+      }
+      return;
+    }
+    if (!prior) {
+      const preview = this.facilityPreview = new THREE.Box3Helper(new THREE.Box3(), 0x6aefce);
+      preview.name = 'Perímetro propuesto';
+      preview.material.depthTest = false;
+      preview.material.depthWrite = false;
+      preview.renderOrder = 8;
+      Object.assign(preview.userData, {editorHelper: true, editorRuntimeHelper: true, editorNonCollidable: true});
+      preview.raycast = () => {};
+    }
+    const preview = this.facilityPreview;
+    if (preview.parent !== this.root) this.root.add(preview);
+    preview.box.copy(bounds);
+    preview.material.color.setHex(invalid ? 0xf19873 : 0x6aefce);
+    preview.updateMatrixWorld(true);
   }
 
   organizeInspector(object) {
@@ -1560,7 +1683,7 @@ export default class SceneEditor {
       }
     }
     this.inspectorSections = this.inspectorSections || new Map();
-    const priorities = ['OBJETO', 'TRANSFORMACIÓN', 'CONFIGURACIÓN DEL EQUIPO', 'TEXTO DEL PANEL', 'DECAL', 'PRODUCTOS / CATÁLOGO SOURCE', 'MÓDULO / CONEXIONES', 'FLUJO /', 'BANDA DEL PANEL', 'APARIENCIA', 'SONIDO', 'MATERIAL', 'DESGASTE', 'MODELO VISUAL', 'AL PULSAR', 'FUNCIONES / COMPONENTES', 'EQUIPO / VARIANTE', 'ACCIONES'];
+    const priorities = ['OBJETO', 'CONFIGURACIÓN DEL MONITOR', 'TEXTO DEL PANEL', 'TRANSFORMACIÓN', 'CONFIGURACIÓN DEL EQUIPO', 'DECAL', 'PRODUCTOS / CATÁLOGO SOURCE', 'MÓDULO / CONEXIONES', 'FLUJO /', 'BANDA DEL PANEL', 'APARIENCIA', 'SONIDO', 'MATERIAL', 'DESGASTE', 'MODELO VISUAL', 'AL PULSAR', 'FUNCIONES / COMPONENTES', 'EQUIPO / VARIANTE', 'ACCIONES'];
     const rank = section => { const value = title(section), index = priorities.findIndex(prefix => value.startsWith(prefix)); return index < 0 ? priorities.length - 1 : index; };
     sections.sort((a, b) => rank(a) - rank(b));
     const folded = machine ? ['MATERIAL', 'DESGASTE', 'MODELO VISUAL', 'APARIENCIA', 'SONIDO', 'AL PULSAR', 'FUNCIONES / COMPONENTES', 'EQUIPO / VARIANTE', 'ACCIONES'] : ['MODELO VISUAL', 'FUNCIONES / COMPONENTES'];
@@ -1583,6 +1706,38 @@ export default class SceneEditor {
         input.value = Math.round(value * 1000) / 1000;
       });
     });
+  }
+
+  renderLineMonitorSettings(object, config) {
+    const section = this.section('CONFIGURACIÓN DEL MONITOR');
+    section.setAttribute('data-monitor-inspector', '');
+    const update = (key, value) => this.perform(() => {
+      const components = this.document.getBehaviors(object);
+      this.document.setBehaviors(object, components.map(component => component.type === 'lineMonitor' ? {...component, [key]: value} : component));
+    });
+    this.renderBehaviorFields(section, config, update);
+    const enabled = el('input'); enabled.type = 'checkbox'; enabled.checked = config.enabled;
+    this.field(section, 'Monitor activo', enabled).addEventListener('change', () => update('enabled', enabled.checked));
+
+    if (this.monitorWidgets.placementTarget(object)) {
+      const side = el('select');
+      const choose = el('option', '', 'Elige un lado…'); choose.value = ''; choose.disabled = true; side.appendChild(choose);
+      for (const {value, label} of this.monitorWidgets.placements) {
+        const option = el('option', '', label); option.value = value; side.appendChild(option);
+      }
+      side.value = '';
+      const place = button('Ubicar junto al equipo', 'Mover y orientar el monitor hacia el lado seleccionado', () => this.monitorWidgets.place(object, side.value));
+      place.disabled = true;
+      this.field(section, 'Lado para colocar el monitor', side).addEventListener('change', () => { place.disabled = !side.value; });
+      section.appendChild(place);
+    }
+    section.appendChild(el('p', 'ed-hint', 'Ajusta la posición, el giro y el tamaño en Transformación o con los tiradores de la vista 3D.'));
+    const actions = el('div', 'ed-actions');
+    actions.appendChild(button('Enfocar monitor', 'Centrar la vista en el monitor seleccionado', () => this.focus()));
+    actions.appendChild(button('Quitar función de monitor', 'Quitar la pantalla interactiva de este objeto', () => this.perform(() => {
+      this.document.setBehaviors(object, this.document.getBehaviors(object).filter(component => component.type !== 'lineMonitor'));
+    }), 'danger'));
+    section.appendChild(actions);
   }
 
   renderAppearanceInspector(object) {
@@ -2192,6 +2347,7 @@ export default class SceneEditor {
     }
     if (!behaviors.length) section.appendChild(el('p', 'ed-hint', 'Este objeto no tiene funciones asignadas. Añade una función o pega las de otro objeto.'));
     behaviors.forEach(config => {
+      if (config.type === 'lineMonitor' && this.monitorWidgets) return;
       const definition = behaviorSchema.definitionFor(config.type);
       if (!definition) return;
       const card = el('details', 'ed-component');
@@ -2330,11 +2486,37 @@ export default class SceneEditor {
     return object;
   }
 
-  renderBehaviorFields(parent, config, update) {
+  renderInfoMessageSettings(object, info) {
+    const section = this.section('TEXTO DEL PANEL');
+    section.setAttribute('data-info-inspector', '');
+    const config = behaviorSchema.infoMessages.resolve(object, info);
+    const palette = behaviorSchema.infoMessages.style(config);
+    const edit = change => this.perform(() => this.document.setBehaviors(object,
+      this.document.getBehaviors(object).map(component => component.type === 'info' ? change(component) : component)),
+    {keepPresentation: true});
+    const update = (key, value) => edit(component => ({...behaviorSchema.infoMessages.resolve(object, component), [key]: value}));
+    this.renderBehaviorFields(section, config, update, ['messageType', 'title', 'text']);
+
+    const colors = el('div', 'ed-message-colors');
+    this.renderBehaviorFields(colors, {...config, ...palette}, update, ['backgroundColor', 'accentColor', 'color']);
+    section.appendChild(colors);
+    const reset = button('Usar colores del tipo', 'Restablecer el fondo, el acento y el texto según el tipo elegido', () =>
+      edit(({backgroundColor, accentColor, color, ...component}) => component));
+    reset.disabled = !info.backgroundColor && !info.accentColor && info.color === '#ffffff';
+    section.appendChild(reset);
+    this.renderBehaviorFields(section, {...config, backgroundOpacity: palette.backgroundOpacity}, update, ['fontSize', 'backgroundOpacity']);
+    const presentation = ['presentation'];
+    if (config.presentation === 'nearby' || config.presentation === 'contextual') presentation.push('revealDistance', 'fadeDistance');
+    if (config.presentation === 'contextual') presentation.push('fadeTime', 'gazeAngle', 'width');
+    this.renderBehaviorFields(section, config, update, presentation);
+  }
+
+  renderBehaviorFields(parent, config, update, keys) {
     const definition = behaviorSchema.definitionFor(config.type);
     const equipmentRegistry = behaviorSchema.conveyorLayout.equipment;
     const equipmentDefinition = config.type === 'conveyor' && equipmentRegistry && equipmentRegistry.resolveVariant(config);
     (behaviorSchema.fieldsFor?behaviorSchema.fieldsFor(config):definition.fields).forEach(schemaField => {
+      if (keys && !keys.includes(schemaField.key)) return;
       let field = schemaField;
       if (config.type === 'robot') {
         if (field.key === 'jointLimitsJson') return;
@@ -2435,7 +2617,8 @@ export default class SceneEditor {
       } else if (['select', 'room', 'audio', 'image', 'object'].includes(field.input)) {
         input = el('select');
         const media = ['audio', 'image'].includes(field.input);
-        const options = field.input === 'object' && config.type === 'robot' ? [{label: field.key === 'sourceId' ? 'Detectar equipo conectado' : field.key === 'targetId' ? 'Usar estación de recogida' : 'Selecciona un receptor…', value: ''}].concat(this.document.getObjects(this.roomId).filter(item => item !== this.selected && this.document.getBehaviors(item).some(value => ['conveyor', 'source', 'processor', 'palletQueue'].includes(value.type))).map(item => ({label: item.name || item.type, value: item.userData.editorId}))) : field.input === 'object' ? [{label: config.type === 'decal' ? 'Superficies próximas' : 'Selecciona un objeto…', value: ''}, {label: 'Este objeto', value: 'self'}].concat(this.document.getObjects(this.roomId).map(item => ({label: item.name || item.type, value: item.userData.editorId}))) : field.input === 'room' ? ROOM_LABELS.map((label, value) => ({label, value})) : media ? [{label: field.input === 'image' ? 'Selecciona una imagen…' : ['machineAudio', 'audioZone'].includes(config.type) ? 'Usar el perfil de sonido' : 'Selecciona un audio…', value: ''}].concat(this.entries.filter(entry => entry.kind === field.input).map(entry => ({label: entry.name, value: entry.importId || entry.path}))) : field.options;
+        const monitorOptions = field.input === 'object' && config.type === 'lineMonitor' && this.monitorWidgets?.bindingOptions(this.selected, fieldValue);
+        const options = monitorOptions || (field.input === 'object' && config.type === 'robot' ? [{label: field.key === 'sourceId' ? 'Detectar equipo conectado' : field.key === 'targetId' ? 'Usar estación de recogida' : 'Selecciona un receptor…', value: ''}].concat(this.document.getObjects(this.roomId).filter(item => item !== this.selected && this.document.getBehaviors(item).some(value => ['conveyor', 'source', 'processor', 'palletQueue'].includes(value.type))).map(item => ({label: item.name || item.type, value: item.userData.editorId}))) : field.input === 'object' ? [{label: config.type === 'decal' ? 'Superficies próximas' : 'Selecciona un objeto…', value: ''}, {label: 'Este objeto', value: 'self'}].concat(this.document.getObjects(this.roomId).map(item => ({label: item.name || item.type, value: item.userData.editorId}))) : field.input === 'room' ? ROOM_LABELS.map((label, value) => ({label, value})) : media ? [{label: field.input === 'image' ? 'Selecciona una imagen…' : ['machineAudio', 'audioZone'].includes(config.type) ? 'Usar el perfil de sonido' : 'Selecciona un audio…', value: ''}].concat(this.entries.filter(entry => entry.kind === field.input).map(entry => ({label: entry.name, value: entry.importId || entry.path}))) : field.options);
         options.forEach(option => { const node = el('option', '', option.label); node.value = option.value; input.appendChild(node); });
         if (media && config[field.key] && !options.some(option => String(option.value) === String(config[field.key]))) {
           const option = el('option', '', config[field.key]); option.value = config[field.key]; input.appendChild(option);
@@ -2816,6 +2999,7 @@ export default class SceneEditor {
       this.toast('Selecciona una imagen en Biblioteca o Proyecto y pulsa «Colocar decal». PNG conserva su transparencia.');
       return;
     }
+    if (this.floorSignage?.enabled) this.showInspectorTab('object');
     this.cancelDecalPlacement();
     this.clearAssembly();
     this.clearNavigation();
@@ -2919,7 +3103,15 @@ export default class SceneEditor {
     } catch (error) { /* SQLite saving does not depend on browser storage. */ }
     if (window.history && window.history.replaceState) {
       const url = new URL(window.location);
-      if (project && project.publicSceneId) { url.searchParams.set('scene', project.publicSceneId); url.searchParams.delete('project'); if (ROOM_IDS.includes(url.searchParams.get('room'))) url.searchParams.delete('room'); }
+      if (project?.catalogOriginal && this.editorEnabled) {
+        const {source, sceneId} = project.catalogOriginal;
+        url.searchParams.delete('project'); url.searchParams.delete('scene'); url.searchParams.delete('libraryScene');
+        url.searchParams.set(source === 'library' ? 'libraryScene' : 'scene', sceneId);
+        url.searchParams.set('editScene', '1');
+        if (this.roomId === project.catalogOriginal.roomId) url.searchParams.delete('room');
+        else url.searchParams.set('room', this.roomId);
+      }
+      else if (project && project.publicSceneId) { url.searchParams.set('scene', project.publicSceneId); url.searchParams.delete('project'); if (ROOM_IDS.includes(url.searchParams.get('room'))) url.searchParams.delete('room'); }
       else if (project && project.librarySceneId) { url.searchParams.set('libraryScene', project.librarySceneId); url.searchParams.delete('project'); url.searchParams.delete('scene'); url.searchParams.delete('room'); }
       else if (project?.id && (this.editorEnabled || this.explicitProject)) { url.searchParams.set('project', project.id); url.searchParams.set('room', this.roomId); url.searchParams.delete('scene'); url.searchParams.delete('libraryScene'); url.searchParams.delete('editScene'); }
       else url.searchParams.delete('project');
@@ -2965,7 +3157,7 @@ export default class SceneEditor {
 
   async shareProject() {
     if (!this.editorEnabled) return;
-    if (!this.currentProject || this.dirty) {
+    if (!this.currentProject?.id || this.dirty) {
       const saved = await this.saveProject();
       if (!saved || this.dirty) throw new Error('Espera a que termine de guardarse el proyecto antes de compartirlo.');
     }
@@ -2973,6 +3165,7 @@ export default class SceneEditor {
     url.pathname = '/editor';
     url.searchParams.set('project', this.currentProject.id);
     url.searchParams.set('room', this.roomId);
+    for (const key of ['scene', 'libraryScene', 'editScene']) url.searchParams.delete(key);
     url.searchParams.delete('editor');
     this.shareLinkInput.value = url.href; this.shareOpenLink.href = url.href; this.sharePanel.hidden = false;
     if (this.sharing) await this.sharing.open();
@@ -3066,6 +3259,7 @@ export default class SceneEditor {
     const initial = project.document.studio && project.document.studio.startRoomId;
     const requested = ROOM_IDS.includes(options.roomId) ? options.roomId : initial || this.roomId;
     const targetRoomId = declared.length && !declared.includes(requested) ? declared[0] : requested;
+    this.floorSignage?.stop();
     this.cancelTransformDrag(); this.clearAssembly(true);
     if (this.designTools) this.designTools.close();
     this.projectGeneration++;
@@ -3090,7 +3284,8 @@ export default class SceneEditor {
       if (this.accessView && this.accessView.enabled && options.accessGeneration !== this.accessView.identityGeneration) throw new Error('La cuenta cambió durante la preparación.');
       if(this.contentBrowser)this.contentBrowser.close(true);
       this.transientPractice=project.transientPractice===true;
-      this.currentProject = project.localImport||this.transientPractice?null:{id: project.id, name: project.name, revision: project.revision, access: project.access, storage:project.storage, allowedRoomIds: project.allowedRoomIds, publicSceneId: project.publicSceneId, librarySceneId: project.librarySceneId};
+      this.currentProject = project.localImport||this.transientPractice?null:{id: project.id, name: project.name, revision: project.revision, access: project.access, storage:project.storage, allowedRoomIds: project.allowedRoomIds, publicSceneId: project.publicSceneId, librarySceneId: project.librarySceneId,
+        catalogOriginal: project.catalogOriginal, catalogView: project.catalogView};
       this.publicView = Boolean(project.access && project.access.canEdit === false);
       this.clearObjectClipboard();
       this.projectName = project.name;
@@ -3172,16 +3367,19 @@ export default class SceneEditor {
       const document = await this.document.serialize();
       assertScope();
       const version = this.changeVersion;
-      const projectName = name || this.projectName;
-      const saved = asCopy || !this.currentProject ?
-        await this.projectClient.createProject(projectName, document) :
-        await this.projectClient.updateProject(this.currentProject.id, projectName, document, this.currentProject.revision);
+      const projectName = name || this.projectName, project = this.currentProject;
+      let saved;
+      if (!asCopy && project?.catalogOriginal) {
+        saved = await this.projectClient.saveCatalogOriginal(project.catalogOriginal, projectName, document, project.revision);
+      } else if (asCopy || !project?.id) saved = await this.projectClient.createProject(projectName, document);
+      else saved = await this.projectClient.updateProject(project.id, projectName, document, project.revision);
       assertScope();
       // Imported file identities are immutable. Keep imports added during the
       // request while replacing saved base64 data with lightweight server URLs.
       const references = new Map(saved.document.imports.map(record => [record.id, record]));
       this.library.restoreImports(this.library.exportImports().map(record => references.get(record.id) || record));
-      this.currentProject = {id: saved.id, name: saved.name, revision: saved.revision, access: saved.access,storage:saved.storage};
+      this.currentProject = {id: saved.id, name: saved.name, revision: saved.revision, access: saved.access,storage:saved.storage,
+        catalogOriginal: saved.catalogOriginal, catalogView: saved.catalogView};
       this.projectName = saved.name;
       this.historicalRevision = null;
       this.storageAvailable = true;
@@ -3191,10 +3389,14 @@ export default class SceneEditor {
       this.projectSync.publish(saved);
       try { localStorage.setItem(this.scopedStorageKey(STORAGE_KEY), JSON.stringify(saved.document)); } catch (error) { /* Server save already succeeded. */ }
       const catalog = await this.library.getCatalog(); assertScope(); this.entries = catalog; this.renderAssets();
-      this.toast('«' + saved.name + '» guardado · versión ' + saved.revision + (this.dirty ? '. Hay cambios posteriores pendientes.' : '.'));
+      const label = saved.catalogOriginal ? 'Original «' : '«';
+      this.toast(label + saved.name + '» guardado · versión ' + saved.revision + (this.dirty ? '. Hay cambios posteriores pendientes.' : '.'));
       return saved;
     } catch (error) {
-      if (error.status === 409 && error.code !== 'session_changed') throw new Error('Este proyecto cambió en otra ventana. Usa Proyectos → Guardar copia para conservar tus cambios o abre la versión actual.');
+      if (error.status === 409 && error.code !== 'session_changed') {
+        throw new Error((this.currentProject?.catalogOriginal ? 'Este original' : 'Este proyecto') +
+          ' cambió en otra ventana. Puedes conservar tus cambios con Archivo → Guardar como… o abrir la versión actual.');
+      }
       if (!error.status || error.status >= 500) this.storageAvailable = false;
       throw error;
     } finally { this.busy = false; this.updateStatus(); }
@@ -3279,16 +3481,24 @@ export default class SceneEditor {
 
   updateStatus() {
     if (!this.status) return;
-    const persistence = this.currentProject ? this.projectName + ' · v' + this.currentProject.revision : this.projectName + ' · proyecto nuevo';
+    const original = this.currentProject?.catalogOriginal, hasSaved = Boolean(this.currentProject?.id);
+    const scopeLabel = original?.scope === 'workspace' ? 'Original compartido' : 'Original de mi cuenta';
+    const persistence = original ? scopeLabel + ' · ' + this.projectName + (hasSaved ? ' · v' + this.currentProject.revision : ' · base') :
+      this.currentProject ? this.projectName + ' · v' + this.currentProject.revision : this.projectName + ' · proyecto nuevo';
     const level = behaviorSchema.studio.sceneEntries(this.document).find(entry => entry.index === this.ctx.room);
-    this.status.textContent = (this.importingFiles ? 'Importando archivos…' : this.busy ? 'Guardando…' : this.dirty ? '● Cambios sin guardar' : this.currentProject ? '○ Guardado' : '○ Escenario listo') + '   /   ' + persistence + '   /   ' + (this.storageAvailable ? 'SQLite' : 'Servidor sin conectar') + '   /   ' + (level ? level.name : ROOM_LABELS[this.ctx.room]) + (this.remoteProject ? '   /   Versión ' + this.remoteProject.revision + ' disponible en SQLite' : '') + '   /   Probar: escritorio y dispositivos XR compatibles';
-    if (this.saveButton) this.saveButton.disabled = !this.canEditDocument() || this.busy || this.loadingProject || this.importingFiles;
-    if (this.projectButton) {
-      this.projectButton.textContent = 'Proyecto: ' + (this.currentProject ? this.projectName : 'Sin guardar') + ' ▾';
-      this.projectButton.setAttribute('aria-label', 'Proyecto actual: ' + (this.currentProject ? this.projectName : 'Sin guardar') + '. Abrir proyectos y niveles');
-      this.projectButton.title = this.currentProject ? 'Proyecto: ' + this.projectName + ' · ID ' + this.currentProject.id + ' · Abrir biblioteca' : 'Abrir, crear y recuperar proyectos de SQLite';
+    this.status.textContent = (this.importingFiles ? 'Importando archivos…' : this.busy ? 'Guardando…' : this.dirty ? '● Cambios sin guardar' : hasSaved ? '○ Guardado' : '○ Escenario listo') + '   /   ' + persistence + '   /   ' + (this.storageAvailable ? 'SQLite' : 'Servidor sin conectar') + '   /   ' + (level ? level.name : ROOM_LABELS[this.ctx.room]) + (this.remoteProject ? '   /   Versión ' + this.remoteProject.revision + ' disponible en SQLite' : '') + '   /   Probar: escritorio y dispositivos XR compatibles';
+    if (this.saveButton) {
+      this.saveButton.textContent = original ? 'Guardar original' : 'Guardar';
+      this.saveButton.title = original ? (original.scope === 'workspace' ? 'Actualizar el original compartido del catálogo · Ctrl S' :
+        'Guardar el original para tu cuenta · Ctrl S') : 'Guardar proyecto en el servidor · Ctrl S';
+      this.saveButton.disabled = !this.canEditDocument() || this.busy || this.loadingProject || this.importingFiles;
     }
-    if(this.projectPath){const storage=this.currentProject&&this.currentProject.storage;this.projectPath.textContent=storage&&storage.relativePath?storage.relativePath+'/Content':this.currentProject?'Proyecto guardado en SQLite':'Guarda para crear la carpeta del proyecto';this.projectPath.title=storage&&storage.descriptorPath||this.projectPath.textContent;}
+    if (this.projectButton) {
+      this.projectButton.textContent = (original ? scopeLabel + ' · ' : 'Proyecto: ') + (this.currentProject ? this.projectName : 'Sin guardar') + ' ▾';
+      this.projectButton.setAttribute('aria-label', 'Proyecto actual: ' + (this.currentProject ? this.projectName : 'Sin guardar') + '. Abrir proyectos y niveles');
+      this.projectButton.title = original ? scopeLabel + ' · ' + this.projectName : this.currentProject ? 'Proyecto: ' + this.projectName + ' · ID ' + this.currentProject.id + ' · Abrir biblioteca' : 'Abrir, crear y recuperar proyectos de SQLite';
+    }
+    if(this.projectPath){const storage=this.currentProject&&this.currentProject.storage;this.projectPath.textContent=storage&&storage.relativePath?storage.relativePath+'/Content':hasSaved?'Proyecto guardado en SQLite':'Guarda para crear la carpeta del proyecto';this.projectPath.title=storage&&storage.descriptorPath||this.projectPath.textContent;}
     if (this.projectUpdateButton) {
       this.projectUpdateButton.hidden = !this.remoteProject;
       this.projectUpdateButton.textContent = this.remoteProject ? 'Actualizar · v' + this.remoteProject.revision : 'Actualizar proyecto';
@@ -3312,6 +3522,8 @@ export default class SceneEditor {
       this.clearNavigation();
       return;
     }
+    if (event.code === 'Space' && event.target?.tagName === 'BUTTON') return;
+    if (this.floorSignage?.onKey(event)) return;
     if (this.transform.dragging) {
       if (event.ctrlKey || event.metaKey || NAVIGATION_KEYS.includes(event.code) || ['Space', 'Delete', 'Backspace', 'Escape'].includes(event.code)) event.preventDefault();
       if (event.code === 'Escape' || (event.ctrlKey || event.metaKey) && event.code === 'KeyZ' && !event.shiftKey) {

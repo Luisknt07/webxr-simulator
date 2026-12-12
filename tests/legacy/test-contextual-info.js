@@ -11,7 +11,13 @@ const dom = {createElement(type) {
 }};
 const source = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-contextual-info.js"), '../src/editor/BehaviorRuntime.js')), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace('export default class BehaviorRuntime', 'return class BehaviorRuntime');
-const BehaviorRuntime = new Function('THREE', 'behaviorSchema', 'document','spatialPanel', source)(THREE, schema, dom,require('../../packages/render-three/src/SpatialPanel.cjs'));
+const infoMessageCard = require('../../packages/render-three/src/InfoMessageCard.cjs');
+const BehaviorRuntime = new Function('THREE', 'behaviorSchema', 'document', 'spatialPanel', 'infoMessageCard', source)(
+  THREE, schema, dom, require('../../packages/render-three/src/SpatialPanel.cjs'), infoMessageCard);
+const collisionSource = fs.readFileSync(path.join(__dirname, '../../packages/render-three/src/CollisionWorld.js'), 'utf8')
+  .replace(/^import .*;\r?\n/gm, '').replace('export default class CollisionWorld', 'return class CollisionWorld');
+const {getGeometryTree} = require('../support/load-geometry-acceleration')(THREE);
+const CollisionWorld = new Function('THREE', 'getGeometryTree', collisionSource)(THREE, getGeometryTree);
 function board(id, x, z, overrides = {}) {
   const object = new THREE.Mesh(new THREE.BoxBufferGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
   object.name = 'Guía · ' + id; object.position.set(x, 1.55, z); object.scale.set(3, 2, .1);
@@ -35,6 +41,14 @@ assert.equal(schema.defaultBehavior('info').presentation, 'always'); assert.equa
 const legacyInfo = [{type: 'info', enabled: true, title: 'Texto previo', text: 'Contenido previo intacto.', fontSize: .05, color: '#ffffff'}, {type: 'billboard', enabled: true}];
 let oldRoundtrip = legacyInfo; for (let pass = 0; pass < 3; pass++) oldRoundtrip = schema.normalizeBehaviors(JSON.parse(JSON.stringify(oldRoundtrip))); assert.deepEqual(oldRoundtrip, legacyInfo, 'New presentation defaults never rewrite legacy info or billboard records.');
 assert.equal(schema.normalizeBehaviors([{type: 'info', presentation: 'contextual'}])[0].revealDistance, 5); assert.equal(schema.normalizeBehaviors([{type: 'info', width: 1.2}])[0].presentation, 'always', 'Explicit optional configuration receives validated defaults.');
+const styled = schema.normalizeBehaviors([{type: 'info', presentation: 'nearby', messageType: 'warning',
+  backgroundColor: '#BB8800', accentColor: '#ffcc00', backgroundOpacity: .78}])[0];
+assert.equal(styled.backgroundColor, '#bb8800');
+assert.deepEqual(schema.normalizeBehaviors(JSON.parse(JSON.stringify([styled]))), [styled]);
+assert.equal(schema.normalizeBehaviors([{type: 'info', messageType: 'guide'}])[0].backgroundColor, undefined);
+for (const patch of [{messageType: 'other'}, {backgroundColor: 'red'}, {accentColor: '#eee'}, {backgroundOpacity: .4}]) {
+  assert.throws(() => schema.normalizeBehaviors([{type: 'info', ...patch}]));
+}
 for (const patch of [{presentation: 'floating'}, {revealDistance: 0}, {fadeDistance: 8}, {fadeTime: -1}, {gazeAngle: 180}, {width: .1}]) assert.throws(() => schema.normalizeBehaviors([Object.assign({type: 'info'}, patch)]));
 assert.throws(() => schema.normalizeBehaviors([{type: 'billboard', axis: 'pitch'}]));
 const legacy = board('legacy', 0, -2, {presentation: 'always'}), native = board('native', 1, -2); native.userData.editorNativeBehaviorTypes = ['info', 'billboard'];
@@ -55,6 +69,13 @@ assert(Math.abs(component.card.rotation.x) < 1e-6, 'Contextual cards remain upri
 const canvas = component.texture.image, clears = canvas.drawing.clears; f.tick(2); assert.equal(canvas.drawing.clears, clears, 'Static content never redraws each frame.');
 near.userData.editorBehaviors.find(value => value.type === 'info').text = 'Texto editado sin recrear la tarjeta.';
 f.tick(1); assert.equal(component.texture.image, canvas); assert.equal(canvas.drawing.clears, clears + 1); assert(canvas.drawing.texts.join(' ').includes('Texto editado'));
+Object.assign(near.userData.editorBehaviors.find(value => value.type === 'info'), {
+  messageType: 'warning', accentColor: '#ffaa55', backgroundOpacity: .8
+});
+f.tick(1);
+assert.equal(component.texture.image, canvas);
+assert.equal(canvas.drawing.clears, clears + 2, 'Style changes on their own invalidate the canvas');
+assert(canvas.drawing.texts.includes('PRECAUCIÓN'));
 
 // Close candidates keep their relevance with hysteresis; larger changes switch with one bounded fade.
 far.position.set(0, 1.55, -1.9); f.tick(3); assert.equal(f.runtime.contextualStats.activeId, 'near');
@@ -111,4 +132,75 @@ bounded.tick(30); assert(bounded.runtime.contextualStats.canvases <= 2); close(b
 // Info on a functioning machine cannot hide its physical body or controls.
 const machine = board('machine', 0, -2); machine.userData.editorBehaviors.push(schema.defaultBehavior('processor')); const machineFixture = fixture([machine]);
 assert.equal(machine.material.visible, true); machineFixture.tick(); close(machineFixture);
-console.log('Contextual info: legacy/native ownership, lazy compact cards, bounded nearest/gaze selection and hysteresis, fade/occlusion, room visibility, XR camera, live text redraw and complete resource/pose restoration passed.');
+
+function wall(x, y, z, width, height, depth) {
+  const mesh = new THREE.Mesh(new THREE.BoxBufferGeometry(width, height, depth), new THREE.MeshBasicMaterial());
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+function wallFixture(object, ...walls) {
+  const f = fixture([object]);
+  f.root.add(...walls);
+  const world = new CollisionWorld(f.ctx, {getRoot: () => f.root});
+  world.setRoom('sound');
+  f.ctx.collisionWorld = world;
+  f.view = (x, y, z) => {
+    f.camera.position.set(x, y, z);
+    f.camera.lookAt(object.getWorldPosition(new THREE.Vector3()));
+    f.tick(32);
+    return f.runtime.contextualActive?.card;
+  };
+  return f;
+}
+
+function cardCorners(card) {
+  return [-.5, .5].flatMap(x => [-.3125, .3125].map(y => card.localToWorld(new THREE.Vector3(x, y, 0))));
+}
+
+// The demo's A01 / R01 card is 1.30 m wide, with its center only 0.22 m
+// from the warehouse's east wall. Its edges need clearance at both yaw angles.
+const rackGuide = board('A01 / R01', 14.7, -4.1, {width: 1.3});
+rackGuide.position.y = 1.6;
+rackGuide.rotation.y = -Math.PI / 2;
+const eastWall = wall(15, 1.86, 0, .16, 3.72, 20.16), warehouse = wallFixture(rackGuide, eastWall);
+const rackPose = [rackGuide.position.toArray(), rackGuide.quaternion.toArray(), rackGuide.scale.toArray()];
+for (const [x, y, z] of [[14.4, 1.6, -2.4], [14.4, 1.6, -5.8], [13.6, 2.3, -2.5]]) {
+  const card = warehouse.view(x, y, z);
+  assert(card?.visible, 'The wall-side card stays readable from both approaches.');
+  assert(cardCorners(card).every(vertex => vertex.x <= 14.92 - .025), 'Both edges of the full card stay inside the warehouse.');
+  assert.equal(card.scale.x, 1.3);
+  assert(card.material.depthTest, 'The wall still participates in normal occlusion.');
+  assert(Math.abs(card.position.y - rackGuide.position.y) < 1e-8);
+}
+assert.deepEqual([rackGuide.position.toArray(), rackGuide.quaternion.toArray(), rackGuide.scale.toArray()], rackPose);
+warehouse.runtime.contextualActive.lastProbe = warehouse.runtime.infoTime;
+const roomRefreshes = warehouse.ctx.collisionWorld.stats.refreshes;
+warehouse.tick(1);
+warehouse.ctx.collisionWorld.beginFrame();
+try { warehouse.tick(1); }
+finally { warehouse.ctx.collisionWorld.endFrame(); }
+assert.equal(warehouse.ctx.collisionWorld.stats.refreshes, roomRefreshes, 'Both viewers reuse the collision index between visibility probes.');
+assert.equal(warehouse.view(15.7, 1.6, -4.1), undefined, 'The same message is occluded from across the wall.');
+assert.equal(warehouse.runtime.contextualStats.canvases, 0);
+
+eastWall.position.x = 17.5;
+const clearCard = warehouse.view(14.4, 1.6, -2.4);
+assert(clearCard?.visible);
+assert(clearCard.getWorldPosition(new THREE.Vector3()).distanceTo(rackGuide.position) < 1e-8, 'Moved walls free the card to use its original center.');
+close(warehouse);
+
+const cornerGuide = board('corner', 1.76, -1.75, {width: 1.3});
+const corner = wallFixture(cornerGuide, wall(2, 1.86, 0, .16, 3.72, 5), wall(0, 1.86, -2, 5, 3.72, .16));
+const cornerCard = corner.view(.75, 1.6, -.6);
+assert(cornerCard?.visible);
+assert(cardCorners(cornerCard).every(vertex => vertex.x <= 1.92 - .025 && vertex.z >= -1.92 + .025), 'A card near a corner clears both wall faces at once.');
+close(corner);
+
+const narrowGuide = board('narrow passage', 0, -2, {width: 1.3});
+const narrow = wallFixture(narrowGuide, wall(-.4, 1.6, -1, .16, 3.2, 5), wall(.4, 1.6, -1, .16, 3.2, 5));
+assert(!narrow.view(0, 1.6, 0), 'A card stays hidden if it cannot fit at its configured width.');
+assert.equal(narrow.runtime.contextualStats.canvases, 0, 'A blocked card does not allocate a new canvas.');
+close(narrow);
+
+console.log('Contextual info: gaze, fade, XR, wall and corner clearance, unchanged authored poses and complete resource cleanup passed.');

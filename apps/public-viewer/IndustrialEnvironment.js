@@ -3,6 +3,7 @@ import industrialLighting from '../../packages/render-three/schema/industrial-li
 import industrialSurfaces from '../../packages/render-three/schema/industrial-surfaces.js';
 import {facilityLayoutSession} from '../../modules/logistica-industrial/runtime/FacilityLayout.js';
 import FacilityComponents from '../../modules/logistica-industrial/runtime/FacilityComponents.js';
+import FacilitySlabJoints from '../../modules/logistica-industrial/runtime/FacilitySlabJoints.js';
 import FacilitySurfaceFinishes from '../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js';
 
 const bound = (value, fallback, low, high) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
@@ -35,6 +36,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   const architecture = industrialSurfaces.architecture, mapPool = new architecture.MapPool(THREE, ctx);
   const mapped = [], textureRefs = new Set();
   const facilityComponents = new FacilityComponents();
+  const slabJoints = new FacilitySlabJoints();
   const facilitySurfaceFinishes = new FacilitySurfaceFinishes();
   let mapEdge = 0;
   let design = null, designEdge = 0, designRefs = new Set(), replacements = [];
@@ -174,6 +176,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
     syncFacilityDesign(appearance?.materials || null);
     facilitySurfaceFinishes.sync(plan?.appearanceFinishes(documentModel.roomId));
     facilityComponents.sync(appearance?.components || null);
+    slabJoints.sync(appearance?.slabJoints || null);
     const current = ctx.graphics && ctx.graphics.getLimits ? ctx.graphics.getLimits() : null, xr = !!(ctx.vrMode || renderer && renderer.xr && renderer.xr.isPresenting);
     const headset=!!(ctx.graphics&&ctx.graphics.hints&&ctx.graphics.hints.standaloneXR);
     const features = industrialLighting.budget(current, ctx.graphics?.hints, xr, config.renderQuality);
@@ -209,7 +212,7 @@ export default function createIndustrialEnvironment(scene, documentModel, ctx = 
   sync();
   return {sun, stats, sync, dispose() {
     if (disposed) return; disposed = true;
-    facilityComponents.dispose(); facilitySurfaceFinishes.dispose(); restoreDesign(); mapPool.release(designRefs);
+    facilityComponents.dispose(); slabJoints.dispose(); facilitySurfaceFinishes.dispose(); restoreDesign(); mapPool.release(designRefs);
     ceiling.dispose(); surfaceDetail.dispose(); finishes?.dispose(); mapPool.release(textureRefs);
     if (canvas && canvas.removeEventListener) {canvas.removeEventListener('webglcontextlost', loseContext); canvas.removeEventListener('webglcontextrestored', restoreContext);}
     lights.forEach(light => scene.remove(light)); releaseShadow(); releaseReflections();

@@ -83,9 +83,10 @@ export default class StationProgress {
   scope() {
     const {ctx, simulation} = this.monitors;
     const studio = ctx.studio, project = studio?.editor?.currentProject;
+    const catalog = project?.catalogView;
     const params = new URLSearchParams(globalThis.location?.search);
-    return JSON.stringify([studio?.client?.user?.id || 'local', project?.id || params.get('scene') || 'demo',
-      project?.revision || 0, simulation.roomId, ...['practice','caseId','mode','difficulty','executionMode','evaluation','settingsRef'].map(key => params.get(key))]);
+    return JSON.stringify([studio?.client?.user?.id || 'local', catalog?.key || project?.id || params.get('scene') || 'demo',
+      catalog?.revision ?? project?.revision ?? 0, simulation.roomId, ...['practice','caseId','mode','difficulty','executionMode','evaluation','settingsRef'].map(key => params.get(key))]);
   }
 
   get workshop() {
@@ -162,7 +163,7 @@ export default class StationProgress {
         if (!current()) return;
         this.listScope = key;
         this.saves = saves;
-        this.message = ({save:'Progreso guardado en este navegador.',duplicate:'Copia guardada.',new:'Copia de la original creada. Pulsa Abrir para usarla.',rename:'Nombre actualizado.',delete:'Escena guardada eliminada.'})[action] || '';
+        this.message = ({save:'Copia de la escena guardada en este navegador.',duplicate:'Copia guardada.',new:'Copia del original creada. Pulsa Abrir para usarla.',rename:'Nombre actualizado.',delete:'Escena guardada eliminada.'})[action] || '';
       } else if (action === 'resume') {
         if (saveId == null) throw Error('Elige una partida para reanudarla.');
         const data = await this.storage('read', key, saveId);

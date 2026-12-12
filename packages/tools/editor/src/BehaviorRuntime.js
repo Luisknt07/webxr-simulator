@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import behaviorSchema from '../../../../modules/logistica-industrial/contracts/behaviors.js';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
+import infoMessageCard from '../../../render-three/src/InfoMessageCard.cjs';
 
 const {normalizeBehaviors, simulationTypes = []} = behaviorSchema;
 let nextRuntimeId = 0;
@@ -13,40 +14,6 @@ function visibleInTree(object) {
 function activeCamera(ctx) {
   const xr = ctx.renderer && ctx.renderer.xr;
   return ctx.vrMode && xr && xr.getCamera ? xr.getCamera(ctx.camera) : ctx.camera;
-}
-
-function wrappedLines(context, value, width) {
-  const lines = [];
-  String(value || '').split(/\n/).forEach(paragraph => {
-    let line = '';
-    paragraph.split(/\s+/).filter(Boolean).forEach(word => {
-      if (line && context.measureText(line + ' ' + word).width > width) { lines.push(line); line = word; }
-      else line += (line ? ' ' : '') + word;
-      while (context.measureText(line).width > width && line.length > 1) {
-        let cut = line.length - 1; while (cut > 1 && context.measureText(line.slice(0, cut)).width > width) cut--;
-        lines.push(line.slice(0, cut)); line = line.slice(cut);
-      }
-    });
-    lines.push(line);
-  }); return lines;
-}
-
-function drawContextCard(canvas, config) {
-  const context = canvas.getContext('2d'); if (!context) throw new Error('No se pudo preparar la tarjeta de información.');
-  // Keep wrapping and physical lettering in the same logical layout while
-  // rasterizing glyphs at the backing store's actual reading resolution.
-  if(context.setTransform)context.setTransform(canvas.width/480,0,0,canvas.height/300,0,0);
-  spatialPanel.paint(context,480,300,{radius:20});
-  context.textAlign = 'left'; context.textBaseline = 'top'; context.fillStyle = '#7fe0d2'; context.font = 'bold 12px sans-serif'; context.fillText('INFORMACIÓN', 22, 17);
-  context.fillStyle = config.color || '#ffffff'; context.font = 'bold 22px sans-serif';
-  const title = wrappedLines(context, config.title, 436).slice(0, 2); title.forEach((line, index) => context.fillText(line, 22, 39 + index * 27));
-  const top = 45 + Math.max(1, title.length) * 27;
-  let font = Math.max(14, Math.min(19, (config.fontSize || .05) * 400)), lines;
-  do { context.font = Math.round(font) + 'px sans-serif'; lines = wrappedLines(context, config.text, 436); if (lines.length * font * 1.35 <= 278 - top || font <= 14) break; font--; } while (font >= 14);
-  const capacity = Math.max(1, Math.floor((278 - top) / (font * 1.35))); lines.slice(0, capacity).forEach((line, index) => {
-    if (index === capacity - 1 && lines.length > capacity) { while (line && context.measureText(line + '…').width > 436) line = line.slice(0, -1); line += '…'; }
-    context.fillText(line, 22, top + index * font * 1.35);
-  });
 }
 
 function portalEffects(object) {
@@ -120,7 +87,8 @@ export default class BehaviorRuntime {
       let behaviors;
       try {
         behaviors = normalizeBehaviors(this.document.getBehaviors ? this.document.getBehaviors(object) :
-          object.userData.editorBehaviors || object.userData.editorDefaultBehaviors || []);
+          object.userData.editorBehaviors || object.userData.editorDefaultBehaviors || [])
+          .map(config => config.type === 'info' ? behaviorSchema.infoMessages.resolve(object, config) : config);
       } catch (error) {
         this.notify(error.message);
         behaviors = [];
@@ -260,27 +228,41 @@ export default class BehaviorRuntime {
     }
     const adapter = this.ctx.editorBehaviorAdapters && this.ctx.editorBehaviorAdapters[config.type];
     if (adapter) return adapter(this.ctx, object, config, this.library);
+    if (config.type === 'info') return infoMessageCard.create(this.ctx, object, config, document);
     this.notify('La función ' + config.type + ' no está disponible en esta escena.');
     return null;
   }
 
   contextualInfo(object, config) {
-    const runtime = this, hidden = new Map(), point = new THREE.Vector3();
-    const descriptor = object.userData.editorDescriptor, behaviors = this.document.getBehaviors(object);
-    // A standalone authored board may disappear between reads. An info
-    // behavior on a machine never hides that machine's body or controls.
-    if (descriptor && ['box', 'plane'].includes(descriptor.type) && !behaviors.some(value => simulationTypes.includes(value.type) || ['control', 'sensor', 'plc'].includes(value.type))) {
-      object.traverse(child => { if (!child.material || child.userData.editorRuntimeHelper || child.userData.editorVisualOwnerId) return; (Array.isArray(child.material) ? child.material : [child.material]).forEach(material => { if (!hidden.has(material)) { hidden.set(material, material.visible); material.visible = false; } }); });
-    }
+    const runtime = this, point = new THREE.Vector3(), restoreBacking = infoMessageCard.hideBacking(object);
+    const facing = new THREE.Vector3(0, 0, 1), target = new THREE.Vector3();
+    const collisionOptions = {ignore: [object]};
     const component = {contextual: true, object, config, point, opacity: 0, targetOpacity: 0, card: null, texture: null, signature: '', blockedUntil: 0, lastProbe: -Infinity,
-      getConfig() { const values = object.userData.editorBehaviors || object.userData.editorDefaultBehaviors; const current = values && values.find(value => value.type === 'info'); return values ? current && current.enabled !== false && current.presentation === 'contextual' ? current : null : component.config; },
+      getConfig() {
+        const values = object.userData.editorBehaviors || object.userData.editorDefaultBehaviors;
+        if (!values) return component.config;
+        const current = values.find(value => value.type === 'info');
+        if (!current || current.enabled === false) return null;
+        const settings = behaviorSchema.infoMessages.resolve(object, current);
+        return settings.presentation === 'contextual' ? settings : null;
+      },
       releaseCard() { if (!component.card) return; if (component.card.parent) component.card.parent.remove(component.card); component.card.geometry.dispose(); component.card.material.dispose(); component.texture.dispose(); component.card = component.texture = null; component.signature = ''; runtime.contextualStats.canvases--;runtime.contextualStats.textureBytes-=component.textureBytes;component.textureBytes=0; },
       render(camera) {
         const current = component.getConfig(); if (!current) { if (component.card) { component.card.material.opacity = component.opacity; component.card.visible = component.opacity > .005 && visibleInTree(object); } return; }
         object.getWorldPosition(point);
-        const resolution=runtime.contextCardWidth(camera,point,current.width||1);
+        const width = current.width || 1;
+        const world = runtime.ctx.collisionWorld;
+        target.copy(runtime.infoCameraPosition).sub(point).y = 0;
+        if (target.lengthSq() > 1e-6) facing.copy(target).normalize();
+        const center = world?.placeUprightPanel ?
+          world.placeUprightPanel(point, facing, width, width * infoMessageCard.ratio, collisionOptions) : point;
+        if (!center) {
+          if (component.card) component.card.visible = false;
+          return;
+        }
+        const resolution=runtime.contextCardWidth(camera,center,width);
         if (!component.card) {
-          const canvas = document.createElement('canvas'); canvas.width = resolution; canvas.height = Math.round(resolution*.625);
+          const canvas = document.createElement('canvas'); canvas.width = resolution; canvas.height = Math.round(resolution * infoMessageCard.ratio);
           component.texture = new THREE.CanvasTexture(canvas); component.texture.encoding = THREE.sRGBEncoding;
           // r112/WebGL1 otherwise shrinks this non-power-of-two canvas to
           // generate mipmaps, losing text detail before it reaches the screen.
@@ -288,7 +270,7 @@ export default class BehaviorRuntime {
           const capabilities=runtime.ctx.renderer&&runtime.ctx.renderer.capabilities;
           const limits=runtime.ctx.graphics&&runtime.ctx.graphics.getLimits?runtime.ctx.graphics.getLimits():{};
           component.texture.anisotropy=Math.min(4,limits.maxAnisotropy||4,capabilities&&capabilities.getMaxAnisotropy?capabilities.getMaxAnisotropy():1);
-          component.card = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, .625), new THREE.MeshBasicMaterial({map: component.texture, transparent: true, opacity: 0, depthWrite: false, alphaTest: .01, side: THREE.FrontSide}));
+          component.card = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, infoMessageCard.ratio), new THREE.MeshBasicMaterial({map: component.texture, transparent: true, opacity: 0, depthWrite: false, alphaTest: .01, side: THREE.FrontSide}));
           component.card.material.toneMapped = false; component.card.name = 'Tarjeta contextual · ' + (current.title || object.name); component.card.userData.editorRuntimeHelper = true; component.card.userData.editorInfoOwnerId = object.userData.editorId; component.card.renderOrder = 20;
           const host = runtime.ctx.scene || runtime.ctx.editor && runtime.ctx.editor.hooks && runtime.ctx.editor.hooks.renderScene || object.parent; if (!host) throw new Error('La tarjeta necesita una escena activa.'); host.add(component.card); runtime.contextualStats.canvases++;
           component.textureBytes=canvas.width*canvas.height*4;runtime.contextualStats.textureBytes+=component.textureBytes;
@@ -299,18 +281,18 @@ export default class BehaviorRuntime {
         // Entering XR/mobile still enforces its smaller cap immediately.
         if(resolution>canvas.width||canvas.width>runtime.contextualTextureLimit){
           component.texture.dispose();runtime.contextualStats.textureBytes-=component.textureBytes;
-          canvas.width=resolution;canvas.height=Math.round(resolution*.625);component.signature='';
+          canvas.width=resolution;canvas.height=Math.round(resolution * infoMessageCard.ratio);component.signature='';
           component.textureBytes=canvas.width*canvas.height*4;runtime.contextualStats.textureBytes+=component.textureBytes;runtime.contextualStats.resizes++;
         }
         runtime.contextualStats.peakTextureBytes=Math.max(runtime.contextualStats.peakTextureBytes,runtime.contextualStats.textureBytes);
-        const signature = JSON.stringify([current.title, current.text, current.fontSize, current.color]);
-        if (signature !== component.signature) { drawContextCard(canvas, current); component.texture.needsUpdate = true; component.signature = signature;runtime.contextualStats.redraws++; }
-        component.card.position.copy(point); if (component.card.parent) component.card.parent.worldToLocal(component.card.position);
-        component.card.scale.set(current.width || 1, current.width || 1, 1); const target = runtime.infoCameraPosition.clone(); target.y = point.y;
-        if (Math.hypot(target.x - point.x, target.z - point.z) > .001) component.card.lookAt(target);
+        const signature = infoMessageCard.signature(current);
+        if (signature !== component.signature) { infoMessageCard.draw(canvas, current); component.texture.needsUpdate = true; component.signature = signature;runtime.contextualStats.redraws++; }
+        component.card.position.copy(center); if (component.card.parent) component.card.parent.worldToLocal(component.card.position);
+        component.card.scale.set(width, width, 1);
+        component.card.lookAt(target.copy(center).add(facing));
         component.card.material.opacity = component.opacity; component.card.visible = component.opacity > .005 && visibleInTree(object);
       },
-      dispose() { component.releaseCard(); hidden.forEach((wasVisible, material) => { material.visible = wasVisible; }); runtime.contextualRendering.delete(component); }
+      dispose() { component.releaseCard(); restoreBacking(); runtime.contextualRendering.delete(component); }
     };
     this.contextual.push(component); return component;
   }

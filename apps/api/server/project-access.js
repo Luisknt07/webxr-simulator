@@ -8,6 +8,7 @@ const {ROOM_IDS} = require('../../../packages/project-model/shared/studio-docume
 const publicExamples = require('../../../projects/smarttwin/public-scenes');
 const {roomArchitecture} = require('../../../projects/smarttwin/RoomArchitecture.cjs');
 const {ProjectContentProjection} = require('./project-content');
+const {SceneOriginals} = require('./scene-originals');
 const DEFAULT_BYTES = 20 * 1024 * 1024, DAY = 86400000;
 const fail = (status, message, code) => { throw new ApiError(status, message, code); };
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -50,6 +51,7 @@ class ProjectAccess {
       );
       INSERT OR IGNORE INTO studio_project_owners(project_id,user_id) SELECT id,NULL FROM projects;
     `);
+    this.originals = new SceneOriginals(this);
     // Legacy accounts receive a full grace period. No old files or projects are
     // deleted by this additive migration, and unowned projects remain admin-only.
     this.db.prepare(`INSERT OR IGNORE INTO studio_user_resources(user_id,last_seen_at,initialized_at)
@@ -76,9 +78,10 @@ class ProjectAccess {
   }
   usage(userId) {
     const quota = this.ensureUser(userId);
-    const owned = this.db.prepare('SELECT project_id FROM studio_project_owners WHERE user_id=?').all(userId);
+    const owned = this.db.prepare(`SELECT o.project_id, (s.project_id IS NOT NULL) AS is_original
+      FROM studio_project_owners o LEFT JOIN studio_scene_originals s ON s.project_id=o.project_id WHERE o.user_id=?`).all(userId);
     const framework = this.db.prepare("SELECT COUNT(*) AS projects,COALESCE(SUM(length(CAST(document AS BLOB))+length(CAST(module_state AS BLOB))+length(CAST(name AS BLOB))),0) AS bytes FROM framework_projects WHERE owner_id=?").get(userId);
-    const projects = owned.length + framework.projects;
+    const projects = owned.filter(row => !row.is_original).length + framework.projects;
     let documentBytes = 0, telemetryBytes = 0;
     for (const {project_id: projectId} of owned) {
       documentBytes += this.db.prepare('SELECT COALESCE(SUM(length(CAST(document AS BLOB))),0) AS n FROM revisions WHERE project_id=?').get(projectId).n;
@@ -117,9 +120,12 @@ class ProjectAccess {
     // Catalog executions use an immutable, shared snapshot. Membership grants
     // viewing only; even a site administrator cannot modify its revision.
     if (this.roomSource(projectId)) return this.db.prepare('SELECT 1 FROM studio_members m JOIN studio_rooms r ON r.id=m.room_id WHERE m.user_id=? AND m.active=1 AND r.closed=0 AND r.project_id=? LIMIT 1').get(user.id, projectId) ? 'viewer' : null;
-    const owner = this.owner(projectId); if (this.admin(user)) return 'admin'; if (owner === user.id) return 'owner';
+    const owner = this.owner(projectId);
+    if (this.admin(user)) return 'admin';
+    const sharedOriginal = this.originals.forProject(projectId)?.account_id === '';
+    if (owner === user.id) return sharedOriginal ? 'viewer' : 'owner';
     const shared = this.db.prepare('SELECT permission FROM studio_project_shares WHERE project_id=? AND user_id=?').get(projectId, user.id)?.permission;
-    if (shared) return shared;
+    if (shared) return sharedOriginal ? 'viewer' : shared;
     return this.db.prepare('SELECT 1 FROM studio_members m JOIN studio_rooms r ON r.id=m.room_id WHERE m.user_id=? AND m.active=1 AND r.closed=0 AND r.project_id=? LIMIT 1').get(user.id, projectId) ? 'viewer' : null;
   }
   canRead(user, projectId) { try { return !!this.role(user, projectId); } catch (_) { return false; } }
@@ -135,7 +141,12 @@ class ProjectAccess {
     const ownerId = this.owner(project.id);
     const source = this.roomSource(project.id);
     if (source) project = roomArchitecture(project, source.source_id, () => this.exampleProject('vr-robot-dispatch'));
-    return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {})});
+    const original = user && this.originals.forProject(project.id);
+    return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {}),
+      ...(role && original && original.account_id === this.originals.scope(user) ? {
+        catalogOriginal: this.originals.metadata(original, original.account_id),
+        ...(!project.historicalRevision ? {catalogView: this.originals.viewIdentity(original)} : {})
+      } : {})});
   }
   list(user) { if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required'); return this.store.listProjects().filter(project => !this.roomSource(project.id) && this.canRead(user, project.id)).map(project => this.metadata(user, project)); }
   roomSource(projectId) { return this.db.prepare('SELECT * FROM studio_room_sources WHERE project_id=?').get(projectId); }
@@ -148,7 +159,8 @@ class ProjectAccess {
     if (typeof projectId !== 'string') fail(400, 'Selecciona un escenario.');
     const match = /^(public|library)-(.+)$/.exec(projectId);
     if (!match) return this.service._project(projectId, revision, user);
-    const source = match[1] === 'public' ? this.publicProject(match[2]) : this.libraryProject(user, match[2]);
+    const source = user ? this.originals.open(user, match[1], match[2]) :
+      match[1] === 'public' ? this.publicProject(match[2]) : this.libraryProject(user, match[2]);
     if (source.revision !== revision) fail(409, 'El escenario cambió. Vuelve a abrirlo antes de crear la sala.', 'checkpoint_incompatible');
     return this.immutableRoomProject(projectId,source);
   }
@@ -185,6 +197,7 @@ class ProjectAccess {
     if (!hashPattern.test(hash)) fail(404, 'El archivo no existe.', 'not_found');
     const asset = this.store.asset(hash);
     if (this.admin(user) || user && this.db.prepare('SELECT 1 FROM studio_asset_owners WHERE user_id=? AND asset_hash=?').get(user.id, hash)) return asset;
+    if (this.originals.canReadSharedAsset(user, hash)) return asset;
     if (user) for (const project of this.list(user)) if (this.db.prepare("SELECT 1 FROM revisions r,json_each(r.document,'$.imports') j WHERE r.project_id=? AND json_extract(j.value,'$.sha256')=? LIMIT 1").get(project.id, hash)) return asset;
     if (user && this.db.prepare(`SELECT 1 FROM studio_users u JOIN studio_members other ON other.user_id=u.id JOIN studio_members me ON me.room_id=other.room_id JOIN studio_rooms room ON room.id=me.room_id
       WHERE u.image=? AND me.user_id=? AND me.active=1 AND other.active=1 AND room.closed=0 LIMIT 1`).get('/api/assets/' + hash, user.id)) return asset;
@@ -210,14 +223,15 @@ class ProjectAccess {
     } catch (_) {return {...this.contentProjection.describe(project, ownerId),materialized:false,warning:'projection_unavailable'};}
     return this.contentProjection.materialize(project, ownerId, {kind:'studio',assets});
   }
-  save(user, projectId, payload) {
+  save(user, projectId, payload, newOriginal = null) {
     if (!user || user.role !== 'creator' && !this.admin(user)) fail(user ? 403 : 401, 'Inicia sesión con permiso de edición.', 'editor_forbidden');
     if (projectId) this.require(user, projectId, 'edit');
+    const original = projectId ? this.originals.forProject(projectId) : newOriginal;
     const ownerId = projectId ? this.owner(projectId) : user.id;
     // Only the administrator may edit a legacy project; never silently assign it.
     const chargedId = ownerId || user.id;
     const existing = this.usage(chargedId);
-    if (!projectId && !this.admin(user) && existing.projects >= existing.maxProjects) fail(413, 'Tu cuenta admite como máximo ' + existing.maxProjects + ' proyectos.', 'project_quota_exceeded');
+    if (!projectId && !original && !this.admin(user) && existing.projects >= existing.maxProjects) fail(413, 'Tu cuenta admite como máximo ' + existing.maxProjects + ' proyectos.', 'project_quota_exceeded');
     const newHashes = new Set();
     try {
       const result = this.store.saveProject(projectId, payload, {
@@ -234,6 +248,7 @@ class ProjectAccess {
         },
         beforeCommit: ({projectId: savedId, document}) => {
           if (!projectId) this.db.prepare('INSERT INTO studio_project_owners VALUES(?,?)').run(savedId, user.id);
+          if (original) this.originals.recordSave(original, savedId, document);
           for (const item of document.imports || []) this.grantAsset(chargedId, item.sha256);
           this.checkQuota(chargedId);
         }

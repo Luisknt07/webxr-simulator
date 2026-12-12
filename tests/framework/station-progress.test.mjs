@@ -45,7 +45,7 @@ test('reopening a saved shift restores purchases, units, panel placement and the
     const orientation = new Quaternion().setFromEuler(new Euler(.1,.42,0,'YXZ'));
     rig.position.set(1,0,2);
     await before.run('save');
-    assert.match(before.message,/guardado/);
+    assert.match(before.message,/Copia de la escena guardada/);
     simulation.packingChallenge.orderSupply('PACK-SENSOR',2);
     frame.position.set(0,0,0);
     rig.position.set(0,0,0);

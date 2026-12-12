@@ -40,6 +40,11 @@ function rawPose(f, object, position) { f.document.setTransform(object, {positio
 
 async function run() {
   {
+    const f = fixture(), monitor = box(f, [0, 1.65, 0]);
+    f.document.setBehaviors(monitor, [{type: 'lineMonitor', scope: 'module'}]);
+    assert(!f.assembly.supported(monitor), 'A monitor can be positioned freely without loose-object surface snapping.');
+  }
+  {
     const f = fixture(), target = box(f, [0, 0.5, 0]), moving = box(f, [0, 1.65, 0]);
     const material = target.children[0].material, quaternion = moving.quaternion.clone(), scale = moving.scale.clone();
     const original = await f.document.serialize(), depth = f.document.undoStack.length;

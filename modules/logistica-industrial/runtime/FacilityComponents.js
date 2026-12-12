@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
 class ShellGeometry {
-  constructor(scale, side) {
+  constructor(scale, side, horizontal = false) {
     this.scale = scale;
     this.side = side;
+    this.horizontal = horizontal;
     this.positions = [];
     this.uvs = [];
   }
@@ -16,7 +17,8 @@ class ShellGeometry {
     const [i, j] = [[2, 1], [0, 2], [0, 1]][facing];
     for (const [x, y, z] of [a, b, c, a, c, d]) {
       const at = [x, y, z];
-      this.positions.push(...(this.side ? [z, y, -x] : at));
+      const [u, v, w] = this.horizontal ? [-y, x, z] : at;
+      this.positions.push(...(this.side ? [w, v, -u] : [u, v, w]));
       this.uvs.push(at[i] + .5, at[j] + .5);
     }
   }
@@ -59,8 +61,8 @@ function panels(shell, span, height) {
   }
 }
 
-function ribbed(shell, span) {
-  const ribs = Math.min(36, Math.ceil(span / .76)), profile = [[-.5, .29]];
+function ribbed(shell, span, pitch = .76) {
+  const ribs = Math.min(36, Math.ceil(span / pitch)), profile = [[-.5, .29]];
   for (let index = 0; index < ribs; index++) {
     for (const [part, thickness] of [[.23, .29], [.37, .5], [.63, .5], [.77, .29], [1, .29]]) {
       profile.push([(index + part) / ribs - .5, thickness]);
@@ -78,12 +80,13 @@ function ribbed(shell, span) {
 }
 
 function roof(shell, type, span, thickness) {
-  const segments = type === 'gable' ? 2 : 18;
+  const segments = type === 'shed' ? 1 : type === 'gable' ? 2 : 18;
   const rise = THREE.Math.clamp(span * .12, .35, 3.6) / thickness;
+  const slope = type === 'shed' ? .55 * rise : rise;
   const profile = Array.from({length: segments + 1}, (_, index) => {
     const t = index / segments;
-    const height = type === 'gable' ? 1 - Math.abs(2 * t - 1) : Math.sin(Math.PI * t);
-    return [t - .5, rise * height];
+    const height = type === 'shed' ? t : type === 'gable' ? 1 - Math.abs(2 * t - 1) : Math.sin(Math.PI * t);
+    return [t - .5, slope * height];
   });
   for (let index = 1; index < profile.length; index++) {
     const [a, p] = profile[index - 1], [b, q] = profile[index];
@@ -93,7 +96,21 @@ function roof(shell, type, span, thickness) {
     shell.face([b, -.5, -.5], [a, -.5, -.5], [a, p + .5, -.5], [b, q + .5, -.5]);
   }
   shell.face([-.5, -.5, -.5], [-.5, -.5, .5], [-.5, .5, .5], [-.5, .5, -.5]);
-  shell.face([.5, -.5, .5], [.5, -.5, -.5], [.5, .5, -.5], [.5, .5, .5]);
+  const highEdge = profile.at(-1)[1] + .5;
+  shell.face([.5, -.5, .5], [.5, -.5, -.5], [.5, highEdge, -.5], [.5, highEdge, .5]);
+}
+
+function boxGirder(shell) {
+  const outer = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]];
+  const inner = outer.map(([y, z]) => [y * .64, z * .64]);
+  for (let i = 0; i < outer.length; i++) {
+    const next = (i + 1) % outer.length;
+    const a = outer[i], b = outer[next], c = inner[next], d = inner[i];
+    shell.face([-.5, ...a], [-.5, ...b], [.5, ...b], [.5, ...a]);
+    shell.face([-.5, ...c], [-.5, ...d], [.5, ...d], [.5, ...c]);
+    shell.face([.5, ...a], [.5, ...b], [.5, ...c], [.5, ...d]);
+    shell.face([-.5, ...d], [-.5, ...c], [-.5, ...b], [-.5, ...a]);
+  }
 }
 
 function beam(shell, type, span, height) {
@@ -117,10 +134,13 @@ function beam(shell, type, span, height) {
 
 export function facilityComponentGeometry({type, role, size}) {
   const side = role === 'side', span = side ? size.z : size.x;
-  const shell = new ShellGeometry([span, size.y, side ? size.x : size.z], side);
+  const horizontal = type === 'horizontal-panels', depth = side ? size.x : size.z;
+  const shell = new ShellGeometry(horizontal ? [size.y, span, depth] : [span, size.y, depth], side, horizontal);
   if (type === 'panels') panels(shell, span, size.y);
   else if (type === 'ribbed') ribbed(shell, span);
-  else if (type === 'gable' || type === 'barrel') roof(shell, type, span, size.y);
+  else if (horizontal) ribbed(shell, size.y, .54);
+  else if (type === 'gable' || type === 'barrel' || type === 'shed') roof(shell, type, span, size.y);
+  else if (type === 'box-girder') boxGirder(shell);
   else beam(shell, type, span, size.y);
   return shell.build(type);
 }

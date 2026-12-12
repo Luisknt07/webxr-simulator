@@ -111,7 +111,7 @@ export default class SimulationPanel {
     if (this.recorder.active) return;
     if (this.payload && !this.saved) throw new Error('Guarda o exporta el registro anterior antes de iniciar otro.');
     // Saving always uses authored poses, before running moving components.
-    if (!this.editor.currentProject || this.editor.dirty) {
+    if (!this.editor.currentProject?.id || this.editor.dirty) {
       this.editor.enter();
       const saved = await this.editor.saveProject();
       if (!saved || this.editor.dirty) throw new Error('Guarda el proyecto antes de grabar datos.');
@@ -153,7 +153,7 @@ export default class SimulationPanel {
   }
 
   async history(project = this.editor.currentProject || this.recordProject) {
-    if (!project) throw new Error('Guarda un proyecto para consultar sus sesiones.');
+    if (!project?.id) throw new Error('Guarda un proyecto para consultar sus sesiones.');
     project = Object.assign({}, project);
     const request = ++this.historyRequest;
     const currentProjectId = this.editor.currentProject && this.editor.currentProject.id;

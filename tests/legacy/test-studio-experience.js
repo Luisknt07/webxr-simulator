@@ -227,10 +227,10 @@ async function run() {
   permission.openEditor(); assert.match(permission.messages[0], /permiso de edición/);
   permission.client.user = null; permission.openEditor(); assert.deepEqual(calls.pop(), ['open', 'account']);
   const immersive = setup(); immersive.ctx.vrMode = true; immersive.editor.projectLibrary = {close() { calls.push(['libraryClose']); }};
-  immersive.editor.sceneGuide = {close() { calls.push(['guideClose']); }}; immersive.editor.monitorWidgets = {close() { calls.push(['monitorBindingClose']); }};
+  immersive.editor.sceneGuide = {close() { calls.push(['guideClose']); }};
   immersive.editor.sceneCreationDialog = {dispose() { calls.push(['creationClose']); }}; immersive.editor.sharePanel = {hidden: false}; immersive.editor.conveyorViewer = {close() { calls.push(['equipmentViewerClose']); }}; immersive.editor.simulationPanel = {toggle(value) { calls.push(['simulationPanel', value]); }};
   const vrStart = calls.length; immersive.onVRChange(true); const vrCalls = calls.slice(vrStart);
-  for (const name of ['administrationClose', 'libraryClose', 'guideClose', 'monitorBindingClose', 'creationClose', 'equipmentViewerClose']) assert(vrCalls.some(value => value[0] === name)); assert(immersive.editor.sharePanel.hidden); assert.deepEqual(vrCalls[vrCalls.length - 1], ['immersiveVR', true]);
+  for (const name of ['administrationClose', 'libraryClose', 'guideClose', 'creationClose', 'equipmentViewerClose']) assert(vrCalls.some(value => value[0] === name)); assert(immersive.editor.sharePanel.hidden); assert.deepEqual(vrCalls[vrCalls.length - 1], ['immersiveVR', true]);
   immersive.ctx.vrMode = false; immersive.onVRChange(false); assert.deepEqual(calls.pop(), ['immersiveVR', false]);
   const transitionStates = [];
   immersive.ctx.renderer = {xr: {isPresenting: true}}; immersive.ctx.practiceReadingPanelOpen = true;

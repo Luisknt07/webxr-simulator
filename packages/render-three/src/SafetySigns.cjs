@@ -1,12 +1,14 @@
 'use strict';
 
-// Original vector artwork, following the shape/colour conventions illustrated
-// by HSE: https://www.hse.gov.uk/workplacetransport/safetysigns/
-// Screen colours and simplified pictograms are a simulation, not certified signs.
+// Original artwork for the simulator using common workplace sign conventions.
+const {catalog, families} = require('./SafetySignCatalog.cjs');
+const glyphs = require('./SafetySignGlyphs.cjs');
 const COLORS = {white:'#ffffff', black:'#111820', yellow:'#ffcc00', blue:'#005eb8', green:'#00843d', red:'#d71920'};
-const TYPES = ['Obligación · azul', 'Advertencia · amarillo', 'Prohibición · rojo', 'Evacuación · verde', 'Incendios · rojo', 'Información · blanco'];
+const TYPES = catalog.map(preset => preset.label);
 const canonical = text => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
 function specification(text, kind = 1) {
+  const preset = catalog[kind];
+  if (preset?.symbol) return {category: preset.category, symbol: preset.symbol};
   const label=canonical(text);
   if(kind===3)return {category:'escape',symbol:'exit'};
   if(kind===4)return {category:'fire',symbol:'extinguisher'};
@@ -27,20 +29,42 @@ function specification(text, kind = 1) {
 // use these outlines without a triangulator or a texture for every pictogram.
 function artwork(text,kind) {
   const spec=specification(text,kind),polygons=[],C=COLORS;let layer=0;
-  const poly=(color,points)=>polygons.push({color,points,layer});
+  const poly=(color,points)=>{
+    const area = points.reduce((sum,[x,y],index)=>{
+      const [a,b]=points[(index+1)%points.length]; return sum + x*b - y*a;
+    },0);
+    if (Math.abs(area)>1e-9) polygons.push({color,points:area<0?points.slice().reverse():points,layer});
+  };
   const rect=(color,x,y,w,h)=>poly(color,[[x-w/2,y-h/2],[x+w/2,y-h/2],[x+w/2,y+h/2],[x-w/2,y+h/2]]);
   const circle=(color,x,y,r)=>poly(color,Array.from({length:32},(_,i)=>[x+r*Math.cos(i*Math.PI/16),y+r*Math.sin(i*Math.PI/16)]));
   const line=(color,x1,y1,x2,y2,w)=>{const d=Math.hypot(x2-x1,y2-y1),dx=-(y2-y1)/d*w/2,dy=(x2-x1)/d*w/2;poly(color,[[x1+dx,y1+dy],[x1-dx,y1-dy],[x2-dx,y2-dy],[x2+dx,y2+dy]]);};
   const background=spec.category==='escape'?C.green:spec.category==='fire'?C.red:C.white;
   rect(C.black,0,0,1.36,.50);layer=1;rect(background,0,0,1.342,.482);layer=2;
-  const x=-.46,ink=['escape','fire','mandatory'].includes(spec.category)?C.white:C.black;
+  const x=-.46;
+  let ink=['escape','fire','mandatory'].includes(spec.category)?C.white:C.black, iconBackground=background;
   if(spec.category==='warning'){
     poly(C.black,[[x-.19,-.165],[x+.19,-.165],[x,.175]]);
     layer=3;
     poly(C.yellow,[[x-.156,-.145],[x+.156,-.145],[x,.138]]);
-  }else if(spec.category==='mandatory')circle(C.blue,x,0,.174);
+    iconBackground=C.yellow;
+  }else if(spec.category==='mandatory'){circle(C.blue,x,0,.174);iconBackground=C.blue;}
   else if(spec.category==='prohibition'){circle(C.red,x,0,.174);layer=3;circle(C.white,x,0,.126);}
-  layer=spec.category==='warning'||spec.category==='prohibition'?4:spec.category==='mandatory'?3:2;
+  else if(spec.category==='traffic'){
+    if(spec.symbol==='stop'){
+      const cap=.174, inset=cap*(Math.SQRT2-1);
+      poly(C.red,[[x-inset,-cap],[x+inset,-cap],[x+cap,-inset],[x+cap,inset],[x+inset,cap],[x-inset,cap],[x-cap,inset],[x-cap,-inset]]);
+      ink=C.white;iconBackground=C.red;
+    }else if(spec.symbol==='yield'){
+      poly(C.red,[[x-.19,.145],[x,-.175],[x+.19,.145]]);
+      layer=3;poly(C.white,[[x-.132,.110],[x,-.114],[x+.132,.110]]);
+      ink=C.red;
+    }else if(spec.symbol.startsWith('speed')){
+      circle(C.red,x,0,.174);layer=3;circle(C.white,x,0,.132);
+    }else{
+      circle(C.blue,x,0,.174);ink=C.white;iconBackground=C.blue;
+    }
+  }
+  layer=spec.category==='warning'||spec.category==='prohibition'||spec.category==='traffic'?4:spec.category==='mandatory'?3:2;
   const symbolStart=polygons.length;
   const person=(color,cx,cy,scale=1)=>{
     const l=(a,b,c,d,w)=>line(color,cx+a*scale,cy+b*scale,cx+c*scale,cy+d*scale,w*scale);
@@ -50,7 +74,7 @@ function artwork(text,kind) {
   };
   if(spec.symbol==='pedestrian')person(ink,x,-.003,.92);
   else if(spec.symbol==='helmet'){
-    circle(ink,x,0,.10);layer=4;rect(C.blue,x,-.065,.23,.10);layer=5;rect(ink,x,-.022,.25,.026);rect(ink,x,.077,.035,.09);
+    circle(ink,x,0,.10);layer++;rect(iconBackground,x,-.065,.23,.10);layer++;rect(ink,x,-.022,.25,.026);rect(ink,x,.077,.035,.09);
   }else if(spec.symbol==='forklift'){
     circle(ink,x-.06,-.102,.025);circle(ink,x+.07,-.102,.025);
     rect(ink,x,-.06,.17,.055);rect(ink,x+.095,-.035,.018,.17);rect(ink,x+.132,-.106,.09,.016);
@@ -75,22 +99,38 @@ function artwork(text,kind) {
   }else if(spec.symbol==='smoking'){
     rect(ink,x,-.042,.16,.025);rect(ink,x+.097,-.042,.02,.025);
     line(ink,x+.08,-.005,x+.05,.034,.012);line(ink,x+.05,.034,x+.078,.07,.012);
-  }else{rect(ink,x,.004,.025,.112);circle(ink,x,-.092,.016);}
-  if(spec.symbol==='forklift')polygons.slice(symbolStart).forEach(p=>{p.points=p.points.map(([px,py])=>[x+(px-x)*.74,py*.74-.032]);});
-  if(spec.category==='prohibition'){layer=5;line(C.red,x-.113,.113,x+.113,-.113,.040);}
-  return {...spec,polygons,textColor:background===C.white?'black':'white'};
+  }else if(!glyphs.draw(spec.symbol,ink,iconBackground,x,{poly,rect,circle,line,cutout:()=>{layer++;}})){
+    rect(ink,x,.004,.025,.112);circle(ink,x,-.092,.016);
+  }
+  if(spec.category==='warning'||spec.symbol==='forklift')polygons.slice(symbolStart).forEach(p=>{p.points=p.points.map(([px,py])=>[x+(px-x)*.74,py*.74-.032]);});
+  if(spec.category==='prohibition'){layer=Math.max(5,layer+1);line(C.red,x-.113,.113,x+.113,-.113,.040);}
+  return {...spec,polygons,background,textColor:background===C.white?'black':'white'};
 }
 
-function paint(drawing,width,height,text,kind) {
-  const art=artwork(text,kind),background=art.category==='escape'?COLORS.green:art.category==='fire'?COLORS.red:COLORS.white;
-  drawing.clearRect(0,0,width,height);drawing.fillStyle=background;drawing.fillRect(0,0,width,height);
-  if(drawing.beginPath&&drawing.moveTo&&drawing.lineTo&&drawing.closePath&&drawing.fill){
-    const scale=height/.5;
-    // Keep the icon square even when a doorway's sign is unusually wide.
-    art.polygons.slice(2).forEach(({color,points})=>{drawing.fillStyle=color;drawing.beginPath();points.forEach(([x,y],i)=>{const px=(x+.68)*scale,py=height/2-y*scale;i?drawing.lineTo(px,py):drawing.moveTo(px,py);});drawing.closePath();drawing.fill();});
+function paintPolygons(drawing, polygons, project) {
+  if(!drawing.beginPath||!drawing.moveTo||!drawing.lineTo||!drawing.closePath||!drawing.fill)return;
+  for(const {color,points} of polygons){
+    drawing.fillStyle=color;drawing.beginPath();
+    points.forEach((point,i)=>{const [x,y]=project(point);if(i)drawing.lineTo(x,y);else drawing.moveTo(x,y);});
+    drawing.closePath();drawing.fill();
   }
+}
+
+function paint(drawing,width,height,text,kind,{clear=true,design}={}) {
+  const art=design||artwork(text,kind);
+  if(clear)drawing.clearRect(0,0,width,height);
+  drawing.fillStyle=art.background;drawing.fillRect(0,0,width,height);
+  const scale=height/.5;
+  paintPolygons(drawing,art.polygons.slice(2),([x,y])=>[(x+.68)*scale,height/2-y*scale]);
   drawing.fillStyle=COLORS[art.textColor];drawing.textAlign='center';drawing.textBaseline='middle';drawing.font='bold '+Math.round(height*.25)+'px Arial, sans-serif';
   const left=height*.8;drawing.fillText(text,left+(width-left)/2,height/2,width-left-height*.16);
   return art;
 }
-module.exports={COLORS,TYPES,specification,artwork,paint};
+
+function paintIcon(drawing,size,kind){
+  const preset=catalog[kind],art=artwork(preset?.text||'',kind),scale=size/.46;
+  drawing.fillStyle=art.background;drawing.fillRect(0,0,size,size);
+  paintPolygons(drawing,art.polygons.slice(2),([x,y])=>[size/2+(x+.46)*scale,size/2-y*scale]);
+}
+
+module.exports={COLORS,TYPES,catalog,families,specification,artwork,paint,paintIcon};

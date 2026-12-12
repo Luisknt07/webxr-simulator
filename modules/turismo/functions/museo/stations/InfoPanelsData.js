@@ -1,11 +1,13 @@
 export default [
   {
     title: 'Panoramas 360',
+    messageType: 'guide',
     description: 'Selecciona una esfera para explorar un entorno panorámico. Estas fotografías no tienen profundidad estereoscópica.',
     offsety: 0.04
   },
   {
     title: 'Xilófono interactivo',
+    messageType: 'guide',
     description: 'Agarra las baquetas para tocar. En escritorio, usa el botón derecho; en VR, el mando.',
     offsety: 0.04
   },
@@ -62,6 +64,7 @@ export default [
   },
   {
     title: 'Muro para pintar',
+    messageType: 'guide',
     description: 'Acércate y apunta al muro para pintar. Mantén pulsado el botón de interacción.',
     offsety: 0.04
   },
@@ -72,6 +75,7 @@ export default [
   },
   {
     title: '¡BIENVENIDO!',
+    messageType: 'welcome',
     description: 'Apunta con el mando y pulsa el gatillo para teletransportarte o interactuar.\n\nEn escritorio, usa WASD y el puntero central. Abre Controles si necesitas ayuda.',
     offsety: 0.06
   }
