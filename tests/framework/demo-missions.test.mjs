@@ -94,7 +94,7 @@ test('the XR tablet can prepare a custom rack plan, run it and confirm a new shi
       assert(view.press({x:(box.x+20)/900,y:1-(box.y+25)/580}));
     };
     assert.equal(view.reading,missionPage);
-    for(const [route,expected] of [['receiving',/REC-01.*A01\/R01.*Tu posición/],['packing',/Mesa.*Pallet.*A01\/R01/],['dispatch',/Banda.*Robot.*R1.*DES-01/]]){
+    for(const [route,expected] of [['receiving',/REC-01.*A01\/R01.*Tu posición/],['packing',/Mesa.*Pallet.*A01\/R01/],['dispatch',/Banda.*Robot.*recogida de pallets.*DES-01/]]){
       assert.match(drawDemoStationPlan(canvas,terminal,route),expected);
     }
     press('map');assert.equal(view.reading,'Plano de la misión');press('missions');

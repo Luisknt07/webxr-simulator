@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {ApiError, plain} = require('./validation');
-const {ROOM_IDS} = require('../../../packages/project-model/shared/studio-document');
+const {ROOM_IDS, demoWorkshopPanels} = require('../../../packages/project-model/shared/studio-document');
 const publicExamples = require('../../../projects/smarttwin/public-scenes');
 const {roomArchitecture} = require('../../../projects/smarttwin/RoomArchitecture.cjs');
 const {ProjectContentProjection} = require('./project-content');
@@ -140,7 +140,7 @@ class ProjectAccess {
     const editor = !!user && user.role === 'creator';
     const ownerId = this.owner(project.id);
     const source = this.roomSource(project.id);
-    if (source) project = roomArchitecture(project, source.source_id, () => this.exampleProject('vr-robot-dispatch'));
+    if (source?.source_revision === 1) project = roomArchitecture(project, source.source_id, () => this.exampleProject('vr-robot-dispatch'));
     const original = user && this.originals.forProject(project.id);
     return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {}),
       ...(role && original && original.account_id === this.originals.scope(user) ? {
@@ -198,6 +198,13 @@ class ProjectAccess {
     const asset = this.store.asset(hash);
     if (this.admin(user) || user && this.db.prepare('SELECT 1 FROM studio_asset_owners WHERE user_id=? AND asset_hash=?').get(user.id, hash)) return asset;
     if (this.originals.canReadSharedAsset(user, hash)) return asset;
+    if (user && this.db.prepare(`SELECT 1 FROM studio_members member
+      JOIN studio_rooms room ON room.id=member.room_id
+      JOIN studio_room_sources source ON source.project_id=room.project_id
+      JOIN revisions revision ON revision.project_id=room.project_id AND revision.revision=room.project_revision
+      JOIN json_each(revision.document,'$.imports') imported
+      WHERE member.user_id=? AND member.active=1 AND room.closed=0 AND json_extract(imported.value,'$.sha256')=?
+      LIMIT 1`).get(user.id, hash)) return asset;
     if (user) for (const project of this.list(user)) if (this.db.prepare("SELECT 1 FROM revisions r,json_each(r.document,'$.imports') j WHERE r.project_id=? AND json_extract(j.value,'$.sha256')=? LIMIT 1").get(project.id, hash)) return asset;
     if (user && this.db.prepare(`SELECT 1 FROM studio_users u JOIN studio_members other ON other.user_id=u.id JOIN studio_members me ON me.room_id=other.room_id JOIN studio_rooms room ON room.id=me.room_id
       WHERE u.image=? AND me.user_id=? AND me.active=1 AND other.active=1 AND room.closed=0 LIMIT 1`).get('/api/assets/' + hash, user.id)) return asset;
@@ -296,6 +303,7 @@ class ProjectAccess {
     // explicit scene-owned fields so future global extensions stay private.
     const sourceStudio = result.studio || {}, studio = {version: 1, startRoomId: roomId};
     for (const key of ['scenes','environments','entities','spawns','widgets','missions','groups','facilityAppearances']) if (sourceStudio[key]) studio[key] = sourceStudio[key].filter(item => (item.roomId || item.id) === roomId);
+    if (demoWorkshopPanels.managed(sourceStudio, roomId)) studio.demoWorkshopPanels = 1;
     result.studio = studio;
     return result;
   }

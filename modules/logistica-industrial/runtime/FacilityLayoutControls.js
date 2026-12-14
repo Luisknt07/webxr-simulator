@@ -343,7 +343,7 @@ export function facilityObjectAt(regions, x, y) {
   return best?.id || '';
 }
 
-export function drawFacilityMap(context, width, height, controls, {precision = false} = {}) {
+export function drawFacilityMap(context, width, height, controls, {precision = false, showGrid = precision, showEquipment = true, showMarkings = true} = {}) {
   const {site, current, proposal, session, selected} = controls;
   const regions = [];
   context.save();
@@ -351,7 +351,8 @@ export function drawFacilityMap(context, width, height, controls, {precision = f
   if (!current) { context.restore(); return {regions, perimeterChanged: false}; }
   const target = proposal || session.mounted, bounds = target?.bounds || current;
   const viewport = bounds.clone().union(current);
-  const items = site.items.filter(row => !OUTLINE_ONLY.has(row.role) && (!OVERHEAD.has(row.role) || row.id === selected));
+  const items = site.items.filter(row => !OUTLINE_ONLY.has(row.role) && (!OVERHEAD.has(row.role) || row.id === selected) &&
+    (showEquipment || row.role !== 'equipment' && row.role !== 'stock'));
   items.forEach(row => viewport.union(target?.changes.get(row.id)?.bounds || row.bounds));
   const [spanX, spanZ] = facilityDimensions(viewport);
   const narrow = precision && width < 350;
@@ -367,7 +368,7 @@ export function drawFacilityMap(context, width, height, controls, {precision = f
     }
   };
   drawRect(rectangle(bounds), '#182e3a');
-  if (precision) {
+  if (showGrid) {
     const interval = [1, 2, 5, 10, 20, 50, 100].find(value => value * zoom >= 24) || 100;
     context.lineWidth = 1;
     context.strokeStyle = '#accbd22c';
@@ -388,7 +389,8 @@ export function drawFacilityMap(context, width, height, controls, {precision = f
       context.lineTo(10 + scaleWidth, height - 9); context.lineTo(10 + scaleWidth, height - 5); context.stroke();
     }
   }
-  for (const marking of site.markings) {
+  const markings = showMarkings ? site.markings : [];
+  for (const marking of markings) {
     const p = marking.position, descriptor = target?.changes.get(marking.id)?.descriptor || marking.descriptor;
     for (const [kind, color] of [['walkways', '#27634f'], ['vehicleLanes', '#505348'], ['zones', '#314859'], ['bays', '#596273'], ['crossings', '#a2aeb5']]) {
       for (const [x1, z1, x2, z2] of descriptor[kind] || []) drawRect([x1 + p.x, z1 + p.z, x2 + p.x, z2 + p.z], color);
@@ -419,7 +421,7 @@ export function drawFacilityMap(context, width, height, controls, {precision = f
     regions.push({id: row.id, left: left - 4, top: top - 4, right: right + 4, bottom: bottom + 4, area: (right - left) * (bottom - top)});
   }
   const row = site.items.find(item => item.id === selected);
-  if (row) {
+  if (row && (items.includes(row) || row.role === 'slab' || row.role === 'roof' || row.role === 'floorPlan' && showMarkings)) {
     context.lineWidth = 2.5;
     const box = row.role === 'floorPlan' ? bounds : target?.changes.get(row.id)?.bounds || row.bounds;
     drawRect(rectangle(box), null, '#fff2b0');

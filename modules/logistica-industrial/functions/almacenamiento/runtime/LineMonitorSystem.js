@@ -321,7 +321,7 @@ export default class LineMonitorSystem {
     // Each outward-facing plane uses the same unmodified UVs. Rotating the rear
     // geometry preserves readable text and identical button coordinates there.
     const shell=owner.isMesh&&owner.geometry&&/^Box/.test(owner.geometry.type)?owner:owner.userData.editorDescriptor&&owner.userData.editorDescriptor.type==='box'?owner.children.find(o=>o.isMesh&&o.geometry&&/^Box/.test(o.geometry.type)&&!o.userData.editorRuntimeHelper):null,originalMaterial=shell&&shell.material,hiddenMaterial=originalMaterial&&[].concat(originalMaterial).map(m=>{const clone=m.clone();clone.visible=false;return clone;});if(hiddenMaterial)shell.material=Array.isArray(originalMaterial)?hiddenMaterial:hiddenMaterial[0];
-    const extension = this.extension?.matches?.(config) !== false ? this.extension : null;
+    const extension = this.extensionFor(config, owner);
     const entry = {owner, config, canvas, drawing, texture, frame, grip:new spatialPanel.SpatialPanelGrip(frame), plane, backPlane, planes: [plane, backPlane], selectedId: config.targetId, extension, page: extension?extension.pageId:config.stationView==='station'?'control':'diagram', detailPage: 0, eventPage: 0, analysisPage: 0, equipmentPage: 0, equipmentOffset: 0,
       moduleOnly: config.stationView==='station'||config.stationView==='packing', focused: false, selectedProductId: null, previewPart: '', preview: null, regions: [], presses: new Map(), dirty: true, elapsed: 0, editing: true, active: false, notice: '', signature: '', model: null};
     const state = {colliderMesh: entry.planes, handTouchable: true, controller: 'both', raycaster: true, consumeSelect: true, mergeSelection: true, captureSelect: true,
@@ -1402,7 +1402,7 @@ export default class LineMonitorSystem {
       if (JSON.stringify(entry.config) !== JSON.stringify(config) || entry.editing !== editing) { entry.dirty = true; entry.signature = ''; }
       const changedView = entry.config.stationView !== config.stationView;
       if (changedView || entry.config.targetId !== config.targetId) {
-        const extension = this.extension?.matches?.(config) !== false ? this.extension : null;
+        const extension = this.extensionFor(config, owner);
         if (changedView || extension !== entry.extension) {
           entry.moduleOnly = config.stationView === 'station' || config.stationView === 'packing';
           entry.page = extension ? extension.pageId : config.stationView === 'station' ? 'control' : 'diagram';
@@ -1451,11 +1451,23 @@ export default class LineMonitorSystem {
     if (!editing && this.simulation.running && !this.ctx.studio?.room && !this.progress.original) this.progress.rememberOriginal();
   }
 
+  extensionFor(config, owner) {
+    const extension = this.extension;
+    if (extension?.forMonitor) return extension.forMonitor(config, owner);
+    return extension?.matches?.(config) !== false ? extension : null;
+  }
+
   setExtension(extension, {keepPanels = false} = {}) {
     if (this.extension === extension) return;
     if (keepPanels) {
       this.extension?.dispose?.();
-      this.entries.forEach(entry => { entry.extension = extension?.matches?.(entry.config) !== false ? extension : null; });
+      this.extension = extension;
+      this.entries.forEach(entry => {
+        const next = this.extensionFor(entry.config, entry.owner);
+        if (entry.page === entry.extension?.pageId && !next) entry.page = 'diagram';
+        else if (!entry.extension && next) entry.page = next.pageId;
+        entry.extension = next; entry.dirty = true; entry.signature = '';
+      });
       this.invalidate();
     } else this.dispose();
     this.extension = extension;

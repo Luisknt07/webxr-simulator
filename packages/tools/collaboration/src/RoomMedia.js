@@ -92,7 +92,7 @@ export default class RoomMedia {
    on(sdk.RoomEvent.Reconnecting,()=>this.recovering(room,connection,generation,attempt));on(sdk.RoomEvent.SignalReconnecting,()=>this.recovering(room,connection,generation,attempt));on(sdk.RoomEvent.Reconnected,()=>this.restored(connection));
    on(sdk.RoomEvent.SignalConnected,()=>{if(this.status==='reconnecting'&&connection.state==='connected')this.restored(connection);});
    on(sdk.RoomEvent.Disconnected,()=>{this.status='disconnected';this.muted=true;this.cameraEnabled=false;this.screen.disconnected();this.stopCamera(connection);this.audio.forEach((v,id)=>this.removeAudio(id));this.videos.forEach((v,id)=>this.removeVideo(id));this.received.clear();this.changed();this.retry(room,generation,attempt);});
-   let timer;try{await Promise.race([connection.connect(access.url,access.token),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('La conexión de tiempo real tardó demasiado. Reintentando…')),this.options.connectTimeoutMs||25000);})]);}finally{clearTimeout(timer);}if(!current()){connection.disconnect();return false;}this.restored(connection);if(room.role==='host'&&!this.screen.state().monitor)this.screen.place().catch(()=>{});return true;
+   let timer;try{await Promise.race([connection.connect(access.url,access.token),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('La conexión de tiempo real tardó demasiado. Reintentando…')),this.options.connectTimeoutMs||25000);})]);}finally{clearTimeout(timer);}if(!current()){connection.disconnect();return false;}this.restored(connection);return true;
   }catch(error){if(current()){if(this.connection)this.connection.disconnect();this.error=error.message;this.status='error';this.muted=true;this.changed();if(![401,403,404].includes(error.status))this.retry(room,generation,attempt);}return false;}
  }
  cameraLabel(){return this.cameraEnabled?'Apagar cámara y volver al avatar':'Activar cámara como avatar';}
@@ -173,6 +173,7 @@ export default class RoomMedia {
    if(this.chat.some(row=>row.id===id&&now-row.at<500))return;this.chat.push({id,name:this.member(id).displayName,text:value.text.trim(),at:now});this.chat=this.chat.slice(-40);this.changed();
   }else if(topic==='st.grab.v1'&&this.studio.sharedGrabs){this.studio.sharedGrabs.receiveVisual(value,id,participant.sid||id);
   }else if(topic==='st.workshop.v1'&&this.studio.workshop){this.studio.workshop.receiveVisual(value,id,participant.sid||id);
+  }else if(topic==='st.workshop.board.v1'&&this.studio.workshop){this.studio.workshop.receiveBoardUpdate(value.revision);
   }else if(topic==='st.visual.v1'&&id===this.studio.room.hostId&&this.options.onVisual)this.options.onVisual(value,participant.sid||participant.identity);
  }
  publish(value,topic,reliable=false){if(this.status!=='connected'||!this.connection)return;const bytes=new TextEncoder().encode(JSON.stringify(value));if(bytes.byteLength>14000)return;return this.connection.localParticipant.publishData(bytes,{reliable,topic});}

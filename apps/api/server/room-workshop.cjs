@@ -1,53 +1,148 @@
 'use strict';
 const {randomUUID}=require('node:crypto'),{ApiError}=require('./validation'),schema=require('../../../packages/tools/collaboration/shared/workshop.cjs');
+const demoWorkshopPanels = require('../../../packages/project-model/shared/demo-workshop-panels.cjs');
 const fail=(status,message,code)=>{throw new ApiError(status,message,code);};
 class RoomWorkshop{
  constructor(studio){this.studio=studio;this.db=studio.db;this.db.exec(`CREATE TABLE IF NOT EXISTS studio_room_workshops(room_id TEXT PRIMARY KEY REFERENCES studio_rooms(id) ON DELETE CASCADE,revision INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL DEFAULT '[]');CREATE TABLE IF NOT EXISTS studio_workshop_locks(room_id TEXT NOT NULL REFERENCES studio_rooms(id) ON DELETE CASCADE,item_id TEXT NOT NULL,user_id TEXT NOT NULL,token TEXT NOT NULL,expires_at INTEGER NOT NULL,lease_id TEXT,PRIMARY KEY(room_id,item_id));`);if(!this.db.prepare('PRAGMA table_info(studio_workshop_locks)').all().some(c=>c.name==='lease_id'))this.db.exec('ALTER TABLE studio_workshop_locks ADD COLUMN lease_id TEXT');if(!this.db.prepare('PRAGMA table_info(studio_room_workshops)').all().some(c=>c.name==='station_prepared'))this.db.exec('ALTER TABLE studio_room_workshops ADD COLUMN station_prepared INTEGER NOT NULL DEFAULT 0');}
  read(roomId,since){const now=this.studio.now(),row=this.db.prepare('SELECT * FROM studio_room_workshops WHERE room_id=?').get(roomId)||{revision:0,state:'[]'},moving=this.db.prepare('SELECT l.item_id AS id,l.user_id AS ownerId,l.lease_id AS leaseId FROM studio_workshop_locks l JOIN studio_members m ON m.room_id=l.room_id AND m.user_id=l.user_id WHERE l.room_id=? AND l.expires_at>? AND m.active=1 AND m.role<>? AND m.seen_at>?').all(roomId,now,'observer',now-45000).filter(v=>v.leaseId);return{revision:row.revision,stationPrepared:!!row.station_prepared,moving,sampledAt:now,...(Number(since)===row.revision?{}:{items:JSON.parse(row.state)})};}
 
- projectTarget(room, id) {
-  if (!schema.surfaces.parseId(id)) return null;
+ projectPanels(room) {
   const key = room.project_id + '/' + room.project_revision + '/' + room.room_id;
   const cache = this.surfaceCache || (this.surfaceCache = new Map());
-  let surfaces = cache.get(key);
-  if (!surfaces) {
+  let panels = cache.get(key);
+  if (!panels) {
    const {document} = this.studio.store.getProject(room.project_id, room.project_revision);
-   surfaces = schema.surfaces.savedSurfaces(document.rooms[room.room_id]);
+    const authored = demoWorkshopPanels.migrate(document);
+    panels = {surfaces: schema.surfaces.savedSurfaces(authored.rooms[room.room_id]),
+      managed: demoWorkshopPanels.managed(authored.studio, room.room_id)};
    if (cache.size >= 16) cache.delete(cache.keys().next().value);
-   cache.set(key, surfaces);
+    cache.set(key, panels);
   }
-  const config = surfaces.get(id);
+  return panels;
+ }
+
+ projectTarget(room, id) {
+  const parsed = schema.surfaces.parseId(id);
+  if (!parsed || parsed.kind === 'facility') return null;
+  const config = this.projectPanels(room).surfaces.get(id);
   return config ? schema.projectItem(id, config, room.host_id) : null;
  }
 
- apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','clear-board','lock','release','prepare-station','navigate'].includes(data.action))fail(400,'Acción de taller no válida.');this.db.exec('BEGIN IMMEDIATE');try{const current=this.read(room.id),items=current.items||[],targetIndex=items.findIndex(v=>v.id===data.id),now=this.studio.now();let target=items[targetIndex],result={};
+ saveItems(room, items, revision) {
+  const points = items.reduce((total, item) => total + (item.points?.length || 0), 0);
+  if (points > schema.MAX_POINTS) fail(409, 'La sala alcanzó el límite de trazos. Borra algunos para continuar.');
+  const state = JSON.stringify(items), size = Buffer.byteLength(state);
+  if (size > 1500000) fail(413, 'El taller supera el tamaño permitido.');
+  const previous = this.db.prepare('SELECT state FROM studio_room_workshops WHERE room_id=?').get(room.id);
+  this.studio.access.checkQuota(room.host_id, size - Buffer.byteLength(previous?.state || '[]'));
+  this.db.prepare('INSERT INTO studio_room_workshops(room_id,revision,state) VALUES(?,?,?) ON CONFLICT(room_id) DO UPDATE SET revision=excluded.revision,state=excluded.state')
+    .run(room.id, revision + 1, state);
+ }
+
+ placePresentationMonitor(room, pose, relocate) {
+  const id = schema.ROOM_PRESENTATION_MONITOR_ID;
+  this.db.exec('BEGIN IMMEDIATE');
+  try {
+   const {items, moving, revision} = this.read(room.id);
+   const monitor = items.find(item => item.id === id);
+   if (monitor && !relocate) { this.db.exec('COMMIT'); return monitor; }
+   if (moving.some(item => item.id === id)) fail(409, 'Espera a que se termine de mover el monitor.', 'workshop_locked');
+   let transform;
+   try { transform = schema.pose(pose); } catch (error) { fail(400, error.message); }
+   let placed = monitor;
+   if (placed) Object.assign(placed, transform, {revision: placed.revision + 1});
+   else {
+    const count = items.filter(item => item.kind === 'browser' && !schema.surfaces.parseId(item.id)).length;
+    if (items.length >= schema.MAX_ITEMS || count >= schema.KIND_LIMITS.browser) fail(409, 'Libera una pantalla del taller antes de colocar el monitor.');
+    placed = {...schema.item({kind:'browser', label:'Monitor móvil de la sala', url:'smarttwin://presentation', ...transform}),
+     id, ownerId:room.host_id, revision:1, showAddress:false};
+    items.push(placed);
+   }
+   this.saveItems(room, items, revision);
+   this.db.exec('COMMIT');
+   return placed;
+  } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+ }
+
+ apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','clear-board','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');this.db.exec('BEGIN IMMEDIATE');try{
+  const current=this.read(room.id), previous=current.items||[];
+  const managesStation = (data.action === 'prepare-station' || previous.some(item => item.stationSlot)) && this.projectPanels(room).managed;
+  const items = managesStation ? demoWorkshopPanels.sessionItems(previous) : previous;
+  const targetIndex=items.findIndex(v=>v.id===data.id),now=this.studio.now();let target=items[targetIndex],result={};
   if(schema.surfaces.parseId(data.id)) {
-   if(!['navigate','clear-board'].includes(data.action))fail(403,'Edita el panel en el editor del escenario.');
+   if(!['navigate','clear-board','playback'].includes(data.action))fail(403,'Edita el panel en el editor del escenario.');
    const surface=this.projectTarget(room,data.id);
    if(!surface)fail(404,'El panel no pertenece a este escenario.');
    if(!target||target.startUrl!==surface.startUrl)target=surface;
   }
+  const presentation=this.studio.media?.voice.presentation;
+  if (target?.kind === 'browser' && ['delete','navigate'].includes(data.action) && presentation?.usesMonitor(room.id,target.id)) {
+   fail(409,'Detén la presentación antes de quitar el monitor o cambiar su dirección.','presentation_in_use');
+  }
+  if ((data.action === 'clear-board' && target?.allowDrawing === false) ||
+      (data.action === 'delete' && target?.boardId && this.projectTarget(room, target.boardId)?.allowDrawing === false)) {
+   fail(403, 'La pizarra es de consulta.');
+  }
   this.db.prepare('DELETE FROM studio_workshop_locks WHERE expires_at<=? OR room_id=? AND user_id IN (SELECT user_id FROM studio_members WHERE room_id=? AND (active=0 OR seen_at<? OR role=?))').run(now,room.id,room.id,now-45000,'observer');
   const lock=target&&this.db.prepare('SELECT * FROM studio_workshop_locks WHERE room_id=? AND item_id=?').get(room.id,target.id);
   const looseCount=kind=>items.filter(value=>value.kind===kind&&!schema.surfaces.parseId(value.id)).length;
-  if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared){this.db.exec('COMMIT');return this.read(room.id);}for(const value of missing){if(items.length>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
-  }else if(data.action==='create'){if(items.length>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');let value;try{value=schema.item(data.item);}catch(e){fail(400,e.message);}if(schema.KIND_LIMITS[value.kind]&&looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'La sala alcanzó el límite de pantallas o medidas para mantener un rendimiento estable.');if(value.boardId&&!items.some(v=>v.id===value.boardId&&v.kind==='board')&&this.projectTarget(room,value.boardId)?.kind!=='board')fail(400,'La pizarra ya no está disponible.');const added={...value,id:randomUUID(),ownerId:user.id,revision:1};items.push(added);result.id=added.id;
+  if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');if(managesStation){this.db.exec('COMMIT');return current;}let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared){this.db.exec('COMMIT');return this.read(room.id);}for(const value of missing){if(items.length>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
+  }else if(data.action==='create'){
+   if(items.length>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
+   let value;try{value=schema.item(data.item);}catch(e){fail(400,e.message);}
+   if(schema.KIND_LIMITS[value.kind]&&looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'La sala alcanzó el límite de pantallas o medidas para mantener un rendimiento estable.');
+   if(value.boardId){
+    const board=this.projectTarget(room,value.boardId)||items.find(item=>item.id===value.boardId&&item.kind==='board');
+    if(!board)fail(400,'La pizarra ya no está disponible.');
+    if(board.allowDrawing===false)fail(403,'La pizarra es de consulta.');
+    if(data.continuation === true && !items.some(part => schema.sameBoardStroke(part,value,user.id))) {
+     fail(409,'El trazo se borró mientras se dibujaba.','workshop_stroke_removed');
+    }
+   }
+   const added={...value,id:randomUUID(),ownerId:user.id,revision:1};items.push(added);result.id=added.id;
   }else{if(!target)fail(404,'El elemento ya no está disponible.');if(lock&&lock.user_id!==user.id)fail(409,'Otra persona está moviendo este elemento.','workshop_locked');
    if(data.action==='lock'){if(data.token!==undefined&&(!lock||lock.token!==data.token))fail(409,'La reserva anterior ya no está activa.','workshop_lock_expired');const token=data.token||randomUUID(),leaseId=data.token&&lock.lease_id||randomUUID();this.db.prepare('INSERT INTO studio_workshop_locks(room_id,item_id,user_id,token,expires_at,lease_id) VALUES(?,?,?,?,?,?) ON CONFLICT(room_id,item_id) DO UPDATE SET user_id=excluded.user_id,token=excluded.token,expires_at=excluded.expires_at,lease_id=excluded.lease_id').run(room.id,target.id,user.id,token,now+6000,leaseId);result={token,leaseId};}
    if(data.action==='release'){if(lock){if(data.token!==lock.token)fail(409,'La reserva anterior ya terminó.','workshop_lock_expired');this.db.prepare('DELETE FROM studio_workshop_locks WHERE room_id=? AND item_id=? AND token=?').run(room.id,target.id,data.token);}}
 
-   if(data.action==='transform'){if(!lock||lock.token!==data.token)fail(409,'Reserva el elemento antes de moverlo.','workshop_lock_required');if(target.revision!==data.expectedRevision)fail(409,'El elemento cambió; vuelve a seleccionarlo.','workshop_conflict');let transform;try{transform=schema.pose(data.pose);}catch(e){fail(400,e.message);}Object.assign(target,transform,{revision:target.revision+1});this.db.prepare('UPDATE studio_workshop_locks SET expires_at=? WHERE room_id=? AND item_id=?').run(now+6000,room.id,target.id);}
+   if(data.action==='transform'){
+    if(!lock||lock.token!==data.token)fail(409,'Reserva el elemento antes de moverlo.','workshop_lock_required');
+    if(target.revision!==data.expectedRevision)fail(409,'El elemento cambió; vuelve a seleccionarlo.','workshop_conflict');
+    let transform;try{transform=schema.pose(data.pose);}catch(e){fail(400,e.message);}
+    Object.assign(target,transform,{revision:target.revision+1});
+    this.db.prepare('UPDATE studio_workshop_locks SET expires_at=? WHERE room_id=? AND item_id=?').run(now+6000,room.id,target.id);
+    if(target.kind==='browser')presentation?.moveMonitor(room.id,target);
+   }
    if(data.action==='navigate'){
     if(target.kind!=='browser')fail(400,'Selecciona un monitor web.');
+    if(target.id===schema.ROOM_PRESENTATION_MONITOR_ID)fail(403,'Usa este monitor para la pantalla compartida.');
     if(target.revision!==data.expectedRevision)fail(409,'La dirección cambió; vuelve a intentarlo.','workshop_conflict');
     if(targetIndex<0&&items.length>=schema.MAX_ITEMS)fail(409,'Libera un elemento antes de guardar otra dirección.');
     let next;try{next=schema.projectNavigation(target,data.url);}catch(e){fail(400,e.message);}
     if(targetIndex<0)items.push(next);else items[targetIndex]=next;
    }
-   if(['delete','clear-board'].includes(data.action)){if(user.id!==target.ownerId&&user.id!==room.host_id)fail(403,'Solo el autor o el creador puede borrar este elemento.');if(data.action==='clear-board'&&target.kind!=='board')fail(400,'Selecciona una pizarra.');for(let i=items.length-1;i>=0;i--)if(items[i].boardId===target.id||data.action==='delete'&&items[i].id===target.id)items.splice(i,1);if(data.action==='delete')this.db.prepare('DELETE FROM studio_workshop_locks WHERE room_id=? AND item_id=?').run(room.id,target.id);}
+   if(data.action==='playback'){
+    if(target.kind!=='browser'||target.type!=='video')fail(400,'Selecciona un video directo.');
+    if(user.id!==room.host_id&&user.id!==target.ownerId)fail(403,'El creador o el autor del monitor controla el video compartido.');
+    if(target.url!==data.url||target.revision!==data.expectedRevision)fail(409,'El video cambió. Vuelve a intentarlo.','workshop_conflict');
+    if(targetIndex<0&&items.length>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
+    let playback;try{playback=schema.videoPlayback(data,now);}catch(error){fail(400,error.message);}
+    const next={...target,playback,revision:target.revision+1};
+    if(targetIndex<0)items.push(next);else items[targetIndex]=next;
+   }
+   if(['delete','clear-board'].includes(data.action)){
+    if(user.id!==target.ownerId&&user.id!==room.host_id)fail(403,'Solo el autor o el creador puede borrar este elemento.');
+    if(data.action==='clear-board'&&target.kind!=='board')fail(400,'Selecciona una pizarra.');
+    const removeLock=this.db.prepare('DELETE FROM studio_workshop_locks WHERE room_id=? AND item_id=?');
+    for(let i=items.length-1;i>=0;i--){
+     const item=items[i];
+     if(item.boardId!==target.id && !(data.action==='delete' && (item.id===target.id || schema.sameBoardStroke(item,target)))) continue;
+     removeLock.run(room.id,item.id);
+     items.splice(i,1);
+    }
+    if(data.action==='delete'&&target.kind==='browser')presentation?.removeMonitor(room.id,target.id);
+   }
   }
-  const points=items.reduce((n,v)=>n+(v.points?v.points.length:0),0);if(points>schema.MAX_POINTS)fail(409,'La sala alcanzó el límite de trazos. Borra algunos para continuar.');const state=JSON.stringify(items);if(Buffer.byteLength(state)>1500000)fail(413,'El taller supera el tamaño permitido.');
-  {const previous=this.db.prepare('SELECT state FROM studio_room_workshops WHERE room_id=?').get(room.id);this.studio.access.checkQuota(room.host_id,Buffer.byteLength(state)-Buffer.byteLength(previous&&previous.state||'[]'));this.db.prepare('INSERT INTO studio_room_workshops(room_id,revision,state) VALUES(?,?,?) ON CONFLICT(room_id) DO UPDATE SET revision=excluded.revision,state=excluded.state').run(room.id,current.revision+1,state);}
+  this.saveItems(room, items, current.revision);
   if(result.stationPrepared)this.db.prepare('UPDATE studio_room_workshops SET station_prepared=1 WHERE room_id=?').run(room.id);
   this.db.exec('COMMIT');return{...this.read(room.id),...result};
  }catch(error){this.db.exec('ROLLBACK');throw error;}}

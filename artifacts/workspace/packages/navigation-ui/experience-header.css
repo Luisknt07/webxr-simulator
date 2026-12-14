@@ -112,10 +112,10 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
 }
 .st-app-header[data-st-layout=floating] [data-st-action=save]:hover{background:#ffe1a0!important}
 .st-app-header[data-st-layout=floating] [data-st-action=save]:active{background:#f4bc4d!important}
-@media(max-width:480px){
-  .st-app-header[data-st-layout=floating] [data-st-action=edit]:not([hidden]){width:44px;height:44px;min-width:44px;padding:0!important;gap:0;font-size:0!important}
-  .st-app-header[data-st-layout=floating] [data-st-action=rooms]{width:44px;min-width:44px!important;max-width:44px;height:44px;min-height:44px;padding:0!important;gap:0;font-size:0!important}
-  .st-app-header[data-st-layout=floating] [data-st-action=save]:not([hidden]){height:44px;padding-inline:12px!important}
+@media(max-width:860px){
+  .st-app-header[data-st-layout=floating] :is([data-st-action=edit],[data-st-action=rooms]):not([hidden]){
+    width:48px!important;min-width:48px;max-width:48px;padding:0!important;gap:0;font-size:0!important
+  }
 }
 
 @media(min-width:701px) and (max-width:1150px){
@@ -127,9 +127,16 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
  .st-tour-shortcuts{right:12px;gap:17px;bottom:180px}.st-tour-shortcuts button{width:46px;height:46px;min-height:46px}.st-tour-shortcuts .st-header-icon{width:21px;height:21px}.st-tour-shortcuts button span{font-size:10px}
 
  .st-app-header[data-st-layout=floating]{inset:10px 10px auto;min-height:44px;height:44px}
- .st-app-header[data-st-layout=floating] .st-app-brand{padding:9px;gap:0;border-radius:50%;width:46px;height:46px;justify-content:center}
+ .st-app-header[data-st-layout=floating] .st-app-brand{padding:9px;gap:0;border-radius:50%;width:44px;height:44px;justify-content:center}
  .st-app-header[data-st-layout=floating] .st-app-brand-copy{display:none}
- .st-app-header[data-st-layout=floating] :is([data-st-action=menu],[data-st-action=xr]){width:44px!important;min-width:44px!important;max-width:44px;height:44px;min-height:44px;flex-basis:44px}
+ .st-app-header[data-st-layout=floating] :is([data-st-action=menu],[data-st-action=xr],[data-st-action=edit],[data-st-action=rooms]):not([hidden]){width:44px!important;min-width:44px!important;max-width:44px;height:44px;min-height:44px;flex-basis:44px}
+ .st-app-header[data-st-layout=floating] [data-st-action=save]:not([hidden]){height:44px;padding-inline:12px!important}
+}
+
+@media(max-width:420px){
+ .st-app-header[data-st-layout=floating]{gap:8px}
+ .st-app-header[data-st-layout=floating] .st-app-actions{gap:4px}
+ .st-app-header[data-st-layout=floating] [data-st-action=save]:not([hidden]){width:44px!important;max-width:44px;padding:0!important;gap:0;font-size:0!important}
 }
 
 @media(max-height:500px){.st-tour-shortcuts{top:calc(var(--st-header-height) + 12px);bottom:90px;gap:12px}.st-tour-shortcuts button{width:44px;height:44px;min-height:44px}.st-tour-shortcuts button span{display:none}}

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import behaviorSchema from '../../../modules/logistica-industrial/contracts/behaviors.js';
 import {createIndustrialPrefab} from '../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
 
-const {normalizeBehaviors} = behaviorSchema;
+const {normalizeBehaviors, remapBehaviorReferences} = behaviorSchema;
 
 const FORMAT = 'hello-webxr-editor';
 const VERSION = 1;
@@ -49,35 +49,6 @@ function cloneMaterial(material) {
     copy.uniforms[key].value = prepareTexture(copy.uniforms[key].value, material.uniforms[key].value);
   });
   return copy;
-}
-
-function remapBehaviorReferences(behaviors, references, clearExternal = false) {
-  return clone(behaviors).map(behavior => {
-    ['sourceId', 'targetId', 'outputId', 'branchId', 'packingRackId'].forEach(key => {
-      if (references.has(behavior[key])) behavior[key] = references.get(behavior[key]);
-      else if (clearExternal && behavior[key]) behavior[key] = '';
-    });
-    if (behavior.type === 'robot' && behavior.destinationRulesJson) {
-      const rules = JSON.parse(behavior.destinationRulesJson).filter(rule => !clearExternal || references.has(rule.outputId));
-      rules.forEach(rule => { if (references.has(rule.outputId)) rule.outputId = references.get(rule.outputId); });
-      behavior.destinationRulesJson = JSON.stringify(rules);
-    }
-    if (behavior.type === 'vehicle' && behavior.trainingTasksJson) {
-      const tasks = JSON.parse(behavior.trainingTasksJson).filter(task => !clearExternal || ['productId','sourceId','destinationId'].every(key => references.has(task[key])));
-      tasks.forEach(task => ['productId','sourceId','destinationId'].forEach(key => { if (references.has(task[key])) task[key] = references.get(task[key]); }));
-      behavior.trainingTasksJson = JSON.stringify(tasks);
-    }
-    if (behavior.type === 'automation') {
-      // A copied machine retains its own controls. Rules involving a machine
-      // outside the copied subtree need a new local binding in another level.
-      const rules = JSON.parse(behavior.rules).filter(rule => !clearExternal || references.has(rule.sourceId) && references.has(rule.targetId));
-      rules.forEach(rule => ['sourceId', 'targetId'].forEach(key => {
-        if (references.has(rule[key])) rule[key] = references.get(rule[key]);
-      }));
-      behavior.rules = JSON.stringify(rules);
-    }
-    return behavior;
-  });
 }
 
 function same(a, b) {
@@ -719,22 +690,24 @@ export default class SceneDocument {
     this.roomActivations.delete(roomId);
   }
 
-  _state(object) {
+  _state(object, originals) {
+    const original = originals?.get(object.userData.editorId);
+    const pose = original?.object === object ? original : object;
     return {
-      position: object.position.toArray(), quaternion: object.quaternion.toArray(), scale: object.scale.toArray(),
-      visible: object.visible, color: object.userData.editorColor || null,
+      position: pose.position.toArray(), quaternion: pose.quaternion.toArray(), scale: pose.scale.toArray(),
+      visible: pose.visible, color: object.userData.editorColor || null,
       behaviors: this.getBehaviors(object)
     };
   }
 
-  _nodeRecord(object) {
-    const record = Object.assign({name: object.name}, this._state(object));
+  _nodeRecord(object, originals) {
+    const record = Object.assign({name: object.name}, this._state(object, originals));
     if (object.userData.editorInteraction !== undefined) record.interaction = clone(object.userData.editorInteraction);
     return record;
   }
 
-  _additionRecord(entry) {
-    const record = Object.assign({id: entry.id, name: entry.object.name, descriptor: clone(entry.descriptor)}, this._state(entry.object), {
+  _additionRecord(entry, originals) {
+    const record = Object.assign({id: entry.id, name: entry.object.name, descriptor: clone(entry.descriptor)}, this._state(entry.object, originals), {
       interaction: clone(entry.object.userData.editorInteraction || {type: 'none'})
     });
     const visual = this.visuals.get(entry.id);
@@ -742,7 +715,7 @@ export default class SceneDocument {
     if (entry.nodes && entry.nodes.size) {
       record.nodes = {};
       entry.nodes.forEach((object, path) => {
-        record.nodes[path] = this._nodeRecord(object);
+        record.nodes[path] = this._nodeRecord(object, originals);
         const nodeVisual = this.visuals.get(object.userData.editorId);
         if (nodeVisual) record.nodes[path].visual = clone(nodeVisual.descriptor);
       });
@@ -1105,7 +1078,7 @@ export default class SceneDocument {
 
   addWorkshopSurface(roomId, kind) {
     const schema = behaviorSchema.workshop.surfaces;
-    if (!Object.hasOwn(schema.kinds, kind)) throw new Error('Selecciona una pizarra o un monitor de la biblioteca.');
+    if (!Object.hasOwn(schema.kinds, kind)) throw new Error('Selecciona un panel interactivo de la biblioteca.');
     const surface = schema.kinds[kind], content = new THREE.Group();
     content.userData.editorDefaultBehaviors = [behaviorSchema.defaultBehavior(surface.type)];
     this._checkWorkshopCapacity(roomId, content.userData.editorDefaultBehaviors);
@@ -1283,7 +1256,7 @@ export default class SceneDocument {
       if (!source || entity.objectId !== source[1] || entity.roomId !== prepared.roomId) throw new Error('La entidad copiada no corresponde a su marcador.');
     }
     prepared.record.id = this._newId();
-    prepared.record.name = (prepared.record.name || 'Objeto').slice(0, 154) + ' copia';
+    if (!options.preserveName) prepared.record.name = (prepared.record.name || 'Objeto').slice(0, 154) + ' copia';
     if(prepared.record.behaviors){
       const rack=prepared.record.behaviors.find(value=>value.type==='palletQueue'&&behaviorSchema.warehouseRacks.isRack(value));
       if(rack){rack.rackAssignments='[]';prepared.record.behaviors=this._withRackAddress(normalizeBehaviors(prepared.record.behaviors),roomId,null,true);}
@@ -1307,7 +1280,7 @@ export default class SceneDocument {
     const preparedVisuals = await this._prepareVisuals(record);
     this._checkNodes(content, record);
     if (this.loading) throw new Error('Espera a que termine de cargar el proyecto.');
-    if (prepare && this.transaction) throw new Error('Termina la edición actual antes de pegar el equipo.');
+    if (prepare && this.transaction !== (options.transaction || null)) throw new Error('Termina la edición actual antes de pegar el equipo.');
     return this._action(() => {
       const copy = this._attach(roomId, record.descriptor, content, record);
       const copied = this.additions.get(copy.userData.editorId);
@@ -1320,7 +1293,7 @@ export default class SceneDocument {
         // Group/template insertion resolves its complete graph after every member
         // exists. It owns the final cross-level cleanup in the same transaction.
         const clearExternal = sourceRoomId !== roomId && !options.deferExternalReferences;
-        node.userData.editorBehaviors = normalizeBehaviors(remapBehaviorReferences(this.getBehaviors(node), remap, clearExternal));
+        node.userData.editorBehaviors = normalizeBehaviors(remapBehaviorReferences(this.getBehaviors(node), remap, {clearExternal}));
         const interaction = node.userData.editorInteraction;
         if (interaction && remap.has(interaction.targetId)) interaction.targetId = remap.get(interaction.targetId);
         else if (clearExternal && interaction && interaction.targetId) node.userData.editorInteraction = {type: 'none'};
@@ -1330,7 +1303,7 @@ export default class SceneDocument {
         id: 'entity:' + copy.userData.editorId, objectId: copy.userData.editorId, roomId
       }))});
       if (prepare) prepare(copy);
-      if(record.descriptor.type==='cad')this.syncCADAttachments();
+      if (record.descriptor.type === 'cad' && !options.deferExternalReferences) this.syncCADAttachments();
       return copy;
     });
   }
@@ -1506,7 +1479,7 @@ export default class SceneDocument {
         overrides: room.nativeIds.filter(id => this.overrides.has(id)).map(id => Object.assign({id}, clone(this.overrides.get(id)))),
         additions: Array.from(this.additions.values(), entry => this.trialOriginals?.has(entry.id) ? this.trialOriginals.get(entry.id) : entry)
           .filter(entry => entry && entry.roomId === roomId)
-          .map(entry => this.facilityOriginals?.has(entry.id) ? clone(this.facilityOriginals.get(entry.id)) : this._additionRecord(entry))
+          .map(entry => this.facilityOriginals?.has(entry.id) ? clone(this.facilityOriginals.get(entry.id)) : this._additionRecord(entry, this.simulationOriginals))
           .concat(clone(this.pendingRooms.get(roomId) && this.pendingRooms.get(roomId).additions || []))
       };
     });
@@ -1575,7 +1548,7 @@ export default class SceneDocument {
       result.rooms[roomId] = {overrides, additions};
     });
     if (!Array.isArray(result.imports)) throw new Error('Biblioteca importada inválida.');
-    return result;
+    return behaviorSchema.studio.demoWorkshopPanels.migrate(result);
   }
 
   hasPendingRoom(roomId) { return this.pendingRooms.has(String(roomId)); }

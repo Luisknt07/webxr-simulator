@@ -5,50 +5,66 @@ import {facilityLayoutSession} from './FacilityLayout.js';
 import {FACILITY_ANCHORS, FACILITY_APPEARANCE_GROUPS, FACILITY_APPEARANCE_TABS, FACILITY_DESIGNS, FACILITY_DIMENSIONS, FACILITY_FINISH_COLORS, FACILITY_FINISH_FIELDS, FACILITY_FINISH_GROUPS, FACILITY_FINISH_PRESETS, FACILITY_FLOOR_BLUE, FACILITY_KEYPAD_KEYS, FACILITY_LEGEND, FACILITY_LIGHTS, FACILITY_STEPS, describeFacilitySelection, drawFacilityMap, facilityFinishText,
   facilityDimensions, facilityDimensionText, facilityLayoutControls, facilityObjectAt, facilityStepLabel, formatFacilityMeasure} from './FacilityLayoutControls.js';
 
-const WIDTH = 1024, HEIGHT = 576, BOARD_WIDTH = 2.85, BOARD_HEIGHT = BOARD_WIDTH * HEIGHT / WIDTH;
+const WIDTH = 1024, HEIGHT = 576;
 const MAP = {x: 24, y: 78, width: 536, height: 368};
 const TEXT = '#eff8fa', MUTED = '#b9d2db', ACCENT = '#a8e0d5', ERROR = '#ffd0bb';
 
-export default class FacilityLayoutBoard {
+export default class FacilityLayoutBoards {
   constructor(workshop, runtime) {
+    this.workshop = workshop;
+    this.runtime = runtime;
+    this.boards = new Map();
+    this.keydown = event => {
+      for (const board of this.boards.values()) {
+        if (board.controls?.keypad?.source === board.name) { board.onKeyDown(event); break; }
+      }
+    };
+    workshop.dom?.defaultView?.addEventListener('keydown', this.keydown, true);
+  }
+
+  tick() {
+    const {workshop, boards} = this, nodes = workshop.view?.nodes;
+    for (const [id, board] of boards) {
+      if (nodes?.get(id) === board.viewEntry) continue;
+      board.dispose(); boards.delete(id);
+    }
+    for (const [id, entry] of nodes || []) {
+      if (entry.item.kind !== 'facility') continue;
+      if (!boards.has(id)) boards.set(id, new FacilityLayoutBoard(workshop, this.runtime, entry));
+      boards.get(id).tick();
+    }
+    if (!this.unbind && boards.size) {
+      this.unbind = bindDesktopPanelPointer(workshop.ctx, boards, (board, hit, controller) => board.valid(hit, controller), {
+        whenLocked: true, at: (board, uv) => board.target(uv)?.key,
+        activate: (board, hit) => board.activate(board.target(hit.uv))
+      });
+    }
+  }
+
+  dispose() {
+    this.unbind?.();
+    this.workshop.dom?.defaultView?.removeEventListener('keydown', this.keydown, true);
+    for (const board of this.boards.values()) board.dispose();
+    this.boards.clear();
+  }
+}
+
+class FacilityLayoutBoard {
+  constructor(workshop, runtime, viewEntry) {
     this.workshop = workshop;
     this.ctx = workshop.ctx;
     this.runtime = runtime;
-    this.name = workshop.stateName + '-facility-layout';
-    this.offset = new THREE.Vector3();
-    this.scale = new THREE.Vector3();
-    this.eye = new THREE.Vector3();
-    this.sceneQuaternion = new THREE.Quaternion();
+    this.viewEntry = viewEntry;
+    this.name = workshop.stateName + '-facility-layout-' + viewEntry.item.id;
+    this.plane = viewEntry.node.userData.facilityPlanFace;
+    this.planes = [this.plane];
+    this.texture = this.plane.material.map;
+    this.drawing = this.texture.image.getContext('2d');
+    this.active = false;
     this.presses = new Map();
     this.stepIndex = FACILITY_STEPS.indexOf(.5);
     this.appearanceTab = 'designs';
-  }
-
-  build() {
-    const canvas = this.canvas = this.workshop.dom.createElement('canvas');
-    canvas.width = WIDTH; canvas.height = 512;
-    this.drawing = canvas.getContext('2d');
-    this.drawing.setTransform(1, 0, 0, canvas.height / HEIGHT, 0, 0);
-    const texture = this.texture = new THREE.CanvasTexture(canvas);
-    texture.encoding = THREE.sRGBEncoding;
-    texture.generateMipmaps = false;
-    texture.minFilter = THREE.LinearFilter;
-    const material = spatialPanel.material(texture, {depthWrite: true, alphaTest: .2});
-    const plane = this.plane = new THREE.Mesh(spatialPanel.geometry(BOARD_WIDTH, BOARD_HEIGHT, .04), material);
-    plane.name = 'Plano de la instalación';
-    Object.assign(plane.userData, {editorRuntimeHelper: true, editorNonCollidable: true});
-    this.ctx.scene.add(plane);
-    this.entry = {planes: [plane], active: false};
-    this.keydown = event => this.onKeyDown(event);
-    this.workshop.dom.defaultView?.addEventListener('keydown', this.keydown, true);
-    this.unbind = bindDesktopPanelPointer(this.ctx, new Map([[plane, this.entry]]),
-      (_entry, hit, controller) => this.valid(hit, controller), {
-        whenLocked: true,
-        camera: () => this.editorCamera,
-        at: (_entry, uv) => this.target(uv)?.key,
-        activate: (_entry, hit) => this.activate(this.target(hit.uv))
-      });
-    this.state = {controller: 'both', raycaster: true, handTouchable: true, colliderMesh: plane, workshopTool: true,
+    this.state = {controller: 'both', raycaster: true, handTouchable: true, colliderMesh: this.plane, workshopTool: true,
       captureSelect: true, consumeSelect: true, isInputActive: controller => this.presses.has(controller),
       isSelectable: (hit, controller) => this.valid(hit, controller),
       onSelectStart: (hit, controller) => {
@@ -65,65 +81,52 @@ export default class FacilityLayoutBoard {
 
   tick() {
     const {workshop, ctx} = this, runtime = this.runtime();
-    const station = workshop.sessionItems.find(item => item.stationSlot === 'board');
-    const anchor = station && workshop.view?.nodes.get(station.id);
-    if (!runtime?.document?.additions || !ctx.scene || !anchor?.frame || !anchor.node.visible ||
-        !workshop.view.group.visible || workshop.blocked || ctx.roomTransition) {
-      this.hide();
-      return;
-    }
+    if (!runtime?.document?.additions || workshop.blocked || ctx.roomTransition || !this.drawing) return this.deactivate();
+    for (let node = this.plane; node; node = node.parent) if (!node.visible) return this.deactivate();
     const session = facilityLayoutSession(runtime);
-    if (!session.roomId) { this.hide(); return; }
+    if (!session.roomId) return this.deactivate();
     const controls = facilityLayoutControls(session);
     const scope = session.scope(session.roomId);
-    if (controls !== this.controls || scope !== this.scope) {
-      this.controls = controls; this.scope = scope; this.showingAppearance = false; this.drawnVersion = null;
-      this.appearanceTab = 'designs'; this.appearanceSlot = null;
+    const config = this.viewEntry.surface.config, editing = Boolean(workshop.studio.editor.active);
+    const startView = config.allowEditing && config.startView || 'map';
+    if (controls !== this.controls || scope !== this.scope || startView !== this.startView || editing !== this.editing || config.allowEditing !== this.allowEditing) {
+      this.controls?.cancelKeypad(this.name);
+      this.controls = controls; this.scope = scope; this.startView = startView; this.editing = editing;
+      this.showingAppearance = startView !== 'map'; this.drawnVersion = null;
+      this.appearanceTab = this.showingAppearance ? startView : 'designs';
+      this.appearanceSlot = null; this.appearancePage = null;
+    }
+    if (this.display !== config) {
+      this.display = config;
+      this.allowEditing = config.allowEditing;
+      this.drawnVersion = null;
     }
     controls.sync();
-    if (!controls.current) { this.hide(); return; }
-    if (!this.plane) this.build();
-    const frame = anchor.frame;
-    frame.updateWorldMatrix(true, false);
-    frame.getWorldPosition(this.plane.position);
-    frame.getWorldQuaternion(this.plane.quaternion);
-    frame.getWorldScale(this.scale);
-    const halfWidth = station.size[0] * this.scale.x / 2;
-    this.offset.set(-halfWidth - BOARD_WIDTH / 2 - .27, 0, .055).applyQuaternion(this.plane.quaternion);
-    this.plane.position.add(this.offset);
-    ctx.scene.worldToLocal(this.plane.position);
-    ctx.scene.getWorldQuaternion(this.sceneQuaternion).inverse();
-    this.plane.quaternion.premultiply(this.sceneQuaternion);
-    this.plane.visible = true;
     this.paintIfChanged();
-    this.entry.active = this.inputAvailable();
-    const ray = ctx.raycontrol, xrActions = this.entry.active && !this.editorCamera;
-    if (ray && xrActions) {
+    if (!controls.current || !this.inputAvailable()) return this.deactivate();
+    this.active = true;
+    const ray = ctx.raycontrol;
+    if (ray && !this.rayActive) {
       if (!ray.states[this.name]) ray.addState(this.name, this.state);
       ray.activateState(this.name);
-    } else if (this.rayActive) ray?.deactivateState(this.name);
-    this.rayActive = xrActions;
+      this.rayActive = true;
+    }
   }
 
-  get editorCamera() { return this.ctx.editor?.active ? this.ctx.editor.camera : null; }
-
   inputAvailable() {
-    const {ctx, workshop} = this, {editor} = ctx;
+    const {ctx, workshop} = this;
     if (ctx.voicePanelOpen || ctx.assistantPanelOpen || ctx.externalDevicePanelOpen || ctx.practiceReadingPanelOpen ||
         workshop.gesture || workshop.panelGesture?.gesture) return false;
-    if (this.editorCamera) return !editor.loadingProject && !editor.transform?.dragging && !ctx.publicDialogOpen && !ctx.roomTransition;
     return !workshop.inputBlocked && ctx.raycontrol?.enabled !== false;
   }
 
   valid(hit, controller) {
-    if (!this.entry?.active || !this.plane.visible || !this.inputAvailable() || !this.target(hit?.uv)) return false;
-    const camera = this.editorCamera;
-    if (!camera) return this.workshop.controlsState.isSelectable(hit, controller);
-    return hit.distance <= 6 && !this.ctx.collisionWorld?.rayBlocked(camera.getWorldPosition(this.eye), hit.point);
+    return this.active && this.inputAvailable() && Boolean(this.target(hit?.uv)) &&
+      this.workshop.controlsState.isSelectable(hit, controller);
   }
 
   target(uv) {
-    if (!uv) return null;
+    if (!uv || !this.controls?.current) return null;
     const x = uv.x * WIDTH, y = (1 - uv.y) * HEIGHT;
     const button = this.buttons.find(row => x >= row.x && x <= row.x + row.width && y >= row.y && y <= row.y + row.height);
     if (button) return button;
@@ -140,7 +143,7 @@ export default class FacilityLayoutBoard {
 
   onKeyDown(event) {
     const c = this.controls, target = event.target;
-    if (this.ctx.vrMode || c?.keypad?.source !== 'board' || !this.entry.active || !this.inputAvailable() ||
+    if (this.ctx.vrMode || c?.keypad?.source !== this.name || !this.active || !this.inputAvailable() ||
         target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '')) return;
     const key = event.key;
     const selectAll = (event.ctrlKey || event.metaKey) && key.toLowerCase() === 'a';
@@ -150,7 +153,7 @@ export default class FacilityLayoutBoard {
     event.stopImmediatePropagation();
     if (selectAll) c.pressKeypad('select');
     else if (key === 'Enter') c.acceptKeypad();
-    else if (key === 'Escape') c.cancelKeypad('board');
+    else if (key === 'Escape') c.cancelKeypad(this.name);
     else if (key === 'Backspace') c.pressKeypad('⌫');
     else if (key === 'Delete') c.pressKeypad('clear');
     else c.pressKeypad(key === '.' ? ',' : key);
@@ -158,7 +161,7 @@ export default class FacilityLayoutBoard {
   }
 
   showKeypad(key) {
-    if (this.controls.openKeypad(key, 'board')) this.workshop.studio.editor.hooks?.clearKeyboard?.();
+    if (this.controls.openKeypad(key, this.name)) this.workshop.studio.editor.hooks?.clearKeyboard?.();
   }
 
   async apply() {
@@ -185,27 +188,34 @@ export default class FacilityLayoutBoard {
 
   paintIfChanged() {
     const {controls} = this;
-    if (!controls.current || this.drawnVersion === controls.version && this.drawnStep === this.stepIndex) return;
+    if (this.drawnVersion === controls.version && this.drawnStep === this.stepIndex) return;
     this.drawnVersion = controls.version; this.drawnStep = this.stepIndex;
     const d = this.drawing;
     this.buttons = [];
     spatialPanel.paint(d, WIDTH, HEIGHT, {radius: 15, fill: '#172933', stroke: '#73939f'});
-    this.text('Plano de la instalación', 24, 39, 32, TEXT, 730);
-    this.button('designs', this.showingAppearance ? 'Volver al plano' : 'Cambiar instalación', 793, 17, 206, 44, () => {
-      controls.cancelKeypad('board'); controls.cancelConfirmation();
+    this.text(this.viewEntry.item.label, 24, 39, 32, TEXT, 730);
+    if (!controls.current) {
+      this.text('Añade elementos al nivel para generar su plano.', 24, 106, 24, MUTED, 940);
+      this.texture.needsUpdate = true;
+      return;
+    }
+    if (this.allowEditing) this.button('designs', this.showingAppearance ? 'Volver al plano' : 'Cambiar instalación', 793, 17, 206, 44, () => {
+      controls.cancelKeypad(this.name); controls.cancelConfirmation();
       this.showingAppearance = !this.showingAppearance;
       this.drawnVersion = null;
     }, !controls.busy);
     d.save(); d.translate(MAP.x, MAP.y);
-    this.hitRegions = drawFacilityMap(d, MAP.width, MAP.height, controls).regions;
+    const {showGrid, showEquipment, showMarkings} = this.display;
+    this.hitRegions = drawFacilityMap(d, MAP.width, MAP.height, controls, {showGrid, showEquipment, showMarkings}).regions;
     d.restore();
     let legendX = MAP.x;
     for (const [label, color] of FACILITY_LEGEND) {
+      if (showEquipment === false && ['Equipos', 'Cargas'].includes(label) || showMarkings === false && label === 'Pasillos') continue;
       d.fillStyle = color; d.fillRect(legendX, 461, 10, 10);
       this.text(label, legendX + 15, 466, 16, MUTED);
       legendX += d.measureText(label).width + 27;
     }
-    const selection = describeFacilitySelection(controls);
+    const selection = this.hitRegions.some(region => region.id === controls.selected) && describeFacilitySelection(controls);
     if (selection) {
       this.text(selection.row.name, 24, 500, 19, TEXT, MAP.width);
       this.text(selection.description, 24, 528, 17, MUTED, MAP.width);
@@ -215,8 +225,9 @@ export default class FacilityLayoutBoard {
     const [width, depth] = facilityDimensions(controls.current);
     this.text('Medidas actuales', 586, 85, 21);
     this.text(facilityDimensionText(controls.current) + ' · ' + formatFacilityMeasure(width * depth) + ' m²', 586, 114, 20, ACCENT);
-    if (this.showingAppearance) this.drawDesigns();
-    else if (controls.keypad?.source === 'board') this.drawKeypad();
+    if (!this.allowEditing) this.text('Plano de consulta', 586, 163, 20, MUTED);
+    else if (this.showingAppearance) this.drawDesigns();
+    else if (controls.keypad?.source === this.name) this.drawKeypad();
     else {
       if (!controls.blocked) this.drawFields();
       const detail = controls.proposal?.issues[0];
@@ -376,32 +387,22 @@ export default class FacilityLayoutBoard {
       this.button('key-' + key, key, x, y, 135, 41, () => c.pressKeypad(key));
     });
     this.button('key-clear', 'Vaciar', 586, 418, 100, 47, () => c.pressKeypad('clear'));
-    this.button('key-cancel', 'Cancelar', 694, 418, 123, 47, () => c.cancelKeypad('board'));
+    this.button('key-cancel', 'Cancelar', 694, 418, 123, 47, () => c.cancelKeypad(this.name));
     this.button('key-accept', 'Usar medida', 825, 418, 174, 47, () => c.acceptKeypad(), true, true);
     this.text(pad.error || 'Confirma el valor para ver la propuesta.', 586, 501, 18, pad.error ? ERROR : MUTED);
   }
 
-  hide() {
-    if (!this.plane?.visible) return;
-    this.controls?.cancelKeypad('board');
-    this.showingAppearance = false;
-    this.drawnVersion = null;
-    this.plane.visible = false;
-    this.entry.active = false;
-    this.ctx.raycontrol?.deactivateState(this.name);
+  deactivate() {
+    if (!this.active) return;
+    this.controls?.cancelKeypad(this.name);
+    this.active = false;
+    if (this.rayActive) this.ctx.raycontrol?.deactivateState(this.name);
     this.rayActive = false;
     this.presses.clear();
   }
 
   dispose() {
-    if (!this.plane) return;
-    this.hide();
-    this.workshop.dom.defaultView?.removeEventListener('keydown', this.keydown, true);
+    this.deactivate();
     if (this.ctx.raycontrol?.states[this.name] === this.state) delete this.ctx.raycontrol.states[this.name];
-    this.unbind?.();
-    this.plane.parent?.remove(this.plane);
-    this.plane.geometry.dispose(); this.plane.material.dispose(); this.texture.dispose();
-    this.plane = null;
-    this.canvas.width = this.canvas.height = 0;
   }
 }

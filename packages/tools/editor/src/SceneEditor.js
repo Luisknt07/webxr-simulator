@@ -27,6 +27,7 @@ import IndustrialVisuals from '../../../../modules/logistica-industrial/function
 import IndustrialFinishSystem from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialFinishSystem.js';
 import IndustrialAudioSystem from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js';
 import LineMonitorSystem from '../../../../modules/logistica-industrial/functions/almacenamiento/runtime/LineMonitorSystem.js';
+import WarehouseMonitorRuntime from '../../../../modules/logistica-industrial/runtime/WarehouseMonitorRuntime.js';
 import {createQuickEquipmentEditor} from '../../../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentDesignSession.js';
 import SimulationRuntime from '../../../../modules/logistica-industrial/functions/flujo-materiales/runtime/SimulationRuntime.js';
 import PracticeController from '../../../../modules/logistica-industrial/practices/runtime/PracticeController.js';
@@ -778,7 +779,10 @@ export default class SceneEditor {
       }
       const hit = hits[0]?.object, monitor = this.lineMonitors?.editorOwnerForScreen(hit);
       if (monitor && this.monitorWidgets) this.monitorWidgets.openBinding(monitor);
-      else this.select(hit ? this.document.getEditableObject(hit) : null);
+      else {
+        this.select(hit ? this.document.getEditableObject(hit) : null);
+        if (this.selected && hit?.userData.editorWorkshopSurface) this.showInspectorTab('object');
+      }
     });
     this.viewport.addEventListener('dragover', event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; });
     this.viewport.addEventListener('drop', event => {
@@ -889,6 +893,7 @@ export default class SceneEditor {
     this.launcher.hidden = !this.editorEnabled || inVR || this.active || !this.canEditDocument();
     this.returnButton.hidden = !this.editorEnabled || inVR || this.active || !this.canEditDocument();
     this.resize();
+    if (!inVR && this.ctx.renderer.xr?.isPresenting) Promise.resolve().then(() => this.resize());
     this.simulationPanel.modeChanged();
     if (this.shell) this.shell.modeChanged();
   }
@@ -1014,7 +1019,11 @@ export default class SceneEditor {
       this.interactions.start(this.roomId); this.behaviors.start(this.roomId);
       this.simulation.start(this.roomId, {initialStock});
     }
-    if (this.hooks.createLineMonitorExtension) this.lineMonitors.setExtension(this.hooks.createLineMonitorExtension(this), {keepPanels: keepView});
+    const warehouseMonitors = new WarehouseMonitorRuntime(this.simulation, {
+      canOperate: () => !this.ctx.studio?.room || this.ctx.studio.room.role === 'host',
+      createMissions: this.hooks.createWarehouseTraining
+    });
+    this.lineMonitors.setExtension(warehouseMonitors, {keepPanels: keepView});
     const practiceData=this.document.studio&&this.document.studio.moduleData&&this.document.studio.moduleData['sector.logistics-industrial'];
     const practice=practiceData&&(practiceData.levels||[]).find(row=>row.roomId===this.roomId);
     if(practice&&(!practice.availability||practice.availability.ready!==false)&&(!this.projectModules||this.projectModules.canShowLevel('sector.logistics-industrial')))try{const host=this.ctx.studio&&this.ctx.studio.practiceCampaign;this.practiceController=new PracticeController(this,practice,host?host.controllerOptions(practice):{});}catch(error){this.toast('No se pudo iniciar la práctica: '+error.message);}
@@ -1081,7 +1090,7 @@ export default class SceneEditor {
       }
     }
     if (this.ctx.graphics && this.ctx.graphics.setViewport) this.ctx.graphics.setViewport(width, height, window.devicePixelRatio || 1);
-    this.ctx.renderer.setSize(width, height);
+    if (!this.ctx.vrMode && !this.ctx.renderer.xr?.isPresenting) this.ctx.renderer.setSize(width, height);
     this.camera.aspect = width / height; this.camera.updateProjectionMatrix();
     this.ctx.camera.aspect = rect ? width / height : screenWidth / screenHeight; this.ctx.camera.updateProjectionMatrix();
   }
@@ -1430,6 +1439,20 @@ export default class SceneEditor {
     return object;
   }
 
+  createWorkshopSurface(kind, mode) {
+    const object = this.createPlacedObject(() => {
+      const surface = this.document.addWorkshopSurface(this.roomId, kind);
+      if (kind === 'browser' && mode === 'presentation') {
+        this.document.setProperty(surface, 'name', 'Pantalla compartida');
+        const config = behaviorSchema.defaultBehavior('workshopBrowser');
+        this.document.setBehaviors(surface, [{...config, title: surface.name, startMode: mode}]);
+      }
+      return surface;
+    });
+    this.showInspectorTab('object');
+    return object;
+  }
+
   emptyRoom() {
     this.perform(() => {
       this.document.begin();
@@ -1500,6 +1523,7 @@ export default class SceneEditor {
     this.inspectorScroll = this.inspectorScroll || {};
     if (this.renderedInspectorTab) this.inspectorScroll[this.renderedInspectorTab] = this.inspector.scrollTop || 0;
     this.inspectorTab = this.inspectorTab || 'object'; this.renderedInspectorTab = this.inspectorTab;
+    this.workshopInspectorPreviews = [];
     this.inspector.textContent = '';
     this.inspector.appendChild(el('div', 'ed-panel-title', 'INSPECTOR'));
     this.renderInspectorTabs();
@@ -1550,6 +1574,12 @@ export default class SceneEditor {
     }
     const info = this.document.getBehaviors(object).find(component => component.type === 'info');
     if (info) this.renderInfoMessageSettings(object, info);
+    const {surfaces} = behaviorSchema.workshop;
+    const workshopAnchor = object.userData.editorDescriptor?.type === surfaces.descriptorType;
+    for (const config of this.document.getBehaviors(object)) {
+      const kind = surfaces.kindOf(config.type);
+      if (kind) this.renderWorkshopSurfaceSettings(object, config, kind, workshopAnchor);
+    }
     const decal = this.document.getBehaviors(object).find(component => component.type === 'decal');
     const decalAnchor = object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'decal';
     const audioAnchor = object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'audioZone';
@@ -1582,7 +1612,7 @@ export default class SceneEditor {
       transform.appendChild(row);
     });
     this.updateTransformInputs();
-    if (!decalAnchor && !audioAnchor) this.renderAppearanceInspector(object);
+    if (!decalAnchor && !audioAnchor && !workshopAnchor) this.renderAppearanceInspector(object);
     this.renderSoundInspector(object);
     if (!native && !decalAnchor && !audioAnchor) this.renderInteractionInspector(object);
     this.renderConveyorConnections(object);
@@ -1683,7 +1713,7 @@ export default class SceneEditor {
       }
     }
     this.inspectorSections = this.inspectorSections || new Map();
-    const priorities = ['OBJETO', 'CONFIGURACIÓN DEL MONITOR', 'TEXTO DEL PANEL', 'TRANSFORMACIÓN', 'CONFIGURACIÓN DEL EQUIPO', 'DECAL', 'PRODUCTOS / CATÁLOGO SOURCE', 'MÓDULO / CONEXIONES', 'FLUJO /', 'BANDA DEL PANEL', 'APARIENCIA', 'SONIDO', 'MATERIAL', 'DESGASTE', 'MODELO VISUAL', 'AL PULSAR', 'FUNCIONES / COMPONENTES', 'EQUIPO / VARIANTE', 'ACCIONES'];
+    const priorities = ['OBJETO', 'CONFIGURACIÓN DEL MONITOR', 'PANEL INTERACTIVO', 'TEXTO DEL PANEL', 'TRANSFORMACIÓN', 'CONFIGURACIÓN DEL EQUIPO', 'DECAL', 'PRODUCTOS / CATÁLOGO SOURCE', 'MÓDULO / CONEXIONES', 'FLUJO /', 'BANDA DEL PANEL', 'APARIENCIA', 'SONIDO', 'MATERIAL', 'DESGASTE', 'MODELO VISUAL', 'AL PULSAR', 'FUNCIONES / COMPONENTES', 'EQUIPO / VARIANTE', 'ACCIONES'];
     const rank = section => { const value = title(section), index = priorities.findIndex(prefix => value.startsWith(prefix)); return index < 0 ? priorities.length - 1 : index; };
     sections.sort((a, b) => rank(a) - rank(b));
     const folded = machine ? ['MATERIAL', 'DESGASTE', 'MODELO VISUAL', 'APARIENCIA', 'SONIDO', 'AL PULSAR', 'FUNCIONES / COMPONENTES', 'EQUIPO / VARIANTE', 'ACCIONES'] : ['MODELO VISUAL', 'FUNCIONES / COMPONENTES'];
@@ -2348,6 +2378,7 @@ export default class SceneEditor {
     if (!behaviors.length) section.appendChild(el('p', 'ed-hint', 'Este objeto no tiene funciones asignadas. Añade una función o pega las de otro objeto.'));
     behaviors.forEach(config => {
       if (config.type === 'lineMonitor' && this.monitorWidgets) return;
+      if (behaviorSchema.workshop.surfaces.kindOf(config.type)) return;
       const definition = behaviorSchema.definitionFor(config.type);
       if (!definition) return;
       const card = el('details', 'ed-component');
@@ -2464,11 +2495,12 @@ export default class SceneEditor {
     if (object.userData.editorDefaultBehaviors && object.userData.editorDefaultBehaviors.length) section.appendChild(button('Restaurar funciones originales', 'Recuperar las funciones y parámetros originales del objeto', () => this.perform(() => this.setEquipmentBehaviors(object, JSON.parse(JSON.stringify(object.userData.editorDefaultBehaviors))))));
   }
 
-  linkWorkshopSurface(object, type) {
+  linkWorkshopSurface(object, type, mode) {
     if (!object || object.userData.editorRoom !== this.roomId) throw new Error('Selecciona el objeto del escenario al que quieres vincular el panel.');
     const behaviors = this.document.getBehaviors(object);
     if (behaviors.some(config => config.type === type)) throw new Error('Este objeto ya tiene esa función. Puedes ajustarla en el inspector.');
     const config = behaviorSchema.defaultBehavior(type);
+    if (type === 'workshopBrowser' && mode === 'presentation') Object.assign(config, {startMode: mode, title: 'Pantalla compartida'});
     const rotation = object.getWorldQuaternion(new THREE.Quaternion());
     const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(rotation);
     const bounds = new THREE.Box3().setFromObject(object);
@@ -2484,6 +2516,146 @@ export default class SceneEditor {
     this.document.setBehaviors(object, behaviors.concat(config));
     this.showInspectorTab('object');
     return object;
+  }
+
+  renderWorkshopSurfaceSettings(object, config, kind, standalone) {
+    const definition = behaviorSchema.definitionFor(config.type);
+    const workshop = behaviorSchema.workshop;
+    const id = workshop.surfaces.itemId(kind, object.userData.editorId);
+    const section = this.section('PANEL INTERACTIVO · ' + definition.label);
+    section.setAttribute('data-workshop-inspector', kind);
+    const apply = change => this.perform(() => this.document.setBehaviors(object, change(this.document.getBehaviors(object))), {keepPresentation: true});
+    const update = (key, value) => apply(components => components.map(component =>
+      component.type === config.type ? {...component, [key]: value} : component));
+    const disclosure = (name, label, open = false) => {
+      const details = el('details', 'ed-component'), key = object.userData.editorId + ':' + config.type + ':' + name;
+      details.open = this.expandedComponents.get(key) ?? open;
+      details.addEventListener('toggle', () => this.expandedComponents.set(key, details.open));
+      details.appendChild(el('summary', 'ed-component-title', label));
+      return details;
+    };
+
+    const preview = el('div', 'ed-workshop-preview');
+    if (config.enabled) {
+      const canvas = el('canvas'); canvas.width = 540; canvas.height = 304;
+      canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Vista del panel · ' + config.title);
+      preview.appendChild(canvas); this.workshopInspectorPreviews.push({id, canvas});
+    } else preview.appendChild(el('p', 'ed-hint', 'Panel desactivado'));
+    section.appendChild(preview);
+
+    const options = el('div', 'ed-workshop-toggles');
+    const enabled = el('input'); enabled.type = 'checkbox'; enabled.checked = config.enabled;
+    enabled.setAttribute('aria-label', definition.label + ' · Habilitado');
+    this.field(options, 'Habilitado', enabled).addEventListener('change', () => update('enabled', enabled.checked));
+    section.appendChild(options);
+
+    if (kind === 'browser') {
+      const mode = workshop.browserStartMode(config), field = definition.fields.find(value => value.key === 'startMode');
+      const item = workshop.projectItem(id, config, 'local');
+      const usesUrl = mode === 'website' || mode === 'video';
+      const select = el('select'); select.setAttribute('aria-label', field.label); select.setAttribute('data-behavior-field', field.key);
+      for (const option of field.options.filter(value => value.value !== 'auto' && value.value !== 'url')) {
+        const row = el('option', '', option.label); row.value = option.value; select.appendChild(row);
+      }
+      select.value = mode;
+      this.field(section, field.label, select).addEventListener('change', () => update('startMode', select.value));
+      let addressInput;
+      if (usesUrl) {
+        const label = mode === 'video' ? 'Enlace del video' : 'Dirección del sitio';
+        const input = el('input'); input.type = 'url'; input.value = config.startUrl; input.maxLength = 2048;
+        addressInput = input; input.inputMode = 'url';
+        input.placeholder = 'https://'; input.setAttribute('aria-label', label); input.setAttribute('data-behavior-field', 'startUrl');
+        input.setAttribute('aria-invalid', String(Boolean(config.startUrl && item.type === 'home')));
+        this.field(section, label, input).addEventListener('change', () => update('startUrl', input.value));
+        section.appendChild(el('p', 'ed-hint', mode === 'video' ? 'Enlace HTTPS de YouTube o enlace directo a MP4, WebM u OGV.' : 'Dirección HTTPS de una página que admite mostrarse dentro del monitor.'));
+      }
+      const source = workshop.monitorSource(item);
+      const origin = el('div', 'ed-workshop-source');
+      origin.appendChild(el('strong', '', 'Contenido al iniciar'));
+      origin.appendChild(el('span', '', usesUrl && item.type === 'home' ? 'Escribe un enlace compatible con el tipo de pantalla.' : source.label));
+      if (source.location) origin.appendChild(el('code', '', source.location));
+      section.appendChild(origin);
+      const start = el('div', 'ed-actions ed-workshop-start');
+      const browser = this.ctx.studio?.workshopBrowserSurface;
+      const open = button('Previsualizar contenido', 'Abrir el contenido configurado dentro del editor', () => {
+        const current = this.document.getBehaviors(object).find(value => value.type === config.type);
+        if (!current) return;
+        const draft = addressInput ? {...current, startUrl:addressInput.value.trim()} : current;
+        try { browser.openPreview(workshop.projectItem(id, draft, 'local')); }
+        catch (error) { this.toast(error.message); }
+      }, 'primary');
+      open.disabled = !browser || (usesUrl && item.type === 'home');
+      if (addressInput) {
+        addressInput.addEventListener('input', () => {
+          let valid = false;
+          try { valid = workshop.projectItem(id,{...config,startUrl:addressInput.value.trim()},'local').type !== 'home'; } catch (_) {}
+          addressInput.setAttribute('aria-invalid', String(Boolean(addressInput.value && !valid)));
+          open.disabled = !browser || !valid;
+        });
+        // Keep the current draft available when the button is pressed before blur.
+        open.addEventListener('pointerdown', event => {
+          if (document.activeElement === addressInput) event.preventDefault();
+        });
+      }
+      start.appendChild(open); section.appendChild(start);
+      this.renderBehaviorFields(section, config, update, ['showAddress']);
+
+      if (mode === 'home') {
+        const appearance = disclosure('appearance', 'Apariencia de bienvenida', true);
+        const body = el('div', 'ed-component-body'); appearance.appendChild(body);
+        this.renderBehaviorFields(body, config, update, ['homeHeading', 'homeText']);
+        const colors = el('div', 'ed-workshop-colors'); body.appendChild(colors);
+        this.renderBehaviorFields(colors, config, update, ['backgroundColor', 'accentColor']);
+        section.appendChild(appearance);
+      } else if (mode === 'presentation') {
+        section.appendChild(el('p', 'ed-hint', 'Muestra la presentación activa de la sala grupal.'));
+      }
+    } else if (kind === 'board') {
+      this.renderBehaviorFields(section, config, update, ['pattern', 'penWidthMm']);
+      const colors = el('div', 'ed-workshop-colors'); section.appendChild(colors);
+      this.renderBehaviorFields(colors, config, update, ['backgroundColor', 'color']);
+      const toggles = el('div', 'ed-workshop-toggles'); section.appendChild(toggles);
+      this.renderBehaviorFields(toggles, config, update, ['allowDrawing']);
+    } else {
+      if (config.allowEditing) this.renderBehaviorFields(section, config, update, ['startView']);
+      const toggles = el('div', 'ed-workshop-toggles'); section.appendChild(toggles);
+      this.renderBehaviorFields(toggles, config, update, ['showGrid', 'showEquipment', 'showMarkings', 'allowEditing']);
+    }
+
+    const presentation = disclosure('presentation', 'Título y tamaño');
+    const fields = el('div', 'ed-component-body'); presentation.appendChild(fields);
+    this.renderBehaviorFields(fields, config, update, ['title', 'width']);
+    section.appendChild(presentation);
+    const mounting = disclosure('mounting', 'Ajuste respecto al objeto', !standalone);
+    const pose = el('div', 'ed-component-body'); mounting.appendChild(pose);
+    this.renderBehaviorFields(pose, config, update, ['offsetX', 'offsetY', 'offsetZ', 'yaw', 'pitch']);
+    section.appendChild(mounting);
+    const actions = el('div', 'ed-actions');
+    if (kind === 'facility') actions.appendChild(button('Editar instalación', 'Abrir el plano y los controles de la instalación', () => this.showInspectorTab('facility')));
+    actions.appendChild(button('Copiar función', 'Copiar los ajustes del panel', () => this.copyFunctions(object, config.type)));
+    actions.appendChild(button(standalone && this.document.getBehaviors(object).length === 1 ? 'Eliminar panel' : 'Quitar función',
+      'Quitar el panel de este escenario', () => {
+        if (standalone && this.document.getBehaviors(object).length === 1) return this.perform(() => this.document.remove(object));
+        return apply(components => components.filter(component => component.type !== config.type));
+      }, 'danger'));
+    section.appendChild(actions);
+  }
+
+  refreshWorkshopInspectorPreviews(view) {
+    if (!this.active || this.inspectorTab !== 'object' || this.inspector.hidden || !this.workshopInspectorPreviews?.length) return;
+    for (const preview of this.workshopInspectorPreviews) {
+      const visual = view?.nodes.get(preview.id)?.node.userData;
+      const texture = visual?.browserHomeMap || visual?.boardTexture || visual?.facilityPlanFace?.material.map;
+      if (!texture?.image || preview.texture === texture && preview.version === texture.version) continue;
+      const {canvas} = preview, {image} = texture;
+      const height = Math.round(canvas.width * image.workshopLogicalHeight / image.workshopLogicalWidth);
+      if (height !== canvas.height) canvas.height = height;
+      const drawing = canvas.getContext('2d');
+      if (!drawing) continue;
+      drawing.clearRect(0, 0, canvas.width, canvas.height);
+      drawing.drawImage(image, 0, 0, canvas.width, canvas.height);
+      preview.texture = texture; preview.version = texture.version;
+    }
   }
 
   renderInfoMessageSettings(object, info) {
@@ -2530,7 +2702,7 @@ export default class SceneEditor {
         if (field.key === 'variant') field = Object.assign({}, field, {options: field.options.filter(option => behaviorSchema.vehicles.getDefinition(option.value).family === config.family)});
         const support = behaviorSchema.vehicles.supports(config), belongs = {tiltLimit: 'tilt', maxReach: 'reach', reachSpeed: 'reach', maxSideShift: 'sideShift', turretLimit: 'turret', boomLength: 'boom', maxBoomExtension: 'boom', boomAngleLimit: 'boom', boomPivotHeight: 'boom', maxTowKg: 'hitch'};
         if (belongs[field.key] && !support[belongs[field.key]]) return;
-        if (config.mode !== 'automatic' && ['waypointsJson', 'routeLoop', 'sourceId', 'outputId'].includes(field.key)) return;
+        if (config.mode !== 'automatic' && ['waypointsJson', 'routeLoop'].includes(field.key)) return;
       }
       if (config.type === 'product' && !config.variant && ['width', 'height', 'depth', 'units', 'loadMode', 'palletType', 'palletMaterial', 'contents', 'labelColor', 'capColor'].includes(field.key)) return;
       if (config.type === 'audioZone' && (config.shape === 'sphere' ? ['width', 'height', 'depth'].includes(field.key) : field.key === 'radius')) return;
@@ -2601,11 +2773,33 @@ export default class SceneEditor {
         if (config.mode !== 'command' && field.key === 'command') return;
         if (config.mode === 'command' && field.key === 'value' && !['speedUp', 'speedDown', 'requestRetrieval', 'openAisle', 'prepareRackInput'].includes(config.command)) return;
       }
-      const fieldValue = ['product','source'].includes(config.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,field.key)?behaviorSchema.objectPhysics.values(config)[field.key]:['info', 'billboard', 'product', 'source', 'palletQueue'].includes(config.type) && config[field.key] === undefined ? field.default : config[field.key];
+      if (config.type === 'lineMonitor' && ['receivingRackId','receivingDockId','dispatchId'].includes(field.key) && config.stationView !== 'receiving') return;
+      const fieldValue = ['product','source'].includes(config.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,field.key)?behaviorSchema.objectPhysics.values(config)[field.key]:config[field.key] === undefined ? field.default : config[field.key];
       let input;
       if (config.type === 'palletQueue' && behaviorSchema.warehouseRacks.isRack(config) && field.key === 'rackSelectedSlot') {
         input = el('select');
         behaviorSchema.warehouseRacks.layout(config).cells.forEach(cell => {const option = el('option', '', cell.code); option.value = cell.index; input.appendChild(option);}); input.value = fieldValue;
+      } else if (config.type === 'product' && field.key === 'initialStorageSlot') {
+        const storage = this.document.getBehaviors(this.document.getObject(config.sourceId)).find(item => item.type === 'palletQueue');
+        if (!storage) return;
+        const rack = behaviorSchema.warehouseRacks.isRack(storage);
+        const layout = rack ? behaviorSchema.warehouseRacks.layout(storage) : behaviorSchema.palletQueues.layout(storage);
+        const slots = rack ? layout.cells : storage.acceptsPallets ? layout.pallets : layout.slots;
+        input = el('select');
+        const options = [{value: 0, label: 'Según la posición del objeto'}].concat((slots || []).map((slot, index) => ({
+          value: index + 1, label: slot.code || 'Posición ' + (index + 1)
+        })));
+        if (fieldValue && !options.some(option => option.value === fieldValue)) options.push({value: fieldValue, label: 'Posición no disponible · ' + fieldValue});
+        options.forEach(option => {const item = el('option', '', option.label); item.value = option.value; input.appendChild(item);});
+        input.value = fieldValue;
+      } else if (config.type === 'product' && field.key === 'packingStationId') {
+        input = el('select');
+        input.appendChild(el('option', '', 'Sin puesto vinculado')).value = '';
+        for (const item of this.document.getObjects(this.roomId)) {
+          if (!this.document.getBehaviors(item).some(c => c.type === 'palletQueue' && c.palletize && (c.packingEnabled || c.packingBoxPrefix))) continue;
+          input.appendChild(el('option', '', item.name)).value = item.userData.editorId;
+        }
+        input.value = fieldValue;
       } else if (config.type === 'palletQueue' && field.key === 'packingRackId') {
         input = el('select');
         input.appendChild(el('option', '', 'Selecciona una estantería…'));input.firstChild.value = '';
@@ -2617,7 +2811,7 @@ export default class SceneEditor {
       } else if (['select', 'room', 'audio', 'image', 'object'].includes(field.input)) {
         input = el('select');
         const media = ['audio', 'image'].includes(field.input);
-        const monitorOptions = field.input === 'object' && config.type === 'lineMonitor' && this.monitorWidgets?.bindingOptions(this.selected, fieldValue);
+        const monitorOptions = field.input === 'object' && config.type === 'lineMonitor' && this.monitorWidgets?.bindingOptions(this.selected, fieldValue, field.key, config.stationView);
         const options = monitorOptions || (field.input === 'object' && config.type === 'robot' ? [{label: field.key === 'sourceId' ? 'Detectar equipo conectado' : field.key === 'targetId' ? 'Usar estación de recogida' : 'Selecciona un receptor…', value: ''}].concat(this.document.getObjects(this.roomId).filter(item => item !== this.selected && this.document.getBehaviors(item).some(value => ['conveyor', 'source', 'processor', 'palletQueue'].includes(value.type))).map(item => ({label: item.name || item.type, value: item.userData.editorId}))) : field.input === 'object' ? [{label: config.type === 'decal' ? 'Superficies próximas' : 'Selecciona un objeto…', value: ''}, {label: 'Este objeto', value: 'self'}].concat(this.document.getObjects(this.roomId).map(item => ({label: item.name || item.type, value: item.userData.editorId}))) : field.input === 'room' ? ROOM_LABELS.map((label, value) => ({label, value})) : media ? [{label: field.input === 'image' ? 'Selecciona una imagen…' : ['machineAudio', 'audioZone'].includes(config.type) ? 'Usar el perfil de sonido' : 'Selecciona un audio…', value: ''}].concat(this.entries.filter(entry => entry.kind === field.input).map(entry => ({label: entry.name, value: entry.importId || entry.path}))) : field.options);
         options.forEach(option => { const node = el('option', '', option.label); node.value = option.value; input.appendChild(node); });
         if (media && config[field.key] && !options.some(option => String(option.value) === String(config[field.key]))) {
@@ -2686,13 +2880,14 @@ export default class SceneEditor {
       ['Física y manipulación', behaviorSchema.objectPhysics.KEYS],
       ['Pallet y contenido', ['palletType', 'palletMaterial', 'contents', 'base']],
       ['Aspecto y clasificación', ['color', 'labelColor', 'capColor', 'sku', 'quality', 'defect']],
-      ['Alimentación', ['sourceId', 'initialVelocity']]
+      ['Conexiones de la carga', ['sourceId', 'initialStorageSlot', 'packingStationId', 'initialVelocity']]
     ] : [
       [config.type === 'source' ? 'Dimensiones del producto' : 'Dimensiones y recorrido', dimensions],
       ['Panel de control', ['withPanel', 'panelDesign']],
       ['Operación', ['mode', 'enabled', 'withSensors', 'speed', 'powered', 'running', 'paused', 'processTime', 'setupTime', 'parallelism', 'combineCount', 'splitCount', 'requiresOperator', 'operatorAvailable', 'operationTime', 'actuatorTime', 'turnTime', 'verticalSpeed', 'maxLoad', 'clearance', 'loadingMode', 'drive', 'surface', 'mechanism', 'rollingResistance', 'cleats', 'zoneLength']],
       ['Alimentación y capacidad', ['generationMode', 'productType', 'loadMode', 'capacity', 'outputCapacity', 'palletCapacity', 'delivery', 'interval', 'outputInterval', 'initialCount', 'totalLimit', 'autoGenerate', 'autoSpawn', 'spawnInterval', 'maxPackages', 'role', 'routing']],
       ['Estiba y apilado', ['acceptsPallets', 'palletType', 'palletMaterial', 'palletPacking', 'layoutMode', 'palletWidth', 'palletDepth', 'palletColumns', 'palletRows', 'palletLayers', 'columns', 'rows', 'layers', 'maxStackHeight']],
+      ['Puesto de empaque', ['packingEnabled', 'packingRackId', 'packingSupplySourceId', 'packingUnitsPerBox', 'packingTapePerRoll', 'packingTargetSeconds']],
       ['Despacho de estibas', ['autoRelease', 'releasePolicy', 'releaseInterval', 'autoReleasePressure']],
       ['Atributos y calidad', ['sku', 'color', 'quality', 'defect', 'defectRate', 'mass', 'base', 'seed']]
     ];
@@ -2948,6 +3143,7 @@ export default class SceneEditor {
       return;
     }
     if (action.type === 'template') return this.studioTools && this.studioTools.placeTemplate(action.template);
+    if (action.type === 'warehouseAssembly') return this.studioTools?.addWarehouseAssembly(action.sectionId);
     if (action.type === 'widget') return this.studioTools && this.studioTools.addWidget(action.kind);
     if (action.type === 'workspace') return this.shell && this.shell.openWorkspace(action.workspace);
     if (action.type === 'applyEquipmentTool') return this.perform(()=>{
@@ -2956,19 +3152,21 @@ export default class SceneEditor {
       const next=require('../../../../modules/logistica-industrial/functions/equipamiento/runtime/CatalogueEquipmentFactory.js').toolConfiguration(resource.catalogueEquipmentId,robot);
       this.document.setBehaviors(this.selected,this.document.getBehaviors(this.selected).map(config=>config.type==='robot'?next:config));this.renderInspector();
     });
-    if (action.type === 'studio') return this.studioTools && typeof this.studioTools[action.method] === 'function' && this.studioTools[action.method]();
+    if (action.type === 'studio') {
+      if (action.method === 'addLineMonitor') return this.studioTools?.addLineMonitor(action.stationView);
+      return this.studioTools && typeof this.studioTools[action.method] === 'function' && this.studioTools[action.method]();
+    }
     return this.perform(() => {
       if (generation !== this.projectGeneration || roomId !== this.roomId || !this.active || !this.canEditDocument() || current.moduleId && this.projectModules && !this.projectModules.canShowLevel(current.moduleId)) return;
       if (action.type === behaviorSchema.workshop.surfaces.descriptorType) {
-        if (settings.link) return this.linkWorkshopSurface(this.selected, behaviorSchema.workshop.surfaces.kinds[action.kind].type);
-        const object = this.createPlacedObject(() => this.document.addWorkshopSurface(this.roomId, action.kind));
-        this.showInspectorTab('object');
-        return object;
+        if (settings.link) return this.linkWorkshopSurface(this.selected, behaviorSchema.workshop.surfaces.kinds[action.kind].type, action.mode);
+        return this.createWorkshopSurface(action.kind, action.mode);
       }
       if (action.type === 'warehouseScanner') {
         const {addDock} = require('../../../../modules/logistica-industrial/functions/almacenamiento/schema/warehouse-scanner.cjs');
         return this.createPlacedObject(() => addDock(this.document, this.roomId));
       }
+      if (action.type === 'infoMessage') return this.createInfoMessage();
       if (action.type === 'primitive') return this.createPlacedObject(() => this.document.addPrimitive(this.roomId, action.kind));
       if (action.type === 'prefab') {
         const object = this.createPlacedObject(() => {

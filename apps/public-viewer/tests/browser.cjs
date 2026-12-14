@@ -99,9 +99,11 @@ async function run() {
       await b.until(() => b.evaluate('smartTwinViewer.context.workshop?.stationPrepared'), 'The factory workshop did not initialize in the anonymous scene.');
       report.workshop = await b.call(() => {
         const ctx=smartTwinViewer.context, workshop=ctx.workshop;
-        return {slots:workshop.items.map(item=>item.stationSlot).sort(),wall:workshop.view.group.parent===ctx.scene,room:!!workshop.roomId};
+        return {slots:workshop.items.filter(item=>item.stationSlot).map(item=>item.stationSlot).sort(),
+          panels:Array.from(workshop.projectSurfaces.values(), surface=>surface.config.type).sort(),
+          wall:workshop.view.group.parent===ctx.scene,room:!!workshop.roomId};
       });
-      assert.deepEqual(report.workshop,{slots:['board','browser'],wall:true,room:false});
+      assert.deepEqual(report.workshop,{slots:['board','browser'],panels:['facilityPlan','workshopBoard','workshopBrowser'],wall:true,room:false});
       report.contextual = await b.call(() => {
         const {context, document: scene} = smartTwinViewer;
         const authored = scene.getObjects(scene.roomId).filter(object => scene.getBehaviors(object).some(config => config.type === 'info' && config.enabled && config.presentation === 'contextual'));

@@ -33,7 +33,8 @@ class PackingChallenge {
     this.units.clear();
     for (const record of this.runtime.records.values()) {
       const config = record.components.palletQueue?.config;
-      if (!config?.palletize || !config.packingBoxPrefix || !config.packingUnitPrefix || !this.runtime.records.get(config.packingRackId)?.components.palletQueue?.rack) continue;
+      const legacy = config && config.packingEnabled === undefined && config.packingBoxPrefix && config.packingUnitPrefix;
+      if (!config?.palletize || (!config.packingEnabled && !legacy)) continue;
       this.stationId = record.id;
       const tray = this.runtime.records.get(config.packingSupplySourceId);
       if (tray?.components.source) {
@@ -41,10 +42,14 @@ class PackingChallenge {
         this.baseCatalog = normalizeCatalog(tray.components.source.config.catalog);
       }
       for (const product of this.runtime.products.values()) {
-        const cfg = product.record?.components.product?.config;
-        if (cfg?.sku?.startsWith(config.packingBoxPrefix) && product.packing) this.boxes.add(product.record.id);
-        else if (!product.packing && (cfg?.sku?.startsWith(config.packingUnitPrefix) ||
-          this.baseCatalog.some(spec => spec.type !== 'tote' && matches(cfg?.sku,spec.id)))) this.units.add(product.record.id);
+        const productConfig = product.record?.components.product?.config;
+        if (!productConfig) continue;
+        const linked = productConfig.packingStationId === record.id;
+        const legacyProduct = legacy && !productConfig.packingStationId;
+        if (product.packing) {
+          if (linked || legacyProduct && productConfig.sku?.startsWith(config.packingBoxPrefix)) this.boxes.add(product.record.id);
+        } else if (linked || legacyProduct && (productConfig.sku?.startsWith(config.packingUnitPrefix) ||
+          this.baseCatalog.some(spec => spec.type !== 'tote' && matches(productConfig.sku,spec.id)))) this.units.add(product.record.id);
       }
       record.components.palletQueue.packingAttempt = {phase:'ready', started:0, finished:0, scanned:[], sealed:[], palletId:''};
       break;
@@ -318,18 +323,20 @@ class PackingChallenge {
     if (!attempt.palletId) return;
     const rack = this.runtime.records.get(station.config.packingRackId)?.components.palletQueue;
     const delivery = rack?.queue.find(entry => entry.id === attempt.palletId);
-    if (delivery && delivery.members?.length === station.config.capacity && delivery.members.every(member => attempt.sealed.includes(this.idOf(member.product || member.archivedProduct))) &&
-        delivery.lineage.some(id => this.runtime.records.get(id)?.components.vehicle)) {
+    const stored = delivery && delivery.members?.length === station.config.capacity &&
+      delivery.members.every(member => attempt.sealed.includes(this.idOf(member.product || member.archivedProduct))) &&
+      delivery.lineage.some(id => this.runtime.records.get(id)?.components.vehicle);
+    if (stored || !station.config.packingRackId) {
       attempt.phase = 'completed';
       attempt.finished = this.runtime.time;
-      this.runtime.event(this.stationId,'packing-completed','Reto completado: pallet entregado en la estantería.');
+      this.runtime.event(this.stationId, 'packing-completed', stored ? 'Reto completado. Pallet entregado en la estantería.' : 'Reto completado. Pallet listo para retirar.');
     }
   }
 
   nextTask(boxProgress, readyBoxId, palletized) {
     const attempt = this.attempt;
     if (attempt.phase === 'ready') return {step:'start', instruction:'Pulsa el reloj de la mesa para iniciar el reto.'};
-    if (attempt.phase === 'completed') return {step:'done', instruction:'Pallet entregado. Tiempo final registrado.'};
+    if (attempt.phase === 'completed') return {step:'done', instruction:this.station.config.packingRackId ? 'Pallet entregado. Tiempo final registrado.' : 'Pallet listo. Tiempo final registrado.'};
     if (palletized >= this.station.config.capacity) return {step:'deliver', targetId:this.station.config.packingRackId, instruction:'Lleva el pallet con el montacargas a la estantería.'};
     const full = boxProgress.find(row => row.id === readyBoxId);
     if (full?.closed && this.supplyRecord && !this.tapeRemaining) return {step:'supply', instruction:'Cinta agotada. Repón el rollo en el panel de empaque.'};

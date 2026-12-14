@@ -270,7 +270,7 @@ export default class BehaviorRuntime {
           const capabilities=runtime.ctx.renderer&&runtime.ctx.renderer.capabilities;
           const limits=runtime.ctx.graphics&&runtime.ctx.graphics.getLimits?runtime.ctx.graphics.getLimits():{};
           component.texture.anisotropy=Math.min(4,limits.maxAnisotropy||4,capabilities&&capabilities.getMaxAnisotropy?capabilities.getMaxAnisotropy():1);
-          component.card = new THREE.Mesh(new THREE.PlaneBufferGeometry(1, infoMessageCard.ratio), new THREE.MeshBasicMaterial({map: component.texture, transparent: true, opacity: 0, depthWrite: false, alphaTest: .01, side: THREE.FrontSide}));
+          component.card = new THREE.Mesh(infoMessageCard.geometry(1, infoMessageCard.ratio), new THREE.MeshBasicMaterial({map: component.texture, transparent: true, opacity: 0, depthWrite: false, alphaTest: .01, side: THREE.FrontSide}));
           component.card.material.toneMapped = false; component.card.name = 'Tarjeta contextual · ' + (current.title || object.name); component.card.userData.editorRuntimeHelper = true; component.card.userData.editorInfoOwnerId = object.userData.editorId; component.card.renderOrder = 20;
           const host = runtime.ctx.scene || runtime.ctx.editor && runtime.ctx.editor.hooks && runtime.ctx.editor.hooks.renderScene || object.parent; if (!host) throw new Error('La tarjeta necesita una escena activa.'); host.add(component.card); runtime.contextualStats.canvases++;
           component.textureBytes=canvas.width*canvas.height*4;runtime.contextualStats.textureBytes+=component.textureBytes;

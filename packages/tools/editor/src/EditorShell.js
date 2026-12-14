@@ -257,6 +257,8 @@ export default class EditorShell {
         ['Herramientas opcionales (compatibilidad)…', () => e.designTools && e.designTools.manage(), '', () => Boolean(e.designTools)],
         ['Monitor de producción', () => e.monitorWidgets.add(), '', () => Boolean(e.monitorWidgets && e.canEditDocument())],
         ['Configurar monitor seleccionado', () => e.monitorWidgets.openBinding(), '', () => Boolean(e.monitorWidgets?.config(e.selected))],
+        ...[['browser', 'Monitor web y presentaciones'], ['board', 'Pizarra interactiva'], ['facility', 'Plano de la instalación 3D']]
+          .map(([kind, label]) => [label, mutate(() => e.createWorkshopSurface(kind)), '', () => typeof e.createWorkshopSurface === 'function' && e.canEditDocument()]),
         ['Mensaje interactivo', mutate(() => e.createInfoMessage()), '', () => typeof e.createInfoMessage === 'function' && e.canEditDocument()],
         ...[['box', 'Cubo'], ['sphere', 'Esfera'], ['plane', 'Plano'], ['cylinder', 'Cilindro']].map(([kind, label]) => [label, mutate(() => e.createPlacedObject(() => e.document.addPrimitive(e.roomId, kind)))]),
         null, ['Luz', () => this.studio('addLight'), '', canStudio], ['Cámara', () => this.studio('addCamera'), '', canStudio],

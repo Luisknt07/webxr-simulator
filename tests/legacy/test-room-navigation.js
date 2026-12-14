@@ -138,6 +138,8 @@ async function testNavigation() {
 const indexSource = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-room-navigation.js"), '../src/index.js')), 'utf8');
 const animateMatch = indexSource.match(/function animate\(time, frame\) \{[^]*?\n\}/);
 assert(animateMatch, 'Production animate function is available for frame-boundary checks.');
+const workspaceFrame = indexSource.match(/function renderWorkspaceFrame\(time, frame\) \{[^]*?\n\}/)[0];
+const recoveryWatcher = indexSource.match(/function watchXRContextRecovery\(\) \{[^]*?\n\}/)[0];
 
 function frameHarness(options = {}) {
   const calls = [];
@@ -160,6 +162,8 @@ function frameHarness(options = {}) {
   const camera = {};
   const dependencies = {
     clock, document, context,
+    console: {warn: invoke('frameNotice')},
+    clearKeyboardState: invoke('clearInput'),
     updateKeyboardMovement: invoke('walk'),
     syncXRControllers: invoke('syncControllers'),
     ecsyWorld: {execute: invoke('ecs')},
@@ -169,11 +173,13 @@ function frameHarness(options = {}) {
     desktopControllerData: {currentIntersection: null},
     rooms: [{execute: invoke('room')}],
     constrainVRCamera: invoke('vrCollision'),
-    renderer: {render: invoke('render'), getContext: () => ({isContextLost: () => !!options.lost})},
+    renderer: {render: invoke('render'), getContext: () => ({isContextLost: () => !!options.lost}),
+      xr: {isPresenting: Boolean(options.xr), getSession: () => options.session}},
     gotoRoom: invoke('goto')
   };
-  const animate = new Function(...Object.keys(dependencies), animateMatch[0] + '\nreturn animate;')(...Object.values(dependencies));
-  return {animate, calls, context};
+  const {animate, renderWorkspaceFrame} = new Function(...Object.keys(dependencies),
+    animateMatch[0] + workspaceFrame + '\nreturn {animate, renderWorkspaceFrame};')(...Object.values(dependencies));
+  return {animate, renderWorkspaceFrame, calls, context};
 }
 
 function testFrameBoundaries() {
@@ -194,12 +200,32 @@ function testFrameBoundaries() {
   assert(names(xr).includes('ecs'), 'A hidden companion tab keeps the headset simulation running.');
   assert(names(xr).includes('render'));
   assert(!names(xr).includes('editorRender'), 'XR always uses the immersive runtime even if authoring was active.');
+  assert(!names(xr).includes('desktopBounds') && !names(xr).includes('reticle'), 'The headset skips desktop pointer work.');
   assert.equal(xr.calls.find(call => call[0] === 'syncControllers')[1], xrFrame, 'The native XRFrame reaches grip tracking inside the same protected frame boundary.');
   assert.equal(xr.calls.find(call => call[0] === 'walk')[1], 0.75, 'Movement applies its own input delta limit.');
   assert.equal(xr.calls.find(call => call[0] === 'editorExecute')[1], 0.75,
     'The simulation receives the original delta so its substep limit and dropped-time analytics remain accurate.');
   assert(names(xr).indexOf('begin') < names(xr).indexOf('ecs'));
   assert.equal(names(xr).at(-1), 'end');
+
+  const hiddenVisor = frameHarness({xr: true, session: {visibilityState: 'hidden'}});
+  hiddenVisor.animate();
+  assert.deepEqual(names(hiddenVisor), ['clock'], 'An actually hidden visor skips the simulation and draw.');
+
+  const failure = frameHarness({xr:true, fail:'render'});
+  failure.context.xrLocomotion = {tick(){}, reset(){}};
+  failure.context.roomTransitionView = {
+    active:false, presented(){},
+    showFrameError(){this.active=true; failure.calls.push(['showFrameError']);},
+    render(){failure.calls.push(['fallback']);},
+    exitVR(){failure.calls.push(['exitVR']);}
+  };
+  failure.renderWorkspaceFrame();
+  failure.renderWorkspaceFrame();
+  assert.equal(names(failure).filter(name => name === 'render').length, 1, 'A failed world step is not replayed under the error cover.');
+  assert.equal(names(failure).filter(name => name === 'fallback').length, 2);
+  assert.equal(names(failure).filter(name => name === 'showFrameError').length, 1);
+  assert.equal(names(failure).filter(name => name === 'end').length, 1, 'The failed immersive frame releases its collision state.');
 
   const editor = frameHarness({editor: true}); editor.animate();
   assert.deepEqual(names(editor), ['clock', 'begin', 'editorRender', 'end'], 'The authoring early return always closes its collision frame.');
@@ -224,8 +250,25 @@ function testFrameBoundaries() {
   assert(!names(noCollision).includes('end'));
 }
 
+function testXRContextRecovery() {
+  const handlers = new Map(), calls = [];
+  const context = {vrMode:true, roomTransitionView:{exitVR:()=>calls.push('exit')}, editor:{toast:()=>calls.push('toast')}};
+  const renderer = {xr:{isPresenting:true},domElement:{addEventListener:(name, fn)=>handlers.set(name, fn)},
+    setFramebuffer:value=>calls.push(['framebuffer',value]),setRenderTarget:value=>calls.push(['target',value])};
+  const clock = {getDelta:()=>calls.push('clock')};
+  new Function('context','renderer','clock','let lastRenderWorkMs;\n'+recoveryWatcher+'\nwatchXRContextRecovery();')(context,renderer,clock);
+  handlers.get('webglcontextlost')();
+  handlers.get('webglcontextlost')();
+  assert(context.xrContextInterrupted);
+  assert.deepEqual(calls, ['exit']);
+  context.vrMode = renderer.xr.isPresenting = false;
+  handlers.get('webglcontextrestored')();
+  assert.deepEqual(calls, ['exit',['framebuffer',null],['target',null],'clock','toast']);
+}
+
 (async () => {
   await testNavigation();
   testFrameBoundaries();
+  testXRContextRecovery();
   console.log('Room navigation: awaited atomic transitions, deduplication, latest request/project wins, cancellation/retry; production frame loop: hidden desktop pause, XR continuity and collision cleanup passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

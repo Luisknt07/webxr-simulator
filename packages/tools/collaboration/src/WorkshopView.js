@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
+import surfaces from '../shared/workshop-surfaces.cjs';
+import WorkshopVideoPlayback from './WorkshopVideoPlayback.js';
 export default class WorkshopView{
  constructor(workshop){this.workshop=workshop;this.studio=workshop.studio;this.dom=workshop.dom;this.group=new THREE.Group();this.group.name='Taller compartido';this.group.userData.editorRuntimeHelper=true;this.nodes=new Map();this.videos=new Map();this.billboards=new Set();this.borrowedMaps=new WeakSet();this.controls=[];this.headQuaternion=new THREE.Quaternion();this.parentQuaternion=new THREE.Quaternion();}
  static resourcePreview(kind,label,dom=document){
@@ -20,7 +22,7 @@ export default class WorkshopView{
  block(parent,size,position,color='#294a52'){const mesh=new THREE.Mesh(new THREE.BoxBufferGeometry(...size),new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.12}));mesh.position.fromArray(position);parent.add(mesh);return mesh;}
  button(parent,id,action,title,x,y,width=.52,color){const face=this.label(title,width,.15,256,color);face.position.set(x,y,.115);face.userData.workshopAction=action;face.userData.workshopId=id;parent.add(face);this.controls.push(face);return face;}
  tools(node,item) {
-  const tools=[['draw','Pizarra','#1268b5'],['pen3d','Marcador 3D','#bd63c5'],['erase','Borrador','#557b77'],['select','Terminar','#294a52']];
+  const tools=[['draw','Pizarra',item.color || '#1268b5'],['pen3d','Marcador 3D','#bd63c5'],['erase','Borrador','#557b77'],['select','Terminar','#294a52']];
   const propY = -.76, paletteY = -1.10;
   tools.forEach(([action,title,color],i)=>{
    const x=-.9+i*.6;
@@ -35,20 +37,100 @@ export default class WorkshopView{
   this.button(node,item.id,'undo-stroke','Deshacer',.57,paletteY,.4);
   this.button(node,item.id,'clear','Limpiar',1.02,paletteY,.4);
  }
- browserFace(item){const c=this.canvas(1024,576),d=c.getContext('2d');if(d){spatialPanel.paint(d,1024,576);d.textAlign='left';d.fillStyle='#a7e9dc';d.font='600 19px Arial';d.fillText('SMART-TWIN  /  ESPACIO DE TRABAJO',48,54);d.textAlign='center';d.fillStyle='#f4f8ff';d.font='600 46px Arial';d.fillText(item.type==='home'?'Tu ventana al mundo':item.type==='youtube'?'YouTube':item.type==='video'?'Video en el monitor':'Navegador web',512,170,920);d.fillStyle='#c5d3e4';d.font='28px Arial';d.fillText(item.type==='home'?'Web, videos y presentaciones en tu espacio':item.asset?'Gu\u00eda del escenario':new URL(item.url).hostname,512,238,920);d.font='24px Arial';d.fillText('Pulsa USAR MONITOR para comenzar',512,330,920);d.fillText('Los controles est\u00e1n debajo de la pantalla',512,373,920);['Explora la web','Reproduce videos','Comparte tu PC'].forEach((text,i)=>{spatialPanel.round(d,48+i*315,437,298,70,24,'rgba(238,246,255,.075)','rgba(238,246,255,.18)');d.fillStyle='#e9f5ff';d.font='500 23px Arial';d.fillText(text,197+i*315,481,276);});}return new THREE.Mesh(spatialPanel.geometry(2.4,1.35,.075),spatialPanel.material(this.texture(c),{side:THREE.DoubleSide}));}
+ browserFace(item) {
+  const canvas = this.canvas(1024, 576), context = canvas.getContext('2d');
+  if (context) {
+   const {heading, description, backgroundColor, accentColor, foreground} = surfaces.welcomeStyle(item);
+   const welcome = item.type === 'home';
+   const headings = {youtube: 'YouTube', video: item.asset ? 'Video guía' : 'Video en el monitor', website: 'Sitio web', presentation: 'Pantalla compartida'};
+   spatialPanel.paint(context, 1024, 576, {radius: 30, fill: backgroundColor, stroke: accentColor + '78'});
+   context.fillStyle = accentColor;
+   context.fillRect(48, 58, 64, 5);
+   context.fillStyle = foreground; context.textAlign = 'left';
+   context.font = '700 54px system-ui';
+   context.fillText(welcome ? heading : headings[item.type], 48, 160, 928);
+   context.font = '28px system-ui';
+   const detail = welcome ? description : item.type === 'presentation' ? 'Presentación de la sala grupal'
+    : item.asset ? 'Guía del escenario' : new URL(item.url).hostname;
+   const lines = [];
+   for (const paragraph of detail.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+     const next = line ? line + ' ' + word : word;
+     if (line && context.measureText && context.measureText(next).width > 928) {
+      lines.push(line);
+      line = word;
+     } else line = next;
+    }
+    lines.push(line);
+   }
+   lines.slice(0, 5).forEach((line, index) => context.fillText(line, 48, 223 + index * 37, 928));
+   if (item.type === 'video') {
+    context.font = '600 28px system-ui';
+    context.fillText('▶  Reproducir', 48, 495, 928);
+   }
+  }
+  const {width, height} = surfaces.kinds.browser;
+  return new THREE.Mesh(spatialPanel.geometry(width, height, .075), spatialPanel.material(this.texture(canvas), {side: THREE.DoubleSide}));
+ }
+ browserAddress(frame, surface, item) {
+  const canvas = this.canvas(1024, 88), context = canvas.getContext('2d');
+  const url = item.url.startsWith('https:') ? item.url : '';
+  if (context) {
+   spatialPanel.paint(context, 1024, 88, {radius: 23, fill: '#243447', stroke: '#688599'});
+   spatialPanel.round(context, 10, 10, 835, 68, 17, '#131f2e', '#536b82');
+   spatialPanel.round(context, 855, 10, 159, 68, 17, '#a7e9dc');
+   context.textBaseline = 'middle';
+   context.textAlign = 'left';
+   context.font = '500 32px system-ui';
+   context.fillStyle = url ? '#eef5fc' : '#c0cbd9';
+   let text = url || 'Escribe una dirección HTTPS';
+   if (context.measureText && context.measureText(text).width > 795) {
+    let end = Math.min(text.length, 100);
+    while (end > 0 && context.measureText(text.slice(0, end) + '…').width > 795) end--;
+    text = text.slice(0, end) + '…';
+   }
+   context.fillText(text, 30, 44, 795);
+   context.textAlign = 'center'; context.font = '650 30px system-ui'; context.fillStyle = '#102d29';
+   context.fillText('Editar', 934, 44);
+  }
+  const {width, height} = surfaces.kinds.browser, barHeight = width * 88 / 1024;
+  const address = new THREE.Mesh(spatialPanel.geometry(width, barHeight, .053), spatialPanel.material(this.texture(canvas)));
+  address.name = 'Barra de direcciones';
+  address.position.set(0, height / 2 + barHeight / 2 + .042, surface.position.z + .002);
+  address.userData.workshopAction = 'address';
+  frame.add(address);
+  this.controls.push(address);
+  return address;
+ }
+ facilityFace(item) {
+  const canvas = this.canvas(1024, 576), context = canvas.getContext('2d');
+  if (context) {
+   spatialPanel.paint(context, 1024, 576, {radius: 15, fill: '#172933', stroke: '#73939f'});
+   context.fillStyle = '#eff8fa'; context.font = '700 34px system-ui';
+   context.fillText(item.label, 34, 58, 950);
+   context.strokeStyle = '#a8e0d5'; context.lineWidth = 4; context.strokeRect(60, 122, 610, 390);
+   context.fillStyle = '#365d65'; context.fillRect(78, 140, 50, 354); context.fillRect(128, 446, 524, 48);
+   context.fillStyle = '#759aaa'; context.fillRect(204, 212, 215, 93); context.fillRect(480, 334, 144, 67);
+   context.fillStyle = '#b9d2db'; context.font = '600 28px system-ui';
+   context.fillText('Medidas y distribución', 708, 160, 280);
+  }
+  const {width, height} = surfaces.kinds.facility;
+  return new THREE.Mesh(spatialPanel.geometry(width, height, .04), spatialPanel.material(this.texture(canvas), {depthWrite: true, alphaTest: .2}));
+ }
  identify(node,id){node.traverse(o=>{Object.assign(o.userData,{editorRuntimeHelper:true,editorNonCollidable:true,workshopId:id});});}
  build(item){const node=new THREE.Group();node.name=item.label||({board:'Pizarra',module:'Módulo',stroke:'Trazo 3D',measure:'Medición',browser:'Navegador'})[item.kind];
   if(item.kind==='module'){const material=new THREE.MeshStandardMaterial({color:item.color,roughness:.65,metalness:.05});material.color.convertSRGBToLinear();node.add(new THREE.Mesh(new THREE.BoxBufferGeometry(...item.size),material));}
-  if(item.kind==='board'){const canvas=this.canvas(),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.stationSlot||this.workshop.projectSurfaces?.has(item.id))this.tools(node,item);}
+  if(item.kind==='board'){const canvas=this.canvas(),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
   if(item.kind==='stroke'&&!item.boardId){const points=item.points.map(p=>new THREE.Vector3().fromArray(p));node.add(new THREE.Mesh(new THREE.TubeBufferGeometry(new THREE.CatmullRomCurve3(points),Math.min(256,Math.max(2,points.length*2)),item.width/2,4,false),new THREE.MeshBasicMaterial({color:item.color,toneMapped:false})));}
   if(item.kind==='measure'){const points=item.points.map(p=>new THREE.Vector3().fromArray(p));if(item.area)points.push(points[0].clone());node.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:item.color})));for(const p of points){const dot=new THREE.Mesh(new THREE.SphereBufferGeometry(.018,6,4),new THREE.MeshBasicMaterial({color:item.color}));dot.position.copy(p);node.add(dot);}const text=item.area?item.metrics.area.toFixed(3)+' m² · perímetro '+item.metrics.length.toFixed(3)+' m':item.metrics.length.toFixed(3)+' m',tag=this.label(text,1,.16);tag.position.copy(points.reduce((v,p)=>v.add(p),new THREE.Vector3()).multiplyScalar(1/points.length));tag.position.y+=.12;tag.userData.workshopBillboard=true;tag.raycast=()=>{};node.add(tag);}
   if(item.kind==='browser'){
-   const panel=this.browserFace(item), controlsY=-.81;
+   const panel=this.browserFace(item);
    panel.position.z=.045;panel.userData.workshopBrowserScreen=true;node.add(panel);node.userData.browserPanel=panel;node.userData.browserHomeMap=panel.material.map;
-   this.button(node,item.id,'browser','Usar monitor',-.88,controlsY,.54);
-   this.button(node,item.id,'web-address','Dirección',-.3,controlsY,.5);
-   this.button(node,item.id,item.startUrl?'home':'tutorial',item.startUrl?'Inicio':this.workshop.guideLabel,.29,controlsY,.5);
-   this.button(node,item.id,'share','Compartir PC',.88,controlsY,.54);
+  }
+  if (item.kind === 'facility') {
+   const face = this.facilityFace(item);
+   node.add(face); node.userData.facilityPlanFace = face;
   }
   const panel = ['board','browser'].includes(item.kind) ? this.panelFrame(node,item) : {};
   this.identify(node,item.id);node.traverse(o=>{if(o.userData.workshopBillboard)this.billboards.add(o);});this.nodes.set(item.id,{node,...panel,revision:item.revision,item,targetPosition:new THREE.Vector3().fromArray(item.position),targetQuaternion:new THREE.Quaternion().fromArray(item.quaternion).normalize()});this.group.add(node);return node;
@@ -58,19 +140,34 @@ export default class WorkshopView{
   frame.name = 'WorkshopPanelFrame';
   for (const part of node.children.slice()) frame.add(part);
   node.add(frame);
-  const name = item.label || (item.kind === 'board' ? 'Pizarra' : 'Monitor web');
-  const title = this.label(name,1.39,.146,512);
-  title.position.set(-.505,.825,.115);
-  title.userData.workshopAction = 'panel-move';
-  title.userData.spatialPanelHandle = {kind:'move'};
-  frame.add(title);
-  this.controls.push(title);
   const surface = node.userData.browserPanel || frame.children.find(part => part.userData.workshopBoard);
+  const boardTools = item.kind === 'board' ? frame.children.filter(part=>part.userData.workshopAction) : [];
+  const grip = new spatialPanel.SpatialPanelGrip(frame);
+  const authoredMonitor = item.kind === 'browser' && this.workshop.projectSurfaces?.has(item.id);
+  const name = item.label || (item.kind === 'board' ? 'Pizarra' : 'Monitor web');
+  let address = null;
+  const planes = [surface,...boardTools];
+  if (authoredMonitor) {
+   if (item.showAddress === true) address = this.browserAddress(frame, surface, item);
+  } else {
+   if (item.kind === 'browser' && item.showAddress !== false) address = this.button(frame,item.id,'address','Dirección',.87,-.80,.62);
+   const title = this.label(name,1.39,.146,512);
+   title.position.set(-.505,.825,.115);
+   title.userData.workshopAction = 'panel-move';
+   title.userData.spatialPanelHandle = {kind:'move'};
+   frame.add(title);
+   this.controls.push(title);
+   planes.push(title);
+  }
   const resizeMarks = this.addCornerGrips(surface, item.kind);
+  // Keep the authored monitor's controls reachable outside its projected player and address bar.
   const bar = new spatialPanel.SpatialPanelBar({document:this.dom,frame,faces:[surface],content:frame.children.slice(),
-   title:name,width:.96,height:.146,x:.72,y:title.position.y,z:title.position.z});
+   title:name,width:.96,height:.146,x:.72,y:authoredMonitor ? -.825 : .825,
+   z:authoredMonitor ? surface.position.z + .008 : .115,resizable:item.kind === 'browser'});
   this.controls.push(...bar.planes);
-  return {frame,grip:new spatialPanel.SpatialPanelGrip(frame),planes:[title,surface,...bar.planes],resizeMarks,bar,active:true};
+  planes.push(...bar.planes);
+  if (address) planes.push(address);
+  return {frame,grip,planes,boardTools,address,resizeMarks,bar,active:true};
  }
  addCornerGrips(surface, kind) {
   surface.geometry.computeBoundingBox();
@@ -149,51 +246,188 @@ export default class WorkshopView{
   position.add(new THREE.Vector3(config.offsetX, config.offsetY, config.offsetZ).applyQuaternion(rotation));
   rotation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(config.pitch * Math.PI / 180, config.yaw * Math.PI / 180, 0, 'YXZ')));
   if (!scaleWithOwner) scale.set(1, 1, 1);
-  scale.multiplyScalar(config.width / 2.4);
+  scale.multiplyScalar(config.width / surfaces.kinds[entry.item.kind].width);
   // Compensate for wall/equipment size while keeping the panel attached to its actor.
   node.matrix.compose(position, rotation, scale).premultiply(new THREE.Matrix4().getInverse(owner.matrixWorld));
   node.matrixWorldNeedsUpdate = true;
  }
  sync(items,snap=false){const ids=new Set(items.map(v=>v.id));for(const [id]of this.nodes)if(!ids.has(id))this.remove(id);const now=performance.now();
-  for(const item of items){let entry=this.nodes.get(item.id), priorPanel;if(entry&&(entry.item.label!==item.label||item.kind==='browser'&&entry.item.url!==item.url)){priorPanel=entry;this.remove(item.id);entry=null;}const fresh=!entry;if(!entry){this.build(item);entry=this.nodes.get(item.id);if(priorPanel?.frame&&entry.frame){entry.frame.position.copy(priorPanel.frame.position);entry.frame.quaternion.copy(priorPanel.frame.quaternion);entry.frame.scale.copy(priorPanel.frame.scale);entry.bar.setMode(priorPanel.bar.mode);}}entry.item=item;entry.revision=item.revision;const surface=this.workshop.projectSurfaces?.get(item.id);if(surface){this.applyProjectPose(entry,surface);continue;}const drag=this.workshop.gesture,lease=this.workshop.moving.get(item.id),visual=entry.visualAt&&now-entry.visualAt<500&&lease&&lease.leaseId===entry.visualLeaseId;if(!visual||snap){entry.targetPosition.fromArray(item.position);this.workshop.offsetStationPanel?.(item,entry.targetPosition);entry.targetQuaternion.fromArray(item.quaternion).normalize();}if(!drag||drag.id!==item.id){if(fresh||snap||!this.workshop.roomId||entry.node.position.distanceToSquared(entry.targetPosition)>9){entry.node.position.copy(entry.targetPosition);entry.node.quaternion.copy(entry.targetQuaternion);}}entry.node.visible=!(item.kind==='stroke'&&item.boardId);}
+  for (const item of items) {
+   let entry = this.nodes.get(item.id), previous = null;
+   const fields = item.kind === 'browser' ? ['url', 'startUrl', 'showGuide', 'showAddress', 'showShare', 'homeHeading', 'homeText', 'backgroundColor', 'accentColor']
+    : item.kind === 'board' ? ['allowDrawing', 'color'] : [];
+   if (entry && (entry.item.label !== item.label || fields.some(key => entry.item[key] !== item[key]))) {
+    previous = entry; this.remove(item.id); entry = null;
+   }
+   const fresh = !entry;
+   if (fresh) {
+    this.build(item); entry = this.nodes.get(item.id);
+    if (previous?.frame && entry.frame) {
+     entry.frame.position.copy(previous.frame.position);
+     entry.frame.quaternion.copy(previous.frame.quaternion);
+     entry.frame.scale.copy(previous.frame.scale);
+     entry.bar?.setMode(previous.bar?.mode || 'open');
+    }
+   }
+   entry.item = item; entry.revision = item.revision;
+   const surface = this.workshop.projectSurfaces?.get(item.id);
+   if (surface) {
+    this.applyProjectPose(entry, surface);
+    continue;
+   }
+   const drag = this.workshop.gesture, lease = this.workshop.moving.get(item.id);
+   const visual = entry.visualAt && now - entry.visualAt < 500 && lease?.leaseId === entry.visualLeaseId;
+   if (!visual || snap) {
+    entry.targetPosition.fromArray(item.position);
+    this.workshop.offsetStationPanel?.(item, entry.targetPosition);
+    entry.targetQuaternion.fromArray(item.quaternion).normalize();
+   }
+   if (drag?.id !== item.id && (fresh || snap || !this.workshop.roomId || entry.node.position.distanceToSquared(entry.targetPosition) > 9)) {
+    entry.node.position.copy(entry.targetPosition);
+    entry.node.quaternion.copy(entry.targetQuaternion);
+   }
+   entry.node.visible = !(item.kind === 'stroke' && item.boardId);
+  }
   const byBoard=new Map();for(const stroke of items)if(stroke.boardId){if(!byBoard.has(stroke.boardId))byBoard.set(stroke.boardId,[]);byBoard.get(stroke.boardId).push(stroke);}
-  for(const item of items)if(item.kind==='board'){const entry=this.nodes.get(item.id),canvas=entry.node.userData.boardCanvas,d=canvas.getContext('2d');if(!d)continue;const width=canvas.workshopLogicalWidth,height=canvas.workshopLogicalHeight,strokes=byBoard.get(item.id)||[],signature=strokes.map(v=>v.id+':'+v.revision).join('|');if(entry.signature===signature)continue;entry.signature=signature;spatialPanel.paint(d,width,height,{fill:'rgba(244,249,251,.92)',stroke:'rgba(255,255,255,.7)'});d.lineCap='round';d.lineJoin='round';for(const stroke of strokes){d.strokeStyle=stroke.color;d.lineWidth=stroke.width/2.4*width;d.beginPath();stroke.points.forEach((p,i)=>d[i?'lineTo':'moveTo']((p[0]/2.4+.5)*width,(.5-p[1]/1.4)*height));d.stroke();}entry.node.userData.boardTexture.needsUpdate=true;}
+  for (const item of items) {
+   if (item.kind !== 'board') continue;
+   const entry = this.nodes.get(item.id);
+   const {boardCanvas: canvas, boardTexture: texture} = entry.node.userData;
+   const context = canvas.getContext('2d');
+   if (!context) continue;
+   const {workshopLogicalWidth: width, workshopLogicalHeight: height} = canvas;
+   const strokes = byBoard.get(item.id) || [];
+   const background = item.backgroundColor || surfaces.boardBackground;
+   const signature = [background, item.pattern, ...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
+   if (entry.signature === signature) continue;
+   entry.signature = signature;
+   const color = surfaces.foregroundColor(background);
+   spatialPanel.paint(context, width, height, {fill: background + 'f3', stroke: color + '2c'});
+   const size = surfaces.kinds.board;
+   if (item.pattern === 'grid' || item.pattern === 'ruled') {
+    const spacing = .1;
+    context.strokeStyle = color + '2c'; context.lineWidth = 1.5;
+    context.beginPath();
+    for (let offset = spacing; offset < size.height - .01; offset += spacing) {
+     const y = offset / size.height * height;
+     context.moveTo(24, y); context.lineTo(width - 24, y);
+    }
+    if (item.pattern === 'grid') {
+     for (let offset = spacing; offset < size.width - .01; offset += spacing) {
+      const x = offset / size.width * width;
+      context.moveTo(x, 22); context.lineTo(x, height - 22);
+     }
+    }
+    context.stroke();
+   }
+   context.lineCap = 'round'; context.lineJoin = 'round';
+   for (const stroke of strokes) {
+    context.strokeStyle = stroke.color;
+    context.lineWidth = stroke.width / size.width * width;
+    context.beginPath();
+    if (stroke.points.length === 1) {
+     const [[x,y]] = stroke.points;
+     context.fillStyle = stroke.color;
+     context.arc((x / size.width + .5) * width,(.5 - y / size.height) * height,context.lineWidth / 2,0,2*Math.PI);
+     context.fill();
+     continue;
+    }
+    stroke.points.forEach((point, index) => context[index ? 'lineTo' : 'moveTo'](
+     (point[0] / size.width + .5) * width, (.5 - point[1] / size.height) * height));
+    context.stroke();
+   }
+   texture.needsUpdate = true;
+  }
  }
  visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
 
  cursor(point,direction,pen=false,color='#0cc9a2'){if(!point){if(this.pointer)this.pointer.visible=false;return;}if(!this.pointer){this.pointer=new THREE.Group();this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(.009,8,6),new THREE.MeshBasicMaterial({color,toneMapped:false,depthTest:false}));this.pen=new THREE.Mesh(new THREE.CylinderBufferGeometry(.006,.008,.09,8),new THREE.MeshStandardMaterial({color:'#264552',roughness:.55}));this.pen.rotation.x=Math.PI/2;this.pen.position.z=.05;this.pointer.add(this.tip,this.pen);this.pointer.traverse(o=>{Object.assign(o.userData,{editorRuntimeHelper:true,editorNonCollidable:true});o.raycast=()=>{};});this.tip.renderOrder=999;this.group.add(this.pointer);}this.pointer.visible=true;this.pointer.position.copy(point);if(direction)this.pointer.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);this.tip.material.color.set(color);this.pen.visible=pen;}
- preview(points,color='#0cc9a2'){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest:false}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);}
+ preview(points,color='#0cc9a2',depthTest=false){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);this.previewLine.material.depthTest=depthTest;}
 
- async playVideo(item){if(item.type!=='video')return;let entry=this.videos.get(item.id);if(!entry){if(this.videos.size>=2)this.stopVideo(this.videos.keys().next().value);const video=this.dom.createElement('video');video.className='studio-room-video-source';video.crossOrigin='anonymous';video.playsInline=true;video.setAttribute('playsinline','');video.preload='none';video.src=item.asset?new URL(item.asset,this.dom.baseURI||'http://localhost/workspace/').href:item.url;this.dom.body.appendChild(video);const map=new THREE.VideoTexture(video);map.encoding=THREE.sRGBEncoding;map.generateMipmaps=false;map.minFilter=THREE.LinearFilter;entry={video,map};this.videos.set(item.id,entry);video.addEventListener('error',()=>{if(this.videos.get(item.id)===entry)this.studio.message('El video no permite esta reproducción. Abre su sitio y comparte la pestaña desde el PC.');});}const panel=this.nodes.get(item.id).node.userData.browserPanel;if(panel.material.map!==entry.map){panel.material.map=entry.map;panel.material.needsUpdate=true;}try{await entry.video.play();}catch(error){if(this.videos.get(item.id)===entry)throw error;}}
- stopVideo(id){const e=this.videos.get(id);if(e){const entry=this.nodes.get(id);if(entry&&entry.node.parent){const panel=entry.node.userData.browserPanel;panel.material.map=entry.node.userData.browserHomeMap;panel.material.needsUpdate=true;panel.scale.set(1,1,1);}e.video.pause();e.video.removeAttribute('src');e.video.load();e.video.remove();e.map.dispose();this.videos.delete(id);}}
+ ensureVideo(item) {
+  if (item.type !== 'video') return null;
+  if (this.videos.has(item.id)) return this.videos.get(item.id);
+  if (this.videos.size >= 2) this.stopVideo(this.videos.keys().next().value);
+  const video = this.dom.createElement('video');
+  video.className = 'studio-room-video-source';
+  video.crossOrigin = 'anonymous'; video.playsInline = true; video.preload = 'metadata';
+  video.setAttribute('playsinline', '');
+  video.src = item.asset ? new URL(item.asset, this.dom.baseURI || 'http://localhost/workspace/').href : item.url;
+  const map = new THREE.VideoTexture(video);
+  map.encoding = THREE.sRGBEncoding; map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;
+  const entry = {video, map, playback: new WorkshopVideoPlayback(this.workshop, item, video), immersive: Boolean(this.studio.ctx.vrMode)};
+  this.videos.set(item.id, entry);
+  video.addEventListener('error', () => {
+   if (this.videos.get(item.id) === entry) this.studio.message('Este video no se puede mostrar en 3D. Comparte su pestaña desde un PC.');
+  });
+  this.dom.body.appendChild(video);
+  return entry;
+ }
+
+ async playVideo(item) {
+  const entry = this.ensureVideo(item);
+  if (!entry) return;
+  if (this.workshop.roomId && !this.workshop.canControlVideo(item)) return entry.playback.activate();
+  try { await entry.video.play(); } catch (error) { if (this.videos.get(item.id) === entry) throw error; }
+ }
+
+ async activateVideo(item) {
+  if (this.workshop.roomId && !this.workshop.canControlVideo(item) && !item.playback?.playing) return;
+  return this.ensureVideo(item)?.playback.activate();
+ }
+
+ stopVideo(id){const e=this.videos.get(id);if(e){const entry=this.nodes.get(id);if(entry&&entry.node.parent){const panel=entry.node.userData.browserPanel;panel.material.map=entry.node.userData.browserHomeMap;panel.material.needsUpdate=true;panel.scale.set(1,1,1);}e.playback.dispose();e.video.pause();e.video.removeAttribute('src');e.video.load();e.video.remove();e.map.dispose();this.videos.delete(id);}}
  disposeNode(node){const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
- remove(id){const entry=this.nodes.get(id);if(entry){entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
+ remove(id){const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
  tick() {
   const studio = this.studio, now = performance.now(), editing = studio.editor.active;
   const dt = this.lastTick ? Math.min(.1, Math.max(0, (now - this.lastTick) / 1000)) : 1 / 60;
   this.lastTick = now;
-  const showStation = editing && this.workshop.showStationInEditor === true && this.workshop.factoryStation;
-  this.group.visible = !editing || Boolean(showStation);
+  this.group.visible = !editing;
   const scene = studio.ctx.scene || studio.editor.root;
   if (scene && this.group.parent !== scene) scene.add(this.group);
-  const alpha = 1 - Math.exp(-22 * dt);
+  const alpha = 1 - Math.exp(-22 * dt), immersive = studio.ctx.vrMode;
+  const addressEditor = this.workshop.monitorAddress;
+  if (addressEditor?.mesh) {
+   const target = this.nodes.get(addressEditor.id);
+   if (!immersive || this.workshop.inputBlocked || studio.ctx.voicePanelOpen || !this.workshop.canSetAddress(target?.item) ||
+       target.bar && target.bar.mode !== 'open') addressEditor.close();
+  }
+  if (!immersive) for (const [id, entry] of this.videos) if (entry.immersive) this.stopVideo(id);
   for (const [id, entry] of this.nodes) {
    entry.bar?.setView(true, !editing);
+   if (entry.address) entry.address.visible = editing ? Boolean(entry.surface)
+    : (!entry.bar || entry.bar.mode === 'open') && this.workshop.canSetAddress(entry.item);
+   if (entry.boardTools?.length) {
+    const show = (entry.bar.mode === 'open' || editing) && this.workshop.editable !== false;
+    const clear = show && this.workshop.canClearBoard?.(id) !== false;
+    for (const tool of entry.boardTools) tool.visible = tool.userData.workshopAction === 'clear' ? clear : show;
+   }
    if (entry.surface) this.applyProjectPose(entry, entry.surface);
    else if (this.workshop.gesture?.id !== id) {
     entry.node.position.lerp(entry.targetPosition, alpha);
     entry.node.quaternion.slerp(entry.targetQuaternion, alpha);
    }
-   if (this.workshop.showStationInEditor && !entry.surface) {
-    if (editing) entry.node.visible = Boolean(showStation && entry.item.stationSlot === 'board');
-    else entry.node.visible = !(entry.item.kind === 'stroke' && entry.item.boardId);
+   if (immersive && entry.item.type === 'video' && entry.bar?.mode !== 'closed' && !this.videos.has(id)) {
+    if (this.videos.size >= 2 && entry.item.playback?.playing) {
+     const idle = [...this.videos.keys()].find(key => !this.nodes.get(key)?.item.playback?.playing);
+     if (idle) this.stopVideo(idle);
+    }
+    if (this.videos.size < 2) this.ensureVideo(entry.item);
    }
    if (entry.item.kind === 'browser' && !this.videos.has(id)) {
     const presentation = studio.roomPresentation, home = entry.node.userData.browserHomeMap;
-    const map = entry.item.type === 'home' && presentation?.element?.readyState >= 2 && presentation.videoTexture || home;
+    const element = presentation?.element;
+    const ready = element && !element.error && element.readyState >= 2 && element.videoWidth > 0 && element.videoHeight > 0;
+    const map = presentation?.targetPanelId === id && ready && presentation.videoTexture || home;
+    entry.node.userData.browserPresentationActive = map !== home;
     if (map !== home) this.borrowedMaps.add(map);
     const panel = entry.node.userData.browserPanel;
     if (panel.material.map !== map) { panel.material.map = map; panel.material.needsUpdate = true; }
+    if (map !== home) {
+     const aspect = element.videoWidth / element.videoHeight, screenAspect = 16 / 9;
+     panel.scale.set(Math.min(1, aspect / screenAspect), Math.min(1, screenAspect / aspect), 1);
+    } else panel.scale.set(1, 1, 1);
    }
   }
   const xr = studio.ctx.renderer?.xr;
@@ -204,9 +438,19 @@ export default class WorkshopView{
   }
   for (const [id, entry] of this.videos) {
    const node = this.nodes.get(id);
-   if (!node || !entry.video.videoWidth) continue;
+   if (!node) continue;
+   entry.playback.sync(node.item, now);
+   const panel = node.node.userData.browserPanel;
+   if (entry.video.error && panel.material.map === entry.map) {
+    panel.material.map = node.node.userData.browserHomeMap;
+    panel.material.needsUpdate = true;
+    panel.scale.set(1,1,1);
+   }
+   if (entry.video.error || !entry.video.videoWidth || !entry.video.videoHeight ||
+    entry.video.readyState < 2 || (entry.video.paused && entry.video.currentTime === 0)) continue;
+   if (panel.material.map !== entry.map) { panel.material.map = entry.map; panel.material.needsUpdate = true; }
    const aspect = entry.video.videoWidth / entry.video.videoHeight;
-   node.node.userData.browserPanel.scale.set(Math.min(1, aspect / 1.7778), Math.min(1, 1.7778 / aspect), 1);
+   panel.scale.set(Math.min(1, aspect / (16 / 9)), Math.min(1, (16 / 9) / aspect), 1);
   }
  }
 

@@ -3,10 +3,26 @@ const THREE=require('three');
 
 // One lightweight surface: no scene capture, blur pass, stand or opaque shell.
 // Preserve the full rectangular UV domain used by mouse, hand and XR controls.
+function roundedShape(width,height,radiusX,radiusY=radiusX){
+ const rx=Math.min(radiusX,width/2),ry=Math.min(radiusY,height/2),x=-width/2,y=-height/2,s=new THREE.Shape();
+ s.moveTo(x+rx,y);s.lineTo(x+width-rx,y);s.quadraticCurveTo(x+width,y,x+width,y+ry);s.lineTo(x+width,y+height-ry);s.quadraticCurveTo(x+width,y+height,x+width-rx,y+height);s.lineTo(x+rx,y+height);s.quadraticCurveTo(x,y+height,x,y+height-ry);s.lineTo(x,y+ry);s.quadraticCurveTo(x,y,x+rx,y);
+ return s;
+}
+function outline(width,height,radiusX,radiusY){
+ const points=roundedShape(width,height,radiusX,radiusY).getPoints(8);
+ if(points[0].equals(points[points.length-1]))points.pop();
+ return points;
+}
 function geometry(width=1,height=1,radius=Math.min(width,height)*.045){
- const r=Math.min(radius,width/2,height/2),x=-width/2,y=-height/2,s=new THREE.Shape();
- s.moveTo(x+r,y);s.lineTo(x+width-r,y);s.quadraticCurveTo(x+width,y,x+width,y+r);s.lineTo(x+width,y+height-r);s.quadraticCurveTo(x+width,y+height,x+width-r,y+height);s.lineTo(x+r,y+height);s.quadraticCurveTo(x,y+height,x,y+height-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);
- const g=new THREE.ShapeBufferGeometry(s,8),p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/width+.5,p.getY(i)/height+.5);uv.needsUpdate=true;return g;
+ const r=Math.min(radius,width/2,height/2),g=new THREE.ShapeBufferGeometry(roundedShape(width,height,r),8);
+ const p=g.attributes.position,uv=g.attributes.uv,outline=[];
+ for(let i=0;i<p.count;i++){
+  uv.setXY(i,p.getX(i)/width+.5,p.getY(i)/height+.5);
+  outline.push(new THREE.Vector2(p.getX(i),p.getY(i)));
+ }
+ g.userData.spatialPanelOutline=outline;
+ uv.needsUpdate=true;
+ return g;
 }
 function round(d,x,y,w,h,r,fill,stroke){
  d.fillStyle=fill;r=Math.min(r,w/2,h/2);
@@ -29,9 +45,11 @@ const windowControls = [
   {id:'minimize', label:'Minimizar', icon:'−', mode:'minimized'},
   {id:'close', label:'Cerrar', icon:'×', mode:'closed'}
 ];
+const resizableControls = [...windowControls.slice(0, 2),
+  {id:'resize', label:'Cambiar tamaño', icon:'⤢', handle:{kind:'resize'}}, ...windowControls.slice(2)];
 
 class SpatialPanelBar {
-  constructor({document,frame,faces,content=faces,title,width,height,x=0,y,z}) {
+  constructor({document,frame,faces,content=faces,title,width,height,x=0,y,z,resizable=false}) {
     this.frame = frame;
     this.mount = frame.parent;
     this.content = content;
@@ -39,6 +57,7 @@ class SpatialPanelBar {
     this.x = x;
     this.y = y;
     this.width = width;
+    this.actions = resizable ? resizableControls : windowControls;
     this.shown = true;
     this.interactive = true;
     this.hovers = new Map();
@@ -83,7 +102,7 @@ class SpatialPanelBar {
     if (mode === this.mode) return;
     this.mode = mode;
     const open = mode === 'open', closed = mode === 'closed';
-    const actions = open ? windowControls :
+    const actions = open ? this.actions :
       [{id:'restore',label:(closed ? 'Abrir ' : 'Restaurar ') + this.title,mode:'open'}];
     this.hovers.clear();
     for (const plane of this.planes) {
@@ -173,4 +192,4 @@ class SpatialPanelBar {
   }
 }
 
-module.exports={geometry,round,paint,material,SpatialPanelFrame,SpatialPanelGrip,SpatialPanelBar,rotationGrip,gripHandle,hitHandle,panelControl,paintSafetySign:require('./SafetySigns.cjs').paint};
+module.exports={geometry,outline,round,paint,material,SpatialPanelFrame,SpatialPanelGrip,SpatialPanelBar,rotationGrip,gripHandle,hitHandle,panelControl,paintSafetySign:require('./SafetySigns.cjs').paint};

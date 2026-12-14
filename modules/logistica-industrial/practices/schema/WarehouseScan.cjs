@@ -18,6 +18,10 @@ function normalizeScan(data) {
   if (data.demoAttempt !== undefined) {
     if (typeof data.demoAttempt !== 'string' || !/^[a-zA-Z0-9-]{8,72}$/.test(data.demoAttempt)) throw Error('Identificador de misión no válido.');
     event.demoAttempt = data.demoAttempt;
+    if (data.traceId !== undefined) {
+      if (typeof data.traceId !== 'string' || !/^[a-zA-Z0-9_:/.-]{1,128}$/.test(data.traceId)) throw Error('Identificador de carga no válido.');
+      event.traceId = data.traceId;
+    }
   }
   return event;
 }

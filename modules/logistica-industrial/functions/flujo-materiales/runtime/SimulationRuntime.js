@@ -147,7 +147,7 @@ export default class SimulationRuntime {
       if (!configurations.length) return;
       const record = {id, object, configurations, components: {}, writable: [], variables: {}, warned: new Set(), position: object.position.clone(), quaternion: object.quaternion.clone(),
         parent: object.parent, siblingIndex: object.parent ? object.parent.children.indexOf(object) : -1,
-        scale: object.scale.clone(), matrix: object.matrix.clone(), matrixAutoUpdate: object.matrixAutoUpdate};
+        scale: object.scale.clone(), visible: object.visible, matrix: object.matrix.clone(), matrixAutoUpdate: object.matrixAutoUpdate};
       configurations.forEach(config => {
         const component = {config};
         record.components[config.type] = component;
@@ -198,6 +198,8 @@ export default class SimulationRuntime {
       });
       this.records.set(id, record);
     });
+    // Products can be reparented while the designer saves the scene in play mode.
+    this.document.simulationOriginals = this.records;
     this.configureSupply(flowConfigurations);
     if (this.robotRuntime) this.robotRuntime.prepare();
     this.buildScopes();
@@ -214,6 +216,8 @@ export default class SimulationRuntime {
       if (record.components.product && visible(record.object)) this.registerProduct(record.object, record);
     });
     this.products.forEach(product => {
+      const config = product.record?.components.product?.config;
+      if (initialStock && config?.initialStorageSlot > 0 && this.records.get(config.sourceId)?.components.palletQueue) return;
       const candidate = this.findProductBelt(product, 0.05);
       if (candidate) this.captureProduct(product, candidate);
     });
@@ -282,6 +286,7 @@ export default class SimulationRuntime {
       this.document.syncCADAttachments();
       if (this.document.additions) this.document.additions.forEach(entry => { if (entry.descriptor.type === 'cad' && entry.descriptor.attachment) this.invalidateCollision(entry.object); });
     }
+    if (this.document.simulationOriginals === this.records) this.document.simulationOriginals = null;
     this.records.clear();
     this.actorMatrices = new WeakMap();
     this.products.clear();

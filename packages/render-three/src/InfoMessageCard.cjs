@@ -2,10 +2,11 @@
 
 const THREE = require('three');
 const {style, resolve} = require('../schema/info-messages.cjs');
-const {material, paint, round} = require('./SpatialPanel.cjs');
+const {material, outline, paint, round} = require('./SpatialPanel.cjs');
 
 const ratio = .625;
 const logicalWidth = 480;
+const cornerRadius = 18;
 const horizontalPadding = 25;
 const lineWidth = logicalWidth - 2 * horizontalPadding;
 const fontFamily = 'system-ui, sans-serif';
@@ -76,7 +77,7 @@ function draw(canvas, config) {
     gradient.addColorStop(1, background);
     background = gradient;
   }
-  paint(context, logicalWidth, height, {radius: 18, fill: background, stroke: rgba(colors.accentColor, .62)});
+  paint(context, logicalWidth, height, {radius: cornerRadius, fill: background, stroke: rgba(colors.accentColor, .62)});
 
   const top = height < 240 ? 15 : 21;
   const label = colors.label.toUpperCase();
@@ -138,6 +139,14 @@ function hideBacking(object) {
     !mesh.userData.editorRuntimeHelper && !mesh.userData.editorVisualOwnerId && !mesh.userData.editorGeometryReplaced);
 }
 
+function geometry(width, height, canvasAspect = ratio) {
+  const plane = new THREE.PlaneBufferGeometry(width, height);
+  const x = width / logicalWidth, y = height / (logicalWidth * canvasAspect);
+  // Match the inset and rounded corners painted into the rectangular texture.
+  plane.userData.spatialPanelOutline = outline(width - 2 * x, height - 2 * y, cornerRadius * x, cornerRadius * y);
+  return plane;
+}
+
 function mount(object, authored, document, camera) {
   const config = authored.type === 'info' ? resolve(object, authored) : authored;
   object.updateWorldMatrix(true, true);
@@ -163,7 +172,7 @@ function mount(object, authored, document, camera) {
   texture.encoding = THREE.sRGBEncoding;
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
-  const card = new THREE.Mesh(new THREE.PlaneBufferGeometry(width, height), material(texture, {
+  const card = new THREE.Mesh(geometry(width, height, canvas.height / canvas.width), material(texture, {
     side: THREE.DoubleSide, alphaTest: .01, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2
   }));
   card.name = 'Mensaje · ' + (config.title || object.name);
@@ -235,4 +244,4 @@ function create(context, object, config, document) {
   };
 }
 
-module.exports = {ratio, draw, signature, hideBacking, mount, create};
+module.exports = {ratio, geometry, draw, signature, hideBacking, mount, create};

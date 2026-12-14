@@ -24,6 +24,7 @@ function project(document, scene) {
   copy.imports = [];
   const studio = {version: 1};
   for (const key of ['scenes', 'environments', 'entities', 'spawns', 'widgets', 'missions', 'groups']) if (source.studio && source.studio[key]) studio[key] = source.studio[key].filter(item => (item.roomId || item.id) === scene.roomId);
+  if (scene.id === PUBLIC_DEMO.id && source.studio?.demoWorkshopPanels === 1) studio.demoWorkshopPanels = 1;
   studio.startRoomId = scene.roomId;
   delete studio.resources; delete studio.folders;
   copy.studio = studio;

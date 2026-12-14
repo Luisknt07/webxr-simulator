@@ -13,6 +13,7 @@ const packingStation = require('../functions/almacenamiento/schema/packing-stati
 const libraryTaxonomy = require('./libraryTaxonomy.js');
 const resourceFamilies = require('./resourceFamilies.js');
 const workshop = require('../../../packages/tools/collaboration/shared/workshop-surfaces.cjs');
+const {sections: warehouseSections} = require('./warehouseLibrary.cjs');
 const VERSION = 1;
 const STATUS = {functional: 'Funcional', visual: 'Solo visual', development: 'En desarrollo'};
 const FOLDERS = [
@@ -144,17 +145,35 @@ const RESOURCES = [
   resource('environment.floor', 'Suelo', 'environment', 'Plano visual editable. Añade los componentes de colisión o teletransporte según el uso.', {action: {type: 'primitive', kind: 'plane'}, status: 'visual', thumbnail: {type: 'procedural', key: 'environment.floor'}, dimensions: {units: 'm', configurable: true}, components: ['Malla'], parameters: ['Escala', 'Material', 'Color'], reason: ''}),
   resource('environment.block', 'Bloque', 'environment', 'Geometría básica para construir paredes, soportes y elementos visuales.', {action: {type: 'primitive', kind: 'box'}, status: 'visual', thumbnail: {type: 'procedural', key: 'environment.block'}, dimensions: {units: 'm', configurable: true}, components: ['Malla'], parameters: ['Escala', 'Material', 'Color'], reason: ''}),
   resource('signage.decal', 'Decal', 'signage', 'Proyecta una imagen o desgaste sobre una superficie. Elige la imagen y apunta al suelo, pared o equipo.', {action: {type: 'decal'}, status: 'functional', components: ['Proyector de decal'], parameters: ['Imagen', 'Tamaño', 'Opacidad', 'Desgaste'], interaction: ['Colocación en superficie'], reason: '', synonyms: ['flecha', 'marca', 'etiqueta', 'pintura', 'desgaste']}),
+  resource('signage.contextual', 'Mensaje contextual', 'signage', 'Muestra instrucciones en el escenario. Puedes editar el texto y ajustar cuándo aparece al acercarse o mirar.', {
+    action: {type: 'infoMessage'}, status: 'functional', reason: '', parameters: ['Título', 'Mensaje', 'Distancia y ángulo de aparición']
+  }),
   ...Object.entries(workshop.kinds).map(([kind, surface]) => {
     const key = 'workshop.' + kind;
-    return resource(key, surface.label, 'interface', kind === 'board'
-      ? 'Pizarra de escena con marcadores, borrador y trazos que se conservan al volver. Puedes colocarla por separado o vincularla a una pared, mesa u otro objeto.'
-      : 'Pantalla de escena para abrir páginas HTTPS en escritorio, reproducir videos y mostrar presentaciones en una sala. Puedes colocarla por separado o vincularla a un objeto.', {
+    const description = {
+      board: 'Pizarra con marcadores, borrador y trazos que se conservan al volver. Colócala por separado o vincúlala a un objeto.',
+      browser: 'Pantalla para abrir páginas HTTPS en escritorio, reproducir videos y mostrar presentaciones en una sala.',
+      facility: 'Plano 3D de la distribución del nivel. Consulta el perímetro y los equipos, y ajusta las medidas y los acabados de las naves compatibles.'
+    }[kind];
+    return resource(key, surface.label, 'interface', description, {
       action: {type: workshop.descriptorType, kind}, status: 'functional', reason: '', thumbnail: {type: 'procedural', key},
-      dimensions: {units: 'm', width: workshop.width, height: surface.height, configurable: true},
-      parameters: ['Título', 'Ancho', 'Posición y orientación', kind === 'board' ? 'Color inicial' : 'Dirección inicial'],
-      interaction: ['Ratón y teclado', 'Mandos WebXR'], synonyms: kind === 'board' ? ['pizarra', 'marcador', 'taller'] : ['monitor', 'navegador', 'presentación', 'video', 'taller']
+      dimensions: {units: 'm', width: surface.width, height: surface.height, configurable: true},
+      parameters: ['Título', 'Ancho', 'Posición y orientación', {board: 'Color inicial', browser: 'Dirección inicial', facility: 'Edición de la instalación'}[kind]],
+      interaction: ['Ratón y teclado', 'Mandos WebXR'], synonyms: {
+        board: ['pizarra', 'marcador', 'taller'], browser: ['monitor', 'navegador', 'presentación', 'video', 'taller'],
+        facility: ['plano', 'instalación', 'nave', 'perímetro', 'mapa']
+      }[kind]
     });
   }),
+  resource('workshop.presentation', 'Pantalla compartida', 'interface', 'Monitor 3D para las presentaciones de la sala grupal. Conserva su ubicación al terminar de compartir.', {
+    action: {type: workshop.descriptorType, kind: 'browser', mode: 'presentation'}, status: 'functional', reason: '',
+    thumbnail: {type: 'procedural', key: 'workshop.browser'}, parameters: ['Título', 'Ancho', 'Posición y orientación'],
+    synonyms: ['presentación', 'monitor', 'pantalla compartida', 'multiusuario']
+  }),
+  ...warehouseSections.map(section => resource('warehouse.assembly.' + section.id, section.name, 'templates', section.description, {
+    action: {type: 'warehouseAssembly', sectionId: section.id}, kind: 'template', status: 'functional', reason: '',
+    folderId: 'templates', tags: ['bodega', 'logística', 'conjunto'], synonyms: ['escenario', 'estación', 'plantilla', 'almacén']
+  })),
   resource('warehouse.scanner', 'Lector de códigos y tableta WMS', 'interface', 'Coloca la base sobre una mesa. Al probar la escena puedes recoger el lector, consultar su tableta y leer las etiquetas de los productos nativos.', {
     action: {type:'warehouseScanner'}, status:'functional', reason:'', thumbnail:{type:'procedural',key:'warehouse.scanner'},
     components:['Base del lector WMS'], parameters:['Posición','Orientación'], interaction:['Ratón y teclado','Mandos WebXR'],
@@ -165,6 +184,15 @@ const RESOURCES = [
     components: ['Pantalla 3D', 'Monitor de línea', 'Vínculo al equipo'], parameters: ['Equipo', 'Alcance', 'Título', 'Posición', 'Escala'], dimensions: {width: 3, height: 1.6875, depth: .09, units: 'm', configurable: true},
     simulation: 'Plano y datos reales de la línea conectada', interaction: ['Puntero', 'Mandos WebXR'], synonyms: ['monitor', 'pantalla', 'dashboard', 'analítica', 'widget', 'hmi', 'plano']
   }),
+  ...[
+    ['receiving', 'Monitor de recepción', 'Vincula un alimentador para preparar lotes e inspeccionar entradas. Puedes elegir el rack y el destino de despacho.'],
+    ['packing', 'Monitor de abastecimiento', 'Vincula la bandeja de reposición del puesto de empaque para solicitar cajas y materiales.'],
+    ['station', 'Monitor de equipo', 'Vincula una máquina para consultar sus datos y accionar sus controles desde la estación.']
+  ].map(([stationView, name, description]) => resource('widget.lineMonitor.' + stationView, name, 'interface', description, {
+    action: {type: 'studio', method: 'addLineMonitor', stationView}, status: 'functional', reason: '',
+    thumbnail: {type: 'procedural', key: 'widget.lineMonitor'}, parameters: ['Equipo vinculado', 'Título', 'Posición y escala'],
+    interaction: ['Puntero', 'Mandos WebXR'], synonyms: ['monitor', 'hmi', 'panel']
+  })),
   ...[['text', 'Texto'], ['counter', 'Contador'], ['indicator', 'Indicador'], ['progress', 'Barra de progreso'], ['button', 'Botón']].map(([kind, name]) => resource('interface.' + kind, name, 'interface', 'Widget configurable vinculado a una variable o acción real. Presentación en escritorio, mundo 3D o ambos; la representación 3D conserva su uso en WebXR.', {
     action: {type: 'widget', kind}, status: 'functional', reason: '', components: ['Widget', 'Vínculo de datos'], parameters: ['Texto', 'Objeto', 'Variable', 'Acción', 'Presentación', 'Posición', 'Color'], simulation: 'Vínculo con las variables del equipo seleccionado', interaction: ['Escritorio', 'Mundo 3D / WebXR'], synonyms: [kind, 'interfaz', 'hmi', 'widget']
   })),

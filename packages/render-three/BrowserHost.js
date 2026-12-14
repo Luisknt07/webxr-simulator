@@ -23,7 +23,12 @@ export function createBrowserHost(options = {}) {
   let frameError = null, lastFrameError = null, frameErrors = 0, frameAttempts = 0, failedFrames = 0, skippedSimulationFrames = 0, notificationErrors = 0;
   let contextLosses=0, contextResources=null;
   const listen = (target, name, handler, settings) => {target.addEventListener(name, handler, settings); listeners.push(() => target.removeEventListener(name, handler, settings));};
-  const resize = () => {const width = container.clientWidth || window.innerWidth, height = container.clientHeight || window.innerHeight; camera.aspect = width / height; camera.updateProjectionMatrix(); graphics.setViewport(width, height, window.devicePixelRatio || 1); renderer.setSize(width, height, false);};
+  const resize = () => {
+    if (disposed || ctx.vrMode || renderer.xr.isPresenting) return;
+    const width = container.clientWidth || window.innerWidth, height = container.clientHeight || window.innerHeight;
+    camera.aspect = width / height; camera.updateProjectionMatrix();
+    graphics.setViewport(width, height, window.devicePixelRatio || 1); renderer.setSize(width, height, false);
+  };
   listen(window, 'resize', resize); resize();
   function loseContext(event){
     if(event&&event.preventDefault)event.preventDefault();if(lost||disposed)return;
@@ -82,8 +87,10 @@ export function createBrowserHost(options = {}) {
     if(lost)return;
     let failed = false;
     const attempt = (phase, action) => {try {action(); if(frameError&&frameError.recoverable&&frameError.phase===phase){const recovered=frameError;frameError=null;lastTime=null;if(options.onFrameRecovered)try{options.onFrameRecovered(recovered);}catch(_){notificationErrors++;}}return true;} catch (error) {failed = true; containFrameError(error, phase, now); return false;}};
-    attempt('graphics', () => graphics.tick(delta, {hidden: document.hidden, xr: ctx.vrMode, camera, workMs}));
-    if (disposed || lost || document.hidden && !ctx.vrMode) {if (failed) failedFrames++; return;}
+    const session = ctx.vrMode ? renderer.xr.getSession() : null;
+    const hidden = ctx.vrMode ? session?.visibilityState === 'hidden' : document.hidden;
+    attempt('graphics', () => graphics.tick(delta, {hidden, xr: ctx.vrMode, session, camera, workMs}));
+    if (disposed || lost || hidden) {if (hidden) lastTime = null; if (failed) failedFrames++; return;}
     const start = performance.now(), collision = ctx.collisionWorld;
     if (collision && collision.beginFrame) attempt('collision.begin', () => collision.beginFrame());
     try {
@@ -132,6 +139,8 @@ export function createBrowserHost(options = {}) {
         } else {
           ctx.vrMode = false;
           if (desktop) {camera.position.copy(desktop.position); camera.quaternion.copy(desktop.quaternion); cameraRig.position.copy(desktop.rig); cameraRig.quaternion.copy(desktop.rotation); desktop = null;}
+          // r112 clears isPresenting after the session's end handlers.
+          Promise.resolve().then(resize);
         }
         input.xrChanged(active); lastTime = null; if (settings.afterChange) settings.afterChange(active, details);
       }, () => !disposed && !lost && (!settings.canStart || settings.canStart()) || 'Espera a que termine la carga.', {...settings.buttonOptions, preferredFrameRate: settings.preferredFrameRate || 72,

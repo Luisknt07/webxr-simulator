@@ -97,6 +97,13 @@ var VRButton = {
 				var referenceSpaceType = 'local-floor';
 
 				try {
+					// A renderer created on the desktop adapter may need the
+					// headset adapter before r112 creates its XR framebuffer.
+					var gl = renderer.getContext && renderer.getContext();
+					var attributes = gl && gl.getContextAttributes && gl.getContextAttributes();
+					if ( gl && gl.makeXRCompatible && !( attributes && attributes.xrCompatible ) ) await gl.makeXRCompatible();
+					if ( currentSession !== session ) return;
+					if ( gl && gl.isContextLost && gl.isContextLost() ) throw new Error( 'La imagen todavía se está recuperando.' );
 					// Three r112 requests local-floor without a rejection fallback.
 					// Negotiate it before handing over the session; local remains
 					// usable on devices that do not expose a floor reference space.
@@ -121,7 +128,14 @@ var VRButton = {
 				button.title = '';
 				setPending( false );
 				notified = true;
-				callback('sessionStarted', {referenceSpaceType: referenceSpaceType});
+				try {
+					callback('sessionStarted', {referenceSpaceType: referenceSpaceType});
+				} catch ( error ) {
+					// The layer is live. Retire it through the normal end event
+					// so a partial application setup restores desktop controls.
+					try { await session.end(); } catch ( endError ) { onSessionEnded(); }
+					throw error;
+				}
 				requestPreferredFrameRate( session );
 			}
 

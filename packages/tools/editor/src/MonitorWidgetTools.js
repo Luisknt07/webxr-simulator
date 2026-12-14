@@ -74,11 +74,18 @@ export default class MonitorWidgetTools {
     return monitorTarget(document, object, roomId);
   }
 
-  bindingOptions(object, targetId) {
+  bindingOptions(object, targetId, field = 'targetId', view = 'general') {
     const {document, roomId} = this.editor;
-    const equipment = document.getObjects(roomId).filter(item => item !== object && isEquipment(document, item, roomId));
+    const eligible = item => document.getBehaviors(item).some(config => {
+      if (config.enabled === false) return false;
+      if (['receivingDockId', 'dispatchId'].includes(field)) return config.type === 'palletQueue' && config.acceptsPallets && !schema.warehouseRacks.isRack(config);
+      if (field === 'receivingRackId') return config.type === 'palletQueue' && schema.warehouseRacks.isRack(config);
+      if (view === 'receiving' || view === 'packing') return config.type === 'source';
+      return schema.monitorEquipmentTypes.includes(config.type);
+    });
+    const equipment = document.getObjects(roomId).filter(item => item !== object && eligible(item));
     const options = [{label: 'Sin vínculo', value: ''}];
-    if (isEquipment(document, object, roomId) || targetId === 'self') options.push({label: 'Este equipo', value: 'self'});
+    if (field === 'targetId' && (eligible(object) || targetId === 'self')) options.push({label: 'Este equipo', value: 'self'});
     for (const item of equipment) options.push({label: item.name || item.userData.editorId, value: item.userData.editorId});
     if (targetId && !options.some(option => option.value === targetId)) {
       const name = document.getObject(targetId)?.name || targetId;
@@ -100,16 +107,23 @@ export default class MonitorWidgetTools {
     return e.perform(() => e.document.setTransform(object, placementNear(object.parent, target, side)));
   }
 
-  add(selection = this.editor.selected) {
+  add(selection = this.editor.selected, stationView) {
     const e = this.editor;
     if (!e.active || e.ctx.vrMode || !e.canEditDocument()) return;
     return e.perform(() => {
-      const {document, roomId} = e, root = document.getRoot(roomId), target = this.equipment(selection);
+      const {document, roomId} = e, root = document.getRoot(roomId);
+      let target = this.equipment(selection);
+      if (target && ['packing', 'receiving'].includes(stationView) && !document.getBehaviors(target).some(config => config.type === 'source' && config.enabled !== false)) target = null;
       const position = root.worldToLocal(e.orbit.target.clone()); position.y = 1.6;
       const options = target ? {
         ...placementNear(root, target, 'front'), scale: [1.8, 1.0125, .07], scope: 'module', stationView: 'station',
         title: target.name || 'Monitor de producción', name: ('Monitor · ' + (target.name || target.userData.editorId)).slice(0, 120)
       } : {position: position.toArray()};
+      if (stationView) {
+        options.stationView = stationView;
+        options.scope = stationView === 'receiving' ? 'line' : 'module';
+        if (!target) options.name = {receiving: 'Monitor de recepción', packing: 'Monitor de abastecimiento', station: 'Monitor de equipo'}[stationView];
+      }
       const own = !document.transaction;
       if (own) document.begin();
       let object;

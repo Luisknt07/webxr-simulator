@@ -3,24 +3,331 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three'),{RoomWorkshop,XRWristConsole,workshopSchema:schema}=require('../support/load-room-presence.cjs');
 const behaviorSchema=require('../../modules/logistica-industrial/contracts/behaviors.js');
-const {hitHandle}=require('../../packages/render-three/src/SpatialPanel.cjs');
+const {default:WorkshopBrowserSurface,monitorTransform}=require('../../packages/tools/collaboration/src/WorkshopBrowserSurface.js');
+const WorkshopVideoPlayback=require('../../packages/tools/collaboration/src/WorkshopVideoPlayback.js').default;
+const panels=require('../../packages/render-three/src/SpatialPanel.cjs');
+const {hitHandle}=panels;
+const infoMessageCard=require('../../packages/render-three/src/InfoMessageCard.cjs');
+const occlusion=require('../../packages/render-three/src/PanelOcclusion.cjs');
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function fixture(){
- const canvases=[],dom={createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,strokes:0},drawing={fillRect(){},strokeRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},stroke(){canvas.strokes++;}};canvas.getContext=()=>drawing;canvases.push(canvas);return canvas;}},storage=new Map(),scene=new THREE.Scene(),root=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controller=new THREE.Group(),rayContext=new THREE.Group();rayContext.name='raycasterContext';controller.add(rayContext);controller.position.set(0,1.6,0);camera.position.set(0,1.6,1);scene.add(root,camera,controller);scene.updateMatrixWorld(true);const states={},ray={states,controllers:[{controller,enabled:true,inputSource:{handedness:'left'}}],addState(name,state){states[name]=state;},activateState(){},deactivateState(){},cancelSelect(){},clearHover(){}},studio={ctx:{scene,camera,raycontrol:ray,document:dom,handedness:'right'},client:{user:{id:'me'}},editor:{root,currentProject:{id:'project'},roomId:'hall'},room:null,pose:()=>({position:[0,1.6,0],quaternion:[0,0,0,1]}),message(text){this.lastMessage=text;},guard:async fn=>fn(),immersiveMenu:{open(){},dirty:false},roomMedia:{muted:true,deafened:false,microphone:async()=>{},listen:async()=>{}}};const w=studio.workshop=new RoomWorkshop(studio,{document:dom,storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});w.tick();return{w,studio,dom,scene,root,controller,ray,canvases,storage};
+ const canvases=[],dom={createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,strokes:0,labels:[]},drawing={fillRect(){},strokeRect(){},fillText(text){canvas.labels.push(text);},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){canvas.strokes++;},stroke(){canvas.strokes++;}};canvas.getContext=()=>drawing;canvases.push(canvas);return canvas;}},storage=new Map(),scene=new THREE.Scene(),root=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controller=new THREE.Group(),rayContext=new THREE.Group();rayContext.name='raycasterContext';controller.add(rayContext);controller.position.set(0,1.6,0);camera.position.set(0,1.6,1);scene.add(root,camera,controller);scene.updateMatrixWorld(true);const states={},ray={states,controllers:[{controller,enabled:true,inputSource:{handedness:'left'}}],addState(name,state){states[name]=state;},activateState(){},deactivateState(){},cancelSelect(){},clearHover(){}},studio={ctx:{scene,camera,raycontrol:ray,document:dom,handedness:'right'},client:{user:{id:'me'}},editor:{root,currentProject:{id:'project'},roomId:'hall'},room:null,pose:()=>({position:[0,1.6,0],quaternion:[0,0,0,1]}),message(text){this.lastMessage=text;},guard:async fn=>fn(),immersiveMenu:{open(){},dirty:false},roomMedia:{muted:true,deafened:false,microphone:async()=>{},listen:async()=>{}}};const w=studio.workshop=new RoomWorkshop(studio,{document:dom,storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});w.tick();return{w,studio,dom,scene,root,controller,ray,canvases,storage};
 }
 test('measurement uses world meters, planar polygon area and rejects crossings, degenerate and non-planar areas',()=>{
  assert.equal(schema.metrics([[0,0,0],[3,4,0]]).length,5);assert.deepEqual(schema.metrics([[0,0,0],[4,0,0],[4,0,3],[0,0,3]],true),{length:14,area:12});assert.throws(()=>schema.metrics([[0,0,0],[1,0,0],[2,0,0]],true));assert.throws(()=>schema.metrics([[0,0,0],[2,2,0],[0,3,0],[3,0,0]],true));assert.throws(()=>schema.metrics([[0,0,0],[1,0,0],[1,1,0],[0,1,.1]],true));assert.throws(()=>schema.webSource('data:text/html,hello'));assert.equal(schema.webSource('https://example.com/movie.mp4').type,'video');
 });
 
-test('authored workshop surfaces remain visible in the editor and keep their own use state across reopening',async()=>{
+test('the monitor projection follows the exact face through camera motion and rejects a face crossing the near plane',()=>{
+ const camera = new THREE.PerspectiveCamera(55, 1.6, .05, 100);
+ const panel = new THREE.Object3D(), viewport = {width: 1280, height: 800};
+ const bounds = new THREE.Box3(new THREE.Vector3(-1.2, -.675, 0), new THREE.Vector3(1.2, .675, 0));
+ panel.position.set(.7, 1.5, .35); panel.scale.set(1.2, .87, 1); panel.rotation.set(.18, -.3, .08); panel.updateMatrixWorld(true);
+ for (const position of [[0, 1, 3.6], [2.8, 2.4, 3.2], [-3.1, 1.85, 4.5]]) {
+  camera.position.fromArray(position); camera.lookAt(panel.position); camera.updateMatrixWorld(true);
+  const transform = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(panel.matrixWorld);
+  const projected = monitorTransform(transform, bounds, viewport);
+  assert(projected);
+  const css = new THREE.Matrix4().fromArray(projected.slice(9, -1).split(',').map(Number));
+  for (const [x,y] of [[0,0],[1024,0],[1024,576],[0,576],[301,297]]) {
+   const cssPixel = new THREE.Vector3(x,y,0).applyMatrix4(css);
+   const uv = new THREE.Vector3(-1.2 + 2.4*x/1024, .675 - 1.35*y/576, 0).applyMatrix4(panel.matrixWorld).project(camera);
+   assert(Math.abs(cssPixel.x - (uv.x + 1)*viewport.width/2) < 1e-8);
+   assert(Math.abs(cssPixel.y - (1 - uv.y)*viewport.height/2) < 1e-8);
+  }
+ }
+ panel.position.copy(camera.position); panel.updateMatrixWorld(true);
+ const intersecting = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(panel.matrixWorld);
+ assert.equal(monitorTransform(intersecting, bounds, viewport), null);
+});
+
+test('projected players cut out overlapping 3D cards in front and keep the exposed content interactive', async () => {
+ const camera = new THREE.PerspectiveCamera(55, 1.6, .05, 100);
+ camera.position.z = 4;
+ camera.updateMatrixWorld(true);
+ const scene = new THREE.Scene(), workspaceRoot = new THREE.Group();
+ scene.add(workspaceRoot);
+ const panel = new THREE.Mesh(panels.geometry(2,1.125),panels.material(null));
+ const message = new THREE.Mesh(infoMessageCard.geometry(1,1),panels.material(null));
+ const dashboard = new THREE.Mesh(panels.geometry(.5,.25),panels.material(null));
+ workspaceRoot.add(panel,message,dashboard);
+ panel.geometry.computeBoundingBox();
+ const viewport = {left:0,top:0,width:1280,height:800};
+ const rendered = object => ({object,geometry:object.geometry,material:object.material});
+ const list = {opaque:[],transparent:[rendered(panel),rendered(message),rendered(dashboard)]};
+ const canvas = {getBoundingClientRect:()=>viewport};
+ const renderer = {renderLists:{get:(root,view)=>root===scene&&view===camera ? list : {opaque:[],transparent:[]}},domElement:canvas};
+ const calls = [];
+ const item = {id:'monitor',kind:'browser',type:'website',url:'https://example.test'};
+ const entry = {item,node:{visible:true,userData:{browserPanel:panel}}};
+ const studio = {ctx:{scene:workspaceRoot,camera,renderer,desktopLook:{isLocked:true}},
+   editor:{hooks:{renderScene:scene,unlock(){calls.push('unlock');},clearKeyboard(){}}},close(){},
+   workshop:{view:{nodes:new Map([[item.id,entry]]),videos:new Map()}}};
+ const browser = new WorkshopBrowserSurface(studio,{});
+ browser.layer = {style:{},toggleAttribute(){}};
+ browser.walk = {hidden:true};
+ const root = {style:{},inert:false,contains:()=>false};
+ const screen = {root,type:item.type,url:item.url};
+ browser.screens.set(item.id,screen);
+ const project = () => {
+  scene.updateMatrixWorld(true);
+  browser.tick();
+ };
+ const exposed = (x,y) => occlusion.contains(screen.regions,x,y);
+
+ message.position.set(-.5,0,-1);
+ dashboard.position.set(.1,0,-1);
+ project();
+ assert.equal(root.style.clipPath,'');
+ assert(exposed(300,288));
+
+ message.position.set(-4,0,2);
+ project();
+ assert.equal(root.style.clipPath,'','A nearer panel outside the monitor footprint does not cut it.');
+ message.position.x = -.5;
+ message.position.z = 2;
+ dashboard.position.z = 2;
+ project();
+ assert.match(root.style.clipPath,/^path\("/);
+ assert(!root.inert);
+ assert(!exposed(160,288), 'The guide covers the left side.');
+ assert(!exposed(570,288), 'The dashboard also covers the centre.');
+ assert(!exposed(470,288), 'Two overlapping cards never uncover the same pixel.');
+ assert(exposed(910,288));
+ await browser.activate(item,{uv:new THREE.Vector2(160/1024,.5)});
+ assert.deepEqual(calls,[]);
+ await browser.activate(item,{uv:new THREE.Vector2(910/1024,.5)});
+ assert.deepEqual(calls,['unlock']);
+
+ dashboard.position.z = -1;
+ message.position.set(0,0,0);
+ message.rotation.y = Math.PI/4;
+ message.scale.set(2,2,1);
+ project();
+ assert(!exposed(320,288), 'A panel that crosses the player clips only its near side.');
+ assert(exposed(700,288));
+
+ message.rotation.y = 0;
+ message.position.z = 2;
+ project();
+ assert(root.inert);
+ list.transparent = [rendered(panel)];
+ project();
+ assert(!root.inert);
+ assert.equal(root.style.clipPath,'');
+ assert.strictEqual(browser.screens.get(item.id),screen,'Occlusion keeps the same player mounted.');
+});
+
+test('a late video receiver follows the room clock and can enable sound without changing shared playback',async()=>{
+ const video=new EventTarget(); let userActivated=false, publishes=0;
+ Object.assign(video,{currentTime:0,readyState:2,duration:60,paused:true,playbackRate:1,controls:true,muted:false,
+  async play(){if(!this.muted&&!userActivated)throw Object.assign(Error('Playback needs input'),{name:'NotAllowedError'});this.paused=false;this.dispatchEvent(new Event('play'));},
+  pause(){this.paused=true;this.dispatchEvent(new Event('pause'));}});
+ const workshop={roomId:'room',canControlVideo:()=>false,videoTime:item=>schema.playbackTime(item.playback,4000),setPlayback(){publishes++;}};
+ const item={id:'monitor',playback:{time:12,playing:true,rate:1.5,updatedAt:2000}};
+ const player=new WorkshopVideoPlayback(workshop,item,video,true);
+ player.sync(item);
+ await player.starting;
+ assert.equal(video.currentTime,15);assert.equal(video.playbackRate,1.5);assert(!video.paused);assert(video.muted);assert(!video.controls);
+ userActivated=true;await player.activate();assert(!video.muted);
+ player.sync({...item,playback:{time:19,playing:false,rate:1,updatedAt:4000}});
+ assert(video.paused);assert.equal(video.currentTime,19);assert.equal(publishes,0);
+ player.dispose();
+});
+
+test('the centre ray controls direct video and yields to embedded page controls on selection',async()=>{
+ const doc={activeElement:null}, attributes=new Set();
+ const desktopLook={isLocked:true};
+ const calls=[];
+ const studio={ctx:{desktopLook},close(){},editor:{hooks:{unlock(){calls.push('unlock');desktopLook.isLocked=false;},clearKeyboard(){}}}};
+ const browser=new WorkshopBrowserSurface(studio,doc);
+ browser.layer={toggleAttribute(name,enabled){if(enabled)attributes.add(name);else attributes.delete(name);}};
+ browser.walk={hidden:true};
+ const video={id:'video',type:'video'}, youtube={id:'youtube',type:'youtube'};
+ browser.screens.set(video.id,{root:{inert:false,contains:()=>false},playback:{activate(){calls.push('play or pause');}}});
+ const site={root:{inert:false,contains:()=>false}};
+ browser.screens.set(youtube.id,site);
+
+ await browser.activate(video);
+ browser.updatePointerMode();
+ assert.deepEqual(calls,['play or pause']);
+ assert(attributes.has('data-look-locked'));
+ assert(!attributes.has('data-monitor-controls'));
+ assert(browser.walk.hidden);
+
+ browser.activate(youtube);
+ browser.updatePointerMode();
+ assert.deepEqual(calls,['play or pause','unlock']);
+ assert(!attributes.has('data-look-locked'));
+ assert(attributes.has('data-monitor-controls'));
+ assert(!browser.walk.hidden);
+
+ site.root.inert=true;
+ browser.updatePointerMode();
+ assert(!attributes.has('data-monitor-controls'));
+ assert(browser.walk.hidden);
+});
+
+test('the address field only accepts HTTPS destinations and supplies the scheme for a host',()=>{
+ assert.equal(schema.typedAddress('youtu.be/0aEWOrRry9A'),'https://www.youtube.com/watch?v=0aEWOrRry9A');
+ assert.equal(schema.typedAddress('localhost:8443/manual'),'https://localhost:8443/manual');
+ assert.equal(schema.typedAddress('[::1]:8443/manual'),'https://[::1]:8443/manual');
+ assert.equal(schema.typedAddress(' https://example.test/material '),'https://example.test/material');
+ for (const value of ['  ', 'paletizado', 'reparación de montacargas', 'javascript:alert(1)', 'http://example.com']) {
+  assert.throws(()=>schema.typedAddress(value),/dirección válida/);
+ }
+ assert.throws(()=>schema.typedAddress('https://user:secret@www.example.com'),/credenciales/);
+});
+
+test('the projected desktop and mobile address editor opens a URL and reports invalid input in place',async()=>{
+ const item={id:'monitor',kind:'browser',type:'home',url:'smarttwin://start'}, submissions=[];
+ class Element extends EventTarget {
+  constructor(tag) {super();this.tag=tag;this.children=[];this.dataset={};this.style={};}
+  appendChild(child) {child.parent=this;this.children.push(child);}
+  setAttribute() {}
+  remove() {this.parent.children=this.parent.children.filter(child=>child!==this);}
+  toggleAttribute() {}
+  contains(target) {return target===this||this.children.some(child=>child.contains(target));}
+  focus() {}
+  select() {}
+  find(tag) {return this.children.flatMap(child=>[...(child.tag===tag?[child]:[]),...child.find(tag)]);}
+ }
+ const dom={body:new Element('body'),createElement:tag=>new Element(tag)};
+ const rect={left:0,top:0,width:1280,height:720},camera=new THREE.PerspectiveCamera(55,1280/720,.05,100);
+ camera.position.z=4;
+ const node=new THREE.Group(),face=new THREE.Mesh(new THREE.PlaneBufferGeometry(2.4,1.35));
+ node.add(face);node.userData.browserPanel=face;
+ const workshop={view:{nodes:new Map([[item.id,{item,node}]]),videos:new Map()},canSetAddress:()=>true,async setAddress(id,value,restore){
+  submissions.push([id,restore ? item.url : schema.typedAddress(value)]);
+ }};
+ const studio={ctx:{vrMode:false,camera,renderer:{domElement:{getBoundingClientRect:()=>rect}}},editor:{projectGeneration:1,roomId:'hall',hooks:{clearKeyboard(){}}},workshop};
+ const browser=new WorkshopBrowserSurface(studio,dom);
+ browser.activate=()=>{};
+ const submit=value=>{
+  const [form]=dom.body.find('form');
+  form.find('input')[0].value=value;
+  form.dispatchEvent(new Event('submit',{cancelable:true}));
+ };
+ browser.openAddress(item);
+ const root=browser.addressEditor.root,firstTransform=root.style.transform;
+ assert.equal(root.parent,browser.layer);
+ assert.match(firstTransform,/^matrix3d\(/);
+ assert.equal(root.inert,false);
+ assert.equal(root.find('input')[0].inputMode,'url');
+ assert.equal(root.find('input')[0].enterKeyHint,'go');
+ assert.equal(root.find('h2')[0].textContent,'Dirección del monitor');
+ assert.equal(dom.body.find('dialog').length,0);
+ assert.equal(studio.ctx.publicDialogOpen,undefined);
+ camera.position.x=.4;camera.lookAt(0,0,0);browser.tick();
+ assert.notEqual(root.style.transform,firstTransform);
+ submit('paletizado');await flush();
+ assert.match(root.find('p')[0].textContent,/dirección válida/);
+ assert.equal(submissions.length,0);
+ assert.equal(root.find('ol').length,0);
+ submit('example.test/manual');await flush();
+ assert.deepEqual(submissions,[[item.id,'https://example.test/manual']]);
+ assert.equal(dom.body.find('form').length,0);
+
+ browser.openAddress(item);
+ dom.body.find('button').find(button=>button.textContent==='Inicio del monitor').dispatchEvent(new Event('click'));
+ await flush();
+ assert.deepEqual(submissions.at(-1),[item.id,'smarttwin://start']);
+ assert.equal(dom.body.find('form').length,0);
+ browser.close();face.geometry.dispose();face.material.dispose();
+});
+
+test('a local monitor added from the URL keyboard is placed in front of the current camera',async()=>{
+ const {w,studio}=fixture();
+ studio.pose=()=>null;
+ studio.ctx.camera.position.set(2,1.65,5);
+ studio.ctx.camera.rotation.y=Math.PI/2;
+ const {id}=await w.createBrowser('example.org');
+ const monitor=w.items.find(item=>item.id===id);
+ assert.equal(monitor.url,'https://example.org/');
+ assert.deepEqual(monitor.position,[-.5,1.65,5]);
+ assert.deepEqual(monitor.quaternion,[0,.7071,0,.7071]);
+ w.dispose();
+});
+
+test('the XR keyboard enters a URL on its own face and leaves the monitor in place',async()=>{
+ const {w,studio,controller}=fixture();
+ studio.ctx.vrMode=true;
+ const created=await w.create('browser',{url:'smarttwin://start',position:[0,1.6,-2]});
+ const item=w.items.find(row=>row.id===created.id);
+ w.tick();
+ const entry=w.view.nodes.get(item.id);
+ const screen=entry.node.userData.browserPanel;
+ screen.updateWorldMatrix(true,false);
+ const monitorPose=screen.matrixWorld.clone();
+ w.controlsState.onSelectStart({object:entry.address},controller);
+ const address=w.monitorAddress,face=address.mesh;
+ assert.equal(face.parent,w.view.group);
+ assert(screen.matrixWorld.equals(monitorPose));
+ assert(w.controlsState.colliderMesh.includes(face));
+ const canvas=face.material.map.image;
+ assert(canvas.height<canvas.width/2);
+ assert.equal(face.geometry.parameters.height/face.geometry.parameters.width,canvas.height/canvas.width);
+ assert(address.regions.every(region=>region.key==='close'||region.key.startsWith('key:')));
+ assert(address.regions.find(region=>region.key==='key:done').disabled);
+ assert.equal(studio.ctx.studioMenuOpen,undefined);
+ const rayPress=key=>{
+  const button=address.regions.find(row=>row.key===key);
+  assert(button,`Missing ${key}`);
+  face.updateWorldMatrix(true,false);
+  const bounds=face.geometry.boundingBox;
+  const point=face.localToWorld(new THREE.Vector3(
+   THREE.Math.lerp(bounds.min.x,bounds.max.x,(button.x+button.width/2)/canvas.width),
+   THREE.Math.lerp(bounds.max.y,bounds.min.y,(button.y+button.height/2)/canvas.height),0));
+  const start=point.clone().add(new THREE.Vector3(0,0,2));
+  const hit=new THREE.Raycaster(start,point.clone().sub(start).normalize()).intersectObject(face)[0];
+  assert(hit,`Ray missed ${key}`);
+  w.controlsState.onSelectStart(hit,controller);
+ };
+ face.geometry.computeBoundingBox();
+ rayPress('key:1:2');rayPress('key:done');
+ await flush();
+ assert.equal(w.items.find(row=>row.id===item.id).url,'smarttwin://start');
+ assert.match(address.error,/dirección válida/);
+ for (const key of ['key:clear','key:https://','key:1:2','key:3:1','key:2:0','key:3:6',
+  'key:1:9','key:2:8','key:1:2','key:.com','key:done']) rayPress(key);
+ await flush();
+ assert.equal(w.items.find(row=>row.id===item.id).url,'https://example.com/');
+ assert.equal(address.mesh,null);
+ assert(!w.controlsState.colliderMesh.includes(face));
+ assert.equal(face.parent,null);
+ assert(studio.ctx.vrMode);
+ w.dispose();
+});
+
+test('a shared-room observer cannot open the address editor or change the monitor source',async()=>{
+ const {w,studio}=fixture();
+ const created=await w.create('browser',{url:'smarttwin://start'});
+ const monitor=w.items.find(item=>item.id===created.id);
+ studio.room={id:'room',role:'observer'};
+ w.syncContext();w.receive({revision:1,items:[monitor],moving:[]});
+ w.view.tick();
+ assert.equal(w.view.nodes.get(monitor.id).address.visible,false);
+ w.onOpenAddress=()=>assert.fail('An observer cannot edit the address');
+ w.openAddress(monitor);
+ assert(!w.canSetAddress(monitor));
+ await assert.rejects(w.setAddress(monitor.id,'https://example.test/'),/desactivada/);
+ assert.equal(w.items.find(item=>item.id===monitor.id).url,'smarttwin://start');
+ w.dispose();
+});
+
+test('authored panels retain board content and open the configured monitor source in a fresh run',async()=>{
  const f=fixture(),editor=f.studio.editor,boardOwner=new THREE.Group(),wall=new THREE.Group();
- f.w.showStationInEditor = true;
  const thumbnail=f.w.view.constructor.resourcePreview('board','Pizarra interactiva',f.dom);
  thumbnail.traverse(part=>assert(!part.userData.editorRuntimeHelper,'Catalogue camera fit must include the preview.'));
  assert(!new THREE.Box3().setFromObject(thumbnail).isEmpty());f.w.view.disposeNode(thumbnail);
  const board=behaviorSchema.defaultBehavior('workshopBoard'),monitor=behaviorSchema.defaultBehavior('workshopBrowser');
- Object.assign(board,{title:'Anotaciones de laboratorio',color:'#e14343'});
+ Object.assign(board,{title:'Anotaciones de laboratorio',color:'#e14343',pattern:'grid',backgroundColor:'#f0eee2',penWidthMm:14});
  Object.assign(monitor,{title:'Material de clase',startUrl:'https://example.test/first',offsetZ:.2,width:3});
+ assert.equal(schema.projectItem('monitor',{...monitor,startMode:'home'}).type,'home');
+ assert.equal(schema.projectItem('monitor',{...monitor,startMode:'guide'}).asset,schema.BUILTIN_VIDEO);
+ assert.equal(schema.browserStartMode({...monitor,startMode:'url'}),'website');
+ assert.equal(schema.projectItem('monitor',{...monitor,startMode:'video'}).type,'home');
+ assert.equal(schema.projectItem('monitor',{...monitor,startMode:'video',startUrl:'https://youtu.be/M7lc1UVf-VE'}).type,'youtube');
+ assert.equal(schema.projectItem('monitor',{...monitor,startMode:'presentation'}).type,'presentation');
  Object.assign(boardOwner.userData,{editorId:'custom-board',editorDescriptor:{type:'workshopSurface'},editorBehaviors:[board]});
  Object.assign(wall.userData,{editorId:'custom-wall',editorBehaviors:[monitor]});
  boardOwner.position.set(0,1.6,-2); wall.position.set(4,1.6,-2); wall.scale.set(7,3,.3);
@@ -28,29 +335,63 @@ test('authored workshop surfaces remain visible in the editor and keep their own
  editor.document={getObjects:()=>f.root.children,getBehaviors:object=>behaviorSchema.normalizeBehaviors(object.userData.editorBehaviors)};
  editor.active=true; editor.changeVersion=1; f.w.tick();
  const boardId=schema.surfaces.itemId('board','custom-board'),monitorId=schema.surfaces.itemId('browser','custom-wall');
- const preview=f.w.view.nodes.get(boardId).node,screen=f.w.view.nodes.get(monitorId).node;
+ const preview=f.w.view.nodes.get(boardId).node,{node:screen,bar}=f.w.view.nodes.get(monitorId);
+ assert(bar.planes.every(control=>!control.visible));
  assert.equal(preview.parent,boardOwner);assert.equal(screen.parent,wall);assert.equal(preview.userData.editorVisualOwnerId,boardOwner.userData.editorId);
  assert.equal(f.w.view.group.visible,false);assert(preview.visible&&screen.visible);
  assert(Math.abs(screen.getWorldScale(new THREE.Vector3()).x-1.25)<1e-6);
  const first=screen.getWorldPosition(new THREE.Vector3());wall.position.x+=2;f.w.tick();
  assert(Math.abs(screen.getWorldPosition(new THREE.Vector3()).x-first.x-2)<1e-6);
 
- editor.active=false; f.w.tick(); f.w.stationAction('draw',boardId);
+ editor.active=false; f.w.tick();
+ assert(bar.planes.every(control=>control.visible));
+ f.w.stationAction('draw',boardId);
  f.w.press(f.controller);assert.equal(f.w.gesture.boardId,boardId);
  f.controller.position.x=.28;f.w.tick();await f.w.release(f.controller);await f.w.queue;
  assert.equal(f.w.items.find(item=>item.boardId===boardId).color,'#e14343');
+ assert.equal(f.w.items.find(item=>item.boardId===boardId).width,.014);
+ assert(f.w.view.nodes.get(boardId).signature.includes('#f0eee2|grid'));
  await f.w.navigate(monitorId,'https://example.test/live');
  const saved=JSON.parse(f.storage.get('smarttwin-workshop:'+f.w.contextKey));
- assert.deepEqual(saved.map(item=>item.kind).sort(),['browser','stroke']);
+ assert.deepEqual(saved.map(item=>item.kind),['stroke']);
  assert(!saved.some(item=>item.id===boardId));
  await assert.rejects(f.w.send('delete',{id:boardId}),/editor/);
  f.w.dispose();assert.equal(preview.parent,null);
 
  const reopened=f.studio.workshop=new RoomWorkshop(f.studio,{document:f.dom,storage:{getItem:key=>f.storage.get(key),setItem:(key,value)=>f.storage.set(key,value)}});
  reopened.tick();assert(reopened.items.some(item=>item.boardId===boardId));
- assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/live');
+ assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/first');
  monitor.startUrl='https://example.test/revised';editor.changeVersion++;reopened.tick();
  assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/revised');
+ assert(!reopened.canSetAddress(reopened.items.find(item=>item.id===monitorId)));
+ monitor.showAddress=true;editor.changeVersion++;editor.active=true;reopened.tick();
+ const {address,frame}=reopened.view.nodes.get(monitorId);
+ assert(address.visible);
+ assert.equal(address.parent,frame);
+ assert(address.position.y > schema.surfaces.kinds.browser.height / 2);
+ assert(address.material.map.image.labels.includes('https://example.test/revised'));
+ editor.active=false;reopened.tick();
+ assert(address.visible);
+ f.studio.ctx.vrMode=true;reopened.tick();
+ assert(address.visible);
+ f.studio.ctx.vrMode=false;reopened.tick();
+ const revisionBeforeAddress=reopened.revision;
+ await assert.rejects(reopened.setAddress(monitorId,'instalación de rodillos'),/dirección válida/);
+ assert.equal(reopened.revision,revisionBeforeAddress);
+ assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/revised');
+ await reopened.setAddress(monitorId,'example.test/temporal');
+ assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/temporal');
+ assert(reopened.view.nodes.get(monitorId).address.material.map.image.labels.includes('https://example.test/temporal'));
+ editor.active=true;reopened.tick();editor.active=false;reopened.tick();
+ assert.equal(reopened.items.find(item=>item.id===monitorId).url,'https://example.test/revised');
+ monitor.showAddress=false;editor.changeVersion++;reopened.tick();
+ assert.equal(reopened.view.nodes.get(monitorId).address,null);
+ await assert.rejects(reopened.setAddress(monitorId,'example.test/desactivada'),/desactivada/);
+ board.allowDrawing=false;editor.changeVersion++;reopened.tick();
+ assert(!reopened.view.controls.some(part=>reopened.idAt(part)===boardId&&part.userData.workshopAction==='draw'));
+ await assert.rejects(reopened.send('create',{item:{kind:'stroke',boardId,points:[[0,0,0],[.2,.2,0]]}}),/escribir/);
+ await assert.rejects(reopened.send('clear-board',{id:boardId}),/consulta/);
+ assert(reopened.items.some(item=>item.boardId===boardId));
  f.root.remove(boardOwner);editor.changeVersion++;reopened.tick();
  assert(!reopened.items.some(item=>item.id===boardId||item.boardId===boardId));
  reopened.dispose();
@@ -89,16 +430,16 @@ test('restoring a local workshop layout updates both panels and keeps current wo
 
 test('catalogue surfaces are common resources and room writes reference the saved project revision',()=>{
  const catalogue=require('../../modules/logistica-industrial/contracts/resourceCatalog.js');
- for(const id of ['library:workshop.board','library:workshop.browser']){
+ for(const id of ['library:workshop.board','library:workshop.browser','library:workshop.facility']){
   const resource=catalogue.RESOURCES.find(value=>value.id===id);
   assert.equal(resource.status,'functional');assert.equal(resource.moduleId,undefined);
   assert.equal(catalogue.libraryTaxonomy.location(resource).subgroup,'interface');
  }
  const {validateDocument}=require('../../apps/api/server/validation.js'),RoomState=require('../../apps/api/server/room-workshop.cjs');
  const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(':memory:');
- const record=(id,type)=>({id,name:id,descriptor:{type:'workshopSurface'},position:[0,1.6,-2],quaternion:[0,0,0,1],scale:[1,1,1],behaviors:[behaviorSchema.defaultBehavior(type)]});
+ const record=(id,type,config)=>({id,name:id,descriptor:{type:'workshopSurface'},position:[0,1.6,-2],quaternion:[0,0,0,1],scale:[1,1,1],behaviors:[{...behaviorSchema.defaultBehavior(type),...config}]});
  const document=validateDocument({format:'hello-webxr-editor',version:1,imports:[],rooms:{
-  hall:{overrides:[],additions:[record('custom-board','workshopBoard'),record('custom-monitor','workshopBrowser')]},
+  hall:{overrides:[],additions:[record('custom-board','workshopBoard'),record('custom-monitor','workshopBrowser'),record('custom-display','workshopBoard',{allowDrawing:false})]},
   sound:{overrides:[],additions:[record('custom-other','workshopBoard')]}
  }},item=>item);
  assert.throws(()=>behaviorSchema.normalizeBehaviors([{type:'workshopBrowser',startUrl:'javascript:alert(1)'}]),/HTTPS/);
@@ -116,6 +457,9 @@ test('catalogue surfaces are common resources and room writes reference the save
   const snapshot=server.apply(guest,room,{role:'participant'},draw(boardId));
   assert(snapshot.items.some(item=>item.boardId===boardId));
   assert.throws(()=>server.apply(guest,room,{role:'participant'},draw(schema.surfaces.itemId('board','custom-other'))),/disponible/);
+  const displayId=schema.surfaces.itemId('board','custom-display');
+  assert.throws(()=>server.apply(guest,room,{role:'participant'},draw(displayId)),/consulta/);
+  assert.throws(()=>server.apply(host,room,{role:'host'},{action:'clear-board',id:displayId}),/consulta/);
   assert.throws(()=>server.apply(host,room,{role:'host'},{action:'delete',id:boardId}),/editor/);
   const nav={action:'navigate',id:monitorId,url:'https://example.test/class',expectedRevision:0};
   const updated=server.apply(guest,room,{role:'participant'},nav);
@@ -176,20 +520,47 @@ test('direct video is explicitly pausable and no more than two local video decod
 test('measurement captions face the real XR view rather than the desktop mirror camera',async()=>{
  const f=fixture();await f.w.create('measure',{points:[[0,0,0],[1,0,0]],position:[0,0,0]});const xrCamera=new THREE.PerspectiveCamera();xrCamera.rotation.y=.7;xrCamera.updateMatrixWorld(true);f.studio.ctx.vrMode=true;f.studio.ctx.renderer={xr:{getCamera:()=>xrCamera}};f.w.view.tick();const label=[...f.w.view.billboards][0],world=label.getWorldQuaternion(new THREE.Quaternion());assert(world.angleTo(xrCamera.quaternion)<1e-6);assert(world.angleTo(f.studio.ctx.camera.quaternion)>.5);f.w.dispose();
 });
-test('the factory station starts in a guest scene even when browser storage is unavailable',async()=>{
+test('the demo migrates legacy drawings, restores the authored startup and keeps deleted panels removed',async()=>{
  const f=fixture();
  try{
-  f.studio.client.user=null;
-  f.studio.editor.document={getObjects:()=>[{name:'Embalaje manual · tablero de trabajo'}]};
-  f.w.storage={getItem:()=>null,setItem:()=>{throw Error('Storage unavailable');}};
-  f.w.tick();await f.w.queue;await flush();
-  assert(f.w.stationPrepared);
-  assert.deepEqual(f.w.items.map(item=>item.stationSlot),['board','browser']);
-  const ids=f.w.items.map(item=>item.id);
-  f.w.tick();assert.deepEqual(f.w.items.map(item=>item.id),ids);
+  const SceneDocument=require('../../packages/project-model/src/SceneDocument.js').default;
+  const editor=f.studio.editor, doc=editor.document=new SceneDocument({scene:f.scene});
+  doc.registerRoom('hall', f.root);
+  await doc.load({format:'hello-webxr-editor',version:1,imports:[],rooms:{hall:{overrides:[],additions:[]}},
+   studio:{version:1,groups:[{id:'public-demo-transfer-hall',roomId:'hall',name:'Demostración',members:[]}]}});
+  const {surfaceIds}=behaviorSchema.studio.demoWorkshopPanels;
+  f.w.tick();
+  const url = 'https://www.youtube.com/watch?v=M7lc1UVf-VE';
+  await f.w.navigate(surfaceIds.browser,url);
+  assert.equal(f.w.items.find(item=>item.id===surfaceIds.browser).url,url);
+  f.w.contextKey = null;
+  f.w.tick();
+  assert.equal(f.w.items.find(item=>item.id===surfaceIds.browser).url,'smarttwin://start');
+  const [board,monitor]=schema.stationItems();
+  f.w.receive({revision:1,items:[{...board,id:'legacy-board',ownerId:'me',revision:1},
+   {...monitor,...schema.webSource('https://example.test/lesson'),id:'legacy-monitor',ownerId:'me',revision:2},
+   {kind:'stroke',id:'legacy-stroke',boardId:'legacy-board',ownerId:'me',revision:1,color:'#1268b5',width:.008,
+    position:[0,0,0],quaternion:[0,0,0,1],points:[[0,0,0],[.2,.2,0]]}]});
+  editor.active=true;editor.changeVersion=1;f.w.tick();
+  assert.equal(f.w.projectSurfaces.size,3);
+  assert.equal(f.w.items.find(item=>item.id===surfaceIds.browser).url,'smarttwin://start');
+  assert(f.w.items.some(item=>item.id==='legacy-stroke'&&item.boardId===surfaceIds.board));
+  for(const id of Object.values(surfaceIds)){
+   const entry=f.w.view.nodes.get(id);
+   assert.equal(doc.getEditableObject(entry.node), entry.surface.owner);
+   assert.equal(entry.node.parent, entry.surface.owner);
+  }
+  assert.equal(f.w.view.group.visible,false);
+  editor.active=false;f.w.tick();
+  assert.equal(f.w.items.find(item=>item.id===surfaceIds.browser).url,'smarttwin://start');
   const pen=f.w.view.controls.find(node=>node.userData.workshopAction==='draw');
   f.studio.ctx.drivingVehicle='vehicle';f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'select');
   delete f.studio.ctx.drivingVehicle;f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'draw');
+  doc.remove(f.w.projectSurfaces.get(surfaceIds.browser).owner);
+  await doc.load(await doc.serialize());editor.changeVersion++;f.w.tick();
+  await f.w.prepareStation();
+  assert.equal(f.w.view.nodes.has(surfaceIds.browser),false);
+  assert(!f.w.items.some(item=>item.stationSlot==='browser'));
  }finally{f.w.dispose();}
 });
 test('prepared station has physical tool controls, stores one board and monitor, and keeps writing on the same board',async()=>{
@@ -197,20 +568,84 @@ test('prepared station has physical tool controls, stores one board and monitor,
   const pen=f.w.view.controls.find(v=>v.userData.workshopAction==='draw');f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'draw');assert.equal(f.w.selectedId,board.id);f.controller.position.set(-1.7,1.6,0);f.scene.updateMatrixWorld(true);f.w.press(f.controller);assert(f.w.gesture);f.controller.position.x+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&v.boardId===board.id));
   const space=f.w.view.controls.find(v=>v.userData.workshopAction==='pen3d');f.w.controlPress({object:space},f.controller);assert.equal(f.w.mode,'pen3d');f.w.press(f.controller);f.controller.position.y+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&!v.boardId));
   await f.w.navigate(monitor.id,'https://example.test/presentation');assert.equal(f.w.items.find(v=>v.id===monitor.id).url,'https://example.test/presentation');assert(f.w.view.controls.every(v=>v.parent),'Navigation retires old monitor controls.');
-  f.w.showStationInEditor = true;
-  f.w.factoryStation = true;
   f.studio.editor.active = true;
   f.w.view.tick();
-  assert(f.w.view.group.visible && f.w.view.nodes.get(board.id).node.visible);
-  assert.equal(f.w.view.nodes.get(monitor.id).node.visible, false);
+  assert.equal(f.w.view.group.visible,false,'Session panels are hidden while editing the document.');
   f.studio.editor.active = false;
   f.w.view.tick();
   assert(f.w.view.nodes.get(monitor.id).node.visible);
   const count=f.w.items.length,other=new RoomWorkshop(f.studio,{document:f.dom,storage:{getItem:k=>f.storage.get(k),setItem:(k,v)=>f.storage.set(k,v)}});other.syncContext();assert(other.stationPrepared);assert.equal(other.items.length,count);assert(other.items.some(v=>v.stationSlot==='board'));other.dispose();
  }finally{f.w.dispose();}
 });
-test('station monitor borrows the existing presentation without another decoder or disposing its texture',async()=>{
- const f=fixture();await f.w.prepareStation();const item=f.w.items.find(v=>v.stationSlot==='browser'),node=f.w.view.nodes.get(item.id).node,home=node.userData.browserHomeMap,map=new THREE.CanvasTexture(f.dom.createElement('canvas'));let disposed=0,homeDisposed=0;map.addEventListener('dispose',()=>disposed++);home.addEventListener('dispose',()=>homeDisposed++);f.studio.roomPresentation={element:{readyState:4},videoTexture:map};f.w.view.tick();assert.equal(node.userData.browserPanel.material.map,map);assert.equal(f.w.view.videos.size,0);f.w.dispose();assert.equal(disposed,0);assert.equal(homeDisposed,1);map.dispose();
+test('an authored monitor can be moved and resized while keeping the shared presentation',async()=>{
+ const f=fixture();await f.w.prepareStation();const item=f.w.items.find(v=>v.stationSlot==='browser'),node=f.w.view.nodes.get(item.id).node,home=node.userData.browserHomeMap,map=new THREE.CanvasTexture(f.dom.createElement('canvas'));let disposed=0,homeDisposed=0;map.addEventListener('dispose',()=>disposed++);home.addEventListener('dispose',()=>homeDisposed++);f.studio.roomPresentation={targetPanelId:item.id,element:{readyState:4,videoWidth:1024,videoHeight:768},videoTexture:map};f.w.view.tick();assert.equal(node.userData.browserPanel.material.map,map);
+ const owner=new THREE.Group(), config=behaviorSchema.defaultBehavior('workshopBrowser');
+ Object.assign(config,{startUrl:'https://example.test/session',showAddress:true});
+ Object.assign(owner.userData,{editorId:'custom-room-web',editorDescriptor:{type:'workshopSurface'},editorBehaviors:[config]});
+ owner.position.set(0,1.6,-2);f.root.add(owner);
+ f.studio.editor.document={getObjects:()=>[owner],getBehaviors:object=>object.userData.editorBehaviors};
+ f.w.tick();
+ const web=f.w.items.find(item=>item.url===config.startUrl),{node:target,address,frame,bar}=f.w.view.nodes.get(web.id);
+ const screenState={presenterId:'presenter',monitor:{panelId:web.id}};
+ f.studio.roomMedia={screen:{state:()=>screenState}};
+ f.studio.roomPresentation.targetPanelId=web.id;f.w.view.tick();
+ const panel=target.userData.browserPanel;
+ assert.equal(panel.material.map,map);assert(target.userData.browserPresentationActive);
+ f.studio.roomPresentation.element.error = {code:3};
+ f.w.view.tick();
+ assert.equal(panel.material.map,target.userData.browserHomeMap,'An invalid shared frame leaves the authored surface visible.');
+ f.studio.roomPresentation.element.error = null;
+ f.w.view.tick();
+ assert.equal(panel.material.map,map,'The same monitor resumes when the shared frame is valid.');
+ assert.equal(f.w.canSetAddress(f.w.items.find(item=>item.id===web.id)),false);
+ assert.equal(address.visible,false);
+ assert.equal(node.userData.browserPanel.material.map,home);assert(!node.userData.browserPresentationActive);
+
+ const drag=async(action,delta)=>{
+  const strip=bar.planes[0], controls=strip.userData.spatialPanelControls;
+  strip.updateWorldMatrix(true,false);strip.geometry.computeBoundingBox();
+  const {min,max}=strip.geometry.boundingBox,u=(controls.findIndex(control=>control.id===action)+.5)/controls.length;
+  const point=strip.localToWorld(new THREE.Vector3(min.x+(max.x-min.x)*u,0,0));
+  f.controller.position.copy(point).add(new THREE.Vector3(0,0,2));
+  const hit=new THREE.Raycaster(f.controller.position,new THREE.Vector3(0,0,-1)).intersectObject(strip)[0];
+  f.w.controlPress(hit,f.controller);
+  assert.equal(f.w.panelGesture?.gesture.grip.kind,action);
+  f.controller.position.add(delta);f.w.tick();await f.w.release(f.controller);
+ };
+ const original=owner.position.clone(),fit=panel.scale.clone();
+ await drag('move',new THREE.Vector3(.22,.12,0));
+ assert(frame.position.length()>.17);
+ await drag('resize',new THREE.Vector3(.20,-.15,0));
+ assert(frame.scale.x>1.1 && frame.scale.x===frame.scale.y);
+ assert(owner.position.equals(original));
+ assert(panel.scale.equals(fit));
+ assert.equal(panel.material.map,map);
+ const layout=f.w.view.capturePanelLayout()[web.id];
+
+ screenState.presenterId=null;
+ f.studio.roomPresentation.targetPanelId=null;f.w.view.tick();
+ assert.equal(panel.material.map,target.userData.browserHomeMap);assert(!target.userData.browserPresentationActive);
+ assert.deepEqual(f.w.view.capturePanelLayout()[web.id],layout);
+ assert.equal(f.w.canSetAddress(f.w.items.find(item=>item.id===web.id)),true);
+ assert.equal(address.visible,true);
+ assert.equal(f.w.view.videos.size,0);f.w.dispose();assert.equal(disposed,0);assert.equal(homeDisposed,1);map.dispose();
+});
+
+test('removing a workshop screen cancels a pending choice without cancelling a new movable monitor',()=>{
+ const {w,studio}=fixture(), id='web-monitor', screen={};
+ studio.room={id:'room',role:'host'};
+ studio.roomMedia={screen};
+ w.syncContext();
+ const monitor={...schema.item({kind:'browser',url:'https://example.test/'}),id,ownerId:'me',revision:1};
+ screen.targetPanelId=id;
+ w.receive({revision:1,items:[monitor]});
+ assert.equal(screen.targetPanelId,id);
+ w.receive({revision:2,items:[]});
+ assert.equal(screen.targetPanelId,undefined);
+ screen.targetPanelId=schema.ROOM_PRESENTATION_MONITOR_ID;
+ w.receive({revision:3,items:[]});
+ assert.equal(screen.targetPanelId,schema.ROOM_PRESENTATION_MONITOR_ID);
+ w.dispose();
 });
 
 test('prepared board and browser are rounded floating surfaces without the old shells, legs or feet',async()=>{
@@ -233,10 +668,11 @@ test('prepared board and browser are rounded floating surfaces without the old s
    assert.equal(strip.position.y,title.position.y);
    assert(strip.position.y+strip.geometry.boundingBox.min.y > face.geometry.boundingBox.max.y);
    assert(strip.position.x+strip.geometry.boundingBox.min.x > title.position.x+title.geometry.boundingBox.max.x);
-   assert.equal(strip.userData.spatialPanelControls.length,5);
+   assert.equal(strip.userData.spatialPanelControls.length,item.kind==='browser'?6:5);
    const tool = f.w.view.controls.find(part => part.userData.workshopId === item.id &&
     part.userData.workshopAction === (item.kind === 'board' ? 'draw' : 'browser'));
-   assert(face.geometry.boundingBox.min.y-tool.position.y < .25,'The main tools stay close to the surface.');
+   if (item.kind === 'board') assert(face.geometry.boundingBox.min.y-tool.position.y < .25,'The main tools stay close to the surface.');
+   else assert.equal(tool, undefined);
    assert(!planes.some(part => part.userData.spatialPanelHandle?.kind === 'resize'));
    const marks = face.getObjectByName('WorkshopResizeMarks');
    assert(marks);
@@ -272,4 +708,38 @@ test('the board corner can start a stroke while the drawing tool is active',asyn
   assert.equal(f.w.gesture?.boardId,board.id);
   assert.equal(grip.gesture,null);
  } finally { f.w.dispose(); }
+});
+
+test('board undo removes every part of a gesture and the eraser follows the input across separate marks',async()=>{
+ const f=fixture();
+ try {
+  const {w,controller}=f, {id}=await w.create('board');
+  const panel=w.view.nodes.get(id);
+  assert(panel.planes.some(plane=>plane.userData.workshopAction==='draw'));
+  w.stationAction('color:#e14343',id);
+  w.stationAction('draw',id);
+  const aim=x=>{controller.position.x=x;f.scene.updateMatrixWorld(true);};
+  aim(-.45);w.press(controller);
+  w.gesture.lastCommit=performance.now()-500;
+  aim(-.25);w.tick();
+  aim(1.5);w.tick();
+  aim(.3);w.tick();
+  aim(.5);await w.release(controller);
+  await w.queue;
+  const parts=w.items.filter(item=>item.boardId===id);
+  assert.equal(parts.length,2);
+  assert(parts[0].strokeGroup && parts.every(part=>part.strokeGroup===parts[0].strokeGroup && part.color==='#e14343'));
+  assert.deepEqual(parts.map(part=>part.points.map(p=>p[0])),[[-.45,-.25],[.3,.5]]);
+  await w.stationAction('undo-stroke',id);
+  assert.equal(w.items.filter(item=>item.boardId===id).length,0);
+
+  for(const x of [-.4,.4]){aim(x);w.press(controller);await w.release(controller);}
+  await w.queue;
+  assert.deepEqual(w.items.filter(item=>item.boardId===id).map(item=>item.points),[[[-.4,0,0]],[[.4,0,0]]]);
+  w.stationAction('erase',id);
+  aim(-.4);w.press(controller);await w.gesture.erasing;
+  aim(.4);w.tick();await w.gesture.erasing;
+  await w.release(controller);
+  assert.equal(w.items.filter(item=>item.boardId===id).length,0);
+ } finally {f.w.dispose();}
 });

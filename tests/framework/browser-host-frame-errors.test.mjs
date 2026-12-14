@@ -22,10 +22,10 @@ function fixture(options={}){
   render(){this.renderAttempts++;if(this.renderFault)throw this.renderFault;this.renders++;}dispose(){this.disposed=true;}
  }
  class Input{constructor(){this.steps=0;this.resets=0;}step(){this.steps++;if(this.fault)throw this.fault;}reset(){this.resets++;}dispose(){this.disposed=true;}}
- class Graphics{constructor(){this.ticks=0;}setViewport(){}tick(){this.ticks++;if(this.fault)throw this.fault;}dispose(){this.disposed=true;}}
+ class Graphics{constructor(){this.ticks=0;}setViewport(){}tick(delta,frame){this.ticks++;this.lastFrame=frame;if(this.fault)throw this.fault;}dispose(){this.disposed=true;}}
  const create=new Function('THREE','AdaptiveGraphics','VRButton','BrowserInput','window','document',hostSource+'\nreturn createBrowserHost;')({...THREE,WebGLRenderer:Renderer},Graphics,{},Input,window,document);
  const host=create({container,onFrameError:event=>events.push(event),...options}),ctx=host.context;let time=0;
- return{host,ctx,events,pending,container,window,pump(){assert.equal(pending.length,1,'The real scheduler must have exactly one pending RAF.');const callback=pending.shift();time+=16;assert.doesNotThrow(()=>callback(time));return host.stats();}};
+ return{host,ctx,events,pending,container,window,document,pump(){assert.equal(pending.length,1,'The real scheduler must have exactly one pending RAF.');const callback=pending.shift();time+=16;assert.doesNotThrow(()=>callback(time));return host.stats();}};
 }
 
 test('a thrown before callback keeps real native RAF/input/render alive and latches simulation until explicit recovery',async()=>{
@@ -80,4 +80,25 @@ test('real context loss before its DOM event pauses all work, retires old handle
  lost=true;for(let i=0;i<100;i++)f.pump();assert.deepEqual({input:f.ctx.input.steps,graphics:f.ctx.graphics.ticks,renders:f.ctx.renderer.renders},before);assert.equal(f.host.stats().contextLosses,1);assert.equal(ended,1);assert.equal(notifications,1);assert.deepEqual(released,{geometry:1,material:1,texture:1});
  let prevented=false;for(const fn of f.ctx.renderer.domElement.listeners.get('webglcontextlost'))fn({preventDefault(){prevented=true;}});assert(prevented);assert.equal(ended,1);assert.equal(f.host.stats().frameError,null);
  lost=false;for(const fn of f.ctx.renderer.domElement.listeners.get('webglcontextrestored'))fn();f.pump();assert.equal(deltas.at(-1),0);assert.equal(f.ctx.renderer.renders,before.renders+1);assert.equal(texture.image.data,image.data);assert.deepEqual(mesh.position.toArray(),[2,3,4]);assert.equal(f.host.stats().contextLost,false);await f.host.dispose();
+});
+
+test('a hidden companion tab keeps the immersive frame budget active until the headset itself is hidden',async()=>{
+ const f=fixture(),session={visibilityState:'visible'},deltas=[];
+ f.document.hidden=true;
+ f.ctx.vrMode=true;
+ f.ctx.renderer.xr.getSession=()=>session;
+ f.host.setFrameHandler({before({delta}){deltas.push(delta);}});
+ f.host.start();
+ f.pump();
+ assert.equal(f.ctx.renderer.renders,1);
+ assert.equal(f.ctx.graphics.lastFrame.hidden,false);
+ session.visibilityState='hidden';
+ f.pump();
+ assert.equal(f.ctx.renderer.renders,1);
+ assert.equal(f.ctx.input.steps,1);
+ session.visibilityState='visible';
+ f.pump();
+ assert.equal(f.ctx.renderer.renders,2);
+ assert.deepEqual(deltas,[0,0],'Resuming the headset does not accumulate paused simulation time.');
+ await f.host.dispose();
 });

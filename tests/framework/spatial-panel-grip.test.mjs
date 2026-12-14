@@ -66,6 +66,55 @@ test('desktop begins on press, captures a locked drag, and leaves panel buttons 
   assert.equal(handlers.size,0);
 });
 
+test('overlapping panel systems route a press to the nearest visible surface', () => {
+  const win = new EventTarget(), doc = {defaultView:win};
+  const canvas = {ownerDocument:doc, getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})};
+  const ctx = {camera:new T.PerspectiveCamera(50,4/3,.01,100),renderer:{domElement:canvas}};
+  const surface = depth => {
+    const owner = new T.Group(), face = new T.Mesh(new T.PlaneBufferGeometry(1,1),new T.MeshBasicMaterial());
+    owner.position.z = depth;
+    owner.add(face);
+    return {owner,planes:[face],active:true};
+  };
+  const receiving = surface(-2), presentation = surface(-3), clicks = [];
+  const bind = (entry, name) => bindDesktop(ctx, new Map([[name,entry]]), ()=>true, {
+    whenLocked:true, at:()=>entry.button !== false && name, activate:()=>clicks.push(name)
+  });
+  const disposePresentation = bind(presentation,'presentation');
+  const disposeReceiving = bind(receiving,'receiving');
+  const send = (type, pointerType) => {
+    const event = Object.assign(new Event(type,{cancelable:true}), {button:0,pointerId:1,pointerType,clientX:400,clientY:300});
+    Object.defineProperty(event,'target',{value:canvas});
+    return !win.dispatchEvent(event);
+  };
+  const click = pointerType => {send('pointerdown',pointerType); send('pointerup',pointerType);};
+  try {
+    doc.pointerLockElement = canvas;
+    click('mouse');
+    assert.deepEqual(clicks,['receiving']);
+    doc.pointerLockElement = null;
+    click('touch');
+    assert.deepEqual(clicks,['receiving','receiving']);
+    receiving.button = false;
+    click('mouse');
+    assert.equal(clicks.length,2, 'A surface without a button at the pointer still covers the screen behind it.');
+    receiving.button = true;
+    send('pointerdown','mouse');
+    presentation.owner.position.z = -1;
+    send('pointerup','mouse');
+    assert.equal(clicks.length,2, 'Release cannot activate a different or newly covered screen.');
+    click('mouse');
+    assert.equal(clicks.at(-1),'presentation');
+    presentation.owner.visible = false;
+    click('mouse');
+    assert.equal(clicks.at(-1),'receiving');
+    presentation.owner.visible = true;
+    disposePresentation();
+    click('mouse');
+    assert.equal(clicks.at(-1),'receiving');
+  } finally { disposeReceiving(); disposePresentation(); }
+});
+
 function panel() {
   const owner = new T.Group(), frame = new SpatialPanelFrame(), front = new T.Group(), back = new T.Group();
   owner.position.set(3, 1.5, -2);

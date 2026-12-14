@@ -16,7 +16,8 @@ test('reception requires authorization, preserves declared SKU/quality and cance
   let load=o.snapshot().loads.find(p=>p.sku===product.id);assert(load&&load.withdrawable);assert.equal(load.mass,3);assert.equal(load.quality,'defective');
   assert.equal(o.inspect(load.id).inspected,true);const entry=o.entry(load.id),body=entry.product?.object;o.withdraw(load.id);assert(!o.snapshot().loads.some(p=>p.id===load.id));assert.equal(o.snapshot().withdrawn,1);assert(!body||!f.runtime.products.has(body));
   o.cancelOrder(order.id);assert.equal(order.admitted,1);f.tick(4);assert.equal(o.snapshot().generated,1);assert.equal(o.snapshot().total,1,'Cancelling pending goods must retain already admitted quantities in the indicators.');
-  assert.throws(()=>o.addProduct({...product,id:'heavy',mass:11}),/10 kg/);assert.throws(()=>o.createOrder(product.id,17),/16/);assert.throws(()=>o.createOrder('missing',1),/tipología/);
+  const payload=o.refs().robot.components.robot.config.payloadKg;
+  assert.throws(()=>o.addProduct({...product,id:'heavy',mass:payload+1}),new RegExp(payload+' kg'));assert.throws(()=>o.createOrder(product.id,17),/16/);assert.throws(()=>o.createOrder('missing',1),/tipología/);
  }finally{f.close();}
 });
 

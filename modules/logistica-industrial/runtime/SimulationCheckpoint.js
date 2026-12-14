@@ -341,6 +341,8 @@ export function restoreSimulation(runtime, saved, options = {}) {
     state.products.forEach(productState => {
       const product = reconstructed.get(productState.index);
       if (!product || !productState.data || productState.data.object !== product.object) error('la identidad de una carga está dañada.');
+      // A retained mesh may still point to inventory from the previous update.
+      if (!Object.hasOwn(productState.data, 'sourceEntry')) delete product.sourceEntry;
       Object.keys(productState.data).forEach(key => { if (!TRANSIENT.has(key)) product[key] = productState.data[key]; });
       product.heldBy = null;
       delete product.directGrips;delete product.twoGrip;

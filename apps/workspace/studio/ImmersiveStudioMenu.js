@@ -5,8 +5,10 @@ import WorkshopImmersivePages from './WorkshopImmersivePages.js';
 import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
 import {defaultHumanBase,normalizeAppearance,PRESENTATIONS,CLOTHING,EQUIPMENT,PRESETS,applyPreset} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 import spatial from '../../../packages/navigation-ui/spatial-style.cjs';
+import textKeyboard from '../../../packages/navigation-ui/spatial-keyboard.cjs';
 
 const WIDTH = 1024, HEIGHT = 960, PAGE_SIZE = 6;
+const MENU_WIDTH = 1.12, MENU_HEIGHT = 1.05;
 const ROOM_IDS = ['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5'];
 const C = Object.assign({error:'#ffc2cb'},spatial.colors);
 let serial = 0;
@@ -20,7 +22,7 @@ export default class ImmersiveStudioMenu {
     this.studio = studio; this.editor = studio.editor; this.ctx = studio.ctx; this.client = studio.client; this.options = options;
     this.stateName = 'studio-immersive-menu-' + (++serial); this.active = false; this.opened = false; this.disposed = false;
     this.page = 'home'; this.regions = []; this.presses = new Map(); this.hovers = new Map(); this.padButtons = new WeakMap();
-    this.fields = {username: '', password: '', code: '',message:'',url:''}; this.keyboardField = ''; this.keyboardMode = 'letters'; this.shift = false;
+    this.fields = {username: '', password: '', code: '',message:'',url:''}; this.fieldCursors = {}; this.keyboardField = ''; this.keyboardMode = 'letters'; this.shift = false;
     this.items = []; this.listPage = 0; this.generation = 0; this.busy = false; this.notice = ''; this.error = ''; this.dirty = true;
     this.practicePages=new PracticeImmersivePages(this);this.workshopPages=new WorkshopImmersivePages(this);
     this.handLauncher=new XRMenuLauncher(this.ctx,{open:()=>this.open('home'),isOpen:()=>this.opened,enabled:()=>this.active&&!this.studio.wristConsole});
@@ -43,7 +45,7 @@ export default class ImmersiveStudioMenu {
       const mesh = helper(new THREE.Mesh(new THREE.PlaneBufferGeometry(meshWidth, meshHeight), material)); mesh.name = name;
       return {canvas, drawing, texture, mesh};
     };
-    const panel = create(WIDTH, HEIGHT, 1.12, 1.05, 'Menú inmersivo · pantalla');
+    const panel = create(WIDTH, HEIGHT, MENU_WIDTH, MENU_HEIGHT, 'Menú inmersivo · pantalla');
     if (!panel) return false;
     this.surface = panel; this.canvas = panel.canvas; this.drawing = panel.drawing; this.texture = panel.texture;
     this.panel = panel.mesh; this.group = helper(new THREE.Group()); this.group.name = 'SMART-TWIN Simulator · interfaz VR';
@@ -83,7 +85,9 @@ export default class ImmersiveStudioMenu {
     return Boolean(camera || xrCamera);
   }
   placePanel() {
-    if (!this.panel || !this.headPose()) return;
+    if (!this.panel) return;
+    if (this.page==='workshopWeb') {textKeyboard.placeAddressPanel(this.panel,this.ctx);return;}
+    if (!this.headPose()) return;
     this.forward.set(0, 0, -1).applyQuaternion(this.headQuaternion); this.forward.y = 0;
     if (this.forward.lengthSq() < .01) this.forward.set(0, 0, -1); this.forward.normalize();
     this.target.copy(this.position).addScaledVector(this.forward, 1.25); this.target.y = this.position.y - .08;
@@ -93,18 +97,18 @@ export default class ImmersiveStudioMenu {
     if (!this.active || !this.ctx.vrMode || this.disposed || !this.ensureResources()) return;
     if (this.studio.beforeImmersiveMenuOpen) this.studio.beforeImmersiveMenuOpen();
     this.cancelWorldInput(); this.opened = true; this.ctx.studioMenuOpen = true; this.group.visible = true; this.panel.visible = true; this.installState();
-    this.placePanel(); this.navigate(page === 'personal' ? 'home' : page);
+    this.navigate(page === 'personal' ? 'home' : page); this.placePanel();
   }
   close() {
     if(this.studio.avatarSession){this.studio.avatarSession=false;this.studio.avatarNext=null;}
     this.generation++; this.opened = false; this.ctx.studioMenuOpen = false; this.clearCredentials(); this.items = []; this.privateProject = null;
     this.regions = []; this.presses.clear(); this.hovers.clear(); this.error = ''; this.notice = ''; this.cancelWorldInput();
-    if (this.panel) { this.panel.visible = false; this.drawing.fillStyle = C.bg; this.drawing.fillRect(0, 0, WIDTH, HEIGHT); this.texture.needsUpdate = true; }
+    if (this.panel) { this.panel.visible = false; this.drawing.fillStyle = C.bg; this.drawing.fillRect(0, 0, this.canvas.width, this.canvas.height); this.texture.needsUpdate = true; }
     if (this.group) this.group.visible = false;
     const ray = this.ctx.raycontrol; if (ray && this.state && ray.states[this.stateName] === this.state) ray.deactivateState(this.stateName);
     this.dirty = true;
   }
-  clearCredentials() { this.fields.username = ''; this.fields.password = ''; this.fields.code = '';this.fields.message='';this.fields.url=''; this.avatarPresentation='';this.keyboardField = ''; this.shift = false; this.keyboardMode = 'letters'; }
+  clearCredentials() { this.fields.username = ''; this.fields.password = ''; this.fields.code = '';this.fields.message='';this.fields.url=''; this.fieldCursors = {}; this.avatarPresentation='';this.keyboardField = ''; this.shift = false; this.keyboardMode = 'letters'; }
   identityChanged() {
     if(this.practicePages)this.practicePages.dispose();this.practicePages=new PracticeImmersivePages(this);
     this.generation++; this.clearCredentials(); this.items = []; this.privateProject = null; this.listPage = 0;
@@ -116,7 +120,8 @@ export default class ImmersiveStudioMenu {
       object === this.panel && this.opened && object.visible && (!data || !data.desktop && data.enabled !== false));
   }
   regionAt(hit) {
-    if (!hit || !hit.uv) return null; const x = hit.uv.x * WIDTH, y = (1 - hit.uv.y) * HEIGHT;
+    if (!hit?.uv || !this.canvas) return null;
+    const x = hit.uv.x * this.canvas.width, y = (1 - hit.uv.y) * this.canvas.height;
     return this.regions.slice().reverse().find(region => x >= region.x && x <= region.x + region.width && y >= region.y && y <= region.y + region.height) || null;
   }
   hover(hit, controller) { const region = hit && this.valid(hit, controller) && this.regionAt(hit), key = region && region.key || ''; if (this.hovers.get(controller) !== key) { key ? this.hovers.set(controller, key) : this.hovers.delete(controller); this.dirty = true; } }
@@ -137,7 +142,7 @@ export default class ImmersiveStudioMenu {
     if(page==='avatar'){this.avatarDraft=null;this.avatarTab=0;}
     this.generation++; this.page = page; this.error = ''; this.notice = ''; this.listPage = 0; this.items = []; this.privateProject = null;this.roomManagementConfirmation=null;
     if (!['account', 'register', 'rooms'].includes(page)) this.clearCredentials(); this.dirty = true;
-    if (['account', 'register'].includes(page) && !this.editor.staticPublic && !this.client.user) this.keyboardField = 'username';
+    if (['account', 'register'].includes(page) && !this.editor.staticPublic && !this.client.user) this.focusField('username');
     if (page === 'practiceRoute' || page === 'scenes' || page === 'projects' || page === 'users' || page === 'progress' || page === 'classroom'||page==='roomRecent') this.loadList(page);
   }
   async loadList(page) {
@@ -234,22 +239,36 @@ export default class ImmersiveStudioMenu {
       await this.editor.applyServerProject(project, {roomId}); this.close();
     });
   }
+  focusField(key) {
+    if (this.keyboardField !== key) {
+      this.keyboardField = key;
+      this.keyboardMode = 'letters';
+      this.shift = false;
+    }
+    this.fieldCursors[key] = Array.from(this.fields[key]).length;
+    this.dirty = true;
+  }
+
   keyboard(value) {
     if (!this.keyboardField) return;
     const key = this.keyboardField, maximum = key === 'url' ? 2048 : key === 'message' ? 400 : key === 'password' ? 256 : key === 'code' ? 80 : 40;
-    if (value === 'delete') this.fields[key] = this.fields[key].slice(0, -1);
-    else if (value === 'clear') this.fields[key] = '';
-    else if (value === 'shift') this.shift = !this.shift;
+    if (value === 'shift') this.shift = !this.shift;
     else if (value === 'symbols') this.keyboardMode = this.keyboardMode === 'letters' ? 'symbols' : 'letters';
     else if (value === 'done') {
-      if(this.page==='workshopWeb'){return this.run(async()=>{const w=this.studio.workshop,target=w.items.find(item=>item.id===w.browserTargetId&&item.kind==='browser');if(target)await w.navigate(target.id,this.fields.url);else await w.create('browser',{url:this.fields.url});this.fields.url='';this.keyboardField='';this.navigate('workshopItems');});}
+      if(this.page==='workshopWeb')return this.run(()=>this.workshopPages.addBrowser());
       if(this.page==='roomChat'){const message=this.fields.message;return this.run(async()=>{await this.studio.roomMedia.send(message);this.fields.message='';this.dirty=true;});}
       if(this.page==='rooms'){const code=this.fields.code.trim();this.keyboardField='';return this.run(async()=>{this.studio.prepareRoomEntry(()=>this.studio.joinRoom(code,'participant'));this.fields.code='';});}
-      if (key === 'username') this.keyboardField = 'password';
-      else if (key === 'password' && this.page === 'register') this.keyboardField = 'code';
+      if (key === 'username') this.focusField('password');
+      else if (key === 'password' && this.page === 'register') this.focusField('code');
       else { this.keyboardField = ''; this.dirty = true; return this.authenticate(this.page === 'register'); }
     }
-    else if (this.fields[key].length < maximum) this.fields[key] += this.shift ? value.toUpperCase() : value;
+    else {
+      const insert=this.shift && value.length===1 ? value.toUpperCase() : value;
+      const next=textKeyboard.edit(this.fields[key],this.fieldCursors[key],insert,maximum);
+      this.fields[key]=next.value;
+      this.fieldCursors[key]=next.cursor;
+      if (value.length===1 && value.toUpperCase()!==value.toLowerCase()) this.shift=false;
+    }
     this.dirty = true;
   }
 
@@ -263,16 +282,35 @@ export default class ImmersiveStudioMenu {
     this.regions.push({key, label, x, y, width, height, action, disabled});
   }
   field(key, label, y) {
-    this.text(label, 46, y - 10, 25, C.dim); const value = key === 'password' ? '•'.repeat(Math.min(this.fields.password.length, 30)) : this.fields[key];
-    this.button('field:' + key, value || 'Seleccionar para escribir', 46, y, 932, 64, () => { this.keyboardField = key; this.dirty = true; }, {selected: this.keyboardField === key, size: 28});
+    const active=this.keyboardField===key;
+    this.text(label,46,y-10,25,active?C.accent:C.dim);
+    this.button('field:'+key,'',46,y,932,64,()=>this.focusField(key),{selected:active,size:28});
+    const value=textKeyboard.display(this.fields[key],this.fieldCursors[key],{masked:key==='password',active});
+    const d=this.drawing;
+    d.fillStyle=value?C.text:C.dim;d.textAlign='left';d.font='28px Arial';
+    d.fillText(value || 'Seleccionar para escribir',66,y+42,892);
   }
-  paintKeyboard(y) {
-    const rows = this.keyboardMode === 'letters' ? ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm-_'] : ['!@#$%^&*()', '[]{}<>+=/' + String.fromCharCode(92), '.,:;?~`|"', "'_ -"];
-    rows.forEach((row, index) => { const keys = Array.from(row), width = 83, gap = 10, total = keys.length * (width + gap) - gap, x = (WIDTH - total) / 2;
-      keys.forEach((value, at) => this.button('key:' + index + ':' + at, this.shift ? value.toUpperCase() : value, x + at * (width + gap), y + index * 61, width, 52, () => this.keyboard(value), {size: 29}));
-    });
+  paintKeyboard(y, submitLabel) {
     const next = this.keyboardField === 'username' || this.keyboardField === 'password' && this.page === 'register';
-    [['shift', 'Mayús'], ['symbols', this.keyboardMode === 'letters' ? 'Símbolos' : 'Letras'], ['delete', 'Borrar'], ['clear', 'Vaciar'], ['done', this.page==='workshopWeb'?'Añadir':this.page==='roomChat'?'Enviar':next ? 'Siguiente' : this.page === 'register' ? 'Crear cuenta' : 'Entrar']].forEach(([key, label], index) => this.button('key:' + key, label, 46 + index * 187, y + 250, 176, 54, () => this.keyboard(key), {size: 24, accent: key === 'done'}));
+    const done=submitLabel || {roomChat:'Enviar',rooms:'Unirse'}[this.page] ||
+      (next?'Siguiente':this.page==='register'?'Crear cuenta':'Entrar');
+    const keys=textKeyboard.layout({mode:this.keyboardMode,shift:this.shift,field:this.keyboardField,y,done});
+    for (const key of keys) this.button(key.id,key.label,key.x,key.y,key.width,key.height,()=>this.keyboard(key.value),{
+      size:key.label.length>3?22:28,accent:key.value==='done',selected:key.value==='shift'&&this.shift
+    });
+  }
+  paintAddressKeyboard() {
+    const workshop=this.studio.workshop;
+    workshop?.syncContext();
+    if(this.keyboardField!=='url')this.focusField('url');
+    const pressed=[...this.presses.values()];
+    if(this.pressedKey&&this.lastTime<this.pressedUntil)pressed.push(this.pressedKey);
+    const keys=textKeyboard.paintAddress(this.drawing, {value:this.fields.url,cursor:this.fieldCursors.url,
+      mode:this.keyboardMode,shift:this.shift,done:'Añadir',busy:this.busy,readOnly:!workshop?.editable,
+      error:this.error||(!workshop?.editable?'La edición del taller no está disponible.':''),
+      hovered:[...this.hovers.values()],pressed});
+    this.regions=keys.map(button=>({...button,action:button.key==='close'
+      ? ()=>this.navigate('workshop') : ()=>this.keyboard(button.value)}));
   }
   paintList() {
     const pages = Math.max(1, Math.ceil(this.items.length / PAGE_SIZE)); this.listPage = Math.min(this.listPage, pages - 1);
@@ -375,8 +413,10 @@ export default class ImmersiveStudioMenu {
     this.text(state.presenterId?'Presenta: '+short(person&&person.displayName||'Participante',40):'No hay una pantalla compartida.',46,210,29,C.dim);
     this.text('La presentación se ve en el monitor del escenario.',46,270,26,C.dim);this.text('Para compartir una pestaña o ventana, utiliza un PC.',46,310,25,C.dim);
     this.button('screen-world','Ver monitor en el escenario',46,375,932,66,()=>this.close(),{accent:true,size:25});
-    if(creator||state.presenterId===mine)this.button('screen-place','Colocar monitor frente a mí',46,465,932,66,()=>this.run(async()=>{await media.screen.place();this.close();}),{size:25});
-    if(state.presenterId&&(creator||state.presenterId===mine))this.button('screen-stop','Detener presentación',46,555,932,66,()=>this.run(()=>media.screen.stopPresentation()),{danger:true,size:25});
+    if(creator||state.presenterId===mine)this.button('screen-place','Colocar monitor móvil frente a mí',46,465,932,66,()=>this.run(async()=>{await media.screen.place();this.close();}),{size:25});
+    const panelId=state.monitor?.panelId;
+    if(this.studio.workshop?.canMovePresentationMonitor(panelId))this.button('screen-move','Mover monitor en la sala',46,555,932,66,()=>{this.close();this.studio.workshop.movePresentationMonitor(panelId);},{size:25});
+    if(state.presenterId&&(creator||state.presenterId===mine))this.button('screen-stop','Detener presentación',46,645,932,66,()=>this.run(()=>media.screen.stopPresentation()),{danger:true,size:25});
     this.button('screen-back','Volver a la sala',46,855,932,64,()=>this.navigate('rooms'),{size:25});
   }
   paintRoomChat(){
@@ -491,8 +531,22 @@ export default class ImmersiveStudioMenu {
   }
   paint() {
     if (!this.drawing || !this.opened) return; this.regions = [];
+    const compact=this.page==='workshopWeb', height=compact?textKeyboard.addressPanel.height:HEIGHT;
+    if (this.canvas.height!==height) {
+      this.canvas.height=height;
+      const scale=compact?textKeyboard.addressPanel.worldWidth/MENU_WIDTH:1;
+      this.panel.scale.set(scale,scale*height/HEIGHT,1);
+      this.panel.material.depthTest=compact;
+      this.placePanel();
+    }
+    if (compact) {
+      this.paintAddressKeyboard();
+      this.texture.needsUpdate=true;
+      this.dirty=false;
+      return;
+    }
     const d = this.drawing; spatial.panel(d,WIDTH,HEIGHT);
-    const names = {workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',workshopWeb:'Navegador de la sala',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
+    const names = {workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
     this.text(short(names[this.page] || 'SMART-TWIN Simulator',27),46,67,this.page==='home'?31:32,C.text,'bold');this.text(this.busy?'Procesando…':'SMART-TWIN · Tu espacio inmersivo',46,106,22,C.dim);
     this.button('exit-vr',this.exiting?'Saliendo…':'Salir de RV',600,34,168,64,()=>this.exitVR(),{size:23,danger:true,disabled:this.exiting});
     this.button('close','×',904,30,74,72,()=>this.close(),{size:38});

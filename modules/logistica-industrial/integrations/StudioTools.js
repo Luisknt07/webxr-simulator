@@ -8,6 +8,7 @@ import {compileStudyProject, compileBlankProject} from '../scenarios/StudySceneP
 import {STUDY_SCENES, studyScene} from '../scenarios/StudySceneCatalog.js';
 import {applyIndustrialAging} from '../functions/presentacion/runtime/IndustrialAgingPresentation.js';
 import {addWarehouseMissionExperience} from '../scenarios/WarehouseMissionEnhancement.js';
+import warehouseLibrary from '../contracts/warehouseLibrary.cjs';
 
 const uid = prefix => prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -110,35 +111,54 @@ export default class StudioTools {
     template.linkedStudio = this.linkedStudio(template.objects);
     document.setStudio({templates: (document.studio && document.studio.templates || []).concat(template)}); this.editor.renderAssets(); return template;
   }
+  async addWarehouseAssembly(sectionId) {
+    const editor = this.editor, {roomId, projectGeneration} = editor;
+    const layoutURL = new URL('projects/smarttwin/scenes/vr-robot-dispatch.json', document.baseURI);
+    const response = await fetch(layoutURL);
+    if (!response.ok) throw new Error('No se pudo cargar la plantilla de bodega.');
+    const {project} = await response.json();
+    if (!editor.active || !editor.canEditDocument() || roomId !== editor.roomId || projectGeneration !== editor.projectGeneration) return;
+    const template = warehouseLibrary.warehouseTemplate(project?.document, sectionId);
+    const architectural = sectionId === 'complete' || sectionId === 'building';
+    const copies = await this.placeTemplate(template, {preserveName: true, preservePosition: true, independent: true, replaceDefaultFloor: architectural});
+    if (editor.entities) editor.entities.sync();
+    if (architectural) editor.home();
+    editor.toast(template.name + ' · ' + copies.length + ' objetos editables');
+    return copies;
+  }
   async placeTemplate(template, options = {}) {
     const editor = this.editor, document = editor.document, copies = [], references = new Map();
     if (editor.loadingProject || editor.pastingObject || document.loading || document.transaction) throw new Error('Termina la operación actual antes de insertar la plantilla.');
-    if (!template || !Array.isArray(template.objects) || !template.objects.length || template.objects.length > 100) throw new Error('La plantilla no contiene un conjunto compatible.');
+    if (!template || !Array.isArray(template.objects) || !template.objects.length || template.objects.length > (options.independent ? 160 : 100)) throw new Error('La plantilla no contiene un conjunto compatible.');
     const roomId = editor.roomId, generation = editor.projectGeneration;
     const transformEnabled = editor.transform.enabled, previousInert = editor.ui && editor.ui.inert;
     editor.pastingObject = true; editor.transform.enabled = false; if (editor.ui) editor.ui.inert = true;
     let failure;
     try { await editor.perform(async () => {
-      const before = document.capture(), historyLength = document.undoStack.length;
+      const transaction = document.begin();
       try {
+        if (options.replaceDefaultFloor) {
+          const floor = [...document.additions.values()].find(entry => entry.roomId === roomId && entry.descriptor.type === 'plane' &&
+            entry.object.name === 'Suelo del nivel' && entry.object.position.lengthSq() === 0 && entry.object.scale.equals(new THREE.Vector3(30, 30, 1)));
+          if (floor) document.remove(floor.object);
+        }
         for (const snapshot of template.objects) {
           const object = await document.pasteObject(snapshot, roomId, 0, () => {
             if (editor.projectGeneration !== generation || editor.roomId !== roomId) throw new Error('El proyecto o escenario cambió durante la inserción.');
-          }, {deferExternalReferences: true});
+          }, {transaction, deferExternalReferences: true, preserveName: options.preserveName});
           copies.push(object); const entry = document.additions.get(object.userData.editorId);
           snapshot.sources.forEach(([path, original]) => { const child = path ? entry.nodes.get(path) : object; if (child) references.set(original, child.userData.editorId); });
         }
-        document.begin();
         const copiedIds = new Set(references.values());
         copies.forEach((object, index) => {
-          const crossRoom = String(template.objects[index].roomId) !== roomId;
+          const clearExternal = options.independent || String(template.objects[index].roomId) !== roomId;
           const internal = id => references.has(id) || copiedIds.has(id);
           const remap = id => references.has(id) ? references.get(id) : id;
           const addition=document.additions.get(object.userData.editorId);
           if(addition&&addition.descriptor.type==='cad'&&addition.descriptor.attachment){
             const descriptor=clone(addition.descriptor),attachment=descriptor.attachment;
             if(references.has(attachment.targetId))attachment.targetId=remap(attachment.targetId);
-            else if(crossRoom&&!copiedIds.has(attachment.targetId)){
+            else if(clearExternal&&!copiedIds.has(attachment.targetId)){
               delete descriptor.attachment;
               const transform=template.objects[index].cadTransform;if(transform)document.setTransform(object,transform);
             }
@@ -146,20 +166,27 @@ export default class StudioTools {
           }
           object.traverse(child => {
             if (!child.userData.editorId) return;
-            const behaviors = document.getBehaviors(child).map(behavior => {
-              ['sourceId', 'targetId', 'outputId', 'branchId', 'packingRackId'].forEach(key => { if (references.has(behavior[key])) behavior[key] = remap(behavior[key]); else if (crossRoom && behavior[key] && !internal(behavior[key])) behavior[key] = ''; });
-              if (behavior.type === 'robot' && behavior.destinationRulesJson) { const rules = JSON.parse(behavior.destinationRulesJson).filter(rule => !crossRoom || internal(rule.outputId)); rules.forEach(rule => { rule.outputId = remap(rule.outputId); }); behavior.destinationRulesJson = JSON.stringify(rules); }
-              if (behavior.type === 'automation') { const rules = JSON.parse(behavior.rules).filter(rule => !crossRoom || internal(rule.sourceId) && internal(rule.targetId)); rules.forEach(rule => ['sourceId', 'targetId'].forEach(key => { rule[key] = remap(rule[key]); })); behavior.rules = JSON.stringify(rules); }
-              return behavior;
-            });
+            const behaviors = schema.remapBehaviorReferences(document.getBehaviors(child), references, {clearExternal, mapped: copiedIds});
+            if (child === object) {
+              const isRack = config => config.type === 'palletQueue' && schema.warehouseRacks.isRack(config);
+              const original = template.objects[index].record.behaviors?.find(isRack), rack = behaviors.find(isRack);
+              const assignments = original && rack && schema.warehouseRacks.assignments(original).filter(row => references.has(row.palletId));
+              if (assignments?.length) {
+                const oldCells = schema.warehouseRacks.layout(original).cells, newCells = schema.warehouseRacks.layout(rack).cells;
+                rack.rackAssignments = JSON.stringify(assignments.flatMap(row => {
+                  const cell = newCells[oldCells.findIndex(location => location.code === row.locationCode)];
+                  return cell ? [{locationCode: cell.code, palletId: remap(row.palletId)}] : [];
+                }));
+              }
+            }
             document.setBehaviors(child, behaviors);
             const interaction = child.userData.editorInteraction;
-            if (interaction && interaction.targetId) document.setInteraction(child, internal(interaction.targetId) ? Object.assign({}, interaction, {targetId: remap(interaction.targetId)}) : crossRoom ? {type: 'none'} : interaction);
+            if (interaction && interaction.targetId) document.setInteraction(child, internal(interaction.targetId) ? Object.assign({}, interaction, {targetId: remap(interaction.targetId)}) : clearExternal ? {type: 'none'} : interaction);
           });
         });
         const delta = new THREE.Vector3();
         if (copies.length && !options.preservePosition) {
-          delta.copy(editor.orbit.target).sub(copies[0].position); delta.y = 0;
+          delta.copy(document.getRoot(roomId).worldToLocal(editor.orbit.target.clone())).sub(copies[0].position); delta.y = 0;
           copies.forEach(object => {const entry=document.additions.get(object.userData.editorId),attachment=entry&&entry.descriptor.type==='cad'&&entry.descriptor.attachment;if(!attachment||!copiedIds.has(attachment.targetId))object.position.add(delta);});
         }
         if (template.linkedStudio) {
@@ -171,17 +198,20 @@ export default class StudioTools {
           if (linked.missions) patch.missions = (document.studio && document.studio.missions || []).concat(linked.missions.map(mission => Object.assign({}, mission, {
             id: uid('mission'), roomId, steps: mission.steps.map(step => Object.assign({}, step, {objectId: remap(step.objectId)}))
           })));
-          if (linked.spawns) patch.spawns = (document.studio && document.studio.spawns || []).concat(linked.spawns.filter(spawn => references.has(spawn.objectId)).map(spawn => ({objectId: remap(spawn.objectId), roomId})));
+          if (linked.spawns?.length) {
+            const current = document.studio?.spawns || [];
+            const inserted = linked.spawns.filter(spawn => references.has(spawn.objectId)).map(spawn => ({objectId: remap(spawn.objectId), roomId}));
+            patch.spawns = options.replaceDefaultFloor ? inserted.concat(current) : current.concat(inserted);
+          }
           if (linked.groups) patch.groups = (document.studio && document.studio.groups || []).concat(linked.groups.map(group => Object.assign({}, group, {
             id: uid('group'), roomId, members: group.members.filter(id => references.has(id)).map(remap)
           })).filter(group => group.members.length > 1));
+          if (linked.environments?.length) patch.environments = (document.studio?.environments || [])
+            .filter(item => item.roomId !== roomId).concat({...linked.environments[0], roomId});
           document.setStudio(patch);
         }
         if(document.syncCADAttachments)document.syncCADAttachments();document.commit();
-        // One undo restores the whole template, including any failed partial paste.
-        document.undoStack.splice(historyLength);
-        document.undoStack.push(before);
-      } catch (error) { document.transaction = null; document._restore(before); document.undoStack.splice(historyLength); failure = error; throw error; }
+      } catch (error) { if (document.transaction === transaction) document.cancel(); failure = error; throw error; }
     });
     if (failure) throw failure;
     } finally { editor.pastingObject = false; editor.transform.enabled = transformEnabled; if (editor.ui) editor.ui.inert = previousInert; }
@@ -356,7 +386,7 @@ export default class StudioTools {
       return saved;
     } finally { editor.creatingStudy = false; editor.creatingProject = false; }
   }
-  addLineMonitor() { if (!this.editor.monitorWidgets) throw new Error('El catálogo de widgets se está preparando.'); return this.editor.monitorWidgets.add(); }
+  addLineMonitor(stationView) { if (!this.editor.monitorWidgets) throw new Error('El catálogo de widgets se está preparando.'); return this.editor.monitorWidgets.add(this.editor.selected, stationView); }
   async duplicateScene() {
     const editor = this.editor, document = editor.document;
     if (editor.creatingScene) throw new Error('Termina de crear el nivel actual antes de duplicar otro.');

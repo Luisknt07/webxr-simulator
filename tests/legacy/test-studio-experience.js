@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const THREE = require('three');
+const {ROOM_IDS} = require('../../packages/project-model/shared/studio-document');
 const VehicleMissionOverlay = require('../support/load-vehicle-mission-overlay')();
 const {setEditorIcon}=require('../support/load-editor-icons.cjs')();
 const cameraModeSource=fs.readFileSync(path.resolve(__dirname,'../../packages/render-three/SceneCameraMode.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
@@ -21,10 +22,10 @@ const createAvatar = config => { const avatar = new THREE.Group(); avatar.userDa
 class ImmersiveMenuMock { constructor(studio) { this.studio = studio; } open(page) { calls.push(['immersiveOpen', page]); } close() { calls.push(['immersiveClose']); } setVR(active) { calls.push(['immersiveVR', active]); } identityChanged() { calls.push(['immersiveIdentity']); } }
 class AdministrationMock { close() { calls.push(['administrationClose']); } }
 class PracticeGuideMock { constructor(options) { this.context=options.context;this.updates=0; } mount() {this.mounted=true;} update(){this.updates++;} frame(){} dispose(){this.disposed=true;} }
-const Experience = new Function('playRoutes','presence','THREE', 'StudioClient', 'StudioRoomConnection', 'StudioTools', 'EducationRuntime', 'SharedGrabs', 'RemotePresentation', 'createAvatar', 'avatarBadge', 'DEFAULT_AVATAR', 'captureSimulation', 'restoreSimulation', 'window', 'AdminWorkspace', 'ImmersiveStudioMenu', 'document', 'VehicleMissionOverlay', 'PracticeCampaignHost', 'setEditorIcon','getSceneCameraMode','setDroneFlight','PracticeGuideAvatar','createSceneDrone','FacilityLayoutBoard',
+const Experience = new Function('playRoutes','presence','THREE', 'StudioClient', 'StudioRoomConnection', 'StudioTools', 'EducationRuntime', 'SharedGrabs', 'RemotePresentation', 'createAvatar', 'avatarBadge', 'DEFAULT_AVATAR', 'captureSimulation', 'restoreSimulation', 'window', 'AdminWorkspace', 'ImmersiveStudioMenu', 'document', 'VehicleMissionOverlay', 'PracticeCampaignHost', 'setEditorIcon','getSceneCameraMode','setDroneFlight','PracticeGuideAvatar','createSceneDrone','FacilityLayoutBoard','demoStock',
   'const {PresenceAvatar,RoomMedia,RoomVisuals,LocalDriverAvatar,capturePresence,captureXRBody,RoomWorkshop,XRWristConsole}=presence; const closeWorkshopBrowser=()=>{},openWorkshopBrowser=()=>{};const WorkshopBrowserSurface=class{open(){} close(){} tick(){} dispose(){}};const RoomPresentationView=class extends presence.RoomPresentationView{constructor(studio){super(studio,{createElement:()=>({getContext:()=>null})});}};\n'+code + '\nreturn StudioExperience;')(require('../../apps/workspace/PlayRoute.cjs'),require('../support/load-room-presence.cjs'),THREE, class {}, class {}, class {}, class {}, class {}, class {}, createAvatar, () => ({}), {},
   (runtime, options) => { captures.push(options); if (runtime.held && !options.allowHeld) throw new Error('Suelta las cargas'); return {version: 1, time: runtime.time}; },
-  (runtime, state, options) => { restores.push({runtime, state, options}); }, {location, addEventListener(type, listener) { windowListeners.set(type, listener); }}, AdministrationMock, ImmersiveMenuMock, {querySelectorAll() { return []; }}, VehicleMissionOverlay, PracticeCampaignHost, setEditorIcon,getSceneCameraMode,setDroneFlight,PracticeGuideMock,createSceneDrone,FacilityLayoutBoard);
+  (runtime, state, options) => { restores.push({runtime, state, options}); }, {location, addEventListener(type, listener) { windowListeners.set(type, listener); }}, AdministrationMock, ImmersiveMenuMock, {querySelectorAll() { return []; }}, VehicleMissionOverlay, PracticeCampaignHost, setEditorIcon,getSceneCameraMode,setDroneFlight,PracticeGuideMock,createSceneDrone,FacilityLayoutBoard,require('../../projects/smarttwin/PublicDemoStock.cjs'));
 
 function setup() {
   const experience = Object.create(Experience.prototype), cameraRig = new THREE.Group(), camera = new THREE.PerspectiveCamera();
@@ -33,7 +34,10 @@ function setup() {
   const editor = {ctx, active: false, dirty: false, currentProject: {id: 'p1', revision: 3, name: 'Línea'}, roomId: 'hall', root: new THREE.Group(),
     simulationPaused: false, simulation: {time: 3, command(id, action, value, scope) { calls.push(['command', id, action, value, scope]); if (action === 'invalid') throw new Error('Mando inválido'); return true; }, pickupProduct() { calls.push(['pickup']); return true; }},
     projectClient: {async getProject(id) { calls.push(['getProject', id]); return {id, revision: 3}; }},
-    async applyServerProject(project) { calls.push(['applyProject', project.id]); },
+    async applyServerProject(project, options) {
+      calls.push(['applyProject', project.id, options]);
+      if (options?.roomId) { this.roomId = options.roomId; ctx.room = ROOM_IDS.indexOf(this.roomId); }
+    },
     async keepCurrentProject() { calls.push(['keepProject']); }, leave() { this.active = false; calls.push(['leaveEditor']); },
     startRuntime() { calls.push(['restartRuntime']); },
     hooks: {async gotoRoom(index) { ctx.room = index; calls.push(['gotoRoom', index]); }}};
@@ -218,11 +222,27 @@ async function run() {
   assert.deepEqual(load.ctx.cameraRig.position.toArray(), [3, 1, 2]);
   assert.ok(Math.abs(load.ctx.cameraRig.quaternion.y - Math.SQRT1_2) < 1e-12);
   assert.equal(load.ctx.room, 1);
+  assert(calls.some(value => value[0] === 'applyProject' && value[2]?.roomId === 'sound'));
   assert.equal(load.editor.simulationPaused, true);
   assert(calls.some(value => value[0] === 'keepProject'), 'dirty project is preserved before replacing execution context');
   await assert.rejects(load.loadExecution('p1', 2, 'hall', saved), /cambió/);
   load.room = {id: 'shared'};
   await assert.rejects(load.loadExecution('p1', 3, 'hall', saved), /Sal de la sala/);
+  const returning = setup();
+  let appliedRoomProject;
+  returning.editor.projectClient.getProject = async (id, revision) => ({id, revision:4,
+    ...(revision === undefined ? {document:{name:'Nueva edición'}} : {historicalRevision:revision, document:{name:'Escenario de la sala'}}),
+    access:{role:'owner', canEdit:true, canShare:true}});
+  returning.editor.applyServerProject = async (project, options) => { appliedRoomProject = {project, options}; };
+  returning.editor.toast = () => {};
+  returning.connection.connect = () => {};
+  await returning.attachRoom({id:'room-pinned', projectId:'p1', projectRevision:3, roomId:'sound', role:'host', state:saved});
+  assert.equal(appliedRoomProject.project.document.name, 'Escenario de la sala');
+  assert.equal(appliedRoomProject.project.revision, 3);
+  assert.equal(appliedRoomProject.project.historicalRevision, undefined);
+  assert(!appliedRoomProject.project.access.canEdit && !appliedRoomProject.project.access.canShare);
+  assert.deepEqual(appliedRoomProject.options, {roomId:'sound'});
+  assert.equal(returning.room.id, 'room-pinned');
   const permission = setup(); permission.client.user.permissions.editor = false;
   permission.openEditor(); assert.match(permission.messages[0], /permiso de edición/);
   permission.client.user = null; permission.openEditor(); assert.deepEqual(calls.pop(), ['open', 'account']);
@@ -259,6 +279,36 @@ async function run() {
   const catalogHost=setup();catalogHost.client.user.permissions.editor=false;catalogHost.editor.currentProject={id:'public-vr-robot-dispatch',revision:1,name:'Escenario incluido'};
   let finishCreate,createdRequests=0,createdOptions;catalogHost.client.createRoom=options=>{createdRequests++;createdOptions=options;return new Promise(resolve=>{finishCreate=resolve;});};catalogHost.attachRoom=async room=>{catalogHost.room=room;};
   const creatingA=catalogHost.createSharedRoom(),creatingB=catalogHost.createSharedRoom();assert.equal(createdRequests,1,'Repeated entry must not create duplicate rooms.');assert.equal(createdOptions.projectId,'public-vr-robot-dispatch');assert.equal(catalogHost.editor.currentProject.id,'public-vr-robot-dispatch','Creating a catalog session must never save or replace a personal project.');finishCreate({id:'shared-catalog',role:'host'});await Promise.all([creatingA,creatingB]);assert.equal(catalogHost.room.role,'host');
+  const draftHost = setup();
+  draftHost.editor.roomId = 'sound';
+  draftHost.editor.dirty = true;
+  draftHost.editor.currentProject = {id:null, name:'Instalación personalizada', revision:0};
+  draftHost.editor.keepCurrentProject = async () => {
+    draftHost.editor.currentProject = {...draftHost.editor.currentProject, id:'installed-project', revision:2};
+    draftHost.editor.dirty = false;
+  };
+  draftHost.client.createRoom = async options => {
+    assert.equal(draftHost.editor.dirty, false);
+    assert.equal(options.projectId, 'installed-project');
+    assert.equal(options.projectRevision, 2);
+    assert.equal(options.roomId, 'sound');
+    return {id:'shared-installed-project', role:'host'};
+  };
+  draftHost.attachRoom = async room => { draftHost.room = room; };
+  await draftHost.createSharedRoom();
+  assert.equal(draftHost.room.id, 'shared-installed-project');
+  const originalHost = setup();
+  originalHost.editor.currentProject = {id:null, name:'Original de catálogo', revision:0,
+    catalogOriginal:{source:'public', sceneId:'vr-robot-dispatch'}, catalogView:{revision:6}};
+  originalHost.editor.keepCurrentProject = async () => { throw Error('Unchanged catalog original should already be shareable.'); };
+  originalHost.client.createRoom = async options => {
+    assert.equal(options.projectId, 'public-vr-robot-dispatch');
+    assert.equal(options.projectRevision, 6);
+    return {id:'shared-original', role:'host'};
+  };
+  originalHost.attachRoom = async room => { originalHost.room = room; };
+  await originalHost.createSharedRoom();
+  assert.equal(originalHost.room.id, 'shared-original');
   assert.equal(catalogHost.roomCode('https://example.test/play?room=abcdef123456'),'ABCDEF123456');assert.equal(catalogHost.roomCode('ABCDEF-123456'),'ABCDEF123456');assert.throws(()=>catalogHost.roomCode('bad-code'),/12 caracteres/);
   const fullQuota=setup();fullQuota.room={role:'host'};fullQuota.publishRoom=async()=>{throw Error('Espacio completo');};let leftAtQuota=false;fullQuota.leaveRoom=async()=>{leftAtQuota=true;fullQuota.room=null;};await fullQuota.exitRoom();assert(leftAtQuota,'An unsaved final snapshot must not prevent leaving the session.');
   assert.match(code, /password\.minLength = 12/, 'registration form matches actual password requirements');

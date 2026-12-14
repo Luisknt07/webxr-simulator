@@ -1069,7 +1069,7 @@ export default class PracticeWarehouseTerminal {
       this.controller.panel?.selectScannedPallet?.(palletId);
     const eventId=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
     const event={eventId,code:row.code,sku:row.sku,place:row.place,quality:row.quality,lot:row.lot,units:row.units,time:this.runtime.time};
-    this.tagScan?.(event);
+    this.tagScan?.(event,product,box);
     this.logs.push(event);if(this.logs.length>128)this.logs.shift();
     if(this.controller.options.onWarehouseScans){this.pending.set(eventId,event);this.message='Lectura registrada en el equipo. Guardando…';this.flush();}
     else this.message='Lectura en el historial local de esta ejecución.';

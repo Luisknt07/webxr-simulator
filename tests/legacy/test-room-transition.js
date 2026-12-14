@@ -17,7 +17,11 @@ function setup(xr=false){
   const dom={body:new Element(),createElement:()=>new Element()},camera=new THREE.PerspectiveCamera(80,1.8,.005,100),rig=new THREE.Group();rig.add(camera);rig.position.set(4,0,8);camera.position.set(.08,1.65,.12);camera.rotation.set(.12,.17,.03);rig.updateMatrixWorld(true);
   const tracked=new THREE.Camera();tracked.matrixWorld.compose(new THREE.Vector3(4.1,1.7,8.2),new THREE.Quaternion().setFromEuler(new THREE.Euler(.2,.3,.1)),new THREE.Vector3(1,1,1));
   const calls=[],ctx={room:0,vrMode:xr,camera,cameraRig:rig,raycontrol:{controllers:[]},xrMirror:{postRender:scene=>calls.push(['mirror',scene])}};
-  ctx.renderer={xr:{getCamera:()=>tracked,getSession:()=>({end(){calls.push(['xr-exit']);}})},compile:scene=>calls.push(['compile',scene]),render:scene=>calls.push(['render',scene])};
+  let target=null;
+  ctx.renderer={xr:{enabled:xr,isPresenting:xr,getCamera:()=>tracked,getSession:()=>({end(){calls.push(['xr-exit']);}})},
+    getRenderTarget:()=>target,setRenderTarget(value){target=value;},
+    compile:scene=>calls.push(['compile',scene]),
+    render(scene){calls.push(['render',scene,this.xr.enabled,target]);}};
   const view=new Transition(ctx,{document:dom});view.presented();return {dom,camera,rig,tracked,calls,ctx,view};
 }
 async function frames(f,count=1){for(let i=0;i<count;i++){f.view.render(f.ctx.renderer,f.camera);await tick();}}
@@ -28,6 +32,12 @@ async function run(){
   assert(f.calls.filter(c=>c[0]==='render').every(c=>c[1]===f.view.scene),'Loading draws only the independent cover, never the previous room.');
   const destination=new THREE.Scene(),warm=f.view.warm(destination,f.camera,request);await frames(f);await warm;
   const renders=f.calls.filter(c=>c[0]==='render');assert.deepEqual(renders.slice(-2).map(c=>c[1]),[destination,f.view.scene],'The opaque cover is the final stereo render after one-time GPU warmup.');
+  const [destinationPass,coverPass]=renders.slice(-2);
+  assert.equal(destinationPass[2],false,'Destination warmup uses a single eye.');
+  assert.equal(destinationPass[3].width,64);
+  assert.equal(destinationPass[3].height,64);
+  assert.equal(coverPass[2],true,'The next draw restores stereo rendering.');
+  assert.equal(coverPass[3],null,'The loading cover draws to the headset framebuffer.');
   assert(!f.calls.some(call=>call[0]==='compile'),'r112 compile() traverses hidden rooms; warmup uses the normal visibility-aware renderer instead.');
   assert(f.camera.position.equals(localP)&&f.camera.quaternion.equals(localQ));assert(f.tracked.matrixWorld.equals(tracked),'Rendering the cover never rewrites WebXR camera tracking matrices.');
   const finishing=f.view.finish(request);await frames(f);await finishing;assert(!f.view.active);

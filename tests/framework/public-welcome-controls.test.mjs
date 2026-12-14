@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {PUBLIC_SCENE_ID} from '../../apps/public-viewer/GalleryData.mjs';
 
 const html=fs.readFileSync(new URL('../../apps/public-viewer/index.html',import.meta.url),'utf8');
-const main=fs.readFileSync(new URL('../../apps/public-viewer/main.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'');
+const main=fs.readFileSync(new URL('../../apps/public-viewer/main.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'')
+ .replace('import(/* webpackChunkName: "demo-scene" */ \'./DemoScene.js\')','loadPublicDemo()');
 const menuSource=fs.readFileSync(new URL('../../packages/navigation-ui/ExperienceMenu.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
 const {setMenuActionLabel}=new Function(menuSource+'\nreturn{setMenuActionLabel};')();
 
-function fixture(configuration={},baseURI='https://studio.example/'){
- const errors=[],navigationCalls=[],assignments=[],elements=new Map();let galleryOptions,creates=0;
+function fixture(configuration={},baseURI='https://studio.example/',ready=Promise.resolve()){
+ const errors=[],navigationCalls=[],assignments=[],replacements=[],publicDemos=[],elements=new Map();let galleryOptions,creates=0;
  const element=tag=>({tagName:tag.toUpperCase(),children:[],listeners:new Map(),attributes:new Map(),classList:{add(){},remove(){},toggle(){}},hidden:false,open:false,textContent:'',
   append(...rows){this.children.push(...rows);},appendChild(row){this.children.push(row);return row;},setAttribute(key,value){this.attributes.set(key,String(value));},removeAttribute(key){this.attributes.delete(key);},
   addEventListener(key,callback){if(!this.listeners.has(key))this.listeners.set(key,[]);this.listeners.get(key).push(callback);},
@@ -24,13 +26,14 @@ function fixture(configuration={},baseURI='https://studio.example/'){
  for(const match of html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const node=element(match[1]);node.id=match[2];const href=match[0].match(/\bhref="([^"]*)"/);if(href)node.href=href[1];elements.set(node.id,node);}
  const brand=element('a'),body=element('body');
  const document={baseURI,body,getElementById:id=>{assert(elements.has(id),'The actual HTML must contain '+id);return elements.get(id);},querySelector:selector=>selector==='.viewer-brand'?brand:null,createElement:tag=>element(tag)};
- const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',origin:new URL(baseURI).origin,assign:url=>assignments.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};
- const gallery={ready:Promise.resolve(),getStats:()=>({}),hide(){},show(){},setStatus:message=>errors.push(message),dispose(){}};
+ const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',origin:new URL(baseURI).origin,assign:url=>assignments.push(url),replace:url=>replacements.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};
+ const gallery={ready,getStats:()=>({}),hide(){},show(){},setStatus:message=>errors.push(message),dispose(){}};
  const mountGallery=options=>{galleryOptions=options;return gallery;};
- const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async()=>{navigationCalls.push('demo');},dispose:async()=>{}};};
+ const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async()=>{navigationCalls.push('demo');return options.startDemo(()=>true);},dispose:async()=>{}};};
  const noNetwork=()=>{throw Error('Welcome controls must not request scenes, accounts or a private editor.');};
- new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},noNetwork,()=>({dispose(){}}),setMenuActionLabel);
- return{elements,document,window,errors,navigationCalls,assignments,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
+ const loadPublicDemo=async()=>({startDemo({sceneURL}){publicDemos.push(sceneURL);return {};}});
+ new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','loadPublicDemo',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},noNetwork,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,loadPublicDemo);
+ return{elements,document,window,errors,navigationCalls,assignments,replacements,publicDemos,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
 }
 
 test('the public welcome keeps a real editor CTA and a separately packaged welcome stylesheet',()=>{
@@ -38,11 +41,29 @@ test('the public welcome keeps a real editor CTA and a separately packaged welco
  assert.match(html,/<button\b[^>]*id="explore-scenes"[^>]*>[\s\S]*?Modo juego/);assert.match(html,/Cinco procesos de CEDI y cinco de Smart Factory/);
 });
 
-test('the demo entry opens only the public experience without login or private navigation',async()=>{
+test('the demo entry uses the bundled experience for guests',async()=>{
  for(const configuration of [{backendAvailable:false},{backendAvailable:true,apiOrigin:'https://studio.example'}]){
   const f=fixture(configuration);await f.elements.get('explore-demo').click();
   assert.deepEqual(f.navigationCalls,['demo']);assert.deepEqual(f.assignments,[]);assert.deepEqual(f.errors,[]);
+  assert.deepEqual(f.replacements,[]);
+  assert.deepEqual(f.publicDemos,[`projects/smarttwin/scenes/${PUBLIC_SCENE_ID}.json`]);
  }
+});
+
+test('an early demo click waits for identity and opens the account scene through the player',async()=>{
+ let resolveIdentity;
+ const ready=new Promise(resolve=>{resolveIdentity=resolve;});
+ const f=fixture({backendAvailable:true,apiOrigin:'https://studio.example'},'https://studio.example/',ready);
+ const clicked=f.elements.get('explore-demo').click();
+ assert.deepEqual(f.publicDemos,[]);
+ assert.deepEqual(f.replacements,[]);
+ f.galleryOptions.onStateChange({user:{id:'temporary-creator'},backend:true});
+ resolveIdentity();
+ await clicked;
+ assert.deepEqual(f.replacements,[`https://studio.example/play?scene=${PUBLIC_SCENE_ID}`]);
+ assert.deepEqual(f.assignments,[]);
+ assert.deepEqual(f.publicDemos,[]);
+ assert.deepEqual(f.errors,[]);
 });
 
 test('server exploration opens the independent catalogue through login, without preselecting a 3D scene',async()=>{

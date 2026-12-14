@@ -1,30 +1,31 @@
 import {drawPracticeLayout} from '../../modules/logistica-industrial/practices/ui/PracticeLayoutCanvas.js';
-import {incoming} from './DemoMissions.js';
 
 // The order describes processing stations. Driving directions remain on the forklift map.
 const stops = {
   receiving: [
-    ['unload','REC-01 · leer los pallets'],
-    ['rack','A01/R01 · ubicar']
+    ['unload','Leer los pallets'],
+    ['rack','Ubicar']
   ],
   packing: [
     ['table','Mesa · leer y empacar'],
     ['floor','Pallet · agrupar cajas'],
-    ['rack','A01/R01 · almacenar']
+    ['rack','Almacenar']
   ],
   dispatch: [
     ['belt','Banda · admitir cajas'],
     ['robot','Robot · paletizar'],
-    ['pickup','R1 · recoger'],
-    ['ship','DES-01 · expedir']
+    ['pickup','Recoger'],
+    ['ship','Expedir']
   ]
 };
 
 export function drawDemoStationPlan(ctx,terminal,route,{x=0,y=0,width=600,height=230}={}) {
   const op=terminal.operations, runtime=op.simulation, refs=op.refs(), records=[...runtime.records.values()];
-  const inbound=records.find(r=>r.components.product?.config.sku===incoming[0]);
+  const rack=refs.rack?.components.palletQueue.config;
+  const labels={rack:rack && rack.rackAisleCode+'/'+rack.rackRowCode,
+    unload:refs.dock?.object.name, pickup:refs.pickup?.object.name, ship:refs.dispatch?.object.name};
   const stations={
-    unload:runtime.records.get(inbound?.components.product.config.sourceId),
+    unload:refs.dock,
     table:records.find(r=>r.components.warehouseScanner),
     floor:runtime.records.get(runtime.packingChallenge?.stationId),
     rack:refs.rack, belt:op.receptionBelt(), robot:refs.robot, pickup:refs.pickup, ship:refs.dispatch
@@ -43,7 +44,7 @@ export function drawDemoStationPlan(ctx,terminal,route,{x=0,y=0,width=600,height
   for(const [index,[key,label]] of stops[route].entries()){
     const record=stations[key];if(!record)continue;
     const m=record.object.matrixWorld.elements;
-    rows.push({objectId:record.id,alias:String(index+1),name:label,role:key==='robot'?'robot':'source'});
+    rows.push({objectId:record.id,alias:String(index+1),name:labels[key] ? labels[key]+' · '+label : label,role:key==='robot'?'robot':'source'});
     points.push([m[12],m[14]]);
   }
   const camera=terminal.ctx.camera;

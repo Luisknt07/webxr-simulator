@@ -97,6 +97,26 @@ function setup(roots, extra = {}) {
   assert.equal(surface.material.map.image, pixels); manager.dispose();
 }
 
+{
+  const first = new THREE.Group(), second = new THREE.Group();
+  const {manager, ctx} = setup([first, second], {editor: {active: false}});
+  manager.setRoom('0');
+  const scans = manager.stats.inventoryScans;
+  manager.update(null, 3);
+  assert.equal(manager.stats.inventoryScans, scans, 'Stable desktop play skips intermediate inventory scans.');
+  manager.update(null, 1);
+  assert.equal(manager.stats.inventoryScans, scans + 1);
+  manager.invalidate();
+  manager.update(null, 1);
+  assert.equal(manager.stats.inventoryScans, scans + 2);
+  ctx.editor.active = true;
+  manager.update(null, 1);
+  assert.equal(manager.stats.inventoryScans, scans + 3);
+  manager.setRoom('1');
+  assert.equal(manager.stats.inventoryScans, scans + 4, 'Room switches refresh resource ownership immediately.');
+  manager.dispose();
+}
+
 // r112 exposes extensions.get (not the modern extensions.has API). The real
 // manager enables architectural instancing on WebGL1 + ANGLE and restores it
 // on entering authoring, without changing physics objects or materials.

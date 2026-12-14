@@ -291,10 +291,16 @@ async function exerciseWorkshopAndSaves(browser) {
   };
   const panelState = id => browser.call(id => {
     const entry = smartTwinViewer.context.workshop.view.nodes.get(id);
-    const layer = document.querySelector('.studio-station-browser-layer');
-    return {mode:entry.bar.mode,visible:entry.resizeMarks.parent.visible,web:layer?.style.display ?? null};
+    return {mode:entry.bar.mode,visible:entry.resizeMarks.parent.visible};
   },id);
-  for (const kind of ['board','browser']) {
+  assert(await browser.call(() => {
+    const workshop = smartTwinViewer.context.workshop;
+    const entry = [...workshop.view.nodes.values()].find(value => value.item.kind === 'browser');
+    return entry.node.userData.browserPanel.visible && !entry.bar &&
+      !workshop.view.controls.some(control => control.userData.workshopId === entry.item.id);
+  }), 'The authored monitor should show only its face.');
+  {
+    const kind = 'board';
     const move = await aimAt(kind,'move');
     const {id} = move;
     await browser.screenshot('workshop-'+kind+'-toolbar');
@@ -303,27 +309,20 @@ async function exerciseWorkshopAndSaves(browser) {
     await drag(await aimAt(kind,'resize'),24,-18);
     assert((await layout())[id].scale > initial[id].scale,kind+' should resize from its screen corner.');
     const adjusted = (await layout())[id];
-    if (kind === 'browser') {
-      await browser.call(id => {
-        const workshop = smartTwinViewer.context.workshop;
-        workshop.openBrowser(workshop.view.nodes.get(id).item);
-      },id);
-      await browser.until(async () => (await panelState(id)).web === '', 'The desktop monitor did not open.');
-    }
     await clickBar(kind,'minimize');
     await browser.until(async () => {
       const state = await panelState(id);
-      return state.mode === 'minimized' && !state.visible && (kind !== 'browser' || state.web === 'none');
+      return state.mode === 'minimized' && !state.visible;
     },kind+' content remained visible after minimizing.');
     await clickBar(kind,'restore');
     await browser.until(async () => {
       const state = await panelState(id);
-      return state.mode === 'open' && state.visible && (kind !== 'browser' || state.web === '');
+      return state.mode === 'open' && state.visible;
     },kind+' did not restore from its compact bar.');
     await clickBar(kind,'close');
     await browser.until(async () => {
       const state = await panelState(id);
-      return state.mode === 'closed' && !state.visible && state.web === null;
+      return state.mode === 'closed' && !state.visible;
     },kind+' content remained visible after closing.');
     await clickBar(kind,'restore');
     assert.equal((await panelState(id)).mode,'open');

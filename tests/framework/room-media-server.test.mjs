@@ -7,6 +7,7 @@ import http from 'node:http';
 import {createHmac,createHash} from 'node:crypto';
 import apiModule from '../../apps/api/server/api.js';
 import mediaModule from '../../apps/api/server/room-media.cjs';
+import workshopSchema from '../../packages/tools/collaboration/shared/workshop.cjs';
 const secret='Disposable-local-room-secret-for-native-tests-only',key='localTestKey';
 test('station setup is atomic and repeatable; members navigate the monitor with revision and lease checks',()=>fixture(async({request,owner,room})=>{
  const route='/api/studio/rooms/'+room.id+'/workshop',first=await request(route,{action:'prepare-station'},owner.cookie);assert.equal(first.status,200);assert(first.data.stationPrepared);assert.equal(first.data.items.length,2);assert(first.data.items.some(v=>v.stationSlot==='board'));const monitor=first.data.items.find(v=>v.stationSlot==='browser');assert.equal(monitor.type,'home');const again=await request(route,{action:'prepare-station'},owner.cookie);assert.equal(again.data.revision,first.data.revision);assert.deepEqual(again.data.items.map(v=>v.id),first.data.items.map(v=>v.id));
@@ -14,6 +15,29 @@ test('station setup is atomic and repeatable; members navigate the monitor with 
  const navigate=await request(route,{action:'navigate',id:monitor.id,url:'https://example.test/lesson',expectedRevision:1},guest.cookie);assert.equal(navigate.status,200);assert.equal(navigate.data.items.find(v=>v.id===monitor.id).url,'https://example.test/lesson');assert.equal((await request(route,{action:'navigate',id:monitor.id,url:'https://example.test/stale',expectedRevision:1},guest.cookie)).status,409);
  const held=await request(route,{action:'lock',id:monitor.id},owner.cookie);assert.equal((await request(route,{action:'navigate',id:monitor.id,url:'https://example.test/blocked',expectedRevision:2},guest.cookie)).status,409);await request(route,{action:'release',id:monitor.id,token:held.data.token},owner.cookie);
  assert.equal((await request(route,{action:'navigate',id:monitor.id,url:'javascript:alert(1)',expectedRevision:2},guest.cookie)).status,400);const tutorial=await request(route,{action:'navigate',id:monitor.id,url:'smarttwin://tutorial',expectedRevision:2},guest.cookie);assert.equal(tutorial.status,200);assert.equal(tutorial.data.items.find(v=>v.id===monitor.id).asset,'modules/logistica-industrial/practices/assets/tutorials/cedi-01-guide.mp4');
+}, true, true));
+
+test('direct video shares its playhead and pause, rejects other controllers and retires state on source change',()=>fixture(async({request,owner,room})=>{
+ const base='/api/studio/rooms/'+room.id, route=base+'/workshop';
+ const created=await request(route,{action:'create',item:{kind:'browser',url:'smarttwin://tutorial'}},owner.cookie);
+ assert.equal(created.status,200);
+ const id=created.data.id, url='smarttwin://tutorial';
+ const update=(playing,time,expectedRevision,cookie=owner.cookie)=>request(route,{action:'playback',id,url,playing,time,expectedRevision},cookie);
+ assert.equal((await update(true,-1,1)).status,400);
+ const start=await update(true,7.25,1);assert.equal(start.status,200);
+ const active=start.data.items.find(item=>item.id===id);
+ assert.equal(active.playback.time,7.25);assert(active.playback.playing);assert(active.playback.updatedAt<=start.data.sampledAt);
+ const guest=await request('/api/studio/register',{username:'playback_receiver',password:'Disposable-playback-guest-2026'});
+ await request('/api/studio/rooms/join',{code:room.code},guest.cookie);
+ const late=await request(route,undefined,guest.cookie);assert.deepEqual(late.data.items.find(item=>item.id===id).playback,active.playback);
+ assert.equal((await update(false,9,2,guest.cookie)).status,403);
+ assert.equal((await update(false,9,1)).status,409);
+ const pause=await update(false,12.5,2);assert.equal(pause.status,200);
+ assert.equal(pause.data.items.find(item=>item.id===id).playback.playing,false);
+ const replay=await request(route,undefined,guest.cookie);assert.equal(replay.data.items.find(item=>item.id===id).playback.time,12.5);
+ const source=await request(route,{action:'navigate',id,url:'https://example.test/new.mp4',expectedRevision:3},owner.cookie);
+ assert.equal(source.status,200);assert.equal(source.data.items.find(item=>item.id===id).playback,undefined);
+ assert.equal((await update(true,10,4)).status,409);
 }));
 test('a scanned unit has one holder; a valid packing release identifies its recipient carton in the shared history',()=>fixture(async({request,owner,room})=>{
  const guest=await request('/api/studio/register',{username:'packing_guest',password:'Disposable-packing-guest-2026'});
@@ -32,13 +56,16 @@ test('a scanned unit has one holder; a valid packing release identifies its reci
  assert.equal((await action({type:'grab',objectId},owner.cookie)).status,200);
 },false));
 
-async function fixture(run,enabled=true){
+async function fixture(run,enabled=true,emptyLevel=false){
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'smarttwin-room-media-')),calls=[],api=apiModule.createApiHandler({dataDir:directory,requireSecureCookies:false,maintenanceIntervalMs:0,roomMedia:enabled?{url:'ws://127.0.0.1:7880',apiKey:key,apiSecret:secret,fetch:async(url,options)=>{calls.push({url,options});return Response.json({});}}:{}}),server=http.createServer(api);
  try{
   await api.studio.bootstrapOwner({username:'room_owner',password:'Disposable-room-owner-2026',invitationOnly:false});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
   const request=async(route,body,cookie,headers={},method=body===undefined?'GET':'POST')=>{const response=await fetch(origin+route,{method,headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(cookie?{Cookie:cookie}:{}),...headers},body:body===undefined?undefined:JSON.stringify(body)});return{status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};};
-  const owner=await request('/api/studio/login',{username:'room_owner',password:'Disposable-room-owner-2026'}),scene=api.studio.access.publicCatalog().scenes[0],source=api.studio.access.publicProject(scene.id),saved=await request('/api/projects',{name:'Sala de prueba',document:source.document},owner.cookie);assert.equal(saved.status,201,JSON.stringify(saved.data));
-  const created=await request('/api/studio/rooms',{projectId:saved.data.project.id,projectRevision:saved.data.project.revision,roomId:scene.roomId,state:{},name:'Práctica compartida'},owner.cookie);assert.equal(created.status,201,JSON.stringify(created.data));await run({api,request,owner,room:created.data.room,calls});
+  const owner=await request('/api/studio/login',{username:'room_owner',password:'Disposable-room-owner-2026'}),scene=api.studio.access.publicCatalog().scenes[0],source=api.studio.access.publicProject(scene.id);
+  const document=emptyLevel?{format:'hello-webxr-editor',version:1,imports:[],rooms:{[scene.roomId]:{overrides:[],additions:[]}},
+   studio:{version:1,scenes:[{id:scene.roomId,name:'Nivel de prueba'}],startRoomId:scene.roomId}}:source.document;
+  const saved=await request('/api/projects',{name:'Sala de prueba',document},owner.cookie);assert.equal(saved.status,201,JSON.stringify(saved.data));
+  const created=await request('/api/studio/rooms',{projectId:saved.data.project.id,projectRevision:saved.data.project.revision,roomId:scene.roomId,state:{},name:'Práctica compartida'},owner.cookie);assert.equal(created.status,201,JSON.stringify(created.data));await run({api,request,owner,room:created.data.room,calls,origin});
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));api.close();assert.equal(path.dirname(fs.realpathSync(directory)),fs.realpathSync(os.tmpdir()));fs.rmSync(directory,{recursive:true,force:true});}
 }
 
@@ -77,7 +104,7 @@ test('session history is private and only its creator can finish it, including a
  assert.equal((await request('/api/studio/rooms',undefined,outsider.cookie)).data.rooms.length,0);
  await request('/api/studio/rooms/join',{code:room.code},owner.cookie);assert.equal((await request(route+'/close',{},owner.cookie)).status,403,'A site administrator joining as participant cannot close somebody else session.');
  await request(route+'/media',{},creator.cookie);await request(route+'/media',{},owner.cookie);await request(route+'/action',{type:'grab',objectId:'held-box'},owner.cookie);
- const station=await request(route+'/workshop',{action:'prepare-station'},creator.cookie);assert.equal(station.status,200);assert.equal((await request(route+'/workshop',{action:'lock',id:station.data.items[0].id},owner.cookie)).status,200);
+ const board=await request(route+'/workshop',{action:'create',item:{kind:'board'}},creator.cookie);assert.equal(board.status,200);assert.equal((await request(route+'/workshop',{action:'lock',id:board.data.id},owner.cookie)).status,200);
  await request(route+'/leave',{},creator.cookie);assert.equal((await request('/api/studio/rooms',undefined,creator.cookie)).data.rooms.length,1);
  const occupied=api.studio.access.usage(creator.data.user.id).usedBytes;
  api.studio.access.setQuota(creator.data.user.id,{storageBytes:1024});
@@ -166,11 +193,95 @@ test('a delayed join permission update cannot overtake the participant camera op
 }));
 
 const screenPose={monitor:{position:[1,1.8,-3],quaternion:[0,0,0,1]}};
+test('a catalog room keeps the customized revision, authored panels and access to the assets it uses',()=>fixture(async({api,request,origin})=>{
+ api.studio.publicSceneId='vr-robot-dispatch';
+ const author=await request('/api/studio/register',{username:'layout_author',password:'Disposable-layout-author-2026'});
+ assert.equal(author.status,201);
+ const route='/api/library/original-scenes/public/vr-robot-dispatch';
+ const opened=await request(route+'?edit=1',undefined,author.cookie);
+ assert.equal(opened.status,200);
+ const document=opened.data.project.document;
+ const hall=document.rooms.hall, walls=hall.additions.filter(item=>item.name.includes('RV pared lateral'));
+ assert.equal(walls.length,2);
+ for(const wall of walls){wall.position[1]=2.8;wall.scale[1]=5.6;}
+ hall.additions=hall.additions.filter(item=>item.id!=='custom-demo-workshop-browser');
+ const modelId='import-room-triangle', unrelatedId='import-unused-triangle';
+ for(const id of [modelId,unrelatedId]){
+  const mesh=Buffer.from(`o ${id}\nv 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n`);
+  document.imports.push({id,path:id+'.obj',dataUrl:'data:text/plain;base64,'+mesh.toString('base64')});
+ }
+ hall.additions.push({...walls[0],id:'custom-imported-room-model',name:'Modelo de la sala',descriptor:{importId:modelId},behaviors:[]});
+ const saved=await request(route,{name:'Instalación personalizada',expectedRevision:0,document},author.cookie,{},'PUT');
+ assert.equal(saved.status,200,JSON.stringify(saved.data));
+ const assetUrl=id=>saved.data.project.document.imports.find(item=>item.id===id).url;
+ const current=(await request(route,undefined,author.cookie)).data.project;
+ assert.equal(current.document.studio.demoWorkshopPanels,1);
+ const created=await request('/api/studio/rooms',{projectId:current.id,projectRevision:current.revision,roomId:'hall'},author.cookie);
+ assert.equal(created.status,201,JSON.stringify(created.data));
+ const room=created.data.room;
+ const guest=await request('/api/studio/register',{username:'layout_guest',password:'Disposable-layout-guest-2026'});
+ const assetStatus=async id=>(await fetch(origin+assetUrl(id),{method:'HEAD',headers:{Cookie:guest.cookie}})).status;
+ assert.equal(await assetStatus(modelId),403);
+ await request('/api/studio/rooms/join',{code:room.code},guest.cookie);
+ const shared=(await request('/api/projects/'+room.projectId,undefined,guest.cookie)).data.project;
+ assert.equal(shared.name,'Instalación personalizada');
+ assert.deepEqual(shared.document.rooms.hall.additions.filter(item=>item.name.includes('RV pared lateral')).map(item=>item.scale[1]),[5.6,5.6]);
+ assert(!shared.document.rooms.hall.additions.some(item=>item.id==='custom-demo-workshop-browser'));
+ assert.equal(shared.document.studio.demoWorkshopPanels,1);
+ assert.equal(await assetStatus(modelId),200);
+ assert.equal(await assetStatus(unrelatedId),403);
+ await request('/api/studio/rooms/'+room.id+'/leave',{},guest.cookie);
+ assert.equal(await assetStatus(modelId),403);
+}));
+
+test('the movable screen exists while idle and its shared pose survives stop, move and restart',()=>fixture(async({request,owner,room})=>{
+ const route='/api/studio/rooms/'+room.id, voice=route+'/voice', workshop=route+'/workshop';
+ const id=workshopSchema.ROOM_PRESENTATION_MONITOR_ID;
+ const placed=(await request(voice,{action:'screen-place',...screenPose},owner.cookie)).data.voice.presentation;
+ assert.equal(placed.presenterId,null);
+ assert.deepEqual(placed.monitor,{...screenPose.monitor,panelId:id});
+ const guest=await request('/api/studio/register',{username:'monitor_guest',password:'Disposable-monitor-guest-2026'});
+ await request('/api/studio/rooms/join',{code:room.code},guest.cookie);
+ const idle=(await request(workshop,undefined,guest.cookie)).data.items;
+ assert.equal(idle.find(item=>item.id===id).url,'smarttwin://presentation');
+ const first=await request(voice,{action:'screen-on',...screenPose},owner.cookie);
+ assert.equal(first.status,200);
+ const lock=(await request(workshop,{action:'lock',id},guest.cookie)).data;
+ assert.equal((await request(voice,{action:'screen-place',...screenPose},owner.cookie)).status,409);
+ const movedPose={position:[4,2,-5],quaternion:[0,0,0,1]};
+ const moved=await request(workshop,{action:'transform',id,token:lock.token,expectedRevision:1,pose:movedPose},guest.cookie);
+ assert.equal(moved.status,200);
+ await request(workshop,{action:'release',id,token:lock.token},guest.cookie);
+ const playing=(await request(route,undefined,guest.cookie)).data.room.voice.presentation;
+ assert.deepEqual(playing.monitor,{...movedPose,panelId:id});
+ assert.equal(playing.shareId,first.data.voice.presentation.shareId);
+ await request(voice,{action:'screen-off',shareId:first.data.voice.presentation.shareId},owner.cookie);
+ const stopped=(await request(route,undefined,guest.cookie)).data.room.voice.presentation;
+ assert.equal(stopped.presenterId,null);
+ assert.deepEqual(stopped.monitor,{...movedPose,panelId:id});
+ assert.deepEqual((await request(workshop,undefined,guest.cookie)).data.items.find(item=>item.id===id).position,movedPose.position);
+ const next=await request(voice,{action:'screen-on',...screenPose},guest.cookie);
+ assert.equal(next.status,200);
+ assert.deepEqual(next.data.voice.presentation.monitor,stopped.monitor);
+ assert.equal((await request(workshop,undefined,guest.cookie)).data.items.filter(item=>item.kind==='browser').length,1);
+ const activeRemoval=await request(workshop,{action:'delete',id},owner.cookie);
+ assert.equal(activeRemoval.data.code,'presentation_in_use');
+ await request(voice,{action:'screen-off',shareId:next.data.voice.presentation.shareId},owner.cookie);
+ assert.equal((await request(workshop,{action:'delete',id},owner.cookie)).status,200);
+ assert.equal((await request(route,undefined,guest.cookie)).data.room.voice.presentation.monitor,null);
+},true,true));
+
 test('screen sharing is exclusive, source verified, and only its presenter or room creator can stop or place it',()=>fixture(async({api,request,owner,room,calls})=>{
  const route='/api/studio/rooms/'+room.id,voice=route+'/voice',guests=[];
+ const monitor=await request(route+'/workshop',{action:'create',item:{kind:'browser',url:'https://example.test/presentation'}},owner.cookie);
+ assert.equal(monitor.status,200);const panelId=monitor.data.id;
+ assert.equal((await request(voice,{action:'screen-on',...screenPose,panelId:'unknown-panel'},owner.cookie)).status,400);
  for(let n=0;n<2;n++){const guest=await request('/api/studio/register',{username:'screen_guest_'+n,password:'Disposable-screen-guest-2026',displayName:'Invitado'});await request('/api/studio/rooms/join',{code:room.code},guest.cookie);guests.push(guest);}
- const start=(guest)=>request(voice,{action:'screen-on',...screenPose},guest.cookie),results=await Promise.all(guests.map(start));assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);const index=results.findIndex(r=>r.status===200),presenter=guests[index],other=guests[1-index],lease=results[index].data.voice.presentation;
- assert.equal(lease.presenterId,presenter.data.user.id);assert.equal(lease.trackSid,null);assert.deepEqual(lease.monitor,screenPose.monitor);assert.equal((await request(voice,{action:'screen-place',...screenPose},other.cookie)).status,403);assert.equal((await request(voice,{action:'screen-off',shareId:lease.shareId},other.cookie)).status,403);
+ const start=(guest)=>request(voice,{action:'screen-on',...screenPose,panelId},guest.cookie),results=await Promise.all(guests.map(start));assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);const index=results.findIndex(r=>r.status===200),presenter=guests[index],other=guests[1-index],lease=results[index].data.voice.presentation;
+ assert.equal(lease.presenterId,presenter.data.user.id);assert.equal(lease.trackSid,null);assert.deepEqual(lease.monitor,{...screenPose.monitor,panelId});assert.equal((await request(voice,{action:'screen-place',...screenPose},other.cookie)).status,403);assert.equal((await request(voice,{action:'screen-off',shareId:lease.shareId},other.cookie)).status,403);
+ const interrupted=await request(route+'/workshop',{action:'navigate',id:panelId,url:'https://example.test/clip.mp4',expectedRevision:1},other.cookie);
+ assert.equal(interrupted.data.code,'presentation_in_use');
+ assert.equal((await request(route,undefined,other.cookie)).data.room.voice.presentation.monitor.panelId,panelId);
  const permission=JSON.parse(calls.filter(c=>c.url.endsWith('/UpdateParticipant')).at(-1).options.body).permission;assert.deepEqual(permission.canPublishSources,['SCREEN_SHARE']);
  assert.equal((await request(voice,{action:'screen-ready',shareId:lease.shareId,trackSid:'TR_native_screen'},other.cookie)).status,403);
  assert.equal((await request(voice,{action:'screen-ready',shareId:lease.shareId,trackSid:'TR_native_screen'},presenter.cookie)).status,409,'The SID must actually exist on this participant and be a display source.');
@@ -187,7 +298,12 @@ test('screen reservations expire, reject malformed monitor poses, roll back medi
  for(const monitor of [{position:[0,0,0],quaternion:[0,0,0,0]},{position:[1e8,0,0],quaternion:[0,0,0,1]}])assert.equal((await request(voice,{action:'screen-on',monitor},owner.cookie)).status,400);
  const original=media.fetch;media.fetch=async()=>new Response('{}',{status:503});assert.equal((await request(voice,{action:'screen-on',...screenPose},owner.cookie)).status,503);assert.equal(media.voice.presentation.state(room.id).presenterId,null);media.fetch=original;
  let result=await request(voice,{action:'screen-on',...screenPose},owner.cookie);assert.equal(result.status,200);const now=media.now;media.now=()=>now()+31000;assert.equal(media.voice.state(room.id).presentation.presenterId,null,'A browser abandoned before publication cannot block the room.');media.now=now;
- result=await request(voice,{action:'screen-on',...screenPose},owner.cookie);assert.equal(result.status,200);await request('/api/studio/rooms/'+room.id+'/media',{},owner.cookie);assert.equal(media.voice.presentation.state(room.id).presenterId,null);assert.deepEqual(media.voice.presentation.state(room.id).monitor,screenPose.monitor);
+ result=await request(voice,{action:'screen-on',...screenPose},owner.cookie);assert.equal(result.status,200);
+ const selected=result.data.voice.presentation.monitor;
+ assert.match(selected.panelId,/^surface:browser:/,'Sharing should reuse the monitor authored in the active level.');
+ await request('/api/studio/rooms/'+room.id+'/media',{},owner.cookie);
+ assert.equal(media.voice.presentation.state(room.id).presenterId,null);
+ assert.deepEqual(media.voice.presentation.state(room.id).monitor,selected);
 }));
 
 test('creator screen stop mutes first and retires its permission only after unpublish, with a deadline for an unresponsive presenter',()=>fixture(async({api,request,owner,room})=>{
@@ -215,6 +331,32 @@ test('the workshop rejects observer writes, unsafe links, invalid polygons, unbo
  const youtube=await request(route,{action:'create',item:{kind:'browser',url:'https://youtu.be/M7lc1UVf-VE'}},owner.cookie);assert.equal(youtube.status,200);assert.match(youtube.data.items[0].embed,/youtube-nocookie.com\/embed\/M7lc1UVf-VE/);assert.equal(youtube.data.revision,1,'Rejected actions cannot change the durable room revision.');
  const guest=await request('/api/studio/register',{username:'workshop_other',password:'Disposable-workshop-other-2026',displayName:'Otro'});await request('/api/studio/rooms/join',{code:room.code},guest.cookie);assert.equal((await request(route,{action:'delete',id:youtube.data.id},guest.cookie)).status,403);assert.equal((await request(route,undefined,guest.cookie)).data.items.length,1);
 }));
+
+test('shared board undo is atomic for each author and erased strokes cannot be extended by an in-flight write',()=>fixture(async({request,owner,room})=>{
+ const route='/api/studio/rooms/'+room.id+'/workshop';
+ const guest=await request('/api/studio/register',{username:'board_guest',password:'Disposable-board-guest-2026'});
+ await request('/api/studio/rooms/join',{code:room.code},guest.cookie);
+ const board=await request(route,{action:'create',item:{kind:'board'}},owner.cookie);
+ assert.equal(board.status,200);
+ const boardId=board.data.id;
+ const draw=(x,cookie,continuation=false)=>request(route,{action:'create',continuation,
+  item:{kind:'stroke',boardId,strokeGroup:'same-group',points:[[x,0,0]]}},cookie);
+ const own=await draw(-.4,owner.cookie),first=await draw(.1,guest.cookie),second=await draw(.4,guest.cookie,true);
+ for(const result of [own,first,second])assert.equal(result.status,200);
+ assert.equal((await request(route,{action:'delete',id:own.data.id},guest.cookie)).status,403);
+ assert.equal((await request(route,{action:'clear-board',id:boardId},guest.cookie)).status,403);
+ const observer=await request('/api/studio/register',{username:'board_observer',password:'Disposable-board-observer-2026'});
+ await request('/api/studio/rooms/join',{code:room.code,role:'observer'},observer.cookie);
+ const late=await request(route,undefined,observer.cookie);
+ assert.equal(late.data.items.filter(item=>item.boardId===boardId).length,3);
+ assert.equal((await draw(.5,observer.cookie)).status,403);
+ const undone=await request(route,{action:'delete',id:first.data.id},guest.cookie);
+ assert.equal(undone.status,200);
+ assert.deepEqual(undone.data.items.map(item=>item.id),[boardId,own.data.id]);
+ assert.equal((await draw(.6,guest.cookie,true)).data.code,'workshop_stroke_removed');
+ const cleared=await request(route,{action:'clear-board',id:boardId},owner.cookie);
+ assert.deepEqual(cleared.data.items.map(item=>item.id),[boardId]);
+},true,true));
 
 test('workshop leases rotate per acquisition, hide authorization tokens, and reject a late release from a previous grab',()=>fixture(async({request,owner,room})=>{
  const route='/api/studio/rooms/'+room.id+'/workshop',created=await request(route,{action:'create',item:{kind:'module',module:'block'}},owner.cookie),id=created.data.id,first=await request(route,{action:'lock',id},owner.cookie),renewed=await request(route,{action:'lock',id,token:first.data.token},owner.cookie);assert.equal(renewed.data.token,first.data.token);assert.equal(renewed.data.leaseId,first.data.leaseId);const next=await request(route,{action:'lock',id},owner.cookie);assert.notEqual(next.data.token,first.data.token);assert.notEqual(next.data.leaseId,first.data.leaseId);assert.equal((await request(route,{action:'release',id,token:first.data.token},owner.cookie)).status,409);const state=await request(route,undefined,owner.cookie);assert.equal(state.data.moving[0].leaseId,next.data.leaseId);assert(!JSON.stringify(state.data).includes(next.data.token));await request(route,{action:'release',id,token:next.data.token},owner.cookie);assert.equal((await request(route,undefined,owner.cookie)).data.moving.length,0);

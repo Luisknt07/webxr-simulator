@@ -1,4 +1,4 @@
-import {routes,roles,goals,layouts,incoming,defaultPlan,ruleText,bestResult,comparableResults} from './DemoMissions.js';
+import {routes,roles,goals,layouts,ruleText,bestResult,comparableResults} from './DemoMissions.js';
 import photos from './DemoProductPhotos.cjs';
 import {drawDemoStationPlan} from './DemoStationPlan.js';
 
@@ -24,7 +24,7 @@ const pad=(p,x,y,w,h)=>x>=p.x && x<=p.x+w && y>=p.y && y<=p.y+h;
 
 export default class DemoMissionTablet {
   constructor(terminal,scope) {
-    this.terminal=terminal;this.plan=defaultPlan();this.stage='brief';this.which=0;this.resultIndex=0;
+    this.terminal=terminal;this.plan=this.missions.initialPlan();this.stage='brief';this.which=0;this.resultIndex=0;
     this.scope=scope;this.cacheKey='smarttwin.demo.missions.v1.'+scope;
     this.room=!!terminal.ctx.studio?.room;
     // Shared rooms restore plans and scores from the host's execution checkpoint.
@@ -147,7 +147,7 @@ export default class DemoMissionTablet {
           const field=action.key;
           if(action.choices){
             this.plan[field]=action.value??next(Object.keys(action.choices),this.plan[field]);
-            if(field==='layout' && layouts[this.plan.layout].slots)this.plan.slots=layouts[this.plan.layout].slots.slice();
+            if(field==='layout')this.plan.slots=m.layoutSlots(this.plan.layout) || this.plan.slots;
           }
       }
     }catch(error){t.message=error.message;}
@@ -177,7 +177,7 @@ export default class DemoMissionTablet {
     }
     if(!this.authority)return [button('report','Resultados'),map];
     if(this.stage==='brief'){
-      const list=[choice('route','Operación',routes),choice('role','Tu papel',roles),choice('goal','Objetivo',goals),button('plan','Preparar operación'),map,button('report','Resultados')];
+      const list=[choice('route','Operación',m.availableRoutes()),choice('role','Tu papel',roles),choice('goal','Objetivo',goals),button('plan','Preparar operación'),map,button('report','Resultados')];
       if(m.plans.length)list.push(button('recall','Recuperar plan ('+m.plans.length+')'));
       return list;
     }
@@ -197,13 +197,13 @@ export default class DemoMissionTablet {
   }
   rackMap(container){
     const t=this.terminal,dom=t.dom,grid=dom.createElement('div');grid.className='st-demo-rack';grid.setAttribute('aria-label','Distribución de la estantería');
-    const selector=dom.createElement('button');selector.type='button';selector.textContent='Asignar celda a '+incoming[this.which];
+    const selector=dom.createElement('button');selector.type='button';selector.textContent='Asignar celda a '+this.missions.incomingLabel(this.which);
     selector.onclick=()=>this.activate({key:'which'});container.append(selector,grid);
     const cells=this.missions.cells().sort((a,b)=>b.level-a.level || a.bay-b.bay || a.column-b.column);
     for(const cell of cells){
       const button=dom.createElement('button'),i=this.plan.slots.indexOf(cell.index);
       button.type='button';button.disabled=cell.status!=='free';button.dataset.demoSlot=String(cell.index);
-      button.title=cell.code;button.setAttribute('aria-label',cell.code+' · '+(button.disabled?'No disponible':i>=0?incoming[i]:'Libre'));
+      button.title=cell.code;button.setAttribute('aria-label',cell.code+' · '+(button.disabled?'No disponible':i>=0?this.missions.incomingLabel(i):'Libre'));
       button.textContent=(i>=0?'P0'+(i+1):button.disabled?'Ocupada':'Libre')+' · '+(cell.index+1);
       button.setAttribute('aria-pressed',String(i>=0));button.onclick=()=>this.activate({key:'cell-'+cell.index});
       grid.appendChild(button);
@@ -217,7 +217,7 @@ export default class DemoMissionTablet {
     const body=table.createTBody();
     for(const [id,layout] of Object.entries(layouts)){
       if(id==='custom' && this.plan.layout!=='custom')continue;
-      const preview=this.missions.receiptPreview(layout.slots||this.plan.slots);if(!preview)continue;
+      const preview=this.missions.receiptPreview(this.missions.layoutSlots(id)||this.plan.slots);if(!preview)continue;
       const row=body.insertRow();
       for(const value of [layout.name,meters(preview.distance),meters(preview.height)])row.insertCell().textContent=value;
     }

@@ -23,9 +23,9 @@ import WorkshopBrowserSurface from '../../packages/tools/collaboration/src/Works
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 import FacilityLayoutPanel from '../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import FacilityLayoutBoard from '../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
+import {PUBLIC_SCENE_ID} from './GalleryData.mjs';
 
 const byId = id => document.getElementById(id);
-const PUBLIC_SCENE_ID = 'vr-robot-dispatch';
 const VIEWER_WORLD_ID = 'public-' + PUBLIC_SCENE_ID;
 
 function pose(ctx, mode) {
@@ -197,12 +197,9 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
     });
     const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
     const workshopBrowser = new WorkshopBrowserSurface(workshopHost);
-    workshop.onOpenBrowser = item => {
-      const panel = workshop.view.nodes.get(item.id)?.node.userData.browserPanel;
-      if (panel) camera.lookAt(panel.getWorldPosition(new THREE.Vector3()));
-      workshopBrowser.open(item);
-    };
+    workshop.onOpenBrowser = (item, hit) => workshopBrowser.activate(item, hit);
     workshop.onCloseBrowser = () => workshopBrowser.close();
+    workshop.onOpenAddress = item => workshopBrowser.openAddress(item);
     browser.onDispose(() => {facilityBoard.dispose(); workshop.dispose(); delete ctx.workshop;});
     listen(window, 'keydown', event => {
       if (event.code === 'Escape' && !ctx.vrMode && workshop.mode !== 'select') workshop.setMode('select');
@@ -279,15 +276,15 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
         if((!ctx.publicDialogOpen||ctx.demoOperationsOpen||ctx.facilityAppearanceOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta,frame);}
-        presentation.run('el taller',()=>{workshop.tick();workshopBrowser.tick();facilityBoard.tick();facilityPanel.tick();});
+        presentation.run('el taller',()=>{workshop.tick();facilityBoard.tick();facilityPanel.tick();});
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
       },
-      after({delta}) {capture.afterRender(); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
+      after({delta}) {workshopBrowser.tick(); capture.afterRender(); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
     });
     browser.start(); updateUI(); byId('loading').hidden = true; document.body.classList.add('ready');
     window.smartTwinViewer = Object.freeze({
-      getStats: () => ({app: 'public-viewer', sceneId: 'vr-robot-dispatch', frameCount: browser.stats().frames, primaryRenders: browser.stats().primaryRenders, contextLost: browser.stats().contextLost,
+      getStats: () => ({app: 'public-viewer', sceneId: PUBLIC_SCENE_ID, frameCount: browser.stats().frames, primaryRenders: browser.stats().primaryRenders, contextLost: browser.stats().contextLost,
         render: {...renderer.info.render}, memory: {...renderer.info.memory}, graphics: graphics.getStats(), lighting: {...lighting.stats, ceiling: {...lighting.stats.ceiling}, surfaceDetail: {...lighting.stats.surfaceDetail}, equipment: finishes.getStats()}, simulation: ctx.demo.stats(), renderBudget:ctx.demo.simulation.nativeRenderBanks&&ctx.demo.simulation.nativeRenderBanks.getStats(),contextRecovery:{losses:browser.stats().contextLosses,resources:browser.stats().contextResources},
         activeFunctions: [DEMO_FUNCTION_ID,'assistant.voice'], requestsAPI: configuration.backendAvailable === true, immersive: ctx.vrMode,
         frameError: browser.stats().frameError, frameErrors: browser.stats().frameErrors, lastFrameError:browser.stats().lastFrameError,

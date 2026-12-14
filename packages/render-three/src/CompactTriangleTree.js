@@ -38,9 +38,9 @@ function triangleIntersectsBox(triangle, box) {
     Math.max(a.z, b.z, c.z) >= box.min.z && Math.min(a.z, b.z, c.z) <= box.max.z;
 }
 
-function rayIntersects(bounds, node, ray) {
+function rayIntersects(bounds, node, ray, limit) {
   const p = node * 6;
-  let near = 0, far = Infinity;
+  let near = 0, far = limit;
   for (let axis = 0; axis < 3; axis++) {
     const key = axis === 0 ? 'x' : axis === 1 ? 'y' : 'z';
     const origin = ray.origin[key], direction = ray.direction[key];
@@ -222,12 +222,12 @@ export default class CompactTriangleTree {
     }
   }
 
-  queryRay(ray, callback) {
+  queryRay(ray, callback, limit = Infinity) {
     if (!this.nodeCount) return false;
     const stack = [0], triangle = new THREE.Triangle(), bounds = new Float64Array(6);
     while (stack.length) {
       const node = stack.pop();
-      if (!rayIntersects(this.bounds, node, ray)) continue;
+      if (!rayIntersects(this.bounds, node, ray, limit)) continue;
       const start = this.ranges[node * 2], count = this.ranges[node * 2 + 1];
       if (!count) { stack.push(start, node + 1); continue; }
       for (let i = start, end = start + count; i < end; i++) {
@@ -236,7 +236,7 @@ export default class CompactTriangleTree {
         const {a, b, c} = triangle;
         bounds[0] = Math.min(a.x, b.x, c.x); bounds[1] = Math.min(a.y, b.y, c.y); bounds[2] = Math.min(a.z, b.z, c.z);
         bounds[3] = Math.max(a.x, b.x, c.x); bounds[4] = Math.max(a.y, b.y, c.y); bounds[5] = Math.max(a.z, b.z, c.z);
-        if (rayIntersects(bounds, 0, ray) && callback(triangle, offset)) return true;
+        if (rayIntersects(bounds, 0, ray, limit) && callback(triangle, offset)) return true;
       }
     }
     return false;

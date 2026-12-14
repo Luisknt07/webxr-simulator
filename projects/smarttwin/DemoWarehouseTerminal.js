@@ -25,7 +25,7 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
     const controller={editor:{ctx,document:sceneDocument},runtime:operations.simulation,manifest:{roomId:operations.simulation.roomId},
       options:{...options,onWarehouseScans:options.onWarehouseScans||publicDemoWarehouseScans},current:()=>!this.disposed&&(!options.current||options.current())};
     super(controller,dom);this.operations=operations;this.loadIndex=new Map();this.codes=new Map();this.boxSignatures=new WeakMap();
-    if(operations.supportsReception())this.missionTablet=new DemoMissionTablet(this,options.historyScope||'public');
+    if(operations.missions)this.missionTablet=new DemoMissionTablet(this,options.historyScope||'public');
   }
   identity(product) {
     const entry=product.sourceEntry,object=product.object,sku=product.record?.components?.product?.config?.sku;
@@ -134,11 +134,15 @@ export default class DemoWarehouseTerminal extends PracticeWarehouseTerminal {
   toggle(followNearby=true){this.loaded=false;this.nextRead=Date.now()+5000;return super.toggle(followNearby);}
   openMissions(){this.missionTablet?.open();}
   pressScreen(uv){if(this.opened && this.missionTablet?.press(uv))return;super.pressScreen(uv);}
-  tagScan(event){
+  tagScan(event,product,box){
     const m=this.operations.missions,a=m?.active;
-    if(a?.plan.route!=='receiving' || !a.destinations.some(d=>d.sku===event.code) || event.sku!==event.code || event.units!==4)return;
-    const entry=[...this.runtime.sourceRuntime.entries].find(e=>e.spec.id===event.code);
-    if(!entry || entry.ownerId!==entry.product?.record?.components.product.config.sourceId)return;
+    if(a?.plan.route!=='receiving' || box)return;
+    const traceId=product?.sourceEntry?.id || event.objectId;
+    const destination=m.scanDestination({...event,traceId});
+    if(!destination)return;
+    const dock=this.operations.refs().dock;
+    if(!dock?.components.palletQueue.queue.some(entry=>entry.id===destination.entryId || !destination.entryId && entry.spec.id===event.sku))return;
+    if(traceId)event.traceId=traceId;
     event.demoAttempt=a.id;
     if(this.missionTablet?.authority)m.registerScan(event);
   }

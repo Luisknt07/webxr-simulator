@@ -1,7 +1,7 @@
 import {publicSceneEntry, filterSceneEntries, DIFFICULTY_LABELS, MODE_LABELS} from '../../projects/smarttwin/SceneLibraryMetadata.mjs';
 import publicExamples from '../../projects/smarttwin/public-scenes.js';
 export {filterSceneEntries, DIFFICULTY_LABELS, MODE_LABELS};
-export const PUBLIC_SCENE_ID = 'vr-robot-dispatch';
+export const PUBLIC_SCENE_ID = publicExamples.PUBLIC_DEMO.id;
 const identifier = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const text = (value, fallback, length = 160) => typeof value === 'string' && value.trim() ? value.trim().slice(0, length) : fallback;
 

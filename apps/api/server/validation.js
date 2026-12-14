@@ -204,10 +204,11 @@ function validateDocument(data, normalizeImport) {
       }
       return record;
     });
-    const roomState = {overrides, additions}, panels = {board: 0, browser: 0};
+    const roomState = {overrides, additions}, panels = {};
     for (const config of workshop.surfaces.savedSurfaces(roomState, true).values()) {
       const kind = workshop.surfaces.kindOf(config.type);
-      if (++panels[kind] > workshop.KIND_LIMITS[kind]) invalid('El nivel alcanzó el límite de ' + workshop.surfaces.kinds[kind].label.toLowerCase() + '.');
+      panels[kind] = (panels[kind] || 0) + 1;
+      if (panels[kind] > workshop.KIND_LIMITS[kind]) invalid('El nivel alcanzó el límite de ' + workshop.surfaces.kinds[kind].label.toLowerCase() + '.');
     }
     rooms[roomId] = roomState;
   }
@@ -216,7 +217,7 @@ function validateDocument(data, normalizeImport) {
     try { result.studio = require('../../../packages/project-model/shared/studio-document').normalize(data.studio); }
     catch (error) { invalid(error.message); }
   }
-  return result;
+  return require('../../../packages/project-model/shared/demo-workshop-panels.cjs').migrate(result);
 }
 
 module.exports = {ApiError, invalid, plain, safeTree, safeDocumentTree, nameValue, pathValue, validateDocument};

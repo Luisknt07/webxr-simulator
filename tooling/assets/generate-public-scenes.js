@@ -42,8 +42,11 @@ async function generate(root = __layout.map(path.resolve(__layout.oldDir("script
     if (only && only !== id) {append(metadata); continue;}
     const w = workspace(); compiler.studySceneBase(w.document, roomId); const built = compiler.buildStudyScene(w.document, roomId, template.id, {scene: w.scene, continuous: true,publicDemo:id===PUBLIC_DEMO.id});
     if (id === PUBLIC_DEMO.id) buildPublicDemoScene({THREE, schema, document: w.document, roomId, scene: w.scene, base: built, ConveyorAssembly: compiler.ConveyorAssembly});
-    const document = await w.document.serialize(); document.rooms[roomId].overrides = Array.from({length: counts[roomId]}, (_, index) => ({id: 'native:' + roomId + ':root.' + index, visible: false}));
-    if (id === PUBLIC_DEMO.id) authorPublicAdvisoryRoute(document, roomId);
+    let document = await w.document.serialize(); document.rooms[roomId].overrides = Array.from({length: counts[roomId]}, (_, index) => ({id: 'native:' + roomId + ':root.' + index, visible: false}));
+    if (id === PUBLIC_DEMO.id) {
+      authorPublicAdvisoryRoute(document, roomId);
+      document = schema.studio.demoWorkshopPanels.migrate(document);
+    }
     append(metadata, document);
     w.scene.traverse(node => {if (node.geometry) node.geometry.dispose();});
   }

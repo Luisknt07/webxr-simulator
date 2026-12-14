@@ -62,7 +62,8 @@ export default class XRSceneMenu {
   }
   button(key,label,x,y,w,h,action,disabled=false) {
     const hovered=[...this.hovers.values()].includes(key),pressed=[...this.presses.values()].includes(key),d=this.drawing;d.fillStyle=disabled?'#1d3540':pressed?'#76592b':hovered?'#236f79':'#174a57';d.fillRect(x,y,w,h);d.strokeStyle=disabled?'#49616b':pressed?'#ffd169':hovered?'#efffff':'#65cfbd';d.lineWidth=hovered||pressed?5:2;d.strokeRect(x,y,w,h);
-    this.text(label,x+18,y+h/2+10,30,disabled?'#94a9b0':'#edfffa');this.regions.push({key,x,y,w,h,action,disabled});
+    this.text(label,x+18,y+h/2+10,30,disabled?'#94a9b0':'#edfffa');
+    this.regions.push({key,x,y,w,h,action,disabled});
   }
   paint() {
     if(!this.opened||!this.drawing)return;this.regions=[];const d=this.drawing;d.fillStyle='#0b2b37';d.fillRect(0,0,W,H);d.fillStyle='#0a303c';d.fillRect(0,0,W,140);

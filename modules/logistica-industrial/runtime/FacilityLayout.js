@@ -26,7 +26,7 @@ const appearanceSurfaces = new Map([
 export const FACILITY_ROLE = {
   slab: 'Piso', roof: 'Cubierta', side: 'Muros laterales', end: 'Fachadas',
   lintel: 'Dinteles', glazing: 'Ventanales', beam: 'Vigas', fixture: 'Iluminación',
-  dock: 'Muelles y accesos', wall: 'Elementos de pared', workshop: 'Pizarra y monitor', marker: 'Cámaras y puntos de inicio',
+  dock: 'Muelles y accesos', wall: 'Elementos de pared', workshop: 'Paneles interactivos', marker: 'Cámaras y puntos de inicio',
   floorPlan: 'Señalización y recorridos',
   equipment: 'Equipos', stock: 'Cargas', other: 'Otros objetos'
 };
@@ -68,6 +68,10 @@ function storedLayout(value) {
 function roleOf(entry, name) {
   const {descriptor} = entry;
   if (descriptor.type === 'industrialFloor') return 'floorPlan';
+  if (descriptor.type === behaviors.workshop.surfaces.descriptorType) return 'workshop';
+  const role = (entry.object.userData.editorBehaviors || entry.object.userData.editorDefaultBehaviors || [])
+    .find(config => config.type === 'facilityPart' && config.enabled !== false)?.role;
+  if (role) return ['dock', 'glazing'].includes(role) || aligned(entry) ? role : 'other';
   if (name === floorName && aligned(entry)) return 'slab';
   if (name === roofName && aligned(entry)) return 'roof';
   if (aligned(entry)) {
@@ -158,11 +162,23 @@ function snapshot(runtime, roomId, originals) {
   const plan = markings[0]?.descriptor.bounds;
   const display = boundary || new THREE.Box3();
   if (!boundary) {
-    items.forEach(row => display.union(row.bounds));
+    items.forEach(row => { if (row.role !== 'workshop') display.union(row.bounds); });
     if (plan && !display.isEmpty()) {
       const {position} = markings[0];
       display.min.set(plan[0] + position.x, markings[0].descriptor.floorY + position.y, plan[1] + position.z);
       display.max.x = plan[2] + position.x; display.max.z = plan[3] + position.z;
+    }
+    if (display.isEmpty()) {
+      const root = document.getRoot(roomId);
+      if (root?.visible) {
+        root.updateWorldMatrix(true, true);
+        const inverse = new THREE.Matrix4().getInverse(root.matrixWorld);
+        root.traverseVisible(node => {
+          if (!node.isMesh || !node.userData.editorNative || node.userData.editorRuntimeHelper || node.userData.editorNonCollidable) return;
+          if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+          display.union(node.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld)));
+        });
+      }
     }
   }
   const sides = items.filter(row => row.role === 'side');
@@ -283,7 +299,11 @@ export function previewFacility(site, input, reference = site.bounds) {
     } else if (role === 'wall') {
       move('x', edge('x', position.x)); move('z', mapZ(position.z) - position.z);
     } else if (role === 'workshop') {
-      move('x', shiftMin.x);
+      if (!row.entry) move('x', shiftMin.x);
+      else {
+        if (nearestWall('x', position.x) <= .65) move('x', edge('x', position.x));
+        if (nearestWall('z', position.z) <= .65) move('z', edge('z', position.z));
+      }
     } else if (role === 'marker') {
       for (const axis of AXES) {
         const margin = axis === 'y' && position.y < base.min.y + .2 ? 0 : .25;
@@ -357,9 +377,9 @@ class FacilityLayoutSession {
     if (root && workshop?.view) {
       root.updateWorldMatrix(true, false);
       const inverse = new THREE.Matrix4().getInverse(root.matrixWorld);
-      const offset = workshop.facilityRuntimeOffset?.clone().applyMatrix4(inverse).sub(new THREE.Vector3().applyMatrix4(inverse)) || new THREE.Vector3();
+      const offset = workshop.facilityOffset?.clone().applyMatrix4(inverse).sub(new THREE.Vector3().applyMatrix4(inverse)) || new THREE.Vector3();
       for (const {item, node} of workshop.view.nodes.values()) {
-        if (!item.stationSlot || !node.visible) continue;
+        if (!item.stationSlot || workshop.projectSurfaces?.has(item.id) || !node.visible) continue;
         const bounds = new THREE.Box3().setFromObject(node).applyMatrix4(inverse);
         if (bounds.isEmpty()) continue;
         bounds.translate(offset.clone().negate());

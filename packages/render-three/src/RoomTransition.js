@@ -6,8 +6,16 @@ export default class RoomTransition {
   constructor(ctx, options = {}) {
     this.ctx = ctx; this.document = options.document || (typeof document === 'undefined' ? null : document); this.waiters = []; this.frame = 0; this.active = false;
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#071014');
+    this.viewPosition = new THREE.Vector3(); this.viewRotation = new THREE.Quaternion();
+    this.rotationMatrix = new THREE.Matrix4(); this.labelOffset = new THREE.Vector3();
     this.shell = new THREE.Mesh(new THREE.SphereBufferGeometry(2, 12, 8), new THREE.MeshBasicMaterial({color: '#071014', side: THREE.BackSide, depthTest: false, depthWrite: false}));
     this.shell.frustumCulled = false; this.shell.layers.enableAll(); this.scene.add(this.shell);
+    this.onContextLost = () => {
+      this.warmTarget?.dispose(); this.warmTarget = null;
+      this.shell.geometry.dispose(); this.shell.material.dispose();
+      if (this.label) {this.label.geometry.dispose(); this.label.material.dispose(); this.texture.dispose(); this.texture.needsUpdate = true;}
+    };
+    this.ctx.renderer?.domElement?.addEventListener('webglcontextlost', this.onContextLost);
     const dom = this.document;
     if (dom && dom.createElement) {
       this.canvas = dom.createElement('canvas'); this.canvas.width = 1024; this.canvas.height = 256; this.draw = this.canvas.getContext && this.canvas.getContext('2d');
@@ -48,31 +56,75 @@ export default class RoomTransition {
   warm(scene, camera, request) {
     if (!this.frame || this.document && this.document.hidden && !this.ctx.vrMode) return this.nextFrame(request);
     return new Promise((resolve, reject) => {
+      if (this.warmJob) {
+        clearTimeout(this.warmJob.timer);
+        this.warmJob.reject(Object.assign(new Error('Transición sustituida.'), {name: 'AbortError'}));
+      }
       const job = {scene, camera, request, resolve, reject}; this.warmJob = job;
       job.timer = setTimeout(() => {if (this.warmJob !== job) return; this.warmJob = null; try {request.assertCurrent(); resolve();} catch (error) {reject(error);}}, 250);
     });
+  }
+  renderWarmup(renderer, job, tracked) {
+    const xr = renderer.xr;
+    if (!this.ctx.vrMode || !xr?.isPresenting || !renderer.setRenderTarget) {
+      renderer.render(job.scene, job.camera);
+      return;
+    }
+    // Warm visible assets once from a tracked eye in a small private target.
+    // The loading view remains the only draw into the headset framebuffer.
+    this.warmTarget ??= new THREE.WebGLRenderTarget(64, 64, {stencilBuffer: false, encoding: renderer.outputEncoding});
+    if (!this.warmCamera) {this.warmCamera = new THREE.PerspectiveCamera(); this.warmCamera.matrixAutoUpdate = false;}
+    const eye = tracked.cameras?.[0] || tracked;
+    this.warmCamera.matrix.copy(eye.matrixWorld);
+    this.warmCamera.projectionMatrix.copy(eye.projectionMatrix);
+    this.warmCamera.projectionMatrixInverse.getInverse(eye.projectionMatrix);
+    this.warmCamera.updateMatrixWorld(true);
+    this.warmCamera.layers.mask = eye.layers.mask;
+    const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace?.(), mip = renderer.getActiveMipmapLevel?.();
+    const enabled = xr.enabled;
+    try {
+      xr.enabled = false;
+      renderer.setRenderTarget(this.warmTarget);
+      renderer.render(job.scene, this.warmCamera);
+    } finally {
+      xr.enabled = enabled;
+      renderer.setRenderTarget(target, face, mip);
+    }
   }
   render(renderer, camera, delta = 0) {
     if (!this.active) return false;
     camera.updateWorldMatrix(true, false);
     const tracked = this.ctx.vrMode && renderer.xr && renderer.xr.getCamera ? renderer.xr.getCamera(camera) : camera;
-    const position = new THREE.Vector3().setFromMatrixPosition(tracked.matrixWorld), rotation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(tracked.matrixWorld));
-    this.shell.position.copy(position); if (this.label) {this.label.position.copy(position).add(new THREE.Vector3(0, -.06, -1.3).applyQuaternion(rotation)); this.label.quaternion.copy(rotation);}
-    if (this.dom) this.dom.style.display = 'flex'; if (this.exitButton) this.exitButton.hidden = !this.ctx.vrMode;
+    this.viewPosition.setFromMatrixPosition(tracked.matrixWorld);
+    this.viewRotation.setFromRotationMatrix(this.rotationMatrix.extractRotation(tracked.matrixWorld));
+    this.shell.position.copy(this.viewPosition);
+    if (this.label) {
+      this.labelOffset.set(0, -.06, -1.3).applyQuaternion(this.viewRotation);
+      this.label.position.copy(this.viewPosition).add(this.labelOffset); this.label.quaternion.copy(this.viewRotation);
+    }
+    if (this.exitButton) this.exitButton.hidden = !this.ctx.vrMode;
     const warm = this.warmJob; this.warmJob = null;
     let failure;
-    if (warm) {clearTimeout(warm.timer); try {warm.request.assertCurrent(); renderer.render(warm.scene, warm.camera);} catch (error) {failure = error;}}
+    if (warm) {clearTimeout(warm.timer); try {warm.request.assertCurrent(); this.renderWarmup(renderer, warm, tracked);} catch (error) {failure = error;}}
     // The cover is always the LAST render submitted to both eyes. The one-time
     // destination warm-up can upload buffers/shaders without exposing its frame.
     let coverFailure;
     try {renderer.render(this.scene, camera); if (this.ctx.xrMirror) this.ctx.xrMirror.postRender(this.scene, camera, delta);} catch (error) {coverFailure = error; failure = failure || error;}
     if (warm) failure ? warm.reject(failure) : warm.resolve();
     if (!coverFailure) this.presented();
-    else {if (this.owner && this.owner.abort) this.owner.abort(); if (!this.error) this.fail(coverFailure, null);}
+    else {if (this.owner && this.owner.abort) this.owner.abort(); if (!this.error) this.fail(coverFailure, null); return false;}
     if (this.error) this.errorInput(); return true;
   }
-  async finish(request) {await this.nextFrame(request, 1); if (this.owner !== request || request && !request.isCurrent()) return; this.active = false; this.error = false; if (this.dom) this.dom.style.display = 'none';}
-  fail(error, retry) {this.active = true; this.error = true; this.retry = () => {this.error = false; if (retry) Promise.resolve().then(retry).catch(() => {});}; this.errorHands = new WeakMap(); this.caption(error && error.message || 'Vuelve a intentarlo.', true); if (this.retryButton) this.retryButton.hidden = false;}
+  hide() {this.active = false; this.error = false; this.owner = null; this.retry = null; if (this.dom) this.dom.style.display = 'none';}
+  async finish(request) {await this.nextFrame(request, 1); if (this.owner === request && (!request || request.isCurrent())) this.hide();}
+  fail(error, retry) {this.active = true; this.error = true; this.retry = () => {this.error = false; if (retry) Promise.resolve().then(retry).catch(() => {});}; this.errorHands = new WeakMap(); this.caption(error && error.message || 'Vuelve a intentarlo.', true); if (this.dom) this.dom.style.display = 'flex'; if (this.retryButton) this.retryButton.hidden = false;}
+  showFrameError() {
+    this.ctx.roomTransition = true;
+    this.fail(new Error('Se interrumpió la imagen del escenario.'), () => {
+      this.ctx.roomTransition = false;
+      this.hide();
+    });
+  }
   errorInput() {
     for (const data of this.ctx.raycontrol && this.ctx.raycontrol.controllers || []) {
       const source = data.inputSource, pad = source && source.gamepad; if (!pad || pad.mapping !== 'xr-standard') continue;
@@ -81,6 +133,12 @@ export default class RoomTransition {
       if (state.armed && pressed(5)) {state.armed = false; this.exitVR();} else if (state.armed && pressed(0)) {state.armed = false; if (this.retry) this.retry();}
     }
   }
-  exitVR() {const session = this.ctx.renderer && this.ctx.renderer.xr && this.ctx.renderer.xr.getSession(); if (session && session.end) Promise.resolve(session.end()).catch(() => {});}
-  dispose() {this.waiters.slice().forEach(waiter => waiter.abort()); if (this.warmJob) {clearTimeout(this.warmJob.timer); this.warmJob.reject(Object.assign(new Error('Transición cerrada.'), {name: 'AbortError'})); this.warmJob = null;} this.shell.geometry.dispose(); this.shell.material.dispose(); if (this.label) {this.label.geometry.dispose(); this.label.material.dispose(); this.texture.dispose();} if (this.dom) this.dom.remove(); this.active = false;}
+  exitVR() {
+    const session = this.ctx.renderer?.xr?.getSession?.();
+    if (!session?.end || this.endingSession === session) return;
+    this.endingSession = session;
+    try {Promise.resolve(session.end()).catch(() => {}).finally(() => {if (this.endingSession === session) this.endingSession = null;});}
+    catch (_) {this.endingSession = null;}
+  }
+  dispose() {this.waiters.slice().forEach(waiter => waiter.abort()); if (this.warmJob) {clearTimeout(this.warmJob.timer); this.warmJob.reject(Object.assign(new Error('Transición cerrada.'), {name: 'AbortError'})); this.warmJob = null;} this.ctx.renderer?.domElement?.removeEventListener('webglcontextlost', this.onContextLost); this.warmTarget?.dispose(); this.shell.geometry.dispose(); this.shell.material.dispose(); if (this.label) {this.label.geometry.dispose(); this.label.material.dispose(); this.texture.dispose();} if (this.dom) this.dom.remove(); this.active = false;}
 }

@@ -14,9 +14,9 @@ const XRMenuLauncher=new Function('THREE',read('packages/navigation-ui/XRMenuLau
 const WorkshopImmersivePages=new Function(read('apps/workspace/studio/WorkshopImmersivePages.js').replace('export default class WorkshopImmersivePages','class WorkshopImmersivePages')+'\nreturn WorkshopImmersivePages;')();
 const avatarAppearance = require('../../packages/tools/collaboration/shared/avatar-appearance.cjs');
 const {HUMAN_AVATARS}=require('../support/load-room-presence.cjs');
-const Menu = new Function('spatial','WorkshopImmersivePages','THREE','PracticeImmersivePages','XRMenuLauncher','HUMAN_AVATARS','avatarAppearance',
+const Menu = new Function('spatial','textKeyboard','WorkshopImmersivePages','THREE','PracticeImmersivePages','XRMenuLauncher','HUMAN_AVATARS','avatarAppearance',
   'const {defaultHumanBase,normalizeAppearance,PRESENTATIONS,CLOTHING,EQUIPMENT,PRESETS,applyPreset}=avatarAppearance;\n'+read('apps/workspace/studio/ImmersiveStudioMenu.js').replace('export default class ImmersiveStudioMenu','class ImmersiveStudioMenu')+'\nreturn ImmersiveStudioMenu;'
-)(require('../../packages/navigation-ui/spatial-style.cjs'),WorkshopImmersivePages,THREE,PracticeImmersivePages,XRMenuLauncher,HUMAN_AVATARS,avatarAppearance);
+)(require('../../packages/navigation-ui/spatial-style.cjs'),require('../../packages/navigation-ui/spatial-keyboard.cjs'),WorkshopImmersivePages,THREE,PracticeImmersivePages,XRMenuLauncher,HUMAN_AVATARS,avatarAppearance);
 const user = id => ({id, username: id, displayName: 'Usuario ' + id, permissions: {editor: true, manageUsers: id === 'admin'}, preferences: {handedness: 'right', locomotion: 'smooth'}});
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return {promise, resolve}; };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -47,7 +47,7 @@ function harness() {
   const menu = new Menu(studio); scene.updateMatrixWorld(true);
   return {ctx, scene, camera, controls, menu, client, studio, editor, calls, canvases, images, writes, applications, session, project};
 }
-function hit(menu, region, object = menu.panel) { return {object, distance: 1, uv: new THREE.Vector2((region.x + region.width / 2) / 1024, 1 - (region.y + region.height / 2) / 960)}; }
+function hit(menu, region, object = menu.panel) { return {object, distance: 1, uv: new THREE.Vector2((region.x + region.width / 2) / menu.canvas.width, 1 - (region.y + region.height / 2) / menu.canvas.height)}; }
 function press(f, key, index = 1) {
   f.menu.tick(.016); const region = f.menu.regions.find(value => value.key === key); assert(region, 'Missing interactive region ' + key); f.menu.press(hit(f.menu, region), f.controls[index].controller); f.menu.release(f.controls[index].controller); f.menu.tick(.016); return region;
 }
@@ -65,7 +65,7 @@ function toggleMenu(f, index = 1) {
 }
 function rayPress(f,key,index=1){
   f.menu.tick(.016);const region=f.menu.regions.find(row=>row.key===key);assert(region,'Missing XR campaign region '+key);
-  const target=f.controls[index];aim(f,target.controller,f.menu.panel,(region.x+region.width/2)/1024,1-(region.y+region.height/2)/960);
+  const target=f.controls[index],uv=hit(f.menu,region).uv;aim(f,target.controller,f.menu.panel,uv.x,uv.y);
   f.ctx.raycontrol.execute(f.ctx,.016,7);assert(target.data.currentIntersection&&target.data.currentIntersection.state===f.menu.state,'Campaign action '+key+' uses the real native panel ray inside its texture.');
   f.ctx.raycontrol.onSelectStart({target:target.controller});f.ctx.raycontrol.onSelectEnd({target:target.controller});f.menu.tick(.016);
 }
@@ -148,9 +148,12 @@ async function run() {
   assert(Math.abs(menu.panel.position.y - (f.camera.position.y - .08)) < 1e-8);
   const stationary = menu.panel.position.clone(); f.camera.position.x += .2; menu.tick(.016); assert(menu.panel.position.equals(stationary), 'Open panel stays fixed in world space, without chasing the user\'s head.');
   press(f, 'account', 0); press(f, 'field:username', 1); press(f, 'key:1:0', 0); assert.equal(menu.fields.username, 'q');
-  press(f, 'field:password', 0); press(f, 'key:1:0', 1); assert.equal(menu.fields.password, 'q'); assert(menu.canvas.text.includes('•'), 'The password field draws a mask; individual characters also occur on the keyboard.');
+  press(f, 'field:password', 0); press(f, 'key:1:0', 1); assert.equal(menu.fields.password, 'q'); assert(menu.canvas.text.some(text=>text.includes('•')), 'The password field draws a mask alongside its cursor.');
   press(f, 'key:shift'); press(f, 'key:1:1'); assert.equal(menu.fields.password, 'qW'); press(f, 'key:symbols'); press(f, 'key:0:0'); assert.equal(menu.fields.password, 'qW!');
   press(f, 'key:delete'); assert.equal(menu.fields.password, 'qW'); press(f, 'key:clear'); assert.equal(menu.fields.password, '');
+  press(f, 'key:3:0'); press(f, 'key:3:1'); press(f, 'key:left'); press(f, 'key:0:1');
+  assert.equal(menu.fields.password, 'á@é');
+  assert(!menu.canvas.text.some(text=>text.includes('á@é')));
   menu.fields.username = 'demo'; menu.fields.password = 'fixture-secret-123'; menu.dirty = true; menu.tick(.016);
   assert(!menu.canvas.text.some(value => value.includes('fixture-secret-123')));
   await menu.authenticate(); assert.equal(f.writes[0].username, 'demo'); assert.equal(f.writes[0].password, 'fixture-secret-123'); assert.equal(menu.fields.password, ''); assert.equal(menu.fields.code, ''); assert.equal(menu.page, 'home'); assert(f.calls.some(value => value && value.authenticated && value.authenticated.immersive));
@@ -191,6 +194,48 @@ async function run() {
   menu.setVR(true); menu.tick(.016); assert(!menu.opened); assert.equal(f.canvases.length, 1); toggleMenu(f); assert(menu.opened); assert.equal(f.canvases.length, 2); menu.dispose(); assert.equal(menu.disposed, true); assert.equal(menu.group, null); assert(!ctx.raycontrol.hasEventListener('controllerDisconnected', menu.controllerDisconnected));
   const head = harness(); head.ctx.renderer.xr.isPresenting = true; const arrayCamera = new THREE.ArrayCamera(); arrayCamera.matrixWorld.makeTranslation(5, 2, -4); head.ctx.renderer.xr.getCamera = () => arrayCamera;
   head.menu.setVR(true); head.menu.tick(.016); toggleMenu(head); assert(Math.abs(head.menu.panel.position.x - 5) < 1e-8); assert(Math.abs(head.menu.panel.position.y - 1.92) < 1e-8, 'Reads r112 XR matrixWorld without recomposing its stale local pose.'); head.menu.dispose();
+  const workshop=harness(),created=[];
+  workshop.studio.workshop={items:[],points:[],editable:true,syncContext(){},async createBrowser(value){created.push(value);}};
+  workshop.menu.setVR(true);workshop.menu.open('workshop');workshop.menu.tick(.016);
+  const fullHeight=workshop.menu.canvas.height;
+  rayPress(workshop,'workshop-web');await flush();workshop.menu.tick(.016);
+  assert.equal(workshop.menu.page,'workshopWeb');
+  assert.equal(workshop.menu.keyboardField,'url');
+  assert(workshop.menu.canvas.height<fullHeight*.5);
+  const {panel}=workshop.menu;
+  const width=panel.geometry.parameters.width*panel.scale.x;
+  const height=panel.geometry.parameters.height*panel.scale.y;
+  assert(Math.abs(width-.60)<1e-6);
+  assert(Math.abs(height/width-workshop.menu.canvas.height/workshop.menu.canvas.width)<1e-6);
+  const eye=workshop.camera.getWorldPosition(new THREE.Vector3());
+  const center=panel.getWorldPosition(new THREE.Vector3());
+  assert(center.distanceTo(eye.clone().add(new THREE.Vector3(0,-.24,-.48)))<1e-6);
+  const normal=new THREE.Vector3(0,0,1).transformDirection(panel.matrixWorld);
+  assert(normal.distanceTo(eye.clone().sub(center).normalize())<1e-6);
+  assert(workshop.menu.regions.every(region=>region.key==='close'||region.key.startsWith('key:')));
+  assert(workshop.menu.regions.find(region=>region.key==='key:done').disabled);
+  assert(!workshop.menu.canvas.text.some(label=>/Navegador de la sala|Salir de RV|Pantallas guardadas/.test(label)));
+  rayPress(workshop,'key:https://',0);
+  workshop.camera.rotation.y=.3;
+  rayPress(workshop,'key:1:2',0);
+  assert.equal(workshop.menu.fields.url,'https://e');
+  assert(panel.getWorldPosition(new THREE.Vector3()).distanceTo(center)<1e-6);
+  rayPress(workshop,'close');
+  assert.equal(workshop.menu.page,'workshop');
+  assert.equal(workshop.menu.fields.url,'');
+  assert.equal(workshop.menu.canvas.height,fullHeight);
+  assert.equal(panel.scale.x,1);
+  assert.equal(workshop.menu.panel.scale.y,1);
+  workshop.camera.rotation.y=0;
+  const wall=eye.z-.46;
+  workshop.ctx.collisionWorld={rayBlocked:(from,to)=>from.z>wall && to.z<wall};
+  rayPress(workshop,'workshop-web');await flush();workshop.menu.tick(.016);
+  assert(panel.getWorldPosition(new THREE.Vector3()).distanceTo(eye.clone().add(new THREE.Vector3(0,-.18,-.36)))<1e-6);
+  delete workshop.ctx.collisionWorld;
+  workshop.menu.fields.url='https://example.org/video.mp4';workshop.menu.focusField('url');workshop.menu.tick(.016);
+  rayPress(workshop,'key:done');await flush();workshop.menu.tick(.016);
+  assert.deepEqual(created,['https://example.org/video.mp4']);
+  assert.equal(workshop.menu.page,'workshopItems');assert.equal(workshop.menu.opened,true);workshop.menu.dispose();
   const registration = harness(); registration.menu.setVR(true); registration.menu.tick(.016); registration.menu.open('register'); registration.menu.tick(.016);
   assert(registration.menu.regions.some(region => region.key === 'field:code'));
   registration.client.register=async function(username,password,displayName,code,presentation){

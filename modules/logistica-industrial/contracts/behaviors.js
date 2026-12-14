@@ -29,6 +29,13 @@ function checkbox(key, label, value) {
 
 const definitions = [
   ...workshop.surfaces.definitions,
+  {type: 'facilityPart', label: 'Componente de la instalación', fields: [
+    {key: 'role', label: 'Función en el plano', input: 'select', default: 'slab', options: [
+      ['slab', 'Piso principal'], ['roof', 'Cubierta'], ['side', 'Pared lateral'],
+      ['end', 'Pared frontal o posterior'], ['lintel', 'Dintel'], ['beam', 'Viga'],
+      ['fixture', 'Luminaria'], ['glazing', 'Ventanal'], ['dock', 'Muelle y accesorios']
+    ].map(([value, label]) => ({value, label}))}
+  ]},
   {type: 'warehouseScanner', label: 'Base del lector WMS', fields: []},
   {type: 'hingeDoor', label: 'Puerta abatible interactiva', fields: [
     text('label', 'Rótulo', 'ACCESO', 40), checkbox('open', 'Abierta al iniciar', false),
@@ -210,7 +217,8 @@ const definitions = [
     number('palletizeLimit', 'Pallets vacíos disponibles por ejecución', 2, 1, 32, 1),
     text('packingBoxPrefix','Reto de empaque · prefijo SKU de cajas','',80),
     text('packingUnitPrefix','Reto de empaque · prefijo SKU de productos','',80),
-    text('packingRackId','Reto de empaque · estantería de entrega','',400,'object'),
+    checkbox('packingEnabled', 'Habilitar reto de empaque', false),
+    text('packingRackId','Reto de empaque · estantería de entrega opcional','',400,'object'),
     text('packingSupplySourceId','Mesa de empaque · fuente de reposición','',400,'object'),
     number('packingTapePerRoll','Mesa de empaque · precintos por rollo',6,1,100,1),
     number('packingUnitsPerBox','Reto de empaque · unidades por caja',3,1,32,1),
@@ -255,6 +263,9 @@ const definitions = [
       {value:'general',label:'Supervisión general'},{value:'receiving',label:'Recepción'},
       {value:'packing',label:'Abastecimiento de empaque'},{value:'station',label:'Equipo de la estación'}
     ]},
+    text('receivingRackId', 'Almacén de la línea · opcional', '', 400, 'object'),
+    text('receivingDockId', 'Muelle de recepción · opcional', '', 400, 'object'),
+    text('dispatchId', 'Puesto de expedición · opcional', '', 400, 'object'),
     {key: 'scope', label: 'Alcance', input: 'select', default: 'line', options: [{value: 'line', label: 'Toda la línea conectada'}, {value: 'segment', label: 'Tramo de transportadores'}, {value: 'module', label: 'Solo este equipo'}]},
     text('title', 'Título del monitor', 'Monitor de producción', 120),
     number('refreshHz', 'Actualizaciones por segundo', 4, 1, 10, 1)
@@ -284,7 +295,8 @@ definitions.find(value => value.type === 'control').fields.find(field => field.k
 definitions.push({type: 'vehicle', label: 'Vehículo industrial · conducción y carga', fields: vehicles.fields()});
 const productDefinition = definitions.find(item => item.type === 'product');
 const productOptionalFields = productEquipment.fields().filter(field => !productDefinition.fields.some(item => item.key === field.key));
-productDefinition.fields.push(...productOptionalFields);
+productDefinition.fields.push(...productOptionalFields, text('packingStationId', 'Puesto de empaque', '', 400, 'object'),
+  number('initialStorageSlot', 'Posición de inventario inicial', 0, 0, 500, 1));
 const objectPhysics = require('../../../packages/physics/shared/object-physics.cjs');
 productDefinition.fields.push(...objectPhysics.FIELDS);
 definitions.find(item => item.type === 'source').fields.push(...objectPhysics.FIELDS);
@@ -319,10 +331,14 @@ function defaultBehavior(type) {
   const result = {type, enabled: true};
   definition.fields.forEach(field => { result[field.key] = field.default; });
   if (type === 'info') ['messageType', 'backgroundColor', 'accentColor', 'backgroundOpacity'].forEach(key => delete result[key]);
-  if (type === 'lineMonitor') delete result.stationView;
+  if (type === 'lineMonitor') ['stationView', 'receivingRackId', 'receivingDockId', 'dispatchId'].forEach(key => delete result[key]);
   if (type === 'palletQueue') warehouseRacks.FIELDS.forEach(field => delete result[field.key]);
-  if (type === 'palletQueue') ['packingBoxPrefix','packingUnitPrefix','packingRackId','packingSupplySourceId','packingTapePerRoll','packingUnitsPerBox','packingTargetSeconds'].forEach(key=>delete result[key]);
-  if (type === 'product') productOptionalFields.forEach(field => delete result[field.key]);
+  if (type === 'palletQueue') ['packingEnabled','packingBoxPrefix','packingUnitPrefix','packingRackId','packingSupplySourceId','packingTapePerRoll','packingUnitsPerBox','packingTargetSeconds'].forEach(key=>delete result[key]);
+  if (type === 'product') {
+    productOptionalFields.forEach(field => delete result[field.key]);
+    delete result.packingStationId;
+    delete result.initialStorageSlot;
+  }
   return result;
 }
 
@@ -452,12 +468,18 @@ function normalizeBehaviors(list) {
     }
     if (value.type === 'news') assetReference(result.url, false);
     if (value.type === 'sensor' || value.type === 'product') objectReference(result.sourceId, true);
+    if (value.type === 'product' && result.packingStationId) objectReference(result.packingStationId, true);
+    if (value.type === 'product' && result.initialStorageSlot !== undefined && !Number.isInteger(result.initialStorageSlot)) throw new Error('Selecciona una posición de inventario válida.');
     if (value.type === 'product') {
       if (!/^[a-zA-Z0-9_-]{1,64}$/.test(result.sku)) throw new Error('El código / SKU admite hasta 64 letras, números, guiones o guiones bajos.');
       if (result.quality === 'good' && result.defect !== 'none') throw new Error('Un producto conforme no puede tener un defecto.');
       if (result.quality === 'defective' && result.defect === 'none') result.defect = 'damaged';
     }
     if (value.type === 'control' || value.type === 'lineMonitor') objectReference(result.targetId, true);
+    if (value.type === 'lineMonitor') for (const key of ['receivingRackId', 'receivingDockId', 'dispatchId']) {
+      if (result[key]) objectReference(result[key], true);
+      else if (value[key] === undefined) delete result[key];
+    }
     if (value.type === 'control' && result.variable === 'speed' && result.mode === 'toggle') throw new Error('La velocidad se controla con la acción Asignar.');
     if (value.type === 'control' && ['interval', 'outputInterval', 'processTime', 'setupTime'].includes(result.variable) && result.mode === 'toggle') throw new Error('Los tiempos se controlan con la acción Asignar.');
     if (value.type === 'conveyor' && !Number.isInteger(result.maxPackages)) throw new Error('El máximo de paquetes debe ser un entero.');
@@ -504,4 +526,31 @@ function isStandaloneMonitor(behaviors) {
     !behaviors.some(config => monitorEquipmentTypes.includes(config.type));
 }
 
-module.exports = {workshop, objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, assetReference, simulationTypes, monitorEquipmentTypes, isStandaloneMonitor, infoMessages, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};
+function remapBehaviorReferences(behaviors, references, {clearExternal = false, mapped = new Set()} = {}) {
+  const internal = id => !id || id === 'self' || references.has(id) || mapped.has(id);
+  const remap = id => references.get(id) || id;
+  const list = (config, key, fields) => {
+    if (!config[key]) return;
+    const retained = JSON.parse(config[key]).filter(row => !clearExternal || fields.every(field => internal(row[field])));
+    config[key] = JSON.stringify(retained.map(row => {
+      for (const field of fields) if (row[field]) row[field] = remap(row[field]);
+      return row;
+    }));
+  };
+  return behaviors.map(behavior => {
+    const config = {...behavior};
+    for (const key of ['sourceId', 'targetId', 'outputId', 'branchId', 'packingRackId',
+      'packingSupplySourceId', 'packingStationId', 'receivingRackId', 'receivingDockId', 'dispatchId']) {
+      if (config[key]) config[key] = clearExternal && !internal(config[key]) ? '' : remap(config[key]);
+    }
+    if (config.type === 'robot') list(config, 'destinationRulesJson', ['outputId']);
+    if (config.type === 'automation') list(config, 'rules', ['sourceId', 'targetId']);
+    if (config.type === 'vehicle') {
+      list(config, 'waypointsJson', ['targetId']);
+      list(config, 'trainingTasksJson', ['productId', 'sourceId', 'destinationId']);
+    }
+    return config;
+  });
+}
+
+module.exports = {workshop, objectPhysics,manualProductHandling:require('../functions/flujo-materiales/runtime/ManualProductHandling.cjs'),catalogueCapabilities:()=>require('../functions/equipamiento/schema/equipmentCapabilities.cjs'),controlPanels, definitions, definitionFor, fieldsFor, defaultBehavior, normalizeBehaviors, remapBehaviorReferences, assetReference, simulationTypes, monitorEquipmentTypes, isStandaloneMonitor, infoMessages, conveyorLayout, conveyorEquipment: conveyorLayout.equipment, productSources, processors, palletQueues, warehouseRacks, warehouseRackVisual: require('../functions/almacenamiento/schema/warehouseRackVisual.js'), conveyorRouting, robots, vehicles, productEquipment, vehicleEquipment: require('../functions/montacargas/schema/vehicle-equipment.js'), robotEquipment: require('../functions/robots/schema/robot-equipment.js'), robotKinematics: require('../functions/robots/schema/robot-kinematics.js'), machineAudio, industrialFloor: require('../functions/presentacion/schema/industrialFloor.js'), productionAnalytics: require('../functions/flujo-materiales/schema/productionAnalytics.js'), studio: require('../../../packages/project-model/shared/studio-document.js')};

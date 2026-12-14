@@ -43,7 +43,7 @@ async function setup(options = {}) {
   }}};
   const text = fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-vr-session.js"), '../src/lib/VRButton.js')), 'utf8').replace('export { VRButton };', 'return VRButton;');
   const button = new Function('navigator', 'document', 'window', text)(navigator, document, {isSecureContext: options.insecure !== true})
-    .createButton(renderer, (type, info) => events.push({type, info}), options.canStart, options.vrOptions);
+    .createButton(renderer, (type, info) => {events.push({type, info}); options.onChange?.(type);}, options.canStart, options.vrOptions);
   await tick();
   return {button, events, renderer, assigned, requests};
 }
@@ -57,6 +57,23 @@ function productionHelpers(context) {
   return new Function('context', 'studioSchema', declarations.join('\n') + '\nreturn {' + names.join(',') + '};')(context, studioSchema);
 }
 async function run() {
+  const compatible = deferred(), compatibilityPending = await setup();
+  compatibilityPending.renderer.getContext = () => ({makeXRCompatible: () => compatible.promise, isContextLost: () => false});
+  const preparedEntry = compatibilityPending.button.onclick();
+  await tick();
+  assert.equal(compatibilityPending.assigned.length, 0, 'The immersive layer waits for the graphics adapter.');
+  compatible.resolve();
+  await preparedEntry;
+  assert.equal(compatibilityPending.assigned.length, 1);
+  assert.equal(compatibilityPending.events[0].type, 'sessionStarted');
+  await compatibilityPending.assigned[0].end();
+
+  const failedHook = await setup({onChange(type) {if (type === 'sessionStarted') throw new Error('Failed to initialize immersive UI');}});
+  await failedHook.button.onclick();
+  assert.equal(failedHook.assigned[0].ended, 1);
+  assert.deepEqual(failedHook.events.map(event => event.type), ['sessionStarted', 'sessionEnded']);
+  assert.equal(failedHook.button.textContent, 'Reintentar VR');
+
   const pending = deferred(), f = await setup({request: () => pending.promise});
   const first = f.button.onclick(); assert.equal(f.requests.length, 1, 'requestSession runs inside the original user action');
   assert.deepEqual(f.requests[0].init.optionalFeatures, ['local-floor', 'bounded-floor', 'hand-tracking', 'body-tracking'], 'Hands and the experimental body API stay optional, so controllers still work without them.');

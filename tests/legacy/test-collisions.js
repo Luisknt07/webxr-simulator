@@ -69,6 +69,30 @@ const v = (x, y, z) => new THREE.Vector3(x, y, z);
 }
 
 {
+  const {root, world} = fixture();
+  const blocker = box(root, [2, 2, 2], [0, 1, -3]);
+  blocker.scale.set(-2, .5, 2);
+  assert(world.rayBlocked(v(0, 1, 0), v(0, 1, -6)), 'A scaled, mirrored surface still blocks an interaction ray.');
+  assert(!world.rayBlocked(v(0, 1, 0), v(0, 1, -1.003)), 'Contact within the last 5 mm is excluded in world units.');
+  assert(world.rayBlocked(v(0, 1, 0), v(0, 1, -1.007)));
+  assert(!world.rayBlocked(v(0, 1, 0), v(0, 1, -6), {ignore: [blocker]}));
+
+  world.beginFrame();
+  assert(world.rayBlocked(v(0, 1, 0), v(0, 1, -6)));
+  const inversions = world.stats.matrixInversions;
+  const cell = world.spatialCells.get('0:-1');
+  assert(cell?.size);
+  world.endFrame();
+  world.beginFrame();
+  assert(world.rayBlocked(v(0, 1, 0), v(0, 1, -6)));
+  assert.strictEqual(world.spatialCells.get('0:-1'), cell, 'A static collider retains its grid membership across frames.');
+  assert.equal(world.stats.matrixInversions, inversions, 'Later frames reuse the same static mesh inverse.');
+  world.endFrame();
+  blocker.position.x = 5;
+  assert(!world.rayBlocked(v(0, 1, 0), v(0, 1, -6)), 'An external transform moves the collider out of its old cells.');
+}
+
+{
   // Concave room geometry must not be replaced by its enclosing solid AABB.
   const {root, world} = fixture(), positions = [];
   for (const [size, position] of [[[0.1, 4, 6], [-3, 2, 0]], [[0.1, 4, 6], [3, 2, 0]], [[6, 0.1, 6], [0, -0.05, 0]]]) {

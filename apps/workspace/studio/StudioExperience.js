@@ -8,6 +8,7 @@ import mountAvatarProfile from './AvatarProfilePanel.js';
 import {PRESENTATIONS} from '../../../packages/tools/collaboration/shared/avatar-appearance.cjs';
 import {capturePresence,captureXRBody} from '../../../packages/tools/collaboration/src/AvatarTracking.js';
 import {captureSimulation, restoreSimulation} from '../../../modules/logistica-industrial/runtime/SimulationCheckpoint.js';
+import demoStock from '../../../projects/smarttwin/PublicDemoStock.cjs';
 import FacilityLayoutPanel from '../../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import FacilityLayoutBoard from '../../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
 import SharedGrabs from '../../../packages/tools/collaboration/src/SharedGrabs.js';
@@ -32,7 +33,7 @@ import RoomPresentationView from '../../../packages/tools/collaboration/src/Room
 import mountRoomPresentationControls from './RoomPresentationControls.js';
 import RoomWorkshop from '../../../packages/tools/collaboration/src/RoomWorkshop.js';
 import XRWristConsole from '../../../packages/navigation-ui/XRWristConsole.js';
-import mountWorkshopPanel,{mountWorkshopBanner,openWorkshopBrowser,closeWorkshopBrowser} from './WorkshopPanel.js';
+import mountWorkshopPanel,{mountWorkshopBanner} from './WorkshopPanel.js';
 import WorkshopBrowserSurface from '../../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
 import {connectExperienceHeader,createSceneEditButton,createSceneSaveButton} from '../../../packages/navigation-ui/ExperienceHeader.js';
 import {menuAction,menuSection,mountTourShortcuts} from '../../../packages/navigation-ui/ExperienceMenu.js';
@@ -63,7 +64,10 @@ export default class StudioExperience {
     this.roomVisuals=new RoomVisuals(this);
     this.roomMedia=new RoomMedia(this,{onChange:()=>{this.renderRoomMedia();this.renderParticipants();if(this.sessionDock)this.sessionDock.update();},onVisual:(value,stream)=>this.roomVisuals.receive(value,stream)});
     this.roomPresentation=new RoomPresentationView(this);
-    this.workshop=new RoomWorkshop(this,{showStationInEditor:true});this.workshopBrowserSurface=new WorkshopBrowserSurface(this);if(document.body)this.workshopBanner=mountWorkshopBanner(this);this.workshop.onOpenBrowser=item=>this.workshopBrowserSurface.open(item);this.workshop.onCloseBrowser=()=>{closeWorkshopBrowser(this);this.workshopBrowserSurface.close();};
+    this.workshop=new RoomWorkshop(this);
+    this.workshop.onChange=()=>this.renderRoomMedia();
+    this.workshopBrowserSurface=new WorkshopBrowserSurface(this);if(document.body)this.workshopBanner=mountWorkshopBanner(this);this.workshop.onOpenBrowser=(item,hit)=>this.workshopBrowserSurface.activate(item,hit);this.workshop.onCloseBrowser=()=>this.workshopBrowserSurface.close();
+    this.workshop.onOpenAddress=item=>this.workshopBrowserSurface.openAddress(item);
     this.facilityBoard = new FacilityLayoutBoard(this.workshop, () => editor.simulation);
     window.addEventListener('pagehide', () => { this.facilityBoard.dispose(); this.facilityPanel?.dispose(); }, {once: true});
     this.localDriverAvatar=new LocalDriverAvatar(this.ctx);
@@ -274,7 +278,12 @@ export default class StudioExperience {
     this.notice = el('output', undefined, document.body, 'studio-notice'); this.notice.hidden = true;
     this.controls = button(document.body, '⌘ Controles', () => this.open('controls'), 'studio-controls');
     this.controls.hidden = true;
-    this.contextHint = el('output', undefined, document.body, 'studio-context'); this.contextHint.hidden = true;
+    const sceneOverlay = el('div', undefined, document.body, 'studio-scene-overlay');
+    if (this.editor.editorEnabled) {
+      sceneOverlay.appendChild(this.editor.returnButton);
+      sceneOverlay.appendChild(this.editor.shell.previewControls);
+    }
+    this.contextHint = el('output', undefined, sceneOverlay, 'studio-context'); this.contextHint.hidden = true;
     this.sessionDock=new SessionDock(this);
   }
   message(text) { this.notice.textContent = text; this.notice.hidden = false; clearTimeout(this.noticeTimer); this.noticeTimer = setTimeout(() => { this.notice.hidden = true; }, 6500); }
@@ -504,7 +513,7 @@ export default class StudioExperience {
       }
       document.querySelectorAll('.ed-scene-name-dialog[open]').forEach(dialog => dialog.dispatchEvent(new Event('cancel', {cancelable: true})));
     }
-    if (this.immersiveMenu) this.immersiveMenu.setVR(active);if(active)closeWorkshopBrowser(this);
+    if (this.immersiveMenu) this.immersiveMenu.setVR(active);if(active)this.workshopBrowserSurface?.close();
     // The browser's reading drawers are hidden in XR. Refresh their input
     // interlock on both transitions, including when the viewport did not resize.
     const practicePanel = this.editor.practiceController && this.editor.practiceController.panel;
@@ -555,10 +564,13 @@ export default class StudioExperience {
   }
   captureExecution(shared = false, {catalog = false} = {}) {
     if (this.editor.active) throw new Error('Pulsa Probar antes de guardar una ejecución.');
-    if ((!this.editor.currentProject?.id && !((catalog||shared)&&this.practiceRoomSource())) || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
-    if (!catalog && !shared && (/^(public-|library-)/.test(this.editor.currentProject.id) || ['public', 'template'].includes(this.editor.currentProject.access && this.editor.currentProject.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
+    const project = this.editor.currentProject;
+    const catalogDraft = catalog && project?.catalogOriginal && project.catalogView?.revision;
+    if ((!project?.id && !catalogDraft && !((catalog||shared)&&this.practiceRoomSource())) || this.editor.dirty) throw new Error('Guarda primero la configuración del proyecto.');
+    if (!catalog && !shared && (/^(public-|library-)/.test(project.id) || ['public', 'template'].includes(project.access && project.access.role))) throw new Error('Crea un proyecto propio desde este ejemplo antes de guardar una ejecución individual.');
     const ledger=(catalog||shared)&&this.editor.transientPractice&&this.editor.practiceController?.roomLedger?.();
-    const demoLedger=this.editor.lineMonitors?.extension?.operations?.exportLedger?.();
+    const monitors=this.editor.lineMonitors?.extension;
+    const demoLedger=monitors?.exportLedger?.() ?? monitors?.operations?.exportLedger?.();
     const packingScans=shared && this.editor.simulation.packingChallenge?.scanRegister();
     const library=this.editor.simulation.equipmentDesign?.roomLibrary;
     const equipmentLibrary=shared && this.room?.role==='host' &&
@@ -574,19 +586,33 @@ export default class StudioExperience {
     const name = window.prompt('Nombre de la sesión', project.name + ' · ' + new Date().toLocaleTimeString()); if (!name) return;
     this.message('Guardando ejecución…'); await this.client.saveCheckpoint({name, projectId: project.id, projectRevision: project.revision, roomId: this.editor.roomId, version: 1, state}); this.message('Ejecución guardada en SQLite.'); if (this.page === 'sessions') this.open('sessions');
   }
-  async loadExecution(projectId, revision, roomId, state) {
+  async loadExecution(projectId, revision, roomId, state, {useRoomRevision = false} = {}) {
     if (this.room) throw new Error('Sal de la sala compartida antes de reanudar otra ejecución.');
     if (!state || state.format !== 'hello-studio-execution' || state.version !== 1) throw new Error('La sesión usa un formato incompatible.');
+    if (!ROOM_IDS.includes(roomId)) throw new Error('Sala de la sesión no compatible.');
     let project = await this.editor.projectClient.getProject(projectId);
+    if (useRoomRevision && project.revision !== revision) {
+      const {historicalRevision, ...snapshot} = await this.editor.projectClient.getProject(projectId, revision);
+      if (historicalRevision === revision) {
+        project = {...snapshot, revision, access:{...snapshot.access, canEdit:false, canShare:false}};
+      }
+    }
     if (project.revision !== revision) throw new Error('El proyecto cambió desde esta sesión. Restaura su revisión original antes de reanudar.');
+    if (project.allowedRoomIds && !project.allowedRoomIds.includes(roomId)) throw new Error('El nivel no está disponible en este escenario.');
     if(project.access?.sourceProjectId==='practice-template'){
       project=await this.practiceCampaign.prepareSharedDocument(state.practice,project);
     }
     if (this.editor.dirty) await this.editor.keepCurrentProject();
-    if (this.editor.active) this.editor.leave(); await this.editor.applyServerProject(project);
-    const index = ROOM_IDS.indexOf(roomId); if (index < 0) throw new Error('Sala de la sesión no compatible.'); if (this.ctx.room !== index) await this.editor.hooks.gotoRoom(index);
-    restoreSimulation(this.editor.simulation, state.simulation);this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger); this.editor.simulationPaused = !!state.paused;
-    this.editor.lineMonitors?.extension?.operations?.applyLedger(state.demoLedger);
+    if (this.editor.active) this.editor.leave();
+    const {document, repairs} = demoStock.repairDocument(project.document);
+    await this.editor.applyServerProject(repairs.size ? {...project, document} : project, {roomId});
+    restoreSimulation(this.editor.simulation, state.simulation);
+    demoStock.restorePlacements(this.editor.simulation, repairs);
+    this.demoStockRepairs = repairs;
+    this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger);
+    this.editor.simulationPaused = !!state.paused;
+    const monitors=this.editor.lineMonitors?.extension;
+    (monitors?.applyLedger ? monitors : monitors?.operations)?.applyLedger?.(state.demoLedger);
     // A late join or resumed checkpoint must not award historical events again.
     if (this.education && this.education.seenEvents) (this.editor.simulation.events || []).forEach(event => this.education.seenEvents.add(event.id));
     if (state.camera && Array.isArray(state.camera.position) && state.camera.position.length === 3 && state.camera.position.every(Number.isFinite)) this.ctx.cameraRig.position.fromArray(state.camera.position);
@@ -656,7 +682,7 @@ export default class StudioExperience {
     const practice=this.practiceRoomSource();
     el('strong',practice?this.practiceCampaign.activeManifest().practiceId+' · práctica actual':this.editor.currentProject?.name||'Abre un escenario para comenzar',create);
     el('p','Tú serás el creador y controlarás la simulación. Las salas del catálogo no consumen tu límite de proyectos.',create,'studio-muted');
-    const start=button(create,'Crear sala con este escenario',()=>this.prepareRoomEntry(()=>this.createSharedRoom()),'studio-primary');start.disabled=(!this.editor.currentProject&&!practice)||!!this.editor.active;start.dataset.roomCreate='';
+    const start=button(create,'Crear sala con este escenario',()=>this.prepareRoomEntry(()=>this.createSharedRoom()),'studio-primary');start.disabled=(!this.editor.currentProject&&!this.editor.dirty&&!practice)||!!this.editor.active;start.dataset.roomCreate='';
     if(this.editor.active)el('p','Pulsa Probar para crear la sala con este escenario.',create,'studio-muted');
     const join=el('section',undefined,content,'studio-card');el('h2','Unirse a una sesión',join);
     const form=el('form',undefined,join,'studio-form'),code=input(form,'Código de invitación o enlace');code.placeholder='Ej. A1B2C3D4E5F6';code.maxLength=2048;code.autocomplete='off';code.spellcheck=false;code.required=true;code.dataset.roomCode='';
@@ -700,21 +726,43 @@ export default class StudioExperience {
     this.enteringRoom=this.createSharedRoomNow();try{return await this.enteringRoom;}finally{this.enteringRoom=null;}
   }
   async createSharedRoomNow(){
-    if(this.editor.active)throw Error('Pulsa Probar antes de crear una sala.');const project=this.editor.currentProject,practice=this.practiceRoomSource();if(!project&&!practice)throw Error('Abre un escenario antes de crear la sala.');
-    if(this.room)throw Error('Sal de la sesión actual antes de crear otra.');
-    const state=this.captureExecution(false,{catalog:true});
-    if(practice){
-      const manifest=this.practiceCampaign.activeManifest();
-      const room=await this.client.createRoom({name:(manifest.practiceId+' · '+(manifest.title||'Práctica grupal')).slice(0,100),practice,roomId:this.editor.roomId,state});
-      await this.attachRoom(room,{keepPractice:true});
+    const editor = this.editor, practice = this.practiceRoomSource();
+    if (editor.active) throw Error('Pulsa Probar antes de crear una sala.');
+    if (this.room) throw Error('Sal de la sesión actual antes de crear otra.');
+    if (!editor.currentProject && !editor.dirty && !practice) throw Error('Abre un escenario antes de crear la sala.');
+    const {roomId, projectGeneration} = editor, userId = this.client.user?.id;
+    const assertContext = () => {
+      if (editor.projectGeneration !== projectGeneration || editor.roomId !== roomId ||
+          this.client.user?.id !== userId || editor.active || editor.loadingProject || this.room) {
+        throw Error('El escenario o la cuenta cambió al crear la sala.');
+      }
+    };
+    assertContext();
+    if (practice) {
+      const manifest = this.practiceCampaign.activeManifest();
+      const state = this.captureExecution(false, {catalog:true});
+      const room = await this.client.createRoom({name:(manifest.practiceId+' · '+(manifest.title||'Práctica grupal')).slice(0,100), practice, roomId, state});
+      assertContext();
+      await this.attachRoom(room, {keepPractice:true});
       return room;
     }
-    const source=project.access&&project.access.sourceProjectId;
-    const room=await this.client.createRoom({name:project.name.slice(0,100),projectId:source||project.id,projectRevision:source?project.access.sourceRevision:project.revision,roomId:this.editor.roomId,state});await this.attachRoom(room);return room;
+    if (editor.dirty || editor.projectModules) await editor.keepCurrentProject();
+    assertContext();
+    const project = editor.currentProject, original = project?.catalogOriginal, source = project?.access?.sourceProjectId;
+    const projectId = source || project?.id || (original && original.source + '-' + original.sceneId);
+    const projectRevision = source ? project.access.sourceRevision : project?.id ? project.revision : project?.catalogView?.revision;
+    if (!projectId || !projectRevision) throw Error('Guarda el escenario antes de crear una sala.');
+    const version = editor.changeVersion, state = this.captureExecution(false, {catalog:true});
+    const room = await this.client.createRoom({name:project.name.slice(0,100), projectId, projectRevision, roomId, state});
+    assertContext();
+    if (editor.changeVersion !== version) throw Error('El escenario cambió mientras se creaba la sala. La sesión anterior queda en Mis sesiones recientes.');
+    await this.attachRoom(room);
+    return room;
   }
   async attachRoom(room,{keepPractice=false}={}) {
     if (this.room) await this.leaveRoom();
-    if(!keepPractice)await this.loadExecution(room.projectId, room.projectRevision, room.roomId, room.state);
+    if(!keepPractice)await this.loadExecution(room.projectId, room.projectRevision, room.roomId, room.state, {useRoomRevision:true});
+    else this.demoStockRepairs = null;
     this.room = room; this.roomRevision = room.revision; this.editor.simulationPaused = room.role === 'host' ? !!room.state.paused : true; this.appliedEvents = new Set();
     if(this.roomVisuals)this.roomVisuals.clear();
     this.connection.connect(room); this.lastPublish = performance.now(); this.editor.toast('Sala conectada · ' + room.code);
@@ -779,7 +827,8 @@ export default class StudioExperience {
   }
   renderRoomMedia(){
     const root=this.roomMediaElement,media=this.roomMedia;if(!root||!root.isConnected||this.drawer.hidden||!this.room||!media)return;
-    const voice=media.voiceState(),signature=[this.page,media.status,media.muted,media.cameraEnabled,this.room.authorityOnline,media.deafened,media.playbackBlocked,media.audioWarning,media.proximity,media.error,media.screen.pending?'screen-pending':'',media.screen.enabled,media.screen.error,voice.revision,media.chat.map(row=>row.id+':'+row.at).join(',')].join('|');if(signature===this.roomMediaSignature)return;this.roomMediaSignature=signature;if(this.audioControlsCleanup){this.audioControlsCleanup();this.audioControlsCleanup=null;}
+    const monitors=this.page==='chat' ? [] : this.workshop?.items.filter(item=>item.kind==='browser').map(item=>[item.id,item.type,item.label]);
+    const voice=media.voiceState(),signature=[this.page,media.status,media.muted,media.cameraEnabled,this.room.authorityOnline,media.deafened,media.playbackBlocked,media.audioWarning,media.proximity,media.error,media.screen.pending?'screen-pending':'',media.screen.enabled,media.screen.error,voice.revision,JSON.stringify(monitors),media.chat.map(row=>row.id+':'+row.at).join(',')].join('|');if(signature===this.roomMediaSignature)return;this.roomMediaSignature=signature;if(this.audioControlsCleanup){this.audioControlsCleanup();this.audioControlsCleanup=null;}
     const prior=root.querySelector('input'),draft=prior&&prior.value||'',focused=prior&&prior===document.activeElement;root.textContent='';
     const labels={connected:'Tiempo real conectado',connecting:'Conectando sala…',reconnecting:'Reconectando…',unconfigured:'Voz y presencia rápida pendientes de configurar en el servidor',disconnected:'Tiempo real desconectado',error:'No se pudo conectar la sala'};
     el('p',labels[media.status]||media.status,root,'studio-muted');if(media.error)el('p',media.error,root,'studio-error');if(this.room.authorityOnline===false)el('p','El creador está desconectado. La simulación espera su regreso; puedes continuar conversando.',root,'studio-muted');
@@ -792,7 +841,9 @@ export default class StudioExperience {
   applyRemoteState(state) {
     if (this.presentation) this.presentation.before(this.editor.simulation);
     restoreSimulation(this.editor.simulation, state.simulation, {reuse: true});
-    this.editor.lineMonitors?.extension?.operations?.applyLedger(state.demoLedger);
+    demoStock.restorePlacements(this.editor.simulation, this.demoStockRepairs);
+    const monitors=this.editor.lineMonitors?.extension;
+    (monitors?.applyLedger ? monitors : monitors?.operations)?.applyLedger?.(state.demoLedger);
     this.editor.practiceController?.applyRoomLedger?.(state.practiceLedger);
     if (this.presentation) this.presentation.after(this.editor.simulation);
     if (this.education) (this.editor.simulation.events || []).forEach(event => this.education.event(event));
@@ -850,8 +901,10 @@ export default class StudioExperience {
 
   tick(frame) {
     if(this.room)captureXRBody(this.ctx,frame);
-    if(this.workshop)this.workshop.tick();if(this.workshopBrowserSurface)this.workshopBrowserSurface.tick();if(this.wristConsole)this.wristConsole.tick();if(this.workshopBanner)this.workshopBanner.update();
+    if(this.roomPresentation)this.roomPresentation.tick();
+    if(this.workshop)this.workshop.tick();if(this.wristConsole)this.wristConsole.tick();if(this.workshopBanner)this.workshopBanner.update();
     this.facilityBoard?.tick(); this.facilityPanel?.tick();
+    this.editor.refreshWorkshopInspectorPreviews?.(this.workshop?.view);
     if(this.sceneSaveButton)this.sceneSaveButton.hidden = !this.editor.lineMonitors?.progress;
     if(this.sceneEditButton)this.sceneEditButton.hidden = !this.canOpenSceneEditor();
     if(this.tourShortcuts)this.tourShortcuts.update();
@@ -870,7 +923,6 @@ export default class StudioExperience {
     const now = performance.now();
     if(this.sceneDrone)this.sceneDrone.update(now);
     if(this.practiceGuideAvatar)this.practiceGuideAvatar.frame(now);
-    if(this.roomPresentation)this.roomPresentation.tick();
     if(this.roomVisuals&&this.room)this.roomVisuals.tick(this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60);
     if(this.roomMedia&&this.room){this.roomMedia.tick();const delta=this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60,voice=this.roomMedia.voiceState();for(const [id,avatar]of this.avatars){const presence=avatar.userData.presence;if(presence){const remote=this.roomMedia.received.get(id);presence.voice(this.roomMedia.isMuted(id)||!remote||remote.muted,this.roomMedia.speakers.has(id),voice.requests.includes(id));presence.setVideo(this.roomMedia.videoElement(id));presence.tick(this.ctx.vrMode&&this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getCamera?this.ctx.renderer.xr.getCamera(this.ctx.camera):this.ctx.camera,delta);}}this.lastAvatarTime=now;}
     if (this.presentation && this.room && this.room.role !== 'host') this.presentation.tick(this.editor.simulation,key=>this.roomVisuals&&this.roomVisuals.drives(key));

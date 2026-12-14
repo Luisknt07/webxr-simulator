@@ -8,7 +8,7 @@ const source=file=>fs.readFileSync(file,'utf8').replace(/^import .*;\r?\n/gm,'')
 const Events=new Function(source('packages/render-three/src/EventDispatcher.js').replace('default class EventDispatcher','return class EventDispatcher'))();
 const Ray=new Function('THREE','EventDispatcher',source('packages/render-three/src/RayControl.js').replace('default class RayControl','return class RayControl'))(THREE,Events);
 const Launcher=new Function('THREE',source('packages/navigation-ui/XRMenuLauncher.js').replace('default class XRMenuLauncher','return class XRMenuLauncher'))(THREE);
-const Menu=new Function('THREE','XRMenuLauncher',source('packages/navigation-ui/XRSceneMenu.js').replace('default class XRSceneMenu','return class XRSceneMenu'))(THREE,Launcher);
+const Menu=new Function('THREE','XRMenuLauncher','textKeyboard',source('packages/navigation-ui/XRSceneMenu.js').replace('default class XRSceneMenu','return class XRSceneMenu'))(THREE,Launcher,require('../../packages/navigation-ui/spatial-keyboard.cjs'));
 const vec=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 function fixture(){
  const scene=new THREE.Scene(),rig=new THREE.Group(),camera=new THREE.PerspectiveCamera();scene.add(rig);rig.add(camera);camera.position.set(0,1.65,0);scene.updateMatrixWorld(true);

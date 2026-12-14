@@ -11,12 +11,30 @@ const OCCUPANCY_DIRECTIONS = [
 ];
 const geometryTrees = new WeakMap();
 const geometryBounds = new WeakMap();
+const geometryStates = new WeakMap();
 const BROADPHASE_CELL = 4;
 const BROADPHASE_MAX_CELLS = 256;
 
 function geometryState(geometry) {
   const position = geometry.attributes && geometry.attributes.position, index = geometry.index;
-  return {geometry, position, index, positionArray: position && position.array, indexArray: index && index.array,
+  const before = geometryStates.get(geometry);
+  const dynamic = Boolean(geometry.verticesNeedUpdate || geometry.elementsNeedUpdate);
+  if (before && !before.dynamic && !dynamic && before.position === position && before.index === index &&
+      before.positionArray === (position && position.array) && before.indexArray === (index && index.array) &&
+      before.positionVersion === (position && position.version) && before.indexVersion === (index && index.version) &&
+      before.positionData === (position && position.data) && before.indexData === (index && index.data) &&
+      before.positionDataArray === (position && position.data && position.data.array) &&
+      before.indexDataArray === (index && index.data && index.data.array) &&
+      before.positionDataVersion === (position && position.data && position.data.version) &&
+      before.indexDataVersion === (index && index.data && index.data.version) &&
+      before.positionCount === (position && position.count) && before.indexCount === (index && index.count) &&
+      before.drawStart === (geometry.drawRange && geometry.drawRange.start) &&
+      before.drawCount === (geometry.drawRange && geometry.drawRange.count) &&
+      before.vertices === geometry.vertices && before.faces === geometry.faces &&
+      before.verticesCount === (geometry.vertices && geometry.vertices.length) &&
+      before.facesCount === (geometry.faces && geometry.faces.length)) return before;
+
+  const state = {geometry, position, index, positionArray: position && position.array, indexArray: index && index.array,
     positionVersion: position && position.version, indexVersion: index && index.version,
     positionData: position && position.data, indexData: index && index.data,
     positionDataArray: position && position.data && position.data.array, indexDataArray: index && index.data && index.data.array,
@@ -24,11 +42,13 @@ function geometryState(geometry) {
     positionCount: position && position.count, indexCount: index && index.count,
     drawStart: geometry.drawRange && geometry.drawRange.start, drawCount: geometry.drawRange && geometry.drawRange.count,
     vertices: geometry.vertices, faces: geometry.faces, verticesCount: geometry.vertices && geometry.vertices.length,
-    facesCount: geometry.faces && geometry.faces.length, dynamic: Boolean(geometry.verticesNeedUpdate || geometry.elementsNeedUpdate)};
+    facesCount: geometry.faces && geometry.faces.length, dynamic};
+  geometryStates.set(geometry, state);
+  return state;
 }
 
 function sameGeometry(a, b) {
-  return Boolean(a && b && !a.dynamic && !b.dynamic && Object.keys(a).every(key => a[key] === b[key]));
+  return a === b && Boolean(a && !a.dynamic);
 }
 
 function sameValues(a, b) { return a.length === b.length && a.every((value, index) => value === b[index]); }
@@ -37,6 +57,15 @@ function ancestry(object) {
   const parents = [];
   for (let parent = object.parent; parent; parent = parent.parent) parents.push(parent);
   return parents;
+}
+
+function sameAncestry(object, parents) {
+  let parent = object.parent;
+  for (const expected of parents) {
+    if (parent !== expected) return false;
+    parent = parent.parent;
+  }
+  return !parent;
 }
 
 function queryOptions(options) {
@@ -336,9 +365,7 @@ export default class CollisionWorld {
     this.entryOrder = 0;
     this.frameActive = false;
     this.dirty = true;
-    this.snapshot = [];
     this.snapshotRoot = null;
-    this.snapshotStale = false;
     this.snapshotVersion = 0;
     this.restingQuery = null;
     this.stats = {refreshes: 0, subtreeRefreshes: 0, matrixInversions: 0, queries: 0, restingCacheHits: 0, broadphaseQueries: 0, broadphaseCandidates: 0, broadphasePossible: 0};
@@ -366,7 +393,6 @@ export default class CollisionWorld {
       object.traverse(node => this._addEntry(node));
     }
     this.snapshotVersion++;
-    this.snapshotStale = true;
     this.restingQuery = null;
     this.stats.subtreeRefreshes++;
   }
@@ -377,10 +403,40 @@ export default class CollisionWorld {
   }
 
   _addEntry(object) {
-    if (!this.physicalMesh(object) || Math.abs(object.matrixWorld.determinant()) < 1e-12) return;
-    const entry = {object, box: object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld), inverse: null,
-      index: this.entries.length, order: this.entryOrder++, cells: []};
-    this.entries.push(entry); this.entryByObject.set(object, entry);
+    if (!this.physicalMesh(object)) return false;
+    const matrix = object.matrixWorld, bounds = object.geometry.boundingBox;
+    const geometry = geometryBounds.get(object.geometry), collisionBody = object.userData.editorCollisionBody;
+    let entry = this.entryByObject.get(object), changed = true;
+    if (!entry) {
+      if (Math.abs(matrix.determinant()) < 1e-12) return false;
+      entry = {object, matrix: matrix.clone(), bounds: bounds.clone(), geometry, collisionBody,
+        parents: ancestry(object), box: bounds.clone().applyMatrix4(matrix), inverse: null, cells: []};
+      this.entryByObject.set(object, entry);
+      this._indexEntry(entry);
+    } else {
+      const moved = !entry.matrix.equals(matrix), resized = !entry.bounds.equals(bounds);
+      if (moved && Math.abs(matrix.determinant()) < 1e-12) return false;
+      const reparented = !sameAncestry(object, entry.parents);
+      changed = moved || resized || reparented || collisionBody !== entry.collisionBody ||
+        !sameGeometry(entry.geometry, geometry) || entry.order !== this.entryOrder;
+      if (moved || resized) {
+        this._unindexEntry(entry);
+        entry.box.copy(bounds).applyMatrix4(matrix);
+        this._indexEntry(entry);
+      }
+      if (moved) { entry.matrix.copy(matrix); entry.inverse = null; }
+      if (resized) entry.bounds.copy(bounds);
+      if (reparented) entry.parents = ancestry(object);
+      entry.geometry = geometry;
+      entry.collisionBody = collisionBody;
+    }
+    entry.index = this.entries.length;
+    entry.order = this.entryOrder++;
+    this.entries.push(entry);
+    return changed;
+  }
+
+  _indexEntry(entry) {
     const range = this._cellRange(entry.box);
     if (!range) this.spatialGlobal.add(entry);
     else for (let x = range.x0; x <= range.x1; x++) for (let z = range.z0; z <= range.z1; z++) {
@@ -390,9 +446,15 @@ export default class CollisionWorld {
     }
   }
 
-  _removeEntry(entry) {
-    this.entryByObject.delete(entry.object); this.spatialGlobal.delete(entry);
+  _unindexEntry(entry) {
+    this.spatialGlobal.delete(entry);
     entry.cells.forEach(key => { const cell = this.spatialCells.get(key); if (cell) {cell.delete(entry); if (!cell.size) this.spatialCells.delete(key);} });
+    entry.cells.length = 0;
+  }
+
+  _removeEntry(entry) {
+    this.entryByObject.delete(entry.object);
+    this._unindexEntry(entry);
     const last = this.entries.pop();
     if (last && last !== entry) {this.entries[entry.index] = last; last.index = entry.index;}
   }
@@ -475,28 +537,25 @@ export default class CollisionWorld {
   refresh() {
     this.stats.refreshes++;
     this.dirty = false;
+    const previous = this.entries;
     this.entries = [];
-    this.entryByObject = new WeakMap(); this.spatialCells.clear(); this.spatialGlobal.clear(); this.entryOrder = 0;
+    this.entryOrder = 0;
     this.root = this.document.getRoot(this.roomId);
+    let changed = this.root !== this.snapshotRoot;
     if (this.root) {
       this.root.updateWorldMatrix(true, true);
-      this.root.traverse(object => this._addEntry(object));
+      // Check all current colliders, while keeping the bounds, inverse and
+      // grid cells of meshes whose transform and geometry did not change.
+      this.root.traverse(object => { if (this._addEntry(object)) changed = true; });
     }
-    // A frame still checks all collider transforms/visibility, so a moving wall
-    // can push a stationary camera. Only unchanged snapshots reuse narrow phase.
-    const snapshot = this.entries.map(entry => ({object: entry.object, geometry: geometryState(entry.object.geometry),
-      matrix: entry.object.matrixWorld.elements.slice(), parents: ancestry(entry.object),
-      bounds: entry.box.min.toArray().concat(entry.box.max.toArray()), collisionBody: entry.object.userData.editorCollisionBody}));
-    const changed = this.snapshotStale || this.root !== this.snapshotRoot || snapshot.length !== this.snapshot.length || snapshot.some((entry, index) => {
-      const previous = this.snapshot[index];
-      return entry.object !== previous.object || entry.collisionBody !== previous.collisionBody ||
-        !sameGeometry(entry.geometry, previous.geometry) || !sameValues(entry.matrix, previous.matrix) ||
-        !sameValues(entry.bounds, previous.bounds) || !sameValues(entry.parents, previous.parents);
-    });
+    for (const entry of previous) {
+      if (this.entries[entry.index] === entry) continue;
+      this._unindexEntry(entry);
+      this.entryByObject.delete(entry.object);
+      changed = true;
+    }
     if (changed) { this.snapshotVersion++; this.restingQuery = null; }
-    this.snapshot = snapshot;
     this.snapshotRoot = this.root;
-    this.snapshotStale = false;
   }
 
   collisionEntries(box, options = {}) {
@@ -525,17 +584,31 @@ export default class CollisionWorld {
   }
 
   rayBlocked(start, end, options = {}) {
-    this._ensureFresh();
     const direction = end.clone().sub(start), length = direction.length();
-    if (length < 0.0001) return false;
-    const ray = new THREE.Ray(start, direction.divideScalar(length)), point = new THREE.Vector3();
+    // The endpoint is contact with the selected object. Test the preceding
+    // segment directly in each mesh's triangle hierarchy.
+    const reach = length - 0.005;
+    if (reach <= 0) return false;
+    const ray = new THREE.Ray(start, direction.divideScalar(length));
     const bounds = new THREE.Box3().setFromPoints([start, end]).expandByScalar(0.0001);
-    // Use the same accelerated solid geometry as movement. The endpoint itself
-    // is contact with the selected object, rather than an obstruction.
-    return this.triangles(bounds, options, triangle => {
-      const hit = ray.intersectTriangle(triangle.a, triangle.b, triangle.c, false, point);
-      return !!hit && hit.distanceTo(start) < length - 0.005;
-    });
+    const localRay = new THREE.Ray(), localEnd = new THREE.Vector3(), point = new THREE.Vector3();
+    const localBounds = new THREE.Box3();
+    for (const entry of this.collisionEntries(bounds, options)) {
+      if (!ray.intersectsBox(entry.box)) continue;
+      const tree = treeFor(entry.object.geometry);
+      if (!tree) continue;
+      const inverse = this._inverse(entry);
+      localRay.copy(ray).applyMatrix4(inverse);
+      localEnd.copy(end).applyMatrix4(inverse);
+      const localReach = localRay.origin.distanceTo(localEnd) * (reach / length);
+      const blocks = triangle => triangle.getArea() >= 1e-12 &&
+        localRay.intersectTriangle(triangle.a, triangle.b, triangle.c, false, point) &&
+        point.distanceToSquared(localRay.origin) < localReach * localReach;
+      const blocked = tree.queryRay ? tree.queryRay(localRay, blocks, localReach) :
+        queryTree(tree, localBounds.copy(bounds).applyMatrix4(inverse), blocks);
+      if (blocked) return true;
+    }
+    return false;
   }
 
   placeUprightPanel(anchor, facing, width, height, options = {}) {

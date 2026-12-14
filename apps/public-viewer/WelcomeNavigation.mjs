@@ -37,6 +37,7 @@ export function createWelcomeNavigation({showScreen, startDemo, stopDemo, writeH
       await stop(); if (!current(token)) return false;
       const handle = await startDemo(() => current(token));
       if (!current(token)) {if (handle && typeof handle.dispose === 'function') await handle.dispose(); return false;}
+      if (!handle) return false;
       loading = false; showScreen('demo', {loading: false}); focusScreen('demo'); return true;
     } catch (error) {
       if (current(token)) {await show('gallery', {history: 'replace'}); onFailure(error);}

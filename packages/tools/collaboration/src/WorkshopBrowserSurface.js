@@ -1,53 +1,471 @@
 import * as THREE from 'three';
 import schema from '../shared/workshop.cjs';
+import occlusion from '../../../render-three/src/PanelOcclusion.cjs';
+import WorkshopVideoPlayback from './WorkshopVideoPlayback.js';
 
-// A real desktop document, aligned with the room's monitor. External HTML is
-// never read or rasterized; immersive viewers use the existing video/share path.
-export default class WorkshopBrowserSurface{
- constructor(studio,dom=document){this.studio=studio;this.dom=dom;this.generation=0;}
- element(tag,text,parent){const e=this.dom.createElement(tag);if(text!==undefined)e.textContent=text;if(parent)parent.appendChild(e);return e;}
- button(title,action,parent){const b=this.element('button',title,parent);b.type='button';b.addEventListener('click',()=>{Promise.resolve().then(action).catch(e=>this.message(e.message));});return b;}
- message(text){if(this.notice)this.notice.textContent=text;else this.studio.message(text);}
- open(item){
-  this.close();if(this.studio.ctx.vrMode)return;this.id=item.id;this.previousFocus=this.dom.activeElement;this.studio.close();this.studio.editor.hooks.unlock();this.studio.editor.hooks.clearKeyboard();
-  const root=this.root=this.element('section');root.className='studio-station-browser';root.setAttribute('aria-label','Navegador del monitor');root.dataset.monitorId=item.id;
-  const toolbar=this.element('form',undefined,root);toolbar.className='studio-station-browser-bar';this.button('Inicio',()=>this.navigate('smarttwin://start'),toolbar);this.address=this.element('input',undefined,toolbar);this.address.type='url';this.address.placeholder='https://';this.address.setAttribute('aria-label','Dirección web del monitor');this.address.maxLength=2048;const go=this.element('button','Ir',toolbar);go.type='submit';this.button('Recargar',()=>this.load(this.loaded),toolbar);this.button('Cerrar',()=>this.close(),toolbar);toolbar.addEventListener('submit',e=>{e.preventDefault();if(this.address.value)this.navigate(this.address.value).catch(error=>this.message(error.message));});
-  const links=this.element('div',undefined,root);links.className='studio-station-browser-links';this.external=this.element('a','Abrir en otra pestaña',links);this.external.target='_blank';this.external.rel='noopener noreferrer';this.accept=this.button('Ver dirección compartida',()=>{const target=this.studio.workshop.items.find(v=>v.id===this.id);if(target)this.load(target);},links);this.accept.hidden=true;this.notice=this.element('span','',links);
-  this.content=this.element('div',undefined,root);this.content.className='studio-station-browser-content';for(const type of ['pointerdown','pointerup','click','wheel','keydown','keyup'])root.addEventListener(type,e=>e.stopPropagation());root.addEventListener('focusin',()=>this.studio.editor.hooks.clearKeyboard());root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();this.close();}});
-  // Project a single document directly into the monitor's screen quadrilateral.
-  // Nested CSS camera/object rotations at exactly 90 degrees paint correctly in
-  // Chromium but lose pointer hits; one homography keeps inputs and iframes live.
-  this.layer=this.element('div');Object.assign(this.layer.style,{position:'fixed',left:'0',top:'0',pointerEvents:'none',zIndex:'800'});this.layer.className='studio-station-browser-layer';Object.assign(root.style,{position:'absolute',left:'0',top:'0',transformOrigin:'0 0'});this.layer.appendChild(root);this.dom.body.appendChild(this.layer);this.load(item);this.tick();
-  if(this.address&&this.layer.style.display!=='none')this.address.focus({preventScroll:true});
- }
- async navigate(url){const source=schema.webSource(url.trim()),id=this.id,generation=this.generation,w=this.studio.workshop;this.message('Cargando…');let item={...w.items.find(v=>v.id===id),...source};if(w.editable){await w.navigate(id,source.url);item=w.items.find(v=>v.id===id);}if(this.id!==id||this.generation!==generation)return;if(item.type==='video'){this.close();return w.openBrowser(item);}this.load(item);}
- load(item){
-  if(!item||!this.content)return;this.unload();this.loaded={...item};this.loadedUrl=item.url;this.address.value=item.type==='home'?'':item.url;this.external.hidden=item.type==='home'||!!item.asset;this.external.href=item.type==='home'?'about:blank':item.url;this.accept.hidden=true;this.message(this.studio.room?'Dirección compartida · la navegación es personal':'Navegador personal');
-  if(item.type==='home'){
-   const home=this.element('div',undefined,this.content);home.className='studio-station-browser-home';this.element('h1','Tu monitor de trabajo',home);this.element('p','Escribe una dirección HTTPS o abre uno de estos recursos.',home);const choices=this.element('div',undefined,home),workshop=this.studio.workshop;
-   if(!item.startUrl)this.button(workshop.guideLabel,()=>{const id=this.id;this.close();return workshop.stationAction('tutorial',id);},choices);
-   this.button('YouTube',()=>this.navigate('https://www.youtube.com/watch?v=M7lc1UVf-VE'),choices);
-   this.button('Compartir pestaña del PC',()=>workshop.stationAction('share',this.id),choices);
-   if(this.studio.room)this.button('Ampliar presentación',()=>{const p=this.studio.roomPresentation;if(p&&p.element)p.openExpanded();else this.message('Aún no hay una presentación compartida.');},choices);
-   this.element('p','En RV puedes ver el video o la presentación compartida en este mismo monitor.',home);return;
+const width = 1024, height = 576;
+const embedded = new Set(['website', 'youtube', 'video']);
+const panelEvents = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel', 'keydown', 'keyup'];
+
+function visibleHierarchy(object) {
+  for (let part = object; part; part = part.parent) if (!part.visible) return false;
+  return true;
+}
+
+// Map the CSS rectangle into the face's local plane, then to clip space. The
+// viewport uses the same homogeneous division as the WebGL camera.
+export function monitorTransform(clip, bounds, viewport, point = new THREE.Vector4()) {
+  const {min, max} = bounds, scaleX = (max.x - min.x) / width, scaleY = (min.y - max.y) / height;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) {
+    point.set(x, y, 0, 1).applyMatrix4(clip);
+    if (point.w <= 0 || point.z < -point.w || point.z > point.w) return null;
+    const screenX = (point.x / point.w + 1) * viewport.width / 2;
+    const screenY = (1 - point.y / point.w) * viewport.height / 2;
+    left = Math.min(left, screenX); right = Math.max(right, screenX);
+    top = Math.min(top, screenY); bottom = Math.max(bottom, screenY);
   }
-  if(item.type==='video'){this.close();this.studio.workshop.openBrowser(item);return;}
-  if(new URL(item.url).origin===new URL(this.dom.baseURI).origin){this.element('p','Abre las páginas de esta aplicación en otra pestaña.',this.content);return;}
-  const iframe=this.frame=this.element('iframe',undefined,this.content);iframe.title=item.label||'Página web del monitor';iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-presentation');iframe.allow='fullscreen; picture-in-picture; encrypted-media';iframe.referrerPolicy='strict-origin-when-cross-origin';iframe.src=item.embed;this.message('Si el sitio no se muestra, usa «Abrir en otra pestaña».');
- }
- unload(){if(this.frame){this.frame.src='about:blank';this.frame.remove();this.frame=null;}if(this.content)this.content.textContent='';}
- tick(){
-  if(!this.root)return;const s=this.studio,w=s.workshop,entry=w.view&&w.view.nodes.get(this.id),canvas=s.ctx.renderer&&s.ctx.renderer.domElement,camera=s.ctx.camera;
-  if(!entry||entry.bar?.mode==='closed'||s.ctx.vrMode||s.editor.active||s.ctx.drivingVehicle||!canvas||!camera){this.close();return;}
-  for(let parent=entry.node;parent;parent=parent.parent)if(!parent.visible){this.close();return;}
-  if(entry.bar?.mode==='minimized'){this.layer.style.display='none';return;}
-  const panel=entry.node.userData.browserPanel;panel.updateWorldMatrix(true,false);camera.updateWorldMatrix(true,false);camera.matrixWorldInverse.getInverse(camera.matrixWorld);const p=panel.getWorldPosition(new THREE.Vector3()),eye=camera.getWorldPosition(new THREE.Vector3()),normal=new THREE.Vector3(0,0,1).transformDirection(panel.matrixWorld),distance=eye.distanceTo(p),projected=p.clone().project(camera);
-  if(distance>7){this.close();return;}let visible=normal.dot(eye.clone().sub(p))>0&&!s.ctx.studioMenuOpen&&!s.ctx.publicDialogOpen&&projected.z>=-1&&projected.z<=1&&Math.abs(projected.x)<2&&Math.abs(projected.y)<2;
-  if(performance.now()-(this.lastOcclusion||0)>120){this.lastOcclusion=performance.now();const world=s.ctx.collisionWorld;this.occluded=!!(world&&world.rayBlocked&&world.rayBlocked(eye,p));}visible=visible&&!this.occluded;this.layer.style.display=visible?'':'none';
-  if(!visible)return;const rect=canvas.getBoundingClientRect();this.width=rect.width;this.height=rect.height;Object.assign(this.layer.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});if(!this.project(panel,camera,rect))this.layer.style.display='none';
-  const current=w.items.find(v=>v.id===this.id);this.accept.hidden=!current||current.url===this.loadedUrl;if(!this.accept.hidden)this.message('Hay una nueva dirección compartida.');
- }
- project(panel,camera,rect){const points=[[-1.2,.675],[1.2,.675],[1.2,-.675],[-1.2,-.675]].map(v=>new THREE.Vector3(v[0],v[1],.003).applyMatrix4(panel.matrixWorld).project(camera));if(points.some(p=>p.z<-1||p.z>1))return false;const q=points.map(p=>({x:(p.x*.5+.5)*rect.width,y:(.5-p.y*.5)*rect.height})),[a,b,c,d]=q,dx1=b.x-c.x,dx2=d.x-c.x,dx3=a.x-b.x+c.x-d.x,dy1=b.y-c.y,dy2=d.y-c.y,dy3=a.y-b.y+c.y-d.y,det=dx1*dy2-dx2*dy1;if(Math.abs(det)<.0001)return false;const g=(dx3*dy2-dx2*dy3)/det,h=(dx1*dy3-dx3*dy1)/det,A=b.x-a.x+g*b.x,B=d.x-a.x+h*d.x,D=b.y-a.y+g*b.y,E=d.y-a.y+h*d.y;const values=[A/1024,D/1024,0,g/1024,B/576,E/576,0,h/576,0,0,1,0,a.x,a.y,0,1];if(values.some(v=>!Number.isFinite(v)))return false;this.root.style.transform='matrix3d('+values.join(',')+')';return true;}
- close(){this.generation++;this.unload();if(this.layer)this.layer.remove();if(this.root)this.root.remove();this.root=this.layer=this.content=this.address=this.notice=this.external=this.accept=null;this.id=null;this.width=this.height=0;this.lastOcclusion=0;this.occluded=false;if(this.previousFocus&&this.previousFocus.isConnected)this.previousFocus.focus();}
- dispose(){this.close();}
+  if (right <= 0 || bottom <= 0 || left >= viewport.width || top >= viewport.height) return null;
+
+  const e = clip.elements, origin = point.set(min.x, max.y, 0, 1).applyMatrix4(clip);
+  const halfWidth = viewport.width / (2 * origin.w), halfHeight = viewport.height / (2 * origin.w);
+  const values = [
+    scaleX * (e[0] + e[3]) * halfWidth, scaleX * (e[3] - e[1]) * halfHeight, 0, scaleX * e[3] / origin.w,
+    scaleY * (e[4] + e[7]) * halfWidth, scaleY * (e[7] - e[5]) * halfHeight, 0, scaleY * e[7] / origin.w,
+    0, 0, 1, 0,
+    (origin.x + origin.w) * halfWidth, (origin.w - origin.y) * halfHeight, 0, 1
+  ];
+  return values.every(Number.isFinite) ? 'matrix3d(' + values.join(',') + ')' : null;
+}
+
+export default class WorkshopBrowserSurface {
+  constructor(studio, dom = document) {
+    this.studio = studio;
+    this.dom = dom;
+    this.screens = new Map();
+    this.viewProjection = new THREE.Matrix4();
+    this.clip = new THREE.Matrix4();
+    this.point = new THREE.Vector4();
+    this.eye = new THREE.Vector3();
+    this.center = new THREE.Vector3();
+    this.toEye = new THREE.Vector3();
+    this.horizontal = new THREE.Vector3();
+    this.vertical = new THREE.Vector3();
+  }
+
+  element(tag, parent, className, text) {
+    const element = this.dom.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    if (parent) parent.appendChild(element);
+    return element;
+  }
+
+  activate(item, hit) {
+    const screen = this.screens.get(item?.id);
+    if (hit?.uv && screen && (screen.root.inert ||
+      !occlusion.contains(screen.regions, hit.uv.x * width, (1 - hit.uv.y) * height))) return;
+    const locked = this.studio.ctx.desktopLook?.isLocked;
+    if (locked && screen?.playback && !screen.root.inert) {
+      return Promise.resolve(screen.playback.activate()).catch(error => this.studio.message(error.message));
+    }
+    this.activeScreen = locked && screen && !screen.root.inert ? screen : null;
+    this.studio.close();
+    this.studio.editor.hooks.unlock();
+    this.studio.editor.hooks.clearKeyboard();
+  }
+
+  createScreen(item, parent, preview = false, openPlayer) {
+    const root = this.element('section', parent, 'studio-station-browser');
+    root.setAttribute('aria-label', item.label || 'Contenido del monitor');
+    root.dataset.monitorId = item.id;
+    for (const type of panelEvents) root.addEventListener(type, event => event.stopPropagation());
+    root.addEventListener('focusin', () => this.studio.editor.hooks.clearKeyboard());
+    const content = this.element('div', root, 'studio-station-browser-content');
+    const screen = {root, url: item.url, type: item.type};
+    if (!preview) root.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (this.activeScreen === screen) this.activeScreen = null;
+      this.dom.activeElement?.blur();
+    });
+    if (item.type === 'home' || item.type === 'presentation') {
+      const colors = schema.surfaces.welcomeStyle(item);
+      const home = this.element('div', content, 'studio-station-browser-home');
+      home.style.setProperty('--monitor-background', colors.backgroundColor);
+      home.style.setProperty('--monitor-accent', colors.accentColor);
+      home.style.setProperty('--monitor-text', colors.foreground);
+      this.element('h1', home, '', item.type === 'home' ? colors.heading : 'Pantalla compartida');
+      const description = item.type === 'home' ? colors.description : 'Muestra la presentación activa de la sala grupal.';
+      if (description) this.element('p', home, '', description);
+    } else if (item.type === 'video') {
+      const video = screen.video = this.element('video', content);
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      video.setAttribute('aria-label', item.label || 'Video del monitor');
+      video.addEventListener('error', () => this.element('p', content, 'studio-monitor-message', 'No se pudo cargar el video.'), {once: true});
+      video.src = item.asset ? new URL(item.asset, this.dom.baseURI).href : item.url;
+      if (!preview) {
+        screen.playback = new WorkshopVideoPlayback(this.studio.workshop, item, video, true);
+        const audio = screen.audio = this.element('button', content, 'studio-monitor-audio', 'Activar sonido');
+        audio.type = 'button'; audio.hidden = true;
+        audio.addEventListener('click', () => screen.playback.audible().catch(error => this.studio.message(error.message)));
+      }
+    } else if (openPlayer && item.type === 'youtube') {
+      const cover = this.element('div', content, 'studio-monitor-youtube-cover');
+      const thumbnail = this.element('img', cover);
+      thumbnail.alt = '';
+      thumbnail.referrerPolicy = 'no-referrer';
+      thumbnail.addEventListener('error', () => thumbnail.remove(), {once: true});
+      thumbnail.src = 'https://i.ytimg.com/vi/' + new URL(item.url).searchParams.get('v') + '/hqdefault.jpg';
+      const open = screen.openPlayer = this.element('button', cover, '', 'Abrir reproductor');
+      open.type = 'button';
+      open.addEventListener('click', openPlayer);
+    } else if (new URL(item.url).origin === new URL(this.dom.baseURI).origin) {
+      const message = this.element('div', content, 'studio-monitor-message');
+      this.externalLink(message, item.url, 'Abrir página en otra pestaña');
+    } else {
+      const frame = screen.frame = this.element('iframe');
+      frame.title = item.label || 'Página web del monitor';
+      const sandbox = 'allow-scripts allow-forms allow-presentation';
+      const youtube = item.type === 'youtube';
+      // YouTube's own player needs its provider origin, even in an editor preview.
+      frame.setAttribute('sandbox', preview && !youtube ? sandbox : sandbox + ' allow-same-origin');
+      frame.allow = 'fullscreen; picture-in-picture; encrypted-media';
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      if (preview) {
+        const loading = this.element('p', content, 'studio-monitor-loading', 'Cargando la vista previa…');
+        loading.setAttribute('role', 'status');
+        frame.addEventListener('load', () => { clearTimeout(screen.loadingTimer); loading.remove(); }, {once:true});
+        frame.addEventListener('error', () => {
+          clearTimeout(screen.loadingTimer);
+          loading.textContent = 'La vista integrada no se pudo cargar. ';
+          this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
+        }, {once:true});
+        screen.loadingTimer = setTimeout(() => {
+          loading.textContent = 'La carga está tardando. ';
+          this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
+        }, 10000);
+      }
+      frame.src = item.embed;
+      content.appendChild(frame);
+    }
+    return screen;
+  }
+
+  externalLink(parent, url, text) {
+    const link = this.element('a', parent, '', text);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }
+
+  openPreview(item) {
+    this.closePreview();
+    this.closeAddress();
+    const {editor} = this.studio, focus = this.dom.activeElement;
+    editor.hooks.unlock(); editor.hooks.clearKeyboard();
+    const dialog = this.element('dialog', this.dom.body, 'studio-monitor-preview');
+    dialog.setAttribute('aria-label', 'Vista previa del monitor');
+    const header = this.element('header', dialog);
+    this.element('h2', header, '', item.label || 'Vista previa del monitor');
+    const link = item.asset ? new URL(item.asset, this.dom.baseURI).href : item.url.startsWith('https:') ? item.url : null;
+    const youtube = item.type === 'youtube';
+    if (link) this.externalLink(header, link, youtube ? 'Ver en YouTube' : 'Abrir en otra pestaña');
+    const back = youtube ? this.element('button', header, '', 'Volver a la miniatura') : null;
+    if (back) { back.type = 'button'; back.hidden = true; }
+    const close = this.element('button', header, '', 'Cerrar'); close.type = 'button';
+    close.addEventListener('click', () => this.closePreview());
+    dialog.addEventListener('cancel', event => { event.preventDefault(); this.closePreview(); });
+    for (const type of panelEvents) dialog.addEventListener(type, event => event.stopPropagation());
+    const source = schema.monitorSource(item), details = this.element('div', dialog, 'studio-monitor-source');
+    this.element('strong', details, '', source.label);
+    if (source.location) this.element('span', details, '', source.location);
+    dialog.showModal();
+    const player = this.element('div', dialog);
+    const preview = this.preview = {dialog, focus, generation: editor.projectGeneration, roomId: editor.roomId};
+    if (youtube) {
+      const showCover = () => {
+        if (preview.screen) this.remove(preview.screen);
+        back.hidden = true;
+        preview.screen = this.createScreen(item, player, true, () => {
+          this.remove(preview.screen);
+          preview.screen = this.createScreen(item, player, true);
+          back.hidden = false;
+          back.focus();
+        });
+        preview.screen.openPlayer.focus();
+      };
+      showCover();
+      back.addEventListener('click', showCover);
+    } else preview.screen = this.createScreen(item, player, true);
+    if (youtube || item.type === 'website') {
+      this.element('p', dialog, 'studio-monitor-preview-hint', youtube
+        ? 'Si el video tiene restringida la reproducción integrada, usa Ver en YouTube.'
+        : 'Si el sitio restringe la vista integrada, ábrelo en otra pestaña.');
+    }
+    if (!youtube) close.focus();
+  }
+
+  closePreview() {
+    if (!this.preview) return;
+    const {dialog, screen, focus} = this.preview;
+    this.preview = null;
+    this.remove(screen);
+    dialog.remove();
+    if (focus?.isConnected) focus.focus({preventScroll: true});
+  }
+
+  openAddress(item) {
+    this.closePreview();
+    if (this.addressEditor?.id === item.id) { this.addressEditor.input.focus(); return; }
+    this.closeAddress();
+    const {ctx, editor, workshop} = this.studio;
+    const rect = ctx.renderer?.domElement?.getBoundingClientRect();
+    if (!rect?.width || !rect.height || !workshop.canSetAddress(item)) return;
+    this.activate();
+    this.ensureLayer(rect);
+    const root = this.element('section', this.layer, 'studio-station-browser studio-monitor-address');
+    root.inert = true;
+    root.dataset.monitorId = item.id;
+    root.setAttribute('aria-label', 'Dirección del monitor');
+    const header = this.element('header', root);
+    this.element('h2', header, '', 'Dirección del monitor');
+    const close = this.element('button', header, '', 'Volver al contenido');
+    close.type = 'button';
+    close.addEventListener('click', () => this.closeAddress());
+    root.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); this.closeAddress(); }
+    });
+    root.addEventListener('focusin', () => editor.hooks.clearKeyboard());
+    for (const type of panelEvents) root.addEventListener(type, event => event.stopPropagation());
+    const form = this.element('form', root);
+    form.noValidate = true;
+    const input = this.element('input', form);
+    input.type = 'text';
+    input.setAttribute('aria-label', 'Dirección HTTPS');
+    input.inputMode = 'url';
+    input.enterKeyHint = 'go';
+    input.autocomplete = 'off';
+    input.autocapitalize = 'none';
+    input.spellcheck = false;
+    input.maxLength = 2048;
+    input.placeholder = 'Escribe o pega una dirección HTTPS';
+    input.value = item.url.startsWith('https:') ? item.url : '';
+    const actions = this.element('div', form, 'studio-monitor-address-actions');
+    const open = this.element('button', actions, 'studio-monitor-primary', 'Abrir');
+    open.type = 'submit';
+    const home = this.element('button', actions, '', 'Inicio del monitor');
+    home.type = 'button';
+    const status = this.element('p', root, 'studio-monitor-address-error');
+    status.setAttribute('role', 'alert');
+    const entry = this.addressEditor = {id:item.id, root, input, generation:editor.projectGeneration, roomId:editor.roomId};
+    const updateAction = () => {
+      open.disabled = Boolean(entry.pending) || !input.value.trim();
+    };
+    input.addEventListener('input', updateAction);
+    updateAction();
+
+    const apply = async (restore = false) => {
+      if (entry.pending) return;
+      entry.pending = true;
+      input.readOnly = home.disabled = true;
+      updateAction();
+      status.textContent = '';
+      try {
+        await workshop.setAddress(item.id, input.value, restore);
+        if (this.addressEditor === entry) this.closeAddress();
+      } catch (error) {
+        if (this.addressEditor === entry) status.textContent = error.message;
+      } finally {
+        entry.pending = false;
+        input.readOnly = home.disabled = false;
+        updateAction();
+      }
+    };
+    home.addEventListener('click', () => apply(true));
+    form.addEventListener('submit', event => { event.preventDefault(); apply(); });
+    this.tick();
+    if (!root.inert) { input.focus({preventScroll:true}); input.select(); }
+  }
+
+  closeAddress() {
+    if (!this.addressEditor) return;
+    const {root} = this.addressEditor;
+    this.addressEditor = null;
+    root.remove();
+    this.studio.editor.hooks.clearKeyboard();
+  }
+
+  ensureLayer(rect) {
+    if (!this.layer) {
+      this.layer = this.element('div', this.dom.body, 'studio-station-browser-layer');
+      const walk = this.walk = this.element('button', this.dom.body, 'studio-monitor-walk', 'Volver al recorrido');
+      walk.type = 'button'; walk.hidden = true;
+      for (const type of panelEvents) walk.addEventListener(type, event => event.stopPropagation());
+      walk.addEventListener('click', () => {
+        this.activeScreen = null;
+        this.dom.activeElement?.blur();
+        this.studio.editor.hooks.clearKeyboard();
+        this.studio.ctx.desktopLook?.lock?.();
+        this.updatePointerMode();
+      });
+    }
+    const {left, top, width, height} = rect;
+    const viewport = [left, top, width, height].join(',');
+    if (this.viewport !== viewport) {
+      this.viewport = viewport;
+      Object.assign(this.layer.style, {left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px'});
+    }
+  }
+
+  updatePointerMode() {
+    if (!this.layer) return;
+    const locked = Boolean(this.studio.ctx.desktopLook?.isLocked), focus = this.dom.activeElement;
+    if (locked || this.activeScreen?.root.inert) this.activeScreen = null;
+    const editingAddress = this.addressEditor && !this.addressEditor.root.inert;
+    const usingMonitor = !locked && Boolean(this.activeScreen || Array.from(this.screens.values())
+      .some(screen => !screen.root.inert && (screen.root.contains(focus) || focus === this.walk)));
+    this.layer.toggleAttribute('data-look-locked', locked);
+    this.layer.toggleAttribute('data-monitor-controls', usingMonitor || Boolean(editingAddress));
+    this.walk.hidden = !usingMonitor || Boolean(editingAddress);
+  }
+
+  show(screen, projection) {
+    const {root} = screen;
+    const {transform, regions} = projection || {};
+    const hidden = !transform || regions?.length === 0;
+    if (root.inert !== hidden) {
+      if (hidden && root.contains(this.dom.activeElement)) this.dom.activeElement.blur();
+      root.inert = hidden;
+    }
+    if (transform && screen.transform !== transform) {
+      screen.transform = transform;
+      root.style.transform = transform;
+    }
+    if (screen.regions !== regions || screen.clipPath === undefined) {
+      screen.regions = regions;
+      const clipPath = occlusion.clipPath(regions);
+      if (screen.clipPath !== clipPath) {
+        screen.clipPath = clipPath;
+        root.style.clipPath = clipPath;
+      }
+    }
+  }
+
+  syncVideo(screen, item, now) {
+    if (!screen.playback) return;
+    screen.playback.sync(item, now);
+    screen.audio.hidden = !item.playback?.playing || !(screen.playback.needsGesture ||
+      (screen.playback.mutedBySync && screen.video.muted));
+  }
+
+  project(entry, screen, rect, now, panels) {
+    const panel = entry.node.userData.browserPanel;
+    panel.updateWorldMatrix(true, false);
+    this.center.setFromMatrixPosition(panel.matrixWorld);
+    this.toEye.copy(this.eye).sub(this.center);
+    this.horizontal.setFromMatrixColumn(panel.matrixWorld, 0);
+    this.vertical.setFromMatrixColumn(panel.matrixWorld, 1);
+    if (this.horizontal.cross(this.vertical).dot(this.toEye) <= 0) return null;
+    if (!panel.geometry.boundingBox) panel.geometry.computeBoundingBox();
+    const transform = monitorTransform(this.clip.multiplyMatrices(this.viewProjection, panel.matrixWorld),
+      panel.geometry.boundingBox, rect, this.point);
+    if (!transform) return null;
+    if (now - (screen.lastOcclusion ?? -Infinity) >= 120) {
+      screen.lastOcclusion = now;
+      screen.occluded = this.studio.ctx.collisionWorld?.rayBlocked?.(this.eye, this.center);
+    }
+    if (screen.occluded) return null;
+    const zIndex = String(2 * Math.round(1e6 / (1 + this.toEye.lengthSq())) + Number(screen === this.addressEditor));
+    if (screen.root.style.zIndex !== zIndex) screen.root.style.zIndex = zIndex;
+    const regions = occlusion.visibleRegions(panel, panel.geometry.boundingBox, this.clip, this.eye, panels(), width, height);
+    return {transform, regions};
+  }
+
+  // Called with the camera that rendered this frame, after locomotion and scene updates.
+  tick() {
+    const {ctx, editor, workshop} = this.studio, camera = ctx.camera, canvas = ctx.renderer?.domElement;
+    if (this.preview && (!editor.active || editor.loadingProject || editor.projectGeneration !== this.preview.generation ||
+      editor.roomId !== this.preview.roomId)) this.closePreview();
+    if (this.addressEditor && (ctx.vrMode || editor.active || editor.loadingProject || ctx.roomTransition ||
+      editor.projectGeneration !== this.addressEditor.generation || editor.roomId !== this.addressEditor.roomId)) this.closeAddress();
+    if (ctx.vrMode || editor.active || !canvas || !camera || !workshop.view) {
+      this.closeAddress();
+      this.clearScreens();
+      return;
+    }
+
+    const {nodes, videos} = workshop.view, now = performance.now();
+    const addressPanel = nodes.get(this.addressEditor?.id);
+    if (this.addressEditor && (!addressPanel || !workshop.canSetAddress(addressPanel.item) ||
+      addressPanel.bar && addressPanel.bar.mode !== 'open')) this.closeAddress();
+    const projected = new Map();
+    for (const [id, entry] of nodes) {
+      if (entry.item.kind === 'browser' && embedded.has(entry.item.type) && entry.bar?.mode !== 'closed' &&
+        !videos.has(id) && !entry.node.userData.browserPresentationActive && visibleHierarchy(entry.node)) projected.set(id, entry);
+    }
+    for (const [id, screen] of this.screens) {
+      const entry = projected.get(id);
+      if (!entry || entry.item.url !== screen.url || entry.item.type !== screen.type) {
+        this.remove(screen);
+        this.screens.delete(id);
+      } else this.syncVideo(screen, entry.item, now);
+    }
+    if (!projected.size && !this.addressEditor) {
+      if (this.layer) this.clearScreens();
+      return;
+    }
+    const blocked = ctx.roomTransition || editor.loadingProject || ctx.drivingVehicle || ctx.studioMenuOpen || ctx.publicDialogOpen;
+    const rect = blocked ? null : canvas.getBoundingClientRect();
+    if (!rect?.width || !rect.height) {
+      for (const screen of this.screens.values()) this.show(screen, null);
+      if (this.addressEditor) this.show(this.addressEditor, null);
+      this.updatePointerMode();
+      return;
+    }
+
+    camera.updateWorldMatrix(true, false);
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.getInverse(camera.matrixWorld));
+    // Studio's world group is a child of the scene passed to renderer.render().
+    const renderScene = editor.hooks?.renderScene ?? ctx.scene;
+    let faces;
+    const panels = () => faces ??= occlusion.renderedPanels(ctx.renderer, renderScene, camera);
+    this.ensureLayer(rect);
+    for (const [id, entry] of projected) {
+      let screen = this.screens.get(id);
+      if (!screen) {
+        screen = this.createScreen(entry.item, this.layer);
+        this.screens.set(id, screen);
+        this.syncVideo(screen, entry.item, now);
+      }
+      this.show(screen, entry.bar?.mode === 'minimized' ? null : this.project(entry, screen, rect, now, panels));
+    }
+    if (this.addressEditor) this.show(this.addressEditor, visibleHierarchy(addressPanel.node) ? this.project(addressPanel, this.addressEditor, rect, now, panels) : null);
+    this.updatePointerMode();
+  }
+
+  remove(screen) {
+    if (this.activeScreen === screen) this.activeScreen = null;
+    clearTimeout(screen.loadingTimer);
+    screen.playback?.dispose();
+    if (screen.frame) screen.frame.src = 'about:blank';
+    if (screen.video) {
+      screen.video.pause(); screen.video.removeAttribute('src'); screen.video.load();
+    }
+    screen.root.remove();
+  }
+
+  clearScreens() {
+    for (const screen of this.screens.values()) this.remove(screen);
+    this.screens.clear();
+    this.layer?.remove(); this.walk?.remove();
+    this.layer = this.walk = this.viewport = null;
+  }
+
+  close() { this.closePreview(); this.closeAddress(); this.clearScreens(); }
+  dispose() { this.close(); }
 }

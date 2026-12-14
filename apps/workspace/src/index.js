@@ -50,9 +50,8 @@ import { Text, Object3D, AreaChecker } from '../../../packages/render-three/ecs/
 import RayControl from '../../../packages/render-three/src/RayControl.js';
 import Teleport from '../../../packages/render-three/src/Teleport.js';
 import SceneEditor from '../../../packages/tools/editor/src/SceneEditor.js';
-import PublicDemoOperations from '../../../projects/smarttwin/PublicDemoOperations.js';
 import {syncWorkspaceDemoWarehouse} from '../../../projects/smarttwin/DemoWarehouseTerminal.js';
-import PublicDemoReceptionDisplay from '../../../projects/smarttwin/PublicDemoReceptionDisplay.js';
+import DemoMissions from '../../../projects/smarttwin/DemoMissions.js';
 import StudioExperience from '../studio/StudioExperience.js';
 import ProjectWorkspaceTabs from '../../../packages/tools/editor/src/ProjectWorkspaceTabs.js';
 import SceneCreationDialog from '../../../packages/tools/editor/src/SceneCreationDialog.js';
@@ -101,6 +100,9 @@ function keepRoomOnVREntry(editor, roomId) {
 
 function canStartVR() {
   const editor = context.editor;
+  if (context.graphics?.lost || context.renderer?.getContext?.()?.isContextLost?.()) {
+    return 'Espera a que el navegador recupere la imagen para entrar en RV.';
+  }
   if (context.roomTransition || editor && (editor.loadingProject || editor.busy || editor.importingFiles ||
     editor.pastingObject || editor.creatingScene || editor.pendingEdits || editor.document &&
     (editor.document.loading || editor.document.transaction) || editor.transform && editor.transform.dragging)) {
@@ -456,6 +458,7 @@ export function init() {
 
   context.roomAssets = new RoomAssets(renderer, assets, {getLimits: () => context.graphics && context.graphics.getLimits()});
   context.roomTransitionView = new RoomTransition(context);
+  watchXRContextRecovery();
   roomNavigation = new RoomNavigation(context, {
     count: rooms.length,
     getVersion: () => context.editor ? context.editor.projectGeneration : 0,
@@ -535,18 +538,26 @@ export function init() {
     ecsyWorld.execute(0, 0);
 
     document.body.appendChild(renderer.domElement);
+    let immersiveSession;
+    const resetXRClock = () => clock.getDelta();
     const vrButton = VRButton.createButton(renderer, (status, sessionInfo) => {
       context.xrEntryPending = false;
       context.xrExitPending = false;
       context.nativeTextureAI.resume('vr-entry');
       roomNavigation.cancel();
       context.vrMode = status === 'sessionStarted';
+      if (immersiveSession) immersiveSession.removeEventListener('visibilitychange', resetXRClock);
+      immersiveSession = context.vrMode ? renderer.xr.getSession() : null;
+      if (immersiveSession) immersiveSession.addEventListener('visibilitychange', resetXRClock);
+      if (context.vrMode) context.xrContextInterrupted = false;
+      resetXRClock();
       context.xrLocomotion.reset();
       if (context.vrMode) context.xrReferenceSpaceType = sessionInfo && sessionInfo.referenceSpaceType || 'local-floor';
       else setVRFloorOffset(false);
       if (context.editor) context.editor.onVRChange(context.vrMode);
       if (desktopControllerData) desktopControllerData.enabled = !context.vrMode;
       document.body.classList.toggle('vr-mode', context.vrMode);
+      context.mobileNavigation?.sync();
       if (context.vrMode) {
         controls.unlock();
         clearKeyboardState();
@@ -581,10 +592,9 @@ export function init() {
       clearKeyboard: clearKeyboardState,
       createProjectModules: projectModulesFor,
       syncDemoWarehouse:syncWorkspaceDemoWarehouse,
-      createLineMonitorExtension: editor => {
-        const operations = new PublicDemoOperations(editor.simulation);
-        if (!operations.supportsReception()) return null;
-        return new PublicDemoReceptionDisplay(operations, {canOperate: () => !context.studio?.room || context.studio.room.role === 'host'});
+      createWarehouseTraining: (operations, results, plans) => {
+        const missions = new DemoMissions(operations, results, plans);
+        if (Object.keys(missions.availableRoutes()).length) return missions;
       }
     });
     context.editor.ready.then(async () => {
@@ -601,7 +611,7 @@ export function init() {
         new ProjectWorkspaceTabs(context.editor);
       }
       setupMobileNavigation();
-      renderer.setAnimationLoop(animate);
+      renderer.setAnimationLoop(renderWorkspaceFrame);
       window.webxrStartup.complete();
     }).catch(error => window.webxrStartup.fail(error));
   }
@@ -786,20 +796,22 @@ function constrainVRCamera() {
     resetCollisionPose();
     return;
   }
-  context.cameraRig.updateMatrixWorld(true);
+  const rig = context.cameraRig;
+  rig.updateWorldMatrix(true, false);
   // Three r112 supplies the tracked pose through matrixWorld. Calling
   // getWorldPosition() on this ArrayCamera would rebuild a stale local pose.
   const xrCamera = renderer.xr.getCamera(camera);
   const desired = new THREE.Vector3().setFromMatrixPosition(xrCamera.matrixWorld);
-  const rigPosition = context.cameraRig.getWorldPosition(new THREE.Vector3());
+  const rigPosition = new THREE.Vector3().setFromMatrixPosition(rig.matrixWorld);
   const eyeHeight = THREE.Math.clamp(desired.y - rigPosition.y, 0.6, 2.3);
   const resolved = context.collisionWorld.moveCapsule(lastVRCollisionPosition || desired, desired,
     {radius: 0.25, height: eyeHeight, eyeHeight});
-  const correctedRig = rigPosition.add(resolved.clone().sub(desired));
-  context.cameraRig.position.copy(context.cameraRig.parent ?
-    context.cameraRig.parent.worldToLocal(correctedRig) : correctedRig);
-  context.cameraRig.updateMatrixWorld(true);
-  lastVRCollisionPosition = resolved.clone();
+  if (!resolved.equals(desired)) {
+    const correctedRig = rigPosition.add(resolved.clone().sub(desired));
+    rig.position.copy(rig.parent ? rig.parent.worldToLocal(correctedRig) : correctedRig);
+    rig.updateMatrixWorld(true);
+  }
+  lastVRCollisionPosition = resolved;
 }
 
 function setupControllers() {
@@ -900,6 +912,44 @@ function onWindowResize() {
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
+function watchXRContextRecovery() {
+  let interrupted = false;
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    if (interrupted || !context.vrMode && !renderer.xr.isPresenting) return;
+    interrupted = true;
+    context.xrContextInterrupted = true;
+    context.roomTransitionView.exitVR();
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    if (!interrupted) return;
+    interrupted = false;
+    // An XR layer created on the lost context cannot be used after recovery.
+    renderer.setFramebuffer(null);
+    renderer.setRenderTarget(null);
+    lastRenderWorkMs = undefined;
+    clock.getDelta();
+    context.editor?.toast('Imagen recuperada. Puedes volver a entrar en RV.');
+  });
+}
+
+function renderWorkspaceFrame(time, frame) {
+  try { animate(time, frame); }
+  catch (error) {
+    if (!context.vrMode && !renderer.xr.isPresenting) throw error;
+    if (context.graphics?.lost || renderer.getContext().isContextLost()) return;
+    const transition = context.roomTransitionView;
+    try {
+      if (!transition.active) {
+        console.warn('Se interrumpió un fotograma de RV.', error);
+        clearKeyboardState();
+        context.xrLocomotion.reset();
+        transition.showFrameError();
+      }
+      if (transition.render(renderer, camera) === false) transition.exitVR();
+    } catch (_) { transition.exitVR(); }
+  }
+}
+
 function animate(time, frame) {
   var delta = clock.getDelta();
   var elapsedTime = clock.elapsedTime;
@@ -909,7 +959,9 @@ function animate(time, frame) {
   // otherwise throw on null logs and stop its animation callback permanently.
   // Keep sampling the clock so recovery does not advance a large catch-up step.
   const gl = renderer.getContext && renderer.getContext();
-  if (gl && gl.isContextLost && gl.isContextLost() || context.graphics && context.graphics.lost) return;
+  if (gl && gl.isContextLost && gl.isContextLost() || context.graphics && context.graphics.lost ||
+    context.vrMode && context.xrContextInterrupted) return;
+  if (context.vrMode && renderer.xr?.getSession?.()?.visibilityState === 'hidden') return;
 
   // r112 does not expose the session-init promise. Button state also clears
   // this gate after a denied/failed start, without deferring the user gesture.
@@ -933,10 +985,13 @@ function animate(time, frame) {
     loading: Boolean(context.roomTransition || editor && (editor.initializing || editor.loadingProject || editor.busy || editor.document && editor.document.loading)),
     workMs: lastRenderWorkMs
   });
-  if (context.mobileNavigation) context.mobileNavigation.sync();
+  if (!context.vrMode && context.mobileNavigation) context.mobileNavigation.sync();
   const collisionWorld = context.collisionWorld;
   if (context.roomTransitionView && context.roomTransitionView.active) {
-    syncXRControllers(frame, delta); context.roomTransitionView.render(renderer, camera, delta); return;
+    if (!context.vrMode) context.studio?.workshopBrowserSurface?.tick();
+    syncXRControllers(frame, delta);
+    if (context.roomTransitionView.render(renderer, camera, delta) === false && context.vrMode) context.roomTransitionView.exitVR();
+    return;
   }
   if (context.roomTransitionView) context.roomTransitionView.presented();
   if (collisionWorld) collisionWorld.beginFrame();
@@ -948,6 +1003,7 @@ function animate(time, frame) {
     if(context.editor&&context.editor.projectModules){const modules=context.editor.projectModules;modules.sync({viewer:!context.editor.active}).catch(()=>{});if(modules.graphicsLayer)modules.graphicsLayer.visible=!modules.busy&&!context.editor.loadingProject&&!context.roomTransition;modules.step(delta);}
     if ((context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen || context.practiceReadingPanelOpen)) clearKeyboardState();
     if (context.editor && context.editor.active && !context.vrMode) {
+      context.studio?.workshopBrowserSurface?.tick();
       context.editor.render(delta);
       return;
     }
@@ -965,10 +1021,10 @@ function animate(time, frame) {
       if (grip && grip.visible) controllers[i].boundingBox.setFromCenterAndSize(grip.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(.10, .10, .10));
       else controllers[i].boundingBox.makeEmpty();
     }
-    if (desktopController) desktopController.boundingBox.setFromObject(desktopController);
+    if (!context.vrMode && desktopController) desktopController.boundingBox.setFromObject(desktopController);
 
     context.raycontrol.execute(context, delta, elapsedTime);
-    document.getElementById('desktop-reticle').classList.toggle(
+    if (!context.vrMode) document.getElementById('desktop-reticle').classList.toggle(
       'hovering', Boolean(desktopControllerData && desktopControllerData.currentIntersection)
     );
     rooms[context.room].execute(context, delta, elapsedTime);
@@ -982,6 +1038,7 @@ function animate(time, frame) {
     const docking = context.vehicleDriving && context.vehicleDriving.docking;
     if (docking && docking.renderBefore) docking.renderBefore(scene, delta);
     renderer.render(scene, camera);
+    if (!context.vrMode) context.studio?.workshopBrowserSurface?.tick();
     if(context.sceneCapture)context.sceneCapture.afterRender();
     if (context.xrMirror) context.xrMirror.postRender(scene, camera, delta);
     if (docking && docking.postRender) docking.postRender();

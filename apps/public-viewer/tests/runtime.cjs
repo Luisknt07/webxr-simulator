@@ -34,14 +34,17 @@ const monitors = [...document.additions.values()].filter(entry => document.getBe
 const sources = records.filter(record => record.components.source);
 assert(robot && belt && vehicle); assert.equal(robots.length, 1, 'The public demo uses one operational robot.');
 assert.equal(conveyors.length, 6, 'Four carton transfers feed the robot and two conveyors transport its pallets.');
-assert(document.additions.size < 100, 'The public installation and its finite manual workbench remain bounded.');
+assert.equal(document.additions.size, snapshot.project.document.rooms.hall.additions.length, 'The viewer instantiates the authored installation without adding hidden equipment.');
 assert.equal(racks.length, 1, 'The public rack must have a real warehouse runtime, not a decorative primitive.');
 assert(racks[0].components.palletQueue.rack.layout.cells.length >= 4, 'The rack has individually addressed pallet slots.');
 assert(racks[0].components.palletQueue.queue.length > 0, 'The public rack starts with real stocked loads.');
-assert.equal(monitors.length, 1, 'The supervision dashboard monitors the real connected production line.');
+assert.equal(monitors.length, 9, 'The receiving dashboard and the station monitors are authored in the installation.');
 assert(sources.length >= 2);
-for (const record of sources) assert(record.components.source.config.totalLimit > 0 && record.components.source.config.totalLimit <= 32,
-  'Every demo source has a finite production limit.');
+for (const record of sources) {
+  const config = record.components.source.config;
+  assert(!config.autoGenerate && config.initialCount === 0, 'Sources produce stock only when ordered or fed from connected equipment.');
+  if (config.delivery === 'automatic') assert(config.totalLimit > 0 && config.totalLimit <= 32, 'Automatic production has a finite order budget.');
+}
 for (const record of robots) assert(record.components.robot.config.enabled && record.components.robot.config.powered,
   'Both robots must be enabled and powered in the published configuration.');
 const architecture = [...document.additions.values()].map(entry => entry.object), walls = architecture.filter(object => /CEDI.*RV pared/.test(object.name)), roof = architecture.filter(object => /CEDI.*RV cubierta industrial cerrada/.test(object.name));

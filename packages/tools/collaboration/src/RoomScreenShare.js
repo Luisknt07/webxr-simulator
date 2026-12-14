@@ -8,7 +8,12 @@ export default class RoomScreenShare {
  label(){return this.enabled?'Dejar de compartir pantalla':this.pending?'Preparando pantalla…':'Compartir pantalla';}
  monitorPose(){const pose=this.media.studio.pose&&this.media.studio.pose()||{position:[0,1.6,0],quaternion:[0,0,0,1]},[x,y,z,w]=pose.quaternion;let fx=-2*(x*z+w*y),fz=-(1-2*(x*x+y*y)),length=Math.hypot(fx,fz);if(length<.01){fx=0;fz=-1;length=1;}fx/=length;fz/=length;const yaw=Math.atan2(-fx,-fz);return{position:[pose.position[0]+fx*3.5,pose.position[1]+.16,pose.position[2]+fz*3.5],quaternion:[0,Math.sin(yaw/2),0,Math.cos(yaw/2)]};}
  async command(action,data={},entry=null){const m=this.media,roomId=entry?entry.roomId:m.studio.room&&m.studio.room.id,generation=entry?entry.generation:m.generation;if(!roomId)throw Error('Entra a una sala primero.');const result=await m.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/voice',{action,...data});if(m.generation===generation&&m.studio.room&&m.studio.room.id===roomId)m.syncVoice(result.voice);return result.voice.presentation;}
- place(){return this.command('screen-place',{monitor:this.monitorPose()});}
+ async place(){
+  const generation=this.media.generation;
+  const state=await this.command('screen-place',{monitor:this.monitorPose()});
+  if(generation===this.media.generation){this.targetPanelId=undefined;this.media.studio.workshop?.poll();}
+  return state;
+ }
  sync(){const state=this.state(),entry=this.local;if(entry&&entry.shareId&&(state.shareId!==entry.shareId||state.presenterId!==this.media.studio.client.user.id))this.stop({notify:false}).catch(()=>{});}
  add(id,track,publication){const sid=publication.trackSid;if(!sid)return;this.remove(sid);const dom=this.media.options.document||document,prepared=dom.createElement('video');prepared.autoplay=true;prepared.muted=true;prepared.playsInline=true;prepared.setAttribute('playsinline','');const element=track.attach(prepared);element.className='studio-room-video-source';element.hidden=false;dom.body.appendChild(element);if(element.play)element.play().catch(()=>{});this.tracks.set(sid,{id,track,publication,element,muted:!!publication.isMuted});this.media.changed();}
  remove(sid,track){const entry=this.tracks.get(sid);if(entry&&(!track||entry.track===track)){entry.track.detach().forEach(node=>node.remove());entry.element.remove();this.tracks.delete(sid);this.media.changed();}}
@@ -21,7 +26,7 @@ export default class RoomScreenShare {
   if(entry.shareId&&notify)await this.command('screen-off',{shareId:entry.shareId},entry).catch(()=>{});
  }
  async stopPresentation(){const state=this.state();if(this.local)return this.stop();if(state.shareId)return this.command('screen-off',{shareId:state.shareId});}
- async toggle(){
+ async toggle(panelId=this.targetPanelId){
   if(this.enabled)return this.stop();if(this.pending)return this.pending;const m=this.media;if(m.status!=='connected')throw Error('Conecta la sala antes de compartir pantalla.');if(!this.canShare())throw Error('Comparte desde un PC con un navegador compatible y una conexión segura.');if(this.state().presenterId)throw Error('Ya hay una presentación en curso.');
   const generation=m.generation,connection=m.connection,roomId=m.studio.room.id;
   // The SDK calls getDisplayMedia synchronously here, within the click. Do not
@@ -32,8 +37,10 @@ export default class RoomScreenShare {
     const tracks=await capture,track=tracks.find(t=>t.kind==='video');for(const extra of tracks)if(extra!==track)extra.stop();if(!track)throw Error('No se recibió una imagen de pantalla.');
     entry={track,native:track.mediaStreamTrack,connection,generation,roomId,published:false,cancelled:false};if(generation!==m.generation){track.stop();return;}this.local=entry;entry.ended=()=>{if(this.local===entry)this.stop({ended:true}).catch(()=>{});};entry.native.addEventListener('ended',entry.ended);entry.native.contentHint='detail';
     if(entry.native.readyState==='ended')throw Error('La captura de pantalla ya terminó.');
-    const state=await this.command('screen-on',{monitor:this.monitorPose()},entry);entry.shareId=state&&state.shareId;
+    const state=await this.command('screen-on',{monitor:this.monitorPose(),panelId},entry);entry.shareId=state&&state.shareId;
     if(generation!==m.generation||entry.cancelled){if(entry.shareId)await this.command('screen-off',{shareId:entry.shareId},entry).catch(()=>{});track.stop();return;}
+    this.targetPanelId=undefined;
+    m.studio.workshop?.poll();
     const source=m.sdk.Track.Source.ScreenShare,wire=m.sdk.Track.sourceToProto?m.sdk.Track.sourceToProto(source):source,start=performance.now();while(connection.localParticipant.permissions&&(connection.localParticipant.permissions.canPublish===false||connection.localParticipant.permissions.canPublishSources&&!connection.localParticipant.permissions.canPublishSources.includes(wire))){if(entry.cancelled||generation!==m.generation)break;if(performance.now()-start>3500)throw Error('No se pudo autorizar la presentación. Intenta de nuevo.');await new Promise(resolve=>setTimeout(resolve,50));}
     if(entry.cancelled||generation!==m.generation){track.stop();return;}
     const publication=await connection.localParticipant.publishTrack(track,{source,name:'Presentación de pantalla',stream:'presentation',videoCodec:'vp8',simulcast:false,screenShareEncoding:{maxBitrate:2500000,maxFramerate:15},degradationPreference:'maintain-resolution'});entry.published=true;entry.trackSid=publication.trackSid;
@@ -43,5 +50,5 @@ export default class RoomScreenShare {
    }
   })().finally(()=>{if(this.pending===pending)this.pending=null;m.changed();});this.pending=pending;m.changed();return pending;
  }
- disconnected(){this.stop().catch(()=>{});this.pending=null;for(const sid of [...this.tracks.keys()])this.remove(sid);this.error='';}
+ disconnected(){this.stop().catch(()=>{});this.pending=null;this.targetPanelId=undefined;for(const sid of [...this.tracks.keys()])this.remove(sid);this.error='';}
 }

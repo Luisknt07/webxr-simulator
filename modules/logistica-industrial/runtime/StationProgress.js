@@ -103,7 +103,7 @@ export default class StationProgress {
     return {simulation:captureSimulation(simulation), panels, savedAt:Date.now(),
           workshopPanelPoses:this.workshop?.captureLocalPanelPoses(),
           workshop:this.workshop?.view?.capturePanelLayout?.(),
-          demo:operations?.exportLedger?.(), practice:editor?.practiceController?.roomLedger?.(),
+          demo:extension?.exportLedger?.() ?? operations?.exportLedger?.(), practice:editor?.practiceController?.roomLedger?.(),
           paused:ctx.demo?.paused ?? editor?.simulationPaused, position:ctx.cameraRig?.position.toArray(), heading:ctx.cameraRig?.quaternion.toArray()};
   }
 
@@ -170,7 +170,7 @@ export default class StationProgress {
         if (!current()) return;
         if (!data) throw Error('La partida elegida ya no está disponible en este escenario.');
         restoreSimulation(simulation, data.simulation, {reuse:true});
-        operations?.applyLedger?.(data.demo);
+        (extension?.applyLedger ? extension : operations)?.applyLedger?.(data.demo);
         if (data.practice) editor?.practiceController?.applyRoomLedger?.(data.practice);
         if (ctx.demo?.setPaused) ctx.demo.setPaused(!!data.paused);
         else if (editor) editor.simulationPaused = !!data.paused;

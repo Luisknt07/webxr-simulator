@@ -132,7 +132,7 @@ class SpatialPanelGrip {
       g.gain = desktop ? 1.15 / Math.max(.4, g.initialDepth) : 1.15 / Math.max(.65, g.distance || 0);
     } else if (grip.kind === 'resize') {
       const area = face.userData.spatialPanelResizeArea;
-      if (face.userData.spatialPanelHandle || (area && !area.anchorOpposite)) {
+      if (face.userData.spatialPanelControls || face.userData.spatialPanelHandle || (area && !area.anchorOpposite)) {
         const center = frame.getWorldPosition(new THREE.Vector3());
         center.addScaledVector(g.plane.normal, -g.plane.distanceToPoint(center));
         g.diagonal = g.start.clone().sub(center);

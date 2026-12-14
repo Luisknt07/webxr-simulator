@@ -25,13 +25,17 @@ export default class RoomPresentationView {
  }
  closeExpanded(){if(!this.overlay)return;const overlay=this.overlay;this.overlay=null;if(this.element&&this.studio.roomMedia.screen.element()===this.element)this.dom.body.appendChild(this.element);if(this.dom.fullscreenElement===overlay&&this.dom.exitFullscreen)this.dom.exitFullscreen().catch(()=>{});overlay.remove();if(this.previousFocus&&this.previousFocus.isConnected)this.previousFocus.focus();this.videoHost=null;}
  tick(){
-  const s=this.studio,state=s.roomMedia.screen.state();this.object.visible=!!s.room&&!!state.monitor&&!!state.presenterId;if(!this.object.visible){this.setElement(null);if(!s.room){this.closeExpanded();if(this.object.parent)this.object.parent.remove(this.object);}return;}
-  const scene=s.ctx.scene||s.editor.root;if(this.object.parent!==scene)scene.add(this.object);this.object.position.fromArray(state.monitor.position);this.object.quaternion.fromArray(state.monitor.quaternion);
-  const person=s.room.participants.find(p=>p.id===state.presenterId),name=person&&person.displayName||'Participante';this.paintLabel(state.presenterId?'Presenta '+name:'Sin presentación · comparte desde un PC');this.setElement(s.roomMedia.screen.element());
-  const ready=!!this.element&&this.element.readyState>=2,map=ready?this.videoTexture:this.placeholderTexture;if(this.screenMaterial.map!==map){this.screenMaterial.map=map;this.screenMaterial.needsUpdate=true;}
+  const s=this.studio,state=s.roomMedia.screen.state(),placed=Boolean(s.room&&state.monitor),active=placed&&Boolean(state.presenterId);
+  this.targetPanelId=active ? state.monitor.panelId || null : null;
+  // Old rooms can still have a saved pose without a workshop panel.
+  this.object.visible=placed&&!state.monitor.panelId;
+  if(!placed){this.setElement(null);this.closeExpanded();if(this.object.parent)this.object.parent.remove(this.object);return;}
+  if(this.object.visible){const scene=s.ctx.scene||s.editor.root;if(this.object.parent!==scene)scene.add(this.object);this.object.position.fromArray(state.monitor.position);this.object.quaternion.fromArray(state.monitor.quaternion);}
+  const person=s.room.participants.find(p=>p.id===state.presenterId),name=person&&person.displayName||'Participante';this.paintLabel(active?'Presenta '+name:'Sin presentación · comparte desde un PC');this.setElement(active?s.roomMedia.screen.element():null);
+  const ready=!!this.element&&!this.element.error&&this.element.readyState>=2&&this.element.videoWidth>0&&this.element.videoHeight>0,map=ready?this.videoTexture:this.placeholderTexture;if(this.screenMaterial.map!==map){this.screenMaterial.map=map;this.screenMaterial.needsUpdate=true;}
   const aspect=ready&&this.element.videoWidth/this.element.videoHeight;for(const face of this.faces)face.scale.set(aspect>0?Math.min(3.2,1.8*aspect):3.2,aspect>0?Math.min(1.8,3.2/aspect):1.8,1);
-  if(this.overlayTitle)this.overlayTitle.textContent=this.labelText;if(s.ctx.vrMode)this.closeExpanded();
+  if(this.overlayTitle)this.overlayTitle.textContent=this.labelText;if(!active||s.ctx.vrMode)this.closeExpanded();
  }
- clear(){this.object.visible=false;this.setElement(null);this.closeExpanded();if(this.object.parent)this.object.parent.remove(this.object);this.screenMaterial.map=this.placeholderTexture;this.screenMaterial.needsUpdate=true;}
+ clear(){this.targetPanelId=null;this.object.visible=false;this.setElement(null);this.closeExpanded();if(this.object.parent)this.object.parent.remove(this.object);this.screenMaterial.map=this.placeholderTexture;this.screenMaterial.needsUpdate=true;}
  dispose(){this.clear();if(this.object.parent)this.object.parent.remove(this.object);for(const g of this.geometries)g.dispose();for(const m of this.materials)m.dispose();this.placeholderTexture.dispose();this.labelTexture.dispose();}
 }

@@ -1,4 +1,5 @@
 import {mountGallery} from './Gallery.js';
+import {PUBLIC_SCENE_ID} from './GalleryData.mjs';
 import {createWelcomeNavigation} from './WelcomeNavigation.mjs';
 import {connectExperienceHeader} from '../../packages/navigation-ui/ExperienceHeader.js';
 import {setMenuActionLabel} from '../../packages/navigation-ui/ExperienceMenu.js';
@@ -10,9 +11,9 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
   onInteract(){const c=window.smartTwinViewer&&window.smartTwinViewer.context;if(c){c.input.reset();if(c.desktopLook)c.desktopLook.unlock();}}
 });
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
-const SCENE_URL = configuration.sceneURL || 'projects/smarttwin/scenes/vr-robot-dispatch.json';
+const SCENE_URL = configuration.sceneURL || 'projects/smarttwin/scenes/' + PUBLIC_SCENE_ID + '.json';
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
-let voiceUserId = '';
+let accountUserId = '';
 
 function accountURL() {
   const configured = configuration.workspaceURL || (configuration.apiOrigin ? new URL('login?next=%2Fplay', configuration.apiOrigin.replace(/\/?$/, '/')).href : configuration.backendAvailable === true ? new URL('/login?next=%2Fplay', document.baseURI).href : '');
@@ -59,21 +60,35 @@ function openEditor(sceneId) {
   window.location.assign(url.href);
 }
 
+function demoPlayURL(base) {
+  const url = new URL('/play', base);
+  url.searchParams.set('scene', PUBLIC_SCENE_ID);
+  return url;
+}
+
 async function openRooms(){
   const access=accountURL();
   const ctx=activeBrowser&&activeBrowser.context,session=ctx&&ctx.renderer.xr.getSession();
   if(ctx){ctx.input.reset();if(ctx.desktopLook)ctx.desktopLook.unlock();}
   if(session&&session.end)try{await session.end();}catch(_){notice('Sal de RV antes de abrir la sala grupal.');return;}
   if(!access){openAccess('rooms');return;}
-  const target=new URL(access);target.pathname='/play';target.search='?scene=vr-robot-dispatch&panel=rooms';target.hash='';
+  const target=demoPlayURL(access);target.searchParams.set('panel','rooms');
   window.location.assign(target.href);
 }
 byId('rooms-access').addEventListener('click',openRooms);
 
 async function start(isCurrent) {
+  await gallery.ready;
+  if (!isCurrent()) return null;
+  if (accountUserId) {
+    // The workspace player and editor resolve the same account original. It can
+    // contain assets that the static viewer is deliberately unable to render.
+    window.location.replace(demoPlayURL(document.baseURI).href);
+    return null;
+  }
   const {startDemo} = await import(/* webpackChunkName: "demo-scene" */ './DemoScene.js');
   if (!isCurrent()) return null;
-  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, openEditor, getVoiceUserId: () => voiceUserId, onBrowser(browser) {
+  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
     activeBrowser = browser;
     return () => {if (activeBrowser === browser) activeBrowser = null;};
   }});
@@ -95,7 +110,7 @@ try {
   else editorLink.addEventListener('click',event=>{event.preventDefault();openAccess();});
   gallery = mountGallery({document, configuration, baseURI: document.baseURI, fetcher: (url, options) => fetch(url, options), workspaceURL, onAccess: openAccess,
     onStateChange(state) {
-      voiceUserId = state.backend && state.user ? state.user.id : '';
+      accountUserId = state.backend && state.user ? state.user.id : '';
       const target = state.user && state.backend ? new URL('/play', document.baseURI).href : workspaceURL || '#workspace-access';
       practiceURL=state.backend?target:workspaceURL;
       accessLinks.forEach(link => {link.href = target;});

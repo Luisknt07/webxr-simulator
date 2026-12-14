@@ -7,18 +7,26 @@ function visible(object) { for (let node = object; node; node = node.parent) if 
 export default class PalletQueueRuntime {
   constructor(runtime) { this.runtime = runtime; this.sequence = 0; this.identificationLabels = new Map(); this.nextIdentificationAt = 0; }
 
-  /** Restore custody only for authored products already resting in their configured store. */
+  /** Seed explicit storage slots and accept the saved poses of older stock. */
   seedAuthoredStock(strict = false) {
     const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
     const original = new THREE.Vector3(), orientation = new THREE.Quaternion();
     let count = 0;
     for (const product of this.runtime.products.values()) {
-      const sourceId = product.record?.components.product?.config.sourceId;
-      const source = this.runtime.records.get(sourceId);
+      const config = product.record?.components.product?.config;
+      const source = this.runtime.records.get(config?.sourceId);
       if (!source?.components.palletQueue || product.item?.palletOwnerId || product.item?.beltId || product.vehicleOwnerId || product.heldBy) continue;
       product.object.updateWorldMatrix(true, false);
       const worldBounds = product.bounds.clone().applyMatrix4(product.object.matrixWorld);
+      const assigned = config.initialStorageSlot > 0;
       const remapped = this.runtime.equipmentDesign?.initialRackPlacement(source, product, worldBounds);
+      if (assigned && !remapped) {
+        const placement = this.placement(source, product, [], undefined, false, undefined, config.initialStorageSlot - 1);
+        const entry = placement && this.runtime.sourceRuntime.entryForProduct(source, product);
+        if (entry && this.receive(source, entry, true, placement)) count++;
+        else if (strict) throw new Error('No se pudo usar la posición de inventario de '+product.object.name+'.');
+        continue;
+      }
       const placement = remapped || this.placement(source, product, [], worldBounds.getCenter(new THREE.Vector3()));
       if (placement) placement.matrix.decompose(position, rotation, scale);
       if (!placement || (!remapped && (product.object.getWorldPosition(original).distanceTo(position) > .04 || product.object.getWorldQuaternion(orientation).angleTo(rotation) > .04))) {
@@ -629,7 +637,7 @@ export default class PalletQueueRuntime {
     reservations.forEach(value => occupied.add(value.globalSlot === undefined ? value.slot : value.globalSlot));
     let best = null;
     for (let globalSlot = 0; globalSlot < component.config.capacity; globalSlot++) {
-      if (occupied.has(globalSlot)) continue;
+      if (occupied.has(globalSlot) || requestedIndex !== undefined && requestedIndex !== globalSlot) continue;
       const palletIndex = Math.floor(globalSlot / perPallet), slot = globalSlot % perPallet, pallet = component.pallets[palletIndex];
       if (!pallet) continue;
       let target;

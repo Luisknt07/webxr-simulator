@@ -1,12 +1,80 @@
 .studio-room-video-source{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;pointer-events:none}
-.studio-station-browser-layer{overflow:hidden;pointer-events:none}
-.studio-station-browser{width:1024px;height:576px;box-sizing:border-box;display:flex;flex-direction:column;background:rgba(24,37,56,.88);color:#eef6ff;border:1px solid #e6f1ff40;border-radius:32px;overflow:hidden;font:18px 'Segoe UI',Arial,sans-serif;backface-visibility:hidden;box-shadow:0 12px 36px #08132230;pointer-events:auto}
-.studio-station-browser-bar{display:flex;align-items:center;gap:8px;padding:14px 18px;background:#1d2b40ed;margin:0;flex:0 0 auto}
-.studio-station-browser button,.studio-station-browser a{font:inherit;border-radius:7px;cursor:pointer}
-.studio-station-browser button{border:1px solid #e3f0ff30;padding:10px 15px;background:#eef5ff10;color:#eef7ff;white-space:nowrap;border-radius:16px}
-.studio-station-browser button:hover{background:#a6eadb;color:#102c31}
-.studio-station-browser-bar input{flex:1;min-width:0;padding:11px 18px;border:1px solid #e0f0ff29;border-radius:24px;font:inherit;background:#111f32a6;color:#eef7ff}
-.studio-station-browser-links{display:flex;align-items:center;gap:12px;padding:9px 18px;font-size:14px;background:#25344aeb;flex:0 0 auto}
-.studio-station-browser-links a{color:#b8ebdf;white-space:nowrap}.studio-station-browser-links span{flex:1}.studio-station-browser-links button{padding:5px 9px;font-size:14px}
-.studio-station-browser-content{flex:1;min-height:0;position:relative;background:white}.studio-station-browser-content iframe{display:block;width:100%;height:100%;border:0;background:white}
-.studio-station-browser-home{box-sizing:border-box;padding:30px 40px;height:100%;background:linear-gradient(135deg,#405570ed,#23334bea);color:#eef6ff}.studio-station-browser-home h1{font-size:34px;margin:0 0 14px;font-weight:600;letter-spacing:-.6px}.studio-station-browser-home p{font-size:20px;line-height:1.4;color:#ccd9e8}.studio-station-browser-home>div{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:24px 0}.studio-station-browser-home button{padding:19px;background:#f0f7ff0d;font-size:20px;text-align:left;border-radius:22px}
+
+.studio-station-browser-layer{position:fixed;overflow:hidden;pointer-events:none;z-index:800}
+body:has(.studio-station-browser-layer > .studio-station-browser:not([inert])) :is(#desktop-reticle,.viewer-reticle){
+  z-index:805;box-shadow:0 0 0 1px #07151d,0 1px 4px #000c;
+}
+.studio-station-browser{box-sizing:border-box;overflow:hidden;background:#0b121a;color:#eef6ff;font:18px system-ui,sans-serif}
+.studio-station-browser-layer > .studio-station-browser{
+  position:absolute;left:0;top:0;width:1024px;height:576px;border-radius:32px;
+  transform-origin:0 0;backface-visibility:hidden;pointer-events:auto;
+}
+.studio-station-browser-layer > .studio-station-browser[inert]{opacity:0;pointer-events:none}
+.studio-station-browser-layer[data-look-locked] > .studio-station-browser{pointer-events:none}
+@media (hover:hover) and (pointer:fine){
+  body:has(.studio-station-browser-layer[data-monitor-controls]) :is(#desktop-reticle,.viewer-reticle),
+  body:has(.studio-station-browser-layer:not([data-look-locked]) > .studio-station-browser:not([inert]):hover) :is(#desktop-reticle,.viewer-reticle){visibility:hidden}
+}
+.studio-station-browser-content{width:100%;height:100%;position:relative}
+.studio-station-browser-content iframe,.studio-station-browser-content video{display:block;width:100%;height:100%;border:0}
+.studio-station-browser-content iframe{background:#fff}
+.studio-station-browser-content video{object-fit:contain;background:#060b10}
+.studio-monitor-message{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;background:#172832;color:#e9f9f5}
+.studio-monitor-message a{color:#b5eedc}
+.studio-monitor-audio{position:absolute;bottom:18px;right:18px;padding:10px 15px;border:1px solid #83baad;border-radius:10px;background:#142d35;color:#edf9f6;font:600 18px system-ui,sans-serif;cursor:pointer}
+
+.studio-station-browser-home{box-sizing:border-box;padding:clamp(20px,4vw,48px);height:100%;overflow:auto;background:var(--monitor-background,#222f43);color:var(--monitor-text,#fff)}
+.studio-station-browser-home::before{content:"";display:block;width:58px;height:4px;border-radius:2px;margin-bottom:20px;background:var(--monitor-accent,#a7e9dc)}
+.studio-station-browser-home h1{font-size:34px;margin:0 0 14px;font-weight:650;letter-spacing:-.6px;overflow-wrap:anywhere}
+.studio-station-browser-home p{font-size:20px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.studio-monitor-walk{
+  position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:812;
+  padding:9px 15px;border:1px solid #78a99d;border-radius:9px;background:#142d35;color:#edf9f6;
+  font:600 14px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 18px #090f2360;
+}
+.studio-monitor-walk[hidden]{display:none}
+.studio-monitor-walk:hover,.studio-monitor-walk:focus-visible{background:#244e52}
+
+.studio-monitor-preview{box-sizing:border-box;width:min(940px,calc(100% - 28px));max-width:none;padding:16px;border:1px solid #486375;border-radius:14px;background:#172832;color:#eff8fa}
+.studio-monitor-preview::backdrop{background:#0d1822aa}
+.studio-monitor-preview header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+.studio-monitor-preview h2{flex:1;font:650 17px system-ui,sans-serif;margin:0;overflow-wrap:anywhere}
+.studio-monitor-preview header a{color:#b5eedc;font:14px system-ui,sans-serif}
+.studio-monitor-preview header button{padding:7px 12px;border:1px solid #55737b;border-radius:7px;background:#253e47;color:inherit;font:600 14px system-ui,sans-serif;cursor:pointer}
+.studio-monitor-preview .studio-station-browser{
+  position:relative;width:100%;aspect-ratio:16/9;min-height:200px;
+  max-height:calc(100dvh - 175px);border-radius:9px
+}
+.studio-monitor-preview .studio-station-browser-content{position:absolute;inset:0}
+.studio-monitor-youtube-cover{position:absolute;inset:0;display:grid;place-items:center;background:#223342}
+.studio-monitor-youtube-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.studio-monitor-youtube-cover button{
+  position:relative;min-height:46px;padding:10px 18px;border:1px solid #b2e7dd;border-radius:8px;
+  background:#14303a;color:#f2fbfa;font:650 16px system-ui,sans-serif;cursor:pointer
+}
+.studio-monitor-youtube-cover button:hover{background:#214b55}
+.studio-monitor-youtube-cover button:focus-visible{outline:2px solid #a7e9dc;outline-offset:4px}
+.studio-monitor-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 14px;margin-bottom:12px;font:14px system-ui;color:#b4e4dd}
+.studio-monitor-source span{color:#d5e4ec;overflow-wrap:anywhere}
+.studio-monitor-preview-hint{margin:12px 0 0;color:#c3d7e1;font:13px/1.45 system-ui}
+.studio-monitor-loading{position:absolute;top:0;left:0;right:0;z-index:1;margin:0;padding:12px;background:#233d48;color:#eff8fa;font:14px system-ui}
+.studio-monitor-loading a{color:#b5eedc}
+.studio-station-browser.studio-monitor-address{display:flex;flex-direction:column;gap:14px;padding:26px 30px;background:#13252f;border:2px solid #55717c}
+.studio-monitor-address header,.studio-monitor-address form{display:flex;align-items:center;gap:12px}
+.studio-monitor-address header{justify-content:space-between}
+.studio-monitor-address h2{margin:0;font:650 34px/1.2 system-ui}
+.studio-monitor-address input{
+  box-sizing:border-box;flex:1;min-width:0;min-height:57px;padding:10px 16px;
+  border:1px solid #68838d;border-radius:10px;background:#0c1b24;color:#f5fbff;font:27px system-ui
+}
+.studio-monitor-address-actions{display:flex;flex-shrink:0;gap:10px}
+.studio-monitor-address button{
+  padding:8px 16px;min-height:51px;border:1px solid #55737b;border-radius:10px;
+  background:#253e47;color:#eff8fa;font:600 22px/1.2 system-ui;cursor:pointer
+}
+.studio-monitor-address-actions .studio-monitor-primary{min-height:57px;background:#a7e9dc;color:#142b35;border-color:#a7e9dc}
+.studio-monitor-address button:disabled{opacity:.55;cursor:wait}
+.studio-monitor-address :is(button,input):focus-visible{outline:2px solid #a7e9dc;outline-offset:2px}
+.studio-monitor-address-error{margin:0;color:#ffd4bd;font:24px/1.35 system-ui}
+.studio-monitor-address-error:empty{display:none}

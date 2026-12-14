@@ -23,12 +23,16 @@ function attributesOf(geometry) {
   return attributes.map(attribute => attribute.isInterleavedBufferAttribute ? attribute.data : attribute);
 }
 
-function collectMaterial(value, target) {
-  (Array.isArray(value) ? value : [value]).filter(material => material && material.isMaterial).forEach(material => {
-    if (target.materials.has(material)) return; target.materials.add(material);
-    // Uniform structures are visited only during the periodic resource scan.
-    const seen = new Set(); Object.keys(material).forEach(key => texturesIn(material[key], target.textures, seen));
-  });
+function collectMaterial(material, target) {
+  if (Array.isArray(material)) {
+    for (const groupMaterial of material) collectMaterial(groupMaterial, target);
+    return;
+  }
+  if (!material?.isMaterial || target.materials.has(material)) return;
+  target.materials.add(material);
+  // Uniform structures are visited only during the periodic resource scan.
+  const seen = new Set();
+  for (const key of Object.keys(material)) texturesIn(material[key], target.textures, seen);
 }
 function collectTarget(value, target) {
   if (!value || !value.isWebGLRenderTarget || target.renderTargets.has(value)) return;
@@ -303,10 +307,10 @@ export default class ScenePerformance {
     this.elapsed += Math.max(0, Number.isFinite(delta) ? delta : 0);
     // A continuous transform/paint drag can invalidate every frame. Expensive
     // ownership/texture scans stay at most once a second, except room switches.
-    // A stable immersive scene has no authoring/history changes. Keep its
-    // accounting work away from most XR frames; actual edits still reconcile
-    // within one second, and switching a room reconciles immediately above.
-    const scanInterval = this.ctx.vrMode && !this.dirty ? 4 : 1;
+    // Stable presentations can sample resource ownership less often. Edits
+    // still reconcile within one second and room switches reconcile immediately.
+    const stablePresentation = !this.dirty && (this.ctx.vrMode || this.ctx.editor?.active === false);
+    const scanInterval = stablePresentation ? 4 : 1;
     if (this.elapsed >= scanInterval) this.reconcile();
     this.frame++;
     this.frustums.length = 0;

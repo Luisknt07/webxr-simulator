@@ -9,6 +9,7 @@ const Ray=new Function('THREE','EventDispatcher',source('packages/render-three/s
 const Teleport=new Function('THREE',source('packages/render-three/src/Teleport.js').replace('default class Teleport','return class Teleport'))(THREE);
 const {createXRGrip,updateXRGrip,disposeXRGrip}=require('../support/load-xr-grip.js')(THREE);
 const {RoomWorkshop}=require('../support/load-room-presence.cjs');
+const behaviorSchema=require('../../modules/logistica-industrial/contracts/behaviors.js');
 const vec=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 
 test('whole-hand grip uses measured wrist and curled finger joints, tolerates an occluded thumb and cancels a missing wrist',()=>{
@@ -118,8 +119,21 @@ test('a trigger and a hand pinch operate the workshop bars and resize the worksh
  f.rig.add(left);
  const controllerData = f.ray.addController(left,{handedness:'left',targetRayMode:'tracked-pointer'});
  try {
+  const {editor}=f.w.studio;
+  const owners=['website','presentation'].map((startMode,index)=>{
+   const owner=new THREE.Group(), config=behaviorSchema.defaultBehavior('workshopBrowser');
+   Object.assign(config,{startMode,startUrl:'https://example.test/',showAddress:startMode==='website'});
+   Object.assign(owner.userData,{editorId:'custom-'+startMode,editorDescriptor:{type:'workshopSurface'},editorBehaviors:[config]});
+   owner.position.set(index===0?-5:5,1.6,-3);
+   editor.root.add(owner);
+   return owner;
+  });
+  editor.document={getObjects:()=>owners,getBehaviors:object=>behaviorSchema.normalizeBehaviors(object.userData.editorBehaviors)};
+  f.w.tick();
+  assert.equal(f.w.projectSurfaces.size,2);
+
   for (const {item,node,frame,grip,bar,resizeMarks} of f.w.view.nodes.values()) {
-   const data = item.kind === 'board' ? controllerData : f.hand.data;
+   const data = item.kind === 'board' || item.type === 'presentation' ? controllerData : f.hand.data;
    const controller = data.controller;
    const step = () => {
     if (data.inputSource.hand) f.hand.place(controller.getWorldPosition(vec()),vec(0,0,1),{pinch:true});
@@ -152,7 +166,8 @@ test('a trigger and a hand pinch operate the workshop bars and resize the worksh
    const shift = (x,y,z=0) => {controller.position.add(vec(x,y,z));step();};
    const click = action => {aim(toolbar(action));press();release();};
 
-   assert.equal(bar.planes[0].userData.spatialPanelControls.length,5);
+   const controlCount=item.kind==='browser'?6:5;
+   assert.equal(bar.planes[0].userData.spatialPanelControls.length,controlCount);
 
    const initial = frame.position.clone();
    aim(toolbar('move'));
@@ -184,6 +199,17 @@ test('a trigger and a hand pinch operate the workshop bars and resize the worksh
    release();
    assert(frame.scale.x > 1.05);
 
+   if (item.kind==='browser') {
+    const size=frame.scale.x, target=toolbar('resize');
+    const outward=target.clone().sub(frame.getWorldPosition(vec())).setZ(0).normalize().multiplyScalar(.24);
+    aim(target);
+    press('resize');
+    shift(outward.x,outward.y);
+    release();
+    assert(frame.scale.x>size+.04,'A visible toolbar grip scales the monitor outside the player');
+    assert.equal(frame.scale.x,frame.scale.y);
+   }
+
    const layout = f.w.view.capturePanelLayout()[item.id];
    aim(toolbar('minimize'));
    press();
@@ -192,7 +218,7 @@ test('a trigger and a hand pinch operate the workshop bars and resize the worksh
    assert(!face.visible && bar.planes[0].parent === frame);
    click('restore');
    assert(face.visible);
-   assert.equal(bar.planes[0].userData.spatialPanelControls.length,5);
+   assert.equal(bar.planes[0].userData.spatialPanelControls.length,controlCount);
    click('close');
    assert.equal(bar.mode,'closed');
    assert(!face.visible && bar.planes[0].parent === node);
@@ -200,17 +226,89 @@ test('a trigger and a hand pinch operate the workshop bars and resize the worksh
    assert.equal(bar.mode,'open');
    assert(face.visible);
    assert.deepEqual(f.w.view.capturePanelLayout()[item.id],layout);
-   assert.equal(bar.planes[0].userData.spatialPanelControls.length,5);
+   assert.equal(bar.planes[0].userData.spatialPanelControls.length,controlCount);
   }
  } finally {f.dispose();}
 });
 
-test('an index touch draws across a board corner and lifting it ends the stroke',async()=>{
+test('the address keyboard uses the headset pose and accepts both an index tap and a controller trigger',async()=>{
+ const f=await workshopFixture();
+ const controller=new THREE.Group();
+ f.rig.add(controller);
+ const trigger=f.ray.addController(controller,{handedness:'left',targetRayMode:'tracked-pointer'});
+ try {
+  const headset=new THREE.PerspectiveCamera();
+  headset.position.set(.3,1.22,-.8);
+  headset.rotation.set(-.28,.55,0,'YXZ');
+  f.rig.add(headset);
+  f.ctx.renderer.xr.isPresenting=true;
+  f.ctx.renderer.xr.getCamera=()=>headset;
+  f.scene.updateMatrixWorld(true);
+  f.w.dom={createElement:()=>({getContext:()=>({fillRect(){},fillText(){}})})};
+  const monitor=[...f.w.view.nodes.values()].find(entry=>entry.item.kind==='browser');
+  f.w.openAddress(monitor.item);
+  const address=f.w.monitorAddress, face=address.mesh;
+  const eye=headset.getWorldPosition(vec());
+  const forward=vec(0,0,-1).applyQuaternion(headset.quaternion).setY(0).normalize();
+  const center=eye.clone().addScaledVector(forward,.48).add(vec(0,-.24));
+  assert(face.getWorldPosition(vec()).distanceTo(center)<1e-6);
+  const normal=vec(0,0,1).transformDirection(face.matrixWorld);
+  assert(normal.distanceTo(eye.clone().sub(center).normalize())<1e-6);
+  const {width,height}=face.geometry.parameters, canvas=face.material.map.image;
+  const point=key=>{
+   const cap=address.regions.find(region=>region.key===key);
+   assert(cap);
+   return face.localToWorld(vec(width*((cap.x+cap.width/2)/canvas.width-.5),height*(.5-(cap.y+cap.height/2)/canvas.height)));
+  };
+
+  f.hand.controller.visible=false;
+  const touch=(key,gap)=>{f.hand.place(point(key).addScaledVector(normal,gap),normal);f.step();};
+  touch('key:0:0',.12);
+  touch('key:0:0',.006);
+  touch('key:0:0',.004);
+  assert.equal(address.value,'1','Keeping the index on a key enters it once');
+  touch('key:0:0',.12);
+  touch('key:0:9',.006);
+  assert.equal(address.value,'10','Another key is reachable after lifting the index');
+  touch('key:0:9',.12);
+
+  headset.position.x+=.1;
+  headset.rotateY(.2);
+  f.step();
+  assert(face.getWorldPosition(vec()).distanceTo(center)<1e-6,'Head motion leaves the active keys in place');
+  const click=key=>{
+   controller.position.copy(eye).add(vec(-.16,-.18,.03));
+   controller.quaternion.setFromUnitVectors(vec(0,0,-1),point(key).sub(controller.position).normalize());
+   f.step();
+   assert.equal(trigger.currentIntersection?.intersection.object,face);
+   f.ray.onSelectStart({target:controller});
+   f.ray.onSelectEnd({target:controller});
+  };
+  click('key:1:2');
+  assert.equal(address.value,'10e');
+  click('close');
+  assert.equal(address.mesh,null);
+  assert(!f.w.controlsState.colliderMesh.includes(face));
+  f.w.openAddress(monitor.item);
+  f.ctx.studioMenuOpen=true;
+  f.w.tick();
+  assert.equal(address.mesh,null,'A different immersive menu takes over the keyboard input');
+ } finally {f.dispose();}
+});
+
+test('an index touch draws across a board corner after a level change and lifting it ends the stroke',async()=>{
  const f = await workshopFixture();
  try {
   const board = [...f.w.view.nodes.values()].find(entry => entry.item.kind === 'board');
   const face = board.resizeMarks.parent;
   f.hand.controller.visible = false;
+  f.ray.deactivateAll();
+  f.w.ctx.roomTransition = true;
+  f.w.tick();
+  assert(!f.ray.currentStates.includes(f.w.controlsState));
+  f.w.ctx.roomTransition = false;
+  f.w.tick();
+  assert(f.ray.currentStates.includes(f.w.controlsState));
   f.w.stationAction('draw',board.item.id);
   const touch = (x,y,gap) => {f.hand.place(face.localToWorld(vec(x,y,gap)));f.step();};
   touch(-1.08,.58,.12);
