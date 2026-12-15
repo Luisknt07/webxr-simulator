@@ -65,6 +65,21 @@ async function run() {
   await assert.rejects(() => tabs.open({id: 'e', name: 'e', document: originalA}), /4 proyectos abiertos/); assert.equal(editor.currentProject.id, 'd'); assert.equal(tabs.entries.size, 4);
   const count = applies; editor.importingFiles = true; await assert.rejects(() => tabs.activate('project:a'), /operación actual/); editor.importingFiles = false; assert.equal(applies, count);
   editor.ctx.studio.client.user = {id: 'owner-b'}; tabs.syncIdentity(); assert.equal(tabs.entries.size, 0); assert.equal(editor.objectClipboard, null); assert.equal(tabs.retainedSnapshots().length, 0);
-  tabs.dispose(); await privacyRaces(); console.log('Project tabs: dirty state, original CPU objects, undo/redo, camera, isolated clipboards, quota failure, permissions, four-tab limit, account epochs and delayed apply/restore/save logout isolation passed.');
+  tabs.dispose();
+
+  const preview = privacyFixture(), draft = await preview.tabs.stash();
+  preview.editor.active = false;
+  preview.editor.currentProject = {librarySceneId: 'original-vertigo', access: {canEdit: false}};
+  preview.tabs.original.apply = async project => {
+    preview.editor.currentProject = project;
+    preview.editor.dirty = false;
+    preview.editor.updateStatus();
+  };
+  await preview.tabs.restore(draft);
+  assert(preview.editor.dirty, 'Returning from an original restores unsaved changes after loading status updates.');
+  assert(preview.tabs.entries.get(draft.key).dirty);
+  preview.tabs.dispose();
+
+  await privacyRaces(); console.log('Project tabs: dirty state, original CPU objects, undo/redo, camera, isolated clipboards, quota failure, permissions, four-tab limit, account epochs and delayed apply/restore/save logout isolation passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

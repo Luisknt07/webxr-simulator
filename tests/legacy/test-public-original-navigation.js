@@ -27,6 +27,24 @@ async function run() {
       const pendingVisit = view.visitPublicRoom('panorama1'); await Promise.resolve(); view.identityGeneration++; pending.resolve(payload('original-panorama1')); assert.equal(await pendingVisit, false); assert.equal(applications.length, staleCount, 'A late portal response cannot replace a newly authorized identity/world.');
       assert.equal(await view.visitPublicRoom('../private'), false);
     }
+    const original = {name: 'Sala principal', access: {canEdit: true}, catalogOriginal: {source: 'library', sceneId: 'original-hall'}};
+    const requests = [], saved = {project: original, roomId: 'hall', dirty: true};
+    const editor = {currentProject: original, roomId: 'hall', editorEnabled: true, active: false, ctx: {}, returnButton: {},
+      serverCapabilities: {catalogOriginalEdits: true, privateProjects: true}, projectSync: {stop() {}}, canEditDocument() {return this.currentProject.access.canEdit;},
+      stopRuntime() {}, startRuntime() {}, async applyServerProject(project, options) {this.currentProject = project; this.roomId = options.roomId;},
+      projectTabs: {async stash() {return saved;}, async restore(entry) {assert.equal(entry, saved); editor.currentProject = entry.project; editor.roomId = entry.roomId; editor.dirty = entry.dirty;}},
+      projectClient: {async getCatalogScene(source, id) {requests.push([source,id]); const project = payload(id).project;
+        return {...project, id: 'library-' + id, librarySceneId: id, publicSceneId: undefined, access: {canEdit: false}};}}};
+    const view = new View(editor); view.user = {id: 'owner'};
+    assert(await view.visitOriginalRoom('vertigo')); assert.equal(editor.currentProject.librarySceneId, 'original-vertigo');
+    assert.equal(editor.returnButton.hidden, false); assert.equal(view.originalReturnEntry(), saved);
+    assert(await view.visitOriginalRoom('panorama1')); assert.equal(view.originalReturnEntry(), saved);
+    assert(await view.visitOriginalRoom('hall')); assert.equal(editor.currentProject, original); assert.equal(editor.dirty, true);
+    assert.deepEqual(requests, [['library','original-vertigo'],['library','original-panorama1']]);
+    editor.currentProject = {id: 'private-project', access: {canEdit: true}};
+    assert.equal(await view.visitOriginalRoom('sound'), false, 'Private levels need an explicit original portal.');
+    editor.ctx.studio = {room: {id: 'shared'}};
+    assert.equal(await view.visitOriginalRoom('sound', true), false);
     console.log('Public original navigation: server and Pages explicit native URLs, lazy single-room portal projections, read-only scope, template/private restrictions, policy reversal and stale-identity cancellation passed.');
   } finally {global.document = previousDocument; global.fetch = previousFetch;}
 }

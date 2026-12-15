@@ -16,13 +16,17 @@ export default class SceneCreationDialog {
     element('h2', isProject ? 'Crear proyecto' : 'Crear escenario', form); element('p', isProject ? 'Elige el primer escenario del nuevo proyecto. Tu proyecto actual conserva sus cambios.' : 'Elige cómo empezar. Cada opción crea un nivel independiente dentro del proyecto actual.', form, 'ed-hint');
     const field = element('label', isProject ? 'Nombre del proyecto' : 'Nombre del escenario', form), name = element('input', undefined, field); name.type = 'text'; name.maxLength = isProject ? 120 : 160; name.value = options.name || (isProject ? 'Nuevo proyecto' : 'Nuevo escenario'); name.required = true;
     const choices = element('div', undefined, form, 'ed-scene-create-choices'); let kind = 'empty'; const controls = new Map();
-    const kinds = [['empty', 'Vacío', 'Suelo, cielo, iluminación y punto de entrada listos para configurar.'], ['template', 'Desde una plantilla', isProject ? 'Una línea funcional de los ejemplos incluidos.' : 'Una línea funcional incluida o una plantilla guardada en este proyecto.'], ['guided', 'Con guía', 'Describe el proceso y revisa una propuesta antes de construirlo.']];
+    const kinds = [['empty', 'Vacío', 'Suelo, cielo, iluminación y punto de entrada listos para configurar.'], ['template', 'Desde una plantilla', isProject ? 'Parte de la Sala principal o de un ejemplo incluido.' : 'Una línea funcional incluida o una plantilla guardada en este proyecto.'], ['guided', 'Con guía', 'Describe el proceso y revisa una propuesta antes de construirlo.']];
     kinds.forEach(([id, title, description]) => {
       const button = element('button', undefined, choices, 'ed-scene-create-choice'); button.type = 'button'; button.setAttribute('aria-pressed', String(id === kind));
       element('strong', title, button); element('span', description, button); controls.set(id, button);
       button.addEventListener('click', () => { kind = id; render(); });
     });
     const templateField = element('label', 'Plantilla de inicio', form), template = element('select', undefined, templateField);
+    if (isProject) {
+      const gallery = element('optgroup', undefined, template); gallery.label = 'Experiencias originales';
+      element('option', 'Sala principal con portales', gallery).value = 'original:hall';
+    }
     const included = element('optgroup', undefined, template); included.label = 'Ejemplos incluidos';
     STUDY_SCENES.forEach(scene => { const option = element('option', scene.family + ' · ' + scene.title, included); option.value = 'included:' + scene.id; });
     const saved = isProject ? [] : editor.document.studio && editor.document.studio.templates || [];
@@ -36,7 +40,8 @@ export default class SceneCreationDialog {
     const render = () => {
       controls.forEach((button, id) => button.setAttribute('aria-pressed', String(id === kind))); templateField.hidden = kind !== 'template';
       const definition = STUDY_SCENES.find(scene => 'included:' + scene.id === template.value), custom = saved.find(item => 'saved:' + item.id === template.value);
-      description.textContent = kind === 'template' ? definition ? definition.description : custom ? 'Se conservan las propiedades, funciones y vínculos internos de «' + custom.name + '».' : '' : kind === 'guided' ? 'La guía se abrirá en el nuevo escenario. La propuesta siempre se puede revisar antes de aplicarla.' : isProject ? 'Un proyecto independiente con un escenario preparado para tus equipos. El proyecto actual conserva sus cambios.' : 'Un espacio preparado para añadir tus propios equipos. Puedes deshacer la creación completa.';
+      const templateDescription = template.value === 'original:hall' ? 'Crea una copia de la Sala principal guardada, con sus funciones y portales. Puedes modificarla y añadir niveles a tu proyecto.' : definition ? definition.description : custom ? 'Se conservan las propiedades, funciones y vínculos internos de «' + custom.name + '».' : '';
+      description.textContent = kind === 'template' ? templateDescription : kind === 'guided' ? 'La guía se abrirá en el nuevo escenario. La propuesta siempre se puede revisar antes de aplicarla.' : isProject ? 'Un proyecto independiente con un escenario preparado para tus equipos.' : 'Un espacio preparado para añadir tus propios equipos. Puedes deshacer la creación completa.';
       submit.textContent = kind === 'guided' ? 'Crear y abrir la guía' : kind === 'template' ? 'Crear desde plantilla' : isProject ? 'Crear proyecto vacío' : 'Crear escenario vacío';
     };
     template.addEventListener('change', render); cancel.addEventListener('click', this.cancel);

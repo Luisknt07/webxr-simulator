@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
+import {nativeBehavior, declareNativeBehaviors, queuePortal} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 import * as panoballs from '../stations/PanoBalls.js';
 import * as paintings from '../stations/Paintings.js';
 import * as newsticker from '../stations/NewsTicker.js';
 import * as xylophone from '../stations/Xylophone.js';
 import * as graffiti from '../stations/Graffiti.js';
 import * as infopanels from '../stations/InfoPanels.js';
+import {separateHallLogo} from '../stations/HallLogo.js';
 
 var
   scene,
@@ -82,6 +83,7 @@ export function setup(ctx) {
     }
   });
 
+  separateHallLogo(hall);
   paintings.setup(ctx, hall);
   xylophone.setup(ctx, hall);
   graffiti.setup(ctx, hall);
@@ -121,11 +123,11 @@ export function setup(ctx) {
     },
     onSelectStart: (intersection) => {
       const config = nativeBehavior(intersection.object, 'portal');
-      if (config && config.event !== 'release') ctx.goto = config.room;
+      if (config && config.event !== 'release') queuePortal(ctx, config);
     },
     onSelectEnd: intersection => {
       const config = nativeBehavior(intersection.object, 'portal');
-      if (config && config.event === 'release') ctx.goto = config.room;
+      if (config && config.event === 'release') queuePortal(ctx, config);
     }
   });
 

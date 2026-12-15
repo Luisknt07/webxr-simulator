@@ -536,6 +536,21 @@ export default class SceneDocument {
     return content;
   }
 
+  captureNativeTemplate(id) {
+    const entry = this.native.get(id);
+    if (!entry || entry.object === this.getRoot(entry.roomId)) throw new Error('El objeto original no está disponible.');
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3();
+    for (let path = id; path.includes('.'); path = path.slice(0, path.lastIndexOf('.'))) {
+      const state = this.native.get(path).state;
+      matrix.premultiply(new THREE.Matrix4().compose(position.fromArray(state.position), quaternion.fromArray(state.quaternion), scale.fromArray(state.scale)));
+    }
+    matrix.decompose(position, quaternion, scale);
+    const record = {...clone(entry.state), id, name: entry.name, descriptor: {nativeId: id}, interaction: {type: 'none'},
+      position: position.toArray(), quaternion: quaternion.toArray(), scale: scale.toArray()};
+    return {format: 'hello-webxr-object', version: 1, roomId: entry.roomId, record, sources: [['', id]]};
+  }
+
   async _instantiate(descriptor) {
     if (descriptor.type === 'cad') return this._cadVisual(descriptor);
     if (descriptor.prefab) return createIndustrialPrefab(descriptor.prefab, descriptor.variant);

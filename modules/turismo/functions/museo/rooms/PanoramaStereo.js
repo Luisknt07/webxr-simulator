@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
+import {nativeBehavior, declareNativeBehaviors, queuePortal} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 var panoL, panoR, context, editorRoot;
 
 export function setup(ctx) {
@@ -23,7 +23,7 @@ export function setup(ctx) {
     raycaster: false,
     onSelectStart: () => {
       const config = nativeBehavior(panoL, 'portal');
-      if (config && config.event === 'press') ctx.goto = config.room;
+      if (config && config.event === 'press') queuePortal(ctx, config);
     },
     onSelectEnd: onSelectEnd
   });
@@ -49,6 +49,6 @@ export function execute(ctx, delta, time) {
 
 export function onSelectEnd(evt) {
   const config = nativeBehavior(panoL, 'portal');
-  if (config && config.event === 'release') context.goto = config.room;
+  if (config && config.event === 'release') queuePortal(context, config);
 }
 

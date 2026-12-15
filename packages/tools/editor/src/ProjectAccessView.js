@@ -51,6 +51,61 @@ export default class ProjectAccessView {
     editor.accessLoadFailed = false; editor.projectSync.stop(); editor.dirty = false;
     return true;
   }
+  isLibraryOriginal(project = this.editor.currentProject) {
+    const original = project?.catalogOriginal;
+    const sceneId = project?.librarySceneId || (original?.source === 'library' && original.sceneId);
+    return ROOMS.some(id => sceneId === 'original-' + id);
+  }
+  originalReturnEntry() {
+    const preview = this.originalPreview;
+    return preview?.project === this.editor.currentProject && preview?.identity === this.identityGeneration ? preview.entry : null;
+  }
+  async returnFromOriginal() {
+    const editor = this.editor, entry = this.originalReturnEntry();
+    if (!entry || this.navigatingOriginal || editor.loadingProject || editor.ctx.studio?.room) return false;
+    this.navigatingOriginal = true;
+    try {
+      await editor.projectTabs.restore(entry);
+      this.originalPreview = null;
+      if (editor.returnButton) editor.returnButton.hidden = !editor.editorEnabled || editor.ctx.vrMode || editor.active || !editor.canEditDocument();
+      return true;
+    } finally { this.navigatingOriginal = false; }
+  }
+  async visitOriginalRoom(roomId, explicit = false) {
+    const editor = this.editor, previous = editor.currentProject;
+    if (!ROOMS.includes(roomId) || this.navigatingOriginal || editor.active || editor.loadingProject || editor.ctx.studio?.room) return false;
+    if (!this.user || (!explicit && !this.isLibraryOriginal(previous))) return this.visitPublicRoom(roomId);
+    let origin = this.originalReturnEntry();
+    if (!explicit && origin?.roomId === roomId) return this.returnFromOriginal();
+
+    const identity = this.identityGeneration, generation = ++this.generation;
+    const projectGeneration = editor.projectGeneration;
+    const current = () => identity === this.identityGeneration && generation === this.generation &&
+      editor.currentProject === previous && editor.projectGeneration === projectGeneration;
+    const sceneId = 'original-' + roomId;
+    this.navigatingOriginal = true;
+    let stoppedRuntime = false;
+    try {
+      const {project} = await this.catalogScene('library', sceneId);
+      if (!current() || editor.active || editor.ctx.studio?.room) return false;
+      if (project.librarySceneId !== sceneId || !project.allowedRoomIds?.includes(roomId) || project.access?.canEdit !== false) return false;
+      if (!origin && editor.editorEnabled && editor.projectTabs && editor.canEditDocument()) {
+        editor.stopRuntime();
+        stoppedRuntime = true;
+        origin = await editor.projectTabs.stash();
+        if (!current() || editor.active || editor.ctx.studio?.room) return false;
+      }
+      await editor.applyServerProject(project, {roomId, accessGeneration: identity, expectedProjectGeneration: projectGeneration});
+      if (identity !== this.identityGeneration || editor.currentProject?.librarySceneId !== sceneId) return false;
+      this.originalPreview = origin ? {entry: origin, project: editor.currentProject, identity} : null;
+      if (editor.returnButton) editor.returnButton.hidden = !origin || Boolean(editor.ctx.vrMode);
+      editor.accessLoadFailed = false; editor.projectSync.stop();
+      return true;
+    } finally {
+      this.navigatingOriginal = false;
+      if (stoppedRuntime && current() && !editor.active && !editor.simulation?.running) editor.startRuntime({keepView: true});
+    }
+  }
   async initialize(parameters) {
     const editor = this.editor, scope = this.identityGeneration;
     if (this.staticPublic) {
@@ -160,7 +215,7 @@ export default class ProjectAccessView {
     const old = this.user && this.user.id; this.user = user || null;
     if (old && old !== this.user?.id) this.pendingEditParameters = null;
     if (old === (this.user && this.user.id) && !options.reload) return;
-    this.disposeGallery();
+    this.disposeGallery(); this.originalPreview = null;
     this.generation++; this.identityGeneration++; const editor = this.editor;
     const canvas = editor.ctx.renderer && editor.ctx.renderer.domElement; if (canvas) canvas.style.visibility = 'hidden';
     editor.projectSync.stop(); editor.clearObjectClipboard();

@@ -81,12 +81,13 @@ export default class ProjectWorkspaceTabs {
   }
   async restore(entry, roomId) {
     this.assertScope(entry);
-    const editor = this.editor, target = roomId || entry.roomId;
-    await this.original.apply({...entry.project, name: entry.name, historicalRevision: entry.historicalRevision, document: entry.serialized}, {roomId: target, workspaceSnapshot: entry.snapshot});
-    this.assertScope(entry);
-    editor.document.undoStack.splice(0, editor.document.undoStack.length, ...entry.undo); editor.document.redoStack.splice(0, editor.document.redoStack.length, ...entry.redo);
-    editor.currentProject = entry.project && Object.assign({}, entry.project); editor.projectName = entry.name; editor.dirty = entry.dirty; editor.historicalRevision = entry.historicalRevision;
-    editor.changeVersion = Math.max(editor.changeVersion, entry.changeVersion || 0); editor.objectClipboard = entry.clipboard || null;
+    // Applying the document can refresh the tab with temporary loading state.
+    const saved = {...entry}, editor = this.editor, target = roomId || saved.roomId;
+    await this.original.apply({...saved.project, name: saved.name, historicalRevision: saved.historicalRevision, document: saved.serialized}, {roomId: target, workspaceSnapshot: saved.snapshot});
+    this.assertScope(saved);
+    editor.document.undoStack.splice(0, editor.document.undoStack.length, ...saved.undo); editor.document.redoStack.splice(0, editor.document.redoStack.length, ...saved.redo);
+    editor.currentProject = saved.project && Object.assign({}, saved.project); editor.projectName = saved.name; editor.dirty = saved.dirty; editor.historicalRevision = saved.historicalRevision;
+    editor.changeVersion = Math.max(editor.changeVersion, saved.changeVersion || 0); editor.objectClipboard = saved.clipboard || null;
     if (editor.document.hasPendingRoom(target)) { await editor.document.activateRoom(target); this.assertScope(entry); }
     if (target !== editor.roomId) { await editor.hooks.gotoRoom(this.roomIndex(target)); this.assertScope(entry); }
     editor.syncNative(); if (editor.entities) editor.entities.sync();
@@ -95,6 +96,7 @@ export default class ProjectWorkspaceTabs {
     if (editor.performance) editor.performance.invalidate(); if (editor.collisionWorld) editor.collisionWorld.invalidate(); editor.renderAssets();
     if (editor.studioTools) editor.studioTools.refreshLabels(); this.activeKey = entry.key; entry.touched = ++this.counter;
     if (editor.rememberProject) editor.rememberProject(editor.currentProject);
+    editor.updateStatus();
   }
   async open(project, roomId) {
     const changedIdentity = this.syncIdentity(); this.safe(); const scope = this.scope(); if (!this.editable(project)) throw new Error('Este proyecto se puede visualizar. Crea una variante propia para editarlo.'); const key = this.key(project);

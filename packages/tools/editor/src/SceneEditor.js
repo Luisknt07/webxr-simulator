@@ -808,6 +808,8 @@ export default class SceneEditor {
 
   enter() {
     if (!this.editorEnabled || this.active || this.ctx.vrMode) return;
+    if (this.accessView?.originalReturnEntry?.()) return this.accessView.returnFromOriginal()
+      .then(restored => { if (restored) return this.enter(); }).catch(error => this.toast(error.message));
     if (!this.canEditDocument()) { if (this.ctx.studio) this.ctx.studio.open('account'); return; }
     this.resetPerformancePanel();
     this.clearNavigation();
@@ -891,7 +893,7 @@ export default class SceneEditor {
     if (inVR) this.projectLibrary.close();
     if (inVR && this.active) this.leave();
     this.launcher.hidden = !this.editorEnabled || inVR || this.active || !this.canEditDocument();
-    this.returnButton.hidden = !this.editorEnabled || inVR || this.active || !this.canEditDocument();
+    this.returnButton.hidden = !this.editorEnabled || inVR || this.active || (!this.canEditDocument() && !this.accessView?.originalReturnEntry?.());
     this.resize();
     if (!inVR && this.ctx.renderer.xr?.isPresenting) Promise.resolve().then(() => this.resize());
     this.simulationPanel.modeChanged();
@@ -1476,7 +1478,7 @@ export default class SceneEditor {
     const query = this.treeSearch.value.toLowerCase();
     this.treeCount.textContent = objects.length;
     objects.forEach(object => {
-      const name = object.name || object.type;
+      const name = object.userData.editorDisplayName || object.name || object.type;
       if (query && !name.toLowerCase().includes(query)) return;
       let depth = 0;
       for (let parent = object.parent; parent && parent !== this.root; parent = parent.parent) depth++;
@@ -1554,7 +1556,7 @@ export default class SceneEditor {
     }
     const native = this.document.isNative(object);
     const header = this.section('OBJETO');
-    const name = el('input', 'ed-object-name'); name.value = object.name || object.type; name.disabled = native;
+    const name = el('input', 'ed-object-name'); name.value = object.userData.editorDisplayName || object.name || object.type; name.disabled = native;
     name.setAttribute('aria-label', 'Nombre del objeto');
     name.addEventListener('change', () => this.perform(() => this.document.setProperty(object, 'name', name.value)));
     header.appendChild(name);
@@ -2685,6 +2687,8 @@ export default class SceneEditor {
 
   renderBehaviorFields(parent, config, update, keys) {
     const definition = behaviorSchema.definitionFor(config.type);
+    const portalDestination = config.type === 'portal' && (config.destination || (this.accessView?.isLibraryOriginal?.() &&
+      !this.accessView.canVisit(ROOM_IDS[config.room]) ? 'original' : 'project'));
     const equipmentRegistry = behaviorSchema.conveyorLayout.equipment;
     const equipmentDefinition = config.type === 'conveyor' && equipmentRegistry && equipmentRegistry.resolveVariant(config);
     (behaviorSchema.fieldsFor?behaviorSchema.fieldsFor(config):definition.fields).forEach(schemaField => {
@@ -2774,9 +2778,15 @@ export default class SceneEditor {
         if (config.mode === 'command' && field.key === 'value' && !['speedUp', 'speedDown', 'requestRetrieval', 'openAisle', 'prepareRackInput'].includes(config.command)) return;
       }
       if (config.type === 'lineMonitor' && ['receivingRackId','receivingDockId','dispatchId'].includes(field.key) && config.stationView !== 'receiving') return;
-      const fieldValue = ['product','source'].includes(config.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,field.key)?behaviorSchema.objectPhysics.values(config)[field.key]:config[field.key] === undefined ? field.default : config[field.key];
+      const fieldValue = portalDestination && field.key === 'destination' ? portalDestination : ['product','source'].includes(config.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,field.key)?behaviorSchema.objectPhysics.values(config)[field.key]:config[field.key] === undefined ? field.default : config[field.key];
       let input;
-      if (config.type === 'palletQueue' && behaviorSchema.warehouseRacks.isRack(config) && field.key === 'rackSelectedSlot') {
+      if (portalDestination && field.key === 'room') {
+        const levels = portalDestination === 'original' ? ROOM_LABELS.map((name, index) => ({name, index})) : this.getSceneEntries();
+        if (!levels.some(level => level.index === fieldValue)) levels.push({index: fieldValue, name: 'Destino pendiente · ' + ROOM_LABELS[fieldValue]});
+        input = el('select');
+        levels.forEach(level => {input.appendChild(el('option', '', level.name)).value = level.index;});
+        input.value = fieldValue;
+      } else if (config.type === 'palletQueue' && behaviorSchema.warehouseRacks.isRack(config) && field.key === 'rackSelectedSlot') {
         input = el('select');
         behaviorSchema.warehouseRacks.layout(config).cells.forEach(cell => {const option = el('option', '', cell.code); option.value = cell.index; input.appendChild(option);}); input.value = fieldValue;
       } else if (config.type === 'product' && field.key === 'initialStorageSlot') {
@@ -3144,6 +3154,7 @@ export default class SceneEditor {
     }
     if (action.type === 'template') return this.studioTools && this.studioTools.placeTemplate(action.template);
     if (action.type === 'warehouseAssembly') return this.studioTools?.addWarehouseAssembly(action.sectionId);
+    if (action.type === 'originalObjects') return this.studioTools?.addOriginalObjects(action.resourceId);
     if (action.type === 'widget') return this.studioTools && this.studioTools.addWidget(action.kind);
     if (action.type === 'workspace') return this.shell && this.shell.openWorkspace(action.workspace);
     if (action.type === 'applyEquipmentTool') return this.perform(()=>{

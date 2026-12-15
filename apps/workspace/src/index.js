@@ -228,22 +228,28 @@ const desktopPortalSpawns = {
   }
 };
 
-function gotoRoom(room) {
-  if (context.studio && context.studio.room && room !== context.room) {
+function gotoRoom(request) {
+  const room = typeof request === 'number' ? request : request?.room;
+  const destination = typeof request === 'object' && request?.destination;
+  const roomId = roomNames[room];
+  if (!roomId) return Promise.resolve(false);
+  if (context.studio && context.studio.room && (room !== context.room || destination === 'original')) {
     context.studio.message('Sal de la sala compartida antes de explorar otro escenario.');
     return Promise.resolve(false);
   }
-  if (context.editor && context.editor.accessView && !context.editor.accessView.canVisit(roomNames[room])) {
-    // Native demo portals open another read-only public projection during the
-    // temporary preview. Private documents retain their single access scope.
-    if (context.editor.accessView.visitPublicRoom) return context.editor.accessView.visitPublicRoom(roomNames[room]).then(visited => {
-      if (!visited && context.studio) context.studio.message('Este escenario requiere acceso a su proyecto. Consulta Escenarios en el menú.');
-      return visited;
-    });
-    if (context.studio) { context.studio.message('Este escenario requiere acceso a su proyecto. Consulta Escenarios en el menú.'); }
+  const access = context.editor?.accessView;
+  if (!access || (destination !== 'original' && access.canVisit(roomId))) return roomNavigation.go(room);
+  if (destination === 'project') {
+    context.studio?.message('El portal necesita un nivel de destino dentro del proyecto. Configúralo en el Inspector.');
     return Promise.resolve(false);
   }
-  return roomNavigation.go(room);
+  return access.visitOriginalRoom(roomId, destination === 'original').then(visited => {
+    if (!visited) context.studio?.message('El destino del portal no está disponible en esta sesión.');
+    return visited;
+  }).catch(error => {
+    context.studio?.message(error.message || 'No se pudo abrir el destino del portal.');
+    return false;
+  });
 }
 
 function commitRoomChange(room) {

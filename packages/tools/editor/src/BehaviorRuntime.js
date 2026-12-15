@@ -182,7 +182,9 @@ export default class BehaviorRuntime {
         onHover: () => { hovered = true; object.scale.copy(scale).multiplyScalar(config.hoverScale); },
         onHoverLeave: () => { hovered = false; object.scale.copy(scale); }
       };
-      state[config.event === 'release' ? 'onSelectEnd' : 'onSelectStart'] = () => { this.ctx.goto = config.room; };
+      state[config.event === 'release' ? 'onSelectEnd' : 'onSelectStart'] = () => {
+        this.ctx.goto = config.destination ? {room: config.room, destination: config.destination} : config.room;
+      };
       return {
         state,
         execute: delta => {

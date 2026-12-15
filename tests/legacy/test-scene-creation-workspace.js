@@ -22,6 +22,22 @@ async function run() {
   project.editor.projectClient = {async createProject(name, document) { writes++; payload = document; return {id: 'new', name, revision: 1, document}; }};
   project.editor.applyServerProject = async saved => project.document.load(saved.document, {activeRoomId: 'hall'});
   await project.tools.newProject(); assert.equal(writes, 1); assert.equal(payload.studio.scenes.length, 1); assert.equal(project.editor.creatingProject, false);
+  const gallery = fixture(); gallery.editor.projectTabs = {};
+  const [nativeId, native] = [...gallery.document.native].find(([, entry]) => entry.roomId === 'hall' && entry.object !== gallery.document.getRoot('hall'));
+  native.behaviors = [{type:'portal', room:3, event:'press'}];
+  gallery.editor.accessView = {async catalogScene(source, id) {
+    assert.equal(source, 'library'); assert.equal(id, 'original-hall'); return require('../../projects/smarttwin/scenes/original-hall.json');
+  }};
+  gallery.editor.sceneCreationDialog = {async request() {return {kind:'template', name:'Galería propia', templateId:'original:hall'};}};
+  gallery.editor.projectClient = {async createProject(name, document) {
+    assert.equal(name, 'Galería propia'); validateDocument(document, value => value);
+    assert.equal(document.studio.scenes.length, 1);
+    const linked = document.rooms.hall.overrides.find(row => row.id === nativeId).behaviors[0];
+    assert.equal(linked.room, 3); assert.equal(linked.destination, 'original');
+    return {id:'gallery', name, revision:1, document};
+  }};
+  gallery.editor.applyServerProject = async saved => gallery.document.load(saved.document, {activeRoomId:'hall'});
+  assert.equal((await gallery.tools.newProject()).id, 'gallery');
   const failed = fixture(), failedBefore = await failed.document.serialize(); failed.editor.projectTabs = {}; failed.editor.sceneCreationDialog = project.editor.sceneCreationDialog; failed.editor.projectClient = {async createProject() { throw new Error('Project quota reached'); }};
   await assert.rejects(() => failed.tools.newProject(), /quota/); assert.deepEqual(await failed.document.serialize(), failedBefore); assert.equal(failed.editor.creatingProject, false); assert.equal(failed.editor.creatingStudy, false);
   const concurrent = fixture(); let resolve; concurrent.editor.sceneCreationDialog = {request() { return new Promise(done => { resolve = done; }); }}; const pending = concurrent.tools.newProject(); await assert.rejects(() => concurrent.tools.newProject(), /actual/); resolve(null); await pending;

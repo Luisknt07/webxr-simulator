@@ -3,6 +3,7 @@ import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/to
 
 var paintings;
 var zoom = {object: null, widget: null, controller: null, animation: 0, icon: null};
+const defaultNormal = new THREE.Vector3(-1, 0, 0), markerNormal = new THREE.Vector3(), normalMatrix = new THREE.Matrix3();
 const PAINTINGS = ['seurat', 'sorolla', 'bosch', 'degas', 'rembrandt'];
 const RATIOS = [1, 1, 0.5, 0.5, 1];
 const ZOOMS = [0.4, 0.2, 0.2, 0.4, 0.25];
@@ -13,6 +14,7 @@ export function enter(ctx) {
 }
 
 export function setup(ctx, hall) {
+  ctx.editorPaintingZoom = (delta, time) => execute(ctx, delta, time);
   for (let i in PAINTINGS) {
     let painting = PAINTINGS[i];
     let mesh = hall.getObjectByName(painting);
@@ -76,8 +78,7 @@ export function setup(ctx, hall) {
         refreshZoomUV(intersection);
       } else {
         zoom.icon.visible = true;
-        zoom.icon.position.copy(intersection.point);
-        zoom.icon.position.x -= 0.01;
+        positionMarker(zoom.icon, intersection, .01);
       }
     },
     onHoverLeave: (intersection) => {
@@ -107,6 +108,8 @@ export function setup(ctx, hall) {
 }
 
 export function execute(ctx, delta, time) {
+  if (zoom.time === time) return;
+  zoom.time = time;
   if (zoom.painting) {
       if (zoom.animation < 1) {
         zoom.animation += (1 - zoom.animation) * delta * 4.0;
@@ -126,11 +129,19 @@ function paintingTexture(object) {
 }
 
 function refreshZoomUV(hit) {
-  zoom.widget.position.copy(hit.point);
-  zoom.widget.position.x -= 0.5 * zoom.animation;
+  positionMarker(zoom.widget, hit, .01 + .5 * zoom.animation);
 
   const uvs = zoom.widget.geometry.faceVertexUvs[0];
   if (hit.uv) zoom.widget.material.uniforms.zoomPos.value.copy(hit.uv);
   const config = nativeBehavior(hit.object, 'painting');
   zoom.widget.material.uniforms.zoomAmount.value = config ? config.zoom : 0;
+}
+
+function positionMarker(marker, hit, distance) {
+  const mesh = hit.actualObject || hit.object;
+  const normal = hit.face?.normal;
+  markerNormal.copy(normal && mesh?.matrixWorld ? normal : defaultNormal);
+  if (normal && mesh?.matrixWorld) markerNormal.applyMatrix3(normalMatrix.getNormalMatrix(mesh.matrixWorld)).normalize();
+  marker.quaternion.setFromUnitVectors(defaultNormal, markerNormal);
+  marker.position.copy(hit.point).addScaledVector(markerNormal, distance);
 }

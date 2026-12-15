@@ -14,6 +14,7 @@ const libraryTaxonomy = require('./libraryTaxonomy.js');
 const resourceFamilies = require('./resourceFamilies.js');
 const workshop = require('../../../packages/tools/collaboration/shared/workshop-surfaces.cjs');
 const {sections: warehouseSections} = require('./warehouseLibrary.cjs');
+const {resources: originalResources} = require('../../../packages/project-model/shared/original-gallery.cjs');
 const VERSION = 1;
 const STATUS = {functional: 'Funcional', visual: 'Solo visual', development: 'En desarrollo'};
 const FOLDERS = [
@@ -148,6 +149,10 @@ const RESOURCES = [
   resource('signage.contextual', 'Mensaje contextual', 'signage', 'Muestra instrucciones en el escenario. Puedes editar el texto y ajustar cuándo aparece al acercarse o mirar.', {
     action: {type: 'infoMessage'}, status: 'functional', reason: '', parameters: ['Título', 'Mensaje', 'Distancia y ángulo de aparición']
   }),
+  ...originalResources.map(item => resource('museo.' + item.id, item.name, 'interface', item.description, {
+    action: {type: 'originalObjects', resourceId: item.id}, status: 'functional', reason: '',
+    tags: ['galería', 'sala principal', 'experiencias originales'], interaction: ['Puntero', 'Mandos WebXR']
+  })),
   ...Object.entries(workshop.kinds).map(([kind, surface]) => {
     const key = 'workshop.' + kind;
     const description = {

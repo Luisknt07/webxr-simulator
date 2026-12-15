@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
+import {nativeBehavior, declareNativeBehaviors, queuePortal} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 import { Text, Position, ParentObject3D } from '../../../../../packages/render-three/ecs/components/index.js';
 
 var panoramaRoots = [], currentRoot = null, context, panel, panelText;
@@ -56,7 +56,7 @@ export function setup(ctx) {
     raycaster: false,
     onSelectStart: () => {
       const config = currentRoot && nativeBehavior(currentRoot.children[0], 'portal');
-      if (config && config.event === 'press') ctx.goto = config.room;
+      if (config && config.event === 'press') queuePortal(ctx, config);
     },
     onSelectEnd: onSelectEnd
   });
@@ -90,5 +90,5 @@ export function execute(ctx, delta, time) {
 
 export function onSelectEnd(evt) {
   const config = currentRoot && nativeBehavior(currentRoot.children[0], 'portal');
-  if (config && config.event === 'release') context.goto = config.room;
+  if (config && config.event === 'release') queuePortal(context, config);
 }

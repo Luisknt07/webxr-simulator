@@ -15,6 +15,10 @@ export function declareNativeBehaviors(object, behaviors, nativeTypes = behavior
   object.userData.editorNativeBehaviorTypes = nativeTypes;
 }
 
+export function queuePortal(context, config) {
+  context.goto = config.destination ? {room: config.room, destination: config.destination} : config.room;
+}
+
 function textureOf(object) {
   let map;
   object.traverse(child => {
@@ -45,7 +49,8 @@ export function installNativeBehaviorAdapters(ctx) {
           finally { object.userData.editorPaintingTexture = previous; }
         };
       });
-      return {state: delegate, dispose() { if (state.onHoverLeave) state.onHoverLeave({object}); }};
+      return {state: delegate, execute(delta, time) { if (context.room !== 0) context.editorPaintingZoom?.(delta, time); },
+        dispose() { if (state.onHoverLeave) state.onHoverLeave({object}); }};
     },
     graffiti(context, object, config) {
       const entity = context.world && context.world.createEntity();

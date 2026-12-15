@@ -26,6 +26,8 @@ function testPanoSettings() {
   ball.userData.editorBehaviors = [{type: 'portal', enabled: true, room: 2, event: 'press', hoverScale: 1}, {type: 'float', enabled: false, speed: 9, amplitude: 2}];
   ctx.goto = null; states.panoballs.onSelectEnd({object: ball}); assert.equal(ctx.goto, null);
   states.panoballs.onSelectStart({object: ball}); assert.equal(ctx.goto, 2);
+  ball.userData.editorBehaviors[0].destination = 'original';
+  states.panoballs.onSelectStart({object: ball}); assert.deepEqual({...ctx.goto}, {room: 2, destination: 'original'});
   api.execute(ctx, 0.1, 10); assert.equal(ball.position.y, ball.userData.floatY);
   ball.userData.editorBehaviors[0].enabled = false; ctx.goto = null;
   states.panoballs.onSelectStart({object: ball}); assert.equal(ctx.goto, null);

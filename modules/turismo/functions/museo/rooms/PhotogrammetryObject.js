@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
+import {nativeBehavior, declareNativeBehaviors, queuePortal} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 var scene, doorMaterial, door;
 
 function createDoorMaterial(ctx) {
@@ -54,12 +54,12 @@ export function setup(ctx) {
     },
     onSelectStart: (intersection, e) => {
       const config = nativeBehavior(door, 'portal');
-      if (config && config.event !== 'release') ctx.goto = config.room;
+      if (config && config.event !== 'release') queuePortal(ctx, config);
       //teleport.onSelectStart(e);
     },
     onSelectEnd: (intersection) => {
       const config = nativeBehavior(door, 'portal');
-      if (config && config.event === 'release') ctx.goto = config.room;
+      if (config && config.event === 'release') queuePortal(ctx, config);
     }
   });
 

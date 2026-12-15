@@ -1,0 +1,39 @@
+'use strict';
+
+const hallSceneId = 'original-hall';
+const resources = [
+  {id: 'portal', name: 'Portal de escenario', pieces: ['doorC'], description: 'Puerta interactiva con el efecto de la galería. Elige una experiencia original o un nivel del proyecto en el Inspector.'},
+  {id: 'panorama', name: 'Esfera con portal panorámico', pieces: ['Portal panorámico 2'], description: 'Esfera flotante que muestra el panorama de la galería. Su enlace y el movimiento son editables.'},
+  {id: 'painting', name: 'Cuadro con lupa', pieces: ['seurat'], description: 'Cuadro que permite acercarse a un detalle de la imagen al apuntar y mantener pulsado.'},
+  {id: 'graffiti', name: 'Superficie de grafiti', pieces: ['graffiti'], description: 'Superficie sobre la que puedes pintar en el escenario. Permite ajustar la distancia, el pincel y la opacidad.'},
+  {id: 'xylophone', name: 'Xilófono interactivo', pieces: ['xylophone', 'xylostick-left', 'xylostick-right'], description: 'Instrumento de trece notas con dos baquetas manipulables. Sus piezas y sonidos quedan editables.'},
+  {id: 'news', name: 'Pantalla de avisos de la galería', pieces: ['screen'], behaviorSource: 'newsticker', description: 'Pantalla que recorre una colección de mensajes. Permite ajustar el archivo y el intervalo.'},
+  {id: 'info', name: 'Panel informativo de la galería', pieces: ['infopanel004'], description: 'Tarjeta editable que presenta un mensaje cuando el visitante se acerca.'},
+  {id: 'teleport', name: 'Superficie de teletransporte', pieces: ['teleport'], description: 'Zona transitable para señalar un destino con el mando en realidad virtual.'}
+];
+
+function originalPortal(config) {
+  return config.type === 'portal' && config.destination === undefined ? {...config, destination: 'original'} : config;
+}
+
+function hallDocument(source, nativeEntries) {
+  if (!source?.rooms?.hall) throw new Error('La Sala principal no está disponible como plantilla.');
+  const document = JSON.parse(JSON.stringify(source));
+  const room = document.rooms.hall;
+  const overrides = new Map((room.overrides || []).map(row => [row.id, row]));
+  for (const [id, entry] of nativeEntries) {
+    if (entry.roomId !== 'hall' || !entry.behaviors.some(config => config.type === 'portal')) continue;
+    const existing = overrides.get(id) || {id};
+    const behaviors = (existing.behaviors || entry.behaviors).map(originalPortal);
+    if (behaviors.some(config => config.type === 'portal')) overrides.set(id, {...existing, behaviors});
+  }
+  for (const record of room.additions) {
+    for (const node of [record, ...Object.values(record.nodes || {})]) {
+      if (node.behaviors) node.behaviors = node.behaviors.map(originalPortal);
+    }
+  }
+  room.overrides = [...overrides.values()];
+  return document;
+}
+
+module.exports = {hallSceneId, resources, hallDocument, originalPortal};

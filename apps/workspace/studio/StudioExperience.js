@@ -410,7 +410,7 @@ export default class StudioExperience {
   async openSceneEditor() {
     if (!this.canOpenSceneEditor()) return;
     const editor = this.editor, project = editor.currentProject;
-    if (editor.editorEnabled && editor.canEditDocument()) { this.close(); return editor.enter(); }
+    if (editor.editorEnabled && (editor.canEditDocument() || editor.accessView?.originalReturnEntry?.())) { this.close(); return editor.enter(); }
     const url = new URL('/editor', window.location);
     if (editor.transientPractice) {
       if (this.needAccount()) return;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
+import {nativeBehavior, declareNativeBehaviors, queuePortal} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 
 var
   panoBalls = [],
@@ -63,12 +63,12 @@ export function setup(ctx, hall) {
     },
     onSelectEnd: (intersection) => {
       const config = nativeBehavior(intersection.object, 'portal');
-      if (config && config.event === 'release') ctx.goto = config.room;
+      if (config && config.event === 'release') queuePortal(ctx, config);
       intersection.object.userData.selected = 0;
     },
     onSelectStart: intersection => {
       const config = nativeBehavior(intersection.object, 'portal');
-      if (config && config.event !== 'release') ctx.goto = config.room;
+      if (config && config.event !== 'release') queuePortal(ctx, config);
     }
   });
 }

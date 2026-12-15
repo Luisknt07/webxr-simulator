@@ -9,6 +9,7 @@ import {STUDY_SCENES, studyScene} from '../scenarios/StudySceneCatalog.js';
 import {applyIndustrialAging} from '../functions/presentacion/runtime/IndustrialAgingPresentation.js';
 import {addWarehouseMissionExperience} from '../scenarios/WarehouseMissionEnhancement.js';
 import warehouseLibrary from '../contracts/warehouseLibrary.cjs';
+import originalLibrary from '../../../packages/project-model/shared/original-gallery.cjs';
 
 const uid = prefix => prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -79,7 +80,12 @@ export default class StudioTools {
       });
     });
   }
-  topObject(object) { while (object.parent && object.parent !== this.editor.root && object.parent.userData.editorId) object = object.parent; return object; }
+  topObject(object) {
+    const {document, root} = this.editor;
+    if (document.isNative(object)) return object;
+    while (object.parent && object.parent !== root && object.parent.userData.editorId && !document.isNative(object.parent)) object = object.parent;
+    return object;
+  }
   selectObject(object, event) { object = this.topObject(object); if (!event.shiftKey) return this.editor.select(object); if (this.selection.has(object)) this.selection.delete(object); else this.selection.add(object); this.extendingSelection = true; this.editor.select(this.selection.has(object) ? object : Array.from(this.selection).pop() || null); this.extendingSelection = false; }
   objects() { const editor = this.editor; return Array.from(this.selection.size ? this.selection : editor.selected ? [editor.selected] : []).map(object => this.topObject(object)).filter((object, i, all) => all.indexOf(object) === i && editor.document.getObject(object.userData.editorId) === object); }
   guard(action) { return Promise.resolve().then(action).catch(error => this.editor.toast(error.message)); }
@@ -124,6 +130,29 @@ export default class StudioTools {
     if (editor.entities) editor.entities.sync();
     if (architectural) editor.home();
     editor.toast(template.name + ' · ' + copies.length + ' objetos editables');
+    return copies;
+  }
+  async addOriginalObjects(resourceId) {
+    const resource = originalLibrary.resources.find(item => item.id === resourceId);
+    if (!resource) throw new Error('El recurso de la galería no está disponible.');
+    const editor = this.editor, {roomId, projectGeneration} = editor;
+    const registry = [...editor.document.native].filter(([, entry]) => entry.roomId === 'hall');
+    const findSource = name => {
+      const entry = registry.find(([, value]) => value.name === name);
+      if (!entry) throw new Error('No se encontró «' + name + '» en la galería original.');
+      return entry;
+    };
+    const snapshots = resource.pieces.map(name => {
+      const snapshot = editor.document.captureNativeTemplate(findSource(name)[0]);
+      snapshot.record.behaviors = snapshot.record.behaviors.map(config => config.type === 'portal' ? {
+        ...originalLibrary.originalPortal(config), hoverScale: 1
+      } : config);
+      return snapshot;
+    });
+    snapshots[0].record.name = resource.name;
+    if (resource.behaviorSource) snapshots[0].record.behaviors = findSource(resource.behaviorSource)[1].behaviors;
+    const copies = await this.placeTemplate({objects: snapshots}, {preserveName: true, independent: true});
+    if (roomId === editor.roomId && projectGeneration === editor.projectGeneration) await editor.ctx.roomAssets?.prepareDependencies(editor.root);
     return copies;
   }
   async placeTemplate(template, options = {}) {
@@ -375,7 +404,12 @@ export default class StudioTools {
       const creation = editor.sceneCreationDialog ? await editor.sceneCreationDialog.request({mode: 'project', name}) : {kind: 'empty', name: name || 'Nuevo proyecto'};
       if (!creation) return null;
       this.assertStudyReady(); editor.creatingStudy = true;
-      const prepared = creation.kind === 'template' ? await this.compileStudyProject([creation.templateId.slice(9)], {name: creation.name}) : await compileBlankProject({name: creation.name, nativeDocument: editor.document});
+      let prepared;
+      if (creation.kind === 'template' && creation.templateId === 'original:hall') {
+        const {project} = await editor.accessView.catalogScene('library', originalLibrary.hallSceneId);
+        prepared = {name: creation.name, document: originalLibrary.hallDocument(project.document, editor.document.native)};
+      } else if (creation.kind === 'template') prepared = await this.compileStudyProject([creation.templateId.slice(9)], {name: creation.name});
+      else prepared = await compileBlankProject({name: creation.name, nativeDocument: editor.document});
       if (generation !== editor.projectGeneration) throw new Error('El proyecto cambió durante la preparación. Vuelve a crear el proyecto.');
       if (!editor.projectTabs) await editor.keepCurrentProject();
       const saved = await editor.projectClient.createProject(prepared.name, prepared.document);

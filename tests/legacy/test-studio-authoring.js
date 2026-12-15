@@ -90,8 +90,24 @@ function testGroupedMonitor() {
   assert.equal(monitor.position.x, monitorX + 2, 'Dragging a regular group member still moves the saved group.');
 }
 
+function testNativePartSelection() {
+  const {editor, tools, document} = harness();
+  const room = new THREE.Group(), installation = new THREE.Group(), sign = new THREE.Mesh();
+  room.add(installation);
+  installation.add(sign);
+  document.registerRoom('selection-test', room);
+  editor.select(sign);
+  assert.deepEqual(tools.objects(), [sign], 'A selected native piece keeps its own identity in editor commands.');
+  tools.objects().forEach(object => document.remove(object));
+  assert.equal(sign.visible, false);
+  assert.equal(installation.visible, true);
+  document.undo();
+  assert.equal(sign.visible, true);
+}
+
 async function run() {
   testGroupedMonitor();
+  testNativePartSelection();
   const {editor, tools, document} = harness();
   const legacy = await document.serialize(); assert(!Object.hasOwn(legacy, 'studio'));
   assert.equal(studioSchema.sceneEntries(document).length, 10, 'The level inventory does not depend on optional Studio labels.');
