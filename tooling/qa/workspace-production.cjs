@@ -129,6 +129,13 @@ async function verifyEditor(fixture, owner, password, report) {
     const persisted = await browser.call(async id => { const editor = context.editor, saved = await editor.projectClient.getProject(id); await editor.openServerProject(saved, __workspaceQA.firstRoom); return {id: editor.currentProject.id, revision: editor.currentProject.revision, room: editor.roomId, cube: editor.document.getObject(__workspaceQA.cubeId).name, scenes: editor.document.studio.scenes.map(scene => scene.id)}; }, before.id); assert.equal(persisted.id, before.id); assert.equal(persisted.cube, 'QA saved cube'); assert.ok(persisted.scenes.includes(secondRoom));
     // A new document boot proves this was persisted, not merely retained in tabs.
     await browser.send('Page.navigate', {url: fixture.origin + '/editor?project=' + encodeURIComponent(before.id) + '&room=' + encodeURIComponent(before.room)}); await ready(); await browser.evaluate('context.studio.ready'); await idle();
+    // The editor resolves its data before the first RAF. Require a new draw
+    // of the reopened world, even if an earlier scene populated renderer.info.
+    const frame = await browser.evaluate('context.renderer.info.render.frame');
+    await browser.until(() => browser.call(previous => {
+      const render = context.renderer.info.render;
+      return render.frame > previous && render.triangles > 0;
+    }, frame), 'The reopened editor did not draw its scene.');
     const reopened = await browser.call(cubeId => ({projectId: context.editor.currentProject.id, cube: context.editor.document.getObject(cubeId) && context.editor.document.getObject(cubeId).name, room: context.editor.roomId, scenes: context.editor.document.studio.scenes.map(scene => scene.id), gl: context.renderer.getContext().getError(), triangles: context.renderer.info.render.triangles}), before.cubeId); assert.equal(reopened.projectId, before.id); assert.equal(reopened.cube, 'QA saved cube'); assert.ok(reopened.scenes.includes(secondRoom)); assert.equal(reopened.gl, 0); assert.ok(reopened.triangles > 0); report.project = {saved: persisted, reopened}; await browser.screenshot('reopened-project');
     report.browserCookies = {secure: session.secure, httpOnly: session.httpOnly, sameSite: session.sameSite};
     assert.deepEqual(report.exceptions, []); assert.deepEqual(report.consoleErrors, []); assert.deepEqual(report.failedRequests, []); const failures = report.responses.filter(value => value.url.startsWith(fixture.origin + '/') && value.status >= 400); assert.deepEqual(failures, []); assert.deepEqual(fixture.errors, []);

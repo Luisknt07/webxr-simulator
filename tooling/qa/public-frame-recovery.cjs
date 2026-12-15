@@ -55,6 +55,10 @@ async function run({expectedWorkspaceSha256,expectedPublicSha256,renderBackend}=
     return{time:d.simulation.time,frames:a.getStats().primaryRenders};
    });
    await b.until(()=>b.evaluate('smartTwinViewer.getStats().displayErrors.some(row=>row.disabled)'),'Optional display was not disabled after bounded retries.',15000);
+   // Display retries follow wall time, while the simulation caps frame delta.
+   // Observe the clock independently with the faulty monitor still installed.
+   await b.until(()=>b.call(start=>smartTwinViewer.getStats().simulation.time>start+1,report.optionalStart.time),
+    'Simulation stopped advancing after the optional display was disabled.',15000);
    report.optionalFailure=await b.call(()=>{
     const a=smartTwinViewer,d=a.context.demo;d.monitors.sync=__optionalDisplayQA.original;
     return{stats:a.getStats(),calls:__optionalDisplayQA.calls};
@@ -62,6 +66,15 @@ async function run({expectedWorkspaceSha256,expectedPublicSha256,renderBackend}=
    assert.equal(report.optionalFailure.calls,3);assert.equal(report.optionalFailure.stats.frameError,null);
    assert(report.optionalFailure.stats.simulation.time>report.optionalStart.time+1);
    await b.call(()=>{const d=smartTwinViewer.context.demo,id=[...d.simulation.records.values()].find(r=>r.components.vehicle).id;if(!d.driving.mount(id))throw Error('Could not board the real forklift.');});
+   // Dispatch now starts with a receiving order, not an automatic source.
+   // Use the same commands as the receiving panel, never inject products.
+   const receiveCartons=()=>{
+    const operations=smartTwinViewer.context.demo.operations;
+    const order=operations.createOrder('demo-carton-natural',4);
+    operations.authorize(order.id);
+    return {id:order.id,quantity:order.quantity,source:operations.refs().source.id};
+   };
+   report.firstOrder=await b.call(receiveCartons);
    // Observe, without changing pause, timestamps, joints, cargo or inventories.
    await b.until(()=>b.call(()=>{const s=smartTwinViewer.context.demo.simulation,r=[...s.records.values()].find(v=>v.components.robot).components.robot;return !!r.entry&&r.phase==='carry';}),'The first individual carton never entered the native carry phase.',60000);
    report.injection=await b.call(marker=>{
@@ -81,7 +94,7 @@ async function run({expectedWorkspaceSha256,expectedPublicSha256,renderBackend}=
    assert.equal(report.latched.stats.recovery.pending,true);
    await b.until(()=>b.evaluate('!smartTwinViewer.getStats().frameError&&!smartTwinViewer.context.publicFrameFailure&&!smartTwinViewer.context.publicDialogOpen'),'The automatic full restart did not clear the failure and input gate.',15000);
    report.restarted=await b.call(previousObject=>{
-    const a=smartTwinViewer,d=a.context.demo,s=d.simulation,records=[...s.records.values()],source=records.find(v=>v.components.source).components.source,r=records.find(v=>v.components.robot).components.robot,p=records.find(v=>v.components.palletQueue&&v.components.palletQueue.config.palletize).components.palletQueue;
+    const a=smartTwinViewer,d=a.context.demo,s=d.simulation,{source:receiving,robot,assembly}=d.operations.refs(),source=receiving.components.source,r=robot.components.robot,p=assembly.components.palletQueue;
     return{stats:a.getStats(),sourceGenerated:source.generatedUnits,robotCompleted:r.completed,robotCarrying:!!r.entry,palletCompleted:p.assembly.completed,palletCartons:p.received,
      oldCargoStillActive:[...s.products.values()].some(v=>v.object.uuid===previousObject),driving:!!d.driving.id,vehicle:{parkingBrake:d.driving.record().components.vehicle.parkingBrake,actualSpeed:d.driving.record().components.vehicle.actualSpeed},driveDisabled:document.getElementById('drive').disabled,pauseDisabled:document.getElementById('pause').disabled,dialog:!!a.context.publicDialogOpen};
    },report.injection.object);
@@ -102,8 +115,9 @@ async function run({expectedWorkspaceSha256,expectedPublicSha256,renderBackend}=
    report.menuOpened=true;await click('#restart');
    await b.until(()=>b.evaluate('!smartTwinViewer.getStats().frameError&&!smartTwinViewer.context.publicFrameFailure&&!smartTwinViewer.context.publicDialogOpen&&!document.getElementById("viewer-menu").open'),'The real menu restart did not clear the repeated failure.',15000);
    await shot('real-menu-restart-restored-inventory');
+   report.restartedOrder=await b.call(receiveCartons);
    await b.call(()=>{
-    const a=smartTwinViewer,c=a.context,d=c.demo,s=d.simulation,rows=[...s.records.values()],source=rows.find(v=>v.components.source),robot=rows.find(v=>v.components.robot),vehicle=rows.find(v=>v.components.vehicle),pickup=s.records.get(vehicle.components.vehicle.config.sourceId);
+    const a=smartTwinViewer,c=a.context,d=c.demo,s=d.simulation,{source,robot,vehicle,pickup}=d.operations.refs();
     const q=window.__frameRecoveryQA={s,d,source,robot,vehicle,pickup,entries:new Map(),objects:new Map(),samples:0,startTime:s.time,vehiclePosition:vehicle.object.position.toArray()};
     const check=(ok,text)=>{if(!ok)throw Error(text);};
     q.remember=entry=>{if(!entry||entry.originId!==source.id||entry.spec.type!=='box')return;check(entry.load.loadMode==='individual'&&entry.units===1&&entry.spec.mass===2,'Original carton shape or mass changed.');if(q.entries.has(entry.id))check(q.entries.get(entry.id)===entry,'Original carton entry replaced.');else q.entries.set(entry.id,entry);const product=entry.product||entry.archivedProduct;if(product){if(q.objects.has(entry.id))check(q.objects.get(entry.id)===product.object,'Original carton mesh replaced.');else q.objects.set(entry.id,product.object);}};

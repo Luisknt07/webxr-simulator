@@ -40,7 +40,7 @@ El SHA-256 y los identificadores de párrafos, tablas y dibujos se conservan en 
 
 `data/source-equipment.json` y `data/source-practices.json` mantienen todos los párrafos y tablas, además de los registros normalizados. Sus estados iniciales son requisitos no verificados. Los índices `equipment-index.cjs` y `practice-index.cjs` cargan únicamente sus JSON ligeros; no importan las extracciones completas. Los libros de `documentation/` son proveedores bajo demanda para el visor genérico: 189 fichas y 64 prácticas, cada una con seis secciones, y una guía de procedencia por libro.
 
-Los 333 archivos originales están en `assets/<edición>/`. El manifiesto declara hashes, tamaños, dimensiones, roles y usos documentales; su presupuesto total es de 24 MiB y no contiene DOCX ni imágenes base64. Solo deben publicarse en el Workspace privado mediante su lista explícita. El visor público no debe importar estos libros ni copiar esta carpeta indiscriminadamente.
+El manifiesto mantiene 333 referencias originales en `assets/<edición>/` con sus hashes, tamaños, dimensiones, roles y usos documentales. Cuatro entradas indican con `sharedSource` que comparten los bytes de otra imagen. Se guardan 329 archivos físicos y el empaquetado verifica que los hashes coincidan antes de publicar cada URL original. El presupuesto total es de 24 MiB. La lista explícita se publica únicamente en el Workspace privado y excluye DOCX e imágenes en base64.
 
 Para regenerar las fuentes, desde la raíz del repositorio:
 

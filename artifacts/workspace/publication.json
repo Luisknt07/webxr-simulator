@@ -2,7 +2,7 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "1b008032121a5f0e31d69b18c4ea5017bc7eb90f",
+  "revision": "f047bb27cdd086fbd6da4c0b0c1e8dcd2556490c",
   "bundleSha256": "69cee4e9f51e85e5793dec27d5f5eabace8ba28165375815c47957d750d3bbb1",
   "scenes": [
     "advanced-packing",
@@ -108,7 +108,7 @@
     },
     {
       "path": "collision-worker.js",
-      "sha256": "44c5e7e25a147876f4d76ce6705de6f66fc259fcd0d6f85cdce3c884a346a6b0"
+      "sha256": "0e0a4c46eebd8fe85f3aa56bb19b2488a7cbac07aaf1e7e0aa4dcf19ebbe6cad"
     },
     {
       "path": "configurable-practice-recipes.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "6d891bbec451656af5239edb6434816f2e9ac7f92f874db1e60911dd5072cc76"
+      "sha256": "6d83af17e805b57d4abf3137df9948677790e4d32a750a4fcc63e866f2ac6233"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -4149,8 +4149,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "f68d4672ecae6b928a10",
-    "statsSha256": "84d13843568503e17d7998141f69b9ae1dda1327e49e4e9c5aabd1ef0902657f",
+    "hash": "480f9baa48c800dcac1f",
+    "statsSha256": "9574a9391a2352bba9580e5943122d7103b520315506674e7eac60aacb3a402c",
     "assets": [
       {
         "path": "121.js",

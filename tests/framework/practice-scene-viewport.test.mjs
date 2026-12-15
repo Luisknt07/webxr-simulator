@@ -19,9 +19,15 @@ test('Practice desktop renders into the actual centre frame and aligns camera an
   assert.equal(f.reticle.style.left,'707px');assert.equal(f.reticle.style.top,'502px');
 });
 test('Entering XR or returning to the editor clears practice canvas offsets without changing the scene',()=>{
-  const f=fixture();f.run();f.editor.ctx.vrMode=true;f.run();assert.deepEqual(f.calls[1],[1440,1000]);assert.equal(f.editor.ctx.camera.aspect,1.44);
+  const f=fixture(),viewports=[];
+  f.editor.ctx.graphics.setViewport=(...args)=>viewports.push(args);
+  f.run();f.editor.ctx.vrMode=true;f.run();
+  assert.deepEqual(viewports[1],[1440,1000,1]);assert.equal(f.editor.ctx.camera.aspect,1.44);
+  assert.equal(f.calls.length,1,'The XR session owns the framebuffer size.');
   assert.equal(f.canvas.style.position,undefined);assert.equal(f.reticle.style.left,undefined);
-  f.editor.ctx.vrMode=false;f.run();f.editor.active=true;f.run();assert.deepEqual(f.calls[3],[900,650]);assert.equal(f.canvas.style.left,undefined);assert.equal(f.editor.ctx.camera.aspect,1.44);
+  f.editor.ctx.vrMode=false;f.run();f.editor.active=true;f.run();
+  assert.deepEqual(f.calls,[[810,720],[810,720],[900,650]]);
+  assert.equal(f.canvas.style.left,undefined);assert.equal(f.editor.ctx.camera.aspect,1.44);
 });
 test('Closing or hiding the practice frame restores the full viewer and a stale zero-size frame cannot shrink it',()=>{
   const f=fixture();f.run();f.frame.hidden=true;f.run();assert.deepEqual(f.calls[1],[1440,1000]);

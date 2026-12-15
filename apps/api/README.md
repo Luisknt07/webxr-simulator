@@ -6,6 +6,10 @@ El visor `/` es público y contiene únicamente `vr-robot-dispatch`. `/login` es
 
 La pantalla `/login` incluye **Iniciar sesión** y **Crear cuenta**. El registro valida el usuario y una contraseña de 12 a 256 caracteres con confirmación, muestra si se requiere una invitación y abre el destino solicitado al crear la sesión. `GET /api/studio/me` publica únicamente la disponibilidad de registro y si el código es obligatorio mediante `registration.enabled` y `registration.invitationRequired`. La pantalla respeta la política del servidor; no habilita el registro ni crea una cuenta administradora por sí sola.
 
+## Entrega de archivos web
+
+El servidor Node negocia Brotli o gzip para archivos estáticos comprimibles de al menos 1 KiB. El visor público permite revalidar recursos sin cambios mediante `ETag`. Los archivos privados conservan `private, no-store` y exigen sesión. Los vídeos admiten solicitudes por rangos de bytes. La compresión del alojamiento de GitHub Pages depende de ese servicio.
+
 ## Administrador y datos existentes
 
 Ejecutar una sola vez desde la raíz del repositorio, en el servidor:

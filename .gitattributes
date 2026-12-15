@@ -15,3 +15,6 @@ packages/tools/collaboration/assets/humans/** -text -whitespace
 modules/logistica-industrial/assets/materials/pbr/LICENSE.txt -text
 modules/logistica-industrial/assets/materials/pbr/manifest.json -text
 modules/turismo/assets/tweets.json -text
+modules/logistica-industrial/functions/robots/assets/reference-pilot/LICENSE -text
+modules/logistica-industrial/functions/robots/assets/reference-pilot/NOTICE.md -text
+modules/logistica-industrial/functions/robots/assets/reference-pilot/provenance.json -text

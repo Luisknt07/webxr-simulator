@@ -81,7 +81,8 @@ test('scaffold never overwrites existing sectors/projects or duplicates installe
 
 test('scaffold rejects traversal, malformed identity/version, code-like folder inputs and links before writing', t => {
   const root = fixture(t);
-  for (const name of ['../salud','Salud','a/b','a\\b','x%2fy','x?y','c:salud','', '.hidden']) {
+  assert.throws(()=>createModule({...options(root),projectName:'a'.repeat(41)}), {code:'scaffold_path'});
+  for (const name of ['../salud','Salud','a/b','a\\b','x%2fy','x?y','c:salud','', '.hidden','nul','com1']) {
     for (const field of ['sector','folder','projectName']) assert.throws(()=>createModule({...options(root),[field]:name}),{code:'scaffold_path'});
   }
   assert.throws(()=>createModule({...options(root),sectorId:'health'}),{code:'invalid_id'});
@@ -143,14 +144,14 @@ test('rollback preserves a published sector if another actor has changed its tre
 
 test('CLI rejects incomplete, duplicate and unknown options before writing any scaffold', () => {
   const command=path.join(SOURCE,'tooling/modules/create-module.mjs');
-  for(const args of [[],['--sector'],['--unknown','value'],['--sector','one','--sector','two']]) {
+  for(const args of [[],['--sector'],['--unknown','value'],['--sector','one','--sector','two'],['--scene','--scene']]) {
     const result=spawnSync(process.execPath,[command,...args],{encoding:'utf8',windowsHide:true});
     assert.equal(result.status,1);assert.match(result.stderr,/scaffold_(?:usage|path):/);
     assert.equal(result.stdout,'');
   }
 });
 
-test('a scaffolded sector compiles as a lean real browser project with only its own runtime', () => {
+test('a visual scaffold compiles independently, requires a scene grant and releases its own resources', async () => {
   const suffix = randomUUID().slice(0,8), sector = 'scaffold-proof-'+suffix, functionId = `proof-${suffix}.settings`;
   let receipt, built;
   const cleanup = (parent, target, prefix) => {
@@ -159,13 +160,44 @@ test('a scaffolded sector compiles as a lean real browser project with only its 
     assert.equal(fs.lstatSync(absolute).isSymbolicLink(),false);fs.rmSync(absolute,{recursive:true});
   };
   try {
-    receipt=createModule({root:SOURCE,sector,sectorId:`sector.proof-${suffix}`,folder:'settings',functionId,projectName:sector});
+    const sectorId = `sector.proof-${suffix}`;
+    const result = spawnSync(process.execPath, [path.join(SOURCE,'tooling/modules/create-module.mjs'),
+      '--scene','--sector',sector,'--id',sectorId,'--folder','settings','--function',functionId,'--project',sector],
+      {encoding:'utf8',windowsHide:true});
+    assert.equal(result.status, 0, result.stderr);
+    receipt = JSON.parse(result.stdout);
     built=buildProject({root:SOURCE,projectPath:receipt.projectPath,name:sector});
     assert.deepEqual(built.functions,[functionId]);
     const domain=built.graph.filter(name=>name.startsWith('modules/'));
     assert(domain.length>0);assert(domain.every(name=>name.startsWith(`modules/${sector}/functions/settings/`)));
+    assert(domain.includes(`modules/${sector}/functions/settings/scene.js`));
     assert(!built.graph.some(name=>/apps\/workspace|packages\/tools|modules\/catalog|logistica-industrial/.test(name)));
     for(const file of built.files) assert.equal(hash(path.join(built.output,file.path)),file.sha256);
+    const {createComposedHost,project} = await import(pathToFileURL(path.join(built.generated,'bootstrap.mjs')).href);
+    await assert.rejects(createComposedHost(), {code:'capability_denied'});
+    const THREE = await import('three');
+    const root = new THREE.Group(), external = new THREE.Group();
+    root.add(external);
+    const host = await createComposedHost({grants:['platform.scene'],ports:{'platform.scene':{root}}});
+    try {
+      assert.equal(host.inspectProject(project).components[0].status, 'ready');
+      const marker = root.children[1];
+      assert.equal(marker.children.length, 2);
+      let disposed = 0;
+      for (const mesh of marker.children) {
+        for (const resource of [mesh.geometry, mesh.material]) resource.addEventListener('dispose', () => disposed++);
+      }
+      await host.dispatch(functionId + ':configure', {label:'Estación', enabled:false});
+      assert.equal(marker.name, 'Estación');
+      const color = marker.children[1].material.color.getHex();
+      await host.remove(sectorId);
+      assert.deepEqual(root.children, [external]);
+      assert.equal(disposed, 4);
+      await host.activate(sectorId);
+      assert.equal(root.children[1].name, 'Estación');
+      assert.equal(root.children[1].children[1].material.color.getHex(), color);
+    } finally {await host.dispose({force:true});}
+    assert.deepEqual(root.children, [external]);
   } finally {
     if(built) {cleanup(path.join(SOURCE,'artifacts/projects'),built.output,sector);cleanup(path.join(SOURCE,'data/build/compositions'),built.generated,sector);}
     if(receipt) {cleanup(path.join(SOURCE,'projects'),receipt.projectDestination,sector);cleanup(path.join(SOURCE,'modules'),receipt.destination,sector);}

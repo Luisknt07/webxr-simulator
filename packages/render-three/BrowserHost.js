@@ -102,7 +102,13 @@ export function createBrowserHost(options = {}) {
       // A failed matrix update may represent invalid physical transforms. Do
       // not render those stale matrices; retry the update on the next RAF.
       if (!disposed && attempt('matrices', () => scene.updateMatrixWorld(true))) {
-        if (attempt('render', () => renderer.render(scene, camera))) {primaryRenders++; frames++;}
+        // Three r112 otherwise repeats the entire hierarchy walk immediately
+        // after the checked update. Auxiliary renders keep their own policy.
+        const autoUpdate = scene.autoUpdate;
+        try {
+          scene.autoUpdate = false;
+          if (attempt('render', () => renderer.render(scene, camera))) {primaryRenders++; frames++;}
+        } finally {scene.autoUpdate = autoUpdate;}
       }
       // UI and post-render cleanup continue even if a prior phase failed.
       if (!disposed && callbacks.after) attempt('after', () => callbacks.after({delta, frame: xrFrame, ctx}));

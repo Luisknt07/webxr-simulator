@@ -23,7 +23,17 @@ assert.deepEqual(detail.uvAt('wall',[8,2,4],[0,0,1]),[2,.5]);assert.deepEqual(de
 assert.deepEqual(detail.uvAt('wall',[8,2,4],[-1,0,0]),[1,.5],'Both side walls preserve metres, without borrowing a long box UV.');
 const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
 f.walls[0].mesh.material.onBeforeCompile(shader,{});assert(shader.vertexShader.includes('instanceMatrix * industrialLocal'));assert(shader.fragmentShader.includes('industrialPosition.zy'));assert(shader.fragmentShader.includes('dFdx(industrialUv)'));assert(shader.uniforms.industrialDetailMap.value===wallMap);assert.equal(shader.uniforms.industrialFloorY.value,0);
-for(let i=0;i<500;i++)adapter.sync(f.doc,'hall',true,1);assert.equal(adapter.stats.allocations,2);assert.equal(adapter.stats.scans,1,'Idle frames do not repeatedly traverse/rebuild surfaces.');
+// Bound the idle calls to a single refresh window even on a busy CPU.
+const realNow=Date.now, firstScan=adapter.lastScan;
+try {
+  Date.now=()=>firstScan+349;
+  for(let i=0;i<500;i++)adapter.sync(f.doc,'hall',true,1);
+  assert.equal(adapter.stats.allocations,2);assert.equal(adapter.stats.scans,1,'Idle frames do not repeatedly traverse/rebuild surfaces.');
+  Date.now=()=>firstScan+350;
+  adapter.sync(f.doc,'hall',true,1);
+  assert.equal(adapter.stats.scans,2,'The periodic scan still discovers external material changes.');
+  assert.equal(adapter.stats.allocations,2);
+} finally {Date.now=realNow;}
 f.walls.forEach((w,i)=>{assert.equal(w.mesh.material,before[i].material);assert.equal(w.mesh.geometry,before[i].geometry);});
 // A real user map/colour overrides the automatic recipe and releases its binding.
 f.settings.get(f.walls[0].owner)[0].texture='my-wall.jpg';adapter.sync(f.doc,'hall',true,2);assert.equal(f.walls[0].mesh.material.onBeforeCompile,before[0].compile);assert.equal(f.walls[0].mesh.material.industrialDetailMap,undefined);

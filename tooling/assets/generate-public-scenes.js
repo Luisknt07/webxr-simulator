@@ -5,7 +5,7 @@ const schema = require('../../modules/logistica-industrial/contracts/behaviors')
 const {buildPublicDemoScene} = require('../../projects/smarttwin/PublicDemoScene.cjs');
 const publicTraffic=require('../../projects/smarttwin/PublicDemoTraffic.cjs');
 const read = file => fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/generate-public-scenes.js"), '..', file)), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
-const dependencies = require('../../tests/support/load-robot-prefabs')(THREE);
+const dependencies = require('../scenarios/load-robot-prefabs')(THREE);
 const factory = new Function('THREE', 'behaviorSchema', 'require', read("modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js") + '\nreturn createIndustrialPrefab;')(THREE, schema, dependencies.resolve);
 const Document = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab','require', read("packages/project-model/src/SceneDocument.js").replace('default class SceneDocument', 'return class SceneDocument'))(THREE, schema, factory,require('node:module').createRequire(path.join(__layout.root,'packages/project-model/src/SceneDocument.js')));
 
@@ -29,7 +29,7 @@ function authorPublicAdvisoryRoute(document, roomId) {
 }
 async function generate(root = __layout.map(path.resolve(__layout.oldDir("scripts/generate-public-scenes.js"), '..')), options = {}) {
   const previewAllExamples = options.previewAllExamples === undefined ? POLICY.previewAllExamples : options.previewAllExamples;
-  const compiler = require('../../tests/support/load-study-scenes')(THREE, schema, ExampleDocument), builders = require('../../tests/support/load-industrial-cedi')(THREE, schema), counts = mask(root);
+  const compiler = require('../scenarios/load-study-scenes')(THREE, schema, ExampleDocument), builders = require('../scenarios/load-industrial-cedi')(THREE, schema), counts = mask(root);
   const directory = path.join(root, 'projects/smarttwin/scenes'); fs.mkdirSync(directory, {recursive: true});
   const scenes = [], outputs = new Map(), only = options.only;
   const append = (definition, document) => {const value = Object.assign({}, definition, {projectId: 'public-' + definition.id, revision: 1, public: true, included: true}); scenes.push(value); if (document && (!only || only === definition.id)) outputs.set(definition.id + '.json', JSON.stringify({project: project(document, definition)}) + '\n');};

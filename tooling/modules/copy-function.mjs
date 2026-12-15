@@ -4,12 +4,12 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createHash, randomUUID} from 'node:crypto';
 import {requireClosure} from '../../packages/core/index.js';
 import {discoverLocalModules} from './discover.mjs';
+import {packageFolder} from './paths.mjs';
 import {renameDirectorySync} from '../rename-directory.cjs';
 import {functionManifest, identifier, fail} from '../../packages/contracts/index.js';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const inside = (base, target) => target !== base && !path.relative(base, target).startsWith('..') && !path.isAbsolute(path.relative(base, target));
-const folderName = value => { if (typeof value !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(value)) fail('invalid_copy_path', 'Use a local lowercase sector/folder name.'); return value; };
 export function copyModuleSource(manifest) {
   const symbol = manifest.metadata.manifestExport;
   if (!/^[A-Za-z_]\w*$/.test(symbol) || typeof manifest.metadata.entry !== 'string') fail('nonportable_function', 'A copy needs a local manifest export and entry.');
@@ -19,8 +19,13 @@ export function copyModuleSource(manifest) {
 /** Copies only a declared portable island. It never loads function code and never
  * copies a sector's legacy runtime/schema directories or live project state. */
 export async function copyFunction({functionId, sector, folder, id, version} = {}) {
-  identifier(id); folderName(sector); folderName(folder); const {catalog} = discoverLocalModules({root: repository}), source = catalog.getFunction(functionId);
+  identifier(id);
+  if (!packageFolder(sector) || !packageFolder(folder)) fail('invalid_copy_path', 'Use a portable local sector and function folder.');
+  const {catalog} = discoverLocalModules({root: repository}), source = catalog.getFunction(functionId);
   if (!source || !source.exported) fail('missing_function', 'Choose an exported local function.');
+  if (id === source.id) fail('invalid_fork', 'A copy needs a new namespace.');
+  if (catalog.getFunction(id)) fail('duplicate_id', `Function ${id} already exists.`);
+  if (!catalog.modules().some(module => module.metadata.folder === sector)) fail('missing_module', `Install sector ${sector} before copying a function into it.`);
   const owner = catalog.getModule(source.moduleId), sourceRoot = await realpath(path.join(repository, 'modules', owner.metadata.folder, source.metadata.packageRoot));
   const moduleRoot = await realpath(path.join(repository, 'modules')), targetSector = await realpath(path.join(moduleRoot, sector));
   if (!inside(moduleRoot, sourceRoot) || !inside(moduleRoot, targetSector)) fail('invalid_copy_path', 'The package must stay inside local modules.');
@@ -36,7 +41,6 @@ export async function copyFunction({functionId, sector, folder, id, version} = {
     const content = await readFile(filename); files.set(name, content); hashes[name] = createHash('sha256').update(content).digest('hex');
   }
   const manifest = functionManifest({...source, id, version: version || source.version, origin: {functionId: source.id, version: source.version, moduleId: source.moduleId, sourceHashes: hashes}, metadata: {...source.metadata, packageRoot: `functions/${folder}`}});
-  if (manifest.id === source.id) fail('invalid_fork', 'A copy needs a new namespace.');
   const dependencies = requireClosure(catalog, owner.id, [source.id]).filter(entry => entry.id !== source.id).map(entry => ({id: entry.id, version: entry.version, moduleId: entry.moduleId}));
   const symbol = source.metadata.manifestExport;
   files.set('manifest.js', Buffer.from(`export const ${symbol} = Object.freeze(${JSON.stringify(manifest, null, 2)});\n`));

@@ -52,9 +52,14 @@ test('333 declared private images are exact original bytes, independently hashed
  const manifest=read(path.join(folder,'assets/manifest.json')),expected=proof.sources.flatMap(s=>s.media);assert.equal(manifest.format,'smarttwin.nexus-source-assets');assert.equal(manifest.files.length,333);assert.equal(expected.length,333);
  const seen=new Set();let bytes=0;for(const reference of expected){
   assert(!seen.has(reference.path));seen.add(reference.path);assert(!reference.path.includes('..')&&!path.isAbsolute(reference.path));const entry=manifest.files.find(f=>f.path===reference.path);assert(entry,reference.path);assert.equal(entry.sha256,reference.sha256);assert.equal(entry.bytes,reference.bytes);assert.equal(entry.sourceMedia,reference.sourceMedia);
-  const absolute=path.resolve(folder,'assets',entry.path);assert(absolute.startsWith(path.resolve(folder,'assets')+path.sep));const raw=fs.readFileSync(absolute);assert.equal(raw.length,reference.bytes);assert.equal(hash(raw),reference.sha256);assert(entry.references.length&&entry.width>0&&entry.height>0);bytes+=raw.length;
+  const absolute=path.resolve(folder,'assets',entry.sharedSource ?? entry.path);assert(absolute.startsWith(path.resolve(folder,'assets')+path.sep));const raw=fs.readFileSync(absolute);assert.equal(raw.length,reference.bytes);assert.equal(hash(raw),reference.sha256);assert(entry.references.length&&entry.width>0&&entry.height>0);bytes+=raw.length;
+  if (entry.sharedSource) {
+    assert.equal(manifest.files.find(row => row.path === entry.sharedSource)?.sha256, entry.sha256);
+    assert.equal(fs.existsSync(path.join(folder,'assets',entry.path)), false);
+  }
  }
  assert.equal(bytes,15225230);assert.equal(manifest.totalBytes,bytes);
+ assert.equal(new Set(manifest.files.map(entry=>entry.sharedSource ?? entry.path)).size,329);
  for(const {data}of datasets)for(const image of data.diagrams){assert.equal(image.delivery,'declared-private-workspace');assert(image.src.startsWith('modules/logistica-industrial/practices/assets/'+data.namespace+'/'));assert(seen.has(image.src.replace('modules/logistica-industrial/practices/assets/','')));}
 });
 

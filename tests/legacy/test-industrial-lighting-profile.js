@@ -31,7 +31,14 @@ for(const values of [{sunIntensity:.6,ambientIntensity:.25,exposure:.87},{sunInt
 const publicSource=fs.readFileSync(path.resolve(__dirname,'../../apps/public-viewer/IndustrialEnvironment.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function createIndustrialEnvironment','return function createIndustrialEnvironment');
 let builds=0,disposals=0,generatorDisposals=0;
 const MockThree=Object.assign({},THREE,{PMREMGenerator:class {fromScene(proxy){builds++;assert.equal(proxy.children.length,9);assert.notEqual(proxy,scene);assert.equal(publicRenderer.xr.enabled,false);return {texture:new THREE.Texture(),dispose(){disposals++;}};}dispose(){generatorDisposals++;}}});
-const createPublic=new Function('THREE','industrialLighting','industrialSurfaces',publicSource)(MockThree,industrialLighting,industrialSurfaces),publicScene=new THREE.Scene(),publicRoof=new THREE.Mesh(new THREE.BoxBufferGeometry(),new THREE.MeshStandardMaterial());publicRoof.name='RV · cubierta';publicScene.add(publicRoof);
+const bindings={
+  THREE:MockThree,industrialLighting,industrialSurfaces,
+  facilityLayoutSession:require('../../modules/logistica-industrial/runtime/FacilityLayout.js').facilityLayoutSession,
+  FacilityComponents:require('../../modules/logistica-industrial/runtime/FacilityComponents.js').default,
+  FacilitySlabJoints:require('../../modules/logistica-industrial/runtime/FacilitySlabJoints.js').default,
+  FacilitySurfaceFinishes:require('../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js').default
+};
+const createPublic=new Function(...Object.keys(bindings),publicSource)(...Object.values(bindings)),publicScene=new THREE.Scene(),publicRoof=new THREE.Mesh(new THREE.BoxBufferGeometry(),new THREE.MeshStandardMaterial());publicRoof.name='RV · cubierta';publicScene.add(publicRoof);
 const listeners=new Map(),viewport=new THREE.Vector4(2,3,640,480),scissor=new THREE.Vector4(4,5,620,460),foreign={name:'foreign-framebuffer'};let target=foreign;
 const publicRenderer={toneMappingExposure:1,capabilities:{},getContext(){},shadowMap:{enabled:false},xr:{enabled:true},
  domElement:{addEventListener(name,fn){listeners.set(name,fn);},removeEventListener(name){listeners.delete(name);}},

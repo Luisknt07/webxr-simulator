@@ -50,6 +50,13 @@ test('machine-readable sector manifests and package file allowlists describe exi
   assert.deepEqual(requireClosure(sectorModules, 'sector.agriculture', ['agriculture.harvest']).map(entry => entry.id), ['logistics.storage', 'agriculture.harvest']);
 });
 
+test('copy rejects another installed identity and nonexistent targets before creating any files', async () => {
+  const options = {functionId:'logistics.storage', sector:'agricultura', folder:'copy-' + randomUUID(), id:'agriculture.harvest'};
+  await assert.rejects(copyFunction(options), {code:'duplicate_id'});
+  await assert.rejects(copyFunction({...options,sector:options.folder,id:'fresh.feature'}), {code:'missing_module'});
+  assert.equal(fs.existsSync(new URL('../../modules/agricultura/functions/' + options.folder,import.meta.url)), false);
+});
+
 test('copy CLI copies actual schema/runtime/UI/server/tests under a new namespace and never copies legacy machinery', async context => {
   const folder = 'storage-copy-' + randomUUID(), originalIndex = new URL('../../modules/logistica-industrial/functions/almacenamiento/index.js', import.meta.url), original = await readFile(originalIndex, 'utf8');
   let simulatedLock = false;

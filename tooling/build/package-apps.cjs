@@ -88,19 +88,28 @@ function documentationAssets(root) {
     return name;
   });
 }
-function practiceAssets(root) {
+function practiceAssetPlan(root) {
   const folder='modules/logistica-industrial/practices/assets',manifest=folder+'/manifest.json';
   if(!safePath(root,manifest,false))return[];
   const bytes=read(root,manifest);if(bytes.length>1024*1024)error('practice_assets','Practice illustration receipt is too large.');
   const data=JSON.parse(bytes);if(data.format!=='smarttwin.nexus-source-assets'||data.version!==1||data.moduleId!=='sector.logistics-industrial'||!Array.isArray(data.files)||data.files.length>512||!Array.isArray(data.sources)||data.sources.length!==2)error('practice_assets','Invalid practice illustration receipt.');
   const namespaces=new Set();for(const source of data.sources){if(!['nexus-illustrated-2026','nexus-practices-2026'].includes(source.namespace)||namespaces.has(source.namespace)||!/^[a-f0-9]{64}$/.test(source.sha256||''))error('practice_assets','Invalid practice source identity.');namespaces.add(source.namespace);}
-  const seen=new Set();let total=0;return data.files.map(file=>{
+  const seen=new Set(), originals=new Map();let total=0;return data.files.map(file=>{
     if(!file||!/^(?:nexus-illustrated-2026|nexus-practices-2026)\/image\d+\.(?:png|jpe?g)$/.test(file.path||'')||seen.has(file.path)||!Number.isSafeInteger(file.bytes)||file.bytes<8||file.bytes>2*1024*1024||!/^[a-f0-9]{64}$/.test(file.sha256||''))error('practice_assets','Invalid practice illustration.');
     seen.add(file.path);total+=file.bytes;if(total>24*1024*1024)error('practice_assets','Practice illustrations exceed the private publication budget.');
-    const name=folder+'/'+file.path,image=read(root,name),png=image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),jpg=image[0]===255&&image[1]===216&&image[2]===255;
-    if(image.length!==file.bytes||digest(image)!==file.sha256||(/\.png$/.test(name)?!png:!jpg))error('practice_assets','Practice illustration differs from its source receipt.');return name;
+    // An alias must point directly to a previously verified original. Never
+    // interpret arbitrary manifest strings as alternative filesystem paths.
+    if (file.sharedSource !== undefined && originals.get(file.sharedSource) !== file.sha256) {
+      error('practice_assets','An illustration can only reuse a verified original with the same SHA-256.');
+    }
+    const name=folder+'/'+file.path,source=folder+'/'+(file.sharedSource || file.path);
+    const image=read(root,source),png=image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),jpg=image[0]===255&&image[1]===216&&image[2]===255;
+    if(image.length!==file.bytes||digest(image)!==file.sha256||(/\.png$/.test(name)?!png:!jpg))error('practice_assets','Practice illustration differs from its source receipt.');
+    if (!file.sharedSource) originals.set(file.path, file.sha256);
+    return {name, source};
   });
 }
+function practiceAssets(root) {return practiceAssetPlan(root).map(entry => entry.name);}
 function configurablePracticeAssets(root) {
   const folder='modules/logistica-industrial/practices/configurable/assets',manifest=folder+'/manifest.json';
   if(!safePath(root,manifest,false))return[];
@@ -150,6 +159,16 @@ function makePlan(root, application, compilation) {
   COMPILED[application].forEach(name => add(name, compiledSource(root, application, name)));
   if (application === 'workspace' && compilation) compilation.assets.forEach(asset => add(asset.path, compiledSource(root,application,asset.path)));
   add('index.html', 'apps/' + application + '/index.html');
+  if (application === 'workspace' || application === 'public-viewer') {
+    // Publish license and provenance at the existing URLs from their owner.
+    const pilot = 'modules/logistica-industrial/functions/robots/assets/reference-pilot/';
+    if (safePath(root, pilot + 'LICENSE', false)) {
+      const notes = 'modules/logistica-industrial/assets/robot-pilot/';
+      add(notes + 'LICENSE.txt', pilot + 'LICENSE');
+      add(notes + 'NOTICE.txt', pilot + 'NOTICE.md');
+      add(notes + 'provenance.json', pilot + 'provenance.json');
+    }
+  }
   let scenes = [];
   if (application === 'public-viewer') {
     add('viewer.css', 'apps/public-viewer/viewer.css'); add('config.js', 'apps/public-viewer/config.js');
@@ -179,8 +198,6 @@ function makePlan(root, application, compilation) {
         paths.add(name);add(name,name);
       }
     }
-    const robotNotes='modules/logistica-industrial/assets/robot-pilot/';
-    if(safePath(root,robotNotes+'LICENSE.txt',false))for(const name of ['LICENSE.txt','NOTICE.txt','provenance.json'])add(robotNotes+name,robotNotes+name);
     add('cover.jpg', 'modules/turismo/assets/smart-twin-cover.jpg');
     add('welcome.css', 'apps/public-viewer/welcome.css');
     const previewPath = 'projects/smarttwin/previews/' + PUBLIC_SCENE + '.png';
@@ -213,12 +230,14 @@ function makePlan(root, application, compilation) {
       }
     }
     documentationAssets(root).forEach(name => add(name, name));
-    practiceAssets(root).forEach(name=>add(name,name));
+    practiceAssetPlan(root).forEach(({name, source}) => add(name, source));
     configurablePracticeAssets(root).forEach(name=>add(name,name));
     practiceCardAssets(root).forEach(name=>add(name,name));
     cediProductAssets(root).forEach(name=>add(name,name));
     tutorialAssets(root).forEach(name=>add(name,name));
     ASSET_ROOTS.forEach(folder => walk(root, folder, name => { if (allowedAsset(name)) add(name, name); }, {skipPrivate: true}));
+    const icon = 'projects/smarttwin/branding/apple-touch-icon-144x144.png';
+    if (files.has(icon)) add('projects/smarttwin/branding/mstile-144x144.png', icon);
     const moduleMetadata=safePath(root,'data/build/workspace-catalog.json',false);
     if(moduleMetadata){
       if(fs.statSync(moduleMetadata).size>8*1024*1024)error('module_assets','The workspace module metadata is too large.');
@@ -254,11 +273,14 @@ function verifyStartup(plan, getBytes, entry = 'index.html') {
     let name; try { name = decodeURIComponent(url.pathname.slice(mount.length)); } catch (_) { error('unsafe_path', 'Invalid startup resource encoding.'); }
     relative(name); if (!plan.files.has(name)) error('missing_startup', 'Startup resource is absent from the allowlist: ' + name); return name;
   };
-  const tags = html.match(/<(?:script|link|img|source)\b[^>]*>/gi) || [];
+  const tags = html.match(/<(?:script|link|img|source|meta)\b[^>]*>/gi) || [];
   const scripts = [];
   for (const tag of tags) {
     const attr = attributes(tag);
-    if (/^<link/i.test(tag)) { if (/\b(?:stylesheet|icon|preload|modulepreload)\b/i.test(attr.rel || '')) check(attr.href, base); }
+    if (/^<meta/i.test(tag)) {
+      if (/^(?:msapplication-TileImage|image|og:image|twitter:image(?::src)?)$/i.test(attr.name || attr.property || attr.itemprop || '')) check(attr.content, base);
+    }
+    else if (/^<link/i.test(tag)) { if (/\b(?:stylesheet|icon|preload|modulepreload)\b/i.test(attr.rel || '')) check(attr.href, base); }
     else { const name = check(attr.src, base); if (/^<script/i.test(tag) && name) scripts.push(name); }
   }
   const primary = catalogue ? 'scenario-library.js' : COMPILED[plan.application][0], requiredScripts = [primary];

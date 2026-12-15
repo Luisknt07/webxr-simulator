@@ -11,11 +11,13 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const compiled = {'public-viewer': ['viewer.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
 const demoPhotos = ['demo-carton-natural','demo-carton-blue','demo-crate'].map(sku=>'modules/logistica-industrial/assets/wms/'+sku+'.webp');
 const materialFolder = 'modules/logistica-industrial/assets/materials/pbr/';
-const materialFiles = [
+const materialFiles = [...new Set([
   'LICENSE.txt', 'concrete-detail-512.webp', 'concrete-detail-1024.webp',
+  ...['concrete', 'steel', 'rubber'].flatMap(id => [512, 1024].flatMap(edge =>
+    [id === 'concrete' ? 'neutral' : 'color', 'normal', 'roughness'].map(channel => `${id}-${channel}-${edge}.jpg`))),
   ...['steel', 'wood', 'rubber', 'cardboard'].flatMap(id => [256, 512].flatMap(edge =>
     ['neutral', 'normal', 'roughness'].map(channel => `${id}-${channel}-${edge}.jpg`)))
-].map(name => materialFolder + name).concat(
+])].map(name => materialFolder + name).concat(
   ['FloorTile01', 'Wall01'].flatMap(surface => ['D', 'N', 'SRM'].flatMap(channel =>
     [512, 1024].map(edge => `modules/logistica-industrial/assets/materials/architecture/${surface}-${channel}-${edge}.webp`)))
 );
@@ -34,10 +36,11 @@ function fixture(t) {
   write(root, 'packages/scene-capture/scene-capture.css', '.scene-capture-toolbar{}');
   write(root, 'packages/navigation-ui/experience-header.css', '.st-app-header{}');
   write(root, 'packages/navigation-ui/workshop-browser.css', '.workshop-browser{}');
+  write(root, 'packages/navigation-ui/facility-layout.css', '.facility-layout{}');
   write(root, 'packages/assistant-ui/practice-guide-avatar.css', '.st-practice-guide{}');
   for (const id of ['welcome','pickup','route','deposit','completed','safety']) write(root, 'packages/voice-assistant/assets/'+id+'.wav', 'approved test audio '+id);
   for (const file of [...materialFiles,...demoPhotos]) write(root, file);
-  write(root, materialFolder + 'steel-normal-1024.jpg', 'workspace-only high-resolution map');
+  write(root, materialFolder + 'wood-normal-1024.jpg', 'workspace-only high-resolution map');
   write(root, 'apps/core-empty/index.html', '<link rel="stylesheet" href="core.css"><script defer src="core-empty.js"></script>'); write(root, 'apps/core-empty/core.css', 'body{margin:0}');
   write(root, 'apps/workspace/index.html', '<base href="/workspace/"><link rel="stylesheet" href="packages/render-three/src/workspace.css"><link rel="icon" href="projects/smarttwin/branding/icon.png"><script src="packages/render-three/src/StartupStatus.js"></script><script src="bundle.js"></script>');
   write(root, 'apps/workspace/catalogue.html', '<base href="/workspace/"><script defer src="scenario-library.js"></script>');
@@ -77,13 +80,49 @@ test('three artifacts contain exact allowlisted files, SHA receipts and only one
     assert.equal(manifest.bundleSha256, manifest.files.find(file => file.path === compiled[output.application][0]).sha256);
   }
   const publicBuild = outputs.find(output => output.application === 'public-viewer'); assert.deepEqual(publicBuild.manifest.scenes, ['vr-robot-dispatch']);
-  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
+  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/navigation-ui/facility-layout.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
   const catalog = JSON.parse(fs.readFileSync(path.join(publicBuild.directory, 'projects/smarttwin/scenes/catalog.json'))); assert.equal(catalog.scenes.length, 1); assert.equal(catalog.scenes[0].unexpectedSecret, undefined); assert.equal(catalog.privateAdminField, undefined); assert.equal(catalog.maxActive, 1);
   const empty = outputs.find(output => output.application === 'core-empty'); assert.deepEqual(empty.manifest.files.map(file => file.path), ['core-empty.js', 'core.css', 'index.html']); assert.deepEqual(empty.manifest.scenes, []);
   const workspace = outputs.find(output => output.application === 'workspace'); assert.deepEqual(workspace.manifest.scenes, ['private-training', 'vr-robot-dispatch']); const names = workspace.manifest.files.map(file => file.path);
   assert.ok(names.includes('packages/tools/ai/assets/native-texture-ai-worker.js')); assert.ok(names.includes('modules/logistica-industrial/assets/design.blend')); assert.ok(names.includes('packages/render-three/src/StartupStatus.js')); assert.equal(names.includes('packages/tools/ai/assets/unapproved-source.js'), false); assert.equal(names.includes('packages/render-three/src/Secret.js'), false);
   assert.equal(names.includes('apps/public-viewer/viewer.css'), false, 'Workspace must not collect another application and its relative media.');
   assert.equal(names.includes('apps/public-viewer/welcome.css'), false, 'The public welcome stylesheet belongs only to the public application.');
+});
+
+test('shared media preserve the published URLs and must resolve to declared, verified sources', t => {
+  const root = fixture(t), dir = 'modules/logistica-industrial/practices/assets/';
+  const file = 'nexus-illustrated-2026/image1.png', alias = 'nexus-practices-2026/image2.png';
+  const png = Buffer.from([137,80,78,71,13,10,26,10,9]);
+  const row = {path:file,bytes:png.length,sha256:sha(png)};
+  const receipt = {format:'smarttwin.nexus-source-assets',version:1,moduleId:'sector.logistics-industrial',
+    sources:['nexus-illustrated-2026','nexus-practices-2026'].map(namespace => ({namespace,sha256:sha(namespace)})),
+    files:[row,{...row,path:alias,sharedSource:file}]};
+  write(root, dir + file, png);
+  write(root, dir + 'manifest.json', JSON.stringify(receipt));
+  const branding = 'projects/smarttwin/branding/';
+  write(root, branding + 'apple-touch-icon-144x144.png', png);
+  const html = fs.readFileSync(path.join(root,'apps/workspace/index.html'),'utf8');
+  write(root, 'apps/workspace/index.html', html + '<meta name="msapplication-TileImage" content="' + branding + 'mstile-144x144.png">');
+  const source = 'modules/logistica-industrial/functions/robots/assets/reference-pilot/';
+  for (const name of ['LICENSE','NOTICE.md','provenance.json']) write(root, source + name);
+  const build = () => packageApps({root, revision:'shared-media'});
+  const results = build();
+  for (const {application, directory} of results) {
+    if (application === 'core-empty') continue;
+    assert.equal(fs.readFileSync(path.join(directory,'modules/logistica-industrial/assets/robot-pilot/LICENSE.txt'),'utf8'), source + 'LICENSE');
+    if (application === 'workspace') {
+      for (const name of [dir + file,dir + alias,branding + 'mstile-144x144.png']) assert.deepEqual(fs.readFileSync(path.join(directory,name)), png);
+    } else assert.equal(fs.existsSync(path.join(directory,dir + alias)), false);
+  }
+  for (const sharedSource of ['../private.png',alias,'nexus-illustrated-2026/image100.png']) {
+    receipt.files[1].sharedSource = sharedSource;
+    write(root, dir + 'manifest.json', JSON.stringify(receipt));
+    assert.throws(build, {code:'practice_assets'});
+  }
+  receipt.files[1].sharedSource = file;
+  receipt.files[1].sha256 = '0'.repeat(64);
+  write(root, dir + 'manifest.json', JSON.stringify(receipt));
+  assert.throws(build, {code:'practice_assets'});
 });
 
 test('publication manifests are accepted by the actual API artifact reader without opening a server', t => {
@@ -117,6 +156,8 @@ test('missing required StartupStatus or referenced HTML/CSS resources fails befo
 
 test('wrong root URLs and external startup scripts cannot silently produce a broken/private artifact', t => {
   const root = fixture(t); write(root, 'apps/workspace/index.html', '<base href="/workspace/"><script src="/bundle.js"></script>'); assert.throws(() => packageApps({root, revision: 'fixture'}), {code: 'startup_mount'});
+  write(root, 'apps/workspace/index.html', '<base href="/workspace/"><meta name="msapplication-TileImage" content="./res/mstile.png">');
+  assert.throws(() => packageApps({root, revision:'fixture'}), {code:'missing_startup'});
   write(root, 'apps/workspace/index.html', '<base href="./"><script src="bundle.js"></script>'); assert.throws(() => packageApps({root, revision: 'fixture'}), {code: 'startup_mount'});
   write(root, 'apps/workspace/index.html', '<script src="https://tracking.invalid/collect.js"></script>'); assert.throws(() => packageApps({root, revision: 'fixture'}), {code: 'external_startup'});
 });

@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "1b008032121a5f0e31d69b18c4ea5017bc7eb90f",
-  "bundleSha256": "0312fd0705cd3840fce66afb6ab14075321aa5368fad1e253d00f08cc3d275e7",
+  "revision": "f047bb27cdd086fbd6da4c0b0c1e8dcd2556490c",
+  "bundleSha256": "6eef3d4f040458778c9f07bdb55ae2f62acab2d47738d2a9ba16d9c2897b96ec",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,7 +18,7 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "73a804871e51eb45263749f13aaf29b81beae2a0ebdf53330ef5f7ed04509001"
+      "sha256": "379cc6ccc8beef8b9878425dd4b0ebb88d868a53d6747d24e2bd0351ec1ad277"
     },
     {
       "path": "index.html",
@@ -374,11 +374,11 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "0312fd0705cd3840fce66afb6ab14075321aa5368fad1e253d00f08cc3d275e7"
+      "sha256": "6eef3d4f040458778c9f07bdb55ae2f62acab2d47738d2a9ba16d9c2897b96ec"
     },
     {
       "path": "welcome.css",
-      "sha256": "c1c777049d9cf41042b22ebd52f9eb17b0884996cffd505e2cd910fbb6a36a75"
+      "sha256": "ed1a67aa9b4dee10954d35cdf3ad3b16e29740708811c3be6d2ed827bd59c3bc"
     }
   ]
 }

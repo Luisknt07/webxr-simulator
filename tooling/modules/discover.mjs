@@ -6,6 +6,7 @@ import {createLocalCatalog} from '../../packages/core/index.js';
 import {resolveProjectSelection} from '../../packages/core/project-selection.js';
 import {readContentProject, CONTENT_PROJECT_FILE, CONTENT_PACKAGE_FORMAT} from '../../packages/project-format/index.js';
 import {readContentFolder} from '../projects/content-project.mjs';
+import {packageFolder, functionFolder, portableFile} from './paths.mjs';
 import {cloneData, functionManifest, identifier, plain, version, versionSatisfies, validateProject, fail, deepFreeze} from '../../packages/contracts/index.js';
 
 export const REPOSITORY = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,12 +49,24 @@ function functionEntry(root, folder, row, localPackage) {
   const absolute = checkedPath(root, `${moduleDirectory}/${entry}`);
   if (!/\.(?:js|mjs)$/.test(absolute) || !fs.statSync(absolute).isFile()) fail('invalid_function_entry', `Function ${manifest.id} needs a local ESM entry.`);
   const packageRoot = manifest.metadata && manifest.metadata.packageRoot;
-  if (typeof packageRoot !== 'string' || !packageRoot.startsWith('functions/') || localPackage && packageRoot !== localPackage) fail('invalid_function_entry', 'A portable function must declare its own package root.');
+  if (!functionFolder(packageRoot) || localPackage && packageRoot !== localPackage) fail('invalid_function_entry', 'A portable function must declare its own package root.');
   const packageDirectory = checkedPath(root, `${moduleDirectory}/${packageRoot}`); if (!within(packageDirectory, absolute)) fail('invalid_function_entry', 'A function entry must remain inside its package.');
   if (!Array.isArray(manifest.metadata.files) || !manifest.metadata.files.length || manifest.metadata.files.length > 2048 || manifest.metadata.files.some(filename => typeof filename !== 'string') || new Set(manifest.metadata.files.map(filename => filename.toLowerCase())).size !== manifest.metadata.files.length) fail('nonportable_function', `Function ${manifest.id} needs a bounded file allowlist without case-colliding names.`);
   const declaredEntry = checkedPath(root, `${moduleDirectory}/${packageRoot}/${manifest.metadata.entry}`);
   if (declaredEntry !== absolute || !manifest.metadata.files.includes(manifest.metadata.entry)) fail('invalid_function_entry', 'The portable entry must match the validated entry and belong to its file allowlist.');
-  for (const filename of manifest.metadata.files) { const file = checkedPath(root, `${moduleDirectory}/${packageRoot}/${filename}`); if (!fs.statSync(file).isFile()) fail('missing_manifest_file', 'A package allowlist entry is not a regular file.'); }
+  const names = new Map();
+  for (const filename of manifest.metadata.files) {
+    if (!portableFile(filename)) fail('discovery_path', `Nonportable package path: ${filename}`);
+    const file = checkedPath(root, `${moduleDirectory}/${packageRoot}/${filename}`);
+    if (!fs.statSync(file).isFile()) fail('missing_manifest_file', 'A package allowlist entry is not a regular file.');
+    // Windows also resolves wrong-case names. A Linux deployment will not.
+    let parent = packageDirectory;
+    for (const part of filename.split('/')) {
+      if (!names.has(parent)) names.set(parent, new Set(fs.readdirSync(parent)));
+      if (!names.get(parent).has(part)) fail('missing_manifest_file', `Check the case of ${filename} in ${manifest.id}.`);
+      parent = path.join(parent, part);
+    }
+  }
   const files = new Set(manifest.metadata.files);
   for (const field of ['schema', 'server', 'ui', 'migration']) {
     const filename = manifest.metadata[field];
@@ -75,16 +88,24 @@ export function discoverLocalModules({root = REPOSITORY} = {}) {
     if (child.isSymbolicLink()) fail('discovery_link', 'Sector directories cannot be links.');
     if (!child.isDirectory()) continue;
     const moduleFile = checkedPath(root, `modules/${child.name}/manifest.json`, {missing: true}); if (!moduleFile) continue;
+    if (!packageFolder(child.name)) fail('discovery_path', `Nonportable sector folder: ${child.name}`);
     const document = readJSON(root, `modules/${child.name}/manifest.json`), data = document.value;
     if (!plain(data) || data.format !== 'smarttwin.sector' || data.schemaVersion !== 1 || !Array.isArray(data.functions) || data.functions.length > 256) fail('invalid_local_manifest', 'Invalid sector manifest schema.');
     identifier(data.id); version(data.version); if (data.metadata && data.metadata.folder !== child.name) fail('invalid_local_manifest', 'Sector folder and declared metadata disagree.');
     if (modules.some(module => module.id === data.id)) fail('duplicate_id', `Duplicate sector ${data.id}.`);
     sources.push({path: document.relative, sha256: document.sha256});
-    const functions = new Map(), defaults = data.functions.map(row => row.id);
+    const functions = new Map(), owners = new Map(), defaults = [];
     const add = (row, localPackage) => {
       const entry = functionEntry(root, child.name, row, localPackage), prior = functions.get(entry.id);
+      // A matching package descriptor mirrors the sector declaration. Two
+      // roots in the sector itself are duplicates, even if byte-identical.
+      if (!localPackage && prior) fail('duplicate_id', `Duplicate default function ${entry.id}.`);
       if (prior) { if (prior.entry !== entry.entry || JSON.stringify(functionManifest(prior)) !== JSON.stringify(functionManifest(entry))) fail('manifest_conflict', `Conflicting function declarations: ${entry.id}`); return; }
       if (allFunctions.has(entry.id)) fail('duplicate_id', `Function ${entry.id} is already owned by another sector.`);
+      const owner = owners.get(entry.packageDirectory);
+      if (owner) fail('manifest_conflict', `Functions ${entry.id} and ${owner} share ${entry.packageDirectory}.`);
+      owners.set(entry.packageDirectory, entry.id);
+      if (!localPackage) defaults.push(entry.id);
       functions.set(entry.id, entry); allFunctions.set(entry.id, {moduleId: data.id, ...entry});
     };
     data.functions.forEach(row => add(row));

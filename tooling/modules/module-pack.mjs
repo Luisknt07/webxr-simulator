@@ -3,15 +3,16 @@ import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {REPOSITORY, checkedPath, discoverLocalModules} from './discover.mjs';
+import {packageFolder, functionFolder, portableFile} from './paths.mjs';
 import {CORE_API_VERSION, cloneData, deepFreeze, defineModule, functionManifest, plain, versionSatisfies, fail} from '../../packages/contracts/index.js';
 
 const MAX_FILE=32*1024*1024, MAX_TOTAL=128*1024*1024, MAX_PACK=192*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const json=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const folder=value=>{if(typeof value!=='string'||!/^[a-z][a-z0-9-]{0,59}$/.test(value))fail('pack_path','Use a short lowercase sector folder.');return value;};
+const folder=value=>{if(!packageFolder(value))fail('pack_path','Use a short lowercase sector folder.');return value;};
 function portablePath(value){
-  if(typeof value!=='string'||!value||value.length>400||/[\\:%?#\0]/.test(value)||value.split('/').some(part=>!part||part.length>120||part.startsWith('.')||/[. ]$/.test(part)||!/^[-A-Za-z0-9._ ]+$/.test(part)||/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)||['node_modules','private'].includes(part.toLowerCase())))fail('pack_path','A module pack contains an unsafe or nonportable path.');
+  if(!portableFile(value))fail('pack_path','A module pack contains an unsafe or nonportable path.');
   return value;
 }
 function absent(filename){try{fs.lstatSync(filename);fail('pack_exists','The destination already exists; module packs never overwrite installed code.');}catch(error){if(error.code!=='ENOENT')throw error;}}
@@ -22,7 +23,7 @@ function sourceModule(module,functions){
 }
 function functionData(entry){return {format:'smarttwin.function',schemaVersion:1,...functionManifest(entry),entry:entry.metadata.entry};}
 function checkMetadata(entry){
-  const metadata=entry.metadata;if(!plain(metadata)||typeof metadata.packageRoot!=='string'||!/^functions\/[a-z][a-z0-9-]{0,59}$/.test(metadata.packageRoot))fail('pack_manifest','Each function needs its own portable function folder.');
+  const metadata=entry.metadata;if(!plain(metadata)||!functionFolder(metadata.packageRoot))fail('pack_manifest','Each function needs its own portable function folder.');
   if(!Array.isArray(metadata.files)||!metadata.files.length||metadata.files.length>2048||new Set(metadata.files.map(name=>typeof name==='string'?name.toLowerCase():name)).size!==metadata.files.length)fail('pack_manifest','Each function needs distinct bounded files.');
   metadata.files.forEach(portablePath);portablePath(metadata.entry);if(!metadata.files.includes(metadata.entry))fail('pack_manifest','The function entry must be in its file list.');
   for(const field of ['schema','server','ui','migration'])if(metadata[field]!==undefined&&!metadata.files.includes(metadata[field]))fail('pack_manifest','A declared function file is missing from its file list.');

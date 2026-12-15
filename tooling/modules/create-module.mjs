@@ -3,10 +3,11 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {REPOSITORY, checkedPath, discoverLocalModules} from './discover.mjs';
+import {packageFolder, projectFolder} from './paths.mjs';
 import {functionManifest, identifier, version as validateVersion, validateProject, fail} from '../../packages/contracts/index.js';
 
 const folderName = value => {
-  if (typeof value !== 'string' || !/^[a-z][a-z0-9-]{0,59}$/.test(value)) fail('scaffold_path', 'Use a lowercase folder name of at most 60 characters.');
+  if (!packageFolder(value)) fail('scaffold_path', 'Use a portable lowercase folder name of at most 60 characters.');
   return value;
 };
 const titleText = (value, fallback) => {
@@ -33,6 +34,7 @@ function removeStaging(parent, staging) {
 function templateFiles(manifest, sectorManifest, sector, folder) {
   const sdk = '../../../../packages/module-sdk/index.js', contracts = '../../../../packages/contracts/index.js';
   const functionTitle = manifest.metadata.title;
+  const visual = manifest.capabilities.includes('platform.scene');
   const packageFiles = new Map([
     ['manifest.js', `export const manifest = Object.freeze(${JSON.stringify(manifest, null, 2)});\n`],
     ['index.js', `import {defineFunction} from ${JSON.stringify(sdk)};
@@ -42,10 +44,13 @@ import {createSettingsRuntime} from './runtime.js';
 import {authorizeSettingsEdit} from './server.js';
 import {migrateSettingsState} from './migrations.js';
 import {settingsPanel} from './ui.js';
-
+${visual ? "import {mountScene} from './scene.js';\n" : ''}
 export default defineFunction({...manifest, register(scope) {
   const runtime = createSettingsRuntime(scope, {label: manifest.metadata.title, enabled: true});
-  scope.register('commands', 'configure', {validate: input => {validateSettings(input); return true;}, execute: input => runtime.configure(input)});
+${visual ? '  const update = mountScene(scope);\n  update(runtime.inspect());\n' : ''}  scope.register('commands', 'configure', {validate: input => {validateSettings(input); return true;}, execute(input) {
+    const settings = runtime.configure(input);
+${visual ? '    update(settings);\n' : ''}    return settings;
+  }});
   scope.register('commands', 'inspect', {readOnly: true, execute: () => runtime.inspect()});
   scope.register('components', 'settings', {schemaVersion: 1, validate: input => {validateSettings(input); return true;}});
   scope.register('server-validators', 'configure', {validate: validateSettings, authorize: context => authorizeSettingsEdit(context, scope.id), permissions: [scope.id + '.write']});
@@ -97,9 +102,39 @@ test('settings are bounded data and writes need explicit application permission'
   assert.equal(authorizeSettingsEdit({authenticated: true, permissions: ['example.feature.write']}, 'example.feature'), true);
 });
 `],
-    ['README.md', `# ${functionTitle}\n\nThis complete function package owns its runtime, state, schema, UI descriptor, server validator, migration and contract test. Replace the example settings operation with this function's domain behavior. Declare dependencies and service contracts in manifest.js, then keep function-manifest.json and the sector manifest in sync with module:manifests.\n\nRegister local names through scope; use scope.id for namespaced permissions. Reuse other functions through requires/uses instead of importing another sector's private files. Acquire browser resources only through granted ports and register cleanup with scope.own/scope.onDispose. No timers or second animation loop are created by this template.\n\nThe enabled setting is example business data. Activate/pause/remove the function through its host/module lifecycle; changing enabled does not unload code.\n`],
+    ['README.md', `# ${functionTitle}
+
+La función reúne estado, esquema, interfaz, permisos, migración y pruebas. Mantén los mismos contratos y la lista metadata.files en manifest.js, function-manifest.json y la entrada de manifest.json del sector. El descubrimiento lee JSON. module:manifests normaliza los descriptores y no ejecuta manifest.js.
+
+Usa scope.id para permisos, requires/uses para consumir servicios y scope.own para liberar recursos. Los sistemas se registran con scope.register('systems', nombre, {step(delta) {}}) y usan el reloj del host.
+
+${visual ? 'scene.js coloca un marcador en el contenedor del proyecto. Prueba configure con {"label":"Estación","enabled":false} para cambiar su color. Sustituye el marcador por el contenido del escenario.' : 'Prueba configure con {"label":"Estación","enabled":false}.'} El campo enabled pertenece a los datos de ejemplo. El gestor del proyecto controla la activación, pausa y retirada.
+`],
     ['function-manifest.json', json({format: 'smarttwin.function', schemaVersion: 1, ...manifest, entry: 'index.js'})]
   ]);
+  if (visual) packageFiles.set('scene.js', `import * as THREE from 'three';
+
+// Coordenadas locales en metros. El host proporciona cámara, luz y render.
+export function mountScene(scope) {
+  const port = scope.port('platform.scene');
+  const root = port.root || port.scene;
+  const group = new THREE.Group();
+  const base = scope.own(new THREE.CylinderBufferGeometry(.45, .5, .12, 24));
+  const marker = scope.own(new THREE.OctahedronBufferGeometry(.35));
+  const steel = scope.own(new THREE.MeshStandardMaterial({color: 0x94a3b8, roughness: .55}));
+  const signal = scope.own(new THREE.MeshStandardMaterial({roughness: .4}));
+  const stand = new THREE.Mesh(base, steel), indicator = new THREE.Mesh(marker, signal);
+  stand.position.y = .06;
+  indicator.position.y = .47;
+  group.add(stand, indicator);
+  scope.onDispose(() => root.remove(group));
+  root.add(group);
+  return settings => {
+    group.name = settings.label;
+    signal.color.setHex(settings.enabled ? 0x21bc89 : 0xe39439);
+  };
+}
+`);
   const files = new Map([
     ['package.json', json({private: true, type: 'module'})],
     ['manifest.json', json({format: 'smarttwin.sector', schemaVersion: 1, ...sectorManifest, functions: [{...manifest, entry: `functions/${folder}/index.js`}]})],
@@ -114,11 +149,11 @@ test('settings are bounded data and writes need explicit application permission'
 /** Create a new portable sector and optional project, using data-only inputs.
  * Existing sectors/functions/projects are never rewritten; no runtime is loaded.
  */
-export function createModule({root = REPOSITORY, sector, sectorId, folder, functionId, title, functionTitle, version = '1.0.0', projectName} = {}) {
+export function createModule({root = REPOSITORY, sector, sectorId, folder, functionId, title, functionTitle, version = '1.0.0', projectName, scene = false} = {}) {
   sector = folderName(sector); folder = folderName(folder);
   identifier(sectorId); identifier(functionId); validateVersion(version);
   title = titleText(title, sector); functionTitle = titleText(functionTitle, folder);
-  if (projectName !== undefined) projectName = folderName(projectName);
+  if (projectName !== undefined && !projectFolder(projectName)) fail('scaffold_path', 'Use a portable lowercase project name of at most 40 characters.');
   root = fs.realpathSync(path.resolve(root));
   const moduleParent = directory(root, 'modules'), destination = path.join(moduleParent, sector);
   absent(destination);
@@ -129,11 +164,15 @@ export function createModule({root = REPOSITORY, sector, sectorId, folder, funct
   const projectDestination = projectParent && path.join(projectParent, projectName);
   if (projectDestination) absent(projectDestination);
   const fileNames = ['index.js','manifest.js','schema.js','runtime.js','server.js','migrations.js','ui.js','contract.test.mjs','README.md'];
-  const manifest = functionManifest({id: functionId, version, coreApi: '^1.0.0', requires: [], uses: [], provides: [], capabilities: [], exported: true, stateVersion: 1,
+  if (typeof scene !== 'boolean') fail('scaffold_usage', 'Use --scene as a flag.');
+  if (scene) fileNames.push('scene.js');
+  const manifest = functionManifest({id: functionId, version, coreApi: '^1.0.0', requires: [], uses: [], provides: [], capabilities: scene ? ['platform.scene'] : [], exported: true, stateVersion: 1,
     metadata: {title: functionTitle, packageRoot: `functions/${folder}`, manifestExport: 'manifest', entry: 'index.js', schema: 'schema.js', server: 'server.js', migration: 'migrations.js', ui: 'ui.js', assets: [], tests: ['contract.test.mjs'], files: fileNames}});
   const sectorManifest = {id: sectorId, version, coreApi: '^1.0.0', metadata: {title, folder: sector}, imports: []};
   const project = projectName === undefined ? null : validateProject({format: 'smarttwin.project', version: 1, worldId: `world.${projectName}`,
-    modules: [{id: sectorId, version, functions: [functionId]}], entities: []});
+    modules: [{id: sectorId, version, functions: [functionId]}],
+    entities: [{id: 'settings', components: [{functionId, functionVersion: version, type: functionId + ':settings',
+      schemaVersion: 1, data: {label: functionTitle, enabled: true}}]}]});
   const files = templateFiles(manifest, sectorManifest, sector, folder);
   const suffix = randomUUID(), staging = path.join(moduleParent, `.create-${sector}-${suffix}`), projectStaging = projectParent && path.join(projectParent, `.create-${projectName}-${suffix}`);
   // Exclusive parent locks coordinate simultaneous scaffold commands. Staging
@@ -186,10 +225,11 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const options = {};
   try {
     const names = {sector:'sector', id:'sectorId', folder:'folder', function:'functionId', title:'title', 'function-title':'functionTitle', version:'version', project:'projectName'};
-    for (let index = 2; index < process.argv.length; index += 2) {
+    for (let index = 2; index < process.argv.length; index++) {
+      if (process.argv[index] === '--scene' && !options.scene) {options.scene = true; continue;}
       const name = process.argv[index].replace(/^--/, '');
-      if (!process.argv[index].startsWith('--') || !Object.hasOwn(names, name) || !process.argv[index + 1] || Object.hasOwn(options, names[name])) fail('scaffold_usage', 'Use --sector salud --id sector.health --folder checklist --function health.checklist [--project salud] [--title Salud] [--function-title Checklist] [--version 1.0.0].');
-      options[names[name]] = process.argv[index + 1];
+      if (!process.argv[index].startsWith('--') || !Object.hasOwn(names, name) || !process.argv[index + 1] || Object.hasOwn(options, names[name])) fail('scaffold_usage', 'Use --sector salud --id sector.health --folder checklist --function health.checklist [--project salud] [--title Salud] [--function-title Checklist] [--version 1.0.0] [--scene].');
+      options[names[name]] = process.argv[++index];
     }
     console.log(JSON.stringify(createModule(options), null, 2));
   } catch (error) {console.error(error.code + ': ' + error.message); process.exitCode = 1;}

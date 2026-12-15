@@ -347,6 +347,7 @@ const IndustrialVisuals = loadClass('IndustrialVisuals.js', browserGlobals);
 browserGlobals.DynamicDisplayResolution = loadClass('DynamicDisplayResolution.js', browserGlobals);
 browserGlobals.nativeIllustration = require('../support/load-native-technical-illustration')(THREE);
 browserGlobals.StationProgress = require('../../modules/logistica-industrial/runtime/StationProgress.js').default;
+browserGlobals.WarehouseMonitorRuntime = require('../../modules/logistica-industrial/runtime/WarehouseMonitorRuntime.js').default;
 browserGlobals.bindDesktopPanelPointer = require('../../packages/render-three/src/DesktopPanelPointer.cjs');
 browserGlobals.createQuickEquipmentEditor = require('../../modules/logistica-industrial/functions/equipamiento/runtime/EquipmentDesignSession.js').createQuickEquipmentEditor;
 const LineMonitorSystem = loadClass('LineMonitorSystem.js', browserGlobals);

@@ -3919,6 +3919,7 @@
     },
     {
       "path": "nexus-practices-2026/image11.png",
+      "sharedSource": "nexus-illustrated-2026/image193.png",
       "sha256": "0063f86fb6eed9649c0cafc2cb7c5ba71a44f5bf86dc951e2c587b5b38541cc4",
       "bytes": 48972,
       "width": 1800,
@@ -5705,6 +5706,7 @@
     },
     {
       "path": "nexus-practices-2026/image105.png",
+      "sharedSource": "nexus-illustrated-2026/image195.png",
       "sha256": "26ef8f5aa6124256297ee823390ada947079edc35062c9ef2534ea303b684ae0",
       "bytes": 49489,
       "width": 1800,
@@ -5819,6 +5821,7 @@
     },
     {
       "path": "nexus-practices-2026/image111.png",
+      "sharedSource": "nexus-illustrated-2026/image194.png",
       "sha256": "c7c7f76b08ba33ecb986c843c9f9880aa04e48eef5366cd8c36aa07f703f13db",
       "bytes": 51124,
       "width": 1800,
@@ -6332,6 +6335,7 @@
     },
     {
       "path": "nexus-practices-2026/image138.jpg",
+      "sharedSource": "nexus-illustrated-2026/image1.jpg",
       "sha256": "9ab24ca2935caac2652595be308bec1512736e179e99bc75956b4722af819a30",
       "bytes": 626857,
       "height": 1055,

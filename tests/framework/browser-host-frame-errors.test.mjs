@@ -28,6 +28,26 @@ function fixture(options={}){
  return{host,ctx,events,pending,container,window,document,pump(){assert.equal(pending.length,1,'The real scheduler must have exactly one pending RAF.');const callback=pending.shift();time+=16;assert.doesNotThrow(()=>callback(time));return host.stats();}};
 }
 
+test('a primary frame walks world matrices once and restores the scene policy even when drawing fails',async()=>{
+ const f=fixture(), {scene,renderer}=f.ctx, update=scene.updateMatrixWorld.bind(scene);
+ let walks=0;
+ scene.updateMatrixWorld=force=>{walks++;update(force);};
+ renderer.render=value=>{
+  // Mirror WebGLRenderer.render in the installed r112.
+  if(value.autoUpdate===true)value.updateMatrixWorld();
+  if(renderer.renderFault)throw renderer.renderFault;
+ };
+ f.host.start();
+ try{
+  f.pump();assert.equal(walks,1);assert.equal(scene.autoUpdate,true);
+  renderer.renderFault=Error('draw failure');
+  f.pump();assert.equal(walks,2);assert.equal(scene.autoUpdate,true);
+  assert.equal(f.host.stats().frameError.phase,'render');
+  scene.autoUpdate=false;renderer.renderFault=null;
+  f.pump();assert.equal(walks,3);assert.equal(scene.autoUpdate,false);
+ }finally{await f.host.dispose();}
+});
+
 test('a thrown before callback keeps real native RAF/input/render alive and latches simulation until explicit recovery',async()=>{
  const f=fixture(),counts={before:0,after:0,begin:0,end:0},error=Error('Invalid carried-product transform');
  f.ctx.collisionWorld={beginFrame(){counts.begin++;},endFrame(){counts.end++;}};

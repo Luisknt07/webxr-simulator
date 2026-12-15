@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
+import {projectFolder} from '../modules/paths.mjs';
 import {REPOSITORY, checkedPath, discoverLocalModules, readLocalProject, resolveProjectComposition} from '../modules/discover.mjs';
 
 export function createFrameworkProject({root = REPOSITORY, slug, title = slug, functions = [], all = false} = {}) {
-  if (typeof slug !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(slug) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(slug)) {
+  if (!projectFolder(slug)) {
     throw new Error('El identificador debe comenzar con una letra y tener hasta 40 letras minúsculas, números o guiones.');
   }
   if (typeof title !== 'string' || !title.trim() || title.length > 120 || /[\u0000-\u001f\u007f]/u.test(title)) {

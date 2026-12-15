@@ -14,6 +14,7 @@ packages/                          Infraestructura reutilizable
     project-selection.js           Selección y cierre de dependencias
     project-session.js             Cambiar de proyecto y gestionar sus módulos
   contracts/                       Esquemas y datos JSON validados
+  project-format/                  Carpetas de proyecto y archivos .stproject
   module-sdk/                      API para implementar funciones
   render-three/                    Adaptador de render, entrada y WebXR
   voice-assistant/                 Asistencia opcional mediante un puerto
@@ -28,12 +29,14 @@ modules/                           Sectores completos
       function-manifest.json       Paquete y lista completa de archivos
       manifest.js / index.js       Declaración y registro del runtime
       schema.js / runtime.js       Datos y comportamiento propios
+      scene.js                     Contenido 3D opcional de la función
       ui.js / server.js            Interfaz y validación propias
       migrations.js               Migraciones explícitas del estado
       assets/                     Recursos de esta función, si los necesita
       contract.test.mjs            Comprobaciones de su contrato
 projects/<proyecto>/project.json    Selección, entidades y componentes
 tooling/modules/                   Crear, descubrir y copiar paquetes
+tooling/scenarios/                 Adaptadores de construcción de escenarios con Node
 artifacts/projects/                Distribuciones seleccionadas e inmutables
 data/                             Datos privados, temporales y resultados locales
 ```
@@ -72,6 +75,27 @@ npm.cmd run project:build -- --project projects/framework-base/project.json
 ```
 
 Para desarrollar una experiencia con nuevos puertos, la aplicación debe implementar y conceder esos adaptadores. El compilador genérico admite `platform.scene`; rechaza capacidades para las que no tiene adaptador. No concede permisos porque aparezcan escritos en un JSON.
+
+## Crear un escenario 3D
+
+Desde la raíz del repositorio, elige nombres libres para el sector y el proyecto. Este ejemplo genera una función con un indicador, la prueba y construye una distribución independiente.
+
+```powershell
+npm.cmd run module:create -- --sector laboratorio --id sector.lab --folder indicador --function lab.indicator --project estacion-lab --title "Laboratorio" --scene
+node --test modules/laboratorio/functions/indicador/contract.test.mjs
+npm.cmd run project:build -- --project projects/estacion-lab/project.json
+```
+
+Abre la carpeta generada bajo `artifacts/projects/` mediante un servidor web. Para WebXR utiliza HTTPS o localhost. Al desactivar la función desaparece el indicador. Al reactivarla se monta una sola vez y recupera su configuración. El cubo del visor sirve de referencia cuando el contenedor queda vacío.
+
+1. Reemplaza el indicador en `modules/laboratorio/functions/indicador/scene.js`. Usa metros y añade los objetos a `scope.port('platform.scene').root`. El host aporta cámara, renderizador y reloj. Registra la simulación con `scope.register('systems', nombre, {step(delta) {}})`.
+2. Libera las geometrías y materiales propios con `scope.own`. Retira el grupo y los listeners con `scope.onDispose`. Los recursos compartidos pertenecen a quien los creó.
+3. Define los datos en `schema.js` y el comportamiento en `runtime.js`. Mantén los contratos y `metadata.files` sincronizados en `manifest.js`, `function-manifest.json` y la entrada de `manifest.json` del sector. `module:manifests` normaliza los descriptores JSON. El descubrimiento lee estos descriptores sin ejecutar `manifest.js`.
+4. Usa nombres de carpeta que empiecen con una letra minúscula y continúen con minúsculas, dígitos o guiones. El límite es de 60 caracteres en sectores y funciones y de 40 en proyectos. Respeta mayúsculas y minúsculas en las rutas. Cada función tiene un identificador y una carpeta propios.
+
+Los escenarios del catálogo de SmartTwin siguen su proceso de generación en `tooling/assets/generate-public-scenes.js`. Los adaptadores de `tooling/scenarios/` permiten generarlos sin instalar el árbol de pruebas. Los archivos de compatibilidad en `tests/support/` delegan en esos mismos adaptadores.
+
+Los shaders se editan en `packages/render-three/shaders/*.glsl`. `npm.cmd run build` genera `packages/render-three/src/shaders.js` antes de compilar. Con el servidor de desarrollo abierto, usa `npm.cmd run shaders:pack` después de modificar GLSL. La auditoría verifica que el archivo generado coincida con las fuentes.
 
 ## Seleccionar únicamente lo necesario
 
@@ -147,12 +171,27 @@ La copia transporta los archivos declarados, registra un namespace nuevo y conse
 
 El núcleo, los proyectos genéricos y las funciones portables se pueden utilizar sin cargar ese editor. Algunos helpers antiguos de `render-three` conservan configuraciones de materiales y salas por compatibilidad, pero no pertenecen al grafo de los proyectos genéricos seleccionados. La voz ya es opcional y recibe su contexto mediante un puerto; la integración industrial vive en su sector.
 
-Comprobaciones específicas:
+## Auditar el proyecto
+
+Ejecuta la auditoría después de compilar y antes de publicar. El informe se genera localmente y conserva los archivos encontrados.
 
 ```sh
+npm.cmd run audit:architecture
+npm.cmd run --silent audit:architecture -- --json
 npm.cmd run test:modularity
 npm.cmd run test:modular-browser
+npm.cmd run pages:verify
 ```
+
+| Comprobación | Interpretación |
+| --- | --- |
+| Dependencias | Revisa imports relativos literales, reexportaciones y llamadas literales a `require` e `import()` desde las entradas conocidas. Las rutas calculadas y los scripts externos requieren revisión manual. |
+| Posibles huérfanos | Un archivo JavaScript sin ruta desde esas entradas es un candidato. Confirma su uso como adaptador, trabajador o recurso cargado en el navegador antes de retirarlo. |
+| Identidad por SHA-256 | Compara archivos de `apps`, `packages`, `modules`, `projects`, `tooling`, `tests`, `docs` y `skills`. Excluye instalaciones, datos locales y copias de distribución. Las miniaturas por escena y los `package.json` que delimitan CommonJS pueden requerir archivos idénticos. |
+| Escenarios | Comprueba los documentos y sus miniaturas. `historical` enumera capturas cuyo documento de referencia cambió. Revisa la imagen antes de renovar su procedencia. |
+| Publicación | Comprueba la lista de archivos y sus hashes en `public-viewer`, `workspace` y `core-empty`. Vuelve a compilar si cambian las fuentes. Una publicación íntegra por sí sola no demuestra que esté actualizada. |
+
+Los errores de estructura o integridad devuelven un código de salida distinto de cero. Los grupos idénticos, las capturas anteriores y los posibles huérfanos son avisos para revisión. El informe detallado muestra las rutas.
 
 La prueba de navegador utiliza una distribución real de Agricultura, HTTPS y Chrome temporales: pausa, retirada, reactivación, cambio de proyecto e importación de estado. No utiliza cuentas ni proyectos del usuario. El rendimiento y los controles físicos de Quest 3 requieren además una sesión en el visor.
 

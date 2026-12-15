@@ -111,6 +111,20 @@ test('remote/traversal entry paths, malformed schemas and duplicate function ide
   write(root, 'modules/agricultura/manifest.json', original); addFunction(root, {folder: 'otro', id: 'agriculture.harvest'}); assert.throws(() => discoverLocalModules({root}), {code: 'duplicate_id'}); assert.equal(globalThis.discoveryPoison, undefined);
 });
 
+test('a sector cannot alias a package, repeat its default root or use platform-dependent paths', t => {
+  const root = fixture(t), file = 'modules/agricultura/manifest.json';
+  const sector = JSON.parse(fs.readFileSync(path.join(root, file))), original = sector.functions[0];
+  for (const [extra, code] of [[original, 'duplicate_id'], [{...original, id:'agriculture.second'}, 'manifest_conflict']]) {
+    write(root, file, {...sector, functions:[original,extra]});
+    assert.throws(() => discoverLocalModules({root}), {code});
+  }
+  for (const [name, code] of [['Schema.js','missing_manifest_file'],['nul.txt','discovery_path']]) {
+    const metadata = {...original.metadata, files:original.metadata.files.map(file => file === 'schema.js' ? name : file)};
+    write(root, file, {...sector, functions:[{...original,metadata}]});
+    assert.throws(() => discoverLocalModules({root}), {code});
+  }
+});
+
 test('incompatible selected module versions fail and project JSON cannot supply executable loaders', t => {
   const root = fixture(t), input = project('sector.agriculture', ['agriculture.harvest']); input.modules[0].version = '2.0.0'; assert.throws(() => resolveProjectComposition({root, project: input}), {code: 'incompatible_version'});
   input.modules[0].version = '1.0.0'; input.modules[0].load = 'https://malicious.invalid/runtime.js'; const resolved = resolveProjectComposition({root, project: input}); assert.equal(resolved.functions.length, 2); assert.equal(globalThis.discoveryPoison, undefined);

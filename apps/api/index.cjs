@@ -6,7 +6,7 @@ const {createHash,randomBytes}=require('node:crypto');
 const {createApiHandler}=require("./server/api.js");
 const {ApiError}=require("./server/validation.js");
 const {playEntry}=require('../workspace/PlayRoute.cjs');
-const {mediaRange}=require('./media-range.cjs');
+const {sendStaticFile}=require('./static-response.cjs');
 const {accountPage}=require('./account-page.cjs');
 const ROOT=path.resolve(__dirname,'../..'),PUBLIC_SCENE='vr-robot-dispatch';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -51,7 +51,6 @@ function login(res,next){
  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});
  res.end(accountPage({nonce,destination:nextPath(next)}));
 }
-const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.wasm':'application/wasm','.glb':'model/gltf-binary','.gltf':'model/gltf+json','.wav':'audio/wav','.ogg':'audio/ogg','.mp3':'audio/mpeg','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf'};
 function createApplication(options={}){
  const host=options.host||'127.0.0.1',trusted=new Set((options.trustedProxyAddresses||[]).map(ip)),allowLocal=options.allowInsecureLocal===true;
  const tunnel=devTunnelOrigin(options.devTunnelOrigin);
@@ -111,19 +110,10 @@ function createApplication(options={}){
     // server-owned and identical for every visitor; no session data is emitted.
     const capability='\nwindow.SMARTTWIN_PUBLIC_VIEWER_CONFIG=Object.freeze(Object.assign({},window.SMARTTWIN_PUBLIC_VIEWER_CONFIG||{},{backendAvailable:true,apiOrigin:window.location.origin,workspaceURL:new URL("/login?next=%2Fplay",window.location.origin).href}));\n';
     const bytes=Buffer.concat([fs.readFileSync(file.absolute),Buffer.from(capability)]);
-    res.writeHead(200,{'Content-Type':TYPES['.js'],'Content-Length':bytes.length,'Cache-Control':'no-store','ETag':'"'+digest(bytes)+'"'});
+    res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Content-Length':bytes.length,'Cache-Control':'no-store','ETag':'"'+digest(bytes)+'"'});
     return res.end(req.method==='HEAD'?undefined:bytes);
    }
-   const extension=path.extname(relative).toLowerCase(),media=['.mp4','.webm'].includes(extension),etag='"'+file.sha256+'"';
-   const headers={'Content-Type':({'.mp4':'video/mp4','.webm':'video/webm','.vtt':'text/vtt; charset=utf-8'})[extension]||TYPES[extension]||'application/octet-stream','Content-Length':file.size,'Cache-Control':privateRoute?'private, no-store':'public, max-age=0, must-revalidate','ETag':etag,...(privateRoute?{Vary:'Cookie'}:{}),...(media?{'Accept-Ranges':'bytes'}:{})};
-   let range=null;
-   if(media&&req.method==='GET'&&req.headers.range&&(!req.headers['if-range']||req.headers['if-range']===etag)){
-    range=mediaRange(req.headers.range,file.size);
-    if(!range){res.writeHead(416,{...headers,'Content-Range':'bytes */'+file.size,'Content-Length':0});return res.end();}
-    headers['Content-Range']='bytes '+range.start+'-'+range.end+'/'+file.size;headers['Content-Length']=range.end-range.start+1;
-   }
-   res.writeHead(range?206:200,headers);
-   if(req.method==='HEAD')return res.end();const stream=fs.createReadStream(file.absolute,range||undefined);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
+   return sendStaticFile(req,res,file,privateRoute);
   }catch(error){if(!(error instanceof ApiError)&&options.onError)options.onError(error);if(!res.headersSent)json(res,error instanceof ApiError?error.status:500,{error:error instanceof ApiError?error.message:'No se pudo completar la solicitud.',code:error instanceof ApiError?error.code:'server_error'});else res.destroy();}
  };
  const server=options.tls?https.createServer(options.tls,handler):http.createServer(handler);server.requestTimeout=30000;server.headersTimeout=15000;server.keepAliveTimeout=5000;

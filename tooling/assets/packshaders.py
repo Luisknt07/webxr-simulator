@@ -1,27 +1,14 @@
-import glob, os.path, time, sys
+"""Compatibility watcher for the original Python command."""
+from pathlib import Path
+import subprocess
+import sys
+import time
 
 
-def pack():
-  output = open('./src/lib/shaders.js', 'wt')
-  files = glob.glob('./src/shaders/*.glsl')
-
-  output.write('export var shaders = {\n')
-
-  for file in files:
-    f = open(file, 'rt')
-    shader = f.read()
-    f.close()
-    var = '_'.join(os.path.basename(file).split('.')[:-1])
-    output.write(var + ' : `\n')
-    output.write(shader.strip())
-    output.write('\n`,\n\n')
-
-  output.write('};')
-  output.close()
-  print('packed')
-
-print('PACK SHADERS')
-while True:
-  pack()
-  time.sleep(int(sys.argv[1] if len(sys.argv) > 1 else 5))
+if __name__ == "__main__":
+    script = Path(__file__).resolve().with_name("pack-shaders.cjs")
+    interval = int(sys.argv[1]) if len(sys.argv) > 1 else 5
+    while True:
+        subprocess.run(["node", str(script)], check=True)
+        time.sleep(interval)
 

@@ -17,6 +17,7 @@ packages/
   core/                   Registro, dependencias, estados, reloj y ciclo de vida
   module-sdk/             Contrato de funciones y recursos administrados
   render-three/           Render, entrada de escritorio/móvil y WebXR
+  project-format/         Formato de carpetas de proyecto y contenido .stproject
   project-model/          Modelo y esquemas de compatibilidad del editor existente
   assistant-core/         Agente, herramientas tipadas y ciclo de vida independiente
   assistant-ui/           Conversación, fuentes y análisis visual opcionales
@@ -37,7 +38,8 @@ artifacts/                Distribuciones compiladas y manifiestos verificables
   projects/               Distribuciones generadas por composición
 tests/                   Contratos nuevos y regresiones de compatibilidad
 tooling/                 Compilación, módulos, publicación, mantenimiento y QA
- data/                    SQLite, archivos y resultados locales; fuera de Git
+  scenarios/             Adaptadores para generar escenarios con Node
+data/                    SQLite, archivos y resultados locales fuera de Git
 ```
 
 Dentro de un sector, `functions/<función>/` reúne su implementación, esquema, UI, validación de servidor, migraciones, pruebas y manifiesto. Las funciones exportables se conectan mediante contratos versionados; el núcleo no importa sectores. Los archivos físicos del sistema anterior se trasladaron a estas carpetas y sus imports se actualizaron. `tooling/layout-map.json` documenta la correspondencia de rutas y ayuda a ejecutar las herramientas antiguas.
@@ -57,6 +59,7 @@ Requiere Node.js 24 o posterior. En PowerShell utiliza `npm.cmd` si la política
 ```powershell
 npm.cmd ci
 npm.cmd run build
+npm.cmd run audit:architecture
 npm.cmd run core:empty
 npm.cmd run sector:demo -- agricultura
 npm.cmd run sector:demo -- alimentos
@@ -65,6 +68,8 @@ npm.cmd run module:discover -- --project projects/turismo/project.json
 ```
 
 `core:empty` demuestra que el núcleo funciona sin sectores. `project:build` genera un visor independiente con las funciones seleccionadas por el documento y sus dependencias. La compilación comprueba su cierre de imports para evitar arrastrar otros sectores. Sus paneles son modelos declarativos; un documento JSON no ejecuta código ni concede permisos.
+
+Para [crear un módulo con un escenario 3D](docs/modular-projects.md#crear-un-escenario-3d), usa `module:create` con `--scene`. La [auditoría de arquitectura](docs/modular-projects.md#auditar-el-proyecto) revisa dependencias, archivos idénticos, posibles huérfanos, escenas y publicaciones locales. El informe completo se obtiene con `npm.cmd run --silent audit:architecture -- --json`.
 
 Para trabajar localmente:
 

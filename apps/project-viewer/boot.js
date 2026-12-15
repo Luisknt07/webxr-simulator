@@ -10,6 +10,10 @@ export async function mountProject({createComposedHost, createComposedSession, p
   const browser = createBrowserHost({container: document.getElementById('scene'), label: 'Vista 3D de referencia', inputBlocked: () => !!(session && session.busy)}), ctx = browser.context;
   const floor = new THREE.Mesh(new THREE.PlaneBufferGeometry(24, 24), new THREE.MeshStandardMaterial({color: '#3c555a', roughness: 1})); floor.rotation.x = -Math.PI / 2;
   const cube = new THREE.Mesh(new THREE.BoxBufferGeometry(1, 1, 1), new THREE.MeshStandardMaterial({color: '#75d7ae', roughness: .5})); cube.position.y = .5;
+  // The Workspace supplies the same root for portable content. Keep the
+  // existing scene port intact for functions using the full browser context.
+  const content = new THREE.Group(); content.name = 'Contenido de módulos del proyecto';
+  ctx.root = content; ctx.scene.add(content);
   const sun = new THREE.DirectionalLight('#fff7df', .8); sun.position.set(3, 6, 4);
   ctx.scene.background = new THREE.Color('#203b44'); ctx.scene.add(floor, cube, sun, new THREE.HemisphereLight('#dbefff', '#344c40', .8));
   let host, closed = false, panelRevision = 0; const cleanup = [], panelCleanup = [];
@@ -19,6 +23,7 @@ export async function mountProject({createComposedHost, createComposedSession, p
     try {clearPanels();} catch (error) {errors.push(error);}
     for (const off of cleanup) try {off();} catch (error) {errors.push(error);}
     try {if (session) await session.dispose({force: true}); else if (host) await host.dispose({force: true});} catch (error) {errors.push(error);}
+    ctx.scene.remove(content);
     for (const resource of [floor.geometry,floor.material,cube.geometry,cube.material]) try {resource.dispose();} catch (error) {errors.push(error);}
     if (errors.length) throw new AggregateError(errors, 'Project shell cleanup failed.');
   });
@@ -59,7 +64,12 @@ export async function mountProject({createComposedHost, createComposedSession, p
       cleanup.push(session.subscribe(refresh));
     } else refresh();
     browser.mountXR(document.getElementById('xr'), {spawn: [0, 0, 4], afterChange: active => document.body.classList.toggle('immersive', active)});
-    browser.setFrameHandler({before({delta}) {if (session) session.step(delta); else if (host) host.step(delta); cube.rotation.y += delta * .15;}}); browser.start();
+    browser.setFrameHandler({before({delta}) {
+      if (session) session.step(delta); else if (host) host.step(delta);
+      cube.visible = content.children.length === 0;
+      if (cube.visible) cube.rotation.y += delta * .15;
+    }});
+    browser.start();
     document.body.classList.add('ready');
     const api = Object.freeze({get host() {return session ? session.host : host;}, get project() {return session ? session.project : project;}, session, browser, context: ctx, dispose: () => browser.dispose(), getStats: () => ({...browser.stats(), core: session ? session.status().core : host.status(), render: {...ctx.renderer.info.render}})});
     window.smartTwinProject = api; return api;

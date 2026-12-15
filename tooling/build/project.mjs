@@ -5,6 +5,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {REPOSITORY, checkedPath, resolveProjectComposition, writeProjectComposition} from '../modules/discover.mjs';
+import {projectFolder} from '../modules/paths.mjs';
 
 const slash = value => value.split(path.sep).join('/');
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -60,8 +61,8 @@ export function buildProject({root = REPOSITORY, projectPath, name} = {}) {
   root = fs.realpathSync(path.resolve(root));
   if (typeof projectPath !== 'string') fail('project_usage', 'Pass --project projects/agricultura/project.json.');
   const resolved = resolveProjectComposition({root, projectPath});
-  const base = name || path.basename(path.dirname(projectPath));
-  if (!/^[a-z][a-z0-9-]{0,39}$/.test(base)) fail('project_name', 'Use a short lowercase project name.');
+  const base = name || path.basename(fs.statSync(checkedPath(root, projectPath)).isDirectory() ? projectPath : path.dirname(projectPath));
+  if (!projectFolder(base)) fail('project_name', 'Use a short lowercase project name.');
   for (const entry of resolved.functions) for (const capability of entry.capabilities) if (capability !== 'platform.scene') fail('project_capability', 'The generic browser has no adapter for ' + capability + '; select a compatible function or an application-specific adapter.');
   const assets = selectedAssetPlan(root, resolved.functions), projectHash = digest(JSON.stringify(resolved.project));
   const buildName = base + '-' + projectHash.slice(0, 8) + '-' + randomUUID().slice(0, 8), generated = writeProjectComposition({root, projectPath, name: buildName});

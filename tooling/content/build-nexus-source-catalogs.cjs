@@ -15,7 +15,7 @@ function imageDimensions(bytes){
  throw Error('JPEG dimensions not found.');
 }
 function copyAssets(bundles){
- const files=[];let total=0;
+ const files=[],originals=new Map();let total=0;
  for(const {dataset,raw,folder,role} of bundles){
   const directory=path.join(ASSETS,dataset.namespace);fs.mkdirSync(directory,{recursive:true});
   for(const media of raw.d.media){const basename=path.basename(media.file);assert(/^image\d+\.(png|jpg)$/i.test(basename));const bytes=fs.readFileSync(path.join(OUT,folder,media.file));assert.equal(sha(bytes),media.sha256);assert(bytes.length<=2*1024*1024);total+=bytes.length;assert(total<=24*1024*1024);
@@ -24,7 +24,9 @@ function copyAssets(bundles){
    for(const diagram of refs){const owner=dataset.records.find(r=>r.diagramIds.includes(diagram.id)),index=owner?owner.diagramIds.indexOf(diagram.id):-1,semanticRole=owner?(role==='equipment'?'equipment-illustration':index===0?'practice-layout':'practice-process'):role==='equipment'?'concept-diagram':'campaign-atlas';
     Object.assign(diagram,{src,...dimensions,delivery:'declared-private-workspace',role:semanticRole,ownerKey:owner?.key||null});references.push({sourceImageId:diagram.sourceImageId,paragraphId:diagram.paragraphId,ownerKey:owner?.key||null,role:semanticRole});
    }
-   fs.copyFileSync(path.join(OUT,folder,media.file),path.join(ASSETS,assetPath));files.push({path:assetPath,sha256:sha(bytes),bytes:bytes.length,...dimensions,roles:[...new Set(references.map(r=>r.role))],sourceMedia:media.part,references});
+   const sharedSource=originals.get(media.sha256);
+   if(!sharedSource){fs.copyFileSync(path.join(OUT,folder,media.file),path.join(ASSETS,assetPath));originals.set(media.sha256,assetPath);}
+   files.push({path:assetPath,...(sharedSource?{sharedSource}:{}),sha256:media.sha256,bytes:bytes.length,...dimensions,roles:[...new Set(references.map(r=>r.role))],sourceMedia:media.part,references});
   }
  }
  const manifest={format:'smarttwin.nexus-source-assets',version:1,moduleId:'sector.logistics-industrial',sources:bundles.map(b=>({namespace:b.dataset.namespace,filename:b.dataset.source.filename,sha256:b.dataset.source.sha256})),totalBytes:total,files};
