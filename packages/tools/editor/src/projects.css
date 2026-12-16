@@ -46,6 +46,18 @@
 .ed-project-card { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; overflow-wrap: anywhere; }
 .ed-project-card strong { font-size: 13px; font-weight: 600; }
 .ed-project-card span { color: #98abc1; font-size: 10px; }
+.ed-project-collections,.ed-project-management,.ed-project-filter {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.ed-project-filter {font-size:12px;margin:9px 0;color:#c1d4e6;cursor:pointer}
+.ed-project-filter input {width:auto;margin:0;accent-color:#60e5c0}
+.ed-project-module-form {display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px}
+.ed-project-module-form select,.ed-project-module-form input {grid-column:1/-1;background:#141e2d;color:#fff;border:1px solid #445469;border-radius:6px;padding:8px;min-width:0;width:100%;box-sizing:border-box}
+.ed-project-module-form[hidden],.ed-project-filter[hidden] {display:none}
+.ed-project-management {margin:14px 0 8px}
+.ed-project-management .danger {color:#ffb4b4}
+.ed-project-entities {border-top:1px solid #2c3544;margin-top:14px;padding-top:8px}
+.ed-project-entities h4 {margin:6px 0 10px;font-size:13px}
+.ed-project-entities select {width:100%;min-width:0}
+.ed-project-card .ed-project-flags {color:#8ce3d8;font-size:11px}
 .ed-project-card.selected { border-color: #60e5c0; background: #203b35; color: #c0ffed; }
 .ed-project-empty { color: #9aacc1; margin: 0; padding: 25px 6px; font-size: 12px; line-height: 1.75; }
 .ed-project-details { min-width: 0; padding: 24px; }

@@ -122,6 +122,20 @@ En el modo local explícito, el servidor detecta los nuevos manifiestos de `arti
 
 En producción, configura `SMARTTWIN_TLS_KEY` y `SMARTTWIN_TLS_CERT`, o declara las IP exactas de tu proxy HTTPS en `SMARTTWIN_TRUSTED_PROXY_ADDRESSES`. Después ejecuta `npm.cmd start`. El servidor rechaza un arranque sin TLS/proxy salvo el modo local explícito. Consulta [configuración y API](apps/api/README.md) y [límites de seguridad](docs/framework-security.md).
 
+## Demostración y gestión de proyectos
+
+El [enlace directo a la bodega](https://luisknt07.github.io/webxr-simulator/#demostracion) abre la escena completa. La pared de trabajo incluye el plano de la bodega, la pizarra de operaciones, el monitor web y la pantalla para compartir. El navegador solicita permiso al iniciar una captura. La portada y la galería cargan el entorno 3D solo al elegir la demostración.
+
+La biblioteca de proyectos se usa con sesión en `/editor`. GitHub Pages entrega únicamente la demostración pública.
+
+- En **Proyectos y niveles → Modulares**, elige una plantilla y pulsa **Crear copia** o usa **Importar JSON**. Puedes descargar la copia con su estado para abrirla en su visor modular. Las plantillas originales se conservan.
+- En **Objetos del proyecto**, elige una entidad como una ruta o una evaluación. Puedes ocultar sus datos en el visor, bloquearla o eliminarla de la copia. Los objetos ocultos siguen disponibles para volver a mostrarlos desde esa lista.
+- En **Guardados** y **Modulares**, selecciona una copia para bloquearla, ocultarla o eliminarla con confirmación. El bloqueo protege la edición y el borrado. Para operar sobre la copia abierta, cambia primero de proyecto.
+- Para recuperar una copia oculta, activa **Incluir ocultos**, selecciónala y pulsa **Mostrar**. Ocultar filtra la lista y conserva los permisos de acceso.
+- En el **Inspector** del editor, usa **Visible** y **Bloqueado** para cada objeto. La jerarquía permite seleccionar objetos ocultos. Desbloquea el objeto antes de editarlo o eliminarlo. Al eliminar un elemento nativo de la escena base se conserva oculto para mantener las referencias del escenario.
+
+Para verificar la publicación en Chrome, ejecuta `node tooling/qa/warehouse-release.cjs --pages`. Sin opciones comprueba el paquete local y con `--editor` prueba los controles en una cuenta temporal.
+
 ## Conectar o copiar una función
 
 El descubrimiento lee `modules/<sector>/manifest.json` y los manifiestos de funciones instaladas. El proyecto declara qué sector y funciones utiliza. Agregar una carpeta no activa automáticamente todo su código: se valida y se incorpora al seleccionar la función. Una dependencia ausente o incompatible produce un error explícito; una referencia opcional puede conservarse sin activación.

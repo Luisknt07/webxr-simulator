@@ -86,6 +86,10 @@ function stateValue(value, partial, importIds) {
     if (typeof value.visible !== 'boolean') invalid('La visibilidad del objeto no es válida.');
     state.visible = value.visible;
   } else if (!partial) state.visible = true;
+  if (value.locked !== undefined) {
+    if (typeof value.locked !== 'boolean') invalid('El bloqueo del objeto no es válido.');
+    if (value.locked) state.locked = true;
+  }
   if (value.color !== undefined) state.color = value.color === null ? null : colorValue(value.color);
   if (value.behaviors !== undefined) {
     try { state.behaviors = normalizeBehaviors(value.behaviors); }

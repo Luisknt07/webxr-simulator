@@ -4,10 +4,10 @@
   "recipeVersion": 2,
   "width": 480,
   "height": 320,
-  "bundleSha256": "ab6158818064cc4e42f47c18c9545ca43e51fa4b19bef450b6a4b764a8048059",
+  "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
   "catalogSha256": "732e286ce841d37a59d154369fb5acd141289e1c25fa60516d33ed022fbf7095",
   "complete": true,
-  "bytes": 3377818,
+  "bytes": 5071664,
   "scenes": [
     {
       "id": "l-transfer",
@@ -17,17 +17,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 45326,
-      "sha256": "b62a77e6d4becee060b2f924dafbf95aea97b66ca9518711c460916815ba98dd",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "1a2169c65bc2ea9ea7bae5112f52a22c460a28d3fce0de711dc2bf6945fdc2c0",
+      "bytes": 68621,
+      "sha256": "592c326609b70ccfab4f49c6286d203e2a61dc35d72773eeeaaa29e3a362b1e4",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "e1f91cbf12890d61e55b8140cae65eaef1dea2a50c2213a2a37a076b79832d35",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 52.09592013888889,
-        "variance": 1264.4611407621405,
-        "min": 40,
-        "max": 223.33333333333334
+        "mean": 230.75000000000003,
+        "variance": 1130.446180555511,
+        "min": 61.666666666666664,
+        "max": 246.66666666666666
       }
     },
     {
@@ -38,17 +38,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 34447,
-      "sha256": "1efca608bb16b896d9cf7ab0bd4dc97afd433b1e17472e42dca5037a4de49bcc",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "0ed5e8a86b554c6f114bc2d1f95b796ca685484047c8395d68c2d75e2dacd388",
+      "bytes": 68844,
+      "sha256": "c29709db4fefc9c4884fb1d9b335846ce94053c94349ecac09c21ecce012d1a7",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "a9aa5c864f219621af56723109c7e30e03ac161f2feb89f3fbda9c90306818ea",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 51.17578124999999,
-        "variance": 1320.2276368317803,
-        "min": 40,
-        "max": 233.66666666666666
+        "mean": 229.75868055555557,
+        "variance": 1227.7892764998032,
+        "min": 53.666666666666664,
+        "max": 245
       }
     },
     {
@@ -59,154 +59,38 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 29935,
-      "sha256": "ea8cdc1a82329af3c2c6994ef653eb4a4c7ba2220e307f791c6b7aee1219ad3c",
-      "bundleSha256": "b922eb05c4c74574cb8517461079aec1726e14c7e2c3f678be1753eee8236dfa",
-      "sceneSha256": "223bc977b5fe65c479fce8fea548d8b013df2f2a775e29e1640f588d7886dec5",
+      "bytes": 54304,
+      "sha256": "d2e6be222ef4ea530aee312b09dc82dd17fcdb5d4e1881f2b7d0eb04d058b6d6",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "7d40a10cc16d68b8e203ba37afca0578ab165eaffd58f6d609e8fac940c133e8",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 44.778211805555564,
-        "variance": 496.06061902458123,
-        "min": 40,
-        "max": 243.66666666666666
+        "mean": 234.50043402777774,
+        "variance": 912.8614002745962,
+        "min": 62,
+        "max": 248.33333333333334
       }
     },
     {
       "id": "vr-robot-dispatch",
       "title": "SMART-TWIN · Demostración integrada",
       "file": "vr-robot-dispatch.png",
-      "method": "actual-study-factory",
+      "method": "actual-public-world",
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "source": "loaded-scene-document",
-      "models": [
-        {
-          "id": "custom-public-3",
-          "type": "source",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-4",
-          "type": "robot",
-          "variant": "articulated-general",
-          "visualModel": "auto",
-          "renderedVariant": "articulated-general",
-          "renderedVisualModel": "reference-pilot"
-        },
-        {
-          "id": "custom-public-5",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-6",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-7",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-8",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-9",
-          "type": "vehicle",
-          "variant": "forklift-electric-4w",
-          "visualModel": "reference-pilot",
-          "renderedVariant": "forklift-electric-4w",
-          "renderedVisualModel": "reference-pilot"
-        },
-        {
-          "id": "custom-public-24",
-          "type": "source",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-25",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-26",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-27",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-28",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-29",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-30",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        }
-      ],
-      "sourceUnchanged": true,
-      "bytes": 81087,
-      "sha256": "2e379a67a5244b5696f64011f2f11fb79c230ddcb160301474a5764abddd3c2b",
-      "bundleSha256": "ab6158818064cc4e42f47c18c9545ca43e51fa4b19bef450b6a4b764a8048059",
-      "sceneSha256": "e8d4f347175661b67528513b666eec2c91fbe7a6e984049353cb19e0ac4ef34a",
+      "bytes": 316775,
+      "sha256": "e2438c016b138cf2ecc09bac0f5442e1fdb818948ac6c6f71c465472a7f3c8a6",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "b9710d11a134037dbd016212c821e6f00ae1ebbdc920d0921a7f6d7b31b06d16",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 227.41102430555557,
-        "variance": 1366.1816087887491,
-        "min": 57.666666666666664,
-        "max": 245.66666666666666
+        "mean": 119.01258680555571,
+        "variance": 1589.5922894889864,
+        "min": 35.333333333333336,
+        "max": 238.33333333333334
       }
     },
     {
@@ -217,77 +101,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "source": "loaded-scene-document",
-      "models": [
-        {
-          "id": "custom-public-3",
-          "type": "source",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-4",
-          "type": "robot",
-          "variant": "articulated-general",
-          "visualModel": "auto",
-          "renderedVariant": "articulated-general",
-          "renderedVisualModel": "reference-pilot"
-        },
-        {
-          "id": "custom-public-5",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-6",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-7",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-8",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-9",
-          "type": "vehicle",
-          "variant": "forklift-electric-3w",
-          "visualModel": "auto",
-          "renderedVariant": "forklift-electric-3w",
-          "renderedVisualModel": "legacy"
-        }
-      ],
-      "sourceUnchanged": true,
-      "bytes": 33768,
-      "sha256": "bef608f317b63738917ffb50d1f31de7eb439157690a1d1e1b7601bce735680a",
-      "bundleSha256": "a70f32cbcdc1479bc6075025404b56a9dd183c484ce6ed774a27ceb4455af2e9",
-      "sceneSha256": "a8be6d22b7af1990f7ec24722513430e29cc172780599bd1b3cb733d43c94c8c",
+      "bytes": 55120,
+      "sha256": "16156192cfb539d6fd38d30e238b913877147abd2060684669810f9b59e1a44c",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "da5fc39208761802335dbfc388e2c4f1bdac2d3d19e353fbca13f6453b1d9368",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 46.07074652777779,
-        "variance": 525.3493062713969,
-        "min": 40,
-        "max": 231
+        "mean": 230.12109375000009,
+        "variance": 1461.7175411647913,
+        "min": 50.333333333333336,
+        "max": 248
       }
     },
     {
@@ -298,77 +122,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "source": "loaded-scene-document",
-      "models": [
-        {
-          "id": "custom-public-3",
-          "type": "source",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-4",
-          "type": "robot",
-          "variant": "articulated-general",
-          "visualModel": "auto",
-          "renderedVariant": "articulated-general",
-          "renderedVisualModel": "reference-pilot"
-        },
-        {
-          "id": "custom-public-5",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-6",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-7",
-          "type": "conveyor",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-8",
-          "type": "palletQueue",
-          "variant": "",
-          "visualModel": "",
-          "renderedVariant": "",
-          "renderedVisualModel": ""
-        },
-        {
-          "id": "custom-public-9",
-          "type": "vehicle",
-          "variant": "forklift-electric-3w",
-          "visualModel": "auto",
-          "renderedVariant": "forklift-electric-3w",
-          "renderedVisualModel": "legacy"
-        }
-      ],
-      "sourceUnchanged": true,
-      "bytes": 36810,
-      "sha256": "ad02c748398d32aa1dd5b1d10669756b6185ec653ba191f24817a372d4b08896",
-      "bundleSha256": "a70f32cbcdc1479bc6075025404b56a9dd183c484ce6ed774a27ceb4455af2e9",
-      "sceneSha256": "8dd9348d64da3af958f28b1471ae425a3b4ee09a68c7d8656984a69cc09cfeb6",
+      "bytes": 59758,
+      "sha256": "a1d79ccbbe0698a4113d6c31a5dbfaa0b06ca0d62afc821de4e88905786af988",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "da74007ffbdedb6609c71c6ac335cfd5e03ec84c4c76a7b814e0955531891922",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 49.30772569444446,
-        "variance": 842.9734472580867,
-        "min": 40,
-        "max": 237.33333333333334
+        "mean": 226.33246527777783,
+        "variance": 1912.6325223945823,
+        "min": 63,
+        "max": 246.66666666666666
       }
     },
     {
@@ -379,59 +143,59 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 188661,
-      "sha256": "f7085a4298c4d3b2e394a80b2bee6295da4201cb26e4c15940eb29c1fb22b187",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "09657aec28d504f0ca5d9ce0d5b83c9b565cfab7b5560675beec8ded950d7703",
+      "bytes": 277955,
+      "sha256": "1cf8e119c1317af1b803a05e4778ca6fbb523846fbe0c795064f9213a663f9f4",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "135d74037c73f02cd9b4b7a8aef04320a01225f6d77bb67d1d24bdca292c5d36",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 145.9375000000002,
-        "variance": 733.845341435157,
-        "min": 20.666666666666668,
-        "max": 212
+        "mean": 178.1362847222222,
+        "variance": 671.7212991596389,
+        "min": 49.333333333333336,
+        "max": 229.66666666666666
       }
     },
     {
       "id": "cedi-sorting-robotics",
       "title": "CEDI robotizado · Clasificación y expedición",
       "file": "cedi-sorting-robotics.png",
-      "method": "actual-study-factory",
+      "method": "actual-public-world",
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 25212,
-      "sha256": "a38526b82f80fbdc6233e8615fabb7bbef3998a87fa34467ebb96bfe46fd24f4",
-      "bundleSha256": "d4ae94e229ffbc7dafd54a86e3d0cec4ac36fca87de7114a3f3bbabe6339a550",
-      "sceneSha256": "3e6ab3c661110b5a35a822e24ca08b20443d46911e5cc3d57c2f9fd6b9576d11",
+      "bytes": 326625,
+      "sha256": "06970e895e21a9936448ca4cd5617ecbd640711a42b7dfeaea0e235e0fb63a08",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "d22ed1659b57a124fb0cb8910c06dfca13dea1e2bf23edda0f1d0ca99e5d7278",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 43.92404513888889,
-        "variance": 262.8384148868506,
-        "min": 40,
-        "max": 221.66666666666666
+        "mean": 173.02734375000014,
+        "variance": 707.1252650507413,
+        "min": 6.666666666666667,
+        "max": 200.33333333333334
       }
     },
     {
       "id": "cedi-packing-robotics",
       "title": "CEDI robotizado · Packing y logística",
       "file": "cedi-packing-robotics.png",
-      "method": "actual-study-factory",
+      "method": "actual-public-world",
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 20343,
-      "sha256": "0b190976f15b95a280392e8b9695e4456b7c4fa86d2d304124a6de767a4e2b59",
-      "bundleSha256": "d4ae94e229ffbc7dafd54a86e3d0cec4ac36fca87de7114a3f3bbabe6339a550",
-      "sceneSha256": "8dcbf06538fc3447b1a6d1ce646fef4ce11300d47e79495a1a057d3a952fccc9",
+      "bytes": 312861,
+      "sha256": "d3753aeff9a14f56c8247e7727ac7bf9194bc7016f9ff81eb720ba42540f0f06",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "9895bfe3e0ef44135e7b176a3feea8780386020a3855c185e48b2bcd48125b86",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 42.649305555555564,
-        "variance": 149.36746479552357,
-        "min": 40,
-        "max": 158.66666666666666
+        "mean": 130.853298611111,
+        "variance": 427.67465925810393,
+        "min": 51,
+        "max": 209.66666666666666
       }
     },
     {
@@ -442,17 +206,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 33757,
-      "sha256": "3f043d435886927be10822c40009e4e10c9b24049b2cc3ca8998620e0a0a1329",
-      "bundleSha256": "ebb8e4b70d59f64fef8744956851bdd6cf97237eb84be8a27083e0c21d96e315",
-      "sceneSha256": "cc3782afec48a02362257057a2a2bed89b08e263856ff0e2f0b4ba7fdb438463",
+      "bytes": 60954,
+      "sha256": "cc468f3b68da35015c5bc6c520bbfbfbcac638f99402afa20325a8c5f154f7c3",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "30b43a3a06f17abd69d14e9e5f2d31bd7d5a5f4fd38272d11f9aa3e28e84f6bf",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 51.00954861111112,
-        "variance": 1195.2669805832852,
-        "min": 40,
-        "max": 214
+        "mean": 225.99479166666663,
+        "variance": 1963.22016963255,
+        "min": 57,
+        "max": 252
       }
     },
     {
@@ -463,17 +227,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 36053,
-      "sha256": "c15ee6d0e96790da6251de4cf969b18fbcf3c312a2c705dd057f5c6780013899",
-      "bundleSha256": "ebb8e4b70d59f64fef8744956851bdd6cf97237eb84be8a27083e0c21d96e315",
-      "sceneSha256": "46995e30ac2c6356a3b968a96af05a5d0322d639651311fa9ed3997a94759b20",
+      "bytes": 86801,
+      "sha256": "660f1e7a099e239965e925e306239e6bb94f916d946b488c3f121c8f547d6774",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "2e35e3ddc9c1651d7daebabb775589b652b15679ffcb45312272ca04e53aef1b",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 50.896701388888864,
-        "variance": 1260.1907182858354,
-        "min": 40,
-        "max": 243.66666666666666
+        "mean": 225.2708333333334,
+        "variance": 1591.4616608796205,
+        "min": 53.666666666666664,
+        "max": 255
       }
     },
     {
@@ -484,17 +248,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 41599,
-      "sha256": "938e8ce0dae2712a722abee054acab16dec6291ddf3ccc4fbc578fb51b79dfba",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "3fdb41328f38bf0ed0779400c0bbacf32cbe29eef647a7c3d77a011caf760b10",
+      "bytes": 69725,
+      "sha256": "075c71e71612c6f0bd65960cd3ec0625662c56db11ebf1321ccd43a1b0a6343a",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "558319c6d8278142fd0b0f995639d88a9e0debd8df197cf862f144ce77fe25a9",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 50.87065972222221,
-        "variance": 1195.296928499954,
-        "min": 40,
-        "max": 218.33333333333334
+        "mean": 232.3697916666667,
+        "variance": 1043.752143012105,
+        "min": 72,
+        "max": 247.66666666666666
       }
     },
     {
@@ -505,17 +269,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 42470,
-      "sha256": "dafd3ddf0b198c1819a030201923aa48ba6736a3946e1418dfd95a542ced421b",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "11bc43ece91abdadb38e5609afc51de7dc720e1e909a84e34fdafe7972a3ff30",
+      "bytes": 85248,
+      "sha256": "d6dce37319c4d68834d30ad6076145869296efc8d7efaa2a775dffe1e07a3e94",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "c1d0c16927a2189d989eeba363c20dc9242b636db58f65f450e3b962b19d6fea",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 51.592881944444436,
-        "variance": 1173.880840536991,
-        "min": 40,
-        "max": 217
+        "mean": 227.76475694444454,
+        "variance": 1291.7412463528963,
+        "min": 68.33333333333333,
+        "max": 248.66666666666666
       }
     },
     {
@@ -526,17 +290,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 50720,
-      "sha256": "b95941e6a5d998e14b33d83af6601555e5b1eb8ed44c09441079a22f3fc47097",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "47bf5782b23cdde18414a674080b51a85fdd11f8ff163bfcbf144ae5e0da8a5a",
+      "bytes": 92365,
+      "sha256": "81259574837d9ab20a343bb331081b623ecd91a4a21ad8ed40a3c79ef628e94e",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "364274ab5db85a5c8297f0565c4b2c5510aa2c7171cbd3324e362e5f1a74c95c",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 52.809461805555536,
-        "variance": 1141.8984463538668,
-        "min": 40,
-        "max": 215.66666666666666
+        "mean": 221.5130208333334,
+        "variance": 2034.2686383282635,
+        "min": 53.666666666666664,
+        "max": 249
       }
     },
     {
@@ -547,17 +311,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 41380,
-      "sha256": "62795e267575cace5c346ab3e53c010306bd92604688e01600b8314357cb1408",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "1aa7a4316df864df1ec28bae680f42c6a8ef7df3f6d0335e4baf4d9a997a4061",
+      "bytes": 88129,
+      "sha256": "57233b75692df30dc2384e92ec9d618bd176d4c8cd9ab44154c235b2df1202c4",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "179e9dda4a82fe2a1768118c7687af66ba67d5387b52ce5e6fbdd0192f4c0b4b",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 58.9848090277778,
-        "variance": 2195.985735669546,
-        "min": 40,
-        "max": 234
+        "mean": 226.1315104166667,
+        "variance": 1043.0285672787795,
+        "min": 108,
+        "max": 246
       }
     },
     {
@@ -568,17 +332,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 49573,
-      "sha256": "b578c36b922691bc900ed64d2d7e92d481963befd7a4dcf88dce0c6a17c9914e",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "82916e52f07d6f90367ca5ef48d1c082d5415fe5fabecea2d26b3a41c224aedf",
+      "bytes": 131605,
+      "sha256": "787d2969ea3acbb78b4fb72208dd2b66f2dfc419201b05065fd7ca919a343c9a",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "769d2b57c9a3f15294488347076a13ab4c471343a2a9094a88465068f9ec1f68",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 54.1328125,
-        "variance": 1547.610254358363,
-        "min": 40,
-        "max": 213
+        "mean": 210.9388020833334,
+        "variance": 2381.345068472423,
+        "min": 53.666666666666664,
+        "max": 254.33333333333334
       }
     },
     {
@@ -589,17 +353,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 44525,
-      "sha256": "c2c50def0c012bac23be1546f4219afd70a2a00835d1b56ae16cdc76d5787ad0",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "f9346aa1be9b5716f9f5f803570382c18a7ad15185244dee42a63083ab588800",
+      "bytes": 74659,
+      "sha256": "7aab2580e9b176e43f3f2ccc450f56df444ae68cd092e040571cc104c3f8f0c1",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "906390f543a11690acfea4bb8d91f95ec5dfe6e43ead93384c8e9a13b08f677b",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 52.69140624999999,
-        "variance": 1378.5151576289427,
-        "min": 40,
-        "max": 206
+        "mean": 232.21310763888903,
+        "variance": 933.1798455508324,
+        "min": 72,
+        "max": 247
       }
     },
     {
@@ -610,17 +374,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 46297,
-      "sha256": "72429a9b2c906fee79e42578a22bf05929f56ee0774a98efe89a4e319858f3b2",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "f6d5c9644212a167fdf3341a63ccf52aa9fdb0c25ca49c3e92aa82b35ceb332f",
+      "bytes": 74251,
+      "sha256": "6548425299c293d0ff3b96f49b0f144b7e3818cee323039eea13c62052b49e34",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "4ece16687b7293bed0c089b13a0ff4eb877aa84597336f938f0552d2cb82d458",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 53.31987847222219,
-        "variance": 1374.2543039204215,
-        "min": 40,
-        "max": 217.33333333333334
+        "mean": 229.06553819444446,
+        "variance": 1318.1816133098619,
+        "min": 50.333333333333336,
+        "max": 249
       }
     },
     {
@@ -631,17 +395,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 25212,
-      "sha256": "a38526b82f80fbdc6233e8615fabb7bbef3998a87fa34467ebb96bfe46fd24f4",
-      "bundleSha256": "d4ae94e229ffbc7dafd54a86e3d0cec4ac36fca87de7114a3f3bbabe6339a550",
-      "sceneSha256": "df47a9d7d872c5d5dc0154512f15469e4e77ef0eadd5e768b4ea324e8efd0512",
+      "bytes": 33875,
+      "sha256": "6121bf56dc650fa56a3c89ca4ccdf8948b920e990790ac338cb88ad61c0a03a7",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "ff9eb864fa8dc449bcb1aa1b39406aaf80677374393dd70e69d5b6a3ed7d77ce",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 43.92404513888889,
-        "variance": 262.8384148868506,
-        "min": 40,
-        "max": 221.66666666666666
+        "mean": 240.65885416666674,
+        "variance": 298.49530933517235,
+        "min": 98.66666666666667,
+        "max": 246.66666666666666
       }
     },
     {
@@ -652,17 +416,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 20343,
-      "sha256": "0b190976f15b95a280392e8b9695e4456b7c4fa86d2d304124a6de767a4e2b59",
-      "bundleSha256": "d4ae94e229ffbc7dafd54a86e3d0cec4ac36fca87de7114a3f3bbabe6339a550",
-      "sceneSha256": "7a5869da77c865ab54d440fe2d6f2e7cdfad93ac82a683e970392a4407bf7469",
+      "bytes": 32888,
+      "sha256": "3cd7273315574dad8c48fc34be8f778f419ff56d8e93ef665ac67563aa1868f7",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "86c5516a8b0db8b8b98f939fe5a4601d0b4292134dcefe7a133c74d51e44da20",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 42.649305555555564,
-        "variance": 149.36746479552357,
-        "min": 40,
-        "max": 158.66666666666666
+        "mean": 240.32899305555563,
+        "variance": 293.6217982915696,
+        "min": 105,
+        "max": 246.33333333333334
       }
     },
     {
@@ -673,17 +437,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 31303,
-      "sha256": "db7662c7fce27ce9b603376f9292bd3d4764068c0b845c8b9641f7d696b01c4b",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "693fc676fe0892739d7af1d8ac447e046a3db4021c5509391f3ec36775bca468",
+      "bytes": 76464,
+      "sha256": "e84e41170aebcec620cb72dff39ba0d2c616288898c4edf34be303689815e2e2",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "ebccf9c0a1441d52b816ce2cdf650931e2b8c581e7f94ec6e0acf5d2735e7af4",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 50.40234374999998,
-        "variance": 1198.1548151086909,
-        "min": 40,
-        "max": 237
+        "mean": 225.95703125,
+        "variance": 1450.6371872513482,
+        "min": 70.66666666666667,
+        "max": 246
       }
     },
     {
@@ -694,17 +458,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 31545,
-      "sha256": "b0f65e69d527d461724f50062d67e6a663eb1bdf177f9c71ca098952051709f5",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "9a6a3e081249a74b77f7d0dc7f36d05a327b7100a5f1929d87c90c88a50f7929",
+      "bytes": 85358,
+      "sha256": "a31839c785274f3ea0ef1f1b361dba36e9f394540a52e676b98ccb99d745e030",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "3c8a28a3eecbb99153a04a71c793f2a9d23c936829ad744866115e8a85baa003",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 49.29210069444445,
-        "variance": 1032.8404584343039,
-        "min": 40,
-        "max": 234
+        "mean": 226.5099826388889,
+        "variance": 1450.601173495037,
+        "min": 70,
+        "max": 247.33333333333334
       }
     },
     {
@@ -715,17 +479,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 50526,
-      "sha256": "e099e152fba455cd1e7ea8240a7428ed47b864048c4451c9750d8c93547a2fca",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "346eee131d4242ccb73d32e3a15c2c583c8d2b2d1eeb1e48d003978c33af945d",
+      "bytes": 94695,
+      "sha256": "7bb32882787076e1f41bc7db98515eabd24e3b739cec39b3b53539c604aef37c",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "9e11faec7ffb5ef92bb0b6b04fb420a146f79bd7711f6bcfc65c689bb9b60122",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 52.01085069444446,
-        "variance": 1012.7184875865028,
-        "min": 40,
-        "max": 213
+        "mean": 221.23914930555557,
+        "variance": 1960.6741444152358,
+        "min": 50.333333333333336,
+        "max": 248.33333333333334
       }
     },
     {
@@ -736,17 +500,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 40824,
-      "sha256": "7dac0604c37a3b8adf78c927ab291114f891fa7557a42b197777484f09cdb437",
-      "bundleSha256": "29442861e36336c560906edded89938a95dae7bee9bf88745a7a0c7a2c47d739",
-      "sceneSha256": "c200758f64c6cbaa6d124cc4ba391d2c54839f98ca5035fdd93fe11f3a59a71e",
+      "bytes": 68330,
+      "sha256": "fbf6cfcd79d76da9e64d5712d6f90aaab1b9e782c8aec3e659d41a571d95c5f5",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "eb8e2a15cbb870cff7377b6882b5502df4bdb5f5109a23969689446cdd128930",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 54.16796874999998,
-        "variance": 1548.9467575638423,
-        "min": 40,
-        "max": 219
+        "mean": 230.53428819444443,
+        "variance": 1124.5937317271091,
+        "min": 46.666666666666664,
+        "max": 247.33333333333334
       }
     },
     {
@@ -757,17 +521,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 168947,
-      "sha256": "bf89b3bf6c9865cb25ab0442f33675fa54b5c7e6230d9991ee1ab7d94471f1fc",
-      "bundleSha256": "d4ae94e229ffbc7dafd54a86e3d0cec4ac36fca87de7114a3f3bbabe6339a550",
-      "sceneSha256": "188b2c3aa3b70e51c45b3a3a96fcbe76099f3ee11da09e1cd807f30e198f6498",
+      "bytes": 248299,
+      "sha256": "f77f1c7c3f5c39841c9b05356f400dee559d61688d245496998269bcd2980eb4",
+      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "sceneSha256": "8d135349e47724ae9afcf973c4f6e75227f7c2bbd8cd68cad61923be7cec0634",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 106.2322048611111,
-        "variance": 3006.673656133962,
-        "min": 29,
-        "max": 175
+        "mean": 106.26822916666667,
+        "variance": 1520.831409595632,
+        "min": 53,
+        "max": 178.33333333333334
       }
     },
     {

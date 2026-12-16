@@ -29,7 +29,7 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
  const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',origin:new URL(baseURI).origin,assign:url=>assignments.push(url),replace:url=>replacements.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};
  const gallery={ready,getStats:()=>({}),hide(){},show(){},setStatus:message=>errors.push(message),dispose(){}};
  const mountGallery=options=>{galleryOptions=options;return gallery;};
- const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async()=>{navigationCalls.push('demo');return options.startDemo(()=>true);},dispose:async()=>{}};};
+ const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),initial:async hash=>{assert.equal(hash,'');},restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async()=>{navigationCalls.push('demo');return options.startDemo(()=>true);},dispose:async()=>{}};};
  const noNetwork=()=>{throw Error('Welcome controls must not request scenes, accounts or a private editor.');};
  const loadPublicDemo=async()=>({startDemo({sceneURL}){publicDemos.push(sceneURL);return {};}});
  new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','loadPublicDemo',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},noNetwork,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,loadPublicDemo);

@@ -80,7 +80,7 @@ class StudioAdministration {
     const students = rows.map(row => {
       const profile = this.service._profile(row), progress = this.db.prepare('SELECT project_id,mission_id,value,updated_at FROM studio_progress WHERE user_id=? ORDER BY updated_at DESC LIMIT 1000').all(row.id);
       const missions = progress.map(value => { const p = JSON.parse(value.value); return {projectId: value.project_id, missionId: value.mission_id, step: p.step, count: p.count, status: p.status, updatedAt: value.updated_at}; });
-      const projects = this.service.access ? this.service.access.list(row).filter(project => !project.access || project.access.ownerId === row.id) : [];
+      const projects = this.service.access ? this.service.access.list(row,true).filter(project => !project.access || project.access.ownerId === row.id) : [];
       const grades = this.db.prepare('SELECT e.assignment_id AS assignmentId,e.score,e.feedback,e.updated_at AS updatedAt,a.group_id AS groupId,a.title FROM studio_class_evaluations e JOIN studio_class_assignments a ON a.id=e.assignment_id WHERE e.user_id=? ORDER BY e.updated_at DESC').all(row.id).filter(value => !groupId || value.groupId === groupId);
       const checkpoints = this.db.prepare('SELECT count(*) AS total,max(created_at) AS lastAt FROM studio_checkpoints WHERE user_id=?').get(row.id);
       return {user: profile, projects: projects.map(project => ({id: project.id, name: project.name, revision: project.revision, updatedAt: project.updatedAt, access: project.access})),

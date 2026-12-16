@@ -39,7 +39,9 @@ export function mountGallery({document, configuration, baseURI, fetcher, onStart
       image.loading = 'lazy'; image.decoding = 'async'; image.width = 480; image.height = 320;
       listen(image, 'load', () => {fallback.hidden = true;}, true);
       listen(image, 'error', () => {image.hidden = true; fallback.hidden = false; fallback.querySelector('.scene-preview-label').textContent = 'Vista previa no disponible';}, true);
-      image.src = new URL(scene.thumbnailURL, baseURI).href; images.push(image); preview.appendChild(image);
+      const thumbnail = new URL(scene.thumbnailURL, baseURI);
+      if (scene.id === PUBLIC_SCENE.id && configuration?.previewVersion) thumbnail.searchParams.set('v', configuration.previewVersion);
+      image.src = thumbnail.href; images.push(image); preview.appendChild(image);
     }
     if (scene.public) preview.appendChild(element(document, 'span', 'scene-badge public', 'Demostración abierta'));
     const body = element(document, 'div', 'scene-card-body');

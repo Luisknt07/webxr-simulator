@@ -58,6 +58,21 @@ function verifyPublic(options={}){
    facilityDesigns.normalize(appearance);
   }
  }
+ // A consistent old bundle can have perfectly valid hashes. Reject the old
+ // workshop and a package generated before the current scene was saved.
+ const records=document.rooms[project.allowedRoomIds[0]].additions || [];
+ const panels=records.filter(row=>row.visible!==false).flatMap(row=>row.behaviors||[]).filter(item=>item.enabled);
+ const required=[['workshopBoard'],['facilityPlan'],['workshopBrowser','home'],['workshopBrowser','presentation']];
+ for(const [type,mode] of required){
+  if(panels.filter(item=>item.type===type&&(!mode||item.startMode===mode)).length!==1)throw Error('Missing or duplicated public workshop panel: '+(mode||type));
+ }
+ const scenePath='projects/smarttwin/scenes/'+SCENE+'.json', source=path.join(root,scenePath);
+ if(fs.existsSync(source)&&JSON.stringify(JSON.parse(fs.readFileSync(source,'utf8')))!==JSON.stringify(snapshot))throw Error('The public build contains a stale scene. Repackage before deployment.');
+ const html=fs.readFileSync(path.join(directory,'index.html'),'utf8'),config=fs.readFileSync(path.join(directory,'config.js'),'utf8');
+ const version=file=>manifest.files.find(entry=>entry.path===file).sha256.slice(0,16);
+ for(const file of ['config.js','viewer.js',scenePath]){
+  if(!(file===scenePath?config:html).includes(file+'?v='+version(file)))throw Error('Stale public resource URL: '+file);
+ }
  return {root,directory,manifest,files:actual.length,bytes};
 }
 module.exports={verifyPublic,SCENE,FILES,STUDY_FILES,CAD_NOTES};

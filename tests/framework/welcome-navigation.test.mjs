@@ -25,6 +25,20 @@ test('the welcome and catalogue never start GPU work; only an explicit scene cho
   assert.deepEqual(history.map(row=>row.hash),['#inicio','#escenarios','#demostracion','#escenarios','#inicio']);
 });
 
+test('only the exact public deep link starts a scene on a fresh visit',async()=>{
+  for (const hash of ['', '#inicio', '#escenarios', '#demostracion?scene=private']) {
+    const {navigation,state}=setup();
+    await navigation.initial(hash);
+    assert.equal(state.starts,0);
+  }
+  const {navigation,state}=setup();
+  await navigation.initial('#demostracion');
+  assert.equal(state.starts,1);
+  assert.equal(navigation.getStats().screen,'demo');
+  await navigation.gallery();
+  assert.equal(state.stops,1);
+});
+
 test('history back and forward restore screens without automatically reopening 3D',async()=>{
   const {navigation,state,history}=setup();await navigation.gallery();await navigation.openDemo();
   await navigation.restore('#escenarios');assert.equal(state.stops,1);assert.equal(state.active,false);

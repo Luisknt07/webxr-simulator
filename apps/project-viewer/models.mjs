@@ -21,8 +21,10 @@ export function renderPanel({document, parent, registration, commands, project, 
   if (model.fields.length) {const field = add('p', '', panel); field.className = 'model-fields'; field.textContent = 'Campos: ' + model.fields.join(', ');}
   if (!model.actions.length) return () => panel.remove();
   const label = add('label', 'Datos de la acción (JSON)', panel), payload = add('textarea', '', label); payload.maxLength = 20000; payload.rows = 5;
-  const component = project.entities.flatMap(entity => entity.components).find(value => value.functionId === registration.functionId);
+  const owner = project.entities.find(entity => entity.visible !== false && entity.components.some(value => value.functionId === registration.functionId));
+  const component = owner?.components.find(value => value.functionId === registration.functionId);
   payload.value = JSON.stringify(component ? component.data : null, null, 2);
+  payload.readOnly = !!owner?.locked;
   const buttons = add('div', '', panel); buttons.className = 'command-actions';
   const output = add('pre', '', panel); output.setAttribute('role', 'status'); output.setAttribute('aria-live', 'polite');
   for (const action of model.actions) {

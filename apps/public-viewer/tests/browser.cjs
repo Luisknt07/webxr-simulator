@@ -103,7 +103,7 @@ async function run() {
           panels:Array.from(workshop.projectSurfaces.values(), surface=>surface.config.type).sort(),
           wall:workshop.view.group.parent===ctx.scene,room:!!workshop.roomId};
       });
-      assert.deepEqual(report.workshop,{slots:['board','browser'],panels:['facilityPlan','workshopBoard','workshopBrowser'],wall:true,room:false});
+      assert.deepEqual(report.workshop,{slots:['board','browser'],panels:['facilityPlan','workshopBoard','workshopBrowser','workshopBrowser'],wall:true,room:false});
       report.contextual = await b.call(() => {
         const {context, document: scene} = smartTwinViewer;
         const authored = scene.getObjects(scene.roomId).filter(object => scene.getBehaviors(object).some(config => config.type === 'info' && config.enabled && config.presentation === 'contextual'));
@@ -111,6 +111,9 @@ async function run() {
       });
       assert(report.contextual.authored.length > 0);
       assert.deepEqual(report.contextual.active, report.contextual.authored, 'Every authored contextual guide should initialize.');
+      // Station displays bind on the first simulation tick, after the workshop
+      // surfaces are available. Wait for that tick even on a cold GPU.
+      await b.until(()=>b.evaluate('smartTwinViewer.context.demo.monitors?.entries?.size===9'),'The nine dashboard and station displays did not mount.');
       report.installation = await b.call(() => {
         const api=smartTwinViewer, demo=api.context.demo, records=Array.from(demo.simulation.records.values()), rack=records.find(value=>value.components.palletQueue?.rack);
         return {robots:records.filter(value=>value.components.robot).map(value=>({id:value.id,enabled:value.components.robot.config.enabled,powered:value.components.robot.config.powered})),
@@ -119,7 +122,8 @@ async function run() {
       });
       assert.equal(report.installation.robots.length,1); assert(report.installation.robots.every(value=>value.enabled&&value.powered));
       assert.equal(report.installation.conveyors,6); assert(report.installation.rack?.slots>=4&&report.installation.rack.stock>0);
-      assert.equal(report.installation.monitors.length,0,'The standalone analytic screens were removed from this recipe.');
+      assert.equal(report.installation.monitors.length,9,'The receiving dashboard and eight station monitors must mount.');
+      assert.equal(new Set(report.installation.monitors.map(item=>item.id)).size,9);
       if (initial.login.endsWith('#workspace-access')) {
         await b.call(() => document.getElementById('workspace-link').click());
         assert(await b.evaluate('document.getElementById("workspace-access").open'), 'Unconfigured static deployment must explain private access, not navigate to a missing login page.');
@@ -185,11 +189,13 @@ async function run() {
       report.flow = await b.call(() => {
         const s = smartTwinViewer.context.demo.simulation, products = Array.from(s.products.values()), records=Array.from(s.records.values());
         return {stats: smartTwinViewer.getStats(), robots:records.filter(record=>record.components.robot).map(record=>({id:record.id,completed:record.components.robot.completed,fault:record.components.robot.fault})),
-          sources:records.filter(record=>record.components.source).map(record=>({id:record.id,generated:record.components.source.generated,limit:record.components.source.config.totalLimit})),
+          sources:records.filter(record=>record.components.source).map(record=>({id:record.id,generated:record.components.source.generated,limit:record.components.source.config.totalLimit,delivery:record.components.source.config.delivery})),
           products: products.map(product => ({metadata: s.productMetadata(product), id: product.id, pockets: !!s.vehicleRuntime.productPockets(product)}))};
       });
       assert(report.flow.robots.every(robot=>robot.completed>=1&&!robot.fault));
-      assert(report.flow.sources.every(source=>source.limit>0&&source.generated<=source.limit));
+      assert(report.flow.sources.every(source=>source.generated>=0&&source.generated<=source.limit));
+      assert(report.flow.sources.filter(source=>source.delivery==='automatic').every(source=>source.limit>0&&source.limit<=32));
+      assert(report.flow.sources.some(source=>source.generated===report.receiving[0].quantity));
       assert(report.flow.products.length<=initial.stats.simulation.products+report.receiving[0].quantity);
       assert(report.flow.products.some(value => value.metadata.units === 4 && value.metadata.mass === 33 && value.pockets));
       await b.screenshot('public-viewer-single-robot-connected-belts');

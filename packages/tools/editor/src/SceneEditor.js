@@ -1145,7 +1145,7 @@ export default class SceneEditor {
     if (this.floorSignage?.enabled) this.showInspectorTab('object');
     this.toolMode = mode;
     if (mode === 'select') this.transform.detach();
-    else { this.transform.setMode(mode); if (this.selected && this.active) this.transform.attach(this.selected); }
+    else { this.transform.setMode(mode); if (this.selected && this.active && !this.document.isLocked(this.selected)) this.transform.attach(this.selected); }
     Object.keys(this.toolButtons).forEach(key => this.toolButtons[key].classList.toggle('active', key === mode));
   }
 
@@ -1202,7 +1202,7 @@ export default class SceneEditor {
     this.selected = object;
     if ((object || this.loadingProject) && !this.selectingHierarchy && (this.inspectorTab !== 'facility' || this.loadingProject)) this.inspectorTab = 'object';
     if (object && this.active && !this.decalPlacement && !this.wearBrush) {
-      if (this.toolMode !== 'select') this.transform.attach(object); else this.transform.detach();
+      if (this.toolMode !== 'select' && !this.document.isLocked(object)) this.transform.attach(object); else this.transform.detach();
       this.box.setFromObject(object); this.box.visible = visibleInTree(object) && !(object.userData.editorDescriptor && object.userData.editorDescriptor.type === 'audioZone');
     } else { if (this.transform) this.transform.detach(); if (this.box) this.box.visible = false; }
     this.refreshAssembly();
@@ -1336,7 +1336,7 @@ export default class SceneEditor {
     this.syncNative();
     if (this.selected && !this.document.getObject(this.selected.userData.editorId)) this.selected = null;
     if (this.transform && this.active) {
-      if (this.selected && this.toolMode !== 'select' && !this.floorSignage?.enabled) this.transform.attach(this.selected); else this.transform.detach();
+      if (this.selected && this.toolMode !== 'select' && !this.floorSignage?.enabled && !this.document.isLocked(this.selected)) this.transform.attach(this.selected); else this.transform.detach();
     }
     this.renderTree(); this.renderInspector(); this.updateStatus();
     const generation = this.projectGeneration;
@@ -1502,6 +1502,7 @@ export default class SceneEditor {
         row.appendChild(badge);
       }
       if (!visibleInTree(object)) row.appendChild(el('span', 'ed-tag', 'oculto'));
+      if (this.document.isLocked(object)) row.appendChild(el('span', 'ed-tag', 'bloqueado'));
       row.addEventListener('dblclick', () => { this.showInspectorTab('object'); this.focus(); });
       this.tree.appendChild(row);
     });
@@ -1556,6 +1557,7 @@ export default class SceneEditor {
     }
     const native = this.document.isNative(object);
     const header = this.section('OBJETO');
+    const locked = this.document.isLocked(object);
     const name = el('input', 'ed-object-name'); name.value = object.userData.editorDisplayName || object.name || object.type; name.disabled = native;
     name.setAttribute('aria-label', 'Nombre del objeto');
     name.addEventListener('change', () => this.perform(() => this.document.setProperty(object, 'name', name.value)));
@@ -1564,6 +1566,16 @@ export default class SceneEditor {
     if (this.equipmentStudy && this.equipmentStudy.canStudy(object)) header.appendChild(button('Estudiar equipo · 2D / 3D', 'Ficha técnica, piezas reales, mecanismos, configuración y programación del equipo seleccionado', () => this.equipmentStudy.open(object)));
     const visible = el('input'); visible.type = 'checkbox'; visible.checked = object.visible;
     this.field(header, 'Visible', visible).addEventListener('change', () => this.perform(() => this.document.setProperty(object, 'visible', visible.checked)));
+    const lock = el('input'); lock.type = 'checkbox'; lock.checked = locked;
+    lock.disabled = this.document.isLocked(object.parent);
+    this.field(header, 'Bloqueado', lock).addEventListener('change', () => this.perform(() => {
+      this.document.setLocked(object, lock.checked); this.select(object);
+    }));
+    if (locked) {
+      name.disabled = visible.disabled = true;
+      header.appendChild(el('p', 'ed-native-info', lock.disabled ? 'Desbloquea el objeto superior para editar esta pieza.' : 'Desmarca Bloqueado para editar, ocultar o eliminar este objeto.'));
+      return;
+    }
     if (native) header.appendChild(el('p', 'ed-native-info', describeNative(object) || 'Objeto original. Su nombre y sus conexiones nativas se mantienen. Quitar lo oculta sin romper referencias.'));
     const monitor = this.monitorWidgets?.config(object);
     if (monitor) this.renderLineMonitorSettings(object, monitor);
@@ -3227,7 +3239,7 @@ export default class SceneEditor {
     this.viewport.classList.remove('ed-placing-decal');
     this.transform.enabled = this.active && !this.loadingProject;
     this.transform.visible = true;
-    if (this.selected && this.active && this.toolMode !== 'select') this.transform.attach(this.selected);
+    if (this.selected && this.active && this.toolMode !== 'select' && !this.document.isLocked(this.selected)) this.transform.attach(this.selected);
     this.refreshAssembly();
   }
 

@@ -80,6 +80,12 @@ test('three artifacts contain exact allowlisted files, SHA receipts and only one
     assert.equal(manifest.bundleSha256, manifest.files.find(file => file.path === compiled[output.application][0]).sha256);
   }
   const publicBuild = outputs.find(output => output.application === 'public-viewer'); assert.deepEqual(publicBuild.manifest.scenes, ['vr-robot-dispatch']);
+  const contents = name => fs.readFileSync(path.join(publicBuild.directory, name), 'utf8');
+  const versioned = name => name + '?v=' + sha(contents(name)).slice(0,16);
+  for (const file of ['viewer.js','config.js','viewer.css','welcome.css']) {
+    assert.ok(contents('index.html').includes('"' + versioned(file) + '"'), file);
+  }
+  assert.ok(contents('config.js').includes(versioned('projects/smarttwin/scenes/vr-robot-dispatch.json')));
   assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/navigation-ui/facility-layout.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
   const catalog = JSON.parse(fs.readFileSync(path.join(publicBuild.directory, 'projects/smarttwin/scenes/catalog.json'))); assert.equal(catalog.scenes.length, 1); assert.equal(catalog.scenes[0].unexpectedSecret, undefined); assert.equal(catalog.privateAdminField, undefined); assert.equal(catalog.maxActive, 1);
   const empty = outputs.find(output => output.application === 'core-empty'); assert.deepEqual(empty.manifest.files.map(file => file.path), ['core-empty.js', 'core.css', 'index.html']); assert.deepEqual(empty.manifest.scenes, []);

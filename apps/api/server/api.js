@@ -198,7 +198,8 @@ function createApiHandler(options = {}) {
       } else if (parts[0] === 'assets' && parts.length === 2 && ['GET', 'HEAD'].includes(req.method)) {
         streamAsset(req, res, access.asset(actor, parts[1]));
       } else if (parts[0] === 'projects' && parts.length === 1 && req.method === 'GET') {
-        json(res, 200, {projects: access.list(actor)});
+        const includeHidden = new URL(req.originalUrl || req.url,'http://local.invalid').searchParams.get('includeHidden') === '1';
+        json(res, 200, {projects: access.list(actor,includeHidden)});
       } else if (parts[0] === 'projects' && parts.length === 1 && req.method === 'POST') {
         json(res, 201, {project: access.save(actor, null, await readBody(req, maximum, projectLimitMessage(maximum)))});
       } else if (parts[0] === 'projects' && parts.length >= 2 && /^[a-zA-Z0-9-]{1,100}$/.test(parts[1])) {
@@ -208,7 +209,14 @@ function createApiHandler(options = {}) {
         else if (parts.length === 3 && parts[2] === 'shares' && req.method === 'GET') json(res, 200, {shares: access.shares(actor, id)});
         else if (parts.length === 3 && parts[2] === 'shares' && req.method === 'PUT') { const data = await readBody(req, 4096); json(res, 200, {shares: access.share(actor, id, data, data.permission)}); }
         else if (parts.length === 4 && parts[2] === 'shares' && req.method === 'DELETE') json(res, 200, {shares: access.unshare(actor, id, parts[3])});
-        else if (parts.length === 2 && req.method === 'DELETE') { access.deleteProject(actor, id); json(res, 200, {ok: true}); }
+        else if (parts.length === 2 && req.method === 'PATCH') {
+          const data = await readBody(req, 4096);
+          json(res,200,{controls:access.manage(studio.requireEditor(req),id,data)});
+        }
+        else if (parts.length === 2 && req.method === 'DELETE') {
+          const expected = req.headers['transfer-encoding'] || Number(req.headers['content-length']) ? await readBody(req,4096) : null;
+          access.deleteProject(studio.requireEditor(req),id,expected); json(res, 200, {ok: true});
+        }
         else if (parts.length === 3 && parts[2] === 'revisions' && req.method === 'GET') { access.require(actor, id); json(res, 200, {revisions: store.listRevisions(id)}); }
         else if (parts.length === 3 && parts[2] === 'runs' && req.method === 'GET') { access.require(actor, id); json(res, 200, {runs: store.listSimulationRuns(id)}); }
         else if (parts.length === 3 && parts[2] === 'runs' && req.method === 'POST') {

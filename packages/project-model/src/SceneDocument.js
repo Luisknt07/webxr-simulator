@@ -9,7 +9,7 @@ const VERSION = 1;
 const MAX_OBJECTS = 10000;
 const MAX_VALUE = 1000000;
 const TRANSFORM_FIELDS = ['position', 'quaternion', 'scale'];
-const STATE_FIELDS = TRANSFORM_FIELDS.concat(['visible', 'color', 'behaviors']);
+const STATE_FIELDS = TRANSFORM_FIELDS.concat(['visible', 'locked', 'color', 'behaviors']);
 const PRIMITIVES = ['box', 'sphere', 'plane', 'cylinder'];
 const PREFABS = ['conveyor', 'sensor', 'plc', 'control', 'product', 'source', 'processor', 'palletQueue', 'robot', 'vehicle'];
 
@@ -170,6 +170,10 @@ function validateState(value, partial) {
     if (typeof value.visible !== 'boolean') throw new Error('Visibilidad inválida.');
     result.visible = value.visible;
   } else if (!partial) result.visible = true;
+  if (value.locked !== undefined) {
+    if (typeof value.locked !== 'boolean') throw new Error('Bloqueo de objeto inválido.');
+    if (value.locked) result.locked = true;
+  }
   if (value.color !== undefined) result.color = value.color === null ? null : colorValue(value.color);
   if (value.behaviors !== undefined) result.behaviors = normalizeBehaviors(value.behaviors);
   if (value.visual !== undefined) result.visual = value.visual === null ? null : descriptorValue(value.visual);
@@ -711,6 +715,7 @@ export default class SceneDocument {
     return {
       position: pose.position.toArray(), quaternion: pose.quaternion.toArray(), scale: pose.scale.toArray(),
       visible: pose.visible, color: object.userData.editorColor || null,
+      ...(object.userData.editorLocked ? {locked:true} : {}),
       behaviors: this.getBehaviors(object)
     };
   }
@@ -765,12 +770,51 @@ export default class SceneDocument {
     return this.transaction;
   }
 
-  commit(before) {
+  isLocked(object) {
+    for (let owner = object; owner; owner = owner.parent) if (owner.userData?.editorLocked) return true;
+    return false;
+  }
+
+  setLocked(object, locked) {
+    this._requireObject(object);
+    if (typeof locked !== 'boolean' || this.transaction) throw new Error('Termina la edición antes de cambiar el bloqueo.');
+    if (this.isLocked(object.parent)) throw new Error('Desbloquea primero el objeto superior.');
+    if (!!object.userData.editorLocked === locked) return false;
+    this.begin();
+    object.userData.editorLocked = locked;
+    return this.commit(this.transaction, object);
+  }
+
+  _checkLocks(before, toggled) {
+    // Group commands and TransformControls can write directly to Three objects.
+    // Compare the complete saved subtree before accepting a transaction.
+    const blocked = () => {throw new Error('Objeto bloqueado. Desbloquéalo antes de editarlo o eliminarlo.');};
+    for (const {id,state,visual} of before.native) {
+      const object = this.native.get(id)?.object;
+      if (object === toggled) continue;
+      if ((state.locked || this.isLocked(object)) && (!object || !same(state,this._state(object)) || visual !== this.visuals.get(id))) blocked();
+    }
+    for (const {entry,record} of before.additions) {
+      const lockedNodes = Object.entries(record.nodes || {}).filter(([,node]) => node.locked);
+      if (!record.locked && !lockedNodes.length) continue;
+      if (!this.additions.has(entry.id)) blocked();
+      const current = this._additionRecord(entry);
+      if (record.locked && entry.object !== toggled && !same(record,current)) blocked();
+      for (const [key,node] of lockedNodes) {
+        if (entry.nodes.get(key) === toggled) continue;
+        if (!same(node,current.nodes?.[key])) blocked();
+        for (const field of TRANSFORM_FIELDS) if (!same(record[field],current[field])) blocked();
+      }
+    }
+  }
+
+  commit(before, toggled = null) {
     before = before || this.transaction;
     if (!before) return false;
     // TransformControls writes directly to Three.js objects. Validate those writes
     // too, so a mirrored/zero scale or non-finite drag cannot poison saved JSON.
     try {
+      this._checkLocks(before, toggled);
       before.native.forEach(previous => {
         const entry = this.native.get(previous.id);
         if (!entry) return;
@@ -1329,6 +1373,7 @@ export default class SceneDocument {
 
   remove(object) {
     this._requireObject(object);
+    if (this.isLocked(object)) throw new Error('Desbloquea el objeto antes de eliminarlo.');
     return this._action(() => {
       if (this.isNative(object) || !this.additions.has(object.userData.editorId)) object.visible = false;
       else {
@@ -1350,6 +1395,7 @@ export default class SceneDocument {
 
   setTransform(object, values) {
     this._requireObject(object);
+    if (this.isLocked(object)) throw new Error('Desbloquea el objeto antes de transformarlo.');
     if (!isPlain(values)) throw new Error('Transformación inválida.');
     const state = validateState(values, true);
     if (values.rotation !== undefined) {
@@ -1361,6 +1407,8 @@ export default class SceneDocument {
 
   setProperty(object, property, value) {
     this._requireObject(object);
+    if (property === 'locked') return this.setLocked(object, value);
+    if (this.isLocked(object)) throw new Error('Desbloquea el objeto antes de cambiar sus propiedades.');
     if (property === 'name') {
       if (this.isNative(object)) throw new Error('El nombre nativo conserva las interacciones originales.');
       value = nameValue(value);
@@ -1451,6 +1499,7 @@ export default class SceneDocument {
   }
 
   _applyState(object, state) {
+    if (state.locked !== undefined || (state.behaviors !== undefined && state.visible !== undefined)) object.userData.editorLocked = state.locked === true;
     if (state.position) object.position.fromArray(state.position);
     if (state.quaternion) object.quaternion.fromArray(state.quaternion);
     if (state.scale) object.scale.fromArray(state.scale);

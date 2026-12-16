@@ -193,7 +193,27 @@ export default class ProjectClient {
     }
     return document;
   }
-  async listProjects() { return (await this.request('GET', '/projects')).projects; }
+  async listProjects(includeHidden = false) { return (await this.request('GET', '/projects' + (includeHidden ? '?includeHidden=1' : ''))).projects; }
+  async listModuleProjects(includeHidden = false) {
+    const result = await this.request('GET','/framework/projects' + (includeHidden ? '?includeHidden=1' : ''));
+    return result.projects.map(project => ({...project,modular:true}));
+  }
+  async moduleTemplates() { return (await this.request('GET','/framework/templates')).templates; }
+  async createModuleProject(name, document, moduleState) {
+    return (await this.request('POST','/framework/projects',{name,document,moduleState})).project;
+  }
+  async moduleProject(id) { return (await this.request('GET','/framework/projects/' + encodeURIComponent(id))).project; }
+  async editModuleEntity(project, entityId, action) {
+    return this.request('PATCH','/framework/projects/' + encodeURIComponent(project.id) + '/entities',{
+      expectedRevision:project.revision,expectedControlVersion:project.controlVersion,entityId,action
+    });
+  }
+  async manageProject(project, changes) {
+    const path = (project.modular ? '/framework/projects/' : '/projects/') + encodeURIComponent(project.id);
+    return this.request(changes === null ? 'DELETE' : 'PATCH',path,{
+      ...changes,expectedRevision:project.revision,expectedControlVersion:project.controlVersion
+    });
+  }
   async getProject(id, revision) {
     const suffix = revision === undefined || revision === null || revision === '' ? '' : '/revisions/' + encodeURIComponent(revision);
     return (await this.request('GET', '/projects/' + encodeURIComponent(id) + suffix)).project;

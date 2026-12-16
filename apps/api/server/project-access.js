@@ -9,6 +9,7 @@ const publicExamples = require('../../../projects/smarttwin/public-scenes');
 const {roomArchitecture} = require('../../../projects/smarttwin/RoomArchitecture.cjs');
 const {ProjectContentProjection} = require('./project-content');
 const {SceneOriginals} = require('./scene-originals');
+const {ProjectControls} = require('./project-controls.cjs');
 const DEFAULT_BYTES = 20 * 1024 * 1024, DAY = 86400000;
 const fail = (status, message, code) => { throw new ApiError(status, message, code); };
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -18,6 +19,7 @@ class ProjectAccess {
   constructor(service) {
     this.service = service; this.store = service.store; this.db = service.db; this.now = service.now; this.inflight = new Map();
     this.usersDir = path.join(this.store.dataDir, 'users');
+    this.controls = new ProjectControls(this.db);
     this.contentProjection = new ProjectContentProjection(this.store);
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS studio_user_resources (
@@ -133,6 +135,7 @@ class ProjectAccess {
     if (!user) fail(401, 'Inicia sesión para acceder al proyecto.', 'authentication_required');
     const role = this.role(user, projectId);
     if (!role || permission === 'edit' && !['admin','owner','editor'].includes(role) || permission === 'owner' && !['admin','owner'].includes(role)) fail(403, 'Tu cuenta no tiene permiso sobre este proyecto.', 'project_forbidden');
+    if (permission === 'edit') this.controls.assertWritable('studio',projectId);
     return role;
   }
   metadata(user, project, storage) {
@@ -142,13 +145,25 @@ class ProjectAccess {
     const source = this.roomSource(project.id);
     if (source?.source_revision === 1) project = roomArchitecture(project, source.source_id, () => this.exampleProject('vr-robot-dispatch'));
     const original = user && this.originals.forProject(project.id);
-    return Object.assign({}, project, {access: {role, ownerId, canEdit: editor && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {}),
+    const controls = this.controls.read('studio',project.id);
+    const canManage = editor && !source && !original && ['admin','owner'].includes(role);
+    return Object.assign({}, project, controls, {canManage, access: {role, ownerId, canEdit: editor && !controls.locked && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {}),
       ...(role && original && original.account_id === this.originals.scope(user) ? {
         catalogOriginal: this.originals.metadata(original, original.account_id),
         ...(!project.historicalRevision ? {catalogView: this.originals.viewIdentity(original)} : {})
       } : {})});
   }
-  list(user) { if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required'); return this.store.listProjects().filter(project => !this.roomSource(project.id) && this.canRead(user, project.id)).map(project => this.metadata(user, project)); }
+  list(user, includeHidden = false) {
+    if (!user) fail(401, 'Inicia sesión para ver tus proyectos.', 'authentication_required');
+    return this.store.listProjects().filter(project => !this.roomSource(project.id) && this.canRead(user, project.id))
+      .map(project => this.metadata(user, project)).filter(project => !project.hidden || includeHidden && project.canManage);
+  }
+  manage(user, projectId, payload) {
+    this.require(user,projectId,'owner');
+    const project = this.metadata(user,this.store._requireProject(projectId));
+    if (!project.canManage) fail(403,'Crea una copia para gestionar este escenario.','project_forbidden');
+    return this.controls.update('studio',project,payload);
+  }
   roomSource(projectId) { return this.db.prepare('SELECT * FROM studio_room_sources WHERE project_id=?').get(projectId); }
   practiceRoomTemplate() {
     // This document carries no training data. Each room owns its private recipe in SQLite.
@@ -396,13 +411,19 @@ class ProjectAccess {
     this.db.prepare('DELETE FROM studio_rooms WHERE id=?').run(roomId);
   }
   _deleteProjectRows(projectId) {
+    this.controls.clear.run('studio',projectId);
     if (this.service.administration && this.service.administration.beforeDeleteProject) this.service.administration.beforeDeleteProject(projectId);
     for (const room of this.db.prepare('SELECT id FROM studio_rooms WHERE project_id=?').all(projectId)) this._deleteRoomRows(room.id);
     for (const table of ['studio_rooms','studio_progress','studio_checkpoints','simulation_runs','studio_project_shares','studio_project_owners','revisions']) this.db.prepare('DELETE FROM ' + table + ' WHERE project_id=?').run(projectId);
     this.db.prepare('DELETE FROM projects WHERE id=?').run(projectId);
   }
-  deleteProject(user, projectId) {
+  deleteProject(user, projectId, expected) {
     this.require(user, projectId, 'owner');
+    if (this.originals.forProject(projectId)) fail(403,'El escenario original está protegido.','project_forbidden');
+    this.controls.assertWritable('studio',projectId);
+    // Legacy clients send an empty JSON object when deleting a project.
+    if (expected != null && !plain(expected)) fail(400,'La solicitud de eliminación no es válida.','invalid_request');
+    if (expected && Object.keys(expected).length) this.controls.check(this.store._requireProject(projectId),this.controls.read('studio',projectId),expected);
     if (this.db.prepare('SELECT 1 FROM studio_public_scenes WHERE project_id=? AND enabled=1').get(projectId)) fail(409, 'Despublica la escena antes de eliminar el proyecto.', 'project_published');
     const owner = this.owner(projectId);
     this.db.exec('BEGIN IMMEDIATE'); try { this.db.prepare('DELETE FROM studio_public_scenes WHERE project_id=?').run(projectId); this._deleteProjectRows(projectId); this.db.exec('COMMIT'); } catch (error) { this.db.exec('ROLLBACK'); throw error; }

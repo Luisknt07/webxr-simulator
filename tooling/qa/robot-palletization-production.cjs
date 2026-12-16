@@ -20,7 +20,7 @@ async function run({expectedWorkspaceSha256,expectedPublicSha256}={}){
    await browser.send('Page.addScriptToEvaluateOnNewDocument',{source:"new MutationObserver(function(_,o){if(!document.documentElement)return;const s=document.createElement('style');s.textContent='*{font-family:system-ui,sans-serif!important}';document.documentElement.appendChild(s);o.disconnect();}).observe(document,{childList:true,subtree:true});"});
    await browser.send('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});await browser.send('Emulation.setFocusEmulationEnabled',{enabled:true});
    // Launch through the same authorized public gallery button as a real guest;
-   // a cold #demostracion deep link intentionally falls back to the gallery.
+   // the dedicated release check covers the direct #demostracion link.
    await browser.send('Page.navigate',{url:fixture.origin+'/#escenarios'});
    await browser.until(()=>browser.evaluate('!!window.smartTwinGallery&&!!document.querySelector(".scene-open[data-scene-id=vr-robot-dispatch]")'),'The anonymous public scene launcher did not initialize.',90000);
    await browser.evaluate('smartTwinGallery.ready');

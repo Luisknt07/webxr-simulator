@@ -66,14 +66,16 @@ async function withBrowser(fixture, report, action) {
     try { return await action({send, evaluate, call, until, screenshot}); }
     catch (error) { await screenshot('failure').catch(() => {}); report.pageText = await evaluate('document.body.innerText.slice(-10000)').catch(() => 'unavailable'); throw error; }
   } finally {
+    // Let Chrome release open profile files before the Windows fallback.
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      try { socket.send(JSON.stringify({id: 999999, method: 'Browser.close'})); } catch (_) {}
+      for(let attempt=0;chrome && chrome.exitCode===null && attempt<25;attempt++) await delay(100);
+    }
     // Windows may leave a GPU/utility child holding the disposable profile
     // after its browser exits. Terminate only this spawned process tree while
     // its parent handle is still alive; never target the user's browser.
     if (process.platform === 'win32' && chrome && chrome.exitCode === null) {
       spawnSync('taskkill.exe', ['/PID', String(chrome.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
-    } else if (socket && socket.readyState === WebSocket.OPEN) {
-      try { socket.send(JSON.stringify({id: 999999, method: 'Browser.close'})); } catch (_) {}
-      await delay(500);
     }
     if (socket) socket.close();
     if (chrome && chrome.exitCode === null) chrome.kill();

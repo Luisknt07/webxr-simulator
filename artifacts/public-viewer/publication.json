@@ -2,15 +2,15 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "f047bb27cdd086fbd6da4c0b0c1e8dcd2556490c",
-  "bundleSha256": "6eef3d4f040458778c9f07bdb55ae2f62acab2d47738d2a9ba16d9c2897b96ec",
+  "revision": "d66f7832f228ddb2efd59b7ecf356f29106da551",
+  "bundleSha256": "0b2fd4b43ed3491b98f68aa4ee1f59b5cb3e84b57cdb695b33eaa32b75afe010",
   "scenes": [
     "vr-robot-dispatch"
   ],
   "files": [
     {
       "path": "config.js",
-      "sha256": "11aa36ea48b87f69ffdbc5fa5708c0f3fb2b1a249e7fc55cd7c8119218838210"
+      "sha256": "dbd6665c88df215b29266e8017dc0551c7e640c4fc2a678742303923f78c04ad"
     },
     {
       "path": "cover.jpg",
@@ -22,7 +22,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "fb3a53bf9149fe63dd051591a9e1884d7d682715dd4f54be07ba89f49d666a14"
+      "sha256": "21600affae640d4b8a5eeaf169822038fc19bdd9ea011aa7882159d2afafaf5f"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -358,7 +358,7 @@
     },
     {
       "path": "projects/smarttwin/previews/vr-robot-dispatch.png",
-      "sha256": "2e379a67a5244b5696f64011f2f11fb79c230ddcb160301474a5764abddd3c2b"
+      "sha256": "e2438c016b138cf2ecc09bac0f5442e1fdb818948ac6c6f71c465472a7f3c8a6"
     },
     {
       "path": "projects/smarttwin/scenes/catalog.json",
@@ -366,7 +366,7 @@
     },
     {
       "path": "projects/smarttwin/scenes/vr-robot-dispatch.json",
-      "sha256": "aa93f0bc831c9dd25f8ce5bc3d4b8565e95c0b2c37f7a726a842bf3d3fd4a551"
+      "sha256": "b9710d11a134037dbd016212c821e6f00ae1ebbdc920d0921a7f6d7b31b06d16"
     },
     {
       "path": "viewer.css",
@@ -374,7 +374,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "6eef3d4f040458778c9f07bdb55ae2f62acab2d47738d2a9ba16d9c2897b96ec"
+      "sha256": "0b2fd4b43ed3491b98f68aa4ee1f59b5cb3e84b57cdb695b33eaa32b75afe010"
     },
     {
       "path": "welcome.css",

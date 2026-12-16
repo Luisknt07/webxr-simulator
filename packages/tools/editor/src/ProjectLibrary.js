@@ -103,22 +103,44 @@ export default class ProjectLibrary {
     this.list = element('ul', 'ed-project-list');
     this.list.setAttribute('aria-label', 'Proyectos guardados');
     if (this.callbacks.listExamples) {
-      const groups = element('div', 'ed-project-list-head');
+      const groups = element('div', 'ed-project-list-head ed-project-collections');
       this.collectionButtons = [];
-      for (const [key, label] of [['saved','Guardados'],['rooms','Salas'],['examples','Escenarios incluidos']]) {
+      const collections = [['saved','Guardados'],['rooms','Salas'],['examples','Escenarios incluidos']];
+      if (this.client.listModuleProjects) collections.splice(1,0,['modular','Modulares']);
+      for (const [key, label] of collections) {
         const choice = button(label);
         choice.setAttribute('aria-pressed', String(key === this.collection));
         choice.addEventListener('click', () => {
+          if (this.busy) return;
+          const reload = key === 'modular' || this.collection === 'modular' || this.loading || this.collection === 'examples';
+          this.generation++; this.loading = false;
+          this.refreshButton.disabled = false;
+          this.list.setAttribute('aria-busy', 'false');
           this.collection = key; this.selected = null; this.selectionGeneration++;
+          if (this.controls) this.controls.hidden = key === 'examples';
+          if (this.moduleForm) this.moduleForm.hidden = key !== 'modular';
+          if (reload) this.projects = [];
           this.clearError(); this.renderDetails(); this.renderList();
           this.collectionButtons.forEach(([id, item]) => item.setAttribute('aria-pressed',String(id === key)));
           if(key === 'examples' && !this.examples) this.loadExamples();
+          if(reload && key !== 'examples') this.loadProjects();
         });
         this.collectionButtons.push([key, choice]); groups.appendChild(choice);
       }
       browser.appendChild(groups);
     }
     browser.appendChild(searchField);
+    if (this.client.manageProject) {
+      this.controls = element('label','ed-project-filter');
+      this.showHidden = element('input'); this.showHidden.type = 'checkbox';
+      this.showHidden.addEventListener('change', () => this.loadProjects());
+      this.controls.appendChild(this.showHidden);
+      this.controls.appendChild(element('span','','Incluir ocultos'));
+      browser.appendChild(this.controls);
+      this.moduleForm = element('div','ed-project-module-form');
+      this.moduleForm.hidden = true;
+      browser.appendChild(this.moduleForm);
+    }
     browser.appendChild(listHead);
     browser.appendChild(this.list);
     this.details = element('section', 'ed-project-details');
@@ -204,7 +226,13 @@ export default class ProjectLibrary {
     this.listStatus.textContent = 'Cargando proyectos…';
     this.list.setAttribute('aria-busy', 'true');
     try {
-      const projects = await this.client.listProjects();
+      const modular = this.collection === 'modular';
+      const includeHidden = !!this.showHidden?.checked;
+      const projects = modular ? await this.client.listModuleProjects(includeHidden) : await this.client.listProjects(includeHidden);
+      if (modular && generation === this.generation && !this.overlay.hidden) {
+        const templates = await this.client.moduleTemplates();
+        if (generation === this.generation && !this.overlay.hidden) this.renderModuleForm(templates);
+      }
       if (generation !== this.generation || this.overlay.hidden) return;
       this.projects = projects;
       const current = this.callbacks.getCurrentProject && this.callbacks.getCurrentProject();
@@ -240,6 +268,7 @@ export default class ProjectLibrary {
   }
 
   filteredCollection() {
+    if (this.collection === 'modular') return this.projects.filter(project=>project.modular);
     if (!this.callbacks.listExamples) return this.projects;
     if (this.collection === 'examples') return this.examples || [];
     return this.projects.filter(project => (project.roomTemplate === true || / · sala grupal$/i.test(project.name)) === (this.collection === 'rooms'));
@@ -248,7 +277,7 @@ export default class ProjectLibrary {
   renderList() {
     clear(this.list);
     const query = this.search.value.trim().toLocaleLowerCase('es');
-    const projects = this.filteredCollection().filter(project => project.name.toLocaleLowerCase('es').includes(query));
+    const projects = this.filteredCollection().filter(project => [project.name,...(project.moduleIds||[])].join(' ').toLocaleLowerCase('es').includes(query));
     this.listStatus.textContent = this.loading ? 'Cargando proyectos…' : projects.length + (projects.length === 1 ? ' proyecto' : ' proyectos');
     if (!projects.length) {
       this.list.appendChild(element('li', 'ed-project-empty', this.loading ? 'Cargando…' : query ? 'No hay proyectos con ese nombre.' : 'Aún no hay proyectos. Crea uno o guarda una copia del escenario actual.'));
@@ -261,6 +290,8 @@ export default class ProjectLibrary {
       select.setAttribute('aria-pressed', String(selected));
       select.disabled = this.busy;
       select.appendChild(element('strong', '', project.name));
+      const badges = [project.locked && 'Bloqueado', project.hidden && 'Oculto', ...(project.moduleIds||[])].filter(Boolean);
+      if (badges.length) select.appendChild(element('span','ed-project-flags',badges.join(' · ')));
       const current = this.callbacks.getCurrentProject && this.callbacks.getCurrentProject();
       if (current && current.id === project.id) select.appendChild(element('span', 'ed-project-current-label', 'Proyecto abierto'));
       select.appendChild(element('span', '', project.entry ? project.entry.scene.collection || 'Escenario incluido' : dateLabel(timestamp(project, 'updated')) + (this.collection === 'rooms' ? ' · '+project.id.slice(0,8) : '')));
@@ -295,6 +326,21 @@ export default class ProjectLibrary {
       metadata.appendChild(element('dd', '', pair[1]));
     });
     this.details.appendChild(metadata);
+    if (project.canManage && this.client.manageProject) this.renderManagement(project);
+    if (project.modular) {
+      this.details.appendChild(element('p','ed-project-hint','Módulos incluidos · ' + (project.moduleIds.join(', ') || 'Núcleo')));
+      const download = button('Descargar proyecto y estado','primary');
+      download.addEventListener('click', () => this.runAction(async () => {
+        const data = await this.client.moduleProject(project.id);
+        const file = new Blob([JSON.stringify({format:'smarttwin.project-session',version:1,project:data.document,state:data.moduleState},null,2)],{type:'application/json'});
+        const link = element('a'); link.href = URL.createObjectURL(file); link.download = 'proyecto-' + data.id + '.json';
+        try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(link.href),1000);}
+        return false;
+      },'Preparando proyecto…'));
+      this.details.appendChild(download);
+      this.details.appendChild(element('p','ed-project-hint','Abre el archivo en el visor modular que incluye sus funciones. Los cambios de esta biblioteca afectan solo a tu copia guardada.'));
+      return;
+    }
     const storage=project.storage;if(storage&&storage.relativePath){const location=element('p','ed-project-hint');location.appendChild(element('strong','','Carpeta en datos del servidor: '));location.appendChild(element('code','',storage.relativePath+'/Content'));this.details.appendChild(location);}
     const open = button('Abrir proyecto', 'primary');
     open.addEventListener('click', () => this.openProject(project.id));
@@ -341,6 +387,20 @@ export default class ProjectLibrary {
     this.renderList();
     this.renderDetails();
     if(project.entry) return;
+    if(project.modular) {
+      try {
+        const saved = await this.client.moduleProject(project.id);
+        if (selectionGeneration !== this.selectionGeneration || this.overlay.hidden) return;
+        if (saved.revision !== project.revision || saved.controlVersion !== project.controlVersion) {
+          this.showError(Error('El proyecto cambió. Actualiza la biblioteca.'), () => this.loadProjects());
+          return;
+        }
+        this.renderEntities(project,saved.document.entities);
+      } catch(error) {
+        if (selectionGeneration === this.selectionGeneration && !this.overlay.hidden) this.showError(error,()=>this.loadProjects());
+      }
+      return;
+    }
     const tasks = await Promise.allSettled([
       this.client.listRevisions(project.id),
       this.callbacks.listLevels ? this.client.getProject(project.id).then(value => this.callbacks.listLevels(value)) : Promise.resolve(null)
@@ -376,6 +436,111 @@ export default class ProjectLibrary {
       this.levelStatus.textContent = 'No se pudieron consultar los niveles. Puedes reintentar o abrir el proyecto.';
       this.showError(tasks[1].reason, () => this.selectProject(project));
     }
+  }
+
+  renderEntities(project,entities) {
+    const panel = element('section','ed-project-entities');
+    this.details.appendChild(panel);
+    panel.appendChild(element('h4','','Objetos del proyecto · '+entities.length));
+    if (!entities.length) {
+      panel.appendChild(element('p','ed-project-hint','Este proyecto no contiene objetos de datos. Los objetos 3D de cada escenario se gestionan en el Inspector.'));
+      return;
+    }
+    const select = element('select'), actions = element('div','ed-project-management');
+    select.setAttribute('aria-label','Objeto del proyecto modular');
+    for (const entity of entities) {
+      const option = element('option','',entity.id+(entity.locked?' · Bloqueado':'')+(entity.visible===false?' · Oculto':''));
+      option.value=entity.id; select.appendChild(option);
+    }
+    if (this.lastEntity?.projectId===project.id && entities.some(item=>item.id===this.lastEntity.id)) select.value=this.lastEntity.id;
+    const render = () => {
+      clear(actions);
+      const entity=entities[select.selectedIndex];
+      if (!entity || !project.canManage) return;
+      const add=(title,action)=>{
+        const node=button(title,action==='remove'?'danger':'');
+        node.disabled=project.locked || (!!entity.locked && action!=='unlock');
+        node.addEventListener('click',async()=>{
+          if (this.busy || this.selected!==project) return;
+          if (action==='remove' && !window.confirm('¿Eliminar el objeto «'+entity.id+'» y sus componentes de esta copia?')) return;
+          this.lastEntity={projectId:project.id,id:entity.id};
+          this.clearError(); this.setBusy(true,'Actualizando objeto…');
+          try {await this.client.editModuleEntity(project,entity.id,action);}
+          catch(error) {this.showError(error,()=>this.loadProjects());return;}
+          finally {this.setBusy(false);}
+          if (!this.overlay.hidden) await this.loadProjects();
+        });
+        actions.appendChild(node);
+      };
+      add(entity.locked?'Desbloquear objeto':'Bloquear objeto',entity.locked?'unlock':'lock');
+      add(entity.visible===false?'Mostrar objeto':'Ocultar objeto',entity.visible===false?'show':'hide');
+      add('Eliminar objeto','remove');
+    };
+    select.addEventListener('change',render);
+    panel.appendChild(select); panel.appendChild(actions); render();
+  }
+
+  renderModuleForm(templates) {
+    const area = this.moduleForm; clear(area);
+    const select = element('select'), name = element('input');
+    select.setAttribute('aria-label','Plantilla del módulo');
+    templates.forEach(({name}, index) => { const option = element('option','',name); option.value = String(index); select.appendChild(option); });
+    name.placeholder = 'Nombre de tu copia'; name.maxLength = 120; name.setAttribute('aria-label','Nombre del proyecto modular');
+    const save = async (title, document, state) => {
+      if(this.busy) return;
+      this.clearError(); this.setBusy(true,'Guardando copia…');
+      let project;
+      try {project = await this.client.createModuleProject(name.value.trim() || title,document,state);}
+      catch (error) {this.showError(error);}
+      finally {this.setBusy(false);}
+      if(project && !this.overlay.hidden) {this.selected=project; this.search.value=''; await this.loadProjects();}
+    };
+    const create = button('Crear copia','primary');
+    create.addEventListener('click',()=>{const template=templates[select.selectedIndex]; if(template)save(template.name,template.document);});
+    const upload = element('input'); upload.type='file'; upload.accept='.json'; upload.hidden=true;
+    const load = button('Importar JSON'); load.addEventListener('click',()=>upload.click());
+    upload.addEventListener('change',async()=>{
+      const file=upload.files[0]; if(!file)return;
+      const generation=this.generation;
+      try {
+        if(file.size>16*1024*1024)throw Error('El archivo supera 16 MiB.');
+        const value=JSON.parse(await file.text());
+        if(generation!==this.generation||this.overlay.hidden)return;
+        const session=value?.format==='smarttwin.project-session' && value.version===1;
+        if((session?value.project:value)?.format!=='smarttwin.project')throw Error('Selecciona un proyecto modular o una sesión compatible.');
+        await save(file.name.replace(/\.json$/i,''),session?value.project:value,session?value.state:undefined);
+      } catch(error) {this.showError(error);} finally {upload.value='';}
+    });
+    for (const node of [select,name,create,load,upload]) area.appendChild(node);
+  }
+
+  renderManagement(project) {
+    const controls=element('div','ed-project-management');
+    const current=!project.modular && this.callbacks.getCurrentProject?.()?.id===project.id;
+    const change=async patch=>{
+      if(this.busy || this.selected!==project)return;
+      if(patch===null && !window.confirm('¿Eliminar «'+project.name+'» y sus versiones guardadas? Esta acción es permanente.'))return;
+      this.clearError(); this.setBusy(true,'Actualizando biblioteca…');
+      let response;
+      try {response=await this.client.manageProject(project,patch);}
+      catch(error){this.showError(error);}
+      finally{this.setBusy(false);}
+      if(!response || this.overlay.hidden)return;
+      if(patch===null)this.selected=null;
+      await this.loadProjects();
+      if(response.storageWarning)this.showError(Error('La copia se eliminó de la biblioteca. Se conservaron archivos en el almacenamiento.'));
+    };
+    const add=(text,patch,disabled=false)=>{
+      const node=button(text,patch===null?'danger':'');node.disabled=disabled;
+      node.addEventListener('click',()=>change(patch));controls.appendChild(node);
+    };
+    add(project.locked?'Desbloquear':'Bloquear',{locked:!project.locked},current&&!project.locked);
+    add(project.hidden?'Mostrar':'Ocultar',{hidden:!project.hidden});
+    add('Eliminar',null,current||project.locked);
+    this.details.appendChild(controls);
+    const hint=current ? 'Para bloquear o eliminar la copia abierta, guarda tus cambios y abre otro proyecto.'
+      : project.locked ? 'Solo lectura. Desbloquea para editar o eliminar.' : 'Ocultar lo retira de la lista habitual. Recupéralo en Incluir ocultos.';
+    this.details.appendChild(element('p','ed-project-hint',hint));
   }
 
   openProject(id, revision, roomId) {

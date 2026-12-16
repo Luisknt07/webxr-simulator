@@ -11,6 +11,18 @@ const THREE = require('three');
 const schema = require('../../modules/logistica-industrial/contracts/behaviors.js');
 const {warehouseTemplate} = require('../../modules/logistica-industrial/contracts/warehouseLibrary.cjs');
 const project = require('../../projects/smarttwin/scenes/vr-robot-dispatch.json').project.document;
+test('the public warehouse and the insertable template share the full current layout and four working surfaces',()=>{
+  const records=project.rooms.hall.additions;
+  assert.deepEqual(warehouseTemplate(project,'complete').objects.map(row=>row.record),records);
+  const workshop=warehouseTemplate(project,'workshop').objects.map(row=>row.record);
+  assert.equal(workshop.length,4);
+  assert(workshop.every(row=>records.some(source=>source.id===row.id)));
+  const controls=workshop.flatMap(row=>row.behaviors);
+  assert(controls.some(row=>row.type==='workshopBoard'&&row.pattern==='grid'));
+  assert(controls.some(row=>row.type==='workshopBrowser'&&row.showAddress&&row.startMode==='home'));
+  assert(controls.some(row=>row.type==='workshopBrowser'&&row.startMode==='presentation'&&row.showShare));
+  assert(controls.some(row=>row.type==='facilityPlan'&&row.showGrid&&row.showEquipment));
+});
 const validate = require('../../apps/api/server/validation.js').validateDocument;
 const setupSource = readFileSync(legacyPath, 'utf8');
 const {setup} = new Function('require', '__dirname', setupSource.slice(0, setupSource.indexOf('async function run()')) + '\nreturn {setup};')(

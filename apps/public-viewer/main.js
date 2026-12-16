@@ -145,6 +145,6 @@ try {
   if (brand) brand.addEventListener('click', event => {event.preventDefault(); follow(() => navigation.home());});
   const restore = () => follow(() => navigation.restore(window.location.hash));
   window.addEventListener('popstate', restore); window.addEventListener('hashchange', restore);
-  restore();
+  follow(() => navigation.initial(window.location.hash));
   window.addEventListener('pagehide', event => {if (!event.persisted) {experienceHeader.dispose();navigation.dispose().catch(() => {}); gallery.dispose(); if (accessDialog) accessDialog.remove();}}, {once: true});
 } catch (error) {fail(error);}

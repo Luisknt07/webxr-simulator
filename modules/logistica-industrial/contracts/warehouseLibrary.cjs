@@ -11,7 +11,7 @@ const parts = {
   inbound: byNumber([...range(34, 42), 63, 64, 115]),
   outbound: byNumber([...range(43, 51), 116]),
   packing: byNumber([...range(67, 89), 96, ...range(103, 109)]),
-  workshop: ['custom-demo-workshop-board', 'custom-demo-workshop-browser', 'custom-demo-facility-plan']
+  workshop: ['custom-demo-workshop-board', 'custom-demo-workshop-browser', 'custom-demo-facility-plan', 'custom-warehouse-library-presentation']
 };
 
 const sections = [
@@ -46,7 +46,8 @@ function warehouseTemplate(project, sectionId) {
     if (browser && !records.some(row => row.behaviors?.some(config => config.type === 'workshopBrowser' && config.startMode === 'presentation'))) {
       records.push({...browser, id: 'custom-warehouse-library-presentation', name: 'Pantalla compartida',
         position: [browser.position[0], browser.position[1], browser.position[2] - 2.72],
-        behaviors: [{type: 'workshopBrowser', enabled: true, title: 'Pantalla compartida', startMode: 'presentation', offsetZ: 0}]});
+        behaviors: [{type: 'workshopBrowser', enabled: true, title: 'Pantalla compartida', startMode: 'presentation',
+          showAddress: false, showGuide: false, showShare: true, backgroundColor: '#193f40', offsetZ: 0}]});
     }
   }
 

@@ -1,7 +1,7 @@
 const HASHES = Object.freeze({welcome: '#inicio', gallery: '#escenarios', demo: '#demostracion'});
 
-/** History can restore the catalogue, but never grants permission to create a
- * renderer or download a demonstration. That operation needs openDemo(). */
+/** A history traversal restores the catalogue without restarting the GPU.
+ * Only the exact public deep link on initial load can request the demo. */
 export function screenFromHash(hash) {
   if (hash === HASHES.gallery || hash === HASHES.demo) return 'gallery';
   return 'welcome';
@@ -44,11 +44,15 @@ export function createWelcomeNavigation({showScreen, startDemo, stopDemo, writeH
       return false;
     } finally {pending = false;}
   }
+  function restore(hash) {
+    return show(screenFromHash(hash), {history: hash === HASHES.demo || !Object.values(HASHES).includes(hash) ? 'replace' : 'none'});
+  }
   return Object.freeze({
     home: options => show('welcome', options),
     gallery: options => show('gallery', options),
     openDemo,
-    restore(hash) {return show(screenFromHash(hash), {history: hash === HASHES.demo || !Object.values(HASHES).includes(hash) ? 'replace' : 'none'});},
+    initial(hash) {return hash === HASHES.demo ? openDemo() : restore(hash);},
+    restore,
     getStats: () => ({screen, loading, pending, closed}),
     async dispose() {if (closed) return; closed = true; sequence++; loading = false; await stop();}
   });

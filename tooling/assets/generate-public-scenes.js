@@ -3,6 +3,7 @@ const __layout = require("../layout.cjs");
 const fs = require('node:fs'), path = require('node:path'), THREE = require('three');
 const schema = require('../../modules/logistica-industrial/contracts/behaviors'), {POLICY, PUBLIC_DEMO, project} = require('../../projects/smarttwin/public-scenes');
 const {buildPublicDemoScene} = require('../../projects/smarttwin/PublicDemoScene.cjs');
+const {warehouseTemplate} = require('../../modules/logistica-industrial/contracts/warehouseLibrary.cjs');
 const publicTraffic=require('../../projects/smarttwin/PublicDemoTraffic.cjs');
 const read = file => fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/generate-public-scenes.js"), '..', file)), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
 const dependencies = require('../scenarios/load-robot-prefabs')(THREE);
@@ -46,6 +47,26 @@ async function generate(root = __layout.map(path.resolve(__layout.oldDir("script
     if (id === PUBLIC_DEMO.id) {
       authorPublicAdvisoryRoute(document, roomId);
       document = schema.studio.demoWorkshopPanels.migrate(document);
+      // Only the bundled example receives these defaults. Saved projects retain
+      // their own panel settings, including any panels their owner removed.
+      const records = warehouseTemplate(document, 'complete').objects.map(item => item.record);
+      const configure = (id, type, fields) => {
+        const record = records.find(row => row.id === id);
+        if (fields.title) record.name = fields.title;
+        Object.assign(record.behaviors.find(value => value.type === type), fields);
+      };
+      configure('custom-demo-workshop-board', 'workshopBoard', {
+        title: 'Pizarra de operaciones', pattern: 'grid', backgroundColor: '#f2f8f7', penWidthMm: 6
+      });
+      configure('custom-demo-workshop-browser', 'workshopBrowser', {
+        title: 'Monitor web', startMode: 'home', showAddress: true, showGuide: true, showShare: false,
+        homeHeading: 'Monitor web de la bodega', homeText: 'Abre una página o un video con la barra de direcciones. Usa la pantalla contigua para las presentaciones de la sala.',
+        backgroundColor: '#12364b', accentColor: '#61dbbf'
+      });
+      configure('custom-demo-facility-plan', 'facilityPlan', {
+        title: 'Plano de la bodega', startView: 'map', showGrid: true, showEquipment: true, showMarkings: true
+      });
+      document.rooms[roomId].additions = records;
     }
     append(metadata, document);
     w.scene.traverse(node => {if (node.geometry) node.geometry.dispose();});

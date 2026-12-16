@@ -205,6 +205,15 @@ function makePlan(root, application, compilation) {
     const scenePath = 'projects/smarttwin/scenes/' + PUBLIC_SCENE + '.json';
     const scene = JSON.parse(read(root, scenePath)); if (!scene.project || scene.project.publicSceneId !== PUBLIC_SCENE) error('invalid_public_scene', 'The public scene must identify vr-robot-dispatch.');
     add(scenePath, scenePath);
+    // Version the scene before the configuration, then version every local
+    // startup dependency using its final bytes. No date strings to maintain.
+    const content = name => files.get(name).bytes ?? read(root, files.get(name).source);
+    const versioned = name => name + '?v=' + digest(content(name)).slice(0, 16);
+    files.get('config.js').bytes = Buffer.from(content('config.js').toString('utf8')
+      .replaceAll(scenePath, versioned(scenePath))
+      .replace("previewVersion: ''", "previewVersion: '" + digest(content(previewPath)).slice(0, 16) + "'"));
+    files.get('index.html').bytes = Buffer.from(content('index.html').toString('utf8').replace(
+      /\b(src|href)="([^"?#]+\.(?:js|css))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
     const catalog = JSON.parse(read(root, 'projects/smarttwin/scenes/catalog.json')), matches = Array.isArray(catalog.scenes) ? catalog.scenes.filter(item => item && item.id === PUBLIC_SCENE) : [];
     if (matches.length !== 1 || matches[0].public !== true) error('invalid_public_catalog', 'The public catalog must declare the selected public scene once.');
     const row = {}; for (const key of ['id', 'roomId', 'name', 'templateId', 'collection', 'difficulty', 'mode', 'projectId', 'revision', 'public', 'included']) if (Object.hasOwn(matches[0], key)) row[key] = matches[0][key];

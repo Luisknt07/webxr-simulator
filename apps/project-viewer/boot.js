@@ -51,7 +51,9 @@ export async function mountProject({createComposedHost, createComposedSession, p
       const commands = host.registry('commands'), activeIds = new Set(host.status().functions.filter(value => value.status === 'active').map(value => value.id));
       host.registry('ui').filter(value => activeIds.has(value.functionId)).forEach(registration => panelCleanup.push(renderPanel({document, parent: panels, registration, commands, project: currentProject, dispatch: (key, payload) => session ? session.dispatch(key, payload) : host.dispatch(key, payload), isCurrent: () => !closed && generation === panelRevision && !(session && session.busy)})));
       if (!panels.children.length) panels.textContent = 'No hay formularios activos. Activa o continúa un módulo para usar sus funciones.';
+      const hidden = new Set(currentProject.entities.filter(entity => entity.visible === false).map(entity => entity.id));
       for (const entry of host.inspectProject(currentProject).components) {
+        if (hidden.has(entry.entityId)) continue;
         const item = document.createElement('details'), heading = document.createElement('summary'), data = document.createElement('pre');
         heading.textContent = entry.entityId + ' · ' + entry.component.type + ' · ' + entry.status;
         data.textContent = JSON.stringify(entry.component.data, null, 2); item.append(heading, data); details.appendChild(item); panelCleanup.push(() => item.remove());

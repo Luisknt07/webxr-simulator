@@ -115,6 +115,7 @@ export function validateProject(input) {
   });
   data.entities.forEach(entity => {
     if (!plain(entity) || typeof entity.id !== 'string' || !entity.id || entity.id.length > 240 || entities.has(entity.id) || !Array.isArray(entity.components)) fail('invalid_project', 'Invalid or duplicate entity.');
+    for (const key of ['locked','visible']) if (entity[key] !== undefined && typeof entity[key] !== 'boolean') fail('invalid_project', 'Entity flags must be boolean.');
     entities.add(entity.id); const types = new Set();
     entity.components.forEach(component => { validateComponent(component); if (types.has(component.type)) fail('duplicate_id', 'Duplicate component on entity.'); types.add(component.type); });
   });
