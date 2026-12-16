@@ -93,6 +93,23 @@ const actualProxy = industrialLighting.reflectionRoom(THREE, true, fixtures.refl
 assert.equal(actualProxy.scene.children.length, 3);
 assert(actualProxy.scene.children[2].position.clone().add(fixtures.layout.anchor).distanceTo(sourceFixture.position) < 1e-9);
 actualProxy.dispose();
+// The two 120 m halls used to lose their end walls at the old 60 m far
+// plane. Capture the real proxy geometry and inspect the PMREM camera range.
+for (const width of [56,72]) {
+ const bounds=new THREE.Box3(new THREE.Vector3(-width/2,-.12,-60.1),new THREE.Vector3(width/2,8,60.1));
+ const layout={...fixtures.reflectionLayout,bounds,anchor:new THREE.Vector3(0,1.35,0)};
+ let tested=false;
+ const probe={...THREE,PMREMGenerator:class {
+  fromScene(proxy,sigma,near,far){
+   const size=new THREE.Box3().setFromObject(proxy).getSize(new THREE.Vector3());
+   assert(far>size.z/2 && near>0 && near<1);
+   tested=true;return {texture:{}};
+  }
+  dispose(){}
+ }};
+ industrialLighting.captureReflections(probe,publicRenderer,true,layout);
+ assert(tested);
+}
 assert.deepEqual(industrialLighting.budget({tier:'high'}, {}, false, 'high'), {areaLights:4, concreteEdge:1024, equipmentEdge:512});
 assert.deepEqual(industrialLighting.budget({tier:'high'}, {standaloneXR:true}, true, 'high'), {areaLights:0, concreteEdge:512, equipmentEdge:0});
 const lookup = THREE.UniformsLib.LTC_1 = new THREE.Texture();

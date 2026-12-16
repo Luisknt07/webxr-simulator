@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "workspace",
-  "revision": "d66f7832f228ddb2efd59b7ecf356f29106da551",
-  "bundleSha256": "b719403347287193dfa8ed866a8cf24054d0a25bc6aee466f0dda9d2a555b9ce",
+  "revision": "51787b874e4a5137f06d982c408298b121b908f7",
+  "bundleSha256": "44ea88db5c22b57a44816085636931762ad8ba7008cd02c463febbc197d7b6b8",
   "scenes": [
     "advanced-packing",
     "advanced-pallets",
@@ -96,7 +96,7 @@
     },
     {
       "path": "bundle.js",
-      "sha256": "b719403347287193dfa8ed866a8cf24054d0a25bc6aee466f0dda9d2a555b9ce"
+      "sha256": "44ea88db5c22b57a44816085636931762ad8ba7008cd02c463febbc197d7b6b8"
     },
     {
       "path": "cad-worker.js",
@@ -3736,7 +3736,7 @@
     },
     {
       "path": "packages/tools/editor/src/projects.css",
-      "sha256": "c9e5d82e048987d94a6c90bdb549f1e73606d067767086643bfa67cb9e15773f"
+      "sha256": "72a3ad04b2a83c2893713c8b3144ff7c6df8bc9ee56c3a2c076c6778177e5d7c"
     },
     {
       "path": "packages/tools/editor/src/resources.css",
@@ -3864,7 +3864,7 @@
     },
     {
       "path": "projects/smarttwin/previews/cedi-packing-robotics.png",
-      "sha256": "d3753aeff9a14f56c8247e7727ac7bf9194bc7016f9ff81eb720ba42540f0f06"
+      "sha256": "e2f230de05bbd4bfd0971a417c882c07eafc80bcdf10dbac31544547cd315f39"
     },
     {
       "path": "projects/smarttwin/previews/cedi-packing.png",
@@ -3884,7 +3884,7 @@
     },
     {
       "path": "projects/smarttwin/previews/industrial-lab-complete.png",
-      "sha256": "f77f1c7c3f5c39841c9b05356f400dee559d61688d245496998269bcd2980eb4"
+      "sha256": "c2b90786dd373bf1575ee17667ad5ed3c437470d0b7454ed32696f9c4ce1ac39"
     },
     {
       "path": "projects/smarttwin/previews/inspection-sorting.png",
@@ -3924,7 +3924,7 @@
     },
     {
       "path": "projects/smarttwin/previews/manifest.json",
-      "sha256": "f0fa3e9344321fee8224359e421bf66a2eef69bb0352075a1795eea4db68718d"
+      "sha256": "1e1dd6e6c6bf37cbeda09a83f56de77fe99571a79c8c99477cd6a35596b0b767"
     },
     {
       "path": "projects/smarttwin/previews/manual-station.png",
@@ -4149,8 +4149,8 @@
   ],
   "compilation": {
     "compiler": "workspace",
-    "hash": "b37e98241a9aa97cdb78",
-    "statsSha256": "46086fddb76ba70827200b55c54b928fd2b3842bb8ca152bfb352262740810ee",
+    "hash": "d7c2410d46cbd4f6f933",
+    "statsSha256": "34e50b01dd0617cf66cc4837aca11307c2c910e9fc1456dce2b9f06a3efe71a0",
     "assets": [
       {
         "path": "121.js",
@@ -4190,7 +4190,7 @@
       },
       {
         "path": "bundle.js",
-        "size": 8253488
+        "size": 8253564
       },
       {
         "path": "configurable-practice-recipes.js",

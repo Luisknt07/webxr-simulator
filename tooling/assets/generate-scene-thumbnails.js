@@ -120,50 +120,23 @@ async function generate(options = {}) {
           }
           const ray=context.raycontrol&&context.raycontrol.raycasterContext;if(ray)ray.visible=false;
         },scene.id);
-        const captureFrame=withFill=>browser.call(fill=>{
+        const captureFrame=()=>browser.call(()=>{
           // context.scene is the room group. The player lights and sky are
           // siblings of that group under the camera rig's parent scene.
-          const {cameraRig,camera}=context, image=document.createElement('canvas');
-          const renderer=fill?context.editor.assetThumbnails._getRenderer():context.renderer;
+          const {cameraRig,camera,renderer}=context, image=document.createElement('canvas');
           const scene=cameraRig.parent;
           if(!scene?.isScene)throw Error('Missing player scene for the photograph.');
           image.width=480;image.height=320;
-          const lights=[],disabled=[];
-          // A distant workcell can be outside the player's local light bank.
-          // Use temporary catalogue lighting there, like the model previews.
-          if(fill){
-            const sun=scene.getObjectByName('sun');
-            renderer.setSize(960,640,false);
-            scene.traverse(node=>{if(node.isLight&&node.visible){disabled.push(node);node.visible=false;}});
-            for(const [x,y,z,intensity] of [[4,8,6,1.4],[-5,3,-4,.8],[0,-4,1,.35]]){
-              const light=new sun.constructor(0xffffff,intensity);
-              light.position.set(x,y,z);scene.add(light);lights.push(light);
-            }
-          }
-          try{
-            renderer.render(scene,camera);
-            image.getContext('2d').drawImage(renderer.domElement,0,0,image.width,image.height);
-          }finally{
-            for(const light of lights)scene.remove(light);
-            for(const light of disabled)light.visible=true;
-          }
+          renderer.render(scene,camera);
+          image.getContext('2d').drawImage(renderer.domElement,0,0,image.width,image.height);
           return {data:image.toDataURL('image/png').split(',')[1]};
-        },withFill);
+        });
         // Environment lighting and material uploads can finish several
         // frames after the room transition, especially on a cold GPU.
-        let bytes,quality,attempts=0;
+        let bytes,quality;
         await browser.until(async()=>{
           await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-          if(attempts===2) {
-            const info=await browser.call(()=>{
-              const {renderer,cameraRig}=context;
-              return {lights:cameraRig.parent.children.filter(n=>n.isLight).map(n=>[n.type,n.intensity,n.visible]),
-                gl:renderer.getContext().getError(),exposure:renderer.toneMappingExposure,frame:renderer.info.render.frame,
-                failures:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};
-            });
-            console.log(scene.id,JSON.stringify(info),report.consoleErrors.slice(0,2).map(message=>message.slice(0,320)));
-          }
-          const capture=await captureFrame(attempts++>=3);
+          const capture=await captureFrame();
           bytes=png(Buffer.from(capture.data,'base64'));quality=await inspect(browser,capture.data);
           return quality.max-quality.min>8 && quality.variance>3 && (scene.id.startsWith('original-') || quality.mean>12);
         },'Missing illumination in the photograph of '+scene.id,45000);

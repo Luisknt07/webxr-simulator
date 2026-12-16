@@ -1,7 +1,7 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),THREE=require('three');
-const source=fs.readFileSync(path.join(__dirname,'../IndustrialEnvironment.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function createIndustrialEnvironment','return function createIndustrialEnvironment');
-const createEnvironment=new Function('THREE','industrialLighting','industrialSurfaces',source)(THREE,require('../../../packages/render-three/schema/industrial-lighting.js'),require('../../../packages/render-three/schema/industrial-surfaces.js')),schema=require('../../../modules/logistica-industrial/contracts/behaviors.js');
+const assert=require('node:assert/strict'),THREE=require('three');
+const createEnvironment = require('../IndustrialEnvironment.js').default;
+const schema=require('../../../modules/logistica-industrial/contracts/behaviors.js');
 const previousDocument=global.document;let canvases=0;
 global.document={createElement(type){assert.equal(type,'canvas');canvases++;return {getContext(){return {createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)};},putImageData(){}};}};}};
 try{

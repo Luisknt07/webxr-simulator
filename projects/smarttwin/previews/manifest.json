@@ -4,10 +4,10 @@
   "recipeVersion": 2,
   "width": 480,
   "height": 320,
-  "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+  "bundleSha256": "44ea88db5c22b57a44816085636931762ad8ba7008cd02c463febbc197d7b6b8",
   "catalogSha256": "732e286ce841d37a59d154369fb5acd141289e1c25fa60516d33ed022fbf7095",
   "complete": true,
-  "bytes": 5071664,
+  "bytes": 5101050,
   "scenes": [
     {
       "id": "l-transfer",
@@ -185,17 +185,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 312861,
-      "sha256": "d3753aeff9a14f56c8247e7727ac7bf9194bc7016f9ff81eb720ba42540f0f06",
-      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "bytes": 325727,
+      "sha256": "e2f230de05bbd4bfd0971a417c882c07eafc80bcdf10dbac31544547cd315f39",
+      "bundleSha256": "44ea88db5c22b57a44816085636931762ad8ba7008cd02c463febbc197d7b6b8",
       "sceneSha256": "9895bfe3e0ef44135e7b176a3feea8780386020a3855c185e48b2bcd48125b86",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 130.853298611111,
-        "variance": 427.67465925810393,
-        "min": 51,
-        "max": 209.66666666666666
+        "mean": 163.48437500000009,
+        "variance": 890.5932165074883,
+        "min": 54.333333333333336,
+        "max": 222.66666666666666
       }
     },
     {
@@ -521,17 +521,17 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 248299,
-      "sha256": "f77f1c7c3f5c39841c9b05356f400dee559d61688d245496998269bcd2980eb4",
-      "bundleSha256": "310a2f41e430bde89d3861193e986c04e506e8864f1e3bd0dc7e7a2042f388c9",
+      "bytes": 264819,
+      "sha256": "c2b90786dd373bf1575ee17667ad5ed3c437470d0b7454ed32696f9c4ce1ac39",
+      "bundleSha256": "44ea88db5c22b57a44816085636931762ad8ba7008cd02c463febbc197d7b6b8",
       "sceneSha256": "8d135349e47724ae9afcf973c4f6e75227f7c2bbd8cd68cad61923be7cec0634",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 106.26822916666667,
-        "variance": 1520.831409595632,
-        "min": 53,
-        "max": 178.33333333333334
+        "mean": 132.98914930555557,
+        "variance": 2699.2089389753964,
+        "min": 55.666666666666664,
+        "max": 203.66666666666666
       }
     },
     {

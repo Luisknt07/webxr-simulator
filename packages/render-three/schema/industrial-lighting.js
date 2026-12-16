@@ -238,7 +238,11 @@ function captureReflections(THREE, renderer, config, layout) {
   try {
     if (renderer.xr) renderer.xr.enabled = false;
     generator = new THREE.PMREMGenerator(renderer);
-    return generator.fromScene(proxy.scene, .035, .1, 60);
+    // The cube camera is at the room anchor. Clipping the end walls of a
+    // 120 m hall leaves holes in the RGBE map and can black out PBR materials.
+    // The enclosure diagonal covers every corner from any interior anchor.
+    const far = layout?.bounds ? Math.max(60, layout.bounds.getSize(new THREE.Vector3()).length() + 1) : 60;
+    return generator.fromScene(proxy.scene, .035, .1, far);
   } finally {
     renderer.setRenderTarget(target);
     renderer.setViewport(viewport);

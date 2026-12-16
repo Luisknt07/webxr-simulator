@@ -56,7 +56,7 @@
 .ed-project-management .danger {color:#ffb4b4}
 .ed-project-entities {border-top:1px solid #2c3544;margin-top:14px;padding-top:8px}
 .ed-project-entities h4 {margin:6px 0 10px;font-size:13px}
-.ed-project-entities select {width:100%;min-width:0}
+.ed-project-entities select {width:100%;min-width:0;background:#151f2f;color:#edf3fc;border:1px solid #425670;border-radius:6px;padding:8px 10px;font:inherit}
 .ed-project-card .ed-project-flags {color:#8ce3d8;font-size:11px}
 .ed-project-card.selected { border-color: #60e5c0; background: #203b35; color: #c0ffed; }
 .ed-project-empty { color: #9aacc1; margin: 0; padding: 25px 6px; font-size: 12px; line-height: 1.75; }

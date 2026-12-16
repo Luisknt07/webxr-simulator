@@ -2,8 +2,8 @@
   "format": "smarttwin.publication",
   "version": 1,
   "application": "public-viewer",
-  "revision": "d66f7832f228ddb2efd59b7ecf356f29106da551",
-  "bundleSha256": "0b2fd4b43ed3491b98f68aa4ee1f59b5cb3e84b57cdb695b33eaa32b75afe010",
+  "revision": "51787b874e4a5137f06d982c408298b121b908f7",
+  "bundleSha256": "8ee642d3a01c3086ffebdf3ec0a46f9a89afcc4a43c13ad32f718795eb34e82f",
   "scenes": [
     "vr-robot-dispatch"
   ],
@@ -18,11 +18,11 @@
     },
     {
       "path": "demo-scene.js",
-      "sha256": "379cc6ccc8beef8b9878425dd4b0ebb88d868a53d6747d24e2bd0351ec1ad277"
+      "sha256": "d0d89e2aa053534b7878a2ffa7970cbbeaefaed5f88a38df2fad7e491506a3c5"
     },
     {
       "path": "index.html",
-      "sha256": "21600affae640d4b8a5eeaf169822038fc19bdd9ea011aa7882159d2afafaf5f"
+      "sha256": "dda3264def7df3043272a8a5aa8e58eec58f8bf956d31f010f2afff222769e7d"
     },
     {
       "path": "industrial-area-light-data.js",
@@ -374,7 +374,7 @@
     },
     {
       "path": "viewer.js",
-      "sha256": "0b2fd4b43ed3491b98f68aa4ee1f59b5cb3e84b57cdb695b33eaa32b75afe010"
+      "sha256": "8ee642d3a01c3086ffebdf3ec0a46f9a89afcc4a43c13ad32f718795eb34e82f"
     },
     {
       "path": "welcome.css",
