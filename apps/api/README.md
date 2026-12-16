@@ -1,6 +1,6 @@
 # Servidor privado de SmartTwin
 
-Requiere Node.js 24 o posterior. `node apps/api/index.cjs` inicia la API independiente y sirve los artefactos verificados de `artifacts/public-viewer` y `artifacts/workspace`. No inicia Webpack ni expone el directorio del repositorio. Cada artefacto necesita su `publication.json` con la lista de archivos y sus SHA-256.
+Requiere Node.js 24 o posterior. En una copia nueva ejecuta `npm ci` y `npm run build:apps` desde la raíz. `node apps/api/index.cjs` inicia la API independiente y sirve las distribuciones verificadas de `artifacts/public-viewer` y `artifacts/workspace`. Cada distribución necesita su `publication.json` con la lista de archivos y sus SHA-256. Para desarrollo, `npm start` prepara las aplicaciones al arrancar si faltan los manifiestos.
 
 El visor `/` es público y contiene únicamente `vr-robot-dispatch`. `/login` es público; `/editor`, `/workspace/*`, proyectos privados, catálogo completo e importaciones requieren sesión. Una entrada privada sin sesión redirige al login; un recurso privado sin sesión responde `401`. Una operación autenticada sin permiso responde `403`, y los proyectos genéricos de otra cuenta responden `404`.
 

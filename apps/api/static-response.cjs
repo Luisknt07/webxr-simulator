@@ -14,7 +14,7 @@ const types = {
   '.mp3': 'audio/mpeg', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.vtt': 'text/vtt; charset=utf-8'
 };
-const compressible = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.wasm', '.gltf', '.vtt']);
+const compressible = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.wasm', '.gltf', '.glb', '.blend', '.vtt']);
 
 function selectEncoding(header = '') {
   const weights = new Map();

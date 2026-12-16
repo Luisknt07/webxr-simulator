@@ -44,7 +44,7 @@ function pose(ctx, mode) {
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
 
-export async function startDemo({configuration, sceneURL, notice, openRooms, openEditor, getVoiceUserId, onBrowser}) {
+export async function startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId, onBrowser}) {
   let ctx, recovery=null;
   function frameFailure(event) {
     if (!ctx || ctx.publicFrameFailure) return;
@@ -82,9 +82,9 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
   const retireBrowser = onBrowser(browser);
   const {renderer, scene, camera, cameraRig, graphics, input} = ctx;
   let host, documentModel, lighting, operationsPanel,stopped = false, uiElapsed = 0, overview = false;
-  const abort = new AbortController(), listeners = [];
+  const listeners = [];
   const listen = (target, name, handler, options) => {target.addEventListener(name, handler, options); listeners.push(() => target.removeEventListener(name, handler, options));};
-  browser.onDispose(async () => {stopped = true;if(recovery)recovery.dispose(); abort.abort(); listeners.splice(0).forEach(off => off()); clearTimeout(notice.timer);
+  browser.onDispose(async () => {stopped = true;if(recovery)recovery.dispose(); listeners.splice(0).forEach(off => off()); clearTimeout(notice.timer);
     if (host) await host.dispose({force: true}); if (lighting) lighting.dispose(); if (documentModel) documentModel.dispose(); retireBrowser();
     if (window.smartTwinViewer && window.smartTwinViewer.context === ctx) window.smartTwinViewer = null;});
   const dispose = () => browser.dispose();
@@ -168,9 +168,6 @@ export async function startDemo({configuration, sceneURL, notice, openRooms, ope
   browser.onDispose(()=>{xrMenu.dispose();if(ctx.xrSceneMenu===xrMenu)delete ctx.xrSceneMenu;});
   ctx.beforeXRInput=()=>xrMenu.tick();browser.onDispose(()=>delete ctx.beforeXRInput);
   try {
-    const response = await fetch(new URL(sceneURL, document.baseURI).href, {signal: abort.signal, credentials: 'omit'});
-    if (!response.ok) throw new Error('No se pudo cargar la demostración (' + response.status + ').');
-    const snapshot = await response.json(); if (stopped) return;
     // The public app is deliberately a single curated example, not an arbitrary
     // project loader or a URL-selectable project gallery.
     if (!snapshot.project || snapshot.project.id !== VIEWER_WORLD_ID) throw new Error('Este archivo no es la demostración pública autorizada.');

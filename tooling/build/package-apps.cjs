@@ -15,6 +15,12 @@ const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cj
 const ROOT = path.resolve(__dirname, '../..');
 const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = 'vr-robot-dispatch';
 const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
+const PUBLIC_CONTROL_STYLES = [
+  'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
+  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
+  'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/facility-layout.css',
+  'packages/assistant-ui/practice-guide-avatar.css'
+];
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);
 const ASSET_CODE = new Set(['packages/tools/ai/assets/native-texture-ai-worker.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs']);
@@ -40,6 +46,8 @@ function compiledSource(root, application, name) {
   return safePath(root, staged, false) ? staged : 'artifacts/' + application + '/' + name;
 }
 function allowedAsset(name) {
+  // Authoring inputs. The renderer uses the derived maps under materials/.
+  if (name.startsWith('modules/logistica-industrial/assets/recipes/')) return false;
   const parts = name.split('/'); if (parts.some(part => part.startsWith('.') || PRIVATE_SEGMENTS.has(part.toLowerCase()))) return false;
   if (/\.map(?:\.|$)/i.test(name) || /\.(?:sqlite\d*|db|pem|key|pfx|p12)(?:-|$)/i.test(name)) return false;
   if (/\.(?:js|mjs|cjs)$/i.test(name)) return ASSET_CODE.has(name);
@@ -150,13 +158,44 @@ function cediProductAssets(root) {
     return name;
   });return names.concat(receipt);
 }
-function makePlan(root, application, compilation) {
+// Keep the source modules independent. Join only adjacent plain links, in DOM
+// order. Imports, relative media and styles shared with another entry stay put.
+function bundleStyles(root, files, add, prefix, candidates) {
+  const entry = files.get('index.html'), html = read(root, entry.source).toString('utf8');
+  const link = /<link rel="stylesheet" href="([a-zA-Z0-9_./-]+\.css)">/g;
+  const groups = [];
+  let group;
+  for (const match of html.matchAll(link)) {
+    const name = match[1];
+    if (!candidates.has(name) || !files.has(name) || html.indexOf(name) !== html.lastIndexOf(name)) continue;
+    const css = read(root, files.get(name).source).toString('utf8');
+    if (/@(?:import|charset|namespace)\b|url\((?!\s*["']?data:)/i.test(css)) continue;
+    if (!group || html.slice(group.end, match.index).trim()) {
+      group = {start: match.index, entries: []};
+      groups.push(group);
+    }
+    group.end = match.index + match[0].length;
+    group.entries.push({name, css});
+  }
+  let result = html, count = 0;
+  for (const {start, end, entries} of groups.reverse()) {
+    if (entries.length < 2) continue;
+    const output = prefix + (count ? '-' + count : '') + '.css';
+    add(output, null, Buffer.from(entries.map(item => item.css).join('\n')));
+    for (const {name} of entries) files.delete(name);
+    result = result.slice(0, start) + '<link rel="stylesheet" href="' + output + '">' + result.slice(end);
+    count++;
+  }
+  entry.bytes = Buffer.from(result);
+}
+
+function makePlan(root, application, compilation, fresh = false) {
   const files = new Map(), add = (output, source, bytes) => {
     relative(output); if (files.has(output)) { if (files.get(output).source !== source) error('duplicate_output', 'Conflicting publication output: ' + output); return; }
     if (bytes === undefined) { const filename = safePath(root, source); if (!fs.statSync(filename).isFile()) error('invalid_input', 'Missing publication file: ' + source); }
     files.set(output, {source, bytes});
   };
-  COMPILED[application].forEach(name => add(name, compiledSource(root, application, name)));
+  COMPILED[application].forEach(name => add(name, fresh ? 'data/build/compiled/' + application + '/' + name : compiledSource(root, application, name)));
   if (application === 'workspace' && compilation) compilation.assets.forEach(asset => add(asset.path, compiledSource(root,application,asset.path)));
   add('index.html', 'apps/' + application + '/index.html');
   if (application === 'workspace' || application === 'public-viewer') {
@@ -174,13 +213,9 @@ function makePlan(root, application, compilation) {
     add('viewer.css', 'apps/public-viewer/viewer.css'); add('config.js', 'apps/public-viewer/config.js');
     for (const file of demoProductPhotos.files) add(file, file);
     for (const file of [...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files, 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt']) add(file, file);
-    add('packages/voice-assistant/voice-assistant.css','packages/voice-assistant/voice-assistant.css');
-    add('packages/input-devices/input-device.css','packages/input-devices/input-device.css');
-    add('packages/scene-capture/scene-capture.css','packages/scene-capture/scene-capture.css');
-    add('packages/navigation-ui/experience-header.css','packages/navigation-ui/experience-header.css');
-    add('packages/navigation-ui/workshop-browser.css','packages/navigation-ui/workshop-browser.css');
-    add('packages/navigation-ui/facility-layout.css','packages/navigation-ui/facility-layout.css');
-    add('packages/assistant-ui/practice-guide-avatar.css','packages/assistant-ui/practice-guide-avatar.css');
+    for (const name of PUBLIC_CONTROL_STYLES) add(name, name);
+    bundleStyles(root, files, add, 'controls', new Set(PUBLIC_CONTROL_STYLES));
+    if (!files.has('controls.css') || PUBLIC_CONTROL_STYLES.some(name => files.has(name))) error('public_styles', 'Keep the reviewed control styles together in the public entry.');
     add('packages/voice-assistant/assets/jarvis-guide-v1.png','packages/voice-assistant/assets/jarvis-guide-v1.png');
     for (const id of ['welcome','pickup','route','deposit','completed','safety']) {
       const file='packages/voice-assistant/assets/'+id+'.wav'; add(file,file);
@@ -259,7 +294,14 @@ function makePlan(root, application, compilation) {
     const editorTools = discoverEditorTools(root);
     add('editor-tools.json', null, Buffer.from(JSON.stringify(editorTools.catalog)));
     editorTools.files.forEach(name => add(name, name));
-    for (const folder of ['packages', 'modules', 'apps']) walk(root, folder, name => { if (/\.css$/i.test(name) && allowedAsset(name) && (folder !== 'apps' || name.startsWith('apps/workspace/'))) add(name, name); }, {skipPrivate: true});
+    const catalogue = read(root, 'apps/workspace/catalogue.html').toString('utf8');
+    const editorStyles = new Set();
+    for (const folder of ['packages', 'modules', 'apps/workspace']) walk(root, folder, name => {
+      if (!/\.css$/i.test(name) || !allowedAsset(name) || files.has(name)) return;
+      add(name, name);
+      if (!catalogue.includes(name)) editorStyles.add(name);
+    }, {skipPrivate: true});
+    bundleStyles(root, files, add, 'editor', editorStyles);
     add('packages/render-three/src/StartupStatus.js', 'packages/render-three/src/StartupStatus.js'); VENDOR_FILES.forEach(name => add(name, name));
     scenes = [...files.keys()].filter(name => /^projects\/smarttwin\/scenes\/[^/]+\.json$/.test(name) && !name.endsWith('/catalog.json')).map(name => path.posix.basename(name, '.json')).sort();
   }
@@ -329,12 +371,17 @@ function removeGenerated(root, directory) {
 }
 function revisionFor(root, supplied) {
   if (supplied !== undefined) { if (typeof supplied !== 'string' || !supplied || supplied.length > 160 || /[\u0000-\u001f]/.test(supplied)) error('invalid_revision', 'Invalid build revision.'); return supplied; }
+  const archivedRevision = '$Format:%H$';
+  if (/^[a-f0-9]{40,64}$/i.test(archivedRevision)) return archivedRevision;
   const result = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8', windowsHide: true});
   if (result.status !== 0 || !/^[a-f0-9]{40,64}$/.test((result.stdout || '').trim())) error('missing_revision', 'Builds need a repository revision or an explicit fixture revision.'); return result.stdout.trim();
 }
 function packageApps(options = {}) {
   const root = fs.realpathSync(path.resolve(options.root || ROOT)); if (root === path.parse(root).root || !fs.statSync(root).isDirectory()) error('unsafe_root', 'Use a concrete application workspace.');
-  const revision = revisionFor(root, options.revision), compilation = workspaceCompilation(root), plans = PROFILES.map(application => makePlan(root, application, compilation));
+  const revision = revisionFor(root, options.revision);
+  const profiles = options.publicOnly ? ['public-viewer'] : PROFILES;
+  const compilation = options.publicOnly ? null : workspaceCompilation(root);
+  const plans = profiles.map(application => makePlan(root, application, compilation, options.publicOnly));
   plans.forEach(plan => { verifyExisting(root, plan.application, compilation); const bytes = name => { const file = plan.files.get(name); return file.bytes === undefined ? read(root, file.source) : file.bytes; }; verifyStartup(plan, bytes); if (plan.application === 'workspace') verifyStartup(plan, bytes, 'catalogue.html'); });
   const artifactsPath = path.join(root, 'artifacts'); if (!fs.existsSync(artifactsPath)) fs.mkdirSync(artifactsPath); const artifacts = safePath(root, 'artifacts');
   const stages = [], committed = []; let totalBytes = 0;
@@ -373,4 +420,11 @@ function packageApps(options = {}) {
   return plans.map(plan => ({application: plan.application, directory: path.join(artifacts, plan.application), manifest: plan.manifest}));
 }
 module.exports = {packageApps, FORMAT, PUBLIC_SCENE, verifyStartup, documentationAssets, practiceAssets, configurablePracticeAssets, practiceCardAssets};
-if (require.main === module) { try { const values = packageApps(); for (const value of values) console.log(value.application + ': ' + value.manifest.files.length + ' verified files, ' + value.manifest.bundleSha256); } catch (failure) { console.error(failure.message); process.exitCode = 1; } }
+if (require.main === module) {
+  try {
+    const args = process.argv.slice(2);
+    if (args.length && (args.length !== 1 || args[0] !== '--public-only')) throw Error('Usage: package-apps.cjs [--public-only]');
+    const values = packageApps({publicOnly: args.includes('--public-only')});
+    for (const value of values) console.log(value.application + ': ' + value.manifest.files.length + ' verified files, ' + value.manifest.bundleSha256);
+  } catch (failure) { console.error(failure.message); process.exitCode = 1; }
+}

@@ -7,10 +7,17 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "prestart": "node tooling/build/build.cjs --if-missing",
+    "preserve:local": "node tooling/build/build.cjs --if-missing",
+    "preserve:lan": "node tooling/build/build.cjs --if-missing",
+    "pretest:framework": "node tooling/build/build.cjs --if-missing",
     "start": "node apps/api/index.cjs",
     "serve:local": "node tooling/dev/serve-local.cjs",
     "serve:lan": "node tooling/dev/serve-lan.cjs",
     "build": "node tooling/build/build.cjs",
+    "build:apps": "node tooling/build/build.cjs --apps",
+    "build:public": "node tooling/build/build.cjs --public-only",
+    "test:web-loading": "node tooling/qa/web-loading.cjs",
     "shaders:pack": "node tooling/assets/pack-shaders.cjs",
     "watch": "node tooling/build/watch.cjs",
     "test": "npm run test:framework && npm run test:api-production && npm run test:legacy && npm run test:vehicle-assistance && npm run test:warehouse-missions && npm run test:voice && npm run test:sectors",

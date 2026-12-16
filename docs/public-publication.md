@@ -1,22 +1,22 @@
 # Publicación y aplicaciones privadas
 
-GitHub Pages recibe exclusivamente `artifacts/public-viewer`. Incluye HTML, CSS, configuración pública, un bundle compilado, el catálogo de un elemento y la proyección `vr-robot-dispatch`. No recibe el editor, las otras 33 escenas, sectores adicionales, API, SQLite, archivos de usuarios ni mapas de fuentes.
+GitHub Pages recibe exclusivamente la distribución de `artifacts/public-viewer`. Incluye la interfaz, la configuración pública, el motor de la demostración, sus recursos y un catálogo con la bodega `vr-robot-dispatch`. El editor, las demás escenas, la API, los datos de usuarios y los mapas de código fuente quedan fuera del sitio.
 
 El servidor privado se despliega por separado. `apps/api/index.cjs` sirve el mismo visor público y protege `/editor`, `/workspace/`, sus recursos y las APIs con sesión. Consulta [la configuración del servidor](../apps/api/README.md). Una publicación estática no puede autenticar ni almacenar proyectos privados por sí sola.
 
 ## Preparar una publicación
 
 ```powershell
-npm.cmd run build
-npm.cmd run pages:verify
+npm.cmd ci
+npm.cmd run build:public
 npm.cmd run pages:prepare
 ```
 
-`build` genera el catálogo fuente completo bajo `projects/smarttwin/scenes`, compila las aplicaciones y empaqueta distribuciones separadas. La existencia de esas escenas en el repositorio no las incorpora al visor público. `tooling/build/package-apps.cjs` selecciona solo la proyección autorizada y crea manifiestos de hashes por aplicación.
+`build:public` compila el visor con la escena guardada y ejecuta la verificación. Los estilos compartidos se agrupan en el orden de la página. El robot conserva íntegra la geometría del nivel de detalle de la escena. El editor mantiene disponibles todos los niveles. Ejecuta `npm.cmd run build:apps` para preparar también el editor y el núcleo. Las salidas de las tres aplicaciones se generan localmente y están excluidas de Git.
 
-`pages:verify` exige una lista cerrada de seis recursos y `publication.json`: rechaza archivos adicionales, cambios de bytes sin actualizar el manifiesto, escenas adicionales y metadatos globales privados. `pages:prepare` copia únicamente esa lista a `data/pages-site`, añade `.nojekyll` y registra la revisión publicada. Nunca copia la raíz del repositorio.
+`pages:verify` compara cada recurso con `publication.json`, comprueba la lista de archivos permitidos y rechaza escenas adicionales, versiones desactualizadas de la bodega y metadatos privados. `pages:prepare` copia únicamente los archivos autorizados a `data/pages-site`, añade `.nojekyll` y registra la revisión publicada.
 
-Al subir a `main`, `.github/workflows/pages.yml` verifica estos artefactos versionados y despliega `data/pages-site`. No recompila las escenas dentro de Actions. En Settings → Pages debe estar seleccionado GitHub Actions. `publication.json` permite comprobar el commit y el SHA-256 del bundle efectivamente servido.
+Al subir a `main`, `.github/workflows/pages.yml` instala las dependencias fijadas en `package-lock.json`, compila el visor, ejecuta las pruebas de aislamiento en Linux y despliega `data/pages-site`. En Settings → Pages debe estar seleccionado GitHub Actions. `publication.json` permite comprobar el commit y el SHA-256 de los archivos publicados.
 
 El visor usa rutas relativas para funcionar bajo `/webxr-simulator/`. Su selección pública es fija: parámetros de URL o fallos de red no desbloquean escenarios privados. El botón de acceso muestra instrucciones si no hay backend configurado. Para conectar un servidor, configura las URLs HTTPS admitidas en `apps/public-viewer/config.js` y vuelve a empaquetar; las credenciales y claves nunca pertenecen a esa configuración.
 

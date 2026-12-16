@@ -7,6 +7,23 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{verifyPublic,FILES,STUDY_FILES,CAD_NOTES}=require('../../tooling/deploy/verify-public.cjs'),{preparePages}=require('../../tooling/deploy/prepare-pages.cjs');
 const SOURCE=new URL('../../artifacts/public-viewer/',import.meta.url);
+test('the public renderer embeds the exact requested robot meshes and keeps other levels out',()=>{
+ const {selectGeometry}=require('../../tooling/build/loaders/public-robot-geometry.cjs');
+ const source=require('../../modules/logistica-industrial/functions/robots/assets/reference-pilot/cad.json');
+ const snapshot=JSON.parse(fs.readFileSync(new URL('projects/smarttwin/scenes/vr-robot-dispatch.json',SOURCE)));
+ const selected=selectGeometry(snapshot,source);
+ const runtime=fs.readFileSync(new URL('demo-scene.js',SOURCE),'utf8');
+ assert.ok(Object.keys(selected.lods).length);
+ for (const [level,parts] of Object.entries(source.lods)) {
+   assert.equal(runtime.includes(JSON.stringify(parts)),Object.hasOwn(selected.lods,level),level);
+ }
+ const room=Object.values(snapshot.project.document.rooms)[0];
+ const robot=room.additions.flatMap(row=>row.behaviors||[]).find(row=>row.type==='robot');
+ room.additions.push({behaviors:[{...robot,detail:'low'},{...robot,detail:'high'}]});
+ const variants=selectGeometry(snapshot,source);
+ for(const level of ['low','high',robot.detail]) assert.equal(variants.lods[level],source.lods[level]);
+ assert.equal(variants.license,source.license);
+});
 function fixture(t){
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'smarttwin-publication-')));
  fs.mkdirSync(path.join(root,'artifacts'));fs.cpSync(SOURCE,path.join(root,'artifacts/public-viewer'),{recursive:true});
@@ -51,7 +68,7 @@ test('a newly hashed future private metadata field still fails the public schema
 
 test('the welcome stylesheet, reviewed images and CAD notes retain the same hash verification as executable files',t=>{
  const root=fixture(t),dir=path.join(root,'artifacts/public-viewer');
- for(const file of ['welcome.css','packages/navigation-ui/experience-header.css','packages/assistant-ui/practice-guide-avatar.css',STUDY_FILES[0],CAD_NOTES[1]]){const target=path.join(dir,file),original=fs.readFileSync(target);fs.appendFileSync(target,'tampered resource');assert.throws(()=>verifyPublic({root}),/hash mismatch/);fs.writeFileSync(target,original);}
+ for(const file of ['welcome.css','controls.css',STUDY_FILES[0],CAD_NOTES[1]]){const target=path.join(dir,file),original=fs.readFileSync(target);fs.appendFileSync(target,'tampered resource');assert.throws(()=>verifyPublic({root}),/hash mismatch/);fs.writeFileSync(target,original);}
  assert.equal(verifyPublic({root}).files,FILES.length+1);
 });
 

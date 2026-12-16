@@ -14,6 +14,13 @@ const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 const SCENE_URL = configuration.sceneURL || 'projects/smarttwin/scenes/' + PUBLIC_SCENE_ID + '.json';
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
 let accountUserId = '';
+let loadingScene = null;
+
+async function fetchPublicScene(signal) {
+  const response = await fetch(new URL(SCENE_URL, document.baseURI).href, {signal, credentials: 'omit'});
+  if (!response.ok) throw new Error('No se pudo cargar la demostración (' + response.status + ').');
+  return response.json();
+}
 
 function accountURL() {
   const configured = configuration.workspaceURL || (configuration.apiOrigin ? new URL('login?next=%2Fplay', configuration.apiOrigin.replace(/\/?$/, '/')).href : configuration.backendAvailable === true ? new URL('/login?next=%2Fplay', document.baseURI).href : '');
@@ -86,12 +93,24 @@ async function start(isCurrent) {
     window.location.replace(demoPlayURL(document.baseURI).href);
     return null;
   }
-  const {startDemo} = await import(/* webpackChunkName: "demo-scene" */ './DemoScene.js');
-  if (!isCurrent()) return null;
-  return startDemo({configuration, sceneURL: SCENE_URL, notice, openRooms, openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
-    activeBrowser = browser;
-    return () => {if (activeBrowser === browser) activeBrowser = null;};
-  }});
+  // Only a guest needs the public snapshot. Overlap its transfer with the
+  // renderer, and do not allocate a WebGL context after a cancelled visit.
+  const controller = new AbortController();
+  loadingScene = controller;
+  try {
+    const [{startDemo}, snapshot] = await Promise.all([
+      import(/* webpackChunkName: "demo-scene" */ './DemoScene.js'),
+      fetchPublicScene(controller.signal)
+    ]);
+    if (!isCurrent()) return null;
+    return startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+      activeBrowser = browser;
+      return () => {if (activeBrowser === browser) activeBrowser = null;};
+    }});
+  } finally {
+    controller.abort();
+    if (loadingScene === controller) loadingScene = null;
+  }
 }
 
 function fail(error) {
@@ -130,7 +149,12 @@ try {
       else {document.body.classList.add('scene-active'); if (!loading) document.body.classList.add('ready');}
     },
     startDemo: start,
-    async stopDemo() {const browser = activeBrowser; if (browser) await browser.dispose(); window.smartTwinViewer = null;},
+    async stopDemo() {
+      if (loadingScene) loadingScene.abort();
+      const browser = activeBrowser;
+      if (browser) await browser.dispose();
+      window.smartTwinViewer = null;
+    },
     writeHistory(hash, mode) {if (window.location.hash !== hash) window.history[mode === 'replace' ? 'replaceState' : 'pushState']({screen: hash}, '', hash);},
     focusScreen(screen) {byId(screen === 'welcome' ? 'welcome-title' : screen === 'gallery' ? 'gallery-title' : 'overview').focus({preventScroll: true});},
     onFailure(error) {gallery.setStatus(error && error.message || 'No se pudo abrir la demostración. Vuelve a intentarlo.');}

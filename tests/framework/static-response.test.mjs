@@ -78,5 +78,15 @@ test('verified web bundles compress losslessly, public requests revalidate and W
   const privateHeaders = await check(privateUrl, 'workspace/bundle.js', 'br', cookie);
   assert.equal(privateHeaders.vary, 'Cookie, Accept-Encoding');
   assert.equal(privateHeaders['cache-control'], 'private, no-store');
+  for (const [name, codec] of [
+    ['modules/logistica-industrial/assets/blender/door.blend', 'gzip'],
+    ['packages/tools/collaboration/assets/humans/human-f07.glb', 'br']
+  ]) {
+    const url = '/workspace/' + name;
+    assert.equal((await read(url, {'Accept-Encoding':codec})).status, 401);
+    const result = await check(url, 'workspace/' + name, codec, cookie);
+    assert.equal(result['cache-control'], 'private, no-store');
+    assert.equal(result.vary, 'Cookie, Accept-Encoding');
+  }
   assert.equal((await read(privateUrl, {Cookie:cookie, 'If-None-Match':'*'}, 'HEAD')).status, 200);
 });

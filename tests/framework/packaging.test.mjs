@@ -11,6 +11,12 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const compiled = {'public-viewer': ['viewer.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
 const demoPhotos = ['demo-carton-natural','demo-carton-blue','demo-crate'].map(sku=>'modules/logistica-industrial/assets/wms/'+sku+'.webp');
 const materialFolder = 'modules/logistica-industrial/assets/materials/pbr/';
+const controlStyles = [
+  'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
+  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
+  'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/facility-layout.css',
+  'packages/assistant-ui/practice-guide-avatar.css'
+];
 const materialFiles = [...new Set([
   'LICENSE.txt', 'concrete-detail-512.webp', 'concrete-detail-1024.webp',
   ...['concrete', 'steel', 'rubber'].flatMap(id => [512, 1024].flatMap(edge =>
@@ -27,7 +33,7 @@ function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'smarttwin-packaging-')));
   t.after(() => { const resolved = fs.realpathSync(root), parent = fs.realpathSync(os.tmpdir()); assert.equal(path.dirname(resolved), parent); assert.ok(path.basename(resolved).startsWith('smarttwin-packaging-')); fs.rmSync(resolved, {recursive: true}); });
   for (const [profile, files] of Object.entries(compiled)) for (const filename of files) { write(root, `artifacts/${profile}/${filename}`, 'compiled ' + profile + filename); write(root, `artifacts/${profile}/${filename}.map`, 'DO NOT PUBLISH SOURCEMAPS'); }
-  write(root, 'apps/public-viewer/index.html', '<link rel="stylesheet" href="viewer.css"><link rel="stylesheet" href="welcome.css"><script src="config.js"></script><script defer src="viewer.js"></script>');
+  write(root, 'apps/public-viewer/index.html', '<link rel="stylesheet" href="viewer.css"><link rel="stylesheet" href="welcome.css">' + controlStyles.map(name => '<link rel="stylesheet" href="' + name + '">').join('\n') + '<script src="config.js"></script><script defer src="viewer.js"></script>');
   write(root, 'apps/public-viewer/viewer.css', '.viewer{background:#123}'); write(root, 'apps/public-viewer/welcome.css', '.welcome-screen{background:#eef4f6;color:#183348}'); write(root, 'apps/public-viewer/config.js', 'window.CONFIG={sceneURL:"projects/smarttwin/scenes/vr-robot-dispatch.json"};');
   write(root, 'modules/turismo/assets/smart-twin-cover.jpg', 'approved public cover');
   write(root, 'packages/voice-assistant/voice-assistant.css', '.voice-assistant{}');
@@ -71,6 +77,40 @@ function fixture(t) {
   return root;
 }
 
+test('Pages uses the current compiler output and never needs a workspace or a previous publication', t => {
+  const root = fixture(t);
+  const build = () => packageApps({root, revision: 'current', publicOnly: true});
+  assert.throws(build, {code: 'missing_input'}, 'An old viewer.js cannot stand in for the current build');
+  for (const file of compiled['public-viewer']) write(root, 'data/build/compiled/public-viewer/' + file, 'current ' + file);
+  write(root, 'data/build/webpack-stats.json', JSON.stringify({children: [{name: 'public-viewer'}], errors: []}));
+  fs.unlinkSync(path.join(root, 'apps/workspace/index.html'));
+  const outputs = build();
+  assert.deepEqual(outputs.map(output => output.application), ['public-viewer']);
+  assert.equal(outputs[0].manifest.bundleSha256, sha('current viewer.js'));
+  assert.ok(!fs.existsSync(path.join(root, 'artifacts/workspace/publication.json')));
+  write(root, controlStyles[0], '.voice{background:url("local.png")}');
+  assert.throws(build, {code: 'public_styles'});
+});
+
+test('editor styles keep cascade order, shared styles and relative media without shipping authoring recipes', t => {
+  const root = fixture(t), entry = 'apps/workspace/index.html';
+  const styles = ['one', 'two', 'shared', 'three', 'four'];
+  for (const name of styles) write(root, 'apps/workspace/' + name + '.css', '.sample{color:' + name + '}');
+  const link = name => '<link rel="stylesheet" href="apps/workspace/' + name + '.css">';
+  fs.appendFileSync(path.join(root, entry), styles.map(link).join('\n'));
+  fs.appendFileSync(path.join(root, 'apps/workspace/catalogue.html'), link('shared'));
+  write(root, 'modules/logistica-industrial/assets/recipes/master.png');
+  const {directory, manifest} = packageApps({root, revision: 'test'}).find(out => out.application === 'workspace');
+  const html = fs.readFileSync(path.join(directory, 'index.html'), 'utf8');
+  assert.ok(html.includes(link('shared')));
+  assert.ok(html.includes('packages/render-three/src/workspace.css'));
+  const entries = [...html.matchAll(/href="(editor(?:-\d+)?\.css)"/g)];
+  assert.deepEqual(entries.map(([, name]) => fs.readFileSync(path.join(directory, name), 'utf8')), [
+    '.sample{color:one}\n.sample{color:two}', '.sample{color:three}\n.sample{color:four}'
+  ]);
+  assert.ok(!manifest.files.some(row => /recipes\/master|apps\/workspace\/(one|two|three|four)\.css/.test(row.path)));
+});
+
 test('three artifacts contain exact allowlisted files, SHA receipts and only one public scenario', t => {
   const root = fixture(t), outputs = packageApps({root, revision: 'fixture-r1'}); assert.equal(outputs.length, 3);
   for (const output of outputs) {
@@ -82,11 +122,13 @@ test('three artifacts contain exact allowlisted files, SHA receipts and only one
   const publicBuild = outputs.find(output => output.application === 'public-viewer'); assert.deepEqual(publicBuild.manifest.scenes, ['vr-robot-dispatch']);
   const contents = name => fs.readFileSync(path.join(publicBuild.directory, name), 'utf8');
   const versioned = name => name + '?v=' + sha(contents(name)).slice(0,16);
-  for (const file of ['viewer.js','config.js','viewer.css','welcome.css']) {
+  for (const file of ['viewer.js','config.js','viewer.css','welcome.css','controls.css']) {
     assert.ok(contents('index.html').includes('"' + versioned(file) + '"'), file);
   }
   assert.ok(contents('config.js').includes(versioned('projects/smarttwin/scenes/vr-robot-dispatch.json')));
-  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','packages/voice-assistant/voice-assistant.css','packages/input-devices/input-device.css','packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/navigation-ui/facility-layout.css','packages/assistant-ui/practice-guide-avatar.css','packages/scene-capture/scene-capture.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
+  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), ['config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','controls.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
+  assert.equal(contents('controls.css').toString(), controlStyles.map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n'));
+  assert.ok(!controlStyles.some(name => contents('index.html').includes(name)));
   const catalog = JSON.parse(fs.readFileSync(path.join(publicBuild.directory, 'projects/smarttwin/scenes/catalog.json'))); assert.equal(catalog.scenes.length, 1); assert.equal(catalog.scenes[0].unexpectedSecret, undefined); assert.equal(catalog.privateAdminField, undefined); assert.equal(catalog.maxActive, 1);
   const empty = outputs.find(output => output.application === 'core-empty'); assert.deepEqual(empty.manifest.files.map(file => file.path), ['core-empty.js', 'core.css', 'index.html']); assert.deepEqual(empty.manifest.scenes, []);
   const workspace = outputs.find(output => output.application === 'workspace'); assert.deepEqual(workspace.manifest.scenes, ['private-training', 'vr-robot-dispatch']); const names = workspace.manifest.files.map(file => file.path);

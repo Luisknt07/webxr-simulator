@@ -19,13 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout verified application
+      - name: Checkout application sources
         uses: actions/checkout@v6
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Install locked build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the public viewer from this revision
+        run: npm run build:public
       - name: Test publication isolation and credential checks on Linux
         shell: bash
         run: |

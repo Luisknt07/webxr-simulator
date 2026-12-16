@@ -9,7 +9,7 @@ const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cj
 const SCENE='vr-robot-dispatch',FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg',`projects/smarttwin/previews/${SCENE}.png`,`projects/smarttwin/scenes/${SCENE}.json`,'projects/smarttwin/scenes/catalog.json'];
 FILES.push(...new Set([...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files]), 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt');
 FILES.push(...demoProductPhotos.files);
-FILES.push('packages/voice-assistant/voice-assistant.css','packages/voice-assistant/assets/jarvis-guide-v1.png','packages/input-devices/input-device.css','packages/scene-capture/scene-capture.css',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav'));
+FILES.push('controls.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav'));
 // These are individually reviewed publication resources. A reference manifest
 // or a matching folder/extension must never expand this deployment allowlist.
 const STUDY_FILES=[
@@ -28,7 +28,7 @@ const CAD_NOTES=[
  'modules/logistica-industrial/assets/robot-pilot/NOTICE.txt',
  'modules/logistica-industrial/assets/robot-pilot/provenance.json'
 ];
-FILES.push(...STUDY_FILES,...CAD_NOTES,'packages/navigation-ui/experience-header.css','packages/navigation-ui/workshop-browser.css','packages/navigation-ui/facility-layout.css','packages/assistant-ui/practice-guide-avatar.css');
+FILES.push(...STUDY_FILES,...CAD_NOTES);
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function verifyPublic(options={}){
  const root=fs.realpathSync(options.root||path.resolve(__dirname,'../..')),directory=path.join(root,'artifacts/public-viewer');

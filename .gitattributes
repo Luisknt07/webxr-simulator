@@ -1,8 +1,8 @@
 # Source text follows the checkout's configured line endings.
 * text=auto
 
-# Publication hashes refer to exact bytes, on Windows and on Linux.
-artifacts/** binary
+# Preserve the source revision in git archives even without a .git directory.
+tooling/build/package-apps.cjs export-subst
 
 # Pinned upstream assets and their integrity tests also require exact bytes.
 packages/tools/ai/assets/** -text -whitespace

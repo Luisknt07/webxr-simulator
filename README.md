@@ -31,7 +31,7 @@ modules/
   educacion/              Evaluación y aprendizaje
   alimentos/              Lotes y trazabilidad
 projects/                 Composiciones JSON, marca, ejemplos y escenas por proyecto
-artifacts/                Distribuciones compiladas y manifiestos verificables
+artifacts/                Salidas locales reproducibles, excluidas de Git
   public-viewer/          Único contenido que publica GitHub Pages
   workspace/              Distribución privada; exige sesión en el servidor
   core-empty/             Ejemplo independiente, sin sectores
@@ -58,7 +58,7 @@ Requiere Node.js 24 o posterior. En PowerShell utiliza `npm.cmd` si la política
 
 ```powershell
 npm.cmd ci
-npm.cmd run build
+npm.cmd run build:apps
 npm.cmd run audit:architecture
 npm.cmd run core:empty
 npm.cmd run sector:demo -- agricultura
@@ -67,7 +67,11 @@ npm.cmd run project:build -- --project projects/agricultura/project.json
 npm.cmd run module:discover -- --project projects/turismo/project.json
 ```
 
-`core:empty` demuestra que el núcleo funciona sin sectores. `project:build` genera un visor independiente con las funciones seleccionadas por el documento y sus dependencias. La compilación comprueba su cierre de imports para evitar arrastrar otros sectores. Sus paneles son modelos declarativos; un documento JSON no ejecuta código ni concede permisos.
+El repositorio guarda una sola copia de cada recurso de origen. `npm.cmd run build:apps` reconstruye las tres aplicaciones con las escenas guardadas. En una copia nueva, `npm.cmd start`, `serve:local`, `serve:lan` y `test:framework` las preparan si faltan sus manifiestos. Tras modificar el código, vuelve a ejecutar `build:apps`. Reserva `npm.cmd run build` para regenerar también los shaders, las escenas de ejemplo y el catálogo de recursos.
+
+`npm.cmd run build:public` compila y verifica únicamente la demostración. GitHub Actions lo ejecuta desde el código de cada publicación en `main`. Para medir una visita sin caché en Chrome, ejecuta `npm.cmd run test:web-loading` después de compilar. El informe en `data/qa-studio/` indica solicitudes y bytes descomprimidos por pantalla para escritorio y móvil emulado.
+
+`core:empty` demuestra que el núcleo funciona sin sectores. `project:build` genera un visor independiente con las funciones seleccionadas por el documento y sus dependencias. La compilación comprueba su cierre de imports para evitar arrastrar otros sectores. Sus paneles son modelos declarativos. Un documento JSON no ejecuta código ni concede permisos.
 
 Para [crear un módulo con un escenario 3D](docs/modular-projects.md#crear-un-escenario-3d), usa `module:create` con `--scene`. La [auditoría de arquitectura](docs/modular-projects.md#auditar-el-proyecto) revisa dependencias, archivos idénticos, posibles huérfanos, escenas y publicaciones locales. El informe completo se obtiene con `npm.cmd run --silent audit:architecture -- --json`.
 
