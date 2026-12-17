@@ -137,6 +137,15 @@ function testXylophone() {
   api.execute(ctx, 0.016, 0);
   const note = hall.getObjectByName('xnote000');
   assert.equal(note.userData.sound.playCount, 1);
+  const tip = stick.getObjectByName('xylostickball-left');
+  tip.position.y = .26;
+  world.updateMatrixWorld(true); api.execute(ctx, .016, .1);
+  tip.position.y = -.26;
+  world.updateMatrixWorld(true); api.execute(ctx, .016, .2);
+  assert.equal(note.userData.sound.playCount, 2, 'A fast tip sweep plays the key even when neither endpoint overlaps.');
+  api.execute(ctx, .016, .3);
+  assert.equal(note.userData.sound.playCount, 2, 'The same strike cannot play twice.');
+  tip.position.y = 0;
   api.onSelectEnd({target: controllers[0]});
   assert.equal(stick.parent, hall);
   assert.ok(stick.position.distanceTo(new THREE.Vector3(0, 1, 0)) < 1e-6);
@@ -145,7 +154,7 @@ function testXylophone() {
   api.onSelectStart({target: controllers[0]});
   world.updateMatrixWorld(true);
   api.execute(ctx, 0.016, 0);
-  assert.equal(note.userData.sound.playCount, 1, 'Hidden notes must not play.');
+  assert.equal(note.userData.sound.playCount, 2, 'Hidden notes must not play.');
   api.onSelectEnd({target: controllers[0]});
   // Entering/exiting XR in the same hall releases both native and copied
   // sticks without tearing down the listeners needed by that same room.

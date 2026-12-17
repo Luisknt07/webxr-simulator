@@ -17,7 +17,7 @@ function fixture(options = {}) {
   const xr = {isPresenting: true, getSession: () => session, getCamera() { rig.updateWorldMatrix(true, false); arrayCamera.matrixWorld.multiplyMatrices(rig.matrixWorld, tracked); camera.matrixWorld.copy(arrayCamera.matrixWorld); return arrayCamera; }};
   const sources = ['left', 'right'].map(handedness => ({handedness, gamepad: {mapping: 'xr-standard', axes: [0, 0, 0, 0]}}));
   const ctx = {vrMode: true, cameraRig: rig, camera, renderer: {xr}, raycontrol: {controllers: sources.map(inputSource => ({inputSource}))}, studioLocomotion: 'smooth', goto: null};
-  const navigation = new Navigation(ctx, {window});
+  const navigation = ctx.xrLocomotion = new Navigation(ctx, {window});
   const head = () => new THREE.Vector3().setFromMatrixPosition(xr.getCamera().matrixWorld);
   const axes = (hand, x, y) => { const pad = sources[hand].gamepad; pad.axes = pad.axes.length >= 4 ? [0, 0, x, y] : [x, y]; };
   const frame = (delta = 1 / 72) => { scene.updateMatrixWorld(true); return navigation.tick(delta); };
@@ -116,6 +116,33 @@ function productionFrame(f, root) {
   for (let i = 0; i < 150; i++) frame();
   const finish = f.head(); assert(finish.z > start.z - .75 && finish.z < start.z - .6, 'Module movement followed by the exact main-loop collision pass stops at the thin wall.');
   close(finish.y, start.y);
+}
+// A room-scale step may cross the entire width of a wall between frames.
+for (const reference of ['local-floor', 'local']) {
+  const local = reference === 'local', f = fixture({head: [0, local ? 0 : 1.65, 0]});
+  f.ctx.xrReferenceSpaceType = reference;
+  if (local) f.rig.position.y += 1.65;
+  const root = new THREE.Group(), start = f.head(), camera = f.camera.position.clone();
+  const plinth = new THREE.Mesh(new THREE.BoxBufferGeometry(.20,.88,.20));
+  plinth.position.copy(start).add(new THREE.Vector3(0,-1.21,-.8)); root.add(plinth);
+  const floor = new THREE.Mesh(new THREE.BoxBufferGeometry(12,.2,12));
+  floor.position.copy(start).add(new THREE.Vector3(0,-1.752,0)); root.add(floor);
+  const world = f.ctx.collisionWorld = new CollisionWorld(f.ctx, {getRoot:()=>root}); world.setRoom('hall');
+  let previous = f.navigation.constrainHead(null);
+  for (const step of [-.48,-.18,.18,.48]) {
+    f.tracked.elements[13] += step;
+    previous = f.navigation.constrainHead(previous);
+  }
+  close(f.head().y, start.y, 'Standing up after a crouch must not lift the rig in '+reference);
+  f.tracked.elements[14] -= 1.6;
+  const corrected = f.navigation.constrainHead(previous);
+  assert(corrected.z > start.z - .46 && corrected.z < start.z - .44, 'Real walking stops at the pedestal in '+reference);
+  close(f.head().distanceTo(corrected),0); close(f.head().y,start.y);
+  assert(f.camera.position.equals(camera)); close(f.tracked.elements[14],-1.6);
+  f.rig.position.z -= 2;
+  const landing = f.head();
+  close(f.navigation.constrainHead(null).distanceTo(landing),0,'A teleport discards the prior sweep.');
+  f.navigation.dispose();
 }
 const animateStart = index.indexOf('function animate(time, frame)'), controllerSync = index.indexOf('syncXRControllers(frame, delta);', animateStart);
 assert(animateStart >= 0 && controllerSync > animateStart);

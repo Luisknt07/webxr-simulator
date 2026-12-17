@@ -7,6 +7,66 @@ const {staticServer} = require('../../apps/public-viewer/tests/browser.cjs');
 const {withBrowser} = require('./workspace-production.cjs');
 const {verifyPublic} = require('../deploy/verify-public.cjs');
 
+async function checkHall(b, mobile) {
+  const audit = await b.call(() => {
+    const ctx = smartTwinViewer.context, world = ctx.collisionWorld;
+    const eye = ctx.camera.getWorldPosition(ctx.camera.position.clone());
+    const options = {radius:.25,height:1.65,eyeHeight:1.65};
+    const point = (x,z) => eye.clone().set(x,1.652,z);
+    world.beginFrame();
+    try {
+      const spawn = world.canOccupyCapsule(eye,options);
+      const exhibits = world.entries.filter(e=>/^(Portal panorámico |xnote|xylostick)/.test(e.object.name));
+      const portals = exhibits.filter(e=>e.object.userData.panoId != null);
+      const separated = portals.length===6 && portals.every(({object:a},i)=>portals.slice(i+1).every(({object:b})=>{
+        const gap = a.position.distanceTo(b.position) - a.geometry.boundingSphere.radius - b.geometry.boundingSphere.radius;
+        return gap > .04; // Combined travel of the two floating portals.
+      }));
+      const unsafe = exhibits.filter(e=>{
+        const centre = e.box.getCenter(eye.clone());
+        return ctx.teleport.validDestination(point(centre.x,centre.z),1.65);
+      }).map(e=>e.object.name);
+      const walk = (x,z,a,d) => world.moveWalkingCapsule(point(x,z),point(a,d),options);
+      const west=walk(-3.4,1.95,-8,1.95), aisle=walk(.65,2,.65,-4.8);
+      const walls = [west.x,walk(6,-2,10,-2).x,walk(-1.85,-5,-1.85,-9).z,walk(0,4,0,9).z];
+      return {spawn,separated,exhibits:exhibits.length,unsafe,walls,westHeight:west.y,aisle:aisle.z,
+        instrument:walk(.2,-2.58,3,-2.58).x,orbs:walk(-.51,1,-.51,-2).z,
+        outside:ctx.teleport.validDestination(point(-4.8,-5.05),1.65),
+        blocked:world.rayBlocked(point(2.11,1.2),point(2.11,-.25).setY(.04)),
+        gap:world.rayBlocked(point(2.11,1.2),point(2.11,-1).setY(.04))};
+    } finally {world.endFrame();}
+  });
+  assert(audit.spawn && audit.separated && !audit.outside && audit.blocked && !audit.gap,JSON.stringify(audit));
+  assert.equal(audit.exhibits,23);assert.deepEqual(audit.unsafe,[]);
+  const [west,east,back,front] = audit.walls;
+  assert(west < -5 && west > -5.5 && east > 7.5 && east < 8.1 && back < -6.6 && back > -7.1 && front > 6.2 && front < 6.55);
+  assert(Math.abs(audit.westHeight-1.652)<.005 && Math.abs(audit.aisle+4.8)<.01);
+  assert(audit.instrument>1.1 && audit.instrument<1.45 && audit.orbs>-.7 && audit.orbs<-.45);
+  // Exercise real keyboard/touch dispatch against the single portal stand.
+  const pad = await b.call(()=>{
+    const c=smartTwinViewer.context, r=c.input.movePad.getBoundingClientRect();
+    c.cameraRig.position.set(2.107,.002,1.55);c.camera.rotation.set(0,0,0);
+    c.cameraRig.updateWorldMatrix(true,true);
+    return {x:r.left+r.width/2,y:r.top+r.height/2};
+  });
+  const touch = (type,points) => b.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+  const key = type => b.send('Input.dispatchKeyEvent',{type,key:'w',code:'KeyW',windowsVirtualKeyCode:87});
+  try {
+    if(mobile){
+      assert(pad.x>0&&pad.y>0);
+      await touch('touchStart',[pad]);await touch('touchMove',[{x:pad.x,y:pad.y-72}]);
+    } else await key('keyDown');
+    await b.until(()=>b.evaluate('smartTwinViewer.context.cameraRig.position.z < .71'),'No llegó al pedestal.');
+    await b.evaluate('new Promise(resolve=>setTimeout(resolve,400))');
+    const z=await b.evaluate('smartTwinViewer.context.cameraRig.position.z');
+    assert(z>.65 && z<.71,'The visitor crossed the panorama pedestal at z='+z);
+  } finally {
+    if(mobile)await touch('touchEnd',[]);else await key('keyUp');
+    await b.evaluate('document.getElementById("overview").click()');
+  }
+  return audit;
+}
+
 async function run() {
   const {directory,manifest} = verifyPublic();
   const fixture = await staticServer(directory);
@@ -54,10 +114,15 @@ async function run() {
           assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'),1);
           assert(!items.some(item=>item.name==='cover.jpg'));
           assert.deepEqual(items.filter(item=>item.name.startsWith('projects/smarttwin/scenes/')).map(item=>item.name),['projects/smarttwin/scenes/'+result.sceneId+'.json']);
+          if (museum) report.visits.at(-1).collisions = await checkHall(b,mobile);
           if (museum && !mobile) {
-            for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1']]) {
+            for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1'],[6,'panorama2'],[7,'panorama3'],[8,'panorama4'],[9,'panorama5']]) {
               await b.call(id=>{smartTwinViewer.context.goto=id;},index);
               await b.until(()=>b.call(id=>smartTwinViewer.getStats().roomId===id,room),'No se abrió '+room,45000);
+              assert(await b.call(()=>{
+                const c=smartTwinViewer.context, w=c.collisionWorld, eye=c.camera.getWorldPosition(c.camera.position.clone());
+                return w.roomId===c.roomId && w.root===c.editorRoots[c.roomId] && w.canOccupyCapsule(eye,{eyeHeight:1.65,height:1.65,radius:.25});
+              }),'Invalid room collision mesh or blocked arrival in '+room);
               await b.evaluate('document.querySelector("[data-tour-tool=overview]").click()');
               await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="hall"'),'No se pudo volver al museo.');
               assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);

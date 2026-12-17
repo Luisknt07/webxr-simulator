@@ -9,6 +9,7 @@ const visible = object => {for (let node = object; node; node = node.parent) if 
 export default class Teleport {
   constructor(ctx) {
     this.ctx = ctx; this.active = false; this.hit = false; this.disposed = false; this.surfaces = [];
+    this.requireGround = false;
     this.teleportEntity = new THREE.Group(); this.teleportEntity.name = 'XR teleport destination';
     this.teleportEntity.userData.editorRuntimeHelper = true;
     this.teleportHitGeometry = new THREE.Group(); this.teleportHitGeometry.visible = false;
@@ -65,12 +66,26 @@ export default class Teleport {
   eyeHeight(head = this.headPosition()) {
     const ctx = this.ctx, rig = ctx.cameraRig.getWorldPosition(new THREE.Vector3());
     // A local reference space puts the standing eye in the rig's floor offset.
-    return ctx.vrMode && ctx.xrReferenceSpaceType === 'local' ? 1.65 : THREE.Math.clamp(head.y - rig.y, .6, 2.3);
+    const offset = ctx.vrMode && ctx.xrReferenceSpaceType === 'local' ? (ctx.xrLocalFloorOffset || 1.65) : 0;
+    return THREE.Math.clamp(head.y - rig.y + offset, .6, 2.3);
   }
   destination(targetPoint, head) {return new THREE.Vector3(targetPoint.x, targetPoint.y + this.eyeHeight(head), targetPoint.z);}
-  validDestination(eye, eyeHeight = this.eyeHeight()) {
+  landing(eye, eyeHeight) {
     const world = this.ctx.collisionWorld;
-    return finitePoint(eye) && (!world || world.canOccupyCapsule(eye, {radius: .25, height: eyeHeight, eyeHeight}));
+    if (!finitePoint(eye)) return null;
+    // Some native targeting planes sit above the floor to make ray hits
+    // reliable. Land on actual support, never on the invisible picking plane.
+    if (this.requireGround) {
+      if (!world) return null;
+      const floor = world.walkingSupport(eye, {eyeHeight, maxStepUp:.1, maxStepDown:.1});
+      if (floor === null) return null;
+      eye = eye.clone().setY(floor + eyeHeight + .002);
+    }
+    if (world && !world.canOccupyCapsule(eye, {radius: .25, height: eyeHeight, eyeHeight})) return null;
+    return eye;
+  }
+  validDestination(eye, eyeHeight = this.eyeHeight()) {
+    return this.landing(eye, eyeHeight) !== null;
   }
   show(point, allowed, active) {
     this.hit = allowed; this.material.color.setHex(allowed ? this.originalDesign?0x379bff:0x54f1d4 : 0xf07469); this.arcMaterial.color.copy(this.material.color);
@@ -91,8 +106,8 @@ export default class Teleport {
   onSelectEnd(targetPoint) {
     if (this.aimController) return false;
     if (this.blocked() || !finitePoint(targetPoint)) {this.cancel(); return false;}
-    const head = this.headPosition(), height = this.eyeHeight(head), destination = this.destination(targetPoint, head);
-    const allowed = this.validDestination(destination, height); this.cancel(); if (!allowed) return false;
+    const head = this.headPosition(), destination = this.landing(this.destination(targetPoint, head), this.eyeHeight(head));
+    this.cancel(); if (!destination) return false;
     const rig = this.ctx.cameraRig, desiredRig = rig.getWorldPosition(new THREE.Vector3()).add(destination.sub(head));
     rig.position.copy(rig.parent ? rig.parent.worldToLocal(desiredRig) : desiredRig); rig.updateWorldMatrix(true, true);
     if (this.ctx.resetCollisionPose) this.ctx.resetCollisionPose(); this.play(this.endSound); return true;

@@ -44,6 +44,32 @@ export default class XRLocomotion {
     rig.position.copy(rig.parent ? rig.parent.worldToLocal(position) : position);
     rig.updateWorldMatrix(true, true);
   }
+  eyeHeight() {
+    // A local reference space starts at the eyes. Its standing offset lives
+    // on the rig, whereas local-floor already includes it in the tracked pose.
+    const offset = this.ctx.xrReferenceSpaceType === 'local' ? (this.ctx.xrLocalFloorOffset || 1.65) : 0;
+    return THREE.Math.clamp(this.head.y - this.rigPosition.y + offset, .6, 2.3);
+  }
+  // Room-scale motion can happen without any input from a stick. Sweep the
+  // tracked pose, applying only the rejected displacement to the visitor rig.
+  constrainHead(previous) {
+    const ctx = this.ctx, world = ctx.collisionWorld;
+    if (!ctx.vrMode || !world || ctx.drivingVehicle) return null;
+    const camera = this.trackedCamera();
+    if (!camera?.matrixWorld) return null;
+    this.head.setFromMatrixPosition(camera.matrixWorld);
+    this.rigPosition.setFromMatrixPosition(ctx.cameraRig.matrixWorld);
+    const eyeHeight = this.eyeHeight();
+    // Changing posture changes the capsule height, not the floor under it.
+    // Starting a taller capsule at the old eye level would bury its feet.
+    const start = this.desired.copy(previous || this.head);
+    if (previous && this.previousEyeHeight !== undefined) start.y += eyeHeight - this.previousEyeHeight;
+    this.previousEyeHeight = eyeHeight;
+    const resolved = world.moveCapsule(start, this.head, {radius: .25, height: eyeHeight, eyeHeight});
+    this.offset.copy(resolved).sub(this.head);
+    if (this.offset.lengthSq() > 1e-14) this.placeRig(this.rigPosition.add(this.offset));
+    return resolved;
+  }
   move(x, y, delta) {
     const ctx = this.ctx, rig = ctx.cameraRig, camera = this.trackedCamera();
     if (!camera || !camera.matrixWorld) return false;
@@ -59,7 +85,7 @@ export default class XRLocomotion {
     this.desired.copy(this.head).addScaledVector(this.forward, -y / directionLength * strength * this.speed * delta)
       .addScaledVector(this.right, x / directionLength * strength * this.speed * delta);
     rig.getWorldPosition(this.rigPosition);
-    const eyeHeight = THREE.Math.clamp(this.head.y - this.rigPosition.y, .6, 2.3);
+    const eyeHeight = this.eyeHeight();
     const world = ctx.collisionWorld;
     const resolved = world ? (world.moveWalkingCapsule || world.moveCapsule).call(world, this.head, this.desired, {radius: .25, height: eyeHeight, eyeHeight}) : this.desired;
     if (!resolved || !Number.isFinite(resolved.x) || !Number.isFinite(resolved.y) || !Number.isFinite(resolved.z)) return false;

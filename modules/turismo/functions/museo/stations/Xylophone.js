@@ -6,6 +6,7 @@ let listener, hallRef, context, lastTick = null;
 let extraControlUsers = 0;
 const notes = [], sticks = [], homes = new Map(), tips = new Map();
 const box = new THREE.Box3(), noteBox = new THREE.Box3();
+const lastTips = new WeakMap(), tipCenter = new THREE.Vector3(), sweep = new THREE.Ray(), contact = new THREE.Vector3();
 const raycaster = new THREE.Raycaster(), center = new THREE.Vector2();
 const position = new THREE.Vector3(), gripCenter = new THREE.Vector3();
 const raySuspensions = new Map(), legacyRayOwners = new Set();
@@ -95,7 +96,9 @@ function addStick(stick) {
   stick.userData.desktopHomePosition = stick.position.clone(); stick.userData.desktopHomeRotation = stick.rotation.clone();
   stick.userData.grabbedBy = null; stick.userData.animation = 0;
   let tip = null;
-  stick.traverse(mesh => { if (!tip && mesh.material && mesh.material.color) tip = mesh; });
+  stick.traverse(mesh => {
+    if (mesh.material?.color && (!tip || mesh.name.startsWith('xylostickball-'))) tip = mesh;
+  });
   if (tip) { tip.material = tip.material.clone(); tips.set(stick, tip); }
 }
 
@@ -223,8 +226,11 @@ export function execute(ctx, delta, time) {
   Array.from(raySuspensions.keys()).forEach(controller => { if (!controllers.includes(controller)) suspendRay(controller, false); });
   sticks.forEach(stick => {
     if (stick.userData.animation > 0 && !stick.userData.grabbedBy) {
-      position.copy(stick.userData.resetPosition).sub(stick.position).multiplyScalar(0.1); stick.position.add(position);
-      if (position.length() < 0.01) stick.userData.animation = 0;
+      const home = stick.userData.desktopHomePosition;
+      stick.position.lerp(home, 1 - Math.exp(-8 * delta));
+      if (stick.position.distanceToSquared(home) < .002 ** 2) {
+        stick.position.copy(home); stick.userData.animation = 0;
+      }
     }
   });
   notes.forEach(note => {
@@ -237,18 +243,32 @@ export function execute(ctx, delta, time) {
 function updateHeldStick(controller) {
   const held = controller.userData.grabbing;
   const tip = tips.get(held) || held.children[0] || held;
-  box.setFromObject(tip).expandByScalar(-0.01);
+  // Sweep only the striking head. A fast strike can pass through a thin
+  // key between two frames, but the handle must never play neighbouring keys.
+  box.setFromObject(tip);
+  box.getCenter(tipCenter);
+  const previous = lastTips.get(held);
+  const distance = previous ? previous.distanceTo(tipCenter) : 0;
+  const moving = distance > .0001 && distance < .55;
+  if (moving) {sweep.origin.copy(previous); sweep.direction.subVectors(tipCenter, previous).normalize();}
+  const radius = Math.min(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) * .5;
   let collisions = controller.userData.editorNoteCollisions;
   if (!collisions) collisions = controller.userData.editorNoteCollisions = new Set();
   notes.forEach(note => {
-    const config = nativeBehavior(note, 'note'); noteBox.setFromObject(note);
-    if (config && isVisible(note) && box.intersectsBox(noteBox)) {
+    const config = nativeBehavior(note, 'note');
+    if (!config || !isVisible(note)) {collisions.delete(note); return;}
+    noteBox.setFromObject(note).expandByScalar(radius);
+    const touching = noteBox.containsPoint(tipCenter);
+    if (touching || (moving && sweep.intersectBox(noteBox, contact) && contact.distanceTo(previous) <= distance)) {
       if (!collisions.has(note)) { collisions.add(note); note.userData.sound.play(); note.userData.animation = 1; setStickColor(held, 0xffffff); }
-    } else collisions.delete(note);
+    }
+    if (!touching) collisions.delete(note);
   });
+  if (previous) previous.copy(tipCenter); else lastTips.set(held, tipCenter.clone());
 }
 
 function grab(controller, stick) {
+  lastTips.delete(stick);
   if (stick.userData.grabbedBy) stick.userData.grabbedBy.userData.grabbing = null;
   homes.set(stick, stick.parent || hallRef);
   stick.userData.desktopHomePosition.copy(stick.position); stick.userData.desktopHomeRotation.copy(stick.rotation);
@@ -289,7 +309,8 @@ function onDesktopGripToggle() {
     let stick = hit.object;
     while (stick && sticks.indexOf(stick) === -1) stick = stick.parent;
     const config = stick && nativeBehavior(stick, 'grab');
-    if (config && isVisible(stick) && !stick.userData.grabbedBy && hit.distance <= config.distance) { grab(controller, stick); return; }
+    if (config && isVisible(stick) && !stick.userData.grabbedBy && hit.distance <= config.distance &&
+        !context.collisionWorld?.rayBlocked(raycaster.ray.origin, hit.point, {ignore:[stick]})) { grab(controller, stick); return; }
   }
 }
 

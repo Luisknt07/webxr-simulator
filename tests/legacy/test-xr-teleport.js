@@ -42,6 +42,14 @@ function fixture(options = {}) {
   assert(!f.teleport.teleportEntity.children.some(node => node.geometry && node.geometry.attributes.position.count > 200), 'The guide stays a small procedural overlay.'); f.dispose();
 }
 {
+  const f = fixture(), start = f.head(); f.teleport.requireGround = true;
+  assert.equal(f.teleport.onSelectEnd(new THREE.Vector3(90,.043,0)),false,'Reject a destination with no floor.');
+  assert(f.head().equals(start));
+  assert(f.teleport.onSelectEnd(new THREE.Vector3(1,.043,2)));
+  close(f.head().y,1.702,'Use real support underneath the targeting plane.');
+  f.dispose();
+}
+{
   const f = fixture(), start = f.head(); f.axes(1, 0, -1); f.frame(); f.axes(1, .9, 0); f.frame(); f.axes(1, 0, 0); f.frame();
   assert(f.head().equals(start), 'Changing aim sideways cancels rather than accidentally teleporting.');
   f.axes(1, 0, -1); f.frame(); f.ray.removeController(f.controllers[1]); f.frame(); assert(!f.teleport.arc.visible); assert(f.head().equals(start), 'Disconnect cancels the pending destination.'); f.dispose();

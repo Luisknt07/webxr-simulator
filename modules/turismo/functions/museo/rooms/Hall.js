@@ -12,11 +12,8 @@ var
   scene,
   hall,
   teleportFloor,
-  fader,
   doors = [],
-  objectMaterials,
-  controllers,
-  auxVec = new THREE.Vector3();
+  objectMaterials;
 
 function createDoorMaterial(ctx) {
   return new THREE.ShaderMaterial({
@@ -28,6 +25,20 @@ function createDoorMaterial(ctx) {
     vertexShader: ctx.shaders.basic_vert,
     fragmentShader: ctx.shaders.door_frag
   });
+}
+
+// In hall.glb the bottom seam is 34.7 mm inside the west wall. Align all
+// coincident UV splits with the jamb so sliding along it cannot lift the rig.
+function alignWallSeam(wall) {
+  const vertices = wall.geometry.attributes.position;
+  const corner = new THREE.Vector3(-5.6447, 0, -4.0788).sub(wall.position);
+  const point = new THREE.Vector3();
+  for (let i = 0; i < vertices.count; i++) {
+    if (point.fromBufferAttribute(vertices,i).distanceToSquared(corner) < 1e-6) {
+      vertices.setX(i, -5.6794 - wall.position.x);
+    }
+  }
+  vertices.needsUpdate = true;
 }
 
 export function setup(ctx) {
@@ -69,7 +80,6 @@ export function setup(ctx) {
   hall.traverse(o => {
     if (o.name == 'teleport') {
       teleportFloor = o;
-      //o.visible = false;
       o.material.visible = false;
       declareNativeBehaviors(o, [{type: 'teleport'}]);
       return;
@@ -84,6 +94,7 @@ export function setup(ctx) {
     }
   });
 
+  alignWallSeam(hall.getObjectByName('hall'));
   separateHallLogo(hall);
   paintings.setup(ctx, hall);
   xylophone.setup(ctx, hall);
@@ -95,6 +106,8 @@ export function setup(ctx) {
   ctx.raycontrol.addState('teleport', {
     vrOnly: true,
     colliderMesh: teleportFloor,
+    isSelectable: (hit, controller) => !ctx.collisionWorld || !controller ||
+      !ctx.collisionWorld.rayBlocked(controller.getWorldPosition(new THREE.Vector3()), hit.point, {ignore:[teleportFloor, controller]}),
     onHover: (intersection, active) => {
       if (!nativeBehavior(teleportFloor, 'teleport')) return;
       ctx.teleport.onHover(intersection.point, active);
@@ -132,17 +145,8 @@ export function setup(ctx) {
     }
   });
 
-  // fade camera to black on walls
-  fader = new THREE.Mesh(
-    new THREE.PlaneBufferGeometry(),
-    new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, depthTest: false})
-  );
-  fader.position.z = -0.1;
-  fader.material.opacity = 0;
-
   scene.add(hall);
   ctx.editorRoots.hall = scene;
-  ctx.camera.add(fader);
 }
 
 export function enter(ctx) {
@@ -171,11 +175,10 @@ export function exit(ctx) {
 export function execute(ctx, delta, time) {
   panoballs.execute(ctx, delta, time);
   paintings.execute(ctx, delta, time);
-  xylophone.execute(ctx, delta, time, controllers);
+  xylophone.execute(ctx, delta, time);
   graffiti.execute(ctx, delta, time);
   newsticker.execute(ctx, delta, time);
   updateUniforms(time);
-  //checkCameraBoundaries(ctx);
 
   for (var i = 0; i < doors.length; i++) {
     if (doors[i].scale.z > 1) {
@@ -192,17 +195,4 @@ function updateUniforms(time) {
   objectMaterials.doorD.uniforms.time.value = time;
   objectMaterials.doorD.uniforms.selected.value = 1; //test
   panoballs.updateUniforms(time);
-}
-
-function checkCameraBoundaries(ctx) {
-  auxVec.copy(ctx.camera.position).add(ctx.cameraRig.position);
-  const cam = auxVec;
-  const margin = 0.25;
-  var fade = 0;
-  if (cam.y < margin)     { fade = 1 - (cam.y / margin); }
-  else if (cam.x < -5.4)  { fade = (-cam.x - 5.4) / margin; }
-  else if (cam.x > 8)     { fade = (cam.x - 8) / margin; }
-  else if (cam.z < -6.45) { fade = (-cam.z - 6.45) / margin; }
-  else if (cam.z > 6.4)  { fade = (cam.z - 6.4) / margin; }
-  fader.material.opacity = Math.min(1, Math.max(0, fade));
 }

@@ -1282,6 +1282,10 @@ function testVisitorCollisionIntegration() {
   }};
   const controls = {moveForward: distance => { camera.position.z -= distance; }, moveRight: distance => { camera.position.x += distance; }};
   const renderer = {xr: {getCamera: () => xrPose}};
+  const xrSource = fs.readFileSync(path.resolve(__dirname, '../../packages/render-three/src/XRLocomotion.js'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '').replace('export default class XRLocomotion', 'return class XRLocomotion');
+  const Navigation = new Function('THREE', xrSource)(THREE);
+  ctx.renderer = renderer; ctx.camera = camera; ctx.xrLocomotion = new Navigation(ctx);
   const factory = new Function('THREE', 'context', 'camera', 'controls', 'renderer',
     'const keyboardMoveSpeed = 3; const keyboardState = {}; let lastVRCollisionPosition = null;\n' +
     ['resetCollisionPose', 'updateKeyboardMovement', 'constrainVRCamera'].map(extract).join('\n') +

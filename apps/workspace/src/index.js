@@ -799,27 +799,7 @@ function updateKeyboardMovement(delta) {
 }
 
 function constrainVRCamera() {
-  if (context.drivingVehicle) { resetCollisionPose(); return; }
-  if (!context.vrMode || !context.collisionWorld) {
-    resetCollisionPose();
-    return;
-  }
-  const rig = context.cameraRig;
-  rig.updateWorldMatrix(true, false);
-  // Three r112 supplies the tracked pose through matrixWorld. Calling
-  // getWorldPosition() on this ArrayCamera would rebuild a stale local pose.
-  const xrCamera = renderer.xr.getCamera(camera);
-  const desired = new THREE.Vector3().setFromMatrixPosition(xrCamera.matrixWorld);
-  const rigPosition = new THREE.Vector3().setFromMatrixPosition(rig.matrixWorld);
-  const eyeHeight = THREE.Math.clamp(desired.y - rigPosition.y, 0.6, 2.3);
-  const resolved = context.collisionWorld.moveCapsule(lastVRCollisionPosition || desired, desired,
-    {radius: 0.25, height: eyeHeight, eyeHeight});
-  if (!resolved.equals(desired)) {
-    const correctedRig = rigPosition.add(resolved.clone().sub(desired));
-    rig.position.copy(rig.parent ? rig.parent.worldToLocal(correctedRig) : correctedRig);
-    rig.updateMatrixWorld(true);
-  }
-  lastVRCollisionPosition = resolved;
+  lastVRCollisionPosition = context.xrLocomotion.constrainHead(lastVRCollisionPosition);
 }
 
 function setupControllers() {

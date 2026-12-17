@@ -56,7 +56,7 @@ test('XR stick descent moves the rig onto the lower real floor and preserves hea
  const ctx={vrMode:true,cameraRig:rig,camera,renderer:{xr},collisionWorld:world,studioLocomotion:'smooth',raycontrol:{controllers:[{inputSource}]}};
  const app=fs.readFileSync(new URL('../../apps/workspace/src/index.js',import.meta.url),'utf8'),start=app.indexOf('function constrainVRCamera()'),end=app.indexOf('function setupControllers()',start);assert(start>=0&&end>start);
  const constrain=new Function('THREE','context','renderer','camera','let lastVRCollisionPosition=null;function resetCollisionPose(){lastVRCollisionPosition=null;}\n'+app.slice(start,end)+'\nreturn constrainVRCamera;')(T,ctx,ctx.renderer,camera);
- const navigation=new XRLocomotion(ctx);try{
+ const navigation=ctx.xrLocomotion=new XRLocomotion(ctx);try{
   navigation.tick(1/60);constrain();inputSource.gamepad.axes[3]=1;for(let i=0;i<520;i++){world.beginFrame();navigation.tick(1/60);constrain();world.endFrame();}
   assert(Math.abs(rig.position.y+1.15)<.008,'XR rig descends to the physical apron instead of floating.');assert(rig.position.z>12.4);assert(camera.position.equals(local),'Headset local tracking fields remain untouched.');
   ctx.drivingVehicle='fork-1';const before=rig.position.clone();navigation.tick(1/60);assert(rig.position.equals(before),'Vehicle seating is outside pedestrian ground following.');

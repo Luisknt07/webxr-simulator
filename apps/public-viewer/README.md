@@ -6,6 +6,10 @@ The ordered list in `projects/smarttwin/public-scenes.js` drives navigation,
 packaging, publication checks and the public API. Keep personal projects out of it.
 
 The museum reuses the native stations, portals and deferred room textures.
+Each room binds its native root to the shared collision world on entry. The
+visitor capsule follows real support and the teleport marker checks the landing
+area. Portal changes reset the tracked head sweep. Run `node tooling/qa/web-loading.cjs`
+after a build to check the hall, connected rooms, keyboard and touch controls.
 A static Basis worker decodes the reviewed textures without enabling dynamic
 JavaScript evaluation on the page. The warehouse loads the actual source → robot → pallet conveyor → manually driven forklift
 → stock-bay simulation. The robot batch is two pallets / eight boxes. A separate

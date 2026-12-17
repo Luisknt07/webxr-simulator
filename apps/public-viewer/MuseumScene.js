@@ -4,6 +4,7 @@ import {createBrowserHost} from '../../packages/render-three/BrowserHost.js';
 import {loadAssets} from '../../packages/render-three/src/assetManager.js';
 import {shaders} from '../../packages/render-three/src/shaders.js';
 import RoomAssets from '../../packages/render-three/src/RoomAssets.js';
+import CollisionWorld from '../../packages/render-three/src/CollisionWorld.js';
 import {Text, Object3D} from '../../packages/render-three/ecs/components/index.js';
 import {AreaCheckerSystem} from '../../packages/render-three/ecs/systems/AreaCheckerSystem.js';
 import {ControllersSystem} from '../../packages/render-three/ecs/systems/ControllersSystem.js';
@@ -24,8 +25,8 @@ import XRAccessDialog from './XRAccessDialog.js';
 const byId = id => document.getElementById(id);
 const rooms = [hall, sound, photo, vertigo, stereo, ...Array(5).fill(panorama)];
 const names = ['hall','sound','photogrammetry','vertigo','panoramastereo',...Array.from({length:5},(_,i)=>'panorama'+(i+1))];
-const entry = [[0,2,0], [.4,3,Math.PI], [1.5,0,Math.PI/2], [0,0,0]];
-const bounds = [[-5.15,7.75,-6.2,6.15],[-3,3,-3,4],[-3,3,-3,3],[-1.5,1.5,-2,2]];
+const entry = [[-1.65,3.4,-.36], [.4,3,Math.PI], [1.5,0,Math.PI/2], [0,0,0]];
+const bounds = [null,[-3,3,-3,4],[-3,3,-3,3],[-1.5,1.5,-2,2]];
 
 // The read-only viewer needs only the ticker and the small panorama label.
 // Use local canvas glyphs so neither a remote font nor an eval worker is needed.
@@ -105,6 +106,13 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
   const assets = museum.resources(JSON.parse(JSON.stringify(catalog)));
   const roomAssets = new RoomAssets(ctx.renderer,assets,{getLimits:()=>ctx.graphics.getLimits()});
   ctx.roomAssets = roomAssets;ctx.assets = assets;ctx.shaders = shaders;ctx.editorRoots = {};
+  // Use the same active native meshes as Play mode, including the pedestals
+  // baked into hall.glb. Never collide with a room left behind by a portal.
+  const collision = new CollisionWorld(ctx, {getRoot:id=>ctx.editorRoots[id]});
+  ctx.collisionWorld = collision;
+  ctx.teleport.requireGround = true;
+  let trackedHead = null;
+  ctx.resetCollisionPose = () => {trackedHead = null;};
   ctx.room = 0;ctx.roomId = names[0];ctx.world = new World();
   for (const system of [MuseumLabels,AreaCheckerSystem,ControllersSystem,TransformSystem,HierarchySystem]) ctx.world.registerSystem(system);
   ctx.systemsGroup = {roomHall:new SystemsGroup(ctx.world,[AreaCheckerSystem,ControllersSystem])};
@@ -118,6 +126,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     stopped = true; events.abort(); cancelLoad?.(); help.dispose(); menu.remove();
     toggle.setAttribute('aria-controls',previousControls); toggle.setAttribute('aria-expanded','false');
     if (entered) rooms[ctx.room].exit(ctx);
+    delete ctx.collisionWorld; delete ctx.resetCollisionPose; delete ctx.beforeXRInput;
     ctx.raycontrol.deactivateAll();
     roomAssets.dispose(); releaseResources(ctx);
     hint.textContent = ''; byId('loading-title').textContent = 'Preparando la instalación';
@@ -127,18 +136,24 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
   });
   function pose(index) {
     const [x,z,yaw] = entry[index] || [0,0,0];
-    ctx.input.reset();ctx.cameraRig.quaternion.set(0,0,0,1);
+    const floor = collision.walkingSupport(new THREE.Vector3(x,1.65,z), {eyeHeight:1.65});
+    const base = floor === null ? 0 : floor + .002;
+    ctx.input.reset();ctx.resetCollisionPose();ctx.cameraRig.quaternion.set(0,0,0,1);
     if (ctx.vrMode) {
-      const eye = ctx.renderer.xr.getCamera(ctx.camera).getWorldPosition(new THREE.Vector3());
+      ctx.cameraRig.position.y = base + (ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0);
+      const eye = ctx.teleport.headPosition();
       ctx.cameraRig.position.x += x - eye.x;ctx.cameraRig.position.z += z - eye.z;
     } else {
-      ctx.cameraRig.position.set(x,0,z);ctx.camera.position.set(0,1.6,0);ctx.camera.rotation.set(0,yaw,0);
+      ctx.cameraRig.position.set(x,base,z);ctx.camera.position.set(0,1.65,0);ctx.camera.rotation.set(0,yaw,0);
     }
     ctx.cameraRig.updateWorldMatrix(true,true);
   }
   function enter(index) {
-    ctx.room = index;ctx.roomId = names[index];ctx.goto = null;pose(index);
+    ctx.room = index;ctx.roomId = names[index];ctx.goto = null;
     rooms[index].enter(ctx); entered = true;
+    collision.setRoom(ctx.roomId);
+    pose(index);
+    ctx.teleport.refreshSurfaces();
     roomAssets.setActiveRoom(ctx.roomId,ctx.editorRoots[ctx.roomId]);
     overview.textContent = index ? 'Volver a la sala' : 'Vista inicial';
     hint.textContent = index >= 4 ? 'Mira alrededor · Selecciona para volver' : matchMedia('(pointer: coarse)').matches ?
@@ -195,16 +210,21 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     action('Sala grupal',openRooms);action('Editar escenario',()=>openEditor('original-hall'));action('Inicio',()=>byId('home-link').click());
     listen(toggle,'click',()=>{ctx.input.reset();ctx.desktopLook.unlock();ctx.publicDialogOpen = true;menu.showModal();toggle.setAttribute('aria-expanded','true');});
     listen(menu,'cancel',close);
-    browser.mountXR(byId('xr-action'), {className:'viewer-xr-button',spawn:[0,0,2],
+    let centerXR = false;
+    ctx.beforeXRInput = () => {if (centerXR) {centerXR = false;pose(ctx.room);}};
+    browser.mountXR(byId('xr-action'), {className:'viewer-xr-button',spawn:[entry[0][0],0,entry[0][1]],
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
       onUnavailable:(details,button)=>help.open(details,button),
-      afterChange:active=>{document.body.classList.toggle('immersive',active);if(active)resume();else pose(ctx.room);}});
+      afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(active)resume();else pose(ctx.room);}});
     browser.setFrameHandler({before({delta}){
       if (stopped || loading) return;
       const destination = ctx.goto;ctx.goto = null;
       if (destination != null) {go(typeof destination === 'object' ? destination.room : destination);return;}
-      const [left,right,back,front] = bounds[ctx.room] || [0,0,0,0], rig = ctx.cameraRig.position;
-      if (!ctx.vrMode) {rig.x = THREE.Math.clamp(rig.x,left,right);rig.z = THREE.Math.clamp(rig.z,back,front);}
+      if (ctx.vrMode) trackedHead = ctx.xrLocomotion.constrainHead(trackedHead);
+      else if (ctx.room !== 0) {
+        const [left,right,back,front] = bounds[ctx.room] || [0,0,0,0], rig = ctx.cameraRig.position;
+        rig.x = THREE.Math.clamp(rig.x,left,right);rig.z = THREE.Math.clamp(rig.z,back,front);
+      }
       time += delta;ctx.world.execute(delta,time);rooms[ctx.room].execute(ctx,delta,time);
     }});
     window.smartTwinViewer = Object.freeze({
