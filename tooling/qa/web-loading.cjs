@@ -80,17 +80,20 @@ async function checkHallTools(b,mobile) {
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
   await go('Monitor web');
-  await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) .studio-monitor-playlist iframe")'),'No se mostró la lista de YouTube.');
+  await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) iframe")'),'No se mostró la lista de YouTube.');
   const monitor=await b.call(async ()=>{
     const w=smartTwinViewer.context.workshop,item=w.items.find(i=>i.kind==='browser');
-    const screen=document.querySelector('.studio-monitor-playlist'),frame=screen.querySelector('iframe');
+    const frame=document.querySelector('.studio-station-browser:not([inert]) iframe');
+    const screen=frame.closest('.studio-station-browser');
     let blocked=false;
     try {await w.setAddress(item.id,'https://example.test/');} catch(error) {blocked=/desactivada/.test(error.message);}
-    return {src:frame.src,link:screen.querySelector('a').href,blocked,
+    return {src:frame.src,blocked,
+      fullPanel:frame.clientWidth===screen.clientWidth && frame.clientHeight===screen.clientHeight && frame.clientHeight>0,
+      extraControls:!!screen.querySelector('a,button,input'),
       hasAddress:w.canSetAddress(item)||!!w.view.nodes.get(item.id).address||!!document.querySelector('.studio-monitor-address')};
   });
   assert.equal(monitor.src,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=RD0aEWOrRry9A');
-  assert.equal(new URL(monitor.link).searchParams.get('list'),'RD0aEWOrRry9A');
+  assert(monitor.fullPanel && !monitor.extraControls,'El reproductor debe ocupar todo el monitor sin controles adicionales.');
   assert(monitor.blocked && !monitor.hasAddress);
   await go('Pintar muro');
   await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');

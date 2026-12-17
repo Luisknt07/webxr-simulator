@@ -154,10 +154,6 @@ export default class WorkshopBrowserSurface {
       }
       frame.src = item.embed;
       content.appendChild(frame);
-      if (!preview && youtube && new URL(item.embed).searchParams.has('list')) {
-        content.classList.add('studio-monitor-playlist');
-        this.externalLink(content, item.url, 'Abrir lista en YouTube ↗');
-      }
     }
     return screen;
   }
