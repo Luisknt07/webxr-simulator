@@ -16,7 +16,7 @@ async function run(){
    const galleryReady=()=>browser.until(()=>browser.evaluate('Boolean(window.smartTwinGallery&&document.getElementById("scene-grid").getAttribute("aria-busy")==="false")'),'Home gallery did not initialize.');
    await browser.send('Page.navigate',{url:fixture.origin+'/'});await galleryReady();
    report.anonymous=await browser.call(()=>({gallery:smartTwinGallery.getStats(),canvas:document.querySelectorAll('canvas').length,login:document.getElementById('welcome-access').href}));
-   assert.equal(report.anonymous.canvas,0);assert.equal(report.anonymous.gallery.authenticated,false);assert.deepEqual(report.anonymous.gallery.sceneIds,['vr-robot-dispatch']);assert.equal(new URL(report.anonymous.login).pathname,'/login');
+   assert.equal(report.anonymous.canvas,0);assert.equal(report.anonymous.gallery.authenticated,false);assert.deepEqual(report.anonymous.gallery.sceneIds,['original-hall','vr-robot-dispatch']);assert.equal(new URL(report.anonymous.login).pathname,'/login');
    assert(!report.responses.some(row=>/\/api\/library\//.test(row.url)),'An anonymous visit must not request the private catalogue.');
    await browser.screenshot('vr-home-anonymous');
    assert.equal(report.anonymous.gallery.screen,'welcome');await browser.evaluate('document.getElementById("welcome-access").click()');

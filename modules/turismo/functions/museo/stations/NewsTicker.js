@@ -4,7 +4,6 @@ import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/to
 import { Text, Rotation, Position, ParentObject3D } from '../../../../../packages/render-three/ecs/components/index.js';
 
 var newsTicker = {
-  url: "modules/turismo/assets/tweets.json",
   hashtag: '#helloWebXR',
   hashtagText: null,
   authorText: null,
@@ -58,10 +57,8 @@ export function setup(ctx, hall) {
   });
   newsTicker.hashtagText.getMutableComponent(Text).text = newsTicker.hashtag;
 
-  fetch(newsTicker.url).then(res => res.json()).then(res => {
-    newsTicker.news = res;
-    nextNews();
-  });
+  tickerConfigKey = ''; tickerGeneration++; tickerElapsed = 0;
+  newsTicker.news = []; newsTicker.current = 0;
 }
 
 function nextNews() {
@@ -81,7 +78,7 @@ export function execute(ctx, delta, time) {
     const url = ctx.editor && ctx.editor.library ? ctx.editor.library.getURL(config.url) : "modules/turismo/assets/" + config.url;
     fetch(url).then(res => res.json()).then(rows => {
       if (generation !== tickerGeneration || !Array.isArray(rows)) return;
-      newsTicker.news = rows; newsTicker.current = 0;
+      newsTicker.news = rows; newsTicker.current = 0; nextNews();
     }).catch(() => {});
   }
   tickerElapsed += delta;

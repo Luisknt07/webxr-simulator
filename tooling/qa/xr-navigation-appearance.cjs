@@ -8,7 +8,7 @@ async function run(expected){
  try{await withBrowser(fixture,report,async b=>{
   const shot=async name=>{const result=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(result.data,'base64'));report.screenshots.push(file);};
   await b.send('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 OculusBrowser/40.0 Chrome/136.0 Mobile VR Safari/537.36'});
-  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&!!smartTwinViewer.context.assets.beam_tex.image?.width'),'Scene/original texture unavailable.',90000);
+  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&!!smartTwinViewer.context.assets.beam_tex.image?.width'),'Scene/original texture unavailable.',90000);
   report.setup=await b.call(()=>{
    const a=smartTwinViewer,T=a.THREE,c=a.context,d=c.demo,ray=c.raycontrol,menu=c.xrSceneMenu;c.renderer.setAnimationLoop(null);c.vrMode=true;document.body.classList.add('immersive');c.desktopControllerData.enabled=false;
    const session=new EventTarget();session.visibilityState='visible';session.inputSources=[];session.frameRate=72;c.renderer.xr.getSession=()=>session;c.renderer.xr.getCamera=()=>c.camera;c.renderer.xr.isPresenting=true;ray.syncXRSession(session);

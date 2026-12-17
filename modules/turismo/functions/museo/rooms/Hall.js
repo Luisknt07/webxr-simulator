@@ -31,6 +31,7 @@ function createDoorMaterial(ctx) {
 }
 
 export function setup(ctx) {
+  doors = [];
   const assets = ctx.assets;
   scene = new THREE.Object3D();
 

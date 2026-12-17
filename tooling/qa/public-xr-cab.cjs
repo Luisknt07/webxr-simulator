@@ -20,7 +20,7 @@ async function run({publicSha256,workspaceSha256,baseline=false}={}){
   await withBrowser(fixture,report,async b=>{
    const shot=async name=>{await delay(180);const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
    const click=async selector=>{const rect=await b.call(selector=>{const el=document.querySelector(selector);if(!el||el.disabled)throw Error('Missing/disabled '+selector);el.scrollIntoView({block:'nearest',inline:'nearest'});const r=el.getBoundingClientRect();if(r.width<=0||r.height<=0)throw Error('Hidden '+selector);return{x:r.left+r.width/2,y:r.top+r.height/2};},selector);await b.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...rect});await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...rect});};
-   const boot=async url=>{await b.send('Page.navigate',{url});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Public welcome unavailable.',60000);await click('#explore-demo');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Public demo unavailable.',90000);};
+   const boot=async url=>{await b.send('Page.navigate',{url});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Public welcome unavailable.',60000);await click('#explore-warehouse');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Public demo unavailable.',90000);};
    const modelView=async name=>{
     for(const [view,eye,target]of [['side',[.60,1.60,-.12],[-.12,1.03,.18]],['operator',[0,1.65,-.20],[-.12,.97,.36]]]){
     await b.call(({eye,target})=>{
@@ -141,7 +141,7 @@ async function run({publicSha256,workspaceSha256,baseline=false}={}){
   // emulated support boundary and a deliberate permission rejection.
   await withBrowser(fixture,report,async b=>{
    await b.send('Page.addScriptToEvaluateOnNewDocument',{source:"Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:()=>Promise.resolve(true),requestSession:(type,options)=>{window.__xrRequests=(window.__xrRequests||[]).concat([{type,options,active:navigator.userActivation.isActive}]);return Promise.reject(new DOMException('QA permission rejection','NotAllowedError'));}}});"});
-   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome missing.');await b.evaluate('document.getElementById("explore-demo").click()');await b.until(()=>b.evaluate('!!document.querySelector("#xr-action [data-xr-state=ready]")'),'Supported VR entry missing.');
+   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome missing.');await b.evaluate('document.getElementById("explore-warehouse").click()');await b.until(()=>b.evaluate('!!document.querySelector("#xr-action [data-xr-state=ready]")'),'Supported VR entry missing.');
    const r=await b.evaluate('(()=>{const r=document.querySelector("#xr-action button").getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()');
    await b.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...r});await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...r});
    await b.until(()=>b.evaluate('document.querySelector("#xr-action button").textContent==="Reintentar RV"'),'Rejected permission did not restore the entry action.');

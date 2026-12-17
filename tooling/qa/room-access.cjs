@@ -10,7 +10,7 @@ async function run(){
   await withBrowser(fixture,report,async b=>{
    const shot=async name=>{const data=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(data.data,'base64'));report.screenshots.push(file);};
    await b.send('Page.navigate',{url:fixture.origin+'/'});
-   await b.until(()=>b.evaluate('!!window.smartTwinGallery&&!!document.querySelector("#explore-demo")'),'Public entry unavailable.');await b.call(()=>document.querySelector('#explore-demo').click());
+   await b.until(()=>b.evaluate('!!window.smartTwinGallery&&!!document.querySelector("#explore-warehouse")'),'Public entry unavailable.');await b.call(()=>document.querySelector('#explore-warehouse').click());
    await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context?.demo&&!document.body.classList.contains("welcome-open")'),'Public demo unavailable.',90000);
    report.desktop=await b.call(()=>{const header=document.querySelector('#rooms-access'),side=document.querySelector('[data-tour-tool=rooms]'),r=header.getBoundingClientRect();return{header:header.textContent,side:!!side,visible:r.width>0&&r.height>0,right:r.right,width:innerWidth};});
    assert(report.desktop.header.includes('Sala grupal')&&!report.desktop.side&&report.desktop.visible&&report.desktop.right<=report.desktop.width);await shot('desktop-room-shortcut');

@@ -11,7 +11,7 @@ async function run(expected,baseline=false){
  try{await withBrowser(fixture,report,async b=>{
   const shot=async name=>{const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,(baseline?'before-':'after-')+name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');
-  await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Public cab unavailable.',90000);
+  await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Public cab unavailable.',90000);
   report.geometry=await b.call(()=>{
    const a=smartTwinViewer,c=a.context,T=a.THREE,d=c.demo,r=d.simulation.records.get(d.stats().vehicle.id);let rig;r.object.traverse(n=>{if(n.userData.vehicleRig)rig=n.userData.vehicleRig;});
    c.renderer.setAnimationLoop(null);d.setPaused(true);c.input.reset();c.cameraRig.position.set(0,0,0);c.cameraRig.quaternion.set(0,0,0,1);c.scene.updateMatrixWorld(true);

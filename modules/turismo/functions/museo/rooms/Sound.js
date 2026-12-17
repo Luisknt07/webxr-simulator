@@ -17,7 +17,6 @@ const soundNames = [
 ];
 
 var sounds = {};
-soundNames.forEach( i => { sounds[i] = {animations: [], mesh: null, player: null, shadow: null} })
 
 const MAX_REPETITIONS = 3;
 var repetitions = MAX_REPETITIONS - 1;
@@ -65,6 +64,8 @@ export function prepare(ctx) {
 }
 
 export function setup(ctx) {
+  soundNames.forEach(id => { sounds[id] = {animations: [], mesh: null, player: null, shadow: null}; });
+  currentSound = -1;
   context = ctx;
   const assets = ctx.assets;
   scene = assets['sound_model'].scene;

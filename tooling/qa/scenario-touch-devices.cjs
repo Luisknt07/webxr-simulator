@@ -31,7 +31,7 @@ async function run(expected){
    await b.send('Emulation.setDeviceMetricsOverride',{width:profile.width,height:profile.height,deviceScaleFactor:2,mobile:true});await b.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});
    // Observe before the vehicle's capture listener consumes driving keys.
    await b.send('Page.addScriptToEvaluateOnNewDocument',{source:"window.__trustedSceneKeys=[];window.addEventListener('keydown',event=>__trustedSceneKeys.push(event.isTrusted),true);"});
-   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await tap('#explore-demo');
+   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await tap('#explore-warehouse');
    await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>10'),'Scene unavailable.',90000);
    await b.call(()=>{window.__trustedSceneTouches=[];document.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')__trustedSceneTouches.push(e.isTrusted);},true);});
    report.initial=await state();assert(report.initial.coarse);assert(report.initial.bodyWidth<=profile.width+1);await shot('walking');

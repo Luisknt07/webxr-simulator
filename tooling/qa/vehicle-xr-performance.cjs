@@ -9,7 +9,7 @@ async function run(expected,baseline=false){
  try{await withBrowser(fixture,report,async b=>{
   await b.send('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 OculusBrowser/40.0 Chrome/136.0 Mobile VR Safari/537.36'});
   await b.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:true});await b.send('Page.navigate',{url:fixture.origin+'/'});
-  await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>12'),'Demo unavailable.',90000);
+  await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>12'),'Demo unavailable.',90000);
   await b.call(()=>{
    const a=smartTwinViewer,c=a.context,d=c.demo,dr=d.driving,original={session:c.renderer.xr.getSession,camera:c.renderer.xr.getCamera},session=new EventTarget();session.visibilityState='visible';session.inputSources=[];session.frameRate=72;
    c.renderer.xr.getSession=()=>session;c.renderer.xr.getCamera=()=>c.camera;c.vrMode=true;

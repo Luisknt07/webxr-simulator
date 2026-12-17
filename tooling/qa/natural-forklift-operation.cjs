@@ -14,7 +14,7 @@ async function run(expected){
   report.welcome=await b.call(()=>({canvases:document.querySelectorAll('canvas').length,scene:!!window.smartTwinViewer,
    sceneRequests:performance.getEntriesByType('resource').map(entry=>new URL(entry.name).pathname).filter(name=>/\/(?:demo-scene\.js|vr-robot-dispatch\.json)$/.test(name))}));
   assert.deepEqual(report.welcome,{canvases:0,scene:false,sceneRequests:[]});
-  await b.evaluate('document.querySelector("#explore-demo").click()');
+  await b.evaluate('document.querySelector("#explore-warehouse").click()');
   await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Demo unavailable.',90000);
   assert(report.responses.some(row=>row.url===fixture.origin+'/demo-scene.js'&&row.status===200));
   report.lighting=await b.call(()=>smartTwinViewer.getStats().lighting);

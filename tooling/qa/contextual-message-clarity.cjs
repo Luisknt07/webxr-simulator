@@ -12,7 +12,7 @@ async function run(expected,baseline=false){
   const shot=async name=>{const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,(baseline?'before-':'after-')+name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
   await b.send('Emulation.setDeviceMetricsOverride',{width:2312,height:1296,deviceScaleFactor:1,mobile:false});
   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');
-  await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Messages unavailable.',90000);
+  await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Messages unavailable.',90000);
   await b.call(()=>{
    const a=smartTwinViewer,c=a.context,d=c.demo;c.renderer.setAnimationLoop(null);d.setPaused(true);
    c.renderer.setPixelRatio(1);c.renderer.setSize(2312,1296,false);c.camera.aspect=2312/1296;c.camera.updateProjectionMatrix();

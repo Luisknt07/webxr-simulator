@@ -17,7 +17,7 @@ async function run(expected){
    const shot=async name=>{await delay(180);const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
    await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});await b.send('Page.navigate',{url:fixture.origin+'/'});
    await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.',60000);
-   await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Demo unavailable.',90000);
+   await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Demo unavailable.',90000);
    await b.call(()=>{
     const a=smartTwinViewer,c=a.context,T=a.THREE,d=c.demo;d.driving.mount(d.stats().vehicle.id);
     const v=d.driving.record();let rig;v.object.traverse(n=>{if(n.userData.vehicleRig)rig=n.userData.vehicleRig;});

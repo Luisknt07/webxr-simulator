@@ -129,7 +129,7 @@ function createApiHandler(options = {}) {
   const maximum = options.maxBodyBytes || MAX_BODY_BYTES;
   const studio = new StudioService({store, json, readBody, verifyWrite, now: options.now,
     allowBootstrapRegistration: options.allowBootstrapRegistration, requireSecureCookies: options.requireSecureCookies,
-    publicSceneId: options.publicSceneId, exampleCatalogPath: options.exampleCatalogPath, projectionsDir: options.projectionsDir, frameworkModulesRoot:options.frameworkModulesRoot});
+    publicSceneId: options.publicSceneId, publicSceneIds: options.publicSceneIds, exampleCatalogPath: options.exampleCatalogPath, projectionsDir: options.projectionsDir, frameworkModulesRoot:options.frameworkModulesRoot});
   const voice = createVoiceService({studio, json, readBody, config:options.voice, fetch:options.voiceFetch, now:options.now});
   // Future maintenance only. Existing installations receive a 30-day grace
   // period during the additive migration, and tests can disable this timer.

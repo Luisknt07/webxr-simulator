@@ -128,9 +128,11 @@ En producción, configura `SMARTTWIN_TLS_KEY` y `SMARTTWIN_TLS_CERT`, o declara 
 
 ## Demostración y gestión de proyectos
 
-El [enlace directo a la bodega](https://luisknt07.github.io/webxr-simulator/#demostracion) abre la escena completa. La pared de trabajo incluye el plano de la bodega, la pizarra de operaciones, el monitor web y la pantalla para compartir. El navegador solicita permiso al iniciar una captura. La portada y la galería cargan el entorno 3D solo al elegir la demostración.
+La [demostración principal](https://luisknt07.github.io/webxr-simulator/#demostracion) abre la Sala principal del museo. Sus portales permiten explorar instrumentos, fotogrametría, vértigo y panoramas de 360°. La [galería](https://luisknt07.github.io/webxr-simulator/#escenarios) permite alternar entre ambas demostraciones sin iniciar sesión.
 
-La biblioteca de proyectos se usa con sesión en `/editor`. GitHub Pages entrega únicamente la demostración pública.
+El [enlace directo a la bodega](https://luisknt07.github.io/webxr-simulator/#demostracion/vr-robot-dispatch) abre la escena completa. La pared de trabajo incluye el plano de la bodega, la pizarra de operaciones, el monitor web y la pantalla para compartir. El navegador solicita permiso al iniciar una captura. La portada y la galería cargan el entorno 3D solo al elegir la demostración.
+
+La biblioteca de proyectos se usa con sesión en `/editor`. GitHub Pages entrega las dos demostraciones en modo de solo lectura.
 
 - En **Proyectos y niveles → Modulares**, elige una plantilla y pulsa **Crear copia** o usa **Importar JSON**. Puedes descargar la copia con su estado para abrirla en su visor modular. Las plantillas originales se conservan.
 - En **Objetos del proyecto**, elige una entidad como una ruta o una evaluación. Puedes ocultar sus datos en el visor, bloquearla o eliminarla de la copia. Los objetos ocultos siguen disponibles para volver a mostrarlos desde esa lista.

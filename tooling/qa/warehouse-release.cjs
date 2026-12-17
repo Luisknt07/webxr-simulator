@@ -12,7 +12,7 @@ const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 
 async function warehouse(b,url){
   await b.send('Emulation.setDeviceMetricsOverride',{width:1600,height:850,deviceScaleFactor:1,mobile:false});
-  await b.send('Page.navigate',{url:url+'#demostracion'});
+  await b.send('Page.navigate',{url:url+'#demostracion/vr-robot-dispatch'});
   await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context?.workshop?.stationPrepared'),'La bodega no arrancó.',120000);
   report.initial = await b.call(()=>{
     const viewer=window.smartTwinViewer, ctx=viewer.context;

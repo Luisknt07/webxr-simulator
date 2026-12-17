@@ -39,6 +39,25 @@ test('only the exact public deep link starts a scene on a fresh visit',async()=>
   assert.equal(state.stops,1);
 });
 
+test('the primary and secondary demos have separate links and unknown IDs cannot start a renderer',async()=>{
+  const opened=[],history=[];
+  const nav=createWelcomeNavigation({
+    demoIds:['primary','second'], showScreen(){}, stopDemo(){},
+    writeHistory:hash=>history.push(hash),
+    startDemo(current,id){assert(current());opened.push(id);return {};}
+  });
+  await nav.initial('#demostracion/../private');
+  assert.equal(await nav.openDemo('private'),false);
+  assert.deepEqual(opened,[]);
+  await nav.initial('#demostracion/second');
+  assert.equal(history.at(-1),'#demostracion/second');
+  await nav.restore('#demostracion/second');
+  assert.equal(history.at(-1),'#escenarios');
+  await nav.openDemo();
+  assert.equal(history.at(-1),'#demostracion');
+  assert.deepEqual(opened,['second','primary']);
+});
+
 test('history back and forward restore screens without automatically reopening 3D',async()=>{
   const {navigation,state,history}=setup();await navigation.gallery();await navigation.openDemo();
   await navigation.restore('#escenarios');assert.equal(state.stops,1);assert.equal(state.active,false);

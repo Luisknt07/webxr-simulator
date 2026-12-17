@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {PUBLIC_SCENE_ID} from '../../apps/public-viewer/GalleryData.mjs';
+import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from '../../apps/public-viewer/GalleryData.mjs';
 
 const html=fs.readFileSync(new URL('../../apps/public-viewer/index.html',import.meta.url),'utf8');
 const main=fs.readFileSync(new URL('../../apps/public-viewer/main.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'')
+ .replace('import(/* webpackChunkName: "museum-scene" */ \'./MuseumScene.js\')','loadPublicDemo()')
  .replace('import(/* webpackChunkName: "demo-scene" */ \'./DemoScene.js\')','loadPublicDemo()');
 const menuSource=fs.readFileSync(new URL('../../packages/navigation-ui/ExperienceMenu.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
 const {setMenuActionLabel}=new Function(menuSource+'\nreturn{setMenuActionLabel};')();
@@ -29,15 +30,16 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
  const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',origin:new URL(baseURI).origin,assign:url=>assignments.push(url),replace:url=>replacements.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};
  const gallery={ready,getStats:()=>({}),hide(){},show(){},setStatus:message=>errors.push(message),dispose(){}};
  const mountGallery=options=>{galleryOptions=options;return gallery;};
- const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),initial:async hash=>{assert.equal(hash,'');},restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async()=>{navigationCalls.push('demo');return options.startDemo(()=>true);},dispose:async()=>{}};};
- const scene=`projects/smarttwin/scenes/${PUBLIC_SCENE_ID}.json`;
+ const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),initial:async hash=>{assert.equal(hash,'');},restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async id=>{navigationCalls.push('demo');return options.startDemo(()=>true,id);},dispose:async()=>{}};};
+
  const fetchScene=async(url,{signal,credentials})=>{
-  assert.equal(navigationCalls.at(-1),'demo');assert.equal(url,new URL(scene,baseURI).href);
+  const scene = PUBLIC_SCENE_IDS.map(id=>'projects/smarttwin/scenes/'+id+'.json').find(path=>url===new URL(path,baseURI).href);
+  assert.equal(navigationCalls.at(-1),'demo');assert(scene);
   assert.equal(credentials,'omit');assert.equal(signal.aborted,false);
-  return {ok:true,json:async()=>({scene})};
+  return {ok:true,json:async()=>({scene,project:{publicSceneId:scene.split('/').pop().slice(0,-5)}})};
  };
  const loadPublicDemo=async()=>({startDemo({snapshot}){publicDemos.push(snapshot.scene);return {};}});
- new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','loadPublicDemo',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,loadPublicDemo);
+ new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','PUBLIC_SCENE_IDS','loadPublicDemo',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,PUBLIC_SCENE_IDS,loadPublicDemo);
  return{elements,document,window,errors,navigationCalls,assignments,replacements,publicDemos,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
 }
 
@@ -53,6 +55,14 @@ test('the demo entry uses the bundled experience for guests',async()=>{
   assert.deepEqual(f.replacements,[]);
   assert.deepEqual(f.publicDemos,[`projects/smarttwin/scenes/${PUBLIC_SCENE_ID}.json`]);
  }
+});
+
+test('the gallery opens the selected warehouse for guests and signed-in players',async()=>{
+ const f=fixture();await f.galleryOptions.onStart({id:'vr-robot-dispatch'});
+ assert.deepEqual(f.publicDemos,['projects/smarttwin/scenes/vr-robot-dispatch.json']);
+ f.galleryOptions.onStateChange({user:{id:'test'},backend:true});
+ await f.galleryOptions.onStart({id:'vr-robot-dispatch'});
+ assert.deepEqual(f.replacements,['https://studio.example/play?scene=vr-robot-dispatch']);
 });
 
 test('an early demo click waits for identity and opens the account scene through the player',async()=>{

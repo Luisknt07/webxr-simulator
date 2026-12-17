@@ -10,7 +10,7 @@ async function run(expected,baseline=false){
   await b.send('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 OculusBrowser/40.0 Chrome/136.0 Mobile VR Safari/537.36'});
   await b.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:true});
   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');
-  await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Demo unavailable.',90000);
+  await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Demo unavailable.',90000);
   report.initial=await b.call(()=>{
    const a=smartTwinViewer,c=a.context,T=a.THREE,d=c.demo;c.renderer.setAnimationLoop(null);d.setPaused(true);
    c.cameraRig.position.set(0,0,0);c.cameraRig.quaternion.set(0,0,0,1);c.camera.position.set(-7.4,4.6,7.8);c.camera.lookAt(3,1,-2.8);c.scene.updateMatrixWorld(true);
@@ -30,7 +30,7 @@ async function run(expected,baseline=false){
    const before=JSON.parse(fs.readFileSync(path.join(OUT,'baseline.json'))).initial;
    assert(report.initial.unshadowed.calls<before.unshadowed.calls*.8,'The same general view must reduce draw submissions by at least 20%.');
    assert(!report.initial.bankFailure);assert.equal(report.initial.graphics.ceiling,'balanced');
-   await b.send('Page.reload',{ignoreCache:true});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Reload unavailable.');await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>12'),'Native loop unavailable.',90000);
+   await b.send('Page.reload',{ignoreCache:true});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Reload unavailable.');await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>12'),'Native loop unavailable.',90000);
    report.recovery=[];
    for(let cycle=0;cycle<3;cycle++){
     await b.call(()=>{const c=smartTwinViewer.context,xr=c.renderer.xr,original=xr.getSession,session=new EventTarget();session.visibilityState='visible';session.inputSources=[];session.end=()=>{window.__endedLossSession=(window.__endedLossSession||0)+1;xr.getSession=original;c.vrMode=false;session.dispatchEvent(new Event('end'));return Promise.resolve();};xr.getSession=()=>session;c.vrMode=true;window.__lossExtension=c.renderer.getContext().getExtension('WEBGL_lose_context');if(!__lossExtension)throw Error('Cannot exercise real WebGL context loss.');__lossExtension.loseContext();});

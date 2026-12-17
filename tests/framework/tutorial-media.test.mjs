@@ -98,7 +98,7 @@ test('tutorial publication rejects a linked media directory before reading its f
 test('production tutorial HTTP preserves authentication, exact MIME, seeking and logout',{timeout:30000},async t=>{
  const root=temporary(t),publicDir=path.join(root,'public'),workspaceDir=path.join(root,'workspace'),dataDir=path.join(root,'private-data'),projectionsDir=path.join(root,'projections'),errors=[];
  const publication=(directory,scenes,files)=>{for(const[name,bytes]of Object.entries(files))write(directory,name,bytes);write(directory,'publication.json',JSON.stringify({scenes,files:Object.entries(files).map(([name,bytes])=>({path:name,sha256:sha(bytes)}))}));};
- publication(publicDir,['vr-robot-dispatch'],{'index.html':'<!doctype html><title>Public synthetic fixture</title>'});
+ publication(publicDir,['original-hall','vr-robot-dispatch'],{'index.html':'<!doctype html><title>Public synthetic fixture</title>'});
  publication(workspaceDir,['private-fixture'],{'index.html':'<!doctype html><base href="/workspace/"><title>Private synthetic fixture</title>',...Object.fromEntries(Object.entries(SOURCES).map(([name,bytes])=>[FOLDER+'/'+name,bytes]))});
  write(projectionsDir,'catalog.json',JSON.stringify({scenes:[]}));
  const app=createApplication({host:'127.0.0.1',allowInsecureLocal:true,publicDir,workspaceDir,dataDir,projectionsDir,exampleCatalogPath:path.join(projectionsDir,'catalog.json'),maintenanceIntervalMs:0,onError:error=>errors.push(error)});

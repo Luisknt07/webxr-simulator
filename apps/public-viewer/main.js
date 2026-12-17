@@ -1,5 +1,5 @@
 import {mountGallery} from './Gallery.js';
-import {PUBLIC_SCENE_ID} from './GalleryData.mjs';
+import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from './GalleryData.mjs';
 import {createWelcomeNavigation} from './WelcomeNavigation.mjs';
 import {connectExperienceHeader} from '../../packages/navigation-ui/ExperienceHeader.js';
 import {setMenuActionLabel} from '../../packages/navigation-ui/ExperienceMenu.js';
@@ -11,15 +11,20 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
   onInteract(){const c=window.smartTwinViewer&&window.smartTwinViewer.context;if(c){c.input.reset();if(c.desktopLook)c.desktopLook.unlock();}}
 });
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
-const SCENE_URL = configuration.sceneURL || 'projects/smarttwin/scenes/' + PUBLIC_SCENE_ID + '.json';
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
 let accountUserId = '';
 let loadingScene = null;
 
-async function fetchPublicScene(signal) {
-  const response = await fetch(new URL(SCENE_URL, document.baseURI).href, {signal, credentials: 'omit'});
+async function fetchPublicScene(id, signal) {
+  const path = 'projects/smarttwin/scenes/' + id + '.json';
+  const url = new URL(configuration.sceneURLs?.[id] || path, document.baseURI);
+  const expected = new URL(path, document.baseURI);
+  if (url.origin !== expected.origin || url.pathname !== expected.pathname) throw new Error('Dirección de demostración no válida.');
+  const response = await fetch(url.href, {signal, credentials: 'omit'});
   if (!response.ok) throw new Error('No se pudo cargar la demostración (' + response.status + ').');
-  return response.json();
+  const snapshot = await response.json();
+  if (snapshot?.project?.publicSceneId !== id) throw new Error('La escena recibida no coincide con la seleccionada.');
+  return snapshot;
 }
 
 function accountURL() {
@@ -67,30 +72,31 @@ function openEditor(sceneId) {
   window.location.assign(url.href);
 }
 
-function demoPlayURL(base) {
+function demoPlayURL(base, id) {
   const url = new URL('/play', base);
-  url.searchParams.set('scene', PUBLIC_SCENE_ID);
+  url.searchParams.set('scene', id);
   return url;
 }
 
-async function openRooms(){
+async function openRooms(id){
   const access=accountURL();
   const ctx=activeBrowser&&activeBrowser.context,session=ctx&&ctx.renderer.xr.getSession();
   if(ctx){ctx.input.reset();if(ctx.desktopLook)ctx.desktopLook.unlock();}
   if(session&&session.end)try{await session.end();}catch(_){notice('Sal de RV antes de abrir la sala grupal.');return;}
   if(!access){openAccess('rooms');return;}
-  const target=demoPlayURL(access);target.searchParams.set('panel','rooms');
+  const target=demoPlayURL(access,id);target.searchParams.set('panel','rooms');
   window.location.assign(target.href);
 }
-byId('rooms-access').addEventListener('click',openRooms);
+byId('rooms-access').addEventListener('click',()=>openRooms(activeBrowser?.context.publicSceneId || PUBLIC_SCENE_ID));
 
-async function start(isCurrent) {
+async function start(isCurrent, id = PUBLIC_SCENE_ID) {
+  if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
   if (accountUserId) {
     // The workspace player and editor resolve the same account original. It can
     // contain assets that the static viewer is deliberately unable to render.
-    window.location.replace(demoPlayURL(document.baseURI).href);
+    window.location.replace(demoPlayURL(document.baseURI, id).href);
     return null;
   }
   // Only a guest needs the public snapshot. Overlap its transfer with the
@@ -99,11 +105,14 @@ async function start(isCurrent) {
   loadingScene = controller;
   try {
     const [{startDemo}, snapshot] = await Promise.all([
-      import(/* webpackChunkName: "demo-scene" */ './DemoScene.js'),
-      fetchPublicScene(controller.signal)
+      id === 'original-hall'
+        ? import(/* webpackChunkName: "museum-scene" */ './MuseumScene.js')
+        : import(/* webpackChunkName: "demo-scene" */ './DemoScene.js'),
+      fetchPublicScene(id, controller.signal)
     ]);
     if (!isCurrent()) return null;
-    return startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+    return startDemo({configuration, snapshot, notice, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+      browser.context.publicSceneId = id;
       activeBrowser = browser;
       return () => {if (activeBrowser === browser) activeBrowser = null;};
     }});
@@ -137,8 +146,9 @@ try {
       byId('workspace-link').textContent = state.user ? 'Mi espacio ↗' : workspaceURL ? 'Iniciar sesión ↗' : 'Acceder al espacio ↗';
       setMenuActionLabel(byId('menu-account'),state.user?'Mi espacio':workspaceURL?'Iniciar sesión':'Mi espacio');
     },
-    async onStart() {return navigation.openDemo();}});
+    async onStart(scene) {return navigation.openDemo(scene.id);}});
   navigation = createWelcomeNavigation({
+    demoIds: PUBLIC_SCENE_IDS,
     showScreen(screen, {loading}) {
       document.querySelector('.viewer-header').dataset.screen=screen;
       gallery.hide(); byId('welcome').hidden = screen !== 'welcome';
@@ -162,6 +172,8 @@ try {
   window.smartTwinGallery = Object.freeze({getStats: () => ({...gallery.getStats(), screen: navigation.getStats().screen}), ready: gallery.ready});
   const follow = action => Promise.resolve(action()).catch(fail);
   byId('explore-demo').addEventListener('click', () => follow(() => navigation.openDemo()));
+  byId('explore-warehouse').addEventListener('click', () => follow(() => navigation.openDemo('vr-robot-dispatch')));
+  byId('demo-gallery').addEventListener('click', () => follow(() => navigation.gallery()));
   byId('explore-scenes').addEventListener('click', () => practiceURL?window.location.assign(practiceURL):follow(() => navigation.gallery()));
   byId('back-scenes').addEventListener('click', () => follow(() => navigation.gallery()));
   byId('home-link').addEventListener('click', () => follow(() => navigation.home()));

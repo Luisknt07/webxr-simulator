@@ -6,7 +6,12 @@ const {PUBLIC_PBR_FILES} = require('../../modules/logistica-industrial/functions
 const architecturalFinishes = require('../../modules/logistica-industrial/functions/presentacion/schema/architectural-finishes.cjs');
 const facilityDesigns = require('../../modules/logistica-industrial/functions/presentacion/schema/facility-designs.cjs');
 const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cjs');
-const SCENE='vr-robot-dispatch',FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg',`projects/smarttwin/previews/${SCENE}.png`,`projects/smarttwin/scenes/${SCENE}.json`,'projects/smarttwin/scenes/catalog.json'];
+const {PUBLIC_DEMO_IDS,PUBLIC_DEMO}=require('../../projects/smarttwin/public-scenes.js');
+const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','projects/smarttwin/scenes/catalog.json'];
+for(const id of PUBLIC_DEMO_IDS)FILES.push(`projects/smarttwin/previews/${id}.png`,`projects/smarttwin/scenes/${id}.json`);
+FILES.push('demo-shared.js','museum-scene.js','packages/render-three/vendor/basis_transcoder.js','packages/render-three/vendor/basis_transcoder.wasm');
+FILES.push(...['draco_decoder.js','draco_wasm_wrapper.js','draco_decoder.wasm'].map(name=>'packages/render-three/vendor/'+name));
+FILES.push(...require('../../modules/turismo/functions/museo/public-assets.cjs').files(require('../../modules/turismo/functions/museo/assets.js').default));
 FILES.push(...new Set([...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files]), 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt');
 FILES.push(...demoProductPhotos.files);
 FILES.push('controls.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav'));
@@ -36,18 +41,40 @@ function verifyPublic(options={}){
  const receipt=fs.readFileSync(path.join(directory,'publication.json'));
  assertPublicBytes(receipt);
  const manifest=JSON.parse(receipt.toString('utf8'));
- if(manifest.format!=='smarttwin.publication'||manifest.application!=='public-viewer'||JSON.stringify(manifest.scenes)!==JSON.stringify([SCENE]))throw Error('Only the selected public scene may be published.');
+ if(manifest.format!=='smarttwin.publication'||manifest.application!=='public-viewer'||JSON.stringify(manifest.scenes)!==JSON.stringify(PUBLIC_DEMO_IDS))throw Error('Only the selected public demos may be published, in their approved order.');
  if(!Array.isArray(manifest.files)||JSON.stringify(manifest.files.map(row=>row.path).sort())!==JSON.stringify(FILES.slice().sort()))throw Error('Unexpected public file allowlist.');
  const actual=[];function walk(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const f=path.join(dir,e.name);if(e.isSymbolicLink())throw Error('No links in public artifact.');if(e.isDirectory())walk(f);else if(e.isFile())actual.push(path.relative(directory,f).split(path.sep).join('/'));else throw Error('Unsupported public resource.');}}walk(directory);
  if(JSON.stringify(actual.sort())!==JSON.stringify(FILES.concat('publication.json').sort()))throw Error('Unlisted files cannot enter the public site.');
  let bytes=0;for(const row of manifest.files){const content=fs.readFileSync(path.join(directory,row.path));assertPublicBytes(content);bytes+=content.length;if(hash(content)!==row.sha256)throw Error('Public resource hash mismatch: '+row.path);}
  if(hash(fs.readFileSync(path.join(directory,'viewer.js')))!==manifest.bundleSha256)throw Error('Public bundle hash mismatch.');
  const catalog=JSON.parse(fs.readFileSync(path.join(directory,'projects/smarttwin/scenes/catalog.json'),'utf8'));
- if(!Array.isArray(catalog.scenes)||JSON.stringify(catalog.scenes.map(s=>s.id))!==JSON.stringify([SCENE]))throw Error('The public catalog exposes additional scenes.');
- const snapshot=JSON.parse(fs.readFileSync(path.join(directory,`projects/smarttwin/scenes/${SCENE}.json`),'utf8')),project=snapshot.project;
+ if(!Array.isArray(catalog.scenes)||JSON.stringify(catalog.scenes.map(s=>s.id))!==JSON.stringify(PUBLIC_DEMO_IDS))throw Error('The public catalog has unexpected scenes or order.');
+ const html=fs.readFileSync(path.join(directory,'index.html'),'utf8'),config=fs.readFileSync(path.join(directory,'config.js'),'utf8');
+ const version=file=>manifest.files.find(entry=>entry.path===file).sha256.slice(0,16);
+ for(const file of ['config.js','viewer.js']){
+  if(!html.includes(file+'?v='+version(file)))throw Error('Stale public resource URL: '+file);
+ }
+ for(const id of PUBLIC_DEMO_IDS){
+  const scenePath='projects/smarttwin/scenes/'+id+'.json', source=path.join(root,scenePath);
+  const snapshot=JSON.parse(fs.readFileSync(path.join(directory,scenePath),'utf8'));
+  verifySnapshot(snapshot,id);
+  if(fs.existsSync(source)&&JSON.stringify(JSON.parse(fs.readFileSync(source,'utf8')))!==JSON.stringify(snapshot))throw Error('The public build contains a stale scene. Repackage before deployment.');
+  const versioned=scenePath+'?v='+version(scenePath);
+  if(!config.includes(JSON.stringify(id)+':'+JSON.stringify(versioned))||!config.includes(JSON.stringify(id)+':'+JSON.stringify(version('projects/smarttwin/previews/'+id+'.png'))))throw Error('Stale public resource URL: '+scenePath);
+ }
+ return {root,directory,manifest,files:actual.length,bytes};
+}
+function verifySnapshot(snapshot,id){
+ const project=snapshot.project;
  const keys=(object,allowed)=>object&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).every(key=>allowed.includes(key));
  const document=project&&project.document,studio=document&&document.studio,access=project&&project.access;
- if(!keys(snapshot,['project'])||!keys(project,['id','name','revision','document','access','allowedRoomIds','publicSceneId'])||project.publicSceneId!==SCENE||!keys(access,['role','canEdit','canShare'])||access.role!=='public'||access.canEdit!==false||access.canShare!==false||!keys(document,['format','version','rooms','imports','studio'])||!Array.isArray(document.imports)||document.imports.length||!document.rooms||Object.keys(document.rooms).length!==1||!keys(studio,['version','environments','entities','spawns','missions','groups','startRoomId','facilityAppearances','demoWorkshopPanels'])||JSON.stringify(project.allowedRoomIds)!==JSON.stringify(Object.keys(document.rooms)))throw Error('The public snapshot has private or editable content.');
+ const hall=id==='original-hall';
+ if(!keys(snapshot,['project'])||!keys(project,['id','name','revision','document','access','allowedRoomIds','publicSceneId'])||project.publicSceneId!==id||project.id!=='public-'+id||
+    !keys(access,['role','canEdit','canShare'])||access.role!=='public'||access.canEdit!==false||access.canShare!==false||
+    !keys(document,['format','version','rooms','imports','studio'])||!Array.isArray(document.imports)||document.imports.length||!document.rooms||Object.keys(document.rooms).length!==1||
+    !keys(studio,hall?['version','scenes','startRoomId']:['version','environments','entities','spawns','missions','groups','startRoomId','facilityAppearances','demoWorkshopPanels'])||JSON.stringify(project.allowedRoomIds)!==JSON.stringify(Object.keys(document.rooms)))throw Error('The public snapshot has private or editable content.');
+ if(hall && (studio.startRoomId!=='hall'||JSON.stringify(studio.scenes)!==JSON.stringify([{id:'hall',name:'Sala principal'}])||
+    JSON.stringify(document.rooms.hall)!==JSON.stringify({overrides:[],additions:[]})))throw Error('The museum must use only the native hall.');
  if(studio.demoWorkshopPanels!==undefined&&studio.demoWorkshopPanels!==1)throw Error('The public snapshot has an invalid workshop panel version.');
  const appearances=studio.facilityAppearances;
  if(appearances!==undefined){
@@ -58,6 +85,7 @@ function verifyPublic(options={}){
    facilityDesigns.normalize(appearance);
   }
  }
+ if(id!==PUBLIC_DEMO.id)return;
  // A consistent old bundle can have perfectly valid hashes. Reject the old
  // workshop and a package generated before the current scene was saved.
  const records=document.rooms[project.allowedRoomIds[0]].additions || [];
@@ -66,14 +94,6 @@ function verifyPublic(options={}){
  for(const [type,mode] of required){
   if(panels.filter(item=>item.type===type&&(!mode||item.startMode===mode)).length!==1)throw Error('Missing or duplicated public workshop panel: '+(mode||type));
  }
- const scenePath='projects/smarttwin/scenes/'+SCENE+'.json', source=path.join(root,scenePath);
- if(fs.existsSync(source)&&JSON.stringify(JSON.parse(fs.readFileSync(source,'utf8')))!==JSON.stringify(snapshot))throw Error('The public build contains a stale scene. Repackage before deployment.');
- const html=fs.readFileSync(path.join(directory,'index.html'),'utf8'),config=fs.readFileSync(path.join(directory,'config.js'),'utf8');
- const version=file=>manifest.files.find(entry=>entry.path===file).sha256.slice(0,16);
- for(const file of ['config.js','viewer.js',scenePath]){
-  if(!(file===scenePath?config:html).includes(file+'?v='+version(file)))throw Error('Stale public resource URL: '+file);
- }
- return {root,directory,manifest,files:actual.length,bytes};
 }
 module.exports={verifyPublic,SCENE,FILES,STUDY_FILES,CAD_NOTES};
-if(require.main===module){const result=verifyPublic();console.log('Verified public viewer: '+result.files+' files, one scene, '+result.manifest.bundleSha256);}
+if(require.main===module){const result=verifyPublic();console.log('Verified public viewer: '+result.files+' files, '+result.manifest.scenes.length+' scenes, '+result.manifest.bundleSha256);}

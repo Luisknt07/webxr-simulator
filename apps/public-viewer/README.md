@@ -1,7 +1,13 @@
 # Public viewer
 
-Independent anonymous application for **one** curated example: `vr-robot-dispatch`.
-It loads the actual source → robot → pallet conveyor → manually driven forklift
+The public viewer opens the museum hall at `#demostracion` and the warehouse at
+`#demostracion/vr-robot-dispatch`. Both cards are available at `#escenarios`.
+The ordered list in `projects/smarttwin/public-scenes.js` drives navigation,
+packaging, publication checks and the public API. Keep personal projects out of it.
+
+The museum reuses the native stations, portals and deferred room textures.
+A static Basis worker decodes the reviewed textures without enabling dynamic
+JavaScript evaluation on the page. The warehouse loads the actual source → robot → pallet conveyor → manually driven forklift
 → stock-bay simulation. The robot batch is two pallets / eight boxes. A separate
 eight-carton line connects a belt, rollers, a 90° curve and a discharge belt.
 There is one robot and no standalone analytics monitor in this recipe.
@@ -23,8 +29,7 @@ anisotropy is capped at four. Static messages redraw only for content changes
 or resolution upgrades. `tooling/qa/contextual-message-clarity.cjs <sha256>`
 captures close, distant and oblique views and verifies stereo allocation limits.
 
-This entry does not construct SceneEditor, StudioExperience, rooms, stations,
-accounts, galleries, AI, CAD or an asset-import library. `SelectedSceneDocument`
+Both entries keep authoring, personal saves and the private asset library in the authenticated workspace. `SelectedSceneDocument`
 is a read-only format-1 adapter; shared equipment identities, node paths and
 production runtime custody remain intact. It is deliberately not a general
 project importer. Domain geometry and runtime imports are an explicit legacy
@@ -48,14 +53,10 @@ explicit C or Shift+R request. Boarding returns to the native overhead map. Advi
 route sweeps are omitted in this free-play lesson; actual driving and native
 pickup/drop validation remain active. Other scenes keep their automatic views.
 
-Static allowlist:
-
-* `index.html`, `viewer.js`, `viewer.css`, `config.js`;
-* `projects/smarttwin/scenes/vr-robot-dispatch.json`;
-* an optional generated catalog containing only that scene.
-
-No external meshes, photographs, fonts, audio, textures or workers are requested
-by this example. Prefabs, flooring, controller rays and labels are procedural.
+The static allowlist in `tooling/deploy/verify-public.cjs` covers the two
+read-only snapshots, thumbnails, reduced catalogue, shared renderer and
+per-scene bundles. The museum brings its local models, audio and textures.
+Only the selected scene starts a renderer. Warehouse prefabs and flooring are procedural.
 CollisionWorld can use its synchronous geometry tree; this app does not invoke
 the optional worker-preparation APIs. CAD/optimizer workers do not belong in its
 artifact. Preserve the repository's Three r112 instancing compatibility loader
@@ -63,8 +64,7 @@ in the public compilation, with one Three realm shared across core adapters.
 
 `config.js` contains public deployment addresses, never secrets. `apiOrigin`
 or `workspaceURL` points the sign-in link to the authenticated service. Without
-configuration the link explains how to obtain private access. The demo
-makes no API requests and keeps no project or account state in browser storage.
+configuration the link explains how to obtain private access. On static hosting the demos make no API requests and keep no project or account state in browser storage.
 Relative scene paths support a Pages subdirectory. The private workspace and
 its examples are independent server/authenticated contributions.
 

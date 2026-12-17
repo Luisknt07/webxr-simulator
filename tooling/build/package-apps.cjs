@@ -13,7 +13,9 @@ const {PUBLIC_PBR_FILES} = require('../../modules/logistica-industrial/functions
 const architecturalFinishes = require('../../modules/logistica-industrial/functions/presentacion/schema/architectural-finishes.cjs');
 const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cjs');
 const ROOT = path.resolve(__dirname, '../..');
-const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = 'vr-robot-dispatch';
+const {PUBLIC_DEMO_IDS} = require('../../projects/smarttwin/public-scenes.js');
+const museumFiles = require('../../modules/turismo/functions/museo/public-assets.cjs').files(require('../../modules/turismo/functions/museo/assets.js').default);
+const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = PUBLIC_DEMO_IDS[0];
 const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
 const PUBLIC_CONTROL_STYLES = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
@@ -24,7 +26,7 @@ const PUBLIC_CONTROL_STYLES = [
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);
 const ASSET_CODE = new Set(['packages/tools/ai/assets/native-texture-ai-worker.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs']);
-const COMPILED = {'public-viewer': ['viewer.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
+const COMPILED = {'public-viewer': ['viewer.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
 const PRIVATE_SEGMENTS = new Set(['server', 'data', 'tests', 'test', 'node_modules', '.git', '.codex', '.agents']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const posix = value => value.split(path.sep).join('/');
@@ -210,6 +212,12 @@ function makePlan(root, application, compilation, fresh = false) {
   }
   let scenes = [];
   if (application === 'public-viewer') {
+    for (const file of [...museumFiles, ...VENDOR_FILES]) add(file, file);
+    // The r112 loader normally assembles this worker in a blob. Publish the
+    // same decoder as a self-contained worker for the strict public page.
+    const basisWorker = require('three/examples/jsm/loaders/BasisTextureLoader.js').BasisTextureLoader.BasisWorker;
+    const transcoder = 'packages/render-three/vendor/basis_transcoder.js';
+    files.get(transcoder).bytes = Buffer.concat([read(root,transcoder), Buffer.from('\n;(' + basisWorker.toString() + ')();\n')]);
     add('viewer.css', 'apps/public-viewer/viewer.css'); add('config.js', 'apps/public-viewer/config.js');
     for (const file of demoProductPhotos.files) add(file, file);
     for (const file of [...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files, 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt']) add(file, file);
@@ -235,25 +243,32 @@ function makePlan(root, application, compilation, fresh = false) {
     }
     add('cover.jpg', 'modules/turismo/assets/smart-twin-cover.jpg');
     add('welcome.css', 'apps/public-viewer/welcome.css');
-    const previewPath = 'projects/smarttwin/previews/' + PUBLIC_SCENE + '.png';
-    add(previewPath, previewPath);
-    const scenePath = 'projects/smarttwin/scenes/' + PUBLIC_SCENE + '.json';
-    const scene = JSON.parse(read(root, scenePath)); if (!scene.project || scene.project.publicSceneId !== PUBLIC_SCENE) error('invalid_public_scene', 'The public scene must identify vr-robot-dispatch.');
-    add(scenePath, scenePath);
-    // Version the scene before the configuration, then version every local
+    // Version each scene before the configuration, then version every local
     // startup dependency using its final bytes. No date strings to maintain.
     const content = name => files.get(name).bytes ?? read(root, files.get(name).source);
     const versioned = name => name + '?v=' + digest(content(name)).slice(0, 16);
+    const catalogPath = 'projects/smarttwin/scenes/catalog.json', catalog = JSON.parse(read(root, catalogPath));
+    const sceneURLs = {}, previewVersions = {};
+    const rows = PUBLIC_DEMO_IDS.map(id => {
+      const matches = Array.isArray(catalog.scenes) ? catalog.scenes.filter(item => item?.id === id) : [];
+      if (matches.length !== 1 || matches[0].public !== true) error('invalid_public_catalog', 'Missing or duplicate public example: ' + id);
+      const scenePath = 'projects/smarttwin/scenes/' + id + '.json', previewPath = 'projects/smarttwin/previews/' + id + '.png';
+      const scene = JSON.parse(read(root, scenePath));
+      if (scene.project?.publicSceneId !== id) error('invalid_public_scene', 'Mismatched public scene: ' + id);
+      add(scenePath, scenePath); add(previewPath, previewPath);
+      sceneURLs[id] = versioned(scenePath);
+      previewVersions[id] = digest(content(previewPath)).slice(0, 16);
+      const row = {};
+      for (const key of ['id', 'roomId', 'name', 'templateId', 'collection', 'difficulty', 'mode', 'projectId', 'revision', 'public', 'included', 'original']) if (Object.hasOwn(matches[0], key)) row[key] = matches[0][key];
+      return row;
+    });
     files.get('config.js').bytes = Buffer.from(content('config.js').toString('utf8')
-      .replaceAll(scenePath, versioned(scenePath))
-      .replace("previewVersion: ''", "previewVersion: '" + digest(content(previewPath)).slice(0, 16) + "'"));
+      .replace('sceneURLs: {}', 'sceneURLs: ' + JSON.stringify(sceneURLs))
+      .replace('previewVersions: {}', 'previewVersions: ' + JSON.stringify(previewVersions)));
     files.get('index.html').bytes = Buffer.from(content('index.html').toString('utf8').replace(
       /\b(src|href)="([^"?#]+\.(?:js|css))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
-    const catalog = JSON.parse(read(root, 'projects/smarttwin/scenes/catalog.json')), matches = Array.isArray(catalog.scenes) ? catalog.scenes.filter(item => item && item.id === PUBLIC_SCENE) : [];
-    if (matches.length !== 1 || matches[0].public !== true) error('invalid_public_catalog', 'The public catalog must declare the selected public scene once.');
-    const row = {}; for (const key of ['id', 'roomId', 'name', 'templateId', 'collection', 'difficulty', 'mode', 'projectId', 'revision', 'public', 'included']) if (Object.hasOwn(matches[0], key)) row[key] = matches[0][key];
-    add('projects/smarttwin/scenes/catalog.json', null, Buffer.from(JSON.stringify({scenes: [row], maxActive: 1, requiresLogin: false, previewAllExamples: false, includedCount: 1}) + '\n'));
-    scenes = [PUBLIC_SCENE];
+    add(catalogPath, null, Buffer.from(JSON.stringify({scenes: rows, maxActive: rows.length, requiresLogin: false, previewAllExamples: false, includedCount: rows.length}) + '\n'));
+    scenes = [...PUBLIC_DEMO_IDS];
   } else if (application === 'core-empty') add('core.css', 'apps/core-empty/core.css');
   else {
     add('catalogue.html', 'apps/workspace/catalogue.html');

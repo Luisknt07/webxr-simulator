@@ -14,6 +14,7 @@ export function enter(ctx) {
 }
 
 export function setup(ctx, hall) {
+  zoom.object = zoom.painting = zoom.controller = null; zoom.animation = 0;
   ctx.editorPaintingZoom = (delta, time) => execute(ctx, delta, time);
   for (let i in PAINTINGS) {
     let painting = PAINTINGS[i];

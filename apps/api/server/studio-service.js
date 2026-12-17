@@ -109,8 +109,11 @@ class StudioService {
     this.allowBootstrapRegistration = options.allowBootstrapRegistration === true;
     this.requireSecureCookies = options.requireSecureCookies !== false;
     this.roomLimit=options.roomLimit||10;
-    this.publicSceneId = options.publicSceneId === undefined ? 'vr-robot-dispatch' : options.publicSceneId;
-    if (this.publicSceneId !== null && !/^[a-z0-9-]{1,80}$/.test(this.publicSceneId)) throw new Error('El perfil público no es válido.');
+    const ids = options.publicSceneIds ?? (options.publicSceneId === null ? null : [options.publicSceneId ?? 'vr-robot-dispatch']);
+    if (ids !== null && (!Array.isArray(ids) || !ids.length || ids.length > 2 || new Set(ids).size !== ids.length ||
+      ids.some(id => typeof id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(id)))) throw new Error('El perfil público no es válido.');
+    this.publicSceneIds = ids && Object.freeze([...ids]);
+    this.publicSceneId = ids?.[0] ?? null;
     this.exampleCatalogPath = options.exampleCatalogPath;
     this.projectionsDir = options.projectionsDir;
     this.frameworkModulesRoot = options.frameworkModulesRoot;

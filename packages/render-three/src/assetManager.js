@@ -112,6 +112,20 @@ export function loadAssets(renderer, basePath, assets, onComplete, onProgress, d
     if (records.some(record => record.extension === 'basis')) {
       basisLoader = new BasisTextureLoader();
       basisLoader.setTranscoderPath(BASIS_LIB_PATH);
+      if (renderer.staticBasisWorker) {
+        // Use the prepackaged r112 worker on the public viewer. The workspace
+        // keeps the stock loader and its unmodified vendor files.
+        basisLoader._initTranscoder = function() {
+          if (!this.transcoderPending) {
+            this.workerSourceURL = BASIS_LIB_PATH + 'basis_transcoder.js';
+            this.transcoderPending = fetch(BASIS_LIB_PATH + 'basis_transcoder.wasm').then(response => {
+              if (!response.ok) throw Error('No se pudo cargar el decodificador de texturas.');
+              return response.arrayBuffer();
+            }).then(binary => {this.transcoderBinary = binary;});
+          }
+          return this.transcoderPending;
+        };
+      }
       try {
         basisLoader.detectSupport(renderer);
       } catch (error) {

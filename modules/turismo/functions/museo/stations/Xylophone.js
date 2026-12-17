@@ -109,6 +109,7 @@ function removeStick(stick) {
 }
 
 export function setup(ctx, hall) {
+  notes.length = sticks.length = 0; homes.clear(); tips.clear(); lastTick = null;
   context = ctx; hallRef = hall; listener = new THREE.AudioListener();
   for (let i = 0; i < 13; i++) {
     const note = hall.getObjectByName('xnote0' + (i < 10 ? '0' + i : i));

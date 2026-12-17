@@ -9,7 +9,7 @@ async function run(expected){
  try{await withBrowser(fixture,report,async b=>{
   const shot=async name=>{const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');
-  await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Scenario unavailable.',90000);
+  await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo?.interactions'),'Scenario unavailable.',90000);
   report.dashboard=await b.call(()=>{document.querySelector('[data-tour-tool="dashboard"]').click();const c=smartTwinViewer.context;return{open:document.querySelector('.demo-operations').open,blocked:c.publicDialogOpen,continues:c.demoOperationsOpen,time:c.demo.simulation.time,cards:document.querySelectorAll('.demo-operations-kpis strong').length};});
   assert(report.dashboard.open&&report.dashboard.blocked&&report.dashboard.continues);assert.equal(report.dashboard.cards,12);
   await b.until(()=>b.call(time=>smartTwinViewer.context.demo.simulation.time>time+1,report.dashboard.time),'Opening the dashboard froze production.');

@@ -3,13 +3,23 @@
 // Preview applies only to bundled examples. User permissions and the saved
 // selection of two public rooms remain independent and reversible.
 const POLICY = Object.freeze({previewAllExamples: true});
-// One public scene only. Its dedicated recipe extends the native transfer cell
+// The warehouse recipe extends the native transfer cell
 // without modifying private lessons or publishing user-authored projects.
 const PUBLIC_DEMO = Object.freeze({id: 'vr-robot-dispatch', templateId: 'vr-robot-dispatch', baseTemplateId: 'vr-robot-transfer',
   name: 'SMART-TWIN · Demostración integrada',
   description: 'Un robot, seis transportadores conectados, montacargas y almacén con puertas y guías interactivas.',
   objective: 'Gestionar recepción, cantidades, inspección y despacho con productos y equipos conectados.',
   tasks: Object.freeze(['Prepara productos y cantidades en RECEPCIÓN y autoriza su entrada.', 'Inspecciona las cargas, controla las máquinas y transporta los pallets al almacén o despacho.', 'Confirma Expedir tras la inspección final y termina por la puerta SALIDA.'])});
+// The first curated example is the welcome action. Never derive this list
+// from the private library, a saved account or a URL parameter.
+const PUBLIC_DEMOS = Object.freeze([
+  Object.freeze({id: 'original-hall', roomId: 'hall', original: true, name: 'Sala principal',
+    description: 'Explora el museo en 3D, toca el xilófono y visita los panoramas a través de los portales.',
+    objective: 'Descubre las obras, los instrumentos y los espacios interactivos de la sala.',
+    tasks: Object.freeze(['Acércate a las pinturas para ver sus detalles.', 'Selecciona un portal o una esfera para cambiar de espacio.', 'Usa Volver a la sala para regresar al museo.'])}),
+  PUBLIC_DEMO
+]);
+const PUBLIC_DEMO_IDS = Object.freeze(PUBLIC_DEMOS.map(scene => scene.id));
 const SCENES = Object.freeze([
   Object.freeze({id: 'l-transfer', name: 'Transferencia rectangular a 90°', roomId: 'hall'}),
   Object.freeze({id: 'inspection-sorting', name: 'Inspección y clasificación', roomId: 'sound'})
@@ -32,4 +42,4 @@ function project(document, scene) {
     access: {role: 'public', canEdit: false, canShare: false}, allowedRoomIds: [scene.roomId], publicSceneId: scene.id};
 }
 
-module.exports = {POLICY, PUBLIC_DEMO, SCENES, project};
+module.exports = {POLICY, PUBLIC_DEMO, PUBLIC_DEMOS, PUBLIC_DEMO_IDS, SCENES, project};

@@ -328,9 +328,12 @@ class ProjectAccess {
   }
   publicCatalog() {
     if (this.service.publicSceneId) {
-      const scene = this.exampleCatalog().scenes.find(value => value.id === this.service.publicSceneId);
-      if (!scene) fail(503, 'El escenario público no está disponible.', 'public_scene_unavailable');
-      return {scenes:[Object.assign({}, scene, {projectId:'public-' + scene.id, public:true, revision:1})], maxActive:1, requiresLogin:true, previewAllExamples:false, fixedPublicScene:true};
+      const scenes = this.service.publicSceneIds.map(id => {
+        const scene = this.exampleCatalog().scenes.find(value => value.id === id);
+        if (!scene) fail(503, 'El escenario público no está disponible.', 'public_scene_unavailable');
+        return {...scene, projectId:'public-' + id, public:true, revision:1};
+      });
+      return {scenes, maxActive:scenes.length, requiresLogin:true, previewAllExamples:false, fixedPublicScene:true};
     }
     if (this.previewAllExamples()) return Object.assign({}, this.exampleCatalog(), {previewAllExamples: true, requiresLogin: false});
     const scenes = this.db.prepare('SELECT * FROM studio_public_scenes WHERE enabled=1 ORDER BY rowid LIMIT 2').all().map(row => ({id: row.id, name: row.name, projectId: 'public-' + row.id, roomId: row.room_id, revision: row.project_id ? this.store._requireProject(row.project_id).revision : 1, public: true}));
@@ -345,7 +348,7 @@ class ProjectAccess {
     return copy(this.exampleProjects.get(sceneId));
   }
   publicProject(sceneId) {
-    if (this.service.publicSceneId) {if (sceneId !== this.service.publicSceneId) fail(404, 'Esta escena requiere autenticación.', 'not_found'); return this.exampleProject(sceneId);}
+    if (this.service.publicSceneId) {if (!this.service.publicSceneIds.includes(sceneId)) fail(404, 'Esta escena requiere autenticación.', 'not_found'); return this.exampleProject(sceneId);}
     if (this.previewAllExamples()) return this.exampleProject(sceneId);
     const row = this.db.prepare('SELECT * FROM studio_public_scenes WHERE id=? AND enabled=1').get(sceneId); if (!row) fail(404, 'Esta escena no está publicada.', 'not_found');
     const project = row.project_id ? this.store.getProject(row.project_id) : {revision: 1, document: this.defaultDocument()};
@@ -381,7 +384,7 @@ class ProjectAccess {
   publicationSettings() {if(this.service.publicSceneId) return Object.assign({locked:true},this.publicCatalog()); return {previewAllExamples: this.previewAllExamples(), scenes: this.db.prepare('SELECT id,project_id AS projectId,room_id AS roomId,name,enabled,asset_ids AS assetIds FROM studio_public_scenes ORDER BY rowid').all().map(row => Object.assign({}, row, {enabled: !!row.enabled, assetIds: JSON.parse(row.assetIds)}))};}
   configurePublic(user, scenes, options = {}) {
     if (!this.admin(user)) fail(403, 'Solo el administrador publica escenas.', 'owner_required');
-    if (this.service.publicSceneId) fail(403, 'El perfil público contiene un único escenario fijo.', 'public_policy_locked');
+    if (this.service.publicSceneId) fail(403, 'El perfil público tiene una selección fija de escenarios.', 'public_policy_locked');
     if (options.previewAllExamples !== undefined && typeof options.previewAllExamples !== 'boolean') fail(400, 'El modo de ejemplos públicos debe ser verdadero o falso.');
     if (scenes === undefined) {if (options.previewAllExamples === undefined) fail(400, 'Falta la selección o política pública.'); this.db.prepare("INSERT OR REPLACE INTO studio_settings(key,value) VALUES('public-examples-preview',?)").run(options.previewAllExamples ? '1' : '0'); return this.publicCatalog();}
     if (!Array.isArray(scenes) || scenes.length > 100 || scenes.filter(value => value.enabled !== false).length > 2) fail(400, 'Publica como máximo dos escenas activas.', 'public_scene_limit');
@@ -401,7 +404,7 @@ class ProjectAccess {
   canDownloadExamples(req) { return !!this.service.user(req, false); }
   canDownloadPublicExample(req, filename) {
     if (!/^[a-z0-9-]+\.json$/.test(filename)) return false;
-    if (this.service.publicSceneId) return !!this.service.user(req, false) || filename === this.service.publicSceneId + '.json';
+    if (this.service.publicSceneId) return !!this.service.user(req, false) || this.service.publicSceneIds.some(id => filename === id + '.json');
     if (filename === 'catalog.json' || this.previewAllExamples() || this.service.user(req, false)) return true;
     const sceneId = filename.slice(0, -5);
     return this.publicCatalog().scenes.some(scene => scene.id === sceneId);

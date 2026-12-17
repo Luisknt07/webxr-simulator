@@ -13,11 +13,11 @@ async function run() {
   const password = 'Disposable-Entry-' + randomBytes(16).toString('hex'), fixture = await startFixture(password);
   try {
     const publicList = await request(fixture.origin, '/api/public/scenes');
-    assert.deepEqual(publicList.json.scenes.map(scene => scene.id), ['vr-robot-dispatch']);
+    assert.deepEqual(publicList.json.scenes.map(scene => scene.id), ['original-hall','vr-robot-dispatch']);
     assert.equal((await request(fixture.origin, '/workspace/bundle.js')).status, 401);
     assert.equal((await request(fixture.origin, '/api/library/scenes')).status, 401);
     assert.equal((await request(fixture.origin, '/data/studio.sqlite')).status, 404);
-    report.anonymousAccess = {publicScenes: 1, workspaceBundle: 401, library: 401, database: 404};
+    report.anonymousAccess = {publicScenes: publicList.json.scenes.length, workspaceBundle: 401, library: 401, database: 404};
     await withBrowser(fixture, report, async b => {
       await b.send('Emulation.setFocusEmulationEnabled', {enabled: true});
       const until = (callback,message,timeout=45000) => b.until(callback,message,timeout);

@@ -38,10 +38,23 @@ test('a valid but outdated packaged warehouse cannot replace a newer source scen
  fs.writeFileSync(file,JSON.stringify(newer));
  assert.throws(()=>verifyPublic({root}),/stale scene/);
 });
-test('Pages receives only one verified scene, even with sensitive repository siblings',t=>{
+test('Pages receives only the two curated demos, even with sensitive repository siblings',t=>{
  const root=fixture(t);fs.mkdirSync(path.join(root,'data'));fs.writeFileSync(path.join(root,'data/private.sqlite'),'private');fs.writeFileSync(path.join(root,'.env'),'secret fixture');
- const result=preparePages({root,revision:'a'.repeat(40)});assert.equal(result.files,FILES.length+1);assert.equal(result.publication.revision,'a'.repeat(40));assert.equal(fs.existsSync(path.join(result.target,'data')),false);assert.equal(fs.existsSync(path.join(result.target,'.env')),false);assert.equal(fs.existsSync(path.join(result.target,'.nojekyll')),true);assert.equal(STUDY_FILES.length,9);assert.equal(CAD_NOTES.length,3);for(const file of STUDY_FILES.concat(CAD_NOTES,'welcome.css','demo-scene.js'))assert(fs.statSync(path.join(result.target,file)).isFile());
+ const result=preparePages({root,revision:'a'.repeat(40)});assert.deepEqual(result.publication.scenes,['original-hall','vr-robot-dispatch']);assert.equal(result.files,FILES.length+1);assert.equal(result.publication.revision,'a'.repeat(40));assert.equal(fs.existsSync(path.join(result.target,'data')),false);assert.equal(fs.existsSync(path.join(result.target,'.env')),false);assert.equal(fs.existsSync(path.join(result.target,'.nojekyll')),true);assert.equal(STUDY_FILES.length,9);assert.equal(CAD_NOTES.length,3);for(const file of STUDY_FILES.concat(CAD_NOTES,'welcome.css','demo-scene.js'))assert(fs.statSync(path.join(result.target,file)).isFile());
 });
+test('publication rejects a reordered landing demo and private content injected into the museum',t=>{
+ const root=fixture(t), dir=path.join(root,'artifacts/public-viewer'), receipt=path.join(dir,'publication.json');
+ const manifest=JSON.parse(fs.readFileSync(receipt));
+ fs.writeFileSync(receipt,JSON.stringify({...manifest,scenes:[...manifest.scenes].reverse()}));
+ assert.throws(()=>verifyPublic({root}),/approved order/);
+ const file='projects/smarttwin/scenes/original-hall.json', source=path.join(dir,file), snapshot=JSON.parse(fs.readFileSync(source));
+ snapshot.project.document.rooms.hall.additions.push({name:'not in the public example'});
+ const bytes=Buffer.from(JSON.stringify(snapshot));fs.writeFileSync(source,bytes);
+ manifest.files.find(item=>item.path===file).sha256=createHash('sha256').update(bytes).digest('hex');
+ fs.writeFileSync(receipt,JSON.stringify(manifest));
+ assert.throws(()=>verifyPublic({root}),/only the native hall/);
+});
+
 test('matching hashes cannot publish a provider credential in a reviewed asset',t=>{
  const root=fixture(t),dir=path.join(root,'artifacts/public-viewer'),file=STUDY_FILES[0];
  const target=path.join(dir,file),manifestPath=path.join(dir,'publication.json');

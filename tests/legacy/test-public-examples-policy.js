@@ -38,7 +38,7 @@ async function run() {
     assert.equal(api.studio.access.canDownloadPublicExample({headers: {}}, 'l-transfer.json'), true); assert.equal(api.studio.access.canDownloadPublicExample({headers: {}}, '../private.json'), false);
     assert.equal(api.studio.access.canDownloadPublicExample({headers: {cookie: ordinary.cookie}}, 'cedi-sorting.json'), true, 'Signed-in example access remains available in restricted mode.');
     const publication = require('../../tooling/deploy/verify-public.cjs').verifyPublic();
-    assert.deepEqual(publication.manifest.scenes, ['vr-robot-dispatch'], 'Production static files retain the reviewed single-scene allowlist.');
+    assert.deepEqual(publication.manifest.scenes, ['original-hall','vr-robot-dispatch'], 'Production static files retain the reviewed two-scene allowlist.');
     assert.deepEqual(api.studio.access.publicationSettings().scenes, beforeSelection, 'Reverting preview restores the untouched publication selection.');
     const restored = await request('/publication/scenes', 'PUT', {previewAllExamples: true}, admin.cookie); assert.equal(restored.body.scenes.length, expectedInventory.includedCount); assert.equal(JSON.stringify(store.getProject(privateProject.id)), beforePrivate);
     assert.equal((await request('/publication/scenes', 'PUT', {previewAllExamples: 'yes'}, admin.cookie)).status, 400); assert.equal(errors.length, 0);

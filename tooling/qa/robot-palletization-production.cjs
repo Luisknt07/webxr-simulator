@@ -11,7 +11,7 @@ async function run({expectedWorkspaceSha256,expectedPublicSha256}={}){
  const report={startedAt:new Date().toISOString(),workspaceSha256:expectedWorkspaceSha256,publicSha256:expectedPublicSha256,anonymous:true,temporaryDataOnly:true,externalServicesUsed:false,poseFabrication:false,physicalQuestTest:false,exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[],chunks:[]};
  const fixture=await startFixture('Disposable-Palletization-'+randomBytes(16).toString('hex'),{voice:{enabled:false,key:''}});
  try{
-  const scenes=await request(fixture.origin,'/api/public/scenes');assert.equal(scenes.status,200);assert.deepEqual(scenes.json.scenes.map(scene=>scene.id),['vr-robot-dispatch']);
+  const scenes=await request(fixture.origin,'/api/public/scenes');assert.equal(scenes.status,200);assert.deepEqual(scenes.json.scenes.map(scene=>scene.id),['original-hall','vr-robot-dispatch']);
   // The API fixture mounts the public artifact at /; /workspace is private.
   const served=await request(fixture.origin,'/viewer.js');assert.equal(served.status,200);assert.equal(served.sha256,expectedPublicSha256);report.servedPublicBundleSha256=served.sha256;
   await withBrowser(fixture,report,async browser=>{

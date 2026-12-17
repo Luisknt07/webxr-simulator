@@ -10,7 +10,7 @@ async function run(expected){
  try{await withBrowser(fixture,report,async b=>{
   const shot=async name=>{const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
   await b.send('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 OculusBrowser/40.0 Chrome/136.0 Mobile VR Safari/537.36'});
-  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>10'),'Scenario unavailable.',90000);
+  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>10'),'Scenario unavailable.',90000);
   report.setup=await b.call(()=>{
    const a=smartTwinViewer,T=a.THREE,c=a.context,d=c.demo,dr=d.driving;c.renderer.setAnimationLoop(null);
    const session=new EventTarget();session.visibilityState='visible';session.frameRate=72;session.inputSources=[];c.renderer.xr.getSession=()=>session;c.renderer.xr.getReferenceSpace=()=>session;c.renderer.xr.getCamera=()=>c.camera;c.vrMode=true;document.body.classList.add('immersive');c.input.xrChanged(true);

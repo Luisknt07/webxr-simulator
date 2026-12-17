@@ -402,7 +402,7 @@ async function run() {
     await withBrowser(fixture,report,async browser => {
       await browser.send('Page.navigate',{url:fixture.origin+'/'});
       await browser.until(() => browser.evaluate('!!window.smartTwinGallery'),'Public gallery unavailable.');
-      await browser.evaluate('document.querySelector("#explore-demo").click()');
+      await browser.evaluate('document.querySelector("#explore-warehouse").click()');
       await browser.until(() => browser.evaluate('!!window.smartTwinViewer?.context.demo?.monitors?.entries.size'),'Public monitor unavailable.',90000);
       await exercisePanel(browser);
       const ids = await browser.call(() => smartTwinViewer.context.demo.monitors.progress.saves.map(row => row.id));

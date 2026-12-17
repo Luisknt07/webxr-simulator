@@ -6,7 +6,7 @@ async function run(expected,baseline=false){
  assert.equal(createHash('sha256').update(fs.readFileSync(path.join(ROOT,'artifacts/public-viewer/viewer.js'))).digest('hex'),expected);fs.mkdirSync(OUT,{recursive:true});
  const report={hash:expected,baseline,exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[]},fixture=await startFixture('Disposable-Desktop-Cab-'+randomBytes(16).toString('hex'),{voice:{enabled:false,key:''}});fixture.renderBackend='d3d11';
  try{await withBrowser(fixture,report,async b=>{
-  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>12'),'Demo unavailable.',90000);
+  await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo&&smartTwinViewer.getStats().frameCount>12'),'Demo unavailable.',90000);
   await b.call(()=>{
    const a=smartTwinViewer,c=a.context,d=c.demo,dr=d.driving,s=d.simulation,timings={},renders=[],frames=[];let lastFrame=performance.now();
    const wrap=(o,k,name)=>{const fn=o&&o[k];if(typeof fn!=='function')return;o[k]=function(...args){const start=performance.now();try{return fn.apply(this,args);}finally{const list=timings[name]||(timings[name]=[]);if(list.length<5000)list.push(performance.now()-start);}};};

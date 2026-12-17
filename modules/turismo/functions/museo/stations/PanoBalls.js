@@ -16,6 +16,7 @@ export function enter(ctx) {
 }
 
 export function setup(ctx, hall) {
+  panoBalls = []; panoballsParent = new THREE.Object3D();
   const assets = ctx.assets;
   hallRef = hall;
 

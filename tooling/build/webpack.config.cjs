@@ -11,6 +11,11 @@ publicViewer.module.rules.push({
 });
 // Keep the static allowlist stable but invalidate lazy chunks independently.
 publicViewer.output.chunkFilename='[name].js?v=[contenthash:16]';
+// Share the renderer and controls between the two lazy scenes. The welcome
+// page loads neither Three.js nor the scene-specific code.
+publicViewer.optimization.splitChunks={chunks:'async',minSize:0,cacheGroups:{
+  default:false,defaultVendors:false,renderer:{name:'demo-shared',minChunks:2,reuseExistingChunk:true}
+}};
 const workspace=application('workspace','apps/workspace/src/index.js','bundle.js');
 // The catalogue is a DOM/data entry: visiting /play never imports the 3D world.
 workspace.entry={bundle:path.join(ROOT,'apps/workspace/src/index.js'),'scenario-library':path.join(ROOT,'apps/workspace/src/scenario-library.js')};

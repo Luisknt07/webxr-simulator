@@ -13,7 +13,7 @@ async function run(expected){
   const shot=async name=>{const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
   await b.send('Emulation.setDeviceMetricsOverride',{width:1500,height:1080,deviceScaleFactor:1,mobile:false});
   await b.send('Page.navigate',{url:fixture.origin+'/'});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Welcome unavailable.');
-  await b.evaluate('document.querySelector("#explore-demo").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Compiled viewer unavailable.',90000);
+  await b.evaluate('document.querySelector("#explore-warehouse").click()');await b.until(()=>b.evaluate('!!window.smartTwinViewer?.context.demo'),'Compiled viewer unavailable.',90000);
   report.poses=await b.call(()=>{
    const {context:c,THREE:T}=smartTwinViewer;c.renderer.setAnimationLoop(null);
    const controller=c.input.controllers[0],visual=controller.userData.gripObject.xrInputVisual;

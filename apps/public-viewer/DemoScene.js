@@ -23,10 +23,9 @@ import WorkshopBrowserSurface from '../../packages/tools/collaboration/src/Works
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 import FacilityLayoutPanel from '../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import FacilityLayoutBoard from '../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
-import {PUBLIC_SCENE_ID} from './GalleryData.mjs';
+import {PUBLIC_SCENE_IDS} from './GalleryData.mjs';
 
 const byId = id => document.getElementById(id);
-const VIEWER_WORLD_ID = 'public-' + PUBLIC_SCENE_ID;
 
 function pose(ctx, mode) {
   if (!ctx.demo || ctx.demo.driving.id && !ctx.demo.driving.unmount()) return false;
@@ -50,6 +49,8 @@ function pose(ctx, mode) {
 }
 
 export async function startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId, onBrowser}) {
+  const sceneId = snapshot?.project?.publicSceneId, worldId = 'public-' + sceneId;
+  if (!PUBLIC_SCENE_IDS.includes(sceneId) || snapshot.project.id !== worldId) throw new Error('Este archivo no es una demostración pública autorizada.');
   let ctx, recovery=null;
   function frameFailure(event) {
     if (!ctx || ctx.publicFrameFailure) return;
@@ -136,7 +137,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   const headerActions = document.querySelector('.viewer-header .header-actions');
   const sceneEditButton = createSceneEditButton(headerActions, () => {
     releaseTourInput();
-    openEditor(PUBLIC_SCENE_ID);
+    openEditor(sceneId);
   });
   browser.onDispose(() => sceneEditButton.remove());
   const sceneSaveButton=createSceneSaveButton(headerActions,()=>{
@@ -175,7 +176,6 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   try {
     // The public app is deliberately a single curated example, not an arbitrary
     // project loader or a URL-selectable project gallery.
-    if (!snapshot.project || snapshot.project.id !== VIEWER_WORLD_ID) throw new Error('Este archivo no es la demostración pública autorizada.');
     documentModel = new SelectedSceneDocument(snapshot, scene);
     const finishes = new IndustrialFinishSystem(ctx, documentModel, {
       profiles: industrialPBR.PUBLIC_PROFILES, edges: industrialRendering.EQUIPMENT_EDGES,
@@ -183,7 +183,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     });
     lighting = createIndustrialEnvironment(scene, documentModel, ctx, finishes);
     ctx.beforeVoicePanelOpen = () => {closeMenu(); ctx.publicDialogOpen = false; input.reset(); ctx.desktopLook.unlock(); if (ctx.demo) ctx.demo.driving.resetInput();};
-    host = createHost({catalog: createLocalCatalog([demoModule,createVoiceModule()]), worldId: VIEWER_WORLD_ID,
+    host = createHost({catalog: createLocalCatalog([demoModule,createVoiceModule()]), worldId,
       grants: ['platform.scene', 'platform.document','platform.voice'], ports: {'platform.scene': ctx, 'platform.document': documentModel,'platform.voice':voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getUserId:getVoiceUserId,getDocument:()=>documentModel,getProject:()=>snapshot.project})}});
     await host.activate(DEMO_MODULE_ID, {functions: [DEMO_FUNCTION_ID]});
     await host.activate('shared.assistance', {functions:['assistant.voice']});
@@ -230,7 +230,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     for (const name of ['pointerdown', 'keydown', 'keyup']) listen(modes, name, event => {event.stopPropagation(); if (name === 'pointerdown') releaseInput();});
     const mediaHost = document.createElement('div'); mediaHost.className = 'public-scene-media'; tools.appendChild(mediaHost); byId('viewer-menu-camera').appendChild(tools);
     const capture = ctx.sceneCapture = new SceneCaptureController({getCanvas: () => renderer.domElement, document, window,
-      getContext: () => ({active: !stopped && !ctx.publicFrameFailure, xr: !!ctx.vrMode, identity: VIEWER_WORLD_ID}), label: () => 'SmartTwin-demostracion-industrial'});
+      getContext: () => ({active: !stopped && !ctx.publicFrameFailure, xr: !!ctx.vrMode, identity: worldId}), label: () => 'SmartTwin-' + sceneId});
     const captureToolbar = new SceneCaptureToolbar({controller: capture, document, window, onInteract: releaseInput}); captureToolbar.mount(mediaHost);
     browser.onDispose(() => {captureToolbar.dispose(); capture.dispose(); tools.remove(); if (ctx.sceneCapture === capture) ctx.sceneCapture = null;});
     const xrHelp=new XRAccessDialog(ctx);browser.onDispose(()=>xrHelp.dispose());
@@ -291,7 +291,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     });
     browser.start(); updateUI(); byId('loading').hidden = true; document.body.classList.add('ready');
     window.smartTwinViewer = Object.freeze({
-      getStats: () => ({app: 'public-viewer', sceneId: PUBLIC_SCENE_ID, frameCount: browser.stats().frames, primaryRenders: browser.stats().primaryRenders, contextLost: browser.stats().contextLost,
+      getStats: () => ({app: 'public-viewer', sceneId, frameCount: browser.stats().frames, primaryRenders: browser.stats().primaryRenders, contextLost: browser.stats().contextLost,
         render: {...renderer.info.render}, memory: {...renderer.info.memory}, graphics: graphics.getStats(), lighting: {...lighting.stats, ceiling: {...lighting.stats.ceiling}, surfaceDetail: {...lighting.stats.surfaceDetail}, equipment: finishes.getStats()}, simulation: ctx.demo.stats(), renderBudget:ctx.demo.simulation.nativeRenderBanks&&ctx.demo.simulation.nativeRenderBanks.getStats(),contextRecovery:{losses:browser.stats().contextLosses,resources:browser.stats().contextResources},
         activeFunctions: [DEMO_FUNCTION_ID,'assistant.voice'], requestsAPI: configuration.backendAvailable === true, immersive: ctx.vrMode,
         frameError: browser.stats().frameError, frameErrors: browser.stats().frameErrors, lastFrameError:browser.stats().lastFrameError,

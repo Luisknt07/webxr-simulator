@@ -1,4 +1,4 @@
-import {PUBLIC_SCENE, loadGallery, backendOrigin, sceneURL, filterSceneEntries, DIFFICULTY_LABELS, MODE_LABELS} from './GalleryData.mjs';
+import {PUBLIC_SCENE_ID, sceneEntries, loadGallery, backendOrigin, sceneURL, filterSceneEntries, DIFFICULTY_LABELS, MODE_LABELS} from './GalleryData.mjs';
 
 function element(document, tag, className, value) {
   const node = document.createElement(tag);
@@ -12,7 +12,7 @@ export function mountGallery({document, configuration, baseURI, fetcher, onStart
   const search = byId('scene-search'), category = byId('scene-category'), level = byId('scene-level'), mode = byId('scene-mode');
   const abort = new AbortController(), origin = backendOrigin(configuration, baseURI), listeners = [], cardListeners = [];
   const fields = [search, category, level, mode];
-  let state = {scenes: [{...PUBLIC_SCENE}], user: null, backend: !!origin, unavailable: false}, busy = false, closed = false;
+  let state = {scenes: sceneEntries(), user: null, backend: !!origin, unavailable: false}, busy = false, closed = false;
   let builtScenes = null, cards = [], groups = [], images = [];
   const listen = (target, type, callback, card = false) => {target.addEventListener(type, callback); (card ? cardListeners : listeners).push(() => target.removeEventListener(type, callback));};
   const access = byId('gallery-access'); access.href = workspaceURL || '#workspace-access';
@@ -40,10 +40,10 @@ export function mountGallery({document, configuration, baseURI, fetcher, onStart
       listen(image, 'load', () => {fallback.hidden = true;}, true);
       listen(image, 'error', () => {image.hidden = true; fallback.hidden = false; fallback.querySelector('.scene-preview-label').textContent = 'Vista previa no disponible';}, true);
       const thumbnail = new URL(scene.thumbnailURL, baseURI);
-      if (scene.id === PUBLIC_SCENE.id && configuration?.previewVersion) thumbnail.searchParams.set('v', configuration.previewVersion);
+      if (scene.public && configuration?.previewVersions?.[scene.id]) thumbnail.searchParams.set('v', configuration.previewVersions[scene.id]);
       image.src = thumbnail.href; images.push(image); preview.appendChild(image);
     }
-    if (scene.public) preview.appendChild(element(document, 'span', 'scene-badge public', 'Demostración abierta'));
+    if (scene.public) preview.appendChild(element(document, 'span', 'scene-badge public', scene.id === PUBLIC_SCENE_ID ? 'Demo principal' : 'Demostración abierta'));
     const body = element(document, 'div', 'scene-card-body');
     body.append(element(document, 'p', 'scene-collection', scene.category), element(document, 'h3', 'scene-card-title', scene.title));
     const badges = element(document, 'div', 'scene-facts');
@@ -93,7 +93,7 @@ export function mountGallery({document, configuration, baseURI, fetcher, onStart
     fields.forEach(field => {field.disabled = busy;});
     byId('gallery-empty').hidden = matches.length > 0;
     byId('scene-count').textContent = matches.length + (matches.length === 1 ? ' escenario' : ' escenarios') + ' · ' + state.scenes.length + ' disponibles';
-    byId('gallery-session').textContent = state.user ? 'Sesión de ' + state.user.name : 'Explora una demostración abierta';
+    byId('gallery-session').textContent = state.user ? 'Sesión de ' + state.user.name : 'Demostraciones abiertas';
     byId('gallery-access-note').hidden = !!state.user;
     byId('gallery-access').textContent = state.user ? 'Abrir mi espacio' : 'Iniciar sesión';
     if (state.user && origin) {byId('gallery-access').href = new URL('/editor', origin).href; byId('workspace-link').href = new URL('/editor', origin).href; byId('workspace-link').textContent = 'Mi espacio ↗';}
@@ -110,7 +110,7 @@ export function mountGallery({document, configuration, baseURI, fetcher, onStart
   collections(); render(); onStateChange(state);
   const ready = loadGallery({configuration, baseURI, fetcher, signal: abort.signal}).then(value => {
     if (closed) return; state = value; collections(); render(); onStateChange(state); results.setAttribute('aria-busy', 'false');
-    byId('gallery-status').textContent = state.unavailable ? 'No se pudo actualizar la biblioteca. La demostración sigue disponible; vuelve a cargar para reintentar.' : state.user ? 'Consulta el objetivo y la guía de cada práctica antes de abrirla en tu espacio.' : 'Elige la demostración o inicia sesión para ver más escenarios.';
+    byId('gallery-status').textContent = state.unavailable ? 'No se pudo actualizar la biblioteca. Las demostraciones siguen disponibles.' : state.user ? 'Consulta el objetivo y la guía de cada práctica antes de abrirla en tu espacio.' : 'Elige una demostración o inicia sesión para ver más escenarios.';
   }).catch(() => {if (!closed) {results.setAttribute('aria-busy', 'false'); byId('gallery-status').textContent = 'No se pudo actualizar la biblioteca. Vuelve a cargar para reintentar.';}});
   return Object.freeze({ready, show, hide() {gallery.hidden = true; document.body.classList.remove('gallery-open');},
     setStatus(message) {byId('gallery-status').textContent = message;},

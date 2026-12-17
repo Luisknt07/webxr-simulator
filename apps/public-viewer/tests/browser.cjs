@@ -75,10 +75,10 @@ async function run() {
       await b.until(()=>b.evaluate('!document.getElementById("gallery").hidden&&smartTwinGallery.getStats().screen==="gallery"'),'Explore must open the catalogue.');
       await b.evaluate('history.back()');await b.until(()=>b.evaluate('smartTwinGallery.getStats().screen==="welcome"'),'Browser Back must return to welcome.');await b.evaluate('history.forward()');await b.until(()=>b.evaluate('smartTwinGallery.getStats().screen==="gallery"'),'Browser Forward must restore the catalogue without 3D.');
       report.gallery = await b.call(() => ({state: smartTwinGallery.getStats(), canvas: document.querySelectorAll('#viewer canvas').length, demo: !!window.smartTwinViewer, cards: document.querySelectorAll('.scene-card').length, title: document.getElementById('gallery-title').textContent, access:document.getElementById('gallery-access').textContent, open:document.querySelector('.scene-open').textContent, description:document.querySelector('.gallery-description').textContent}));
-      assert.equal(report.gallery.canvas, 0); assert.equal(report.gallery.demo, false); assert.deepEqual(report.gallery.state.sceneIds, ['vr-robot-dispatch']); assert.equal(report.gallery.cards, 1);
+      assert.equal(report.gallery.canvas, 0); assert.equal(report.gallery.demo, false); assert.deepEqual(report.gallery.state.sceneIds, ['original-hall','vr-robot-dispatch']); assert.equal(report.gallery.cards, 2);
       assert.equal(report.gallery.access,'Iniciar sesión');assert.equal(report.gallery.open,'Explorar escenario');assert(report.gallery.description.length>20);
       await b.until(()=>b.evaluate('Array.from(document.querySelectorAll(".scene-card img")).every(image=>image.complete&&image.naturalWidth>0)'),'The real scene thumbnail did not load.');
-      assert.equal(await b.evaluate('document.querySelectorAll(".scene-card img").length'),1);
+      assert.equal(await b.evaluate('document.querySelectorAll(".scene-card img").length'),2);
       assert(!fixture.requests.some(value => /projects\/.*\.json$/.test(value.path)), 'Opening the catalogue must not download or simulate a scene.');
       await b.screenshot('public-gallery-desktop');
       await b.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -88,7 +88,7 @@ async function run() {
       await b.send('Emulation.clearDeviceMetricsOverride');
       await b.call(() => document.getElementById('home-link').click());
       await b.until(() => b.evaluate('smartTwinGallery.getStats().screen==="welcome"'), 'Home did not return to the entry choices.');
-      await clickVisible(b, '#explore-demo');
+      await clickVisible(b, '#explore-warehouse');
       await b.until(async () => {if (b.report.exceptions.length) throw new Error(b.report.exceptions[0]); const value = await b.evaluate('({ready:!!window.smartTwinViewer,failed:document.querySelector("#loading.failed")?.innerText})'); if (value.failed) throw new Error(value.failed); return value.ready;}, 'Public app did not initialize.');
       const initial = await b.call(async () => {
         const api = smartTwinViewer, bytes = await fetch('viewer.js').then(value => value.arrayBuffer()), hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), value => value.toString(16).padStart(2, '0')).join('');

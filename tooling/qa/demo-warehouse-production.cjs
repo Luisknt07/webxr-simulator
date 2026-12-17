@@ -935,7 +935,7 @@ async function run() {
         await b.send('Page.navigate',{url});
         if (profile==='public') {
           await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Falta la portada pública.');
-          await click(b,'#explore-demo');
+          await click(b,'#explore-warehouse');
         } else {
           await b.until(()=>b.evaluate('!!document.querySelector("#login")'),'Falta el inicio de sesión.');
           await b.call(pwd=>{const form=document.querySelector('#login');form.elements.username.value='qa_production_owner';form.elements.password.value=pwd;form.requestSubmit();},password);
@@ -1018,7 +1018,7 @@ async function run() {
         await b.until(()=>b.call(previous=>performance.timeOrigin!==previous&&document.readyState==='complete',navigationStart),'La página de demostración no terminó de recargarse.');
         if(profile==='public' && !await b.evaluate('!!window.smartTwinViewer')) {
           await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Falta la portada después de recargar.');
-          const selector=await b.evaluate("document.querySelector('#gallery')?.getClientRects().length ? '#scene-grid .scene-open' : '#explore-demo'");
+          const selector=await b.evaluate("document.querySelector('#gallery')?.getClientRects().length ? '#scene-grid .scene-open' : '#explore-warehouse'");
           await click(b,selector);
         }
         await waitForScene(b,profile);

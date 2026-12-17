@@ -8,7 +8,8 @@ const {ApiError}=require("./server/validation.js");
 const {playEntry}=require('../workspace/PlayRoute.cjs');
 const {sendStaticFile}=require('./static-response.cjs');
 const {accountPage}=require('./account-page.cjs');
-const ROOT=path.resolve(__dirname,'../..'),PUBLIC_SCENE='vr-robot-dispatch';
+const {PUBLIC_DEMO_IDS}=require('../../projects/smarttwin/public-scenes.js');
+const ROOT=path.resolve(__dirname,'../..');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ip=value=>String(value||'').replace(/^::ffff:/,'');
 const loopback=value=>['127.0.0.1','::1','localhost'].includes(value);
@@ -27,7 +28,7 @@ function artifact(directory,publicProfile){
  // atomically exchanges the artifact directory while this request starts.
  try{manifest=JSON.parse(fs.readFileSync(descriptor,'utf8'));manifestStamp=artifactStamp(fs.fstatSync(descriptor));}finally{fs.closeSync(descriptor);}
  if(!Array.isArray(manifest.files)||!manifest.files.length)throw Error('El artefacto requiere un manifiesto de archivos verificado.');
- if(publicProfile&&JSON.stringify(manifest.scenes)!==JSON.stringify([PUBLIC_SCENE]))throw Error('El artefacto público debe contener únicamente vr-robot-dispatch.');
+ if(publicProfile&&JSON.stringify(manifest.scenes)!==JSON.stringify(PUBLIC_DEMO_IDS))throw Error('Las demostraciones del visor no coinciden con las autorizadas.');
  const files=new Map();
  for(const entry of manifest.files){if(!entry||!relativePath(entry.path)||!/^([a-f0-9]{64})$/.test(entry.sha256)||files.has(entry.path))throw Error('El manifiesto de archivos no es válido.');files.set(entry.path,entry.sha256);}
  if(!files.has('index.html'))throw Error('Falta index.html en el manifiesto.');
@@ -59,7 +60,7 @@ function createApplication(options={}){
  if(allowLocal&&!loopback(host))throw Error('HTTP sin TLS sólo se permite con escucha local explícita.');
  if(!options.tls&&!trusted.size&&!allowLocal)throw Error('Configura TLS o un proxy HTTPS confiable; para desarrollo local usa allowInsecureLocal explícito.');
  let publicBuild=artifact(options.publicDir||path.join(ROOT,'artifacts/public-viewer'),true),workspaceBuild=artifact(options.workspaceDir||path.join(ROOT,'artifacts/workspace'),false);
- const api=createApiHandler({dataDir:options.dataDir||path.join(ROOT,'data'),voice:options.voice,voiceFetch:options.voiceFetch,roomMedia:options.roomMedia,allowBootstrapRegistration:false,requireSecureCookies:!allowLocal,publicSceneId:PUBLIC_SCENE,
+ const api=createApiHandler({dataDir:options.dataDir||path.join(ROOT,'data'),voice:options.voice,voiceFetch:options.voiceFetch,roomMedia:options.roomMedia,allowBootstrapRegistration:false,requireSecureCookies:!allowLocal,publicSceneIds:PUBLIC_DEMO_IDS,
    exampleCatalogPath:options.exampleCatalogPath||path.join(ROOT,'projects/smarttwin/scenes/catalog.json'),projectionsDir:options.projectionsDir||path.join(ROOT,'projects/smarttwin/scenes'),maintenanceIntervalMs:options.maintenanceIntervalMs,onError:options.onError});
  const handler=async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
