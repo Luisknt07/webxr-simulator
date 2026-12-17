@@ -248,8 +248,7 @@ body:has(.st-wms-hand-controls:not([hidden])) .equipment-study-trigger{display:n
   .st-warehouse-tablet button{padding-inline:4px;white-space:normal;overflow-wrap:anywhere}
 }
 @media(max-width:700px) and (orientation:portrait), (pointer:coarse) and (orientation:portrait){
-  /* Above the reticle and touch pads, beside the right-hand tool dock. */
-  .st-warehouse-tablet:not([hidden]){top:calc(124px + env(safe-area-inset-top));width:min(400px,calc(100% - 84px - env(safe-area-inset-left) - env(safe-area-inset-right)));height:min(310px,calc(50dvh - 132px - env(safe-area-inset-top)))}
+  .st-warehouse-tablet:not([hidden]){top:calc(124px + env(safe-area-inset-top));width:min(400px,calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));height:min(310px,calc(50dvh - 132px - env(safe-area-inset-top)))}
 }
 @media(max-height:700px) and (max-width:700px) and (orientation:portrait){
   body:has(.st-warehouse-tablet:not([hidden])) .st-tour-shortcuts{display:flex;justify-content:flex-start;overflow-y:auto;gap:8px;scrollbar-width:none}
@@ -258,8 +257,13 @@ body:has(.st-wms-hand-controls:not([hidden])) .equipment-study-trigger{display:n
   /* Leave the sightline and the lower mission/joystick lane accessible. */
   .st-warehouse-tablet:not([hidden]){top:calc(64px + env(safe-area-inset-top));width:min(420px,calc(50vw - 44px - env(safe-area-inset-left)));height:min(290px,calc(100dvh - 180px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}
 }
-@media(pointer:coarse) and (orientation:landscape) and (max-height:520px){
-  body:has(.st-warehouse-tablet:not([hidden])) .xr-browser-touch>.touch-pad:first-child{transform:translateX(50vw)}
+@media(pointer:coarse) and (orientation:landscape){
+  .st-warehouse-tablet:not([hidden]){height:min(290px,calc(100dvh - 204px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}
+}
+@media(pointer:coarse){
+  .st-warehouse-tablet:not([hidden]) .st-wms-head{gap:4px}
+  .st-warehouse-tablet:not([hidden]) .st-wms-head button{min-height:42px;padding-inline:4px;line-height:1.1;font-size:12px;overflow-wrap:normal}
+  .st-warehouse-tablet:not([hidden]) .st-wms-head strong{font-size:12px}
 }
 @media(max-height:700px) and (max-width:700px), (max-height:520px){
   .st-warehouse-tablet .st-wms-screen{display:block;scroll-padding-top:44px}

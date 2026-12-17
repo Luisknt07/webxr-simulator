@@ -50,7 +50,11 @@ export default class EquipmentStudyViewer{
   if(!this.document)return;if(this.opened){if(!this.current()||this.ctx.vrMode){this.close();return;}if(this.taskPanel)this.taskPanel.update(delta);this.elapsed+=delta;if(this.elapsed>.35){this.elapsed=0;this.refreshState();}this.render();return;}
   if(this.ctx.drivingVehicle||this.ctx.vrMode||this.ctx.publicDialogOpen){this.focused=null;this.trigger.hidden=true;return;}
   this.elapsed+=delta;if(this.elapsed<.3)return;this.elapsed=0;this.focusFromView();this.trigger.hidden=!!(this.ctx.vrMode||this.ctx.publicDialogOpen||this.editor&&this.editor.active||this.ctx.drivingVehicle||!this.focused&&!this.equipmentObjects().length);
-  this.trigger.textContent=this.focused?'Estudiar '+(this.focused.name||'equipo')+' · I':'Estudiar equipos · I';
+  const label=this.focused?'Estudiar '+(this.focused.name||'equipo'):'Estudiar equipos';
+  const compact=this.document.defaultView?.matchMedia?.('(pointer: coarse)').matches;
+  const text=compact?'Estudiar':label+' · I';
+  if(this.trigger.textContent!==text)this.trigger.textContent=text;
+  if(this.trigger.title!==label){this.trigger.title=label;this.trigger.setAttribute('aria-label',label);}
  }
  options(){const driving=this.editor&&this.editor.vehicleDriving||this.ctx.demo&&this.ctx.demo.driving||this.ctx.vehicleDriving,entries=driving&&driving.frontVisibility&&driving.frontVisibility.entries;return {materialsByMesh:entries?new Map(entries.map(entry=>[entry.mesh,entry.material])):null};}
  open(object){

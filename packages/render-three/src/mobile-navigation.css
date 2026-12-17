@@ -1,13 +1,167 @@
 .mobile-navigation{position:fixed;inset:0;z-index:145;pointer-events:none;color:#eef7fb;font:12px/1.25 Segoe UI,Arial,sans-serif;box-sizing:border-box}
 .mobile-navigation[hidden]{display:none!important}.mobile-navigation *{box-sizing:border-box}
-.mobile-navigation-pad{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:106px;height:106px;border:1px solid #92b8bc77;background:#14252d9c;border-radius:50%;touch-action:none;pointer-events:auto;user-select:none;-webkit-user-select:none}
-.mobile-navigation-move{left:14px}.mobile-navigation-look{right:14px}
-.mobile-navigation-knob{position:absolute;left:33px;top:33px;width:38px;height:38px;border-radius:50%;background:#8ad9d289;border:1px solid #c0f5e9ba;pointer-events:none}
-.mobile-navigation-pad-title{position:absolute;left:0;right:0;bottom:7px;text-align:center;pointer-events:none;font-size:11px;text-shadow:0 1px 3px #000}
-.mobile-navigation-actions{position:absolute;left:50%;bottom:calc(138px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(430px,calc(100% - 24px));display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;pointer-events:none}
+.mobile-navigation-pad{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+.mobile-navigation-actions{position:absolute;left:50%;transform:translateX(-50%);width:min(430px,calc(100% - 24px));gap:6px;pointer-events:none}
 .mobile-navigation-actions button{position:static;display:block;min-width:0;min-height:44px;width:100%;margin:0;padding:7px 4px;border:1px solid #78939f;background:#18303be8;color:#edf8fb;border-radius:8px;font:600 12px Segoe UI,Arial,sans-serif;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 .mobile-navigation-actions button:active{background:#316b69}.mobile-navigation-actions button:disabled{opacity:.38}.mobile-navigation-actions button:focus-visible{outline:2px solid #a2ffdc;outline-offset:2px}.mobile-navigation-actions button[aria-pressed=true]{border-color:#83e2cc;background:#255a50}
-@media(max-height:500px) and (orientation:landscape){.mobile-navigation-pad{width:94px;height:94px;bottom:calc(12px + env(safe-area-inset-bottom,0px))}.mobile-navigation-knob{left:28px;top:28px}.mobile-navigation-actions{bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(420px,55vw)}.mobile-navigation-actions button{min-height:40px}}
 body.mobile-navigation-active .studio-controls{bottom:auto;top:70px;left:12px;padding:8px 12px;font-size:12px}
 body.mobile-navigation-active .studio-notice{top:116px;bottom:auto;width:calc(100% - 28px);padding:8px 12px;font-size:12px;pointer-events:none}
 body.editor-active .mobile-navigation,body.vr-mode .mobile-navigation{display:none!important}
+
+/* Both scene players use the same stick geometry and feedback. Only the
+   controls and the 3D surface own gestures. Menus remain scrollable. */
+body.mobile-navigation-active canvas:not(dialog canvas){touch-action:none}
+:is(.mobile-navigation,.xr-browser-touch) {
+  --stick-size:clamp(96px,26vmin,124px);
+  --stick-edge:max(16px,4vw);
+  -webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;
+  -webkit-user-select:none;
+}
+:is(.mobile-navigation,.xr-browser-touch) :is(.touch-pad,.mobile-navigation-pad) {
+  box-sizing:border-box;position:absolute;display:block;pointer-events:auto;touch-action:none;
+  width:var(--stick-size);height:var(--stick-size);padding:0;
+  border:1.5px solid #d5fffaab;border-radius:50%;color:#fff;
+  background:radial-gradient(circle,transparent 45%,#a6f6e52e 46%,#a6f6e52e 48%,transparent 49%),#102f39a6;
+  box-shadow:0 2px 10px #02191c50,inset 0 0 0 4px #08242d35;
+}
+:is(.touch-pad,.mobile-navigation-pad) :is(.touch-knob,.mobile-navigation-knob) {
+  position:absolute;display:grid;place-items:center;left:30%;top:30%;width:40%;height:40%;
+  border:1px solid #e5fffa;border-radius:50%;background:#b4f7ebca;
+  box-shadow:0 2px 6px #06282bb0;pointer-events:none;
+}
+:is(.touch-move,.mobile-navigation-move) :is(.touch-knob,.mobile-navigation-knob)::before {
+  content:"";width:24%;height:24%;border-left:2px solid #104344;border-top:2px solid #104344;transform:translateY(22%) rotate(45deg)
+}
+:is(.touch-look,.mobile-navigation-look) :is(.touch-knob,.mobile-navigation-knob)::before {
+  content:"";width:40%;height:26%;border:2px solid #104344;border-radius:65% / 90%;
+  background:radial-gradient(circle,#104344 3px,transparent 3.5px)
+}
+:is(.touch-pad,.mobile-navigation-pad) :is(.touch-pad-label,.mobile-navigation-pad-title) {
+  position:absolute;inset:auto 0 8%;font:600 11px/1.1 system-ui,sans-serif;
+  text-shadow:0 1px 4px #00161f;text-align:center;pointer-events:none
+}
+:is(.xr-browser-touch,.mobile-navigation) [data-active=true] {border-color:#a8fff1;background-color:#0b5d58c9}
+:is(.xr-browser-touch,.mobile-navigation) [data-running=true] {border-color:#ffe098;box-shadow:inset 0 3px #ffe098;background-color:#315147d6}
+[data-running=true] :is(.touch-knob,.mobile-navigation-knob) {background:#ffe098}
+.mobile-navigation .mobile-navigation-move {left:calc(var(--stick-edge) + env(safe-area-inset-left))}
+.mobile-navigation .mobile-navigation-look {right:calc(var(--stick-edge) + env(safe-area-inset-right))}
+.mobile-navigation .mobile-navigation-actions {bottom:calc(var(--stick-size) + 30px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:center}
+.mobile-navigation .mobile-navigation-actions button {flex:1 0 21%;max-width:104px;min-height:44px}
+.mobile-navigation .mobile-navigation-actions :is(button:disabled,button[hidden]) {display:none}
+
+.st-tour-shortcuts button.st-tour-more {display:none}
+@media (pointer:coarse) {
+  /* Put tools under the header, above the entire aiming area. */
+  body:is(.scene-active,.mobile-navigation-active):not(.driving) .st-tour-shortcuts {
+    top:calc(var(--st-header-height,60px) + 6px + env(safe-area-inset-top));
+    left:50%;right:auto;bottom:auto;transform:translateX(-50%);
+    display:flex;flex-flow:row wrap;justify-content:center;
+    width:min(450px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));gap:4px;align-content:start;
+  }
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts button {
+    width:calc((100% - 20px)/6);height:50px;min-height:44px;gap:3px;padding:3px 1px;
+    background:#0b2b37da;box-shadow:0 1px 5px #061f2852;border-radius:14px;border:1px solid #a4ddd8a8
+  }
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts button span {
+    position:static;display:block;white-space:normal;line-height:1;font-size:clamp(8.5px,2.45vw,11px);text-shadow:none
+  }
+  body:is(.scene-active,.mobile-navigation-active):not(.driving) .st-tour-shortcuts button.st-tour-more {display:flex}
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts :is([data-tour-tool=scenes],[data-tour-tool=overview],[data-tour-tool=guide],[data-tour-tool=camera]) {order:2}
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts[data-more=false] :is([data-tour-tool=scenes],[data-tour-tool=overview],[data-tour-tool=guide],[data-tour-tool=camera]) {display:none}
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts .st-header-icon {width:20px;height:20px}
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts button:is(:active,[aria-pressed=true]) {background:#106961;border-color:#b8fff1}
+  body:is(.scene-active,.mobile-navigation-active) .st-tour-shortcuts [aria-keyshortcuts]::after {display:none}
+  body.scene-active.ready:not(.driving):not(.immersive) .xr-browser-touch {
+    position:fixed;display:block;z-index:48;top:auto;left:env(safe-area-inset-left);right:env(safe-area-inset-right);
+    bottom:calc(98px + env(safe-area-inset-bottom));height:var(--stick-size)
+  }
+  .xr-browser-touch .touch-move {left:var(--stick-edge);bottom:0}
+  .xr-browser-touch .touch-look {right:var(--stick-edge);bottom:0}
+  .xr-browser-touch :is(.touch-use,.touch-flight button) {
+    margin:0;box-sizing:border-box;touch-action:none;min-height:48px;min-width:78px;
+    border:1px solid #bbf6ed;border-radius:18px;padding:8px 10px;
+    background:#113946ed;color:white;font:650 14px/1 system-ui,sans-serif;box-shadow:0 2px 5px #10292d55
+  }
+  .xr-browser-touch button.touch-use {
+    left:50%;right:auto;bottom:50%;transform:translate(-50%,50%);background:#ffdb89;color:#142c35;border-color:#ffedc1;
+  }
+  .xr-browser-touch button:is(:active,[data-active=true]) {background:#acffeb;color:#0c362f}
+  .xr-browser-touch .touch-flight {
+    position:absolute;bottom:calc(100% + 12px);left:var(--stick-edge);right:var(--stick-edge);
+    flex-direction:row;justify-content:space-between;pointer-events:none
+  }
+  .xr-browser-touch .touch-flight button {pointer-events:auto}
+  body.scene-active:not(.driving) .equipment-study-trigger {
+    bottom:calc(98px + clamp(96px,26vmin,124px) + 14px + env(safe-area-inset-bottom))!important;
+    width:96px;max-width:calc(100vw - 202px)!important;white-space:normal;line-height:1.15;
+  }
+  body.scene-active:not(.driving) .st-practice-guide[data-guide-mode=tour] {
+    left:50%;top:auto;bottom:calc(9px + env(safe-area-inset-bottom));transform:translateX(-50%)
+  }
+  body.scene-active:not(.driving) .st-guide-bubble {left:50%;transform:translateX(-50%)}
+  body.mobile-navigation-active .studio-scene-overlay .studio-context {
+    position:fixed;top:calc(var(--st-header-height,60px) + 64px + env(safe-area-inset-top));
+    left:50%;transform:translateX(-50%);padding:6px 10px;max-width:calc(100vw - 28px);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none
+  }
+  body.mobile-navigation-active:has(.st-tour-shortcuts[data-more=true]) .studio-context {visibility:hidden}
+  body.mobile-navigation-active:not([data-practice-game=true]) .equipment-study-trigger {
+    bottom:calc(18px + clamp(48px,13vmin,62px) - 22px + env(safe-area-inset-bottom))!important;
+    min-height:44px;max-width:calc(100vw - 232px)!important;padding:6px 10px
+  }
+  body.mobile-navigation-active:has(.st-warehouse-tablet:not([hidden])) .st-practice-guide[data-guide-mode=tour] {
+    top:auto;bottom:calc(196px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%)
+  }
+  body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))) .st-tour-shortcuts.st-tour-shortcuts:has([data-warehouse-action=tablet]:not([hidden])) {
+    left:auto;right:max(10px,env(safe-area-inset-right));top:calc(var(--st-header-height,60px) + 8px)!important;
+    bottom:auto!important;width:64px;transform:none
+  }
+  body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))) .st-tour-shortcuts [data-warehouse-action=tablet] {width:64px}
+  .vehicle-driving-hud[data-controls] [data-vehicle-hold] {touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .vehicle-driving-hud[data-controls] .vehicle-control-group button[data-pressed=true] {
+    background:#96efd9!important;color:#082e32!important;border-color:#ecfffb!important;box-shadow:inset 0 0 0 2px #10685c
+  }
+  .vehicle-driving-hud[data-controls] .vehicle-control-group .vehicle-control-key {display:none!important}
+  .vehicle-driving-hud[data-controls] .vehicle-control-group button[data-vehicle-action] {
+    display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px!important;
+    padding:3px 1px!important;min-height:44px!important
+  }
+  .vehicle-driving-hud[data-controls] .vehicle-control-group button[data-vehicle-action][hidden] {display:none!important}
+  .vehicle-driving-hud[data-controls] .vehicle-control-group .vehicle-control-label {font-size:11px!important;white-space:normal!important;line-height:1!important}
+  .vehicle-control-group [data-vehicle-action=brake] {background:#6b323b;border-color:#ffb6a8}
+  .vehicle-driving-hud[data-controls] .vehicle-control-group[data-group=drive] {
+    grid-template-columns:repeat(20,minmax(0,1fr))!important;gap:3px!important
+  }
+  .vehicle-control-group[data-group=drive] .vehicle-control-group-title {order:-6}
+  .vehicle-control-group[data-group=drive] button {grid-column:span 5}
+  .vehicle-control-group[data-group=drive] button[data-vehicle-hold] {grid-column:span 4}
+  .vehicle-control-group [data-vehicle-action=steerLeft] {order:-5}
+  .vehicle-control-group [data-vehicle-action=steerRight] {order:-4}
+  .vehicle-control-group [data-vehicle-action=driveReverse] {order:-3}
+  .vehicle-control-group [data-vehicle-action=brake] {order:-2}
+  .vehicle-control-group [data-vehicle-action=driveForward] {order:-1}
+}
+@media (pointer:coarse) and (orientation:landscape) {
+  body:is(.scene-active,.mobile-navigation-active):not(.driving):has(.st-warehouse-tablet:not([hidden])) .st-tour-shortcuts {
+    left:auto;right:max(8px,env(safe-area-inset-right));width:min(450px,calc(50vw + 4px));transform:none
+  }
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:540px) {
+  body.scene-active.ready:not(.driving):not(.immersive) .xr-browser-touch {bottom:calc(18px + env(safe-area-inset-bottom))}
+  body.scene-active:not(.driving) .equipment-study-trigger {bottom:calc(98px + env(safe-area-inset-bottom))!important}
+  .xr-browser-touch button.touch-use {left:auto;right:calc(var(--stick-edge) + var(--stick-size) + 10px);bottom:0;transform:none}
+  body.scene-active:not(.driving) .st-guide-bubble {max-height:calc(100dvh - 112px);bottom:82px}
+  body.scene-active:not(.driving) .viewer-notice {top:calc(var(--st-header-height,60px) + 64px + env(safe-area-inset-top));bottom:auto;width:max-content;max-width:min(60vw,480px);padding:6px 12px}
+  body.mobile-navigation-active:not([data-practice-game=true]) .equipment-study-trigger {bottom:calc(78px + env(safe-area-inset-bottom))!important}
+  body.mobile-navigation-active:has(.st-warehouse-tablet:not([hidden])) .st-practice-guide[data-guide-mode=tour] {
+    top:calc(var(--st-header-height,60px) + 64px);right:max(8px,env(safe-area-inset-right));left:auto;bottom:auto;transform:none
+  }
+  .mobile-navigation .mobile-navigation-actions {bottom:calc(14px + env(safe-area-inset-bottom));width:calc(100% - 2 * var(--stick-size) - 2 * var(--stick-edge) - 32px)}
+  body.mobile-navigation-active:has(.mobile-navigation button:nth-child(7):not([hidden]),.mobile-navigation button:nth-child(3):not(:disabled)) .equipment-study-trigger {bottom:calc(120px + env(safe-area-inset-bottom))!important}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-width:636px) {
+  body.scene-active:not(.driving) .st-practice-guide[data-guide-mode=tour] {left:calc(50% - 40px)}
+  body.scene-active:not(.driving) .st-guide-bubble {left:calc(50% + 40px)}
+}

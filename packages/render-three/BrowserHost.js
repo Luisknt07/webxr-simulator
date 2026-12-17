@@ -19,6 +19,7 @@ export function createBrowserHost(options = {}) {
   const ctx = {scene, camera, cameraRig, renderer, vrMode: false, goto: null, performanceRenderTargets: new Set(), notify: options.notify || (() => {})};
   const graphics = new AdaptiveGraphics(renderer, {storage: null}); ctx.graphics = graphics;
   const input = new BrowserInput(ctx, renderer.domElement, options.input || {}); ctx.input = input;
+  let inputWasBlocked = false;
   const listeners = [], cleanup = []; let disposed = false, started = false, lost = false, lastTime = null, frames = 0, primaryRenders = 0, workMs = 0, callbacks = {}, desktop = null, xrButton = null;
   let frameError = null, lastFrameError = null, frameErrors = 0, frameAttempts = 0, failedFrames = 0, skippedSimulationFrames = 0, notificationErrors = 0;
   let contextLosses=0, contextResources=null;
@@ -94,7 +95,12 @@ export function createBrowserHost(options = {}) {
     const start = performance.now(), collision = ctx.collisionWorld;
     if (collision && collision.beginFrame) attempt('collision.begin', () => collision.beginFrame());
     try {
-      if (!disposed) attempt('input', () => {if (!options.inputBlocked || !options.inputBlocked()) input.step(delta, xrFrame);});
+      if (!disposed) attempt('input', () => {
+        const blocked = !!options.inputBlocked?.();
+        if (blocked && !inputWasBlocked) input.reset();
+        inputWasBlocked = blocked;
+        if (!blocked) input.step(delta, xrFrame);
+      });
       if (!disposed && callbacks.before) {
         if (frameError) skippedSimulationFrames++;
         else attempt('before', () => callbacks.before({delta, frame: xrFrame, ctx}));

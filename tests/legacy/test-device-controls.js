@@ -1,7 +1,7 @@
 const __layout = require("../../tooling/layout.cjs");
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const load = (file, name) => new Function(fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-device-controls.js"), '../src', file)), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class ' + name, 'return class ' + name))();
+const load = (file, name) => new Function('TouchSticks',fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-device-controls.js"), '../src', file)), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class ' + name, 'return class ' + name))(require('../../packages/render-three/src/TouchSticks.mjs').TouchSticks);
 const GraphicsSettings = load('editor/GraphicsSettings.js', 'GraphicsSettings'), MobileNavigation = load('lib/MobileNavigation.js', 'MobileNavigation');
 let writes = 0;
 class Events {

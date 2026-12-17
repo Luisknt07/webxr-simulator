@@ -40,7 +40,12 @@ function pose(ctx, mode) {
     ctx.cameraRig.position.set(within('x', -6.4), ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0, within('z', -8.6));
   } else if (mode === 'overview') {
     ctx.camera.position.set(within('x', -7.4), within('y', 4.6), within('z', 7.8)); ctx.camera.lookAt(3, 1, -2.8);
-  } else {ctx.camera.position.set(within('x', -6.4), within('y', 1.65), within('z', -8.6)); ctx.camera.lookAt(within('x', -8.65), 1.85, within('z', -6.8));}
+  } else {
+    ctx.camera.position.set(within('x', -6.4), within('y', 1.65), within('z', -8.6));
+    // A narrow portrait camera used to face a blank section of wall.
+    if (window.matchMedia('(pointer: coarse)').matches) ctx.camera.lookAt(within('x', -4.5), 1.55, within('z', 2.5));
+    else ctx.camera.lookAt(within('x', -8.65), 1.85, within('z', -6.8));
+  }
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
 
@@ -142,7 +147,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   const toggleVehicle=()=>{
     if(ctx.demo.paused)ctx.demo.setPaused(false);
     const driving=ctx.demo.driving,vehicle=driving.nearest();closeMenu();let result=false;
-    if(driving.id)result=driving.unmount();else if(vehicle)result=driving.boardAndStart(vehicle.id);else notice('Acércate al montacargas y pulsa F para subir.');
+    if(driving.id)result=driving.unmount();else if(vehicle)result=driving.boardAndStart(vehicle.id);else notice('Acércate al montacargas y selecciona Subir en el menú.');
     input.reset();return result;
   };
   const shortcuts=mountTourShortcuts({document,actions:[
@@ -213,7 +218,12 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
         if (getSceneCameraMode(ctx).blocked) {notice(getSceneCameraMode(ctx).reason); return;}
         releaseInput();
         if (overview) {pose(ctx, 'walk'); overview = false; byId('overview').textContent = 'Vista general';}
-        if (setDroneFlight(ctx, mode === 'drone', {clearInput: releaseInput, message: notice})) notice(mode === 'drone' ? 'Dron: WASD para desplazarte · Q subir · E bajar · Ctrl acelerar. En móvil usa Subir y Bajar.' : 'Caminar: recorre los pasillos con WASD o el mando táctil.');
+        const touch = window.matchMedia('(pointer: coarse)').matches;
+        if (setDroneFlight(ctx, mode === 'drone', {clearInput: releaseInput, message: notice})) {
+          notice(mode === 'drone'
+            ? touch ? 'Dron · Mantén Subir o Bajar para cambiar de altura.' : 'Dron · WASD para desplazarte · Q subir · E bajar · Ctrl acelerar.'
+            : touch ? 'Camina con el pulgar izquierdo y mira con el derecho.' : 'Caminar · Recorre los pasillos con WASD.');
+        }
         updateUI();
       }); modes.appendChild(button); return button;
     });

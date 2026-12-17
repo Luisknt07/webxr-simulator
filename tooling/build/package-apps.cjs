@@ -19,7 +19,7 @@ const PUBLIC_CONTROL_STYLES = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
   'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
   'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/facility-layout.css',
-  'packages/assistant-ui/practice-guide-avatar.css'
+  'packages/assistant-ui/practice-guide-avatar.css', 'packages/render-three/src/mobile-navigation.css'
 ];
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);

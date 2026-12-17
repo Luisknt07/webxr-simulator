@@ -43,12 +43,18 @@ export default class VehicleDriving {
     this.externalInput = InputClass ? new InputClass({navigator: options.navigator || this.window && this.window.navigator || {}, storage: inputStorage, onCommand: action => {if(this.externalPollActive && this.externalCommands.length < 8)this.externalCommands.push(action);}}) : null;
     this.mode = 0; this.viewIndex = 0; this.chase = false; this.listeners = []; this.position = new THREE.Vector3(); this.rotation = new THREE.Quaternion();
     this.finePosition = new THREE.Vector3(); this.fineTarget = new THREE.Vector3(); this.fineControlActive = false;
+    this.heldButtons = new Map();
     this.controlGuide = new VehicleControlGuide(); this.operatorIntent = 'auto'; this.xrControlMode = 'cab'; this.xrDriveDirection=1;this.worldPage = 'cab';
     if (this.window) {
       this.listen(this.window, 'keydown', event => this.key(event, true), true); this.listen(this.window, 'keyup', event => this.key(event, false), true);
       this.listen(this.window, 'blur', () => {this.externalFocused = false; this.resetInput();});
       this.listen(this.window, 'focus', () => {this.externalFocused = true; this.resetInput();});
-      this.listen(this.window, 'resize', () => { if (this.hud) { this.applyControlSections(); this.hudUpdated = -Infinity; } });
+      this.listen(this.window, 'resize', () => {
+        if (this.heldButtons.size) this.resetInput();
+        if (this.hud) { this.applyControlSections(); this.hudUpdated = -Infinity; }
+      });
+      for (const type of ['pointerup','pointercancel']) this.listen(this.window, type, event => this.releaseButton(event.pointerId), true);
+      this.listen(this.window, 'pagehide', () => this.resetInput());
     }
     if (this.document) {
       this.listen(this.document, 'visibilitychange', () => this.resetInput());
@@ -171,7 +177,30 @@ export default class VehicleDriving {
     // a second entry toast would cover those controls on a narrow screen.
     if(this.ctx.vrMode)this.notify(this.naturalLoads()?'Gatillo derecho para acelerar e izquierdo para frenar. Detente para cambiar con A del mando derecho o con D/R en el panel.':'Cabina RV activa: agarre lateral en volante o palancas; stick izquierdo avanza, gatillo izquierdo frena. Click del stick derecho abre los mandos; B derecho permite bajar detenido.'); return true;
   }
-  resetInput(preservePads = false) {if(this.loadAssist&&this.loadAssist.pending)this.loadAssist.cancel(); if(this.fineControlActive)this.hudUpdated=-Infinity;this.fineControlActive=false;this.keys.forEach(key => this.blockedKeys.add(key)); this.keys.clear(); this.touches.clear(); if (!preservePads) {this.padState = new WeakMap(); if(this.externalInput&&(this.externalWasReady||this.externalInput.getState().armed))this.externalInput.reset();this.externalWasReady=false;} if (this.cab) this.cab.reset(); const record = this.record(); if (record && this.simulation.vehicleRuntime) this.simulation.vehicleRuntime.setInput(record, ZERO()); }
+  releaseButton(id) {
+    const button = this.heldButtons.get(id);
+    if (!button) return;
+    this.heldButtons.delete(id);
+    this.touches.delete(id);
+    if (![...this.heldButtons.values()].includes(button)) delete button.dataset.pressed;
+    try {button.releasePointerCapture?.(id);} catch (_) { /* Already released. */ }
+  }
+  resetInput(preservePads = false) {
+    for (const id of this.heldButtons.keys()) this.releaseButton(id);
+    if (this.loadAssist?.pending) this.loadAssist.cancel();
+    if (this.fineControlActive) this.hudUpdated = -Infinity;
+    this.fineControlActive = false;
+    this.keys.forEach(key => this.blockedKeys.add(key));
+    this.keys.clear(); this.touches.clear();
+    if (!preservePads) {
+      this.padState = new WeakMap();
+      if (this.externalInput && (this.externalWasReady || this.externalInput.getState().armed)) this.externalInput.reset();
+      this.externalWasReady = false;
+    }
+    if (this.cab) this.cab.reset();
+    const record = this.record();
+    if (record && this.simulation.vehicleRuntime) this.simulation.vehicleRuntime.setInput(record, ZERO());
+  }
   releaseCursor() {
     if (this.ctx.vrMode) return false;
     const look = this.ctx.desktopLook;
@@ -639,8 +668,16 @@ export default class VehicleDriving {
     button.setAttribute('aria-label', definition.label + ' (' + definition.key + ')'); button.title = definition.label + ' · ' + definition.key + (definition.continuous ? ' · mantener pulsado' : '');
     if (definition.continuous) {
       button.dataset.vehicleHold = definition.code;
-      this.listen(button, 'pointerdown', event => { if (!this.id || this.blocked()) return; event.preventDefault(); this.touches.set(event.pointerId, definition.code); if (button.setPointerCapture) button.setPointerCapture(event.pointerId); });
-      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => this.listen(button, type, event => this.touches.delete(event.pointerId)));
+      this.listen(button, 'pointerdown', event => {
+        if (!this.id || this.blocked() || event.button > 0 || this.heldButtons.has(event.pointerId)) return;
+        event.preventDefault();
+        this.touches.set(event.pointerId, definition.code);
+        this.heldButtons.set(event.pointerId, button);
+        button.dataset.pressed = 'true';
+        try {button.setPointerCapture?.(event.pointerId);} catch (_) { /* Window still handles release. */ }
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.listen(button, type, event => this.releaseButton(event.pointerId));
+      this.listen(button, 'contextmenu', event => event.preventDefault());
     } else { button.dataset.vehicleCommand = action; this.listen(button, 'click', () => this.command(action)); this.actionButtons.set(action, button); }
     this.controlButtons.set(action, button); if (parent.controls) parent.controls.push(button); parent.appendChild(button); return button;
   }

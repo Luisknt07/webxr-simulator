@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RayControl from './src/RayControl.js';
 import XRLocomotion from './src/XRLocomotion.js';
 import Teleport from './src/Teleport.js';
+import {TouchSticks, touchRadians} from './src/TouchSticks.mjs';
 import {createXRGrip, updateXRGrip, disposeXRGrip} from './src/XRGripTracking.js';
 import originalNavigation from './src/OriginalNavigationAssets.cjs';
 
@@ -48,6 +49,7 @@ export default class BrowserInput {
     this.listen(document, 'visibilitychange', () => {if (document.hidden) this.reset();});
     this.listen(canvas, 'contextmenu', event => event.preventDefault());
     this.listen(canvas, 'pointerdown', event => {
+      if (!ctx.workshopToolActive && !ctx.drivingVehicle && this.sticks.canvasDown(canvas, event)) return;
       if(event.button===0&&this.options.consumeSelect?.(null,event)){event.preventDefault();return;}
       if (!this.lookAllowed() || event.button !== 0 || this.lockPress || this.drag) return;
       if (this.options.desktopPointerLock && !this.pointerLockUnavailable && (!event.pointerType || event.pointerType === 'mouse')) {
@@ -60,7 +62,7 @@ export default class BrowserInput {
         return;
       }
       const hold = !!ctx.workshopToolActive;
-      this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, hold}; canvas.setPointerCapture(event.pointerId);
+      this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, touch: event.pointerType === 'touch', hold}; canvas.setPointerCapture(event.pointerId);
       if (hold) this.beginSelect();
     });
     this.listen(canvas, 'pointermove', event => {
@@ -79,7 +81,9 @@ export default class BrowserInput {
       if (press.hold) this.ray.onSelectEnd({target: this.desktop});
       else if (press.select && ctx.desktopLook.isLocked || press.distance < 8) this.select(true);
     });
-    this.listen(canvas, 'pointercancel', () => this.clearPointerPress());
+    this.listen(canvas, 'pointercancel', event => {
+      if (this.drag?.id === event.pointerId || this.lockPress?.id === event.pointerId) this.clearPointerPress();
+    });
     this.listen(canvas, 'lostpointercapture', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
     this.listen(window, 'pointerup', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
     this.listen(window, 'pointerup', event => this.releaseFlightPointer(event.pointerId));
@@ -112,9 +116,9 @@ export default class BrowserInput {
     this.clearPointerPress();
     if (this.document.pointerLockElement === this.canvas && this.document.exitPointerLock) this.document.exitPointerLock();
   }
-  look(x, y) {
+  look(x, y, sensitivity = .003) {
     if (this.ctx.vrMode || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    this.euler.setFromQuaternion(this.ctx.camera.quaternion, 'YXZ'); this.euler.y -= x * .003; this.euler.x = Math.max(-1.45, Math.min(1.45, this.euler.x - y * .003));
+    this.euler.setFromQuaternion(this.ctx.camera.quaternion, 'YXZ'); this.euler.y -= x * sensitivity; this.euler.x = Math.max(-1.45, Math.min(1.45, this.euler.x - y * sensitivity));
     this.ctx.camera.quaternion.setFromEuler(this.euler);
   }
   beginSelect() {
@@ -128,18 +132,40 @@ export default class BrowserInput {
   }
   buildTouch() {
     const root = document.createElement('nav'); root.className = 'xr-browser-touch'; root.setAttribute('aria-label', 'Controles táctiles'); this.touch = root;
-    for (const kind of ['move', 'look']) {
-      const pad = document.createElement('div'); pad.className = 'touch-pad'; pad.textContent = kind === 'move' ? 'Caminar' : 'Mirar'; pad.setAttribute('role', 'group'); pad.setAttribute('aria-label', pad.textContent); root.appendChild(pad);
-      if (kind === 'move') this.movePad = pad;
-      this.listen(pad, 'pointerdown', event => {if (this.ctx.vrMode || this.ctx.drivingVehicle || !this.walkAllowed() || !this.lookAllowed() || Array.from(this.pointers.values()).some(value => value.kind === kind)) return; event.preventDefault(); const box = pad.getBoundingClientRect(); this.pointers.set(event.pointerId, {kind, x: event.clientX, y: event.clientY, cx: box.x + box.width / 2, cy: box.y + box.height / 2, radius: box.width / 2}); pad.setPointerCapture(event.pointerId);});
-      this.listen(pad, 'pointermove', event => {
-        const point = this.pointers.get(event.pointerId); if (!point) return; if (this.ctx.vrMode || this.ctx.drivingVehicle || !this.walkAllowed() || !this.lookAllowed()) {this.reset(); return;} event.preventDefault();
-        if (point.kind === 'move') {this.axes.x = clamp((event.clientX - point.cx) / point.radius); this.axes.y = clamp((point.cy - event.clientY) / point.radius);}
-        else this.look(event.clientX - point.x, event.clientY - point.y);
-        point.x = event.clientX; point.y = event.clientY;
-      });
-      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.listen(pad, type, event => {const point = this.pointers.get(event.pointerId); this.pointers.delete(event.pointerId); if (point && point.kind === 'move') this.axes.x = this.axes.y = 0;});
-    }
+    const pad = (type, title) => {
+      const stick = this.document.createElement('div');
+      stick.className = 'touch-pad touch-' + type;
+      stick.setAttribute('role', 'group');
+      stick.setAttribute('aria-label', title);
+      const knob = this.document.createElement('span');
+      knob.className = 'touch-knob';
+      knob.setAttribute('aria-hidden', 'true');
+      stick.appendChild(knob);
+      const label = this.document.createElement('span');
+      label.className = 'touch-pad-label';
+      label.textContent = title;
+      stick.appendChild(label);
+      root.appendChild(stick);
+      return {stick, label};
+    };
+    const move = pad('move', 'Caminar'), look = pad('look', 'Mirar');
+    this.movePad = move.stick;
+    this.moveLabel = move.label;
+    this.sticks = new TouchSticks({
+      view: window, canvas: this.canvas, move: move.stick, look: look.stick,
+      listen: this.listen.bind(this), pointers: this.pointers,
+      allowed: () => this.walkAllowed() && this.lookAllowed() && !this.ctx.drivingVehicle && !this.document.hidden,
+      canRun: () => !this.ctx.desktopFlight,
+      onMove: (x, y, run) => {
+        this.axes.x = x; this.axes.y = y;
+        if (this.running !== run) { this.running = run; this.updateMoveLabel(); }
+      },
+      onLook: (x, y) => this.look(x, y, touchRadians(window)),
+      onTap: event => { if (!this.options.consumeSelect?.(null, event)) this.select(true); }
+    });
+    for (const type of ['resize', 'orientationchange', 'pagehide']) this.listen(window, type, () => {
+      if (this.flightPointers.size || this.usePointer != null || this.drag?.touch) this.reset();
+    });
     const vertical = this.document.createElement('div'); vertical.className = 'touch-flight'; vertical.setAttribute('role', 'group'); vertical.setAttribute('aria-label', 'Altura del dron'); vertical.hidden = !this.flightAllowed(); this.flightTouch = vertical;
     for (const axis of ['up', 'down']) {
       const button = this.document.createElement('button'); button.type = 'button'; button.className = 'touch-flight-' + axis; button.setAttribute('data-flight-axis', axis); button.textContent = axis === 'up' ? '↑ Subir' : '↓ Bajar'; button.setAttribute('aria-label', axis === 'up' ? 'Subir dron, mantener pulsado' : 'Bajar dron, mantener pulsado'); button.title = axis === 'up' ? 'Mantener pulsado · Q' : 'Mantener pulsado · E'; vertical.appendChild(button);
@@ -155,13 +181,50 @@ export default class BrowserInput {
       this.listen(button, 'blur', () => this.releaseFlightPointer('key-' + axis));
     }
     root.appendChild(vertical); this.flightActive = this.flightAllowed();
-    const use = document.createElement('button'); use.textContent = 'Usar'; use.type = 'button'; use.className = 'touch-use'; this.listen(use, 'click', () => this.select()); root.appendChild(use); document.body.appendChild(root);
+    const use = this.useButton = this.document.createElement('button');
+    use.textContent = 'Usar'; use.type = 'button'; use.className = 'touch-use';
+    use.setAttribute('aria-label', 'Usar el objeto al que apuntas');
+    this.listen(use, 'pointerdown', event => {
+      if (event.button !== 0 || this.usePointer != null || !this.walkAllowed() || !this.lookAllowed()) return;
+      event.preventDefault();
+      if (this.options.consumeSelect?.(null, event)) return;
+      this.usePointer = event.pointerId;
+      if (!this.beginSelect() || this.usePointer !== event.pointerId) {this.usePointer = null;return;}
+      use.setAttribute('data-active', 'true');
+      try { use.setPointerCapture?.(event.pointerId); } catch (_) { /* Global release below. */ }
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      const end = event => {
+        if (this.usePointer === event.pointerId) this.endUse(type !== 'pointerup' || !this.lookAllowed() || !this.walkAllowed());
+      };
+      this.listen(use, type, end);
+      if (type !== 'lostpointercapture') this.listen(window, type, end);
+    }
+    this.listen(use, 'click', event => {
+      if (!event.detail && this.lookAllowed() && this.walkAllowed()) this.select();
+    });
+    root.appendChild(use);
+    this.document.body.appendChild(root);
+  }
+  endUse(cancelled) {
+    const id = this.usePointer;
+    if (id == null) return;
+    this.usePointer = null;
+    this.useButton.setAttribute('data-active', 'false');
+    try { this.useButton.releasePointerCapture?.(id); } catch (_) { /* Already released. */ }
+    if (cancelled) this.ray.cancelSelect(this.ctx.desktopControllerData);
+    else this.ray.onSelectEnd({target:this.desktop});
+  }
+  updateMoveLabel() {
+    const label = this.flightActive ? 'Volar' : this.running ? 'Correr' : 'Caminar';
+    this.moveLabel.textContent = label;
+    this.movePad.setAttribute('aria-label', label);
   }
   flightAllowed() {return !this.disposed && !!this.ctx.desktopFlight && !this.ctx.vrMode && !this.ctx.drivingVehicle && this.walkAllowed();}
   syncFlightMode() {
     const active = this.flightAllowed(); if (active !== this.flightActive) {this.flightActive = active; this.reset();}
     if (this.flightTouch) this.flightTouch.hidden = !active;
-    if (this.movePad) {const label = active ? 'Volar' : 'Caminar'; if (this.movePad.textContent !== label) this.movePad.textContent = label; this.movePad.setAttribute('aria-label', label);}
+    if (this.labelFlight !== active) { this.labelFlight = active; this.updateMoveLabel(); }
     return active;
   }
   updateFlightAxis() {this.axes.z = this.flightAllowed() ? clamp(Array.from(this.flightPointers.values()).reduce((total, point) => total + point.direction, 0)) : 0;}
@@ -170,6 +233,7 @@ export default class BrowserInput {
     if (Number.isFinite(id) && point.button.hasPointerCapture && point.button.hasPointerCapture(id)) {try {point.button.releasePointerCapture(id);} catch (_) {}}
   }
   reset() {
+    this.sticks.reset(); this.endUse(true);
     this.keys.clear(); this.axes.x = this.axes.y = this.axes.z = 0; this.flightBoost = false; for (const id of Array.from(this.flightPointers.keys())) this.releaseFlightPointer(id); this.pointers.clear(); this.clearPointerPress(); this.locomotion.reset();
     this.ray.controllers.forEach(data => this.ray.cancelSelect(data));
     if (this.options.onReset) this.options.onReset();
@@ -184,7 +248,7 @@ export default class BrowserInput {
     if (this.disposed) return;
     const ctx = this.ctx, session = ctx.renderer.xr.getSession();
     const flight = this.syncFlightMode();
-    if ((!this.walkAllowed() || ctx.drivingVehicle || ctx.vrMode) && (this.keys.size || this.pointers.size || this.flightPointers.size || this.axes.x || this.axes.y || this.axes.z)) this.reset();
+    if ((!this.walkAllowed() || ctx.drivingVehicle || ctx.vrMode) && (this.keys.size || this.usePointer != null || this.pointers.size || this.flightPointers.size || this.axes.x || this.axes.y || this.axes.z)) this.reset();
     if (ctx.vrMode && session) {
       ctx.xrPoseSequence=this.xrPoseSequence=(this.xrPoseSequence||0)+1;
       this.controllers.forEach((controller, index) => {
@@ -208,7 +272,7 @@ export default class BrowserInput {
         ctx.cameraRig.position.add(this.to.sub(this.from));
       } else if (x || y) {
         ctx.camera.getWorldDirection(this.forward); this.forward.y = 0; this.forward.normalize(); this.right.crossVectors(this.forward, UP).normalize();
-        const seconds = Number.isFinite(delta) ? Math.min(.1, Math.max(0, delta)) : 0, speed = key('ShiftLeft') || key('ShiftRight') ? 4 : 2;
+        const seconds = Number.isFinite(delta) ? Math.min(.1, Math.max(0, delta)) : 0, speed = this.running || key('ShiftLeft') || key('ShiftRight') ? 4 : 2;
         const stride = seconds * speed / Math.max(1, Math.hypot(clamp(x), clamp(y)));
         ctx.camera.getWorldPosition(this.from); this.to.copy(this.from).addScaledVector(this.forward, clamp(y) * stride).addScaledVector(this.right, clamp(x) * stride);
         const world = ctx.collisionWorld;

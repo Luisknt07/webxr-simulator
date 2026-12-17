@@ -15,7 +15,7 @@ const controlStyles = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
   'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
   'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/facility-layout.css',
-  'packages/assistant-ui/practice-guide-avatar.css'
+  'packages/assistant-ui/practice-guide-avatar.css', 'packages/render-three/src/mobile-navigation.css'
 ];
 const materialFiles = [...new Set([
   'LICENSE.txt', 'concrete-detail-512.webp', 'concrete-detail-1024.webp',
@@ -44,6 +44,7 @@ function fixture(t) {
   write(root, 'packages/navigation-ui/workshop-browser.css', '.workshop-browser{}');
   write(root, 'packages/navigation-ui/facility-layout.css', '.facility-layout{}');
   write(root, 'packages/assistant-ui/practice-guide-avatar.css', '.st-practice-guide{}');
+  write(root, 'packages/render-three/src/mobile-navigation.css', '.mobile-navigation{}');
   for (const id of ['welcome','pickup','route','deposit','completed','safety']) write(root, 'packages/voice-assistant/assets/'+id+'.wav', 'approved test audio '+id);
   for (const file of [...materialFiles,...demoPhotos]) write(root, file);
   write(root, materialFolder + 'wood-normal-1024.jpg', 'workspace-only high-resolution map');

@@ -19,6 +19,7 @@ import SmoothPointerLockControls from '../../../packages/render-three/src/Smooth
 import AdaptiveGraphics from '../../../packages/render-three/src/AdaptiveGraphics.js';
 import PreparedMaterialTextures from '../../../packages/render-three/src/PreparedMaterialTextures.js';
 import MobileNavigation from '../../../packages/render-three/src/MobileNavigation.js';
+import {touchRadians} from '../../../packages/render-three/src/TouchSticks.mjs';
 import NativeTextureAI from '../../../packages/tools/ai/src/NativeTextureAI.js';
 import NativeMaterialAI from '../../../packages/tools/ai/src/NativeMaterialAI.js';
 import XRMirror from '../../../packages/render-three/src/XRMirror.js';
@@ -686,6 +687,7 @@ function setupDesktopPointer() {
 function onDesktopCanvasClick(event) {
   const handledByTablet = tabletCanvasPress === 'terminal';
   tabletCanvasPress = null;
+  if (event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents) return;
   if (handledByTablet || context.voicePanelOpen || context.assistantPanelOpen || context.externalDevicePanelOpen) return;
   // Selecting the operator zone can mount a truck during mousedown. Keep the
   // cursor that mount just released so this same click cannot hide its HUD.
@@ -756,7 +758,7 @@ function setupMobileNavigation() {
 function updateKeyboardMovement(delta) {
   if (context.vrMode || (context.editor && context.editor.active)) return;
   const mobile = context.mobileNavigation ? context.mobileNavigation.consume() : {forward: 0, right: 0, vertical: 0};
-  if (controls.addLookDelta && (mobile.lookX || mobile.lookY)) controls.addLookDelta(mobile.lookX || 0, mobile.lookY || 0);
+  if (controls.addLookDelta && (mobile.lookX || mobile.lookY)) controls.addLookDelta(mobile.lookX || 0, mobile.lookY || 0, touchRadians(window));
   if (controls.update) controls.update(delta);
   if (context.drivingVehicle) return;
   if (context.studioLocomotion === 'teleport' && !context.desktopFlight) return;
@@ -779,7 +781,7 @@ function updateKeyboardMovement(delta) {
     const resolved = context.collisionWorld ? context.collisionWorld.moveSphere(previous, desired, .25) : desired;
     camera.position.copy(camera.parent ? camera.parent.worldToLocal(resolved.clone()) : resolved); context.cameraRig.updateMatrixWorld(true); return;
   }
-  const run = keyboardState.ShiftLeft || keyboardState.ShiftRight ? 2 : 1;
+  const run = context.mobileNavigation?.running || keyboardState.ShiftLeft || keyboardState.ShiftRight ? 2 : 1;
   const distance = keyboardMoveSpeed * run * (Number.isFinite(delta) ? Math.max(0, Math.min(delta, 0.1)) : 0) /
     Math.max(1, Math.hypot(forward, right));
   controls.moveForward(forward * distance);

@@ -4,6 +4,7 @@ const source = fs.readFileSync(path.join(__dirname, '../../packages/render-three
 const teleportSource = fs.readFileSync(path.join(__dirname, '../../packages/render-three/src/Teleport.js'), 'utf8').replace(/^import .*;\r?\n/gm, '').replace('export default class Teleport', 'return class Teleport');
 const Teleport = new Function('THREE', teleportSource)(THREE);
 class Events {
+  getBoundingClientRect() {return {x:0, y:0, width:100, height:100};}
   constructor() {this.events = new Map(); this.children = []; this.isConnected = true; this.captured = new Set();}
   addEventListener(type, handler) {if (!this.events.has(type)) this.events.set(type, new Set()); this.events.get(type).add(handler);}
   removeEventListener(type, handler) {this.events.get(type)?.delete(handler);}
@@ -22,7 +23,7 @@ class Locomotion {reset() {} dispose() {} tick() {}}
 function fixture(pointerLock = true) {
   const document = new Events(), window = new Events(), canvas = new Events(); document.body = new Events(); document.createElement = () => new Events(); canvas.ownerDocument = document;
   const ctx = {camera: new THREE.PerspectiveCamera(), cameraRig: new THREE.Group(), scene: new THREE.Scene(), renderer: {xr: {getController: () => new THREE.Group(), getSession: () => null}}}; ctx.cameraRig.add(ctx.camera); ctx.scene.add(ctx.cameraRig);
-  const Input = new Function('THREE', 'RayControl', 'XRLocomotion', 'Teleport', 'createXRGrip', 'updateXRGrip', 'disposeXRGrip', 'document', 'window','originalNavigation', source)(THREE, Ray, Locomotion, Teleport, () => new THREE.Group(), () => {}, () => {}, document, window,require('../../packages/render-three/src/OriginalNavigationAssets.cjs'));
+  const Input = new Function('{TouchSticks,touchRadians}','THREE', 'RayControl', 'XRLocomotion', 'Teleport', 'createXRGrip', 'updateXRGrip', 'disposeXRGrip', 'document', 'window','originalNavigation', source)(require('../../packages/render-three/src/TouchSticks.mjs'),THREE, Ray, Locomotion, Teleport, () => new THREE.Group(), () => {}, () => {}, document, window,require('../../packages/render-three/src/OriginalNavigationAssets.cjs'));
   let requests = 0;
   canvas.requestPointerLock = () => {requests++; document.pointerLockElement = canvas; document.fire('pointerlockchange');};
   document.exitPointerLock = () => {document.pointerLockElement = null; document.fire('pointerlockchange');};

@@ -28,11 +28,16 @@ export default class SmoothPointerLockControls extends THREE.EventDispatcher {
     this.pending.x = THREE.Math.clamp(this.pending.x + THREE.Math.clamp(dx, -200, 200) * this.sensitivity, -.7, .7);
     this.pending.y = THREE.Math.clamp(this.pending.y + THREE.Math.clamp(dy, -200, 200) * this.sensitivity, -.7, .7);
   }
-  addLookDelta(dx, dy) { if (!this.connected || !Number.isFinite(dx) || !Number.isFinite(dy) || !dx && !dy) return; this.touchPending = true; this.queueLook(dx, dy); }
+  addLookDelta(dx, dy, radians = this.sensitivity) {
+    if (!this.connected || !Number.isFinite(dx) || !Number.isFinite(dy) || !dx && !dy) return;
+    this.touchPending = true;
+    this.pending.x += dx * radians;
+    this.pending.y += dy * radians;
+  }
   update(delta) {
     if (!this.isLocked && !this.touchPending || !Number.isFinite(delta) || delta <= 0) return;
     if (this.pending.lengthSq() < 1e-14) { this.touchPending = false; return; }
-    const alpha = 1 - Math.exp(-Math.min(delta, .1) / this.smoothingSeconds), step = this.pending.clone().multiplyScalar(alpha);
+    const alpha = 1 - Math.exp(-Math.min(delta, .1) / (this.touchPending ? .018 : this.smoothingSeconds)), step = this.pending.clone().multiplyScalar(alpha);
     this.pending.sub(step); const euler = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
     euler.y -= step.x; euler.x = THREE.Math.clamp(euler.x - step.y, -Math.PI / 2 + .001, Math.PI / 2 - .001);
     if (Math.abs(euler.x) >= Math.PI / 2 - .001) this.pending.y = 0;

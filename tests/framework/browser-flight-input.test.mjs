@@ -9,6 +9,9 @@ const Teleport=new Function('THREE',teleportSource)(THREE);
 const collisionSource=fs.readFileSync(new URL('../../packages/render-three/src/CollisionWorld.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class CollisionWorld','return class CollisionWorld');
 const CollisionWorld=new Function('THREE','getGeometryTree',collisionSource)(THREE,()=>{throw Error('Fixture uses actual native Geometry triangles.');});
 class Events{
+ get textContent(){return this.children.length ? this.children.map(node=>node.textContent).join('') : this.text||'';}
+ set textContent(value){this.children=[];this.text=value;}
+ get firstElementChild(){return this.children[0];}
  constructor(tagName='DIV'){this.tagName=tagName;this.events=new Map();this.children=[];this.attributes=new Map();this.captured=new Set();this.hidden=false;this.isConnected=true;}
  addEventListener(type,fn){const rows=this.events.get(type)||new Set();rows.add(fn);this.events.set(type,rows);}
  removeEventListener(type,fn){const rows=this.events.get(type);if(rows)rows.delete(fn);}
@@ -31,7 +34,7 @@ function fixture(){
  const room=new THREE.Group(),floor=new THREE.Mesh(new THREE.BoxGeometry(30,.2,30),new THREE.MeshBasicMaterial()),wall=new THREE.Mesh(new THREE.BoxGeometry(6,4,.2),new THREE.MeshBasicMaterial());floor.position.y=-.1;wall.position.set(0,2,-1);room.add(floor,wall);ctx.scene.add(room);
  const world=new CollisionWorld(ctx,{getRoot:()=>room});world.setRoom('hall');ctx.collisionWorld=world;
  let capsules=0;const move=world.moveCapsule.bind(world);world.moveCapsule=(...args)=>{capsules++;return move(...args);};
- const Input=new Function('THREE','RayControl','XRLocomotion','Teleport','createXRGrip','updateXRGrip','disposeXRGrip','document','window','originalNavigation',source)(THREE,Ray,Locomotion,Teleport,()=>new THREE.Group(),()=>{},()=>{},document,window,require('../../packages/render-three/src/OriginalNavigationAssets.cjs'));
+ const Input=new Function('{TouchSticks,touchRadians}','THREE','RayControl','XRLocomotion','Teleport','createXRGrip','updateXRGrip','disposeXRGrip','document','window','originalNavigation',source)(require('../../packages/render-three/src/TouchSticks.mjs'),THREE,Ray,Locomotion,Teleport,()=>new THREE.Group(),()=>{},()=>{},document,window,require('../../packages/render-three/src/OriginalNavigationAssets.cjs'));
  const input=new Input(ctx,canvas,{canWalk:()=>!ctx.drivingVehicle}),position=()=>{ctx.scene.updateMatrixWorld(true);return ctx.camera.getWorldPosition(new THREE.Vector3());};
  world.dispose=()=>{room.traverse(node=>{if(node.geometry)node.geometry.dispose();if(node.material)node.material.dispose();});};
  const key=(code,extra={})=>window.fire('keydown',{code,ctrlKey:false,metaKey:false,altKey:false,target:canvas,...extra});
@@ -41,6 +44,55 @@ function fixture(){
 }
 const pointer=id=>({pointerId:id,button:0});
 const near=(actual,expected)=>assert(Math.abs(actual-expected)<1e-8,actual+' != '+expected);
+
+test('thumbs own independent axes and the stick responds at first contact, runs only beyond the rim, and stops on rotation',()=>{
+ const {input,ctx,window,canvas,world}=fixture();
+ window.innerWidth=390;window.innerHeight=844;
+ const left=input.movePad,right=input.touch.children[1];
+ const finger=(id,x,y)=>({...pointer(id),pointerType:'touch',clientX:x,clientY:y});
+ try {
+   left.fire('pointerdown',finger(1,50,48));near(input.axes.y,0);
+   left.fire('pointermove',finger(1,50,28));assert(input.axes.y>0&&input.axes.y<.5);
+   left.fire('pointermove',finger(1,50,-14));near(input.axes.y,1);assert(input.running);
+   right.fire('pointerdown',finger(2,60,55));
+   const before=ctx.camera.quaternion.clone();
+   right.fire('pointermove',finger(2,12,40));assert(ctx.camera.quaternion.angleTo(before)>.2);
+   right.fire('pointerup',finger(2,12,40));near(input.axes.y,1);assert.equal(input.pointers.size,1);
+   left.fire('pointermove',finger(1,90,10));near(Math.hypot(input.axes.x,input.axes.y),1);
+   left.fire('pointerup',finger(1,90,10));near(input.axes.x,0);near(input.axes.y,0);assert(!input.running);
+   left.fire('pointerdown',finger(3,50,12));near(input.axes.y,1);assert(!input.running);
+   window.fire('orientationchange');assert.equal(input.pointers.size,0);near(input.axes.y,0);
+   assert(!left.hasPointerCapture(3));
+   canvas.fire('pointerdown',finger(4,94,536));
+   canvas.fire('pointermove',finger(4,94,500));assert(input.axes.y>.7);
+   ctx.publicDialogOpen=true;input.step(.02);ctx.publicDialogOpen=false;
+   canvas.fire('pointermove',finger(4,94,456));near(input.axes.y,0);assert.equal(input.pointers.size,0);
+ } finally {input.dispose();world.dispose();}
+});
+
+test('a free swipe never activates a machine, a tap is deliberate and Use has one cancellable hold',()=>{
+ const {input,ctx,window,canvas,world}=fixture();
+ const trace=[];
+ window.innerWidth=844;window.innerHeight=390;
+ input.ray.onSelectStart=()=>trace.push('start');
+ input.ray.onSelectEnd=()=>trace.push('end');
+ input.ray.cancelSelect=()=>trace.push('cancel');
+ const at=x=>({...pointer(14),pointerType:'touch',clientX:x,clientY:150,buttons:1});
+ try {
+   const pose=ctx.camera.quaternion.clone();
+   canvas.fire('pointerdown',at(460));canvas.fire('pointermove',at(462));
+   assert(ctx.camera.quaternion.equals(pose));
+   canvas.fire('pointermove',at(520));canvas.fire('pointerup',at(520));
+   assert(!ctx.camera.quaternion.equals(pose));assert.deepEqual(trace,[]);
+   canvas.fire('pointerdown',at(450));canvas.fire('pointerup',at(451));
+   assert.deepEqual(trace,['start','end']);
+   input.useButton.fire('pointerdown',at(370));assert.equal(trace.at(-1),'start');
+   input.useButton.fire('pointerup',at(370));input.useButton.fire('click',{detail:1});
+   assert.deepEqual(trace,['start','end','start','end']);
+   input.useButton.fire('pointerdown',at(370));input.useButton.fire('pointercancel',at(370));
+   assert.deepEqual(trace.slice(-2),['start','cancel']);assert.equal(input.usePointer,null);
+ } finally {input.dispose();world.dispose();}
+});
 
 test('the desktop workshop keeps selection held during mouse look and cancels when capture is lost',()=>{
  for(const locked of [true,false]){
