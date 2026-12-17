@@ -11,6 +11,35 @@ function fixture(spec={}){
  const left=hand('left',-.16),right=hand('right',.16);f.runtime.start('hall');f.runtime.bindProductGrip(left.data);f.runtime.bindProductGrip(right.data);const product=f.runtime.products.get(object),tick=(seconds=1/60)=>{for(let i=0;i<seconds*60;i++){f.scene.updateMatrixWorld(true);f.runtime.execute(1/60);}};return{...f,object,product,left,right,tick,close:()=>f.runtime.stop()};
 }
 
+test('hand contact uses metric dimensions, the actual walls of open cartons and the round sides of bottles',()=>{
+ const f=fixture();
+ try{
+  const {manualProducts:manual}=f.runtime,p=f.product;
+  const contact=(x,y,z)=>{
+   const object=new T.Group(),bounds=new T.Box3(new T.Vector3(),new T.Vector3(x,y,z));
+   return manual.handContact({...p,object,bounds,scale:new T.Vector3(1,1,1)});
+  };
+  assert.equal(contact(.03,.04,.025).profile,'pinch');
+  assert.equal(contact(.18,.01,.14).profile,'plate');
+  assert.equal(contact(.25,.035,.04).profile,'stick');
+  assert.equal(manual.handContact(p).profile,'generic');
+  for(const sign of [-1,1]){
+   const side=sign===1?'max':'min',position=p.bounds.getCenter(new T.Vector3());
+   position.x=p.bounds[side].x;
+   const aim=p.object.localToWorld(position.clone()).add(new T.Vector3(sign*.012,0,0));
+   const {support}=manual.handContact(p,new T.Matrix4().setPosition(aim));
+   assert.equal(support.normal.x,sign);assert(support.point.distanceTo(position)<1e-6);
+  }
+  p.classification={...p.classification,productType:'bottle'};
+  assert.equal(manual.handContact(p).shape,'cylinder');
+  assert.equal(manual.handContact(p).profile,'pole');
+  p.packing={inner:p.bounds.clone().expandByScalar(-.02),closed:false};
+  const center=p.bounds.getCenter(new T.Vector3()),walls=manual.handContact(p).contactBoxes;
+  assert.equal(walls.length,5);assert(walls.every(box=>!box.containsPoint(center)));
+  p.packing=null;
+ }finally{f.close();}
+});
+
 test('controller grip picks by actual hand contact with no ray hit and follows wrist rotation without scaling',()=>{
  const f=fixture();try{f.left.controller.lookAt(0,1,5);f.left.down();assert.equal(f.product.heldBy,f.left.controller);const start=f.object.matrixWorld.clone(),scale=f.object.getWorldScale(new T.Vector3());f.left.pose([-.16,1.35,0],new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI/2));for(let i=0;i<4;i++)f.tick();assert(f.object.getWorldQuaternion(new T.Quaternion()).angleTo(new T.Quaternion())>1);assert(f.object.getWorldPosition(new T.Vector3()).y>1.2);assert(f.object.getWorldScale(new T.Vector3()).distanceTo(scale)<1e-6);assert(!f.object.matrixWorld.equals(start));}finally{f.close();}
 });

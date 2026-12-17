@@ -11,12 +11,14 @@ const PARTS = ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal'];
 export const HAND_GRAB_POSES = Object.freeze({
   generic:    {curl: [.55, .65, .70, .76, .80], opposition: .45, spread: .02},
   controller: {curl: [.44, .40, .78, .83, .87], opposition: .40, spread: .01},
+  trigger:    {curl: [.46, .69, .87, .91, .94], opposition: .45, spread: .01},
   pinch:      {curl: [.60, .65, .24, .30, .36], opposition: .88, spread: .08},
   pingpong:   {curl: [.43, .28, .74, .80, .83], opposition: .60, spread: .04},
   bowling:    {curl: [.20, .26, .30, .33, .37], opposition: .12, spread: .22},
   drawer:     {curl: [.22, .78, .82, .86, .88], opposition: .18, spread: .01},
   joystick:   {curl: [.18, .67, .75, .81, .85], opposition: .25, spread: .02},
   plate:      {curl: [.35, .22, .27, .31, .35], opposition: .68, spread: .12},
+  support:    {curl: [.12, .22, .27, .31, .35], opposition: -1.1, spread: .07},
   pole:       {curl: [.58, .80, .85, .89, .93], opposition: .58, spread: .01},
   relax:      {curl: [.10, .12, .18, .23, .29], opposition: .08, spread: .07},
   stick:      {curl: [.49, .73, .87, .91, .94], opposition: .66, spread: .01},
@@ -37,8 +39,10 @@ export class HandContactShape {
     this.point = new THREE.Vector3(); this.center = new THREE.Vector3(); this.size = new THREE.Vector3();
     object.updateWorldMatrix(true, true); this.inverse.getInverse(object.matrixWorld);
     const matrix = new THREE.Matrix4(), box = new THREE.Box3();
-    object.traverse(node => {
-      if (!node.geometry || node.userData.xrInputVisual || node.userData.editorRuntimeHelper) return;
+    this.contactBoxes=options.contactBoxes;
+    if(options.contactBounds)this.box.copy(options.contactBounds);
+    else object.traverse(node => {
+      if (!node.geometry || node.userData.xrInputVisual || node.userData.editorRuntimeHelper && node !== options.handle) return;
       if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
       if (!node.geometry.boundingBox) return;
       matrix.multiplyMatrices(this.inverse, node.matrixWorld);
@@ -46,7 +50,7 @@ export class HandContactShape {
     });
     if (this.box.isEmpty()) this.box.set(new THREE.Vector3(-.025, -.025, -.025), new THREE.Vector3(.025, .025, .025));
     this.box.getCenter(this.center); this.box.getSize(this.size);
-    this.kind = ['sphere', 'torus', 'box'].includes(options.shape) ? options.shape : (/Sphere/.test(object.geometry && object.geometry.type || '') ? 'sphere' : 'box');
+    this.kind = ['sphere', 'torus', 'box', 'cylinder'].includes(options.shape) ? options.shape : (/Sphere/.test(object.geometry && object.geometry.type || '') ? 'sphere' : 'box');
     this.radius = Number.isFinite(options.radius) && options.radius > 0 ? options.radius : Math.max(this.size.x, this.size.y, this.size.z) / 2;
     this.tube = Number.isFinite(options.tube) ? clamp(options.tube, .006, .06) : .014;
     this.axis = new THREE.Vector3().fromArray(vectorOption(options.axis) ? options.axis : [0, 0, 1]).normalize();
@@ -67,7 +71,18 @@ export class HandContactShape {
     this.clearance = .006 * Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
   }
   distance(point) {
-    const p = this.point.copy(point).applyMatrix4(this.toShape).sub(this.center);
+    const p = this.point.copy(point).applyMatrix4(this.toShape);
+    if(this.contactBoxes){
+      let distance=Infinity;
+      for(const wall of this.contactBoxes)distance=Math.min(distance,wall.distanceToPoint(p));
+      return distance-this.clearance;
+    }
+    p.sub(this.center);
+    if(this.kind==='cylinder'){
+      const {x,y,z}=this.half;
+      const radial=(Math.hypot(p.x/Math.max(x,1e-6),p.z/Math.max(z,1e-6))-1)*Math.min(x,z);
+      return Math.max(radial,Math.abs(p.y)-y)-this.clearance;
+    }
     if (this.kind === 'sphere') return p.length() - this.radius - this.clearance;
     if (this.kind === 'torus') {
       const axial = p.dot(this.axis), radial = Math.sqrt(Math.max(0, p.lengthSq() - axial * axial));
@@ -96,6 +111,12 @@ export default class XRHandPose {
     target.copy(this.hand.rest.get(bone.name).quaternion);
     const side = this.hand.side === 'left' ? -1 : 1;
     if (finger === 0 && segment === 0) {
+      if (this.handle) {
+        // Bring the thumb around the back of the handle, below the housing.
+        target.multiply(this.rotation.setFromAxisAngle(X, -.366));
+        target.multiply(this.rotation.setFromAxisAngle(Y, side * .734));
+        return target.multiply(this.rotation.setFromAxisAngle(Z, side * 1.322));
+      }
       target.multiply(this.rotation.setFromAxisAngle(X, -pose.opposition * .55));
       target.multiply(this.rotation.setFromAxisAngle(Y, side * pose.opposition * .14));
       target.multiply(this.rotation.setFromAxisAngle(Z, -side * pose.opposition * .14));
@@ -127,11 +148,12 @@ export default class XRHandPose {
   }
   update(trigger, grip, input = {}, interaction, delta = 1 / 72) {
     const dt = Number.isFinite(delta) ? clamp(delta, 0, .05) : 1 / 72;
-    const targetObject = interaction && interaction.object;
+    const targetObject = interaction && (interaction.handle || interaction.object);
+    this.handle=interaction?.handle;
     if (targetObject !== this.interaction || interaction && interaction.profile !== this.requestedProfile) {
       this.interaction = targetObject; this.requestedProfile = interaction && interaction.profile;
       this.shape = targetObject && targetObject.isObject3D ? new HandContactShape(targetObject, interaction) : null;
-      this.solveTime = 1;
+      this.solveTime = 1; this.limits.fill(1);
     }
     const held = interaction && interaction.held;
     this.profile = input.pointing ? 'point' : this.shape ? this.shape.profile : grip > .03 ? 'controller' : 'relax';
@@ -139,6 +161,8 @@ export default class XRHandPose {
     for (let finger = 0; finger < 5; finger++) {
       let value = this.shape || input.pointing ? pose.curl[finger] * amount :
         finger === 0 ? .10 + (input.thumbTouched ? .40 : .22) * grip : finger === 1 ? .12 + .78 * trigger : .12 + finger * .035 + grip * .70;
+      if(this.profile==='trigger'&&finger===1)value+=.19*trigger;
+      if(this.handle&&finger===0)value=.94;
       this.curls[finger] = clamp(value);
     }
     this.solveTime += dt;

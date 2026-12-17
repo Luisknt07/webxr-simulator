@@ -136,12 +136,41 @@ async function run(expected){
    d.warehouse.workbench.nextGuide=0;d.warehouse.update();c.renderer.render(c.scene,c.camera);
    return{bottles:bottles.length,capacity:s.manualProducts.capacity(box,bottles[0]),mass:s.productMetadata(box).mass,products:s.products.size};
   });assert.equal(report.setup.bottles,12);assert.equal(report.setup.capacity,12);await shot('native-packing-workbench');
+  report.readerHands=[];
+  for(const index of [0,1]){
+   const hand=await b.call(index=>{
+    const q=__manualQA,{T,d,s,hands}=q,h=hands[index],t=d.warehouse,side=index?1:-1;
+    const center=new T.Vector3(side*.25,1.60,-5.8);
+    q.pose(index,center,new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),side*.24));
+    // The controller pointer is deliberately somewhere other than gripSpace.
+    h.controller.matrix.setPosition(center.clone().add(new T.Vector3(.18,0,.11)));
+    h.controller.matrix.decompose(h.controller.position,h.controller.quaternion,h.controller.scale);
+    if(!t.setScanner(true,h.controller))throw Error('Reader unavailable');
+    q.tick(.1);
+    for(let i=0;i<24;i++)h.grip.xrInputVisual.update(h.source,null,null,h.controller,1/60);
+    q.view([center.x-side*.18,center.y+.055,center.z-.147],center.toArray());
+    const {gun}=t,skin=h.grip.xrInputVisual.skin;
+    return{side:h.source.handedness,visible:gun.visible,profile:skin.root.userData.handGrabPose,
+      offset:gun.handle.getWorldPosition(new T.Vector3()).distanceTo(h.grip.getWorldPosition(new T.Vector3())),
+      free:!s.held.has(h.controller)&&!t.usesToolHand(hands[1-index].controller)};
+   },index);
+   report.readerHands.push(hand);
+   assert(hand.offset<1e-5&&hand.visible&&hand.profile==='trigger'&&hand.free);
+   await shot('scanner-'+hand.side);
+   await b.call(index=>{
+    const q=__manualQA;q.d.warehouse.setScanner(false);
+    if(q.hands[index].controller.userData.xrHeldObject)throw Error('Reader left the hand occupied');
+    q.pose(index,new q.T.Vector3(index?1.5:-1,1.4,-6));
+   },index);
+  }
   report.direct=await b.call(directPackingTools);assert(report.direct.tabletStowed);
   report.twoHands=await b.call(()=>{
    const q=__manualQA,{T,s,heavy:p}=q,box=p.bounds.clone().applyMatrix4(p.object.matrixWorld),mid=box.getCenter(new T.Vector3()),left=new T.Vector3(box.min.x-.015,mid.y,mid.z),right=new T.Vector3(box.max.x+.015,mid.y,mid.z);q.pose(0,left);q.pose(1,right);q.hands[0].controller.lookAt(0,3,4);q.hands[1].controller.lookAt(0,3,4);q.down(0);const pending=!p.heldBy;q.down(1);const held=p.directGrips?.size===2,scale=p.object.getWorldScale(new T.Vector3());q.pose(0,left.clone().add(new T.Vector3(0,.45,0)));q.pose(1,right.clone().add(new T.Vector3(0,.45,0)));q.tick(.25);
-   const yaw=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI/3),raised=mid.clone().add(new T.Vector3(0,.45,0));q.pose(0,left.clone().sub(mid).applyQuaternion(yaw).add(raised),yaw);q.pose(1,right.clone().sub(mid).applyQuaternion(yaw).add(raised),yaw);q.tick(.25);q.view([.2,1.9,-4.7],[0,1.25,-6.8]);
-   return{pending,held,rotation:p.object.getWorldQuaternion(new T.Quaternion()).angleTo(new T.Quaternion()),scaleError:scale.distanceTo(p.object.getWorldScale(new T.Vector3())),handMeshes:q.hands.map(h=>!!h.grip.xrInputVisual.skin?.root.visible),height:p.object.getWorldPosition(new T.Vector3()).y};
-  });assert(report.twoHands.pending&&report.twoHands.held);assert(report.twoHands.rotation>.8);assert(report.twoHands.scaleError<1e-6);assert(report.twoHands.handMeshes.every(Boolean));await shot('native-two-hand-box-grip');
+   const yaw=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI/3),raised=mid.clone().add(new T.Vector3(0,.45,0));q.pose(0,left.clone().sub(mid).applyQuaternion(yaw).add(raised),yaw);q.pose(1,right.clone().sub(mid).applyQuaternion(yaw).add(raised),yaw);q.tick(.25);
+   for(let i=0;i<24;i++)for(const h of q.hands)h.grip.xrInputVisual.update(h.source,null,null,h.controller,1/60);
+   q.view([.2,1.9,-4.7],[0,1.25,-6.8]);
+   return{pending,held,handProfiles:q.hands.map(h=>h.grip.xrInputVisual.skin.root.userData.handGrabPose),rotation:p.object.getWorldQuaternion(new T.Quaternion()).angleTo(new T.Quaternion()),scaleError:scale.distanceTo(p.object.getWorldScale(new T.Vector3())),handMeshes:q.hands.map(h=>!!h.grip.xrInputVisual.skin?.root.visible),height:p.object.getWorldPosition(new T.Vector3()).y};
+  });assert(report.twoHands.pending&&report.twoHands.held);assert(report.twoHands.rotation>.8);assert(report.twoHands.scaleError<1e-6);assert(report.twoHands.handMeshes.every(Boolean));await shot('native-two-hand-box-grip');assert.deepEqual(report.twoHands.handProfiles,['support','support']);
   report.release=await b.call(()=>{const q=__manualQA,p=q.heavy,y=p.object.position.y;q.up(0);q.up(1);q.tick(1/60);const first=p.object.position.y;q.tick(1.5);return{released:!p.heldBy,initial:y,first,final:p.object.position.y,free:!!p.freeMotion};});assert(report.release.released&&report.release.first>report.release.initial-.02&&report.release.final<report.release.initial-.2);
   report.insert=await b.call(()=>{
    const q=__manualQA,{T,s,box,bottles}=q,p=bottles[0],original=p.object;q.pose(1,new T.Vector3(2,1.4,-6));q.pose(0,p.bounds.getCenter(new T.Vector3()).applyMatrix4(p.object.matrixWorld));q.down(0);const held=p.heldBy===q.hands[0].controller;q.pose(0,q.hands[0].controller.position.clone().add(new T.Vector3(0,.45,0)));q.tick(.25);q.pose(0,box.object.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,.36,0)));q.tick(.3);q.up(0);const packed=p.packedInto===box,units=s.productMetadata(box).units;q.pose(0,p.bounds.getCenter(new T.Vector3()).applyMatrix4(p.object.matrixWorld));q.down(0);const recovered=p.heldBy===q.hands[0].controller&&!p.packedInto&&p.object===original;

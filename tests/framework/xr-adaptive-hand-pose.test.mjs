@@ -34,6 +34,24 @@ test('controller fingers close independently, oppose the thumb for pinch and ble
  assert(poses[0].angleTo(poses[2])<.025&&poses[1].angleTo(poses[2])<.025);
 });
 
+test('palms rest on opposite sides of a rotated carton without the fingertips crossing its surface',()=>{
+ for(const side of ['left','right']){
+  const f=fixture(side),sign=side==='left'?-1:1;
+  try{
+   const box=new THREE.Mesh(new THREE.BoxBufferGeometry(.4,.3,.48),new THREE.MeshBasicMaterial());
+   f.rig.add(box);f.rig.rotation.set(.14,.67,-.21);f.rig.position.set(1.8,.47,-2);
+   f.matrix.makeTranslation(sign*.215,0,0);
+   f.controller.userData.xrHeldObject={object:box,held:true,profile:'support',
+     support:{point:vec(sign*.2),normal:vec(sign)}};
+   f.settle();
+   for(const finger of ['thumb','index-finger','middle-finger','ring-finger','pinky-finger']){
+    const gap=sign*box.worldToLocal(f.tip(finger)).x-.2;
+    assert(gap>=.005&&gap<.026,side+' '+finger+' distance to box '+gap);
+   }
+  }finally{f.dispose();}
+ }
+});
+
 test('knob size limits each finger before contact, with the same result under rotated and scaled scene ancestors',()=>{
  for(const side of ['left','right']){
   const f=fixture(side);try{

@@ -122,7 +122,7 @@ function create(THREE,runtime){
   const first=heldPose(p,p.heldBy),second=helper.pose(controller,input);
   if(!first||!second)return false;
   if(helper.policy(p).two&&V().setFromMatrixPosition(first).distanceTo(V().setFromMatrixPosition(second))<.08)return false;
-  p.directGrips.set(controller,gripState(p,controller,input,second));runtime.held.set(controller,p);controller.userData.xrHeldObject={object:p.object,held:true,profile:helper.profile(p)};helper.rebase(p);return true;
+  p.directGrips.set(controller,gripState(p,controller,input,second));runtime.held.set(controller,p);controller.userData.xrHeldObject=helper.handContact(p,second);helper.rebase(p);return true;
  };
  helper.rebase=p=>{
   const grips=[...p.directGrips.keys()];if(grips.length<2)return;
@@ -146,9 +146,40 @@ function create(THREE,runtime){
   helper.rigidWorld.remove(p);helper.free.delete(p);helper.sleeping.delete(p);p.freeMotion=null;helper.unpack(p);
   const pose=helper.pose(controller,input);if(!pose)return;
   p.directGrips=new Map([[controller,gripState(p,controller,input,pose)]]);p.directVelocity=V();p.directAngular=V();p.directLast=world(p.object);p.directAt=runtime.time;p.nextManualPreview=0;
-  controller.userData.xrHeldObject={object:p.object,held:true,profile:helper.profile(p)};
+  controller.userData.xrHeldObject=helper.handContact(p,pose);
  };
- helper.profile=p=>{const type=runtime.productMetadata(p).productType;return type==='bottle'?'pole':type==='cylinder'?'knob':'generic';};
+ // Use the same physical envelope for both hands. The original grip offset
+ // remains authoritative even when the hand touches the rim of an open box.
+ helper.handContact=(p,pose)=>{
+  const type=runtime.productMetadata(p).productType,dimensions=size(p).sort((a,b)=>a-b);
+  const contact={object:p.object,held:true,contactBounds:p.bounds,profile:'generic'};
+  if(p.packing&&!packingBox.isClosed(p.packing)){
+   contact.contactBoxes=packingBox.contactBoxes(THREE,p);contact.profile='drawer';
+  }else if(['bottle','cylinder','drum'].includes(type)){
+   contact.shape='cylinder';contact.profile=type==='bottle'?'pole':'knob';
+  }else if(dimensions[2]<=.045)contact.profile='pinch';
+  else if(dimensions[0]<.025&&dimensions[1]>.065)contact.profile='plate';
+  else if(dimensions[2]>dimensions[1]*2.8)contact.profile='stick';
+  else if(pose&&dimensions[1]>=.125&&['box','crate','tote','pallet','cage'].includes(type)){
+   // Remember the face in cargo coordinates. Each palm keeps its own point
+   // as the two hands rotate the box. This never moves the physical load.
+   const local=p.object.worldToLocal(V().setFromMatrixPosition(pose));
+   const point=p.bounds.clampPoint(local,V()),normal=V();
+   let nearest=Infinity;
+   for(const axis of ['x','y','z'])for(const sign of [-1,1]){
+    const edge=(sign<0?p.bounds.min:p.bounds.max)[axis];
+    const gap=Math.abs((edge-local[axis])*p.scale[axis]);
+    if(gap>=nearest)continue;
+    nearest=gap;normal.set(0,0,0);normal[axis]=sign;
+   }
+   if(nearest<.065){
+    for(const axis of ['x','y','z'])if(normal[axis])point[axis]=(normal[axis]<0?p.bounds.min:p.bounds.max)[axis];
+    contact.support={point,normal};contact.profile='support';
+   }
+  }else if(type==='jerrycan'||type==='crate'||type==='tote')contact.profile='drawer';
+  else if(type==='sack')contact.profile='bowling';
+  return contact;
+ };
  helper.dropHand=(p,controller,force=false)=>{
   if(!p.directGrips||!p.directGrips.has(controller))return false;
   if(p.directGrips.size===1)return runtime.releaseProduct(p,force);

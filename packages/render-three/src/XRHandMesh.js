@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import handMeshes from './hand-meshes.json';
 import XRHandPose from './XRHandPose.js';
 
-const X=new THREE.Vector3(1,0,0);
+const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0);
 const decode=(value,Type)=>{const text=atob(value),bytes=new Uint8Array(text.length);for(let i=0;i<text.length;i++)bytes[i]=text.charCodeAt(i);return new Type(bytes.buffer);};
 const parentName=name=>{
  if(name==='wrist')return null;
@@ -22,10 +22,30 @@ export default class XRHandMesh {
   this.bones.forEach((bone,name)=>{const parent=parentName(name),matrix=this.bind.get(name).clone();if(parent)matrix.premultiply(new THREE.Matrix4().getInverse(this.bind.get(parent)));matrix.decompose(bone.position,bone.quaternion,bone.scale);this.rest.set(name,{position:bone.position.clone(),quaternion:bone.quaternion.clone(),scale:bone.scale.clone()});(parent?this.bones.get(parent):this.root).add(bone);});
   this.mesh=new THREE.SkinnedMesh(this.geometry,this.material);this.mesh.name='Continuous hand skin';this.mesh.frustumCulled=false;this.mesh.raycast=()=>{};Object.assign(this.mesh.userData,this.root.userData);this.root.add(this.mesh);this.root.updateMatrixWorld(true);
   this.skeleton=new THREE.Skeleton(data.bones.map(row=>this.bones.get(row.name)),data.bones.map(row=>new THREE.Matrix4().getInverse(this.bind.get(row.name))));this.mesh.bind(this.skeleton,new THREE.Matrix4());this.temp=new THREE.Matrix4();this.rotation=new THREE.Quaternion();
-  this.pose=new XRHandPose(this);this.parentInverse=new THREE.Matrix4();
+  this.pose=new XRHandPose(this);this.parentInverse=new THREE.Matrix4();this.normal=new THREE.Vector3();
  }
  controller(trigger,grip,input={},delta){
-  this.root.position.set(0,.075,.075);this.root.quaternion.setFromAxisAngle(X,-.3);this.root.scale.setScalar(1);this.root.visible=true;
+  const {handle,support,object}=input.interaction||{};
+  if(support&&this.root.parent){
+   // Keep the skin on the contact face. A blocked load must never pull a
+   // virtual wrist far from the tracked controller.
+   this.root.parent.updateWorldMatrix(true,false);object.updateWorldMatrix(true,false);
+   const local=this.parentInverse.getInverse(this.root.parent.matrixWorld).multiply(object.matrixWorld);
+   this.root.position.copy(support.point).applyMatrix4(local).clampLength(0,.065);
+   this.root.quaternion.setFromUnitVectors(Y,this.normal.copy(support.normal).transformDirection(local));
+   this.root.translateY(.033);this.root.translateZ(.08);
+  }else if(handle){
+   // Wrist in the handle's local frame, mirrored about the grip centre.
+   // A pistol grip puts the index above the other fingers, by the trigger.
+   const side=this.side==='left'?-1:1;
+   const extra=Math.max(0,(input.interaction.handleRadius||.016)-.016);
+   this.root.position.set(side*(.067+extra),-.011,.054+extra*.4).applyQuaternion(handle.quaternion);
+   this.root.rotation.set(-.31,side*.11,-side*Math.PI/2,'YZX');
+   this.root.quaternion.premultiply(handle.quaternion);
+  }else{
+   this.root.position.set(0,.075,.075);this.root.quaternion.setFromAxisAngle(X,-.3);
+  }
+  this.root.scale.setScalar(1);this.root.visible=true;
   if(this.mode!=='controller'){this.pose.reset();this.bones.forEach((bone,name)=>{const rest=this.rest.get(name);bone.position.copy(rest.position);bone.quaternion.copy(rest.quaternion);bone.scale.copy(rest.scale);});}
   this.mode='controller';this.pose.update(trigger,grip,input,input.interaction,delta);
  }

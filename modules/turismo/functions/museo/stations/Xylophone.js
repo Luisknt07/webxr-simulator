@@ -7,7 +7,7 @@ let extraControlUsers = 0;
 const notes = [], sticks = [], homes = new Map(), tips = new Map();
 const box = new THREE.Box3(), noteBox = new THREE.Box3();
 const raycaster = new THREE.Raycaster(), center = new THREE.Vector2();
-const position = new THREE.Vector3();
+const position = new THREE.Vector3(), gripCenter = new THREE.Vector3();
 const raySuspensions = new Map(), legacyRayOwners = new Set();
 let legacyRay = null, legacyRayEnabled;
 
@@ -19,7 +19,8 @@ function controllerData(controller) {
 function industrialOwnsHand(controller) {
   const simulation = context.editor && context.editor.simulation;
   const data = controllerData(controller);
-  return !!(simulation && simulation.held && simulation.held.has(controller) || data && data.active && data.captureConsumed);
+  return !!(controller.userData.xrHeldObject || controller.userData.vehicleCabGrip ||
+    simulation && simulation.held && simulation.held.has(controller) || data && data.active && data.captureConsumed);
 }
 
 function suspendRay(controller, suspended) {
@@ -179,7 +180,15 @@ function setStickColor(stick, color) {
 }
 
 function collide(controller, stick) {
-  if (!nativeBehavior(stick, 'grab') || !isVisible(stick)) return false;
+  if (stick.userData.grabbedBy || !nativeBehavior(stick, 'grab') || !isVisible(stick)) return false;
+  const grip=controller.userData.gripObject;
+  if(grip){
+    if(!grip.visible)return false;
+    const frame=grip.xrToolFrame||grip;
+    // Native mallets have the grasp origin on the shaft, 32.6 cm from the tip.
+    // Do not let touching the ball snap the entire shaft through the hand.
+    return frame.getWorldPosition(position).distanceToSquared(stick.getWorldPosition(gripCenter))<.075*.075;
+  }
   box.setFromObject(stick); return controller.boundingBox && controller.boundingBox.intersectsBox(box);
 }
 
@@ -202,7 +211,8 @@ export function execute(ctx, delta, time) {
     const held = controller.userData.grabbing;
     let nearStick = false;
     const nativeHeld = held && sticks.indexOf(held) !== -1;
-    if (nativeHeld) updateHeldStick(controller);
+    if (nativeHeld && controller.userData.gripObject?.visible===false) release(controller,true);
+    else if (nativeHeld) updateHeldStick(controller);
     else if (!controller.userData.isDesktop && !industrialOwnsHand(controller)) sticks.forEach(stick => {
       const near = collide(controller, stick); nearStick = nearStick || near;
       if (!stick.userData.grabbedBy) setStickColor(stick, near ? 0xffffff : 0xaaaaaa);
@@ -241,7 +251,9 @@ function grab(controller, stick) {
   if (stick.userData.grabbedBy) stick.userData.grabbedBy.userData.grabbing = null;
   homes.set(stick, stick.parent || hallRef);
   stick.userData.desktopHomePosition.copy(stick.position); stick.userData.desktopHomeRotation.copy(stick.rotation);
-  stick.position.set(0, 0, 0); stick.rotation.set(0, 0, 0); controller.add(stick);
+  const grip=controller.userData.gripObject;
+  stick.position.set(0, 0, 0); stick.rotation.set(0, 0, 0);
+  (grip?.xrToolFrame||grip||controller).add(stick);
   controller.userData.grabbing = stick; controller.userData.editorNoteCollisions = new Set();
   controller.userData.noteCollisions = null; stick.userData.grabbedBy = controller; stick.userData.animation = 0;
   setStickColor(stick, 0xaaaaaa);

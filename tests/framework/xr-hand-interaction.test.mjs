@@ -19,6 +19,27 @@ test('whole-hand grip uses measured wrist and curled finger joints, tolerates an
  try{updateXRGrip(renderer,controller,source,frame(false));assert.equal(controller.userData.xrHandContact.grasping,false);updateXRGrip(renderer,controller,source,frame(true,{thumb:false}));const contact=controller.userData.xrHandContact;assert(contact.valid&&contact.grasping&&grip.visible);assert.equal(contact.pinching,false);assert(contact.graspMatrix.every(Number.isFinite));updateXRGrip(renderer,controller,source,frame(true,{thumb:false,wrist:false}));assert.equal(controller.userData.xrHandContact.valid,false);assert.equal(controller.userData.xrHandContact.grasping,false);assert.equal(grip.visible,false);updateXRGrip(renderer,controller,source,frame(false));assert.equal(controller.userData.xrHandContact.grasping,false);}finally{disposeXRGrip(controller);}
 });
 
+test('measured tool grip stays in the palm during a pinch and resets on controller takeover',()=>{
+ for(const side of [-1,1]){
+  const rig=new THREE.Group(),controller=new THREE.Group(),renderer={xr:{getReferenceSpace:()=>({})}};
+  const grip=createXRGrip(renderer,controller,0);rig.add(controller,grip);rig.position.set(4,.9,-2);rig.rotation.set(.1,.7,-.4);
+  const joints={'wrist':[0,0,0],'index-finger-phalanx-proximal':[0,.03,-.08],'middle-finger-phalanx-proximal':[0,0,-.08],
+   'pinky-finger-phalanx-proximal':[0,-.03,-.08],'index-finger-tip':[0,.02,-.11],'thumb-tip':[0,.02,-.06]};
+  const source={handedness:side===1?'right':'left',hand:new Map(Object.keys(joints).map(key=>[key,key]))};
+  const frame={getJointPose:key=>({transform:{matrix:new THREE.Matrix4().makeTranslation(...joints[key]).toArray()}})};
+  try{
+   updateXRGrip(renderer,controller,source,frame);rig.updateMatrixWorld(true);
+   const pose=grip.xrToolFrame.matrixWorld.clone(),start=grip.position.clone();
+   assert(grip.xrToolFrame.getWorldPosition(vec()).distanceTo(rig.localToWorld(vec(-side*.0248,0,-.04)))<1e-6);
+   joints['thumb-tip']=[0,.02,-.11];updateXRGrip(renderer,controller,source,frame);
+   assert(controller.userData.xrHandContact.pinching);assert(grip.position.distanceTo(start)>.02);
+   pose.elements.forEach((n,i)=>assert(Math.abs(n-grip.xrToolFrame.matrixWorld.elements[i])<1e-6));
+   updateXRGrip(renderer,controller,{handedness:source.handedness,gripSpace:{}},{getPose:()=>frame.getJointPose('wrist')});
+   assert(grip.xrToolFrame.matrix.equals(new THREE.Matrix4()));
+  }finally{disposeXRGrip(controller);}
+ }
+});
+
 function tracked(ctx,ray,parent,name='right'){
  const controller=new THREE.Group();parent.add(controller);
  const hand=new Map(['wrist','thumb-tip','index-finger-tip','index-finger-phalanx-distal'].map(name=>[name,{}]));

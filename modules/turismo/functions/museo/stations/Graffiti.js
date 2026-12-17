@@ -81,7 +81,17 @@ export function setup(ctx, hall) {
     spray.getObjectByName('spraycolor').material = new THREE.MeshLambertMaterial({color: 0xFF0000});
     const color = ctx.editorSprayColor;
     if (color) spray.getObjectByName('spraycolor').material.color.setRGB(color.r / 255, color.g / 255, color.b / 255);
-    controller.add(spray);
+    const grip=!controllerData.desktop&&controller.userData.gripObject;
+    if(grip){
+      binding.frame=grip.xrToolFrame||grip;
+      // The native can is upright on local Y. Its glTF transform is the
+      // former pointer offset, shared by the body and the colour ring.
+      for(const name of ['spraycan','spraycolor']){
+        const part=spray.getObjectByName(name);
+        part.position.set(0,0,0);part.quaternion.set(0,0,0,1);
+      }
+      binding.frame.add(spray);
+    }else controller.add(spray);
     binding.spray = spray; binding.sound = sound;
   }
 
@@ -122,7 +132,7 @@ export function setup(ctx, hall) {
       controllerData.controller.remove(sound);
     }
     if (binding.spray) {
-      controllerData.controller.remove(binding.spray);
+      binding.spray.parent?.remove(binding.spray);
       ['spraycan', 'spraycolor'].forEach(name => binding.spray.getObjectByName(name).material.dispose());
     }
     if (binding.wheel) { binding.wheel.dispose(); if (colorWheel === binding.wheel) colorWheel = null; }
@@ -148,9 +158,18 @@ export function setup(ctx, hall) {
           const obj3D = controllerData.controller;
           const model = obj3D.getObjectByName('Scene');
           if (model) model.visible = false;
-          obj3D.getObjectByName('spray').visible = true;
+          binding.spray.visible = true;
           let raycasterContext = controllerData.raycasterContext;
-          if (!controllerData.desktop && raycasterContext) {
+          if(binding.frame){
+            const body=binding.spray.getObjectByName('spraycan');
+            obj3D.userData.xrSprayGrip={object:binding.spray,handle:body,shape:'cylinder',handleRadius:.032,profile:'pole',held:true};
+            if(raycasterContext){
+              binding.frame.add(raycasterContext);
+              raycasterContext.position.set(0,.098,-.014);
+              raycasterContext.quaternion.set(0,0,0,1);
+              obj3D.userData.xrToolRay=raycasterContext;
+            }
+          }else if (!controllerData.desktop && raycasterContext) {
             raycasterContext.rotation.set(-Math.PI / 2, (controllerData.inputSource.handedness === "right" ? 1 : -1) * Math.PI / 2, 0);
             raycasterContext.position.set(0,-0.015,-0.025);
           }
@@ -165,8 +184,16 @@ export function setup(ctx, hall) {
           if (sound && sound.isPlaying) sound.stop();
           const model = obj3D.getObjectByName('Scene');
           if (model) model.visible = true;
-          obj3D.getObjectByName('spray').visible = false;
+          binding.spray.visible = false;
           let raycasterContext = controllerData.raycasterContext;
+          if(binding.frame){
+            if(obj3D.userData.xrSprayGrip?.object===binding.spray)delete obj3D.userData.xrSprayGrip;
+            if(raycasterContext&&obj3D.userData.xrToolRay===raycasterContext){
+              delete obj3D.userData.xrToolRay;
+              if(ctx.raycontrol.controllers.includes(controllerData))obj3D.add(raycasterContext);
+              else raycasterContext.parent?.remove(raycasterContext);
+            }
+          }
           if (!controllerData.desktop && raycasterContext) {
             raycasterContext.rotation.set(0,0,0);
             raycasterContext.position.set(0,0,0);

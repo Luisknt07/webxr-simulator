@@ -645,7 +645,8 @@ export default class RayControl extends EventDispatcher {
 
   getIntersections( controller, colliderMesh ) {
     if (!colliderMesh || !controller.userData.isDesktop && controller.visible === false || controller.userData.xrRaySuppressed) return [];
-    let raycasterContext = controller.getObjectByName('raycasterContext');
+    if(controller.userData.xrToolRay&&controller.userData.gripObject?.visible===false)return [];
+    let raycasterContext = controller.userData.xrToolRay||controller.getObjectByName('raycasterContext');
     if (!raycasterContext) {
       console.warn('No raycasterContext found for this controller', controller);
       return [];

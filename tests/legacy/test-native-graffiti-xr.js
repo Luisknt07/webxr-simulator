@@ -45,8 +45,9 @@ const ctx = {scene, world, room: 0, vrMode: false, audioListener: {context:audio
 }};
 ctx.raycontrol = new RayControl(ctx, 'right');
 graffiti.setup(ctx, hall);
-function connect(handedness, desktop = false) {
+function connect(handedness, desktop = false, grip = null) {
   const controller = new THREE.Group(); controller.userData.isDesktop = desktop;
+  if(grip)controller.userData.gripObject=grip;
   controller.boundingBox = new THREE.Box3(new THREE.Vector3(-.05, .95, 4.95), new THREE.Vector3(.05, 1.05, 5.05));
   const model = new THREE.Group(); model.name = 'Scene'; controller.add(model); scene.add(controller);
   return ctx.raycontrol.addController(controller, {handedness});
@@ -120,6 +121,16 @@ const beforeSwap=connect('right'),beforeSwapSound=beforeSwap.controller.getObjec
 ctx.raycontrol.changeHandedness('left');tick();const afterSwapSound=secondary.controller.getObjectByName('spraySound'),afterSwapLoad=pendingAudio.shift();
 beforeSwapLoad.done({id:'obsolete-preference'});afterSwapLoad.done({id:'preferred-left'});assert.equal(beforeSwapSound.buffer,null);assert.equal(afterSwapSound.buffer.id,'preferred-left');assert(!afterSwapSound.isPlaying,'Async decoding never restarts a sound by itself.');
 for(const data of ctx.raycontrol.controllers.slice())ctx.raycontrol.removeController(data.controller);tick();
+const palm=new THREE.Group();scene.add(palm);palm.position.set(.25,1,5);
+const sprayer=connect('left',false,palm);tick();
+assert(palm.getObjectByName('spray')?.visible);
+assert.equal(sprayer.controller.userData.xrToolRay?.parent,palm);
+assert.equal(sprayer.controller.userData.xrSprayGrip.handle,palm.getObjectByName('spraycan'));
+sprayer.controller.boundingBox.makeEmpty();tick();
+assert(!palm.getObjectByName('spray').visible);
+assert.equal(sprayer.raycasterContext.parent,sprayer.controller);
+assert(!sprayer.controller.userData.xrToolRay&&!sprayer.controller.userData.xrSprayGrip);
+ctx.raycontrol.removeController(sprayer.controller);tick();assert(!palm.getObjectByName('spray'));
 assert.equal(world.getSystem(AreaCheckerSystem).queries.checkers.results.length,0);assert.equal(ctx.raycontrol.controllers.length,0);
 assert(audioNodes.filter(node=>['source','panner','gain'].includes(node.kind)).every(node=>node.connections.size===0),'Every owned audio graph is released, including voices that never played.');
 console.log('Native graffiti XR: real r112 PositionalAudio, pending/loaded/playing detach, late decode, reversed completion, stale disconnect/ECS callbacks, preference races, exact source/panner/gain release and native controller reconnection passed.');

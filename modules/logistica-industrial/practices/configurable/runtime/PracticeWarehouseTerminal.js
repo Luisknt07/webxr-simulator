@@ -291,7 +291,7 @@ export default class PracticeWarehouseTerminal {
       if(this.screenState&&ray.states[name]===this.screenState){ray.deactivateState(name);delete ray.states[name];}
       this.xrLauncher.dispose();
     }
-    this.xrLauncher=null;this.screenState=null;this.xrSession=null;this.scannerHand=null;this.tabletHand=null;
+    this.xrLauncher=null;this.screenState=null;this.xrSession=null;this.setScannerHand(null);this.tabletHand=null;
   }
   setupTools() {
     if(this.gun)return;
@@ -300,7 +300,7 @@ export default class PracticeWarehouseTerminal {
     const beam=new THREE.CylinderBufferGeometry(.0026,.0026,1,6,1,true);
     beam.translate(0,.5,0);
     this.laser=helper(new THREE.Mesh(beam,light));
-    this.laser.name='Haz del lector WMS';this.laser.position.set(0,.019,-.132);this.laser.visible=false;gun.add(this.laser);
+    this.laser.name='Haz del lector WMS';this.laser.position.copy(gun.emitter.position).z-=.003;this.laser.visible=false;gun.add(this.laser);
     this.laserSpot=helper(new THREE.Mesh(new THREE.SphereBufferGeometry(.008,8,6),light));
     this.laserSpot.name='Punto de lectura';this.laserSpot.visible=false;gun.add(this.laserSpot);
     this.tablet=helper(new THREE.Group());this.tablet.name='Terminal WMS';this.tablet.visible=false;
@@ -343,6 +343,19 @@ export default class PracticeWarehouseTerminal {
   usesScannerHand(source) {
     return !!(this.scannerEquipped&&source&&source===this.scannerHand);
   }
+  setScannerHand(hand) {
+    const old=this.scannerHand;
+    if(old===hand)return;
+    if(this.gun&&old?.userData.xrHeldObject?.object===this.gun)delete old.userData.xrHeldObject;
+    this.scannerHand=hand;
+    this.aimResult=this.confirmedRead=null;this.nextAimAt=0;
+    if(hand)hand.userData.xrHeldObject={object:this.gun,handle:this.gun.handle,profile:'trigger',held:true};
+  }
+  readerAvailable(source) {
+    const {gripObject,grabbing,xrHeldObject,vehicleCabGrip}=source.userData;
+    return !grabbing&&!vehicleCabGrip&&(!xrHeldObject||xrHeldObject.object===this.gun)&&
+      (gripObject?gripObject.visible:source.visible)&&!this.runtime?.held?.has(source)&&!this.workbench?.ownsHand(source);
+  }
   usesToolHand(source) { return this.usesScannerHand(source)||!!this.workbench?.ownsHand(source); }
   pickDock(dock,source) {
     if(this.ctx.drivingVehicle||this.runtime?.held?.has(source||this.ctx.desktopController))return false;
@@ -354,10 +367,10 @@ export default class PracticeWarehouseTerminal {
     return this.setScanner(true,source);
   }
   tryGrabDock(source) {
-    if(!this.xrAvailable()||!source?.visible)return false;
+    if(!this.xrAvailable()||!source||!this.readerAvailable(source))return false;
     if(this.workbench?.tryGrab(source))return true;
     if(!this.docks.length)return false;
-    const pose=this.runtime.manualProducts?.pose(source);if(!pose)return false;
+    const pose=this.runtime.manualProducts?.pose(source,source.userData.xrHandContact?.grasping?'grasp':'pinch');if(!pose)return false;
     const point=this.dockPoint.setFromMatrixPosition(pose);
     for(const dock of this.docks){
       const center=dock.anchor.getWorldPosition(this.gunAim);
@@ -383,12 +396,12 @@ export default class PracticeWarehouseTerminal {
   setScanner(equipped,source=null) {
     if(!this.controller.current())return false;
     if(equipped&&this.ctx.vrMode&&!source){
-      const available=this.ctx.raycontrol?.controllers?.filter(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&
-        row.inputSource?.handedness&&(!row.inputSource.hand||row.controller.userData.xrHandContact?.valid)&&!this.runtime?.held?.has(row.controller)&&!this.workbench?.ownsHand(row.controller))||[];
+      const available=this.ctx.raycontrol?.controllers?.filter(row=>!row.desktop&&row.enabled!==false&&this.readerAvailable(row.controller)&&
+        row.inputSource?.handedness&&(!row.inputSource.hand||row.controller.userData.xrHandContact?.valid))||[];
       source=(available.find(row=>row.inputSource.handedness===(this.ctx.handedness||'right'))||available[0])?.controller;
       if(!source){this.runtime?.notify?.('Libera una mano y vuelve a activar el lector.');return false;}
     }
-    if(equipped&&(!this.ctx.vrMode&&this.runtime?.held?.has(this.ctx.desktopController)||source&&(this.runtime?.held?.has(source)||this.workbench?.ownsHand(source))))return false;
+    if(equipped&&(!this.ctx.vrMode&&this.runtime?.held?.has(this.ctx.desktopController)||source&&!this.readerAvailable(source)))return false;
     if(equipped&&!this.ctx.vrMode&&this.workbench?.equipped)this.workbench.park();
     this.scannerEquipped=equipped;
     this.equippedSide=source?this.ctx.raycontrol?.controllers?.find(row=>row.controller===source)?.inputSource?.handedness:null;
@@ -399,7 +412,7 @@ export default class PracticeWarehouseTerminal {
       if(this.ctx.vrMode)this.ctx.warehouseXR=this;
     }else{
       if(this.scannerHand)this.runtime?.manualProducts?.resetHandActivation?.(this.scannerHand);
-      this.scannerHand=null;
+      this.setScannerHand(null);
       if(this.gun)this.gun.visible=false;
       if(this.laser)this.laser.visible=this.laserSpot.visible=false;
       this.aimPointer=null;this.aimResult=null;this.confirmedRead=null;this.nextAimAt=0;
@@ -416,26 +429,38 @@ export default class PracticeWarehouseTerminal {
     this.setupTools();
     const sources=this.ctx.raycontrol&&this.ctx.raycontrol.controllers||[];
     const primary=this.equippedSide||this.ctx.handedness||'right';
-    const hand=side=>sources.find(row=>!row.desktop&&row.enabled!==false&&row.controller.visible&&row.inputSource?.handedness===side&&
+    const hand=side=>sources.find(row=>!row.desktop&&row.enabled!==false&&(row.controller.userData.gripObject?.visible??row.controller.visible)&&row.inputSource?.handedness===side&&
       (!row.inputSource.hand||row.controller.userData.xrHandContact?.valid))?.controller;
     const secondary=primary==='right'?'left':'right';
-    const usable=side=>{const c=hand(side);return c&&!this.runtime?.held?.has(c)&&!this.workbench?.ownsHand(c)?c:null;};
+    const usable=side=>{const c=hand(side);return c&&this.readerAvailable(c)?c:null;};
     const right=this.ctx.vrMode&&(usable(primary)||!this.equippedSide&&usable(secondary)),other=this.ctx.vrMode&&hand(secondary);
     // The wrist display follows tracking without claiming the hand for cargo.
     const left=other&&hand(primary)&&(!this.scannerEquipped||other!==right)?other:null;
-    this.scannerHand=this.scannerEquipped&&right||null;
+    const available=!this.ctx.vrMode||!this.ctx.renderer?.xr?.getSession||this.xrAvailable();
+    this.setScannerHand(this.scannerEquipped&&available&&right||null);
     this.tabletHand=left||null;
     const mount=(object,parent,position,rotation)=>{
       if(object.parent!==parent){parent.add(object);object.position.fromArray(position);object.rotation.set(...rotation);}
       object.visible=true;
     };
-    if(this.scannerEquipped)mount(this.gun,right||camera,right?[0,-.019,-.012]:[.19,-.14,-.32],right?[0,0,0]:[0,0,-.12]);
-    else this.gun.visible=false;
+    if(this.scannerHand){
+      const grip=right.userData.gripObject,frame=grip?.xrToolFrame||grip||right;
+      if(this.gun.parent!==frame){
+        frame.add(this.gun);
+        this.gun.position.copy(this.gun.handle.position).negate();
+        this.gun.quaternion.set(0,0,0,1);
+      }
+      this.gun.visible=true;
+      const trigger=sources.find(row=>row.controller===right)?.inputSource?.gamepad?.buttons?.[0];
+      const pressure=right.userData.xrHandContact?.pinching?1:trigger?.value??Number(!!trigger?.pressed);
+      this.gun.trigger.position.z=-.018+.003*Math.max(0,Math.min(1,pressure));
+    }else if(this.scannerEquipped&&!this.ctx.vrMode){
+      mount(this.gun,camera,[.19,-.14,-.32],[0,0,-.12]);
+      this.gun.trigger.position.z=-.018;
+    }else this.gun.visible=false;
     if(this.ctx.vrMode&&this.opened)mount(this.tablet,left&&left.userData.gripObject&&left.userData.gripObject.visible?left.userData.gripObject:left||camera,left?[0,.08,-.075]:[-.20,-.19,-.47],left?[-.5,0,0]:[-.15,.16,0]);
     else this.tablet.visible=false;
     if(this.ctx.vrMode&&this.ctx.renderer?.xr?.getSession){
-      const available=this.xrAvailable();
-      this.gun.visible=this.scannerEquipped&&!!right&&available;
       this.tablet.visible=this.opened&&available&&!!(hand(primary)||hand(secondary)||sources.some(s=>s.inputSource?.hand&&s.controller.userData.xrHandContact?.pokeValid));
       if(left&&this.tablet.visible){
         const eyeCamera=this.ctx.renderer.xr.getCamera?.(camera)||camera;
@@ -892,6 +917,15 @@ export default class PracticeWarehouseTerminal {
         this.ctx.collisionWorld?.rayBlocked?.(this.ray.ray.origin,body.point,{ignore:[selected.object,this.ctx.desktopController]}))return false;
     return this.takeSelection(true);
   }
+  aimReader(source) {
+    // The menu ray can point elsewhere. Read through the physical aperture.
+    if(!source?.userData.gripObject)return true;
+    if(!this.gun.visible||!source.userData.gripObject.visible||source!==this.scannerHand)return false;
+    this.gun.updateWorldMatrix(true,false);
+    this.ray.ray.origin.copy(this.laser.position).applyMatrix4(this.gun.matrixWorld);
+    this.ray.ray.direction.copy(GUN_FORWARD).transformDirection(this.gun.matrixWorld);
+    return true;
+  }
   scan(source,evt,onlyIfLabel=false) {
     if(!this.scannerEquipped||!this.controller.current())return false;
     if(source&&this.ctx.vrMode&&source!==this.scannerHand)return false;
@@ -900,6 +934,7 @@ export default class PracticeWarehouseTerminal {
       this.screen.updateWorldMatrix(true,false);const touch=this.ray.intersectObject(this.screen)[0];
       if(touch){this.pressScreen(touch.uv);return true;}
     }
+    if(!this.aimReader(source))return false;
     const result=this.readTarget(),now=Date.now();
     this.aimResult=result;this.nextAimAt=now+100;
     if(onlyIfLabel&&!source&&this.takeReadUnit(result))return true;
@@ -1007,14 +1042,25 @@ export default class PracticeWarehouseTerminal {
     const confirmed=result?.product&&read?.product===result.product&&read.box===result.box&&now<read.until;
     this.laser.material.color.setHex(confirmed?LASER_READ:result?.product?LASER_READY:LASER_AIM);
     if(result?.product){
-      const contact=confirmed?read:result;
+      const contact=confirmed&&!this.ctx.vrMode?read:result;
       contact.hit.object.updateWorldMatrix(true,false);
       contact.hit.object.localToWorld(this.laserTarget.copy(contact.localPoint));
     }else if(result)this.laserTarget.copy(result.hit.point);
     else this.ray.ray.at(this.ray.far,this.laserTarget);
     if(!this.ctx.vrMode)this.aimDesktopGun(this.laserTarget);
     this.gun.updateWorldMatrix(true,false);this.gun.worldToLocal(this.laserTarget);
-    this.laserSpot.position.copy(this.laserTarget);this.laserSpot.visible=!!result?.product;
+    // Between label tests a moving wrist must not bend the beam back toward
+    // the last barcode. A trigger press always performs a fresh test.
+    if(this.scannerHand?.userData.gripObject){
+      const origin=this.laser.position;
+      if(this.laserTarget.z>=origin.z||Math.hypot(this.laserTarget.x-origin.x,this.laserTarget.y-origin.y)>.006){
+        this.laserTarget.copy(origin).z-=this.ray.far;
+        this.laser.material.color.setHex(LASER_AIM);
+        this.laserSpot.visible=false;
+      }else this.laserSpot.visible=!!result?.product;
+      this.laserTarget.x=origin.x;this.laserTarget.y=origin.y;
+    }else this.laserSpot.visible=!!result?.product;
+    this.laserSpot.position.copy(this.laserTarget);
     this.laserSpot.scale.setScalar(confirmed?1.65:1);
     const direction=this.laserTarget.sub(this.laser.position),length=direction.length();
     this.laser.visible=length>.001;
@@ -1032,8 +1078,9 @@ export default class PracticeWarehouseTerminal {
       this.laser.visible=this.laserSpot.visible=false;this.nextAimAt=0;return;
     }
     this.setRay(source,this.aimPointer);
+    if(!this.aimReader(source)){this.laser.visible=this.laserSpot.visible=false;return;}
     if(now>=this.nextAimAt){
-      this.aimResult=this.readTarget();this.nextAimAt=now+100;
+      this.aimResult=this.readTarget();this.nextAimAt=now+(source?50:100);
     }
     this.drawLaser(now);
   }

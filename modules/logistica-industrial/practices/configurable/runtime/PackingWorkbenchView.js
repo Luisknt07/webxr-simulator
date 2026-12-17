@@ -20,7 +20,8 @@ function makeDispenser() {
   };
   roll(.017,.022,.053,core); roll(.022,.050,.051,amber).name='Rollo de cinta';
   const handle = new THREE.Mesh(new THREE.CylinderBufferGeometry(.016,.019,.105,12),grip);
-  handle.rotation.x = -.24; group.add(handle);
+  handle.name='Empuñadura del dispensador';handle.rotation.x = -.24; group.add(handle);
+  group.handle=handle;
   const side = new THREE.BoxBufferGeometry(.005,.024,.094);
   for (const x of [-.030,.030]) {
     const arm = new THREE.Mesh(side,steel);

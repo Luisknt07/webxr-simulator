@@ -71,6 +71,7 @@ export default class PackingWorkbench {
   park() {
     if (this.hand) {
       this.hand.removeEventListener(this.releaseEvent,this.onHandRelease);
+      if(this.hand.userData.xrHeldObject?.object===this.view.tool)delete this.hand.userData.xrHeldObject;
       this.terminal.runtime.manualProducts?.resetHandActivation?.(this.hand);
     }
     this.hand = null;
@@ -92,12 +93,13 @@ export default class PackingWorkbench {
   equip(hand,input) {
     const t = this.terminal;
     if (!this.available() || this.equipped || t.runtime.held.has(hand || t.ctx.desktopController)) return false;
-    if (hand && t.usesScannerHand(hand)) return false;
+    if (hand && (t.usesScannerHand(hand)||hand.userData.xrHeldObject||hand.userData.grabbing||hand.userData.vehicleCabGrip)) return false;
     if (!hand && t.scannerEquipped) t.setScanner(false);
     this.hand = hand;
     this.input = input;
     this.equipped = true;
     if (hand) {
+      hand.userData.xrHeldObject={object:this.view.tool,handle:this.view.tool.handle,shape:'cylinder',held:true,profile:'stick'};
       this.releaseEvent = input === 'squeeze' ? 'squeezeend' : 'selectend';
       if (input !== 'grasp') hand.addEventListener(this.releaseEvent,this.onHandRelease);
     }
@@ -257,9 +259,14 @@ export default class PackingWorkbench {
       if (!this.available() || !!this.hand !== !!xr || (xr ? !t.xrAvailable() : t.desktopBlocked())) this.park();
       else if (this.hand) {
         const hand = this.hand, contact = hand.userData.xrHandContact;
-        const pose = hand.visible && t.runtime.manualProducts.pose(hand,this.input);
+        const grip=hand.userData.gripObject,frame=grip?.xrToolFrame;
+        const pose = (grip?.visible??hand.visible) && t.runtime.manualProducts.pose(hand,this.input);
         if (!pose || this.input === 'grasp' && !contact?.grasping) this.park();
-        else { this.view.hold(pose); this.advance(this.findContact(null,this.view.tip(this.point))); }
+        else {
+          if(frame)frame.updateWorldMatrix(true,false);
+          this.view.hold(frame?.matrixWorld||pose);
+          this.advance(this.findContact(null,this.view.tip(this.point)));
+        }
       } else this.desktopRoll(t.aimPointer);
     }
     if (now < this.nextGuide) return;

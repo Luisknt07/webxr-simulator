@@ -249,6 +249,12 @@ function testXylophoneIndustrialHands() {
   near(left, stick); api.onSelectStart({target: left});
   ctx.editorXylophone.releaseHeld();
   assert.equal(left.userData.grabbing, null); assert.equal(leftData.enabled, true);
+  const grip=left.userData.gripObject=new Three.Group();scene.add(grip);
+  grip.position.copy(stick.getWorldPosition(new Three.Vector3())).x+=.3;
+  api.onSelectStart({target:left});assert(!left.userData.grabbing,'A pointing ray is not physical stick contact.');
+  grip.position.x-=.3;left.position.x+=.3;api.onSelectStart({target:left});assert.equal(stick.parent,grip);
+  grip.visible=false;api.execute(ctx,1/60,3);assert(!left.userData.grabbing);assert.equal(stick.parent,hall);
+  delete left.userData.gripObject;
   assert.equal(held.get(right), crate, 'Native mode cleanup restores its rays without releasing unrelated industrial ownership.');
   api.exit(ctx);
   assert.equal(leftData.enabled, true); assert.equal(rightData.enabled, true);

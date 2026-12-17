@@ -28,7 +28,7 @@ const jointPoint = pose => new THREE.Vector3().fromArray(pose.transform.matrix, 
 const PALM_FINGERS = ['index-finger', 'middle-finger', 'pinky-finger'];
 const GRASP_FINGERS = ['middle-finger', 'ring-finger', 'pinky-finger'];
 
-function measurePalm(contact, poses, wrist, wasGrasping) {
+function measurePalm(contact, poses, wrist, wasGrasping, side) {
   const knuckles = new THREE.Vector3();
   let count = 0;
   for (const finger of PALM_FINGERS) {
@@ -44,6 +44,18 @@ function measurePalm(contact, poses, wrist, wasGrasping) {
   const palm = contact.wrist.clone().lerp(knuckles, .5);
   contact.palm = palm;
   contact.graspMatrix = new THREE.Matrix4().fromArray(wrist.transform.matrix).setPosition(palm).toArray();
+  // Tool handles run from little finger to index. The opening between thumb
+  // and index moves when pressing a trigger, so never pivot a tool there.
+  const index = poses.get('index-finger-phalanx-proximal'), little = poses.get('pinky-finger-phalanx-proximal');
+  const basis = new THREE.Matrix4().fromArray(wrist.transform.matrix);
+  const up = index && little && jointPoint(index).sub(jointPoint(little));
+  const back = direction.clone().negate(), across = up && new THREE.Vector3().crossVectors(up, back);
+  if (across && across.lengthSq() > .0004) {
+    across.normalize();
+    basis.makeBasis(across, up.crossVectors(back, across), back);
+  } else basis.multiply(new THREE.Matrix4().makeRotationZ(side * Math.PI / 2));
+  const normal = new THREE.Vector3().setFromMatrixColumn(basis, 0);
+  contact.toolMatrix = basis.setPosition(palm.clone().addScaledVector(normal, -side * Math.min(.025, span * .31)));
   const reach = Math.max(.045, Math.min(.105, span));
   let curled = 0;
   for (const finger of GRASP_FINGERS) {
@@ -154,7 +166,7 @@ class XRInputVisual {
     }
     const buttons = source.gamepad && source.gamepad.buttons || [], pressed = index => Math.max(0, Math.min(1, Number(buttons[index] && (buttons[index].value || buttons[index].pressed)) || 0));
     const interaction = controller.userData.vehicleCabGrip || controller.userData.xrHeldObject ||
-      (controller.userData.grabbing ? {object:controller.userData.grabbing,profile:'stick',held:true} : null);
+      (controller.userData.grabbing ? {object:controller.userData.grabbing,profile:'stick',held:true} : controller.userData.xrSprayGrip);
     const trigger = pressed(0), grip = Math.max(pressed(1), interaction && interaction.held ? 1 : 0);
     const side = source.handedness === 'left' ? -1 : 1;
     this.controller.visible=false;this.hand.scale.x=side;
@@ -175,6 +187,11 @@ export function createXRGrip(renderer, controller, index) {
   const grip = managed ? renderer.xr.getControllerGrip(index) : new THREE.Group();
   if (!managed) {grip.matrixAutoUpdate = false; grip.visible = false;}
   grip.name = 'XR grip · ' + index; grip.userData.xrManagedGrip = managed; grip.userData.editorRuntimeHelper = true;
+  if (!grip.xrToolFrame) {
+    const frame = grip.xrToolFrame = inputHelper(new THREE.Group());
+    frame.name = 'XR · centro de la empuñadura'; frame.matrixAutoUpdate = false;
+    grip.add(frame);
+  }
   if (!grip.xrInputVisual) grip.xrInputVisual = new XRInputVisual(grip);
   controller.userData.gripObject = grip; return grip;
 }
@@ -195,7 +212,7 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
     };
     if (wrist) {
       contact.wrist = jointPoint(wrist);
-      measurePalm(contact, poses, wrist, prior?.grasping);
+      measurePalm(contact, poses, wrist, prior?.grasping, source.handedness === 'left' ? -1 : 1);
     }
     if (index) contact.indexTip = jointPoint(index);
     if (contact.pokeValid) {
@@ -211,11 +228,18 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
       grip.matrix.fromArray(contact.graspMatrix);
     }
     grip.visible = contact.valid = contact.pinchValid || contact.grasping;
-    if (grip.visible) {grip.matrix.decompose(grip.position, grip.quaternion, grip.scale); grip.updateMatrixWorld(true);}
+    if (grip.visible) {
+      grip.matrix.decompose(grip.position, grip.quaternion, grip.scale);
+      const tool = grip.xrToolFrame;
+      if (contact.toolMatrix) tool.matrix.getInverse(grip.matrix).multiply(contact.toolMatrix);
+      else tool.matrix.identity();
+      grip.updateMatrixWorld(true);
+    }
     if (visual) visual.update(source, frame, reference, controller, delta, poses);
     return;
   }
   delete controller.userData.xrHandContact;
+  if (grip.xrToolFrame) grip.xrToolFrame.matrix.identity();
   if (grip.userData.xrManagedGrip) {if (visual) visual.update(source, frame, reference, controller, delta); return;}
   let pose = null;
   if (source.gripSpace && reference && frame && frame.getPose) {

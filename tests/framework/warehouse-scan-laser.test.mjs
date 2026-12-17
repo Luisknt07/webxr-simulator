@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import Terminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
 import {scannedPhoto} from '../../modules/logistica-industrial/practices/configurable/runtime/WarehouseProductPhoto.js';
 import loadProductPrefabs from '../support/load-product-prefabs.js';
+import loadGrip from '../support/load-xr-grip.js';
 
 function fixture() {
   const room=new THREE.Group(),camera=new THREE.PerspectiveCamera(70,1,.01,30);
@@ -129,6 +130,48 @@ test('the loose bottle has one serial printed around its colored sleeve and the 
     assert.equal(scannedPhoto(device,product,null,{name:'Botella de reposición'}).source,'model');
     assert(materials.includes(face.material));assert(!materials.includes(device.readFlash.material));
   }finally{device.dispose();}
+});
+
+test('both hands hold the handle, aim through the emitter and release cleanly even when the pointing ray diverges',()=>{
+  const {createXRGrip,updateXRGrip,disposeXRGrip}=loadGrip(THREE);
+  for(const handedness of ['left','right']){
+    const {ctx,device,room,product,captured}=fixture();
+    const rig=new THREE.Group(),controller=new THREE.Group(),renderer={xr:{getReferenceSpace:()=>({})}};
+    const grip=createXRGrip(renderer,controller,0),source={handedness,gripSpace:{},gamepad:{buttons:[{value:0}]}};
+    const matrix=new THREE.Matrix4().makeTranslation(0,-.051,0),frame={getPose:()=>({transform:{matrix:matrix.toArray()}})};
+    room.add(rig);rig.add(controller,grip);controller.position.set(.46,.18,-.15);controller.rotation.y=-1;
+    ctx.vrMode=true;ctx.handedness=handedness;ctx.raycontrol={controllers:[{controller,inputSource:source}]};
+    const tick=()=>{updateXRGrip(renderer,controller,source,frame,1/72);device.mountTools();room.updateMatrixWorld(true);};
+    const point=obj=>obj.getWorldPosition(new THREE.Vector3());
+    try{
+      for(let i=0;i<36;i++)tick();
+      const gun=device.gun,skin=grip.xrInputVisual.skin;
+      assert.equal(skin.pose.profile,'trigger');assert.equal(controller.userData.xrHeldObject.handle,gun.handle);
+      assert(point(gun.handle).distanceTo(point(grip))<1e-6);
+      assert(point(gun.handle).distanceTo(point(controller))>.3);
+      assert(skin.pose.limits.every(n=>n>.5),'The fingers wrap around the handle, not around the barrel or laser.');
+      const thumb=gun.handle.worldToLocal(point(skin.bones.get('thumb-tip')));
+      assert(Math.abs(thumb.x)>.016&&Math.sign(thumb.x)===(handedness==='left'?1:-1));
+      const index=skin.bones.get('index-finger-tip'),before=point(index),start=gun.trigger.position.z;
+      source.gamepad.buttons[0].value=1;for(let i=0;i<24;i++)tick();
+      assert(point(index).distanceTo(before)>.01&&gun.trigger.position.z>start);
+      device.updateLaser(Date.now());assert(device.scan(controller));assert.deepEqual(captured,[product]);
+      assert(device.ray.ray.origin.distanceTo(point(device.laser))<1e-6);
+      assert(device.ray.ray.direction.distanceTo(new THREE.Vector3(0,0,-1))<1e-6);
+      rig.position.set(.4,.8,1.2);rig.rotation.set(.18,.6,-.31);
+      tick();device.drawLaser(Date.now());assert(!device.laserSpot.visible);
+      assert(new THREE.Vector3(0,1,0).applyQuaternion(device.laser.quaternion).distanceTo(new THREE.Vector3(0,0,-1))<1e-6);
+      for(let i=0;i<32;i++){
+        matrix.makeRotationY(i*.14).setPosition(new THREE.Vector3(i*.005,.2,-.45));tick();
+        assert(point(gun.handle).distanceTo(point(grip))<1e-6);
+      }
+      frame.getPose=()=>null;tick();device.updateLaser(Date.now()+500);
+      assert(!gun.visible&&!device.laser.visible&&!device.scan(controller));assert(!controller.userData.xrHeldObject);
+      frame.getPose=()=>({transform:{matrix:matrix.toArray()}});tick();
+      assert(gun.visible);assert(point(gun.handle).distanceTo(point(grip))<1e-6);
+      device.setScanner(false);assert(!controller.userData.xrHeldObject);
+    }finally{device.dispose();disposeXRGrip(controller);}
+  }
 });
 
 test('free desktop cursor, centre reticle and XR hand aim light the same sticker that a press reads',()=>{
