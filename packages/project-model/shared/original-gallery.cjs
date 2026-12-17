@@ -10,8 +10,8 @@ function workshopStations() {
     {id:'board', label:'Pizarra', position:[-4.06,1.53,-5.64], yaw:Math.PI/2,
       behavior:{type:'workshopBoard',title:'Pizarra interactiva',pattern:'grid'}},
     {id:'web', label:'Monitor web', position:[.06,1.52,-7.14], yaw:0,
-      behavior:{type:'workshopBrowser',title:'Monitor web',width:2.12,startMode:'home',showAddress:true,
-        homeHeading:'Monitor web',homeText:'Pulsa Editar en la barra superior para abrir una página o un video HTTPS. Para compartir tu pantalla, entra en Sala grupal.'}}
+      behavior:{type:'workshopBrowser',title:'YouTube · Lista de reproducción',width:2.12,startMode:'video',showAddress:false,
+        startUrl:'https://youtube.com/playlist?list=RD0aEWOrRry9A&playnext=1&si=FpZ1P0DDCMYt4xL3'}}
   ].map(station => {
     const fields = surfaces.definitions.find(def => def.type === station.behavior.type).fields;
     const defaults = Object.fromEntries(fields.map(field => [field.key,field.default]));

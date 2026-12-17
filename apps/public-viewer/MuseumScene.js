@@ -102,7 +102,7 @@ function mountHallTools(browser, options) {
       node.scale.x *= 1.32;
       node.scale.y *= .85;
       card.title = 'Sala principal';
-      card.text = 'Acércate a los paneles. Elige una esfera o puerta para viajar.\n\nAbre Taller para escribir en la pizarra, navegar o pintar el muro.';
+      card.text = 'Acércate a los paneles. Elige una esfera o puerta para viajar.\n\nAbre Taller para usar la pizarra, ver YouTube o pintar el muro.';
       card.fontSize = .06;
     }
     if (node.name === 'infopanel002') {

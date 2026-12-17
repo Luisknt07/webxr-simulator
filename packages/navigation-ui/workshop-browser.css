@@ -18,6 +18,10 @@ body:has(.studio-station-browser-layer > .studio-station-browser:not([inert])) :
 .studio-station-browser-content{width:100%;height:100%;position:relative}
 .studio-station-browser-content iframe,.studio-station-browser-content video{display:block;width:100%;height:100%;border:0}
 .studio-station-browser-content iframe{background:#fff}
+.studio-monitor-playlist{display:grid;grid-template-rows:minmax(0,1fr) 66px}
+.studio-monitor-playlist a{display:grid;place-items:center;color:#9ae8d8;background:#132b34;font:600 29px system-ui;text-decoration:none}
+.studio-monitor-playlist a:is(:hover,:focus-visible){background:#1d4752;text-decoration:underline}
+@media(pointer:coarse){.studio-monitor-playlist{grid-template-rows:minmax(0,1fr) 98px}.studio-monitor-playlist a{font-size:36px}}
 .studio-station-browser-content video{object-fit:contain;background:#060b10}
 .studio-monitor-message{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;background:#172832;color:#e9f9f5}
 .studio-monitor-message a{color:#b5eedc}

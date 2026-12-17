@@ -314,6 +314,23 @@ test('a shared-room observer cannot open the address editor or change the monito
  w.dispose();
 });
 
+test('the museum keeps the complete YouTube mix and disables address changes',()=>{
+ const gallery=require('../../packages/project-model/shared/original-gallery.cjs');
+ const {behavior}=gallery.workshopStations().find(s=>s.id==='web');
+ const [config]=behaviorSchema.normalizeBehaviors([behavior]);
+ const item=schema.projectItem('monitor',config,'local');
+ assert.equal(item.showAddress,false);
+ assert.equal(item.type,'youtube');
+ assert.equal(item.url,behavior.startUrl);
+ assert.equal(item.embed,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=RD0aEWOrRry9A');
+ assert.equal(schema.webSource(item.embed).embed,item.embed);
+ assert.equal(schema.webSource('https://www.youtube.com/playlist?list=PL123_-abc').type,'youtube');
+ for (const link of ['https://youtube.com/playlist','https://youtube.com/playlist?list=RD%26autoplay%3D1','https://me@youtube.com/playlist?list=RD123']) {
+  assert.throws(()=>schema.webSource(link));
+ }
+ assert.equal(schema.webSource('https://youtube.com.example.test/playlist?list=RD123').type,'website');
+});
+
 test('authored panels retain board content and open the configured monitor source in a fresh run',async()=>{
  const f=fixture(),editor=f.studio.editor,boardOwner=new THREE.Group(),wall=new THREE.Group();
  const thumbnail=f.w.view.constructor.resourcePreview('board','Pizarra interactiva',f.dom);

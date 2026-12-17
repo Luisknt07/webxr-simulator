@@ -7,7 +7,32 @@ const STATION_VERSION=1,STATION_POSE={position:[-8.5,1.6,2.4],quaternion:[0,.707
 function fail(message){throw Error(message);}
 function vector(value,size=3,limit=1000){if(!Array.isArray(value)||value.length!==size||value.some(n=>!Number.isFinite(n)||Math.abs(n)>limit))fail('Coordenadas no válidas.');return value.map(n=>Math.round(n*10000)/10000);}
 function pose(value={}){const position=vector(value.position||[0,0,0]),quaternion=vector(value.quaternion||[0,0,0,1],4,1);if(Math.abs(Math.hypot(...quaternion)-1)>.01)fail('Orientación no válida.');return{position,quaternion};}
-function webSource(input){if(input==='smarttwin://start')return{url:input,embed:'',type:'home'};if(input==='smarttwin://tutorial')return{url:input,embed:'',type:'video',asset:BUILTIN_VIDEO};if(input==='smarttwin://presentation')return{url:input,embed:'',type:'presentation'};if(typeof input!=='string'||input.length>2048)fail('Escribe una dirección HTTPS.');let u;try{u=new URL(input);}catch(_){fail('Escribe una dirección HTTPS completa.');}if(u.protocol!=='https:'||u.username||u.password)fail('La dirección debe usar HTTPS y no contener credenciales.');let videoId;if(['youtube.com','www.youtube.com','m.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com'].includes(u.hostname))videoId=u.searchParams.get('v')||(u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{11})(?:\/|$)/)||[])[1];else if(u.hostname==='youtu.be')videoId=u.pathname.slice(1);if(videoId){if(!/^[\w-]{11}$/.test(videoId))fail('El enlace de YouTube no es válido.');return{url:'https://www.youtube.com/watch?v='+videoId,embed:'https://www.youtube-nocookie.com/embed/'+videoId+'?playsinline=1&rel=0',type:'youtube'};}return{url:u.href,embed:u.href,type:/\.(mp4|webm|ogv)$/i.test(u.pathname)?'video':'website'};}
+function webSource(input) {
+  if (input === 'smarttwin://start') return {url:input,embed:'',type:'home'};
+  if (input === 'smarttwin://tutorial') return {url:input,embed:'',type:'video',asset:BUILTIN_VIDEO};
+  if (input === 'smarttwin://presentation') return {url:input,embed:'',type:'presentation'};
+  if (typeof input !== 'string' || input.length > 2048) fail('Escribe una dirección HTTPS.');
+  let u;
+  try { u = new URL(input); } catch (_) { fail('Escribe una dirección HTTPS completa.'); }
+  if (u.protocol !== 'https:' || u.username || u.password) fail('La dirección debe usar HTTPS y no contener credenciales.');
+  const youtube = ['youtube.com','www.youtube.com','m.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com'].includes(u.hostname);
+  const player = 'https://www.youtube-nocookie.com/embed/';
+  if (youtube && (u.pathname === '/playlist' || u.pathname === '/embed/videoseries')) {
+    // Keep the shared link for opening the whole mix. Only send the list ID
+    // to the player, never the tracking or playback options from a pasted URL.
+    const list = u.searchParams.get('list');
+    if (!list || !/^[\w-]{2,128}$/.test(list)) fail('La lista de YouTube no es válida.');
+    return {url:u.href, embed:player+'videoseries?playsinline=1&rel=0&listType=playlist&list='+list, type:'youtube'};
+  }
+  let videoId;
+  if (youtube) videoId = u.searchParams.get('v') || u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{11})(?:\/|$)/)?.[1];
+  else if (u.hostname === 'youtu.be') videoId = u.pathname.slice(1);
+  if (videoId) {
+    if (!/^[\w-]{11}$/.test(videoId)) fail('El enlace de YouTube no es válido.');
+    return {url:'https://www.youtube.com/watch?v='+videoId,embed:player+videoId+'?playsinline=1&rel=0',type:'youtube'};
+  }
+  return {url:u.href,embed:u.href,type:/\.(mp4|webm|ogv)$/i.test(u.pathname)?'video':'website'};
+}
 function metrics(points,area=false){if(!Array.isArray(points)||points.length<(area?3:2)||points.length>64)fail('Selecciona '+(area?'tres o más':'dos')+' puntos.');const p=points.map(v=>vector(v));let length=0,normal=[0,0,0];for(let i=0;i<p.length-(area?0:1);i++){const a=p[i],b=p[(i+1)%p.length];length+=Math.hypot(...a.map((n,j)=>n-b[j]));if(area){normal[0]+=(a[1]-b[1])*(a[2]+b[2]);normal[1]+=(a[2]-b[2])*(a[0]+b[0]);normal[2]+=(a[0]-b[0])*(a[1]+b[1]);}}const magnitude=Math.hypot(...normal);if(area){if(magnitude<.000001)fail('El área requiere puntos no alineados.');const n=normal.map(v=>v/magnitude);if(p.some(a=>Math.abs(a.reduce((sum,v,j)=>sum+(v-p[0][j])*n[j],0))>.01))fail('El contorno del área debe estar en el mismo plano.');}if(area){const axis=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs))),flat=p.map(v=>v.filter((_,i)=>i!==axis)),cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);for(let i=0;i<flat.length;i++)for(let j=i+2;j<flat.length;j++){if(i===0&&j===flat.length-1)continue;const a=flat[i],b=flat[(i+1)%flat.length],c=flat[j],d=flat[(j+1)%flat.length];if(cross(a,b,c)*cross(a,b,d)<-1e-12&&cross(c,d,a)*cross(c,d,b)<-1e-12)fail('El contorno del área no debe cruzarse.');}}return{length,area:area?magnitude/2:0};}
 function item(input){
   if(!input||!['board','stroke','measure','module','browser'].includes(input.kind))fail('Herramienta no válida.');

@@ -21,6 +21,7 @@ async function checkHallTools(b,mobile) {
   assert.equal(controls.signs,16);
   assert(controls.active.includes('Mensaje · Sala principal') && controls.spray);
   assert.deepEqual(controls.panels,['board','browser']);
+  assert(!await b.evaluate('!!document.querySelector(".studio-station-browser iframe")'),'YouTube se cargó antes de llegar al taller.');
   // Visit each section. Checking metadata alone would miss the original
   // regression where the authored signs existed but no cards were rendered.
   const rendered = await b.call(async ()=>{
@@ -79,21 +80,18 @@ async function checkHallTools(b,mobile) {
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
   await go('Monitor web');
-  await press([await point(null)]);
-  await b.until(()=>b.evaluate('!!document.querySelector(".studio-monitor-address input")'),'No se abrió la dirección HTTPS.');
-  // Exercise HTTPS navigation without depending on an unrelated site's
-  // availability. Same-origin addresses must offer a separate tab.
-  await b.call(()=>{
-    const form=document.querySelector('.studio-monitor-address form'),input=form.querySelector('input');
-    input.value=location.origin+'/webxr-simulator/#inicio';
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    form.requestSubmit();
+  await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) .studio-monitor-playlist iframe")'),'No se mostró la lista de YouTube.');
+  const monitor=await b.call(async ()=>{
+    const w=smartTwinViewer.context.workshop,item=w.items.find(i=>i.kind==='browser');
+    const screen=document.querySelector('.studio-monitor-playlist'),frame=screen.querySelector('iframe');
+    let blocked=false;
+    try {await w.setAddress(item.id,'https://example.test/');} catch(error) {blocked=/desactivada/.test(error.message);}
+    return {src:frame.src,link:screen.querySelector('a').href,blocked,
+      hasAddress:w.canSetAddress(item)||!!w.view.nodes.get(item.id).address||!!document.querySelector('.studio-monitor-address')};
   });
-  await b.until(()=>b.evaluate('document.querySelector(".studio-monitor-message a")?.href===location.origin+"/webxr-simulator/#inicio"'),'El monitor no abrió la dirección de prueba.');
-  await press([await point('address')]);
-  await b.until(()=>b.evaluate('!!document.querySelector(".studio-monitor-address input")'),'No se volvió a abrir la barra web.');
-  await b.evaluate('document.querySelector(".studio-monitor-address-actions button[type=button]").click()');
-  await b.until(()=>b.evaluate('smartTwinViewer.context.workshop.items.some(i=>i.kind==="browser" && i.type==="home")'),'No se restableció el monitor.');
+  assert.equal(monitor.src,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=RD0aEWOrRry9A');
+  assert.equal(new URL(monitor.link).searchParams.get('list'),'RD0aEWOrRry9A');
+  assert(monitor.blocked && !monitor.hasAddress);
   await go('Pintar muro');
   await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');
   await b.evaluate('document.querySelector(\'.museum-paint button[aria-label="Coral"]\').click()');

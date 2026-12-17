@@ -114,11 +114,15 @@ export default class WorkshopBrowserSurface {
       }
     } else if (openPlayer && item.type === 'youtube') {
       const cover = this.element('div', content, 'studio-monitor-youtube-cover');
-      const thumbnail = this.element('img', cover);
-      thumbnail.alt = '';
-      thumbnail.referrerPolicy = 'no-referrer';
-      thumbnail.addEventListener('error', () => thumbnail.remove(), {once: true});
-      thumbnail.src = 'https://i.ytimg.com/vi/' + new URL(item.url).searchParams.get('v') + '/hqdefault.jpg';
+      const params = new URL(item.url).searchParams;
+      const videoId = params.get('v') || /^RD([\w-]{11})$/.exec(params.get('list'))?.[1];
+      if (videoId) {
+        const thumbnail = this.element('img', cover);
+        thumbnail.alt = '';
+        thumbnail.referrerPolicy = 'no-referrer';
+        thumbnail.addEventListener('error', () => thumbnail.remove(), {once: true});
+        thumbnail.src = 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg';
+      }
       const open = screen.openPlayer = this.element('button', cover, '', 'Abrir reproductor');
       open.type = 'button';
       open.addEventListener('click', openPlayer);
@@ -150,6 +154,10 @@ export default class WorkshopBrowserSurface {
       }
       frame.src = item.embed;
       content.appendChild(frame);
+      if (!preview && youtube && new URL(item.embed).searchParams.has('list')) {
+        content.classList.add('studio-monitor-playlist');
+        this.externalLink(content, item.url, 'Abrir lista en YouTube ↗');
+      }
     }
     return screen;
   }
@@ -438,6 +446,10 @@ export default class WorkshopBrowserSurface {
     for (const [id, entry] of projected) {
       let screen = this.screens.get(id);
       if (!screen) {
+        // Defer the external player until the visitor enters the six-metre
+        // interaction range. Keep a running playlist intact when walking away.
+        if (entry.item.type === 'youtube' &&
+            entry.node.userData.browserPanel.getWorldPosition(this.center).distanceToSquared(this.eye) > 36) continue;
         screen = this.createScreen(entry.item, this.layer);
         this.screens.set(id, screen);
         this.syncVideo(screen, entry.item, now);

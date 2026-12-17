@@ -36,7 +36,11 @@ async function run() {
     assert.equal(linked.room, 3); assert.equal(linked.destination, 'original');
     const panels = document.rooms.hall.additions.filter(row => row.descriptor.type === 'workshopSurface');
     assert.deepEqual(panels.map(row => row.behaviors[0].type), ['workshopBoard','workshopBrowser']);
-    assert(panels[0].behaviors[0].allowDrawing && panels[1].behaviors[0].showAddress);
+    assert(panels[0].behaviors[0].allowDrawing);
+    const monitor = panels[1].behaviors[0];
+    assert.equal(monitor.showAddress, false);
+    assert.equal(monitor.startMode, 'video');
+    assert.equal(new URL(monitor.startUrl).searchParams.get('list'), 'RD0aEWOrRry9A');
     assert.equal(require('../../projects/smarttwin/scenes/original-hall.json').project.document.rooms.hall.additions.length, 0);
     return {id:'gallery', name, revision:1, document};
   }};
