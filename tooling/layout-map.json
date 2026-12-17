@@ -873,7 +873,6 @@
     "src/lib/assetManager.js": "packages/render-three/src/assetManager.js",
     "src/lib/mobile-navigation.css": "packages/render-three/src/mobile-navigation.css",
     "src/lib/shaders.js": "packages/render-three/src/shaders.js",
-    "src/lib/utils.js": "packages/render-three/src/utils.js",
     "src/rooms/Hall.js": "modules/turismo/functions/museo/rooms/Hall.js",
     "src/rooms/Panorama.js": "modules/turismo/functions/museo/rooms/Panorama.js",
     "src/rooms/PanoramaStereo.js": "modules/turismo/functions/museo/rooms/PanoramaStereo.js",

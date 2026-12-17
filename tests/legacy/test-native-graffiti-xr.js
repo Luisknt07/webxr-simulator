@@ -27,8 +27,8 @@ function canvas() {
   return {width: 10, height: 10, getContext: () => new Proxy({getImageData: () => ({data: new Uint8ClampedArray(4)})}, {get(target, key) { return target[key] || (() => {}); }}), toDataURL: () => ''};
 }
 const names = Object.keys(components);
-const graffiti = new Function('THREE', 'nativeBehavior', 'declareNativeBehaviors', 'ColorWheel', ...names, 'document', 'Image', 'angleBetween', 'getRandomInt',
-  read("modules/turismo/functions/museo/stations/Graffiti.js") + '\nreturn {setup,enter,execute};')(THREE, nativeBehavior, declareNativeBehaviors, ColorWheel, ...names.map(name => components[name]), {createElement: canvas}, class {}, () => 0, () => 1);
+const graffiti = new Function('THREE', 'nativeBehavior', 'declareNativeBehaviors', 'ColorWheel', ...names, 'document', 'Image',
+  read("modules/turismo/functions/museo/stations/Graffiti.js") + '\nreturn {setup,enter,execute};')(THREE, nativeBehavior, declareNativeBehaviors, ColorWheel, ...names.map(name => components[name]), {createElement: canvas}, class {});
 function system(file, name) { return new Function('THREE', 'System', ...names, read(file) + '\nreturn ' + name + ';')(THREE, System, ...names.map(key => components[key])); }
 const world = new World();
 const AreaCheckerSystem = system("packages/render-three/ecs/systems/AreaCheckerSystem.js", 'AreaCheckerSystem');

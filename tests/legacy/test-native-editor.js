@@ -433,7 +433,7 @@ async function testGraffitiArea() {
   const drawingContext = {clearRect() {}, fillRect() {}};
   const api = station("modules/turismo/functions/museo/stations/Graffiti.js", {
     THREE: Three, BoundingBox, Area, AreaReactor, AreaChecker, Object3D, ParentObject3D, DebugHelper,
-    ColorWheel: class {}, angleBetween() {}, getRandomInt() {}, Image: class {},
+    ColorWheel: class {}, Image: class {},
     document: {createElement() { return {getContext() { return drawingContext; }}; }}
   }, ['setup']);
   const root = new Three.Group(), hall = new Three.Group();
