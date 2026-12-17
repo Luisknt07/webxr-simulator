@@ -83,8 +83,20 @@ async function run(expected){
    // Only the entry fixture uses an application API. Driving and braking below
    // use the real visible buttons and native RAF/fixed-step vehicle physics.
    await b.call(()=>{const d=smartTwinViewer.context.demo.driving,r=[...d.simulation.records.values()].find(r=>r.components.vehicle);if(!d.boardAndStart(r.id))throw Error('Boarding failed.');});await delay(250);report.cab=await state();assert(report.cab.driver&&!report.cab.parking);await shot('cab');
-   for(const [width,height]of [[profile.width,profile.height],[profile.height,profile.width]]){
+   for(const [width,height]of [[profile.width,profile.height],[profile.height,profile.width],...(profile.id==='phone'?[[640,360],[568,320],[320,568]]:[])]){
     await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:true});await delay(300);
+    const cab=await state(),notice=await b.evaluate('document.querySelector(".viewer-notice").getBoundingClientRect().toJSON()');
+    assert(notice.bottom<=cab.hud.y || notice.x>=cab.hud.right,'Driving instructions overlap the controls at '+width);
+    if(width<=720 && width>height){
+     assert(cab.map.x-cab.hud.right>=width*.15,'The compact map blocks the driving view');
+     const mapHeight=()=>b.evaluate('document.querySelector(".vehicle-navigation-display .vehicle-docking-plan canvas").getBoundingClientRect().height');
+     const compactHeight=await mapHeight();
+     await tap('[data-vehicle-navigation-expand]');
+     await point('[data-vehicle-rear-view-toggle]');await point('[data-vehicle-fork-camera-toggle]');
+     assert(await mapHeight()>compactHeight,'Expanding the map did not enlarge its image');
+     await tap('[data-vehicle-navigation-expand]');
+     await b.until(()=>b.evaluate('document.querySelector(".vehicle-navigation-display").dataset.expanded==="false"'),'Map did not close');
+    }
     for(const action of ['driveForward','driveReverse','steerLeft','steerRight','brake'])await point('[data-vehicle-action="'+action+'"]');
     const before=await state(),button=await point('[data-vehicle-action="driveForward"]');await touch('touchStart',[button]);
     await b.until(()=>b.call(distance=>{const v=smartTwinViewer.context.demo.driving.record().components.vehicle;return v.input.throttle>0&&v.distance>distance+.02;},before.distance),'Touch throttle did not move the vehicle.');

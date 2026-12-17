@@ -638,7 +638,66 @@ body.scene-active.driving .st-practice-guide{left:50%;transform:translateX(-50%)
  body.scene-active.driving .st-guide-actions .st-guide-action{min-width:44px;min-height:44px;padding:4px 3px}
  body.scene-active.driving .st-guide-bubble{top:56px;bottom:auto;left:0;max-height:calc(100dvh - 160px)}
 }
-@media(pointer:coarse){.scene-active .viewer-notice{bottom:200px}}
+@media(pointer:coarse){
+ .scene-active .viewer-notice{bottom:200px}
+ /* Keep transient instructions above the cab instead of behind its controls. */
+ .scene-active.driving .viewer-notice{
+  z-index:36;bottom:calc(308px + max(8px,env(safe-area-inset-bottom)));width:max-content;
+  max-width:min(420px,calc(100vw - 24px));padding:6px 10px;background:#143139fa;line-height:1.35;transform:translateX(-50%)
+ }
+}
+@media(pointer:coarse) and (max-width:720px){
+ .scene-active.driving .viewer-notice{bottom:calc(248px + max(8px,env(safe-area-inset-bottom)))}
+}
+@media(pointer:coarse) and (max-width:420px) and (max-height:680px) and (orientation:portrait){
+ .scene-active.driving .viewer-notice{
+  left:8px;transform:none;width:calc(48vw - 12px);padding:2px 4px;line-height:1.15;bottom:calc(243px + max(8px,env(safe-area-inset-bottom)))
+ }
+}
+@media(pointer:coarse) and (max-width:559px) and (orientation:landscape){
+ .scene-active.driving .viewer-notice{top:calc(var(--st-header-height,60px) + 6px);bottom:auto}
+}
+@media(pointer:coarse) and (max-height:560px) and (orientation:landscape) and (min-width:560px){
+ /* Share the space between the guide and WMS. Leave the Details button exposed. */
+ .scene-active.driving{
+  --cab-left:calc(226px + env(safe-area-inset-left));
+  --cab-width:min(440px,calc(100vw - var(--cab-left) - 84px - env(safe-area-inset-right)));
+  --cab-top:calc(var(--st-header-height,60px) + 8px + env(safe-area-inset-top))
+ }
+ .scene-active.driving #vehicle-operation-panels .vehicle-operator-column .vehicle-guidance-panel:has(.vehicle-mission-panel[data-expanded="false"]){
+  left:var(--cab-left)!important;top:var(--cab-top)!important;width:var(--cab-width)!important;transform:none!important
+ }
+ .scene-active.driving .viewer-notice{
+  left:var(--cab-left);top:var(--cab-top);bottom:auto;transform:none;
+  width:calc(var(--cab-width) - 56px);max-width:none;padding:4px 6px;font-size:11px;line-height:1.2
+ }
+}
+@media(pointer:coarse) and (max-width:720px) and (orientation:landscape){
+ /* Keep the aisle in view. The expanded map retains all camera tools. */
+ .scene-active.driving #vehicle-operation-panels .vehicle-navigation-display[data-display="layout"][data-expanded="false"]{
+  width:31vw!important;max-height:calc(100dvh - var(--vehicle-hud-top) - 8px)!important
+ }
+ .scene-active.driving #vehicle-operation-panels .vehicle-navigation-display[data-display="layout"][data-expanded="false"] .vehicle-navigation-actions button:not(.vehicle-navigation-expand){
+  display:none!important
+ }
+ .scene-active.driving #vehicle-operation-panels .vehicle-navigation-display[data-display="layout"][data-expanded="false"] .vehicle-navigation-header{
+  display:flex!important;align-items:center;gap:4px
+ }
+ .scene-active.driving #vehicle-operation-panels .vehicle-operator-column .vehicle-driving-hud[data-layout="compact"][data-controls]{
+  width:clamp(256px,41vw,280px)!important;right:auto!important
+ }
+ .scene-active.driving .vehicle-driving-hud[data-controls] [data-vehicle-action="driveReverse"] .vehicle-control-label{transform:scaleX(.82)}
+}
+@media(pointer:coarse) and (max-height:560px) and (orientation:landscape){
+ /* Give the enlarged plan the height normally occupied by the two toolbars. */
+ .scene-active.driving:has(.vehicle-navigation-display[data-display="layout"][data-expanded="true"]:not([hidden])) :is(.viewer-header,.st-tour-shortcuts,.st-practice-guide,.viewer-notice){
+  visibility:hidden
+ }
+ .scene-active.driving #vehicle-operation-panels .vehicle-navigation-display[data-display="layout"][data-expanded="true"]{
+  --vehicle-hud-top:max(8px,env(safe-area-inset-top));
+  top:var(--vehicle-hud-top)!important;max-height:calc(100dvh - var(--vehicle-hud-top) - max(8px,env(safe-area-inset-bottom)))!important
+ }
+}
 .viewer-xr-help .viewer-xr-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
 .viewer-xr-help .viewer-xr-status{font-size:13px;color:#b1e9d9;min-height:20px}
 .viewer-xr-help .viewer-xr-actions a{display:inline-flex;align-items:center;padding:10px 14px;border:1px solid #8ac4b7;border-radius:9px;text-decoration:none}
