@@ -78,3 +78,14 @@ body:has(.studio-station-browser-layer > .studio-station-browser:not([inert])) :
 .studio-monitor-address :is(button,input):focus-visible{outline:2px solid #a7e9dc;outline-offset:2px}
 .studio-monitor-address-error{margin:0;color:#ffd4bd;font:24px/1.35 system-ui}
 .studio-monitor-address-error:empty{display:none}
+/* A 1024 × 576 surface projects to about 350 CSS pixels across on a phone. */
+@media(pointer:coarse) and (max-width:600px) {
+ .studio-station-browser.studio-monitor-address{gap:30px;padding:36px}
+ .studio-monitor-address form{flex-direction:column;align-items:stretch;gap:26px}
+ .studio-monitor-address h2{font-size:44px}
+ .studio-monitor-address input{font-size:46px;min-height:108px}
+ .studio-monitor-address button{font-size:36px;min-height:94px;padding:10px 28px}
+ .studio-monitor-address-actions{gap:26px}
+ .studio-monitor-address-actions button,.studio-monitor-address-actions .studio-monitor-primary{flex:1;min-height:112px}
+ .studio-monitor-address-error{font-size:33px}
+}

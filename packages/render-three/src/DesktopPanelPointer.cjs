@@ -71,9 +71,8 @@ function createRouter(ctx, canvas, doc, win) {
     const {source, entry, hit} = target;
     if (entry.grip?.gesture || !source.valid(entry,hit,controller)) return;
     const locked = doc.pointerLockElement === canvas;
-    let button;
-    if (hitHandle(hit)) {
-      if (!entry.grip) return;
+    let button, stroke;
+    if (entry.grip && hitHandle(hit)) {
       controller.userData.spatialPanelRay = raycaster.ray;
       if (!entry.grip.begin(hit,controller,ctx.camera)) {
         delete controller.userData.spatialPanelRay;
@@ -81,10 +80,12 @@ function createRouter(ctx, canvas, doc, win) {
       }
     } else {
       const {buttons} = source;
-      button = (!locked || buttons?.whenLocked) && buttons?.at(entry,hit.uv,hit);
-      if (!button) return;
+      if (locked && !buttons?.whenLocked) return;
+      stroke = buttons?.stroke?.(entry,hit,controller);
+      if (!stroke) button = buttons?.at?.(entry,hit.uv,hit);
+      if (!stroke && !button) return;
     }
-    drag = {source,entry,controller,id:event.pointerId,locked,button};
+    drag = {source,entry,controller,id:event.pointerId,locked,button,stroke};
     consumeClick = true;
     consume(event);
     if (!doc.pointerLockElement) canvas.setPointerCapture?.(drag.id);
@@ -92,15 +93,20 @@ function createRouter(ctx, canvas, doc, win) {
   function move(event) {
     if (!drag || drag.id !== event.pointerId) return;
     consume(event);
-    if (!drag.button && aim(event,false)) drag.entry.grip.update();
+    if (drag.button || !aim(event,false)) return;
+    if (drag.stroke) drag.stroke.move(drag.entry.active ? hitOn(drag.entry) : null);
+    else drag.entry.grip.update();
   }
   function end(event) {
     if (!drag || (event?.pointerId != null && drag.id !== event.pointerId)) return;
-    const {source,entry,controller,id,button} = drag;
+    const {source,entry,controller,id,button,stroke} = drag;
     drag = null;
     const released = event?.type === 'pointerup';
     if (released) consume(event);
-    if (button) {
+    if (stroke) {
+      if (released && entry.active && aim(event,false)) stroke.move(hitOn(entry));
+      stroke.end(!released || !entry.active);
+    } else if (button) {
       if (released && entry.active && aim(event,false)) {
         const target = nearestPanel();
         if (target?.source === source && target.entry === entry) {
@@ -122,7 +128,7 @@ function createRouter(ctx, canvas, doc, win) {
     }
   }
   function wheel(event) {
-    if (!drag || drag.button) return;
+    if (!drag || drag.button || drag.stroke) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.getBoundingClientRect().height : 1;
     if (drag.entry.grip.wheel(event.deltaY * unit)) consume(event);
   }

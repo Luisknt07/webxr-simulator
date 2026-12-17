@@ -18,8 +18,7 @@ import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../pa
 import {createSceneEditButton,createSceneSaveButton} from '../../packages/navigation-ui/ExperienceHeader.js';
 import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
-import RoomWorkshop from '../../packages/tools/collaboration/src/RoomWorkshop.js';
-import WorkshopBrowserSurface from '../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
+import {mountPublicWorkshop} from './PublicWorkshop.js';
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 import FacilityLayoutPanel from '../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import FacilityLayoutBoard from '../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
@@ -189,23 +188,11 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     await host.activate('shared.assistance', {functions:['assistant.voice']});
     if (stopped) {await host.dispose({force: true}); return;}
 
-    const workshopHost = {
-      ctx, client: {user: null}, message: notice, close: closeMenu, beforeImmersiveMenuOpen: () => input.reset(),
-      editor: {document: documentModel, roomId: documentModel.roomId, root: documentModel.root, active: false,
-        hooks: {unlock: () => ctx.desktopLook.unlock(), clearKeyboard: () => input.reset()}}
-    };
-    const workshop = ctx.workshop = workshopHost.workshop = new RoomWorkshop(workshopHost, {
-      guideLabel: 'Guía', onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide'), onRequestRoom: openRooms
+    const {workshop, surface: workshopBrowser} = mountPublicWorkshop(browser, documentModel, {
+      notice, close: closeMenu, openRooms, onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide')
     });
     const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
-    const workshopBrowser = new WorkshopBrowserSurface(workshopHost);
-    workshop.onOpenBrowser = (item, hit) => workshopBrowser.activate(item, hit);
-    workshop.onCloseBrowser = () => workshopBrowser.close();
-    workshop.onOpenAddress = item => workshopBrowser.openAddress(item);
-    browser.onDispose(() => {facilityBoard.dispose(); workshop.dispose(); delete ctx.workshop;});
-    listen(window, 'keydown', event => {
-      if (event.code === 'Escape' && !ctx.vrMode && workshop.mode !== 'select') workshop.setMode('select');
-    });
+    browser.onDispose(() => facilityBoard.dispose());
     workshop.tick();
     pose(ctx, 'walk');
     tourGuide.mount();

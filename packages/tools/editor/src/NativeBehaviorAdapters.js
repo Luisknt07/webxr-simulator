@@ -140,7 +140,15 @@ export function installNativeBehaviorAdapters(ctx) {
     billboard(context, object) {
       const position = new THREE.Vector3();
       const quaternion = object.quaternion.clone();
-      return {execute() { context.camera.getWorldPosition(position); object.lookAt(position); }, dispose() { object.quaternion.copy(quaternion); }};
+      return {
+        execute() {
+          const xr = context.renderer?.xr;
+          const camera = context.vrMode && xr?.getCamera ? xr.getCamera(context.camera) : context.camera;
+          camera.getWorldPosition(position);
+          object.lookAt(position);
+        },
+        dispose() { object.quaternion.copy(quaternion); }
+      };
     },
     news(context, object, config, library) {
       let disposed = false, elapsed = config.interval, index = 0, rows = [], card = null;

@@ -1,6 +1,24 @@
 'use strict';
 
 const hallSceneId = 'original-hall';
+const surfaces = require('../../tools/collaboration/shared/workshop-surfaces.cjs');
+
+// Metres in the native hall. Both displays fit the free walls around door C.
+// Generate fresh objects for each visit or editable copy of the template.
+function workshopStations() {
+  return [
+    {id:'board', label:'Pizarra', position:[-4.06,1.53,-5.64], yaw:Math.PI/2,
+      behavior:{type:'workshopBoard',title:'Pizarra interactiva',pattern:'grid'}},
+    {id:'web', label:'Monitor web', position:[.06,1.52,-7.14], yaw:0,
+      behavior:{type:'workshopBrowser',title:'Monitor web',width:2.12,startMode:'home',showAddress:true,
+        homeHeading:'Monitor web',homeText:'Pulsa Editar en la barra superior para abrir una página o un video HTTPS. Para compartir tu pantalla, entra en Sala grupal.'}}
+  ].map(station => {
+    const fields = surfaces.definitions.find(def => def.type === station.behavior.type).fields;
+    const defaults = Object.fromEntries(fields.map(field => [field.key,field.default]));
+    return {...station, objectId:'custom-museum-' + station.id,
+      behavior:{...defaults,...station.behavior,enabled:true,offsetZ:0}};
+  });
+}
 const resources = [
   {id: 'portal', name: 'Portal de escenario', pieces: ['doorC'], description: 'Puerta interactiva con el efecto de la galería. Elige una experiencia original o un nivel del proyecto en el Inspector.'},
   {id: 'panorama', name: 'Esfera con portal panorámico', pieces: ['Portal panorámico 2'], description: 'Esfera flotante que muestra el panorama de la galería. Su enlace y el movimiento son editables.'},
@@ -32,8 +50,17 @@ function hallDocument(source, nativeEntries) {
       if (node.behaviors) node.behaviors = node.behaviors.map(originalPortal);
     }
   }
+  // Only creation from the library takes this path. Never restore a panel
+  // someone removed from an existing project or mutate the public snapshot.
+  const occupied = new Set(Object.values(document.rooms).flatMap(level => level.additions.map(row => row.id)));
+  for (const {objectId,position,yaw,behavior} of workshopStations()) {
+    if (occupied.has(objectId)) continue;
+    room.additions.push({id:objectId, name:behavior.title, descriptor:{type:surfaces.descriptorType},
+      position, quaternion:[0,Math.sin(yaw/2),0,Math.cos(yaw/2)], scale:[1,1,1],
+      visible:true, color:null, behaviors:[behavior], interaction:{type:'none'}});
+  }
   room.overrides = [...overrides.values()];
   return document;
 }
 
-module.exports = {hallSceneId, resources, hallDocument, originalPortal};
+module.exports = {hallSceneId, resources, hallDocument, originalPortal, workshopStations};

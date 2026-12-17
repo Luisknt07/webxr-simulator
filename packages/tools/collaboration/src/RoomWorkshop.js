@@ -23,18 +23,31 @@ export default class RoomWorkshop{
   this.controlsName=this.stateName+'-controls';this.controlsState={isInputActive:c=>this.gesture?.controller===c||this.panelGesture?.gesture?.input===c,workshopTool:true,handTouchable:true,raycaster:true,controller:'both',captureSelect:true,consumeSelect:true,colliderMesh:[],isSelectable:(hit,c)=>{if(!hit||!this.view||!this.view.group.visible||this.inputBlocked||hit.distance>6)return false;const ray=this.controllerRay(c),world=this.ctx.collisionWorld;return !ray||!world||!world.rayBlocked||!world.rayBlocked(ray.origin,hit.point,{ignore:[c]});},
    onHover:(hit,_,c)=>this.hoverPanelBar(hit,c),onHoverLeave:(hit,_,c)=>this.hoverPanelBar(hit,c,true),
    onSelectStart:(hit,c)=>this.controlPress(hit,c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
-  const browserScreen = (entry, hit) => this.mode === 'select' && entry.item.type !== 'home' &&
+  const browserScreen = (entry, hit) => this.mode === 'select' &&
+   (entry.item.type !== 'home' || entry.item.showAddress && this.canSetAddress(entry.item)) &&
    Boolean((hit.actualObject || hit.object).userData.workshopBrowserScreen);
+  const writing = hit => (this.mode === 'draw' || this.mode === 'erase') && hit?.object.userData.workshopBoard;
   const panelButton = (entry,hit) => {
    const action = (hit.actualObject || hit.object).userData.workshopAction;
    if (action === 'address') return this.canSetAddress(entry.item) ? action : null;
    return entry.item.kind === 'board' && action && this.canUseBoardTool(entry.item,action) ? action : null;
   };
   this.unbindPanelPointer = this.view && bindDesktopPanelPointer(this.ctx,this.view.nodes,
-   (entry,hit,c)=>(browserScreen(entry,hit) || panelButton(entry,hit) || this.canUsePanelControl(spatialPanel.panelControl(hit))) && !this.gesture && !this.panelGesture &&
+   (entry,hit,c)=>(writing(hit) || browserScreen(entry,hit) || panelButton(entry,hit) || this.canUsePanelControl(spatialPanel.panelControl(hit))) && !this.gesture && !this.panelGesture &&
     (this.mode === 'select' || !isResizeHit(hit)) && this.controlsState.isSelectable(hit,c), {
     whenLocked:true, at:(entry,_uv,hit)=>spatialPanel.panelControl(hit)?.id || panelButton(entry,hit) || browserScreen(entry,hit) && 'browser',
-    activate:(entry,hit,c)=>browserScreen(entry,hit) || panelButton(entry,hit) ? this.controlPress(hit,c) : this.activatePanelButton(entry,spatialPanel.panelControl(hit))
+    activate:(entry,hit,c)=>browserScreen(entry,hit) || panelButton(entry,hit) ? this.controlPress(hit,c) : this.activatePanelButton(entry,spatialPanel.panelControl(hit)),
+    // Use the actual finger/cursor hit and the same stroke path as direct XR
+    // contact. Dragging across the board must not rotate the camera.
+    stroke:(entry,hit,c)=>{
+     if (!writing(hit) || !this.canDrawBoard(entry.item.id)) return;
+     const pointer = {userData:{panelPointer:true},getTouchHit:()=>hit};
+     this.press(pointer);
+     return {
+      move:next=>{hit = writing(next) && this.controlsState.isSelectable(next,c) ? next : null;},
+      end:cancelled=>cancelled ? this.cancel(pointer) : this.release(pointer)
+     };
+    }
    });
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
@@ -223,7 +236,17 @@ export default class RoomWorkshop{
    if (entry.grip.begin(hit,controller,view,vrMode)) this.panelGesture = entry.grip;
    return;
   }
-  if(action){Promise.resolve(this.stationAction(action,id)).catch(e=>this.studio.message(e.message));return;}if(this.mode==='select'&&item.kind==='browser'){this.selectedId=id;this.openBrowser(item,hit);return;}this.press(controller);
+  if (action) {
+   Promise.resolve(this.stationAction(action,id)).catch(e=>this.studio.message(e.message));
+   return;
+  }
+  if (this.mode==='select' && item.kind==='browser') {
+   this.selectedId=id;
+   if (item.type==='home' && item.showAddress && this.canSetAddress(item)) this.openAddress(item);
+   else this.openBrowser(item,hit);
+   return;
+  }
+  this.press(controller);
  }
  async prepareStation(pose){this.syncContext();this.syncProjectSurfaces();if(this.managedStation)return {stationPrepared:this.stationPrepared};if(this.studio.room&&this.studio.room.role!=='host')throw Error('El creador prepara el espacio compartido.');if(this.preparingStation)return this.preparingStation;const generation=this.generation,job=this.send('prepare-station',{pose:pose||schema.STATION_POSE});this.preparingStation=job;try{const result=await job;if(generation===this.generation)this.sessionStationPrepared=true;return result;}finally{if(this.preparingStation===job)this.preparingStation=null;}}
  navigate(id,url){const item=this.items.find(v=>v.id===id);if(!item||item.kind!=='browser')return Promise.reject(Error('Selecciona un monitor.'));return this.send('navigate',{id,url,expectedRevision:item.revision});}
@@ -374,7 +397,7 @@ export default class RoomWorkshop{
  setMode(mode){if(!['select','draw','pen3d','erase','distance','area','move'].includes(mode))return;if(mode!=='select'&&this.studio.beforeImmersiveMenuOpen)this.studio.beforeImmersiveMenuOpen();this.cancel();this.mode=mode;this.points=[];if(this.view)this.view.preview([]);this.ctx.workshopToolActive=mode!=='select';const ray=this.ctx.raycontrol;if(ray){(ray.controllers||[]).forEach(d=>{if(ray.cancelSelect)ray.cancelSelect(d);if(ray.clearHover)ray.clearHover(d);});if(!ray.states[this.stateName])ray.addState(this.stateName,this.state,true);else ray.activateState(this.stateName);}this.changed();}
  controllerRay(controller){const origin=new THREE.Vector3(),direction=new THREE.Vector3(0,0,-1),source=controller&&controller.getObjectByName&&controller.getObjectByName('raycasterContext')||controller;if(!source||!source.matrixWorld)return null;source.updateWorldMatrix(true,false);origin.setFromMatrixPosition(source.matrixWorld);direction.transformDirection(source.matrixWorld);return{origin,direction,source};}
  hit(controller,boardOnly=false){
-  if (boardOnly && controller?.userData.xrDirectTouch) {
+  if (boardOnly && (controller?.userData.xrDirectTouch || controller?.userData.panelPointer)) {
    const hit = controller.getTouchHit?.();
    const object = hit?.actualObject || hit?.object;
    return object?.userData.workshopBoard ? {...hit,object} : null;

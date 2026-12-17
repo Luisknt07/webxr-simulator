@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 import ColorWheel from '../lib/ColorWheel';
 import {Area, AreaReactor, AreaChecker, Object3D, BoundingBox, ParentObject3D, DebugHelper} from '../../../../../packages/render-three/ecs/components/index';
-import {angleBetween, getRandomInt} from '../../../../../packages/render-three/src/utils.js';
 
 var colorWheel;
 
@@ -14,26 +13,23 @@ export function enter(ctx) {
 }
 
 var material, wall, drawContext;
-var lastPosition = new THREE.Vector2();
-var brushImg, canvasTmp, ctxTmp;
-
-var lastController;
-var paintImg = new Image();
-
-function colorize(r, g, b) {
-  ctxTmp.clearRect(0, 0, canvasTmp.width, canvasTmp.height);
-  ctxTmp.drawImage(brushImg, 0, 0);
-  let imgData = ctxTmp.getImageData(0, 0, canvasTmp.width, canvasTmp.height);
-  for (var t = 0; t < imgData.data.length; t += 4) {
-     imgData.data[t]= r * imgData.data[t] / 255;
-     imgData.data[t + 1]= g * imgData.data[t + 1] / 255;
-     imgData.data[t + 2]= b * imgData.data[t + 2] / 255;
-  }
-  ctxTmp.putImageData(imgData,0,0);
-  paintImg.src = canvasTmp.toDataURL();
-}
 
 export function setup(ctx, hall) {
+  let lastController, lastPosition;
+  const brush = new Image(), tint = document.createElement('canvas'), ink = tint.getContext('2d');
+  function setColor(rgb) {
+    ctx.editorSprayColor = rgb;
+    if (brush.width && brush.height) {
+      tint.width = brush.width; tint.height = brush.height;
+      ink.drawImage(brush,0,0);
+      ink.globalCompositeOperation = 'source-in';
+      ink.fillStyle = 'rgb(' + [rgb.r,rgb.g,rgb.b].join(',') + ')';
+      ink.fillRect(0,0,tint.width,tint.height);
+    }
+    for (const {spray} of bindings.values()) {
+      if (spray) spray.getObjectByName('spraycolor').material.color.setRGB(rgb.r / 255, rgb.g / 255, rgb.b / 255);
+    }
+  }
 
   let area = ctx.world.createEntity();
   area.name = 'area';
@@ -97,14 +93,7 @@ export function setup(ctx, hall) {
 
   function attachColorWheel(controllerData) {
     let controller = controllerData.controller;
-    colorWheel = new ColorWheel(ctx, controller, (rgb) => {
-      ctx.editorSprayColor = rgb;
-      colorize(
-        rgb.r,
-        rgb.g,
-        rgb.b);
-      bindings.forEach(binding => { if (binding.spray) binding.spray.getObjectByName('spraycolor').material.color.setRGB(rgb.r / 255, rgb.g / 255, rgb.b / 255); });
-    });
+    colorWheel = new ColorWheel(ctx, controller, setColor);
 
     colorWheel.enter();
   }
@@ -115,7 +104,7 @@ export function setup(ctx, hall) {
     binding.reactor.onExiting(binding.checker);
     binding.detached = true;
     binding.checker.remove();
-    if (lastController === controllerData.controller) lastController = null;
+    if (lastController === controllerData.controller) endStroke();
     if (binding.sound) {
       const sound = binding.sound;
       // r112 creates source only in play(); disconnect() assumes it exists.
@@ -229,6 +218,8 @@ export function setup(ctx, hall) {
   }
   ctx.raycontrol.addEventListener('controllerConnected', attachController);
   ctx.raycontrol.addEventListener('controllerDisconnected', detachController);
+  // BrowserInput installs the desktop/touch ray before the hall assets load.
+  for (const data of ctx.raycontrol.controllers || []) attachController(data);
   ctx.raycontrol.addEventListener('handednessChanged', () => {
     const connected = Array.from(bindings.values()).map(binding => binding.data);
     connected.forEach(detachController); connected.forEach(attachController);
@@ -236,22 +227,8 @@ export function setup(ctx, hall) {
 
   let width = 2048;
   let height = 1024;
-  let maxDistance = 1;
-
-  brushImg = new Image();
-  canvasTmp = document.createElement('canvas');
-  //canvasTmp.style.position = "absolute";
-  //canvasTmp.style.width = "20%";
-  //canvasTmp.style.backgroundColor = "#333";
-  ctxTmp = canvasTmp.getContext('2d');
-  // document.body.appendChild(canvasTmp);
-
-  brushImg.onload = () => {
-    canvasTmp.width = brushImg.width;
-    canvasTmp.height = brushImg.height;
-    colorize(0,0,0);
-  }
-  brushImg.src = "modules/turismo/assets/spray_brush.png";
+  brush.onload = () => setColor(ctx.editorSprayColor || {r:18,g:104,b:181});
+  brush.src = "modules/turismo/assets/spray_brush.png";
 
   var drawingCanvas = document.createElement('canvas');
 
@@ -281,82 +258,72 @@ export function setup(ctx, hall) {
     entity: area,
     componentType: BoundingBox,
     wall,
+    setColor,
     originalWorldMatrix: wall.matrixWorld.clone(),
     originalBox: new THREE.Box3(component.min.clone(), component.max.clone())
   };
 
-  var aux2 = new THREE.Vector2();
+  function endStroke() {
+    const sound = lastController?.getObjectByName('spraySound');
+    if (sound?.isPlaying) sound.stop();
+    lastController = lastPosition = null;
+  }
+
+  function paint(hit, controller) {
+    const config = nativeBehavior(wall, 'graffiti');
+    if (!config || !hit?.uv || hit.distance >= config.distance || !brush.width || controller !== lastController) {
+      lastPosition = null;
+      return;
+    }
+    const point = new THREE.Vector2(hit.uv.x * width, (1 - hit.uv.y) * height);
+    const previous = lastPosition || point;
+    const distance = previous.distanceTo(point);
+    if (lastPosition && distance < .5) return;
+    const ratio = hit.distance / config.distance;
+    const size = THREE.Math.lerp(.001, config.brushSize, ratio);
+    // Stamp once on a tap. Space samples by brush size, including fast swipes.
+    const steps = Math.max(1, Math.ceil(distance / Math.max(1, tint.width * size * .06)));
+    drawContext.globalAlpha = (1 - ratio) * config.opacity;
+    for (let i = 1; i <= steps; i++) {
+      drawContext.save();
+      drawContext.translate(THREE.Math.lerp(previous.x, point.x, i/steps), THREE.Math.lerp(previous.y, point.y, i/steps));
+      drawContext.scale(size, size);
+      drawContext.rotate(Math.random() * Math.PI * 2);
+      drawContext.drawImage(tint, -tint.width/2, -tint.height/2);
+      drawContext.restore();
+    }
+    lastPosition = point;
+    material.map.needsUpdate = true;
+  }
 
   ctx.raycontrol.addState('graffiti', {
     colliderMesh: wall,
+    captureSelect: true,
+    consumeSelect: true,
     lineStyleOnIntersection: 'basic',
     onHover: (intersection, active, controller) => {
       const config = nativeBehavior(wall, 'graffiti');
       if (!config || !intersection.uv) return;
-      if (intersection.actualObject && intersection.actualObject.material) {
+      if (intersection.actualObject?.material && intersection.actualObject.material.map !== material.map) {
         intersection.actualObject.material.map = material.map;
         intersection.actualObject.material.needsUpdate = true;
       }
-      if (active)
-      {
-        var distance = intersection.distance;
-
-        if (distance > config.distance) { return; }
-
-        let x = intersection.uv.x * width;
-        let y = height - intersection.uv.y * height;
-
-        aux2.set(x, y);
-        drawContext.imageSmoothingEnabled = true;
-        drawContext.fillStyle = '#f00';
-        drawContext.strokeStyle = '#0f0';
-        var dist = lastPosition.distanceTo(aux2);
-        var angle = angleBetween(lastPosition, aux2);
-        let alpha = THREE.Math.clamp(1 - distance / config.distance, 0, 1) * config.opacity;
-
-        drawContext.globalAlpha = alpha;
-
-        for (var i = 0; i < dist; i ++ /* +=4 */) {
-            var _x = lastPosition.x + (Math.sin(angle) * i);
-            var _y = lastPosition.y + (Math.cos(angle) * i);
-            drawContext.save();
-            drawContext.translate(_x, _y);
-            let r = THREE.Math.lerp(0.001, config.brushSize, distance / config.distance);
-            drawContext.scale(r, r);
-
-            drawContext.rotate(Math.PI * 180 / getRandomInt(0, 180));
-
-            drawContext.drawImage(paintImg, -brushImg.width / 2, -brushImg.height / 2);
-            drawContext.restore();
-        }
-
-        lastPosition.set(x, y);
-
-        material.map.needsUpdate = true;
-      }
+      if (active && controller === lastController) paint(intersection, controller);
     },
-    onHoverLeave: (intersection) => {},
+    onHoverLeave: () => {lastPosition = null;},
     onSelectStart: (intersection, controller) => {
       const config = nativeBehavior(wall, 'graffiti');
-      if (!config || !intersection.uv) return;
-      var distance = intersection.distance;
+      if (!config || !intersection.uv || intersection.distance >= config.distance) return;
 
-      if (distance > config.distance) { return; }
-
+      endStroke();
       lastController = controller;
       const sound = controller.getObjectByName('spraySound');
       if (sound && sound.buffer) sound.play();
 
-      let x = intersection.uv.x * width;
-      let y = height - intersection.uv.y * height;
-
-      lastPosition.set(x, y);
+      paint(intersection, controller);
     },
-    onSelectEnd: (intersection) => {
-      if (!lastController) { return; }
-      const sound = lastController.getObjectByName('spraySound');
-      if (sound && sound.isPlaying) sound.stop();
-    }
+    onSelectEnd: endStroke,
+    onSelectCancel: endStroke
   });
 }
 

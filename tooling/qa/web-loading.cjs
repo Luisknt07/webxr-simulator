@@ -7,6 +7,114 @@ const {staticServer} = require('../../apps/public-viewer/tests/browser.cjs');
 const {withBrowser} = require('./workspace-production.cjs');
 const {verifyPublic} = require('../deploy/verify-public.cjs');
 
+async function checkHallTools(b,mobile) {
+  const controls = await b.call(()=>{
+    const ctx = smartTwinViewer.context, signs = [], active = [];
+    const tool=document.querySelector('[data-tour-tool="workshop"]'),rect=tool.getBoundingClientRect();
+    ctx.editorRoots.hall.traverse(node=>{
+      if(node.userData.editorDefaultBehaviors?.some(item=>item.type==='info')) signs.push(node.name);
+      if(node.name.startsWith('Mensaje · ')&&node.visible) active.push(node.name);
+    });
+    return {visible:tool.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),signs: new Set(signs).size,active,panels:ctx.workshop.items.map(i=>i.kind),spray:!!ctx.desktopController.getObjectByName('spray')};
+  });
+  assert(controls.visible,'No se ve el acceso al taller.');
+  assert.equal(controls.signs,16);
+  assert(controls.active.includes('Mensaje · Sala principal') && controls.spray);
+  assert.deepEqual(controls.panels,['board','browser']);
+  // Visit each section. Checking metadata alone would miss the original
+  // regression where the authored signs existed but no cards were rendered.
+  const rendered = await b.call(async ()=>{
+    const ctx=smartTwinViewer.context,seen=new Set();
+    for (const [x,z] of [[-3.6,-5.5],[.55,-2.3],[5.5,-5],[6.7,.2],[6,3.9],[2,5.4],[-3.6,3.6],[-3.5,-.9],[1.35,-4.95]]) {
+      ctx.cameraRig.position.set(x,.002,z);
+      ctx.cameraRig.updateWorldMatrix(true,true);
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      ctx.editorRoots.hall.traverse(node=>{
+        if (!node.name.startsWith('Mensaje · ') || !node.visible || !node.material.map?.image?.width) return;
+        seen.add(node.parent.name);
+      });
+    }
+    return [...seen];
+  });
+  assert.equal(rendered.length,controls.signs,'Monitores visibles '+rendered.join(', '));
+  const go = async label=>{
+    await b.call(name=>{
+      document.querySelector('[data-tour-tool="workshop"]').click();
+      Array.from(document.querySelectorAll('.museum-menu button')).find(button=>button.textContent===name).click();
+    },label);
+    await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert(await b.call(()=>{
+      const c=smartTwinViewer.context,eye=c.camera.getWorldPosition(c.camera.position.clone());
+      return c.collisionWorld.canOccupyCapsule(eye,{radius:.25,height:1.65,eyeHeight:1.65});
+    }),label+' sin espacio para el visitante');
+  };
+  const point = (name,dx=0,dy=0) => b.call((name,dx,dy)=>{
+    const ctx=smartTwinViewer.context, camera=ctx.camera;
+    let x=.5+dx,y=.5+dy;
+    if(name) {
+      const obj = [...ctx.workshop.view.nodes.values()].flatMap(e=>e.planes||[]).find(o=>name==='board'?o.userData.workshopBoard:o.userData.workshopAction===name);
+      const ndc=obj.localToWorld(camera.position.clone().set(dx,dy,0)).project(camera);
+      x=(ndc.x+1)/2;y=(1-ndc.y)/2;
+    }
+    const rect=ctx.renderer.domElement.getBoundingClientRect();
+    return {x:Math.round(rect.left+x*rect.width),y:Math.round(rect.top+y*rect.height)};
+  },name,dx,dy);
+  const press = async points=>{
+    const touch = (type,points)=>b.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+    const mouse = (type,point,buttons)=>b.send('Input.dispatchMouseEvent',{type,...point,buttons,button:'left',clickCount:1});
+    if(mobile) await touch('touchStart',[points[0]]);
+    else await mouse('mousePressed',points[0],1);
+    for(const p of points.slice(1)) {
+      if(mobile) await touch('touchMove',[p]);
+      else await mouse('mouseMoved',p,1);
+      await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))');
+    }
+    if(mobile) await touch('touchEnd',[]);
+    else await mouse('mouseReleased',points.at(-1),0);
+  };
+  await go('Pizarra');
+  const strokes = 'smartTwinViewer.context.workshop.items.filter(i=>i.kind==="stroke"&&i.boardId)';
+  await press([await point('board',-.48,.08),await point('board',-.2,-.13),await point('board',.38,.26)]);
+  await b.until(()=>b.evaluate(strokes+'.some(s=>s.points.length>=2)'),'Falta el trazo sobre la pizarra.');
+  await press([await point('undo-stroke')]);
+  await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
+  await go('Monitor web');
+  await press([await point(null)]);
+  await b.until(()=>b.evaluate('!!document.querySelector(".studio-monitor-address input")'),'No se abrió la dirección HTTPS.');
+  // Exercise HTTPS navigation without depending on an unrelated site's
+  // availability. Same-origin addresses must offer a separate tab.
+  await b.call(()=>{
+    const form=document.querySelector('.studio-monitor-address form'),input=form.querySelector('input');
+    input.value=location.origin+'/webxr-simulator/#inicio';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    form.requestSubmit();
+  });
+  await b.until(()=>b.evaluate('document.querySelector(".studio-monitor-message a")?.href===location.origin+"/webxr-simulator/#inicio"'),'El monitor no abrió la dirección de prueba.');
+  await press([await point('address')]);
+  await b.until(()=>b.evaluate('!!document.querySelector(".studio-monitor-address input")'),'No se volvió a abrir la barra web.');
+  await b.evaluate('document.querySelector(".studio-monitor-address-actions button[type=button]").click()');
+  await b.until(()=>b.evaluate('smartTwinViewer.context.workshop.items.some(i=>i.kind==="browser" && i.type==="home")'),'No se restableció el monitor.');
+  await go('Pintar muro');
+  await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');
+  await b.evaluate('document.querySelector(\'.museum-paint button[aria-label="Coral"]\').click()');
+  const version='smartTwinViewer.context.editorGraffitiArea.wall.material.map.version';
+  const before=await b.evaluate(version);
+  await press([await point(null,-.09,.05),await point(null,0,-.05),await point(null,.09,.05)]);
+  assert(await b.evaluate(version)>before,'No se pintó el muro.');
+  assert(await b.call(()=>{
+    const canvas=smartTwinViewer.context.editorGraffitiArea.wall.material.map.image;
+    const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+    for(let i=0;i<data.length;i+=4) if(data[i]>data[i+1]+30)return true;
+    return false;
+  }),'Color del aerosol incorrecto.');
+  await go('Xilófono');
+  await press([await point(null)]);
+  assert(await b.evaluate('!!smartTwinViewer.context.desktopController.userData.grabbing'),'No se agarró la baqueta.');
+  await b.evaluate('document.getElementById("overview").click()');
+  await b.until(()=>b.evaluate('document.querySelector(".museum-paint").hidden && !smartTwinViewer.context.workshopToolActive && !smartTwinViewer.context.desktopController.userData.grabbing'),'Una herramienta siguió activa.');
+  return controls;
+}
+
 async function checkHall(b, mobile) {
   const audit = await b.call(() => {
     const ctx = smartTwinViewer.context, world = ctx.collisionWorld;
@@ -114,17 +222,27 @@ async function run() {
           assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'),1);
           assert(!items.some(item=>item.name==='cover.jpg'));
           assert.deepEqual(items.filter(item=>item.name.startsWith('projects/smarttwin/scenes/')).map(item=>item.name),['projects/smarttwin/scenes/'+result.sceneId+'.json']);
-          if (museum) report.visits.at(-1).collisions = await checkHall(b,mobile);
+          if (museum) {
+            report.visits.at(-1).tools = await checkHallTools(b,mobile);
+            report.visits.at(-1).collisions = await checkHall(b,mobile);
+          }
           if (museum && !mobile) {
             for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1'],[6,'panorama2'],[7,'panorama3'],[8,'panorama4'],[9,'panorama5']]) {
               await b.call(id=>{smartTwinViewer.context.goto=id;},index);
               await b.until(()=>b.call(id=>smartTwinViewer.getStats().roomId===id,room),'No se abrió '+room,45000);
               assert(await b.call(()=>{
                 const c=smartTwinViewer.context, w=c.collisionWorld, eye=c.camera.getWorldPosition(c.camera.position.clone());
-                return w.roomId===c.roomId && w.root===c.editorRoots[c.roomId] && w.canOccupyCapsule(eye,{eyeHeight:1.65,height:1.65,radius:.25});
+                return c.workshop.blocked && !c.workshop.view.group.visible && w.roomId===c.roomId &&
+                  w.root===c.editorRoots[c.roomId] && w.canOccupyCapsule(eye,{eyeHeight:1.65,height:1.65,radius:.25});
               }),'Invalid room collision mesh or blocked arrival in '+room);
               await b.evaluate('document.querySelector("[data-tour-tool=overview]").click()');
               await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="hall"'),'No se pudo volver al museo.');
+              await b.until(()=>b.call(()=>{
+                const c=smartTwinViewer.context;
+                let welcome=0;
+                c.editorRoots.hall.traverse(o=>{if(o.name==='Mensaje · Sala principal' && o.visible)welcome++;});
+                return welcome === 1 && !c.workshop.blocked && c.workshop.projectSurfaces.size === 2;
+              }),'Missing or duplicated hall panels after returning from '+room,6000);
               assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
             }
           }
