@@ -266,7 +266,7 @@ function makePlan(root, application, compilation, fresh = false) {
       .replace('sceneURLs: {}', 'sceneURLs: ' + JSON.stringify(sceneURLs))
       .replace('previewVersions: {}', 'previewVersions: ' + JSON.stringify(previewVersions)));
     files.get('index.html').bytes = Buffer.from(content('index.html').toString('utf8').replace(
-      /\b(src|href)="([^"?#]+\.(?:js|css))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
+      /\b(src|href)="([^"?#]+\.(?:js|css|png))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
     add(catalogPath, null, Buffer.from(JSON.stringify({scenes: rows, maxActive: rows.length, requiresLogin: false, previewAllExamples: false, includedCount: rows.length}) + '\n'));
     scenes = [...PUBLIC_DEMO_IDS];
   } else if (application === 'core-empty') add('core.css', 'apps/core-empty/core.css');

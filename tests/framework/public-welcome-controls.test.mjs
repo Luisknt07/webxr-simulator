@@ -48,12 +48,14 @@ test('the public welcome keeps a real editor CTA and a separately packaged welco
  assert.match(html,/<button\b[^>]*id="explore-scenes"[^>]*>[\s\S]*?Modo juego/);assert.match(html,/Cinco procesos de CEDI y cinco de Smart Factory/);
 });
 
-test('the demo entry uses the bundled experience for guests',async()=>{
+test('both home cards open their own bundled scene directly for guests',async()=>{
  for(const configuration of [{backendAvailable:false},{backendAvailable:true,apiOrigin:'https://studio.example'}]){
-  const f=fixture(configuration);await f.elements.get('explore-demo').click();
-  assert.deepEqual(f.navigationCalls,['demo']);assert.deepEqual(f.assignments,[]);assert.deepEqual(f.errors,[]);
-  assert.deepEqual(f.replacements,[]);
-  assert.deepEqual(f.publicDemos,[`projects/smarttwin/scenes/${PUBLIC_SCENE_ID}.json`]);
+  for(const [button,id] of [['explore-demo',PUBLIC_SCENE_ID],['explore-warehouse','vr-robot-dispatch']]){
+   const f=fixture(configuration);await f.elements.get(button).click();
+   assert.deepEqual(f.navigationCalls,['demo']);assert.deepEqual(f.assignments,[]);assert.deepEqual(f.errors,[]);
+   assert.deepEqual(f.replacements,[]);
+   assert.deepEqual(f.publicDemos,[`projects/smarttwin/scenes/${id}.json`]);
+  }
  }
 });
 

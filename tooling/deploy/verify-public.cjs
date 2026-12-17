@@ -51,7 +51,7 @@ function verifyPublic(options={}){
  if(!Array.isArray(catalog.scenes)||JSON.stringify(catalog.scenes.map(s=>s.id))!==JSON.stringify(PUBLIC_DEMO_IDS))throw Error('The public catalog has unexpected scenes or order.');
  const html=fs.readFileSync(path.join(directory,'index.html'),'utf8'),config=fs.readFileSync(path.join(directory,'config.js'),'utf8');
  const version=file=>manifest.files.find(entry=>entry.path===file).sha256.slice(0,16);
- for(const file of ['config.js','viewer.js']){
+ for(const file of ['config.js','viewer.js','viewer.css','welcome.css',...PUBLIC_DEMO_IDS.map(id=>'projects/smarttwin/previews/'+id+'.png')]){
   if(!html.includes(file+'?v='+version(file)))throw Error('Stale public resource URL: '+file);
  }
  for(const id of PUBLIC_DEMO_IDS){

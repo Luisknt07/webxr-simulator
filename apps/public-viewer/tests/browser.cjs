@@ -63,10 +63,20 @@ async function run() {
       report.welcome.entries = await b.call(() => Array.from(document.querySelectorAll('.welcome-entry')).map(element => ({id:element.id, label:element.querySelector('strong')?.textContent,
         icon:!!element.querySelector('svg'), width:element.getBoundingClientRect().width, height:element.getBoundingClientRect().height})));
       assert.equal(report.welcome.screen,'welcome');assert.equal(report.welcome.canvas,0);assert.equal(report.welcome.galleryHidden,true);assert.equal(report.welcome.loadingHidden,true);assert(report.welcome.title.includes('SMART-TWIN'));
-      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-demo','explore-scenes','editor-access']);
-      assert(report.welcome.entries.every(value => value.icon && value.width >= 44 && value.height >= 44), 'All three entry choices have a visible icon and usable hit area.');
+      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-demo','explore-warehouse','explore-scenes','editor-access']);
+      assert.deepEqual(report.welcome.entries.slice(0,2).map(value => value.label), ['Sala principal','Bodega industrial']);
+      assert(report.welcome.entries.every(value => value.icon && value.width >= 44 && value.height >= 44), 'Each entry needs an icon and a usable hit area.');
       assert(!fixture.requests.some(value=>/projects\/.*\.json$/.test(value.path)),'The welcome screen must not load a 3D scene.');await b.screenshot('public-welcome-desktop');
-      for(const width of [390,320]){await b.send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});await b.until(()=>b.evaluate('innerWidth==='+width),'Welcome mobile dimensions did not apply.');assert.equal(await b.evaluate('document.documentElement.scrollWidth>innerWidth'),false);assert(await b.evaluate('(()=>{const r=document.getElementById("explore-demo").getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight;})()'),'The public demo action must be visible on mobile.');await b.screenshot('public-welcome-mobile-'+width);}
+      for(const [width,height] of [[390,844],[320,568],[844,390]]){
+        await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+        await b.until(()=>b.evaluate('innerWidth==='+width),'Welcome mobile dimensions did not apply.');
+        assert.equal(await b.evaluate('document.documentElement.scrollWidth>innerWidth'),false);
+        assert(await b.call(()=>['explore-demo','explore-warehouse'].every(id=>{
+          const card=document.getElementById(id),r=card.getBoundingClientRect();
+          return r.top>=0 && r.bottom<=innerHeight && card.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        })),'Both public scenes must be immediately visible and tappable.');
+        await b.screenshot('public-welcome-mobile-'+width);
+      }
       await b.send('Emulation.clearDeviceMetricsOverride'); await clickVisible(b, '#editor-access');
       assert(await b.evaluate('document.getElementById("workspace-access").open'), 'Editor access requires a private workspace; the public site explains how to sign in.');
       assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'), 0);

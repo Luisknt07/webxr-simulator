@@ -1,7 +1,7 @@
 # Public viewer
 
-The public viewer opens the museum hall at `#demostracion` and the warehouse at
-`#demostracion/vr-robot-dispatch`. Both cards are available at `#escenarios`.
+The home screen and `#escenarios` show both playable previews. The museum
+opens at `#demostracion` and the warehouse at `#demostracion/vr-robot-dispatch`.
 The ordered list in `projects/smarttwin/public-scenes.js` drives navigation,
 packaging, publication checks and the public API. Keep personal projects out of it.
 
