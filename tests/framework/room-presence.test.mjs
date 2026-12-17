@@ -72,6 +72,51 @@ test('a stalled SDK reconnect obtains fresh access instead of leaving every medi
  const current=f.media.connection;abandoned.emit('Reconnected');assert.equal(f.media.connection,current);current.emit('Reconnecting');f.media.disconnect();await new Promise(resolve=>setTimeout(resolve,20));assert.equal(loads,2);assert.equal(f.media.connection,null);
 });
 
+test('an authenticated chat survives the media reconnect and merges poll and acknowledgement exactly once',async t=>{
+ const f=fixture();t.after(()=>f.media.disconnect());
+ f.studio.room.chatEnabled=true;f.studio.client.capabilities.roomRealtime.enabled=false;
+ assert.equal(await f.media.connect(f.studio.room),false);assert(f.media.canChat);
+ const request=f.studio.client.request;
+ const own={id:'me',name:'Yo',at:12,order:2,mid:'own',text:'Segundo'};
+ const incoming={id:'guest',name:'Invitada',at:12,order:1,mid:'theirs',text:'Primero'};
+ let nonce,tries=0;
+ f.studio.client.request=async(method,path,data)=>{
+  if(!path.endsWith('/chat'))return request(method,path,data);
+  assert.equal(path,'/rooms/room/chat');assert.equal(data.text,own.text);
+  if(++tries===1){nonce=data.nonce;throw Error('Interrupted');}
+  assert.equal(data.nonce,nonce);return{message:own};
+ };
+ await assert.rejects(f.media.send(own.text),/Interrupted/);assert.deepEqual(f.media.chat,[]);
+ assert(await f.media.send(own.text));f.media.receiveChat([incoming,own]);f.media.receiveChat([own,incoming]);
+ f.receive({text:'Unconfirmed'},'guest','st.chat.v1');
+ assert.deepEqual(f.media.chat,[incoming,own]);assert.equal(f.media.unread,1);
+ f.studio.client.capabilities.roomRealtime.enabled=true;await f.connect();await f.media.reconnect();
+ assert.deepEqual(f.media.chat,[incoming,own]);assert.equal(f.media.unread,1);assert(f.media.muted);
+ f.media.disconnect();assert.equal(f.media.unread,0);assert.deepEqual(f.media.chat,[]);
+});
+
+test('leaving even the same room invalidates a pending message and a replacement camera ignores the old unsubscribe',async t=>{
+ const f=fixture();t.after(()=>f.media.disconnect());f.studio.room.chatEnabled=true;
+ await f.connect();const original=f.studio.client.request;
+ let release;f.studio.client.request=()=>new Promise(resolve=>release=resolve);
+ const pending=f.media.send('Anterior');f.media.disconnect();f.studio.client.request=original;await f.connect();
+ release({message:{mid:'previous',id:'me',text:'Anterior',at:1}});assert.equal(await pending,false);assert.deepEqual(f.media.chat,[]);
+ const newTrack={kind:'video',detach:()=>[]},entry={track:newTrack,element:{remove(){}}};
+ f.media.videos.set('guest',entry);
+ f.media.connection.emit('TrackUnsubscribed',{kind:'video'},{source:'camera'},{identity:'guest'});
+ assert.equal(f.media.videos.get('guest'),entry);
+});
+
+test('a new participant SID can restart its pose counter without an old disconnect erasing the new stream',async t=>{
+ const f=fixture();t.after(()=>f.media.disconnect());await f.connect();
+ const peer=sid=>({identity:'guest',sid});const remote=f.media.connection.remoteParticipants=new Map();
+ const poseFrom=(sid,sequence)=>f.media.receive(new TextEncoder().encode(JSON.stringify({sequence,pose:pose(sequence)})),peer(sid),'st.pose.v1');
+ remote.set('guest',peer('one'));poseFrom('one',10);
+ remote.set('guest',peer('two'));poseFrom('two',1);poseFrom('one',11);
+ f.media.connection.emit('ParticipantDisconnected',peer('one'));
+ assert.equal(f.media.received.get('guest').stream,'two');assert.equal(f.media.received.get('guest').sequence,1);
+});
+
 test('manual reconnect waits for the previous engine and coalesces repeated clicks',async t=>{
  const f=fixture(),load=f.media.options.loadSDK;let loads=0,closed;f.media.options.loadSDK=async()=>{loads++;return load();};t.after(()=>f.media.disconnect());await f.connect();f.media.connection.disconnect=()=>new Promise(resolve=>{closed=resolve;});
  const first=f.media.reconnect(),second=f.media.reconnect();assert.equal(first,second);assert.equal(loads,1);assert.equal(f.media.status,'connecting');closed();assert(await first);assert.equal(loads,2);assert.equal(f.media.status,'connected');assert.equal(f.media.reconnectRequest,null);

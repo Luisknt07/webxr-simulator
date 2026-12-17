@@ -243,7 +243,7 @@ function createApiHandler(options = {}) {
   handler.store = store;
   handler.studio = studio;
   studio.media=new RoomMedia(studio,options.roomMedia);
-  handler.close = () => { if (maintenanceTimer) clearInterval(maintenanceTimer); studio.media.close(); voice.close(); store.close(); };
+  handler.close = () => { if (maintenanceTimer) clearInterval(maintenanceTimer); studio.close(); voice.close(); store.close(); };
   return handler;
 }
 

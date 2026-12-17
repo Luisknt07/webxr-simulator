@@ -199,7 +199,7 @@ export default class StudioExperience {
     this.accountServiceEpoch = (this.accountServiceEpoch || 0) + 1;
     const editor = this.editor;
     if (this.administration) this.administration.close();
-    if (this.connection) this.connection.stop();if(this.roomMedia)this.roomMedia.disconnect(); if (this.sharedGrabs) this.sharedGrabs.detach(); if (this.presentation) this.presentation.clear();
+    if (this.connection) this.connection.stop();this.chatView=null;if(this.roomMedia)this.roomMedia.disconnect(); if (this.sharedGrabs) this.sharedGrabs.detach(); if (this.presentation) this.presentation.clear();
     this.room = null; this.roomRevision = 0; this.pendingRoomState = null; this.client.user = null;
     if (this.drawer) { this.close(); this.drawer.textContent = ''; this.content = null; }
     this.avatars.forEach(avatar => { if (avatar.parent) avatar.parent.remove(avatar); avatar.userData.dispose(); }); this.avatars.clear();
@@ -769,7 +769,9 @@ export default class StudioExperience {
     if(this.roomMedia)this.roomMediaReady=this.roomMedia.connect(room);
     if(room.state?.practice&&new URL(window.location).pathname==='/play')history.replaceState(null,'','/play?room='+encodeURIComponent(room.code));
   }
-  async leaveRoom(notify=true) {if(this.roomMedia)this.roomMedia.disconnect();if(this.roomPresentation)this.roomPresentation.clear(); if (this.sharedGrabs) this.sharedGrabs.detach(); if (this.presentation) this.presentation.clear();try{if(notify)await this.connection.leave();else this.connection.stop();}finally{this.room = null;this.roomError=null; this.roomRevision = 0; this.pendingRoomState = null; this.editor.simulationPaused = false; this.avatars.forEach(avatar => { if (avatar.parent) avatar.parent.remove(avatar); avatar.userData.dispose(); }); this.avatars.clear();if(this.sessionDock)this.sessionDock.update();} }
+  async leaveRoom(notify=true) {
+    if(this.chatView){this.chatView.root.textContent='';this.chatView=null;}
+    if(this.roomMedia)this.roomMedia.disconnect();if(this.immersiveMenu?.fields)this.immersiveMenu.fields.message='';this.roomVisuals?.clear();if(this.roomPresentation)this.roomPresentation.clear(); if (this.sharedGrabs) this.sharedGrabs.detach(); if (this.presentation) this.presentation.clear();try{if(notify)await this.connection.leave();else this.connection.stop();}finally{this.room = null;this.roomError=null; this.roomRevision = 0; this.pendingRoomState = null; this.editor.simulationPaused = false; this.avatars.forEach(avatar => { if (avatar.parent) avatar.parent.remove(avatar); avatar.userData.dispose(); }); this.avatars.clear();if(this.sessionDock)this.sessionDock.update();} }
   async exitRoom(){
     if(this.room&&this.room.role==='host')try{await this.publishRoom();}catch(error){this.message('No se pudo actualizar el último estado: '+error.message);}
     try{await this.leaveRoom();}finally{this.open('rooms');}
@@ -797,6 +799,7 @@ export default class StudioExperience {
     }
     const previousVoice=this.room&&this.room.voice;if(previousVoice&&room.voice&&previousVoice.revision>room.voice.revision)room.voice=previousVoice;
     this.roomRevision = room.revision; this.room = room; this.roomError = room.authorityOnline===false?'El creador está desconectado. La simulación espera su regreso.':null;if(this.roomMedia)this.roomMedia.syncVoice(room.voice);if(room.authorityOnline===false&&this.roomVisuals)this.roomVisuals.clear();
+    if(room.chat?.length)this.roomMedia?.receiveChat(room.chat);
     if (this.sharedGrabs) this.sharedGrabs.receiveRoom(room);
     const live = new Set();
     room.participants.forEach(person => {
@@ -816,7 +819,53 @@ export default class StudioExperience {
     if(this.room.hostId===this.client.user.id){const mute=button(this.content,'Silenciar a los demás',()=>this.guard(()=>this.roomMedia.voiceAction('mute-all')),'studio-primary');mute.dataset.roomMuteAll='';mute.disabled=this.roomMedia.status!=='connected';}
     this.participantList=el('div',undefined,this.content,'studio-participant-list');this.participantSignature='';this.renderParticipants();
   }
-  chat(){if(!this.room)return this.rooms();button(this.content,'← Volver a la sesión',()=>this.open('rooms'));this.roomMediaElement=el('section',undefined,this.content,'studio-room-media');this.roomMediaElement.setAttribute('aria-label','Conversación de la sala');this.roomMediaSignature='';this.renderRoomMedia();}
+  chat(){
+    if(!this.room)return this.rooms();
+    button(this.content,'← Volver a la sesión',()=>this.open('rooms'));
+    const root=this.roomMediaElement=el('section',undefined,this.content,'studio-room-media');
+    root.setAttribute('aria-label','Conversación de la sala');
+    const status=el('p',undefined,root,'studio-muted'), log=el('div',undefined,root,'studio-room-chat');
+    log.setAttribute('role','log');log.setAttribute('aria-live','polite');log.setAttribute('aria-label','Mensajes recientes');
+    const form=el('form',undefined,root,'studio-form'),field=input(form,'Mensaje para la sala');
+    field.maxLength=400;field.autocomplete='off';field.required=true;
+    const send=el('button','Enviar',form,'studio-primary');send.type='submit';
+    const feedback=el('p','',form,'studio-error');feedback.setAttribute('role','alert');
+    const media=this.roomMedia,session=media.chatSession;
+    this.chatView={root,status,log,send,session,rows:new Map()};
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(send.disabled||session!==media.chatSession)return;
+      const value=field.value;feedback.textContent='';send.disabled=true;send.textContent='Enviando…';
+      try{
+        if(await media.send(value)&&field.value===value)field.value='';
+      }catch(error){feedback.textContent=error.message;}
+      finally{send.disabled=!media.canChat;send.textContent='Enviar';}
+    });
+    this.renderRoomMedia();
+  }
+  renderChat(media){
+    const view=this.chatView;
+    if(!view||view.session!==media.chatSession||view.root!==this.roomMediaElement)return;
+    const {status,log,send,rows}=view;
+    const hint=!media.canChat?'Esperando conexión con la sala…':media.status==='connected'?'Chat de la sesión · Últimos 40 mensajes':'Chat disponible mientras el audio y el video están desconectados.';
+    if(status.textContent!==hint)status.textContent=hint;
+    send.disabled=!media.canChat||media.chatSession.sending;
+    media.unread=0;
+    if(view.last===media.chat)return;
+    view.last=media.chat;
+    const follow=log.scrollHeight-log.scrollTop-log.clientHeight<32;
+    for(const [row,node]of rows)if(!media.chat.includes(row)){node.remove();rows.delete(row);}
+    let next=null;
+    for(let i=media.chat.length-1;i>=0;i--){
+      const row=media.chat[i];
+      if(!rows.has(row)){
+        const line=el('p');el('strong',row.name+' · ',line);el('span',row.text,line);
+        log.insertBefore(line,next);rows.set(row,line);
+      }
+      next=rows.get(row);
+    }
+    if(follow)log.scrollTop=log.scrollHeight;
+  }
   renderParticipants() {
     if(!this.participantList||!this.participantList.isConnected||!this.room||!this.roomMedia)return;
     const mute=this.content.querySelector('[data-room-mute-all]');if(mute)mute.disabled=this.roomMedia.status!=='connected';
@@ -827,15 +876,14 @@ export default class StudioExperience {
   }
   renderRoomMedia(){
     const root=this.roomMediaElement,media=this.roomMedia;if(!root||!root.isConnected||this.drawer.hidden||!this.room||!media)return;
-    const monitors=this.page==='chat' ? [] : this.workshop?.items.filter(item=>item.kind==='browser').map(item=>[item.id,item.type,item.label]);
-    const voice=media.voiceState(),signature=[this.page,media.status,media.muted,media.cameraEnabled,this.room.authorityOnline,media.deafened,media.playbackBlocked,media.audioWarning,media.proximity,media.error,media.screen.pending?'screen-pending':'',media.screen.enabled,media.screen.error,voice.revision,JSON.stringify(monitors),media.chat.map(row=>row.id+':'+row.at).join(',')].join('|');if(signature===this.roomMediaSignature)return;this.roomMediaSignature=signature;if(this.audioControlsCleanup){this.audioControlsCleanup();this.audioControlsCleanup=null;}
-    const prior=root.querySelector('input'),draft=prior&&prior.value||'',focused=prior&&prior===document.activeElement;root.textContent='';
+    if(this.page==='chat'){this.renderChat(media);return;}
+    const monitors=this.workshop?.items.filter(item=>item.kind==='browser').map(item=>[item.id,item.type,item.label]);
+    const voice=media.voiceState(),signature=[this.page,media.status,media.muted,media.cameraEnabled,this.room.authorityOnline,media.deafened,media.playbackBlocked,media.audioWarning,media.proximity,media.error,media.screen.pending?'screen-pending':'',media.screen.enabled,media.screen.error,voice.revision,JSON.stringify(monitors)].join('|');if(signature===this.roomMediaSignature)return;this.roomMediaSignature=signature;if(this.audioControlsCleanup){this.audioControlsCleanup();this.audioControlsCleanup=null;}
+    root.textContent='';
     const labels={connected:'Tiempo real conectado',connecting:'Conectando sala…',reconnecting:'Reconectando…',unconfigured:'Voz y presencia rápida pendientes de configurar en el servidor',disconnected:'Tiempo real desconectado',error:'No se pudo conectar la sala'};
     el('p',labels[media.status]||media.status,root,'studio-muted');if(media.error)el('p',media.error,root,'studio-error');if(this.room.authorityOnline===false)el('p','El creador está desconectado. La simulación espera su regreso; puedes continuar conversando.',root,'studio-muted');
     if(media.status==='connected'){
-      if(this.page!=='chat'){mountRoomPresentationControls(this,root);el('p','Todos entran con el micrófono apagado. Actívalo desde la barra cuando quieras hablar.',root);button(root,media.cameraLabel(),()=>this.guard(()=>media.camera()));const selfVideo=media.videoElement(this.client.user.id);if(selfVideo){const preview=el('video',undefined,root,'studio-camera-preview');preview.autoplay=true;preview.muted=true;preview.playsInline=true;preview.srcObject=selfVideo.srcObject;}button(root,media.proximity?'Voz cercana: activa':'Voz para toda la sala',()=>{media.proximity=!media.proximity;media.applyAudioVolumes();media.changed();});this.audioControlsCleanup=mountRoomAudioControls(this,root);return;}
-      const log=el('div',undefined,root,'studio-room-chat');log.setAttribute('aria-live','polite');for(const row of media.chat)el('p',row.name+': '+row.text,log);
-      const form=el('form',undefined,root,'studio-form'),text=input(form,'Mensaje para la sala','text',draft);text.maxLength=400;if(focused)text.focus();const send=el('button','Enviar',form,'studio-primary');send.type='submit';form.addEventListener('submit',e=>{e.preventDefault();const value=text.value;text.value='';this.guard(()=>media.send(value));});
+      mountRoomPresentationControls(this,root);el('p','Todos entran con el micrófono apagado. Actívalo desde la barra cuando quieras hablar.',root);button(root,media.cameraLabel(),()=>this.guard(()=>media.camera()));const selfVideo=media.videoElement(this.client.user.id);if(selfVideo){const preview=el('video',undefined,root,'studio-camera-preview');preview.autoplay=true;preview.muted=true;preview.playsInline=true;preview.srcObject=selfVideo.srcObject;}button(root,media.proximity?'Voz cercana: activa':'Voz para toda la sala',()=>{media.proximity=!media.proximity;media.applyAudioVolumes();media.changed();});this.audioControlsCleanup=mountRoomAudioControls(this,root);
     }else if(media.status!=='unconfigured'&&media.status!=='connecting')button(root,'Reconectar tiempo real',()=>media.connect(this.room));
   }
   applyRemoteState(state) {

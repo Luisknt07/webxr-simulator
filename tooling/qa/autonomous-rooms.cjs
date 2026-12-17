@@ -27,7 +27,20 @@ async function run(expected){
   for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error('Local SFU exited; inspect its bounded test log.');try{const r=await fetch('http://127.0.0.1:'+port);if(r.ok)break;}catch(_){}if(i===99)throw Error('Local SFU did not start.');await delay(100);}
   const deferredCapture=process.env.SMARTTWIN_QA_DEFER_CAPTURE_PERMISSION==='1';
   const login=async(b,username,invitation='')=>{if(!deferredCapture)await b.send('Browser.grantPermissions',{origin:fixture.origin,permissions:['audioCapture','videoCapture']});await b.send('Page.navigate',{url:fixture.origin+'/play?scene=vr-robot-dispatch'+(invitation?'&room='+invitation:'')});await b.until(()=>b.evaluate('location.pathname==="/login"&&!!document.getElementById("login")'),'Login unavailable.');await b.call((username,password)=>{const f=document.querySelector('#login');f.elements.username.value=username;f.elements.password.value=password;f.requestSubmit();},username,password);await b.until(()=>b.evaluate('!!window.context?.studio&&!context.editor.initializing&&!context.editor.loadingProject'),'Private scene unavailable.',90000);await b.evaluate('context.studio.ready');if(invitation)report.cameraBeforeConfirmation=await b.call(()=>({off:!context.studio.roomMedia.cameraEnabled,joined:!!context.studio.room}));report.initialCapturePermissions=report.initialCapturePermissions||[];report.initialCapturePermissions.push(await b.call(async()=>({camera:(await navigator.permissions.query({name:'camera'})).state,microphone:(await navigator.permissions.query({name:'microphone'})).state})));await completeAvatarOnboarding(b,username==='qa_production_owner'?'human-m04':'human-f07',invitation?{representation:deferredCapture?'avatar':'camera',trustedConfirm:true}:{});};
-  const tap=async(b,selector)=>{const point=await b.call(selector=>{const button=document.querySelector(selector);button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};},selector);for(const type of ['mousePressed','mouseReleased'])await b.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});};
+  const tap=async(b,selector)=>{
+   const point=await b.call(selector=>{
+    const button=document.querySelector(selector);
+    if(!button||button.disabled)throw Error('Unavailable control '+selector);
+    for(let parent=button.parentElement;parent;parent=parent.parentElement){
+     if(parent.tagName==='DETAILS'&&!parent.open)parent.querySelector('summary').click();
+    }
+    button.scrollIntoView({block:'center',behavior:'instant'});
+    const r=button.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+    if(!r.width||!r.height||!button.contains(document.elementFromPoint(x,y)))throw Error('Covered control '+selector);
+    return{x,y};
+   },selector);
+   for(const type of ['mousePressed','mouseReleased'])await b.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+  };
   const shot=async(b,name)=>{const png=await b.send('Page.captureScreenshot',{format:'png'}),file=path.join(OUT,name+'.png');fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);};
   await withBrowser(fixture,report,async host=>{
    await login(host,'qa_production_owner');if(process.env.SMARTTWIN_QA_PHYSICS_ONLY==='1')await require('./object-physics.cjs').prepare(host,report,shot);report.room=await host.call(async()=>{const s=context.studio;await s.createSharedRoom();s.close();return{id:s.room.id,code:s.room.code,hostId:s.client.user.id};});
@@ -42,6 +55,26 @@ async function run(expected){
     if(process.env.SMARTTWIN_QA_RACK_CARTON_ONLY==='1'){report.rackCartonOnly=true;await require('./rack-carton-shared.cjs')({host,guest,report,shot});return;}
     if(process.env.SMARTTWIN_QA_PRODUCTS_ONLY==='1'){report.productsOnly=true;await require('./shared-products.cjs')({host,guest,report,shot});return;}
     if(process.env.SMARTTWIN_QA_TRANSPORT_ONLY==='1'){report.transportOnly=true;report.connectedClients=await Promise.all([host,guest].map(b=>b.call(()=>({status:context.studio.roomMedia.status,peers:context.studio.roomMedia.connection.remoteParticipants.size,muted:context.studio.roomMedia.muted,camera:context.studio.roomMedia.cameraEnabled}))));return;}
+    // Keep Studio running while ending one real WebRTC session. The text
+    // channel must survive both the outage and a new participant SID.
+    const priorHost=await host.call(async()=>{
+     const s=context.studio,m=s.roomMedia;s.close();m.options.retryDelays=[];
+     const sid=m.connection.localParticipant.sid;await m.connection.disconnect();return sid;
+    });
+    await host.until(()=>host.evaluate('context.studio.roomMedia.status==="disconnected"'),'Host still connected to media');
+    await guest.call(()=>context.studio.roomMedia.send('¿Me lees sin audio?'));
+    await host.until(()=>host.evaluate('document.querySelector("[data-session-action=chat]").dataset.count==="1"'),'Unread badge missing');
+    await tap(host,'[data-session-action=chat]');
+    await host.until(()=>host.evaluate('document.querySelector(".studio-room-chat")?.innerText.includes("¿Me lees sin audio?")'),'Chat unavailable during media interruption');
+    await host.call(()=>{const field=document.querySelector('.studio-room-media form input');field.value='Sí, sigo en la sala';field.form.requestSubmit();});
+    await guest.until(()=>guest.evaluate('context.studio.roomMedia.chat.some(row=>row.text==="Sí, sigo en la sala")'),'Could not reply without WebRTC');
+    await host.call(async()=>{const m=context.studio.roomMedia;delete m.options.retryDelays;await m.reconnect();});
+    report.chatRecovery=await host.call(sid=>{
+     const m=context.studio.roomMedia;
+     return{newSid:m.connection.localParticipant.sid!==sid,muted:m.muted,rows:m.chat.length,unread:m.unread,rendered:document.querySelectorAll('.studio-room-chat p').length};
+    },priorHost);
+    assert.deepEqual(report.chatRecovery,{newSid:true,muted:true,rows:2,unread:0,rendered:2});
+    await shot(host,'chat-recovered');await host.call(()=>context.studio.close());
     if(deferredCapture){for(const b of [host,guest])await b.send('Browser.grantPermissions',{origin:fixture.origin,permissions:['audioCapture','videoCapture']});await guest.call(()=>context.studio.roomMedia.requestCameraOnConnect());}
      if(process.env.SMARTTWIN_QA_RESTART_MEDIA==='1'){
       // Restart only this disposable fixture's SFU. A changed participant SID
@@ -71,18 +104,43 @@ async function run(expected){
     await host.call(async()=>{const s=context.studio;await s.client.updateProfile({avatar:{...s.client.user.avatar,base:'human-m04',bodyMode:'upper'}});s.identity();});
     await guest.call(async()=>{const s=context.studio;await s.client.updateProfile({avatar:{...s.client.user.avatar,base:'human-f07',bodyMode:'upper'}});s.identity();});
     const access=[];for(const person of people.slice(1)){const result=await request(fixture.origin,'/api/studio/rooms/'+report.room.id+'/media','POST',{},person.cookie);assert.equal(result.status,200);access.push({id:person.id,...result.json});}
-    await guest.call(async access=>{
-     window.__roomTestPeers=[];const sdk=window.LivekitClient,controller=context.renderer.xr.getController(0),visual=controller.userData.gripObject.xrInputVisual,priorVisible=controller.visible;controller.visible=true;visual.update({handedness:'right'},null,null,controller,1/60);const local=visual.skin,templates={};visual.update(null,null,null,controller,1/60);controller.visible=priorVisible;
+    // Keep the eight data-only peers off the rendering thread that also
+    // runs the simulated headset, tab capture, camera and screen decoder.
+    const poses=await guest.call(count=>{
+     const rows=[],controller=context.renderer.xr.getController(0),visual=controller.userData.gripObject.xrInputVisual,priorVisible=controller.visible;controller.visible=true;visual.update({handedness:'right'},null,null,controller,1/60);const local=visual.skin,templates={};visual.update(null,null,null,controller,1/60);controller.visible=priorVisible;
      // Exercise the real native hand skin/pose implementation, not replacement
      // finger geometry. These are explicitly labelled controller animations.
      for(const side of ['left','right']){const skin=new local.constructor(side);for(let i=0;i<12;i++)skin.controller(.15,.45,{},1/60);skin.root.updateMatrixWorld(true);const wrist=skin.bones.get('wrist'),inverse=wrist.matrixWorld.clone().getInverse(wrist.matrixWorld);templates[side]=[...skin.bones.values()].map(b=>{const matrix=b.matrixWorld.clone().premultiply(inverse);return{matrix,position:b.position.clone(),quaternion:b.quaternion.clone(),scale:b.scale.clone()};});skin.dispose();}
-     for(const [index,a]of access.entries()){
-      const room=new sdk.Room();await room.connect(a.url,a.token);let sequence=0;
+     for(let index=0;index<count;index++){
       const pose={position:[-5+(index%4)*1.2,1.65,1+Math.floor(index/4)*1.6],quaternion:[0,0,0,1],mode:'vr'};
       for(const [side,sign]of [['left',-1],['right',1]]){const point=[pose.position[0]+sign*.3,1.3,pose.position[2]-.4],joints=templates[side].map(row=>{row.matrix.decompose(row.position,row.quaternion,row.scale);return row.position.toArray().map((n,i)=>Math.round((n+point[i])*10000)/10000).concat(row.quaternion.toArray().map(n=>Math.round(n*10000)/10000));});pose[side]={position:point,quaternion:[0,0,0,1],source:'controller',joints};}
-      const timer=setInterval(()=>room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({sequence:++sequence,pose,muted:true})),{topic:'st.pose.v1',reliable:false}).catch(()=>{}),100);window.__roomTestPeers.push({room,timer});
+      rows.push(pose);
      }
-    },access);
+     return rows;
+    },access.length);
+    report.transportOptions=await host.call(()=>{
+     const {singlePeerConnection,adaptiveStream,dynacast}=context.studio.roomMedia.connection.options;
+     return{singlePeerConnection,adaptiveStream,dynacast};
+    });
+    assert.equal(report.transportOptions.singlePeerConnection,false);
+    await withBrowser(fixture,report,async peers=>{
+     // Use an inert same-origin document. The login page intentionally allows
+     // connections only to the account service, not to the separate SFU.
+     await peers.send('Page.navigate',{url:fixture.origin+'/publication.json'});
+     await peers.until(()=>peers.evaluate('location.pathname==="/publication.json"&&document.readyState==="complete"'),'Test peer origin unavailable.');
+     const sdk=fs.readFileSync(path.join(ROOT,'packages/tools/collaboration/assets/livekit/dist/livekit-client.umd.js'),'utf8');
+     await peers.evaluate(sdk+'\n;void 0');
+     await peers.call(async(access,poses,options)=>{
+      window.__roomTestPeers=[];
+      for(const [index,a]of access.entries()){
+       const room=new window.LivekitClient.Room(options);await room.connect(a.url,a.token);
+       const pose=poses[index];let sequence=0;
+       const publish=()=>room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({sequence:++sequence,pose,muted:true})),{topic:'st.pose.v1',reliable:false});
+       await publish();
+       const timer=setInterval(()=>publish().catch(()=>{}),100);
+       window.__roomTestPeers.push({room,timer});
+      }
+     },access,poses,report.transportOptions);
     const keep=setInterval(()=>{for(const p of people)request(fixture.origin,'/api/studio/rooms/'+report.room.id,'GET',undefined,p.cookie).catch(()=>{});},10000);
     try{
      report.customAppearance=await guest.call(async()=>{const s=context.studio,appearance={version:1,skinTone:'#805439',hairColor:'#c6a15d',eyeColor:'#54775c',topColor:'#457f96',bottomColor:'#263c56',hairStyle:'volume',outfitStyle:'workwear',face:{width:.4,jaw:.3,nose:.25}};await s.client.updateProfile({avatar:{...s.client.user.avatar,appearance}});return appearance;});
@@ -94,7 +152,7 @@ async function run(expected){
      report.camera.publisher=await guest.call(()=>({enabled:context.studio.roomMedia.cameraEnabled,permissions:context.studio.roomMedia.connection.localParticipant.permissions,tracks:[...context.studio.roomMedia.connection.localParticipant.trackPublications.values()].map(p=>({source:p.source,muted:p.isMuted,sid:p.trackSid}))}));
      await host.until(async()=>{report.camera.observed=await host.call(id=>{const s=context.studio,p=s.avatars.get(id)?.userData.presence,v=s.roomMedia.videoElement(id);return{videoIds:[...s.roomMedia.videos.keys()],publications:[...(s.roomMedia.connection.remoteParticipants.get(id)?.trackPublications.values()||[])].map(p=>({source:p.source,sid:p.trackSid,subscribed:p.isSubscribed,muted:p.isMuted,subscriptionStatus:p.subscriptionStatus,error:p.subscriptionError?.message})),ready:v?.readyState,width:v?.videoWidth,paused:v?.paused,hidden:v?.hidden,mediaError:v?.error?.message,networkState:v?.networkState,streamTracks:v?.srcObject?.getTracks().map(t=>({kind:t.kind,ready:t.readyState,enabled:t.enabled,muted:t.muted})),avatar:!!p,videoVisible:p?.videoRoot?.visible,rigVisible:p?.rig.root.visible,distance:p?.object.position.distanceTo(context.camera.getWorldPosition(p.object.position.clone())),targetActive:p?.target?.active,poseAge:performance.now()-p?.lastPose,frameError:context.frameError||context.editor.frameError||null,passed:!!(v&&v.readyState>=2&&p&&p.videoRoot?.visible&&!p.rig.root.visible)};},people[0].id);return report.camera.observed.passed;},'Live camera did not replace the remote avatar.',45000);
      report.camera.remote=await host.call(async id=>{const entry=context.studio.roomMedia.videos.get(id),stats=await entry.track.getRTCStatsReport();let packets=0;stats.forEach(r=>{if(r.type==='inbound-rtp'&&(r.kind==='video'||r.mediaType==='video'))packets+=r.packetsReceived||0;});return{packets,width:entry.element.videoWidth,height:entry.element.videoHeight};},people[0].id);assert(report.camera.remote.width>0&&report.camera.remote.packets>0);assert(await guest.evaluate('context.studio.roomMedia.muted'));await shot(host,'live-camera-avatar');
-     await require('./room-screen.cjs')({host,guest,report,tap,shot});
+     await require('./room-screen.cjs')({host,guest,peers,report,tap,shot});
      await require('./shared-products.cjs')({host,guest,report,shot});
      await require('./vr-audit.cjs')({host,guest,report,shot});
      report.camera.beforeToggleSid=await guest.evaluate('context.studio.roomMedia.connection.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Camera).trackSid');
@@ -113,7 +171,12 @@ async function run(expected){
      }
 
 
-     report.ten=await host.call(()=>{const s=context.studio;let meshes=0;for(const a of s.avatars.values())a.traverse(n=>{if(n.isMesh)meshes++;});return{members:s.room.participants.filter(p=>p.online).length,peers:s.roomMedia.connection.remoteParticipants.size,avatars:s.avatars.size,meshes,received:s.roomMedia.received.size,dock:[...document.querySelectorAll('[data-session-action]')].filter(button=>button.getBoundingClientRect().width>0).length,hiddenRecovery:document.querySelector('[data-session-action=reconnect]').getBoundingClientRect().width===0,duplicateRoomButton:!!document.querySelector('[data-tour-tool=rooms]'),memory:{...context.renderer.info.memory}};});assert.equal(report.ten.members,10);assert.equal(report.ten.peers,9);assert(report.ten.meshes<=126);assert.equal(report.ten.dock,9);assert(report.ten.hiddenRecovery);assert(!report.ten.duplicateRoomButton);
+     const freshAvatars=()=>host.call(()=>{
+      const s=context.studio,now=performance.now();
+      return s.avatars.size===9&&[...s.avatars.keys()].every(id=>now-s.roomMedia.received.get(id)?.at<2000);
+     });
+     await host.until(freshAvatars,'Avatars stopped updating after screen and camera changes.',30000);
+     report.ten=await host.call(()=>{const s=context.studio;let meshes=0;for(const a of s.avatars.values())a.traverse(n=>{if(n.isMesh)meshes++;});return{members:s.room.participants.filter(p=>p.online).length,peers:s.roomMedia.connection.remoteParticipants.size,avatars:s.avatars.size,meshes,received:s.roomMedia.received.size,dock:[...document.querySelectorAll('[data-session-action]')].filter(button=>button.getBoundingClientRect().width>0).length,hiddenRecovery:document.querySelector('[data-session-action=reconnect]').getBoundingClientRect().width===0,duplicateRoomButton:!!document.querySelector('[data-tour-tool=rooms]'),memory:{...context.renderer.info.memory}};});assert.equal(report.ten.members,10);assert.equal(report.ten.peers,9);assert.equal(report.ten.avatars,9);assert(report.ten.meshes<=126);assert.equal(report.ten.dock,9);assert(report.ten.hiddenRecovery);assert(!report.ten.duplicateRoomButton);
      await guest.call(()=>context.studio.open('rooms'));await tap(guest,'[data-room-audio-record]');await guest.until(()=>guest.evaluate('context.studio.roomMedia.audioCheck.status===\"recording\"'),'Local microphone test did not start.');report.localAudioTest=await guest.call(()=>{const m=context.studio.roomMedia;window.__probeTrack=m.audioCheck.stream.getAudioTracks()[0];return{roomMicrophoneMuted:m.muted,notPublished:!m.connection.localParticipant.isMicrophoneEnabled,settings:m.audioCheck.settings};});assert(report.localAudioTest.roomMicrophoneMuted&&report.localAudioTest.notPublished);await guest.until(()=>guest.evaluate('context.studio.roomMedia.audioCheck.status===\"ready\"'),'Local audio recording did not finish.');assert.equal(await guest.evaluate('window.__probeTrack.readyState'),'ended');await tap(guest,'[data-room-audio-replay]');await guest.until(()=>guest.evaluate('context.studio.roomMedia.audioCheck.playing&&context.studio.roomMedia.audioCheck.player.currentTime>0.1'),'Local microphone return was not played.');report.localAudioTest.replayed=true;await guest.until(()=>guest.evaluate('!context.studio.roomMedia.audioCheck.playing'),'Local replay did not stop.');await tap(guest,'[data-room-audio-speaker]');await guest.until(()=>guest.evaluate('context.studio.roomMedia.audioCheck.playing'),'Speaker test did not play.');await guest.until(()=>guest.evaluate('!context.studio.roomMedia.audioCheck.playing'),'Speaker test did not stop.');report.localAudioTest.speakerPlayed=true;await shot(guest,'room-audio-controls');await guest.call(()=>context.studio.close());
      await tap(guest,'[data-session-action=microphone]');await host.until(()=>host.evaluate('context.studio.roomMedia.audio.size===1'),'The guest microphone did not reach the muted listener.',30000);await delay(300);report.listenerBeforeUnlock=await host.call(()=>({blocked:context.studio.roomMedia.playbackBlocked,muted:context.studio.roomMedia.muted}));assert(report.listenerBeforeUnlock.muted);if(report.listenerBeforeUnlock.blocked)await tap(host,'[data-session-action=listen]');await host.until(()=>host.evaluate('[...context.studio.roomMedia.audio.values()].some(e=>!e.element.paused&&e.element.currentTime>0.1)&&!context.studio.roomMedia.deafened'),'Room audio did not play for a muted listener.');assert(await host.evaluate('context.studio.roomMedia.muted'));report.mutedListenerPlayback=true;
      await tap(host,'[data-session-action=microphone]');await guest.until(()=>guest.evaluate('context.studio.roomMedia.audio.size===1'),'The instructor microphone did not arrive.',30000);await host.until(()=>host.evaluate('context.studio.roomMedia.audio.size===1&&!context.studio.roomMedia.muted'),'Concurrent microphones did not stay enabled.',30000);assert.equal(await guest.evaluate('context.studio.room.voice.requests.length'),0);assert(!await guest.evaluate('context.studio.roomMedia.muted'));await guest.call(()=>context.studio.open('rooms'));assert(await guest.evaluate('document.querySelector("[data-room-audio-speaker]").disabled&&document.querySelector("[data-room-audio-record]").disabled&&document.querySelector("[data-room-audio-replay]").disabled'));await guest.call(()=>context.studio.close());
@@ -130,9 +193,11 @@ async function run(expected){
      report.visuals=await guest.call(()=>({targets:context.studio.roomVisuals.targets.size,clockPaused:context.editor.simulationPaused}));assert(report.visuals.targets>0&&report.visuals.clockPaused);
      await host.call(()=>{context.cameraRig.position.set(-3.4,0,-3);context.camera.position.set(0,1.65,0);context.cameraRig.updateMatrixWorld(true);context.camera.lookAt(-3.5,1.35,1.8);context.studio.close();});await delay(400);await shot(host,'ten-participant-avatars');await host.call(()=>context.studio.open('rooms'));await shot(host,'native-room-controls');
      report.health=await host.call(()=>({error:context.frameError||context.editor.frameError||null,webgl:context.renderer.getContext().getError()}));assert.equal(report.health.webgl,0);
+     await host.until(freshAvatars,'The nine remote poses did not survive microphone changes.',15000);
      assert.deepEqual(report.consoleErrors,[]);const beforeRevocation=report.consoleErrors.length;
      const departing=people[1];await request(fixture.origin,'/api/studio/rooms/'+report.room.id+'/leave','POST',{},departing.cookie);await host.until(()=>host.evaluate('context.studio.roomMedia.connection.remoteParticipants.size===8'),'Leaving did not revoke the SFU participant.');
-     await guest.call(async()=>{for(const p of window.__roomTestPeers){clearInterval(p.timer);await p.room.disconnect();}await context.studio.leaveRoom();});await host.call(()=>context.studio.leaveRoom());
+     await peers.call(async()=>{for(const p of window.__roomTestPeers){clearInterval(p.timer);await p.room.disconnect();}});
+     await guest.call(()=>context.studio.leaveRoom());await host.call(()=>context.studio.leaveRoom());
      // The deliberately evicted raw SDK peer reports the server's SCTP abort.
      // Keep this evidence, accepting only those exact disconnect diagnostics;
      // every application error and every pre-eviction error still fails QA.
@@ -141,6 +206,7 @@ async function run(expected){
       report.consoleErrors.push(message);return false;
      });
     }catch(error){report.cameraPublisherStats=await guest.call(async()=>{const m=context.studio.roomMedia,p=m.connection?.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Camera),t=p?.track,v=m.videos.get(context.studio.client.user.id)?.element;return{muted:p?.isMuted,state:t?.mediaStreamTrack.readyState,enabled:t?.mediaStreamTrack.enabled,nativeMuted:t?.mediaStreamTrack.muted,video:v&&{ready:v.readyState,width:v.videoWidth,frames:v.getVideoPlaybackQuality?.()},stats:t&&[...(await t.getRTCStatsReport()).values()]};}).catch(e=>({error:e.message}));report.cameraReceiverStats=await host.call(async id=>{const t=context.studio.roomMedia.videos.get(id)?.track;return t&&[...(await t.getRTCStatsReport()).values()];},people[0].id).catch(e=>({error:e.message}));report.cameraServer=await fixture.application.api.studio.media.rpc(report.room.id,'GetParticipant',{identity:people[0].id},true).catch(()=>null);throw error;}finally{clearInterval(keep);}
+    });
    });
   });
   assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(fixture.errors,[]);assert(report.responses.every(row=>{const url=new URL(row.url);return ['data:','blob:'].includes(url.protocol)||['localhost',networkIP,...(process.env.SMARTTWIN_QA_HTTP_LOOPBACK==='1'?['127.0.0.1']:[])].includes(url.hostname);}));report.passed=true;

@@ -1,6 +1,6 @@
 # Dispositivos, representación y replicación de SMART-TWIN
 
-Actualización del 28 de noviembre de 2026.
+Actualización del 17 de diciembre de 2026.
 
 ## Estándares y autoridad
 
@@ -34,6 +34,7 @@ abrupto. No existe migración automática de la física a otro navegador.
 | --- | --- | --- |
 | Controles, custodia y reservas | HTTPS autenticado | Un propietario por carga; validación de rol, alcance y obstáculo; caducidad y liberación de reservas. |
 | Recuperación completa | HTTPS, estado aproximadamente cada 750 ms | Revisión y cursor de eventos; entrada tardía y recuperación sin reutilizar una escena de otra sala. |
+| Chat de sala | HTTPS autenticado, junto a la consulta de sala | Audiencia de cada envío, confirmación del servidor y recuperación independiente del audio. |
 | Cabeza, manos y cuerpo opcional | Canal WebRTC `st.pose.v1`, hasta 15 Hz | Identidad de miembro, secuencia, límites numéricos y número fijo de articulaciones. Pérdida de seguimiento visible. |
 | Vehículos y cargas | Canal WebRTC `st.visual.v1`, hasta 10 Hz | Solo el creador puede enviarlos con autoridad visual; posición, orientación y escala mundiales; interpolación y retirada de destinos viejos. |
 | Presentación y monitor | Pista WebRTC `screen_share` + pose HTTPS | Un presentador autenticado; posición común, SID comprobado y caducidad de preparación. |
@@ -276,7 +277,53 @@ Los informes de esta versión están en
 Consulta la [auditoría de RV y multiusuario](vr-audit-2026-11-28.md) para la réplica
 rápida del taller, reservas, estabilidad del reloj y mediciones de recursos.
 
+## Recuperación de la simulación y el chat
+
+El recorrido compartido se abre en la aplicación con servidor. GitHub Pages
+solo entrega el visor individual. Las cuentas, el control de la simulación y
+los mensajes funcionan en Studio. La voz, la cámara y la pantalla compartida
+requieren además el servicio de medios de la instalación.
+Los participantes pueden levantar y bajar la mano aunque el audio esté
+desconectado o la instalación todavía no tenga servicio de medios.
+
+El cliente envía `after` y la última `revision` aplicada en la consulta de sala.
+Si cambió la revisión, la misma respuesta contiene el estado y las acciones
+posteriores. Cada lote incluye hasta 1.000 eventos. `sequence` señala el último
+evento entregado y `hasMore` activa otra consulta inmediata. El cliente confirma
+el avance al terminar de aplicar el lote. El servidor conserva los eventos
+pendientes hasta recibir el estado del anfitrión que los incluye, sujeto a la
+cuota del proyecto. Un fallo al aplicar el estado inicial provoca una nueva
+lectura completa. Una pestaña suspendida debe disponer de una plaza al volver.
+
+En **Sala grupal → Chat** también pueden escribir los observadores. La API
+`POST /api/studio/rooms/:id/chat` admite hasta 400 caracteres y 15 solicitudes
+por usuario y dirección en diez segundos. La identidad procede de la sesión.
+El navegador conserva el borrador si falla el envío y reutiliza su identificador
+al reintentar el mismo texto. La marca `chatAfter` permite recuperar los mensajes
+que faltan sin avanzar el cursor de acciones. El contador de mensajes pendientes
+se restablece al abrir el chat.
+
+El proceso de Studio permite recuperar hasta 40 mensajes por sala de los dos
+últimos minutos, en un máximo de 256 salas recientes. Solo los miembros presentes
+al enviar el mensaje pueden recuperarlo. Salir y volver a entrar inicia otra
+conversación para esa persona. Reiniciar el servidor vacía la memoria del chat.
+Los navegadores mantienen los últimos 40 mensajes durante la sesión, incluso al
+renovar la conexión de medios. Los textos quedan fuera de los proyectos, el
+registro de acciones y los estados guardados.
+
 ## Recuperación de audio y video
+
+La sala usa dos conexiones WebRTC con el servidor de medios por cliente que
+envía y recibe datos. Los cambios de cámara y de presentador se negocian en la
+conexión de recepción de cada espectador. Su otra conexión sigue enviando la
+posición, las manos y la voz. Cada nueva sesión de medios tiene su propia
+secuencia de poses para poder reanudar el movimiento al reconectar.
+
+La actualización de respaldo por HTTPS conserva la cabeza, las muñecas,
+la postura de cabina y el modo de movimiento. Así cabe en 4 KiB incluso si el
+visor rastrea ambas manos y el cuerpo. El servidor usa estas posiciones para
+comprobar el alcance antes de reservar una carga. La réplica detallada de los
+dedos y del cuerpo viaja por WebRTC.
 
 La conexión HTTPS de la sala y la conexión WebRTC de medios son independientes.
 Ver participantes o el rótulo de una presentación no confirma que estén llegando

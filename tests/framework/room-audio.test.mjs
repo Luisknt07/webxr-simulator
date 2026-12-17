@@ -13,6 +13,16 @@ function fixture(){
 test('voice publishes mono at 48 kbit/s with redundant audio, continuous packets and browser echo/noise processing',async()=>{
  assert.equal(ROOM_AUDIO_CAPTURE.sampleRate,48000);assert.equal(ROOM_AUDIO_CAPTURE.channelCount,1);assert(ROOM_AUDIO_CAPTURE.echoCancellation&&ROOM_AUDIO_CAPTURE.noiseSuppression&&ROOM_AUDIO_CAPTURE.autoGainControl);assert.equal(ROOM_AUDIO_PUBLISH.audioPreset.maxBitrate,48000);assert.equal(ROOM_AUDIO_PUBLISH.dtx,false);assert.equal(ROOM_AUDIO_PUBLISH.red,true);const f=fixture();await f.media.connect(f.studio.room);assert.deepEqual(f.media.connection.options.audioCaptureDefaults,ROOM_AUDIO_CAPTURE);assert.deepEqual(f.media.connection.options.publishDefaults,ROOM_AUDIO_PUBLISH);assert.equal(f.captures,0);f.media.disconnect();
 });
+test('subscriber changes stay separate from pose and voice publishing across reconnects',async()=>{
+ const {media,studio}=fixture();
+ try{
+  for(let i=0;i<2;i++){
+   assert(await media.connect(studio.room));
+   assert.equal(media.connection.options.singlePeerConnection,false);
+   assert(media.muted);
+  }
+ }finally{media.dispose();}
+});
 test('the first listen click unlocks blocked playback without muting the room or opening the microphone',async()=>{
  const f=fixture();await f.media.connect(f.studio.room);f.media.connection.canPlaybackAudio=false;f.media.connection.events.AudioPlaybackStatusChanged();assert(f.media.playbackBlocked);assert.equal(f.media.listenLabel(),'Activar audio de la sala');await f.media.listen();assert(!f.media.playbackBlocked&&!f.media.deafened);assert.equal(f.captures,0);await f.media.listen();assert(f.media.deafened);await f.media.listen();assert(!f.media.deafened);f.media.disconnect();
 });

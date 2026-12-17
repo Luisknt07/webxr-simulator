@@ -256,7 +256,7 @@ export default class ImmersiveStudioMenu {
     else if (value === 'symbols') this.keyboardMode = this.keyboardMode === 'letters' ? 'symbols' : 'letters';
     else if (value === 'done') {
       if(this.page==='workshopWeb')return this.run(()=>this.workshopPages.addBrowser());
-      if(this.page==='roomChat'){const message=this.fields.message;return this.run(async()=>{await this.studio.roomMedia.send(message);this.fields.message='';this.dirty=true;});}
+      if(this.page==='roomChat'){const message=this.fields.message;return this.run(async()=>{if(await this.studio.roomMedia.send(message)&&this.fields.message===message)this.fields.message='';this.dirty=true;});}
       if(this.page==='rooms'){const code=this.fields.code.trim();this.keyboardField='';return this.run(async()=>{this.studio.prepareRoomEntry(()=>this.studio.joinRoom(code,'participant'));this.fields.code='';});}
       if (key === 'username') this.focusField('password');
       else if (key === 'password' && this.page === 'register') this.focusField('code');
@@ -381,7 +381,7 @@ export default class ImmersiveStudioMenu {
     const state=media&&media.status,connected=state==='connected';this.text(connected?'Tiempo real conectado':state==='unconfigured'?'Tiempo real pendiente de configurar':state==='connecting'?'Conectando…':'Tiempo real desconectado',46,284,25,C.dim);
     const voice=media.voiceState(),mine=this.client.user.id;
     this.button('room-microphone',media.microphoneLabel(),46,320,445,68,()=>this.run(()=>media.microphone()),{disabled:!connected,accent:connected&&!media.muted,size:25});
-    this.button('room-hand',voice.requests.includes(mine)?'Bajar la mano':'Levantar la mano',514,320,464,68,()=>this.run(()=>media.hand()),{disabled:!connected,size:25});
+    this.button('room-hand',voice.requests.includes(mine)?'Bajar la mano':'Levantar la mano',514,320,464,68,()=>this.run(()=>media.hand()),{disabled:!room.voice,size:25});
     this.button('room-listen',media.listenLabel?media.listenLabel():media.deafened?'Escuchar sala':'Silenciar escucha',46,405,445,60,()=>this.run(()=>media.listen()),{disabled:!connected,size:25});
     if(room.hostId===mine)this.button('room-mute-all','Silenciar a los demás',514,405,464,60,()=>this.run(()=>media.voiceAction('mute-all')),{disabled:!connected,size:25});
     this.text(room.hostId===mine?'Toca un participante para silenciar su micrófono.':'Puedes encender y apagar tu micrófono cuando quieras.',46,497,24,C.dim);
@@ -389,7 +389,8 @@ export default class ImmersiveStudioMenu {
     if(connected&&media.screen)this.button('room-presentation','Presentación',46,792,445,54,()=>this.navigate('roomScreen'),{size:26});
     if(!connected&&state!=='unconfigured')this.button('room-reconnect','Reconectar',46,792,445,54,()=>this.run(()=>media.connect(room)),{size:26});
     this.button('room-manage',room.role==='host'?'Administrar sesión':'Detalles de sesión',514,792,464,54,()=>this.navigate('roomManage'),{size:26});
-    this.button('room-chat','Chat de la sala',46,855,445,64,()=>this.navigate('roomChat'),{size:25});
+    const unread=this.studio.roomMedia?.unread;
+    this.button('room-chat',unread?'Chat · Sin leer '+unread:'Chat de la sala',46,855,445,64,()=>this.navigate('roomChat'),{size:25});
     this.button('room-leave','Salir de la sala',514,855,464,64,()=>this.run(async()=>{await this.studio.exitRoom();this.navigate('rooms');}),{danger:true,size:25});
   }
   paintRoomManage(){
@@ -421,6 +422,7 @@ export default class ImmersiveStudioMenu {
   }
   paintRoomChat(){
     const media=this.studio.roomMedia;if(!this.studio.room){this.page='rooms';this.paintRooms();return;}
+    media.unread=0;
     media.chat.slice(-3).forEach((row,i)=>{this.text(short(row.name,24),46,180+i*54,22,C.accent);this.text(short(row.text,70),46,206+i*54,23);});
     this.field('message','Mensaje para la sala',385);if(this.keyboardField==='message')this.paintKeyboard(475);
     else this.button('chat-keyboard','Escribir mensaje',46,500,932,64,()=>{this.keyboardField='message';this.dirty=true;});

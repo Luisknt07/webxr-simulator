@@ -1,8 +1,23 @@
  'use strict';
 const assert=require('node:assert/strict');
-module.exports=async function screenQA({host,guest,report,tap,shot}){
+module.exports=async function screenQA({host,guest,peers,report,tap,shot}){
+ const allReceiving=(id,sid)=>peers.call((id,sid)=>window.__roomTestPeers.length===8&&window.__roomTestPeers.every(peer=>{
+  const p=peer.room.remoteParticipants.get(id)?.getTrackPublicationBySid(sid);
+  return p?.isSubscribed&&p.track?.mediaStreamTrack.readyState==='live';
+ }),id,sid);
  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms)),source='data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><title>SmartTwin QA Presentation</title><body style="margin:0;background:#10344a;color:white;font:42px Arial;padding:5vw"><h1 style="color:#83e4ce">SMART-TWIN · PRESENTACIÓN</h1><p>Pantalla compartida en tiempo real</p><p>01 · Preparación &nbsp; 02 · Operación &nbsp; 03 · Resultados</p><h2 id="clock"></h2><script>setInterval(()=>clock.textContent=new Date().toISOString(),100)</script>');
- const target=await host.send('Target.createTarget',{url:source,background:true});await delay(500);await host.send('Page.bringToFront');
+ const presentationTab=async browser=>{
+  const target=await browser.send('Target.createTarget',{url:source,background:true});
+  // Chromium matches the disposable presentation by its title. A fixed
+  // sleep can open the picker before the new tab has finished navigating.
+  await browser.until(async()=>{
+   const {targetInfo}=await browser.send('Target.getTargetInfo',{targetId:target.targetId});
+   return targetInfo.title==='SmartTwin QA Presentation';
+  },'The synthetic presentation tab did not load.',20000);
+  await browser.send('Page.bringToFront');
+  return target;
+ };
+ const target=await presentationTab(host);
  const camera=await guest.call(()=>({rig:context.cameraRig.position.toArray(),position:context.camera.position.toArray(),quaternion:context.camera.quaternion.toArray()}));
  const receiving=()=>{
   const s=context.studio, state=s.roomMedia.screen.state(), node=s.workshop.view.nodes.get(state.monitor?.panelId)?.node;
@@ -21,7 +36,15 @@ module.exports=async function screenQA({host,guest,report,tap,shot}){
   const priorReceiverSid=await guest.evaluate('context.studio.roomMedia.connection.localParticipant.sid');
   await guest.call(()=>{const m=context.studio.roomMedia;m.connection.emit(m.sdk.RoomEvent.Reconnecting);});
   await guest.until(()=>guest.call(()=>{const r=document.querySelector('[data-session-action=reconnect]');return r&&!r.hidden&&!r.disabled&&r.getBoundingClientRect().width>0;}),'Stalled receiver has no usable recovery action.');
-  report.screen.receiverReconnect=await guest.call(()=>({injectedStall:true,captureDisabled:['camera','screen','microphone'].every(id=>document.querySelector('[data-session-action='+id+']').disabled),roomControlsUsable:['hand','participants','avatar','leave'].every(id=>!document.querySelector('[data-session-action='+id+']').disabled)}));assert(report.screen.receiverReconnect.captureDisabled&&report.screen.receiverReconnect.roomControlsUsable);
+  report.screen.receiverReconnect=await guest.call(()=>{
+   const button=id=>document.querySelector('[data-session-action='+id+']');
+   return{injectedStall:true,captureDisabled:['camera','screen','microphone'].every(id=>button(id)?.disabled),
+    roomControlsUsable:['hand','participants','chat','session','leave'].every(id=>button(id)&&!button(id).disabled&&!button(id).hidden)};
+  });
+  assert(report.screen.receiverReconnect.captureDisabled&&report.screen.receiverReconnect.roomControlsUsable);
+  await tap(guest,'[data-session-action=session]');
+  assert(await guest.call(()=>[...document.querySelectorAll('.studio-session-actions button')].some(b=>b.textContent==='Personalizar mi avatar'&&!b.disabled&&b.getBoundingClientRect().width>0)));
+  await guest.call(()=>context.studio.close());
   await tap(guest,'[data-session-action=reconnect]');
   await guest.until(()=>guest.call(sid=>{const m=context.studio.roomMedia;return m.status==='connected'&&m.connection.localParticipant.sid!==sid;},priorReceiverSid),'Receiver did not obtain a fresh media session.',45000);
   await guest.until(()=>guest.call(receiving),'Existing presentation did not resume after the receiver rejoined.',30000);
@@ -39,15 +62,16 @@ module.exports=async function screenQA({host,guest,report,tap,shot}){
   // Confirm the new publication reached every receiver before closing its
   // source. Otherwise this test only exercises cancelling negotiation, and
   // the SDK's deferred ontrack callbacks report a deliberately removed SID.
-  await guest.until(()=>guest.call((id,sid)=>context.studio.roomMedia.screen.element()?.readyState>=2&&context.studio.roomMedia.screen.state().trackSid===sid&&window.__roomTestPeers.every(peer=>{const p=peer.room.remoteParticipants.get(id)?.getTrackPublicationBySid(sid);return p?.isSubscribed&&p.track?.mediaStreamTrack.readyState==='live';}),report.room.hostId,renewedScreenSid),'The renewed screen did not reach all nine receivers.',30000);report.screen.nativeCloseReceivers=9;
+  await guest.until(async()=>await guest.call(sid=>context.studio.roomMedia.screen.element()?.readyState>=2&&context.studio.roomMedia.screen.state().trackSid===sid,renewedScreenSid)&&await allReceiving(report.room.hostId,renewedScreenSid),'The renewed screen did not reach all nine receivers.',30000);report.screen.nativeCloseReceivers=9;
   await host.send('Target.closeTarget',{targetId:target.targetId});
   await host.until(()=>host.evaluate('!context.studio.roomMedia.screen.enabled&&!context.studio.roomMedia.screen.state().presenterId'),'Closing the shared source did not end capture.',20000);await guest.until(()=>guest.evaluate('!context.studio.roomMedia.screen.element()&&!context.studio.roomMedia.screen.state().presenterId'),'Native capture end did not clear the receiver.');report.screen.nativeSourceCloseStops=true;report.screen.errorsAfterSourceClose=[...report.consoleErrors];assert(await guest.evaluate('context.studio.roomMedia.cameraEnabled'));assert(await host.evaluate('context.studio.roomMedia.muted'));report.screen.cameraAndMicIndependent=true;
-  const guestSource=await guest.send('Target.createTarget',{url:source,background:true});await delay(500);await guest.send('Page.bringToFront');
+  const guestSource=await presentationTab(guest);
   try{
    await tap(guest,'[data-session-action=screen]');await guest.until(()=>guest.evaluate('context.studio.roomMedia.screen.enabled&&!!context.studio.roomMedia.screen.state().trackSid'),'A regular participant could not share their screen.',20000);
    report.screen.guestPresenter=await guest.call(()=>{window.__guestScreenNative=context.studio.roomMedia.screen.local.native;return{settings:window.__guestScreenNative.getSettings(),cameraEnabled:context.studio.roomMedia.cameraEnabled,muted:context.studio.roomMedia.muted};});assert.equal(report.screen.guestPresenter.settings.displaySurface,'browser');assert(report.screen.guestPresenter.cameraEnabled&&report.screen.guestPresenter.muted);
    await host.until(()=>host.evaluate('context.studio.roomMedia.screen.element()?.readyState>=2'),'The creator did not receive the guest presentation.');
-   await guest.until(()=>guest.call(()=>{const s=context.studio,sid=s.roomMedia.screen.state().trackSid;return window.__roomTestPeers.every(peer=>{const p=peer.room.remoteParticipants.get(s.client.user.id)?.getTrackPublicationBySid(sid);return p?.isSubscribed&&p.track?.mediaStreamTrack.readyState==='live';});}),'The guest screen did not reach the other eight subscribers.',30000);report.screen.guestPresenter.receivers=9;
+   const guestSid=await guest.evaluate('context.studio.roomMedia.screen.state().trackSid');
+   await peers.until(()=>allReceiving(recoveredGuestId,guestSid),'The guest screen did not reach the other eight subscribers.',30000);report.screen.guestPresenter.receivers=9;
    await host.call(()=>context.studio.open('rooms'));await tap(host,'[data-room-screen-stop]');await guest.until(()=>guest.evaluate('!context.studio.roomMedia.screen.enabled&&window.__guestScreenNative.readyState==="ended"'),'Creator stop did not end the presenter physical capture.');await host.until(()=>host.evaluate('!context.studio.roomMedia.screen.element()'),'Creator stop left a screen video attached.');assert(await guest.evaluate('context.studio.roomMedia.cameraEnabled'));report.screen.creatorStoppedGuest=true;report.screen.errorsAfterCreatorStop=[...report.consoleErrors];await host.call(()=>context.studio.close());
   }finally{await guest.send('Target.closeTarget',{targetId:guestSource.targetId}).catch(()=>{});}
 

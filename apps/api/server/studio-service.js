@@ -13,6 +13,9 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const PRESENCE_MS = 45000;
 const LOCK_MS = 6000;
 const MAX_STATE_BYTES = 4 * 1024 * 1024;
+const EVENT_BATCH = 1000;
+const CHAT_TTL = 120000;
+const CHAT_LIMIT = 40;
 const IDENTIFIER = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/;
 const COLORS = /^#[a-fA-F0-9]{6}$/;
 const AVATAR_BASES = ['identity','human-f07','human-m04','human-f04','human-m06','capsule','robot','explorer'];
@@ -112,6 +115,8 @@ class StudioService {
     this.projectionsDir = options.projectionsDir;
     this.frameworkModulesRoot = options.frameworkModulesRoot;
     this.rate = new Map();
+    this.roomChats = new Map();
+    this.chatOrder = 0;
     this.practices=createPracticeService(this);
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS studio_users (
@@ -287,25 +292,83 @@ class StudioService {
     this.access.require(user, room.project_id);
     const member = this.db.prepare('SELECT * FROM studio_members WHERE room_id=? AND user_id=? AND active=1').get(room.id, user.id);
     if (!member) fail(403, 'Debes unirte a esta sala.', 'room_forbidden');
-    if (touch) this.db.prepare('UPDATE studio_members SET seen_at=? WHERE room_id=? AND user_id=?').run(this.now(), room.id, user.id);
+    if (touch) {
+      // A suspended browser can wake after another member has taken its slot.
+      const since = this.now() - PRESENCE_MS;
+      if (member.seen_at <= since && this.db.prepare('SELECT COUNT(*) AS n FROM studio_members WHERE room_id=? AND active=1 AND seen_at>?').get(room.id, since).n >= this.roomLimit) {
+        fail(409, 'La sala está llena. Esperando una plaza para reconectar.', 'room_full');
+      }
+      this.db.prepare('UPDATE studio_members SET seen_at=? WHERE room_id=? AND user_id=?').run(this.now(), room.id, user.id);
+    }
     return {room, member};
   }
 
+  close() {
+    clearInterval(this.chatCleanup);
+    this.roomChats.clear();
+    this.media?.close();
+  }
+
+  // Chat never enters a project, checkpoint or the action journal. Only the
+  // active audience at send time can catch up after a temporary network gap.
+  _forgetChat(roomId, userId) {
+    const rows = this.roomChats.get(roomId);
+    if (!rows) return;
+    for (const row of rows) row.audience.delete(userId);
+    if (rows.every(row => !row.audience.size)) this.roomChats.delete(roomId);
+  }
+
+  _chatRows(roomId) {
+    const rows = this.roomChats.get(roomId);
+    if (!rows) return [];
+    const cutoff = this.now() - CHAT_TTL;
+    while (rows.length && rows[0].message.at <= cutoff) rows.shift();
+    if (!rows.length) this.roomChats.delete(roomId);
+    return rows;
+  }
+
+  _sendChat(roomId, user, data) {
+    const value = text(data.text, 1, 400), nonce = id(data.nonce);
+    const rows = this._chatRows(roomId);
+    const prior = rows.find(row => row.nonce === nonce && row.message.id === user.id && row.audience.has(user.id));
+    if (prior) {
+      if (prior.message.text !== value) fail(409, 'Este envío ya tiene otro mensaje.', 'chat_conflict');
+      return prior.message;
+    }
+    const at = this.now();
+    const audience = new Set(this.db.prepare('SELECT user_id FROM studio_members WHERE room_id=? AND active=1 AND seen_at>?').all(roomId, at - PRESENCE_MS).map(row => row.user_id));
+    const message = {mid: randomUUID(), order: ++this.chatOrder, id: user.id, name: user.display_name, text: value, at};
+    rows.push({nonce, audience, message});
+    if (rows.length > CHAT_LIMIT) rows.shift();
+    this.roomChats.delete(roomId);
+    this.roomChats.set(roomId, rows);
+    if (this.roomChats.size > 256) this.roomChats.delete(this.roomChats.keys().next().value);
+    if (!this.chatCleanup) {
+      this.chatCleanup = setInterval(() => {
+        for (const key of this.roomChats.keys()) this._chatRows(key);
+        if (!this.roomChats.size) { clearInterval(this.chatCleanup); this.chatCleanup = null; }
+      }, 15000);
+      this.chatCleanup.unref();
+    }
+    return message;
+  }
+
   _event(roomId, userId, type, payload) {
-    const room = this.db.prepare('SELECT next_sequence,host_id FROM studio_rooms WHERE id=?').get(roomId);
+    const room = this.db.prepare('SELECT next_sequence,host_id,state_sequence FROM studio_rooms WHERE id=?').get(roomId);
     const sequence = room.next_sequence;
     const encoded = JSON.stringify(payload);
-    const retiredBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(payload AS BLOB))),0) AS n FROM studio_room_events WHERE room_id=? AND sequence<?').get(roomId, sequence - 1000).n;
+    // Never evict an event the host has not checkpointed. Unapplied events
+    // remain subject to the project's quota and drain in ordered batches.
+    const retireBefore = Math.min(sequence - EVENT_BATCH + 1, room.state_sequence + 1);
+    const retiredBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(payload AS BLOB))),0) AS n FROM studio_room_events WHERE room_id=? AND sequence<?').get(roomId, retireBefore).n;
     this.access.checkQuota(room.host_id, Buffer.byteLength(encoded) - retiredBytes);
     this.db.prepare('INSERT INTO studio_room_events VALUES(?,?,?,?,?,?)').run(roomId, sequence, userId, type, encoded, this.now());
     this.db.prepare('UPDATE studio_rooms SET next_sequence=next_sequence+1 WHERE id=?').run(roomId);
-    // A snapshot carries current state. Keep a bounded recent action window and
-    // tell lagging clients to recover the snapshot instead of silently skipping.
-    this.db.prepare('DELETE FROM studio_room_events WHERE room_id=? AND sequence<?').run(roomId, sequence - 1000);
+    this.db.prepare('DELETE FROM studio_room_events WHERE room_id=? AND sequence<?').run(roomId, retireBefore);
     return sequence;
   }
 
-  _roomResult(room, member, after = 0) {
+  _roomResult(room, member, after = 0, revision, chatAfter) {
     this.db.prepare('DELETE FROM studio_locks WHERE expires_at<=?').run(this.now());
     this.db.prepare(`DELETE FROM studio_locks WHERE room_id=? AND user_id IN
       (SELECT user_id FROM studio_members WHERE room_id=? AND (active=0 OR seen_at<?))`).run(room.id, room.id, this.now() - PRESENCE_MS);
@@ -313,14 +376,18 @@ class StudioService {
       JOIN studio_users u ON u.id=m.user_id WHERE m.room_id=? AND m.active=1 ORDER BY m.role,m.user_id`).all(room.id);
     const latestSequence = room.next_sequence - 1;
     const oldest = this.db.prepare('SELECT MIN(sequence) AS first FROM studio_room_events WHERE room_id=?').get(room.id).first;
-    const needsSnapshot = after === 0 || oldest !== null && after < oldest - 1;
+    const needsSnapshot = (revision === undefined ? after === 0 : revision !== room.revision) || oldest !== null && after < oldest - 1;
     const eventCursor = needsSnapshot ? room.state_sequence : after;
     if (needsSnapshot && oldest !== null && eventCursor < oldest - 1) {
       fail(409, 'El anfitrión debe actualizar el estado antes de recuperar esta sala.', 'room_snapshot_stale');
     }
-    const events = this.db.prepare('SELECT * FROM studio_room_events WHERE room_id=? AND sequence>? ORDER BY sequence LIMIT 1000').all(room.id, eventCursor);
+    const events = this.db.prepare('SELECT * FROM studio_room_events WHERE room_id=? AND sequence>? ORDER BY sequence LIMIT ?').all(room.id, eventCursor, EVENT_BATCH);
+    const sequence = events.length ? events[events.length - 1].sequence : eventCursor;
+    const chat = chatAfter === undefined ? [] : this._chatRows(room.id);
+    const start = chatAfter ? chat.findIndex(row => row.message.mid === chatAfter) + 1 : 0;
     return {id: room.id, code: room.code, name: room.name, projectId: room.project_id, projectRevision: room.project_revision,
-      roomId: room.room_id, hostId: room.host_id, role: member.role, revision: room.revision, sequence: latestSequence,
+      roomId: room.room_id, hostId: room.host_id, role: member.role, revision: room.revision, sequence, hasMore: sequence < latestSequence,
+      chatEnabled: true, chat: chat.slice(start).filter(row => row.audience.has(member.user_id)).map(row => row.message),
       stateSequence: room.state_sequence,
       authorityOnline:members.some(row=>row.user_id===room.host_id&&row.seen_at>this.now()-PRESENCE_MS),
       voice:this.media&&this.media.voice.state(room.id),
@@ -411,6 +478,7 @@ class StudioService {
       const token = cookieToken(req);
       if (token) this.db.prepare('DELETE FROM studio_sessions WHERE token_hash=?').run(hash(token));
       if(user&&this.media)this.media.revokeUser(user.id);
+      if(user)for(const roomId of this.roomChats.keys())this._forgetChat(roomId,user.id);
       this._cookie(req, res, '', 0);
       send(200, {ok: true});
     } else {
@@ -548,8 +616,9 @@ class StudioService {
         const role = room.host_id === user.id ? 'host' : data.role === 'observer' ? 'observer' : 'participant';
         this.access.checkQuota(room.host_id, 1024);
         this.db.prepare(`INSERT INTO studio_members(room_id,user_id,role,active,pose,seen_at) VALUES(?,?,?,1,NULL,?)
-          ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,active=1,seen_at=excluded.seen_at`)
+          ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,active=1,pose=NULL,seen_at=excluded.seen_at`)
           .run(room.id, user.id, role, this.now());
+        this._forgetChat(room.id, user.id);
         if (role === 'observer') this.db.prepare('DELETE FROM studio_locks WHERE room_id=? AND user_id=?').run(room.id, user.id);
         this._event(room.id, user.id, 'joined', {role});
         const context = this._room(room.id, user);
@@ -572,10 +641,11 @@ class StudioService {
           this.practices?.retireRoomJournal?.(room.id);
           this.db.exec('COMMIT');
         } catch(error) { this.db.exec('ROLLBACK'); throw error; }
+        this.roomChats.delete(room.id);
         if (this.media) for (const member of members) this.media.revoke(room.id,member.user_id);
         send(200, {ok:true});
       } else if (parts.length >= 2 && parts[0] === 'rooms') {
-        let {room, member} = this._room(parts[1], user);
+        let {room, member} = this._room(parts[1], user, !(method === 'POST' && parts[2] === 'leave'));
         const roomBody = async limit => {
           const data = await body(limit), current = this.user(req);
           this._expectedUser(req, current);
@@ -588,7 +658,14 @@ class StudioService {
           if (!/^\d{1,16}$/.test(cursor)) fail(400, 'Cursor inválido.');
           const after = integer(Number(cursor));
           if (after > room.next_sequence - 1) fail(409, 'El cursor de la sala se reinició. Recupera su estado.', 'room_cursor_invalid');
-          send(200, {room: this._roomResult(room, member, after)});
+          const revision = url.searchParams.get('revision');
+          if (revision !== null && !/^\d{1,16}$/.test(revision)) fail(400, 'Revisión de sala inválida.');
+          const chatAfter = url.searchParams.get('chatAfter');
+          send(200, {room: this._roomResult(room, member, after, revision === null ? undefined : integer(Number(revision)), chatAfter ? id(chatAfter) : chatAfter ?? undefined)});
+        } else if (parts.length === 3 && parts[2] === 'chat' && method === 'POST') {
+          this._limit(req, 'room-chat-' + user.id, 15, 10000);
+          const data = await roomBody(4096);
+          send(200, {message: this._sendChat(room.id, user, data)});
         } else if(parts.length===3&&parts[2]==='workshop'&&method==='GET'){
           const since=url.searchParams.get('since');if(since!==null&&!/^\d{1,16}$/.test(since))fail(400,'Revisión de taller no válida.');send(200,this.workshop.read(room.id,since===null?undefined:since));
         } else if(parts.length===3&&parts[2]==='workshop'&&method==='POST'){
@@ -688,6 +765,7 @@ class StudioService {
           // Leaving and releasing leases must remain possible at a full quota.
           try { this._event(room.id, user.id, 'left', {}); } catch (error) { if (error.code !== 'storage_quota_exceeded' && error.code !== 'project_quota_exceeded') throw error; }
           this.db.prepare('UPDATE studio_members SET active=0 WHERE room_id=? AND user_id=?').run(room.id, user.id);
+          this._forgetChat(room.id, user.id);
           this.db.prepare('DELETE FROM studio_locks WHERE room_id=? AND user_id=?').run(room.id, user.id);
           if(this.media)this.media.revoke(room.id,user.id);
           // The host can reconnect with the invitation code. The durable room

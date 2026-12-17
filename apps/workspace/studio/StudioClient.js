@@ -9,16 +9,23 @@ export default class StudioClient {
 
   async request(method, path, body, options = {}) {
     let response; const identity = this.user && this.user.id;
+    // A stalled connection must not hold the polling loop or the ordered
+    // action queue forever. The signal also covers reading the response body.
+    const signal = path.startsWith('/rooms/') && typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+      ? AbortSignal.timeout(path.endsWith('/state') ? 30000 : 12000) : undefined;
     try {
       const expected = this.user && !['/me', '/login', '/register'].includes(path) ? {'X-Studio-User': this.user.id} : {};
-      response = await fetch(this.base + path, {method, credentials: 'same-origin', cache: 'no-store',
+      response = await fetch(this.base + path, {method, signal, credentials: 'same-origin', cache: 'no-store',
         keepalive: path === '/progress' && method === 'PUT',
         headers: Object.assign({Accept: 'application/json'}, body === undefined ? {} : options.binary?{'Content-Type':'application/octet-stream','X-Asset-Mime':body.type}:{'Content-Type': 'application/json'}, expected),
         body: body === undefined ? undefined : options.binary?body:JSON.stringify(body)});
     } catch (_) { throw new Error('No se pudo conectar con Studio. Comprueba que el servidor siga ejecutándose.'); }
     let result;
     try { result = await response.json(); }
-    catch (_) { throw new Error('Este servidor no ofrece cuentas de Studio. Inicia la aplicación con npm.cmd start.'); }
+    catch (_) {
+      if (signal?.aborted) throw new Error('La sala tardó en responder. Comprueba tu conexión.');
+      throw new Error('Este servidor no ofrece cuentas de Studio. Inicia la aplicación con npm.cmd start.');
+    }
     if (!response.ok) {
       const detail = result && result.error;
       const error = new Error(typeof detail === 'string' ? detail : detail && detail.message || 'No se pudo completar la operación.');
@@ -89,8 +96,23 @@ export default class StudioClient {
   }
   async closeRoom(id) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/close', {}); }
   async joinRoom(code, role = 'participant') { return (await this.request('POST', '/rooms/join', {code, role})).room; }
-  async getRoom(id, after = 0) { return (await this.request('GET', '/rooms/' + encodeURIComponent(id) + '?after=' + after)).room; }
-  async roomPose(id, pose) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/pose', pose); }
+  async getRoom(id, after = 0, revision, chatAfter) {
+    let query = '?after=' + after;
+    if (Number.isSafeInteger(revision)) query += '&revision=' + revision;
+    if (chatAfter !== undefined) query += '&chatAfter=' + encodeURIComponent(chatAfter);
+    return (await this.request('GET', '/rooms/' + encodeURIComponent(id) + query)).room;
+  }
+  async roomPose(id, pose) {
+    // HTTP backs up the head and wrists and checks reach before a grab.
+    // Full hand/body tracking stays on WebRTC and can exceed the 4 KiB limit.
+    const {position, quaternion, mode, locomotion, seated, cab, active} = pose;
+    const presence = {position, quaternion, mode, locomotion, seated, cab, active};
+    for (const side of ['left', 'right']) {
+      const hand = pose[side];
+      if (hand) presence[side] = {position: hand.position, quaternion: hand.quaternion};
+    }
+    return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/pose', presence);
+  }
   async roomAction(id, action) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/action', action); }
   async saveRoom(id, state, expectedRevision, appliedSequence = 0) {
     return this.request('PUT', '/rooms/' + encodeURIComponent(id) + '/state', {state, expectedRevision, appliedSequence});
@@ -125,7 +147,8 @@ export class StudioRoomConnection {
     const generation = this.generation, current = () => this.isCurrent(generation, room.id);
     // Replay only actions newer than the checkpoint. A late join must not skip
     // actions accepted after the host's last confirmed snapshot.
-    const initial = (async () => {
+    let chatAfter = room.chatEnabled ? '' : undefined, forceSnapshot = false;
+    let initial = (async () => {
       await this.onRoom(room);
       if (!current()) return false;
       if (room.events.length) await this.onEvents(room.events, room);
@@ -137,10 +160,14 @@ export class StudioRoomConnection {
     const tick = async () => {
       if (!current()) return;
       try {
-        if (!await initial || !current()) return;
-        let update = await this.client.getRoom(room.id, this.sequence);
+        if (initial) {
+          try { if (!await initial || !current()) return; }
+          catch (error) { forceSnapshot = true; throw error; }
+          finally { initial = null; }
+        }
+        let update = await this.client.getRoom(room.id, forceSnapshot ? 0 : this.sequence, forceSnapshot ? undefined : this.room.revision, chatAfter);
         if (!current()) return;
-        if (update.revision < this.room.revision || update.revision !== this.room.revision && !update.state) update = await this.client.getRoom(room.id, 0);
+        if (update.revision < this.room.revision || update.revision !== this.room.revision && !update.state) update = await this.client.getRoom(room.id, 0, undefined, chatAfter);
         if (!current()) return;
         // A poll dispatched before save() may contain an older checkpoint.
         // Retry without applying or acknowledging it if another save won again.
@@ -157,11 +184,14 @@ export class StudioRoomConnection {
         if (events.length) await this.onEvents(events, update);
         if (!current()) return;
         fresh();
-        this.room = update;
         if (!update.needsSnapshot) await this.onRoom(update);
         if (!current()) return;
+        fresh();
+        this.room = update;
         this.sequence = update.sequence;
-        if (this.getPose) {
+        forceSnapshot = false;
+        if (update.chat?.length) chatAfter = update.chat[update.chat.length - 1].mid;
+        if (this.getPose && !update.hasMore) {
           const pose = this.getPose();
           if (!current()) return;
           if (pose) await this.client.roomPose(room.id, pose);
@@ -175,9 +205,9 @@ export class StudioRoomConnection {
         if (!current()) return;
         if (error.status === 401 || error.status === 403 || error.status === 404 || error.code === 'session_changed') this.stop();
         // A reset cursor must recover the durable checkpoint on next poll.
-        if (error.code === 'room_cursor_invalid') this.sequence = 0;
+        if (error.code === 'room_cursor_invalid') forceSnapshot = true;
       }
-      if (current()) this.timer = setTimeout(tick, this.failures ? Math.min(3000, this.interval * Math.pow(2, this.failures)) : this.interval);
+      if (current()) this.timer = setTimeout(tick, this.failures ? Math.min(3000, this.interval * Math.pow(2, this.failures)) : this.room.hasMore ? 0 : this.interval);
     };
     if (current()) this.timer = setTimeout(tick, 0);
     return this;

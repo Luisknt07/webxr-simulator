@@ -3,7 +3,7 @@
 // exercises the actual app; it does not certify Safari or physical mobile GPUs.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {createHash,randomBytes}=require('node:crypto');
-const {startFixture,withBrowser}=require('./workspace-production.cjs');
+const {startFixture,withBrowser,completeAvatarOnboarding,request}=require('./workspace-production.cjs');
 const ROOT=path.resolve(__dirname,'../..'),OUT=path.join(ROOT,'data/qa-studio/scenario-touch-devices');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function run(expected){
@@ -129,4 +129,82 @@ async function run(expected){
  }}catch(error){reports.at(-1).failure=error.stack;throw error;}finally{fs.writeFileSync(path.join(OUT,'report.json'),JSON.stringify(reports,null,2));await fixture.close();console.log(JSON.stringify(reports.map(r=>({profile:r.profile.id,passed:!!r.passed,failure:r.failure}))));}
  return reports;
 }
-module.exports={run};if(require.main===module)run(process.argv[2]).catch(error=>{console.error(error);process.exitCode=1;});
+
+// The authenticated player adds a second toolbar. Test actual hit targets,
+// then deliver text in both directions with no media server configured.
+async function runRooms(expected){
+ const actual=createHash('sha256').update(fs.readFileSync(path.join(ROOT,'artifacts/workspace/bundle.js'))).digest('hex');
+ assert.equal(actual,expected);fs.mkdirSync(OUT,{recursive:true});
+ const password='Disposable-Group-'+randomBytes(16).toString('hex');
+ const fixture=await startFixture(password,{voice:{enabled:false,key:''},roomMedia:{}});
+ fixture.renderBackend='d3d11';
+ const report={hash:actual,physicalDeviceTest:false,exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[],sizes:[]};
+ try{
+  await withBrowser(fixture,report,async b=>{
+   const metrics=(width,height)=>b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+   await b.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+   await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});await metrics(390,844);
+   await b.send('Page.navigate',{url:fixture.origin+'/play?scene=vr-robot-dispatch'});
+   await b.until(()=>b.evaluate('!!document.getElementById("login")'),'Room login unavailable');
+   await b.call(pass=>{const f=document.getElementById('login');f.elements.username.value='qa_production_owner';f.elements.password.value=pass;f.requestSubmit();},password);
+   await b.until(()=>b.evaluate('!!window.context?.studio&&!context.editor.initializing&&!context.editor.loadingProject'),'Player unavailable');
+   await b.evaluate('context.studio.ready');await completeAvatarOnboarding(b);
+   const room=await b.call(async()=>{const s=context.studio;await s.createSharedRoom();s.close();return{id:s.room.id,code:s.room.code};});
+   const account=await request(fixture.origin,'/api/studio/register','POST',{username:'mobile_guest',password,displayName:'Invitada'});
+   assert.equal(account.status,201);
+   const cookie=account.headers['set-cookie'][0].split(';')[0];
+   const join=await request(fixture.origin,'/api/studio/rooms/join','POST',{code:room.code},cookie);assert.equal(join.status,200);
+   const base='/api/studio/rooms/'+room.id;
+   assert.equal((await request(fixture.origin,base+'/chat','POST',{text:'¿Me ves en la sala?',nonce:'touch-1'},cookie)).status,200);
+   await b.until(()=>b.evaluate('context.studio.roomMedia.unread===1'),'Room notification missing',10000);
+   assert.equal(await b.evaluate('context.studio.roomMedia.status'),'unconfigured');
+   let chat;
+   for(const [width,height]of [[320,568],[640,360],[844,390],[768,1024],[390,844]]){
+    await metrics(width,height);await delay(500);
+    chat=await b.call(()=>{
+     const nodes=[...document.querySelectorAll('.mobile-navigation-pad,.mobile-navigation-actions button,.equipment-study-trigger,.studio-session-dock button')];
+     let point,pads=0;
+     for(const node of nodes){
+      if(!node.offsetWidth||node.disabled)continue;
+      const r=node.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+      if(!node.contains(document.elementFromPoint(x,y)))throw Error('Room controls overlap at '+innerWidth+': '+node.textContent);
+      if(node.classList.contains('mobile-navigation-pad'))pads++;
+      if(node.dataset.sessionAction==='chat')point={x,y};
+     }
+     if(pads!==2||!point)throw Error('Incomplete group navigation');
+     return point;
+    });
+    report.sizes.push([width,height]);await b.screenshot('group-mobile-'+width);
+   }
+   const touch=async point=>{
+    await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   };
+   for(const raised of [true,false]){
+    await touch(await b.call(()=>{
+     const r=document.querySelector('[data-session-action="hand"]').getBoundingClientRect();
+     return{x:r.x+r.width/2,y:r.y+r.height/2};
+    }));
+    await b.until(()=>b.call(raised=>{const s=context.studio;return s.roomMedia.voiceState().requests.includes(s.client.user.id)===raised;},raised),'Hand signal did not change on tap',5000);
+    const other=await request(fixture.origin,base,'GET',undefined,cookie);
+    assert.deepEqual(other.json.room.voice.requests,raised?[other.json.room.hostId]:[]);
+   }
+   await touch(chat);
+   await b.until(()=>b.evaluate('!!document.querySelector(".studio-room-chat")&&!context.studio.roomMedia.unread'),'Chat did not open on tap',5000);
+   await touch(await b.call(()=>{
+    const form=document.querySelector('.studio-room-media form');form.querySelector('input').value='Sí, te veo';
+    const r=form.querySelector('button[type="submit"]').getBoundingClientRect();
+    return{x:r.x+r.width/2,y:r.y+r.height/2};
+   }));
+   await b.until(()=>b.evaluate('context.studio.roomMedia.chat.length===2'),'Reply not acknowledged',10000);
+   const received=await request(fixture.origin,base+'?chatAfter=','GET',undefined,cookie);
+   assert.equal(received.json.room.chat.at(-1).text,'Sí, te veo');await b.screenshot('group-mobile-chat');
+   await b.call(()=>context.studio.leaveRoom());
+  });
+  assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(fixture.errors,[]);
+  report.passed=true;console.log('Room touch controls and chat passed',report.sizes);
+ }finally{fs.writeFileSync(path.join(OUT,'rooms.json'),JSON.stringify(report,null,2));await fixture.close();}
+ return report;
+}
+module.exports={run,runRooms};
+if(require.main===module)(process.argv[2]==='--rooms'?runRooms(process.argv[3]):run(process.argv[2])).catch(error=>{console.error(error);process.exitCode=1;});

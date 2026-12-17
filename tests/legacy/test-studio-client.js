@@ -26,6 +26,18 @@ async function run() {
   await client.register('ana', 'long passphrase', 'Ana', ' CODE-123 ');
   assert.equal(JSON.parse(requests[requests.length - 1].options.body).code, 'CODE-123');
   const current = client.user;
+  const wrist = {position: [-12.1234, 1.4212, -13.1234], quaternion: [0.1826, -0.3651, 0.5477, -0.7303]};
+  const joint = [...wrist.position, ...wrist.quaternion];
+  const hand = {...wrist, source:'tracked', joints:Array(25).fill(joint)};
+  const pose = {...wrist, mode:'vr', active:true, left:hand, right:hand,
+    body:{source:'device-body', joints:Array(23).fill([...joint,2])}};
+  assert(Buffer.byteLength(JSON.stringify(pose)) > 4096);
+  await client.roomPose('room/1',pose);
+  const backup = requests.at(-1);
+  assert.equal(backup.url, '/api/studio/rooms/room%2F1/pose');
+  assert(Buffer.byteLength(backup.options.body) < 512);
+  assert.deepEqual(JSON.parse(backup.options.body), {...wrist,mode:'vr',active:true,left:wrist,right:wrist});
+  assert.equal(pose.left.joints.length,25);assert.equal(pose.body.joints.length,23);
   await client.saveRoom('room/1', {time: 3}, 2, 7);
   const request = requests[requests.length - 1];
   assert.equal(request.url, '/api/studio/rooms/room%2F1/state');

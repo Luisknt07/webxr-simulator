@@ -9,6 +9,75 @@ import apiModule from '../../apps/api/server/api.js';
 import mediaModule from '../../apps/api/server/room-media.cjs';
 import workshopSchema from '../../packages/tools/collaboration/shared/workshop.cjs';
 const secret='Disposable-local-room-secret-for-native-tests-only',key='localTestKey';
+
+test('room chat works without media, preserves identity and never appears in snapshots or another audience',()=>fixture(async({api,request,owner,room})=>{
+ const base='/api/studio/rooms/'+room.id;
+ const guest=await request('/api/studio/register',{username:'chat_reader',password:'Disposable-chat-reader-2026',displayName:'Ana'});
+ const send=(nonce,text,cookie=owner.cookie)=>request(base+'/chat',{text,nonce,name:'Other',id:'other'},cookie);
+ const read=async(cookie,after='')=>(await request(base+'?chatAfter='+after,undefined,cookie)).data.room;
+ assert.equal((await send('a','Hello',guest.cookie)).status,403);
+ assert.equal((await send('early','Only the original audience')).status,200);
+ const join=()=>request('/api/studio/rooms/join',{code:room.code,role:'observer'},guest.cookie);
+ const initial=(await join()).data.room;
+ assert(initial.chatEnabled);assert.deepEqual((await read(guest.cookie)).chat,[]);
+ assert.equal((await request(base+'/voice',{action:'request'},guest.cookie)).status,200);
+ assert.deepEqual((await read(owner.cookie)).voice.requests,[guest.data.user.id]);
+ assert.equal((await request(base+'/voice',{action:'unmute'},guest.cookie)).status,503);
+ assert.equal((await request(base+'/voice',{action:'cancel'},guest.cookie)).status,200);
+ assert.deepEqual((await read(owner.cookie)).voice.requests,[]);
+ const result=await send('one','  Buen día  ',guest.cookie);
+ assert.equal(result.status,200);
+ const m=result.data.message;
+ assert.equal(m.name,'Ana');assert.equal(m.id,guest.data.user.id);assert.equal(m.text,'Buen día');
+ assert.equal((await send('one','Buen día',guest.cookie)).data.message.mid,m.mid);
+ assert.equal((await send('one','Otro mensaje',guest.cookie)).status,409);
+ for(const invalid of ['',' ','a'.repeat(401),'line\nbreak',{}])assert.equal((await send('bad',invalid)).status,400);
+ const messages=await read(owner.cookie);
+ assert.equal(messages.sequence,initial.sequence);assert.equal(messages.chat.length,2);
+ assert(!JSON.stringify(messages.events).includes('Buen día'));assert(!JSON.stringify(messages.state).includes('Buen día'));
+ assert.deepEqual((await read(owner.cookie,m.mid)).chat,[]);
+ const answer=(await send('two','Recibido')).data.message;
+ assert.deepEqual((await read(guest.cookie,m.mid)).chat,[answer]);
+ await request(base+'/leave',{},guest.cookie);
+ assert.equal((await send('left','stale',guest.cookie)).status,403);
+ await join();assert.deepEqual((await read(guest.cookie)).chat,[]);
+ assert.equal((await request(base+'?revision=abc',undefined,owner.cookie)).status,400);
+ const now=api.studio.now();api.studio.now=()=>now+121000;
+ assert.deepEqual((await read(owner.cookie)).chat,[]);
+ await send('new','after expiration');
+ await request(base+'/close',{},owner.cookie);assert(!api.studio.roomChats.has(room.id));
+},false,true));
+
+test('a delayed host drains every action in order before journal retirement, without redundant state downloads',()=>fixture(async({api,request,owner,room})=>{
+ const base='/api/studio/rooms/'+room.id,db=api.studio.db;
+ const poll=async(after,revision)=>(await request(base+'?after='+after+(revision===undefined?'':'&revision='+revision),undefined,owner.cookie)).data.room;
+ assert.equal((await poll(0,room.revision)).state,undefined);
+ // Seed the retained window without issuing a thousand HTTP requests.
+ const insert=db.prepare('INSERT INTO studio_room_events VALUES(?,?,?,?,?,?)');
+ db.exec('BEGIN');
+ for(let i=1;i<=1000;i++)insert.run(room.id,i,room.hostId,'action','{"type":"simulation","action":"pause"}',Date.now());
+ db.prepare('UPDATE studio_rooms SET next_sequence=1001 WHERE id=?').run(room.id);db.exec('COMMIT');
+ const result=await request(base+'/action',{type:'simulation',action:'resume'},owner.cookie);
+ assert.equal(result.data.sequence,1001);
+ const first=await poll(0);assert(first.needsSnapshot);assert(first.hasMore);
+ assert.equal(first.events.length,1000);assert.equal(first.sequence,1000);assert.equal(first.events[0].sequence,1);
+ const rest=await poll(first.sequence,first.revision);assert(!rest.hasMore);assert(!rest.state);
+ assert.deepEqual(rest.events.map(e=>e.sequence),[1001]);assert.equal(rest.events[0].payload.action,'resume');
+ const saved=await request(base+'/state',{state:{paused:false},expectedRevision:room.revision,appliedSequence:1001},owner.cookie,{},'PUT');
+ assert.equal(saved.status,200);
+ const fresh=await poll(1001,room.revision);assert(fresh.state);assert.equal(fresh.stateSequence,1001);
+ assert.equal((await poll(fresh.sequence,fresh.revision)).state,undefined);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM studio_room_events WHERE room_id=?').get(room.id).n,1000);
+},false,true));
+
+test('a suspended tab cannot displace a new room member but may always leave',()=>fixture(async({api,request,owner,room})=>{
+ const service=api.studio,base='/api/studio/rooms/'+room.id,now=service.now();service.roomLimit=1;
+ const guest=await request('/api/studio/register',{username:'slot_reader',password:'Disposable-slot-reader-2026'});
+ service.now=()=>now+46000;
+ assert.equal((await request('/api/studio/rooms/join',{code:room.code},guest.cookie)).status,200);
+ assert.equal((await request(base,undefined,owner.cookie)).data.code,'room_full');
+ assert.equal((await request(base+'/leave',{},owner.cookie)).status,200);
+},false,true));
 test('station setup is atomic and repeatable; members navigate the monitor with revision and lease checks',()=>fixture(async({request,owner,room})=>{
  const route='/api/studio/rooms/'+room.id+'/workshop',first=await request(route,{action:'prepare-station'},owner.cookie);assert.equal(first.status,200);assert(first.data.stationPrepared);assert.equal(first.data.items.length,2);assert(first.data.items.some(v=>v.stationSlot==='board'));const monitor=first.data.items.find(v=>v.stationSlot==='browser');assert.equal(monitor.type,'home');const again=await request(route,{action:'prepare-station'},owner.cookie);assert.equal(again.data.revision,first.data.revision);assert.deepEqual(again.data.items.map(v=>v.id),first.data.items.map(v=>v.id));
  const guest=await request('/api/studio/register',{username:'station_guest',password:'Disposable-station-guest-2026',displayName:'Participante'});await request('/api/studio/rooms/join',{code:room.code},guest.cookie);assert.equal((await request(route,{action:'prepare-station'},guest.cookie)).status,403);

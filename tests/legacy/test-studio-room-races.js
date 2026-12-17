@@ -14,6 +14,25 @@ function setup(options = {}, client = {}) {
   return {connection, timers, async tick() { const [id, callback] = timers.entries().next().value; timers.delete(id); await callback(); }};
 }
 async function run() {
+  // A rejected initial callback must not leave a permanently rejected promise
+  // in front of all subsequent polls. Chat and actions acknowledge separately.
+  const reads = [], recovered = [], failures = [];
+  let first = true;
+  const recovery = setup({
+    onRoom() { if (first) {first = false;throw Error('retry');} },
+    onEvents(events) {recovered.push(...events.map(e => e.sequence));},
+    onError(error) { failures.push(error.message); }
+  }, {getRoom: async (id, after, revision, chatAfter) => {
+    reads.push([after, revision, chatAfter]);
+    const initial = reads.length === 1;
+    return {...room(id, 2, initial ? 11 : 12), chatEnabled:true, needsSnapshot:initial, hasMore:initial,
+      events:[{sequence:initial ? 11 : 12}],chat:initial ? [{mid:'first-message'}] : []};
+  }});
+  recovery.connection.connect({...room('A'),chatEnabled:true});
+  await recovery.tick();await recovery.tick();await recovery.tick();
+  assert.deepEqual(failures,['retry']);assert.deepEqual(recovered,[11,12]);
+  assert.deepEqual(reads,[[0,undefined,''],[11,2,'first-message']]);
+  recovery.connection.stop();
   // A delayed initial snapshot/events must not acknowledge an obsolete room.
   for (const waitOn of ['snapshot', 'events']) {
     const wait = deferred(), seen = [], a = room('A'), b = room('B', 2, 20); a.events = [{sequence: 10}];

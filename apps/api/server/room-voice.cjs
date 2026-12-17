@@ -43,7 +43,7 @@ class RoomVoice {
  queue(roomId,action){const prior=this.changes.get(roomId)||Promise.resolve(),task=prior.catch(()=>{}).then(action);this.changes.set(roomId,task);task.finally(()=>{if(this.changes.get(roomId)===task)this.changes.delete(roomId);}).catch(()=>{});return task;}
  enforce(roomId,userId){return this.queue(roomId,async()=>{if(this.media.closed)return false;const state=this.state(roomId),allowed=state.microphones[userId]?.muted===false;await this.updatePermission(roomId,userId);return allowed;});}
  command(req,user,room,data){
-  if(!this.media.enabled)throw new ApiError(503,'El servicio de voz no está configurado.');
+  if(!this.media.enabled&&!['request','cancel'].includes(data?.action))throw new ApiError(503,'El servicio de voz no está configurado.');
   return this.queue(room.id,()=>this.apply(req,user,room,data));
  }
  store(roomId,userId,enabled){

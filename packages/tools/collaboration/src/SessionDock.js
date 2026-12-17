@@ -13,7 +13,7 @@ export default class SessionDock {
   const s=this.studio,room=s.room,m=s.roomMedia,visible=!!room&&!s.editor.active&&!s.ctx.vrMode;if(this.root.hidden===visible)this.root.hidden=!visible;if(this.active!==!!room){this.active=!!room;this.dom.body.classList.toggle('studio-in-room',!!room);}if(!visible)return;
   this.root.classList.toggle('studio-session-panel-open',!s.drawer.hidden&&['rooms','participants','chat','avatar'].includes(s.page));
   const voice=m.voiceState(),id=s.client.user.id,online=room.participants.filter(p=>p.online).length,raised=voice.requests.includes(id);
-  const reconnecting=!!(m.reconnectRequest&&m.reconnectRequest.roomId===room.id),signature=[voice.revision,m.status,m.muted,m.cameraEnabled,m.deafened,m.playbackBlocked,m.screen.enabled,!!m.screen.pending,m.screen.canShare(),reconnecting,online,s.page,s.drawer.hidden].join('|');if(signature===this.signature)return;this.signature=signature;
+  const reconnecting=!!(m.reconnectRequest&&m.reconnectRequest.roomId===room.id),signature=[room.id,voice.revision,m.status,m.muted,m.cameraEnabled,m.deafened,m.playbackBlocked,m.screen.enabled,!!m.screen.pending,m.screen.canShare(),reconnecting,online,s.page,s.drawer.hidden,m.unread,m.canChat].join('|');if(signature===this.signature)return;this.signature=signature;
   const statuses={unconfigured:'Audio y video no disponibles en este servidor',error:'No se pudo conectar audio y video · pulsa Reconectar',disconnected:'Audio y video desconectados · pulsa Reconectar',reconnecting:'Reconectando audio y video…',connecting:'Conectando audio y video…'};
   this.status.textContent=m.status==='connected'?(m.playbackBlocked?'Pulsa Escuchar para activar el audio':m.muted?'Sala conectada · micrófono apagado':'Sala conectada · micrófono encendido'):statuses[m.status]||'Conectando voz…';
   const set=(key,label,pressed,disabled=false)=>{const b=this.buttons[key];b.setAttribute('aria-label',label);b.title=label;b.setAttribute('aria-pressed',String(!!pressed));b.disabled=disabled;b.querySelector('span').textContent=label;};
@@ -23,7 +23,9 @@ export default class SessionDock {
   set('microphone',m.microphoneLabel(),!m.muted,m.status!=='connected');this.buttons.microphone.dataset.muted=String(m.muted);
   set('hand',raised?'Bajar la mano':'Levantar la mano',raised);
   set('listen',m.listenLabel(),!m.deafened&&!m.playbackBlocked,m.status!=='connected');set('participants','Participantes · '+online,s.page==='participants'&&!s.drawer.hidden);this.buttons.participants.dataset.count=String(online);
-  set('chat','Chat de la sala',s.page==='chat'&&!s.drawer.hidden,m.status!=='connected');set('session',room.role==='host'?'Administrar mi sesión':'Detalles de la sesión',s.page==='rooms'&&!s.drawer.hidden);set('leave','Salir de la sala',false);
+  set('chat',m.unread?'Chat de la sala · Sin leer '+m.unread:'Chat de la sala',s.page==='chat'&&!s.drawer.hidden,!m.canChat);
+  if(m.unread)this.buttons.chat.dataset.count=String(m.unread);else delete this.buttons.chat.dataset.count;
+  set('session',room.role==='host'?'Administrar mi sesión':'Detalles de la sesión',s.page==='rooms'&&!s.drawer.hidden);set('leave','Salir de la sala',false);
  }
  dispose(){this.root.remove();this.dom.body.classList.remove('studio-in-room');}
 }
