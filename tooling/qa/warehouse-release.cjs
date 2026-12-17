@@ -18,7 +18,7 @@ async function warehouse(b,url){
     const viewer=window.smartTwinViewer, ctx=viewer.context;
     return {path:location.href,panels:[...ctx.workshop.projectSurfaces.values()].map(({owner,config})=>({
       id:owner.userData.editorId,type:config.type,mode:config.startMode,grid:config.showGrid,
-      pattern:config.pattern,address:config.showAddress,heading:config.homeHeading,visible:owner.visible
+      pattern:config.pattern,address:config.showAddress,url:config.startUrl,visible:owner.visible
     })),frames:viewer.getStats().primaryRenders,publicOnly:!ctx.editor&&!ctx.studio};
   });
   const {panels,frames,publicOnly}=report.initial;
@@ -26,7 +26,7 @@ async function warehouse(b,url){
   assert(panels.every(item=>item.visible));
   assert(panels.some(p=>p.type==='workshopBoard'&&p.pattern==='grid'));
   assert(panels.some(p=>p.type==='facilityPlan'&&p.grid));
-  assert(panels.some(p=>p.mode==='home'&&p.address&&p.heading==='Monitor web de la bodega'));
+  assert(panels.some(p=>p.mode==='video'&&!p.address&&new URL(p.url).searchParams.get('list')==='RD0aEWOrRry9A'));
   assert(panels.some(p=>p.mode==='presentation'));
   // Stand in the aisle between the instructional sign and the workshop wall.
   // An ultrawide viewport keeps the four independent surfaces in one shot.

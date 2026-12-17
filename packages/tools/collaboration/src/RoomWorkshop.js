@@ -333,7 +333,7 @@ export default class RoomWorkshop{
    const boardChanged = action === 'clear-board' || action === 'create' && data.item?.boardId ||
     action === 'delete' && this.items.some(item => item.id === data.id && (item.kind === 'board' || item.boardId));
    const sentAt=performance.now();
-   if (action === 'restore-local-panel-poses' && (roomId || this.studio.room || this.disposed || this.key() !== this.contextKey)) return;
+   if (['restore-local-panel-poses','restore-local-drawings'].includes(action) && (roomId || this.studio.room || this.disposed || this.key() !== this.contextKey)) return;
    if(schema.surfaces.parseId(data.id)&&!['navigate','clear-board','playback'].includes(action))throw Error('Edita el panel en el editor del escenario.');
    if(action==='playback'){
     const current=this.items.find(item=>item.id===data.id);
@@ -357,6 +357,17 @@ export default class RoomWorkshop{
      if(normalized.boardId&&!this.canDrawBoard(normalized.boardId))throw Error('La pizarra no está disponible para escribir.');
      if(data.continuation===true&&!items.some(part=>schema.sameBoardStroke(part,normalized,ownerId)))throw Error('El trazo se borró mientras se dibujaba.');
      const value={...normalized,id:crypto.randomUUID(),revision:1,ownerId};items.push(value);result={id:value.id};
+    }else if(action==='restore-local-drawings'){
+     const drawings = data.drawings;
+     if(!Array.isArray(drawings) || drawings.length > schema.MAX_ITEMS)throw Error('La copia de la pizarra no es válida.');
+     const retained = items.filter(item=>item.kind!=='stroke');
+     if(retained.length+drawings.length>schema.MAX_ITEMS)throw Error('No hay espacio para recuperar los trazos.');
+     const strokes = drawings.map(row=>{
+      if(row.kind!=='stroke'||row.boardId&&!this.canDrawBoard(row.boardId))throw Error('La pizarra guardada no está disponible.');
+      return {...schema.savedItem(row),ownerId,id:crypto.randomUUID(),revision:1};
+     });
+     this.cancel();
+     items=retained.concat(strokes);
     }else if(action==='restore-local-panel-poses'){
      const panels=items.filter(item=>isLocalPanel(item)&&data.panelPoses.has(item.id));
      if(!panels.length)return;

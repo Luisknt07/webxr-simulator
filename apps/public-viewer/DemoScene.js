@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import {createHost, createLocalCatalog} from '../../packages/core/index.js';
 import {createBrowserHost} from '../../packages/render-three/BrowserHost.js';
-import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/SceneCameraMode.js';
-import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
-import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-capture/index.js';
+import {mountPublicControls} from './PublicControls.js';
 import SelectedSceneDocument from './SelectedSceneDocument.js';
 import {demoModule, DEMO_MODULE_ID, DEMO_FUNCTION_ID} from './DemoRuntime.js';
 import createIndustrialEnvironment from './IndustrialEnvironment.js';
@@ -14,8 +12,7 @@ import {createVoiceModule} from '../../packages/voice-assistant/index.js';
 import {voicePort} from '../../modules/logistica-industrial/integrations/VoiceAssistantBridge.js';
 import {DemoRecovery} from './SceneResilience.js';
 import XRAccessDialog from './XRAccessDialog.js';
-import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
-import {createSceneEditButton,createSceneSaveButton} from '../../packages/navigation-ui/ExperienceHeader.js';
+import {setMenuActionLabel} from '../../packages/navigation-ui/ExperienceMenu.js';
 import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
 import {mountPublicWorkshop} from './PublicWorkshop.js';
@@ -86,6 +83,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   ctx = browser.context; ctx.room = 0; ctx.roomId = 'hall';
   const retireBrowser = onBrowser(browser);
   const {renderer, scene, camera, cameraRig, graphics, input} = ctx;
+  let workshopBrowser;
   let host, documentModel, lighting, operationsPanel,stopped = false, uiElapsed = 0, overview = false;
   const listeners = [];
   const listen = (target, name, handler, options) => {target.addEventListener(name, handler, options); listeners.push(() => target.removeEventListener(name, handler, options));};
@@ -93,88 +91,72 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     if (host) await host.dispose({force: true}); if (lighting) lighting.dispose(); if (documentModel) documentModel.dispose(); retireBrowser();
     if (window.smartTwinViewer && window.smartTwinViewer.context === ctx) window.smartTwinViewer = null;});
   const dispose = () => browser.dispose();
-  const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])decorateMenuAction(byId(id),icon);
-  let menuPage='home';
-  const showMenuPage=page=>{
-    menuPage=page;
-    for(const name of ['home','guide','controls','camera'])byId('viewer-menu-'+name).hidden=name!==page;
-    const title=byId('viewer-menu-title');title.textContent=({home:'Menú del recorrido',guide:'Guía del escenario',controls:'Controles y ayuda',camera:'Cámara y navegación'})[page];title.tabIndex=-1;
-    menu.scrollTop=0;if(menu.open)title.focus({preventScroll:true});
-  };
-  const closeMenu = () => {
-    if (menu.open) menu.close();
-    // The dialog's close event is queued. Release its input gate before a
-    // menu action tries to mount the forklift in the same click handler.
-    ctx.publicDialogOpen = false; input.reset(); menuToggle.setAttribute('aria-expanded', 'false');
-  };
-  const openMenu=(page='home')=>{
-    if (ctx.vrMode) return;
-    ctx.publicDialogOpen = true; input.reset(); ctx.desktopLook.unlock();
-    showMenuPage(page);menuToggle.setAttribute('aria-expanded', 'true');if(!menu.open)menu.showModal();
-  };
-  listen(menuToggle, 'click', () => openMenu());
-  for(const page of ['guide','controls','camera'])listen(byId('menu-'+page),'click',()=>showMenuPage(page));
-  for(const back of menu.querySelectorAll('.st-menu-back'))listen(back,'click',()=>{const page=menuPage;showMenuPage('home');byId('menu-'+page).focus();});
-  listen(byId('viewer-menu-close'), 'click', closeMenu);
-  listen(byId('menu-home'),'click',()=>{closeMenu();byId('home-link').click();});
-  listen(byId('menu-voice'),'click',()=>{closeMenu();const launcher=document.querySelector('[data-voice-assistant-toggle]');if(launcher)launcher.click();});
-  listen(byId('menu-overview'),'click',()=>{closeMenu();byId('overview').click();});
-  listen(byId('menu-xr'),'click',()=>{closeMenu();const xr=byId('xr-action').querySelector('button');if(xr)xr.click();});
-  listen(byId('menu-account'),'click',()=>{closeMenu();byId('workspace-link').click();});
-  listen(menu,'click',event=>{if(event.target!==menu)return;const r=menu.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeMenu();});
-  listen(menu, 'close', () => {if(menu.open)return;ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); input.reset(); menuToggle.setAttribute('aria-expanded', 'false');});
-  browser.onDispose(closeMenu);
-  const releaseTourInput=()=>{input.reset();ctx.desktopLook.unlock();if(ctx.demo)ctx.demo.driving.resetInput();};
-  const openScenarios = () => { closeMenu(); releaseTourInput(); byId('back-scenes').click(); };
-  listen(byId('menu-scenes'), 'click', openScenarios);
-  const facilityPanel = new FacilityLayoutPanel({document, runtime: () => ctx.demo?.simulation, notify: notice,
-    onOpen: () => { closeMenu(); releaseTourInput(); ctx.publicDialogOpen = true; },
-    onClose: () => { ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); releaseTourInput(); menuToggle.focus(); }});
-  browser.onDispose(() => facilityPanel.dispose());
-  listen(byId('menu-facility'), 'click', () => facilityPanel.open());
-  const headerActions = document.querySelector('.viewer-header .header-actions');
-  const sceneEditButton = createSceneEditButton(headerActions, () => {
-    releaseTourInput();
-    openEditor(sceneId);
-  });
-  browser.onDispose(() => sceneEditButton.remove());
-  const sceneSaveButton=createSceneSaveButton(headerActions,()=>{
-    releaseTourInput();
-    ctx.demo?.monitors?.progress.openPanel();
-  });
-  browser.onDispose(()=>sceneSaveButton.remove());
   const toggleVehicle=()=>{
     if(ctx.demo.paused)ctx.demo.setPaused(false);
     const driving=ctx.demo.driving,vehicle=driving.nearest();closeMenu();let result=false;
     if(driving.id)result=driving.unmount();else if(vehicle)result=driving.boardAndStart(vehicle.id);else notice('Acércate al montacargas y selecciona Subir en el menú.');
     input.reset();return result;
   };
-  const shortcuts=mountTourShortcuts({document,actions:[
-    {id:'scenes',label:'Escenarios',icon:'scenes',action:openScenarios},
-    {id:'overview',label:'Vista',icon:'overview',action:()=>byId('overview').click(),getState:()=>({pressed:overview})},
-    {id:'flight',label:'Dron',icon:'move',action:()=>byId('viewer-menu-camera').querySelector('[data-camera-mode='+(ctx.desktopFlight?'walk':'drone')+']').click(),getState:()=>{const state=getSceneCameraMode(ctx);return{pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar caminar / vuelo dron'};}},
-    {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
-    {id:'missions',label:'Misiones',icon:'results',action:()=>ctx.demo?.warehouse?.openMissions(),getState:()=>({hidden:!ctx.demo?.warehouse?.missionTablet,pressed:!!ctx.demo?.warehouse?.opened && ctx.demo.warehouse.missionTablet?.reading==='Misiones de la demo'})},
-    {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS · 8'})},
-    {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()},
-    {id:'guide',label:'Ayuda',icon:'guide',action:()=>openMenu('guide')},
-    {id:'camera',label:'Cámara',icon:'camera',action:()=>openMenu('camera')}
-  ],onInteract:releaseTourInput});
-  shortcuts.root.querySelector('[data-tour-tool="warehouse"]').dataset.warehouseAction='tablet';
-  browser.onDispose(()=>shortcuts.dispose());
+  function focusVideo() {
+    const workshop = ctx.workshop;
+    const item = workshop?.items.find(row => row.kind === 'browser' && row.type === 'youtube');
+    const panel = item && workshop.view.nodes.get(item.id);
+    if (!panel || !workshopBrowser || ctx.vrMode || ctx.drivingVehicle) {
+      notice('Vuelve al recorrido a pie para ver YouTube.');
+      return;
+    }
+    if (!pose(ctx,'walk')) return;
+    overview = false;
+    byId('overview').textContent = 'Vista general';
+    workshop.setMode('select');
+    workshop.view.restoreFrame(panel);
+    const screen = panel.node.userData.browserPanel;
+    screen.updateWorldMatrix(true,false);
+    const center = screen.getWorldPosition(new THREE.Vector3());
+    const normal = screen.getWorldDirection(new THREE.Vector3());
+    // The equipment row starts just over three metres from this wall.
+    // Keep the visitor in the aisle even on narrow portrait screens.
+    const eye = center.clone(), world = ctx.collisionWorld;
+    let clear = false;
+    for (const distance of [camera.aspect < 1 ? 2.8 : 2.2,2,1.8,1.6]) {
+      eye.copy(center).addScaledVector(normal,distance);
+      eye.y = 1.65;
+      if (world && (!world.canOccupyCapsule(eye,{height:1.65,eyeHeight:1.65,radius:.25}) ||
+          world.rayBlocked(eye,center))) continue;
+      clear = true;
+      break;
+    }
+    if (!clear) {notice('Despeja el pasillo frente al monitor para acercarte.');return;}
+    camera.position.copy(eye);
+    camera.lookAt(center);
+    cameraRig.updateWorldMatrix(true,true);
+    workshopBrowser.playYouTube(item.id);
+  }
+  const controls = mountPublicControls(browser,{
+    sceneId, notice, openEditor, overview:()=>overview, progress:()=>ctx.demo?.monitors?.progress,
+    beforeMode:()=>{if (overview) byId('overview').click();},
+    openVideo:focusVideo, actions:[
+      {id:'missions',label:'Misiones',icon:'results',action:()=>ctx.demo?.warehouse?.openMissions(),getState:()=>({hidden:!ctx.demo?.warehouse?.missionTablet,pressed:!!ctx.demo?.warehouse?.opened && ctx.demo.warehouse.missionTablet?.reading==='Misiones de la demo'})},
+      {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS · 8'})},
+      {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()}
+    ]
+  });
+  const {closeMenu, openMenu, menuToggle, releaseTourInput} = controls;
+  const facilityPanel = new FacilityLayoutPanel({document, runtime: () => ctx.demo?.simulation, notify: notice,
+    onOpen: () => { closeMenu(); releaseTourInput(); ctx.publicDialogOpen = true; },
+    onClose: () => { ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); releaseTourInput(); menuToggle.focus(); }});
+  browser.onDispose(() => facilityPanel.dispose());
+  listen(byId('menu-facility'), 'click', () => facilityPanel.open());
   const tourGuide=new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState:()=>ctx.demo&&!stopped?{
     title:'Demostración industrial',
     lastMessage:ctx.demo.warehouse?.missionTablet?.guideInstruction || (ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. Abre Controles para consultar la guía del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja. Pulsa Dron para volver a caminar.':'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.')
   }:null});
   browser.onDispose(()=>tourGuide.dispose());
-  const sceneDrone=createSceneDrone(ctx);browser.onDispose(()=>sceneDrone.dispose());
   const xrMenu=ctx.xrSceneMenu=new XRSceneMenu(ctx,{beforeOpen:()=>{closeMenu();if(ctx.voicePanel)ctx.voicePanel.close();},onRooms:openRooms,onBoard:toggleVehicle,onPause:()=>byId('pause').click(),onRestart:()=>byId('restart').click()});
   browser.onDispose(()=>{xrMenu.dispose();if(ctx.xrSceneMenu===xrMenu)delete ctx.xrSceneMenu;});
   ctx.beforeXRInput=()=>xrMenu.tick();browser.onDispose(()=>delete ctx.beforeXRInput);
   try {
-    // The public app is deliberately a single curated example, not an arbitrary
-    // project loader or a URL-selectable project gallery.
+    // Only the approved industrial snapshot may load the logistics runtime.
     documentModel = new SelectedSceneDocument(snapshot, scene);
     const finishes = new IndustrialFinishSystem(ctx, documentModel, {
       profiles: industrialPBR.PUBLIC_PROFILES, edges: industrialRendering.EQUIPMENT_EDGES,
@@ -188,38 +170,15 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     await host.activate('shared.assistance', {functions:['assistant.voice']});
     if (stopped) {await host.dispose({force: true}); return;}
 
-    const {workshop, surface: workshopBrowser} = mountPublicWorkshop(browser, documentModel, {
+    const {workshop, surface} = mountPublicWorkshop(browser, documentModel, {
       notice, close: closeMenu, openRooms, onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide')
     });
+    workshopBrowser = surface;
     const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
     browser.onDispose(() => facilityBoard.dispose());
     workshop.tick();
     pose(ctx, 'walk');
     tourGuide.mount();
-    const tools = document.createElement('div'); tools.className = 'st-menu-camera-tools'; tools.setAttribute('aria-label', 'Cámara y captura del escenario');
-    const modes = document.createElement('div'); modes.className = 'public-camera-modes'; modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Modo de navegación'); tools.appendChild(modes);
-    const releaseInput = () => {input.reset(); ctx.desktopLook.unlock(); ctx.demo.driving.resetInput();};
-    const modeButtons = ['walk', 'drone'].map(mode => {
-      const button = document.createElement('button'); button.type = 'button'; button.dataset.cameraMode = mode; button.textContent = mode === 'drone' ? 'Dron / vuelo' : 'Caminar';
-      listen(button, 'click', () => {
-        if (getSceneCameraMode(ctx).blocked) {notice(getSceneCameraMode(ctx).reason); return;}
-        releaseInput();
-        if (overview) {pose(ctx, 'walk'); overview = false; byId('overview').textContent = 'Vista general';}
-        const touch = window.matchMedia('(pointer: coarse)').matches;
-        if (setDroneFlight(ctx, mode === 'drone', {clearInput: releaseInput, message: notice})) {
-          notice(mode === 'drone'
-            ? touch ? 'Dron · Mantén Subir o Bajar para cambiar de altura.' : 'Dron · WASD para desplazarte · Q subir · E bajar · Ctrl acelerar.'
-            : touch ? 'Camina con el pulgar izquierdo y mira con el derecho.' : 'Caminar · Recorre los pasillos con WASD.');
-        }
-        updateUI();
-      }); modes.appendChild(button); return button;
-    });
-    for (const name of ['pointerdown', 'keydown', 'keyup']) listen(modes, name, event => {event.stopPropagation(); if (name === 'pointerdown') releaseInput();});
-    const mediaHost = document.createElement('div'); mediaHost.className = 'public-scene-media'; tools.appendChild(mediaHost); byId('viewer-menu-camera').appendChild(tools);
-    const capture = ctx.sceneCapture = new SceneCaptureController({getCanvas: () => renderer.domElement, document, window,
-      getContext: () => ({active: !stopped && !ctx.publicFrameFailure, xr: !!ctx.vrMode, identity: worldId}), label: () => 'SmartTwin-' + sceneId});
-    const captureToolbar = new SceneCaptureToolbar({controller: capture, document, window, onInteract: releaseInput}); captureToolbar.mount(mediaHost);
-    browser.onDispose(() => {captureToolbar.dispose(); capture.dispose(); tools.remove(); if (ctx.sceneCapture === capture) ctx.sceneCapture = null;});
     const xrHelp=new XRAccessDialog(ctx);browser.onDispose(()=>xrHelp.dispose());
     browser.mountXR(byId('xr-action'), {className: 'viewer-xr-button', spawn: [4, 0, 8],
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
@@ -247,14 +206,9 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
       } catch (error) {frameFailure({phase:'restart',message:error.message,error});}
     });
     function updateUI() {
-      sceneEditButton.hidden = false;
-      sceneSaveButton.hidden = !ctx.demo?.monitors?.progress;
-      shortcuts.update();tourGuide.update();
+      controls.update();tourGuide.update();
       const stats = ctx.demo.stats(), driving = !!ctx.demo.driving.id;
-      const cameraMode = getSceneCameraMode(ctx); tools.dataset.mode = cameraMode.mode;
-      modeButtons.forEach(button => {button.disabled = cameraMode.blocked; button.setAttribute('aria-pressed', String(button.dataset.cameraMode === cameraMode.mode)); button.title = cameraMode.reason || (button.dataset.cameraMode === 'drone' ? 'Vuela por la instalación · Q subir · E bajar' : 'Volver a un apoyo peatonal libre');});
       document.body.classList.toggle('driving', driving); setMenuActionLabel(byId('drive'),driving ? 'Bajar del vehículo · F' : 'Subir y arrancar · F');
-      setMenuActionLabel(byId('menu-overview'),overview?'Volver a caminar':'Vista general');byId('menu-overview').setAttribute('aria-pressed',String(overview));
       const locked = ctx.desktopLook.isLocked;
       document.body.classList.toggle('look-locked', locked);
       const nearby = !driving && ctx.demo.driving.nearest();
@@ -266,7 +220,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     }
     browser.setFrameHandler({
       before({delta, frame}) {
-        const now=performance.now();sceneDrone.update(now);tourGuide.frame(now);
+        const now=performance.now();controls.beforeRender(now);tourGuide.frame(now);
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
         if((!ctx.publicDialogOpen||ctx.demoOperationsOpen||ctx.facilityAppearanceOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta,frame);}
@@ -274,7 +228,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
       },
-      after({delta}) {workshopBrowser.tick(); capture.afterRender(); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
+      after({delta}) {workshopBrowser.tick(); controls.afterRender(); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
     });
     browser.start(); updateUI(); byId('loading').hidden = true; document.body.classList.add('ready');
     window.smartTwinViewer = Object.freeze({

@@ -1,0 +1,224 @@
+import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/SceneCameraMode.js';
+import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
+import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-capture/index.js';
+import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
+import {createSceneEditButton,createSceneSaveButton} from '../../packages/navigation-ui/ExperienceHeader.js';
+
+const byId = id => document.getElementById(id);
+
+// A scene supplies its own checkpoints, destinations and domain-specific actions.
+// Camera movement, the save dialog, header and device controls have one lifecycle.
+export function mountPublicControls(browser, {
+  sceneId, notice, openEditor, openVideo, progress, actions = [], stations = [], visit,
+  overview = () => false, beforeMode, blocked = () => ''
+}) {
+  const ctx = browser.context, {renderer, input} = ctx;
+  const events = new AbortController();
+  const listen = (node, type, fn) => node.addEventListener(type, fn, {signal:events.signal});
+  const releaseTourInput = () => {input.reset();ctx.desktopLook.unlock();ctx.demo?.driving.resetInput();};
+  const museum = stations.length > 0;
+  const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
+  for(const [id,icon]of [['menu-video','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  let menuPage='home';
+  const showMenuPage=page=>{
+    menuPage=page;
+    for(const name of ['home','guide','controls','camera'])byId('viewer-menu-'+name).hidden=name!==page;
+    const title=byId('viewer-menu-title');title.textContent=({home:'Menú del recorrido',guide:'Guía del escenario',controls:'Controles y ayuda',camera:'Cámara y navegación'})[page];title.tabIndex=-1;
+    menu.scrollTop=0;if(menu.open)title.focus({preventScroll:true});
+  };
+  const closeMenu = () => {
+    if (menu.open) menu.close();
+    // Release the input gate synchronously before running a scene action.
+    ctx.publicDialogOpen = false; input.reset(); menuToggle.setAttribute('aria-expanded', 'false');
+  };
+  const openMenu=(page='home')=>{
+    if (ctx.vrMode) return;
+    ctx.publicDialogOpen = true; input.reset(); ctx.desktopLook.unlock();
+    showMenuPage(page);menuToggle.setAttribute('aria-expanded', 'true');if(!menu.open)menu.showModal();
+  };
+  listen(menuToggle, 'click', () => openMenu());
+  for(const page of ['guide','controls','camera'])listen(byId('menu-'+page),'click',()=>showMenuPage(page));
+  for(const back of menu.querySelectorAll('.st-menu-back'))listen(back,'click',()=>{const page=menuPage;showMenuPage('home');byId('menu-'+page).focus();});
+  listen(byId('viewer-menu-close'), 'click', closeMenu);
+  listen(byId('menu-home'),'click',()=>{closeMenu();byId('home-link').click();});
+  listen(byId('menu-voice'),'click',()=>{closeMenu();const launcher=document.querySelector('[data-voice-assistant-toggle]');if(launcher)launcher.click();});
+  listen(byId('menu-overview'),'click',()=>{closeMenu();byId('overview').click();});
+  listen(byId('menu-xr'),'click',()=>{closeMenu();const xr=byId('xr-action').querySelector('button');if(xr)xr.click();});
+  listen(byId('menu-account'),'click',()=>{closeMenu();byId('workspace-link').click();});
+  listen(menu,'click',event=>{if(event.target!==menu)return;const r=menu.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeMenu();});
+  listen(menu, 'close', () => {if(menu.open)return;ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); input.reset(); menuToggle.setAttribute('aria-expanded', 'false');});
+  browser.onDispose(closeMenu);
+
+  const openScenarios = () => { closeMenu(); releaseTourInput(); byId('back-scenes').click(); };
+  listen(byId('menu-scenes'), 'click', openScenarios);
+  for (const node of menu.querySelectorAll('[data-warehouse-only]')) node.hidden = museum;
+  for (const node of menu.querySelectorAll('[data-museum-only]')) node.hidden = !museum;
+  const destinations = byId('museum-stations');
+  for (const station of stations) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = station.label;
+    listen(button, 'click', () => {if (station.id === 'web') video();else {closeMenu();visit(station);}});
+    destinations.appendChild(button);
+  }
+  // Adapt the projection instead of backing the visitor through equipment.
+  // Restore the normal lens on the first movement, turn or scene change.
+  const camera = ctx.camera, eye = camera.position.clone();
+  let focus;
+  function endFocus() {
+    if (!focus) return;
+    camera.zoom = focus.zoom;
+    camera.updateProjectionMatrix();
+    document.body.classList.remove('watching-monitor');
+    focus = null;
+  }
+  function fitMonitor() {
+    if (!focus) return;
+    if (ctx.vrMode || ctx.desktopFlight || ctx.drivingVehicle || ctx.room !== 0 ||
+        camera.getWorldPosition(eye).distanceToSquared(focus.eye) > .01 ||
+        Math.abs(camera.quaternion.dot(focus.rotation)) < .999 || focus.panel.bar.mode !== 'open') {
+      endFocus();
+      return;
+    }
+    if (focus.aspect === camera.aspect) return;
+    focus.aspect = camera.aspect;
+    const maxWidth = Math.min(camera.aspect * .90, 16/9 * .66);
+    camera.zoom = Math.min(focus.zoom, maxWidth * 2 * focus.distance * Math.tan(camera.fov * Math.PI / 360) / focus.width);
+    camera.updateProjectionMatrix();
+  }
+  async function video() {
+    closeMenu();
+    releaseTourInput();
+    endFocus();
+    await openVideo();
+    if (!events.signal.aborted) framePlayer();
+  }
+  function framePlayer() {
+    if (ctx.vrMode || ctx.room !== 0) return;
+    const panel = [...ctx.workshop.view.nodes.values()].find(row=>row.item.type==='youtube');
+    const screen = panel?.node.userData.browserPanel;
+    if (!screen) return;
+    screen.updateWorldMatrix(true,false);
+    if (!screen.geometry.boundingBox) screen.geometry.computeBoundingBox();
+    const center = screen.getWorldPosition(eye.clone());
+    camera.getWorldPosition(eye);
+    const distance = eye.distanceTo(center);
+    if (distance > 6 || camera.getWorldDirection(eye.clone()).dot(center.sub(eye).normalize()) < .99) return;
+    const width = screen.geometry.boundingBox.getSize(eye.clone()).x * screen.getWorldScale(eye.clone()).x;
+    focus = {panel,eye:eye.clone(),zoom:camera.zoom,rotation:camera.quaternion.clone(),width,distance};
+    document.body.classList.add('watching-monitor');
+    fitMonitor();
+  }
+  listen(byId('menu-video'), 'click', video);
+  const header = document.querySelector('.viewer-header .header-actions');
+  const edit = createSceneEditButton(header, () => {releaseTourInput();openEditor(sceneId);});
+  const view = {
+    capture() {
+      if (ctx.vrMode || ctx.drivingVehicle) return;
+      return {
+        eye:camera.getWorldPosition(eye).toArray(),
+        heading:camera.quaternion.toArray(),
+        anchor:ctx.desktopFlight ? ctx.desktopFlightAnchor?.position.toArray() : null,
+        watching:!!focus,overview:overview()
+      };
+    },
+    restore(data) {
+      if (ctx.vrMode || ctx.drivingVehicle || events.signal.aborted) return;
+      endFocus();
+      if (!museum && overview() !== !!data?.overview) byId('overview').click();
+      if (!data) return;
+      const vector = (values,n)=>Array.isArray(values) && values.length===n && values.every(Number.isFinite);
+      if (!vector(data.eye,3) || !vector(data.heading,4)) return;
+      const flying = ctx.room === 0 && vector(data.anchor,3);
+      const start = eye.fromArray(flying ? data.anchor : data.eye);
+      if (ctx.room < 4 && !data.overview && ctx.collisionWorld &&
+          !ctx.collisionWorld.canOccupyCapsule(start,{radius:.25,height:1.65,eyeHeight:1.65})) return;
+      ctx.desktopFlight = false;
+      ctx.desktopFlightAnchor = null;
+      ctx.cameraRig.position.copy(start).sub(camera.position);
+      if (flying && setDroneFlight(ctx,true)) ctx.cameraRig.position.fromArray(data.eye).sub(camera.position);
+      camera.quaternion.fromArray(data.heading).normalize();
+      ctx.cameraRig.updateWorldMatrix(true,true);
+      ctx.resetCollisionPose?.();
+      if (data.watching) framePlayer();
+    }
+  };
+  const save = createSceneSaveButton(header, () => {releaseTourInput();progress()?.openPanel(view);});
+  edit.hidden = false;
+
+  const sceneDrone = createSceneDrone(ctx);
+  const cameraState = () => {
+    const state = getSceneCameraMode(ctx), reason = state.reason || blocked();
+    return reason ? {...state,blocked:true,reason} : state;
+  };
+  function setMode(mode) {
+    const state = cameraState();
+    if (state.blocked) {notice(state.reason);return;}
+    releaseTourInput();
+    beforeMode?.();
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (setDroneFlight(ctx,mode === 'drone',{clearInput:releaseTourInput,message:notice})) {
+      notice(mode === 'drone'
+        ? touch ? 'Dron · Mantén Subir o Bajar para cambiar de altura.' : 'Dron · WASD para desplazarte · Q subir · E bajar · Ctrl acelerar.'
+        : touch ? 'Camina con el pulgar izquierdo y mira con el derecho.' : 'Caminar · Usa WASD para desplazarte.');
+    }
+    update();
+  }
+  const shortcuts = mountTourShortcuts({document,onInteract:releaseTourInput,actions:[
+    {id:'scenes',label:'Escenarios',icon:'scenes',action:openScenarios},
+    {id:'overview',label:'Vista',icon:'overview',action:()=>byId('overview').click(),getState:()=>({pressed:overview(),title:byId('overview').textContent})},
+    {id:'flight',label:'Dron',icon:'move',action:()=>setMode(ctx.desktopFlight?'walk':'drone'),getState:()=>{
+      const state = cameraState();
+      return {pressed:state.mode==='drone',disabled:state.blocked,title:state.reason||'Alternar entre caminar y volar'};
+    }},
+    {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
+    ...actions,
+    {id:'video',label:'YouTube',icon:'screen',action:video,getState:()=>({disabled:!!ctx.drivingVehicle})},
+    {id:'guide',label:'Ayuda',icon:'guide',action:()=>openMenu('guide')},
+    {id:'camera',label:'Cámara',icon:'camera',action:()=>openMenu('camera')}
+  ]});
+  const tablet = shortcuts.root.querySelector('[data-tour-tool="warehouse"]');
+  if (tablet) tablet.dataset.warehouseAction = 'tablet';
+  const tools = document.createElement('div'); tools.className = 'st-menu-camera-tools'; tools.setAttribute('aria-label', 'Cámara y captura del escenario');
+  const modes = document.createElement('div'); modes.className = 'public-camera-modes'; modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Modo de navegación'); tools.appendChild(modes);
+  const modeButtons = ['walk','drone'].map(mode => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.cameraMode = mode;
+    button.textContent = mode === 'drone' ? 'Dron / vuelo' : 'Caminar';
+    listen(button,'click',()=>setMode(mode));
+    modes.appendChild(button);
+    return button;
+  });
+  for (const name of ['pointerdown', 'keydown', 'keyup']) listen(modes, name, event => {event.stopPropagation(); if (name === 'pointerdown') releaseTourInput();});
+  const mediaHost = document.createElement('div'); mediaHost.className = 'public-scene-media'; tools.appendChild(mediaHost); byId('viewer-menu-camera').appendChild(tools);
+  const capture = ctx.sceneCapture = new SceneCaptureController({getCanvas: () => renderer.domElement, document, window,
+    getContext: () => ({active: !events.signal.aborted && !ctx.publicFrameFailure, xr: !!ctx.vrMode, identity: 'public-' + sceneId}), label: () => 'SmartTwin-' + sceneId});
+  const captureToolbar = new SceneCaptureToolbar({controller: capture, document, window, onInteract: releaseTourInput}); captureToolbar.mount(mediaHost);
+
+  function update() {
+    save.hidden = !progress();
+    shortcuts.update();
+    const state = cameraState();
+    tools.dataset.mode = state.mode;
+    for (const button of modeButtons) {
+      button.disabled = state.blocked;
+      button.setAttribute('aria-pressed', String(button.dataset.cameraMode === state.mode));
+      button.title = state.reason || (button.dataset.cameraMode === 'drone' ? 'Volar · Q subir · E bajar' : 'Volver a caminar');
+    }
+    byId('menu-video').disabled = !!ctx.drivingVehicle;
+    setMenuActionLabel(byId('menu-overview'),byId('overview').textContent);
+    byId('menu-overview').setAttribute('aria-pressed', String(overview()));
+  }
+  update();
+  browser.onDispose(() => {
+    events.abort();endFocus();
+    progress()?.closePanel();
+    destinations.replaceChildren();
+    edit.remove();save.remove();shortcuts.dispose();
+    sceneDrone.dispose();captureToolbar.dispose();capture.dispose();tools.remove();
+    if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
+  });
+  return {openMenu, closeMenu, menuToggle, releaseTourInput, update,
+    beforeRender(time) {fitMonitor();sceneDrone.update(time);}, afterRender:()=>capture.afterRender()};
+}

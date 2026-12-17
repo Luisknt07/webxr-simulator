@@ -1,5 +1,6 @@
 'use strict';
 
+const {youtubeMonitor} = require('./demo-workshop-panels.cjs');
 const hallSceneId = 'original-hall';
 const surfaces = require('../../tools/collaboration/shared/workshop-surfaces.cjs');
 
@@ -10,8 +11,7 @@ function workshopStations() {
     {id:'board', label:'Pizarra', position:[-4.06,1.53,-5.64], yaw:Math.PI/2,
       behavior:{type:'workshopBoard',title:'Pizarra interactiva',pattern:'grid'}},
     {id:'web', label:'Monitor web', position:[.06,1.52,-7.14], yaw:0,
-      behavior:{type:'workshopBrowser',title:'YouTube · Lista de reproducción',width:2.12,startMode:'video',showAddress:false,
-        startUrl:'https://youtube.com/playlist?list=RD0aEWOrRry9A&playnext=1&si=FpZ1P0DDCMYt4xL3'}}
+      behavior:{type:'workshopBrowser',title:'YouTube · Lista de reproducción',width:2.12,...youtubeMonitor}}
   ].map(station => {
     const fields = surfaces.definitions.find(def => def.type === station.behavior.type).fields;
     const defaults = Object.fromEntries(fields.map(field => [field.key,field.default]));

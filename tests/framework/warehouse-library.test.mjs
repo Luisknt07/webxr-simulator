@@ -19,7 +19,8 @@ test('the public warehouse and the insertable template share the full current la
   assert(workshop.every(row=>records.some(source=>source.id===row.id)));
   const controls=workshop.flatMap(row=>row.behaviors);
   assert(controls.some(row=>row.type==='workshopBoard'&&row.pattern==='grid'));
-  assert(controls.some(row=>row.type==='workshopBrowser'&&row.showAddress&&row.startMode==='home'));
+  assert(controls.some(row=>row.type==='workshopBrowser'&&!row.showAddress&&row.startMode==='video'&&
+    new URL(row.startUrl).searchParams.get('list')==='RD0aEWOrRry9A'));
   assert(controls.some(row=>row.type==='workshopBrowser'&&row.startMode==='presentation'&&row.showShare));
   assert(controls.some(row=>row.type==='facilityPlan'&&row.showGrid&&row.showEquipment));
 });

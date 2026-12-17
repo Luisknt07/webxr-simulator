@@ -168,6 +168,17 @@ perder la presencia o caducar. Los observadores consultan los elementos sin edit
 
 ## Navegador, YouTube y videos
 
+En las dos demos públicas, pulsa **YouTube** para ir al monitor y comenzar la
+reproducción. En la Bodega industrial para móvil, abre **Más → YouTube**.
+La Sala principal también ofrece **Taller → Monitor web**. El reproductor
+ocupa el monitor completo y la barra de direcciones está desactivada. Si el
+navegador solicita otro toque, pulsa **Reproducir** en el video.
+
+**Guardar** permite crear y abrir copias en el navegador actual. Las copias de
+la Sala principal conservan la visita, la pizarra, la pintura del muro y la
+posición de los paneles. Cada escenario tiene su propia lista. **Dron** alterna
+entre vuelo y caminata. Usa Q y E o los botones táctiles Subir y Bajar.
+
 Pega una dirección HTTPS o un enlace de YouTube para añadir una pantalla. La URL
 se comparte y guarda; cada usuario decide cuándo abrir el contenido. YouTube
 utiliza su [reproductor integrado oficial](https://developers.google.com/youtube/player_parameters)

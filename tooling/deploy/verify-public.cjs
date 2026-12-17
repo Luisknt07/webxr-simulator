@@ -90,9 +90,14 @@ function verifySnapshot(snapshot,id){
  // workshop and a package generated before the current scene was saved.
  const records=document.rooms[project.allowedRoomIds[0]].additions || [];
  const panels=records.filter(row=>row.visible!==false).flatMap(row=>row.behaviors||[]).filter(item=>item.enabled);
- const required=[['workshopBoard'],['facilityPlan'],['workshopBrowser','home'],['workshopBrowser','presentation']];
+ const required=[['workshopBoard'],['facilityPlan'],['workshopBrowser','video'],['workshopBrowser','presentation']];
  for(const [type,mode] of required){
   if(panels.filter(item=>item.type===type&&(!mode||item.startMode===mode)).length!==1)throw Error('Missing or duplicated public workshop panel: '+(mode||type));
+ }
+ const monitor = panels.find(item=>item.type==='workshopBrowser' && item.startMode==='video');
+ const {youtubeMonitor} = require('../../packages/project-model/shared/demo-workshop-panels.cjs');
+ if (monitor.startUrl!==youtubeMonitor.startUrl || monitor.showAddress!==false) {
+  throw Error('The public monitor must use the approved YouTube playlist without an address bar.');
  }
 }
 module.exports={verifyPublic,SCENE,FILES,STUDY_FILES,CAD_NOTES};

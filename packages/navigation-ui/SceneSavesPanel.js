@@ -22,13 +22,13 @@ function nameField(parent, caption, initial = '') {
   return input;
 }
 
-export default class StationSavesPanel {
+export default class SceneSavesPanel {
   constructor(progress) { this.progress = progress; }
 
   open() {
     if (this.dialog?.open) return;
     const dialog = this.dialog = element(document.fullscreenElement || document.body, 'dialog', null, 'st-scene-saves');
-    const studio = this.progress.monitors.ctx.studio;
+    const {ctx} = this.progress, studio = ctx.studio;
     const room = studio?.room;
     const opener = document.activeElement;
     const head = element(dialog, 'header');
@@ -43,7 +43,7 @@ export default class StationSavesPanel {
       if (room.role === 'host') button(dialog, 'Guardar sala', () => this.act('save'), 'primary');
       button(dialog, 'Mis sesiones recientes', () => { this.close(); studio.open('rooms'); });
     } else {
-      element(dialog, 'p', 'Crea una copia del recorrido con el progreso, la instalación y la posición de los paneles en este navegador.');
+      element(dialog, 'p', this.progress.description);
       const form = element(dialog, 'form');
       this.name = nameField(form, 'Nombre de la escena');
       this.name.placeholder = 'Opcional';
@@ -60,10 +60,15 @@ export default class StationSavesPanel {
     dialog.addEventListener('close', () => {
       dialog.remove();
       if (this.dialog === dialog) this.dialog = null;
+      if (!studio) {
+        ctx.publicDialogOpen = !!document.querySelector('dialog[open]');
+        ctx.input?.reset();
+      }
       if (opener?.isConnected) opener.focus({preventScroll:true});
     }, {once:true});
     if (document.pointerLockElement) document.exitPointerLock();
     dialog.showModal();
+    if (!studio) ctx.publicDialogOpen = true;
     if (!room) this.act('status');
   }
 
@@ -78,7 +83,7 @@ export default class StationSavesPanel {
       if (dialog !== this.dialog || !dialog.open) return;
       if (action === 'resume' && ok) { this.close(); return; }
       this.status.textContent = this.progress.message;
-      if (!this.progress.monitors.ctx.studio?.room) {
+      if (!this.progress.ctx.studio?.room) {
         if (ok && ['save','new'].includes(action)) this.name.value = '';
         this.renderList();
       }

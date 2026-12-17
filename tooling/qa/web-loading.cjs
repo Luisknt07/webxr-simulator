@@ -7,6 +7,121 @@ const {staticServer} = require('../../apps/public-viewer/tests/browser.cjs');
 const {withBrowser} = require('./workspace-production.cjs');
 const {verifyPublic} = require('../deploy/verify-public.cjs');
 
+async function checkPublicControls(b,museum,mobile) {
+  const ready = (expr,reason)=>b.until(()=>b.evaluate(expr),reason,16000);
+  const click = selector=>b.call(selector=>document.querySelector(selector).click(),selector);
+  const visible = await b.call(()=>{
+    const visible = node => {
+      const r = node.getBoundingClientRect();
+      return r.width>0 && r.height>0 && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    };
+    return [...document.querySelectorAll('[data-st-action=edit],[data-st-action=save],[data-tour-tool]')]
+      .filter(visible).map(node=>node.dataset.stAction||node.dataset.tourTool);
+  });
+  for (const id of ['edit','save','flight','controls']) assert(visible.includes(id),id+' no está disponible en '+visible.join(','));
+  assert.equal(visible.includes('workshop'),museum);
+  await click('[data-tour-tool=flight]');
+  await ready('smartTwinViewer.context.desktopFlight && !!smartTwinViewer.context.scene.getObjectByName("Dron de inspección")','El dron no despegó.');
+  if (mobile) assert(await b.evaluate('!smartTwinViewer.context.input.flightTouch.hidden'));
+  const height = 'smartTwinViewer.context.cameraRig.position.y';
+  const y = await b.evaluate(height);
+  if (mobile) {
+    const up = await b.call(()=>{
+      const r=document.querySelector('[data-flight-axis=up]').getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};
+    });
+    await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[up]});
+  } else await b.send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyQ',key:'q'});
+  await ready(height+'>'+ (y+.15),'El dron no subió.');
+  if (mobile) await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  else await b.send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyQ',key:'q'});
+  await click('[data-tour-tool=flight]');
+  await ready('!smartTwinViewer.context.desktopFlight && !smartTwinViewer.context.scene.getObjectByName("Dron de inspección")','El dron no aterrizó.');
+  for (const page of ['controls','guide','camera']) {
+    await click('[data-tour-tool='+page+']');
+    assert(await b.call((page,museum)=>{
+      const panel = document.getElementById('viewer-menu-'+page);
+      return panel.getClientRects().length>0 && !panel.hidden &&
+        (page==='camera' ? panel.querySelectorAll('[data-camera-mode]').length===2 && !!panel.querySelector('.scene-capture-toolbar')
+          : !museum || !/montacargas/i.test(panel.innerText));
+    },page,museum),'Página incorrecta · '+page);
+    await click('#viewer-menu-close');
+  }
+  const save = async ()=>{
+    await click('[data-st-action=save]');
+    await ready('!!document.querySelector(".st-scene-saves[open] input:enabled")','No se abrió Guardar.');
+  };
+  const pose = ()=>b.call(()=>{
+    const c=smartTwinViewer.context;
+    return [...c.camera.getWorldPosition(c.camera.position.clone()).toArray(),...c.camera.quaternion.toArray()]
+      .map(n=>Math.round(n*100));
+  });
+  const location = await pose();
+  if (museum) await b.call(async()=>{
+    const ctx=smartTwinViewer.context,w=ctx.workshop,boardId=w.items.find(i=>i.kind==='board').id;
+    await w.send('create',{item:{kind:'stroke',boardId,points:[[0,0,0],[.1,.2,0]]}});
+  });
+  await save();
+  const label = (museum?'Sala':'Bodega')+(mobile?' táctil':' escritorio');
+  const existing = await b.call(()=>[...document.querySelectorAll('.st-scene-saves li strong')].map(node=>node.textContent));
+  assert(existing.every(text=>text.startsWith(museum?'Sala':'Bodega')),'Copias de otro escenario.');
+  await b.call(name=>{
+    const form=document.querySelector('.st-scene-saves form');
+    form.querySelector('input').value=name;
+    form.requestSubmit();
+  },label);
+  await ready('document.querySelector(".st-scene-saves li strong")?.textContent==='+JSON.stringify(label),'No se guardó la copia.');
+  await click('.st-scene-saves header button');
+  await ready('!smartTwinViewer.context.publicDialogOpen','Bloqueo después de guardar.');
+  if (!visible.includes('video')) await click('.st-tour-more');
+  await click('[data-tour-tool=video]');
+  await checkVideo(b);
+  if (museum) await b.call(async()=>{
+    const c=smartTwinViewer.context,map=c.editorGraffitiArea.wall.material.map,w=c.workshop;
+    const canvas=map.image,pen=canvas.getContext('2d');
+    pen.fillStyle='#fff';pen.fillRect(0,0,canvas.width,canvas.height);map.needsUpdate=true;
+    await w.send('clear-board',{id:w.items.find(i=>i.kind==='board').id});
+  });
+  await save();
+  await click('.st-scene-saves li button');
+  await ready('!document.querySelector(".st-scene-saves[open]") && !smartTwinViewer.context.publicDialogOpen','No se restauró la copia.');
+  assert.deepEqual(await pose(),location,'La copia debe recuperar la cámara del visitante.');
+  if (museum) assert(await b.call(async()=>{
+    const c=smartTwinViewer.context,canvas=c.editorGraffitiArea.wall.material.map.image,w=c.workshop;
+    if (!w.items.some(i=>i.kind==='stroke'&&i.boardId)) return false;
+    await w.send('clear-board',{id:w.items.find(i=>i.kind==='board').id});
+    const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
+    for (let i=0;i<data.length;i+=4) if(data[i]>data[i+1]+30) return true;
+    return false;
+  }),'No se restauraron los trazos guardados en la pizarra y el muro.');
+  return visible;
+}
+
+async function checkVideo(b) {
+  await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) iframe")'),'No se mostró la lista de YouTube.');
+  const monitor=await b.call(async ()=>{
+    const w=smartTwinViewer.context.workshop,item=w.items.find(i=>i.kind==='browser');
+    const frame=document.querySelector('.studio-station-browser:not([inert]) iframe');
+    const screen=frame.closest('.studio-station-browser');
+    let blocked=false;
+    try {await w.setAddress(item.id,'https://example.test/');} catch(error) {blocked=/desactivada/.test(error.message);}
+    const ctx=smartTwinViewer.context,eye=ctx.camera.getWorldPosition(ctx.camera.position.clone()),rect=frame.getBoundingClientRect();
+    return {src:frame.src,blocked,
+      clear:ctx.collisionWorld.canOccupyCapsule(eye,{radius:.25,height:1.65,eyeHeight:1.65}),
+      within:rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight,
+      fullPanel:frame.clientWidth===screen.clientWidth && frame.clientHeight===screen.clientHeight && frame.clientHeight>0,
+      extraControls:!!screen.querySelector('a,button,input'),
+      hasAddress:w.canSetAddress(item)||!!w.view.nodes.get(item.id).address||!!document.querySelector('.studio-monitor-address')};
+  });
+  const url = new URL(monitor.src);
+  assert.equal(url.origin + url.pathname,'https://www.youtube-nocookie.com/embed/videoseries');
+  assert.equal(url.searchParams.get('list'),'RD0aEWOrRry9A');
+  assert.equal(url.searchParams.get('autoplay'),'1');
+  assert(monitor.within && monitor.clear,'La vista del monitor debe caber en la pantalla desde un punto despejado. '+JSON.stringify(monitor));
+  assert(monitor.fullPanel && !monitor.extraControls,'El reproductor debe ocupar todo el monitor sin controles adicionales.');
+  assert(monitor.blocked && !monitor.hasAddress);
+}
+
 async function checkHallTools(b,mobile) {
   const controls = await b.call(()=>{
     const ctx = smartTwinViewer.context, signs = [], active = [];
@@ -80,21 +195,7 @@ async function checkHallTools(b,mobile) {
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
   await go('Monitor web');
-  await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) iframe")'),'No se mostró la lista de YouTube.');
-  const monitor=await b.call(async ()=>{
-    const w=smartTwinViewer.context.workshop,item=w.items.find(i=>i.kind==='browser');
-    const frame=document.querySelector('.studio-station-browser:not([inert]) iframe');
-    const screen=frame.closest('.studio-station-browser');
-    let blocked=false;
-    try {await w.setAddress(item.id,'https://example.test/');} catch(error) {blocked=/desactivada/.test(error.message);}
-    return {src:frame.src,blocked,
-      fullPanel:frame.clientWidth===screen.clientWidth && frame.clientHeight===screen.clientHeight && frame.clientHeight>0,
-      extraControls:!!screen.querySelector('a,button,input'),
-      hasAddress:w.canSetAddress(item)||!!w.view.nodes.get(item.id).address||!!document.querySelector('.studio-monitor-address')};
-  });
-  assert.equal(monitor.src,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=RD0aEWOrRry9A');
-  assert(monitor.fullPanel && !monitor.extraControls,'El reproductor debe ocupar todo el monitor sin controles adicionales.');
-  assert(monitor.blocked && !monitor.hasAddress);
+  await checkVideo(b);
   await go('Pintar muro');
   await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');
   await b.evaluate('document.querySelector(\'.museum-paint button[aria-label="Coral"]\').click()');
@@ -227,6 +328,7 @@ async function run() {
             report.visits.at(-1).tools = await checkHallTools(b,mobile);
             report.visits.at(-1).collisions = await checkHall(b,mobile);
           }
+          report.visits.at(-1).shortcuts = await checkPublicControls(b,museum,mobile);
           if (museum && !mobile) {
             for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1'],[6,'panorama2'],[7,'panorama3'],[8,'panorama4'],[9,'panorama5']]) {
               await b.call(id=>{smartTwinViewer.context.goto=id;},index);

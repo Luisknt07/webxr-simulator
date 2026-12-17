@@ -59,8 +59,7 @@ async function generate(root = __layout.map(path.resolve(__layout.oldDir("script
         title: 'Pizarra de operaciones', pattern: 'grid', backgroundColor: '#f2f8f7', penWidthMm: 6
       });
       configure('custom-demo-workshop-browser', 'workshopBrowser', {
-        title: 'Monitor web', startMode: 'home', showAddress: true, showGuide: true, showShare: false,
-        homeHeading: 'Monitor web de la bodega', homeText: 'Abre una página o un video con la barra de direcciones. Usa la pantalla contigua para las presentaciones de la sala.',
+        title: 'Monitor web', ...schema.studio.demoWorkshopPanels.youtubeMonitor,
         backgroundColor: '#12364b', accentColor: '#61dbbf'
       });
       configure('custom-demo-facility-plan', 'facilityPlan', {

@@ -5,6 +5,19 @@ opens at `#demostracion` and the warehouse at `#demostracion/vr-robot-dispatch`.
 The ordered list in `projects/smarttwin/public-scenes.js` drives navigation,
 packaging, publication checks and the public API. Keep personal projects out of it.
 
+Both scenes mount the header, navigation, drone and capture toolbar through
+`PublicControls.js`. Supply the scene's destinations and progress adapter there.
+The shared save history uses IndexedDB and separate scene keys. The museum
+stores the room, camera, panel layout, strokes and a PNG of the painted wall.
+The warehouse keeps its simulation history and its independent presentation
+screen. Editing a project still requires the workspace.
+
+The YouTube shortcut focuses the authored monitor. Only an explicit visit
+requests playback. The player keeps its own play, volume and fullscreen controls.
+Both demos use the playlist in `demo-workshop-panels.cjs`. When changing it, run
+`node tooling/assets/generate-public-scenes.js --only=vr-robot-dispatch` before
+building. Existing user projects retain their own panel settings.
+
 The museum reuses the native stations, portals and deferred room textures.
 Each room binds its native root to the shared collision world on entry. The
 visitor capsule follows real support and the teleport marker checks the landing

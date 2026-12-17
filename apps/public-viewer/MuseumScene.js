@@ -20,7 +20,8 @@ import * as photo from '../../modules/turismo/functions/museo/rooms/Photogrammet
 import * as vertigo from '../../modules/turismo/functions/museo/rooms/Vertigo.js';
 import * as stereo from '../../modules/turismo/functions/museo/rooms/PanoramaStereo.js';
 import * as panorama from '../../modules/turismo/functions/museo/rooms/Panorama.js';
-import {mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
+import {mountPublicControls} from './PublicControls.js';
+import SceneProgress from '../../packages/navigation-ui/SceneProgress.js';
 import {installNativeBehaviorAdapters} from '../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 import surfaces from '../../packages/tools/collaboration/shared/workshop-surfaces.cjs';
 import gallery from '../../packages/project-model/shared/original-gallery.cjs';
@@ -39,6 +40,63 @@ const stations = [
   // Midpoint of the slanted left mallet shaft, above the rim of the stand.
   {id:'music', label:'Xilófono', position:[1.706,.99,-2.018], yaw:-Math.PI/2, distance:1.15}
 ];
+
+// The gallery uses the same local save history as the warehouse. Keep
+// simulation code and private room state out of the public museum bundle.
+class MuseumProgress extends SceneProgress {
+  constructor(ctx, project, go, active) {
+    super(ctx);
+    this.go = go;
+    this.isCurrent = active;
+    this.key = JSON.stringify(['local',project.id,project.revision,'museum']);
+    this.description = 'Guarda en este navegador tu vista, la posición de los paneles, los trazos de la pizarra y la pintura del muro.';
+    this.originalScope = this.key;
+    this.original = {room:0,layout:{},drawings:[]};
+  }
+
+  scope() { return this.key; }
+
+  async capture() {
+    const {ctx} = this, {workshop} = ctx;
+    await workshop.queue.catch(()=>{});
+    const canvas = ctx.editorGraffitiArea.wall.material.map.image;
+    const data = {
+      room:ctx.room,
+      layout:workshop.view.capturePanelLayout(),
+      drawings:workshop.sessionItems.filter(item=>item.kind==='stroke')
+    };
+    const paint = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if (!paint) throw Error('No se pudo guardar el mural.');
+    return {...data,paint};
+  }
+
+  async restore(data, current) {
+    const {ctx} = this, {workshop} = ctx;
+    if (!Number.isInteger(data.room) || !rooms[data.room]) {
+      throw Error('La vista guardada no es válida.');
+    }
+    const image = data.paint ? await createImageBitmap(data.paint) : null;
+    try {
+      if (!current()) return;
+      // Workshop edits are only allowed while the native hall is active.
+      await this.go(0);
+      if (!current()) return;
+      if (ctx.room) throw Error('No se pudo abrir el taller.');
+      await workshop.send('restore-local-drawings',{drawings:data.drawings});
+      if (!current()) return;
+      workshop.view.restorePanelLayout(data.layout);
+      const map = ctx.editorGraffitiArea.wall.material.map;
+      const canvas = map.image, pen = canvas.getContext('2d');
+      pen.fillStyle = '#fff';
+      pen.fillRect(0,0,canvas.width,canvas.height);
+      if (image) pen.drawImage(image,0,0);
+      map.needsUpdate = true;
+      if (data.room) await this.go(data.room);
+      if (!current()) return;
+      if (ctx.room !== data.room) throw Error('No se pudo abrir la sala guardada.');
+    } finally {image?.close();}
+  }
+}
 
 function mountPaintControls(browser) {
   const ctx = browser.context, area = ctx.editorGraffitiArea, spray = ctx.raycontrol.states.graffiti;
@@ -161,6 +219,7 @@ function mountHallTools(browser, options) {
         workshop.view.restoreFrame(panel);
         panel.bar.setMode('open');
         if (station.id === 'board') workshop.stationAction('draw',id);
+        if (station.id === 'web') surface.playYouTube(id);
       }
     },
     update() {
@@ -238,7 +297,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
   let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools;
   const browser = createBrowserHost({container:byId('viewer'), label:'Museo interactivo', fov:76, far:10000, notify:notice,
     inputBlocked:()=>loading || ctx.publicDialogOpen,
-    input:{desktopPointerLock:true,time:()=>time,canInteract:()=>!loading && !ctx.publicDialogOpen,
+    input:{desktopPointerLock:true,flightCollisions:true,time:()=>time,canInteract:()=>!loading && !ctx.publicDialogOpen,
       consumeSelect:source=>{
         if (source || ctx.room !== 0 || ctx.workshopToolActive || ctx.publicDialogOpen || loading) return false;
         const hand = ctx.desktopController, prior = hand.userData.grabbing;
@@ -246,7 +305,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
       }}});
   const ctx = browser.context, retire = onBrowser(browser), events = new AbortController();
   const listen = (node,type,fn) => node.addEventListener(type,fn,{signal:events.signal});
-  const menu = document.createElement('dialog'), help = new XRAccessDialog(ctx), hint = byId('navigation-hint');
+  const help = new XRAccessDialog(ctx), hint = byId('navigation-hint');
   const assets = museum.resources(JSON.parse(JSON.stringify(catalog)));
   const roomAssets = new RoomAssets(ctx.renderer,assets,{getLimits:()=>ctx.graphics.getLimits()});
   ctx.roomAssets = roomAssets;ctx.assets = assets;ctx.shaders = shaders;ctx.editorRoots = {};
@@ -264,11 +323,9 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
   ctx.renderer.staticBasisWorker = true;
   const sun = new THREE.DirectionalLight(0xeeffff),fill = new THREE.DirectionalLight(0xfff0ee,.3);
   sun.position.set(.2,1,.1);fill.position.set(-.2,-1,-.1);ctx.scene.add(sun,fill);
-  const overview = byId('overview'), toggle = byId('viewer-menu-toggle');
-  const previousControls = toggle.getAttribute('aria-controls');
+  const overview = byId('overview');
   browser.onDispose(()=>{
-    stopped = true; events.abort(); cancelLoad?.(); help.dispose(); menu.remove();
-    toggle.setAttribute('aria-controls',previousControls); toggle.setAttribute('aria-expanded','false');
+    stopped = true; events.abort(); cancelLoad?.(); help.dispose();
     if (entered) rooms[ctx.room].exit(ctx);
     delete ctx.collisionWorld; delete ctx.resetCollisionPose; delete ctx.beforeXRInput;
     ctx.raycontrol.deactivateAll();
@@ -292,6 +349,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     }
     const floor = collision.walkingSupport(new THREE.Vector3(x,1.65,z), {eyeHeight:1.65});
     const base = floor === null ? 0 : floor + .002;
+    ctx.desktopFlight = false;ctx.desktopFlightAnchor = null;
     ctx.input.reset();ctx.resetCollisionPose();ctx.cameraRig.quaternion.set(0,0,0,1);
     if (ctx.vrMode) {
       ctx.cameraRig.position.y = base + (ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0);
@@ -343,32 +401,19 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     const resume = ()=>{if(ctx.audioListener.context.state === 'suspended')ctx.audioListener.context.resume().catch(()=>{});};
     listen(document,'pointerdown',resume);listen(document,'keydown',resume);
     for (const room of [hall,panorama,stereo,photo,vertigo,sound]) room.setup(ctx);
-    const close = ()=>{menu.close();ctx.publicDialogOpen = false;toggle.setAttribute('aria-expanded','false');};
+    const progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
+    const controls = mountPublicControls(browser,{
+      sceneId:'original-hall',notice,openEditor,progress:()=>progress,
+      stations,visit:station=>go(0,station),
+      openVideo:()=>go(0,stations.find(s=>s.id==='web')),
+      blocked:()=>loading ? 'Espera a que termine la visita.' : ctx.room ? 'Vuelve a la Sala principal para volar.' : '',
+      actions:[{id:'workshop',label:'Taller',icon:'edit',action:()=>controls.openMenu()}]
+    });
+    const close = controls.closeMenu;
     tools = mountHallTools(browser, {notice,close,openRooms,project:snapshot.project});
     enter(0);ctx.world.execute(0,0);
-    const shortcuts = mountTourShortcuts({document,onInteract(){ctx.input.reset();ctx.desktopLook.unlock();},actions:[
-      {id:'scenes',label:'Escenarios',icon:'scenes',action:()=>byId('back-scenes').click()},
-      {id:'overview',label:'Volver a la sala',icon:'overview',action:()=>go(0)},
-      {id:'workshop',label:'Taller',icon:'edit',action:()=>toggle.click()}
-    ]});
-    shortcuts.root.querySelector('.st-tour-more').hidden = true;
-    browser.onDispose(()=>shortcuts.dispose());
     listen(overview,'click',()=>go(0));
-    menu.className = 'viewer-access-dialog museum-menu';menu.id = 'museum-menu';
-    menu.setAttribute('aria-label','Menú del museo');document.body.appendChild(menu);
-    const title = document.createElement('h2');title.textContent = 'Sala principal';menu.appendChild(title);
-    const message = document.createElement('p');message.textContent = 'Acércate para leer los paneles. Elige una herramienta para ir al taller o explora las puertas y las esferas.';menu.appendChild(message);
-    toggle.setAttribute('aria-controls',menu.id);
-    const action = (label,run)=>{
-      const button = document.createElement('button');button.type = 'button';button.textContent = label;
-      listen(button,'click',()=>{close();run();});menu.appendChild(button);
-    };
-    action('Continuar',()=>{});action('Volver a la sala',()=>go(0));
-    for (const station of stations) action(station.label,()=>go(0,station));
-    action('Escenarios',()=>byId('back-scenes').click());
-    action('Sala grupal',openRooms);action('Editar escenario',()=>openEditor('original-hall'));action('Inicio',()=>byId('home-link').click());
-    listen(toggle,'click',()=>{ctx.input.reset();ctx.desktopLook.unlock();ctx.publicDialogOpen = true;menu.showModal();toggle.setAttribute('aria-expanded','true');});
-    listen(menu,'cancel',close);
+    let uiElapsed = 0;
     let centerXR = false;
     ctx.beforeXRInput = () => {if (centerXR) {centerXR = false;pose(ctx.room);}};
     browser.mountXR(byId('xr-action'), {className:'viewer-xr-button',spawn:[entry[0][0],0,entry[0][1]],
@@ -384,9 +429,15 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
         const [left,right,back,front] = bounds[ctx.room] || [0,0,0,0], rig = ctx.cameraRig.position;
         rig.x = THREE.Math.clamp(rig.x,left,right);rig.z = THREE.Math.clamp(rig.z,back,front);
       }
+      controls.beforeRender(performance.now());
       time += delta;ctx.world.execute(delta,time);rooms[ctx.room].execute(ctx,delta,time);
       if (!ctx.room) tools.update();
-    },after(){if (!loading && !ctx.room) tools.after();}});
+    },after({delta}){
+      if (!loading && !ctx.room) tools.after();
+      controls.afterRender();
+      uiElapsed += delta;
+      if (uiElapsed > .2) {uiElapsed = 0;controls.update();}
+    }});
     window.smartTwinViewer = Object.freeze({
       context:ctx, dispose:()=>browser.dispose(),
       getStats() {

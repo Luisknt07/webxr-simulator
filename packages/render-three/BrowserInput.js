@@ -269,7 +269,9 @@ export default class BrowserInput {
         this.flightDirection.copy(this.forward).multiplyScalar(clamp(y)).addScaledVector(this.right, clamp(x)); this.flightDirection.y += clamp(z); if (this.flightDirection.lengthSq() > 1) this.flightDirection.normalize();
         const seconds = Number.isFinite(delta) ? Math.min(.1, Math.max(0, delta)) : 0, speed = this.flightBoost || key('ControlLeft') || key('ControlRight') ? 9 : 3;
         ctx.camera.getWorldPosition(this.from); this.to.copy(this.from).addScaledVector(this.flightDirection, seconds * speed); this.to.y = Math.max(1.65, Math.min(30, this.to.y));
-        ctx.cameraRig.position.add(this.to.sub(this.from));
+        const target = this.options.flightCollisions && ctx.collisionWorld
+          ? ctx.collisionWorld.moveSphere(this.from, this.to, .18) : this.to;
+        ctx.cameraRig.position.add(target.sub(this.from));
       } else if (x || y) {
         ctx.camera.getWorldDirection(this.forward); this.forward.y = 0; this.forward.normalize(); this.right.crossVectors(this.forward, UP).normalize();
         const seconds = Number.isFinite(delta) ? Math.min(.1, Math.max(0, delta)) : 0, speed = this.running || key('ShiftLeft') || key('ShiftRight') ? 4 : 2;
