@@ -1,3 +1,4 @@
+import SketchCursor from './SketchCursor.js';
 import {paintStroke} from './SketchRender.js';
 import sketch from '../shared/sketch.cjs';
 
@@ -48,6 +49,7 @@ const pressed=(el,on)=>el.setAttribute('aria-pressed',String(on));
 export default class SketchPanel {
   constructor(workshop) {
     this.w=workshop;this.dom=workshop.dom;
+    this.cursor=new SketchCursor(this);
     this.wallWidth=20;this.wallOpacity=1;
     this.root=add(this.dom.body,'aside','st-sketch');
     this.root.hidden=true;
@@ -143,6 +145,7 @@ export default class SketchPanel {
        !w.canDrawBoard(this.sheet.id)))this.closeSheet();
     const zoomHidden=this.expanded||this.wall||this.sheet||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId);
     if(this.zoomButton.hidden!==!!zoomHidden)this.zoomButton.hidden=!!zoomHidden;
+    this.cursor.tick();
     const draw=show&&!this.wall&&!this.sheet;
     if(this.dom.body.classList.contains('sketch-active')!==draw)this.dom.body.classList.toggle('sketch-active',draw);
   }
@@ -224,7 +227,7 @@ export default class SketchPanel {
     button(bar,'Alejar',()=>fit(zoom-.5),'shrink');
     const factor=button(bar,'Ajustar a pantalla',()=>fit(1));
     button(bar,'Acercar',()=>fit(zoom+.5),'plus');
-    const move=button(bar,'Desplazar papel',()=>{pan=!pan;pressed(move,pan);canvas.style.cursor=pan?'grab':'crosshair';},'move');
+    const move=button(bar,'Desplazar papel',()=>{pan=!pan;pressed(move,pan);canvas.style.cursor=pan?'grab':'';},'move');
     button(bar,'Deshacer',()=>this.run(()=>w.undoInk()),'undo');
     button(bar,'Cerrar vista ampliada',()=>this.closeSheet(),'close');
     const hit=e=>{
@@ -239,7 +242,7 @@ export default class SketchPanel {
       input.stroke?.end(cancelled);
       if(canvas.hasPointerCapture(input.id))canvas.releasePointerCapture(input.id);
     };
-    this.sheet={stage,entry,id,end};
+    this.sheet={stage,entry,id,end,canvas,get pan(){return pan;}};
     this.root.classList.add('sk-focused');
     this.dom.body.classList.add('sketch-sheet-active');
     canvas.onpointerdown=e=>{
@@ -264,5 +267,5 @@ export default class SketchPanel {
     };
     fit(1);this.sync();
   }
-  dispose(){this.closeSheet();this.dom.body.classList.remove('sketch-active');this.root.remove();}
+  dispose(){this.closeSheet();this.cursor.dispose();this.dom.body.classList.remove('sketch-active');this.root.remove();}
 }

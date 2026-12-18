@@ -1076,3 +1076,59 @@ test('measured hand joints still drive a 3D stroke without a target ray and rele
   assert(!right.controller.userData.xrSketchGrip);
  }finally{w.dispose();}
 });
+
+test('both demo boards expose one floor-mounted tape, independent sample sizes and a reachable XR grip',async()=>{
+ for(const [objectId,side] of [['custom-museum-board',-1],['custom-demo-workshop-board',1]]){
+  const f=fixture(),{w,studio,root,scene}=f;
+  try{
+   const owner=new THREE.Group(),board=behaviorSchema.defaultBehavior('workshopBoard');
+   owner.position.set(-3,1.6,2);owner.rotation.y=Math.PI/2;owner.scale.set(1.25,1.25,1.25);
+   Object.assign(owner.userData,{editorId:objectId,editorDescriptor:{type:'workshopSurface'},editorBehaviors:[board]});
+   root.add(owner);
+   studio.editor.document={getObjects:()=>[owner],getBehaviors:()=>[board]};
+   studio.editor.changeVersion=1;w.tick();scene.updateMatrixWorld(true);
+   const entry=w.view.nodes.get(schema.surfaces.itemId('board',objectId));
+   const {bench,frame}=entry;
+   assert(bench);assert.equal(bench.tape.parent,bench.root);
+   assert(!frame.getObjectById(bench.tape.id));
+   const origin=bench.root.getWorldPosition(new THREE.Vector3());
+   assert(Math.abs(origin.y)<1e-6);assert.equal(Math.sign(2-origin.z),side);
+   const meshes=bench.targets.filter(o=>o.userData.workshopSample);
+   assert.equal(meshes.length,2);assert(bench.targets.every(o=>o.userData.editorCollisionBody));
+   assert.equal(new Set(entry.planes).size,entry.planes.length);
+   for(const o of entry.planes.filter(o=>o.userData.workshopAction==='tape')){
+    assert.equal(hitHandle({object:o,uv:{x:.01,y:.99}}),null,'Tapping the case cannot resize the board.');
+   }
+   for(const [i,mesh] of meshes.entries()){
+    w.setMode('dimensions');
+    const center=mesh.getWorldPosition(new THREE.Vector3());
+    const ray=new THREE.Ray(center.clone().add(new THREE.Vector3(.65,.75,0)),new THREE.Vector3(-.65,-.75,0).normalize());
+    assert.equal(w.meter.aim({sketchRay:ray}).object,mesh);
+    await w.meter.press({sketchRay:ray});await w.queue;
+    const cm=w.captureMeasures().at(-1).metrics.dimensions.map(n=>Math.round(100*n));
+    assert.deepEqual(cm,i?[16,16,16]:[30,15,20]);
+   }
+   w.setMode('distance');
+   for(const x of [-.5,.5]){
+    const ray=new THREE.Ray(bench.root.localToWorld(new THREE.Vector3(x,1.45,.26)),new THREE.Vector3(0,-1,0));
+    await w.meter.press({sketchRay:ray});
+   }
+   await w.queue;
+   assert(Math.abs(w.captureMeasures().at(-1).metrics.length-1)<1e-9);
+   w.setMode('select');w.tick();
+   const hand=trackWorkshopHand(f);
+   hand.grip.position.copy(bench.tape.localToWorld(new THREE.Vector3().fromArray(bench.tape.userData.gripCenter)));
+   hand.controller.userData.xrHandContact.pinching=true;w.tick();w.tick();
+   assert.equal(w.mode,'distance');assert.equal(w.xrTools.controller,hand.controller);
+   assert.equal(w.xrTools.held.userData.sketchTool,'tape');
+   assert(!bench.tape.visible&&bench.back.visible);
+   w.controlPress({object:bench.back},hand.controller);w.tick();
+   assert.equal(w.mode,'select');assert(bench.tape.visible&&!bench.back.visible);
+   const before=bench.root.getWorldPosition(new THREE.Vector3());
+   frame.position.x+=1;frame.scale.setScalar(.5);scene.updateMatrixWorld(true);
+   assert(before.distanceTo(bench.root.getWorldPosition(new THREE.Vector3()))<1e-6);
+   studio.editor.document.getObjects=()=>[];studio.editor.changeVersion++;w.tick();
+   assert(!root.getObjectById(bench.tape.id));
+  }finally{w.dispose();}
+ }
+});

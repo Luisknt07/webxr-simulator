@@ -158,6 +158,13 @@ puntos se envían por lotes de hasta 128 muestras o cada 400 ms mientras hay
 movimiento. **Deshacer** elimina el último trazo propio de la herramienta activa
 con todos sus lotes.
 
+### Dibujar en ordenador y móvil
+
+Al mover el ratón o tocar la pizarra, el útil de Sketch seleccionado sustituye
+a la mirilla. La punta coincide con el lugar donde se registra el trazo. Al
+acercarse al borde, el mango cambia de lado. También funciona al ampliar la
+pizarra. El modo **Desplazar papel** oculta el útil mientras desplazas la hoja.
+
 ### Usar la mano en realidad virtual
 
 Acerca el pulgar y el índice al mango de la bandeja. Haz pinza o aprieta el
@@ -178,8 +185,20 @@ rastreada conserva las articulaciones que proporciona el visor.
 
 ## Metro y cotas
 
-En ambas demos se abre desde **Menú → Metro y cotas**. En RV puedes coger el
-metro amarillo de la bandeja o abrir la pestaña **Metro** de la paleta.
+En las dos demos, **Menú → Mesa de medición** te lleva junto a la pizarra.
+Mirando de frente, la mesa queda a la izquierda en la Sala y a la derecha en
+la Bodega. En RV, acerca la mano al metro amarillo y haz pinza o usa el agarre
+del mando. En móvil y ordenador, toca el metro o pulsa **Tomar metro**.
+
+1. Marca los extremos de la regla del borde para practicar con un metro.
+2. Elige **Objeto** y selecciona el bloque verde de 30 × 15 × 20 cm o el cubo
+   naranja de 16 cm de lado. Compara el resultado con la etiqueta frontal.
+3. Usa **Deshacer** para quitar la última cota. Para guardar el metro en su
+   sitio, selecciona la base vacía, **Devolver** o **Soltar** en RV.
+
+También puedes medir desde donde estés con **Menú → Metro y cotas** o la
+pestaña **Metro** de la paleta de RV. Las demás pizarras conservan el útil
+en la bandeja.
 
 - **Distancia**. Marca un inicio y un extremo. La lectura cambia al apuntar.
   El imán ajusta el punto a vértices cercanos del triángulo alcanzado.

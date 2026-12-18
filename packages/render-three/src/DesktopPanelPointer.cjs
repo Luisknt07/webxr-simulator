@@ -72,7 +72,13 @@ function createRouter(ctx, canvas, doc, win) {
       break;
     }
   }
+  // Notify tool overlays before a panel consumes the event. Coalesced
+  // points still drive the stroke, only the newest sample moves the tool.
+  function sample(event){
+    if(event)for(const source of sources)source.buttons?.sample?.(event);
+  }
   function down(event) {
+    sample(event);
     if (drag) return;
     consumeClick = false;
     if (event.button !== 0 || event.target !== canvas || ctx.vrMode || ctx.renderer.xr?.isPresenting || !aim(event,true)) return;
@@ -104,6 +110,7 @@ function createRouter(ctx, canvas, doc, win) {
     if (!doc.pointerLockElement) canvas.setPointerCapture?.(drag.id);
   }
   function move(event) {
+    sample(event);
     if(!drag){
       if(event.target===canvas && !ctx.vrMode && !doc.pointerLockElement && ctx.workshopToolActive && aim(event,false)){
         for(const source of sources)source.buttons?.hoverRay?.(raycaster.ray);
@@ -121,6 +128,7 @@ function createRouter(ctx, canvas, doc, win) {
     }
   }
   function end(event) {
+    if(event?.type!=='lostpointercapture')sample(event);
     if (!drag || (event?.pointerId != null && drag.id !== event.pointerId)) return;
     const {source,entry,controller,id,button,stroke,space} = drag;
     drag = null;
@@ -158,7 +166,7 @@ function createRouter(ctx, canvas, doc, win) {
   function lockChange() {
     if (drag?.locked && doc.pointerLockElement !== canvas) end();
   }
-  const handlers = {pointerdown:down,pointermove:move,pointerup:end,pointercancel:end,lostpointercapture:end,blur:end,
+  const handlers = {pointerout:sample,pointerdown:down,pointermove:move,pointerup:end,pointercancel:end,lostpointercapture:end,blur:end,
     mousedown:mouse,mousemove:mouse,mouseup:mouse,click:mouse};
   for (const [name,fn] of Object.entries(handlers)) win.addEventListener(name,fn,true);
   win.addEventListener('wheel',wheel,{capture:true,passive:false});

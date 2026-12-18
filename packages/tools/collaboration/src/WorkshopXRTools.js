@@ -114,9 +114,12 @@ export default class WorkshopXRTools {
     grip.updateWorldMatrix(true,false);
     let best=.072,match;
     for(const [id,entry] of w.view.nodes){
-      if(!entry.boardTools||entry.bar?.mode!=='open'||!w.canDrawBoard(id))continue;
+      if(!entry.boardTools||!w.canDrawBoard(id))continue;
       for(const tool of entry.boardTools){
-        if(!tool.visible||!tool.userData.sketchTool)continue;
+        if(!tool.visible||!tool.userData.sketchTool||entry.bar?.mode!=='open'&&tool!==entry.bench?.tape)continue;
+        let parent=tool.parent;
+        while(parent?.visible)parent=parent.parent;
+        if(parent)continue;
         const p=this.scratch.fromArray(tool.userData.gripCenter);
         tool.localToWorld(p);
         const distance=this.origin.setFromMatrixPosition(grip.matrixWorld).distanceTo(p);

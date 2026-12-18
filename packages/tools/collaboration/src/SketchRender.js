@@ -213,15 +213,23 @@ export function instrument(kind,ink) {
   tool.userData.gripCenter=kind==='spray'?[0,-.082,.034]:kind==='erase'?[0,0,.022]:
     kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,highlight:.052,marker:.047})[kind]];
   if(kind==='tape'){
-    const body=part('carcasa',new THREE.BoxBufferGeometry(.058,.057,.064),.052,'#13414a');
+    const shell=new THREE.Shape();
+    shell.moveTo(-.03,-.0265);shell.lineTo(.03,-.0265);shell.lineTo(.03,.005);
+    shell.quadraticCurveTo(.03,.0265,.009,.0265);shell.lineTo(-.009,.0265);
+    shell.quadraticCurveTo(-.03,.0265,-.03,.005);shell.closePath();
+    const casing=new THREE.ExtrudeBufferGeometry(shell,{depth:.054,bevelThickness:.002,bevelSize:.002,bevelSegments:2,curveSegments:5});
+    casing.translate(0,0,-.027);casing.rotateY(-Math.PI/2);
+    const body=part('carcasa',casing,.052,'#ffba21');
     body.position.y=-.013;
     const strip=part('cinta',new THREE.BoxBufferGeometry(.021,.002,.021),.0105,'#ffc241');
     const hook=part('gancho',new THREE.BoxBufferGeometry(.023,.011,.002),.001,steel,.75);
     hook.position.y=-.004;
-    const brake=part('freno',new THREE.BoxBufferGeometry(.022,.007,.021),.049,'#eb9f30');
+    const brake=part('freno',new THREE.BoxBufferGeometry(.022,.007,.021),.049,rubber);
     brake.position.y=.018;
-    const wheel=part('carrete',new THREE.CylinderBufferGeometry(.022,.022,.061,18),.052,'#f9b835');
+    const wheel=part('carrete',new THREE.CylinderBufferGeometry(.022,.022,.061,18),.052,'#153443');
     wheel.position.y=-.013;wheel.rotation.z=Math.PI/2;
+    const hub=part('eje',new THREE.CylinderBufferGeometry(.013,.013,.062,16),.052,'#ffca44',.15);
+    hub.position.y=-.013;hub.rotation.z=Math.PI/2;
   } else if(kind==='pencil') {
     shaft('grafito',0,0,.005,.00055,.0016,ink);
     shaft('cedro',0,.005,.019,.0016,.0047,'#eac294',0,6);

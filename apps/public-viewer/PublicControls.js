@@ -99,7 +99,7 @@ export function mountPublicControls(browser, {
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-measure','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -191,6 +191,31 @@ export function mountPublicControls(browser, {
     fitMonitor();
   }
   listen(byId('menu-monitor'), 'click', focusMonitor);
+  listen(byId('menu-bench'),'click',async()=>{
+    closeMenu();releaseTourInput();endFocus();
+    if(ctx.vrMode||ctx.drivingVehicle){notice('Acércate a la mesa a pie para tomar el metro.');return;}
+    // Use the same walk-mode reset as the board before framing the worktop.
+    if(museum)await visit(stations.find(s=>s.id==='board'));
+    else if(!openMonitor('board'))return;
+    if(events.signal.aborted)return;
+    const w=ctx.workshop;
+    w.setMode('select');
+    const bench=[...w.view.nodes.values()].find(row=>row.bench)?.bench;
+    if(!bench){notice('La mesa de medición no está disponible.');return;}
+    const target=bench.root.localToWorld(eye.clone().set(0,.945,0));
+    const front=bench.root.getWorldDirection(eye.clone());
+    const distance=Math.min(2.65,Math.max(.96,.66/(camera.aspect*Math.tan(camera.fov*Math.PI/360))));
+    const next=target.clone().addScaledVector(front,distance);
+    next.y=camera.getWorldPosition(eye).y;
+    if(ctx.collisionWorld&&!ctx.collisionWorld.canOccupyCapsule(next,{height:1.65,eyeHeight:1.65,radius:.25})){
+      notice('El pasillo frente a la mesa está ocupado.');return;
+    }
+    if(museum)ctx.cameraRig.position.copy(next).sub(camera.position);
+    else camera.position.copy(next);
+    ctx.cameraRig.updateWorldMatrix(true,true);
+    camera.lookAt(target);ctx.resetCollisionPose?.();
+    notice('Toma el metro amarillo y selecciona Objeto para comprobar las muestras.');
+  });
   listen(byId('menu-measure'),'click',()=>{
     closeMenu();releaseTourInput();
     if(focus?.panel.item.kind!=='board')endFocus();

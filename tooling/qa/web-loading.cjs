@@ -302,10 +302,17 @@ async function checkHallTools(b,mobile) {
     if(mobile) await touch('touchEnd',[]);
     else await mouse('mouseReleased',points.at(-1),0);
   };
+  const checkCursor=(kind,target='#viewer canvas')=>b.until(()=>b.call((kind,selector)=>{
+    const cursor=document.querySelector('.sk-tool-cursor:not([hidden])');
+    const canvas=document.querySelector(selector);
+    return cursor?.dataset.tool===(kind||smartTwinViewer.context.workshop.brush)&&
+      getComputedStyle(canvas).cursor==='none'&&getComputedStyle(document.querySelector('#reticle')).visibility==='hidden';
+  },kind,target),'Falta el útil de Sketch en '+target,6000);
   await go('Pizarra');
   const strokes = 'smartTwinViewer.context.workshop.items.filter(i=>i.kind==="stroke"&&i.boardId)';
   await press([await point('board',-.48,.08),await point('board',-.2,-.13),await point('board',.38,.26)]);
   await b.until(()=>b.evaluate(strokes+'.some(s=>s.points.length>=2)'),'Falta el trazo sobre la pizarra.');
+  await checkCursor(null);
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
   const sketchClick=sel=>b.call(sel=>document.querySelector(sel).click(),sel);
@@ -317,6 +324,7 @@ async function checkHallTools(b,mobile) {
   },x,y);
   await press([await spot(.42,.4),await spot(.6,.6)]);
   await b.until(()=>b.evaluate(strokes+'.some(s=>Math.abs(s.points[0][0]+.192)<.005)'),'Desvío al ampliar la pizarra.');
+  await checkCursor(null,'.sk-paper canvas');
   await sketchClick('.sk-sheet-actions [aria-label="Deshacer"]');
   await sketchClick('.sk-sheet-actions [aria-label="Cerrar vista ampliada"]');
   await sketchClick('.sk-launch');
@@ -325,6 +333,7 @@ async function checkHallTools(b,mobile) {
   await sketchClick('[data-sketch=ellipse]');
   await sketchClick('.sk-head button');
   await press([await point('board',-.28,.18),await point('board',.21,-.17)]);
+  await checkCursor('spray');
   const space='smartTwinViewer.context.workshop.items.filter(i=>i.kind==="stroke"&&!i.boardId)';
   await b.until(()=>b.evaluate(space+'.some(s=>s.shape==="ellipse"&&s.brush==="spray"&&s.points.length===33)'),'El aerosol 3D no siguió al puntero delante de la pizarra.');
   await press([await point('undo-stroke')]);
@@ -343,6 +352,31 @@ async function checkHallTools(b,mobile) {
   await sketchClick('.st-meter .meter-options + .meter-options button:last-child');
   await b.until(()=>b.evaluate(measures+'.length===0'),'No se deshizo la distancia.');
   await sketchClick('.meter-bar button');
+  await sketchClick('#viewer-menu-toggle');
+  await sketchClick('#menu-bench');
+  await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  await press([await point('tape')]);
+  await checkCursor('tape');
+  const samples=await b.call(()=>{
+    const c=smartTwinViewer.context;
+    const bench=[...c.workshop.view.nodes.values()].find(e=>e.bench).bench;
+    const eye=bench.root.localToWorld(c.camera.position.clone().set(0,1.65,0));
+    if(c.collisionWorld.canOccupyCapsule(eye,{radius:.25,height:1.65,eyeHeight:1.65}))return [];
+    return bench.targets.filter(o=>o.userData.workshopSample).map(o=>{
+      const p=o.getWorldPosition(eye).project(c.camera);
+      return {x:Math.round((1+p.x)*innerWidth/2),y:Math.round((1-p.y)*innerHeight/2)};
+    });
+  });
+  assert.equal(samples.length,2,'Se necesitan dos piezas y una mesa sólida.');
+  await sketchClick('.st-meter .meter-options button:nth-child(3)');
+  for(const [index,expected] of [[0,'30,15,20'],[1,'16,16,16']]){
+    await press([samples[index]]);
+    await b.until(()=>b.evaluate(measures+'.at(-1)?.metrics.dimensions.map(n=>Math.round(n*100)).join()').then(v=>v===expected),'La cota de la muestra no coincide.',6000);
+    await sketchClick('.st-meter .meter-options + .meter-options button:last-child');
+    await b.until(()=>b.evaluate(measures+'.length===0'),'No se pudo retirar la cota de la mesa.');
+  }
+  await press([await point('return-tape')]);
+  await b.until(()=>b.evaluate('smartTwinViewer.context.workshop.mode==="select"'),'No se pudo devolver el metro.',6000);
   await go('Monitor web');
   await checkMonitor(b);
   await go('Pintar muro');

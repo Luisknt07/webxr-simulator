@@ -48,6 +48,7 @@ export default class RoomWorkshop{
     // Use the actual finger/cursor hit and the same stroke path as direct XR
     // contact. Dragging across the board must not rotate the camera.
     stroke:(entry,hit,c,e)=>writing(hit)&&this.canDrawBoard(entry.item.id)?this.pointerStroke(c,hit,e,false):null,
+    sample:e=>this.sketchPanel?.cursor.sample(e),
     hoverRay:ray=>{if(this.meter.active)this.meter.mouse=ray.clone();},
     space:(ray,event)=>this.meter.active?this.meter.pointer(ray):this.mode==='pen3d'&&!this.inputBlocked&&this.editable&&!this.gesture&&!this.panelGesture?
      this.pointerStroke(null,ray,event,true):null
@@ -120,7 +121,9 @@ export default class RoomWorkshop{
     counts[kind] = (counts[kind] || 0) + 1;
     const item = schema.projectItem(id, config, ownerId);
     if (managedStation && kind !== 'facility' && demoWorkshopPanels.surfaceIds[kind] === id) item.stationSlot = kind;
-    next.set(id, {owner, config, scaleWithOwner: data.editorDescriptor?.type === schema.surfaces.descriptorType, item});
+    // Keep the door in the gallery and the floor-plan controls in the warehouse clear.
+    const benchSide=kind==='board'?(id===demoWorkshopPanels.surfaceIds.board?1:data.editorId==='custom-museum-board'?-1:0):0;
+    next.set(id, {owner, config, benchSide, scaleWithOwner: data.editorDescriptor?.type === schema.surfaces.descriptorType, item});
    }
   }
   if (!next.size && !this.projectSurfaces.size && managedStation === this.managedStation) return;
@@ -326,6 +329,7 @@ export default class RoomWorkshop{
    if (item.penWidthMm) this.width = item.penWidthMm / 1000;
   }
   if(action==='tape'){this.setMode('distance');return;}
+  if(action==='return-tape'){this.setMode('select');return;}
   if(action==='sketch'){
    if(!['draw','pen3d'].includes(this.mode))this.setMode('draw');
    if(this.ctx.vrMode&&this.dom?.body)this.xrTools.open('sketch');
@@ -438,7 +442,7 @@ export default class RoomWorkshop{
  async create(kind,options={}){this.syncContext();const generation=this.generation,value={kind,color:this.color,...this.spawnPose(),...options};if(kind==='module'){value.module=options.module||'block';value.size=options.size||schema.MODULES[value.module];if(!options.position)value.position[1]=value.size[1]/2;}const result=await this.send('create',{item:value});if(generation===this.generation){this.selectedId=result.id;this.changed();}return result;}
  selected(){return this.items.find(v=>v.id===this.selectedId);}
  setMode(mode){if(!['select','draw','pen3d','erase','distance','area','dimensions','move'].includes(mode))return;if(mode!=='select'&&this.studio.beforeImmersiveMenuOpen)this.studio.beforeImmersiveMenuOpen();this.cancel();this.mode=mode;this.points=[];
-  this.meter.hint='';this.meter.mouse=null;this.meter.last='';
+  this.meter.hint='';this.meter.mouse=null;this.meter.last='';this.sketchPanel?.cursor.snap(null);
   if(mode==='select'||mode==='move'){this.xrTools.close();this.xrTools.detach();}
   if(this.meter.active&&!this.ctx.vrMode)this.ctx.desktopLook?.unlock?.();
   if(mode==='pen3d'&&this.shape==='note')this.shape='free';
@@ -841,7 +845,7 @@ export default class RoomWorkshop{
  updateCursor(){
   if(!this.view)return;
   const vr=this.ctx.vrMode,tools=this.xrTools;
-  if(this.mode==='select'||tools.menu?.visible||this.monitorAddress?.mesh||(!vr&&!this.ctx.desktopLook?.isLocked&&['draw','pen3d','erase'].includes(this.mode))){
+  if(this.mode==='select'||tools.menu?.visible||this.monitorAddress?.mesh||(!vr&&(this.sketchPanel||!this.ctx.desktopLook?.isLocked)&&['draw','pen3d','erase'].includes(this.mode))){
    this.view.cursor(null);return;
   }
   const rows=tools.rows.filter(d=>d.enabled!==false&&(vr?!d.desktop:d.desktop)&&(!d.inputSource?.hand||d.controller.userData.xrHandContact?.valid));
@@ -855,7 +859,7 @@ export default class RoomWorkshop{
   if(this.meter.active)point=this.meter.preview(controller);
   else if(this.mode==='pen3d'&&source)point=new THREE.Vector3().fromArray(this.point(controller));
   else point=(tools.contact||this.hit(controller,['draw','erase'].includes(this.mode)))?.point;
-  this.view.cursor(point,this.meter.active?'#ffc33d':this.color);
+  this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color);
  }
  reset(){this.meter.clear();this.xrTools.clear();this.paletteBoard=null;this.note=null;this.cancel();this.monitorAddress?.close();this.generation++;this.polling=false;this.mode='select';this.ctx.workshopToolActive=false;this.points=[];this.measurePending=null;this.moving.clear();this.visuals.clear();this.movingAt=0;this.selectedId=null;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}
  dispose(){this.meter.dispose();this.sketchPanel?.dispose();this.unbindPanelPointer?.();this.reset();this.disposed=true;const ray=this.ctx.raycontrol;for(const [name,state]of [[this.stateName,this.state],[this.controlsName,this.controlsState]])if(ray&&ray.states[name]===state){ray.deactivateState(name);delete ray.states[name];}if(this.view)this.view.dispose();}

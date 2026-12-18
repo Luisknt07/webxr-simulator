@@ -1,3 +1,4 @@
+import {createBench,placeBench,showBench} from './WorkshopBench.js';
 import {buildMeasure} from './WorkshopMeasure.js';
 import {instrument,paintStroke,spatialStroke} from './SketchRender.js';
 import * as THREE from 'three';
@@ -149,6 +150,9 @@ export default class WorkshopView{
   node.add(frame);
   const surface = node.userData.browserPanel || frame.children.find(part => part.userData.workshopBoard);
   const boardTools = item.kind === 'board' ? frame.children.filter(part=>part.userData.workshopAction) : [];
+  const tape=boardTools.find(tool=>tool.userData.sketchTool==='tape');
+  const benchSide=tape&&this.workshop.projectSurfaces?.get(item.id)?.benchSide;
+  if(benchSide)frame.remove(tape);
   const grip = new spatialPanel.SpatialPanelGrip(frame);
   const authoredMonitor = item.kind === 'browser' && this.workshop.projectSurfaces?.has(item.id);
   const name = item.label || (item.kind === 'board' ? 'Pizarra' : 'Monitor web');
@@ -174,7 +178,18 @@ export default class WorkshopView{
   this.controls.push(...bar.planes);
   planes.push(...bar.planes);
   if (address) planes.push(address);
-  return {frame,grip,planes,boardTools,address,resizeMarks,bar,active:true};
+  let bench;
+  if(benchSide){
+   // The tray keeps the six drawing tools. Its seventh slot moves to the table.
+   bench=createBench(this,node,tape,planes);
+   boardTools.filter(tool=>tool.userData.sketchTool&&tool!==tape)
+    .forEach((tool,i)=>{tool.position.x=-1.06+i*.39;});
+  }
+  // A tool mesh has its own UVs. Its corners are never a panel resize grip.
+  for(const plane of planes)if(plane.userData.workshopAction&&plane.userData.spatialPanelHandle===undefined){
+   plane.userData.spatialPanelHandle=null;
+  }
+  return {frame,grip,planes,boardTools,bench,address,resizeMarks,bar,active:true};
  }
  addCornerGrips(surface, kind) {
   surface.geometry.computeBoundingBox();
@@ -257,6 +272,7 @@ export default class WorkshopView{
   // Compensate for wall/equipment size while keeping the panel attached to its actor.
   node.matrix.compose(position, rotation, scale).premultiply(new THREE.Matrix4().getInverse(owner.matrixWorld));
   node.matrixWorldNeedsUpdate = true;
+  if(entry.bench)placeBench(entry.bench,position,rotation,scale,surface.benchSide);
  }
  sync(items,snap=false){const ids=new Set(items.map(v=>v.id));for(const [id]of this.nodes)if(!ids.has(id))this.remove(id);const now=performance.now();
   for (const item of items) {
@@ -471,6 +487,7 @@ export default class WorkshopView{
      d.fillText(label,128,height/2,234);map.needsUpdate=true;
     }
    }
+   if(entry.bench)showBench(entry.bench,this.workshop.meter.active);
    if (entry.surface) this.applyProjectPose(entry, entry.surface);
    else if (this.workshop.gesture?.id !== id) {
     entry.node.position.lerp(entry.targetPosition, alpha);

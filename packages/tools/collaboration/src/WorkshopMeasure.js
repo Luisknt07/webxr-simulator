@@ -36,7 +36,7 @@ function meshFrame(mesh,instanceId){
 export function dimensionPoints(hit,limit,part=false){
   const leaf=hit.actualObject||hit.object;
   let root=leaf;
-  if(!part&&!leaf.isInstancedMesh&&!leaf.userData.workshopBoard&&!leaf.userData.workshopBrowserScreen){
+  if(!part&&!leaf.userData.workshopBenchPart&&!leaf.isInstancedMesh&&!leaf.userData.workshopBoard&&!leaf.userData.workshopBrowserScreen){
     for(let o=leaf;o&&o!==limit&&!o.isScene;o=o.parent){
       if(o.userData.workshopId || o.userData.editorId || o.userData.editorDescriptor){
         root=o;
@@ -167,7 +167,8 @@ export function buildMeasure(view,node,item){
     const normals=[h.clone(),w.clone().negate(),w.clone()];
     const top=p[0].clone().add(h);
     const start=[top.clone().add(d),p[0].clone().add(d),top.clone().add(w)];
-    const offset=Math.max(.055,Math.min(.3,extent*.12));
+    const compact=extent<=.45&&axes.length===3;
+    const offset=compact ? .025 :Math.max(.055,Math.min(.3,extent*.12));
     along.forEach((delta,i)=>{
       if(delta.length()<.0001)return;
       const a=start[i],positions=[];
@@ -175,7 +176,13 @@ export function buildMeasure(view,node,item){
       if(!normal.lengthSq())normal=new V(0,-1,0);
       const center=ticks(positions,a,a.clone().add(delta),normal.normalize(),offset);
       node.add(lineNode(positions,ink[i]));
-      tag(axisNames[i]+'  '+fmt(item.metrics.dimensions[i]),center,Math.min(.78,Math.max(.25,extent*.46)));
+      if(compact){
+        // A full label between two nearby samples can run into the next part.
+        // Keep the extension lines but tuck each reading close to its edge.
+        center.addScaledVector(normal,-.038);
+        if(i===2)center.addScaledVector(h.clone().normalize(),.065);
+        tag(fmt(item.metrics.dimensions[i]),center,.15);
+      }else tag(axisNames[i]+'  '+fmt(item.metrics.dimensions[i]),center,Math.min(.78,Math.max(.25,extent*.46)));
     });
   }else if(item.area){
     const center=p.reduce((v,q)=>v.add(q),new V()).multiplyScalar(1/p.length);
@@ -257,7 +264,17 @@ export default class WorkshopMeasure {
       // A native hall panel can be parented to a non-collidable anchor.
       // Measure the registered screen, never the toolbar, trim or wall behind it.
       for(const entry of w.view.nodes.values()){
-        if(!entry.active||entry.bar?.mode!=='open')continue;
+        if(!entry.active)continue;
+        if(entry.bench){
+          const root=entry.bench.root;
+          let ancestor=root;
+          while(ancestor?.visible)ancestor=ancestor.parent;
+          if(!ancestor){
+            root.updateWorldMatrix(true,true);
+            targets.push(...entry.bench.targets);
+          }
+        }
+        if(entry.bar?.mode!=='open')continue;
         const face=entry.planes?.find(o=>o.userData.workshopBoard||o.userData.workshopBrowserScreen);
         if(!face)continue;
         let parent=face;
@@ -317,6 +334,7 @@ export default class WorkshopMeasure {
     const w=this.w;
     const hit=this.aim(controller);
     const p=hit?.point;
+    if(!w.ctx.vrMode)w.sketchPanel?.cursor.snap(hit?.snapped||w.mode==='distance'&&w.points.length&&this.axis?p:null);
     let hint=this.activeHint;
     if(p&&w.points.length&&w.mode!=='dimensions'){
       const points=w.points.concat([p.toArray()]);
