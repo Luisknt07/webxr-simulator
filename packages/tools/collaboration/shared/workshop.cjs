@@ -83,6 +83,18 @@ function item(input){
   return out;
 }
 
+// A path is one versioned measurement. Recompute the length from validated
+// coordinates, keeping authorship, pose and display preferences on the server.
+function editMeasure(target,data){
+  if(target.kind!=='measure'||target.dimension||target.area)fail('Selecciona una distancia para editar sus puntos.');
+  if(target.revision!==data.expectedRevision)fail('La medida cambió. Vuelve a seleccionar el punto.');
+  const next=item({...target,points:data.points,unit:data.unit??target.unit});
+  for(let i=1;i<next.points.length;i++){
+    if(sketch.distance(next.points[i-1],next.points[i])<.0005)fail('Separa los extremos del tramo.');
+  }
+  return {...target,...next,revision:target.revision+1};
+}
+
 function sameBoardStroke(first, second, ownerId = second.ownerId) {
   return Boolean(first.kind==='stroke' && second.kind==='stroke' && second.strokeGroup && first.boardId === second.boardId &&
     first.strokeGroup === second.strokeGroup && first.ownerId === ownerId);
@@ -156,4 +168,4 @@ function isPresentationTarget(item) {
   return item?.kind === 'browser' && ['home','website','youtube','presentation'].includes(item.type);
 }
 
-module.exports={sketch,MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};
+module.exports={sketch,MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,editMeasure,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};

@@ -344,6 +344,7 @@ export default class WorkshopXRTools {
       if(note)row(636,[['new','Nueva nota',()=>{w.note=null;w.noteText='Nota';}],['edit','Editar texto',()=>this.note(board)]],58);
     }
     const bottom=[['undo','Deshacer',()=>m.active?m.undo():w.undoInk()],['put','Soltar',()=>{this.close();w.setMode('select');}]];
+    if(this.page==='metro'&&w.mode==='distance')bottom.unshift(['new-measure','Nueva',()=>m.path.restart()]);
     if(this.page==='sketch'&&board)bottom.unshift(['note','Nota',()=>this.note(board)]);
     bottom.push(['use','Usar',()=>{
       if(this.page==='sketch'&&!drawing(w.mode))changeMode('draw');

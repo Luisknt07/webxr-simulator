@@ -107,6 +107,9 @@ body:has(.st-sketch:not([hidden]) .sk-panel:not([hidden])) .mobile-navigation{di
 .st-meter .meter-bar button{flex:0 0 36px;font-size:20px;min-height:36px;border-radius:50%}
 .st-meter button[aria-pressed=true]{background:#9af3d6;color:#092e36}
 .st-meter .meter-options{margin-top:7px}
+.st-meter .meter-options button{flex:auto;white-space:nowrap}
+.st-meter .meter-new{border-color:#87bfbb}
+@media(max-width:355px){.st-meter .meter-options{flex-wrap:wrap}}
 .st-meter .meter-result:not(:empty){margin-top:9px;color:#f9d88e;font-variant-numeric:tabular-nums}
 @media(pointer:coarse),(max-width:750px){
  .st-meter{top:calc(var(--st-header-height,60px) + 66px + env(safe-area-inset-top));font-size:12px}

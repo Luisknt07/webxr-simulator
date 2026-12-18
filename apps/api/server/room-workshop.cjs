@@ -64,7 +64,7 @@ class RoomWorkshop{
   } catch (error) { this.db.exec('ROLLBACK'); throw error; }
  }
 
- apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','edit-note','clear-board','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');this.db.exec('BEGIN IMMEDIATE');try{
+ apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','edit-note','edit-measure','clear-board','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');this.db.exec('BEGIN IMMEDIATE');try{
   const current=this.read(room.id), previous=current.items||[];
   const managesStation = (data.action === 'prepare-station' || previous.some(item => item.stationSlot)) && this.projectPanels(room).managed;
   const items = managesStation ? demoWorkshopPanels.sessionItems(previous) : previous;
@@ -104,6 +104,11 @@ class RoomWorkshop{
    if(data.action==='lock'){if(data.token!==undefined&&(!lock||lock.token!==data.token))fail(409,'La reserva anterior ya no está activa.','workshop_lock_expired');const token=data.token||randomUUID(),leaseId=data.token&&lock.lease_id||randomUUID();this.db.prepare('INSERT INTO studio_workshop_locks(room_id,item_id,user_id,token,expires_at,lease_id) VALUES(?,?,?,?,?,?) ON CONFLICT(room_id,item_id) DO UPDATE SET user_id=excluded.user_id,token=excluded.token,expires_at=excluded.expires_at,lease_id=excluded.lease_id').run(room.id,target.id,user.id,token,now+6000,leaseId);result={token,leaseId};}
    if(data.action==='release'){if(lock){if(data.token!==lock.token)fail(409,'La reserva anterior ya terminó.','workshop_lock_expired');this.db.prepare('DELETE FROM studio_workshop_locks WHERE room_id=? AND item_id=? AND token=?').run(room.id,target.id,data.token);}}
 
+   if(data.action==='edit-measure'){
+    if(user.id!==target.ownerId)fail(403,'Solo el autor puede modificar los puntos de esta medida.');
+    if(target.revision!==data.expectedRevision)fail(409,'La medida cambió. Vuelve a seleccionar el punto.','workshop_conflict');
+    try{items[targetIndex]=schema.editMeasure(target,data);}catch(error){fail(400,error.message);}
+   }
    if(data.action==='edit-note'){
     if(user.id!==target.ownerId && user.id!==room.host_id)fail(403,'Solo el autor o el creador puede editar esta nota.');
     if(target.revision!==data.expectedRevision)fail(409,'La nota cambió. Vuelve a seleccionarla.','workshop_conflict');
@@ -138,6 +143,7 @@ class RoomWorkshop{
    }
    if(['delete','clear-board'].includes(data.action)){
     if(user.id!==target.ownerId&&user.id!==room.host_id)fail(403,'Solo el autor o el creador puede borrar este elemento.');
+    if(target.kind==='measure'&&data.expectedRevision!==undefined&&data.expectedRevision!==target.revision)fail(409,'La medida cambió.','workshop_conflict');
     if(data.action==='clear-board'&&target.kind!=='board')fail(400,'Selecciona una pizarra.');
     const removeLock=this.db.prepare('DELETE FROM studio_workshop_locks WHERE room_id=? AND item_id=?');
     for(let i=items.length-1;i>=0;i--){

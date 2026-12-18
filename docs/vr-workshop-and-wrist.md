@@ -200,11 +200,26 @@ También puedes medir desde donde estés con **Menú → Metro y cotas** o la
 pestaña **Metro** de la paleta de RV. Las demás pizarras conservan el útil
 en la bandeja.
 
-- **Distancia**. Marca un inicio y un extremo. La lectura cambia al apuntar.
-  El imán ajusta el punto a vértices cercanos del triángulo alcanzado.
-  **Libre** mide en el espacio. **X**, **Y** o **Z** proyectan la distancia
-  sobre un eje del escenario. En RV, **Rayo** apunta a superficies y
-  **Punta en el aire** toma la posición del gancho con la pinza o el gatillo.
+- **Distancia**. Toca A y luego B o arrastra desde A hasta B y suelta.
+  A continuación, marca C, D y los demás puntos del recorrido. Cada tramo
+  empieza en el extremo anterior. El panel indica la última distancia y el
+  total acumulado. Puedes guardar hasta 64 puntos por recorrido.
+- **Ajustar un punto**. Arrastra el círculo del inicio, del final o de un
+  punto intermedio. Mantén pulsado un instante para hacer ajustes pequeños.
+  Al soltar se recalculan los tramos contiguos y el total. En una sala
+  compartida cada participante puede ajustar sus propias medidas.
+- **Continuar o ramificar**. Toca un extremo de la medida activa para seguir
+  por ese lado. Toca un punto intermedio para iniciar otra medida desde él.
+  Con el **Imán** y el eje **Libre**, toca la línea entre dos puntos para
+  dividir ese tramo. La posición elegida sirve de inicio para otra medida.
+  **Nueva** permite medir incluso entre dos puntos existentes sin modificar
+  el recorrido anterior. **Deshacer** revierte el último ajuste o tramo.
+- El **Imán** atrae el gancho a los vértices y a las marcas de centímetro
+  de la regla de la mesa. Desactívalo para marcar una posición libre sobre
+  la superficie. **X**, **Y** y **Z** proyectan la distancia sobre un eje.
+  En RV usa el **Rayo** sobre las superficies o **Punta en el aire** para
+  medir desde el gancho. Mantén la pinza o el gatillo para arrastrar y
+  suéltalo para fijar el punto. La paleta **Metro** incluye **Nueva**.
 - **Objeto** o **Cotas de objeto**. Selecciona la geometría de la escena.
   **Conjunto** mide los extremos del objeto identificado y **Solo pieza** los
   de la malla seleccionada. Las cotas siguen los ejes locales del modelo al

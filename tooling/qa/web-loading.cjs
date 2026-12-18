@@ -344,6 +344,18 @@ async function checkHallTools(b,mobile) {
   await press([await point('board',-.5,.05)]);
   await press([await point('board',.5,.05)]);
   await b.until(()=>b.evaluate(measures+'.some(m=>Math.abs(m.metrics.length-1)<.01)'),'El metro no midió un metro en la pizarra.');
+  const undoMeasure=()=>sketchClick('.st-meter .meter-options + .meter-options button:last-child');
+  const checkPath=(n,length)=>b.until(()=>b.evaluate(measures+'.length===1 && '+measures+
+    '.some(m=>m.points.length==='+n+'&&Math.abs(m.metrics.length-'+length+')<.022)'),'No coincide el recorrido de '+n+' puntos.');
+  await press([await point('board',.5,-.28)]);
+  await checkPath(3,1.33);
+  await press([await point('board',.5,.05),await point('board',.22,.05)]);
+  await checkPath(3,.72+Math.hypot(.28,.33));
+  await undoMeasure();await checkPath(3,1.33);
+  await press([await point('board',0,.05)]);await checkPath(4,1.33);
+  await undoMeasure();await checkPath(3,1.33);
+  await undoMeasure();await checkPath(2,1);
+  await sketchClick('.st-meter .meter-new');
   await sketchClick('.st-meter .meter-options button:nth-child(3)');
   await press([await point('board',.28,-.04)]);
   await b.until(()=>b.evaluate(measures+'.some(m=>m.dimension&&Math.abs(m.metrics.dimensions[0]-2.4)<.0001&&Math.abs(m.metrics.dimensions[1]-1.4)<.0001)'),'El metro midió la pared detrás de la pizarra.');

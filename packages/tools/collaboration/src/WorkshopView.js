@@ -279,7 +279,7 @@ export default class WorkshopView{
    let entry = this.nodes.get(item.id), previous = null;
    const fields = item.kind === 'browser' ? ['url', 'startUrl', 'showGuide', 'showAddress', 'showShare', 'homeHeading', 'homeText', 'backgroundColor', 'accentColor']
     : item.kind === 'board' ? ['allowDrawing', 'color'] : [];
-   if (entry && (entry.item.label !== item.label || fields.some(key => entry.item[key] !== item[key]))) {
+   if (entry && (item.kind==='measure'&&entry.revision!==item.revision || entry.item.label !== item.label || fields.some(key => entry.item[key] !== item[key]))) {
     previous = entry; this.remove(item.id); entry = null;
    }
    const fresh = !entry;

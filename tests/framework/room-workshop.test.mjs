@@ -492,6 +492,20 @@ test('catalogue surfaces are common resources and room writes reference the save
   const size=server.apply(guest,room,{role:'participant'},dimensions);
   const measured=size.items.find(item=>item.id===size.id);
   assert.equal(measured.unit,'cm');
+  const guestMeasure=item=>server.apply(guest,room,{role:'participant'},item);
+  const route=guestMeasure({action:'create',item:{kind:'measure',points:[[0,0,0],[1,0,0]]}});
+  const edit={action:'edit-measure',id:route.id,expectedRevision:1,unit:'cm',metrics:{length:999},
+   points:[[0,0,0],[.3,.4,0],[.3,.4,.75]]};
+  assert.throws(()=>server.apply(host,room,{role:'host'},edit),e=>e.status===403);
+  assert.throws(()=>server.apply(guest,room,{role:'observer'},edit),e=>e.status===403);
+  assert.throws(()=>guestMeasure({...edit,id:size.id}),e=>e.status===400);
+  assert.throws(()=>guestMeasure({...edit,points:[[0,0,0],[.2,.2,0],[.2,.2,0]]}),e=>e.status===400);
+  const updatedRoute=guestMeasure(edit).items.find(i=>i.id===route.id);
+  assert.equal(updatedRoute.ownerId,guest.id);assert.equal(updatedRoute.revision,2);
+  assert.equal(updatedRoute.metrics.length,1.25);assert.equal(updatedRoute.unit,'cm');
+  assert.throws(()=>guestMeasure(edit),e=>e.status===409);
+  assert.throws(()=>guestMeasure({action:'delete',id:route.id,expectedRevision:1}),e=>e.status===409);
+  guestMeasure({action:'delete',id:route.id});
   assert.deepEqual(measured.metrics.dimensions,[2,1,3]);
   assert.throws(()=>server.apply(guest,room,{role:'participant'},{...dimensions,item:{...dimensions.item,unit:'fake'}}),e=>e.status===400);
   server.apply(guest,room,{role:'participant'},{action:'delete',id:size.id});
@@ -1109,8 +1123,9 @@ test('both demo boards expose one floor-mounted tape, independent sample sizes a
     assert.deepEqual(cm,i?[16,16,16]:[30,15,20]);
    }
    w.setMode('distance');
-   for(const x of [-.5,.5]){
+   for(const x of [-.497,.498]){
     const ray=new THREE.Ray(bench.root.localToWorld(new THREE.Vector3(x,1.45,.26)),new THREE.Vector3(0,-1,0));
+    assert(w.meter.aim({sketchRay:ray}).ruler);
     await w.meter.press({sketchRay:ray});
    }
    await w.queue;
@@ -1131,4 +1146,135 @@ test('both demo boards expose one floor-mounted tape, independent sample sizes a
    assert(!root.getObjectById(bench.tape.id));
   }finally{w.dispose();}
  }
+});
+
+test('the tape places A to B on release, chains C, corrects a shared pin and branches inside a segment',async()=>{
+ const {w,scene}=fixture(),m=w.meter;
+ const at=(x,y)=>new THREE.Ray(new THREE.Vector3(x,y,0),new THREE.Vector3(0,0,-1));
+ const touch=async(a,b=a,cancel=false)=>{
+  const ray=at(...b);
+  const g=m.pointer(at(...a),{clientX:10,clientY:10,pointerType:'touch'});
+  g.move(ray,{clientX:a===b?10:65,clientY:10});
+  m.preview({sketchRay:ray});
+  await g.end(cancel);await w.queue;await flush();
+ };
+ try{
+  await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
+  const a=[-.6,1.5],b=[.2,1.5],c=[.2,1.95],d=[.35,1.4];
+  await touch(a,b);
+  const first=w.captureMeasures()[0],node=w.view.nodes.get(first.id).node;
+  assert.equal(first.metrics.length,.8);
+  assert.equal(m.path.pins.geometry.drawRange.count,2);
+  await touch(c);
+  const chain=w.captureMeasures()[0];
+  assert.equal(w.captureMeasures().length,1);
+  assert.equal(chain.id,first.id);assert.equal(chain.revision,2);
+  assert.equal(chain.points.length,3);assert(Math.abs(chain.metrics.length-1.25)<1e-6);
+  assert.notEqual(w.view.nodes.get(chain.id).node,node);
+  assert.equal(w.view.billboards.size,2);assert.match(m.summary,/2 tramos · Total 1,250 m/);
+  await touch([.21,1.5],d);
+  const moved=w.captureMeasures()[0];
+  assert.deepEqual(moved.points[1].slice(0,2),d);
+  assert(Math.abs(moved.metrics.length-Math.hypot(.95,.1)-Math.hypot(.15,.55))<1e-6);
+  await touch(c,b,true);assert.equal(w.captureMeasures()[0].revision,3);
+  await m.undo();assert.deepEqual(w.captureMeasures()[0].points,chain.points);
+  await m.undo();assert.deepEqual(w.captureMeasures()[0].points,first.points);
+  await touch([-.2,1.501]);
+  const split=w.captureMeasures()[0];
+  assert.equal(split.points.length,3);assert.equal(split.points[1][1],1.5);
+  assert.deepEqual(m.path.origin,split.points[1]);
+  await touch([-.2,1.9]);assert.equal(w.captureMeasures().length,2);
+  assert(Math.abs(w.captureMeasures()[1].metrics.length-.4)<1e-6);
+  m.path.restart();assert(!m.path.origin);assert.equal(w.captureMeasures().length,2);
+  await touch(a);await touch(b);
+  assert.equal(w.captureMeasures().length,3);assert.equal(w.captureMeasures()[2].metrics.length,.8);
+  await m.undo();assert.equal(w.captureMeasures().length,2);
+  w.setMode('distance');await touch(a);await touch([-.8,1.5]);
+  assert.deepEqual(w.captureMeasures()[0].points[0].slice(0,2),[-.8,1.5]);
+  w.setMode('select');assert(!m.path.pins.visible);
+ }finally{w.dispose();}
+});
+
+test('distance drafts and both endpoints can be repositioned, including after an editor transform',async()=>{
+ const {w,scene}=fixture(),m=w.meter;
+ const ray=x=>new THREE.Ray(new THREE.Vector3(x,1.6,0),new THREE.Vector3(0,0,-1));
+ const drag=async(x,end=x)=>{
+  const g=m.pointer(ray(x),{clientX:0,clientY:12});
+  g.move(ray(end),{clientX:100*(end-x),clientY:12});await g.end(false);await w.queue;
+ };
+ try{
+  await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
+  await drag(-.6);await drag(-.6,-.4);assert.equal(m.path.origin[0],-.4);
+  await drag(.4);await drag(-.4,-.5);await drag(.4,.5);
+  const item=w.captureMeasures()[0];assert.equal(item.metrics.length,1);
+  await w.transformSelected({position:[.2,0,0],quaternion:[0,0,0,1]});
+  await drag(.7,.9);
+  const edited=w.captureMeasures()[0];
+  assert.equal(edited.position[0],.2);assert.equal(edited.points[1][0],.7);
+  assert(Math.abs(edited.metrics.length-1.2)<1e-6);
+ }finally{w.dispose();}
+});
+
+test('the immersive tape tracks the hook until release and cancels when tracking is lost',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const {controller,grip,row}=trackWorkshopHand(f);
+  w.setMode('distance');w.meter.free=true;row.active=true;
+  const move=(x,y)=>{grip.position.set(x,y,-1);w.tick();};
+  move(.1,1);w.press(controller);
+  assert(!w.points.length&&w.meter.path.drag);
+  move(.4,1.4);await w.release(controller);await w.queue;
+  const first=w.captureMeasures()[0];
+  assert.deepEqual(first.points[0],[.1,1.013,-1.052]);
+  assert.equal(Math.round(first.metrics.length*1000),500);
+  move(.4,1.65);w.press(controller);await w.release(controller);
+  assert.equal(Math.round(w.captureMeasures()[0].metrics.length*1000),750);
+  move(.4,1.4);w.press(controller);move(.5,1.4);
+  controller.userData.xrHandContact.valid=false;w.tick();
+  assert(!w.meter.path.drag);
+  await w.release(controller);
+  assert.equal(w.captureMeasures()[0].revision,2);
+ }finally{w.dispose();}
+});
+
+test('a ray tap selects a floating pin without pulling it onto a distant wall and a lost grip cannot commit',async()=>{
+ const f=fixture(),{w,scene}=f;
+ try{
+  await w.create('board',{position:[0,1.6,-3]});
+  await w.create('measure',{points:[[0,1.6,-1],[.5,1.6,-1]],position:[0,0,0]});
+  const {controller,row,grip}=trackWorkshopHand(f,'left',false);
+  w.setMode('distance');row.active=true;w.tick();scene.updateMatrixWorld(true);
+  w.press(controller);assert.equal(w.meter.path.drag.from.index,0);
+  await w.release(controller);
+  assert.deepEqual(w.meter.path.origin,[0,1.6,-1]);
+  assert.equal(w.captureMeasures()[0].revision,1);
+  w.meter.free=true;grip.position.set(.3,1,-1);w.tick();
+  w.press(controller);grip.position.set(.75,1,-1);grip.visible=false;
+  await w.release(controller);assert(!w.meter.path.drag);assert.equal(w.captureMeasures()[0].revision,1);
+ }finally{w.dispose();}
+});
+
+test('close pins leave room for a midpoint, short edits work without the magnet and stale snapshots are rejected',async()=>{
+ const {w,scene}=fixture(),m=w.meter;
+ try{
+  await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
+  const ray=x=>new THREE.Ray(new THREE.Vector3(x,1.6,0),new THREE.Vector3(0,0,-1));
+  const aim=x=>m.aim({sketchRay:ray(x)});
+  const start=m.pointer(ray(0),{clientX:0,clientY:10,pointerType:'touch'});
+  start.move(ray(.02),{clientX:10,clientY:10});await start.end(false);
+  const middle=aim(.01);
+  assert.equal(middle.segment,1);await m.path.tap(middle);
+  assert.equal(w.captureMeasures()[0].points.length,3);
+  await m.undo();assert.equal(w.captureMeasures()[0].points.length,2);
+  m.snap=false;
+  const g=m.pointer(ray(.02),{clientX:100,clientY:100});
+  m.path.drag.time-=300;
+  g.move(ray(.023),{clientX:102,clientY:100});await g.end(false);
+  const edited=w.captureMeasures()[0];assert.equal(edited.points[1][0],.023);
+  const stale=m.path.row(edited.id);
+  await w.send('edit-measure',{id:edited.id,expectedRevision:edited.revision,points:[[0,1.6,-1],[.5,1.6,-1]]});
+  await m.path.save(edited.points,stale,'move');await m.undo();
+  assert.equal(w.captureMeasures()[0].metrics.length,.5);
+  assert.match(w.studio.lastMessage,/cambió/);
+ }finally{w.dispose();}
 });

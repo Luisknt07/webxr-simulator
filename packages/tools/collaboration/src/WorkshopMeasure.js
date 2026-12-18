@@ -1,3 +1,4 @@
+import MeasurePath from './MeasurePath.js';
 import * as THREE from 'three';
 import schema from '../shared/workshop.cjs';
 
@@ -191,21 +192,36 @@ export function buildMeasure(view,node,item){
     node.add(lineNode(positions,item.color));
     tag(fmt(item.metrics.area,true)+'  ·  P '+fmt(item.metrics.length),center.add(new V(0,.09,0)),1.08);
   }else{
-    const positions=[],dir=p[1].clone().sub(p[0]).normalize();
-    const normal=Math.abs(dir.y)>.92?new V(1,0,0):new V(0,1,0);
-    normal.addScaledVector(dir,-normal.dot(dir)).normalize();
-    const center=ticks(positions,p[0],p[1],normal,.075);
-    if(p.length>2||!center){
-      for(let i=1;i<p.length;i++)positions.push(...p[i-1].toArray(),...p[i].toArray());
+    const ctx=view.workshop.ctx;
+    const camera=ctx.vrMode&&ctx.renderer?.xr?.getCamera?.(ctx.camera)||ctx.camera;
+    const eye=camera.getWorldPosition(new V()).sub(vector(item.position))
+      .applyQuaternion(new THREE.Quaternion().fromArray(item.quaternion).normalize().inverse());
+    // Draw graduations on the pickable line itself. Lift the graphics off
+    // coplanar surfaces without moving the stored endpoints or the snap line.
+    const display=p.map(v=>v.clone().addScaledVector(eye.clone().sub(v).normalize(),.003));
+    const positions=[];
+    for(let i=1;i<p.length;i++){
+      const a=display[i-1],b=display[i],dir=p[i].clone().sub(p[i-1]),length=dir.length();
+      dir.normalize();
+      const normal=new V().crossVectors(eye.clone().sub(a),dir);
+      if(normal.lengthSq()<1e-8)normal.set(0,1,0);
+      normal.normalize();
+      if(normal.y<0)normal.negate();
+      const center=ticks(positions,a,b,normal,0);
+      // Long chains remain readable by pointing to any segment for its length.
+      if(center&&(p.length<=9||i===p.length-1)){
+        const width=Math.min(.58,Math.max(.25,length*.45));
+        center.addScaledVector(normal,width*(Math.abs(dir.y)>.7 ? .43 : .06));
+        tag(fmt(length),center,width);
+      }
     }
     node.add(lineNode(positions,item.color));
-    tag(fmt(item.metrics.length),center||p[0],Math.min(.58,Math.max(.24,item.metrics.length*.42)));
   }
 }
 
 export default class WorkshopMeasure {
   constructor(workshop){
-    this.w=workshop;
+    this.w=workshop;this.path=new MeasurePath(this);
     this.snap=true;this.axis=0;this.unit='m';this.part=false;this.free=false;
     this.ray=new THREE.Raycaster();this.ray.far=60;
     this.targets=[];this.bounds=new THREE.Sphere();
@@ -218,11 +234,18 @@ export default class WorkshopMeasure {
   get activeHint(){
     const w=this.w;
     return w.mode==='dimensions'?(this.part?'Selecciona una pieza':'Selecciona un objeto'):
-      w.mode==='area'?'Vértices · '+w.points.length:w.points.length?'Marca el extremo':'Marca el inicio';
+      w.mode==='area'?'Vértices · '+w.points.length:this.path.next;
   }
   get summary(){
-    const s=this.w.items.slice().reverse().find(i=>i.kind==='measure');
+    const s=this.w.mode==='distance'&&this.path.current?.item||this.w.items.slice().reverse().find(i=>i.kind==='measure');
     if(!s)return '';
+    if(this.w.mode==='distance'&&this.path.independent)return this.w.points.length?'Marca B para medir desde A':'Elige A para otra medida';
+    if(!s.area&&!s.dimension&&s.points.length>2){
+      const unit=this.w.mode==='distance'?this.unit:s.unit;
+      const segment=this.path.lastSegment(s);
+      return segment.label+' '+measurementText(segment.length,unit)+' · '+(s.points.length-1)+' tramos · Total '+measurementText(s.metrics.length,unit);
+    }
+    if(this.w.mode==='distance'&&this.path.current)return 'A–B '+measurementText(s.metrics.length,this.unit)+' · Toca para continuar';
     return s.dimension?s.metrics.dimensions.filter(n=>n>.0001).map(n=>measurementText(n,s.unit)).join(' × '):
       measurementText(s.area?s.metrics.area:s.metrics.length,s.unit,s.area);
   }
@@ -232,17 +255,31 @@ export default class WorkshopMeasure {
     if(key==='snap'||key==='free'||key==='part')this[key]=!this[key];
     this.refresh();
   }
-  pointer(ray){
-    if(!this.active||this.w.ctx.vrMode||this.w.inputBlocked||!this.w.editable)return;
+  pointer(ray,event){
+    const w=this.w;
+    if(!this.active||w.ctx.vrMode||w.inputBlocked||!w.editable)return;
+    this.touch=event?.pointerType==='touch';
     this.mouse=ray.clone();
-    this.press({sketchRay:this.mouse});
-    return {move:next=>{this.mouse=next.clone();},end(){}};
+    const controller={sketchRay:this.mouse};
+    let sample=event;
+    if(w.mode==='distance')this.path.begin(controller,event);
+    else this.press(controller);
+    return {
+      move:(next,e)=>{this.mouse=controller.sketchRay=next.clone();sample=e;},
+      end:cancelled=>{
+        if(cancelled||w.inputBlocked||!w.editable)this.path.cancel(controller);
+        else return this.path.release(controller,sample);
+      }
+    };
   }
   aim(controller){
     const w=this.w;
     const source=w.controllerRay(controller);
-    const tip=w.ctx.vrMode&&this.free&&w.mode!=='dimensions'&&w.xrTools?.tip(controller);
+    const distance=w.mode==='distance';
+    const tip=w.ctx.vrMode&&w.mode!=='dimensions'&&
+      (this.free?w.xrTools?.tip(controller):controller?.getTouchHit?.()?.point);
     let hit;
+    if(w.ctx.vrMode&&this.free&&w.mode!=='dimensions'&&!tip)return;
     if(tip)hit={point:tip,tip:true};
     else{
       if(!source)return;
@@ -286,20 +323,28 @@ export default class WorkshopMeasure {
       if(ctx.scene)visit(ctx.scene);
       else {visit(w.view.group);visit(w.studio.editor.root);}
       hit=this.ray.intersectObjects(targets,false)[0];
-      targets.length=0;
-      if(!hit)return;
     }
-    const snapped=!tip&&this.snap&&w.mode!=='dimensions'&&snapVertex(hit,Math.min(.038,.009+.004*hit.distance));
+    if(distance)hit=this.path.pick(hit,source,tip);
+    this.targets.length=0;
+    if(!hit)return;
+    const snapped=!hit.snapped&&!tip&&this.snap&&w.mode!=='dimensions'&&snapVertex(hit,Math.min(.038,.009+.004*hit.distance));
     if(snapped){hit.point=snapped;hit.snapped=true;}
-    const a=w.points[0];
-    if(a&&w.mode==='distance'&&this.axis)for(let i=0;i<3;i++)if(i!==this.axis-1)hit.point.setComponent(i,a[i]);
+    if(distance&&this.axis&&!hit.row&&!hit.draft){
+      const start=this.path.drag?.from;
+      const moving=start?.row?.mine&&start.index!==undefined&&!this.path.independent;
+      const a=moving||start?.draft?null:this.path.origin||start?.point.toArray();
+      if(a)for(let i=0;i<3;i++)if(i!==this.axis-1)hit.point.setComponent(i,a[i]);
+    }
     return hit;
   }
   press(controller){
     const w=this.w;
-    if(w.measurePending||!this.active)return;
+    if(w.measurePending||!this.active||this.path.drag)return;
+    if(w.mode==='distance'&&w.ctx.vrMode&&(controller?.userData?.xrDirectTouch||
+       w.xrTools.rows.some(row=>row.controller===controller&&row.active)))return this.path.begin(controller);
     const hit=this.aim(controller);
     if(!hit){w.studio.message('Apunta a una superficie o elige Punta en RV.');return;}
+    if(w.mode==='distance')return this.path.tap(hit);
     if(w.mode==='dimensions'){
       try{
         const box=dimensionPoints(hit,w.studio.editor.root,this.part);
@@ -311,22 +356,32 @@ export default class WorkshopMeasure {
     if(a&&schema.sketch.distance(point,a)<.0005)return;
     if(w.mode==='area'&&w.points.length>=3&&schema.sketch.distance(point,w.points[0])<.018)return w.finishMeasure();
     w.points.push(point);
-    if(w.mode==='distance'&&w.points.length===2||w.points.length===64)return w.finishMeasure();
+    if(w.points.length===64)return w.finishMeasure();
     this.refresh();
   }
   async undo(){
     const w=this.w,generation=w.generation;
+    if(w.measurePending)await w.queue.catch(()=>{});
+    if(generation!==w.generation||w.measurePending)return;
+    if(w.mode==='distance'&&await this.path.undo())return;
     if(!w.measurePending&&w.points.length){w.points.pop();this.refresh();return;}
     await w.queue.catch(()=>{});
     if(generation!==w.generation)return;
     const id=w.studio.client.user?.id||'local';
     const last=w.items.slice().reverse().find(i=>i.kind==='measure'&&i.ownerId===id);
-    if(last)await w.send('delete',{id:last.id});
+    if(last){
+      if(w.mode==='distance'&&!last.dimension&&!last.area&&last.points.length>2){
+        const row=this.path.row(last.id);
+        return this.path.save(row.points.slice(0,-1).map(v=>v.toArray()),row,'undo');
+      }
+      await w.send('delete',{id:last.id});
+    }
     this.refresh();
   }
   refresh(){
     this.last='';this.hint='';
     this.w.view?.preview([]);
+    if(this.w.mode==='distance')this.path.drawPins();
     this.w.changed();
     this.sync();
   }
@@ -334,9 +389,11 @@ export default class WorkshopMeasure {
     const w=this.w;
     const hit=this.aim(controller);
     const p=hit?.point;
-    if(!w.ctx.vrMode)w.sketchPanel?.cursor.snap(hit?.snapped||w.mode==='distance'&&w.points.length&&this.axis?p:null);
+    const constrained=w.mode==='distance'&&this.axis&&(this.path.origin||this.path.drag?.from);
+    if(!w.ctx.vrMode)w.sketchPanel?.cursor.snap(hit?.snapped||constrained?p:null);
     let hint=this.activeHint;
-    if(p&&w.points.length&&w.mode!=='dimensions'){
+    if(w.mode==='distance')hint=this.path.preview(hit,n=>measurementText(n,this.unit));
+    else if(p&&w.points.length&&w.mode==='area'){
       const points=w.points.concat([p.toArray()]);
       const area=w.mode==='area'&&points.length>=3;
       try{
@@ -346,7 +403,7 @@ export default class WorkshopMeasure {
       if(area)points.push(points[0]);
       w.view.preview(points,'#e09b26',true);
     }else w.view.preview(w.points.length&&!w.measurePending?w.points:[],'#e09b26',true);
-    if(hit?.snapped)hint+=' · Vértice';
+    if(w.mode!=='distance'&&hit?.snapped)hint+=' · Vértice';
     this.hint=hint;
     this.sync();
     if(w.ctx.vrMode&&p)this.showCaption(hint,p);
@@ -400,6 +457,8 @@ export default class WorkshopMeasure {
     for(const [id,title] of Object.entries(modes))button(modesRow,id,title,()=>w.setMode(id));
     for(const key of ['unit','axis','snap','part'])button(settings,key,'',()=>this.cycle(key));
     button(settings,'finish','Cerrar área',()=>w.finishMeasure());
+    button(settings,'new','Nueva',()=>this.path.restart());
+    buttons.new.className='meter-new';buttons.new.title='Terminar el recorrido e iniciar otro';
     button(settings,'undo','Deshacer',()=>this.undo());
     this.result=add('div','meter-result');root.appendChild(this.result);
     for(const type of ['pointerdown','pointerup','touchstart','touchend','keydown','keyup','wheel','click'])root.addEventListener(type,e=>e.stopPropagation());
@@ -407,12 +466,13 @@ export default class WorkshopMeasure {
   sync(){
     const w=this.w,show=this.active&&!w.inputBlocked&&!w.ctx.vrMode&&w.editable;
     if(this.root&&this.root.hidden===show)this.root.hidden=!show;
+    if(this.path.pins&&(w.mode!=='distance'||w.inputBlocked))this.path.pins.visible=false;
     if(!this.active||w.inputBlocked||!w.ctx.vrMode){
       if(this.caption)this.caption.visible=false;
     }
     if(!show||!this.root)return;
     const hint=this.hint||this.activeHint;
-    const key=[w.mode,hint,this.axis,this.unit,this.snap,this.part,w.points.length,w.revision].join('|');
+    const key=[w.mode,hint,!!w.measurePending,this.axis,this.unit,this.snap,this.part,w.points.length,w.revision].join('|');
     if(this.last===key)return;
     this.last=key;
     const buttons=this.buttons;
@@ -423,11 +483,12 @@ export default class WorkshopMeasure {
     buttons.snap.setAttribute('aria-pressed',String(this.snap));
     buttons.part.hidden=w.mode!=='dimensions';buttons.part.textContent=this.part?'Pieza':'Conjunto';
     buttons.finish.hidden=w.mode!=='area';buttons.finish.disabled=w.points.length<3;
+    buttons.new.hidden=w.mode!=='distance';buttons.new.disabled=!!w.measurePending;
     this.readout.textContent=hint;
-    this.result.textContent=this.summary;
+    this.result.textContent=this.summary||(w.mode==='distance'?'Toca A y B o arrastra de A a B. Sigue con C.':'');
   }
   clear(){
-    this.mouse=null;this.last='';this.hint='';
+    this.path.clear();this.mouse=null;this.last='';this.hint='';
     if(this.caption){this.w.view.disposeNode(this.caption);this.caption=null;}
     if(this.root)this.root.hidden=true;
   }
