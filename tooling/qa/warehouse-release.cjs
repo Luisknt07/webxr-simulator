@@ -26,8 +26,8 @@ async function warehouse(b,url){
   assert(panels.every(item=>item.visible));
   assert(panels.some(p=>p.type==='workshopBoard'&&p.pattern==='grid'));
   assert(panels.some(p=>p.type==='facilityPlan'&&p.grid));
-  const {defaultMonitor}=require('../../packages/project-model/shared/demo-workshop-panels.cjs');
-  assert(panels.some(p=>p.mode==='video'&&!p.address&&p.url===defaultMonitor.startUrl));
+  const {PUBLIC_DEMO}=require('../../projects/smarttwin/public-scenes.js');
+  assert(panels.some(p=>p.mode==='video'&&!p.address&&p.url===PUBLIC_DEMO.monitorUrl));
   assert(panels.some(p=>p.mode==='presentation'));
   // Stand in the aisle between the instructional sign and the workshop wall.
   // An ultrawide viewport keeps the four independent surfaces in one shot.

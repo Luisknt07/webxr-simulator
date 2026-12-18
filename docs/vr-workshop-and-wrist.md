@@ -168,7 +168,8 @@ perder la presencia o caducar. Los observadores consultan los elementos sin edit
 
 ## Navegador, YouTube y videos
 
-La Sala principal y la Bodega incluyen un video de prueba en sus monitores.
+El monitor de la Bodega incluye el [tutorial de montacargas de VIRPROT](https://www.youtube.com/watch?v=SsH_qA09K_I).
+La Sala principal conserva su video de prueba. Cada monitor se configura por separado.
 Para cambiarlo, selecciona el monitor en el editor y elige **Tipo de pantalla → Video**.
 Pega el enlace HTTPS en **Enlace del video** y guarda el proyecto. Puedes usar
 YouTube o un archivo MP4, WebM u OGV. Para quitar el video, borra el enlace y

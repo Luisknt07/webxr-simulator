@@ -7,6 +7,7 @@ const POLICY = Object.freeze({previewAllExamples: true});
 // without modifying private lessons or publishing user-authored projects.
 const PUBLIC_DEMO = Object.freeze({id: 'vr-robot-dispatch', templateId: 'vr-robot-dispatch', baseTemplateId: 'vr-robot-transfer',
   name: 'SMART-TWIN · Demostración integrada',
+  monitorUrl: 'https://www.youtube.com/watch?v=SsH_qA09K_I',
   description: 'Un robot, seis transportadores conectados, montacargas y almacén con puertas y guías interactivas.',
   objective: 'Gestionar recepción, cantidades, inspección y despacho con productos y equipos conectados.',
   tasks: Object.freeze(['Prepara productos y cantidades en RECEPCIÓN y autoriza su entrada.', 'Inspecciona las cargas, controla las máquinas y transporta los pallets al almacén o despacho.', 'Confirma Expedir tras la inspección final y termina por la puerta SALIDA.'])});

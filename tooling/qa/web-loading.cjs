@@ -129,7 +129,7 @@ async function checkMonitor(b) {
     if(!panel.geometry.boundingBox)panel.geometry.computeBoundingBox();
     const {min,max}=panel.geometry.boundingBox;
     const corners=[min,max].map(p=>panel.localToWorld(p.clone()).project(ctx.camera));
-    return {type:item.type,blocked,
+    return {sceneId:smartTwinViewer.getStats().sceneId,type:item.type,blocked,
       clear:ctx.collisionWorld.canOccupyCapsule(eye,{radius:.25,height:1.65,eyeHeight:1.65}),
       within:corners.every(p=>Math.abs(p.x)<=1 && Math.abs(p.y)<=1 && Math.abs(p.z)<=1),
       src:frame.src,full:frame.clientWidth===screen.clientWidth && frame.clientHeight===screen.clientHeight && frame.clientHeight>0,
@@ -139,7 +139,9 @@ async function checkMonitor(b) {
   assert(monitor.within && monitor.clear,'El monitor debe verse desde un punto despejado. '+JSON.stringify(monitor));
   const {defaultMonitor}=require('../../packages/project-model/shared/demo-workshop-panels.cjs');
   const {webSource}=require('../../packages/tools/collaboration/shared/workshop.cjs');
-  assert.equal(monitor.src,webSource(defaultMonitor.startUrl).embed);
+  const {PUBLIC_DEMO}=require('../../projects/smarttwin/public-scenes.js');
+  const url=monitor.sceneId===PUBLIC_DEMO.id ? PUBLIC_DEMO.monitorUrl : defaultMonitor.startUrl;
+  assert.equal(monitor.src,webSource(url).embed);
   assert(monitor.full && !monitor.extraControls && monitor.blocked && !monitor.hasAddress && monitor.type==='youtube',JSON.stringify(monitor));
 }
 

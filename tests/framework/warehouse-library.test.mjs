@@ -10,6 +10,7 @@ const require = createRequire(legacyPath);
 const THREE = require('three');
 const schema = require('../../modules/logistica-industrial/contracts/behaviors.js');
 const {warehouseTemplate} = require('../../modules/logistica-industrial/contracts/warehouseLibrary.cjs');
+const {PUBLIC_DEMO} = require('../../projects/smarttwin/public-scenes.js');
 const project = require('../../projects/smarttwin/scenes/vr-robot-dispatch.json').project.document;
 test('the public warehouse and the insertable template share the full current layout and four working surfaces',()=>{
   const records=project.rooms.hall.additions;
@@ -20,7 +21,8 @@ test('the public warehouse and the insertable template share the full current la
   const controls=workshop.flatMap(row=>row.behaviors);
   assert(controls.some(row=>row.type==='workshopBoard'&&row.pattern==='grid'));
   assert(controls.some(row=>row.type==='workshopBrowser'&&!row.showAddress&&row.startMode==='video'&&
-    row.startUrl===schema.studio.demoWorkshopPanels.defaultMonitor.startUrl));
+    row.startUrl===PUBLIC_DEMO.monitorUrl));
+  assert.notEqual(PUBLIC_DEMO.monitorUrl,schema.studio.demoWorkshopPanels.defaultMonitor.startUrl);
   assert(controls.some(row=>row.type==='workshopBrowser'&&row.startMode==='presentation'&&row.showShare));
   assert(controls.some(row=>row.type==='facilityPlan'&&row.showGrid&&row.showEquipment));
 });

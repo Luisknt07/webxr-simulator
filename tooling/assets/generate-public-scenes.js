@@ -59,7 +59,7 @@ async function generate(root = __layout.map(path.resolve(__layout.oldDir("script
         title: 'Pizarra de operaciones', pattern: 'grid', backgroundColor: '#f2f8f7', penWidthMm: 6
       });
       configure('custom-demo-workshop-browser', 'workshopBrowser', {
-        ...schema.studio.demoWorkshopPanels.defaultMonitor,
+        ...schema.studio.demoWorkshopPanels.defaultMonitor, startUrl: PUBLIC_DEMO.monitorUrl,
         backgroundColor: '#12364b', accentColor: '#61dbbf'
       });
       configure('custom-demo-facility-plan', 'facilityPlan', {
