@@ -19,6 +19,13 @@ The viewer reads the published monitor configuration. A
 blank URL keeps the welcome panel visible without requesting external media.
 The player handles playback and fullscreen. Existing projects keep their URLs.
 
+Both demos register the shared Jarvis voice module through `PublicControls.js`.
+Each scene supplies its own guide, audio and voice context. Museum visitors
+can ask about the workshop and the current room on static hosting. The
+warehouse supplies the simulation data and equipment commands. The microphone
+only starts after a user action. Remote conversations require a configured
+server and a signed-in account.
+
 The scene audio mixer chooses a background on room entry. It loads recordings
 on demand and releases the previous playback on transitions. A user gesture
 unlocks audio where required. The menu includes volume and mute controls.

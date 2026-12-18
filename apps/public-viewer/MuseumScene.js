@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {System, World} from 'ecsy';
+import {browserVoicePort} from '../../packages/voice-assistant/BrowserVoicePort.js';
 import {createBrowserHost} from '../../packages/render-three/BrowserHost.js';
 import {loadAssets} from '../../packages/render-three/src/assetManager.js';
 import {shaders} from '../../packages/render-three/src/shaders.js';
@@ -39,6 +40,45 @@ const activities = [
   // Midpoint of the slanted left mallet shaft, above the rim of the stand.
   {id:'music', label:'Xilófono', position:[1.706,.99,-2.018], yaw:-Math.PI/2, distance:1.15}
 ];
+
+const workshopHelp = {
+  pizarra:'En Taller, elige Pizarra. Arrastra sobre el tablero para dibujar. Puedes cambiar el color, deshacer o borrar.',
+  monitor:'En Taller, elige Monitor web. Pulsa Reproducir en el video. Para cambiar el enlace, selecciona el monitor en el editor.',
+  muro:'En Taller, elige Pintar muro. Selecciona un color y mantén pulsado mientras mueves el aerosol sobre la pared.',
+  xilofono:'En Taller, elige Xilófono. Toma una baqueta con Usar o con un clic y muévela sobre las láminas.'
+};
+
+const museumStops = [
+  ['Sala principal','Acércate a los paneles y selecciona una puerta o una esfera para viajar. En Taller encontrarás la pizarra, el monitor web, la pintura del muro y el xilófono.'],
+  ['Sala de sonido','Selecciona un instrumento para escucharlo. Prueba varios y compara sus sonidos.'],
+  ['El Ángel · Fotogrametría','Rodea la escultura del Ángel para observar sus detalles desde distintos ángulos mientras escuchas la música de Chopin.'],
+  ['Vértigo','Observa la altura desde la plataforma. Si te incomoda la vista, regresa a la sala.'],
+  ['Panorama estéreo','Mira a tu alrededor. Con un visor puedes apreciar la profundidad del panorama.']
+];
+
+function museumGuide(ctx) {
+  const back = 'Pulsa Vista para volver a la Sala principal.';
+  const [title, instruction] = museumStops[ctx.room] || ['Panorama ' + (ctx.room - 4), 'Gira la vista para explorar la imagen en 360 grados.'];
+  const lastMessage = ctx.desktopFlight ? 'En el dron, usa Q y E o los controles táctiles para subir y bajar. Pulsa Dron para volver a caminar.'
+    : ctx.room ? instruction + ' ' + back : instruction;
+  return {title,lastMessage};
+}
+
+function museumSnapshot(ctx, project) {
+  const {title,lastMessage} = museumGuide(ctx);
+  const roomId = ctx.roomId;
+  const controls = ctx.room>=4 ? 'Gira la vista para explorar el panorama. Selecciona la imagen para regresar.'
+    : ctx.vrMode ? 'Apunta con el mando y pulsa el gatillo para seleccionar. Gira la cabeza para mirar.'
+    : 'Camina con W, A, S y D y mira con el ratón. En móvil, usa el control izquierdo para moverte y desliza a la derecha para mirar. Toca Usar para interactuar.';
+  return {
+    projectId:project.id, roomId, sessionKey:project.id+':'+roomId, running:true,
+    objective:ctx.room ? 'Explora la sala '+title+'.' : 'Recorre la Sala principal y descubre sus portales y las actividades del taller.',
+    content:title+'. '+lastMessage, controls,
+    guidance:{key:roomId+(ctx.desktopFlight?':flight':''), text:lastMessage},
+    recommendation:ctx.room ? 'Usa Vista para regresar.' : 'Abre Taller para ir directamente a una actividad.',
+    safety:'En realidad virtual, mantén libre tu espacio físico y haz una pausa si sientes mareo.'
+  };
+}
 
 // The gallery uses the same local save history as the warehouse. Keep
 // simulation code and private room state out of the public museum bundle.
@@ -290,7 +330,7 @@ function releaseResources(ctx) {
   meshes.forEach(item => item.dispose()); textures.forEach(item => item.dispose());
 }
 
-export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}) {
+export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId}) {
   if (snapshot.project?.id !== 'public-original-hall') throw Error('La sala seleccionada no está disponible.');
   let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools;
   const browser = createBrowserHost({container:byId('viewer'), label:'Museo interactivo', fov:76, far:10000, notify:notice,
@@ -364,6 +404,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     if (!index) tools.enter();
     collision.setRoom(ctx.roomId);
     pose(index, station);
+    ctx.voiceAssistant?.syncContext();
     ctx.teleport.refreshSurfaces();
     roomAssets.setActiveRoom(ctx.roomId,ctx.editorRoots[ctx.roomId]);
     overview.textContent = index ? 'Volver a la sala' : 'Vista inicial';
@@ -406,7 +447,19 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
       blocked:()=>loading ? 'Espera a que termine la visita.' : ctx.room ? 'Vuelve a la Sala principal para volar.' : '',
       actions:[{id:'workshop',label:'Taller',icon:'edit',action:()=>controls.openMenu()}]
     });
-    controls.connectAudio(snapshot.project.document);
+    const host = await controls.connectScene({
+      model:snapshot.project.document,
+      voice:browserVoicePort(ctx,{
+        backendAvailable:configuration.backendAvailable===true, getUserId:getVoiceUserId,
+        getSnapshot:()=>museumSnapshot(ctx,snapshot.project),
+        localHelp:query=>{
+          const topic = Object.keys(workshopHelp).find(word=>query.includes(word));
+          if (topic) return (ctx.room ? 'Vuelve a la Sala principal con Vista. ' : '') + workshopHelp[topic];
+        }
+      }),
+      getTourState:()=>museumGuide(ctx)
+    });
+    if (!host || stopped) return null;
     const close = controls.closeMenu;
     tools = mountHallTools(browser, stations, {notice,close,openRooms,project:snapshot.project});
     enter(0);ctx.world.execute(0,0);
@@ -427,6 +480,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
         const [left,right,back,front] = bounds[ctx.room] || [0,0,0,0], rig = ctx.cameraRig.position;
         rig.x = THREE.Math.clamp(rig.x,left,right);rig.z = THREE.Math.clamp(rig.z,back,front);
       }
+      if (!ctx.publicDialogOpen) host.step(delta);
       controls.beforeRender(performance.now());
       time += delta;ctx.world.execute(delta,time);rooms[ctx.room].execute(ctx,delta,time);
       if (!ctx.room) tools.update();
@@ -441,6 +495,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
       getStats() {
         const stats = browser.stats();
         return {...stats, app:'public-viewer',sceneId:'original-hall',roomId:ctx.roomId,loading,
+          activeFunctions:['assistant.voice'],requestsAPI:configuration.backendAvailable===true,
           frameCount:stats.frames,render:{...ctx.renderer.info.render},memory:{...ctx.renderer.info.memory},immersive:ctx.vrMode};
       }
     });

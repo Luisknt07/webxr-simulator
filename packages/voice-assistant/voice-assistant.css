@@ -5,7 +5,7 @@
 .voice-assistant-wave i{display:block;width:2px;height:7px;background:currentColor;border-radius:2px}
 .voice-assistant-wave i:nth-child(2){height:15px}.voice-assistant-wave i:nth-child(3){height:11px}.voice-assistant-wave i:nth-child(4){height:5px}
 .voice-assistant-panel{position:fixed;z-index:80;top:76px;right:18px;width:min(340px,calc(100vw - 24px));max-height:calc(100vh - 92px);max-height:calc(100dvh - 92px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:18px;border:1px solid #698f926b;border-radius:14px;background:#11252ff5;color:#edf8f6;box-shadow:0 20px 65px #03121c70;font:12px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;backdrop-filter:blur(18px);scrollbar-width:thin;scrollbar-color:#587c7f transparent;pointer-events:auto}
-.voice-assistant-panel[hidden],.voice-assistant-launcher[hidden]{display:none!important}
+.voice-assistant-panel[hidden],.voice-assistant-launcher[hidden],.voice-assistant-field[hidden]{display:none!important}
 body.editor-mode .voice-assistant-panel{z-index:1060}
 .voice-assistant-panel *{box-sizing:border-box}
 .voice-assistant-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}

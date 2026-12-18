@@ -166,6 +166,45 @@ async function checkSoundControls(b,museum,mobile) {
   await checkAmbient(b,'hall',sound);
 }
 
+async function checkJarvis(b,museum) {
+  const status=await b.call(()=>{
+    const c=smartTwinViewer.context;
+    const accessible=selector=>{
+      const button=document.querySelector(selector),r=button?.getBoundingClientRect();
+      return !!r?.width && button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    };
+    return {guides:document.querySelectorAll('[data-practice-guide-avatar]:not([hidden])').length,
+      tools:['.st-guide-launcher','[data-guide-action=voice]','[data-guide-action=mic]','[data-guide-action=chat]'].every(accessible),
+      menu:!document.getElementById('menu-voice').hidden,listening:c.voiceAssistant?.state().listening};
+  });
+  assert.deepEqual(status,{guides:1,tools:true,menu:true,listening:false});
+  const click=selector=>b.call(s=>document.querySelector(s).click(),selector);
+  await click('.st-guide-launcher');
+  await b.until(()=>b.evaluate('!!smartTwinViewer.context.scene.getObjectByName("Jarvis · Guía 3D")?.visible'),'Jarvis no apareció en 3D.',6000);
+  await click('[data-guide-action=chat]');
+  const result=await b.call(museum=>{
+    const c=smartTwinViewer.context, panel=c.voicePanel, field=panel.questionInput;
+    field.value=museum?'¿Cómo uso la pizarra?':'Controles';
+    field.form.requestSubmit();
+    const result={opened:panel.opened,walking:c.input.walkAllowed(),text:panel.caption.textContent,
+      controls:c.voiceAssistant.snapshot().controls};
+    c.voiceAssistant.disable();
+    return result;
+  },museum);
+  assert(result.opened && !result.walking);
+  if (museum) assert.match(result.text,/Taller.*Pizarra/);
+  else {
+    assert.equal(result.text,result.controls);
+    assert.match(result.text,/freno/i);
+  }
+  await click('.voice-assistant-close');
+  await click('#viewer-menu-toggle');
+  await click('#menu-voice');
+  assert(await b.evaluate('smartTwinViewer.context.voicePanelOpen && !document.getElementById("viewer-menu").open'));
+  await click('.voice-assistant-close');
+  assert(await b.evaluate('smartTwinViewer.context.input.walkAllowed()'));
+}
+
 async function checkHallTools(b,mobile) {
   const controls = await b.call(()=>{
     const ctx = smartTwinViewer.context, signs = [], active = [];
@@ -379,6 +418,7 @@ async function run() {
           assert(!items.some(item=>item.name==='cover.jpg'));
           assert.deepEqual(items.filter(item=>item.name.startsWith('projects/smarttwin/scenes/')).map(item=>item.name),['projects/smarttwin/scenes/'+result.sceneId+'.json']);
           await checkSoundControls(b,museum,mobile);
+          await checkJarvis(b,museum);
           if (museum) {
             report.visits.at(-1).tools = await checkHallTools(b,mobile);
             report.visits.at(-1).collisions = await checkHall(b,mobile);
@@ -395,6 +435,13 @@ async function run() {
               }),'Invalid room collision mesh or blocked arrival in '+room);
               const sound=['forest','birds','chopin','wind','forest','birds','birds','forest','wind','birds'][index];
               await checkAmbient(b,room,'ogg/'+sound+'.ogg');
+              assert(await b.call(room=>{
+                const c=smartTwinViewer.context, snapshot=c.voiceAssistant.snapshot();
+                return snapshot.roomId===room && snapshot.guidance.text &&
+                  (room!=='photogrammetry'||snapshot.content.includes('Ángel')) &&
+                  !c.voiceAssistant.state().transcript && !c.voicePanel.questionInput.value &&
+                  document.querySelectorAll('[data-practice-guide-avatar]').length===1;
+              },room),'Jarvis no actualizó su guía al entrar en '+room);
               await b.evaluate('document.querySelector("[data-tour-tool=overview]").click()');
               await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="hall"'),'No se pudo volver al museo.');
               await b.until(()=>b.call(()=>{
@@ -409,8 +456,10 @@ async function run() {
           assert(await b.call(async()=>{
             const viewer=smartTwinViewer,audio=viewer.context.sceneAudio;
             await viewer.dispose();
-            return audio.disposed && audio.voices.size===0 && audio.loading.size===0;
-          }),'El audio siguió activo al salir.');
+            return audio.disposed && audio.voices.size===0 && audio.loading.size===0 &&
+              !viewer.context.voiceAssistant && !viewer.context.voicePanel &&
+              !document.querySelector('[data-practice-guide-avatar],[data-voice-assistant-panel],[data-voice-assistant-toggle]');
+          }),'El audio o Jarvis siguieron activos al salir.');
         }
       }
     });

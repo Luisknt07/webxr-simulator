@@ -1,5 +1,6 @@
 const SETTINGS_KEY = 'smarttwin.voice-assistant.v1';
 const MAX_TEXT = 1200;
+const voiceStatus = enabled => enabled ? 'Voz activada. Puedes pedir ayuda.' : 'Voz desactivada. Actívala para escuchar la ayuda.';
 const clamp = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
 const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '';
 const normalize = value => clean(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!.,;:]/g, '');
@@ -61,7 +62,7 @@ export class VoiceAssistant {
       voiceId: typeof settings.voiceId === 'string' ? settings.voiceId : typeof options.voiceId === 'string' ? options.voiceId : 'auto', voices: [],
       speechSupported: !!(this.synthesis && this.Utterance), recognitionSupported: !!this.Recognition,
       capabilities: {speech: !!(this.synthesis && this.Utterance), recognition: !!this.Recognition, audio: !!(this.Audio || options.getAudioContext)},
-      status: 'Voz desactivada. Actívala para escuchar la ayuda.', error: '', question: '', transcript: '', lastIntent: '', source: 'local', thinking: false, synthesizing: false, disposed: false
+      status: voiceStatus(false), error: '', question: '', transcript: '', lastIntent: '', source: 'local', thinking: false, synthesizing: false, disposed: false
     };
     this.onVoicesChanged = () => this.refreshVoices();
     this.listenTo(this.synthesis, 'voiceschanged', this.onVoicesChanged);
@@ -129,7 +130,7 @@ export class VoiceAssistant {
         if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {});
       }
     }
-    this.value.status = enabled ? 'Voz activada. Puedes pedir ayuda o reproducir una muestra.' : 'Voz desactivada. Actívala para escuchar la ayuda.';
+    this.value.status = voiceStatus(enabled);
     this.value.error = '';
     this.emit();
     return this.value.enabled;
@@ -146,6 +147,17 @@ export class VoiceAssistant {
   adoptSnapshot(snapshot) {
     const session = String(snapshot.sessionKey || `${snapshot.roomId || ''}:${snapshot.projectId || ''}:${snapshot.restartKey || ''}`);
     if (session !== this.session) { this.stop(false); this.session = session; this.narrated.clear(); this.playedAutomaticSamples.clear(); this.pendingGuidance = null; this.lastAutomaticAt = -Infinity; this.lastResponse = null; this.value.question = ''; this.value.transcript = ''; }
+  }
+  // A portal can change rooms while narration is off, when step() is idle.
+  syncContext() {
+    if (this.disposed) return;
+    const previous = this.session;
+    this.adoptSnapshot(this.snapshot());
+    if (this.session === previous) return;
+    this.value.lastIntent = '';
+    this.value.error = '';
+    this.value.status = voiceStatus(this.value.enabled);
+    this.emit();
   }
   guidance(snapshot) {
     const raw = typeof snapshot.guidance === 'string' ? {text: snapshot.guidance} : object(snapshot.guidance || snapshot.currentGuidance);
@@ -206,9 +218,10 @@ export class VoiceAssistant {
     const guidance = this.guidance(snapshot);
     const state = this.state();
     if (!shortcut && typeof this.options.answerQuestion === 'function' && (state.capabilities.remoteAnswer || ['checking','unavailable'].includes(state.remote.reason))) return this.askRemote(query, intent, snapshot);
-    const text = this.localAnswer(intent, snapshot, guidance);
+    const topic = intent === 'unknown' && clean(safeCall(this.options.localHelp, normalize(query), snapshot));
+    const text = topic || this.localAnswer(intent, snapshot, guidance);
     this.setEnabled(true);
-    if (intent === 'unknown') {
+    if (intent === 'unknown' && !topic) {
       this.stop(false);
       this.value.source = 'local'; this.value.transcript = text; this.value.status = text;
       this.emit(); return {intent, text, spoken: false};

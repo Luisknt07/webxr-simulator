@@ -41,6 +41,25 @@ function setup(extra = {}) {
 }
 const turn = () => new Promise(resolve => setImmediate(resolve));
 
+test('local tour questions stay in the current room even with narration disabled',()=>{
+  const env = setup({samples:[], localHelp:query=>query.includes('xilofono') ? 'Toma una baqueta.' : ''});
+  const {assistant} = env;
+  let displayed;
+  assistant.subscribe(model=>{displayed=model;});
+  assistant.syncContext();
+  assert.equal(assistant.ask('¿Cómo toco el xilófono?').text, 'Toma una baqueta.');
+  assistant.disable();
+  assistant.syncContext();
+  assert.equal(displayed.transcript, 'Toma una baqueta.');
+  env.snapshot={roomId:'other',sessionKey:'other:0',content:'Otra sala'};
+  assistant.syncContext();
+  assert.equal(displayed.transcript,'');
+  assert.equal(displayed.question,'');
+  assert.equal(displayed.enabled,false);
+  assert.equal(assistant.ask('content').text,'Otra sala');
+  assistant.dispose();
+});
+
 test('automatic scene guidance never calls paid synthesis while explicit help can use it',async()=>{
  let calls=0;const {assistant,synth}=setup({automatic:true,remoteState:()=>({speech:true}),synthesize:async()=>{calls++;throw Error('mock offline');}});
  assistant.enable();assistant.step(1);assistant.step(1);assert.equal(calls,0);assert.equal(synth.spoken.length,1);

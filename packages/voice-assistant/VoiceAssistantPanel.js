@@ -67,7 +67,7 @@ export class VoiceAssistantPanel {
     this.status = this.create('p', 'voice-assistant-status', '', this.element); this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite');
     this.caption = this.create('p', 'voice-assistant-caption', '', this.element); this.caption.setAttribute('aria-live', 'polite'); this.caption.setAttribute('aria-atomic', 'true');
     this.provider=this.create('p','voice-assistant-provider','Guía local del simulador',this.element);this.provider.setAttribute('role','status');
-    const question=this.create('form','voice-assistant-question','',this.element);this.questionInput=this.create('input','','',question);this.questionInput.type='text';this.questionInput.maxLength=1024;this.questionInput.placeholder='¿Dónde llevo este pallet?';this.questionInput.setAttribute('aria-label','Pregunta al asistente');this.questionInput.autocomplete='off';this.questionInput.enterKeyHint='send';
+    const question=this.create('form','voice-assistant-question','',this.element);this.questionInput=this.create('input','','',question);this.questionInput.type='text';this.questionInput.maxLength=1024;this.questionInput.placeholder='¿Qué hago ahora?';this.questionInput.setAttribute('aria-label','Pregunta al asistente');this.questionInput.autocomplete='off';this.questionInput.enterKeyHint='send';
     this.questionSend=this.create('button','voice-assistant-button voice-assistant-primary','Preguntar',question);this.questionSend.type='submit';this.listen(question,'submit',event=>{event.preventDefault();event.stopPropagation();const query=this.questionInput.value.trim();if(!query)return;this.invoke(()=>this.assistant.ask(query));});
     const toggles = this.create('div', 'voice-assistant-toggles', '', this.element);
     this.buttonControl('enabled', 'Activar voz', toggles, () => this.assistant.setEnabled(!this.model.enabled), 'voice-assistant-primary');
@@ -78,7 +78,7 @@ export class VoiceAssistantPanel {
     const queries = this.create('div', 'voice-assistant-queries', '', this.element); queries.setAttribute('aria-label', 'Consultar ayuda del simulador');
     [['next', 'Siguiente paso'], ['objective', 'Mi objetivo'], ['controls', 'Controles'], ['content', 'Qué estoy viendo']].forEach(([intent, label]) => this.buttonControl(intent, label, queries, () => this.assistant.ask(intent)));
 
-    const settingsDisclosure=this.create('details','voice-assistant-settings-disclosure','',this.element);this.create('summary','','Voz y grabaciones de prueba',settingsDisclosure);
+    const settingsDisclosure=this.create('details','voice-assistant-settings-disclosure','',this.element);this.settingsTitle=this.create('summary','','Ajustes de voz',settingsDisclosure);
     const settings = this.create('div', 'voice-assistant-settings', '', settingsDisclosure), voiceLabel = this.create('label', 'voice-assistant-field', '', settings);
     this.create('span', '', 'Voz natural o del dispositivo', voiceLabel); this.controls.voice = this.create('select', '', '', voiceLabel); this.controls.voice.setAttribute('aria-label', 'Voz del dispositivo');
     this.listen(this.controls.voice, 'change', () => this.assistant.setVoice(this.controls.voice.value));
@@ -86,7 +86,7 @@ export class VoiceAssistantPanel {
     this.range('volume', 'Volumen de voz', 0, 1, .05, ranges, value => this.assistant.setVolume(value));
     this.range('rate', 'Velocidad', .6, 1.5, .05, ranges, value => this.assistant.setRate(value));
 
-    const sampleLabel = this.create('label', 'voice-assistant-field', '', settingsDisclosure); this.create('span', '', 'Probar grabación', sampleLabel);
+    const sampleLabel = this.sampleLabel = this.create('label', 'voice-assistant-field', '', settingsDisclosure); this.create('span', '', 'Probar grabación', sampleLabel);
     const sampleRow = this.create('div', 'voice-assistant-sample', '', sampleLabel); this.controls.sample = this.create('select', '', '', sampleRow); this.controls.sample.setAttribute('aria-label', 'Grabación de prueba');
     this.listen(this.controls.sample, 'change', () => { this.sampleId = this.controls.sample.value; this.dirty = true; });
     this.buttonControl('samplePlay', 'Escuchar', sampleRow, () => this.assistant.playSample(this.sampleId));
@@ -123,6 +123,7 @@ export class VoiceAssistantPanel {
   }
   update(model = {}) {
     if (this.disposed) return;
+    if (this.model.question && !model.question && this.questionInput?.value === this.model.question) this.questionInput.value = '';
     this.model = model; this.dirty = true;
     if (!this.element) return;
     const speech = model.speechSupported !== undefined ? model.speechSupported : model.capabilities && model.capabilities.speech;
@@ -141,6 +142,8 @@ export class VoiceAssistantPanel {
     this.controls.rate.value = String(rate); this.controls.rateValue.textContent = rate.toFixed(2).replace(/0$/, '') + '×';
     const samples = model.samples || []; if (!samples.some(sample => sample.id === this.sampleId)) this.sampleId = samples[0] && samples[0].id || '';
     this.options(this.controls.sample, samples.length ? samples : [{id: '', label: 'Sin grabaciones disponibles'}], this.sampleId, 'sampleSignature');
+    this.sampleLabel.hidden = !samples.length;
+    this.settingsTitle.textContent = samples.length ? 'Voz y grabaciones de prueba' : 'Ajustes de voz';
     this.controls.sample.disabled = !samples.length; this.controls.samplePlay.disabled = !samples.length;
     this.controls.repeat.disabled = !model.transcript; this.controls.stop.disabled = !model.speaking && !model.listening&&!model.thinking&&!model.synthesizing;
     const playback = natural ? naturalVoice + ' generada por IA' : model.voiceId && model.voiceId !== 'auto' ? 'voz del dispositivo' : 'respuesta en texto';

@@ -1,3 +1,6 @@
+import {createHost, createLocalCatalog} from '../../packages/core/index.js';
+import {createVoiceModule, voiceFunctionManifest, voiceModuleManifest} from '../../packages/voice-assistant/index.js';
+import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import {AudioListener} from 'three';
 import IndustrialAudioSystem from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js';
 import museumAssets from '../../modules/turismo/functions/museo/public-assets.cjs';
@@ -53,6 +56,35 @@ export function mountPublicControls(browser, {
     if (audio.roomId !== ctx.roomId) audio.start(ctx.roomId);
     audio.sync(ctx.roomId,0,ctx.demo?.paused);
   }
+  // Both tours own one assistant. Only a scene with a simulation needs
+  // the document and scene capabilities in addition to voice.
+  let guide;
+  async function connectScene({model, voice, getTourState, sceneModule, functionId}) {
+    const modules = [createVoiceModule()];
+    const ports = {'platform.voice':voice};
+    if (sceneModule) {
+      modules.unshift(sceneModule);
+      ports['platform.scene'] = ctx;
+      ports['platform.document'] = model;
+    }
+    const host = createHost({catalog:createLocalCatalog(modules), worldId:'public-'+sceneId, grants:Object.keys(ports), ports});
+    ctx.beforeVoicePanelOpen = () => {closeMenu();releaseTourInput();};
+    let disposed = false;
+    browser.onDispose(async () => {
+      disposed = true;
+      delete ctx.beforeVoicePanelOpen;
+      guide?.dispose();
+      await host.dispose({force:true});
+    });
+    if (sceneModule) await host.activate(sceneModule.id, {functions:[functionId]});
+    if (disposed) return null;
+    connectAudio(model);
+    await host.activate(voiceModuleManifest.id, {functions:[voiceFunctionManifest.id]});
+    if (disposed) return null;
+    guide = new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState});
+    guide.mount();
+    return host;
+  }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
   for(const [id,icon]of [['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
@@ -77,7 +109,7 @@ export function mountPublicControls(browser, {
   for(const back of menu.querySelectorAll('.st-menu-back'))listen(back,'click',()=>{const page=menuPage;showMenuPage('home');byId('menu-'+page).focus();});
   listen(byId('viewer-menu-close'), 'click', closeMenu);
   listen(byId('menu-home'),'click',()=>{closeMenu();byId('home-link').click();});
-  listen(byId('menu-voice'),'click',()=>{closeMenu();const launcher=document.querySelector('[data-voice-assistant-toggle]');if(launcher)launcher.click();});
+  listen(byId('menu-voice'),'click',()=>ctx.voicePanel?.open());
   listen(byId('menu-overview'),'click',()=>{closeMenu();byId('overview').click();});
   listen(byId('menu-xr'),'click',()=>{closeMenu();const xr=byId('xr-action').querySelector('button');if(xr)xr.click();});
   listen(byId('menu-account'),'click',()=>{closeMenu();byId('workspace-link').click();});
@@ -232,6 +264,7 @@ export function mountPublicControls(browser, {
   const captureToolbar = new SceneCaptureToolbar({controller: capture, document, window, onInteract: releaseTourInput}); captureToolbar.mount(mediaHost);
 
   function update() {
+    guide?.update();
     save.hidden = !progress();
     shortcuts.update();
     const state = cameraState();
@@ -258,6 +291,6 @@ export function mountPublicControls(browser, {
     sceneDrone.dispose();captureToolbar.dispose();capture.dispose();tools.remove();
     if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
   });
-  return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectAudio,
-    beforeRender(time) {updateAudio();fitMonitor();sceneDrone.update(time);}, afterRender:()=>capture.afterRender()};
+  return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene,
+    beforeRender(time) {updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:()=>capture.afterRender()};
 }

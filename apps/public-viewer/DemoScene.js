@@ -1,19 +1,16 @@
 import * as THREE from 'three';
-import {createHost, createLocalCatalog} from '../../packages/core/index.js';
 import {createBrowserHost} from '../../packages/render-three/BrowserHost.js';
 import {mountPublicControls} from './PublicControls.js';
 import SelectedSceneDocument from './SelectedSceneDocument.js';
-import {demoModule, DEMO_MODULE_ID, DEMO_FUNCTION_ID} from './DemoRuntime.js';
+import {demoModule, DEMO_FUNCTION_ID} from './DemoRuntime.js';
 import createIndustrialEnvironment from './IndustrialEnvironment.js';
 import IndustrialFinishSystem from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialFinishSystem.js';
 import industrialPBR from '../../modules/logistica-industrial/functions/presentacion/schema/industrial-pbr.js';
 import industrialRendering from '../../packages/render-three/schema/industrial-rendering.js';
-import {createVoiceModule} from '../../packages/voice-assistant/index.js';
 import {voicePort} from '../../modules/logistica-industrial/integrations/VoiceAssistantBridge.js';
 import {DemoRecovery} from './SceneResilience.js';
 import XRAccessDialog from './XRAccessDialog.js';
 import {setMenuActionLabel} from '../../packages/navigation-ui/ExperienceMenu.js';
-import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
 import {mountPublicWorkshop} from './PublicWorkshop.js';
 import DemoOperationsPanel from './DemoOperationsPanel.js';
@@ -87,7 +84,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   const listeners = [];
   const listen = (target, name, handler, options) => {target.addEventListener(name, handler, options); listeners.push(() => target.removeEventListener(name, handler, options));};
   browser.onDispose(async () => {stopped = true;if(recovery)recovery.dispose(); listeners.splice(0).forEach(off => off()); clearTimeout(notice.timer);
-    if (host) await host.dispose({force: true}); if (lighting) lighting.dispose(); if (documentModel) documentModel.dispose(); retireBrowser();
+    if (lighting) lighting.dispose(); if (documentModel) documentModel.dispose(); retireBrowser();
     if (window.smartTwinViewer && window.smartTwinViewer.context === ctx) window.smartTwinViewer = null;});
   const dispose = () => browser.dispose();
   const toggleVehicle=()=>{
@@ -145,11 +142,6 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     onClose: () => { ctx.publicDialogOpen = !!document.querySelector('dialog[open]'); releaseTourInput(); menuToggle.focus(); }});
   browser.onDispose(() => facilityPanel.dispose());
   listen(byId('menu-facility'), 'click', () => facilityPanel.open());
-  const tourGuide=new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState:()=>ctx.demo&&!stopped?{
-    title:'Demostración industrial',
-    lastMessage:ctx.demo.warehouse?.missionTablet?.guideInstruction || (ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. Abre Controles para consultar la guía del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja. Pulsa Dron para volver a caminar.':'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.')
-  }:null});
-  browser.onDispose(()=>tourGuide.dispose());
   const xrMenu=ctx.xrSceneMenu=new XRSceneMenu(ctx,{beforeOpen:()=>{closeMenu();if(ctx.voicePanel)ctx.voicePanel.close();},onRooms:openRooms,onBoard:toggleVehicle,onPause:()=>byId('pause').click(),onRestart:()=>byId('restart').click()});
   browser.onDispose(()=>{xrMenu.dispose();if(ctx.xrSceneMenu===xrMenu)delete ctx.xrSceneMenu;});
   ctx.beforeXRInput=()=>xrMenu.tick();browser.onDispose(()=>delete ctx.beforeXRInput);
@@ -161,13 +153,16 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
       preserveMaps: true, stickers: false
     });
     lighting = createIndustrialEnvironment(scene, documentModel, ctx, finishes);
-    ctx.beforeVoicePanelOpen = () => {closeMenu(); ctx.publicDialogOpen = false; input.reset(); ctx.desktopLook.unlock(); if (ctx.demo) ctx.demo.driving.resetInput();};
-    host = createHost({catalog: createLocalCatalog([demoModule,createVoiceModule()]), worldId,
-      grants: ['platform.scene', 'platform.document','platform.voice'], ports: {'platform.scene': ctx, 'platform.document': documentModel,'platform.voice':voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getUserId:getVoiceUserId,getDocument:()=>documentModel,getProject:()=>snapshot.project})}});
-    await host.activate(DEMO_MODULE_ID, {functions: [DEMO_FUNCTION_ID]});
-    if (!stopped) controls.connectAudio(documentModel);
-    await host.activate('shared.assistance', {functions:['assistant.voice']});
-    if (stopped) {await host.dispose({force: true}); return;}
+    host = await controls.connectScene({
+      model:documentModel, sceneModule:demoModule, functionId:DEMO_FUNCTION_ID,
+      voice:voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getUserId:getVoiceUserId,
+        getDocument:()=>documentModel,getProject:()=>snapshot.project}),
+      getTourState:()=>ctx.demo&&!stopped?{
+        title:'Demostración industrial',
+        lastMessage:ctx.demo.warehouse?.missionTablet?.guideInstruction || (ctx.drivingVehicle?'Usa el volante, las palancas y los pedales. Abre Controles para consultar la guía del montacargas.':ctx.desktopFlight?'Explora en dron con WASD. Q sube y E baja. Pulsa Dron para volver a caminar.':'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.')
+      }:null
+    });
+    if (!host || stopped) return;
 
     const {workshop, surface: workshopBrowser} = mountPublicWorkshop(browser, documentModel, {
       notice, close: closeMenu, openRooms, onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide')
@@ -176,7 +171,6 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     browser.onDispose(() => facilityBoard.dispose());
     workshop.tick();
     pose(ctx, 'walk');
-    tourGuide.mount();
     const xrHelp=new XRAccessDialog(ctx);browser.onDispose(()=>xrHelp.dispose());
     browser.mountXR(byId('xr-action'), {className: 'viewer-xr-button', spawn: [4, 0, 8],
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
@@ -204,7 +198,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
       } catch (error) {frameFailure({phase:'restart',message:error.message,error});}
     });
     function updateUI() {
-      controls.update();tourGuide.update();
+      controls.update();
       const stats = ctx.demo.stats(), driving = !!ctx.demo.driving.id;
       document.body.classList.toggle('driving', driving); setMenuActionLabel(byId('drive'),driving ? 'Bajar del vehículo · F' : 'Subir y arrancar · F');
       const locked = ctx.desktopLook.isLocked;
@@ -218,7 +212,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     }
     browser.setFrameHandler({
       before({delta, frame}) {
-        const now=performance.now();controls.beforeRender(now);tourGuide.frame(now);
+        controls.beforeRender(performance.now());
         const presentation=ctx.demo.presentation;
         if(lighting.sync)presentation.run('la iluminación',()=>lighting.sync(delta));
         if((!ctx.publicDialogOpen||ctx.demoOperationsOpen||ctx.facilityAppearanceOpen)&&!ctx.publicFrameFailure&&!ctx.studioMenuOpen){host.step(delta);ctx.demo.present(delta,frame);}
