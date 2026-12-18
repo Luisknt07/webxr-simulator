@@ -5,7 +5,8 @@ const roomId = 'hall';
 // Public defaults only. Editing a template or opening a saved project must
 // preserve the owner's monitor source and permissions.
 const defaultMonitor = Object.freeze({
-  title: 'Monitor web', startMode: 'video', startUrl: '', showAddress: false, showGuide: false, showShare: false,
+  title: 'Monitor web', startMode: 'video', startUrl: 'https://www.youtube.com/watch?v=0aEWOrRry9A',
+  showAddress: false, showGuide: false, showShare: false,
   homeHeading: 'Monitor web', homeText: 'Selecciona este monitor en el editor para añadir un enlace de video.'
 });
 const objectIds = {board: 'custom-demo-workshop-board', browser: 'custom-demo-workshop-browser', facility: 'custom-demo-facility-plan'};

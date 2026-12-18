@@ -314,11 +314,14 @@ test('a shared-room observer cannot open the address editor or change the monito
  w.dispose();
 });
 
-test('new monitors stay empty until the editor assigns a video and never force autoplay',()=>{
+test('only the demos have a sample video and the editor can replace or clear it',()=>{
  const gallery=require('../../packages/project-model/shared/original-gallery.cjs');
  const {behavior,objectId}=gallery.workshopStations().find(s=>s.id==='web');
- assert.equal(behavior.startUrl,'');
- assert.equal(schema.projectItem('monitor',behavior,'local').type,'home');
+ assert.equal(behaviorSchema.defaultBehavior('workshopBrowser').startUrl,'');
+ const sample=schema.projectItem('monitor',behavior,'local');
+ assert.equal(sample.type,'youtube');
+ assert.match(sample.embed,/^https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}\?/);
+ assert(!/autoplay|list=/.test(sample.embed));
  const [config]=behaviorSchema.normalizeBehaviors([{...behavior,startUrl:'https://youtube.com/playlist?list=PL123_-abc'}]);
  const room={additions:[{id:objectId,visible:true,behaviors:[config]}]};
  const authored=gallery.workshopStations(room).find(s=>s.id==='web');
@@ -327,7 +330,10 @@ test('new monitors stay empty until the editor assigns a video and never force a
  assert.equal(item.type,'youtube');
  assert.equal(item.url,config.startUrl);
  assert.equal(item.embed,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=PL123_-abc');
- assert.equal(gallery.workshopStations().find(s=>s.id==='web').behavior.startUrl,'');
+ room.additions[0].behaviors[0]={...config,startUrl:''};
+ const cleared=gallery.workshopStations(room).find(s=>s.id==='web');
+ assert.equal(schema.projectItem('monitor',cleared.behavior,'local').type,'home');
+ assert.equal(gallery.workshopStations().find(s=>s.id==='web').behavior.startUrl,sample.url);
  room.additions[0].visible=false;
  assert(!gallery.workshopStations(room).some(s=>s.id==='web'));
  assert.equal(schema.webSource(item.embed).embed,item.embed);

@@ -12,9 +12,10 @@ stores the room, camera, panel layout, strokes and a PNG of the painted wall.
 The warehouse keeps its simulation history and its independent presentation
 screen. Editing a project still requires the workspace.
 
-Both demos start with an empty video monitor. In the workspace, select the
-monitor, choose **Tipo de pantalla → Video**, enter **Enlace del video** and
-save the project. The viewer reads the published monitor configuration. A
+The two demo monitors share a sample video. New standalone monitors start
+empty. In the workspace, select the monitor, choose **Tipo de pantalla → Video**,
+paste the URL in **Enlace del video** and save the project.
+The viewer reads the published monitor configuration. A
 blank URL keeps the welcome panel visible without requesting external media.
 The player handles playback and fullscreen. Existing projects keep their URLs.
 

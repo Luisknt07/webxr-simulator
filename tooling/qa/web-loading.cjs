@@ -99,10 +99,12 @@ async function checkPublicControls(b,museum,mobile) {
 }
 
 async function checkMonitor(b) {
-  await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) iframe")'),'No se mostró el reproductor del monitor.',12000);
   const monitor=await b.call(async ()=>{
     const ctx=smartTwinViewer.context,w=ctx.workshop,item=w.items.find(i=>i.kind==='browser'&&i.type!=='presentation');
     const entry=w.view.nodes.get(item.id),panel=entry.node.userData.browserPanel;
+    const frame=document.querySelector('.studio-station-browser:not([inert]) iframe');
+    const screen=frame.closest('.studio-station-browser');
     let blocked=false;
     try {await w.setAddress(item.id,'https://example.test/');} catch(error) {blocked=/desactivada/.test(error.message);}
     const eye=ctx.camera.getWorldPosition(ctx.camera.position.clone());
@@ -112,11 +114,15 @@ async function checkMonitor(b) {
     return {type:item.type,blocked,
       clear:ctx.collisionWorld.canOccupyCapsule(eye,{radius:.25,height:1.65,eyeHeight:1.65}),
       within:corners.every(p=>Math.abs(p.x)<=1 && Math.abs(p.y)<=1 && Math.abs(p.z)<=1),
-      player:!!document.querySelector('.studio-station-browser iframe,.studio-station-browser video'),
+      src:frame.src,full:frame.clientWidth===screen.clientWidth && frame.clientHeight===screen.clientHeight && frame.clientHeight>0,
+      extraControls:!!screen.querySelector('a,button,input'),
       hasAddress:w.canSetAddress(item)||!!entry.address||!!document.querySelector('.studio-monitor-address')};
   });
   assert(monitor.within && monitor.clear,'El monitor debe verse desde un punto despejado. '+JSON.stringify(monitor));
-  assert(monitor.blocked && !monitor.hasAddress && !monitor.player && monitor.type==='home',JSON.stringify(monitor));
+  const {defaultMonitor}=require('../../packages/project-model/shared/demo-workshop-panels.cjs');
+  const {webSource}=require('../../packages/tools/collaboration/shared/workshop.cjs');
+  assert.equal(monitor.src,webSource(defaultMonitor.startUrl).embed);
+  assert(monitor.full && !monitor.extraControls && monitor.blocked && !monitor.hasAddress && monitor.type==='youtube',JSON.stringify(monitor));
 }
 
 async function checkAmbient(b,room,expected) {

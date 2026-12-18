@@ -20,7 +20,7 @@ test('the public warehouse and the insertable template share the full current la
   const controls=workshop.flatMap(row=>row.behaviors);
   assert(controls.some(row=>row.type==='workshopBoard'&&row.pattern==='grid'));
   assert(controls.some(row=>row.type==='workshopBrowser'&&!row.showAddress&&row.startMode==='video'&&
-    row.startUrl===''));
+    row.startUrl===schema.studio.demoWorkshopPanels.defaultMonitor.startUrl));
   assert(controls.some(row=>row.type==='workshopBrowser'&&row.startMode==='presentation'&&row.showShare));
   assert(controls.some(row=>row.type==='facilityPlan'&&row.showGrid&&row.showEquipment));
 });

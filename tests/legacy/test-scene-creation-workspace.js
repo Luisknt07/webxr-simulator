@@ -40,7 +40,7 @@ async function run() {
     const monitor = panels[1].behaviors[0];
     assert.equal(monitor.showAddress, false);
     assert.equal(monitor.startMode, 'video');
-    assert.equal(monitor.startUrl, '');
+    assert.equal(monitor.startUrl, schema.studio.demoWorkshopPanels.defaultMonitor.startUrl);
     assert.equal(require('../../projects/smarttwin/scenes/original-hall.json').project.document.rooms.hall.additions.length, 0);
     return {id:'gallery', name, revision:1, document};
   }};
@@ -52,10 +52,12 @@ async function run() {
   assert.throws(() => copy.remove(board), /Desbloquea/);
   copy.setLocked(board, false);
   copy.remove(board);
+  copy.setBehaviors(monitor, copy.getBehaviors(monitor).map(config=>({...config,startUrl:''})));
   copy.setProperty(monitor, 'visible', false);
   await copy.load(await copy.serialize(), {activeRoomId:'hall'});
   assert.equal(copy.getObject('custom-museum-board'), null);
   const reopened = copy.getObject('custom-museum-web');
+  assert.equal(copy.getBehaviors(reopened)[0].startUrl, '', 'Clearing the sample must survive reopening.');
   assert.equal(reopened.visible, false);
   copy.setProperty(reopened, 'visible', true);
   assert.equal(reopened.visible, true);

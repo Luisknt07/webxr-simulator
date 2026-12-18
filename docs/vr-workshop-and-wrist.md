@@ -168,8 +168,9 @@ perder la presencia o caducar. Los observadores consultan los elementos sin edit
 
 ## Navegador, YouTube y videos
 
-En el editor, selecciona el monitor, elige **Tipo de pantalla → Video**, pega
-el enlace HTTPS en **Enlace del video** y guarda el proyecto. Puedes usar
+La Sala principal y la Bodega incluyen un video de prueba en sus monitores.
+Para cambiarlo, selecciona el monitor en el editor y elige **Tipo de pantalla → Video**.
+Pega el enlace HTTPS en **Enlace del video** y guarda el proyecto. Puedes usar
 YouTube o un archivo MP4, WebM u OGV. Para quitar el video, borra el enlace y
 vuelve a guardar. El monitor vacío muestra la bienvenida. La configuración de
 cada proyecto se conserva al abrirlo. La demo pública usa la copia publicada.
