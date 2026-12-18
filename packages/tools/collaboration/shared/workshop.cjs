@@ -62,7 +62,22 @@ function item(input){
     out.points=input.points.map(p=>vector(p));
     if(out.points.length>1&&!out.points.some(p=>Math.hypot(...p.map((v,i)=>v-out.points[0][i]))>.0001))fail('El trazo necesita puntos diferentes.');
     if(input.kind==='stroke')sketch.validate(input,out);
-    if(input.kind==='measure'){out.area=input.area===true;out.metrics=metrics(out.points,out.area);}
+    if(input.kind==='measure'){
+      if(input.unit!==undefined&&!['m','cm','mm'].includes(input.unit))fail('Unidad de medida no válida.');
+      if(input.unit)out.unit=input.unit;
+      out.area=input.area===true;
+      if(input.dimension===true){
+        if(out.area||out.points.length!==4)fail('La cota requiere un origen y tres extremos.');
+        const axes=out.points.slice(1).map(point=>point.map((v,i)=>v-out.points[0][i]));
+        const dimensions=axes.map(axis=>Math.hypot(...axis));
+        for(let j=1;j<3;j++)for(let k=0;k<j;k++){
+          const dot=axes[j].reduce((n,v,i)=>n+v*axes[k][i],0);
+          if(Math.abs(dot)>.00025*(dimensions[j]+dimensions[k]))fail('Los ejes de la cota no son perpendiculares.');
+        }
+        out.dimension=true;
+        out.metrics={dimensions};
+      }else out.metrics=metrics(out.points,out.area);
+    }
   }
   if(input.kind==='browser')Object.assign(out,webSource(input.url));
   return out;

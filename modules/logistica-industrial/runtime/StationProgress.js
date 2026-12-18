@@ -33,6 +33,7 @@ export default class StationProgress extends SceneProgress {
         ]);
     return {simulation:captureSimulation(simulation), panels, savedAt:Date.now(),
           drawings:this.workshop?.captureDrawings?.(),
+          measures:this.workshop?.captureMeasures?.(),
           workshopPanelPoses:this.workshop?.captureLocalPanelPoses(),
           workshop:this.workshop?.view?.capturePanelLayout?.(),
           demo:extension?.exportLedger?.() ?? operations?.exportLedger?.(), practice:editor?.practiceController?.roomLedger?.(),
@@ -79,7 +80,7 @@ export default class StationProgress extends SceneProgress {
       if (!current()) return false;
     }
     if(data.drawings && this.workshop && !studio?.room){
-      await this.workshop.send('restore-local-drawings',{drawings:data.drawings});
+      await this.workshop.send('restore-local-drawings',{drawings:data.drawings,measures:data.measures});
       if (!current()) return false;
     }
     this.workshop?.view?.restorePanelLayout?.(data.workshop);

@@ -1,3 +1,4 @@
+import {buildMeasure} from './WorkshopMeasure.js';
 import {instrument,paintStroke,spatialStroke} from './SketchRender.js';
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
@@ -19,19 +20,19 @@ export default class WorkshopView{
   const d=c.getContext('2d');if(d&&d.setTransform)d.setTransform(c.width/width,0,0,c.height/height,0,0);return c;
  }
  texture(canvas){const t=new THREE.CanvasTexture(canvas);t.encoding=THREE.sRGBEncoding;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;const caps=this.studio.ctx&&this.studio.ctx.renderer&&this.studio.ctx.renderer.capabilities;t.anisotropy=Math.min(4,caps&&caps.getMaxAnisotropy?caps.getMaxAnisotropy():1);return t;}
- label(text,width=2.4,height=.24,pixels=1024,color){const c=this.canvas(pixels,Math.max(48,Math.round(pixels*height/width))),d=c.getContext('2d'),logicalHeight=c.workshopLogicalHeight;if(d){spatialPanel.paint(d,pixels,logicalHeight,{radius:logicalHeight*.34,fill:color?color+'e8':'rgba(30,44,63,.88)'});d.fillStyle=color||'#f1f7ff';d.font='600 '+Math.max(26,Math.round(pixels*.035))+'px Arial';d.textBaseline='middle';d.textAlign='center';if(!color)d.fillText(text,pixels/2,logicalHeight/2,pixels*.92);}const map=this.texture(c),material=spatialPanel.material(map,{side:THREE.DoubleSide});return new THREE.Mesh(spatialPanel.geometry(width,height,height*.28),material);}
+ label(text,width=2.4,height=.24,pixels=1024,color,ratio=.035){const c=this.canvas(pixels,Math.max(48,Math.round(pixels*height/width))),d=c.getContext('2d'),logicalHeight=c.workshopLogicalHeight;if(d){spatialPanel.paint(d,pixels,logicalHeight,{radius:logicalHeight*.34,fill:color?color+'e8':'rgba(30,44,63,.88)'});d.fillStyle=color||'#f1f7ff';d.font='600 '+Math.max(26,Math.round(pixels*ratio))+'px Arial';d.textBaseline='middle';d.textAlign='center';if(!color)d.fillText(text,pixels/2,logicalHeight/2,pixels*.92);}const map=this.texture(c),material=spatialPanel.material(map,{side:THREE.DoubleSide});return new THREE.Mesh(spatialPanel.geometry(width,height,height*.28),material);}
  block(parent,size,position,color='#294a52'){const mesh=new THREE.Mesh(new THREE.BoxBufferGeometry(...size),new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.12}));mesh.position.fromArray(position);parent.add(mesh);return mesh;}
  button(parent,id,action,title,x,y,width=.52,color){const face=this.label(title,width,.15,256,color);face.position.set(x,y,.115);face.userData.workshopAction=action;face.userData.workshopId=id;parent.add(face);this.controls.push(face);return face;}
  tools(node,item) {
   const tools=[['draw','Pizarra'],['pen3d','Lápiz 3D'],['sketch','Sketch'],['erase','Borrador'],['select','Terminar']];
   const paletteY=-1.10;
   tools.forEach(([action,title],i)=>this.button(node,item.id,action,title,-.96+i*.48,-.92,.444));
-  for (const [i,kind] of ['marker','pencil','brush','highlight','spray','erase'].entries()){
-   const tool=instrument(kind,[item.color||'#1268b5','#374151','#cc4a53','#e6b326','#ac6de0','#365661'][i]);
-   tool.position.set(-1.06+i*.39,-.765,.087);
+  for (const [i,kind] of ['marker','pencil','brush','highlight','spray','erase','tape'].entries()){
+   const tool=instrument(kind,[item.color||'#1268b5','#374151','#cc4a53','#e6b326','#ac6de0','#365661','#f7b733'][i]);
+   tool.position.set(-1.09+i*.34,-.765,.087);
    if(kind!=='spray')tool.rotation.y=Math.PI/2;
    else {tool.rotation.z=Math.PI/2;tool.position.y=-.77;}
-   tool.traverse(part=>{part.userData.workshopAction=kind==='erase'?'erase':'ink:'+kind;});
+   tool.traverse(part=>{part.userData.workshopAction=kind==='erase'||kind==='tape'?kind:'ink:'+kind;});
    node.add(tool);
   }
   ['#1268b5','#e14343','#239866','#222222','#bd63c5','#e4a329'].forEach((color,i)=>this.button(node,item.id,'color:'+color,'●',-.99+i*.23,paletteY,.19,color));
@@ -129,7 +130,7 @@ export default class WorkshopView{
   if(item.kind==='module'){const material=new THREE.MeshStandardMaterial({color:item.color,roughness:.65,metalness:.05});material.color.convertSRGBToLinear();node.add(new THREE.Mesh(new THREE.BoxBufferGeometry(...item.size),material));}
   if(item.kind==='board'){const canvas=this.canvas(1024,1024*1.4/2.4),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
   if(item.kind==='stroke'&&!item.boardId)node.add(spatialStroke(item));
-  if(item.kind==='measure'){const points=item.points.map(p=>new THREE.Vector3().fromArray(p));if(item.area)points.push(points[0].clone());node.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:item.color})));for(const p of points){const dot=new THREE.Mesh(new THREE.SphereBufferGeometry(.018,6,4),new THREE.MeshBasicMaterial({color:item.color}));dot.position.copy(p);node.add(dot);}const text=item.area?item.metrics.area.toFixed(3)+' m² · perímetro '+item.metrics.length.toFixed(3)+' m':item.metrics.length.toFixed(3)+' m',tag=this.label(text,1,.16);tag.position.copy(points.reduce((v,p)=>v.add(p),new THREE.Vector3()).multiplyScalar(1/points.length));tag.position.y+=.12;tag.userData.workshopBillboard=true;tag.raycast=()=>{};node.add(tag);}
+  if(item.kind==='measure')buildMeasure(this,node,item);
   if(item.kind==='browser'){
    const panel=this.browserFace(item);
    panel.position.z=.045;panel.userData.workshopBrowserScreen=true;node.add(panel);node.userData.browserPanel=panel;node.userData.browserHomeMap=panel.material.map;
@@ -342,27 +343,18 @@ export default class WorkshopView{
  }
  visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
 
- cursor(point,direction,pen=false,color='#0cc9a2'){
+ cursor(point,color='#0cc9a2'){
   if(!point){if(this.pointer)this.pointer.visible=false;return;}
-  const w=this.workshop, kind=w.mode==='erase'?'erase':w.brush||'marker';
+  const w=this.workshop;
   if(!this.pointer){
    this.pointer=new THREE.Group();
    this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(1,10,8),new THREE.MeshBasicMaterial({toneMapped:false,depthTest:false}));
    this.tip.renderOrder=999;this.pointer.add(this.tip);this.group.add(this.pointer);
    this.tip.raycast=()=>{};
   }
-  const key=kind+color;
-  if(pen && this.pen?.name!==key){
-   if(this.pen)this.disposeNode(this.pen);
-   this.pen=instrument(kind,color);this.pen.name=key;
-   this.pen.traverse(o=>{o.raycast=()=>{};o.userData.editorNonCollidable=true;});
-   this.pointer.add(this.pen);
-  }
   this.pointer.visible=true;this.pointer.position.copy(point);
-  if(direction)this.pointer.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);
   this.tip.material.color.set(color).convertSRGBToLinear();
-  this.tip.scale.setScalar(w.mode==='erase' ? .035 :Math.max(.0015,w.width*.5));
-  if(this.pen)this.pen.visible=pen;
+  this.tip.scale.setScalar(w.meter?.active ? .007 : w.mode==='erase' ? .035 :Math.max(.0015,w.width*.5));
  }
  previewInk(stroke){
   const old=this.previewBoard;
@@ -463,7 +455,9 @@ export default class WorkshopView{
     const expanded=this.workshop.paletteBoard===id;
     for (const tool of entry.boardTools) {
      const key=tool.userData.sketchSetting, action=tool.userData.workshopAction;
-     tool.visible=show && (key?expanded:!expanded && (action!=='clear'||clear));
+     const held=this.workshop.xrTools;
+     const picked=immersive&&held?.held?.visible&&tool.userData.sketchTool===held.kind&&this.workshop.selectedId===id;
+     tool.visible=show && !picked && (key?expanded:!expanded && (action!=='clear'||clear));
      if(!tool.visible||!key)continue;
      const label=this.workshop.settingLabel(key);
      const ink=this.workshop.shape==='note'?this.workshop.paper:this.workshop.color;
@@ -528,6 +522,6 @@ export default class WorkshopView{
   }
  }
 
- clear(){this.previewInk(null);this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;this.pen=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
+ clear(){this.previewInk(null);this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}
 }

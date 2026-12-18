@@ -90,7 +90,7 @@ class MuseumProgress extends SceneProgress {
     this.key = JSON.stringify(['local',project.id,project.revision,'museum']);
     this.description = 'Guarda en este navegador tu vista, la posición de los paneles, los trazos de la pizarra y la pintura del muro.';
     this.originalScope = this.key;
-    this.original = {room:0,layout:{},drawings:[]};
+    this.original = {room:0,layout:{},drawings:[],measures:[]};
   }
 
   scope() { return this.key; }
@@ -102,7 +102,7 @@ class MuseumProgress extends SceneProgress {
     const data = {
       room:ctx.room,
       layout:workshop.view.capturePanelLayout(),
-      drawings:workshop.captureDrawings()
+      drawings:workshop.captureDrawings(),measures:workshop.captureMeasures()
     };
     const paint = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!paint) throw Error('No se pudo guardar el mural.');
@@ -121,7 +121,7 @@ class MuseumProgress extends SceneProgress {
       await this.go(0);
       if (!current()) return;
       if (ctx.room) throw Error('No se pudo abrir el taller.');
-      await workshop.send('restore-local-drawings',{drawings:data.drawings});
+      await workshop.send('restore-local-drawings',{drawings:data.drawings,measures:data.measures});
       if (!current()) return;
       workshop.view.restorePanelLayout(data.layout);
       const map = ctx.editorGraffitiArea.wall.material.map;

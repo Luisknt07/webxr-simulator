@@ -99,7 +99,7 @@ export function mountPublicControls(browser, {
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-measure','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -191,6 +191,14 @@ export function mountPublicControls(browser, {
     fitMonitor();
   }
   listen(byId('menu-monitor'), 'click', focusMonitor);
+  listen(byId('menu-measure'),'click',()=>{
+    closeMenu();releaseTourInput();
+    if(focus?.panel.item.kind!=='board')endFocus();
+    if(ctx.drivingVehicle||ctx.room!==0||!ctx.workshop?.editable){
+      notice('Vuelve al espacio principal a pie para medir.');return;
+    }
+    ctx.workshop.setMode('distance');
+  });
   if(!museum)listen(byId('menu-sketch'),'click',()=>{
     closeMenu();releaseTourInput();endFocus();
     const board=openMonitor('board');

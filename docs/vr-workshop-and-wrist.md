@@ -158,15 +158,50 @@ puntos se envían por lotes de hasta 128 muestras o cada 400 ms mientras hay
 movimiento. **Deshacer** elimina el último trazo propio de la herramienta activa
 con todos sus lotes.
 
-## Metro y áreas
+### Usar la mano en realidad virtual
 
-**Medir distancia** utiliza dos impactos sobre superficies del escenario o del
-taller, en coordenadas mundiales, y muestra la distancia en metros. **Medir área**
-recoge los vértices del contorno en orden; finaliza con **Cerrar contorno** en
-la barra, el reloj o el panel RV. Se muestran metros cuadrados y perímetro.
-Se rechazan polígonos degenerados, cruzados o cuyos puntos no estén en el mismo
-plano, con tolerancia de un centímetro. La unidad del escenario es el metro;
-la fidelidad de una medida depende de las dimensiones del modelo digital.
+Acerca el pulgar y el índice al mango de la bandeja. Haz pinza o aprieta el
+agarre del mando. También puedes apuntar al útil y seleccionarlo. La herramienta
+permanece en esa mano para que puedas relajar la pinza. **Soltar** la devuelve
+a la bandeja. El mando usa una postura de dedos según el mango y la mano
+rastreada conserva las articulaciones que proporciona el visor.
+
+- Toca la pizarra con la punta y levántala para terminar el trazo. A distancia,
+  apunta y usa el gatillo o la pinza. El aerosol se acciona a distancia.
+- En **Lápiz 3D** mantén el gatillo o la pinza mientras mueves la punta.
+  Si se pierde el seguimiento, se cancela el tramo en curso.
+- Abre **Sketch** en la bandeja o usa el acceso que aparece junto a la otra
+  muñeca o frente a ti. En la Bodega también figura **Sketch y metro** en el menú
+  del recorrido. En el espacio de trabajo, elige **Taller → Sketch y cotas**.
+  Elige la mano, el útil, el color, la forma, la línea, el grosor y la opacidad.
+  Pulsa **Usar** para volver a la escena.
+
+## Metro y cotas
+
+En ambas demos se abre desde **Menú → Metro y cotas**. En RV puedes coger el
+metro amarillo de la bandeja o abrir la pestaña **Metro** de la paleta.
+
+- **Distancia**. Marca un inicio y un extremo. La lectura cambia al apuntar.
+  El imán ajusta el punto a vértices cercanos del triángulo alcanzado.
+  **Libre** mide en el espacio. **X**, **Y** o **Z** proyectan la distancia
+  sobre un eje del escenario. En RV, **Rayo** apunta a superficies y
+  **Punta en el aire** toma la posición del gancho con la pinza o el gatillo.
+- **Objeto** o **Cotas de objeto**. Selecciona la geometría de la escena.
+  **Conjunto** mide los extremos del objeto identificado y **Solo pieza** los
+  de la malla seleccionada. Las cotas siguen los ejes locales del modelo al
+  medirlo, incluso si está girado. Una superficie plana muestra dos dimensiones.
+- **Área**. Marca los vértices en orden y elige **Cerrar área** o toca el
+  primer punto. Se muestran el área y el perímetro. Se rechazan polígonos
+  degenerados, cruzados o desviados más de un centímetro de su plano.
+- Cambia entre m, cm y mm antes de medir. **Deshacer** quita el último
+  punto pendiente o la última medición propia si el contorno ya terminó.
+
+Las medidas se conservan con la copia local del recorrido o con los datos de
+la sala compartida. Son referencias de la posición y el tamaño en el momento
+de medir. Si mueves o modificas el objeto, vuelve a tomar sus cotas.
+La fidelidad depende de la escala y geometría del modelo y, al marcar puntos,
+de la resolución del puntero y el seguimiento del dispositivo. Mostrar mm
+como unidad no garantiza una precisión física de un milímetro.
 
 ## Construcción modular
 

@@ -486,6 +486,15 @@ test('catalogue surfaces are common resources and room writes reference the save
   assert.throws(()=>server.apply(guest,room,{role:'observer'},draw(boardId)),error=>error.status===403);
   const snapshot=server.apply(guest,room,{role:'participant'},draw(boardId));
   assert(snapshot.items.some(item=>item.boardId===boardId));
+  const dimensions={action:'create',item:{kind:'measure',unit:'cm',dimension:true,metrics:{dimensions:[99,99,99]},
+   points:[[1,0,-1],[3,0,-1],[1,1,-1],[1,0,2]]}};
+  assert.throws(()=>server.apply(guest,room,{role:'observer'},dimensions),e=>e.status===403);
+  const size=server.apply(guest,room,{role:'participant'},dimensions);
+  const measured=size.items.find(item=>item.id===size.id);
+  assert.equal(measured.unit,'cm');
+  assert.deepEqual(measured.metrics.dimensions,[2,1,3]);
+  assert.throws(()=>server.apply(guest,room,{role:'participant'},{...dimensions,item:{...dimensions.item,unit:'fake'}}),e=>e.status===400);
+  server.apply(guest,room,{role:'participant'},{action:'delete',id:size.id});
   const note=server.apply(guest,room,{role:'participant'},{action:'create',item:{kind:'stroke',
    boardId,shape:'note',color:'#ffe382',label:'Recepción',points:[[0,0,0]]}});
   const change={action:'edit-note',id:note.id,label:'Despacho',color:'#a1f1c5',point:[.31,-.12,0],expectedRevision:1};
@@ -896,4 +905,165 @@ test('fine spray spans the full outline with a bounded repeatable particle count
   assert(Math.abs(points.getX(points.count-1))<.002);
   assert(Math.abs(points.getY(points.count-1))<.01);
  }finally{for(const mesh of [a,b]){mesh.material.dispose();mesh.geometry.dispose();}}
+});
+
+const {dimensionPoints,measurementText}=require('../../packages/tools/collaboration/src/WorkshopMeasure.js');
+test('object dimensions follow rotated local axes, include scale, filter helpers and isolate an instance',()=>{
+ const scene=new THREE.Group(),group=new THREE.Group();group.userData.editorId='rack';scene.add(group);
+ group.rotation.set(.18,.61,-.31);group.position.set(1.4,2.5,-8.72);group.scale.set(1.5,.5,2);
+ const leaf=new THREE.Mesh(new THREE.BoxBufferGeometry(1,3,.4),new THREE.MeshBasicMaterial());
+ const helper=new THREE.Mesh(new THREE.BoxBufferGeometry(20,20,20),leaf.material);
+ helper.userData.editorRuntimeHelper=true;group.add(leaf,helper);
+ const measure=object=>schema.item({kind:'measure',dimension:true,unit:'mm',points:dimensionPoints(object,scene)});
+ const result=measure({object:leaf});
+ assert.deepEqual(result.metrics.dimensions.map(n=>Math.round(n*1000)),[1500,1500,800]);
+ assert.equal(measurementText(.112,'mm'),'112 mm');
+ assert.equal(measurementText(.112,'cm'),'11,2 cm');
+ assert.equal(measurementText(.5,'cm',true),'5000,0 cm²');
+ const instances=new THREE.InstancedMesh(leaf.geometry,leaf.material,2);scene.add(instances);
+ instances.setMatrixAt(0,new THREE.Matrix4().makeTranslation(4,1,2));
+ instances.setMatrixAt(1,new THREE.Matrix4().makeScale(2,1,.5));
+ assert.deepEqual(measure({object:instances,instanceId:1}).metrics.dimensions.map(n=>Math.round(n*1000)),[2000,3000,200]);
+ assert.throws(()=>measure({object:instances}),/individual/);
+ assert.throws(()=>schema.item({...result,unit:'inch'}),/Unidad/);
+ assert.throws(()=>schema.item({...result,points:[[0,0,0],[1,0,0],[1,1,0],[0,0,1]]}),/perpendiculares/);
+ assert.throws(()=>schema.item({...result,area:true}),/cota/);
+ assert.deepEqual(schema.savedItem({...result,metrics:{dimensions:[0,0,0]}}).metrics,result.metrics);
+});
+test('meter measures a module, constrains the next point, restores annotations and undoes just the last measure',async()=>{
+ const {w,scene,controller}=fixture();
+ try{
+  await w.create('module',{module:'block',size:[.8,.6,.4],position:[0,1.6,-2]});
+  scene.updateMatrixWorld(true);
+  w.setMode('dimensions');w.meter.unit='cm';
+  await w.press(controller);await w.queue;await flush();
+  const box=w.items.find(i=>i.dimension);
+  assert(box);assert.equal(box.unit,'cm');
+  assert.deepEqual(box.metrics.dimensions.map(v=>Math.round(100*v)),[80,60,40]);
+  assert.equal(w.view.billboards.size,3);
+  w.setMode('distance');w.meter.axis=1;
+  w.press(controller);assert.equal(w.points.length,1);
+  controller.position.set(.25,1.72,0);scene.updateMatrixWorld(true);
+  w.updateCursor();w.press(controller);await w.queue;await flush();
+  const all=w.captureMeasures();assert.equal(all.length,2);
+  assert(Math.abs(all[1].metrics.length-.25)<1e-6);
+  await w.undo();assert.equal(w.captureMeasures().length,1);
+  await w.send('restore-local-drawings',{drawings:[],measures:all});
+  assert.equal(w.captureMeasures().length,2);
+  await w.send('restore-local-drawings',{drawings:[]});
+  assert.equal(w.captureMeasures().length,2);
+  await w.send('restore-local-drawings',{drawings:[],measures:[]});
+  assert.equal(w.captureMeasures().length,0);
+ }finally{w.dispose();}
+});
+function trackWorkshopHand(f,side='left',hand=true){
+ const controller=side==='left'?f.controller:new THREE.Group();
+ const grip=new THREE.Group();grip.xrToolFrame=new THREE.Group();grip.add(grip.xrToolFrame);
+ controller.userData.gripObject=grip;
+ if(hand)controller.userData.xrHandContact={valid:true,pinchValid:true,pinching:false};
+ f.scene.add(controller,grip);f.studio.ctx.vrMode=true;
+ const row={controller,enabled:true,inputSource:{handedness:side,hand:hand?{}:null}};
+ f.ray.controllers=f.ray.controllers.filter(r=>r.controller!==controller).concat(row);
+ return {controller,grip,row};
+}
+test('XR instruments keep the physical grip at the active hand for all tools and cancel on tracking loss',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const left=trackWorkshopHand(f),right=trackWorkshopHand(f,'right',false);
+  const {id}=await w.create('board');
+  for(const hand of [left,right]){
+   hand.grip.position.set(.15,1.48,-.38);hand.grip.rotation.set(.24,.31,.42);
+   w.xrTools.bind(hand.controller);
+   for(const kind of ['pencil','brush','marker','highlight','spray','erase','tape']){
+    w.stationAction(['erase','tape'].includes(kind)?kind:'ink:'+kind,id);w.tick();
+    const mesh=w.xrTools.held;
+    assert.equal(mesh.userData.sketchTool,kind);
+    const center=mesh.localToWorld(new THREE.Vector3().fromArray(mesh.userData.gripCenter));
+    assert(center.distanceTo(hand.grip.position)<1e-6);
+    assert(w.xrTools.tip(hand.controller).distanceTo(mesh.position)<1e-6);
+   }
+  }
+  w.setMode('pen3d');w.xrTools.bind(left.controller);w.tick();
+  const tip=w.xrTools.tip(left.controller);
+  w.press(left.controller);
+  assert(w.gesture&&new THREE.Vector3().fromArray(w.gesture.points[0]).distanceTo(tip)<1e-7);
+  left.controller.userData.xrHandContact.valid=false;
+  w.tick();assert(!w.gesture&&!w.xrTools.held);
+  assert.equal(w.captureDrawings().length,0);
+  w.setMode('select');w.tick();assert(!w.xrTools.held);
+ }finally{w.dispose();}
+});
+test('a pinch takes the nearby tool, contact writes at the nib and lift ends a single board stroke',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const hand=trackWorkshopHand(f);
+  const {id}=await w.create('board');w.tick();
+  const entry=w.view.nodes.get(id),pencil=entry.boardTools.find(o=>o.userData.sketchTool==='pencil');
+  hand.grip.position.copy(pencil.localToWorld(new THREE.Vector3().fromArray(pencil.userData.gripCenter)));
+  hand.controller.userData.xrHandContact.pinching=true;w.tick();
+  assert.equal(w.brush,'pencil');assert.equal(w.mode,'draw');
+  hand.controller.userData.xrHandContact.pinching=false;
+  const at=(x,z)=>{hand.grip.position.copy(entry.frame.localToWorld(new THREE.Vector3(x,.15,.037+.043+z)));w.tick();};
+  at(.18,.003);assert(w.gesture);
+  at(.29,.004);at(.34,.009);at(.34,.03);await w.queue;
+  assert(!w.gesture);const items=w.captureDrawings();assert.equal(items.length,1);
+  assert.deepEqual(items[0].points,[[.18,.15,0],[.29,.15,0],[.34,.15,0]]);
+ }finally{w.dispose();}
+});
+test('immersive settings work through UV touches and free-space tape measures from the real hook',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const hand=trackWorkshopHand(f);
+  await w.create('board');w.xrTools.open();w.tick();
+  function press(key){
+   const r=w.xrTools.regions.find(r=>r.key===key);assert(r,key);
+   w.controlPress({object:w.xrTools.menu,uv:{x:(r.x+r.width/2)/1024,y:1-(r.y+r.height/2)/832}},hand.controller);
+  }
+  press('pencil');press('dash');press('thicker');press('lighter');press('#e14343');
+  assert.equal(w.line,'dash');assert.equal(w.width,.004);assert.equal(w.opacity,.9);assert.equal(w.color,'#e14343');
+  press('metro');press('mm');press('tip');press('use');assert(!w.xrTools.menu.visible);
+  hand.grip.position.set(.1,1,-1);w.tick();w.press(hand.controller);
+  hand.grip.position.set(.4,1.4,-1);w.tick();w.press(hand.controller);
+  await w.queue;await flush();const m=w.captureMeasures()[0];
+  assert.equal(m.unit,'mm');assert.equal(Math.round(m.metrics.length*1000),500);
+  assert.deepEqual(m.points[0],[.1,1.013,-1.052]);
+ }finally{w.dispose();}
+});
+
+test('the tape measures registered surfaces even when their non-collidable mount is in front of a wall',async()=>{
+ const f=fixture(),{w,scene,controller}=f;
+ try{
+  const {id}=await w.create('board');
+  const mount=new THREE.Group();mount.userData.editorRuntimeHelper=true;
+  const wall=new THREE.Mesh(new THREE.BoxBufferGeometry(14,5,.25),new THREE.MeshBasicMaterial());
+  wall.position.z=-3;scene.add(mount,wall);
+  const panel=w.view.nodes.get(id);mount.add(panel.node);scene.updateMatrixWorld(true);
+  w.setMode('dimensions');const hit=w.meter.aim(controller);assert(hit?.object.userData.workshopBoard);
+  await w.press(controller);await w.queue;
+  assert.deepEqual(w.captureMeasures()[0].metrics.dimensions,[2.4,1.4,0]);
+  assert.equal(w.view.billboards.size,2);
+  mount.visible=false;scene.updateMatrixWorld(true);
+  assert(w.meter.aim(controller)?.object===wall);
+  wall.geometry.dispose();wall.material.dispose();
+ }finally{w.dispose();}
+});
+test('measured hand joints still drive a 3D stroke without a target ray and release cleanly',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const {controller,grip}=trackWorkshopHand(f);
+  controller.visible=false;
+  w.setMode('pen3d');w.tick();
+  controller.userData.xrHandContact.pinching=true;w.tick();
+  grip.position.x=.08;w.tick();
+  controller.userData.xrHandContact.pinching=false;w.tick();await w.queue;
+  assert.equal(w.captureDrawings().length,1);
+  assert.deepEqual(w.captureDrawings()[0].points.map(p=>p[0]),[0,.08]);
+  assert(!w.gesture);
+  const right=trackWorkshopHand(f,'right',false);
+  w.xrTools.bind(right.controller);w.tick();
+  assert(right.controller.userData.xrSketchGrip.held);
+  assert.equal(right.controller.userData.xrSketchGrip.handleRadius,.009);
+  w.setMode('select');
+  assert(!right.controller.userData.xrSketchGrip);
+ }finally{w.dispose();}
 });

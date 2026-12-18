@@ -208,7 +208,21 @@ export function instrument(kind,ink) {
     g.rotateX(Math.PI/2);
     return part(id,g,z+(start+end)/2,color,metal);
   }
-  if(kind==='pencil') {
+  // Local origin is the working tip. Each handle has a physical grasp centre.
+  tool.userData.sketchTool=kind;
+  tool.userData.gripCenter=kind==='spray'?[0,-.082,.034]:kind==='erase'?[0,0,.022]:
+    kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,highlight:.052,marker:.047})[kind]];
+  if(kind==='tape'){
+    const body=part('carcasa',new THREE.BoxBufferGeometry(.058,.057,.064),.052,'#13414a');
+    body.position.y=-.013;
+    const strip=part('cinta',new THREE.BoxBufferGeometry(.021,.002,.021),.0105,'#ffc241');
+    const hook=part('gancho',new THREE.BoxBufferGeometry(.023,.011,.002),.001,steel,.75);
+    hook.position.y=-.004;
+    const brake=part('freno',new THREE.BoxBufferGeometry(.022,.007,.021),.049,'#eb9f30');
+    brake.position.y=.018;
+    const wheel=part('carrete',new THREE.CylinderBufferGeometry(.022,.022,.061,18),.052,'#f9b835');
+    wheel.position.y=-.013;wheel.rotation.z=Math.PI/2;
+  } else if(kind==='pencil') {
     shaft('grafito',0,0,.005,.00055,.0016,ink);
     shaft('cedro',0,.005,.019,.0016,.0047,'#eac294',0,6);
     shaft('cuerpo',0,.019,.156,.0047,.0047,'#f5b835',0,6);

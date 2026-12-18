@@ -104,7 +104,13 @@ function createRouter(ctx, canvas, doc, win) {
     if (!doc.pointerLockElement) canvas.setPointerCapture?.(drag.id);
   }
   function move(event) {
-    if (!drag || drag.id !== event.pointerId) return;
+    if(!drag){
+      if(event.target===canvas && !ctx.vrMode && !doc.pointerLockElement && ctx.workshopToolActive && aim(event,false)){
+        for(const source of sources)source.buttons?.hoverRay?.(raycaster.ray);
+      }
+      return;
+    }
+    if(drag.id!==event.pointerId)return;
     consume(event);
     if (drag.button) return;
     if(!drag.stroke){if(aim(event,false))drag.entry.grip.update();return;}

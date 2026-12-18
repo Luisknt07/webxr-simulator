@@ -1,0 +1,391 @@
+import * as THREE from 'three';
+import schema from '../shared/workshop.cjs';
+
+const V=THREE.Vector3;
+const modes={distance:'Distancia',area:'Área',dimensions:'Objeto'};
+const axes=['Libre','X','Y','Z'], units=['m','cm','mm'];
+const axisNames=['Ancho','Alto','Fondo'];
+const ink=['#087dbb','#088568','#a05219'];
+const vector=p=>new V().fromArray(p);
+const number=(n,places)=>n.toFixed(places).replace('.',',');
+export function measurementText(value,unit='m',area=false){
+  const scale={m:1,cm:100,mm:1000}[unit];
+  const places=area?(unit==='m'?4:unit==='cm'?1:0):unit==='m'?3:unit==='cm'?1:0;
+  return number(value*scale**(area?2:1),places)+' '+unit+(area?'²':'');
+}
+const visible=o=>o.visible!==false&&!o.userData.editorGeometryReplaced&&!o.userData.editorHelper&&
+  (o.userData.workshopId||!o.userData.editorRuntimeHelper&&!o.userData.editorNonCollidable)&&!o.userData.workshopBillboard;
+function physical(o){
+  if(!o.isMesh || !o.geometry || o.material?.visible===false || o.material?.opacity===0)return false;
+  if(o.userData.workshopAction || o.userData.spatialPanelControls || o.userData.spatialPanelHandle)return false;
+  return true;
+}
+function meshFrame(mesh,instanceId){
+  const matrix=mesh.matrixWorld.clone();
+  if(mesh.isInstancedMesh && Number.isInteger(instanceId)){
+    if(instanceId<0||instanceId>=mesh.count)throw Error('La instancia ya no está disponible.');
+    const local=new THREE.Matrix4();
+    if(mesh.getMatrixAt)mesh.getMatrixAt(instanceId,local);
+    else local.fromArray(mesh.instanceMatrix.array,16*instanceId);
+    matrix.multiply(local);
+  }
+  return matrix;
+}
+// Measure the rendered vertices along the object's own axes. A world AABB
+// overestimates the size of a rotated rack. Local units retain all parent scales.
+export function dimensionPoints(hit,limit,part=false){
+  const leaf=hit.actualObject||hit.object;
+  let root=leaf;
+  if(!part&&!leaf.isInstancedMesh&&!leaf.userData.workshopBoard&&!leaf.userData.workshopBrowserScreen){
+    for(let o=leaf;o&&o!==limit&&!o.isScene;o=o.parent){
+      if(o.userData.workshopId || o.userData.editorId || o.userData.editorDescriptor){
+        root=o;
+        if(o.userData.editorId || o.userData.editorDescriptor || !o.parent?.userData.workshopId)break;
+      }
+    }
+  }
+  if(leaf.isInstancedMesh && !Number.isInteger(hit.instanceId))throw Error('Selecciona una pieza individual.');
+  root.updateWorldMatrix(true,true);
+  const frame=meshFrame(root,hit.instanceId);
+  const x=new V().setFromMatrixColumn(frame,0).normalize();
+  const z=new V().crossVectors(x,new V().setFromMatrixColumn(frame,1)).normalize();
+  const y=new V().crossVectors(z,x);
+  if(!x.lengthSq()||!y.lengthSq())throw Error('El objeto no tiene escala medible.');
+  const rigid=new THREE.Matrix4().makeBasis(x,y,z).setPosition(new V().setFromMatrixPosition(frame));
+  const inverse=new THREE.Matrix4().getInverse(rigid);
+  const box=new THREE.Box3(),p=new V();
+  function expand(mesh,index){
+    const geom=mesh.geometry,positions=geom.attributes?.position;
+    const matrix=new THREE.Matrix4().multiplyMatrices(inverse,meshFrame(mesh,index));
+    if(positions){
+      const from=geom.drawRange?.start||0;
+      const end=Math.min(geom.index?.count??positions.count,from+(geom.drawRange?.count??Infinity));
+      const indexed=!!geom.index&&(from!==0||end<geom.index.count);
+      const count=indexed?end:geom.index?positions.count:end;
+      for(let i=indexed||!geom.index?from:0;i<count;i++){
+        p.fromBufferAttribute(positions,indexed?geom.index.getX(i):i);
+        box.expandByPoint(p.applyMatrix4(matrix));
+      }
+    }else for(const v of geom.vertices||[])box.expandByPoint(p.copy(v).applyMatrix4(matrix));
+  }
+  function visit(o){
+    if(!visible(o))return;
+    if(physical(o)){
+      if(o.isInstancedMesh && o!==leaf){
+        for(let i=0;i<o.count;i++)expand(o,i);
+      }else expand(o,o===leaf?hit.instanceId:undefined);
+    }
+    if(!o.userData.workshopBoard&&!o.userData.workshopBrowserScreen)for(const child of o.children)visit(child);
+  }
+  visit(root);
+  if(box.isEmpty()||!Number.isFinite(box.getSize(p).length()))throw Error('Elige una superficie visible.');
+  return [-1,0,1,2].map(i=>{
+    const v=box.min.clone();
+    if(i>=0)v.setComponent(i,box.max.getComponent(i));
+    return v.applyMatrix4(rigid).toArray();
+  });
+}
+
+function snapVertex(hit,radius){
+  const m=hit.object,attr=m.geometry?.attributes?.position;
+  if(!hit.face || (!attr&&!m.geometry?.vertices))return;
+  const transform=meshFrame(m,hit.instanceId);
+  let best=radius,point;
+  for(const index of [hit.face.a,hit.face.b,hit.face.c]){
+    const v=attr?new V().fromBufferAttribute(attr,index):m.geometry.vertices[index].clone();
+    const dist=v.applyMatrix4(transform).distanceTo(hit.point);
+    if(dist<best){best=dist;point=v;}
+  }
+  return point;
+}
+
+function ticks(positions,a,b,normal,offset){
+  const direction=b.clone().sub(a),length=direction.length();
+  if(length<.0001)return;
+  direction.normalize();
+  const shift=normal.clone().multiplyScalar(offset);
+  const start=a.clone().add(shift),end=b.clone().add(shift);
+  const push=(u,v)=>positions.push(u.x,u.y,u.z,v.x,v.y,v.z);
+  push(start,end);
+  // Graduations in world units, capped to keep long warehouse dimensions light.
+  const step=length<=1 ? .01 :length<=10 ? .1 :length<=100?1:10;
+  for(let i=1;i*step<length&&i<=160;i++){
+    const p=start.clone().addScaledVector(direction,i*step);
+    push(p,p.clone().addScaledVector(normal,Math.min(step*.6,i%10===0 ? .024 :i%5===0 ? .016 :.008)));
+  }
+  const h=Math.min(.045,length*.18);
+  for(const [base,p,sign] of [[a,start,1],[b,end,-1]]){
+    push(base,p.clone().addScaledVector(normal,h*.35));
+    const foot=p.clone().addScaledVector(direction,h*sign);
+    for(const side of [-1,1])push(p,foot.clone().addScaledVector(normal,side*h*.4));
+  }
+  return start.lerp(end,.5).addScaledVector(normal,.064);
+}
+function lineNode(positions,color){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  const m=new THREE.LineBasicMaterial({color:new THREE.Color(color).convertSRGBToLinear(),toneMapped:false});
+  const line=new THREE.LineSegments(g,m);line.raycast=()=>{};return line;
+}
+export function buildMeasure(view,node,item){
+  const p=item.points.map(vector),fmt=(n,area)=>measurementText(n,item.unit,area);
+  function tag(text,center,width=.65){
+    const label=view.label(text,width,width*.20,512,undefined,.105);
+    label.position.copy(center);label.userData.workshopBillboard=true;
+    label.raycast=()=>{};node.add(label);
+  }
+  if(item.dimension){
+    const along=p.slice(1).map(b=>b.clone().sub(p[0]));
+    const [w,h,d]=along;
+    // Extension lines are outside the selected object, including its front and side.
+    const normals=[h.clone().negate(),w.clone().negate(),w.clone()];
+    const start=[p[0].clone().add(d),p[0].clone().add(d),p[0].clone().add(w)];
+    const extent=Math.max(...item.metrics.dimensions);
+    const offset=Math.max(.055,Math.min(.3,extent*.12));
+    along.forEach((delta,i)=>{
+      if(delta.length()<.0001)return;
+      const a=start[i],positions=[];
+      let normal=normals[i];
+      if(!normal.lengthSq())normal=new V(0,-1,0);
+      const center=ticks(positions,a,a.clone().add(delta),normal.normalize(),offset);
+      node.add(lineNode(positions,ink[i]));
+      tag(axisNames[i]+'  '+fmt(item.metrics.dimensions[i]),center,Math.min(.78,Math.max(.25,extent*.46)));
+    });
+  }else if(item.area){
+    const center=p.reduce((v,q)=>v.add(q),new V()).multiplyScalar(1/p.length);
+    const positions=[];
+    p.forEach((v,i)=>positions.push(...v.toArray(),...p[(i+1)%p.length].toArray()));
+    node.add(lineNode(positions,item.color));
+    tag(fmt(item.metrics.area,true)+'  ·  P '+fmt(item.metrics.length),center.add(new V(0,.09,0)),1.08);
+  }else{
+    const positions=[],dir=p[1].clone().sub(p[0]).normalize();
+    const normal=Math.abs(dir.y)>.92?new V(1,0,0):new V(0,1,0);
+    normal.addScaledVector(dir,-normal.dot(dir)).normalize();
+    const center=ticks(positions,p[0],p[1],normal,.075);
+    if(p.length>2||!center){
+      for(let i=1;i<p.length;i++)positions.push(...p[i-1].toArray(),...p[i].toArray());
+    }
+    node.add(lineNode(positions,item.color));
+    tag(fmt(item.metrics.length),center||p[0],Math.min(.58,Math.max(.24,item.metrics.length*.42)));
+  }
+}
+
+export default class WorkshopMeasure {
+  constructor(workshop){
+    this.w=workshop;
+    this.snap=true;this.axis=0;this.unit='m';this.part=false;this.free=false;
+    this.ray=new THREE.Raycaster();this.ray.far=60;
+    this.targets=[];this.bounds=new THREE.Sphere();
+    this.hint='';this.last='';
+    if(workshop.dom?.body&&workshop.dom.createElementNS)this.controls();
+  }
+  get active(){return Object.hasOwn(modes,this.w.mode);}
+  get axisName(){return axes[this.axis];}
+  get modeName(){return modes[this.w.mode];}
+  get activeHint(){
+    const w=this.w;
+    return w.mode==='dimensions'?(this.part?'Selecciona una pieza':'Selecciona un objeto'):
+      w.mode==='area'?'Vértices · '+w.points.length:w.points.length?'Marca el extremo':'Marca el inicio';
+  }
+  get summary(){
+    const s=this.w.items.slice().reverse().find(i=>i.kind==='measure');
+    if(!s)return '';
+    return s.dimension?s.metrics.dimensions.filter(n=>n>.0001).map(n=>measurementText(n,s.unit)).join(' × '):
+      measurementText(s.area?s.metrics.area:s.metrics.length,s.unit,s.area);
+  }
+  cycle(key){
+    if(key==='unit')this.unit=units[(units.indexOf(this.unit)+1)%3];
+    if(key==='axis')this.axis=(this.axis+1)%4;
+    if(key==='snap'||key==='free'||key==='part')this[key]=!this[key];
+    this.refresh();
+  }
+  pointer(ray){
+    if(!this.active||this.w.ctx.vrMode||this.w.inputBlocked||!this.w.editable)return;
+    this.mouse=ray.clone();
+    this.press({sketchRay:this.mouse});
+    return {move:next=>{this.mouse=next.clone();},end(){}};
+  }
+  aim(controller){
+    const w=this.w;
+    const source=w.controllerRay(controller);
+    const tip=w.ctx.vrMode&&this.free&&w.mode!=='dimensions'&&w.xrTools?.tip(controller);
+    let hit;
+    if(tip)hit={point:tip,tip:true};
+    else{
+      if(!source)return;
+      this.ray.ray.copy(source);
+      const ctx=w.ctx,targets=this.targets;
+      targets.length=0;
+      const visit=o=>{
+        if(!o||o===ctx.cameraRig||o===ctx.camera||o===w.view.pointer||o===w.view.previewLine||!o.visible)return;
+        if(o!==w.view.group&&!visible(o))return;
+        const id=o.userData.workshopId;
+        if(id&&w.view.nodes.get(id)?.item.kind!=='module')return;
+        if(physical(o)){
+          const g=o.geometry;
+          if(!g.boundingSphere&&!o.isInstancedMesh)g.computeBoundingSphere();
+          if(o.isInstancedMesh||!g.boundingSphere||this.ray.ray.intersectsSphere(this.bounds.copy(g.boundingSphere).applyMatrix4(o.matrixWorld)))targets.push(o);
+        }
+        for(const child of o.children)visit(child);
+      };
+      // A native hall panel can be parented to a non-collidable anchor.
+      // Measure the registered screen, never the toolbar, trim or wall behind it.
+      for(const entry of w.view.nodes.values()){
+        if(!entry.active||entry.bar?.mode!=='open')continue;
+        const face=entry.planes?.find(o=>o.userData.workshopBoard||o.userData.workshopBrowserScreen);
+        if(!face)continue;
+        let parent=face;
+        while(parent?.visible)parent=parent.parent;
+        if(parent)continue;
+        face.updateWorldMatrix(true,false);
+        targets.push(face);
+      }
+      if(ctx.scene)visit(ctx.scene);
+      else {visit(w.view.group);visit(w.studio.editor.root);}
+      hit=this.ray.intersectObjects(targets,false)[0];
+      targets.length=0;
+      if(!hit)return;
+    }
+    const snapped=!tip&&this.snap&&w.mode!=='dimensions'&&snapVertex(hit,Math.min(.038,.009+.004*hit.distance));
+    if(snapped){hit.point=snapped;hit.snapped=true;}
+    const a=w.points[0];
+    if(a&&w.mode==='distance'&&this.axis)for(let i=0;i<3;i++)if(i!==this.axis-1)hit.point.setComponent(i,a[i]);
+    return hit;
+  }
+  press(controller){
+    const w=this.w;
+    if(w.measurePending||!this.active)return;
+    const hit=this.aim(controller);
+    if(!hit){w.studio.message('Apunta a una superficie o elige Punta en RV.');return;}
+    if(w.mode==='dimensions'){
+      try{
+        const box=dimensionPoints(hit,w.studio.editor.root,this.part);
+        w.points=box;
+      }catch(e){w.studio.message(e.message);return;}
+      return w.finishMeasure();
+    }
+    const point=hit.point.toArray(),a=w.points.at(-1);
+    if(a&&schema.sketch.distance(point,a)<.0005)return;
+    if(w.mode==='area'&&w.points.length>=3&&schema.sketch.distance(point,w.points[0])<.018)return w.finishMeasure();
+    w.points.push(point);
+    if(w.mode==='distance'&&w.points.length===2||w.points.length===64)return w.finishMeasure();
+    this.refresh();
+  }
+  async undo(){
+    const w=this.w,generation=w.generation;
+    if(!w.measurePending&&w.points.length){w.points.pop();this.refresh();return;}
+    await w.queue.catch(()=>{});
+    if(generation!==w.generation)return;
+    const id=w.studio.client.user?.id||'local';
+    const last=w.items.slice().reverse().find(i=>i.kind==='measure'&&i.ownerId===id);
+    if(last)await w.send('delete',{id:last.id});
+    this.refresh();
+  }
+  refresh(){
+    this.last='';this.hint='';
+    this.w.view?.preview([]);
+    this.w.changed();
+    this.sync();
+  }
+  preview(controller){
+    const w=this.w;
+    const hit=this.aim(controller);
+    const p=hit?.point;
+    let hint=this.activeHint;
+    if(p&&w.points.length&&w.mode!=='dimensions'){
+      const points=w.points.concat([p.toArray()]);
+      const area=w.mode==='area'&&points.length>=3;
+      try{
+        const metrics=schema.metrics(points,area);
+        hint=area?measurementText(metrics.area,this.unit,true)+' · P '+measurementText(metrics.length,this.unit):measurementText(metrics.length,this.unit);
+      }catch(_){hint='Revisa el plano del contorno';}
+      if(area)points.push(points[0]);
+      w.view.preview(points,'#e09b26',true);
+    }else w.view.preview(w.points.length&&!w.measurePending?w.points:[],'#e09b26',true);
+    if(hit?.snapped)hint+=' · Vértice';
+    this.hint=hint;
+    this.sync();
+    if(w.ctx.vrMode&&p)this.showCaption(hint,p);
+    else if(this.caption)this.caption.visible=false;
+    return p;
+  }
+  showCaption(text,point){
+    const w=this.w;
+    if(!this.caption){
+      this.caption=w.view.label('',.56,.082,512);
+      this.caption.material.map.generateMipmaps=false;this.caption.material.map.minFilter=THREE.LinearFilter;
+      this.caption.raycast=()=>{};this.caption.userData.editorRuntimeHelper=true;
+      w.view.group.add(this.caption);
+    }
+    const tag=this.caption;
+    tag.visible=true;
+    const eye=w.ctx.renderer?.xr?.getCamera?.(w.ctx.camera)||w.ctx.camera;
+    tag.quaternion.copy(eye.getWorldQuaternion(new THREE.Quaternion()));
+    const distance=point.distanceTo(eye.getWorldPosition(new V()));
+    const scale=THREE.Math.clamp(distance*.42,.21,4);
+    tag.position.copy(point).add(new V(0,.10*scale,0).applyQuaternion(tag.quaternion));
+    tag.scale.setScalar(scale);
+    if(tag.name===text)return;
+    tag.name=text;
+    const map=tag.material.map,c=map.image,d=c.getContext('2d');
+    d.clearRect?.(0,0,512,c.workshopLogicalHeight);
+    d.fillStyle='#112f38';d.fillRect(0,0,512,c.workshopLogicalHeight);
+    d.fillStyle='#b8ffe9';d.font='bold 35px Arial';
+    d.fillText(text,256,c.workshopLogicalHeight/2,487);map.needsUpdate=true;
+  }
+  controls(){
+    const w=this.w,doc=w.dom;
+    const add=(tag,cls)=>{
+      const e=doc.createElement(tag);e.className=cls;return e;
+    };
+    const root=this.root=add('aside','st-meter');
+    root.hidden=true;root.setAttribute('aria-label','Metro y cotas');
+    const bar=add('div','meter-bar');
+    root.appendChild(bar);doc.body.appendChild(root);
+    const buttons=this.buttons={};
+    const button=(row,key,title,fn)=>{
+      const e=add('button','');e.type='button';e.textContent=title;
+      row.appendChild(e);buttons[key]=e;
+      e.onclick=()=>Promise.resolve().then(fn).catch(err=>w.studio.message(err.message));
+    };
+    const title=add('strong','');title.textContent='Metro';bar.appendChild(title);
+    this.readout=add('output','');bar.appendChild(this.readout);
+    button(bar,'close','×',()=>w.setMode('select'));buttons.close.setAttribute('aria-label','Cerrar metro');
+    const modesRow=add('div','meter-options'),settings=add('div','meter-options');
+    root.appendChild(modesRow);root.appendChild(settings);
+    for(const [id,title] of Object.entries(modes))button(modesRow,id,title,()=>w.setMode(id));
+    for(const key of ['unit','axis','snap','part'])button(settings,key,'',()=>this.cycle(key));
+    button(settings,'finish','Cerrar área',()=>w.finishMeasure());
+    button(settings,'undo','Deshacer',()=>this.undo());
+    this.result=add('div','meter-result');root.appendChild(this.result);
+    for(const type of ['pointerdown','pointerup','touchstart','touchend','keydown','keyup','wheel','click'])root.addEventListener(type,e=>e.stopPropagation());
+  }
+  sync(){
+    const w=this.w,show=this.active&&!w.inputBlocked&&!w.ctx.vrMode&&w.editable;
+    if(this.root&&this.root.hidden===show)this.root.hidden=!show;
+    if(!this.active||w.inputBlocked||!w.ctx.vrMode){
+      if(this.caption)this.caption.visible=false;
+    }
+    if(!show||!this.root)return;
+    const hint=this.hint||this.activeHint;
+    const key=[w.mode,hint,this.axis,this.unit,this.snap,this.part,w.points.length,w.revision].join('|');
+    if(this.last===key)return;
+    this.last=key;
+    const buttons=this.buttons;
+    for(const mode of Object.keys(modes))buttons[mode].setAttribute('aria-pressed',String(w.mode===mode));
+    buttons.unit.textContent=this.unit;
+    buttons.axis.hidden=w.mode!=='distance';buttons.axis.textContent='Eje '+this.axisName;
+    buttons.snap.hidden=w.mode==='dimensions';buttons.snap.textContent=this.snap?'Imán ✓':'Imán';
+    buttons.snap.setAttribute('aria-pressed',String(this.snap));
+    buttons.part.hidden=w.mode!=='dimensions';buttons.part.textContent=this.part?'Pieza':'Conjunto';
+    buttons.finish.hidden=w.mode!=='area';buttons.finish.disabled=w.points.length<3;
+    this.readout.textContent=hint;
+    this.result.textContent=this.summary;
+  }
+  clear(){
+    this.mouse=null;this.last='';this.hint='';
+    if(this.caption){this.w.view.disposeNode(this.caption);this.caption=null;}
+    if(this.root)this.root.hidden=true;
+  }
+  dispose(){this.clear();this.root?.remove();}
+}

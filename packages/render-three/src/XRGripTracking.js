@@ -166,7 +166,7 @@ class XRInputVisual {
     }
     const buttons = source.gamepad && source.gamepad.buttons || [], pressed = index => Math.max(0, Math.min(1, Number(buttons[index] && (buttons[index].value || buttons[index].pressed)) || 0));
     const interaction = controller.userData.vehicleCabGrip || controller.userData.xrHeldObject ||
-      (controller.userData.grabbing ? {object:controller.userData.grabbing,profile:'stick',held:true} : controller.userData.xrSprayGrip);
+      (controller.userData.grabbing ? {object:controller.userData.grabbing,profile:'stick',held:true} : controller.userData.xrSprayGrip || controller.userData.xrSketchGrip);
     const trigger = pressed(0), grip = Math.max(pressed(1), interaction && interaction.held ? 1 : 0);
     const side = source.handedness === 'left' ? -1 : 1;
     this.controller.visible=false;this.hand.scale.x=side;
@@ -253,6 +253,10 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
 export function disposeXRGrip(controller) {
   const grip = controller.userData.gripObject, visual = grip && grip.xrInputVisual;
   if (visual) {visual.dispose(); delete grip.xrInputVisual;}
+  if (grip?.xrToolFrame) {
+    grip.remove(grip.xrToolFrame);
+    delete grip.xrToolFrame;
+  }
   if (grip) delete grip.xrJointSamples;
   delete controller.userData.xrHandVisualMode;
   delete controller.userData.xrHandContact;
