@@ -26,7 +26,7 @@ export function voicePort(ctx, options = {}) {
       return result;
     },
     getAudioContext: () => ctx.audioListener && ctx.audioListener.context,
-    onDuck: active => {const audio = ctx.editor && ctx.editor.industrialAudio; if (audio && audio.setNarrationDucking) audio.setNarrationDucking(active);},
+    onDuck: active => {const audio = ctx.sceneAudio || ctx.editor?.industrialAudio; if (audio && audio.setNarrationDucking) audio.setNarrationDucking(active);},
     createUI(assistant, scope) {
       const panel = new VoiceAssistantPanel({assistant, context: ctx, document: dom}); panel.mount();
       ctx.voiceAssistant = assistant; ctx.voicePanel = panel;

@@ -4,10 +4,10 @@
   "recipeVersion": 2,
   "width": 480,
   "height": 320,
-  "bundleSha256": "60e29bbd8de987b266ff1c919278963edaca21ce62ee3b978e8e03a959f743a5",
+  "bundleSha256": "9336d0d5e09f716621df7e2c87ef49ac680186885eeba1c39f3b6debd66a5f36",
   "catalogSha256": "732e286ce841d37a59d154369fb5acd141289e1c25fa60516d33ed022fbf7095",
   "complete": true,
-  "bytes": 5186414,
+  "bytes": 5186900,
   "scenes": [
     {
       "id": "l-transfer",
@@ -80,15 +80,15 @@
       "recipeVersion": 2,
       "width": 480,
       "height": 320,
-      "bytes": 315385,
-      "sha256": "d71b1c5746511bf81a08a57b94d9e6764b74045520153788bb9c37bb69238e83",
-      "bundleSha256": "60e29bbd8de987b266ff1c919278963edaca21ce62ee3b978e8e03a959f743a5",
-      "sceneSha256": "9c457cfad6575e608fd128e3aef7a82907a91bbd66f9dddab241c36e4d7ba75d",
+      "bytes": 315871,
+      "sha256": "974f9089de9995612560a4287783956d7991950944f6ed0ade0e28efe8ad4a13",
+      "bundleSha256": "9336d0d5e09f716621df7e2c87ef49ac680186885eeba1c39f3b6debd66a5f36",
+      "sceneSha256": "ddef4381b94f28ede9ef57cc6b38c80e3ccbb73c2db5666b7373beef1096031b",
       "quality": {
         "width": 480,
         "height": 320,
-        "mean": 119.08376736111126,
-        "variance": 1582.7549911310598,
+        "mean": 119.08854166666681,
+        "variance": 1582.2421603732582,
         "min": 35.333333333333336,
         "max": 238.33333333333334
       }

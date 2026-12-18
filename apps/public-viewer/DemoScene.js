@@ -83,7 +83,6 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   ctx = browser.context; ctx.room = 0; ctx.roomId = 'hall';
   const retireBrowser = onBrowser(browser);
   const {renderer, scene, camera, cameraRig, graphics, input} = ctx;
-  let workshopBrowser;
   let host, documentModel, lighting, operationsPanel,stopped = false, uiElapsed = 0, overview = false;
   const listeners = [];
   const listen = (target, name, handler, options) => {target.addEventListener(name, handler, options); listeners.push(() => target.removeEventListener(name, handler, options));};
@@ -97,12 +96,12 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     if(driving.id)result=driving.unmount();else if(vehicle)result=driving.boardAndStart(vehicle.id);else notice('Acércate al montacargas y selecciona Subir en el menú.');
     input.reset();return result;
   };
-  function focusVideo() {
+  function focusMonitor() {
     const workshop = ctx.workshop;
-    const item = workshop?.items.find(row => row.kind === 'browser' && row.type === 'youtube');
+    const item = workshop?.items.find(row => row.kind === 'browser' && row.type !== 'presentation');
     const panel = item && workshop.view.nodes.get(item.id);
-    if (!panel || !workshopBrowser || ctx.vrMode || ctx.drivingVehicle) {
-      notice('Vuelve al recorrido a pie para ver YouTube.');
+    if (!panel || ctx.vrMode || ctx.drivingVehicle) {
+      notice('Vuelve al recorrido a pie para ir al monitor.');
       return;
     }
     if (!pose(ctx,'walk')) return;
@@ -130,12 +129,11 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     camera.position.copy(eye);
     camera.lookAt(center);
     cameraRig.updateWorldMatrix(true,true);
-    workshopBrowser.playYouTube(item.id);
   }
   const controls = mountPublicControls(browser,{
     sceneId, notice, openEditor, overview:()=>overview, progress:()=>ctx.demo?.monitors?.progress,
     beforeMode:()=>{if (overview) byId('overview').click();},
-    openVideo:focusVideo, actions:[
+    openMonitor:focusMonitor, actions:[
       {id:'missions',label:'Misiones',icon:'results',action:()=>ctx.demo?.warehouse?.openMissions(),getState:()=>({hidden:!ctx.demo?.warehouse?.missionTablet,pressed:!!ctx.demo?.warehouse?.opened && ctx.demo.warehouse.missionTablet?.reading==='Misiones de la demo'})},
       {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS · 8'})},
       {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()}
@@ -167,13 +165,13 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     host = createHost({catalog: createLocalCatalog([demoModule,createVoiceModule()]), worldId,
       grants: ['platform.scene', 'platform.document','platform.voice'], ports: {'platform.scene': ctx, 'platform.document': documentModel,'platform.voice':voicePort(ctx,{backendAvailable:configuration.backendAvailable===true,getUserId:getVoiceUserId,getDocument:()=>documentModel,getProject:()=>snapshot.project})}});
     await host.activate(DEMO_MODULE_ID, {functions: [DEMO_FUNCTION_ID]});
+    if (!stopped) controls.connectAudio(documentModel);
     await host.activate('shared.assistance', {functions:['assistant.voice']});
     if (stopped) {await host.dispose({force: true}); return;}
 
-    const {workshop, surface} = mountPublicWorkshop(browser, documentModel, {
+    const {workshop, surface: workshopBrowser} = mountPublicWorkshop(browser, documentModel, {
       notice, close: closeMenu, openRooms, onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide')
     });
-    workshopBrowser = surface;
     const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
     browser.onDispose(() => facilityBoard.dispose());
     workshop.tick();

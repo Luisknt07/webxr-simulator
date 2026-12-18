@@ -314,15 +314,22 @@ test('a shared-room observer cannot open the address editor or change the monito
  w.dispose();
 });
 
-test('the museum keeps the complete YouTube mix and disables address changes',()=>{
+test('new monitors stay empty until the editor assigns a video and never force autoplay',()=>{
  const gallery=require('../../packages/project-model/shared/original-gallery.cjs');
- const {behavior}=gallery.workshopStations().find(s=>s.id==='web');
- const [config]=behaviorSchema.normalizeBehaviors([behavior]);
- const item=schema.projectItem('monitor',config,'local');
+ const {behavior,objectId}=gallery.workshopStations().find(s=>s.id==='web');
+ assert.equal(behavior.startUrl,'');
+ assert.equal(schema.projectItem('monitor',behavior,'local').type,'home');
+ const [config]=behaviorSchema.normalizeBehaviors([{...behavior,startUrl:'https://youtube.com/playlist?list=PL123_-abc'}]);
+ const room={additions:[{id:objectId,visible:true,behaviors:[config]}]};
+ const authored=gallery.workshopStations(room).find(s=>s.id==='web');
+ const item=schema.projectItem('monitor',authored.behavior,'local');
  assert.equal(item.showAddress,false);
  assert.equal(item.type,'youtube');
- assert.equal(item.url,behavior.startUrl);
- assert.equal(item.embed,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=RD0aEWOrRry9A');
+ assert.equal(item.url,config.startUrl);
+ assert.equal(item.embed,'https://www.youtube-nocookie.com/embed/videoseries?playsinline=1&rel=0&listType=playlist&list=PL123_-abc');
+ assert.equal(gallery.workshopStations().find(s=>s.id==='web').behavior.startUrl,'');
+ room.additions[0].visible=false;
+ assert(!gallery.workshopStations(room).some(s=>s.id==='web'));
  assert.equal(schema.webSource(item.embed).embed,item.embed);
  assert.equal(schema.webSource('https://www.youtube.com/playlist?list=PL123_-abc').type,'youtube');
  for (const link of ['https://youtube.com/playlist','https://youtube.com/playlist?list=RD%26autoplay%3D1','https://me@youtube.com/playlist?list=RD123']) {

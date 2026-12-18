@@ -89,13 +89,20 @@
       <section class="st-menu-section" data-museum-only hidden aria-label="Taller"><h3 class="st-menu-section-title">Taller</h3><div class="museum-menu" id="museum-stations"></div></section>
       <div class="st-menu-context" data-warehouse-only><strong>Demostración industrial</strong><p>Recorrido libre · explora la instalación e interactúa con sus equipos.</p></div>
       <section class="st-menu-section" aria-label="Navegación"><h3 class="st-menu-section-title">Navegación</h3><button id="menu-home" type="button">Inicio</button><button id="menu-scenes" type="button">Escenarios</button></section>
-      <section class="st-menu-section" aria-label="Explorar"><h3 class="st-menu-section-title">Explorar</h3><button id="menu-guide" type="button">Guía del escenario</button><button id="menu-video" data-warehouse-only type="button">Ver YouTube</button><button id="menu-facility" data-warehouse-only type="button">Plano de la instalación</button><button id="menu-camera" type="button">Cámara y navegación</button><button id="menu-overview" type="button" aria-pressed="false">Vista general</button><button id="menu-xr" type="button">Realidad virtual</button></section>
+      <section class="st-menu-section" aria-label="Explorar"><h3 class="st-menu-section-title">Explorar</h3><button id="menu-guide" type="button">Guía del escenario</button><button id="menu-monitor" data-warehouse-only type="button">Monitor web</button><button id="menu-facility" data-warehouse-only type="button">Plano de la instalación</button><button id="menu-camera" type="button">Cámara y navegación</button><button id="menu-overview" type="button" aria-pressed="false">Vista general</button><button id="menu-xr" type="button">Realidad virtual</button></section>
       <section class="st-menu-section" data-warehouse-only aria-label="Escenario"><h3 class="st-menu-section-title">Escenario</h3><button id="operations" type="button">Dashboard e indicadores</button><button id="drive" type="button">Subir y arrancar · F</button><button id="pause" type="button" aria-pressed="false">Pausar</button><button id="restart" type="button" aria-label="Reiniciar escenario">Reiniciar escenario</button></section>
+      <section class="st-menu-section" aria-label="Sonido del escenario">
+        <h3 class="st-menu-section-title">Sonido del escenario</h3>
+        <div class="scene-sound">
+          <button type="button" id="menu-sound" data-industrial-audio-toggle aria-pressed="true">Silenciar sonido</button>
+          <label>Volumen<input id="scene-volume" type="range" min="0" max="100" step="1" value="70"></label>
+        </div>
+      </section>
       <section class="st-menu-section" aria-label="Ayuda y acceso"><h3 class="st-menu-section-title">Ayuda y acceso</h3><button id="menu-controls" type="button">Controles y ayuda</button><button id="menu-voice" data-warehouse-only type="button">Voz e instrucciones</button><button id="menu-account" type="button">Mi espacio</button></section>
     </div>
     <section id="viewer-menu-guide" class="st-menu-page" hidden><button class="st-menu-back" type="button">← Volver al menú</button><div class="viewer-help" data-museum-only hidden>
       <h3>Explora la Sala principal</h3><p>Acércate a los paneles para leerlos. Selecciona una puerta o esfera para viajar y pulsa Vista para regresar.</p>
-      <h3>Taller</h3><p>Elige Pizarra para dibujar, Monitor web para ver YouTube o Pintar muro para usar el aerosol. En el xilófono, toma una baqueta con Usar y muévela sobre las láminas.</p>
+      <h3>Taller</h3><p>Elige Pizarra para dibujar, Monitor web para consultar el contenido del escenario o Pintar muro para usar el aerosol. En el xilófono, toma una baqueta con Usar y muévela sobre las láminas.</p>
       <h3>Guardar tu recorrido</h3><p>Guarda una copia en este navegador y vuelve a abrirla desde Guardar.</p>
     </div><div class="lesson-intro" data-warehouse-only aria-labelledby="lesson-title">
       <p class="eyebrow"><span></span> GUÍA DEL ESCENARIO</p>

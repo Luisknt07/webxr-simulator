@@ -26,7 +26,7 @@ async function warehouse(b,url){
   assert(panels.every(item=>item.visible));
   assert(panels.some(p=>p.type==='workshopBoard'&&p.pattern==='grid'));
   assert(panels.some(p=>p.type==='facilityPlan'&&p.grid));
-  assert(panels.some(p=>p.mode==='video'&&!p.address&&new URL(p.url).searchParams.get('list')==='RD0aEWOrRry9A'));
+  assert(panels.some(p=>p.mode==='video'&&!p.address&&p.url===''));
   assert(panels.some(p=>p.mode==='presentation'));
   // Stand in the aisle between the instructional sign and the workshop wall.
   // An ultrawide viewport keeps the four independent surfaces in one shot.

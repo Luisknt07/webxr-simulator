@@ -12,11 +12,17 @@ stores the room, camera, panel layout, strokes and a PNG of the painted wall.
 The warehouse keeps its simulation history and its independent presentation
 screen. Editing a project still requires the workspace.
 
-The YouTube shortcut focuses the authored monitor. Only an explicit visit
-requests playback. The player keeps its own play, volume and fullscreen controls.
-Both demos use the playlist in `demo-workshop-panels.cjs`. When changing it, run
-`node tooling/assets/generate-public-scenes.js --only=vr-robot-dispatch` before
-building. Existing user projects retain their own panel settings.
+Both demos start with an empty video monitor. In the workspace, select the
+monitor, choose **Tipo de pantalla → Video**, enter **Enlace del video** and
+save the project. The viewer reads the published monitor configuration. A
+blank URL keeps the welcome panel visible without requesting external media.
+The player handles playback and fullscreen. Existing projects keep their URLs.
+
+The scene audio mixer chooses a background on room entry. It loads recordings
+on demand and releases the previous playback on transitions. A user gesture
+unlocks audio where required. The menu includes volume and mute controls.
+Room defaults are in `modules/turismo/functions/museo/public-assets.cjs`.
+A project's explicit audio settings take priority, including silence.
 
 The museum reuses the native stations, portals and deferred room textures.
 Each room binds its native root to the shared collision world on entry. The

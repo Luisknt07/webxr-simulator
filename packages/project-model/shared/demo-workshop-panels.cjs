@@ -4,8 +4,9 @@ const {KIND_LIMITS, STATION_POSE, stationItems, surfaces} = require('../../tools
 const roomId = 'hall';
 // Public defaults only. Editing a template or opening a saved project must
 // preserve the owner's monitor source and permissions.
-const youtubeMonitor = Object.freeze({
-  startMode: 'video', startUrl: 'https://youtube.com/playlist?list=RD0aEWOrRry9A&playnext=1&si=FpZ1P0DDCMYt4xL3', showAddress: false, showGuide: false, showShare: false
+const defaultMonitor = Object.freeze({
+  title: 'Monitor web', startMode: 'video', startUrl: '', showAddress: false, showGuide: false, showShare: false,
+  homeHeading: 'Monitor web', homeText: 'Selecciona este monitor en el editor para añadir un enlace de video.'
 });
 const objectIds = {board: 'custom-demo-workshop-board', browser: 'custom-demo-workshop-browser', facility: 'custom-demo-facility-plan'};
 const surfaceIds = Object.fromEntries(Object.entries(objectIds).map(([kind, id]) => [kind, surfaces.itemId(kind, id)]));
@@ -62,4 +63,4 @@ function sessionItems(items) {
   });
 }
 
-module.exports = {managed, migrate, sessionItems, surfaceIds, youtubeMonitor};
+module.exports = {managed, migrate, sessionItems, surfaceIds, defaultMonitor};

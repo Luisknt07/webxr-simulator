@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import behaviorSchema from '../../../contracts/behaviors.js';
+import schema from '../schema/machineAudio.js';
 
-const schema = behaviorSchema.machineAudio;
 const MAX_VOICES = 12, MAX_LOOPS = 8, MAX_BUFFERS = 24, MAX_ASSET_BYTES = 24 * 1024 * 1024, MAX_DECODED_BYTES = 64 * 1024 * 1024;
 const SETTINGS_KEY = 'hello-industrial-audio-v1';
 const CYCLES = new Set(['mechanism-positioned', 'processor-job-start', 'source-generated', 'pallet-dispatched', 'robot-cycle-start']);
@@ -21,7 +20,7 @@ function disconnect(node) { if (node && node.disconnect) { try { node.disconnect
  * already permitted audio starts without an extra sound-button click. */
 export default class IndustrialAudioSystem {
   constructor(ctx, document, simulation, library, notify) {
-    this.ctx = ctx || {}; this.document = document; this.simulation = simulation; this.library = library; this.notify = notify || (() => {});
+    this.ctx = ctx || {}; this.document = document; this.simulation = simulation || {events:[], records:new Map()}; this.library = library; this.notify = notify || (() => {});
     this.voices = new Map(); this.buffers = new Map(); this.loading = new Map(); this.failed = new Set(); this.emitters = new Map(); this.controls = new Map(); this.lastShots = new Map();
     this.volume = .7; this.muted = false; this.activated = false; this.running = false; this.generation = 0; this.sequence = 0;
     this.listenerPosition = new THREE.Vector3(); this.position = new THREE.Vector3(); this.localPosition = new THREE.Vector3(); this.scale = new THREE.Vector3();
@@ -30,9 +29,9 @@ export default class IndustrialAudioSystem {
     if (typeof window !== 'undefined' && window.document && window.document.addEventListener) window.document.addEventListener('visibilitychange', this.visibilityChanged);
     this.stats = {voices: 0, loops: 0, buffers: 0, starts: 0, peakVoices: 0, dropped: 0};
     this.unlockTarget = typeof window !== 'undefined' && window.document;
-    this.unlockEvents = ['pointerdown', 'keydown', 'touchend'];
+    this.unlockEvents = ['pointerdown', 'pointerup', 'keydown', 'touchend'];
     this.unlockAudio = event => {
-      if (!event || event.isTrusted !== true || this.disposed || this.muted || this.activated) return;
+      if (!event || event.isTrusted !== true || event.repeat || this.disposed || this.muted || this.activated) return;
       // The toggle has its own click action. Do not let pointerdown turn its
       // subsequent click into a second, contradictory toggle.
       if (event.target && event.target.closest && event.target.closest('[data-industrial-audio-toggle]')) return;
@@ -58,13 +57,21 @@ export default class IndustrialAudioSystem {
   }
   _autoActivate(gesture = false) {
     const context = this.ctx.audioListener && this.ctx.audioListener.context;
-    if (this.disposed || this.muted || this.activated || this.activationPending || !context || (!gesture && context.state !== 'running')) return;
+    if (this.disposed || this.muted || this.activated || !context || (!gesture && context.state !== 'running')) return;
     return this.activate(false);
   }
   activate(unmute = true) {
     if (this.disposed) return Promise.resolve(false);
     if (unmute) this.muted = false;
-    if (this.activationPending) return this.activationPending;
+    if (this.activationPending) {
+      // A modifier key or the start of a touch can leave resume() pending.
+      // A later gesture unlocks the same context and resolves all pending calls.
+      const context = this.ctx.audioListener?.context;
+      if (['suspended','interrupted'].includes(context?.state)) {
+        context.resume().catch(error => this.notify('No se pudo activar el sonido: ' + error.message));
+      }
+      return this.activationPending;
+    }
     const operation = this._activate(); this.activationPending = operation;
     operation.then(() => { if (this.activationPending === operation) this.activationPending = null; }, () => { if (this.activationPending === operation) this.activationPending = null; });
     return operation;
@@ -75,7 +82,7 @@ export default class IndustrialAudioSystem {
     try {
       // Resume only inside this explicitly invoked gesture. Never suspend or
       // close this shared context: native notes, teleport and rooms also use it.
-      if (context.state === 'suspended' && context.resume) await context.resume();
+      if (['suspended','interrupted'].includes(context.state) && context.resume) await context.resume();
       if (context.state === 'closed') throw new Error('El dispositivo de audio está cerrado.');
       if (this.disposed || this.muted || context.state !== 'running') return false;
       this.context = context;
@@ -98,9 +105,16 @@ export default class IndustrialAudioSystem {
     this._autoActivate();
     this.eventCursor = this.simulation.events.length ? this.simulation.events[this.simulation.events.length - 1].id : null;
     this.runSequence = this.simulation.runSequence;
-    this.environment = (this.document.studio && this.document.studio.environments || []).find(value => value.roomId === this.roomId) || {};
+    const environment = this.document?.studio?.environments?.find(value => value.roomId === this.roomId) || {};
+    // Explicit project audio (including silence) always wins over room defaults.
+    const industrial = environment.machineSounds === true || Array.from(this.simulation.records?.values() || []).some(record =>
+      ['vehicle','conveyor','robot','processor'].some(type=>record.components?.[type]));
+    const defaults = !environment.ambientSound && !environment.ambientPreset && this.ctx.roomAmbience?.(this.roomId,industrial);
+    this.bundledTrack = defaults?.ambientSound;
+    this.recordingGain = defaults?.recordingGain ?? 1;
+    this.environment = defaults ? {...defaults,...environment} : environment;
     const auto = this.environment.machineSounds === true;
-    this.document.getObjects(this.roomId).forEach(object => {
+    this.document?.getObjects?.(this.roomId).forEach(object => {
       if (!object || object.userData.editorRuntimeHelper || object.userData.editorVisualOwnerId) return;
       const configs = this.document.getBehaviors(object), custom = configs.find(value => value.type === 'machineAudio'), zone = configs.find(value => value.type === 'audioZone');
       const record = this.simulation.records.get(object.userData.editorId), functional = record && ['conveyor', 'processor', 'source', 'palletQueue', 'robot', 'vehicle', 'control', 'motion'].some(type => record.components[type]);
@@ -194,6 +208,10 @@ export default class IndustrialAudioSystem {
   }
   _sync(roomId, delta = 0, paused = false) {
     if (!this.running || String(roomId) !== this.roomId) return;
+    if (this.activated && ['suspended','interrupted'].includes(this.context?.state)) {
+      this.activated = false;
+      this._armUnlock();
+    }
     this._autoActivate();
     this.paused = !!paused;
     const events = this.simulation.events || [], latest = events.length ? events[events.length - 1].id : this.eventCursor;
@@ -216,8 +234,13 @@ export default class IndustrialAudioSystem {
       emitter.active = active;
     });
     const environment = this.environment;
+    const fallback = this.bundledTrack && this.failed.has(this.bundledTrack);
     if (environment.ambientSound || environment.ambientPreset && environment.ambientPreset !== 'off') {
-      candidates.push({emitter: {id: 'ambient:' + this.roomId, ambient: true, config: {asset: environment.ambientSound || '', preset: environment.ambientPreset || 'warehouse', volume: environment.ambientVolume === undefined ? .12 : environment.ambientVolume, playbackRate: 1, loop: true}}, state: {preset: environment.ambientPreset === 'off' ? 'warehouse' : environment.ambientPreset || 'warehouse', rate: 1, level: 1}, distance: -1, gain: clamp(environment.ambientVolume === undefined ? .12 : environment.ambientVolume)});
+      const volume = clamp(environment.ambientVolume ?? .12);
+      const preset = environment.ambientPreset === 'off' ? 'warehouse' : environment.ambientPreset || 'warehouse';
+      const config = {asset: fallback ? '' : environment.ambientSound || '', preset, volume, playbackRate: 1, loop: true};
+      candidates.push({emitter: {id: 'ambient:' + this.roomId, ambient: true, config},
+        state: {preset, rate: 1, level: 1}, distance: -1, gain: volume});
     }
     candidates.sort((a, b) => a.distance - b.distance);
     const selected = candidates.slice(0, MAX_LOOPS), wanted = new Set(selected.map(value => 'loop:' + value.emitter.id));
@@ -286,7 +309,8 @@ export default class IndustrialAudioSystem {
   }
   _update(voice, value) {
     const now = this.context.currentTime; voice.distance = value.distance;
-    setParam(voice.gain.gain, clamp(value.gain), now); setParam(voice.source.playbackRate, clamp(value.state.rate, .25, 3), now, .07);
+    const trim = value.emitter.ambient && voice.signature === this.bundledTrack ? this.recordingGain : 1;
+    setParam(voice.gain.gain, clamp(value.gain) * trim, now); setParam(voice.source.playbackRate, clamp(value.state.rate, .25, 3), now, .07);
     if (voice.panner && value.emitter.object) {
       value.emitter.object.getWorldPosition(this.position);
       if (voice.panner.positionX) { setParam(voice.panner.positionX, this.position.x, now); setParam(voice.panner.positionY, this.position.y, now); setParam(voice.panner.positionZ, this.position.z, now); }
@@ -306,15 +330,19 @@ export default class IndustrialAudioSystem {
     if (this.loading.has(asset) || this.failed.has(asset)) return null;
     const generation = this.generation;
     let entry;
-    try { schema.assetReference(asset); entry = this.library.getEntry(asset); if (!entry || entry.kind !== 'audio') throw new Error('Selecciona un archivo de audio de la biblioteca.'); if (entry.size > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB. Usa un clip más corto.'); }
+    // Only the engine-selected recording can use the built-in pack. Other
+    // paths still require the project's validated audio library.
+    const native = asset === this.bundledTrack;
+    try { schema.assetReference(asset); entry = native ? {name:asset,kind:'audio'} : this.library.getEntry(asset); if (!entry || entry.kind !== 'audio') throw new Error('Selecciona un archivo de audio de la biblioteca.'); if (entry.size > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB. Usa un clip más corto.'); }
     catch (error) { this.failed.add(asset); this.notify(error.message); return null; }
     const controller = typeof AbortController === 'undefined' ? null : new AbortController(), task = {controller}; this.loading.set(asset, task);
     Promise.resolve().then(async () => {
-      const response = await fetch(this.library.getURL(asset), {credentials: 'same-origin', signal: controller ? controller.signal : undefined});
+      const response = await fetch(native ? 'modules/turismo/assets/' + asset : this.library.getURL(asset), {credentials: 'same-origin', signal: controller ? controller.signal : undefined});
       if (!response.ok) throw new Error('No se pudo leer el archivo.');
       const advertised = Number(response.headers && response.headers.get('content-length')); if (advertised > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB.');
       const bytes = await response.arrayBuffer(); if (bytes.byteLength > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB.');
       const buffer = await new Promise((resolve, reject) => { const pending = this.context.decodeAudioData(bytes, resolve, reject); if (pending && pending.catch) pending.catch(reject); });
+      if (generation !== this.generation || this.disposed) return;
       if (buffer.duration > 180) throw new Error('El audio supera 3 minutos. Usa un clip de ambiente o un ciclo más corto.');
       if (buffer.length * (buffer.numberOfChannels || 1) * 4 > MAX_DECODED_BYTES) throw new Error('El audio decodificado supera 64 MB. Usa un clip más corto.');
       if (this.running && generation === this.generation) {
@@ -324,7 +352,8 @@ export default class IndustrialAudioSystem {
       }
     }).catch(error => {
       if (generation !== this.generation || error.name === 'AbortError') return;
-      this.failed.add(asset); this.notify('No se pudo cargar el sonido ' + entry.name + ': ' + error.message);
+      this.failed.add(asset);
+      if (!native) this.notify('No se pudo cargar el sonido ' + entry.name + ': ' + error.message);
     }).then(() => { if (this.loading.get(asset) === task) this.loading.delete(asset); });
     return null;
   }

@@ -34,8 +34,7 @@ const names = ['hall','sound','photogrammetry','vertigo','panoramastereo',...Arr
 const entry = [[-1.65,3.4,-.36], [.4,3,Math.PI], [1.5,0,Math.PI/2], [0,0,0]];
 const bounds = [null,[-3,3,-3,4],[-3,3,-3,3],[-1.5,1.5,-2,2]];
 
-const stations = [
-  ...gallery.workshopStations(),
+const activities = [
   {id:'paint', label:'Pintar muro', position:[-.45,1.65,6.696], yaw:Math.PI, distance:.7},
   // Midpoint of the slanted left mallet shaft, above the rim of the stand.
   {id:'music', label:'Xilófono', position:[1.706,.99,-2.018], yaw:-Math.PI/2, distance:1.15}
@@ -143,7 +142,7 @@ function mountPaintControls(browser) {
   };
 }
 
-function mountHallTools(browser, options) {
+function mountHallTools(browser, stations, options) {
   const ctx = browser.context, root = ctx.editorRoots.hall, signs = [], messages = [];
   const updatePaint = mountPaintControls(browser);
   // Only activate the two native display adapters. The full editor runtime
@@ -160,7 +159,7 @@ function mountHallTools(browser, options) {
       node.scale.x *= 1.32;
       node.scale.y *= .85;
       card.title = 'Sala principal';
-      card.text = 'Acércate a los paneles. Elige una esfera o puerta para viajar.\n\nAbre Taller para usar la pizarra, ver YouTube o pintar el muro.';
+      card.text = 'Acércate a los paneles. Elige una esfera o puerta para viajar.\n\nAbre Taller para usar la pizarra, el monitor o pintar el muro.';
       card.fontSize = .06;
     }
     if (node.name === 'infopanel002') {
@@ -219,7 +218,6 @@ function mountHallTools(browser, options) {
         workshop.view.restoreFrame(panel);
         panel.bar.setMode('open');
         if (station.id === 'board') workshop.stationAction('draw',id);
-        if (station.id === 'web') surface.playYouTube(id);
       }
     },
     update() {
@@ -398,19 +396,19 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     if (stopped) return null;
     cancelLoad = null; Object.assign(assets,initial);
     ctx.audioListener = new THREE.AudioListener();ctx.camera.add(ctx.audioListener);
-    const resume = ()=>{if(ctx.audioListener.context.state === 'suspended')ctx.audioListener.context.resume().catch(()=>{});};
-    listen(document,'pointerdown',resume);listen(document,'keydown',resume);
     for (const room of [hall,panorama,stereo,photo,vertigo,sound]) room.setup(ctx);
+    const stations = [...gallery.workshopStations(snapshot.project.document.rooms.hall), ...activities];
     const progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
     const controls = mountPublicControls(browser,{
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
       stations,visit:station=>go(0,station),
-      openVideo:()=>go(0,stations.find(s=>s.id==='web')),
+      openMonitor:()=>go(0,stations.find(s=>s.id==='web')),
       blocked:()=>loading ? 'Espera a que termine la visita.' : ctx.room ? 'Vuelve a la Sala principal para volar.' : '',
       actions:[{id:'workshop',label:'Taller',icon:'edit',action:()=>controls.openMenu()}]
     });
+    controls.connectAudio(snapshot.project.document);
     const close = controls.closeMenu;
-    tools = mountHallTools(browser, {notice,close,openRooms,project:snapshot.project});
+    tools = mountHallTools(browser, stations, {notice,close,openRooms,project:snapshot.project});
     enter(0);ctx.world.execute(0,0);
     listen(overview,'click',()=>go(0));
     let uiElapsed = 0;
@@ -419,7 +417,7 @@ export async function startDemo({snapshot,notice,onBrowser,openEditor,openRooms}
     browser.mountXR(byId('xr-action'), {className:'viewer-xr-button',spawn:[entry[0][0],0,entry[0][1]],
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
       onUnavailable:(details,button)=>help.open(details,button),
-      afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(active)resume();else pose(ctx.room);}});
+      afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(!active)pose(ctx.room);}});
     browser.setFrameHandler({before({delta}){
       if (stopped || loading) return;
       const destination = ctx.goto;ctx.goto = null;

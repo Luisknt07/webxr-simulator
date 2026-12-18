@@ -168,11 +168,22 @@ perder la presencia o caducar. Los observadores consultan los elementos sin edit
 
 ## Navegador, YouTube y videos
 
-En las dos demos públicas, pulsa **YouTube** para ir al monitor y comenzar la
-reproducción. En la Bodega industrial para móvil, abre **Más → YouTube**.
-La Sala principal también ofrece **Taller → Monitor web**. El reproductor
-ocupa el monitor completo y la barra de direcciones está desactivada. Si el
-navegador solicita otro toque, pulsa **Reproducir** en el video.
+En el editor, selecciona el monitor, elige **Tipo de pantalla → Video**, pega
+el enlace HTTPS en **Enlace del video** y guarda el proyecto. Puedes usar
+YouTube o un archivo MP4, WebM u OGV. Para quitar el video, borra el enlace y
+vuelve a guardar. El monitor vacío muestra la bienvenida. La configuración de
+cada proyecto se conserva al abrirlo. La demo pública usa la copia publicada.
+
+En la Sala principal, abre **Taller → Monitor web**. En la Bodega, elige
+**Monitor web** en el menú. Usa los controles del reproductor para iniciar el
+video y verlo en pantalla completa. Ambas demos tienen el buscador desactivado.
+
+En **Menú → Sonido del escenario** puedes ajustar el volumen o silenciar el
+ambiente. Si el navegador lo requiere, toca o haz clic al entrar para activar
+el audio. Al cambiar de sala termina el fondo anterior. El Ángel recupera la
+pieza de Chopin. Las demás salas usan bosque, aves o viento y la Bodega usa
+un ambiente industrial. Los ajustes de audio guardados en el editor tienen
+prioridad sobre estos valores.
 
 **Guardar** permite crear y abrir copias en el navegador actual. Las copias de
 la Sala principal conservan la visita, la pizarra, la pintura del muro y la

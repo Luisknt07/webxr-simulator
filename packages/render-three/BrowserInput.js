@@ -43,7 +43,7 @@ export default class BrowserInput {
     this.listen(window, 'keydown', event => {
       const flight = this.syncFlightMode(), target = event.target;
       if (this.ctx.vrMode || this.ctx.drivingVehicle || !this.walkAllowed() || event.metaKey || event.altKey || target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) || event.ctrlKey && !flight) return;
-      if (WALK_KEYS.has(event.code) || flight && FLIGHT_KEYS.has(event.code) || !flight && RUN_KEYS.has(event.code)) {event.preventDefault(); this.keys.add(event.code); this.flightBoost = flight && !!event.ctrlKey;}
+      if (this.isMovementKey(event.code, flight)) {event.preventDefault(); this.keys.add(event.code); this.flightBoost = flight && !!event.ctrlKey;}
     });
     this.listen(window, 'keyup', event => {this.keys.delete(event.code); if (!event.ctrlKey || event.code === 'ControlLeft' || event.code === 'ControlRight') this.flightBoost = false;}); this.listen(window, 'blur', () => this.reset());
     this.listen(document, 'visibilitychange', () => {if (document.hidden) this.reset();});
@@ -220,6 +220,7 @@ export default class BrowserInput {
     this.moveLabel.textContent = label;
     this.movePad.setAttribute('aria-label', label);
   }
+  isMovementKey(code, flight = this.flightAllowed()) {return WALK_KEYS.has(code) || (flight ? FLIGHT_KEYS : RUN_KEYS).has(code);}
   flightAllowed() {return !this.disposed && !!this.ctx.desktopFlight && !this.ctx.vrMode && !this.ctx.drivingVehicle && this.walkAllowed();}
   syncFlightMode() {
     const active = this.flightAllowed(); if (active !== this.flightActive) {this.flightActive = active; this.reset();}

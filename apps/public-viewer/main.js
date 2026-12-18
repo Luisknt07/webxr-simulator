@@ -8,6 +8,7 @@ const byId = id => document.getElementById(id);
 const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-header'),{
   brand:document.querySelector('.viewer-brand'),actions:document.querySelector('.header-actions'),
   controls:{home:'#home-link',scenes:'#back-scenes',rooms:'#rooms-access',overview:'#overview',xr:'#xr-action button',menu:'#viewer-menu-toggle',account:'#workspace-link'},
+  passKey:code=>window.smartTwinViewer?.context.input.isMovementKey(code),
   onInteract(){const c=window.smartTwinViewer&&window.smartTwinViewer.context;if(c){c.input.reset();if(c.desktopLook)c.desktopLook.unlock();}}
 });
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};

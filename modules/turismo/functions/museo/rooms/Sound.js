@@ -82,7 +82,7 @@ export function setup(ctx) {
   door.position.set(0.4, 0.6, 1);
   door.rotation.set(0, 0.4, 0);
 
-  listener = new THREE.AudioListener();
+  listener = ctx.audioListener || new THREE.AudioListener();
 
   mixer = new THREE.AnimationMixer(scene);
 
@@ -305,7 +305,7 @@ function playSound() {
 export function enter(ctx) {
   ctx.renderer.setClearColor(0x000000);
   ctx.scene.add(editorRoot);
-  ctx.camera.add(listener);
+  if (listener !== ctx.audioListener) ctx.camera.add(listener);
 
   timeout = setTimeout(playSound, 2000);
   ctx.raycontrol.activateState('teleportSound');
@@ -315,7 +315,7 @@ export function enter(ctx) {
 
 export function exit(ctx) {
   ctx.scene.remove(editorRoot);
-  ctx.camera.remove(listener);
+  if (listener !== ctx.audioListener) ctx.camera.remove(listener);
   ctx.raycontrol.deactivateState('teleportSound');
   ctx.raycontrol.deactivateState('sound');
   ctx.raycontrol.deactivateState('soundObjects');

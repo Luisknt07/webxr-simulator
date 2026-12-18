@@ -95,9 +95,10 @@ function verifySnapshot(snapshot,id){
   if(panels.filter(item=>item.type===type&&(!mode||item.startMode===mode)).length!==1)throw Error('Missing or duplicated public workshop panel: '+(mode||type));
  }
  const monitor = panels.find(item=>item.type==='workshopBrowser' && item.startMode==='video');
- const {youtubeMonitor} = require('../../packages/project-model/shared/demo-workshop-panels.cjs');
- if (monitor.startUrl!==youtubeMonitor.startUrl || monitor.showAddress!==false) {
-  throw Error('The public monitor must use the approved YouTube playlist without an address bar.');
+ if (monitor.showAddress!==false) throw Error('The demo monitor uses the editor to set its URL.');
+ if (monitor.startUrl) {
+  const source = require('../../packages/tools/collaboration/shared/workshop.cjs').webSource(monitor.startUrl);
+  if (!['video','youtube'].includes(source.type)) throw Error('Invalid video source in the demo monitor.');
  }
 }
 module.exports={verifyPublic,SCENE,FILES,STUDY_FILES,CAD_NOTES};

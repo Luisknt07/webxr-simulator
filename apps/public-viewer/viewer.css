@@ -8,15 +8,17 @@
 @media(max-width:600px){.workspace-link{font-size:10px;padding:9px 10px}.workspace-link span{margin-left:5px}.lesson-intro{left:18px;top:96px;width:220px}.eyebrow{font-size:8px;letter-spacing:1px;margin-bottom:12px}h1{font-size:29px;letter-spacing:-1.3px;margin-bottom:10px}.lesson-description{font-size:11px;max-width:210px}.lesson-tags{margin:12px 0}.lesson-tags span{font-size:8px;padding:4px 8px}.lesson-footer{padding:12px;gap:10px}.lesson-stages{gap:13px;justify-content:space-between}.lesson-stages li{font-size:9px;gap:5px}.lesson-stages li>span{font-size:9px;padding:6px}.viewer-actions{gap:4px}.viewer-actions button,.viewer-xr-button{font-size:10px!important;padding:9px 8px!important}.viewer-actions #restart span{display:none}.demo-progress{line-height:1.4}.viewer-notice{bottom:190px;font-size:11px}.vehicle-docking-monitor{top:78px;right:10px;width:calc(100vw - 20px);max-height:35vh}.vehicle-camera-views{max-height:calc(35vh - 60px)}.vehicle-driving-hud{bottom:73px;left:10px;max-width:calc(100vw - 20px);max-height:43vh;padding:9px}.vehicle-docking-summary{font-size:9px}.vehicle-docking-plan{width:220px}.vehicle-docking-monitor[data-plan=open] .vehicle-docking-body{display:block}.vehicle-control-group{max-width:none;width:100%}.driving .lesson-footer{left:10px;right:10px;bottom:10px}.driving .viewer-actions{justify-content:space-between}.driving #drive{flex:1}}
 @media(max-height:560px){.lesson-intro{top:92px;width:260px}h1{font-size:28px}.lesson-description,.lesson-tags,.viewer-help{display:none}.lesson-footer{bottom:10px;left:15px;right:15px;padding:10px 14px;grid-template-columns:1fr auto}.lesson-stages small,.demo-progress{display:none}.vehicle-driving-hud{max-height:50vh}.vehicle-docking-monitor{top:70px;width:50vw;max-height:42vh}}
 @media(pointer:coarse){
- body.scene-active .st-tour-shortcuts:has([data-warehouse-action]) [data-tour-tool=video]{order:2}
- body.scene-active .st-tour-shortcuts[data-more=false]:has([data-warehouse-action]) [data-tour-tool=video]{display:none}
- body.scene-active .st-tour-shortcuts:has([data-tour-tool=workshop]) button{width:calc((100% - 16px)/5)}
+ body.scene-active .st-tour-shortcuts:has([data-tour-tool=workshop]) button{width:calc((100% - 12px)/4)}
  body.scene-active:has(.st-tour-shortcuts[data-more=true]) .museum-paint{visibility:hidden}
 }
 body.watching-monitor :is(#reticle,.equipment-study-trigger){visibility:hidden}
 @media (pointer:fine) and (min-height:701px){
  body.scene-active .st-tour-shortcuts{top:calc(var(--st-header-height,60px) + 16px);bottom:58px;gap:clamp(19px,2.2dvh,26px)}
 }
+.scene-sound{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.scene-sound button{min-height:44px;padding-inline:12px;font-size:14px}
+.scene-sound label{flex:1 1 110px;display:grid;gap:3px;font-size:13px}
+.scene-sound input{width:100%;height:30px;min-width:0;accent-color:#8ce9bd;margin:0}
 .museum-menu{display:grid;gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .museum-paint:not([hidden]){display:flex;position:fixed;bottom:66px;left:50%;transform:translateX(-50%);z-index:8;gap:6px;padding:8px 10px;background:#102e38ed;border:1px solid #7cb8b5;border-radius:26px;box-shadow:0 3px 15px #08182444}
 .museum-paint button{display:block;width:38px;height:38px;border-radius:50%;border:3px solid #153740;padding:0;cursor:pointer;touch-action:manipulation}

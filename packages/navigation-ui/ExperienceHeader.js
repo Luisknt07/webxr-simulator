@@ -56,7 +56,7 @@ export function createSceneEditButton(actions, onOpen) {
   return sceneAction(actions, 'edit', 'Editar escenario', 'Abrir el escenario actual en el editor', onOpen);
 }
 
-export function connectExperienceHeader(header, {brand, actions, controls={}, onInteract}={}) {
+export function connectExperienceHeader(header, {brand, actions, controls={}, onInteract, passKey}={}) {
   if(!header||!brand||!actions)return {dispose(){}};
   const dom=header.ownerDocument,view=dom.defaultView||window;
   header.classList.add('st-app-header');brand.classList.add('st-app-brand');actions.classList.add('st-app-actions');
@@ -80,7 +80,13 @@ export function connectExperienceHeader(header, {brand, actions, controls={}, on
   };
   const resize=()=>{const rect=header.getBoundingClientRect();if(rect.height>0)dom.body.style.setProperty('--st-header-height',Math.ceil(rect.bottom)+'px');};
   const syncMode=()=>{if(closed)return;const next=dom.body.getAttribute('data-practice-game')==='true'?'game':'tour',layout=!header.dataset.screen||header.dataset.screen==='demo'?'floating':'bar';if(header.dataset.stExperience===next&&header.dataset.stLayout===layout)return;header.dataset.stExperience=next;header.dataset.stLayout=layout;resize();};
-  const interact=event=>{event.stopPropagation();if(onInteract&&['pointerdown','keydown'].includes(event.type))onInteract();};
+  const interact=event=>{
+    // Closing a dialog restores focus to its button. Keep keyboard navigation
+    // and button activation intact while allowing the scene's movement keys.
+    if ((event.type==='keydown'||event.type==='keyup') && event.target?.tagName==='BUTTON' && passKey?.(event.code)) return;
+    event.stopPropagation();
+    if(onInteract&&['pointerdown','keydown'].includes(event.type))onInteract();
+  };
   for(const type of ['pointerdown','click','keydown','keyup'])header.addEventListener(type,interact);
   const observer=typeof view.MutationObserver==='function'?new view.MutationObserver(refresh):null;
   if(observer)observer.observe(actions,{childList:true,subtree:true});

@@ -75,22 +75,6 @@ export default class WorkshopBrowserSurface {
     this.studio.editor.hooks.clearKeyboard();
   }
 
-  // Only a deliberate visit to a YouTube station requests playback. Merely
-  // walking into range, editing a panel or opening a portal cannot start audio.
-  playYouTube(id) {
-    const screen = this.screens.get(id);
-    if (!screen) {this.playOnArrival = id;return;}
-    if (screen.type === 'youtube' && screen.frame && !screen.requestedPlayback) this.startYouTube(screen,screen.frame.src);
-  }
-
-  startYouTube(screen, embed) {
-    const src = new URL(embed);
-    src.searchParams.set('autoplay','1');
-    screen.frame.allow = 'autoplay; ' + screen.frame.allow;
-    screen.requestedPlayback = true;
-    screen.frame.src = src.href;
-  }
-
   createScreen(item, parent, preview = false, openPlayer) {
     const root = this.element('section', parent, 'studio-station-browser');
     root.setAttribute('aria-label', item.label || 'Contenido del monitor');
@@ -168,10 +152,7 @@ export default class WorkshopBrowserSurface {
           this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
         }, 10000);
       }
-      if (!preview && youtube && this.playOnArrival === item.id) {
-        this.playOnArrival = null;
-        this.startYouTube(screen,item.embed);
-      } else frame.src = item.embed;
+      frame.src = item.embed;
       content.appendChild(frame);
     }
     return screen;
@@ -493,6 +474,6 @@ export default class WorkshopBrowserSurface {
     this.layer = this.walk = this.viewport = null;
   }
 
-  close() { this.playOnArrival = null; this.closePreview(); this.closeAddress(); this.clearScreens(); }
+  close() { this.closePreview(); this.closeAddress(); this.clearScreens(); }
   dispose() { this.close(); }
 }

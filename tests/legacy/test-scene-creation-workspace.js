@@ -40,7 +40,7 @@ async function run() {
     const monitor = panels[1].behaviors[0];
     assert.equal(monitor.showAddress, false);
     assert.equal(monitor.startMode, 'video');
-    assert.equal(new URL(monitor.startUrl).searchParams.get('list'), 'RD0aEWOrRry9A');
+    assert.equal(monitor.startUrl, '');
     assert.equal(require('../../projects/smarttwin/scenes/original-hall.json').project.document.rooms.hall.additions.length, 0);
     return {id:'gallery', name, revision:1, document};
   }};

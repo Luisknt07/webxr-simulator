@@ -113,7 +113,7 @@ function removeStick(stick) {
 
 export function setup(ctx, hall) {
   notes.length = sticks.length = 0; homes.clear(); tips.clear(); lastTick = null;
-  context = ctx; hallRef = hall; listener = new THREE.AudioListener();
+  context = ctx; hallRef = hall; listener = ctx.audioListener || new THREE.AudioListener();
   for (let i = 0; i < 13; i++) {
     const note = hall.getObjectByName('xnote0' + (i < 10 ? '0' + i : i));
     if (!note) continue;
@@ -151,7 +151,7 @@ function releaseAllHeld(ctx, onlyController) {
 }
 
 export function enter(ctx) {
-  ctx.camera.add(listener);
+  if (listener !== ctx.audioListener) ctx.camera.add(listener);
   ctx.controllers.forEach(controller => {
     controller.addEventListener('selectstart', onSelectStart); controller.addEventListener('selectend', onSelectEnd);
   });
@@ -160,7 +160,7 @@ export function enter(ctx) {
 
 export function exit(ctx) {
   releaseAllHeld(ctx);
-  ctx.camera.remove(listener);
+  if (listener !== ctx.audioListener) ctx.camera.remove(listener);
   ctx.controllers.forEach(controller => {
     if (controller.userData.grabbing && sticks.indexOf(controller.userData.grabbing) !== -1) release(controller, true);
     controller.removeEventListener('selectstart', onSelectStart); controller.removeEventListener('selectend', onSelectEnd);

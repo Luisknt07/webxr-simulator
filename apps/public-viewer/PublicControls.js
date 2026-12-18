@@ -1,3 +1,6 @@
+import {AudioListener} from 'three';
+import IndustrialAudioSystem from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js';
+import museumAssets from '../../modules/turismo/functions/museo/public-assets.cjs';
 import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/SceneCameraMode.js';
 import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
 import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-capture/index.js';
@@ -9,7 +12,7 @@ const byId = id => document.getElementById(id);
 // A scene supplies its own checkpoints, destinations and domain-specific actions.
 // Camera movement, the save dialog, header and device controls have one lifecycle.
 export function mountPublicControls(browser, {
-  sceneId, notice, openEditor, openVideo, progress, actions = [], stations = [], visit,
+  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit,
   overview = () => false, beforeMode, blocked = () => ''
 }) {
   const ctx = browser.context, {renderer, input} = ctx;
@@ -17,8 +20,41 @@ export function mountPublicControls(browser, {
   const listen = (node, type, fn) => node.addEventListener(type, fn, {signal:events.signal});
   const releaseTourInput = () => {input.reset();ctx.desktopLook.unlock();ctx.demo?.driving.resetInput();};
   const museum = stations.length > 0;
+  // The simulation and the native rooms share the same listener and mixer.
+  // Audio is activated by the first interaction if autoplay is restricted.
+  if (!ctx.audioListener) {
+    ctx.audioListener = new AudioListener();
+    ctx.camera.add(ctx.audioListener);
+  }
+  ctx.roomAmbience = museumAssets.ambience;
+  const sound = byId('menu-sound'), volume = byId('scene-volume');
+  function connectAudio(model) {
+    const audio = ctx.sceneAudio = new IndustrialAudioSystem(ctx,model,ctx.demo?.simulation,null,notice);
+    audio.onChange = () => {
+      sound.setAttribute('aria-pressed',String(!audio.muted));
+      sound.textContent = audio.muted ? 'Activar sonido' : 'Silenciar sonido';
+      volume.value = String(Math.round(audio.volume*100));
+    };
+    listen(sound,'click',()=>{
+      if (audio.muted) audio.activate();
+      else audio.setMuted(true);
+      audio.onChange();
+    });
+    listen(volume,'input',()=>{
+      audio.setVolume(Number(volume.value)/100);
+      if (audio.muted && audio.volume) audio.activate();
+    });
+    audio.start(ctx.roomId);
+    audio.onChange();
+  }
+  function updateAudio() {
+    const audio = ctx.sceneAudio;
+    if (!audio) return;
+    if (audio.roomId !== ctx.roomId) audio.start(ctx.roomId);
+    audio.sync(ctx.roomId,0,ctx.demo?.paused);
+  }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-video','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -58,7 +94,7 @@ export function mountPublicControls(browser, {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = station.label;
-    listen(button, 'click', () => {if (station.id === 'web') video();else {closeMenu();visit(station);}});
+    listen(button, 'click', () => {if (station.id === 'web') focusMonitor();else {closeMenu();visit(station);}});
     destinations.appendChild(button);
   }
   // Adapt the projection instead of backing the visitor through equipment.
@@ -86,16 +122,16 @@ export function mountPublicControls(browser, {
     camera.zoom = Math.min(focus.zoom, maxWidth * 2 * focus.distance * Math.tan(camera.fov * Math.PI / 360) / focus.width);
     camera.updateProjectionMatrix();
   }
-  async function video() {
+  async function focusMonitor() {
     closeMenu();
     releaseTourInput();
     endFocus();
-    await openVideo();
+    await openMonitor();
     if (!events.signal.aborted) framePlayer();
   }
   function framePlayer() {
     if (ctx.vrMode || ctx.room !== 0) return;
-    const panel = [...ctx.workshop.view.nodes.values()].find(row=>row.item.type==='youtube');
+    const panel = [...ctx.workshop.view.nodes.values()].find(row=>row.item.kind==='browser' && row.item.type!=='presentation');
     const screen = panel?.node.userData.browserPanel;
     if (!screen) return;
     screen.updateWorldMatrix(true,false);
@@ -109,7 +145,7 @@ export function mountPublicControls(browser, {
     document.body.classList.add('watching-monitor');
     fitMonitor();
   }
-  listen(byId('menu-video'), 'click', video);
+  listen(byId('menu-monitor'), 'click', focusMonitor);
   const header = document.querySelector('.viewer-header .header-actions');
   const edit = createSceneEditButton(header, () => {releaseTourInput();openEditor(sceneId);});
   const view = {
@@ -173,7 +209,6 @@ export function mountPublicControls(browser, {
     }},
     {id:'controls',label:'Controles',icon:'controls',action:()=>openMenu('controls')},
     ...actions,
-    {id:'video',label:'YouTube',icon:'screen',action:video,getState:()=>({disabled:!!ctx.drivingVehicle})},
     {id:'guide',label:'Ayuda',icon:'guide',action:()=>openMenu('guide')},
     {id:'camera',label:'Cámara',icon:'camera',action:()=>openMenu('camera')}
   ]});
@@ -206,19 +241,23 @@ export function mountPublicControls(browser, {
       button.setAttribute('aria-pressed', String(button.dataset.cameraMode === state.mode));
       button.title = state.reason || (button.dataset.cameraMode === 'drone' ? 'Volar · Q subir · E bajar' : 'Volver a caminar');
     }
-    byId('menu-video').disabled = !!ctx.drivingVehicle;
+    byId('menu-monitor').disabled = !!ctx.drivingVehicle;
     setMenuActionLabel(byId('menu-overview'),byId('overview').textContent);
     byId('menu-overview').setAttribute('aria-pressed', String(overview()));
   }
   update();
   browser.onDispose(() => {
     events.abort();endFocus();
+    ctx.sceneAudio?.dispose();
+    ctx.camera.remove(ctx.audioListener);
+    ctx.audioListener.getInput().disconnect();
+    delete ctx.sceneAudio;
     progress()?.closePanel();
     destinations.replaceChildren();
     edit.remove();save.remove();shortcuts.dispose();
     sceneDrone.dispose();captureToolbar.dispose();capture.dispose();tools.remove();
     if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
   });
-  return {openMenu, closeMenu, menuToggle, releaseTourInput, update,
-    beforeRender(time) {fitMonitor();sceneDrone.update(time);}, afterRender:()=>capture.afterRender()};
+  return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectAudio,
+    beforeRender(time) {updateAudio();fitMonitor();sceneDrone.update(time);}, afterRender:()=>capture.afterRender()};
 }

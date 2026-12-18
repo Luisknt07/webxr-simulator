@@ -1,3 +1,4 @@
+import museum from '../../../modules/turismo/functions/museo/public-assets.cjs';
 import * as THREE from 'three';
 import {createHost} from '../../../packages/core/index.js';
 import {workspaceModule} from '../../../modules/logistica-industrial/application/workspace.js';
@@ -122,7 +123,7 @@ function setVRFloorOffset(inVR, referenceSpaceType, reset = false) {
   context.xrLocalFloorOffset = next;
 }
 
-var listener, ambientMusic;
+var listener;
 
 var rooms = [
   roomHall,
@@ -148,19 +149,6 @@ const roomNames = [
   'panorama3',
   'panorama4',
   'panorama5',
-];
-
-const musicThemes = [
-  false,
-  false,
-  'chopin_snd',
-  'wind_snd',
-  false,
-  'birds_snd',
-  'birds_snd',
-  'forest_snd',
-  'wind_snd',
-  'birds_snd',
 ];
 
 const urlObject = new URL(window.location);
@@ -280,8 +268,6 @@ function commitRoomChange(room) {
 
   context.room = room;
 
-  playMusic(room);
-
   suspendedRoom.entered = true; suspendedRoom.enteredRoom = room;
   rooms[context.room].enter(context);
   if (context.editor) context.editor.afterRoomChange();
@@ -293,13 +279,13 @@ function suspendRoomChange() {
   if (suspendedRoom) {
     // A newer request can arrive after the older destination entered, while
     // its warmup is still covered. Retire that never-revealed room as well.
-    if (suspendedRoom.entered) {if (context.editor) context.editor.beforeRoomChange(); rooms[suspendedRoom.enteredRoom].exit(context); suspendedRoom.entered = false; if (raycontrol) raycontrol.deactivateAll(); if (ambientMusic && ambientMusic.source && ambientMusic.isPlaying) ambientMusic.stop();}
+    if (suspendedRoom.entered) {if (context.editor) context.editor.beforeRoomChange(); rooms[suspendedRoom.enteredRoom].exit(context); suspendedRoom.entered = false; if (raycontrol) raycontrol.deactivateAll();}
     return;
   }
   if (context.editor) context.editor.beforeRoomChange();
   suspendedRoom = {room: context.room, entered: false, floorOffset: context.xrLocalFloorOffset || 0, rigPosition: context.cameraRig.position.clone(), rigQuaternion: context.cameraRig.quaternion.clone(), cameraPosition: context.camera.position.clone(), cameraQuaternion: context.camera.quaternion.clone()};
   rooms[context.room].exit(context); if (raycontrol) raycontrol.deactivateAll();
-  if (ambientMusic && ambientMusic.source && ambientMusic.isPlaying) ambientMusic.stop();
+
   if (context.teleport && context.teleport.onHoverLeave) context.teleport.onHoverLeave();
   context.goto = null; clearKeyboardState();
 }
@@ -316,7 +302,7 @@ async function recoverRoomChange(request) {
   if (!context.vrMode) {context.camera.position.copy(suspendedRoom.cameraPosition); context.camera.quaternion.copy(suspendedRoom.cameraQuaternion);}
   if (context.editor) await context.editor.prepareRoom(roomNames[context.room]);
   if (suspendedRoom !== recovery || request && !request.isCurrent()) {if (suspendedRoom === recovery) suspendedRoom.entered = false; return;}
-  if (reenter) {suspendedRoom.entered = true; suspendedRoom.enteredRoom = context.room; rooms[context.room].enter(context); playMusic(context.room); if (context.editor) context.editor.afterRoomChange();}
+  if (reenter) {suspendedRoom.entered = true; suspendedRoom.enteredRoom = context.room; rooms[context.room].enter(context); if (context.editor) context.editor.afterRoomChange();}
   resetCollisionPose();
   if (context.roomAssets && context.roomAssets.setActiveRoom) context.roomAssets.setActiveRoom(roomNames[context.room], context.editorRoots[roomNames[context.room]]);
   if (request && request.isCurrent() && context.roomTransitionView) {scene.updateMatrixWorld(true); await context.roomTransitionView.warm(scene, context.editor && context.editor.active && !context.vrMode ? context.editor.camera : context.camera, request);}
@@ -330,18 +316,6 @@ async function prepareCurrentRoom(request) {
   scene.updateMatrixWorld(true);
   const renderCamera = context.editor && context.editor.active && !context.vrMode ? context.editor.camera : camera;
   await context.roomTransitionView.warm(scene, renderCamera, request);
-}
-
-function playMusic(room) {
-  if (ambientMusic.source) ambientMusic.stop();
-
-  const music = musicThemes[room];
-  if (!music) { return; }
-  ambientMusic.setBuffer(assets[music]);
-  ambientMusic.setLoop(true);
-  ambientMusic.setVolume(1.0);
-  ambientMusic.offset = Math.random() * 60;
-  ambientMusic.play();
 }
 
 var ecsyWorld;
@@ -397,7 +371,7 @@ export function init() {
   listener = new THREE.AudioListener();
   camera.add(listener);
 
-  ambientMusic = new THREE.Audio(listener);
+  context.roomAmbience = museum.ambience;
 
   controls = new SmoothPointerLockControls(camera, renderer.domElement);
   context.desktopLook = controls;

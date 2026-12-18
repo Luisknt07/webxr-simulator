@@ -1,23 +1,27 @@
 'use strict';
 
-const {youtubeMonitor} = require('./demo-workshop-panels.cjs');
+const {defaultMonitor} = require('./demo-workshop-panels.cjs');
 const hallSceneId = 'original-hall';
 const surfaces = require('../../tools/collaboration/shared/workshop-surfaces.cjs');
 
 // Metres in the native hall. Both displays fit the free walls around door C.
 // Generate fresh objects for each visit or editable copy of the template.
-function workshopStations() {
+function workshopStations(room) {
   return [
     {id:'board', label:'Pizarra', position:[-4.06,1.53,-5.64], yaw:Math.PI/2,
       behavior:{type:'workshopBoard',title:'Pizarra interactiva',pattern:'grid'}},
     {id:'web', label:'Monitor web', position:[.06,1.52,-7.14], yaw:0,
-      behavior:{type:'workshopBrowser',title:'YouTube · Lista de reproducción',width:2.12,...youtubeMonitor}}
+      behavior:{type:'workshopBrowser',...defaultMonitor,width:2.12}}
   ].map(station => {
     const fields = surfaces.definitions.find(def => def.type === station.behavior.type).fields;
     const defaults = Object.fromEntries(fields.map(field => [field.key,field.default]));
-    return {...station, objectId:'custom-museum-' + station.id,
-      behavior:{...defaults,...station.behavior,enabled:true,offsetZ:0}};
-  });
+    const objectId = 'custom-museum-' + station.id;
+    const saved = room?.additions?.find(item=>item.id===objectId);
+    const behavior = saved?.behaviors?.find(item=>item.type===station.behavior.type);
+    if (saved && (!behavior?.enabled || saved.visible===false)) return null;
+    return {...station, objectId,
+      behavior:{...defaults,...station.behavior,enabled:true,offsetZ:0,...behavior}};
+  }).filter(Boolean);
 }
 const resources = [
   {id: 'portal', name: 'Portal de escenario', pieces: ['doorC'], description: 'Puerta interactiva con el efecto de la galería. Elige una experiencia original o un nivel del proyecto en el Inspector.'},
