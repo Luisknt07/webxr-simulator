@@ -80,6 +80,7 @@ export default class XRSceneMenu {
         ['restart','Reiniciar escenario',()=>{this.close();this.options.onRestart();}],['recenter','Recentrar este menú',()=>this.place()]];
       if(this.options.onRooms)rows.unshift(['rooms','Sala grupal · crear o unirse',()=>{this.close();this.options.onRooms();}]);
       if(ctx.demo?.warehouse)rows.push(['warehouse',ctx.demo.warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);
+      if(ctx.sceneAudio?.hasAmbience)rows.push(['ambience',ctx.sceneAudio.ambienceMuted?'Activar ambiente':'Silenciar ambiente',()=>ctx.sceneAudio.toggleAmbience(),ctx.sceneAudio.muted || !ctx.sceneAudio.volume]);
       if(ctx.toggleJarvis3D)rows.push(['jarvis-3d','Alternar Jarvis 3D',()=>{this.close();ctx.toggleJarvis3D();},!!ctx.drivingVehicle]);
       const spacing=Math.min(138,560/Math.ceil(rows.length/2));
       rows.forEach(([key,label,action,disabled],i)=>this.button(key,label,42+(i%2)*480,180+Math.floor(i/2)*spacing,458,Math.min(98,spacing-6),action,disabled));

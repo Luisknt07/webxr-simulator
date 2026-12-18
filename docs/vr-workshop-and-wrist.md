@@ -176,11 +176,17 @@ vuelve a guardar. El monitor vacío muestra la bienvenida. La configuración de
 cada proyecto se conserva al abrirlo. La demo pública usa la copia publicada.
 
 En la Sala principal, abre **Taller → Monitor web**. En la Bodega, elige
-**Monitor web** en el menú. Usa los controles del reproductor para iniciar el
-video y verlo en pantalla completa. Ambas demos tienen el buscador desactivado.
+**Monitor web** en el menú. Al acercarte a un monitor de YouTube verás la
+portada. Pulsa **▶** para cargar el reproductor y usa su control de pantalla
+completa. [YouTube decide si muestra anuncios](https://support.google.com/youtube/answer/132596?hl=es-419).
+Para prescindir de su publicidad, usa un enlace directo a un archivo de video propio.
+Ambas demos tienen el buscador desactivado.
 
-En **Menú → Sonido del escenario** puedes ajustar el volumen o silenciar el
-ambiente. Si el navegador lo requiere, toca o haz clic al entrar para activar
+El **altavoz de la barra superior** silencia o reactiva las pistas ambientales
+sin cambiar el volumen de los equipos, las voces o el video. El navegador recuerda
+la preferencia al cambiar de sala. El icono solo aparece si hay pistas habilitadas.
+En **Menú → Sonido del escenario** puedes ajustar el volumen general del escenario.
+Si el navegador lo requiere, toca o haz clic al entrar para activar
 el audio. Al cambiar de sala termina el fondo anterior. El Ángel recupera la
 pieza de Chopin. Las demás salas usan bosque, aves o viento y la Bodega usa
 un ambiente industrial. Los ajustes de audio guardados en el editor tienen

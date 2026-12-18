@@ -25,6 +25,7 @@ const ICONS = {
   pause:'M8 4v16M16 4v16',
   restart:'M4 4v6h6M4 10a8 8 0 1 1 0 5',
   drive:'M3 14h11V8H7v6M14 4h4v15h4M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM15 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
+  muted:'M3 9h4l5-5v16l-5-5H3ZM16 9l6 6M22 9l-6 6',
   sound:'M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
   back:'m10 5-7 7 7 7M3 12h18',
   settings:'M4 7h16M4 17h16M8 4v6M16 14v6'
@@ -47,6 +48,30 @@ function sceneAction(actions, action, label, title, onOpen) {
   actions.prepend(button);
   return button;
 }
+export function createSceneAmbienceButton(actions, getAudio) {
+  const button = sceneAction(actions,'ambience','Sonido ambiental','Silenciar ambiente',()=>{
+    getAudio()?.toggleAmbience();
+    update();
+  });
+  let last;
+  function update() {
+    const audio = getAudio();
+    const state = !audio?.hasAmbience ? 'hidden' : audio.muted || !audio.volume ? 'master' : audio.ambienceMuted ? 'muted' : 'playing';
+    if (last === state) return;
+    last = state;
+    button.hidden = state === 'hidden';
+    button.disabled = state === 'master';
+    const active = state === 'playing';
+    button.setAttribute('aria-pressed', String(active));
+    button.title = button.disabled ? 'Activa el sonido general y sube el volumen para escuchar el ambiente'
+      : active ? 'Silenciar ambiente' : 'Activar ambiente';
+    button.setAttribute('aria-label', 'Sonido ambiental');
+    button.replaceChildren(createExperienceIcon(actions.ownerDocument,active ? 'sound' : 'muted'));
+  }
+  update();
+  return {update,dispose:()=>button.remove()};
+}
+
 export function createSceneSaveButton(actions, onOpen) {
   const button = sceneAction(actions, 'save', 'Guardar', 'Guardar una copia del recorrido y abrir escenas guardadas', onOpen);
   button.setAttribute('aria-haspopup', 'dialog');

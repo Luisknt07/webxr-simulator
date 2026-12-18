@@ -89,17 +89,17 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
 .st-app-header[data-st-layout=floating] .st-app-brand-copy small{font-size:8px;color:#8bc8c3;display:block;letter-spacing:.5px}
 .st-app-header[data-st-layout=floating] .st-app-cube{width:24px;height:26px}
 .st-app-header[data-st-layout=floating] .st-app-actions{flex:none;width:auto;gap:8px;pointer-events:none}
-.st-app-header[data-st-layout=floating] .st-header-action:not([data-st-action=menu]):not([data-st-action=xr]):not([data-st-action=rooms]):not([data-st-action=save]):not([data-st-action=edit]){display:none!important}
+.st-app-header[data-st-layout=floating] .st-header-action:not([data-st-action=menu]):not([data-st-action=xr]):not([data-st-action=rooms]):not([data-st-action=save]):not([data-st-action=edit]):not([data-st-action=ambience]){display:none!important}
 .st-app-header [data-st-action=rooms]{order:5}
 .st-app-header[data-st-layout=floating] [data-st-action=rooms]{display:inline-flex!important;height:48px;min-height:48px;max-width:160px;padding:10px 14px!important;border-radius:24px!important;background:#176859!important;color:#e7fff7!important;border-color:#89edcf!important;pointer-events:auto;box-shadow:0 0 0 3px #082d3b66}
-.st-app-header[data-st-layout=floating] :is([data-st-action=menu],[data-st-action=xr]){display:inline-flex!important;position:relative!important;flex:0 0 48px;width:48px!important;height:48px;min-width:48px!important;max-width:48px;min-height:48px;padding:0!important;border-radius:50%!important;border:1px solid #58d9cd!important;background:#0a303deb!important;color:#89fff0!important;font-size:0!important;gap:0;pointer-events:auto;box-shadow:0 0 0 3px #082d3b99,0 4px 18px #08293433}
+.st-app-header[data-st-layout=floating] :is([data-st-action=menu],[data-st-action=ambience],[data-st-action=xr]){display:inline-flex!important;position:relative!important;flex:0 0 48px;width:48px!important;height:48px;min-width:48px!important;max-width:48px;min-height:48px;padding:0!important;border-radius:50%!important;border:1px solid #58d9cd!important;background:#0a303deb!important;color:#89fff0!important;font-size:0!important;gap:0;pointer-events:auto;box-shadow:0 0 0 3px #082d3b99,0 4px 18px #08293433}
 .st-app-header[data-st-layout=floating] .st-header-action .st-header-icon{width:23px;height:23px;flex:0 0 23px;margin:0}
 .st-app-header[data-st-layout=floating] .st-header-action:hover{background:#115163!important;border-color:#a2fff2!important}
 .st-app-header[data-st-layout=floating] .st-header-action[aria-expanded=true]{background:#176859!important;color:#c5fff1!important}
 .st-app-header[data-st-layout=floating] .st-header-action:disabled,.st-app-header[data-st-layout=floating] .st-header-action[aria-disabled=true]{opacity:.65!important;background:#15343c!important;color:#9db8b8!important;border-color:#79b9b4!important}
 .st-app-header[data-st-layout=floating] .st-header-action:focus-visible{outline-color:#8ff8df}
-.st-app-header:not([data-st-layout=floating]) :is([data-st-action=save],[data-st-action=edit]),
-.st-app-header :is([data-st-action=save],[data-st-action=edit])[hidden]{display:none!important}
+.st-app-header:not([data-st-layout=floating]) :is([data-st-action=save],[data-st-action=edit],[data-st-action=ambience]),
+.st-app-header :is([data-st-action=save],[data-st-action=edit],[data-st-action=ambience])[hidden]{display:none!important}
 .st-app-header[data-st-layout=floating] [data-st-action=edit]:not([hidden]){
   display:inline-flex!important;order:3;height:48px;min-height:44px;padding:8px 14px!important;
   border-radius:24px!important;border-color:#95ccef!important;background:#163e56!important;color:#f1faff!important;
@@ -112,7 +112,10 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
 }
 .st-app-header[data-st-layout=floating] [data-st-action=save]:hover{background:#ffe1a0!important}
 .st-app-header[data-st-layout=floating] [data-st-action=save]:active{background:#f4bc4d!important}
-@media(max-width:860px){
+.st-app-header [data-st-action=ambience]{order:6;touch-action:manipulation}
+.st-app-header [data-st-action=ambience] .st-header-icon{pointer-events:none}
+.st-app-header[data-st-layout=floating] [data-st-action=ambience][aria-pressed=false]:not(:disabled){background:#4b3034!important;border-color:#ffb7a6!important;color:#ffcfbf!important}
+@media(max-width:920px){
   .st-app-header[data-st-layout=floating] :is([data-st-action=edit],[data-st-action=rooms]):not([hidden]){
     width:48px!important;min-width:48px;max-width:48px;padding:0!important;gap:0;font-size:0!important
   }
@@ -129,16 +132,20 @@ body:has(dialog.st-app-menu[open]) .st-tour-shortcuts,body:has(aside.st-app-menu
  .st-app-header[data-st-layout=floating]{inset:10px 10px auto;min-height:44px;height:44px}
  .st-app-header[data-st-layout=floating] .st-app-brand{padding:9px;gap:0;border-radius:50%;width:44px;height:44px;justify-content:center}
  .st-app-header[data-st-layout=floating] .st-app-brand-copy{display:none}
- .st-app-header[data-st-layout=floating] :is([data-st-action=menu],[data-st-action=xr],[data-st-action=edit],[data-st-action=rooms]):not([hidden]){width:44px!important;min-width:44px!important;max-width:44px;height:44px;min-height:44px;flex-basis:44px}
+ .st-app-header[data-st-layout=floating] :is([data-st-action=menu],[data-st-action=ambience],[data-st-action=xr],[data-st-action=edit],[data-st-action=rooms]):not([hidden]){width:44px!important;min-width:44px!important;max-width:44px;height:44px;min-height:44px;flex-basis:44px}
  .st-app-header[data-st-layout=floating] [data-st-action=save]:not([hidden]){height:44px;padding-inline:12px!important}
 }
 
-@media(max-width:420px){
+@media(max-width:480px){
  .st-app-header[data-st-layout=floating]{gap:8px}
  .st-app-header[data-st-layout=floating] .st-app-actions{gap:4px}
  .st-app-header[data-st-layout=floating] [data-st-action=save]:not([hidden]){width:44px!important;max-width:44px;padding:0!important;gap:0;font-size:0!important}
 }
 
+@media(max-width:359px){
+ .st-app-header[data-st-layout=floating]{inset-inline:3px;gap:1px}
+ .st-app-header[data-st-layout=floating] .st-app-actions{gap:1px}
+}
 @media(max-height:500px){.st-tour-shortcuts{top:calc(var(--st-header-height) + 12px);bottom:90px;gap:12px}.st-tour-shortcuts button{width:44px;height:44px;min-height:44px}.st-tour-shortcuts button span{display:none}}
 
 /* Tour tools share the game dock without reusing its missions or scores. */

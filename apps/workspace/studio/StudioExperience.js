@@ -35,7 +35,7 @@ import RoomWorkshop from '../../../packages/tools/collaboration/src/RoomWorkshop
 import XRWristConsole from '../../../packages/navigation-ui/XRWristConsole.js';
 import mountWorkshopPanel,{mountWorkshopBanner} from './WorkshopPanel.js';
 import WorkshopBrowserSurface from '../../../packages/tools/collaboration/src/WorkshopBrowserSurface.js';
-import {connectExperienceHeader,createSceneEditButton,createSceneSaveButton} from '../../../packages/navigation-ui/ExperienceHeader.js';
+import {connectExperienceHeader,createSceneEditButton,createSceneSaveButton,createSceneAmbienceButton} from '../../../packages/navigation-ui/ExperienceHeader.js';
 import {menuAction,menuSection,mountTourShortcuts} from '../../../packages/navigation-ui/ExperienceMenu.js';
 
 const ROOM_IDS = ['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5'];
@@ -99,7 +99,7 @@ export default class StudioExperience {
       const result = await applyProject(project, ...options); this.tools.refreshLabels(); await this.education.restoreProgress(); return result;
     };
     this.ready = this.initialize();
-    window.addEventListener('pagehide', () => { this.sceneCaptureDisposed=true;if(this.tourShortcuts)this.tourShortcuts.dispose();if(this.sceneToolbars)for(const toolbar of [...this.sceneToolbars])toolbar.dispose();if(this.sceneCapture)this.sceneCapture.dispose();this.practiceGuideAvatar?.dispose();this.connection.stop(); this.education.saveProgress(); this.missionOverlay.dispose(); });
+    window.addEventListener('pagehide', () => { this.sceneCaptureDisposed=true;this.ambienceButton?.dispose();if(this.tourShortcuts)this.tourShortcuts.dispose();if(this.sceneToolbars)for(const toolbar of [...this.sceneToolbars])toolbar.dispose();if(this.sceneCapture)this.sceneCapture.dispose();this.practiceGuideAvatar?.dispose();this.connection.stop(); this.education.saveProgress(); this.missionOverlay.dispose(); });
     // A cached execution document has already retired its module resources on
     // pagehide. Reconstruct it once instead of resuming a half-disposed world.
     window.addEventListener('pageshow', event => { if (event.persisted && ['/play','/editor'].includes(new URL(window.location).pathname)) window.location.reload(); });
@@ -246,6 +246,7 @@ export default class StudioExperience {
     this.header = el('nav', undefined, document.body, 'studio-header'); this.header.setAttribute('aria-label', 'SMART-TWIN Simulator');
     const brand = el('a', undefined, this.header, 'studio-brand'); brand.href = '/'; brand.title = 'Volver al inicio de SmartTwin'; brand.setAttribute('aria-label', 'SmartTwin · Volver al inicio'); el('i',undefined,brand,'studio-cube'); const brandText=el('span',undefined,brand,'studio-brand-copy');el('strong', 'SMART-TWIN Simulator', brandText);el('small','Simulación industrial y logística',brandText);
     const actions = el('div', undefined, this.header, 'studio-header-actions');
+    this.ambienceButton=createSceneAmbienceButton(actions,()=>this.editor.industrialAudio);
     this.sceneEditButton=createSceneEditButton(actions,()=>this.guard(()=>this.openSceneEditor()));
     this.sceneSaveButton=createSceneSaveButton(actions,()=>{
       this.editor.practiceController?.panel?.closePanels('saved-scenes');
@@ -961,6 +962,7 @@ export default class StudioExperience {
     this.editor.refreshWorkshopInspectorPreviews?.(this.workshop?.view);
     if(this.sceneSaveButton)this.sceneSaveButton.hidden = !this.editor.lineMonitors?.progress;
     if(this.sceneEditButton)this.sceneEditButton.hidden = !this.canOpenSceneEditor();
+    this.ambienceButton?.update();
     if(this.tourShortcuts)this.tourShortcuts.update();
     if(this.sessionDock)this.sessionDock.update();
     this.syncSceneCapture();

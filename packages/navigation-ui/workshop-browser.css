@@ -55,6 +55,21 @@ body:has(.studio-station-browser-layer > .studio-station-browser:not([inert])) :
 }
 .studio-monitor-youtube-cover button:hover{background:#214b55}
 .studio-monitor-youtube-cover button:focus-visible{outline:2px solid #a7e9dc;outline-offset:4px}
+.studio-monitor-youtube-cover .studio-monitor-play{
+  position:absolute;inset:0;display:grid;place-items:center;width:100%;height:100%;
+  padding:0;border:0;border-radius:0;background:radial-gradient(ellipse,#06192620,#06192658);
+  touch-action:manipulation
+}
+.studio-monitor-youtube-cover .studio-monitor-play::before{
+  content:'';width:124px;height:124px;border-radius:50%;background:#092e3ee8;
+  border:4px solid #b1ffec;box-shadow:0 4px 24px #0008
+}
+.studio-monitor-youtube-cover .studio-monitor-play::after{
+  content:'';position:absolute;width:44px;height:54px;transform:translateX(6px);
+  background:white;clip-path:polygon(0 0,100% 50%,0 100%)
+}
+.studio-monitor-youtube-cover .studio-monitor-play:is(:hover,:focus-visible)::before{background:#0d7967}
+.studio-monitor-youtube-cover .studio-monitor-play:focus-visible{outline-offset:-10px;outline-width:5px}
 .studio-monitor-source{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 14px;margin-bottom:12px;font:14px system-ui;color:#b4e4dd}
 .studio-monitor-source span{color:#d5e4ec;overflow-wrap:anywhere}
 .studio-monitor-preview-hint{margin:12px 0 0;color:#c3d7e1;font:13px/1.45 system-ui}

@@ -9,7 +9,7 @@ import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/Sc
 import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
 import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-capture/index.js';
 import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
-import {createSceneEditButton,createSceneSaveButton} from '../../packages/navigation-ui/ExperienceHeader.js';
+import {createSceneEditButton,createSceneSaveButton,createSceneAmbienceButton} from '../../packages/navigation-ui/ExperienceHeader.js';
 
 const byId = id => document.getElementById(id);
 
@@ -38,6 +38,7 @@ export function mountPublicControls(browser, {
       sound.setAttribute('aria-pressed',String(!audio.muted));
       sound.textContent = audio.muted ? 'Activar sonido' : 'Silenciar sonido';
       volume.value = String(Math.round(audio.volume*100));
+      ambience.update();
     };
     listen(sound,'click',()=>{
       if (audio.muted) audio.activate();
@@ -56,6 +57,7 @@ export function mountPublicControls(browser, {
     if (!audio) return;
     if (audio.roomId !== ctx.roomId) audio.start(ctx.roomId);
     audio.sync(ctx.roomId,0,ctx.demo?.paused);
+    ambience.update();
   }
   // Both tours own one assistant. Only a scene with a simulation needs
   // the document and scene capabilities in addition to voice.
@@ -191,6 +193,7 @@ export function mountPublicControls(browser, {
   }
   listen(byId('menu-monitor'), 'click', focusMonitor);
   const header = document.querySelector('.viewer-header .header-actions');
+  const ambience = createSceneAmbienceButton(header,()=>ctx.sceneAudio);
   const edit = createSceneEditButton(header, () => {releaseTourInput();openEditor(sceneId);});
   const view = {
     capture() {
@@ -299,7 +302,7 @@ export function mountPublicControls(browser, {
     delete ctx.sceneAudio;
     progress()?.closePanel();
     destinations.replaceChildren();
-    edit.remove();save.remove();shortcuts.dispose();
+    edit.remove();save.remove();ambience.dispose();shortcuts.dispose();
     sceneDrone.dispose();captureToolbar.dispose();capture.dispose();tools.remove();
     if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
   });

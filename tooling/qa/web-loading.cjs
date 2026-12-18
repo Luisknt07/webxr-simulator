@@ -15,10 +15,10 @@ async function checkPublicControls(b,museum,mobile) {
       const r = node.getBoundingClientRect();
       return r.width>0 && r.height>0 && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
     };
-    return [...document.querySelectorAll('[data-st-action=edit],[data-st-action=save],[data-tour-tool]')]
+    return [...document.querySelectorAll('[data-st-action=edit],[data-st-action=save],[data-st-action=ambience],[data-tour-tool]')]
       .filter(visible).map(node=>node.dataset.stAction||node.dataset.tourTool);
   });
-  for (const id of ['edit','save','flight','controls']) assert(visible.includes(id),id+' no está disponible en '+visible.join(','));
+  for (const id of ['edit','save','ambience','flight','controls']) assert(visible.includes(id),id+' no está disponible en '+visible.join(','));
   assert.equal(visible.includes('workshop'),museum);
   await click('[data-tour-tool=flight]');
   await ready('smartTwinViewer.context.desktopFlight && !!smartTwinViewer.context.scene.getObjectByName("Dron de inspección")','El dron no despegó.');
@@ -76,7 +76,7 @@ async function checkPublicControls(b,museum,mobile) {
   assert(!await b.evaluate('document.querySelector("[data-tour-tool=video],#menu-video")!==null'));
   await click('#viewer-menu-toggle');
   await click(museum ? '#museum-stations button:nth-child(2)' : '#menu-monitor');
-  await checkMonitor(b);
+  await checkMonitor(b,mobile,!museum);
   if (museum) await b.call(async()=>{
     const c=smartTwinViewer.context,map=c.editorGraffitiArea.wall.material.map,w=c.workshop;
     const canvas=map.image,pen=canvas.getContext('2d');
@@ -98,7 +98,34 @@ async function checkPublicControls(b,museum,mobile) {
   return visible;
 }
 
-async function checkMonitor(b) {
+async function clickSceneControl(b,selector,mobile) {
+  const point = await b.call(selector=>{
+    const node=document.querySelector(selector);
+    const rect=node.getBoundingClientRect(), x=rect.x+rect.width/2, y=rect.y+rect.height/2;
+    if (node.disabled) throw Error('Control desactivado: '+selector);
+    if (!node.contains(document.elementFromPoint(x,y))) throw Error('Control tapado: '+selector);
+    return {x,y};
+  },selector);
+  if (mobile) {
+    await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  } else {
+    const at={...point,button:'left',clickCount:1};
+    await b.send('Input.dispatchMouseEvent',{type:'mousePressed',...at,buttons:1});
+    await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',...at,buttons:0});
+  }
+}
+
+async function checkMonitor(b,mobile,fresh) {
+  const screen='.studio-station-browser:not([inert])';
+  await b.until(()=>b.call(selector=>!!document.querySelector(selector),screen),'No se ve el monitor del taller.',12000);
+  const cover=screen+' .studio-monitor-play';
+  const waiting=await b.call(selector=>!!document.querySelector(selector),cover);
+  if (fresh) assert(waiting,'El monitor debe esperar una acción local antes de cargar YouTube.');
+  if (waiting) {
+    assert(!await b.call(selector=>!!document.querySelector(selector),screen+' iframe'));
+    await clickSceneControl(b,cover,mobile);
+  }
   await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) iframe")'),'No se mostró el reproductor del monitor.',12000);
   const monitor=await b.call(async ()=>{
     const ctx=smartTwinViewer.context,w=ctx.workshop,item=w.items.find(i=>i.kind==='browser'&&i.type!=='presentation');
@@ -121,7 +148,9 @@ async function checkMonitor(b) {
   assert(monitor.within && monitor.clear,'El monitor debe verse desde un punto despejado. '+JSON.stringify(monitor));
   const {defaultMonitor}=require('../../packages/project-model/shared/demo-workshop-panels.cjs');
   const {webSource}=require('../../packages/tools/collaboration/shared/workshop.cjs');
-  assert.equal(monitor.src,webSource(defaultMonitor.startUrl).embed);
+  const player=new URL(webSource(defaultMonitor.startUrl).embed);
+  player.searchParams.set('autoplay','1');
+  assert.equal(monitor.src,player.href);
   assert(monitor.full && !monitor.extraControls && monitor.blocked && !monitor.hasAddress && monitor.type==='youtube',JSON.stringify(monitor));
 }
 
@@ -139,18 +168,7 @@ async function checkAmbient(b,room,expected) {
 async function checkSoundControls(b,museum,mobile) {
   await b.send('Input.dispatchKeyEvent',{type:'keyDown',code:'ShiftLeft',key:'Shift'});
   await b.send('Input.dispatchKeyEvent',{type:'keyUp',code:'ShiftLeft',key:'Shift'});
-  const point = await b.call(()=>{
-    const rect=document.getElementById('viewer-menu-toggle').getBoundingClientRect();
-    return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
-  });
-  if (mobile) {
-    await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
-    await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  } else {
-    const at={...point,button:'left',clickCount:1};
-    await b.send('Input.dispatchMouseEvent',{type:'mousePressed',...at,buttons:1});
-    await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',...at,buttons:0});
-  }
+  await clickSceneControl(b,'#viewer-menu-toggle',mobile);
   await b.until(()=>b.evaluate('document.getElementById("viewer-menu").open'),'No se abrió el menú de sonido.',10000);
   const sound = museum ? 'ogg/forest.ogg' : 'procedural:warehouse:loop';
   await checkAmbient(b,'hall',sound);
@@ -164,6 +182,17 @@ async function checkSoundControls(b,museum,mobile) {
   await b.evaluate('document.getElementById("menu-sound").click()');
   await b.evaluate('document.getElementById("viewer-menu-close").click()');
   await checkAmbient(b,'hall',sound);
+  const button='[data-st-action=ambience]';
+  await clickSceneControl(b,button,mobile);
+  await b.until(()=>b.call(selector=>{
+    const audio=smartTwinViewer.context.sceneAudio;
+    return audio.ambienceMuted && !audio.muted && audio.volume===.42 &&
+      document.querySelector(selector).getAttribute('aria-pressed')==='false' &&
+      ![...audio.voices.keys()].some(id=>id.startsWith('loop:ambient:'));
+  },button),'El icono debe silenciar solamente el ambiente.',6000);
+  await clickSceneControl(b,button,mobile);
+  await checkAmbient(b,'hall',sound);
+  assert.equal(await b.call(s=>document.querySelector(s).getAttribute('aria-pressed'),button),'true');
 }
 
 async function checkJarvis(b,museum) {
@@ -278,7 +307,7 @@ async function checkHallTools(b,mobile) {
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
   await go('Monitor web');
-  await checkMonitor(b);
+  await checkMonitor(b,mobile,true);
   await go('Pintar muro');
   await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');
   await b.evaluate('document.querySelector(\'.museum-paint button[aria-label="Coral"]\').click()');

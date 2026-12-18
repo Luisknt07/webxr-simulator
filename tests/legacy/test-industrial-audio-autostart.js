@@ -64,6 +64,7 @@ async function run() {
     mixer.document.studio.environments = [{roomId:'hall',ambientPreset:'off'}];
     mixer.start('hall'); mixer.sync('hall', .1);
     assert.equal(mixer.voices.size, 0, 'The editor can explicitly silence the room.');
+    assert.equal(mixer.hasAmbience,false);
     const layers = {roomId:'hall',ambientPreset:'warehouse',ambientRate:.85,ambientTracks:[
       {ambientSound:'ogg/chopin.ogg',ambientVolume:.15,ambientLoop:false,ambientRate:1.25},{ambientPreset:'factory',ambientVolume:0}]};
     mixer.document.studio.environments = [layers];
@@ -75,9 +76,25 @@ async function run() {
     assert.equal(secondTrack.gain.gain.value,.15*14);
     secondTrack.source.onended(); mixer.sync('hall',.1);
     assert.equal(mixer.voices.size,1,'A one-shot recording does not restart at the next frame.');
+    assert.equal(mixer.hasAmbience,true);
+    mixer.toggleAmbience(); mixer.sync('hall',.1); museum.device.advance(.1); mixer.sync('hall',.1);
+    assert.equal(mixer.muted,false); assert.equal(mixer.voices.size,0);
+    assert.equal(JSON.parse(saved).ambienceMuted,true);
+    const next = make('running');
+    next.audio.sync('hall',.1);
+    assert.equal(next.audio.ambienceMuted,true);
+    assert.equal(next.audio.voices.size,0);
+    next.audio.toggleAmbience(); next.audio.sync('hall',.1);
+    assert.equal(next.audio.voices.size,1);
+    next.audio.dispose();
+    mixer.toggleAmbience(); mixer.sync('hall',.1);
+    assert.equal(mixer.voices.size,1,'A completed one-shot must not return after toggling ambience.');
     layers.features={ambience:true};
     museum.ctx.sceneFeaturePolicy={ambience:'blocked'};
     mixer.start('hall');mixer.sync('hall',.1);
+    assert.equal(mixer.hasAmbience,false);
+    mixer.toggleAmbience();
+    assert.equal(mixer.ambienceMuted,false);
     assert.equal(mixer.voices.size,0);
     mixer.dispose();
     const pending = make('suspended'); let finish; pending.device.resume = () => { pending.device.resumes++; return new Promise(resolve => { finish = () => { pending.device.state = 'running'; resolve(); }; }); };

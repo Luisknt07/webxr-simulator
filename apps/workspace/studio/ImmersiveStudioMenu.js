@@ -474,6 +474,9 @@ export default class ImmersiveStudioMenu {
     if(this.editor.projectModules)this.button('project-modules','Módulos y niveles',46,435,this.ctx.toggleJarvis3D?445:932,46,()=>this.navigate('modules'),{size:25});
     if(this.ctx.toggleJarvis3D)this.button('jarvis-3d','Alternar Jarvis 3D',514,435,464,46,()=>{this.close();this.ctx.toggleJarvis3D();},{size:25,disabled:!!this.ctx.drivingVehicle});
     this.text('Controles en realidad virtual', 46, 522, 28);
+    if (audio?.hasAmbience) this.button('ambience', audio.ambienceMuted ? 'Activar ambiente' : 'Silenciar ambiente', 514, 489, 464, 46, () => {
+      audio.toggleAmbience(); this.dirty = true;
+    }, {size:25,disabled:audio.muted || !audio.volume});
     this.text('Stick izquierdo: caminar · Derecho: giro de 30°', 46, 565, 25, C.dim);
     this.button('movement', this.ctx.studioLocomotion === 'teleport' ? 'Movimiento: solo teletransporte' : 'Movimiento: stick izquierdo y teletransporte', 46, 585, 932, 64, () => this.setPreferences({locomotion: this.ctx.studioLocomotion === 'teleport' ? 'smooth' : 'teleport'}), {size: 25});
     this.button('hand', 'Mano preferida: ' + (this.ctx.handedness === 'left' ? 'izquierda' : 'derecha'), 46, 665, 932, 66, () => this.setPreferences({handedness: this.ctx.handedness === 'left' ? 'right' : 'left'}));

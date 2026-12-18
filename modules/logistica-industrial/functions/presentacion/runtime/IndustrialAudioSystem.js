@@ -22,9 +22,9 @@ export default class IndustrialAudioSystem {
   constructor(ctx, document, simulation, library, notify) {
     this.ctx = ctx || {}; this.document = document; this.simulation = simulation || {events:[], records:new Map()}; this.library = library; this.notify = notify || (() => {});
     this.voices = new Map(); this.buffers = new Map(); this.loading = new Map(); this.failed = new Set(); this.emitters = new Map(); this.controls = new Map(); this.lastShots = new Map();
-    this.volume = .7; this.muted = false; this.activated = false; this.running = false; this.generation = 0; this.sequence = 0;
+    this.volume = .7; this.muted = false; this.ambienceMuted = false; this.activated = false; this.running = false; this.generation = 0; this.sequence = 0;
     this.listenerPosition = new THREE.Vector3(); this.position = new THREE.Vector3(); this.localPosition = new THREE.Vector3(); this.scale = new THREE.Vector3();
-    try { const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (saved && Number.isFinite(saved.volume)) this.volume = clamp(saved.volume); } catch (_) { /* Local preferences are optional. */ }
+    try { const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (saved && Number.isFinite(saved.volume)) this.volume = clamp(saved.volume); this.ambienceMuted = saved?.ambienceMuted === true; } catch (_) { /* Local preferences are optional. */ }
     this.visibilityChanged = () => { if (this.hidden()) { this.stopPreview(); this._silence(); } };
     if (typeof window !== 'undefined' && window.document && window.document.addEventListener) window.document.addEventListener('visibilitychange', this.visibilityChanged);
     this.stats = {voices: 0, loops: 0, buffers: 0, starts: 0, peakVoices: 0, dropped: 0};
@@ -94,15 +94,25 @@ export default class IndustrialAudioSystem {
   }
 
   hidden() { return !this.ctx.vrMode && typeof window !== 'undefined' && window.document && window.document.hidden === true; }
-  _save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({volume: this.volume, muted: this.muted})); } catch (_) { /* Nonessential local setting. */ } }
+  _save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({volume: this.volume, muted: this.muted, ambienceMuted:this.ambienceMuted})); } catch (_) { /* Nonessential local setting. */ } }
   setVolume(value) { this.volume = clamp(Number(value)); this._save(); this._master(); if (this.onChange) this.onChange(); }
   setMuted(value) { this.muted = !!value; this._save(); this._master(); if (this.muted) { this.stopPreview(); this._disarmUnlock(); this._silence(); } else if (!this.activated) { this._armUnlock(); this._autoActivate(); } if (this.onChange) this.onChange(); }
+  get hasAmbience() {
+    return this.running && this.tracks.some(({track,completed}) => !completed && (track.ambientVolume ?? .12) > 0);
+  }
+  toggleAmbience() {
+    if (!this.hasAmbience || this.muted || !this.volume) return;
+    // This preference belongs to the visitor. Keep machines, zones, chat and
+    // the author's level settings independent of the background tracks.
+    this.ambienceMuted = !this.ambienceMuted;
+    this._save();
+    if (!this.ambienceMuted && (!this.activated || this.context?.state !== 'running')) return this.activate(false);
+  }
   setNarrationDucking(active) { this.narrationDucking = !!active; this._master(); }
   _master() { if (this.master) setParam(this.master.gain, this.activated && !this.muted && !this.hidden() ? this.volume * .55 * (this.narrationDucking ? .32 : 1) : 0, this.context.currentTime); }
 
   start(roomId) {
     this.stop(); this.roomId = String(roomId); this.running = true;
-    this._autoActivate();
     this.eventCursor = this.simulation.events.length ? this.simulation.events[this.simulation.events.length - 1].id : null;
     this.runSequence = this.simulation.runSequence;
     const environment = this.document?.studio?.environments?.find(value => value.roomId === this.roomId) || {};
@@ -118,6 +128,7 @@ export default class IndustrialAudioSystem {
         this.tracks.push({id,ambient:true,track,completed:false});
       });
     }
+    this._autoActivate();
     const auto = this.environment.machineSounds === true;
     this.document?.getObjects?.(this.roomId).forEach(object => {
       if (!object || object.userData.editorRuntimeHelper || object.userData.editorVisualOwnerId) return;
@@ -251,7 +262,7 @@ export default class IndustrialAudioSystem {
     });
     for (const emitter of this.tracks) {
       const track = emitter.track, volume = clamp(track.ambientVolume ?? .12);
-      if (!volume || emitter.completed) continue;
+      if (!volume || emitter.completed || this.ambienceMuted) continue;
       const asset = track.ambientSound || '';
       const fallback = this.failed.has(asset) && this.ctx.roomAmbience?.recordingGain?.(asset);
       const preset = fallback ? 'ventilation' : track.ambientPreset || 'warehouse';
