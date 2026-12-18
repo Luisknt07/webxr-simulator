@@ -941,6 +941,7 @@ test('meter measures a module, constrains the next point, restores annotations a
   assert(box);assert.equal(box.unit,'cm');
   assert.deepEqual(box.metrics.dimensions.map(v=>Math.round(100*v)),[80,60,40]);
   assert.equal(w.view.billboards.size,3);
+  for(const label of w.view.billboards)assert(label.position.y>box.points[0][1],'Cota por debajo de la base del objeto');
   w.setMode('distance');w.meter.axis=1;
   w.press(controller);assert.equal(w.points.length,1);
   controller.position.set(.25,1.72,0);scene.updateMatrixWorld(true);
@@ -1042,6 +1043,14 @@ test('the tape measures registered surfaces even when their non-collidable mount
   await w.press(controller);await w.queue;
   assert.deepEqual(w.captureMeasures()[0].metrics.dimensions,[2.4,1.4,0]);
   assert.equal(w.view.billboards.size,2);
+  for(const label of w.view.billboards){
+   const local=hit.object.worldToLocal(label.getWorldPosition(new THREE.Vector3()));
+   assert(label.renderOrder>hit.object.renderOrder&&label.material.depthTest,'La pizarra se pinta antes de las cotas');
+   label.geometry.computeBoundingBox();
+   const size=label.geometry.boundingBox.getSize(new THREE.Vector3());
+   assert(Math.abs(local.x)+size.x/2<1.2&&Math.abs(local.y)+size.y/2<.7,'La cota invade los mandos del panel');
+   assert(local.z>0&&local.z<.01,'La etiqueta debe quedar ante la superficie');
+  }
   mount.visible=false;scene.updateMatrixWorld(true);
   assert(w.meter.aim(controller)?.object===wall);
   wall.geometry.dispose();wall.material.dispose();

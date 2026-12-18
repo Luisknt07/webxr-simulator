@@ -132,15 +132,41 @@ export function buildMeasure(view,node,item){
   function tag(text,center,width=.65){
     const label=view.label(text,width,width*.20,512,undefined,.105);
     label.position.copy(center);label.userData.workshopBillboard=true;
+    // Draw after the translucent panel and its trim, retaining solid occlusion.
+    label.renderOrder=2;
     label.raycast=()=>{};node.add(label);
   }
   if(item.dimension){
     const along=p.slice(1).map(b=>b.clone().sub(p[0]));
     const [w,h,d]=along;
-    // Extension lines are outside the selected object, including its front and side.
-    const normals=[h.clone().negate(),w.clone().negate(),w.clone()];
-    const start=[p[0].clone().add(d),p[0].clone().add(d),p[0].clone().add(w)];
+    const axes=along.filter(axis=>axis.length()>=.0001);
     const extent=Math.max(...item.metrics.dimensions);
+    if(axes.length===2){
+      // Keep panel dimensions inside the measured face, clear of neighbouring
+      // screens and tool trays. Lift the marks slightly to avoid depth flicker.
+      const [u,v]=axes,span=Math.min(u.length(),v.length());
+      const front=new V().crossVectors(u,v).normalize();
+      if(v===d&&u===w)front.negate(); // The upper face of a horizontal plane.
+      const corner=p[0].clone().addScaledVector(front,Math.min(.003,span*.01));
+      const inset=Math.min(.09,.055*span);
+      const size=Math.min(.65,.33*u.length(),.5*v.length());
+      for(const delta of axes){
+        const i=along.indexOf(delta),second=delta===v;
+        const a=second?corner.clone().add(u):corner;
+        const normal=(second?u.clone().negate():v.clone()).normalize();
+        const positions=[];
+        ticks(positions,a,a.clone().add(delta),normal,inset);
+        node.add(lineNode(positions,ink[i]));
+        const center=a.clone().addScaledVector(delta,.5)
+          .addScaledVector(normal,inset*1.5+size*(second ? .5 : .1));
+        tag(axisNames[i]+'  '+fmt(item.metrics.dimensions[i]),center,size);
+      }
+      return;
+    }
+    // Draw width and depth from the upper corners, above the floor.
+    const normals=[h.clone(),w.clone().negate(),w.clone()];
+    const top=p[0].clone().add(h);
+    const start=[top.clone().add(d),p[0].clone().add(d),top.clone().add(w)];
     const offset=Math.max(.055,Math.min(.3,extent*.12));
     along.forEach((delta,i)=>{
       if(delta.length()<.0001)return;
@@ -312,7 +338,7 @@ export default class WorkshopMeasure {
   showCaption(text,point){
     const w=this.w;
     if(!this.caption){
-      this.caption=w.view.label('',.56,.082,512);
+      this.caption=w.view.label('',.56,.082,512);this.caption.renderOrder=3;
       this.caption.material.map.generateMipmaps=false;this.caption.material.map.minFilter=THREE.LinearFilter;
       this.caption.raycast=()=>{};this.caption.userData.editorRuntimeHelper=true;
       w.view.group.add(this.caption);
