@@ -190,45 +190,55 @@ Mirando de frente, la mesa queda a la izquierda en la Sala y a la derecha en
 la Bodega. En RV, acerca la mano al metro amarillo y haz pinza o usa el agarre
 del mando. En móvil y ordenador, toca el metro o pulsa **Tomar metro**.
 
-1. Marca los extremos de la regla del borde para practicar con un metro.
-2. Elige **Objeto** y selecciona el bloque verde de 30 × 15 × 20 cm o el cubo
-   naranja de 16 cm de lado. Compara el resultado con la etiqueta frontal.
-3. Usa **Deshacer** para quitar la última cota. Para guardar el metro en su
-   sitio, selecciona la base vacía, **Devolver** o **Soltar** en RV.
+1. En **Distancia**, toca la marca 0 de la regla. Desliza sobre **Ajuste fino**
+   para mover la punta amarilla sin taparla con el dedo. Pulsa **Fijar A**.
+2. Apunta a los 50 cm y pulsa **Fijar B**. Repite a los 100 cm con **Fijar C**.
+   El panel muestra dos tramos de 50 cm y un total de 1 m.
+3. Abre **Opciones**, elige **Objeto**, toca el bloque verde y pulsa **Medir
+   objeto**. Sus dimensiones son 30 × 15 × 20 cm. El cubo naranja mide 16 cm
+   de lado. Usa **Deshacer** para quitar la última cota.
+4. Para devolver el metro, selecciona la base vacía, **Devolver** o **Soltar** en RV.
 
-También puedes medir desde donde estés con **Menú → Metro y cotas** o la
-pestaña **Metro** de la paleta de RV. Las demás pizarras conservan el útil
-en la bandeja.
+También puedes abrir **Menú → Metro y cotas** o la pestaña **Metro** de la
+paleta de RV. En pantallas pequeñas, **Opciones** despliega los modos, las
+unidades, el imán, el eje, **Nueva** y **Deshacer**.
 
-- **Distancia**. Toca A y luego B o arrastra desde A hasta B y suelta.
-  A continuación, marca C, D y los demás puntos del recorrido. Cada tramo
-  empieza en el extremo anterior. El panel indica la última distancia y el
-  total acumulado. Puedes guardar hasta 64 puntos por recorrido.
-- **Ajustar un punto**. Arrastra el círculo del inicio, del final o de un
-  punto intermedio. Mantén pulsado un instante para hacer ajustes pequeños.
-  Al soltar se recalculan los tramos contiguos y el total. En una sala
-  compartida cada participante puede ajustar sus propias medidas.
-- **Continuar o ramificar**. Toca un extremo de la medida activa para seguir
-  por ese lado. Toca un punto intermedio para iniciar otra medida desde él.
-  Con el **Imán** y el eje **Libre**, toca la línea entre dos puntos para
-  dividir ese tramo. La posición elegida sirve de inicio para otra medida.
-  **Nueva** permite medir incluso entre dos puntos existentes sin modificar
-  el recorrido anterior. **Deshacer** revierte el último ajuste o tramo.
+**Colocar y confirmar**
+
+- En pantalla, toca, haz clic o arrastra para previsualizar un solo punto.
+  Puedes volver a apuntar cuantas veces necesites. **Ajuste fino** mueve la
+  punta una quinta parte del desplazamiento del dedo o del ratón. **Cancelar**
+  descarta la posición provisional y conserva las medidas confirmadas.
+- Con teclado, usa las flechas para ajustar un píxel, **Mayús + flecha**
+  para un cuarto de píxel, **Intro** para confirmar y **Esc** para cancelar.
+- En RV, elige **Rayo** para superficies o **Punta en el aire** para el gancho.
+  Haz pinza o pulsa el gatillo y suelta para previsualizar. Vuelve a pulsar
+  en la misma posición para confirmar o usa los botones de la paleta **Metro**.
+  Al apuntar a otro sitio cambias la vista previa.
+
+**Recorridos y cotas**
+
+- Cada punto confirmado continúa desde el anterior, hasta 64 por recorrido.
+  Para corregir uno, arrastra su círculo, revisa la lectura y pulsa **Mover**.
+  Se recalculan los tramos contiguos y el total. En una sala compartida
+  cada participante puede ajustar sus propias medidas.
+- Selecciona un extremo de la medida activa y pulsa **Seguir desde** para
+  continuar por ese lado. Con un punto intermedio inicias otra medida desde él.
+  Con el **Imán** y el eje **Libre**, toca la línea y pulsa **Dividir** para
+  insertar un punto. Puedes seguir midiendo desde ahí.
+- **Nueva** permite medir entre puntos existentes sin modificar el recorrido
+  anterior. **Deshacer** descarta primero la vista previa, si la hay, o
+  revierte el último ajuste o tramo.
 - El **Imán** atrae el gancho a los vértices y a las marcas de centímetro
-  de la regla de la mesa. Desactívalo para marcar una posición libre sobre
-  la superficie. **X**, **Y** y **Z** proyectan la distancia sobre un eje.
-  En RV usa el **Rayo** sobre las superficies o **Punta en el aire** para
-  medir desde el gancho. Mantén la pinza o el gatillo para arrastrar y
-  suéltalo para fijar el punto. La paleta **Metro** incluye **Nueva**.
+  de la regla. Desactívalo para marcar posiciones libres en la superficie.
+  **X**, **Y** y **Z** proyectan la distancia sobre el eje seleccionado.
 - **Objeto** o **Cotas de objeto**. Selecciona la geometría de la escena.
   **Conjunto** mide los extremos del objeto identificado y **Solo pieza** los
   de la malla seleccionada. Las cotas siguen los ejes locales del modelo al
   medirlo, incluso si está girado. Una superficie plana muestra dos dimensiones.
-- **Área**. Marca los vértices en orden y elige **Cerrar área** o toca el
-  primer punto. Se muestran el área y el perímetro. Se rechazan polígonos
+- **Área**. Confirma cada vértice en orden y pulsa **Cerrar área**. Se muestran el área y el perímetro. Se rechazan polígonos
   degenerados, cruzados o desviados más de un centímetro de su plano.
-- Cambia entre m, cm y mm antes de medir. **Deshacer** quita el último
-  punto pendiente o la última medición propia si el contorno ya terminó.
+- Cambia entre m, cm y mm antes de medir.
 
 Las medidas se conservan con la copia local del recorrido o con los datos de
 la sala compartida. Son referencias de la posición y el tamaño en el momento

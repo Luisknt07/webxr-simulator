@@ -950,16 +950,16 @@ test('meter measures a module, constrains the next point, restores annotations a
   await w.create('module',{module:'block',size:[.8,.6,.4],position:[0,1.6,-2]});
   scene.updateMatrixWorld(true);
   w.setMode('dimensions');w.meter.unit='cm';
-  await w.press(controller);await w.queue;await flush();
+  await w.press(controller);await w.meter.confirm();await w.queue;await flush();
   const box=w.items.find(i=>i.dimension);
   assert(box);assert.equal(box.unit,'cm');
   assert.deepEqual(box.metrics.dimensions.map(v=>Math.round(100*v)),[80,60,40]);
   assert.equal(w.view.billboards.size,3);
   for(const label of w.view.billboards)assert(label.position.y>box.points[0][1],'Cota por debajo de la base del objeto');
   w.setMode('distance');w.meter.axis=1;
-  w.press(controller);assert.equal(w.points.length,1);
+  w.press(controller);await w.meter.confirm();assert.equal(w.points.length,1);
   controller.position.set(.25,1.72,0);scene.updateMatrixWorld(true);
-  w.updateCursor();w.press(controller);await w.queue;await flush();
+  w.updateCursor();w.press(controller);await w.meter.confirm();await w.queue;await flush();
   const all=w.captureMeasures();assert.equal(all.length,2);
   assert(Math.abs(all[1].metrics.length-.25)<1e-6);
   await w.undo();assert.equal(w.captureMeasures().length,1);
@@ -1038,7 +1038,9 @@ test('immersive settings work through UV touches and free-space tape measures fr
   assert.equal(w.line,'dash');assert.equal(w.width,.004);assert.equal(w.opacity,.9);assert.equal(w.color,'#e14343');
   press('metro');press('mm');press('tip');press('use');assert(!w.xrTools.menu.visible);
   hand.grip.position.set(.1,1,-1);w.tick();w.press(hand.controller);
-  hand.grip.position.set(.4,1.4,-1);w.tick();w.press(hand.controller);
+  assert(w.meter.choice);assert.equal(w.points.length,0);
+  w.xrTools.open('metro');press('confirm-measure');assert.equal(w.points.length,1);
+  hand.grip.position.set(.4,1.4,-1);w.tick();w.press(hand.controller);await w.meter.confirm();
   await w.queue;await flush();const m=w.captureMeasures()[0];
   assert.equal(m.unit,'mm');assert.equal(Math.round(m.metrics.length*1000),500);
   assert.deepEqual(m.points[0],[.1,1.013,-1.052]);
@@ -1054,7 +1056,7 @@ test('the tape measures registered surfaces even when their non-collidable mount
   wall.position.z=-3;scene.add(mount,wall);
   const panel=w.view.nodes.get(id);mount.add(panel.node);scene.updateMatrixWorld(true);
   w.setMode('dimensions');const hit=w.meter.aim(controller);assert(hit?.object.userData.workshopBoard);
-  await w.press(controller);await w.queue;
+  await w.press(controller);await w.meter.confirm();await w.queue;
   assert.deepEqual(w.captureMeasures()[0].metrics.dimensions,[2.4,1.4,0]);
   assert.equal(w.view.billboards.size,2);
   for(const label of w.view.billboards){
@@ -1118,7 +1120,7 @@ test('both demo boards expose one floor-mounted tape, independent sample sizes a
     const center=mesh.getWorldPosition(new THREE.Vector3());
     const ray=new THREE.Ray(center.clone().add(new THREE.Vector3(.65,.75,0)),new THREE.Vector3(-.65,-.75,0).normalize());
     assert.equal(w.meter.aim({sketchRay:ray}).object,mesh);
-    await w.meter.press({sketchRay:ray});await w.queue;
+    await w.meter.press({sketchRay:ray});await w.meter.confirm();await w.queue;
     const cm=w.captureMeasures().at(-1).metrics.dimensions.map(n=>Math.round(100*n));
     assert.deepEqual(cm,i?[16,16,16]:[30,15,20]);
    }
@@ -1126,7 +1128,7 @@ test('both demo boards expose one floor-mounted tape, independent sample sizes a
    for(const x of [-.497,.498]){
     const ray=new THREE.Ray(bench.root.localToWorld(new THREE.Vector3(x,1.45,.26)),new THREE.Vector3(0,-1,0));
     assert(w.meter.aim({sketchRay:ray}).ruler);
-    await w.meter.press({sketchRay:ray});
+    await w.meter.press({sketchRay:ray});await w.meter.confirm();
    }
    await w.queue;
    assert(Math.abs(w.captureMeasures().at(-1).metrics.length-1)<1e-9);
@@ -1148,7 +1150,7 @@ test('both demo boards expose one floor-mounted tape, independent sample sizes a
  }
 });
 
-test('the tape places A to B on release, chains C, corrects a shared pin and branches inside a segment',async()=>{
+test('the tape confirms each point, chains C, corrects a shared pin and branches inside a segment',async()=>{
  const {w,scene}=fixture(),m=w.meter;
  const at=(x,y)=>new THREE.Ray(new THREE.Vector3(x,y,0),new THREE.Vector3(0,0,-1));
  const touch=async(a,b=a,cancel=false)=>{
@@ -1156,12 +1158,14 @@ test('the tape places A to B on release, chains C, corrects a shared pin and bra
   const g=m.pointer(at(...a),{clientX:10,clientY:10,pointerType:'touch'});
   g.move(ray,{clientX:a===b?10:65,clientY:10});
   m.preview({sketchRay:ray});
-  await g.end(cancel);await w.queue;await flush();
+  const before=JSON.stringify(w.captureMeasures());
+  await g.end(cancel);assert.equal(JSON.stringify(w.captureMeasures()),before);
+  if(!cancel)await m.confirm();await w.queue;await flush();
  };
  try{
   await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
   const a=[-.6,1.5],b=[.2,1.5],c=[.2,1.95],d=[.35,1.4];
-  await touch(a,b);
+  await touch(a);await touch(b);
   const first=w.captureMeasures()[0],node=w.view.nodes.get(first.id).node;
   assert.equal(first.metrics.length,.8);
   assert.equal(m.path.pins.geometry.drawRange.count,2);
@@ -1200,7 +1204,7 @@ test('distance drafts and both endpoints can be repositioned, including after an
  const ray=x=>new THREE.Ray(new THREE.Vector3(x,1.6,0),new THREE.Vector3(0,0,-1));
  const drag=async(x,end=x)=>{
   const g=m.pointer(ray(x),{clientX:0,clientY:12});
-  g.move(ray(end),{clientX:100*(end-x),clientY:12});await g.end(false);await w.queue;
+  g.move(ray(end),{clientX:100*(end-x),clientY:12});await g.end(false);await m.confirm();await w.queue;
  };
  try{
   await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
@@ -1223,11 +1227,15 @@ test('the immersive tape tracks the hook until release and cancels when tracking
   const move=(x,y)=>{grip.position.set(x,y,-1);w.tick();};
   move(.1,1);w.press(controller);
   assert(!w.points.length&&w.meter.path.drag);
-  move(.4,1.4);await w.release(controller);await w.queue;
+  await w.release(controller);assert(!w.points.length);
+  w.press(controller);await w.release(controller);assert.equal(w.points.length,1);
+  move(.2,1.3);w.press(controller);move(.4,1.4);await w.release(controller);
+  assert.equal(w.captureMeasures().length,0);
+  w.press(controller);await w.release(controller);await w.queue;
   const first=w.captureMeasures()[0];
   assert.deepEqual(first.points[0],[.1,1.013,-1.052]);
   assert.equal(Math.round(first.metrics.length*1000),500);
-  move(.4,1.65);w.press(controller);await w.release(controller);
+  move(.4,1.65);w.press(controller);await w.release(controller);await w.meter.confirm();
   assert.equal(Math.round(w.captureMeasures()[0].metrics.length*1000),750);
   move(.4,1.4);w.press(controller);move(.5,1.4);
   controller.userData.xrHandContact.valid=false;w.tick();
@@ -1246,6 +1254,7 @@ test('a ray tap selects a floating pin without pulling it onto a distant wall an
   w.setMode('distance');row.active=true;w.tick();scene.updateMatrixWorld(true);
   w.press(controller);assert.equal(w.meter.path.drag.from.index,0);
   await w.release(controller);
+  assert(!w.meter.path.origin);await w.meter.confirm();
   assert.deepEqual(w.meter.path.origin,[0,1.6,-1]);
   assert.equal(w.captureMeasures()[0].revision,1);
   w.meter.free=true;grip.position.set(.3,1,-1);w.tick();
@@ -1260,8 +1269,9 @@ test('close pins leave room for a midpoint, short edits work without the magnet 
   await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
   const ray=x=>new THREE.Ray(new THREE.Vector3(x,1.6,0),new THREE.Vector3(0,0,-1));
   const aim=x=>m.aim({sketchRay:ray(x)});
-  const start=m.pointer(ray(0),{clientX:0,clientY:10,pointerType:'touch'});
-  start.move(ray(.02),{clientX:10,clientY:10});await start.end(false);
+  await m.path.tap(aim(0));m.snap=false;
+  const start=m.pointer(ray(.02),{clientX:0,clientY:10,pointerType:'touch'});
+  start.move(ray(.02),{clientX:10,clientY:10});await start.end(false);await m.confirm();m.snap=true;
   const middle=aim(.01);
   assert.equal(middle.segment,1);await m.path.tap(middle);
   assert.equal(w.captureMeasures()[0].points.length,3);
@@ -1269,12 +1279,82 @@ test('close pins leave room for a midpoint, short edits work without the magnet 
   m.snap=false;
   const g=m.pointer(ray(.02),{clientX:100,clientY:100});
   m.path.drag.time-=300;
-  g.move(ray(.023),{clientX:102,clientY:100});await g.end(false);
+  g.move(ray(.023),{clientX:102,clientY:100});await g.end(false);await m.confirm();
   const edited=w.captureMeasures()[0];assert.equal(edited.points[1][0],.023);
   const stale=m.path.row(edited.id);
   await w.send('edit-measure',{id:edited.id,expectedRevision:edited.revision,points:[[0,1.6,-1],[.5,1.6,-1]]});
   await m.path.save(edited.points,stale,'move');await m.undo();
   assert.equal(w.captureMeasures()[0].metrics.length,.5);
   assert.match(w.studio.lastMessage,/cambió/);
+ }finally{w.dispose();}
+});
+
+test('touch, pen and mouse only position a preview until confirmed and cannot append twice',async()=>{
+ const {w,scene,storage}=fixture(),m=w.meter;
+ const at=(x,y=1.6)=>new THREE.Ray(new THREE.Vector3(x,y,0),new THREE.Vector3(0,0,-1));
+ try{
+  await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);
+  for(const pointerType of ['touch','pen','mouse']){
+   w.setMode('distance');const stored=[...storage];
+   const gesture=async(x,end=x,cancel=false)=>{
+    const count=w.captureMeasures().length;
+    const g=m.pointer(at(x),{clientX:10,clientY:35,pointerType});
+    g.move(at(end),{clientX:10+(end-x)*200,clientY:35});
+    assert.equal(w.captureMeasures().length,count);
+    await g.end(cancel);assert.equal(w.captureMeasures().length,count);
+   };
+   await gesture(-.4,.3);assert.equal(m.choice.hit.point.x,.3);
+   await gesture(-.2);assert.equal(m.choice.hit.point.x,-.2);
+   assert.deepEqual([...storage],stored);assert.deepEqual(w.points,[]);
+   m.discard();assert(!m.choice);await m.confirm();assert(!w.points.length);
+   await gesture(.4,.8,true);assert(!m.choice);
+   await gesture(-.4);await m.confirm();assert.equal(w.points[0][0],-.4);
+   await gesture(.4);assert(!w.captureMeasures().length);assert.equal(m.action,'Fijar B');
+   await m.undo();assert(!m.choice);assert.equal(w.points.length,1);
+   await gesture(.5);await Promise.all([m.confirm(),m.confirm()]);
+   assert.equal(w.captureMeasures().length,1);assert.equal(w.captureMeasures()[0].metrics.length,.9);
+   await gesture(.8);w.setMode('area');await m.confirm();
+   assert.equal(w.points.length,0);assert.equal(w.captureMeasures()[0].points.length,2);
+   await m.undo();assert.equal(w.captureMeasures().length,0);
+  }
+ }finally{w.dispose();}
+});
+
+test('area vertices, object dimensions and fine corrections use the preview without updating saved data',async()=>{
+ const {w,scene,studio}=fixture(),m=w.meter;
+ const mark=async(x,y)=>{
+  const ray=new THREE.Ray(new THREE.Vector3(x,y,0),new THREE.Vector3(0,0,-1));
+  const g=m.pointer(ray,{clientX:80,clientY:120,pointerType:'touch'});await g.end(false);
+ };
+ try{
+  await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);
+  studio.ctx.renderer={domElement:{clientHeight:800,getBoundingClientRect:()=>({width:800,height:800})}};
+  w.setMode('area');await mark(0,1.6);assert(!w.points.length);
+  m.adjust(m.choice,2,0);assert(m.choice.hit.point.x>0&&m.choice.hit.point.x<.01);
+  assert.equal(w.points.length,0);m.discard();
+  for(const [x,y] of [[-.5,1.4],[.5,1.4],[.5,1.9]]){
+   const n=w.points.length;await mark(x,y);assert.equal(w.points.length,n);await m.confirm();
+  }
+  await mark(-.5,1.4);assert.equal(m.action,'Cerrar área');assert(!w.captureMeasures().length);
+  await m.confirm();assert(Math.abs(w.captureMeasures()[0].metrics.area-.25)<1e-7);
+  w.setMode('dimensions');await mark(0,1.5);assert.equal(w.captureMeasures().length,1);
+  m.discard();assert.equal(w.captureMeasures().length,1);
+  await mark(0,1.5);await m.confirm();assert.equal(w.captureMeasures().length,2);
+ }finally{w.dispose();}
+});
+
+test('a change of axis updates the pending endpoint, and switching away discards pending edits',async()=>{
+ const f=fixture(),{w,scene}=f,m=w.meter;
+ try{
+  await w.create('board',{position:[0,1.6,-2]});scene.updateMatrixWorld(true);w.setMode('distance');
+  const at=(x,y)=>new THREE.Ray(new THREE.Vector3(x,y,0),new THREE.Vector3(0,0,-1));
+  const tap=ray=>m.pointer(ray,{clientX:0,clientY:0,pointerType:'touch'}).end(false);
+  await tap(at(-.4,1.5));await m.confirm();
+  await tap(at(.4,1.9));assert.equal(m.choice.hit.point.y,1.9);
+  m.cycle('axis');assert.equal(m.choice.hit.point.y,1.5);assert.equal(w.captureMeasures().length,0);
+  await m.confirm();assert.equal(w.captureMeasures()[0].metrics.length,.8);
+  const g=m.pointer(at(.4,1.5),{clientX:26,clientY:32,pointerType:'touch'});
+  g.move(at(.7,1.5),{clientX:68,clientY:32});await g.end(false);assert.equal(m.action,'Mover B');
+  w.setMode('select');await m.confirm();assert.equal(w.captureMeasures()[0].metrics.length,.8);
  }finally{w.dispose();}
 });

@@ -44,9 +44,10 @@ export default class MeasurePath {
   }
   get next(){
     const n=this.current?.points.length||this.w.points.length;
-    return n?name(this.reverse?0:n-1)+' → '+name(n):'Marca A o arrastra';
+    return n?name(this.reverse?0:n-1)+' → '+name(n):'Elige el punto A';
   }
   reset(independent=false){
+    this.m.choice=null;this.m.fineDrag=null;this.m.placedTip=null;
     this.independent=independent;
     if(!independent)this.history=[];
     this.cancel();this.id=null;this.reverse=false;this.epoch=(this.epoch||0)+1;
@@ -63,7 +64,7 @@ export default class MeasurePath {
   // Compare with the pointing ray rather than the object behind a silhouette.
   // This also lets the hook pick a point in empty space in immersive mode.
   pick(hit,source,tip){
-    const m=this.m,w=this.w,drag=this.drag;
+    const m=this.m,w=this.w,drag=this.drag&&this.moving;
     const ray=source?m.ray.ray:null;
     if((!tip&&!ray)||(drag&&!m.snap))return hit;
     const px=this.pixelScale;
@@ -89,7 +90,7 @@ export default class MeasurePath {
     if(w.points.length&&!drag)consider(vec(w.points[0]),0,{draft:true});
     for(const row of this.rows){
       for(const [index,p] of row.points.entries()){
-        if(drag?.from?.row?.item.id===row.item.id&&drag.from.index===index)continue;
+        if(drag?.row?.item.id===row.item.id&&drag.index===index)continue;
         if(!row.mine&&!m.snap)continue;
         consider(p,0,{row,index});
       }
@@ -162,8 +163,8 @@ export default class MeasurePath {
       else color.setXYZ(n,.15,.57,1);
       n++;
     };
-    const from=this.drag?.from;
-    for(const row of this.rows){
+    const from=this.moving;
+    if(w.mode==='distance')for(const row of this.rows){
       const active=this.id===row.item.id?(this.reverse?0:row.points.length-1):-1;
       row.points.forEach((p,i)=>{
         const moving=!this.independent&&row.mine&&from?.row===row&&from.index===i&&hit;
@@ -171,14 +172,14 @@ export default class MeasurePath {
         pin(p,i===active);
       });
     }
-    if(w.points.length&&!hit?.draft&&!(from?.draft&&hit))pin(vec(w.points[0]),true);
-    if(from&&!from.row&&!from.draft&&!this.origin)pin(from.point,true);
+    if(w.mode==='area')w.points.forEach(p=>pin(vec(p),true));
+    else if(w.mode==='distance'&&w.points.length&&!hit?.draft&&!(from?.draft&&hit))pin(vec(w.points[0]),true);
     if(hit)pin(hit.point,false,true);
     geometry.setDrawRange(0,n);position.needsUpdate=color.needsUpdate=true;
     this.pins.visible=n>0;
   }
   preview(hit,fmt){
-    const w=this.w,p=hit?.point,from=this.drag?.from;
+    const w=this.w,p=hit?.point,from=this.moving;
     this.drawPins(hit);
     let hint=this.next,line=[];
     if(p&&from?.row?.mine&&from.index!==undefined&&!this.independent){
@@ -189,17 +190,17 @@ export default class MeasurePath {
       hint='Mover '+name(index)+' · Total '+fmt(total);
     }else if(p&&from?.draft)hint='Mover A';
     else if(hit?.draft)hint='Arrastra A para ajustar';
-    else if(hit?.row?.mine&&!this.independent&&!w.points.length&&(!this.current||hit.row===this.current)&&!from){
+    else if(hit?.row?.mine&&!this.independent&&!w.points.length&&(!this.current||hit.row.item.id===this.id)&&!from){
       if(hit.index!==undefined)hint='Punto '+name(hit.index)+' · arrastra o continúa';
       else{
         const i=hit.segment,pts=hit.row.points;
-        hint=fmt(pts[i].distanceTo(pts[i-1]))+' · toca para dividir';
+        hint=fmt(pts[i].distanceTo(pts[i-1]))+' · dividir aquí';
       }
     }else if(p){
       const start=this.origin;
-      const a=start?vec(start):from?.point;
-      if(a){
-        hint=(start?this.next:'A → B')+' · '+fmt(a.distanceTo(p));
+      if(start){
+        const a=vec(start);
+        hint=this.next+' · '+fmt(a.distanceTo(p));
         line=[a,p];
       }
       if(hit.ruler)hint+=' · Regla';
@@ -214,9 +215,9 @@ export default class MeasurePath {
     return hint;
   }
   begin(controller,event){
-    if(this.drag||this.w.measurePending)return;
+    if(this.drag||this.w.measurePending||this.m.fineDrag)return;
     const from=this.m.aim(controller);
-    const tip=this.w.ctx.vrMode&&this.m.free&&this.w.xrTools.tip(controller);
+    const tip=this.w.ctx.vrMode&&this.w.mode!=='dimensions'&&this.m.free&&this.w.xrTools.tip(controller);
     const ray=Number.isFinite(from?.distance)&&!tip&&!event&&this.m.ray.ray.clone();
     this.drag={controller,from,tip,ray,x:event?.clientX,y:event?.clientY,time:performance.now()};
   }
@@ -243,33 +244,48 @@ export default class MeasurePath {
     this.drag=null;
     this.w.view?.preview([]);this.w.sketchPanel?.cursor.snap(null);
     this.m.hint='';
-    if(this.w.mode==='distance'&&this.pins)this.drawPins();
+    if(this.pins)this.drawPins(this.m.choice?.hit);
   }
   release(controller,e){
     const g=this.drag;
     if(!g||controller!==g.controller)return;
-    const xr=this.w.xrTools;
-    if(this.w.ctx.vrMode&&(!xr.available(controller)||this.m.free&&(!xr.place()||!xr.tip(controller))))return this.cancel();
-    const hit=this.m.aim(controller);
-    const moved=this.moved(hit,e);
+    const {w,m}=this,xr=w.xrTools;
+    if(w.ctx.vrMode&&(!xr.available(controller)||m.free&&w.mode!=='dimensions'&&!xr.place()))return this.cancel();
+    const hit=m.aim(controller),moved=this.moved(hit,e);
     this.cancel();
-    const a=g.from;
-    if(!moved&&a&&(hit||a.row||a.draft))return this.tap(a);
-    if(!hit){this.m.refresh();return;}
-    if(!a)return this.tap(hit);
-    const p=hit.point.toArray();
-    if(a.draft){this.w.points=[p];this.m.refresh();return;}
-    if(a.row?.mine&&a.index!==undefined&&!this.independent){
-      const points=a.row.points.map(v=>v.toArray());points[a.index]=p;
-      return this.save(points,a.row,'move');
+    // Position a single candidate, even when the gesture crosses the scene.
+    // Only a deliberate drag of a saved handle proposes a correction.
+    const from=moved&&this.handle(g.from)?g.from:null;
+    const keepTarget=!moved&&(this.handle(g.from)||g.from?.segment!==undefined);
+    return m.stage(keepTarget?g.from:hit,from,!moved);
+  }
+  handle(hit){
+    return hit?.draft||hit?.row?.mine&&hit.index!==undefined&&!this.independent;
+  }
+  get moving(){
+    const from=this.drag?this.drag.from:this.m.choice?.from;
+    return this.handle(from)?from:null;
+  }
+  get action(){
+    const {hit,from}=this.m.choice||{};
+    if(from)return 'Mover '+name(from.index??0);
+    if(hit?.draft)return 'A ya fijado';
+    if(hit?.row?.mine&&!this.independent&&!this.w.points.length&&(!this.current||hit.row.item.id===this.id)){
+      return hit.segment!==undefined?'Dividir':'Seguir desde '+name(hit.index);
     }
-    if(!this.origin)return this.save([a.point.toArray(),p]);
-    return this.add(p);
+    return 'Fijar '+name(this.current?.points.length||this.w.points.length);
+  }
+  apply(hit,from){
+    if(!from)return this.tap(hit);
+    const p=hit.point.toArray();
+    if(from.draft){this.w.points=[p];this.m.refresh();return;}
+    const points=from.row.points.map(v=>v.toArray());points[from.index]=p;
+    return this.save(points,from.row,'move');
   }
   tap(hit){
     const w=this.w,point=hit.point.toArray(),{row,index,segment}=hit;
     if(hit.draft){this.m.refresh();return;}
-    if(row?.mine&&!this.independent&&!w.points.length&&(!this.current||this.current===row)){
+    if(row?.mine&&!this.independent&&!w.points.length&&(!this.current||row.item.id===this.id)){
       if(segment!==undefined){
         const points=row.points.map(v=>v.toArray());points.splice(segment,0,point);
         return this.save(points,row,'split',point);

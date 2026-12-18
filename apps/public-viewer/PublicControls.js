@@ -223,7 +223,7 @@ export function mountPublicControls(browser, {
       notice('Vuelve al espacio principal a pie para medir.');return;
     }
     ctx.workshop.setMode('distance');
-    notice('Arrastra para medir. Toca otro punto para continuar o un tramo para dividirlo.');
+    notice('');
   });
   if(!museum)listen(byId('menu-sketch'),'click',()=>{
     closeMenu();releaseTourInput();endFocus();

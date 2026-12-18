@@ -341,29 +341,42 @@ async function checkHallTools(b,mobile) {
   await sketchClick('#viewer-menu-toggle');
   await sketchClick('#menu-measure');
   const measures='smartTwinViewer.context.workshop.captureMeasures()';
-  await press([await point('board',-.5,.05)]);
-  await press([await point('board',.5,.05)]);
+  const confirm='.st-meter .meter-confirm',cancel='.st-meter .meter-cancel';
+  const measure=async points=>{
+    const snapshot=()=>b.evaluate('JSON.stringify([smartTwinViewer.context.workshop.points,'+measures+'])');
+    const before=await snapshot();
+    await press(points);
+    await b.until(()=>b.evaluate('!!smartTwinViewer.context.workshop.meter.choice'),'Falta la vista previa del metro.');
+    assert.equal(await snapshot(),before,'El gesto guardó una posición antes de confirmarla.');
+    await sketchClick(confirm);
+  };
+  await press([await point('board',-.43,.14),await point('board',.22,.23)]);
+  assert(await b.evaluate('smartTwinViewer.context.workshop.points.length===0 && '+measures+'.length===0'),'Arrastrar creó un tramo sin confirmarlo.');
+  await sketchClick(cancel);
+  assert(await b.evaluate('!smartTwinViewer.context.workshop.meter.choice'),'Cancelar dejó una posición pendiente.');
+  await measure([await point('board',-.5,.05)]);
+  await measure([await point('board',.5,.05)]);
   await b.until(()=>b.evaluate(measures+'.some(m=>Math.abs(m.metrics.length-1)<.01)'),'El metro no midió un metro en la pizarra.');
   const undoMeasure=()=>sketchClick('.st-meter .meter-options + .meter-options button:last-child');
   const checkPath=(n,length)=>b.until(()=>b.evaluate(measures+'.length===1 && '+measures+
     '.some(m=>m.points.length==='+n+'&&Math.abs(m.metrics.length-'+length+')<.022)'),'No coincide el recorrido de '+n+' puntos.');
-  await press([await point('board',.5,-.28)]);
+  await measure([await point('board',.5,-.28)]);
   await checkPath(3,1.33);
-  await press([await point('board',.5,.05),await point('board',.22,.05)]);
+  await measure([await point('board',.5,.05),await point('board',.22,.05)]);
   await checkPath(3,.72+Math.hypot(.28,.33));
   await undoMeasure();await checkPath(3,1.33);
-  await press([await point('board',0,.05)]);await checkPath(4,1.33);
+  await measure([await point('board',0,.05)]);await checkPath(4,1.33);
   await undoMeasure();await checkPath(3,1.33);
   await undoMeasure();await checkPath(2,1);
   await sketchClick('.st-meter .meter-new');
   await sketchClick('.st-meter .meter-options button:nth-child(3)');
-  await press([await point('board',.28,-.04)]);
+  await measure([await point('board',.28,-.04)]);
   await b.until(()=>b.evaluate(measures+'.some(m=>m.dimension&&Math.abs(m.metrics.dimensions[0]-2.4)<.0001&&Math.abs(m.metrics.dimensions[1]-1.4)<.0001)'),'El metro midió la pared detrás de la pizarra.');
   await sketchClick('.st-meter .meter-options + .meter-options button:last-child');
   await b.until(()=>b.evaluate(measures+'.length===1'),'No se deshizo la última cota.');
   await sketchClick('.st-meter .meter-options + .meter-options button:last-child');
   await b.until(()=>b.evaluate(measures+'.length===0'),'No se deshizo la distancia.');
-  await sketchClick('.meter-bar button');
+  await sketchClick('.meter-bar [aria-label="Cerrar metro"]');
   await sketchClick('#viewer-menu-toggle');
   await sketchClick('#menu-bench');
   await b.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
@@ -382,7 +395,7 @@ async function checkHallTools(b,mobile) {
   assert.equal(samples.length,2,'Se necesitan dos piezas y una mesa sólida.');
   await sketchClick('.st-meter .meter-options button:nth-child(3)');
   for(const [index,expected] of [[0,'30,15,20'],[1,'16,16,16']]){
-    await press([samples[index]]);
+    await measure([samples[index]]);
     await b.until(()=>b.evaluate(measures+'.at(-1)?.metrics.dimensions.map(n=>Math.round(n*100)).join()').then(v=>v===expected),'La cota de la muestra no coincide.',6000);
     await sketchClick('.st-meter .meter-options + .meter-options button:last-child');
     await b.until(()=>b.evaluate(measures+'.length===0'),'No se pudo retirar la cota de la mesa.');

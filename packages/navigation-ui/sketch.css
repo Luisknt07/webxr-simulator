@@ -105,6 +105,8 @@ body:has(.st-sketch:not([hidden]) .sk-panel:not([hidden])) .mobile-navigation{di
 .st-meter button:hover{border-color:#87bfbb}
 .st-meter button:disabled{opacity:.44}
 .st-meter .meter-bar button{flex:0 0 36px;font-size:20px;min-height:36px;border-radius:50%}
+.st-meter .meter-bar .meter-toggle{flex:0 0 auto;padding:6px 9px;font-size:12px;border-radius:10px}
+.st-meter.meter-compact .meter-options{display:none}
 .st-meter button[aria-pressed=true]{background:#9af3d6;color:#092e36}
 .st-meter .meter-options{margin-top:7px}
 .st-meter .meter-options button{flex:auto;white-space:nowrap}
@@ -118,4 +120,83 @@ body:has(.st-sketch:not([hidden]) .sk-panel:not([hidden])) .mobile-navigation{di
  .st-meter{top:66px;left:10px;padding:7px;max-width:325px}
  .st-meter button{min-height:33px}
  .st-meter .meter-options{margin-top:4px}
+}
+
+/* The contact is only a preview. Keep the fine control away from the target
+   and the confirmation out of the touch area of both navigation sticks. */
+.st-meter .meter-placement{
+ display:flex;gap:6px;align-items:stretch;margin-top:10px;
+ border-top:1px solid #a1d8cc47;padding-top:10px
+}
+.st-meter .meter-placement button{min-height:46px;flex:1 1 auto;line-height:1.12}
+.st-meter .meter-placement .meter-confirm{
+ flex-grow:3;background:#ffdb89;color:#142c35;border-color:#ffedc1;font-size:14px;font-weight:750
+}
+.st-meter .meter-placement .meter-confirm:enabled:active{background:#abf9e1}
+.st-meter .meter-placement .meter-confirm:disabled{opacity:.76}
+.st-meter .meter-placement .meter-fine{
+ display:flex;align-items:center;justify-content:center;gap:5px;
+ background:#153d46;color:#b7fff0;border:1px dashed #7ac3b3;
+ cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+.st-meter .meter-fine::before{content:'✥';font:21px sans-serif}
+.st-meter .meter-fine:active{background:#29675e}
+.st-meter button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+body:has(.st-meter:not([hidden])) :is(.touch-use,.mobile-navigation-actions button:first-child){display:none!important}
+@media(pointer:coarse){
+ .st-meter .meter-placement{
+  position:fixed;bottom:calc(109px + clamp(96px,26vmin,124px) + env(safe-area-inset-bottom));
+  left:50%;transform:translateX(-50%);width:min(354px,calc(100vw - 28px));
+  box-sizing:border-box;padding:7px;gap:5px;border-radius:18px;
+  border:1px solid #659f9d;background:#0d2933f7;box-shadow:0 5px 16px #00192338
+ }
+ .st-meter .meter-placement button{min-height:48px;min-width:0}
+ .st-meter .meter-placement .meter-fine{max-width:112px}
+}
+@media(pointer:coarse) and (orientation:landscape) and (max-height:540px){
+ .st-meter .meter-placement{bottom:calc(16px + env(safe-area-inset-bottom));width:min(340px,calc(100vw - 244px))}
+ .st-meter .meter-placement button{min-height:43px}
+}
+
+@media(pointer:coarse){
+ .st-meter{padding:8px 10px}
+ .st-meter .meter-bar button{flex-basis:42px;min-height:42px}
+ .st-meter .meter-result:not(:empty){margin:5px 0 2px}
+ body.scene-active:has(.st-meter:not([hidden])) .equipment-study-trigger{visibility:hidden}
+ body.scene-active:has(.st-meter:not([hidden])) .viewer-notice{
+  width:auto;max-width:calc(100vw - 246px);bottom:calc(96px + env(safe-area-inset-bottom));font-size:11px;padding:6px
+ }
+}
+@media(pointer:coarse) and (max-height:750px){
+ body:has(.st-meter:not([hidden])) .st-tour-shortcuts{display:none!important}
+ .st-meter{top:calc(var(--st-header-height,60px) + 7px + env(safe-area-inset-top))}
+}
+/* Short phones have space between the joysticks, not above them. */
+@media(pointer:coarse) and (orientation:portrait) and (max-height:730px){
+ body.scene-active:has(.st-meter:not([hidden])) .xr-browser-touch{
+  --stick-edge:8px;--stick-size:clamp(76px,24vw,96px)
+ }
+ body.scene-active .st-meter .meter-placement{
+  display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;
+  width:min(184px,calc(100vw - 2 * clamp(76px,24vw,96px) - 30px));
+  bottom:calc(87px + env(safe-area-inset-bottom))
+ }
+ body.scene-active .st-meter .meter-placement button{min-height:44px;padding:5px 1px}
+ body.scene-active .meter-confirm{grid-row:1;grid-column:1/-1}
+ body.scene-active .st-meter .meter-fine::before{display:none}
+ body.scene-active .st-meter .meter-fine{padding-inline:5px;font-size:11px}
+ body.scene-active:has(.st-meter:not([hidden])) .viewer-notice{
+  bottom:auto;top:calc(var(--st-header-height,60px) + 104px);max-width:88vw
+ }
+}
+@media(pointer:coarse) and (orientation:landscape) and (max-height:540px){
+ body.scene-active:has(.st-meter:not([hidden])) .st-practice-guide[data-guide-mode=tour]{
+  left:auto;right:8px;bottom:auto;top:calc(var(--st-header-height,60px) + 7px);
+  transform:none
+ }
+ body.scene-active:has(.st-meter:not([hidden])) .viewer-notice{
+  top:auto;bottom:calc(84px + env(safe-area-inset-bottom));max-width:50vw
+ }
+ .st-meter{width:min(312px,calc(50vw - 14px))}
+ .st-meter .meter-options{flex-wrap:wrap}
 }

@@ -253,6 +253,12 @@ export default class WorkshopMeasure {
     if(key==='unit')this.unit=units[(units.indexOf(this.unit)+1)%3];
     if(key==='axis')this.axis=(this.axis+1)%4;
     if(key==='snap'||key==='free'||key==='part')this[key]=!this[key];
+    const c=this.choice;
+    if(c?.ray&&!c.from&&(key==='axis'||key==='snap')){
+      const hit=this.aim({sketchRay:c.ray});
+      if(hit)return this.stage(hit);
+      return this.discard();
+    }
     this.refresh();
   }
   pointer(ray,event){
@@ -262,8 +268,8 @@ export default class WorkshopMeasure {
     this.mouse=ray.clone();
     const controller={sketchRay:this.mouse};
     let sample=event;
-    if(w.mode==='distance')this.path.begin(controller,event);
-    else this.press(controller);
+    if(w.measurePending||this.path.drag||this.fineDrag||event?.isPrimary===false)return {move(){},end(){}};
+    this.path.begin(controller,event);
     return {
       move:(next,e)=>{this.mouse=controller.sketchRay=next.clone();sample=e;},
       end:cancelled=>{
@@ -272,7 +278,7 @@ export default class WorkshopMeasure {
       }
     };
   }
-  aim(controller){
+  aim(controller,fine=false){
     const w=this.w;
     const source=w.controllerRay(controller);
     const distance=w.mode==='distance';
@@ -324,43 +330,86 @@ export default class WorkshopMeasure {
       else {visit(w.view.group);visit(w.studio.editor.root);}
       hit=this.ray.intersectObjects(targets,false)[0];
     }
-    if(distance)hit=this.path.pick(hit,source,tip);
+    if(distance&&!fine)hit=this.path.pick(hit,source,tip);
     this.targets.length=0;
     if(!hit)return;
-    const snapped=!hit.snapped&&!tip&&this.snap&&w.mode!=='dimensions'&&snapVertex(hit,Math.min(.038,.009+.004*hit.distance));
+    const snapped=!fine&&!hit.snapped&&!tip&&this.snap&&w.mode!=='dimensions'&&snapVertex(hit,Math.min(.038,.009+.004*hit.distance));
     if(snapped){hit.point=snapped;hit.snapped=true;}
     if(distance&&this.axis&&!hit.row&&!hit.draft){
-      const start=this.path.drag?.from;
-      const moving=start?.row?.mine&&start.index!==undefined&&!this.path.independent;
-      const a=moving||start?.draft?null:this.path.origin||start?.point.toArray();
+      const moving=this.path.drag&&this.path.moving||fine&&(this.choice?.from||this.path.handle(this.choice?.hit));
+      const a=moving?null:this.path.origin;
       if(a)for(let i=0;i<3;i++)if(i!==this.axis-1)hit.point.setComponent(i,a[i]);
     }
     return hit;
   }
   press(controller){
     const w=this.w;
-    if(w.measurePending||!this.active||this.path.drag)return;
-    if(w.mode==='distance'&&w.ctx.vrMode&&(controller?.userData?.xrDirectTouch||
+    if(w.measurePending||!this.active||this.path.drag||this.fineDrag)return;
+    if(w.ctx.vrMode&&(controller?.userData?.xrDirectTouch||
        w.xrTools.rows.some(row=>row.controller===controller&&row.active)))return this.path.begin(controller);
-    const hit=this.aim(controller);
-    if(!hit){w.studio.message('Apunta a una superficie o elige Punta en RV.');return;}
-    if(w.mode==='distance')return this.path.tap(hit);
+    // Keyboard, gamepad and the centre action on touch screens use the same
+    // pending placement as a pointer. They never bypass confirmation.
+    return this.stage(this.aim(controller));
+  }
+  get action(){
+    const w=this.w;
+    if(w.mode==='dimensions')return this.part?'Medir pieza':'Medir objeto';
+    if(w.mode==='area')return this.closesArea?'Cerrar área':'Fijar '+(w.points.length+1);
+    return this.path.action;
+  }
+  get closesArea(){
+    return this.w.points.length>=3&&this.choice&&schema.sketch.distance(this.choice.hit.point.toArray(),this.w.points[0])<.018;
+  }
+  stage(hit,from=null,tap=true){
+    const w=this.w;
+    if(!this.active||!w.editable||w.inputBlocked||w.measurePending)return;
+    if(!hit){
+      this.discard();w.studio.message('Apunta a una superficie o elige Punta en RV.');return;
+    }
+    // In XR the second selection must target the same visible position.
+    // A different ray or a drag only repositions the preview.
+    const old=this.choice;
+    if(w.ctx.vrMode&&tap&&old?.vr&&old.hit.point.distanceTo(hit.point)<Math.min(.045,.015+(hit.distance||0)*.008)
+      &&(w.mode!=='dimensions'||old.hit.object===hit.object&&old.hit.instanceId===hit.instanceId))return this.confirm();
+    this.choice={hit:{...hit,point:hit.point.clone()},from,mode:w.mode,vr:!!w.ctx.vrMode,
+      anchor:this.path.current?.item,generation:w.generation,ray:w.ctx.vrMode?null:this.ray.ray.clone()};
+    this.last='';
+    this.preview();
+  }
+  discard(){
+    this.choice=null;this.fineDrag=null;
+    this.path.cancel();
+    this.w.sketchPanel?.cursor.snap(null);
+    this.refresh();
+  }
+  confirm(){
+    const w=this.w,c=this.choice;
+    if(!c||this.path.drag||this.fineDrag||w.measurePending||w.inputBlocked||!w.editable)return;
+    if(c.generation!==w.generation||c.mode!==w.mode||c.vr!==!!w.ctx.vrMode)return this.discard();
+    const changed=[c.anchor,c.hit.row?.item,c.from?.row?.item].some(item=>item&&this.path.row(item.id)?.item.revision!==item.revision);
+    if(changed){
+      this.discard();w.studio.message('La medida cambió. Vuelve a apuntar.');return;
+    }
+    const {hit,from}=c,close=this.closesArea;
+    this.placedTip=this.touch?hit.point:null;
+    this.choice=null;this.last='';this.hint='';
+    w.sketchPanel?.cursor.snap(null);
+    if(w.mode==='distance')return this.path.apply(hit,from);
     if(w.mode==='dimensions'){
-      try{
-        const box=dimensionPoints(hit,w.studio.editor.root,this.part);
-        w.points=box;
-      }catch(e){w.studio.message(e.message);return;}
+      try{w.points=dimensionPoints(hit,w.studio.editor.root,this.part);}
+      catch(e){this.refresh();w.studio.message(e.message);return;}
       return w.finishMeasure();
     }
+    if(close)return w.finishMeasure();
     const point=hit.point.toArray(),a=w.points.at(-1);
-    if(a&&schema.sketch.distance(point,a)<.0005)return;
-    if(w.mode==='area'&&w.points.length>=3&&schema.sketch.distance(point,w.points[0])<.018)return w.finishMeasure();
-    w.points.push(point);
+    if(!a||schema.sketch.distance(point,a)>=.0005)w.points.push(point);
     if(w.points.length===64)return w.finishMeasure();
     this.refresh();
   }
   async undo(){
     const w=this.w,generation=w.generation;
+    if(this.choice||this.path.drag)return this.discard();
+    this.placedTip=null;
     if(w.measurePending)await w.queue.catch(()=>{});
     if(generation!==w.generation||w.measurePending)return;
     if(w.mode==='distance'&&await this.path.undo())return;
@@ -381,16 +430,22 @@ export default class WorkshopMeasure {
   refresh(){
     this.last='';this.hint='';
     this.w.view?.preview([]);
-    if(this.w.mode==='distance')this.path.drawPins();
+    if(this.path.pins||this.w.mode==='distance')this.path.drawPins(this.choice?.hit);
     this.w.changed();
     this.sync();
   }
   preview(controller){
     const w=this.w;
-    const hit=this.aim(controller);
+    const choice=!this.path.drag&&this.choice;
+    const idleTouch=this.touch&&!w.ctx.vrMode&&!this.path.drag;
+    const hit=choice?choice.hit:idleTouch?null:this.aim(controller);
     const p=hit?.point;
-    const constrained=w.mode==='distance'&&this.axis&&(this.path.origin||this.path.drag?.from);
-    if(!w.ctx.vrMode)w.sketchPanel?.cursor.snap(hit?.snapped||constrained?p:null);
+    const constrained=w.mode==='distance'&&this.axis&&this.path.origin;
+    if(!w.ctx.vrMode){
+      const follow=choice?this.touch||this.fineDrag:hit?.snapped||constrained;
+      w.sketchPanel?.cursor.snap(follow?p:idleTouch?this.placedTip:null);
+    }
+    if(w.mode!=='distance')this.path.drawPins(hit);
     let hint=this.activeHint;
     if(w.mode==='distance')hint=this.path.preview(hit,n=>measurementText(n,this.unit));
     else if(p&&w.points.length&&w.mode==='area'){
@@ -404,11 +459,12 @@ export default class WorkshopMeasure {
       w.view.preview(points,'#e09b26',true);
     }else w.view.preview(w.points.length&&!w.measurePending?w.points:[],'#e09b26',true);
     if(w.mode!=='distance'&&hit?.snapped)hint+=' · Vértice';
+    if(choice&&w.ctx.vrMode)hint=this.action+' · vuelve a pulsar aquí';
     this.hint=hint;
     this.sync();
     if(w.ctx.vrMode&&p)this.showCaption(hint,p);
     else if(this.caption)this.caption.visible=false;
-    return p;
+    return choice&&w.ctx.vrMode&&controller?this.aim(controller)?.point:p;
   }
   showCaption(text,point){
     const w=this.w;
@@ -434,6 +490,71 @@ export default class WorkshopMeasure {
     d.fillStyle='#b8ffe9';d.font='bold 35px Arial';
     d.fillText(text,256,c.workshopLogicalHeight/2,487);map.needsUpdate=true;
   }
+  // Express small corrections in screen pixels. Reproject against the
+  // actual mesh, without re-snapping to the vertex we are leaving.
+  adjust(base,dx,dy){
+    const w=this.w,canvas=w.ctx.renderer?.domElement;
+    if(!canvas||!base||!this.choice||this.path.drag||w.measurePending||w.inputBlocked||!w.editable)return;
+    const {width,height}=canvas.getBoundingClientRect();
+    if(!width||!height)return;
+    const camera=w.ctx.camera;
+    camera.updateWorldMatrix(true,false);
+    const ndc=base.hit.point.clone().project(camera);
+    ndc.x+=dx*2/width;ndc.y-=dy*2/height;
+    if(Math.abs(ndc.x)>1||Math.abs(ndc.y)>1||Math.abs(ndc.z)>1)return;
+    this.ray.setFromCamera(ndc,camera);
+    const hit=this.aim({sketchRay:this.ray.ray},true);
+    if(!hit||base.hit.object&&hit.object!==base.hit.object)return;
+    const from=base.from||(this.path.handle(base.hit)?base.hit:null);
+    this.choice={...base,hit,from,ray:this.ray.ray.clone()};
+    this.preview();
+  }
+  bindPrecision(){
+    const w=this.w,win=w.dom.defaultView,pad=this.buttons.fine;
+    const finish=(e,cancel)=>{
+      const g=this.fineDrag;
+      if(!g||g.id!==e.pointerId)return;
+      if(g.frame)win.cancelAnimationFrame(g.frame);
+      if(cancel){this.choice=g.base;this.preview();}
+      else if(g.moved)this.adjust(g.base,(e.clientX-g.x)/5,(e.clientY-g.y)/5);
+      this.fineDrag=null;
+      if(pad.hasPointerCapture?.(g.id))pad.releasePointerCapture(g.id);
+    };
+    pad.addEventListener('pointerdown',e=>{
+      if(!this.choice||this.fineDrag||this.path.drag||e.button!==0||e.isPrimary===false)return;
+      e.preventDefault();pad.setPointerCapture(e.pointerId);
+      this.fineDrag={base:this.choice,x:e.clientX,y:e.clientY,id:e.pointerId};
+    });
+    pad.addEventListener('pointermove',e=>{
+      const g=this.fineDrag;
+      if(!g||g.id!==e.pointerId)return;
+      g.dx=(e.clientX-g.x)/5;g.dy=(e.clientY-g.y)/5;
+      g.moved=true;
+      if(!g.frame)g.frame=win.requestAnimationFrame(()=>{
+        g.frame=0;
+        if(g===this.fineDrag)this.adjust(g.base,g.dx,g.dy);
+      });
+    });
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(type,e=>finish(e,type!=='pointerup'));
+    const arrows={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+    const key=e=>{
+      if(!this.choice||this.root.hidden||this.fineDrag||this.path.drag||e.ctrlKey||e.altKey||e.metaKey||
+        e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,a,[role="dialog"]'))return;
+      if(e.key==='Enter'&&e.target?.closest?.('button')&&e.target!==pad)return;
+      if(e.key!=='Escape'&&e.key!=='Enter'&&!Object.hasOwn(arrows,e.key))return;
+      e.preventDefault();e.stopImmediatePropagation();
+      if(e.key==='Escape')this.discard();
+      else if(e.key==='Enter'){if(!e.repeat)this.buttons.confirm.click();}
+      else{
+        const [x,y]=arrows[e.key],step=e.shiftKey ? .25 : 1;
+        this.adjust(this.choice,x*step,y*step);
+      }
+    };
+    const blur=()=>{if(this.choice||this.path.drag)this.discard();};
+    win.addEventListener('keydown',key,true);
+    win.addEventListener('blur',blur);
+    this.unbindPrecision=()=>{win.removeEventListener('keydown',key,true);win.removeEventListener('blur',blur);};
+  }
   controls(){
     const w=this.w,doc=w.dom;
     const add=(tag,cls)=>{
@@ -447,10 +568,36 @@ export default class WorkshopMeasure {
     const button=(row,key,title,fn)=>{
       const e=add('button','');e.type='button';e.textContent=title;
       row.appendChild(e);buttons[key]=e;
-      e.onclick=()=>Promise.resolve().then(fn).catch(err=>w.studio.message(err.message));
+      const run=()=>Promise.resolve().then(fn).catch(err=>w.studio.message(err.message));
+      // A browser may suppress a synthetic click after a drag. Touch and
+      // stylus activate on a release inside the button, once per gesture.
+      let contact,handled=false;
+      e.onpointerdown=event=>{
+        handled=event.pointerType==='touch'||event.pointerType==='pen';
+        if(!handled||event.button!==0||event.isPrimary===false||e.disabled)return;
+        contact={id:event.pointerId,x:event.clientX,y:event.clientY};
+      };
+      e.onpointercancel=e.onlostpointercapture=()=>{contact=null;};
+      e.onpointerup=event=>{
+        if(!contact||contact.id!==event.pointerId)return;
+        const {x,y}=contact,box=e.getBoundingClientRect();
+        contact=null;
+        if(!e.disabled&&event.clientX>=box.left&&event.clientX<=box.right&&event.clientY>=box.top&&event.clientY<=box.bottom&&
+          Math.hypot(event.clientX-x,event.clientY-y)<14)run();
+      };
+      e.onclick=event=>{if(!handled||event.detail===0)run();};
     };
     const title=add('strong','');title.textContent='Metro';bar.appendChild(title);
     this.readout=add('output','');bar.appendChild(this.readout);
+    const compact=mini=>{
+      root.classList.toggle('meter-compact',mini);
+      buttons.options.textContent=mini?'Opciones':'Ocultar';
+      buttons.options.setAttribute('aria-expanded',String(!mini));
+    };
+    button(bar,'options','Opciones',()=>compact(!root.classList.contains('meter-compact')));
+    buttons.options.className='meter-toggle';
+    this.touch=!!doc.defaultView.matchMedia?.('(pointer: coarse)').matches;
+    compact(this.touch||!!doc.defaultView.matchMedia?.('(max-height: 540px)').matches);
     button(bar,'close','×',()=>w.setMode('select'));buttons.close.setAttribute('aria-label','Cerrar metro');
     const modesRow=add('div','meter-options'),settings=add('div','meter-options');
     root.appendChild(modesRow);root.appendChild(settings);
@@ -461,18 +608,27 @@ export default class WorkshopMeasure {
     buttons.new.className='meter-new';buttons.new.title='Terminar el recorrido e iniciar otro';
     button(settings,'undo','Deshacer',()=>this.undo());
     this.result=add('div','meter-result');root.appendChild(this.result);
+    const placement=add('div','meter-placement');root.appendChild(placement);
+    button(placement,'fine','Ajuste fino',()=>{});
+    buttons.fine.className='meter-fine';buttons.fine.title='Desliza para ajustar o usa las flechas del teclado';
+    button(placement,'confirm','Fijar A',()=>this.confirm());
+    buttons.confirm.className='meter-confirm';buttons.confirm.title='Confirmar la posición (Intro)';
+    button(placement,'cancel','Cancelar',()=>this.discard());
+    buttons.cancel.className='meter-cancel';buttons.cancel.title='Descartar la vista previa (Esc)';
+    this.bindPrecision();
     for(const type of ['pointerdown','pointerup','touchstart','touchend','keydown','keyup','wheel','click'])root.addEventListener(type,e=>e.stopPropagation());
   }
   sync(){
     const w=this.w,show=this.active&&!w.inputBlocked&&!w.ctx.vrMode&&w.editable;
     if(this.root&&this.root.hidden===show)this.root.hidden=!show;
-    if(this.path.pins&&(w.mode!=='distance'||w.inputBlocked))this.path.pins.visible=false;
+    if(this.choice&&(!this.active||w.inputBlocked||this.choice.vr!==!!w.ctx.vrMode)){this.choice=null;this.fineDrag=null;this.hint='';w.view?.preview([]);}
+    if(this.path.pins&&(!this.active||w.inputBlocked))this.path.pins.visible=false;
     if(!this.active||w.inputBlocked||!w.ctx.vrMode){
       if(this.caption)this.caption.visible=false;
     }
     if(!show||!this.root)return;
     const hint=this.hint||this.activeHint;
-    const key=[w.mode,hint,!!w.measurePending,this.axis,this.unit,this.snap,this.part,w.points.length,w.revision].join('|');
+    const key=[w.mode,hint,!!this.choice,this.action,!!this.path.drag,!!w.measurePending,this.axis,this.unit,this.snap,this.part,w.points.length,w.revision].join('|');
     if(this.last===key)return;
     this.last=key;
     const buttons=this.buttons;
@@ -482,15 +638,24 @@ export default class WorkshopMeasure {
     buttons.snap.hidden=w.mode==='dimensions';buttons.snap.textContent=this.snap?'Imán ✓':'Imán';
     buttons.snap.setAttribute('aria-pressed',String(this.snap));
     buttons.part.hidden=w.mode!=='dimensions';buttons.part.textContent=this.part?'Pieza':'Conjunto';
-    buttons.finish.hidden=w.mode!=='area';buttons.finish.disabled=w.points.length<3;
+    buttons.finish.hidden=w.mode!=='area';buttons.finish.disabled=w.points.length<3||!!this.choice;
+    const ready=this.choice&&!w.measurePending&&!this.path.drag;
+    buttons.confirm.disabled=!ready||!!this.choice?.hit.draft;
+    buttons.confirm.textContent=this.action;
+    buttons.fine.disabled=buttons.cancel.disabled=!ready;
+    buttons.fine.hidden=w.mode==='dimensions';
+    buttons.undo.disabled=!!w.measurePending;
     buttons.new.hidden=w.mode!=='distance';buttons.new.disabled=!!w.measurePending;
     this.readout.textContent=hint;
-    this.result.textContent=this.summary||(w.mode==='distance'?'Toca A y B o arrastra de A a B. Sigue con C.':'');
+    const guide=w.mode==='dimensions'?'Selecciona un objeto y confirma.':
+      this.choice?(this.touch?'Desliza sobre Ajuste fino para mover la punta.':'Flechas para ajustar · Intro para confirmar'):
+      'Apunta y pulsa «'+this.action+'».';
+    this.result.textContent=this.summary||guide;
   }
   clear(){
     this.path.clear();this.mouse=null;this.last='';this.hint='';
     if(this.caption){this.w.view.disposeNode(this.caption);this.caption=null;}
     if(this.root)this.root.hidden=true;
   }
-  dispose(){this.clear();this.root?.remove();}
+  dispose(){this.unbindPrecision?.();this.clear();this.root?.remove();}
 }

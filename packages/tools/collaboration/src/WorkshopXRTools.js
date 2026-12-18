@@ -324,10 +324,12 @@ export default class WorkshopXRTools {
       else{
         row(336,[['ray','Rayo',()=>{m.free=false;},!m.free],['tip','Punta en el aire',()=>{m.free=true;},m.free],['snap','Imán a vértices',()=>m.cycle('snap'),m.snap]]);
         if(w.mode==='distance')row(438,['Libre','X','Y','Z'].map((label,i)=>['axis'+i,label,()=>{m.axis=i;m.refresh();},m.axis===i]));
-        if(w.mode==='area')row(438,[['finish','Cerrar área · '+w.points.length+' puntos',()=>w.finishMeasure()]]);
+        if(w.mode==='area')row(438,[['finish','Cerrar área · '+w.points.length+' puntos',()=>{if(!m.choice)return w.finishMeasure();}]]);
       }
       d.fillStyle='#a7f5de';d.font='bold 34px sans-serif';d.fillText(m.activeHint,512,565,920);
-      if(m.summary)d.fillText(m.summary,512,631,920);
+      if(m.choice)row(604,[['confirm-measure',m.action,()=>{this.close();return m.confirm();},true],
+        ['cancel-measure','Cancelar',()=>m.discard()]]);
+      else if(m.summary)d.fillText(m.summary,512,631,920);
     }else{
       row(110,[['draw','Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>changeMode('pen3d'),w.mode==='pen3d'],['erase','Borrar',()=>changeMode('erase'),w.mode==='erase']]);
       row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&w.mode!=='erase'&&!note&&w.brush===key]));
