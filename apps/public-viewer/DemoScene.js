@@ -93,12 +93,12 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     if(driving.id)result=driving.unmount();else if(vehicle)result=driving.boardAndStart(vehicle.id);else notice('Acércate al montacargas y selecciona Subir en el menú.');
     input.reset();return result;
   };
-  function focusMonitor() {
-    const workshop = ctx.workshop;
-    const item = workshop?.items.find(row => row.kind === 'browser' && row.type !== 'presentation');
+  function focusMonitor(kind='browser') {
+    const workshop = ctx.workshop,board=kind==='board';
+    const item = workshop?.items.find(row => row.kind === kind && row.type !== 'presentation');
     const panel = item && workshop.view.nodes.get(item.id);
     if (!panel || ctx.vrMode || ctx.drivingVehicle) {
-      notice('Vuelve al recorrido a pie para ir al monitor.');
+      notice(board?'Vuelve al recorrido a pie para ir a la pizarra.':'Vuelve al recorrido a pie para ir al monitor.');
       return;
     }
     if (!pose(ctx,'walk')) return;
@@ -106,7 +106,8 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     byId('overview').textContent = 'Vista general';
     workshop.setMode('select');
     workshop.view.restoreFrame(panel);
-    const screen = panel.node.userData.browserPanel;
+    panel.bar?.setMode('open');
+    const screen = board ? panel.planes.find(face=>face.userData.workshopBoard) : panel.node.userData.browserPanel;
     screen.updateWorldMatrix(true,false);
     const center = screen.getWorldPosition(new THREE.Vector3());
     const normal = screen.getWorldDirection(new THREE.Vector3());
@@ -122,10 +123,13 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
       clear = true;
       break;
     }
-    if (!clear) {notice('Despeja el pasillo frente al monitor para acercarte.');return;}
+    if (!clear) {notice('Despeja el pasillo frente al panel para acercarte.');return;}
     camera.position.copy(eye);
     camera.lookAt(center);
     cameraRig.updateWorldMatrix(true,true);
+    ctx.resetCollisionPose?.();
+    if(board)workshop.stationAction('draw',item.id);
+    return panel;
   }
   const controls = mountPublicControls(browser,{
     sceneId, notice, openEditor, overview:()=>overview, progress:()=>ctx.demo?.monitors?.progress,

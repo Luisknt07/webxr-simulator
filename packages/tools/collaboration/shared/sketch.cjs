@@ -1,0 +1,81 @@
+'use strict';
+
+// Lengths are metres, in board coordinates or in the scene. Shape outlines are
+// saved as ordinary vertices, so an older viewer can still display the drawing.
+const brushes = {marker:'Marcador',pencil:'Lápiz',brush:'Pincel',highlight:'Resaltador',spray:'Aerosol'};
+const lines = {solid:'Continua',dash:'Guiones',dot:'Puntos',dashdot:'Trazo y punto'};
+const shapes = {free:'Libre',line:'Recta',arrow:'Flecha',rect:'Rectángulo',ellipse:'Elipse',triangle:'Triángulo',note:'Nota adhesiva'};
+const colors = ['#162731','#64748b','#ffffff','#1268b5','#159dcc','#0a9589','#239866','#8eb535',
+  '#f2c12e','#e97824','#e14343','#ca387a','#bd63c5','#7249bd','#3d4bb8','#88503a'];
+const papers = ['#ffe382','#a1f1c5','#a9ddff','#ffb4cd','#d6baff','#ffc190'];
+const tips = {marker:8,pencil:3,brush:14,highlight:24,spray:32};
+const noteSize = [.46,.29];
+const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
+
+function validate(input,out) {
+  for (const [field,values] of [['brush',brushes],['line',lines],['shape',shapes]]) {
+    if (input[field]===undefined) continue;
+    if (typeof input[field]!=='string' || !Object.hasOwn(values,input[field])) throw Error('Opción de dibujo no válida.');
+    out[field]=input[field];
+  }
+  if (input.opacity!==undefined) {
+    if (!Number.isFinite(input.opacity) || input.opacity<.1 || input.opacity>1) throw Error('Opacidad no válida.');
+    out.opacity=input.opacity;
+  }
+  if (input.phase!==undefined) {
+    if (!Number.isFinite(input.phase)||input.phase<0||input.phase>1e8) throw Error('Fase de trazo no válida.');
+    out.phase=input.phase;
+  }
+  if (input.pressure!==undefined) {
+    if (!Array.isArray(input.pressure) || input.pressure.length!==out.points.length ||
+        input.pressure.some(p=>!Number.isFinite(p)||p<0||p>1)) throw Error('Presión no válida.');
+    out.pressure=input.pressure.map(p=>Math.round(100*p)/100);
+  }
+  if (out.shape==='note') {
+    if (!out.boardId || out.points.length!==1 || !out.label || typeof input.label!=='string' ||
+        input.label.length>100 || /[\u0000-\u0008\u000b-\u001f]/.test(input.label)) throw Error('Escribe una nota de hasta 100 caracteres.');
+    out.points=[notePoint(out.points[0])];
+  }
+}
+function notePoint([x,y]) {
+  return [clamp(x,-.96,.96),clamp(y,-.54,.54),0];
+}
+function insideNote(note,[x,y]) {
+  const [u,v]=note.points[0];
+  return Math.abs(x-u)<=noteSize[0]/2 && Math.abs(y-v)<=noteSize[1]/2;
+}
+function editNote(target,data,normalize) {
+  if (target?.kind!=='stroke'||target.shape!=='note'||!target.boardId) throw Error('Selecciona una nota de la pizarra.');
+  if (target.revision!==data.expectedRevision) throw Error('La nota cambió. Vuelve a seleccionarla.');
+  const next=normalize({...target,label:data.label,color:data.color,points:[data.point]});
+  return {...target,...next,revision:target.revision+1};
+}
+function distance(a,b) {return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);}
+function mix(a,b,t) {return a.map((v,i)=>v+(b[i]-v)*t);}
+
+// For spatial figures use the camera axes at the start of the gesture. An XR
+// depth change is included in the second axis, keeping the diagonal exact.
+function outline(shape,a,b,right=[1,0,0],up=[0,1,0]) {
+  const length=distance(a,b);
+  if(length<.0002) return [a];
+  if(shape==='line')return [a,b];
+  const d=b.map((n,i)=>n-a[i]), dot=u=>u.reduce((n,v,i)=>n+v*d[i],0);
+  if(shape==='arrow') {
+    const x=dot(right), y=dot(up), n=Math.hypot(x,y);
+    const scale=Math.min(.11,length*.32), root=mix(b,a,scale/length);
+    const wing=k=>root.map((v,i)=>v+k*scale*.52*(n>1e-6?(x*up[i]-y*right[i])/n:right[i]));
+    return [a,b,wing(1),b,wing(-1)];
+  }
+  const x=dot(right), u=right.map(v=>v*x),v=d.map((val,i)=>val-u[i]);
+  const at=(s,t)=>a.map((val,i)=>val+s*u[i]+t*v[i]);
+  if(Math.abs(x)<.0002||Math.hypot(...v)<.0002)return [a,b];
+  if(shape==='rect') return [a,at(1,0),b,at(0,1),a];
+  if(shape==='triangle') return [at(.5,0),b,at(0,1),at(.5,0)];
+  if(shape==='ellipse') {
+    const count=clamp(Math.ceil(length*60),32,96);
+    return Array.from({length:count+1},(_,i)=>at(.5+.5*Math.cos(2*Math.PI*i/count),.5+.5*Math.sin(2*Math.PI*i/count)));
+  }
+  return [a,b];
+}
+
+module.exports={brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};

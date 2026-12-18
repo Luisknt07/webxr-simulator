@@ -10,7 +10,7 @@ export default class WorkshopMonitorAddress {
     this.hovers=new Map();
   }
 
-  open(item, surface) {
+  open(item, surface, note=false) {
     if (!surface) return;
     if (this.id===item.id && this.mesh) {
       keyboard.placeAddressPanel(this.mesh,this.workshop.ctx);
@@ -23,8 +23,9 @@ export default class WorkshopMonitorAddress {
     this.drawing=canvas.getContext('2d');
     if (!this.drawing) return;
     this.id=item.id;
-    this.value='';
-    this.cursor=0;
+    this.note=note;
+    this.value=note?this.workshop.note?.label || '':'';
+    this.cursor=this.value.length;
     this.shift=false;
     this.mode='letters';
     this.texture=this.workshop.view.texture(canvas);
@@ -32,7 +33,7 @@ export default class WorkshopMonitorAddress {
     this.texture.minFilter=THREE.LinearFilter;
     const geometry=new THREE.PlaneBufferGeometry(worldWidth,worldWidth*height/width);
     this.mesh=new THREE.Mesh(geometry,spatialPanel.material(this.texture));
-    this.mesh.name='Dirección del monitor';
+    this.mesh.name=note?'Texto de la nota':'Dirección del monitor';
     this.mesh.userData={workshopMonitorAddress:true,editorRuntimeHelper:true,editorNonCollidable:true};
     this.workshop.view.group.add(this.mesh);
     keyboard.placeAddressPanel(this.mesh,this.workshop.ctx);
@@ -88,7 +89,7 @@ export default class WorkshopMonitorAddress {
     else if (value==='symbols') this.mode=this.mode==='symbols'?'letters':'symbols';
     else {
       const insert=this.shift&&value.length===1?value.toUpperCase():value;
-      Object.assign(this,keyboard.edit(this.value,this.cursor,insert,2048));
+      Object.assign(this,keyboard.edit(this.value,this.cursor,insert,this.note?100:2048));
       if (value.length===1 && value.toUpperCase()!==value.toLowerCase()) this.shift=false;
     }
     this.paint();
@@ -100,6 +101,15 @@ export default class WorkshopMonitorAddress {
     this.error=null;
     this.paint();
     try {
+      if(this.note){
+        const w=this.workshop;
+        w.noteText=this.value.trim();
+        const editing=w.note?.boardId===id;
+        if(editing)await w.editNote(w.note);
+        if(this.operation!==operation)return;
+        this.close();w.paletteBoard=null;
+        w.studio.message(editing?'Nota actualizada.':'Toca la pizarra para situar una nota.');return;
+      }
       await this.workshop.setAddress(id,this.value);
       if (this.operation!==operation) return;
       const item=this.workshop.items.find(item=>item.id===id);
@@ -114,7 +124,7 @@ export default class WorkshopMonitorAddress {
 
   paint() {
     this.regions=keyboard.paintAddress(this.drawing,{value:this.value,cursor:this.cursor,mode:this.mode,shift:this.shift,
-      busy:Boolean(this.operation),error:this.error,hovered:[...this.hovers.values()]});
+      note:this.note,done:this.note?'Listo':'Abrir',busy:Boolean(this.operation),error:this.error,hovered:[...this.hovers.values()]});
     this.texture.needsUpdate=true;
   }
 }

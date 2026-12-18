@@ -11,7 +11,7 @@ const infoMessageCard=require('../../packages/render-three/src/InfoMessageCard.c
 const occlusion=require('../../packages/render-three/src/PanelOcclusion.cjs');
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function fixture(){
- const canvases=[],dom={createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,strokes:0,labels:[]},drawing={fillRect(){},strokeRect(){},fillText(text){canvas.labels.push(text);},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){canvas.strokes++;},stroke(){canvas.strokes++;}};canvas.getContext=()=>drawing;canvases.push(canvas);return canvas;}},storage=new Map(),scene=new THREE.Scene(),root=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controller=new THREE.Group(),rayContext=new THREE.Group();rayContext.name='raycasterContext';controller.add(rayContext);controller.position.set(0,1.6,0);camera.position.set(0,1.6,1);scene.add(root,camera,controller);scene.updateMatrixWorld(true);const states={},ray={states,controllers:[{controller,enabled:true,inputSource:{handedness:'left'}}],addState(name,state){states[name]=state;},activateState(){},deactivateState(){},cancelSelect(){},clearHover(){}},studio={ctx:{scene,camera,raycontrol:ray,document:dom,handedness:'right'},client:{user:{id:'me'}},editor:{root,currentProject:{id:'project'},roomId:'hall'},room:null,pose:()=>({position:[0,1.6,0],quaternion:[0,0,0,1]}),message(text){this.lastMessage=text;},guard:async fn=>fn(),immersiveMenu:{open(){},dirty:false},roomMedia:{muted:true,deafened:false,microphone:async()=>{},listen:async()=>{}}};const w=studio.workshop=new RoomWorkshop(studio,{document:dom,storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});w.tick();return{w,studio,dom,scene,root,controller,ray,canvases,storage};
+ const canvases=[],dom={createElement(tag){assert.equal(tag,'canvas');const canvas={width:0,height:0,strokes:0,labels:[]},drawing={save(){},restore(){},translate(){},scale(){},measureText(value){return{width:value.length*8};},fillRect(){},strokeRect(){},fillText(text){canvas.labels.push(text);},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){canvas.strokes++;},stroke(){canvas.strokes++;}};canvas.getContext=()=>drawing;canvases.push(canvas);return canvas;}},storage=new Map(),scene=new THREE.Scene(),root=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controller=new THREE.Group(),rayContext=new THREE.Group();rayContext.name='raycasterContext';controller.add(rayContext);controller.position.set(0,1.6,0);camera.position.set(0,1.6,1);scene.add(root,camera,controller);scene.updateMatrixWorld(true);const states={},ray={states,controllers:[{controller,enabled:true,inputSource:{handedness:'left'}}],addState(name,state){states[name]=state;},activateState(){},deactivateState(){},cancelSelect(){},clearHover(){}},studio={ctx:{scene,camera,raycontrol:ray,document:dom,handedness:'right'},client:{user:{id:'me'}},editor:{root,currentProject:{id:'project'},roomId:'hall'},room:null,pose:()=>({position:[0,1.6,0],quaternion:[0,0,0,1]}),message(text){this.lastMessage=text;},guard:async fn=>fn(),immersiveMenu:{open(){},dirty:false},roomMedia:{muted:true,deafened:false,microphone:async()=>{},listen:async()=>{}}};const w=studio.workshop=new RoomWorkshop(studio,{document:dom,storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});w.tick();return{w,studio,dom,scene,root,controller,ray,canvases,storage};
 }
 test('measurement uses world meters, planar polygon area and rejects crossings, degenerate and non-planar areas',()=>{
  assert.equal(schema.metrics([[0,0,0],[3,4,0]]).length,5);assert.deepEqual(schema.metrics([[0,0,0],[4,0,0],[4,0,3],[0,0,3]],true),{length:14,area:12});assert.throws(()=>schema.metrics([[0,0,0],[1,0,0],[2,0,0]],true));assert.throws(()=>schema.metrics([[0,0,0],[2,2,0],[0,3,0],[3,0,0]],true));assert.throws(()=>schema.metrics([[0,0,0],[1,0,0],[1,1,0],[0,1,.1]],true));assert.throws(()=>schema.webSource('data:text/html,hello'));assert.equal(schema.webSource('https://example.com/movie.mp4').type,'video');
@@ -486,6 +486,18 @@ test('catalogue surfaces are common resources and room writes reference the save
   assert.throws(()=>server.apply(guest,room,{role:'observer'},draw(boardId)),error=>error.status===403);
   const snapshot=server.apply(guest,room,{role:'participant'},draw(boardId));
   assert(snapshot.items.some(item=>item.boardId===boardId));
+  const note=server.apply(guest,room,{role:'participant'},{action:'create',item:{kind:'stroke',
+   boardId,shape:'note',color:'#ffe382',label:'Recepción',points:[[0,0,0]]}});
+  const change={action:'edit-note',id:note.id,label:'Despacho',color:'#a1f1c5',point:[.31,-.12,0],expectedRevision:1};
+  assert.throws(()=>server.apply({id:'other'},room,{role:'participant'},change),error=>error.status===403);
+  assert.throws(()=>server.apply(guest,room,{role:'observer'},change),error=>error.status===403);
+  const moved=server.apply(guest,room,{role:'participant'},change).items.find(row=>row.id===note.id);
+  assert.equal(moved.ownerId,guest.id);
+  assert.equal(moved.label,'Despacho');
+  assert.deepEqual(moved.points,[change.point]);
+  assert.throws(()=>server.apply(host,room,{role:'host'},change),error=>error.status===409);
+  server.apply(host,room,{role:'host'},{...change,expectedRevision:2,label:'Salida'});
+  assert.equal(server.read(room.id).items.find(row=>row.id===note.id).label,'Salida');
   assert.throws(()=>server.apply(guest,room,{role:'participant'},draw(schema.surfaces.itemId('board','custom-other'))),/disponible/);
   const displayId=schema.surfaces.itemId('board','custom-display');
   assert.throws(()=>server.apply(guest,room,{role:'participant'},draw(displayId)),/consulta/);
@@ -772,4 +784,116 @@ test('board undo removes every part of a gesture and the eraser follows the inpu
   await w.release(controller);
   assert.equal(w.items.filter(item=>item.boardId===id).length,0);
  } finally {f.w.dispose();}
+});
+
+test('Sketch captures small pen movements between frames, keeps pressure and grouped 3D undo',async()=>{
+ const f=fixture(),w=f.w;
+ try{
+  const {id}=await w.create('board'),entry=w.view.nodes.get(id),object=entry.planes.find(o=>o.userData.workshopBoard);
+  const hit=x=>({object,point:entry.frame.localToWorld(new THREE.Vector3(x,0,.037))});
+  w.stationAction('draw',id);w.setBrush('pencil');w.width=.001;w.line='dot';w.opacity=.65;
+  const pointer=w.pointerStroke(null,hit(0),{pointerType:'pen',pressure:.1},false);
+  pointer.move(hit(.0006),{pressure:.6});pointer.move(hit(.0015),{pressure:.9});
+  await pointer.end(false);await w.queue;
+  const ink=w.items.find(row=>row.boardId===id);
+  assert.deepEqual(ink.points,[[0,0,0],[.0006,0,0],[.0015,0,0]]);
+  assert.deepEqual(ink.pressure,[.1,.6,.9]);
+  assert.equal(ink.line,'dot');assert.equal(ink.brush,'pencil');assert.equal(ink.opacity,.65);
+  w.stationAction('pen3d',id);
+  const ray=x=>new THREE.Ray(new THREE.Vector3(x,1,0),new THREE.Vector3(0,0,-1));
+  const space=w.pointerStroke(null,ray(0),{pointerType:'mouse'},true);
+  for(let i=1;i<=140;i++)space.move(ray(.001*i),{});
+  await space.end(false);await w.queue;
+  assert.equal(w.items.filter(row=>row.kind==='stroke'&&!row.boardId).length,2);
+  await w.undoInk();assert.deepEqual(w.captureDrawings(),[ink]);
+ }finally{w.dispose();}
+});
+
+test('Sketch preserves geometric figures, notes, styles and positions through local save, edit and erase',async()=>{
+ const f=fixture(),w=f.w;
+ try {
+  const {id}=await w.create('board');
+  w.stationAction('draw',id);
+  const aim=x=>{f.controller.position.x=x;f.scene.updateMatrixWorld(true);};
+  w.setShape('note');w.noteText='Zona A';
+  aim(.1);w.press(f.controller);await w.release(f.controller);await w.queue;await flush();
+  const first=w.items.find(i=>i.shape==='note');
+  assert.equal(first.label,'Zona A');
+  w.noteText='Zona B';w.paper='#ffb4cd';await w.editNote(first);
+  aim(.1);w.press(f.controller);aim(.51);await w.release(f.controller);await w.queue;
+  const saved=w.captureDrawings();
+  assert.equal(saved.length,1);assert.equal(saved[0].label,'Zona B');
+  assert.equal(saved[0].color,'#ffb4cd');assert.equal(saved[0].points[0][0],.51);
+  await w.clearBoard(id);await w.send('restore-local-drawings',{drawings:saved});
+  assert.equal(w.items.find(i=>i.shape==='note').label,'Zona B');
+  w.setMode('erase');aim(.66);w.press(f.controller);await w.queue;
+  assert.equal(w.captureDrawings().length,0);
+ }finally{w.dispose();}
+});
+test('Sketch validates style and pressure, bounds note positions and builds finite shapes and tools',()=>{
+ const {outline,brushes,lines}=schema.sketch;
+ const {spatialStroke,instrument}=require('../../packages/tools/collaboration/src/SketchRender.js');
+ const item={kind:'stroke',boardId:'art',points:[[0,0,0],[.35,.24,0]]};
+ for(const invalid of [{brush:'x'},{shape:'__proto__'},{opacity:NaN},{line:'toString'},{pressure:[1]},{width:0},{shape:'note'}]){
+  assert.throws(()=>schema.item({...item,...invalid}));
+ }
+ const note={...item,shape:'note',label:'Etiqueta',points:[[20,-20,9]]};
+ assert.deepEqual(schema.item(note).points,[[.96,-.54,0]]);
+ assert.throws(()=>schema.item({...note,boardId:undefined}));
+ for(const shape of ['rect','ellipse','triangle','arrow','line']){
+  const points=outline(shape,...item.points);
+  if(['rect','ellipse','triangle'].includes(shape))assert(schema.sketch.distance(points[0],points.at(-1))<.00001);
+  for(const brush of Object.keys(brushes)){
+   const pen=instrument(brush,'#f13131');
+   assert(pen.children.every(o=>o.userData.equipmentComponentId));
+   const bounds=new THREE.Box3().setFromObject(pen);
+   assert(Math.abs(bounds.min.z)<.00001 && bounds.max.z<.22);
+   for(const line of Object.keys(lines)){
+    const obj=spatialStroke({shape,brush,line,points,color:'#123456',width:.008});
+    const buffer=obj.geometry.attributes.position;
+    assert(buffer.count>0&&buffer.count<60000&&buffer.array.every(Number.isFinite));
+    obj.geometry.dispose();obj.material.dispose();
+   }
+  }
+ }
+});
+
+test('Sketch XR keeps the active palette in sync and places a label with its spatial keyboard',async()=>{
+ const {w,studio,controller,scene}=fixture();
+ try{
+  studio.ctx.vrMode=true;
+  const {id}=await w.create('board');
+  w.stationAction('sketch',id);w.tick();
+  const entry=w.view.nodes.get(id);
+  const option=key=>entry.boardTools.find(tool=>tool.userData.sketchSetting===key);
+  assert.equal(option('color').visible,true);
+  const before=option('color').material.map.version;
+  w.stationAction('sketch:color',id);w.tick();
+  assert(option('color').material.map.version>before);
+  w.stationAction('sketch:note',id);w.tick();
+  const kb=w.monitorAddress;
+  assert(kb.mesh?.visible && kb.note && w.controlsState.colliderMesh.includes(kb.mesh));
+  for(const key of 'caja 4')kb.key(key);
+  await kb.apply();
+  assert.equal(w.noteText,'caja 4');
+  assert.equal(kb.mesh,null);
+  controller.position.x=.15;scene.updateMatrixWorld(true);
+  w.press(controller);
+  assert.equal(w.gesture?.shape,'note');
+  await w.release(controller);await w.queue;
+  assert(w.items.some(item=>item.shape==='note'&&item.boardId===id&&item.label==='caja 4'));
+ }finally{w.dispose();}
+});
+
+test('fine spray spans the full outline with a bounded repeatable particle count',()=>{
+ const {spatialStroke}=require('../../packages/tools/collaboration/src/SketchRender.js');
+ const stroke={color:'#1268b5',brush:'spray',width:.001,line:'solid',shape:'rect',points:schema.sketch.outline('rect',[0,0,0],[5,4,0])};
+ const a=spatialStroke(stroke),b=spatialStroke(stroke);
+ try{
+  const points=a.geometry.attributes.position;
+  assert(points.count<=8000);
+  assert.deepEqual(points.array,b.geometry.attributes.position.array);
+  assert(Math.abs(points.getX(points.count-1))<.002);
+  assert(Math.abs(points.getY(points.count-1))<.01);
+ }finally{for(const mesh of [a,b]){mesh.material.dispose();mesh.geometry.dispose();}}
 });

@@ -280,10 +280,11 @@ export function setup(ctx, hall) {
     const distance = previous.distanceTo(point);
     if (lastPosition && distance < .5) return;
     const ratio = hit.distance / config.distance;
-    const size = THREE.Math.lerp(.001, config.brushSize, ratio);
+    const settings=ctx.editorGraffitiArea?.sketch;
+    const size = THREE.Math.lerp(.001, config.brushSize, ratio)*(settings?.size??1);
     // Stamp once on a tap. Space samples by brush size, including fast swipes.
     const steps = Math.max(1, Math.ceil(distance / Math.max(1, tint.width * size * .06)));
-    drawContext.globalAlpha = (1 - ratio) * config.opacity;
+    drawContext.globalAlpha = (1 - ratio) * config.opacity * (settings?.opacity??1);
     for (let i = 1; i <= steps; i++) {
       drawContext.save();
       drawContext.translate(THREE.Math.lerp(previous.x, point.x, i/steps), THREE.Math.lerp(previous.y, point.y, i/steps));

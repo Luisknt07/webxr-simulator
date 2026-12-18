@@ -5,7 +5,7 @@ export default class StationProgress extends SceneProgress {
   constructor(monitors, storage) {
     super(monitors.ctx, storage);
     this.monitors = monitors;
-    this.description = 'Crea una copia del recorrido con el progreso, la instalación y la posición de los paneles en este navegador.';
+    this.description = 'Crea una copia del recorrido con el progreso, los dibujos, la instalación y la posición de los paneles en este navegador.';
   }
 
   isCurrent() { return this.monitors.progress === this; }
@@ -32,6 +32,7 @@ export default class StationProgress extends SceneProgress {
           owner.userData.editorId, frame.position.toArray(), frame.scale.toArray(), frame.quaternion.toArray()
         ]);
     return {simulation:captureSimulation(simulation), panels, savedAt:Date.now(),
+          drawings:this.workshop?.captureDrawings?.(),
           workshopPanelPoses:this.workshop?.captureLocalPanelPoses(),
           workshop:this.workshop?.view?.capturePanelLayout?.(),
           demo:extension?.exportLedger?.() ?? operations?.exportLedger?.(), practice:editor?.practiceController?.roomLedger?.(),
@@ -75,6 +76,10 @@ export default class StationProgress extends SceneProgress {
     }
     if (data.workshopPanelPoses?.length && this.workshop) {
       await this.workshop.restoreLocalPanelPoses(data.workshopPanelPoses);
+      if (!current()) return false;
+    }
+    if(data.drawings && this.workshop && !studio?.room){
+      await this.workshop.send('restore-local-drawings',{drawings:data.drawings});
       if (!current()) return false;
     }
     this.workshop?.view?.restorePanelLayout?.(data.workshop);

@@ -92,7 +92,7 @@ function display(value, cursor, {masked=false,active=false,limit=52}={}) {
   return (start?'…':'')+visible.join('')+(end<chars.length?'…':'');
 }
 
-function paintAddress(d, {value='',cursor,mode,shift,done='Abrir',busy=false,readOnly=false,error='',hovered=[],pressed=[]}) {
+function paintAddress(d, {note=false,value='',cursor,mode,shift,done='Abrir',busy=false,readOnly=false,error='',hovered=[],pressed=[]}) {
   const {width,height}=addressPanel, colors=spatial.colors;
   if (d.clearRect) d.clearRect(0,0,width,height);
   spatial.round(d,2,2,width-4,height-4,28,colors.bg,colors.border,2);
@@ -101,10 +101,10 @@ function paintAddress(d, {value='',cursor,mode,shift,done='Abrir',busy=false,rea
   d.textBaseline='middle';
   d.font='500 28px Arial';
   d.fillStyle=value ? colors.text : colors.dim;
-  d.fillText(value ? display(value,cursor,{active:true,limit:56}) : 'Dirección HTTPS',66,57,814);
+  d.fillText(value ? display(value,cursor,{active:true,limit:56}) : note?'Texto de la nota':'Dirección HTTPS',66,57,814);
 
   const buttons=[{id:'close',value:'close',label:'×',x:910,y:26,width:68,height:62},
-    ...layout({mode,shift,field:'url',y:106,done})];
+    ...layout({mode,shift,field:note?'text':'url',y:106,done})];
   const regions=buttons.map(button=>{
     const {id,value:action,label,x,y,width,height}=button;
     const accent=action==='done', disabled=id!=='close'&&(busy||readOnly||accent&&!value.trim());

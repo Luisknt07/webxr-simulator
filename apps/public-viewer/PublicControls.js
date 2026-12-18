@@ -99,7 +99,7 @@ export function mountPublicControls(browser, {
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -174,10 +174,10 @@ export function mountPublicControls(browser, {
     await openMonitor();
     if (!events.signal.aborted) framePlayer();
   }
-  function framePlayer() {
+  function framePlayer(board) {
     if (ctx.vrMode || ctx.room !== 0) return;
-    const panel = [...ctx.workshop.view.nodes.values()].find(row=>row.item.kind==='browser' && row.item.type!=='presentation');
-    const screen = panel?.node.userData.browserPanel;
+    const panel = board || [...ctx.workshop.view.nodes.values()].find(row=>row.item.kind==='browser' && row.item.type!=='presentation');
+    const screen = board ? panel.planes.find(face=>face.userData.workshopBoard) : panel?.node.userData.browserPanel;
     if (!screen) return;
     screen.updateWorldMatrix(true,false);
     if (!screen.geometry.boundingBox) screen.geometry.computeBoundingBox();
@@ -187,10 +187,15 @@ export function mountPublicControls(browser, {
     if (distance > 6 || camera.getWorldDirection(eye.clone()).dot(center.sub(eye).normalize()) < .99) return;
     const width = screen.geometry.boundingBox.getSize(eye.clone()).x * screen.getWorldScale(eye.clone()).x;
     focus = {panel,eye:eye.clone(),zoom:camera.zoom,rotation:camera.quaternion.clone(),width,distance};
-    document.body.classList.add('watching-monitor');
+    if(!board)document.body.classList.add('watching-monitor');
     fitMonitor();
   }
   listen(byId('menu-monitor'), 'click', focusMonitor);
+  if(!museum)listen(byId('menu-sketch'),'click',()=>{
+    closeMenu();releaseTourInput();endFocus();
+    const board=openMonitor('board');
+    if(board)framePlayer(board);
+  });
   const header = document.querySelector('.viewer-header .header-actions');
   const ambience = createSceneAmbienceButton(header,()=>ctx.sceneAudio);
   const edit = createSceneEditButton(header, () => {releaseTourInput();openEditor(sceneId);});
@@ -201,7 +206,7 @@ export function mountPublicControls(browser, {
         eye:camera.getWorldPosition(eye).toArray(),
         heading:camera.quaternion.toArray(),
         anchor:ctx.desktopFlight ? ctx.desktopFlightAnchor?.position.toArray() : null,
-        watching:!!focus,overview:overview()
+        watching:focus?.panel.item.kind==='browser',board:focus?.panel.item.kind==='board'?focus.panel.item.id:undefined,overview:overview()
       };
     },
     restore(data) {
@@ -223,6 +228,8 @@ export function mountPublicControls(browser, {
       ctx.cameraRig.updateWorldMatrix(true,true);
       ctx.resetCollisionPose?.();
       if (data.watching) framePlayer();
+      const board=ctx.workshop?.view.nodes.get(data.board);
+      if(board?.item.kind==='board')framePlayer(board);
     }
   };
   const save = createSceneSaveButton(header, () => {releaseTourInput();progress()?.openPanel(view);});
@@ -288,7 +295,7 @@ export function mountPublicControls(browser, {
       button.setAttribute('aria-pressed', String(button.dataset.cameraMode === state.mode));
       button.title = state.reason || (button.dataset.cameraMode === 'drone' ? 'Volar · Q subir · E bajar' : 'Volver a caminar');
     }
-    byId('menu-monitor').disabled = !!ctx.drivingVehicle;
+    byId('menu-sketch').disabled = byId('menu-monitor').disabled = !!ctx.drivingVehicle;
     setMenuActionLabel(byId('menu-overview'),byId('overview').textContent);
     byId('menu-overview').setAttribute('aria-pressed', String(overview()));
   }

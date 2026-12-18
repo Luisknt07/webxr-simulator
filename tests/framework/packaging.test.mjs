@@ -16,7 +16,7 @@ const materialFolder = 'modules/logistica-industrial/assets/materials/pbr/';
 const controlStyles = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
   'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
-  'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/facility-layout.css',
+  'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/sketch.css', 'packages/navigation-ui/facility-layout.css',
   'packages/assistant-ui/practice-guide-avatar.css', 'packages/render-three/src/mobile-navigation.css'
 ];
 const materialFiles = [...new Set([
@@ -44,6 +44,7 @@ function fixture(t) {
   write(root, 'packages/scene-capture/scene-capture.css', '.scene-capture-toolbar{}');
   write(root, 'packages/navigation-ui/experience-header.css', '.st-app-header{}');
   write(root, 'packages/navigation-ui/workshop-browser.css', '.workshop-browser{}');
+  write(root, 'packages/navigation-ui/sketch.css', '.st-sketch{}');
   write(root, 'packages/navigation-ui/facility-layout.css', '.facility-layout{}');
   write(root, 'packages/assistant-ui/practice-guide-avatar.css', '.st-practice-guide{}');
   write(root, 'packages/render-three/src/mobile-navigation.css', '.mobile-navigation{}');

@@ -61,29 +61,42 @@ function createRouter(ctx, canvas, doc, win) {
     }
     return nearest;
   }
+  function beginSpace(event,controller,locked) {
+    // In space the pen follows the pointer ray, independently of the camera.
+    for (const source of sources) {
+      const stroke=source.buttons?.space?.(raycaster.ray,event);
+      if(!stroke)continue;
+      drag={source,controller,id:event.pointerId,locked,stroke,space:true};
+      consumeClick=true;consume(event);
+      if(!locked)canvas.setPointerCapture?.(event.pointerId);
+      break;
+    }
+  }
   function down(event) {
     if (drag) return;
     consumeClick = false;
     if (event.button !== 0 || event.target !== canvas || ctx.vrMode || ctx.renderer.xr?.isPresenting || !aim(event,true)) return;
     const controller = ctx.desktopController || ctx.camera;
     const target = nearestPanel();
-    if (!target) return;
-    const {source, entry, hit} = target;
-    if (entry.grip?.gesture || !source.valid(entry,hit,controller)) return;
     const locked = doc.pointerLockElement === canvas;
-    let button, stroke;
-    if (entry.grip && hitHandle(hit)) {
+    if (!target || !target.source.valid(target.entry,target.hit,controller)) {
+      return beginSpace(event,controller,locked);
+    }
+    const {source, entry, hit} = target;
+    if (entry.grip?.gesture) return;
+    const {buttons} = source;
+    const stroke = (!locked || buttons?.whenLocked) && buttons?.stroke?.(entry,hit,controller,event);
+    let button;
+    if (!stroke && entry.grip && hitHandle(hit)) {
       controller.userData.spatialPanelRay = raycaster.ray;
       if (!entry.grip.begin(hit,controller,ctx.camera)) {
         delete controller.userData.spatialPanelRay;
         return;
       }
-    } else {
-      const {buttons} = source;
+    } else if (!stroke) {
       if (locked && !buttons?.whenLocked) return;
-      stroke = buttons?.stroke?.(entry,hit,controller);
-      if (!stroke) button = buttons?.at?.(entry,hit.uv,hit);
-      if (!stroke && !button) return;
+      button = buttons?.at?.(entry,hit.uv,hit);
+      if (!button) return beginSpace(event,controller,locked);
     }
     drag = {source,entry,controller,id:event.pointerId,locked,button,stroke};
     consumeClick = true;
@@ -93,19 +106,23 @@ function createRouter(ctx, canvas, doc, win) {
   function move(event) {
     if (!drag || drag.id !== event.pointerId) return;
     consume(event);
-    if (drag.button || !aim(event,false)) return;
-    if (drag.stroke) drag.stroke.move(drag.entry.active ? hitOn(drag.entry) : null);
-    else drag.entry.grip.update();
+    if (drag.button) return;
+    if(!drag.stroke){if(aim(event,false))drag.entry.grip.update();return;}
+    const samples=!drag.locked && event.getCoalescedEvents?.();
+    for(const point of samples?.length ? samples.slice(-64) : [event]){
+      if(!aim(point,false))continue;
+      drag.stroke.move(drag.space?raycaster.ray:drag.entry.active?hitOn(drag.entry):null,point);
+    }
   }
   function end(event) {
     if (!drag || (event?.pointerId != null && drag.id !== event.pointerId)) return;
-    const {source,entry,controller,id,button,stroke} = drag;
+    const {source,entry,controller,id,button,stroke,space} = drag;
     drag = null;
     const released = event?.type === 'pointerup';
     if (released) consume(event);
     if (stroke) {
-      if (released && entry.active && aim(event,false)) stroke.move(hitOn(entry));
-      stroke.end(!released || !entry.active);
+      if (released && (space || entry.active) && aim(event,false)) stroke.move(space?raycaster.ray:hitOn(entry),event);
+      stroke.end(!released || (!space && !entry.active));
     } else if (button) {
       if (released && entry.active && aim(event,false)) {
         const target = nearestPanel();

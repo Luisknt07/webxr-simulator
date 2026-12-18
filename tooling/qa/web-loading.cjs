@@ -56,10 +56,15 @@ async function checkPublicControls(b,museum,mobile) {
     return [...c.camera.getWorldPosition(c.camera.position.clone()).toArray(),...c.camera.quaternion.toArray()]
       .map(n=>Math.round(n*100));
   });
+  if (!museum) {
+    await click('#viewer-menu-toggle');
+    await click('#menu-sketch');
+    await ready('smartTwinViewer.context.workshop.mode==="draw" && !document.querySelector(".st-sketch").hidden','No se abrió Sketch en la Bodega.');
+  }
   const location = await pose();
-  if (museum) await b.call(async()=>{
+  await b.call(async()=>{
     const ctx=smartTwinViewer.context,w=ctx.workshop,boardId=w.items.find(i=>i.kind==='board').id;
-    await w.send('create',{item:{kind:'stroke',boardId,points:[[0,0,0],[.1,.2,0]]}});
+    await w.send('create',{item:{kind:'stroke',boardId,shape:'note',label:'Prueba Sketch',points:[[0,0,0]]}});
   });
   await save();
   const label = (museum?'Sala':'Bodega')+(mobile?' táctil':' escritorio');
@@ -77,24 +82,28 @@ async function checkPublicControls(b,museum,mobile) {
   await click('#viewer-menu-toggle');
   await click(museum ? '#museum-stations button:nth-child(2)' : '#menu-monitor');
   await checkMonitor(b);
-  if (museum) await b.call(async()=>{
-    const c=smartTwinViewer.context,map=c.editorGraffitiArea.wall.material.map,w=c.workshop;
-    const canvas=map.image,pen=canvas.getContext('2d');
-    pen.fillStyle='#fff';pen.fillRect(0,0,canvas.width,canvas.height);map.needsUpdate=true;
+  await b.call(async museum=>{
+    const c=smartTwinViewer.context,w=c.workshop;
+    if(museum){
+      const map=c.editorGraffitiArea.wall.material.map,canvas=map.image,pen=canvas.getContext('2d');
+      pen.fillStyle='#fff';pen.fillRect(0,0,canvas.width,canvas.height);map.needsUpdate=true;
+    }
     await w.send('clear-board',{id:w.items.find(i=>i.kind==='board').id});
-  });
+  },museum);
   await save();
   await click('.st-scene-saves li button');
   await ready('!document.querySelector(".st-scene-saves[open]") && !smartTwinViewer.context.publicDialogOpen','No se restauró la copia.');
   assert.deepEqual(await pose(),location,'La copia debe recuperar la cámara del visitante.');
-  if (museum) assert(await b.call(async()=>{
-    const c=smartTwinViewer.context,canvas=c.editorGraffitiArea.wall.material.map.image,w=c.workshop;
-    if (!w.items.some(i=>i.kind==='stroke'&&i.boardId)) return false;
+  assert(await b.call(async museum=>{
+    const c=smartTwinViewer.context,w=c.workshop;
+    if (!w.items.some(i=>i.boardId&&i.shape==='note'&&i.label==='Prueba Sketch')) return false;
     await w.send('clear-board',{id:w.items.find(i=>i.kind==='board').id});
+    if(!museum)return true;
+    const canvas=c.editorGraffitiArea.wall.material.map.image;
     const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
     for (let i=0;i<data.length;i+=4) if(data[i]>data[i+1]+30) return true;
     return false;
-  }),'No se restauraron los trazos guardados en la pizarra y el muro.');
+  },museum),'No se restauraron la nota guardada o la pintura del muro.');
   return visible;
 }
 
@@ -299,11 +308,43 @@ async function checkHallTools(b,mobile) {
   await b.until(()=>b.evaluate(strokes+'.some(s=>s.points.length>=2)'),'Falta el trazo sobre la pizarra.');
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
+  const sketchClick=sel=>b.call(sel=>document.querySelector(sel).click(),sel);
+  await sketchClick('.sk-zoom');
+  await sketchClick('.sk-sheet-actions [aria-label="Acercar"]');
+  const spot=(x,y)=>b.call((x,y)=>{
+    const r=document.querySelector('.sk-paper canvas').getBoundingClientRect();
+    return {x:Math.round(r.x+x*r.width),y:Math.round(r.y+y*r.height)};
+  },x,y);
+  await press([await spot(.42,.4),await spot(.6,.6)]);
+  await b.until(()=>b.evaluate(strokes+'.some(s=>Math.abs(s.points[0][0]+.192)<.005)'),'Desvío al ampliar la pizarra.');
+  await sketchClick('.sk-sheet-actions [aria-label="Deshacer"]');
+  await sketchClick('.sk-sheet-actions [aria-label="Cerrar vista ampliada"]');
+  await sketchClick('.sk-launch');
+  await sketchClick('.sk-tabs button:nth-child(2)');
+  await sketchClick('[data-sketch=spray]');
+  await sketchClick('[data-sketch=ellipse]');
+  await sketchClick('.sk-head button');
+  await press([await point('board',-.28,.18),await point('board',.21,-.17)]);
+  const space='smartTwinViewer.context.workshop.items.filter(i=>i.kind==="stroke"&&!i.boardId)';
+  await b.until(()=>b.evaluate(space+'.some(s=>s.shape==="ellipse"&&s.brush==="spray"&&s.points.length===33)'),'El aerosol 3D no siguió al puntero delante de la pizarra.');
+  await press([await point('undo-stroke')]);
+  await b.until(()=>b.evaluate(space+'.length===0 && '+strokes+'.length===0'),'No se deshicieron los dibujos de Sketch.');
   await go('Monitor web');
   await checkMonitor(b);
   await go('Pintar muro');
   await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');
   await b.evaluate('document.querySelector(\'.museum-paint button[aria-label="Coral"]\').click()');
+  await sketchClick('.museum-paint .sk-wall');
+  const wallSettings=await b.call(()=>{
+    const inputs=document.querySelectorAll('.sk-panel .sk-range input');
+    for(const [i,value] of [26,90].entries()){
+      inputs[i].value=value;
+      inputs[i].dispatchEvent(new Event('input'));
+    }
+    return smartTwinViewer.context.editorGraffitiArea.sketch;
+  });
+  assert.deepEqual(wallSettings,{size:1.3,opacity:.9},'La paleta no ajustó el aerosol del muro.');
+  await sketchClick('.sk-head button');
   const version='smartTwinViewer.context.editorGraffitiArea.wall.material.map.version';
   const before=await b.evaluate(version);
   await press([await point(null,-.09,.05),await point(null,0,-.05),await point(null,.09,.05)]);

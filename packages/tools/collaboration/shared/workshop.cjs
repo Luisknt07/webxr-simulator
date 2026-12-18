@@ -1,4 +1,5 @@
 'use strict';
+const sketch = require('./sketch.cjs');
 const surfaces = require('./workshop-surfaces.cjs');
 const MAX_ITEMS=160,MAX_POINTS=12000,MODULES={block:[1,1,1],wall:[2,2.5,.1],floor:[2,.12,2],column:[.3,2.5,.3],beam:[2,.2,.2]};
 const KIND_LIMITS={board:12,browser:12,facility:6,measure:40};
@@ -45,21 +46,22 @@ function item(input){
   }
   if(input.kind==='board')out.size=[2.4,1.4,.06];
   if(input.kind==='stroke'){
-    out.width=input.width||.008;
-    if(!Number.isFinite(out.width)||out.width<.002||out.width>.04)fail('Grosor no válido.');
+    out.width=input.width??.008;
+    if(!Number.isFinite(out.width)||out.width<.001||out.width>.04)fail('Grosor no válido.');
     if(input.boardId!==undefined){
       if(typeof input.boardId!=='string'||!(/^[\w-]{1,80}$/.test(input.boardId)||surfaces.parseId(input.boardId)?.kind==='board'))fail('Pizarra no válida.');
       out.boardId=input.boardId;
-      if(input.strokeGroup!==undefined){
+    }
+    if(input.strokeGroup!==undefined){
         if(typeof input.strokeGroup!=='string'||!(/^[\w-]{1,80}$/).test(input.strokeGroup))fail('Identificador de trazo no válido.');
         out.strokeGroup=input.strokeGroup;
-      }
     }
   }
   if(['stroke','measure'].includes(input.kind)){
     if(!Array.isArray(input.points)||input.points.length<(out.boardId?1:2)||input.points.length>(input.kind==='stroke'?256:64))fail('Número de puntos no válido.');
     out.points=input.points.map(p=>vector(p));
     if(out.points.length>1&&!out.points.some(p=>Math.hypot(...p.map((v,i)=>v-out.points[0][i]))>.0001))fail('El trazo necesita puntos diferentes.');
+    if(input.kind==='stroke')sketch.validate(input,out);
     if(input.kind==='measure'){out.area=input.area===true;out.metrics=metrics(out.points,out.area);}
   }
   if(input.kind==='browser')Object.assign(out,webSource(input.url));
@@ -67,7 +69,7 @@ function item(input){
 }
 
 function sameBoardStroke(first, second, ownerId = second.ownerId) {
-  return Boolean(second.boardId && second.strokeGroup && first.boardId === second.boardId &&
+  return Boolean(first.kind==='stroke' && second.kind==='stroke' && second.strokeGroup && first.boardId === second.boardId &&
     first.strokeGroup === second.strokeGroup && first.ownerId === ownerId);
 }
 function stationItems(value=STATION_POSE){const base=pose(value),[x,y,z,w]=base.quaternion,length=Math.hypot(x,y,z,w),qx=x/length,qy=y/length,qz=z/length,qw=w/length,shift=amount=>[base.position[0]+amount*(1-2*(qy*qy+qz*qz)),base.position[1]+amount*2*(qx*qy+qz*qw),base.position[2]+amount*2*(qx*qz-qy*qw)];return[{...item({kind:'board',label:'Pizarra · taller colaborativo',position:shift(-1.7),quaternion:base.quaternion}),stationSlot:'board'},{...item({kind:'browser',label:'Monitor web y presentaciones',url:'smarttwin://start',position:shift(1.7),quaternion:base.quaternion}),stationSlot:'browser'}];}
@@ -139,4 +141,4 @@ function isPresentationTarget(item) {
   return item?.kind === 'browser' && ['home','website','youtube','presentation'].includes(item.type);
 }
 
-module.exports={MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};
+module.exports={sketch,MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};

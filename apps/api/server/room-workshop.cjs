@@ -64,7 +64,7 @@ class RoomWorkshop{
   } catch (error) { this.db.exec('ROLLBACK'); throw error; }
  }
 
- apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','clear-board','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');this.db.exec('BEGIN IMMEDIATE');try{
+ apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','edit-note','clear-board','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');this.db.exec('BEGIN IMMEDIATE');try{
   const current=this.read(room.id), previous=current.items||[];
   const managesStation = (data.action === 'prepare-station' || previous.some(item => item.stationSlot)) && this.projectPanels(room).managed;
   const items = managesStation ? demoWorkshopPanels.sessionItems(previous) : previous;
@@ -80,7 +80,7 @@ class RoomWorkshop{
    fail(409,'Detén la presentación antes de quitar el monitor o cambiar su dirección.','presentation_in_use');
   }
   if ((data.action === 'clear-board' && target?.allowDrawing === false) ||
-      (data.action === 'delete' && target?.boardId && this.projectTarget(room, target.boardId)?.allowDrawing === false)) {
+      (['delete','edit-note'].includes(data.action) && target?.boardId && this.projectTarget(room, target.boardId)?.allowDrawing === false)) {
    fail(403, 'La pizarra es de consulta.');
   }
   this.db.prepare('DELETE FROM studio_workshop_locks WHERE expires_at<=? OR room_id=? AND user_id IN (SELECT user_id FROM studio_members WHERE room_id=? AND (active=0 OR seen_at<? OR role=?))').run(now,room.id,room.id,now-45000,'observer');
@@ -95,15 +95,22 @@ class RoomWorkshop{
     const board=this.projectTarget(room,value.boardId)||items.find(item=>item.id===value.boardId&&item.kind==='board');
     if(!board)fail(400,'La pizarra ya no está disponible.');
     if(board.allowDrawing===false)fail(403,'La pizarra es de consulta.');
-    if(data.continuation === true && !items.some(part => schema.sameBoardStroke(part,value,user.id))) {
+   }
+   if(data.continuation === true && !items.some(part => schema.sameBoardStroke(part,value,user.id))) {
      fail(409,'El trazo se borró mientras se dibujaba.','workshop_stroke_removed');
-    }
    }
    const added={...value,id:randomUUID(),ownerId:user.id,revision:1};items.push(added);result.id=added.id;
   }else{if(!target)fail(404,'El elemento ya no está disponible.');if(lock&&lock.user_id!==user.id)fail(409,'Otra persona está moviendo este elemento.','workshop_locked');
    if(data.action==='lock'){if(data.token!==undefined&&(!lock||lock.token!==data.token))fail(409,'La reserva anterior ya no está activa.','workshop_lock_expired');const token=data.token||randomUUID(),leaseId=data.token&&lock.lease_id||randomUUID();this.db.prepare('INSERT INTO studio_workshop_locks(room_id,item_id,user_id,token,expires_at,lease_id) VALUES(?,?,?,?,?,?) ON CONFLICT(room_id,item_id) DO UPDATE SET user_id=excluded.user_id,token=excluded.token,expires_at=excluded.expires_at,lease_id=excluded.lease_id').run(room.id,target.id,user.id,token,now+6000,leaseId);result={token,leaseId};}
    if(data.action==='release'){if(lock){if(data.token!==lock.token)fail(409,'La reserva anterior ya terminó.','workshop_lock_expired');this.db.prepare('DELETE FROM studio_workshop_locks WHERE room_id=? AND item_id=? AND token=?').run(room.id,target.id,data.token);}}
 
+   if(data.action==='edit-note'){
+    if(user.id!==target.ownerId && user.id!==room.host_id)fail(403,'Solo el autor o el creador puede editar esta nota.');
+    if(target.revision!==data.expectedRevision)fail(409,'La nota cambió. Vuelve a seleccionarla.','workshop_conflict');
+    const board=this.projectTarget(room,target.boardId)||items.find(item=>item.id===target.boardId&&item.kind==='board');
+    if(!board||board.allowDrawing===false)fail(403,'La pizarra no admite cambios.');
+    try{items[targetIndex]=schema.sketch.editNote(target,data,schema.item);}catch(error){fail(400,error.message);}
+   }
    if(data.action==='transform'){
     if(!lock||lock.token!==data.token)fail(409,'Reserva el elemento antes de moverlo.','workshop_lock_required');
     if(target.revision!==data.expectedRevision)fail(409,'El elemento cambió; vuelve a seleccionarlo.','workshop_conflict');

@@ -1,0 +1,246 @@
+import * as THREE from 'three';
+import sketch from '../shared/sketch.cjs';
+
+const {distance,mix}=sketch;
+
+// A short quadratic fillet keeps endpoints and intentional corners exact.
+// Never interpolate across a lift, a clipped border or a geometric vertex.
+function path(stroke) {
+  const {points,pressure,shape}=stroke;
+  if(points.length<3 || shape!=='free')return points;
+  const result=[points[0]];
+  for(let i=1;i<points.length-1;i++) {
+    const a=points[i-1],b=points[i],c=points[i+1],ab=distance(a,b),bc=distance(b,c);
+    if(pressure || distance(a,c)**2 < ab*ab+bc*bc || ab<.0003 || bc<.0003) result.push(b);
+    else {
+      const radius=Math.min(.003,ab*.45,bc*.45);
+      const p=mix(b,a,radius/ab),q=mix(b,c,radius/bc);
+      result.push(p,mix(mix(p,b,.5),mix(b,q,.5),.5),q);
+    }
+  }
+  result.push(points[points.length-1]);
+  return result;
+}
+function weight(stroke,index,count) {
+  const force=stroke.pressure ? .35+.95*stroke.pressure[index] : 1;
+  const taper=stroke.brush==='brush' && stroke.shape==='free' && count>2 ?
+    .38+.62*Math.min(1,index/3,(count-1-index)/3) : 1;
+  return stroke.width*force*taper;
+}
+function opacity(s) {
+  return (s.opacity??1)*(s.brush==='highlight' ? .4 :s.brush==='pencil' ? .84 :1);
+}
+function pattern(s) {
+  const w=Math.max(.004,s.width);
+  return ({dash:[5,2.5],dot:[.04,2.2],dashdot:[5,2,.04,2]}[s.line]||[]).map(n=>n*w);
+}
+function random() {
+  let seed=36213;
+  return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+}
+function note(d,s,x,y,scale) {
+  const w=scale*sketch.noteSize[0],h=scale*sketch.noteSize[1];
+  d.save();
+  d.translate(x-w/2,y-h/2);
+  d.fillStyle='#14213236';d.fillRect(w*.014,h*.025,w,h);
+  d.fillStyle=s.color;d.fillRect(0,0,w,h);
+  d.fillStyle='#00000012';d.fillRect(0,0,w,h*.16);
+  d.fillStyle='#ffffffaa';d.beginPath();d.moveTo(w*.88,h);d.lineTo(w*.88,h*.82);d.lineTo(w,h*.82);d.fill();
+  const rgb=parseInt(s.color.slice(1),16);
+  d.fillStyle=((rgb>>16)*.299+(rgb>>8&255)*.587+(rgb&255)*.114)>148?'#1b2935':'#ffffff';
+  d.textAlign='left';d.textBaseline='middle';
+  // Wrap long words and identifiers without rendering user text as markup.
+  const text=s.label.trim().replace(/\s+/g,' ');
+  const font=Math.min(w*.115,w*1.04/Math.sqrt(text.length+1));
+  d.font='600 '+font+'px system-ui, sans-serif';
+  const lines=[];let row='';
+  for(const c of text) {
+    if(d.measureText(row+c).width>w*.86){lines.push(row);row='';}
+    row+=c;
+  }
+  if(row)lines.push(row);
+  const step=Math.min(font*1.2,h*.72/lines.length);
+  d.scale(1,Math.min(1,step/font));
+  lines.forEach((line,i)=>d.fillText(line.trim(),w*.065,(h*.53+(i-(lines.length-1)/2)*step)/Math.min(1,step/font),w*.86));
+  d.restore();
+}
+
+export function paintStroke(d,s,w,h) {
+  const k=w/2.4, ky=h/1.4;
+  const xy=p=>[w/2+p[0]*k,h/2-p[1]*ky];
+  if(s.shape==='note') {note(d,s,...xy(s.points[0]),k);return;}
+  const points=path(s),n=points.length;
+  d.save?.();
+  d.strokeStyle=d.fillStyle=s.color;
+  d.lineJoin='round'; d.lineCap=s.brush==='highlight'?'square':'round';
+  d.globalAlpha=opacity(s);
+  const dash=pattern(s);
+  d.setLineDash?.(dash.map(x=>x*k));
+  d.lineDashOffset=-(s.phase||0)*k;
+  d.lineWidth=s.width*k;
+  if(s.brush==='spray') {
+    d.globalAlpha*=.65;
+    aerosol(s,5500,(p,span,rng)=>{
+      const [x,y]=xy(p),angle=rng()*Math.PI*2,r=rng()*span*k*.65;
+      const size=Math.max(1,span*k*(.02+rng()*.05));
+      d.fillRect(x+Math.cos(angle)*r-size/2,y+Math.sin(angle)*r-size/2,size,size);
+    });
+  } else if(n===1) {
+    d.beginPath();d.arc(...xy(points[0]),weight(s,0,n)*k/2,0,Math.PI*2);d.fill();
+  } else if((s.pressure||s.brush==='brush')&&!dash.length && s.brush!=='highlight'){
+    for(let i=1;i<n;i++){
+      d.lineWidth=k*weight(s,i,n);
+      d.beginPath();d.moveTo(...xy(points[i-1]));d.lineTo(...xy(points[i]));d.stroke();
+    }
+  } else {
+    d.beginPath();
+    for(let i=0;i<n;i++) d[i?'lineTo':'moveTo'](...xy(points[i]));
+    d.stroke();
+  }
+  d.restore?.();
+}
+
+function segments(s,emit) {
+  const points=path(s),dash=pattern(s);
+  // Large outlines still reach their endpoint. Increase spacing when the
+  // pattern would exceed the shared geometry budget for one packet.
+  if(dash.length){
+    let length=0;
+    for(let i=1;i<points.length;i++)length+=distance(points[i-1],points[i]);
+    const scale=Math.max(1,length*dash.length/(1600*dash.reduce((a,b)=>a+b,0)));
+    for(let i=0;i<dash.length;i++)dash[i]*=scale;
+  }
+  let index=0,left=dash[0],count=0;
+  if(dash.length){
+    let phase=(s.phase||0)%dash.reduce((a,b)=>a+b,0);
+    while(phase>=left){phase-=left;index=(index+1)%dash.length;left=dash[index];}
+    left-=phase;
+  }
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],length=distance(a,b);
+    if(length<.00001)continue;
+    const w=weight(s,i,points.length);
+    if(!dash.length){emit(a,b,w);continue;}
+    let offset=0;
+    while(offset<length && count++<2600) {
+      const end=Math.min(length,offset+left);
+      if(index%2===0)emit(mix(a,b,offset/length),mix(a,b,end/length),w);
+      left-=end-offset;offset=end;
+      if(left<.000001){index=(index+1)%dash.length;left=dash[index];}
+    }
+    if(count>=2600)break;
+  }
+}
+
+// Distribute the paint budget over all visible segments, including the last.
+// A deterministic seed keeps the spray identical on replay and across clients.
+function aerosol(s,budget,emit) {
+  const rng=random(),parts=[];
+  let total=0;
+  segments(s,(a,b,w)=>{
+    total+=Math.max(1,Math.min(budget,distance(a,b)*65/w));
+    parts.push({a,b,w,total});
+  });
+  if(!parts.length){
+    for(let i=0;i<54;i++)emit(s.points[0],s.width,rng);
+    return;
+  }
+  const factor=Math.min(1,budget/total);
+  let offset=0;
+  for(const {a,b,w,total} of parts){
+    const n=Math.round(total*factor)-offset;
+    for(let i=0;i<n;i++)emit(mix(a,b,(i+rng())/n),w,rng);
+    offset+=n;
+  }
+}
+
+// A single bounded geometry per packet, even for dotted ink and aerosol.
+export function spatialStroke(s) {
+  const vertices=[],faces=[],spray=s.brush==='spray';
+  const axis=new THREE.Vector3(),u=new THREE.Vector3(),v=new THREE.Vector3();
+  const sides=s.brush==='highlight'?4:7;
+  if(spray)aerosol(s,8000,(p,w,rng)=>{
+    for(const value of p)vertices.push(value+(rng()+rng()-1)*w*.7);
+  });
+  else segments(s,(a,b,w)=>{
+    axis.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+    const base=vertices.length/3;
+    axis.normalize();
+    u.set(0,0,1);
+    if(Math.abs(axis.z)>.96)u.set(0,1,0);
+    u.cross(axis).normalize();v.crossVectors(axis,u);
+    const end=w*.42,thick=s.brush==='highlight' ? .22 :1;
+    for(const [point,sign] of [[a,-1],[b,1]]){
+      for(let i=0;i<sides;i++){
+        const angle=i*2*Math.PI/sides,r=Math.cos(angle)*w*.5,t=Math.sin(angle)*w*.5*thick;
+        vertices.push(point[0]+u.x*r+v.x*t,point[1]+u.y*r+v.y*t,point[2]+u.z*r+v.z*t);
+      }
+      vertices.push(point[0]+axis.x*sign*end,point[1]+axis.y*sign*end,point[2]+axis.z*sign*end);
+    }
+    for(let i=0;i<sides;i++){
+      const p=base+i,q=base+(i+1)%sides,r=p+sides+1,t=q+sides+1;
+      faces.push(p,q,r,q,t,r,base+sides,q,p,base+2*sides+1,r,t);
+    }
+  });
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  const color=new THREE.Color(s.color).convertSRGBToLinear(),alpha=opacity(s);
+  const material={color,toneMapped:false,transparent:alpha<1,opacity:alpha,depthWrite:alpha===1};
+  if(spray)return new THREE.Points(geo,new THREE.PointsMaterial({...material,size:Math.max(.001,s.width*.073)}));
+  geo.setIndex(faces);
+  return new THREE.Mesh(geo,new THREE.MeshBasicMaterial(material));
+}
+
+// Local origin is the writing tip. Positive Z follows the shaft towards the
+// hand, so changing the instrument cannot shift the contact point.
+export function instrument(kind,ink) {
+  const tool=new THREE.Group();
+  tool.name=sketch.brushes[kind]||'Borrador';
+  const steel='#b4c0ce',rubber='#243745',ivory='#f0eee2';
+  function part(id,geometry,z,color,metal=0) {
+    const material=new THREE.MeshStandardMaterial({color:new THREE.Color(color).convertSRGBToLinear(),roughness:metal ? .3 :.56,metalness:metal});
+    const p=new THREE.Mesh(geometry,material);
+    p.name=id;p.userData.equipmentComponentId='sketch-'+kind+'-'+id;
+    p.position.z=z;tool.add(p);return p;
+  }
+  function shaft(id,z,start,end,r0,r1,color,metal=0,n=12) {
+    const g=new THREE.CylinderBufferGeometry(r1,r0,end-start,n);
+    g.rotateX(Math.PI/2);
+    return part(id,g,z+(start+end)/2,color,metal);
+  }
+  if(kind==='pencil') {
+    shaft('grafito',0,0,.005,.00055,.0016,ink);
+    shaft('cedro',0,.005,.019,.0016,.0047,'#eac294',0,6);
+    shaft('cuerpo',0,.019,.156,.0047,.0047,'#f5b835',0,6);
+    shaft('virola',0,.156,.169,.0048,.0048,steel,.8);
+    shaft('goma',0,.169,.177,.0044,.0044,'#ed9782');
+  } else if(kind==='brush') {
+    shaft('punta',0,0,.016,.0007,.0059,ink);
+    shaft('cerdas',0,.016,.029,.0059,.005,'#9c5732');
+    shaft('virola',0,.029,.063,.0052,.0045,steel,.85);
+    shaft('anillo',0,.054,.057,.0049,.0049,rubber);
+    shaft('mango',0,.063,.109,.0044,.006,'#236761');
+    shaft('cola',0,.109,.201,.006,.0025,'#236761');
+  } else if(kind==='spray') {
+    const body=shaft('bote',0,-.068,.068,.032,.032,ivory,0,20);
+    const cap=shaft('hombro',0,.068,.083,.032,.012,steel,.7,20);
+    const band=shaft('etiqueta',0,-.037,.038,.0323,.0323,ink,0,20);
+    const base=shaft('base',0,-.071,-.067,.033,.033,steel,.75,20);
+    const top=shaft('pulsador',0,.083,.097,.01,.01,rubber);
+    for(const p of [body,cap,band,base,top]){p.position.y=p.position.z-.09;p.position.z=.034;p.rotation.x=-Math.PI/2;}
+    shaft('boquilla',0,0,.025,.004,.004,ink);
+  } else if(kind==='erase') {
+    part('fieltro',new THREE.BoxBufferGeometry(.075,.034,.009),.0045,rubber);
+    part('agarre',new THREE.BoxBufferGeometry(.076,.035,.021),.0195,'#37a79c');
+  } else {
+    const chisel=kind==='highlight';
+    if(chisel)part('bisel',new THREE.BoxBufferGeometry(.012,.003,.009),.0045,ink).rotation.z=-.45;
+    else shaft('punta',0,0,.009,.0018,.0039,ink);
+    shaft('cuello',0,.009,.021,.0055,.009,rubber);
+    shaft('agarre',0,.021,.054,.0091,.0091,ink);
+    shaft('cuerpo',0,.054,.128,.009,.009,chisel?ink:ivory);
+    shaft('tapa',0,.128,.153,.01,.01,ink);
+    part('clip',new THREE.BoxBufferGeometry(.006,.002,.038),.132,rubber).position.y=.0105;
+  }
+  return tool;
+}

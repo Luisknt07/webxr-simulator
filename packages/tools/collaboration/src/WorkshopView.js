@@ -1,3 +1,4 @@
+import {instrument,paintStroke,spatialStroke} from './SketchRender.js';
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import surfaces from '../shared/workshop-surfaces.cjs';
@@ -22,20 +23,25 @@ export default class WorkshopView{
  block(parent,size,position,color='#294a52'){const mesh=new THREE.Mesh(new THREE.BoxBufferGeometry(...size),new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.12}));mesh.position.fromArray(position);parent.add(mesh);return mesh;}
  button(parent,id,action,title,x,y,width=.52,color){const face=this.label(title,width,.15,256,color);face.position.set(x,y,.115);face.userData.workshopAction=action;face.userData.workshopId=id;parent.add(face);this.controls.push(face);return face;}
  tools(node,item) {
-  const tools=[['draw','Pizarra',item.color || '#1268b5'],['pen3d','Marcador 3D','#bd63c5'],['erase','Borrador','#557b77'],['select','Terminar','#294a52']];
-  const propY = -.76, paletteY = -1.10;
-  tools.forEach(([action,title,color],i)=>{
-   const x=-.9+i*.6;
-   this.button(node,item.id,action,title,x,-.92,.54);
-   if(i<2){
-    const pen=new THREE.Mesh(new THREE.CylinderBufferGeometry(.009,.012,.17,10),new THREE.MeshStandardMaterial({color,roughness:.45}));
-    pen.rotation.x=Math.PI/2;pen.position.set(x,propY,.08);pen.userData.workshopAction=action;node.add(pen);
-    this.block(node,[.025,.025,.045],[x,propY,.16],color).userData.workshopAction=action;
-   }else this.block(node,[.14,.035,.07],[x,propY,.08],color).userData.workshopAction=action;
-  });
+  const tools=[['draw','Pizarra'],['pen3d','Lápiz 3D'],['sketch','Sketch'],['erase','Borrador'],['select','Terminar']];
+  const paletteY=-1.10;
+  tools.forEach(([action,title],i)=>this.button(node,item.id,action,title,-.96+i*.48,-.92,.444));
+  for (const [i,kind] of ['marker','pencil','brush','highlight','spray','erase'].entries()){
+   const tool=instrument(kind,[item.color||'#1268b5','#374151','#cc4a53','#e6b326','#ac6de0','#365661'][i]);
+   tool.position.set(-1.06+i*.39,-.765,.087);
+   if(kind!=='spray')tool.rotation.y=Math.PI/2;
+   else {tool.rotation.z=Math.PI/2;tool.position.y=-.77;}
+   tool.traverse(part=>{part.userData.workshopAction=kind==='erase'?'erase':'ink:'+kind;});
+   node.add(tool);
+  }
   ['#1268b5','#e14343','#239866','#222222','#bd63c5','#e4a329'].forEach((color,i)=>this.button(node,item.id,'color:'+color,'●',-.99+i*.23,paletteY,.19,color));
   this.button(node,item.id,'undo-stroke','Deshacer',.57,paletteY,.4);
   this.button(node,item.id,'clear','Limpiar',1.02,paletteY,.4);
+  // Alternate two-row palette also works with the XR ray and direct touch.
+  ['brush','width','line','shape','color','opacity','note','close'].forEach((key,i)=>{
+   const face=this.button(node,item.id,'sketch:'+key,'',-.9+i%4*.6,i<4?-.92:paletteY,.56);
+   face.userData.sketchSetting=key;face.visible=false;
+  });
  }
  browserFace(item) {
   const canvas = this.canvas(1024, 576), context = canvas.getContext('2d');
@@ -121,8 +127,8 @@ export default class WorkshopView{
  identify(node,id){node.traverse(o=>{Object.assign(o.userData,{editorRuntimeHelper:true,editorNonCollidable:true,workshopId:id});});}
  build(item){const node=new THREE.Group();node.name=item.label||({board:'Pizarra',module:'Módulo',stroke:'Trazo 3D',measure:'Medición',browser:'Navegador'})[item.kind];
   if(item.kind==='module'){const material=new THREE.MeshStandardMaterial({color:item.color,roughness:.65,metalness:.05});material.color.convertSRGBToLinear();node.add(new THREE.Mesh(new THREE.BoxBufferGeometry(...item.size),material));}
-  if(item.kind==='board'){const canvas=this.canvas(),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
-  if(item.kind==='stroke'&&!item.boardId){const points=item.points.map(p=>new THREE.Vector3().fromArray(p));node.add(new THREE.Mesh(new THREE.TubeBufferGeometry(new THREE.CatmullRomCurve3(points),Math.min(256,Math.max(2,points.length*2)),item.width/2,4,false),new THREE.MeshBasicMaterial({color:item.color,toneMapped:false})));}
+  if(item.kind==='board'){const canvas=this.canvas(1024,1024*1.4/2.4),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
+  if(item.kind==='stroke'&&!item.boardId)node.add(spatialStroke(item));
   if(item.kind==='measure'){const points=item.points.map(p=>new THREE.Vector3().fromArray(p));if(item.area)points.push(points[0].clone());node.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:item.color})));for(const p of points){const dot=new THREE.Mesh(new THREE.SphereBufferGeometry(.018,6,4),new THREE.MeshBasicMaterial({color:item.color}));dot.position.copy(p);node.add(dot);}const text=item.area?item.metrics.area.toFixed(3)+' m² · perímetro '+item.metrics.length.toFixed(3)+' m':item.metrics.length.toFixed(3)+' m',tag=this.label(text,1,.16);tag.position.copy(points.reduce((v,p)=>v.add(p),new THREE.Vector3()).multiplyScalar(1/points.length));tag.position.y+=.12;tag.userData.workshopBillboard=true;tag.raycast=()=>{};node.add(tag);}
   if(item.kind==='browser'){
    const panel=this.browserFace(item);
@@ -146,7 +152,7 @@ export default class WorkshopView{
   const authoredMonitor = item.kind === 'browser' && this.workshop.projectSurfaces?.has(item.id);
   const name = item.label || (item.kind === 'board' ? 'Pizarra' : 'Monitor web');
   let address = null;
-  const planes = [surface,...boardTools];
+  const planes = [surface,...boardTools.flatMap(tool=>tool.isGroup?tool.children:[tool])];
   if (authoredMonitor) {
    if (item.showAddress === true) address = this.browserAddress(frame, surface, item);
   } else {
@@ -295,12 +301,23 @@ export default class WorkshopView{
    const {boardCanvas: canvas, boardTexture: texture} = entry.node.userData;
    const context = canvas.getContext('2d');
    if (!context) continue;
-   const {workshopLogicalWidth: width, workshopLogicalHeight: height} = canvas;
    const strokes = byBoard.get(item.id) || [];
+   if(strokes.length && canvas.width===1024 && context.setTransform && (this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)>=2048){
+    canvas.width=2048;canvas.height=1024;
+    context.setTransform(canvas.width/canvas.workshopLogicalWidth,0,0,canvas.height/canvas.workshopLogicalHeight,0,0);
+   }
+   const {workshopLogicalWidth: width, workshopLogicalHeight: height} = canvas;
    const background = item.backgroundColor || surfaces.boardBackground;
    const signature = [background, item.pattern, ...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
    if (entry.signature === signature) continue;
    entry.signature = signature;
+   this.paintBoard(item,context,strokes,width,height);
+   if(this.previewBoard===entry)this.previewBoard=null;
+   texture.needsUpdate = true;
+  }
+ }
+ paintBoard(item,context,strokes,width,height){
+   const background = item.backgroundColor || surfaces.boardBackground;
    const color = surfaces.foregroundColor(background);
    spatialPanel.paint(context, width, height, {fill: background + 'f3', stroke: color + '2c'});
    const size = surfaces.kinds.board;
@@ -320,29 +337,71 @@ export default class WorkshopView{
     }
     context.stroke();
    }
-   context.lineCap = 'round'; context.lineJoin = 'round';
-   for (const stroke of strokes) {
-    context.strokeStyle = stroke.color;
-    context.lineWidth = stroke.width / size.width * width;
-    context.beginPath();
-    if (stroke.points.length === 1) {
-     const [[x,y]] = stroke.points;
-     context.fillStyle = stroke.color;
-     context.arc((x / size.width + .5) * width,(.5 - y / size.height) * height,context.lineWidth / 2,0,2*Math.PI);
-     context.fill();
-     continue;
-    }
-    stroke.points.forEach((point, index) => context[index ? 'lineTo' : 'moveTo'](
-     (point[0] / size.width + .5) * width, (.5 - point[1] / size.height) * height));
-    context.stroke();
-   }
-   texture.needsUpdate = true;
-  }
+   for(const stroke of strokes)if(stroke.shape!=='note')paintStroke(context,stroke,width,height);
+   for(const stroke of strokes)if(stroke.shape==='note')paintStroke(context,stroke,width,height);
  }
  visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
 
- cursor(point,direction,pen=false,color='#0cc9a2'){if(!point){if(this.pointer)this.pointer.visible=false;return;}if(!this.pointer){this.pointer=new THREE.Group();this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(.009,8,6),new THREE.MeshBasicMaterial({color,toneMapped:false,depthTest:false}));this.pen=new THREE.Mesh(new THREE.CylinderBufferGeometry(.006,.008,.09,8),new THREE.MeshStandardMaterial({color:'#264552',roughness:.55}));this.pen.rotation.x=Math.PI/2;this.pen.position.z=.05;this.pointer.add(this.tip,this.pen);this.pointer.traverse(o=>{Object.assign(o.userData,{editorRuntimeHelper:true,editorNonCollidable:true});o.raycast=()=>{};});this.tip.renderOrder=999;this.group.add(this.pointer);}this.pointer.visible=true;this.pointer.position.copy(point);if(direction)this.pointer.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);this.tip.material.color.set(color);this.pen.visible=pen;}
- preview(points,color='#0cc9a2',depthTest=false){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);this.previewLine.material.depthTest=depthTest;}
+ cursor(point,direction,pen=false,color='#0cc9a2'){
+  if(!point){if(this.pointer)this.pointer.visible=false;return;}
+  const w=this.workshop, kind=w.mode==='erase'?'erase':w.brush||'marker';
+  if(!this.pointer){
+   this.pointer=new THREE.Group();
+   this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(1,10,8),new THREE.MeshBasicMaterial({toneMapped:false,depthTest:false}));
+   this.tip.renderOrder=999;this.pointer.add(this.tip);this.group.add(this.pointer);
+   this.tip.raycast=()=>{};
+  }
+  const key=kind+color;
+  if(pen && this.pen?.name!==key){
+   if(this.pen)this.disposeNode(this.pen);
+   this.pen=instrument(kind,color);this.pen.name=key;
+   this.pen.traverse(o=>{o.raycast=()=>{};o.userData.editorNonCollidable=true;});
+   this.pointer.add(this.pen);
+  }
+  this.pointer.visible=true;this.pointer.position.copy(point);
+  if(direction)this.pointer.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);
+  this.tip.material.color.set(color).convertSRGBToLinear();
+  this.tip.scale.setScalar(w.mode==='erase' ? .035 :Math.max(.0015,w.width*.5));
+  if(this.pen)this.pen.visible=pen;
+ }
+ previewInk(stroke){
+  const old=this.previewBoard;
+  if(old){
+   const {boardCanvas:c,boardTexture:t}=old.node.userData,d=c.getContext('2d');
+   d.clearRect(0,0,c.workshopLogicalWidth,c.workshopLogicalHeight);
+   d.drawImage(this.backing,0,0,c.workshopLogicalWidth,c.workshopLogicalHeight);
+   if(this.draggingNote && (!stroke || stroke.note?.id!==this.draggingNote)){
+    this.paintBoard(old.item,d,this.workshop.items.filter(i=>i.boardId===old.item.id),c.workshopLogicalWidth,c.workshopLogicalHeight);
+    this.draggingNote=null;
+   }
+   t.needsUpdate=true;this.previewBoard=null;
+  }
+  if(this.inkMesh){this.disposeNode(this.inkMesh);this.inkMesh=null;}
+  if(!stroke?.points.length)return;
+  if(!stroke.boardId){
+   if(stroke.points.length<2)return;
+   this.inkMesh=spatialStroke(stroke);this.inkMesh.raycast=()=>{};
+   this.group.add(this.inkMesh);return;
+  }
+  const entry=this.nodes.get(stroke.boardId);
+  if(!entry)return;
+  const {boardCanvas:c,boardTexture:t}=entry.node.userData,d=c.getContext('2d');
+  if(!d?.drawImage||!d.clearRect)return;
+  if(old!==entry){
+   this.draggingNote=stroke.note?.id;
+   if(this.draggingNote){
+    const other=this.workshop.items.filter(i=>i.boardId===entry.item.id&&i.id!==this.draggingNote);
+    this.paintBoard(entry.item,d,other,c.workshopLogicalWidth,c.workshopLogicalHeight);
+   }
+   this.backing ||= this.dom.createElement('canvas');
+   this.backing.width=c.width;this.backing.height=c.height;
+   this.backing.getContext('2d').drawImage(c,0,0);
+  }
+  this.previewBoard=entry;
+  paintStroke(d,stroke,c.workshopLogicalWidth,c.workshopLogicalHeight);
+  t.needsUpdate=true;
+ }
+  preview(points,color='#0cc9a2',depthTest=false){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);this.previewLine.material.depthTest=depthTest;}
 
  ensureVideo(item) {
   if (item.type !== 'video') return null;
@@ -390,7 +449,7 @@ export default class WorkshopView{
   const addressEditor = this.workshop.monitorAddress;
   if (addressEditor?.mesh) {
    const target = this.nodes.get(addressEditor.id);
-   if (!immersive || this.workshop.inputBlocked || studio.ctx.voicePanelOpen || !this.workshop.canSetAddress(target?.item) ||
+   if (!immersive || this.workshop.inputBlocked || studio.ctx.voicePanelOpen || !(addressEditor.note?this.workshop.canDrawBoard(addressEditor.id):this.workshop.canSetAddress(target?.item)) ||
        target.bar && target.bar.mode !== 'open') addressEditor.close();
   }
   if (!immersive) for (const [id, entry] of this.videos) if (entry.immersive) this.stopVideo(id);
@@ -401,7 +460,22 @@ export default class WorkshopView{
    if (entry.boardTools?.length) {
     const show = (entry.bar.mode === 'open' || editing) && this.workshop.editable !== false;
     const clear = show && this.workshop.canClearBoard?.(id) !== false;
-    for (const tool of entry.boardTools) tool.visible = tool.userData.workshopAction === 'clear' ? clear : show;
+    const expanded=this.workshop.paletteBoard===id;
+    for (const tool of entry.boardTools) {
+     const key=tool.userData.sketchSetting, action=tool.userData.workshopAction;
+     tool.visible=show && (key?expanded:!expanded && (action!=='clear'||clear));
+     if(!tool.visible||!key)continue;
+     const label=this.workshop.settingLabel(key);
+     const ink=this.workshop.shape==='note'?this.workshop.paper:this.workshop.color;
+     const value=key==='color'?ink:label;
+     if(tool.userData.value===value)continue;
+     tool.userData.value=value;
+     const map=tool.material.map, c=map.image,d=c.getContext('2d'),height=c.workshopLogicalHeight;
+     spatialPanel.paint(d,256,height,{radius:height*.34,fill:key==='color'?ink:'#15343c'});
+     d.fillStyle=key==='color'?surfaces.foregroundColor(ink):'#e7fffa';
+     d.font='600 26px Arial';d.textBaseline='middle';d.textAlign='center';
+     d.fillText(label,128,height/2,234);map.needsUpdate=true;
+    }
    }
    if (entry.surface) this.applyProjectPose(entry, entry.surface);
    else if (this.workshop.gesture?.id !== id) {
@@ -454,6 +528,6 @@ export default class WorkshopView{
   }
  }
 
- clear(){if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;this.pen=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
+ clear(){this.previewInk(null);this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;this.pen=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}
 }

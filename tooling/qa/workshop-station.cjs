@@ -17,6 +17,18 @@ async function run({host,guest,fixture,report,shot}){
  report.stroke=await host.call(async id=>{const w=context.studio.workshop,board=w.view.nodes.get(id).node,Group=context.cameraRig.constructor,V=context.camera.position.constructor,c=new Group(),ray=new Group();ray.name='raycasterContext';c.add(ray);context.scene.add(c);board.getWorldQuaternion(c.quaternion);const move=(x,y)=>{c.position.copy(board.localToWorld(new V(x,y,1)));c.updateWorldMatrix(true,true);};move(0,0);w.press(c);if(!w.gesture)throw Error('Physical marker did not reach the board.');for(const p of [[.2,.15],[.4,-.1],[.55,.15]]){move(...p);w.tick();}await w.release(c);await w.queue;c.parent.remove(c);return w.items.find(v=>v.boardId===id);},boardId);
  assert.equal(report.stroke.color,'#e14343');await guest.until(()=>guest.call(id=>context.studio.workshop.items.some(v=>v.boardId===id),boardId),'Physical board stroke did not replicate.',15000);
  report.boardPixel=await guest.call(id=>{const c=context.studio.workshop.view.nodes.get(id).node.userData.boardCanvas;return Array.from(c.getContext('2d').getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data);},boardId);assert(report.boardPixel[0]>190&&report.boardPixel[1]<100);
+ const noteId=await guest.call(async boardId=>{
+  const w=context.studio.workshop;
+  const result=await w.send('create',{item:{kind:'stroke',boardId,shape:'note',color:'#ffe382',label:'Despacho',points:[[-.48,.3,0]]}});
+  return result.id;
+ },boardId);
+ await host.until(()=>host.call(id=>context.studio.workshop.items.some(v=>v.id===id&&v.label==='Despacho'),noteId),'Falta la nota del invitado.',15000);
+ await host.call(async id=>{
+  const w=context.studio.workshop;
+  await w.editNote(w.items.find(item=>item.id===id),[-.61,.15,0],'Salida','#a1f1c5');
+ },noteId);
+ await guest.until(()=>guest.call(id=>context.studio.workshop.items.some(v=>v.id===id&&v.label==='Salida'&&v.color==='#a1f1c5'&&v.points[0][0]===-.61),noteId),'Falta el cambio de texto, color o posición.',15000);
+ report.sharedNote=noteId;
  await control(host,boardId,'pen3d');
  report.pen3d=await host.call(async()=>{const w=context.studio.workshop,Group=context.cameraRig.constructor,c=new Group(),ray=new Group();ray.name='raycasterContext';c.add(ray);context.scene.add(c);c.position.set(-5.5,1.6,3);c.updateWorldMatrix(true,true);w.press(c);for(const x of [-5.4,-5.3,-5.2]){c.position.x=x;c.updateWorldMatrix(true,true);w.tick();}await w.release(c);await w.queue;c.parent.remove(c);return w.items.find(v=>v.kind==='stroke'&&!v.boardId);});assert(report.pen3d.points.length>=2);
  await guest.until(()=>guest.call(id=>context.studio.workshop.items.some(v=>v.id===id),report.pen3d.id),'The 3D marker did not replicate.',15000);await control(host,boardId,'select');await shot(host,'shared-markers-and-board');
@@ -52,7 +64,9 @@ async function run({host,guest,fixture,report,shot}){
   const world=await host.send('Page.createIsolatedWorld',{frameId:tree.frame.id,worldName:'station-qa'}),geometry=await host.send('Runtime.evaluate',{contextId:world.executionContextId,expression:'JSON.stringify({rect:(()=>{const r=document.querySelector("#demo").getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};})(),width:innerWidth,height:innerHeight})',returnByValue:true}),button=JSON.parse(geometry.result.value),frame=await host.call(()=>{const r=document.querySelector('.studio-station-browser iframe').getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};});
   const point={x:frame.x+(button.rect.x+button.rect.width/2)*frame.width/button.width,y:frame.y+(button.rect.y+button.rect.height/2)*frame.height/button.height};for(const type of ['mousePressed','mouseReleased'])await host.send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
   const content=await host.send('Runtime.evaluate',{contextId:world.executionContextId,expression:'document.querySelector("#demo").textContent',returnByValue:true});assert.equal(content.result.value,'Interacción confirmada');
-  report.browser=await host.call(id=>{const {root,frame}=context.studio.workshopBrowserSurface.screens.get(id),entry=context.studio.workshop.view.nodes.get(id);return{url:frame.src,topNavigation:frame.sandbox.contains('allow-top-navigation'),camera:frame.allow.includes('camera'),microphone:frame.allow.includes('microphone'),fillsScreen:frame.clientHeight===root.clientHeight&&frame.clientWidth===root.clientWidth,chrome:!!entry.bar||!!root.querySelector('form,header,button')};},monitorId);
+  report.browser=await host.call(id=>{const {root,frame}=context.studio.workshopBrowserSurface.screens.get(id),entry=context.studio.workshop.view.nodes.get(id);return{url:frame.src,topNavigation:frame.sandbox.contains('allow-top-navigation'),camera:frame.allow.includes('camera'),microphone:frame.allow.includes('microphone'),fillsScreen:frame.clientHeight===root.clientHeight&&frame.clientWidth===root.clientWidth,spatialControls:entry.bar.planes.length,chrome:!!root.querySelector('form,header,button')};},monitorId);
+  // The spatial toolbar is outside the player. Keep the HTML screen unobstructed.
+  assert(report.browser.spatialControls>0);
   assert(!report.browser.topNavigation&&!report.browser.camera&&!report.browser.microphone&&report.browser.fillsScreen&&!report.browser.chrome);
   await shot(host,'interactive-monitor-web');
   const playingTime = async () => {
@@ -82,7 +96,21 @@ async function run({host,guest,fixture,report,shot}){
   await host.call(id=>context.studio.workshop.navigate(id,'smarttwin://start'),monitorId);
   await host.until(()=>host.call(id=>!context.studio.workshopBrowserSurface.screens.has(id)&&!window.__stationPlayer.isConnected,monitorId),'The player stayed mounted after changing content.',15000);
   await place(guest,boardId,3.6);await shot(guest,'replicated-station');await guest.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await guest.call(()=>context.studio.open('workshop'));report.mobile=await guest.call(()=>{const r=document.querySelector('.studio-drawer').getBoundingClientRect();return{left:r.left,right:r.right,width:innerWidth};});assert(report.mobile.left>=0&&report.mobile.right<=report.mobile.width);await shot(guest,'station-mobile-controls');await guest.send('Emulation.clearDeviceMetricsOverride');
-  const before=await guest.call(()=>context.studio.workshop.items.map(v=>v.id));await guest.evaluate('window.__stationReload=true');await guest.send('Page.reload');await guest.until(()=>guest.evaluate('!window.__stationReload&&!!window.context?.studio&&!context.editor.initializing&&!context.editor.loadingProject'),'Reload failed.',90000);await guest.evaluate('context.studio.ready');await completeAvatarOnboarding(guest,'human-f07');await ready(guest);report.rejoin=await guest.call(ids=>ids.every(id=>context.studio.workshop.items.some(v=>v.id===id)),before);assert(report.rejoin);
+  // The authored board exists before the first workshop snapshot arrives.
+  // Wait for the original room and all its items, including the guest's note.
+  const before=await guest.call(()=>({room:context.studio.room.id,ids:context.studio.workshop.items.map(v=>v.id)}));
+  await guest.evaluate('window.__stationReload=true');
+  await guest.send('Page.reload');
+  await guest.until(()=>guest.evaluate('!window.__stationReload&&!!window.context?.studio&&!context.editor.initializing&&!context.editor.loadingProject'),'Reload failed.',90000);
+  await guest.evaluate('context.studio.ready');
+  await completeAvatarOnboarding(guest,'human-f07');
+  await ready(guest);
+  await guest.until(()=>guest.call(({room,ids},noteId)=>{
+   const w=context.studio.workshop;
+   return w.roomId===room && ids.every(id=>w.items.some(item=>item.id===id)) &&
+    w.items.some(item=>item.id===noteId&&item.label==='Salida'&&item.points[0][0]===-.61);
+  },before,noteId),'La sala no recuperó todos los elementos y la nota al volver a entrar.',35000);
+  report.rejoin=true;
   report.webgl=[await host.evaluate('context.renderer.getContext().getError()'),await guest.evaluate('context.renderer.getContext().getError()')];assert.deepEqual(report.webgl,[0,0]);assert.deepEqual(report.failedRequests,[]);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 }

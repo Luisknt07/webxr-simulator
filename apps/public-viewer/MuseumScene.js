@@ -102,7 +102,7 @@ class MuseumProgress extends SceneProgress {
     const data = {
       room:ctx.room,
       layout:workshop.view.capturePanelLayout(),
-      drawings:workshop.sessionItems.filter(item=>item.kind==='stroke')
+      drawings:workshop.captureDrawings()
     };
     const paint = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!paint) throw Error('No se pudo guardar el mural.');
@@ -153,12 +153,17 @@ function mountPaintControls(browser) {
     swatch.setAttribute('aria-label',name);
     swatch.setAttribute('aria-pressed',String(name === 'Azul'));
     swatch.onclick = () => {
+      ctx.workshop?.sketchPanel?.setColor(color);
       const {r,g,b} = new THREE.Color(color);
       area.setColor({r:Math.round(255*r),g:Math.round(255*g),b:Math.round(255*b)});
       for (const button of palette.children) button.setAttribute('aria-pressed',String(button === swatch));
     };
     palette.appendChild(swatch);
   }
+  const sketch=document.createElement('button');
+  sketch.type='button';sketch.textContent='Sketch';sketch.className='sk-wall';
+  sketch.onclick=()=>ctx.workshop?.sketchPanel?.open();
+  palette.appendChild(sketch);
   document.body.appendChild(palette);
   const wall = {
     planes:[area.wall],
@@ -179,6 +184,7 @@ function mountPaintControls(browser) {
   return (active = true) => {
     const target = ctx.desktopControllerData.currentIntersection;
     palette.hidden = !(active && wall.active && target?.state === spray && inRange(target.intersection));
+    ctx.workshop?.sketchPanel?.showWall(palette.hidden?null:area);
   };
 }
 

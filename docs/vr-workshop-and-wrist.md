@@ -26,11 +26,10 @@ entra en **Probar** para usar los controles del panel. El nivel guarda los panel
 y sus ajustes. Los trazos y la navegación durante el uso se guardan en el taller
 personal o en la sala compartida.
 
-Pulsa **Pizarra** o **Marcador 3D** en la bandeja, elige uno de los seis colores y
-mantén pulsado sobre la superficie o en el aire. **Borrador**, **Deshacer**,
-**Limpiar** y **Terminar** están al alcance junto a la pizarra. Limpiar la pizarra
-respeta los permisos de su autor o del creador de la sala. El panel y el reloj
-conservan las opciones de grosor, medidas y movimiento.
+Pulsa **Pizarra** o **Lápiz 3D** en la bandeja. Los seis colores de acceso rápido
+y los modelos de los útiles permiten empezar a dibujar directamente. **Sketch**
+abre la paleta completa. **Borrador**, **Deshacer**, **Limpiar** y **Terminar**
+están junto a la pizarra.
 
 **Usar monitor** abre un documento web real alineado con la pantalla 3D en
 escritorio. Tiene dirección HTTPS, inicio, recarga, cierre y enlace para abrir
@@ -87,9 +86,8 @@ se restaura el material original. Las superficies nuevas mantienen las mismas
 UV para los clics de ratón y los rayos de mandos o manos.
 
 Los sitios web y los videos conservan su imagen original. La transparencia se
-aplica al marco de navegación y a los fondos; no se atenúa una presentación o
-una p?gina web hasta hacerla ilegible. Los trazos de pizarra y marcador 3D se
-replican como antes. No se a?ade un desenfoque del escenario ni otro decodificador.
+aplica al marco de navegación y a los fondos. La pizarra y el lápiz 3D comparten
+los puntos y el estilo de cada dibujo entre los participantes.
 
 `tooling/qa/floating-panels.cjs` verifica el dashboard, las superficies sin patas,
 la barra anterior, las etiquetas a la derecha, las pestañas mediante rayos y la
@@ -127,18 +125,38 @@ cambios; no se utiliza como evidencia de esta validación.
 
 ## Pizarra y marcadores
 
-Crea una pizarra frente a ti, elige **Marcador de pizarra**, apunta a su superficie
-y mantén pulsado para escribir. Los colores y tres grosores se eligen en el panel;
-en el menú RV se puede alternar el color. **Borrador** elimina el segmento tocado
-si eres su autor o el creador de la sala. El autor de una pizarra y el creador
-pueden limpiarla completa. Los trazos están en coordenadas locales de la pizarra:
-se conservan unidos a ella cuando se mueve o gira.
+### Dibujar con Sketch
 
-**Marcador 3D** dibuja en el espacio al mantener pulsado y mover la mano o el
-puntero. En RV se muestra el marcador junto a la punta. La muestra de puntero
-aparece antes de comenzar. Los segmentos se publican por lotes aproximadamente
-cada 400 ms y cada uno tiene hasta 48 puntos. **Deshacer** borra tu último
-segmento o elemento; no elimina objetos ajenos.
+En la **Sala principal**, abre **Taller → Pizarra**. En la **Bodega**, abre
+**Menú → Pizarra · Sketch**. Pulsa **Sketch** para cambiar de útil y minimiza
+la paleta para dejar la superficie libre. En RV, apunta a los útiles o abre
+**Sketch** en la bandeja y pulsa una opción para recorrer sus valores.
+
+- Elige marcador, lápiz, pincel, resaltador o aerosol. En pantalla hay 16
+  colores, un selector personalizado y una muestra del trazo. Ajusta el grosor
+  entre 1 y 40 mm y la opacidad entre el 10 y el 100 %. El resaltador es
+  translúcido. El trazo libre admite presión si el dispositivo la comunica.
+- Dibuja a mano alzada o arrastra para colocar una recta, una flecha, un
+  rectángulo, una elipse o un triángulo. Usa línea continua, guiones, puntos
+  o trazo y punto. **Ampliar pizarra** abre el mismo dibujo hasta el 400 %.
+  Activa **Desplazar papel** para mover la vista y desactívalo para escribir.
+- En la pizarra, elige **Nota adhesiva**, escribe hasta 100 caracteres,
+  selecciona un papel y toca donde quieras colocarla. Con la misma herramienta,
+  arrastra la nota para moverla o tócala para editarla con **Aplicar**.
+  **Nueva** prepara otra etiqueta. En RV, usa **Editar nota** y el teclado.
+  El autor y el anfitrión pueden modificar o eliminar una nota.
+- **Lápiz 3D** usa los mismos útiles y formas en el espacio. En pantalla,
+  **Distancia** fija el plano de dibujo entre 0,25 y 5 m delante de la cámara.
+  En RV, mantén pulsado y mueve la mano para dibujar con la punta del útil.
+- En **Pintar muro**, pulsa **Sketch** para afinar el color, tamaño e intensidad
+  del aerosol. La pintura del muro se guarda aparte de los trazos de la pizarra.
+
+Los trazos y las notas siguen a su pizarra cuando se mueve o gira. El borrador
+elimina un trazo o nota al tocarlo si eres su autor o el anfitrión. El autor de
+la pizarra y el anfitrión pueden limpiarla. Al escribir a mano alzada, los
+puntos se envían por lotes de hasta 128 muestras o cada 400 ms mientras hay
+movimiento. **Deshacer** elimina el último trazo propio de la herramienta activa
+con todos sus lotes.
 
 ## Metro y áreas
 
@@ -191,9 +209,10 @@ pieza de Chopin. Las demás salas usan bosque, aves o viento y la Bodega usa
 un ambiente industrial. Los ajustes de audio guardados en el editor tienen
 prioridad sobre estos valores.
 
-**Guardar** permite crear y abrir copias en el navegador actual. Las copias de
-la Sala principal conservan la visita, la pizarra, la pintura del muro y la
-posición de los paneles. Cada escenario tiene su propia lista. **Dron** alterna
+**Guardar** permite crear y abrir copias en el navegador actual. En ambas demos
+se conservan la visita, la pizarra con sus notas, los trazos 3D y la posición de
+los paneles. La Sala principal también guarda la pintura del muro.
+Cada escenario tiene su propia lista. **Dron** alterna
 entre vuelo y caminata. Usa Q y E o los botones táctiles Subir y Bajar.
 
 Pega una dirección HTTPS o un enlace de YouTube para añadir una pantalla. La URL
