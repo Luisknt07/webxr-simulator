@@ -19,6 +19,19 @@ for (const ambientPreset of ['', 'ocean', true, null]) assert.throws(() => norma
 for (const ambientSound of ['https://example.test/room.ogg', 'javascript:alert(1)', 'data:audio/ogg;base64,AA', '/sounds/a.ogg', '../a.ogg', './a.ogg', 'sounds/../a.ogg', 'sounds//a.ogg', 'sounds\\a.ogg', 'a.ogg?token=test', 'a.ogg#t=1', '%2e%2e/a.ogg', 'a\u0000.ogg', 'x'.repeat(1001), null, 1, {}, []]) assert.throws(() => normalize({...legacy, ambientSound}));
 assert.throws(() => studio.normalize(JSON.parse('{"version":1,"environments":[],"__proto__":{"polluted":true}}')));
 assert.equal({}.polluted, undefined);
+const layers = {ambientTracks:[{ambientSound:'ogg/forest.ogg',ambientRate:1.25,ambientLoop:false,ambientVolume:0},{ambientPreset:'factory'}],
+  features:{jarvis:true,conversation:false,ambience:true},jarvisMessage:'Explora la sala'};
+assert.deepEqual(normalize({...legacy,...layers}),{...legacy,...layers});
+for (const patch of [{features:[]},{features:{jarvis:'false'}},{features:{other:true}},{jarvisMessage:'a'.repeat(361)},
+  {ambientRate:.4},{ambientLoop:1},{ambientTracks:Array(4).fill({})},{ambientTracks:[{ambientSound:'../secret'}]},
+  {ambientTracks:[{ambientVolume:-1}]},{ambientTracks:[{ambientRate:3}]}]) assert.throws(()=>normalize({...legacy,...patch}));
+const {resolve} = studio.features;
+assert(Object.values(resolve()).every(Boolean));
+assert.equal(resolve({ambience:'optional'}).ambience,false);
+assert.equal(resolve({ambience:'optional'},{ambience:true}).ambience,true);
+assert.equal(resolve({ambience:'blocked'},{ambience:true}).ambience,false);
+for (const key of ['jarvis','conversation','agent','companion']) assert.equal(resolve({jarvis:'blocked'},{[key]:true})[key],false);
+assert.equal(resolve({},layers.features).agent,false);
 const authored = {...studio.defaultEnvironment('hall'), renderQuality: 'high', shadows: true, exposure: .95, machineSounds: true, machineVolume: .25, ambientPreset: 'warehouse', ambientSound: '', ambientVolume: .12};
 const document = {format: 'hello-webxr-editor', version: 1, rooms: Object.fromEntries(studio.ROOM_IDS.map(id => [id, {overrides: [], additions: []}])), imports: [], studio: {version: 1, environments: [authored, legacy]}};
 const source = JSON.stringify(document), legacyBytes = JSON.stringify(legacy); let current = document;

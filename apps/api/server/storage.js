@@ -6,7 +6,7 @@ const {randomUUID, createHash} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const {ApiError, invalid, plain, safeDocumentTree, nameValue, pathValue, validateDocument} = require('./validation');
 const {validateRun, runMeta} = require('./telemetry');
-const {MAX_ASSET_BYTES} = require('../../../packages/render-three/schema/asset-limits');
+const {MAX_ASSET_BYTES, AUDIO} = require('../../../packages/render-three/schema/asset-limits');
 
 const HASH = /^[a-f0-9]{64}$/;
 const MAX_CONFIGURED_ASSET_BYTES = 2048 * 1024 * 1024;
@@ -14,7 +14,7 @@ const MIME = /^[a-zA-Z0-9!#$&^_.+\/-]{1,200}$/;
 const EXTENSIONS = {
   model: ['glb', 'gltf', 'obj', 'fbx'],
   image: ['basis', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'],
-  audio: ['ogg', 'mp3', 'wav', 'm4a', 'aac', 'flac'],
+  audio: AUDIO.extensions,
   video: ['mp4', 'webm', 'mov'],
   text: ['json', 'js', 'txt', 'md', 'csv', 'xml', 'mtl', 'font'],
   source: ['blend', 'blend1', 'blend2']

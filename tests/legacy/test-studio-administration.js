@@ -38,9 +38,24 @@ async function main() {
     assert.equal(pupilResult.status, 201); assert.equal(outsiderResult.status, 201);
     const pupil = pupilResult.value.user, pupilCookie = pupilResult.cookie, outsider = outsiderResult.value.user;
     assert.equal(owner.superadmin, true); assert.equal(pupil.superadmin, false);
-    for (const route of ['/users', '/groups', '/codes', '/reports', '/activity', '/policy']) assert.equal((await admin(route, 'GET', undefined, pupilCookie)).status, 403);
+    for (const route of ['/users', '/groups', '/codes', '/reports', '/activity', '/policy', '/features']) assert.equal((await admin(route, 'GET', undefined, pupilCookie)).status, 403);
     assert.equal((await admin('/groups', 'POST', {name: 'Forbidden'}, pupilCookie)).status, 403);
     assert.equal((await admin('/users', 'GET', undefined, ownerCookie, {'X-Studio-User': pupil.id})).value.code, 'session_changed');
+
+    const rules = {jarvis:'blocked', machines:'optional', ambience:'on'};
+    assert.equal((await admin('/features','PUT',{rules},pupilCookie)).status,403);
+    for (const invalid of [{jarvis:true},{conversation:'always'},[],{unknown:'on'}]) {
+      assert.equal((await admin('/features','PUT',{rules:invalid},ownerCookie)).status,400);
+    }
+    assert.deepEqual((await admin('/features','PUT',{rules},ownerCookie)).value.rules,rules);
+    assert.deepEqual((await admin('/features','GET',undefined,ownerCookie)).value.rules,rules);
+    assert.deepEqual((await request('/api/studio/me')).value.capabilities.sceneFeatures,rules);
+    for (const path of ['ask','agent','research','speech','transcribe']) {
+      const result = await request('/api/assistant/'+path,'POST',{},pupilCookie);
+      assert.equal(result.status,403);
+      assert.equal(result.value.code,'scene_feature_blocked');
+    }
+    assert.equal((await admin('/features','PUT',{rules:{}},ownerCookie)).status,200);
 
     const groupResult = await admin('/groups', 'POST', {name: 'Automatización industrial', description: 'Laboratorio privado'}, ownerCookie);
     assert.equal(groupResult.status, 201); const group = groupResult.value.group;

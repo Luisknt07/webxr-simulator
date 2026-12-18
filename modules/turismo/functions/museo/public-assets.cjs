@@ -22,6 +22,9 @@ function ambience(roomId, industrial = false) {
   const [name,ambientVolume] = Object.hasOwn(themes,roomId) ? themes[roomId] : themes.hall;
   return {ambientSound:'ogg/'+name+'.ogg',ambientPreset:'ventilation',ambientVolume, recordingGain:recordingGain[name]};
 }
+// Only these named recordings may be loaded outside the project library.
+const recordings = Object.fromEntries(Object.entries(recordingGain).map(([name,gain])=>['ogg/'+name+'.ogg',gain]));
+ambience.recordingGain = path => Object.hasOwn(recordings,path) ? recordings[path] : 0;
 function files(catalog) {
   const assets = [...Object.values(resources(catalog)).map(item => item.url),
     ...new Set(Object.keys(themes).map(id => ambience(id).ambientSound)),

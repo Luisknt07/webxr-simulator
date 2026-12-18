@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import mountSceneFeatures from '../../../packages/tools/editor/src/SceneFeatureControls.cjs';
 import schema from '../contracts/behaviors.js';
 import {buildIndustrialLab} from '../scenarios/IndustrialLab.js';
 import {buildIndustrialCediLevel} from '../scenarios/IndustrialCediLevel.js';
@@ -811,41 +812,48 @@ export default class StudioTools {
       button(container, 'Desconectar seleccionado', () => editor.perform(() => assembly.disconnect(editor.selected))); return;
     }
     if (id === 'environment' || id === 'cameras') {
-      node('h2', id === 'cameras' ? 'Cámaras del escenario' : 'Entorno e iluminación', container);
-      node('p', id === 'cameras' ? 'Las cámaras conservan posición, orientación y campo de visión. Usa el gizmo del marcador para componer cada toma.' : 'El cielo y la iluminación se guardan para este nivel. Puedes añadir luces puntuales; los materiales se editan por pieza en Apariencia.', container);
+      node('h2', id === 'cameras' ? 'Cámaras del escenario' : 'Entorno, audio y Jarvis', container);
+      node('p', id === 'cameras' ? 'Las cámaras conservan posición, orientación y campo de visión. Usa el gizmo del marcador para componer cada toma.' : 'Configura este nivel. Aplica los cambios y guarda el proyecto para conservarlos.', container);
       if (id === 'environment') {
-        if (editor.appendGraphicsSettings) this.graphicsSettings = editor.appendGraphicsSettings(container);
+        if (editor.appendGraphicsSettings) {
+          const graphics = node('details',undefined,container);
+          graphics.className = 'ed-scene-device';
+          node('summary','Calidad gráfica del dispositivo',graphics);
+          this.graphicsSettings = editor.appendGraphicsSettings(graphics);
+        }
         const roomId = editor.roomId, generation = editor.projectGeneration;
         const saved = (studio.environments || []).find(item => item.roomId === editor.roomId);
         const resolved = editor.entities && editor.entities.environment && editor.entities.environment.getConfig();
         const environment = saved || resolved || Object.assign(schema.studio.defaultEnvironment(editor.roomId), {sky: 'native'});
         const form = node('form', undefined, container); form.className = 'studio-card'; form.addEventListener('submit', event => event.preventDefault());
-        node('h3', 'Cielo y luz del nivel', form);
-        const sky = select(form, 'Cielo', [{value: 'day', label: 'Cielo de día'}, {value: 'color', label: 'Color uniforme'}, {value: 'native', label: 'Entorno original de la sala'}], environment.sky);
-        const inputs = {skyColor: field(form, 'Color del cielo', environment.skyColor, 'color'), horizonColor: field(form, 'Color del horizonte', environment.horizonColor, 'color'),
-          groundColor: field(form, 'Color inferior del cielo', environment.groundColor, 'color'), sunColor: field(form, 'Color de luz solar', environment.sunColor, 'color'),
-          sunIntensity: field(form, 'Intensidad solar', environment.sunIntensity, 'number'), ambientIntensity: field(form, 'Luz de relleno', environment.ambientIntensity, 'number')};
+        form.className += ' ed-scene-options';
+        const light = node('details',undefined,form);
+        node('summary','Cielo, iluminación y sombras',light);
+        const sky = select(light, 'Cielo', [{value: 'day', label: 'Cielo de día'}, {value: 'color', label: 'Color uniforme'}, {value: 'native', label: 'Entorno original de la sala'}], environment.sky);
+        const inputs = {skyColor: field(light, 'Color del cielo', environment.skyColor, 'color'), horizonColor: field(light, 'Color del horizonte', environment.horizonColor, 'color'),
+          groundColor: field(light, 'Color inferior del cielo', environment.groundColor, 'color'), sunColor: field(light, 'Color de luz solar', environment.sunColor, 'color'),
+          sunIntensity: field(light, 'Intensidad solar', environment.sunIntensity, 'number'), ambientIntensity: field(light, 'Luz de relleno', environment.ambientIntensity, 'number')};
         ['sunIntensity', 'ambientIntensity'].forEach(key => { inputs[key].min = 0; inputs[key].max = 5; inputs[key].step = 0.1; });
-        node('h3', 'Calidad de imagen y sombras', form);
-        const renderQuality = select(form, 'Calidad de imagen', [{value: 'performance', label: 'Rendimiento'}, {value: 'balanced', label: 'Equilibrada'}, {value: 'high', label: 'Alta'}], environment.renderQuality || 'balanced'); renderQuality.name = 'renderQuality';
-        const shadows = field(form, 'Sombras del nivel', '', 'checkbox'); shadows.name = 'shadows'; shadows.checked = environment.shadows !== false;
-        inputs.exposure = field(form, 'Exposición', environment.exposure === undefined ? 1 : environment.exposure, 'number'); inputs.exposure.min = .4; inputs.exposure.max = 2; inputs.exposure.step = .05;
-        node('h3', 'Sonido del nivel', form);
-        const machineSounds = field(form, 'Sonidos de las máquinas', '', 'checkbox'); machineSounds.name = 'machineSounds'; machineSounds.checked = environment.machineSounds !== false;
-        inputs.machineVolume = field(form, 'Volumen de máquinas', environment.machineVolume === undefined ? .25 : environment.machineVolume, 'number');
-        const ambientPreset = select(form, 'Ambiente sonoro', [{value: 'off', label: 'Apagado'}, {value: 'warehouse', label: 'Bodega'}, {value: 'factory', label: 'Fábrica'}, {value: 'ventilation', label: 'Ventilación'}], environment.ambientPreset || 'off'); ambientPreset.name = 'ambientPreset';
-        inputs.ambientSound = field(form, 'Archivo de ambiente (ruta o importId, opcional)', environment.ambientSound || ''); inputs.ambientSound.placeholder = 'Ruta de audio o importId';
-        inputs.ambientVolume = field(form, 'Volumen de ambiente', environment.ambientVolume === undefined ? .12 : environment.ambientVolume, 'number');
-        ['machineVolume', 'ambientVolume'].forEach(key => { inputs[key].min = 0; inputs[key].max = 1; inputs[key].step = .01; });
+        node('h3', 'Calidad de imagen y sombras', light);
+        const renderQuality = select(light, 'Calidad de imagen', [{value: 'performance', label: 'Rendimiento'}, {value: 'balanced', label: 'Equilibrada'}, {value: 'high', label: 'Alta'}], environment.renderQuality || 'balanced'); renderQuality.name = 'renderQuality';
+        const shadows = field(light, 'Sombras del nivel', '', 'checkbox'); shadows.name = 'shadows'; shadows.checked = environment.shadows !== false;
+        inputs.exposure = field(light, 'Exposición', environment.exposure === undefined ? 1 : environment.exposure, 'number'); inputs.exposure.min = .4; inputs.exposure.max = 2; inputs.exposure.step = .05;
         Object.keys(inputs).forEach(key => { inputs[key].name = key; });
-        if (typeof editor.createAudioZone === 'function') button(form, '+ Zona de sonido', () => this.guard(() => editor.createAudioZone()));
-        button(form, 'Aplicar entorno', () => this.guard(() => {
-          if (editor.roomId !== roomId || editor.projectGeneration !== generation) throw new Error('El nivel cambió. Abre de nuevo Entorno para editar el nivel actual.');
-          const config = Object.assign({}, environment, {roomId, sky: sky.value, renderQuality: renderQuality.value, shadows: shadows.checked, machineSounds: machineSounds.checked, ambientPreset: ambientPreset.value});
-          Object.keys(inputs).forEach(key => { config[key] = inputs[key].type === 'number' ? Number(inputs[key].value) : key === 'ambientSound' ? inputs[key].value.trim() : inputs[key].value; });
+        const assertCurrent = () => {
+          if (editor.roomId !== roomId || editor.projectGeneration !== generation || form.isConnected === false) throw new Error('El nivel cambió. Abre de nuevo Entorno para editar el nivel actual.');
+        };
+        const controls = mountSceneFeatures({editor,environment,form,container,assertCurrent,guard:action=>this.guard(action),node,button,field,select});
+        const apply = button(form, 'Aplicar entorno', () => this.guard(() => {
+          assertCurrent();
+          const config = {...environment,roomId,sky:sky.value,renderQuality:renderQuality.value,shadows:shadows.checked};
+          Object.keys(inputs).forEach(key => { config[key] = inputs[key].type === 'number' ? Number(inputs[key].value) : inputs[key].value; });
+          controls.apply(config);
           document.setStudio({environments: (document.studio && document.studio.environments || []).filter(item => item.roomId !== roomId).concat(config)});
-          if (editor.entities) editor.entities.sync(); editor.toast('Entorno actualizado para este nivel.');
+          editor.ctx.syncSceneFeatures?.();
+          if (editor.entities) editor.entities.sync();
+          editor.toast('Entorno actualizado. Guarda el proyecto para conservar los cambios.');
         }));
+        apply.className = 'ed-environment-apply';
       }
       button(container, id === 'cameras' ? '+ Cámara desde esta vista' : '+ Luz puntual', () => this.guard(() => id === 'cameras' ? this.addCamera() : this.addLight()));
       (studio.entities || []).filter(entity => entity.roomId === editor.roomId && entity.type === (id === 'cameras' ? 'camera' : 'pointLight')).forEach(entity => {

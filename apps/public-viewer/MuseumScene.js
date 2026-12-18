@@ -495,7 +495,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       getStats() {
         const stats = browser.stats();
         return {...stats, app:'public-viewer',sceneId:'original-hall',roomId:ctx.roomId,loading,
-          activeFunctions:['assistant.voice'],requestsAPI:configuration.backendAvailable===true,
+          activeFunctions:ctx.voiceAssistant ? ['assistant.voice'] : [],requestsAPI:configuration.backendAvailable===true,
           frameCount:stats.frames,render:{...ctx.renderer.info.render},memory:{...ctx.renderer.info.memory},immersive:ctx.vrMode};
       }
     });

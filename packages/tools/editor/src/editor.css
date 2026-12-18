@@ -408,6 +408,19 @@ body.editor-mode { overflow: hidden; }
 .ed-studio .ed-workspace.ed-workspace-side { justify-self: end; width: min(385px, 72%); border-left: 1px solid #466170; box-shadow: -14px 0 30px #0005; }
 .ed-studio .ed-workspace-content h2 { font-size: 18px; color: #ecf6ff; }
 .ed-studio .ed-workspace-content .studio-card { max-width: 720px; margin-bottom: 14px; }
+.ed-studio .ed-scene-device { margin-bottom: 10px; }
+.ed-studio .ed-scene-device summary, .ed-studio .ed-scene-options summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ed-studio .ed-scene-options :is(h3, p) { margin: 3px 0; }
+.ed-studio .ed-scene-options label { min-width: 0; }
+.ed-studio .ed-scene-options select { max-width: 100%; }
+.ed-studio .ed-scene-options fieldset { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid #446075; border-radius: 8px; }
+.ed-studio .ed-scene-options legend { font-size: 14px; color: #c4f3e9; font-weight: 700; padding: 0 6px; }
+.ed-studio .ed-scene-options fieldset:disabled { opacity: .62; }
+.ed-studio .ed-audio-track { background: #112332; margin: 0 0 10px; padding: 10px; border-radius: 6px; display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ed-studio .ed-audio-track > :is(strong, label, button:first-of-type) { grid-column: 1 / -1; min-width: 0; }
+.ed-studio .ed-audio-track select { min-width: 0; width: 100%; }
+.ed-studio .ed-audio-track button { white-space: normal; min-height: 35px; }
+.ed-studio .studio-card .ed-environment-apply { position: sticky; bottom: 0; width: 100%; background: #206958; color: white; min-height: 38px; }
 .ed-studio .studio-camera-preview { display: block; width: 100%; max-width: 640px; height: auto; aspect-ratio: 16 / 9; border: 1px solid #486374; background: #0c1820; border-radius: 5px; }
 .ed-studio .ed-docked-simulation { display: block; position: static; width: 100%; max-width: none; max-height: none; border: 0; padding: 0; box-shadow: none; background: transparent; }
 .ed-studio .ed-splitter { z-index: 9; position: relative; touch-action: none; background: transparent; outline-offset: -2px; }
@@ -1210,3 +1223,20 @@ body:has(.vehicle-navigation-display[data-expanded="true"]:not([hidden])) .publi
  body:has(.vehicle-navigation-display[data-expanded="true"][data-display="inspection"]:not([hidden])) .viewer-header{visibility:hidden}
  #vehicle-operation-panels .vehicle-navigation-display[data-expanded="true"][data-display] .vehicle-docking-summary,#vehicle-operation-panels .vehicle-navigation-display[data-expanded="true"][data-display] .vehicle-docking-metrics:not([hidden]){font-size:10px!important;line-height:1.25!important;padding:4px 6px!important;max-height:32px!important}
 }
+
+/* The level settings share the editor theme even when the Studio drawer is dark. */
+.xr-editor.ed-light .ed-workspace-content form.ed-scene-options {
+  background: #fff;
+  border: 1px solid #d2dfea;
+  border-radius: 10px;
+  color: #1b3650;
+  gap: 10px;
+}
+.xr-editor.ed-light .ed-scene-options :is(label, p, strong, summary, legend) { color: #23445c; }
+.xr-editor.ed-light .ed-scene-options h3 { font-size: 15px; padding-top: 6px; }
+.xr-editor.ed-light .ed-scene-options fieldset { background: #f5f9fc; border-color: #c7d9e6; }
+.xr-editor.ed-light .ed-scene-options .ed-audio-track { background: #fff; border: 1px solid #d1dfe9; }
+.xr-editor.ed-light .ed-scene-options .ed-audio-track strong { color: #026855; }
+.xr-editor.ed-light .ed-scene-options button:not(.ed-environment-apply) { background: #fff; color: #18516a; border-color: #bad2df; }
+.xr-editor.ed-light .ed-scene-options button:not(.ed-environment-apply):hover { background: #e3f4f1; border-color: #168171; }
+.xr-editor.ed-light .ed-scene-options .ed-environment-apply { background: #00796b; color: white; border-color: #00796b; box-shadow: 0 0 0 5px white; }

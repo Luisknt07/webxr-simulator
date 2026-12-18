@@ -141,7 +141,13 @@ export class PracticeGuideAvatar {
     this.sceneButton=this.button('companion','Jarvis 3D',this.bubble,()=>this.toggleSceneCompanion());
     this.sceneButton.setAttribute('aria-pressed','false');
     this.sceneToggle=()=>this.toggleSceneCompanion();
-    this.ctx.toggleJarvis3D=this.sceneToggle;
+    if (this.ctx.sceneFeatures?.companion !== false) this.ctx.toggleJarvis3D=this.sceneToggle;
+    else this.sceneButton.remove();
+    if (this.ctx.sceneFeatures?.conversation === false) {
+      actions.remove();
+      this.settingsButton.remove();
+      this.status.remove();
+    }
 
     // Contain pointer gestures without intercepting keyboard movement globally.
     for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'wheel']) this.listen(this.element, type, event => event.stopPropagation());
@@ -150,7 +156,7 @@ export class PracticeGuideAvatar {
       if (this.expanded && (event.key === 'Escape' || event.code === 'Escape')) this.setExpanded(false);
     });
     this.listen(this.document, 'visibilitychange', () => {if (this.document.hidden) this.setExpanded(false);});
-    this.observePermission();
+    if (this.ctx.sceneFeatures?.conversation !== false) this.observePermission();
     this.update();
     return this;
   }
@@ -264,7 +270,7 @@ export class PracticeGuideAvatar {
   }
 
   frame(now){
-    if(this.disposed)return;
+    if(this.disposed || this.ctx.sceneFeatures?.companion === false)return;
     const c=this.ctx,state=this.voiceState||{};
     const phase=state.error?'error':state.listening?'listening':state.thinking||state.synthesizing||c.assistantAgent?.busy?'thinking':state.speaking?'speaking':'ready';
     const active=!!(c.scene&&c.camera&&!c.roomTransition&&!c.editor?.active&&!c.drivingVehicle&&!c.desktopFlight&&!c.publicFrameFailure
@@ -318,7 +324,7 @@ export class PracticeGuideAvatar {
       }
       state = this.practiceState;
     }
-    if(!state&&this.getTourState){try{const tour=this.getTourState();if(tour)state={...tour,tour:true};}catch(_){/* Scene changes may temporarily have no tour context. */}}
+    if(!state&&this.getTourState){try{const tour=this.getTourState();if(tour)state={...tour,tour:true,lastMessage:this.ctx.jarvisMessage || tour.lastMessage};}catch(_){/* Scene changes may temporarily have no tour context. */}}
     const mode=state&&state.tour?'tour':'practice';
     if(this.mode!==mode){this.mode=mode;this.element.setAttribute('data-guide-mode',mode);this.element.setAttribute('aria-label',mode==='tour'?'Jarvis · Tu guía del recorrido':'Jarvis · Tu guía de práctica');this.bubble.setAttribute('aria-label',mode==='tour'?'Guía del recorrido':'Indicación del paso actual');this.setExpanded(this.expanded);}
     const visible = !!state && !xr && !(editor && editor.active);

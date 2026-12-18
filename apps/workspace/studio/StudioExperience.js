@@ -75,11 +75,17 @@ export default class StudioExperience {
     window.addEventListener('pagehide',()=>{this.localDriverAvatar.dispose();this.sceneDrone.dispose();this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
     this.immersiveMenu = new ImmersiveStudioMenu(this);this.wristConsole=new XRWristConsole(this);
     this.missionOverlay = new VehicleMissionOverlay();
-    this.practiceGuideAvatar = new PracticeGuideAvatar({context:this.ctx,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();},getTourState:()=>!this.editor.initializing&&!this.editor.loadingProject&&this.client.user&&!this.editor.practiceController?{
-      title:this.editor.currentProject&&this.editor.currentProject.name||'Explora el escenario',
-      lastMessage:this.editor.demoWarehouse?.missionTablet?.guideInstruction || (this.ctx.drivingVehicle?'Manipula los mandos del vehículo. Consulta Controles para conocer sus funciones.':this.ctx.desktopFlight?'Explora en dron. Q sube y E baja. Pulsa Dron para volver a caminar.':this.editor.demoWarehouse?.missionTablet?'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.':'Recorre la escena y selecciona sus objetos. Usa Guía para consultar la documentación o Chat para preguntar.')
-    }:null});
-    this.practiceGuideAvatar.mount();
+    this.refreshGuide = () => {
+      this.practiceGuideAvatar?.dispose();
+      this.practiceGuideAvatar = null;
+      if (this.ctx.sceneFeatures?.jarvis === false) return;
+      this.practiceGuideAvatar = new PracticeGuideAvatar({context:this.ctx,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();},getTourState:()=>!this.editor.initializing&&!this.editor.loadingProject&&this.client.user&&!this.editor.practiceController?{
+        title:this.editor.currentProject&&this.editor.currentProject.name||'Explora el escenario',
+        lastMessage:this.editor.demoWarehouse?.missionTablet?.guideInstruction || (this.ctx.drivingVehicle?'Manipula los mandos del vehículo. Consulta Controles para conocer sus funciones.':this.ctx.desktopFlight?'Explora en dron. Q sube y E baja. Pulsa Dron para volver a caminar.':this.editor.demoWarehouse?.missionTablet?'Abre Misiones para elegir recepción, empaque o despacho. También puedes recorrer la instalación y seleccionar un equipo.':'Recorre la escena y selecciona sus objetos. Usa Guía para consultar la documentación.')
+      }:null});
+      this.practiceGuideAvatar.mount();
+    };
+    if (!this.ctx.frameworkHost) this.refreshGuide();
     const startRuntime = editor.startRuntime.bind(editor);
     editor.startRuntime = options => {
       if (this.sharedGrabs) this.sharedGrabs.detach();
@@ -93,7 +99,7 @@ export default class StudioExperience {
       const result = await applyProject(project, ...options); this.tools.refreshLabels(); await this.education.restoreProgress(); return result;
     };
     this.ready = this.initialize();
-    window.addEventListener('pagehide', () => { this.sceneCaptureDisposed=true;if(this.tourShortcuts)this.tourShortcuts.dispose();if(this.sceneToolbars)for(const toolbar of [...this.sceneToolbars])toolbar.dispose();if(this.sceneCapture)this.sceneCapture.dispose();this.practiceGuideAvatar.dispose();this.connection.stop(); this.education.saveProgress(); this.missionOverlay.dispose(); });
+    window.addEventListener('pagehide', () => { this.sceneCaptureDisposed=true;if(this.tourShortcuts)this.tourShortcuts.dispose();if(this.sceneToolbars)for(const toolbar of [...this.sceneToolbars])toolbar.dispose();if(this.sceneCapture)this.sceneCapture.dispose();this.practiceGuideAvatar?.dispose();this.connection.stop(); this.education.saveProgress(); this.missionOverlay.dispose(); });
     // A cached execution document has already retired its module resources on
     // pagehide. Reconstruct it once instead of resuming a half-disposed world.
     window.addEventListener('pageshow', event => { if (event.persisted && ['/play','/editor'].includes(new URL(window.location).pathname)) window.location.reload(); });

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {bindSceneFeatures} from '../../packages/voice-assistant/SceneFeatures.js';
 import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 
 class Node {
@@ -82,4 +83,52 @@ test('the same companion adapts a tour without fabricated practice steps and ret
  assert.equal(f.ui.element.hidden,false);assert.equal(f.ui.element.getAttribute('data-guide-mode'),'tour');assert.equal(f.ui.stepLabel.textContent,'RECORRIDO LIBRE');assert.equal(f.ui.heading.textContent,'Recorrido de la planta');assert.equal(f.ui.launcher.getAttribute('aria-label'),'Jarvis · Abrir la guía del recorrido');assert.equal(f.ui.instruction.textContent,'Selecciona un equipo para conocerlo.');
  f.ctx.editor.practiceController=controller;f.ui.update();assert.equal(f.ui.element.getAttribute('data-guide-mode'),'practice');assert.equal(f.ui.stepLabel.textContent,'PASO 1 DE 6');
  f.ui.getTourState=()=>null;delete f.ctx.editor.practiceController;f.ui.update();assert.equal(f.ui.element.hidden,true);f.ui.dispose();
+});
+
+test('room switches unload the agent before voice and preserve the configured text guide',async()=>{
+ const model={studio:{environments:[
+  {roomId:'sound',features:{conversation:false,companion:false},jarvisMessage:'Escucha los instrumentos.'},
+  {roomId:'vertigo',features:{jarvis:false,conversation:true}}
+ ]}};
+ const ctx={},events=[];
+ const host={async activate(id){events.push('+'+id);},async remove(id){events.push('-'+id);}};
+ let room='hall';
+ const manager=bindSceneFeatures(ctx,host,{workspace:true,getRoom:()=>room,getModel:()=>model,onChange:()=>{}});
+ await manager.sync();
+ await manager.sync();
+ assert.deepEqual(events,['+shared.assistance','+shared.intelligence']);
+ room='sound';
+ await manager.sync();
+ assert.deepEqual(events.slice(2),['-shared.intelligence','-shared.assistance']);
+ assert.equal(ctx.jarvisMessage,'Escucha los instrumentos.');
+ assert.equal(ctx.sceneFeatures.jarvis,true);
+ assert.equal(ctx.sceneFeatures.companion,false);
+ room='vertigo';
+ await manager.sync();
+ assert.equal(ctx.sceneFeatures.conversation,false);
+ assert.equal(ctx.jarvisMessage,'');
+ ctx.sceneFeaturePolicy={agent:'blocked'};
+ room='hall';
+ await manager.sync();
+ assert.deepEqual(events.slice(4),['+shared.assistance']);
+ manager.dispose();
+ assert.equal(ctx.syncSceneFeatures,undefined);
+});
+
+test('a late voice activation is retired when crossing into a disabled room',async()=>{
+ let room='hall',complete;
+ const model={studio:{environments:[{roomId:'sound',features:{jarvis:false}}]}};
+ const events=[],host={
+  async activate(id){events.push('+'+id);await new Promise(resolve=>{complete=resolve;});},
+  async remove(id){events.push('-'+id);}
+ };
+ const manager=bindSceneFeatures({},host,{workspace:true,getRoom:()=>room,getModel:()=>model,onChange:()=>{}});
+ const started=manager.sync();
+ await flush();
+ room='sound';
+ const stopped=manager.sync();
+ complete();
+ await Promise.all([started,stopped]);
+ assert.deepEqual(events,['+shared.assistance','-shared.assistance']);
+ manager.dispose();
 });

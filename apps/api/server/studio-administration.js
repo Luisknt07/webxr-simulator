@@ -1,6 +1,7 @@
 'use strict';
 
 const {randomUUID, randomBytes, createHash} = require('node:crypto');
+const sceneFeatures = require('../../../packages/project-model/shared/scene-features.cjs');
 const {encodePassword} = require('./passwords.cjs');
 const {ApiError, plain, safeTree} = require('./validation');
 const fail = (status, message, code = 'invalid_request') => { throw new ApiError(status, message, code); };
@@ -49,6 +50,10 @@ class StudioAdministration {
   audit(actor, type, target, detail = {}) {
     this.db.prepare('INSERT INTO studio_admin_audit VALUES(?,?,?,?,?,?)').run(randomUUID(), actor.id, type, target || null, JSON.stringify(detail), this.now());
     this.db.prepare('DELETE FROM studio_admin_audit WHERE id IN (SELECT id FROM studio_admin_audit ORDER BY created_at DESC,id LIMIT -1 OFFSET 10000)').run();
+  }
+  featurePolicy() {
+    const row = this.db.prepare("SELECT value FROM studio_settings WHERE key='scene_features'").get();
+    return row ? sceneFeatures.policy(JSON.parse(row.value)) : {};
   }
   policy() { const row = this.db.prepare("SELECT value FROM studio_settings WHERE key='registration_invitation_only'").get(); return {invitationOnly: !!row && row.value === 'true', inactiveDays: 30, defaultMaxProjects: 2, defaultStorageBytes: 20 * 1024 * 1024}; }
   consumeRegistrationCode(value) {
@@ -128,6 +133,18 @@ class StudioAdministration {
       const target = text(parts[1], 200), data = await body(); if (!this.db.prepare('SELECT 1 FROM studio_users WHERE id=?').get(target)) fail(404, 'El usuario no existe.', 'not_found');
       const quota = this.service.access.setQuota(target, {maxProjects: integer(data.maxProjects, 0, 10000), storageBytes: integer(data.storageBytes, 0, 1024 * 1024 * 1024 * 1024)});
       this.audit(actor, 'quota-changed', target, {maxProjects: data.maxProjects, storageBytes: data.storageBytes}); send(200, {quota, user: this.service._profile(this.db.prepare('SELECT * FROM studio_users WHERE id=?').get(target))}); return true;
+    }
+    if (parts.length === 1 && parts[0] === 'features' && ['GET','PUT'].includes(method)) {
+      if (method === 'PUT') {
+        const data = await body();
+        let rules;
+        try { rules = sceneFeatures.policy(data.rules); }
+        catch (error) { fail(400, error.message, 'invalid_scene_features'); }
+        this.db.prepare("INSERT INTO studio_settings VALUES('scene_features',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(rules));
+        this.audit(actor, 'scene-features', null, rules);
+      }
+      send(200, {rules:this.featurePolicy(), catalog:sceneFeatures.catalog, modes:sceneFeatures.modes});
+      return true;
     }
     if (parts.length === 1 && parts[0] === 'policy') {
       if (method === 'GET') { send(200, {policy: this.policy()}); return true; }

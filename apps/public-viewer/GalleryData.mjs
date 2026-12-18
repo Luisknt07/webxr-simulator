@@ -53,11 +53,12 @@ export async function loadGallery({configuration = {}, baseURI, fetcher, signal}
     const response = await fetcher(origin + '/api/studio/me', options);
     if (!response.ok) return {...fallback, unavailable: true};
     const profile = await response.json(), user = profile && profile.user;
+    if (profile?.capabilities?.sceneFeatures) fallback.sceneFeatures = profile.capabilities.sceneFeatures;
     if (!user || typeof user.id !== 'string' || !user.id) return fallback;
     account = {id: user.id, name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};
     const catalogResponse = await fetcher(origin + '/api/library/scenes', options);
     if (!catalogResponse.ok) return {...fallback, user: account, unavailable: true};
-    return {scenes: sceneEntries(await catalogResponse.json(), true), user: account, backend: true, unavailable: false};
+    return {...fallback, scenes: sceneEntries(await catalogResponse.json(), true), user: account, backend: true, unavailable: false};
   } catch (error) {
     if (signal && signal.aborted) throw error;
     return {...fallback, user: account, unavailable: true};

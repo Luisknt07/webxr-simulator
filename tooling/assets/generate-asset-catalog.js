@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {readBlendThumbnail,thumbnailPng}=require('../maintenance/blend-thumbnail');
 const ROOT=path.resolve(__dirname,'../..'),PREVIEWS='editor-previews';
-const extensions={model:['glb','gltf','obj','fbx'],image:['basis','png','jpg','jpeg','gif','webp','svg','bmp','avif'],audio:['ogg','mp3','wav','m4a','aac','flac'],video:['mp4','webm','mov'],text:['json','js','txt','md','csv','xml','mtl','font'],source:['blend','blend1','blend2']};
+const extensions={model:['glb','gltf','obj','fbx'],image:['basis','png','jpg','jpeg','gif','webp','svg','bmp','avif'],audio:require('../../packages/render-three/schema/asset-limits').AUDIO.extensions,video:['mp4','webm','mov'],text:['json','js','txt','md','csv','xml','mtl','font'],source:['blend','blend1','blend2']};
 function generateCatalog(root){
  const custom=root!==undefined;
  const sources=custom?[{directory:path.resolve(root),prefix:''}]:[

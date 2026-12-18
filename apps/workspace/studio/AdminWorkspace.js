@@ -57,12 +57,12 @@ export default class AdminWorkspace {
     const generation = ++this.generation; this.detailGeneration++; this.reportCache = null; this.host = host; host.textContent = ''; host.classList.add('studio-admin'); this.tab = tab;
     const scope = this.scope();
     const tabs = el('nav', undefined, host, 'studio-admin-tabs'); tabs.setAttribute('aria-label', 'Administración');
-    [['users', 'Usuarios y cuotas'], ['groups', 'Grupos y prácticas'], ['codes', 'Códigos de acceso'], ['publication', 'Escenas públicas'], ['reports', 'Informes']].forEach(([key, name]) => { const button = action(tabs, name, () => this.studio.guard(() => this.open(host, key))); button.setAttribute('aria-pressed', String(tab === key)); });
+    [['users', 'Usuarios y cuotas'], ['groups', 'Grupos y prácticas'], ['codes', 'Códigos de acceso'], ['publication', 'Escenas públicas'], ['features', 'Funciones de escenarios'], ['reports', 'Informes']].forEach(([key, name]) => { const button = action(tabs, name, () => this.studio.guard(() => this.open(host, key))); button.setAttribute('aria-pressed', String(tab === key)); });
     this.body = el('div', undefined, host, 'studio-admin-body'); const body = this.body; el('p', 'Cargando…', body);
     try {
       const result = await this.client.request('GET', '/admin/users'); if (generation !== this.generation || !this.isScope(scope)) return;
       this.users = result.users; this.policy = result.policy; body.textContent = '';
-      if (tab === 'users') await this.usersView(body); else if (tab === 'codes') await this.codesView(body); else if (tab === 'groups') await this.groupsView(body); else if (tab === 'publication') await this.publicationView(body); else await this.reportsView(body);
+      if (tab === 'users') await this.usersView(body); else if (tab === 'codes') await this.codesView(body); else if (tab === 'groups') await this.groupsView(body); else if (tab === 'publication') await this.publicationView(body); else if (tab === 'features') await this.featuresView(body); else await this.reportsView(body);
     } catch (error) {
       if (this.isScope(scope)) { body.textContent = ''; el('h2', 'No se pudo cargar la administración', body); el('p', error.message, body, 'studio-admin-save-status is-error'); action(body, 'Reintentar', () => this.studio.guard(() => this.open(host, tab))); }
       throw error;
@@ -70,6 +70,45 @@ export default class AdminWorkspace {
   }
   async request(method, path, data) {
     const scope = this.scope(); this.assertScope(scope); const result = await this.client.request(method, '/admin' + path, data); this.assertScope(scope); return result;
+  }
+  async featuresView(body) {
+    const {catalog, modes, rules} = await this.request('GET','/features');
+    el('h2', 'Funciones de escenarios', body);
+    el('p', 'Elige qué se activa por defecto, qué puede habilitar cada autor en Entorno y qué queda bloqueado en este servidor. Los proyectos conservan sus ajustes al bloquear una función.', body, 'studio-muted');
+    const form = el('form', undefined, body, 'studio-card');
+    const fields = new Map();
+    for (const {id,label,detail} of catalog) {
+      const select = choose(form, label, modes, rules[id] || 'on');
+      select.name = id;
+      fields.set(id,select);
+      el('p',detail,form,'studio-muted');
+    }
+    const sync = () => {
+      for (const {id,parent} of catalog) {
+        const owner = fields.get(parent);
+        fields.get(id).disabled = Boolean(owner && (owner.disabled || owner.value === 'blocked'));
+      }
+    };
+    form.onchange = sync;
+    sync();
+    const submit = el('button','Guardar funciones',form);
+    submit.type = 'submit';
+    const status = el('p','',form,'studio-admin-save-status');
+    status.setAttribute('role','status');
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      this.studio.guard(async () => {
+        try {
+          const rules = Object.fromEntries(Array.from(fields, ([id,select]) => [id,select.value]));
+          const saved = await this.request('PUT','/features',{rules});
+          this.client.capabilities = {...this.client.capabilities,sceneFeatures:saved.rules};
+          this.studio.ctx.syncSceneFeatures?.();
+          status.textContent = 'Funciones guardadas. Las demás sesiones recibirán los cambios al recargar.';
+        } finally { submit.disabled = false; }
+      });
+    };
   }
   secret(body, title, value) {
     const card = el('div', undefined, body, 'studio-card studio-admin-secret'); el('strong', title, card);

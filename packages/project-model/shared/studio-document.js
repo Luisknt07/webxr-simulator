@@ -1,6 +1,8 @@
 'use strict';
 
 const facilityDesigns = require('../../../modules/logistica-industrial/functions/presentacion/schema/facility-designs.cjs');
+const features = require('./scene-features.cjs');
+const audio = require('../../../modules/logistica-industrial/functions/presentacion/schema/machineAudio');
 
 // Optional, additive extension of editor format 1. Older documents need no migration.
 const ROOM_IDS = ['hall', 'sound', 'photogrammetry', 'vertigo', 'panoramastereo', 'panorama1', 'panorama2', 'panorama3', 'panorama4', 'panorama5'];
@@ -59,6 +61,18 @@ function list(value, maximum, map) {
 }
 function number(value, min, max) { if (!Number.isFinite(value) || value < min || value > max) throw new Error('Valor de Studio fuera de sus límites.'); return value; }
 function choice(value, allowed) { if (!allowed.includes(value)) throw new Error('Opción de Studio no compatible.'); return value; }
+function trackValue(item) {
+  const track = {};
+  if (item.ambientPreset !== undefined) track.ambientPreset = choice(item.ambientPreset, ['off', 'warehouse', 'factory', 'ventilation']);
+  if (item.ambientSound !== undefined) track.ambientSound = audio.assetReference(item.ambientSound);
+  if (item.ambientVolume !== undefined) track.ambientVolume = number(item.ambientVolume, 0, 1);
+  if (item.ambientRate !== undefined) track.ambientRate = number(item.ambientRate, .5, 2);
+  if (item.ambientLoop !== undefined) {
+    if (typeof item.ambientLoop !== 'boolean') throw new Error('Repetición de ambiente inválida.');
+    track.ambientLoop = item.ambientLoop;
+  }
+  return track;
+}
 function environmentValue(item) {
   const result = defaultEnvironment(item.roomId);
   result.sky = choice(item.sky === undefined ? result.sky : item.sky, ['day', 'color', 'native']);
@@ -77,9 +91,11 @@ function environmentValue(item) {
     if (typeof item[key] !== 'boolean') throw new Error('La opción del entorno debe ser verdadero o falso.');
     result[key] = item[key];
   });
-  ['machineVolume', 'ambientVolume'].forEach(key => { if (item[key] !== undefined) result[key] = number(item[key], 0, 1); });
-  if (item.ambientPreset !== undefined) result.ambientPreset = choice(item.ambientPreset, ['off', 'warehouse', 'factory', 'ventilation']);
-  if (item.ambientSound !== undefined) result.ambientSound = require('../../../modules/logistica-industrial/functions/presentacion/schema/machineAudio').assetReference(item.ambientSound);
+  if (item.machineVolume !== undefined) result.machineVolume = number(item.machineVolume, 0, 1);
+  Object.assign(result, trackValue(item));
+  if (item.ambientTracks !== undefined) result.ambientTracks = list(item.ambientTracks, audio.limits.maxTracks - 1, trackValue);
+  if (item.features !== undefined) result.features = features.overrides(item.features);
+  if (item.jarvisMessage !== undefined) result.jarvisMessage = text(item.jarvisMessage, 360, true);
   return result;
 }
 function unique(rows, key, label) {
@@ -189,4 +205,4 @@ function normalize(value) {
   return result;
 }
 module.exports = {normalize, ROOM_IDS, ROOM_NAMES, sceneEntries, hasSceneContent, defaultEnvironment, environmentFor,
-  demoWorkshopPanels: require('./demo-workshop-panels.cjs')};
+  features, demoWorkshopPanels: require('./demo-workshop-panels.cjs')};

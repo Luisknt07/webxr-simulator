@@ -196,3 +196,19 @@ Los errores de estructura o integridad devuelven un código de salida distinto d
 La prueba de navegador utiliza una distribución real de Agricultura, HTTPS y Chrome temporales: pausa, retirada, reactivación, cambio de proyecto e importación de estado. No utiliza cuentas ni proyectos del usuario. El rendimiento y los controles físicos de Quest 3 requieren además una sesión en el visor.
 
 [Resultados y límites de esta validación](modularity-validation-2026-10-30.md).
+
+## Funciones de cada escenario
+
+En **Administración → Funciones de escenarios**, el superadministrador define la política del servidor. Una función activa por defecto se hereda en los niveles sin cambios. **Activar desde el editor** permite que el autor la habilite expresamente. **Bloqueado** suspende la función y sus dependientes, incluso si un proyecto anterior los activó. Los ajustes se conservan. El cambio se aplica en la consola actual y al recargar las demás sesiones. El servidor comprueba el bloqueo en cada solicitud del asistente.
+
+En **Escenario → Configurar entorno, audio y Jarvis → Funciones del escenario**, elige **Heredar**, **Activar** o **Desactivar**. Pulsa **Aplicar entorno** y después **Guardar**. Cada nivel conserva sus propios ajustes.
+
+- **Jarvis** muestra la guía. Puedes escribir el mensaje del recorrido. Durante una práctica prevalecen los pasos de la misión. Para mostrar solo texto desactiva **Voz, micrófono y chat** y **Jarvis en 3D**. El asistente avanzado requiere conversación y una aplicación con cuenta. El micrófono se abre a petición del usuario.
+- **Fondo sonoro** admite hasta cuatro pistas por nivel. Selecciona el original de la sala, un ambiente generado, un archivo de biblioteca o **Importar audio**. Ajusta volumen, velocidad y repetición. **Escuchar** permite probar hasta 12 segundos. **Quitar pista** retira la asignación. Para borrar el archivo importado usa la sección de recursos del proyecto después de quitar todas sus referencias.
+- **Zonas de sonido** y **Audio de equipos** se controlan por separado. El volumen general y el silencio afectan a la escucha del dispositivo. El audio de la sala multiusuario es independiente.
+
+La biblioteca acepta OGG, MP3, WAV, M4A, AAC y FLAC. El editor comprueba el códec con Web Audio antes de importar desde la pista. Cada clip admite hasta 24 MiB, 180 segundos y 64 MiB decodificados. También rigen las cuotas del servidor. El navegador puede esperar una interacción para iniciar la reproducción.
+
+La política se guarda en SQLite mediante `/api/studio/admin/features`. Los ajustes por nivel se guardan en `studio.environments`. La primera pista usa los campos históricos `ambientSound`, `ambientPreset` y `ambientVolume`. Las demás usan `ambientTracks`. Cada una admite `ambientRate` y `ambientLoop`.
+
+El [catálogo de funciones](../packages/project-model/shared/scene-features.cjs) define los identificadores, etiquetas y dependencias. Para añadir una función, declara su entrada después de su dependencia y conecta el resultado de `resolve` con el ciclo de vida del servicio. Administración y editor generan los controles desde el catálogo. GitHub Pages usa el documento publicado y los valores de `SMARTTWIN_PUBLIC_VIEWER_CONFIG.sceneFeatures` incluidos al compilar. Actualizar esa publicación requiere un despliegue.

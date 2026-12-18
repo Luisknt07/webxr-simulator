@@ -64,6 +64,21 @@ async function run() {
     mixer.document.studio.environments = [{roomId:'hall',ambientPreset:'off'}];
     mixer.start('hall'); mixer.sync('hall', .1);
     assert.equal(mixer.voices.size, 0, 'The editor can explicitly silence the room.');
+    const layers = {roomId:'hall',ambientPreset:'warehouse',ambientRate:.85,ambientTracks:[
+      {ambientSound:'ogg/chopin.ogg',ambientVolume:.15,ambientLoop:false,ambientRate:1.25},{ambientPreset:'factory',ambientVolume:0}]};
+    mixer.document.studio.environments = [layers];
+    mixer.start('hall'); mixer.sync('hall',.1);
+    assert.equal(mixer.voices.size,2,'Muted tracks do not allocate a source.');
+    const secondTrack = mixer.voices.get('loop:ambient:hall:1');
+    assert.equal(secondTrack.source.loop,false);
+    assert.equal(secondTrack.source.playbackRate.value,1.25);
+    assert.equal(secondTrack.gain.gain.value,.15*14);
+    secondTrack.source.onended(); mixer.sync('hall',.1);
+    assert.equal(mixer.voices.size,1,'A one-shot recording does not restart at the next frame.');
+    layers.features={ambience:true};
+    museum.ctx.sceneFeaturePolicy={ambience:'blocked'};
+    mixer.start('hall');mixer.sync('hall',.1);
+    assert.equal(mixer.voices.size,0);
     mixer.dispose();
     const pending = make('suspended'); let finish; pending.device.resume = () => { pending.device.resumes++; return new Promise(resolve => { finish = () => { pending.device.state = 'running'; resolve(); }; }); };
     const operation = pending.audio.activate(); pending.audio.dispose(); finish(); assert.equal(await operation, false); assert.equal(pending.device.nodes.length, 1, 'Disposal while a permission resume is pending cannot re-create a stale audio branch.');

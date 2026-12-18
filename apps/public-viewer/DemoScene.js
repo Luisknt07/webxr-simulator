@@ -226,7 +226,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     window.smartTwinViewer = Object.freeze({
       getStats: () => ({app: 'public-viewer', sceneId, frameCount: browser.stats().frames, primaryRenders: browser.stats().primaryRenders, contextLost: browser.stats().contextLost,
         render: {...renderer.info.render}, memory: {...renderer.info.memory}, graphics: graphics.getStats(), lighting: {...lighting.stats, ceiling: {...lighting.stats.ceiling}, surfaceDetail: {...lighting.stats.surfaceDetail}, equipment: finishes.getStats()}, simulation: ctx.demo.stats(), renderBudget:ctx.demo.simulation.nativeRenderBanks&&ctx.demo.simulation.nativeRenderBanks.getStats(),contextRecovery:{losses:browser.stats().contextLosses,resources:browser.stats().contextResources},
-        activeFunctions: [DEMO_FUNCTION_ID,'assistant.voice'], requestsAPI: configuration.backendAvailable === true, immersive: ctx.vrMode,
+        activeFunctions: ctx.voiceAssistant ? [DEMO_FUNCTION_ID,'assistant.voice'] : [DEMO_FUNCTION_ID], requestsAPI: configuration.backendAvailable === true, immersive: ctx.vrMode,
         frameError: browser.stats().frameError, frameErrors: browser.stats().frameErrors, lastFrameError:browser.stats().lastFrameError,
         lastFailure:ctx.lastPublicFrameFailure||null,recovery:recovery.stats(),displayErrors:ctx.demo.presentation.stats()}),
       dispose,

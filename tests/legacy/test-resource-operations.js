@@ -56,6 +56,9 @@ async function run() {
   const ambientResource = catalog.assetResource(environmentEditor.library.imports.at(-1));
   assert((await usage(environmentEditor, ambientResource)).some(value => value.id === 'environment:sound'), 'An ambient clip stays referenced even in another inactive room.');
   await assert.rejects(remove(environmentEditor, ambientResource), /en uso/);
+  environmentEditor.document.setStudio({environments: [{...behaviorSchema.studio.defaultEnvironment('sound'),
+    features:{ambience:false},ambientTracks:[{ambientSound:'ambient-one'}]}]});
+  await assert.rejects(remove(environmentEditor, ambientResource), /en uso/, 'A disabled second track must keep its file.');
   const unused = resource('unused-one');
   editor.document.setStudio({organization: {folders: [], resources: [{id: unused.id, name: 'Textura', folderId: 'images'}], favorites: [unused.id]}});
   const historyBefore = editor.document.undoStack.length;

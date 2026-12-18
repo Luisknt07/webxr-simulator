@@ -1,5 +1,6 @@
 import {createHost, createLocalCatalog} from '../../packages/core/index.js';
-import {createVoiceModule, voiceFunctionManifest, voiceModuleManifest} from '../../packages/voice-assistant/index.js';
+import {bindSceneFeatures} from '../../packages/voice-assistant/SceneFeatures.js';
+import {createVoiceModule} from '../../packages/voice-assistant/index.js';
 import PracticeGuideAvatar from '../../packages/assistant-ui/PracticeGuideAvatar.js';
 import {AudioListener} from 'three';
 import IndustrialAudioSystem from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js';
@@ -58,7 +59,7 @@ export function mountPublicControls(browser, {
   }
   // Both tours own one assistant. Only a scene with a simulation needs
   // the document and scene capabilities in addition to voice.
-  let guide;
+  let guide, features;
   async function connectScene({model, voice, getTourState, sceneModule, functionId}) {
     const modules = [createVoiceModule()];
     const ports = {'platform.voice':voice};
@@ -73,16 +74,27 @@ export function mountPublicControls(browser, {
     browser.onDispose(async () => {
       disposed = true;
       delete ctx.beforeVoicePanelOpen;
+      features?.dispose();
       guide?.dispose();
       await host.dispose({force:true});
     });
     if (sceneModule) await host.activate(sceneModule.id, {functions:[functionId]});
     if (disposed) return null;
     connectAudio(model);
-    await host.activate(voiceModuleManifest.id, {functions:[voiceFunctionManifest.id]});
+    features = bindSceneFeatures(ctx,host,{
+      getRoom:()=>ctx.roomId, getModel:()=>model,
+      onChange(next) {
+        byId('menu-voice').hidden = !next.conversation;
+        guide?.dispose();
+        guide = null;
+        if (next.jarvis) {
+          guide = new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState});
+          guide.mount();
+        }
+      }
+    });
+    await features.sync();
     if (disposed) return null;
-    guide = new PracticeGuideAvatar({context:ctx,document,window,onInteract:releaseTourInput,getTourState});
-    guide.mount();
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
@@ -292,5 +304,5 @@ export function mountPublicControls(browser, {
     if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
   });
   return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene,
-    beforeRender(time) {updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:()=>capture.afterRender()};
+    beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:()=>capture.afterRender()};
 }

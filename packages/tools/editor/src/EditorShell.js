@@ -269,6 +269,7 @@ export default class EditorShell {
         ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product')))]
       ]],
       ['Escenario', [
+        ['Configurar entorno, audio y Jarvis…', () => this.studio('configureEnvironment'), '', canStudio],
         ['Editar instalación', () => e.showInspectorTab('facility')],
         ['Plano de la instalación…', () => e.ctx?.studio?.openFacilityLayout(), '', () => Boolean(e.ctx?.studio?.openFacilityLayout)],
         ['Señalización en 3D', () => e.showInspectorTab('signage'), '', () => e.canEditDocument()],
@@ -284,7 +285,7 @@ export default class EditorShell {
         ['Añadir almacén con misiones y recompensas', () => this.studio('addWarehouseMissionExperience'), '', canStudio],
         ['Renombrar escenario…', () => this.studio('renameScene'), '', canStudio], ['Usar como escenario inicial', () => this.studio('setStartScene'), '', canStudio],
         ['Administrar o eliminar niveles…', () => e.openProjectContent()],
-        ['Configurar entorno', () => this.studio('configureEnvironment'), '', canStudio], null,
+        null,
         ['Conectar equipos…', () => this.studio('connect'), '', canStudio], ['Ajuste de ensamblaje', () => e.assemblyButton.click(), '', () => true, () => e.assembly.enabled],
         ['Crear base vacía', () => e.emptyRoom()], ['Restaurar sala original', mutate(() => { e.document.resetRoom(e.roomId); e.select(null); })]
       ]],

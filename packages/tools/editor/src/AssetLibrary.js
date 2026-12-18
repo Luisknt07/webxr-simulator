@@ -15,7 +15,7 @@ import {prepareModelAcceleration} from '../../../render-three/src/GeometryAccele
 const EXTENSIONS = {
   model: ['glb', 'gltf', 'obj', 'fbx'],
   image: ['basis', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'],
-  audio: ['ogg', 'mp3', 'wav', 'm4a', 'aac', 'flac'],
+  audio: assetLimits.AUDIO.extensions,
   video: ['mp4', 'webm', 'mov'],
   text: ['json', 'js', 'txt', 'md', 'csv', 'xml', 'mtl', 'font'],
   source: ['blend', 'blend1', 'blend2']

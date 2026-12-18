@@ -43,4 +43,5 @@ function normalize(type, value = {}) {
   if (type === 'machineAudio' && result.refDistance >= result.range) throw new Error('El alcance del sonido debe superar la distancia de volumen pleno.');
   return result;
 }
-module.exports = {presets, fields, zoneFields, normalize, assetReference};
+module.exports = {presets, fields, zoneFields, normalize, assetReference, limits:require('../../../../../packages/render-three/schema/asset-limits').AUDIO,
+  features:require('../../../../../packages/project-model/shared/scene-features.cjs')};

@@ -13,7 +13,7 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
 });
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
-let accountUserId = '';
+let accountUserId = '', sceneFeatures = configuration.sceneFeatures || {};
 let loadingScene = null;
 
 async function fetchPublicScene(id, signal) {
@@ -113,6 +113,7 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID) {
     ]);
     if (!isCurrent()) return null;
     return startDemo({configuration, snapshot, notice, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+      browser.context.sceneFeaturePolicy = sceneFeatures;
       browser.context.publicSceneId = id;
       activeBrowser = browser;
       return () => {if (activeBrowser === browser) activeBrowser = null;};
@@ -139,6 +140,7 @@ try {
   else editorLink.addEventListener('click',event=>{event.preventDefault();openAccess();});
   gallery = mountGallery({document, configuration, baseURI: document.baseURI, fetcher: (url, options) => fetch(url, options), workspaceURL, onAccess: openAccess,
     onStateChange(state) {
+      sceneFeatures = state.sceneFeatures || configuration.sceneFeatures || {};
       accountUserId = state.backend && state.user ? state.user.id : '';
       const target = state.user && state.backend ? new URL('/play', document.baseURI).href : workspaceURL || '#workspace-access';
       practiceURL=state.backend?target:workspaceURL;

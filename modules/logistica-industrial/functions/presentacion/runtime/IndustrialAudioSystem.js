@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import schema from '../schema/machineAudio.js';
 
-const MAX_VOICES = 12, MAX_LOOPS = 8, MAX_BUFFERS = 24, MAX_ASSET_BYTES = 24 * 1024 * 1024, MAX_DECODED_BYTES = 64 * 1024 * 1024;
+const MAX_VOICES = 12, MAX_LOOPS = 8, MAX_BUFFERS = 24, MAX_ASSET_BYTES = schema.limits.maxBytes, MAX_DECODED_BYTES = schema.limits.maxDecoded;
 const SETTINGS_KEY = 'hello-industrial-audio-v1';
 const CYCLES = new Set(['mechanism-positioned', 'processor-job-start', 'source-generated', 'pallet-dispatched', 'robot-cycle-start']);
 const LOADS = new Set(['package-entry', 'package-transfer', 'package-stacked', 'processor-entry', 'processor-complete', 'source-generated', 'source-received', 'pallet-queue-entry', 'pallet-dispatched', 'robot-picked', 'robot-delivered', 'vehicle-picked', 'vehicle-delivered']);
@@ -25,7 +25,7 @@ export default class IndustrialAudioSystem {
     this.volume = .7; this.muted = false; this.activated = false; this.running = false; this.generation = 0; this.sequence = 0;
     this.listenerPosition = new THREE.Vector3(); this.position = new THREE.Vector3(); this.localPosition = new THREE.Vector3(); this.scale = new THREE.Vector3();
     try { const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (saved && Number.isFinite(saved.volume)) this.volume = clamp(saved.volume); } catch (_) { /* Local preferences are optional. */ }
-    this.visibilityChanged = () => { if (this.hidden()) this._silence(); };
+    this.visibilityChanged = () => { if (this.hidden()) { this.stopPreview(); this._silence(); } };
     if (typeof window !== 'undefined' && window.document && window.document.addEventListener) window.document.addEventListener('visibilitychange', this.visibilityChanged);
     this.stats = {voices: 0, loops: 0, buffers: 0, starts: 0, peakVoices: 0, dropped: 0};
     this.unlockTarget = typeof window !== 'undefined' && window.document;
@@ -96,7 +96,7 @@ export default class IndustrialAudioSystem {
   hidden() { return !this.ctx.vrMode && typeof window !== 'undefined' && window.document && window.document.hidden === true; }
   _save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({volume: this.volume, muted: this.muted})); } catch (_) { /* Nonessential local setting. */ } }
   setVolume(value) { this.volume = clamp(Number(value)); this._save(); this._master(); if (this.onChange) this.onChange(); }
-  setMuted(value) { this.muted = !!value; this._save(); this._master(); if (this.muted) { this._disarmUnlock(); this._silence(); } else if (!this.activated) { this._armUnlock(); this._autoActivate(); } if (this.onChange) this.onChange(); }
+  setMuted(value) { this.muted = !!value; this._save(); this._master(); if (this.muted) { this.stopPreview(); this._disarmUnlock(); this._silence(); } else if (!this.activated) { this._armUnlock(); this._autoActivate(); } if (this.onChange) this.onChange(); }
   setNarrationDucking(active) { this.narrationDucking = !!active; this._master(); }
   _master() { if (this.master) setParam(this.master.gain, this.activated && !this.muted && !this.hidden() ? this.volume * .55 * (this.narrationDucking ? .32 : 1) : 0, this.context.currentTime); }
 
@@ -106,23 +106,38 @@ export default class IndustrialAudioSystem {
     this.eventCursor = this.simulation.events.length ? this.simulation.events[this.simulation.events.length - 1].id : null;
     this.runSequence = this.simulation.runSequence;
     const environment = this.document?.studio?.environments?.find(value => value.roomId === this.roomId) || {};
-    // Explicit project audio (including silence) always wins over room defaults.
-    const industrial = environment.machineSounds === true || Array.from(this.simulation.records?.values() || []).some(record =>
-      ['vehicle','conveyor','robot','processor'].some(type=>record.components?.[type]));
-    const defaults = !environment.ambientSound && !environment.ambientPreset && this.ctx.roomAmbience?.(this.roomId,industrial);
-    this.bundledTrack = defaults?.ambientSound;
-    this.recordingGain = defaults?.recordingGain ?? 1;
-    this.environment = defaults ? {...defaults,...environment} : environment;
+    const rules = this.ctx.studio?.client?.capabilities?.sceneFeatures || this.ctx.editor?.initialIdentity?.capabilities?.sceneFeatures || this.ctx.sceneFeaturePolicy;
+    const enabled = schema.features.resolve(rules,environment.features);
+    this.environment = this.resolveTrack(environment,this.roomId);
+    this.tracks = [];
+    if (enabled.ambience) {
+      const layers = [this.environment,...(environment.ambientTracks || [])].slice(0,schema.limits.maxTracks);
+      layers.forEach((track,index) => {
+        if (!track.ambientSound && (!track.ambientPreset || track.ambientPreset === 'off')) return;
+        const id = 'ambient:' + this.roomId + (index ? ':' + index : '');
+        this.tracks.push({id,ambient:true,track,completed:false});
+      });
+    }
     const auto = this.environment.machineSounds === true;
     this.document?.getObjects?.(this.roomId).forEach(object => {
       if (!object || object.userData.editorRuntimeHelper || object.userData.editorVisualOwnerId) return;
       const configs = this.document.getBehaviors(object), custom = configs.find(value => value.type === 'machineAudio'), zone = configs.find(value => value.type === 'audioZone');
       const record = this.simulation.records.get(object.userData.editorId), functional = record && ['conveyor', 'processor', 'source', 'palletQueue', 'robot', 'vehicle', 'control', 'motion'].some(type => record.components[type]);
-      if (zone && zone.enabled) this.emitters.set('zone:' + object.userData.editorId, {id: 'zone:' + object.userData.editorId, object, config: zone, zone: true, active: false});
-      if (custom ? custom.enabled : auto && functional) this.emitters.set(object.userData.editorId, {id: object.userData.editorId, object, config: custom || schema.normalize('machineAudio'), record, automatic: !custom, active: false});
+      if (enabled.zones && zone && zone.enabled) this.emitters.set('zone:' + object.userData.editorId, {id: 'zone:' + object.userData.editorId, object, config: zone, zone: true, active: false});
+      if (enabled.machines && (custom ? custom.enabled : auto && functional)) this.emitters.set(object.userData.editorId, {id: object.userData.editorId, object, config: custom || schema.normalize('machineAudio'), record, automatic: !custom, active: false});
       if (record && record.components.control) this.controls.set(record.id, this.simulation.getControlFeedback ? this.simulation.getControlFeedback(record.id).sequence : 0);
     });
     this._preload();
+  }
+
+  resolveTrack(track,roomId) {
+    if (track.ambientSound || track.ambientPreset) return track;
+    const industrial = track.machineSounds === true || Array.from(this.simulation.records?.values() || []).some(record =>
+      ['vehicle','conveyor','robot','processor'].some(type=>record.components?.[type]));
+    const defaults = this.ctx.roomAmbience?.(roomId,industrial);
+    if (!defaults) return track;
+    // Empty legacy file references must not erase the inherited recording.
+    return {...defaults,...track,ambientSound:defaults.ambientSound};
   }
 
   _preload() {
@@ -132,6 +147,7 @@ export default class IndustrialAudioSystem {
   }
 
   stop() {
+    this.stopPreview();
     this.generation++; this.running = false; this._silence(); this.emitters.clear(); this.controls.clear(); this.lastShots.clear();
     this.loading.forEach(entry => { if (entry.controller) entry.controller.abort(); }); this.loading.clear();
   }
@@ -233,14 +249,15 @@ export default class IndustrialAudioSystem {
       else if (active && !emitter.active) this._play(value, false);
       emitter.active = active;
     });
-    const environment = this.environment;
-    const fallback = this.bundledTrack && this.failed.has(this.bundledTrack);
-    if (environment.ambientSound || environment.ambientPreset && environment.ambientPreset !== 'off') {
-      const volume = clamp(environment.ambientVolume ?? .12);
-      const preset = environment.ambientPreset === 'off' ? 'warehouse' : environment.ambientPreset || 'warehouse';
-      const config = {asset: fallback ? '' : environment.ambientSound || '', preset, volume, playbackRate: 1, loop: true};
-      candidates.push({emitter: {id: 'ambient:' + this.roomId, ambient: true, config},
-        state: {preset, rate: 1, level: 1}, distance: -1, gain: volume});
+    for (const emitter of this.tracks) {
+      const track = emitter.track, volume = clamp(track.ambientVolume ?? .12);
+      if (!volume || emitter.completed) continue;
+      const asset = track.ambientSound || '';
+      const fallback = this.failed.has(asset) && this.ctx.roomAmbience?.recordingGain?.(asset);
+      const preset = fallback ? 'ventilation' : track.ambientPreset || 'warehouse';
+      const rate = track.ambientRate ?? 1;
+      emitter.config = {asset:fallback ? '' : asset, preset, volume, playbackRate:rate, loop:track.ambientLoop !== false};
+      candidates.push({emitter,state:{preset,rate,level:1},distance:-1,gain:volume});
     }
     candidates.sort((a, b) => a.distance - b.distance);
     const selected = candidates.slice(0, MAX_LOOPS), wanted = new Set(selected.map(value => 'loop:' + value.emitter.id));
@@ -298,18 +315,22 @@ export default class IndustrialAudioSystem {
       this._destroy(farthest);
     }
     const context = this.context, source = context.createBufferSource(), gain = context.createGain(), filter = context.createBiquadFilter(), panner = emitter.ambient ? null : context.createPanner();
-    source.buffer = buffer; source.loop = loop; gain.gain.value = 0;
+    source.buffer = buffer; source.loop = loop && (!emitter.ambient || emitter.config.loop); gain.gain.value = 0;
     filter.type = 'lowpass'; filter.frequency.value = emitter.config.asset ? 16000 : ['button', 'pneumatic', 'load'].includes(state.preset) ? 4800 : 2800; filter.Q.value = .35;
     source.connect(filter); filter.connect(gain);
     if (panner) { panner.panningModel = 'equalpower'; panner.distanceModel = 'linear'; panner.refDistance = emitter.zone ? 1 : emitter.config.refDistance; panner.maxDistance = emitter.zone ? 1000 : emitter.config.range; panner.rolloffFactor = emitter.zone ? 0 : 1; gain.connect(panner); panner.connect(this.master); }
     else gain.connect(this.master);
     const voice = {id: key, signature, source, gain, filter, panner, loop, distance: value.distance, endAt: loop ? 0 : context.currentTime + buffer.duration / clamp(state.rate, .25, 3)};
-    this.voices.set(key, voice); source.onended = () => { this._destroy(voice); this._stats(); };
+    this.voices.set(key, voice); source.onended = () => {
+      if (emitter.ambient && !source.loop && !voice.releasing) emitter.completed = true;
+      this._destroy(voice);
+      this._stats();
+    };
     this._update(voice, value); source.start(); this.stats.starts++; this._stats();
   }
   _update(voice, value) {
     const now = this.context.currentTime; voice.distance = value.distance;
-    const trim = value.emitter.ambient && voice.signature === this.bundledTrack ? this.recordingGain : 1;
+    const trim = value.emitter.ambient && this.ctx.roomAmbience?.recordingGain?.(voice.signature) || 1;
     setParam(voice.gain.gain, clamp(value.gain) * trim, now); setParam(voice.source.playbackRate, clamp(value.state.rate, .25, 3), now, .07);
     if (voice.panner && value.emitter.object) {
       value.emitter.object.getWorldPosition(this.position);
@@ -324,27 +345,91 @@ export default class IndustrialAudioSystem {
     while (this.buffers.size && !this.buffers.has(key) && (this.buffers.size >= MAX_BUFFERS || used + bytes(buffer) > MAX_DECODED_BYTES)) { const first = this.buffers.keys().next().value; used -= bytes(this.buffers.get(first)); this.buffers.delete(first); }
     this.buffers.set(key, buffer); return buffer;
   }
+  _entry(asset) {
+    schema.assetReference(asset);
+    if (this.ctx.roomAmbience?.recordingGain?.(asset)) return {kind:'audio', name:asset, bundled:true};
+    const entry = this.library?.getEntry(asset);
+    if (!entry || entry.kind !== 'audio') throw new Error('Selecciona un archivo de audio de la biblioteca.');
+    if (entry.size > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MiB. Usa un clip más corto.');
+    return entry;
+  }
+  async _readAsset(asset, signal) {
+    const url = this.ctx.roomAmbience?.recordingGain?.(asset) ? 'modules/turismo/assets/' + asset : this.library.getURL(asset);
+    const response = await fetch(url,{credentials:'same-origin',signal});
+    if (!response.ok) throw new Error('No se pudo leer el archivo.');
+    if (Number(response.headers?.get('content-length')) > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MiB.');
+    return this.decodeClip(await response.arrayBuffer());
+  }
+  async decodeClip(bytes) {
+    if (!bytes.byteLength || bytes.byteLength > MAX_ASSET_BYTES) throw new Error('Usa un audio de hasta 24 MiB.');
+    const context = this.context || this.ctx.audioListener?.context;
+    if (!context?.decodeAudioData) throw new Error('El navegador no admite audio.');
+    let buffer;
+    try {
+      buffer = await new Promise((resolve,reject) => {
+        const pending = context.decodeAudioData(bytes,resolve,reject);
+        if (pending?.catch) pending.catch(reject);
+      });
+    } catch (_) { throw new Error('No se pudo decodificar el audio. Comprueba el archivo o conviértelo a MP3 o WAV PCM.'); }
+    if (buffer.duration > schema.limits.maxSeconds) throw new Error('El audio supera 3 minutos. Usa un clip más corto.');
+    if (buffer.length * (buffer.numberOfChannels || 1) * 4 > MAX_DECODED_BYTES) throw new Error('El audio decodificado supera 64 MiB. Usa un clip más corto.');
+    return buffer;
+  }
+  stopPreview() {
+    const preview = this.preview;
+    if (!preview) return;
+    this.preview = null;
+    preview.controller.abort();
+    clearTimeout(preview.timer);
+    if (preview.source) {
+      preview.source.onended = null;
+      try { preview.source.stop(); } catch (_) { /* Already stopped. */ }
+      disconnect(preview.source);
+      disconnect(preview.gain);
+    }
+    preview.done?.();
+  }
+  async previewTrack(value,roomId,done) {
+    this.stopPreview();
+    const track = this.resolveTrack(value,roomId);
+    if (!track.ambientSound && (!track.ambientPreset || track.ambientPreset === 'off')) throw new Error('Selecciona un audio o un ambiente.');
+    if (this.muted || !this.volume) throw new Error('Activa el sonido y sube el volumen general para escuchar.');
+    const preview = this.preview = {controller:new AbortController(),done};
+    try {
+      if ((!this.activated || this.context?.state !== 'running') && !await this.activate(false)) throw new Error('No se pudo activar el sonido.');
+      if (preview !== this.preview) return;
+      const asset = track.ambientSound;
+      if (asset) this._entry(asset);
+      const buffer = asset ? this.buffers.get(asset) || await this._readAsset(asset,preview.controller.signal) : this._synthesize(track.ambientPreset,true);
+      if (preview !== this.preview) return;
+      const source = preview.source = this.context.createBufferSource(), gain = preview.gain = this.context.createGain();
+      source.buffer = buffer;
+      source.playbackRate.value = clamp(track.ambientRate ?? 1,.5,2);
+      source.loop = track.ambientLoop !== false;
+      gain.gain.value = clamp(track.ambientVolume ?? .12) * (this.ctx.roomAmbience?.recordingGain?.(asset) || 1);
+      source.connect(gain); gain.connect(this.master);
+      source.onended = () => { if (preview === this.preview) this.stopPreview(); };
+      source.start();
+      preview.timer = setTimeout(() => this.stopPreview(),12000);
+    } catch (error) {
+      if (preview !== this.preview) return;
+      this.stopPreview();
+      throw error;
+    }
+  }
+
   _buffer(key, asset, preset, loop) {
     if (this.buffers.has(key)) return this.buffers.get(key);
     if (!asset) return this._remember(key, this._synthesize(preset, loop));
     if (this.loading.has(asset) || this.failed.has(asset)) return null;
     const generation = this.generation;
     let entry;
-    // Only the engine-selected recording can use the built-in pack. Other
-    // paths still require the project's validated audio library.
-    const native = asset === this.bundledTrack;
-    try { schema.assetReference(asset); entry = native ? {name:asset,kind:'audio'} : this.library.getEntry(asset); if (!entry || entry.kind !== 'audio') throw new Error('Selecciona un archivo de audio de la biblioteca.'); if (entry.size > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB. Usa un clip más corto.'); }
+    try { entry = this._entry(asset); }
     catch (error) { this.failed.add(asset); this.notify(error.message); return null; }
     const controller = typeof AbortController === 'undefined' ? null : new AbortController(), task = {controller}; this.loading.set(asset, task);
     Promise.resolve().then(async () => {
-      const response = await fetch(native ? 'modules/turismo/assets/' + asset : this.library.getURL(asset), {credentials: 'same-origin', signal: controller ? controller.signal : undefined});
-      if (!response.ok) throw new Error('No se pudo leer el archivo.');
-      const advertised = Number(response.headers && response.headers.get('content-length')); if (advertised > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB.');
-      const bytes = await response.arrayBuffer(); if (bytes.byteLength > MAX_ASSET_BYTES) throw new Error('El audio supera 24 MB.');
-      const buffer = await new Promise((resolve, reject) => { const pending = this.context.decodeAudioData(bytes, resolve, reject); if (pending && pending.catch) pending.catch(reject); });
+      const buffer = await this._readAsset(asset, controller?.signal);
       if (generation !== this.generation || this.disposed) return;
-      if (buffer.duration > 180) throw new Error('El audio supera 3 minutos. Usa un clip de ambiente o un ciclo más corto.');
-      if (buffer.length * (buffer.numberOfChannels || 1) * 4 > MAX_DECODED_BYTES) throw new Error('El audio decodificado supera 64 MB. Usa un clip más corto.');
       if (this.running && generation === this.generation) {
         this._remember(key, buffer);
         const shot = task.shot;
@@ -353,7 +438,7 @@ export default class IndustrialAudioSystem {
     }).catch(error => {
       if (generation !== this.generation || error.name === 'AbortError') return;
       this.failed.add(asset);
-      if (!native) this.notify('No se pudo cargar el sonido ' + entry.name + ': ' + error.message);
+      if (!entry.bundled) this.notify('No se pudo cargar el sonido ' + entry.name + ': ' + error.message);
     }).then(() => { if (this.loading.get(asset) === task) this.loading.delete(asset); });
     return null;
   }

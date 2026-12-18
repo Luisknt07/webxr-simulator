@@ -2,6 +2,7 @@ import museum from '../../../modules/turismo/functions/museo/public-assets.cjs';
 import * as THREE from 'three';
 import {createHost} from '../../../packages/core/index.js';
 import {workspaceModule} from '../../../modules/logistica-industrial/application/workspace.js';
+import {bindSceneFeatures} from '../../../packages/voice-assistant/SceneFeatures.js';
 import {createVoiceModule} from '../../../packages/voice-assistant/index.js';
 import {voicePort} from '../../../modules/logistica-industrial/integrations/VoiceAssistantBridge.js';
 import {createAssistantModule} from '../../../packages/assistant-core/module.js';
@@ -584,6 +585,13 @@ export function init() {
       if (context.editor.editorEnabled) context.editor.conveyorViewer = new ConveyorViewer(context.editor);
       const studio = new StudioExperience(context.editor, vrButton);
       await studio.ready;
+      const features = bindSceneFeatures(context, context.frameworkHost, {
+        workspace:true, getRoom:()=>context.editor.roomId, getModel:()=>context.editor.document,
+        onChange:() => studio.refreshGuide()
+      });
+      window.addEventListener('pagehide',()=>features.dispose(),{once:true});
+      await features.sync();
+      if (context.editor.industrialAudio.running) context.editor.industrialAudio.start(context.editor.roomId);
       if (context.vrMode) studio.onVRChange(true);
       if (context.editor.editorEnabled) {
         context.editor.sceneCreationDialog = new SceneCreationDialog(context.editor);
@@ -958,6 +966,7 @@ function animate(time, frame) {
   if (context.roomTransitionView) context.roomTransitionView.presented();
   if (collisionWorld) collisionWorld.beginFrame();
   try {
+    context.syncSceneFeatures?.();
     if (context.studio) context.studio.tick(frame);
     if (context.editor && context.editor.entities) context.editor.entities.tick(delta);
     if (context.editor && context.editor.conveyorViewer) context.editor.conveyorViewer.tick(delta);
@@ -1026,10 +1035,8 @@ window.onload = async () => {
   context.beforeAssistantPanelOpen=context.beforeVoicePanelOpen;
   const framework = createHost({catalog:[workspaceModule,createVoiceModule(),createAssistantModule()],worldId:'world.smarttwin',grants:['domain.industrial-world','platform.voice','platform.assistant'],ports:{'domain.industrial-world':world,'platform.voice':voicePort(context,{backendAvailable:true}),'platform.assistant':assistantPort(context)}});
   try {
-    await framework.activate('sector.logistics-industrial',{functions:['logistics.workspace']});
-    await framework.activate('shared.assistance',{functions:['assistant.voice']});
-    await framework.activate('shared.intelligence',{functions:['assistant.agent']});
     context.frameworkHost=framework;
+    await framework.activate('sector.logistics-industrial',{functions:['logistics.workspace']});
     window.addEventListener('pagehide',()=>{framework.dispose({force:true}).catch(()=>{});},{once:true});
   } catch (error) { await framework.dispose({force:true}).catch(()=>{}); window.webxrStartup.fail(error); }
 };

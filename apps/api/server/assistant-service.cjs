@@ -7,18 +7,26 @@ function spokenText(value) {
   .slice(0,700);
 }
 const fail=(status,message,code)=>{throw new ApiError(status,message,code);};
+const sceneFeatures = require('../../../packages/project-model/shared/scene-features.cjs');
 function createAssistantService({studio,json,readBody,config,fetch:fetcher=globalThis.fetch,now=Date.now,contextData,voiceInstructions}={}){
  const settings=configuration(config),providers=createProviders({config,fetch:fetcher}),research=createResearch({config,fetch:fetcher}),agent=createAgentService({providers,research,now}),active=new Set(),rates=new Map();let closed=false;
  const status=()=>{const p=providers.status(),search=research.status().search;return {...p,configured:p.configured||search,agent:p.answer,search};};
  const admit=actor=>{if(active.size>=8||[...active].filter(row=>row.userId===actor.id).length>=2)fail(429,'Espera a que termine la consulta anterior.','assistant_busy');};
  function rate(actor,kind){const limit=kind==='speech'?36:kind==='ask'?16:kind==='agent'?36:10,key=actor.id+':'+kind,time=now();let row=rates.get(key);if(!row||row.until<=time)row={count:0,until:time+60000};if(++row.count>limit)fail(429,'Espera un momento antes de volver a consultar al asistente.','assistant_rate_limited');rates.set(key,row);if(rates.size>2048)for(const [id,value]of rates)if(value.until<=time)rates.delete(id);if(rates.size>4096)fail(429,'El asistente está ocupado.','assistant_busy');}
+ const permissions=()=>sceneFeatures.allowed(studio.administration?.featurePolicy?.());
+ const permitted=(kind,active)=>['agent','research'].includes(kind) ? active.agent : active.conversation;
  async function handle(req,res,pathname){
-  if(pathname!=='/assistant'&&!pathname.startsWith('/assistant/'))return false;const kind=pathname.slice('/assistant/'.length),actor=studio.user(req,false);if(actor)studio._expectedUser(req,actor);const available=status();
+  if(pathname!=='/assistant'&&!pathname.startsWith('/assistant/'))return false;const kind=pathname.slice('/assistant/'.length),actor=studio.user(req,false);if(actor)studio._expectedUser(req,actor);const available=status(),activeFeatures=permissions();
+  if(!permitted(kind,activeFeatures)){
+    if(kind!=='status'||req.method!=='GET')fail(403,'El administrador desactivó esta función.','scene_feature_blocked');
+    Object.assign(available,{configured:false,answer:false,speech:false,transcription:false});
+  }
+  if(!activeFeatures.agent)Object.assign(available,{agent:false,search:false});
   if(kind==='status'&&req.method==='GET'){const authenticated=!!actor;json(res,200,{configured:available.configured,authenticated,answer:authenticated&&available.answer,agent:authenticated&&available.agent,search:authenticated&&available.search,speech:authenticated&&available.speech,transcription:authenticated&&available.transcription,providers:{brain:available.provider,voice:available.voiceProvider,transcription:available.transcriptionProvider,search:research.status().provider},reason:!available.configured?'not_configured':!authenticated?'sign_in':'ready',voice:authenticated&&available.speech?settings.ttsProvider==='elevenlabs'?'ElevenLabs':settings.voice:null});return true;}
   if(!['ask','agent','research','speech','transcribe'].includes(kind)||req.method!=='POST')fail(404,'Consulta del asistente no encontrada.','not_found');if(!actor)fail(401,'Inicia sesión para consultar la IA. La guía local sigue disponible.','authentication_required');
   const capable=kind==='ask'||kind==='agent'?available.answer:kind==='speech'?available.speech:kind==='transcribe'?available.transcription:available.search||available.answer;if(!capable||closed)fail(503,'Esta capacidad de IA no está configurada en el servidor. La guía local sigue disponible.','assistant_not_configured');
   rate(actor,kind);admit(actor);const body=await readBody(req,kind==='transcribe'?3*1024*1024:kind==='agent'?160*1024:16*1024,'La consulta del asistente supera el límite.');if(!body||typeof body!=='object'||Array.isArray(body))fail(400,'La consulta debe ser un objeto JSON.','invalid_request');
-  const guard=()=>{if(req.studioWriteGuard)req.studioWriteGuard();const current=studio.user(req);studio._expectedUser(req,current);if(current.id!==actor.id)fail(409,'La cuenta cambió durante la consulta.','session_changed');};guard();admit(actor);
+  const guard=()=>{if(!permitted(kind,permissions()))fail(403,'El administrador desactivó esta función.','scene_feature_blocked');if(req.studioWriteGuard)req.studioWriteGuard();const current=studio.user(req);studio._expectedUser(req,current);if(current.id!==actor.id)fail(409,'La cuenta cambió durante la consulta.','session_changed');};guard();admit(actor);
   const controller=new AbortController(),entry={controller,userId:actor.id};active.add(entry);const disconnect=()=>{if(!res.writableEnded)controller.abort();};res.once('close',disconnect);const timer=setTimeout(()=>controller.abort(),18000);if(timer.unref)timer.unref();
   try{
    if(kind==='agent'||kind==='research'){const result=kind==='agent'?await agent.plan(body,{actor,signal:controller.signal}):await agent.consult(body,{actor,signal:controller.signal});guard();json(res,200,result);}
