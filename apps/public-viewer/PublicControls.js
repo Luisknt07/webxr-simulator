@@ -50,7 +50,6 @@ export function mountPublicControls(browser, {
       if (audio.muted && audio.volume) audio.activate();
     });
     audio.start(ctx.roomId);
-    audio.onChange();
   }
   function updateAudio() {
     const audio = ctx.sceneAudio;

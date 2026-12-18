@@ -70,7 +70,6 @@ export default class WorkshopBrowserSurface {
       return Promise.resolve(screen.playback.activate()).catch(error => this.studio.message(error.message));
     }
     this.activeScreen = locked && screen && !screen.root.inert ? screen : null;
-    if (locked && hit?.uv && this.activeScreen?.openPlayer) this.activeScreen.openPlayer.click();
     this.studio.close();
     this.studio.editor.hooks.unlock();
     this.studio.editor.hooks.clearKeyboard();
@@ -113,9 +112,7 @@ export default class WorkshopBrowserSurface {
         audio.type = 'button'; audio.hidden = true;
         audio.addEventListener('click', () => screen.playback.audible().catch(error => this.studio.message(error.message)));
       }
-    } else if (item.type === 'youtube' && (openPlayer || !preview)) {
-      // Approaching a monitor loads only its poster. Opening the player is
-      // an explicit local action, never a side effect of another visitor.
+    } else if (openPlayer && item.type === 'youtube') {
       const cover = this.element('div', content, 'studio-monitor-youtube-cover');
       const params = new URL(item.url).searchParams;
       const videoId = params.get('v') || /^RD([\w-]{11})$/.exec(params.get('list'))?.[1];
@@ -126,59 +123,39 @@ export default class WorkshopBrowserSurface {
         thumbnail.addEventListener('error', () => thumbnail.remove(), {once: true});
         thumbnail.src = 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg';
       }
-      const open = screen.openPlayer = this.element('button', cover, preview ? '' : 'studio-monitor-play', preview ? 'Abrir reproductor' : '');
+      const open = screen.openPlayer = this.element('button', cover, '', 'Abrir reproductor');
       open.type = 'button';
-      if (preview) open.addEventListener('click', openPlayer);
-      else {
-        open.title = 'Reproducir video de YouTube';
-        open.setAttribute('aria-label',open.title);
-        open.addEventListener('click', () => {
-          if (root.inert || !root.isConnected || screen.frame) return;
-          const focused = this.dom.activeElement === open;
-          cover.remove();
-          screen.openPlayer = null;
-          this.mountFrame(screen,content,item,false,true);
-          if (focused) screen.frame.focus({preventScroll:true});
-        });
-      }
+      open.addEventListener('click', openPlayer);
     } else if (new URL(item.url).origin === new URL(this.dom.baseURI).origin) {
       const message = this.element('div', content, 'studio-monitor-message');
       this.externalLink(message, item.url, 'Abrir página en otra pestaña');
     } else {
-      this.mountFrame(screen,content,item,preview);
+      const frame = screen.frame = this.element('iframe');
+      frame.title = item.label || 'Página web del monitor';
+      const sandbox = 'allow-scripts allow-forms allow-presentation';
+      const youtube = item.type === 'youtube';
+      // YouTube's own player needs its provider origin, even in an editor preview.
+      frame.setAttribute('sandbox', preview && !youtube ? sandbox : sandbox + ' allow-same-origin');
+      frame.allow = 'fullscreen; picture-in-picture; encrypted-media';
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      if (preview) {
+        const loading = this.element('p', content, 'studio-monitor-loading', 'Cargando la vista previa…');
+        loading.setAttribute('role', 'status');
+        frame.addEventListener('load', () => { clearTimeout(screen.loadingTimer); loading.remove(); }, {once:true});
+        frame.addEventListener('error', () => {
+          clearTimeout(screen.loadingTimer);
+          loading.textContent = 'La vista integrada no se pudo cargar. ';
+          this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
+        }, {once:true});
+        screen.loadingTimer = setTimeout(() => {
+          loading.textContent = 'La carga está tardando. ';
+          this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
+        }, 10000);
+      }
+      frame.src = item.embed;
+      content.appendChild(frame);
     }
     return screen;
-  }
-
-  mountFrame(screen, content, item, preview, play = false) {
-    const frame = screen.frame = this.element('iframe');
-    frame.title = item.label || 'Página web del monitor';
-    const sandbox = 'allow-scripts allow-forms allow-presentation';
-    const youtube = item.type === 'youtube';
-    // YouTube's own player needs its provider origin, even in an editor preview.
-    frame.setAttribute('sandbox', preview && !youtube ? sandbox : sandbox + ' allow-same-origin');
-    frame.allow = (play ? 'autoplay; ' : '') + 'fullscreen; picture-in-picture; encrypted-media';
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    if (preview) {
-      const loading = this.element('p', content, 'studio-monitor-loading', 'Cargando la vista previa…');
-      loading.setAttribute('role', 'status');
-      frame.addEventListener('load', () => { clearTimeout(screen.loadingTimer); loading.remove(); }, {once:true});
-      frame.addEventListener('error', () => {
-        clearTimeout(screen.loadingTimer);
-        loading.textContent = 'La vista integrada no se pudo cargar. ';
-        this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
-      }, {once:true});
-      screen.loadingTimer = setTimeout(() => {
-        loading.textContent = 'La carga está tardando. ';
-        this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
-      }, 10000);
-    }
-    if (play && youtube) {
-      const url = new URL(item.embed);
-      url.searchParams.set('autoplay','1');
-      frame.src = url.href;
-    } else frame.src = item.embed;
-    content.appendChild(frame);
   }
 
   externalLink(parent, url, text) {
@@ -465,8 +442,8 @@ export default class WorkshopBrowserSurface {
     for (const [id, entry] of projected) {
       let screen = this.screens.get(id);
       if (!screen) {
-        // Fetch the poster only in range. Keep a running playlist intact
-        // when the visitor walks away and returns.
+        // Defer the external player until the visitor enters the six-metre
+        // interaction range. Keep a running playlist intact when walking away.
         if (entry.item.type === 'youtube' &&
             entry.node.userData.browserPanel.getWorldPosition(this.center).distanceToSquared(this.eye) > 36) continue;
         screen = this.createScreen(entry.item, this.layer);

@@ -15,7 +15,7 @@ class Events {
 }
 async function run() {
   const originalWindow = global.window, originalStorage = global.localStorage;
-  let saved = JSON.stringify({muted: true, volume: .3}); global.localStorage = {getItem: () => saved, setItem: (key, value) => { saved = value; }};
+  let saved = JSON.stringify({muted: true, ambienceMuted:true, volume: .3}); global.localStorage = {getItem: () => saved, setItem: (key, value) => { saved = value; }};
   const dom = new Events(); global.window = {document: dom};
   const make = state => {
     const device = new Device(); device.state = state; const native = device.createGain(), xr = new Events(); xr.isPresenting = false;
@@ -25,6 +25,7 @@ async function run() {
   };
   try {
     const f = make('suspended'); assert.equal(f.audio.muted, false, 'Every new visit enables sound, including an old saved mute preference.'); assert.equal(f.audio.volume, .3);
+    assert.equal(f.audio.ambienceMuted, false, 'Legacy browser settings cannot mute a new scenario.');
     assert.equal(f.device.resumes, 0); assert.equal(f.device.nodes.length, 1, 'A locked browser has no audio sources, extra nodes, requests or resume attempts before interaction.');
     await dom.fire('pointerdown', {isTrusted: false}); assert.equal(f.device.resumes, 0);
     await dom.fire('pointerdown', {isTrusted: true, target: {closest: () => ({})}}); assert.equal(f.device.resumes, 0, 'The sound toggle handles its own action once.');
@@ -32,6 +33,14 @@ async function run() {
     f.audio.sync('hall', .1); assert(f.audio.voices.size > 0, 'The actual ambient waveform starts after an ordinary scene interaction.');
     f.audio.setMuted(true); await dom.fire('keydown', {isTrusted: true}); assert.equal(f.audio.voices.size, 0); assert(f.audio.muted, 'Later gestures respect an intentional mute during this visit.');
     f.audio.dispose(); assert.equal(dom.count('touchend'), 0); assert.equal(f.native.disconnects, 0); assert.equal(f.device.closes, 0); assert.equal(f.device.suspends, 0);
+    const locked = make('suspended');
+    locked.audio.setMuted(true);
+    locked.audio.start('next');
+    assert.equal(locked.audio.muted,false);
+    assert.equal(locked.device.resumes,0);
+    await dom.fire('touchend',{isTrusted:true});
+    assert(locked.audio.activated, 'A new room must re-arm audio after muting before the first gesture.');
+    locked.audio.dispose();
     const allowed = make('running'); assert(allowed.audio.activated, 'An already permitted browser starts audio as soon as the level starts.'); assert.equal(allowed.device.resumes, 0); allowed.audio.dispose();
     const resumed = make('suspended'); resumed.device.state = 'running'; resumed.audio.sync('hall', .1); assert(resumed.audio.activated, 'A native audio unlock is shared without requiring a second click.'); resumed.audio.dispose();
     const xr = make('suspended'); xr.ctx.vrMode = true; xr.xr.isPresenting = true; await xr.xr.fire('sessionstart'); await Promise.resolve(); assert(xr.audio.activated); xr.audio.dispose(); assert.equal(xr.xr.count('sessionstart'), 0);
@@ -77,18 +86,32 @@ async function run() {
     secondTrack.source.onended(); mixer.sync('hall',.1);
     assert.equal(mixer.voices.size,1,'A one-shot recording does not restart at the next frame.');
     assert.equal(mixer.hasAmbience,true);
+    mixer.setVolume(.42);
     mixer.toggleAmbience(); mixer.sync('hall',.1); museum.device.advance(.1); mixer.sync('hall',.1);
     assert.equal(mixer.muted,false); assert.equal(mixer.voices.size,0);
-    assert.equal(JSON.parse(saved).ambienceMuted,true);
+    assert.deepEqual(JSON.parse(saved),{volume:.42});
     const next = make('running');
     next.audio.sync('hall',.1);
-    assert.equal(next.audio.ambienceMuted,true);
-    assert.equal(next.audio.voices.size,0);
-    next.audio.toggleAmbience(); next.audio.sync('hall',.1);
-    assert.equal(next.audio.voices.size,1);
+    assert.equal(next.audio.ambienceMuted,false);
+    assert.equal(next.audio.voices.size,1,'A different scenario with the same room name starts with its own sound.');
     next.audio.dispose();
     mixer.toggleAmbience(); mixer.sync('hall',.1);
     assert.equal(mixer.voices.size,1,'A completed one-shot must not return after toggling ambience.');
+    mixer.toggleAmbience(); mixer.setMuted(true); mixer.setVolume(0);
+    mixer.start('hall'); mixer.sync('hall',.1);
+    assert(mixer.ambienceMuted && mixer.muted && mixer.volume===0, 'Refreshing the current room must keep local adjustments.');
+    mixer.start('photogrammetry'); mixer.sync('photogrammetry',.1);
+    assert(!mixer.ambienceMuted && !mixer.muted);
+    assert.equal(mixer.volume,.42);
+    assert.equal(mixer.voices.get('loop:ambient:photogrammetry').signature, 'ogg/chopin.ogg');
+    mixer.toggleAmbience();
+    mixer.start('hall'); mixer.sync('hall',.1);
+    assert.equal(mixer.voices.size,2,'Returning to the hall restores its authored tracks.');
+    assert.equal(mixer.voices.get('loop:ambient:hall').source.playbackRate.value,.85);
+    mixer.toggleAmbience(); mixer.setMuted(true);
+    museum.ctx.editor={projectGeneration:2};
+    mixer.start('hall'); mixer.sync('hall',.1);
+    assert.equal(mixer.voices.size,2,'Opening another project resets even when the room ID is unchanged.');
     layers.features={ambience:true};
     museum.ctx.sceneFeaturePolicy={ambience:'blocked'};
     mixer.start('hall');mixer.sync('hall',.1);
@@ -97,6 +120,10 @@ async function run() {
     assert.equal(mixer.ambienceMuted,false);
     assert.equal(mixer.voices.size,0);
     mixer.dispose();
+    saved = JSON.stringify({volume:0,muted:true,ambienceMuted:true});
+    const legacy = make('running'); legacy.audio.sync('hall',.1);
+    assert(legacy.audio.volume>0 && legacy.audio.voices.size===1);
+    legacy.audio.dispose();
     const pending = make('suspended'); let finish; pending.device.resume = () => { pending.device.resumes++; return new Promise(resolve => { finish = () => { pending.device.state = 'running'; resolve(); }; }); };
     const operation = pending.audio.activate(); pending.audio.dispose(); finish(); assert.equal(await operation, false); assert.equal(pending.device.nodes.length, 1, 'Disposal while a permission resume is pending cannot re-create a stale audio branch.');
     console.log('Audio autostart: enabled default, trusted first interaction, permitted/native/XR startup, no pre-permission work, mute intent, no double toggle, listener cleanup and pending-resume disposal passed.');

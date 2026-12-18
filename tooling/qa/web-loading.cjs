@@ -76,7 +76,7 @@ async function checkPublicControls(b,museum,mobile) {
   assert(!await b.evaluate('document.querySelector("[data-tour-tool=video],#menu-video")!==null'));
   await click('#viewer-menu-toggle');
   await click(museum ? '#museum-stations button:nth-child(2)' : '#menu-monitor');
-  await checkMonitor(b,mobile,!museum);
+  await checkMonitor(b);
   if (museum) await b.call(async()=>{
     const c=smartTwinViewer.context,map=c.editorGraffitiArea.wall.material.map,w=c.workshop;
     const canvas=map.image,pen=canvas.getContext('2d');
@@ -116,16 +116,7 @@ async function clickSceneControl(b,selector,mobile) {
   }
 }
 
-async function checkMonitor(b,mobile,fresh) {
-  const screen='.studio-station-browser:not([inert])';
-  await b.until(()=>b.call(selector=>!!document.querySelector(selector),screen),'No se ve el monitor del taller.',12000);
-  const cover=screen+' .studio-monitor-play';
-  const waiting=await b.call(selector=>!!document.querySelector(selector),cover);
-  if (fresh) assert(waiting,'El monitor debe esperar una acción local antes de cargar YouTube.');
-  if (waiting) {
-    assert(!await b.call(selector=>!!document.querySelector(selector),screen+' iframe'));
-    await clickSceneControl(b,cover,mobile);
-  }
+async function checkMonitor(b) {
   await b.until(()=>b.evaluate('!!document.querySelector(".studio-station-browser:not([inert]) iframe")'),'No se mostró el reproductor del monitor.',12000);
   const monitor=await b.call(async ()=>{
     const ctx=smartTwinViewer.context,w=ctx.workshop,item=w.items.find(i=>i.kind==='browser'&&i.type!=='presentation');
@@ -148,9 +139,7 @@ async function checkMonitor(b,mobile,fresh) {
   assert(monitor.within && monitor.clear,'El monitor debe verse desde un punto despejado. '+JSON.stringify(monitor));
   const {defaultMonitor}=require('../../packages/project-model/shared/demo-workshop-panels.cjs');
   const {webSource}=require('../../packages/tools/collaboration/shared/workshop.cjs');
-  const player=new URL(webSource(defaultMonitor.startUrl).embed);
-  player.searchParams.set('autoplay','1');
-  assert.equal(monitor.src,player.href);
+  assert.equal(monitor.src,webSource(defaultMonitor.startUrl).embed);
   assert(monitor.full && !monitor.extraControls && monitor.blocked && !monitor.hasAddress && monitor.type==='youtube',JSON.stringify(monitor));
 }
 
@@ -160,6 +149,8 @@ async function checkAmbient(b,room,expected) {
     const background=[...audio.voices.values()].filter(v=>v.id.startsWith('loop:ambient:'));
     const voice=background[0];
     return audio.roomId===room && audio.context?.state==='running' && background.length===1 &&
+      !audio.muted && !audio.ambienceMuted && document.querySelector('[data-st-action=ambience]')?.getAttribute('aria-pressed')==='true' &&
+      document.getElementById('menu-sound').getAttribute('aria-pressed')==='true' &&
       voice.id==='loop:ambient:'+room && voice.signature===expected && voice.source.loop &&
       voice.source.buffer.duration>0 && voice.gain.gain.value>0 && audio.master.gain.value>0;
   },room,expected),'No se oye el ambiente de '+room+' · '+expected,20000);
@@ -307,7 +298,7 @@ async function checkHallTools(b,mobile) {
   await press([await point('undo-stroke')]);
   await b.until(()=>b.evaluate(strokes+'.length===0'),'No se deshizo el trazo.');
   await go('Monitor web');
-  await checkMonitor(b,mobile,true);
+  await checkMonitor(b);
   await go('Pintar muro');
   await b.until(()=>b.evaluate('!document.querySelector(".museum-paint").hidden'),'No se activó el aerosol.');
   await b.evaluate('document.querySelector(\'.museum-paint button[aria-label="Coral"]\').click()');
@@ -455,6 +446,10 @@ async function run() {
           report.visits.at(-1).shortcuts = await checkPublicControls(b,museum,mobile);
           if (museum && !mobile) {
             for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1'],[6,'panorama2'],[7,'panorama3'],[8,'panorama4'],[9,'panorama5']]) {
+              if (room==='photogrammetry') {
+                await clickSceneControl(b,'[data-st-action=ambience]',false);
+                await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.ambienceMuted'),'No se silenció la sala antes de ir al Ángel.');
+              }
               await b.call(id=>{smartTwinViewer.context.goto=id;},index);
               await b.until(()=>b.call(id=>smartTwinViewer.getStats().roomId===id,room),'No se abrió '+room,45000);
               assert(await b.call(()=>{
@@ -471,6 +466,7 @@ async function run() {
                   !c.voiceAssistant.state().transcript && !c.voicePanel.questionInput.value &&
                   document.querySelectorAll('[data-practice-guide-avatar]').length===1;
               },room),'Jarvis no actualizó su guía al entrar en '+room);
+              if (room==='photogrammetry') await b.evaluate('document.getElementById("menu-sound").click()');
               await b.evaluate('document.querySelector("[data-tour-tool=overview]").click()');
               await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="hall"'),'No se pudo volver al museo.');
               await b.until(()=>b.call(()=>{
@@ -479,11 +475,14 @@ async function run() {
                 c.editorRoots.hall.traverse(o=>{if(o.name==='Mensaje · Sala principal' && o.visible)welcome++;});
                 return welcome === 1 && !c.workshop.blocked && c.workshop.projectSurfaces.size === 2;
               }),'Missing or duplicated hall panels after returning from '+room,6000);
+              if (room==='photogrammetry') await checkAmbient(b,'hall','ogg/forest.ogg');
               assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
             }
           }
           assert(await b.call(async()=>{
             const viewer=smartTwinViewer,audio=viewer.context.sceneAudio;
+            // Leave muted. The following visit uses this same browser profile.
+            if (!audio.ambienceMuted) audio.toggleAmbience();
             await viewer.dispose();
             return audio.disposed && audio.voices.size===0 && audio.loading.size===0 &&
               !viewer.context.voiceAssistant && !viewer.context.voicePanel &&

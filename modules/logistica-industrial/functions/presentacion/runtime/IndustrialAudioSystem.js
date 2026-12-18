@@ -7,6 +7,14 @@ const CYCLES = new Set(['mechanism-positioned', 'processor-job-start', 'source-g
 const LOADS = new Set(['package-entry', 'package-transfer', 'package-stacked', 'processor-entry', 'processor-complete', 'source-generated', 'source-received', 'pallet-queue-entry', 'pallet-dispatched', 'robot-picked', 'robot-delivered', 'vehicle-picked', 'vehicle-delivered']);
 const ACTIVE_PHASES = new Set(['actuating', 'rotating', 'lifting', 'returning', 'operating']);
 const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
+function deviceVolume() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    // Older versions stored both mute switches and even zero volume globally.
+    if (Number.isFinite(saved?.volume) && saved.volume > 0) return clamp(saved.volume);
+  } catch (_) { /* Local preferences are optional. */ }
+  return .7;
+}
 function visible(object) { for (let node = object; node; node = node.parent) if (!node.visible) return false; return true; }
 function setParam(param, value, now, smooth = .035) {
   if (!param || !Number.isFinite(value)) return;
@@ -22,9 +30,8 @@ export default class IndustrialAudioSystem {
   constructor(ctx, document, simulation, library, notify) {
     this.ctx = ctx || {}; this.document = document; this.simulation = simulation || {events:[], records:new Map()}; this.library = library; this.notify = notify || (() => {});
     this.voices = new Map(); this.buffers = new Map(); this.loading = new Map(); this.failed = new Set(); this.emitters = new Map(); this.controls = new Map(); this.lastShots = new Map();
-    this.volume = .7; this.muted = false; this.ambienceMuted = false; this.activated = false; this.running = false; this.generation = 0; this.sequence = 0;
+    this.volume = deviceVolume(); this.muted = false; this.ambienceMuted = false; this.activated = false; this.running = false; this.generation = 0; this.sequence = 0;
     this.listenerPosition = new THREE.Vector3(); this.position = new THREE.Vector3(); this.localPosition = new THREE.Vector3(); this.scale = new THREE.Vector3();
-    try { const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (saved && Number.isFinite(saved.volume)) this.volume = clamp(saved.volume); this.ambienceMuted = saved?.ambienceMuted === true; } catch (_) { /* Local preferences are optional. */ }
     this.visibilityChanged = () => { if (this.hidden()) { this.stopPreview(); this._silence(); } };
     if (typeof window !== 'undefined' && window.document && window.document.addEventListener) window.document.addEventListener('visibilitychange', this.visibilityChanged);
     this.stats = {voices: 0, loops: 0, buffers: 0, starts: 0, peakVoices: 0, dropped: 0};
@@ -94,9 +101,15 @@ export default class IndustrialAudioSystem {
   }
 
   hidden() { return !this.ctx.vrMode && typeof window !== 'undefined' && window.document && window.document.hidden === true; }
-  _save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({volume: this.volume, muted: this.muted, ambienceMuted:this.ambienceMuted})); } catch (_) { /* Nonessential local setting. */ } }
-  setVolume(value) { this.volume = clamp(Number(value)); this._save(); this._master(); if (this.onChange) this.onChange(); }
-  setMuted(value) { this.muted = !!value; this._save(); this._master(); if (this.muted) { this.stopPreview(); this._disarmUnlock(); this._silence(); } else if (!this.activated) { this._armUnlock(); this._autoActivate(); } if (this.onChange) this.onChange(); }
+  setVolume(value) {
+    this.volume = clamp(Number(value));
+    if (this.volume > 0) {
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({volume:this.volume})); } catch (_) { /* Optional. */ }
+    }
+    this._master();
+    this.onChange?.();
+  }
+  setMuted(value) { this.muted = !!value; this._master(); if (this.muted) { this.stopPreview(); this._disarmUnlock(); this._silence(); } else if (!this.activated) { this._armUnlock(); this._autoActivate(); } if (this.onChange) this.onChange(); }
   get hasAmbience() {
     return this.running && this.tracks.some(({track,completed}) => !completed && (track.ambientVolume ?? .12) > 0);
   }
@@ -105,14 +118,23 @@ export default class IndustrialAudioSystem {
     // This preference belongs to the visitor. Keep machines, zones, chat and
     // the author's level settings independent of the background tracks.
     this.ambienceMuted = !this.ambienceMuted;
-    this._save();
     if (!this.ambienceMuted && (!this.activated || this.context?.state !== 'running')) return this.activate(false);
   }
   setNarrationDucking(active) { this.narrationDucking = !!active; this._master(); }
   _master() { if (this.master) setParam(this.master.gain, this.activated && !this.muted && !this.hidden() ? this.volume * .55 * (this.narrationDucking ? .32 : 1) : 0, this.context.currentTime); }
 
   start(roomId) {
-    this.stop(); this.roomId = String(roomId); this.running = true;
+    // Refreshing the mixer in place must not undo a visitor's mute. Two
+    // different projects can use the same room ID (for example, "hall").
+    const project = this.ctx.editor?.projectGeneration;
+    const entering = this.roomId !== String(roomId) || this.projectGeneration !== project;
+    this.stop(); this.roomId = String(roomId); this.projectGeneration = project; this.running = true;
+    if (entering) {
+      this.ambienceMuted = false;
+      this.muted = false;
+      if (!this.volume) this.volume = deviceVolume();
+      this._armUnlock();
+    }
     this.eventCursor = this.simulation.events.length ? this.simulation.events[this.simulation.events.length - 1].id : null;
     this.runSequence = this.simulation.runSequence;
     const environment = this.document?.studio?.environments?.find(value => value.roomId === this.roomId) || {};
@@ -139,6 +161,7 @@ export default class IndustrialAudioSystem {
       if (record && record.components.control) this.controls.set(record.id, this.simulation.getControlFeedback ? this.simulation.getControlFeedback(record.id).sequence : 0);
     });
     this._preload();
+    if (entering) this.onChange?.();
   }
 
   resolveTrack(track,roomId) {
