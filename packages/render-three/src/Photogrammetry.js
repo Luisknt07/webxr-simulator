@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
+import {CloudSurface,clipping} from './CloudSurface.js';
 import {CloudContacts} from './CloudContacts.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
 
@@ -7,28 +8,30 @@ const V=THREE.Vector3;
 const vec=a=>new V().fromArray(a);
 const clamp=(a,min,max)=>Math.max(min,Math.min(max,a));
 const unit=(p,volume)=>p.every((x,i)=>x>=volume[i]&&x<=volume[i+3]);
-const vertexShader=`
+const vertexShader=clipping+`
 attribute vec3 tint;
-uniform vec3 extent;
 uniform float diameter;
 uniform float density;
 uniform int palette;
 uniform int axis;
-uniform vec3 low;
-uniform vec3 high;
-uniform vec3 cuts[16];
-uniform int count;
+uniform bool smoothPoints;
 varying vec3 ink;
+varying float depthSlope;
 void main(){
-  vec3 p=clamp(position/max(extent,vec3(.0000001))+.5,0.,1.);
-  bool hidden=any(lessThan(p,low))||any(greaterThan(p,high));
-  for(int i=0;i<8;i++){
-    if(i>=count)break;
-    if(all(greaterThanEqual(p,cuts[2*i]))&&all(lessThanEqual(p,cuts[2*i+1]))) hidden=true;
-  }
+  vec3 p=relativePosition(position);
   vec4 eye=modelViewMatrix*vec4(position,1.);
-  gl_Position=hidden?vec4(2.,2.,2.,1.):projectionMatrix*eye;
-  gl_PointSize=clamp(diameter*density/max(-eye.z,.01),1.35,25.);
+  gl_Position=excluded(p)?vec4(2.,2.,2.,1.):projectionMatrix*eye;
+  float z=max(-eye.z,.0001);
+  #ifdef POINT_DEPTH
+    float range=min(.43*diameter,.025*z);
+    gl_Position.z-=projectionMatrix[3][2]*range/(z+range);
+  #endif
+  float width=diameter*density/z;
+  #if defined(POINT_DEPTH) || defined(POINT_MIX)
+    width*=1.55;
+  #endif
+  gl_PointSize=clamp(width,1.35,smoothPoints?52.:15.);
+  depthSlope=smoothPoints?abs(projectionMatrix[3][2])*gl_PointSize/(z*max(1.,density))*.20:0.;
   float h=axis==2?p.z:p.y;
   vec3 ramp=mix(vec3(.08,.26,.57),vec3(.14,.81,.73),smoothstep(.0,.48,h));
   ramp=mix(ramp,vec3(1.,.76,.32),smoothstep(.48,.96,h));
@@ -36,12 +39,70 @@ void main(){
 }`;
 const fragmentShader=`
 varying vec3 ink;
+varying float depthSlope;
 void main(){
   vec2 xy=gl_PointCoord*2.-1.;
   float r=dot(xy,xy);
   if(r>1.) discard;
-  gl_FragColor=vec4(ink*(1.08-.15*r),1.);
+  // Prefer the nearest sample center on overlapping footprints. No painted
+  // rims or highlights: the scan already contains the photographed lighting.
+  #ifdef SURFACE_DEPTH
+    gl_FragDepthEXT=min(1.,gl_FragCoord.z+r*depthSlope);
+  #endif
+  #ifdef POINT_MIX
+    float w=.012+(1.-r)*(1.-r);
+    gl_FragColor=vec4(ink*ink*w,w);
+  #else
+    gl_FragColor=vec4(ink,1.);
+  #endif
 }`;
+
+// When the camera settles, accumulate nearby samples in linear light. The
+// depth prepass rejects surfaces behind the front layer (e.g. through walls).
+// A moving camera and a headset only pay for the single-pass shader above.
+class PointBlend {
+  constructor(uniforms){
+    this.buffer=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,
+      minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,stencilBuffer:false});
+    const base={uniforms,vertexShader,fragmentShader};
+    this.depth=new THREE.ShaderMaterial({...base,defines:{POINT_DEPTH:1},colorWrite:false});
+    this.color=new THREE.ShaderMaterial({...base,defines:{POINT_MIX:1},depthWrite:false,
+      transparent:true,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor});
+    this.screen=new THREE.Scene();
+    this.plane=new THREE.Mesh(new THREE.PlaneBufferGeometry(2,2),new THREE.ShaderMaterial({
+      uniforms:{samples:{value:this.buffer.texture}},depthTest:false,depthWrite:false,
+      vertexShader:`varying vec2 st;
+        void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+      fragmentShader:`uniform sampler2D samples;
+        varying vec2 st;
+        void main(){
+          vec4 c=texture2D(samples,st);
+          if(c.a<.0001)discard;
+          gl_FragColor=vec4(sqrt(c.rgb/c.a),1.);
+        }`
+    }));
+    this.plane.frustumCulled=false;this.screen.add(this.plane);
+  }
+  render({renderer,canvas,scene,camera}){
+    this.buffer.setSize(canvas.width,canvas.height);
+    const target=renderer.getRenderTarget(),clear=renderer.autoClear,material=scene.overrideMaterial;
+    try{
+      renderer.setRenderTarget(this.buffer);
+      scene.overrideMaterial=this.depth;
+      renderer.render(scene,camera);
+      renderer.autoClear=false;
+      scene.overrideMaterial=this.color;
+      renderer.render(scene,camera);
+    }finally{
+      scene.overrideMaterial=material;renderer.autoClear=clear;renderer.setRenderTarget(target);
+    }
+    renderer.render(this.screen,camera);
+  }
+  dispose(){
+    this.buffer.dispose();this.depth.dispose();this.color.dispose();
+    this.plane.geometry.dispose();this.plane.material.dispose();
+  }
+}
 
 // Coordinates are centered in double precision in the worker. Each tile is
 // in the same frame so navigation, clipping and camera bookmarks agree.
@@ -51,12 +112,18 @@ export class Photogrammetry {
     this.mobile=matchMedia('(pointer:coarse)').matches||innerWidth<760;
     this.limit=cloud.budget(settings.detail,this.mobile);
     this.tiles=new Map();this.drawn=0;this.resident=0;
-    const renderer=this.renderer=new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:'high-performance'});
-    const canvas=this.canvas=renderer.domElement;stage.appendChild(canvas);
+    const canvas=this.canvas=document.createElement('canvas');
+    const options={antialias:!!events.surfaceURL&&!this.mobile,alpha:true,powerPreference:'high-performance'};
+    const context=canvas.getContext('webgl2',options);
+    const renderer=this.renderer=new THREE.WebGLRenderer({...options,canvas,context});
+    this.canBlend=settings.detail!=='light'&&!!context?.getExtension('EXT_color_buffer_float');
+    stage.appendChild(canvas);
     canvas.tabIndex=0;canvas.setAttribute('aria-label','Captura 3D. Arrastra para girar y haz doble clic para acercarte.');
     this.scene=new THREE.Scene();
     this.content=new THREE.Group();this.scene.add(this.content);
     this.world=new THREE.Group();this.content.add(this.world);
+    this.points=new THREE.Group();this.world.add(this.points);
+    this.surfaceURL=events.surfaceURL;
     this.contacts=new CloudContacts();this.outlines=[];
     this.baseLimit=this.limit;
     this.camera=new THREE.PerspectiveCamera(52,1,.00025,50);
@@ -66,18 +133,38 @@ export class Photogrammetry {
     control.minDistance=.001;control.maxDistance=10;control.zoomSpeed=1.4;
     control.addEventListener('change',()=>{this.dirty=true;this.replan=true;});
     control.addEventListener('start',()=>this.interrupt());this.bindWalk();
-    this.uniforms={extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
+    this.uniforms={smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
       low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
-    this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,transparent:false});
+    const depth=renderer.capabilities.isWebGL2||!!renderer.getContext().getExtension('EXT_frag_depth');
+    this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,
+      defines:depth?{SURFACE_DEPTH:1}:{},extensions:{fragDepth:depth}});
     this.keys=new Set();
     this.resize=new ResizeObserver(()=>this.size());this.resize.observe(stage);
     this.size();this.update();
     this.tick=this.tick.bind(this);
     this.raf=requestAnimationFrame(this.tick);
-    this.worker=new Worker(new URL('point-cloud-worker.js?v=1',document.baseURI).href);
-    this.worker.onmessage=({data})=>{try{this.receive(data);}catch(e){events.error(e.message);}};
-    this.worker.onerror=e=>events.error(e.message||'No arrancó el lector de nubes.');
-    this.worker.postMessage({type:'open',...source,limit:this.limit});
+    this.startReader(source);
+  }
+  startReader(source,retry=false){
+    const url=new URL('point-cloud-worker.js?v=1',document.baseURI);
+    if(retry)url.searchParams.set('retry','1');
+    const reader=this.worker=new Worker(url.href);
+    reader.onmessage=({data})=>{
+      if(this.worker!==reader)return;
+      try{this.receive(data);}catch(e){this.events.error(e.message);}
+    };
+    reader.onerror=e=>{
+      if(this.closed||this.worker!==reader)return;
+      reader.terminate();this.worker=null;
+      // Only retry a failed script fetch, never restart a partially loaded scan.
+      if(!retry&&!this.meta&&!e.message){
+        e.preventDefault();
+        this.readerRetry=setTimeout(()=>{
+          if(!this.closed)this.startReader(source,true);
+        },450);
+      }else this.events.error(e.message||'No arrancó el lector de nubes. Cierra la vista y comprueba la conexión.');
+    };
+    reader.postMessage({type:'open',...source,limit:this.limit});
   }
   size(){
     const w=this.stage.clientWidth,h=this.stage.clientHeight;
@@ -97,6 +184,16 @@ export class Photogrammetry {
     u.low.value.fromArray(s.clip);u.high.value.fromArray(s.clip,3);
     u.count.value=s.cuts.length;
     s.cuts.forEach((v,i)=>{u.cuts.value[i*2].fromArray(v);u.cuts.value[i*2+1].fromArray(v,3);});
+    const useTexture=s.finish==='auto'&&s.style==='rgb'&&!!this.surfaceURL;
+    if(this.meta&&useTexture&&!this.surface){
+      this.surface=new CloudSurface(this,this.surfaceURL);
+      this.surface.load();
+    }
+    const textured=useTexture&&!!this.surface?.ready;
+    if(this.surface?.ready)this.surface.group.visible=textured;
+    this.points.visible=!textured;u.smoothPoints.value=s.finish!=='points';
+    if(textured&&this.blend){this.blend.dispose();this.blend=null;}
+    this.events.appearance(textured?'surface':s.finish==='points'?'points':'smooth');
     if(this.meta){
       this.contacts.configure(this.meta,s);
       if(this.events.edit)this.previewBarriers();
@@ -152,7 +249,7 @@ export class Photogrammetry {
       geometry.setAttribute('tint',new THREE.BufferAttribute(color,3,true));
       const mesh=new THREE.Points(geometry,this.material);
       entry.samples=position.length/3;this.resident+=entry.samples;
-      this.world.add(mesh);entry.mesh=mesh;entry.last=performance.now();
+      this.points.add(mesh);entry.mesh=mesh;entry.last=performance.now();
       this.contacts.attach(id,position);
       if(id==='file'){this.worker.terminate();this.worker=null;}
     }
@@ -197,7 +294,7 @@ export class Photogrammetry {
       const stale=Array.from(this.tiles.values()).filter(t=>t.mesh&&!t.mesh.visible).sort((a,b)=>a.last-b.last);
       for(const t of stale){
         if(this.resident<=this.limit*1.2)break;
-        this.resident-=t.samples;this.world.remove(t.mesh);t.mesh.geometry.dispose();t.mesh=null;
+        this.resident-=t.samples;this.points.remove(t.mesh);t.mesh.geometry.dispose();t.mesh=null;
         this.contacts.tiles.delete(t.id);
       }
     }
@@ -349,12 +446,18 @@ export class Photogrammetry {
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
       this.renderer.render(this.scene,this.xr?.eye||this.camera);
       this.dirty=false;
+      this.refineAt=!frame&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
+        this.drawn&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
+    }else if(this.refineAt&&now>=this.refineAt){
+      this.refineAt=0;
+      this.blend||=new PointBlend(this.uniforms);
+      this.blend.render(this);
     }
   }
   dispose(){
-    this.closed=true;
+    this.closed=true;this.surface?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
-    cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
+    clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();
     for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
     this.contacts.tiles.clear();this.contacts.boxes=[];this.previewBarriers();

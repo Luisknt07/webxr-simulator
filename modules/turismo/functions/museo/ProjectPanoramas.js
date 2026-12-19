@@ -1,3 +1,4 @@
+import {loadPanorama,panoramaSphere} from '../../../../packages/render-three/src/PanoramaTexture.js';
 import * as THREE from 'three';
 import {museumTour} from './TourStops.js';
 import PanoramaTour from './PanoramaTour.js';
@@ -211,24 +212,13 @@ export default class ProjectPanoramas {
     const serial=++this.serial;
     this.loading=true;
     try {
-      const image=new Image();
-      image.src=library.getURL(entry);
-      await image.decode();
-      if(serial!==this.serial)return;
-      tour.checkSize(image.naturalWidth,image.naturalHeight);
+      const texture=await loadPanorama(library.getURL(entry),this.ctx.renderer);
+      if(serial!==this.serial){texture.dispose();return;}
       if(this.overlay)await this.nav.cover();
-      if(serial!==this.serial)return;
-      const texture=new THREE.Texture(image);
-      texture.encoding=THREE.sRGBEncoding;
-      texture.minFilter=THREE.LinearFilter;
-      texture.generateMipmaps=false;
-      texture.needsUpdate=true;
+      if(serial!==this.serial){texture.dispose();return;}
       if(!this.overlay){
         this.overlay=new THREE.Scene();
-        const geometry=new THREE.SphereBufferGeometry(50,64,40);
-        geometry.scale(-1,1,1);
-        this.photo=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({toneMapped:false}));
-        this.photo.frustumCulled=false;
+        this.photo=panoramaSphere();
         this.overlay.add(this.photo);
         this.overlay.add(new THREE.HemisphereLight(0xffffff,0xc4d5d6,1.2));
       }

@@ -260,15 +260,27 @@ async function checkCloudHeadset(b,click){
 
 async function checkCloudTour(b,mobile){
   const click=sel=>clickSceneControl(b,sel,mobile);
-  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>e.name.includes("edificio.copc.laz"))'),'Carga prematura del escaneo.');
+  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>/edificio[.](copc[.]laz|glb)|visita-(exterior|interior)[.]webp/.test(e.name))'),'Carga prematura del escaneo.');
   await click('#viewer-menu-toggle');
   await b.until(()=>b.evaluate('document.getElementById("menu-cloud").offsetWidth>0'),'No aparece la visita de dron.');
   if(!mobile)await installCloudHeadset(b);
   await click('#menu-cloud');
-  await b.until(()=>b.evaluate('!!document.querySelector(".st-scan[open] .scan-stage canvas") && !document.querySelector(".scan-walk-mode")?.disabled'),'No se abrió la nube COPC.',35000);
+  await b.until(()=>b.call(()=>{
+    if(document.querySelector('.scan-heading small')?.textContent==='No se pudo cargar')
+      throw Error(document.querySelector('.scan-message')?.textContent);
+    return !!document.querySelector('.st-scan[open] .scan-stage canvas')&&!document.querySelector('.scan-walk-mode')?.disabled;
+  }),'No se abrió la nube COPC.',35000);
   await b.until(()=>b.evaluate('document.querySelector(".scan-heading small").textContent.includes("puntos") && !document.querySelector(".scan-heading small").textContent.includes("Refinando")'),'No llegó el detalle de la captura.',50000);
   const n=await b.evaluate('Number(document.querySelector(".scan-heading small").textContent.replace(/[^0-9]/g,""))');
   assert(n>40000&&n<=(mobile?280000:800000));
+  await b.until(()=>b.evaluate('document.querySelector(".scan-stage").dataset.appearance==="surface"'),'No se mostró la superficie del edificio.',45000);
+  for(const mode of ['smooth','points','auto']){
+    await b.call(mode=>{
+      const select=document.querySelector('[name=cloud-finish]');
+      select.value=mode;select.dispatchEvent(new Event('change'));
+    },mode);
+    assert.equal(await b.evaluate('document.querySelector(".scan-stage").dataset.appearance'),mode==='auto'?'surface':mode);
+  }
   if(!mobile)await checkCloudHeadset(b,click);
   await click('.scan-walk-mode');
   assert(await b.evaluate('!document.querySelector(".scan-walk").hidden'));
@@ -282,6 +294,25 @@ async function checkCloudTour(b,mobile){
   await click('.scan-close');
   await b.until(()=>b.evaluate('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen'),'No se recuperó la sala.');
   return n;
+}
+
+async function checkPhotoWalk(b,mobile){
+  const click=sel=>clickSceneControl(b,sel,mobile);
+  const reached=id=>b.until(()=>b.call(id=>{
+    const t=smartTwinViewer.context.panoramaTour, picture=t.sphere?.material?.map?.image;
+    return t.ready&&t.stops[t.index]?.id===id&&picture?.width>=2048&&picture.width===2*picture.height&&
+      !!document.querySelector('.st-pano-pin[data-kind=link]:not([hidden])');
+  },id),'Falta la imagen o el acceso de '+id,35000);
+  await click('#viewer-menu-toggle');
+  await b.until(()=>b.evaluate('document.getElementById("menu-photos").offsetWidth>0'),'Falta la visita fotográfica.');
+  await b.evaluate('document.getElementById("menu-photos").click()');
+  await reached('plaza');
+  for(const id of ['nave','plaza']){
+    await click('.st-pano-pin[data-kind=link]:not([hidden])');
+    await reached(id);
+  }
+  await click('.st-pano [aria-label="Salir del recorrido"]');
+  await b.until(()=>b.evaluate('!smartTwinViewer.context.panoramaTour.active && !smartTwinViewer.context.room'),'No volvió de la plaza.');
 }
 
 async function checkPanoramaTour(b,mobile) {
@@ -807,6 +838,7 @@ async function run() {
           report.visits.at(-1).shortcuts = await checkPublicControls(b,museum,mobile);
           if (museum) {
             report.visits.at(-1).cloudPoints=await checkCloudTour(b,mobile);
+            await checkPhotoWalk(b,mobile);
             await checkPanoramaTour(b,mobile);
           }
           if (museum && !mobile) {

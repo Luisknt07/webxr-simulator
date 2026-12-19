@@ -19,5 +19,7 @@ modules/logistica-industrial/functions/robots/assets/reference-pilot/LICENSE -te
 modules/logistica-industrial/functions/robots/assets/reference-pilot/NOTICE.md -text
 modules/logistica-industrial/functions/robots/assets/reference-pilot/provenance.json -text
 
-# The point blocks are compressed binary LAS records.
+# Binary survey data and the photographic walk.
 *.laz -text -whitespace
+modules/turismo/assets/clouds/*.glb -text -whitespace
+modules/turismo/assets/clouds/*.webp -text -whitespace

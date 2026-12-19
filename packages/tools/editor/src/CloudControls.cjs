@@ -11,6 +11,13 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   const file=node('input',undefined,box);file.type='file';file.name='cloud-file';file.accept='.ply,.las,.laz';file.hidden=true;
   const browse=button(box,'Importar PLY, LAS, LAZ o COPC…',()=>file.click());
   const examples=button(box,'Probar edificio capturado con dron',()=>assign(cloud.sample));
+  const companion=select(box,'Superficie fotográfica opcional',[]);companion.name='cloud-surface';
+  const tip=node('p','Usa un GLB texturizado con el mismo origen, unidades y ejes que la nube. Puedes importarlo desde Recursos.',box);
+  companion.onchange=()=>{
+    if(!config)return;
+    if(companion.value)config.surface=companion.value;else delete config.surface;
+    config.finish='auto';
+  };
   const edit=button(box,'Editar nube y recorrido',()=>guard(()=>{
     assertCurrent();
     active=openCloudTour({config,library:editor.library,photos:photos(),onClose:()=>{active=null;},
@@ -27,6 +34,13 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
       node('option',entry.name||entry.path,choose).value=entry.id;
     }
     choose.value=config?.asset||'';
+    companion.replaceChildren();
+    node('option',config?.asset===cloud.sample?'Superficie del edificio':'Solo nube de puntos',companion).value='';
+    for(const entry of editor.library.imports)if(/\.glb$/i.test(entry.path)){
+      node('option',entry.name||entry.path,companion).value=entry.id;
+    }
+    companion.value=config?.surface||'';
+    companion.parentElement.hidden=tip.hidden=!config;
     clear.hidden=visible.hidden=edit.hidden=!config;
     visible.textContent=config?.show?'Ocultar en la visita':'Mostrar en la visita';
     status.textContent=config?(config.show?'Visible':'Oculta')+' · '+config.views.length+' vistas. Pulsa Aplicar entorno y guarda el proyecto.':'La biblioteca conserva los archivos al retirar una nube.';

@@ -202,9 +202,7 @@ function makePlan(root, application, compilation, fresh = false) {
   if(application==='public-viewer'){
     const worker='point-cloud-worker.js';
     add(worker,fresh?'data/build/compiled/workspace/'+worker:compiledSource(root,'workspace',worker));
-    for(const name of ['edificio.copc.laz','NOTICE.txt']){
-      const asset='modules/turismo/assets/clouds/'+name;add(asset,asset);
-    }
+    for(const asset of require('../../packages/project-model/shared/tour-samples.cjs').files)add(asset,asset);
   }
   add('index.html', 'apps/' + application + '/index.html');
   if (application === 'workspace' || application === 'public-viewer') {

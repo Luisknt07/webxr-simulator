@@ -8,6 +8,20 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 - **Caminar** permite explorar a la altura que elijas. Arrastra para mirar y usa el mando táctil para avanzar, retroceder, moverte lateralmente o ajustar la altura. En teclado usa WASD, E para subir y Q para bajar. Mayús acelera.
 - **Inicio** vuelve al primer encuadre. Usa **Vista** para distinguir alturas, ver los colores de la captura o cambiar el tamaño de los puntos.
 
+## Ver la fachada y entrar en un interior
+
+- En **Edificio 3D**, pulsa **A pie** para ver de cerca la entrada del edificio del dron. **Vista → Representación** permite alternar entre la superficie fotográfica, los puntos continuos y los puntos individuales. Altitud y monocromo muestran los puntos originales. Los recortes se aplican en ambos modos. Las colisiones y el enfoque se calculan sobre la nube.
+- Pulsa **Otra visita 360°** o elige **Menú → Plaza e interior 360°** en la sala. Es una segunda ubicación. Toca **Entrar** en la escalera de la iglesia. Desde la nave, usa **Salir a la plaza** para volver. Puedes mirar en cualquier dirección y ampliar la imagen desde ambas posiciones.
+- Para adaptar esta segunda visita en Studio, abre **Entorno → Recorrido 360°** en un nivel sin paradas. Pulsa **Probar plaza e interior 360°**. Las fotos quedan en Recursos. Edita los enlaces, la orientación de llegada y las fichas. Aplica el entorno y guarda el proyecto.
+
+## Acabado fotográfico para una captura propia
+
+Importa en **Recursos** un GLB 2.0 estático con texturas de color integradas y hasta dos millones de triángulos. Exporta la malla y la nube desde la misma reconstrucción. Deben coincidir el origen, las unidades y los ejes, incluidas las transformaciones del GLB. Comprueba la posición de puertas y esquinas alternando las representaciones.
+
+En **Entorno → Fotogrametría · Recorrido 3D** elige la nube y luego **Superficie fotográfica opcional**. Abre **Editar nube y recorrido** y selecciona el color de la captura. La malla se descarga al solicitar la vista fotográfica. Si falta la malla o no se puede abrir, sigue disponible la nube. Para examinar la densidad real, elige **Puntos individuales**.
+
+Para combinar exterior e interior de una misma propiedad, enlaza la vista de la puerta con una panorámica tomada en su vestíbulo. La malla permite desplazamiento libre en la zona escaneada. En las panorámicas se cambia de posición pasando de una foto a otra. Los cristales conservan reflejos fijos. Las partes sin cobertura necesitan tomas adicionales.
+
 ## Crear una visita en Studio
 
 1. En el [editor local](http://localhost:8081/editor), abre un proyecto, elige el nivel y entra en **Entorno → Fotogrametría · Recorrido 3D**. Habilita la función de recorridos 360° del nivel para que los visitantes tengan acceso.
@@ -66,8 +80,16 @@ Son presupuestos de dibujo. El número cargado cambia con el archivo, la cámara
 
 El visor centra y escala las coordenadas manteniendo las proporciones. No transforma sistemas de referencia ni registra automáticamente fotos contra la nube. Los enlaces de cámara se asignan en el editor. Los recortes y barreras son reversibles. La edición individual de vértices y la medición topográfica certificada quedan fuera del alcance del visor. Las [panorámicas enlazadas](vr-workshop-and-wrist.md#visitas-interiores-y-panoramas-360) mantienen su propio modo de realidad virtual y visitas en grupo.
 
+Con **Puntos continuos** el navegador solapa las muestras y resuelve la profundidad. En equipos con WebGL 2 y soporte de color flotante, al detenerse la cámara se combinan los colores de la capa visible para suavizar el mosaico. Este refinamiento se omite en RV, en detalle ligero, con barreras de edición visibles y a partir de cuatro millones de píxeles de dibujo.
+
+La vista fotográfica limita el lado mayor de cada textura a 8192 píxeles en escritorio, 4096 en móvil o equipos con poca memoria y 2048 con detalle ligero en el visor de nubes. El límite de la GPU puede reducir estos valores. Las panorámicas se cargan al visitar cada parada.
+
 ## Créditos
 
 El ejemplo procede de [Drone Building Scans de Matthew Guertin](https://github.com/Matt1Up/drone-building-scans-dataset), 2026, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Muestreamos la superficie texturizada de [flat-roof.glb](https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/model/flat-roof.glb), filtramos rellenos, recortamos el perímetro y exportamos 720 575 puntos coloreados a COPC. El archivo pesa 7,86 MB. Se mantiene en coordenadas locales.
+
+La versión de superficie del edificio simplifica la geometría a unos 256 000 triángulos, conserva el atlas fotográfico e incorpora tres fotos del mismo vuelo sobre los paños de la entrada. Su geometría es aproximada. Los archivos fuente y las modificaciones constan en [los créditos de la captura](../modules/turismo/assets/clouds/NOTICE.txt).
+
+La visita de la iglesia usa [Afrikaans Church Exterior](https://polyhaven.com/a/afrikaans_church_exterior) y [Afrikaans Church Interior](https://polyhaven.com/a/afrikaans_church_interior) de Poly Haven, fotografiados por Dimitrios Savva y procesados por Jarod Guest bajo [CC0](https://polyhaven.com/license). Las dos panorámicas se convirtieron a WebP de 8192 × 4096 píxeles.
 
 Se integran [copc.js](https://github.com/connormanning/copc.js), [laz-perf](https://github.com/hobuinc/laz-perf) y [exifr](https://github.com/MikeKovarik/exifr). Consulta los [avisos y licencias](../modules/turismo/assets/clouds/NOTICE.txt).

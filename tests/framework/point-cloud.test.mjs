@@ -8,6 +8,7 @@ import {ply,las,lasHeader,lasSampler,frame} from '../../packages/render-three/wo
 
 import {CloudContacts} from '../../packages/render-three/src/CloudContacts.mjs';
 import {Vector3} from 'three';
+import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import panoramas from '../../packages/project-model/shared/panorama-tour.cjs';
 
 const read=data=>async(a,b)=>data.subarray(a,b);
@@ -43,6 +44,61 @@ test('malformed edits and dangling file or photo references fail before save',()
     assert.throws(()=>validateDocument(input,v=>v));
   }
 });
+test('the surface belongs to the selected project and the cloud can still render independently',()=>{
+  const input=project(),settings=input.studio.environments[0].pointCloud;
+  assert.equal(cloud.normalize(settings).finish,'auto');
+  input.imports.push({id:'mesh',path:'models/scan.glb'});
+  settings.surface='mesh';
+  for(const finish of ['auto','smooth','points']){
+    settings.finish=finish;
+    assert.deepEqual(validateDocument(input,v=>v).studio.environments[0].pointCloud,cloud.normalize(settings));
+  }
+  for(const surface of ['https://localhost/a.glb','pic','absent','lidar']){
+    settings.surface=surface;
+    assert.throws(()=>validateDocument(input,v=>v));
+  }
+  delete settings.surface;
+  settings.finish='unknown';
+  assert.throws(()=>cloud.normalize(settings));
+});
+
+test('the facade is a self-contained, compressed mesh with photographic materials',()=>{
+  const bytes=fs.readFileSync(new URL('../../'+cloud.sampleSurface,import.meta.url));
+  assert.equal(bytes.readUInt32LE(0),0x46546c67);
+  assert.equal(bytes.readUInt32LE(4),2);
+  assert.equal(bytes.readUInt32LE(8),bytes.length);
+  assert(bytes.length<12*1024*1024);
+  const end=20+bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,end));
+  assert.equal(bytes.readUInt32LE(end),doc.buffers[0].byteLength);
+  assert(doc.images.length&&doc.images.every(i=>!i.uri&&doc.bufferViews[i.bufferView]));
+  const parts=doc.meshes[0].primitives;
+  const draco=doc.bufferViews[parts[0].extensions.KHR_draco_mesh_compression.bufferView];
+  assert.equal(bytes.toString('ascii',end+8+draco.byteOffset,end+13+draco.byteOffset),'DRACO');
+  let triangles=0;
+  for(const p of parts){
+    triangles+=doc.accessors[p.indices??p.attributes.POSITION].count/3;
+    assert.equal(doc.accessors[p.attributes.TEXCOORD_0].count,doc.accessors[p.attributes.POSITION].count);
+    assert(doc.textures[doc.materials[p.material].pbrMetallicRoughness.baseColorTexture.index]);
+  }
+  assert(triangles>200000&&triangles<300000);
+});
+
+test('the exterior and interior use full 8K equirectangular images and reciprocal door links',()=>{
+  const stops=panoramas.normalize(samples.route());
+  const files=new Map(stops.map((s,i)=>[s.asset,samples.photos[i]]));
+  panoramas.validateFiles(stops,files);
+  assert.equal(stops.length,2);
+  for(const [i,stop] of stops.entries()){
+    const link=stop.points.find(p=>p.kind==='link'),next=stops[1-i];
+    assert.equal(link.to,next.id);
+    assert.deepEqual(link.arrival,{yaw:next.heading,pitch:next.tilt});
+    const image=fs.readFileSync(new URL('../../'+files.get(stop.asset),import.meta.url));
+    assert.equal(image.toString('ascii',8,16),'WEBPVP8 ');
+    assert.equal(image.readUInt16LE(26)&16383,8192);
+    assert.equal(image.readUInt16LE(28)&16383,4096);
+  }
+});
+
 const parsePly=(buffer,limit=200)=>ply(read(buffer),buffer,buffer.length,limit,()=>{});
 test('ASCII PLY reads only vertices, preserves RGB and samples the whole route',async()=>{
   const header='ply\r\nformat ascii 1.0\r\nelement vertex 5\r\nproperty double x\r\nproperty float y\r\nproperty float z\r\nproperty uchar red\r\nproperty uchar green\r\nproperty uchar blue\r\nelement face 1\r\nproperty list uchar int vertex_indices\r\nend_header\r\n';

@@ -106,6 +106,27 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   node('span','Usar el GPS de cada JPG para ubicar las paradas al importar',autoLabel);
   node('small','Las coordenadas añadidas al mapa serán visibles. El archivo original conserva sus metadatos.',box);
   const upload=button(box,'Importar fotos 360°…',()=>input.click());
+  const example=button(box,'Probar plaza e interior 360°',()=>guard(async()=>{
+    if(loading||stops.length)return;
+    assertCurrent();loading=true;show(0);
+    const sample=require('../../../project-model/shared/tour-samples.cjs');
+    try{
+      status.textContent='Importando la plaza y la nave…';
+      const files=await Promise.all(sample.photos.map(async path=>{
+        const response=await fetch(path);
+        if(!response.ok)throw Error('No se pudo cargar el ejemplo.');
+        return new File([await response.blob()],path.split('/').pop(),{type:'image/webp'});
+      }));
+      assertCurrent();
+      const entries=await editor.importFiles(files);
+      assertCurrent();
+      editor.entries=await editor.library.getCatalog();
+      assertCurrent();
+      stops.push(...tour.normalize(sample.route(entries)));
+      editor.renderAssets();refresh();
+    }finally{loading=false;show(0);}
+  }));
+  example.className='ed-photo-example';
   const library=select(box,'Imagen del proyecto',[]);
   const add=button(box,'Añadir parada',()=>guard(async()=>{
     const file=editor.library.getEntry(library.value);
@@ -163,6 +184,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     index=next;detail.hidden=!stops.length;
     current.replaceChildren();
     stops.forEach((s,i)=>node('option',(i+1)+' · '+s.title,current).value=i);
+    example.hidden=!!stops.length;example.disabled=loading;
     upload.disabled=loading || stops.length>=tour.limit;
     add.disabled=upload.disabled || !library.value;
     status.textContent=stops.length===1?'Añade otra foto o quita esta parada para retirar la ruta.':stops.length?stops.length+' paradas en este nivel.':'Sin ruta propia.';

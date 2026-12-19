@@ -3,7 +3,8 @@
 // A scan is a revisioned resource of the level. Only the non-destructive
 // edits and camera poses are stored here, never vertices or arbitrary URLs.
 const sample='demo-drone-building';
-const samplePath='modules/turismo/assets/clouds/edificio.copc.laz';
+const examples=require('./tour-samples.cjs');
+const samplePath=examples.files[0];
 const {CLOUD_EXTENSIONS:extensions}=require('../../render-three/schema/asset-limits.js');
 const supported=path=>typeof path==='string'&&extensions.includes(path.split('.').pop().toLowerCase());
 const full=[0,0,0,1,1,1];
@@ -31,15 +32,16 @@ function validId(v){
 function normalize(input){
   check(input&&typeof input==='object');
   const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[],
-    collisions=true,barriers=[],units=1,immersive=true,shared=true}=input;
+    collisions=true,barriers=[],units=1,immersive=true,shared=true,surface,finish='auto'}=input;
   check(typeof show==='boolean'&&['y','z'].includes(up)&&['rgb','height','gray'].includes(style));
   check(['auto','light','high'].includes(detail));
   check(Array.isArray(cuts)&&cuts.length<=8&&Array.isArray(views)&&views.length<=48);
+  check(['auto','smooth','points'].includes(finish),'Elige una forma de visualización.');
   check(views.filter(v=>v?.walkStart===true).length<=1,'Elige un solo punto de entrada a pie.');
   check([collisions,immersive,shared].every(v=>typeof v==='boolean'));
   check([.001,.01,.3048,1].includes(units),'Selecciona la unidad de la captura.');
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
-  return {asset:validId(asset),show,up,style,collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
+  return {asset:validId(asset),show,up,style,finish,...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
     views:views.map(v=>{
       check(v&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=60,'Pon un nombre corto a cada vista.');
       check(v.walkStart===undefined||typeof v.walkStart==='boolean');
@@ -52,6 +54,7 @@ function validate(level,files){
   const cloud=level.pointCloud;
   if(!cloud)return;
   check(cloud.asset===sample||supported(files.get(cloud.asset)),'La nube de puntos debe ser un archivo PLY, LAS, LAZ o COPC del proyecto.');
+  if(cloud.surface)check(/\.glb$/i.test(files.get(cloud.surface)||''),'La superficie requiere un GLB del proyecto.');
   for(const view of cloud.views)if(view.stop){
     check(level.tour360?.some(s=>s.id===view.stop),'La vista «'+view.name+'» enlaza a una foto eliminada. Actualiza su vínculo.');
   }
@@ -59,10 +62,10 @@ function validate(level,files){
 function preset(){
   return normalize({asset:sample,views:[
     {name:'Vista aérea',pos:[.72,.63,.90],target:[0,-.052,0]},
-    {name:'Acceso',pos:[.08,.035,.81],target:[-.025,-.015,.34]},
+    {name:'Acceso',pos:[.038,.012,.66],target:[0,-.008,.39]},
     {name:'Fachada lateral',pos:[.804,.135,.018],target:[.16,-.014,0]},
     {name:'Cubierta',pos:[.24,.94,-.58],target:[0,0,0]},
-    {name:'A pie',pos:[0,-.0225,.49],target:[0,-.022,.37],walkStart:true}
+    {name:'A pie',pos:[0,-.0225,.49],target:[0,-.026,.37],walkStart:true}
   ]});
 }
 // Only the virtual camera is synchronized. No source coordinates or XR input data.
@@ -88,4 +91,4 @@ function group(room,config,userId){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={presence,group,sample,samplePath,extensions,full,normalize,validate,supported,preset,budget};
+module.exports={sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,normalize,validate,supported,preset,budget};

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {PhotoWalk} from '../../modules/turismo/functions/museo/PhotoWalk.js';
 import {openCloudTour} from '../../packages/navigation-ui/CloudTour.js';
 import {System, World} from 'ecsy';
 import {browserVoicePort} from '../../packages/voice-assistant/BrowserVoicePort.js';
@@ -464,11 +465,20 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   ctx.renderer.staticBasisWorker = true;
   const sun = new THREE.DirectionalLight(0xeeffff),fill = new THREE.DirectionalLight(0xfff0ee,.3);
   sun.position.set(.2,1,.1);fill.position.set(-.2,-1,-.1);ctx.scene.add(sun,fill);
-  const overview = byId('overview');
+  const overview = byId('overview'), photos=new PhotoWalk(ctx);
+  async function openPhotos(){
+    if(loading||stopped||ctx.sceneFeatures?.tour360===false)return;
+    if(ctx.room||inBuilding())await go(0);
+    if(ctx.room||stopped||photos.scene)return;
+    loading=true;notice('Abriendo la plaza en 360°…');
+    try{await photos.visit(0);if(!stopped)notice('');}
+    catch{if(!stopped)notice('No se pudo cargar la vista de la plaza.');}
+    finally{loading=false;}
+  }
   browser.onDispose(()=>{
     stopped = true; events.abort(); cancelLoad?.(); help.dispose();
     ctx.xrSceneMenu?.dispose();
-    ctx.panoramaTour?.dispose();
+    photos.close();ctx.panoramaTour?.dispose();
     if (entered) rooms[ctx.room].exit(ctx);
     delete ctx.collisionWorld; delete ctx.resetCollisionPose; delete ctx.beforeXRInput;
     ctx.raycontrol.deactivateAll();
@@ -551,6 +561,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   }
   async function visitInterior(index){
     if(ctx.room!==0 || ctx.sceneFeatures?.tour360===false || loading)return;
+    photos.close();
     const nav=ctx.panoramaTour,stop=indoorTour[index];
     let animated=false;
     if(inBuilding()){
@@ -580,6 +591,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   }
   async function go(index, station) {
     if (loading || stopped || !Number.isInteger(index) || !rooms[index]) return;
+    photos.close();
     if (inBuilding()) {walk=null;ctx.panoramaTour.hide();}
     if (ctx.room === index) {notice('');pose(index, station);return;}
     loading = true;ctx.input.reset();notice('Preparando el recorrido…');
@@ -615,7 +627,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     for (const room of [hall,panorama,stereo,photo,vertigo,sound]) room.setup(ctx);
     const stations = [...gallery.workshopStations(snapshot.project.document.rooms.hall), ...activities];
     ctx.panoramaTour = new PanoramaTour(ctx,{
-      navigate:index=>inBuilding()?visitInterior(index):go(tour.gallery[index].room),exit:()=>go(0),notice,
+      navigate:index=>photos.scene?photos.visit(index):inBuilding()?visitInterior(index):go(tour.gallery[index].room),exit:()=>go(0),notice,
       blocked:()=>!!(ctx.workshopToolActive || ctx.publicDialogOpen || ctx.voicePanelOpen),
       unlock:()=>{ctx.desktopLook.unlock();ctx.input.reset();}
     });
@@ -628,6 +640,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
           rows.push(['leave','Salir de la visita',()=>nav.exit()]);
         }else{
           if(!ctx.room&&ctx.sceneFeatures?.tour360!==false)rows.push(['indoors','Visita interior',()=>visitInterior(0)]);
+          if(ctx.sceneFeatures?.tour360!==false)rows.push(['photos','Plaza e interior 360°',openPhotos]);
           if(ctx.sceneFeatures?.tour360!==false)rows.push(['gallery','Panoramas 360°',()=>go(tour.gallery[0].room)]);
           if(ctx.room)rows.push(['hall','Volver a la sala',()=>go(0)]);
         }
@@ -638,10 +651,10 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     let scan;
     browser.onDispose(()=>scan?.close());
     controls = mountPublicControls(browser,{
-      openCloud:()=>{
+      openPhotos,openCloud:()=>{
         if(scan||ctx.vrMode||loading)return;
         ctx.publicDialogOpen=true;ctx.input.reset();
-        scan=openCloudTour({onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
+        scan=openCloudTour({onPhotos:openPhotos,onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
       },
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
       stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),
@@ -679,12 +692,13 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
       onUnavailable:(details,button)=>help.open(details,button),
       afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(!active)pose(ctx.room);}});
-    browser.setFrameHandler({suspended:()=>!!scan,before({delta}){
+    browser.setFrameHandler({suspended:()=>!!scan,renderScene:()=>photos.scene,before({delta}){
       if (stopped) return;
       if (loading) {ctx.panoramaTour.tick();return;}
       ctx.xrSceneMenu.tick();
       const destination = ctx.goto;ctx.goto = null;
       if (destination != null) {go(typeof destination === 'object' ? destination.room : destination);return;}
+      if(photos.scene){ctx.panoramaTour.tick();photos.tick();return;}
       if (ctx.vrMode) trackedHead = ctx.xrLocomotion.constrainHead(trackedHead);
       else if(inBuilding())placeVisitor();
       else if (ctx.room !== 0) {
@@ -697,7 +711,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       tools.update();
       ctx.panoramaTour.tick();
     },after({delta}){
-      if (!loading && !ctx.room) tools.after();
+      if (!loading && !ctx.room && !photos.scene) tools.after();
       controls.afterRender();
       uiElapsed += delta;
       if (uiElapsed > .2) {uiElapsed = 0;controls.update();}

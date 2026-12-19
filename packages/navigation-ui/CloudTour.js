@@ -16,11 +16,13 @@ function select(parent,label,choices,initial,onChange){
   return list;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],session,onSave,onClose,onPhoto}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],session,onPhotos,onSave,onClose,onPhoto}={}){
   const data=cloud.normalize(config),sample=data.asset===cloud.sample,edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
   const url=sample?cloud.samplePath:library.getURL(entry);
+  const companion=data.surface&&library?.getEntry(data.surface);
+  const surfaceURL=companion?library.getURL(companion):sample?cloud.sampleSurface:null;
   const dialog=node(document.body,'dialog',undefined,'st-scan');
   dialog.setAttribute('aria-label',edit?'Editar recorrido 3D':'Recorrido 3D');
   const shell=node(dialog,'div',undefined,'scan-layout');
@@ -111,6 +113,10 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   const photo=action(bar,'Abrir foto 360°',()=>{
     const id=cursor()?.stop;if(!id)return;close();onPhoto(id);
   },'scan-photo');
+  if(onPhotos){
+    const photosLink=action(bar,'Otra visita 360°',()=>{close();onPhotos();},'scan-open-photos');
+    photosLink.title='Abrir plaza e interior de una iglesia en 360°';
+  }
   if(sample){
     const by=node(scene,'a','Vuelo de Matthew Guertin · CC BY 4.0','scan-credit');
     by.href=credits.href;by.target='_blank';by.rel='noopener';
@@ -199,6 +205,8 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
       try{onSave(cloud.normalize(data));close();}catch(e){message(e.message);}
     },'primary scan-save');save.disabled=true;
   }
+  const modes={auto:surfaceURL?'Superficie fotográfica':'Automático',smooth:'Puntos continuos',points:'Puntos individuales'};
+  select(options,'Representación',modes,data.finish,v=>change('finish',v)).name='cloud-finish';
   select(options,'Color',names,data.style,v=>change('style',v)).name='cloud-style';
   const dot=node(options,'label','Tamaño del punto'),size=node(dot,'input');
   Object.assign(size,{type:'range',name:'cloud-size',min:.35,max:3,step:.05,value:data.size});
@@ -289,6 +297,13 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   reset.disabled=walk.disabled=true;
   try{
     engine=new Photogrammetry(stage,data,{url},{
+      surfaceURL,
+      surfaceError:reason=>message('Se conservan los puntos. '+reason),
+      appearance:mode=>{
+        stage.dataset.appearance=mode;
+        dot.hidden=mode==='surface';
+        meta.querySelector('strong').textContent=sample?(mode==='surface'?'Edificio · Textura real':'Edificio · Vuelo de dron'):entry.name;
+      },
       edit,interrupt:()=>{stop();group?.release();},error,
       frame:dt=>{if(ready)group?.update(dt);},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
       meta:m=>{

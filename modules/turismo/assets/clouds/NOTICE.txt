@@ -8,6 +8,25 @@ fill triangles, cropped the perimeter, thinned the points on a 0.073 grid and
 converted to COPC at a 0.005 step (720,575 colored points). Local coordinates.
 No geographic position inferred. No endorsement by the author.
 
+The separate edificio.glb derivative uses the same scan with a cropped
+perimeter, a simplified Draco mesh and the original photographic atlas.
+The seven window bays, columns and doorway use estimated surfaces mapped to
+photographs from the same flight. Distorted scan fragments near the glass
+were trimmed. The doorway, brick piers and sill use photo projections.
+The glass reflections are fixed. Source photographs by Matthew Guertin,
+under the same CC BY 4.0 license.
+https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/images/DJI_20260822181729_0719_D.JPG
+https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/images/DJI_20260822181738_0722_D.JPG
+https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/images/DJI_20260822181750_0726_D.JPG
+
+Separate 360-degree walk. These two 8192 x 4096 panoramas are a different
+site from the drone survey. Converted to WebP for SmartTwin.
+Afrikaans Church Exterior and Afrikaans Church Interior — Poly Haven
+Photography by Dimitrios Savva, processing by Jarod Guest. CC0.
+https://polyhaven.com/a/afrikaans_church_exterior
+https://polyhaven.com/a/afrikaans_church_interior
+https://polyhaven.com/license
+
 exifr 7.1.3 — https://github.com/MikeKovarik/exifr
 MIT License
 
