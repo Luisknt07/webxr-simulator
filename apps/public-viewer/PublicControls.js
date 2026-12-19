@@ -16,7 +16,7 @@ const byId = id => document.getElementById(id);
 // A scene supplies its own checkpoints, destinations and domain-specific actions.
 // Camera movement, the save dialog, header and device controls have one lifecycle.
 export function mountPublicControls(browser, {
-  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit,
+  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit, roomTitle,
   overview = () => false, beforeMode, blocked = () => ''
 }) {
   const ctx = browser.context, {renderer, input} = ctx;
@@ -99,7 +99,7 @@ export function mountPublicControls(browser, {
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch-3d','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -115,6 +115,7 @@ export function mountPublicControls(browser, {
   const openMenu=(page='home')=>{
     if (ctx.vrMode) return;
     ctx.publicDialogOpen = true; input.reset(); ctx.desktopLook.unlock();
+    syncTools();
     showMenuPage(page);menuToggle.setAttribute('aria-expanded', 'true');if(!menu.open)menu.showModal();
   };
   listen(menuToggle, 'click', () => openMenu());
@@ -139,9 +140,64 @@ export function mountPublicControls(browser, {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = station.label;
+    button.dataset.station = station.id;
     listen(button, 'click', () => {if (station.id === 'web') focusMonitor();else {closeMenu();visit(station);}});
     destinations.appendChild(button);
   }
+  const pen3d = byId('menu-sketch-3d'), measure = byId('menu-measure');
+  if (museum) destinations.append(pen3d,measure);
+  const preferences = new Map();
+  const toggles = [...byId('workshop-preferences').querySelectorAll('input')];
+  const preferenceKey = () => 'smarttwin-tools:' + sceneId + ':' + ctx.roomId;
+  // Visitors may hide a tool locally, never enable one the author or admin disabled.
+  function syncTools() {
+    const w = ctx.workshop;
+    if (!w) return;
+    const key = preferenceKey();
+    if (!preferences.has(key)) {
+      let saved;
+      try {saved = JSON.parse(localStorage.getItem(key));} catch (_) { /* Session only. */ }
+      preferences.set(key,{sketch:saved?.sketch===true,meter:saved?.meter===true});
+    }
+    w.hiddenTools = preferences.get(key);
+    for (const box of toggles) {
+      box.disabled = ctx.sceneFeatures?.[box.name] === false;
+      box.checked = !box.disabled && !w.hiddenTools[box.name];
+    }
+    const linked = museum && ctx.room !== 0;
+    pen3d.hidden = !w.sketchEnabled;
+    measure.hidden = !w.meterEnabled;
+    byId('menu-bench').hidden = linked || !w.meterEnabled;
+    byId('menu-sketch').hidden = museum || !w.sketchEnabled;
+    if (museum) {
+      destinations.toggleAttribute('data-linked',linked);
+      const context = byId('museum-context');
+      context.querySelector('strong').textContent = roomTitle();
+      context.querySelector('p').textContent = ctx.room >= 4 && w.meterEnabled
+        ? 'El metro mide el tablero virtual. La fotografía de 360° no tiene escala real.'
+        : linked ? 'El taller guarda los dibujos y las medidas en esta sala. Pulsa Vista para volver.'
+          : 'Elige una herramienta o explora las puertas y las esferas.';
+      for (const button of destinations.querySelectorAll('[data-station]')) {
+        button.hidden = button.dataset.station==='board' ? !w.sketchEnabled : linked;
+      }
+      destinations.parentElement.hidden = !destinations.querySelector('button:not([hidden])');
+    }
+  }
+  for (const box of toggles) listen(box,'change',()=>{
+    const w = ctx.workshop;
+    if (!w || box.disabled) return;
+    w.hiddenTools[box.name] = !box.checked;
+    try {localStorage.setItem(preferenceKey(),JSON.stringify(w.hiddenTools));} catch (_) { /* Session only. */ }
+    w.syncTools();
+    syncTools();
+  });
+  listen(pen3d,'click',()=>{
+    closeMenu();releaseTourInput();endFocus();
+    const w = ctx.workshop;
+    if (!w?.editable || !w.sketchEnabled || ctx.drivingVehicle) return;
+    w.setMode('pen3d');
+    notice('Arrastra para dibujar en el espacio. Ajusta la profundidad en Sketch.');
+  });
   // Adapt the projection instead of backing the visitor through equipment.
   // Restore the normal lens on the first movement, turn or scene change.
   const camera = ctx.camera, eye = camera.position.clone();
@@ -219,11 +275,11 @@ export function mountPublicControls(browser, {
   listen(byId('menu-measure'),'click',()=>{
     closeMenu();releaseTourInput();
     if(focus?.panel.item.kind!=='board')endFocus();
-    if(ctx.drivingVehicle||ctx.room!==0||!ctx.workshop?.editable){
-      notice('Vuelve al espacio principal a pie para medir.');return;
+    if(ctx.drivingVehicle||!ctx.workshop?.editable||!ctx.workshop.meterEnabled){
+      notice('El metro no está disponible en este momento.');return;
     }
     ctx.workshop.setMode('distance');
-    notice('');
+    notice(museum && ctx.room>=4 ? 'Mide el tablero virtual. La imagen 360° no tiene escala real.' : '');
   });
   if(!museum)listen(byId('menu-sketch'),'click',()=>{
     closeMenu();releaseTourInput();endFocus();
@@ -329,7 +385,7 @@ export function mountPublicControls(browser, {
       button.setAttribute('aria-pressed', String(button.dataset.cameraMode === state.mode));
       button.title = state.reason || (button.dataset.cameraMode === 'drone' ? 'Volar · Q subir · E bajar' : 'Volver a caminar');
     }
-    byId('menu-sketch').disabled = byId('menu-monitor').disabled = !!ctx.drivingVehicle;
+    pen3d.disabled = measure.disabled = byId('menu-sketch').disabled = byId('menu-monitor').disabled = !!ctx.drivingVehicle;
     setMenuActionLabel(byId('menu-overview'),byId('overview').textContent);
     byId('menu-overview').setAttribute('aria-pressed', String(overview()));
   }
@@ -341,11 +397,12 @@ export function mountPublicControls(browser, {
     ctx.audioListener.getInput().disconnect();
     delete ctx.sceneAudio;
     progress()?.closePanel();
+    if (museum) byId('menu-sketch').before(pen3d,measure);
     destinations.replaceChildren();
     edit.remove();save.remove();ambience.dispose();shortcuts.dispose();
     sceneDrone.dispose();captureToolbar.dispose();capture.dispose();tools.remove();
     if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
   });
-  return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene,
+  return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene, syncTools,
     beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:()=>capture.afterRender()};
 }

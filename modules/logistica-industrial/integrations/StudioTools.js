@@ -812,7 +812,7 @@ export default class StudioTools {
       button(container, 'Desconectar seleccionado', () => editor.perform(() => assembly.disconnect(editor.selected))); return;
     }
     if (id === 'environment' || id === 'cameras') {
-      node('h2', id === 'cameras' ? 'Cámaras del escenario' : 'Entorno, audio y Jarvis', container);
+      node('h2', id === 'cameras' ? 'Cámaras del escenario' : 'Entorno y funciones del escenario', container);
       node('p', id === 'cameras' ? 'Las cámaras conservan posición, orientación y campo de visión. Usa el gizmo del marcador para componer cada toma.' : 'Configura este nivel. Aplica los cambios y guarda el proyecto para conservarlos.', container);
       if (id === 'environment') {
         if (editor.appendGraphicsSettings) {

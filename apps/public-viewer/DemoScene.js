@@ -173,6 +173,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     });
     const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
     browser.onDispose(() => facilityBoard.dispose());
+    controls.syncTools();
     workshop.tick();
     pose(ctx, 'walk');
     const xrHelp=new XRAccessDialog(ctx);browser.onDispose(()=>xrHelp.dispose());

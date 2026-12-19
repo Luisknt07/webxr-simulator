@@ -42,7 +42,7 @@ async function main() {
     assert.equal((await admin('/groups', 'POST', {name: 'Forbidden'}, pupilCookie)).status, 403);
     assert.equal((await admin('/users', 'GET', undefined, ownerCookie, {'X-Studio-User': pupil.id})).value.code, 'session_changed');
 
-    const rules = {jarvis:'blocked', machines:'optional', ambience:'on'};
+    const rules = {jarvis:'blocked', machines:'optional', ambience:'on', sketch:'optional', meter:'blocked'};
     assert.equal((await admin('/features','PUT',{rules},pupilCookie)).status,403);
     for (const invalid of [{jarvis:true},{conversation:'always'},[],{unknown:'on'}]) {
       assert.equal((await admin('/features','PUT',{rules:invalid},ownerCookie)).status,400);

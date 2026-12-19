@@ -7,6 +7,8 @@ const catalog = Object.freeze([
   {id:'conversation', parent:'jarvis', label:'Voz, micrófono y chat', detail:'Permite consultar a Jarvis. El micrófono se inicia a petición del usuario.'},
   {id:'agent', parent:'conversation', label:'Asistente avanzado', detail:'Herramientas y consultas del asistente en la aplicación con cuenta.'},
   {id:'companion', parent:'jarvis', label:'Jarvis en 3D', detail:'Muestra el acompañante dentro de la escena.'},
+  {id:'sketch', label:'Sketch', detail:'Dibujo en pizarra, notas y trazos en 3D. Desactivar conserva el trabajo guardado.'},
+  {id:'meter', label:'Metro y cotas', detail:'Distancias, áreas y dimensiones de objetos del escenario. Funciona sin activar Sketch.'},
   {id:'ambience', label:'Fondo sonoro', detail:'Grabaciones y ambientes generados para todo el nivel.'},
   {id:'zones', label:'Zonas de sonido', detail:'Sonido espacial al entrar en un área del escenario.'},
   {id:'machines', label:'Audio de equipos', detail:'Motores, alarmas, controles y emisores de máquinas.'}

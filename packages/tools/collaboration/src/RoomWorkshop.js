@@ -56,6 +56,27 @@ export default class RoomWorkshop{
   if(this.dom?.defaultView && this.dom.body && this.dom.createElementNS)this.sketchPanel=new SketchPanel(this);
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
+ get toolsLabel(){return this.sketchEnabled?(this.meterEnabled?'Sketch y metro':'Sketch'):(this.meterEnabled?'Metro y cotas':'');}
+ get sketchEnabled(){return this.ctx.sceneFeatures?.sketch!==false && !this.hiddenTools?.sketch;}
+ get meterEnabled(){return this.ctx.sceneFeatures?.meter!==false && !this.hiddenTools?.meter;}
+ allowsMode(mode){
+  if(['draw','erase','pen3d'].includes(mode))return this.sketchEnabled;
+  if(['distance','area','dimensions'].includes(mode))return this.meterEnabled;
+  return mode==='select'||mode==='move';
+ }
+ syncTools(){
+  const sketch=this.sketchEnabled,meter=this.meterEnabled;
+  if(this.lastSketch===sketch && this.lastMeter===meter)return;
+  const initial=this.lastSketch===undefined;
+  this.lastSketch=sketch;this.lastMeter=meter;
+  if(initial)return;
+  if(!this.allowsMode(this.mode))this.setMode('select');
+  if(!sketch){this.paletteBoard=null;this.note=null;this.sketchPanel?.closeSheet();}
+  this.xrTools.close();
+  this.updateItems();
+  if(!this.selected())this.selectedId=null;
+  this.changed();
+ }
  get stationPrepared(){return this.managedStation ? this.items.some(item => item.stationSlot) : this.sessionStationPrepared;}
  get inputBlocked(){const {editor}=this.studio,ctx=this.ctx;return this.blocked||ctx.voicePanelOpen||editor.active||editor.loadingProject||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.roomTransition||!!ctx.drivingVehicle;}
  offsetStationPanel(item, position, direction = 1) {
@@ -141,6 +162,7 @@ export default class RoomWorkshop{
   if (this.managedStation && this.sessionItems.some(item => item.stationSlot)) this.sessionItems = demoWorkshopPanels.sessionItems(this.sessionItems);
   const navigation = new Map();
   this.items = this.sessionItems.filter(item => {
+   if(item.kind==='measure'&&!this.meterEnabled || item.kind==='stroke'&&!this.sketchEnabled)return false;
    if (schema.surfaces.parseId(item.id)) {
     if (item.kind === 'browser') navigation.set(item.id, item);
     return false;
@@ -161,7 +183,7 @@ export default class RoomWorkshop{
 
  captureDrawings() {
   if(this.disposed||this.studio.room)return;
-  return this.sessionItems.filter(item=>item.kind==='stroke' && (!item.boardId||this.canDrawBoard(item.boardId)));
+  return this.sessionItems.filter(item=>item.kind==='stroke' && (!item.boardId||this.writableBoard(item.boardId)));
  }
  captureMeasures(){
   if(!this.disposed&&!this.studio.room)return this.sessionItems.filter(item=>item.kind==='measure');
@@ -362,6 +384,10 @@ export default class RoomWorkshop{
   this.syncContext();if(!this.editable)return Promise.reject(Error('El observador solo puede consultar el taller.'));this.syncProjectSurfaces();const generation=this.generation,roomId=this.roomId;
   const task=this.queue.catch(()=>{}).then(async()=>{
    if(generation!==this.generation)throw Error('La sala cambió.');let result;
+   const feature=schema.toolFeature(action==='create'?data.item?.kind:
+    this.projectSurfaces.get(data.id)?.item.kind || this.sessionItems.find(item=>item.id===data.id)?.kind);
+   if(action!=='release' && (feature==='sketch'&&!this.sketchEnabled || feature==='meter'&&!this.meterEnabled))
+    throw Error('Esta herramienta está desactivada en el escenario.');
    const boardChanged = action === 'edit-measure' || data.item?.kind==='measure' || action === 'clear-board' || action === 'edit-note' || action === 'create' && data.item?.kind==='stroke' ||
     action === 'delete' && this.items.some(item => item.id === data.id && (item.kind === 'board' || item.kind === 'measure' || item.boardId));
    const sentAt=performance.now();
@@ -381,7 +407,7 @@ export default class RoomWorkshop{
         (action==='delete' && target?.boardId && !this.canDrawBoard(target.boardId))) throw Error('La pizarra es de consulta.');
     const ownerId=this.studio.client.user&&this.studio.client.user.id||'local';
     if(action==='prepare-station'){
-     const missing=schema.stationItems(data.pose).filter(value=>!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(items.length>=schema.MAX_ITEMS||items.filter(v=>v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
+     const missing=schema.stationItems(data.pose).filter(value=>(value.kind!=='board'||this.sketchEnabled)&&!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(items.length>=schema.MAX_ITEMS||items.filter(v=>v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
     }else if(action==='create'){
      if(items.length>=schema.MAX_ITEMS)throw Error('Borra algunos elementos para continuar.');
      const normalized=schema.item(data.item);
@@ -397,7 +423,7 @@ export default class RoomWorkshop{
      const retained = items.filter(item=>item.kind!=='stroke'&&(measures===undefined||item.kind!=='measure'));
      if(retained.length+drawings.length+(measures?.length||0)>schema.MAX_ITEMS)throw Error('No hay espacio para recuperar los trazos.');
      const strokes = drawings.map(row=>{
-      if(row.kind!=='stroke'||row.boardId&&!this.canDrawBoard(row.boardId))throw Error('La pizarra guardada no está disponible.');
+      if(row.kind!=='stroke'||row.boardId&&!this.writableBoard(row.boardId))throw Error('La pizarra guardada no está disponible.');
       return {...schema.savedItem(row),ownerId,id:crypto.randomUUID(),revision:1};
      });
      this.cancel();
@@ -442,7 +468,17 @@ export default class RoomWorkshop{
  }
  async create(kind,options={}){this.syncContext();const generation=this.generation,value={kind,color:this.color,...this.spawnPose(),...options};if(kind==='module'){value.module=options.module||'block';value.size=options.size||schema.MODULES[value.module];if(!options.position)value.position[1]=value.size[1]/2;}const result=await this.send('create',{item:value});if(generation===this.generation){this.selectedId=result.id;this.changed();}return result;}
  selected(){return this.items.find(v=>v.id===this.selectedId);}
- setMode(mode){if(!['select','draw','pen3d','erase','distance','area','dimensions','move'].includes(mode))return;if(mode!=='select'&&this.studio.beforeImmersiveMenuOpen)this.studio.beforeImmersiveMenuOpen();this.cancel();this.mode=mode;this.points=[];
+ setMode(mode){
+  if(!this.allowsMode(mode))return;
+  if((mode==='draw'||mode==='erase') && this.editable){
+   const board=this.canDrawBoard(this.selectedId)?this.selected():
+    this.items.find(item=>item.kind==='board'&&this.canDrawBoard(item.id));
+   if(board)this.selectedId=board.id;
+   const bar=board && this.view?.nodes.get(board.id)?.bar;
+   if(!board || bar && bar.mode!=='open')this.onRequestBoard?.();
+  }
+  if(['distance','dimensions','area'].includes(mode)&&this.editable)this.onRequestMeter?.();
+  if(mode!=='select'&&this.studio.beforeImmersiveMenuOpen)this.studio.beforeImmersiveMenuOpen();this.cancel();this.mode=mode;this.points=[];
   this.meter.path.reset();this.meter.hint='';this.meter.mouse=null;this.meter.last='';this.sketchPanel?.cursor.snap(null);
   if(mode==='select'||mode==='move'){this.xrTools.close();this.xrTools.detach();}
   if(this.meter.active&&!this.ctx.vrMode)this.ctx.desktopLook?.unlock?.();
@@ -476,7 +512,8 @@ export default class RoomWorkshop{
   return hit.object.userData.workshopBoard && this.controlsState.isSelectable(hit,controller) ? hit : null;
  }
  idAt(object){for(let o=object;o;o=o.parent)if(o.userData.workshopId)return o.userData.workshopId;return null;}
- canDrawBoard(id) {
+ canDrawBoard(id) {return this.sketchEnabled && this.writableBoard(id);}
+ writableBoard(id) {
   const board = this.items.find(item => item.id === id && item.kind === 'board');
   return Boolean(this.editable && board && board.allowDrawing !== false);
  }
@@ -488,6 +525,7 @@ export default class RoomWorkshop{
  }
 
  canUseBoardTool(item, action) {
+  if(action==='tape'||action==='return-tape')return this.editable && this.meterEnabled && item.allowDrawing!==false;
   return action === 'clear' ? this.canClearBoard(item.id) : this.canDrawBoard(item.id);
  }
 
@@ -788,7 +826,7 @@ export default class RoomWorkshop{
 
  async transformSelected(pose){if(this.gesture)throw Error('Suelta el objeto antes de utilizar los controles de posición.');const item=this.selected();if(!item)throw Error('Selecciona un elemento.');const generation=this.generation,roomId=this.roomId,result=await this.send('lock',{id:item.id});try{if(generation===this.generation)await this.send('transform',{id:item.id,token:result.token,expectedRevision:item.revision,pose});}finally{this.releaseLock({id:item.id,token:result.token,roomId,generation});}}
  async nudge(axis,amount){const item=this.selected();if(!item)throw Error('Selecciona un elemento.');const p=item.position.slice(),q=new THREE.Quaternion().fromArray(item.quaternion);if(axis==='yaw')q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),amount));else p[axis]+=amount;return this.transformSelected({position:p,quaternion:q.toArray()});}
- undo(){if(this.meter.active)return this.meter.undo();if(this.mode==='pen3d')return this.undoInk();if(['draw','erase'].includes(this.mode)&&this.selected()?.kind==='board')return this.undoBoard(this.selectedId);const id=this.studio.client.user&&this.studio.client.user.id||'local',item=this.items.slice().reverse().find(v=>v.ownerId===id&&!this.projectSurfaces.has(v.id)&&(!v.boardId||this.canDrawBoard(v.boardId)));return item?this.send('delete',{id:item.id}):Promise.resolve();}
+ undo(){if(this.meter.active)return this.meter.undo();if(this.mode==='pen3d')return this.undoInk();if(['draw','erase'].includes(this.mode)&&this.selected()?.kind==='board')return this.undoBoard(this.selectedId);const id=this.studio.client.user&&this.studio.client.user.id||'local',item=this.items.slice().reverse().find(v=>v.ownerId===id&& (this.sketchEnabled||v.kind!=='board')&&!this.projectSurfaces.has(v.id)&&(!v.boardId||this.canDrawBoard(v.boardId)));return item?this.send('delete',{id:item.id}):Promise.resolve();}
  openBrowser(item,hit) {
   if (!item || item.kind !== 'browser') return;
   this.view?.nodes.get(item.id)?.bar?.setMode('open');
@@ -840,7 +878,7 @@ export default class RoomWorkshop{
   this.controlsState.colliderMesh=this.xrTools?.menu?.visible?[this.xrTools.menu]:targets;
  }
 
- tick(){if(this.disposed)return;this.syncContext();this.sketchPanel?.tick();this.meter.sync();if(this.blocked){this.xrTools.tick();return;}this.syncProjectSurfaces();this.syncFacility();const now=performance.now();if(this.wasVR&&!this.ctx.vrMode)this.setMode('select');if(!this.editable&&this.mode!=='select')this.setMode('select');if(this.roomId&&!this.polling&&now-this.lastPoll>(this.moving.size||this.boardUpdatePending?200:750)){this.lastPoll=now;this.boardUpdatePending=false;this.poll();}if(this.view){this.view.tick();if(this.ctx.vrMode||this.wasVR)this.updateResizeMarks();}this.wasVR=!!this.ctx.vrMode;const ray=this.ctx.raycontrol;this.syncInputStates(ray);this.syncControlTargets();
+ tick(){if(this.disposed)return;this.syncContext();this.syncTools();this.sketchPanel?.tick();this.meter.sync();if(this.blocked){this.xrTools.tick();return;}this.syncProjectSurfaces();this.syncFacility();const now=performance.now();if(this.wasVR&&!this.ctx.vrMode)this.setMode('select');if(!this.editable&&this.mode!=='select')this.setMode('select');if(this.roomId&&!this.polling&&now-this.lastPoll>(this.moving.size||this.boardUpdatePending?200:750)){this.lastPoll=now;this.boardUpdatePending=false;this.poll();}if(this.view){this.view.tick();if(this.ctx.vrMode||this.wasVR)this.updateResizeMarks();}this.wasVR=!!this.ctx.vrMode;const ray=this.ctx.raycontrol;this.syncInputStates(ray);this.syncControlTargets();
   const session=this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getSession&&this.ctx.renderer.xr.getSession();if(this.inputBlocked||session&&session.visibilityState&&session.visibilityState!=='visible'){this.cancel();this.xrTools.detach();this.xrTools.close();if(this.xrTools.launcher.mesh)this.xrTools.launcher.mesh.visible=false;if(this.view)this.view.cursor(null);return;}
   if(this.ctx.vrMode)this.xrTools.tick();
   if(this.panelGesture){if(this.panelGesture.gesture)this.panelGesture.update(this.panelGesture.gesture.input,this.ctx.camera);else this.panelGesture=null;}if(now-(this.lastCursorTime||0)>(this.meter.active?55:33)){this.lastCursorTime=now;this.updateCursor();}const g=this.gesture;if(!g||g.finishing)return;const data=ray&&(ray.controllers||[]).find(v=>v.controller===g.controller);if(data&&(data.enabled===false||g.controller.visible===false||data.inputSource&&data.inputSource.hand&&!(g.controller.userData.xrHandContact&&g.controller.userData.xrHandContact.valid))){this.cancel();return;}

@@ -36,11 +36,11 @@ export default class WorkshopXRTools {
     this.scratch=new V();this.inverse=new THREE.Matrix4();
     this.closed=new WeakMap();this.regions=[];
     this.launcher=new XRMenuLauncher(w.ctx,{
-      label:()=>w.meter.active?'Metro':'Sketch',hint:()=>'Útiles y cotas',
+      label:()=>w.meter.active||!w.sketchEnabled?'Metro':'Sketch',hint:()=>w.toolsLabel,
       bodyOffset:{x:.225,y:-.29,z:.48},
       wristSide:()=>this.handedness==='right'?'left':'right',
       isOpen:()=>!!this.menu?.visible||!!w.monitorAddress?.mesh,
-      enabled:()=>w.editable&&!w.inputBlocked&&!w.gesture&&!w.panelGesture&&!w.ctx.warehouseXR?.opened&&
+      enabled:()=>!!w.toolsLabel&&w.editable&&!w.inputBlocked&&!w.gesture&&!w.panelGesture&&!w.ctx.warehouseXR?.opened&&
         (w.mode!=='select'||!w.ctx.xrSceneMenu&&!w.ctx.studio),
       open:()=>this.open()
     });
@@ -114,9 +114,9 @@ export default class WorkshopXRTools {
     grip.updateWorldMatrix(true,false);
     let best=.072,match;
     for(const [id,entry] of w.view.nodes){
-      if(!entry.boardTools||!w.canDrawBoard(id))continue;
+      if(!entry.boardTools)continue;
       for(const tool of entry.boardTools){
-        if(!tool.visible||!tool.userData.sketchTool||entry.bar?.mode!=='open'&&tool!==entry.bench?.tape)continue;
+        if(!tool.visible||!tool.userData.sketchTool||!w.canUseBoardTool(entry.item,tool.userData.workshopAction)||entry.bar?.mode!=='open'&&tool!==entry.bench?.tape)continue;
         let parent=tool.parent;
         while(parent?.visible)parent=parent.parent;
         if(parent)continue;
@@ -228,9 +228,9 @@ export default class WorkshopXRTools {
   }
   open(page){
     const w=this.w,ctx=w.ctx;
-    if(!ctx.vrMode||!w.editable||w.inputBlocked||!w.view)return;
+    if(!ctx.vrMode||!w.editable||w.inputBlocked||!w.view||!w.toolsLabel)return;
     w.cancel();w.monitorAddress?.close();w.paletteBoard=null;
-    this.page=page||(w.meter.active?'metro':'sketch');
+    this.page=!w.sketchEnabled?'metro':!w.meterEnabled?'sketch':page||(w.meter.active?'metro':'sketch');
     if(!this.menu){
       const canvas=w.dom.createElement('canvas');canvas.width=W;canvas.height=H;
       this.d=canvas.getContext('2d');if(!this.d)return;
@@ -308,15 +308,15 @@ export default class WorkshopXRTools {
     const tab=name=>{
       this.page=name;
       if(name==='metro'&&!m.active)changeMode('distance');
-      if(name==='sketch'&&!drawing(w.mode))changeMode('draw');
+      if(name==='sketch'&&!drawing(w.mode))changeMode(board?'draw':'pen3d');
     };
     const board=w.items.find(i=>i.kind==='board'&&i.id===w.selectedId)||w.items.find(i=>i.kind==='board'&&w.canDrawBoard(i.id));
     const note=w.shape==='note';
-    row(20,[['sketch','Sketch',()=>tab('sketch'),this.page==='sketch'],['metro','Metro',()=>tab('metro'),this.page==='metro'],
+    row(20,[w.sketchEnabled&&['sketch','Sketch',()=>tab('sketch'),this.page==='sketch'],w.meterEnabled&&['metro','Metro',()=>tab('metro'),this.page==='metro'],
       ['side',this.handedness==='left'?'Izquierda':'Derecha',()=>{
         const side=this.handedness==='left'?'right':'left';
         this.detach();this.side=side;
-      }],['close','Cerrar',()=>this.close()]]);
+      }],['close','Cerrar',()=>this.close()]].filter(Boolean));
     if(this.page==='metro'){
       row(126,Object.entries({distance:'Distancia',area:'Área',dimensions:'Cotas de objeto'}).map(([key,label])=>[key,label,()=>changeMode(key),w.mode===key]));
       row(232,['m','cm','mm'].map(unit=>[unit,unit,()=>{m.unit=unit;m.refresh();},m.unit===unit]));
@@ -349,7 +349,8 @@ export default class WorkshopXRTools {
     if(this.page==='metro'&&w.mode==='distance')bottom.unshift(['new-measure','Nueva',()=>m.path.restart()]);
     if(this.page==='sketch'&&board)bottom.unshift(['note','Nota',()=>this.note(board)]);
     bottom.push(['use','Usar',()=>{
-      if(this.page==='sketch'&&!drawing(w.mode))changeMode('draw');
+      if(this.page==='sketch'&&!drawing(w.mode))changeMode(board?'draw':'pen3d');
+      if(this.page==='metro'&&!m.active)changeMode('distance');
       this.close();
     },true]);
     row(726,bottom,84);

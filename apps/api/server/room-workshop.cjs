@@ -1,5 +1,6 @@
 'use strict';
 const {randomUUID}=require('node:crypto'),{ApiError}=require('./validation'),schema=require('../../../packages/tools/collaboration/shared/workshop.cjs');
+const sceneFeatures = require('../../../packages/project-model/shared/scene-features.cjs');
 const demoWorkshopPanels = require('../../../packages/project-model/shared/demo-workshop-panels.cjs');
 const fail=(status,message,code)=>{throw new ApiError(status,message,code);};
 class RoomWorkshop{
@@ -13,7 +14,8 @@ class RoomWorkshop{
   if (!panels) {
    const {document} = this.studio.store.getProject(room.project_id, room.project_revision);
     const authored = demoWorkshopPanels.migrate(document);
-    panels = {surfaces: schema.surfaces.savedSurfaces(authored.rooms[room.room_id]),
+    panels = {features:authored.studio?.environments?.find(level => level.roomId === room.room_id)?.features,
+      surfaces: schema.surfaces.savedSurfaces(authored.rooms[room.room_id]),
       managed: demoWorkshopPanels.managed(authored.studio, room.room_id)};
    if (cache.size >= 16) cache.delete(cache.keys().next().value);
     cache.set(key, panels);
@@ -75,6 +77,12 @@ class RoomWorkshop{
    if(!surface)fail(404,'El panel no pertenece a este escenario.');
    if(!target||target.startUrl!==surface.startUrl)target=surface;
   }
+  const feature = schema.toolFeature(data.action === 'create' ? data.item?.kind : target?.kind);
+  let enabled;
+  if ((feature && data.action !== 'release') || data.action === 'prepare-station') {
+   enabled = sceneFeatures.resolve(this.studio.administration?.featurePolicy?.(),this.projectPanels(room).features);
+   if (feature && !enabled[feature]) fail(403,'Esta herramienta está desactivada en el escenario.');
+  }
   const presentation=this.studio.media?.voice.presentation;
   if (target?.kind === 'browser' && ['delete','navigate'].includes(data.action) && presentation?.usesMonitor(room.id,target.id)) {
    fail(409,'Detén la presentación antes de quitar el monitor o cambiar su dirección.','presentation_in_use');
@@ -86,7 +94,7 @@ class RoomWorkshop{
   this.db.prepare('DELETE FROM studio_workshop_locks WHERE expires_at<=? OR room_id=? AND user_id IN (SELECT user_id FROM studio_members WHERE room_id=? AND (active=0 OR seen_at<? OR role=?))').run(now,room.id,room.id,now-45000,'observer');
   const lock=target&&this.db.prepare('SELECT * FROM studio_workshop_locks WHERE room_id=? AND item_id=?').get(room.id,target.id);
   const looseCount=kind=>items.filter(value=>value.kind===kind&&!schema.surfaces.parseId(value.id)).length;
-  if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');if(managesStation){this.db.exec('COMMIT');return current;}let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared){this.db.exec('COMMIT');return this.read(room.id);}for(const value of missing){if(items.length>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
+  if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');if(managesStation){this.db.exec('COMMIT');return current;}let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>(value.kind!=='board'||enabled.sketch)&&!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared){this.db.exec('COMMIT');return this.read(room.id);}for(const value of missing){if(items.length>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
   }else if(data.action==='create'){
    if(items.length>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
    let value;try{value=schema.item(data.item);}catch(e){fail(400,e.message);}

@@ -20,7 +20,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     if (editor.refreshFeatureControls === sync) delete editor.refreshFeatureControls;
   },{once:true});
   node('h3','Funciones del escenario',form);
-  node('p','Usa los valores del administrador o elige qué se activa al entrar en este nivel.',form);
+  node('p','Elige qué se activa en este nivel o hereda los valores del administrador. Puedes desactivar Sketch y el metro por separado sin borrar dibujos ni medidas.',form);
   for (const {id,label,detail} of registry.catalog) {
     const options = [
       {value:'inherit',label:'Heredar'},

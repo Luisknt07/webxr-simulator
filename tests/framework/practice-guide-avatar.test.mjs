@@ -87,8 +87,8 @@ test('the same companion adapts a tour without fabricated practice steps and ret
 
 test('room switches unload the agent before voice and preserve the configured text guide',async()=>{
  const model={studio:{environments:[
-  {roomId:'sound',features:{conversation:false,companion:false},jarvisMessage:'Escucha los instrumentos.'},
-  {roomId:'vertigo',features:{jarvis:false,conversation:true}}
+  {roomId:'sound',features:{conversation:false,companion:false,sketch:false,meter:true},jarvisMessage:'Escucha los instrumentos.'},
+  {roomId:'vertigo',features:{jarvis:false,conversation:true,sketch:true,meter:false}}
  ]}};
  const ctx={},events=[];
  const host={async activate(id){events.push('+'+id);},async remove(id){events.push('-'+id);}};
@@ -103,14 +103,21 @@ test('room switches unload the agent before voice and preserve the configured te
  assert.equal(ctx.jarvisMessage,'Escucha los instrumentos.');
  assert.equal(ctx.sceneFeatures.jarvis,true);
  assert.equal(ctx.sceneFeatures.companion,false);
+ assert.equal(ctx.sceneFeatures.sketch,false);
+ assert.equal(ctx.sceneFeatures.meter,true);
  room='vertigo';
  await manager.sync();
  assert.equal(ctx.sceneFeatures.conversation,false);
  assert.equal(ctx.jarvisMessage,'');
- ctx.sceneFeaturePolicy={agent:'blocked'};
+ assert.equal(ctx.sceneFeatures.sketch,true);
+ assert.equal(ctx.sceneFeatures.meter,false);
+ ctx.sceneFeaturePolicy={agent:'blocked',sketch:'blocked',meter:'optional'};
+ await manager.sync();
+ assert.equal(ctx.sceneFeatures.sketch,false);
  room='hall';
  await manager.sync();
  assert.deepEqual(events.slice(4),['+shared.assistance']);
+ assert.equal(ctx.sceneFeatures.meter,false);
  manager.dispose();
  assert.equal(ctx.syncSceneFeatures,undefined);
 });

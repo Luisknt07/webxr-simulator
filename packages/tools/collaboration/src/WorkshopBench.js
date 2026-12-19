@@ -103,9 +103,9 @@ export function placeBench(bench,position,rotation,scale,side){
   root.matrixWorldNeedsUpdate=true;
 }
 
-export function showBench(bench,usingTape){
+export function showBench(bench,usingTape,enabled=true){
   const {tape,pad,lip,take,back}=bench;
-  tape.visible=take.visible=!usingTape;
-  back.visible=usingTape;
+  tape.visible=take.visible=enabled&&!usingTape;
+  back.visible=enabled&&usingTape;
   pad.userData.workshopAction=lip.userData.workshopAction=usingTape?'return-tape':'tape';
 }

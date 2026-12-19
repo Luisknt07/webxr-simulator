@@ -7,7 +7,7 @@ export function mountPublicWorkshop(browser, model, {notice, close, openRooms, o
   const ctx = browser.context;
   const host = {
     ctx, client: {user: null}, message: notice, close, beforeImmersiveMenuOpen: () => ctx.input.reset(),
-    editor: {document: model, roomId: model.roomId, root: model.root, active: false, currentProject: project,
+    editor: {document: model, get roomId(){return model.roomId;}, get root(){return model.root;}, active: false, currentProject: project,
       hooks: {unlock: () => ctx.desktopLook.unlock(), clearKeyboard: () => ctx.input.reset()}}
   };
   const workshop = ctx.workshop = host.workshop = new RoomWorkshop(host, {

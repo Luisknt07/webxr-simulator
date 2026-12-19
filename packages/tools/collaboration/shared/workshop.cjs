@@ -168,4 +168,10 @@ function isPresentationTarget(item) {
   return item?.kind === 'browser' && ['home','website','youtube','presentation'].includes(item.type);
 }
 
-module.exports={sketch,MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,editMeasure,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};
+// Shared by the client and room service, including edits to existing items.
+// A release always goes through so a policy change cannot strand a lock.
+function toolFeature(kind) {
+ if (kind === 'measure') return 'meter';
+ if (kind === 'stroke' || kind === 'board') return 'sketch';
+}
+module.exports={toolFeature,sketch,MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,editMeasure,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};

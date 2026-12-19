@@ -79,7 +79,7 @@ export default class XRSceneMenu {
         ['drive',driving&&driving.id?'Bajar del vehículo':'Subir y arrancar',()=>{this.close();if(this.options.onBoard()===false){this.open();this.error='Detén el vehículo y acércate a la cabina.';}},!nearby],['pause',ctx.demo&&ctx.demo.paused?'Continuar simulación':'Pausar simulación',()=>{this.options.onPause();}],
         ['restart','Reiniciar escenario',()=>{this.close();this.options.onRestart();}],['recenter','Recentrar este menú',()=>this.place()]];
       if(this.options.onRooms)rows.unshift(['rooms','Sala grupal · crear o unirse',()=>{this.close();this.options.onRooms();}]);
-      if(ctx.workshop?.xrTools)rows.push(['sketch','Sketch y metro',()=>{
+      if(ctx.workshop?.xrTools&&ctx.workshop.toolsLabel)rows.push(['sketch',ctx.workshop.toolsLabel,()=>{
         this.close();ctx.workshop.xrTools.open();
       },!ctx.workshop.editable||!!ctx.drivingVehicle]);
       if(ctx.demo?.warehouse)rows.push(['warehouse',ctx.demo.warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);

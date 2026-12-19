@@ -3,6 +3,26 @@
 El taller está en **Mi espacio → Taller: pizarra, metro y construcción**.
 Funciona con el visor 3D de escritorio y con mandos o pinza de manos en RV.
 
+## Sketch y metro por nivel
+
+En el editor, elige el nivel y abre **Escenario → Configurar entorno y funciones…**.
+En **Funciones del escenario**, ajusta **Sketch** y **Metro y cotas** por separado.
+Selecciona **Activar**, **Desactivar** o **Heredar**, pulsa **Aplicar entorno** y
+guarda el proyecto. El administrador define qué se activa por defecto, qué requiere
+activación y qué queda bloqueado. Desactivar una herramienta conserva sus datos.
+
+En la demo, abre **Taller** en la Sala principal o en cualquiera de sus nueve
+destinos. **Pizarra** coloca el tablero frente a ti dentro del destino y
+**Sketch · Lápiz 3D** permite dibujar en el aire. En **Metro y cotas** apunta
+a una superficie y confirma cada punto. En un panorama de 360° el metro ofrece
+un tablero virtual de referencia. La foto carece de profundidad medible.
+
+En **Mis herramientas en esta sala** puedes ocultar o recuperar cada herramienta
+en este navegador. Esta preferencia se aplica solo a la sala actual y respeta
+la configuración del autor. Finaliza la herramienta para volver a seleccionar
+portales. **Guardar** conserva en una sola copia los dibujos, medidas y posiciones
+de los paneles de las salas visitadas.
+
 ## Estación lista dentro del escenario
 
 En la fábrica de despacho, la pizarra, los marcadores y el monitor se preparan

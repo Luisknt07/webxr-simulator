@@ -500,7 +500,14 @@ test('catalogue surfaces are common resources and room writes reference the save
   assert.throws(()=>server.apply(guest,room,{role:'observer'},edit),e=>e.status===403);
   assert.throws(()=>guestMeasure({...edit,id:size.id}),e=>e.status===400);
   assert.throws(()=>guestMeasure({...edit,points:[[0,0,0],[.2,.2,0],[.2,.2,0]]}),e=>e.status===400);
+  server.studio.administration={featurePolicy:()=>({meter:'blocked'})};
+  assert.throws(()=>guestMeasure(edit),e=>e.status===403);
+  assert.throws(()=>guestMeasure(dimensions),e=>e.status===403);
+  server.studio.administration.featurePolicy=()=>({sketch:'blocked'});
+  assert.throws(()=>guestMeasure(draw(boardId)),e=>e.status===403);
+  assert.throws(()=>guestMeasure({action:'clear-board',id:boardId}),e=>e.status===403);
   const updatedRoute=guestMeasure(edit).items.find(i=>i.id===route.id);
+  delete server.studio.administration;
   assert.equal(updatedRoute.ownerId,guest.id);assert.equal(updatedRoute.revision,2);
   assert.equal(updatedRoute.metrics.length,1.25);assert.equal(updatedRoute.unit,'cm');
   assert.throws(()=>guestMeasure(edit),e=>e.status===409);
@@ -533,6 +540,11 @@ test('catalogue surfaces are common resources and room writes reference the save
   const cleared=server.apply(host,room,{role:'host'},{action:'clear-board',id:boardId});
   assert(!cleared.items.some(item=>item.boardId===boardId));
   assert.equal(projectReads,1);
+  document.studio={...document.studio,environments:[{roomId:'sound',features:{sketch:false,meter:false}}]};
+  const sound={...room,room_id:'sound'};
+  assert.throws(()=>server.apply(host,sound,{role:'host'},dimensions),e=>e.status===403);
+  assert.throws(()=>server.apply(host,sound,{role:'host'},{action:'create',item:{kind:'board'}}),e=>e.status===403);
+  assert.equal(projectReads,2);
  }finally{db.close();}
 });
 test('real board ray hits become local strokes; the 3D marker records a separate world trace and local preferences survive reload',async()=>{
@@ -1356,5 +1368,98 @@ test('a change of axis updates the pending endpoint, and switching away discards
   const g=m.pointer(at(.4,1.5),{clientX:26,clientY:32,pointerType:'touch'});
   g.move(at(.7,1.5),{clientX:68,clientY:32});await g.end(false);assert.equal(m.action,'Mover B');
   w.setMode('select');await m.confirm();assert.equal(w.captureMeasures()[0].metrics.length,.8);
+ }finally{w.dispose();}
+});
+
+test('Sketch and tape settings apply independently to active modes, board controls and snapshots',async()=>{
+ const {w,studio}=fixture();
+ try{
+  const boardId=(await w.create('board')).id;
+  const stroke={kind:'stroke',boardId,points:[[0,0,0],[.2,.1,0]]};
+  const measure={kind:'measure',points:[[0,0,0],[1,0,0]]};
+  await w.send('create',{item:stroke});
+  await w.send('create',{item:measure});
+  const board=w.view.nodes.get(boardId);
+  const tool=kind=>board.boardTools.find(t=>t.userData.sketchTool===kind);
+  w.setMode('draw');
+  studio.ctx.sceneFeatures={sketch:false,meter:true};
+  w.tick();
+  assert.equal(w.mode,'select');
+  assert.equal(w.canDrawBoard(boardId),false);
+  assert(!tool('marker').visible && tool('tape').visible);
+  for (const mode of ['draw','pen3d','erase']) w.setMode(mode);
+  assert.equal(w.mode,'select');
+  assert.equal(w.items.filter(i=>i.kind==='stroke').length,0);
+  const drawings=w.captureDrawings(),measures=w.captureMeasures();
+  assert.equal(drawings.length,1);assert.equal(measures.length,1);
+  await assert.rejects(w.send('create',{item:stroke}),/desactivada/);
+  await assert.rejects(w.create('board'),/desactivada/);
+  w.stationAction('tape',boardId);
+  assert.equal(w.mode,'distance');
+  w.meter.stage({point:new THREE.Vector3(.1,.2,0)});
+  assert(w.meter.choice);
+  studio.ctx.sceneFeatures={sketch:true,meter:false};
+  w.tick();
+  assert.equal(w.mode,'select');assert(!w.meter.choice);
+  assert(tool('marker').visible && !tool('tape').visible);
+  assert.equal(w.items.filter(i=>i.kind==='measure').length,0);
+  for (const mode of ['distance','dimensions','area']) w.setMode(mode);
+  w.stationAction('tape',boardId);
+  assert.equal(w.mode,'select');
+  await assert.rejects(w.send('create',{item:measure}),/desactivada/);
+  await assert.rejects(w.send('delete',{id:measures[0].id}),/desactivada/);
+  await w.send('restore-local-drawings',{drawings,measures});
+  studio.ctx.sceneFeatures={sketch:false,meter:false};
+  w.tick();
+  assert.equal(w.toolsLabel,'');
+  assert.equal(w.captureDrawings().length,1);assert.equal(w.captureMeasures().length,1);
+  await w.create('module');
+  studio.ctx.sceneFeatures={};w.tick();
+  assert.equal(w.items.filter(i=>i.kind==='measure'||i.kind==='stroke').length,2);
+  w.setMode('pen3d');assert.equal(w.mode,'pen3d');
+ }finally{w.dispose();}
+});
+test('moving between editor levels keeps drawings and measurements separate and cancels pending input',async()=>{
+ const {w,studio}=fixture();
+ try{
+  await w.create('stroke',{points:[[0,1.5,0],[.1,1.54,0]]});
+  studio.editor.roomId='sound';studio.ctx.sceneFeatures={sketch:false};
+  w.tick();
+  assert.equal(w.captureDrawings().length,0);
+  await w.create('measure',{points:[[0,0,0],[.25,0,0]]});
+  w.setMode('distance');w.meter.stage({point:new THREE.Vector3(.1,.2,0)});
+  studio.editor.roomId='hall';studio.ctx.sceneFeatures={};w.tick();
+  assert.equal(w.mode,'select');assert(!w.meter.choice);
+  assert.equal(w.captureDrawings().length,1);
+  assert.equal(w.captureMeasures().length,0);
+  studio.editor.roomId='sound';w.tick();
+  assert.equal(w.captureDrawings().length,0);
+  assert.equal(w.captureMeasures()[0].metrics.length,.25);
+ }finally{w.dispose();}
+});
+
+test('the XR palette follows level permissions, starts the sole enabled tool and releases it on disable',()=>{
+ const f=fixture(),{w}=f;
+ try{
+  trackWorkshopHand(f);
+  const region=key=>w.xrTools.regions.find(entry=>entry.key===key);
+  f.studio.ctx.sceneFeatures={sketch:false};
+  w.tick();w.xrTools.open();
+  assert.equal(w.xrTools.page,'metro');
+  assert(!region('sketch') && region('metro'));
+  region('use').run();w.tick();
+  assert.equal(w.mode,'distance');
+  assert.equal(w.xrTools.kind,'tape');
+  f.studio.ctx.sceneFeatures={meter:false};w.tick();
+  assert.equal(w.mode,'select');
+  assert(!w.xrTools.held?.visible);
+  w.xrTools.open('metro');
+  assert.equal(w.xrTools.page,'sketch');
+  assert(!region('metro') && region('sketch'));
+  region('use').run();
+  assert.equal(w.mode,'pen3d');
+  f.studio.ctx.sceneFeatures={sketch:false,meter:false};w.tick();w.xrTools.open();
+  assert(!w.xrTools.menu.visible);assert.equal(w.mode,'select');
+  assert(!w.ctx.workshopToolActive);
  }finally{w.dispose();}
 });

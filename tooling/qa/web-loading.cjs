@@ -570,7 +570,10 @@ async function run() {
               await b.until(()=>b.call(id=>smartTwinViewer.getStats().roomId===id,room),'No se abrió '+room,45000);
               assert(await b.call(()=>{
                 const c=smartTwinViewer.context, w=c.collisionWorld, eye=c.camera.getWorldPosition(c.camera.position.clone());
-                return c.workshop.blocked && !c.workshop.view.group.visible && w.roomId===c.roomId &&
+                const workshop=c.workshop;
+                return !workshop.blocked && workshop.view.group.visible && workshop.studio.editor.roomId===c.roomId &&
+                  workshop.studio.editor.root===c.editorRoots[c.roomId] && !workshop.items.some(item=>item.kind==='browser') &&
+                  w.roomId===c.roomId &&
                   w.root===c.editorRoots[c.roomId] && w.canOccupyCapsule(eye,{eyeHeight:1.65,height:1.65,radius:.25});
               }),'Invalid room collision mesh or blocked arrival in '+room);
               const sound=['forest','birds','chopin','wind','forest','birds','birds','forest','wind','birds'][index];
@@ -582,6 +585,27 @@ async function run() {
                   !c.voiceAssistant.state().transcript && !c.voicePanel.questionInput.value &&
                   document.querySelectorAll('[data-practice-guide-avatar]').length===1;
               },room),'Jarvis no actualizó su guía al entrar en '+room);
+              assert(await b.call(async room=>{
+                const c=smartTwinViewer.context,w=c.workshop;
+                const start=selector=>{
+                  document.querySelector('[data-tour-tool="workshop"]').click();
+                  const button=document.querySelector(selector);
+                  if(!button?.getClientRects().length || button.disabled) return false;
+                  button.click();
+                  return c.roomId===room && !c.publicDialogOpen;
+                };
+                if(!start('#menu-sketch-3d') || w.mode!=='pen3d' ||
+                   w.items.some(i=>i.label==='Solo en sonido'))return false;
+                if(!start('[data-station=board]') || w.mode!=='draw' || !w.canDrawBoard(w.selectedId))return false;
+                if(room==='sound'){
+                  await w.send('create',{item:{kind:'stroke',boardId:w.selectedId,shape:'note',label:'Solo en sonido',points:[[0,0,0]]}});
+                  document.getElementById('viewer-menu-toggle').click();
+                  document.querySelector('#workshop-preferences [name=sketch]').click();
+                  if(!document.getElementById('menu-sketch-3d').hidden || w.mode!=='select')return false;
+                  document.getElementById('viewer-menu-close').click();
+                }
+                return start('#menu-measure') && w.mode==='distance' && !w.meter.choice && w.contextKey.endsWith(':'+room);
+              },room),'El taller cambió de nivel o mezcló contenido en '+room);
               if (room==='photogrammetry') await b.evaluate('document.getElementById("menu-sound").click()');
               await b.evaluate('document.querySelector("[data-tour-tool=overview]").click()');
               await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="hall"'),'No se pudo volver al museo.');
@@ -589,11 +613,27 @@ async function run() {
                 const c=smartTwinViewer.context;
                 let welcome=0;
                 c.editorRoots.hall.traverse(o=>{if(o.name==='Mensaje · Sala principal' && o.visible)welcome++;});
-                return welcome === 1 && !c.workshop.blocked && c.workshop.projectSurfaces.size === 2;
+                return welcome === 1 && !c.workshop.blocked && c.workshop.projectSurfaces.size === 2 &&
+                  c.workshop.sketchEnabled && c.workshop.mode==='select' && !c.workshop.items.some(i=>i.label==='Solo en sonido');
               }),'Missing or duplicated hall panels after returning from '+room,6000);
               if (room==='photogrammetry') await checkAmbient(b,'hall','ogg/forest.ogg');
               assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
             }
+            await b.evaluate('smartTwinViewer.context.goto=1');
+            await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="sound"'),'No se volvió a sonido.');
+            assert(await b.call(async()=>{
+              const w=smartTwinViewer.context.workshop;
+              if(w.sketchEnabled || !w.meterEnabled)return false;
+              document.getElementById('viewer-menu-toggle').click();
+              document.querySelector('#workshop-preferences [name=sketch]').click();
+              document.getElementById('viewer-menu-close').click();
+              const notes=w.items.filter(i=>i.label==='Solo en sonido');
+              if(notes.length!==1)return false;
+              await w.send('delete',{id:notes[0].id});
+              return w.sketchEnabled;
+            }),'La preferencia o la nota no sobrevivieron al cambio de sala.');
+            await b.evaluate('smartTwinViewer.context.goto=0');
+            await b.until(()=>b.evaluate('smartTwinViewer.getStats().roomId==="hall"'),'No se volvió a la Sala principal.');
           }
           assert(await b.call(async()=>{
             const viewer=smartTwinViewer,audio=viewer.context.sceneAudio;

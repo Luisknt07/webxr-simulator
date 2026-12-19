@@ -473,7 +473,8 @@ export default class WorkshopView{
      const key=tool.userData.sketchSetting, action=tool.userData.workshopAction;
      const held=this.workshop.xrTools;
      const picked=immersive&&held?.held?.visible&&tool.userData.sketchTool===held.kind&&this.workshop.selectedId===id;
-     tool.visible=show && !picked && (key?expanded:!expanded && (action!=='clear'||clear));
+     const allowed=action==='tape'?this.workshop.meterEnabled!==false:this.workshop.sketchEnabled!==false;
+     tool.visible=show && allowed && !picked && (key?expanded:!expanded && (action!=='clear'||clear));
      if(!tool.visible||!key)continue;
      const label=this.workshop.settingLabel(key);
      const ink=this.workshop.shape==='note'?this.workshop.paper:this.workshop.color;
@@ -487,7 +488,7 @@ export default class WorkshopView{
      d.fillText(label,128,height/2,234);map.needsUpdate=true;
     }
    }
-   if(entry.bench)showBench(entry.bench,this.workshop.meter.active);
+   if(entry.bench)showBench(entry.bench,this.workshop.meter.active,this.workshop.meterEnabled!==false);
    if (entry.surface) this.applyProjectPose(entry, entry.surface);
    else if (this.workshop.gesture?.id !== id) {
     entry.node.position.lerp(entry.targetPosition, alpha);

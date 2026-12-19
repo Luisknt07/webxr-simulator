@@ -42,6 +42,8 @@ const activities = [
 ];
 
 const workshopHelp = {
+  sketch:'En Taller, elige Sketch · Lápiz 3D para dibujar en el espacio o Pizarra para escribir sobre el tablero.',
+  metro:'En Taller, pulsa Metro y cotas. Apunta a una superficie y confirma cada punto para continuar midiendo.',
   pizarra:'En Taller, elige Pizarra. Arrastra sobre el tablero para dibujar. Puedes cambiar el color, deshacer o borrar.',
   monitor:'En Taller, elige Monitor web. Pulsa Reproducir en el video. Para cambiar el enlace, selecciona el monitor en el editor.',
   muro:'En Taller, elige Pintar muro. Selecciona un color y mantén pulsado mientras mueves el aerosol sobre la pared.',
@@ -88,22 +90,42 @@ class MuseumProgress extends SceneProgress {
     this.go = go;
     this.isCurrent = active;
     this.key = JSON.stringify(['local',project.id,project.revision,'museum']);
-    this.description = 'Guarda en este navegador tu vista, la posición de los paneles, los trazos de la pizarra y la pintura del muro.';
+    this.description = 'Guarda en este navegador la vista, el mural y los paneles, dibujos y medidas de las salas visitadas.';
+    this.states = new Map();
+    this.pending = new Set();
     this.originalScope = this.key;
-    this.original = {room:0,layout:{},drawings:[],measures:[]};
+    this.original = {room:0,layout:{},drawings:[],measures:[],linked:{}};
   }
 
   scope() { return this.key; }
+
+  remember() {
+    const {workshop,roomId} = this.ctx;
+    const layout = workshop.view.capturePanelLayout();
+    if (this.ctx.room) {
+      for (const [id,pose] of Object.entries(layout)) pose.mode = workshop.view.nodes.get(id)?.bar?.mode;
+    }
+    this.states.set(roomId,{layout,drawings:workshop.captureDrawings(),measures:workshop.captureMeasures()});
+    if (!workshop.storage) this.pending.add(roomId);
+  }
+
+  // Restore a saved level only after its own surfaces and storage key exist.
+  async restorePending() {
+    const {roomId,workshop} = this.ctx;
+    if (!this.pending.has(roomId)) return;
+    const {drawings,measures} = this.states.get(roomId);
+    await workshop.send('restore-local-drawings',{drawings,measures});
+    this.pending.delete(roomId);
+  }
 
   async capture() {
     const {ctx} = this, {workshop} = ctx;
     await workshop.queue.catch(()=>{});
     const canvas = ctx.editorGraffitiArea.wall.material.map.image;
-    const data = {
-      room:ctx.room,
-      layout:workshop.view.capturePanelLayout(),
-      drawings:workshop.captureDrawings(),measures:workshop.captureMeasures()
-    };
+    this.remember();
+    // Hall fields stay at the top level for compatibility with older saves.
+    const {hall,...linked} = Object.fromEntries(this.states);
+    const data = {room:ctx.room,...hall,linked};
     const paint = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!paint) throw Error('No se pudo guardar el mural.');
     return {...data,paint};
@@ -117,13 +139,20 @@ class MuseumProgress extends SceneProgress {
     const image = data.paint ? await createImageBitmap(data.paint) : null;
     try {
       if (!current()) return;
-      // Workshop edits are only allowed while the native hall is active.
       await this.go(0);
       if (!current()) return;
       if (ctx.room) throw Error('No se pudo abrir el taller.');
       await workshop.send('restore-local-drawings',{drawings:data.drawings,measures:data.measures});
       if (!current()) return;
       workshop.view.restorePanelLayout(data.layout);
+      if (data.linked) {
+        for (const id of names.slice(1)) {
+          const saved = data.linked[id];
+          if (!saved && !this.states.has(id)) continue;
+          this.states.set(id,saved || {layout:{},drawings:[],measures:[]});
+          this.pending.add(id);
+        }
+      }
       const map = ctx.editorGraffitiArea.wall.material.map;
       const canvas = map.image, pen = canvas.getContext('2d');
       pen.fillStyle = '#fff';
@@ -184,11 +213,12 @@ function mountPaintControls(browser) {
   return (active = true) => {
     const target = ctx.desktopControllerData.currentIntersection;
     palette.hidden = !(active && wall.active && target?.state === spray && inRange(target.intersection));
-    ctx.workshop?.sketchPanel?.showWall(palette.hidden?null:area);
+    sketch.hidden = !ctx.workshop?.sketchEnabled;
+    ctx.workshop?.sketchPanel?.showWall(palette.hidden || sketch.hidden ? null : area);
   };
 }
 
-function mountHallTools(browser, stations, options) {
+function mountMuseumTools(browser, stations, options) {
   const ctx = browser.context, root = ctx.editorRoots.hall, signs = [], messages = [];
   const updatePaint = mountPaintControls(browser);
   // Only activate the two native display adapters. The full editor runtime
@@ -229,11 +259,54 @@ function mountHallTools(browser, stations, options) {
     root.add(anchor);
     return anchor;
   });
-  const model = {roomId:'hall',root,getObjects:()=>panels,getBehaviors:node=>node.userData.editorBehaviors};
+  // One workshop follows the visitor. Only a requested whiteboard is mounted
+  // in a destination. It uses the same surfaces, grips, tools and storage as the hall.
+  const portable = new THREE.Group();
+  const boardId = surfaces.itemId('board','custom-portal-board');
+  portable.userData.editorRuntimeHelper = true;
+  portable.userData.editorId = 'custom-portal-board';
+  portable.userData.editorBehaviors = [{...gallery.workshopStations()[0].behavior, width:1.2, title:'Pizarra de la sala'}];
+  const model = {
+    get roomId(){return ctx.roomId;},get root(){return ctx.editorRoots[ctx.roomId];},
+    getObjects:id=>id==='hall'?panels:portable.parent?[portable]:[],
+    getBehaviors:node=>node.userData.editorBehaviors
+  };
   const {workshop,surface} = mountPublicWorkshop(browser, model, options);
+  const editor = workshop.studio.editor;
+  function bringBoard() {
+    if (!ctx.room || !workshop.editable) return;
+    if (!portable.parent) {
+      ctx.scene.add(portable);
+      editor.changeVersion = (editor.changeVersion || 0) + 1;
+      workshop.syncProjectSurfaces();
+    }
+    const panel = workshop.view.nodes.get(boardId);
+    if (!panel) return;
+    const camera = ctx.vrMode ? ctx.renderer.xr.getCamera(ctx.camera) : ctx.camera;
+    const eye = camera.getWorldPosition(new THREE.Vector3()), direction = camera.getWorldDirection(new THREE.Vector3());
+    const distance = ctx.vrMode ? .78 : 1.05;
+    const width = ctx.vrMode ? 1.15 : Math.min(1.55,1.75*distance*Math.tan(camera.fov*Math.PI/360)*camera.aspect);
+    const position = eye.addScaledVector(direction,distance);
+    position.y += width * .06;
+    const yaw = Math.atan2(-direction.x,-direction.z);
+    // Frames are local to the scaled neutral surface. Store their complete pose
+    // in capturePanelLayout, including adjustments made by the visitor.
+    panel.node.updateWorldMatrix(true,false);
+    workshop.view.restoreFrame(panel,{
+      position:panel.node.worldToLocal(position).toArray(),
+      quaternion:[0,Math.sin(yaw/2),0,Math.cos(yaw/2)],scale:width/1.2
+    });
+    workshop.selectedId = boardId;
+    return boardId;
+  }
+  workshop.onRequestBoard = bringBoard;
+  workshop.onRequestMeter = () => {
+    // A spherical photo has no metric depth. Offer a scaled virtual surface.
+    if (ctx.room >= 4 && workshop.view.nodes.get(boardId)?.bar.mode !== 'open') bringBoard();
+  };
   return {
-    enter() {
-      for (const node of signs) {
+    enter(state) {
+      if (!ctx.room) for (const node of signs) {
         for (const config of node.userData.editorDefaultBehaviors) {
           if (config.enabled && (config.type === 'info' || config.type === 'billboard')) {
             messages.push(ctx.editorBehaviorAdapters[config.type](ctx,node,config));
@@ -241,10 +314,20 @@ function mountHallTools(browser, stations, options) {
         }
       }
       workshop.blocked = false;
+      workshop.syncContext();
+      if (ctx.room && (state?.layout?.[boardId] || (state?.drawings || workshop.sessionItems).some(item=>item.boardId===boardId))) {
+        bringBoard();
+      }
       workshop.tick();
+      if (state?.layout) {
+        workshop.view.restorePanelLayout(state.layout);
+        const mode = state.layout[boardId]?.mode;
+        if (mode === 'closed' || mode === 'minimized') workshop.view.nodes.get(boardId)?.bar.setMode(mode);
+      }
     },
     leave() {
       clearMessages();
+      if (portable.parent) portable.parent.remove(portable);
       workshop.setMode('select');
       workshop.blocked = true;
       workshop.view.group.visible = false;
@@ -254,6 +337,10 @@ function mountHallTools(browser, stations, options) {
       for (const id of workshop.view.videos.keys()) workshop.view.stopVideo(id);
     },
     focus(station) {
+      if (ctx.room) {
+        if (station?.id === 'board' && workshop.sketchEnabled) workshop.stationAction('draw',bringBoard());
+        return;
+      }
       ctx.editorXylophone.releaseHeld();
       surface.closeAddress();
       workshop.setMode('select');
@@ -269,7 +356,8 @@ function mountHallTools(browser, stations, options) {
     update() {
       for (const message of messages) message.execute();
       workshop.tick();
-      updatePaint();
+      if (ctx.room) portable.visible = workshop.sketchEnabled || ctx.room >= 4 && workshop.meterEnabled;
+      else updatePaint();
     },
     after() { surface.tick(); }
   };
@@ -338,7 +426,7 @@ function releaseResources(ctx) {
 
 export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId}) {
   if (snapshot.project?.id !== 'public-original-hall') throw Error('La sala seleccionada no está disponible.');
-  let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools;
+  let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools, controls, progress;
   const browser = createBrowserHost({container:byId('viewer'), label:'Museo interactivo', fov:76, far:10000, notify:notice,
     inputBlocked:()=>loading || ctx.publicDialogOpen,
     input:{desktopPointerLock:true,flightCollisions:true,time:()=>time,canInteract:()=>!loading && !ctx.publicDialogOpen,
@@ -407,9 +495,14 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   function enter(index, station) {
     ctx.room = index;ctx.roomId = names[index];ctx.goto = null;
     rooms[index].enter(ctx); entered = true;
-    if (!index) tools.enter();
+    ctx.syncSceneFeatures?.();
+    controls.syncTools();
     collision.setRoom(ctx.roomId);
-    pose(index, station);
+    // Place a recovered portable board from the destination's eye position.
+    // In the hall the authored panels must exist before focusing a station.
+    if (index) pose(index);
+    tools.enter(progress.states.get(ctx.roomId));
+    if (!index) pose(index, station);
     ctx.voiceAssistant?.syncContext();
     ctx.teleport.refreshSurfaces();
     roomAssets.setActiveRoom(ctx.roomId,ctx.editorRoots[ctx.roomId]);
@@ -424,9 +517,14 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     try {
       await Promise.all([roomAssets.prepareRoom(names[index],ctx.editorRoots[names[index]],{signal:events.signal}),rooms[index].prepare?.(ctx)]);
       if (stopped) return;
-      if (!ctx.room) tools.leave();
+      await ctx.workshop.queue.catch(()=>{});
+      if (stopped) return;
+      progress.remember();
+      tools.leave();
       rooms[ctx.room].exit(ctx);entered = false;
-      ctx.raycontrol.deactivateAll();ctx.teleport.cancel();enter(index, station);notice('');
+      ctx.raycontrol.deactivateAll();ctx.teleport.cancel();enter(index, station);
+      await progress.restorePending();
+      notice('');
     } catch (err) {
       if (!stopped) {if (!entered) enter(0);notice('No se pudo abrir el portal. Vuelve a intentarlo.');console.error(err);}
     } finally {loading = false;}
@@ -445,10 +543,11 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     ctx.audioListener = new THREE.AudioListener();ctx.camera.add(ctx.audioListener);
     for (const room of [hall,panorama,stereo,photo,vertigo,sound]) room.setup(ctx);
     const stations = [...gallery.workshopStations(snapshot.project.document.rooms.hall), ...activities];
-    const progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
-    const controls = mountPublicControls(browser,{
+    progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
+    controls = mountPublicControls(browser,{
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
-      stations,visit:station=>go(0,station),
+      stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),
+      roomTitle:()=>museumGuide(ctx).title,
       openMonitor:()=>go(0,stations.find(s=>s.id==='web')),
       blocked:()=>loading ? 'Espera a que termine la visita.' : ctx.room ? 'Vuelve a la Sala principal para volar.' : '',
       actions:[{id:'workshop',label:'Taller',icon:'edit',action:()=>controls.openMenu()}]
@@ -460,14 +559,18 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
         getSnapshot:()=>museumSnapshot(ctx,snapshot.project),
         localHelp:query=>{
           const topic = Object.keys(workshopHelp).find(word=>query.includes(word));
-          if (topic) return (ctx.room ? 'Vuelve a la Sala principal con Vista. ' : '') + workshopHelp[topic];
+          if (topic) {
+            const feature = topic==='metro'?'meter':(topic==='pizarra'||topic==='sketch'?'sketch':null);
+            if (feature && !ctx.workshop?.[feature+'Enabled']) return 'Esa herramienta está desactivada en esta sala.';
+            return (ctx.room && !feature ? 'Vuelve a la Sala principal con Vista. ' : '') + workshopHelp[topic];
+          }
         }
       }),
       getTourState:()=>museumGuide(ctx)
     });
     if (!host || stopped) return null;
     const close = controls.closeMenu;
-    tools = mountHallTools(browser, stations, {notice,close,openRooms,project:snapshot.project});
+    tools = mountMuseumTools(browser, stations, {notice,close,openRooms,project:snapshot.project});
     enter(0);ctx.world.execute(0,0);
     listen(overview,'click',()=>go(0));
     let uiElapsed = 0;
@@ -489,7 +592,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       if (!ctx.publicDialogOpen) host.step(delta);
       controls.beforeRender(performance.now());
       time += delta;ctx.world.execute(delta,time);rooms[ctx.room].execute(ctx,delta,time);
-      if (!ctx.room) tools.update();
+      tools.update();
     },after({delta}){
       if (!loading && !ctx.room) tools.after();
       controls.afterRender();
