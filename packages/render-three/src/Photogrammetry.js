@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
+import {CloudContacts} from './CloudContacts.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
 
 const V=THREE.Vector3;
@@ -53,7 +54,11 @@ export class Photogrammetry {
     const renderer=this.renderer=new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:'high-performance'});
     const canvas=this.canvas=renderer.domElement;stage.appendChild(canvas);
     canvas.tabIndex=0;canvas.setAttribute('aria-label','Captura 3D. Arrastra para girar y haz doble clic para acercarte.');
-    this.scene=new THREE.Scene();this.world=new THREE.Group();this.scene.add(this.world);
+    this.scene=new THREE.Scene();
+    this.content=new THREE.Group();this.scene.add(this.content);
+    this.world=new THREE.Group();this.content.add(this.world);
+    this.contacts=new CloudContacts();this.outlines=[];
+    this.baseLimit=this.limit;
     this.camera=new THREE.PerspectiveCamera(52,1,.00025,50);
     this.camera.position.set(.74,.71,.93);
     const control=this.control=new OrbitControls(this.camera,canvas);
@@ -76,7 +81,7 @@ export class Photogrammetry {
   }
   size(){
     const w=this.stage.clientWidth,h=this.stage.clientHeight;
-    if(!w||!h)return;
+    if(!w||!h||this.xr)return;
     this.camera.aspect=w/h;
     this.camera.zoom=clamp(this.camera.aspect/.98,.36,1);
     this.camera.updateProjectionMatrix();
@@ -92,7 +97,24 @@ export class Photogrammetry {
     u.low.value.fromArray(s.clip);u.high.value.fromArray(s.clip,3);
     u.count.value=s.cuts.length;
     s.cuts.forEach((v,i)=>{u.cuts.value[i*2].fromArray(v);u.cuts.value[i*2+1].fromArray(v,3);});
+    if(this.meta){
+      this.contacts.configure(this.meta,s);
+      if(this.events.edit)this.previewBarriers();
+    }
     this.dirty=this.replan=true;
+  }
+  previewBarriers(){
+    const boxes=this.contacts.boxes;
+    while(this.outlines.length>boxes.length){
+      const helper=this.outlines.pop();
+      this.content.remove(helper);helper.geometry.dispose();helper.material.dispose();
+    }
+    boxes.forEach((b,i)=>{
+      const helper=this.outlines[i]||new THREE.Box3Helper(new THREE.Box3(),0xffb34f);
+      helper.box.min.fromArray(b);helper.box.max.fromArray(b,3);
+      if(!this.outlines[i]){this.outlines.push(helper);this.content.add(helper);}
+      helper.visible=this.settings.collisions;
+    });
   }
   receive(data){
     if(this.closed)return;
@@ -101,6 +123,7 @@ export class Photogrammetry {
     if(data.type==='meta'){
       this.meta=data;
       this.uniforms.extent.value.fromArray(data.extent);
+      this.update();
       this.events.meta(data);
       this.reset(false);
       return;
@@ -130,6 +153,7 @@ export class Photogrammetry {
       const mesh=new THREE.Points(geometry,this.material);
       entry.samples=position.length/3;this.resident+=entry.samples;
       this.world.add(mesh);entry.mesh=mesh;entry.last=performance.now();
+      this.contacts.attach(id,position);
       if(id==='file'){this.worker.terminate();this.worker=null;}
     }
     this.dirty=this.replan=true;
@@ -137,10 +161,11 @@ export class Photogrammetry {
   plan(now){
     this.replan=false;this.lastPlan=now;
     const {camera,world}=this;
-    camera.updateMatrixWorld();world.updateMatrixWorld();
-    const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(world.matrixWorld);
+    camera.updateMatrixWorld();world.updateMatrix();
+    // Plan in normalized capture space even when the XR stage uses metres.
+    const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(world.matrix);
     const frustum=new THREE.Frustum().setFromMatrix(matrix);
-    const focus=world.worldToLocal(this.control.target.clone());
+    const focus=this.control.target.clone().applyQuaternion(world.quaternion.clone().inverse());
     const clip=this.settings.clip,extent=this.uniforms.extent.value;
     const low=vec(clip).addScalar(-.5).multiply(extent),high=vec(clip.slice(3)).addScalar(-.5).multiply(extent);
     const volume=new THREE.Box3(low,high).expandByScalar(.00001);
@@ -173,6 +198,7 @@ export class Photogrammetry {
       for(const t of stale){
         if(this.resident<=this.limit*1.2)break;
         this.resident-=t.samples;this.world.remove(t.mesh);t.mesh.geometry.dispose();t.mesh=null;
+        this.contacts.tiles.delete(t.id);
       }
     }
     this.drawn=loaded;
@@ -189,6 +215,7 @@ export class Photogrammetry {
   }
   fly(dest,smooth=true){
     this.motion=null;this.keys.clear();
+    if(this.xr){this.xr.jump(dest);return;}
     if(!smooth||matchMedia('(prefers-reduced-motion: reduce)').matches){
       this.camera.position.fromArray(dest.pos);this.control.target.fromArray(dest.target);
       this.control.update();this.dirty=this.replan=true;return;
@@ -208,10 +235,20 @@ export class Photogrammetry {
       if(t===1)this.motion=null;
     };
   }
+  follow(dest,dt){
+    if(this.xr)return;
+    this.keys.clear();this.motion=null;
+    const end=vec(dest.pos),target=vec(dest.target);
+    if(this.camera.position.distanceToSquared(end)+this.control.target.distanceToSquared(target)<1e-12)return;
+    const blend=1-Math.exp(-12*dt);
+    this.camera.position.lerp(end,blend);this.control.target.lerp(target,blend);
+    this.control.update();this.dirty=this.replan=true;
+  }
   interrupt(){
     this.motion=null;this.events.interrupt();
   }
   focusAt(x,y){
+    if(this.xr||this.walking)return;
     const rect=this.canvas.getBoundingClientRect();
     const tx=x-rect.x,ty=y-rect.y;
     let best=Infinity,hit;
@@ -274,36 +311,53 @@ export class Photogrammetry {
   move(dt){
     const {keys,camera,control}=this;
     const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
-    const stride=clamp(2/(this.meta?.span||25),.002,.28);
+    const stride=Math.min(2/(this.contacts.scale||25),.28);
     const speed=dt*stride*(keys.has('ShiftLeft')?3.2:1);
     const f=camera.getWorldDirection(new V());f.y=0;f.normalize();
     const right=f.clone().cross(camera.up);
     const delta=f.multiplyScalar(axis('KeyW','KeyS')).addScaledVector(right,axis('KeyD','KeyA'));
     delta.y=axis('KeyE','KeyQ');delta.normalize().multiplyScalar(speed);
-    const point=camera.position.clone().add(delta);
-    if(point.length()>12&&point.length()>camera.position.length())return;
-    camera.position.add(delta);control.target.add(delta);
+    this.travel(delta);
     control.update();
   }
-  tick(now){
+  travel(delta){
+    const start=this.camera.position;
+    const blocked=this.contacts.slide(start,delta);
+    if(blocked&&performance.now()>(this.nextNotice||0)){
+      this.nextNotice=performance.now()+1800;
+      this.events.blocked();
+    }
+    const point=start.clone().add(delta);
+    if(point.length()>12&&point.length()>start.length())return;
+    start.add(delta);this.control.target.add(delta);
+    this.dirty=this.replan=true;
+  }
+  tick(now,frame){
     if(this.closed)return;
+    if(!frame)this.raf=requestAnimationFrame(this.tick);
+    if(!!this.xr!==!!frame)return;
     const dt=Math.min((now-(this.last||now))/1000,.05);
     this.last=now;
+    this.events.frame?.(dt);
+    if(this.closed)return;
+    if(frame&&!this.xr.step(frame,dt,now))return;
     this.motion?.(now);
     if(this.keys.size)this.move(dt);
     if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.plan(now);
-    if(this.dirty){
-      this.uniforms.density.value=this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
+    if(this.dirty||frame){
+      this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
-      this.renderer.render(this.scene,this.camera);
+      this.renderer.render(this.scene,this.xr?.eye||this.camera);
       this.dirty=false;
     }
-    this.raf=requestAnimationFrame(this.tick);
   }
   dispose(){
-    this.closed=true;cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
+    this.closed=true;
+    if(this.xr){this.xr.exit();this.xr.finish();}
+    cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();
     for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
+    this.contacts.tiles.clear();this.contacts.boxes=[];this.previewBarriers();
     this.tiles.clear();this.renderer.dispose();this.renderer.forceContextLoss();this.canvas.remove();
   }
 }

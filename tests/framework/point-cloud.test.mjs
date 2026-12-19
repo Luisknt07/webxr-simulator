@@ -6,6 +6,10 @@ import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 import {validateDocument} from '../../apps/api/server/validation.js';
 import {ply,las,lasHeader,lasSampler,frame} from '../../packages/render-three/workers/PointCloudReader.mjs';
 
+import {CloudContacts} from '../../packages/render-three/src/CloudContacts.mjs';
+import {Vector3} from 'three';
+import panoramas from '../../packages/project-model/shared/panorama-tour.cjs';
+
 const read=data=>async(a,b)=>data.subarray(a,b);
 const project=()=>({
   format:'hello-webxr-editor',version:1,rooms:{},
@@ -89,8 +93,81 @@ test('the attributed drone sample streams a usable root without reading all poin
   assert.equal(p.position.length,300);
   assert(p.color.some(c=>c>0));
   assert(p.position.every(x=>Math.abs(x)<=.501));
+
+  // The lowest COPC level alone must stop an approach to the real entrance.
+  const base=frame(doc.header.min,doc.header.max);
+  const grid=new CloudContacts(),settings=cloud.preset();
+  const all=lasSampler(h,root.pointCount,root.pointCount);
+  for(let i=0;i<all.length;i++)all.point(dv,i*h.length);
+  grid.configure(base,settings);
+  grid.attach('root',all.finish(base).position);
+  const entry=settings.views.find(v=>v.walkStart);
+  assert(entry);
+  for(let x=-8;x<=8;x+=2){
+    const pos=new Vector3(x/base.span,entry.pos[1],entry.pos[2]);
+    const forward=new Vector3(0,0,-8/base.span);
+    assert(grid.slide(pos,forward),'No contact in the 8 m approach at x='+x);
+    assert(forward.z<-.1/base.span);
+  }
+  assert.throws(()=>cloud.normalize({...settings,views:[entry,entry]}));
   assert(Object.keys(nodes).length>10);
   assert.equal(Object.values(nodes).reduce((s,n)=>s+n.pointCount,0),doc.header.pointCount);
   assert(bytes<body.length/3);
   assert(fs.readFileSync(new URL('NOTICE.txt',path),'utf8').includes('Matthew Guertin'));
+});
+
+test('a walking capsule slides past walls without tunneling, on both axes and at different metric scales',()=>{
+  for(const up of ['y','z'])for(const units of [.001,.01,.3048,1]){
+    const s=cloud.normalize({asset:'a',up,units});
+    const grid=new CloudContacts(),meta={span:10/units,extent:[1,1,1]};
+    grid.configure(meta,s);
+    const wall=[];
+    for(let i=-45;i<=45;i++)wall.push(0,up==='y'?0:-i/100,up==='y'?i/100:0);
+    grid.attach('wall',new Float32Array(wall));
+    const eye=new Vector3(-.2,.08,0),fast=new Vector3(.45,0,.11);
+    assert(grid.slide(eye,fast));
+    assert(fast.x<.18&&fast.x>.15);assert(Math.abs(fast.z-.11)<1e-7);
+    assert(!grid.slide(new Vector3(-.004,.08,0),new Vector3(-.1,0,0)));
+    s.cuts=[[.48,0,0,.52,1,1]];grid.configure(meta,s);
+    assert(!grid.slide(eye,new Vector3(.45,0,0)));
+    s.cuts=[];s.clip=[0,0,0,.48,1,1];grid.configure(meta,s);
+    assert(!grid.slide(eye,new Vector3(.45,0,0)));
+    s.clip=cloud.full;grid.configure(meta,s);grid.tiles.delete('wall');
+    assert(!grid.slide(eye,new Vector3(.45,0,0)));
+  }
+});
+test('ground, ceiling and author-defined barriers work independently of visible point density',()=>{
+  const s=cloud.normalize({asset:'a',up:'z'}),meta={span:10,extent:[1,1,1]};
+  const grid=new CloudContacts();grid.configure(meta,s);
+  grid.attach('floor',new Float32Array([0,0,0,0,0,.32]));
+  const eye=new Vector3(0,.2,0);
+  for(const sign of [1,-1])assert(grid.slide(eye,new Vector3(0,sign*.25,0)));
+  grid.tiles.clear();s.barriers=[[.3,.45,.4,.7,.48,.8]];grid.configure(meta,s);
+  assert(grid.slide(eye,new Vector3(0,0,.3)));
+  assert(!grid.slide(eye,new Vector3(0,0,-.3)));
+  s.collisions=false;grid.configure(meta,s);
+  assert(!grid.slide(eye,new Vector3(0,0,.3)));
+  const p=project();Object.assign(p.studio.environments[0].pointCloud,{units:.001,barriers:s.barriers,shared:false,immersive:false});
+  const round=validateDocument(p,v=>v).studio.environments[0].pointCloud;
+  assert.equal(round.units,.001);assert.equal(round.shared,false);assert.equal(round.immersive,false);
+  assert.deepEqual(round.barriers,s.barriers);
+  for(const invalid of [{units:0},{barriers:[cloud.full.slice(1)]},{barriers:Array(33).fill(cloud.full)},{immersive:1},{shared:'true'},{collisions:null}])
+    assert.throws(()=>cloud.normalize({...s,...invalid}));
+});
+
+test('a shared cloud validates camera poses, filters captures and does not relay sensor metadata',()=>{
+  const config=cloud.preset(),view=config.views[2];
+  const raw={...view,route:'cloud',id:config.asset,index:2,guide:true,gps:[1,2],head:[1,2,3]};
+  const host=panoramas.presence(raw,true),guest=panoramas.presence(raw,false);
+  assert(!guest.guide&&host.guide);
+  assert.deepEqual(Object.keys(host).sort(),['guide','id','index','pos','route','target']);
+  for(const patch of [{id:'..'},{index:48},{index:-1},{pos:[0,Infinity,0]},{target:[36,0,0]},{target:view.pos}])
+    assert.throws(()=>panoramas.presence({...raw,...patch},true));
+  const row=(id,panorama)=>({id,displayName:id,online:true,pose:{panorama}});
+  const room={hostId:'a',participants:[row('a',host),row('b',host),row('self',guest),row('other',{...host,id:'scan2'}),
+    row('bad',{...host,index:9}),row('bad2',{...host,target:null}),{...row('gone',host),online:false}]};
+  assert.deepEqual(cloud.group(room,config,'self').map(p=>[p.name,p.guide]),[['a',true],['b',false]]);
+  room.authorityOnline=false;
+  assert(!cloud.group(room,config,'self').some(p=>p.guide));
+  assert.deepEqual(cloud.group(room,{...config,shared:false},'self'),[]);
 });

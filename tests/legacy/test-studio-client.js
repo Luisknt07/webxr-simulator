@@ -41,6 +41,9 @@ async function run() {
   const visit={route:'project',index:0,id:'arrival',point:1,guide:true};
   await client.roomPose('room/1',{...pose,panorama:{...visit,fix:{lat:1,lng:2},gps:'private'}});
   assert.deepEqual(JSON.parse(requests.at(-1).options.body).panorama,visit);
+  const camera3d={route:'cloud',index:3,id:'museum',guide:true,pos:[.5,-.1,.78],target:[0,0,0]};
+  await client.roomPose('room/1',{...pose,panorama:{...camera3d,gps:'private',head:[0,0,0],point:1}});
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body).panorama,camera3d);
   await client.saveRoom('room/1', {time: 3}, 2, 7);
   const request = requests[requests.length - 1];
   assert.equal(request.url, '/api/studio/rooms/room%2F1/state');

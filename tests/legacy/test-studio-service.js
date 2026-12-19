@@ -168,9 +168,16 @@ async function main() {
   assert.ok(result.value.room.events.some(event => event.payload.scope === 'segment'));
   assert.ok(result.value.room.events.every(event => event.sequence > afterActions.sequence));
   const panorama={route:'project',index:1,id:'patio',point:2,guide:true};
+  const building={route:'cloud',id:'scan',index:2,guide:true,pos:[.7,.64,.9],target:[0,0,0]};
   const poseURL='/rooms/'+room.id+'/pose';
   const sample={position:[1,2,3],quaternion:[0,0,0,1]};
   const sendPose=(p,cookie)=>call(poseURL,'POST',{...sample,panorama:p},cookie);
+  assert.equal((await sendPose({...building,target:[0,0,500]},creatorCookie)).status,400);
+  assert.equal((await sendPose({...building,gps:{lat:0,lng:0}},creatorCookie)).status,200);
+  assert.equal((await sendPose({...building,joints:[1,2,3]},participantCookie)).status,200);
+  const sharedScan=(await call('/rooms/'+room.id,'GET',undefined,participantCookie)).value.room;
+  assert.deepEqual(sharedScan.participants.find(p=>p.id===sharedScan.hostId).pose.panorama,building);
+  assert.deepEqual(sharedScan.participants.find(p=>p.id===participant.id).pose.panorama,{...building,guide:false});
   assert.equal((await sendPose({...panorama,index:1000},creatorCookie)).status,400);
   assert.equal((await sendPose({...panorama,point:-1},participantCookie)).status,400);
   assert.equal((await sendPose({...panorama,lat:5,lng:20,accuracy:5},creatorCookie)).status,200);

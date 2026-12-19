@@ -43,6 +43,7 @@ export default class ProjectPanoramas {
   // A room pins one project revision and level. Stream only the visitor's
   // virtual index/card via the existing presence heartbeat, never the GPS fix.
   presence(){
+    if(this.viewer)return this.viewer.presence();
     const {nav,group}=this;
     if(!nav.active||!group||group.roomId!==this.ctx.studio.room?.id)return;
     const point=nav.points.indexOf(nav.ui.cards.point);
@@ -82,7 +83,7 @@ export default class ProjectPanoramas {
       }
     }
     const dest=group.guide?.index;
-    if(group.following&&dest!=null&&nav.ready&&!this.loading&&dest!==nav.index){
+    if(!this.viewer&&group.following&&dest!=null&&nav.ready&&!this.loading&&dest!==nav.index){
       nav.move(dest,undefined,undefined,false,true).then(()=>{
         if(nav.index!==dest&&this.group===group&&group.guide?.index===dest)this.stopFollowing();
       });
@@ -112,6 +113,7 @@ export default class ProjectPanoramas {
     this.nav.unlock();
     const photos=this.authored||[];
     this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,
+      session:()=>({room:ctx.studio.room,user:ctx.studio.client.user?.id}),
       onClose:()=>{this.viewer=null;ctx.input?.reset?.();},
       onPhoto:id=>{
         const index=photos.findIndex(p=>p.id===id);

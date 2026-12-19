@@ -1,4 +1,5 @@
 'use strict';
+const cloud=require('./point-cloud.cjs');
 const geo=require('./panorama-geo.cjs');
 const {AUDIO}=require('../../render-three/schema/asset-limits.js');
 
@@ -168,8 +169,9 @@ function resolve(stops,index){
   }).filter(p=>p.kind!=='link'||p.target>=0);
 }
 // The server already scopes presence to one room, level and project revision.
-// Transmit a virtual stop and optional card only. Never serialize device fixes.
+// Accept a virtual stop or a normalized cloud camera. Never serialize device fixes.
 function presence(value,host=false){
+  if(value?.route==='cloud')return cloud.presence(value,host);
   if(!value||!Number.isInteger(value.index)||value.index<0||value.index>=limit||
     !['gallery','project'].includes(value.route))throw Error('Parada compartida no válida.');
   const result={route:value.route,index:value.index,guide:host&&value.guide===true};

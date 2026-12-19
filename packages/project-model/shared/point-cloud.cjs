@@ -30,16 +30,22 @@ function validId(v){
 }
 function normalize(input){
   check(input&&typeof input==='object');
-  const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[]}=input;
+  const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[],
+    collisions=true,barriers=[],units=1,immersive=true,shared=true}=input;
   check(typeof show==='boolean'&&['y','z'].includes(up)&&['rgb','height','gray'].includes(style));
   check(['auto','light','high'].includes(detail));
   check(Array.isArray(cuts)&&cuts.length<=8&&Array.isArray(views)&&views.length<=48);
-  return {asset:validId(asset),show,up,style,size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
+  check(views.filter(v=>v?.walkStart===true).length<=1,'Elige un solo punto de entrada a pie.');
+  check([collisions,immersive,shared].every(v=>typeof v==='boolean'));
+  check([.001,.01,.3048,1].includes(units),'Selecciona la unidad de la captura.');
+  check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
+  return {asset:validId(asset),show,up,style,collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
     views:views.map(v=>{
       check(v&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=60,'Pon un nombre corto a cada vista.');
+      check(v.walkStart===undefined||typeof v.walkStart==='boolean');
       const pos=vector(v.pos,3,-16,16),target=vector(v.target,3,-16,16);
       check(Math.hypot(...pos.map((x,i)=>x-target[i]))>.00001,'La cámara necesita una dirección.');
-      return {name:v.name.trim(),pos,target,...(v.stop?{stop:validId(v.stop)}:{})};
+      return {name:v.name.trim(),pos,target,...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
     })};
 }
 function validate(level,files){
@@ -55,10 +61,31 @@ function preset(){
     {name:'Vista aérea',pos:[.72,.63,.90],target:[0,-.052,0]},
     {name:'Acceso',pos:[.08,.035,.81],target:[-.025,-.015,.34]},
     {name:'Fachada lateral',pos:[.804,.135,.018],target:[.16,-.014,0]},
-    {name:'Cubierta',pos:[.24,.94,-.58],target:[0,0,0]}
+    {name:'Cubierta',pos:[.24,.94,-.58],target:[0,0,0]},
+    {name:'A pie',pos:[0,-.0225,.49],target:[0,-.022,.37],walkStart:true}
   ]});
+}
+// Only the virtual camera is synchronized. No source coordinates or XR input data.
+function presence(data,host=false){
+  const pos=vector(data.pos,3,-16,16),target=vector(data.target,3,-32,32);
+  check(Number.isInteger(data.index)&&data.index>=0&&data.index<48);
+  check(Math.hypot(...target.map((x,i)=>x-pos[i]))>.000001);
+  return {route:'cloud',id:validId(data.id),index:data.index,guide:host&&data.guide===true,pos,target};
+}
+function group(room,config,userId){
+  const peers=[];
+  if(!room||!config?.shared)return peers;
+  for(const person of room.participants||[]){
+    const p=person.pose?.panorama;
+    if(person.id===userId||!person.online||p?.route!=='cloud'||p.id!==config.asset||p.index>=Math.max(1,config.views.length))continue;
+    try{
+      const host=person.id===room.hostId&&room.authorityOnline!==false;
+      peers.push({...presence(p,host),user:person.id,name:person.displayName||person.username||'Visitante'});
+    }catch{/* A stale client cannot interrupt a live tour. */}
+  }
+  return peers;
 }
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={sample,samplePath,extensions,full,normalize,validate,supported,preset,budget};
+module.exports={presence,group,sample,samplePath,extensions,full,normalize,validate,supported,preset,budget};

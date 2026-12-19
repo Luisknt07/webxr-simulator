@@ -206,19 +206,77 @@ async function checkHeadsetTour(b){
   }finally{await b.evaluate('__tourQA.end()');}
 }
 
+// Use real Three stereo rendering and isolated simulated XR hardware in the
+// browser fixture. Restore the platform before testing the room controls.
+async function installCloudHeadset(b){
+  await b.call(()=>{
+    const before=Object.getOwnPropertyDescriptor(navigator,'xr'),layer=window.XRWebGLLayer;
+    const check=window.qaCloudXR={frames:0,eyes:new Set(),move:0,pitch:0,yaw:0};
+    const space=new EventTarget(),controller={targetRaySpace:{},handedness:'left',targetRayMode:'tracked-pointer',gamepad:{axes:[0,0,0,0]}};
+    check.controller=controller;
+    window.XRWebGLLayer=class {
+      constructor(session,gl){this.framebuffer=null;this.gl=gl;}
+      getViewport(v){check.eyes.add(v.eye);const width=this.gl.drawingBufferWidth/2;
+        return {x:v.eye==='left'?0:width,y:0,width,height:this.gl.drawingBufferHeight};}
+    };
+    const sim=async()=>{
+      const s=check.session=new EventTarget();
+      const view=(eye,ipd)=>({eye,projectionMatrix:[1,0,0,0,0,1,0,0,0,0,-1.00002,-1,0,0,-.07,0],
+        transform:{inverse:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,-ipd-check.move,-1.6,0,1]}}});
+      const frame={session:s,getViewerPose(){return {transform:{position:{x:check.move,y:1.6,z:0},orientation:{x:Math.sin(check.pitch/2)*Math.cos(check.yaw/2),y:Math.cos(check.pitch/2)*Math.sin(check.yaw/2),z:-Math.sin(check.pitch/2)*Math.sin(check.yaw/2),w:Math.cos(check.pitch/2)*Math.cos(check.yaw/2)}},
+        views:[view('left',-.032),view('right',.032)]};},getPose(){return {transform:{position:{x:0,y:1.4,z:0},orientation:{x:0,y:0,z:0,w:1}}};}};
+      Object.assign(s,{inputSources:[controller],renderState:{},visibilityState:'visible',requestReferenceSpace:async()=>space,
+        updateRenderState(o){Object.assign(this.renderState,o);},
+        requestAnimationFrame(fn){return requestAnimationFrame(t=>{if(!s.ended){check.frames++;fn(t,frame);}});},
+        cancelAnimationFrame(id){cancelAnimationFrame(id);},async end(){if(!s.ended){s.ended=true;s.dispatchEvent(new Event('end'));}}});
+      check.emit=type=>s.dispatchEvent(Object.assign(new Event(type),{inputSource:controller}));
+      return s;
+    };
+    check.restore=()=>{if(before)Object.defineProperty(navigator,'xr',before);else delete navigator.xr;
+      window.XRWebGLLayer=layer;delete window.qaCloudXR;};
+    Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:async()=>true,requestSession:sim}});
+  });
+}
+
+async function checkCloudHeadset(b,click){
+  await b.call(()=>{const canvas=document.querySelector('.scan-stage canvas');const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');gl.makeXRCompatible=async()=>{};});
+  await click('.scan-xr');
+  await b.until(()=>b.evaluate('qaCloudXR.frames>5 && qaCloudXR.eyes.size===2 && document.querySelector(".scan-xr").textContent.includes("Salir")'),'No llegó el estéreo.',12000);
+  assert(await b.evaluate('document.querySelector(".st-scan nav button[aria-current=true] span").textContent==="A pie"'));
+  await b.call(()=>{qaCloudXR.move=.13;qaCloudXR.controller.gamepad.axes[3]=-.8;qaCloudXR.emit('select');});
+  const selected=i=>b.until(()=>b.call(i=>document.querySelector('.st-scan nav button:nth-child('+i+')').getAttribute('aria-current')==='true',i),'No cambia de parada en RV.',5300);
+  await selected(1);
+  await b.call(()=>{qaCloudXR.controller.gamepad.axes[3]=0;qaCloudXR.emit('squeeze');});await selected(5);
+  const entered=await b.evaluate('qaCloudXR.frames');
+  await b.until(()=>b.call(n=>qaCloudXR.frames>n+4,entered),'No se estabilizó la vista.');
+  await b.call(()=>{qaCloudXR.session.inputSources=[];qaCloudXR.pitch=-.415;qaCloudXR.yaw=-.12;});
+  await selected(1);
+  await b.call(()=>{qaCloudXR.pitch=0;qaCloudXR.yaw=0;qaCloudXR.controller.hand={};qaCloudXR.session.inputSources=[qaCloudXR.controller];qaCloudXR.emit('select');});await selected(2);
+  await click('.scan-xr');
+  await b.until(()=>b.evaluate('qaCloudXR.session.ended&&document.querySelector(".scan-xr").textContent==="RV"'),'No se recuperó el visor plano.');
+  await b.call(()=>qaCloudXR.restore());
+  await click('.st-scan nav button:first-child');
+}
+
 async function checkCloudTour(b,mobile){
   const click=sel=>clickSceneControl(b,sel,mobile);
   assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>e.name.includes("edificio.copc.laz"))'),'Carga prematura del escaneo.');
   await click('#viewer-menu-toggle');
   await b.until(()=>b.evaluate('document.getElementById("menu-cloud").offsetWidth>0'),'No aparece la visita de dron.');
+  if(!mobile)await installCloudHeadset(b);
   await click('#menu-cloud');
   await b.until(()=>b.evaluate('!!document.querySelector(".st-scan[open] .scan-stage canvas") && !document.querySelector(".scan-walk-mode")?.disabled'),'No se abrió la nube COPC.',35000);
   await b.until(()=>b.evaluate('document.querySelector(".scan-heading small").textContent.includes("puntos") && !document.querySelector(".scan-heading small").textContent.includes("Refinando")'),'No llegó el detalle de la captura.',50000);
   const n=await b.evaluate('Number(document.querySelector(".scan-heading small").textContent.replace(/[^0-9]/g,""))');
   assert(n>40000&&n<=(mobile?280000:800000));
+  if(!mobile)await checkCloudHeadset(b,click);
   await click('.scan-walk-mode');
   assert(await b.evaluate('!document.querySelector(".scan-walk").hidden'));
   await click('.scan-walk-mode');
+  assert(await b.evaluate('document.querySelector(".st-scan nav button[aria-current=true] span").textContent==="A pie"'));
+  // The first bookmark is off the scroll strip at narrow widths after going on foot.
+  await click('.scan-tools button:first-child');
+  assert(await b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'));
   await click('.st-scan footer .primary');
   await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'),'No avanzó el recorrido 3D.');
   await click('.scan-close');

@@ -561,3 +561,26 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .scan-walk{bottom:98px;right:8px}
  .scan-heading{display:none}
 }
+
+.scan-fields .scan-check{display:flex;flex-direction:row;align-items:center;gap:9px;min-height:36px;cursor:pointer}
+.st-scan .scan-check input{accent-color:#96efd1;width:19px;height:19px;min-height:0;margin:0}
+.st-scan .scan-xr{width:auto!important;opacity:1!important;color:#082b34;background:#9df3d7}
+.st-scan .scan-xr[data-xr-state=unavailable]{display:none!important}
+.st-scan .scan-group{position:absolute;top:94px;left:18px;display:flex;align-items:center;gap:8px;background:#102934ed;
+  border:1px solid #52727b;border-radius:14px;padding:4px 5px 4px 14px;color:#cdfff0;font-size:13px}
+.scan-group span{max-width:min(25vw,210px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-viewport:has(.scan-group:not([hidden])) .scan-hint{display:none}
+@media(max-width:800px){
+ .st-scan .scan-group{top:110px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;font-size:12px}
+ .scan-group span{max-width:40vw}
+ .scan-group button{font-size:12px;padding:5px 9px}
+ .st-scan .scan-tools{max-width:100%;flex-wrap:wrap;justify-content:center}
+}
+@media(max-width:395px){
+ .st-scan .scan-tools:has(.scan-xr:not([data-xr-state=unavailable])) button{padding:5px 6px}
+}
+@media(max-height:520px){
+ .st-scan .scan-group{left:8px;top:8px;transform:none;max-width:36%;padding-left:6px;font-size:11px}
+ .st-scan .scan-group button{font-size:11px;padding:5px}
+ .scan-group span{max-width:13vw}
+}

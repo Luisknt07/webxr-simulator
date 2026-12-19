@@ -1,5 +1,7 @@
 import cloud from '../project-model/shared/point-cloud.cjs';
 import {Photogrammetry} from '../render-three/src/Photogrammetry.js';
+import {mountCloudXR} from '../render-three/src/CloudXR.js';
+import {CloudGroup} from './CloudGroup.js';
 import dom from './TourMapDialog.cjs';
 
 const {node,action}=dom;
@@ -14,7 +16,7 @@ function select(parent,label,choices,initial,onChange){
   return list;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,onClose,onPhoto}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],session,onSave,onClose,onPhoto}={}){
   const data=cloud.normalize(config),sample=data.asset===cloud.sample,edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -37,13 +39,15 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
   node(help,'strong','Explorar en 3D');
   node(help,'p','Arrastra para girar alrededor de un punto. Haz doble clic o doble toque sobre una superficie para cambiar el centro y acercarte.');
   node(help,'p','Desplázate con dos dedos o con el botón derecho. Camina con W A S D. Usa E y Q para subir o bajar. Mantén Mayús para ir más rápido.');
-  node(help,'p','Puedes pasar libremente a través de la captura. Las vistas guardadas definen la ruta.');
+  node(help,'p','Al caminar, las colisiones dependen de la cobertura del escaneo y de las barreras del autor. Orbitar y saltar entre vistas permiten inspeccionar cualquier zona.');
+  if(data.immersive&&!edit)node(help,'p','RV en visores compatibles · Apunta y pulsa el gatillo o haz una pinza. El mando izquierdo desplaza y el derecho gira por pasos y cambia la altura. Sin mandos, mira un botón durante 1,4 segundos.');
+  if(session&&data.shared)node(help,'p','En sala grupal se comparte la posición virtual en la captura. Sigue al anfitrión o muévete para explorar por tu cuenta. En RV solo se siguen las paradas.');
   const credits=node(help,'a',sample?'Matthew Guertin · CC BY 4.0 · Créditos':'Créditos de los lectores 3D');
   credits.href='modules/turismo/assets/clouds/NOTICE.txt';credits.target='_blank';credits.rel='noopener';
   const panel=node(shell,'aside',undefined,'scan-panel');
   const note=node(scene,'div','Abriendo datos…','scan-message');
   note.setAttribute('role','status');
-  let engine,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
+  let engine,group,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
   const cursor=()=>data.views[current];
   const close=()=>{if(dialog.open)dialog.close();dispose();};
   function dispose(){
@@ -51,7 +55,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
     disposed=true;clearTimeout(timeout);clearTimeout(playTimer);
     window.removeEventListener('blur',release);
     document.removeEventListener('visibilitychange',release);
-    engine?.dispose();dialog.remove();
+    group?.dispose();engine?.dispose();dialog.remove();
     if(!document.querySelector('dialog.st-scan[open]'))document.body.classList.remove('st-scan-active');
     onClose?.();
   }
@@ -70,15 +74,22 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
     help.hidden=true;
   }
   const reset=action(controls,'Inicio',()=>{stop();if(cursor())go(0);else engine?.reset();});
+  function enterWalk(){
+    if(edit||current!==0||group?.following)return;
+    const start=data.views.findIndex(v=>v.walkStart);
+    if(start<0)return;
+    stop();current=start;engine.fly(cursor(),false);renderViews();
+  }
   const walkPad=node(scene,'div',undefined,'scan-walk');walkPad.hidden=true;
   const walk=action(controls,'Caminar',()=>{
     if(!engine)return;
     engine.walkMode(!engine.walking);
+    if(engine.walking)enterWalk();
     walk.textContent=engine.walking?'Orbitar':'Caminar';
     walk.setAttribute('aria-pressed',String(engine.walking));
     walkPad.hidden=!engine.walking;
     hint.hidden=true;
-    if(engine.walking)message('Arrastra para mirar. Usa las flechas para desplazarte.');
+    if(engine.walking)message(data.collisions?'Colisiones activas · Arrastra para mirar y usa las flechas para moverte.':'Paso libre · El autor desactivó las colisiones.');
   },'scan-walk-mode');
   for(const [code,label,name] of [['KeyQ','−','Bajar'],['KeyW','↑','Avanzar'],['KeyE','+','Subir'],
     ['KeyA','←','Izquierda'],['KeyS','↓','Retroceder'],['KeyD','→','Derecha']]){
@@ -110,6 +121,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
     stop();go((current+delta+data.views.length)%data.views.length);
   }
   function go(index){
+    group?.release();
     if(!data.views[index])return;
     current=index;engine?.fly(cursor());renderViews();
     if(auto){
@@ -138,6 +150,13 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
       field.oninput=()=>{
         chosen.name=field.value.trim()||('Vista '+(current+1));
         active.lastElementChild.textContent=chosen.name;
+      };
+      const start=node(visits,'label',undefined,'scan-check');
+      const entry=node(start,'input');entry.type='checkbox';entry.name='cloud-entry';entry.checked=!!chosen.walkStart;
+      node(start,'span','Entrada a pie y en RV');
+      entry.onchange=()=>{
+        for(const v of data.views)delete v.walkStart;
+        if(entry.checked)chosen.walkStart=true;
       };
       const routes=Object.fromEntries(photos.filter(p=>p.id).map(p=>[p.id,p.title]));
       if(Object.keys(routes).length||chosen.stop){
@@ -187,8 +206,19 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
   if(edit){
     select(options,'Eje vertical',{'z':'Z · Topografía','y':'Y · Modelo 3D'},data.up,v=>change('up',v)).name='cloud-up';
     select(options,'Detalle al abrir',{'auto':'Adaptable','light':'Ligero','high':'Alto'},data.detail,v=>change('detail',v)).name='cloud-detail';
+    const travel=node(options,'details');
+    node(travel,'summary','Escala, colisiones y acceso');
+    const rules=node(travel,'div',undefined,'scan-fields');
+    select(rules,'Unidad de la captura',{'1':'Metro','0.01':'Centímetro','0.001':'Milímetro','0.3048':'Pie'},
+      data.units,v=>change('units',Number(v))).name='cloud-units';
+    for(const [key,label] of [['collisions','Colisiones al caminar'],['immersive','Permitir realidad virtual'],['shared','Compartir vistas en sala grupal']]){
+      const line=node(rules,'label',undefined,'scan-check');
+      const flag=node(line,'input');flag.type='checkbox';flag.checked=data[key];flag.name='cloud-'+key;
+      node(line,'span',label);flag.onchange=()=>change(key,flag.checked);
+    }
+    node(rules,'small','Define barreras para vidrios y zonas sin puntos. Las cajas naranjas solo se ven en este editor.');
     const crop=node(options,'details');
-    node(crop,'summary','Recortar y ocultar zonas');
+    node(crop,'summary','Recortar, ocultar y añadir barreras');
     node(crop,'small','Límites de cada eje en porcentaje. La captura original se conserva.');
     const fields=node(crop,'div',undefined,'scan-ranges');
     const changes=[];
@@ -214,11 +244,29 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
       if(data.clip.every((v,i)=>v===cloud.full[i]))return message('Delimita primero el volumen que quieres ocultar.');
       data.cuts.push(data.clip.slice());data.clip=cloud.full.slice();refresh();
     });
+    const barrier=action(crop,'Crear barrera en este volumen',()=>{
+      if(data.clip.every((v,i)=>v===cloud.full[i]))return message('Ajusta los límites para encerrar únicamente el obstáculo.');
+      if(!data.collisions)return message('Activa Colisiones al caminar en Escala, colisiones y acceso.');
+      if(data.barriers.some(b=>b.every((v,i)=>v===data.clip[i])))return message('Esta barrera ya existe.');
+      data.barriers.push(data.clip.slice());data.clip=cloud.full.slice();refresh();
+    },'scan-add-barrier');
+    const barriers=node(crop,'div',undefined,'scan-barriers');
+    function listBarriers(){
+      barriers.replaceChildren();
+      data.barriers.forEach((box,i)=>{
+        const line=node(barriers,'div',undefined,'scan-row');
+        const label='Barrera '+(i+1);
+        action(line,label,()=>{data.clip=box.slice();refresh();}).title='Ver volumen';
+        action(line,'Eliminar',()=>{data.barriers.splice(i,1);data.clip=cloud.full.slice();refresh();}).setAttribute('aria-label','Eliminar '+label);
+      });
+    }
     const undo=action(crop,'',()=>{data.cuts.pop();refresh();});
     action(crop,'Restablecer límites',()=>{data.clip=cloud.full.slice();refresh();});
     function refresh(){
       for(const fn of changes)fn();
       undo.hidden=!data.cuts.length;undo.textContent='Recuperar última zona ('+data.cuts.length+')';
+      barrier.disabled=data.barriers.length>=32;
+      if(barriers.children.length!==data.barriers.length)listBarriers();
       exclude.disabled=data.cuts.length>=8;engine?.update();
     }
     refresh();
@@ -228,6 +276,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
   document.addEventListener('visibilitychange',release);
   function key(e){
     e.stopPropagation();if(!engine)return;
+    if(engine.xr)return;
     if(e.type==='keyup'){engine.keys.delete(e.code);return;}
     if(['INPUT','SELECT'].includes(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
     if(['KeyA','KeyD','KeyS','KeyW','KeyQ','KeyE','ShiftLeft'].includes(e.code)){
@@ -240,7 +289,8 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
   reset.disabled=walk.disabled=true;
   try{
     engine=new Photogrammetry(stage,data,{url},{
-      interrupt:stop,error,
+      edit,interrupt:()=>{stop();group?.release();},error,
+      frame:dt=>{if(ready)group?.update(dt);},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
       meta:m=>{
         details.textContent=m.format+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
       },
@@ -254,6 +304,19 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
         }
       }
     });
+    if(session&&data.shared&&!edit)group=new CloudGroup(scene,engine,session,{
+      index:()=>current,stop,select:(index,immersive)=>{
+        current=index;renderViews();
+        if(immersive&&cursor())engine.fly(cursor(),false);
+      }
+    });
+    if(data.immersive&&!edit){
+      const enter=mountCloudXR(engine,{
+        group,enterWalk,ready:()=>ready&&!failed,stop,step,home:()=>reset.click(),error,
+        name:()=>cursor()?(current+1)+' / '+data.views.length+'   ·   '+cursor().name:'Recorrido 3D'
+      });
+      if(enter)controls.insertBefore(enter,controls.querySelector('.scan-close'));
+    }
     let last,press;
     stage.onpointerdown=e=>{press={x:e.clientX,y:e.clientY};hint.hidden=true;};
     stage.onpointerup=e=>{
@@ -267,5 +330,5 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,on
     stage.onwheel=()=>{hint.hidden=true;};
     engine.canvas.focus({preventScroll:true});
   }catch(e){error(e.message);}
-  return {close,dialog};
+  return {close,dialog,presence:()=>ready&&!failed?group?.presence():undefined};
 }

@@ -109,7 +109,9 @@ export default class StudioClient {
     const presence = {position, quaternion, mode, locomotion, seated, cab, active};
     if(pose.panorama){
       const {route,index,id,point,guide}=pose.panorama;
-      presence.panorama={route,index,id,point,guide};
+      presence.panorama=route==='cloud'
+        ? {route,index,id,guide,pos:pose.panorama.pos,target:pose.panorama.target}
+        : {route,index,id,point,guide};
     }
     for (const side of ['left', 'right']) {
       const hand = pose[side];

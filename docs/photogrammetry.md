@@ -2,7 +2,7 @@
 
 ## Probar el edificio
 
-Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracion), entra en **Sala principal** y elige **Menú → Edificio 3D · Nube de puntos**. Pulsa **Recorrer** para pasar de la vista aérea al acceso, la fachada lateral y la cubierta. El archivo del edificio se descarga al abrir el visor. Con **Cerrar** vuelves a la sala.
+Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracion), entra en **Sala principal** y elige **Menú → Edificio 3D · Nube de puntos**. Pulsa **Recorrer** para pasar de la vista aérea al acceso, la fachada lateral, la cubierta y la entrada a pie. El archivo del edificio se descarga al abrir el visor. Con **Cerrar** vuelves a la sala.
 
 - **Orbitar** permite rodear el punto de interés. Arrastra para girar. Acerca con la rueda o separando los dedos y desplázate con el botón derecho o dos dedos. Haz doble clic o doble toque sobre una superficie para enfocar un detalle.
 - **Caminar** permite explorar a la altura que elijas. Arrastra para mirar y usa el mando táctil para avanzar, retroceder, moverte lateralmente o ajustar la altura. En teclado usa WASD, E para subir y Q para bajar. Mayús acelera.
@@ -14,10 +14,37 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 2. Elige **Probar edificio capturado con dron**, importa tu archivo o selecciónalo entre los recursos del proyecto. Cada nivel admite una nube y su propio recorrido. En **Recursos** puedes previsualizar las capturas antes de asignarlas.
 3. Si vas a combinar la vista exterior con interiores, añade las panorámicas en **Recorrido 360°**. Para una vivienda, prepara por ejemplo el vestíbulo, la sala y el patio. Mantén el mismo sentido de avance entre fotos y coloca el siguiente destino sobre la puerta o el camino visible.
 4. En **Editar nube y recorrido**, elige primero el eje vertical, normalmente Z en topografía o Y en modelos 3D. Ajusta el color, el tamaño de los puntos y el detalle. Prueba el modo adaptable en el dispositivo de destino.
-5. En **Recortar y ocultar zonas** ajusta los mínimos y máximos de X, Y y Z por porcentaje. Deja los límites activos para conservar solo una planta o pulsa **Ocultar este volumen** para excluir el interior de la selección. Puedes excluir ocho zonas, recuperar la última y restablecer los límites. Los ajustes conservan el archivo original.
+5. En **Recortar, ocultar y añadir barreras** ajusta los mínimos y máximos de X, Y y Z por porcentaje. Deja los límites activos para conservar solo una planta o pulsa **Ocultar este volumen** para excluir el interior de la selección. Puedes excluir ocho zonas, recuperar la última y restablecer los límites. Los ajustes conservan el archivo original.
 6. Encuadra la entrada, pulsa **Guardar vista actual** y asígnale un nombre. Repite el proceso para cada posición, hasta 48. Puedes actualizar, reordenar o quitar vistas. En **Enlazar foto 360°**, elige la foto del vestíbulo para que el visitante pueda entrar desde el acceso. Antes de eliminar una foto enlazada, quita o cambia el vínculo.
 7. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. En **Probar**, abre **Recorrido 3D** y selecciona **Abrir foto 360°** en la vista enlazada. Comprueba los cambios desde una pantalla estrecha y desde escritorio.
 8. **Ocultar en la visita** conserva el montaje. **Retirar del nivel** quita su configuración y sus vistas. La captura permanece en Recursos para reutilizarla.
+
+## Preparar la entrada y las colisiones
+
+En **Ajustes → Escala, colisiones y acceso**, elige metros, centímetros, milímetros o pies de acuerdo con la exportación. Una escala errónea cambia la velocidad aparente, la distancia entre los ojos en relación con el edificio y el tamaño del cuerpo que se usa para detectar obstáculos. Si la reconstrucción carece de escala, calíbrala con una distancia conocida antes de exportar.
+
+1. Coloca la cámara en una zona despejada, por ejemplo frente a la puerta a la altura de los ojos. Guarda la vista y marca **Entrada a pie y en RV**. Solo una vista puede llevar esa marca. Al entrar desde la primera parada, **Caminar** o **RV** llevarán allí al visitante. Si ya eligió otra parada, conservará su posición.
+2. Con **Colisiones al caminar**, la captura detiene los desplazamientos contra los puntos cargados. Se usa una cápsula vertical con 26 cm de radio y 1,60 m entre los ojos y los pies. El movimiento se subdivide para detectar superficies finas y mantener el desplazamiento paralelo a una pared. Los puntos recortados quedan fuera de la prueba. La altura se controla manualmente.
+3. Para proteger una ventana de vidrio, un borde o un hueco en la reconstrucción, delimita la zona con los seis límites de **Recortar, ocultar y añadir barreras**. Pulsa **Crear barrera en este volumen**. El editor restablece los límites y dibuja la barrera en naranja. Puedes revisar cada caja por número, eliminarla y crear una nueva. Hay hasta 32 barreras independientes por nivel. Una barrera sigue activa aunque ocultes los puntos de su zona.
+4. Guarda, aplica el entorno y prueba el acceso también en modo **Ligero**. Las áreas sin puntos suficientes pueden dejar paso. Las barreras son la forma de asegurar los límites de la visita en esos lugares. La órbita, los saltos entre vistas y las transiciones de cámara permiten cambiar de encuadre libremente.
+
+## Usar el visor de RV
+
+Activa **Permitir realidad virtual**. Desde una sesión normal en pantalla abre **Recorrido 3D** y pulsa **RV** en un navegador WebXR compatible mediante HTTPS o localhost. La nube inicia su propia sesión inmersiva. Si estabas en la RV de la sala, sal primero de ella.
+
+- Apunta al menú y usa el gatillo o la pinza de la mano. Fuera del menú, la selección avanza y el botón de agarre vuelve a la vista anterior. Con las manos, el dispositivo debe generar el evento de selección WebXR.
+- El mando izquierdo desplaza. El derecho gira en pasos de 30° y ajusta la altura. Al cambiar de parada se conserva el control de la mirada sin reproducir un vuelo de cámara.
+- Sin mandos activos, mira el botón durante 1,4 segundos. El indicador aumenta de tamaño. Aparta la mirada antes de volver a elegir. **Salir RV** recupera la vista de pantalla.
+- Las colisiones son límites virtuales. Respeta siempre el espacio físico de uso del visor.
+
+## Visitar en grupo
+
+La demo estática de GitHub Pages permite la visita individual. Para compartir, utiliza el servidor de Studio y activa **Compartir vistas en sala grupal** en la captura. Guarda el proyecto antes de iniciar la sala.
+
+1. En **Probar**, crea una sala grupal e invita a los participantes. Todos deben abrir **Recorrido 3D** en la misma revisión del proyecto y en el mismo nivel.
+2. El anfitrión pulsa **Guiar recorrido**. Cada invitado decide si pulsa **Seguir guía**. La barra indica cuántas personas están dentro de la misma captura. Aparecen etiquetas en sus posiciones virtuales cuando están separadas de la cámara.
+3. En pantalla se sigue la cámara del guía. En RV se siguen los cambios de parada y cada persona controla la orientación de su cabeza. Selecciona **Explorar por mi cuenta**, cambia de vista o desplázate para dejar el seguimiento. Si el guía deja la visita se cancela el seguimiento.
+4. El canal de presencia de la nube comunica la identificación del recurso, la parada, el estado de guía y dos posiciones virtuales normalizadas. No contiene ubicación GPS, coordenadas topográficas originales ni datos de articulaciones. La voz usa el sistema de audio de la sala y sus permisos. Las modificaciones de la captura se guardan en el proyecto y se comparten mediante su revisión. El modo grupal está diseñado para visitas.
 
 ## Preparar capturas
 
@@ -37,7 +64,7 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 
 Son presupuestos de dibujo. El número cargado cambia con el archivo, la cámara y los recortes. El ajuste de detalle se aplica al abrir. Para LAZ convencional el límite de lectura es de 128 MiB y 30 millones de puntos. El servidor de Studio admite por defecto 256 MiB por recurso. El administrador puede configurar `HELLO_WEBXR_MAX_ASSET_MIB` hasta 2048 MiB. Estos límites de entrada no garantizan la fluidez en todos los equipos.
 
-El visor centra y escala las coordenadas manteniendo las proporciones. No transforma sistemas de referencia ni registra automáticamente fotos contra la nube. Los enlaces de cámara se asignan en el editor. La nube es una representación visual para escritorio y pantallas táctiles, sin colisiones físicas, edición individual de puntos ni garantías de medición topográfica. Las [panorámicas enlazadas](vr-workshop-and-wrist.md#visitas-interiores-y-panoramas-360) mantienen su propio modo de realidad virtual y visitas en grupo. El vuelo en la nube se controla de forma local.
+El visor centra y escala las coordenadas manteniendo las proporciones. No transforma sistemas de referencia ni registra automáticamente fotos contra la nube. Los enlaces de cámara se asignan en el editor. Los recortes y barreras son reversibles. La edición individual de vértices y la medición topográfica certificada quedan fuera del alcance del visor. Las [panorámicas enlazadas](vr-workshop-and-wrist.md#visitas-interiores-y-panoramas-360) mantienen su propio modo de realidad virtual y visitas en grupo.
 
 ## Créditos
 

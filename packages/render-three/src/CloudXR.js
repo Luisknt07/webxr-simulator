@@ -1,0 +1,225 @@
+import * as THREE from 'three';
+import {VRButton} from './VRButton.js';
+import cloud from '../../project-model/shared/point-cloud.cjs';
+
+const V=THREE.Vector3,Q=THREE.Quaternion,up=new V(0,1,0);
+const yaw=q=>new THREE.Euler().setFromQuaternion(q,'YXZ').y;
+const axis=v=>Math.abs(v||0)>.2?Math.sign(v)*(Math.min(Math.abs(v),1)-.2)/.8:0;
+const width=1.25,height=.217;
+
+// Each scan owns a WebGL context. Enter only from a gesture in its viewer;
+// do not borrow the underlying room session, rig, controllers or listeners.
+export function mountCloudXR(engine,ui){
+  if(!window.isSecureContext||!navigator.xr?.isSessionSupported)return;
+  const {renderer}=engine;
+  const button=VRButton.createButton(renderer,event=>{
+    if(event==='sessionStarted'){
+      if(engine.closed){renderer.xr.getSession()?.end().catch(()=>{});return;}
+      const visit=new CloudXR(engine,ui);
+      visit.start();
+    }else engine.xr?.finish();
+  },()=>!engine.closed&&ui.ready()||'Espera a que se abra la captura.',
+  {enterLabel:'RV',exitLabel:'Salir RV',retryLabel:'Reintentar RV'});
+  button.className='scan-xr';
+  button.setAttribute('aria-label','Realidad virtual');
+  button.removeAttribute('style');
+  return button;
+}
+
+class CloudXR {
+  constructor(engine,ui){
+    this.engine=engine;this.ui=ui;
+    this.rig=new THREE.Group();
+    this.eye=new THREE.PerspectiveCamera();
+    this.rig.add(this.eye);
+    this.session=engine.renderer.xr.getSession();
+    this.pointed=new Map();
+    this.select=e=>{
+      const index=this.pointed.get(e.inputSource);
+      if(index!=null){this.dwellFired=true;this.activate(index);}
+      else this.ui.step(1);
+    };
+    this.previous=()=>this.ui.step(-1);
+    this.trackingReset=()=>{this.lastHead=null;};
+  }
+  start(){
+    const e=this.engine,xr=e.renderer.xr;
+    this.ui.enterWalk();e.xr=this;this.ui.stop();e.motion=null;e.keys.clear();e.control.enabled=false;
+    this.scale=e.contacts.scale;
+    this.desktopFov=e.camera.fov;
+    e.camera.fov=122;e.camera.zoom=1;e.camera.aspect=1.35;e.camera.updateProjectionMatrix();
+    // Points and saved views are normalized. Head, IPD and controller poses
+    // remain in metres, with an unscaled camera rig for the stereo renderer.
+    e.content.scale.setScalar(this.scale);
+    e.limit=Math.min(e.baseLimit,cloud.budget(e.settings.detail,true));
+    e.scene.add(this.rig);this.makePanel();
+    this.session.updateRenderState({depthNear:.035,depthFar:Math.max(200,this.scale*32)});
+    this.session.addEventListener('select',this.select);
+    this.session.addEventListener('squeeze',this.previous);
+    this.space=xr.getReferenceSpace();
+    this.space.addEventListener?.('reset',this.trackingReset);
+    this.jump(e.pose());
+    xr.enabled=true;
+    xr.setAnimationLoop((time,frame)=>{
+      if(!frame||e.closed||e.xr!==this)return;
+      try{e.tick(time,frame);}
+      catch(error){
+        this.ui.error(error.message);this.exit();
+      }
+    });
+  }
+  jump(view){
+    const e=this.engine;
+    e.camera.position.fromArray(view.pos);
+    this.heading=Math.atan2(view.pos[0]-view.target[0],view.pos[2]-view.target[2]);
+    this.distance=Math.max(.01,e.camera.position.distanceTo(new V().fromArray(view.target)));
+    this.lastHead=null;this.recenter=true;this.panelYaw=null;
+    e.dirty=e.replan=true;
+  }
+  makePanel(){
+    const canvas=document.createElement('canvas');canvas.width=1152;canvas.height=200;
+    this.g=canvas.getContext('2d');
+    const map=new THREE.CanvasTexture(canvas);map.minFilter=THREE.LinearFilter;map.generateMipmaps=false;
+    this.panel=new THREE.Mesh(new THREE.PlaneBufferGeometry(width,height),
+      new THREE.MeshBasicMaterial({map,transparent:true,depthTest:false,depthWrite:false}));
+    this.panel.renderOrder=1001;
+    this.cursor=new THREE.Mesh(new THREE.CircleBufferGeometry(.009,20),
+      new THREE.MeshBasicMaterial({color:0xffbd54,transparent:true,depthTest:false,depthWrite:false}));
+    this.cursor.renderOrder=1002;this.panel.add(this.cursor);this.engine.scene.add(this.panel);
+  }
+  actions(){
+    const options=[['Inicio',()=>this.ui.home()]];
+    if(this.engine.settings.views.length>1)options.push(['‹ Anterior',()=>this.ui.step(-1)],['Siguiente ›',()=>this.ui.step(1)]);
+    const group=this.ui.group;
+    if(group?.roomId&&(group.guide||group.host))options.push([group.host?(group.leading?'Dejar guía':'Guiar'):(group.following?'Explorar':'Seguir'),()=>group.toggle()]);
+    options.push(['Salir RV',()=>this.exit()]);
+    return options;
+  }
+  activate(i){this.actions()[i]?.[1]();}
+  drawPanel(items,focus,now){
+    const caption=now<this.engine.nextNotice?'Paso bloqueado':this.ui.name();
+    const key=JSON.stringify([caption,items.map(i=>i[0]),focus]);
+    if(this.painted===key)return;
+    this.painted=key;
+    const g=this.g,w=1152/items.length;
+    g.clearRect(0,0,1152,200);g.fillStyle='#071e2dec';g.fillRect(0,0,1152,200);
+    g.font='bold 40px sans-serif';g.fillStyle='#ffffff';g.textAlign='center';g.fillText(caption,576,54,1090);
+    items.forEach(([label],i)=>{
+      g.fillStyle=i===focus?'#95fadc':'#1f4757';g.fillRect(i*w+7,80,w-14,110);
+      g.fillStyle=i===focus?'#092b30':'#ffffff';g.font='bold 35px sans-serif';
+      g.fillText(label,w*(i+.5),148,w-30);
+    });
+    this.panel.material.map.needsUpdate=true;
+  }
+  ray(origin,dir,count){
+    const inv=this.panel.quaternion.clone().inverse();
+    origin.sub(this.panel.position).applyQuaternion(inv);
+    dir.applyQuaternion(inv);
+    if(dir.z>=-.001||origin.z<=0)return;
+    origin.addScaledVector(dir,-origin.z/dir.z);
+    const x=origin.x/width+.5,y=.5-origin.y/height;
+    if(x<0||x>=1||y<.4||y>.95)return;
+    this.cursor.position.set(origin.x,origin.y,.003);this.cursor.visible=true;
+    return Math.floor(x*count);
+  }
+  inputs(frame,orientation,now){
+    const {panel,rig}=this;
+    const items=this.actions();
+    this.pointed.clear();this.cursor.visible=false;
+    // Leave the menu stationary for head-only pointing. Reanchor only when
+    // the user turns away, teleports, or explicitly turns with a stick.
+    const heading=yaw(orientation);
+    if(this.panelYaw==null||Math.cos(heading-this.panelYaw)<.42)this.panelYaw=heading;
+    panel.quaternion.setFromEuler(new THREE.Euler(-.37,this.panelYaw,0,'YXZ'));
+    panel.position.set(0,0,-1.38).applyQuaternion(panel.quaternion).add(this.head);
+    let focus,tracked=false;
+    for(const source of this.session.inputSources){
+      if(!source.targetRaySpace||source.targetRayMode==='gaze')continue;
+      const pose=frame.getPose(source.targetRaySpace,this.space);
+      if(!pose)continue;
+      const origin=new V().copy(pose.transform.position).applyQuaternion(rig.quaternion).add(rig.position);
+      const dir=new V(0,0,-1).applyQuaternion(pose.transform.orientation).applyQuaternion(rig.quaternion);
+      const hit=this.ray(origin,dir,items.length);
+      tracked=true;
+      if(hit!=null){this.pointed.set(source,hit);focus=hit;}
+    }
+    if(!tracked){
+      const index=this.ray(this.head.clone(),new V(0,0,-1).applyQuaternion(orientation),items.length);
+      if(index!=null){
+        focus=index;
+        for(const source of this.session.inputSources)this.pointed.set(source,index);
+        if(this.dwell!==index){this.dwell=index;this.since=now;}
+        const ratio=this.dwellFired?0:Math.max(0,(now-this.since)/1400);
+        this.cursor.scale.setScalar(1+ratio);
+        if(ratio>=1){this.dwellFired=true;this.activate(index);}
+      }
+    }
+    if(tracked||focus==null){this.dwell=null;this.dwellFired=false;this.cursor.scale.setScalar(1);}
+    this.drawPanel(items,focus,now);
+  }
+  step(frame,dt,now){
+    if(this.session.visibilityState==='hidden'){this.lastHead=null;return false;}
+    const pose=frame.getViewerPose(this.space);
+    if(!pose?.views?.length){this.lastHead=null;return false;}
+    const e=this.engine,rig=this.rig,raw=new V().copy(pose.transform.position);
+    const local=new Q().copy(pose.transform.orientation);
+    if(this.recenter){
+      this.recenter=false;rig.rotation.y=this.heading-yaw(local);
+    }
+    let side=0,forward=0,turn=0,rise=0;
+    for(const input of this.session.inputSources){
+      const axes=input.gamepad?.axes;
+      if(!axes||axes.length<2)continue;
+      const x=axis(axes[axes.length-2]),y=axis(axes[axes.length-1]);
+      if(input.handedness==='right'){turn=x;rise=-y;}
+      else{side=x;forward=-y;}
+    }
+    if(Math.abs(turn)>.6&&!this.latch){
+      this.latch=true;this.panelYaw=null;rig.rotation.y-=Math.sign(turn)*Math.PI/6;
+    }
+    if(Math.abs(turn)<.25)this.latch=false;
+    const orientation=rig.quaternion.clone().multiply(local);
+    if(this.lastHead){
+      const physical=raw.clone().sub(this.lastHead).applyQuaternion(rig.quaternion);
+      if(physical.lengthSq()<1&&physical.lengthSq()>1e-12)e.travel(physical.divideScalar(this.scale));
+    }
+    this.lastHead=raw;
+    if(forward||side||rise){
+      e.interrupt();
+      const stride=new V(side,rise,-forward).clampLength(0,1).applyAxisAngle(up,yaw(orientation));
+      e.travel(stride.multiplyScalar(1.65*dt/this.scale));
+    }
+    this.head=e.camera.position.clone().multiplyScalar(this.scale);
+    rig.position.copy(this.head).sub(raw.applyQuaternion(rig.quaternion));
+    e.camera.quaternion.copy(orientation);
+    e.control.target.set(0,0,-this.distance).applyQuaternion(orientation).add(e.camera.position);
+    this.inputs(frame,orientation,now);
+    const view=pose.views[0],layer=this.session.renderState.baseLayer;
+    this.density=layer.getViewport(view).height*view.projectionMatrix[5]*.5*this.scale;
+    e.replan=true;
+    return true;
+  }
+  exit(){
+    if(this.exiting)return;
+    this.exiting=true;
+    this.session.end().catch(()=>{this.exiting=false;});
+  }
+  finish(){
+    const e=this.engine;
+    if(e.xr!==this)return;
+    e.xr=null;
+    this.session.removeEventListener('select',this.select);
+    this.session.removeEventListener('squeeze',this.previous);
+    this.space.removeEventListener?.('reset',this.trackingReset);
+    e.renderer.xr.setAnimationLoop(null);e.renderer.xr.enabled=false;
+    e.scene.remove(this.panel);e.scene.remove(this.rig);
+    this.panel.material.map.dispose();
+    for(const part of [this.panel,this.cursor]){part.geometry.dispose();part.material.dispose();}
+    e.limit=e.baseLimit;e.content.scale.setScalar(1);
+    e.camera.fov=this.desktopFov;e.control.enabled=!e.walking;
+    if(!e.closed)requestAnimationFrame(()=>{
+      if(e.closed||e.xr)return;
+      e.size();e.control.update();e.dirty=e.replan=true;
+    });
+  }
+}
