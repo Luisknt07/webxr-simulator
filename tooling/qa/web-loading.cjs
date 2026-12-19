@@ -140,25 +140,49 @@ async function checkPanoramaTour(b,mobile) {
   await b.until(()=>b.evaluate('document.getElementById("menu-panorama").offsetWidth>0'),'Falta la entrada al recorrido.');
   await b.evaluate('document.getElementById("menu-panorama").click()');
   await reached(4);
-  const point=await b.call(()=>{
-    const {camera,panoramaTour}=smartTwinViewer.context;
-    const next=panoramaTour.targets.find(m=>m.userData.panoramaAction==='next');
-    const p=next.localToWorld(camera.position.clone().set(0,.1,0)).project(camera);
-    return {x:Math.round((p.x+1)*innerWidth/2),y:Math.round((1-p.y)*innerHeight/2)};
+  const pin=()=>b.call(()=>{
+    const node=document.querySelector('.st-pano-pin[data-kind=link]:not([hidden])'),r=node.getBoundingClientRect();
+    return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
   });
+  assert(await b.evaluate('document.querySelectorAll(".st-pano-pin[data-kind=link]").length>=2'));
+  const point=await pin();
   if(mobile){
     await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
     await b.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:point.x-45,y:point.y}]});
     await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     assert(await b.evaluate('smartTwinViewer.context.room===4 && smartTwinViewer.context.panoramaTour.ready'),'Arrastrar no debe activar una flecha.');
+    await b.until(async()=>Math.abs((await pin()).x-point.x)>10,'No se pudo girar la vista táctil.');
   }
-  await pressPoint(b,point,mobile);
+  await pressPoint(b,await pin(),mobile);
   await reached(5);
+  await click('.st-pano-guide');
+  await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-card[open] p")'),'No se abrió la audioguía.');
+  await click('.st-pano-card header button');
+  await click('.st-pano-actions button');
+  await reached(4);
   await click('.st-pano-current');
   await click('.st-pano-list button:last-child');
   await reached(9);
   await click('.st-pano-next');
   await reached(4);
+  await click('.st-pano [aria-label="Salir del recorrido"]');
+  await reached(0);
+  await click('#viewer-menu-toggle');
+  await b.evaluate('document.querySelector("#menu-interior").click()');
+  const interior=i=>b.until(()=>b.call(index=>{
+    const ctx=smartTwinViewer.context,nav=ctx.panoramaTour;
+    if(!nav.ready||ctx.room!==0||nav.index!==index)return false;
+    const stop=nav.stops[index],p=ctx.camera.getWorldPosition(ctx.camera.position.clone());
+    return Math.hypot(p.x-stop.x,p.z-stop.z)<.03 &&
+      ctx.collisionWorld.canOccupyCapsule(p,{eyeHeight:1.65,height:1.65,radius:.26});
+  },i),'Parada interior incorrecta '+i,9000);
+  await interior(0);
+  await pressPoint(b,await pin(),mobile);await interior(1);
+  await click('.st-pano-next');await interior(2);
+  if(mobile){
+    await click('.st-pano-edge:not([hidden])');
+    await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-pin[data-kind=link]:not([hidden])")'),'No giró hacia la salida.');
+  }
   await click('.st-pano [aria-label="Salir del recorrido"]');
   await reached(0);
   assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);

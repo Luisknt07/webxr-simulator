@@ -16,7 +16,7 @@ const byId = id => document.getElementById(id);
 // A scene supplies its own checkpoints, destinations and domain-specific actions.
 // Camera movement, the save dialog, header and device controls have one lifecycle.
 export function mountPublicControls(browser, {
-  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit, roomTitle, openTour,
+  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit, roomTitle, openTour, openInterior,
   overview = () => false, beforeMode, blocked = () => ''
 }) {
   const ctx = browser.context, {renderer, input} = ctx;
@@ -135,6 +135,10 @@ export function mountPublicControls(browser, {
   listen(byId('menu-scenes'), 'click', openScenarios);
   for (const node of menu.querySelectorAll('[data-warehouse-only]')) node.hidden = museum;
   for (const node of menu.querySelectorAll('[data-museum-only]')) node.hidden = !museum;
+  if (museum) listen(byId('menu-interior'),'click',()=>{
+    closeMenu();releaseTourInput();endFocus();
+    if(ctx.sceneFeatures?.tour360!==false)openInterior();
+  });
   if (museum) listen(byId('menu-panorama'),'click',()=>{
     closeMenu();releaseTourInput();endFocus();
     if(ctx.sceneFeatures?.tour360!==false)openTour();
@@ -174,6 +178,7 @@ export function mountPublicControls(browser, {
     byId('menu-bench').hidden = linked || !w.meterEnabled;
     byId('menu-sketch').hidden = museum || !w.sketchEnabled;
     if (museum) {
+      byId('menu-interior').hidden=ctx.room!==0 || ctx.sceneFeatures?.tour360===false;
       byId('menu-panorama').hidden=ctx.room>=4 || ctx.sceneFeatures?.tour360===false;
       destinations.toggleAttribute('data-linked',linked);
       const context = byId('museum-context');

@@ -1,110 +1,187 @@
 import tour from '../project-model/shared/panorama-tour.cjs';
+import PanoramaCards,{element} from './PanoramaCards.js';
 
-// The same controls drive either a museum room change or the next project photo.
+const icons={
+  back:'M19 12H5m6-6-6 6 6 6',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',exit:'M6 6l12 12M6 18L18 6',
+  plus:'M12 4v16M4 12h16',minus:'M4 12h16',origin:'M12 2l8 19-8-4-8 4z',
+  gallery:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  tools:'M3 6h11m4 0h3M3 12h3m4 0h11M3 18h8m4 0h6M14 4v4M10 10v4M11 16v4',
+  web:'M10 5H4v15h15v-6M10 14 21 3M14 3h7v7',info:'M12 10v7m0-11v.7M10 10h2m-2 7h4',
+  image:'M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M15 8h1',
+  video:'M6 4v16l14-8z',audio:'M3 16v-4a9 9 0 0 1 18 0v4M3 13h4v7H5a2 2 0 0 1-2-2zM21 13h-4v7h2a2 2 0 0 0 2-2z',
+  label:'M4 4h9l8 8-9 9-8-8zM9 9h.1',link:'M5 15l7-7 7 7'
+};
+function button(parent,label,icon,fn,style){
+  const b=element('button',parent,undefined,style);
+  b.type='button';b.title=label;b.setAttribute('aria-label',label);
+  if(icon){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+    path.setAttribute('d',icons[icon]);svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    svg.appendChild(path);b.appendChild(svg);
+  }
+  b.onclick=fn;
+  return b;
+}
+
 export default class PanoramaNavigation {
-  constructor({move,exit,unlock}) {
-    this.move=move;
-    this.unlock=unlock;
-    const root=this.root=document.createElement('nav');
-    root.className='st-pano';
-    root.setAttribute('aria-label','Recorrido panorámico');
+  constructor(owner,unlock) {
+    this.owner=owner;this.unlock=unlock;
+    const root=this.root=element('section',document.body,undefined,'st-pano-ui');
     root.hidden=true;
-    for (const type of ['pointerdown','pointerup','mousedown','mouseup','click','wheel','touchstart']) {
+    root.setAttribute('aria-label','Recorrido panorámico');
+    const stage=this.stage=element('div',root,undefined,'st-pano-stage');
+    const bar=element('nav',root,undefined,'st-pano');
+    this.prev=button(bar,'Anterior','prev',()=>this.step(-1));
+    this.title=button(bar,'Ver paradas','gallery',()=>this.toggle(this.drawer.hidden),'st-pano-current');
+    const name=element('span',this.title);
+    this.count=element('small',name);
+    this.label=element('strong',name);this.label.setAttribute('aria-live','polite');
+    this.next=button(bar,'Siguiente','next',()=>this.step(1),'st-pano-next');
+    this.leave=button(bar,'Salir del recorrido','exit',()=>owner.exit());
+    const actions=element('div',root,undefined,'st-pano-actions');
+    this.history=button(actions,'Volver a la vista anterior','back',()=>owner.back());
+    this.history.hidden=true;
+    this.compass=button(actions,'Vista inicial','origin',()=>owner.resetView());
+    button(actions,'Acercar','plus',()=>owner.zoom(1.22));
+    button(actions,'Alejar','minus',()=>owner.zoom(1/1.22));
+    this.tools=button(actions,'Mostrar controles del escenario','tools',()=>{
+      this.unlock();this.chrome=!this.chrome;this.syncChrome();
+    });
+    this.guide=button(root,'Audioguía','audio',()=>owner.select(this.narrator),'st-pano-guide');
+    element('span',this.guide,'Audioguía');
+    const drawer=this.drawer=element('aside',root,undefined,'st-pano-drawer');
+    const tabs=element('div',drawer,undefined,'st-pano-tabs');
+    this.list=element('div',drawer,undefined,'st-pano-list');
+    this.points=element('div',drawer,undefined,'st-pano-points');
+    this.tabs=['Paradas','En esta vista'].map((text,i)=>{
+      const tab=button(tabs,text,null,()=>this.tab(i));tab.textContent=text;return tab;
+    });
+    button(tabs,'Cerrar lista','exit',()=>this.toggle(false));
+    this.cards=new PanoramaCards(owner.ctx,owner.notice);
+    this.edges=['prev','next'].map((icon,i)=>{
+      const edge=button(root,'Girar la vista',icon,()=>owner.face(edge.spot),'st-pano-edge');
+      edge.hidden=true;edge.dataset.side=i?'right':'left';return edge;
+    });
+    this.pointers=new Map();
+    stage.onpointerdown=e=>{
+      if(e.button!==0||owner.busy)return;
+      if(!drawer.hidden){this.toggle(false);return;}
+      const marker=e.target.closest('.st-pano-pin');
+      if(this.pointers.size===0){this.origin={x:e.clientX,y:e.clientY};this.dragged=false;}
+      else this.dragged=true;
+      this.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,marker});
+      stage.setPointerCapture(e.pointerId);
+    };
+    stage.onpointermove=e=>{
+      const current=this.pointers.get(e.pointerId);
+      if(!current)return;
+      const x=e.clientX,y=e.clientY;
+      if(Math.hypot(x-this.origin.x,y-this.origin.y)>6)this.dragged=true;
+      if(this.pointers.size===2){
+        const other=Array.from(this.pointers.values()).find(p=>p!==current);
+        const before=Math.hypot(current.x-other.x,current.y-other.y);
+        if(before>6)owner.zoom(Math.hypot(x-other.x,y-other.y)/before);
+      }else if(this.dragged)owner.pan(x-current.x,y-current.y,stage.clientHeight);
+      current.x=x;current.y=y;
+    };
+    stage.onpointerup=e=>{
+      const p=this.pointers.get(e.pointerId);
+      this.pointers.delete(e.pointerId);
+      if(!this.dragged && p?.marker && Math.hypot(e.clientX-this.origin.x,e.clientY-this.origin.y)<9)p.marker.click();
+    };
+    stage.onlostpointercapture=stage.onpointercancel=e=>{this.dragged=true;this.pointers.delete(e.pointerId);};
+    stage.addEventListener('wheel',e=>{e.preventDefault();owner.zoom(Math.exp(-Math.sign(e.deltaY)*.13));},{passive:false});
+    for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','wheel','touchstart']){
       root.addEventListener(type,e=>e.stopPropagation());
     }
-    function button(parent,label,icon,fn) {
-      const b=document.createElement('button');
-      b.type='button';
-      b.title=label;
-      b.setAttribute('aria-label',label);
-      if (icon) {
-        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-        svg.setAttribute('viewBox','0 0 24 24');
-        svg.setAttribute('aria-hidden','true');
-        const path=document.createElementNS(svg.namespaceURI,'path');
-        path.setAttribute('d',icon);
-        svg.appendChild(path);
-        b.appendChild(svg);
-      }
-      b.onclick=fn;
-      parent.appendChild(b);
-      return b;
-    }
-    this.prev=button(root,'Anterior','M15 5l-7 7 7 7',()=>this.step(-1));
-    const title=this.title=button(root,'Ver paradas',null,()=>this.toggle(this.list.hidden));
-    title.className='st-pano-current';
-    title.setAttribute('aria-expanded','false');
-    this.count=document.createElement('small');
-    this.label=document.createElement('strong');
-    this.label.setAttribute('aria-live','polite');
-    title.append(this.count,this.label);
-    this.next=button(root,'Siguiente','M9 5l7 7-7 7',()=>this.step(1));
-    this.next.className='st-pano-next';
-    this.leave=button(root,'Salir del recorrido','M6 6l12 12M6 18L18 6',exit);
-    this.list=document.createElement('div');
-    this.list.className='st-pano-list';
-    this.list.hidden=true;
-    root.appendChild(this.list);
     this.key=e=>{
-      if(root.hidden || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable=true],dialog')) return;
-      if(e.key==='Escape' && !this.list.hidden) this.toggle(false);
-      else if(e.key==='ArrowRight' || e.key==='ArrowLeft') {
-        if(!e.repeat)this.step(e.key==='ArrowRight'?1:-1);
-      } else return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
+      if(root.hidden||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true],dialog'))return;
+      if(e.key==='Escape'&&!drawer.hidden)this.toggle(false);
+      else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(!e.repeat)this.step(e.key==='ArrowRight'?1:-1);}
+      else if(e.key==='+'||e.key==='-')owner.zoom(e.key==='+'?1.2:1/1.2);
+      else return;
+      e.preventDefault();e.stopImmediatePropagation();
     };
-    this.outside=e=>{if(!this.list.hidden && !root.contains(e.target))this.toggle(false);};
     window.addEventListener('keydown',this.key,true);
-    window.addEventListener('pointerdown',this.outside,true);
-    document.body.appendChild(root);
   }
-  set(stops,index) {
-    this.index=index;
-    this.stops=stops;
-    this.toggle(false);
-    this.label.textContent=stops[index].title;
-    this.count.textContent='360°  ·  '+(index+1)+' de '+stops.length+'   ▴';
-    this.title.setAttribute('aria-label',stops[index].title+', parada '+(index+1)+' de '+stops.length+'. Ver paradas');
-    for(const [button,delta] of [[this.prev,-1],[this.next,1]]) {
-      const text=(delta===1?'Siguiente':'Anterior')+' · '+stops[tour.link(index,delta,stops.length)].title;
-      button.setAttribute('aria-label',text);
-      button.title=text;
+  edge(side,p){
+    const button=this.edges[side];
+    if(button.spot===p)return;
+    button.spot=p;button.hidden=!p;
+    if(p){
+      button.title='Girar hacia '+p.title;
+      button.setAttribute('aria-label',button.title);
+    }
+  }
+  syncChrome(){
+    document.body.classList.toggle('st-pano-focus',!this.root.hidden&&!this.chrome);
+    this.root.classList.toggle('with-tools',!!this.chrome);
+    this.tools.setAttribute('aria-pressed',String(!!this.chrome));
+    this.tools.title=this.chrome?'Ocultar controles':'Mostrar controles del escenario';
+  }
+  set(stops,index,points) {
+    this.cards.close();
+    this.pointers.clear();this.stage.replaceChildren();
+    this.index=index;this.stops=stops;
+    const stop=stops[index];
+    this.count.textContent=(stop.zone||'360°')+'  ·  '+(index+1)+' / '+stops.length;
+    this.label.textContent=stop.title;
+    this.title.setAttribute('aria-label',stop.title+'. Ver paradas y puntos');
+    this.history.hidden=!this.owner.history.length;
+    this.narrator=points.find(p=>p.kind==='audio');
+    this.guide.hidden=!this.narrator;
+    for(const [b,delta] of [[this.prev,-1],[this.next,1]]){
+      b.title=(delta===1?'Siguiente':'Anterior')+' · '+stops[tour.link(index,delta,stops.length)].title;
+      b.setAttribute('aria-label',b.title);
     }
     this.list.replaceChildren();
-    stops.forEach(({title},i)=>{
-      const row=document.createElement('button');
-      row.type='button';
-      const number=document.createElement('small');
-      number.textContent=String(i+1).padStart(2,'0');
-      row.append(number,document.createTextNode(title));
+    stops.forEach(({title,zone},i)=>{
+      const row=button(this.list,title,null,()=>{this.toggle(false);if(i!==index)this.owner.move(i);});
       row.setAttribute('aria-current',i===index?'step':'false');
-      row.onclick=()=>{this.toggle(false);if(i!==index)this.move(i);};
-      this.list.appendChild(row);
+      element('small',row,String(i+1).padStart(2,'0'));
+      const entry=element('span',row,title);
+      if(zone)element('small',entry,zone);
     });
+    this.points.replaceChildren();
+    this.pins=points.map(p=>{
+      const action=()=>{this.toggle(false);this.owner.select(p);};
+      const pin=button(this.stage,p.title,p.kind,action,'st-pano-pin');
+      pin.dataset.kind=p.kind;
+      if(p.kind==='link')pin.style.setProperty('--turn',(p.turn||0)+'deg');
+      element('span',pin,p.title);
+      const row=button(this.points,p.title,p.kind,action);
+      const caption=element('span',row,p.title);
+      element('small',caption,tour.types[p.kind]);
+      return pin;
+    });
+    this.tabs[1].disabled=!points.length;
+    this.tab(0);this.toggle(false);
   }
-  toggle(open) {
+  tab(i){
+    this.list.hidden=i!==0;this.points.hidden=i===0;
+    this.tabs.forEach((b,n)=>b.setAttribute('aria-selected',String(n===i)));
+  }
+  toggle(open){
     if(open)this.unlock();
-    this.list.hidden=!open;
-    this.title.setAttribute('aria-expanded',String(open));
-    if(open)this.list.children[this.index]?.scrollIntoView?.({block:'nearest'});
+    this.drawer.hidden=!open;this.title.setAttribute('aria-expanded',String(open));
+    if(open&&!this.list.hidden)this.list.children[this.index]?.scrollIntoView?.({block:'nearest'});
   }
-  step(delta) {
-    if (!this.root.hidden && !this.next.disabled) this.move(tour.link(this.index,delta,this.stops.length));
+  step(delta){
+    if(!this.root.hidden&&!this.next.disabled)this.owner.move(tour.link(this.index,delta,this.stops.length));
   }
-  show(visible,busy) {
-    if(this.root.hidden===visible) {
-      this.root.hidden=!visible;
-      if(!visible)this.toggle(false);
+  show(visible,busy){
+    if(this.root.hidden===visible){
+      this.root.hidden=!visible;this.syncChrome();
+      if(!visible){this.pointers.clear();this.toggle(false);if(!this.owner.ctx.vrMode)this.cards.close();}
     }
-    if (this.next.disabled===busy)return;
+    if(this.next.disabled===busy)return;
     this.root.setAttribute('aria-busy',String(busy));
     this.next.disabled=this.prev.disabled=this.title.disabled=busy;
-    if (busy) this.toggle(false);
+    if(busy)this.toggle(false);
   }
-  dispose() {
+  dispose(){
     window.removeEventListener('keydown',this.key,true);
-    window.removeEventListener('pointerdown',this.outside,true);
-    this.root.remove();
+    this.cards.dispose();this.root.remove();
+    document.body.classList.remove('st-pano-focus');
   }
 }

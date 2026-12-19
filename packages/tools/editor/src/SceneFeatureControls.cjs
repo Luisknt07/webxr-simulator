@@ -33,7 +33,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     control.title = detail;
     settings.set(id,control);
   }
-  const tour = mountPanoramaControls({editor,environment,form,assertCurrent,guard,node,button,field,select});
+  const tour = mountPanoramaControls({editor,environment,form,container,assertCurrent,guard,node,button,field,select});
   const message = field(form,'Mensaje de Jarvis en el recorrido',environment.jarvisMessage || '');
   message.name = 'jarvisMessage';
   message.maxLength = 360;

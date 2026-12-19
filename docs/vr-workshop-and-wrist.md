@@ -267,37 +267,71 @@ La fidelidad depende de la escala y geometría del modelo y, al marcar puntos,
 de la resolución del puntero y el seguimiento del dispositivo. Mostrar mm
 como unidad no garantiza una precisión física de un milímetro.
 
-## Recorridos con fotos 360°
+## Visitas interiores y panoramas 360°
 
-En la demo, entra en **Sala principal → Menú → Navegación → Recorrido 360°**
-o selecciona una de las seis esferas del museo. Las fotos muestran lugares
-distintos. Para simular una caminata, toma panorámicas del mismo espacio en
-puntos consecutivos a una altura similar.
+En la **Sala principal → Menú → Navegación** hay dos ejemplos.
 
-1. En el editor, abre **Escenario → Configurar entorno y funciones…**. Verifica
-   que **Recorrido 360°** esté activo en el nivel. La administración puede
-   permitirlo, dejarlo como opcional o bloquearlo.
-2. En **Recorrido 360°**, usa **Importar fotos 360°…** o elige una imagen ya
-   importada y pulsa **Añadir parada**. Se admiten de 2 a 24 imágenes
-   equirectangulares 2:1 en JPG, PNG o WebP. Una foto de 4096 × 2048 sirve.
-3. Elige cada **Parada**, escribe su nombre y ordénala con **Subir** o
-   **Bajar**. En **Al pulsar la foto**, elige si vas a marcar el centro de la
-   vista inicial o la flecha de avance. Pulsa la vista previa. La línea
-   discontinua marca el centro y la flecha señala hacia dónde se continúa.
-   Puedes afinar los tres ángulos en grados.
-4. Pulsa **Aplicar entorno**, **Guardar** y **Probar**. La ruta se abre al
-   entrar al nivel. La última foto enlaza con la primera. La × regresa al
-   espacio 3D. Para volver a abrir las fotos usa **Recorrido 360°**.
-5. Para conservar la ruta sin mostrarla, desactiva la función en ese nivel.
-   Para retirarla, quita todas las paradas y vuelve a aplicar y guardar.
-   **Quitar** conserva el archivo en la biblioteca.
+- **Visita interior** recorre cinco puntos de la planta baja en tiempo real.
+  Cada flecha se proyecta en la posición del suelo a la que te llevará.
+- **Recorrido 360°** enlaza las seis fotografías turísticas de la colección.
+  Son lugares diferentes. La flecha indica el destino de cada visita.
 
-En escritorio y móvil, usa **Anterior** y **Siguiente** o pulsa el nombre de
-la parada para ver la lista. También puedes avanzar y retroceder con las
-flechas derecha e izquierda del teclado. Arrastrar para mirar no elige una
-parada. En realidad virtual, apunta a una flecha o a **Salir** y selecciona.
-El menú de RV permite reabrir las fotos del proyecto. Cada visitante elige su
-propia vista. Una foto no contiene profundidad ni dimensiones medibles.
+Arrastra para mirar y usa la rueda o dos dedos para ampliar. La brújula
+recupera el encuadre inicial. Pulsa una flecha en la imagen para ir al lugar
+indicado y la flecha superior izquierda para deshacer ese desplazamiento.
+El nombre de la parada abre **Paradas** y **En esta vista**. Esta segunda
+pestaña permite descubrir puntos que quedan detrás del visitante. Las
+flechas de la barra inferior y las teclas de dirección recorren las fotos
+por orden. La última vuelve a la primera. La × sale de la visita.
+
+### Preparar una visita de un edificio
+
+1. Toma fotos esféricas a la misma altura y coloca la cámara a ambos lados
+   de las puertas y en los cruces. Evita saltos grandes entre fotos.
+2. En el editor, ve a **Escenario → Configurar entorno y funciones…**.
+   Activa **Recorrido 360°** en ese nivel. El administrador puede permitirlo,
+   dejarlo opcional o bloquearlo globalmente.
+3. Importa de 2 a 48 fotos equirectangulares 2:1 en JPG, PNG o WebP, por
+   ejemplo de 4096 × 2048. También puedes reutilizar imágenes importadas.
+   Pon nombre a las paradas. **Subir** y **Bajar** cambian la lista sin
+   alterar los destinos.
+4. Elige la foto del pasillo y abre **Editar puntos y vistas 360°**.
+   Escribe la planta o zona, gira la foto y pulsa **Fijar vista inicial**.
+   Pulsa sobre la puerta de la cocina. En **Destino**, elige Cocina.
+   En **Elegir vista de llegada**, gira la foto de la cocina y pulsa **Usar
+   esta llegada** o pulsa directamente donde quieres centrar la vista.
+   Este encuadre pertenece al enlace que acabas de crear.
+5. **Crear punto de regreso** abre la foto de la cocina con un enlace al
+   pasillo. Se coloca inicialmente a espaldas del visitante. Muévelo a la
+   puerta real y ajusta su llegada si es necesario. Cambia de foto en el
+   selector superior y usa **+ Nuevo** para agregar más salidas.
+6. Para mover un punto existente, selecciónalo por su número o en **Punto
+   activo** y pulsa la nueva posición. Puedes afinar dirección, altura y
+   rotación de la flecha en grados. Cada foto admite hasta 32 puntos.
+7. Pulsa **Guardar puntos → Aplicar entorno → Guardar → Probar**. Cerrar
+   la ventana con **Cancelar** descarta las ediciones de los puntos. Los
+   archivos importados siguen en la biblioteca.
+8. Desactivar la función conserva el recorrido. **Eliminar punto** borra
+   únicamente el punto seleccionado. **Quitar** una parada retira también
+   los enlaces que iban a ella y conserva los archivos originales.
+
+### Información y audioguías
+
+El tipo **Etiqueta** deja el nombre a la vista. **Ficha informativa** combina
+texto, foto, dirección HTTPS, grabación y vídeo. También hay puntos de
+**Fotografía**, **Sitio web**, **Vídeo** y **Audioguía**. Carga los archivos
+en el punto o elígelos de la biblioteca. Se admiten MP4 y WebM para vídeo,
+y MP3, WAV, OGG, AAC, M4A y FLAC para audio, según el códec del dispositivo.
+La primera audioguía de cada foto tiene un acceso directo. Si escribes un
+guion sin grabación, se puede leer con la voz disponible en el navegador.
+Al cerrar la ficha o cambiar de parada se detiene la reproducción.
+
+Las páginas externas se abren a petición del visitante. Si el sitio impide
+la vista incrustada, usa el enlace para abrirlo en otra pestaña. En RV se
+puede apuntar a los puntos y seleccionar la ficha para cerrarla. Las
+páginas completas requieren el navegador. Cada visitante elige su vista.
+La foto es esférica y carece de escala o profundidad medible. En las fotos
+importadas, la dirección de cada enlace se coloca manualmente.
 
 ## Construcción modular
 

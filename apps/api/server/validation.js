@@ -221,12 +221,8 @@ function validateDocument(data, normalizeImport) {
     try {
       result.studio = require('../../../packages/project-model/shared/studio-document').normalize(data.studio);
       const tour = require('../../../packages/project-model/shared/panorama-tour.cjs');
-      const photos = new Set(result.imports.filter(entry=>tour.supported(entry.path)).map(entry=>entry.id));
-      for (const level of result.studio.environments || []) {
-        for (const stop of level.tour360 || []) {
-          if (!photos.has(stop.asset)) throw Error('Falta una imagen del recorrido 360°.');
-        }
-      }
+      const files = new Map(result.imports.map(file=>[file.id,file.path]));
+      for (const level of result.studio.environments || []) tour.validateFiles(level.tour360,files);
     }
     catch (error) { invalid(error.message); }
   }

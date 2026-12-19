@@ -746,7 +746,7 @@ function updateKeyboardMovement(delta) {
   const mobile = context.mobileNavigation ? context.mobileNavigation.consume() : {forward: 0, right: 0, vertical: 0};
   if (controls.addLookDelta && (mobile.lookX || mobile.lookY)) controls.addLookDelta(mobile.lookX || 0, mobile.lookY || 0, touchRadians(window));
   if (controls.update) controls.update(delta);
-  if (context.drivingVehicle || context.projectPanoramas?.view) return;
+  if (context.drivingVehicle || context.projectPanoramas?.view || context.panoramaTour?.focused) return;
   if (context.studioLocomotion === 'teleport' && !context.desktopFlight) return;
 
   context.cameraRig.updateMatrixWorld(true);

@@ -1,0 +1,122 @@
+import tour from '../project-model/shared/panorama-tour.cjs';
+
+export function element(tag,parent,text,className) {
+  const node=document.createElement(tag);
+  if(text!==undefined)node.textContent=text;
+  if(className)node.className=className;
+  if(parent)parent.appendChild(node);
+  return node;
+}
+
+// Only resolve media owned by this project. External sites require an explicit
+// action, including for a preview. Stop playback on close, navigation or unload.
+export default class PanoramaCards {
+  constructor(ctx,notice){
+    this.ctx=ctx;
+    this.notice=notice;
+    const dialog=this.dialog=element('dialog',document.body,undefined,'st-pano-card');
+    dialog.setAttribute('aria-label','Información del recorrido');
+    dialog.oncancel=e=>{e.preventDefault();this.close();};
+    dialog.onclick=e=>{if(e.target===dialog)this.close();};
+    dialog.onkeydown=e=>e.stopPropagation();
+  }
+  file(id,kind) {
+    const library=this.ctx.editor?.library;
+    const entry=library?.getEntry(id);
+    if(!entry?.id||!tour.media[kind](entry.name))throw Error('Falta el recurso multimedia del proyecto.');
+    return library.getURL(entry);
+  }
+  stopVoice(){
+    if(this.voice){
+      this.voice.onend=this.voice.onerror=null;
+      this.voice=null;
+      window.speechSynthesis.cancel();
+    }
+  }
+  speak(body,button) {
+    if(this.voice){
+      this.stopVoice();
+      if(button)button.textContent='Escuchar';
+      return;
+    }
+    if(!window.speechSynthesis || !window.SpeechSynthesisUtterance){
+      this.notice('No hay voz disponible en este dispositivo. Puedes leer el texto de la guía.');
+      return;
+    }
+    const utterance=this.voice=new SpeechSynthesisUtterance(body);
+    utterance.lang='es-ES';
+    utterance.rate=.96;
+    utterance.onend=utterance.onerror=()=>{
+      this.voice=null;
+      if(button)button.textContent='Escuchar';
+    };
+    if(button)button.textContent='Detener lectura';
+    window.speechSynthesis.speak(utterance);
+  }
+  close(){
+    this.stopVoice();
+    for(const player of this.dialog.querySelectorAll('audio,video')){
+      player.pause();player.removeAttribute('src');player.load();
+    }
+    if(this.dialog.open)this.dialog.close();
+    this.dialog.replaceChildren();
+    this.point=null;
+  }
+  open(point){
+    this.close();
+    this.point=point;
+    const {dialog}=this;
+    try {
+      const panel=element('article',dialog);
+      const top=element('header',panel);
+      element('small',top,tour.types[point.kind]);
+      const close=element('button',top,'×');
+      close.setAttribute('aria-label','Cerrar ficha');close.onclick=()=>this.close();
+      element('h2',panel,point.title);
+      if(point.image || point.poster){
+        const img=element('img',panel);
+        img.alt=point.title;
+        img.src=point.poster||this.file(point.image,'image');
+        img.onclick=()=>img.classList.toggle('expanded');
+        img.onerror=()=>img.replaceWith(document.createTextNode('Imagen no disponible.'));
+      }
+      if(point.body)element('p',panel,point.body);
+      for(const type of ['audio','video']){
+        if(!point[type])continue;
+        const player=element(type,panel);
+        player.controls=true;player.playsInline=true;
+        player.preload='metadata';player.src=this.file(point[type],type);
+        player.onplay=()=>{
+          this.stopVoice();
+          for(const other of panel.querySelectorAll('audio,video'))if(other!==player)other.pause();
+        };
+        player.onerror=()=>{
+          if(player.isConnected)element('p',panel,'El navegador no puede reproducir este archivo.');
+        };
+        if(point.kind===type || this.ctx.vrMode && (type==='video'||!point.video))player.play().catch(()=>{});
+      }
+      if(point.url){
+        const url=tour.website(point.url);
+        const links=element('footer',panel);
+        const preview=element('button',links,'Vista previa');
+        const outside=element('a',links,'Abrir '+new URL(url).hostname+' ↗');
+        outside.href=url;outside.target='_blank';outside.rel='noopener noreferrer';
+        preview.onclick=()=>{
+          const frame=element('iframe',panel);
+          frame.title=point.title;frame.referrerPolicy='no-referrer';
+          frame.setAttribute('sandbox','allow-scripts');
+          frame.src=url;
+          preview.remove();
+          element('small',panel,'Si el sitio impide la vista previa, ábrelo en otra pestaña.');
+        };
+      }
+      if(point.body && !point.audio && !point.video && window.speechSynthesis){
+        const button=element('button',panel,'Escuchar','st-pano-listen');
+        button.onclick=()=>this.speak(point.body,button);
+        if(point.kind==='audio')button.click();
+      }
+      if(!this.ctx.vrMode)dialog.showModal();
+    }catch(error){this.close();this.notice(error.message);}
+  }
+  dispose(){this.close();this.dialog.remove();}
+}

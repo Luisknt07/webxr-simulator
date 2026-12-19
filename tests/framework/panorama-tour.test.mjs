@@ -58,3 +58,63 @@ test('only valid photos and finite, bounded project stops are allowed',()=>{
     assert.throws(()=>tour.normalize([route[0],{...route[1],...invalid}]));
   }
 });
+
+function connected(){
+  const rows=tour.editable([...route,{asset:'stop-a',title:'Vestíbulo'}]);
+  rows[0].points=[
+    {kind:'link',title:'Puerta',to:rows[1].id,yaw:12.3,pitch:-17.5,turn:23,arrival:{yaw:-171.5,pitch:5.2}},
+    {kind:'link',title:'Escalera',to:rows[2].id,yaw:-14,pitch:-10},
+    {kind:'info',title:'Plano',body:'Planta baja',image:'stop-a',audio:'guide',url:'https://example.org/map',yaw:56,pitch:5}
+  ];
+  return rows;
+}
+test('links retain the view, heading and entrance after reordering identical files and removing a stop',()=>{
+  const rows=connected();
+  const [start,patio,hall]=rows;
+  const moved=tour.normalize([start,hall,patio]);
+  const pins=tour.resolve(moved,0);
+  assert.deepEqual(pins.map(p=>p.target),[2,1,undefined]);
+  assert.deepEqual(pins[0].arrival,{yaw:-171.5,pitch:5.2});
+  tour.remove(moved,2);
+  assert.deepEqual(tour.resolve(moved,0).map(p=>p.title),['Escalera','Plano']);
+  assert.doesNotThrow(()=>tour.normalize(moved));
+});
+test('editing legacy routes adds stable ids without rewriting the source document',()=>{
+  const rows=tour.editable(tour.normalize(route));
+  assert.equal(route[0].points,undefined);
+  assert.notEqual(rows[0].id,rows[1].id);
+  assert.equal(tour.resolve(rows,1)[0].target,0);
+  assert.equal(tour.resolve(rows,1)[0].yaw,-175);
+  assert.deepEqual(tour.editable(rows),rows);
+});
+test('saved cards keep local image and audio links and reject absent or mismatched assets',()=>{
+  const data=project();
+  data.studio.environments[0].tour360=connected();
+  assert.throws(()=>validateDocument(data,x=>x),/Plano/);
+  data.imports.push({id:'guide',path:'narracion.mp3'});
+  const saved=validateDocument(data,x=>x);
+  assert.deepEqual(saved.studio.environments[0].tour360[0].points,connected()[0].points);
+  data.imports[2].path='guia.jpg';
+  assert.throws(()=>validateDocument(data,x=>x),/Plano/);
+});
+test('bad destinations, untrusted schemes, impossible views and unsupported card types fail validation',()=>{
+  const rows=connected();
+  for(const patch of [{to:rows[0].id},{to:'missing'},{arrival:{yaw:-181,pitch:0}},{pitch:Infinity},{turn:400}]){
+    const invalid=connected();Object.assign(invalid[0].points[0],patch);
+    assert.throws(()=>tour.normalize(invalid));
+  }
+  for(const patch of [{kind:'embed'},{url:'javascript:alert(1)'},{url:'data:text/html,123'},{url:'https://name@example.org/'},{kind:'video'},{body:'x'.repeat(1401)}]){
+    const invalid=connected();Object.assign(invalid[0].points[2],patch);
+    assert.throws(()=>tour.normalize(invalid));
+  }
+  rows[1].id=rows[2].id;
+  assert.throws(()=>tour.normalize(rows));
+});
+test('photo, label, audio script, video and web cards work without automatic links',()=>{
+  const rows=connected();
+  rows[2].points=['image','video','audio','label','web'].map(kind=>({kind,title:kind,yaw:0,pitch:-5,
+    ...({image:{image:'stop-a'},video:{video:'clip'},audio:{body:'Bienvenidos'},web:{url:'https://example.org/'}}[kind]||{})}));
+  const normalized=tour.normalize(rows);
+  assert.deepEqual(tour.resolve(normalized,2).map(p=>p.kind),['image','video','audio','label','web']);
+  tour.validateFiles(normalized,new Map([['stop-a','a.jpg'],['stop-b','b.png'],['guide','guide.m4a'],['clip','movie.webm']]));
+});

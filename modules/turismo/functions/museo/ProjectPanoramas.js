@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {museumTour} from './TourStops.js';
 import PanoramaTour from './PanoramaTour.js';
 import tour from '../../../../packages/project-model/shared/panorama-tour.cjs';
 import {nativeBehavior} from '../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
@@ -48,7 +49,7 @@ export default class ProjectPanoramas {
       this.room=room;this.version=editor.projectGeneration;
       this.stops=stops;this.portal=portal;
       this.autoStart=!!stops;
-      if(portal)this.nav.show(tour.gallery,index);
+      if(portal)this.nav.show(museumTour,index);
     }
     if(this.autoStart && !this.blocked)this.start();
     const hidden=!stops || !!this.overlay || this.loading || this.blocked || ctx.vrMode;
@@ -92,11 +93,8 @@ export default class ProjectPanoramas {
       const {photo}=this;
       photo.material.map?.dispose();
       photo.material.map=texture;
-      const heading=this.nav.bearing();
-      // The midline of this inverted sphere is at -X. Centre the chosen
-      // longitude on the current gaze without turning the user's head.
-      photo.rotation.y=(stop.heading-90)*Math.PI/180-heading;
-      this.nav.show(stops,index,this.overlay,heading);
+      if(!this.nav.active)this.savedCamera=this.ctx.camera.quaternion.clone();
+      this.nav.show(stops,index,this.overlay,photo);
     } catch(error) {
       if(serial===this.serial)throw Error('No se pudo abrir «'+stop.title+'». '+error.message);
     } finally {
@@ -136,6 +134,8 @@ export default class ProjectPanoramas {
     this.loading=false;
     this.nav.hide();
     if(!this.overlay)return;
+    if(this.savedCamera&&!this.ctx.vrMode)this.ctx.camera.quaternion.copy(this.savedCamera);
+    this.savedCamera=null;
     this.photo.material.map?.dispose();
     for(const mesh of [this.photo,...this.pointers]){
       mesh.geometry.dispose();mesh.material.dispose();
