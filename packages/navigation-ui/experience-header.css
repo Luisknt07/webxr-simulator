@@ -494,6 +494,10 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-stage canvas{outline:none;cursor:grab}
 .scan-stage canvas:active{cursor:grabbing}
 .scan-stage:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(#05141d80,transparent 19%,transparent 77%,#021019b8)}
+.scan-viewport.cinema>header,.scan-viewport.cinema>footer,.scan-viewport.cinema .scan-group{display:none}
+.scan-viewport.cinema .scan-stage:after{background:radial-gradient(ellipse at center,transparent 55%,#09141625)}
+.st-scan .scan-cinema-exit{position:absolute;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));background:#0b2129d6;border:1px solid #ffffff42}
+.st-scan .scan-cinema{background:#285650}
 .st-scan header,.st-scan footer,.scan-row,.scan-tools,.st-scan nav{display:flex;align-items:center;gap:8px}
 .st-scan header{justify-content:space-between}
 .scan-viewport>header{position:absolute;top:calc(16px + env(safe-area-inset-top));left:18px;right:18px;gap:10px;pointer-events:none}

@@ -1,7 +1,8 @@
 'use strict';
 const root='modules/turismo/assets/clouds/';
 const photos=['visita-exterior.webp','visita-interior.webp'];
-const files=['edificio.copc.laz','edificio.glb',...photos,'NOTICE.txt'].map(f=>root+f);
+const park=root+'parque.webp',terrain=root+'terreno.webp';
+const files=['edificio.copc.laz','edificio.glb',...photos,'NOTICE.txt'].map(f=>root+f).concat(park,terrain);
 function route(entries=photos.map((_,i)=>({id:'photo-'+i}))){
   const exterior={yaw:142,pitch:15},interior={yaw:-54,pitch:3};
   return [
@@ -13,4 +14,5 @@ function route(entries=photos.map((_,i)=>({id:'photo-'+i}))){
         {kind:'info',title:'Bóveda de madera',yaw:-25,pitch:32,body:'Gira la vista hacia arriba para seguir la curvatura del techo. Detrás de ti está el púlpito.'}]}
   ];
 }
-module.exports={files,photos:photos.map(f=>root+f),route,building:root+'edificio.glb'};
+const url=path=>path+'?v=film-2';
+module.exports={url,files,park,terrain,photos:photos.map(f=>root+f),route,building:root+'edificio.glb'};

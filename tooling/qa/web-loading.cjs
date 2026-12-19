@@ -260,7 +260,7 @@ async function checkCloudHeadset(b,click){
 
 async function checkCloudTour(b,mobile){
   const click=sel=>clickSceneControl(b,sel,mobile);
-  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>/edificio[.](copc[.]laz|glb)|visita-(exterior|interior)[.]webp/.test(e.name))'),'Carga prematura del escaneo.');
+  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>/edificio[.](copc[.]laz|glb)|(parque|terreno|visita-exterior|visita-interior)[.]webp/.test(e.name))'),'Carga prematura del escaneo.');
   await click('#viewer-menu-toggle');
   await b.until(()=>b.evaluate('document.getElementById("menu-cloud").offsetWidth>0'),'No aparece la visita de dron.');
   if(!mobile)await installCloudHeadset(b);
@@ -274,6 +274,24 @@ async function checkCloudTour(b,mobile){
   const n=await b.evaluate('Number(document.querySelector(".scan-heading small").textContent.replace(/[^0-9]/g,""))');
   assert(n>40000&&n<=(mobile?280000:800000));
   await b.until(()=>b.evaluate('document.querySelector(".scan-stage").dataset.appearance==="surface"'),'No se mostró la superficie del edificio.',45000);
+  const environment=mode=>b.until(()=>b.call(mode=>document.querySelector('.scan-stage')?.dataset.environment===mode,mode),'No se aplicó el entorno '+mode,30000);
+  await environment('park');
+  await b.call(()=>{
+    const select=document.querySelector('[name=cloud-background]');
+    select.value='off';select.dispatchEvent(new Event('change'));
+  });
+  await environment('off');
+  await b.call(()=>{
+    const select=document.querySelector('[name=cloud-background]');
+    select.value='park';select.dispatchEvent(new Event('change'));
+  });
+  await environment('park');
+  if(await b.evaluate('!document.querySelector(".scan-cinema").hidden')){
+    await click('.scan-cinema');
+    await b.until(()=>b.evaluate('!!document.querySelector(".scan-viewport.cinema") && !document.querySelector(".scan-cinema-exit").hidden'),'No empezó el barrido de cámara.');
+    await click('.scan-cinema-exit');
+    await b.until(()=>b.evaluate('!document.querySelector(".scan-viewport.cinema")'),'No se pudo interrumpir el barrido.');
+  }
   for(const mode of ['smooth','points','auto']){
     await b.call(mode=>{
       const select=document.querySelector('[name=cloud-finish]');

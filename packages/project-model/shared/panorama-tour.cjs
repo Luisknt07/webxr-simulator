@@ -1,7 +1,7 @@
 'use strict';
 const cloud=require('./point-cloud.cjs');
 const geo=require('./panorama-geo.cjs');
-const {AUDIO}=require('../../render-three/schema/asset-limits.js');
+const {AUDIO,isPanorama:supported}=require('../../render-three/schema/asset-limits.js');
 
 const gallery = [
   ['panoramastereo','Panorama estéreo'],
@@ -14,7 +14,6 @@ const gallery = [
 
 const limit=48, maxPoints=32;
 const types=Object.freeze({link:'Ir a otra vista',info:'Ficha informativa',label:'Etiqueta',image:'Fotografía',audio:'Audioguía',web:'Sitio web',video:'Vídeo'});
-const supported=name=>/\.(?:jpe?g|png|webp)$/i.test(name);
 const isAudio=name=>AUDIO.extensions.includes(String(name).split('.').pop().toLowerCase());
 const isVideo=name=>/\.(?:mp4|webm)$/i.test(name);
 const media={image:supported,audio:isAudio,video:isVideo};

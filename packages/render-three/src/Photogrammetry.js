@@ -1,3 +1,4 @@
+import {ScanEnvironment} from './ScanEnvironment.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {CloudSurface,clipping} from './CloudSurface.js';
@@ -124,6 +125,7 @@ export class Photogrammetry {
     this.world=new THREE.Group();this.content.add(this.world);
     this.points=new THREE.Group();this.world.add(this.points);
     this.surfaceURL=events.surfaceURL;
+    if(this.surfaceURL)this.environment=new ScanEnvironment(this);
     this.contacts=new CloudContacts();this.outlines=[];
     this.baseLimit=this.limit;
     this.camera=new THREE.PerspectiveCamera(52,1,.00025,50);
@@ -191,6 +193,7 @@ export class Photogrammetry {
     }
     const textured=useTexture&&!!this.surface?.ready;
     if(this.surface?.ready)this.surface.group.visible=textured;
+    this.environment?.sync(textured);
     this.points.visible=!textured;u.smoothPoints.value=s.finish!=='points';
     if(textured&&this.blend){this.blend.dispose();this.blend=null;}
     this.events.appearance(textured?'surface':s.finish==='points'?'points':'smooth');
@@ -332,6 +335,22 @@ export class Photogrammetry {
       if(t===1)this.motion=null;
     };
   }
+  sweep(views,finish){
+    if(this.xr||views.length<2)return;
+    this.fly(views[0],false);
+    const path=field=>new THREE.CatmullRomCurve3(views.map(v=>vec(v[field])),false,'centripetal');
+    const eye=path('pos'),aim=path('target'),focus=new V();
+    const start=performance.now(),duration=(views.length-1)*4050;
+    this.motion=now=>{
+      const t=clamp((now-start)/duration,0,1);
+      const f=t*t*(3-2*t);
+      eye.getPoint(f,this.camera.position);
+      aim.getPoint(f,focus);
+      if(this.camera.position.distanceToSquared(focus)>1e-9)this.control.target.copy(focus);
+      this.control.update();
+      if(t===1){this.motion=null;finish();}
+    };
+  }
   follow(dest,dt){
     if(this.xr)return;
     this.keys.clear();this.motion=null;
@@ -455,7 +474,7 @@ export class Photogrammetry {
     }
   }
   dispose(){
-    this.closed=true;this.surface?.dispose();this.blend?.dispose();
+    this.closed=true;this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
     clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();

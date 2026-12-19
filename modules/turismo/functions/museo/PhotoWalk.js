@@ -10,7 +10,7 @@ export class PhotoWalk {
   }
   async visit(index){
     const {ctx}=this,nav=ctx.panoramaTour,serial=++this.serial;
-    const texture=await loadPanorama(samples.photos[index],ctx.renderer);
+    const texture=await loadPanorama(samples.url(samples.photos[index]),ctx.renderer);
     if(this.serial!==serial){texture.dispose();return;}
     if(this.scene)await nav.cover();
     if(this.serial!==serial){texture.dispose();return;}

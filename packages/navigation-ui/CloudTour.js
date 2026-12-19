@@ -22,7 +22,9 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
   const url=sample?cloud.samplePath:library.getURL(entry);
   const companion=data.surface&&library?.getEntry(data.surface);
-  const surfaceURL=companion?library.getURL(companion):sample?cloud.sampleSurface:null;
+  const surfaceURL=companion?library.getURL(companion):sample?cloud.sampleURL(cloud.sampleSurface):null;
+  const environments=new Map();
+  for(const file of library?.imports||[])if(cloud.isPanorama(file.path))environments.set(file.id,file);
   const dialog=node(document.body,'dialog',undefined,'st-scan');
   dialog.setAttribute('aria-label',edit?'Editar recorrido 3D':'Recorrido 3D');
   const shell=node(dialog,'div',undefined,'scan-layout');
@@ -102,6 +104,21 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>engine.keys.delete(code);
   }
   const panelBtn=action(controls,edit?'Ajustes':'Vista',()=>togglePanel(panel.hidden));
+  const leaveCinema=action(scene,'Salir de cine',()=>stop(),'scan-cinema-exit');
+  leaveCinema.hidden=true;
+  const cinema=action(controls,'Cine',()=>{
+    if(!ready||engine.xr||data.views.length<2)return;
+    stop();group?.release();
+    if(engine.walking)walk.click();
+    togglePanel(false);hint.hidden=help.hidden=note.hidden=true;
+    current=0;renderViews();
+    scene.classList.add('cinema');leaveCinema.hidden=false;
+    leaveCinema.focus({preventScroll:true});
+    const sequence=sample&&!library?cloud.approach():data.views;
+    engine.sweep(sequence,()=>{current=data.views.length-1;stop();renderViews();});
+  },'scan-cinema');
+  cinema.title='Ver la ruta con movimiento continuo de cámara';
+  cinema.disabled=true;
   action(controls,'?',()=>{if(!help.hidden){help.hidden=true;return;}togglePanel(false);help.hidden=false;}).title='Ayuda para moverse';
   action(controls,'Cerrar ×',close,'scan-close');
   const prev=action(bar,'❮',()=>step(-1));
@@ -121,7 +138,13 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     const by=node(scene,'a','Vuelo de Matthew Guertin · CC BY 4.0','scan-credit');
     by.href=credits.href;by.target='_blank';by.rel='noopener';
   }
-  function stop(){clearTimeout(playTimer);auto=false;play.textContent='▶ Recorrer';}
+  function stop(){
+    clearTimeout(playTimer);auto=false;play.textContent='▶ Recorrer';
+    if(!leaveCinema.hidden){
+      engine.motion=null;leaveCinema.hidden=true;
+      scene.classList.remove('cinema');cinema.focus({preventScroll:true});
+    }
+  }
   function step(delta){
     if(!data.views.length)return;
     stop();go((current+delta+data.views.length)%data.views.length);
@@ -146,6 +169,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     if(active)timeline.scrollLeft=active.offsetLeft-(timeline.clientWidth-active.clientWidth)/2;
     tour.hidden=!cursor();
     play.hidden=prev.hidden=next.hidden=data.views.length<2;
+    cinema.hidden=data.views.length<2||matchMedia('(prefers-reduced-motion: reduce)').matches;
     photo.hidden=!onPhoto||!cursor()?.stop;
     if(!visits)return;
     visits.replaceChildren();
@@ -211,6 +235,24 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   const dot=node(options,'label','Tamaño del punto'),size=node(dot,'input');
   Object.assign(size,{type:'range',name:'cloud-size',min:.35,max:3,step:.05,value:data.size});
   size.oninput=()=>change('size',Number(size.value));
+  const lighting=node(options,'details');
+  node(lighting,'summary','Entorno, reflejos y exposición');
+  const groupFields=node(lighting,'div',undefined,'scan-fields');
+  const choices={off:'Solo captura',park:'Parque · entorno de referencia'};
+  for(const [id,file] of environments)if(edit||id===data.panorama)choices['file-'+id]=file.name||file.path;
+  const backdrop=select(groupFields,'Fondo 360°',choices,data.background==='panorama'?'file-'+data.panorama:data.background,v=>{
+    if(v.startsWith('file-')){data.panorama=v.slice(5);data.background='panorama';}
+    else{delete data.panorama;data.background=v;}
+    engine?.update();
+  });
+  backdrop.name='cloud-background';
+  for(const [key,label,min,max,step] of [['rotation','Giro del entorno',-180,180,1],['reflection','Reflejo de los materiales',0,1,.05],['exposure','Exposición',-2,2,.1]]){
+    const row=node(groupFields,'label'),value=node(row,'span'),slider=node(row,'input');
+    Object.assign(slider,{type:'range',name:'cloud-'+key,min,max,step,value:data[key]});
+    const display=()=>{value.textContent=label+' · '+(key==='rotation'?data[key]+'°':key==='reflection'?Math.round(data[key]*100)+' %':data[key].toFixed(1)+' EV');};
+    slider.oninput=()=>{change(key,Number(slider.value));display();};display();
+  }
+  node(groupFields,'small','El parque es una ambientación. Los reflejos se aplican a materiales de vidrio y metal.'+(edit?' Puedes elegir una imagen 360° de Recursos.':''));
   if(edit){
     select(options,'Eje vertical',{'z':'Z · Topografía','y':'Y · Modelo 3D'},data.up,v=>change('up',v)).name='cloud-up';
     select(options,'Detalle al abrir',{'auto':'Adaptable','light':'Ligero','high':'Alto'},data.detail,v=>change('detail',v)).name='cloud-detail';
@@ -286,6 +328,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     e.stopPropagation();if(!engine)return;
     if(engine.xr)return;
     if(e.type==='keyup'){engine.keys.delete(e.code);return;}
+    if(!leaveCinema.hidden&&e.code==='Escape'){e.preventDefault();stop();return;}
     if(['INPUT','SELECT'].includes(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
     if(['KeyA','KeyD','KeyS','KeyW','KeyQ','KeyE','ShiftLeft'].includes(e.code)){
       e.preventDefault();engine.interrupt();engine.keys.add(e.code);
@@ -298,10 +341,14 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   try{
     engine=new Photogrammetry(stage,data,{url},{
       surfaceURL,
+      panoramaURL:id=>environments.has(id)?library.getURL(environments.get(id)):null,
+      lighting:mode=>{stage.dataset.environment=mode;},
+      lightingError:reason=>message(reason),
       surfaceError:reason=>message('Se conservan los puntos. '+reason),
       appearance:mode=>{
         stage.dataset.appearance=mode;
         dot.hidden=mode==='surface';
+        lighting.hidden=mode!=='surface';
         meta.querySelector('strong').textContent=sample?(mode==='surface'?'Edificio · Textura real':'Edificio · Vuelo de dron'):entry.name;
       },
       edit,interrupt:()=>{stop();group?.release();},error,
@@ -314,7 +361,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
         if(failed)return;
         status.textContent=amount(n)+' puntos cargados'+(pending?' · Refinando…':'');
         if(!ready&&n){
-          ready=true;reset.disabled=walk.disabled=false;note.hidden=true;
+          ready=true;reset.disabled=walk.disabled=cinema.disabled=false;note.hidden=true;
           if(add)add.disabled=save.disabled=false;
         }
       }
@@ -333,7 +380,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
       if(enter)controls.insertBefore(enter,controls.querySelector('.scan-close'));
     }
     let last,press;
-    stage.onpointerdown=e=>{press={x:e.clientX,y:e.clientY};hint.hidden=true;};
+    stage.onpointerdown=e=>{if(!leaveCinema.hidden)stop();press={x:e.clientX,y:e.clientY};hint.hidden=true;};
     stage.onpointerup=e=>{
       const x=e.clientX,y=e.clientY,time=performance.now();
       if(!press||Math.hypot(x-press.x,y-press.y)>7){last=null;return;}

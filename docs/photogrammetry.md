@@ -14,13 +14,29 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 - Pulsa **Otra visita 360°** o elige **Menú → Plaza e interior 360°** en la sala. Es una segunda ubicación. Toca **Entrar** en la escalera de la iglesia. Desde la nave, usa **Salir a la plaza** para volver. Puedes mirar en cualquier dirección y ampliar la imagen desde ambas posiciones.
 - Para adaptar esta segunda visita en Studio, abre **Entorno → Recorrido 360°** en un nivel sin paradas. Pulsa **Probar plaza e interior 360°**. Las fotos quedan en Recursos. Edita los enlaces, la orientación de llegada y las fichas. Aplica el entorno y guarda el proyecto.
 
+## Reproducir la toma de cámara
+
+En **Edificio 3D** pulsa **Cine**. La cámara desciende desde el vuelo, se desplaza frente al edificio y termina a la altura de los ojos. Pulsa **Salir de cine**, Esc o arrastra para interrumpir. En RV la cámara sigue al visitante. El botón de cine se oculta si el sistema solicita movimiento reducido.
+
+En un proyecto propio, guarda al menos dos vistas y ordénalas en el editor. **Cine** interpola la posición y el punto de mira entre ellas. Añade vistas intermedias antes de un giro cerrado o una puerta. Revisa el trayecto en el visor. Los saltos y las curvas de cámara permiten inspeccionar zonas fuera de los límites de caminata. Las barreras de caminata no modifican esas curvas.
+
+## Entorno, reflejos y exposición
+
+Con la superficie visible, abre **Vista → Entorno, reflejos y exposición** en la demo o **Ajustes** en el editor.
+
+- **Solo captura** retira el entorno añadido. Los colores de la foto original incluyen sus propias sombras y reflejos. Pon la exposición en 0 EV para compararlos.
+- **Parque** añade una panorámica de referencia y prolonga el suelo en perspectiva. El paisaje y el pavimento fuera de la nube son una ambientación. Se excluyen de la nube, las colisiones y los datos geográficos.
+- Para utilizar el entorno del emplazamiento, importa en **Recursos** una imagen 360° equirectangular 2:1 en JPG, PNG o WebP. Elígela en **Fondo 360°** y gira el horizonte hasta que las referencias coincidan. La vista y los reflejos usan el mismo giro. Un panorama mantiene un centro fijo y no registra distancias.
+- **Reflejo de los materiales** controla el reflejo de entorno según el ángulo de visión y el acabado del material. En el GLB identifica los materiales con nombres como `Vidrio`, `Glass`, `Cristal`, `Metal`, `Aluminio` o `Acero`. El visor también reconoce factores de metal superiores a 0,6. Se mantienen las fotos de base. Los reflejos ya impresos en las fotos pueden seguir siendo visibles y las personas u objetos ajenos a la panorámica no aparecen en los reflejos.
+- **Exposición** ajusta la luminosidad entre −2 y +2 EV. En Studio pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. La demo aplica ajustes temporales.
+
 ## Acabado fotográfico para una captura propia
 
 Importa en **Recursos** un GLB 2.0 estático con texturas de color integradas y hasta dos millones de triángulos. Exporta la malla y la nube desde la misma reconstrucción. Deben coincidir el origen, las unidades y los ejes, incluidas las transformaciones del GLB. Comprueba la posición de puertas y esquinas alternando las representaciones.
 
 En **Entorno → Fotogrametría · Recorrido 3D** elige la nube y luego **Superficie fotográfica opcional**. Abre **Editar nube y recorrido** y selecciona el color de la captura. La malla se descarga al solicitar la vista fotográfica. Si falta la malla o no se puede abrir, sigue disponible la nube. Para examinar la densidad real, elige **Puntos individuales**.
 
-Para combinar exterior e interior de una misma propiedad, enlaza la vista de la puerta con una panorámica tomada en su vestíbulo. La malla permite desplazamiento libre en la zona escaneada. En las panorámicas se cambia de posición pasando de una foto a otra. Los cristales conservan reflejos fijos. Las partes sin cobertura necesitan tomas adicionales.
+Para combinar exterior e interior de una misma propiedad, enlaza la vista de la puerta con una panorámica tomada en su vestíbulo. La malla permite desplazamiento libre en la zona escaneada. En las panorámicas se cambia de posición pasando de una foto a otra. Para documentar con fidelidad las partes sin cobertura hacen falta tomas adicionales.
 
 ## Crear una visita en Studio
 
@@ -88,8 +104,10 @@ La vista fotográfica limita el lado mayor de cada textura a 8192 píxeles en es
 
 El ejemplo procede de [Drone Building Scans de Matthew Guertin](https://github.com/Matt1Up/drone-building-scans-dataset), 2026, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Muestreamos la superficie texturizada de [flat-roof.glb](https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/model/flat-roof.glb), filtramos rellenos, recortamos el perímetro y exportamos 720 575 puntos coloreados a COPC. El archivo pesa 7,86 MB. Se mantiene en coordenadas locales.
 
-La versión de superficie del edificio simplifica la geometría a unos 256 000 triángulos, conserva el atlas fotográfico e incorpora tres fotos del mismo vuelo sobre los paños de la entrada. Su geometría es aproximada. Los archivos fuente y las modificaciones constan en [los créditos de la captura](../modules/turismo/assets/clouds/NOTICE.txt).
+La versión de superficie del edificio simplifica la geometría a unos 261 000 triángulos, conserva el atlas fotográfico e incorpora tres fotos del mismo vuelo sobre los paños de la entrada. Los cristales, marcos, luminarias, alero y tirador reconstruidos tienen geometría aproximada. Los archivos fuente y las modificaciones constan en [los créditos de la captura](../modules/turismo/assets/clouds/NOTICE.txt).
 
-La visita de la iglesia usa [Afrikaans Church Exterior](https://polyhaven.com/a/afrikaans_church_exterior) y [Afrikaans Church Interior](https://polyhaven.com/a/afrikaans_church_interior) de Poly Haven, fotografiados por Dimitrios Savva y procesados por Jarod Guest bajo [CC0](https://polyhaven.com/license). Las dos panorámicas se convirtieron a WebP de 8192 × 4096 píxeles.
+La visita de la iglesia usa [Afrikaans Church Exterior](https://polyhaven.com/a/afrikaans_church_exterior) y [Afrikaans Church Interior](https://polyhaven.com/a/afrikaans_church_interior) de Poly Haven, fotografiados por Dimitrios Savva y procesados por Jarod Guest bajo [CC0](https://polyhaven.com/license). Partimos de las capturas originales HDR, adaptamos el contraste local sobre luminancia logarítmica y comprimimos las altas luces antes de generar dos WebP de 8192 × 4096 píxeles. La pantalla recibe color de rango estándar.
+
+La ambientación de referencia utiliza [J&E Gray Park de Greg Zaal](https://polyhaven.com/a/je_gray_park), [Sparse Grass de Amal Kumar](https://polyhaven.com/a/sparse_grass) y [Asphalt 02 de Rob Tuytel](https://polyhaven.com/a/asphalt_02), con licencia [CC0 de Poly Haven](https://polyhaven.com/license).
 
 Se integran [copc.js](https://github.com/connormanning/copc.js), [laz-perf](https://github.com/hobuinc/laz-perf) y [exifr](https://github.com/MikeKovarik/exifr). Consulta los [avisos y licencias](../modules/turismo/assets/clouds/NOTICE.txt).

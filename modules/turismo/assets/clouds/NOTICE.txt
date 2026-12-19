@@ -13,19 +13,33 @@ perimeter, a simplified Draco mesh and the original photographic atlas.
 The seven window bays, columns and doorway use estimated surfaces mapped to
 photographs from the same flight. Distorted scan fragments near the glass
 were trimmed. The doorway, brick piers and sill use photo projections.
-The glass reflections are fixed. Source photographs by Matthew Guertin,
+The glazing has a view-dependent environment reflection in addition to
+the fixed reflections in the photos. The trim, lights, handle, entrance beds and canopy
+use approximate geometry. The front fascia and gravel borders use solid finishes. Source photographs by Matthew Guertin,
 under the same CC BY 4.0 license.
 https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/images/DJI_20260822181729_0719_D.JPG
 https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/images/DJI_20260822181738_0722_D.JPG
 https://huggingface.co/datasets/Matt1up/drone-building-scans/resolve/main/flat-roof/images/DJI_20260822181750_0726_D.JPG
 
 Separate 360-degree walk. These two 8192 x 4096 panoramas are a different
-site from the drone survey. Converted to WebP for SmartTwin.
+site from the drone survey. 8K Radiance HDR sources, locally tone-mapped
+to SDR WebP for display. Neither photo depicts the drone building.
 Afrikaans Church Exterior and Afrikaans Church Interior — Poly Haven
 Photography by Dimitrios Savva, processing by Jarod Guest. CC0.
 https://polyhaven.com/a/afrikaans_church_exterior
 https://polyhaven.com/a/afrikaans_church_interior
 https://polyhaven.com/license
+
+Optional reference surroundings from Poly Haven. CC0.
+https://polyhaven.com/license
+parque.webp uses J&E Gray Park by Greg Zaal, tone-mapped from the 4K HDRI.
+https://polyhaven.com/a/je_gray_park
+terreno.webp packs two 1K diffuse maps for ground projection.
+Sparse Grass by Amal Kumar
+https://polyhaven.com/a/sparse_grass
+Asphalt 02 by Rob Tuytel
+https://polyhaven.com/a/asphalt_02
+These are illustrative surroundings, not part of the measured site.
 
 exifr 7.1.3 — https://github.com/MikeKovarik/exifr
 MIT License

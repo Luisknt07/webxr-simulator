@@ -113,7 +113,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     try{
       status.textContent='Importando la plaza y la nave…';
       const files=await Promise.all(sample.photos.map(async path=>{
-        const response=await fetch(path);
+        const response=await fetch(sample.url(path));
         if(!response.ok)throw Error('No se pudo cargar el ejemplo.');
         return new File([await response.blob()],path.split('/').pop(),{type:'image/webp'});
       }));

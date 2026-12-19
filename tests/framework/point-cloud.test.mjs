@@ -7,7 +7,7 @@ import {validateDocument} from '../../apps/api/server/validation.js';
 import {ply,las,lasHeader,lasSampler,frame} from '../../packages/render-three/workers/PointCloudReader.mjs';
 
 import {CloudContacts} from '../../packages/render-three/src/CloudContacts.mjs';
-import {Vector3} from 'three';
+import {Vector3,CatmullRomCurve3} from 'three';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import panoramas from '../../packages/project-model/shared/panorama-tour.cjs';
 
@@ -62,6 +62,50 @@ test('the surface belongs to the selected project and the cloud can still render
   assert.throws(()=>cloud.normalize(settings));
 });
 
+test('a custom environment uses a project image, rejects missing files and round-trips its lighting',()=>{
+  const input=project(),settings=input.studio.environments[0].pointCloud;
+  assert.equal(cloud.normalize(settings).background,'off');
+  assert.equal(cloud.preset().background,'park');
+  Object.assign(settings,{background:'panorama',panorama:'pic',rotation:-130,reflection:.55,exposure:.8});
+  const saved=validateDocument(input,v=>v).studio.environments[0].pointCloud;
+  assert.deepEqual(saved,cloud.normalize(settings));
+  assert.equal(saved.panorama,'pic');
+  assert.equal(saved.rotation,-130);
+  assert.equal(saved.exposure,.8);
+  assert.equal(saved.reflection,.55);
+  for(const invalid of [{background:'remote'},{panorama:'https://example.org/'},{panorama:'missing'},
+    {panorama:'lidar'},{rotation:181},{exposure:NaN},{exposure:-2.1},{reflection:1.01}]){
+    const broken=project();
+    Object.assign(broken.studio.environments[0].pointCloud,settings,invalid);
+    assert.throws(()=>validateDocument(broken,v=>v));
+  }
+  assert(!('panorama' in cloud.normalize({...settings,background:'off'})));
+});
+
+test('the public fly-in stays outside the building and finishes at the walking pose',()=>{
+  const shots=cloud.approach(),views=cloud.preset().views;
+  assert.deepEqual(shots[0],views[0]);
+  assert.deepEqual(shots.at(-1),views.find(v=>v.walkStart));
+  const curve=field=>new CatmullRomCurve3(shots.map(v=>new Vector3().fromArray(v[field])),false,'centripetal');
+  const eyes=curve('pos'),targets=curve('target');
+  for(let i=0;i<=500;i++){
+    const p=eyes.getPoint(i/500);
+    assert(p.z>.445&&p.y>-.035);
+    assert(p.distanceTo(targets.getPoint(i/500))>.06);
+  }
+});
+
+test('the sample park and packed terrain stay within the web budget',()=>{
+  for(const [path,width,height] of [[cloud.park,4096,2048],[cloud.terrain,1024,2048]]){
+    const bytes=fs.readFileSync(new URL('../../'+path,import.meta.url));
+    assert.equal(bytes.toString('ascii',8,16),'WEBPVP8 ');
+    assert.equal(bytes.readUInt16LE(26)&16383,width);
+    assert.equal(bytes.readUInt16LE(28)&16383,height);
+    assert(samples.files.includes(path));
+    assert(bytes.length<2*1024*1024);
+  }
+});
+
 test('the facade is a self-contained, compressed mesh with photographic materials',()=>{
   const bytes=fs.readFileSync(new URL('../../'+cloud.sampleSurface,import.meta.url));
   assert.equal(bytes.readUInt32LE(0),0x46546c67);
@@ -72,14 +116,27 @@ test('the facade is a self-contained, compressed mesh with photographic material
   assert.equal(bytes.readUInt32LE(end),doc.buffers[0].byteLength);
   assert(doc.images.length&&doc.images.every(i=>!i.uri&&doc.bufferViews[i.bufferView]));
   const parts=doc.meshes[0].primitives;
+  assert.equal(doc.materials.filter(m=>m.name?.includes('Vidrio')).length,3);
+  assert(parts.some(p=>doc.materials[p.material].name?.includes('Metal')&&p.attributes.NORMAL!=null));
   const draco=doc.bufferViews[parts[0].extensions.KHR_draco_mesh_compression.bufferView];
   assert.equal(bytes.toString('ascii',end+8+draco.byteOffset,end+13+draco.byteOffset),'DRACO');
   let triangles=0;
+  const trim=new Set(['Cornisa · grafito','Juntas de sombra','Pliegue de cornisa']);
   for(const p of parts){
     triangles+=doc.accessors[p.indices??p.attributes.POSITION].count/3;
     assert.equal(doc.accessors[p.attributes.TEXCOORD_0].count,doc.accessors[p.attributes.POSITION].count);
-    assert(doc.textures[doc.materials[p.material].pbrMetallicRoughness.baseColorTexture.index]);
+    const {name,pbrMetallicRoughness:material}=doc.materials[p.material];
+    if(trim.delete(name)){
+      const rgba=material.baseColorFactor;
+      assert.equal(rgba.length,4);
+      assert(rgba.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
+      assert.equal(rgba[3],1);
+      assert.equal(doc.accessors[p.attributes.NORMAL].count,doc.accessors[p.attributes.POSITION].count);
+    }else{
+      assert(doc.bufferViews[doc.images[doc.textures[material.baseColorTexture.index].source].bufferView]);
+    }
   }
+  assert.equal(trim.size,0);
   assert(triangles>200000&&triangles<300000);
 });
 
