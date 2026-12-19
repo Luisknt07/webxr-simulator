@@ -14,6 +14,8 @@ import TransformSystem from '../../packages/render-three/ecs/systems/TransformSy
 import HierarchySystem from '../../packages/render-three/ecs/systems/HierarchySystem.js';
 import SystemsGroup from '../../packages/render-three/ecs/systems/SystemsGroup.js';
 import catalog from '../../modules/turismo/functions/museo/assets.js';
+import PanoramaTour from '../../modules/turismo/functions/museo/PanoramaTour.js';
+import tour from '../../packages/project-model/shared/panorama-tour.cjs';
 import museum from '../../modules/turismo/functions/museo/public-assets.cjs';
 import * as hall from '../../modules/turismo/functions/museo/rooms/Hall.js';
 import * as sound from '../../modules/turismo/functions/museo/rooms/Sound.js';
@@ -59,6 +61,10 @@ const museumStops = [
 ];
 
 function museumGuide(ctx) {
+  const stop=tour.gallery[ctx.room-4];
+  if (stop && ctx.sceneFeatures?.tour360!==false) {
+    return {title:stop.title,lastMessage:'Pulsa las flechas para cambiar de panorama. El nombre abre la lista de paradas. Usa Salir para volver a la Sala principal.'};
+  }
   const back = 'Pulsa Vista para volver a la Sala principal.';
   const [title, instruction] = museumStops[ctx.room] || ['Panorama ' + (ctx.room - 4), 'Gira la vista para explorar la imagen en 360 grados.'];
   const lastMessage = ctx.desktopFlight ? 'En el dron, usa Q y E o los controles táctiles para subir y bajar. Pulsa Dron para volver a caminar.'
@@ -69,7 +75,7 @@ function museumGuide(ctx) {
 function museumSnapshot(ctx, project) {
   const {title,lastMessage} = museumGuide(ctx);
   const roomId = ctx.roomId;
-  const controls = ctx.room>=4 ? 'Gira la vista para explorar el panorama. Selecciona la imagen para regresar.'
+  const controls = ctx.room>=4 ? 'Gira la vista para explorar el panorama. Pulsa Vista para regresar.'
     : ctx.vrMode ? 'Apunta con el mando y pulsa el gatillo para seleccionar. Gira la cabeza para mirar.'
     : 'Camina con W, A, S y D y mira con el ratón. En móvil, usa el control izquierdo para moverte y desliza a la derecha para mirar. Toca Usar para interactuar.';
   return {
@@ -458,6 +464,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   const overview = byId('overview');
   browser.onDispose(()=>{
     stopped = true; events.abort(); cancelLoad?.(); help.dispose();
+    ctx.panoramaTour?.dispose();
     if (entered) rooms[ctx.room].exit(ctx);
     delete ctx.collisionWorld; delete ctx.resetCollisionPose; delete ctx.beforeXRInput;
     ctx.raycontrol.deactivateAll();
@@ -503,11 +510,13 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     if (index) pose(index);
     tools.enter(progress.states.get(ctx.roomId));
     if (!index) pose(index, station);
+    if (index>=4 && ctx.sceneFeatures?.tour360!==false) ctx.panoramaTour.show(tour.gallery,index-4);
+    else ctx.panoramaTour.hide();
     ctx.voiceAssistant?.syncContext();
     ctx.teleport.refreshSurfaces();
     roomAssets.setActiveRoom(ctx.roomId,ctx.editorRoots[ctx.roomId]);
     overview.textContent = index ? 'Volver a la sala' : 'Vista inicial';
-    hint.textContent = index >= 4 ? 'Mira alrededor · Selecciona para volver' : matchMedia('(pointer: coarse)').matches ?
+    hint.textContent = index >= 4 ? 'Mira alrededor · Vista para volver' : matchMedia('(pointer: coarse)').matches ?
       'Desliza para mirar · Toca Usar para interactuar' : 'WASD para caminar · Clic para interactuar · Esc para liberar el ratón';
   }
   async function go(index, station) {
@@ -518,6 +527,8 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       await Promise.all([roomAssets.prepareRoom(names[index],ctx.editorRoots[names[index]],{signal:events.signal}),rooms[index].prepare?.(ctx)]);
       if (stopped) return;
       await ctx.workshop.queue.catch(()=>{});
+      if (stopped) return;
+      if (ctx.panoramaTour.busy) await ctx.panoramaTour.cover();
       if (stopped) return;
       progress.remember();
       tools.leave();
@@ -543,11 +554,17 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     ctx.audioListener = new THREE.AudioListener();ctx.camera.add(ctx.audioListener);
     for (const room of [hall,panorama,stereo,photo,vertigo,sound]) room.setup(ctx);
     const stations = [...gallery.workshopStations(snapshot.project.document.rooms.hall), ...activities];
+    ctx.panoramaTour = new PanoramaTour(ctx,{
+      navigate:index=>go(tour.gallery[index].room),exit:()=>go(0),notice,
+      blocked:()=>!!(ctx.workshopToolActive || ctx.publicDialogOpen || ctx.voicePanelOpen),
+      unlock:()=>{ctx.desktopLook.unlock();ctx.input.reset();}
+    });
     progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
     controls = mountPublicControls(browser,{
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
       stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),
       roomTitle:()=>museumGuide(ctx).title,
+      openTour:()=>go(tour.gallery[0].room),
       openMonitor:()=>go(0,stations.find(s=>s.id==='web')),
       blocked:()=>loading ? 'Espera a que termine la visita.' : ctx.room ? 'Vuelve a la Sala principal para volar.' : '',
       actions:[{id:'workshop',label:'Taller',icon:'edit',action:()=>controls.openMenu()}]
@@ -581,7 +598,8 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       onUnavailable:(details,button)=>help.open(details,button),
       afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(!active)pose(ctx.room);}});
     browser.setFrameHandler({before({delta}){
-      if (stopped || loading) return;
+      if (stopped) return;
+      if (loading) {ctx.panoramaTour.tick();return;}
       const destination = ctx.goto;ctx.goto = null;
       if (destination != null) {go(typeof destination === 'object' ? destination.room : destination);return;}
       if (ctx.vrMode) trackedHead = ctx.xrLocomotion.constrainHead(trackedHead);
@@ -593,6 +611,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       controls.beforeRender(performance.now());
       time += delta;ctx.world.execute(delta,time);rooms[ctx.room].execute(ctx,delta,time);
       tools.update();
+      ctx.panoramaTour.tick();
     },after({delta}){
       if (!loading && !ctx.room) tools.after();
       controls.afterRender();

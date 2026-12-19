@@ -78,7 +78,7 @@ export default class RoomWorkshop{
   this.changed();
  }
  get stationPrepared(){return this.managedStation ? this.items.some(item => item.stationSlot) : this.sessionStationPrepared;}
- get inputBlocked(){const {editor}=this.studio,ctx=this.ctx;return this.blocked||ctx.voicePanelOpen||editor.active||editor.loadingProject||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.roomTransition||!!ctx.drivingVehicle;}
+ get inputBlocked(){const {editor}=this.studio,ctx=this.ctx;return this.blocked||!!ctx.projectPanoramas?.view||ctx.voicePanelOpen||editor.active||editor.loadingProject||ctx.studioMenuOpen||ctx.publicDialogOpen||ctx.roomTransition||!!ctx.drivingVehicle;}
  offsetStationPanel(item, position, direction = 1) {
   if (item.stationSlot && this.facilityOffset) position.addScaledVector(this.facilityOffset, direction);
   return position;

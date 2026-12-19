@@ -2,6 +2,7 @@
 
 const facilityDesigns = require('../../../modules/logistica-industrial/functions/presentacion/schema/facility-designs.cjs');
 const features = require('./scene-features.cjs');
+const panoramaTour = require('./panorama-tour.cjs');
 const audio = require('../../../modules/logistica-industrial/functions/presentacion/schema/machineAudio');
 
 // Optional, additive extension of editor format 1. Older documents need no migration.
@@ -94,6 +95,7 @@ function environmentValue(item) {
   if (item.machineVolume !== undefined) result.machineVolume = number(item.machineVolume, 0, 1);
   Object.assign(result, trackValue(item));
   if (item.ambientTracks !== undefined) result.ambientTracks = list(item.ambientTracks, audio.limits.maxTracks - 1, trackValue);
+  if (item.tour360 !== undefined) result.tour360 = panoramaTour.normalize(item.tour360);
   if (item.features !== undefined) result.features = features.overrides(item.features);
   if (item.jarvisMessage !== undefined) result.jarvisMessage = text(item.jarvisMessage, 360, true);
   return result;

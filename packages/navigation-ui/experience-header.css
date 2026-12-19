@@ -312,3 +312,32 @@ body:has(.st-wms-hand-controls:not([hidden])) .equipment-study-trigger{display:n
 }
 body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))):not(.vr-mode):not(.immersive):not(.editor-active):not([data-practice-game=true]) .st-tour-shortcuts:has([data-warehouse-action=tablet]:not([hidden])){display:flex!important;top:auto;bottom:5.4rem}
 body:is(.driving,:has(.vehicle-driving-hud:not([hidden]))) .st-tour-shortcuts:has([data-warehouse-action=tablet]) button:not([data-warehouse-action=tablet]){display:none}
+
+/* Navigation for 360° tours. Leave the mobile look pad and the virtual tools clear. */
+.st-pano-open:not([hidden]){position:fixed;z-index:22;left:50%;bottom:calc(56px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#092732ef;border:1px solid #90efd5;border-radius:25px;color:#ebffff;min-height:46px;font:650 14px system-ui;padding:0 18px;cursor:pointer}
+.st-pano-open:hover{background:#174651}
+.st-pano{position:fixed;z-index:22;left:50%;bottom:calc(56px + env(safe-area-inset-bottom));transform:translateX(-50%);box-sizing:border-box;width:min(390px,calc(100vw - 28px));padding:6px;display:flex;align-items:center;gap:4px;background:#092732f2;color:#f2fffa;border:1px solid #76c7bb94;border-radius:32px;box-shadow:0 5px 25px #031b2547;font:600 15px/1.2 system-ui,sans-serif;touch-action:manipulation}
+.st-pano[hidden],.st-pano [hidden]{display:none!important}
+.st-pano button{color:inherit;font:inherit;display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;flex:none;padding:0;background:transparent;border:0;border-radius:23px;cursor:pointer;box-shadow:none}
+.st-pano button:focus-visible{outline:2px solid #f7d682;outline-offset:1px}
+.st-pano button:hover{background:#244854}
+.st-pano svg{width:22px;height:22px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:2}
+.st-pano .st-pano-current{flex:1;flex-direction:column;min-width:0;gap:2px;padding:0 6px;border-radius:12px}
+.st-pano strong{font-size:14px;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.st-pano small{font-size:11px;color:#99dfd2;font-weight:700;letter-spacing:.06em}
+.st-pano .st-pano-next{color:#092732;background:#8ee7cd}
+.st-pano .st-pano-next:hover{background:#c0f9e8}
+.st-pano[aria-busy=true] .st-pano-current small{font-size:0}
+.st-pano[aria-busy=true] .st-pano-current small:after{font-size:11px;content:"Cargando…"}
+.st-pano-list{position:absolute;left:0;bottom:calc(100% + 9px);right:0;padding:6px;background:#092732f7;border:1px solid #76c7bb94;box-shadow:0 5px 25px #031b2547;border-radius:18px;max-height:min(45vh,365px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+.st-pano-list button{width:100%;padding:7px 14px;justify-content:flex-start;gap:15px;text-align:left;overflow-wrap:anywhere;border-radius:12px}
+.st-pano-list button[aria-current=step]{background:#28534f;color:#a2f4d9}
+body:has(.st-pano:not([hidden])) #navigation-hint{visibility:hidden}
+@media(pointer:coarse),(max-width:760px){
+ .st-pano{bottom:auto;top:calc(126px + env(safe-area-inset-top))}
+ .st-pano-list{bottom:auto;top:calc(100% + 8px)}
+}
+@media(max-height:580px){
+ .st-pano{top:auto;bottom:calc(9px + env(safe-area-inset-bottom));width:min(340px,52vw)}
+ .st-pano-list{top:auto;bottom:calc(100% + 5px)}
+}

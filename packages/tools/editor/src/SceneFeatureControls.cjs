@@ -1,5 +1,6 @@
 'use strict';
 
+const mountPanoramaControls = require('./PanoramaControls.cjs');
 const registry = require('../../../project-model/shared/scene-features.cjs');
 const {AUDIO} = require('../../../render-three/schema/asset-limits.js');
 const presets = [
@@ -32,6 +33,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     control.title = detail;
     settings.set(id,control);
   }
+  const tour = mountPanoramaControls({editor,environment,form,assertCurrent,guard,node,button,field,select});
   const message = field(form,'Mensaje de Jarvis en el recorrido',environment.jarvisMessage || '');
   message.name = 'jarvisMessage';
   message.maxLength = 360;
@@ -193,6 +195,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
         control.wasBlocked = blocked;
       }
     }
+    tour.box.disabled = !enabled.tour360;
     message.disabled = !enabled.jarvis;
     automatic.disabled = machineVolume.disabled = !enabled.machines;
     if (zone) zone.disabled = !enabled.zones;
@@ -206,6 +209,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     if (rows.some(row=>row.browse.disabled)) throw new Error('Espera a que termine la importación.');
     if (rows.some(row=>Object.values(row.fields).some(control=>control.reportValidity && !control.reportValidity()))) throw new Error('Revisa los valores del entorno.');
     stop();
+    tour.apply(config);
     const features = readFeatures();
     if (Object.keys(features).length) config.features = features;
     else delete config.features;

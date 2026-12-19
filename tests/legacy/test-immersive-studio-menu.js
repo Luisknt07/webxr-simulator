@@ -158,6 +158,14 @@ async function run() {
   assert(!menu.canvas.text.some(value => value.includes('fixture-secret-123')));
   await menu.authenticate(); assert.equal(f.writes[0].username, 'demo'); assert.equal(f.writes[0].password, 'fixture-secret-123'); assert.equal(menu.fields.password, ''); assert.equal(menu.fields.code, ''); assert.equal(menu.page, 'home'); assert(f.calls.some(value => value && value.authenticated && value.authenticated.immersive));
   menu.tick(.016); assert(menu.regions.some(region => region.key === 'progress'), 'Authenticated users can open their progress from the VR home page.');
+  assert(!menu.regions.some(region=>region.key==='tour360'));
+  ctx.projectPanoramas={stops:[{},{}],start(){this.overlay=true;},close(){this.overlay=false;}};
+  menu.dirty=true;menu.tick(.016);press(f,'tour360');
+  assert(ctx.projectPanoramas.overlay && !menu.opened);
+  menu.open('home');menu.tick(.016);press(f,'tour360');
+  assert(!ctx.projectPanoramas.overlay && !menu.opened);
+  delete ctx.projectPanoramas;
+  menu.open('home');menu.tick(.016);
   menu.navigate('scenes'); await flush(); menu.tick(.016); assert.equal(menu.items.length, 14); assert.equal(menu.regions.filter(value => value.key.startsWith('item:')).length, 6); press(f, 'next'); assert.equal(menu.listPage, 1);
   menu.navigate('projects'); await flush(); menu.tick(.016); await menu.chooseItem(menu.items[0]); assert.equal(menu.page, 'projectScenes'); assert.equal(menu.items.length, 2); assert.equal(menu.privateProject.id, f.project.id);
   await menu.chooseItem(menu.items[1]); assert.equal(f.applications[0].settings.roomId, 'sound'); assert.equal(menu.opened, false); assert.equal(menu.privateProject, null);

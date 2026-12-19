@@ -16,7 +16,7 @@ const byId = id => document.getElementById(id);
 // A scene supplies its own checkpoints, destinations and domain-specific actions.
 // Camera movement, the save dialog, header and device controls have one lifecycle.
 export function mountPublicControls(browser, {
-  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit, roomTitle,
+  sceneId, notice, openEditor, openMonitor, progress, actions = [], stations = [], visit, roomTitle, openTour,
   overview = () => false, beforeMode, blocked = () => ''
 }) {
   const ctx = browser.context, {renderer, input} = ctx;
@@ -99,7 +99,7 @@ export function mountPublicControls(browser, {
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch-3d','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch-3d','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-panorama','overview'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -135,6 +135,10 @@ export function mountPublicControls(browser, {
   listen(byId('menu-scenes'), 'click', openScenarios);
   for (const node of menu.querySelectorAll('[data-warehouse-only]')) node.hidden = museum;
   for (const node of menu.querySelectorAll('[data-museum-only]')) node.hidden = !museum;
+  if (museum) listen(byId('menu-panorama'),'click',()=>{
+    closeMenu();releaseTourInput();endFocus();
+    if(ctx.sceneFeatures?.tour360!==false)openTour();
+  });
   const destinations = byId('museum-stations');
   for (const station of stations) {
     const button = document.createElement('button');
@@ -170,6 +174,7 @@ export function mountPublicControls(browser, {
     byId('menu-bench').hidden = linked || !w.meterEnabled;
     byId('menu-sketch').hidden = museum || !w.sketchEnabled;
     if (museum) {
+      byId('menu-panorama').hidden=ctx.room>=4 || ctx.sceneFeatures?.tour360===false;
       destinations.toggleAttribute('data-linked',linked);
       const context = byId('museum-context');
       context.querySelector('strong').textContent = roomTitle();

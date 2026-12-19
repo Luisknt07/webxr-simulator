@@ -330,6 +330,14 @@ export default class ImmersiveStudioMenu {
   paintHome() {
     const user = this.client.user; this.text(user ? 'Hola, ' + short(user.displayName, 35) : 'Explora como invitado o inicia sesión.', 46, 180, 32, C.dim);
     const actions = [['scenes', 'Escenarios', () => this.navigate('scenes')]];
+    const photos = this.ctx.projectPanoramas;
+    if (photos?.stops && !this.ctx.drivingVehicle && !this.ctx.workshopToolActive) {
+      actions.push(['tour360',photos.overlay?'Salir del recorrido':'Recorrido 360°',()=>{
+        this.close();
+        if (photos.overlay) photos.close();
+        else photos.start();
+      }]);
+    }
     if(this.studio.workshop)actions.push(['workshop','Taller · pizarra, metro y construcción',()=>this.navigate('workshop')]);
     if(user)actions.push(['rooms','Sala grupal · voz y participantes',()=>this.navigate('rooms')]);
     if(this.editor.practiceController)actions.push(['practice','Misión activa y guía',()=>this.navigate('practice')]);
@@ -340,8 +348,8 @@ export default class ImmersiveStudioMenu {
     actions.push(['settings', 'Sonido y controles', () => this.navigate('settings')], ['controls', 'Controles del visor', () => this.navigate('controls')]);
     if (user && user.permissions.manageUsers) actions.push(['users', 'Usuarios · resumen', () => this.navigate('users')]);
     if (user) actions.push(['logout', 'Cerrar sesión', () => this.run(async () => { await this.studio.logout(); if (this.active && this.opened) { this.navigate('home'); this.notice = 'Sesión cerrada.'; } })]);
-    const titles={scenes:'Escenarios',workshop:'Taller',rooms:'Sala grupal',practice:'Misión activa',projects:'Mis proyectos',classroom:'Mis prácticas',progress:'Mi progreso',settings:'Ajustes',controls:'Controles RV',users:'Administración',logout:'Cerrar sesión',account:'Iniciar sesión'},details={scenes:'Explora y aprende',workshop:'Pizarra, metro y módulos',rooms:'Voz y presentación',practice:'Continúa tu recorrido',projects:'Contenido de tu cuenta',classroom:'Actividades y evaluación',progress:'Resultados y avances',settings:'Sonido y preferencias',controls:'Mandos y manos',users:'Usuarios y recursos',logout:'Salir de tu cuenta',account:'Conecta tu espacio'};
-    actions.forEach(([key,label,action],index)=>{const x=46+index%2*478,y=225+Math.floor(index/2)*105;this.button(key,'',x,y,454,90,action,{accent:key==='account',danger:key==='logout'});this.regions[this.regions.length-1].label=titles[key]||label;const ink=key==='account'?C.dark:C.text;spatial.round(this.drawing,x+14,y+18,54,54,18,'rgba(255,255,255,.065)');spatial.icon(this.drawing,key,x+41,y+45,29,ink);this.text(titles[key]||label,x+84,y+38,27,ink,'bold');this.text(details[key]||'',x+84,y+67,21,key==='account'?C.dark:C.dim);});
+    const titles={scenes:'Escenarios',workshop:'Taller',rooms:'Sala grupal',practice:'Misión activa',projects:'Mis proyectos',classroom:'Mis prácticas',progress:'Mi progreso',settings:'Ajustes',controls:'Controles RV',users:'Administración',logout:'Cerrar sesión',account:'Iniciar sesión'},details={tour360:'Fotos de este nivel',scenes:'Explora y aprende',workshop:'Pizarra, metro y módulos',rooms:'Voz y presentación',practice:'Continúa tu recorrido',projects:'Contenido de tu cuenta',classroom:'Actividades y evaluación',progress:'Resultados y avances',settings:'Sonido y preferencias',controls:'Mandos y manos',users:'Usuarios y recursos',logout:'Salir de tu cuenta',account:'Conecta tu espacio'};
+    actions.forEach(([key,label,action],index)=>{const x=46+index%2*478,y=225+Math.floor(index/2)*105;this.button(key,'',x,y,454,90,action,{accent:key==='account',danger:key==='logout'});this.regions[this.regions.length-1].label=titles[key]||label;const ink=key==='account'?C.dark:C.text;spatial.round(this.drawing,x+14,y+18,54,54,18,'rgba(255,255,255,.065)');spatial.icon(this.drawing,key==='tour360'?'scenes':key,x+41,y+45,29,ink);this.text(titles[key]||label,x+84,y+38,27,ink,'bold');this.text(details[key]||'',x+84,y+67,21,key==='account'?C.dark:C.dim);});
     this.text(this.ctx.drivingVehicle?'Y (izquierdo): menú · manos: Menú RV.':'X (izquierdo) / A (derecho): menú · manos: Menú RV.', 46, 902, 25, C.dim);
   }
   paintAccount() {

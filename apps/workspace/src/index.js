@@ -64,6 +64,7 @@ import SceneEntities from '../../../packages/render-three/world/SceneEntities.js
 import ConveyorViewer from '../../../modules/logistica-industrial/functions/bandas/runtime/ConveyorViewer.js';
 import studioSchema from '../../../packages/project-model/shared/studio-document.js';
 
+import ProjectPanoramas from '../../../modules/turismo/functions/museo/ProjectPanoramas.js';
 import * as roomHall from '../../../modules/turismo/functions/museo/rooms/Hall.js';
 import * as roomPanorama from '../../../modules/turismo/functions/museo/rooms/Panorama.js';
 import * as roomPanoramaStereo from '../../../modules/turismo/functions/museo/rooms/PanoramaStereo.js';
@@ -591,6 +592,9 @@ export function init() {
       });
       window.addEventListener('pagehide',()=>features.dispose(),{once:true});
       await features.sync();
+      context.projectPanoramas = new ProjectPanoramas(context, {
+        go: gotoRoom, unlock: () => { if (controls.isLocked) controls.unlock(); clearKeyboardState(); }
+      });
       if (context.editor.industrialAudio.running) context.editor.industrialAudio.start(context.editor.roomId);
       if (context.vrMode) studio.onVRChange(true);
       if (context.editor.editorEnabled) {
@@ -742,7 +746,7 @@ function updateKeyboardMovement(delta) {
   const mobile = context.mobileNavigation ? context.mobileNavigation.consume() : {forward: 0, right: 0, vertical: 0};
   if (controls.addLookDelta && (mobile.lookX || mobile.lookY)) controls.addLookDelta(mobile.lookX || 0, mobile.lookY || 0, touchRadians(window));
   if (controls.update) controls.update(delta);
-  if (context.drivingVehicle) return;
+  if (context.drivingVehicle || context.projectPanoramas?.view) return;
   if (context.studioLocomotion === 'teleport' && !context.desktopFlight) return;
 
   context.cameraRig.updateMatrixWorld(true);
@@ -967,6 +971,7 @@ function animate(time, frame) {
   if (collisionWorld) collisionWorld.beginFrame();
   try {
     context.syncSceneFeatures?.();
+    context.projectPanoramas?.sync();
     if (context.studio) context.studio.tick(frame);
     if (context.editor && context.editor.entities) context.editor.entities.tick(delta);
     if (context.editor && context.editor.conveyorViewer) context.editor.conveyorViewer.tick(delta);
@@ -982,7 +987,7 @@ function animate(time, frame) {
     if (!context.facilityLayoutOpen) updateKeyboardMovement(delta);
     syncXRControllers(frame, delta);
     if (context.studio && context.studio.immersiveMenu) context.studio.immersiveMenu.tick(delta);
-    if (context.xrLocomotion) context.xrLocomotion.tick(delta);
+    if (context.xrLocomotion && !context.projectPanoramas?.view) context.xrLocomotion.tick(delta);
     ecsyWorld.execute(delta, elapsedTime);
     scene.updateMatrixWorld(true);
 
@@ -994,6 +999,7 @@ function animate(time, frame) {
     }
     if (!context.vrMode && desktopController) desktopController.boundingBox.setFromObject(desktopController);
 
+    context.projectPanoramas?.tick();
     context.raycontrol.execute(context, delta, elapsedTime);
     if (!context.vrMode) document.getElementById('desktop-reticle').classList.toggle(
       'hovering', Boolean(desktopControllerData && desktopControllerData.currentIntersection)
@@ -1008,10 +1014,11 @@ function animate(time, frame) {
     if (context.studio) context.studio.updateLocalDriver();
     const docking = context.vehicleDriving && context.vehicleDriving.docking;
     if (docking && docking.renderBefore) docking.renderBefore(scene, delta);
-    renderer.render(scene, camera);
+    const view = context.projectPanoramas?.view || scene;
+    renderer.render(view, camera);
     if (!context.vrMode) context.studio?.workshopBrowserSurface?.tick();
     if(context.sceneCapture)context.sceneCapture.afterRender();
-    if (context.xrMirror) context.xrMirror.postRender(scene, camera, delta);
+    if (context.xrMirror) context.xrMirror.postRender(view, camera, delta);
     if (docking && docking.postRender) docking.postRender();
     if (context.goto !== null) {
       gotoRoom(context.goto);
@@ -1029,7 +1036,7 @@ window.onload = async () => {
     start() { init(); },
     context() { return context; },
     capture() { return context.studio ? context.studio.captureExecution() : null; },
-    dispose() { clearKeyboardState(); if(context.sceneCapture)context.sceneCapture.dispose();if(context.studio)context.studio.sceneCaptureDisposed=true;if (renderer) renderer.setAnimationLoop(null); if (context.editor && context.editor.simulation) context.editor.simulation.stop(); controllers.forEach(disposeXRGrip); if (raycontrol) raycontrol.dispose(); }
+    dispose() { clearKeyboardState(); context.projectPanoramas?.dispose(); if(context.sceneCapture)context.sceneCapture.dispose();if(context.studio)context.studio.sceneCaptureDisposed=true;if (renderer) renderer.setAnimationLoop(null); if (context.editor && context.editor.simulation) context.editor.simulation.stop(); controllers.forEach(disposeXRGrip); if (raycontrol) raycontrol.dispose(); }
   };
   context.beforeVoicePanelOpen = () => {if (context.studio) {context.studio.close(); if (context.studio.immersiveMenu) context.studio.immersiveMenu.close();} clearKeyboardState(); if (context.vehicleDriving) context.vehicleDriving.resetInput(); if (controls && controls.unlock) controls.unlock();};
   context.beforeAssistantPanelOpen=context.beforeVoicePanelOpen;

@@ -218,7 +218,16 @@ function validateDocument(data, normalizeImport) {
   }
   const result = {format: data.format, version: 1, rooms, imports: imports.map(normalizeImport)};
   if (data.studio !== undefined) {
-    try { result.studio = require('../../../packages/project-model/shared/studio-document').normalize(data.studio); }
+    try {
+      result.studio = require('../../../packages/project-model/shared/studio-document').normalize(data.studio);
+      const tour = require('../../../packages/project-model/shared/panorama-tour.cjs');
+      const photos = new Set(result.imports.filter(entry=>tour.supported(entry.path)).map(entry=>entry.id));
+      for (const level of result.studio.environments || []) {
+        for (const stop of level.tour360 || []) {
+          if (!photos.has(stop.asset)) throw Error('Falta una imagen del recorrido 360°.');
+        }
+      }
+    }
     catch (error) { invalid(error.message); }
   }
   return require('../../../packages/project-model/shared/demo-workshop-panels.cjs').migrate(result);

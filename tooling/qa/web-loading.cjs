@@ -115,6 +115,10 @@ async function clickSceneControl(b,selector,mobile) {
     if (!node.contains(document.elementFromPoint(x,y))) throw Error('Control tapado: '+selector);
     return {x,y};
   },selector);
+  await pressPoint(b,point,mobile);
+}
+
+async function pressPoint(b,point,mobile) {
   if (mobile) {
     await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
     await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
@@ -123,6 +127,41 @@ async function clickSceneControl(b,selector,mobile) {
     await b.send('Input.dispatchMouseEvent',{type:'mousePressed',...at,buttons:1});
     await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',...at,buttons:0});
   }
+}
+
+async function checkPanoramaTour(b,mobile) {
+  const click=selector=>clickSceneControl(b,selector,mobile);
+  const reached=room=>b.until(()=>b.call(id=>{
+    const c=smartTwinViewer.context, tour=c.panoramaTour;
+    if(c.room!==id || smartTwinViewer.getStats().loading)return false;
+    return id===0 ? !tour.active && tour.ui.root.hidden : tour.ready && tour.index===id-4 && !tour.ui.root.hidden && !tour.ui.next.disabled;
+  },room),'No se completó el recorrido a la sala '+room,45000);
+  await click('#viewer-menu-toggle');
+  await b.until(()=>b.evaluate('document.getElementById("menu-panorama").offsetWidth>0'),'Falta la entrada al recorrido.');
+  await b.evaluate('document.getElementById("menu-panorama").click()');
+  await reached(4);
+  const point=await b.call(()=>{
+    const {camera,panoramaTour}=smartTwinViewer.context;
+    const next=panoramaTour.targets.find(m=>m.userData.panoramaAction==='next');
+    const p=next.localToWorld(camera.position.clone().set(0,.1,0)).project(camera);
+    return {x:Math.round((p.x+1)*innerWidth/2),y:Math.round((1-p.y)*innerHeight/2)};
+  });
+  if(mobile){
+    await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await b.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:point.x-45,y:point.y}]});
+    await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert(await b.evaluate('smartTwinViewer.context.room===4 && smartTwinViewer.context.panoramaTour.ready'),'Arrastrar no debe activar una flecha.');
+  }
+  await pressPoint(b,point,mobile);
+  await reached(5);
+  await click('.st-pano-current');
+  await click('.st-pano-list button:last-child');
+  await reached(9);
+  await click('.st-pano-next');
+  await reached(4);
+  await click('.st-pano [aria-label="Salir del recorrido"]');
+  await reached(0);
+  assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }
 
 async function checkMonitor(b) {
@@ -560,6 +599,7 @@ async function run() {
             report.visits.at(-1).collisions = await checkHall(b,mobile);
           }
           report.visits.at(-1).shortcuts = await checkPublicControls(b,museum,mobile);
+          if (museum) await checkPanoramaTour(b,mobile);
           if (museum && !mobile) {
             for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1'],[6,'panorama2'],[7,'panorama3'],[8,'panorama4'],[9,'panorama5']]) {
               if (room==='photogrammetry') {

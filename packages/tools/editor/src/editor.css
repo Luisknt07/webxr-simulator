@@ -255,6 +255,9 @@
 .ed-toast { position: fixed; bottom: 42px; left: 50%; transform: translateX(-50%); z-index: 1100; max-width: min(580px, calc(100vw - 32px)); padding: 11px 18px; background: #1d3b32; color: #bdffe9; border: 1px solid #458f79; border-radius: 7px; box-shadow: 0 10px 35px #0005; font: 12px/1.5 "Segoe UI", Arial, sans-serif; text-align: center; }
 .ed-toast[hidden] { display: none; }
 .ed-toast { pointer-events: none; }
+@media (min-width:761px) and (min-height:581px) and (pointer:fine) {
+  body:has(.st-pano:not([hidden]), .st-pano-open:not([hidden])) .ed-toast { bottom: calc(130px + env(safe-area-inset-bottom)); }
+}
 body.editor-mode > header, body.editor-mode > footer, body.editor-mode #keyboard-help, body.editor-mode #desktop-reticle, body.editor-mode #no-webxr, body.editor-mode #VRButton { display: none !important; }
 body.editor-mode { overflow: hidden; }
 .vr-mode #editor-launcher, .vr-mode #editor-return { display: none !important; }
@@ -417,6 +420,12 @@ body.editor-mode { overflow: hidden; }
 .ed-studio .ed-scene-options legend { font-size: 14px; color: #c4f3e9; font-weight: 700; padding: 0 6px; }
 .ed-studio .ed-scene-options fieldset:disabled { opacity: .62; }
 .ed-studio .ed-audio-track { background: #112332; margin: 0 0 10px; padding: 10px; border-radius: 6px; display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ed-tour360 [hidden] { display: none !important; }
+.ed-tour-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+.ed-tour-preview { position: relative; width: 100%; aspect-ratio: 2; overflow: hidden; cursor: crosshair; border-radius: 9px; background: #092732; }
+.ed-tour-preview img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.ed-tour-preview i { position: absolute; top: 0; bottom: 0; border-left: 2px dashed white; filter: drop-shadow(1px 1px 2px black); }
+.ed-tour-preview b { position: absolute; transform: translate(-50%,-50%); display: grid; place-items: center; width: 24px; height: 24px; background: #90efd5; color: #092732; border: 2px solid white; border-radius: 50%; font: bold 19px system-ui; box-shadow: 0 1px 6px #061822ac; }
 .ed-studio .ed-audio-track > :is(strong, label, button:first-of-type) { grid-column: 1 / -1; min-width: 0; }
 .ed-studio .ed-audio-track select { min-width: 0; width: 100%; }
 .ed-studio .ed-audio-track button { white-space: normal; min-height: 35px; }

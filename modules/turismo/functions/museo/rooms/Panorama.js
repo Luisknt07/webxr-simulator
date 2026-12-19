@@ -55,6 +55,7 @@ export function setup(ctx) {
   ctx.raycontrol.addState('panorama', {
     raycaster: false,
     onSelectStart: () => {
+      if (ctx.panoramaTour?.active) return;
       const config = currentRoot && nativeBehavior(currentRoot.children[0], 'portal');
       if (config && config.event === 'press') queuePortal(ctx, config);
     },
@@ -89,6 +90,7 @@ export function execute(ctx, delta, time) {
 }
 
 export function onSelectEnd(evt) {
+  if (context?.panoramaTour?.active) return;
   const config = currentRoot && nativeBehavior(currentRoot.children[0], 'portal');
   if (config && config.event === 'release') queuePortal(context, config);
 }

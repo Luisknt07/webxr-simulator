@@ -634,6 +634,7 @@ export default class RayControl extends EventDispatcher {
   allowedState(state) {
     if(!state)return false;
     const ctx=this.ctx;
+    if(ctx.projectPanoramas?.view && !state.panoramaTour)return false;
     if(ctx.workshopToolActive&&!state.workshopTool&&!state.xrMenu&&!state.voiceAssistantPanel)return false;
     if(state.teleport&&ctx.teleport?.blocked?.())return false;
     if(!ctx.vrMode)return true;
