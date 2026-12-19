@@ -789,7 +789,9 @@ export default class StudioExperience {
     this.renderRoomSessionStatus();this.message('Sala: '+error.message);
   }
   pose() {
-    return this.room?capturePresence(this.ctx):null;
+    if(!this.room)return null;
+    const pose=capturePresence(this.ctx),panorama=this.ctx.projectPanoramas?.presence?.();
+    return pose&&panorama?{...pose,panorama}:pose;
   }
   async receiveRoom(room) {
     if (!this.room || this.room.id !== room.id) return;

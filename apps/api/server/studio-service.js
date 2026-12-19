@@ -6,6 +6,7 @@ const {ApiError, plain, safeTree} = require('./validation');
 const {ProjectAccess} = require('./project-access');
 const {createPracticeService}=require('./practice-service.cjs');
 const {normalizeAppearance,defaultHumanBase}=require('../../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const panoramaTour=require('../../../packages/project-model/shared/panorama-tour.cjs');
 const {normalizeCabPose}=require('../../../packages/tools/collaboration/shared/cab-pose.cjs');
 
 const COOKIE = 'hello_studio_session';
@@ -683,8 +684,12 @@ class StudioService {
           if(!this.media)fail(503,'El servidor de tiempo real aún no está configurado.','room_media_unconfigured');
           send(200,this.media.issue(req,user,room));
         } else if (parts.length === 3 && parts[2] === 'pose' && method === 'POST') {
-          const data = await roomBody(4096);
-          this.db.prepare('UPDATE studio_members SET pose=?,seen_at=? WHERE room_id=? AND user_id=?').run(JSON.stringify(pose(data)), this.now(), room.id, user.id);
+          const data = await roomBody(4096), snapshot=pose(data);
+          if(data.panorama!==undefined){
+            try{snapshot.panorama=panoramaTour.presence(data.panorama,user.id===room.host_id);}
+            catch(error){fail(400,error.message);}
+          }
+          this.db.prepare('UPDATE studio_members SET pose=?,seen_at=? WHERE room_id=? AND user_id=?').run(JSON.stringify(snapshot), this.now(), room.id, user.id);
           send(200, {ok: true});
         } else if (parts.length === 3 && parts[2] === 'state' && method === 'PUT') {
           const data = await roomBody(MAX_STATE_BYTES + 16384);

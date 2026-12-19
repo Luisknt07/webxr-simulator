@@ -1,4 +1,5 @@
 import tour from '../project-model/shared/panorama-tour.cjs';
+import PanoramaLocation from './PanoramaLocation.js';
 import PanoramaCards,{element} from './PanoramaCards.js';
 
 const icons={
@@ -61,6 +62,7 @@ export default class PanoramaNavigation {
     });
     button(tabs,'Cerrar lista','exit',()=>this.toggle(false));
     this.cards=new PanoramaCards(owner.ctx,owner.notice);
+    this.location=new PanoramaLocation(owner,root);
     this.edges=['prev','next'].map((icon,i)=>{
       const edge=button(root,'Girar la vista',icon,()=>owner.face(edge.spot),'st-pano-edge');
       edge.hidden=true;edge.dataset.side=i?'right':'left';return edge;
@@ -125,7 +127,7 @@ export default class PanoramaNavigation {
   set(stops,index,points) {
     this.cards.close();
     this.pointers.clear();this.stage.replaceChildren();
-    this.index=index;this.stops=stops;
+    this.index=index;this.stops=stops;this.location.set(stops,index);
     const stop=stops[index];
     this.count.textContent=(stop.zone||'360°')+'  ·  '+(index+1)+' / '+stops.length;
     this.label.textContent=stop.title;
@@ -166,6 +168,8 @@ export default class PanoramaNavigation {
   }
   toggle(open){
     if(open)this.unlock();
+    this.location.mini.hidden=open;
+    if(!open)this.location.invalidate();
     this.drawer.hidden=!open;this.title.setAttribute('aria-expanded',String(open));
     if(open&&!this.list.hidden)this.list.children[this.index]?.scrollIntoView?.({block:'nearest'});
   }
@@ -186,6 +190,7 @@ export default class PanoramaNavigation {
         this.sound.setAttribute('aria-pressed',String(state==='on'));
       }
     }
+    this.location.tick(visible);
     if(this.next.disabled===busy)return;
     this.root.setAttribute('aria-busy',String(busy));
     this.next.disabled=this.prev.disabled=this.title.disabled=busy;
@@ -193,7 +198,7 @@ export default class PanoramaNavigation {
   }
   dispose(){
     window.removeEventListener('keydown',this.key,true);
-    this.cards.dispose();this.root.remove();
+    this.location.dispose();this.cards.dispose();this.root.remove();
     document.body.classList.remove('st-pano-focus');
   }
 }

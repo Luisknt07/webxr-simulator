@@ -127,19 +127,21 @@ export default class PanoramaXR {
     if(!this.expanded){
       const go=d=>nav.move(tour.link(nav.index,d,nav.stops.length));
       this.button('prev','❮',17,18,118,112,()=>go(-1));
-      this.button('menu',count+'   '+stop.title+'   ☰',145,18,476,112,()=>this.open('stops'),true);
-      this.button('next','❯',631,18,118,112,()=>go(1));
+      this.button('menu',count+'   '+stop.title+'   ☰',145,18,308,112,()=>this.open('stops'),true);
+      this.button('next','❯',463,18,108,112,()=>go(1));
+      this.mapImage(582,20,166,108,true);
       this.button('audio','Audio',759,18,134,112,()=>this.open('audio'));
       this.button('exit','×',903,18,104,112,()=>nav.exit(),false,false);
     }else if(page==='card'&&this.cards.point)this.card();
     else{
       this.text(count+'   '+stop.title,34,57,716,42,'#a4efdc');
       this.button('close','Cerrar  ×',801,19,197,80,()=>this.open('bar'));
-      ['Paradas','Puntos','Audio','RV'].forEach((name,i)=>{
-        const id=['stops','points','audio','vr'][i];
-        this.button(id,name,26+i*246,118,234,80,()=>this.open(id),page===id);
+      ['Paradas','Puntos','Mapa','Audio','RV'].forEach((name,i)=>{
+        const id=['stops','points','map','audio','vr'][i];
+        this.button(id,name,26+i*197,118,184,80,()=>this.open(id),page===id);
       });
-      if(page==='audio')this.audio();
+      if(page==='map')this.location();
+      else if(page==='audio')this.audio();
       else if(page==='vr')this.options();
       else this.list();
       this.button('back','Regresar',26,684,257,89,nav.history.length?()=>nav.back():null);
@@ -150,6 +152,39 @@ export default class PanoramaXR {
       this.box(22,576,980,78,'#562d29');this.text(this.error,42,615,935);
     }
     this.mesh.material.map.needsUpdate=true;
+  }
+  mapImage(x,y,w,h,mini){
+    const loc=this.nav.ui.location;
+    this.mapCanvas??=document.createElement('canvas');
+    loc.map.paint(this.mapCanvas,{width:w,height:h,small:mini,peers:loc.peers,yaw:this.nav.view().yaw});
+    this.pen.drawImage(this.mapCanvas,x,y,w,h);
+    if(mini){
+      this.regions.push({key:'map',x,y,w,h,fn:()=>this.open('map'),dwell:true});
+    }else{
+      for(const pin of loc.map.pins.slice().reverse()){
+        const px=x+pin.x-24,py=y+pin.y-24;
+        this.regions.push({key:'pin'+pin.index,x:px,y:py,w:48,h:48,fn:()=>{if(!loc.map.expand(pin.index))loc.go(pin.index);},dwell:true});
+      }
+    }
+  }
+  location(){
+    const loc=this.nav.ui.location,{map,session}=loc;
+    this.mapImage(26,218,567,375,false);
+    const active=map.geographic;
+    this.button('minus','−',611,218,96,79,active?()=>map.magnify(-1):null);
+    this.button('plus','+',718,218,96,79,active?()=>map.magnify(1):null);
+    this.button('all','Ruta',825,218,173,79,()=>map.fit());
+    this.button('stop','Parada',611,309,183,79,()=>map.home());
+    this.button('local',loc.tracking?'Parar GPS':'Mi GPS',805,309,193,79,()=>loc.toggleGPS(),loc.tracking,false);
+    this.button('streets',map.unavailable?'Sin conexión':'Calles · OpenStreetMap',611,400,387,79,
+      active?()=>map.streetsLayer():null,map.streets,false);
+    if(session){
+      this.button('group',loc.groupText+' · '+(loc.peers.length+1),611,491,387,79,session.host||session.guide?()=>session.toggle():null,session.leading||session.following);
+      const leader=session.guide,point=leader?.index===this.nav.index&&this.nav.points[leader.point];
+      if(point)this.button('shared','Ficha · '+point.title,611,582,387,79,()=>this.nav.select(point));
+      else if(leader)this.text('Guía · '+this.nav.stops[leader.index].title,626,625,346,28);
+    }else this.text('El GPS es privado',620,532,365,30,'#9df7d6');
+    this.text(loc.gpsText||loc.caption,28,636,560,27,'#ccfaf0');
   }
   list(){
     const {nav}=this,isStops=this.page==='stops';

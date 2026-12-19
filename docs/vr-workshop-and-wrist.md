@@ -376,6 +376,69 @@ para encontrar la barra. Al pulsar el nombre de la parada se abre el panel.
 - Los ajustes de **RV** del visitante duran hasta que sale de la visita.
   El menú principal permite recuperar el panel si queda fuera de alcance.
 
+### Ubicar las fotos en el mapa
+
+1. En el editor, entra en **Entorno → Recorrido 360°**, selecciona una
+   parada y pulsa **Ubicar en mapa y GPS**. Introduce latitud y longitud
+   decimales WGS84, pulsa el mapa o elige **Usar mi GPS** desde el lugar
+   de la toma. Usa **Centrar** para revisar el punto a mayor escala.
+2. Si conoces el rumbo del centro de la foto a 0°, escribe el ángulo en
+   grados desde el norte, en sentido horario. El mapa dibujará un sector
+   con la dirección de la vista. Deja el campo vacío si no lo conoces.
+3. **Guardar ubicación** añade estas coordenadas a los datos visibles del
+   proyecto. Para retirarlas usa **Quitar ubicación**. Confirma con
+   **Aplicar entorno** y guarda el proyecto. Cambiar el orden de las fotos
+   conserva sus coordenadas.
+
+Durante la visita, pulsa el minimapa o **Mapa** en el panel RV. Elige
+**Parada** para centrar la foto actual o **Ruta** para encuadrar las
+ubicaciones disponibles. Un número indica una parada, un grupo con ×
+se amplía al seleccionarlo. También puedes elegir por nombre en la lista.
+Arrastra y usa la rueda, dos dedos o los botones de zoom. El plano de la
+Sala principal usa metros del modelo. Los recorridos sin ubicaciones
+muestran un esquema. Las distancias al GPS solo se calculan para fotos
+georreferenciadas, en línea recta sobre la superficie terrestre.
+
+**Activar GPS** requiere [permiso de ubicación y HTTPS o localhost](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/watchPosition).
+El círculo alrededor del punto azul representa la precisión estimada.
+Con una señal débil o en interiores puede abarcar varios edificios.
+**Mi ubicación** centra el dispositivo. **Más cercana** propone una foto
+y espera tu confirmación para saltar a ella. **Detener GPS** o salir
+de la visita descarta la lectura. La sala no recibe tu GPS.
+
+La base de [Natural Earth, tierra 1:110 millones](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/)
+está integrada en el visor. **Calles** solicita las imágenes de la zona
+visible a [OpenStreetMap](https://www.openstreetmap.org/copyright), incluso
+al centrar tu GPS mientras la capa esté activa. Requiere conexión. Si se
+adapta a un despliegue de alta demanda, revisa la [política de uso de la
+cartografía](https://operations.osmfoundation.org/policies/tiles/).
+
+Las coordenadas de la galería son referencias del lugar, con fuentes en
+[Tiger & Turtle](https://commons.wikimedia.org/wiki/File%3ATiger_And_Turtle_Panorama.jpg),
+[Lago Byllesby](https://commons.wikimedia.org/wiki/File%3ALake_Byllesby_Regional_Park_-_360%C2%B0_Equirectangular_Street_View_Photo_%2827332591527%29.jpg),
+[Halde Zollern](https://commons.wikimedia.org/wiki/Category%3AHalde_Zollern_2/4?uselang=de),
+[Zapporthorn](https://commons.wikimedia.org/wiki/File%3AZapporthorn_Spherical_Panorama.jpg),
+[Paulinzella](https://commons.wikimedia.org/wiki/File%3AKloster_Paulinzella%2C_Th%C3%BCringen%2C_360x180%2C_170316%2C_ako_%281%29.jpg).
+La primera panorámica estéreo carece de una referencia verificada.
+
+### Visitar en grupo
+
+- En Studio abre una sala grupal e invita a los participantes al mismo
+  nivel y revisión. Abre **Recorrido 360°** en cada dispositivo. La ruta
+  configurada en el nivel tiene prioridad. La galería de la Sala principal
+  también está disponible cuando conserva sus seis portales habilitados.
+- En **Mapa**, el anfitrión pulsa **Guiar al grupo**. Cada invitado puede
+  **Seguir al guía** o explorar libremente. Elegir otra parada manualmente
+  interrumpe el seguimiento. El distintivo de cada parada cuenta a los
+  demás participantes que la están viendo.
+- Al abrir una ficha, el guía permite consultarla desde el mapa. Cada
+  persona controla la orientación de su vista, los audios y los enlaces
+  externos. La presencia replica la ruta, la parada, la ficha y el estado
+  de guía por la misma conexión de la sala. Los permisos de voz y chat
+  siguen las opciones de Studio.
+- La demostración estática en GitHub Pages funciona de manera individual.
+  La visita compartida requiere el servidor de Studio con salas activas.
+
 ## Construcción modular
 
 La paleta incluye bloque, pared, suelo, columna y viga. Define ancho, alto y fondo

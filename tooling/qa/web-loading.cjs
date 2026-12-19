@@ -186,6 +186,8 @@ async function checkHeadsetTour(b){
     },key,mode);
   };
   try{
+    await select('map');await ready('__tourQA.panel.page==="map" && __tourQA.panel.regions.some(r=>r.key==="plus")');
+    await select('plus','touch');await select('all');await select('close');
     await select('menu');await select('vr');await select('near');await select('size','touch');
     assert(await b.evaluate('__tourQA.nav.settings.distance===.5&&__tourQA.nav.settings.size===1.25'));
     await select('audio');await select('mute');await ready('!__tourQA.nav.soundOn');
@@ -230,6 +232,29 @@ async function checkPanoramaTour(b,mobile) {
   }
   await pressPoint(b,await pin(),mobile);
   await reached(5);
+  await click('.st-atlas-mini');
+  const mapReady=expr=>b.until(()=>b.evaluate('(()=>{const loc=smartTwinViewer.context.panoramaTour.ui.location;return '+expr+'})()'),'Mapa · '+expr,11000);
+  await mapReady('loc.view?.dialog.open && loc.map.selected.geo && !loc.tracking');
+  if(mobile){
+    // Override first so even an interactive local run never requests a real fix.
+    const fix=(latitude,longitude,accuracy)=>b.send('Emulation.setGeolocationOverride',{latitude,longitude,accuracy});
+    await fix(51.37571,6.7381,9);
+    await b.send('Browser.grantPermissions',{origin:await b.evaluate('location.origin'),permissions:['geolocation']});
+    try{
+      await click('.st-atlas-dialog .st-atlas-row .primary');
+      await mapReady('loc.map.fix?.accuracy===9 && loc.closest.textContent.includes("Tiger")');
+      await fix(44.51603,-92.94652,5);
+      await mapReady('loc.map.fix?.accuracy===5 && loc.closest.textContent.includes("Byllesby")');
+      assert(await b.evaluate('smartTwinViewer.context.room===5'),'El GPS no debe cambiar la vista sin confirmación.');
+      await click('.st-atlas-dialog .st-atlas-row .primary');
+      await mapReady('!loc.tracking && !loc.map.fix');
+    }finally{
+      await b.send('Browser.resetPermissions');
+      await b.send('Emulation.clearGeolocationOverride');
+    }
+  }
+  await click('.st-atlas-dialog header>button');
+  await mapReady('!loc.view');
   await click('.st-pano-guide');
   await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-card[open] p")'),'No se abrió la audioguía.');
   await click('.st-pano-card header button');

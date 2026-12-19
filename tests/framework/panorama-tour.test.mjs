@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import TourMapCanvas from '../../packages/navigation-ui/TourMapCanvas.cjs';
+import geo from '../../packages/project-model/shared/panorama-geo.cjs';
 import tour from '../../packages/project-model/shared/panorama-tour.cjs';
 import {validateDocument} from '../../apps/api/server/validation.js';
 import studio from '../../packages/project-model/shared/studio-document.js';
@@ -147,5 +149,67 @@ test('reject invalid XR ranges, direction, remote audio and invalid volumes',()=
   for(const ambience of [{source:'wind',volume:1.2},{source:'file',asset:'https://example.org/a.ogg'},
     {source:'birds',origin:{yaw:181,pitch:0}},{source:'__proto__'},{source:'wind',rate:0}]){
     assert.throws(()=>tour.normalize([{...route[0],ambience},route[1]]));
+  }
+});
+
+test('WGS84 stops round-trip with zero and negative coordinates, optional accuracy and north',()=>{
+  const data=project(),p={lat:-.218001,lng:-78.511,accuracy:7,bearing:270};
+  data.studio.environments[0].tour360=[{...route[0],geo:p},{...route[1],geo:{lat:0,lng:0}}];
+  const [a,b]=validateDocument(data,x=>x).studio.environments[0].tour360;
+  assert.deepEqual(a.geo,p);assert.deepEqual(b.geo,{lat:0,lng:0});
+  assert.equal(geo.nearest([a,b],p).index,0);
+  assert.equal(geo.distance(p,a.geo),0);
+  for(const patch of [{lat:91},{lat:-91},{lng:181},{lng:-181},{lat:null},{accuracy:-1},{bearing:500}]){
+    assert.throws(()=>tour.normalize([{...a,geo:{...p,...patch}},b]));
+  }
+});
+test('map projection wraps the date line and GPS fixes exclude identifying metadata',()=>{
+  const p=geo.fix({coords:{latitude:0,longitude:179.999,accuracy:8.1,altitude:2300,speed:2},timestamp:1});
+  assert.deepEqual(p,{lat:0,lng:179.999,accuracy:9});
+  const q={...p,lng:-179.999};
+  assert(Math.abs(geo.distance(p,q)-222.39)<.5);
+  assert(geo.bounds([p,q].map(geo.project)).w<.00001);
+  for(const point of [p,q,{lat:-23,lng:-45},{lat:80,lng:38}]){
+    const recovered=geo.unproject(geo.project(point));
+    assert(geo.distance(point,recovered)<.001);
+  }
+  assert.throws(()=>geo.fix({coords:{latitude:20,longitude:0,accuracy:NaN}}));
+  assert.equal(geo.nearest(route,p),undefined);
+});
+
+test('a group of nearby stops expands into individual targets and zoom stays under the pointer',()=>{
+  const map=new TourMapCanvas(()=>{});
+  map.set([{geo:{lat:51.375,lng:6.738}},{geo:{lat:51.51,lng:7.33}}],1);
+  const markers=()=>map.markers(map.places.map(p=>map.pixel(p)),17,true);
+  map.pins=markers();
+  assert.equal(map.pins.length,1);
+  assert.equal(map.pins[0].index,1);
+  assert.ok(map.expand(1));
+  assert.equal(markers().length,2);
+  const before=map.point(173,210);
+  map.magnify(1,173,210);
+  assert(geo.distance(before,map.point(173,210))<.001);
+  map.set([{x:0,z:0},{x:1,z:1}],0);
+  assert.equal(map.geographic,false);
+  map.fix={lat:0,lng:-78.3,accuracy:5};map.locate();
+  assert.equal(map.geographic,true);
+  map.home();assert.equal(map.geographic,false);
+});
+
+test('only the online host can guide participants on the same virtual route and stop IDs',()=>{
+  const stops=tour.editable(route);
+  const frame={route:'project',index:1,id:stops[1].id,point:0,guide:true};
+  const host=tour.presence({...frame,gps:{lat:5,lng:8}},true);
+  assert.deepEqual(host,frame);
+  assert.equal(tour.presence(frame,false).guide,false);
+  const row=(id,value)=>({id,displayName:id,online:true,pose:{panorama:value}});
+  const room={hostId:'leader',participants:[row('leader',host),row('me',host),row('p',host),
+    row('bad',{...frame,id:'old'}),row('gallery',{...frame,route:'gallery'}),{...row('left',host),online:false}]};
+  const peers=tour.group(room,stops,'project','me');
+  assert.deepEqual(peers.map(p=>[p.name,p.guide]),[['leader',true],['p',false]]);
+  room.authorityOnline=false;
+  assert(!tour.group(room,stops,'project','me').some(p=>p.guide));
+  for(const patch of [{index:48},{route:'bad'},{index:1.1},{point:-1},{id:'..'}]){
+    assert.throws(()=>tour.presence({...frame,...patch},true));
   }
 });

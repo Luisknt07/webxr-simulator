@@ -3,6 +3,79 @@ const tour = require('../../../project-model/shared/panorama-tour.cjs');
 
 const editPoints = require('./PanoramaMap.cjs');
 
+const geo=require('../../../project-model/shared/panorama-geo.cjs');
+const TourMapCanvas=require('../../../navigation-ui/TourMapCanvas.cjs');
+const {node,action,shell}=require('../../../navigation-ui/TourMapDialog.cjs');
+
+// Explicitly author a stop. Live GPS fixes from a visitor are never used here.
+function editLocation({stops,index,assertCurrent,container,done}){
+  const rows=stops.map(s=>({...s})),stop=rows[index];
+  let timer=0,request=0;
+  const map=new TourMapCanvas(()=>{
+    if(!timer)timer=requestAnimationFrame(()=>{timer=0;ui.paint({});});
+  });
+  map.editor=true;map.set(rows,index);
+  const dismiss=()=>ui.dialog.close();
+  const ui=shell(map,'Ubicar parada',(_hit,point)=>{
+    set(point);map.invalidate();
+  },()=>{
+    request++;container.removeEventListener('studio-workspace-close',dismiss);
+    cancelAnimationFrame(timer);map.dispose();
+  });
+  container.addEventListener('studio-workspace-close',dismiss);
+  const parent=ui.content;
+  node(parent,'h3',stop.title);
+  node(parent,'p','Pulsa el mapa, introduce las coordenadas o toma una lectura GPS en el lugar. Usa Calles para afinar la posición.');
+  function number(label,name,min,max,value){
+    const el=node(node(parent,'label',label),'input');
+    Object.assign(el,{name:'tour-'+name,type:'number',min,max,step:'any',value:value??''});
+    el.oninput=()=>{if(name!=='bearing')accuracy=null;request++;read(false);};
+    return el;
+  }
+  let accuracy=stop.geo?.accuracy;
+  const lat=number('Latitud','lat',-90,90,stop.geo?.lat);
+  const lng=number('Longitud','lng',-180,180,stop.geo?.lng);
+  const bearing=number('Rumbo de la foto a 0° · opcional','bearing',0,360,stop.geo?.bearing);
+  node(parent,'small','Rumbo en grados desde el norte hacia el este. Deja vacío si no conoces la orientación.');
+  const message=node(parent,'p','','st-atlas-note');message.setAttribute('role','status');
+  function set(point){
+    lat.value=point.lat.toFixed(7);lng.value=point.lng.toFixed(7);
+    accuracy=point.accuracy;request++;read(false);
+  }
+  function read(focus){
+    try{
+      const value={lat:lat.valueAsNumber,lng:lng.valueAsNumber,accuracy};
+      if(bearing.value!=='')value.bearing=bearing.valueAsNumber;
+      stop.geo=geo.location(value);
+      map.places[index]=geo.project(stop.geo);
+      if(focus){map.focus(stop.geo,16);}
+      message.textContent=accuracy!==undefined?'Precisión estimada ±'+accuracy+' m':'Ubicación manual · WGS84';
+      map.invalidate();return true;
+    }catch(error){message.textContent=error.message;return false;}
+  }
+  const tools=node(parent,'div',undefined,'st-atlas-row');
+  action(tools,'Centrar',()=>read(true));
+  action(tools,'Usar mi GPS',()=>{
+    if(!window.isSecureContext||!navigator.geolocation){message.textContent='GPS no disponible. Usa HTTPS o localhost.';return;}
+    const token=++request;message.textContent='Buscando ubicación…';
+    navigator.geolocation.getCurrentPosition(pos=>{
+      if(request!==token||!ui.dialog.open)return;
+      try{set(geo.fix(pos));read(true);}catch(e){message.textContent=e.message;}
+    },e=>{if(request===token)message.textContent=geo.failure(e);},geo.gpsOptions);
+  });
+  node(parent,'small','Guardar añade esta ubicación al proyecto. Será visible para los visitantes que tengan acceso al recorrido.');
+  const actions=node(parent,'div',undefined,'st-atlas-row');
+  action(actions,'Guardar ubicación',()=>{
+    if(!read(false))return;
+    try{assertCurrent();stops[index].geo=stop.geo;done();dismiss();}catch(e){message.textContent=e.message;}
+  },'primary');
+  if(stop.geo)action(actions,'Quitar ubicación',()=>{
+    try{assertCurrent();delete stops[index].geo;done();dismiss();}catch(e){message.textContent=e.message;}
+  });
+  if(stop.geo)read(false);
+  map.invalidate();
+}
+
 async function inspect(file) {
   if (!tour.supported(file.name)) throw Error('Selecciona imágenes JPG, PNG o WebP.');
   const url = URL.createObjectURL(file);
@@ -73,6 +146,11 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     });
   }));
   edit.className='ed-tour-edit';
+  const locate=button(detail,'Ubicar en mapa y GPS',()=>guard(()=>{
+    assertCurrent();editLocation({stops,index,assertCurrent,container,done:()=>show(index)});
+  }));
+  locate.className='ed-tour-location';
+  const coordinates=node('p','',detail);
   const info=node('p','',detail);
   node('p','Coloca accesos, tarjetas y audioguías. Abre «Ambiente y RV» en la foto para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
   let index=0,loading=false;
@@ -90,6 +168,8 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     else {photo.removeAttribute('src');status.textContent='Falta la foto de esta parada. Quita la referencia y vuelve a importarla.';}
     title.value=stop.title;
     edit.disabled=stops.length<2||loading;
+    locate.disabled=loading;
+    coordinates.textContent=stop.geo?geo.coords(stop.geo)+(stop.geo.accuracy!==undefined?' · ±'+stop.geo.accuracy+' m':''):'Sin ubicación geográfica.';
     info.textContent=stop.points.length+' puntos en esta foto. '+(stop.zone||'');
     for(const old of preview.querySelectorAll('b'))old.remove();
     stop.points.forEach((p,i)=>{
@@ -127,7 +207,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     if(!files.length || loading)return;
     assertCurrent();
     if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' fotos por nivel.');
-    loading=upload.disabled=add.disabled=edit.disabled=true;
+    loading=upload.disabled=add.disabled=edit.disabled=locate.disabled=true;
     try{
       status.textContent='Comprobando panoramas…';
       for(const file of files)await inspect(file);
@@ -141,7 +221,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     finally{
       loading=false;upload.disabled=stops.length>=tour.limit;
       add.disabled=upload.disabled||!library.value;
-      edit.disabled=stops.length<2;
+      edit.disabled=stops.length<2;locate.disabled=false;
     }
   });
   refresh();show(0);

@@ -1,6 +1,6 @@
 import tour from '../../../../packages/project-model/shared/panorama-tour.cjs';
 
-// Longitudes and latitudes are measured from the original panoramas.
+// Point yaw and pitch are relative to the original panorama, not geographic north.
 // A branch is a destination, not a step relative to the order in the list.
 const link=(i,yaw,pitch,turn=0)=>({kind:'link',to:tour.gallery[i].id,yaw,pitch,turn});
 const card=(kind,yaw,pitch,title,body,extra)=>({kind,yaw,pitch,title,body,...extra});
@@ -42,9 +42,13 @@ const exhibits=[
     card('label',28,6,'Columnata'),map('Paulinzella',11,9)
   ]]
 ];
+// Published geographic references, not surveyed camera poses. See the tour guide.
+const references=[null,[51.375728,6.738069],[44.516036,-92.946520],[51.5136,7.3306],
+  [46.479630,9.112780],[50.703115,11.104853]];
 export const museumTour=tour.gallery.map((s,i)=>{
   const [zone,heading,tilt,points]=exhibits[i];
-  return {...s,zone,heading,tilt,points};
+  const ref=references[i];
+  return {...s,zone,heading,tilt,points,geo:ref?{lat:ref[0],lng:ref[1]}:null,reference:!!ref};
 });
 
 // The same pins work in a live building. Project the actual eye-to-floor

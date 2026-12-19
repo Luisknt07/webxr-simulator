@@ -38,6 +38,9 @@ async function run() {
   assert(Buffer.byteLength(backup.options.body) < 512);
   assert.deepEqual(JSON.parse(backup.options.body), {...wrist,mode:'vr',active:true,left:wrist,right:wrist});
   assert.equal(pose.left.joints.length,25);assert.equal(pose.body.joints.length,23);
+  const visit={route:'project',index:0,id:'arrival',point:1,guide:true};
+  await client.roomPose('room/1',{...pose,panorama:{...visit,fix:{lat:1,lng:2},gps:'private'}});
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body).panorama,visit);
   await client.saveRoom('room/1', {time: 3}, 2, 7);
   const request = requests[requests.length - 1];
   assert.equal(request.url, '/api/studio/rooms/room%2F1/state');

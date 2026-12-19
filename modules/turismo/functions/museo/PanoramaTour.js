@@ -133,7 +133,7 @@ export default class PanoramaTour {
     const delta=tour.offset(this.view().yaw-view.yaw);
     if(this.sphere){
       this.base=tour.offset(this.base+delta);
-      this.sphere.rotation.y=-Math.PI/2-this.base*rad;
+      this.sphere.rotation.y=(this.sphere.userData.gallery?0:-Math.PI/2)-this.base*rad;
     }else if(Math.abs(delta)>.05)this.ctx.xrLocomotion?.yawBy(delta*rad);
   }
   markerHit(hit){
@@ -206,8 +206,9 @@ export default class PanoramaTour {
     const back=this.history[this.history.length-1];
     if(back)this.move(back.index,back.view,null,true);
   }
-  async move(index,arrival,point,back=false){
+  async move(index,arrival,point,back=false,remote=false){
     if(!this.ready||!this.stops[index]||index===this.index)return;
+    if(!remote)this.ctx.projectPanoramas?.stopFollowing();
     const generation=this.generation;
     this.xr.reset();this.ui.cards.close();this.spin=null;
     this.pending={index,arrival,back,source:{index:this.index,view:this.view()},zoom:this.ctx.camera.zoom,point};
@@ -246,7 +247,7 @@ export default class PanoramaTour {
     if(!this.ctx.vrMode){this.unlock();this.setZoom(this.homeZoom);this.orient(arrival);}
     else if(!this.settings.keepHeading||pending?.arrival)this.alignXR(arrival);
     // A longitude in the image and its markers share the same yaw origin.
-    if(sphere)sphere.rotation.y=-Math.PI/2-this.base*rad;
+    if(sphere)sphere.rotation.y=(sphere.userData.gallery?0:-Math.PI/2)-this.base*rad;
     this.points=tour.resolve(stops,index);
     this.ui.set(stops,index,this.points);
     this.reveal=this.reduced?0:performance.now();
@@ -346,7 +347,7 @@ export default class PanoramaTour {
     this.generation++;this.active=this.busy=false;this.pending=null;
     this.background=this.sphere=null;this.ambientMix=1;this.preferences={};
     this.press=null;this.hovered.clear();
-    this.xr.reset();this.ui.cards.close();this.ui.show(false,false);
+    this.xr.reset();this.ui.location.hide();this.ui.cards.close();this.ui.show(false,false);
     this.ui.chrome=false;
     this.setZoom(this.homeZoom);
     this.ctx.raycontrol.deactivateState(stateName);

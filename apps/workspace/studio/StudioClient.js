@@ -107,6 +107,10 @@ export default class StudioClient {
     // Full hand/body tracking stays on WebRTC and can exceed the 4 KiB limit.
     const {position, quaternion, mode, locomotion, seated, cab, active} = pose;
     const presence = {position, quaternion, mode, locomotion, seated, cab, active};
+    if(pose.panorama){
+      const {route,index,id,point,guide}=pose.panorama;
+      presence.panorama={route,index,id,point,guide};
+    }
     for (const side of ['left', 'right']) {
       const hand = pose[side];
       if (hand) presence[side] = {position: hand.position, quaternion: hand.quaternion};

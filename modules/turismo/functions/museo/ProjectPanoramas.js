@@ -36,11 +36,83 @@ export default class ProjectPanoramas {
 
   get view() {return this.overlay && !this.blocked ? this.overlay : null;}
 
+  // A room pins one project revision and level. Stream only the visitor's
+  // virtual index/card via the existing presence heartbeat, never the GPS fix.
+  presence(){
+    const {nav,group}=this;
+    if(!nav.active||!group||group.roomId!==this.ctx.studio.room?.id)return;
+    const point=nav.points.indexOf(nav.ui.cards.point);
+    return tour.presence({route:group.route,index:nav.index,id:nav.stops[nav.index].id,
+      guide:group.leading,point:point>=0?point:undefined},group.host);
+  }
+  stopFollowing(){
+    if(!this.group?.following)return;
+    this.group.following=false;this.nav.ui.location.updateGroup();
+  }
+  syncGroup(){
+    const {room,client}=this.ctx.studio;
+    if(!room||!this.stops){
+      if(this.group){this.group=null;this.nav.ui.location.updateGroup();}
+      return;
+    }
+    if(this.group?.roomId!==room.id||this.group.stops!==this.stops){
+      const group=this.group={roomId:room.id,stops:this.stops,host:room.role==='host',
+        route:this.stops===museumTour?'gallery':'project',peers:[],leading:false,following:false};
+      group.toggle=()=>{
+        if(this.group!==group)return;
+        if(group.host)group.leading=!group.leading;
+        else if(group.guide)group.following=!group.following;
+        this.nav.ui.location.updateGroup();
+      };
+    }
+    const {group,nav}=this;
+    if(group.last!==room){
+      group.last=room;
+      const peers=tour.group(room,this.stops,group.route,client.user?.id);
+      const signature=JSON.stringify(peers);
+      if(signature!==group.signature){
+        group.signature=signature;
+        group.peers=peers;group.guide=peers.find(p=>p.guide);
+        if(!group.guide)group.following=false;
+        nav.ui.location.updateGroup();
+      }
+    }
+    const dest=group.guide?.index;
+    if(group.following&&dest!=null&&nav.ready&&!this.loading&&dest!==nav.index){
+      nav.move(dest,undefined,undefined,false,true).then(()=>{
+        if(nav.index!==dest&&this.group===group&&group.guide?.index===dest)this.stopFollowing();
+      });
+    }
+  }
+  // In shared sessions a public sphere opens as a texture in the current
+  // room. It never switches the simulation or reads a different level's data.
+  hasGallery(room){
+    if(!this.ctx.studio.room||this.ctx.editor.transientPractice)return false;
+    if(tour.gallery.some(s=>s.id===room))return true;
+    if(room!=='hall')return false;
+    const portals=new Set();
+    this.ctx.editorRoots.hall?.traverseVisible(o=>{
+      if(o.userData.panoId&&nativeBehavior(o,'portal')?.room===o.userData.panoId)portals.add(o.userData.panoId);
+    });
+    return tour.gallery.every(s=>portals.has(s.room));
+  }
+  openPortal(room){
+    const index=tour.gallery.findIndex(s=>s.room===room);
+    if(this.stops!==museumTour||index<0||this.overlay||this.blocked)return false;
+    this.start(index);return true;
+  }
+
   sync() {
     const {ctx}=this,{editor}=ctx;
     const enabled=!editor.active && !editor.loadingProject && ctx.sceneFeatures?.tour360!==false;
     const room=enabled && editor.roomId;
-    const stops=room && editor.document?.studio?.environments?.find(e=>e.roomId===room)?.tour360;
+    const authored=room && editor.document?.studio?.environments?.find(e=>e.roomId===room)?.tour360;
+    const session=ctx.studio.room?.id;
+    if(room!==this.room||session!==this.session||this.version!==editor.projectGeneration||authored!==this.authored){
+      this.gallery=!!(room&&!authored&&this.hasGallery(room));
+      this.session=session;this.authored=authored;
+    }
+    const stops=authored||(this.gallery?museumTour:null);
     const index=tour.gallery.findIndex(s=>s.id===room);
     const native=index>=0 && !stops && !ctx.studio.room && ctx.editorRoots[room]?.children[0];
     const portal=native && native.visible && nativeBehavior(native,'portal');
@@ -48,21 +120,67 @@ export default class ProjectPanoramas {
       if(!portal||!this.portal||this.version!==editor.projectGeneration)this.close();
       this.room=room;this.version=editor.projectGeneration;
       this.stops=stops;this.portal=portal;
-      this.autoStart=!!stops;
+      this.autoStart=!!authored||!!this.gallery&&index>=0;
       if(portal)this.nav.show(museumTour,index);
     }
-    if(this.autoStart && !this.blocked)this.start();
+    this.syncGroup();
+    if(this.autoStart && !this.blocked)this.start(Math.max(index,0));
     const hidden=!stops || !!this.overlay || this.loading || this.blocked || ctx.vrMode;
     if(this.open.hidden!==hidden)this.open.hidden=hidden;
   }
 
-  start() {
+  start(index=0) {
     if(!this.stops || this.blocked || this.loading || this.overlay)return;
     this.autoStart=false;
-    this.load(0).catch(error=>this.notice(error.message));
+    this.load(this.stops===museumTour?index:0).catch(error=>this.notice(error.message));
+  }
+
+  async loadGallery(index){
+    const {ctx,nav}=this,stop=museumTour[index];
+    const request=new AbortController(),serial=++this.serial;
+    this.request=request;this.loading=true;
+    const photo=new THREE.Group();
+    photo.userData.gallery=true;
+    try{
+      await ctx.roomAssets.prepareRoom(stop.id,photo,{signal:request.signal});
+      if(serial!==this.serial)return;
+      if(this.overlay)await nav.cover();
+      if(serial!==this.serial)return;
+      if(!this.overlay){
+        this.overlay=new THREE.Scene();
+        this.savedCamera=ctx.camera.quaternion.clone();
+        this.mask=ctx.camera.layers.mask;
+        this.geometry=new THREE.SphereBufferGeometry(50,64,40);
+        this.overlay.add(new THREE.HemisphereLight(0xffffff,0xc4d5d6,1.2));
+      }
+      const maps=index===0?[ctx.assets.stereopanoR,ctx.assets.stereopanoL]:[ctx.assets['pano'+(index+1)]];
+      ctx.camera.layers.mask=this.mask;
+      if(!index)ctx.camera.layers.enable(1);
+      maps.forEach((map,i)=>{
+        const face=new THREE.Mesh(this.geometry,new THREE.MeshBasicMaterial({map,side:THREE.BackSide}));
+        if(!index)face.layers.set(i+1);
+        photo.add(face);
+      });
+      this.releaseGallery();
+      this.pin=request;this.photo=photo;this.overlay.add(photo);
+      nav.show(museumTour,index,this.overlay,photo);
+      nav.background=ctx.roomAmbience?.(stop.id,false)||null;
+    }catch(error){
+      request.abort();
+      if(serial===this.serial)throw error;
+    }finally{
+      if(serial===this.serial){this.loading=false;this.request=null;}
+    }
+  }
+  releaseGallery(){
+    if(!this.pin)return;
+    this.photo.parent?.remove(this.photo);
+    for(const mesh of this.photo.children)mesh.material.dispose();
+    this.pin.abort();this.pin=null;
   }
 
   async load(index) {
+    if(this.stops===museumTour)return this.loadGallery(index);
     const {stops}=this, stop=stops[index], library=this.ctx.editor.library;
     const entry=library.getEntry(stop.asset);
     if(!entry?.id || entry.kind!=='image' || !tour.supported(entry.name))throw Error('Falta la foto de «'+stop.title+'».');
@@ -127,12 +245,19 @@ export default class ProjectPanoramas {
   close() {
     ++this.serial;
     this.loading=false;
+    this.request?.abort();this.request=null;
+    if(this.group){this.group.following=false;this.group.leading=false;}
     this.showHands(false);this.nav.hide();
     if(!this.overlay)return;
     if(this.savedCamera&&!this.ctx.vrMode)this.ctx.camera.quaternion.copy(this.savedCamera);
     this.savedCamera=null;
-    this.photo.material.map?.dispose();
-    this.photo.geometry.dispose();this.photo.material.dispose();
+    if(this.pin){
+      this.releaseGallery();this.geometry.dispose();this.geometry=null;
+      this.ctx.camera.layers.mask=this.mask;
+    }else{
+      this.photo.material.map?.dispose();
+      this.photo.geometry.dispose();this.photo.material.dispose();
+    }
     this.overlay=this.photo=null;
   }
 

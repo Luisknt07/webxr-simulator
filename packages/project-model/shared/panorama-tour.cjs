@@ -1,4 +1,5 @@
 'use strict';
+const geo=require('./panorama-geo.cjs');
 const {AUDIO}=require('../../render-three/schema/asset-limits.js');
 
 const gallery = [
@@ -108,6 +109,7 @@ function normalize(value) {
     const stop={asset:id(row.asset),title:text(row.title,60,true),heading:angle(row.heading,-180,180,0),
       yaw:angle(row.yaw,-180,180,12),pitch:angle(row.pitch,-75,75,-10)};
     if(row.id!==undefined)stop.id=row.id;
+    if(row.geo!==undefined)stop.geo=geo.location(row.geo);
     if(row.xr!==undefined)stop.xr=immersive(row.xr);
     if(row.ambience!==undefined)stop.ambience=ambience(row.ambience);
     if(row.zone)stop.zone=text(row.zone,48);
@@ -165,5 +167,30 @@ function resolve(stops,index){
     return {...p,target,title:p.title||stops[target]?.title};
   }).filter(p=>p.kind!=='link'||p.target>=0);
 }
-module.exports={backgrounds,audioTrack,immersive,gallery:Object.freeze(gallery),limit,maxPoints,types,media,normalize,validateFiles,supported,checkSize,website,
+// The server already scopes presence to one room, level and project revision.
+// Transmit a virtual stop and optional card only. Never serialize device fixes.
+function presence(value,host=false){
+  if(!value||!Number.isInteger(value.index)||value.index<0||value.index>=limit||
+    !['gallery','project'].includes(value.route))throw Error('Parada compartida no válida.');
+  const result={route:value.route,index:value.index,guide:host&&value.guide===true};
+  if(value.id!==undefined)result.id=id(value.id);
+  if(value.point!==undefined){
+    if(!Number.isInteger(value.point)||value.point<0||value.point>=maxPoints)throw Error('Ficha compartida no válida.');
+    result.point=value.point;
+  }
+  return result;
+}
+function group(room,stops,route,userId){
+  const peers=[];
+  for(const person of room.participants||[]){
+    const p=person.pose?.panorama;
+    if(!person.online||person.id===userId||!p||p.route!==route)continue;
+    const stop=stops[p.index];
+    if(!stop||stop.id!==p.id)continue;
+    peers.push({name:person.displayName||person.username,index:p.index,
+      guide:!!(person.id===room.hostId&&room.authorityOnline!==false&&p.guide),point:p.point});
+  }
+  return peers;
+}
+module.exports={presence,group,backgrounds,audioTrack,immersive,gallery:Object.freeze(gallery),limit,maxPoints,types,media,normalize,validateFiles,supported,checkSize,website,
   link,point,offset,editable,remove,resolve};

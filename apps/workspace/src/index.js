@@ -225,6 +225,7 @@ function gotoRoom(request) {
   const roomId = roomNames[room];
   if (!roomId) return Promise.resolve(false);
   if (context.studio && context.studio.room && (room !== context.room || destination === 'original')) {
+    if(context.projectPanoramas?.openPortal(room))return Promise.resolve(true);
     context.studio.message('Sal de la sala compartida antes de explorar otro escenario.');
     return Promise.resolve(false);
   }
