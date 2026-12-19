@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {museumTour} from './TourStops.js';
 import PanoramaTour from './PanoramaTour.js';
+import {openCloudTour} from '../../../../packages/navigation-ui/CloudTour.js';
 import tour from '../../../../packages/project-model/shared/panorama-tour.cjs';
 import {nativeBehavior} from '../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 
@@ -24,12 +25,15 @@ export default class ProjectPanoramas {
     open.textContent='Recorrido 360°';
     open.onclick=()=>{unlock();this.start();};
     document.body.appendChild(open);
+    const scan=this.scanButton=document.createElement('button');
+    scan.type='button';scan.hidden=true;scan.className='st-pano-open st-scan-open';
+    scan.textContent='Recorrido 3D';scan.onclick=()=>this.showScan();document.body.appendChild(scan);
     this.xrRoots=new Map();
   }
 
   get blocked() {
     const ctx=this.ctx;
-    return !!(ctx.editor.active || ctx.editor.loadingProject || ctx.roomTransition || ctx.drivingVehicle ||
+    return !!(this.viewer || ctx.editor.active || ctx.editor.loadingProject || ctx.roomTransition || ctx.drivingVehicle ||
       ctx.workshopToolActive || ctx.studioMenuOpen || ctx.voicePanelOpen || ctx.assistantPanelOpen ||
       ctx.externalDevicePanelOpen || ctx.practiceReadingPanelOpen || ctx.facilityLayoutOpen);
   }
@@ -102,11 +106,27 @@ export default class ProjectPanoramas {
     this.start(index);return true;
   }
 
+  showScan(){
+    const ctx=this.ctx;
+    if(!this.scan?.show||this.viewer||this.blocked||ctx.vrMode)return;
+    this.nav.unlock();
+    const photos=this.authored||[];
+    this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,
+      onClose:()=>{this.viewer=null;ctx.input?.reset?.();},
+      onPhoto:id=>{
+        const index=photos.findIndex(p=>p.id===id);
+        if(index<0||photos!==this.stops)return;
+        if(this.overlay)this.nav.move(index);
+        else this.start(index);
+      }});
+  }
   sync() {
     const {ctx}=this,{editor}=ctx;
     const enabled=!editor.active && !editor.loadingProject && ctx.sceneFeatures?.tour360!==false;
     const room=enabled && editor.roomId;
-    const authored=room && editor.document?.studio?.environments?.find(e=>e.roomId===room)?.tour360;
+    const level=room&&editor.document?.studio?.environments?.find(e=>e.roomId===room);
+    const authored=level?.tour360;
+    if(this.scan!==level?.pointCloud){this.viewer?.close();this.scan=level?.pointCloud;}
     const session=ctx.studio.room?.id;
     if(room!==this.room||session!==this.session||this.version!==editor.projectGeneration||authored!==this.authored){
       this.gallery=!!(room&&!authored&&this.hasGallery(room));
@@ -124,15 +144,17 @@ export default class ProjectPanoramas {
       if(portal)this.nav.show(museumTour,index);
     }
     this.syncGroup();
-    if(this.autoStart && !this.blocked)this.start(Math.max(index,0));
+    if(this.autoStart && !this.blocked)this.start(this.stops===museumTour?Math.max(index,0):0);
     const hidden=!stops || !!this.overlay || this.loading || this.blocked || ctx.vrMode;
     if(this.open.hidden!==hidden)this.open.hidden=hidden;
+    const scanHidden=!this.scan?.show||this.blocked||this.loading||ctx.vrMode||!!this.nav.ui.location.view||!!this.nav.ui.cards.point||!!(this.nav.active&&!this.nav.ui.drawer.hidden);
+    if(this.scanButton.hidden!==scanHidden)this.scanButton.hidden=scanHidden;
   }
 
   start(index=0) {
     if(!this.stops || this.blocked || this.loading || this.overlay)return;
     this.autoStart=false;
-    this.load(this.stops===museumTour?index:0).catch(error=>this.notice(error.message));
+    this.load(index).catch(error=>this.notice(error.message));
   }
 
   async loadGallery(index){
@@ -262,6 +284,6 @@ export default class ProjectPanoramas {
   }
 
   dispose() {
-    this.close();this.open.remove();this.nav.dispose();
+    this.viewer?.close();this.scanButton.remove();this.close();this.open.remove();this.nav.dispose();
   }
 }

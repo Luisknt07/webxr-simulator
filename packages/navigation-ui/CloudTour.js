@@ -1,0 +1,271 @@
+import cloud from '../project-model/shared/point-cloud.cjs';
+import {Photogrammetry} from '../render-three/src/Photogrammetry.js';
+import dom from './TourMapDialog.cjs';
+
+const {node,action}=dom;
+const amount=n=>n.toLocaleString('es-EC');
+const names={rgb:'Color de la captura',height:'Altitud',gray:'Monocromo'};
+const defaultTitle='Nube de puntos';
+function select(parent,label,choices,initial,onChange){
+  const item=node(parent,'label',label);
+  const list=node(item,'select');
+  for(const [key,text] of Object.entries(choices))node(list,'option',text).value=key;
+  list.value=initial;list.onchange=()=>onChange(list.value);
+  return list;
+}
+
+export function openCloudTour({config=cloud.preset(),library,photos=[],onSave,onClose,onPhoto}={}){
+  const data=cloud.normalize(config),sample=data.asset===cloud.sample,edit=!!onSave;
+  const entry=sample?null:library?.getEntry(data.asset);
+  if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
+  const url=sample?cloud.samplePath:library.getURL(entry);
+  const dialog=node(document.body,'dialog',undefined,'st-scan');
+  dialog.setAttribute('aria-label',edit?'Editar recorrido 3D':'Recorrido 3D');
+  const shell=node(dialog,'div',undefined,'scan-layout');
+  const scene=node(shell,'div',undefined,'scan-viewport');
+  const stage=node(scene,'div',undefined,'scan-stage');
+  const header=node(scene,'header');
+  const meta=node(header,'div',undefined,'scan-heading');
+  node(meta,'strong',sample?'Edificio · Vuelo de dron':entry.name);
+  const status=node(meta,'small','Preparando la captura…');
+  const controls=node(header,'div',undefined,'scan-tools');
+  const tour=node(scene,'footer');
+  const timeline=node(tour,'nav');
+  const bar=node(tour,'div',undefined,'scan-row');
+  const hint=node(scene,'span','Arrastra para girar · Rueda o dos dedos para acercar · Doble toque para entrar','scan-hint');
+  const help=node(scene,'aside',undefined,'scan-help');help.hidden=true;
+  node(help,'strong','Explorar en 3D');
+  node(help,'p','Arrastra para girar alrededor de un punto. Haz doble clic o doble toque sobre una superficie para cambiar el centro y acercarte.');
+  node(help,'p','Desplázate con dos dedos o con el botón derecho. Camina con W A S D. Usa E y Q para subir o bajar. Mantén Mayús para ir más rápido.');
+  node(help,'p','Puedes pasar libremente a través de la captura. Las vistas guardadas definen la ruta.');
+  const credits=node(help,'a',sample?'Matthew Guertin · CC BY 4.0 · Créditos':'Créditos de los lectores 3D');
+  credits.href='modules/turismo/assets/clouds/NOTICE.txt';credits.target='_blank';credits.rel='noopener';
+  const panel=node(shell,'aside',undefined,'scan-panel');
+  const note=node(scene,'div','Abriendo datos…','scan-message');
+  note.setAttribute('role','status');
+  let engine,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
+  const cursor=()=>data.views[current];
+  const close=()=>{if(dialog.open)dialog.close();dispose();};
+  function dispose(){
+    if(disposed)return;
+    disposed=true;clearTimeout(timeout);clearTimeout(playTimer);
+    window.removeEventListener('blur',release);
+    document.removeEventListener('visibilitychange',release);
+    engine?.dispose();dialog.remove();
+    if(!document.querySelector('dialog.st-scan[open]'))document.body.classList.remove('st-scan-active');
+    onClose?.();
+  }
+  dialog.onclose=dispose;
+  const message=(text,persistent=false)=>{
+    clearTimeout(timeout);note.textContent=text;note.hidden=false;
+    if(!persistent)timeout=setTimeout(()=>{note.hidden=true;},3600);
+  };
+  function error(reason){
+    failed=true;stop();status.textContent='No se pudo cargar';save&&(save.disabled=true);
+    message(reason||'Error leyendo la captura.',true);
+  }
+  function togglePanel(open){
+    shell.classList.toggle('editing',open);
+    panel.hidden=!open;panelBtn.setAttribute('aria-pressed',String(open));
+    help.hidden=true;
+  }
+  const reset=action(controls,'Inicio',()=>{stop();if(cursor())go(0);else engine?.reset();});
+  const walkPad=node(scene,'div',undefined,'scan-walk');walkPad.hidden=true;
+  const walk=action(controls,'Caminar',()=>{
+    if(!engine)return;
+    engine.walkMode(!engine.walking);
+    walk.textContent=engine.walking?'Orbitar':'Caminar';
+    walk.setAttribute('aria-pressed',String(engine.walking));
+    walkPad.hidden=!engine.walking;
+    hint.hidden=true;
+    if(engine.walking)message('Arrastra para mirar. Usa las flechas para desplazarte.');
+  },'scan-walk-mode');
+  for(const [code,label,name] of [['KeyQ','−','Bajar'],['KeyW','↑','Avanzar'],['KeyE','+','Subir'],
+    ['KeyA','←','Izquierda'],['KeyS','↓','Retroceder'],['KeyD','→','Derecha']]){
+    const b=action(walkPad,label,()=>{});b.setAttribute('aria-label',name);b.title=name;
+    b.onpointerdown=e=>{
+      e.preventDefault();b.setPointerCapture(e.pointerId);engine.interrupt();engine.keys.add(code);
+    };
+    b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>engine.keys.delete(code);
+  }
+  const panelBtn=action(controls,edit?'Ajustes':'Vista',()=>togglePanel(panel.hidden));
+  action(controls,'?',()=>{if(!help.hidden){help.hidden=true;return;}togglePanel(false);help.hidden=false;}).title='Ayuda para moverse';
+  action(controls,'Cerrar ×',close,'scan-close');
+  const prev=action(bar,'❮',()=>step(-1));
+  const play=action(bar,'▶ Recorrer',()=>{
+    if(auto)stop();
+    else{auto=true;play.textContent='Ⅱ Pausa';go(current===data.views.length-1?0:current+1);}
+  },'primary');
+  const next=action(bar,'❯',()=>step(1));
+  const photo=action(bar,'Abrir foto 360°',()=>{
+    const id=cursor()?.stop;if(!id)return;close();onPhoto(id);
+  },'scan-photo');
+  if(sample){
+    const by=node(scene,'a','Vuelo de Matthew Guertin · CC BY 4.0','scan-credit');
+    by.href=credits.href;by.target='_blank';by.rel='noopener';
+  }
+  function stop(){clearTimeout(playTimer);auto=false;play.textContent='▶ Recorrer';}
+  function step(delta){
+    if(!data.views.length)return;
+    stop();go((current+delta+data.views.length)%data.views.length);
+  }
+  function go(index){
+    if(!data.views[index])return;
+    current=index;engine?.fly(cursor());renderViews();
+    if(auto){
+      clearTimeout(playTimer);
+      playTimer=setTimeout(()=>{if(current+1<data.views.length)go(current+1);else stop();},5100);
+    }
+  }
+  function renderViews(){
+    timeline.replaceChildren();
+    data.views.forEach((v,i)=>{
+      const btn=action(timeline,'',()=>{stop();go(i);});
+      node(btn,'b',String(i+1).padStart(2,'0'));node(btn,'span',v.name);
+      btn.setAttribute('aria-current',String(i===current));
+    });
+    const active=timeline.children[current];
+    if(active)timeline.scrollLeft=active.offsetLeft-(timeline.clientWidth-active.clientWidth)/2;
+    tour.hidden=!cursor();
+    play.hidden=prev.hidden=next.hidden=data.views.length<2;
+    photo.hidden=!onPhoto||!cursor()?.stop;
+    if(!visits)return;
+    visits.replaceChildren();
+    const chosen=cursor();
+    if(chosen){
+      const field=node(node(visits,'label','Nombre de la vista'),'input');
+      field.maxLength=60;field.name='cloud-view-name';field.value=chosen.name;
+      field.oninput=()=>{
+        chosen.name=field.value.trim()||('Vista '+(current+1));
+        active.lastElementChild.textContent=chosen.name;
+      };
+      const routes=Object.fromEntries(photos.filter(p=>p.id).map(p=>[p.id,p.title]));
+      if(Object.keys(routes).length||chosen.stop){
+        select(visits,'Enlazar foto 360°',{'':'Sin enlace',...routes},chosen.stop||'',id=>{
+          if(id)chosen.stop=id;else delete chosen.stop;
+        }).name='cloud-photo';
+      }
+      const row=node(visits,'div',undefined,'scan-row');
+      action(row,'Actualizar cámara',()=>{stop();Object.assign(chosen,engine.pose());message('Posición de cámara actualizada');},'scan-replace');
+      action(row,'Quitar vista',()=>{
+        stop();data.views.splice(current,1);current=Math.max(0,current-1);
+        if(cursor())go(current);else renderViews();
+      });
+      const sort=node(visits,'div',undefined,'scan-row');
+      for(const delta of [-1,1]){
+        const index=current+delta;
+        action(sort,delta<0?'← Adelantar':'Atrasar →',()=>{
+          stop();data.views.splice(current,1);data.views.splice(index,0,chosen);current=index;renderViews();
+        }).disabled=!data.views[index];
+      }
+    }else node(visits,'p','Coloca la cámara y añade la primera vista para iniciar el recorrido.');
+  }
+  const heading=node(panel,'header');
+  node(heading,'strong',edit?'Editar recorrido':'Visualización');
+  action(heading,'×',()=>togglePanel(false)).title='Ocultar ajustes';
+  const options=node(panel,'div',undefined,'scan-fields');
+  const details=node(options,'small',defaultTitle);
+  function change(key,val){data[key]=val;engine?.update();}
+  let save,add;
+  if(edit){
+    add=action(options,'+ Guardar vista actual',()=>{
+      stop();
+      if(data.views.length>=48)return message('Se admiten hasta 48 vistas.');
+      data.views.push({name:'Vista '+(data.views.length+1),...engine.pose()});
+      current=data.views.length-1;renderViews();
+    },'scan-add');add.disabled=true;
+    visits=node(options,'section',undefined,'scan-fields');
+    save=action(panel,'Guardar recorrido 3D',()=>{
+      if(!ready||failed)return;
+      try{onSave(cloud.normalize(data));close();}catch(e){message(e.message);}
+    },'primary scan-save');save.disabled=true;
+  }
+  select(options,'Color',names,data.style,v=>change('style',v)).name='cloud-style';
+  const dot=node(options,'label','Tamaño del punto'),size=node(dot,'input');
+  Object.assign(size,{type:'range',name:'cloud-size',min:.35,max:3,step:.05,value:data.size});
+  size.oninput=()=>change('size',Number(size.value));
+  if(edit){
+    select(options,'Eje vertical',{'z':'Z · Topografía','y':'Y · Modelo 3D'},data.up,v=>change('up',v)).name='cloud-up';
+    select(options,'Detalle al abrir',{'auto':'Adaptable','light':'Ligero','high':'Alto'},data.detail,v=>change('detail',v)).name='cloud-detail';
+    const crop=node(options,'details');
+    node(crop,'summary','Recortar y ocultar zonas');
+    node(crop,'small','Límites de cada eje en porcentaje. La captura original se conserva.');
+    const fields=node(crop,'div',undefined,'scan-ranges');
+    const changes=[];
+    for(let j=0;j<3;j++){
+      const caption=node(fields,'label');
+      const sliders=[j,j+3].map(i=>{
+        const e=node(fields,'input');
+        Object.assign(e,{type:'range',min:0,max:100,step:.1,name:'cloud-limit-'+i});
+        e.setAttribute('aria-label','XYZ'[j]+(i<3?' mínimo':' máximo'));
+        e.oninput=()=>{
+          data.clip[i]=i<3?Math.min(data.clip[i+3]-.001,e.value/100):Math.max(data.clip[i-3]+.001,e.value/100);
+          refresh();
+        };
+        return e;
+      });
+      changes.push(()=>{
+        const [a,b]=[data.clip[j],data.clip[j+3]].map(x=>Number((100*x).toFixed(1)));
+        caption.textContent='XYZ'[j]+'   '+a+' – '+b+' %';
+        sliders[0].value=a;sliders[1].value=b;
+      });
+    }
+    const exclude=action(crop,'Ocultar este volumen',()=>{
+      if(data.clip.every((v,i)=>v===cloud.full[i]))return message('Delimita primero el volumen que quieres ocultar.');
+      data.cuts.push(data.clip.slice());data.clip=cloud.full.slice();refresh();
+    });
+    const undo=action(crop,'',()=>{data.cuts.pop();refresh();});
+    action(crop,'Restablecer límites',()=>{data.clip=cloud.full.slice();refresh();});
+    function refresh(){
+      for(const fn of changes)fn();
+      undo.hidden=!data.cuts.length;undo.textContent='Recuperar última zona ('+data.cuts.length+')';
+      exclude.disabled=data.cuts.length>=8;engine?.update();
+    }
+    refresh();
+  }
+  function release(){engine?.keys.clear();stop();}
+  window.addEventListener('blur',release);
+  document.addEventListener('visibilitychange',release);
+  function key(e){
+    e.stopPropagation();if(!engine)return;
+    if(e.type==='keyup'){engine.keys.delete(e.code);return;}
+    if(['INPUT','SELECT'].includes(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
+    if(['KeyA','KeyD','KeyS','KeyW','KeyQ','KeyE','ShiftLeft'].includes(e.code)){
+      e.preventDefault();engine.interrupt();engine.keys.add(e.code);
+    }
+    if(['ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();step(e.code==='ArrowLeft'?-1:1);}
+  }
+  dialog.onkeydown=dialog.onkeyup=key;
+  dialog.showModal();document.body.classList.add('st-scan-active');togglePanel(edit);renderViews();
+  reset.disabled=walk.disabled=true;
+  try{
+    engine=new Photogrammetry(stage,data,{url},{
+      interrupt:stop,error,
+      meta:m=>{
+        details.textContent=m.format+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
+      },
+      progress:n=>{note.textContent='Leyendo captura · '+Math.floor(n*100)+' %';},
+      status:(n,pending)=>{
+        if(failed)return;
+        status.textContent=amount(n)+' puntos cargados'+(pending?' · Refinando…':'');
+        if(!ready&&n){
+          ready=true;reset.disabled=walk.disabled=false;note.hidden=true;
+          if(add)add.disabled=save.disabled=false;
+        }
+      }
+    });
+    let last,press;
+    stage.onpointerdown=e=>{press={x:e.clientX,y:e.clientY};hint.hidden=true;};
+    stage.onpointerup=e=>{
+      const x=e.clientX,y=e.clientY,time=performance.now();
+      if(!press||Math.hypot(x-press.x,y-press.y)>7){last=null;return;}
+      if(last&&time-last.time<400&&Math.hypot(x-last.x,y-last.y)<20){
+        engine.focusAt(x,y);last=null;
+      }else last={x,y,time};
+      press=null;
+    };
+    stage.onwheel=()=>{hint.hidden=true;};
+    engine.canvas.focus({preventScroll:true});
+  }catch(e){error(e.message);}
+  return {close,dialog};
+}

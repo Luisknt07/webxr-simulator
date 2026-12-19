@@ -1,0 +1,168 @@
+// Plain PLY/LAS readers use bounded buffers. The samples span the whole file,
+// including the last vertex. Subtract the survey origin before float32 conversion.
+const check=(ok,msg)=>{if(!ok)throw Error(msg||'La captura está incompleta o tiene datos no válidos.');};
+const types={
+  char:['getInt8',1],uchar:['getUint8',1],short:['getInt16',2],ushort:['getUint16',2],
+  int:['getInt32',4],uint:['getUint32',4],float:['getFloat32',4],double:['getFloat64',8]
+};
+for(const [i,key] of ['int8','uint8','int16','uint16','int32','uint32','float32','float64'].entries()){
+  types[key]=Object.values(types)[i];
+}
+const view=bytes=>new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+const blockSize=4*1024*1024;
+const finite=x=>Number.isFinite(x)&&Math.abs(x)<1e13;
+function samples(count,limit){
+  check(Number.isSafeInteger(count)&&count>0&&count<=100000000);
+  const length=Math.min(count,limit);
+  let n=0;
+  const xyz=new Float64Array(length*3),color=new Uint8Array(length*3);
+  const min=[Infinity,Infinity,Infinity],max=min.map(()=>-Infinity);
+  function add(x,y,z,r,g,b){
+    if(!finite(x)||!finite(y)||!finite(z))return;
+    const index=n++*3;
+    xyz[index]=x;xyz[index+1]=y;xyz[index+2]=z;
+    for(let j=0;j<3;j++){
+      const value=xyz[index+j];
+      min[j]=Math.min(min[j],value);max[j]=Math.max(max[j],value);
+    }
+    color[index]=r;color[index+1]=g;color[index+2]=b;
+  }
+  function finish(origin){
+    check(n,'La captura no tiene puntos válidos.');
+    const stats=origin||frame(min,max);
+    const position=new Float32Array(n*3);
+    // Center after subtraction so a millimetre-scale span next to a large
+    // map offset does not lose bits when the midpoint is rounded.
+    for(let j=0;j<position.length;j++)position[j]=(xyz[j]-stats.min[j%3])/stats.span-stats.extent[j%3]/2;
+    return {position,color:n===length?color:color.slice(0,n*3),...stats};
+  }
+  return {add,finish,length,index:i=>Math.round(i*(count-1)/Math.max(1,length-1))};
+}
+export function frame(min,max){
+  check(min.every((a,i)=>finite(a)&&finite(max[i])&&a<=max[i]),'Límites XYZ no válidos.');
+  const span=Math.max(...max.map((x,i)=>x-min[i]));
+  check(span>0,'La nube no tiene extensión.');
+  return {min,center:max.map((x,i)=>(x+min[i])/2),span,extent:max.map((x,i)=>(x-min[i])/span)};
+}
+export function plyHeader(bytes){
+  const text=new TextDecoder('latin1').decode(bytes);
+  const end=text.match(/^end_header[ \t]*\r?\n/m);
+  check(end&&/^ply\r?\n/.test(text),'Falta la cabecera PLY.');
+  const format=text.match(/^format (\S+) 1\.0\s*$/m)?.[1];
+  check(['ascii','binary_little_endian','binary_big_endian'].includes(format),'Formato PLY no compatible.');
+  const fields=[];
+  let count,width=0;
+  for(const row of text.slice(0,end.index).split(/\r?\n/)){
+    const [tag,type,key]=row.trim().split(/\s+/);
+    if(tag==='element'){
+      if(count!==undefined)break;
+      check(type==='vertex','El primer elemento del PLY debe ser vertex.');
+      count=Number(key);
+    }
+    if(tag==='property'&&count!==undefined){
+      check(Object.hasOwn(types,type)&&fields.length<128,'Propiedad de vértice PLY no admitida.');
+      const [method,size]=types[type];
+      fields.push({key,method,size,offset:width});width+=size;
+    }
+  }
+  const indices=['x','y','z','red','green','blue','intensity','f_dc_0','f_dc_1','f_dc_2'].map(k=>fields.findIndex(f=>f.key===k));
+  check(indices.slice(0,3).every(i=>i>=0),'Faltan las coordenadas X, Y o Z.');
+  return {format,count,fields,width,indices,start:end.index+end[0].length};
+}
+export async function ply(get,bytes,size,limit,progress){
+  const {format,count,fields,width,indices,start}=plyHeader(bytes);
+  const out=samples(count,limit),little=format==='binary_little_endian';
+  let i=0,row=0,next=0;
+  const [x,y,z,r,g,b,intensity,s0,s1,s2]=indices;
+  const rgb=[r,g,b].every(v=>v>=0),sh=[s0,s1,s2].every(v=>v>=0);
+  const boost=rgb&&fields[r].size===2?1/257:1;
+  const tint=v=>Math.max(0,Math.min(255,Math.round(255*(.5+v*.28209479))));
+  const vals=[];
+  function vertex(){
+    const l=intensity>=0?Math.min(255,vals[intensity]):205;
+    const k=boost*(rgb&&fields[r].method.startsWith('getFloat')&&Math.max(vals[r],vals[g],vals[b])<=1?255:1);
+    out.add(vals[x],vals[y],vals[z],
+      rgb?vals[r]*k:sh?tint(vals[s0]):l,rgb?vals[g]*k:sh?tint(vals[s1]):l,rgb?vals[b]*k:sh?tint(vals[s2]):l);
+    next=out.index(++i);
+  }
+  if(format==='ascii'){
+    let rest='';
+    const decoder=new TextDecoder();
+    for(let offset=start;offset<size&&i<out.length;offset+=blockSize){
+      const stop=Math.min(size,offset+blockSize);
+      const text=rest+decoder.decode(await get(offset,stop))+(stop===size?'\n':'');
+      let p=0,q;
+      while((q=text.indexOf('\n',p))>=0&&i<out.length){
+        if(row++===next){
+          const parts=text.slice(p,q).trim().split(/\s+/);
+          check(parts.length>=fields.length);
+          for(const v of indices)if(v>=0)vals[v]=Number(parts[v]);
+          vertex();
+        }
+        p=q+1;
+      }
+      rest=i<out.length?text.slice(p):'';check(rest.length<65536);
+      progress(i/out.length);
+    }
+  }else{
+    check(start+count*width<=size);
+    const rows=Math.floor(blockSize/width);
+    for(let a=0;a<count;a+=rows){
+      const end=Math.min(count,a+rows);
+      const dv=view(await get(start+a*width,start+end*width));
+      while(i<out.length&&next<end){
+        for(const v of indices)if(v>=0){
+          const f=fields[v];vals[v]=dv[f.method]((next-a)*width+f.offset,little);
+        }
+        vertex();
+      }
+      progress(i/out.length);
+    }
+  }
+  check(i===out.length);
+  return {count,...out.finish()};
+}
+
+export function lasHeader(bytes){
+  check(bytes.length>=227&&String.fromCharCode(...bytes.subarray(0,4))==='LASF','Se esperaba una captura LAS o LAZ.');
+  const d=view(bytes),word=d.getUint8(104),format=word&63,length=d.getUint16(105,true),start=d.getUint32(96,true);
+  const get3=offset=>[0,8,16].map(i=>d.getFloat64(offset+i,true));
+  const count=d.getUint32(107,true)||(d.byteLength>=375&&Number(d.getBigUint64(247,true)));
+  const minimum=[20,28,26,34,57,63,30,36,38,59,67][format];
+  check(minimum&&length>=minimum&&length<=4096&&start>=227&&Number.isSafeInteger(count)&&count>0);
+  const scale=get3(131),offset=get3(155);
+  check(scale.every(n=>finite(n)&&n>0)&&offset.every(finite));
+  return {count,format,length,start,scale,offset,compressed:!!(word&128),
+    copc:d.byteLength>=383&&String.fromCharCode(...bytes.subarray(377,381))==='copc'};
+}
+export function lasSampler(header,count,limit){
+  const {scale:s,offset:o,format}=header;
+  const out=samples(count,limit);
+  const rgb=({2:20,3:28,5:28,7:30,8:30,10:30})[format];
+  function point(d,p){
+    let r,g,b;
+    if(rgb){
+      r=d.getUint16(p+rgb,true);g=d.getUint16(p+rgb+2,true);b=d.getUint16(p+rgb+4,true);
+      if(Math.max(r,g,b)>255){r>>=8;g>>=8;b>>=8;}
+    }else{
+      const intensity=d.getUint16(p+12,true);
+      r=g=b=intensity?Math.min(255,40+Math.sqrt(intensity)*2):196;
+    }
+    out.add(d.getInt32(p,true)*s[0]+o[0],d.getInt32(p+4,true)*s[1]+o[1],
+      d.getInt32(p+8,true)*s[2]+o[2],r,g,b);
+  }
+  return {...out,point};
+}
+export async function las(get,header,size,limit,progress){
+  const {count,length,start}=header;
+  check(start+count*length<=size);
+  const out=lasSampler(header,count,limit);
+  let i=0;
+  for(let r=0,n=Math.floor(blockSize/length);r<count;r+=n){
+    const end=Math.min(count,r+n);
+    const d=view(await get(start+r*length,start+end*length));
+    while(i<out.length&&out.index(i)<end)out.point(d,(out.index(i++)-r)*length);
+    progress(i/out.length);
+  }
+  return {count,...out.finish()};
+}

@@ -18,3 +18,6 @@ modules/turismo/assets/tweets.json -text
 modules/logistica-industrial/functions/robots/assets/reference-pilot/LICENSE -text
 modules/logistica-industrial/functions/robots/assets/reference-pilot/NOTICE.md -text
 modules/logistica-industrial/functions/robots/assets/reference-pilot/provenance.json -text
+
+# The point blocks are compressed binary LAS records.
+*.laz -text -whitespace

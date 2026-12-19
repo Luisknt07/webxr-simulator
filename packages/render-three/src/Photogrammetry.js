@@ -1,0 +1,309 @@
+import * as THREE from 'three';
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
+import cloud from '../../project-model/shared/point-cloud.cjs';
+
+const V=THREE.Vector3;
+const vec=a=>new V().fromArray(a);
+const clamp=(a,min,max)=>Math.max(min,Math.min(max,a));
+const unit=(p,volume)=>p.every((x,i)=>x>=volume[i]&&x<=volume[i+3]);
+const vertexShader=`
+attribute vec3 tint;
+uniform vec3 extent;
+uniform float diameter;
+uniform float density;
+uniform int palette;
+uniform int axis;
+uniform vec3 low;
+uniform vec3 high;
+uniform vec3 cuts[16];
+uniform int count;
+varying vec3 ink;
+void main(){
+  vec3 p=clamp(position/max(extent,vec3(.0000001))+.5,0.,1.);
+  bool hidden=any(lessThan(p,low))||any(greaterThan(p,high));
+  for(int i=0;i<8;i++){
+    if(i>=count)break;
+    if(all(greaterThanEqual(p,cuts[2*i]))&&all(lessThanEqual(p,cuts[2*i+1]))) hidden=true;
+  }
+  vec4 eye=modelViewMatrix*vec4(position,1.);
+  gl_Position=hidden?vec4(2.,2.,2.,1.):projectionMatrix*eye;
+  gl_PointSize=clamp(diameter*density/max(-eye.z,.01),1.35,25.);
+  float h=axis==2?p.z:p.y;
+  vec3 ramp=mix(vec3(.08,.26,.57),vec3(.14,.81,.73),smoothstep(.0,.48,h));
+  ramp=mix(ramp,vec3(1.,.76,.32),smoothstep(.48,.96,h));
+  ink=palette==0?tint:palette==1?ramp:vec3(dot(tint,vec3(.2126,.7152,.0722)));
+}`;
+const fragmentShader=`
+varying vec3 ink;
+void main(){
+  vec2 xy=gl_PointCoord*2.-1.;
+  float r=dot(xy,xy);
+  if(r>1.) discard;
+  gl_FragColor=vec4(ink*(1.08-.15*r),1.);
+}`;
+
+// Coordinates are centered in double precision in the worker. Each tile is
+// in the same frame so navigation, clipping and camera bookmarks agree.
+export class Photogrammetry {
+  constructor(stage,settings,source,events){
+    this.settings=settings;this.events=events;this.stage=stage;
+    this.mobile=matchMedia('(pointer:coarse)').matches||innerWidth<760;
+    this.limit=cloud.budget(settings.detail,this.mobile);
+    this.tiles=new Map();this.drawn=0;this.resident=0;
+    const renderer=this.renderer=new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:'high-performance'});
+    const canvas=this.canvas=renderer.domElement;stage.appendChild(canvas);
+    canvas.tabIndex=0;canvas.setAttribute('aria-label','Captura 3D. Arrastra para girar y haz doble clic para acercarte.');
+    this.scene=new THREE.Scene();this.world=new THREE.Group();this.scene.add(this.world);
+    this.camera=new THREE.PerspectiveCamera(52,1,.00025,50);
+    this.camera.position.set(.74,.71,.93);
+    const control=this.control=new OrbitControls(this.camera,canvas);
+    control.enableKeys=false;control.screenSpacePanning=true;
+    control.minDistance=.001;control.maxDistance=10;control.zoomSpeed=1.4;
+    control.addEventListener('change',()=>{this.dirty=true;this.replan=true;});
+    control.addEventListener('start',()=>this.interrupt());this.bindWalk();
+    this.uniforms={extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
+      low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
+    this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,transparent:false});
+    this.keys=new Set();
+    this.resize=new ResizeObserver(()=>this.size());this.resize.observe(stage);
+    this.size();this.update();
+    this.tick=this.tick.bind(this);
+    this.raf=requestAnimationFrame(this.tick);
+    this.worker=new Worker(new URL('point-cloud-worker.js?v=1',document.baseURI).href);
+    this.worker.onmessage=({data})=>{try{this.receive(data);}catch(e){events.error(e.message);}};
+    this.worker.onerror=e=>events.error(e.message||'No arrancó el lector de nubes.');
+    this.worker.postMessage({type:'open',...source,limit:this.limit});
+  }
+  size(){
+    const w=this.stage.clientWidth,h=this.stage.clientHeight;
+    if(!w||!h)return;
+    this.camera.aspect=w/h;
+    this.camera.zoom=clamp(this.camera.aspect/.98,.36,1);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(this.mobile?1.25:1.6,devicePixelRatio||1));
+    this.renderer.setSize(w,h,false);
+    this.dirty=this.replan=true;
+  }
+  update(){
+    const s=this.settings,u=this.uniforms;
+    this.world.rotation.x=s.up==='z'?-Math.PI/2:0;
+    u.palette.value=['rgb','height','gray'].indexOf(s.style);
+    u.axis.value=s.up==='z'?2:1;
+    u.low.value.fromArray(s.clip);u.high.value.fromArray(s.clip,3);
+    u.count.value=s.cuts.length;
+    s.cuts.forEach((v,i)=>{u.cuts.value[i*2].fromArray(v);u.cuts.value[i*2+1].fromArray(v,3);});
+    this.dirty=this.replan=true;
+  }
+  receive(data){
+    if(this.closed)return;
+    if(data.type==='error')return this.events.error(data.message);
+    if(data.type==='progress')return this.events.progress(data.value);
+    if(data.type==='meta'){
+      this.meta=data;
+      this.uniforms.extent.value.fromArray(data.extent);
+      this.events.meta(data);
+      this.reset(false);
+      return;
+    }
+    this.pending=null;
+    if(data.type==='hierarchy'){
+      if(data.key)this.tiles.delete(data.key);
+      for(const node of data.entries){
+        const [depth,...xyz]=node.id.split('-').map(Number);
+        if(xyz.length!==3||depth<0||depth>30||xyz.some(x=>x<0||x>=2**depth))throw Error('Nodo COPC inválido.');
+        const {cube,center,span}=this.meta;
+        const side=(cube[3]-cube[0])/2**depth;
+        const p=xyz.map((x,i)=>(cube[i]+side*(x+.5)-center[i])/span);
+        const bounds=new THREE.Box3().setFromCenterAndSize(vec(p),new V().setScalar(side/span));
+        const box=this.uniforms.extent.value.clone().multiplyScalar(.500001);
+        bounds.intersect(new THREE.Box3(box.clone().negate(),box));
+        if(!bounds.isEmpty())this.tiles.set(node.id,{...node,depth,bounds});
+      }
+    }else if(data.type==='points'){
+      const {position,color,id}=data;
+      if(id==='file')this.tiles.set(id,{id,count:position.length/3,depth:0});
+      const entry=this.tiles.get(id);
+      if(!entry||entry.mesh)return;
+      const geometry=new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.BufferAttribute(position,3));
+      geometry.setAttribute('tint',new THREE.BufferAttribute(color,3,true));
+      const mesh=new THREE.Points(geometry,this.material);
+      entry.samples=position.length/3;this.resident+=entry.samples;
+      this.world.add(mesh);entry.mesh=mesh;entry.last=performance.now();
+      if(id==='file'){this.worker.terminate();this.worker=null;}
+    }
+    this.dirty=this.replan=true;
+  }
+  plan(now){
+    this.replan=false;this.lastPlan=now;
+    const {camera,world}=this;
+    camera.updateMatrixWorld();world.updateMatrixWorld();
+    const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(world.matrixWorld);
+    const frustum=new THREE.Frustum().setFromMatrix(matrix);
+    const focus=world.worldToLocal(this.control.target.clone());
+    const clip=this.settings.clip,extent=this.uniforms.extent.value;
+    const low=vec(clip).addScalar(-.5).multiply(extent),high=vec(clip.slice(3)).addScalar(-.5).multiply(extent);
+    const volume=new THREE.Box3(low,high).expandByScalar(.00001);
+    const visible=[];
+    for(const tile of this.tiles.values()){
+      if(tile.mesh)tile.mesh.visible=false;
+      if(tile.bounds&&tile.depth>0&&(!tile.bounds.intersectsBox(volume)||!frustum.intersectsBox(tile.bounds)))continue;
+      tile.score=tile.depth+(tile.bounds?Math.min(.99,tile.bounds.distanceToPoint(focus)):0);
+      visible.push(tile);
+    }
+    visible.sort((a,b)=>a.score-b.score);
+    let remaining=this.limit,request=null,loaded=0;
+    for(const tile of visible){
+      if(tile.page){if(remaining&&!request)request=tile;continue;}
+      if(!remaining)break;
+      const selected=Math.min(tile.samples||tile.count,remaining);
+      if(!tile.mesh){request||=tile;}
+      else{
+        tile.mesh.visible=true;
+        tile.mesh.geometry.setDrawRange(0,selected);
+        tile.last=now;loaded+=selected;
+      }
+      remaining-=selected;
+    }
+    if(!this.pending&&request&&this.worker){
+      this.pending=request.id;this.worker.postMessage({id:request.id});
+    }
+    if(this.resident>this.limit*1.45){
+      const stale=Array.from(this.tiles.values()).filter(t=>t.mesh&&!t.mesh.visible).sort((a,b)=>a.last-b.last);
+      for(const t of stale){
+        if(this.resident<=this.limit*1.2)break;
+        this.resident-=t.samples;this.world.remove(t.mesh);t.mesh.geometry.dispose();t.mesh=null;
+      }
+    }
+    this.drawn=loaded;
+    const scale=Math.sqrt(Math.max(.001,extent.x*extent.y+extent.y*extent.z+extent.z*extent.x));
+    this.spacing=clamp(1.86*scale/Math.sqrt(Math.max(1,loaded)),.0002,.025);
+    this.events.status(loaded,!!this.pending);
+    this.dirty=true;
+  }
+  pose(){
+    return {pos:this.camera.position.toArray(),target:this.control.target.toArray()};
+  }
+  reset(smooth=true){
+    this.fly(this.settings.views[0]||{pos:[.77,.63,.98],target:[0,0,0]},smooth);
+  }
+  fly(dest,smooth=true){
+    this.motion=null;this.keys.clear();
+    if(!smooth||matchMedia('(prefers-reduced-motion: reduce)').matches){
+      this.camera.position.fromArray(dest.pos);this.control.target.fromArray(dest.target);
+      this.control.update();this.dirty=this.replan=true;return;
+    }
+    // Interpolate around the subject instead of cutting through its centre.
+    const start=performance.now(),a=this.control.target.clone(),b=vec(dest.target);
+    const from=new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(a));
+    const to=new THREE.Spherical().setFromVector3(vec(dest.pos).sub(b));
+    const turn=Math.atan2(Math.sin(to.theta-from.theta),Math.cos(to.theta-from.theta));
+    const duration=950+Math.abs(turn)*460;
+    this.motion=now=>{
+      const t=clamp((now-start)/duration,0,1),f=t*t*(3-2*t);
+      const r=from.radius*(1-f)+to.radius*f+Math.sin(f*Math.PI)*Math.min(from.radius,to.radius)*.08;
+      this.control.target.copy(a).lerp(b,f);
+      this.camera.position.setFromSphericalCoords(r,from.phi+(to.phi-from.phi)*f,from.theta+turn*f).add(this.control.target);
+      this.control.update();
+      if(t===1)this.motion=null;
+    };
+  }
+  interrupt(){
+    this.motion=null;this.events.interrupt();
+  }
+  focusAt(x,y){
+    const rect=this.canvas.getBoundingClientRect();
+    const tx=x-rect.x,ty=y-rect.y;
+    let best=Infinity,hit;
+    const p=new V(),q=new V();
+    const {clip,cuts}=this.settings;
+    const inverse=this.uniforms.extent.value.toArray().map(e=>1/Math.max(e,1e-8));
+    for(const {mesh} of this.tiles.values()){
+      if(!mesh?.visible)continue;
+      const attr=mesh.geometry.getAttribute('position');
+      for(let i=0;i<mesh.geometry.drawRange.count;i+=Math.max(1,Math.floor(this.drawn/250000))){
+        p.fromBufferAttribute(attr,i);
+        q.copy(p).applyMatrix4(this.world.matrixWorld).project(this.camera);
+        if(q.z>1||q.z< -1)continue;
+        const dx=(q.x+1)*.5*rect.width-tx,dy=(1-q.y)*.5*rect.height-ty;
+        const distance=dx*dx+dy*dy;
+        if(distance>225)continue;
+        const xyz=p.toArray().map((v,j)=>clamp(v*inverse[j]+.5,0,1));
+        if(!unit(xyz,clip)||cuts.some(box=>unit(xyz,box)))continue;
+        p.applyMatrix4(this.world.matrixWorld);
+        const score=distance+p.distanceTo(this.camera.position)*350;
+        if(score<best){hit=p.clone();best=score;}
+      }
+    }
+    if(hit){
+      this.interrupt();
+      this.fly({pos:this.camera.position.clone().lerp(hit,.52).toArray(),target:hit.toArray()});
+    }
+  }
+  walkMode(active){
+    this.interrupt();this.walking=active;this.control.enabled=!active;
+    this.keys.clear();this.pointer=null;
+  }
+  bindWalk(){
+    const {canvas,camera,control}=this;
+    canvas.addEventListener('pointerdown',e=>{
+      if(!this.walking||this.pointer)return;
+      this.interrupt();canvas.setPointerCapture(e.pointerId);
+      this.pointer={id:e.pointerId,x:e.clientX,y:e.clientY};
+    });
+    canvas.addEventListener('pointermove',e=>{
+      const p=this.pointer;
+      if(!p||p.id!==e.pointerId)return;
+      const f=1.65/Math.max(240,canvas.clientHeight);
+      const angles=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');
+      angles.y-=(e.clientX-p.x)*f;angles.x=clamp(angles.x-(e.clientY-p.y)*f,-1.54,1.54);
+      p.x=e.clientX;p.y=e.clientY;
+      camera.quaternion.setFromEuler(angles);
+      const distance=camera.position.distanceTo(control.target);
+      control.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new V()),distance);
+      this.dirty=this.replan=true;
+    });
+    canvas.addEventListener('lostpointercapture',e=>{if(this.pointer?.id===e.pointerId)this.pointer=null;});
+    canvas.addEventListener('wheel',e=>{
+      if(!this.walking)return;
+      e.preventDefault();this.interrupt();
+      const direction=e.deltaY<0?'KeyW':'KeyS';
+      this.keys.add(direction);this.move(.16);this.keys.delete(direction);
+    },{passive:false});
+  }
+  move(dt){
+    const {keys,camera,control}=this;
+    const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
+    const stride=clamp(2/(this.meta?.span||25),.002,.28);
+    const speed=dt*stride*(keys.has('ShiftLeft')?3.2:1);
+    const f=camera.getWorldDirection(new V());f.y=0;f.normalize();
+    const right=f.clone().cross(camera.up);
+    const delta=f.multiplyScalar(axis('KeyW','KeyS')).addScaledVector(right,axis('KeyD','KeyA'));
+    delta.y=axis('KeyE','KeyQ');delta.normalize().multiplyScalar(speed);
+    const point=camera.position.clone().add(delta);
+    if(point.length()>12&&point.length()>camera.position.length())return;
+    camera.position.add(delta);control.target.add(delta);
+    control.update();
+  }
+  tick(now){
+    if(this.closed)return;
+    const dt=Math.min((now-(this.last||now))/1000,.05);
+    this.last=now;
+    this.motion?.(now);
+    if(this.keys.size)this.move(dt);
+    if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.plan(now);
+    if(this.dirty){
+      this.uniforms.density.value=this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
+      this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
+      this.renderer.render(this.scene,this.camera);
+      this.dirty=false;
+    }
+    this.raf=requestAnimationFrame(this.tick);
+  }
+  dispose(){
+    this.closed=true;cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
+    this.control.dispose();this.material.dispose();
+    for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
+    this.tiles.clear();this.renderer.dispose();this.renderer.forceContextLoss();this.canvas.remove();
+  }
+}

@@ -376,6 +376,8 @@ para encontrar la barra. Al pulsar el nombre de la parada se abre el panel.
 - Los ajustes de **RV** del visitante duran hasta que sale de la visita.
   El menú principal permite recuperar el panel si queda fuera de alcance.
 
+Para combinar estas paradas con una captura de dron o escáner, consulta la [guía de fotogrametría y recorridos 3D](photogrammetry.md).
+
 ### Ubicar las fotos en el mapa
 
 1. En el editor, entra en **Entorno → Recorrido 360°**, selecciona una

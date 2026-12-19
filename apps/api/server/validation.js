@@ -222,7 +222,11 @@ function validateDocument(data, normalizeImport) {
       result.studio = require('../../../packages/project-model/shared/studio-document').normalize(data.studio);
       const tour = require('../../../packages/project-model/shared/panorama-tour.cjs');
       const files = new Map(result.imports.map(file=>[file.id,file.path]));
-      for (const level of result.studio.environments || []) tour.validateFiles(level.tour360,files);
+      const scans = require('../../../packages/project-model/shared/point-cloud.cjs');
+      for (const level of result.studio.environments || []) {
+        tour.validateFiles(level.tour360,files);
+        scans.validate(level,files);
+      }
     }
     catch (error) { invalid(error.message); }
   }

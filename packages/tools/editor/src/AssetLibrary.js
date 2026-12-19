@@ -6,6 +6,7 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { BasisTextureLoader } from 'three/examples/jsm/loaders/BasisTextureLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {openCloudTour} from '../../../navigation-ui/CloudTour.js';
 import AssetThumbnails from './AssetThumbnails.js';
 import assetDefinitions from '../../../../modules/turismo/functions/museo/assets.js';
 import assetLimits from '../../../render-three/schema/asset-limits.js';
@@ -13,6 +14,7 @@ import { optimizeModel } from '../../../render-three/src/ModelOptimizer.js';
 import {prepareModelAcceleration} from '../../../render-three/src/GeometryAcceleration.js';
 
 const EXTENSIONS = {
+  cloud: assetLimits.CLOUD_EXTENSIONS,
   model: ['glb', 'gltf', 'obj', 'fbx'],
   image: ['basis', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'],
   audio: assetLimits.AUDIO.extensions,
@@ -509,6 +511,16 @@ export default class AssetLibrary {
         disposers.push(() => disposeObject(object));
         this.previewModel(object, container, disposers);
         addText('Arrastra para girar · rueda para acercar. Usa «Añadir» para colocarlo en el escenario.');
+      } else if (entry.kind === 'cloud') {
+        addText('Nube de puntos. Para crear una ruta con este recurso, selecciónalo en Entorno → Fotogrametría.');
+        const open=document.createElement('button');
+        open.type='button';open.textContent='Explorar nube 3D';
+        let view;
+        open.onclick=()=>{
+          if(view)return;
+          view=openCloudTour({config:{asset:entry.id},library:this,onClose:()=>{view=null;}});
+        };
+        container.appendChild(open);disposers.push(()=>view?.close());
       } else if (entry.kind === 'image' && entry.extension === 'basis') {
         await this.previewBasis(entry, container, disposers, () => cancelled);
       } else if (entry.kind === 'image') {

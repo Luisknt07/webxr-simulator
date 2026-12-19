@@ -34,6 +34,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     settings.set(id,control);
   }
   const tour = mountPanoramaControls({editor,environment,form,container,assertCurrent,guard,node,button,field,select});
+  const scans = require('./CloudControls.cjs')({editor,environment,form,container,assertCurrent,guard,node,button,select},tour.photos);
   const message = field(form,'Mensaje de Jarvis en el recorrido',environment.jarvisMessage || '');
   message.name = 'jarvisMessage';
   message.maxLength = 360;
@@ -195,7 +196,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
         control.wasBlocked = blocked;
       }
     }
-    tour.box.disabled = !enabled.tour360;
+    scans.box.disabled = tour.box.disabled = !enabled.tour360;
     tour.box.dataset.ambience=String(enabled.ambience);
     message.disabled = !enabled.jarvis;
     automatic.disabled = machineVolume.disabled = !enabled.machines;
@@ -211,6 +212,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     if (rows.some(row=>Object.values(row.fields).some(control=>control.reportValidity && !control.reportValidity()))) throw new Error('Revisa los valores del entorno.');
     stop();
     tour.apply(config);
+    scans.apply(config);
     const features = readFeatures();
     if (Object.keys(features).length) config.features = features;
     else delete config.features;

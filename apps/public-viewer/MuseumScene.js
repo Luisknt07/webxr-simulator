@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {openCloudTour} from '../../packages/navigation-ui/CloudTour.js';
 import {System, World} from 'ecsy';
 import {browserVoicePort} from '../../packages/voice-assistant/BrowserVoicePort.js';
 import {createBrowserHost} from '../../packages/render-three/BrowserHost.js';
@@ -634,7 +635,14 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       }
     });
     progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
+    let scan;
+    browser.onDispose(()=>scan?.close());
     controls = mountPublicControls(browser,{
+      openCloud:()=>{
+        if(scan||ctx.vrMode||loading)return;
+        ctx.publicDialogOpen=true;ctx.input.reset();
+        scan=openCloudTour({onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
+      },
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
       stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),
       roomTitle:()=>museumGuide(ctx).title,
@@ -671,7 +679,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
       onUnavailable:(details,button)=>help.open(details,button),
       afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(!active)pose(ctx.room);}});
-    browser.setFrameHandler({before({delta}){
+    browser.setFrameHandler({suspended:()=>!!scan,before({delta}){
       if (stopped) return;
       if (loading) {ctx.panoramaTour.tick();return;}
       ctx.xrSceneMenu.tick();

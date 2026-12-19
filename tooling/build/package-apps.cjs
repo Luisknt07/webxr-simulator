@@ -26,7 +26,7 @@ const PUBLIC_CONTROL_STYLES = [
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);
 const ASSET_CODE = new Set(['packages/tools/ai/assets/native-texture-ai-worker.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs']);
-const COMPILED = {'public-viewer': ['viewer.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js']};
+const COMPILED = {'public-viewer': ['viewer.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
 const PRIVATE_SEGMENTS = new Set(['server', 'data', 'tests', 'test', 'node_modules', '.git', '.codex', '.agents']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const posix = value => value.split(path.sep).join('/');
@@ -199,6 +199,13 @@ function makePlan(root, application, compilation, fresh = false) {
   };
   COMPILED[application].forEach(name => add(name, fresh ? 'data/build/compiled/' + application + '/' + name : compiledSource(root, application, name)));
   if (application === 'workspace' && compilation) compilation.assets.forEach(asset => add(asset.path, compiledSource(root,application,asset.path)));
+  if(application==='public-viewer'){
+    const worker='point-cloud-worker.js';
+    add(worker,fresh?'data/build/compiled/workspace/'+worker:compiledSource(root,'workspace',worker));
+    for(const name of ['edificio.copc.laz','NOTICE.txt']){
+      const asset='modules/turismo/assets/clouds/'+name;add(asset,asset);
+    }
+  }
   add('index.html', 'apps/' + application + '/index.html');
   if (application === 'workspace' || application === 'public-viewer') {
     // Publish license and provenance at the existing URLs from their owner.

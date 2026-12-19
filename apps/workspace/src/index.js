@@ -973,6 +973,8 @@ function animate(time, frame) {
   try {
     context.syncSceneFeatures?.();
     context.projectPanoramas?.sync();
+    // The full-screen scan has its own renderer. Keep project changes in sync without drawing the room behind it.
+    if (!context.vrMode && document.body?.classList?.contains?.('st-scan-active')) return;
     if (context.studio) context.studio.tick(frame);
     if (context.editor && context.editor.entities) context.editor.entities.tick(delta);
     if (context.editor && context.editor.conveyorViewer) context.editor.conveyorViewer.tick(delta);

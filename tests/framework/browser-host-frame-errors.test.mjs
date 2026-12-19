@@ -122,3 +122,19 @@ test('a hidden companion tab keeps the immersive frame budget active until the h
  assert.deepEqual(deltas,[0,0],'Resuming the headset does not accumulate paused simulation time.');
  await f.host.dispose();
 });
+
+test('a full-screen viewer suspends the underlying renderer and resets elapsed time on return',async()=>{
+ const f=fixture(),steps=[];
+ let covered=false;
+ f.host.setFrameHandler({suspended:()=>covered,before({delta}){steps.push(delta);}});
+ f.host.start();
+ try{
+  f.pump();covered=true;
+  for(let i=0;i<5;i++)f.pump();
+  assert.equal(f.ctx.renderer.renders,1);
+  assert.equal(f.ctx.input.steps,1);
+  covered=false;f.pump();
+  assert.equal(f.ctx.renderer.renders,2);
+  assert.deepEqual(steps,[0,0]);
+ }finally{await f.host.dispose();}
+});

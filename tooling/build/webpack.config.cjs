@@ -30,5 +30,10 @@ workspace.optimization.splitChunks={
   }
 };
 const empty=application('core-empty','apps/core-empty/browser.js','core-empty.js');
-const workers={...browserConfig(ROOT),name:'geometry-workers',mode:'production',context:ROOT,target:'webworker',entry:{'mesh-optimizer-worker':'./packages/render-three/workers/MeshOptimizerWorker.js','collision-worker':'./packages/render-three/workers/CollisionWorker.js','cad-worker':'./packages/tools/cad/workers/CADWorker.js'},output:{filename:'[name].js',path:path.join(compiled,'workspace'),globalObject:'self'}};
+const workers={...browserConfig(ROOT),name:'geometry-workers',mode:'production',context:ROOT,target:'webworker',entry:{'point-cloud-worker':'./packages/render-three/workers/PointCloudWorker.js','mesh-optimizer-worker':'./packages/render-three/workers/MeshOptimizerWorker.js','collision-worker':'./packages/render-three/workers/CollisionWorker.js','cad-worker':'./packages/tools/cad/workers/CADWorker.js'},output:{filename:'[name].js',path:path.join(compiled,'workspace'),globalObject:'self'}};
+// copc.js receives a bounded range getter. Its Node filesystem backend is
+// unreachable here. Embed the decoder only in the on-demand worker.
+workers.plugins=[new (require('webpack').IgnorePlugin)({resourceRegExp:/^fs$/})];
+workers.resolve.alias['laz-perf$']=require.resolve('laz-perf/lib/worker/index.js');
+workers.module.rules.push({test:/laz-perf\.wasm$/,type:'asset/inline'});
 module.exports=[publicViewer,workspace,empty,workers];

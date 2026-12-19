@@ -11,7 +11,7 @@ const icons={
   web:'M10 5H4v15h15v-6M10 14 21 3M14 3h7v7',info:'M12 10v7m0-11v.7M10 10h2m-2 7h4',
   image:'M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M15 8h1',
   video:'M6 4v16l14-8z',audio:'M3 16v-4a9 9 0 0 1 18 0v4M3 13h4v7H5a2 2 0 0 1-2-2zM21 13h-4v7h2a2 2 0 0 0 2-2z',
-  label:'M4 4h9l8 8-9 9-8-8zM9 9h.1',link:'M5 15l7-7 7 7'
+  label:'M4 4h9l8 8-9 9-8-8zM9 9h.1',link:'M4 17l8-6 8 6M4 10l8-6 8 6'
 };
 function button(parent,label,icon,fn,style){
   const b=element('button',parent,undefined,style);
@@ -152,8 +152,15 @@ export default class PanoramaNavigation {
       const action=()=>{this.toggle(false);this.owner.select(p);};
       const pin=button(this.stage,p.title,p.kind,action,'st-pano-pin');
       pin.dataset.kind=p.kind;
-      if(p.kind==='link')pin.style.setProperty('--turn',(p.turn||0)+'deg');
-      element('span',pin,p.title);
+      if(p.kind==='link'){
+        pin.style.setProperty('--turn',(p.turn||0)+'deg');
+        pin.style.setProperty('--tilt',Math.min(58,Math.max(18,55+p.pitch*.63))+'deg');
+        pin.dataset.stop=String(p.target+1).padStart(2,'0');
+      }
+      const label=element('span',pin,p.title);
+      if(p.kind==='link'){
+        const number=document.createElement('b');number.textContent=pin.dataset.stop;label.prepend(number);
+      }
       const row=button(this.points,p.title,p.kind,action);
       const caption=element('span',row,p.title);
       element('small',caption,tour.types[p.kind]);

@@ -100,6 +100,11 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   const input=node('input',undefined,box);
   input.type='file';input.hidden=true;input.multiple=true;
   input.accept='.jpg,.jpeg,.png,.webp';input.name='tour360-files';
+  const autoLabel=node('label',undefined,box);
+  const autoGPS=node('input',undefined,autoLabel);
+  autoGPS.type='checkbox';autoGPS.name='tour-import-gps';
+  node('span','Usar el GPS de cada JPG para ubicar las paradas al importar',autoLabel);
+  node('small','Las coordenadas añadidas al mapa serán visibles. El archivo original conserva sus metadatos.',box);
   const upload=button(box,'Importar fotos 360°…',()=>input.click());
   const library=select(box,'Imagen del proyecto',[]);
   const add=button(box,'Añadir parada',()=>guard(async()=>{
@@ -195,11 +200,13 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     }
     if(!library.value)node('option','Importa tus fotos para empezar',library).value='';
   }
-  function append(files) {
+  function append(files,locations=[]) {
     if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' fotos por nivel.');
     const first=stops.length;
     for(const file of files)stops.push({id:'p-'+Date.now().toString(36)+'-'+stops.length,points:[],asset:file.id,title:file.name.replace(/\.[^.]+$/,'').slice(0,60),heading:0,yaw:12,pitch:-10});
+    locations.forEach((place,i)=>{if(place)stops[first+i].geo=place;});
     show(first);
+    if(locations.length)status.textContent+=' GPS en '+locations.filter(Boolean).length+' de '+files.length+' fotos.';
   }
   input.onchange=()=>guard(async()=>{
     const files=Array.from(input.files);
@@ -210,13 +217,25 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     loading=upload.disabled=add.disabled=edit.disabled=locate.disabled=true;
     try{
       status.textContent='Comprobando panoramas…';
-      for(const file of files)await inspect(file);
+      const locations=[],useGPS=autoGPS.checked;
+      for(const file of files){
+        await inspect(file);
+        if(!useGPS)continue;
+        let position;
+        if(/\.jpe?g$/i.test(file.name)){
+          try{
+            const result=await require('exifr/dist/mini.umd.cjs').gps(file);
+            if(result)position=geo.location({lat:result.latitude,lng:result.longitude});
+          }catch{/* Missing or malformed EXIF must not discard a usable photograph. */}
+        }
+        locations.push(position);
+      }
       assertCurrent();
       const entries=await editor.importFiles(files);
       assertCurrent();
       editor.entries=await editor.library.getCatalog();
       assertCurrent();
-      editor.renderAssets();refresh();append(entries);
+      editor.renderAssets();refresh();append(entries,locations);
     }catch(error){status.textContent=error.message;throw error;}
     finally{
       loading=false;upload.disabled=stops.length>=tour.limit;
@@ -225,7 +244,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     }
   });
   refresh();show(0);
-  return {box, apply(config){
+  return {box, photos:()=>stops, apply(config){
     if(loading)throw Error('Espera a que se importen las fotos del recorrido.');
     if(stops.length){
       config.tour360=tour.normalize(stops);

@@ -18,6 +18,6 @@ if (mode === '--full') {
   run(path.join(ROOT,'tooling/assets/generate-asset-catalog.js'));
 }
 const publicOnly = mode === '--public-only';
-run(path.join(__dirname,'compile.cjs'), publicOnly ? ['public-viewer'] : []);
+run(path.join(__dirname,'compile.cjs'), publicOnly ? ['public-viewer','geometry-workers'] : []);
 run(path.join(__dirname,'package-apps.cjs'), publicOnly ? ['--public-only'] : []);
 if (publicOnly) run(path.join(ROOT,'tooling/deploy/verify-public.cjs'));

@@ -206,6 +206,26 @@ async function checkHeadsetTour(b){
   }finally{await b.evaluate('__tourQA.end()');}
 }
 
+async function checkCloudTour(b,mobile){
+  const click=sel=>clickSceneControl(b,sel,mobile);
+  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>e.name.includes("edificio.copc.laz"))'),'Carga prematura del escaneo.');
+  await click('#viewer-menu-toggle');
+  await b.until(()=>b.evaluate('document.getElementById("menu-cloud").offsetWidth>0'),'No aparece la visita de dron.');
+  await click('#menu-cloud');
+  await b.until(()=>b.evaluate('!!document.querySelector(".st-scan[open] .scan-stage canvas") && !document.querySelector(".scan-walk-mode")?.disabled'),'No se abrió la nube COPC.',35000);
+  await b.until(()=>b.evaluate('document.querySelector(".scan-heading small").textContent.includes("puntos") && !document.querySelector(".scan-heading small").textContent.includes("Refinando")'),'No llegó el detalle de la captura.',50000);
+  const n=await b.evaluate('Number(document.querySelector(".scan-heading small").textContent.replace(/[^0-9]/g,""))');
+  assert(n>40000&&n<=(mobile?280000:800000));
+  await click('.scan-walk-mode');
+  assert(await b.evaluate('!document.querySelector(".scan-walk").hidden'));
+  await click('.scan-walk-mode');
+  await click('.st-scan footer .primary');
+  await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'),'No avanzó el recorrido 3D.');
+  await click('.scan-close');
+  await b.until(()=>b.evaluate('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen'),'No se recuperó la sala.');
+  return n;
+}
+
 async function checkPanoramaTour(b,mobile) {
   const click=selector=>clickSceneControl(b,selector,mobile);
   const reached=room=>b.until(()=>b.call(id=>{
@@ -727,7 +747,10 @@ async function run() {
             report.visits.at(-1).collisions = await checkHall(b,mobile);
           }
           report.visits.at(-1).shortcuts = await checkPublicControls(b,museum,mobile);
-          if (museum) await checkPanoramaTour(b,mobile);
+          if (museum) {
+            report.visits.at(-1).cloudPoints=await checkCloudTour(b,mobile);
+            await checkPanoramaTour(b,mobile);
+          }
           if (museum && !mobile) {
             for (const [index,room] of [[1,'sound'],[2,'photogrammetry'],[3,'vertigo'],[4,'panoramastereo'],[5,'panorama1'],[6,'panorama2'],[7,'panorama3'],[8,'panorama4'],[9,'panorama5']]) {
               if (room==='photogrammetry') {

@@ -89,7 +89,8 @@ export function createBrowserHost(options = {}) {
     let failed = false;
     const attempt = (phase, action) => {try {action(); if(frameError&&frameError.recoverable&&frameError.phase===phase){const recovered=frameError;frameError=null;lastTime=null;if(options.onFrameRecovered)try{options.onFrameRecovered(recovered);}catch(_){notificationErrors++;}}return true;} catch (error) {failed = true; containFrameError(error, phase, now); return false;}};
     const session = ctx.vrMode ? renderer.xr.getSession() : null;
-    const hidden = ctx.vrMode ? session?.visibilityState === 'hidden' : document.hidden;
+    let hidden = ctx.vrMode ? session?.visibilityState === 'hidden' : document.hidden;
+    if (!hidden && !ctx.vrMode && callbacks.suspended) attempt('suspended', () => {hidden = !!callbacks.suspended();});
     attempt('graphics', () => graphics.tick(delta, {hidden, xr: ctx.vrMode, session, camera, workMs}));
     if (disposed || lost || hidden) {if (hidden) lastTime = null; if (failed) failedFrames++; return;}
     const start = performance.now(), collision = ctx.collisionWorld;
