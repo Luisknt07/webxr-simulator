@@ -14,6 +14,7 @@ import TransformSystem from '../../packages/render-three/ecs/systems/TransformSy
 import HierarchySystem from '../../packages/render-three/ecs/systems/HierarchySystem.js';
 import SystemsGroup from '../../packages/render-three/ecs/systems/SystemsGroup.js';
 import catalog from '../../modules/turismo/functions/museo/assets.js';
+import XRSceneMenu from '../../packages/navigation-ui/XRSceneMenu.js';
 import {museumTour,indoorTour} from '../../modules/turismo/functions/museo/TourStops.js';
 import PanoramaTour from '../../modules/turismo/functions/museo/PanoramaTour.js';
 import tour from '../../packages/project-model/shared/panorama-tour.cjs';
@@ -465,6 +466,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   const overview = byId('overview');
   browser.onDispose(()=>{
     stopped = true; events.abort(); cancelLoad?.(); help.dispose();
+    ctx.xrSceneMenu?.dispose();
     ctx.panoramaTour?.dispose();
     if (entered) rooms[ctx.room].exit(ctx);
     delete ctx.collisionWorld; delete ctx.resetCollisionPose; delete ctx.beforeXRInput;
@@ -477,6 +479,9 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   });
   function pose(index, station) {
     let [x,z,yaw] = entry[index] || [0,0,0], pitch = index ? 0 : -.10;
+    if(ctx.vrMode&&inBuilding()){
+      const stop=indoorTour[ctx.panoramaTour.index];x=stop.x;z=stop.z;
+    }
     if (!index && ctx.camera.aspect < .85) yaw = -.14;
     if (!index) tools.focus(station);
     if (station) {
@@ -613,6 +618,21 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       blocked:()=>!!(ctx.workshopToolActive || ctx.publicDialogOpen || ctx.voicePanelOpen),
       unlock:()=>{ctx.desktopLook.unlock();ctx.input.reset();}
     });
+    ctx.xrSceneMenu=new XRSceneMenu(ctx,{
+      tours:()=>{
+        const nav=ctx.panoramaTour;
+        const rows=[];
+        if(nav.active){
+          rows.push(['panels','Paradas y puntos',()=>nav.xr.open('stops')],['settings','Audio y ajustes RV',()=>nav.xr.open('audio')]);
+          rows.push(['leave','Salir de la visita',()=>nav.exit()]);
+        }else{
+          if(!ctx.room&&ctx.sceneFeatures?.tour360!==false)rows.push(['indoors','Visita interior',()=>visitInterior(0)]);
+          if(ctx.sceneFeatures?.tour360!==false)rows.push(['gallery','Panoramas 360°',()=>go(tour.gallery[0].room)]);
+          if(ctx.room)rows.push(['hall','Volver a la sala',()=>go(0)]);
+        }
+        return rows;
+      }
+    });
     progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
     controls = mountPublicControls(browser,{
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
@@ -654,6 +674,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     browser.setFrameHandler({before({delta}){
       if (stopped) return;
       if (loading) {ctx.panoramaTour.tick();return;}
+      ctx.xrSceneMenu.tick();
       const destination = ctx.goto;ctx.goto = null;
       if (destination != null) {go(typeof destination === 'object' ? destination.room : destination);return;}
       if (ctx.vrMode) trackedHead = ctx.xrLocomotion.constrainHead(trackedHead);

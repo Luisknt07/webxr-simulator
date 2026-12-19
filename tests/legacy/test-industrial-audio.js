@@ -71,6 +71,24 @@ async function runtime() {
   e.leave(); audio.setMuted(false); f.ctx.camera.position.set(0, 1.6, 0); f.ctx.camera.updateWorldMatrix(true, false); audio.sync('hall', .1);
   let voice = audio.voices.get('loop:zone:' + zone.userData.editorId); assert(voice); const full = voice.gain.gain.value;
   assert(audio.voices.has('loop:ambient:hall'));
+  const settle=()=>{audio.sync('hall',.1);device.advance(.2);audio.sync('hall',.1);};
+  const tour=f.ctx.panoramaTour={active:true,base:0,ambientMix:.5,ui:{cards:{playing:false}},
+    background:{ambientPreset:'ventilation',ambientVolume:.4,origin:{yaw:90,pitch:0}}};
+  settle();
+  const directional=[...audio.voices.values()].find(v=>v.panner?.panningModel==='HRTF');
+  assert(directional);assert.equal(directional.gain.gain.value,.2);
+  assert(Math.abs(directional.panner.positionX.value-3)<.01);
+  assert(!audio.voices.has('loop:ambient:hall'));
+  tour.base=-90;tour.ui.cards.playing=true;settle();
+  assert(Math.abs(directional.panner.positionZ.value+3)<.01);
+  assert(Math.abs(directional.gain.gain.value-.052)<.001);
+  assert.equal(voice.gain.gain.value,full,'Only the ambient mix ducks under a guide.');
+  tour.background={ambientPreset:'off'};settle();
+  assert.equal(audio.hasAmbience,false);
+  assert.equal(audio.voices.size,1,'Only the independent audio zone remains.');
+  tour.active=false;settle();
+  assert(audio.voices.has('loop:ambient:hall'));
+  delete f.ctx.panoramaTour;
   audio.toggleAmbience(); audio.sync('hall', .1); device.advance(.1); audio.sync('hall', .1);
   assert(!audio.voices.has('loop:ambient:hall'));
   assert.equal(audio.voices.get('loop:zone:' + zone.userData.editorId), voice);

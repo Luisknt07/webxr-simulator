@@ -49,7 +49,7 @@ export default class Teleport {
   blocked() {
     const ctx = this.ctx, editor = ctx.editor, xr = ctx.renderer && ctx.renderer.xr, session = xr && xr.getSession && xr.getSession();
     return this.disposed || !ctx.vrMode || !xr || !xr.isPresenting || !session || ctx.xrEntryPending || ctx.xrExitPending ||
-      ctx.drivingVehicle || ctx.publicDialogOpen || ctx.studioMenuOpen || ctx.voicePanelOpen || ctx.assistantPanelOpen || ctx.externalDevicePanelOpen ||
+      ctx.panoramaTour?.active || ctx.drivingVehicle || ctx.publicDialogOpen || ctx.studioMenuOpen || ctx.voicePanelOpen || ctx.assistantPanelOpen || ctx.externalDevicePanelOpen ||
       ctx.roomTransition || ctx.goto !== null && ctx.goto !== undefined || session.visibilityState && session.visibilityState !== 'visible' ||
       editor && (editor.active || editor.initializing || editor.loadingProject || editor.busy || editor.creatingScene || editor.document && editor.document.loading);
   }

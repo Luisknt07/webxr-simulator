@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import PanoramaNavigation from '../../../../packages/navigation-ui/PanoramaNavigation.js';
 import tour from '../../../../packages/project-model/shared/panorama-tour.cjs';
 
+import PanoramaXR from './PanoramaXR.js';
+
 const rad = Math.PI / 180;
 const distance = 2.6;
 const stateName = 'panorama-tour';
@@ -17,8 +19,9 @@ function marker(action) {
   texture.minFilter=THREE.LinearFilter;
   texture.generateMipmaps=false;
   const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,.625),new THREE.MeshBasicMaterial({
-    map:texture,transparent:true,depthWrite:false,toneMapped:false
+    map:texture,transparent:true,depthTest:false,depthWrite:false,toneMapped:false
   }));
+  mesh.geometry.translate(0,-52/512,0);
   mesh.name='Recorrido 360° · '+action;
   mesh.userData.panoramaAction=action;
   mesh.userData.editorRuntimeHelper=true;
@@ -29,6 +32,7 @@ function marker(action) {
 function drawMarker(mesh,label) {
   const {map}=mesh.material, canvas=map.image, pen=canvas.getContext('2d');
   const action=mesh.userData.panoramaAction;
+  pen.textBaseline='alphabetic';
   pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,512,320);
   pen.lineWidth=6;pen.lineCap='round';pen.lineJoin='round';
   pen.strokeStyle='#e3fff7';pen.fillStyle='#092732';
@@ -39,21 +43,21 @@ function drawMarker(mesh,label) {
   pen.fillStyle=action==='next'?'#90efd5':'#143f4d';pen.fill();
   pen.lineWidth=15;pen.strokeStyle=action==='next'?'#092732':'#effffa';
   pen.beginPath();
-  if(action==='exit'){
-    pen.moveTo(229,81);pen.lineTo(283,135);pen.moveTo(283,81);pen.lineTo(229,135);
-  } else if(action!=='prev' && action!=='next' && action!=='back'){
+  if(action!=='prev' && action!=='next'){
     pen.fillStyle='#ffdf92';pen.font='bold 104px system-ui';pen.textAlign='center';
     pen.fillText(action==='audio'?'♫':action==='video'?'▶':action==='web'?'↗':action==='image'?'▧':'i',256,142);
   } else {
-    const sign=action==='back'?-1:1;
     pen.translate(256,108);pen.rotate((mesh.userData.point.turn||0)*rad);pen.translate(-256,-108);
     for(const dy of [-17,17]){
-      pen.moveTo(217,108+dy+sign*14);pen.lineTo(256,108+dy-sign*14);pen.lineTo(295,108+dy+sign*14);
+      pen.moveTo(217,108+dy+14);pen.lineTo(256,108+dy-14);pen.lineTo(295,108+dy+14);
     }
   }
   pen.stroke();pen.setTransform(1,0,0,1,0,0);
+  mesh.userData.caption=0;
+  if(!label){map.needsUpdate=true;return;}
   pen.font='bold 42px system-ui,sans-serif';pen.textAlign='center';pen.textBaseline='middle';
   const width=Math.min(500,pen.measureText(label).width+56);
+  mesh.userData.caption=width/2;
   pen.fillStyle='#08212bed';pen.beginPath();
   if(pen.roundRect)pen.roundRect(256-width/2,220,width,82,39);
   else pen.rect(256-width/2,220,width,82);
@@ -69,6 +73,10 @@ export default class PanoramaTour {
     this.group.name='Recorrido panorámico';
     Object.assign(this.group.userData,{editorRuntimeHelper:true,editorNonCollidable:true});
     this.ui=new PanoramaNavigation(this,unlock);
+    this.xr=new PanoramaXR(this);
+    this.preferences={};
+    this.hovered=new Map();this.focusedMarkers=new Set();
+    this.ambientMix=1;
     this.targets=[];this.history=[];
     this.direction=new THREE.Vector3();
     this.projected=new THREE.Vector3();
@@ -76,10 +84,17 @@ export default class PanoramaTour {
     this.state=ctx.raycontrol.addState(stateName,{
       panoramaTour:true,controller:'both',raycaster:true,colliderMesh:this.targets,
       consumeSelect:true,captureSelect:true,
-      isSelectable:hit=>this.ready&&hit.object.visible&&this.group.visible,
-      onHover:hit=>{this.hover=hit.object;},
-      onHoverLeave:hit=>{if(this.hover===hit?.object)this.hover=null;},
-      onSelectEnd:hit=>{if(hit?.object)this.choose(hit.object);}
+      vrOnly:true,isSelectable:hit=>this.markerHit(hit),
+      onHover:(hit,down,c)=>this.hovered.set(c,hit.object),
+      onHoverLeave:(hit,down,c)=>{if(this.hovered.get(c)===hit?.object)this.hovered.delete(c);},
+      onSelectStart:(hit,controller)=>{this.press={mesh:hit?.object,controller,generation:this.generation};this.xr.cancelGaze();},
+      onSelectCancel:()=>{this.press=null;},
+      onSelectEnd:(hit,controller)=>{
+        const press=this.press;
+        if(press?.controller!==controller||!press)return;
+        this.press=null;
+        if(press.mesh===this.hovered.get(controller)&&press.generation===this.generation&&this.markerHit(hit))this.choose(hit.object);
+      }
     });
     this.fade=new THREE.Mesh(new THREE.SphereBufferGeometry(1,12,8),new THREE.MeshBasicMaterial({
       side:THREE.BackSide,color:0x05161e,transparent:true,depthTest:false,depthWrite:false,toneMapped:false
@@ -87,13 +102,50 @@ export default class PanoramaTour {
     this.fade.renderOrder=20001;this.fade.raycast=()=>{};this.group.add(this.fade);
   }
 
-  get ready(){return this.active&&!this.busy&&!this.blocked();}
+  get mixer(){return this.ctx.sceneAudio||this.ctx.editor?.industrialAudio;}
+  get soundOn(){
+    const m=this.mixer;
+    return !!(m?.hasAmbience && m.activated && m.context?.state==='running' && !m.muted && !m.ambienceMuted && m.volume && this.ambientMix);
+  }
+  toggleSound(){
+    const m=this.mixer;
+    if(!m?.hasAmbience)return;
+    if(!this.soundOn){
+      if(!m.volume)m.setVolume(.5);
+      if(!this.ambientMix)this.ambientMix=1;
+      if(m.muted||!m.activated||m.context?.state!=='running')m.activate();
+      if(!m.ambienceMuted)return;
+    }
+    m.toggleAmbience();
+  }
+  get suspended(){
+    const {ctx}=this;
+    if(!ctx.vrMode)return false;
+    const visibility=ctx.renderer.xr.getSession?.()?.visibilityState;
+    return !!(ctx.studioMenuOpen||ctx.xrExitPending||visibility&&visibility!=='visible');
+  }
+  get ready(){return this.active&&!this.busy&&!this.suspended&&!this.blocked();}
   get reduced(){return matchMedia('(prefers-reduced-motion: reduce)').matches;}
-  get focused(){return this.active&&!this.blocked()&&!this.ui.chrome;}
+  get focused(){return this.active&&!this.blocked()&&(this.ctx.vrMode||!this.ui.chrome);}
+  alignXR(view){
+    // Only adjust longitude. A photo can rotate around the eye. In the live
+    // building pivot the rig about the tracked head, never pitch the horizon.
+    const delta=tour.offset(this.view().yaw-view.yaw);
+    if(this.sphere){
+      this.base=tour.offset(this.base+delta);
+      this.sphere.rotation.y=-Math.PI/2-this.base*rad;
+    }else if(Math.abs(delta)>.05)this.ctx.xrLocomotion?.yawBy(delta*rad);
+  }
+  markerHit(hit){
+    if(!this.ready||!this.ctx.vrMode||this.xr.expanded||!hit?.object.visible||!this.group.visible||!hit.uv)return false;
+    const x=(hit.uv.x-.5)*512,y=(1-hit.uv.y)*320;
+    return x*x+(y-108)**2<108**2 || (y>212&&y<312&&Math.abs(x)<hit.object.userData.caption);
+  }
   view(){
     const {ctx,direction}=this;
     const camera=ctx.vrMode?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera;
-    camera.getWorldDirection(direction);
+    if(ctx.vrMode)direction.set(0,0,-1).transformDirection(camera.matrixWorld);
+    else camera.getWorldDirection(direction);
     return {yaw:tour.offset(Math.atan2(direction.x,-direction.z)/rad-this.base),pitch:Math.asin(THREE.Math.clamp(direction.y,-1,1))/rad};
   }
   orient({yaw,pitch}){
@@ -120,7 +172,9 @@ export default class PanoramaTour {
     this.spin=null;
     const stop=this.stops[this.index];
     this.setZoom(this.homeZoom);
-    this.orient({yaw:stop.heading||0,pitch:stop.tilt||0});
+    const target={yaw:stop.heading||0,pitch:stop.tilt||0};
+    if(this.ctx.vrMode)this.alignXR(target);
+    else this.orient(target);
   }
   pan(dx,dy,height){
     if(!this.ready||this.ctx.vrMode)return;
@@ -138,19 +192,14 @@ export default class PanoramaTour {
     if(this.ready)this.setZoom(THREE.Math.clamp(this.ctx.camera.zoom*factor,this.homeZoom*.85,this.homeZoom*3));
   }
   choose(mesh){
-    if(!this.ready)return;
-    if(this.ui.cards.point){this.ui.cards.close();return;}
-    const action=mesh.userData.panoramaAction;
-    if(action==='exit')this.exit();
-    else if(action==='back')this.back();
-    else this.select(mesh.userData.point);
+    if(this.ready&&!this.xr.expanded)this.select(mesh.userData.point);
   }
   select(p){
     if(!p||!this.ready)return;
     if(p.kind==='link')return this.move(p.target,p.arrival,p);
     this.unlock();
     this.ui.cards.open(p);
-    if(this.ctx.vrMode&&this.ui.cards.point)this.displayXRCard(p);
+    if(this.ctx.vrMode&&this.ui.cards.point)this.xr.open('card');
   }
   exit(){if(this.ready)this.leave();}
   back(){
@@ -160,7 +209,7 @@ export default class PanoramaTour {
   async move(index,arrival,point,back=false){
     if(!this.ready||!this.stops[index]||index===this.index)return;
     const generation=this.generation;
-    this.ui.cards.close();this.spin=null;
+    this.xr.reset();this.ui.cards.close();this.spin=null;
     this.pending={index,arrival,back,source:{index:this.index,view:this.view()},zoom:this.ctx.camera.zoom,point};
     this.busy=true;this.ui.show(!this.ctx.vrMode,true);
     try{await this.navigate(index);}
@@ -185,11 +234,17 @@ export default class PanoramaTour {
     else if(pending.back)this.history.pop();
     else {this.history.push(pending.source);if(this.history.length>100)this.history.shift();}
     this.pending=null;this.generation++;this.coverAt=0;this.spin=null;
-    this.active=true;this.busy=false;this.hover=null;
-    this.stops=stops;this.index=index;this.base=0;
+    const previousBase=this.base;
+    this.active=true;this.busy=false;this.hovered.clear();
+    this.stops=stops;this.index=index;this.base=0;this.sphere=sphere;
+    this.background=tour.audioTrack(stop.ambience);
+    this.settings={...tour.immersive(stop.xr),...this.preferences};
+    if(sphere&&this.ctx.vrMode&&pending&&this.settings.keepHeading&&!pending.arrival)this.base=previousBase;
+    this.xr.reset();this.press=null;
+    this.lastVR=!!this.ctx.vrMode;
     const arrival=pending?.arrival||{yaw:stop.heading||0,pitch:stop.tilt||0};
     if(!this.ctx.vrMode){this.unlock();this.setZoom(this.homeZoom);this.orient(arrival);}
-    else if(sphere)this.base=this.view().yaw-arrival.yaw;
+    else if(!this.settings.keepHeading||pending?.arrival)this.alignXR(arrival);
     // A longitude in the image and its markers share the same yaw origin.
     if(sphere)sphere.rotation.y=-Math.PI/2-this.base*rad;
     this.points=tour.resolve(stops,index);
@@ -201,11 +256,7 @@ export default class PanoramaTour {
     this.tick();
   }
   resetTargets(){
-    if(this.card&&this.targets.includes(this.card))this.targets.splice(this.targets.indexOf(this.card),1);
-    const spots=this.points.slice();
-    const stop=this.stops[this.index];
-    spots.push({kind:'exit',title:'Salir',yaw:stop.heading||0,pitch:-48});
-    if(this.history.length)spots.push({kind:'back',title:'Regresar',yaw:(stop.heading||0)-26,pitch:-48});
+    const spots=this.points;
     this.spots=spots;
     for(const [i,p] of spots.entries()){
       const action=p.kind==='link' ? (p.target===tour.link(this.index,1,this.stops.length)?'next':'prev') : p.kind;
@@ -215,61 +266,24 @@ export default class PanoramaTour {
     }
     for(const mesh of this.targets.slice(spots.length))mesh.visible=false;
   }
-  // Use a physical card in headsets. The DOM version stays available on the
-  // companion display without covering the headset's ray or stealing focus.
-  displayXRCard(point){
-    if(!this.card){
-      const mesh=this.card=marker('card');mesh.scale.setScalar(1.8);mesh.renderOrder=100;
-      mesh.material.depthTest=false;this.group.add(mesh);
-      const canvas=mesh.material.map.image;canvas.width=1024;canvas.height=640;
-    }
-    const card=this.card;
-    if(!this.targets.includes(card))this.targets.push(card);
-    const view=this.view(),angle=(view.yaw+this.base)*rad,pitch=THREE.Math.clamp(view.pitch,-45,45)*rad;
-    card.position.set(2*Math.sin(angle)*Math.cos(pitch),2*Math.sin(pitch),-2*Math.cos(angle)*Math.cos(pitch));
-    card.rotation.set(pitch,-angle,0,'YXZ');
-    const map=card.material.map,pen=map.image.getContext('2d');
-    const article=this.ui.cards.dialog;
-    const image=article.querySelector('img'),video=article.querySelector('video');
-    const draw=()=>{
-      if(this.ui.cards.point!==point)return;
-      pen.fillStyle='#0c2733';pen.fillRect(0,0,1024,640);
-      pen.fillStyle='#98f2da';pen.font='bold 42px system-ui';pen.fillText(point.title,42,73,920);
-      const media=video||image;
-      const width=media?520:937;
-      pen.fillStyle='white';pen.font='32px system-ui';
-      let line='',y=142;
-      const content=(point.body||'')+(point.url?' '+point.url:'');
-      for(const word of content.split(' ')){
-        if(pen.measureText(line+word).width>width&&line){pen.fillText(line,42,y,width);line='';y+=43;}
-        if(y>520){line='…';break;}
-        line+=word+' ';
-      }
-      pen.fillText(line,42,y,width);
-      if(media&&(media.naturalWidth||media.videoWidth)){
-        const w=media.naturalWidth||media.videoWidth,h=media.naturalHeight||media.videoHeight;
-        const scale=Math.min(395/w,410/h);
-        pen.drawImage(media,780-w*scale/2,320-h*scale/2,w*scale,h*scale);
-      }
-      pen.fillStyle='#98f2da';pen.fillText('Selecciona la ficha para cerrar',42,596);
-      map.needsUpdate=true;
-    };
-    if(image)image.onload=draw;
-    this.videoDraw=video?draw:null;
-    draw();
-  }
   tick(){
     if(!this.active)return;
-    const {ctx,group}=this,vr=ctx.vrMode;
+    const {ctx,group}=this,vr=!!ctx.vrMode;
     if(this.lastVR!==vr){
-      if(this.lastVR!==undefined)this.ui.cards.close();
+      this.xr.reset();this.ui.cards.close();
+      if(vr&&!this.settings.keepHeading)this.alignXR({yaw:this.stops[this.index].heading||0});
+      if(!vr)this.resetView();
       this.lastVR=vr;
     }
-    const visible=!this.blocked();
+    const visible=!this.suspended&&!this.blocked();
     if(visible&&!ctx.raycontrol.currentStates.includes(this.state))ctx.raycontrol.activateState(stateName);
     this.ui.show(!vr&&visible,this.busy);
     group.visible=visible;
-    if(!visible)return;
+    if(!visible){
+      if(this.xr.mesh?.visible){this.xr.reset();this.ui.cards.close();}
+      return;
+    }
+    this.ui.cards.syncSound(this.mixer);
     const now=performance.now(), progress=this.coverAt?Math.min(1,(now-this.coverAt)/230):0;
     if(!vr&&this.pending?.point&&this.coverAt){
       const {source:{view},point,zoom}=this.pending;
@@ -279,26 +293,28 @@ export default class PanoramaTour {
     }
     if(!vr&&this.spin)this.spin(now);
     const camera=vr?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera;
-    camera.getWorldPosition(group.position);
-    const reading=vr&&!!this.ui.cards.point;
-    if(this.card)this.card.visible=reading;
-    if(reading&&this.videoDraw)this.videoDraw();
+    if(vr)group.position.setFromMatrixPosition(camera.matrixWorld);
+    else camera.getWorldPosition(group.position);
     let left,right,viewYaw;
     if(!vr){
       viewYaw=this.view().yaw;
       const a=viewYaw-(this.stops[this.index].heading||0);
       this.ui.compass.style.setProperty('--angle',-a+'deg');
     }
+    const {focusedMarkers}=this;focusedMarkers.clear();
+    if(vr)for(const marker of this.hovered.values())focusedMarkers.add(marker);
     for(const [i,point] of this.spots.entries()){
       const mesh=this.targets[i];
-      mesh.visible=vr&&!reading;
-      if(!vr && i>=this.points.length)continue;
+      mesh.visible=vr&&!this.xr.expanded;
       const azimuth=(point.yaw+this.base)*rad,pitch=point.pitch*rad,r=Math.cos(pitch)*distance;
       mesh.position.set(Math.sin(azimuth)*r,Math.sin(pitch)*distance,-Math.cos(azimuth)*r);
       if(vr){
-        if(!mesh.userData.drawn){drawMarker(mesh,point.title);mesh.userData.drawn=true;}
+        if(!mesh.visible)continue;
+        const focused=focusedMarkers.has(mesh)||this.xr.aim===mesh;
+        const label=this.settings.labels==='always'||(focused&&this.settings.labels==='focus')?point.title:'';
+        if(mesh.userData.drawn!==label){drawMarker(mesh,label);mesh.userData.drawn=label;}
         mesh.rotation.set(pitch,-azimuth,0,'YXZ');
-        mesh.scale.setScalar(this.hover===mesh ? .82 : .7);
+        mesh.scale.setScalar((focused ? .82 : .7)*this.settings.size);
       }else{
         const p=this.projected.copy(mesh.position).add(group.position).project(camera);
         const pin=this.ui.pins[i];
@@ -321,20 +337,23 @@ export default class PanoramaTour {
     }
     if(!vr){this.ui.edge(0,left);this.ui.edge(1,right);}
     group.updateMatrixWorld(true);
+    if(vr)this.xr.tick(camera,now);
     this.fade.material.opacity=this.coverAt?progress:this.reveal?Math.max(0,1-(now-this.reveal)/290):0;
     this.fade.visible=this.fade.material.opacity>0;
   }
   hide(){
     if(!this.active)return;
     this.generation++;this.active=this.busy=false;this.pending=null;
-    this.ui.cards.close();this.ui.show(false,false);
+    this.background=this.sphere=null;this.ambientMix=1;this.preferences={};
+    this.press=null;this.hovered.clear();
+    this.xr.reset();this.ui.cards.close();this.ui.show(false,false);
     this.ui.chrome=false;
     this.setZoom(this.homeZoom);
     this.ctx.raycontrol.deactivateState(stateName);
     this.group.parent?.remove(this.group);
   }
   dispose(){
-    this.hide();this.ui.dispose();
+    this.hide();this.xr.dispose();this.ui.dispose();
     delete this.ctx.raycontrol.states[stateName];
     for(const mesh of this.group.children){
       mesh.material.map?.dispose();mesh.material.dispose();mesh.geometry.dispose();

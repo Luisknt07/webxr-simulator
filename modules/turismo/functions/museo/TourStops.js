@@ -72,8 +72,15 @@ const hall=[
     card('label',103,-27,'Láminas de colores')
   ]]
 ];
+const indoorSound=[
+  {source:'inherit'},
+  {source:'ventilation',volume:.08},
+  {source:'ventilation',volume:.13,origin:{yaw:-72,pitch:8}},
+  {source:'chopin',volume:.16,origin:{yaw:51,pitch:2}},
+  {source:'birds',volume:.14,origin:{yaw:90,pitch:16}}
+];
 export const indoorTour=hall.map(([title,x,z,heading,neighbors,items],i)=>({
-  id:'s'+i,title,x,z,heading,tilt:-10,zone:'Planta baja',
+  id:'s'+i,title,x,z,heading,tilt:-10,zone:'Planta baja',ambience:indoorSound[i],
   points:[...neighbors.map(j=>{
     const dx=hall[j][1]-x,dz=hall[j][2]-z;
     const yaw=Math.atan2(dx,-dz)*180/Math.PI;

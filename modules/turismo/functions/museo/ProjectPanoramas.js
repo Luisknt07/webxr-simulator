@@ -24,7 +24,7 @@ export default class ProjectPanoramas {
     open.textContent='Recorrido 360°';
     open.onclick=()=>{unlock();this.start();};
     document.body.appendChild(open);
-    this.aim=new THREE.Vector3();
+    this.xrRoots=new Map();
   }
 
   get blocked() {
@@ -45,7 +45,7 @@ export default class ProjectPanoramas {
     const native=index>=0 && !stops && !ctx.studio.room && ctx.editorRoots[room]?.children[0];
     const portal=native && native.visible && nativeBehavior(native,'portal');
     if(room!==this.room || this.version!==editor.projectGeneration || this.stops!==stops || this.portal!==portal){
-      this.close();
+      if(!portal||!this.portal||this.version!==editor.projectGeneration)this.close();
       this.room=room;this.version=editor.projectGeneration;
       this.stops=stops;this.portal=portal;
       this.autoStart=!!stops;
@@ -88,7 +88,7 @@ export default class ProjectPanoramas {
         this.photo=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({toneMapped:false}));
         this.photo.frustumCulled=false;
         this.overlay.add(this.photo);
-        this.pointers=[];
+        this.overlay.add(new THREE.HemisphereLight(0xffffff,0xc4d5d6,1.2));
       }
       const {photo}=this;
       photo.material.map?.dispose();
@@ -102,45 +102,38 @@ export default class ProjectPanoramas {
     }
   }
 
-  tick() {
-    this.nav.tick();
-    if(!this.view)return;
-    this.photo.position.copy(this.nav.group.position);
-    // The real controllers belong to the room scene. Project a reticle for
-    // each tracked ray in the photo scene, at the same depth as the buttons.
-    const {ctx,pointers}=this;
-    for(const point of pointers)point.visible=false;
-    if(!ctx.vrMode)return;
-    let i=0;
-    for(const {controller,enabled} of ctx.raycontrol.controllers){
-      if(!enabled || controller.userData.isDesktop || !controller.visible || controller.userData.xrRaySuppressed)continue;
-      const ray=controller.getObjectByName('raycasterContext');
-      if(!ray)continue;
-      if(!pointers[i]){
-        const dot=new THREE.Mesh(new THREE.SphereBufferGeometry(.015,10,8),
-          new THREE.MeshBasicMaterial({color:0xc1ffea,depthTest:false,transparent:true}));
-        dot.renderOrder=100;
-        this.overlay.add(dot);pointers.push(dot);
-      }
-      const point=pointers[i++];
-      point.visible=true;
-      ray.getWorldPosition(point.position);
-      point.position.addScaledVector(ray.getWorldDirection(this.aim),-2.45);
+  // Both scenes have identity root transforms. Keep the real tracked rig and
+  // wrist controls (including actual hit depth) in the scene being rendered.
+  showHands(visible){
+    const {ctx,overlay,xrRoots}=this;
+    if(!visible){
+      for(const [root,parent] of xrRoots)if(root.parent===overlay)parent.add(root);
+      xrRoots.clear();return;
     }
+    const studio=ctx.studio;
+    for(const root of [ctx.cameraRig,studio?.wristConsole?.group,studio?.immersiveMenu?.handLauncher?.mesh]){
+      // In Studio the camera rig is a sibling of the editor's content root.
+      if(root?.parent && (root.parent===ctx.scene||root.parent===ctx.scene.parent)){
+        xrRoots.set(root,root.parent);overlay.add(root);
+      }
+    }
+  }
+  tick(){
+    this.showHands(!!this.view&&this.ctx.vrMode);
+    this.nav.tick();
+    if(this.view)this.photo.position.copy(this.nav.group.position);
   }
 
   close() {
     ++this.serial;
     this.loading=false;
-    this.nav.hide();
+    this.showHands(false);this.nav.hide();
     if(!this.overlay)return;
     if(this.savedCamera&&!this.ctx.vrMode)this.ctx.camera.quaternion.copy(this.savedCamera);
     this.savedCamera=null;
     this.photo.material.map?.dispose();
-    for(const mesh of [this.photo,...this.pointers]){
-      mesh.geometry.dispose();mesh.material.dispose();
-    }
-    this.overlay=this.photo=this.pointers=null;
+    this.photo.geometry.dispose();this.photo.material.dispose();
+    this.overlay=this.photo=null;
   }
 
   dispose() {

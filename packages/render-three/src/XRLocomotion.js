@@ -92,11 +92,12 @@ export default class XRLocomotion {
     this.offset.copy(resolved).sub(this.head); if (this.offset.lengthSq() < 1e-14) return false;
     this.rigPosition.add(this.offset); this.placeRig(this.rigPosition); return true;
   }
-  turn(direction) {
+  turn(direction) {return this.yawBy(-Math.sign(direction)*this.snapAngle);}
+  yawBy(angle) {
     const ctx = this.ctx, rig = ctx.cameraRig, camera = this.trackedCamera();
     if (!camera || !camera.matrixWorld) return false;
     this.head.setFromMatrixPosition(camera.matrixWorld); rig.getWorldPosition(this.rigPosition); rig.getWorldQuaternion(this.rigQuaternion);
-    this.quaternion.setFromAxisAngle(UP, -Math.sign(direction) * this.snapAngle);
+    this.quaternion.setFromAxisAngle(UP, angle);
     this.rigPosition.sub(this.head).applyQuaternion(this.quaternion).add(this.head);
     this.rigQuaternion.premultiply(this.quaternion);
     if (rig.parent) this.rigQuaternion.premultiply(rig.parent.getWorldQuaternion(this.parentQuaternion).inverse());
@@ -131,8 +132,8 @@ export default class XRLocomotion {
       if (centered) { state.armed = true; continue; }
       if (!state.armed) continue;
       if (source.handedness === 'left') {
-        if (ctx.studioLocomotion !== 'teleport') { moveX = axes.x; moveY = axes.y; }
-      } else if (ctx.xrTeleportArc === true && axes.y < -.65 && Math.abs(axes.x) < .4 && ctx.teleport && ctx.teleport.beginAim) {
+        if (!ctx.panoramaTour?.active && ctx.studioLocomotion !== 'teleport') { moveX = axes.x; moveY = axes.y; }
+      } else if (!ctx.panoramaTour?.active && ctx.xrTeleportArc === true && axes.y < -.65 && Math.abs(axes.x) < .4 && ctx.teleport && ctx.teleport.beginAim) {
         // Right stick forward aims a curved teleport; return it to centre to
         // confirm. Horizontal right-stick motion keeps the existing snap turn.
         state.teleport = ctx.teleport.beginAim(data.controller); state.armed = false;

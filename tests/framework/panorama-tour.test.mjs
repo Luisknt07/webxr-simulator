@@ -118,3 +118,34 @@ test('photo, label, audio script, video and web cards work without automatic lin
   assert.deepEqual(tour.resolve(normalized,2).map(p=>p.kind),['image','video','audio','label','web']);
   tour.validateFiles(normalized,new Map([['stop-a','a.jpg'],['stop-b','b.png'],['guide','guide.m4a'],['clip','movie.webm']]));
 });
+
+test('each stop can override 3D ambience and headset comfort without changing its neighbors',()=>{
+  const data=project(),stops=structuredClone(route);
+  data.studio.environments[0].tour360=stops;
+  data.imports.push({id:'surf',path:'audio/waves.ogg'});
+  const origin={yaw:78,pitch:-23};
+  stops[0].ambience={source:'file',asset:'surf',origin,volume:.44,rate:.85,loop:false};
+  stops[0].xr={distance:.5,gaze:2,size:1.25,keepHeading:true,labels:'focus'};
+  const [a,b]=validateDocument(data,x=>x).studio.environments[0].tour360;
+  assert.deepEqual(a.xr,stops[0].xr);
+  assert.deepEqual(a.ambience,stops[0].ambience);
+  assert.deepEqual(tour.audioTrack(a.ambience),{ambientSound:'surf',ambientVolume:.44,ambientLoop:false,ambientRate:.85,origin});
+  assert.equal(tour.audioTrack(b.ambience),null);
+  assert.equal(tour.immersive(b.xr).gaze,0);
+  assert.equal(tour.audioTrack({source:'forest'}).ambientSound,'ogg/forest.ogg');
+  assert.equal(tour.audioTrack({source:'off'}).ambientPreset,'off');
+  data.imports[2].path='poster.jpg';
+  assert.throws(()=>validateDocument(data,x=>x),/audio ambiental/);
+  data.imports.pop();
+  assert.throws(()=>validateDocument(data,x=>x),/audio ambiental/);
+});
+
+test('reject invalid XR ranges, direction, remote audio and invalid volumes',()=>{
+  for(const xr of [null,{labels:'never'},{size:8},{distance:.1},{gaze:.1},{gaze:6}]){
+    assert.throws(()=>tour.normalize([{...route[0],xr},route[1]]));
+  }
+  for(const ambience of [{source:'wind',volume:1.2},{source:'file',asset:'https://example.org/a.ogg'},
+    {source:'birds',origin:{yaw:181,pitch:0}},{source:'__proto__'},{source:'wind',rate:0}]){
+    assert.throws(()=>tour.normalize([{...route[0],ambience},route[1]]));
+  }
+});

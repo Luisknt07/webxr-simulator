@@ -987,7 +987,7 @@ function animate(time, frame) {
     if (!context.facilityLayoutOpen) updateKeyboardMovement(delta);
     syncXRControllers(frame, delta);
     if (context.studio && context.studio.immersiveMenu) context.studio.immersiveMenu.tick(delta);
-    if (context.xrLocomotion && !context.projectPanoramas?.view) context.xrLocomotion.tick(delta);
+    if (context.xrLocomotion) context.xrLocomotion.tick(delta);
     ecsyWorld.execute(delta, elapsedTime);
     scene.updateMatrixWorld(true);
 

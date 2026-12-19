@@ -78,8 +78,15 @@ export default class XRSceneMenu {
         ['navigation','Navegación RV',()=>{this.page='navigation';}],['voice','Voz y consultas',()=>{this.close();if(ctx.voicePanel)ctx.voicePanel.open();}],
         ['drive',driving&&driving.id?'Bajar del vehículo':'Subir y arrancar',()=>{this.close();if(this.options.onBoard()===false){this.open();this.error='Detén el vehículo y acércate a la cabina.';}},!nearby],['pause',ctx.demo&&ctx.demo.paused?'Continuar simulación':'Pausar simulación',()=>{this.options.onPause();}],
         ['restart','Reiniciar escenario',()=>{this.close();this.options.onRestart();}],['recenter','Recentrar este menú',()=>this.place()]];
+      if(this.options.tours){
+        rows.splice(4,3); // Vehicle actions only apply in the industrial scene.
+        if(!ctx.voicePanel)rows.splice(3,1);
+        for(const [id,label,fn] of this.options.tours().reverse()){
+          rows.unshift([id,label,()=>{this.close();return fn();},!!ctx.workshopToolActive]);
+        }
+      }
       if(this.options.onRooms)rows.unshift(['rooms','Sala grupal · crear o unirse',()=>{this.close();this.options.onRooms();}]);
-      if(ctx.workshop?.xrTools&&ctx.workshop.toolsLabel)rows.push(['sketch',ctx.workshop.toolsLabel,()=>{
+      if(!ctx.panoramaTour?.active&&ctx.workshop?.xrTools&&ctx.workshop.toolsLabel)rows.push(['sketch',ctx.workshop.toolsLabel,()=>{
         this.close();ctx.workshop.xrTools.open();
       },!ctx.workshop.editable||!!ctx.drivingVehicle]);
       if(ctx.demo?.warehouse)rows.push(['warehouse',ctx.demo.warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);
@@ -94,7 +101,12 @@ export default class XRSceneMenu {
       this.wrap('Apunta al suelo autorizado, mantén el gatillo o la pinza y suelta para teletransportarte. La marca roja indica un destino bloqueado.',560);
       this.wrap('El stick izquierdo camina; el derecho gira por pasos de 30°. Suelta los botones y centra los sticks después de cerrar el menú.',740,28);
     }else {
-      const lines=this.page==='guide'?[
+      const lines=this.options.tours?[
+        'Desde la sala elige Visita interior o Panoramas 360°. Mira hacia abajo para encontrar la barra de paradas y audio.',
+        'Señala las flechas o abre Puntos para explorar las fichas. Usa el gatillo, haz pinza o toca con el índice y retira la mano.',
+        'En RV puedes acercar el panel, cambiar las etiquetas y activar la selección al mantener la mirada.',
+        'El stick derecho gira por pasos. Sal de la visita para caminar, teletransportarte y utilizar el taller.'
+      ]:this.page==='guide'?[
         'Explora una instalación con bandas conectadas, robot, almacén y montacargas. Acércate a las estaciones para leer sus mensajes.',
         'Recoge un pallet cuando esté detenido y completo. Alinea ambas horquillas; mantén baja la carga al conducir.',
         'Sube y arranca. Agarra y gira el volante con cualquier mano; gatillo derecho acelera e izquierdo frena. A derecho cambia avance/reversa detenido. R1 recogida, R2 almacén, R3 despacho.',

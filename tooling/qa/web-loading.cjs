@@ -129,6 +129,81 @@ async function pressPoint(b,point,mobile) {
   }
 }
 
+// Drive the real raycaster, UV mapping, fingertip contact and animation loop.
+// Only the session boundary, pose and controller samples are synthetic.
+async function checkHeadsetTour(b){
+  await b.call(()=>{
+    const c=smartTwinViewer.context,nav=c.panoramaTour,panel=nav.xr,xr=c.renderer.xr,ray=c.raycontrol;
+    const original={getSession:xr.getSession,getCamera:xr.getCamera,getReferenceSpace:xr.getReferenceSpace};
+    const reference={},session=new EventTarget(),hand=new nav.group.constructor();
+    const source={handedness:'right',targetRayMode:'tracked-pointer',profiles:['generic-trigger']};
+    session.visibilityState='visible';session.inputSources=[source];
+    xr.getSession=()=>session;xr.getReferenceSpace=()=>reference;
+    xr.getCamera=()=>{c.camera.updateWorldMatrix(true,false);return c.camera;};
+    hand.boundingBox=c.desktopController.boundingBox.clone().makeEmpty();
+    c.cameraRig.add(hand);c.vrMode=true;
+    const data=ray.addController(hand,source);
+    function point(key,mode){
+      const marker=key==='nextMarker'&&nav.targets.find(m=>m.visible&&m.userData.panoramaAction==='next');
+      const target=marker||panel.mesh,v=c.camera.position.clone().set(0,0,0);
+      if(!marker){
+        const r=panel.regions.find(item=>item.key===key);
+        const {image,repeat}=target.material.map;
+        v.set((r.x+r.w/2)/image.width-.5,.5-(r.y+r.h/2)/(image.height*repeat.y),0);
+      }
+      const pos=target.localToWorld(v);
+      if(mode==='look'){c.camera.lookAt(pos);c.camera.updateWorldMatrix(true,false);return;}
+      const normal=pos.clone().set(0,0,1).transformDirection(target.matrixWorld);
+      const local=d=>c.cameraRig.worldToLocal(pos.clone().addScaledVector(normal,d));
+      hand.position.copy(local(.14));
+      hand.quaternion.setFromUnitVectors(v.clone().set(0,0,-1),normal.clone().negate())
+        .premultiply(c.cameraRig.getWorldQuaternion(hand.quaternion.clone()).inverse());
+      hand.updateMatrixWorld(true);
+      if(mode==='ray'){delete source.hand;delete hand.userData.xrHandContact;}
+      else{
+        const gap=mode==='touch' ? .005 : .14;
+        source.hand=new Map();
+        hand.userData.xrHandContact={valid:true,pokeValid:true,indexRadius:.008,indexTip:local(gap),indexDistal:local(gap+.025),wrist:local(gap+.15)};
+      }
+      ray.execute(c,.016,performance.now()/1000);
+      if(mode==='ray'){ray.onSelectStart({target:hand});ray.onSelectEnd({target:hand});}
+      if(mode==='touch'&&!data.handTouch?.entry)throw Error('No se detectó el índice.');
+    }
+    window.__tourQA={nav,panel,point,end(){
+      c.vrMode=false;ray.removeController(hand);c.cameraRig.remove(hand);
+      Object.assign(xr,original);nav.tick();delete window.__tourQA;
+    }};
+  });
+  const ready=expr=>b.until(()=>b.evaluate(expr),'RV · '+expr,20000);
+  const select=async(key,mode='ray')=>{
+    if(key!=='nextMarker')await b.until(()=>b.call(id=>{
+      const p=__tourQA.panel;
+      return p.mesh?.visible&&p.regions.some(r=>r.key===id)&&performance.now()-p.lastPress>250;
+    },key),'Sin control RV '+key,8000);
+    await b.call((id,action)=>{
+      if(action==='touch')__tourQA.point(id,'approach');
+      __tourQA.point(id,action);
+    },key,mode);
+  };
+  try{
+    await select('menu');await select('vr');await select('near');await select('size','touch');
+    assert(await b.evaluate('__tourQA.nav.settings.distance===.5&&__tourQA.nav.settings.size===1.25'));
+    await select('audio');await select('mute');await ready('!__tourQA.nav.soundOn');
+    await select('mute');await ready('__tourQA.nav.soundOn');
+    await select('guide');await select('dismiss');
+    await ready('__tourQA.nav.targets.some(m=>m.visible)');
+    await select('nextMarker');await ready('__tourQA.nav.index===1&&__tourQA.nav.ready');
+    await select('menu');await select('back');await ready('__tourQA.nav.index===0&&__tourQA.nav.ready');
+    await select('menu');await select('vr');await select('gaze');await select('close');
+    await ready('__tourQA.nav.targets.some(m=>m.visible)&&!__tourQA.panel.releaseGaze');
+    await select('nextMarker','look');await ready('__tourQA.nav.index===1&&__tourQA.nav.ready');
+    assert(await b.evaluate('__tourQA.nav.settings.gaze===2'));
+    await select('exit');
+    await ready('!__tourQA.nav.active&&smartTwinViewer.context.room===0&&!smartTwinViewer.getStats().loading');
+    assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
+  }finally{await b.evaluate('__tourQA.end()');}
+}
+
 async function checkPanoramaTour(b,mobile) {
   const click=selector=>clickSceneControl(b,selector,mobile);
   const reached=room=>b.until(()=>b.call(id=>{
@@ -185,6 +260,10 @@ async function checkPanoramaTour(b,mobile) {
   }
   await click('.st-pano [aria-label="Salir del recorrido"]');
   await reached(0);
+  if(!mobile){
+    await click('#viewer-menu-toggle');await click('#menu-panorama');await reached(4);
+    await checkHeadsetTour(b);await reached(0);
+  }
   assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }
 

@@ -63,6 +63,39 @@ function hotspot(p,own,ids){
   if(kind==='audio'&&!result.audio&&!result.body)throw Error('Selecciona un audio o escribe el guion de la audioguía.');
   return result;
 }
+// A stop inherits the level mix until an explicit ambient source is chosen.
+// Store project identifiers or built-in names only, never an arbitrary audio URL.
+const backgrounds=Object.freeze({inherit:'Ambiente del nivel',off:'Silencio',forest:'Bosque',birds:'Aves',wind:'Viento',
+  chopin:'Piano',ventilation:'Ventilación',warehouse:'Bodega',factory:'Fábrica',file:'Audio del proyecto'});
+function ambience(value){
+  const source=value?.source;
+  if(!Object.hasOwn(backgrounds,source))throw Error('Elige un ambiente válido para la parada.');
+  const mix={source};
+  if(source==='inherit'||source==='off')return mix;
+  if(source==='file')mix.asset=id(value.asset);
+  mix.volume=angle(value.volume,0,1,.24);
+  mix.rate=angle(value.rate,.5,2,1);
+  mix.loop=value.loop!==false;
+  if(value.origin!==undefined)mix.origin=direction(value.origin);
+  return mix;
+}
+function audioTrack(settings){
+  if(!settings || settings.source==='inherit')return null;
+  const a=ambience(settings);
+  if(a.source==='off')return {ambientPreset:'off'};
+  const track={ambientVolume:a.volume,ambientLoop:a.loop,ambientRate:a.rate};
+  if(a.source==='file')track.ambientSound=a.asset;
+  else if(['forest','wind','birds','chopin'].includes(a.source))track.ambientSound='ogg/'+a.source+'.ogg';
+  else track.ambientPreset=a.source;
+  if(a.origin)track.origin=a.origin;
+  return track;
+}
+function immersive(value={}){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Ajustes de RV no válidos.');
+  if(!['always','focus','hidden'].includes(value.labels??'always'))throw Error('Revisa las etiquetas de RV.');
+  return {labels:value.labels??'always',size:angle(value.size,.75,1.5,1),distance:angle(value.distance,.45,1.5,.95),
+    keepHeading:value.keepHeading===true,gaze:value.gaze?angle(value.gaze,1.5,4):0};
+}
 function normalize(value) {
   if (!Array.isArray(value) || value.length<2 || value.length>limit)throw Error('El recorrido debe tener entre 2 y '+limit+' panoramas.');
   const ids=new Set();
@@ -75,6 +108,8 @@ function normalize(value) {
     const stop={asset:id(row.asset),title:text(row.title,60,true),heading:angle(row.heading,-180,180,0),
       yaw:angle(row.yaw,-180,180,12),pitch:angle(row.pitch,-75,75,-10)};
     if(row.id!==undefined)stop.id=row.id;
+    if(row.xr!==undefined)stop.xr=immersive(row.xr);
+    if(row.ambience!==undefined)stop.ambience=ambience(row.ambience);
     if(row.zone)stop.zone=text(row.zone,48);
     if(row.tilt!==undefined)stop.tilt=angle(row.tilt,-85,85);
     if(row.points!==undefined){
@@ -87,6 +122,7 @@ function normalize(value) {
 function validateFiles(stops,files){
   for(const stop of stops||[]){
     if(!supported(files.get(stop.asset)))throw Error('Falta una imagen del recorrido 360°.');
+    if(stop.ambience?.source==='file'&&!isAudio(files.get(stop.ambience.asset)))throw Error('Falta el audio ambiental de «'+stop.title+'».');
     for(const p of stop.points||[])for(const [type,test] of Object.entries(media)){
       if(p[type]&&!test(files.get(p[type])))throw Error('Revisa el archivo de «'+p.title+'».');
     }
@@ -129,5 +165,5 @@ function resolve(stops,index){
     return {...p,target,title:p.title||stops[target]?.title};
   }).filter(p=>p.kind!=='link'||p.target>=0);
 }
-module.exports={gallery:Object.freeze(gallery),limit,maxPoints,types,media,normalize,validateFiles,supported,checkSize,website,
+module.exports={backgrounds,audioTrack,immersive,gallery:Object.freeze(gallery),limit,maxPoints,types,media,normalize,validateFiles,supported,checkSize,website,
   link,point,offset,editable,remove,resolve};

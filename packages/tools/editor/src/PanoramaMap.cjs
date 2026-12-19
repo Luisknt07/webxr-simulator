@@ -92,7 +92,7 @@ function viewport(host,onPick,onView){
   };
 }
 
-module.exports=function editPoints({editor,stops,index,node,button,field,select,assertCurrent,save,container,importMedia}){
+module.exports=function editPoints({editor,stops,index,node,button,field,select,assertCurrent,save,container,importMedia,allowAmbience}){
   const rows=tour.editable(stops);
   const dialog=node('dialog',undefined,document.body);dialog.className='ed-tour-dialog';
   const add=(parent,text,fn,cls)=>{
@@ -126,6 +126,11 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
   });
   const here=add(tools,'Colocar en el centro',()=>pick(viewer.view),'primary');
   add(tools,'−',()=>viewer.zoom(.8));add(tools,'+',()=>viewer.zoom(1.25));
+  const options=add(tools,'Ambiente y RV',()=>{
+    settings=!settings;selected=-1;error.textContent='';render();sidebar.scrollTop=0;
+  });
+  const mixer=editor.industrialAudio;
+  let settings=false;
   const sidebar=node('aside',undefined,layout);
   const error=node('p','',sidebar);error.className='ed-tour-error';error.setAttribute('role','alert');
   const form=node('section',undefined,sidebar);
@@ -140,7 +145,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
   }catch(e){dialog.remove();throw e;}
   dialog.onclose=()=>{
     container.removeEventListener('studio-workspace-close',dismiss);
-    viewer.dispose();dialog.remove();
+    mixer?.stopPreview();viewer.dispose();dialog.remove();
   };
   container.addEventListener('studio-workspace-close',dismiss);
   dialog.showModal();
@@ -155,14 +160,17 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     if(!entry){showError(Error('Falta la imagen de '+stop.title));return;}
     places.disabled=apply.disabled=arrival;
     home.hidden=arrival;
-    here.textContent=arrival?'Usar esta llegada':'Colocar en el centro';
     viewer.load(editor.library.getURL(entry),pose).catch(showError);
     render();
   }
   function pins(){
     overlay.replaceChildren();
     const targets=[];
-    if(!arriving)source().points.forEach((p,i)=>{
+    if(settings && source().ambience?.origin && allowAmbience() && !here.hidden){
+      const p=source().ambience.origin,b=add(overlay,'♫',()=>viewer.center(p));
+      b.title='Origen del sonido';b.dataset.kind='audio';targets.push({p,b});
+    }
+    if(!settings&&!arriving)source().points.forEach((p,i)=>{
       const caption=p.title||rows.find(s=>s.id===p.to)?.title||tour.types[p.kind];
       const b=add(overlay,String(i+1),()=>choose(i));
       b.title=caption;b.dataset.kind=p.kind;
@@ -173,10 +181,15 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     viewer.pins(targets);
   }
   function choose(i){
-    selected=i;error.textContent='';render();
+    settings=false;selected=i;error.textContent='';render();
     if(current())viewer.center(current());
   }
   function pick(pos){
+    if(loading)return;
+    if(settings){
+      if(!here.hidden){source().ambience.origin=pos;render();}
+      return;
+    }
     if(arriving){
       current().arrival=pos;
       openPhoto(false,current());
@@ -204,13 +217,13 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       control.value=p[key];viewer.center(p);pins();
     };
   }
-  function media(type,p,caption){
+  function media(type,p,caption,key=type){
     const line=node('div',undefined,form);line.className='ed-tour-media';
     const options=[{value:'',label:'Sin archivo'}];
     for(const e of editor.library.imports)if(tour.media[type](e.name))options.push({value:e.id,label:e.name});
-    const file=select(line,caption,options,p[type]||'');
+    const file=select(line,caption,options,p[key]||'');
     file.name='point-'+type;
-    file.onchange=()=>{if(file.value)p[type]=file.value;else delete p[type];};
+    file.onchange=()=>{mixer?.stopPreview();if(file.value)p[key]=file.value;else delete p[key];};
     const upload=node('input',undefined,line);
     upload.type='file';upload.hidden=true;upload.name='import-'+type;
     upload.accept={image:'.jpg,.jpeg,.png,.webp',video:'.mp4,.webm',audio:'.mp3,.ogg,.wav,.aac,.m4a,.flac'}[type];
@@ -220,18 +233,92 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       if(!asset||loading)return;
       if(!tour.media[type](asset.name))return showError(Error('Formato no admitido. Usa '+upload.accept));
       try{
-        loading=apply.disabled=places.disabled=form.inert=true;
+        loading=apply.disabled=places.disabled=options.disabled=form.inert=true;
         error.textContent='Importando…';
+        if(key==='asset'&&mixer){
+          if(asset.size>24*1024*1024)throw Error('Selecciona un audio de hasta 24 MiB.');
+          await mixer.decodeClip(await asset.arrayBuffer());
+          if(!dialog.open)return;
+        }
         const entry=await importMedia(asset);
         if(!dialog.open)return;
-        p[type]=entry.id;error.textContent='';render();
+        p[key]=entry.id;error.textContent='';render();
       }catch(e){showError(e);}
-      finally{loading=apply.disabled=places.disabled=form.inert=false;}
+      finally{loading=apply.disabled=places.disabled=options.disabled=form.inert=false;}
     };
+  }
+  function settingsPanel(){
+    const stop=source();
+    const xr=stop.xr=tour.immersive(stop.xr);
+    const mix=stop.ambience={volume:.24,rate:1,loop:true,source:'inherit',...stop.ambience};
+    const spatial=allowAmbience()&&!['off','inherit'].includes(mix.source);
+    here.hidden=!spatial;
+    here.textContent='Situar sonido al centro';
+    hint.textContent=spatial?'Pulsa la foto para situar el sonido · Arrastra para mirar':'Ambiente y RV · '+stop.title;
+    function choices(obj,key,label,values,name=key){
+      const options=Object.entries(values);
+      if(typeof obj[key]==='number')options.sort(([a],[b])=>Number(a)-Number(b));
+      const input=select(form,label,options.map(([value,label])=>({value,label})),String(obj[key]));
+      input.name='tour-'+name;
+      input.onchange=()=>{
+        obj[key]=typeof obj[key]==='number'?Number(input.value):typeof obj[key]==='boolean'?input.value==='true':input.value;
+        render();
+      };
+    }
+    function slider(obj,key,label,min,max,step,unit=' %'){
+      const input=field(form,label,Math.round(obj[key]*100),'range');
+      Object.assign(input,{min,max,step,name:'tour-'+key});
+      input.value=Math.round(obj[key]*100);
+      const output=node('output',input.value+unit,input.parentNode);
+      input.oninput=()=>{
+        mixer?.stopPreview();
+        obj[key]=Number(input.value)/100;
+        output.textContent=input.value+unit;
+      };
+    }
+    const bar=node('div',undefined,form);bar.className='ed-tour-actions';
+    node('strong','Sonido ambiental',bar);
+    add(bar,'Ver puntos',()=>choose(-1));
+    if(allowAmbience())choices(mix,'source','Fondo de esta parada',tour.backgrounds,'ambience');
+    else node('p','El sonido ambiental está desactivado en las funciones del escenario.',form);
+    if(spatial){
+      if(mix.source==='file')media('audio',mix,'Pista de ambiente','asset');
+      slider(mix,'volume','Volumen',0,100,1);
+      slider(mix,'rate','Velocidad',50,200,5);
+      choices(mix,'loop','Reproducción',{true:'Repetir',false:'Una vez al llegar'});
+      const line=node('div',undefined,form);line.className='ed-tour-actions';
+      const listen=add(line,'Escuchar',async()=>{
+        if(mixer.preview){mixer.stopPreview();return;}
+        try{
+          error.textContent='';
+          listen.textContent='Detener';
+          await mixer.previewTrack(tour.audioTrack(mix),editor.roomId,()=>{listen.textContent='Escuchar';});
+        }catch(e){listen.textContent='Escuchar';showError(e);}
+      });
+      listen.disabled=!mixer;
+      if(mix.origin){
+        add(line,'Ver origen',()=>viewer.center(mix.origin));
+        add(line,'Quitar origen',()=>{delete mix.origin;render();});
+        node('small','Sonido espacial · '+mix.origin.yaw+'° / '+mix.origin.pitch+'°',form);
+      }else node('small','Fondo uniforme. Para oírlo desde una dirección, pulsa esa zona de la foto.',form);
+    }
+    node('strong','Realidad virtual',form);
+    slider(xr,'distance','Distancia del panel',45,150,5,' cm');
+    slider(xr,'size','Tamaño de los puntos',75,150,5);
+    choices(xr,'labels','Etiquetas',{always:'Siempre visibles',focus:'Al señalar',hidden:'Solo iconos'});
+    choices(xr,'keepHeading','Orientación al entrar',{false:'Mirar hacia la llegada',true:'Conservar el rumbo'});
+    choices(xr,'gaze','Selección con la mirada',{0:'Desactivada',1.5:'Tras 1,5 s',2:'Tras 2 s',3:'Tras 3 s',4:'Tras 4 s'});
+    node('small','Para tocar con la mano prueba 50 cm. También puedes apuntar con el mando o hacer pinza. La mirada se guía con el centro del visor.',form);
   }
   function render(){
     const p=current();
-    form.replaceChildren();pins();
+    mixer?.stopPreview();form.replaceChildren();
+    options.hidden=arriving;
+    options.classList.toggle('primary',settings);
+    options.setAttribute('aria-pressed',String(settings));
+    if(settings){settingsPanel();pins();return;}
+    here.hidden=false;here.textContent=arriving?'Usar esta llegada':'Colocar en el centro';
+    pins();
     if(arriving){
       hint.textContent='Gira hasta encuadrar la llegada o pulsa el punto que quieres ver al entrar.';
       node('small','VISTA DE LLEGADA',form);

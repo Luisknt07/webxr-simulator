@@ -402,5 +402,6 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .st-pano-pin[data-kind=link]{width:54px;height:44px}
  .st-pano-ui.with-tools .st-pano-actions{top:55%}
 }
-@media(max-width:380px){.st-pano-guide span,.st-pano-current svg{display:none}}
+.st-pano-actions button[data-state=off]::after{content:"";position:absolute;width:29px;height:2px;background:#ffd9aa;transform:rotate(-45deg);box-shadow:0 2px #102532}
+@media(max-width:460px){.st-pano-guide span,.st-pano-current svg{display:none}}
 @media(max-height:520px){.st-pano{bottom:7px}.st-pano-drawer{bottom:73px;max-height:calc(100dvh - 90px)}.st-pano-actions{top:6px}}

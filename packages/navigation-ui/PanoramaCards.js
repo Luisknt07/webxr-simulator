@@ -26,6 +26,21 @@ export default class PanoramaCards {
     if(!entry?.id||!tour.media[kind](entry.name))throw Error('Falta el recurso multimedia del proyecto.');
     return library.getURL(entry);
   }
+  get playing(){
+    return !!this.voice || !!this.players?.some(player=>!player.paused&&!player.ended);
+  }
+  syncSound(mixer){
+    if(!this.point||!mixer)return;
+    if(this.voice&&(mixer.muted||!mixer.volume)){
+      this.stopVoice();
+      const listen=this.dialog.querySelector('.st-pano-listen');
+      if(listen)listen.textContent='Escuchar';
+    }
+    for(const player of this.players){
+      if(player.muted!==mixer.muted)player.muted=mixer.muted;
+      if(Math.abs(player.volume-mixer.volume)>.001)player.volume=mixer.volume;
+    }
+  }
   stopVoice(){
     if(this.voice){
       this.voice.onend=this.voice.onerror=null;
@@ -43,9 +58,14 @@ export default class PanoramaCards {
       this.notice('No hay voz disponible en este dispositivo. Puedes leer el texto de la guía.');
       return;
     }
+    const mixer=this.ctx.sceneAudio||this.ctx.editor?.industrialAudio;
+    if(mixer&&(mixer.muted||!mixer.volume)){
+      this.notice('Activa el sonido para escuchar la guía.');return;
+    }
     const utterance=this.voice=new SpeechSynthesisUtterance(body);
     utterance.lang='es-ES';
     utterance.rate=.96;
+    utterance.volume=mixer?.volume??1;
     utterance.onend=utterance.onerror=()=>{
       this.voice=null;
       if(button)button.textContent='Escuchar';
@@ -60,7 +80,7 @@ export default class PanoramaCards {
     }
     if(this.dialog.open)this.dialog.close();
     this.dialog.replaceChildren();
-    this.point=null;
+    this.point=null;this.players=[];
   }
   open(point){
     this.close();
@@ -84,6 +104,8 @@ export default class PanoramaCards {
       for(const type of ['audio','video']){
         if(!point[type])continue;
         const player=element(type,panel);
+        this.players.push(player);
+        this.syncSound(this.ctx.sceneAudio||this.ctx.editor?.industrialAudio);
         player.controls=true;player.playsInline=true;
         player.preload='metadata';player.src=this.file(point[type],type);
         player.onplay=()=>{
@@ -93,7 +115,8 @@ export default class PanoramaCards {
         player.onerror=()=>{
           if(player.isConnected)element('p',panel,'El navegador no puede reproducir este archivo.');
         };
-        if(point.kind===type || this.ctx.vrMode && (type==='video'||!point.video))player.play().catch(()=>{});
+        const primary=point.kind==='audio'&&point.audio?'audio':point.video?'video':'audio';
+        if(type===primary&&(point.kind===type||this.ctx.vrMode))player.play().catch(()=>{});
       }
       if(point.url){
         const url=tour.website(point.url);

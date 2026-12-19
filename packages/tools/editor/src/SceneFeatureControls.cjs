@@ -196,6 +196,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
       }
     }
     tour.box.disabled = !enabled.tour360;
+    tour.box.dataset.ambience=String(enabled.ambience);
     message.disabled = !enabled.jarvis;
     automatic.disabled = machineVolume.disabled = !enabled.machines;
     if (zone) zone.disabled = !enabled.zones;

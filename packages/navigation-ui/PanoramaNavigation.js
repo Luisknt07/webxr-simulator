@@ -4,6 +4,7 @@ import PanoramaCards,{element} from './PanoramaCards.js';
 const icons={
   back:'M19 12H5m6-6-6 6 6 6',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',exit:'M6 6l12 12M6 18L18 6',
   plus:'M12 4v16M4 12h16',minus:'M4 12h16',origin:'M12 2l8 19-8-4-8 4z',
+  sound:'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14',
   gallery:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   tools:'M3 6h11m4 0h3M3 12h3m4 0h11M3 18h8m4 0h6M14 4v4M10 10v4M11 16v4',
   web:'M10 5H4v15h15v-6M10 14 21 3M14 3h7v7',info:'M12 10v7m0-11v.7M10 10h2m-2 7h4',
@@ -47,6 +48,8 @@ export default class PanoramaNavigation {
     this.tools=button(actions,'Mostrar controles del escenario','tools',()=>{
       this.unlock();this.chrome=!this.chrome;this.syncChrome();
     });
+    this.sound=button(actions,'Sonido ambiental','sound',()=>owner.toggleSound());
+    this.sound.dataset.industrialAudioToggle='';
     this.guide=button(root,'Audioguía','audio',()=>owner.select(this.narrator),'st-pano-guide');
     element('span',this.guide,'Audioguía');
     const drawer=this.drawer=element('aside',root,undefined,'st-pano-drawer');
@@ -173,6 +176,15 @@ export default class PanoramaNavigation {
     if(this.root.hidden===visible){
       this.root.hidden=!visible;this.syncChrome();
       if(!visible){this.pointers.clear();this.toggle(false);if(!this.owner.ctx.vrMode)this.cards.close();}
+    }
+    if(visible){
+      const state=!this.owner.mixer?.hasAmbience?'none':this.owner.soundOn?'on':'off';
+      if(this.sound.dataset.state!==state){
+        this.sound.dataset.state=state;this.sound.hidden=state==='none';
+        this.sound.title=state==='on'?'Silenciar ambiente':'Activar ambiente';
+        this.sound.setAttribute('aria-label',this.sound.title);
+        this.sound.setAttribute('aria-pressed',String(state==='on'));
+      }
     }
     if(this.next.disabled===busy)return;
     this.root.setAttribute('aria-busy',String(busy));

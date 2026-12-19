@@ -59,7 +59,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   photo.alt='Vista panorámica seleccionada';
   const edit=button(detail,'Editar puntos y vistas 360°',()=>guard(()=>{
     assertCurrent();
-    editPoints({editor,stops,index,node,button,field,select,assertCurrent,container,
+    editPoints({editor,stops,index,node,button,field,select,assertCurrent,container,allowAmbience:()=>box.dataset.ambience!=='false',
       save:(rows,i)=>{stops.splice(0,stops.length,...rows);show(i);},
       importMedia:async file=>{
         assertCurrent();
@@ -74,7 +74,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   }));
   edit.className='ed-tour-edit';
   const info=node('p','',detail);
-  node('p','Coloca accesos, tarjetas y audioguías en las fotos. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
+  node('p','Coloca accesos, tarjetas y audioguías. Abre «Ambiente y RV» en la foto para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
   let index=0,loading=false;
   function show(next) {
     index=next;detail.hidden=!stops.length;

@@ -327,11 +327,54 @@ guion sin grabación, se puede leer con la voz disponible en el navegador.
 Al cerrar la ficha o cambiar de parada se detiene la reproducción.
 
 Las páginas externas se abren a petición del visitante. Si el sitio impide
-la vista incrustada, usa el enlace para abrirlo en otra pestaña. En RV se
-puede apuntar a los puntos y seleccionar la ficha para cerrarla. Las
-páginas completas requieren el navegador. Cada visitante elige su vista.
-La foto es esférica y carece de escala o profundidad medible. En las fotos
-importadas, la dirección de cada enlace se coloca manualmente.
+la vista incrustada, usa el enlace para abrirlo en otra pestaña. En RV el
+enlace **Navegador ↗** necesita un mando o una mano y depende del navegador
+del visor. Cada visitante elige su vista. Las fotografías esféricas carecen
+de escala y profundidad medible. Los enlaces se colocan manualmente.
+
+### Configurar el sonido y el visor de cada parada
+
+En **Editar puntos y vistas 360°**, elige una foto y abre **Ambiente y RV**.
+
+- **Fondo de esta parada** conserva la mezcla del nivel por defecto.
+  Puedes elegir silencio, una grabación incluida, un ambiente de la
+  biblioteca industrial o un audio propio. Una pista de fondo importada
+  admite hasta 24 MiB, 3 minutos y 64 MiB una vez decodificada.
+- Ajusta volumen, velocidad y repetición. **Escuchar** permite comprobar
+  el clip durante 12 segundos. Para situar una fuente de sonido, toca un
+  punto de la imagen o encuádralo y pulsa **Situar sonido al centro**.
+  El icono musical marca la dirección. **Quitar origen** recupera el
+  fondo uniforme. El efecto espacial se aprecia mejor con auriculares.
+- La distancia del panel admite de 45 a 150 cm. Prueba 50 cm para tocar
+  con el índice y 100 cm para apuntar. Ajusta el tamaño de los puntos
+  entre 75 y 150 % y muestra sus nombres siempre, al señalarlos o nunca.
+- Puedes conservar el rumbo al entrar. Si el acceso define una vista
+  de llegada, se respeta su dirección horizontal. La inclinación depende
+  de la cabeza. La selección con la mirada está desactivada por defecto.
+- Pulsa **Guardar puntos**, **Aplicar entorno** y guarda el proyecto.
+  Desactivar el sonido ambiental del nivel o desde administración
+  silencia sus fondos, incluidas las excepciones de las fotos.
+
+### Recorrer con el visor
+
+Desde la Sala principal abre **Menú RV** con X/A o con el acceso de mano.
+Elige **Visita interior** o **Panoramas 360°**. Mira un poco hacia abajo
+para encontrar la barra. Al pulsar el nombre de la parada se abre el panel.
+
+- **Paradas** enlaza todas las vistas. **Puntos** permite abrir incluso
+  fichas que están detrás de ti. **Regresar** vuelve a la vista anterior.
+  Gira con el stick derecho. Para caminar libremente, sal de la visita.
+- Usa el gatillo, haz pinza o toca los controles con la punta del índice.
+  Retira la mano entre pulsaciones. Con la mirada activa, centra el aro
+  del visor en el control hasta que se llene y mira fuera del botón para
+  volver a seleccionar. No requiere seguimiento ocular. La mirada por sí
+  sola no abre páginas externas ni cierra la visita.
+- **Audio** controla el fondo y la audioguía de la parada. En las fichas
+  puedes leer por páginas, ampliar una foto y avanzar o retroceder diez
+  segundos. La música baja durante la narración y al reproducir medios.
+  Si el navegador requiere interacción, activa el sonido desde el panel.
+- Los ajustes de **RV** del visitante duran hasta que sale de la visita.
+  El menú principal permite recuperar el panel si queda fuera de alcance.
 
 ## Construcción modular
 

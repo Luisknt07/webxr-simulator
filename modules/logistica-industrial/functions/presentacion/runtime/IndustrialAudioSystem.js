@@ -110,8 +110,21 @@ export default class IndustrialAudioSystem {
     this.onChange?.();
   }
   setMuted(value) { this.muted = !!value; this._master(); if (this.muted) { this.stopPreview(); this._disarmUnlock(); this._silence(); } else if (!this.activated) { this._armUnlock(); this._autoActivate(); } if (this.onChange) this.onChange(); }
+  // An authored photo can temporarily replace just the ambient bus. Machine
+  // emitters, room voice, global controls and the level's loop state stay separate.
+  get activeTracks() {
+    const tour=this.ctx.panoramaTour;
+    const override=this.ambienceEnabled && tour?.active ? tour.background : null;
+    if(this.tourTrack!==override){
+      this.tourTrack=override;
+      this.tourTracks=override && override.ambientPreset!=='off'
+        ? [{id:'tour:'+ ++this.sequence,ambient:true,track:override,completed:false}]
+        : [];
+    }
+    return override ? this.tourTracks : this.tracks;
+  }
   get hasAmbience() {
-    return this.running && this.tracks.some(({track,completed}) => !completed && (track.ambientVolume ?? .12) > 0);
+    return this.running && this.activeTracks.some(({track,completed}) => !completed && (track.ambientVolume ?? .12) > 0);
   }
   toggleAmbience() {
     if (!this.hasAmbience || this.muted || !this.volume) return;
@@ -141,6 +154,8 @@ export default class IndustrialAudioSystem {
     const rules = this.ctx.studio?.client?.capabilities?.sceneFeatures || this.ctx.editor?.initialIdentity?.capabilities?.sceneFeatures || this.ctx.sceneFeaturePolicy;
     const enabled = schema.features.resolve(rules,environment.features);
     this.environment = this.resolveTrack(environment,this.roomId);
+    this.ambienceEnabled = enabled.ambience;
+    this.tourTrack=null;this.tourTracks=[];
     this.tracks = [];
     if (enabled.ambience) {
       const layers = [this.environment,...(environment.ambientTracks || [])].slice(0,schema.limits.maxTracks);
@@ -283,15 +298,17 @@ export default class IndustrialAudioSystem {
       else if (active && !emitter.active) this._play(value, false);
       emitter.active = active;
     });
-    for (const emitter of this.tracks) {
+    const tour=this.ctx.panoramaTour;
+    const mix=tour?.active ? (tour.ambientMix??1)*(tour.ui?.cards?.playing ? .26 : 1) : 1;
+    for (const emitter of this.activeTracks) {
       const track = emitter.track, volume = clamp(track.ambientVolume ?? .12);
       if (!volume || emitter.completed || this.ambienceMuted) continue;
       const asset = track.ambientSound || '';
       const fallback = this.failed.has(asset) && this.ctx.roomAmbience?.recordingGain?.(asset);
       const preset = fallback ? 'ventilation' : track.ambientPreset || 'warehouse';
       const rate = track.ambientRate ?? 1;
-      emitter.config = {asset:fallback ? '' : asset, preset, volume, playbackRate:rate, loop:track.ambientLoop !== false};
-      candidates.push({emitter,state:{preset,rate,level:1},distance:-1,gain:volume});
+      emitter.config = {asset:fallback ? '' : asset, preset, volume, playbackRate:rate, loop:track.ambientLoop !== false, refDistance:1, range:1000};
+      candidates.push({emitter,state:{preset,rate,level:1},distance:-1,gain:volume*mix});
     }
     candidates.sort((a, b) => a.distance - b.distance);
     const selected = candidates.slice(0, MAX_LOOPS), wanted = new Set(selected.map(value => 'loop:' + value.emitter.id));
@@ -348,11 +365,11 @@ export default class IndustrialAudioSystem {
       if (!farthest || farthest.distance <= value.distance) { this.stats.dropped++; return; }
       this._destroy(farthest);
     }
-    const context = this.context, source = context.createBufferSource(), gain = context.createGain(), filter = context.createBiquadFilter(), panner = emitter.ambient ? null : context.createPanner();
+    const context = this.context, source = context.createBufferSource(), gain = context.createGain(), filter = context.createBiquadFilter(), panner = emitter.ambient && !emitter.track?.origin ? null : context.createPanner();
     source.buffer = buffer; source.loop = loop && (!emitter.ambient || emitter.config.loop); gain.gain.value = 0;
     filter.type = 'lowpass'; filter.frequency.value = emitter.config.asset ? 16000 : ['button', 'pneumatic', 'load'].includes(state.preset) ? 4800 : 2800; filter.Q.value = .35;
     source.connect(filter); filter.connect(gain);
-    if (panner) { panner.panningModel = 'equalpower'; panner.distanceModel = 'linear'; panner.refDistance = emitter.zone ? 1 : emitter.config.refDistance; panner.maxDistance = emitter.zone ? 1000 : emitter.config.range; panner.rolloffFactor = emitter.zone ? 0 : 1; gain.connect(panner); panner.connect(this.master); }
+    if (panner) { panner.panningModel = emitter.ambient ? 'HRTF' : 'equalpower'; panner.distanceModel = 'linear'; panner.refDistance = emitter.zone ? 1 : emitter.config.refDistance; panner.maxDistance = emitter.zone ? 1000 : emitter.config.range; panner.rolloffFactor = emitter.zone || emitter.ambient ? 0 : 1; gain.connect(panner); panner.connect(this.master); }
     else gain.connect(this.master);
     const voice = {id: key, signature, source, gain, filter, panner, loop, distance: value.distance, endAt: loop ? 0 : context.currentTime + buffer.duration / clamp(state.rate, .25, 3)};
     this.voices.set(key, voice); source.onended = () => {
@@ -366,8 +383,16 @@ export default class IndustrialAudioSystem {
     const now = this.context.currentTime; voice.distance = value.distance;
     const trim = value.emitter.ambient && this.ctx.roomAmbience?.recordingGain?.(voice.signature) || 1;
     setParam(voice.gain.gain, clamp(value.gain) * trim, now); setParam(voice.source.playbackRate, clamp(value.state.rate, .25, 3), now, .07);
-    if (voice.panner && value.emitter.object) {
-      value.emitter.object.getWorldPosition(this.position);
+    if (voice.panner && (value.emitter.object || value.emitter.track?.origin)) {
+      if(value.emitter.ambient){
+        const {yaw,pitch}=value.emitter.track.origin;
+        const a=(yaw+(this.ctx.panoramaTour?.base||0))*Math.PI/180,p=pitch*Math.PI/180;
+        const eye=this.ctx.vrMode?this.ctx.renderer.xr.getCamera(this.ctx.camera):this.ctx.camera;
+        this.position.setFromMatrixPosition(eye.matrixWorld);
+        this.position.x+=Math.sin(a)*Math.cos(p)*3;
+        this.position.y+=Math.sin(p)*3;
+        this.position.z-=Math.cos(a)*Math.cos(p)*3;
+      }else value.emitter.object.getWorldPosition(this.position);
       if (voice.panner.positionX) { setParam(voice.panner.positionX, this.position.x, now); setParam(voice.panner.positionY, this.position.y, now); setParam(voice.panner.positionZ, this.position.z, now); }
       else voice.panner.setPosition(this.position.x, this.position.y, this.position.z);
     }
