@@ -1,13 +1,13 @@
 import * as THREE from 'three';
+import {developShader} from './ScanDevelop.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
 import {loadPanorama} from './PanoramaTexture.js';
 
 // Directions stay in the visitor's world frame, independent of the Z/Y axis
 // of the survey. The same rotation and response drive the sky and the glazing.
-export const lightingShader=`
+export const lightingShader=developShader+`
 uniform sampler2D surroundings;
 uniform float azimuth;
-uniform float gain;
 uniform float reflectivity;
 uniform bool hasSky;
 vec2 skyCoord(vec3 d){
@@ -83,10 +83,6 @@ vec3 backgroundColor(vec3 d,vec3 eye){
     c=skyColor(d,0.);
   }
   return c;
-}
-vec3 develop(vec3 c){
-  vec3 light=c*c;
-  return sqrt(max(vec3(0.),gain*light/(1.+(gain-1.)*light)));
 }`;
 
 const vertexShader=`
@@ -111,7 +107,7 @@ export class ScanEnvironment {
     this.engine=engine;this.serial=0;
     const u=this.uniforms={
       surroundings:{value:null},lawn:{value:null},paving:{value:null},hasSky:{value:false},
-      gain:{value:1},reflectivity:{value:0},azimuth:{value:0},
+      ...engine.develop,reflectivity:{value:0},azimuth:{value:0},
       park:{value:false},lot:{value:false},base:{value:0},meters:{value:1}
     };
     const material=new THREE.ShaderMaterial({uniforms:u,vertexShader,fragmentShader,
@@ -122,7 +118,6 @@ export class ScanEnvironment {
   }
   sync(textured){
     const e=this.engine,s=e.settings,u=this.uniforms;
-    u.gain.value=2**s.exposure;
     u.azimuth.value=s.rotation/360;
     u.reflectivity.value=s.reflection;
     if(textured){

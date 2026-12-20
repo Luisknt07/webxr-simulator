@@ -606,6 +606,7 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .st-scan .scan-group button{font-size:11px;padding:5px}
  .scan-group span{max-width:13vw}
 }
+.in-flight .scan-floor{display:none}
 .scan-walk.indoor [data-code=KeyQ],.scan-walk.indoor [data-code=KeyE],.cinema .scan-walk,.cinema .scan-floor{display:none}
 .scan-walk.indoor [data-code=KeyW]{grid-column:2}
 .scan-walk.indoor [data-code=KeyA]{grid-column:1}
@@ -650,3 +651,15 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .st-pano-card:has(.st-card-sphere) article{padding:8px 12px 15px}
  .st-pano-card .st-card-sphere ~ footer button{padding:4px 8px;font-size:14px;min-width:36px}
 }
+
+.st-scan :is(.scan-grade,.scan-anchor){padding:1px 10px 4px;border:1px solid #477478;border-radius:12px;background:#11313b}
+.st-scan :is(.scan-grade,.scan-anchor)[open]{padding-bottom:11px}
+.st-scan :is(.scan-grade,.scan-anchor) output{float:right;color:#97f6df;font-variant-numeric:tabular-nums}
+.st-scan .scan-looks{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.st-scan .scan-looks button{margin:0}
+.st-scan .scan-anchor .scan-fields[hidden]{display:none}
+.st-scan .scan-anchor .scan-row,.st-scan .scan-grade .scan-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.st-scan .scan-anchor .scan-row button,.st-scan .scan-grade .scan-row button{min-width:0;padding:6px}
+.st-scan .scan-fields .scan-anchor{width:100%;box-sizing:border-box}
+@media(max-width:490px){.st-scan .scan-tools button{padding-inline:6px}}
+@media(max-width:374px){.st-scan .scan-tools button{font-size:11px;padding-inline:4px}}

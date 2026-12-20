@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import {developShader} from './ScanDevelop.mjs';
 import {clipping} from './CloudSurface.js';
 
 // Project the covariance, not a camera-facing disk. The two rows of the
 // perspective Jacobian include the off-centre term for oblique surfaces.
 // Each XR eye uses its own projection and model-view transform.
-const vertexShader=`
+const vertexShader=developShader+`
+uniform float nearFade;
 attribute float atlasIndex;
 uniform highp sampler2D atlas;
 uniform float density;
@@ -64,6 +66,7 @@ void main(){
   float det0=max(0.,xx*yy-xy*xy);
   xx+=.3; yy+=.3;
   float opacity=p.w;
+  if(nearFade>0.)opacity*=smoothstep(nearFade*.5,nearFade,center.w/scale);
   if(antialias)opacity*=sqrt(det0/max(.00001,xx*yy-xy*xy));
   if(opacity<.00392)return;
   float avg=.5*(xx+yy),delta=length(vec2(.5*(xx-yy),xy));
@@ -80,7 +83,7 @@ void main(){
   #ifdef SH_TERMS
     rgb=clamp(rgb+radiance(int(b.w)*SH_TERMS,normalize(v*mat3(modelViewMatrix))),0.,1.);
   #endif
-  tint=vec4(rgb,opacity);
+  tint=vec4(develop(rgb),opacity);
 }`;
 
 const fragmentShader=`

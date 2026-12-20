@@ -17,13 +17,14 @@ void main(){
 
 export async function renderPhoto(engine,mode,progress,signal){
   if(engine.closed||engine.exporting||engine.xr)throw Error('Sal de RV para exportar una vista.');
-  if(!engine.gaussians?.mesh.visible&&!engine.surface?.group.visible&&!engine.photoStops?.atCamera())
-    throw Error('Elige la representación fotográfica de un modelo 3DGS o una superficie con textura.');
+  const raw=engine.points.visible&&engine.tiles.has('file')&&engine.drawn>0;
+  if(!raw&&!engine.gaussians?.mesh.visible&&!engine.surface?.group.visible&&!engine.photoStops?.atCamera())
+    throw Error('Espera a que se cargue la captura. En COPC necesitas una malla o una foto de referencia para exportar un área completa.');
   const {renderer,scene,uniforms,gaussians}=engine;
   const gl=renderer.getContext(),camera=engine.camera.clone();
-  const pano=mode.startsWith('360'),high=mode.endsWith('8k');
-  const width=(pano?4096:3840)*(high?2:1),height=pano?width/2:width*9/16;
-  const side=high?2688:1344;
+  const pano=mode.startsWith('360'),high=mode.endsWith('8k'),small=pano&&mode.endsWith('2k');
+  const width=small?2048:(pano?4096:3840)*(high?2:1),height=pano?width/2:width*9/16;
+  const side=small?672:high?2688:1344;
   if(pano&&side>renderer.capabilities.maxCubemapSize)throw Error('La GPU no admite este tamaño de panorama. Prueba otra resolución.');
   const canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
@@ -44,7 +45,7 @@ export async function renderPhoto(engine,mode,progress,signal){
   async function prepare(view){
     const focal=view.projectionMatrix.elements;
     uniforms.exportFrustum.value.set(1.3/focal[0],1.3/focal[5]);
-    if(!gaussians?.mesh.visible)return;
+    if(engine.photoStops?.coversViewport||!gaussians?.mesh.visible)return;
     const start=performance.now();
     async function idle(){
       while(gaussians.busy){
@@ -68,6 +69,7 @@ export async function renderPhoto(engine,mode,progress,signal){
   try{
     check();
     await engine.photoStops?.prepare();check();
+    if(engine.photoStops?.coversViewport)engine.content.visible=false;
     const pixels=new Uint8Array(tw*th*4),image=ctx.createImageData(tw,th);
     if(pano){
       const rig=new THREE.CubeCamera(camera.near,camera.far,side,{minFilter:THREE.LinearFilter,generateMipmaps:false});
@@ -118,6 +120,7 @@ export async function renderPhoto(engine,mode,progress,signal){
     canvas.width=canvas.height=1;
     uniforms.density.value=density;uniforms.exportFrustum.value.set(0,0);
     gaussians?.axis.set(0,0,0);
+    engine.content.visible=true;
     helpers.forEach(h=>{h.visible=true;});
     engine.exporting=false;engine.control.enabled=control;engine.dirty=true;
   }

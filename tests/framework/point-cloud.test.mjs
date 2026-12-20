@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import twin from '../../packages/tools/editor/src/TwinPackage.cjs';
+import {MotionResolution,developUniforms,syncDevelop} from '../../packages/render-three/src/ScanDevelop.mjs';
 import {createHash} from 'node:crypto';
 import {archive,dimensions,orientation,packGaussians,depthSorter} from '../../packages/render-three/workers/GaussianReader.mjs';
 import {IndoorPlan} from '../../packages/render-three/src/IndoorPlan.mjs';
@@ -491,4 +493,88 @@ test('walking does not jump gaps, cross a glass barrier or acquire vertical spee
     assert(!next.route(a,next.snap(-.16,.1)));
     assert.equal(next.snap(-.25,0,.05),undefined);
   }
+});
+
+test('photographic finish and anchored orientation survive project validation without changing originals',()=>{
+  const doc=project(),s=cloud.preset(),v=s.views[0];
+  doc.studio.environments[0].pointCloud=s;
+  s.grade=cloud.grade({near:.4,saturation:.13,shadows:-.16,highlights:.3});
+  s.exposure=.7;s.enhance=false;
+  assert.throws(()=>cloud.normalize({...s,enhance:'false'}));
+  v.photo=cloud.anchor('pic',[43,-24,9]);
+  const saved=()=>validateDocument(doc,v=>v).studio.environments[0].pointCloud;
+  assert.deepEqual(saved(),s);
+  const {right,up}=v.photo,r=new Vector3(...right),u=new Vector3(...up);
+  assert(Math.abs(r.dot(u))<1e-10&&Math.abs(u.length()-1)<1e-10);
+  const unit=developUniforms();syncDevelop(unit,s,20);
+  assert(unit.graded.value&&Math.abs(unit.nearFade.value-.02)<1e-7);
+  syncDevelop(unit,s,20,true);
+  assert.equal(unit.graded.value,false);assert.equal(unit.nearFade.value,0);
+  for(const g of [{saturation:4},{temperature:3,contrast:NaN},{near:-1},{warmth:'1'},null])
+    assert.throws(()=>cloud.normalize({...s,grade:g}));
+  for(const a of [[0,92,1],[NaN,0,0],[0,1],[0,0,89,0]])assert.throws(()=>cloud.anchor('pic',a));
+  v.photo.asset='absent';assert.throws(saved,/fotografía/);
+  for(const make of [cloud.preset,cloud.apartmentTour,cloud.atelierTour]){
+    const stop=make().views.find(v=>v.photo);
+    assert.equal(stop.photo.asset,stop.cards[1].image);
+    const facing=new Vector3(...stop.target).sub(new Vector3(...stop.pos));facing.y=0;
+    const dir=new Vector3(...stop.photo.up).cross(new Vector3(...stop.photo.right));
+    assert(facing.normalize().dot(dir)>.999999);
+  }
+});
+
+test('motion resolution only reduces after sustained work and restores the still image',()=>{
+  const governor=new MotionResolution();
+  let at=1;
+  for(let i=0;i<12;i++)assert.equal(governor.sample(at+=45,true,true),1);
+  for(let i=0;i<100;i++)governor.sample(at+=34,true,true);
+  assert.equal(governor.scale,.625);
+  assert.equal(governor.sample(at+=260,false,true),1);
+  for(let i=0;i<60;i++)governor.sample(at+=16,true,true);
+  assert.equal(governor.scale,1);
+  for(let i=0;i<100;i++)assert.equal(governor.sample(at+=80,true,false),1);
+});
+
+test('portable twin keeps exactly the used files once and remaps every resource and route',async()=>{
+  const p=project(),env=p.studio.environments[0],v=env.pointCloud.views[0];
+  v.photo=cloud.anchor('pic',[12,1,0]);
+  v.cards=[{kind:'image',image:'pic',title:'Entrada'},{kind:'audio',title:'Guía',audio:'track'}];
+  v.ambience={source:'file',asset:'track'};
+  env.pointCloud.grade={contrast:.3};
+  env.tour360[1].points=[{kind:'link',to:'entrance',yaw:0,pitch:1}];
+  const imports=[...p.imports,{id:'track',path:'guide.mp3'},{id:'other',path:'secret.jpg'}];
+  const library={imports,getURL:e=>'data:application/octet-stream,'+e.id};
+  const file=await twin.pack(env.pointCloud,env.tour360,library);
+  const pkg=await twin.open(file);
+  assert.equal(pkg.files.length,4);
+  assert(!pkg.files.some(f=>f.name==='secret.jpg'));
+  const entries=await Promise.all(pkg.files.map(async f=>({id:'new-'+await f.text(),path:f.name})));
+  const {pointCloud:scan,tour360}=pkg.restore(entries);
+  assert.equal(scan.asset,'new-lidar');assert.equal(scan.grade.contrast,.3);
+  assert.equal(scan.views[0].photo.asset,'new-pic');
+  assert.equal(scan.views[0].cards[1].audio,'new-track');
+  assert.equal(scan.views[0].ambience.asset,'new-track');
+  assert.equal(tour360[1].asset,'new-out');assert.equal(tour360[1].points[0].to,'entrance');
+  assert.equal(v.cards[0].image,'pic');
+  for(const bad of [file.slice(0,-1),new Blob([file,'x']),new Blob(['STWIN01\n',new Uint8Array(36)])])
+    await assert.rejects(twin.open(bad));
+  const item=await twin.open(await twin.pack(cloud.atelierTour(),[],{imports:[]}));
+  assert.equal(item.files.length,0);
+  assert.deepEqual(item.restore([]).pointCloud,cloud.atelierTour());
+});
+
+test('light route computes links in the camera frame and reuses shared media',()=>{
+  const scan=cloud.apartmentTour(),ids=scan.views.map((_,i)=>'sphere'+i);
+  const media=new Map([...samples.media.keys()].map(key=>[key,'copy-'+key]));
+  const rows=twin.lightTour(scan,ids,media);
+  assert.equal(rows.length,6);
+  assert.deepEqual(rows[1].points.filter(p=>p.kind==='link').map(p=>p.to),['twin-3','twin-1']);
+  assert(rows[0].points.find(p=>p.kind==='audio').audio.startsWith('copy-tour-'));
+  assert(!rows[0].points.some(p=>p.panorama));
+  assert(rows[0].ambience.source);
+  assert.deepEqual(rows.at(-1).points.filter(p=>p.kind==='link').map(p=>p.to),['twin-5']);
+  const point=(x,z,dx,dz)=>({name:'Vista',target:[x+dx,1,z+dz],pos:[x,1,z]});
+  const way=twin.lightTour({views:[point(0,0,1,0),point(1,0,1,0),point(1,1,-1,0)]},ids.slice(0,3));
+  assert.equal(way[0].points[0].yaw,0);
+  assert.equal(way[1].points[0].yaw,90);
 });

@@ -279,7 +279,11 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     }
   });
   refresh();show(0);
-  return {box, photos:()=>stops, apply(config){
+  return {box, photos:()=>stops, replace(rows){
+    if(loading)throw Error('Espera a que se importen los panoramas.');
+    if(rows)stops.splice(0,stops.length,...tour.editable(rows));
+    refresh();show(rows?0:index);
+  }, apply(config){
     if(loading)throw Error('Espera a que se importen los archivos del recorrido.');
     if(stops.length){
       config.tour360=tour.normalize(stops);

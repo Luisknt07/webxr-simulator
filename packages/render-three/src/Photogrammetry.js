@@ -1,3 +1,4 @@
+import {MotionResolution,developShader,developUniforms,syncDevelop} from './ScanDevelop.mjs';
 import {PhotoStops,calibratedLens,frameLens} from './PhotoStops.js';
 import {ScanEnvironment} from './ScanEnvironment.js';
 import * as THREE from 'three';
@@ -12,7 +13,7 @@ const V=THREE.Vector3;
 const vec=a=>new V().fromArray(a);
 const clamp=(a,min,max)=>Math.max(min,Math.min(max,a));
 const unit=(p,volume)=>p.every((x,i)=>x>=volume[i]&&x<=volume[i+3]);
-const vertexShader=clipping+`
+const vertexShader=clipping+developShader+`
 attribute vec3 tint;
 uniform float diameter;
 uniform float density;
@@ -39,7 +40,7 @@ void main(){
   float h=axis==2?p.z:p.y;
   vec3 ramp=mix(vec3(.08,.26,.57),vec3(.14,.81,.73),smoothstep(.0,.48,h));
   ramp=mix(ramp,vec3(1.,.76,.32),smoothstep(.48,.96,h));
-  ink=palette==0?tint:palette==1?ramp:vec3(dot(tint,vec3(.2126,.7152,.0722)));
+  ink=palette==0?develop(tint):palette==1?ramp:vec3(dot(tint,vec3(.2126,.7152,.0722)));
 }`;
 const fragmentShader=`
 varying vec3 ink;
@@ -124,7 +125,8 @@ export class Photogrammetry {
     stage.appendChild(canvas);
     canvas.tabIndex=0;canvas.setAttribute('aria-label','Captura 3D. Arrastra para girar y haz doble clic para acercarte.');
     this.scene=new THREE.Scene();
-    if(events.photoURL&&settings.views.some(v=>v.photo))this.photoStops=new PhotoStops(this);
+    this.resolution=new MotionResolution();this.develop=developUniforms();
+    if(events.photoURL&&(events.edit||settings.views.some(v=>v.photo)))this.photoStops=new PhotoStops(this);
     this.content=new THREE.Group();this.scene.add(this.content);
     this.world=new THREE.Group();this.content.add(this.world);
     this.points=new THREE.Group();this.world.add(this.points);
@@ -139,7 +141,7 @@ export class Photogrammetry {
     control.minDistance=.001;control.maxDistance=10;control.zoomSpeed=1.4;
     control.addEventListener('change',()=>{this.dirty=true;this.replan=true;});
     control.addEventListener('start',()=>this.interrupt());this.bindWalk();
-    this.uniforms={exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
+    this.uniforms={...this.develop,exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
       low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
     const depth=renderer.capabilities.isWebGL2||!!renderer.getContext().getExtension('EXT_frag_depth');
     this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,
@@ -180,11 +182,20 @@ export class Photogrammetry {
     if(!w||!h||this.xr)return;
     this.camera.aspect=w/h;
     frameLens(this.camera,this.lens);
-    this.renderer.setPixelRatio(Math.min(this.mobile?1.25:1.6,devicePixelRatio||1));
+    this.resolution.reset();
+    const cap=this.settings.detail==='light'?1300000:this.mobile?2300000:5600000;
+    this.baseRatio=Math.min(this.mobile?1.25:1.6,devicePixelRatio||1,Math.sqrt(cap/(w*h)));
+    this.renderer.setPixelRatio(this.baseRatio);
+    this.stage.dataset.resolution='100';
     this.renderer.setSize(w,h,false);
     this.dirty=this.replan=true;
   }
+  updateGrade(original=false){
+    syncDevelop(this.develop,this.settings,this.meta?.span*this.settings.units,original);
+    this.dirty=true;
+  }
   update(){
+    this.updateGrade();
     const s=this.settings,u=this.uniforms;
     this.world.rotation.x=s.up==='z'?-Math.PI/2:0;
     u.palette.value=['rgb','height','gray'].indexOf(s.style);
@@ -473,7 +484,7 @@ export class Photogrammetry {
     }
     // Travel between calibrated camera centres. An orbit would put the viewer
     // behind walls when the target changes between consecutive photographs.
-    if(dest.lens){
+    if(dest.lens||dest.photo?.sphere){
       const {camera,control,photoStops}=this,began=performance.now();
       let start=began+(photoStops?.mesh.visible?155:0);
       const a=camera.position.clone(),b=vec(dest.pos),target=vec(dest.target);
@@ -556,7 +567,7 @@ export class Photogrammetry {
     const end=vec(dest.pos),target=vec(dest.target);
     if(this.camera.position.distanceToSquared(end)+this.control.target.distanceToSquared(target)<1e-12)return;
     const blend=1-Math.exp(-12*dt);
-    if(this.settings.indoor){
+    if(this.settings.indoor&&!this.flying){
       const spot=this.plan?.snap(end.x,end.z);
       if(!spot)return;
       target.sub(end).add(spot);end.copy(spot);
@@ -610,8 +621,10 @@ export class Photogrammetry {
       this.fly({pos:this.camera.position.clone().lerp(hit,.52).toArray(),target:hit.toArray()});
     }
   }
-  walkMode(active){
-    this.interrupt();this.walking=active;this.control.enabled=!active;
+  get onFoot(){return !!(this.walking||this.xr)&&!this.flying;}
+  walkMode(active,flying=false){
+    this.interrupt();this.walking=active;this.flying=active&&flying;this.control.enabled=!active;
+    this.stage.dataset.navigation=this.flying?'flight':active?'walk':'orbit';
     this.clearMovement();this.pointer=null;
   }
   bindWalk(){
@@ -648,21 +661,22 @@ export class Photogrammetry {
   move(dt){
     const {keys,camera,control}=this;
     const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
-    const indoor=this.walking&&this.settings.indoor;
+    const indoor=this.onFoot&&this.settings.indoor;
     const stride=indoor?indoor.speed/this.contacts.scale:Math.min(2/(this.contacts.scale||25),.28);
     const speed=dt*stride*(keys.has('ShiftLeft')&&!indoor?3.2:1);
-    const f=camera.getWorldDirection(new V());f.y=0;f.normalize();
-    const right=f.clone().cross(camera.up);
+    const f=camera.getWorldDirection(new V());
+    if(!this.flying){f.y=0;f.normalize();}
+    const right=f.clone().cross(camera.up).normalize();
     const delta=f.multiplyScalar(axis('KeyW','KeyS')+(this.stick?.y||0))
       .addScaledVector(right,axis('KeyD','KeyA')+(this.stick?.x||0));
-    delta.y=indoor?0:axis('KeyE','KeyQ');
+    if(!this.onFoot)delta.y+=axis('KeyE','KeyQ');
     if(delta.lengthSq()>1)delta.normalize();
     this.travel(delta.multiplyScalar(speed));
     control.update();
   }
   travel(delta,physical=false){
     const start=this.camera.position;
-    const indoor=this.settings.indoor&&(this.walking||this.xr);
+    const indoor=this.settings.indoor&&this.onFoot;
     if(indoor&&!this.plan)return;
     const dy=delta.y;
     const blocked=indoor?this.plan.slide(start,delta):this.contacts.slide(start,delta);
@@ -687,15 +701,24 @@ export class Photogrammetry {
     if(frame&&!this.xr.step(frame,dt,now))return;
     this.motion?.(now);
     if(this.keys.size||this.stick)this.move(dt);
-    if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.planTiles(now);
+    if(this.replan&&this.meta&&!this.xr?.ui.media?.sphere&&now-(this.lastPlan||0)>75)this.planTiles(now);
     this.photoStops?.update(dt);
+    if(!frame&&this.baseRatio){
+      const scale=this.resolution.sample(now,this.dirty,this.settings.detail!=='high'&&!this.photoStops?.coversViewport);
+      const ratio=this.baseRatio*scale;
+      if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001){
+        this.renderer.setPixelRatio(ratio);
+        this.stage.dataset.resolution=String(Math.round(100*scale));
+        this.dirty=true;
+      }
+    }
     if(this.dirty||frame){
       this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
       // A full panorama covers the viewport. Skip sorting and shading the
       // underlying scan, and never let the delayed point mix erase a photo.
-      const cover=this.photoStops?.coversViewport;
-      if(!cover)this.gaussians?.update();
+      const cover=this.photoStops?.coversViewport||!!this.xr?.ui.media?.sphere;
+      if(!cover||!this.stage.dataset.gaussians)this.gaussians?.update();
       if(cover)this.content.visible=false;
       try{this.renderer.render(this.scene,this.xr?.eye||this.camera);}
       finally{if(cover)this.content.visible=true;}

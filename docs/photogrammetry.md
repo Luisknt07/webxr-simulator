@@ -16,6 +16,45 @@ Las imágenes, las esferas 4096 × 2048 y los vídeos sin sonido se renderizaron
 
 En **Studio → Entorno → Fotogrametría · Recorrido 3D**, elige la miniatura y abre **Editar nube y recorrido**. Selecciona una parada y despliega **Contenido y ambiente**. Puedes cambiar o eliminar fichas, subir archivos propios, probar el sonido y reemplazar el material de una sola parada. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. Se conserva la referencia al recurso compartido mientras lo reutilices.
 
+## Laboratorio de gemelos digitales
+
+Abre **Studio → Entorno → Fotogrametría · Recorrido 3D** en el nivel de destino. Elige un ejemplo, una captura de Recursos o **Crear recorrido desde fotos o vídeo**. Pulsa **Editar nube y recorrido**. Para publicar cambios en tu proyecto, guarda el recorrido, aplica el entorno y guarda el proyecto.
+
+### Elegir el modo de visita
+
+| Objetivo | Control | Resultado |
+| --- | --- | --- |
+| Examinar un objeto | **Orbitar** | Gira alrededor del objetivo. Haz doble clic sobre una superficie para acercarte. |
+| Visitar una vivienda | **Caminar** | La palanca o W, A, S y D mueven la cámara. En un interior se usa la planta para conservar la altura y rodear obstáculos. |
+| Inspeccionar una cubierta o un techo | **Volar** | Avanza hacia donde miras. Usa + y − en pantalla o E y Q en el teclado. Se conserva la detección de colisiones configurada. |
+| Visitar desde un dispositivo con pocos recursos | **Ruta ligera** | Cambia de posición entre esferas 360° enlazadas. El modelo 3D se carga solo cuando se abre su visor. |
+
+El vuelo libre usa las medidas de la captura. Comprueba las unidades y añade barreras donde falten superficies. En un interior, vuelve a **Caminar** sobre una zona transitable. En RV el mando derecho cambia la altura durante el vuelo y el menú permite volver a caminar. Las transiciones automáticas de cine están separadas del control del visor.
+
+### Corregir el aspecto
+
+En **Luz y color · Tiempo real** elige Natural, Interior, Exterior o Cálido. Ajusta exposición, sombras, luces, contraste, saturación y temperatura. Compara con **Ver original** y usa **Deshacer** para recuperar cambios recientes. Si hay manchas de gaussianas muy cercanas a la cámara, aumenta poco a poco la distancia de atenuación. Un valor excesivo desvanece también objetos reales cercanos. El ajuste se calcula en el mismo programa de sombreado de cada representación. Guarda los parámetros junto a la escena y conserva los originales.
+
+### Añadir una foto al modelo
+
+1. Lleva la cámara al centro óptico de la captura y guarda una vista. Si ya existe una calibración de fotogrametría, crea otra vista para ajustarla por separado.
+2. En **Alinear una foto 360°**, elige una imagen de Recursos o pulsa **Subir 360°**. Debe cubrir la esfera completa en formato equirectangular 2∶1. Una foto convencional entra por fotogrametría o como ficha.
+3. Pulsa **Superponer** y compara dos referencias lejanas y una cercana. Ajusta la dirección, la inclinación y el horizonte. Si solo coinciden los objetos lejanos, revisa la posición de la cámara. Los giros por sí solos no corrigen el paralaje.
+4. Usa **Solo foto** para comprobar el resultado. La mezcla es una herramienta de alineación. Al alejarte del centro se recupera la geometría. La proyección de apoyo se desactiva al recortar o entrar en estéreo. La opción **Detalle fotográfico en las paradas** se puede guardar por nivel.
+5. También puedes usar **Crear parada 360° o exportar → Guardar parada 360°** para generar una vista 4K u 8K desde el propio modelo. La panorámica se importa como recurso y queda orientada en el punto de captura. La corrección de color se aplica al mostrarla.
+
+### Crear una versión ligera
+
+Ordena las vistas siguiendo el recorrido real, con una parada a cada lado de los pasos difíciles. En **Crear parada 360° o exportar** elige **Ruta ligera** en 2K o 4K. Pulsa **Crear y guardar ruta 360°**. El proceso genera las esferas una a una, con la orientación y el color de cada encuadre. Calcula las flechas de ida y vuelta y conserva las fichas planas, vídeos, voces y ambiente. Las fichas panorámicas se mantienen en la visita 3D.
+
+Revisa el resultado en **Recorrido 360° → Editar puntos y vistas 360°**. Las flechas apuntan hacia el siguiente centro de cámara en línea recta. Reubícalas en la puerta cuando la trayectoria tenga esquinas. Aplica el entorno, guarda el proyecto y pulsa **Probar**. Desde la ruta ligera puedes abrir **Recorrido 3D** para desplazarte libremente. El conjunto de esferas admite hasta 256 MiB. Regenera la ruta después de editar el modelo si deseas trasladar los cambios.
+
+### Reutilizar en otro escenario o módulo
+
+En **Reutilizar en otro proyecto** elige **Descargar gemelo**. En el proyecto de destino abre el mismo panel y usa **Importar gemelo**. Revisa el nivel, aplica el entorno y guarda. El módulo debe tener habilitada la función de recorridos. El paquete `.stwin` contiene la configuración, la captura propia, la superficie asociada, las vistas, los medios utilizados y la ruta 360° si está enlazada. Las demostraciones referencian los modelos incluidos en el catálogo de Studio. Para compartir un paquete revisa los derechos de los contenidos, las ubicaciones y los metadatos originales de los archivos.
+
+El límite del paquete es de 256 recursos y 1,5 GiB. También se aplican las cuotas del proyecto de destino. Los recursos anteriores permanecen en la biblioteca si sustituyes una visita. El archivo de intercambio es específico de Studio.
+
 ## Reconstrucción local desde fotos en Studio
 
 El servidor privado usa [PyCOLMAP 4.2.1](https://pypi.org/project/pycolmap/4.2.1/) para encontrar correspondencias, estimar cámaras y corregir la lente. [Brush 0.3.0](https://github.com/ArthurBrussee/brush/releases/tag/v0.3.0) entrena las gaussianas en la GPU del servidor. El visor de GitHub Pages reproduce y exporta imágenes de recorridos publicados. La preparación del modelo requiere Studio y su API.
@@ -68,7 +107,7 @@ Los límites son 48 MiB y 64 megapíxeles por archivo, 1,5 GiB por lote y cuatro
 - En una ficha con imagen puedes dejar la proyección plana o marcar **Imagen panorámica 360°** para explorarla con el ratón, el dedo o en RV. La proporción 2:1 es necesaria. Comprueba que se vea el entorno completo antes de guardar. Una foto normal recortada a ese tamaño se deformará al envolverla en una esfera.
 - Elige el ambiente heredado del nivel, silencio, una pista predefinida o un archivo del proyecto. Ajusta volumen, velocidad y repetición. El control de ambiente del visitante es independiente del reproductor de la ficha. Al salir de una parada se detiene su contenido. En RV abre **Fichas** en el panel del recorrido 3D.
 - En **Recorrido 360° → Editar puntos y vistas 360°**, coloca las etiquetas sobre el encuadre. Para vídeo se usa un fotograma de referencia. El punto conserva su dirección angular durante el vídeo y no sigue automáticamente un objeto en movimiento. Añade una segunda parada para colocar enlaces entre ambas.
-- En **Probar**, arrastra para mirar y usa la palanca táctil para caminar en cualquier dirección. Cerca del centro te moverás despacio. En escritorio usa W, A, S y D. Fuera de una planta, E y Q cambian la altura. En interiores puedes marcar el suelo o usar el plano. Las vistas 360° calibradas enlazan sus fotos con un fundido orientado. En saltos cortos se compensa el cambio de perspectiva con una cuadrícula de 64 × 32 distancias relativas por foto, derivada de las observaciones trianguladas. En zonas ocultas o con escasos puntos todavía pueden verse bordes dobles. La cuadrícula sirve para la transición y carece de precisión topográfica. Al caminar libremente, ver en estéreo o inspeccionar los puntos, se aprecia la calidad de la reconstrucción real.
+- En **Probar**, arrastra para mirar y usa la palanca táctil para caminar en cualquier dirección. Cerca del centro te moverás despacio. En escritorio usa W, A, S y D. En vuelo, E y Q cambian la altura. En interiores puedes marcar el suelo o usar el plano. Las vistas 360° calibradas enlazan sus fotos con un fundido orientado. En saltos cortos se compensa el cambio de perspectiva con una cuadrícula de 64 × 32 distancias relativas por foto, derivada de las observaciones trianguladas. En zonas ocultas o con escasos puntos todavía pueden verse bordes dobles. La cuadrícula sirve para la transición y carece de precisión topográfica. Al caminar libremente, ver en estéreo o inspeccionar los puntos, se aprecia la calidad de la reconstrucción real.
 
 ### Detalle y exportación
 
@@ -133,7 +172,7 @@ La muestra parte del [escaneo de un apartamento en Kirkland de Tosolini Producti
 Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracion), entra en **Sala principal** y elige **Menú → Edificio · Vuelo de dron**. Pulsa **Recorrer** para pasar de la vista aérea al acceso, la fachada lateral, la cubierta y la entrada a pie. El archivo del edificio se descarga al abrir el visor. Con **Cerrar** vuelves a la sala.
 
 - **Orbitar** permite rodear el punto de interés. Arrastra para girar. Acerca con la rueda o separando los dedos y desplázate con el botón derecho o dos dedos. Haz doble clic o doble toque sobre una superficie para enfocar un detalle.
-- **Caminar** permite explorar a la altura que elijas. Arrastra para mirar y usa el mando táctil para avanzar, retroceder, moverte lateralmente o ajustar la altura. En teclado usa WASD, E para subir y Q para bajar. Mayús acelera.
+- **Caminar** mantiene el desplazamiento horizontal. **Volar** sigue la mirada y permite cambiar de altura. Usa la palanca táctil o WASD y ajusta la altura con + y − o con E y Q. Mayús acelera en vuelo.
 - **Inicio** vuelve al primer encuadre. Usa **Vista** para distinguir alturas, ver los colores de la captura o cambiar el tamaño de los puntos.
 
 ## Ver la fachada y entrar en un interior
@@ -150,13 +189,13 @@ En modo de vuelo, guarda al menos dos vistas y ordénalas en el editor. **Cine**
 
 ## Entorno, reflejos y exposición
 
-Con la superficie visible, abre **Vista → Entorno, reflejos y exposición** en la demo o **Ajustes** en el editor.
+Con la superficie visible, abre **Vista → Entorno y reflejos** en la demo o **Ajustes** en el editor.
 
 - **Solo captura** retira el entorno añadido. Los colores de la foto original incluyen sus propias sombras y reflejos. Pon la exposición en 0 EV para compararlos.
 - **Parque** añade una panorámica de referencia y prolonga el suelo en perspectiva. El paisaje y el pavimento fuera de la nube son una ambientación. Se excluyen de la nube, las colisiones y los datos geográficos.
 - Para utilizar el entorno del emplazamiento, importa en **Recursos** una imagen 360° equirectangular 2:1 en JPG, PNG o WebP. Elígela en **Fondo 360°** y gira el horizonte hasta que las referencias coincidan. La vista y los reflejos usan el mismo giro. Un panorama mantiene un centro fijo y no registra distancias.
 - **Reflejo de los materiales** controla el reflejo de entorno según el ángulo de visión y el acabado del material. En el GLB identifica los materiales con nombres como `Vidrio`, `Glass`, `Cristal`, `Metal`, `Aluminio` o `Acero`. El visor también reconoce factores de metal superiores a 0,6. Se mantienen las fotos de base. Los reflejos ya impresos en las fotos pueden seguir siendo visibles y las personas u objetos ajenos a la panorámica no aparecen en los reflejos.
-- **Exposición** ajusta la luminosidad entre −2 y +2 EV. En Studio pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. La demo aplica ajustes temporales.
+- **Luz y color · Tiempo real → Exposición** ajusta la luminosidad entre −2 y +2 EV. En Studio pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. La demo aplica ajustes temporales.
 
 ## Acabado fotográfico para una captura propia
 
@@ -191,7 +230,7 @@ En **Ajustes → Escala, colisiones y acceso**, elige metros, centímetros, mil�
 Activa **Permitir realidad virtual**. Desde una sesión normal en pantalla abre **Recorrido 3D** y pulsa **RV** en un navegador WebXR compatible mediante HTTPS o localhost. La nube inicia su propia sesión inmersiva. Si estabas en la RV de la sala, sal primero de ella.
 
 - Apunta al menú y usa el gatillo o la pinza de la mano. Fuera del menú, la selección avanza y el botón de agarre vuelve a la vista anterior. Con las manos, el dispositivo debe generar el evento de selección WebXR.
-- El mando izquierdo desplaza. El derecho gira en pasos de 30° y ajusta la altura. Al cambiar de parada se conserva el control de la mirada sin reproducir un vuelo de cámara.
+- El mando izquierdo desplaza. El derecho gira en pasos de 30° y ajusta la altura en vuelo. Al cambiar de parada se conserva el control de la mirada sin reproducir un vuelo de cámara.
 - Sin mandos activos, mira el botón durante 1,4 segundos. El indicador aumenta de tamaño. Aparta la mirada antes de volver a elegir. **Salir RV** recupera la vista de pantalla.
 - Las colisiones son límites virtuales. Respeta siempre el espacio físico de uso del visor.
 
@@ -221,6 +260,8 @@ La demo estática de GitHub Pages permite la visita individual. Para compartir, 
 | Ligero | 140 000 | 140 000 |
 | Adaptable | 280 000 | 800 000 |
 | Alto | 520 000 | 1 600 000 |
+
+En los modos Ligero y Adaptable, la resolución de pantalla puede bajar por pasos durante el movimiento cuando los fotogramas tardan en llegar. El visor recupera la resolución de reposo al detenerse. El ajuste deja intactas la resolución del visor XR y las dimensiones de exportación. Una foto que cubre toda la vista permite omitir el dibujo de la nube. La resolución de la imagen final sigue dependiendo de las fotografías y la cobertura de la captura.
 
 Son presupuestos de dibujo. El número cargado cambia con el archivo, la cámara y los recortes. El ajuste de detalle se aplica al abrir. Para LAZ convencional el límite de lectura es de 128 MiB y 30 millones de puntos. El servidor de Studio admite por defecto 256 MiB por recurso. El administrador puede configurar `HELLO_WEBXR_MAX_ASSET_MIB` hasta 2048 MiB. Estos límites de entrada no garantizan la fluidez en todos los equipos.
 

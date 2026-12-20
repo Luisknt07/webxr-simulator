@@ -34,7 +34,7 @@ module.exports = function mountSceneFeatures({editor,environment,form,container,
     settings.set(id,control);
   }
   const tour = mountPanoramaControls({editor,environment,form,container,assertCurrent,guard,node,button,field,select});
-  const scans = require('./CloudControls.cjs')({editor,environment,form,container,assertCurrent,guard,node,button,select},tour.photos);
+  const scans = require('./CloudControls.cjs')({editor,environment,form,container,assertCurrent,guard,node,button,select},tour);
   const message = field(form,'Mensaje de Jarvis en el recorrido',environment.jarvisMessage || '');
   message.name = 'jarvisMessage';
   message.maxLength = 360;

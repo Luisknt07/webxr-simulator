@@ -323,6 +323,11 @@ async function checkApartment(b,mobile){
   await b.evaluate('document.getElementById("menu-apartment").scrollIntoView({block:"nearest"})');
   await click('#menu-apartment');
   await b.until(()=>b.evaluate('document.querySelector(".scan-stage")?.dataset.appearance==="surface" && !document.querySelector(".scan-walk").hidden'),'No se inició el recorrido interior.',45000);
+  await b.until(()=>b.evaluate('document.querySelector(".scan-stage").dataset.layer==="photo"'),'Falta la foto anclada del comedor.');
+  await click('.scan-flight');
+  assert(await b.evaluate('document.querySelector(".scan-stage").dataset.navigation==="flight"&&document.querySelector(".scan-walk [data-code=KeyE]").offsetWidth>0'));
+  await click('.scan-walk-mode');
+  assert(await b.evaluate('document.querySelector(".scan-stage").dataset.navigation==="walk"&&!document.querySelector(".scan-walk [data-code=KeyE]").offsetWidth'));
   await click('.scan-floor-area');
   const location=await b.call(()=>{
     const r=document.querySelector('.scan-floor canvas').getBoundingClientRect();
@@ -362,6 +367,13 @@ async function checkAtelier(b,mobile){
     return stage?.dataset.appearance==='gaussian'&&Number(stage.dataset.gaussians)>1000&&!document.querySelector('.scan-walk').hidden;
   }),'No se mostró el interior 3DGS.',45000);
   assert.equal(await b.evaluate('document.querySelectorAll(".st-scan nav button").length'),7);
+  await b.call(()=>{
+    const button=selector=>document.querySelector(selector).click();
+    button('.scan-looks button:nth-child(2)');button('.scan-compare');
+  });
+  assert(await b.evaluate('document.querySelector("[name=cloud-exposure]").value==="0.28"&&document.querySelector(".scan-compare").getAttribute("aria-pressed")==="true"'));
+  await b.call(()=>document.querySelector('.scan-grade-undo').click());
+  assert.equal(await b.evaluate('document.querySelector("[name=cloud-exposure]").value'),'0');
   assert.deepEqual(await b.call(()=>Array.from(document.querySelectorAll('.scan-content-list button'),el=>el.dataset.kind)),['image','panorama','video','audio']);
   await click('.scan-info');
   await click('.scan-content-list button');

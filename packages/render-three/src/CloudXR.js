@@ -20,7 +20,7 @@ export function mountCloudXR(engine,ui){
     }else engine.xr?.finish();
   },()=>{
     if(engine.closed||!ui.ready())return 'Espera a que se abra la captura.';
-    if(engine.settings.indoor&&!engine.stand())return 'Selecciona una posición libre de la planta antes de entrar en RV.';
+    if(engine.settings.indoor&&!engine.flying&&!engine.stand())return 'Selecciona una posición libre de la planta antes de entrar en RV.';
     return true;
   },
   {enterLabel:'RV',exitLabel:'Salir RV',retryLabel:'Reintentar RV'});
@@ -99,6 +99,7 @@ class CloudXR {
     if(this.engine.settings.views.length>1)options.push(['‹ Anterior',()=>this.ui.step(-1)],['Siguiente ›',()=>this.ui.step(1)]);
     const group=this.ui.group;
     if(group?.roomId&&(group.guide||group.host))extra.push([group.host?(group.leading?'Dejar guía':'Guiar'):(group.following?'Explorar':'Seguir'),()=>group.toggle()]);
+    extra.unshift([this.engine.flying?'Caminar':'Volar',()=>{if(!this.ui.flight())this.engine.nextNotice=performance.now()+1800;}]);
     // Keep the gaze targets for previous/next stationary as media change.
     this.extraCount=extra.length;
     options.push(['Salir RV',()=>this.exit()],...extra);
@@ -202,7 +203,7 @@ class CloudXR {
       if(physical.lengthSq()<1&&physical.lengthSq()>1e-12)e.travel(physical.divideScalar(this.scale),true);
     }
     this.lastHead=raw;
-    if(e.settings.indoor)rise=0;
+    if(!e.flying)rise=0;
     if(forward||side||rise){
       e.interrupt();
       const stride=new V(side,rise,-forward).clampLength(0,1).applyAxisAngle(up,yaw(orientation));
@@ -239,7 +240,7 @@ class CloudXR {
     e.camera.fov=this.desktopFov;e.control.enabled=!e.walking;
     if(!e.closed)requestAnimationFrame(()=>{
       if(e.closed||e.xr)return;
-      if(e.settings.indoor&&e.walking)e.stand();
+      if(e.settings.indoor&&e.onFoot)e.stand();
       e.size();e.control.update();e.dirty=e.replan=true;
     });
   }
