@@ -95,11 +95,17 @@ async function verifyScanner(b,fixture) {
   });
   assert.match(await b.evaluate('document.querySelector(".st-scan-preview main small").textContent'),/Posiciones estimadas/);
   await b.call(()=>document.querySelector('.st-scan-preview footer button:last-child').click());
+  await press('scan-rebuild');
+  await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-glb]:not([hidden])")'),'Missing textured surface from original views.',30000);
+  await press('scan-geometry');
+  assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
+  await b.call(()=>document.querySelector('.scan-model header button').click());
   await press('scan-close');
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Closing the scan must restore the welcome page.');
   await clickVisible(b,'#explore-scanner');
   await b.until(shown,'Could not resume a local draft.');
   await waitViews(5);
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-rebuild]").textContent'),'Ver modelo');
   await b.until(()=>b.evaluate('!!document.querySelector(".scan-mini:not([hidden])")'),'Saved depth preview not available.');
   assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject===null'),true);
   await b.call(()=>document.querySelector('.scan-track button:nth-child(2)').click());

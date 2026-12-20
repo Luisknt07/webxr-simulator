@@ -14,16 +14,16 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const details=node('details',undefined,box);details.className='ed-photo-builder';
   node('summary','Crear recorrido desde fotos o vídeo',details);
   const panel=node('div',undefined,details);
-  node('p','JPG, PNG, WebP o vídeo · 5 a 160 vistas en orden de nombre. Studio descarta las fotos enviadas tras el cálculo salvo si activas el archivo de captura. Los resultados temporales caducan tras una hora de inactividad.',panel);
+  node('p','JPG, PNG, WebP, vídeo o ZIP del escáner · 5 a 160 vistas en orden de nombre. Studio descarta las fotos enviadas tras el cálculo salvo si activas el archivo de captura. Los resultados temporales caducan tras una hora de inactividad.',panel);
   const input=node('input',undefined,panel);
   Object.assign(input,{type:'file',multiple:true,accept:'.jpg,.jpeg,.png',name:'capture-photos'});
   input.setAttribute('aria-label','Fotografías de la ruta');
   const info=node('p','',panel);
   const capture=require('./CaptureSources.cjs').mount({editor,container,panel,input,node,button,select,assertCurrent:check,selected:chooseFiles,
     onScan(side){
-      scan.checked=true;output.value='points';
-      profile.value=side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
-      profile.onchange();
+      scan.checked=true;sharedLens.checked=true;output.value=training?'gaussian':'points';
+      profile.value=training?'standard':side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
+      profile.onchange();render();
       // The capture dialog closes after the batch has been accepted.
       requestAnimationFrame(()=>{
         if(!closed&&details.open&&!capture.video())profile.scrollIntoView({block:'center'});
@@ -32,8 +32,12 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const scanLabel=node('label',undefined,panel);scanLabel.className='ed-photo-keep';
   const scan=node('input',undefined,scanLabel);scan.type='checkbox';scan.name='capture-scan';
   node('span','Escáner 3D · Profundidad multivista y medición',scanLabel);
-  const scanInfo=node('small','Usa fotos o vídeo de perspectiva normal. El escáner busca detalles comunes en tres cámaras y descarta puntos aislados. Para validar metros activa también el control dimensional.',panel);
-  scan.onchange=()=>{if(scan.checked)output.value='points';render();};
+  const scanInfo=node('small','Usa fotos o vídeo de perspectiva normal. El escáner busca detalles comunes en tres cámaras y descarta puntos aislados. Para validar metros activa también el control dimensional. Con GPU, el modelo fotográfico requiere entrenamiento después de la captura.',panel);
+  scan.onchange=render;
+  const lensLabel=node('label',undefined,panel);lensLabel.className='ed-photo-keep';
+  const sharedLens=node('input',undefined,lensLabel);
+  sharedLens.type='checkbox';sharedLens.name='capture-shared-lens';
+  node('span','Lente fija · Solo si todas las tomas tienen el mismo objetivo, zoom y orientación',lensLabel);
   const output=select(panel,'Resultado',[
     {value:'gaussian',label:'Modelo fotográfico 3D + nube de puntos'},
     {value:'points',label:'Nube de puntos y cámaras · Solo CPU'}
@@ -76,9 +80,12 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   function render(){
     start.disabled=working||!enabled||!!job||!files.length;
     input.disabled=working||!!job;profile.disabled=output.disabled=working||!!job||!enabled;
+    routeInput.disabled=input.disabled||!!job;
     capture.lock(input.disabled);survey.render(job,working);
     scanLabel.hidden=!!job||capture.mode()==='sphere';
     scan.disabled=scanLabel.hidden||working;scanInfo.hidden=scanLabel.hidden||!scan.checked;
+    lensLabel.hidden=scanInfo.hidden||capture.mode()!=='photo';
+    sharedLens.disabled=working||lensLabel.hidden;
     inspect.hidden=!job?.scan||job.state!=='ready';inspect.disabled=working;
     output.options[0].disabled=!training;
     for(const [i,option] of Array.from(profile.options).entries()){
@@ -180,9 +187,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
-    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning});
+    const fixed=scanning&&mode==='photo'&&sharedLens.checked;
+    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed});
     if(closed||token!==version){await remove(created);return;}
     if(scanning&&!created.scan){await remove(created);throw Error('El servidor no admite escaneo. No se enviaron las fotos.');}
+    if(fixed&&!created.sharedLens){await remove(created);throw Error('Reinicia el servidor actualizado para calibrar una sola lente. No se enviaron las fotos.');}
     if(plan&&!created.plan){
       await remove(created);
       throw Error('El servidor no registró el control dimensional. No se enviaron las fotos.');
@@ -236,10 +245,49 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
         (job?.plan?' Descarga el ZIP y el informe antes de descartar el lote.':job?.scan?' El escaneo sigue disponible para medir.':'');
     }
   }
-  input.onchange=()=>chooseFiles(Array.from(input.files));
-  function chooseFiles(list){
+  let routeFiles=[];
+  const routeInput=select(panel,'Ruta del escáner',[],'');
+  routeInput.name='capture-route';routeInput.parentElement.hidden=true;
+  panel.insertBefore(routeInput.parentElement,info);
+  function useRoute(){
+    const route=routeInput.value==='all'?{photos:routeFiles.flatMap(r=>r.photos)}:routeFiles[Number(routeInput.value)];
+    if(!route)return;
+    chooseFiles([...route.photos],true);
+    status.textContent=routeInput.value==='all'?
+      'Mantén el orden entre rutas. El final de cada una debe solaparse con el inicio de la siguiente. Se conservará el bloque alineado más grande.':
+      'ZIP verificado. Las fotos se quedan en este dispositivo hasta pulsar Procesar fotografías.';
+  }
+  routeInput.onchange=useRoute;
+  input.onchange=()=>{
+    const list=Array.from(input.files);
+    if(!list.some(f=>/\.zip$/i.test(f.name))){chooseFiles(list);return;}
+    handle(async token=>{
+      if(list.length!==1)throw Error('Selecciona un solo ZIP del escáner.');
+      input.value='';
+      request=new AbortController();
+      const routes=await require('../../../scene-capture/ScanArchive.cjs').readRoutes(list[0],request.signal,
+        (i,n)=>{if(version===token)status.textContent='Verificando ZIP · '+i+' / '+n;});
+      if(closed||token!==version)return;
+      check();request=null;
+      routeFiles=routes;
+      routeInput.replaceChildren();
+      for(const [i,r] of routes.entries())node('option','Ruta '+r.id+' · '+r.photos.length+' fotos',routeInput).value=i;
+      const count=routes.reduce((n,r)=>n+r.photos.length,0);
+      if(routes.length>1&&count<=(limits?.max??160))
+        node('option','Unir rutas con solape · '+count+' fotos',routeInput).value='all';
+      routeInput.value='0';
+      routeInput.parentElement.hidden=routes.length<2;
+      capture.restore('photo');
+      scan.checked=true;
+      output.value=training?'gaussian':'points';profile.value='standard';profile.onchange();
+      useRoute();
+    });
+  };
+  function chooseFiles(list,fromArchive=false){
+    if(!fromArchive){routeFiles=[];routeInput.parentElement.hidden=true;routeInput.replaceChildren();}
     files=list.sort((a,b)=>order.compare(a.name,b.name));
     capture.use(files);
+    sharedLens.checked=fromArchive||!!capture.video();
     info.textContent=files.length&&capture.video()?files[0].name+' · '+mb(files[0].size):files.length?files.length+' fotos · '+mb(files.reduce((n,f)=>n+f.size,0))+' · '+files[0].name+' → '+files.at(-1).name:'';
     render();
   };

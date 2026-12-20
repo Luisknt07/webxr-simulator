@@ -1,0 +1,608 @@
+// Calibrated two-view estimation for the browser. Coordinates use +z forward,
+// +y down. The focal length is an estimate and all distances are relative.
+const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const unit=v=>{const n=Math.hypot(...v)||1;return v.map(x=>x/n);};
+const rotate=(R,p)=>R.map(row=>dot(row,p));
+const identity=()=>[[1,0,0],[0,1,0],[0,0,1]];
+function turn(R,v){
+  const a=Math.hypot(...v);
+  if(a<1e-10)return R;
+  const u=unit(v),s=Math.sin(a),c=Math.cos(a);
+  // Rodrigues rotation applied to each column of R.
+  const next=identity();
+  for(let i=0;i<3;i++){
+    const r=R.map(row=>row[i]),w=cross(u,r),d=dot(r,u)*(1-c);
+    for(let j=0;j<3;j++)next[j][i]=r[j]*c+w[j]*s+u[j]*d;
+  }
+  return next;
+}
+function solve(A){
+  const n=A.length;
+  for(let i=0;i<n;i++){
+    let k=i;
+    for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[k][i]))k=j;
+    [A[k],A[i]]=[A[i],A[k]];
+    if(Math.abs(A[i][i])<1e-10)return;
+    for(let j=n;j>=i;j--)A[i][j]/=A[i][i];
+    for(let r=0;r<n;r++)if(r!==i){
+      const f=A[r][i];
+      for(let j=i;j<=n;j++)A[r][j]-=A[i][j]*f;
+    }
+  }
+  return A.map(row=>row[n]);
+}
+export function pyramid({data,width:w,height:h}){
+  let gray=new Uint8Array(w*h);
+  for(let i=0;i<gray.length;i++)gray[i]=(data[i*4]+2*data[i*4+1]+data[i*4+2])>>2;
+  const levels=[{gray,w,h}];
+  while(Math.max(w,h)>175&&Math.min(w,h)>=100){
+    const a=w>>1,b=h>>1,small=new Uint8Array(a*b);
+    for(let y=0;y<b;y++)for(let x=0;x<a;x++){
+      const i=2*(x+y*w);
+      small[x+y*a]=(gray[i]+gray[i+1]+gray[i+w]+gray[i+w+1]+2)>>2;
+    }
+    w=a;h=b;gray=small;levels.push({gray,w,h});
+  }
+  levels[0].half=levels[1];
+  return levels;
+}
+
+// Prefer a corner in each cell. This spreads evidence over the whole frame
+// instead of fitting the camera to a single high-contrast object.
+export function landmarks(levels){
+  const {gray:g,w,h}=levels.at(-1),out=[];
+  const step=Math.max(5,Math.floor(Math.sqrt(w*h/330)));
+  for(let y=5;y<h-5;y+=step)for(let x=5;x<w-5;x+=step){
+    let score=85,point;
+    for(let v=y;v<Math.min(h-4,y+step);v+=2)for(let u=x;u<Math.min(w-4,x+step);u+=2){
+      let xx=0,xy=0,yy=0;
+      for(let j=-w;j<=w;j+=w)for(let i=-1;i<=1;i++){
+        const k=u+v*w+j+i,dx=g[k+1]-g[k-1],dy=g[k+w]-g[k-w];
+        xx+=dx*dx;xy+=dx*dy;yy+=dy*dy;
+      }
+      const value=(xx*yy-xy*xy)/(xx+yy+1);
+      if(value>score){score=value;point={u,v};}
+    }
+    if(point)out.push(point);
+  }
+  return out;
+}
+
+// Zero-mean normalized correlation tolerates automatic exposure changes.
+// The same small kernel is used for correspondence and epipolar refinement.
+function patch(frame,x,y,r){
+  const {gray,w,h}=frame;
+  if(x<r||y<r||x+r>=w||y+r>=h)return;
+  const n=(2*r+1)**2,values=new Float32Array(n);
+  let sum=0,sq=0,k=0;
+  for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){
+    const v=gray[(y+j)*w+x+i];values[k++]=v;sum+=v;sq+=v*v;
+  }
+  const norm=Math.sqrt(Math.max(0,sq-sum*sum/n));
+  if(norm<3*Math.sqrt(n))return;
+  for(let i=0;i<n;i++)values[i]=(values[i]-sum/n)/norm;
+  return values;
+}
+function ncc(kernel,frame,x,y,r){
+  const {gray,w,h}=frame;
+  if(x<r||y<r||x+r>=w||y+r>=h)return -1;
+  let sum=0,sq=0,c=0,k=0;
+  for(let j=-r;j<=r;j++){
+    const p=x+(y+j)*w;
+    for(let i=-r;i<=r;i++){
+      const v=gray[p+i];sum+=v;sq+=v*v;c+=v*kernel[k++];
+    }
+  }
+  const variance=sq-sum*sum/kernel.length;
+  return variance>4*kernel.length?c/Math.sqrt(variance):-1;
+}
+function peak(a,b,c){
+  const d=2*b-a-c;
+  return d>1e-5?clamp(.5*(c-a)/d,-.5,.5):0;
+}
+function locate(a,b,x,y,u,v,dx,dy,r){
+  const kernel=patch(a,x,y,r);
+  if(!kernel)return;
+  let best=-1,second=-1,X,Y;
+  for(let j=Math.max(r,v-dy);j<=Math.min(b.h-1-r,v+dy);j++)
+    for(let i=Math.max(r,u-dx);i<=Math.min(b.w-1-r,u+dx);i++){
+      const s=ncc(kernel,b,i,j,r);
+      const far=Math.abs(i-X)>1||Math.abs(j-Y)>1;
+      if(s>best){if(far)second=best;X=i;Y=j;best=s;}
+      else if(far&&s>second)second=s;
+    }
+  if(best<.62||best-second<.016)return;
+  const value=(x,y)=>ncc(kernel,b,x,y,r);
+  return {x:X+peak(value(X-1,Y),best,value(X+1,Y)),y:Y+peak(value(X,Y-1),best,value(X,Y+1)),score:best};
+}
+
+export function correspondences(A,B,features=landmarks(A),factor=.9){
+  if(A.length!==B.length||A[0].w!==B[0].w||A[0].h!==B[0].h)return [];
+  const points=[],{w,h}=A[0],f=Math.max(w,h)*factor;
+  const ray=(x,y)=>[(x-w*.5)/f,(y-h*.5)/f,1];
+  for(const [id,{u,v}] of features.entries()){
+    let match,x=u,y=v;
+    for(let l=A.length-1;l>=0;l--){
+      const a=A[l],b=B[l];
+      if(!match)match=locate(a,b,x,y,x,y,Math.round(a.w*.23),Math.round(a.h*.21),3);
+      else{
+        x*=2;y*=2;
+        match=locate(a,b,x,y,Math.round(2*match.x),Math.round(2*match.y),4,4,4);
+      }
+      if(!match)break;
+    }
+    if(!match||match.score<.76)continue;
+    const back=locate(B[0],A[0],Math.round(match.x),Math.round(match.y),x,y,3,3,4);
+    if(!back||Math.hypot(back.x-x,back.y-y)>1.25)continue;
+    points.push({id,x,y,p:ray(x,y),q:ray(match.x,match.y)});
+  }
+  return points;
+}
+
+// Minimize geometric epipolar error with robust, progressively tighter
+// weights. Rotation lives on SO(3), translation has two free directions.
+// Multiple initial axes handle side steps, vertical passes and forward walks.
+function optimize(matches,f,axis){
+  let R=identity(),t=unit(axis);
+  for(let iter=0;iter<19;iter++){
+    const u=unit(cross(t,Math.abs(t[2])>.8?[1,0,0]:[0,0,1])),v=cross(t,u);
+    const A=Array.from({length:5},()=>new Float64Array(6));
+    const cutoff=Math.max(.9,6*Math.pow(.74,iter));
+    for(const {p,q} of matches){
+      const ray=rotate(R,p),line=cross(t,ray),den=Math.hypot(line[0],line[1]);
+      if(den<.05)continue;
+      const e=dot(q,line),residual=e*f/den;
+      const weight=1/((1+(residual/cutoff)**2)*den*den);
+      const dr=cross(ray,cross(q,t)),dt=cross(ray,q);
+      const j=[...dr,dot(dt,u),dot(dt,v),-e];
+      for(let row=0;row<5;row++)for(let col=0;col<6;col++)A[row][col]+=weight*j[row]*j[col];
+    }
+    for(let k=0;k<5;k++)A[k][k]+=k<3 ? .00001 : .00015;
+    const step=solve(A);
+    if(!step||Math.hypot(...step)<1e-7)break;
+    R=turn(R,step.slice(0,3));
+    t=unit(t.map((x,i)=>x+step[3]*u[i]+step[4]*v[i]));
+  }
+  const valid=[];
+  for(const item of matches){
+    const {p,q}=item,ray=rotate(R,p);
+    const dx=q[0]*ray[2]-ray[0],dy=q[1]*ray[2]-ray[1];
+    const a=t[0]-q[0]*t[2],b=t[1]-q[1]*t[2],d=a*a+b*b;
+    if(d<.0025||ray[2]<.4)continue;
+    const inv=(a*dx+b*dy)/d,error=f*Math.abs(dx*b-dy*a)/Math.sqrt(d);
+    const angle=f*Math.hypot(dx,dy)/ray[2];
+    if(error<1.6&&angle>1.6&&ray[2]+t[2]*inv>.3)valid.push({...item,inv,error,angle});
+  }
+  if(valid.length<12)return;
+  const sign=Math.sign(median(valid.map(p=>p.inv)));
+  const same=valid.filter(p=>p.inv*sign>0);
+  if(same.length<Math.max(12,valid.length*.78,matches.length*.45))return;
+  const scale=median(same.map(p=>p.inv));
+  const tracks=new Map(),tiles=new Set();
+  let score=0;
+  for(const point of same){
+    const d=point.inv/scale;
+    if(d<.22||d>4.5)continue;
+    tracks.set(point.id,{...point,d});
+    tiles.add(Math.floor(point.p[0]*6)+':'+Math.floor(point.p[1]*6));
+    score+=Math.min(point.angle/6,1)/(1+point.error**2);
+  }
+  if(tracks.size<12||tiles.size<5)return;
+  const separation=median(same.map(p=>p.angle));
+  if(separation<2.4)return;
+  return {R,t:t.map(x=>x*scale),tracks,separation,score};
+}
+
+export function relativePose(matches,f){
+  if(matches.length<12)return;
+  const dx=median(matches.map(({q,p})=>q[0]-p[0])),dy=median(matches.map(({q,p})=>q[1]-p[1]));
+  // A rotation about the lens centre gives no triangulatable baseline.
+  // Fit it independently to avoid converting a pan into a photographed wall.
+  let rotation=identity();
+  for(let iter=0;iter<8;iter++){
+    const A=Array.from({length:3},()=>new Float64Array(4));
+    for(const {p,q} of matches){
+      const ray=unit(rotate(rotation,p)),e=cross(ray,unit(q)),weight=1/(1+(f*Math.hypot(...e)/2)**2);
+      for(let i=0;i<3;i++){
+        for(let j=0;j<3;j++)A[i][j]+=weight*((i===j?1:0)-ray[i]*ray[j]);
+        A[i][3]+=weight*e[i];
+      }
+    }
+    const step=solve(A);
+    if(!step)break;
+    rotation=turn(rotation,step);
+  }
+  const errors=matches.map(({p,q})=>f*Math.hypot(...cross(unit(rotate(rotation,p)),unit(q))));
+  if(errors.filter(x=>x<.95).length>matches.length*.78||median(errors)<.62)return;
+  let best;
+  for(const axis of [[dx,dy,0],[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,-1,0]]){
+    if(!Math.hypot(...axis))continue;
+    const candidate=optimize(matches,f,axis);
+    if(candidate&&(!best||candidate.score>best.score))best=candidate;
+  }
+  return best;
+}
+
+// All cameras observe the same landmarks in the reference. Only combine
+// baselines when their independent triangulations agree after scale alignment.
+export function alignViews(views){
+  let best;
+  for(const a of views)for(const b of views){
+    if(a===b)continue;
+    const common=[];
+    for(const [id,p] of a.tracks){
+      const q=b.tracks.get(id);
+      if(q)common.push([p,q]);
+    }
+    if(common.length<9)continue;
+    const ratio=median(common.map(([p,q])=>p.d/q.d));
+    const agreed=common.filter(([p,q])=>Math.abs(Math.log(p.d/q.d/ratio))<.19);
+    if(agreed.length<Math.max(9,.55*common.length))continue;
+    const score=agreed.length*Math.min(1,Math.min(a.separation,b.separation)/7)*
+      (dot(a.t,b.t)<0 ? 1.45 : 1)*(1+.002*(a.score+b.score));
+    if(best&&best.score>=score)continue;
+    const aligned={...b,t:b.t.map(x=>x/ratio)};
+    const samples=agreed.map(([p,q])=>({x:p.x,y:p.y,d:(p.d+q.d*ratio)*.5}));
+    best={left:a,right:aligned,samples,score};
+  }
+  return best;
+}
+
+// Plane sweep in inverse depth. A candidate must explain the colour patch
+// in two other views at the same depth, after camera rotation is applied.
+function sweep(ray,kernels,cameras,f,w,h,low,high){
+  let speed=0;
+  const rays=[];
+  for(const camera of cameras){
+    const p=rotate(camera.R,ray),t=camera.t;
+    rays.push(p);
+    speed=Math.max(speed,f*Math.hypot(t[0]*p[2]-p[0]*t[2],t[1]*p[2]-p[1]*t[2])/(p[2]*p[2]));
+  }
+  if(speed<2)return;
+  const n=clamp(Math.ceil((high-low)*speed*1.35),6,104),step=(high-low)/n;
+  let best=-1,second=-1,chosen=0,bestWeak=0;
+  const scores=new Float32Array(n+1);
+  for(let i=0;i<=n;i++){
+    const d=low+i*step;
+    let total=0,weak=1;
+    for(let j=0;j<2;j++){
+      const {t,image}=cameras[j],p=rays[j],z=p[2]+d*t[2];
+      if(z<.25){total=-2;break;}
+      const x=(p[0]+d*t[0])*f/z+w/2,y=(p[1]+d*t[1])*f/z+h/2;
+      const s=ncc(kernels,image,Math.round(x),Math.round(y),3);
+      weak=Math.min(weak,s);
+      total+=s;
+      if(s<.36){total=-2;break;}
+    }
+    const score=scores[i]=total*.5;
+    if(score>best){best=score;chosen=i;bestWeak=weak;}
+  }
+  if(best<.71||bestWeak<.55)return;
+  for(let i=0;i<=n;i++)if(Math.abs(i-chosen)*speed*step>2.2)second=Math.max(second,scores[i]);
+  if(second>best-.045)return;
+  const sub=chosen>0&&chosen<n?peak(scores[chosen-1],best,scores[chosen+1]):0;
+  return low+(chosen+sub)*step;
+}
+
+// Only bridge small holes supported on opposite sides by similar depths.
+// Each triangle is also checked at depth discontinuities, so a chair cannot
+// stretch a sheet of texture across the room behind it.
+function filtered(depth,cols,rows){
+  const result=new Float32Array(depth.length);
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const i=y*cols+x,here=depth[i],near=[];
+    for(let v=Math.max(0,y-1);v<=Math.min(rows-1,y+1);v++)
+      for(let u=Math.max(0,x-1);u<=Math.min(cols-1,x+1);u++){
+        const value=depth[v*cols+u];
+        if(value&&(!here||Math.abs(value-here)<.10*here))near.push(value);
+      }
+    if(here&&near.length>=3)result[i]=.4*here+.6*median(near);
+    else if(!here&&near.length>=5&&Math.max(...near)<Math.min(...near)*1.09)result[i]=median(near);
+  }
+  return result;
+}
+
+// Fill weak-texture interiors only inside locally supported regions.
+// Each accepted span has independent depth on both sides and low variation.
+// Stop at discontinuities. Confidence and coverage are reported separately.
+function completeSurface(input,cols,rows){
+  const output=input.slice(),span=Math.max(6,Math.floor(Math.min(cols,rows)*.10));
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const k=y*cols+x;
+    if(input[k])continue;
+    const predictions=[];
+    for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1],[1,2],[2,-1],[1,-2],[2,1]]){
+      let a=0,b=0,l=0,r=0;
+      const step=dx+dy*cols;
+      for(let i=1;i<=span;i++){
+        if(!a&&x-dx*i>=0&&y-dy*i>=0&&y-dy*i<rows){a=input[k-i*step];l=i;}
+        if(!b&&x+dx*i<cols&&y+dy*i>=0&&y+dy*i<rows){b=input[k+i*step];r=i;}
+        if(a&&b)break;
+      }
+      if(a&&b&&Math.max(a,b)<Math.min(a,b)*1.23)predictions.push((a*r+b*l)/(l+r));
+    }
+    if(predictions.length<2)continue;
+    const m=median(predictions),consistent=predictions.filter(d=>Math.abs(d-m)<.065*m);
+    if(consistent.length>=Math.max(2,predictions.length*.66))output[k]=m;
+  }
+  return output;
+}
+
+export function reconstruct(image,{samples,left,right},factor=.9,budget=48000){
+  const {w,h}=image,f=Math.max(w,h)*factor,spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,48000))));
+  const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
+  let depth=new Float32Array(cols*rows);
+  const distribution=samples.map(p=>p.d).sort((a,b)=>a-b);
+  const low=Math.max(.14,distribution[Math.floor(distribution.length*.04)]*.55);
+  const high=Math.min(5,distribution[Math.floor(distribution.length*.96)]*1.55);
+  const cameras=[left,right];
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const x=i*spacing+4,y=j*spacing+4;
+    const kernel=patch(image,x,y,3);
+    if(!kernel)continue;
+    const d=sweep([(x-w/2)/f,(y-h/2)/f,1],kernel,cameras,f,w,h,low,high);
+    if(d)depth[j*cols+i]=d;
+  }
+  depth=filtered(depth,cols,rows);
+  // Re-test weak areas with a wider patch footprint. Never mix camera
+  // baselines: the two scales project the same 3D rays.
+  if(image.half&&cameras.every(camera=>camera.image.half)){
+    const coarse=image.half;
+    const others=cameras.map(camera=>({...camera,image:camera.image.half}));
+    const values=new Float32Array(depth.length);
+    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+      const k=j*cols+i;
+      if(depth[k]){values[k]=depth[k];continue;}
+      const x=Math.floor((i*spacing+4)/2),y=Math.floor((j*spacing+4)/2);
+      const kernel=patch(coarse,x,y,3);
+      if(!kernel)continue;
+      const ray=[(x-coarse.w/2)*2/f,(y-coarse.h/2)*2/f,1];
+      const d=sweep(ray,kernel,others,f/2,coarse.w,coarse.h,low,high);
+      if(d)values[k]=d;
+    }
+    const checked=filtered(values,cols,rows);
+    for(let i=0;i<depth.length;i++)if(!depth[i])depth[i]=checked[i];
+  }
+  // Reconstruct small, weak-texture gaps only when the surrounding ring
+  // supports a common surface. Do not grow into unobserved space.
+  const measured=depth.reduce((n,v)=>n+!!v,0);
+  for(const radius of [1,2,4]){
+    const filled=depth.slice();
+    for(let y=radius;y<rows-radius;y++)for(let x=radius;x<cols-radius;x++){
+      const k=y*cols+x;
+      if(depth[k])continue;
+      let min=Infinity,max=0,sum=0,n=0;
+      for(const delta of [radius,radius*cols,radius*(cols-1),radius*(cols+1)]){
+        const a=depth[k-delta],b=depth[k+delta];
+        if(a&&b){min=Math.min(min,a,b);max=Math.max(max,a,b);sum+=a+b;n+=2;}
+      }
+      if(n>=4&&max<min*1.095)filled[k]=sum/n;
+    }
+    depth=filled;
+  }
+  depth=completeSurface(depth,cols,rows);
+  const coords=[],uv=[],faces=[],indices=new Int32Array(depth.length).fill(-1);
+  let covered=0;
+  function face(a,b,c){
+    const lo=Math.min(depth[a],depth[b],depth[c]),hi=Math.max(depth[a],depth[b],depth[c]);
+    if(!lo||hi>lo*1.12)return;
+    for(const k of [a,b,c]){
+      if(indices[k]===-1){
+        const x=(k%cols)*spacing+4,y=Math.floor(k/cols)*spacing+4,z=1/depth[k];
+        indices[k]=coords.length/3;
+        coords.push((x-w/2)*z/f,(h/2-y)*z/f,-z);
+        uv.push((x+.5)/w,(y+.5)/h);
+      }
+      faces.push(indices[k]);
+    }
+    covered++;
+  }
+  for(let j=0;j<rows-1;j++)for(let i=0;i<cols-1;i++){
+    const a=j*cols+i,b=a+1,c=a+cols,d=c+1;
+    if(Math.abs(depth[a]-depth[d])<Math.abs(depth[b]-depth[c])){
+      face(a,c,d);face(a,d,b);
+    }else{face(a,c,b);face(b,c,d);}
+  }
+  const coverage=covered/(2*(cols-1)*(rows-1));
+  if(measured<150||coverage<.025)return;
+  return {width:w,height:h,focal:f,positions:Float32Array.from(coords),uv:Float32Array.from(uv),
+    triangles:Uint16Array.from(faces),count:coords.length/3,coverage,measured,grid:depth,cols,rows,spacing,tracks:samples.length};
+}
+
+// Browser video frames do not report focal length. Retry a wider field
+// of view using the same matches before declaring a gap. These are priors,
+// not calibrated camera parameters.
+function baselines(pairs,size){
+  if(pairs.filter(p=>p.matches.length>=12).length<2)return;
+  let best;
+  for(const factor of [.9,.48]){
+    const ray=p=>[p[0]*.9/factor,p[1]*.9/factor,1];
+    const views=[];
+    for(const pair of pairs){
+      const {matches,side,image}=pair;
+      // Cache solved and rejected baselines when a farther view is tried.
+      pair.poses??=new Map();
+      if(!pair.poses.has(factor)){
+        const scaled=factor===.9?matches:matches.map(m=>({...m,p:ray(m.p),q:ray(m.q)}));
+        pair.poses.set(factor,relativePose(scaled,size*factor));
+      }
+      const pose=pair.poses.get(factor);
+      if(pose)views.push({...pose,side,image});
+    }
+    const alignment=alignViews(views);
+    if(alignment&&(!best||alignment.score>best.alignment.score))best={alignment,views,factor};
+    if(best?.alignment.samples.length>=24)break;
+  }
+  return best;
+}
+
+// Run on a reduced image pyramid while the user captures the next shot.
+// Keep enough information to validate the relative pose against the next
+// window. RGB comes directly from the middle exposure.
+export function liveSurface(frames){
+  const {width,height,data}=frames[1];
+  if(frames.length!==3||frames.some(f=>f.width!==width||f.height!==height))return;
+  const ref=pyramid(frames[1]),features=landmarks(ref);
+  const pairs=[0,2].map(side=>{
+    const target=pyramid(frames[side]);
+    return {matches:correspondences(ref,target,features),image:target[0],side};
+  });
+  const set=baselines(pairs,Math.max(width,height));
+  if(!set)return;
+  const {alignment,views,factor}=set;
+  const mesh=reconstruct(ref[0],alignment,factor,13000);
+  if(!mesh)return;
+  const focal=mesh.focal;
+  const {positions,count,uv,grid,cols,rows,spacing,coverage}=mesh;
+  const tiles=new Uint16Array(24),rgb=new Uint8Array(positions.length);
+  for(let i=0;i<count;i++){
+    const u=uv[2*i],v=uv[2*i+1];
+    const p=(Math.floor(u*width)+Math.floor(v*height)*width)*4;
+    tiles[Math.floor(u*6)+6*Math.floor(v*4)]++;
+    for(let j=0;j<3;j++)rgb[3*i+j]=data[p+j];
+  }
+  const eye=side=>{
+    const {R,t}=alignment.left.side===side?alignment.left:alignment.right;
+    const axis=i=>R[0][i]*t[0]+R[1][i]*t[1]+R[2][i]*t[2];
+    return {x:-axis(0),y:axis(1),z:axis(2)};
+  };
+  const {R,t,tracks}=views[1];
+  return {width,height,focal,positions,count,rgb,tiles,grid,cols,rows,spacing,coverage,
+    before:eye(0),after:eye(2),afterPose:{R,t,tracks},views:[0,1,2]};
+}
+
+function depthAt(surface,x,y){
+  const {cols,rows,grid,spacing}=surface;
+  const u=Math.round((x-4)/spacing),v=Math.round((y-4)/spacing);
+  if(u<1||u>=cols-1||v<1||v>=rows-1)return 0;
+  const k=v*cols+u;
+  if(grid[k])return grid[k];
+  const near=[grid[k-1],grid[k+1],grid[k-cols],grid[k+cols]].filter(Boolean);
+  return near.length>=2?median(near):0;
+}
+
+// Align local models only when independently estimated depths support the
+// same relative scale in both cameras. Keep unverified components separate.
+export function linkSurfaces(a,b,pose){
+  if(!pose||a.width!==b.width||a.height!==b.height||a.focal!==b.focal)return;
+  const evidence=[];
+  for(const {x,y,p,q,d} of pose.tracks.values()){
+    const u=depthAt(a,x,y),v=depthAt(b,q[0]*b.focal+b.width/2,q[1]*b.focal+b.height/2);
+    const z=dot(pose.R[2],p)/d+pose.t[2];
+    if(u&&v&&z>0)evidence.push([d/u,1/(v*z)]);
+  }
+  if(evidence.length<9)return;
+  const sa=median(evidence.map(e=>e[0])),sb=median(evidence.map(e=>e[1]));
+  if(sa/sb<.3||sa/sb>3)return;
+  const support=evidence.filter(([u,v])=>Math.abs(u/sa-1)<.16&&Math.abs(v/sb-1)<.16);
+  if(support.length<Math.max(9,evidence.length*.62))return;
+  const signs=[1,-1,-1],basis=identity().map((row,i)=>row.map((_,j)=>signs[i]*signs[j]*pose.R[j][i]));
+  const offset=rotate(basis,pose.t.map((v,i)=>-v*sa*signs[i]));
+  return {basis,offset,scale:sa/sb,matches:support.length};
+}
+export function toScene(mesh,transform){
+  const {positions}=mesh;
+  const world=new Float32Array(positions.length);
+  const {basis,scale,offset}=transform;
+  for(let k=0;k<positions.length;k+=3){
+    const p=positions.subarray(k,k+3);
+    for(let j=0;j<3;j++)world[k+j]=offset[j]+scale*dot(basis[j],p);
+  }
+  return {...mesh,positions:world};
+}
+export function compose(a,b){
+  const basis=a.basis.map(row=>row.map((_,j)=>row.reduce((sum,v,k)=>sum+v*b.basis[k][j],0)));
+  const offset=rotate(a.basis,b.offset).map((v,k)=>a.offset[k]+a.scale*v);
+  return {scale:a.scale*b.scale,basis,offset};
+}
+
+export function centers(scores,selected){
+  if(selected!=null)return [selected];
+  const n=scores.length,chosen=[];
+  // Sample the length of the route, with a limited number of textured
+  // surfaces resident on the phone. A specific photo can always be retried.
+  const count=Math.min(9,Math.max(1,Math.ceil((n-2)/2)));
+  for(let j=0;j<count;j++){
+    const left=1+Math.floor(j*(n-2)/count),right=1+Math.floor((j+1)*(n-2)/count);
+    let winner=left,top=-Infinity;
+    for(let i=left;i<right;i++){
+      const score=Math.log(1+scores[i])-.28*Math.abs(i-(left+right-1)/2);
+      if(score>top){winner=i;top=score;}
+    }
+    chosen.push(winner);
+  }
+  return chosen;
+}
+
+export async function buildScene(scores,decode,report,selected){
+  const targets=centers(scores,selected),groups=[];
+  const cache=new Map();
+  const photo=async index=>{
+    if(cache.has(index))return cache.get(index);
+    const levels=pyramid(await decode(index));
+    if(cache.size>=5)cache.delete(cache.keys().next().value);
+    cache.set(index,levels);return levels;
+  };
+  let previous,group,transform,accepted=0,attempted=0,linked=0;
+  async function attempt(index){
+    report({index,attempted,accepted,total:targets.length,stage:'align'});
+    const ref=await photo(index),{w,h}=ref[0],features=landmarks(ref);
+    const pairs=[];
+    const distances=[...new Set([1,2,4,Math.max(3,Math.round(scores.length/targets.length)),8])];
+    let set;
+    for(const distance of distances){
+      for(const side of [index-distance,index+distance]){
+        if(side<0||side>=scores.length)continue;
+        const target=await photo(side);
+        pairs.push({matches:correspondences(ref,target,features),side,image:target[0]});
+      }
+      set=baselines(pairs,Math.max(w,h));
+      if(set?.alignment.samples.length>=18)break;
+    }
+    if(!set)return;
+    const {alignment,factor}=set;
+    report({index,attempted,accepted,total:targets.length,stage:'depth'});
+    const mesh=reconstruct(ref[0],alignment,factor);
+    if(!mesh)return;
+    mesh.refs=[alignment.left.side,index,alignment.right.side].sort((a,b)=>a-b);
+    mesh.index=index;
+    return {mesh,ref,factor};
+  }
+  for(const center of targets){
+    // Try a second, sharp reference inside a failed bin. Never substitute
+    // another image when the user explicitly asked for a particular view.
+    let result=await attempt(center);
+    if(!result&&selected==null){
+      const lo=1+Math.floor(attempted*(scores.length-2)/targets.length);
+      const hi=1+Math.floor((attempted+1)*(scores.length-2)/targets.length);
+      const others=Array.from({length:hi-lo},(_,i)=>lo+i).filter(i=>i!==center)
+        .sort((a,b)=>scores[b]-scores[a]);
+      for(const index of others.slice(0,2)){
+        result=await attempt(index);
+        if(result)break;
+      }
+    }
+    attempted++;
+    if(!result)continue;
+    const {mesh,ref,factor}=result,{index}=mesh;
+    let link;
+    if(previous&&previous.focal===mesh.focal&&index-previous.index<=Math.max(10,2*scores.length/targets.length)){
+      const old=await photo(previous.index);
+      const between=relativePose(correspondences(old,ref,undefined,factor),mesh.focal);
+      link=linkSurfaces(previous,mesh,between);
+    }
+    if(link){
+      transform=compose(transform,link);linked++;
+    }else{
+      transform={basis:identity(),offset:[0,0,0],scale:1};
+      group=[];groups.push(group);
+    }
+    group.push(toScene(mesh,transform));
+    previous=mesh;accepted++;
+  }
+  groups.sort((a,b)=>b.reduce((s,m)=>s+m.coverage,0)-a.reduce((s,m)=>s+m.coverage,0));
+  return {groups,attempted,accepted,linked};
+}

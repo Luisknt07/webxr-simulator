@@ -23,7 +23,7 @@ const limits={min:5,max:160,photo:48*mib,total:1536*mib};
 const fail=(status,message)=>{throw new ApiError(status,message,'photo_job');};
 
 // Bound decoded size before handing a source to the native image reader.
-function imageType(b,sphere=false){
+function imageInfo(b,sphere=false){
   let w=0,h=0,type='jpg';
   if(b.length>=33&&b.toString('hex',0,16)==='89504e470d0a1a0a0000000d49484452'){
     type='png';w=b.readUInt32BE(16);h=b.readUInt32BE(20);
@@ -43,8 +43,9 @@ function imageType(b,sphere=false){
   if(Math.min(w,h)<240||Math.max(w,h)>16384||w*h>64000000)
     fail(400,'Usa fotos JPG o PNG de hasta 64 megapíxeles y al menos 240 px por lado.');
   if(sphere&&Math.abs(w/h-2)>.02)fail(400,'Necesitas panoramas 360° ya unidos en una sola imagen de proporción 2:1.');
-  return type;
+  return {type,w,h};
 }
+function imageType(b,sphere){return imageInfo(b,sphere).type;}
 
 // Keep calibrated pixels for selected stops only. Drop camera EXIF, GPS, XMP
 // and comments losslessly, without a second JPEG encode.
@@ -173,10 +174,11 @@ async function reconstruct(job){
   if(job.plan){
     await fsp.writeFile(path.join(job.dir,'plan.json'),JSON.stringify({
       version:1,id:job.id,registered:job.registered,mode:job.mode,profile:job.profile,
-      scan:job.scan,plan:job.plan,inputSha256:[...job.hashes]
+      scan:job.scan,sharedLens:job.sharedLens,plan:job.plan,inputSha256:[...job.hashes]
     },null,2),{flag:'wx'});
   }
-  await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output,...(job.scan?['--scan']:[])]);
+  await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output,
+    ...(job.scan?['--scan']:[]),...(job.sharedLens?['--shared-lens']:[])]);
   const {poses,...stats}=JSON.parse(await fsp.readFile(path.join(job.dir,'cameras.json'),'utf8'));
   job.stats=stats;
   if(job.plan||job.scan){
@@ -208,8 +210,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
-  const description=({id,mode,output,profile,scan,state,count,total,stats,result,error,plan,revision,receipt})=>
-    ({id,mode,output,profile,scan,state,count,total,stats,result,error,...(plan?{plan,revision,receipt}:{})});
+  const description=({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,plan,revision,receipt})=>
+    ({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
     if(!job.processing&&!job.uploading)void remove(job.dir);
@@ -260,13 +262,14 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
         return send({enabled:installed(),training:installed('gaussian'),surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',scan=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
       }
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
       if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
+      if(typeof sharedLens!=='boolean'||sharedLens&&(!scan||mode!=='photo'))fail(400,'La lente fija requiere un barrido de cámara con el escáner activo.');
       if(!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
         fail(400,'Selecciona entre 5 y 160 fotografías y una calidad válida.');
@@ -274,7 +277,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,scan,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,scan,sharedLens,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }
@@ -351,7 +354,12 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
     try{
       const data=await readBody(req,Math.min(limits.photo,limits.total-job.bytes),'Límite de 48 MiB por foto y 1,5 GiB por lote.',true);
       if(job.cancelled)fail(409,'El lote se canceló.');
-      const type=imageType(data,job.mode==='sphere'),hash=createHash('sha256').update(data).digest('hex');
+      const {type,w,h}=imageInfo(data,job.mode==='sphere');
+      if(job.sharedLens){
+        job.format??=w+'x'+h;
+        if(job.format!==w+'x'+h)fail(400,'La foto '+(job.count+1)+' cambia de tamaño u orientación. Desactiva la lente fija para mezclar formatos.');
+      }
+      const hash=createHash('sha256').update(data).digest('hex');
       if(job.hashes.has(hash))fail(400,'La foto '+(job.count+1)+' ya está en el lote. Retira la copia y vuelve a intentarlo.');
       const file=String(job.count).padStart(4,'0')+'.'+type;
       await fsp.writeFile(path.join(job.dir,'input',file),data,{flag:'wx'});

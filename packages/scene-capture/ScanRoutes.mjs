@@ -1,7 +1,19 @@
+import {compose,linkSurfaces} from './ScanStructure.mjs';
+
 // A window is identified by its ordered references, never by array offsets.
 // Inserting a missing view invalidates only the windows crossing that view.
 export function windows(shots){
   return shots.slice(2).map((_,i)=>shots.slice(i,i+3).join(':'));
+}
+
+// Only the two windows that end at the current capture position matter
+// for the shutter. Old gaps elsewhere must never block a new section.
+export function sweepHealth(shots,results,end=shots.length){
+  if(end<4)return {};
+  const pair=windows(shots.slice(end-4,end));
+  const [a,b]=pair.map(k=>results.get(k));
+  if(!a&&!b)return {waiting:true};
+  return a?.error&&b?.error?{lost:pair[1]}:{};
 }
 
 export function packWindow({points,...info}){
@@ -65,9 +77,17 @@ export function routeProgress(shots,results){
     let transform={x:0,y:0,scale:1};
     if(previous){
       const prev=previous.part;
-      if(links.get(part)?.previous!==prev)links.set(part,{previous:prev,scale:registration(prev,part)});
-      const factor=links.get(part).scale;
-      if(factor){
+      if(links.get(part)?.previous!==prev){
+        const pose=prev.afterPose&&part.grid?linkSurfaces(prev,part,prev.afterPose):null;
+        const scale=!prev.afterPose&&!part.afterPose?registration(prev,part):null;
+        links.set(part,{previous:prev,pose,scale});
+      }
+      const {scale:factor,pose}=links.get(part);
+      if(pose){
+        const joint=previous.transform.basis?compose(previous.transform,pose):pose;
+        const [x,y,z]=joint.offset;
+        transform={...joint,x,y,z};
+      }else if(factor){
         const {x,y,scale}=previous.transform;
         transform={x:x+prev.after.x*scale,y:y+prev.after.y*scale,scale:scale*factor};
       }else{
@@ -89,12 +109,18 @@ export function routeProgress(shots,results){
     ready:shots.length>=3&&!pending&&!issues.length&&groups.length===1};
 }
 
-// Camera centres follow the same image-plane translation model as the cloud.
-// These relative poses are a framing aid, never a georeferenced floor plan.
+// Transform camera centres and surface vertices into their group's frame.
+function world({x,y,z=0,scale,basis},u,v,w){
+  if(!basis)return {x:x+u*scale,y:y+v*scale,z:z+w*scale};
+  const axis=i=>scale*(basis[i][0]*u+basis[i][1]*v+basis[i][2]*w);
+  return {x:x+axis(0),y:y+axis(1),z:z+axis(2)};
+}
+
 export function cameraTrack(group){
-  const path=group.parts.map(({transform:{x,y}})=>({x,y,z:0}));
-  function endpoint({part,transform:{x,y,scale}},side){
-    return {x:x+scale*part[side].x,y:y+scale*part[side].y,z:0};
+  const path=group.parts.map(({transform})=>world(transform,0,0,0));
+  function endpoint({part,transform},side){
+    const {x,y,z=0}=part[side];
+    return world(transform,x,y,z);
   }
   path.unshift(endpoint(group.parts[0],'before'));
   path.push(endpoint(group.parts.at(-1),'after'));
@@ -104,10 +130,10 @@ export function cameraTrack(group){
 // Uniformly subsample for display only. The PLY writer receives all points.
 export function* worldPoints(group,limit=Infinity){
   const stride=Math.max(1,Math.ceil(group.count/limit));
-  for(const {part,transform:{x,y,scale}} of group.parts){
+  for(const {part,transform} of group.parts){
     const p=part.positions,c=part.rgb;
     for(let i=0;i<p.length;i+=3*stride)
-      yield {x:x+p[i]*scale,y:y+p[i+1]*scale,z:p[i+2]*scale,r:c[i],g:c[i+1],b:c[i+2]};
+      yield {...world(transform,p[i],p[i+1],p[i+2]),r:c[i],g:c[i+1],b:c[i+2]};
   }
 }
 

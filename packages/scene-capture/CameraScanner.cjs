@@ -1,6 +1,7 @@
 'use strict';
 
 function frameScore(ctx,frame,prior){
+  ctx.imageSmoothingQuality='high';
   ctx.drawImage(frame,0,0,128,80);
   const raw=ctx.getImageData(0,0,128,80).data,pixels=new Uint8Array(128*80);
   let delta=0,detail=0;
@@ -13,8 +14,8 @@ function frameScore(ctx,frame,prior){
   return {pixels,detail:detail/pixels.length,delta:prior?delta/pixels.length:255};
 }
 
-async function encode(canvas,name){
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.97));
+async function encode(canvas,name,quality=.97){
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
   if(!blob?.size)throw Error('No hay memoria para generar la foto. Prueba una resolución inferior.');
   return new File([blob],name,{type:'image/jpeg'});
 }
@@ -31,23 +32,25 @@ function trackPatches(a,b){
     return sum/25;
   }
   for(let y=12;y<=68;y+=14)for(let x=16;x<116;x+=16){
-    const i=y*128+x;
-    if(cost(i,i+2)+cost(i,i+256)<18)continue;
+    let i,texture=12;
+    // Select a textured feature close to each grid node. A fixed pixel
+    // often lands on a blank wall even if a useful edge is very close.
+    for(let py=y-4;py<=y+4;py+=2)for(let px=x-6;px<=x+6;px+=2){
+      const k=py*128+px;
+      const value=cost(k,k+2)+cost(k,k+256);
+      if(value>texture){texture=value;i=k;}
+    }
+    if(!i)continue;
+    const cx=i%128,cy=(i-cx)/128;
     let best=Infinity,dx=0,dy=0,next=Infinity;
-    for(let v=-Math.min(16,y-2);v<=Math.min(16,77-y);v+=2){
-      for(let u=-Math.min(24,x-2);u<=Math.min(24,125-x);u+=2){
+    for(let v=-Math.min(16,cy-2);v<=Math.min(16,77-cy);v++){
+      for(let u=-Math.min(24,cx-2);u<=Math.min(24,125-cx);u++){
         const error=cost(i,i+128*v+u);
         if(error<best){next=best;best=error;dx=u;dy=v;}
         else next=Math.min(next,error);
       }
     }
-    const cx=dx,cy=dy;
-    for(let v=cy-1;v<=cy+1;v++)for(let u=cx-1;u<=cx+1;u++){
-      if(x+u<2||x+u>125||y+v<2||y+v>77)continue;
-      const error=cost(i,i+128*v+u);
-      if(error<best){best=error;dx=u;dy=v;}
-    }
-    if(best<22&&best<.86*next)matches.push([dx,dy]);
+    if(best<22&&best<.9*next)matches.push([dx,dy]);
   }
   const middle=values=>values.sort((x,y)=>x-y)[Math.floor(values.length/2)]||0;
   const dx=middle(matches.map(p=>p[0])),dy=middle(matches.map(p=>p[1]));
@@ -55,7 +58,7 @@ function trackPatches(a,b){
   return {count,dx,dy,overlap:count>=5?(1-Math.abs(dx)/128)*(1-Math.abs(dy)/80):null};
 }
 
-function assess(sample,previous){
+function assess(sample,previous,live=false){
   let light=0,clipped=0;
   for(const v of sample.pixels){light+=v;if(v<6||v>249)clipped++;}
   light=Math.round(light/sample.pixels.length);
@@ -65,7 +68,7 @@ function assess(sample,previous){
   else if(light>227||clipped>sample.pixels.length*.4)warning='Evita reflejos y contraluces';
   else if(sample.detail<7)warning='Enfoca un borde con textura';
   else if(previous){
-    if(sample.delta<1.2||motion.overlap>.959)warning='Desplázate un poco, sin girar sobre el sitio';
+    if(sample.delta<1.2||motion.overlap>(live ? .985 : .959))warning='Desplázate un poco, sin girar sobre el sitio';
     else if(motion.overlap==null||motion.overlap<.68)warning='Recupera el encuadre anterior y avanza despacio';
   }
   return {...motion,light,warning,ready:!warning};
@@ -81,29 +84,19 @@ async function photoArchive(files,signal,progress){
 async function archive(entries,signal,progress){
   if(!entries.length||entries.length>65535||entries.reduce((sum,e)=>sum+e.file.size,0)>1024**3)
     throw Error('El proyecto supera 1 GiB. Guarda cada ruta por separado.');
-  const table=Uint32Array.from({length:256},(_,i)=>{
-    let v=i;
-    for(let bit=0;bit<8;bit++)v=(v>>>1)^((v&1)?0xedb88320:0);
-    return v;
-  });
+  const {checksum}=require('./ScanArchive.cjs');
   const parts=[],directory=[];
   let offset=0,centralSize=0;
   for(const [i,{file,path}] of entries.entries()){
     if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-z0-9]+$/.test(path))throw Error('Nombre de archivo no válido.');
     const name=new TextEncoder().encode(path);
-    let crc=-1;
-    for(let at=0;at<file.size;at+=1048576){
-      signal.throwIfAborted();
-      const chunk=new Uint8Array(await file.slice(at,at+1048576).arrayBuffer());
-      for(let k=0;k<chunk.length;k++)crc=(crc>>>8)^table[(crc^chunk[k])&255];
-    }
-    signal.throwIfAborted();
+    const crc=await checksum(file,signal);
     const local=new DataView(new ArrayBuffer(30)),entry=new DataView(new ArrayBuffer(46));
     local.setUint32(0,0x04034b50,true);local.setUint16(4,20,true);
     const t=new Date(file.lastModified);
     local.setUint16(10,(t.getHours()<<11)|(t.getMinutes()<<5)|(t.getSeconds()>>1),true);
     local.setUint16(12,((t.getFullYear()-1980)<<9)|((t.getMonth()+1)<<5)|t.getDate(),true);
-    local.setUint32(14,~crc,true);local.setUint32(18,file.size,true);local.setUint32(22,file.size,true);
+    local.setUint32(14,crc,true);local.setUint32(18,file.size,true);local.setUint32(22,file.size,true);
     local.setUint16(26,name.length,true);
     entry.setUint32(0,0x02014b50,true);entry.setUint16(4,20,true);
     new Uint8Array(entry.buffer).set(new Uint8Array(local.buffer,4),6);
@@ -162,20 +155,25 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   let browse,importing=false,savingVideo=false,countAtStart=0;
   if(preview){
     const input=node('input',undefined,aside);
-    input.type='file';input.multiple=true;input.hidden=true;input.accept='image/jpeg,image/png,video/mp4,video/webm';
+    input.type='file';input.multiple=true;input.hidden=true;input.accept='image/jpeg,image/png,video/mp4,video/webm,.zip';
     browse=button(aside,'Elegir fotos o vídeo',()=>input.click());
     connect.after(browse);
-    browse.name='scan-import';
+    browse.name='scan-import';browse.textContent='Fotos, vídeo o ZIP';
     input.onchange=async()=>{
       const batch=Array.from(input.files);input.value='';
       if(!batch.length||busy||opening||packing||automatic||recorder||importing||project.locked)return;
       try{
         check();
+        if(batch.length===1&&/\.zip$/i.test(batch[0].name)){
+          stop();importing=true;refresh();
+          await project.importRoute(batch[0]);
+          return;
+        }
         const movie=batch.length===1&&/^video\/(mp4|webm)$/.test(batch[0].type);
         if(!movie&&(batch.length>maxFrames||batch.some(f=>!['image/jpeg','image/png'].includes(f.type))))
           throw Error('Selecciona entre 1 y '+maxFrames+' fotos JPG o PNG, o un vídeo MP4 o WebM.');
-        if(batch.reduce((n,f)=>n+f.size,0)>(movie?clipBudget:budget)||!movie&&batch.some(f=>f.size>48*1048576))
-          throw Error('Usa hasta 256 MiB de fotos (48 MiB por foto) o un vídeo de hasta 128 MiB.');
+        if(batch.reduce((n,f)=>n+f.size,0)>(movie?clipBudget:project.capacity)||!movie&&batch.some(f=>f.size>48*1048576))
+          throw Error('Reduce el lote. Cada foto admite hasta 48 MiB y cada vídeo hasta 128 MiB.');
         stop();importing=true;refresh();
         await project.import(batch.sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true})),movie);
       }catch(error){status.textContent=error.message;}
@@ -206,7 +204,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   const media=navigator.mediaDevices;
   let stream,track,timer,epoch=0,automatic=false,busy=false,opening=false,closed=false;
   let bytes=0,last=0,thumbnail,recorder,clip,clipURL,recordingAt,torchOn=false,cameraId,dimensions;
-  let sensor,sensorShape,recordShape,packing;
+  let sensor,sensorShape,recordShape,packing,pausedAt;
   const prior=()=>preview?project.reference?.pixels:history.at(-1);
   const viewCount=()=>preview?project.shots.length:files.length;
   const videoMode=()=>modes.value==='video';
@@ -331,7 +329,10 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       stop();status.textContent='Cambió la resolución. Vuelve a la orientación anterior para continuar el lote.';return;
     }
     const sample=frameScore(ctx,video,prior());
-    const info=assess(sample,prior());
+    const info=assess(sample,prior(),preview);
+    if(preview&&project.reference&&sample.detail<Math.min(12,project.reference.detail*.53)){
+      info.ready=false;info.warning='Pausa el movimiento hasta que se vea nítido';
+    }
     light.textContent='Luz '+Math.round(info.light*100/255)+' %';
     focus.textContent='Detalle '+(sample.detail>=15?'alto':sample.detail>=7?'medio':'bajo');
     overlap.textContent='Solape '+(info.overlap!=null?'≈ '+Math.round(info.overlap*100)+' %':'—');
@@ -339,14 +340,24 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     guide.dataset.ready=String(info.ready);
     if(preview)project.guide?.(sample,info,automatic,!!recorder);
     if(recorder&&Date.now()-recordingAt>=90000&&recorder.state==='recording')recorder.stop();
+    if(preview&&automatic){
+      const {waiting,lost}=project.health;
+      if(lost&&lost!==pausedAt){
+        pausedAt=lost;
+        automatic=false;
+        status.textContent='Barrido en pausa. Dos tramos sin profundidad. Pulsa Superponer, recupera la referencia y reanuda con un paso lateral.';
+        refresh();return;
+      }
+      if(waiting&&!project.analysisError){
+        guide.textContent='Mantén el encuadre · Comprobando profundidad';
+        guide.dataset.ready='false';
+        refresh();return;
+      }
+    }
     const elapsed=Date.now()-last;
-    if(preview&&recorder?.state==='recording'&&viewCount()<maxFrames&&elapsed>390&&sample.detail>=3
-      &&(!prior()||sample.delta>=3&&(info.overlap===null||info.overlap<.99))){
-      void snap(sample);
-    }else if(automatic&&(info.ready||preview&&info.light>23&&info.light<240&&sample.detail>=4&&
-      (!prior()||sample.delta>=2&&(info.overlap!==null&&info.overlap>=.58&&info.overlap<.99||
-         elapsed>1700&&sample.delta>7&&info.overlap===null)))
-      &&elapsed>(preview?540:800))void snap(sample);
+    const capturing=automatic||preview&&recorder?.state==='recording';
+    // Never force a reference on a timeout after losing tracking.
+    if(capturing&&info.ready&&viewCount()<maxFrames&&elapsed>(preview?650:800))void snap(sample);
     else refresh();
   }
   function showLast(){
@@ -383,11 +394,11 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       }else{
         if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
         canvas.getContext('2d').drawImage(video,0,0);
-        file=await encode(canvas,name+'.jpg');
+        file=await encode(canvas,name+'.jpg',preview&&(automatic||recorder) ? .92 : .97);
       }
       if(closed||epoch!==token)return;
       if(preview){
-        const added=await project.append(file,stillSize?null:canvas);
+        const added=await project.append(file,stillSize?null:canvas,stillSize?null:sample);
         if(!added){last=Date.now();status.textContent='Vista repetida. Desplázate un poco más.';return;}
         last=Date.now();
         if(viewCount()>=maxFrames){

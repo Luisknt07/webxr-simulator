@@ -95,7 +95,7 @@ def spherical_dataset(root, model, photos, limit):
     dataset.write(sparse)
 
 
-def main(limit, mode, points_only, scan=False):
+def main(limit, mode, points_only, scan=False, shared_lens=False):
     root = Path.cwd()
     source = root / "input"
     db = root / "poses.db"
@@ -109,11 +109,17 @@ def main(limit, mode, points_only, scan=False):
     extraction.max_image_size = min(3200, max(1600, limit))
     extraction.num_threads = threads
     reader = sfm.ImageReaderOptions()
+    camera_mode = sfm.CameraMode.AUTO
+    if shared_lens and scan and not sphere:
+        # Browser captures omit EXIF. Fit a single focal length and radial
+        # distortion over the entire sweep instead of one pair per image.
+        reader.default_focal_length_factor = .8
+        camera_mode = sfm.CameraMode.SINGLE
     if sphere:
         reader.camera_model = "EQUIRECTANGULAR"
         extraction.max_image_size = max(2048, extraction.max_image_size)
     sfm.extract_features(db, source, reader_options=reader, extraction_options=extraction,
-                         camera_mode=sfm.CameraMode.PER_IMAGE if sphere else sfm.CameraMode.AUTO,
+                         camera_mode=sfm.CameraMode.PER_IMAGE if sphere else camera_mode,
                          device=sfm.Device.cpu)
 
     stage("matching")
@@ -137,6 +143,10 @@ def main(limit, mode, points_only, scan=False):
         options.mapper.init_max_forward_motion = 1.
         options.mapper.init_min_tri_angle = 3.
         options.mapper.init_min_num_inliers = 40
+    elif shared_lens and scan:
+        # Allow a short translation between consecutive steps of the sweep.
+        options.mapper.init_min_tri_angle = 5.
+        options.mapper.init_max_forward_motion = .98
     models = sfm.incremental_mapping(db, source, sparse, options=options)
     model = max(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()), default=None)
     if model is None or model.num_reg_images() < 4 or model.num_points3D() < 100:
@@ -294,4 +304,5 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan=False):
 
 
 if __name__ == "__main__":
-    sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:], "--scan" in sys.argv[3:]))
+    sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:], "--scan" in sys.argv[3:],
+                  "--shared-lens" in sys.argv[3:]))

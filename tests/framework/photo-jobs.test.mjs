@@ -286,3 +286,17 @@ test('scanner accepts only perspective batches and restricts calibration to the 
   await send('DELETE',url);
   await assert.rejects(send('GET',url+'/geometry'),e=>e.status===404);
 });
+
+test('fixed-lens calibration is opt-in for perspective scans, with one image size',async t=>{
+  const {send}=service(t,()=>assert.fail('A mismatched batch cannot start calibration.'));
+  const create=options=>send('POST','',{mode:'photo',profile:'standard',total:5,scan:true,sharedLens:true,...options});
+  for(const invalid of [{mode:'sphere'},{sharedLens:'true'},{scan:false},{mode:'aerial'}])
+    await assert.rejects(create(invalid),e=>e.status===400);
+  const job=await create();
+  assert.equal(job.sharedLens,true);
+  const url='/'+job.id+'/image';
+  assert.equal((await send('POST',url,jpeg)).count,1);
+  const other=Buffer.from(jpeg);
+  other.writeUInt16BE(800,17);
+  await assert.rejects(send('POST',url,other),/tamaño u orientación/);
+});

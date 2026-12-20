@@ -9,8 +9,9 @@ export function newProject(name){
   return {id:unique(),name,revision:0,routes:[route],active:route.id,done:false};
 }
 
+export const modelKey=route=>'surface-v1:'+route.id;
 export function ownedKeys(project){
-  return project.routes.flatMap(route=>[...route.shots,...route.clips,...windows(route.shots)]);
+  return project.routes.flatMap(route=>[modelKey(route),...route.shots,...route.clips,...windows(route.shots)]);
 }
 
 function openDatabase(){

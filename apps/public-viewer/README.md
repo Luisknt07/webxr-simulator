@@ -9,7 +9,9 @@ The welcome link `#escaner` opens an anonymous camera trial. It loads the
 camera, local video decoder and depth worker on demand. Explicit user action
 is required to activate the camera. IndexedDB stores route drafts, references,
 videos and per-window geometry in this browser. Compatible windows produce a
-relative PLY. ZIP exports keep the route order and originals. Keep the capture
+relative PLY. A second pass reconstructs textured meshes from original photos.
+The optional interpolated view is excluded from GLB exports. Scanner ZIPs
+keep ordered originals for local recovery or processing in Studio. Keep the capture
 tool independent of the workspace API, authentication and scene snapshots.
 See the [capture guide](../../docs/photogrammetry.md#prueba-pública-sin-cuenta).
 

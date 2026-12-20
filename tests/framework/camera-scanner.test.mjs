@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
+import {relativePose,buildScene,liveSurface} from '../../packages/scene-capture/ScanStructure.mjs';
+import {surfaceGlb,photoRelief} from '../../packages/scene-capture/PhotoSurface.mjs';
+import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import inspector from '../../packages/tools/editor/src/ScanInspector.cjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 
 import {previewDepth,previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 
-import {cameraTrack,coverageHint,packWindow,registration,routeProgress,windows,worldPoints} from '../../packages/scene-capture/ScanRoutes.mjs';
+import {sweepHealth,cameraTrack,coverageHint,packWindow,registration,routeProgress,windows,worldPoints} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 const {assess,trackPatches}=scanner;
 const {project,raster,nearest,measure,csv}=inspector;
@@ -223,4 +226,113 @@ test('route backups preserve per-route paths and reject invalid entry names',asy
   const entries=archive(new Uint8Array(await zip.arrayBuffer()));
   assert.equal(new TextDecoder().decode(await entries(path,5)),'photo');
   await assert.rejects(scanner.archive([{file,path:'../foto.jpg'}],signal,()=>{}),/Nombre/);
+});
+
+// A pinhole camera makes a side step and pans a few degrees. A pure turn
+// over the same landmarks must never give us a fabricated 3D surface.
+test('relative pose separates a turn in place from parallax with rotation',()=>{
+  const f=576,yaw=.06,c=Math.cos(yaw),s=Math.sin(yaw);
+  function correspondences(offset){
+    const matches=[];
+    for(let i=0;i<120;i++){
+      const x=((i%12)-5)/18,y=(Math.floor(i/12)-4)/15,z=.62+.08*(i*17%13);
+      const right=x*c+s+offset/z,forward=c-x*s;
+      matches.push({id:i,p:[x,y,1],q:[right/forward,y/forward,1]});
+    }
+    return matches;
+  }
+  assert.equal(relativePose(correspondences(0),f),undefined);
+  const pose=relativePose(correspondences(-.10),f);
+  assert(pose&&pose.tracks.size>110);
+  assert(Math.abs(pose.R[0][2]-s)<.001);
+  assert(pose.t[0]<0&&Math.abs(pose.t[2])<.002);
+  assert.equal(relativePose([],f),undefined);
+});
+
+test('originals yield an indexed textured surface, and a stationary batch yields none',async()=>{
+  const scores=[22,23,22];
+  const result=await buildScene(scores,i=>sweep(i-1,0,320,240),()=>{});
+  assert.equal(result.accepted,1);
+  const mesh=result.groups[0][0];
+  assert(mesh.coverage>.35&&mesh.triangles.length>2500);
+  assert(mesh.uv.every(n=>n>0&&n<1));
+  assert(mesh.positions.every(Number.isFinite));
+  assert(mesh.triangles.every(n=>n<mesh.count));
+  const z=[];
+  for(let i=0;i<mesh.count;i++)if(Math.abs(mesh.uv[i*2]-.5)<.10&&Math.abs(mesh.uv[i*2+1]-.5)<.10)z.push(-mesh.positions[3*i+2]);
+  assert(z.length>20);
+  const original=mesh.grid.slice(),relief=photoRelief(mesh);
+  assert.deepEqual(mesh.grid,original);
+  assert(relief.positions.every(Number.isFinite));
+  assert(relief.triangles.every(n=>n<relief.count));
+  assert.equal(relief.triangles.length,6*(mesh.rows-1)*(mesh.cols-1));
+  assert.throws(()=>surfaceGlb([relief],[]),/visualizar/);
+  for(let i=0;i<relief.count;i+=43){
+    const [x,y,z]=relief.positions.subarray(i*3,i*3+3);
+    assert(z<0);
+    assert(Math.abs(.5-x/z*mesh.focal/mesh.width-relief.uv[2*i])<1e-5);
+    assert(Math.abs(.5+y/z*mesh.focal/mesh.height-relief.uv[2*i+1])<1e-5);
+  }
+  const file=surfaceGlb([mesh],[new Blob([new Uint8Array([255,216,255,217])])]);
+  const bytes=Buffer.from(await file.arrayBuffer());
+  assert.equal(bytes.readUInt32LE(0),0x46546c67);
+  assert.equal(bytes.readUInt32LE(8),bytes.length);
+  const data=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+  assert.equal(data.meshes[0].primitives[0].attributes.TEXCOORD_0,1);
+  assert.equal(data.accessors[2].count,mesh.triangles.length);
+  const series=await buildScene([1,1,1,1,1,1],i=>sweep(i-2,0,320,240),()=>{});
+  assert.equal(series.accepted,2);
+  assert.equal(series.linked,1);
+  const flat=await buildScene(scores,()=>sweep(0),()=>{});
+  assert.equal(flat.accepted,0);
+});
+
+test('scanner ZIP round trips multiple ordered routes and detects corrupt photos and names',async()=>{
+  const signal=new AbortController().signal;
+  const file=new File(['image bytes'],'ignored-name.jpg');
+  const entries=['Ruta-001/Vista-0001.jpg','Ruta-001/Vista-0002.jpg','Ruta-002/Vista-0001.png','recorrido.json']
+    .map(path=>({file,path}));
+  const zip=await scanner.archive(entries,signal,()=>{});
+  const routes=await archives.readRoutes(zip,signal);
+  assert.deepEqual(routes.map(r=>[r.id,r.photos.length]),[['001',2],['002',1]]);
+  assert.equal(await routes[0].photos[1].text(),'image bytes');
+  const content=Buffer.from(await zip.arrayBuffer());
+  content[content.indexOf('image bytes')]^=1;
+  await assert.rejects(archives.readRoutes(new Blob([content]),signal),/dañada/);
+  const other=await scanner.archive([{file,path:'misc/foto.jpg'}],signal,()=>{});
+  await assert.rejects(archives.readRoutes(other,signal),/ZIP original/);
+  await assert.rejects(archives.readRoutes(zip,AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('live triangulation links adjacent frames only with compatible depths',()=>{
+  const frames=[-2,-1,0,1,2].map(i=>sweep(i,0,320,240));
+  const ids=frames.map((_,i)=>String(i)),parts=new Map();
+  assert.equal(liveSurface([frames[0],frames[0],frames[0]]),undefined);
+  for(const [i,key] of windows(ids).entries()){
+    const part=liveSurface(frames.slice(i,i+3));
+    assert(part?.coverage>.15);
+    assert.equal(part.rgb.length,part.count*3);
+    assert(part.afterPose.tracks.size>10);
+    parts.set(key,structuredClone(part));
+  }
+  const result=routeProgress(ids,parts);
+  assert.equal(result.covered.size,5);
+  assert.equal(result.groups.length,1);
+  assert(cameraTrack(result.groups[0]).every(c=>Object.values(c).every(Number.isFinite)));
+  assert([...worldPoints(result.groups[0],500)].every(p=>Object.values(p).every(Number.isFinite)));
+  const key=windows(ids)[1];
+  parts.set(key,{...parts.get(key),grid:new Float32Array(parts.get(key).grid.length)});
+  assert.equal(routeProgress(ids,parts).groups.length,3);
+});
+
+test('live sweep waits for analysis and only pauses on consecutive recent gaps',()=>{
+  const shots=['a','b','c','d','e'],results=new Map();
+  const [a,b,c]=windows(shots);
+  assert.deepEqual(sweepHealth(shots,results,3),{});
+  assert.deepEqual(sweepHealth(shots,results),{waiting:true});
+  results.set(a,{error:'gap'});results.set(b,{error:'gap'});
+  assert.equal(sweepHealth(shots,results,4).lost,b);
+  assert.deepEqual(sweepHealth(shots,results),{});
+  results.set(c,{count:430});
+  assert.deepEqual(sweepHealth(shots,results),{});
 });

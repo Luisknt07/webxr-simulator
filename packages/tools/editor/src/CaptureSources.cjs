@@ -107,7 +107,7 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
         if(files.length&&!window.confirm('¿Reemplazar la selección actual por esta captura?'))throw Error('Se conserva la selección anterior.');
         source.value=clip?'video':'photo';input.value='';refresh();
         if(clip){count.value=24;start.value=end.value=0;filter.checked=true;}
-        onScan(side);selected(batch);
+        selected(batch);onScan(side);
       }});
   });
   camera.className='ed-photo-camera';
@@ -206,7 +206,7 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
   }
   function refresh(){
     movieBox.hidden=!video();input.multiple=!video();
-    input.accept=video()?'.mp4,.webm,.mov,.m4v':'.jpg,.jpeg,.png,.webp';
+    input.accept=video()?'.mp4,.webm,.mov,.m4v':mode()==='photo'?'.jpg,.jpeg,.png,.webp,.zip':'.jpg,.jpeg,.png,.webp';
     advice.textContent=(mode()==='sphere'?'Usa panoramas unidos 2∶1 desde posiciones distintas. Para una sola toma elige Recorrido 360°.':
       mode()==='aerial'?'Usa pasadas paralelas con solape frontal y lateral. Mantén constante el objetivo y la altura.':
       'Avanza en pasos cortos con luz estable y 70–80 % de solape. En interiores vuelve a cubrir las puertas y esquinas.')+
