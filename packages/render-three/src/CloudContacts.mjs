@@ -35,6 +35,35 @@ export class CloudContacts {
     }
     this.tiles.set(id,{heads,next,points,left,right,near,far});
   }
+  // Query a thin beam against resident samples, using the same index and
+  // clipping as navigation. Inputs are a metric origin and a unit direction.
+  // A missing return is a gap in coverage, never a synthetic hit at max range.
+  firstEcho(origin,dir){
+    const cell=this.cell*this.scale,range=70;
+    const stride=.5*cell/Math.max(.001,Math.hypot(dir.x,dir.z));
+    const x=origin.x,z=origin.z,y=origin.y;
+    let first=Infinity;
+    for(const {heads,next,points,left,right,near,far} of this.tiles.values()){
+      let a=Infinity,b=Infinity;
+      for(let t=0;t<=Math.min(range,first)+stride;t+=stride){
+        const u=Math.floor((x+dir.x*t)/cell),v=Math.floor((z+dir.z*t)/cell);
+        if((u===a&&v===b)||u<left-1||u>right+1||v<near-1||v>far+1)continue;
+        for(let i=u-1;i<=u+1;i++)for(let j=v-1;j<=v+1;j++){
+          if(Math.abs(i-a)<=1&&Math.abs(j-b)<=1)continue;
+          for(let k=heads.get(key(i,j));k;k=next[k-1]){
+            const offset=(k-1)*3,px=points[offset],py=points[offset+1],pz=points[offset+2];
+            const dx=px*this.scale-x,dy=(this.vertical?pz:py)*this.scale-y,dz=(this.vertical?-py:pz)*this.scale-z;
+            const d=dx*dir.x+dy*dir.y+dz*dir.z;
+            if(d<=.16||d>range||d>=first||dx*dx+dy*dy+dz*dz-d*d>.14**2)continue;
+            if(!inside(this.bounds,px,py,pz)||this.cuts.some(box=>inside(box,px,py,pz)))continue;
+            first=d;
+          }
+        }
+        a=u;b=v;
+      }
+    }
+    return Number.isFinite(first)?first:null;
+  }
   // A vertical capsule with a 26 cm radius. Block only *deeper* penetration,
   // allowing the visitor to leave a newly refined wall or an embedded bookmark.
   blocks(old,x,y,z){

@@ -53,6 +53,22 @@ function anchor(asset,angles){
     right:x.map((n,i)=>n*Math.cos(r)+y[i]*Math.sin(r)),
     up:y.map((n,i)=>n*Math.cos(r)-x[i]*Math.sin(r))};
 }
+// Animation keys share the normalized Y-up space of the saved cameras.
+// All measurements and travel speeds are converted to metres at playback.
+const actors={drone:'Dron de inspección',robot:'Robot de limpieza',butterflies:'Mariposas'};
+function simulation(value){
+  check(value&&typeof value==='object'&&!Array.isArray(value)&&typeof value.actor==='string'&&
+    Object.hasOwn(actors,value.actor),'Elige una simulación de la lista.');
+  const {actor,path=[],rate=1,play=true}=value;
+  check(typeof play==='boolean'&&Array.isArray(path)&&(!path.length||path.length>=2&&path.length<=16),
+    'La ruta necesita entre 2 y 16 posiciones.');
+  const points=Array.from(path,p=>vector(p,3,-16,16));
+  points.forEach((p,i)=>{
+    const q=points[(i+1)%points.length];
+    check(Math.hypot(p[0]-q[0],p[2]-q[2],actor==='robot'?0:p[1]-q[1])>1e-6,'Separa las posiciones consecutivas de la simulación.');
+  });
+  return {actor,path:points,rate:number(rate,.25,2),play};
+}
 function normalize(input){
   check(input&&typeof input==='object');
   const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[],
@@ -70,7 +86,9 @@ function normalize(input){
   const lighting={background,rotation:number(rotation,-180,180),reflection:number(reflection,0,1),exposure:number(exposure,-2,2)};
   if(background==='panorama')lighting.panorama=validId(panorama);
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
-  return {asset:validId(asset),show,up,style,finish,...lighting,...(input.enhance===false?{enhance:false}:{}),...(input.grade===undefined?{}:{grade:grade(input.grade)}),...(input.indoor===undefined?{}:{indoor:indoorSettings(input.indoor)}),...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
+  return {asset:validId(asset),show,up,style,finish,...lighting,
+    ...(input.simulation===undefined?{}:{simulation:simulation(input.simulation)}),
+    ...(input.enhance===false?{enhance:false}:{}),...(input.grade===undefined?{}:{grade:grade(input.grade)}),...(input.indoor===undefined?{}:{indoor:indoorSettings(input.indoor)}),...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
     views:views.map(v=>{
       check(v&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=60,'Pon un nombre corto a cada vista.');
       check(v.walkStart===undefined||typeof v.walkStart==='boolean');
@@ -125,7 +143,10 @@ function heading({pos,target}){
   return Math.atan2(target[0]-pos[0],pos[2]-target[2])*180/Math.PI;
 }
 function preset(){
-  return normalize({asset:sample,views:describe(sample,[
+  return normalize({asset:sample,simulation:{actor:'drone',path:[
+    [.69,.413,.893],[.599,.386,.86],[.397,.284,.698],[.263,.18,.381],
+    [.333,.184,.09],[.512,.277,.292],[.663,.352,.62],[.741,.415,.835]
+  ]},views:describe(sample,[
     {name:'Vista aérea',pos:[.78,.455,1.01],target:[0,-.045,0]},
     {name:'Acceso',pos:[.038,.012,.66],target:[0,-.008,.39]},
     {name:'Fachada lateral',pos:[.804,.135,.018],target:[.16,-.014,0]},
@@ -138,7 +159,10 @@ function preset(){
 function apartmentTour(){
   const at=(x,y,h)=>[(x+2.234)/26.682,(h-1.12)/26.682,(-2.3045-y)/26.682];
   const pose=(name,x,y,u,v)=>({name,pos:at(x,y,1.6),target:at(u,v,1.18)});
-  return normalize({asset:apartment,indoor:{floor:0},views:describe(apartment,[
+  const floor=(side,distance)=>at(2.38+.962936*distance+.26973*side,-1.46+.26973*distance-.962936*side,0);
+  return normalize({asset:apartment,indoor:{floor:0},simulation:{actor:'robot',path:[
+    floor(.53,3.46),floor(-.29,3.99),floor(.25,4.42),floor(1.2,4.71),floor(1.35,3.78)
+  ]},views:describe(apartment,[
     {...pose('Comedor',2.38,-1.46,5.95,-.46),walkStart:true},
     pose('Sala',7.15,-1.14,4.05,-1.04),
     pose('Cocina',-.66,-3.45,-2.45,-6.1),
@@ -151,7 +175,10 @@ function apartmentTour(){
 function atelierTour(){
   const at=(x,z,y)=>[(x-7.19803619)/65.77763367,(y-7.00517464)/65.77763367,(z+6.31186056)/65.77763367];
   const pose=(name,x,z,u,v,h=1.22)=>({name,pos:at(x,z,1.605),target:at(u,v,h)});
-  return normalize({asset:atelier,up:'y',indoor:{floor:.005,speed:.95},views:describe(atelier,[
+  return normalize({asset:atelier,up:'y',indoor:{floor:.005,speed:.95},simulation:{actor:'butterflies',path:[
+    at(6.92,-4.23,1.48),at(6.75,-3.95,1.32),at(6.62,-3.61,1.60),at(7.1,-3.45,1.71),
+    at(7.52,-3.54,1.34),at(7.69,-3.16,1.18),at(7.32,-3.89,1.42),at(7.24,-4.43,1.60)
+  ]},views:describe(atelier,[
     {...pose('Comedor',6.17,-5.38,8.29,-2.55),walkStart:true},
     pose('Salón',6.05,-4.39,8.25,-6.05,1.15),
     pose('Cocina',6.22,-3.2,9.9,-2.4),
@@ -193,4 +220,4 @@ function group(room,config,userId){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};

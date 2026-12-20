@@ -376,6 +376,24 @@ async function checkAtelier(b,mobile){
   assert.equal(await b.evaluate('document.querySelector("[name=cloud-exposure]").value'),'0');
   assert.deepEqual(await b.call(()=>Array.from(document.querySelectorAll('.scan-content-list button'),el=>el.dataset.kind)),['image','panorama','video','audio']);
   await b.until(()=>b.evaluate("document.querySelector('.scan-stage').dataset.exhibits==='4'"),'Faltan puntos 3D en la escena.');
+  await b.until(()=>b.evaluate("document.querySelector('.scan-stage').dataset.simulation==='butterflies'&&!document.querySelector('.scan-live').hidden"),'Falta la simulación del comedor.');
+  await click('.scan-live');
+  await click('.scan-live-focus');
+  await b.until(()=>b.evaluate("document.querySelector('.scan-stage.tracking')!=null&&document.querySelector('.scan-stage').dataset.exhibits==='0'"),'No se activó el seguimiento.');
+  await b.call(()=>{
+    const range=document.querySelector('[name=simulation-time]');
+    range.value=300;range.dispatchEvent(new Event('input'));
+  });
+  await click('.scan-live-trace');
+  assert(await b.call(()=>{
+    const live=smartTwinViewer.context.sceneAudio.cloudTour.engine.simulation;
+    return !!live.follow&&live.analysis&&!live.playing&&Math.abs(live.phase-.3)<.001&&
+      !document.querySelector('.scan-walk').offsetWidth;
+  }));
+  await click('.scan-live-play');
+  await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.simulation.phase>.3'),'No se reanudó la simulación.');
+  await click('.scan-reading button');
+  await b.until(()=>b.evaluate("!document.querySelector('.scan-stage.tracking')&&document.querySelector('.scan-stage').dataset.exhibits==='4'"),'No volvió la multimedia 3D.');
   for(const [i,kind] of ['image','panorama','video','audio'].entries()){
     const point=await b.call(i=>{
       const media=smartTwinViewer.context.sceneAudio.cloudTour;

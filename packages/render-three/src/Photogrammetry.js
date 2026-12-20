@@ -1,3 +1,4 @@
+import {ScanSimulation} from './ScanSimulation.js';
 import {CloudMotion,response,roundCorners} from './CloudMotion.mjs';
 import {MotionResolution,developShader,developUniforms,syncDevelop} from './ScanDevelop.mjs';
 import {PhotoStops,calibratedLens,frameLens} from './PhotoStops.js';
@@ -149,6 +150,7 @@ export class Photogrammetry {
     this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,
       defines:depth?{SURFACE_DEPTH:1}:{},extensions:{fragDepth:depth}});
     this.keys=new Set();
+    this.simulation=new ScanSimulation(this);
     this.resize=new ResizeObserver(()=>this.size());this.resize.observe(stage);
     this.size();this.update();
     this.tick=this.tick.bind(this);
@@ -225,6 +227,7 @@ export class Photogrammetry {
         this.planSignature=signature;
         this.updatePlan();
       }
+      this.simulation.configure();
       if(this.events.edit)this.previewBarriers();
     }
     this.dirty=this.replan=true;
@@ -375,6 +378,7 @@ export class Photogrammetry {
       if(this.onFoot&&!this.xr)this.stand();
     }
     this.dirty=true;
+    this.simulation.configure();
     this.events.plan?.(this.plan);
   }
   refinePlan(){
@@ -582,7 +586,7 @@ export class Photogrammetry {
     this.control.update();this.dirty=this.replan=true;
   }
   interrupt(){
-    this.motion=null;this.events.interrupt();
+    this.simulation.unfocus();this.motion=null;this.events.interrupt();
   }
   floorAt(x,y){
     if(!this.plan||!this.walking||this.xr)return;
@@ -682,6 +686,7 @@ export class Photogrammetry {
     },{passive:false,capture:true});
   }
   clearMovement(){
+    this.simulation.unfocus();
     this.keys.clear();this.drive.reset();this.pointer=null;
     if(this.control.enableDamping){
       // Discard OrbitControls' remaining internal delta before a jump or a
@@ -758,6 +763,7 @@ export class Photogrammetry {
     if(!frame&&(this.keys.size||this.stick||this.drive.active||this.control.enableDamping))this.move(dt,now);
     if(this.replan&&this.meta&&!this.xr?.ui.media?.sphere&&now-(this.lastPlan||0)>75)this.planTiles(now);
     this.photoStops?.update(dt);
+    const active=this.simulation.tick(dt,now,!!frame);
     if(!frame)this.exhibits?.update(now);
     if(!frame&&this.baseRatio){
       const scale=this.resolution.sample(now,this.dirty,this.settings.detail!=='high'&&!this.photoStops?.coversViewport);
@@ -768,19 +774,17 @@ export class Photogrammetry {
         this.dirty=true;
       }
     }
-    if(this.dirty||frame){
+    if(this.dirty||frame||active){
       this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
       // A full panorama covers the viewport. Skip sorting and shading the
       // underlying scan, and never let the delayed point mix erase a photo.
       const cover=this.photoStops?.coversViewport||!!this.exhibits?.media.sphere;
       if(!cover||!this.stage.dataset.gaussians)this.gaussians?.update();
-      if(cover)this.content.visible=false;
-      try{this.renderer.render(this.scene,this.xr?.eye||this.camera);}
-      finally{if(cover)this.content.visible=true;}
+      this.simulation.render(frame,cover,now);
       if(!frame)this.exhibits?.render();
       this.dirty=false;
-      this.refineAt=!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
+      this.refineAt=!this.simulation.visible&&!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
         this.drawn&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
     }else if(this.refineAt&&now>=this.refineAt){
       this.refineAt=0;
@@ -789,7 +793,7 @@ export class Photogrammetry {
     }
   }
   dispose(){
-    this.closed=true;this.photoStops?.dispose();this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
+    this.closed=true;this.simulation.dispose();this.photoStops?.dispose();this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
     clearTimeout(this.planTimer);clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();

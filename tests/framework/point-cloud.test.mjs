@@ -1,3 +1,4 @@
+import {createTrack} from '../../packages/render-three/src/SimulationPath.mjs';
 import {CloudMotion,roundCorners,thumb} from '../../packages/render-three/src/CloudMotion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -437,6 +438,17 @@ test('indoor routing keeps floor support and wall clearance across all sample bu
     assert(Math.abs(meta.span-26.682)<1e-6);
     const contacts=new CloudContacts();contacts.configure(meta,s);contacts.attach('file',meta.position);
     const plan=new IndoorPlan(meta,contacts,s);
+    const loop=createTrack(s,plan.scale,plan);
+    assert(Math.abs(loop.length-4.482)<.01);
+    let previous=loop.sample(0).p.divideScalar(plan.scale);
+    for(let t=0;t<loop.duration;t+=.02){
+      const {p,yaw,speed}=loop.sample(t);
+      assert(Number.isFinite(yaw)&&speed>=0&&speed<=.361);
+      p.divideScalar(plan.scale);
+      assert(plan.clear(previous,p),'Robot blocked at '+t+' s, budget '+limit);
+      previous=p;
+    }
+    assert(plan.clear(previous,loop.sample(0).p.divideScalar(plan.scale)));
     let total=0,samples=0;
     const places=s.views.map(({pos})=>plan.snap(pos[0],pos[2],0));
     assert(places.every(Boolean));
@@ -642,4 +654,63 @@ test('3D exhibit pins survive validation, portable projects and the light route 
   assert(Math.abs(image.yaw-(90-cloud.heading(v)))<.001);
   assert(Math.abs(image.pitch-45)<.001);
   assert(!Object.hasOwn(image,'pin'));
+});
+
+test('animated tours are optional, bounded and portable without scripts or geometry',async()=>{
+  const scan=cloud.atelierTour();
+  assert.equal(scan.simulation.actor,'butterflies');
+  const legacy={...scan};delete legacy.simulation;
+  assert(!('simulation' in cloud.normalize(legacy)));
+  const a=[0,0,1],b=[0,.1,1];
+  for(const bad of [null,[],{actor:['drone']},{actor:'constructor'},{actor:'custom.js'},{actor:'robot',path:[a,b]},
+    ...[{rate:2.1},{rate:0},{play:1},{path:[a]},{path:[a,[NaN,0,1]]},{path:[a,b,a]},
+      {path:Array.from({length:18},(_,i)=>i%2?a:b)}].map(x=>({actor:'drone',...x}))]){
+    assert.throws(()=>cloud.normalize({...scan,simulation:bad}));
+  }
+  const simulation={actor:'drone',path:[a,b],rate:.5,play:false};
+  const pack=await twin.open(await twin.pack({...scan,simulation},[],{imports:[]}));
+  const saved=pack.restore([]).pointCloud.simulation;
+  assert.deepEqual(saved,simulation);
+  const track=createTrack({simulation:saved},20);
+  assert.equal(track.length,4);
+  assert(track.sample(0).p.distanceTo(new Vector3(0,0,20))<1e-8);
+  assert(track.sample(track.duration/2).p.distanceTo(new Vector3(0,2,20))<1e-8);
+  assert.throws(()=>createTrack(cloud.apartmentTour(),20),/planta/);
+});
+test('flight follows a closed, metre-scaled trajectory with repeatable poses',()=>{
+  for(const scan of [cloud.preset(),cloud.atelierTour()]){
+    for(const path of [scan.simulation.path,[]]){
+      const leg=createTrack({...scan,simulation:{...scan.simulation,path}},51);
+      assert(leg.duration>=4&&leg.length>0);
+      assert(leg.trace[0].distanceTo(leg.trace.at(-1))<1e-7);
+      for(let i=0;i<200;i++){
+        const time=leg.duration*i/200;
+        const {p,yaw,speed,acceleration}=leg.sample(time);
+        assert(Number.isFinite(yaw+speed+acceleration.length()));
+        assert(p.distanceTo(leg.sample(time+leg.duration).p)<1e-7);
+      }
+    }
+  }
+});
+
+test('inspection beams return the nearest resident sample in metres across axes, cuts and gaps',()=>{
+  const origin=new Vector3(),dir=new Vector3(0,0,-1);
+  for(const up of ['y','z']){
+    const settings={...cloud.preset(),up,units:2};
+    const grid=new CloudContacts(),meta={span:5,extent:[1,1,1]};
+    grid.configure(meta,settings);
+    const at=(x,y,z)=>up==='z'?[x,-z,y]:[x,y,z];
+    grid.attach('far',new Float32Array(at(0,0,-.40)));
+    grid.attach('near',new Float32Array([...at(.009,0,-.2),...at(.02,0,-.1),...at(0,0,.1)]));
+    assert(Math.abs(grid.firstEcho(origin,dir)-2)<1e-5);
+    assert.equal(grid.firstEcho(origin,new Vector3(0,-1,0)),null);
+    settings.cuts=[up==='z'?[0,.68,0,1,.72,1]:[0,0,.28,1,1,.32]];
+    grid.configure(meta,settings);
+    assert(Math.abs(grid.firstEcho(origin,dir)-4)<1e-5);
+    grid.tiles.delete('far');
+    assert.equal(grid.firstEcho(origin,dir),null);
+    settings.cuts=[];grid.configure(meta,settings);
+    grid.attach('diagonal',new Float32Array(at(-.2,.2,-.2)));
+    assert(Math.abs(grid.firstEcho(origin,new Vector3(-1,1,-1).normalize())-Math.sqrt(12))<1e-5);
+  }
 });

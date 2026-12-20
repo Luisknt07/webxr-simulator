@@ -39,6 +39,27 @@ Cada una de las 18 vistas de ejemplo tiene cuatro puntos anclados al modelo. Toc
 
 En RV, apunta a un punto y usa el gatillo o la pinza. Sin un mando activo, mantén la mirada sobre el punto durante 1,4 segundos. El desplazamiento virtual tiene aceleración y frenado. La posición real de la cabeza se sigue directamente. En el modo **Cine** se ocultan los indicadores.
 
+### Simulación 3D y reproducción
+
+Abre el modelo 3D y pulsa **En vivo** o **En pausa** junto al título. Con **Enfocar** sigues el movimiento desde donde estás. Los muebles y las paredes pueden ocultar el elemento. **Volver** recupera el encuadre anterior. Arrastra la barra para detener el tiempo en un punto o pulsa la velocidad para cambiarla de 0,25× a 2×. El tiempo mostrado corresponde al ciclo a velocidad normal.
+
+| Recorrido | Prueba en la primera vista |
+| --- | --- |
+| Edificio | Pulsa **Ver ruta**. El dron inclina el cuerpo en las curvas y barre la cubierta y la fachada con una cámara móvil. Los puntos dorados señalan retornos simulados. La lectura corresponde al haz central. |
+| Apartamento Kirkland | Junto al comedor, sigue al robot de limpieza. Frena, gira y cede el paso cuando te acercas. **Ver ruta** muestra su circuito y el espacio libre estimado en la cuadrícula. |
+| Casa Atelier | Sigue a las dos mariposas sobre el comedor. Prueba 0,25× para distinguir los ciclos de aleteo y planeo. |
+
+En **Vista → Simulación 3D** puedes ocultar o recuperar el elemento durante la visita. La reproducción es local a cada visitante. Al abrir una ficha se interrumpe la simulación. Con la preferencia de movimiento reducido empieza en pausa. En RV usa **Pausar** y **Animar** en el panel. La orientación depende siempre del visor.
+
+Para crear una trayectoria en Studio, entra en **Editar recorrido → Ajustes → Simulación 3D**.
+
+1. Elige un elemento, su velocidad y si debe comenzar en movimiento. **Ninguno** quita la simulación del proyecto. Cada modelo admite una simulación activa.
+2. Pulsa **Trazar nueva ruta**. Desplázate hasta cada punto y usa **Añadir posición actual**. Para el dron o las mariposas usa **Volar** y comprueba la altura. Para el robot activa antes la planta interior y elige suelo libre.
+3. Guarda entre 2 y 16 posiciones sin repetir el primer punto al final. Con dos se recorre el tramo de ida y vuelta. Con más posiciones el circuito se cierra automáticamente. **Aplicar ruta** comprueba el recorrido. Si el robot no encuentra paso entre dos puntos, corrige el trazado.
+4. Revisa el ciclo con **Ver ruta**, pulsa **Guardar recorrido 3D**, aplica el entorno y guarda el proyecto. Los archivos `.stwin` conservan esos ajustes. Las panorámicas y la ruta ligera 360° son estáticas.
+
+El barrido del dron busca muestras del escaneo cargadas en memoria a lo largo de 21 haces, con un radio de 14 cm y un alcance de 70 m. Los recortes, la escala, los huecos y la densidad de la nube afectan a la lectura. Solo se dibujan haces con retorno. Esta visualización sirve para explorar la captura. El vuelo sigue la trayectoria que configures sin calcular evasión de obstáculos. Evita usar estos valores para metrología o para pilotar un equipo real.
+
 ### Fijar multimedia a una superficie
 
 1. Abre **Editar nube y recorrido**, selecciona la vista y despliega **Contenido y ambiente**.

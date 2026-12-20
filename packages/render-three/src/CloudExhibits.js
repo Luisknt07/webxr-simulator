@@ -126,7 +126,7 @@ export class CloudExhibits {
     if(xr&&root.parent!==e.scene){e.scene.add(root);root.scale.setScalar(xr.scale);}
     if(!xr&&root.parent!==this.overlay){this.overlay.add(root);root.scale.setScalar(1);}
     if(!xr&&media.inline)this.present(now);
-    const show=this.enabled&&!media.cards.point&&!media.placing&&!e.motion&&!!e.drawn&&
+    const show=this.enabled&&!e.simulation?.follow&&!media.cards.point&&!media.placing&&!e.motion&&!!e.drawn&&
       !e.stage.parentElement.classList.contains('cinema')&&(!e.photoStops||e.photoStops.opacity===1);
     if(root.visible!==show){root.visible=show;e.dirty=true;this.highlight();if(!show)e.stage.dataset.exhibits='0';}
     if(!show||!this.markers.length||(!xr&&!e.dirty))return;

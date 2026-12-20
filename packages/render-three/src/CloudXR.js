@@ -21,6 +21,7 @@ export function mountCloudXR(engine,ui){
     }else engine.xr?.finish();
   },()=>{
     if(engine.closed||!ui.ready())return 'Espera a que se abra la captura.';
+    ui.director?.close();
     if(engine.settings.indoor&&!engine.flying&&!engine.stand())return 'Selecciona una posición libre de la planta antes de entrar en RV.';
     return true;
   },
@@ -101,6 +102,11 @@ class CloudXR {
     const group=this.ui.group;
     if(group?.roomId&&(group.guide||group.host))extra.push([group.host?(group.leading?'Dejar guía':'Guiar'):(group.following?'Explorar':'Seguir'),()=>group.toggle()]);
     extra.unshift([this.engine.flying?'Caminar':'Volar',()=>{if(!this.ui.flight())this.engine.nextNotice=performance.now()+1800;}]);
+    const sim=this.engine.simulation;
+    if(sim?.track&&!sim.hidden){
+      const button=[sim.playing?'Pausar':'Animar',()=>sim.toggle()];
+      if(extra.length<4)extra.unshift(button);else options.push(button);
+    }
     // Keep the gaze targets for previous/next stationary as media change.
     this.extraCount=extra.length;
     options.push(['Salir RV',()=>this.exit()],...extra);
