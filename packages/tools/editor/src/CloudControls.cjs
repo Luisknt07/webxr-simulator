@@ -1,4 +1,5 @@
 'use strict';
+const samples=require('../../../project-model/shared/tour-samples.cjs');
 const cloud=require('../../../project-model/shared/point-cloud.cjs');
 const {openCloudTour}=require('../../../navigation-ui/CloudTour.js');
 
@@ -17,9 +18,14 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   let config=environment.pointCloud&&cloud.normalize(environment.pointCloud),active,loading=false;
   const file=node('input',undefined,box);file.type='file';file.name='cloud-file';file.accept=cloud.extensions.map(ext=>'.'+ext).join(',');file.hidden=true;
   const browse=button(box,'Importar SOG, PLY, LAS, LAZ o COPC…',()=>file.click());
-  button(box,'Probar edificio capturado con dron',()=>assign(cloud.sample));
-  button(box,'Probar Atelier · Interior 3DGS',()=>assign(cloud.atelier));
-  button(box,'Probar apartamento interior',()=>assign(cloud.apartment));
+  const demos=node('div',undefined,box);demos.className='ed-tour-choices';
+  for(const tour of samples.tours){
+    const open=button(demos,'',()=>assign(tour.id));
+    const preview=node('img',undefined,open);
+    preview.alt='';preview.loading='lazy';preview.src=tour.poster;
+    node('strong',tour.title,open);node('small',tour.subtitle,open);
+  }
+  node('p','Cada ejemplo incluye fotos, una vista 360°, vídeo y audioguía. Abre Editar nube y recorrido y elige Contenido y ambiente para personalizarlos.',box);
   const companion=select(box,'Superficie fotográfica opcional',[]);companion.name='cloud-surface';
   const tip=node('p','Usa un GLB texturizado con el mismo origen, unidades y ejes que la nube. Puedes importarlo desde Recursos.',box);
   companion.onchange=()=>{
@@ -42,9 +48,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   function render(){
     choose.replaceChildren();
     node('option','Sin captura',choose).value='';
-    node('option','Ejemplo · Edificio de dron',choose).value=cloud.sample;
-    node('option','Ejemplo · Atelier 3DGS',choose).value=cloud.atelier;
-    node('option','Ejemplo · Apartamento interior',choose).value=cloud.apartment;
+    for(const tour of samples.tours)node('option',tour.title+' · '+tour.subtitle,choose).value=tour.id;
     for(const entry of editor.library.imports)if(cloud.supported(entry.path)){
       node('option',entry.name||entry.path,choose).value=entry.id;
     }

@@ -2,15 +2,10 @@
 
 // A scan is a revisioned resource of the level. Only the non-destructive
 // edits and camera poses are stored here, never vertices or arbitrary URLs.
-const atelier='demo-atelier-3dgs',sample='demo-drone-building',apartment='demo-apartment-kirkland';
 const tourMedia=require('./tour-media.cjs');
 const examples=require('./tour-samples.cjs');
-const samplePath=examples.files[0];
-function example(id){
-  if(id===atelier)return {path:examples.atelier,name:'Atelier',credit:'Stephane Agullo · sa3d.fr'};
-  if(id===sample)return {path:samplePath,surface:examples.building,name:'Edificio',credit:'Vuelo de Matthew Guertin'};
-  if(id===apartment)return {path:examples.apartment,surface:examples.interior,name:'Apartamento',credit:'Escaneo de Tosolini Productions'};
-}
+const [{id:sample,path:samplePath},{id:apartment},{id:atelier}]=examples.tours;
+function example(id){return examples.tours.find(tour=>tour.id===id);}
 const {CLOUD_EXTENSIONS:extensions,isPanorama}=require('../../render-three/schema/asset-limits.js');
 const supported=path=>typeof path==='string'&&extensions.includes(path.split('.').pop().toLowerCase());
 const full=[0,0,0,1,1,1];
@@ -88,7 +83,7 @@ function validate(level,files){
   check(example(cloud.asset)||supported(files.get(cloud.asset)),'La nube de puntos debe ser un archivo SOG, PLY, LAS, LAZ o COPC del proyecto.');
   if(cloud.background==='panorama')check(isPanorama(files.get(cloud.panorama)),'El entorno requiere una imagen 360° del proyecto.');
   if(cloud.surface)check(/\.glb$/i.test(files.get(cloud.surface)||''),'La superficie requiere un GLB del proyecto.');
-  for(const view of cloud.views)tourMedia.validateMedia(view,files);
+  for(const view of cloud.views)tourMedia.validateMedia(view,files,examples.media);
   for(const view of cloud.views)if(view.photo){
     check(isPanorama(files.get(view.photo.asset)),'Falta la fotografía de «'+view.name+'».');
   }
@@ -97,44 +92,41 @@ function validate(level,files){
   }
 }
 function preset(){
-  return normalize({asset:sample,views:[
+  return normalize({asset:sample,views:examples.describe(sample,[
     {name:'Vista aérea',pos:[.78,.455,1.01],target:[0,-.045,0]},
     {name:'Acceso',pos:[.038,.012,.66],target:[0,-.008,.39]},
     {name:'Fachada lateral',pos:[.804,.135,.018],target:[.16,-.014,0]},
     {name:'Cubierta',pos:[.24,.94,-.58],target:[0,0,0]},
     {name:'A pie',pos:[0,-.0225,.49],target:[0,-.026,.37],walkStart:true}
-  ]});
+  ])});
 }
 // The LAZ and GLB use the same local metre frame. Turn survey elevations
 // into the normalized Y-up frame without rounding the saved viewpoints.
 function apartmentTour(){
   const at=(x,y,h)=>[(x+2.234)/26.682,(h-1.12)/26.682,(-2.3045-y)/26.682];
   const pose=(name,x,y,u,v)=>({name,pos:at(x,y,1.6),target:at(u,v,1.18)});
-  return normalize({asset:apartment,indoor:{floor:0},views:[
+  return normalize({asset:apartment,indoor:{floor:0},views:examples.describe(apartment,[
     {...pose('Comedor',2.38,-1.46,5.95,-.46),walkStart:true},
     pose('Sala',7.15,-1.14,4.05,-1.04),
     pose('Cocina',-.66,-3.45,-2.45,-6.1),
     pose('Estudio',-4.85,-1.23,-6.05,1.64),
     pose('Pasillo',-9.67,-1.18,-5,-1.18),
     pose('Habitación',-10.6,1.45,-13.75,.32)
-  ]});
+  ])});
 }
 // SA3D_R&D_XP47, SOG bounds after changing from camera axes to Y up.
 function atelierTour(){
   const at=(x,z,y)=>[(x-7.19803619)/65.77763367,(y-7.00517464)/65.77763367,(z+6.31186056)/65.77763367];
   const pose=(name,x,z,u,v,h=1.22)=>({name,pos:at(x,z,1.605),target:at(u,v,h)});
-  return normalize({asset:atelier,up:'y',indoor:{floor:.005,speed:.95},views:[
-    {...pose('Comedor',6.17,-5.38,8.29,-2.55),walkStart:true,cards:[
-      {kind:'info',title:'Explorar Atelier',body:'Estás en el comedor. Gira hacia el patio para ver cómo entra la luz. Elige una estancia en la parte inferior o abre el plano para caminar hasta ella.'},
-      {kind:'audio',title:'Audioguía del comedor',body:'La mesa separa la cocina de la sala. Mira hacia la cristalera para encontrar el patio y sigue el paso libre a la izquierda de las sillas.'}
-    ]},
+  return normalize({asset:atelier,up:'y',indoor:{floor:.005,speed:.95},views:examples.describe(atelier,[
+    {...pose('Comedor',6.17,-5.38,8.29,-2.55),walkStart:true},
     pose('Salón',6.05,-4.39,8.25,-6.05,1.15),
     pose('Cocina',6.22,-3.2,9.9,-2.4),
     pose('Vestíbulo',8.19,-4.29,13.32,-4.45),
     pose('Barra',10.02,-4.26,10.99,-1.93,1.12),
     pose('Estancia',10.84,-2.29,7.7,-4.55,1.18),
-    {...pose('Patio',9.61,-2.79,5.2,-3.7,1.25),ambience:{source:'birds',volume:.17}}
-  ]});
+    pose('Patio',9.61,-2.79,5.2,-3.7,1.25)
+  ])});
 }
 // Public fly-in. Stay in front of the surveyed facade, even between poses.
 function approach(){

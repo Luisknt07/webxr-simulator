@@ -362,10 +362,21 @@ async function checkAtelier(b,mobile){
     return stage?.dataset.appearance==='gaussian'&&Number(stage.dataset.gaussians)>1000&&!document.querySelector('.scan-walk').hidden;
   }),'No se mostró el interior 3DGS.',45000);
   assert.equal(await b.evaluate('document.querySelectorAll(".st-scan nav button").length'),7);
+  assert.deepEqual(await b.call(()=>Array.from(document.querySelectorAll('.scan-content-list button'),el=>el.dataset.kind)),['image','panorama','video','audio']);
   await click('.scan-info');
   await click('.scan-content-list button');
   await b.until(()=>b.evaluate('document.querySelector(".st-pano-card[open] h2")?.textContent==="Explorar Atelier"'),'Falta la ficha del comedor.');
+  await b.until(()=>b.evaluate('document.querySelector(".st-pano-card[open] img")?.naturalWidth>0'),'Falta la fotografía de la parada.');
   await click('.st-pano-card[open] header button');
+  await click('.scan-open-photos');
+  await b.until(()=>b.evaluate('document.querySelector(".st-card-sphere canvas:not([hidden])")?.width>0'),'Falta el panorama de la casa.');
+  await click('.st-pano-card[open] header button');
+  for(const type of ['audio','video']){
+    await click('.scan-info');
+    await click('.scan-content-list [data-kind='+type+']');
+    await b.until(()=>b.call(t=>document.querySelector('.st-pano-card[open] '+t)?.currentTime>0,type),'No se pudo reproducir '+type);
+    await click('.st-pano-card[open] header button');
+  }
   if(mobile){
     const position=await b.call(()=>{
       const stick=document.querySelector('.scan-stick').getBoundingClientRect();
@@ -935,6 +946,8 @@ async function run() {
         if(screen==='inicio') {
           assert(!items.some(item=>/demo-(?:scene|shared)\.js|museum-scene\.js|(?:original-hall|vr-robot-dispatch)\.json/.test(item.name)));
           assert(items.some(item=>item.name==='cover.jpg'));
+          assert.deepEqual(await b.call(()=>Array.from(document.querySelectorAll('#welcome .tour-picks a'),a=>a.dataset.tour)),['edificio','apartamento','atelier']);
+          assert(!items.some(item=>item.name.includes('/clouds/tours/')&&!item.name.endsWith('.webp')),'El inicio anticipó una descarga multimedia.');
         }
         else {
           const museum=screen==='demostracion';

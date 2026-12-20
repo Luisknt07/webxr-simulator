@@ -1,98 +1,9 @@
 'use strict';
 
-const THREE=require('three');
+const viewport=require('../../../navigation-ui/PanoramaViewport.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
-const rad=Math.PI/180;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const round=v=>Math.round(v*10)/10;
-
-// Author and visitor use the same sphere orientation. A ray through the exact
-// canvas pixel yields world longitude and latitude, even near the seam.
-function viewport(host,onPick,onView){
-  const renderer=new THREE.WebGLRenderer({antialias:true});
-  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(72,1,.01,100);
-  const surface=new THREE.Mesh(new THREE.SphereBufferGeometry(50,64,40).scale(-1,1,1),new THREE.MeshBasicMaterial({toneMapped:false}));
-  surface.rotation.y=-Math.PI/2;
-  scene.add(surface);
-  renderer.outputEncoding=THREE.sRGBEncoding;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
-  const canvas=renderer.domElement;
-  host.prepend(canvas);
-  const ray=new THREE.Raycaster(),v=new THREE.Vector3();
-  let serial=0,pins=[],origin,view={yaw:0,pitch:0},loaded=false;
-  function draw(){
-    camera.rotation.set(view.pitch*rad,-view.yaw*rad,0,'YXZ');
-    camera.updateMatrixWorld();
-    if(loaded)renderer.render(scene,camera);
-    for(const {p,b} of pins){
-      const y=p.yaw*rad,a=p.pitch*rad;
-      v.set(Math.sin(y)*Math.cos(a),Math.sin(a),-Math.cos(y)*Math.cos(a)).project(camera);
-      b.hidden=!loaded||v.z>1||Math.abs(v.x)>1||Math.abs(v.y)>1;
-      b.style.left=50*(1+v.x)+'%';b.style.top=50*(1-v.y)+'%';
-    }
-    onView(view);
-  }
-  const observer=new ResizeObserver(()=>{
-    const {clientWidth:w,clientHeight:h}=host;
-    if(w&&h){
-      renderer.setSize(w,h,false);
-      camera.aspect=w/h;camera.updateProjectionMatrix();draw();
-    }
-  });
-  observer.observe(host);
-  canvas.onpointerdown=e=>{
-    if(!loaded||e.button!==0)return;
-    canvas.setPointerCapture(e.pointerId);
-    origin={id:e.pointerId,x:e.clientX,y:e.clientY,...view};
-  };
-  canvas.onpointermove=e=>{
-    if(!origin||origin.id!==e.pointerId)return;
-    const dx=e.clientX-origin.x,dy=e.clientY-origin.y;
-    if(!origin.moved&&Math.hypot(dx,dy)<5)return;
-    origin.moved=true;
-    const units=2*Math.tan(camera.fov*rad/2)/camera.zoom/canvas.clientHeight/rad;
-    view={yaw:tour.offset(origin.yaw-dx*units),pitch:clamp(origin.pitch+dy*units,-85,85)};
-    draw();
-  };
-  canvas.onpointerup=e=>{
-    if(!origin||origin.id!==e.pointerId)return;
-    const tap=!origin.moved;origin=null;
-    if(!tap)return;
-    const r=canvas.getBoundingClientRect();
-    ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},camera);
-    const d=ray.ray.direction;
-    onPick({yaw:round(Math.atan2(d.x,-d.z)/rad),pitch:round(clamp(Math.asin(d.y)/rad,-85,85))});
-  };
-  canvas.onpointercancel=canvas.onlostpointercapture=()=>{origin=null;};
-  canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-Math.sign(e.deltaY)*.14));};
-  function zoom(scale){camera.zoom=clamp(camera.zoom*scale,.85,4);camera.updateProjectionMatrix();draw();}
-  return {
-    zoom,draw,
-    pins(items){pins=items;draw();},
-    center(p){view={yaw:p.yaw,pitch:p.pitch};draw();},
-    get view(){return {yaw:round(view.yaw),pitch:round(view.pitch)};},
-    async load(url,initial,isMovie){
-      const token=++serial;
-      loaded=false;canvas.hidden=true;
-      let img;
-      try{
-        if(isMovie)img=await require('../../../navigation-ui/LocalVideo.cjs').poster(url);
-        else{img=new Image();img.src=url;await img.decode();}
-      }catch(_){if(serial===token)throw Error('No se pudo abrir esta foto. Comprueba el archivo.');return;}
-      if(serial!==token)return;
-      const texture=new THREE.Texture(img);
-      texture.encoding=THREE.sRGBEncoding;texture.generateMipmaps=false;
-      texture.minFilter=THREE.LinearFilter;texture.needsUpdate=true;
-      surface.material.map?.dispose();surface.material.map=texture;
-      loaded=true;view=initial;camera.zoom=1;camera.updateProjectionMatrix();
-      canvas.hidden=false;draw();
-    },
-    dispose(){
-      serial++;observer.disconnect();surface.geometry.dispose();surface.material.map?.dispose();
-      surface.material.dispose();renderer.dispose();renderer.forceContextLoss?.();
-    }
-  };
-}
 
 module.exports=function editPoints({editor,stops,index,node,button,field,select,assertCurrent,save,container,importMedia,allowAmbience}){
   const rows=tour.editable(stops);

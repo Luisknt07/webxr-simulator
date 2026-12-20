@@ -172,7 +172,7 @@ class CloudXR {
     }
     if(tracked||focus==null){this.dwell=null;this.dwellFired=false;this.cursor.scale.setScalar(1);}
     this.drawPanel(items,focus,now);
-    this.ui.media?.drawXR(panel,now);
+    this.ui.media?.drawXR(panel,now,this);
   }
   step(frame,dt,now){
     if(this.session.visibilityState==='hidden'){this.lastHead=null;return false;}

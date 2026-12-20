@@ -1,3 +1,4 @@
+import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import {mountGallery} from './Gallery.js';
 import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from './GalleryData.mjs';
 import {createWelcomeNavigation} from './WelcomeNavigation.mjs';
@@ -90,11 +91,33 @@ async function openRooms(id){
 }
 byId('rooms-access').addEventListener('click',()=>openRooms(activeBrowser?.context.publicSceneId || PUBLIC_SCENE_ID));
 
+function selectedTour(){
+  const key=new URL(location.href).searchParams.get('recorrido');
+  return samples.tours.find(t=>t.slug===key);
+}
+
+function showTours(screen){
+  const host=document.querySelector('#'+screen+' .tour-picks');
+  if(!host)return;
+  host.hidden=sceneFeatures?.tour360===false;
+  if(host.hidden||host.childElementCount)return;
+  const heading=document.createElement('h2');heading.textContent='Recorridos 3D';host.append(heading);
+  const detail=document.createElement('small');detail.textContent='360° · Vídeo · Audioguía';heading.append(detail);
+  for(const t of samples.tours){
+    const link=document.createElement('a'),img=document.createElement('img');
+    const title=document.createElement('strong'),description=document.createElement('span');
+    link.href='?recorrido='+t.slug+'#demostracion';link.dataset.tour=t.slug;
+    img.alt='';img.loading='lazy';img.decoding='async';img.src=t.poster;
+    title.textContent=t.title;description.textContent=t.subtitle;
+    link.append(img,title,description);host.append(link);
+  }
+}
+
 async function start(isCurrent, id = PUBLIC_SCENE_ID) {
   if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
-  if (accountUserId) {
+  if (accountUserId && !(id===PUBLIC_SCENE_ID && selectedTour())) {
     // The workspace player and editor resolve the same account original. It can
     // contain assets that the static viewer is deliberately unable to render.
     window.location.replace(demoPlayURL(document.baseURI, id).href);
@@ -141,6 +164,7 @@ try {
   gallery = mountGallery({document, configuration, baseURI: document.baseURI, fetcher: (url, options) => fetch(url, options), workspaceURL, onAccess: openAccess,
     onStateChange(state) {
       sceneFeatures = state.sceneFeatures || configuration.sceneFeatures || {};
+      if(navigation)showTours(navigation.getStats().screen);
       accountUserId = state.backend && state.user ? state.user.id : '';
       const target = state.user && state.backend ? new URL('/play', document.baseURI).href : workspaceURL || '#workspace-access';
       practiceURL=state.backend?target:workspaceURL;
@@ -154,6 +178,13 @@ try {
     demoIds: PUBLIC_SCENE_IDS,
     showScreen(screen, {loading}) {
       document.querySelector('.viewer-header').dataset.screen=screen;
+      if(screen!=='demo'){
+        if(selectedTour()){
+          const clean=new URL(location.href);clean.searchParams.delete('recorrido');
+          window.history.replaceState(history.state,'',clean);
+        }
+        showTours(screen);
+      }
       gallery.hide(); byId('welcome').hidden = screen !== 'welcome';
       document.body.classList.remove('welcome-open', 'gallery-open', 'scene-active', 'ready', 'driving', 'immersive');
       byId('loading').hidden = !loading; byId('loading').classList.remove('failed'); byId('retry').hidden = true;

@@ -74,10 +74,10 @@ function audioTrack(settings){
   return track;
 }
 
-function validateMedia(stop,files){
+function validateMedia(stop,files,examples){
   if(stop.ambience?.source==='file'&&!isAudio(files.get(stop.ambience.asset)))throw Error('Falta el audio ambiental de «'+(stop.title||stop.name)+'».');
   for(const p of stop.points||stop.cards||[])for(const [type,test] of Object.entries(media)){
-    if(p[type]&&!test(files.get(p[type])))throw Error('Revisa el archivo de «'+p.title+'».');
+    if(p[type]&&!test(examples?.get(p[type])?.path||files.get(p[type])))throw Error('Revisa el archivo de «'+p.title+'».');
   }
 }
 function content(view){
@@ -88,6 +88,10 @@ function content(view){
     result.cards=view.cards.map(card=>{
       if(!card||!['image','info','audio','video','web'].includes(card.kind))throw Error('Ficha 3D no válida.');
       const {yaw,pitch,...data}=hotspot({...card,yaw:0,pitch:0});
+      if(card.panorama!==undefined){
+        if(typeof card.panorama!=='boolean'||card.panorama&&!data.image)throw Error('Añade una imagen para el panorama 360°.');
+        if(card.panorama)data.panorama=true;
+      }
       return data;
     });
   }

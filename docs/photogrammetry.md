@@ -1,5 +1,21 @@
 # De una captura a un recorrido 3D
 
+## Identificar y personalizar las tres visitas
+
+En **Inicio → Recorridos 3D** o **Ver galería** elige una miniatura. Cada una abre un lugar distinto.
+
+| Recorrido | Cómo reconocerlo | Paradas | Vista 360° |
+| --- | --- | --- | --- |
+| [Edificio](https://luisknt07.github.io/webxr-simulator/?recorrido=edificio#demostracion) | Exterior de dron con estacionamiento, columnas de ladrillo y cubierta técnica. Nube COPC y superficie texturizada. | 5 | Acceso |
+| [Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion) | Apartamento con cocina blanca, estudio de madera y pasillo. Nube LAZ y superficie texturizada. | 6 | Comedor |
+| [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) | Casa con lámparas de fibras y patio acristalado. Gaussianas 3D en un archivo SOG. | 7 | Comedor |
+
+En cada parada abre **Multimedia**. La primera ficha muestra una imagen de esa vista, su explicación y la fuente del modelo. Las otras tres ofrecen el panorama, el vídeo y la audioguía con transcripción del lugar. Cada recorrido reutiliza estos tres archivos en todas sus paradas. **Ver 360°** abre directamente el panorama indicado en la tabla. Ciérralo para volver a la posición anterior. El botón de ambiente controla el fondo por separado.
+
+Las imágenes, las esferas 4096 × 2048 y los vídeos sin sonido se renderizaron desde los modelos. La narración es sintética y los ambientes son ilustrativos. Los archivos de presentación tienen encuadres separados y cortes. Para reconstruir un lugar utiliza las tomas originales que se solapan. Consulta los [créditos de las capturas](../modules/turismo/assets/clouds/NOTICE.txt).
+
+En **Studio → Entorno → Fotogrametría · Recorrido 3D**, elige la miniatura y abre **Editar nube y recorrido**. Selecciona una parada y despliega **Contenido y ambiente**. Puedes cambiar o eliminar fichas, subir archivos propios, probar el sonido y reemplazar el material de una sola parada. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. Se conserva la referencia al recurso compartido mientras lo reutilices.
+
 ## Reconstrucción local desde fotos en Studio
 
 El servidor privado usa [PyCOLMAP 4.2.1](https://pypi.org/project/pycolmap/4.2.1/) para encontrar correspondencias, estimar cámaras y corregir la lente. [Brush 0.3.0](https://github.com/ArthurBrussee/brush/releases/tag/v0.3.0) entrena las gaussianas en la GPU del servidor. El visor de GitHub Pages reproduce y exporta imágenes de recorridos publicados. La preparación del modelo requiere Studio y su API.
@@ -19,6 +35,8 @@ Desde otro dispositivo, las fotografías viajan al servidor de Studio donde inic
 | Fotos o vídeo normal de un móvil, cámara o dron inclinado | **Fotos** o **Vídeo** | Se estiman la posición y la lente de las vistas. Las referencias se rectifican al preparar el modelo. |
 | Pasadas sobre un terreno con cámara hacia abajo | **Dron** o **Vídeo de dron** | La dirección media de observación determina la vertical del terreno. La escala sigue siendo relativa. |
 | Una nube o un modelo ya calculado | **Importar SOG, PLY, LAS, LAZ o COPC** | Recorrido por el modelo existente, con opción de asociar una malla GLB o una visita 360°. |
+
+Para hacer una nube con móvil o con dron puedes empezar con fotos normales. Desplázate entre tomas y procura que cada detalle aparezca desde [al menos tres posiciones](https://colmap.github.io/tutorial.html). Para cubrir un terreno con el dron mirando hacia abajo, [PIX4D recomienda como punto de partida](https://support.pix4d.com/hc/how-to-verify-that-there-is-enough-overlap-between-images-pix4dcloud) un 75 % de solape frontal y un 60 % lateral. Para fachadas, combina varias alturas y ángulos con **Fotos**. Si el dron produce esferas completas desde distintos lugares, elige **Fotos 360°**.
 
 Para panoramas usa una imagen equirectangular completa, de ancho doble que el alto. Si tu cámara guarda dos círculos de ojo de pez o un formato propietario, primero exporta el panorama unido. Studio admite JPG, PNG y WebP. Para vídeo esférico directo usa MP4 o WebM compatibles con el dispositivo. Para extraer vistas también puedes elegir MOV o M4V si el navegador sabe decodificarlos. Exporta RAW o DNG a JPG o PNG antes de importar.
 
@@ -47,6 +65,7 @@ Los límites son 48 MiB y 64 megapíxeles por archivo, 1,5 GiB por lote y cuatro
 ### Personalizar la visita y probarla
 
 - En una vista 3D abre **Contenido y ambiente → Añadir ficha**. Añade título, texto, imagen, vídeo, una audioguía grabada y un enlace HTTPS. Puedes cargar archivos o reutilizar los de Recursos, previsualizar y quitar cada ficha. Se admiten hasta 12 por vista. La lectura de texto depende de las voces instaladas en el dispositivo.
+- En una ficha con imagen puedes dejar la proyección plana o marcar **Imagen panorámica 360°** para explorarla con el ratón, el dedo o en RV. La proporción 2:1 es necesaria. Comprueba que se vea el entorno completo antes de guardar. Una foto normal recortada a ese tamaño se deformará al envolverla en una esfera.
 - Elige el ambiente heredado del nivel, silencio, una pista predefinida o un archivo del proyecto. Ajusta volumen, velocidad y repetición. El control de ambiente del visitante es independiente del reproductor de la ficha. Al salir de una parada se detiene su contenido. En RV abre **Fichas** en el panel del recorrido 3D.
 - En **Recorrido 360° → Editar puntos y vistas 360°**, coloca las etiquetas sobre el encuadre. Para vídeo se usa un fotograma de referencia. El punto conserva su dirección angular durante el vídeo y no sigue automáticamente un objeto en movimiento. Añade una segunda parada para colocar enlaces entre ambas.
 - En **Probar**, arrastra para mirar y usa la palanca táctil para caminar en cualquier dirección. Cerca del centro te moverás despacio. En escritorio usa W, A, S y D. Fuera de una planta, E y Q cambian la altura. En interiores puedes marcar el suelo o usar el plano. Las vistas 360° calibradas enlazan sus fotos con un fundido orientado. En saltos cortos se compensa el cambio de perspectiva con una cuadrícula de 64 × 32 distancias relativas por foto, derivada de las observaciones trianguladas. En zonas ocultas o con escasos puntos todavía pueden verse bordes dobles. La cuadrícula sirve para la transición y carece de precisión topográfica. Al caminar libremente, ver en estéreo o inspeccionar los puntos, se aprecia la calidad de la reconstrucción real.
@@ -59,9 +78,9 @@ En el visor abre **Vista → Exportar imagen · 4K y 8K**. En el editor está en
 
 ## Atelier con Gaussian Splatting 3D
 
-Abre [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) o usa **Sala principal → Menú → Atelier · Interior 3DGS**. **Cine** recorre siete vistas desde el comedor hasta el ventanal del patio. Pulsa **Plano** para elegir un destino. En **Vista → Representación** puedes alternar entre la reconstrucción, los puntos continuos y los centros individuales. Es otra vivienda, independiente del [apartamento de Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion).
+Abre [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) o usa **Sala principal → Menú → Atelier · Casa con patio**. **Cine** recorre siete vistas desde el comedor hasta el ventanal del patio. Pulsa **Plano** para elegir un destino. En **Vista → Representación** puedes alternar entre la reconstrucción, los puntos continuos y los centros individuales. Es otra vivienda, independiente del [apartamento de Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion).
 
-En Studio, abre **Entorno → Fotogrametría · Recorrido 3D** y selecciona **Probar Atelier · Interior 3DGS** o importa tu SOG o PLY. En **Editar nube y recorrido**, comprueba el eje vertical, el suelo y la escala. Añade vistas desde las zonas bien cubiertas, marca la entrada y prueba todas las conexiones con **Cine**. Guarda el recorrido, aplica el entorno y guarda el proyecto. Para comparar los acabados de la misma captura, usa el color original. Un GLB vinculado tiene prioridad en la representación automática.
+En Studio, abre **Entorno → Fotogrametría · Recorrido 3D** y selecciona **Atelier · Casa con patio · 3DGS** o importa tu SOG o PLY. En **Editar nube y recorrido**, comprueba el eje vertical, el suelo y la escala. Añade vistas desde las zonas bien cubiertas, marca la entrada y prueba todas las conexiones con **Cine**. Guarda el recorrido, aplica el entorno y guarda el proyecto. Para comparar los acabados de la misma captura, usa el color original. Un GLB vinculado tiene prioridad en la representación automática.
 
 El modelo [SA3D_R&D_XP47 de Stephane Agullo](https://github.com/playcanvas/engine/blob/main/examples/assets/splats/apartment.txt) se distribuye bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). El [archivo de PlayCanvas](https://github.com/playcanvas/engine/blob/main/examples/assets/splats/apartment.sog) conserva sus 661 466 gaussianas y pesa 8,38 MB. Se descarga al abrir el recorrido. El nombre Atelier, el plano, la ruta y las cámaras corresponden a esta adaptación. Las distancias son aproximadas.
 
@@ -91,7 +110,7 @@ ns-export gaussian-splat --load-config ruta/config.yml --output-dir exportacion
 
 ## Recorrer el apartamento por dentro
 
-En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion) abre **Sala principal → Menú → Apartamento 3D · Interior**. El apartamento es una captura independiente del edificio del dron y de la iglesia en 360°. Los archivos de esta visita se descargan al abrirla.
+En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion) abre **Sala principal → Menú → Kirkland · Apartamento**. El apartamento es una captura independiente del edificio del dron y de la iglesia en 360°. Los archivos de esta visita se descargan al abrirla.
 
 - Arrastra para mirar. Usa las flechas táctiles o WASD para caminar. **Vista → Representación** permite comparar la superficie fotográfica con la nube individual o suavizada.
 - Abre **Plano**. La flecha amarilla marca tu posición y hacia dónde miras. Pulsa un número o una zona clara para ver el trayecto y su longitud aproximada. Confirma con **Ir aquí**. También puedes hacer doble clic o doble toque en el suelo despejado que tienes delante.
@@ -100,7 +119,7 @@ En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion)
 
 ### Preparar una planta en Studio
 
-1. Abre **Entorno → Fotogrametría · Recorrido 3D** y pulsa **Probar apartamento interior** o selecciona tu archivo. Revisa el eje vertical, la escala y el origen común de la nube y su GLB.
+1. Abre **Entorno → Fotogrametría · Recorrido 3D** y pulsa **Kirkland · Apartamento escaneado** o selecciona tu archivo. Revisa el eje vertical, la escala y el origen común de la nube y su GLB.
 2. En **Editar nube y recorrido → Ajustes → Escala, colisiones y acceso**, activa **Recorrido interior a nivel de suelo**. El campo **Cota del suelo** usa la coordenada vertical original de la captura. Si queda vacío, se estima la superficie horizontal más frecuente de la mitad inferior visible. Comprueba la cota mostrada en Ajustes y corrígela si se detecta una mesa u otra planta.
 3. Ajusta la altura de los ojos entre 1 y 2 m y la velocidad entre 0,4 y 2 m/s. En modo de órbita, abre **Plano**, selecciona una posición libre y pulsa **Colocar aquí**. Orienta la cámara, guarda la vista y márcala como **Entrada a pie y en RV**.
 4. Recorre las habitaciones, añade vistas y prueba el paso por cada puerta. Usa barreras en cristales y huecos de captura. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto.
@@ -111,7 +130,7 @@ La muestra parte del [escaneo de un apartamento en Kirkland de Tosolini Producti
 
 ## Probar el edificio
 
-Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracion), entra en **Sala principal** y elige **Menú → Edificio 3D · Nube de puntos**. Pulsa **Recorrer** para pasar de la vista aérea al acceso, la fachada lateral, la cubierta y la entrada a pie. El archivo del edificio se descarga al abrir el visor. Con **Cerrar** vuelves a la sala.
+Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracion), entra en **Sala principal** y elige **Menú → Edificio · Vuelo de dron**. Pulsa **Recorrer** para pasar de la vista aérea al acceso, la fachada lateral, la cubierta y la entrada a pie. El archivo del edificio se descarga al abrir el visor. Con **Cerrar** vuelves a la sala.
 
 - **Orbitar** permite rodear el punto de interés. Arrastra para girar. Acerca con la rueda o separando los dedos y desplázate con el botón derecho o dos dedos. Haz doble clic o doble toque sobre una superficie para enfocar un detalle.
 - **Caminar** permite explorar a la altura que elijas. Arrastra para mirar y usa el mando táctil para avanzar, retroceder, moverte lateralmente o ajustar la altura. En teclado usa WASD, E para subir y Q para bajar. Mayús acelera.
@@ -120,7 +139,7 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 ## Ver la fachada y entrar en un interior
 
 - En **Edificio 3D**, pulsa **A pie** para ver de cerca la entrada del edificio del dron. **Vista → Representación** permite alternar entre la superficie fotográfica, los puntos continuos y los puntos individuales. Altitud y monocromo muestran los puntos originales. Los recortes se aplican en ambos modos. Las colisiones y el enfoque se calculan sobre la nube.
-- Pulsa **Otra visita 360°** o elige **Menú → Plaza e interior 360°** en la sala. Es una segunda ubicación. Toca **Entrar** en la escalera de la iglesia. Desde la nave, usa **Salir a la plaza** para volver. Puedes mirar en cualquier dirección y ampliar la imagen desde ambas posiciones.
+- Para visitar otra ubicación, cierra el edificio y elige **Menú → Plaza e interior 360°** en la sala. Toca **Entrar** en la escalera de la iglesia. Desde la nave, usa **Salir a la plaza** para volver. Puedes mirar en cualquier dirección y ampliar la imagen desde ambas posiciones.
 - Para adaptar esta segunda visita en Studio, abre **Entorno → Recorrido 360°** en un nivel sin paradas. Pulsa **Probar plaza e interior 360°**. Las fotos quedan en Recursos. Edita los enlaces, la orientación de llegada y las fichas. Aplica el entorno y guarda el proyecto.
 
 ## Reproducir la toma de cámara
@@ -150,7 +169,7 @@ Para combinar exterior e interior de una misma propiedad, enlaza la vista de la 
 ## Crear una visita en Studio
 
 1. En el [editor local](http://localhost:8081/editor), abre un proyecto, elige el nivel y entra en **Entorno → Fotogrametría · Recorrido 3D**. Habilita la función de recorridos 360° del nivel para que los visitantes tengan acceso.
-2. Elige **Probar edificio capturado con dron**, importa tu archivo o selecciónalo entre los recursos del proyecto. Cada nivel admite una nube y su propio recorrido. En **Recursos** puedes previsualizar las capturas antes de asignarlas.
+2. Elige **Edificio · Exterior con dron**, importa tu archivo o selecciónalo entre los recursos del proyecto. Cada nivel admite una nube y su propio recorrido. En **Recursos** puedes previsualizar las capturas antes de asignarlas.
 3. Si vas a combinar la vista exterior con interiores, añade las panorámicas en **Recorrido 360°**. Para una vivienda, prepara por ejemplo el vestíbulo, la sala y el patio. Mantén el mismo sentido de avance entre fotos y coloca el siguiente destino sobre la puerta o el camino visible.
 4. En **Editar nube y recorrido**, elige primero el eje vertical, normalmente Z en topografía o Y en modelos 3D. Ajusta el color, el tamaño de los puntos y el detalle. Prueba el modo adaptable en el dispositivo de destino.
 5. En **Recortar, ocultar y añadir barreras** ajusta los mínimos y máximos de X, Y y Z por porcentaje. Deja los límites activos para conservar solo una planta o pulsa **Ocultar este volumen** para excluir el interior de la selección. Puedes excluir ocho zonas, recuperar la última y restablecer los límites. Los ajustes conservan el archivo original.

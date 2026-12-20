@@ -1,3 +1,13 @@
+Multimedia for the three 3D visits (tours/).
+Numbered WebP stills, 360-degree JPEG panoramas and silent MP4 fly-throughs
+were rendered in SmartTwin from the credited scenes below. These are views
+of the reconstructions, not original camera or drone footage.
+edificio — Matthew Guertin, apartment (apartamento) — Tosolini Productions,
+atelier — Stephane Agullo. Visual derivatives shared under CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+Spanish narration (WAV) from the SmartTwin scripts, local synthetic voice.
+The ambient sounds are illustrative. No affiliation or endorsement implied.
+
 Atelier · SA3D_R&D_XP47 by Stephane Agullo (https://sa3d.fr).
 Original https://superspl.at/view?id=cdcec084
 License CC BY 4.0 https://creativecommons.org/licenses/by/4.0/

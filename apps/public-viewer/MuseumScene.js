@@ -656,7 +656,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       const preset=tours.get(name);
       if(!preset||stopped||scan||ctx.vrMode||loading||ctx.sceneFeatures?.tour360===false)return;
       ctx.publicDialogOpen=true;ctx.input.reset();
-      scan=openCloudTour({config:preset(),onPhotos:openPhotos,mixer:ctx.sceneAudio,
+      scan=openCloudTour({config:preset(),mixer:ctx.sceneAudio,
         onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
     };
     controls = mountPublicControls(browser,{

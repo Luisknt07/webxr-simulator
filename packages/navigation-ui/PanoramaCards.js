@@ -1,4 +1,5 @@
 import tour from '../project-model/shared/panorama-tour.cjs';
+import viewport from './PanoramaViewport.cjs';
 
 export function element(tag,parent,text,className) {
   const node=document.createElement(tag);
@@ -21,6 +22,8 @@ export default class PanoramaCards {
     dialog.onkeydown=e=>e.stopPropagation();
   }
   file(id,kind) {
+    const sample=this.ctx.tourAssets?.get(id);
+    if(sample&&tour.media[kind](sample.name))return sample.path;
     const library=this.ctx.editor?.library;
     const entry=library?.getEntry(id);
     if(!entry?.id||!tour.media[kind](entry.name))throw Error('Falta el recurso multimedia del proyecto.');
@@ -73,7 +76,29 @@ export default class PanoramaCards {
     if(button)button.textContent='Detener lectura';
     window.speechSynthesis.speak(utterance);
   }
+  openPanorama(panel,point){
+    const host=element('div',panel,undefined,'st-card-sphere');
+    const status=element('small',panel,'Cargando panorama…');
+    const view=this.panorama=viewport(host);
+    view.canvas.tabIndex=0;view.canvas.setAttribute('aria-label','Panorama interactivo. Arrastra o usa las flechas para mirar.');
+    const actions=element('footer',panel);
+    const turn=(yaw,pitch=0)=>view.center({yaw:tour.offset(view.view.yaw+yaw),pitch:Math.max(-85,Math.min(85,view.view.pitch+pitch))});
+    for(const [text,title,fn] of [['←','Mirar a la izquierda',()=>turn(-35)],['→','Mirar a la derecha',()=>turn(35)],
+      ['Centrar','Restablecer la vista',()=>view.reset()],['−','Alejar',()=>view.zoom(.8)],['+','Acercar',()=>view.zoom(1.25)]]){
+      const key=element('button',actions,text);key.type='button';key.title=title;key.setAttribute('aria-label',title);key.onclick=fn;
+    }
+    view.canvas.onkeydown=e=>{
+      const d={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,12],ArrowDown:[0,-12]}[e.key];
+      if(d){e.preventDefault();turn(...d);}
+    };
+    view.load(this.file(point.image,'image'),{yaw:0,pitch:0}).then(()=>{
+      if(this.panorama===view)status.textContent='Arrastra para mirar. Amplía con dos dedos o con la rueda.';
+    }).catch(error=>{
+      if(this.panorama===view){view.dispose();this.panorama=null;host.hidden=actions.hidden=true;status.textContent=error.message;}
+    });
+  }
   close(){
+    this.panorama?.dispose();this.panorama=null;
     this.stopVoice();
     for(const player of this.dialog.querySelectorAll('audio,video')){
       player.pause();player.removeAttribute('src');player.load();
@@ -89,11 +114,13 @@ export default class PanoramaCards {
     try {
       const panel=element('article',dialog);
       const top=element('header',panel);
-      element('small',top,tour.types[point.kind]);
+      element('small',top,point.panorama?'Panorama 360°':tour.types[point.kind]);
       const close=element('button',top,'×');
       close.setAttribute('aria-label','Cerrar ficha');close.onclick=()=>this.close();
       element('h2',panel,point.title);
-      if(point.image || point.poster){
+      if(point.panorama){
+        if(!this.ctx.vrMode)this.openPanorama(panel,point);
+      }else if(point.image || point.poster){
         const img=element('img',panel);
         img.alt=point.title;
         img.src=point.poster||this.file(point.image,'image');

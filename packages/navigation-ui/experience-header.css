@@ -632,3 +632,21 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-scan .scan-floor-row button{flex:none}.st-scan .scan-floor-top button{font-size:19px;min-width:38px;padding:4px 10px}
 @media(max-width:700px){.scan-floor{left:9px;bottom:145px}.scan-walk.indoor{right:9px;bottom:142px}.st-scan .scan-credit{font-size:9px}}
 @media(max-height:500px){.scan-floor{bottom:100px;width:132px}.scan-floor.expanded{max-height:96%;overflow:auto}}
+
+.st-scan .scan-content-list{min-width:min(76vw,246px);max-height:min(49dvh,320px)}
+.st-scan .scan-content-list button{display:grid;gap:2px;justify-items:start;padding:8px 12px;min-height:56px}
+.st-scan .scan-content-list small{color:#98ebdc;font-size:10px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+.st-scan .scan-content-list span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.st-scan .scan-contents button:is(:hover,:focus-visible,[aria-expanded=true]){background:#22605d;color:#fff}
+.st-pano-card:has(.st-card-sphere,video){width:min(94vw,840px)}
+.st-pano-card:has(.st-card-sphere) footer{justify-content:center;gap:6px;margin-top:10px}
+.st-pano-card .st-card-sphere{height:clamp(180px,51dvh,475px);width:100%;margin:0 auto 10px;position:relative;overflow:hidden;background:#031c22;border-radius:14px}
+.st-card-sphere canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.st-card-sphere canvas:active{cursor:grabbing}
+.st-card-sphere canvas:focus-visible{outline:2px solid #8effdf;outline-offset:-2px}
+.st-pano-card .st-card-sphere ~ footer button{font-size:16px;min-width:42px;min-height:42px;padding:5px 12px}
+.st-pano-card .st-card-sphere[hidden],.st-pano-card footer[hidden]{display:none}
+@media(max-width:460px){
+ .st-pano-card:has(.st-card-sphere) article{padding:8px 12px 15px}
+ .st-pano-card .st-card-sphere ~ footer button{padding:4px 8px;font-size:14px;min-width:36px}
+}

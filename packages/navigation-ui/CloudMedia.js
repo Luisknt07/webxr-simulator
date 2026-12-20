@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import {loadPanorama,panoramaSphere} from '../render-three/src/PanoramaTexture.js';
+import samples from '../project-model/shared/tour-samples.cjs';
+import {checkSize} from '../project-model/shared/panorama-tour.cjs';
 import media from '../project-model/shared/tour-media.cjs';
 import PanoramaCards from './PanoramaCards.js';
 import dom from './TourMapDialog.cjs';
@@ -13,19 +16,21 @@ const choices=(parent,name,label,items,value,change)=>{
 };
 
 export class CloudMedia {
-  constructor({header,library,mixer,room,notice,stop,importFile,edit}){
-    Object.assign(this,{library,mixer,room,notice,stop,importFile,edit});
-    this.ctx={editor:{library},sceneAudio:mixer,vrMode:false};
+  constructor({header,asset,library,mixer,room,notice,stop,importFile,edit}){
+    Object.assign(this,{asset,library,mixer,room,notice,stop,importFile,edit});
+    this.ctx={tourAssets:samples.media,editor:{library},sceneAudio:mixer,vrMode:false};
     this.cards=new PanoramaCards(this.ctx,notice);
     this.active=true;this.ui={cards:this.cards};
     if(mixer&&!edit)mixer.cloudTour=this;
     const menu=this.menu=node(header,'div',undefined,'scan-contents');
-    this.open=action(menu,'Contenido',()=>{
+    this.open=action(menu,'Multimedia',()=>{
       if(this.items.length===1)this.show(0);else this.list.hidden=!this.list.hidden;
+      this.open.setAttribute('aria-expanded',String(!this.list.hidden));
     },'scan-info');
     this.sound=action(menu,'Ambiente',()=>this.toggle());
     this.list=node(menu,'div',undefined,'scan-content-list');this.list.hidden=true;
     this.open.hidden=this.sound.hidden=true;
+    this.open.setAttribute('aria-expanded','false');
   }
   get items(){return this.view?.cards||[];}
   toggle(){
@@ -45,9 +50,15 @@ export class CloudMedia {
     }
     const items=this.items;
     this.open.hidden=!items.length;
-    this.open.textContent=items.length===1?items[0].title:'Contenido · '+items.length;
+    this.open.textContent=items.length===1?items[0].title:'Multimedia · '+items.length;
     this.list.replaceChildren();
-    items.forEach((card,i)=>action(this.list,card.title,()=>this.show(i)));
+    this.open.setAttribute('aria-expanded',String(!this.list.hidden));
+    items.forEach((card,i)=>{
+      const button=action(this.list,'',()=>this.show(i));
+      button.dataset.kind=card.panorama?'panorama':card.kind;
+      node(button,'small',card.panorama?'Panorama 360°':media.types[card.kind]);
+      node(button,'span',card.title);
+    });
     if(!items.length)this.list.hidden=true;
   }
   tick(){
@@ -65,12 +76,18 @@ export class CloudMedia {
   }
   show(index,xr=false){
     const card=this.items[index];if(!card)return;
-    this.stop();this.list.hidden=true;this.index=index;
+    this.stop();this.close();this.list.hidden=true;this.index=index;this.pages=0;this.display=null;
+    this.open.setAttribute('aria-expanded','false');
     this.ctx.vrMode=xr;this.cards.open(card);
   }
   close(){
     this.cards.close();this.ctx.vrMode=false;
     if(this.board)this.board.visible=false;
+    this.pendingSphere=null;
+    if(this.sphere){
+      this.sphere.parent?.remove(this.sphere);this.sphere.material.map.dispose();
+      this.sphere.material.dispose();this.sphere.geometry.dispose();this.sphere=null;
+    }
   }
   dispose(){
     this.close();this.cards.dispose();this.active=false;
@@ -86,7 +103,8 @@ export class CloudMedia {
       summary.textContent='Contenido y ambiente · '+this.items.length+' fichas';
     };
     const res=(key,label,obj,field=key,onSet=()=>{})=>{
-      const entries=(this.library?.imports||[]).filter(e=>media.media[key](e.name||e.path));
+      const examples=field==='asset'?[]:Array.from(samples.media.values()).filter(e=>e.tour===this.asset||e.id===obj[field]);
+      const entries=[...examples,...(this.library?.imports||[])].filter(e=>media.media[key](e.name||e.path));
       const row=node(form,'div',undefined,'scan-resource');
       const set=id=>{if(id)obj[field]=id;else delete obj[field];onSet();update();};
       const control=choices(row,field,label,[['','Sin archivo'],...entries.map(e=>[e.id,e.name||e.path])],obj[field]||'',set);
@@ -130,7 +148,35 @@ export class CloudMedia {
         };
         text('title','Título',60);text('body','Información o guion para lectura en voz alta',1400,'textarea');
         const kind=()=>{card.kind=card.video?'video':card.audio?'audio':card.image?'image':'info';};
-        res('image','Imagen',card,'image',kind);
+        let projection;
+        res('image','Imagen',card,'image',()=>{
+          kind();
+          if(samples.tours.some(t=>t.sphere===card.image))card.panorama=true;
+          else delete card.panorama;
+          projection.checked=!!card.panorama;projection.disabled=!card.image;
+        });
+        const imageMode=node(form,'label',undefined,'scan-check');
+        projection=node(imageMode,'input');projection.type='checkbox';projection.name='cloud-panorama';
+        projection.checked=!!card.panorama;projection.disabled=!card.image;
+        projection.onchange=async()=>{
+          if(!projection.checked){delete card.panorama;update();return;}
+          if(this.loading){projection.checked=false;this.notice('Espera a que termine la carga.');return;}
+          const id=card.image;
+          projection.disabled=this.loading=true;
+          try{
+            const image=new Image();
+            image.src=this.cards.file(id,'image');
+            await image.decode();
+            checkSize(image.naturalWidth,image.naturalHeight);
+            if(this.active&&projection.isConnected&&id===card.image){card.panorama=true;update();}
+          }catch(e){
+            if(this.active&&projection.isConnected&&id===card.image){
+              projection.checked=false;
+              this.notice(e.name==='EncodingError'?'No se pudo leer esta imagen.':e.message);
+            }
+          }finally{this.loading=false;projection.disabled=!card.image;}
+        };
+        node(imageMode,'span','Imagen panorámica 360° · 2∶1');
         res('video','Vídeo',card,'video',kind);
         res('audio','Audioguía',card,'audio',kind);
         text('url','Enlace HTTPS opcional',2048);
@@ -186,8 +232,24 @@ export class CloudMedia {
     out.push(['Cerrar ficha',()=>this.close()]);
     return out;
   }
-  drawXR(panel,now){
-    if(!this.cards.point)return;
+  drawXR(panel,now,xr){
+    const point=this.cards.point;
+    if(!point)return;
+    if(point.panorama){
+      if(this.sphere)this.sphere.position.copy(xr.head);
+      else if(!this.pendingSphere){
+        const token=this.pendingSphere={};
+        const yaw=xr.panelYaw;
+        loadPanorama(this.cards.file(point.image,'image'),xr.engine.renderer,4096).then(texture=>{
+          if(token!==this.pendingSphere){texture.dispose();return;}
+          const sphere=this.sphere=panoramaSphere();
+          sphere.rotation.y=yaw-Math.PI/2;sphere.position.copy(xr.head);
+          Object.assign(sphere.material,{map:texture,transparent:true,depthTest:false,depthWrite:false});
+          sphere.renderOrder=999;panel.parent.add(sphere);
+        }).catch(()=>{if(token===this.pendingSphere){this.close();this.notice('No se pudo abrir el panorama 360°.');}});
+      }
+      if(!point.body&&!point.video)return;
+    }
     if(!this.board){
       const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=560;
       this.pen=canvas.getContext('2d');

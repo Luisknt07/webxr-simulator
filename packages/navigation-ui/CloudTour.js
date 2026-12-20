@@ -19,7 +19,7 @@ function select(parent,label,choices,initial,onChange){
   return list;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,onPhotos,onSave,onClose,onPhoto}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,onSave,onClose,onPhoto}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -195,11 +195,12 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   const photo=action(bar,'Abrir parada 360°',()=>{
     const id=cursor()?.stop;if(!id)return;close();onPhoto(id);
   },'scan-photo');
-  const media=new CloudMedia({header,library,mixer,room,notice:message,stop:release,importFile,edit});
-  if(onPhotos){
-    const photosLink=action(bar,'Otra visita 360°',()=>{close();onPhotos();},'scan-open-photos');
-    photosLink.title='Abrir plaza e interior de una iglesia en 360°';
-  }
+  const media=new CloudMedia({header,asset:data.asset,library,mixer,room,notice:message,stop:release,importFile,edit});
+  const sphere=action(bar,'Ver 360°',()=>{
+    const index=media.items.findIndex(card=>card.panorama);
+    if(index>=0)media.show(index);
+  },'scan-open-photos');
+  sphere.hidden=true;
   if(sample){
     const by=node(scene,'a',sample.credit+' · CC BY 4.0','scan-credit');
     by.href=credits.href;by.target='_blank';by.rel='noopener';
@@ -247,6 +248,9 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     play.hidden=prev.hidden=next.hidden=data.views.length<2;
     cinema.hidden=data.views.length<2||matchMedia('(prefers-reduced-motion: reduce)').matches;
     media.change(cursor());
+    const spherical=media.items.find(card=>card.panorama);
+    sphere.hidden=!spherical||!!cursor()?.stop||edit;
+    sphere.title=spherical?.title||'';
     photo.hidden=!onPhoto||!cursor()?.stop;
     if(!visits)return;
     visits.replaceChildren();

@@ -25,6 +25,52 @@ const project=()=>({
   }]}
 });
 
+test('all three public tours keep independent, editable and resolvable media at every stop',()=>{
+  const files=new Set(),images=new Set();
+  for(const [index,make] of [cloud.preset,cloud.apartmentTour,cloud.atelierTour].entries()){
+    const config=make(),demo=samples.tours[index],p=project();
+    assert.equal(config.asset,demo.id);
+    assert.equal(config.views.length,[5,6,7][index]);
+    p.studio.environments[0].pointCloud=config;
+    const saved=()=>validateDocument(p,v=>v).studio.environments[0].pointCloud;
+    assert.deepEqual(saved(),config);
+    for(const view of config.views){
+      const [photo,sphere,video,audio]=view.cards;
+      assert.equal(view.cards.length,4);
+      assert(photo.body&&photo.url.startsWith('https://'));
+      assert(!photo.panorama&&sphere.panorama);
+      assert.deepEqual([sphere.image,video.video,audio.audio,audio.body],[demo.sphere,demo.video,demo.audio,demo.guide]);
+      assert(view.ambience.source);
+      images.add(photo.image);
+      for(const id of [photo.image,sphere.image,video.video,audio.audio]){
+        const entry=samples.media.get(id);
+        assert.equal(entry.tour,demo.id);
+        assert(samples.files.includes(entry.path));
+        files.add(entry.path);
+      }
+    }
+    assert(config.views.some(v=>samples.media.get(v.cards[0].image).path===demo.poster));
+    config.views[0].cards[0].body='Recorrido personalizado';
+    assert.equal(saved().views[0].cards[0].body,'Recorrido personalizado');
+    assert.notEqual(make().views[0].cards[0].body,'Recorrido personalizado');
+    config.views[0].cards[1].image=demo.audio;
+    assert.throws(saved,/archivo/);
+    config.views[0].cards[1]={kind:'info',title:'Sin imagen',panorama:true};
+    assert.throws(saved,/panorama/);
+  }
+  assert.equal(images.size,18);
+  assert.equal(files.size,27);
+  const hashes=new Set();
+  for(const path of files){
+    const bytes=fs.readFileSync(path);
+    const signature=path.endsWith('.webp')?'WEBP':path.endsWith('.wav')?'WAVE':path.endsWith('.mp4')?'ftyp':null;
+    if(signature)assert.equal(bytes.toString('ascii',signature==='ftyp'?4:8,signature==='ftyp'?8:12),signature);
+    else assert.equal(bytes.readUInt16BE(0),0xffd8);
+    hashes.add(createHash('sha256').update(bytes).digest('hex'));
+  }
+  assert.equal(hashes.size,files.size);
+});
+
 test('the scan edits and 360 bookmarks belong to one level and survive API validation',()=>{
   const input=project(),source=input.studio.environments[0].pointCloud;
   source.url='https://example.com';source.vertices=[1,2,3];
