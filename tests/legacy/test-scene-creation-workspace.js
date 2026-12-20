@@ -22,6 +22,51 @@ async function run() {
   project.editor.projectClient = {async createProject(name, document) { writes++; payload = document; return {id: 'new', name, revision: 1, document}; }};
   project.editor.applyServerProject = async saved => project.document.load(saved.document, {activeRoomId: 'hall'});
   await project.tools.newProject(); assert.equal(writes, 1); assert.equal(payload.studio.scenes.length, 1); assert.equal(project.editor.creatingProject, false);
+  const camera = fixture(), requests = [];
+  camera.editor.projectTabs = {};
+  camera.editor.ctx.studio = {client:{capabilities:{sceneFeatures:{tour360:'optional'}}}};
+  camera.editor.canEditDocument = () => true;
+  camera.editor.shell = {
+    refresh() {},
+    openWorkspace(id) {
+      this.workspace = id;
+      requests.push(id);
+      const generation = camera.editor.projectGeneration;
+      this.workcontent = new EventTarget();
+      this.workcontent.addEventListener('studio-open-scanner', event => {
+        if (camera.editor.projectGeneration !== generation) return;
+        requests.push(event.type);
+        event.preventDefault();
+      });
+    }
+  };
+  camera.editor.projectClient = {async createProject(name,document) {
+    requests.push('create');
+    const saved = validateDocument(document, value => value);
+    assert.equal(saved.studio.scenes.length,1);
+    assert.equal(saved.studio.scenes[0].name,'Escáner 3D');
+    assert.equal(saved.studio.environments[0].features.tour360,true);
+    assert(!saved.studio.environments[0].pointCloud);
+    return {id:'scan', name, revision:1, document:saved};
+  }};
+  camera.editor.applyServerProject = async saved => camera.document.load(saved.document, {activeRoomId:'hall'});
+  camera.editor.sceneCreationDialog = {async request(options) {assert(options.scanner);return null;}};
+  assert.equal(await camera.tools.newProject('Prueba de cámara 3D',{scanner:true}),null);
+  assert.deepEqual(requests,[]);
+  camera.editor.sceneCreationDialog.request = async options => ({kind:'scanner',name:options.name});
+  camera.editor.ctx.studio.client.capabilities.sceneFeatures.tour360 = 'blocked';
+  await assert.rejects(camera.tools.newProject('Prueba de cámara 3D',{scanner:true}),/bloqueado/);
+  assert.deepEqual(requests,[]);
+  camera.editor.ctx.studio.client.capabilities.sceneFeatures.tour360 = 'optional';
+  assert.equal((await camera.tools.newProject('Prueba de cámara 3D',{scanner:true})).id,'scan');
+  assert.deepEqual(requests,['create','environment','studio-open-scanner']);
+  camera.tools.openScanner();
+  assert.deepEqual(requests.slice(2),['studio-open-scanner','studio-open-scanner']);
+  camera.editor.projectGeneration++;
+  camera.tools.openScanner();
+  assert.deepEqual(requests.slice(4), ['environment','studio-open-scanner'], 'Changing projects replaces the old environment form.');
+  camera.editor.canEditDocument = () => false;
+  assert.throws(()=>camera.tools.openScanner(),/permiso de edición/);
   const gallery = fixture(); gallery.editor.projectTabs = {};
   const [nativeId, native] = [...gallery.document.native].find(([, entry]) => entry.roomId === 'hall' && entry.object !== gallery.document.getRoot('hall'));
   native.behaviors = [{type:'portal', room:3, event:'press'}];
@@ -64,6 +109,6 @@ async function run() {
   const failed = fixture(), failedBefore = await failed.document.serialize(); failed.editor.projectTabs = {}; failed.editor.sceneCreationDialog = project.editor.sceneCreationDialog; failed.editor.projectClient = {async createProject() { throw new Error('Project quota reached'); }};
   await assert.rejects(() => failed.tools.newProject(), /quota/); assert.deepEqual(await failed.document.serialize(), failedBefore); assert.equal(failed.editor.creatingProject, false); assert.equal(failed.editor.creatingStudy, false);
   const concurrent = fixture(); let resolve; concurrent.editor.sceneCreationDialog = {request() { return new Promise(done => { resolve = done; }); }}; const pending = concurrent.tools.newProject(); await assert.rejects(() => concurrent.tools.newProject(), /actual/); resolve(null); await pending;
-  console.log('Scene creation: UI syntax, empty level environment, cancel, guided destination, pure preparation, one project write, quota rollback and creation lock passed.');
+  console.log('Scene creation: UI syntax, empty level environment, scanner entry and permissions, cancel, guided destination, pure preparation, one project write, quota rollback and creation lock passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

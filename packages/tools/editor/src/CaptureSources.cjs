@@ -232,7 +232,7 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
   source.onchange=()=>{input.value='';refresh();selected([]);};
   refresh();use([]);
   container.addEventListener('studio-workspace-close',()=>{closeCamera?.();serial++;picture=null;files=[];local.clear();},{once:true});
-  return {use,mode,video,restore(token){source.value=token;refresh();},
+  return {use,mode,video,openCamera:()=>camera.click(),restore(token){source.value=token;refresh();},
     lock(state){busy=state;camera.disabled=source.disabled=state;for(const el of movieBox.querySelectorAll('input'))el.disabled=state;
       for(const el of tools.querySelectorAll('button,input,select'))el.disabled=state;},
     async batch(signal,update,max){

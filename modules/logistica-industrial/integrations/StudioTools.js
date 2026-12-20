@@ -397,16 +397,23 @@ export default class StudioTools {
       document.undoStack.splice(undoLength); document.undoStack.push(before); if (editor.entities) editor.entities.sync(); editor.home(); return roomId;
     } catch (error) { document.transaction = null; document._restore(before); document.undoStack.splice(undoLength); document.redoStack.splice(0, document.redoStack.length, ...redo); if (editor.roomId !== previousRoom) await editor.hooks.gotoRoom(schema.studio.ROOM_IDS.indexOf(previousRoom)); throw error; }
   }
-  async newProject(name) {
+  async newProject(name, {scanner = false} = {}) {
     this.assertStudyReady(); const editor = this.editor, generation = editor.projectGeneration;
     if (editor.creatingProject) throw new Error('Termina de crear el proyecto actual antes de crear otro.');
     editor.creatingProject = true;
     try {
-      const creation = editor.sceneCreationDialog ? await editor.sceneCreationDialog.request({mode: 'project', name}) : {kind: 'empty', name: name || 'Nuevo proyecto'};
+      if (scanner && !editor.sceneCreationDialog) throw Error('El editor todavía se está preparando.');
+      const creation = editor.sceneCreationDialog ? await editor.sceneCreationDialog.request({mode: 'project', name, scanner}) : {kind: 'empty', name: name || 'Nuevo proyecto'};
       if (!creation) return null;
       this.assertStudyReady(); editor.creatingStudy = true;
       let prepared;
-      if (creation.kind === 'template' && creation.templateId === 'original:hall') {
+      if (creation.kind === 'scanner') {
+        if (editor.ctx.studio?.client?.capabilities?.sceneFeatures?.tour360 === 'blocked')
+          throw Error('La administración ha bloqueado Recorrido 360°, necesario para el escáner.');
+        prepared = await compileBlankProject({name: creation.name, sceneName: 'Escáner 3D', nativeDocument: editor.document});
+        const environment = prepared.document.studio.environments[0];
+        environment.features = {...environment.features, tour360: true};
+      } else if (creation.kind === 'template' && creation.templateId === 'original:hall') {
         const {project} = await editor.accessView.catalogScene('library', originalLibrary.hallSceneId);
         prepared = {name: creation.name, document: originalLibrary.hallDocument(project.document, editor.document.native)};
       } else if (creation.kind === 'template') prepared = await this.compileStudyProject([creation.templateId.slice(9)], {name: creation.name});
@@ -418,6 +425,7 @@ export default class StudioTools {
       await editor.applyServerProject(saved, {roomId: schema.studio.ROOM_IDS[0]});
       if (editor.entities) editor.entities.sync(); editor.home(); this.refreshLabels();
       if (creation.kind === 'guided' && editor.sceneGuide) editor.sceneGuide.open();
+      if (creation.kind === 'scanner') this.openScanner();
       return saved;
     } finally { editor.creatingStudy = false; editor.creatingProject = false; }
   }
@@ -689,6 +697,15 @@ export default class StudioTools {
       if (editor.roomId !== previousRoom) await editor.hooks.gotoRoom(schema.studio.ROOM_IDS.indexOf(previousRoom));
       throw error;
     } finally { editor.creatingScene = false; }
+  }
+  openScanner() {
+    const editor = this.editor, shell = editor.shell;
+    if (!shell || !editor.active || !editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
+    // Reuse an open form. Rebuilding it would lose pending files and settings.
+    const request = () => !shell.workcontent.dispatchEvent(new Event('studio-open-scanner', {cancelable: true}));
+    if (shell.workspace === 'environment' && request()) return;
+    this.configureEnvironment();
+    if (!request()) throw Error('El escáner no está disponible en este nivel.');
   }
   configureEnvironment() { if (this.editor.shell) this.editor.shell.openWorkspace('environment'); }
   async addEntity(type) {

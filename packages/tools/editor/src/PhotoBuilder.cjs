@@ -24,6 +24,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       scan.checked=true;output.value='points';
       profile.value=side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
       profile.onchange();
+      // The capture dialog closes after the batch has been accepted.
+      requestAnimationFrame(()=>{
+        if(!closed&&details.open&&!capture.video())profile.scrollIntoView({block:'center'});
+      });
     }});
   const scanLabel=node('label',undefined,panel);scanLabel.className='ed-photo-keep';
   const scan=node('input',undefined,scanLabel);scan.type='checkbox';scan.name='capture-scan';
@@ -137,7 +141,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function handle(fn){
     const token=++version;
     clearTimeout(timer);timer=0;working=true;render();
-    try{check();await fn(token);}
+    try{check();await fn(token);return !closed&&version===token;}
     catch(e){
       if(!closed&&version===token){
         status.textContent=e.message;
@@ -239,8 +243,40 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     info.textContent=files.length&&capture.video()?files[0].name+' · '+mb(files[0].size):files.length?files.length+' fotos · '+mb(files.reduce((n,f)=>n+f.size,0))+' · '+files[0].name+' → '+files.at(-1).name:'';
     render();
   };
-  details.ontoggle=()=>{if(details.open&&!working)handle(refresh);};
+  let requested=false;
+  async function showBuilder(openCamera){
+    const loaded=await handle(refresh);
+    if(!openCamera||closed||!details.open||!loaded||working||box.disabled)return;
+    if(job||!enabled||scanVersion!==1){
+      status.scrollIntoView({block:'center'});
+      editor.toast(job?'Ya tienes un lote de fotos. Revisa su estado antes de iniciar otra captura.':
+        'Revisa el motor de fotografía del servidor de Studio antes de escanear.');
+      return;
+    }
+    capture.openCamera();
+  }
+  function launch(event){
+    // Only the form mounted for the current level can handle this request.
+    try{check();}catch{return;}
+    event.preventDefault();
+    if(box.disabled){
+      const control=container.querySelector('[name=feature-tour360]');
+      control?.scrollIntoView({block:'center'});
+      editor.toast(control?.disabled?'La administración ha bloqueado Recorrido 360°.':'Activa Recorrido 360° en Funciones del escenario para poder escanear.');
+      return;
+    }
+    if(working)return editor.toast('Espera a que termine la operación actual.');
+    if(details.open)void showBuilder(true);
+    else{requested=true;details.open=true;}
+    details.scrollIntoView({block:'start'});
+  }
+  details.ontoggle=()=>{
+    const openCamera=requested;requested=false;
+    if(details.open&&!working)void showBuilder(openCamera);
+  };
+  container.addEventListener('studio-open-scanner',launch);
   container.addEventListener('studio-workspace-close',()=>{
+    container.removeEventListener('studio-open-scanner',launch);
     closed=true;closeInspector?.();clearTimeout(timer);request?.abort();
     if(job?.state==='upload'&&working)void remove(job).catch(()=>{});
   },{once:true});

@@ -6,3 +6,9 @@
 .xr-editor.ed-light .ed-project-tabs-caption{color:#52667d}.xr-editor.ed-light .ed-project-tabs button{color:#263d56;font-weight:500}
 .xr-editor.ed-light .ed-project-tab{background:#f0f4f8;border-radius:7px;border-color:#dce5ee}.xr-editor.ed-light .ed-project-tab.is-active{background:#fff;border-color:#b7dbd4;box-shadow:inset 0 -2px #008577}
 .xr-editor.ed-light .ed-project-tab>button:last-child{color:#62758a}.xr-editor.ed-light .ed-project-tabs .ed-project-tabs-open{color:#087c70;background:#fff;border-color:#c4dcd7;border-radius:7px}
+
+@media(min-width:701px){.ed-scene-create-choices.ed-project-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.xr-editor.ed-light .ed-scene-create h2,.xr-editor.ed-light .ed-scene-create-choice strong{color:#edf7ff}
+.xr-editor .ed-scene-create-choice[aria-pressed=true] strong{color:#8af5d4}
+.xr-editor.ed-light .ed-scene-create .ed-hint{color:#bbd1dd}
+@media(max-width:700px){.ed-scene-create .ed-project-choices{gap:6px;margin:12px 0}.ed-project-choices .ed-scene-create-choice{padding:9px 12px}.ed-project-choices .ed-scene-create-choice strong{margin-bottom:3px}.ed-scene-create-actions{flex-wrap:wrap;gap:6px;margin-top:12px}.ed-scene-create-actions button{padding:10px}}

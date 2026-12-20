@@ -274,6 +274,7 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
   }
   async function snap(sample){
     if(busy||!ready()||files.length>=maxFrames)return;
+    if(sample.detail===0){status.textContent='Imagen sin detalle. Espera a que se vea la escena antes de disparar.';return;}
     if(history.length&&sample.delta<1.2){status.textContent='Esta vista se parece a la anterior. Cambia de posición.';return;}
     const token=epoch;
     busy=true;refresh();

@@ -269,6 +269,7 @@ export default class EditorShell {
         ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product')))]
       ]],
       ['Escenario', [
+        ['Escanear con cámara…', () => this.studio('openScanner'), '', canStudio],
         ['Configurar entorno y funciones…', () => this.studio('configureEnvironment'), '', canStudio],
         ['Editar instalación', () => e.showInspectorTab('facility')],
         ['Plano de la instalación…', () => e.ctx?.studio?.openFacilityLayout(), '', () => Boolean(e.ctx?.studio?.openFacilityLayout)],

@@ -603,6 +603,20 @@ export function init() {
         context.editor.monitorWidgets = new MonitorWidgetTools(context.editor);
         context.editor.sceneGuide = new SceneGuideChat(context.editor);
         new ProjectWorkspaceTabs(context.editor);
+        if (urlObject.searchParams.get('escaner') === '1' && !roomName) {
+          // Consume this one-shot entry before the editor updates its project link.
+          const url = new URL(window.location);
+          url.searchParams.delete('escaner');
+          window.history.replaceState(window.history.state, '', url.href);
+          const offer = () => context.editor.studioTools.guard(() => {
+            if (!context.editor.active || !context.editor.canEditDocument()) throw Error('Necesitas permiso de edición para iniciar una prueba de cámara.');
+            return context.editor.studioTools.newProject('Prueba de cámara 3D', {scanner: true});
+          });
+          if (studio.needsAvatarSetup()) {
+            const next = studio.avatarNext;
+            studio.avatarNext = async () => { await next?.(); void offer(); };
+          } else void offer();
+        }
       }
       setupMobileNavigation();
       renderer.setAnimationLoop(renderWorkspaceFrame);
