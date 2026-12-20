@@ -6,6 +6,13 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   const box=node('fieldset',undefined,form);box.className='ed-cloud';
   node('legend','Fotogrametría · Recorrido 3D',box);
   node('p','Para recorridos fotográficos importa un SOG o PLY con gaussianas 3D. Para nubes topográficas grandes usa COPC. Añade las fotos esféricas en Recorrido 360° para enlazarlas a las vistas.',box);
+  const builder=require('./PhotoBuilder.cjs')({editor,container,box,assertCurrent,node,button,select,
+    async install(files,views,photos){
+      if(loading)throw Error('Espera a que termine la importación.');
+      if(config&&!window.confirm('¿Reemplazar la captura y las vistas de este nivel? El modelo anterior seguirá en Recursos.'))return false;
+      await importCapture(files,views,photos);
+      return true;
+    }});
   const choose=select(box,'Captura del proyecto',[]);choose.name='cloud-source';
   let config=environment.pointCloud&&cloud.normalize(environment.pointCloud),active,loading=false;
   const file=node('input',undefined,box);file.type='file';file.name='cloud-file';file.accept=cloud.extensions.map(ext=>'.'+ext).join(',');file.hidden=true;
@@ -49,6 +56,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     visible.textContent=config?.show?'Ocultar en la visita':'Mostrar en la visita';
     status.textContent=config?(config.show?'Visible':'Oculta')+' · '+config.views.length+' vistas. Pulsa Aplicar entorno y guarda el proyecto.':'La biblioteca conserva los archivos al retirar una nube.';
     box.querySelectorAll('button,select').forEach(b=>{b.disabled=loading;});
+    builder.render();
   }
   function assign(id){
     if(id===config?.asset)return;
@@ -66,14 +74,20 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     if(!origin||loading)return;
     assertCurrent();
     if(!cloud.supported(origin.name))throw Error('Selecciona SOG, PLY, LAS, LAZ o COPC.');
+    return importCapture([origin]);
+  });
+  async function importCapture(files,views,photos){
     loading=true;render();status.textContent='Importando captura…';
     try{
-      const [entry]=await editor.importFiles([origin]);
+      const [entry,...pictures]=await editor.importFiles(files);
+      photos?.forEach(({index,right,up},i)=>{views[index].photo={asset:pictures[i].id,right,up};});
       assertCurrent();
       editor.entries=await editor.library.getCatalog();
-      assertCurrent();editor.renderAssets();assign(entry.id);
+      assertCurrent();editor.renderAssets();
+      if(views)config=cloud.normalize({asset:entry.id,up:'y',views});
+      else assign(entry.id);
     }finally{loading=false;render();}
-  });
+  }
   container.addEventListener('studio-workspace-close',()=>active?.close(),{once:true});
   render();
   return {box,apply(target){

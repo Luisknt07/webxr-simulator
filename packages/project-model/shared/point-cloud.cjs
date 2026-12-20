@@ -61,7 +61,16 @@ function normalize(input){
       check(v.walkStart===undefined||typeof v.walkStart==='boolean');
       const pos=vector(v.pos,3,-16,16),target=vector(v.target,3,-16,16);
       check(Math.hypot(...pos.map((x,i)=>x-target[i]))>.00001,'La cámara necesita una dirección.');
-      return {name:v.name.trim(),pos,target,...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
+      const lens=v.lens===undefined?undefined:vector(v.lens,2,.05,3);
+      let photo;
+      if(v.photo!==undefined){
+        check(lens&&v.photo,'La referencia requiere una cámara calibrada.');
+        const right=vector(v.photo.right,3,-1.00001,1.00001),up=vector(v.photo.up,3,-1.00001,1.00001);
+        check(Math.abs(Math.hypot(...right)-1)<.001&&Math.abs(Math.hypot(...up)-1)<.001&&
+          Math.abs(right.reduce((s,x,k)=>s+x*up[k],0))<.001,'Orientación de foto no válida.');
+        photo={asset:validId(v.photo.asset),right,up};
+      }
+      return {name:v.name.trim(),pos,target,...(lens?{lens}:{}),...(photo?{photo}:{}),...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
     })};
 }
 function validate(level,files){
@@ -70,6 +79,9 @@ function validate(level,files){
   check(example(cloud.asset)||supported(files.get(cloud.asset)),'La nube de puntos debe ser un archivo SOG, PLY, LAS, LAZ o COPC del proyecto.');
   if(cloud.background==='panorama')check(isPanorama(files.get(cloud.panorama)),'El entorno requiere una imagen 360° del proyecto.');
   if(cloud.surface)check(/\.glb$/i.test(files.get(cloud.surface)||''),'La superficie requiere un GLB del proyecto.');
+  for(const view of cloud.views)if(view.photo){
+    check(isPanorama(files.get(view.photo.asset)),'Falta la fotografía de «'+view.name+'».');
+  }
   for(const view of cloud.views)if(view.stop){
     check(level.tour360?.some(s=>s.id===view.stop),'La vista «'+view.name+'» enlaza a una foto eliminada. Actualiza su vínculo.');
   }

@@ -1,3 +1,4 @@
+import {PhotoStops,calibratedLens,frameLens} from './PhotoStops.js';
 import {ScanEnvironment} from './ScanEnvironment.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
@@ -123,6 +124,7 @@ export class Photogrammetry {
     stage.appendChild(canvas);
     canvas.tabIndex=0;canvas.setAttribute('aria-label','Captura 3D. Arrastra para girar y haz doble clic para acercarte.');
     this.scene=new THREE.Scene();
+    if(events.photoURL&&settings.views.some(v=>v.photo))this.photoStops=new PhotoStops(this);
     this.content=new THREE.Group();this.scene.add(this.content);
     this.world=new THREE.Group();this.content.add(this.world);
     this.points=new THREE.Group();this.world.add(this.points);
@@ -137,7 +139,7 @@ export class Photogrammetry {
     control.minDistance=.001;control.maxDistance=10;control.zoomSpeed=1.4;
     control.addEventListener('change',()=>{this.dirty=true;this.replan=true;});
     control.addEventListener('start',()=>this.interrupt());this.bindWalk();
-    this.uniforms={smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
+    this.uniforms={exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
       low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
     const depth=renderer.capabilities.isWebGL2||!!renderer.getContext().getExtension('EXT_frag_depth');
     this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,
@@ -177,8 +179,7 @@ export class Photogrammetry {
     const w=this.stage.clientWidth,h=this.stage.clientHeight;
     if(!w||!h||this.xr)return;
     this.camera.aspect=w/h;
-    this.camera.zoom=clamp(this.camera.aspect/.98,.36,1);
-    this.camera.updateProjectionMatrix();
+    frameLens(this.camera,this.lens);
     this.renderer.setPixelRatio(Math.min(this.mobile?1.25:1.6,devicePixelRatio||1));
     this.renderer.setSize(w,h,false);
     this.dirty=this.replan=true;
@@ -433,8 +434,15 @@ export class Photogrammetry {
     };
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)this.motion(began+(seconds+1)*1000);
   }
+  lensAt(a,b,t){
+    if(!a&&!b&&!this.lens)return;
+    if(a&&b&&t<1)this.lens=a.map((x,i)=>x+(b[i]-x)*t);
+    else this.lens=b;
+    frameLens(this.camera,this.lens);
+    this.dirty=true;
+  }
   pose(){
-    return {pos:this.camera.position.toArray(),target:this.control.target.toArray()};
+    return {...(this.lens?{lens:this.lens.slice(0,2)}:{}),pos:this.camera.position.toArray(),target:this.control.target.toArray()};
   }
   frameCapture(xyz){
     // Choose a useful first orbit for imports with distant low-density outliers.
@@ -457,18 +465,22 @@ export class Photogrammetry {
   fly(dest,smooth=true){
     this.motion=null;this.keys.clear();
     if(this.xr){this.xr.jump(dest);return;}
+    const endLens=calibratedLens(dest);
     if(!smooth||matchMedia('(prefers-reduced-motion: reduce)').matches){
+      this.lensAt(null,endLens,1);
       this.camera.position.fromArray(dest.pos);this.control.target.fromArray(dest.target);
       this.control.update();this.dirty=this.replan=true;return;
     }
     // Interpolate around the subject instead of cutting through its centre.
-    const start=performance.now(),a=this.control.target.clone(),b=vec(dest.target);
+    const start=performance.now()+(this.photoStops?.mesh.visible?155:0);
+    const a=this.control.target.clone(),b=vec(dest.target);
     const from=new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(a));
     const to=new THREE.Spherical().setFromVector3(vec(dest.pos).sub(b));
     const turn=Math.atan2(Math.sin(to.theta-from.theta),Math.cos(to.theta-from.theta));
-    const duration=950+Math.abs(turn)*460;
+    const duration=950+Math.abs(turn)*460,lens=this.lens;
     this.motion=now=>{
       const t=clamp((now-start)/duration,0,1),f=t*t*(3-2*t);
+      this.lensAt(lens,endLens,f);
       const r=from.radius*(1-f)+to.radius*f+Math.sin(f*Math.PI)*Math.min(from.radius,to.radius)*.08;
       this.control.target.copy(a).lerp(b,f);
       this.camera.position.setFromSphericalCoords(r,from.phi+(to.phi-from.phi)*f,from.theta+turn*f).add(this.control.target);
@@ -481,10 +493,30 @@ export class Photogrammetry {
     this.fly(views[0],false);
     const path=field=>new THREE.CatmullRomCurve3(views.map(v=>vec(v[field])),false,'centripetal');
     const eye=path('pos'),aim=path('target'),focus=new V();
-    const start=performance.now(),duration=(views.length-1)*4050;
+    // Pace the move by distance and change of heading, even if the
+    // photographer lingered in one room and then took larger steps.
+    const lenses=views.map(calibratedLens),calibrated=lenses.some(Boolean);
+    const samples=(views.length-1)*12,pace=[0];
+    if(calibrated){
+      let prior=eye.getPoint(0),heading=aim.getPoint(0).sub(prior).normalize();
+      for(let i=1;i<=samples;i++){
+        const point=eye.getPoint(i/samples),next=aim.getPoint(i/samples).sub(point).normalize();
+        pace.push(pace[i-1]+Math.max(.00001,point.distanceTo(prior)+.06*heading.angleTo(next)));
+        prior=point;heading=next;
+      }
+    }
+    const start=performance.now()+(this.photoStops?.mesh.visible?155:0),duration=(views.length-1)*4050;
     this.motion=now=>{
       const t=clamp((now-start)/duration,0,1);
-      const f=t*t*(3-2*t);
+      let f=t*t*(3-2*t);
+      if(calibrated){
+        const elapsed=f*pace[samples];
+        let i=1;
+        while(i<samples&&pace[i]<elapsed)i++;
+        f=(i-1+(elapsed-pace[i-1])/(pace[i]-pace[i-1]))/samples;
+        const index=f*(views.length-1),a=Math.min(views.length-2,Math.floor(index));
+        this.lensAt(lenses[a],lenses[a+1],index-a);
+      }
       eye.getPoint(f,this.camera.position);
       aim.getPoint(f,focus);
       if(this.camera.position.distanceToSquared(focus)>1e-9)this.control.target.copy(focus);
@@ -615,7 +647,7 @@ export class Photogrammetry {
   tick(now,frame){
     if(this.closed)return;
     if(!frame)this.raf=requestAnimationFrame(this.tick);
-    if(!!this.xr!==!!frame)return;
+    if(this.exporting||!!this.xr!==!!frame)return;
     const dt=Math.min((now-(this.last||now))/1000,.05);
     this.last=now;
     this.events.frame?.(dt);
@@ -624,6 +656,7 @@ export class Photogrammetry {
     this.motion?.(now);
     if(this.keys.size)this.move(dt);
     if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.planTiles(now);
+    this.photoStops?.update(dt);
     if(this.dirty||frame){
       this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
@@ -639,7 +672,7 @@ export class Photogrammetry {
     }
   }
   dispose(){
-    this.closed=true;this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
+    this.closed=true;this.photoStops?.dispose();this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
     clearTimeout(this.planTimer);clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();

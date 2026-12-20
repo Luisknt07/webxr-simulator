@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {ProjectStore} = require('./storage');
 const {ApiError} = require('./validation');
 const {MAX_TELEMETRY_BYTES} = require('./telemetry');
+const {createPhotoJobs}=require('./photo-jobs');
 const {StudioService} = require('./studio-service');
 const {createVoiceService} = require('./voice-assistant.cjs');
 const {RoomMedia}=require('./room-media.cjs');
@@ -21,7 +22,7 @@ function json(res, status, data, method) {
   res.end(method === 'HEAD' ? undefined : body);
 }
 
-function readBody(req, maximum, limitMessage = 'El proyecto supera el límite de 128 MiB por guardado.') {
+function readBody(req, maximum, limitMessage = 'El proyecto supera el límite de 128 MiB por guardado.', binary = false) {
   return new Promise((resolve, reject) => {
     const length = req.headers['content-length'];
     if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > maximum)) {
@@ -44,7 +45,7 @@ function readBody(req, maximum, limitMessage = 'El proyecto supera el límite de
     req.on('end', () => {
       if (rejected) return;
       try {
-        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const value = binary ? Buffer.concat(chunks) : JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (req.studioWriteGuard) req.studioWriteGuard();
         resolve(value);
       } catch (error) { reject(error instanceof ApiError ? error : new ApiError(400, 'El cuerpo de la solicitud debe ser JSON válido.')); }
@@ -130,6 +131,7 @@ function createApiHandler(options = {}) {
   const studio = new StudioService({store, json, readBody, verifyWrite, now: options.now,
     allowBootstrapRegistration: options.allowBootstrapRegistration, requireSecureCookies: options.requireSecureCookies,
     publicSceneId: options.publicSceneId, publicSceneIds: options.publicSceneIds, exampleCatalogPath: options.exampleCatalogPath, projectionsDir: options.projectionsDir, frameworkModulesRoot:options.frameworkModulesRoot});
+  const photos=createPhotoJobs({studio,store,json,readBody});
   const voice = createVoiceService({studio, json, readBody, config:options.voice, fetch:options.voiceFetch, now:options.now});
   // Future maintenance only. Existing installations receive a 30-day grace
   // period during the additive migration, and tests can disable this timer.
@@ -154,7 +156,7 @@ function createApiHandler(options = {}) {
       if(pathname==='/studio/room-media/webhook'&&req.method==='POST'){await studio.media.webhook(req);return json(res,200,{ok:true});}
       const assetUpload = parts[0] === 'assets' && parts.length === 1 && req.method === 'POST';
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-        verifyWrite(req, assetUpload || pathname==='/studio/profile/photo'&&req.method==='POST');
+        verifyWrite(req, assetUpload || /^\/studio\/photos\/[0-9a-f-]{36}\/image$/.test(pathname)&&req.method==='POST' || pathname==='/studio/profile/photo'&&req.method==='POST');
         const initial = studio.user(req, false);
         // Body reads and streamed uploads yield to logout/role changes. Bind
         // their later commits to the account and authority that began them.
@@ -166,6 +168,7 @@ function createApiHandler(options = {}) {
           return current;
         };
       }
+      if (parts[0]==='studio'&&parts[1]==='photos') return await photos.handle(req,res,pathname);
       if (await voice.handle(req, res, pathname)) return;
       if (await studio.frameworkProjects.handle(req, res, pathname)) return;
       if (await studio.handle(req, res, pathname)) return;
@@ -243,7 +246,7 @@ function createApiHandler(options = {}) {
   handler.store = store;
   handler.studio = studio;
   studio.media=new RoomMedia(studio,options.roomMedia);
-  handler.close = () => { if (maintenanceTimer) clearInterval(maintenanceTimer); studio.close(); voice.close(); store.close(); };
+  handler.close = () => { if (maintenanceTimer) clearInterval(maintenanceTimer); photos.close(); studio.close(); voice.close(); store.close(); };
   return handler;
 }
 

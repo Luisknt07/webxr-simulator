@@ -12,6 +12,7 @@
     "preserve:lan": "node tooling/build/build.cjs --if-missing",
     "pretest:framework": "node tooling/build/build.cjs --if-missing",
     "start": "node apps/api/index.cjs",
+    "setup:photos": "node tooling/dev/setup-photos.cjs",
     "serve:local": "node tooling/dev/serve-local.cjs",
     "serve:lan": "node tooling/dev/serve-lan.cjs",
     "build": "node tooling/build/build.cjs",

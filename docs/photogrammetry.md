@@ -1,5 +1,38 @@
 # De una captura a un recorrido 3D
 
+## Reconstrucción local desde fotos en Studio
+
+El servidor privado usa [PyCOLMAP 4.2.1](https://pypi.org/project/pycolmap/4.2.1/) para encontrar correspondencias, estimar cámaras y corregir la lente. [Brush 0.3.0](https://github.com/ArthurBrussee/brush/releases/tag/v0.3.0) entrena las gaussianas en la GPU del servidor. El visor de GitHub Pages reproduce y exporta imágenes de recorridos publicados. La preparación del modelo requiere Studio y su API.
+
+### Preparar la estación de trabajo
+
+En Windows x64 con Node 24, Python 3.13, pip y un controlador de GPU actualizado, ejecuta `npm run setup:photos` una vez en la raíz. El instalador descarga las dependencias en `data/photo-engine`, verifica el SHA-256 del paquete de Brush y deja su licencia junto al ejecutable. Para seleccionar otro intérprete, configura `SMARTTWIN_PYTHON` con su ruta tanto en la instalación como al iniciar el servidor. Usa `npm run build:apps` y `npm run serve:local` al actualizar la aplicación.
+
+Desde otro dispositivo, las fotografías viajan al servidor de Studio donde iniciaste sesión. Con el servidor local de este equipo, el cálculo y los archivos permanecen aquí. El motor es opcional y los recursos privados se excluyen del paquete web público.
+
+### Crear la ruta
+
+1. Con una cuenta de creador abre **Entorno → Fotogrametría · Recorrido 3D → Crear recorrido desde fotografías**. Selecciona de 5 a 160 JPG o PNG de una misma escena. Usa fotos convencionales tomadas desde posiciones diferentes. Las equirectangulares se importan en **Recorrido 360°**.
+2. Nombra las fotos en orden de avance. Usa pasos cortos, mantén la cámara nivelada y conserva alrededor del 70–80 % de la vista anterior. Cruza los umbrales mirando hacia los dos espacios. Incluye techo y suelo si quieres panoramas completos. Evita capturar personas, espejos en movimiento, ventanas sobreexpuestas y paredes lisas sin referencias.
+3. Prueba primero el perfil rápido. En lotes de más de 32 imágenes se comparan fotos cercanas en la secuencia. Si se reconocen varios grupos aislados se usa el de mayor cobertura. Revisa la cantidad de imágenes alineadas y el error medio de reproyección. Un error bajo indica que las proyecciones encajan con las observaciones. Las zonas sin cobertura pueden seguir mostrando huecos y manchas.
+4. Al terminar la transferencia puedes cerrar el panel y volver con la misma cuenta mientras el servidor siga activo. Se procesa un lote a la vez. Puedes cancelarlo o descargar el PLY sin incorporarlo al proyecto. El servidor descarta los originales y conserva temporalmente el PLY y las paradas rectificadas durante una hora. El PLY por sí solo no incluye la ruta.
+5. Elige si guardar las fotografías rectificadas y pulsa **Usar recorrido en este nivel**. Comprueba la cuota de Recursos. Abre **Editar nube y recorrido**, revisa las paradas, pulsa **Guardar recorrido 3D**, aplica el entorno y guarda el proyecto. El recorrido usa hasta 24 cámaras de la captura y permite editar hasta 48 vistas. La escala de la reconstrucción es relativa. Contrasta las medidas y configura el suelo y los obstáculos antes de permitir recorridos a pie.
+
+| Perfil | Lado largo máximo | Pasos | Máximo de gaussianas |
+| --- | ---: | ---: | ---: |
+| Prueba | 1280 px | 1000 | 90 000 |
+| Estándar | 2048 px | 10 000 | 400 000 |
+| Alta | 4096 px | 30 000 | 800 000 |
+| Original hasta 8K | 8192 px | 30 000 | 800 000 |
+
+Los límites son 48 MiB y 64 megapíxeles por archivo, 1,5 GiB por lote y cuatro horas de proceso. El perfil original puede requerir mucha memoria de GPU. Reduce el tamaño de las fotos o usa **Alta** si se interrumpe. Para las referencias corregidas se reservan hasta 256 MiB por lote. Studio muestra el peso y el número de referencias antes de importar.
+
+### Detalle y exportación
+
+En una parada calibrada, **Detalle fotográfico en las paradas** proyecta la fotografía corregida según la lente y la orientación de captura. Gira la vista y comprueba el resultado con y sin detalle. Al trasladar la cámara, activar RV, recortar el modelo o cambiar el eje, el visor usa la geometría 3D. Al reemplazar la posición de una parada se desvincula su fotografía.
+
+En el visor abre **Vista → Exportar imagen · 4K y 8K**. En el editor está en **Ajustes**. Elige un JPEG de perspectiva 16∶9 o un panorama equirectangular 2∶1. La perspectiva se calcula por bloques con la cámara virtual a resolución de salida. El panorama combina seis vistas ordenadas por profundidad y se puede importar después en **Recorrido 360°**. El tamaño de salida no garantiza detalle óptico 8K. Usa 4K si el dispositivo tiene poca memoria, sal de RV antes de exportar y revisa que la captura cubra las seis direcciones.
+
 ## Atelier con Gaussian Splatting 3D
 
 Abre [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) o usa **Sala principal → Menú → Atelier · Interior 3DGS**. **Cine** recorre siete vistas desde el comedor hasta el ventanal del patio. Pulsa **Plano** para elegir un destino. En **Vista → Representación** puedes alternar entre la reconstrucción, los puntos continuos y los centros individuales. Es otra vivienda, independiente del [apartamento de Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion).
@@ -8,7 +41,7 @@ En Studio, abre **Entorno → Fotogrametría · Recorrido 3D** y selecciona **Pr
 
 El modelo [SA3D_R&D_XP47 de Stephane Agullo](https://github.com/playcanvas/engine/blob/main/examples/assets/splats/apartment.txt) se distribuye bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). El [archivo de PlayCanvas](https://github.com/playcanvas/engine/blob/main/examples/assets/splats/apartment.sog) conserva sus 661 466 gaussianas y pesa 8,38 MB. Se descarga al abrir el recorrido. El nombre Atelier, el plano, la ruta y las cámaras corresponden a esta adaptación. Las distancias son aproximadas.
 
-### Cómo producir una captura propia
+### Preparar un PLY con herramientas externas
 
 El [SLAM2000 de Foxtech](https://www.foxtechrobotics.com/slam2000-lidar-scanning-gaussian-splatting-3dgs-technology.html) combina LiDAR, cámaras y 3DGS. El [método 3DGS](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/) optimiza los parámetros de la escena a partir de varias vistas. Este visor reproduce un modelo procesado. El entrenamiento se hace fuera del navegador.
 

@@ -488,6 +488,15 @@ body.editor-mode { overflow: hidden; }
 .ed-studio .ed-audio-track > :is(strong, label, button:first-of-type) { grid-column: 1 / -1; min-width: 0; }
 .ed-studio .ed-audio-track select { min-width: 0; width: 100%; }
 .ed-studio .ed-audio-track button { white-space: normal; min-height: 35px; }
+.ed-studio .ed-photo-builder { border-block: 1px solid #6d99a055; padding-block: 10px; margin-block: 8px; }
+.ed-studio .ed-photo-builder summary { cursor: pointer; font-weight: 650; }
+.ed-studio .ed-photo-builder > div { display: grid; grid-template-columns: minmax(0,1fr); gap: 9px; margin-top: 10px; }
+.ed-studio .ed-photo-builder :is([hidden],p:empty) { display: none !important; }
+.ed-studio .ed-photo-builder [role=status] { font-weight: 650; }
+.ed-studio .ed-photo-builder .ed-photo-keep { display: flex; align-items: flex-start; gap: 6px; }
+.ed-studio .ed-photo-builder progress { width: 100%; accent-color: #008978; height: 8px; }
+.ed-studio .ed-photo-builder a { color: inherit; text-align: center; padding: 6px; text-underline-offset: 3px; }
+.ed-studio .ed-photo-builder :is(.ed-photo-use,.ed-photo-start):enabled { background: #00796b !important; color: white !important; }
 .ed-studio .studio-card .ed-environment-apply { position: sticky; bottom: 0; width: 100%; background: #206958; color: white; min-height: 38px; }
 .ed-studio .studio-camera-preview { display: block; width: 100%; max-width: 640px; height: auto; aspect-ratio: 16 / 9; border: 1px solid #486374; background: #0c1820; border-radius: 5px; }
 .ed-studio .ed-docked-simulation { display: block; position: static; width: 100%; max-width: none; max-height: none; border: 0; padding: 0; box-shadow: none; background: transparent; }

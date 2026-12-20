@@ -8,6 +8,7 @@ const vertexShader=`
 attribute float atlasIndex;
 uniform highp sampler2D atlas;
 uniform float density;
+uniform vec2 exportFrustum;
 uniform bool antialias;
 #ifdef SH_TERMS
 uniform highp sampler2D harmonics;
@@ -55,6 +56,7 @@ void main(){
   // Bound only the derivative outside the frustum. An offscreen splat
   // grazing the near plane otherwise projects a veil over portrait views.
   vec2 frustum=1.3/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+  if(exportFrustum.x>0.)frustum=exportFrustum;
   vec2 slope=clamp(v.xy/center.w,-frustum,frustum);
   vec3 dx=vec3(1.,0.,slope.x)*m;
   vec3 dy=vec3(0.,1.,slope.y)*m;
@@ -120,8 +122,9 @@ export class GaussianSurface {
     this.eye=new THREE.Vector3();
     this.rotation=new THREE.Quaternion();
   }
-  update(){
-    const {camera,world,worker,contacts,xr}=this.engine;
+  update(viewCamera){
+    const {world,worker,contacts,xr}=this.engine;
+    const camera=viewCamera||this.engine.camera;
     if(!worker||!this.mesh.visible||this.busy)return;
     camera.getWorldDirection(this.next).negate().applyQuaternion(this.rotation.copy(world.quaternion).inverse());
     this.eye.copy(camera.position).applyQuaternion(this.rotation);
