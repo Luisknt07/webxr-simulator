@@ -484,6 +484,11 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 @media(max-width:740px){.st-pano-film{top:calc(122px + env(safe-area-inset-top))}}
 /* Photogrammetric tour. Keep the controls outside the render surface. */
 .st-pano-open.st-scan-open:not([hidden]){bottom:calc(111px + env(safe-area-inset-bottom));z-index:1204;background:#133c43ef}
+@media(max-width:490px){
+ .st-pano-ui:not([hidden],.with-tools)~.st-pano-open.st-scan-open:not([hidden]){
+   left:auto;right:calc(12px + env(safe-area-inset-right));transform:none;max-width:calc(100vw - 172px)
+ }
+}
 .st-scan{position:fixed;inset:0;margin:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;height:100dvh;
  border:none;background:#081820;color:#eff9f9;font:500 14px/1.42 system-ui,sans-serif;overflow:hidden;color-scheme:dark}
 .st-scan::backdrop{background:#081820}
