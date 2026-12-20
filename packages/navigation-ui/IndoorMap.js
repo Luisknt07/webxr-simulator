@@ -40,7 +40,7 @@ export function indoorMap(scene,engine,locate,edit,go){
     area.setAttribute('aria-expanded',String(value));
     top.hidden=row.hidden=!open;caption.hidden=open;
     if(open){
-      engine().keys.clear();engine().interrupt();
+      engine().clearMovement();engine().interrupt();
       scene.querySelector('.scan-hint').hidden=true;
     }
     invalid('Toca una zona clara o el número de una vista.');

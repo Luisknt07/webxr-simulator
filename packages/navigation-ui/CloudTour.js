@@ -1,3 +1,4 @@
+import {thumb as stickVector} from '../render-three/src/CloudMotion.mjs';
 import cloud from '../project-model/shared/point-cloud.cjs';
 import {anchorEditor,lightRoom} from './TwinStudio.js';
 import samples from '../project-model/shared/tour-samples.cjs';
@@ -52,6 +53,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   if(data.immersive&&!edit)node(help,'p','RV en visores compatibles · Apunta y pulsa el gatillo o haz una pinza. El mando izquierdo desplaza y el derecho gira por pasos y ajusta la altura en vuelo. Sin mandos, mira un botón durante 1,4 segundos.');
   if(data.indoor)node(help,'p','Interior · El plano indica tu posición y orientación. Marca una zona clara y confirma para caminar. En RV puedes agacharte y usar el mando izquierdo para avanzar a nivel del suelo.');
   if(session&&data.shared)node(help,'p','En sala grupal se comparte la posición virtual en la captura. Sigue al anfitrión o muévete para explorar por tu cuenta. En RV solo se siguen las paradas.');
+  node(help,'p','Toca un punto sobre el modelo para ver fotos, vídeos o panoramas y escuchar la guía. En RV apunta al punto con el mando o la mirada. En Multimedia tienes también la lista completa de esta vista.');
   const credits=node(help,'a',sample?sample.credit+' · CC BY 4.0 · Créditos':'Créditos de los lectores 3D');
   credits.href='modules/turismo/assets/clouds/NOTICE.txt';credits.target='_blank';credits.rel='noopener';
   const panel=node(shell,'aside',undefined,'scan-panel');
@@ -107,8 +109,8 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     const box=stick.getBoundingClientRect(),radius=box.width*.32;
     const x=e.clientX-box.left-box.width/2,y=e.clientY-box.top-box.height/2;
     const distance=Math.hypot(x,y),scale=Math.max(distance,radius);
-    const speed=Math.max(0,Math.min(1,(distance/radius-.09)/.91))**1.45;
-    engine.stick=speed?{x:x/distance*speed,y:-y/distance*speed}:null;
+    const input=stickVector(x/radius,-y/radius);
+    engine.stick=input.x||input.y?input:null;
     thumb.style.transform='translate('+x/scale*radius+'px,'+y/scale*radius+'px)';
   };
   stick.onpointerdown=e=>{
@@ -176,7 +178,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   leaveCinema.hidden=true;
   const cinema=action(controls,'Cine',()=>{
     if(!ready||engine.xr||data.views.length<2)return;
-    stop();group?.release();map.reset();
+    media.close();stop();group?.release();map.reset();
     if(data.indoor){
       if(!engine.onFoot&&!setWalk(true))return;
     }else if(engine.walking)setWalk(false);
@@ -234,6 +236,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   function go(index){
     group?.release();
     if(!data.views[index])return;
+    if(media.inline)media.close();
     hint.hidden=true;
     const arrived=()=>{
       if(!auto)return;
@@ -322,6 +325,26 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   action(heading,'×',()=>togglePanel(false)).title='Ocultar ajustes';
   const options=node(panel,'div',undefined,'scan-fields');
   const details=node(options,'small',defaultTitle);
+  const movement=node(options,'details',undefined,'scan-movement');
+  node(movement,'summary','Movimiento y controles');
+  const tuning=node(movement,'div',undefined,'scan-fields');
+  for(const [key,label] of [['speed','Velocidad de recorrido'],['sensitivity','Sensibilidad de giro']]){
+    const item=node(tuning,'label'),title=node(item,'span'),input=node(item,'input');
+    Object.assign(input,{type:'range',name:'cloud-drive-'+key,min:.4,max:1.6,step:.05,value:1});
+    input.oninput=()=>{
+      const value=Number(input.value);
+      title.textContent=label+' · '+Math.round(value*100)+' %';
+      if(!engine)return;
+      engine.drive[key]=value;
+      if(key==='sensitivity')engine.control.rotateSpeed=.61*value;
+    };
+    input.oninput();
+  }
+  node(tuning,'small','Ajustes personales para esta visita. La palanca izquierda controla el paso y la zona libre permite mirar.');
+  const pins=node(tuning,'label',undefined,'scan-check'),visible=node(pins,'input');
+  visible.type='checkbox';visible.name='cloud-pins';visible.checked=true;
+  node(pins,'span','Mostrar puntos multimedia en 3D');
+  visible.onchange=()=>engine.exhibits.toggle(visible.checked);
   const grade=lightRoom(options,data,()=>engine,edit);
   const row=node(options,'label',undefined,'scan-check');
   row.hidden=!edit&&!data.views.some(v=>v.photo);
@@ -365,7 +388,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
       if(!engine.photoStops.available())return message('Activa el detalle fotográfico, elige el color original y la representación automática y quita los recortes.');
       if(engine.photoStops.atCamera())return message('Ya hay una imagen en este punto. Desplázate para capturar otro lugar.');
     }
-    capture=new AbortController();grade.restore();stop();engine.motion=null;engine.clearMovement();
+    media.close();capture=new AbortController();grade.restore();stop();engine.motion=null;engine.clearMovement();
     download.textContent='Cancelar';feedback.textContent='Preparando imagen…';
     const locked=[...shell.querySelectorAll('button,select,input,textarea')].filter(el=>!el.disabled&&el!==download&&!el.matches('.scan-close'));
     for(const el of locked)el.disabled=true;
@@ -560,17 +583,37 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     }
     refresh();
   }
+  // Change audio and exhibits near another stop without steering the camera.
+  let proximity=0;
+  function nearby(dt){
+    if(edit||auto||engine.motion||group?.following||!cursor()||!leaveCinema.hidden||
+      !engine.onFoot&&!engine.flying||media.cards.point&&!media.inline||engine.dome)return;
+    proximity-=dt;if(proximity>0)return;proximity=.18;
+    const p=engine.camera.position,unit=engine.contacts.scale;
+    const range=v=>Math.hypot(v.pos[0]-p.x,v.pos[1]-p.y,v.pos[2]-p.z)*unit;
+    let best=Math.min(1.25,range(cursor())-.42),candidate=current;
+    data.views.forEach((view,i)=>{
+      const d=range(view);
+      if(d>=best||engine.onFoot&&engine.plan&&!engine.plan.clear(p,{x:view.pos[0],z:view.pos[2]},true))return;
+      best=d;candidate=i;
+    });
+    if(candidate!==current){current=candidate;renderViews();}
+  }
   function release(){releaseStick();engine?.clearMovement();stop();}
   window.addEventListener('blur',release);
   document.addEventListener('visibilitychange',release);
   function key(e){
     e.stopPropagation();if(!engine)return;
-    if(engine.xr||engine.exporting||capture||media.cards.point)return;
+    if(engine.xr||engine.exporting||capture||media.cards.point&&!media.inline)return;
+    if(e.type==='keydown'&&e.code==='Escape'&&(media.inline||media.placing)){
+      e.preventDefault();media.close();return;
+    }
+    if(engine.dome)return;
     if(e.type==='keyup'){engine.keys.delete(e.code);return;}
     if(e.code==='Escape'&&map.escape()){e.preventDefault();return;}
     if(!leaveCinema.hidden&&e.code==='Escape'){e.preventDefault();stop();return;}
     if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
-    if(['KeyA','KeyD','KeyS','KeyW','KeyQ','KeyE','ShiftLeft'].includes(e.code)){
+    if(['KeyA','KeyD','KeyS','KeyW','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code)){
       e.preventDefault();engine.interrupt();engine.keys.add(e.code);
     }
     if(['ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();step(e.code==='ArrowLeft'?-1:1);}
@@ -599,8 +642,8 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         const base=details.textContent.split(' · Suelo')[0];
         details.textContent=p?base+' · Suelo '+Number(p.floor.toFixed(4))+' · Cuadrícula '+(p.cell*p.scale).toFixed(2)+' m':base;
       },
-      releaseStick,
-      frame:dt=>{if(ready){media.tick();group?.update(dt);if(data.indoor&&!engine.flying)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
+      releaseStick,look:()=>{hint.hidden=true;},
+      frame:dt=>{if(ready){media.tick();group?.update(dt);nearby(dt);if(data.indoor&&!engine.flying)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
       meta:m=>{
         if(m.gaussian&&!surfaceURL)representation.options[0].textContent='Gaussian Splatting 3D';
         details.textContent=m.format+(m.gaussian?' · 3DGS'+(m.dcOnly?' · Color base':m.terms?' · Color direccional':''):'')+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
@@ -620,6 +663,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         }
       }
     });
+    media.attach(engine);
     if(session&&data.shared&&!edit)group=new CloudGroup(scene,engine,session,{
       index:()=>current,stop,select:(index,immersive)=>{
         current=index;renderViews();
@@ -634,10 +678,24 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
       if(enter)controls.insertBefore(enter,controls.querySelector('.scan-close'));
     }
     let last,press;
-    stage.onpointerdown=e=>{if(!leaveCinema.hidden)stop();press={x:e.clientX,y:e.clientY};hint.hidden=true;};
+    stage.onpointerdown=e=>{
+      if(!leaveCinema.hidden)stop();
+      press=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY,id:e.pointerId}:null;
+      hint.hidden=true;
+    };
+    stage.onpointercancel=()=>{press=last=null;};
+    stage.onpointermove=e=>{
+      if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)press=null;
+      if(!e.buttons&&e.pointerType==='mouse')engine.exhibits.highlight(engine.exhibits.hit(e.clientX,e.clientY));
+    };
+    stage.onpointerleave=()=>engine.exhibits.highlight();
     stage.onpointerup=e=>{
       const x=e.clientX,y=e.clientY,time=performance.now();
-      if(!press||Math.hypot(x-press.x,y-press.y)>7){last=null;return;}
+      if(!press||press.id!==e.pointerId||Math.hypot(x-press.x,y-press.y)>8||capture||engine.dome){last=null;return;}
+      press=null;
+      if(media.placing){last=null;media.place(x,y);return;}
+      const index=engine.exhibits.hit(x,y);
+      if(index!=null){last=null;media.activate(index);return;}
       if(last&&time-last.time<400&&Math.hypot(x-last.x,y-last.y)<20){
         if(data.indoor&&engine.onFoot){
           const p=engine.floorAt(x,y);

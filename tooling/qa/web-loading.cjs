@@ -375,6 +375,29 @@ async function checkAtelier(b,mobile){
   await b.call(()=>document.querySelector('.scan-grade-undo').click());
   assert.equal(await b.evaluate('document.querySelector("[name=cloud-exposure]").value'),'0');
   assert.deepEqual(await b.call(()=>Array.from(document.querySelectorAll('.scan-content-list button'),el=>el.dataset.kind)),['image','panorama','video','audio']);
+  await b.until(()=>b.evaluate("document.querySelector('.scan-stage').dataset.exhibits==='4'"),'Faltan puntos 3D en la escena.');
+  for(const [i,kind] of ['image','panorama','video','audio'].entries()){
+    const point=await b.call(i=>{
+      const media=smartTwinViewer.context.sceneAudio.cloudTour;
+      const {sx,sy}=media.exhibits.markers[i].userData;
+      const {x,y}=media.engine.canvas.getBoundingClientRect();
+      return {x:x+sx,y:y+sy};
+    },i);
+    await pressPoint(b,point,mobile);
+    await b.until(()=>b.call(kind=>{
+      const media=smartTwinViewer.context.sceneAudio.cloudTour;
+      if(media.cards.dialog.open||media.engine.stage.dataset.playing!==kind)return false;
+      if(kind==='panorama')return !!media.sphere;
+      if(!media.exhibits.board.visible)return false;
+      return kind==='image'?media.cards.dialog.querySelector('img')?.naturalWidth>0:media.cards.players[0]?.currentTime>.1;
+    },kind),'No se abrió en el espacio 3D · '+kind);
+    if(kind==='video'){
+      await click('.scan-inline-play');
+      await b.until(()=>b.evaluate("document.querySelector('.st-pano-card video').paused"),'El vídeo en el espacio 3D no se pausó.');
+    }
+    await click('.scan-inline-close');
+    await b.until(()=>b.evaluate("document.querySelector('.scan-stage').dataset.exhibits==='4'&&!document.querySelector('.st-pano-card video,.st-pano-card audio')"),'El cierre dejó medios activos.');
+  }
   await click('.scan-info');
   await click('.scan-content-list button');
   await b.until(()=>b.evaluate('document.querySelector(".st-pano-card[open] h2")?.textContent==="Explorar Atelier"'),'Falta la ficha del comedor.');

@@ -1,3 +1,4 @@
+import {thumb} from './CloudMotion.mjs';
 import * as THREE from 'three';
 import {VRButton} from './VRButton.js';
 import cloud from '../../project-model/shared/point-cloud.cjs';
@@ -48,7 +49,7 @@ class CloudXR {
   }
   start(){
     const e=this.engine,xr=e.renderer.xr;
-    this.ui.enterWalk();e.xr=this;this.ui.stop();e.motion=null;e.clearMovement();e.control.enabled=false;
+    this.ui.media?.close();this.ui.enterWalk();e.xr=this;this.ui.stop();e.motion=null;e.clearMovement();e.control.enabled=false;
     this.scale=e.contacts.scale;
     this.desktopFov=e.camera.fov;
     e.camera.fov=122;e.camera.zoom=1;e.camera.aspect=1.35;e.camera.updateProjectionMatrix();
@@ -77,7 +78,7 @@ class CloudXR {
     e.camera.position.fromArray(view.pos);
     this.heading=Math.atan2(view.pos[0]-view.target[0],view.pos[2]-view.target[2]);
     this.distance=Math.max(.01,e.camera.position.distanceTo(new V().fromArray(view.target)));
-    this.lastHead=null;this.recenter=true;this.panelYaw=null;
+    e.drive.reset();this.lastHead=null;this.recenter=true;this.panelYaw=null;
     e.dirty=e.replan=true;
   }
   makePanel(){
@@ -105,7 +106,16 @@ class CloudXR {
     options.push(['Salir RV',()=>this.exit()],...extra);
     return options;
   }
-  activate(i){this.actions()[i]?.[1]();}
+  activate(i){
+    if(i<0)this.ui.media?.show(-i-1,true);
+    else this.actions()[i]?.[1]();
+  }
+  target(origin,dir,count){
+    const menu=this.ray(origin.clone(),dir.clone(),count);
+    if(menu!=null||this.ui.media?.cards.point)return menu;
+    const marker=this.engine.exhibits?.ray(origin,dir);
+    if(marker!=null)return -1-marker;
+  }
   drawPanel(items,focus,now){
     const caption=now<this.engine.nextNotice?'Paso bloqueado':this.ui.name();
     const key=JSON.stringify([caption,items.map(i=>i[0]),focus]);
@@ -149,6 +159,7 @@ class CloudXR {
     if(this.panelYaw==null||Math.cos(heading-this.panelYaw)<.42)this.panelYaw=heading;
     panel.quaternion.setFromEuler(new THREE.Euler(-.37,this.panelYaw,0,'YXZ'));
     panel.position.set(0,0,-1.38).applyQuaternion(panel.quaternion).add(this.head);
+    this.engine.exhibits?.update(now);
     let focus,tracked=false;
     for(const source of this.session.inputSources){
       if(!source.targetRaySpace||source.targetRayMode==='gaze')continue;
@@ -156,12 +167,12 @@ class CloudXR {
       if(!pose)continue;
       const origin=new V().copy(pose.transform.position).applyQuaternion(rig.quaternion).add(rig.position);
       const dir=new V(0,0,-1).applyQuaternion(pose.transform.orientation).applyQuaternion(rig.quaternion);
-      const hit=this.ray(origin,dir,items.length);
+      const hit=this.target(origin,dir,items.length);
       tracked=true;
       if(hit!=null){this.pointed.set(source,hit);focus=hit;}
     }
     if(!tracked){
-      const index=this.ray(this.head.clone(),new V(0,0,-1).applyQuaternion(orientation),items.length);
+      const index=this.target(this.head,new V(0,0,-1).applyQuaternion(orientation),items.length);
       if(index!=null){
         focus=index;
         for(const source of this.session.inputSources)this.pointed.set(source,index);
@@ -172,13 +183,14 @@ class CloudXR {
       }
     }
     if(tracked||focus==null){this.dwell=null;this.dwellFired=false;this.cursor.scale.setScalar(1);}
+    this.engine.exhibits?.highlight(focus<0?-1-focus:undefined);
     this.drawPanel(items,focus,now);
     this.ui.media?.drawXR(panel,now,this);
   }
   step(frame,dt,now){
-    if(this.session.visibilityState==='hidden'){this.lastHead=null;return false;}
+    if(this.session.visibilityState==='hidden'){this.engine.drive.reset();this.lastHead=null;return false;}
     const pose=frame.getViewerPose(this.space);
-    if(!pose?.views?.length){this.lastHead=null;return false;}
+    if(!pose?.views?.length){this.engine.drive.reset();this.lastHead=null;return false;}
     const e=this.engine,rig=this.rig,raw=new V().copy(pose.transform.position);
     const local=new Q().copy(pose.transform.orientation);
     if(this.recenter){
@@ -190,7 +202,7 @@ class CloudXR {
       if(!axes||axes.length<2)continue;
       const x=axis(axes[axes.length-2]),y=axis(axes[axes.length-1]);
       if(input.handedness==='right'){turn=x;rise=-y;}
-      else{side=x;forward=-y;}
+      else{const stick=thumb(axes[axes.length-2],-axes[axes.length-1],.16);side=stick.x;forward=stick.y;}
     }
     if(this.ui.media?.cards.point)side=forward=turn=rise=0;
     if(Math.abs(turn)>.6&&!this.latch){
@@ -204,10 +216,10 @@ class CloudXR {
     }
     this.lastHead=raw;
     if(!e.flying)rise=0;
-    if(forward||side||rise){
-      e.interrupt();
+    if(forward||side||rise||e.drive.moving){
+      if(forward||side||rise)e.interrupt();
       const stride=new V(side,rise,-forward).clampLength(0,1).applyAxisAngle(up,yaw(orientation));
-      e.travel(stride.multiplyScalar((e.settings.indoor?.speed||1.65)*dt/this.scale));
+      e.travel(e.drive.step(stride.multiplyScalar((e.settings.indoor?.speed||1.65)/this.scale),dt,true));
     }
     this.head=e.camera.position.clone().multiplyScalar(this.scale);
     rig.position.copy(this.head).sub(raw.applyQuaternion(rig.quaternion));
@@ -228,7 +240,7 @@ class CloudXR {
     const e=this.engine;
     if(e.xr!==this)return;
     this.ui.media?.close();this.ui.media?.releaseBoard();
-    e.xr=null;
+    e.xr=null;e.clearMovement();
     this.session.removeEventListener('select',this.select);
     this.session.removeEventListener('squeeze',this.previous);
     this.space.removeEventListener?.('reset',this.trackingReset);

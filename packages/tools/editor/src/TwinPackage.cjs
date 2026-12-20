@@ -131,6 +131,12 @@ function lightTour(scan,ids,builtIns=new Map()){
     for(const card of cards){
       if(card.panorama)continue;
       const point={...card,yaw:tours.offset((k%6)*32-40),pitch:20+24*Math.floor(k/6)};
+      if(card.pin){
+        const [x,y,z]=card.pin.map((v,n)=>v-pos[n]);
+        point.yaw=tours.offset(Math.atan2(x,-z)*180/Math.PI-cloud.heading(scan.views[i]));
+        point.pitch=Math.min(85,Math.max(-85,Math.atan2(y,Math.hypot(x,z))*180/Math.PI));
+        delete point.pin;
+      }
       for(const key of ['image','video','audio'])if(builtIns.has(point[key]))point[key]=builtIns.get(point[key]);
       points.push(point);k++;
     }

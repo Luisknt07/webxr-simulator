@@ -39,7 +39,14 @@ test('mission updates cannot overwrite camera/recorder interlocks; disposal remo
  const panel=new Panel({controller,host:f.document.body});const cameraButtons=all(panel.sceneTools.root).filter(node=>node.getAttribute('data-practice-camera-mode'));f.ctx.drivingVehicle='fork-1';panel.sceneTools.update();assert(cameraButtons.every(button=>button.disabled));panel.setPending(false);assert(cameraButtons.every(button=>button.disabled),'The practice action loop must not enable an occupied cab camera or an unavailable recorder.');panel.dispose();assert.equal(f.studio.sceneToolbars.size,0);
 });
 test('capture reads the main render before auxiliary docking/mirror composition and never adds preserveDrawingBuffer or a second renderer',()=>{
- const source=read('apps/workspace/src/index.js'),render=source.indexOf('    renderer.render(scene, camera);'),capture=source.indexOf('context.sceneCapture.afterRender()',render),mirror=source.indexOf('context.xrMirror.postRender',render),dock=source.indexOf('docking.postRender()',render);assert(render>=0&&capture>render&&capture<mirror&&capture<dock);assert.doesNotMatch(read('packages/render-three/SceneCameraMode.js'),/new THREE\.(?:WebGLRenderer|PerspectiveCamera|OrthographicCamera)/);const html=fs.readFileSync(new URL('../../apps/workspace/index.html',import.meta.url),'utf8');assert.match(html,/packages\/scene-capture\/scene-capture.css/);
+ const source=read('apps/workspace/src/index.js');
+ const view=source.indexOf('const view = context.projectPanoramas?.view || scene;');
+ const render=source.indexOf('renderer.render(view, camera);',view);
+ const capture=source.indexOf('context.sceneCapture.afterRender()',render);
+ const mirror=source.indexOf('context.xrMirror.postRender(view, camera',render);
+ const dock=source.indexOf('docking.postRender()',render);
+ assert(view>=0&&render>view&&capture>render&&capture<mirror&&capture<dock);
+ assert.doesNotMatch(read('packages/render-three/SceneCameraMode.js'),/new THREE\.(?:WebGLRenderer|PerspectiveCamera|OrthographicCamera)/);const html=fs.readFileSync(new URL('../../apps/workspace/index.html',import.meta.url),'utf8');assert.match(html,/packages\/scene-capture\/scene-capture.css/);
 });
 test('the private capture scope revokes on account, project, room, generation, editing and world teardown without emitting on every frame',()=>{
  const f=uiFixture(),contexts=[];f.studio.client={user:{id:'alice'}};f.studio.editor.currentProject={id:'project-1'};f.studio.sceneCapture={setContext:value=>contexts.push(value)};

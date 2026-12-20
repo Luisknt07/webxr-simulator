@@ -1,3 +1,4 @@
+import {CloudMotion,roundCorners,thumb} from '../../packages/render-three/src/CloudMotion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,6 +40,7 @@ test('all three public tours keep independent, editable and resolvable media at 
     for(const view of config.views){
       const [photo,sphere,video,audio]=view.cards;
       assert.equal(view.cards.length,4);
+      for(const card of view.cards)assert(card.pin?.length===3&&card.pin.every(Number.isFinite));
       assert(photo.body&&photo.url.startsWith('https://'));
       assert(!photo.panorama&&sphere.panorama);
       assert.deepEqual([sphere.image,video.video,audio.audio,audio.body],[demo.sphere,demo.video,demo.audio,demo.guide]);
@@ -451,6 +453,8 @@ test('indoor routing keeps floor support and wall clearance across all sample bu
     for(let i=1;i<places.length;i++){
       const route=plan.route(places[i-1],places[i]);
       assert(route);total+=route.length;
+      const curve=roundCorners(route,plan);
+      for(let j=1;j<curve.points.length;j++)assert(plan.clear(curve.points[j-1],curve.points[j]));
       for(let j=1;j<route.points.length;j++){
         const start=route.points[j-1],end=route.points[j];
         assert(plan.clear(start,end));
@@ -577,4 +581,65 @@ test('light route computes links in the camera frame and reuses shared media',()
   const way=twin.lightTour({views:[point(0,0,1,0),point(1,0,1,0),point(1,1,-1,0)]},ids.slice(0,3));
   assert.equal(way[0].points[0].yaw,0);
   assert.equal(way[1].points[0].yaw,90);
+});
+
+test('walk, coast, look, wheel and radial stick are stable across display rates',()=>{
+  function sample(hz){
+    const d=new CloudMotion(),s=new Vector3();
+    d.look(88,-23,390,844,true);d.scroll(-100,0);
+    let yaw=0,wheel=0;
+    for(let i=0;i<hz;i++){
+      s.add(d.step(new Vector3(0,0,-1),1/hz));
+      yaw+=d.take('yaw',1/hz);wheel+=d.take('wheel',1/hz);
+      if(!i)assert(d.velocity.length()>0&&d.velocity.length()<.4);
+    }
+    const walked=-s.z;
+    for(let i=0;i<2*hz;i++)s.add(d.step(new Vector3(),1/hz));
+    assert(!d.moving&&-s.z-walked<.063);
+    assert(Math.abs(yaw+88*2.05/390)<1e-6&&Math.abs(wheel-1)<.0001);
+    d.reset();assert(!d.active);
+    return walked;
+  }
+  for(const hz of [30,60,90,120])assert(Math.abs(sample(hz)-.90000453999)<1e-8);
+  const instant=new CloudMotion(true);
+  assert.equal(instant.step(new Vector3(0,0,-1),.02).z,-.02);
+  assert.equal(instant.step(new Vector3(),.02).length(),0);
+  assert.deepEqual(thumb(.05,.05),{x:0,y:0});
+  const p=thumb(1,1);
+  assert(Math.abs(Math.hypot(p.x,p.y)-1)<1e-8&&p.x===p.y);
+  const d=new CloudMotion();d.scroll(1500,1);assert.equal(d.wheel,-2);
+  d.scroll(1500,1);assert.equal(d.wheel,-3);d.step(new Vector3(0,1,0),.05,true);
+  d.reset();assert.equal(d.active,false);
+});
+
+test('interior corners curve only in open space, never through a blocked diagonal',()=>{
+  const route={points:[new Vector3(0,1,0),new Vector3(1,1,0),new Vector3(1,1,1)],length:2};
+  const curved=roundCorners(route,{scale:1,clear:()=>true});
+  assert(curved.points.length>3&&curved.length<2);
+  assert.deepEqual(curved.points[0],route.points[0]);
+  assert.deepEqual(curved.points.at(-1),route.points.at(-1));
+  const hard=roundCorners(route,{scale:1,clear:(a,b)=>a.x===b.x||a.z===b.z});
+  assert.deepEqual(hard.points,route.points);
+});
+
+test('3D exhibit pins survive validation, portable projects and the light route camera frame',async()=>{
+  const p=project(),scan=cloud.apartmentTour(),v=scan.views[0];
+  p.studio.environments[0].pointCloud=scan;
+  const saved=()=>validateDocument(p,v=>v).studio.environments[0].pointCloud;
+  for(const pin of [null,{},[1,2],[1,1,'1'],[0,NaN,0],[Infinity,0,0],[0,0,-17]]){
+    v.cards[0].pin=pin;
+    assert.throws(saved);
+  }
+  const pin=[v.pos[0]+.1,v.pos[1]+.1,v.pos[2]];
+  v.cards[0].pin=pin;
+  const value=saved();
+  assert.deepEqual(value.views[0].cards[0].pin,pin);
+  assert.notEqual(value.views[0].cards[0].pin,pin);
+  const pack=await twin.open(await twin.pack(value,[],{imports:[]}));
+  assert.deepEqual(pack.restore([]).pointCloud.views[0].cards[0].pin,pin);
+  const points=twin.lightTour(value,value.views.map((_,i)=>'img-'+i))[0].points;
+  const image=points.find(p=>p.kind==='image');
+  assert(Math.abs(image.yaw-(90-cloud.heading(v)))<.001);
+  assert(Math.abs(image.pitch-45)<.001);
+  assert(!Object.hasOwn(image,'pin'));
 });

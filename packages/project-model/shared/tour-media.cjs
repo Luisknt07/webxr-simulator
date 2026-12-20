@@ -88,6 +88,13 @@ function content(view){
     result.cards=view.cards.map(card=>{
       if(!card||!['image','info','audio','video','web'].includes(card.kind))throw Error('Ficha 3D no válida.');
       const {yaw,pitch,...data}=hotspot({...card,yaw:0,pitch:0});
+      if(card.pin!==undefined){
+        if(!Array.isArray(card.pin)||card.pin.length!==3)throw Error('La ficha necesita una posición 3D.');
+        data.pin=Array.from(card.pin,n=>{
+          if(!Number.isFinite(n)||Math.abs(n)>16)throw Error('Posición multimedia fuera de la escena.');
+          return n;
+        });
+      }
       if(card.panorama!==undefined){
         if(typeof card.panorama!=='boolean'||card.panorama&&!data.image)throw Error('Añade una imagen para el panorama 360°.');
         if(card.panorama)data.panorama=true;

@@ -1,3 +1,4 @@
+import {CloudMotion,response,roundCorners} from './CloudMotion.mjs';
 import {MotionResolution,developShader,developUniforms,syncDevelop} from './ScanDevelop.mjs';
 import {PhotoStops,calibratedLens,frameLens} from './PhotoStops.js';
 import {ScanEnvironment} from './ScanEnvironment.js';
@@ -140,7 +141,8 @@ export class Photogrammetry {
     control.enableKeys=false;control.screenSpacePanning=true;
     control.minDistance=.001;control.maxDistance=10;control.zoomSpeed=1.4;
     control.addEventListener('change',()=>{this.dirty=true;this.replan=true;});
-    control.addEventListener('start',()=>this.interrupt());this.bindWalk();
+    this.drive=new CloudMotion(matchMedia('(prefers-reduced-motion: reduce)').matches);
+    control.rotateSpeed=.61;control.zoomSpeed=1.06;this.bindWalk();
     this.uniforms={...this.develop,exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
       low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
     const depth=renderer.capabilities.isWebGL2||!!renderer.getContext().getExtension('EXT_frag_depth');
@@ -280,6 +282,7 @@ export class Photogrammetry {
       geometry.setAttribute('position',new THREE.BufferAttribute(position,3));
       geometry.setAttribute('tint',new THREE.BufferAttribute(color,3,true));
       const mesh=new THREE.Points(geometry,this.material);
+      mesh.visible=false; // The tile planner supplies the finite draw range.
       entry.samples=position.length/3;this.resident+=entry.samples;
       this.points.add(mesh);entry.mesh=mesh;entry.last=performance.now();
       this.contacts.attach(id,data.splat?.contacts||position);
@@ -369,7 +372,7 @@ export class Photogrammetry {
     this.plan=null;
     if(settings.indoor&&meta&&contacts.tiles.size){
       this.plan=new IndoorPlan(meta,contacts,settings);
-      if(this.walking&&!this.xr)this.stand();
+      if(this.onFoot&&!this.xr)this.stand();
     }
     this.dirty=true;
     this.events.plan?.(this.plan);
@@ -403,8 +406,8 @@ export class Photogrammetry {
     return true;
   }
   walkRoute(route,aim,finish){
-    const {points,times,length}=route;
     const {camera,control,plan}=this;
+    const {points,times,length}=roundCorners(route,plan);
     this.clearMovement();
     const yaw=d=>Math.atan2(d.x,-d.z);
     const turn=(a,b,t)=>a+t*Math.atan2(Math.sin(b-a),Math.cos(b-a));
@@ -413,7 +416,7 @@ export class Photogrammetry {
     const begin=yaw(start),end=direction.lengthSq()>1e-9?yaw(direction):begin;
     const pitch=Math.asin(clamp(start.y,-1,1)),tilt=aim?Math.asin(clamp(aim.clone().normalize().y,-1,1)):0;
     const look=aim?.length()||Math.max(.05,control.target.distanceTo(camera.position));
-    const began=performance.now(),seconds=.84+length/this.settings.indoor.speed;
+    const began=performance.now(),seconds=.84+length/(this.settings.indoor.speed*this.drive.speed);
     const sample=(d,out)=>{
       let i=1;
       while(i<times.length-1&&times[i]<d)i++;
@@ -591,8 +594,20 @@ export class Photogrammetry {
     const hit=this.plan.snap(p.x+t*dir.x,p.z+t*dir.z,0);
     if(hit&&this.plan.clear(p,hit,true))return hit;
   }
-  focusAt(x,y){
-    if(this.xr||this.walking)return;
+  surfaceAt(x,y){
+    if(this.xr||!this.meta)return;
+    const group=this.surface?.group;
+    if(group?.visible){
+      const rect=this.canvas.getBoundingClientRect(),ray=new THREE.Raycaster();
+      ray.setFromCamera({x:2*(x-rect.left)/rect.width-1,y:1-2*(y-rect.top)/rect.height},this.camera);
+      const {clip,cuts}=this.settings;
+      const match=ray.intersectObjects(group.children).find(hit=>{
+        const p=this.world.worldToLocal(hit.point.clone()).toArray();
+        const xyz=p.map((v,j)=>v/Math.max(1e-8,this.meta.extent[j])+.5);
+        return unit(xyz,clip)&&!cuts.some(box=>unit(xyz,box));
+      });
+      if(match)return match.point;
+    }
     const rect=this.canvas.getBoundingClientRect();
     const tx=x-rect.x,ty=y-rect.y;
     let best=Infinity,hit;
@@ -602,7 +617,8 @@ export class Photogrammetry {
     for(const {mesh} of this.tiles.values()){
       if(!mesh?.visible)continue;
       const attr=mesh.geometry.getAttribute('position');
-      for(let i=0;i<mesh.geometry.drawRange.count;i+=Math.max(1,Math.floor(this.drawn/250000))){
+      const count=Math.min(mesh.geometry.drawRange.count,mesh.geometry.index?.count??attr.count);
+      for(let i=0;i<count;i+=Math.max(1,Math.floor(this.drawn/250000))){
         p.fromBufferAttribute(attr,mesh.geometry.index?.getX(i)??i);
         q.copy(p).applyMatrix4(this.world.matrixWorld).project(this.camera);
         if(q.z>1||q.z< -1)continue;
@@ -616,6 +632,11 @@ export class Photogrammetry {
         if(score<best){hit=p.clone();best=score;}
       }
     }
+    return hit;
+  }
+  focusAt(x,y){
+    if(this.xr||this.walking)return;
+    const hit=this.surfaceAt(x,y);
     if(hit){
       this.interrupt();
       this.fly({pos:this.camera.position.clone().lerp(hit,.52).toArray(),target:hit.toArray()});
@@ -628,51 +649,85 @@ export class Photogrammetry {
     this.clearMovement();this.pointer=null;
   }
   bindWalk(){
-    const {canvas,camera,control}=this;
+    const {canvas,control,drive}=this;
+    // OrbitControls also updates from DOM events. Consume angular deltas on
+    // the frame clock so a high polling rate mouse doesn't amplify inertia.
+    control.addEventListener('start',()=>{
+      this.interrupt();
+      if(!drive.reduced){
+        control.enableDamping=true;control.dampingFactor=0;
+        this.orbitEnd=Infinity;
+      }
+    });
+    control.addEventListener('end',()=>{this.orbitEnd=performance.now()+360;});
     canvas.addEventListener('pointerdown',e=>{
-      if(!this.walking||this.pointer)return;
+      if((!this.walking&&!this.dome)||this.pointer||this.exporting||this.xr)return;
       this.interrupt();canvas.setPointerCapture(e.pointerId);
       this.pointer={id:e.pointerId,x:e.clientX,y:e.clientY};
     });
     canvas.addEventListener('pointermove',e=>{
       const p=this.pointer;
       if(!p||p.id!==e.pointerId)return;
-      const f=1.65/Math.max(240,canvas.clientHeight);
-      const angles=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');
-      angles.y-=(e.clientX-p.x)*f;angles.x=clamp(angles.x-(e.clientY-p.y)*f,-1.54,1.54);
+      if(!p.dragging&&e.pointerType==='touch'&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<4)return;
+      p.dragging=true;
+      drive.look(e.clientX-p.x,e.clientY-p.y,canvas.clientWidth,canvas.clientHeight,e.pointerType==='touch');
       p.x=e.clientX;p.y=e.clientY;
-      camera.quaternion.setFromEuler(angles);
-      const distance=camera.position.distanceTo(control.target);
-      control.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new V()),distance);
-      this.dirty=this.replan=true;
     });
-    canvas.addEventListener('lostpointercapture',e=>{if(this.pointer?.id===e.pointerId)this.pointer=null;});
+    const release=e=>{if(this.pointer?.id===e.pointerId)this.pointer=null;};
+    for(const name of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(name,release);
     canvas.addEventListener('wheel',e=>{
-      if(!this.walking)return;
-      e.preventDefault();this.interrupt();
-      const direction=e.deltaY<0?'KeyW':'KeyS';
-      this.keys.add(direction);this.move(.16);this.keys.delete(direction);
-    },{passive:false});
+      if(this.xr||this.exporting||this.dome)return;
+      e.preventDefault();e.stopImmediatePropagation();this.interrupt();
+      drive.scroll(e.deltaY,e.deltaMode);this.events.look?.();
+    },{passive:false,capture:true});
   }
   clearMovement(){
-    this.keys.clear();
+    this.keys.clear();this.drive.reset();this.pointer=null;
+    if(this.control.enableDamping){
+      // Discard OrbitControls' remaining internal delta before a jump or a
+      // change of mode, without moving either the eye or the target.
+      const p=this.camera.position.clone(),t=this.control.target.clone();
+      this.control.enableDamping=false;this.control.update();
+      this.camera.position.copy(p);this.control.target.copy(t);this.control.update();
+    }
     if(this.stick){this.stick=null;this.events.releaseStick?.();}
   }
-  move(dt){
-    const {keys,camera,control}=this;
+  move(dt,now){
+    const {keys,camera,control,drive}=this;
+    if(control.enableDamping){
+      if(now>=this.orbitEnd)control.enableDamping=false;
+      control.dampingFactor=response(dt,.048);control.update();control.dampingFactor=0;
+    }
+    if(drive.yaw||drive.pitch){
+      const angles=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');
+      angles.y+=drive.take('yaw',dt);
+      angles.x=clamp(angles.x+drive.take('pitch',dt),-1.54,1.54);
+      const distance=camera.position.distanceTo(control.target);
+      camera.quaternion.setFromEuler(angles);
+      control.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new V()),distance);
+      this.dirty=this.replan=true;
+    }
+    if(this.dome)return;
+    const wheel=drive.take('wheel',dt);
+    if(!this.walking&&wheel){
+      camera.position.sub(control.target).multiplyScalar(Math.exp(-wheel*.105))
+        .clampLength(control.minDistance,control.maxDistance).add(control.target);
+      this.dirty=this.replan=true;
+    }
+    if(!keys.size&&!this.stick&&!drive.moving&&!(this.walking&&wheel))return;
     const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
     const indoor=this.onFoot&&this.settings.indoor;
     const stride=indoor?indoor.speed/this.contacts.scale:Math.min(2/(this.contacts.scale||25),.28);
-    const speed=dt*stride*(keys.has('ShiftLeft')&&!indoor?3.2:1);
+    const speed=stride*((keys.has('ShiftLeft')||keys.has('ShiftRight'))&&!indoor?2.6:1);
     const f=camera.getWorldDirection(new V());
     if(!this.flying){f.y=0;f.normalize();}
     const right=f.clone().cross(camera.up).normalize();
-    const delta=f.multiplyScalar(axis('KeyW','KeyS')+(this.stick?.y||0))
+    const desired=f.clone().multiplyScalar(axis('KeyW','KeyS')+(this.stick?.y||0))
       .addScaledVector(right,axis('KeyD','KeyA')+(this.stick?.x||0));
-    if(!this.onFoot)delta.y+=axis('KeyE','KeyQ');
-    if(delta.lengthSq()>1)delta.normalize();
-    this.travel(delta.multiplyScalar(speed));
-    control.update();
+    if(!this.onFoot)desired.y+=axis('KeyE','KeyQ');
+    const delta=drive.step(desired.clampLength(0,1).multiplyScalar(speed),dt);
+    if(this.walking&&wheel)delta.addScaledVector(f,wheel*stride*.125*drive.speed);
+    if(delta.lengthSq())this.travel(delta);
   }
   travel(delta,physical=false){
     const start=this.camera.position;
@@ -694,15 +749,16 @@ export class Photogrammetry {
     if(this.closed)return;
     if(!frame)this.raf=requestAnimationFrame(this.tick);
     if(this.exporting||!!this.xr!==!!frame)return;
-    const dt=Math.min((now-(this.last||now))/1000,.05);
+    const dt=clamp((now-(this.last||now))/1000,0,.065);
     this.last=now;
     this.events.frame?.(dt);
     if(this.closed)return;
     if(frame&&!this.xr.step(frame,dt,now))return;
     this.motion?.(now);
-    if(this.keys.size||this.stick)this.move(dt);
+    if(!frame&&(this.keys.size||this.stick||this.drive.active||this.control.enableDamping))this.move(dt,now);
     if(this.replan&&this.meta&&!this.xr?.ui.media?.sphere&&now-(this.lastPlan||0)>75)this.planTiles(now);
     this.photoStops?.update(dt);
+    if(!frame)this.exhibits?.update(now);
     if(!frame&&this.baseRatio){
       const scale=this.resolution.sample(now,this.dirty,this.settings.detail!=='high'&&!this.photoStops?.coversViewport);
       const ratio=this.baseRatio*scale;
@@ -717,18 +773,19 @@ export class Photogrammetry {
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
       // A full panorama covers the viewport. Skip sorting and shading the
       // underlying scan, and never let the delayed point mix erase a photo.
-      const cover=this.photoStops?.coversViewport||!!this.xr?.ui.media?.sphere;
+      const cover=this.photoStops?.coversViewport||!!this.exhibits?.media.sphere;
       if(!cover||!this.stage.dataset.gaussians)this.gaussians?.update();
       if(cover)this.content.visible=false;
       try{this.renderer.render(this.scene,this.xr?.eye||this.camera);}
       finally{if(cover)this.content.visible=true;}
+      if(!frame)this.exhibits?.render();
       this.dirty=false;
-      this.refineAt=!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
+      this.refineAt=!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
         this.drawn&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
     }else if(this.refineAt&&now>=this.refineAt){
       this.refineAt=0;
       this.blend||=new PointBlend(this.uniforms);
-      this.blend.render(this);
+      this.blend.render(this);this.exhibits?.render();
     }
   }
   dispose(){

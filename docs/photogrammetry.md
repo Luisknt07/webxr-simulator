@@ -10,7 +10,7 @@ En **Inicio → Recorridos 3D** o **Ver galería** elige una miniatura. Cada una
 | [Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion) | Apartamento con cocina blanca, estudio de madera y pasillo. Nube LAZ y superficie texturizada. | 6 | Comedor |
 | [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) | Casa con lámparas de fibras y patio acristalado. Gaussianas 3D en un archivo SOG. | 7 | Comedor |
 
-En cada parada abre **Multimedia**. La primera ficha muestra una imagen de esa vista, su explicación y la fuente del modelo. Las otras tres ofrecen el panorama, el vídeo y la audioguía con transcripción del lugar. Cada recorrido reutiliza estos tres archivos en todas sus paradas. **Ver 360°** abre directamente el panorama indicado en la tabla. Ciérralo para volver a la posición anterior. El botón de ambiente controla el fondo por separado.
+En cada parada toca los puntos sobre el modelo o abre **Multimedia** para ver la lista. La primera ficha muestra una imagen de esa vista, su explicación y la fuente del modelo. Las otras tres ofrecen el panorama, el vídeo y la audioguía con transcripción del lugar. Cada recorrido reutiliza estos tres archivos en todas sus paradas. **Ver 360°** abre directamente el panorama indicado en la tabla. Ciérralo para volver a la posición anterior. El botón de ambiente controla el fondo por separado.
 
 Las imágenes, las esferas 4096 × 2048 y los vídeos sin sonido se renderizaron desde los modelos. La narración es sintética y los ambientes son ilustrativos. Los archivos de presentación tienen encuadres separados y cortes. Para reconstruir un lugar utiliza las tomas originales que se solapan. Consulta los [créditos de las capturas](../modules/turismo/assets/clouds/NOTICE.txt).
 
@@ -30,6 +30,23 @@ Abre **Studio → Entorno → Fotogrametría · Recorrido 3D** en el nivel de de
 | Visitar desde un dispositivo con pocos recursos | **Ruta ligera** | Cambia de posición entre esferas 360° enlazadas. El modelo 3D se carga solo cuando se abre su visor. |
 
 El vuelo libre usa las medidas de la captura. Comprueba las unidades y añade barreras donde falten superficies. En un interior, vuelve a **Caminar** sobre una zona transitable. En RV el mando derecho cambia la altura durante el vuelo y el menú permite volver a caminar. Las transiciones automáticas de cine están separadas del control del visor.
+
+### Moverse y abrir contenido dentro del modelo
+
+En teléfono, mueve la palanca izquierda para avanzar o desplazarte de lado. Usa el pulgar derecho sobre la escena para mirar sin soltar la palanca. En vuelo, los botones **+** y **−** del lado derecho cambian la altura. En escritorio prueba W, A, S y D, arrastra para mirar y usa la rueda para avanzar o retroceder. En **Vista → Movimiento y controles** puedes ajustar velocidad y sensibilidad y ocultar los puntos durante la visita. En Studio el panel se llama **Ajustes**.
+
+Cada una de las 18 vistas de ejemplo tiene cuatro puntos anclados al modelo. Toca la foto para verla en el espacio, el triángulo para reproducir el vídeo o los auriculares para escuchar la audioguía y leer el guion. Puedes seguir caminando con el reproductor abierto. Usa **Detalles** para ampliar la información, leer el texto completo o consultar un enlace. El punto **360°** abre una vista envolvente. Arrastra para mirar y pulsa **×** o Escape para regresar a tu posición.
+
+En RV, apunta a un punto y usa el gatillo o la pinza. Sin un mando activo, mantén la mirada sobre el punto durante 1,4 segundos. El desplazamiento virtual tiene aceleración y frenado. La posición real de la cabeza se sigue directamente. En el modo **Cine** se ocultan los indicadores.
+
+### Fijar multimedia a una superficie
+
+1. Abre **Editar nube y recorrido**, selecciona la vista y despliega **Contenido y ambiente**.
+2. Elige una ficha o añade una con tus archivos. Pulsa **Anclar en 3D** o **Mover punto 3D** y toca un lugar visible del modelo. Si hace falta, arrastra para ajustar la cámara antes de tocar.
+3. Aléjate un poco para comprobar el punto. **Automático** vuelve a colocar la ficha en función de la cámara guardada. **Cancelar** conserva la última ubicación. Los proyectos antiguos sin posiciones usan la colocación automática.
+4. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. Las posiciones se conservan en los archivos `.stwin`. Al generar una ruta ligera, Studio calcula la dirección de las fichas ancladas desde cada cámara. Los iconos se mantienen separados de la fotografía exportada.
+
+Cuando caminas cerca de otra parada, sus contenidos y ambiente pasan a estar activos sin girar la cámara. Dentro de una planta se comprueba que haya visibilidad hasta la nueva parada. Al cambiar de vista o cerrar la visita, se detienen los reproductores de la vista anterior.
 
 ### Corregir el aspecto
 

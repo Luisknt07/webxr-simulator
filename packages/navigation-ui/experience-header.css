@@ -616,13 +616,19 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-walk.indoor [data-code=KeyW]{grid-column:2}
 .scan-walk.indoor [data-code=KeyA]{grid-column:1}
 .scan-stick{display:none}
+/* Keep the right thumb free to turn. Measure both hands within the
+   scene viewport, which can be narrower than the screen in Studio. */
 @media(any-pointer:coarse){
- .scan-walk{align-items:center;grid-template-columns:44px 44px 44px;justify-items:center}
+ .scan-viewport{--walk-bottom:calc(138px + env(safe-area-inset-bottom))}
+ .scan-viewport:not(.cinema) .scan-walk:not([hidden]){
+  display:flex;align-items:center;left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));
+  bottom:var(--walk-bottom);pointer-events:none}
+ .scan-viewport:has(.scan-walk:not([hidden])) .scan-floor:not(.expanded){left:auto;right:calc(12px + env(safe-area-inset-right));bottom:var(--walk-bottom)}
  .scan-walk [data-code]:not([data-code=KeyQ]):not([data-code=KeyE]){display:none}
- .scan-walk [data-code=KeyQ]{grid-column:1;grid-row:1}
- .scan-walk [data-code=KeyE]{grid-column:3;grid-row:1}
- .scan-walk [data-code]{width:44px;height:44px}
- .scan-stick{display:grid;place-items:center;grid-column:1/-1;grid-row:2;width:clamp(98px,19vmin,130px);aspect-ratio:1;
+ .scan-walk [data-code]{position:absolute;bottom:0;right:0;width:44px;height:44px;pointer-events:auto}
+ .scan-walk [data-code=KeyE]{bottom:54px}
+ .scan-stick:active{background:#0d454899;border-color:#a7fbe3}
+ .scan-stick{display:grid;place-items:center;pointer-events:auto;width:clamp(98px,19vmin,130px);aspect-ratio:1;
   border-radius:50%;border:1px solid #dcfef994;box-shadow:inset 0 0 20px #0724308c;background:#0a223363;touch-action:none;user-select:none}
  .scan-stick span{width:36%;aspect-ratio:1;background:#ceffead9;border:2px solid #fcfffe;border-radius:50%;box-shadow:0 2px 9px #00272a8a;pointer-events:none}
 }
@@ -668,3 +674,29 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-scan .scan-fields .scan-anchor{width:100%;box-sizing:border-box}
 @media(max-width:490px){.st-scan .scan-tools button{padding-inline:6px}}
 @media(max-width:374px){.st-scan .scan-tools button{font-size:11px;padding-inline:4px}}
+
+.scan-stage canvas.over-media{cursor:pointer}
+.scan-stage.placing canvas{cursor:crosshair}
+.scan-viewport:has(.scan-stage.placing) :is(.scan-hint,.scan-contents,.scan-floor,.scan-walk),
+.scan-viewport:has(.scan-stage.placing)>footer,
+.scan-viewport:has(.scan-stage[data-playing=panorama])>:is(header,footer,.scan-walk,.scan-floor,.scan-group,.scan-hint){display:none}
+.scan-viewport:has(.scan-stage.placing) .scan-message{top:19%}
+.scan-viewport:has(.scan-stage[data-playing]) :is(.scan-hint,.scan-contents){display:none}
+.st-scan .scan-now{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(142px + env(safe-area-inset-bottom));padding:5px;display:flex;align-items:center;gap:5px;max-width:95%;background:#0a2431ef;border:1px solid #b0d8da75;border-radius:16px;box-shadow:0 4px 16px #04172152}
+.scan-stage[data-playing=panorama]~.scan-now{bottom:calc(22px + env(safe-area-inset-bottom))}
+.st-scan .scan-now button{white-space:nowrap;min-width:42px}
+.st-scan .scan-now button:first-child{font-size:17px}
+.scan-viewport:has(.scan-stage[data-playing]) .scan-floor:not(.expanded){visibility:hidden}
+@media(max-width:760px),(max-height:560px){
+ .st-scan .scan-now button{padding:5px 9px;font-size:13px}
+ .scan-viewport:has(.scan-stage[data-playing])>footer{display:none}
+ .scan-viewport:has(.scan-stage[data-playing]) .scan-now{bottom:calc(14px + env(safe-area-inset-bottom))}
+ .scan-viewport:has(.scan-stage[data-playing]){--walk-bottom:calc(80px + env(safe-area-inset-bottom))}
+}
+@media(any-pointer:coarse) and (max-height:540px){
+ .scan-viewport{--walk-bottom:calc(86px + env(safe-area-inset-bottom))}
+ .scan-viewport:has(.scan-walk:not([hidden]))>footer nav{max-width:calc(100% - 320px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+ .st-scan .scan-floor:not(.expanded){width:130px}
+ .scan-viewport:has(.scan-stage[data-playing]) .scan-credit{bottom:2px}
+ .st-scan .scan-viewport>footer{bottom:calc(10px + env(safe-area-inset-bottom))}
+}

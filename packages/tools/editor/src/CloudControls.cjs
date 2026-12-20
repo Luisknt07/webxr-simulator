@@ -67,7 +67,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     preview.alt='';preview.loading='lazy';preview.src=tour.poster;
     node('strong',tour.title,open);node('small',tour.subtitle,open);
   }
-  node('p','Cada ejemplo incluye fotos, una vista 360°, vídeo y audioguía. Abre Editar nube y recorrido y elige Contenido y ambiente para personalizarlos.',box);
+  node('p','Cada ejemplo incluye fotos, una vista 360°, vídeo y audioguía. En Editar nube y recorrido, abre Contenido y ambiente y usa Anclar en 3D para colocar cada ficha sobre el modelo.',box);
   const companion=select(box,'Superficie fotográfica opcional',[]);companion.name='cloud-surface';
   const tip=node('p','Usa un GLB texturizado con el mismo origen, unidades y ejes que la nube. Puedes importarlo desde Recursos.',box);
   companion.onchange=()=>{
