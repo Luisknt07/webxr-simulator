@@ -226,9 +226,7 @@ function optimize(matches,f,axis){
   return {R,t:t.map(x=>x*scale),tracks,separation,score};
 }
 
-export function relativePose(matches,f){
-  if(matches.length<12)return;
-  const dx=median(matches.map(({q,p})=>q[0]-p[0])),dy=median(matches.map(({q,p})=>q[1]-p[1]));
+function rotationErrors(matches,f){
   // A rotation about the lens centre gives no triangulatable baseline.
   // Fit it independently to avoid converting a pan into a photographed wall.
   let rotation=identity();
@@ -245,7 +243,13 @@ export function relativePose(matches,f){
     if(!step)break;
     rotation=turn(rotation,step);
   }
-  const errors=matches.map(({p,q})=>f*Math.hypot(...cross(unit(rotate(rotation,p)),unit(q))));
+  return matches.map(({p,q})=>f*Math.hypot(...cross(unit(rotate(rotation,p)),unit(q))));
+}
+
+export function relativePose(matches,f){
+  if(matches.length<12)return;
+  const dx=median(matches.map(({q,p})=>q[0]-p[0])),dy=median(matches.map(({q,p})=>q[1]-p[1]));
+  const errors=rotationErrors(matches,f);
   if(errors.filter(x=>x<.95).length>matches.length*.78||median(errors)<.62)return;
   let best;
   for(const axis of [[dx,dy,0],[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,-1,0]]){
@@ -361,7 +365,7 @@ function completeSurface(input,cols,rows){
   return output;
 }
 
-export function reconstruct(image,{samples,left,right},factor=.9,budget=48000){
+export function reconstruct(image,{samples,left,right},factor=.9,budget=48000,live=false){
   const {w,h}=image,f=Math.max(w,h)*factor,spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,48000))));
   const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
   let depth=new Float32Array(cols*rows);
@@ -442,7 +446,7 @@ export function reconstruct(image,{samples,left,right},factor=.9,budget=48000){
   const observed=new Uint8Array(coords.length/3);
   for(let k=0;k<indices.length;k++)if(indices[k]>=0&&evidence[k])observed[indices[k]]=1;
   return {width:w,height:h,focal:f,observed,positions:Float32Array.from(coords),uv:Float32Array.from(uv),
-    triangles:Uint16Array.from(faces),count:coords.length/3,coverage,measured,grid:depth,cols,rows,spacing,tracks:samples.length};
+    triangles:Uint16Array.from(faces),count:coords.length/3,coverage,measured,grid:live?evidence:depth,cols,rows,spacing,tracks:samples.length};
 }
 
 // Browser video frames do not report focal length. Retry a wider field
@@ -488,7 +492,7 @@ function colorsFor(mesh,data,tiles){
 // Keep enough information to validate the relative pose against the next
 // window. RGB comes directly from the middle exposure.
 export function liveSurface(frames,budget=13000){
-  const {width,height,data}=frames[1];
+  const {width,height}=frames[1];
   if(frames.length!==3||frames.some(f=>f.width!==width||f.height!==height))return;
   const ref=pyramid(frames[1]),features=landmarks(ref);
   const pairs=[0,2].map(side=>{
@@ -498,8 +502,12 @@ export function liveSurface(frames,budget=13000){
   const set=baselines(pairs,Math.max(width,height));
   if(!set)return;
   const {alignment,views,factor}=set;
-  const mesh=reconstruct(ref[0],alignment,factor,budget);
+  const mesh=reconstruct(ref[0],alignment,factor,budget,true);
   if(!mesh)return;
+  return liveResult(mesh,frames[1],alignment,views[1]);
+}
+
+function liveResult(mesh,{width,height,data},alignment,{R,t,tracks}){
   const focal=mesh.focal;
   const {positions,count,grid,cols,rows,spacing,coverage}=mesh;
   const tiles=new Uint16Array(24),rgb=colorsFor(mesh,data,tiles);
@@ -508,7 +516,6 @@ export function liveSurface(frames,budget=13000){
     const axis=i=>R[0][i]*t[0]+R[1][i]*t[1]+R[2][i]*t[2];
     return {x:-axis(0),y:axis(1),z:axis(2)};
   };
-  const {R,t,tracks}=views[1];
   return {width,height,focal,positions,count,rgb,uv:mesh.uv,triangles:mesh.triangles,observed:mesh.observed,tiles,grid,cols,rows,spacing,coverage,
     before:eye(0),after:eye(2),afterPose:{R,t,tracks},views:[0,1,2]};
 }
@@ -542,12 +549,103 @@ export function linkSurfaces(a,b,pose){
   const offset=rotate(basis,pose.t.map((v,i)=>-v*sa*signs[i]));
   return {basis,offset,scale:sa/sb,matches:support.length};
 }
+// A short step can be too small to calibrate two new baselines from scratch.
+// Reproject established depth into the middle camera, then solve its motion
+// to the new photograph with robust 3D-to-2D reprojection residuals.
+function followSurface(frames,previous,budget=13000){
+  const {width:w,height:h,focal:f,afterPose:pose}=previous;
+  if(!pose||frames.some(frame=>frame.width!==w||frame.height!==h))return;
+  const depths=[];
+  for(const {x,y,d} of pose.tracks.values()){
+    const z=depthAt(previous,x,y);
+    if(z)depths.push(d/z);
+  }
+  if(depths.length<14)return;
+  const scale=median(depths),translation=pose.t.map(t=>t*scale);
+  const levels=frames.map(pyramid),factor=f/Math.max(w,h);
+  const features=landmarks(levels[1]);
+  const prior=correspondences(levels[1],levels[0],features,factor);
+  const next=correspondences(levels[1],levels[2],features,factor);
+  const reference=new Map();
+  for(const {q,id,p} of prior){
+    const d=depthAt(previous,q[0]*f+w/2,q[1]*f+h/2);
+    if(!d)continue;
+    const v=rotate(pose.R,q).map((x,i)=>x/d+translation[i]);
+    if(v[2]>.15&&f*Math.hypot(v[0]/v[2]-p[0],v[1]/v[2]-p[1])<1.8)reference.set(id,1/v[2]);
+  }
+  const matches=next.filter(m=>reference.has(m.id));
+  if(matches.length<16||matches.length<.2*next.length)return;
+  let R=identity(),t=[0,0,0];
+  for(let iter=0;iter<14;iter++){
+    const A=Array.from({length:6},()=>new Float64Array(7));
+    const threshold=Math.max(1.25,8*Math.pow(.74,iter));
+    for(const {id,p,q} of matches){
+      const d=reference.get(id),[x,y,z]=rotate(R,p),Z=z+t[2]*d;
+      if(Z<.25)continue;
+      const u=(x+t[0]*d)/Z,v=(y+t[1]*d)/Z;
+      const a=q[0]-u,b=q[1]-v;
+      const weight=1/(Z*Z*(1+(a*a+b*b)*(f/threshold)**2));
+      const jx=[-u*y,z+x*u,-y,d,0,-u*d,a*Z],jy=[-z-v*y,x*v,x,0,d,-v*d,b*Z];
+      for(let j=0;j<6;j++)for(let k=0;k<7;k++)A[j][k]+=weight*(jx[j]*jx[k]+jy[j]*jy[k]);
+    }
+    for(let j=0;j<6;j++)A[j][j]+=.00001;
+    const step=solve(A);
+    if(!step)return;
+    if(Math.hypot(...step)<1e-7)break;
+    R=turn(R,step.slice(0,3));
+    t=t.map((v,i)=>v+step[i+3]);
+  }
+  // Independently triangulate with the new ray. Reject rotations, nearly
+  // stationary pairs and features inconsistent with the previous depth.
+  const tracks=new Map(),cells=new Set(),motion=[];
+  for(const m of matches){
+    const {p,q,id,x,y}=m;
+    const v=rotate(R,p);
+    const a=t[0]-q[0]*t[2],b=t[1]-q[1]*t[2];
+    const dx=q[0]*v[2]-v[0],dy=q[1]*v[2]-v[1];
+    const d=(a*dx+b*dy)/(a*a+b*b);
+    const angle=f*Math.hypot(dx,dy);
+    if(!(angle>1.25&&d>.2&&d<5&&v[2]+t[2]*d>.25&&Math.abs(d/reference.get(id)-1)<.25&&
+        f*Math.hypot(dx-a*d,dy-b*d)<1.4))continue;
+    tracks.set(id,{...m,d});
+    motion.push(angle);cells.add(Math.floor(6*x/w)+6*Math.floor(4*y/h));
+  }
+  if(tracks.size<Math.max(14,matches.length/3)||cells.size<5)return;
+  // Small displacements are useful only if the model beats a pure pan by
+  // more than the tracking noise and retains measurable parallax.
+  const error=median(matches.map(({id,p,q})=>{
+    const v=rotate(R,p).map((value,i)=>value+t[i]*reference.get(id));
+    return f*Math.hypot(v[0]/v[2]-q[0],v[1]/v[2]-q[1]);
+  }));
+  const pan=median(rotationErrors(matches,f));
+  if(!(error<1&&pan>Math.max(.3,error*1.5)&&median(motion)>Math.max(1.5,error*4)))return;
+  const inverse=identity().map((row,i)=>row.map((_,j)=>pose.R[j][i]));
+  const left={R:inverse,t:rotate(inverse,translation).map(x=>-x),side:0};
+  const right={R,t,side:2};
+  const set={left,right,samples:[...tracks.values()].map(({x,y,d})=>({x,y,d}))};
+  return trackedMesh(frames,set,factor,tracks,budget,levels);
+}
+
+function trackedMesh(frames,set,factor,tracks,budget,levels=frames.map(pyramid)){
+  const alignment={...set,left:{...set.left,image:levels[0][0]},right:{...set.right,image:levels[2][0]}};
+  const mesh=reconstruct(levels[1][0],alignment,factor,budget,true);
+  if(!mesh)return;
+  return {...liveResult(mesh,frames[1],alignment,{...set.right,tracks}),tracked:set};
+}
+
+export function refineSurface(frames,base,budget){
+  if(!base.tracked)return liveSurface(frames,budget);
+  return trackedMesh(frames,base.tracked,base.focal/Math.max(base.width,base.height),base.afterPose.tracks,budget);
+}
+
 // When the baseline is too short, try an earlier exposure without moving
 // the centre of the current window. The extra exposure stays a dependency
 // of the result, so replacing it invalidates this link as well.
 export function recoverSurface(frames,previous,backups=[],first){
   const fits=surface=>surface?.afterPose&&linkSurfaces(previous,surface,previous.afterPose);
   if(!previous?.afterPose||!backups.length||fits(first))return first;
+  const tracked=followSurface(frames,previous);
+  if(fits(tracked))return {...tracked,support:backups[0].id};
   for(const {id,small} of backups){
     const candidate=liveSurface([small,frames[1],frames[2]]);
     if(fits(candidate))return {...candidate,support:id};

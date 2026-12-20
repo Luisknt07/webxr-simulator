@@ -1,4 +1,4 @@
-import {sector,sparseSector,extendSector,undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
+import {sector,sparseSector,extendSector,undoRepair,refineSector} from '../../packages/scene-capture/ScanRepair.mjs';
 import {sceneCameras,encodeScene} from '../../packages/scene-capture/ScanScene.mjs';
 import twins from '../../packages/tools/editor/src/TwinPackage.cjs';
 import {DepthMap,PhotoMap,PointMap,readDepth,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
@@ -334,6 +334,43 @@ test('live triangulation links adjacent frames only with compatible depths',()=>
   const key=windows(ids)[1];
   parts.set(key,{...parts.get(key),grid:new Float32Array(parts.get(key).grid.length)});
   assert.equal(routeProgress(ids,parts).groups.length,3);
+});
+
+test('short steps reproject existing depth and the same calibrated rays can refine a sector',async()=>{
+  const views=[-2,-1,0,.5].map(i=>sweep(i,0,320,240));
+  const first=liveSurface(views.slice(0,3));
+  const backups=[{small:views[0],id:'a'}];
+  const part=recoverSurface(views.slice(1),first,backups,undefined);
+  assert(part?.tracked?.samples.length>=14);
+  assert.equal(part.focal,first.focal);
+  assert.equal(part.support,'a');
+  assert.equal(recoverSurface([views[1],views[2],views[2]],first,backups,undefined),undefined);
+  const route=routeProgress(['a','b','c','d'],new Map([['a:b:c',first],['b:c:d',part]]));
+  assert.equal(route.ready,true);
+  const centers=cameraTrack(route.groups[0]);
+  assert(centers[3].x>centers[2].x);
+  assert(centers[3].x-centers[2].x<centers[2].x-centers[1].x);
+  const photos=views.slice(1).map((small,id)=>({id,small}));
+  const fine=await refineSector({base:structuredClone(part),photos,middle:1,region:14});
+  assert(fine?.count>part.count);
+  assert.deepEqual(undoRepair(fine),part);
+});
+
+test('the parallel-motion fallback provides texture coordinates and reversible local detail',async()=>{
+  const views=[-1,0,1].map(i=>sweep(i,0,320,240));
+  const part=packWindow(await previewDepth(views,new AbortController().signal));
+  assert(part.lateral&&part.triangles.length>0);
+  assert(part.triangles.every(i=>i<part.count));
+  assert.equal(part.observed.length,part.count);
+  assert(part.uv.every(v=>v>0&&v<1));
+  for(let i=0;i<part.count;i++){
+    const x=Math.floor(part.uv[i*2]*320),y=Math.floor(part.uv[i*2+1]*240);
+    assert.equal(views[1].data[4*(x+320*y)+1],part.rgb[3*i+1]);
+  }
+  const photos=views.map((small,id)=>({id,small}));
+  const fine=await refineSector({base:part,photos,middle:1,region:14});
+  assert(fine?.count>part.count);
+  assert.deepEqual(undoRepair(fine),part);
 });
 
 test('live sweep waits for analysis and only pauses on consecutive recent gaps',()=>{

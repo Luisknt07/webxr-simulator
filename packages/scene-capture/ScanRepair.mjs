@@ -1,4 +1,6 @@
-import {liveSurface} from './ScanStructure.mjs';
+import {previewDepth} from './PreviewDepth.mjs';
+import {packWindow} from './ScanRoutes.mjs';
+import {liveSurface,refineSurface} from './ScanStructure.mjs';
 
 const dimensions={positions:3,rgb:3,observed:1,uv:2};
 
@@ -31,7 +33,8 @@ export function extendSector(source,detail,region,support){
   const {width:w,height:h,spacing,cols,rows}=base;
   const depth=new Float32Array(cols*rows),present=new Uint8Array(w*h);
   const pixel=(u,v)=>Math.floor(u*w)+w*Math.floor(v*h);
-  const grid=(u,v)=>Math.round((u*w-4.5)/spacing)+cols*Math.round((v*h-4.5)/spacing);
+  const offset=base.lateral?5.5:4.5;
+  const grid=(u,v)=>Math.round((u*w-offset)/spacing)+cols*Math.round((v*h-offset)/spacing);
   for(let i=0;i<base.count;i++)if(base.observed[i]){
     const u=base.uv[i*2],v=base.uv[i*2+1];
     depth[grid(u,v)]=-base.positions[3*i+2];present[pixel(u,v)]=1;
@@ -76,12 +79,17 @@ export function extendSector(source,detail,region,support){
   return result;
 }
 
-export function refineSector({base,region,photos,middle}){
+export async function refineSector({base,region,photos,middle}){
   let best;
   for(const [l,r] of [[1,1],[2,1],[1,2],[2,2]]){
     const a=photos[middle-l],b=photos[middle+r];
     if(!a||!b)continue;
-    const data=liveSurface([a.small,photos[middle].small,b.small],48000);
+    const frames=[a.small,photos[middle].small,b.small];
+    let data;
+    if(base.lateral){
+      try{data=packWindow(await previewDepth(frames,new AbortController().signal,undefined,true));}
+      catch{continue;}
+    }else data=l===1&&r===1?refineSurface(frames,base,48000):liveSurface(frames,48000);
     const patch=extendSector(base,data,region,[a.id,b.id]);
     if(patch&&(!best||patch.count>best.count))best=patch;
   }

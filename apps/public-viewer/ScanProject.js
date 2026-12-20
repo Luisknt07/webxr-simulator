@@ -102,11 +102,14 @@ export class ScanProject {
       const route=routeOf(next),before=windows(this.shots),after=new Set(windows(route.shots));
       if(next.active===this.project.active){
         const retained=new Set(route.shots);
-        remove=remove.concat(before.filter(k=>{
-          const support=this.assets.get(k)?.support;
-          const patch=this.assets.get(k)?.patch;
-          return !after.has(k)||(support&&!retained.has(support))||patch?.support.some(id=>!retained.has(id));
-        }));
+        const invalid=new Set(remove);
+        for(const [index,key] of before.entries()){
+          const part=this.assets.get(key);
+          if(!after.has(key)||(part?.support&&!retained.has(part.support))||
+             part?.patch?.support.some(id=>!retained.has(id))||
+             (part?.tracked&&invalid.has(before[index-1])))invalid.add(key);
+        }
+        remove=[...invalid];
       }
       if(next.active===this.project.active&&this.model&&route.shots.join(':')!==this.shots.join(':'))remove.push(modelKey(route));
       await this.store.save(next,put,remove);
@@ -198,7 +201,13 @@ export class ScanProject {
   async retryLinks(){
     if(this.locked||this.analysis||this.building)return;
     const keys=windows(this.shots);
-    const remove=this.progress.issues.map(problem=>keys[problem.index]);
+    const gaps=new Set(this.progress.issues.map(problem=>problem.index));
+    // Older drafts have independent lateral windows. Re-evaluate their
+    // neighbours together so the first reliable pose can guide later views.
+    const remove=keys.filter((key,index)=>{
+      const part=this.assets.get(key);
+      return !part?.patch&&(gaps.has(index)||part?.solver!==2);
+    });
     if(remove.length)await this.update(()=>{},[],remove);
   }
   // Test the candidate before it becomes a reference. A failed sweep must

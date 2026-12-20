@@ -96,7 +96,7 @@ function disparity(a,side,w,h,x,y) {
   if(distance>=1.5)return {distance,dx,dy};
 }
 
-export async function previewDepth(frames,signal,progress=()=>{}) {
+export async function previewDepth(frames,signal,progress=()=>{},detail=false) {
   const {width:w,height:h}=frames[0]||{};
   if(!Number.isInteger(w)||!Number.isInteger(h)||Math.max(w,h)>384||Math.min(w,h)<80||
     frames.length<3||frames.length>9||frames.length%2===0||
@@ -120,7 +120,7 @@ export async function previewDepth(frames,signal,progress=()=>{}) {
   const first=candidates[0];
   const second=candidates.find(p=>(p.dx*first.dx+p.dy*first.dy)<.65*p.length*first.length&&(p.index-mid)*(first.index-mid)<0);
   if(!second)throw Error(retry);
-  const step=Math.max(2,Math.ceil(Math.sqrt(w*h/19000))),border=5;
+  const step=detail?2:Math.max(2,Math.ceil(Math.sqrt(w*h/19000))),border=5;
   const tracks=[],grid=new Int32Array(w*h);
   for(let y=border;y<h-border;y+=step) {
     if((y-border)%(step*6)===0){progress('Estimando profundidad',y,h);await pause();}
@@ -163,7 +163,7 @@ export async function previewDepth(frames,signal,progress=()=>{}) {
     y:median(agreed.map(p=>p.offsets[i].dy*p.z))/focal
   });
   const before=first.index<mid?0:1;
-  return {points,tiles,width:w,height:h,before:offset(before),after:offset(1-before),
+  return {points,tiles,spacing:step,width:w,height:h,before:offset(before),after:offset(1-before),
     views:[first.index,mid,second.index].sort((a,b)=>a-b)};
 }
 

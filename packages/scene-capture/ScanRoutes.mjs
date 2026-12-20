@@ -22,7 +22,30 @@ export function packWindow({points,...info}){
     const p=points[i];
     positions.set([p.x,p.y,p.z],3*i);rgb.set([p.r,p.g,p.b],3*i);
   }
-  return {...info,positions,rgb,count:points.length};
+  const part={...info,positions,rgb,count:points.length};
+  const {width:w,height:h,spacing}=info;
+  if(!spacing||points.length>65535)return part;
+  // The lateral estimator samples from pixel 5. Retain its calibrated
+  // pixel centres and form faces only between measured grid neighbours.
+  const focal=Math.max(w,h),cols=Math.ceil((w-10)/spacing),rows=Math.ceil((h-10)/spacing);
+  const ids=new Int32Array(cols*rows).fill(-1),uv=new Float32Array(2*points.length);
+  for(const [i,p] of points.entries()){
+    const u=Math.round(w/2-focal*p.x/p.z),v=Math.round(h/2+focal*p.y/p.z);
+    ids[(u-5)/spacing+(v-5)/spacing*cols]=i;
+    uv[i*2]=(u+.5)/w;uv[i*2+1]=(v+.5)/h;
+  }
+  const faces=[];
+  function face(a,b,c){
+    if(a<0||b<0||c<0)return;
+    const x=-points[a].z,y=-points[b].z,z=-points[c].z;
+    if(Math.max(x,y,z)<1.1*Math.min(x,y,z))faces.push(a,b,c);
+  }
+  for(let v=1;v<rows;v++)for(let u=1;u<cols;u++){
+    const k=u+v*cols,a=ids[k-cols-1],b=ids[k-cols],c=ids[k-1],d=ids[k];
+    if(b<0||c<0){face(a,c,d);face(a,d,b);}
+    else{face(a,c,b);face(b,c,d);}
+  }
+  return {...part,focal,cols,rows,lateral:true,uv,observed:new Uint8Array(points.length).fill(1),triangles:Uint16Array.from(faces)};
 }
 
 // Neighbouring windows see a common baseline in opposing directions.
@@ -40,13 +63,13 @@ export function registration(a,b){
     return i>=0&&i<w&&j>=0&&j<h?i+j*w:-1;
   }
   const p=a.positions,q=b.positions;
-  for(let i=0;i<p.length;i+=3){
+  for(let i=0;i<3*(a.patch?.count??a.count);i+=3){
     const index=cell(p[i]-u.x,p[i+1]-u.y,p[i+2]);
     if(index>=0)grid[index]=p[i+2];
   }
   let seen=0;
   const matched=new Set(),ratios=[];
-  for(let i=0;i<q.length;i+=3){
+  for(let i=0;i<3*(b.patch?.count??b.count);i+=3){
     const index=cell(q[i],q[i+1],q[i+2]);
     if(!grid[index])continue;
     seen++;
