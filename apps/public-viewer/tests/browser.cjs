@@ -81,11 +81,34 @@ async function verifyScanner(b,fixture) {
     }
     input.files=files.files;input.dispatchEvent(new Event('change'));
   });
+  const waitViews=async count=>b.until(()=>b.call(n=>document.querySelectorAll('.scan-track button').length===n&&
+    !document.querySelector('[name=scan-finish]').disabled,count),'Missing references in the active route.',12000);
+  const press=name=>b.call(key=>document.querySelector('[name='+key+']').click(),name);
+  await waitViews(5);
+  await press('scan-finish');
   await b.until(()=>b.evaluate('!!document.querySelector("[name=preview-ply]:enabled")'),'A lateral sweep should yield a local PLY.',18000);
   const text=await b.evaluate('document.querySelector(".st-scan-preview aside strong").textContent');
   assert(text.includes('puntos'));
-  await b.call(()=>document.querySelector('.st-scan-preview header button').click());
+  await b.call(()=>{
+    const colors=document.querySelector('.st-scan-preview main select');
+    colors.value='path';colors.dispatchEvent(new Event('change'));
+  });
+  assert.match(await b.evaluate('document.querySelector(".st-scan-preview main small").textContent'),/Posiciones estimadas/);
+  await b.call(()=>document.querySelector('.st-scan-preview footer button:last-child').click());
+  await press('scan-close');
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Closing the scan must restore the welcome page.');
+  await clickVisible(b,'#explore-scanner');
+  await b.until(shown,'Could not resume a local draft.');
+  await waitViews(5);
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-mini:not([hidden])")'),'Saved depth preview not available.');
+  assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject===null'),true);
+  await b.call(()=>document.querySelector('.scan-track button:nth-child(2)').click());
+  await press('scan-coverage');
+  assert.equal(await b.evaluate('document.querySelector(".scan-density").hidden'),false);
+  await press('scan-insert');
+  assert.match(await b.evaluate('document.querySelector(".st-scanner footer span").textContent'),/vista 2/);
+  await press('scan-close');
+  await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Unexpected scanner state after resume.');
   const requests=fixture.requests.slice(initial);
   assert(!requests.some(r=>r.method!=='GET'||/\/(api|workspace|login|editor)(\/|$)|\/(museum-scene|demo-scene|demo-shared)\.js$/.test(r.path)));
   return {text,requests};

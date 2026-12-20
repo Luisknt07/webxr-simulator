@@ -1,8 +1,8 @@
-// Browser preview for a short lateral sweep. The two baselines are unknown.
+// Browser preview for overlapping views with translation in the image plane. The two baselines are unknown.
 // Estimate their ratio from common tracks, then keep consistent disparities.
 // This limited parallel-camera model never supplies a metric scale.
 const median = values => values.sort((a,b) => a-b)[values.length >> 1];
-const retry = 'No hay suficientes coincidencias. Toma cinco fotos de objetos con textura, dando pasos pequeños hacia un lado sin girar la cámara.';
+const retry = 'No hay suficientes coincidencias. Añade una toma intermedia sin girar la cámara.';
 
 function luminance({width,height,data}) {
   const gray = new Uint8Array(width*height);
@@ -45,36 +45,61 @@ function search(a,b,w,x,y,left,right,top,bottom) {
   return {dx:dx+(Math.abs(offset)<.5?offset:0),dy};
 }
 
+// Estimate the dominant flow using a sparse grid. Search the whole 2D
+// neighborhood first, then only along this direction for dense matches.
 function baseline(a,b,w,h) {
-  const shifts=[],horizontal=Math.floor(w*.27),vertical=Math.min(12,Math.round(h*.045));
-  const stride=Math.max(8,Math.floor(Math.sqrt(w*h/170)));
-  for(let y=vertical+4;y<h-vertical-4;y+=stride) {
-    for(let x=6;x<w-6;x+=stride) {
-      if(!textured(a,y*w+x,w))continue;
-      const p=search(a,b,w,x,y,Math.max(3-x,-horizontal),Math.min(w-x-4,horizontal),-vertical,vertical);
-      if(p)shifts.push(p);
-    }
+  const shifts=[],horizontal=Math.floor(w*.25),vertical=Math.floor(h*.25);
+  const stride=Math.max(9,Math.floor(Math.sqrt(w*h/90)));
+  for(let y=6;y<h-6;y+=stride)for(let x=6;x<w-6;x+=stride){
+    if(!textured(a,y*w+x,w))continue;
+    const p=search(a,b,w,x,y,Math.max(3-x,-horizontal),Math.min(w-x-4,horizontal),
+      Math.max(3-y,-vertical),Math.min(h-y-4,vertical));
+    if(p)shifts.push(p);
   }
-  if(shifts.length<10)return;
-  const dx=median(shifts.map(p=>p.dx)),dy=median(shifts.map(p=>p.dy));
-  if(Math.abs(dx)<2.4||Math.abs(dy)>Math.max(3,Math.abs(dx)*.55))return;
-  const good=shifts.filter(p=>Math.abs(p.dy-dy)<=2&&p.dx/dx>.25&&p.dx/dx<3.5);
-  if(good.length<Math.max(10,.54*shifts.length))return;
-  return {dx,dy,gray:b,score:good.length*Math.min(1,Math.abs(dx)/7)};
+  if(shifts.length<7)return;
+  const dx=median(shifts.map(p=>p.dx)),dy=median(shifts.map(p=>p.dy)),length=Math.hypot(dx,dy);
+  if(length<1.9)return;
+  const good=shifts.filter(p=>{
+    const along=(p.dx*dx+p.dy*dy)/(length*length);
+    return along>.2&&along<4&&Math.abs(p.dx*dy-p.dy*dx)<2.8*length;
+  });
+  if(good.length<Math.max(7,.52*shifts.length))return;
+  return {dx,dy,length,gray:b,score:good.length*Math.min(1,length/6)};
 }
 
-function disparity(a,side,w,x,y) {
-  const max=Math.ceil(Math.min(w*.29,Math.abs(side.dx)*3+3));
-  const left=Math.max(3-x,side.dx>0?1:-max),right=Math.min(w-x-4,side.dx>0?max:-1);
-  if(left>=right)return;
-  const p=search(a,side.gray,w,x,y,left,right,side.dy-2,side.dy+2);
-  if(p&&Math.abs(p.dx)>=1.5)return Math.abs(p.dx);
+function disparity(a,side,w,h,x,y) {
+  const max=Math.ceil(Math.min(Math.max(w,h)*.31,side.length*3+3));
+  const horizontal=Math.abs(side.dx)>=Math.abs(side.dy);
+  const direction=Math.sign(horizontal?side.dx:side.dy);
+  const slope=horizontal?side.dy/side.dx:side.dx/side.dy;
+  const i=y*w+x;
+  let best=Infinity,next=Infinity,dx=0,dy=0;
+  for(let k=1;k<=max;k++){
+    const d=direction*k,ortho=Math.round(d*slope);
+    for(let offset=-2;offset<=2;offset++){
+      const u=horizontal?d:ortho+offset,v=horizontal?ortho+offset:d;
+      if(x+u<3||x+u>=w-3||y+v<3||y+v>=h-3)continue;
+      const cost=difference(a,side.gray,i,i+u+v*w,w,next);
+      const distant=Math.abs(u-dx)>1||Math.abs(v-dy)>1;
+      if(cost<best){
+        if(distant)next=best;
+        best=cost;dx=u;dy=v;
+      }else if(distant&&cost<next)next=cost;
+    }
+  }
+  if(best>25*21||best>=.77*next)return;
+  const j=i+dx+dy*w,step=horizontal?1:w;
+  const lo=difference(a,side.gray,i,j-step,w,Infinity),hi=difference(a,side.gray,i,j+step,w,Infinity);
+  const shift=(lo-hi)/(2*(lo+hi-2*best));
+  if(Math.abs(shift)<.5){if(horizontal)dx+=shift;else dy+=shift;}
+  const distance=(dx*side.dx+dy*side.dy)/side.length;
+  if(distance>=1.5)return {distance,dx,dy};
 }
 
 export async function previewDepth(frames,signal,progress=()=>{}) {
   const {width:w,height:h}=frames[0]||{};
   if(!Number.isInteger(w)||!Number.isInteger(h)||Math.max(w,h)>384||Math.min(w,h)<80||
-    frames.length<5||frames.length>9||frames.length%2===0||
+    frames.length<3||frames.length>9||frames.length%2===0||
     frames.some(f=>f.width!==w||f.height!==h||f.data?.length!==4*w*h))
     throw Error('Mantén el mismo encuadre, formato y orientación en todas las tomas.');
   const mid=frames.length>>1,data=frames[mid].data,center=luminance(frames[mid]);
@@ -93,19 +118,19 @@ export async function previewDepth(frames,signal,progress=()=>{}) {
   }
   candidates.sort((a,b)=>b.score-a.score);
   const first=candidates[0];
-  const second=candidates.find(p=>p.dx*first.dx<0&&(p.index-mid)*(first.index-mid)<0);
+  const second=candidates.find(p=>(p.dx*first.dx+p.dy*first.dy)<.65*p.length*first.length&&(p.index-mid)*(first.index-mid)<0);
   if(!second)throw Error(retry);
-  const step=Math.max(2,Math.ceil(Math.sqrt(w*h/19000))),border=4+Math.max(Math.abs(first.dy),Math.abs(second.dy));
+  const step=Math.max(2,Math.ceil(Math.sqrt(w*h/19000))),border=5;
   const tracks=[],grid=new Int32Array(w*h);
   for(let y=border;y<h-border;y+=step) {
     if((y-border)%(step*6)===0){progress('Estimando profundidad',y,h);await pause();}
     for(let x=5;x<w-5;x+=step) {
       const i=y*w+x;
       if(!textured(center,i,w))continue;
-      const a=disparity(center,first,w,x,y);
+      const a=disparity(center,first,w,h,x,y);
       if(!a)continue;
-      const b=disparity(center,second,w,x,y);
-      if(b)tracks.push({x,y,i,a,b});
+      const b=disparity(center,second,w,h,x,y);
+      if(b)tracks.push({x,y,i,a:a.distance,b:b.distance,offsets:[a,b]});
     }
   }
   if(tracks.length<80)throw Error(retry);
@@ -118,7 +143,7 @@ export async function previewDepth(frames,signal,progress=()=>{}) {
     grid[p.i]=index+1;
   }
   // Suppress isolated matches and very distant, unstable intersections.
-  const points=[],focal=Math.max(w,h),tiles=new Set();
+  const points=[],focal=Math.max(w,h),tiles=new Uint16Array(24);
   for(const {x,y,i,z} of agreed){
     if(z<.22||z>3.5)continue;
     let support=0;
@@ -127,18 +152,26 @@ export async function previewDepth(frames,signal,progress=()=>{}) {
       if(t&&Math.abs(t.z-z)<z*.13)support++;
     }
     if(support<3)continue;
-    tiles.add(Math.floor(6*x/w)+6*Math.floor(4*y/h));
+    tiles[Math.floor(6*x/w)+6*Math.floor(4*y/h)]++;
     points.push({x:(x-w/2)*z/focal,y:(h/2-y)*z/focal,z:-z,r:data[4*i],g:data[4*i+1],b:data[4*i+2]});
   }
-  if(points.length<60||tiles.size<4)throw Error(retry);
-  return {points,views:[first.index,mid,second.index].sort((a,b)=>a-b)};
+  if(points.length<60||tiles.filter(n=>n>=3).length<4)throw Error(retry);
+  // The same physical baseline is observed in reverse by the next window.
+  // Carry its image-plane translation in the local, unscaled camera frame.
+  const offset=i=>({
+    x:-median(agreed.map(p=>p.offsets[i].dx*p.z))/focal,
+    y:median(agreed.map(p=>p.offsets[i].dy*p.z))/focal
+  });
+  const before=first.index<mid?0:1;
+  return {points,tiles,width:w,height:h,before:offset(before),after:offset(1-before),
+    views:[first.index,mid,second.index].sort((a,b)=>a-b)};
 }
 
-export function previewPly(points) {
+export function previewPly(points,count=points.length) {
   const header='ply\nformat binary_little_endian 1.0\ncomment SMART-TWIN uncalibrated preview - relative units\n'+
-    'element vertex '+points.length+'\nproperty float x\nproperty float y\nproperty float z\n'+
+    'element vertex '+count+'\nproperty float x\nproperty float y\nproperty float z\n'+
     'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n';
-  const data=new DataView(new ArrayBuffer(points.length*15));
+  const data=new DataView(new ArrayBuffer(count*15));
   let offset=0;
   for(const p of points){
     for(const coord of [p.x,p.y,p.z]){data.setFloat32(offset,coord,true);offset+=4;}

@@ -1,0 +1,125 @@
+// A window is identified by its ordered references, never by array offsets.
+// Inserting a missing view invalidates only the windows crossing that view.
+export function windows(shots){
+  return shots.slice(2).map((_,i)=>shots.slice(i,i+3).join(':'));
+}
+
+export function packWindow({points,...info}){
+  const positions=new Float32Array(points.length*3),rgb=new Uint8Array(positions.length);
+  for(let i=0;i<points.length;i++){
+    const p=points[i];
+    positions.set([p.x,p.y,p.z],3*i);rgb.set([p.r,p.g,p.b],3*i);
+  }
+  return {...info,positions,rgb,count:points.length};
+}
+
+// Neighbouring windows see a common baseline in opposing directions.
+// Check the proposed relative scale against depth in the overlapping image.
+// Never concatenate unrelated coordinate systems to fill a gap.
+export function registration(a,b){
+  if(a.width!==b.width||a.height!==b.height)return;
+  const u=a.after,v=b.before,la=Math.hypot(u.x,u.y),lb=Math.hypot(v.x,v.y);
+  const scale=la/lb;
+  if(!(scale>.3&&scale<3.3)||u.x*v.x+u.y*v.y>-.92*la*lb)return;
+  const focal=Math.max(a.width,a.height),w=Math.ceil(a.width/6),h=Math.ceil(a.height/6);
+  const grid=new Float32Array(w*h);
+  function cell(x,y,z){
+    const i=Math.floor((a.width/2-x*focal/z)/6),j=Math.floor((a.height/2+y*focal/z)/6);
+    return i>=0&&i<w&&j>=0&&j<h?i+j*w:-1;
+  }
+  const p=a.positions,q=b.positions;
+  for(let i=0;i<p.length;i+=3){
+    const index=cell(p[i]-u.x,p[i+1]-u.y,p[i+2]);
+    if(index>=0)grid[index]=p[i+2];
+  }
+  let seen=0;
+  const matched=new Set(),ratios=[];
+  for(let i=0;i<q.length;i+=3){
+    const index=cell(q[i],q[i+1],q[i+2]);
+    if(!grid[index])continue;
+    seen++;
+    const ratio=grid[index]/q[i+2];
+    if(Math.abs(ratio/scale-1)<.19){matched.add(index);ratios.push(ratio);}
+  }
+  if(matched.size<12||ratios.length<.46*seen)return;
+  return ratios.sort((a,b)=>a-b)[ratios.length>>1];
+}
+
+const links=new WeakMap();
+export function routeProgress(shots,results){
+  const keys=windows(shots),groups=[],issues=[],covered=new Set();
+  let pending=0,previous,group;
+  for(const [index,key] of keys.entries()){
+    const part=results.get(key);
+    if(!part?.count){
+      if(!part)pending++;
+      else if(part.odd!=null){
+        const suspect=index+part.odd;
+        if(!issues.some(i=>i.suspect===suspect))issues.push({index,suspect,message:part.error});
+      }else issues.push({index,message:part.error||'Añade una vista intermedia.'});
+      previous=null;
+      continue;
+    }
+    // The links are derived from immutable windows. Cache them for the
+    // session so a long sweep only registers the latest pair.
+    let transform={x:0,y:0,scale:1};
+    if(previous){
+      const prev=previous.part;
+      if(links.get(part)?.previous!==prev)links.set(part,{previous:prev,scale:registration(prev,part)});
+      const factor=links.get(part).scale;
+      if(factor){
+        const {x,y,scale}=previous.transform;
+        transform={x:x+prev.after.x*scale,y:y+prev.after.y*scale,scale:scale*factor};
+      }else{
+        issues.push({index,message:'Falta enlazar estos puntos de vista. Repite el paso intermedio.'});
+        previous=null;
+      }
+    }
+    if(!previous){
+      group={first:index,parts:[],count:0};
+      groups.push(group);
+    }
+    group.last=index+2;
+    group.parts.push({part,transform,index});
+    group.count+=part.count;
+    for(let j=index;j<=index+2;j++)covered.add(j);
+    previous=group.parts.at(-1);
+  }
+  return {groups,issues,pending,covered,windows:keys.length,
+    ready:shots.length>=3&&!pending&&!issues.length&&groups.length===1};
+}
+
+// Camera centres follow the same image-plane translation model as the cloud.
+// These relative poses are a framing aid, never a georeferenced floor plan.
+export function cameraTrack(group){
+  const path=group.parts.map(({transform:{x,y}})=>({x,y,z:0}));
+  function endpoint({part,transform:{x,y,scale}},side){
+    return {x:x+scale*part[side].x,y:y+scale*part[side].y,z:0};
+  }
+  path.unshift(endpoint(group.parts[0],'before'));
+  path.push(endpoint(group.parts.at(-1),'after'));
+  return path;
+}
+
+// Uniformly subsample for display only. The PLY writer receives all points.
+export function* worldPoints(group,limit=Infinity){
+  const stride=Math.max(1,Math.ceil(group.count/limit));
+  for(const {part,transform:{x,y,scale}} of group.parts){
+    const p=part.positions,c=part.rgb;
+    for(let i=0;i<p.length;i+=3*stride)
+      yield {x:x+p[i]*scale,y:y+p[i+1]*scale,z:p[i+2]*scale,r:c[i],g:c[i+1],b:c[i+2]};
+  }
+}
+
+export function coverageHint(tiles){
+  if(!tiles)return '';
+  const weak=[];
+  for(let row=0;row<2;row++)for(let col=0;col<3;col++){
+    const i=row*12+col*2;
+    const cells=[tiles[i],tiles[i+1],tiles[i+6],tiles[i+7]];
+    weak.push({n:cells.reduce((s,v)=>s+v,0),name:['arriba a la izquierda','arriba en el centro','arriba a la derecha',
+      'abajo a la izquierda','abajo en el centro','abajo a la derecha'][row*3+col]});
+  }
+  const worst=weak.sort((a,b)=>a.n-b.n)[0];
+  return worst.n<Math.max(12,weak[3].n*.18)?'Pocos puntos '+worst.name+'. Prueba otro ángulo.':'';
+}

@@ -248,7 +248,7 @@ try {
       await navigation.home({history: 'none'});
       if (session.signal.aborted) return;
       const {openScanner} = await import(/* webpackChunkName: "camera-scanner" */ './Scanner.js');
-      if (!session.signal.aborted) openScanner(session.signal, exit);
+      if (!session.signal.aborted) await openScanner(session.signal, exit);
     } catch (error) {
       if (!session.signal.aborted) {exit(); throw error;}
     }

@@ -8,6 +8,8 @@ import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 
 import {previewDepth,previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 
+import {cameraTrack,coverageHint,packWindow,registration,routeProgress,windows,worldPoints} from '../../packages/scene-capture/ScanRoutes.mjs';
+
 const {assess,trackPatches}=scanner;
 const {project,raster,nearest,measure,csv}=inspector;
 const camera={width:400,height:300,eye:[1,2,3],right:[1,0,0],up:[0,1,0],forward:[0,0,-1],intrinsics:[220,225,200,150]};
@@ -155,4 +157,70 @@ test('public trial rejects stationary, textureless or mixed images and stops whe
   await assert.rejects(previewDepth(still,abort.signal),/coincidencias/);
   abort.abort();
   await assert.rejects(previewDepth(still,abort.signal),{name:'AbortError'});
+});
+
+test('incremental windows preserve neighbours, register sweeps and never bridge a missing link',async()=>{
+  const signal=new AbortController().signal,shots=['a','b','c','d','e'];
+  const keys=windows(shots),results=new Map();
+  assert.deepEqual(keys,['a:b:c','b:c:d','c:d:e']);
+  const frames=[-2,-1,0,1,2].map(p=>sweep(p));
+  for(const [i,key] of keys.entries()){
+    const part=packWindow(await previewDepth(frames.slice(i,i+3),signal));
+    results.set(key,part);
+    const progress=routeProgress(shots,results);
+    assert.equal(progress.pending,2-i);
+    assert.equal(progress.ready,i===2);
+    assert.equal(progress.groups.length,1);
+    assert.equal(progress.covered.size,i+3);
+    assert.equal(progress.groups[0].last,i+2);
+  }
+  const group=routeProgress(shots,results).groups[0];
+  const path=cameraTrack(group);
+  assert.equal(path.length,shots.length);
+  assert(path.every((p,i)=>!i||p.x>path[i-1].x));
+  assert(group.parts[2].transform.x>group.parts[1].transform.x);
+  assert([...worldPoints(group,400)].length<410);
+  const cloud=Buffer.from(await previewPly(worldPoints(group),group.count).arrayBuffer());
+  assert.equal(cloud.length-cloud.indexOf('end_header\n')-11,group.count*15);
+  const gap=routeProgress(['a','b','c','x','d','e'],results);
+  assert.equal(gap.pending,3);assert.equal(gap.groups[0].last,2);
+  const first=results.get(keys[0]),second=results.get(keys[1]);
+  assert.equal(registration(first,{...second,before:first.after}),undefined);
+  assert.equal(registration(first,{...second,width:100}),undefined);
+  results.set(keys[1],{error:'sin enlace'});
+  const broken=routeProgress(shots,results);
+  assert(!broken.ready);assert.equal(broken.groups.length,2);
+  assert.deepEqual(broken.issues,[{index:1,message:'sin enlace'}]);
+  results.set(keys[1],{error:'formato distinto',odd:2});
+  results.set(keys[2],{error:'formato distinto',odd:1});
+  const mismatched=routeProgress(shots,results);
+  assert.equal(mismatched.issues.length,1);
+  assert.equal(mismatched.issues[0].suspect,3);
+});
+
+test('vertical sweeps retain the direction of translation and indicate weak image regions',async()=>{
+  const frames=[-1,0,1].map(p=>{
+    const {data,width,height}=sweep(p);
+    const transposed=new Uint8ClampedArray(data.length);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const i=(y*width+x)*4;
+      transposed.set(data.subarray(i,i+4),(x*height+y)*4);
+    }
+    return {width:height,height:width,data:transposed};
+  });
+  const {after,before,points}=await previewDepth(frames,new AbortController().signal);
+  assert(points.length>3000);assert(before.y>0&&after.y<0);
+  const tiles=Array(24).fill(70);
+  assert.equal(coverageHint(tiles),'');
+  for(const i of [4,5,10,11])tiles[i]=0;
+  assert.match(coverageHint(tiles),/arriba a la derecha/);
+});
+
+test('route backups preserve per-route paths and reject invalid entry names',async()=>{
+  const signal=new AbortController().signal;
+  const file=new File(['photo'],'frame.jpg'),path='Ruta-001/Vista-0001.jpg';
+  const zip=await scanner.archive([{file,path}],signal,()=>{});
+  const entries=archive(new Uint8Array(await zip.arrayBuffer()));
+  assert.equal(new TextDecoder().decode(await entries(path,5)),'photo');
+  await assert.rejects(scanner.archive([{file,path:'../foto.jpg'}],signal,()=>{}),/Nombre/);
 });

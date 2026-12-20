@@ -1,0 +1,284 @@
+import scanner from '../../packages/scene-capture/CameraScanner.cjs';
+import media from '../../packages/navigation-ui/LocalVideo.cjs';
+import {newProject,newRoute,ownedKeys,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
+import {routeProgress,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
+
+const limit=160;
+const bytes=256*1024*1024;
+const routeOf=project=>project.routes.find(r=>r.id===project.active);
+// Reuse the frozen camera canvas while it is available. Imported files and
+// sensor photos must be decoded, one at a time, before the same downsampling.
+const readPhoto=async(file,signal,frame)=>{
+  const image=frame||new Image(),url=frame?null:URL.createObjectURL(file);
+  try{
+    if(!frame){
+      image.src=url;
+      await image.decode().catch(()=>{throw Error('No se pudo leer la foto. Usa JPG o PNG.');});
+    }
+    signal.throwIfAborted();
+    const w=frame?frame.width:image.naturalWidth,h=frame?frame.height:image.naturalHeight;
+    if(w*h>64000000||Math.min(w,h)<240)throw Error('Usa imágenes desde 240 px por lado y hasta 64 MP.');
+    const scale=Math.min(1,288/Math.max(w,h)),canvas=document.createElement('canvas');
+    canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const small=ctx.getImageData(0,0,canvas.width,canvas.height);
+    const thumb=canvas.toDataURL('image/jpeg',.7);
+    canvas.width=128;canvas.height=80;
+    const {pixels,detail}=scanner.frameScore(ctx,image);
+    return {file,small,thumb,pixels,detail};
+  }finally{if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
+};
+
+function similarity(a,b){
+  let diff=0;
+  for(let i=0;i<a.length;i+=4)diff+=Math.abs(a[i]-b[i]);
+  return diff*4/a.length;
+}
+
+export class ScanProject {
+  constructor(signal){
+    this.signal=signal;
+    this.chain=Promise.resolve();
+    this.assets=new Map();
+    this.render=()=>{};
+    this.message=()=>{};
+    this.cursor=null;
+    this.generation=0;
+    signal.addEventListener('abort',()=>{
+      this.stopAnalysis();
+      this.chain.finally(()=>this.store?.close());
+    },{once:true});
+  }
+  async init(){
+    this.store=await scanStore();
+    if(this.signal.aborted){this.store.close();return;}
+    const all=await this.store.list();
+    this.projects=all.sort((a,b)=>b.updated-a.updated);
+    await this.load(this.projects[0]||newProject('Mi recorrido'));
+  }
+  get route(){return routeOf(this.project);}
+  get shots(){return this.route.shots;}
+  get reference(){return this.assets.get(this.shots[(this.cursor??this.shots.length)-1]);}
+  get locked(){return this.project.done||this.route.complete;}
+  get used(){return this.shots.reduce((total,key)=>total+this.assets.get(key).file.size,0);}
+  get lastClip(){return this.assets.get(this.route.clips.at(-1));}
+  get progress(){return routeProgress(this.shots,this.assets);}
+  stopAnalysis(){
+    this.generation++;
+    this.worker?.terminate();this.worker=null;
+    this.analysis=null;
+  }
+  async load(project){
+    this.stopAnalysis();
+    const {shots,clips}=routeOf(project),ids=[...shots,...clips,...windows(shots)];
+    const values=await this.store.read(ids);
+    this.signal.throwIfAborted();
+    const assets=new Map(ids.map((key,index)=>[key,values[index]]));
+    if(shots.some(key=>!assets.get(key)?.file))throw Error('Faltan imágenes locales en esta ruta.');
+    this.project=project;this.assets=assets;this.cursor=null;
+    this.analysisError=null;this.render(true);this.process();
+  }
+  enqueue(work){
+    const op=this.chain.then(()=>{this.signal.throwIfAborted();return work();});
+    this.chain=op.catch(()=>{});
+    return op;
+  }
+  update(edit,put=[],remove=[]){
+    return this.enqueue(async()=>{
+      const next=structuredClone(this.project);
+      edit(next,routeOf(next));
+      const route=routeOf(next),before=windows(this.shots),after=new Set(windows(route.shots));
+      if(next.active===this.project.active)remove=remove.concat(before.filter(k=>!after.has(k)));
+      await this.store.save(next,put,remove);
+      this.projects=[next,...this.projects.filter(p=>p.id!==next.id)];
+      if(this.signal.aborted)return;
+      if(this.project.active!==next.active){await this.load(next);return;}
+      for(const key of remove)this.assets.delete(key);
+      for(const [key,value] of put)this.assets.set(key,value);
+      this.project=next;
+      if(this.cursor!==null){
+        const inserted=this.shots[this.cursor];
+        if(put.some(([id])=>id===inserted))this.cursor++;
+        this.cursor=Math.min(this.cursor,this.shots.length);
+      }
+      this.render(true);
+      this.process();
+    });
+  }
+  async changeProject(id,name){
+    await this.enqueue(async()=>{
+      const next=id?this.projects.find(p=>p.id===id):newProject(name);
+      if(!next)throw Error('Ya no está disponible el proyecto.');
+      await this.load(next);
+    });
+    await this.update(()=>{});
+  }
+  async erase(){
+    return this.enqueue(async()=>{
+      const current=this.project;
+      await this.store.save(current,[],ownedKeys(current),true);
+      this.projects=this.projects.filter(p=>p.id!==current.id);
+      await this.load(this.projects[0]||newProject('Mi recorrido'));
+    });
+  }
+  changeRoute(id,name){
+    return this.update(p=>{
+      if(!id){
+        const next=newRoute(name);
+        p.routes.push(next);id=next.id;p.done=false;
+      }
+      p.active=id;
+    });
+  }
+  removeRoute(){
+    if(this.locked||this.project.routes.length<2)throw Error('Esta ruta no se puede eliminar.');
+    const route=this.route;
+    return this.update(p=>{
+      p.routes=p.routes.filter(r=>r.id!==route.id);
+      p.active=p.routes[0].id;
+    },[],ownedKeys({routes:[route]}));
+  }
+  async append(file,frame){
+    if(this.locked)throw Error('Reabre la ruta para añadir vistas.');
+    if(this.shots.length>=limit||file.size>48*1024*1024||this.used+file.size>bytes)
+      throw Error('Límite de la ruta. Crea otra ruta para continuar.');
+    const routeId=this.route.id,id=unique(),entry=await readPhoto(file,this.signal,frame);
+    if(entry.detail<1)return false;
+    const ref=this.reference;
+    if(ref){
+      const delta=similarity(entry.pixels,ref.pixels);
+      if(delta<1.2||delta<8&&scanner.trackPatches(ref.pixels,entry.pixels).overlap===1)return false;
+    }
+    const cursor=this.cursor;
+    await this.update((p,r)=>{
+      if(r.id!==routeId||r.complete||p.done)throw Error('Cambió la ruta. Vuelve a capturar la vista.');
+      r.shots.splice(cursor??r.shots.length,0,id);r.complete=false;p.done=false;
+    },[[id,entry]]);
+    return true;
+  }
+  remove(index){
+    if(this.locked||!this.shots[index])return;
+    const id=this.shots[index];
+    this.cursor=null;
+    return this.update((p,r)=>r.shots.splice(index,1),[],[id]);
+  }
+  clip(file){
+    if(this.locked)throw Error('Reabre la ruta para grabar.');
+    const used=this.route.clips.reduce((sum,k)=>sum+this.assets.get(k).size,0);
+    if(used+file.size>512*1024*1024)throw Error('Límite de vídeo de la ruta. Guarda la ruta y crea otra.');
+    const id=unique();
+    return this.update((p,r)=>r.clips.push(id),[[id,file]]);
+  }
+  async import(files,movie,saved=false){
+    if(!movie){
+      let kept=0;
+      for(const [i,file] of files.entries()){
+        this.message('Guardando foto '+(i+1)+' de '+files.length+'…');
+        if(await this.append(file))kept++;
+      }
+      this.message(kept+' fotos añadidas · '+(files.length-kept)+' repetidas o sin detalle');
+      return;
+    }
+    const file=files[0];
+    const url=URL.createObjectURL(file),canvas=document.createElement('canvas');
+    let video;
+    try{
+      video=await media.open(url,this.signal);
+      const {videoWidth:w,videoHeight:h,duration}=video;
+      if(!Number.isFinite(duration)||duration<.8||duration>91||w*h>32000000||Math.min(w,h)<240)
+        throw Error('Elige un vídeo de 1 a 90 segundos con resolución de cámara.');
+      const count=Math.min(90,Math.max(7,Math.ceil(duration*3)),limit-this.shots.length);
+      if(!count)throw Error('Crea otra ruta para añadir el vídeo.');
+      if(!saved)await this.clip(file);
+      const scale=Math.min(1,1920/Math.max(w,h));
+      canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+      const ctx=canvas.getContext('2d');
+      for(let i=0;i<count;i++){
+        this.signal.throwIfAborted();
+        this.message('Leyendo vídeo · '+(i+1)+' de '+count);
+        await media.seek(video,duration*(i+.5)/count,this.signal);
+        ctx.drawImage(video,0,0,canvas.width,canvas.height);
+        await this.append(await scanner.encode(canvas,'Video-'+(i+1)+'.jpg'));
+      }
+      this.message('Vídeo procesado. Puedes seguir añadiendo vistas.');
+    }finally{
+      if(video)media.release(video);
+      URL.revokeObjectURL(url);
+    }
+  }
+  async archive(all,notify){
+    const docs=[],manifest={project:this.project.name,complete:this.project.done,routes:[]};
+    const routes=all?this.project.routes:[this.route];
+    for(const [index,r] of routes.entries()){
+      const folder='Ruta-'+String(index+1).padStart(3,'0')+'/';
+      const videos=await this.store.read(r.clips);
+      this.signal.throwIfAborted();
+      const paths=[];
+      // Read a few thumbnails at a time so the backup never materializes
+      // all routes' decoded pixel buffers at once on a phone.
+      for(let start=0;start<r.shots.length;start+=8){
+        const batch=await this.store.read(r.shots.slice(start,start+8));
+        this.signal.throwIfAborted();
+        for(const [i,{file}] of batch.entries()){
+          const path=folder+'Vista-'+String(start+i+1).padStart(4,'0')+(file.type==='image/png'?'.png':'.jpg');
+          docs.push({path,file});paths.push(path);
+        }
+      }
+      for(const [i,file] of videos.entries()){
+        const path=folder+'Video-'+(i+1)+(file.type.includes('mp4')?'.mp4':'.webm');
+        docs.push({path,file});paths.push(path);
+      }
+      manifest.routes.push({name:r.name,complete:r.complete,files:paths});
+    }
+    docs.push({path:'recorrido.json',file:new File([JSON.stringify(manifest,null,2)],'recorrido.json')});
+    return scanner.archive(docs,this.signal,n=>notify('Preparando ZIP · '+n+' de '+docs.length));
+  }
+  recall(pixels){
+    let min=Infinity,index=-1;
+    for(let i=0;i<this.shots.length;i++){
+      const ref=this.assets.get(this.shots[i]);
+      if(ref===this.reference)continue;
+      const diff=similarity(pixels,ref.pixels);
+      if(diff<min){min=diff;index=i;}
+    }
+    if(index<0||min>24)return;
+    const ref=this.assets.get(this.shots[index]);
+    const match=scanner.trackPatches(ref.pixels,pixels);
+    if(min<1.2||match.count>=8&&match.overlap>.81)return index;
+  }
+  process(){
+    if(this.signal.aborted||this.analysis||this.analysisError)return;
+    const key=windows(this.shots).find(k=>!this.assets.get(k));
+    if(!key)return;
+    const generation=this.generation;
+    const fail=error=>{
+      if(generation!==this.generation||this.signal.aborted)return;
+      this.stopAnalysis();
+      this.analysisError=error.message||'No se pudo procesar la ruta. Vuelve a abrir el escáner.';
+      this.render();
+    };
+    try{
+      this.analysis=key;
+      if(!this.worker){
+        this.worker=new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
+        this.worker.onerror=fail;
+      }
+      this.worker.onmessage=async({data})=>{
+        if(generation!==this.generation||this.signal.aborted)return;
+        try{
+          await this.enqueue(async()=>{
+            if(generation!==this.generation||!windows(this.shots).includes(key))return;
+            await this.store.save(this.project,[[key,data]]);
+            this.assets.set(key,data);
+          });
+          if(generation!==this.generation)return;
+          this.analysis=null;
+          this.render();
+          this.process();
+        }catch(e){fail(e);}
+      };
+      this.worker.postMessage(key.split(':').map(id=>this.assets.get(id).small));
+    }catch(e){fail(e);}
+  }
+}

@@ -6,10 +6,12 @@ The ordered list in `projects/smarttwin/public-scenes.js` drives navigation,
 packaging, publication checks and the public API. Keep personal projects out of it.
 
 The welcome link `#escaner` opens an anonymous camera trial. It loads the
-camera and local video chunks on demand. The preview uses lateral sweeps and
-exports a relative PLY in the browser. Camera access requires an explicit
-action. Keep this tool independent of project routes, uploads, authentication
-and scene snapshots. See the [capture guide](../../docs/photogrammetry.md#prueba-pública-sin-cuenta).
+camera, local video decoder and depth worker on demand. Explicit user action
+is required to activate the camera. IndexedDB stores route drafts, references,
+videos and per-window geometry in this browser. Compatible windows produce a
+relative PLY. ZIP exports keep the route order and originals. Keep the capture
+tool independent of the workspace API, authentication and scene snapshots.
+See the [capture guide](../../docs/photogrammetry.md#prueba-pública-sin-cuenta).
 
 Both scenes mount the header, navigation, drone and capture toolbar through
 `PublicControls.js`. Supply the scene's destinations and progress adapter there.

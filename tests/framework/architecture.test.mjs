@@ -28,12 +28,13 @@ test('source graph follows literal imports and exports without executing code or
     'apps/demo/main.js': "export * from './first.js';import(/* lazy */ './lazy.mjs'); // require('./unused.js')",
     'apps/demo/first.js': "require('./support');",
     'apps/demo/support.js': "throw Error('do not execute');",
-    'apps/demo/lazy.mjs': "import './support.js';",
+    'apps/demo/lazy.mjs': "import './support.js';new Worker(new URL('./depth.mjs',import.meta.url));",
+    'apps/demo/depth.mjs': "new Worker(new URL('./unused.js',location.href));",
     'apps/demo/unused.js': "import './unused2.js';",
     'apps/demo/unused2.js': "import './unused.js';"
   });
   const result = inspectGraph(dir, files, ['apps/demo/main.js']);
-  assert.equal(result.reached, 4);
+  assert.equal(result.reached, 5);
   assert.deepEqual(result.candidates, ['apps/demo/unused.js','apps/demo/unused2.js']);
   assert.deepEqual(result.issues, []);
 });

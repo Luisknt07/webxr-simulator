@@ -56,6 +56,16 @@ function imports(source, name) {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {node.forEach(visit); return;}
     if (typeof node.type !== 'string') return;
+    // Webpack follows new Worker(new URL('./worker.mjs', import.meta.url)).
+    // Only literal paths relative to this module are a source dependency.
+    if (node.type === 'NewExpression' && node.callee.name === 'Worker') {
+      const url = node.arguments[0], base = url?.arguments?.[1];
+      if (url?.type === 'NewExpression' && url.callee.name === 'URL' &&
+          base?.object?.type === 'MetaProperty' && base.object.meta.name === 'import' && base.property?.name === 'url') {
+        const file = url.arguments[0]?.value;
+        if (typeof file === 'string' && file.startsWith('.')) requests.push(file);
+      }
+    }
     const specifier = node.type === 'CallExpression' && node.callee.name === 'require' ? node.arguments[0] : node.source;
     if (typeof specifier?.value === 'string' && specifier.value.startsWith('.')) requests.push(specifier.value);
     for (const key in node) visit(node[key]);
