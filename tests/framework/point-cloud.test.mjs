@@ -1,5 +1,5 @@
 import {createTrack} from '../../packages/render-three/src/SimulationPath.mjs';
-import {CloudMotion,roundCorners,thumb,pointRoute,TravelGesture,slop,stepDistance} from '../../packages/render-three/src/CloudMotion.mjs';
+import {CloudMotion,NavigationLog,roundCorners,thumb,pointRoute,TravelGesture,slop,stepDistance} from '../../packages/render-three/src/CloudMotion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 import {validateDocument} from '../../apps/api/server/validation.js';
 import {ply,las,lasHeader,lasSampler,frame} from '../../packages/render-three/workers/PointCloudReader.mjs';
 
-import {CloudContacts,walkBody,flyBody} from '../../packages/render-three/src/CloudContacts.mjs';
+import {CloudContacts,walkBody,flyBody,xrBody,xrFlyBody} from '../../packages/render-three/src/CloudContacts.mjs';
 import {Vector3,CatmullRomCurve3} from 'three';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import panoramas from '../../packages/project-model/shared/panorama-tour.cjs';
@@ -366,6 +366,15 @@ test('a walking capsule slides past walls without tunneling, on both axes and at
     const eye=new Vector3(-.2,.08,0),fast=new Vector3(.45,0,.11);
     assert(grid.slide(eye,fast));
     assert(fast.x<.18&&fast.x>.15);assert(Math.abs(fast.z-.11)<1e-7);
+    for(const body of [walkBody,xrBody])for(const count of [15,30,60,90,120]){
+      const p=eye.clone();
+      for(let frame=0;frame<count;frame++){
+        const step=new Vector3(.45,0,.11).divideScalar(count);
+        grid.slide(p,step,body);p.add(step);
+      }
+      assert(Math.abs(p.z-.11)<1e-7,'A smooth wall must not catch the visitor between samples.');
+      assert(Math.abs(-p.x*grid.scale-body.radius)<.002);
+    }
     assert(!grid.slide(new Vector3(-.004,.08,0),new Vector3(-.1,0,0)));
     s.cuts=[[.48,0,0,.52,1,1]];grid.configure(meta,s);
     assert(!grid.slide(eye,new Vector3(.45,0,0)));
@@ -495,6 +504,31 @@ test('indoor routing keeps floor support and wall clearance across all sample bu
     plan.setClearance(.26);
     assert.deepEqual(plan.grid,stock);
   }
+});
+
+test('indoor contact slides along furniture, preserves a doorway and stops at a closed diagonal',()=>{
+  const plan=Object.assign(Object.create(IndoorPlan.prototype),{
+    x0:0,z0:0,width:12,height:12,cell:.1,scale:1,eye:1.6,grid:new Uint8Array(144).fill(1)
+  });
+  // Wall at 50 cm, with a doorway at 70–90 cm. The floor mask is
+  // independent of the render mesh, frame rate and control sensitivity.
+  for(let row=0;row<12;row++)if(row!==7&&row!==8)plan.grid[row*12+5]=2;
+  for(const frames of [1,15,30,60,120]){
+    const start=new Vector3(.23,plan.eye,.15);
+    for(let i=0;i<frames;i++){
+      const d=new Vector3(.62,0,.48).divideScalar(frames);
+      plan.slide(start,d);start.add(d);
+    }
+    assert(start.x<.5&&start.x>.499);
+    assert(Math.abs(start.z-.63)<1e-6);
+    const through=new Vector3(.9,0,0);
+    assert(!plan.slide(new Vector3(.11,plan.eye,.8),through));
+    assert(Math.abs(through.x-.9)<1e-6);
+  }
+  plan.grid[5*12+4]=2;plan.grid[5*12+5]=1;
+  const corner=new Vector3(.45,plan.eye,.45),d=new Vector3(.2,0,.2);
+  assert(!plan.clear(corner,corner.clone().add(d)));
+  assert(plan.slide(corner,d));assert(d.x<.05&&d.z<.05);
 });
 
 test('walking does not jump gaps, cross a glass barrier or acquire vertical speed',()=>{
@@ -725,6 +759,18 @@ test('inspection beams return the nearest resident sample in metres across axes,
   }
 });
 
+test('opt-in navigation timing separates headset and screen and excludes pauses',()=>{
+  const log=new NavigationLog();
+  for(let n=0;n<=20;n++)log.sample(n*16,'Pantalla');
+  log.sample(480,'Pantalla');log.blocked();log.pause();
+  log.sample(9080,'Pantalla');log.sample(9100,'Pantalla');
+  log.sample(18000,'WebXR');log.sample(18012,'WebXR');
+  assert.deepEqual(log.report(),[
+    {mode:'Pantalla',intervals:22,elapsedMs:500,medianMs:16,p95Ms:20,maxMs:160,over100Ms:1,blocked:1},
+    {mode:'WebXR',intervals:1,elapsedMs:12,medianMs:12,p95Ms:12,maxMs:12,over100Ms:0,blocked:0}
+  ]);
+});
+
 test('tap pairs ignore jitter, drags, long presses, a second finger and input changes',()=>{
   const g=new TravelGesture();
   const press=(time,type='mouse',x=0,id=1)=>({timeStamp:time,pointerType:type,clientX:x,clientY:0,isPrimary:true,pointerId:id,button:0});
@@ -746,6 +792,10 @@ test('tap pairs ignore jitter, drags, long presses, a second finger and input ch
   assert.equal(g.up(press(1930,'touch')),0);
   g.down(press(1950,'mouse'));assert.equal(g.up(press(1990,'mouse',3)),1);
   g.reset();assert.equal(tap(2020,'mouse',0),1);
+  g.down(press(2060));g.move({...press(2070),getCoalescedEvents:()=>[press(2065,'mouse',10)]});
+  assert.equal(g.up(press(2090)),0);
+  assert.equal(tap(2120,'mouse',0),1);
+  g.down(press(2170));assert.equal(g.up(press(2190,'mouse',0,3)),0);
   assert.equal(slop('mouse'),4);assert.equal(slop('touch'),9);
 });
 test('a transfer targets the floor on foot, follows the ray in flight and never jumps across an authored barrier',()=>{
@@ -772,6 +822,28 @@ test('a transfer targets the floor on foot, follows the ray in flight and never 
   for(let i=0;i<100;i++)assert(stepDistance(i/100)<stepDistance((i+1)/100));
 });
 
+test('turning away keeps local COPC contacts after removing visual tiles, within a separate cap',()=>{
+  const c=new CloudContacts(),s=cloud.normalize({asset:'room',up:'y'});
+  c.configure({span:20,extent:[1,1,1]},s);
+  const p=new Vector3(-.05,.08,0);
+  const wall=new Float32Array([0,.06,0]);
+  c.attach('far',new Float32Array([.40,.06,0]));
+  c.attach('mid',new Float32Array([.06,.06,0]));
+  c.attach('wall',wall);
+  c.attach('visible',new Float32Array([.44,.06,0]));
+  for(const key of ['far','mid','wall'])c.detach(key);
+  assert(c.prune(p,1));
+  assert.deepEqual([...c.tiles.keys()],['wall','visible']);
+  assert.equal(c.tiles.get('wall').points,wall);
+  assert(c.slide(p,new Vector3(.1,0,0),walkBody));
+  assert(!c.prune(p));
+  c.attach('wall',wall);
+  assert(!c.prune(new Vector3(.3,0,0)));
+  c.detach('wall');
+  assert(c.prune(new Vector3(.3,0,0)));
+  assert(!c.tiles.has('wall'));
+});
+
 test('a flying camera clears furniture while a walking body still stops and slides along it',()=>{
   const c=new CloudContacts(),s=cloud.normalize({asset:'desk',up:'y'});
   c.configure({span:10,extent:[1,1,1]},s);
@@ -783,6 +855,18 @@ test('a flying camera clears furniture while a walking body still stops and slid
   assert(c.slide(eye,delta,walkBody));assert(delta.x<.19&&delta.x>.16);
   const across=new Vector3(.45,0,0);
   assert(!c.slide(eye,across,flyBody));assert(Math.abs(across.x-.45)<1e-7);
+  for(const body of [walkBody,xrBody])for(const frames of [1,15,30,90,120]){
+    const p=eye.clone();
+    for(let i=0;i<frames;i++){
+      const d=across.clone().divideScalar(frames);
+      c.slide(p,d,body);p.add(d);
+    }
+    const clearance=-p.x*c.scale;
+    assert(clearance>=body.radius-1e-7&&clearance<=body.radius+.002);
+  }
+  assert(c.slide(eye,across.clone(),xrBody));
+  assert(!c.slide(eye,across.clone(),xrFlyBody));
   eye.y=.09;
+  assert(c.slide(eye,across.clone(),xrFlyBody));
   assert(c.slide(eye,across,flyBody));assert(across.x<.20);
 });

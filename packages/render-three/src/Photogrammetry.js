@@ -8,7 +8,7 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {GaussianSurface} from './GaussianSurface.js';
 import {CloudSurface,clipping} from './CloudSurface.js';
 import {IndoorPlan} from './IndoorPlan.mjs';
-import {CloudContacts,walkBody,flyBody,xrBody} from './CloudContacts.mjs';
+import {CloudContacts,walkBody,flyBody,xrBody,xrFlyBody} from './CloudContacts.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
 
 const V=THREE.Vector3;
@@ -365,9 +365,10 @@ export class Photogrammetry {
       for(const t of stale){
         if(this.resident<=this.limit*1.2)break;
         this.resident-=t.samples;this.points.remove(t.mesh);t.mesh.geometry.dispose();t.mesh=null;
-        this.contacts.tiles.delete(t.id);this.refinePlan();
+        this.contacts.detach(t.id);
       }
     }
+    if(this.contacts.prune(camera.position))this.refinePlan();
     this.drawn=loaded;
     const scale=Math.sqrt(Math.max(.001,extent.x*extent.y+extent.y*extent.z+extent.z*extent.x));
     this.spacing=clamp(1.86*scale/Math.sqrt(Math.max(1,loaded)),.0002,.025);
@@ -608,7 +609,7 @@ export class Photogrammetry {
     this.camera.updateMatrixWorld();
     const ray=new V((x-box.left)*2/box.width-1,1-(y-box.top)*2/box.height,.5)
       .unproject(this.camera).sub(p).normalize();
-    const route=pointRoute(p,ray,this.contacts,this.plan,this.flying,this.flying?flyBody:walkBody,
+    const route=pointRoute(p,ray,this.contacts,this.plan,this.flying,this.body,
       this.drive.range,this.settings.indoor?.eye||1.6);
     if(route)route.ray=ray;
     return route;
@@ -635,7 +636,7 @@ export class Photogrammetry {
       // Tiles may arrive during a transfer. Recheck new geometry before
       // advancing, including the case of a single reduced-motion frame.
       if(plan?this.plan!==plan&&!this.plan?.clear(p,next):
-          contacts.reach(p,next.clone().sub(p),flying?flyBody:walkBody)<1){
+          contacts.reach(p,next.clone().sub(p),this.body)<1){
         this.interrupt();this.events.blocked();return;
       }
       const blend=t*t*(3-2*t),h=a+pan*blend,v=clamp(b+tilt*blend,-1.54,1.54);
@@ -696,6 +697,9 @@ export class Photogrammetry {
       this.fly({pos:this.camera.position.clone().lerp(hit,.52).toArray(),target:hit.toArray()});
     }
   }
+  get body(){
+    return this.flying?(this.xr?xrFlyBody:flyBody):(this.xr?xrBody:walkBody);
+  }
   get onFoot(){return !!(this.walking||this.xr)&&!this.flying;}
   walkMode(active,flying=false){
     this.interrupt();this.walking=active;this.flying=active&&flying;this.control.enabled=!active;
@@ -716,7 +720,9 @@ export class Photogrammetry {
     control.addEventListener('end',()=>{this.orbitEnd=performance.now()+360;});
     canvas.addEventListener('pointerdown',e=>{
       if((!this.walking&&!this.dome)||this.pointer||e.button!==0||this.exporting||this.xr)return;
-      this.interrupt();canvas.setPointerCapture(e.pointerId);
+      this.interrupt();
+      if(!this.stick&&!this.keys.size)drive.reset();
+      canvas.setPointerCapture(e.pointerId);
       this.pointer={id:e.pointerId,x:e.clientX,y:e.clientY};
     });
     canvas.addEventListener('pointermove',e=>{
@@ -793,7 +799,7 @@ export class Photogrammetry {
     const indoor=this.settings.indoor&&this.onFoot;
     if(indoor&&!this.plan)return;
     const dy=delta.y;
-    const blocked=indoor?this.plan.slide(start,delta):this.contacts.slide(start,delta,this.xr?xrBody:this.flying?flyBody:walkBody);
+    const blocked=indoor?this.plan.slide(start,delta):this.contacts.slide(start,delta,this.body);
     if(indoor&&physical)delta.y=dy;
     if(blocked&&performance.now()>(this.nextNotice||0)){
       this.nextNotice=performance.now()+1800;
@@ -807,12 +813,17 @@ export class Photogrammetry {
   tick(now,frame){
     if(this.closed)return;
     if(!frame)this.raf=requestAnimationFrame(this.tick);
-    if(this.exporting||!!this.xr!==!!frame)return;
+    if(!!this.xr!==!!frame)return;
+    if(this.exporting){this.recording?.pause();return;}
     const dt=clamp((now-(this.last||now))/1000,0,.065);
     this.last=now;
     this.events.frame?.(dt);
     if(this.closed)return;
-    if(frame&&!this.xr.step(frame,dt,now))return;
+    if(frame&&!this.xr.step(frame,dt,now)){this.recording?.pause();return;}
+    if(this.recording){
+      if(!frame&&document.hidden)this.recording.pause();
+      else this.recording.sample(now,frame?'WebXR':'Pantalla');
+    }
     this.motion?.(now);
     if(!frame&&(this.keys.size||this.stick||this.drive.active||this.control.enableDamping))this.move(dt,now);
     if(this.replan&&this.meta&&!this.xr?.ui.media?.sphere&&now-(this.lastPlan||0)>75)this.planTiles(now);

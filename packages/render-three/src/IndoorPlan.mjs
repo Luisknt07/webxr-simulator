@@ -182,10 +182,26 @@ export class IndoorPlan {
     const p={x:start.x,z:start.z};
     const steps=Math.min(96,Math.ceil(Math.hypot(delta.x,delta.z)/this.cell));
     let blocked=false;
-    for(let n=0;n<steps;n++)for(const axis of ['x','z']){
-      if(!delta[axis])continue;
-      const next={...p,[axis]:p[axis]+delta[axis]/steps};
-      if(this.clear(p,next))p[axis]=next[axis];else blocked=true;
+    const dx=steps?delta.x/steps:0,dz=steps?delta.z/steps:0;
+    for(let n=0;n<steps;n++){
+      const end={x:p.x+dx,z:p.z+dz};
+      if(this.clear(p,end)){p.x=end.x;p.z=end.z;continue;}
+      blocked=true;
+      // Approach the contact before sliding. Axis-first stepping would
+      // cut corners and stop a whole frame short of the wall at low FPS.
+      let lo=0,hi=1;
+      for(let i=0;i<7;i++){
+        const t=(lo+hi)/2;
+        if(this.clear(p,{x:p.x+dx*t,z:p.z+dz*t}))lo=t;
+        else hi=t;
+      }
+      p.x+=dx*lo;p.z+=dz*lo;
+      if(!dx||!dz)break;
+      const alongX=this.clear(p,{x:end.x,z:p.z});
+      const alongZ=this.clear(p,{x:p.x,z:end.z});
+      if(alongX&&(!alongZ||Math.abs(dx)>Math.abs(dz)))p.x=end.x;
+      else if(alongZ)p.z=end.z;
+      else break;
     }
     delta.x=p.x-start.x;delta.z=p.z-start.z;delta.y=0;
     return blocked;

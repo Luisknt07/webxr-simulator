@@ -10,6 +10,7 @@ const gap=(a,b,c,d)=>Math.max(0,c-b,a-d);
 export const walkBody={radius:.20,down:1.34,up:.11};
 export const flyBody={radius:.17,down:0,up:0};
 export const xrBody={radius:.26,down:1.34,up:.11};
+export const xrFlyBody={...flyBody,radius:xrBody.radius};
 
 export class CloudContacts {
   constructor(){
@@ -27,9 +28,9 @@ export class CloudContacts {
     this.bounds=raw(s.clip).map((v,i)=>v+(i<3?-1e-7:1e-7));
     this.cuts=s.cuts.map(raw);
     this.boxes=s.barriers.map(raw).map(b=>vertical?[b[0],b[2],-b[4],b[3],b[5],-b[1]]:b);
-    if(rebuild)for(const [id,{points}] of this.tiles)this.attach(id,points);
+    if(rebuild)for(const [id,{points,detached}] of this.tiles)this.attach(id,points,detached);
   }
-  attach(id,points){
+  attach(id,points,detached=false){
     const heads=new Map(),next=new Int32Array(points.length/3);
     const h=this.vertical?1:2,ratio=(this.vertical?-1:1)/this.cell;
     let left=Infinity,right=-Infinity,near=Infinity,far=-Infinity;
@@ -39,7 +40,28 @@ export class CloudContacts {
       const k=key(x,z);
       next[j]=heads.get(k)||0;heads.set(k,j+1);
     }
-    this.tiles.set(id,{heads,next,points,left,right,near,far});
+    this.tiles.set(id,{heads,next,points,left,right,near,far,detached});
+  }
+  // A turn can evict the GPU tile immediately behind the visitor. Keep
+  // its existing CPU index near the body, independent of the draw budget.
+  detach(id){
+    const tile=this.tiles.get(id);
+    if(tile)tile.detached=true;
+  }
+  prune(position,budget=100000){
+    const nearby=[];
+    const {x,z}=position,h=this.cell;
+    for(const [id,t] of this.tiles){
+      if(!t.detached)continue;
+      const dx=gap(x,x,t.left*h,(t.right+1)*h),dz=gap(z,z,t.near*h,(t.far+1)*h);
+      nearby.push({id,meters:Math.hypot(dx,dz)*this.scale,count:t.next.length});
+    }
+    let removed=false;
+    for(const {id,meters,count} of nearby.sort((a,b)=>a.meters-b.meters)){
+      if(meters<=2.5&&count<=budget){budget-=count;continue;}
+      this.tiles.delete(id);removed=true;
+    }
+    return removed;
   }
   // Query a thin beam against resident samples, using the same index and
   // clipping as navigation. Inputs are a metric origin and a unit direction.
@@ -75,6 +97,10 @@ export class CloudContacts {
   blocks(old,x,y,z,body=xrBody){
     const r=body.radius/this.scale,r2=r*r,lo=body.down/this.scale,hi=body.up/this.scale;
     const side=Math.abs(y-old.y)*this.scale<1e-6;
+    // Flatten a narrow cap of the contact sphere at each axis. Otherwise
+    // the body can slip a few mm between 10 cm samples of a flat wall
+    // and snag on the next point instead of sliding parallel to the wall.
+    const sampleRadius2=r2+(.051/this.scale)**2;
     const distance=(a,b,c,px,py,pz)=> (a-px)**2+(c-pz)**2+gap(b-lo,b-hi,py,py)**2;
     for(const box of this.boxes){
       const d=(a,b,c)=>gap(a,a,box[0],box[3])**2+gap(b-lo,b-hi,box[1],box[4])**2+gap(c,c,box[2],box[5])**2;
@@ -91,7 +117,8 @@ export class CloudContacts {
           const height=this.vertical?pz:py,depth=this.vertical?-py:pz;
           if(side&&height<y-(body.down?1.45:body.radius)/this.scale)continue;
           const d=distance(x,y,z,px,height,depth);
-          if(d>=r2||d>=distance(old.x,old.y,old.z,px,height,depth))continue;
+          if(d>=sampleRadius2||Math.abs(x-px)>=r||Math.abs(z-depth)>=r||
+             height<=y-lo-r||height>=y+hi+r||d>=distance(old.x,old.y,old.z,px,height,depth))continue;
           if(!inside(this.bounds,px,py,pz)||this.cuts.some(v=>inside(v,px,py,pz)))continue;
           return true;
         }
@@ -118,15 +145,31 @@ export class CloudContacts {
     if(!this.enabled)return false;
     const steps=clamp(Math.ceil(delta.length()*this.scale/.09),1,96);
     const increment=delta.clone().clampLength(0,8.64/this.scale).divideScalar(steps);
-    const probe=start.clone();
+    const probe=start.clone(),target=start.clone();
     let blocked=false;
-    for(let j=0;j<steps;j++)for(const axis of ['y','x','z']){
-      if(!increment[axis])continue;
-      const value=probe[axis]+increment[axis];
-      if(this.blocks(probe,axis==='x'?value:probe.x,axis==='y'?value:probe.y,axis==='z'?value:probe.z,body)){
-        blocked=true;continue;
+    for(let j=0;j<steps;j++){
+      let moved=false;
+      for(const axis of ['y','x','z']){
+        const step=increment[axis];
+        if(!step)continue;
+        target.copy(probe);target[axis]+=step;
+        if(this.blocks(probe,target.x,target.y,target.z,body)){
+          blocked=true;
+          // Refine the final step to 2 mm so approaching a surface stops
+          // at the same clearance on a fast display and on a slow phone.
+          let lo=0,hi=1;
+          while((hi-lo)*Math.abs(step)*this.scale>.002){
+            const t=(lo+hi)/2;
+            target[axis]=probe[axis]+step*t;
+            if(this.blocks(probe,target.x,target.y,target.z,body))hi=t;
+            else lo=t;
+          }
+          if(!lo)continue;
+          target[axis]=probe[axis]+step*lo;
+        }
+        probe[axis]=target[axis];moved=true;
       }
-      probe[axis]=value;
+      if(!moved)break;
     }
     delta.subVectors(probe,start);
     return blocked;

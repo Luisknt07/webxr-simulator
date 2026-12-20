@@ -89,6 +89,38 @@ export function roundCorners(route,plan){
   return {points,times,length};
 }
 
+// Optional visit diagnostics. Use the unbounded animation clock, never
+// the clamped physics delta. Histograms stay the same size on long tours.
+export class NavigationLog {
+  constructor(){this.streams=new Map();}
+  pause(){this.last=null;}
+  sample(time,mode){
+    if(!this.streams.has(mode))this.streams.set(mode,{
+      bins:new Uint32Array(1001),intervals:0,elapsedMs:0,maxMs:0,over100Ms:0,blocked:0
+    });
+    const row=this.streams.get(mode);
+    if(this.last!=null&&row===this.current&&time>this.last){
+      const ms=time-this.last;
+      row.intervals++;row.elapsedMs+=ms;
+      row.maxMs=Math.max(row.maxMs,ms);
+      if(ms>100)row.over100Ms++;
+      row.bins[Math.min(1000,Math.round(ms))]++;
+    }
+    this.current=row;this.last=time;
+  }
+  blocked(){if(this.current)this.current.blocked++;}
+  report(){
+    return Array.from(this.streams,([mode,{bins,intervals,elapsedMs,maxMs,over100Ms,blocked}])=>{
+      const percentile=p=>{
+        let remaining=Math.ceil(p*intervals);
+        return bins.findIndex(n=>(remaining-=n)<=0);
+      };
+      return {mode,intervals,elapsedMs:Math.round(elapsedMs),medianMs:percentile(.5),
+        p95Ms:percentile(.95),maxMs:Math.round(maxMs),over100Ms,blocked};
+    });
+  }
+}
+
 // Treat the two releases as one deliberate gesture. A drag or second
 // finger invalidates the entire pair, even if it returns to the start.
 export const slop=type=>type==='touch'?9:type==='pen'?6:4;
@@ -100,17 +132,19 @@ export class TravelGesture {
   }
   move(e){
     const p=this.press;
-    if(p&&p.id===e.pointerId&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>slop(p.type))this.reset();
+    if(!p||p.id!==e.pointerId)return;
+    const outside=q=>Math.hypot(q.clientX-p.x,q.clientY-p.y)>slop(p.type);
+    if(outside(e)||e.getCoalescedEvents?.().some(outside))this.reset();
   }
   up(e){
     this.move(e);
     const p=this.press,time=e.timeStamp,first=this.first;
     this.press=null;
-    if(!p||p.id!==e.pointerId||time-p.time>(p.type==='touch'?390:320)){
+    if(!p||p.id!==e.pointerId||time<p.time||time-p.time>(p.type==='touch'?390:320)){
       this.reset();return 0;
     }
     const touch=p.type==='touch';
-    if(first&&first.type===p.type&&time-first.time<=(touch?385:325)&&
+    if(first&&first.type===p.type&&p.time>=first.time&&time-first.time<=(touch?385:325)&&
         Math.hypot(e.clientX-first.x,e.clientY-first.y)<=(touch?22:10)){
       this.reset();return 2;
     }

@@ -39,14 +39,23 @@ class CloudXR {
     this.eye=new THREE.PerspectiveCamera();
     this.rig.add(this.eye);
     this.session=engine.renderer.xr.getSession();
-    this.pointed=new Map();
+    this.pointed=new Map();this.rays=new Set();
     this.select=e=>{
+      if(!this.tracked||e.inputSource?.targetRayMode==='tracked-pointer'&&!this.rays.has(e.inputSource))return;
       const index=this.pointed.get(e.inputSource);
       if(index!=null){this.dwellFired=true;this.activate(index);}
       else if(!this.ui.media?.cards.point)this.ui.step(1);
     };
-    this.previous=()=>this.ui.media?.cards.point?this.ui.media.close():this.ui.step(-1);
-    this.trackingReset=()=>{this.lastHead=null;};
+    this.previous=()=>{
+      if(!this.tracked)return;
+      if(this.ui.media?.cards.point)this.ui.media.close();
+      else this.ui.step(-1);
+    };
+    this.trackingReset=()=>{
+      this.tracked=false;this.lastHead=null;this.dwell=null;this.dwellFired=false;
+      this.pointed.clear();this.rays.clear();this.engine.drive.reset();
+      this.engine.recording?.pause();this.waitForNeutral=true;
+    };
   }
   start(){
     const e=this.engine,xr=e.renderer.xr;
@@ -65,6 +74,7 @@ class CloudXR {
     e.limit=Math.min(e.baseLimit,cloud.budget(e.settings.detail,true));
     e.scene.add(this.rig);this.makePanel();
     this.session.updateRenderState({depthNear:.035,depthFar:Math.max(200,this.scale*32)});
+    this.session.addEventListener('visibilitychange',this.trackingReset);
     this.session.addEventListener('select',this.select);
     this.session.addEventListener('squeeze',this.previous);
     this.space=xr.getReferenceSpace();
@@ -163,7 +173,7 @@ class CloudXR {
   inputs(frame,orientation,now){
     const {panel,rig}=this;
     const items=this.actions();
-    this.pointed.clear();this.cursor.visible=false;
+    this.pointed.clear();this.rays.clear();this.cursor.visible=false;
     // Leave the menu stationary for head-only pointing. Reanchor only when
     // the user turns away, teleports, or explicitly turns with a stick.
     const heading=yaw(orientation);
@@ -176,6 +186,7 @@ class CloudXR {
       if(!source.targetRaySpace||source.targetRayMode==='gaze')continue;
       const pose=frame.getPose(source.targetRaySpace,this.space);
       if(!pose)continue;
+      this.rays.add(source);
       const origin=new V().copy(pose.transform.position).applyQuaternion(rig.quaternion).add(rig.position);
       const dir=new V(0,0,-1).applyQuaternion(pose.transform.orientation).applyQuaternion(rig.quaternion);
       const hit=this.target(origin,dir,items.length);
@@ -199,9 +210,11 @@ class CloudXR {
     this.ui.media?.drawXR(panel,now,this);
   }
   step(frame,dt,now){
-    if(this.session.visibilityState==='hidden'){this.engine.drive.reset();this.lastHead=null;return false;}
-    const pose=frame.getViewerPose(this.space);
-    if(!pose?.views?.length){this.engine.drive.reset();this.lastHead=null;return false;}
+    const visible=!this.session.visibilityState||this.session.visibilityState==='visible';
+    const pose=visible&&frame.getViewerPose(this.space);
+    if(!pose?.views?.length){this.trackingReset();return false;}
+    // A jump clears the physical delta, but does not disconnect a controller.
+    this.tracked=true;
     const e=this.engine,rig=this.rig,raw=new V().copy(pose.transform.position);
     const local=new Q().copy(pose.transform.orientation);
     if(this.recenter){
@@ -215,25 +228,33 @@ class CloudXR {
       if(input.handedness==='right'){turn=x;rise=-y;}
       else{const stick=thumb(axes[axes.length-2],-axes[axes.length-1],.16);side=stick.x;forward=stick.y;}
     }
-    if(this.ui.media?.cards.point)side=forward=turn=rise=0;
-    if(Math.abs(turn)>.6&&!this.latch){
+    // The right stick controls one axis per gesture. A diagonal snap
+    // must never change altitude, even as the thumb returns to centre.
+    if(this.ui.media?.cards.point)this.waitForNeutral=true;
+    else if(!side&&!forward&&!turn&&!rise)this.waitForNeutral=false;
+    if(this.waitForNeutral){
+      side=forward=turn=rise=0;e.drive.reset();
+    }
+    if(Math.max(Math.abs(turn),Math.abs(rise))<.25)this.latch=false;
+    if(Math.abs(turn)>.6&&Math.abs(turn)>Math.abs(rise)&&!this.latch){
       this.latch=true;this.panelYaw=null;rig.rotation.y-=Math.sign(turn)*Math.PI/6;
     }
-    if(Math.abs(turn)<.25)this.latch=false;
+    if(this.latch||Math.abs(turn)>=Math.abs(rise)||!e.flying)rise=0;
     const orientation=rig.quaternion.clone().multiply(local);
     if(this.lastHead){
       const physical=raw.clone().sub(this.lastHead).applyQuaternion(rig.quaternion);
       if(physical.lengthSq()<1&&physical.lengthSq()>1e-12)e.travel(physical.divideScalar(this.scale),true);
     }
     this.lastHead=raw;
-    if(!e.flying)rise=0;
     if(forward||side||rise||e.drive.moving){
       if(forward||side||rise)e.interrupt();
       const stride=new V(side,rise,-forward).clampLength(0,1).applyAxisAngle(up,yaw(orientation));
       e.travel(e.drive.step(stride.multiplyScalar((e.settings.indoor?.speed||1.65)/this.scale),dt,true));
     }
     this.head=e.camera.position.clone().multiplyScalar(this.scale);
-    rig.position.copy(this.head).sub(raw.applyQuaternion(rig.quaternion));
+    // lastHead stays in tracking space. Rotating it in place would feed
+    // the snap turn back as a physical step on every subsequent frame.
+    rig.position.copy(raw).applyQuaternion(rig.quaternion).negate().add(this.head);
     e.camera.quaternion.copy(orientation);
     e.control.target.set(0,0,-this.distance).applyQuaternion(orientation).add(e.camera.position);
     this.inputs(frame,orientation,now);
@@ -252,6 +273,7 @@ class CloudXR {
     if(e.xr!==this)return;
     this.ui.media?.close();this.ui.media?.releaseBoard();
     e.xr=null;e.clearMovement();
+    this.session.removeEventListener('visibilitychange',this.trackingReset);
     this.session.removeEventListener('select',this.select);
     this.session.removeEventListener('squeeze',this.previous);
     this.space.removeEventListener?.('reset',this.trackingReset);

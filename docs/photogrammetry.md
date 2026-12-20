@@ -24,6 +24,10 @@ Abre **Studio → Entorno → Fotogrametría · Recorrido 3D** en el nivel de de
 
 ### Elegir el modo de visita
 
+En el visor, el color verde identifica el modo activo. El botón de casa vuelve al encuadre inicial. Toca el nombre de la parada en la barra inferior para elegir otra o usa las flechas a ambos lados. El botón de reproducción inicia el recorrido automático. **Plano** abre la planta en los interiores. Para cerrarla sin caminar pulsa × o Esc.
+
+El menú **Más opciones** (☰) reúne **Orbitar**, **Vista y controles**, **Cine** y **Ayuda**. En Studio las herramientas de edición y la lista de paradas siguen visibles. En pantallas pequeñas el altavoz permite activar o silenciar el ambiente.
+
 | Objetivo | Control | Resultado |
 | --- | --- | --- |
 | Examinar un objeto | **Orbitar** | Gira alrededor del objetivo. Haz doble clic sobre una superficie para acercarte. |
@@ -40,9 +44,9 @@ En **Caminar** o **Volar**, apunta con el ratón y espera un instante, o toca un
 - Haz **doble clic o doble toque** en el mismo lugar para avanzar. En interiores puedes señalar el suelo. La cámara conserva su altura al caminar y puede rodear un borde cercano si hay suelo continuo. Para recorrer otra habitación elige el destino en **Plano**.
 - En **Volar**, apunta también hacia arriba o abajo. Ante una superficie, el primer avance largo deja espacio para observarla. Repite el gesto para acercarte más. Arrastra para mirar sin avanzar.
 - Para frenar pulsa **Esc**, toca la escena o retoma el movimiento manual. El mando de dirección y el gesto de arrastre se pueden usar al mismo tiempo sin confirmar un destino.
-- En **Vista → Movimiento y controles** elige desplazamiento suave, teletransporte inmediato o desactiva el gesto. Ajusta el alcance de 1 a 8 m por avance, con 4 m de inicio. Con movimiento reducido se usa la opción inmediata. Los ajustes son personales para esta visita. En Studio abre **Ajustes**.
+- En **Vista y controles → Movimiento y controles** elige desplazamiento suave, teletransporte inmediato o desactiva el gesto. Ajusta el alcance de 1 a 8 m por avance, con 4 m de inicio. Con movimiento reducido se usa la opción inmediata. Los ajustes son personales para esta visita. En Studio abre **Ajustes**.
 
-En teléfono, mueve la palanca izquierda para avanzar o desplazarte de lado. Usa el pulgar derecho sobre la escena para mirar sin soltar la palanca. En vuelo, los botones **+** y **−** del lado derecho cambian la altura. En escritorio prueba W, A, S y D, arrastra para mirar y usa la rueda para avanzar o retroceder. En **Vista → Movimiento y controles** puedes ajustar velocidad y sensibilidad y ocultar los puntos durante la visita. En Studio el panel se llama **Ajustes**.
+En el teléfono, apoya el pulgar en cualquier parte de la palanca izquierda. El punto de apoyo queda en reposo. Desliza desde ahí para avanzar, retroceder o moverte de lado. Usa el pulgar derecho sobre la escena para mirar sin soltar la palanca. En vuelo, los botones **+** y **−** del lado derecho cambian la altura. En escritorio prueba W, A, S y D, arrastra para mirar y usa la rueda para avanzar o retroceder. En **Vista y controles → Movimiento y controles** puedes ajustar velocidad y sensibilidad y ocultar los puntos durante la visita. En Studio el panel se llama **Ajustes**.
 
 Cada una de las 18 vistas de ejemplo tiene cuatro puntos anclados al modelo. Toca la foto para verla en el espacio, el triángulo para reproducir el vídeo o los auriculares para escuchar la audioguía y leer el guion. Puedes seguir caminando con el reproductor abierto. Usa **Detalles** para ampliar la información, leer el texto completo o consultar un enlace. El punto **360°** abre una vista envolvente. Arrastra para mirar y pulsa **×** o Escape para regresar a tu posición.
 
@@ -58,7 +62,7 @@ Abre el modelo 3D y pulsa **En vivo** o **En pausa** junto al título. Con **Enf
 | Apartamento Kirkland | Junto al comedor, sigue al robot de limpieza. Frena, gira y cede el paso cuando te acercas. **Ver ruta** muestra su circuito y el espacio libre estimado en la cuadrícula. |
 | Casa Atelier | Sigue a las dos mariposas sobre el comedor. Prueba 0,25× para distinguir los ciclos de aleteo y planeo. |
 
-En **Vista → Simulación 3D** puedes ocultar o recuperar el elemento durante la visita. La reproducción es local a cada visitante. Al abrir una ficha se interrumpe la simulación. Con la preferencia de movimiento reducido empieza en pausa. En RV usa **Pausar** y **Animar** en el panel. La orientación depende siempre del visor.
+En **Vista y controles → Simulación 3D** puedes ocultar o recuperar el elemento durante la visita. La reproducción es local a cada visitante. Al abrir una ficha se interrumpe la simulación. Con la preferencia de movimiento reducido empieza en pausa. En RV usa **Pausar** y **Animar** en el panel. La orientación depende siempre del visor.
 
 Para crear una trayectoria en Studio, entra en **Editar recorrido → Ajustes → Simulación 3D**.
 
@@ -160,11 +164,11 @@ Los límites son 48 MiB y 64 megapíxeles por archivo, 1,5 GiB por lote y cuatro
 
 En una parada calibrada, **Detalle fotográfico en las paradas** proyecta la fotografía corregida según la lente y la orientación de captura. Gira la vista y comprueba el resultado con y sin detalle. Al trasladar la cámara, activar RV, recortar el modelo o cambiar el eje, el visor usa la geometría 3D. Al reemplazar la posición de una parada se desvincula su fotografía.
 
-En el visor abre **Vista → Exportar imagen · 4K y 8K**. En el editor está en **Ajustes**. Elige un JPEG de perspectiva 16∶9 o un panorama equirectangular 2∶1. La perspectiva se calcula por bloques con la cámara virtual a resolución de salida. El panorama combina seis vistas ordenadas por profundidad y se puede importar después en **Recorrido 360°**. El tamaño de salida no garantiza detalle óptico 8K. Usa 4K si el dispositivo tiene poca memoria, sal de RV antes de exportar y revisa que la captura cubra las seis direcciones.
+En el visor abre **Vista y controles → Exportar imagen · 4K y 8K**. En el editor está en **Ajustes**. Elige un JPEG de perspectiva 16∶9 o un panorama equirectangular 2∶1. La perspectiva se calcula por bloques con la cámara virtual a resolución de salida. El panorama combina seis vistas ordenadas por profundidad y se puede importar después en **Recorrido 360°**. El tamaño de salida no garantiza detalle óptico 8K. Usa 4K si el dispositivo tiene poca memoria, sal de RV antes de exportar y revisa que la captura cubra las seis direcciones.
 
 ## Atelier con Gaussian Splatting 3D
 
-Abre [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) o usa **Sala principal → Menú → Atelier · Casa con patio**. **Cine** recorre siete vistas desde el comedor hasta el ventanal del patio. Pulsa **Plano** para elegir un destino. En **Vista → Representación** puedes alternar entre la reconstrucción, los puntos continuos y los centros individuales. Es otra vivienda, independiente del [apartamento de Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion).
+Abre [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) o usa **Sala principal → Menú → Atelier · Casa con patio**. **Cine** recorre siete vistas desde el comedor hasta el ventanal del patio. Pulsa **Plano** para elegir un destino. En **Vista y controles → Representación** puedes alternar entre la reconstrucción, los puntos continuos y los centros individuales. Es otra vivienda, independiente del [apartamento de Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion).
 
 En Studio, abre **Entorno → Fotogrametría · Recorrido 3D** y selecciona **Atelier · Casa con patio · 3DGS** o importa tu SOG o PLY. En **Editar nube y recorrido**, comprueba el eje vertical, el suelo y la escala. Añade vistas desde las zonas bien cubiertas, marca la entrada y prueba todas las conexiones con **Cine**. Guarda el recorrido, aplica el entorno y guarda el proyecto. Para comparar los acabados de la misma captura, usa el color original. Un GLB vinculado tiene prioridad en la representación automática.
 
@@ -198,7 +202,7 @@ ns-export gaussian-splat --load-config ruta/config.yml --output-dir exportacion
 
 En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion) abre **Sala principal → Menú → Kirkland · Apartamento**. El apartamento es una captura independiente del edificio del dron y de la iglesia en 360°. Los archivos de esta visita se descargan al abrirla.
 
-- Arrastra para mirar. Usa las flechas táctiles o WASD para caminar. **Vista → Representación** permite comparar la superficie fotográfica con la nube individual o suavizada.
+- Arrastra para mirar. Usa la palanca táctil o WASD para caminar. **Vista y controles → Representación** permite comparar la superficie fotográfica con la nube individual o suavizada.
 - Abre **Plano**. La flecha amarilla marca tu posición y hacia dónde miras. Pulsa un número o una zona clara para ver el trayecto y su longitud aproximada. Confirma con **Ir aquí**. También puedes hacer doble clic o doble toque en el suelo despejado que tienes delante.
 - **Recorrer** y **Cine** siguen el suelo entre las seis paradas. Arrastra para interrumpir. Si no hay una ruta libre, revisa la cobertura, los recortes y las barreras. **Orbitar** sirve para inspeccionar la geometría desde fuera de las zonas de paso.
 - En RV el mando izquierdo desplaza al visitante por la planta. El derecho gira por pasos. Al cambiar de parada se comprueba la conexión por el suelo y se salta al destino. La cámara sigue los movimientos de la cabeza.
@@ -220,11 +224,11 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 
 - **Orbitar** permite rodear el punto de interés. Arrastra para girar. Acerca con la rueda o separando los dedos y desplázate con el botón derecho o dos dedos. Haz doble clic o doble toque sobre una superficie para enfocar un detalle.
 - **Caminar** mantiene el desplazamiento horizontal. **Volar** sigue la mirada y permite cambiar de altura. Usa la palanca táctil o WASD y ajusta la altura con + y − o con E y Q. Mayús acelera en vuelo.
-- **Inicio** vuelve al primer encuadre. Usa **Vista** para distinguir alturas, ver los colores de la captura o cambiar el tamaño de los puntos.
+- **Inicio** vuelve al primer encuadre. Usa **Vista y controles** para distinguir alturas, ver los colores de la captura o cambiar el tamaño de los puntos.
 
 ## Ver la fachada y entrar en un interior
 
-- En **Edificio 3D**, pulsa **A pie** para ver de cerca la entrada del edificio del dron. **Vista → Representación** permite alternar entre la superficie fotográfica, los puntos continuos y los puntos individuales. Altitud y monocromo muestran los puntos originales. Los recortes se aplican en ambos modos. Las colisiones y el enfoque se calculan sobre la nube.
+- En **Edificio 3D**, pulsa **A pie** para ver de cerca la entrada del edificio del dron. **Vista y controles → Representación** permite alternar entre la superficie fotográfica, los puntos continuos y los puntos individuales. Altitud y monocromo muestran los puntos originales. Los recortes se aplican en ambos modos. Las colisiones y el enfoque se calculan sobre la nube.
 - Para visitar otra ubicación, cierra el edificio y elige **Menú → Plaza e interior 360°** en la sala. Toca **Entrar** en la escalera de la iglesia. Desde la nave, usa **Salir a la plaza** para volver. Puedes mirar en cualquier dirección y ampliar la imagen desde ambas posiciones.
 - Para adaptar esta segunda visita en Studio, abre **Entorno → Recorrido 360°** en un nivel sin paradas. Pulsa **Probar plaza e interior 360°**. Las fotos quedan en Recursos. Edita los enlaces, la orientación de llegada y las fichas. Aplica el entorno y guarda el proyecto.
 
@@ -236,7 +240,7 @@ En modo de vuelo, guarda al menos dos vistas y ordénalas en el editor. **Cine**
 
 ## Entorno, reflejos y exposición
 
-Con la superficie visible, abre **Vista → Entorno y reflejos** en la demo o **Ajustes** en el editor.
+Con la superficie visible, abre **Vista y controles → Entorno y reflejos** en la demo o **Ajustes** en el editor.
 
 - **Solo captura** retira el entorno añadido. Los colores de la foto original incluyen sus propias sombras y reflejos. Pon la exposición en 0 EV para compararlos.
 - **Parque** añade una panorámica de referencia y prolonga el suelo en perspectiva. El paisaje y el pavimento fuera de la nube son una ambientación. Se excluyen de la nube, las colisiones y los datos geográficos.
@@ -277,7 +281,7 @@ En **Ajustes → Escala, colisiones y acceso**, elige metros, centímetros, mil�
 Activa **Permitir realidad virtual**. Desde una sesión normal en pantalla abre **Recorrido 3D** y pulsa **RV** en un navegador WebXR compatible mediante HTTPS o localhost. La nube inicia su propia sesión inmersiva. Si estabas en la RV de la sala, sal primero de ella.
 
 - Apunta al menú y usa el gatillo o la pinza de la mano. Fuera del menú, la selección avanza y el botón de agarre vuelve a la vista anterior. Con las manos, el dispositivo debe generar el evento de selección WebXR.
-- El mando izquierdo desplaza. El derecho gira en pasos de 30° y ajusta la altura en vuelo. Al cambiar de parada se conserva el control de la mirada sin reproducir un vuelo de cámara.
+- El mando izquierdo desplaza. Inclina el derecho hacia un lado para girar 30° o en vertical para cambiar de altura en vuelo. Para repetir un giro, suelta la palanca hasta el centro. Tras recuperar el seguimiento o cerrar un contenido, devuelve las dos palancas al centro antes de avanzar. Al cambiar de parada se conserva el control de la mirada sin reproducir un vuelo de cámara.
 - Sin mandos activos, mira el botón durante 1,4 segundos. El indicador aumenta de tamaño. Aparta la mirada antes de volver a elegir. **Salir RV** recupera la vista de pantalla.
 - Las colisiones son límites virtuales. Respeta siempre el espacio físico de uso del visor.
 
@@ -355,11 +359,37 @@ La columna de MB suma los tamaños de los recursos y rangos solicitados al servi
 
 Para probar la compilación actual, ejecutar `npm.cmd run test:web-loading -- --tours`. Para comparar dos versiones, usar `npm.cmd run test:web-loading -- --tours --baseline=<raíz-de-referencia>` con una carpeta que contenga el paquete anterior en `artifacts/public-viewer`. La prueba valida ambos paquetes, guarda los tiempos y las solicitudes en `data/qa-studio/` y conserva capturas de las dos primeras paradas en `data/qa-studio/workspace-production/`.
 
+### Fase 2 · navegación y realidad virtual
+
+- [x] El visor mantiene el modo de movimiento, la guía y la multimedia a mano. El plano del visitante se dibuja al desplegarlo. Cada parada sigue disponible desde su nombre.
+- [x] El primer toque indica la distancia y el segundo confirma la misma dirección. Arrastrar, cambiar de dispositivo de entrada o usar la palanca cancela la pareja de toques. Dos pulgares permiten caminar y mirar a la vez.
+- [x] La planta distingue suelo, margen transitable y obstáculos. En vuelo se comprueba el espacio de la cámara. Al caminar se comprueba el cuerpo. La malla fotográfica se mantiene separada de los contactos y de las barreras del autor. Al retirar bloques COPC de la GPU, el índice de contactos conserva hasta 100 000 muestras adicionales en bloques cercanos (2,5 m en horizontal). La precisión sigue dependiendo de la cobertura y escala del escaneo.
+- [x] El giro en RV conserva la posición del visor respecto al suelo. Se comprueban por separado el desplazamiento físico, la orientación, los mandos y la pérdida de seguimiento.
+- [ ] Validar diez minutos en cada dispositivo físico, con Android, iPhone y un visor WebXR. Las pruebas automatizadas de toque y estéreo usan emulación.
+
+#### Registrar una prueba en el dispositivo
+
+1. Abre **Apartamento Kirkland**. Entra en **☰ → Vista y controles → Prueba de navegación** y pulsa **Iniciar registro**. Cierra los ajustes. Si vas a usar un visor, entra en RV tras iniciar el registro.
+2. Gira sin avanzar. Pasa por la puerta, rodea la mesa, abre una audioguía, camina mientras suena y ciérrala. Abre y cierra un panorama. Cambia entre caminar y volar. Vuelve a **Inicio** y repite durante diez minutos. En RV comprueba también la pinza, el gatillo, el giro por pasos y la recuperación del seguimiento.
+3. Sal de RV sin cerrar el recorrido. En el mismo panel pulsa **Detener y ver resultados** y luego **Descargar resultados**. Anota aparte equipo, navegador, parada y cualquier atasco, giro involuntario o cierre. El registro se queda en memoria hasta iniciar otro o cerrar la visita. El archivo local `navegacion.json` contiene solo métricas agregadas.
+4. Compara **Pantalla** y **WebXR** por separado. Se miden los intervalos entre llamadas de animación en primer plano, antes de limitar el paso de física. La mediana y el percentil 95 se redondean a milisegundos y se agrupan hasta 1000 ms. El máximo conserva las pausas mayores. Un aviso de paso bloqueado indica un obstáculo o una ruta invalidada. Distingue esos avisos de los intervalos de más de 100 ms al revisar la fluidez.
+
+Para comprobar el visor compilado usa `npm.cmd run test:web-loading -- --tours`. Con `--tours --endurance` se repite la ruta del apartamento durante al menos diez minutos en Chrome con pantalla táctil emulada. El informe se guarda en `data/qa-studio/tour-loading-*.json`. La prueba completa `npm.cmd run test:web-loading` incluye mandos, pinza, mirada y pérdida de seguimiento simulados. El criterio de aceptación en los equipos físicos es completar la ruta sin cierres ni desplazamientos al girar la vista.
+
+#### Referencia local de la fase 2
+
+El 20 de diciembre de 2026 se probó la compilación `8fc80b47fe2b` en Chrome para Windows con WebGL y entrada táctil emulada. Se comprobó la disposición de los controles a 320 × 568, 390 × 844 y 844 × 390. Edificio, Kirkland y Atelier completaron el primer tramo sin errores WebGL.
+
+| Recorrido sostenido | Tiempo de registro | Vueltas completas | Mediana / P95 | Intervalos > 100 ms | Máximo | Avisos de paso bloqueado |
+| --- | --- | --- | --- | --- | --- | --- |
+| Kirkland a 390 × 844 | 610,321 s | 15 | 4 / 4 ms | 26 | 208 ms | 0 |
+
+Cada vuelta recorrió las seis paradas, abrió y cerró el panorama y regresó al comedor. El registro también incluye la comprobación del doble toque al caminar y volar. Los 145 067 intervalos corresponden al reloj de animación del navegador de escritorio. La frecuencia efectiva de presentación y el rendimiento térmico en los dispositivos físicos quedan por medir.
+
 ### Siguientes entregas
 
 | Orden | Trabajo | Cómo decidir si está listo |
 | --- | --- | --- |
-| 2 · Navegación y RV | Simplificar la vista de visitante. Mantener la guía accesible y plegar plano y opciones avanzadas. Ajustar el doble toque y los controles para volar y caminar. Separar geometría visual, contactos y límites de movimiento. | Probar diez minutos en cada dispositivo físico (Android, iPhone y visor WebXR). En cada equipo, pasar por una puerta, rodear una mesa, abrir y cerrar multimedia y volver al inicio. Registrar bloqueos y tiempos de cuadro. Completar la ruta sin cierres ni desplazamientos al girar la vista. |
 | 3 · Captura propia | Fotografiar un interior y un exterior. Conservar originales y cámaras. Separar puntos de ajuste y distancias de control. Revisar superficies deformadas y registrar las reparaciones estimadas. | Comparar al menos 20 distancias reservadas con medidas físicas y documentar error mediano, máximo y zonas sin cobertura. Fijar la tolerancia del uso previsto antes de procesar. El error de reproyección en píxeles por sí solo deja la escala sin validar. |
 | 4 · Editor y módulos | Convertir la inspección en una práctica configurable. Guardar ruta, tres anomalías, pistas y medios mediante el modelo de proyecto. Aprovechar el [sistema de prácticas](configurable-practices.md) para intentos y resultados. | Crear la práctica en Studio, exportar e importar el archivo `.stwin` en otro proyecto y comprobar posiciones, permisos y recursos. Evaluar un intento con dos aciertos y una omisión. Desactivar la práctica y conservar la visita normal. |
 | 5 · Simulación compartida | Extender la [visita en grupo](#visitar-en-grupo) en el servidor de Studio. Sincronizar ruta, reloj, pausa y acciones del instructor. Conservar la cámara propia de cada participante. | Un instructor y dos alumnos siguen al mismo dron. Pausar, incorporar a un participante tarde y reconectar a otro. Verificar la misma fase de vuelo, permisos y un único resultado por intento. GitHub Pages conserva la visita individual. |

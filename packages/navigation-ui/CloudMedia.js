@@ -6,6 +6,7 @@ import {checkSize} from '../project-model/shared/panorama-tour.cjs';
 import media from '../project-model/shared/tour-media.cjs';
 import PanoramaCards from './PanoramaCards.js';
 import dom from './TourMapDialog.cjs';
+import {createExperienceIcon} from './ExperienceHeader.js';
 
 const {node,action}=dom;
 const formats={image:'.jpg,.jpeg,.png,.webp',audio:'.ogg,.mp3,.wav,.m4a,.aac,.flac',video:'.mp4,.webm'};
@@ -34,7 +35,7 @@ export class CloudMedia {
       if(this.items.length===1)this.show(0);else this.list.hidden=!this.list.hidden;
       this.open.setAttribute('aria-expanded',String(!this.list.hidden));
     },'scan-info');
-    this.sound=action(menu,'Ambiente',()=>this.toggle());
+    this.sound=action(menu,'Ambiente',()=>this.toggle(),'scan-audio');
     this.list=node(menu,'div',undefined,'scan-content-list');this.list.hidden=true;
     this.open.hidden=this.sound.hidden=true;
     this.open.setAttribute('aria-expanded','false');
@@ -144,7 +145,11 @@ export class CloudMedia {
     if(!this.sound.hidden){
       const playing=!m.ambienceMuted&&!m.muted&&m.activated&&m.volume>0;
       if(this.playing!==playing){
-        this.playing=playing;this.sound.textContent=playing?'Silenciar ambiente':'Activar ambiente';
+        this.playing=playing;
+        const label=playing?'Silenciar ambiente':'Activar ambiente';
+        this.sound.title=label;this.sound.setAttribute('aria-label',label);
+        this.sound.replaceChildren(createExperienceIcon(document,playing?'sound':'muted'));
+        node(this.sound,'span',label);
         this.sound.setAttribute('aria-pressed',String(playing));
       }
     }

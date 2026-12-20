@@ -1,10 +1,11 @@
-import {thumb as stickVector,TravelGesture} from '../render-three/src/CloudMotion.mjs';
+import {thumb as stickVector,TravelGesture,NavigationLog} from '../render-three/src/CloudMotion.mjs';
 import cloud from '../project-model/shared/point-cloud.cjs';
 import {anchorEditor,lightRoom} from './TwinStudio.js';
 import samples from '../project-model/shared/tour-samples.cjs';
 import {renderPhoto} from '../render-three/src/CloudExport.js';
 import {Photogrammetry} from '../render-three/src/Photogrammetry.js';
 import {mountCloudXR} from '../render-three/src/CloudXR.js';
+import {createExperienceIcon} from './ExperienceHeader.js';
 import {indoorMap} from './IndoorMap.js';
 import {simulationPanel} from './TourSimulation.js';
 import {CloudMedia} from './CloudMedia.js';
@@ -23,6 +24,41 @@ function select(parent,label,choices,initial,onChange){
   return list;
 }
 
+function saveFile(file){
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);link.download=file.name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+}
+
+function navigationRecorder(parent,getEngine){
+  const box=node(parent,'details',undefined,'scan-diagnostics');
+  node(box,'summary','Prueba de navegación');
+  const info=node(box,'p','Inicia el registro, recorre el lugar y vuelve aquí para detenerlo. Solo guarda tiempos de cuadro y avisos de paso bloqueado durante esta visita.');
+  let report;
+  const toggle=action(box,'Iniciar registro',()=>{
+    const engine=getEngine();
+    if(!engine)return;
+    if(!engine.recording){
+      engine.recording=new NavigationLog();
+      toggle.textContent='Detener y ver resultados';download.hidden=true;
+      info.textContent='Registro activo. Puedes cerrar los ajustes y entrar en RV. Detén el registro antes de salir del recorrido.';
+    }else{
+      report=engine.recording.report();engine.recording=null;
+      toggle.textContent='Iniciar otro registro';download.hidden=!report.length;
+      info.textContent=report.map(r=>[
+        r.mode+' · '+Math.round(r.elapsedMs/1000)+' s', 'Mediana '+r.medianMs+' ms',
+        'P95 '+r.p95Ms+' ms', 'Máximo '+r.maxMs+' ms',r.over100Ms+' intervalos de más de 100 ms',
+        r.blocked+' avisos de paso bloqueado'
+      ].join(' · ')).join(' / ')||'Sin cuadros registrados.';
+    }
+    toggle.setAttribute('aria-pressed',String(!!engine.recording));
+  });
+  const download=action(box,'Descargar resultados',()=>saveFile(new File(
+    [JSON.stringify(report,null,2)],'navegacion.json',{type:'application/json'}
+  )));
+  download.hidden=true;
+}
+
 export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,onSave,onClose,onPhoto,onFrame}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
@@ -36,6 +72,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   dialog.setAttribute('aria-label',edit?'Editar recorrido 3D':'Recorrido 3D');
   const shell=node(dialog,'div',undefined,'scan-layout');
   const scene=node(shell,'div',undefined,'scan-viewport');
+  scene.classList.toggle('visitor',!edit);
   const stage=node(scene,'div',undefined,'scan-stage');
   const header=node(scene,'header');
   const meta=node(header,'div',undefined,'scan-heading');
@@ -43,7 +80,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   const status=node(meta,'small','Preparando la captura…');
   const controls=node(header,'div',undefined,'scan-tools');
   const tour=node(scene,'footer');
-  const timeline=node(tour,'nav');
+  const timeline=node(tour,'nav');timeline.setAttribute('aria-label','Paradas del recorrido');
   const bar=node(tour,'div',undefined,'scan-row');
   const hint=node(scene,'span','Arrastra para girar · Rueda o dos dedos para acercar · Doble toque para entrar','scan-hint');
   const help=node(scene,'aside',undefined,'scan-help');help.hidden=true;
@@ -88,6 +125,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     if(open){director.close();map.reset();if(ready&&!failed)note.hidden=true;}
     shell.classList.toggle('editing',open);
     panel.hidden=!open;panelBtn.setAttribute('aria-pressed',String(open));
+    if(open&&!edit)hidePanel.focus({preventScroll:true});
     help.hidden=true;
   }
   const reset=action(controls,'Inicio',()=>{stop();if(cursor())go(0);else engine?.reset();});
@@ -102,25 +140,30 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   const stick=node(walkPad,'div',undefined,'scan-stick');
   stick.setAttribute('aria-label','Desplazar en cualquier dirección');
   const thumb=node(stick,'span');
-  let stickId=null;
+  let stickId=null,originX,originY,radius;
   function releaseStick(e){
     if(e&&e.pointerId!==stickId)return;
-    if(engine)engine.stick=null;
+    if(engine){
+      engine.stick=null;
+      if(e&&e.type!=='pointerup')engine.drive.reset();
+    }
     stickId=null;thumb.style.transform='';
   }
   stick.onpointermove=e=>{
     if(stickId!==e.pointerId||engine?.exporting)return;
-    const box=stick.getBoundingClientRect(),radius=box.width*.32;
-    const x=e.clientX-box.left-box.width/2,y=e.clientY-box.top-box.height/2;
+    const x=e.clientX-originX,y=e.clientY-originY;
     const distance=Math.hypot(x,y),scale=Math.max(distance,radius);
     const input=stickVector(x/radius,-y/radius);
     engine.stick=input.x||input.y?input:null;
     thumb.style.transform='translate('+x/scale*radius+'px,'+y/scale*radius+'px)';
   };
   stick.onpointerdown=e=>{
-    if(stickId!==null||!engine?.walking||engine.exporting)return;
+    if(stickId!==null||!engine?.walking||engine.exporting||engine.xr||engine.dome||e.button!==0)return;
+    if(media.cards.point&&!media.inline)return;
     e.preventDefault();stickId=e.pointerId;stick.setPointerCapture(stickId);
-    engine.interrupt();stick.onpointermove(e);
+    // The first touch defines neutral, wherever the thumb lands.
+    originX=e.clientX;originY=e.clientY;radius=Math.max(28,stick.clientWidth*.32);
+    engine.interrupt();engine.drive.velocity.set(0,0,0);engine.drive.wheel=0;
   };
   stick.onlostpointercapture=stick.onpointerup=stick.onpointercancel=releaseStick;
   stick.oncontextmenu=e=>e.preventDefault();
@@ -139,9 +182,14 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     engine.walkMode(active,flying);
     walkPad.classList.toggle('indoor',!flying);
     scene.classList.toggle('in-flight',flying);
-    flight.textContent=flying?'Orbitar':'Volar';
+    flight.textContent=edit&&flying?'Orbitar':'Volar';
+    if(!edit){
+      orbit.setAttribute('aria-pressed',String(!active));
+      walk.title=active&&!flying?'Volver a orbitar':'Caminar';
+      flight.title=flying?'Volver a orbitar':'Volar';
+    }
     flight.setAttribute('aria-pressed',String(flying));
-    walk.textContent=active&&!flying?'Orbitar':'Caminar';
+    walk.textContent=edit&&active&&!flying?'Orbitar':'Caminar';
     walk.setAttribute('aria-pressed',String(active&&!flying));
     walkPad.hidden=!active;hint.hidden=true;
     if(!active)hint.textContent='Arrastra para girar · Rueda o dos dedos para acercar · Doble toque para entrar';
@@ -179,10 +227,18 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     };
     b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>engine.keys.delete(code);
   }
-  const panelBtn=action(controls,edit?'Ajustes':'Vista',()=>togglePanel(panel.hidden));
+  function icon(button,name,label){
+    button.title=label;button.setAttribute('aria-label',label);
+    button.replaceChildren(createExperienceIcon(document,name));
+    button.classList.add('scan-icon');
+  }
+  const more=edit?null:action(controls,'',()=>toggleList(more,moreTools),'scan-more');
+  const moreTools=edit?controls:node(controls,'div',undefined,'scan-choices');
+  const orbit=edit?null:action(moreTools,'Orbitar',()=>setWalk(false),'scan-orbit');
+  const panelBtn=action(moreTools,edit?'Ajustes':'Vista y controles',()=>togglePanel(panel.hidden),'scan-settings');
   const leaveCinema=action(scene,'Salir de cine',()=>stop(),'scan-cinema-exit');
   leaveCinema.hidden=true;
-  const cinema=action(controls,'Cine',()=>{
+  const cinema=action(moreTools,'Cine',()=>{
     if(!ready||engine.xr||data.views.length<2)return;
     director.close();media.close();stop();group?.release();map.reset();
     if(data.indoor){
@@ -206,14 +262,26 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   },'scan-cinema');
   cinema.title='Ver la ruta con movimiento continuo de cámara';
   cinema.disabled=true;
-  action(controls,'?',()=>{if(!help.hidden){help.hidden=true;return;}togglePanel(false);help.hidden=false;}).title='Ayuda para moverse';
-  action(controls,'Cerrar ×',close,'scan-close');
+  action(moreTools,edit?'?':'Ayuda',()=>{
+    if(!help.hidden){help.hidden=true;return;}
+    togglePanel(false);help.hidden=false;help.focus();
+  }).title='Ayuda para moverse';
+  help.tabIndex=-1;
+  const dismiss=action(controls,'Cerrar ×',close,'scan-close');
   const prev=action(bar,'❮',()=>step(-1));
-  const play=action(bar,'▶ Recorrer',()=>{
+  const stops=edit?null:action(bar,'',()=>toggleList(stops,timeline),'scan-stops');
+  const play=action(bar,'',()=>{
     if(auto)stop();
-    else{auto=true;play.textContent='Ⅱ Pausa';go(current===data.views.length-1?0:current+1);}
+    else{auto=true;playLabel();go(current===data.views.length-1?0:current+1);}
   },'primary');
   const next=action(bar,'❯',()=>step(1));
+  function playLabel(){
+    const label=auto?'Pausa':'Recorrer';
+    play.title=label;play.setAttribute('aria-label',label);
+    play.classList.toggle('playing',auto);
+    play.textContent=edit?(auto?'Ⅱ Pausa':'▶ Recorrer'):label;
+  }
+  playLabel();
   const photo=action(bar,'Abrir parada 360°',()=>{
     const id=cursor()?.stop;if(!id)return;close();onPhoto(id);
   },'scan-photo');
@@ -223,16 +291,53 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     if(index>=0)media.show(index);
   },'scan-open-photos');
   sphere.hidden=true;
+  // Keep editing tools in place in Studio. Visitors get a single stop
+  // picker, with the same bookmarks, media and travel actions underneath.
+  function fold(button,list,restore=false){
+    if(!button||list.hidden)return false;
+    list.hidden=true;button.setAttribute('aria-expanded','false');
+    if(restore)button.focus({preventScroll:true});
+    return true;
+  }
+  function toggleList(button,list){
+    if(fold(button,list))return;
+    fold(more,moreTools);fold(stops,timeline);fold(media.open,media.list);
+    help.hidden=true;map.reset();hint.hidden=true;
+    list.hidden=false;button.setAttribute('aria-expanded','true');
+    const item=list.querySelector('[aria-current=true]')||list.querySelector('button:not(:disabled)');
+    if(list===timeline)centerStop();
+    item?.focus({preventScroll:true});
+  }
+  if(!edit){
+    icon(reset,'home','Inicio');icon(more,'menu','Más opciones');
+    dismiss.textContent='×';dismiss.setAttribute('aria-label','Cerrar recorrido');
+    prev.setAttribute('aria-label','Parada anterior');next.setAttribute('aria-label','Parada siguiente');
+    bar.insertBefore(next,play);
+    photo.textContent=sphere.textContent='360°';
+    for(const button of [photo,sphere])button.setAttribute('aria-label','Abrir panorama de 360°');
+    orbit.setAttribute('aria-pressed','true');
+    fold(more,moreTools);fold(stops,timeline);
+    moreTools.addEventListener('click',e=>{
+      if(e.target.closest('button'))fold(more,moreTools,moreTools.contains(document.activeElement));
+    });
+    action(help,'Entendido',()=>{help.hidden=true;more.focus();});
+    dialog.addEventListener('pointerdown',e=>{
+      if(!more.contains(e.target)&&!moreTools.contains(e.target))fold(more,moreTools);
+      if(!stops.contains(e.target)&&!timeline.contains(e.target))fold(stops,timeline);
+      if(!media.menu.contains(e.target))fold(media.open,media.list);
+      if(!help.contains(e.target))help.hidden=true;
+    },true);
+  }
   if(sample){
     const by=node(scene,'a',sample.credit+' · CC BY 4.0','scan-credit');
     by.href=credits.href;by.target='_blank';by.rel='noopener';
   }
   function stop(){
-    clearTimeout(playTimer);auto=false;play.textContent='▶ Recorrer';
+    clearTimeout(playTimer);if(auto){auto=false;playLabel();}
     if(engine&&(data.indoor||!leaveCinema.hidden))engine.motion=null;
     if(!leaveCinema.hidden){
       leaveCinema.hidden=true;
-      scene.classList.remove('cinema');cinema.focus({preventScroll:true});
+      scene.classList.remove('cinema');(more||cinema).focus({preventScroll:true});
     }
   }
   function step(delta){
@@ -257,18 +362,27 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     }else{engine?.fly(data.views[index]);arrived();}
     current=index;renderViews();
   }
+  function centerStop(){
+    const active=timeline.children[current];
+    if(active&&!timeline.hidden)timeline.scrollLeft=active.offsetLeft-(timeline.clientWidth-active.clientWidth)/2;
+  }
   function renderViews(){
     engine?.simulation.configure();
     if(engine?.photoStops)engine.photoStops.opacity=1;
     map.reset();
     timeline.replaceChildren();
     data.views.forEach((v,i)=>{
-      const btn=action(timeline,'',()=>{stop();go(i);});
+      const btn=action(timeline,'',()=>{fold(stops,timeline,true);stop();go(i);});
       node(btn,'b',String(i+1).padStart(2,'0'));node(btn,'span',v.name);
       btn.setAttribute('aria-current',String(i===current));
     });
     const active=timeline.children[current];
-    if(active)timeline.scrollLeft=active.offsetLeft-(timeline.clientWidth-active.clientWidth)/2;
+    if(stops&&active){
+      stops.replaceChildren(...Array.from(active.children,el=>el.cloneNode(true)));
+      stops.title='Paradas · '+(current+1)+' de '+data.views.length+' · '+cursor().name;
+      stops.setAttribute('aria-label',stops.title);
+    }
+    centerStop();
     tour.hidden=!cursor();
     play.hidden=prev.hidden=next.hidden=data.views.length<2;
     cinema.hidden=data.views.length<2||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -329,7 +443,8 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   }
   const heading=node(panel,'header');
   node(heading,'strong',edit?'Editar recorrido':'Visualización');
-  action(heading,'×',()=>togglePanel(false)).title='Ocultar ajustes';
+  const hidePanel=action(heading,'×',()=>{togglePanel(false);(more||panelBtn).focus();});
+  hidePanel.title='Ocultar ajustes';hidePanel.setAttribute('aria-label',hidePanel.title);
   const options=node(panel,'div',undefined,'scan-fields');
   const details=node(options,'small',defaultTitle);
   const movement=node(options,'details',undefined,'scan-movement');
@@ -367,6 +482,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   visible.type='checkbox';visible.name='cloud-pins';visible.checked=true;
   node(pins,'span','Mostrar puntos multimedia en 3D');
   visible.onchange=()=>engine.exhibits.toggle(visible.checked);
+  navigationRecorder(options,()=>engine);
   const grade=lightRoom(options,data,()=>engine,edit);
   const director=simulationPanel({header,scene,options,data,engine:()=>engine,edit,notice:message,stop});
   const row=node(options,'label',undefined,'scan-check');
@@ -457,9 +573,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         feedback.textContent='Parada creada · '+item.name+' · Guarda el recorrido.';
         return;
       }
-      const link=document.createElement('a');
-      link.href=URL.createObjectURL(file);link.download=file.name;link.click();
-      setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      saveFile(file);
       feedback.textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MiB';
     }catch(e){feedback.textContent=e.message;}
     finally{
@@ -625,7 +739,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     if(candidate!==current){current=candidate;renderViews();}
   }
   function release(){
-    cancelAim();releaseStick();
+    cancelAim();releaseStick();engine?.recording?.pause();
     if(engine?.transferring)engine.interrupt();
     engine?.clearMovement();stop();
   }
@@ -640,6 +754,13 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     if(engine.dome)return;
     if(e.type==='keyup'){engine.keys.delete(e.code);return;}
     cancelAim();
+    if(e.code==='Escape'&&!edit){
+      if(fold(more,moreTools,true)||fold(stops,timeline,true)||fold(media.open,media.list,true)){
+        e.preventDefault();return;
+      }
+      if(!help.hidden){help.hidden=true;more.focus();e.preventDefault();return;}
+      if(!panel.hidden){togglePanel(false);more.focus();e.preventDefault();return;}
+    }
     if(e.code==='Escape'&&engine.transferring){e.preventDefault();engine.interrupt();return;}
     if(e.code==='Escape'&&(director.close()||map.escape())){e.preventDefault();return;}
     if(!leaveCinema.hidden&&e.code==='Escape'){e.preventDefault();stop();return;}
@@ -674,7 +795,11 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         details.textContent=p?base+' · Suelo '+Number(p.floor.toFixed(4))+' · Cuadrícula '+(p.cell*p.scale).toFixed(2)+' m':base;
       },
       releaseStick,look:()=>{cancelAim();hint.hidden=true;},
-      frame:dt=>{onFrame?.(dt);if(ready){media.tick();director.update();group?.update(dt);nearby(dt);if(data.indoor&&!engine.flying)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
+      frame:dt=>{onFrame?.(dt);if(ready){media.tick();director.update();group?.update(dt);nearby(dt);if(data.indoor&&!engine.flying)map.draw();}},
+      blocked:()=>{
+        engine?.recording?.blocked();
+        if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');
+      },
       meta:m=>{
         if(m.gaussian&&!surfaceURL)representation.options[0].textContent='Gaussian Splatting 3D';
         details.textContent=m.format+(m.gaussian?' · 3DGS'+(m.dcOnly?' · Color base':m.terms?' · Color direccional':''):'')+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
@@ -721,7 +846,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     }
     cancelAim=()=>{gesture.reset();hide();};
     const canAim=()=>!disposed&&engine.walking&&!engine.xr&&!engine.dome&&!engine.exporting&&
-      engine.drive.transfer!=='off'&&!media.placing&&!media.cards.point&&!engine.simulation.follow&&
+      engine.drive.transfer!=='off'&&!media.placing&&(!media.cards.point||media.inline)&&!engine.simulation.follow&&
       !engine.keys.size&&stickId===null&&!capture&&leaveCinema.hidden;
     function aim(x,y,confirm=false){
       if(!canAim())return;
@@ -740,7 +865,9 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     dialog.addEventListener('pointerdown',e=>{if(!stage.contains(e.target))cancelAim();},true);
     stage.onpointerdown=e=>{
       if(!leaveCinema.hidden)stop();
-      hide();gesture.down(e);hint.hidden=true;
+      hide();hint.hidden=true;
+      if(stickId!==null||engine.keys.size)gesture.reset();
+      else gesture.down(e);
     };
     stage.onpointercancel=cancelAim;
     stage.onpointermove=e=>{
@@ -757,11 +884,17 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
       const first=gesture.first,taps=gesture.up(e),x=e.clientX,y=e.clientY;
       if(!taps||capture||engine.dome){cancelAim();return;}
       if(media.placing){cancelAim();media.place(x,y);return;}
+      // Jitter on the second tap must not open a neighbouring exhibit.
+      // A first tap on an exhibit already consumes and clears the pair.
+      if(taps===2&&engine.walking){
+        if(canAim())aim(first.x,first.y,true);else cancelAim();
+        return;
+      }
       const index=engine.exhibits.hit(x,y);
       if(index!=null){cancelAim();media.activate(index);return;}
       if(engine.walking){
         if(!canAim()){cancelAim();return;}
-        if(taps===2)aim(first.x,first.y,true);else aim(x,y);
+        aim(x,y);
       }else if(taps===2)engine.focusAt(x,y);
     };
     stage.onwheel=()=>{cancelAim();hint.hidden=true;};

@@ -1,3 +1,4 @@
+import {createExperienceIcon} from './ExperienceHeader.js';
 import dom from './TourMapDialog.cjs';
 
 const {node,action}=dom;
@@ -17,6 +18,7 @@ export function indoorMap(scene,engine,locate,edit,go){
   const canvas=node(area,'canvas'),g=canvas.getContext('2d');
   const base=document.createElement('canvas');
   const caption=node(area,'span','Plano');
+  if(!edit)caption.prepend(createExperienceIcon(document,'scenes'));
   const row=node(box,'div',undefined,'scan-floor-row');
   const info=node(row,'span');info.setAttribute('role','status');
   const confirm=action(row,'Ir aquí',()=>{
@@ -35,6 +37,7 @@ export function indoorMap(scene,engine,locate,edit,go){
     target=preview=chosen=null;confirm.hidden=true;info.textContent=text;last='';
   }
   function expand(value){
+    const restore=open&&!value&&box.contains(document.activeElement);
     open=value;box.classList.toggle('expanded',open);
     area.setAttribute('aria-label',open?'Marcar destino en el plano':'Ampliar plano interior');
     area.setAttribute('aria-expanded',String(value));
@@ -45,6 +48,7 @@ export function indoorMap(scene,engine,locate,edit,go){
     }
     invalid('Toca una zona clara o el número de una vista.');
     draw();
+    if(restore)area.focus({preventScroll:true});
   }
   let windowX=0,windowZ=0;
   function set(p){
@@ -71,7 +75,7 @@ export function indoorMap(scene,engine,locate,edit,go){
   }
   function draw(){
     const e=engine();
-    if(!plan||!e||e.xr||box.hidden)return;
+    if(!plan||!e||e.xr||box.hidden||!open&&!edit)return;
     const camera=e.camera,p=camera.position,yaw=Math.atan2(-camera.matrixWorld.elements[8],camera.matrixWorld.elements[10]);
     const state=[p.x,p.z,yaw,e.settings.views.length].join('/');
     if(state===last)return;

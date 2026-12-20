@@ -238,6 +238,40 @@ async function installCloudHeadset(b){
   });
 }
 
+// Keep the viewer off the tracking origin. A yawed rig must not convert
+// that fixed offset into a new translation on every WebXR frame.
+async function checkCloudTurn(b){
+  const result=await b.call(async()=>{
+    const e=smartTwinViewer.context.sceneAudio.cloudTour.engine,xr=e.xr;
+    const q=qaCloudXR,frames=async n=>{while(n--)await new Promise(requestAnimationFrame);};
+    const right={handedness:'right',gamepad:{axes:[0,0,0,0]}};
+    q.session.inputSources.push(right);
+    const original=xr.rig.rotation.y;
+    q.move=.09;await frames(3);
+    const before=e.camera.position.clone(),drift=()=>before.distanceTo(e.camera.position)*xr.scale;
+    q.yaw=.45;await frames(6);
+    const turn=drift();
+    xr.ui.flight();
+    const flight=e.flying;
+    right.gamepad.axes=[0,0,.95,-.76];await frames(8);
+    const snap=drift(),angle=xr.rig.rotation.y-original;
+    right.gamepad.axes=[0,0,0,0];q.yaw=0;await frames(2);
+    q.session.visibilityState='visible-blurred';
+    q.session.dispatchEvent(new Event('visibilitychange'));
+    q.move=.42;q.controller.gamepad.axes[3]=-1;q.emit('select');await frames(3);
+    q.session.visibilityState='visible';
+    q.session.dispatchEvent(new Event('visibilitychange'));
+    await frames(5);
+    q.controller.gamepad.axes[3]=0;
+    q.session.inputSources.pop();
+    const resume=drift();
+    xr.ui.flight();
+    return {turn,snap,angle,resume,tracked:!!xr.lastHead,flight,landed:e.onFoot};
+  });
+  assert(result.flight&&result.landed&&result.tracked&&Math.abs(result.angle+Math.PI/6)<1e-6&&
+    Math.max(result.turn,result.snap,result.resume)<.0001,'Deriva o giro doble en RV '+JSON.stringify(result));
+}
+
 async function checkCloudHeadset(b,click){
   await b.call(()=>{const canvas=document.querySelector('.scan-stage canvas');const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');gl.makeXRCompatible=async()=>{};});
   await click('.scan-xr');
@@ -251,10 +285,13 @@ async function checkCloudHeadset(b,click){
   await b.until(()=>b.call(n=>qaCloudXR.frames>n+4,entered),'No se estabilizó la vista.');
   await b.call(()=>{qaCloudXR.session.inputSources=[];qaCloudXR.pitch=-.415;qaCloudXR.yaw=-.12;});
   await selected(1);
-  await b.call(()=>{qaCloudXR.pitch=0;qaCloudXR.yaw=0;qaCloudXR.controller.hand={};qaCloudXR.session.inputSources=[qaCloudXR.controller];qaCloudXR.emit('select');});await selected(2);
+  await b.call(()=>{qaCloudXR.pitch=0;qaCloudXR.yaw=0;qaCloudXR.controller.hand={};qaCloudXR.session.inputSources=[qaCloudXR.controller];});
+  await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.xr.rays.has(qaCloudXR.controller)'),'Falta el rayo de mano.');
+  await b.call(()=>qaCloudXR.emit('select'));await selected(2);
   await click('.scan-xr');
   await b.until(()=>b.evaluate('qaCloudXR.session.ended&&document.querySelector(".scan-xr").textContent==="RV"'),'No se recuperó el visor plano.');
   await b.call(()=>qaCloudXR.restore());
+  await click('.scan-stops');
   await click('.st-scan nav button:first-child');
 }
 
@@ -287,6 +324,7 @@ async function checkCloudTour(b,mobile){
   });
   await environment('park');
   if(await b.evaluate('!document.querySelector(".scan-cinema").hidden')){
+    await click('.scan-more');
     await click('.scan-cinema');
     await b.until(()=>b.evaluate('!!document.querySelector(".scan-viewport.cinema") && !document.querySelector(".scan-cinema-exit").hidden'),'No empezó el barrido de cámara.');
     await click('.scan-cinema-exit');
@@ -383,6 +421,8 @@ async function checkApartment(b,mobile){
       const {x,y,z}=e.camera.position,[u,v,w]=e.settings.views[1].pos;
       return e.plan.clearance===.26&&Math.hypot(x-u,y-v,z-w)*e.contacts.scale<.05;
     }),'La entrada en RV perdió el destino confirmado en el plano.');
+    await checkCloudTurn(b);
+    assert(await b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'));
     await b.call(()=>{qaCloudXR.emit('squeeze');});
     await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'),'No volvió al comedor.');
     await click('.scan-xr');
@@ -454,6 +494,19 @@ async function checkAtelier(b,mobile){
       await click('.scan-inline-play');
       await b.until(()=>b.evaluate("document.querySelector('.st-pano-card video').paused"),'El vídeo en el espacio 3D no se pausó.');
     }
+    if(mobile&&kind==='audio'){
+      const touch=(type,touchPoints=[])=>b.send('Input.dispatchTouchEvent',{type,touchPoints});
+      const p=await b.call(()=>{
+        const r=document.querySelector('.scan-stick').getBoundingClientRect();
+        return {x:r.left+r.width/2,y:r.top+r.height/2};
+      });
+      await touch('touchStart',[p]);await touch('touchMove',[{...p,y:p.y-24}]);
+      await b.until(()=>b.call(()=>{
+        const m=smartTwinViewer.context.sceneAudio.cloudTour;
+        return m.engine.stick?.y>0&&m.engine.drive.moving&&!m.cards.players[0]?.paused;
+      }),'La audioguía detuvo el movimiento táctil.');
+      await touch('touchCancel');
+    }
     await click('.scan-inline-close');
     await b.until(()=>b.evaluate("document.querySelector('.scan-stage').dataset.exhibits==='4'&&!document.querySelector('.st-pano-card video,.st-pano-card audio')"),'El cierre dejó medios activos.');
   }
@@ -504,6 +557,7 @@ async function checkAtelier(b,mobile){
     },mode);
     assert.equal(await b.evaluate('document.querySelector(".scan-stage").dataset.appearance'),mode==='auto'?'gaussian':mode);
   }
+  await click('.scan-stops');
   await click('.st-scan nav button:nth-child(2)');
   await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'),'El plano 3DGS no llega al salón.');
   if(!mobile){
@@ -1045,6 +1099,101 @@ async function measureTour(b,fixture,slug) {
   return metrics;
 }
 
+async function checkVisitorControls(b){
+  const click=selector=>clickSceneControl(b,selector,true);
+  const touch=(type,touchPoints=[])=>b.send('Input.dispatchTouchEvent',{type,touchPoints});
+  const pose=()=>b.call(async()=>{
+    const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+    for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
+    return {p:e.camera.position.clone().multiplyScalar(e.contacts.scale).toArray(),
+      q:e.camera.quaternion.toArray(),stick:!!e.stick,press:!!e.pointer,travel:!!e.motion,
+      preview:!document.querySelector('.scan-destination').hidden};
+  });
+  for(const [width,height] of [[320,568],[844,390],[390,844]]){
+    await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+    await pose();
+    const failures=await b.call(()=>{
+      const bad=[];
+      for(const selector of ['.scan-walk-mode','.scan-flight','.scan-close','.scan-more','.scan-stops',
+        '.scan-info','.scan-audio','.scan-stick','.scan-floor-area','.st-scan footer .primary','.scan-open-photos']){
+        const el=document.querySelector(selector),r=el.getBoundingClientRect();
+        if(r.width<43||r.height<43||r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight||
+          !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))bad.push(selector);
+      }
+      return bad;
+    });
+    assert.deepEqual(failures,[],'Controles pequeños o tapados a '+width+' px '+failures);
+    await click('.scan-more');
+    assert(await b.evaluate('document.querySelector(".scan-choices").offsetWidth>0'));
+    await click('.scan-more');
+    await click('.scan-stops');
+    assert(await b.evaluate('!!document.querySelector(".st-scan nav button[aria-current=true]").offsetWidth'));
+    await click('.scan-stops');
+    assert(await b.evaluate('document.querySelector(".st-scan nav").hidden&&!document.querySelector(".scan-floor canvas").offsetWidth'));
+  }
+  const start=await pose();
+  const [pad,look]=await b.call(()=>{
+    const r=document.querySelector('.scan-stick').getBoundingClientRect();
+    return [{id:1,x:Math.round(r.x+r.width*.7),y:Math.round(r.y+r.height*.65)},
+      {id:2,x:Math.round(innerWidth*.71),y:Math.round(innerHeight*.63)}];
+  });
+  await touch('touchStart',[pad]);
+  const rest=await pose();
+  assert.deepEqual(rest.p,start.p,'El apoyo inicial del pulgar inició la marcha.');
+  assert(!rest.stick);
+  await touch('touchStart',[pad,look]);
+  const rotate={...look,x:look.x-58};
+  await touch('touchMove',[pad,rotate]);
+  const turned=await pose();
+  assert.deepEqual(turned.p,start.p,'El giro táctil movió la cámara.');
+  assert.notDeepEqual(turned.q,start.q);
+  await touch('touchMove',[{...pad,y:pad.y-34},{...rotate,x:rotate.x-32}]);
+  const moving=await pose();
+  assert(moving.press&&moving.stick&&!moving.travel&&!moving.preview);
+  assert.notDeepEqual(moving.p,start.p,'No se puede avanzar y mirar con dos pulgares.');
+  assert.notDeepEqual(moving.q,turned.q);
+  await touch('touchCancel');
+  const cancelled=await pose();
+  assert(!cancelled.press&&!cancelled.stick&&!cancelled.travel&&!cancelled.preview);
+  assert.deepEqual((await pose()).p,cancelled.p);
+  await click('.scan-tools button:first-child');
+  await b.until(()=>b.evaluate('!smartTwinViewer.context.sceneAudio.cloudTour.engine.motion'),'No volvió al inicio tras girar.');
+}
+
+async function toggleNavigationLog(b){
+  const click=selector=>clickSceneControl(b,selector,true);
+  await click('.scan-more');await click('.scan-settings');
+  if(!await b.evaluate('document.querySelector(".scan-diagnostics").open'))await click('.scan-diagnostics summary');
+  await b.call(()=>document.querySelector('.scan-diagnostics button').scrollIntoView({block:'nearest'}));
+  await click('.scan-diagnostics button');
+  await click('.scan-panel>header button');
+}
+
+// Optional sustained run on the same emulated phone. Exercise all stops,
+// the panorama modal, and the return trip with real input and rendering.
+async function checkSustainedWalk(b){
+  const click=selector=>clickSceneControl(b,selector,true);
+  const idle=()=>b.until(()=>b.evaluate('!smartTwinViewer.context.sceneAudio.cloudTour.engine.motion'),'Tramo sin terminar.',25000);
+  const started=Date.now(),duration=600000;
+  let laps=0;
+  do{
+    assert(Date.now()-started<duration+150000,'El reloj de la visita no avanza.');
+    const count=await b.evaluate('document.querySelectorAll(".st-scan nav button").length');
+    for(let i=1;i<count;i++){
+      await click('[aria-label="Parada siguiente"]');await idle();
+      assert.equal(await b.evaluate('document.querySelector(".st-scan nav button[aria-current=true] b").textContent*1'),i+1);
+    }
+    await click('.scan-open-photos');
+    await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-card[open]")'),'Falta el panorama.');
+    await click('.st-pano-card[open] header button');
+    await click('.scan-tools button:first-child');await idle();
+    assert(await b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'));
+    assert.equal(await b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.renderer.getContext().getError()'),0);
+    laps++;
+  }while(await b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.recording.report()[0].elapsedMs')<duration);
+  return laps;
+}
+
 async function checkTourLifecycle(b,fixture){
   // Close from a live view and verify disposal before the hall is allocated.
   const keep=()=>b.call(()=>{
@@ -1062,9 +1211,17 @@ async function checkTourLifecycle(b,fixture){
   const mobile=await measureTour(b,fixture,'apartamento');
   assert.equal(mobile.hallCanvases,0);
   await b.until(()=>b.evaluate('document.querySelector(".scan-stage").dataset.layer==="photo"'),'No se cargó la fotografía interior.');
+  await checkVisitorControls(b);
+  await toggleNavigationLog(b);
   await checkTransfer(b,true,false);
+  if(process.argv.includes('--endurance'))mobile.laps=await checkSustainedWalk(b);
   await clickSceneControl(b,'.scan-flight',true);
   await checkTransfer(b,true,true);
+  mobile.navigation=await b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.recording.report()');
+  assert(mobile.navigation[0].intervals>0&&mobile.navigation[0].p95Ms>0);
+  await toggleNavigationLog(b);
+  assert(await b.evaluate('!document.querySelector(".scan-diagnostics button:last-child").hidden&&!smartTwinViewer.context.sceneAudio.cloudTour.engine.recording'));
+  console.log('navegación',mobile.laps||0,mobile.navigation);
   await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.activated'),'No se activó el mezclador.');
   await clickSceneControl(b,'.scan-info + button',true);
   await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.ambienceMuted'),'No se silenció el recorrido.');
@@ -1118,6 +1275,7 @@ async function runTours() {
             entry.trip=await b.call(async()=>{
               const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
               const start=e.camera.position.clone(),time=performance.now();
+              document.querySelector('.scan-stops')?.click();
               document.querySelector('.st-scan nav button:nth-child(2)').click();
               let firstMoveMs=null;
               while(e.motion&&performance.now()-time<16000){
