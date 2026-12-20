@@ -303,6 +303,41 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan=False):
     return 0
 
 
+def evaluate(root):
+    """Compare RGB renders against identical held-out cameras at each step.
+    Geometry/calibration uses the full batch. These are photometric scores
+    for selecting the training duration, never a measure of physical scale.
+    """
+    images = {p.stem: p for p in (root / "dataset/images").iterdir()
+              if p.is_file() and p.stem.isdigit() and p.suffix in (".jpg", ".png")}
+    scores = []
+    expected = None
+    for step in (1500, 3000, 4500, 6000):
+        views = {}
+        for render in sorted((root / f"eval_{step}").glob("*.png")):
+            key = render.stem
+            if key not in images:
+                raise ValueError("Unmatched evaluation frame")
+            ref = sfm.Bitmap.read(images[key], True).to_array()
+            test = sfm.Bitmap.read(render, True).to_array()
+            if ref.shape != test.shape or ref.size == 0:
+                raise ValueError("Mismatched evaluation frame")
+            # Use normalized 8-bit RGB and the same weighting per camera.
+            mse = np.mean(np.square((test.astype(np.float32) - ref) / 255.))
+            views[int(key) + 1] = round(float(-10 * np.log10(max(mse, 1e-8))), 2)
+        if len(views) < 2 or (expected is not None and views.keys() != expected):
+            raise ValueError("Incomplete comparison")
+        expected = views.keys()
+        scores.append({"step": step, "psnr": round(float(np.mean(list(views.values()))), 2),
+                       "weakest": min(views, key=views.get), "minimum": min(views.values())})
+    best = max(scores, key=lambda item: item["psnr"])
+    report = {**best, "reserved": len(expected), "samples": scores}
+    (root / "quality.json").write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--evaluate"]:
+        evaluate(Path.cwd())
+        sys.exit(0)
     sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:], "--scan" in sys.argv[3:],
                   "--shared-lens" in sys.argv[3:]))

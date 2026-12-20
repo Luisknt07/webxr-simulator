@@ -14,6 +14,7 @@ const runtime=path.resolve(__dirname,'../../../data/photo-engine');
 const brush=path.join(runtime,'brush',process.platform==='win32'?'brush_app.exe':'brush_app');
 const mib=1024*1024;
 const presets={
+  few:{size:1600,steps:6000,limit:240000,sh:1},
   proof:{size:1280,steps:1000,limit:90000,sh:1},
   standard:{size:2048,steps:10000,limit:400000,sh:2},
   fine:{size:4096,steps:30000,limit:800000,sh:3},
@@ -169,8 +170,46 @@ function execute(job,program,args){
   });
 }
 
+// Only reserve images when the batch can sustain it. Refit on all aligned
+// photos afterwards, including endpoints held out during model selection.
+function trainingArgs(profile,steps,validation=false){
+  const {size,limit,sh}=presets[profile],few=profile==='few';
+  const growth=validation?4100:Math.round(steps*(few ? .68 : .8));
+  return ['dataset','--total-steps',String(steps),'--max-resolution',String(size),
+    '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',few?'60':steps<=1000?'50':'100',
+    '--growth-stop-iter',String(growth),'--export-every',String(steps),
+    ...(validation?['--eval-split-every','5','--eval-every','1500','--eval-save-to-disk']:[]),
+    '--export-path','.','--export-name',validation?'validation.ply':'tour.ply'];
+}
+
+async function train(job,run=execute){
+  const few=job.profile==='few';
+  let steps=few?3000:presets[job.profile].steps;
+  if(few&&job.stats.aligned>=10){
+    job.state='validating';
+    try{
+      await run(job,brush,trainingArgs('few',6000,true));
+      if(job.cancelled||job.timeout)return;
+      await run(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),'--evaluate']);
+      const result=JSON.parse(await fsp.readFile(path.join(job.dir,'quality.json'),'utf8'));
+      if(![1500,3000,4500,6000].includes(result.step)||!Number.isFinite(result.psnr)||!Number.isInteger(result.reserved)||result.reserved<2||result.reserved>=job.stats.aligned)
+        throw Error('Invalid validation report');
+      job.stats.validation=result;
+      steps=result.step;
+    }catch{
+      if(job.cancelled||job.timeout)return;
+      // A renderer without evaluation output can still fit all views.
+      job.stats.validationUnavailable=true;
+    }
+  }
+  if(job.cancelled||job.timeout)return;
+  job.state='training';
+  job.stats.trainingSteps=steps;
+  await run(job,brush,trainingArgs(job.profile,steps));
+}
+
 async function reconstruct(job){
-  const {size,steps,limit,sh}=presets[job.profile];
+  const {size}=presets[job.profile];
   if(job.plan){
     await fsp.writeFile(path.join(job.dir,'plan.json'),JSON.stringify({
       version:1,id:job.id,registered:job.registered,mode:job.mode,profile:job.profile,
@@ -187,12 +226,8 @@ async function reconstruct(job){
   }
   if(job.cancelled||job.timeout)return;
   if(job.output==='gaussian'){
-    job.state='training';
     try{
-      await execute(job,brush,['dataset','--total-steps',String(steps),'--max-resolution',String(size),
-        '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',steps<=1000?'50':'100',
-        '--growth-stop-iter',String(Math.round(steps*.8)),'--export-every',String(steps),
-        '--export-path','.','--export-name','tour.ply']);
+      await train(job);
     }catch(error){
       if(job.cancelled||job.timeout)throw error;
       // A GPU/driver failure must not waste a valid CPU reconstruction.
@@ -200,6 +235,7 @@ async function reconstruct(job){
       job.output='points';job.file=path.join(job.dir,'points.ply');
     }
   }
+  if(job.cancelled||job.timeout)return;
   job.state='fitting';
   const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points');
   job.result={...result,photos:await references(job,frames)};
@@ -259,7 +295,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
     if(pathname===route){
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
-        return send({enabled:installed(),training:installed('gaussian'),surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
       const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
@@ -270,6 +306,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
       if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
       if(typeof sharedLens!=='boolean'||sharedLens&&(!scan||mode!=='photo'))fail(400,'La lente fija requiere un barrido de cámara con el escáner activo.');
+      if(profile==='few'&&(mode!=='photo'||total>24||output!=='gaussian'))
+        fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
       if(!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
         fail(400,'Selecciona entre 5 y 160 fotografías y una calidad válida.');
@@ -374,4 +412,4 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
   return {handle,close(){clearInterval(expiry);for(const job of jobs.values())cancel(job);}};
 }
 
-module.exports={createPhotoJobs,fittedRoute,imageType,pixelsOnly};
+module.exports={createPhotoJobs,train,fittedRoute,imageType,pixelsOnly};

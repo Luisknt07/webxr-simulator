@@ -86,10 +86,40 @@ function patch(frame,x,y,r){
   for(let i=0;i<n;i++)values[i]=(values[i]-sum/n)/norm;
   return values;
 }
+// Most plane-sweep candidates project into patches already visited at
+// another depth. Cache their inverse contrast once for each pyramid level.
+function contrast({gray,w,h}){
+  const norms=new Float64Array(w*h);
+  const sum=new Int32Array(w),squares=new Int32Array(w);
+  for(let y=0;y<h;y++){
+    let s=0,q=0;
+    for(let x=0;x<w;x++){
+      const k=y*w+x,v=gray[k],old=y<7?0:gray[k-7*w];
+      sum[x]+=v-old;squares[x]+=v*v-old*old;
+      s+=sum[x];q+=squares[x];
+      if(x<6)continue;
+      const variance=q-s*s/49;
+      if(y>=6&&variance>196)norms[k-3*w-3]=1/Math.sqrt(variance);
+      s-=sum[x-6];q-=squares[x-6];
+    }
+  }
+  return norms;
+}
 function ncc(kernel,frame,x,y,r){
   const {gray,w,h}=frame;
   if(x<r||y<r||x+r>=w||y+r>=h)return -1;
   let sum=0,sq=0,c=0,k=0;
+  if(r===3){
+    const norm=(frame.norms??=contrast(frame))[x+y*w];
+    if(!norm)return -1;
+    for(let j=-3;j<=3;j++){
+      const p=x+(y+j)*w;
+      c+=gray[p-3]*kernel[k++];c+=gray[p-2]*kernel[k++];c+=gray[p-1]*kernel[k++];
+      c+=gray[p]*kernel[k++];
+      c+=gray[p+1]*kernel[k++];c+=gray[p+2]*kernel[k++];c+=gray[p+3]*kernel[k++];
+    }
+    return c*norm;
+  }
   for(let j=-r;j<=r;j++){
     const p=x+(y+j)*w;
     for(let i=-r;i<=r;i++){
@@ -368,6 +398,7 @@ export function reconstruct(image,{samples,left,right},factor=.9,budget=48000){
   }
   // Reconstruct small, weak-texture gaps only when the surrounding ring
   // supports a common surface. Do not grow into unobserved space.
+  const evidence=depth;
   const measured=depth.reduce((n,v)=>n+!!v,0);
   for(const radius of [1,2,4]){
     const filled=depth.slice();
@@ -408,7 +439,9 @@ export function reconstruct(image,{samples,left,right},factor=.9,budget=48000){
   }
   const coverage=covered/(2*(cols-1)*(rows-1));
   if(measured<150||coverage<.025)return;
-  return {width:w,height:h,focal:f,positions:Float32Array.from(coords),uv:Float32Array.from(uv),
+  const observed=new Uint8Array(coords.length/3);
+  for(let k=0;k<indices.length;k++)if(indices[k]>=0&&evidence[k])observed[indices[k]]=1;
+  return {width:w,height:h,focal:f,observed,positions:Float32Array.from(coords),uv:Float32Array.from(uv),
     triangles:Uint16Array.from(faces),count:coords.length/3,coverage,measured,grid:depth,cols,rows,spacing,tracks:samples.length};
 }
 
@@ -439,6 +472,18 @@ function baselines(pairs,size){
   return best;
 }
 
+function colorsFor(mesh,data,tiles){
+  const {width,height,uv,count}=mesh;
+  const rgb=new Uint8Array(3*count);
+  for(let i=0;i<count;i++){
+    const u=uv[2*i],v=uv[2*i+1];
+    const p=(Math.floor(u*width)+Math.floor(v*height)*width)*4;
+    if(tiles&&mesh.observed[i])tiles[Math.floor(u*6)+6*Math.floor(v*4)]++;
+    for(let j=0;j<3;j++)rgb[3*i+j]=data[p+j];
+  }
+  return rgb;
+}
+
 // Run on a reduced image pyramid while the user captures the next shot.
 // Keep enough information to validate the relative pose against the next
 // window. RGB comes directly from the middle exposure.
@@ -456,21 +501,15 @@ export function liveSurface(frames){
   const mesh=reconstruct(ref[0],alignment,factor,13000);
   if(!mesh)return;
   const focal=mesh.focal;
-  const {positions,count,uv,grid,cols,rows,spacing,coverage}=mesh;
-  const tiles=new Uint16Array(24),rgb=new Uint8Array(positions.length);
-  for(let i=0;i<count;i++){
-    const u=uv[2*i],v=uv[2*i+1];
-    const p=(Math.floor(u*width)+Math.floor(v*height)*width)*4;
-    tiles[Math.floor(u*6)+6*Math.floor(v*4)]++;
-    for(let j=0;j<3;j++)rgb[3*i+j]=data[p+j];
-  }
+  const {positions,count,grid,cols,rows,spacing,coverage}=mesh;
+  const tiles=new Uint16Array(24),rgb=colorsFor(mesh,data,tiles);
   const eye=side=>{
     const {R,t}=alignment.left.side===side?alignment.left:alignment.right;
     const axis=i=>R[0][i]*t[0]+R[1][i]*t[1]+R[2][i]*t[2];
     return {x:-axis(0),y:axis(1),z:axis(2)};
   };
   const {R,t,tracks}=views[1];
-  return {width,height,focal,positions,count,rgb,tiles,grid,cols,rows,spacing,coverage,
+  return {width,height,focal,positions,count,rgb,observed:mesh.observed,tiles,grid,cols,rows,spacing,coverage,
     before:eye(0),after:eye(2),afterPose:{R,t,tracks},views:[0,1,2]};
 }
 
@@ -503,6 +542,19 @@ export function linkSurfaces(a,b,pose){
   const offset=rotate(basis,pose.t.map((v,i)=>-v*sa*signs[i]));
   return {basis,offset,scale:sa/sb,matches:support.length};
 }
+// When the baseline is too short, try an earlier exposure without moving
+// the centre of the current window. The extra exposure stays a dependency
+// of the result, so replacing it invalidates this link as well.
+export function recoverSurface(frames,previous,backups=[],first){
+  const fits=surface=>surface?.afterPose&&linkSurfaces(previous,surface,previous.afterPose);
+  if(!previous?.afterPose||!backups.length||fits(first))return first;
+  for(const {id,small} of backups){
+    const candidate=liveSurface([small,frames[1],frames[2]]);
+    if(fits(candidate))return {...candidate,support:id};
+  }
+  return first;
+}
+
 export function toScene(mesh,transform){
   const {positions}=mesh;
   const world=new Float32Array(positions.length);
@@ -542,7 +594,8 @@ export async function buildScene(scores,decode,report,selected){
   const cache=new Map();
   const photo=async index=>{
     if(cache.has(index))return cache.get(index);
-    const levels=pyramid(await decode(index));
+    const image=await decode(index),levels=pyramid(image);
+    levels.rgba=image.data;
     if(cache.size>=5)cache.delete(cache.keys().next().value);
     cache.set(index,levels);return levels;
   };
@@ -567,6 +620,7 @@ export async function buildScene(scores,decode,report,selected){
     report({index,attempted,accepted,total:targets.length,stage:'depth'});
     const mesh=reconstruct(ref[0],alignment,factor);
     if(!mesh)return;
+    mesh.rgb=colorsFor(mesh,ref.rgba);
     mesh.refs=[alignment.left.side,index,alignment.right.side].sort((a,b)=>a-b);
     mesh.index=index;
     return {mesh,ref,factor};

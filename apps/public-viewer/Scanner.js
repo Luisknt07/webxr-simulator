@@ -1,9 +1,12 @@
+import {depthLibrary} from './DepthScan.js';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {rebuild} from './ScanRebuild.js';
 import {ScanProject} from './ScanProject.js';
-import {cameraTrack,coverageHint,worldPoints} from '../../packages/scene-capture/ScanRoutes.mjs';
+import {pointView} from './LivePointCloud.js';
+import {PhotoMap,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
+import {cameraTrack,coverageHint} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 function node(tag,text,parent){
   const el=document.createElement(tag);
@@ -25,68 +28,6 @@ function cloudHint(trace){
     'Arrastra para girar. Acerca con dos dedos o la rueda.';
 }
 
-function cloudView(canvas,points,path,colorMode,info){
-  // Orbit around the registered group. The viewport handles pinch, wheel and resize.
-  let yaw=0,pitch=0;
-  const base=bounds(points),full=bounds([...points,...path]),frame={width:360,height:260};
-  const {width,height}=frame;
-  for(const p of points){
-    p.rgb='rgb('+p.r+','+p.g+','+p.b+')';
-    p.depth='hsl('+Math.min(232,Math.max(40,135-180*(p.z-base.z)/base.span))+' 95% 63%)';
-  }
-  const view=surface.viewport(canvas,(ctx,image,ox,oy,scale)=>{
-    const box=colorMode.value==='path'?full:base;
-    const focal=height*.85/box.span;
-    const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
-    const size=Math.max(1.2,scale*2.3);
-    for(const p of points){
-      const x=p.x-box.x,y=p.y-box.y,z=p.z-box.z,u=cy*x+sy*z,v=cy*z-sy*x;
-      p.dx=u;p.dy=cp*y-sp*v;p.d=-cp*v-sp*y;
-    }
-    points.sort((a,b)=>b.d-a.d);
-    for(const p of points){
-      const x=ox+(width/2+focal*p.dx)*scale,y=oy+(height/2-focal*p.dy)*scale;
-      ctx.fillStyle=colorMode.value==='depth'?p.depth:p.rgb;
-      ctx.fillRect(x-size/2,y-size/2,size,size);
-    }
-    if(colorMode.value==='path'){
-      // Connect only poses from the selected, registered group.
-      const centers=path.map(p=>{
-        const x=p.x-box.x,y=p.y-box.y,z=p.z-box.z;
-        const u=cy*x+sy*z,v=cy*z-sy*x;
-        return [ox+(width/2+focal*u)*scale,oy+(height/2-focal*(cp*y-sp*v))*scale];
-      });
-      ctx.save();
-      ctx.beginPath();ctx.moveTo(...centers[0]);
-      for(const xy of centers)ctx.lineTo(...xy);
-      ctx.lineWidth=5;ctx.strokeStyle='#051920';ctx.stroke();
-      ctx.lineWidth=2;ctx.strokeStyle='#ffcb72';ctx.stroke();
-      for(const [i,[x,y]] of centers.entries()){
-        const endpoint=i===0||i===centers.length-1;
-        ctx.beginPath();ctx.arc(x,y,endpoint?6:3,0,Math.PI*2);
-        ctx.fillStyle=i===0?'#6bfbd1':'#ffcb72';ctx.fill();
-        ctx.strokeStyle='#102633';ctx.stroke();
-      }
-      ctx.restore();
-    }
-  },()=>{},()=>true,(x,y)=>{
-    const origin=yaw,elevation=pitch;
-    return {move(a,b){
-      yaw=origin+Math.PI*(a-x)/width;
-      pitch=Math.max(-1.45,Math.min(1.45,elevation+Math.PI*(b-y)/height));
-      view.draw();
-    }};
-  });
-  function reset(){
-    const trace=colorMode.value==='path';
-    yaw=trace ? -.35 : 0;pitch=trace ? .4 : 0;
-    info.textContent=cloudHint(trace);
-    view.reset(frame);
-  }
-  colorMode.onchange=reset;reset();
-  return {zoom:view.zoom,reset,disconnect:view.disconnect};
-}
-
 // The compact camera stays mounted underneath the route and cloud dialogs.
 // Both manual and automatic shots commit through the same project writer.
 function coveredSummary(progress,count){
@@ -104,11 +45,31 @@ function mountCamera(session,ui){
   const addRoute=button(strip,'+ Ruta',()=>{stop();manage(session,true);});
   addRoute.name='scan-add-route';
   strip.prepend(route,addRoute);
+  const depth=depthLibrary(session,{node,button,strip,stop});
   const ghost=node('img',undefined,stage);ghost.alt='Referencia del recorrido';ghost.className='scan-ghost';
-  const mini=button(stage,'',()=>{});
-  mini.className='scan-mini';mini.setAttribute('aria-label','Ver foto y cobertura del último tramo');
-  const overview=node('canvas',undefined,mini);overview.width=240;overview.height=144;
-  const miniLabel=node('small','',mini);
+  const fusion=new PhotoMap();
+  const mini=node('div',undefined,stage);mini.className='scan-mini';
+  const overview=node('canvas',undefined,mini);
+  const cloud=pointView(overview);
+  const miniLabel=button(mini,'',expand);
+  miniLabel.name='scan-live';miniLabel.setAttribute('aria-label','Ampliar nube 3D durante la captura');
+  const actions=node('div',undefined,mini);
+  const caption=node('small','',mini);
+  button(actions,'−',()=>cloud.zoom(.82));
+  button(actions,'+',()=>cloud.zoom(1.22));
+  button(actions,'Centrar',cloud.reset);
+  button(actions,'Volver',expand);
+  mini.onclick=e=>{if(!expanded&&e.target===caption)expand();};
+  overview.onclick=()=>{if(!expanded)expand();};
+  let current,previousMap,expanded=false,summary='';
+  function expand(){
+    expanded=!expanded;
+    mini.classList.toggle('is-open',expanded);
+    miniLabel.setAttribute('aria-expanded',String(expanded));
+    miniLabel.textContent=summary;
+    miniLabel.setAttribute('aria-label',expanded?'Reducir la nube':'Ampliar la nube');
+  }
+  session.signal.addEventListener('abort',()=>cloud.dispose(),{once:true});
   const reference=button(stage,'Superponer',()=>{
     ghost.hidden=!ghost.hidden;
     reference.textContent=ghost.hidden?'Superponer':'Ocultar guía';
@@ -130,7 +91,7 @@ function mountCamera(session,ui){
   const details=node('dialog',undefined,document.body);details.className='scan-options';
   node('h2','Captura',details);
   const storage=node('small','',details);
-  node('p','La miniatura compara la última vista analizada con sus vecinas. El porcentaje indica la parte del encuadre con malla. Ámbar indica que falta profundidad.',details);
+  node('p','La nube 3D muestra los puntos reconstruidos a partir de tres vistas. Tócala para ampliarla sin detener el barrido. En Nube 3D puedes revisar las partes que no encajan entre sí.',details);
   node('small','Interiores · Avanza en paralelo a la pared y repite desde otra altura. Exteriores · Rodea la fachada sin perder las esquinas. Objetos · Da una vuelta a su alrededor y otra desde más arriba. Mantén la lente y el zoom.',details);
   details.append(camera.parentElement,resolution.parentElement,torch,stillLabel,how,tips);
   button(details,'Volver',()=>details.close()).className='primary';
@@ -151,9 +112,10 @@ function mountCamera(session,ui){
   let busy=false,live=false,lastLookup=0,routeId=null;
   session.setBusy=(locked,stream)=>{
     if(busy!==locked)for(const tile of track.children)tile.disabled=locked;
+    depth.lock(locked);
     busy=locked;live=stream;stage.classList.toggle('streaming',stream);
     instructions.hidden=live||!!session.shots.length;
-    manager.disabled=route.disabled=addRoute.disabled=mini.disabled=locked;
+    manager.disabled=route.disabled=addRoute.disabled=locked;
     tour.disabled=end.disabled=locked;
     connect.hidden=!live;
     reconstruct.disabled=config.disabled=locked;
@@ -162,9 +124,12 @@ function mountCamera(session,ui){
   };
   session.message=text=>{status.textContent=text;};
   session.guide=(sample,info,auto,recording)=>{
-    if(!info.warning)guide.textContent=auto||recording?'Avanza despacio · Captura activa':'Encuadre listo';
+    if(auto&&session.retryReason&&!info.warning)guide.textContent='Recupera la referencia · Prueba otro paso';
+    else if(!info.warning)guide.textContent=auto||recording?'Avanza despacio · Captura activa':'Encuadre listo';
     if((auto||recording)&&info.warning&&info.overlap==null&&session.reference){
       status.textContent='Sin referencia. Pulsa Superponer y vuelve al último encuadre antes de avanzar.';
+    }else if(auto&&session.retryReason){
+      status.textContent=session.retryReason;
     }else if(status.textContent.startsWith('Sin referencia.')){
       status.textContent='Referencia recuperada. Conserva la lente y el zoom.';
     }
@@ -186,6 +151,7 @@ function mountCamera(session,ui){
     if(session.signal.aborted)return;
     const progress=session.progress,n=session.shots.length;
     storage.textContent='Fotos de esta ruta · '+n+' / 160 · '+(session.used/1048576).toFixed(1)+' / '+session.capacity/1048576+' MiB';
+    depth.refresh();
     const done=session.route.complete;
     const issues=progress.issues;
     saved.textContent=session.store.temporary?'Temporal · Descarga antes de salir':
@@ -232,8 +198,6 @@ function mountCamera(session,ui){
     const active=(session.cursor??n)-3;
     const resultAt=i=>i>=0?session.assets.get(session.shots.slice(i,i+3).join(':')):null;
     const recent=resultAt(active);
-    const shown=recent?active:active-1;
-    const checked=resultAt(shown);
     [...track.children].forEach((tile,i)=>{
       tile.dataset.state=flags.has(i)?'gap':used.has(i)||progress.covered.has(i)?'ok':'pending';
       tile.classList.toggle('current',i===(session.cursor??n)-1);
@@ -252,23 +216,27 @@ function mountCamera(session,ui){
       if(issues.length)report.textContent=coveredSummary(progress,n);
       else if(progress.pending)report.textContent='Calculando '+processed+'/'+progress.windows;
     }
-    const group=progress.groups.reduce((best,g)=>!best||g.count>best.count?g:best,null);
-    mini.hidden=!group&&!checked;
-    if(checked){
-      const photo=session.assets.get(session.shots[shown+1]).small;
-      if(overview.part!==checked){
-        drawCoverage(overview,photo,checked);
-        overview.part=checked;
+    const group=progress.groups.find(g=>g.first<=active&&active+2<=g.last)||progress.groups.at(-1);
+    const map=fusion.sync(group);
+    mini.hidden=!map?.size;
+    if(!map?.size){
+      current=previousMap=null;
+      if(expanded)expand();
+      cloud.set(null);
+    }else{
+      const latest=group.parts.at(-1).part;
+      if(current!==latest||previousMap!==map){
+        current=latest;previousMap=map;
+        const anchor=group.parts[0].part;
+        cloud.set(map,anchor);
       }
-      miniLabel.textContent='Vista '+(shown+2)+' · '+(checked.count?
-        (checked.coverage?Math.round(checked.coverage*100)+' %':'3D'):'Revisar');
-      mini.onclick=()=>{stop();session.review('photos',shown+1);};
-    }else if(group){
-      mini.onclick=()=>{stop();session.review();};
-      overview.part=null;
-      overview.width=240;overview.height=144;
-      miniLabel.textContent=group.count.toLocaleString('es-EC')+' puntos · 3D';
-      drawMini(overview,group);
+      const many=progress.groups.length>1;
+      summary=map.size.toLocaleString('es-EC')+' puntos';
+      miniLabel.textContent=summary;
+      caption.textContent='Vistas '+(group.first+1)+'–'+(group.last+1)+(many?' · '+progress.groups.length+' partes':'');
+      if(!session.model&&!done&&!progress.pending){
+        report.textContent=many?progress.groups.length+' partes · Revisar':progress.ready?(session.store.temporary?'Nube 3D temporal':'Nube 3D enlazada'):'Nube 3D parcial';
+      }
     }
     const cursor=session.cursor;
     status.textContent=session.analysisError||(cursor!==null?'Añadiendo después de la vista '+cursor+'. Pulsa Seguir al final al terminar.':
@@ -288,50 +256,6 @@ function mountCamera(session,ui){
   };
   session.render(true);
 }
-
-// Mask the actual reference at the depth-sampling resolution. Bright
-// colour is supported, dark amber is unknown. Do not paint this estimate
-// over a live camera that has already moved to a different viewpoint.
-function drawCoverage(canvas,photo,part){
-  const {width,height,data}=photo;
-  const cols=part.cols||6,rows=part.rows||4;
-  const scale=Math.min(240/width,170/height);
-  canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
-  const ctx=canvas.getContext('2d'),frame=ctx.createImageData(canvas.width,canvas.height);
-  for(let j=0;j<canvas.height;j++)for(let i=0;i<canvas.width;i++){
-    const u=i/canvas.width,v=j/canvas.height;
-    const k=Math.floor(u*cols)+Math.floor(v*rows)*cols;
-    const visible=part.grid?part.grid[k]>0:part.tiles?.[k]>=3;
-    const p=4*(Math.floor(u*width)+Math.floor(v*height)*width),q=4*(i+j*canvas.width);
-    frame.data[q]=visible?data[p]:data[p]*.28+65;
-    frame.data[q+1]=visible?data[p+1]:data[p+1]*.28+30;
-    frame.data[q+2]=visible?data[p+2]:data[p+2]*.28;
-    frame.data[q+3]=255;
-  }
-  ctx.putImageData(frame,0,0);
-}
-
-function drawMini(canvas,group){
-  const ctx=canvas.getContext('2d'),points=[...worldPoints(group,3500)];
-  const box=bounds(points);
-  ctx.fillStyle='#081a22';ctx.fillRect(0,0,240,144);
-  const k=120/box.span;
-  for(const p of points){
-    ctx.fillStyle='rgb('+p.r+','+p.g+','+p.b+')';
-    const x=p.x-box.x,y=p.y-box.y,z=p.z-box.z;
-    ctx.fillRect(120+k*(x+.22*z),72-k*(y-.15*z),2,2);
-  }
-}
-
-function bounds(points){
-  let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity,near=-Infinity,far=Infinity;
-  for(const p of points){
-    left=Math.min(left,p.x);right=Math.max(right,p.x);top=Math.max(top,p.y);
-    bottom=Math.min(bottom,p.y);near=Math.max(near,p.z);far=Math.min(far,p.z);
-  }
-  return {x:(left+right)/2,y:(top+bottom)/2,z:(near+far)/2,span:Math.max(.01,right-left,top-bottom,near-far)};
-}
-
 
 async function saveOriginals(session,all,notify){
   const file=await session.archive(all,notify);
@@ -403,10 +327,10 @@ function manage(session,add=false){
   const downloads=node('div',undefined,panel);
   button(downloads,'Guardar proyecto ZIP',()=>run(()=>saveOriginals(session,true,notify)));
   button(downloads,'Eliminar proyecto',()=>{
-    if(window.confirm('¿Eliminar definitivamente «'+session.project.name+'» y todas sus fotos, rutas y vídeos locales?'))
+    if(window.confirm('¿Eliminar definitivamente «'+session.project.name+'» y todas sus fotos, rutas, nubes AR y vídeos locales?'))
       run(()=>session.erase(),true);
   }).className='danger';
-  node('small','Solo se guarda en este navegador. El ZIP contiene las imágenes, vídeos y el orden de las rutas. Finalizar indica tu revisión, sin certificar medidas.',panel);
+  node('small','Solo se guarda en este navegador. Exporta las nubes AR por separado. El ZIP guarda fotos, vídeos y orden de las rutas. Finalizar indica tu revisión, sin certificar medidas.',panel);
   button(panel,'Volver',close);
   panel.oncancel=e=>{e.preventDefault();if(!busy)close();};
   panel.onkeydown=e=>e.stopPropagation();
@@ -426,7 +350,7 @@ function manage(session,add=false){
     complete.textContent=p.done?'Reabrir proyecto':'Finalizar proyecto';
     complete.disabled=!p.routes.every(r=>r.complete);
     if((!message.textContent||message.textContent==='Calculando…')&&!session.route.complete)notify(progress.pending?'Calculando…':progress.ready?
-      'Comprueba el recorrido antes de cerrar la ruta.':'Faltan vistas o enlaces. Consulta Ver avance.');
+      'Comprueba el recorrido antes de cerrar la ruta.':'Faltan vistas o enlaces. Consulta Nube 3D.');
   }
   session.signal.addEventListener('abort',close,{once:true});
   session.redraw=render;render();panel.showModal();
@@ -493,9 +417,14 @@ function review(session,mode='cloud',index=session.shots.length-1){
     close();rebuild(session,{node,button},target);
   });
   build.className='primary';build.name='scan-rebuild-preview';
-  const groups=select(side,'Fragmentos de la vista rápida',[],'');
+  const groups=select(side,'Nubes enlazadas por separado',[],'');
   groups.onchange=()=>{part=Number(groups.value);render();};
   const feedback=node('p','',side);
+  const retry=button(side,'Buscar enlaces en tomas anteriores',async()=>{
+    retry.disabled=true;
+    try{await session.retryLinks();}catch(e){notify(e.message);}finally{retry.disabled=false;}
+  });
+  retry.name='scan-retry-links';
   const repair=button(side,'',()=>{pause();mode='photos';index=issue.suspect??issue.index;render();});
   repair.name='scan-repair';
   const insert=button(side,'Añadir después de esta vista',()=>{
@@ -522,12 +451,16 @@ function review(session,mode='cloud',index=session.shots.length-1){
   if(clip)button(side,'Guardar último vídeo',()=>surface.download(clip,clip.name,clip.type));
   const footer=node('footer',undefined,dialog),status=node('span','',footer);status.setAttribute('role','status');
   const notify=text=>{status.textContent=text;};
+  const fusion=new PhotoMap();
   const ply=button(footer,'Descargar PLY',()=>{
-    surface.download(previewPly(worldPoints(group),group.count),'escaneo-relativo.ply','application/octet-stream');
+    const map=fusion.sync(group);
+    surface.download(previewPly(cloudPoints(map),map.size),'escaneo-relativo.ply','application/octet-stream');
   });
   ply.name='preview-ply';
   button(footer,'Volver a la cámara',close).className='primary';
-  let view,timer,url,shown,group,issue,part=0,showCoverage=false;
+  const view=pointView(canvas);
+  colors.onchange=render;
+  let timer,url,shown,group,issue,part=0,showCoverage=false;
   function step(delta){
     index=(index+delta+session.shots.length)%session.shots.length;
     render();
@@ -536,7 +469,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
   function close(){
     session.signal.removeEventListener('abort',close);
     session.redraw=null;
-    pause();view?.disconnect();
+    pause();view.dispose();
     if(url)URL.revokeObjectURL(url);
     dialog.close();dialog.remove();
   }
@@ -551,6 +484,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
     const {groups:list,issues,pending,windows,covered}=session.progress;
     part=Math.min(part,Math.max(0,list.length-1));
     const next=list[part],photos=mode==='photos';
+    const map=fusion.sync(next);
     toggle.textContent=photos?'Nube 3D':'Ver fotos';
     strip.hidden=photos;tour.hidden=photo.hidden=!photos;
     insert.hidden=erase.hidden=!photos||session.locked;
@@ -559,17 +493,18 @@ function review(session,mode='cloud',index=session.shots.length-1){
     list.forEach(({first,last},i)=>node('option','Vistas '+(first+1)+' a '+(last+1),groups).value=i);
     groups.value=String(part);
     issue=issues.find(i=>(i.suspect??i.index+1)===index)||issues[0];
+    retry.hidden=!issue||session.locked||!!pending||photos;
     repair.hidden=!issue||session.locked;
     if(issue)repair.textContent=issue.suspect!=null?'Revisar vista '+(issue.suspect+1):'Revisar vistas '+(issue.index+1)+' a '+(issue.index+3);
     const message=session.analysisError||(issue?'Vista '+((issue.suspect??issue.index+1)+1)+'. '+issue.message:
       pending?'Construyendo la nube…':n<3?'Necesitas tres vistas distintas.':'Vistas enlazadas. Comprueba que se ve todo lo que querías capturar.');
     caption.textContent=photos?'Vista '+(index+1)+' de '+n:'Vista rápida · '+(windows-pending)+' / '+windows;
     stats.textContent=photos?covered.size+' de '+n+' vistas con profundidad':
-      next?next.count.toLocaleString('es-EC')+' puntos · Vistas '+(next.first+1)+' a '+(next.last+1):'Sin puntos todavía';
+      next?map.size.toLocaleString('es-EC')+' puntos · Vistas '+(next.first+1)+' a '+(next.last+1):'Sin puntos todavía';
     feedback.textContent=issues.length&&!photos?coveredSummary(session.progress,n)+'. Prueba la reconstrucción con originales antes de repetir fotos.':message;
     canvas.hidden=photos||!next;loading.hidden=photos||!!next;
     loading.textContent=pending?'Calculando…':'Añade vistas con más detalle y desplazamiento lateral.';
-    colors.disabled=ply.disabled=!next;ply.hidden=photos;
+    colors.disabled=ply.disabled=!map?.size;ply.hidden=photos;
     controls.forEach(b=>b.disabled=!next);
     if(photos){
       const key=session.shots[index];
@@ -585,10 +520,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
     }else{
       showDensity(null);
       hint.textContent=!next?'Revisa las fotos o sigue capturando.':cloudHint(colors.value==='path');
-      if(!view||group?.parts[0].part!==next?.parts[0].part||group?.last!==next?.last){
-        view?.disconnect();
-        view=next?cloudView(canvas,[...worldPoints(next,40000)],cameraTrack(next),colors,hint):null;
-      }
+      view.set(map,next?.parts[0].part,colors.value,next?cameraTrack(next):[]);
       group=next;
     }
   }

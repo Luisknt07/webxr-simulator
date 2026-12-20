@@ -99,6 +99,42 @@ def candidates(frame, shape, anchors, cap):
     return uv, z
 
 
+def grow(frames, grays, anchors, cap, passes):
+    """Propagate only verified depths. Re-test each pixel in all three images."""
+    height, width = grays[0].shape
+    uv, z = candidates(frames[0], (height, width), anchors, cap)
+    seen = np.zeros(height*width, dtype=bool)
+    offsets = np.array([(x, y) for x in (-2, 0, 2) for y in (-2, 0, 2) if x or y], np.int32)
+    center, axes = frames[0][:2]
+    accepted, samples = [], []
+    tested = 0
+    for _ in range(passes):
+        good = ((uv[:, 0] >= 4) & (uv[:, 0] < width-4) &
+                (uv[:, 1] >= 4) & (uv[:, 1] < height-4))
+        uv, z = uv[good], z[good]
+        pixels, first = np.unique(uv[:, 1]*width + uv[:, 0], return_index=True)
+        keep = first[~seen[pixels]]
+        if len(keep) > cap-tested:
+            keep = keep[np.linspace(0, len(keep)-1, cap-tested, dtype=np.int32)]
+        if not len(keep):
+            break
+        uv, z = uv[keep], z[keep]
+        seen[uv[:, 1]*width + uv[:, 0]] = True
+        tested += len(uv)
+        previous = len(samples)
+        for start in range(0, len(z), 1024):
+            added, coords = refine(frames, grays, uv[start:start+1024], z[start:start+1024])
+            if len(added):
+                accepted.append(added)
+                samples.append(coords)
+        if previous == len(samples) or tested >= cap:
+            break
+        depth = (np.concatenate(accepted[previous:])-center) @ axes[2]
+        uv = (np.concatenate(samples[previous:])[:, None] + offsets).reshape(-1, 2)
+        z = np.repeat(depth, len(offsets))
+    return tested, accepted, samples
+
+
 def write_cloud(path, xyz, rgb):
     points = np.empty(len(xyz), dtype=[("xyz", "<f4", 3), ("rgb", "u1", 3)])
     points["xyz"], points["rgb"] = xyz, rgb
@@ -111,7 +147,7 @@ def write_cloud(path, xyz, rgb):
 
 
 def densify(root, model, photos, limit):
-    budget = {1280: 80000, 2048: 200000, 4096: 450000, 8192: 800000}[limit]
+    budget = {1280: 80000, 1600: 140000, 2048: 200000, 4096: 450000, 8192: 800000}[limit]
     frames = [camera_frame(p) for p in photos]
     tracks = [{q.point3D_id for q in p.points2D if q.has_point3D()} for p in photos]
     points = model.points3D
@@ -136,6 +172,8 @@ def densify(root, model, photos, limit):
     for i, frame in enumerate(frames):
         own = tracks[i] & reliable
         neighbours = [j for j in range(max(i-4, 0), min(i+5, len(photos))) if j != i]
+        if len(photos) <= 24:
+            neighbours = [j for j in range(len(photos)) if j != i]
         # Prefer shared, distinct baselines, including the two ends of the path.
         pairs = [(j, k) for j in neighbours for k in neighbours if j < k]
         def merit(pair):
@@ -143,33 +181,50 @@ def densify(root, model, photos, limit):
             shared = len(own & tracks[a] & tracks[b])
             distances = [np.linalg.norm(frames[j][0]-frame[0]) for j in (a,b)]
             spread = np.linalg.norm(frames[a][0]-frames[b][0])
+            if len(photos) <= 24:
+                return shared * (min(distances)+spread*.5)**.25
             return shared * (min(distances)+spread*.5)**.75
 
-        a, b = max(pairs, key=merit)
-        ids = sorted(own & tracks[a] & tracks[b])
-        if len(ids) < 32:
-            continue
-        groups += 1
-        anchors = np.array([points[k].xyz for k in ids])
-        group = [frame, frames[a], frames[b]]
-        grays = [pixels(j) for j in (i, a, b)]
-        uv, z = candidates(frame, grays[0].shape, anchors, cap)
-        tested += len(z)
-        accepted, samples = [], []
-        for start in range(0, len(z), 1024):
-            added, coords = refine(group, grays, uv[start:start+1024], z[start:start+1024])
-            if len(added):
-                accepted.append(added)
-                samples.append(coords)
-        if samples:
-            cloud = np.concatenate(accepted)
-            xy = np.concatenate(samples)
-            matched += len(cloud)
-            xyz.append(cloud)
-            image = sfm.Bitmap.read(root / "dataset/images" / photos[i].name, True).to_array()
-            rgb.append(image[xy[:, 1], xy[:, 0], :3])
-            del image
-        del grays
+        # Spend spare probes on a second baseline, prioritising additional
+        # tracks. A reference pixel can only contribute one depth.
+        short = len(photos) <= 24
+        remaining = cap
+        used, emitted = set(), set()
+        for _ in range(3 if short else 1):
+            if not pairs or remaining < 100:
+                break
+            def rank(pair):
+                common = own & tracks[pair[0]] & tracks[pair[1]]
+                if len(common) < 32:
+                    return -1
+                return merit(pair) * (1-.65*len(common & used)/len(common))
+
+            a, b = max(pairs, key=rank)
+            pairs.remove((a, b))
+            ids = own & tracks[a] & tracks[b]
+            if len(ids) < 32:
+                break
+            used.update(ids)
+            groups += 1
+            anchors = np.array([points[k].xyz for k in sorted(ids)])
+            group = [frame, frames[a], frames[b]]
+            grays = [pixels(j) for j in (i, a, b)]
+            attempts, accepted, samples = grow(group, grays, anchors, remaining, 18 if short else 1)
+            tested += attempts
+            remaining -= attempts
+            del grays
+            if samples:
+                cloud = np.concatenate(accepted)
+                xy = np.concatenate(samples)
+                keys = xy[:, 1]*photos[i].camera.width + xy[:, 0]
+                fresh = np.array([key not in emitted for key in keys])
+                emitted.update(keys)
+                xy, cloud = xy[fresh], cloud[fresh]
+                matched += len(cloud)
+                xyz.append(cloud)
+                image = sfm.Bitmap.read(root / "dataset/images" / photos[i].name, True).to_array()
+                rgb.append(image[xy[:, 1], xy[:, 0], :3])
+                del image
 
     pixels.cache_clear()
     xyz, rgb = np.concatenate(xyz), np.concatenate(rgb)

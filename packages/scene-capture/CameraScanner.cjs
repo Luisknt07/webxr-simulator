@@ -239,7 +239,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       const n=viewCount();
       how.textContent=videoMode()?'Graba despacio. Se guardarán referencias durante el vídeo.':'Muévete de lado o en altura, en pasos pequeños. Evita girar sobre el sitio.';
       count.textContent=n+(n===1?' vista':' vistas')+(recorder?' · '+Math.floor((Date.now()-recordingAt)/1000)+' s':'');
-      finish.textContent='Ver avance';
+      finish.textContent='Nube 3D';
       finish.disabled=locked||(!n&&!project.lastClip);
       shutter.disabled=frozen||importing||savingVideo||opening||(!running&&(busy||n>=maxFrames));
       if(!stream)shutter.textContent=videoMode()?'Grabar vídeo':modes.value==='auto'?'Iniciar barrido':'Activar cámara';
@@ -258,7 +258,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       if(sensorShape)format.textContent='Foto · '+sensorShape;
     }
     if(!stream){light.textContent='Luz —';focus.textContent='Detalle —';overlap.textContent='Solape —';}
-    if(!stream)guide.textContent=frozen?'Ruta cerrada · Ver avance':importing?'Guardando referencias…':opening?'Esperando permiso':preview?(viewCount()?'Continúa desde la referencia':'Da pasos cortos y mantén la cámara estable'):'Activa la cámara para encuadrar';
+    if(!stream)guide.textContent=frozen?'Ruta cerrada · Nube 3D':importing?'Guardando referencias…':opening?'Esperando permiso':preview?(viewCount()?'Continúa desde la referencia':'Da pasos cortos y mantén la cámara estable'):'Activa la cámara para encuadrar';
   }
 
   async function devices(){
@@ -398,8 +398,9 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       }
       if(closed||epoch!==token)return;
       if(preview){
-        const added=await project.append(file,stillSize?null:canvas,stillSize?null:sample);
-        if(!added){last=Date.now();status.textContent='Vista repetida. Desplázate un poco más.';return;}
+        if(automatic&&viewCount()>=2)guide.textContent='Verificando la nueva vista en 3D…';
+        const added=await project.append(file,stillSize?null:canvas,stillSize?null:sample,automatic);
+        if(!added){last=Date.now();status.textContent=project.retryReason||'Vista repetida. Desplázate un poco más.';return;}
         last=Date.now();
         if(viewCount()>=maxFrames){
           automatic=false;

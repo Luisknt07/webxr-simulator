@@ -300,3 +300,44 @@ test('fixed-lens calibration is opt-in for perspective scans, with one image siz
   other.writeUInt16BE(800,17);
   await assert.rejects(send('POST',url,other),/tamaño u orientación/);
 });
+
+test('few views compares held-out renders and refits every calibrated photo at the selected step',async t=>{
+  const dir=temporary(t),calls=[];
+  const job={dir,profile:'few',stats:{aligned:16}};
+  await pipeline.train(job,async(job,program,args)=>{
+    calls.push(args);
+    if(args.includes('--evaluate'))fs.writeFileSync(path.join(dir,'quality.json'),JSON.stringify({step:4500,psnr:23.5,reserved:4}));
+  });
+  assert.equal(calls.length,3);
+  assert.ok(calls[0].includes('--eval-split-every'));
+  assert.ok(calls[1].includes('--evaluate'));
+  assert.equal(calls[2][calls[2].indexOf('--total-steps')+1],'4500');
+  assert.equal(calls[2].includes('--eval-split-every'),false);
+  assert.equal(calls[2].at(-1),'tour.ply');
+  assert.equal(job.stats.validation.reserved,4);
+  assert.equal(job.stats.trainingSteps,4500);
+});
+
+test('few views keeps all training photos for small batches and never refits cancelled validation',async t=>{
+  for(const variant of ['small','cancel','failed']){
+    let attempts=0;
+    const job={dir:temporary(t),profile:'few',stats:{aligned:variant==='small'?7:14}};
+    await pipeline.train(job,async(j,program,args)=>{
+      attempts++;
+      if(variant==='cancel')j.cancelled=true;
+      if(args.includes('--evaluate'))throw Error('No images');
+    });
+    assert.equal(attempts,variant==='failed'?3:1);
+    assert.equal(job.stats.trainingSteps,variant==='cancel'?undefined:3000);
+    assert.equal(!!job.stats.validationUnavailable,variant==='failed');
+  }
+});
+
+test('the few-view preset requires 5 to 24 perspective images and a Gaussian job',async t=>{
+  const {send}=service(t,()=>assert.fail('No photo job should start during configuration.'));
+  assert.equal((await send('GET')).fewViews,true);
+  const create=opts=>send('POST','',{profile:'few',total:16,...opts});
+  for(const opts of [{total:4},{total:25},{mode:'sphere'},{mode:'aerial'},{output:'points'}])
+    await assert.rejects(create(opts),e=>e.status===400);
+  assert.equal((await create({total:24})).profile,'few');
+});

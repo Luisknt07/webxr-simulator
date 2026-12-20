@@ -11,7 +11,7 @@ export function newProject(name){
 
 export const modelKey=route=>'surface-v1:'+route.id;
 export function ownedKeys(project){
-  return project.routes.flatMap(route=>[modelKey(route),...route.shots,...route.clips,...windows(route.shots)]);
+  return [...(project.depthModels||[]).map(m=>m.id),...project.routes.flatMap(route=>[modelKey(route),...route.shots,...route.clips,...windows(route.shots)])];
 }
 
 function openDatabase(){

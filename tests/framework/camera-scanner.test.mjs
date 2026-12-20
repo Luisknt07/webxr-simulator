@@ -1,8 +1,10 @@
+import {DepthMap,PhotoMap,PointMap,readDepth,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
+import {ownedKeys} from '../../packages/scene-capture/ScanStore.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
-import {relativePose,buildScene,liveSurface} from '../../packages/scene-capture/ScanStructure.mjs';
+import {relativePose,buildScene,liveSurface,recoverSurface} from '../../packages/scene-capture/ScanStructure.mjs';
 import {surfaceGlb,photoRelief} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
@@ -256,6 +258,9 @@ test('originals yield an indexed textured surface, and a stationary batch yields
   const mesh=result.groups[0][0];
   assert(mesh.coverage>.35&&mesh.triangles.length>2500);
   assert(mesh.uv.every(n=>n>0&&n<1));
+  assert.equal(mesh.observed.length,mesh.count);
+  assert.equal(mesh.rgb.length,mesh.count*3);
+  assert(mesh.observed.some(Boolean));
   assert(mesh.positions.every(Number.isFinite));
   assert(mesh.triangles.every(n=>n<mesh.count));
   const z=[];
@@ -316,6 +321,9 @@ test('live triangulation links adjacent frames only with compatible depths',()=>
     parts.set(key,structuredClone(part));
   }
   const result=routeProgress(ids,parts);
+  const linked=recoverSurface([frames[2],frames[2],frames[3]],parts.get(windows(ids)[0]),[{id:'prior',small:frames[1]}]);
+  assert.equal(linked?.support,'prior');
+  assert.equal(recoverSurface(frames.slice(0,3),null,[],linked),linked);
   assert.equal(result.covered.size,5);
   assert.equal(result.groups.length,1);
   assert(cameraTrack(result.groups[0]).every(c=>Object.values(c).every(Number.isFinite)));
@@ -335,4 +343,57 @@ test('live sweep waits for analysis and only pauses on consecutive recent gaps',
   assert.deepEqual(sweepHealth(shots,results),{});
   results.set(c,{count:430});
   assert.deepEqual(sweepHealth(shots,results),{});
+});
+
+test('the live point map fuses only observed pixels and rebuilds when the user replaces a view',()=>{
+  const part={positions:Float32Array.of(0,0,-1,.001,0,-1,1,1,-1),rgb:Uint8Array.of(20,40,60,100,140,160,220,50,55),
+    observed:Uint8Array.of(1,1,0)};
+  const transform={x:0,y:0,scale:1};
+  const parts=[{part,transform}];
+  const photo=new PhotoMap();
+  const first=photo.sync({parts});
+  assert.equal(first.size,1);
+  assert.equal(first.weights[0],1);
+  assert.equal(photo.sync({parts}).frames,1);
+  parts.push({part:{...part},transform:{...transform,x:1}});
+  assert.equal(photo.sync({parts}),first);
+  assert.deepEqual([...cloudPoints(first)].map(p=>p.x),[0,1]);
+  parts.shift();
+  const replacement=photo.sync({parts});
+  assert.notEqual(first,replacement);
+  assert.equal(replacement.size,1);
+  assert.equal(photo.sync(null),undefined);
+  const map=new PointMap(.1,1);
+  map.add(1,1,1,24,42,10);map.add(0,1,1,24,42,10);
+  assert.equal(map.size,1);
+});
+
+test('depth uses the asymmetric projection and a second consistent frame, excluding jumps and duplicate poses',async()=>{
+  const projection=[1,0,0,0,0,1,0,0,.1,-.1,-1,-1,0,0,-.2,0];
+  const sensor=(x,z=2)=>readDepth({getDepthInMeters:()=>z},projection,
+    [1,0,0,0,0,1,0,0,0,0,1,0,x,0,0,1],1,32);
+  const map=new DepthMap();
+  assert.ok(map.integrate(sensor(0)).warming);
+  assert.equal(map.size,0);
+  const rgba=new Uint8Array(4*32*32).fill(71);
+  assert.equal(map.integrate(sensor(0),rgba).accepted,30*30);
+  const snap=map.snapshot();
+  assert.equal(snap.count,900);
+  assert.ok(Math.abs(snap.positions[0]-(-1.6125))<1e-5);
+  assert.ok(Math.abs(snap.positions[1]-1.6125)<1e-5);
+  assert.equal(snap.positions[2],-2);
+  assert.deepEqual([...snap.rgb.slice(0,3)],[71,71,71]);
+  assert.ok(map.integrate(sensor(0)).stationary);
+  assert.ok(map.integrate(sensor(.03)).accepted>800);
+  const size=map.size;
+  assert.ok(map.integrate(sensor(.06,6)).lost);
+  assert.ok(map.integrate(sensor(1)).lost);
+  assert.equal(map.size,size);
+  assert.equal(map.frames,2);
+  assert.ok(map.integrate(sensor(.06)).accepted);
+  assert.equal(snap.count,900);
+  const ply=await previewPly(cloudPoints(snap),snap.count,true).slice(0,128).text();
+  assert.match(ply,/metres - not surveyed/);
+  assert.match(ply,/vertex 900/);
+  assert.deepEqual(ownedKeys({routes:[],depthModels:[{id:'local-depth'}]}),['local-depth']);
 });

@@ -1,0 +1,136 @@
+// A bounded point map shared by two independent acquisition paths. Never
+// combine different XR reference spaces or unrelated photographic groups.
+export class PointMap {
+  constructor(cell=.006,limit=220000){
+    this.cell=cell;this.limit=limit;this.size=0;this.frames=0;
+    this.lookup=new Map();
+    this.positions=new Float32Array(3*limit);
+    this.rgb=new Uint8Array(3*limit);
+    this.weights=new Uint8Array(limit);
+    this.stamp=new Uint32Array(limit);
+  }
+  add(x,y,z,r,g,b){
+    const a=Math.round(x/this.cell),u=Math.round(y/this.cell),v=Math.round(z/this.cell);
+    if(!(Math.max(Math.abs(a),Math.abs(u),Math.abs(v))<65536))return;
+    const key=(a*131072+u)*131072+v;
+    let i=this.lookup.get(key);
+    if(i===undefined){
+      if(this.size>=this.limit)return;
+      i=this.size++;this.lookup.set(key,i);
+    }else if(this.stamp[i]===this.frames)return;
+    this.stamp[i]=this.frames;
+    const w=Math.min(this.weights[i],12),k=i*3;
+    const p=this.positions,c=this.rgb;
+    p[k]=(p[k]*w+x)/(w+1);p[k+1]=(p[k+1]*w+y)/(w+1);p[k+2]=(p[k+2]*w+z)/(w+1);
+    c[k]=Math.round((c[k]*w+r)/(w+1));c[k+1]=Math.round((c[k+1]*w+g)/(w+1));c[k+2]=Math.round((c[k+2]*w+b)/(w+1));
+    this.weights[i]=w+1;
+  }
+  snapshot(){
+    return {count:this.size,frames:this.frames,positions:this.positions.slice(0,this.size*3),rgb:this.rgb.slice(0,this.size*3)};
+  }
+}
+
+// Cache the accumulated map until a changed reference invalidates its prefix.
+export class PhotoMap {
+  constructor(){this.parts=[];}
+  sync(group){
+    if(!group){this.parts=[];this.map=null;return;}
+    const parts=group.parts;
+    if(!this.map||this.parts.some((p,i)=>p!==parts[i]?.part)){
+      this.map=new PointMap(.0045);
+      this.parts=[];
+    }
+    const m=this.map;
+    for(let j=this.parts.length;j<parts.length;j++){
+      const {part,transform}=parts[j];
+      const {positions:p,rgb:c,observed}=part;
+      const {x,y,z=0,basis:R,scale:s}=transform;
+      this.parts.push(part);m.frames++;
+      for(let k=0;k<p.length;k+=3){
+        // Do not export points created solely to span a textureless area.
+        if(observed&&!observed[k/3])continue;
+        const a=p[k]*s,b=p[k+1]*s,d=p[k+2]*s;
+        if(!R)m.add(x+a,y+b,z+d,c[k],c[k+1],c[k+2]);
+        else m.add(x+R[0][0]*a+R[0][1]*b+R[0][2]*d,
+          y+R[1][0]*a+R[1][1]*b+R[1][2]*d,
+          z+R[2][0]*a+R[2][1]*b+R[2][2]*d,c[k],c[k+1],c[k+2]);
+      }
+    }
+    return m;
+  }
+}
+
+// Samples are optical-axis distances at normalized view coordinates, with
+// the origin in the top left. XRCPUDepthInformation handles the sensor UV
+// transform, format and unit conversion inside getDepthInMeters().
+export function readDepth(info,projection,pose,aspect,side=144){
+  const width=Math.max(4,Math.round(side*Math.min(1,aspect)));
+  const height=Math.max(4,Math.round(side*Math.min(1,1/aspect)));
+  const depth=new Float32Array(width*height);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const z=info.getDepthInMeters((x+.5)/width,(y+.5)/height);
+    if(z>.18&&z<12)depth[x+y*width]=z;
+  }
+  return {width,height,depth,projection:Array.from(projection),pose:Array.from(pose)};
+}
+
+function consistent(last,X,Y,Z){
+  const {pose:m,projection:p,width:w,height:h,depth}=last;
+  const x=X-m[12],y=Y-m[13],z=Z-m[14];
+  const d=-(x*m[8]+y*m[9]+z*m[10]);
+  if(d<=.18)return false;
+  const u=.5*(1-p[8]+p[0]*(x*m[0]+y*m[1]+z*m[2])/d);
+  const v=.5*(1+p[9]-p[5]*(x*m[4]+y*m[5]+z*m[6])/d);
+  if(!(u>=0&&v>=0&&u<1&&v<1))return false;
+  const prior=depth[Math.floor(u*w)+Math.floor(v*h)*w];
+  return prior>0&&Math.abs(prior-d)<.014+.019*d;
+}
+
+// Every accepted depth sample must agree with a second exposure in the
+// same tracked space. Skip discontinuities to avoid trailing double edges.
+export class DepthMap extends PointMap {
+  constructor(){super(.014,360000);this.colored=false;}
+  integrate(frame,color){
+    const {width:w,height:h,projection:p,pose:m,depth}=frame;
+    const last=this.last;
+    if(!last){this.last=frame;return {warming:true};}
+    const shift=Math.hypot(m[12]-last.pose[12],m[13]-last.pose[13],m[14]-last.pose[14]);
+    const facing=m[8]*last.pose[8]+m[9]*last.pose[9]+m[10]*last.pose[10];
+    if(shift>.65||facing<.79)return {lost:true};
+    if(shift<.009&&facing>.9999&&this.frames>0)return {stationary:true};
+    let n=0,valid=0;
+    if(!this.scratch||this.scratch.length<w*h*4)this.scratch=new Float32Array(w*h*4);
+    const scratch=this.scratch;
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const k=y*w+x,d=depth[k],threshold=.022+.028*d;
+      if(!d||Math.max(Math.abs(depth[k-1]-d),Math.abs(depth[k+1]-d),
+        Math.abs(depth[k-w]-d),Math.abs(depth[k+w]-d))>threshold)continue;
+      valid++;
+      const a=((x+.5)*2/w-1+p[8])*d/p[0],b=(1-(y+.5)*2/h+p[9])*d/p[5];
+      const X=m[0]*a+m[4]*b-m[8]*d+m[12];
+      const Y=m[1]*a+m[5]*b-m[9]*d+m[13];
+      const Z=m[2]*a+m[6]*b-m[10]*d+m[14];
+      if(!consistent(last,X,Y,Z))continue;
+      scratch[n++]=X;scratch[n++]=Y;scratch[n++]=Z;scratch[n++]=k;
+    }
+    if(!valid||n/4<Math.max(18,valid*.25)){
+      if(!this.frames)this.last=frame;
+      return {lost:true};
+    }
+    this.frames++;
+    const initial=this.size;
+    for(let i=0;i<n;i+=4){
+      const k=scratch[i+3],d=depth[k],f=Math.min(1,d/6);
+      this.add(scratch[i],scratch[i+1],scratch[i+2],
+        color?color[k*4]:75+95*f,color?color[k*4+1]:230-75*f,color?color[k*4+2]:185+65*f);
+    }
+    if(color)this.colored=true;
+    this.last=frame;
+    return {accepted:n/4,added:this.size-initial};
+  }
+}
+
+export function* cloudPoints({positions:p,rgb:c,size,count},limit=Infinity){
+  const stride=3*Math.max(1,Math.ceil((size??count)/limit));
+  for(let k=0;k<(size??count)*3;k+=stride)yield {x:p[k],y:p[k+1],z:p[k+2],r:c[k],g:c[k+1],b:c[k+2]};
+}

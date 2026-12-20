@@ -3,6 +3,7 @@ const endpoint='/studio/photos';
 const phase={
   upload:'Recibiendo fotografías',features:'Buscando detalles comunes',matching:'Comparando fotografías',
   mapping:'Calculando cámaras y geometría',undistort:'Corrigiendo la distorsión del objetivo',
+  validating:'Comparando vistas reservadas en cuatro etapas',
   densifying:'Calculando profundidad entre tres vistas',archiving:'Guardando cámaras y evidencia',training:'Entrenando las gaussianas en la GPU',fitting:'Ajustando la ruta a la captura',
   insufficient:'Comprobando la cobertura',ready:'Recorrido listo',failed:'No se completó el recorrido'
 };
@@ -22,7 +23,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const capture=require('./CaptureSources.cjs').mount({editor,container,panel,input,node,button,select,assertCurrent:check,selected:chooseFiles,
     onScan(side){
       scan.checked=true;sharedLens.checked=true;output.value=training?'gaussian':'points';
-      profile.value=training?'standard':side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
+      profile.value=training?(fewAvailable&&files.length>=5&&files.length<=24?'few':'standard'):side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
       profile.onchange();render();
       // The capture dialog closes after the batch has been accepted.
       requestAnimationFrame(()=>{
@@ -45,14 +46,17 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   output.name='capture-output';output.onchange=render;
   const profile=select(panel,'Calidad de reconstrucción',[
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
+    {value:'few',label:'Pocas vistas · 5 a 24 fotos · 1600 px'},
     {value:'standard',label:'Estándar · 2048 px · 10.000 pasos'},
     {value:'fine',label:'Alta · 4096 px · 30.000 pasos'},
     {value:'native',label:'Original hasta 8K · 30.000 pasos'}
   ],'proof');
   profile.name='capture-quality';
   const labels=Array.from(profile.options,o=>o.textContent);
+  const fewInfo=node('small','Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
+  fewInfo.hidden=true;
   const memory=node('p','Conserva hasta 8192 px en el lado largo. El uso de memoria depende de las fotos y la GPU. Si se agota, selecciona Alta o reduce el lote.',panel);
-  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';};
+  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=profile.value!=='few';};
   const survey=require('./CaptureSurvey.cjs')({panel,container,client,check,identity,endpoint,node,button,select,describe});
   const start=button(panel,'Procesar fotografías',()=>handle(upload));
   start.className='ed-photo-start';
@@ -73,7 +77,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let fewAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
@@ -88,6 +92,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     sharedLens.disabled=working||lensLabel.hidden;
     inspect.hidden=!job?.scan||job.state!=='ready';inspect.disabled=working;
     output.options[0].disabled=!training;
+    const fewOption=profile.querySelector('[value=few]');
+    fewOption.disabled=!fewAvailable||output.value!=='gaussian'||capture.mode()!=='photo'||
+      !capture.video()&&files.length>24;
+    if(!job&&profile.value==='few'&&fewOption.disabled){profile.value='standard';profile.onchange();}
     for(const [i,option] of Array.from(profile.options).entries()){
       const text=output.value==='points'?labels[i].replace(/ · [0-9.]+ pasos$/,''):labels[i];
       if(option.textContent!==text)option.textContent=text;
@@ -126,6 +134,13 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
           ' puntos adicionales · '+isolated.toLocaleString('es-EC')+' aislados descartados.';
         if(!added)stats.textContent+=' No hubo coincidencias adicionales seguras. Revisa el solape y la iluminación.';
       }
+      const validation=job.stats?.validation;
+      if(validation){
+        stats.textContent+=' Validación de color · '+validation.reserved+' vistas reservadas · '+validation.psnr+' dB PSNR medio. La vista '+validation.weakest+' fue la menos fiel. Revisa esa zona.';
+      }else if(job.stats?.validationUnavailable){
+        stats.textContent+=' No se pudo validar el color. Se usa la duración predeterminada.';
+      }
+      if(job.stats?.trainingSteps&&job.profile==='few')stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
       if(job.stats?.trainingFailed)stats.textContent+=' Falló el entrenamiento en GPU. Se conserva la nube de puntos y sus cámaras. Prueba un perfil menor para obtener gaussianas.';
       const coverage=job.stats?.coverage;
       if(coverage){
@@ -161,7 +176,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
+    check();fewAvailable=!!state.fewViews;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
@@ -187,6 +202,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
+    if(profile.value==='few'&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
     const fixed=scanning&&mode==='photo'&&sharedLens.checked;
     const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed});
     if(closed||token!==version){await remove(created);return;}
@@ -253,6 +269,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const route=routeInput.value==='all'?{photos:routeFiles.flatMap(r=>r.photos)}:routeFiles[Number(routeInput.value)];
     if(!route)return;
     chooseFiles([...route.photos],true);
+    if(training&&fewAvailable){profile.value=route.photos.length>=5&&route.photos.length<=24?'few':'standard';profile.onchange();render();}
     status.textContent=routeInput.value==='all'?
       'Mantén el orden entre rutas. El final de cada una debe solaparse con el inicio de la siguiente. Se conservará el bloque alineado más grande.':
       'ZIP verificado. Las fotos se quedan en este dispositivo hasta pulsar Procesar fotografías.';

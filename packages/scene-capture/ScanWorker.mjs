@@ -1,7 +1,7 @@
 import {previewDepth} from './PreviewDepth.mjs';
 import {packWindow} from './ScanRoutes.mjs';
 
-import {buildScene,liveSurface} from './ScanStructure.mjs';
+import {buildScene,liveSurface,recoverSurface} from './ScanStructure.mjs';
 
 // The full pass decodes the original files one at a time. Keep only a
 // rolling cache of grayscale pyramids, never the full-resolution route.
@@ -20,7 +20,7 @@ async function build({files,scores,selected}){
       }finally{image.close();}
     };
     const model=await buildScene(scores,decode,progress=>self.postMessage({progress}),selected);
-    const buffers=model.groups.flat().flatMap(m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer]);
+    const buffers=model.groups.flat().flatMap(m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer,m.observed.buffer,m.rgb.buffer]);
     self.postMessage({model},buffers);
   }catch(error){
     self.postMessage({error:error.message||'No fue posible preparar los originales en este dispositivo.'});
@@ -29,14 +29,15 @@ async function build({files,scores,selected}){
 
 // A single worker processes one three-view window at a time. Closing a
 // project terminates it and leaves unprocessed references in the draft.
-self.onmessage=async({data:frames})=>{
-  if(frames.files)return build(frames);
+self.onmessage=async({data})=>{
+  if(data.files)return build(data);
+  const {frames,previous,backups}=data;
   try{
     // A very small, nearly parallel motion can have too little angular
     // change for the six-axis solver. Retain the lateral estimator for it.
-    const result=liveSurface(frames)||packWindow(await previewDepth(frames,new AbortController().signal));
+    const result=recoverSurface(frames,previous,backups,liveSurface(frames))||packWindow(await previewDepth(frames,new AbortController().signal));
     const buffers=[result.positions.buffer,result.rgb.buffer];
-    if(result.grid)buffers.push(result.grid.buffer);
+    if(result.grid)buffers.push(result.grid.buffer,result.observed.buffer);
     self.postMessage(result,buffers);
   }catch(error){
     // If two shots have the same format, point to the odd one out.

@@ -167,8 +167,8 @@ export async function previewDepth(frames,signal,progress=()=>{}) {
     views:[first.index,mid,second.index].sort((a,b)=>a-b)};
 }
 
-export function previewPly(points,count=points.length) {
-  const header='ply\nformat binary_little_endian 1.0\ncomment SMART-TWIN uncalibrated preview - relative units\n'+
+export function previewPly(points,count=points.length,tracked=false) {
+  const header='ply\nformat binary_little_endian 1.0\ncomment SMART-TWIN '+(tracked?'XR depth estimate - metres - not surveyed':'uncalibrated preview - relative units')+'\n'+
     'element vertex '+count+'\nproperty float x\nproperty float y\nproperty float z\n'+
     'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n';
   const data=new DataView(new ArrayBuffer(count*15));

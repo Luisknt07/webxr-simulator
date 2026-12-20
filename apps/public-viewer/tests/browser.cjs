@@ -85,6 +85,10 @@ async function verifyScanner(b,fixture) {
     !document.querySelector('[name=scan-finish]').disabled,count),'Missing references in the active route.',12000);
   const press=name=>b.call(key=>document.querySelector('[name='+key+']').click(),name);
   await waitViews(5);
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-mini:not([hidden])")'),'Live 3D preview unavailable.',18000);
+  await press('scan-live');
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-live]").getAttribute("aria-expanded")'),'true');
+  await press('scan-live');
   await press('scan-finish');
   await b.until(()=>b.evaluate('!!document.querySelector("[name=preview-ply]:enabled")'),'A lateral sweep should yield a local PLY.',18000);
   const text=await b.evaluate('document.querySelector(".st-scan-preview aside strong").textContent');
@@ -97,6 +101,7 @@ async function verifyScanner(b,fixture) {
   await b.call(()=>document.querySelector('.st-scan-preview footer button:last-child').click());
   await press('scan-rebuild');
   await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-glb]:not([hidden])")'),'Missing textured surface from original views.',30000);
+  assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/puntos/);
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
   await b.call(()=>document.querySelector('.scan-model header button').click());

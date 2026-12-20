@@ -75,6 +75,7 @@ export class ScanProject {
   get progress(){return routeProgress(this.shots,this.assets);}
   stopAnalysis(){
     this.generation++;
+    this.trial?.terminate();this.trial=null;
     this.worker?.terminate();this.worker=null;
     this.analysis=null;
   }
@@ -86,7 +87,7 @@ export class ScanProject {
     const assets=new Map(ids.map((key,index)=>[key,values[index]]));
     if(shots.some(key=>!assets.get(key)?.file))throw Error('Faltan imágenes locales en esta ruta.');
     this.project=project;this.assets=assets;this.cursor=null;
-    this.analysisError=null;this.render(true);this.process();
+    this.retryReason='';this.analysisError=null;this.render(true);this.process();
   }
   enqueue(work){
     const op=this.chain.then(()=>{this.signal.throwIfAborted();return work();});
@@ -98,7 +99,13 @@ export class ScanProject {
       const next=structuredClone(this.project);
       edit(next,routeOf(next));
       const route=routeOf(next),before=windows(this.shots),after=new Set(windows(route.shots));
-      if(next.active===this.project.active)remove=remove.concat(before.filter(k=>!after.has(k)));
+      if(next.active===this.project.active){
+        const retained=new Set(route.shots);
+        remove=remove.concat(before.filter(k=>{
+          const support=this.assets.get(k)?.support;
+          return !after.has(k)||(support&&!retained.has(support));
+        }));
+      }
       if(next.active===this.project.active&&this.model&&route.shots.join(':')!==this.shots.join(':'))remove.push(modelKey(route));
       await this.store.save(next,put,remove);
       this.projects=[next,...this.projects.filter(p=>p.id!==next.id)];
@@ -149,7 +156,44 @@ export class ScanProject {
       p.active=p.routes[0].id;
     },[],ownedKeys({routes:[route]}));
   }
-  async append(file,frame,sample){
+  windowInput(end,last){
+    const history=this.shots.slice(Math.max(0,end-5),end);
+    const frames=[...history.slice(-2).map(id=>this.assets.get(id).small),last];
+    const prior=history.length>=3&&this.assets.get(history.slice(-3).join(':'));
+    if(!prior?.afterPose)return {frames};
+    const {width,height,focal,grid,cols,rows,spacing,afterPose}=prior;
+    const backups=history.slice(0,-2).reverse().map(id=>({id,small:this.assets.get(id).small}));
+    return {frames,previous:{width,height,focal,grid,cols,rows,spacing,afterPose},backups};
+  }
+  async retryLinks(){
+    if(this.locked||this.analysis||this.building)return;
+    const keys=windows(this.shots);
+    const remove=this.progress.issues.map(problem=>keys[problem.index]);
+    if(remove.length)await this.update(()=>{},[],remove);
+  }
+  // Test the candidate before it becomes a reference. A failed sweep must
+  // never move the anchor forward and cause every following shot to drift.
+  async probe(frames){
+    this.signal.throwIfAborted();
+    const worker=this.trial??=depthWorker();
+    return new Promise((resolve,reject)=>{
+      const finish=(fn,value)=>{
+        this.signal.removeEventListener('abort',abort);
+        worker.onmessage=worker.onerror=null;
+        fn(value);
+      };
+      const abort=()=>finish(reject,new DOMException('Cancelado','AbortError'));
+      this.signal.addEventListener('abort',abort,{once:true});
+      worker.onmessage=({data})=>finish(resolve,data);
+      worker.onerror=()=>{
+        worker.terminate();this.trial=null;
+        finish(reject,Error('No se pudo verificar la profundidad. Puedes continuar en Foto.'));
+      };
+      try{worker.postMessage(frames);}catch(error){finish(reject,error);}
+    });
+  }
+  async append(file,frame,sample,guided=false){
+    this.retryReason='';
     if(this.locked)throw Error('Reabre la ruta para añadir vistas.');
     if(this.shots.length>=limit)throw Error('160 fotos guardadas. Inicia otra ruta.');
     if(file.size>48*1024*1024)throw Error('Esta imagen supera los 48 MiB.');
@@ -170,10 +214,27 @@ export class ScanProject {
       if(delta<1.2||delta<8&&scanner.trackPatches(ref.pixels,entry.pixels).overlap===1)return false;
     }
     const cursor=this.cursor;
+    const put=[[id,entry]];
+    if(guided&&cursor===null&&this.shots.length>=2){
+      const pair=this.shots.slice(-2);
+      const data=await this.probe(this.windowInput(this.shots.length,entry.small));
+      const ids=[...this.shots.slice(-3),id],key=[...pair,id].join(':');
+      const previous=ids.length===4?ids.slice(0,3).join(':'):null;
+      const prior=previous&&this.assets.get(previous);
+      if(!data?.count){
+        this.retryReason='Sin profundidad. Da un paso de lado y mantén a la vista los mismos objetos.';
+        return false;
+      }
+      if(prior?.count&&!routeProgress(ids,new Map([[previous,prior],[key,data]])).ready){
+        this.retryReason='Regresa al último encuadre y acorta el paso. Usa Foto para guardar una vista aparte.';
+        return false;
+      }
+      put.push([key,data]);
+    }
     await this.update((p,r)=>{
       if(r.id!==routeId||r.complete||p.done)throw Error('Cambió la ruta. Vuelve a capturar la vista.');
       r.shots.splice(cursor??r.shots.length,0,id);r.complete=false;p.done=false;
-    },[[id,entry]]);
+    },put);
     return true;
   }
   remove(index){
@@ -328,9 +389,8 @@ export class ScanProject {
   process(){
     if(this.signal.aborted||this.building||this.analysis||this.analysisError)return;
     const keys=windows(this.shots);
-    // Prioritize the newest exposure when analysis falls behind capture.
-    const recent=keys[(this.cursor??this.shots.length)-3];
-    const key=recent&&!this.assets.get(recent)?recent:keys.find(k=>!this.assets.get(k));
+    // Process imported photos in order so the last good baseline is available.
+    const key=keys.find(k=>!this.assets.get(k));
     if(!key)return;
     const generation=this.generation;
     const fail=error=>{
@@ -349,7 +409,7 @@ export class ScanProject {
         if(generation!==this.generation||this.signal.aborted)return;
         try{
           await this.enqueue(async()=>{
-            if(generation!==this.generation||!windows(this.shots).includes(key))return;
+            if(generation!==this.generation||!windows(this.shots).includes(key)||data.support&&!this.shots.includes(data.support))return;
             await this.store.save(this.project,[[key,data]]);
             this.assets.set(key,data);
           });
@@ -359,7 +419,8 @@ export class ScanProject {
           this.process();
         }catch(e){fail(e);}
       };
-      this.worker.postMessage(key.split(':').map(id=>this.assets.get(id).small));
+      const end=keys.indexOf(key)+2;
+      this.worker.postMessage(this.windowInput(end,this.assets.get(this.shots[end]).small));
     }catch(e){fail(e);}
   }
 }
