@@ -53,6 +53,44 @@ async function staticServer(artifact, {ranges = false} = {}) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return {origin: 'https://localhost:' + server.address().port, requests, close: () => new Promise(resolve => server.close(resolve))};
 }
+async function verifyScanner(b,fixture) {
+  const initial=fixture.requests.length;
+  const shown=()=>b.evaluate('!!document.querySelector(".st-scanner[open]")');
+  assert(!fixture.requests.some(r=>r.path.endsWith('/camera-scanner.js')),'The scanner must load on demand.');
+  await clickVisible(b,'#explore-scanner');
+  await b.until(shown,'The scanner did not open from the welcome page.',15000);
+  assert.equal(await b.evaluate('location.hash'),'#escaner');
+  assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject===null'),true);
+  // Supply an ordered lateral sweep entirely in memory. No real device access.
+  await b.call(async()=>{
+    const input=document.querySelector('.st-scanner input[type=file]');
+    const files=new DataTransfer(),canvas=document.createElement('canvas');
+    const w=canvas.width=320,h=canvas.height=240,ctx=canvas.getContext('2d');
+    for(let p=-2;p<=2;p++){
+      const img=ctx.createImageData(w,h);
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        const near=Math.abs(x+12*p-160)<57&&y>45&&y<205;
+        const dx=x+(near?12:6)*p;
+        const v=Math.imul(Math.imul(dx,73856093)^Math.imul(y,19349663),31337)>>>24;
+        const j=(w*y+x)*4;
+        img.data[j]=near?v:35;img.data[j+1]=v;img.data[j+2]=near?70:v;img.data[j+3]=255;
+      }
+      ctx.putImageData(img,0,0);
+      const file=await new Promise(resolve=>canvas.toBlob(resolve));
+      files.items.add(new File([file],'Frame-'+(p+3)+'.png',{type:file.type}));
+    }
+    input.files=files.files;input.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.evaluate('!!document.querySelector("[name=preview-ply]:enabled")'),'A lateral sweep should yield a local PLY.',18000);
+  const text=await b.evaluate('document.querySelector(".st-scan-preview aside strong").textContent');
+  assert(text.includes('puntos'));
+  await b.call(()=>document.querySelector('.st-scan-preview header button').click());
+  await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Closing the scan must restore the welcome page.');
+  const requests=fixture.requests.slice(initial);
+  assert(!requests.some(r=>r.method!=='GET'||/\/(api|workspace|login|editor)(\/|$)|\/(museum-scene|demo-scene|demo-shared)\.js$/.test(r.path)));
+  return {text,requests};
+}
+
 async function run() {
   const artifact = arg('--artifact'), expected = arg('--expected-bundle-sha256');
   assert(artifact, 'Pass --artifact for the exact packaged public site.'); assert(expected && /^[a-f0-9]{64}$/.test(expected), 'Pass the reviewed --expected-bundle-sha256.');
@@ -74,7 +112,7 @@ async function run() {
       report.welcome.entries = await b.call(() => Array.from(document.querySelectorAll('.welcome-entry')).map(element => ({id:element.id, label:element.querySelector('strong')?.textContent,
         icon:!!element.querySelector('svg'), width:element.getBoundingClientRect().width, height:element.getBoundingClientRect().height})));
       assert.equal(report.welcome.screen,'welcome');assert.equal(report.welcome.canvas,0);assert.equal(report.welcome.galleryHidden,true);assert.equal(report.welcome.loadingHidden,true);assert(report.welcome.title.includes('SMART-TWIN'));
-      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-demo','explore-warehouse','explore-scenes','editor-access']);
+      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-demo','explore-warehouse','explore-scanner','explore-scenes','editor-access']);
       assert.deepEqual(report.welcome.entries.slice(0,2).map(value => value.label), ['Sala principal','Bodega industrial']);
       assert(report.welcome.entries.every(value => value.icon && value.width >= 44 && value.height >= 44), 'Each entry needs an icon and a usable hit area.');
       assert(!fixture.requests.some(value=>/projects\/.*\.json$/.test(value.path)),'The welcome screen must not load a 3D scene.');await b.screenshot('public-welcome-desktop');
@@ -88,7 +126,9 @@ async function run() {
         })),'Both public scenes must be immediately visible and tappable.');
         await b.screenshot('public-welcome-mobile-'+width);
       }
-      await b.send('Emulation.clearDeviceMetricsOverride'); await clickVisible(b, '#editor-access');
+      await b.send('Emulation.clearDeviceMetricsOverride');
+      report.scanner=await verifyScanner(b,fixture);
+      await clickVisible(b, '#editor-access');
       assert(await b.evaluate('document.getElementById("workspace-access").open'), 'Editor access requires a private workspace; the public site explains how to sign in.');
       assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'), 0);
       await clickVisible(b, '#workspace-access button');
@@ -324,5 +364,5 @@ async function run() {
   finally {report.requests = fixture.requests; fs.writeFileSync(__layout.map(path.join(OUTPUT, 'public-viewer-browser.json')), JSON.stringify(report, null, 2)); await fixture.close();}
   console.log(JSON.stringify({passed: true, bundle: expected, report: __layout.map(path.join(OUTPUT, 'public-viewer-browser.json'))}));
 }
-module.exports = {staticServer};
+module.exports = {staticServer,verifyScanner};
 if (require.main === module) run().catch(error => {console.error(error); process.exitCode = 1;});

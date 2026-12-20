@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
-import scanner from '../../packages/tools/editor/src/CameraScanner.cjs';
+import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import inspector from '../../packages/tools/editor/src/ScanInspector.cjs';
-import surface from '../../packages/tools/editor/src/CaptureSurface.cjs';
+import surface from '../../packages/scene-capture/CaptureSurface.cjs';
+
+import {previewDepth,previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 
 const {assess,trackPatches}=scanner;
 const {project,raster,nearest,measure,csv}=inspector;
@@ -112,4 +114,45 @@ test('offline backup preserves complete image bytes, CRC, order and cancellation
     offset+=30+name.length+original.length;
   }
   await assert.rejects(scanner.photoArchive(files,ctrl.signal,()=>ctrl.abort()),{name:'AbortError'});
+});
+
+// Two textured surfaces at a known 2:1 depth ratio, without scale in metres.
+function sweep(position,vertical=0,width=320,height=216) {
+  const data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const near=x+12*position>=95&&x+12*position<217&&y>=23&&y<196;
+    const dx=x+position*(near?12:6),dy=y+position*vertical;
+    let k=Math.imul(dx,374761393)+Math.imul(dy,668265263);
+    k=Math.imul(k^(k>>>13),1274126177);
+    const p=(y*width+x)*4,l=40+((k^(k>>>16))&159);
+    data[p]=near?l:40;data[p+1]=l;data[p+2]=near?30:l;data[p+3]=255;
+  }
+  return {width,height,data};
+}
+
+test('anonymous preview recovers relative depth in both sweep directions and exports the central colors',async()=>{
+  for(const positions of [[-3,-1,0,2,4],[4,2,0,-1,-3]]){
+    const {points,views}=await previewDepth(positions.map(p=>sweep(p,1)),new AbortController().signal);
+    assert(points.length>5000);
+    assert(views[0]<2&&views[1]===2&&views[2]>2);
+    const near=points.filter(p=>p.b===30),far=points.filter(p=>p.b!==30);
+    assert(near.length>1500&&far.length>1500);
+    const average=list=>list.reduce((sum,p)=>sum-p.z,0)/list.length;
+    assert(Math.abs(average(far)/average(near)-2)<.05);
+    const ply=Buffer.from(await previewPly(points).arrayBuffer());
+    const header=ply.subarray(0,ply.indexOf('end_header\n')+11);
+    assert.match(header.toString(),/relative units/);
+    assert.equal(ply.length-header.length,points.length*15);
+    assert.equal(ply[header.length+12],points[0].r);
+  }
+});
+
+test('public trial rejects stationary, textureless or mixed images and stops when dismissed',async()=>{
+  const abort=new AbortController(),still=Array(5).fill(sweep(0));
+  await assert.rejects(previewDepth(still,abort.signal),/coincidencias/);
+  await assert.rejects(previewDepth([...still.slice(1),sweep(2,0,241)],abort.signal),/orientación/);
+  still[0].data.fill(127);
+  await assert.rejects(previewDepth(still,abort.signal),/coincidencias/);
+  abort.abort();
+  await assert.rejects(previewDepth(still,abort.signal),{name:'AbortError'});
 });

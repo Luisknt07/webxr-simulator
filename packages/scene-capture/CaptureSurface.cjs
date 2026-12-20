@@ -1,4 +1,5 @@
 'use strict';
+// Shared by the public preview and private capture tools.
 function download(data,name,type='application/json'){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();

@@ -1,4 +1,5 @@
 'use strict';
+const {frameScore,encode,open:openCamera}=require('../../../scene-capture/CameraScanner.cjs');
 const movie=require('../../../navigation-ui/LocalVideo.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
 const settings=[
@@ -45,29 +46,11 @@ function tone(source,out,w,h,recipe){
   }
 }
 
-function frameScore(ctx,frame,prior){
-  ctx.drawImage(frame,0,0,128,80);
-  const raw=ctx.getImageData(0,0,128,80).data,pixels=new Uint8Array(128*80);
-  let delta=0,detail=0;
-  for(let i=0;i<pixels.length;i++){
-    const p=i*4;
-    pixels[i]=(raw[p]+2*raw[p+1]+raw[p+2])/4;
-    if(prior)delta+=Math.abs(prior[i]-pixels[i]);
-    if(i>128&&i%128)detail+=Math.abs(pixels[i]-pixels[i-1])+Math.abs(pixels[i]-pixels[i-128]);
-  }
-  return {pixels,detail:detail/pixels.length,delta:prior?delta/pixels.length:255};
-}
-
 async function decode(file){
   const pic=new Image(),url=URL.createObjectURL(file);
   try{pic.src=url;await pic.decode();return pic;}
   catch(_){throw Error('No se pudo leer '+file.name);}
   finally{URL.revokeObjectURL(url);}
-}
-async function encode(canvas,name){
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.97));
-  if(!blob?.size)throw Error('No hay memoria para generar la foto. Prueba una resolución inferior.');
-  return new File([blob],name,{type:'image/jpeg'});
 }
 function checkSize(w,h,sphere){
   if(sphere)tour.checkSize(w,h);
@@ -118,7 +101,7 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
   const camera=button(panel,'Escanear con cámara',()=>{
     if(busy)return;
     assertCurrent();
-    closeCamera=require('./CameraScanner.cjs').open({node,button,select,check:assertCurrent,frameScore,encode,
+    closeCamera=openCamera({node,button,select,check:assertCurrent,
       accept(batch,clip,side){
         if(busy)throw Error('Hay otra operación en curso.');
         if(files.length&&!window.confirm('¿Reemplazar la selección actual por esta captura?'))throw Error('Se conserva la selección anterior.');

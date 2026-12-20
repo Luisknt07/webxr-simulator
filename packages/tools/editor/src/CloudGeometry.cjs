@@ -1,7 +1,7 @@
 'use strict';
 const {full}=require('../../../project-model/shared/point-cloud.cjs');
 const {node,action}=require('../../../navigation-ui/TourMapDialog.cjs');
-const {viewport,download}=require('./CaptureSurface.cjs');
+const {viewport,download}=require('../../../scene-capture/CaptureSurface.cjs');
 const {inside,equal,sample,selected,history,islands,projection,filteredPLY}=require('./CloudSelection.cjs');
 
 const fmt=n=>n.toLocaleString('es-EC',{maximumFractionDigits:4});

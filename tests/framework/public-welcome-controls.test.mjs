@@ -58,6 +58,14 @@ test('the public welcome keeps a real editor CTA and a separately packaged welco
  assert.match(html,/<button\b[^>]*id="explore-scenes"[^>]*>[\s\S]*?Modo juego/);assert.match(html,/Cinco procesos de CEDI y cinco de Smart Factory/);
 });
 
+test('the public scanner is a direct anonymous link alongside the two demonstrations',()=>{
+ const f=fixture({backendAvailable:false});
+ assert.equal(f.elements.get('explore-scanner').href,'#escaner');
+ assert.deepEqual(f.assignments,[]);
+ assert.deepEqual(f.publicDemos,[]);
+ assert.match(main,/webpackChunkName: "camera-scanner"/);
+});
+
 test('both home cards open their own bundled scene directly for guests',async()=>{
  for(const configuration of [{backendAvailable:false},{backendAvailable:true,apiOrigin:'https://studio.example'}]){
   for(const [button,id] of [['explore-demo',PUBLIC_SCENE_ID],['explore-warehouse','vr-robot-dispatch']]){

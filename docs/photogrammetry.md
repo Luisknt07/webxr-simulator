@@ -132,6 +132,17 @@ Para panoramas usa una imagen equirectangular completa, de ancho doble que el al
 
 Una cámara fija que solo gira permite una visita panorámica. Para reconstruir profundidad hay que desplazarla. Studio compara los rayos de las tomas equirectangulares con el [modelo esférico de COLMAP](https://github.com/colmap/colmap/blob/main/CHANGELOG.rst). Para el entrenamiento en GPU proyecta seis caras con solape por posición calibrada. Las seis caras comparten centro y cuentan como una sola toma para la geometría.
 
+### Prueba pública sin cuenta
+
+En la [portada pública](https://luisknt07.github.io/webxr-simulator/), elige **[Escáner 3D](https://luisknt07.github.io/webxr-simulator/#escaner)**. En la estación de desarrollo puedes abrir [la misma prueba local](http://localhost:8081/#escaner). La cámara empieza apagada. La prueba funciona en el navegador, sin enviar las capturas ni crear proyectos.
+
+1. Pulsa **Activar cámara**, acepta el permiso de vídeo y elige una entrada si tienes varias. Si ya tienes material, pulsa **Elegir fotos o vídeo** y selecciona fotos JPG o PNG numeradas en orden, o un vídeo MP4 o WebM compatible con el navegador.
+2. Encuadra objetos con textura a distintas distancias. Haz de 5 a 9 fotos o graba un barrido lateral corto. Avanza en una sola dirección en pasos pequeños, con la misma altura, encuadre y zoom, sin girar hacia el objeto. Intenta mantener un 80 % de solape.
+3. Pulsa **Procesar fotos** o **Procesar vídeo**. Si la prueba encuentra suficientes coincidencias, arrastra para girar la nube y cambia de **Color original** a **Profundidad**. Amplía con dos dedos o con la rueda del ratón. Si faltan coincidencias, repite el barrido con mejor iluminación y pasos más cortos.
+4. Guarda la vista previa con **Descargar PLY**. Guarda también las fotos ZIP o el vídeo si vas a continuar en Studio. Salir de la página o iniciar otra captura libera los datos de la prueba.
+
+Para limitar el consumo, la prueba compara hasta nueve imágenes centrales a un máximo de 384 px por el lado mayor. En vídeo muestrea hasta cinco segundos centrales. Usa una vista central y dos laterales compatibles para triangular puntos con una distancia focal aproximada. El PLY está en unidades relativas, sin calibración física. La prueba presupone desplazamiento lateral con cámaras paralelas. Un giro o un cambio de zoom puede distorsionar el resultado. Para recorridos libres, reconstrucción completa, guardado en proyectos y control de escala, importa los originales en Studio.
+
 ### Escáner con móvil o cámara externa
 
 Para una primera prueba, abre [Prueba de cámara 3D](http://localhost:8081/editor?escaner=1) en el PC donde se ejecuta Studio. Inicia sesión con permiso de edición y completa el perfil si se solicita. Comprueba que está seleccionado **Escáner 3D** y pulsa **Crear y abrir escáner**. Solo al confirmar se crea el proyecto independiente. La cámara empieza apagada. Cada visita a ese enlace ofrece crear otro proyecto.

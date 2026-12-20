@@ -1,5 +1,24 @@
 'use strict';
 
+function frameScore(ctx,frame,prior){
+  ctx.drawImage(frame,0,0,128,80);
+  const raw=ctx.getImageData(0,0,128,80).data,pixels=new Uint8Array(128*80);
+  let delta=0,detail=0;
+  for(let i=0;i<pixels.length;i++){
+    const p=i*4;
+    pixels[i]=(raw[p]+2*raw[p+1]+raw[p+2])/4;
+    if(prior)delta+=Math.abs(prior[i]-pixels[i]);
+    if(i>128&&i%128)detail+=Math.abs(pixels[i]-pixels[i-1])+Math.abs(pixels[i]-pixels[i-128]);
+  }
+  return {pixels,detail:detail/pixels.length,delta:prior?delta/pixels.length:255};
+}
+
+async function encode(canvas,name){
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.97));
+  if(!blob?.size)throw Error('No hay memoria para generar la foto. Prueba una resolución inferior.');
+  return new File([blob],name,{type:'image/jpeg'});
+}
+
 // Track textured patches on the 128 × 80 luminance preview. This is a framing
 // aid. It cannot determine parallax, a camera pose or a physical distance.
 function trackPatches(a,b){
@@ -101,12 +120,12 @@ function cameraProblem(e){
     SecurityError:'El navegador ha bloqueado la cámara.'})[e.name]||e.message||'No se pudo abrir la cámara.';
 }
 
-function open({node,button,select,check,accept,frameScore,encode,maxFrames=160}){
+function open({node,button,select,check,accept,maxFrames=160,preview=false,onDismiss}){
   const dialog=node('dialog',undefined,document.body);dialog.className='st-survey st-scanner';
   dialog.setAttribute('aria-label','Escáner 3D con cámara');
   const header=node('header',undefined,dialog),heading=node('div',undefined,header);
   node('strong','Escáner 3D',heading);
-  node('small','Captura local · Sin micrófono',heading);
+  node('small',preview?'Sin cuenta · Sin subir imágenes':'Captura local · Sin micrófono',heading);
   button(header,'Cerrar',()=>dismiss());
   const main=node('main',undefined,dialog),strip=node('div',undefined,main);
   const count=node('strong','',strip),format=node('small','Cámara apagada',strip);
@@ -133,14 +152,41 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
   const still=node('input',undefined,stillLabel);still.type='checkbox';still.name='scan-still';
   node('span','Foto directa del sensor · Puede incluir metadatos',stillLabel);
   const how=node('small','',aside);
-  const preview=node('img',undefined,aside);preview.alt='Última vista aceptada';preview.hidden=true;
+  let browse;
+  if(preview){
+    const input=node('input',undefined,aside);
+    input.type='file';input.multiple=true;input.hidden=true;input.accept='image/jpeg,image/png,video/mp4,video/webm';
+    browse=button(aside,'Elegir fotos o vídeo',()=>input.click());
+    connect.after(browse);
+    browse.name='scan-import';
+    input.onchange=()=>{
+      const batch=Array.from(input.files);input.value='';
+      if(!batch.length||busy||opening||packing||automatic||recorder||files.length||clip)return;
+      try{
+        check();
+        const movie=batch.length===1&&/^video\/(mp4|webm)$/.test(batch[0].type);
+        if(!movie&&(batch.length<5||batch.length>maxFrames||batch.some(f=>!['image/jpeg','image/png'].includes(f.type))))
+          throw Error('Selecciona entre 5 y '+maxFrames+' fotos JPG o PNG, o un vídeo MP4 o WebM.');
+        if(batch.reduce((n,f)=>n+f.size,0)>(movie?clipBudget:budget)||!movie&&batch.some(f=>f.size>48*1048576))
+          throw Error('Usa hasta 256 MiB de fotos (48 MiB por foto) o un vídeo de hasta 128 MiB.');
+        accept(batch.sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true})),movie);
+        close();
+      }catch(error){status.textContent=error.message;}
+    };
+  }
+  const lastImage=node('img',undefined,aside);lastImage.alt='Última vista aceptada';lastImage.hidden=true;
   const backup=button(aside,'Guardar fotos ZIP',savePhotos);backup.name='scan-backup';
   const undo=button(aside,'Retirar última',removeLast);
   const download=node('a','Guardar vídeo en el dispositivo',aside);
   const tips=node('details',undefined,aside);
   node('summary','Cómo obtener profundidad',tips);
-  node('p','Rodea el objeto por arriba, por el centro y por abajo. En una sala, recorre las paredes y vuelve al inicio. Mantén la distancia, el objetivo y la orientación del dispositivo. Evita cristal, movimiento y zoom.',tips);
-  node('p','La profundidad se calcula después de procesar. Incluye referencias medidas si necesitas escala física. Para una cámara externa, conéctala y elígela tras conceder permiso.',tips);
+  if(preview){
+    node('p','Apunta a una escena con textura y objetos a distintas distancias. Avanza de lado en pequeños pasos sin girar ni inclinar la cámara. Mantén la altura y el zoom.',tips);
+    node('p','La vista previa compara las tomas centrales. La profundidad es relativa. Guarda las fotos o el vídeo para reconstruir el recorrido completo en Studio.',tips);
+  }else{
+    node('p','Rodea el objeto por arriba, por el centro y por abajo. En una sala, recorre las paredes y vuelve al inicio. Mantén la distancia, el objetivo y la orientación del dispositivo. Evita cristal, movimiento y zoom.',tips);
+    node('p','La profundidad se calcula después de procesar. Incluye referencias medidas si necesitas escala física. Para una cámara externa, conéctala y elígela tras conceder permiso.',tips);
+  }
   const footer=node('footer',undefined,dialog);
   const status=node('span','',footer);status.setAttribute('role','status');
   const shutter=button(footer,'Tomar foto',capture);shutter.className='primary';shutter.name='scan-shutter';
@@ -178,6 +224,11 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
     shutter.disabled=!!clip||(!running&&(!ready()||busy||files.length>=maxFrames));
     finish.textContent=videoMode()?'Usar vídeo':'Usar '+files.length+(files.length===1?' vista':' vistas');
     finish.disabled=locked||(!clip&&files.length<5);
+    if(preview){
+      browse.hidden=!!files.length||!!clip;browse.disabled=locked;
+      how.textContent='Muévete de lado sin girar la cámara. '+(videoMode()?'Graba un barrido corto y lento.':'Toma 5 a 9 fotos con un 80 % de solape.');
+      finish.textContent=videoMode()?'Procesar vídeo':'Procesar '+files.length+' fotos';
+    }
     undo.textContent=clip?'Retirar vídeo':'Retirar última';
     backup.hidden=!files.length;backup.disabled=locked;
     if(packing){shutter.disabled=true;connect.disabled=true;}
@@ -190,7 +241,7 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
       grid.style.width=video.videoWidth*ratio+'px';grid.style.height=video.videoHeight*ratio+'px';
       if(sensorShape)format.textContent='Foto · '+sensorShape;
     }
-    if(!stream)guide.textContent=opening?'Esperando permiso':'Activa la cámara para encuadrar';
+    if(!stream)guide.textContent=opening?'Esperando permiso':preview?'Activa la cámara o elige archivos':'Activa la cámara para encuadrar';
   }
 
   async function devices(){
@@ -217,7 +268,7 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
   async function start(){
     if(stream){stop();return;}
     if(!window.isSecureContext||!media?.getUserMedia){
-      status.textContent='Abre Studio por HTTPS o en localhost. También puedes cargar las fotos o un vídeo desde el dispositivo.';return;
+      status.textContent='Abre esta página por HTTPS o en localhost. También puedes cargar las fotos o un vídeo desde el dispositivo.';return;
     }
     const token=++epoch;
     opening=true;status.textContent='Solicitando acceso a la cámara…';refresh();
@@ -268,9 +319,9 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
   }
   function showLast(){
     if(thumbnail)URL.revokeObjectURL(thumbnail);
-    preview.hidden=!files.length;
-    if(files.length)preview.src=thumbnail=URL.createObjectURL(files.at(-1));
-    else{thumbnail=null;preview.removeAttribute('src');cameraId=dimensions=sensorShape=null;}
+    lastImage.hidden=!files.length;
+    if(files.length)lastImage.src=thumbnail=URL.createObjectURL(files.at(-1));
+    else{thumbnail=null;lastImage.removeAttribute('src');cameraId=dimensions=sensorShape=null;}
   }
   async function snap(sample){
     if(busy||!ready()||files.length>=maxFrames)return;
@@ -333,7 +384,7 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
           const name='Recorrido.'+(mime.includes('mp4')?'mp4':'webm');
           clip=new File(chunks,name,{type:mime});
           download.download=name;download.href=clipURL=URL.createObjectURL(clip);
-          status.textContent='Vídeo local · '+(clip.size/1048576).toFixed(1)+' MiB. Elige el tramo al volver al editor.';
+          status.textContent='Vídeo local · '+(clip.size/1048576).toFixed(1)+' MiB.'+(preview?'':' Elige el tramo al volver al editor.');
         }else{recordShape=null;status.textContent='No se obtuvo vídeo. Prueba el barrido automático.';}
         stop();
       };
@@ -371,7 +422,7 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
     }catch(e){status.textContent=e.message;}
   }
   function dismiss(){
-    if(!(files.length||clip||recorder||busy)||window.confirm('¿Cerrar y descartar la captura local?'))close();
+    if(!(files.length||clip||recorder||busy)||window.confirm('¿Cerrar y descartar la captura local?')){close();onDismiss?.();}
   }
   function background(){
     if(document.hidden){stop();status.textContent='Captura pausada. Activa la cámara para continuar.';}
@@ -394,7 +445,7 @@ function open({node,button,select,check,accept,frameScore,encode,maxFrames=160})
   window.addEventListener('pagehide',close);
   media?.addEventListener?.('devicechange',devices);
   dialog.showModal();refresh();void devices();
-  status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
+  status.textContent=preview?'Haz 5 a 9 fotos de lado, sin girar. Se estima profundidad sin escala física.':'Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;
 }
-module.exports={open,assess,trackPatches,photoArchive};
+module.exports={open,assess,trackPatches,photoArchive,frameScore,encode};

@@ -41,6 +41,11 @@ body.welcome-open{display:flex;flex-direction:column;min-height:100svh;overflow:
  position:relative;overflow:hidden;padding:0 14px 12px;gap:12px;
  grid-template-columns:minmax(0,1fr) auto;grid-template-rows:var(--preview-height) 1fr;background:#06313a;
 }
+#explore-scanner{grid-column:1/-1;grid-template-columns:30px minmax(0,1fr) auto 18px;gap:10px;padding:10px 14px;background:linear-gradient(108deg,#064549,#06333d);border:1px solid #71dac788;color:#dffff9}
+#explore-scanner:hover{border-color:var(--mint)}
+#explore-scanner .welcome-entry-copy{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+.welcome-scanner-tag{font-size:12px;font-weight:600;background:#7deedb21;color:#99f5de;padding:5px 9px;border-radius:20px}
+@media(max-width:460px){#explore-scanner{gap:8px;padding:10px}#explore-scanner .welcome-entry-copy{display:grid;font-size:11px}.welcome-scanner-tag{font-size:11px;padding:4px 6px}}
 .welcome-entry-demo img{grid-column:1/-1;display:block;width:calc(100% + 28px);height:100%;margin-inline:-14px;object-fit:cover;object-position:center 51%}
 .welcome-entry-demo .welcome-entry-copy strong{font-size:19px}
 .welcome-entry-badge{position:absolute;top:10px;left:10px;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;color:var(--ink);background:var(--mint)}
@@ -149,4 +154,33 @@ body.welcome-open{display:flex;flex-direction:column;min-height:100svh;overflow:
 @media(max-width:360px){
  .tour-picks a{padding:5px}
  .tour-picks span{font-size:10px;overflow-wrap:anywhere}
+}
+
+/* Keep the preview, scan and account actions together on laptop screens. */
+@media(min-width:1000px) and (max-height:1199px) {
+  .welcome-panel h1>span{display:inline;margin-left:.25em;font-size:1em}
+  .welcome-panel h1{font-size:clamp(38px,min(5.1vw,6svh),66px)}
+  .welcome-content{padding-block:12px}
+  .welcome-panel .eyebrow{margin-bottom:8px}
+  .welcome-demo-heading{margin:6px 0 3px}
+  .welcome-steps{padding-block:14px}
+  .welcome-domains{margin-top:12px}
+  .welcome-entry-demo{--preview-height:clamp(84px,calc(21svh - 64px),180px);gap:8px;padding-bottom:9px}
+}
+@media(min-width:1000px) and (max-height:850px) {
+  .welcome-open .viewer-header{min-height:58px;padding-block:6px}
+  .welcome-content{padding-block:8px}
+  .welcome-domains{margin-top:8px}
+  .welcome-entry-options,.welcome-demos{gap:7px}
+  .welcome-steps{padding-block:8px}
+  .welcome-steps li>span{height:40px;line-height:1}
+  .welcome-demo-heading{margin:2px 0}
+  .welcome-secondary{padding-block:7px}
+  #explore-scanner{padding-block:7px}
+  #welcome .tour-picks{gap:6px;margin:2px 0}
+  #welcome .tour-picks a{min-height:clamp(68px,calc(19svh - 68px),94px);padding-block:7px}
+}
+@media(max-height:360px) and (orientation:landscape){
+  .welcome-content{padding-top:4px}
+  #explore-scanner{padding-block:7px}
 }

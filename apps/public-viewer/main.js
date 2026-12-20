@@ -223,8 +223,40 @@ try {
   byId('home-link').addEventListener('click', () => follow(() => navigation.home()));
   const brand = document.querySelector('.viewer-brand');
   if (brand) brand.addEventListener('click', event => {event.preventDefault(); follow(() => navigation.home());});
-  const restore = () => follow(() => navigation.restore(window.location.hash));
+  // The scanner lives on the welcome screen. Never resolve it as a Studio
+  // project, even with an active session or on a direct GitHub Pages link.
+  let scanner;
+  function closeScanner() {
+    scanner?.abort();
+    scanner = null;
+  }
+  async function route(initial) {
+    const hash = window.location.hash;
+    if (hash !== '#escaner') {
+      closeScanner();
+      return initial ? navigation.initial(hash) : navigation.restore(hash);
+    }
+    if (scanner) return; // popstate and hashchange can describe the same visit
+    const session = scanner = new AbortController();
+    const exit = () => {
+      if (session.signal.aborted) return;
+      closeScanner();
+      navigation.home({history: 'replace'});
+      byId('explore-scanner').focus({preventScroll: true});
+    };
+    try {
+      await navigation.home({history: 'none'});
+      if (session.signal.aborted) return;
+      const {openScanner} = await import(/* webpackChunkName: "camera-scanner" */ './Scanner.js');
+      if (!session.signal.aborted) openScanner(session.signal, exit);
+    } catch (error) {
+      if (!session.signal.aborted) {exit(); throw error;}
+    }
+  }
+  const restore = () => follow(() => route(false));
   window.addEventListener('popstate', restore); window.addEventListener('hashchange', restore);
-  follow(() => navigation.initial(window.location.hash));
+  window.addEventListener('pagehide', closeScanner);
+  window.addEventListener('pageshow', event => {if (event.persisted && window.location.hash === '#escaner') restore();});
+  follow(() => route(true));
   window.addEventListener('pagehide', event => {if (!event.persisted) {experienceHeader.dispose();navigation.dispose().catch(() => {}); gallery.dispose(); if (accessDialog) accessDialog.remove();}}, {once: true});
 } catch (error) {fail(error);}

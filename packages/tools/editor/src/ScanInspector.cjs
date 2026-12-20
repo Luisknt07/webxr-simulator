@@ -1,6 +1,6 @@
 'use strict';
 const {ply,plyHeader}=require('../../../render-three/workers/PointCloudReader.mjs');
-const {viewport,download}=require('./CaptureSurface.cjs');
+const {viewport,download}=require('../../../scene-capture/CaptureSurface.cjs');
 const diff=(a,b)=>a.map((x,i)=>x-b[i]);
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const unit=a=>a.map(x=>x/Math.hypot(...a));

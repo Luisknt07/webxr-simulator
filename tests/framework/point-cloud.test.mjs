@@ -3,7 +3,7 @@ import {CloudMotion,NavigationLog,roundCorners,thumb,pointRoute,TravelGesture,sl
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import captureSurface from '../../packages/tools/editor/src/CaptureSurface.cjs';
+import captureSurface from '../../packages/scene-capture/CaptureSurface.cjs';
 import geometry from '../../packages/tools/editor/src/CloudSelection.cjs';
 import twin from '../../packages/tools/editor/src/TwinPackage.cjs';
 import {MotionResolution,developUniforms,syncDevelop} from '../../packages/render-three/src/ScanDevelop.mjs';

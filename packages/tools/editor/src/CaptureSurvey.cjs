@@ -2,7 +2,7 @@
 const survey=require('../../../project-model/shared/capture-survey.cjs');
 const digits=v=>Number.isFinite(v)?v.toLocaleString('es-EC',{maximumFractionDigits:3}):'—';
 const kinds={hole:'Sin cobertura',distortion:'Deformación',estimated:'Reparación estimada',resolved:'Verificación física posterior'};
-const {viewport,download}=require('./CaptureSurface.cjs');
+const {viewport,download}=require('../../../scene-capture/CaptureSurface.cjs');
 function template(){
   const lines=['uso;desde;hasta;metros;zona'];
   for(let i=0;i<23;i++){

@@ -14,7 +14,11 @@ publicViewer.output.chunkFilename='[name].js?v=[contenthash:16]';
 // Share the renderer and controls between the two lazy scenes. The welcome
 // page loads neither Three.js nor the scene-specific code.
 publicViewer.optimization.splitChunks={chunks:'async',minSize:0,cacheGroups:{
-  default:false,defaultVendors:false,renderer:{name:'demo-shared',minChunks:2,reuseExistingChunk:true}
+  default:false,defaultVendors:false,
+  // The scanner also decodes local clips. Keep this tiny helper independent
+  // so that opening the camera doesn't load the entire 3D renderer.
+  video:{name:'local-video',test:/[\\/]LocalVideo\.cjs$/,priority:10,minChunks:2},
+  renderer:{name:'demo-shared',minChunks:2,reuseExistingChunk:true}
 }};
 const workspace=application('workspace','apps/workspace/src/index.js','bundle.js');
 // The catalogue is a DOM/data entry: visiting /play never imports the 3D world.
