@@ -39,9 +39,18 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
   assert.equal(credentials,'omit');assert.equal(signal.aborted,false);
   return {ok:true,json:async()=>({scene,project:{publicSceneId:scene.split('/').pop().slice(0,-5)}})};
  };
- const loadPublicDemo=async()=>({startDemo({snapshot}){publicDemos.push(snapshot.scene);return {};}});
+ const linkedTours=[];
+ const loadPublicDemo=async()=>({
+  async visitLinkedTour({tour,snapshot,signal}){
+   assert(!signal.aborted);
+   assert.equal(snapshot.project.publicSceneId,PUBLIC_SCENE_ID);
+   assert.equal(publicDemos.length,0,'The hall should not start before the tour closes');
+   linkedTours.push(tour.slug);
+  },
+  startDemo({snapshot}){publicDemos.push(snapshot.scene);return {};}
+ });
  new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','PUBLIC_SCENE_IDS','loadPublicDemo','samples',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,PUBLIC_SCENE_IDS,loadPublicDemo,samples);
- return{elements,document,window,errors,navigationCalls,assignments,replacements,publicDemos,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
+ return{elements,document,window,errors,navigationCalls,assignments,replacements,publicDemos,linkedTours,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
 }
 
 test('the public welcome keeps a real editor CTA and a separately packaged welcome stylesheet',()=>{
@@ -92,10 +101,21 @@ test('only explicitly named, enabled tours open the public hall snapshot for sig
    f.galleryOptions.onStateChange({user:{id:'test'},backend:true,sceneFeatures:{tour360}});
    await f.elements.get('explore-demo').click();
    const enabled=tour360&&slug!=='otro';
+   assert.deepEqual(f.linkedTours,enabled?[slug]:[]);
    assert.deepEqual(f.publicDemos,enabled?['projects/smarttwin/scenes/original-hall.json']:[]);
    assert.deepEqual(f.replacements,enabled?[]:['https://studio.example/play?scene=original-hall']);
    assert.deepEqual(f.errors,[]);
   }
+ }
+});
+
+test('direct links cannot open a disabled or unknown tour, or cover the warehouse',async()=>{
+ for(const [slug,tour360,button] of [['otro',true,'explore-demo'],['edificio',false,'explore-demo'],['atelier',true,'explore-warehouse']]){
+  const f=fixture({sceneFeatures:{tour360}},'https://studio.example/?recorrido='+slug);
+  await f.elements.get(button).click();
+  assert.deepEqual(f.linkedTours,[]);
+  assert.deepEqual(f.publicDemos,['projects/smarttwin/scenes/'+(button==='explore-demo'?PUBLIC_SCENE_ID:'vr-robot-dispatch')+'.json']);
+  assert.deepEqual(f.errors,[]);
  }
 });
 

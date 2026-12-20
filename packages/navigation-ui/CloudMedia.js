@@ -171,7 +171,7 @@ export class CloudMedia {
     }
     this.cards.close();this.ctx.vrMode=false;
     if(this.board)this.board.visible=false;
-    this.pendingSphere=null;
+    this.pendingSphere?.abort();this.pendingSphere=null;
     if(this.sphere){
       this.sphere.parent?.remove(this.sphere);this.sphere.material.map.dispose();
       this.sphere.material.dispose();this.sphere.geometry.dispose();this.sphere=null;
@@ -323,9 +323,10 @@ export class CloudMedia {
     return out;
   }
   async openSphere(parent,eye,yaw,engine){
-    const token=this.pendingSphere={};
+    this.pendingSphere?.abort();
+    const token=this.pendingSphere=new AbortController();
     try{
-      const texture=await loadPanorama(this.cards.file(this.cards.point.image,'image'),engine.renderer,4096);
+      const texture=await loadPanorama(this.cards.file(this.cards.point.image,'image'),engine.renderer,4096,token.signal);
       if(token!==this.pendingSphere){texture.dispose();return;}
       // The scan shaders and renderer write photographic RGB directly.
       texture.encoding=THREE.LinearEncoding;

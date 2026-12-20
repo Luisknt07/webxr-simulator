@@ -27,7 +27,7 @@ function probe(origin, route, method = 'GET') {
     }); request.on('error', reject); request.end();
   });
 }
-async function staticServer(artifact) {
+async function staticServer(artifact, {ranges = false} = {}) {
   const base = fs.realpathSync(artifact), requests = [], pem = require('../../../tooling/qa/test-tls.cjs')();
   const mime = {'.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
   const server = https.createServer({key: pem, cert: pem}, (request, response) => {
@@ -37,7 +37,18 @@ async function staticServer(artifact) {
     let relative; try {relative = decodeURIComponent(entry.path).replace(/^\/webxr-simulator\//, '').replace(/^\/+/, '') || 'index.html';} catch (_) {return fail(400);}
     const file = path.resolve(base, relative);
     if (!file.startsWith(base + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return fail(404);
-    entry.status = 200; const data = fs.readFileSync(file); response.writeHead(200, {'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store'}); response.end(request.method === 'HEAD' ? undefined : data);
+    const size = fs.statSync(file).size;
+    const range = ranges && /^bytes=(\d+)-(\d+)$/.exec(request.headers.range || '');
+    const start = range ? Number(range[1]) : 0, end = range ? Math.min(Number(range[2]),size-1) : size-1;
+    if (range && (start > end || start >= size)) return fail(416);
+    entry.bytes = request.method === 'HEAD' ? 0 : end - start + 1;
+    entry.status = range ? 206 : 200;
+    const headers = {'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store','Content-Length':end-start+1};
+    if (range) headers['Content-Range'] = 'bytes '+start+'-'+end+'/'+size;
+    response.writeHead(entry.status,headers);
+    if (!entry.bytes) return response.end();
+    if (!range) return response.end(fs.readFileSync(file));
+    fs.createReadStream(file,{start,end}).on('error',()=>response.destroy()).pipe(response);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return {origin: 'https://localhost:' + server.address().port, requests, close: () => new Promise(resolve => server.close(resolve))};

@@ -208,10 +208,9 @@ export class Photogrammetry {
     u.count.value=s.cuts.length;
     s.cuts.forEach((v,i)=>{u.cuts.value[i*2].fromArray(v);u.cuts.value[i*2+1].fromArray(v,3);});
     const useTexture=s.finish==='auto'&&s.style==='rgb'&&!!this.surfaceURL;
-    if(this.meta&&useTexture&&!this.surface){
+    if(useTexture&&!this.surface&&(this.meta||cloud.example(s.asset)))
       this.surface=new CloudSurface(this,this.surfaceURL);
-      this.surface.load();
-    }
+    if(this.meta&&useTexture)this.surface.load();
     const textured=useTexture&&!!this.surface?.ready;
     if(this.surface?.ready)this.surface.group.visible=textured;
     this.environment?.sync(textured);
@@ -247,7 +246,10 @@ export class Photogrammetry {
   }
   receive(data){
     if(this.closed)return;
-    if(data.type==='error')return this.events.error(data.message);
+    if(data.type==='error'){
+      if(!this.meta)this.surface?.dispose();
+      return this.events.error(data.message);
+    }
     if(data.type==='sorted'){
       this.gaussians?.sorted(data.order);
       this.stage.dataset.gaussians=String(data.order.length);
@@ -262,7 +264,10 @@ export class Photogrammetry {
       this.reset(false);
       return;
     }
+    // Consume a completed block on the next frame. The camera's 75 ms
+    // debounce should not be charged once per block in a stationary visit.
     this.pending=null;
+    this.lastPlan=0;
     if(data.type==='hierarchy'){
       if(data.key)this.tiles.delete(data.key);
       for(const node of data.entries){

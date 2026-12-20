@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {PhotoWalk} from '../../modules/turismo/functions/museo/PhotoWalk.js';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
+import features from '../../packages/project-model/shared/scene-features.cjs';
+import IndustrialAudioSystem from '../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialAudioSystem.js';
 import {openCloudTour} from '../../packages/navigation-ui/CloudTour.js';
 import {System, World} from 'ecsy';
 import {browserVoicePort} from '../../packages/voice-assistant/BrowserVoicePort.js';
@@ -435,6 +437,48 @@ function releaseResources(ctx) {
   meshes.forEach(item => item.dispose()); textures.forEach(item => item.dispose());
 }
 
+const tours=new Map([['atelier',cloud.atelierTour],['apartamento',cloud.apartmentTour],['edificio',cloud.preset]]);
+
+// A direct link owns the screen until the visitor explicitly returns to the
+// museum. Keep the hall renderer, room assets, workshop and assistant dormant.
+export async function visitLinkedTour({tour,snapshot,sceneFeatures,notice,signal}){
+  if(snapshot.project?.id!=='public-original-hall')throw Error('La sala seleccionada no está disponible.');
+  const preset=tours.get(tour.slug),model=snapshot.project.document;
+  const hallSettings=model.studio?.environments?.find(entry=>entry.roomId==='hall');
+  const policy=features.resolve(sceneFeatures,hallSettings?.features);
+  if(!preset||!policy.tour360||signal.aborted)return;
+  const ctx={roomId:'hall',sceneFeatures:policy,sceneFeaturePolicy:sceneFeatures,
+    roomAmbience:museum.ambience,audioListener:new THREE.AudioListener()};
+  const mixer=ctx.sceneAudio=new IndustrialAudioSystem(ctx,model,null,null,notice);
+  let scan;
+  const close=()=>scan?.close();
+  const viewer=Object.freeze({context:ctx,dispose:close,getStats:()=>{
+    const engine=mixer.cloudTour?.engine;
+    return {app:'public-viewer',sceneId:'original-hall',roomId:ctx.roomId,tour:tour.slug,
+      loading:!engine?.drawn,immersive:!!engine?.xr,render:{...ctx.renderer?.info.render}};
+  }});
+  try{
+    await new Promise(resolve=>{
+      scan=openCloudTour({config:preset(),mixer,onClose:resolve,onFrame:dt=>mixer.sync(ctx.roomId,dt)});
+      const engine=mixer.cloudTour?.engine;
+      if(engine){
+        ctx.camera=engine.camera;ctx.renderer=engine.renderer;
+        mixer.start(ctx.roomId);
+      }
+      signal.addEventListener('abort',close,{once:true});
+      window.smartTwinViewer=viewer;
+      byId('loading').hidden=true;
+    });
+  }finally{
+    signal.removeEventListener('abort',close);
+    close();
+    mixer.dispose();
+    ctx.audioListener.getInput().disconnect();
+    if(window.smartTwinViewer===viewer)window.smartTwinViewer=null;
+    if(!signal.aborted)byId('loading').hidden=false;
+  }
+}
+
 export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId}) {
   if (snapshot.project?.id !== 'public-original-hall') throw Error('La sala seleccionada no está disponible.');
   let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools, controls, progress;
@@ -651,7 +695,6 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
     let scan;
     browser.onDispose(()=>scan?.close());
-    const tours=new Map([['atelier',cloud.atelierTour],['apartamento',cloud.apartmentTour],['edificio',cloud.preset]]);
     const openCloud=name=>{
       const preset=tours.get(name);
       if(!preset||stopped||scan||ctx.vrMode||loading||ctx.sceneFeatures?.tour360===false)return;
@@ -731,8 +774,6 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       }
     });
     browser.start();
-    const linkedTour=new URLSearchParams(location.search).get('recorrido');
-    if(tours.has(linkedTour))requestAnimationFrame(()=>openCloud(linkedTour));
     return browser;
   } catch (error) {await browser.dispose();throw error;}
 }

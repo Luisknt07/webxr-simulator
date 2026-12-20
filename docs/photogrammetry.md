@@ -330,12 +330,30 @@ Las metas siguientes son propuestas para el piloto. Marcar una etapa como termin
 
 ### Primera entrega · entrar antes y conservar el detalle
 
-- [ ] **1. Medir el arranque.** Ampliar [la prueba de navegador existente](../tooling/qa/web-loading.cjs) con los tres enlaces directos de [la galería](#identificar-y-personalizar-las-tres-visitas). Separar el tiempo de inicio de la sala, la descarga, la preparación del modelo y el primer movimiento. Medir también los bytes solicitados antes de poder interactuar.
-- [ ] **2. Abrir el modelo elegido.** Revisar [la selección de visita](../apps/public-viewer/main.js) y [el inicio de la sala](../apps/public-viewer/MuseumScene.js). Empezar con Edificio. Cargar los recursos exclusivos del museo cuando el visitante decida entrar en la sala. Reutilizar el visor, el audio y la configuración de permisos. Comprobar que cerrar el recorrido recupera la sala una sola vez y que una URL desconocida conserva el acceso restringido al catálogo público.
-- [ ] **3. Aumentar el detalle por etapas.** Priorizar la primera vista y los controles. Cargar después el detalle lejano y los medios de otras paradas según el [presupuesto de cada dispositivo](#rendimiento-y-alcance). Cancelar las solicitudes pendientes al salir. Extender el cambio a Kirkland y Atelier cuando Edificio mejore sin degradar su acabado.
-- [ ] **4. Comparar antes y después.** Hacer cinco aperturas en frío por modelo y versión, alternando las versiones en el mismo equipo y conexión. Contar desde la navegación hasta ver la superficie o las gaussianas, tener los cuatro puntos interactivos y poder volar. Registrar mediana, peor tiempo y fallos. Anotar por separado cuándo se recupera el detalle final.
+- [x] **1. Medir el arranque.** Ampliar [la prueba de navegador existente](../tooling/qa/web-loading.cjs) con los tres enlaces directos de [la galería](#identificar-y-personalizar-las-tres-visitas). Separar el tiempo de inicio de la sala, la descarga, la preparación del modelo y el primer movimiento. Medir también los bytes solicitados antes de poder interactuar.
+- [x] **2. Abrir el modelo elegido.** Revisar [la selección de visita](../apps/public-viewer/main.js) y [el inicio de la sala](../apps/public-viewer/MuseumScene.js). Empezar con Edificio. Cargar los recursos exclusivos del museo cuando el visitante decida entrar en la sala. Reutilizar el visor, el audio y la configuración de permisos. Comprobar que cerrar el recorrido recupera la sala una sola vez y que una URL desconocida conserva el acceso restringido al catálogo público.
+- [x] **3. Aumentar el detalle por etapas.** Priorizar la primera vista y los controles. Cargar después el detalle lejano y los medios de otras paradas según el [presupuesto de cada dispositivo](#rendimiento-y-alcance). Cancelar las solicitudes pendientes al salir. Extender el cambio a Kirkland y Atelier cuando Edificio mejore sin degradar su acabado.
+- [x] **4. Comparar antes y después.** Hacer cinco aperturas en frío por modelo y versión, alternando las versiones en el mismo equipo y conexión. Contar desde la navegación hasta ver la superficie o las gaussianas, tener los cuatro puntos interactivos y poder volar. Registrar mediana, peor tiempo y fallos. Anotar por separado cuándo se recupera el detalle final.
 
 **Meta propuesta.** Reducir primero un 30 % la mediana de Edificio frente a su referencia medida en las mismas condiciones. El objetivo final es alcanzar 5 s o menos en cada modelo de escritorio. Completar la segunda parada en las 15 pruebas de la versión nueva. Comparar capturas finales desde las mismas cámaras, revisar cristales, bordes de mobiliario y vegetación, y comprobar que el acceso normal a la sala y la bodega se conserva. Si no se alcanza el tiempo, identificar qué tramo domina antes de reducir calidad.
+
+### Resultados de la fase 1 en el visor local
+
+El enlace directo abre la captura con su propio visor y la configuración de sonido de la sala. Al cerrar se inicia el museo. Al ir a Inicio durante la carga se cancela la visita. Los enlaces de la bodega y los permisos del catálogo conservan su recorrido habitual.
+
+El lector de puntos y la descarga de la superficie fotográfica trabajan en paralelo. Los bloques COPC listos se procesan en el siguiente fotograma. La fachada reutiliza programas gráficos entre materiales y la geometría original de importación se libera al terminar la conversión. Cuando el navegador lo admite, un lienzo fuera de pantalla prepara las texturas grandes que requieren una reducción pequeña. Se conserva el tamaño de salida y el método alternativo de alta calidad.
+
+| Recorrido | Mediana anterior | Mediana nueva | Reducción | MB pedidos antes → ahora | Detalle final antes → ahora | Peor apertura nueva |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Edificio | 3,93 s | 2,28 s | 42 % | 32,2 → 17,5 | 10,85 s → 4,92 s | 3,21 s |
+| Kirkland | 3,29 s | 2,72 s | 17 % | 30,2 → 13,7 | 3,95 s → 2,73 s | 3,00 s |
+| Atelier | 2,62 s | 1,30 s | 50 % | 29,7 → 13,2 | 2,63 s → 1,31 s | 1,48 s |
+
+Se alternaron cinco aperturas por modelo y versión en el mismo equipo con Chrome sin interfaz, Windows, Intel UHD, 1440 × 900, escala 1 y caché de red desactivada. Los dos paquetes se sirvieron por HTTPS local con lecturas parciales. El navegador pudo reutilizar programas de GPU. Incluimos la primera ejecución. Las cifras comparan los mismos modelos con el mismo equipo. Para evaluar la red pública hace falta repetir la medición después del despliegue.
+
+La columna de MB suma los tamaños de los recursos y rangos solicitados al servidor hasta la primera vista interactiva, incluido el lector de nubes. El detalle final se registra al completar los bloques visibles, recuperar la resolución y disponer del entorno exterior. Las 15 visitas nuevas llegaron a la segunda parada con el mismo recuento inicial de puntos o gaussianas que la referencia al terminar el refinamiento. Se verificó por separado el doble toque para caminar y volar, silenciar el ambiente y liberar la visita en una pantalla táctil emulada de 390 × 844. Queda pendiente medir dispositivos físicos.
+
+Para probar la compilación actual, ejecutar `npm.cmd run test:web-loading -- --tours`. Para comparar dos versiones, usar `npm.cmd run test:web-loading -- --tours --baseline=<raíz-de-referencia>` con una carpeta que contenga el paquete anterior en `artifacts/public-viewer`. La prueba valida ambos paquetes, guarda los tiempos y las solicitudes en `data/qa-studio/` y conserva capturas de las dos primeras paradas en `data/qa-studio/workspace-production/`.
 
 ### Siguientes entregas
 

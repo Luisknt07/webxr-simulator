@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {developShader} from './ScanDevelop.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
-import {loadPanorama} from './PanoramaTexture.js';
+import {decodeTourImage,loadPanorama} from './PanoramaTexture.js';
 
 // Directions stay in the visitor's world frame, independent of the Z/Y axis
 // of the survey. The same rotation and response drive the sky and the glazing.
@@ -136,6 +136,7 @@ export class ScanEnvironment {
   }
   async load(key,id){
     const e=this.engine,u=this.uniforms,park=key==='park';
+    const {signal}=this.request=new AbortController();
     const current=this.serial;
     const valid=()=>!e.closed&&this.key===key&&current===this.serial;
     let sky;
@@ -143,10 +144,10 @@ export class ScanEnvironment {
     try{
       const url=park?cloud.park:e.events.panoramaURL(id);
       if(!url)throw Error('Falta la imagen del entorno.');
-      sky=await loadPanorama(url,e.renderer,e.settings.detail==='light'?2048:4096);
+      sky=await loadPanorama(url,e.renderer,e.settings.detail==='light'?2048:4096,signal);
       if(!valid())return;
       if(park){
-        const image=new Image();image.src=cloud.terrain;await image.decode();
+        const image=await decodeTourImage(cloud.terrain,signal);
         if(!valid())return;
         // Give each tile its own mip chain. Sampling a packed atlas with fract()
         // caused the coarsest mip to bleed at every tile boundary.
@@ -168,6 +169,7 @@ export class ScanEnvironment {
     }finally{sky?.dispose();surfaces.forEach(t=>t.dispose());}
   }
   freeMaps(){
+    this.request?.abort();this.request=null;
     for(const slot of [this.uniforms.surroundings,this.uniforms.lawn,this.uniforms.paving]){
       slot.value?.dispose();slot.value=null;
     }

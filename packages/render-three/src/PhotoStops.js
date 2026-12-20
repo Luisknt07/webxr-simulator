@@ -1,4 +1,5 @@
 import {developShader} from './ScanDevelop.mjs';
+import {decodeTourImage} from './PanoramaTexture.js';
 import * as THREE from 'three';
 
 // The viewer levels the horizon. Account for the original roll when
@@ -126,6 +127,7 @@ export class PhotoStops {
     return nearest;
   }
   invalidate(){
+    this.request?.abort();
     this.endPassage();this.view=null;this.mesh.visible=false;
     this.serial=(this.serial||0)+1;
     this.uniforms.frameImage.value?.dispose();this.uniforms.frameImage.value=null;
@@ -143,9 +145,8 @@ export class PhotoStops {
     const serial=this.serial;
     const current=()=>!e.closed&&this.serial===serial&&(passage?this.passage===passage:this.view===view);
     try{
-      const image=new Image();image.decoding='async';
-      image.src=e.events.photoURL(view.photo.asset);
-      await image.decode();
+      const {signal}=this.request=new AbortController();
+      const image=await decodeTourImage(e.events.photoURL(view.photo.asset),signal);
       if(!current())return;
       if(view.photo.sphere&&Math.abs(image.naturalWidth/image.naturalHeight-2)>.02)throw Error('Proporción incorrecta.');
       let source=image;
@@ -193,6 +194,7 @@ export class PhotoStops {
   }
   endPassage(finish=false){
     if(!this.passage)return;
+    this.request?.abort();
     const u=this.uniforms;
     if(finish&&u.arrival.value){
       u.frameImage.value.dispose();
@@ -221,6 +223,7 @@ export class PhotoStops {
       this.serial=(this.serial||0)+1;
       this.view=view;this.mesh.visible=false;
       u.frameImage.value?.dispose();u.frameImage.value=null;u.amount.value=0;
+      this.request?.abort();
       this.pending=view?this.load(view):null;
       e.dirty=true;
     }
@@ -245,7 +248,7 @@ export class PhotoStops {
     if(!this.engine.closed)this.update(0,true);
   }
   dispose(){
-    this.endPassage();this.view=null;this.uniforms.frameImage.value?.dispose();
+    this.invalidate();
     this.mesh.geometry.dispose();this.mesh.material.dispose();this.engine.scene.remove(this.mesh);
   }
 }

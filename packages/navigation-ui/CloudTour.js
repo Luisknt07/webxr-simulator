@@ -23,7 +23,7 @@ function select(parent,label,choices,initial,onChange){
   return list;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,onSave,onClose,onPhoto}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,onSave,onClose,onPhoto,onFrame}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -674,7 +674,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         details.textContent=p?base+' · Suelo '+Number(p.floor.toFixed(4))+' · Cuadrícula '+(p.cell*p.scale).toFixed(2)+' m':base;
       },
       releaseStick,look:()=>{cancelAim();hint.hidden=true;},
-      frame:dt=>{if(ready){media.tick();director.update();group?.update(dt);nearby(dt);if(data.indoor&&!engine.flying)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
+      frame:dt=>{onFrame?.(dt);if(ready){media.tick();director.update();group?.update(dt);nearby(dt);if(data.indoor&&!engine.flying)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
       meta:m=>{
         if(m.gaussian&&!surfaceURL)representation.options[0].textContent='Gaussian Splatting 3D';
         details.textContent=m.format+(m.gaussian?' · 3DGS'+(m.dcOnly?' · Color base':m.terms?' · Color direccional':''):'')+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';

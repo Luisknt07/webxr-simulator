@@ -9,8 +9,8 @@ const byId = id => document.getElementById(id);
 const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-header'),{
   brand:document.querySelector('.viewer-brand'),actions:document.querySelector('.header-actions'),
   controls:{home:'#home-link',scenes:'#back-scenes',rooms:'#rooms-access',overview:'#overview',xr:'#xr-action button',menu:'#viewer-menu-toggle',account:'#workspace-link'},
-  passKey:code=>window.smartTwinViewer?.context.input.isMovementKey(code),
-  onInteract(){const c=window.smartTwinViewer&&window.smartTwinViewer.context;if(c){c.input.reset();if(c.desktopLook)c.desktopLook.unlock();}}
+  passKey:code=>window.smartTwinViewer?.context.input?.isMovementKey(code),
+  onInteract(){const c=window.smartTwinViewer?.context;c?.input?.reset();c?.desktopLook?.unlock();}
 });
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
@@ -96,6 +96,13 @@ function selectedTour(){
   return samples.tours.find(t=>t.slug===key);
 }
 
+function clearTourLink(){
+  if(!selectedTour())return;
+  const clean=new URL(window.location.href);
+  clean.searchParams.delete('recorrido');
+  window.history.replaceState(window.history.state,'',clean);
+}
+
 function showTours(screen){
   const host=document.querySelector('#'+screen+' .tour-picks');
   if(!host)return;
@@ -129,14 +136,19 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID) {
   const controller = new AbortController();
   loadingScene = controller;
   try {
-    const [{startDemo}, snapshot] = await Promise.all([
+    const [{startDemo,visitLinkedTour}, snapshot] = await Promise.all([
       id === 'original-hall'
         ? import(/* webpackChunkName: "museum-scene" */ './MuseumScene.js')
         : import(/* webpackChunkName: "demo-scene" */ './DemoScene.js'),
       fetchPublicScene(id, controller.signal)
     ]);
     if (!isCurrent()) return null;
-    return startDemo({configuration, snapshot, notice, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+    if(tourRequested && visitLinkedTour){
+      await visitLinkedTour({tour:tourRequested, snapshot, sceneFeatures, notice, signal:controller.signal});
+      if(!isCurrent())return null;
+      clearTourLink();
+    }
+    return await startDemo({configuration, snapshot, notice, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.sceneFeaturePolicy = sceneFeatures;
       browser.context.publicSceneId = id;
       activeBrowser = browser;
@@ -180,10 +192,7 @@ try {
     showScreen(screen, {loading}) {
       document.querySelector('.viewer-header').dataset.screen=screen;
       if(screen!=='demo'){
-        if(selectedTour()){
-          const clean=new URL(window.location.href);clean.searchParams.delete('recorrido');
-          window.history.replaceState(window.history.state,'',clean);
-        }
+        clearTourLink();
         showTours(screen);
       }
       gallery.hide(); byId('welcome').hidden = screen !== 'welcome';

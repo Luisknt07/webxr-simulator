@@ -1002,7 +1002,152 @@ async function checkHall(b, mobile) {
   return audit;
 }
 
+// Compare verified builds on the same HTTPS server settings. Sample both the
+// first usable view and the end of refinement, including requests from workers.
+async function measureTour(b,fixture,slug) {
+  await b.send('Page.navigate',{url:'about:blank'});
+  await b.until(()=>b.evaluate('location.href==="about:blank"'),'No se reinició la visita.');
+  const start=fixture.requests.length;
+  await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/?recorrido='+slug+'#demostracion'});
+  await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'No se inició el visor.');
+  const metrics=await b.call(async()=>{
+    const result={};
+    while(performance.now()<60000){
+      await new Promise(requestAnimationFrame);
+      const e=window.smartTwinViewer?.context?.sceneAudio?.cloudTour?.engine;
+      if(!e)continue;
+      result.openMs??=Math.round(performance.now());
+      if(e.meta)result.metaMs??=Math.round(performance.now());
+      if(e.drawn)result.pointsMs??=Math.round(performance.now());
+      const image=e.surface?.ready||e.gaussians?.mesh.visible&&Number(e.stage.dataset.gaussians)>1000;
+      if(!e.drawn||!image||e.stage.dataset.exhibits!=='4'||document.querySelector('.scan-flight').disabled)continue;
+      return {...result,readyMs:Math.round(performance.now()),mode:e.stage.dataset.appearance,
+        hallCanvases:document.querySelectorAll('#viewer canvas').length,
+        surface:performance.getEntriesByType('resource').filter(r=>/\/clouds\/[^/]+\.glb/.test(r.name))
+          .map(r=>({start:Math.round(r.startTime),end:Math.round(r.responseEnd)}))};
+    }
+    throw Error('Tiempo agotado al abrir el modelo. '+JSON.stringify(result));
+  });
+  const requests=fixture.requests.slice(start);
+  metrics.requests=requests.length;
+  metrics.requestedBytes=requests.reduce((n,r)=>n+(r.bytes||0),0);
+  metrics.hallRequests=requests.filter(r=>r.path.includes('/turismo/assets/')&&!r.path.includes('/clouds/')&&!r.path.endsWith('.ogg')).length;
+  metrics.final=await b.call(async()=>{
+    const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+    while(performance.now()<90000){
+      await new Promise(requestAnimationFrame);
+      if(!e.pending&&!e.replan&&e.renderer.getPixelRatio()===e.baseRatio&&
+         (e.settings.background!=='park'||e.stage.dataset.environment==='park'))
+        return {ms:Math.round(performance.now()),drawn:e.drawn,size:[e.canvas.width,e.canvas.height],camera:e.camera.position.toArray()};
+    }
+    throw Error('No se completó el refinamiento.');
+  });
+  return metrics;
+}
+
+async function checkTourLifecycle(b,fixture){
+  // Close from a live view and verify disposal before the hall is allocated.
+  const keep=()=>b.call(()=>{
+    const audio=smartTwinViewer.context.sceneAudio,engine=audio.cloudTour.engine;
+    window.checkReleased=()=>audio.disposed&&!audio.cloudTour&&!audio.voices.size&&!audio.loading.size&&
+      engine.closed&&!engine.canvas.isConnected&&!engine.tiles.size&&(!engine.surface||!engine.surface.maps);
+  });
+  await keep();
+  await clickSceneControl(b,'.scan-close',false);
+  await b.until(()=>b.evaluate('window.smartTwinViewer?.getStats().frameCount>2'),'No se recuperó la sala.',45000);
+  assert(await b.evaluate('checkReleased() && !location.search.includes("recorrido=") && smartTwinViewer.getStats().roomId==="hall" && document.querySelectorAll("#viewer canvas").length===1 && !document.querySelector(".st-scan")'));
+
+  await b.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await b.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+  const mobile=await measureTour(b,fixture,'apartamento');
+  assert.equal(mobile.hallCanvases,0);
+  await b.until(()=>b.evaluate('document.querySelector(".scan-stage").dataset.layer==="photo"'),'No se cargó la fotografía interior.');
+  await checkTransfer(b,true,false);
+  await clickSceneControl(b,'.scan-flight',true);
+  await checkTransfer(b,true,true);
+  await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.activated'),'No se activó el mezclador.');
+  await clickSceneControl(b,'.scan-info + button',true);
+  await b.until(()=>b.evaluate('smartTwinViewer.context.sceneAudio.ambienceMuted'),'No se silenció el recorrido.');
+  await keep();
+  await b.evaluate('location.hash="inicio"');
+  await b.until(()=>b.evaluate('!window.smartTwinViewer&&checkReleased()&&!document.querySelector(".st-scan")&&!document.getElementById("welcome").hidden'),'La visita no se liberó al salir.');
+  assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'),0);
+
+  // Abort in the same task that opens the dialog, before the first point tile.
+  await b.send('Page.addScriptToEvaluateOnNewDocument',{source:'const observer=new MutationObserver(()=>{if(document.querySelector(".st-scan[open]")){observer.disconnect();location.hash="inicio";}});observer.observe(document,{subtree:true,childList:true});'});
+  await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/?recorrido=edificio#demostracion'});
+  await b.until(()=>b.evaluate('location.hash==="#inicio"&&!!window.smartTwinGallery&&!window.smartTwinViewer&&!document.querySelector(".st-scan")&&!location.search.includes("recorrido=")'),'Se inició la sala tras cancelar el enlace.',18000);
+  assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'),0);
+  return mobile;
+}
+
+async function runTours() {
+  const {directory,manifest}=verifyPublic();
+  const output=path.resolve(__dirname,'../../data/qa-studio');
+  fs.mkdirSync(output,{recursive:true});
+  const report={bundle:manifest.bundleSha256,exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[],visits:[]};
+  const baseline=process.argv.find(a=>a.startsWith('--baseline='))?.slice(11);
+  const builds=[{name:'current',directory}];
+  if(baseline){
+    const prior=verifyPublic({root:path.resolve(baseline)});
+    report.baseline=prior.manifest.bundleSha256;
+    builds.unshift({name:'baseline',directory:prior.directory});
+  }
+  const repeats=baseline?5:1;
+  try{
+    for(const build of builds)build.fixture=await staticServer(build.directory,{ranges:true});
+    const options={certificate:require('./test-tls.cjs')(),chromeArgs:['--mute-audio'],renderBackend:process.platform==='win32'?'d3d11':'swiftshader'};
+    await withBrowser(options,report,async b=>{
+      await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+      await b.send('Network.setCacheDisabled',{cacheDisabled:true});
+      await b.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      for(let round=1;round<=repeats;round++){
+        for(const slug of ['edificio','apartamento','atelier']){
+          for(const {name,fixture} of round%2?builds:[...builds].reverse()){
+            const entry={name,slug,round};
+            report.visits.push(entry);
+            Object.assign(entry,await measureTour(b,fixture,slug));
+            if(round===1){
+              await b.call(()=>{
+                const sim=smartTwinViewer.context.sceneAudio.cloudTour.engine.simulation;
+                if(sim.playing)sim.toggle();
+                sim.seek(0);
+              });
+              await b.screenshot('tour-'+name+'-'+slug);
+            }
+            entry.trip=await b.call(async()=>{
+              const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+              const start=e.camera.position.clone(),time=performance.now();
+              document.querySelector('.st-scan nav button:nth-child(2)').click();
+              let firstMoveMs=null;
+              while(e.motion&&performance.now()-time<16000){
+                await new Promise(requestAnimationFrame);
+                if(firstMoveMs===null&&!start.equals(e.camera.position))firstMoveMs=Math.round(performance.now()-time);
+              }
+              return {firstMoveMs,ms:Math.round(performance.now()-time),finished:!e.motion&&!start.equals(e.camera.position),gl:e.renderer.getContext().getError()};
+            });
+            if(round===1)await b.screenshot('tour-'+name+'-'+slug+'-second');
+            console.log(name,slug,round,entry.readyMs,entry.final.ms,entry.requestedBytes,entry.hallRequests);
+            assert(entry.trip.finished&&entry.trip.gl===0,'No terminó el primer trayecto.');
+            if(name==='current'){
+              assert.equal(entry.hallCanvases,0);
+              assert.equal(entry.hallRequests,0);
+            }
+          }
+        }
+      }
+      if(!baseline)report.mobile=await checkTourLifecycle(b,builds[0].fixture);
+    });
+    assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(report.failedRequests,[]);
+    for(const {fixture} of builds)assert.deepEqual(fixture.requests.filter(r=>r.status>=400),[]);
+  }finally{
+    await Promise.all(builds.map(build=>build.fixture?.close()));
+    fs.writeFileSync(path.join(output,(baseline?'tour-compare-':'tour-loading-')+report.bundle.slice(0,12)+'.json'),JSON.stringify(report,null,2));
+  }
+}
+
 async function run() {
+  if(process.argv.includes('--tours'))return runTours();
   const {directory,manifest} = verifyPublic();
   const fixture = await staticServer(directory);
   fixture.certificate = require('./test-tls.cjs')();

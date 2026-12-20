@@ -9,6 +9,25 @@ import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 
 import * as THREE from 'three';
 import {PhotoStops,calibratedLens,frameLens} from '../../packages/render-three/src/PhotoStops.js';
+import {decodeTourImage} from '../../packages/render-three/src/PanoramaTexture.js';
+
+test('leaving a view cancels only in-flight photographs and leaves decoded textures intact',async t=>{
+  const original=globalThis.Image;
+  t.after(()=>{if(original)globalThis.Image=original;else delete globalThis.Image;});
+  const detached=[];
+  globalThis.Image=class {
+    decode(){return this.src==='complete'?Promise.resolve():new Promise((_,reject)=>{this.cancel=reject;});}
+    removeAttribute(name){assert.equal(name,'src');detached.push(this.src);this.cancel(new DOMException('cancelled','AbortError'));}
+  };
+  const controller=new AbortController();
+  const loaded=await decodeTourImage('complete',controller.signal);
+  const pending=decodeTourImage('pending',controller.signal);
+  controller.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  await assert.rejects(decodeTourImage('never-started',controller.signal),{name:'AbortError'});
+  assert.equal(loaded.src,'complete');
+  assert.deepEqual(detached,['pending']);
+});
 
 test('All corners stay inside the calibrated image when leveling roll on desktop, mobile and 8K',()=>{
   for(const aspect of [16/9,1,9/19.5])for(const angle of [0,.09,.6,Math.PI/2]){

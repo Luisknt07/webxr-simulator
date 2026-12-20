@@ -21,12 +21,12 @@ bool excluded(vec3 p){
   return false;
 }`;
 
-function release(root){
+function release(root,keep){
   const disposed=new Set();
   root?.traverse(node=>{
     node.geometry?.dispose();
     for(const mat of [].concat(node.material||[])){
-      for(const value of Object.values(mat))if(value?.isTexture&&!disposed.has(value)){
+      for(const value of Object.values(mat))if(value?.isTexture&&!disposed.has(value)&&!keep?.has(value)){
         disposed.add(value);value.dispose();value.image?.close?.();
       }
       mat.dispose();
@@ -77,6 +77,8 @@ const fragmentShader=clipping+lightingShader+`
 uniform sampler2D atlas;
 uniform vec3 albedo;
 uniform mat3 transform;
+uniform bool solid;
+uniform bool soffit;
 #ifdef USE_COLOR
   varying vec3 baked;
 #endif
@@ -86,17 +88,19 @@ varying vec2 st;
   varying vec3 surfaceNormal;
   varying vec3 sight;
   uniform float rough;
+  uniform bool fixture;
+  uniform bool glass;
 #endif
 varying vec3 site;
 varying vec3 eye;
 void main(){
   if(excluded(relativePosition(local)))discard;
   vec3 c=albedo;
-  #ifndef SOLID
+  if(!solid){
     vec4 texel=texture2D(atlas,(transform*vec3(st,1.)).xy);
     if(texel.a<.3)discard;
     c*=texel.rgb;
-  #endif
+  }
   #ifdef USE_COLOR
     // glTF vertex colors are linear even on a photographic sRGB material.
     c*=mix(12.92*baked,1.055*pow(baked,vec3(1./2.4))-.055,step(vec3(.0031308),baked));
@@ -108,20 +112,19 @@ void main(){
     if(w>.999)discard;
     if(w>0.)c=mix(c,backgroundColor(normalize(site-eye),eye),w);
   }
-  #ifdef SOFFIT
+  if(soffit){
     vec2 pos=site.xz*meters;
     float x=abs(pos.x);
     vec2 radial=vec2(x<2.2?x:mod(x+.713,1.426)-.713,pos.y-21.396);
     float ao=1.-.33*exp(-13.*length(radial));
     c*=ao*(.79+.21*smoothstep(20.95,22.05,pos.y));
-  #endif
+  }
   #ifdef COATED
     vec3 incident=normalize(sight),n=normalize(surfaceNormal);
-    #ifdef FIXTURE
+    if(fixture){
       float diffuse=.58+.23*max(0.,dot(n,normalize(vec3(.8,.16,.6))))+.2*max(0.,n.z);
       c*=mix(diffuse,1.09,smoothstep(.73,.95,-n.y));
-    #else
-    if(hasSky&&reflectivity>0.){
+    }else if(hasSky&&reflectivity>0.){
       vec3 ref=reflect(incident,n);
       // Intersect a finite reflection probe so window reflections shift
       // with translation as well as angle. Both eyes use their own ray.
@@ -130,7 +133,7 @@ void main(){
       vec3 direction=normalize(p+ref*(sqrt(max(.001,1.-dot(p,p)+b*b))-b));
       vec3 spec=skyColor(direction,rough*3.);
       float grazing=pow(1.-clamp(abs(dot(incident,n)),0.,1.),5.);
-      #ifdef GLASS
+      if(glass){
         float amount=reflectivity*(.46+.54*grazing);
         vec3 coat=spec*vec3(.76,.813,.875);
         if(lot){
@@ -141,32 +144,60 @@ void main(){
           coat*=.79+.21*smoothstep(.0,.25,-direction.y);
         }
         c=mix(c,coat,amount);
-      #else
+      }else{
         float amount=reflectivity*(.82-.56*rough+.14*grazing);
         float occlusion=mix(.62,1.,smoothstep(-.7,.25,ref.y));
         c=mix(c,mix(spec,vec3(dot(spec,vec3(.22,.71,.07))),.58)*occlusion,amount);
-      #endif
+      }
     }
-    #endif
   #endif
   gl_FragColor=vec4(develop(c),1.);
 }`;
+
+// A near-native 8K resize can block the main thread for seconds when the
+// browser resamples on the CPU. Keep the target dimensions and let the
+// browser transfer the canvas backing store directly to the WebGL texture.
+async function resizeAtlas(image,factor){
+  const width=Math.max(1,Math.round(image.width*factor));
+  const height=Math.max(1,Math.round(image.height*factor));
+  if(factor>.75&&width*height>4096*4096&&typeof OffscreenCanvas==='function'){
+    try{
+      const canvas=new OffscreenCanvas(width,height);
+      const ctx=canvas.getContext('2d');
+      if(ctx&&canvas.transferToImageBitmap&&'imageSmoothingQuality' in ctx){
+        ctx.imageSmoothingQuality='high';
+        ctx.drawImage(image,0,0,width,height);
+        if(!ctx.isContextLost?.())return canvas.transferToImageBitmap();
+      }
+    }catch(_){/* Fall back on devices with a smaller 2D canvas limit. */}
+  }
+  return createImageBitmap(image,{resizeWidth:width,resizeHeight:height,resizeQuality:'high'});
+}
 
 // The surface is a photographic layer. Point buffers stay authoritative for
 // contact, focus, shared positions and the height/monochrome analysis modes.
 export class CloudSurface {
   constructor(engine,url){
-    this.engine=engine;this.url=url;this.abort=new AbortController();
+    this.engine=engine;this.abort=new AbortController();
+    // Start the GLB transfer alongside the scan. Its transform still needs the
+    // authoritative point-cloud bounds, which can arrive after the download.
+    this.download=fetch(url,{signal:this.abort.signal}).then(response=>{
+      if(!response.ok)throw Error('No se pudo leer el GLB.');
+      return response.arrayBuffer();
+    }).then(bytes=>({bytes}),error=>({error}));
   }
   async load(){
+    if(!this.download)return;
+    const transfer=this.download;
+    this.download=null;
     const e=this.engine;
     const draco=new DRACOLoader().setDecoderPath('packages/render-three/vendor/');
     let scene;
     try{
-      const response=await fetch(this.url,{signal:this.abort.signal});
-      if(!response.ok)throw Error('No se pudo leer el GLB.');
-      const bytes=await response.arrayBuffer();readSurface(bytes);
+      const {bytes,error}=await transfer;
       if(e.closed)return;
+      if(error)throw error;
+      readSurface(bytes);
       const loader=new GLTFLoader().setDRACOLoader(draco);
       const gltf=await new Promise((ok,fail)=>loader.parse(bytes,'',ok,fail));
       scene=gltf.scene;
@@ -195,14 +226,12 @@ export class CloudSurface {
         const metal=mesh.material.metalness>.6||/steel|metal|acero|chrome|alumini/i.test(name);
         const lamp=name==='Luminarias de acceso',coated=glass||metal||lamp;
         if(coated&&!geometry.attributes.normal)geometry.computeVertexNormals();
-        const defines={};
-        if(!map)defines.SOLID=1;
-        if(coated)defines.COATED=1;
-        if(glass)defines.GLASS=1;
-        if(lamp)defines.FIXTURE=1;
-        if(name==='Alero')defines.SOFFIT=1;
+        // Share shader programs across surface finishes. Only coated materials
+        // require normals. Uniform branches are constant across a draw call.
+        const defines=coated?{COATED:1}:{};
         const albedo=mesh.material.color?.clone().convertLinearToSRGB()||new THREE.Color(1,1,1);
         const uniforms={...e.uniforms,...e.environment.uniforms,atlas:{value:map||null},transform:{value:map?.matrix||new THREE.Matrix3()},
+          solid:{value:!map},soffit:{value:name==='Alero'},glass:{value:glass},fixture:{value:lamp},
           albedo:{value:albedo},rough:{value:mesh.material.roughness??(glass ? .035 : .28)}};
         const material=new THREE.ShaderMaterial({uniforms,defines,vertexShader,fragmentShader,side:THREE.DoubleSide,
           vertexColors:geometry.attributes.color?THREE.VertexColors:THREE.NoColors});
@@ -217,12 +246,15 @@ export class CloudSurface {
       for(const map of maps){
         const image=map.image,factor=Math.min(1,cap/Math.max(image.width,image.height),atlasScale);
         if(factor<1&&window.createImageBitmap){
-          map.image=await createImageBitmap(image,{resizeWidth:Math.round(image.width*factor),resizeHeight:Math.round(image.height*factor),resizeQuality:'high'});
+          map.image=await resizeAtlas(image,factor);
+          if(e.closed)return;
         }
         map.needsUpdate=true;
       }
       if(e.closed)return;
-      this.source=scene;scene=null;
+      // The runtime meshes own transformed geometry. Keep only the referenced
+      // atlases, releasing the original glTF geometry and unused materials.
+      this.maps=maps;
       e.world.add(group);this.ready=true;e.update();
     }catch(error){
       if(!e.closed){
@@ -231,16 +263,17 @@ export class CloudSurface {
       }
     }finally{
       draco.dispose();
-      release(scene);
+      release(scene,this.maps);
       if(e.closed)this.dispose();
     }
   }
   dispose(){
-    this.abort.abort();this.ready=false;
+    this.abort.abort();this.download=null;this.ready=false;
     if(this.group){
       this.engine.world.remove(this.group);
       release(this.group);this.group=null;
     }
-    release(this.source);this.source=null;
+    for(const map of this.maps||[]){map.dispose();map.image?.close?.();}
+    this.maps=null;
   }
 }
