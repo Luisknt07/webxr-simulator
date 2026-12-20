@@ -50,7 +50,12 @@ class CloudXR {
   }
   start(){
     const e=this.engine,xr=e.renderer.xr;
+    // A named stop can still be in transit when the headset opens. Resolve
+    // it against the headset clearance before the first proximity update.
+    const destination=e.motion?.destination;
     this.ui.media?.close();this.ui.enterWalk();e.xr=this;this.ui.stop();e.motion=null;e.clearMovement();e.control.enabled=false;
+    e.bodySize(true);
+    if(e.onFoot&&e.plan)e.stand();
     this.scale=e.contacts.scale;
     this.desktopFov=e.camera.fov;
     e.camera.fov=122;e.camera.zoom=1;e.camera.aspect=1.35;e.camera.updateProjectionMatrix();
@@ -64,7 +69,7 @@ class CloudXR {
     this.session.addEventListener('squeeze',this.previous);
     this.space=xr.getReferenceSpace();
     this.space.addEventListener?.('reset',this.trackingReset);
-    this.jump(e.pose());
+    if(!destination||!e.onFoot||!e.navigate(destination))this.jump(e.pose());
     xr.enabled=true;
     xr.setAnimationLoop((time,frame)=>{
       if(!frame||e.closed||e.xr!==this)return;
@@ -258,6 +263,7 @@ class CloudXR {
     e.camera.fov=this.desktopFov;e.control.enabled=!e.walking;
     if(!e.closed)requestAnimationFrame(()=>{
       if(e.closed||e.xr)return;
+      e.bodySize(false);
       if(e.settings.indoor&&e.onFoot)e.stand();
       e.size();e.control.update();e.dirty=e.replan=true;
     });

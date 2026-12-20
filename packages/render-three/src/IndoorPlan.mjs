@@ -51,7 +51,7 @@ function bracketFloor(grid,hits,width,height,radius,cuts,plan,vertical,ground){
 }
 
 export class IndoorPlan {
-  constructor(meta,contacts,settings){
+  constructor(meta,contacts,settings,clearance=.26){
     const {vertical,tiles,scale,bounds,cuts,boxes,enabled}=contacts;
     this.gaussian=!!meta.gaussian;
     const {floor,eye}=settings.indoor;
@@ -84,13 +84,20 @@ export class IndoorPlan {
       }
     }
     // Patch isolated sample gaps only. Unknown space outside a scan cannot
-    // become a shortcut. Keep room for the same 26 cm radius as CloudContacts.
+    // become a shortcut. The clearance ring is independent of floor support.
     for(let j=nx+1;j<grid.length-nx-1;j++){
       if(grid[j]===WALL)continue;
       if(hits[j]||hits[j-1]+hits[j+1]+hits[j-nx]+hits[j+nx]>=3)grid[j]=FREE;
     }
     if(this.gaussian&&stride<=.13)bracketFloor(grid,hits,nx,nz,Math.floor(.45/stride),cuts,this,vertical,ground);
-    const radius=.26/stride+.55,reach=Math.floor(radius);
+    this.setClearance(clearance);
+  }
+  setClearance(metres){
+    if(this.clearance===metres)return;
+    const {grid,width:nx}=this;
+    if(this.clearance)for(let j=0;j<grid.length;j++)if(grid[j]===EDGE)grid[j]=FREE;
+    this.clearance=metres;
+    const radius=metres/(this.cell*this.scale)+.55,reach=Math.floor(radius);
     for(let j=0;j<grid.length;j++)if(grid[j]===WALL){
       for(let y=-reach;y<=reach;y++)for(let x=-reach;x<=reach;x++){
         if(x*x+y*y>radius*radius||j%nx+x<0||j%nx+x>=nx)continue;

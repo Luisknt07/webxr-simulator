@@ -314,6 +314,40 @@ async function checkCloudTour(b,mobile){
   return n;
 }
 
+async function checkTransfer(b,mobile,flight){
+  const point=await b.call(flight=>{
+    const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+    const r=e.canvas.getBoundingClientRect();
+    for(const h of flight?[.32,.43,.5]:[.64,.57,.49])for(const w of [.67,.5,.42,.55,.75]){
+      const x=Math.round(r.left+w*r.width),y=Math.round(r.top+h*r.height);
+      if(document.elementFromPoint(x,y)!==e.canvas||e.exhibits.hit(x,y)!=null)continue;
+      const path=e.pointAt(x,y);
+      if(path?.length>.25)return {x,y};
+    }
+  },flight);
+  assert(point,'No hay destino alcanzable.');
+  const read=()=>b.call(()=>{
+    const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+    return e.camera.position.clone().multiplyScalar(e.contacts.scale).toArray();
+  });
+  const start=await read();
+  await pressPoint(b,point,mobile);
+  assert(await b.evaluate('!document.querySelector(".scan-destination").hidden&&!smartTwinViewer.context.sceneAudio.cloudTour.engine.motion'));
+  assert.deepEqual(await read(),start);
+  // A single confirmed pair must work on both the touch and mouse paths.
+  await pressPoint(b,point,mobile);
+  await b.until(()=>b.call(p=>{
+    const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+    return !e.motion&&e.camera.position.clone().multiplyScalar(e.contacts.scale).toArray().some((x,i)=>Math.abs(x-p[i])>.08);
+  },start),'No se avanzó con doble clic o doble toque.');
+  const end=await read();
+  assert(Math.hypot(...end.map((x,i)=>x-start[i]))<=4.001);
+  if(!flight)assert(Math.abs(end[1]-start[1])<.0001);
+  assert(!await b.evaluate('!!document.querySelector(".scan-floor.expanded")'));
+  await clickSceneControl(b,'.scan-tools button:first-child',mobile);
+  await b.until(()=>b.evaluate('!smartTwinViewer.context.sceneAudio.cloudTour.engine.motion'),'No se recuperó la vista inicial.',12000);
+}
+
 async function checkApartment(b,mobile){
   const click=sel=>clickSceneControl(b,sel,mobile);
   assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>/apartamento[.](laz|glb)/.test(e.name))'),'Se descargó el apartamento antes de abrirlo.');
@@ -324,8 +358,10 @@ async function checkApartment(b,mobile){
   await click('#menu-apartment');
   await b.until(()=>b.evaluate('document.querySelector(".scan-stage")?.dataset.appearance==="surface" && !document.querySelector(".scan-walk").hidden'),'No se inició el recorrido interior.',45000);
   await b.until(()=>b.evaluate('document.querySelector(".scan-stage").dataset.layer==="photo"'),'Falta la foto anclada del comedor.');
+  await checkTransfer(b,mobile,false);
   await click('.scan-flight');
   assert(await b.evaluate('document.querySelector(".scan-stage").dataset.navigation==="flight"&&document.querySelector(".scan-walk [data-code=KeyE]").offsetWidth>0'));
+  await checkTransfer(b,mobile,true);
   await click('.scan-walk-mode');
   assert(await b.evaluate('document.querySelector(".scan-stage").dataset.navigation==="walk"&&!document.querySelector(".scan-walk [data-code=KeyE]").offsetWidth'));
   await click('.scan-floor-area');
@@ -342,6 +378,11 @@ async function checkApartment(b,mobile){
     await b.call(()=>{document.querySelector('.scan-stage canvas').getContext('webgl2').makeXRCompatible=async()=>{};});
     await click('.scan-xr');
     await b.until(()=>b.evaluate('qaCloudXR.frames>5 && qaCloudXR.eyes.size===2'),'Falta la vista interior en RV.',12000);
+    assert(await b.call(()=>{
+      const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+      const {x,y,z}=e.camera.position,[u,v,w]=e.settings.views[1].pos;
+      return e.plan.clearance===.26&&Math.hypot(x-u,y-v,z-w)*e.contacts.scale<.05;
+    }),'La entrada en RV perdió el destino confirmado en el plano.');
     await b.call(()=>{qaCloudXR.emit('squeeze');});
     await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'),'No volvió al comedor.');
     await click('.scan-xr');

@@ -116,5 +116,5 @@ export function indoorMap(scene,engine,locate,edit,go){
     confirm.textContent=preview?'Ir aquí':'Colocar aquí';confirm.hidden=false;
     last='';draw();
   }
-  return {set,draw,preview:p=>{expand(true);select(p);},reset:()=>{last='';if(open)expand(false);},escape:()=>{if(!open)return false;expand(false);return true;}};
+  return {set,draw,reset:()=>{last='';if(open)expand(false);},escape:()=>{if(!open)return false;expand(false);return true;}};
 }

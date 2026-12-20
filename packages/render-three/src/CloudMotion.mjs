@@ -20,6 +20,7 @@ export class CloudMotion {
     this.reduced=reduced;
     this.velocity=new Vector3();
     this.speed=this.sensitivity=1;
+    this.transfer=reduced?'instant':'glide';this.range=4;
     this.reset();
   }
   reset(){
@@ -30,7 +31,7 @@ export class CloudMotion {
   get active(){return !!(this.moving||this.yaw||this.pitch||this.wheel);}
   look(dx,dy,width,height,touch){
     const frame=touch?Math.max(290,Math.min(width,height)):Math.max(360,height);
-    const gain=(touch?2.05:1.76)*this.sensitivity/frame;
+    const gain=(touch?1.65:1.35)*this.sensitivity/frame;
     this.yaw-=dx*gain;
     this.pitch-=dy*gain;
   }
@@ -86,4 +87,89 @@ export function roundCorners(route,plan){
   let length=0;
   const times=points.map((p,i)=>length+=i?p.distanceTo(points[i-1])*plan.scale:0);
   return {points,times,length};
+}
+
+// Treat the two releases as one deliberate gesture. A drag or second
+// finger invalidates the entire pair, even if it returns to the start.
+export const slop=type=>type==='touch'?9:type==='pen'?6:4;
+export class TravelGesture {
+  reset(){this.press=this.first=null;}
+  down(e){
+    if(this.press||!e.isPrimary||e.button!==0){this.reset();return;}
+    this.press={id:e.pointerId,x:e.clientX,y:e.clientY,type:e.pointerType,time:e.timeStamp};
+  }
+  move(e){
+    const p=this.press;
+    if(p&&p.id===e.pointerId&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>slop(p.type))this.reset();
+  }
+  up(e){
+    this.move(e);
+    const p=this.press,time=e.timeStamp,first=this.first;
+    this.press=null;
+    if(!p||p.id!==e.pointerId||time-p.time>(p.type==='touch'?390:320)){
+      this.reset();return 0;
+    }
+    const touch=p.type==='touch';
+    if(first&&first.type===p.type&&time-first.time<=(touch?385:325)&&
+        Math.hypot(e.clientX-first.x,e.clientY-first.y)<=(touch?22:10)){
+      this.reset();return 2;
+    }
+    this.first={x:e.clientX,y:e.clientY,time,type:p.type};
+    return 1;
+  }
+}
+
+// Contact positions and saved poses use normalized coordinates. Travel
+// lengths, clearances and the maximum advance are always measured in metres.
+export function pointRoute(start,ray,contacts,plan,flight,body,limit,eye){
+  const scale=contacts.scale,dir=ray.clone();
+  if(!flight)dir.y=0;
+  const horizontal=dir.length();
+  if(horizontal<.035)return;
+  dir.normalize();
+  const ground=!flight&&ray.y<-.01?eye/-ray.y:Infinity;
+  const hit=contacts.firstEcho(start.clone().multiplyScalar(scale),ray,Math.min(ground,(limit+1.45)/horizontal),flight?.12:.08);
+  // Aiming at the ground selects the foot position. A wall or an object
+  // requests a viewing position in front of that surface.
+  const floorHit=!flight&&hit!=null&&Math.abs(eye+hit*ray.y)<.15;
+  // Leave a useful view of a surface at the end of a long move. The next
+  // click is a finer approach instead of another full stride into the wall.
+  const depth=hit*horizontal;
+  const stop=clamp(depth*(flight?.32:.22),flight?.38:.32,flight?1.45:1.05);
+  const approach=hit==null||floorHit?Infinity:depth-stop;
+  const metres=Math.min(limit,ground*horizontal,approach);
+  if(metres<.12)return;
+  const delta=dir.multiplyScalar(metres/scale);
+  if(plan&&!flight){
+    const goal=start.clone().add(delta),end=plan.snap(goal.x,goal.z,.20);
+    if(end&&plan.clear(start,end,true)){
+      const path=plan.route(start,end);
+      if(path&&path.length>=.12&&path.length<=Math.min(limit+.001,metres+1.2)){
+        return roundCorners(path,plan);
+      }
+    }
+    // Stop on this side of an intervening wall or floor gap. Never use a
+    // free point on the opposite side just because it was closer to the tap.
+    let lo=0,hi=1;
+    for(let i=0;i<10;i++){
+      const mid=(lo+hi)/2;
+      if(plan.clear(start,goal.copy(start).addScaledVector(delta,mid)))lo=mid;else hi=mid;
+    }
+    delta.multiplyScalar(lo);
+  }else{
+    const reach=contacts.reach(start,delta,body);
+    // A sparse cloud can miss the centre ray but still touch the camera.
+    const room=flight&&reach<1?clamp((reach*metres-.35)*.26,0,1):0;
+    delta.multiplyScalar(reach-room/metres);
+  }
+  const length=delta.length()*scale;
+  if(length<.12||start.clone().add(delta).length()>12)return;
+  return {points:[start.clone(),start.clone().add(delta)],times:[0,length],length};
+}
+
+// Ease both ends, retaining a constant velocity through the main leg.
+export function stepDistance(t){
+  const ramp=.24,u=clamp(t,0,1),v=Math.min(u,1-u);
+  const d=(v<ramp?v*v/(2*ramp):v-ramp/2)/(1-ramp);
+  return u<.5?d:1-d;
 }

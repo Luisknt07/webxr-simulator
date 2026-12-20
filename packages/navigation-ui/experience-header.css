@@ -740,3 +740,17 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
   .scan-director-controls,.scan-reading{gap:4px}
   .st-scan .scan-director-controls button{font-size:12px;padding-inline:4px}
 }
+
+/* Projected travel cue. Buttons, exhibits and thumb controls keep their hit areas. */
+.scan-destination{--ring:#80ffe2;position:absolute;z-index:1;width:0;height:0;pointer-events:none;user-select:none}
+.scan-destination::before,.scan-destination::after{position:absolute;content:"";border-radius:50%;transform:translate(-50%,-50%)}
+.scan-destination::before{width:40px;height:23px;background:#05273342;border:2px solid var(--ring);box-shadow:0 0 0 1px #002b36a6,0 3px 10px #072a344d,inset 0 0 0 4px #032a3538}
+.scan-destination.air::before{width:32px;height:32px}
+.scan-destination::after{width:6px;height:6px;box-shadow:0 0 0 2px #092933b5;background:var(--ring)}
+.scan-destination.blocked{--ring:#ffcd85}
+.scan-destination.blocked::after{width:15px;height:3px;border-radius:4px}
+.scan-destination span{position:absolute;bottom:27px;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ring);background:#071f2aee;border:1px solid #a5d8df66;border-radius:18px;padding:5px 10px}
+@media(prefers-reduced-motion:no-preference){
+  .scan-destination.confirmed{animation:scan-land .5s ease-out forwards}
+  @keyframes scan-land{0%{opacity:1}45%{opacity:.95}100%{opacity:0}}
+}

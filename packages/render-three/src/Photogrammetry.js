@@ -1,5 +1,5 @@
 import {ScanSimulation} from './ScanSimulation.js';
-import {CloudMotion,response,roundCorners} from './CloudMotion.mjs';
+import {CloudMotion,response,roundCorners,pointRoute,slop,stepDistance} from './CloudMotion.mjs';
 import {MotionResolution,developShader,developUniforms,syncDevelop} from './ScanDevelop.mjs';
 import {PhotoStops,calibratedLens,frameLens} from './PhotoStops.js';
 import {ScanEnvironment} from './ScanEnvironment.js';
@@ -8,7 +8,7 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {GaussianSurface} from './GaussianSurface.js';
 import {CloudSurface,clipping} from './CloudSurface.js';
 import {IndoorPlan} from './IndoorPlan.mjs';
-import {CloudContacts} from './CloudContacts.mjs';
+import {CloudContacts,walkBody,flyBody,xrBody} from './CloudContacts.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
 
 const V=THREE.Vector3;
@@ -374,7 +374,7 @@ export class Photogrammetry {
     clearTimeout(this.planTimer);this.planTimer=null;
     this.plan=null;
     if(settings.indoor&&meta&&contacts.tiles.size){
-      this.plan=new IndoorPlan(meta,contacts,settings);
+      this.plan=new IndoorPlan(meta,contacts,settings,this.xr?xrBody.radius:walkBody.radius);
       if(this.onFoot&&!this.xr)this.stand();
     }
     this.dirty=true;
@@ -407,6 +407,7 @@ export class Photogrammetry {
       finish?.();return true;
     }
     this.walkRoute(route,target,finish);
+    if(this.motion)this.motion.destination=dest;
     return true;
   }
   walkRoute(route,aim,finish){
@@ -588,15 +589,59 @@ export class Photogrammetry {
   interrupt(){
     this.simulation.unfocus();this.motion=null;this.events.interrupt();
   }
-  floorAt(x,y){
-    if(!this.plan||!this.walking||this.xr)return;
+  // Repaint the map when switching to the tracked body in a headset.
+  bodySize(immersive){
+    const radius=immersive?xrBody.radius:walkBody.radius;
+    if(!this.plan||this.plan.clearance===radius)return;
+    this.plan.setClearance(radius);
+    this.events.plan?.(this.plan);
+  }
+  pointAt(x,y){
+    if(!this.walking||this.xr||this.dome||!this.drawn||this.exporting||this.drive.transfer==='off')return;
+    if(this.onFoot&&this.settings.indoor&&!this.plan)return;
     const box=this.canvas.getBoundingClientRect(),p=this.camera.position;
-    const dir=new V((x-box.left)*2/box.width-1,1-(y-box.top)*2/box.height,.5)
+    this.camera.updateMatrixWorld();
+    const ray=new V((x-box.left)*2/box.width-1,1-(y-box.top)*2/box.height,.5)
       .unproject(this.camera).sub(p).normalize();
-    if(dir.y>=-.015)return;
-    const t=this.settings.indoor.eye/(-dir.y*this.contacts.scale);
-    const hit=this.plan.snap(p.x+t*dir.x,p.z+t*dir.z,0);
-    if(hit&&this.plan.clear(p,hit,true))return hit;
+    const route=pointRoute(p,ray,this.contacts,this.plan,this.flying,this.flying?flyBody:walkBody,
+      this.drive.range,this.settings.indoor?.eye||1.6);
+    if(route)route.ray=ray;
+    return route;
+  }
+  get transferring(){return !!this.motion?.manual;}
+  transfer(route){
+    if(!route||!this.walking||this.xr||this.dome||this.exporting)return;
+    this.interrupt();this.clearMovement();
+    const {camera,control,contacts,drive,flying}=this;
+    const {points,times,length,ray}=route,plan=this.onFoot&&this.plan;
+    const p=camera.position,forward=camera.getWorldDirection(new V());
+    const distance=control.target.distanceTo(p);
+    const yaw=d=>Math.atan2(d.x,-d.z),pitch=d=>Math.asin(clamp(d.y,-1,1));
+    const a=yaw(forward),b=pitch(forward),turn=yaw(ray)-a;
+    const pan=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.52,.52);
+    const tilt=flying?clamp(pitch(ray)-b,-.36,.36):0;
+    const began=performance.now(),duration=(285+Math.min(1120,185*length))/drive.speed;
+    const next=new V(),direction=new V();
+    let i=1;
+    const advance=now=>{
+      const t=clamp((now-began)/duration,0,1),d=stepDistance(t)*length;
+      while(i<points.length-1&&times[i]<d)i++;
+      next.copy(points[i-1]).lerp(points[i],clamp((d-times[i-1])/Math.max(1e-9,times[i]-times[i-1]),0,1));
+      // Tiles may arrive during a transfer. Recheck new geometry before
+      // advancing, including the case of a single reduced-motion frame.
+      if(plan?this.plan!==plan&&!this.plan?.clear(p,next):
+          contacts.reach(p,next.clone().sub(p),flying?flyBody:walkBody)<1){
+        this.interrupt();this.events.blocked();return;
+      }
+      const blend=t*t*(3-2*t),h=a+pan*blend,v=clamp(b+tilt*blend,-1.54,1.54);
+      direction.set(Math.sin(h)*Math.cos(v),Math.sin(v),-Math.cos(h)*Math.cos(v));
+      p.copy(next);control.target.copy(p).addScaledVector(direction,distance);
+      control.update();this.dirty=this.replan=true;
+      if(t===1)this.motion=null;
+    };
+    advance.manual=true;
+    this.motion=advance;
+    if(drive.reduced||drive.transfer==='instant')advance(began+duration+1);
   }
   surfaceAt(x,y){
     if(this.xr||!this.meta)return;
@@ -665,16 +710,20 @@ export class Photogrammetry {
     });
     control.addEventListener('end',()=>{this.orbitEnd=performance.now()+360;});
     canvas.addEventListener('pointerdown',e=>{
-      if((!this.walking&&!this.dome)||this.pointer||this.exporting||this.xr)return;
+      if((!this.walking&&!this.dome)||this.pointer||e.button!==0||this.exporting||this.xr)return;
       this.interrupt();canvas.setPointerCapture(e.pointerId);
       this.pointer={id:e.pointerId,x:e.clientX,y:e.clientY};
     });
     canvas.addEventListener('pointermove',e=>{
       const p=this.pointer;
       if(!p||p.id!==e.pointerId)return;
-      if(!p.dragging&&e.pointerType==='touch'&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<4)return;
-      p.dragging=true;
-      drive.look(e.clientX-p.x,e.clientY-p.y,canvas.clientWidth,canvas.clientHeight,e.pointerType==='touch');
+      let dx=e.clientX-p.x,dy=e.clientY-p.y;
+      if(!p.dragging){
+        const d=Math.hypot(dx,dy),dead=slop(e.pointerType);
+        if(d<=dead)return;
+        dx*=1-dead/d;dy*=1-dead/d;p.dragging=true;
+      }
+      drive.look(dx,dy,canvas.clientWidth,canvas.clientHeight,e.pointerType==='touch');
       p.x=e.clientX;p.y=e.clientY;
     });
     const release=e=>{if(this.pointer?.id===e.pointerId)this.pointer=null;};
@@ -731,7 +780,7 @@ export class Photogrammetry {
       .addScaledVector(right,axis('KeyD','KeyA')+(this.stick?.x||0));
     if(!this.onFoot)desired.y+=axis('KeyE','KeyQ');
     const delta=drive.step(desired.clampLength(0,1).multiplyScalar(speed),dt);
-    if(this.walking&&wheel)delta.addScaledVector(f,wheel*stride*.125*drive.speed);
+    if(this.walking&&wheel)delta.addScaledVector(f,wheel*stride*.09*drive.speed);
     if(delta.lengthSq())this.travel(delta);
   }
   travel(delta,physical=false){
@@ -739,7 +788,7 @@ export class Photogrammetry {
     const indoor=this.settings.indoor&&this.onFoot;
     if(indoor&&!this.plan)return;
     const dy=delta.y;
-    const blocked=indoor?this.plan.slide(start,delta):this.contacts.slide(start,delta);
+    const blocked=indoor?this.plan.slide(start,delta):this.contacts.slide(start,delta,this.xr?xrBody:this.flying?flyBody:walkBody);
     if(indoor&&physical)delta.y=dy;
     if(blocked&&performance.now()>(this.nextNotice||0)){
       this.nextNotice=performance.now()+1800;

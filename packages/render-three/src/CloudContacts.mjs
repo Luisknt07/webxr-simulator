@@ -5,6 +5,12 @@ const key=(x,z)=>(x+1024)*4096+z;
 const inside=(b,x,y,z)=>x>=b[0]&&y>=b[1]&&z>=b[2]&&x<=b[3]&&y<=b[4]&&z<=b[5];
 const gap=(a,b,c,d)=>Math.max(0,c-b,a-d);
 
+// Measurements in metres around the optical centre. The flying camera
+// should be able to pass over a desk without dragging a pair of feet.
+export const walkBody={radius:.20,down:1.34,up:.11};
+export const flyBody={radius:.17,down:0,up:0};
+export const xrBody={radius:.26,down:1.34,up:.11};
+
 export class CloudContacts {
   constructor(){
     this.tiles=new Map();
@@ -38,8 +44,8 @@ export class CloudContacts {
   // Query a thin beam against resident samples, using the same index and
   // clipping as navigation. Inputs are a metric origin and a unit direction.
   // A missing return is a gap in coverage, never a synthetic hit at max range.
-  firstEcho(origin,dir){
-    const cell=this.cell*this.scale,range=70;
+  firstEcho(origin,dir,range=70,beam=.14){
+    const cell=this.cell*this.scale;
     const stride=.5*cell/Math.max(.001,Math.hypot(dir.x,dir.z));
     const x=origin.x,z=origin.z,y=origin.y;
     let first=Infinity;
@@ -54,7 +60,7 @@ export class CloudContacts {
             const offset=(k-1)*3,px=points[offset],py=points[offset+1],pz=points[offset+2];
             const dx=px*this.scale-x,dy=(this.vertical?pz:py)*this.scale-y,dz=(this.vertical?-py:pz)*this.scale-z;
             const d=dx*dir.x+dy*dir.y+dz*dir.z;
-            if(d<=.16||d>range||d>=first||dx*dx+dy*dy+dz*dz-d*d>.14**2)continue;
+            if(d<=.16||d>range||d>=first||dx*dx+dy*dy+dz*dz-d*d>beam*beam)continue;
             if(!inside(this.bounds,px,py,pz)||this.cuts.some(box=>inside(box,px,py,pz)))continue;
             first=d;
           }
@@ -64,11 +70,11 @@ export class CloudContacts {
     }
     return Number.isFinite(first)?first:null;
   }
-  // A vertical capsule with a 26 cm radius. Block only *deeper* penetration,
+  // Block only *deeper* penetration,
   // allowing the visitor to leave a newly refined wall or an embedded bookmark.
-  blocks(old,x,y,z){
-    const r=.26/this.scale,r2=r*r,lo=1.34/this.scale,hi=.11/this.scale;
-    const side=y===old.y;
+  blocks(old,x,y,z,body=xrBody){
+    const r=body.radius/this.scale,r2=r*r,lo=body.down/this.scale,hi=body.up/this.scale;
+    const side=Math.abs(y-old.y)*this.scale<1e-6;
     const distance=(a,b,c,px,py,pz)=> (a-px)**2+(c-pz)**2+gap(b-lo,b-hi,py,py)**2;
     for(const box of this.boxes){
       const d=(a,b,c)=>gap(a,a,box[0],box[3])**2+gap(b-lo,b-hi,box[1],box[4])**2+gap(c,c,box[2],box[5])**2;
@@ -83,7 +89,7 @@ export class CloudContacts {
         for(let k=heads.get(key(a,b));k;k=next[k-1]){
           const i=(k-1)*3,px=points[i],py=points[i+1],pz=points[i+2];
           const height=this.vertical?pz:py,depth=this.vertical?-py:pz;
-          if(side&&height<y-1.45/this.scale)continue;
+          if(side&&height<y-(body.down?1.45:body.radius)/this.scale)continue;
           const d=distance(x,y,z,px,height,depth);
           if(d>=r2||d>=distance(old.x,old.y,old.z,px,height,depth))continue;
           if(!inside(this.bounds,px,py,pz)||this.cuts.some(v=>inside(v,px,py,pz)))continue;
@@ -93,9 +99,22 @@ export class CloudContacts {
     }
     return false;
   }
+  // A point-to-point transfer must stop on the first obstruction. Sliding
+  // separately on X and Z could silently move it to the other side of a corner.
+  reach(start,delta,body){
+    if(!this.enabled)return 1;
+    const steps=Math.max(1,Math.ceil(delta.length()*this.scale/.065));
+    const old=start.clone(),q=start.clone();
+    for(let i=1;i<=steps;i++){
+      q.copy(start).addScaledVector(delta,i/steps);
+      if(this.blocks(old,q.x,q.y,q.z,body))return (i-1)/steps;
+      old.copy(q);
+    }
+    return 1;
+  }
   // Split a fast stride and slide along the free axes. Never use an unchecked
   // displacement after a long frame or a headset reference-space reset.
-  slide(start,delta){
+  slide(start,delta,body=xrBody){
     if(!this.enabled)return false;
     const steps=clamp(Math.ceil(delta.length()*this.scale/.09),1,96);
     const increment=delta.clone().clampLength(0,8.64/this.scale).divideScalar(steps);
@@ -104,7 +123,7 @@ export class CloudContacts {
     for(let j=0;j<steps;j++)for(const axis of ['y','x','z']){
       if(!increment[axis])continue;
       const value=probe[axis]+increment[axis];
-      if(this.blocks(probe,axis==='x'?value:probe.x,axis==='y'?value:probe.y,axis==='z'?value:probe.z)){
+      if(this.blocks(probe,axis==='x'?value:probe.x,axis==='y'?value:probe.y,axis==='z'?value:probe.z,body)){
         blocked=true;continue;
       }
       probe[axis]=value;
