@@ -183,6 +183,7 @@ Las manos WebXR usan una piel articulada local de 25 juntas por mano. El índice
 
 - [Referencia histórica de la propuesta modular](docs/modular-framework-proposal.md)
 - [SDK, módulos y composición](docs/framework-modules.md)
+- [Motor de recorridos 3D · etapas, pruebas y criterios de entrega](docs/photogrammetry.md#ruta-de-desarrollo-del-motor-3d)
 - [Organización reutilizable, gestor de módulos y nuevos proyectos](docs/modular-projects.md)
 - [Proyectos independientes con Content, niveles e intercambio de módulos](docs/projects-content-levels.md)
 - [Seguridad y despliegue](docs/framework-security.md)

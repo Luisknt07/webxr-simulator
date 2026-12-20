@@ -1,5 +1,7 @@
 # De una captura a un recorrido 3D
 
+Para planificar la siguiente entrega, consulta la [ruta de desarrollo del motor 3D](#ruta-de-desarrollo-del-motor-3d).
+
 ## Identificar y personalizar las tres visitas
 
 En **Inicio → Recorridos 3D** o **Ver galería** elige una miniatura. Cada una abre un lugar distinto.
@@ -315,6 +317,48 @@ El visor centra y escala las coordenadas manteniendo las proporciones. No transf
 Con **Puntos continuos** el navegador solapa las muestras y resuelve la profundidad. En equipos con WebGL 2 y soporte de color flotante, al detenerse la cámara se combinan los colores de la capa visible para suavizar el mosaico. Este refinamiento se omite en RV, en detalle ligero, con barreras de edición visibles y a partir de cuatro millones de píxeles de dibujo.
 
 La vista fotográfica limita el lado mayor de cada textura a 8192 píxeles en escritorio, 4096 en móvil o equipos con poca memoria y 2048 con detalle ligero en el visor de nubes. El límite de la GPU puede reducir estos valores. Las panorámicas se cargan al visitar cada parada.
+
+## Ruta de desarrollo del motor 3D
+
+**Objetivo del piloto.** Un visitante abre Edificio desde un enlace, sigue al dron, identifica tres anomalías y entrega sus observaciones. En Studio, el instructor puede revisar lo que vio y las decisiones que tomó. Kirkland sirve para probar interiores y colisiones. Atelier sirve para comprobar la calidad de las gaussianas 3D en movimiento.
+
+### Punto de partida
+
+En la revisión `7ddfd5c` del 20 de diciembre de 2026, las medianas de apertura en escritorio fueron **9,2 s en Atelier, 14,7 s en Kirkland y 15,7 s en Edificio**. Se hicieron tres aperturas por modelo en Chrome 159, Windows, Intel UHD, 1440 × 900, caché desactivada y red sin limitar. Las nueve sesiones de escritorio y tres de móvil emulado llegaron a la segunda parada. Queda por medir el rendimiento en dispositivos físicos.
+
+Las metas siguientes son propuestas para el piloto. Marcar una etapa como terminada exige guardar la revisión, el equipo, el resultado y los defectos pendientes. Si se cambia la conexión, la calidad o el equipo, repetir la medición inicial en las mismas condiciones.
+
+### Primera entrega · entrar antes y conservar el detalle
+
+- [ ] **1. Medir el arranque.** Ampliar [la prueba de navegador existente](../tooling/qa/web-loading.cjs) con los tres enlaces directos de [la galería](#identificar-y-personalizar-las-tres-visitas). Separar el tiempo de inicio de la sala, la descarga, la preparación del modelo y el primer movimiento. Medir también los bytes solicitados antes de poder interactuar.
+- [ ] **2. Abrir el modelo elegido.** Revisar [la selección de visita](../apps/public-viewer/main.js) y [el inicio de la sala](../apps/public-viewer/MuseumScene.js). Empezar con Edificio. Cargar los recursos exclusivos del museo cuando el visitante decida entrar en la sala. Reutilizar el visor, el audio y la configuración de permisos. Comprobar que cerrar el recorrido recupera la sala una sola vez y que una URL desconocida conserva el acceso restringido al catálogo público.
+- [ ] **3. Aumentar el detalle por etapas.** Priorizar la primera vista y los controles. Cargar después el detalle lejano y los medios de otras paradas según el [presupuesto de cada dispositivo](#rendimiento-y-alcance). Cancelar las solicitudes pendientes al salir. Extender el cambio a Kirkland y Atelier cuando Edificio mejore sin degradar su acabado.
+- [ ] **4. Comparar antes y después.** Hacer cinco aperturas en frío por modelo y versión, alternando las versiones en el mismo equipo y conexión. Contar desde la navegación hasta ver la superficie o las gaussianas, tener los cuatro puntos interactivos y poder volar. Registrar mediana, peor tiempo y fallos. Anotar por separado cuándo se recupera el detalle final.
+
+**Meta propuesta.** Reducir primero un 30 % la mediana de Edificio frente a su referencia medida en las mismas condiciones. El objetivo final es alcanzar 5 s o menos en cada modelo de escritorio. Completar la segunda parada en las 15 pruebas de la versión nueva. Comparar capturas finales desde las mismas cámaras, revisar cristales, bordes de mobiliario y vegetación, y comprobar que el acceso normal a la sala y la bodega se conserva. Si no se alcanza el tiempo, identificar qué tramo domina antes de reducir calidad.
+
+### Siguientes entregas
+
+| Orden | Trabajo | Cómo decidir si está listo |
+| --- | --- | --- |
+| 2 · Navegación y RV | Simplificar la vista de visitante. Mantener la guía accesible y plegar plano y opciones avanzadas. Ajustar el doble toque y los controles para volar y caminar. Separar geometría visual, contactos y límites de movimiento. | Probar diez minutos en cada dispositivo físico (Android, iPhone y visor WebXR). En cada equipo, pasar por una puerta, rodear una mesa, abrir y cerrar multimedia y volver al inicio. Registrar bloqueos y tiempos de cuadro. Completar la ruta sin cierres ni desplazamientos al girar la vista. |
+| 3 · Captura propia | Fotografiar un interior y un exterior. Conservar originales y cámaras. Separar puntos de ajuste y distancias de control. Revisar superficies deformadas y registrar las reparaciones estimadas. | Comparar al menos 20 distancias reservadas con medidas físicas y documentar error mediano, máximo y zonas sin cobertura. Fijar la tolerancia del uso previsto antes de procesar. El error de reproyección en píxeles por sí solo deja la escala sin validar. |
+| 4 · Editor y módulos | Convertir la inspección en una práctica configurable. Guardar ruta, tres anomalías, pistas y medios mediante el modelo de proyecto. Aprovechar el [sistema de prácticas](configurable-practices.md) para intentos y resultados. | Crear la práctica en Studio, exportar e importar el archivo `.stwin` en otro proyecto y comprobar posiciones, permisos y recursos. Evaluar un intento con dos aciertos y una omisión. Desactivar la práctica y conservar la visita normal. |
+| 5 · Simulación compartida | Extender la [visita en grupo](#visitar-en-grupo) en el servidor de Studio. Sincronizar ruta, reloj, pausa y acciones del instructor. Conservar la cámara propia de cada participante. | Un instructor y dos alumnos siguen al mismo dron. Pausar, incorporar a un participante tarde y reconectar a otro. Verificar la misma fase de vuelo, permisos y un único resultado por intento. GitHub Pages conserva la visita individual. |
+| 6 · Piloto y publicación | Probar la visita completa con cinco personas nuevas, recoger tiempos, errores e incidencias. Revisar que los resultados privados se mantengan en Studio. | Al menos cuatro completan el ejercicio sin ayuda. Resolver los fallos que impidan terminar, repetir el recorrido y verificar [el paquete público](public-publication.md) y sus enlaces antes de difundirlo. |
+
+La captura de referencia puede empezar mientras se optimiza el visor. Reservar IA de reparación, sensores en vivo y formatos adicionales para una segunda iteración. Evaluar cada incorporación frente a las mismas fotos y medidas, conservando siempre el original y la posibilidad de deshacerla.
+
+### Verificación por entrega
+
+Las pruebas locales de recorridos y arquitectura se pueden repetir desde la raíz del repositorio.
+
+```powershell
+node --test --test-concurrency=1 tests/framework/point-cloud.test.mjs tests/framework/panorama-tour.test.mjs tests/framework/photo-jobs.test.mjs tests/framework/public-welcome-controls.test.mjs tests/framework/xr-hand-interaction.test.mjs
+npm.cmd run audit:architecture
+```
+
+Después de modificar el visor, ejecutar `npm.cmd run build:public`, `npm.cmd run pages:verify` y `npm.cmd run test:web-loading`. Registrar las mediciones de carga y las pruebas en hardware por separado. La verificación del paquete comprueba los archivos locales.
 
 ## Créditos
 
