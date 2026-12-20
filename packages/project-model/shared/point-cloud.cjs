@@ -3,6 +3,7 @@
 // A scan is a revisioned resource of the level. Only the non-destructive
 // edits and camera poses are stored here, never vertices or arbitrary URLs.
 const atelier='demo-atelier-3dgs',sample='demo-drone-building',apartment='demo-apartment-kirkland';
+const tourMedia=require('./tour-media.cjs');
 const examples=require('./tour-samples.cjs');
 const samplePath=examples.files[0];
 function example(id){
@@ -68,9 +69,17 @@ function normalize(input){
         const right=vector(v.photo.right,3,-1.00001,1.00001),up=vector(v.photo.up,3,-1.00001,1.00001);
         check(Math.abs(Math.hypot(...right)-1)<.001&&Math.abs(Math.hypot(...up)-1)<.001&&
           Math.abs(right.reduce((s,x,k)=>s+x*up[k],0))<.001,'Orientación de foto no válida.');
-        photo={asset:validId(v.photo.asset),right,up};
+        check(v.photo.sphere===undefined||typeof v.photo.sphere==='boolean');
+        photo={asset:validId(v.photo.asset),right,up,...(v.photo.sphere?{sphere:true}:{})};
+        if(v.photo.depth!==undefined){
+          const {grid,radius}=v.photo.depth||{};
+          // Exactly 64 × 32 radial samples, not an arbitrary data URL.
+          check(photo.sphere&&typeof grid==='string'&&grid.length===2732&&/^[a-zA-Z0-9+/]{2731}=$/.test(grid),
+            'Mapa de profundidad de la panorámica no válido.');
+          photo.depth={grid,radius:number(radius,1e-10,1e6)};
+        }
       }
-      return {name:v.name.trim(),pos,target,...(lens?{lens}:{}),...(photo?{photo}:{}),...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
+      return {name:v.name.trim(),pos,target,...tourMedia.content(v),...(lens?{lens}:{}),...(photo?{photo}:{}),...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
     })};
 }
 function validate(level,files){
@@ -79,6 +88,7 @@ function validate(level,files){
   check(example(cloud.asset)||supported(files.get(cloud.asset)),'La nube de puntos debe ser un archivo SOG, PLY, LAS, LAZ o COPC del proyecto.');
   if(cloud.background==='panorama')check(isPanorama(files.get(cloud.panorama)),'El entorno requiere una imagen 360° del proyecto.');
   if(cloud.surface)check(/\.glb$/i.test(files.get(cloud.surface)||''),'La superficie requiere un GLB del proyecto.');
+  for(const view of cloud.views)tourMedia.validateMedia(view,files);
   for(const view of cloud.views)if(view.photo){
     check(isPanorama(files.get(view.photo.asset)),'Falta la fotografía de «'+view.name+'».');
   }
@@ -114,13 +124,16 @@ function atelierTour(){
   const at=(x,z,y)=>[(x-7.19803619)/65.77763367,(y-7.00517464)/65.77763367,(z+6.31186056)/65.77763367];
   const pose=(name,x,z,u,v,h=1.22)=>({name,pos:at(x,z,1.605),target:at(u,v,h)});
   return normalize({asset:atelier,up:'y',indoor:{floor:.005,speed:.95},views:[
-    {...pose('Comedor',6.17,-5.38,8.29,-2.55),walkStart:true},
+    {...pose('Comedor',6.17,-5.38,8.29,-2.55),walkStart:true,cards:[
+      {kind:'info',title:'Explorar Atelier',body:'Estás en el comedor. Gira hacia el patio para ver cómo entra la luz. Elige una estancia en la parte inferior o abre el plano para caminar hasta ella.'},
+      {kind:'audio',title:'Audioguía del comedor',body:'La mesa separa la cocina de la sala. Mira hacia la cristalera para encontrar el patio y sigue el paso libre a la izquierda de las sillas.'}
+    ]},
     pose('Salón',6.05,-4.39,8.25,-6.05,1.15),
     pose('Cocina',6.22,-3.2,9.9,-2.4),
     pose('Vestíbulo',8.19,-4.29,13.32,-4.45),
     pose('Barra',10.02,-4.26,10.99,-1.93,1.12),
     pose('Estancia',10.84,-2.29,7.7,-4.55,1.18),
-    pose('Patio',9.61,-2.79,5.2,-3.7,1.25)
+    {...pose('Patio',9.61,-2.79,5.2,-3.7,1.25),ambience:{source:'birds',volume:.17}}
   ]});
 }
 // Public fly-in. Stay in front of the surveyed facade, even between poses.

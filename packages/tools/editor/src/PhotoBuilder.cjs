@@ -12,14 +12,19 @@ const order=new Intl.Collator('es',{numeric:true});
 module.exports=function photoBuilder({editor,container,box,assertCurrent,node,button,select,install}){
   const client=editor.projectClient,identity=client.scopeIdentity();
   const details=node('details',undefined,box);details.className='ed-photo-builder';
-  node('summary','Crear recorrido desde fotografías',details);
+  node('summary','Crear recorrido desde fotos o vídeo',details);
   const panel=node('div',undefined,details);
-  node('p','Camina con la cámara nivelada y avanza en pasos cortos. Mantén un 70–80 % de cada foto en la siguiente. Evita personas en movimiento y cambios de exposición. Para cubrir una habitación, recórrela en varias alturas.',panel);
-  node('p','JPG y PNG · 5 a 160 fotos ordenadas por nombre. Studio las procesa en su servidor y descarta los originales tras el cálculo. El modelo y las fotos corregidas estarán disponibles una hora.',panel);
+  node('p','JPG, PNG, WebP o vídeo · 5 a 160 vistas en orden de nombre. Studio las procesa en su servidor y descarta los originales tras el cálculo. El modelo y las fotos corregidas estarán disponibles una hora.',panel);
   const input=node('input',undefined,panel);
   Object.assign(input,{type:'file',multiple:true,accept:'.jpg,.jpeg,.png',name:'capture-photos'});
   input.setAttribute('aria-label','Fotografías de la ruta');
   const info=node('p','',panel);
+  const capture=require('./CaptureSources.cjs').mount({editor,container,panel,input,node,button,select,assertCurrent,selected:chooseFiles});
+  const output=select(panel,'Resultado',[
+    {value:'gaussian',label:'Modelo fotográfico 3D + nube de puntos'},
+    {value:'points',label:'Nube de puntos y cámaras · Solo CPU'}
+  ],'gaussian');
+  output.name='capture-output';
   const profile=select(panel,'Calidad de reconstrucción',[
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
     {value:'standard',label:'Estándar · 2048 px · 10.000 pasos'},
@@ -42,21 +47,27 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   use.className='ed-photo-use';
   const download=node('a','Descargar modelo PLY',panel);
   download.download='recorrido.ply';
+  const points=node('a','Descargar nube de puntos triangulados',panel);
+  points.download='puntos.ply';
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
   function render(){
     start.disabled=working||!enabled||!!job||!files.length;
-    input.disabled=profile.disabled=working||!!job||!enabled;
+    input.disabled=working||!!job;profile.disabled=output.disabled=working||!!job||!enabled;
+    capture.lock(input.disabled);
+    output.options[0].disabled=!training;
+    points.hidden=job?.state!=='ready'||job?.output==='points';
+    if(!points.hidden)points.href=client.base+endpoint+'/'+job.id+'/points';
     label.hidden=!job?.result?.photos.length;keep.disabled=working;
     use.hidden=download.hidden=job?.state!=='ready';use.disabled=working;
-    discard.hidden=!job;discard.disabled=working&&job?.state!=='upload';
+    discard.hidden=!job&&!preparing;discard.disabled=working&&!preparing&&job?.state!=='upload';
     discard.textContent=job?.state==='ready'?'Descartar resultado temporal':job?.state==='failed'?'Volver a empezar':'Cancelar lote';
-    progress.hidden=!job||['failed','ready'].includes(job.state);
+    progress.hidden=!preparing&&(!job||['failed','ready'].includes(job.state));
     if(job?.state==='upload'){progress.max=job.total;progress.value=job.count;}
     else progress.removeAttribute('value');
     retry.hidden=working||!!timer||enabled&&!job;
@@ -69,7 +80,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       stats.textContent='';download.removeAttribute('href');
     }else{
       const {state,count,total,result,error}=job;
-      profile.value=job.profile;profile.onchange();
+      profile.value=job.profile;profile.onchange();output.value=job.output;
+      if(capture.mode()!==job.mode)capture.restore(job.mode);
       status.textContent=error||phase[state]+' · '+count+' / '+total+' fotos';
       if(job.stats){
         const {aligned,points,errorPx}=job.stats;
@@ -77,9 +89,18 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
           (aligned<total?' Hay fotos sin alinear. Revisa los saltos de la ruta.':'')+
           (errorPx>1.5?' El ajuste tiene poca precisión. Revisa el enfoque y el solapamiento.':'');
       }
+      if(job.stats?.trainingFailed)stats.textContent+=' Falló el entrenamiento en GPU. Se conserva la nube de puntos y sus cámaras. Prueba un perfil menor para obtener gaussianas.';
+      const coverage=job.stats?.coverage;
+      if(coverage){
+        stats.textContent+=' Mínimo de puntos comunes entre tomas consecutivas alineadas · '+coverage.minShared+'.';
+        if(coverage.missing.length)stats.textContent+=' Sin alinear (orden del lote) · '+coverage.missing.join(', ')+'.';
+        if(coverage.weak.length)stats.textContent+=' Revisa si necesitas vistas intermedias entre '+
+          coverage.weak.slice(0,10).map(([a,b,n])=>a+' y '+b+' ('+n+' puntos)').join(', ')+(coverage.weak.length>10?' y otros '+(coverage.weak.length-10)+' tramos':'')+'.';
+      }
       if(result){
+        download.textContent=job.output==='points'?'Descargar nube de puntos PLY':'Descargar modelo PLY';
         caption.textContent='Guardar '+result.photos.length+' fotos corregidas para mejorar las paradas (+'+mb(result.photos.reduce((sum,p)=>sum+p.size,0))+')';
-        stats.textContent+=' '+result.views.length+' vistas · '+result.splats.toLocaleString('es-EC')+' gaussianas · '+mb(result.size)+'.';
+        stats.textContent+=' '+result.views.length+' vistas · '+result.splats.toLocaleString('es-EC')+(job.output==='points'?' puntos · ':' gaussianas · ')+mb(result.size)+'.';
         download.href=client.base+endpoint+'/'+job.id+'/model';
       }else if(!['upload','failed'].includes(state)){
         timer=setTimeout(()=>handle(refresh),2400);
@@ -103,23 +124,32 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();enabled=state.enabled;limits=state.limits;describe(state.job);
+    check();enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
     request?.abort();
+    if(!job){preparing=false;status.textContent='Preparación cancelada.';return;}
     try{await remove(job);}catch(e){if(e.status!==404)throw e;}
-    if(!closed){describe(null);info.textContent='';input.value='';files=[];}
+    if(!closed){describe(null);input.value='';chooseFiles([]);}
   }
   async function upload(token){
-    const total=files.length;
+    const mode=capture.mode();
+    if(!capture.video()&&(files.length<limits.min||files.length>limits.max))throw Error('Selecciona entre 5 y 160 fotos.');
+    request=new AbortController();preparing=true;render();
+    let batch;
+    try{batch=await capture.batch(request.signal,msg=>{if(token===version)status.textContent=msg;},limits.total);}
+    finally{if(token===version)preparing=false;}
+    if(closed||token!==version)return;
+    check();
+    const total=batch.length;
     if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
-    if(files.some(f=>!f.size||f.size>limits.photo)||files.reduce((n,f)=>n+f.size,0)>limits.total)
+    if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
-    const created=await client.request('POST',endpoint,{total,profile:profile.value});
+    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value});
     if(closed||token!==version){await remove(created);return;}
-    request=new AbortController();describe(created);
-    for(const file of files){
+    describe(created);
+    for(const file of batch){
       check();
       const response=await fetch(client.base+endpoint+'/'+job.id+'/image',{method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/octet-stream',...client.identityHeaders()},body:file,signal:request.signal});
@@ -127,7 +157,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       if(closed||token!==version)return;
       check();describe(data);
     }
-    files=[];input.value='';request=null;
+    input.value='';chooseFiles([]);request=null;
   }
   async function apply(){
     const response=await fetch(download.href,{credentials:'same-origin',headers:client.identityHeaders()});
@@ -153,9 +183,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       status.textContent='Modelo incorporado. Revisa las vistas en Editar nube y recorrido, aplica el entorno y guarda el proyecto.';
     }
   }
-  input.onchange=()=>{
-    files=Array.from(input.files).sort((a,b)=>order.compare(a.name,b.name));
-    info.textContent=files.length?files.length+' fotos · '+mb(files.reduce((n,f)=>n+f.size,0))+' · '+files[0].name+' → '+files.at(-1).name:'';
+  input.onchange=()=>chooseFiles(Array.from(input.files));
+  function chooseFiles(list){
+    files=list.sort((a,b)=>order.compare(a.name,b.name));
+    capture.use(files);
+    info.textContent=files.length&&capture.video()?files[0].name+' · '+mb(files[0].size):files.length?files.length+' fotos · '+mb(files.reduce((n,f)=>n+f.size,0))+' · '+files[0].name+' → '+files.at(-1).name:'';
     render();
   };
   details.ontoggle=()=>{if(details.open&&!working)handle(refresh);};

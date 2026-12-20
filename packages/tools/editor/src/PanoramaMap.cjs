@@ -71,12 +71,14 @@ function viewport(host,onPick,onView){
     pins(items){pins=items;draw();},
     center(p){view={yaw:p.yaw,pitch:p.pitch};draw();},
     get view(){return {yaw:round(view.yaw),pitch:round(view.pitch)};},
-    async load(url,initial){
+    async load(url,initial,isMovie){
       const token=++serial;
       loaded=false;canvas.hidden=true;
-      const img=new Image();
-      img.src=url;
-      try{await img.decode();}catch(_){if(serial===token)throw Error('No se pudo abrir esta foto. Comprueba el archivo.');return;}
+      let img;
+      try{
+        if(isMovie)img=await require('../../../navigation-ui/LocalVideo.cjs').poster(url);
+        else{img=new Image();img.src=url;await img.decode();}
+      }catch(_){if(serial===token)throw Error('No se pudo abrir esta foto. Comprueba el archivo.');return;}
       if(serial!==token)return;
       const texture=new THREE.Texture(img);
       texture.encoding=THREE.sRGBEncoding;texture.generateMipmaps=false;
@@ -160,7 +162,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     if(!entry){showError(Error('Falta la imagen de '+stop.title));return;}
     places.disabled=apply.disabled=arrival;
     home.hidden=arrival;
-    viewer.load(editor.library.getURL(entry),pose).catch(showError);
+    viewer.load(editor.library.getURL(entry),pose,stop.movie).catch(showError);
     render();
   }
   function pins(){
@@ -197,7 +199,8 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     }
     if(!current()){
       if(source().points.length>=tour.maxPoints)return showError(Error('Esta vista ya tiene '+tour.maxPoints+' puntos.'));
-      source().points.push({kind:'link',title:'',to:rows[(index+1)%rows.length].id,...pos});
+      if(rows.length===1)source().points.push({kind:'info',title:'Información',...pos});
+      else source().points.push({kind:'link',title:'',to:rows[(index+1)%rows.length].id,...pos});
       selected=source().points.length-1;
     }else Object.assign(current(),pos);
     render();
@@ -343,7 +346,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       add(form,'Mostrar vista inicial',()=>viewer.center(initial(source())));
       return;
     }
-    const kind=select(form,'Tipo de punto',Object.entries(tour.types).map(([value,label])=>({value,label})),p.kind);
+    const kind=select(form,'Tipo de punto',Object.entries(tour.types).filter(([k])=>k!=='link'||rows.length>1).map(([value,label])=>({value,label})),p.kind);
     kind.name='point-kind';
     kind.onchange=()=>{
       const {yaw,pitch,title}=p;

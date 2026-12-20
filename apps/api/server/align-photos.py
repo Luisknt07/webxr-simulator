@@ -1,4 +1,5 @@
 """Local camera calibration for Studio. The job directory only contains numbered images."""
+import base64
 import json
 import sys
 from pathlib import Path
@@ -19,30 +20,99 @@ def unit(vector):
     return vector / length
 
 
-def level(model, photos):
+def level(model, photos, aerial=False):
     # COLMAP cameras look along +Z with +Y down. Keep a right-handed frame.
     axes = np.array([i.cam_from_world().rotation.matrix() for i in photos])
-    up = unit(np.median(-axes[:, 1], axis=0))
-    forward = axes[np.argmin(np.abs(axes[:, 2] @ up)), 2]
+    # Nadir drone captures face the ground. Use the sensor's top edge for
+    # heading even when a lawnmower flight reverses its yaw at every row.
+    up = unit(np.median(-axes[:, 2 if aerial else 1], axis=0))
+    forward = -axes[0, 1] if aerial else axes[np.argmin(np.abs(axes[:, 2] @ up)), 2]
     right = unit(np.cross(forward, up))
     basis = np.stack([right, up, np.cross(right, up)])
     origin = np.median([i.projection_center() for i in photos], axis=0)
     model.transform(sfm.Sim3d(1., sfm.Rotation3d(basis), -basis @ origin))
 
 
-def main(limit):
+def faces():
+    # Local pinholes share the calibrated center. X right, Y down, Z forward.
+    for look, down in [((0, 0, 1), (0, 1, 0)), ((1, 0, 0), (0, 1, 0)),
+                       ((0, 0, -1), (0, 1, 0)), ((-1, 0, 0), (0, 1, 0)),
+                       ((0, -1, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, -1))]:
+        yield np.array([np.cross(down, look), down, look], dtype=float)
+
+
+def rays_to_face(pixels, camera, pinhole, orientation):
+    # Reproject camera rays in short strips. Interpolate through the longitude
+    # seam and clamp at the poles. No new physical viewpoints are inferred.
+    height, width, _ = pixels.shape
+    side = pinhole.width
+    output = np.empty((side, side, 3), np.uint8)
+    x = (np.arange(side) + .5 - side / 2) / pinhole.focal_length
+    for start in range(0, side, 64):
+        y = x[start:start + 64]
+        xx, yy = np.meshgrid(x, y)
+        directions = np.stack((xx, yy, np.ones_like(xx)), axis=-1).reshape(-1, 3) @ orientation
+        coords = camera.img_from_cam(directions) - .5
+        u, v = coords[:, 0], np.clip(coords[:, 1], 0, height - 1)
+        i = np.floor(u).astype(int)
+        j = v.astype(int)
+        a, b = (u - i)[:, None], (v - j)[:, None]
+        k = np.minimum(j + 1, height - 1)
+        left, right = i % width, (i + 1) % width
+        top = pixels[j, left] * (1 - a) + pixels[j, right] * a
+        bottom = pixels[k, left] * (1 - a) + pixels[k, right] * a
+        output[start:start + len(y)] = np.rint(top * (1 - b) + bottom * b).reshape(len(y), side, 3)
+    return sfm.Bitmap.from_array(output)
+
+
+def spherical_dataset(root, model, photos, limit):
+    # Training consumes pinholes. Only the original spherical observations
+    # participated in triangulation, never six copies of the same station.
+    images, sparse = root / "dataset/images", root / "dataset/sparse"
+    images.mkdir(parents=True)
+    sparse.mkdir()
+    dataset = sfm.Reconstruction()
+    side = min(max(384, limit // 2), 2560, min(p.camera.width for p in photos) // 3)
+    side -= side % 2
+    pinhole = sfm.Camera.create_from_model_id(1, sfm.CameraModelId.SIMPLE_PINHOLE, side * .47, side, side)
+    dataset.add_camera_with_trivial_rig(pinhole)
+    for point in model.points3D.values():
+        dataset.add_point3D(point.xyz, sfm.Track(), point.color)
+    for index, photo in enumerate(photos):
+        pixels = sfm.Bitmap.read(root / "input" / photo.name, True).to_array()
+        for face, orientation in enumerate(faces()):
+            ident = 6 * index + face + 1
+            name = f"{index:04d}-{face}.jpg"
+            pose = sfm.Rigid3d(sfm.Rotation3d(orientation), np.zeros(3)) * photo.cam_from_world()
+            image = sfm.Image(name=name, camera_id=1, image_id=ident)
+            dataset.add_image_with_trivial_frame(image, pose)
+            tile = rays_to_face(pixels, photo.camera, pinhole, orientation)
+            tile.set_jpeg_quality(97)
+            if not tile.write(images / name):
+                raise RuntimeError("Failed to write perspective view")
+    dataset.write(sparse)
+
+
+def main(limit, mode, points_only):
     root = Path.cwd()
     source = root / "input"
     db = root / "poses.db"
     sparse = root / "sparse"
     sparse.mkdir()
     count = len(list(source.iterdir()))
+    sphere = mode == 'sphere'
     threads = 4
     stage("features")
     extraction = sfm.FeatureExtractionOptions()
     extraction.max_image_size = min(3200, max(1600, limit))
     extraction.num_threads = threads
-    sfm.extract_features(db, source, extraction_options=extraction, device=sfm.Device.cpu)
+    reader = sfm.ImageReaderOptions()
+    if sphere:
+        reader.camera_model = "EQUIRECTANGULAR"
+        extraction.max_image_size = max(2048, extraction.max_image_size)
+    sfm.extract_features(db, source, reader_options=reader, extraction_options=extraction,
+                         camera_mode=sfm.CameraMode.PER_IMAGE if sphere else sfm.CameraMode.AUTO,
+                         device=sfm.Device.cpu)
 
     stage("matching")
     matching = sfm.FeatureMatchingOptions()
@@ -58,6 +128,13 @@ def main(limit):
     options = sfm.IncrementalPipelineOptions()
     options.min_model_size = 4
     options.num_threads = threads
+    if sphere:
+        options.ba_refine_focal_length = False
+        options.ba_refine_extra_params = False
+        # A forward walk has useful side/back parallax on a sphere.
+        options.mapper.init_max_forward_motion = 1.
+        options.mapper.init_min_tri_angle = 3.
+        options.mapper.init_min_num_inliers = 40
     models = sfm.incremental_mapping(db, source, sparse, options=options)
     model = max(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()), default=None)
     if model is None or model.num_reg_images() < 4 or model.num_points3D() < 100:
@@ -65,32 +142,100 @@ def main(limit):
         return 2
 
     photos = sorted((model.images[i] for i in model.reg_image_ids()), key=lambda i: i.name)
-    level(model, photos)
+    level(model, photos, mode == 'aerial')
+    return export_scene(root, model, photos, limit, sphere, points_only)
+
+
+def angular_depth(image, model):
+    """Compact, relative range for short transitions. Never insert synthetic points."""
+    eye = image.projection_center()
+    observations = [(p.xy[0], p.xy[1], np.linalg.norm(model.points3D[p.point3D_id].xyz - eye))
+                    for p in image.points2D if p.has_point3D()]
+    if len(observations) < 64:
+        return None
+    x, y, distance = np.asarray(observations).T
+    scale = float(np.median(distance))
+    if scale <= 1e-7 or not np.isfinite(scale):
+        return None
+    # Cells wrap in longitude. Invert latitude for the WebGL data texture.
+    cols = (64 * x / image.camera.width).astype(int) % 64
+    rows = 31 - np.clip((32 * y / image.camera.height).astype(int), 0, 31)
+    cell = rows * 64 + cols
+    log_distance = np.log2(np.clip(distance / scale, .125, 8.))
+    order = np.lexsort((log_distance, cell))
+    keys, begin, counts = np.unique(cell[order], return_index=True, return_counts=True)
+    grid = np.full(2048, np.nan)
+    grid[keys] = log_distance[order[begin + counts // 2]]
+    grid = grid.reshape(32, 64)
+    # Propagate the median range across empty angular cells, keeping supported
+    # observations fixed. At most six rings, then fall back to the scene median.
+    for _ in range(6):
+        if np.isfinite(grid).all():
+            break
+        padded = np.pad(grid, ((1, 1), (0, 0)), mode="edge")
+        near = np.stack([np.roll(grid, 1, 1), np.roll(grid, -1, 1), padded[2:], padded[:-2]])
+        count = np.sum(np.isfinite(near), axis=0)
+        grid = np.where(np.isnan(grid) & (count > 0), np.nansum(near, axis=0) / np.maximum(count, 1), grid)
+    encoded = np.rint(128 + 40 * np.nan_to_num(grid)).astype(np.uint8)
+    return {"radius": scale, "grid": base64.b64encode(encoded.tobytes()).decode("ascii")}
+
+
+def track_coverage(photos, total):
+    """Use common triangulated tracks, not the apparent density of rendered splats."""
+    missing = set(range(1, total + 1))
+    previous = None
+    links = []
+    for photo in photos:
+        index = int(Path(photo.name).stem) + 1
+        missing.discard(index)
+        observed = {p.point3D_id for p in photo.points2D if p.has_point3D()}
+        if previous is not None:
+            start, prior = previous
+            common = len(prior & observed)
+            fraction = common / max(1, min(len(prior), len(observed)))
+            links.append((start, index, common, fraction))
+        previous = index, observed
+    return {"missing": sorted(missing), "minShared": min(p[2] for p in links),
+            "weak": [[a, b, n] for a, b, n, ratio in links if n < 30 or ratio < .08]}
+
+
+def export_scene(root, model, photos, limit, sphere, points_only):
+    source = root / "input"
     calibrated = root / "calibrated"
     calibrated.mkdir()
     model.write(calibrated)
     stage("undistort")
-    warp = sfm.UndistortCameraOptions(max_image_size=limit, blank_pixels=0.)
-    sfm.undistort_images(root / "dataset", calibrated, source,
-                         undistort_options=warp, jpeg_quality=98, num_threads=2)
-    # Preserve the calibrated angular coverage after lens correction.
-    rectified = sfm.Reconstruction(root / "dataset" / "sparse")
+    model.export_PLY(root / 'points.ply')
+    if sphere:
+        if not points_only:
+            spherical_dataset(root, model, photos, limit)
+        rectified = model
+    else:
+        warp = sfm.UndistortCameraOptions(max_image_size=limit, blank_pixels=0.)
+        sfm.undistort_images(root / "dataset", calibrated, source,
+                             undistort_options=warp, jpeg_quality=98, num_threads=2)
+        rectified = sfm.Reconstruction(root / "dataset" / "sparse")
     poses = []
     for photo in photos:
         image = rectified.images[photo.image_id]
         c = image.camera
-        coverage = [min(c.principal_point_x, c.width - c.principal_point_x) / c.focal_length_x,
+        coverage = [1.5, .9] if sphere else [min(c.principal_point_x, c.width - c.principal_point_x) / c.focal_length_x,
                     min(c.principal_point_y, c.height - c.principal_point_y) / c.focal_length_y]
         rotation = image.cam_from_world().rotation.matrix()
         poses.append({"index": int(Path(image.name).stem), "name": image.name,
                       "eye": image.projection_center().tolist(), "forward": rotation[2].tolist(),
                       "right": rotation[0].tolist(), "up": (-rotation[1]).tolist(),
                       "lens": np.clip(coverage, .05, 3.).tolist()})
-    info = {"aligned": len(poses), "points": model.num_points3D(),
+        if sphere:
+            depth = angular_depth(image, model)
+            if depth:
+                poses[-1]["depth"] = depth
+    info = {"coverage": track_coverage(photos, len(list(source.iterdir()))),
+            "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
     (root / "cameras.json").write_text(json.dumps(info, allow_nan=False), encoding="utf-8")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(int(sys.argv[1])))
+    sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:]))

@@ -1,7 +1,7 @@
 'use strict';
 const cloud=require('./point-cloud.cjs');
 const geo=require('./panorama-geo.cjs');
-const {AUDIO,isPanorama:supported}=require('../../render-three/schema/asset-limits.js');
+const {isPanorama:supported}=require('../../render-three/schema/asset-limits.js');
 
 const gallery = [
   ['panoramastereo','Panorama estéreo'],
@@ -13,83 +13,11 @@ const gallery = [
 ].map(([id,title],index)=>Object.freeze({id,title,room:index+4}));
 
 const limit=48, maxPoints=32;
-const types=Object.freeze({link:'Ir a otra vista',info:'Ficha informativa',label:'Etiqueta',image:'Fotografía',audio:'Audioguía',web:'Sitio web',video:'Vídeo'});
-const isAudio=name=>AUDIO.extensions.includes(String(name).split('.').pop().toLowerCase());
-const isVideo=name=>/\.(?:mp4|webm)$/i.test(name);
-const media={image:supported,audio:isAudio,video:isVideo};
-const idPattern=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/;
-function id(value) {
-  if(typeof value!=='string'||!idPattern.test(value))throw Error('Referencia del recorrido no válida.');
-  return value;
-}
+const {validateMedia,types,media,id,angle,text,hotspot,website,ambience,audioTrack,backgrounds}=require('./tour-media.cjs');
 function checkSize(width,height) {
   if (!(width>0 && height>0) || Math.abs(width/height-2)>.02) {
     throw Error('Elige una panorámica 360° equirectangular de proporción 2:1.');
   }
-}
-function text(value,max,required=false){
-  if(!required && value===undefined)return '';
-  if(typeof value!=='string'||value.length>max || required&&!value.trim())throw Error('Revisa el texto del recorrido (máximo '+max+' caracteres).');
-  return value.trim();
-}
-function angle(value,min,max,fallback) {
-  if (value===undefined && fallback!==undefined) return fallback;
-  if (!Number.isFinite(value) || value<min || value>max) throw Error('Ángulo del recorrido fuera de rango.');
-  return value;
-}
-function direction(point){
-  return {yaw:angle(point?.yaw,-180,180),pitch:angle(point?.pitch,-85,85)};
-}
-function website(value){
-  let url;
-  try {url=new URL(text(value,2048,true));} catch (_) {throw Error('Escribe el enlace completo, con https://');}
-  if(url.protocol!=='https:'||url.username||url.password)throw Error('Usa un enlace HTTPS sin credenciales.');
-  return url.href;
-}
-function hotspot(p,own,ids){
-  const pos=direction(p), kind=p.kind;
-  if(!Object.hasOwn(types,kind))throw Error('Tipo de punto desconocido.');
-  const result={kind,...pos,title:text(p.title,60,kind!=='link')};
-  if(kind==='link'){
-    if(!ids.has(p.to)||p.to===own)throw Error('Elige otra parada como destino del punto.');
-    result.to=p.to;
-    if(p.arrival!==undefined)result.arrival=direction(p.arrival);
-    if(p.turn!==undefined)result.turn=angle(p.turn,-180,180);
-    return result;
-  }
-  if(p.body)result.body=text(p.body,1400);
-  if(p.url || kind==='web')result.url=website(p.url);
-  for(const type of Object.keys(media))if(p[type])result[type]=id(p[type]);
-  if((kind==='image'||kind==='video')&&!result[kind])throw Error('Selecciona un archivo para '+result.title+'.');
-  if(kind==='audio'&&!result.audio&&!result.body)throw Error('Selecciona un audio o escribe el guion de la audioguía.');
-  return result;
-}
-// A stop inherits the level mix until an explicit ambient source is chosen.
-// Store project identifiers or built-in names only, never an arbitrary audio URL.
-const backgrounds=Object.freeze({inherit:'Ambiente del nivel',off:'Silencio',forest:'Bosque',birds:'Aves',wind:'Viento',
-  chopin:'Piano',ventilation:'Ventilación',warehouse:'Bodega',factory:'Fábrica',file:'Audio del proyecto'});
-function ambience(value){
-  const source=value?.source;
-  if(!Object.hasOwn(backgrounds,source))throw Error('Elige un ambiente válido para la parada.');
-  const mix={source};
-  if(source==='inherit'||source==='off')return mix;
-  if(source==='file')mix.asset=id(value.asset);
-  mix.volume=angle(value.volume,0,1,.24);
-  mix.rate=angle(value.rate,.5,2,1);
-  mix.loop=value.loop!==false;
-  if(value.origin!==undefined)mix.origin=direction(value.origin);
-  return mix;
-}
-function audioTrack(settings){
-  if(!settings || settings.source==='inherit')return null;
-  const a=ambience(settings);
-  if(a.source==='off')return {ambientPreset:'off'};
-  const track={ambientVolume:a.volume,ambientLoop:a.loop,ambientRate:a.rate};
-  if(a.source==='file')track.ambientSound=a.asset;
-  else if(['forest','wind','birds','chopin'].includes(a.source))track.ambientSound='ogg/'+a.source+'.ogg';
-  else track.ambientPreset=a.source;
-  if(a.origin)track.origin=a.origin;
-  return track;
 }
 function immersive(value={}){
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Ajustes de RV no válidos.');
@@ -98,7 +26,7 @@ function immersive(value={}){
     keepHeading:value.keepHeading===true,gaze:value.gaze?angle(value.gaze,1.5,4):0};
 }
 function normalize(value) {
-  if (!Array.isArray(value) || value.length<2 || value.length>limit)throw Error('El recorrido debe tener entre 2 y '+limit+' panoramas.');
+  if (!Array.isArray(value) || value.length<1 || value.length>limit)throw Error('El recorrido debe tener entre 1 y '+limit+' panoramas.');
   const ids=new Set();
   for(const row of value)if(row?.id!==undefined){
     if(ids.has(id(row.id)))throw Error('Hay dos paradas con el mismo identificador.');
@@ -112,6 +40,8 @@ function normalize(value) {
     if(row.geo!==undefined)stop.geo=geo.location(row.geo);
     if(row.xr!==undefined)stop.xr=immersive(row.xr);
     if(row.ambience!==undefined)stop.ambience=ambience(row.ambience);
+    if(row.movie!==undefined&&typeof row.movie!=='boolean')throw Error('Vídeo 360° no válido.');
+    if(row.movie)stop.movie=true;
     if(row.zone)stop.zone=text(row.zone,48);
     if(row.tilt!==undefined)stop.tilt=angle(row.tilt,-85,85);
     if(row.points!==undefined){
@@ -123,11 +53,9 @@ function normalize(value) {
 }
 function validateFiles(stops,files){
   for(const stop of stops||[]){
-    if(!supported(files.get(stop.asset)))throw Error('Falta una imagen del recorrido 360°.');
-    if(stop.ambience?.source==='file'&&!isAudio(files.get(stop.ambience.asset)))throw Error('Falta el audio ambiental de «'+stop.title+'».');
-    for(const p of stop.points||[])for(const [type,test] of Object.entries(media)){
-      if(p[type]&&!test(files.get(p[type])))throw Error('Revisa el archivo de «'+p.title+'».');
-    }
+    const accepts=stop.movie?media.video:supported;
+    if(!accepts(files.get(stop.asset)))throw Error(stop.movie?'Falta un vídeo 360° del recorrido.':'Falta una imagen del recorrido 360°.');
+    validateMedia(stop,files);
   }
 }
 function link(index,delta,count) {return (index+delta+count)%count;}
@@ -149,6 +77,7 @@ function editable(stops){
   return rows;
 }
 function defaults(stops,i){
+  if(stops.length<2)return [];
   const s=stops[i];
   return [1,-1].map(d=>({
     kind:'link',title:'',to:stops[link(i,d,stops.length)].id,

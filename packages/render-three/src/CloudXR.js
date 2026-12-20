@@ -41,14 +41,14 @@ class CloudXR {
     this.select=e=>{
       const index=this.pointed.get(e.inputSource);
       if(index!=null){this.dwellFired=true;this.activate(index);}
-      else this.ui.step(1);
+      else if(!this.ui.media?.cards.point)this.ui.step(1);
     };
-    this.previous=()=>this.ui.step(-1);
+    this.previous=()=>this.ui.media?.cards.point?this.ui.media.close():this.ui.step(-1);
     this.trackingReset=()=>{this.lastHead=null;};
   }
   start(){
     const e=this.engine,xr=e.renderer.xr;
-    this.ui.enterWalk();e.xr=this;this.ui.stop();e.motion=null;e.keys.clear();e.control.enabled=false;
+    this.ui.enterWalk();e.xr=this;this.ui.stop();e.motion=null;e.clearMovement();e.control.enabled=false;
     this.scale=e.contacts.scale;
     this.desktopFov=e.camera.fov;
     e.camera.fov=122;e.camera.zoom=1;e.camera.aspect=1.35;e.camera.updateProjectionMatrix();
@@ -92,11 +92,16 @@ class CloudXR {
     this.cursor.renderOrder=1002;this.panel.add(this.cursor);this.engine.scene.add(this.panel);
   }
   actions(){
+    const extra=this.ui.media?.xrActions()||[];
+    this.extraCount=0;
+    if(this.ui.media?.cards.point)return [...extra,['Salir RV',()=>this.exit()]];
     const options=[['Inicio',()=>this.ui.home()]];
     if(this.engine.settings.views.length>1)options.push(['‹ Anterior',()=>this.ui.step(-1)],['Siguiente ›',()=>this.ui.step(1)]);
     const group=this.ui.group;
-    if(group?.roomId&&(group.guide||group.host))options.push([group.host?(group.leading?'Dejar guía':'Guiar'):(group.following?'Explorar':'Seguir'),()=>group.toggle()]);
-    options.push(['Salir RV',()=>this.exit()]);
+    if(group?.roomId&&(group.guide||group.host))extra.push([group.host?(group.leading?'Dejar guía':'Guiar'):(group.following?'Explorar':'Seguir'),()=>group.toggle()]);
+    // Keep the gaze targets for previous/next stationary as media change.
+    this.extraCount=extra.length;
+    options.push(['Salir RV',()=>this.exit()],...extra);
     return options;
   }
   activate(i){this.actions()[i]?.[1]();}
@@ -105,13 +110,14 @@ class CloudXR {
     const key=JSON.stringify([caption,items.map(i=>i[0]),focus]);
     if(this.painted===key)return;
     this.painted=key;
-    const g=this.g,w=1152/items.length;
+    const g=this.g,n=items.length-this.extraCount,available=1152-236*this.extraCount;
     g.clearRect(0,0,1152,200);g.fillStyle='#071e2dec';g.fillRect(0,0,1152,200);
-    g.font='bold 40px sans-serif';g.fillStyle='#ffffff';g.textAlign='center';g.fillText(caption,576,54,1090);
+    g.font='bold 40px sans-serif';g.fillStyle='#ffffff';g.textAlign='center';g.fillText(caption,available/2,54,available-36);
     items.forEach(([label],i)=>{
-      g.fillStyle=i===focus?'#95fadc':'#1f4757';g.fillRect(i*w+7,80,w-14,110);
+      const above=i>=n,w=above?236:1152/n,x=above?available+236*(i-n):i*w;
+      g.fillStyle=i===focus?'#95fadc':'#1f4757';g.fillRect(x+7,above?6:80,w-14,above?66:110);
       g.fillStyle=i===focus?'#092b30':'#ffffff';g.font='bold 35px sans-serif';
-      g.fillText(label,w*(i+.5),148,w-30);
+      g.fillText(label,x+w/2,above?50:148,w-30);
     });
     this.panel.material.map.needsUpdate=true;
   }
@@ -122,9 +128,15 @@ class CloudXR {
     if(dir.z>=-.001||origin.z<=0)return;
     origin.addScaledVector(dir,-origin.z/dir.z);
     const x=origin.x/width+.5,y=.5-origin.y/height;
-    if(x<0||x>=1||y<.4||y>.95)return;
+    if(x<0||x>=1)return;
+    const n=count-this.extraCount;
+    let index;
+    if(y>=.4&&y<=.95)index=Math.floor(x*n);
+    else if(y>=.03&&y<=.36&&x*1152>=1152-236*this.extraCount)
+      index=count-Math.ceil((1-x)*1152/236);
+    else return;
     this.cursor.position.set(origin.x,origin.y,.003);this.cursor.visible=true;
-    return Math.floor(x*count);
+    return index;
   }
   inputs(frame,orientation,now){
     const {panel,rig}=this;
@@ -160,6 +172,7 @@ class CloudXR {
     }
     if(tracked||focus==null){this.dwell=null;this.dwellFired=false;this.cursor.scale.setScalar(1);}
     this.drawPanel(items,focus,now);
+    this.ui.media?.drawXR(panel,now);
   }
   step(frame,dt,now){
     if(this.session.visibilityState==='hidden'){this.lastHead=null;return false;}
@@ -178,6 +191,7 @@ class CloudXR {
       if(input.handedness==='right'){turn=x;rise=-y;}
       else{side=x;forward=-y;}
     }
+    if(this.ui.media?.cards.point)side=forward=turn=rise=0;
     if(Math.abs(turn)>.6&&!this.latch){
       this.latch=true;this.panelYaw=null;rig.rotation.y-=Math.sign(turn)*Math.PI/6;
     }
@@ -212,6 +226,7 @@ class CloudXR {
   finish(){
     const e=this.engine;
     if(e.xr!==this)return;
+    this.ui.media?.close();this.ui.media?.releaseBoard();
     e.xr=null;
     this.session.removeEventListener('select',this.select);
     this.session.removeEventListener('squeeze',this.previous);

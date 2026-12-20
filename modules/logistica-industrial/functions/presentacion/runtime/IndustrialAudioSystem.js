@@ -113,7 +113,7 @@ export default class IndustrialAudioSystem {
   // An authored photo can temporarily replace just the ambient bus. Machine
   // emitters, room voice, global controls and the level's loop state stay separate.
   get activeTracks() {
-    const tour=this.ctx.panoramaTour;
+    const tour=this.cloudTour||this.ctx.panoramaTour;
     const override=this.ambienceEnabled && tour?.active ? tour.background : null;
     if(this.tourTrack!==override){
       this.tourTrack=override;
@@ -298,7 +298,7 @@ export default class IndustrialAudioSystem {
       else if (active && !emitter.active) this._play(value, false);
       emitter.active = active;
     });
-    const tour=this.ctx.panoramaTour;
+    const tour=this.cloudTour||this.ctx.panoramaTour;
     const mix=tour?.active ? (tour.ambientMix??1)*(tour.ui?.cards?.playing ? .26 : 1) : 1;
     for (const emitter of this.activeTracks) {
       const track = emitter.track, volume = clamp(track.ambientVolume ?? .12);

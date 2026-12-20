@@ -1,3 +1,4 @@
+import movies from '../../../../packages/navigation-ui/LocalVideo.cjs';
 import {loadPanorama,panoramaSphere} from '../../../../packages/render-three/src/PanoramaTexture.js';
 import * as THREE from 'three';
 import {museumTour} from './TourStops.js';
@@ -113,7 +114,7 @@ export default class ProjectPanoramas {
     if(!this.scan?.show||this.viewer||this.blocked||ctx.vrMode)return;
     this.nav.unlock();
     const photos=this.authored||[];
-    this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,
+    this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,mixer:this.nav.mixer,room:ctx.editor.roomId,
       session:()=>({room:ctx.studio.room,user:ctx.studio.client.user?.id}),
       onClose:()=>{this.viewer=null;ctx.input?.reset?.();},
       onPhoto:id=>{
@@ -208,14 +209,22 @@ export default class ProjectPanoramas {
     if(this.stops===museumTour)return this.loadGallery(index);
     const {stops}=this, stop=stops[index], library=this.ctx.editor.library;
     const entry=library.getEntry(stop.asset);
-    if(!entry?.id || entry.kind!=='image' || !tour.supported(entry.name))throw Error('Falta la foto de «'+stop.title+'».');
+    if(!entry?.id||!(stop.movie?tour.media.video:tour.supported)(entry.name))throw Error('Falta el recurso de «'+stop.title+'».');
     const serial=++this.serial;
     this.loading=true;
+    this.request?.abort();this.request=new AbortController();
+    let video,texture;
     try {
-      const texture=await loadPanorama(library.getURL(entry),this.ctx.renderer);
-      if(serial!==this.serial){texture.dispose();return;}
+      if(stop.movie){
+        video=await movies.open(library.getURL(entry),this.request.signal);
+        tour.checkSize(video.videoWidth,video.videoHeight);
+        if(video.videoWidth>this.ctx.renderer.capabilities.maxTextureSize)throw Error('El vídeo supera la resolución de esta GPU.');
+        video.loop=true;texture=new THREE.VideoTexture(video);texture.encoding=THREE.sRGBEncoding;
+        texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;
+      }else texture=await loadPanorama(library.getURL(entry),this.ctx.renderer);
+      if(serial!==this.serial)return;
       if(this.overlay)await this.nav.cover();
-      if(serial!==this.serial){texture.dispose();return;}
+      if(serial!==this.serial)return;
       if(!this.overlay){
         this.overlay=new THREE.Scene();
         this.photo=panoramaSphere();
@@ -224,12 +233,18 @@ export default class ProjectPanoramas {
       }
       const {photo}=this;
       photo.material.map?.dispose();
-      photo.material.map=texture;
+      this.releaseMovie();
+      photo.material.map=texture;texture=null;
+      if(video){
+        this.movie=video;video=null;
+        this.nav.ui.setVideo(this.movie);this.movie.play().catch(()=>{});
+      }
       if(!this.nav.active)this.savedCamera=this.ctx.camera.quaternion.clone();
       this.nav.show(stops,index,this.overlay,photo);
     } catch(error) {
       if(serial===this.serial)throw Error('No se pudo abrir «'+stop.title+'». '+error.message);
     } finally {
+      texture?.dispose();if(video)movies.release(video);
       if(serial===this.serial)this.loading=false;
     }
   }
@@ -250,7 +265,19 @@ export default class ProjectPanoramas {
       }
     }
   }
+  releaseMovie(){
+    if(this.movie)movies.release(this.movie);
+    this.movie=null;this.resumeMovie=false;this.nav.ui.setVideo(null);
+  }
   tick(){
+    if(this.movie){
+      const v=this.movie,audio=this.nav.mixer;
+      const paused=document.hidden||!this.view||!!this.nav.ui.cards.point;
+      if(paused&&!v.paused){this.resumeMovie=true;v.pause();}
+      else if(!paused&&this.resumeMovie){this.resumeMovie=false;v.play().catch(()=>{});}
+      const gain=audio?.muted?0:audio?.volume??1;
+      if(v.volume!==gain)v.volume=gain;
+    }
     this.showHands(!!this.view&&this.ctx.vrMode);
     this.nav.tick();
     if(this.view)this.photo.position.copy(this.nav.group.position);
@@ -261,7 +288,7 @@ export default class ProjectPanoramas {
     this.loading=false;
     this.request?.abort();this.request=null;
     if(this.group){this.group.following=false;this.group.leading=false;}
-    this.showHands(false);this.nav.hide();
+    this.releaseMovie();this.showHands(false);this.nav.hide();
     if(!this.overlay)return;
     if(this.savedCamera&&!this.ctx.vrMode)this.ctx.camera.quaternion.copy(this.savedCamera);
     this.savedCamera=null;

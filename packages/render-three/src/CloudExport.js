@@ -17,7 +17,7 @@ void main(){
 
 export async function renderPhoto(engine,mode,progress,signal){
   if(engine.closed||engine.exporting||engine.xr)throw Error('Sal de RV para exportar una vista.');
-  if(!engine.gaussians?.mesh.visible&&!engine.surface?.group.visible)
+  if(!engine.gaussians?.mesh.visible&&!engine.surface?.group.visible&&!engine.photoStops?.atCamera())
     throw Error('Elige la representación fotográfica de un modelo 3DGS o una superficie con textura.');
   const {renderer,scene,uniforms,gaussians}=engine;
   const gl=renderer.getContext(),camera=engine.camera.clone();

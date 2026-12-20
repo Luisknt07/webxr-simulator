@@ -7,7 +7,8 @@ import {setTimeout as wait} from 'node:timers/promises';
 import pipeline from '../../apps/api/server/photo-jobs.js';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 
-import {calibratedLens,frameLens} from '../../packages/render-three/src/PhotoStops.js';
+import * as THREE from 'three';
+import {PhotoStops,calibratedLens,frameLens} from '../../packages/render-three/src/PhotoStops.js';
 
 test('All corners stay inside the calibrated image when leveling roll on desktop, mobile and 8K',()=>{
   for(const aspect of [16/9,1,9/19.5])for(const angle of [0,.09,.6,Math.PI/2]){
@@ -24,6 +25,35 @@ test('All corners stay inside the calibrated image when leveling roll on desktop
   }
 });
 
+test('Panorama transitions register both axes, free the previous GPU texture and never overlay stereo',()=>{
+  const depth={radius:4,grid:Buffer.alloc(2048,128).toString('base64')};
+  const view=(x,right)=>({lens:[1.5,.9],pos:[x,0,0],photo:{right,up:[0,1,0],sphere:true,depth}});
+  const a=view(0,[1,0,0]),b=view(1,[0,0,1]);
+  const e={camera:new THREE.PerspectiveCamera(),scene:new THREE.Scene(),points:{visible:true},
+    settings:{views:[a,b],up:'y',finish:'auto',style:'rgb',cuts:[],clip:[0,0,0,1,1,1]}};
+  const stops=new PhotoStops(e);
+  let disposed=0;
+  const texture=()=>{
+    const t=new THREE.Texture();t.addEventListener('dispose',()=>disposed++);return t;
+  };
+  stops.view=a;stops.connect(a,texture());stops.update(.5);assert(stops.coversViewport);
+  stops.load=()=>{stops.uniforms.arrival.value=texture();};
+  e.motion=()=>{};
+  const passage=stops.beginPassage(b,e.motion);
+  passage.progress=.5;e.camera.position.x=.5;stops.update(.1);
+  assert(Math.abs(stops.uniforms.dissolve.value-.5)<.00001);
+  assert(stops.uniforms.correctDepth.value);assert.equal(stops.uniforms.departureOffset.value.x,.125);
+  assert.equal(stops.uniforms.arrivalOffset.value.z,-.125);
+  const forward=new THREE.Vector3(1,0,0).applyMatrix3(stops.uniforms.arrivalAxes.value);
+  assert(forward.distanceTo(new THREE.Vector3(0,0,1))<1e-8);
+  e.camera.position.x=1;e.motion=null;stops.update(.05);
+  assert.equal(stops.uniforms.ranges.value,null);
+  assert.equal(stops.view,b);assert.equal(disposed,1);assert.equal(stops.mesh.visible,true);
+  e.motion=()=>{};stops.beginPassage(a,e.motion);
+  e.xr={};stops.update(.05);assert(!stops.mesh.visible);assert(!stops.coversViewport);assert.equal(disposed,3);
+  stops.dispose();assert(!e.scene.children.length);
+});
+
 const {imageType,pixelsOnly,fittedRoute,createPhotoJobs}=pipeline;
 const jpeg=Buffer.from('ffd8ffe1000645786966ffc0000b080300040001011100ffda0002ffd9','hex');
 
@@ -35,7 +65,8 @@ test('Photo headers bound decoded size and corrected files discard embedded meta
   const png=Buffer.alloc(33);
   Buffer.from('89504e470d0a1a0a0000000d49484452','hex').copy(png);
   png.writeUInt32BE(8192,16);png.writeUInt32BE(4096,20);
-  assert.equal(imageType(png),'png');
+  assert.equal(imageType(png,true),'png');
+  assert.throws(()=>imageType(jpeg,true),/2:1/);
   png.writeUInt32BE(8192,20);
   assert.throws(()=>imageType(png),e=>e.status===400);
 });
@@ -51,6 +82,31 @@ test('Calibrated stops survive normalization, require real project images and or
   assert.throws(()=>normalize({...view,lens:[0,.35]}));
   assert.throws(()=>normalize({...view,photo:{...view.photo,up:[1,0,0]}}));
   assert.throws(()=>normalize({...view,photo:{...view.photo,asset:'../input.jpg'}}));
+});
+
+test('Calibrated spherical stops validate all media, including ambience, against project files',()=>{
+  const view={name:'Vestíbulo',pos:[0,0,0],target:[0,0,-1],lens:[1.5,.9],
+    photo:{asset:'room',right:[1,0,0],up:[0,1,0],sphere:true},
+    cards:[{kind:'video',title:'Entrada',video:'film',image:'img',body:'Voz',audio:'voice',url:'https://example.org/'}],
+    ambience:{source:'file',asset:'sound',volume:.4,loop:false,rate:1.2}};
+  const normalize=v=>cloud.normalize({asset:'capture',views:[v]});
+  const level={pointCloud:normalize(view)};
+  assert.deepEqual(level.pointCloud.views[0],view);
+  const assets=new Map([['capture','walk.ply'],['room','sphere.jpg'],['img','image.webp'],['film','movie.webm'],['voice','audio.mp3'],['sound','air.ogg']]);
+  cloud.validate(level,assets);
+  for(const id of ['film','img','voice','sound']){
+    const missing=new Map(assets);
+    missing.delete(id);
+    assert.throws(()=>cloud.validate(level,missing));
+  }
+  const [card]=view.cards;
+  assert.throws(()=>normalize({...view,cards:[{...card,url:'http://test.invalid'}]}),/HTTPS/);
+  assert.throws(()=>normalize({...view,cards:Array(13).fill(card)}),/12 fichas/);
+  assert.throws(()=>normalize({...view,photo:{...view.photo,sphere:1}}));
+  const depth={radius:2,grid:Buffer.alloc(2048,128).toString('base64')};
+  assert.deepEqual(normalize({...view,photo:{...view.photo,depth}}).views[0].photo.depth,depth);
+  assert.throws(()=>normalize({...view,photo:{...view.photo,depth:{...depth,grid:'aaa'}}}));
+  assert.throws(()=>normalize({...view,photo:{...view.photo,depth:{...depth,radius:0}}}));
 });
 
 function temporary(t){
@@ -88,6 +144,20 @@ function service(t,run){
   return {send,dataDir};
 }
 
+test('Spherical and aerial batches keep the intended projection and accept point-only output',async t=>{
+  const {send}=service(t,()=>assert.fail('A rejected batch should not run.'));
+  const create=(mode,output='points')=>send('POST','',{profile:'proof',total:5,mode,output});
+  await assert.rejects(create('invalid'),e=>e.status===400);
+  await assert.rejects(create('photo','invalid'),e=>e.status===400);
+  const sphere=await create('sphere');
+  assert.equal(sphere.output,'points');assert.equal(sphere.mode,'sphere');
+  await assert.rejects(send('POST','/'+sphere.id+'/image',jpeg),/2:1/);
+  const aerial=await create('aerial');
+  assert.equal(aerial.mode,'aerial');
+  assert.equal((await send('POST','/'+aerial.id+'/image',jpeg)).count,1);
+  await send('DELETE','/'+aerial.id);
+});
+
 test('Only the creator accesses a batch, duplicated images and cancelled jobs leave no usable result',async t=>{
   const {send}=service(t,()=>assert.fail('A partial batch must not start training.'));
   const create=()=>send('POST','',{profile:'standard',total:5});
@@ -95,7 +165,7 @@ test('Only the creator accesses a batch, duplicated images and cancelled jobs le
   await assert.rejects(send('POST','',{profile:'fine',total:4}),e=>e.status===400);
   const job=await create(),url='/'+job.id;
   await assert.rejects(create(),e=>e.status===409);
-  for(const [method,sub] of [['GET',''],['GET','/model'],['GET','/frame-0'],['POST','/image'],['DELETE','']]){
+  for(const [method,sub] of [['GET',''],['GET','/model'],['GET','/points'],['GET','/frame-0'],['POST','/image'],['DELETE','']]){
     await assert.rejects(send(method,url+sub,jpeg,'bob'),e=>e.status===404);
   }
   assert.equal((await send('POST',url+'/image',jpeg)).count,1);

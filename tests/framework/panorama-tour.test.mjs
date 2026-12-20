@@ -19,6 +19,18 @@ const project = () => ({
   ]}
 });
 
+test('A single 360 video station persists, without a link to itself or an implicit image fallback',()=>{
+  const doc=project(),stop={asset:'stop-a',title:'Atrio',movie:true};
+  doc.studio.environments[0].tour360=[stop];
+  doc.imports[0].path='atrium.webm';
+  const saved=validateDocument(doc,x=>x).studio.environments[0].tour360;
+  assert.equal(saved.length,1);assert.equal(saved[0].movie,true);
+  assert.equal(saved[0].points?.length||0,0);
+  assert.throws(()=>tour.validateFiles(saved,new Map([['stop-a','image.jpg']])),/vídeo/);
+  assert.throws(()=>tour.normalize([{...stop,movie:'yes'}]));
+  assert.throws(()=>tour.normalize([{...stop,id:'self',points:[{kind:'link',yaw:0,pitch:0,to:'self'}]}]));
+});
+
 test('the museum route visits each original panorama and wraps both ways',()=>{
   assert.deepEqual(tour.gallery.map(stop=>stop.room),[4,5,6,7,8,9]);
   assert.deepEqual(tour.gallery.map(stop=>stop.id),studio.ROOM_IDS.slice(4));
@@ -55,7 +67,9 @@ test('the server rejects missing photos and incompatible imported files',()=>{
 test('only valid photos and finite, bounded project stops are allowed',()=>{
   for(const size of [[1024,512],[4096,2048]])tour.checkSize(...size);
   for(const size of [[0,0],[1200,800],[1800,1800]])assert.throws(()=>tour.checkSize(...size),/2:1/);
-  for(const value of [[],route.slice(0,1),Array(tour.limit+1).fill(route[0])])assert.throws(()=>tour.normalize(value));
+  assert.equal(tour.normalize(route.slice(0,1)).length,1);
+  assert.deepEqual(tour.resolve(route.slice(0,1),0),[]);
+  for(const value of [[],Array(tour.limit+1).fill(route[0])])assert.throws(()=>tour.normalize(value));
   for(const invalid of [{asset:'https://example.test/scene.jpg'},{title:' '},{pitch:76},{yaw:-181},{heading:NaN}]){
     assert.throws(()=>tour.normalize([route[0],{...route[1],...invalid}]));
   }

@@ -477,6 +477,11 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .st-pano-ui .st-atlas-mini{top:70px;bottom:auto;width:110px}
 }
 
+.st-pano-film{position:absolute;top:calc(78px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:5px;pointer-events:auto}
+.st-pano-ui .st-pano-film button{width:auto;background:#0b2634e8;border:1px solid #ffffff42;color:#fff;border-radius:14px;min-width:84px;padding:7px 12px;white-space:nowrap;min-height:36px;font-size:13px}
+.st-pano-ui .st-pano-film button:is(:hover,:focus-visible){background:#15575b}
+.st-pano-film[hidden]{display:none}
+@media(max-width:740px){.st-pano-film{top:calc(122px + env(safe-area-inset-top))}}
 /* Photogrammetric tour. Keep the controls outside the render surface. */
 .st-pano-open.st-scan-open:not([hidden]){bottom:calc(111px + env(safe-area-inset-bottom));z-index:1204;background:#133c43ef}
 .st-scan{position:fixed;inset:0;margin:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;height:100dvh;
@@ -503,6 +508,19 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-viewport>header{position:absolute;top:calc(16px + env(safe-area-inset-top));left:18px;right:18px;gap:10px;pointer-events:none}
 .scan-heading,.scan-tools,.scan-help,.scan-message,.scan-row,.st-scan nav button,.scan-hint{background:#071d28eb;border:1px solid #99c9cf55;border-radius:16px;
  box-shadow:0 4px 25px #020f182b}
+.scan-contents{position:absolute;right:0;top:calc(100% + 7px);pointer-events:auto;display:flex;gap:6px;max-width:min(92%,310px);z-index:3}
+.st-scan .scan-contents button{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:40px;background:#103440e8}
+.scan-content-list{position:absolute;right:0;top:calc(100% + 6px);display:grid;gap:5px;width:max-content;max-width:min(84vw,306px);max-height:40vh;overflow:auto;padding:7px;border-radius:13px;background:#0c2531}
+.scan-content-list button{text-align:left}
+.cinema .scan-contents{display:none}
+.scan-fields .scan-resource{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:7px}
+.scan-resource :is(label,select){min-width:0;width:100%}
+.scan-fields textarea{font:inherit;min-height:94px;resize:vertical;background:#142d3b;color:white;border:1px solid #607782;border-radius:8px;padding:8px;max-width:100%}
+@media(max-width:800px){.scan-contents{max-width:95%}.scan-viewport:has(.scan-contents:not([hidden])) .scan-hint{display:none}}
+@media(max-width:800px) and (min-height:521px){
+ .scan-viewport:has(.scan-group:not([hidden])) .scan-contents{top:calc(100% + 76px)}
+}
+@media(max-height:510px){.scan-content-list{max-height:34vh}}
 .scan-heading{min-width:0;max-width:min(41vw,430px);padding:10px 16px}
 .scan-heading strong,.scan-heading small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-scan small{color:#a3dfd1;font-size:12px;line-height:1.5}
@@ -591,6 +609,17 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-walk.indoor [data-code=KeyQ],.scan-walk.indoor [data-code=KeyE],.cinema .scan-walk,.cinema .scan-floor{display:none}
 .scan-walk.indoor [data-code=KeyW]{grid-column:2}
 .scan-walk.indoor [data-code=KeyA]{grid-column:1}
+.scan-stick{display:none}
+@media(any-pointer:coarse){
+ .scan-walk{align-items:center;grid-template-columns:44px 44px 44px;justify-items:center}
+ .scan-walk [data-code]:not([data-code=KeyQ]):not([data-code=KeyE]){display:none}
+ .scan-walk [data-code=KeyQ]{grid-column:1;grid-row:1}
+ .scan-walk [data-code=KeyE]{grid-column:3;grid-row:1}
+ .scan-walk [data-code]{width:44px;height:44px}
+ .scan-stick{display:grid;place-items:center;grid-column:1/-1;grid-row:2;width:clamp(98px,19vmin,130px);aspect-ratio:1;
+  border-radius:50%;border:1px solid #dcfef994;box-shadow:inset 0 0 20px #0724308c;background:#0a223363;touch-action:none;user-select:none}
+ .scan-stick span{width:36%;aspect-ratio:1;background:#ceffead9;border:2px solid #fcfffe;border-radius:50%;box-shadow:0 2px 9px #00272a8a;pointer-events:none}
+}
 .scan-floor{position:absolute;bottom:144px;left:18px;width:min(225px,37%);z-index:2;padding:6px;
  background:#0c2531ed;border:1px solid #87b8c687;box-shadow:0 4px 18px #041b2b42;border-radius:14px}
 .st-scan .scan-floor-area{display:block;position:relative;padding:0;border:none;background:transparent;min-height:0;width:100%;overflow:hidden;border-radius:8px}

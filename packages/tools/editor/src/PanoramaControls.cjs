@@ -76,14 +76,21 @@ function editLocation({stops,index,assertCurrent,container,done}){
   map.invalidate();
 }
 
+const movies=require('../../../navigation-ui/LocalVideo.cjs');
+async function checkMedia(url,name){
+  if(tour.media.video(name)){
+    const clip=await movies.open(url);
+    try{tour.checkSize(clip.videoWidth,clip.videoHeight);}finally{movies.release(clip);}
+  }else{
+    const image=new Image();image.src=url;
+    await image.decode();tour.checkSize(image.naturalWidth,image.naturalHeight);
+  }
+}
 async function inspect(file) {
-  if (!tour.supported(file.name)) throw Error('Selecciona imágenes JPG, PNG o WebP.');
+  if(!tour.supported(file.name)&&!tour.media.video(file.name))throw Error('Selecciona JPG, PNG, WebP, MP4 o WebM.');
   const url = URL.createObjectURL(file);
   try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    tour.checkSize(image.naturalWidth,image.naturalHeight);
+    await checkMedia(url,file.name);
   } catch (error) {
     throw Error(file.name+' · '+error.message);
   } finally { URL.revokeObjectURL(url); }
@@ -96,16 +103,16 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   const box = node('fieldset',undefined,form);
   box.className='ed-tour360';
   node('legend','Recorrido 360°',box);
-  node('p','Añade de 2 a '+tour.limit+' fotos 360° en orden de visita. Usa imágenes equirectangulares 2:1 en JPG, PNG o WebP.',box);
+  node('p','Añade de 1 a '+tour.limit+' paradas 360°. Usa fotos JPG, PNG o WebP y vídeos MP4 o WebM equirectangulares 2∶1.',box);
   const input=node('input',undefined,box);
   input.type='file';input.hidden=true;input.multiple=true;
-  input.accept='.jpg,.jpeg,.png,.webp';input.name='tour360-files';
+  input.accept='.jpg,.jpeg,.png,.webp,.mp4,.webm';input.name='tour360-files';
   const autoLabel=node('label',undefined,box);
   const autoGPS=node('input',undefined,autoLabel);
   autoGPS.type='checkbox';autoGPS.name='tour-import-gps';
   node('span','Usar el GPS de cada JPG para ubicar las paradas al importar',autoLabel);
   node('small','Las coordenadas añadidas al mapa serán visibles. El archivo original conserva sus metadatos.',box);
-  const upload=button(box,'Importar fotos 360°…',()=>input.click());
+  const upload=button(box,'Importar fotos o vídeos 360°…',()=>input.click());
   const example=button(box,'Probar plaza e interior 360°',()=>guard(async()=>{
     if(loading||stops.length)return;
     assertCurrent();loading=true;show(0);
@@ -127,15 +134,12 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     }finally{loading=false;show(0);}
   }));
   example.className='ed-photo-example';
-  const library=select(box,'Imagen del proyecto',[]);
+  const library=select(box,'Foto o vídeo 360° del proyecto',[]);
   const add=button(box,'Añadir parada',()=>guard(async()=>{
     const file=editor.library.getEntry(library.value);
     if(!file?.id)throw Error('Selecciona una imagen importada.');
-    const image=new Image();
-    image.src=editor.library.getURL(file);
-    await image.decode();
+    await checkMedia(editor.library.getURL(file),file.name);
     assertCurrent();
-    tour.checkSize(image.naturalWidth,image.naturalHeight);
     append([file]);
   }));
   const status=node('p','',box);
@@ -156,6 +160,8 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   preview.className='ed-tour-preview';
   const photo=node('img',undefined,preview);
   photo.alt='Vista panorámica seleccionada';
+  let thumbnail;
+  container.addEventListener('studio-workspace-close',()=>thumbnail?.abort(),{once:true});
   const edit=button(detail,'Editar puntos y vistas 360°',()=>guard(()=>{
     assertCurrent();
     editPoints({editor,stops,index,node,button,field,select,assertCurrent,container,allowAmbience:()=>box.dataset.ambience!=='false',
@@ -178,7 +184,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   locate.className='ed-tour-location';
   const coordinates=node('p','',detail);
   const info=node('p','',detail);
-  node('p','Coloca accesos, tarjetas y audioguías. Abre «Ambiente y RV» en la foto para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
+  node('p','Coloca accesos, tarjetas y audioguías. Abre «Ambiente y RV» en la vista para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
   let index=0,loading=false;
   function show(next) {
     index=next;detail.hidden=!stops.length;
@@ -187,14 +193,21 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     example.hidden=!!stops.length;example.disabled=loading;
     upload.disabled=loading || stops.length>=tour.limit;
     add.disabled=upload.disabled || !library.value;
-    status.textContent=stops.length===1?'Añade otra foto o quita esta parada para retirar la ruta.':stops.length?stops.length+' paradas en este nivel.':'Sin ruta propia.';
-    if(!stops.length){photo.removeAttribute('src');return;}
+    status.textContent=stops.length===1?'Una parada. Puedes añadir fichas, ambiente o una segunda vista.':stops.length?stops.length+' paradas en este nivel.':'Sin ruta propia.';
+    thumbnail?.abort();photo.removeAttribute('src');
+    if(!stops.length)return;
     current.value=String(index);up.disabled=index===0;down.disabled=index===stops.length-1;
     const stop=stops[index],entry=editor.library.getEntry(stop.asset);
-    if(entry?.id)photo.src=editor.library.getURL(entry);
-    else {photo.removeAttribute('src');status.textContent='Falta la foto de esta parada. Quita la referencia y vuelve a importarla.';}
+    if(entry?.id&&stop.movie){
+      thumbnail=new AbortController();
+      const {signal}=thumbnail;
+      movies.poster(editor.library.getURL(entry),signal).then(canvas=>{
+        if(!signal.aborted)photo.src=canvas.toDataURL('image/jpeg',.84);
+      }).catch(e=>{if(!signal.aborted)status.textContent=e.message;});
+    }else if(entry?.id)photo.src=editor.library.getURL(entry);
+    else {photo.removeAttribute('src');status.textContent='Falta el archivo de esta parada. Quita la referencia y vuelve a importarla.';}
     title.value=stop.title;
-    edit.disabled=stops.length<2||loading;
+    edit.disabled=loading;
     locate.disabled=loading;
     coordinates.textContent=stop.geo?geo.coords(stop.geo)+(stop.geo.accuracy!==undefined?' · ±'+stop.geo.accuracy+' m':''):'Sin ubicación geográfica.';
     info.textContent=stop.points.length+' puntos en esta foto. '+(stop.zone||'');
@@ -218,14 +231,14 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   function refresh() {
     library.replaceChildren();
     for(const entry of editor.entries||[]) {
-      if(entry.id && entry.kind==='image' && tour.supported(entry.name))node('option',entry.name,library).value=entry.id;
+      if(entry.id && (tour.supported(entry.name)||tour.media.video(entry.name)))node('option',entry.name,library).value=entry.id;
     }
-    if(!library.value)node('option','Importa tus fotos para empezar',library).value='';
+    if(!library.value)node('option','Importa fotos o vídeos para empezar',library).value='';
   }
   function append(files,locations=[]) {
-    if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' fotos por nivel.');
+    if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' paradas por nivel.');
     const first=stops.length;
-    for(const file of files)stops.push({id:'p-'+Date.now().toString(36)+'-'+stops.length,points:[],asset:file.id,title:file.name.replace(/\.[^.]+$/,'').slice(0,60),heading:0,yaw:12,pitch:-10});
+    for(const file of files)stops.push({id:'p-'+Date.now().toString(36)+'-'+stops.length,points:[],asset:file.id,...(tour.media.video(file.name)?{movie:true}:{}),title:file.name.replace(/\.[^.]+$/,'').slice(0,60),heading:0,yaw:12,pitch:-10});
     locations.forEach((place,i)=>{if(place)stops[first+i].geo=place;});
     show(first);
     if(locations.length)status.textContent+=' GPS en '+locations.filter(Boolean).length+' de '+files.length+' fotos.';
@@ -235,7 +248,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     input.value='';
     if(!files.length || loading)return;
     assertCurrent();
-    if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' fotos por nivel.');
+    if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' paradas por nivel.');
     loading=upload.disabled=add.disabled=edit.disabled=locate.disabled=true;
     try{
       status.textContent='Comprobando panoramas…';
@@ -262,12 +275,12 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     finally{
       loading=false;upload.disabled=stops.length>=tour.limit;
       add.disabled=upload.disabled||!library.value;
-      edit.disabled=stops.length<2;locate.disabled=false;
+      edit.disabled=!stops.length;locate.disabled=false;
     }
   });
   refresh();show(0);
   return {box, photos:()=>stops, apply(config){
-    if(loading)throw Error('Espera a que se importen las fotos del recorrido.');
+    if(loading)throw Error('Espera a que se importen los archivos del recorrido.');
     if(stops.length){
       config.tour360=tour.normalize(stops);
       tour.validateFiles(config.tour360,new Map(editor.library.imports.map(e=>[e.id,e.path])));

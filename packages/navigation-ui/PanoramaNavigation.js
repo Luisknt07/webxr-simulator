@@ -51,6 +51,16 @@ export default class PanoramaNavigation {
     });
     this.sound=button(actions,'Sonido ambiental','sound',()=>owner.toggleSound());
     this.sound.dataset.industrialAudioToggle='';
+    const film=this.film=element('div',root,undefined,'st-pano-film');film.hidden=true;
+    this.playFilm=button(film,'Reproducir vídeo',null,()=>{
+      const v=this.video;if(!v)return;
+      if(v.paused)v.play().catch(()=>owner.notice('No se puede reproducir este vídeo.'));else v.pause();
+    });
+    this.muteFilm=button(film,'Sonido del vídeo',null,()=>{
+      const v=this.video;if(!v)return;
+      v.muted=!v.muted;
+      if(!v.muted){this.unlock();v.play().catch(()=>{v.muted=true;owner.notice('Pulsa Reproducir para activar el audio del vídeo.');});}
+    });
     this.guide=button(root,'Audioguía','audio',()=>owner.select(this.narrator),'st-pano-guide');
     element('span',this.guide,'Audioguía');
     const drawer=this.drawer=element('aside',root,undefined,'st-pano-drawer');
@@ -136,6 +146,7 @@ export default class PanoramaNavigation {
     this.narrator=points.find(p=>p.kind==='audio');
     this.guide.hidden=!this.narrator;
     for(const [b,delta] of [[this.prev,-1],[this.next,1]]){
+      b.hidden=stops.length<2;
       b.title=(delta===1?'Siguiente':'Anterior')+' · '+stops[tour.link(index,delta,stops.length)].title;
       b.setAttribute('aria-label',b.title);
     }
@@ -180,6 +191,17 @@ export default class PanoramaNavigation {
     this.drawer.hidden=!open;this.title.setAttribute('aria-expanded',String(open));
     if(open&&!this.list.hidden)this.list.children[this.index]?.scrollIntoView?.({block:'nearest'});
   }
+  setVideo(video){
+    this.video=video;this.film.hidden=!video;
+    if(video)this.updateVideo();
+  }
+  updateVideo(){
+    const v=this.video;
+    if(!v)return;
+    const play=v.paused?'Reproducir':'Pausa',mute=v.muted?'Activar audio':'Silenciar';
+    if(this.playFilm.textContent!==play){this.playFilm.textContent=play;this.playFilm.setAttribute('aria-label',play+' vídeo 360°');}
+    if(this.muteFilm.textContent!==mute){this.muteFilm.textContent=mute;this.muteFilm.setAttribute('aria-label',mute+' del vídeo');}
+  }
   step(delta){
     if(!this.root.hidden&&!this.next.disabled)this.owner.move(tour.link(this.index,delta,this.stops.length));
   }
@@ -189,6 +211,7 @@ export default class PanoramaNavigation {
       if(!visible){this.pointers.clear();this.toggle(false);if(!this.owner.ctx.vrMode)this.cards.close();}
     }
     if(visible){
+      this.updateVideo();
       const state=!this.owner.mixer?.hasAmbience?'none':this.owner.soundOn?'on':'off';
       if(this.sound.dataset.state!==state){
         this.sound.dataset.state=state;this.sound.hidden=state==='none';

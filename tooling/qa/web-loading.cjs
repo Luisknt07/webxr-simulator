@@ -362,6 +362,19 @@ async function checkAtelier(b,mobile){
     return stage?.dataset.appearance==='gaussian'&&Number(stage.dataset.gaussians)>1000&&!document.querySelector('.scan-walk').hidden;
   }),'No se mostró el interior 3DGS.',45000);
   assert.equal(await b.evaluate('document.querySelectorAll(".st-scan nav button").length'),7);
+  await click('.scan-info');
+  await click('.scan-content-list button');
+  await b.until(()=>b.evaluate('document.querySelector(".st-pano-card[open] h2")?.textContent==="Explorar Atelier"'),'Falta la ficha del comedor.');
+  await click('.st-pano-card[open] header button');
+  if(mobile){
+    const position=await b.call(()=>{
+      const stick=document.querySelector('.scan-stick').getBoundingClientRect();
+      const menu=document.querySelector('.scan-contents').getBoundingClientRect();
+      const tools=document.querySelector('.scan-tools').getBoundingClientRect();
+      return [stick.width,menu.top,tools.bottom];
+    });
+    assert(position[0]>80&&position[1]>position[2],'Palanca oculta o controles solapados.');
+  }
   // A valid draw count cannot detect a foreground splat covering the scene.
   // Measure the rendered picture away from menu bars and controls.
   await b.call(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))));

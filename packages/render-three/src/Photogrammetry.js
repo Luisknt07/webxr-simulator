@@ -394,7 +394,7 @@ export class Photogrammetry {
   walkRoute(route,aim,finish){
     const {points,times,length}=route;
     const {camera,control,plan}=this;
-    this.keys.clear();
+    this.clearMovement();
     const yaw=d=>Math.atan2(d.x,-d.z);
     const turn=(a,b,t)=>a+t*Math.atan2(Math.sin(b-a),Math.cos(b-a));
     const start=camera.getWorldDirection(new V());
@@ -463,13 +463,39 @@ export class Photogrammetry {
     this.fly(this.settings.views[0]||this.overview||{pos:[.77,.63,.98],target:[0,0,0]},smooth);
   }
   fly(dest,smooth=true){
-    this.motion=null;this.keys.clear();
+    this.motion=null;this.clearMovement();
     if(this.xr){this.xr.jump(dest);return;}
     const endLens=calibratedLens(dest);
     if(!smooth||matchMedia('(prefers-reduced-motion: reduce)').matches){
       this.lensAt(null,endLens,1);
       this.camera.position.fromArray(dest.pos);this.control.target.fromArray(dest.target);
       this.control.update();this.dirty=this.replan=true;return;
+    }
+    // Travel between calibrated camera centres. An orbit would put the viewer
+    // behind walls when the target changes between consecutive photographs.
+    if(dest.lens){
+      const {camera,control,photoStops}=this,began=performance.now();
+      let start=began+(photoStops?.mesh.visible?155:0);
+      const a=camera.position.clone(),b=vec(dest.pos),target=vec(dest.target);
+      const q=camera.quaternion.clone(),r=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(b,target,camera.up));
+      const near=a.distanceTo(control.target),far=b.distanceTo(target),lens=this.lens;
+      const duration=740+440*(1-Math.abs(q.dot(r)));
+      this.motion=now=>{
+        if(passage&&passage===photoStops.passage&&!photoStops.uniforms.arrival.value){
+          if(now-began<900){start=Math.max(now,start);return;}
+          photoStops.endPassage();start=now+155;
+        }
+        const t=clamp((now-start)/duration,0,1),f=t*t*(3-2*t);
+        if(passage)passage.progress=f;
+        this.lensAt(lens,endLens,f);
+        camera.position.copy(a).lerp(b,f);
+        camera.quaternion.copy(q).slerp(r,f);
+        control.target.set(0,0,-1).applyQuaternion(camera.quaternion).multiplyScalar(near+(far-near)*f).add(camera.position);
+        control.update();
+        if(t===1)this.motion=null;
+      };
+      const passage=photoStops?.beginPassage(dest,this.motion);
+      return;
     }
     // Interpolate around the subject instead of cutting through its centre.
     const start=performance.now()+(this.photoStops?.mesh.visible?155:0);
@@ -526,7 +552,7 @@ export class Photogrammetry {
   }
   follow(dest,dt){
     if(this.xr)return;
-    this.keys.clear();this.motion=null;
+    this.clearMovement();this.motion=null;
     const end=vec(dest.pos),target=vec(dest.target);
     if(this.camera.position.distanceToSquared(end)+this.control.target.distanceToSquared(target)<1e-12)return;
     const blend=1-Math.exp(-12*dt);
@@ -586,7 +612,7 @@ export class Photogrammetry {
   }
   walkMode(active){
     this.interrupt();this.walking=active;this.control.enabled=!active;
-    this.keys.clear();this.pointer=null;
+    this.clearMovement();this.pointer=null;
   }
   bindWalk(){
     const {canvas,camera,control}=this;
@@ -615,6 +641,10 @@ export class Photogrammetry {
       this.keys.add(direction);this.move(.16);this.keys.delete(direction);
     },{passive:false});
   }
+  clearMovement(){
+    this.keys.clear();
+    if(this.stick){this.stick=null;this.events.releaseStick?.();}
+  }
   move(dt){
     const {keys,camera,control}=this;
     const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
@@ -623,9 +653,11 @@ export class Photogrammetry {
     const speed=dt*stride*(keys.has('ShiftLeft')&&!indoor?3.2:1);
     const f=camera.getWorldDirection(new V());f.y=0;f.normalize();
     const right=f.clone().cross(camera.up);
-    const delta=f.multiplyScalar(axis('KeyW','KeyS')).addScaledVector(right,axis('KeyD','KeyA'));
-    delta.y=indoor?0:axis('KeyE','KeyQ');delta.normalize().multiplyScalar(speed);
-    this.travel(delta);
+    const delta=f.multiplyScalar(axis('KeyW','KeyS')+(this.stick?.y||0))
+      .addScaledVector(right,axis('KeyD','KeyA')+(this.stick?.x||0));
+    delta.y=indoor?0:axis('KeyE','KeyQ');
+    if(delta.lengthSq()>1)delta.normalize();
+    this.travel(delta.multiplyScalar(speed));
     control.update();
   }
   travel(delta,physical=false){
@@ -654,16 +686,21 @@ export class Photogrammetry {
     if(this.closed)return;
     if(frame&&!this.xr.step(frame,dt,now))return;
     this.motion?.(now);
-    if(this.keys.size)this.move(dt);
+    if(this.keys.size||this.stick)this.move(dt);
     if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.planTiles(now);
     this.photoStops?.update(dt);
     if(this.dirty||frame){
       this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
-      this.gaussians?.update();
-      this.renderer.render(this.scene,this.xr?.eye||this.camera);
+      // A full panorama covers the viewport. Skip sorting and shading the
+      // underlying scan, and never let the delayed point mix erase a photo.
+      const cover=this.photoStops?.coversViewport;
+      if(!cover)this.gaussians?.update();
+      if(cover)this.content.visible=false;
+      try{this.renderer.render(this.scene,this.xr?.eye||this.camera);}
+      finally{if(cover)this.content.visible=true;}
       this.dirty=false;
-      this.refineAt=!frame&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
+      this.refineAt=!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
         this.drawn&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
     }else if(this.refineAt&&now>=this.refineAt){
       this.refineAt=0;

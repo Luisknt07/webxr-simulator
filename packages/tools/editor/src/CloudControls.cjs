@@ -30,6 +30,10 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   const edit=button(box,'Editar nube y recorrido',()=>guard(()=>{
     assertCurrent();
     active=openCloudTour({config,library:editor.library,photos:photos(),onClose:()=>{active=null;},
+      mixer:editor.industrialAudio,room:editor.roomId,importFile:async file=>{
+        assertCurrent();const [entry]=await editor.importFiles([file]);assertCurrent();
+        editor.entries=await editor.library.getCatalog();assertCurrent();editor.renderAssets();return entry;
+      },
       onSave:value=>{assertCurrent();config=value;render();}});
   }));edit.className='ed-cloud-edit';
   const visible=button(box,'',()=>{config.show=!config.show;render();});visible.className='ed-cloud-visible';
@@ -80,7 +84,9 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     loading=true;render();status.textContent='Importando captura…';
     try{
       const [entry,...pictures]=await editor.importFiles(files);
-      photos?.forEach(({index,right,up},i)=>{views[index].photo={asset:pictures[i].id,right,up};});
+      photos?.forEach(({index,right,up,sphere,depth},i)=>{
+        views[index].photo={asset:pictures[i].id,right,up,...(sphere?{sphere:true}:{}),...(depth?{depth}:{})};
+      });
       assertCurrent();
       editor.entries=await editor.library.getCatalog();
       assertCurrent();editor.renderAssets();
