@@ -1,3 +1,11 @@
+Atelier · SA3D_R&D_XP47 by Stephane Agullo (https://sa3d.fr).
+Original https://superspl.at/view?id=cdcec084
+License CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+SOG via https://github.com/playcanvas/engine/tree/main/examples/assets/splats
+SHA-256 961aad67c47e6ee236bd3789978745da6b2ae6afe7f1a0863e05617ef03881d5
+Unchanged data renamed atelier.sog. SmartTwin adds a local Y-up presentation,
+guided cameras and approximate walkable floor. Dimensions are not surveyed.
+
 Apartment interior · Matterport OBJ model of luxurious condo.
 Tosolini Productions (tosolini), Kirkland, WA, US. CC BY 4.0.
 https://sketchfab.com/3d-models/matterport-obj-model-of-luxurious-condo-b7d59f5c84324f3f8e8e6d55e4bc2524
@@ -6,7 +14,10 @@ Source mesh via Objaverse https://huggingface.co/datasets/allenai/objaverse/reso
 SHA-256 637e98c7fbc6cef0597c818556f4424cc4e79f994765a9f5a067e1e44629dfbe
 SmartTwin modifications: local Z-up metre frame, re-packed photos and Draco
 geometry in apartamento.glb, 780,000 RGB samples from the textured mesh
-with voxel thinning in apartamento.laz. The walking plan and distances are
+with voxel thinning in apartamento.laz. The photographic layer now includes
+estimated 3D repairs to the dining set, cooker hood, cooktop, fruit bowl,
+window trim, planter and lamp stands. The underlying LAZ is unchanged.
+The walking plan and distances are
 estimates. This is a separate property from the drone capture. No endorsement.
 
 Drone Building Scans — Matthew Guertin, 2026. CC BY 4.0.

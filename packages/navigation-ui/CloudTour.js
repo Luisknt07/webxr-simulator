@@ -23,7 +23,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
   const url=sample?sample.path:library.getURL(entry);
   const companion=data.surface&&library?.getEntry(data.surface);
-  const surfaceURL=companion?library.getURL(companion):sample?cloud.sampleURL(sample.surface):null;
+  const surfaceURL=companion?library.getURL(companion):sample?.surface?cloud.sampleURL(sample.surface):null;
   const environments=new Map();
   for(const file of library?.imports||[])if(cloud.isPanorama(file.path))environments.set(file.id,file);
   const dialog=node(document.body,'dialog',undefined,'st-scan');
@@ -277,7 +277,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     },'primary scan-save');save.disabled=true;
   }
   const modes={auto:surfaceURL?'Superficie fotográfica':'Automático',smooth:'Puntos continuos',points:'Puntos individuales'};
-  select(options,'Representación',modes,data.finish,v=>change('finish',v)).name='cloud-finish';
+  const representation=select(options,'Representación',modes,data.finish,v=>change('finish',v));representation.name='cloud-finish';
   select(options,'Color',names,data.style,v=>change('style',v)).name='cloud-style';
   const dot=node(options,'label','Tamaño del punto'),size=node(dot,'input');
   Object.assign(size,{type:'range',name:'cloud-size',min:.35,max:3,step:.05,value:data.size});
@@ -425,9 +425,9 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
       surfaceError:reason=>message('Se conservan los puntos. '+reason),
       appearance:mode=>{
         stage.dataset.appearance=mode;
-        dot.hidden=mode==='surface';
+        dot.hidden=mode==='surface'||mode==='gaussian';
         lighting.hidden=mode!=='surface';
-        meta.querySelector('strong').textContent=sample?sample.name+(mode==='surface'?' · Textura real':' · Nube de puntos'):entry.name;
+        meta.querySelector('strong').textContent=sample?sample.name+(mode==='surface'?' · Textura real':mode==='gaussian'?' · 3DGS':' · Nube de puntos'):entry.name;
       },
       edit,interrupt:()=>{stop();group?.release();},error,
       plan:p=>{
@@ -438,12 +438,13 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
       },
       frame:dt=>{if(ready){group?.update(dt);if(data.indoor)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
       meta:m=>{
-        details.textContent=m.format+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
+        if(m.gaussian&&!surfaceURL)representation.options[0].textContent='Gaussian Splatting 3D';
+        details.textContent=m.format+(m.gaussian?' · 3DGS'+(m.dcOnly?' · Color base':m.terms?' · Color direccional':''):'')+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
       },
       progress:n=>{note.textContent='Leyendo captura · '+Math.floor(n*100)+' %';},
       status:(n,pending)=>{
         if(failed)return;
-        status.textContent=amount(n)+' puntos cargados'+(pending?' · Refinando…':'');
+        status.textContent=amount(n)+(stage.dataset.appearance==='gaussian'?' gaussianas':' puntos cargados')+(pending?' · Refinando…':'');
         if(!ready&&n){
           ready=true;reset.disabled=walk.disabled=cinema.disabled=false;note.hidden=true;
           if(add)add.disabled=save.disabled=false;

@@ -24,9 +24,36 @@ function floorLevel(tiles,vertical,bounds,scale,cuts){
   return best?best.total/best.count:low;
 }
 
+// Smooth floors in learned captures often have large, sparse splats.
+// Bridge short gaps only when independent samples bracket the cell.
+// Never propagate a filled cell or look through an obstacle or a cut.
+function bracketFloor(grid,hits,width,height,radius,cuts,plan,vertical,ground){
+  const steps=[1,width,width-1,width+1];
+  for(let j=0;j<grid.length;j++){
+    if(hits[j]||grid[j]===WALL)continue;
+    const col=j%width,row=Math.floor(j/width);
+    if(col<radius||row<radius||col+radius>=width||row+radius>=height)continue;
+    if(cuts.length){
+      const {x,z}=plan.point(j);
+      if(cuts.some(b=>vertical?inside(b,x,-z,ground):inside(b,x,ground,z)))continue;
+    }
+    let support=0;
+    for(const dir of steps){
+      let left=0,right=0;
+      for(let i=1;i<=radius;i++){
+        if(!left)left=grid[j-i*dir]===WALL?-1:hits[j-i*dir]?i:0;
+        if(!right)right=grid[j+i*dir]===WALL?-1:hits[j+i*dir]?i:0;
+      }
+      if(left>0&&right>0&&left+right<=radius+2)support++;
+    }
+    if(support)grid[j]=FREE;
+  }
+}
+
 export class IndoorPlan {
   constructor(meta,contacts,settings){
     const {vertical,tiles,scale,bounds,cuts,boxes,enabled}=contacts;
+    this.gaussian=!!meta.gaussian;
     const {floor,eye}=settings.indoor;
     const axis=vertical?2:1;
     const ground=floor===undefined?floorLevel(tiles,vertical,bounds,scale,cuts):(floor-meta.center[axis])/meta.span;
@@ -62,6 +89,7 @@ export class IndoorPlan {
       if(grid[j]===WALL)continue;
       if(hits[j]||hits[j-1]+hits[j+1]+hits[j-nx]+hits[j+nx]>=3)grid[j]=FREE;
     }
+    if(this.gaussian&&stride<=.13)bracketFloor(grid,hits,nx,nz,Math.floor(.45/stride),cuts,this,vertical,ground);
     const radius=.26/stride+.55,reach=Math.floor(radius);
     for(let j=0;j<grid.length;j++)if(grid[j]===WALL){
       for(let y=-reach;y<=reach;y++)for(let x=-reach;x<=reach;x++){
@@ -70,6 +98,34 @@ export class IndoorPlan {
         if(grid[k]===FREE)grid[k]=EDGE;
       }
     }
+  }
+  // Sparse remote splats may be tens of metres beyond the building.
+  // Frame the walkable component and the authored stops, not the sky.
+  mapArea(views){
+    const width=this.width,height=this.height;
+    const full={width,height,x:0,z:0};
+    if(!this.gaussian||!views.length)return full;
+    const start=views.find(v=>v.walkStart)||views[0];
+    const p=this.snap(start.pos[0],start.pos[2],.48);
+    if(!p)return full;
+    let x=width,z=height,right=0,bottom=0;
+    const include=j=>{
+      if(j<0)return;
+      const u=j%width,v=Math.floor(j/width);
+      x=Math.min(x,u);z=Math.min(z,v);right=Math.max(right,u);bottom=Math.max(bottom,v);
+    };
+    const visited=new Uint8Array(this.grid.length),queue=[this.index(p.x,p.z)];
+    visited[queue[0]]=1;
+    for(let i=0;i<queue.length;i++){
+      const j=queue[i];include(j);
+      for(const k of [j-1,j+1,j-width,j+width]){
+        if(!visited[k]&&this.grid[k]===FREE){queue.push(k);visited[k]=1;}
+      }
+    }
+    for(const v of views)include(this.index(v.pos[0],v.pos[2]));
+    const pad=Math.ceil(1.4/(this.cell*this.scale));
+    x=Math.max(0,x-pad);z=Math.max(0,z-pad);
+    return {x,z,width:Math.min(width,right+pad+1)-x,height:Math.min(height,bottom+pad+1)-z};
   }
   index(x,z){
     const i=Math.floor((x-this.x0)/this.cell),k=Math.floor((z-this.z0)/this.cell);

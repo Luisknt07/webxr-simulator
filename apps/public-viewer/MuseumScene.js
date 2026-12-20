@@ -651,12 +651,16 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     progress = new MuseumProgress(ctx,snapshot.project,go,()=>!stopped && !ctx.vrMode);
     let scan;
     browser.onDispose(()=>scan?.close());
+    const tours=new Map([['atelier',cloud.atelierTour],['apartamento',cloud.apartmentTour],['edificio',cloud.preset]]);
+    const openCloud=name=>{
+      const preset=tours.get(name);
+      if(!preset||stopped||scan||ctx.vrMode||loading||ctx.sceneFeatures?.tour360===false)return;
+      ctx.publicDialogOpen=true;ctx.input.reset();
+      scan=openCloudTour({config:preset(),onPhotos:openPhotos,
+        onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
+    };
     controls = mountPublicControls(browser,{
-      openPhotos,openCloud:indoor=>{
-        if(scan||ctx.vrMode||loading)return;
-        ctx.publicDialogOpen=true;ctx.input.reset();
-        scan=openCloudTour({config:indoor?cloud.apartmentTour():cloud.preset(),onPhotos:openPhotos,onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
-      },
+      openPhotos,openCloud,
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
       stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),
       roomTitle:()=>museumGuide(ctx).title,
@@ -726,6 +730,9 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
           frameCount:stats.frames,render:{...ctx.renderer.info.render},memory:{...ctx.renderer.info.memory},immersive:ctx.vrMode};
       }
     });
-    browser.start();return browser;
+    browser.start();
+    const linkedTour=new URLSearchParams(location.search).get('recorrido');
+    if(tours.has(linkedTour))requestAnimationFrame(()=>openCloud(linkedTour));
+    return browser;
   } catch (error) {await browser.dispose();throw error;}
 }

@@ -1,6 +1,7 @@
 import {ScanEnvironment} from './ScanEnvironment.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
+import {GaussianSurface} from './GaussianSurface.js';
 import {CloudSurface,clipping} from './CloudSurface.js';
 import {IndoorPlan} from './IndoorPlan.mjs';
 import {CloudContacts} from './CloudContacts.mjs';
@@ -149,7 +150,7 @@ export class Photogrammetry {
     this.startReader(source);
   }
   startReader(source,retry=false){
-    const url=new URL('point-cloud-worker.js?v=2',document.baseURI);
+    const url=new URL('point-cloud-worker.js?v=3',document.baseURI);
     if(retry)url.searchParams.set('retry','1');
     const reader=this.worker=new Worker(url.href);
     reader.onmessage=({data})=>{
@@ -167,7 +168,10 @@ export class Photogrammetry {
         },450);
       }else this.events.error(e.message||'No arrancó el lector de nubes. Cierra la vista y comprueba la conexión.');
     };
-    reader.postMessage({type:'open',...source,limit:this.limit});
+    // Subsampling a learned field like an ordinary cloud leaves visible holes.
+    // Keep complete room-sized models even on touch screens, with a hard cap.
+    const splatLimit=this.settings.detail==='light'?280000:this.mobile?800000:1600000;
+    reader.postMessage({type:'open',...source,limit:this.limit,splatLimit});
   }
   size(){
     const w=this.stage.clientWidth,h=this.stage.clientHeight;
@@ -195,9 +199,11 @@ export class Photogrammetry {
     const textured=useTexture&&!!this.surface?.ready;
     if(this.surface?.ready)this.surface.group.visible=textured;
     this.environment?.sync(textured);
-    this.points.visible=!textured;u.smoothPoints.value=s.finish!=='points';
-    if(textured&&this.blend){this.blend.dispose();this.blend=null;}
-    this.events.appearance(textured?'surface':s.finish==='points'?'points':'smooth');
+    const splat=!textured&&s.finish==='auto'&&s.style==='rgb'&&!!this.gaussians;
+    if(this.gaussians)this.gaussians.mesh.visible=splat;
+    this.points.visible=!textured&&!splat;u.smoothPoints.value=s.finish!=='points';
+    if((textured||splat)&&this.blend){this.blend.dispose();this.blend=null;}
+    this.events.appearance(textured?'surface':splat?'gaussian':s.finish==='points'?'points':'smooth');
     if(this.meta){
       this.contacts.configure(this.meta,s);
       const signature=JSON.stringify([s.indoor,s.up,s.units,s.collisions,s.barriers,s.clip,s.cuts]);
@@ -225,6 +231,11 @@ export class Photogrammetry {
   receive(data){
     if(this.closed)return;
     if(data.type==='error')return this.events.error(data.message);
+    if(data.type==='sorted'){
+      this.gaussians?.sorted(data.order);
+      this.stage.dataset.gaussians=String(data.order.length);
+      return;
+    }
     if(data.type==='progress')return this.events.progress(data.value);
     if(data.type==='meta'){
       this.meta=data;
@@ -259,11 +270,25 @@ export class Photogrammetry {
       const mesh=new THREE.Points(geometry,this.material);
       entry.samples=position.length/3;this.resident+=entry.samples;
       this.points.add(mesh);entry.mesh=mesh;entry.last=performance.now();
-      this.contacts.attach(id,position);
+      this.contacts.attach(id,data.splat?.contacts||position);
+      if(data.splat){
+        // SOG is spatially ordered. Taking the first N centers loses whole
+        // rooms in point inspection mode and during mobile picking.
+        entry.splat=true;
+        if(!this.settings.views.length&&data.splat.contacts.length>=12){
+          this.overview=this.frameCapture(data.splat.contacts);
+          this.reset(false);
+        }
+        const {atlas}=data.splat,cap=this.renderer.capabilities;
+        if(cap.isWebGL2&&cap.maxTextureSize>=Math.max(1536,atlas.length/6144)){
+          this.gaussians=new GaussianSurface(this,atlas,entry.samples,data.splat.palette);
+          this.update();
+        }else this.events.surfaceError('La vista 3DGS requiere WebGL 2 y una textura compatible.');
+      }
       if(this.settings.indoor){
         if(!this.plan||id==='file')this.updatePlan();else this.refinePlan();
       }
-      if(id==='file'){this.worker.terminate();this.worker=null;}
+      if(id==='file'&&!this.gaussians){this.worker.terminate();this.worker=null;}
     }
     this.dirty=this.replan=true;
   }
@@ -294,7 +319,17 @@ export class Photogrammetry {
       if(!tile.mesh){request||=tile;}
       else{
         tile.mesh.visible=true;
-        tile.mesh.geometry.setDrawRange(0,selected);
+        const geometry=tile.mesh.geometry;
+        if(tile.splat&&geometry.drawRange.count!==selected){
+          let index=null;
+          if(selected<tile.samples){
+            const samples=new Uint32Array(selected);
+            for(let j=0;j<selected;j++)samples[j]=Math.floor(j*tile.samples/selected);
+            index=new THREE.BufferAttribute(samples,1);
+          }
+          geometry.setIndex(index);
+        }
+        geometry.setDrawRange(0,selected);
         tile.last=now;loaded+=selected;
       }
       remaining-=selected;
@@ -313,7 +348,7 @@ export class Photogrammetry {
     this.drawn=loaded;
     const scale=Math.sqrt(Math.max(.001,extent.x*extent.y+extent.y*extent.z+extent.z*extent.x));
     this.spacing=clamp(1.86*scale/Math.sqrt(Math.max(1,loaded)),.0002,.025);
-    this.events.status(loaded,!!this.pending);
+    this.events.status(this.gaussians?.mesh.visible?this.resident:loaded,!!this.pending);
     this.dirty=true;
   }
   updatePlan(){
@@ -401,8 +436,23 @@ export class Photogrammetry {
   pose(){
     return {pos:this.camera.position.toArray(),target:this.control.target.toArray()};
   }
+  frameCapture(xyz){
+    // Choose a useful first orbit for imports with distant low-density outliers.
+    // Leave the precise frame untouched for coordinates, bookmarks and cuts.
+    const axes=[[],[],[]],step=3*Math.ceil(xyz.length/24576);
+    for(let i=0;i<xyz.length;i+=step)for(let j=0;j<3;j++)axes[j].push(xyz[i+j]);
+    const mid=new V();
+    let size=0;
+    axes.forEach((axis,i)=>{
+      axis.sort((a,b)=>a-b);
+      const end=axis.length-1,lo=axis[Math.floor(end*.01)],hi=axis[Math.ceil(end*.99)];
+      mid.setComponent(i,(lo+hi)/2);size=Math.max(size,hi-lo);
+    });
+    mid.applyQuaternion(this.world.quaternion);
+    return {target:mid.toArray(),pos:new V(.77,.63,.98).multiplyScalar(size||1).add(mid).toArray()};
+  }
   reset(smooth=true){
-    this.fly(this.settings.views[0]||{pos:[.77,.63,.98],target:[0,0,0]},smooth);
+    this.fly(this.settings.views[0]||this.overview||{pos:[.77,.63,.98],target:[0,0,0]},smooth);
   }
   fly(dest,smooth=true){
     this.motion=null;this.keys.clear();
@@ -484,7 +534,7 @@ export class Photogrammetry {
       if(!mesh?.visible)continue;
       const attr=mesh.geometry.getAttribute('position');
       for(let i=0;i<mesh.geometry.drawRange.count;i+=Math.max(1,Math.floor(this.drawn/250000))){
-        p.fromBufferAttribute(attr,i);
+        p.fromBufferAttribute(attr,mesh.geometry.index?.getX(i)??i);
         q.copy(p).applyMatrix4(this.world.matrixWorld).project(this.camera);
         if(q.z>1||q.z< -1)continue;
         const dx=(q.x+1)*.5*rect.width-tx,dy=(1-q.y)*.5*rect.height-ty;
@@ -577,6 +627,7 @@ export class Photogrammetry {
     if(this.dirty||frame){
       this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
+      this.gaussians?.update();
       this.renderer.render(this.scene,this.xr?.eye||this.camera);
       this.dirty=false;
       this.refineAt=!frame&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
@@ -588,7 +639,7 @@ export class Photogrammetry {
     }
   }
   dispose(){
-    this.closed=true;this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
+    this.closed=true;this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
     clearTimeout(this.planTimer);clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();

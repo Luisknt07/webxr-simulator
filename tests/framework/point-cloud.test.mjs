@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+import {archive,dimensions,orientation,packGaussians,depthSorter} from '../../packages/render-three/workers/GaussianReader.mjs';
 import {IndoorPlan} from '../../packages/render-three/src/IndoorPlan.mjs';
 import {Copc,Las} from 'copc';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
@@ -158,6 +160,74 @@ test('the exterior and interior use full 8K equirectangular images and reciproca
 });
 
 const parsePly=(buffer,limit=200)=>ply(read(buffer),buffer,buffer.length,limit,()=>{});
+test('3DGS PLY preserves the anisotropic covariance, opacity and stable pose order',async()=>{
+  const keys='x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3'.split(' ');
+  const parse=rows=>parsePly(Buffer.from(['ply','format ascii 1.0','element vertex '+rows.length,
+    ...keys.map(k=>'property float '+k),'end_header',...rows,''].join('\n')));
+  const valid='0 0 -1 0 0 0 0 0 '+Math.log(2)+' 0 1 0 0 0';
+  const result=await parse([valid,'NaN 0 0 0 0 0 1 0 0 0 1 0 0 0','0 0 1 0 0 0 -4 0 '+Math.log(2)+' 0 1 0 0 1']);
+  assert.equal(result.gaussian.length,16);
+  const {atlas,contacts}=packGaussians(result);
+  for(const n of [3,8,15]){
+    const extra=Array.from({length:3*n},(_,i)=>'f_rest_'+i);
+    keys.push(...extra);
+    const coeffs=extra.map((_,i)=>i===0?1:i===n?-.5:0).join(' ');
+    const shaded=await parse([valid+' '+coeffs,valid.replace('0 0 -1','0 1 0')+' '+coeffs]);
+    assert.equal(shaded.palette.terms,n);
+    assert.deepEqual(Array.from(shaded.palette.pixels.slice(0,4)),[255,64,128,128]);
+    assert.equal(packGaussians(shaded).atlas[23],1);
+    keys.splice(-extra.length);
+  }
+  assert.deepEqual(Array.from(atlas.slice(0,10)),[0,0,-.5,.5,.25,0,0,1,0,.25]);
+  assert.equal(atlas[16],1);assert.equal(atlas[19],.25); // 90° Z
+  assert.deepEqual(Array.from(contacts),[0,0,-.5]);
+  const order=depthSorter(result.position);
+  assert.deepEqual(Array.from(order([0,0,1])),[0,1]);
+  assert.deepEqual(Array.from(order([0,0,-1])),[1,0]);
+  assert.deepEqual(Array.from(order([1,0,0])),[0,1]);
+  const visible=depthSorter(result.position,new Float32Array([.01,.01]));
+  const first=visible([0,0,1],null,[0,0,0,1,.01]);
+  assert.deepEqual(Array.from(first),[0]);
+  assert.deepEqual(Array.from(visible([0,0,-1],first.buffer,[0,0,0,1,.01])),[1]);
+  await assert.rejects(parse([valid,valid.replace('0 0 -1','1 0 0').replace(/1 0 0 0$/,'NaN 0 0 0')]),/3DGS/);
+  assert.throws(()=>packGaussians({...result,gaussian:new Float32Array(16)}),/3DGS/);
+});
+
+test('Atelier is local, licensed, revisioned and keeps the SOG maps in one frame',async()=>{
+  const config=cloud.atelierTour(),sample=cloud.example(config.asset);
+  const doc=project();
+  doc.studio.environments[0].pointCloud=config;
+  assert.deepEqual(validateDocument(doc,v=>v).studio.environments[0].pointCloud,config);
+  assert.equal(config.views.length,7);
+  assert.equal(config.up,'y');
+  assert.equal(config.views.filter(v=>v.walkStart).length,1);
+  assert(samples.files.includes(sample.path)&&!sample.surface);
+  assert(cloud.supported('Sala.SOG'));
+  assert.doesNotThrow(()=>cloud.validate({pointCloud:{...config,asset:'own'}},new Map([['own','sala.sog']])));
+  const bytes=fs.readFileSync(new URL('../../'+sample.path,import.meta.url));
+  assert(bytes.length<9*1024*1024);
+  const get=archive(bytes),meta=JSON.parse(new TextDecoder().decode(await get('meta.json')));
+  assert.equal(meta.count,661466);assert.equal(meta.version,2);
+  const notices=fs.readFileSync(new URL('../../modules/turismo/assets/clouds/NOTICE.txt',import.meta.url),'utf8');
+  assert(notices.includes('Stephane Agullo')&&notices.includes(createHash('sha256').update(bytes).digest('hex')));
+  const shape=dimensions(await get(meta.means.files[0]));
+  for(const file of [...meta.means.files,...meta.quats.files,...meta.scales.files,...meta.sh0.files]){
+    assert.deepEqual(dimensions(await get(file)),shape);
+  }
+  assert(shape.width*shape.height>=meta.count);
+  assert.throws(()=>archive(bytes.subarray(0,bytes.length-1)));
+  assert.throws(()=>dimensions(bytes));
+  const image=Uint8Array.from(await get(meta.quats.files[0]));
+  image.fill(255,21,25);assert.throws(()=>dimensions(image),/grande/);
+  const q=[];
+  orientation(3,[128,128,128],0,q);assert.deepEqual(q,[1,0,0,0]);
+  for(let axis=0;axis<4;axis++){
+    orientation(2,[128,128,128,252+axis],0,q);
+    assert(q[axis]>.999&&Math.abs(Math.hypot(...q)-1)<1e-6);
+  }
+  assert.throws(()=>orientation(2,[0,0,0,0],0,q),/Rotación/);
+});
+
 test('ASCII PLY reads only vertices, preserves RGB and samples the whole route',async()=>{
   const header='ply\r\nformat ascii 1.0\r\nelement vertex 5\r\nproperty double x\r\nproperty float y\r\nproperty float z\r\nproperty uchar red\r\nproperty uchar green\r\nproperty uchar blue\r\nelement face 1\r\nproperty list uchar int vertex_indices\r\nend_header\r\n';
   const data=header+Array.from({length:5},(_,i)=>[i,0,1,10*i,128,200].join(' ')).join('\n')+'\n3 0 1 2';

@@ -1,3 +1,4 @@
+import {sog,packGaussians,depthSorter} from './GaussianReader.mjs';
 import {Copc,Las} from 'copc';
 import wasm from 'laz-perf/lib/worker/laz-perf.wasm';
 import {lasHeader,lasSampler,las,ply,frame} from './PointCloudReader.mjs';
@@ -5,7 +6,7 @@ import {lasHeader,lasSampler,las,ply,frame} from './PointCloudReader.mjs';
 // One worker per open capture. Its lifetime also owns the decoder heap,
 // hierarchy, HTTP requests and any in-memory fallback for non-range hosts.
 const MiB=1048576;
-let laz,header,source,cloud,origin;
+let laz,header,source,cloud,origin,sort;
 const nodes=new Map(),pages=new Map();
 const progress=value=>postMessage({type:'progress',value});
 const check=(ok,message='Estructura de la nube no válida.')=>{if(!ok)throw Error(message);};
@@ -38,7 +39,17 @@ async function openSource({url,file}){
 }
 function output(id,data,count){
   const {position,color}=data;
-  postMessage({type:'points',id,count,position,color},[position.buffer,color.buffer]);
+  const transfer=[position.buffer,color.buffer];
+  let splat;
+  if(data.gaussian){
+    splat=packGaussians(data);
+    sort=depthSorter(position.slice(),splat.radius);
+    delete splat.radius;
+    source=null;
+    transfer.push(splat.atlas.buffer,splat.contacts.buffer);
+    if(splat.palette)transfer.push(splat.palette.pixels.buffer);
+  }
+  postMessage({type:'points',id,count,position,color,splat},transfer);
 }
 async function hierarchy(key,page){
   check(page.pageLength>0&&page.pageLength<=4*MiB&&page.pageLength%32===0);
@@ -91,7 +102,9 @@ async function open(input){
   const limit=source.limit=Math.max(1,Math.min(1600000,input.limit));
   const {get,size}=source,bytes=await get(0,65536);
   const isPly=bytes[0]===112&&bytes[1]===108&&bytes[2]===121;
-  if(!isPly){
+  const isSog=bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4;
+  if(isSog)check(size<=128*MiB,'Divide la captura SOG en archivos de hasta 128 MiB.');
+  if(!isPly&&!isSog){
     header=lasHeader(bytes);
     if(header.compressed){
       const wasmBinary=Uint8Array.from(atob(wasm.split(',')[1]),c=>c.charCodeAt(0));
@@ -106,13 +119,21 @@ async function open(input){
       return hierarchy(null,cloud.info.rootHierarchyPage);
     }
   }
-  const data=isPly?await ply(get,bytes,size,limit,progress):
+  const data=isSog?await sog(await get(0,size),input.splatLimit||limit,progress):
+    isPly?await ply(get,bytes,size,limit,progress,input.splatLimit||limit):
     header.compressed?await ordinaryLAZ(limit):await las(get,header,size,limit,progress);
   const {count,center,extent,span}=data;
-  postMessage({type:'meta',format:isPly?'PLY':header.compressed?'LAZ':'LAS',count,center,extent,span});
+  postMessage({type:'meta',format:isSog?'SOG':isPly?'PLY':header.compressed?'LAZ':'LAS',count,center,extent,span,
+    gaussian:!!data.gaussian,terms:data.palette?.terms||0,antialias:!!data.antialias,dcOnly:!!data.dcOnly});
   output('file',data,count);
 }
 self.onmessage=async({data})=>{
-  try{if(data.type==='open')await open(data);else await load(data.id);}
+  try{
+    if(data.type==='open')await open(data);
+    else if(data.type==='sort'){
+      const order=sort(data.axis,data.buffer,data.view);
+      postMessage({type:'sorted',order},[order.buffer]);
+    }else await load(data.id);
+  }
   catch(error){postMessage({type:'error',message:error.message||'No se pudo abrir la captura.'});}
 };

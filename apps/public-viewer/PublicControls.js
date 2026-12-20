@@ -99,7 +99,7 @@ export function mountPublicControls(browser, {
     return host;
   }
   const menu = byId('viewer-menu'), menuToggle = byId('viewer-menu-toggle');
-  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch-3d','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-cloud','overview'],['menu-apartment','home'],['menu-photos','camera'],['menu-panorama','overview'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
+  for(const [id,icon]of [['menu-bench','overview'],['menu-measure','edit'],['menu-sketch-3d','edit'],['menu-sketch','edit'],['menu-monitor','screen'],['menu-home','home'],['menu-cloud','overview'],['menu-atelier','home'],['menu-apartment','home'],['menu-photos','camera'],['menu-panorama','overview'],['menu-scenes','scenes'],['menu-guide','guide'],['menu-facility','overview'],['menu-camera','camera'],['menu-overview','overview'],['menu-xr','xr'],['drive','drive'],['pause','pause'],['restart','restart'],['operations','scenes'],['menu-controls','controls'],['menu-voice','sound'],['menu-account','account']])if(!byId(id).classList.contains('st-menu-action'))decorateMenuAction(byId(id),icon);
   let menuPage='home';
   const showMenuPage=page=>{
     menuPage=page;
@@ -139,9 +139,9 @@ export function mountPublicControls(browser, {
     closeMenu();releaseTourInput();endFocus();
     if(ctx.sceneFeatures?.tour360!==false)openPhotos();
   });
-  if (museum) for(const id of ['menu-cloud','menu-apartment'])listen(byId(id),'click',()=>{
+  if (museum) for(const [id,tour] of [['menu-cloud','edificio'],['menu-atelier','atelier'],['menu-apartment','apartamento']])listen(byId(id),'click',()=>{
     closeMenu();releaseTourInput();endFocus();
-    if(ctx.sceneFeatures?.tour360!==false)openCloud(id==='menu-apartment');
+    if(ctx.sceneFeatures?.tour360!==false)openCloud(tour);
   });
   if (museum) listen(byId('menu-interior'),'click',()=>{
     closeMenu();releaseTourInput();endFocus();
@@ -186,7 +186,7 @@ export function mountPublicControls(browser, {
     byId('menu-bench').hidden = linked || !w.meterEnabled;
     byId('menu-sketch').hidden = museum || !w.sketchEnabled;
     if (museum) {
-      byId('menu-apartment').hidden=byId('menu-photos').hidden=byId('menu-cloud').hidden=ctx.sceneFeatures?.tour360===false;
+      byId('menu-atelier').hidden=byId('menu-apartment').hidden=byId('menu-photos').hidden=byId('menu-cloud').hidden=ctx.sceneFeatures?.tour360===false;
       byId('menu-interior').hidden=ctx.room!==0 || ctx.sceneFeatures?.tour360===false;
       byId('menu-panorama').hidden=ctx.room>=4 || ctx.sceneFeatures?.tour360===false;
       destinations.toggleAttribute('data-linked',linked);

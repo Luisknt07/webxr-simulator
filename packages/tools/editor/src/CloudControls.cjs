@@ -5,12 +5,13 @@ const {openCloudTour}=require('../../../navigation-ui/CloudTour.js');
 module.exports=function cloudControls({editor,environment,form,container,assertCurrent,guard,node,button,select},photos){
   const box=node('fieldset',undefined,form);box.className='ed-cloud';
   node('legend','Fotogrametría · Recorrido 3D',box);
-  node('p','Importa la nube procesada de un dron, cámara o escáner. Para capturas grandes usa COPC. Añade las fotos esféricas en Recorrido 360° para enlazarlas a las vistas.',box);
+  node('p','Para recorridos fotográficos importa un SOG o PLY con gaussianas 3D. Para nubes topográficas grandes usa COPC. Añade las fotos esféricas en Recorrido 360° para enlazarlas a las vistas.',box);
   const choose=select(box,'Captura del proyecto',[]);choose.name='cloud-source';
   let config=environment.pointCloud&&cloud.normalize(environment.pointCloud),active,loading=false;
-  const file=node('input',undefined,box);file.type='file';file.name='cloud-file';file.accept='.ply,.las,.laz';file.hidden=true;
-  const browse=button(box,'Importar PLY, LAS, LAZ o COPC…',()=>file.click());
+  const file=node('input',undefined,box);file.type='file';file.name='cloud-file';file.accept=cloud.extensions.map(ext=>'.'+ext).join(',');file.hidden=true;
+  const browse=button(box,'Importar SOG, PLY, LAS, LAZ o COPC…',()=>file.click());
   button(box,'Probar edificio capturado con dron',()=>assign(cloud.sample));
+  button(box,'Probar Atelier · Interior 3DGS',()=>assign(cloud.atelier));
   button(box,'Probar apartamento interior',()=>assign(cloud.apartment));
   const companion=select(box,'Superficie fotográfica opcional',[]);companion.name='cloud-surface';
   const tip=node('p','Usa un GLB texturizado con el mismo origen, unidades y ejes que la nube. Puedes importarlo desde Recursos.',box);
@@ -31,13 +32,14 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     choose.replaceChildren();
     node('option','Sin captura',choose).value='';
     node('option','Ejemplo · Edificio de dron',choose).value=cloud.sample;
+    node('option','Ejemplo · Atelier 3DGS',choose).value=cloud.atelier;
     node('option','Ejemplo · Apartamento interior',choose).value=cloud.apartment;
     for(const entry of editor.library.imports)if(cloud.supported(entry.path)){
       node('option',entry.name||entry.path,choose).value=entry.id;
     }
     choose.value=config?.asset||'';
     companion.replaceChildren();
-    node('option',cloud.example(config?.asset)?'Superficie · '+cloud.example(config.asset).name:'Solo nube de puntos',companion).value='';
+    node('option',cloud.example(config?.asset)?.surface?'Superficie · '+cloud.example(config.asset).name:'Visualización nativa',companion).value='';
     for(const entry of editor.library.imports)if(/\.glb$/i.test(entry.path)){
       node('option',entry.name||entry.path,companion).value=entry.id;
     }
@@ -53,7 +55,9 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     if(config&&!window.confirm('¿Retirar la nube y sus vistas de este nivel? El archivo seguirá en Recursos.')){
       render();return;
     }
-    config=id?(id===cloud.sample?cloud.preset():id===cloud.apartment?cloud.apartmentTour():cloud.normalize({asset:id})):null;
+    const path=editor.library.imports.find(e=>e.id===id)?.path||'';
+    const preset=id===cloud.sample?cloud.preset:id===cloud.apartment?cloud.apartmentTour:id===cloud.atelier?cloud.atelierTour:null;
+    config=id?(preset?preset():cloud.normalize({asset:id,up:/\.sog$/i.test(path)?'y':'z'})):null;
     render();
   }
   choose.onchange=()=>assign(choose.value);
@@ -61,7 +65,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     const origin=file.files[0];file.value='';
     if(!origin||loading)return;
     assertCurrent();
-    if(!cloud.supported(origin.name))throw Error('Selecciona PLY, LAS, LAZ o COPC.');
+    if(!cloud.supported(origin.name))throw Error('Selecciona SOG, PLY, LAS, LAZ o COPC.');
     loading=true;render();status.textContent='Importando captura…';
     try{
       const [entry]=await editor.importFiles([origin]);

@@ -28,6 +28,7 @@ function samples(count,limit){
     const index=n++*3;
     xyz[index]=x;xyz[index+1]=y;xyz[index+2]=z;
     color[index]=r;color[index+1]=g;color[index+2]=b;
+    return index/3;
   }
   function finish(origin){
     check(n,'La captura no tiene puntos válidos.');
@@ -71,12 +72,42 @@ export function plyHeader(bytes){
   check(indices.slice(0,3).every(i=>i>=0),'Faltan las coordenadas X, Y o Z.');
   return {format,count,fields,width,indices,start:end.index+end[0].length};
 }
-export async function ply(get,bytes,size,limit,progress){
+// Compact directional color. One RGBA8 texel encodes a signed RGB vector
+// and its shared magnitude. Cap the palette at 32 MiB across all formats.
+export function harmonics(count,available){
+  const terms=[15,8,3].find(n=>n<=available&&n*count<=8388608);
+  if(!terms)return;
+  const pixels=new Uint8ClampedArray(Math.ceil(terms*count/4096)*4096*4);
+  return {terms,pixels};
+}
+export function coefficient(pixels,i,x,y,z){
+  const peak=Math.max(Math.abs(x),Math.abs(y),Math.abs(z));
+  check(Number.isFinite(peak),'Color direccional incorrecto.');
+  if(!peak)return;
+  const f=127/peak;
+  pixels[i]=128+x*f;pixels[i+1]=128+y*f;pixels[i+2]=128+z*f;
+  pixels[i+3]=127.5*Math.sqrt(peak);
+}
+
+export async function ply(get,bytes,size,limit,progress,splatLimit=limit){
   const {format,count,fields,width,indices,start}=plyHeader(bytes);
-  const out=samples(count,limit),little=format==='binary_little_endian';
+  const little=format==='binary_little_endian';
   let i=0,row=0,next=0;
   const [x,y,z,r,g,b,intensity,s0,s1,s2]=indices;
   const rgb=[r,g,b].every(v=>v>=0),sh=[s0,s1,s2].every(v=>v>=0);
+  const shape=['scale_0','scale_1','scale_2','opacity','rot_0','rot_1','rot_2','rot_3'].map(key=>fields.findIndex(f=>f.key===key));
+  const complete=sh&&shape.every(i=>i>=0);
+  const out=samples(count,complete?splatLimit:limit);
+  const gaussian=complete?new Float32Array(out.length*8):null;
+  if(gaussian)indices.push(...shape);
+  const ac=gaussian?fields.filter(f=>/^f_rest_\d+$/.test(f.key)).length/3:0;
+  const palette=[3,8,15,24].includes(ac)?harmonics(out.length,ac):null;
+  const coeffs=[];
+  if(palette)for(let j=0;j<palette.terms;j++)for(let channel=0;channel<3;channel++){
+    const idx=fields.findIndex(f=>f.key==='f_rest_'+(channel*ac+j));
+    check(idx>=0,'Faltan coeficientes de color del PLY.');
+    indices.push(idx);coeffs.push(idx);
+  }
   const boost=rgb&&fields[r].size===2?1/257:1;
   const tint=v=>Math.max(0,Math.min(255,Math.round(255*(.5+v*.28209479))));
   // A PLY header has no survey bounds. Include skipped positions when
@@ -85,8 +116,20 @@ export async function ply(get,bytes,size,limit,progress){
   function vertex(){
     const l=intensity>=0?Math.min(255,vals[intensity]):205;
     const k=boost*(rgb&&fields[r].method.startsWith('getFloat')&&Math.max(vals[r],vals[g],vals[b])<=1?255:1);
-    out.add(vals[x],vals[y],vals[z],
+    if(gaussian)check([s0,s1,s2].every(j=>Number.isFinite(vals[j])),'Color 3DGS incorrecto.');
+    const index=out.add(vals[x],vals[y],vals[z],
       rgb?vals[r]*k:sh?tint(vals[s0]):l,rgb?vals[g]*k:sh?tint(vals[s1]):l,rgb?vals[b]*k:sh?tint(vals[s2]):l);
+    if(gaussian&&index!==undefined){
+      for(let j=0;j<8;j++){
+        const value=vals[shape[j]];
+        check(Number.isFinite(value),'Valores 3DGS no válidos.');
+        gaussian[index*8+j]=j<3?Math.exp(value):j===3?1/(1+Math.exp(-value)):value;
+      }
+      if(palette)for(let j=0;j<palette.terms;j++){
+        const k=3*j;
+        coefficient(palette.pixels,4*(index*palette.terms+j),vals[coeffs[k]],vals[coeffs[k+1]],vals[coeffs[k+2]]);
+      }
+    }
     next=out.index(++i);
   }
   if(format==='ascii'){
@@ -125,7 +168,13 @@ export async function ply(get,bytes,size,limit,progress){
     }
   }
   check(i===out.length);
-  return {count,...out.finish()};
+  const data=out.finish();
+  if(gaussian){
+    data.gaussian=gaussian.subarray(0,data.position.length/3*8);
+    data.palette=palette;
+    data.dcOnly=ac>0&&!palette;
+  }
+  return {count,...data};
 }
 
 export function lasHeader(bytes){

@@ -46,22 +46,24 @@ export function indoorMap(scene,engine,locate,edit,go){
     invalid('Toca una zona clara o el número de una vista.');
     draw();
   }
+  let windowX=0,windowZ=0;
   function set(p){
     plan=p;box.hidden=!p;
     if(!p)return;
-    scale=Math.min(10,1200/Math.max(p.width,p.height));
-    base.width=canvas.width=Math.round(scale*p.width);
-    base.height=canvas.height=Math.round(scale*p.height);
+    const frame=p.mapArea(engine().settings.views);
+    windowX=p.x0+frame.x*p.cell;windowZ=p.z0+frame.z*p.cell;
+    scale=Math.min(10,1200/Math.max(frame.width,frame.height));
+    base.width=canvas.width=Math.round(scale*frame.width);
+    base.height=canvas.height=Math.round(scale*frame.height);
     const c=base.getContext('2d'),colors=['#0c2531','#9ac9c9','#426570','#66949b'];
-    for(let j=0;j<p.grid.length;j++){
-      c.fillStyle=colors[p.grid[j]];
-      const x=j%p.width,z=Math.floor(j/p.width);
+    for(let z=0;z<frame.height;z++)for(let x=0;x<frame.width;x++){
+      c.fillStyle=colors[p.grid[(frame.z+z)*p.width+frame.x+x]];
       c.fillRect(Math.round(x*scale),Math.round(z*scale),Math.ceil(scale),Math.ceil(scale));
     }
-    box.style.setProperty('--plan-ratio',p.width/p.height);
+    box.style.setProperty('--plan-ratio',frame.width/frame.height);
     expand(open);
   }
-  const xx=x=>(x-plan.x0)*scale/plan.cell,zz=z=>(z-plan.z0)*scale/plan.cell;
+  const xx=x=>(x-windowX)*scale/plan.cell,zz=z=>(z-windowZ)*scale/plan.cell;
   const rad=()=>canvas.width/(open?(box.clientWidth<510?35:61):32);
   function marker(x,z,r,fill){
     g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fillStyle=fill;g.fill();
@@ -99,7 +101,7 @@ export function indoorMap(scene,engine,locate,edit,go){
     const e=engine(),b=canvas.getBoundingClientRect();
     const x=(event.clientX-b.left)*canvas.width/b.width,z=(event.clientY-b.top)*canvas.height/b.height;
     const near=e.settings.views.find(v=>Math.hypot(xx(v.pos[0])-x,zz(v.pos[2])-z)<rad()*1.25);
-    const dest=near?near.pos:[x/scale*plan.cell+plan.x0,0,z/scale*plan.cell+plan.z0];
+    const dest=near?near.pos:[x/scale*plan.cell+windowX,0,z/scale*plan.cell+windowZ];
     select(plan.snap(dest[0],dest[2],.25),near);
   };
   function select(q,near){

@@ -347,6 +347,59 @@ async function checkApartment(b,mobile){
   await b.until(()=>b.evaluate('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen'),'No se cerró el apartamento.');
 }
 
+async function checkAtelier(b,mobile){
+  const click=sel=>clickSceneControl(b,sel,mobile);
+  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>e.name.includes("atelier.sog"))'),'Descarga prematura de Atelier.');
+  if(!mobile)await installCloudHeadset(b);
+  await click('#viewer-menu-toggle');
+  await b.until(()=>b.evaluate('document.getElementById("menu-atelier").offsetWidth>0'),'Falta Atelier 3DGS.');
+  await b.evaluate('document.getElementById("menu-atelier").scrollIntoView({block:"nearest"})');
+  await click('#menu-atelier');
+  await b.until(()=>b.call(()=>{
+    const stage=document.querySelector('.scan-stage');
+    if(document.querySelector('.scan-heading small')?.textContent==='No se pudo cargar')
+      throw Error(document.querySelector('.scan-message')?.textContent);
+    return stage?.dataset.appearance==='gaussian'&&Number(stage.dataset.gaussians)>1000&&!document.querySelector('.scan-walk').hidden;
+  }),'No se mostró el interior 3DGS.',45000);
+  assert.equal(await b.evaluate('document.querySelectorAll(".st-scan nav button").length'),7);
+  // A valid draw count cannot detect a foreground splat covering the scene.
+  // Measure the rendered picture away from menu bars and controls.
+  await b.call(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))));
+  const clip=await b.call(()=>({x:Math.floor(innerWidth*.25),y:Math.floor(innerHeight*.27),
+    width:Math.floor(innerWidth*.5),height:Math.floor(innerHeight*.39),scale:.5}));
+  const shot=await b.send('Page.captureScreenshot',{format:'png',clip});
+  const contrast=await b.call(async data=>{
+    const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(data),x=>x.charCodeAt(0))],{type:'image/png'}));
+    const c=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d');
+    c.drawImage(bitmap,0,0);bitmap.close();
+    const rgba=c.getImageData(0,0,c.canvas.width,c.canvas.height).data,values=[];
+    for(let i=0;i<rgba.length;i+=16)values.push(.2126*rgba[i]+.7152*rgba[i+1]+.0722*rgba[i+2]);
+    values.sort((a,b)=>a-b);
+    return values[Math.floor(values.length*.95)]-values[Math.floor(values.length*.05)];
+  },shot.data);
+  assert(contrast>65,'La vista inicial de Atelier perdió contraste ('+contrast+').');
+  assert(await b.evaluate('Number(document.querySelector(".scan-stage").dataset.gaussians)<661466'));
+  for(const mode of ['points','auto']){
+    await b.call(mode=>{
+      const s=document.querySelector('[name=cloud-finish]');
+      s.value=mode;s.dispatchEvent(new Event('change'));
+    },mode);
+    assert.equal(await b.evaluate('document.querySelector(".scan-stage").dataset.appearance'),mode==='auto'?'gaussian':mode);
+  }
+  await click('.st-scan nav button:nth-child(2)');
+  await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'),'El plano 3DGS no llega al salón.');
+  if(!mobile){
+    await b.call(()=>{document.querySelector('.scan-stage canvas').getContext('webgl2').makeXRCompatible=async()=>{};});
+    await click('.scan-xr');
+    await b.until(()=>b.evaluate('qaCloudXR.frames>5&&qaCloudXR.eyes.size===2&&Number(document.querySelector(".scan-stage").dataset.gaussians)===661466'),'Falta la vista estereoscópica 3DGS.',18000);
+    await click('.scan-xr');
+    await b.until(()=>b.evaluate('qaCloudXR.session.ended&&document.querySelector(".scan-xr").textContent==="RV"'),'No salió del recorrido en RV.');
+    await b.call(()=>qaCloudXR.restore());
+  }
+  await click('.scan-close');
+  await b.until(()=>b.evaluate('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen'),'No se cerró Atelier.');
+}
+
 async function checkPhotoWalk(b,mobile){
   const click=sel=>clickSceneControl(b,sel,mobile);
   const reached=id=>b.until(()=>b.call(id=>{
@@ -890,6 +943,7 @@ async function run() {
           if (museum) {
             report.visits.at(-1).cloudPoints=await checkCloudTour(b,mobile);
             await checkApartment(b,mobile);
+            await checkAtelier(b,mobile);
             await checkPhotoWalk(b,mobile);
             await checkPanoramaTour(b,mobile);
           }

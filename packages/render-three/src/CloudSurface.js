@@ -50,6 +50,9 @@ function readSurface(bytes){
 const vertexShader=`
 varying vec3 local;
 varying vec2 st;
+#ifdef USE_COLOR
+  varying vec3 baked;
+#endif
 #ifdef COATED
   varying vec3 surfaceNormal;
   varying vec3 sight;
@@ -58,6 +61,9 @@ varying vec3 site;
 varying vec3 eye;
 void main(){
   local=position;st=uv;
+  #ifdef USE_COLOR
+    baked=color;
+  #endif
   vec3 world=(modelMatrix*vec4(position,1.)).xyz;
   site=world/length(modelMatrix[0].xyz);
   eye=cameraPosition/length(modelMatrix[0].xyz);
@@ -71,6 +77,9 @@ const fragmentShader=clipping+lightingShader+`
 uniform sampler2D atlas;
 uniform vec3 albedo;
 uniform mat3 transform;
+#ifdef USE_COLOR
+  varying vec3 baked;
+#endif
 varying vec3 local;
 varying vec2 st;
 #ifdef COATED
@@ -87,6 +96,10 @@ void main(){
     vec4 texel=texture2D(atlas,(transform*vec3(st,1.)).xy);
     if(texel.a<.3)discard;
     c*=texel.rgb;
+  #endif
+  #ifdef USE_COLOR
+    // glTF vertex colors are linear even on a photographic sRGB material.
+    c*=mix(12.92*baked,1.055*pow(baked,vec3(1./2.4))-.055,step(vec3(.0031308),baked));
   #endif
   if(lot&&hasSky&&site.y<base+.016){
     vec2 p=site.xz*meters;
@@ -191,7 +204,8 @@ export class CloudSurface {
         const albedo=mesh.material.color?.clone().convertLinearToSRGB()||new THREE.Color(1,1,1);
         const uniforms={...e.uniforms,...e.environment.uniforms,atlas:{value:map||null},transform:{value:map?.matrix||new THREE.Matrix3()},
           albedo:{value:albedo},rough:{value:mesh.material.roughness??(glass ? .035 : .28)}};
-        const material=new THREE.ShaderMaterial({uniforms,defines,vertexShader,fragmentShader,side:THREE.DoubleSide});
+        const material=new THREE.ShaderMaterial({uniforms,defines,vertexShader,fragmentShader,side:THREE.DoubleSide,
+          vertexColors:geometry.attributes.color?THREE.VertexColors:THREE.NoColors});
         group.add(new THREE.Mesh(geometry,material));
       });
       const size=bounds.getSize(new THREE.Vector3()),centerOffset=bounds.getCenter(new THREE.Vector3());

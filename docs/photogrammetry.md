@@ -1,5 +1,37 @@
 # De una captura a un recorrido 3D
 
+## Atelier con Gaussian Splatting 3D
+
+Abre [Atelier](https://luisknt07.github.io/webxr-simulator/?recorrido=atelier#demostracion) o usa **Sala principal → Menú → Atelier · Interior 3DGS**. **Cine** recorre siete vistas desde el comedor hasta el ventanal del patio. Pulsa **Plano** para elegir un destino. En **Vista → Representación** puedes alternar entre la reconstrucción, los puntos continuos y los centros individuales. Es otra vivienda, independiente del [apartamento de Kirkland](https://luisknt07.github.io/webxr-simulator/?recorrido=apartamento#demostracion).
+
+En Studio, abre **Entorno → Fotogrametría · Recorrido 3D** y selecciona **Probar Atelier · Interior 3DGS** o importa tu SOG o PLY. En **Editar nube y recorrido**, comprueba el eje vertical, el suelo y la escala. Añade vistas desde las zonas bien cubiertas, marca la entrada y prueba todas las conexiones con **Cine**. Guarda el recorrido, aplica el entorno y guarda el proyecto. Para comparar los acabados de la misma captura, usa el color original. Un GLB vinculado tiene prioridad en la representación automática.
+
+El modelo [SA3D_R&D_XP47 de Stephane Agullo](https://github.com/playcanvas/engine/blob/main/examples/assets/splats/apartment.txt) se distribuye bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). El [archivo de PlayCanvas](https://github.com/playcanvas/engine/blob/main/examples/assets/splats/apartment.sog) conserva sus 661 466 gaussianas y pesa 8,38 MB. Se descarga al abrir el recorrido. El nombre Atelier, el plano, la ruta y las cámaras corresponden a esta adaptación. Las distancias son aproximadas.
+
+### Cómo producir una captura propia
+
+El [SLAM2000 de Foxtech](https://www.foxtechrobotics.com/slam2000-lidar-scanning-gaussian-splatting-3dgs-technology.html) combina LiDAR, cámaras y 3DGS. El [método 3DGS](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/) optimiza los parámetros de la escena a partir de varias vistas. Este visor reproduce un modelo procesado. El entrenamiento se hace fuera del navegador.
+
+1. Fotografía cada estancia desde varias posiciones, con solape en puertas, a ambos lados de los muebles y en las esquinas. Mantén la luz y la exposición estables. Guarda algunas fotos sin usar para comprobar después la reconstrucción desde otros ángulos.
+2. Si tienes LiDAR, conserva la nube métrica y distancias de control. Verifica la escala y la alineación de la reconstrucción antes de exportar. El archivo visual de gaussianas por sí solo no certifica medidas.
+3. En un equipo de procesamiento con [Nerfstudio y COLMAP](https://docs.nerf.studio/quickstart/custom_dataset.html) puedes alinear las imágenes, entrenar [Splatfacto](https://docs.nerf.studio/nerfology/methods/splat.html) y exportar el PLY. Sustituye la ruta de configuración por la generada durante el entrenamiento.
+
+```sh
+ns-process-data images --data fotos --output-dir captura
+ns-train splatfacto --data captura
+ns-export gaussian-splat --load-config ruta/config.yml --output-dir exportacion
+```
+
+4. Para publicar, revisa el modelo desde las fotos reservadas y durante el desplazamiento. Corrige puntos flotantes, revisa ventanas y repite la captura en zonas sin cobertura. Para reducir el peso, exporta un SOG con [SplatTransform](https://github.com/playcanvas/splat-transform). Subdivide por plantas cuando exceda el presupuesto del dispositivo.
+5. Comprueba que las rutas no atraviesen vidrio ni tabiques. Añade barreras manuales en puertas cerradas o cristal transparente. Las colisiones se estiman a partir de centros cuya opacidad es de al menos 0,32. En suelos con muestras dispersas se cubren huecos cortos entre muestras opuestas. Una transparencia puede dejar pasar al visitante si faltan puntos sólidos.
+
+### Qué acepta el visor 3DGS
+
+- Un archivo [SOG v2](https://developer.playcanvas.com/user-manual/gaussian-splatting/formats/sog-v2/) o [v3](https://developer.playcanvas.com/user-manual/gaussian-splatting/formats/sog/) en ZIP estándar sin comentario, con `meta.json` y mapas WebP sin pérdida VP8L. Se leen entradas almacenadas o Deflate. El límite es de 128 MiB por archivo y al descomprimir, cuatro millones de gaussianas y 4 194 304 píxeles por mapa con un máximo de 4096 por lado. SOG usa Y vertical tras la transformación de coordenadas. Se necesita WebGL 2 y decodificación WebP en el trabajador del navegador.
+- PLY de gaussianas sin empaquetar, con `x y z`, `f_dc_0..2`, `opacity` logit, `scale_0..2` logarítmicas y `rot_0..3` en orden wxyz. Se conservan los ejes del PLY. Los PLY convencionales siguen disponibles como puntos. Una malla dañada o una nube RGB no contienen los parámetros de una reconstrucción entrenada.
+- El visor proyecta las elipses según la perspectiva de cada ojo, ordena la transparencia en un hilo separado y usa hasta tres bandas de color direccional si existen coeficientes. La paleta cuantizada tiene un presupuesto de 32 MiB. En modelos grandes se reduce el número de bandas. El modelo Atelier contiene color base.
+- El límite de carga para 3DGS es de 800 000 gaussianas en móvil y 1 600 000 en escritorio, con 280 000 en modo ligero. Por encima se reduce la muestra y pueden aparecer huecos. Conviene revisar el archivo en el dispositivo final. La realidad virtual conserva el campo de ambos ojos y comparte el orden de profundidad de la cabeza.
+
 ## Recorrer el apartamento por dentro
 
 En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion) abre **Sala principal → Menú → Apartamento 3D · Interior**. El apartamento es una captura independiente del edificio del dron y de la iglesia en 360°. Los archivos de esta visita se descargan al abrirla.
@@ -18,7 +50,7 @@ En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion)
 
 Cada nivel usa una planta horizontal. Separa los pisos en niveles distintos. El plano se calcula con los puntos cargados, una banda de suelo de ±8,5 cm y una cuadrícula de 10 cm que aumenta para escaneos de más de 64 m de ancho o fondo. Se reserva espacio para un radio corporal de 26 cm con las colisiones activas. Un tramo sin puntos de apoyo puede interrumpir el paso. En COPC, espera a que se cargue la zona que quieres recorrer. Esta función no resuelve escaleras ni rampas entre pisos.
 
-La muestra parte del [escaneo de un apartamento en Kirkland de Tosolini Productions](https://sketchfab.com/3d-models/matterport-obj-model-of-luxurious-condo-b7d59f5c84324f3f8e8e6d55e4bc2524) con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Los 780 000 puntos RGB se muestrearon sobre la malla texturizada. Los reflejos, las ventanas y algunos muebles conservan imperfecciones del original. La longitud calculada corresponde al itinerario virtual. Para usar el recorrido como referencia dimensional, verifica varias distancias conocidas del inmueble. Consulta las [fuentes y modificaciones](../modules/turismo/assets/clouds/NOTICE.txt).
+La muestra parte del [escaneo de un apartamento en Kirkland de Tosolini Productions](https://sketchfab.com/3d-models/matterport-obj-model-of-luxurious-condo-b7d59f5c84324f3f8e8e6d55e4bc2524) con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Los 780 000 puntos RGB se muestrearon sobre la malla texturizada. La capa visual incorpora reparaciones geométricas estimadas en el comedor, la campana, la placa, el frutero, las lámparas, la maceta y el marco del ventanal. La nube original sigue disponible para inspección. Los reflejos, las ventanas y algunos muebles conservan imperfecciones del original. La longitud calculada corresponde al itinerario virtual. Para usar el recorrido como referencia dimensional, verifica varias distancias conocidas del inmueble. Consulta las [fuentes y modificaciones](../modules/turismo/assets/clouds/NOTICE.txt).
 
 ## Probar el edificio
 
