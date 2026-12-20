@@ -260,3 +260,29 @@ test('only an owner can inspect an opted-in job and the server locks the plan ac
   await send('DELETE',url);
   await assert.rejects(send('GET',url+'/review'),e=>e.status===404);
 });
+
+test('scanner accepts only perspective batches and restricts calibration to the capturing editor',async t=>{
+  const {send}=service(t,async job=>{
+    assert.equal(job.scan,true);
+    job.poses=[{index:1,eye:[0,0,0]}];job.frameIndices=[1];
+    job.stats={points:12456,scan:{added:3456}};job.result={photos:[],views:[],size:10};
+  });
+  const create=(mode,scan)=>send('POST','',{mode,scan,profile:'proof',total:5,output:'points'});
+  assert.equal((await send('GET')).scanVersion,1);
+  await assert.rejects(create('sphere',true),e=>e.status===400);
+  await assert.rejects(create('photo','true'),e=>e.status===400);
+  const job=await create('photo',true),url='/'+job.id;
+  assert.equal(job.scan,true);
+  await assert.rejects(send('GET',url+'/geometry'),e=>e.status===409);
+  for(let i=0;i<5;i++)await send('POST',url+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
+  for(let i=0;i<30&&(await send('GET',url)).state!=='ready';i++)await wait(10);
+  await assert.rejects(send('GET',url+'/geometry',null,'bob'),e=>e.status===404);
+  await assert.rejects(send('POST',url+'/geometry',{}),e=>e.status===405);
+  await assert.rejects(send('GET',url+'/archive'),e=>e.status===409);
+  const geometry=await send('GET',url+'/geometry');
+  assert.equal(geometry.poses[0].index,1);assert.deepEqual(geometry.frames,[1]);
+  assert.equal(geometry.stats.scan.added,3456);
+  assert.equal((await send('GET',url)).poses,undefined);
+  await send('DELETE',url);
+  await assert.rejects(send('GET',url+'/geometry'),e=>e.status===404);
+});

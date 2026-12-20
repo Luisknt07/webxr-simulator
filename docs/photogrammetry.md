@@ -132,6 +132,28 @@ Para panoramas usa una imagen equirectangular completa, de ancho doble que el al
 
 Una cámara fija que solo gira permite una visita panorámica. Para reconstruir profundidad hay que desplazarla. Studio compara los rayos de las tomas equirectangulares con el [modelo esférico de COLMAP](https://github.com/colmap/colmap/blob/main/CHANGELOG.rst). Para el entrenamiento en GPU proyecta seis caras con solape por posición calibrada. Las seis caras comparten centro y cuentan como una sola toma para la geometría.
 
+### Escáner con móvil o cámara externa
+
+En **Studio → Entorno → Fotogrametría · Recorrido 3D → Crear recorrido desde fotos o vídeo**, abre **Escanear con cámara**. Utiliza una conexión HTTPS desde el móvil, o `localhost` en la estación de trabajo. El acceso web a la cámara requiere [permiso y un contexto seguro](https://developer.mozilla.org/es/docs/Web/API/MediaDevices/getUserMedia). Para una cámara USB o capturadora, conéctala primero. Solo aparecen las [entradas de vídeo que el navegador permite enumerar](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices). También puedes procesar fotos o vídeo de una cámara independiente cargando los archivos en Studio.
+
+1. Pulsa **Activar cámara**. Studio solicita solo vídeo y prefiere la cámara trasera. Elige la cámara y la resolución antes de iniciar el lote. El encabezado indica la resolución recibida, que puede ser inferior a la solicitada. Mantén el mismo objetivo, orientación y zoom.
+2. Elige el modo. La **Foto manual** conserva el encuadre de la vista previa en JPEG. En equipos compatibles puedes seleccionar [foto directa del sensor](https://developer.mozilla.org/en-US/docs/Web/API/ImageCapture/takePhoto), que puede cambiar la resolución e incluir metadatos. El **Barrido automático** conserva vistas con suficiente luz, detalle y desplazamiento. **Vídeo continuo** graba sin audio hasta 90 segundos con parada al alcanzar aproximadamente 128 MiB. Guarda el vídeo localmente si lo necesitas y selecciona el tramo y el número de vistas al volver al editor.
+3. Desplázate lateralmente con un solape aproximado del 70 al 80 %. Haz varias pasadas a distintas alturas para un objeto. Para un interior, recorre el perímetro y cubre ambos lados de las puertas. Vuelve a pasar por el inicio. El indicador de solape sigue parches de textura en la vista previa, así que úsalo como guía. La cámara necesita cambiar de posición para triangular profundidad. Las superficies lisas, transparentes, reflectantes o móviles pueden quedar sin puntos.
+4. Pulsa **Usar vistas** o **Usar vídeo**. Usa **Guardar fotos ZIP** antes de aceptar o procesar para conservar una copia local de cada vista del lote. Las fotos quedan en memoria durante la sesión y se liberan al terminar la subida. El límite de captura en vivo es de 160 vistas y 256 MiB de fotos. Ocultar la página apaga la cámara. Si el sistema cierra la pestaña, se pierde la sesión local.
+5. Al aceptar se activan **Escáner 3D** y **Nube de puntos y cámaras**. Studio sugiere el perfil según el lado más largo recibido. Puedes revisarlo antes de procesar. También puedes activar el escáner sobre archivos de perspectiva, incluidas fotos aéreas. Los panoramas 360° mantienen su reconstrucción esférica. Completa [Control dimensional](#fase-3--control-dimensional-por-captura) antes de procesar si buscas validar la escala. Solo al pulsar **Procesar fotografías** se envían a Studio las imágenes seleccionadas o los fotogramas extraídos.
+
+El servidor ejecuta la calibración de PyCOLMAP y una búsqueda estereoscópica propia en CPU. Descarta referencias sin tres observaciones o con más de 0,8 píxeles de error. Selecciona parejas auxiliares por coincidencias y separación entre cámaras. Para cada nueva posición compara parches de intensidad normalizada a distintas profundidades inversas y refina el máximo a nivel subpíxel. Exige coincidencia en ambas vistas auxiliares y descarta ambigüedades, duplicados próximos y vértices aislados. Los perfiles de prueba, estándar, alta y original presupuestan respectivamente hasta 80.000, 200.000, 450.000 y 800.000 candidatos adicionales. La cantidad aceptada depende del material. La profundidad es una estimación fotogramétrica posterior a la captura.
+
+#### Medir y llevar las posiciones al proyecto
+
+En **Ver profundidad y medir en 3D**, elige una cámara y cambia entre profundidad, color y foto con puntos. El color recorre del amarillo próximo al azul lejano. La escala cromática cubre los percentiles 2 a 98 de profundidad visible. El rumbo y la inclinación corresponden al sistema local de la reconstrucción. Pellizca con dos dedos o usa la rueda para ampliar. Arrastra para encuadrar. Un toque selecciona el vértice visible más próximo, incluso si estás viendo una fotografía.
+
+- Marca **A y B** en los extremos del ancho. **C** debe estar en la parte superior de la misma cara. Su distancia perpendicular a la línea AB da la altura. También se informa la longitud BC y el ángulo ABC.
+- Cambia de cámara si hace falta para marcar **D** en la cara opuesta. El largo corresponde a la distancia de D al plano ABC. Evita puntos casi alineados. Las marcas mantienen sus coordenadas 3D al cambiar de vista.
+- Sin escala física se muestran unidades de reconstrucción. Para estimar metros introduce una distancia real AB en **Escala orientativa**. La conversión solo afecta esta ventana y el informe. La validación de escala del lote requiere la revisión de campo y la tolerancia previa. Incluso con escala validada, las cotas sobre vértices aproximados están sujetas al error de la superficie y de la selección.
+- **Puntos CSV** incluye todas las coordenadas XYZ y el color RGB. Añade columnas métricas únicamente con escala de campo validada. La vista previa utiliza hasta 125.000 puntos en pantallas pequeñas y 320.000 en escritorio. **Medición JSON** conserva la cota actual, las marcas, las cámaras, el sistema de unidades y la referencia utilizada. Descárgala antes de empezar una nueva cota o cerrar la ventana. El PLY mantiene la nube completa en unidades originales.
+- Pulsa **Usar recorrido en este nivel**, aplica el entorno y guarda el proyecto. Descarga las evidencias antes de descartar el resultado temporal.
+
 ### Crear la ruta
 
 1. Con una cuenta de creador abre **Entorno → Fotogrametría · Recorrido 3D → Crear recorrido desde fotos o vídeo**. Selecciona el origen antes de elegir los archivos. Usa de 5 a 160 fotos de una misma escena. Numéralas en orden de recorrido. En vídeo elige un tramo continuo, sin cortes, y cuántas vistas quieres probar. El valor cero en el final usa toda la duración restante.
@@ -433,6 +455,8 @@ Con el motor local instalado mediante `npm.cmd run setup:photos`, ejecuta `npm.c
 
 Resultados de una ejecución local. Pueden variar con la alineación y el equipo. Las 414 observaciones de cada lote son automáticas y no incorporan el error de puntería de una persona, el del instrumento ni las condiciones de campo. Las ocho panorámicas sintéticas de Atelier sirven también para comprobar la interfaz y el archivo. Para cerrar la fase conserva los dos informes físicos, el ZIP de cada campaña y los defectos pendientes.
 
+El ensayo aéreo también ejecuta el escáner. En una ejecución de referencia con nueve imágenes de 960 × 720 se obtuvieron 47.112 vértices. La desviación absoluta respecto al plano horizontal conocido más próximo tuvo mediana de 5,81 mm, percentil 95 de 15,74 mm y máximo de 41,35 mm. Esta prueba independiente de superficie emplea el sistema de la primera cámara y la escala de ajuste. Solo mide el componente perpendicular a los planos. Los errores superan en algunos puntos los 15 mm usados para las veinte distancias de control. Se puede repetir esta parte con `node tooling/qa/capture-survey.cjs --scanner`.
+
 ### Siguientes entregas
 
 | Orden | Trabajo | Cómo decidir si está listo |
@@ -449,7 +473,7 @@ La captura de referencia puede empezar mientras se optimiza el visor. Reservar I
 Las pruebas locales de recorridos y arquitectura se pueden repetir desde la raíz del repositorio.
 
 ```powershell
-node --test --test-concurrency=1 tests/framework/point-cloud.test.mjs tests/framework/panorama-tour.test.mjs tests/framework/photo-jobs.test.mjs tests/framework/capture-survey.test.mjs tests/framework/public-welcome-controls.test.mjs tests/framework/xr-hand-interaction.test.mjs
+node --test --test-concurrency=1 tests/framework/point-cloud.test.mjs tests/framework/panorama-tour.test.mjs tests/framework/photo-jobs.test.mjs tests/framework/capture-survey.test.mjs tests/framework/camera-scanner.test.mjs tests/framework/public-welcome-controls.test.mjs tests/framework/xr-hand-interaction.test.mjs
 npm.cmd run audit:architecture
 ```
 

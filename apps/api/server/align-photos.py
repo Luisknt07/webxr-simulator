@@ -95,7 +95,7 @@ def spherical_dataset(root, model, photos, limit):
     dataset.write(sparse)
 
 
-def main(limit, mode, points_only):
+def main(limit, mode, points_only, scan=False):
     root = Path.cwd()
     source = root / "input"
     db = root / "poses.db"
@@ -145,7 +145,7 @@ def main(limit, mode, points_only):
 
     photos = sorted((model.images[i] for i in model.reg_image_ids()), key=lambda i: i.name)
     level(model, photos, mode == 'aerial')
-    return export_scene(root, model, photos, limit, sphere, points_only)
+    return export_scene(root, model, photos, limit, sphere, points_only, scan)
 
 
 def angular_depth(image, model):
@@ -236,13 +236,14 @@ def evidence(root, photos, sphere):
     (root / "stations.json").write_text(json.dumps(index), encoding="utf-8")
 
 
-def export_scene(root, model, photos, limit, sphere, points_only):
+def export_scene(root, model, photos, limit, sphere, points_only, scan=False):
     source = root / "input"
     calibrated = root / "calibrated"
     calibrated.mkdir()
     model.write(calibrated)
     stage("undistort")
-    model.export_PLY(root / 'points.ply')
+    if not scan:
+        model.export_PLY(root / 'points.ply')
     if sphere:
         if not points_only:
             spherical_dataset(root, model, photos, limit)
@@ -277,6 +278,14 @@ def export_scene(root, model, photos, limit, sphere, points_only):
     info = {"coverage": track_coverage(photos, len(list(source.iterdir()))),
             "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
+    if scan:
+        if sphere:
+            raise ValueError("Scanning requires perspective views")
+        stage("densifying")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from scan_depth import densify
+        info["scan"] = densify(root, rectified, [rectified.images[p.image_id] for p in photos], limit)
+        info["points"] = info["scan"]["points"]
     (root / "cameras.json").write_text(json.dumps(info, allow_nan=False), encoding="utf-8")
     if (root / "plan.json").is_file():
         stage("archiving")
@@ -285,4 +294,4 @@ def export_scene(root, model, photos, limit, sphere, points_only):
 
 
 if __name__ == "__main__":
-    sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:]))
+    sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:], "--scan" in sys.argv[3:]))

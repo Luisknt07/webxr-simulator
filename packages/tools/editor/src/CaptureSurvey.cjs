@@ -2,11 +2,7 @@
 const survey=require('../../../project-model/shared/capture-survey.cjs');
 const digits=v=>Number.isFinite(v)?v.toLocaleString('es-EC',{maximumFractionDigits:3}):'—';
 const kinds={hole:'Sin cobertura',distortion:'Deformación',estimated:'Reparación estimada',resolved:'Verificación física posterior'};
-function download(data,name,type='application/json'){
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+const {viewport,download}=require('./CaptureSurface.cjs');
 function template(){
   const lines=['uso;desde;hasta;metros;zona'];
   for(let i=0;i<23;i++){
@@ -126,7 +122,7 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
   for(const [text,ratio] of [['−',.5],['+',2],['Ajustar',0]])button(controls,text,()=>zoom(ratio));
   const surface=node('section',undefined,main),canvas=node('canvas',undefined,surface);
   canvas.setAttribute('aria-label','Marca el punto seleccionado en la fotografía');
-  const ctx=canvas.getContext('2d'),hint=node('small','',main);
+  const hint=node('small','',main);
   const aside=node('aside',undefined,dialog);
   const targets=[...new Set(plan.lines.flatMap(l=>[l.a,l.b]))];
   const point=select(aside,'Punto de referencia',targets,targets[0]);point.name='survey-point';
@@ -171,10 +167,10 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
   let revision=record.revision,saved=record.saved;
   let draft=saved?{marks:structuredClone(saved.marks),issues:structuredClone(saved.issues),inspected:saved.inspected}:
     {marks:[],issues:[],inspected:false};
-  let camera,image,seq=0,offsetX=0,offsetY=0,scale=1,base=1,press,dirty=false,submitting=false;
-  const observer=new ResizeObserver(()=>zoom(0));
+  let camera,image,seq=0,dirty=false,submitting=false;
+  const {draw,zoom,reset,disconnect}=viewport(canvas,paint,pick,()=>!submitting);
   function close(){
-    seq++;request?.abort();observer.disconnect();image?.close();
+    seq++;request?.abort();disconnect();image?.close();
     if(dialog.open)dialog.close();dialog.remove();
   }
   function requestClose(){
@@ -189,7 +185,7 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
   async function load(){
     const token=++seq;
     request?.abort();request=new AbortController();
-    image?.close();image=null;press=null;
+    image?.close();image=null;reset(null);
     camera=poses[station.selectedIndex];
     hint.textContent='Cargando foto…';refresh();draw();
     try{
@@ -201,25 +197,10 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
       if(token!==seq){next.close();return;}
       check();
       if(next.width!==camera.width||next.height!==camera.height){next.close();throw Error('Resolución de cámara incoherente.');}
-      image=next;zoom(0);
+      image=next;reset(image);
     }catch(e){if(token===seq)hint.textContent=e.message;}
   }
-  function zoom(factor,x=surface.clientWidth/2,y=surface.clientHeight/2){
-    if(!image||!surface.clientHeight||!surface.clientWidth)return;
-    base=Math.min(surface.clientWidth/image.width,surface.clientHeight/image.height);
-    const next=factor?Math.max(base,Math.min(16,scale*factor)):base;
-    offsetX=factor?x-(x-offsetX)*next/scale:(surface.clientWidth-image.width*base)/2;
-    offsetY=factor?y-(y-offsetY)*next/scale:(surface.clientHeight-image.height*base)/2;
-    scale=next;draw();
-  }
-  function draw(){
-    const w=surface.clientWidth,h=surface.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
-    const width=Math.round(w*dpr),height=Math.round(h*dpr);
-    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-    if(!image)return;
-    const clip=(v,s)=>s>=0?s/2:Math.min(0,Math.max(s,v));
-    offsetX=clip(offsetX,w-image.width*scale);offsetY=clip(offsetY,h-image.height*scale);
+  function paint(ctx,image,offsetX,offsetY,scale){
     ctx.drawImage(image,offsetX,offsetY,image.width*scale,image.height*scale);
     hint.textContent=image.width+' × '+image.height+' · '+Math.round(scale*100)+' % · Arrastra para mover. Toca para marcar '+point.value+'.';
     for(const m of draft.marks)if(m.index===camera.index){
@@ -231,29 +212,12 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
       ctx.fillStyle=ctx.strokeStyle;ctx.fillText(m.id,x+15,y-9);
     }
   }
-  canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY>0?.8:1.25,e.offsetX,e.offsetY);};
-  canvas.onpointerdown=e=>{
-    if(!image||submitting||!e.isPrimary||e.button!==0){press=null;return;}
-    canvas.setPointerCapture(e.pointerId);press={x:e.clientX,y:e.clientY,left:offsetX,top:offsetY,id:e.pointerId};
-  };
-  canvas.onpointermove=e=>{
-    if(press?.id!==e.pointerId)return;
-    const dx=e.clientX-press.x,dy=e.clientY-press.y;
-    if(!press.moved&&Math.hypot(dx,dy)<5)return;
-    press.moved=true;offsetX=press.left+dx;offsetY=press.top+dy;draw();
-  };
-  canvas.onpointercancel=canvas.onlostpointercapture=()=>{press=null;};
-  canvas.onpointerup=e=>{
-    const p=press;press=null;
-    if(!image||!p||p.id!==e.pointerId||p.moved||Math.hypot(e.clientX-p.x,e.clientY-p.y)>=5)return;
-    const box=canvas.getBoundingClientRect();
-    const x=(e.clientX-box.left-offsetX)/scale,y=(e.clientY-box.top-offsetY)/scale;
-    if(x<0||x>=image.width||y<0||y>=image.height)return;
+  function pick(x,y){
     const id=point.value,index=camera.index;
     const marks=draft.marks.filter(m=>m.id!==id||m.index!==index);
     if(marks.length>=survey.maxMarks){message.textContent='Se alcanzó el límite de marcas.';return;}
     draft.marks=[...marks,{id,index,x,y}];changed();
-  };
+  }
   function changed(reset=true){
     if(reset)draft.inspected=false;
     dirty=true;message.textContent='Cambios pendientes';refresh();draw();
@@ -325,6 +289,6 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
     }catch(e){message.textContent=e.message;}
   };
   if(saved)message.textContent='Revisión '+revision+' · Guardada en el lote temporal';
-  dialog.showModal();observer.observe(surface);load();
+  dialog.showModal();load();
   return close;
 }

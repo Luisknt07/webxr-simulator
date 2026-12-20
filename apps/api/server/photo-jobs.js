@@ -154,7 +154,7 @@ function execute(job,program,args){
       const lines=tail.split(/\r?\n/);
       tail=lines.pop();
       for(const line of lines){
-        const phase=/^STUDIO (features|matching|mapping|undistort|archiving|insufficient)$/.exec(line);
+        const phase=/^STUDIO (features|matching|mapping|undistort|densifying|archiving|insufficient)$/.exec(line);
         if(phase)job.state=phase[1];
       }
     });
@@ -173,14 +173,14 @@ async function reconstruct(job){
   if(job.plan){
     await fsp.writeFile(path.join(job.dir,'plan.json'),JSON.stringify({
       version:1,id:job.id,registered:job.registered,mode:job.mode,profile:job.profile,
-      plan:job.plan,inputSha256:[...job.hashes]
+      scan:job.scan,plan:job.plan,inputSha256:[...job.hashes]
     },null,2),{flag:'wx'});
   }
-  await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output]);
+  await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output,...(job.scan?['--scan']:[])]);
   const {poses,...stats}=JSON.parse(await fsp.readFile(path.join(job.dir,'cameras.json'),'utf8'));
   job.stats=stats;
-  if(job.plan){
-    job.stations=JSON.parse(await fsp.readFile(path.join(job.dir,'stations.json'),'utf8'));
+  if(job.plan||job.scan){
+    if(job.plan)job.stations=JSON.parse(await fsp.readFile(path.join(job.dir,'stations.json'),'utf8'));
     job.poses=poses.map(({depth,...camera})=>camera);
   }
   if(job.cancelled||job.timeout)return;
@@ -201,14 +201,15 @@ async function reconstruct(job){
   job.state='fitting';
   const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points');
   job.result={...result,photos:await references(job,frames)};
+  if(job.scan)job.frameIndices=frames.map(p=>p.index);
 }
 
 function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(type='points')=>(type==='points'||fs.existsSync(brush))&&fs.existsSync(path.join(runtime,'lib','pycolmap'))}){
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
-  const description=({id,mode,output,profile,state,count,total,stats,result,error,plan,revision,receipt})=>
-    ({id,mode,output,profile,state,count,total,stats,result,error,...(plan?{plan,revision,receipt}:{})});
+  const description=({id,mode,output,profile,scan,state,count,total,stats,result,error,plan,revision,receipt})=>
+    ({id,mode,output,profile,scan,state,count,total,stats,result,error,...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
     if(!job.processing&&!job.uploading)void remove(job.dir);
@@ -233,6 +234,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       job.state='ready';
     }catch(_){
       job.error=job.timeout?'Se agotaron las cuatro horas de procesamiento. Reduce el lote o la calidad.':
+        job.state==='densifying'?'Faltan coincidencias fiables en tres vistas o memoria para el escaneo. Acércate con luz uniforme o prueba un perfil menor.':
         job.state==='archiving'?'No se pudo guardar la evidencia. Verifica el espacio disponible y la resolución del lote.':
         job.state==='training'?'No se completó el entrenamiento en GPU. Revisa el controlador gráfico o prueba con menos resolución.':
         job.state==='undistort'?'Se encontraron cámaras, pero falló la conversión de las fotos. Revisa la resolución y la memoria disponible.':
@@ -255,15 +257,16 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
     if(pathname===route){
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
-        return send({enabled:installed(),training:installed('gaussian'),surveyVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
       }
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
+      if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
       if(!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
         fail(400,'Selecciona entre 5 y 160 fotografías y una calidad válida.');
@@ -271,15 +274,21 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,scan,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }
-    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(image|model|points|archive|review|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
+    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(image|model|points|geometry|archive|review|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
     const job=jobs.get(id);
     if(!job||job.actor!==actor)fail(404,'El lote ya no está disponible.');
     if(!action&&method==='DELETE'){cancel(job);return send({ok:true});}
     if(!action&&method==='GET')return send(description(job));
+    if(action==='geometry'&&job.scan&&job.state==='ready'){
+      if(method!=='GET')fail(405,'Operación no disponible.');
+      job.touched=Date.now();
+      return send({version:1,id,mode:job.mode,profile:job.profile,poses:job.poses,frames:job.frameIndices,
+        stats:job.stats,revision:job.revision,receipt:job.receipt});
+    }
     if(job.plan&&job.state==='ready'&&(action==='review'||action==='archive'||action?.startsWith('station-'))){
       const file=path.join(job.dir,'capture.zip');
       job.touched=Date.now();

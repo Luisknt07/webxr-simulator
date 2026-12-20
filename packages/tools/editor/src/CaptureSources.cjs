@@ -113,7 +113,22 @@ async function extract(file,options,signal,update){
   }finally{if(video)movie.release(video);URL.revokeObjectURL(url);canvas.width=1;}
 }
 
-function mount({panel,input,node,button,select,editor,assertCurrent,container,selected}){
+function mount({panel,input,node,button,select,editor,assertCurrent,container,selected,onScan}){
+  let closeCamera;
+  const camera=button(panel,'Escanear con cámara',()=>{
+    if(busy)return;
+    assertCurrent();
+    closeCamera=require('./CameraScanner.cjs').open({node,button,select,check:assertCurrent,frameScore,encode,
+      accept(batch,clip,side){
+        if(busy)throw Error('Hay otra operación en curso.');
+        if(files.length&&!window.confirm('¿Reemplazar la selección actual por esta captura?'))throw Error('Se conserva la selección anterior.');
+        source.value=clip?'video':'photo';input.value='';refresh();
+        if(clip){count.value=24;start.value=end.value=0;filter.checked=true;}
+        onScan(side);selected(batch);
+      }});
+  });
+  camera.className='ed-photo-camera';
+  panel.insertBefore(camera,input);
   const source=select(panel,'Origen de la captura',[
     {value:'photo',label:'Fotos · Cámara, móvil o dron oblicuo'},
     {value:'aerial',label:'Dron · Fotos verticales hacia el suelo'},
@@ -216,9 +231,9 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
   }
   source.onchange=()=>{input.value='';refresh();selected([]);};
   refresh();use([]);
-  container.addEventListener('studio-workspace-close',()=>{serial++;picture=null;files=[];local.clear();},{once:true});
+  container.addEventListener('studio-workspace-close',()=>{closeCamera?.();serial++;picture=null;files=[];local.clear();},{once:true});
   return {use,mode,video,restore(token){source.value=token;refresh();},
-    lock(state){busy=state;source.disabled=state;for(const el of movieBox.querySelectorAll('input'))el.disabled=state;
+    lock(state){busy=state;camera.disabled=source.disabled=state;for(const el of movieBox.querySelectorAll('input'))el.disabled=state;
       for(const el of tools.querySelectorAll('button,input,select'))el.disabled=state;},
     async batch(signal,update,max){
       if(video()){

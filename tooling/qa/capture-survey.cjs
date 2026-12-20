@@ -106,6 +106,28 @@ function project(target,pose){
   if(sx>=0&&sy>=0&&sx<pose.width&&sy<pose.height)return {id:target.id,index,x:sx,y:sy};
 }
 
+function verifyScan(directory,geometry,scale){
+  const {id,poses,stats,frames}=geometry;
+  assert.equal(poses.length,rig.length);assert.equal(frames.length,rig.length);
+  assert(stats.scan.added>=5000&&stats.points>stats.scan.anchors);
+  const bytes=fs.readFileSync(path.join(directory,'photo-jobs',id,'points.ply'));
+  const {plyHeader}=require('../../packages/render-three/workers/PointCloudReader.mjs');
+  const {start,width,count}=plyHeader(bytes.subarray(0,65536));
+  assert.equal(count,stats.points);assert.equal(start+count*width,bytes.length);
+  // Independently map reconstructed vertices into the synthetic first camera.
+  // Heights refer to the closest of three horizontal planes, not complete 3D accuracy.
+  const p=poses[0],r=rig[p.index],distances=[];
+  const zAxis=p.right.map((v,i)=>-r.b*v+r.a*(r.d*p.up[i]+r.c*p.forward[i]));
+  for(let k=start;k<bytes.length;k+=width){
+    const z=r.z+scale*zAxis.reduce((sum,v,i)=>sum+v*(bytes.readFloatLE(k+4*i)-p.eye[i]),0);
+    distances.push(1000*Math.min(Math.abs(z-5.5),Math.abs(z-6.5),Math.abs(z-8)));
+  }
+  distances.sort((a,b)=>a-b);
+  const pct=f=>distances[Math.ceil(count*f)-1];
+  console.log({surfaceMedianMm:pct(.5),surfaceP95Mm:pct(.95),surfaceMaxMm:pct(1)});
+  assert(pct(.95)<40,'The depth surface drifted on the synthetic yard.');
+}
+
 async function run(indoor){
   const [site,mode,name,cameras,frame,projectMark,lines,targets]=indoor?
     ['interior','sphere','Sala de ensayo',walk,panorama,direction,roomLines,roomTargets]:
@@ -116,7 +138,7 @@ async function run(indoor){
     json:(_,status,data)=>data,readBody:async req=>req.data});
   const send=(method,url='',data,res={})=>api.handle({method,data,studioWriteGuard(){}},res,'/studio/photos'+url);
   try{
-    const {id}=await send('POST','',{total:cameras.length,mode,output:'points',profile:'proof',plan});
+    const {id}=await send('POST','',{total:cameras.length,mode,scan:!indoor,output:'points',profile:'proof',plan});
     const url='/'+id;
     for(const pose of cameras)await send('POST',url+'/image',frame(pose));
     const deadline=Date.now()+600000;
@@ -137,6 +159,7 @@ async function run(indoor){
     const marks=targets.flatMap(t=>poses.map(p=>projectMark(t,p)).filter(Boolean));
     const report=await send('POST',url+'/review',{revision,marks,issues:[],inspected:true});
     const {validation,result}=report;
+    if(!indoor)verifyScan(dataDir,await send('GET',url+'/geometry'),report.scale);
     const restored=await send('GET',url+'/review');
     assert.deepEqual(restored.saved,report);
     assert.equal(report.inputSha256.length,cameras.length);
@@ -151,4 +174,4 @@ async function run(indoor){
     fs.rmSync(dataDir,{recursive:true,force:true,maxRetries:3});
   }
 }
-run(true).then(()=>run(false)).catch(e=>{console.error(e);process.exitCode=1;});
+(process.argv.includes('--scanner')?run(false):run(true).then(()=>run(false))).catch(e=>{console.error(e);process.exitCode=1;});
