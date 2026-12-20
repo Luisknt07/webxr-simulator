@@ -159,7 +159,7 @@ function service(t,run){
     json:(_,status,data)=>({status,...data}),readBody:async req=>req.data
   });
   t.after(()=>api.close());
-  const send=(method,url='',data,user='alice')=>api.handle({user,method,data,studioWriteGuard(){}},{},'/studio/photos'+url);
+  const send=(method,url='',data,user='alice',res={})=>api.handle({user,method,data,studioWriteGuard(){}},res,'/studio/photos'+url);
   return {send,dataDir};
 }
 
@@ -213,4 +213,50 @@ test('A complete batch runs once, can be recovered from the panel and removes in
   for(let i=0;i<80&&fs.existsSync(input);i++)await wait(20);
   assert.equal((await send('GET')).job.state,'ready');assert.equal(fs.existsSync(input),false);
   await send('DELETE','/'+id);
+});
+
+test('only an owner can inspect an opted-in job and the server locks the plan across review revisions',async t=>{
+  const {send,dataDir}=service(t,async job=>{
+    fs.writeFileSync(path.join(job.dir,'capture.zip'),Buffer.concat([Buffer.alloc(37),jpeg,Buffer.alloc(11)]));
+    job.poses=[{index:0,width:1024,height:768}];job.stations={0:{offset:37,size:jpeg.length}};
+    job.stats={coverage:{weak:[],missing:[]}};job.result={photos:[],views:[],size:10};
+  });
+  const plan={name:'Proyecto',site:'interior',source:'trial',lines:Array.from({length:23},(_,i)=>({
+    a:'A'+i,b:'B'+i,zone:'Patio',role:i<3?'fit':'check',meters:i+1
+  }))};
+  const create=()=>send('POST','',{profile:'proof',output:'points',total:5,plan});
+  await assert.rejects(create(),e=>e.status===400&&/tolerancia/.test(e.message));
+  plan.toleranceMm=5;
+  const {id}=await create(),url='/'+id;
+  for(let i=0;i<5;i++)await send('POST',url+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
+  const dir=path.join(dataDir,'photo-jobs',id);
+  for(let i=0;i<80&&fs.existsSync(path.join(dir,'input'));i++)await wait(20);
+  assert.deepEqual(fs.readdirSync(dir),['capture.zip']);
+  for(const route of ['/review','/station-0','/archive']){
+    await assert.rejects(send('GET',url+route,null,'bob'),e=>e.status===404);
+  }
+  const result=await send('GET',url+'/review');
+  assert.equal(result.revision,0);assert.equal(result.poses.length,1);
+  let image;
+  await send('GET',url+'/station-0',null,'alice',{
+    writeHead(status,headers){assert.equal(status,200);assert.match(headers['Cache-Control'],/no-store/);},
+    end(data){image=data;}
+  });
+  assert.deepEqual(image,pixelsOnly(jpeg,'jpg'));
+  await assert.rejects(send('GET',url+'/station-1'),e=>e.status===404);
+  const submit=data=>send('POST',url+'/review',data);
+  const draft={revision:0,plan:{...plan,source:'field',toleranceMm:1000},result:'passed',
+    inspected:true,marks:[],issues:[{index:0,kind:'hole',zone:'Techo',note:'Falta la esquina'}]};
+  await assert.rejects(submit({...draft,marks:[{index:3}]}),e=>e.status===400);
+  const saved=await submit(draft);
+  assert.equal(saved.revision,1);assert.equal(saved.result,'incomplete');assert.equal(saved.receipt.result,'incomplete');
+  assert.equal(saved.receipt.source,'trial');assert.equal(saved.receipt.toleranceMm,5);
+  await assert.rejects(submit(draft),e=>e.status===409);
+  const restored=await send('GET',url+'/review');
+  assert.deepEqual({status:200,...restored.saved},saved);
+  assert.equal(restored.saved.issues[0].note,'Falta la esquina');
+  const job=(await send('GET')).job;
+  assert(!job.poses&&!job.draft);assert.deepEqual(job.receipt,saved.receipt);
+  await send('DELETE',url);
+  await assert.rejects(send('GET',url+'/review'),e=>e.status===404);
 });

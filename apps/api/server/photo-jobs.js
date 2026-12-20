@@ -5,6 +5,7 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {randomUUID,createHash}=require('node:crypto');
 const {ApiError}=require('./validation');
+const survey=require('../../../packages/project-model/shared/capture-survey.cjs');
 const cloud=require('../../../packages/project-model/shared/point-cloud.cjs');
 const {ply}=require('../../../packages/render-three/workers/PointCloudReader.mjs');
 
@@ -71,6 +72,14 @@ function pixelsOnly(data,extension){
     }
   }
   throw Error('Foto calibrada incompleta');
+}
+
+async function download(res,file,name,type='application/octet-stream'){
+  const {size}=await fsp.stat(file);
+  res.writeHead(200,{'Content-Type':type,'Content-Length':size,
+    'Content-Disposition':'attachment; filename="'+name+'"','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
+  const stream=fs.createReadStream(file);
+  stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
 }
 
 async function references(job,frames){
@@ -145,7 +154,7 @@ function execute(job,program,args){
       const lines=tail.split(/\r?\n/);
       tail=lines.pop();
       for(const line of lines){
-        const phase=/^STUDIO (features|matching|mapping|undistort|insufficient)$/.exec(line);
+        const phase=/^STUDIO (features|matching|mapping|undistort|archiving|insufficient)$/.exec(line);
         if(phase)job.state=phase[1];
       }
     });
@@ -161,9 +170,19 @@ function execute(job,program,args){
 
 async function reconstruct(job){
   const {size,steps,limit,sh}=presets[job.profile];
+  if(job.plan){
+    await fsp.writeFile(path.join(job.dir,'plan.json'),JSON.stringify({
+      version:1,id:job.id,registered:job.registered,mode:job.mode,profile:job.profile,
+      plan:job.plan,inputSha256:[...job.hashes]
+    },null,2),{flag:'wx'});
+  }
   await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output]);
   const {poses,...stats}=JSON.parse(await fsp.readFile(path.join(job.dir,'cameras.json'),'utf8'));
   job.stats=stats;
+  if(job.plan){
+    job.stations=JSON.parse(await fsp.readFile(path.join(job.dir,'stations.json'),'utf8'));
+    job.poses=poses.map(({depth,...camera})=>camera);
+  }
   if(job.cancelled||job.timeout)return;
   if(job.output==='gaussian'){
     job.state='training';
@@ -188,7 +207,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
-  const description=({id,mode,output,profile,state,count,total,stats,result,error})=>({id,mode,output,profile,state,count,total,stats,result,error});
+  const description=({id,mode,output,profile,state,count,total,stats,result,error,plan,revision,receipt})=>
+    ({id,mode,output,profile,state,count,total,stats,result,error,...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
     if(!job.processing&&!job.uploading)void remove(job.dir);
@@ -213,6 +233,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       job.state='ready';
     }catch(_){
       job.error=job.timeout?'Se agotaron las cuatro horas de procesamiento. Reduce el lote o la calidad.':
+        job.state==='archiving'?'No se pudo guardar la evidencia. Verifica el espacio disponible y la resolución del lote.':
         job.state==='training'?'No se completó el entrenamiento en GPU. Revisa el controlador gráfico o prueba con menos resolución.':
         job.state==='undistort'?'Se encontraron cámaras, pero falló la conversión de las fotos. Revisa la resolución y la memoria disponible.':
         job.state==='fitting'?'No se pudo ajustar la ruta al modelo generado.':
@@ -221,9 +242,9 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       job.state='failed';
     }finally{
       clearTimeout(timer);
-      // Keep only the temporary model and calibrated stops.
+      // Evidence is opt-in, private to the job and has the same expiry.
       const entries=await fsp.readdir(job.dir).catch(()=>[]);
-      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian')).map(f=>remove(path.join(job.dir,f))));
+      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&f==='capture.zip')).map(f=>remove(path.join(job.dir,f))));
       job.processing=false;job.touched=Date.now();
       if(job.cancelled)await remove(job.dir);
     }
@@ -234,10 +255,14 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
     if(pathname===route){
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
-        return send({enabled:installed(),training:installed('gaussian'),limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),surveyVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian'}=await readBody(req,1024)||{};
+      const {total,profile,mode='photo',output='gaussian',plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      let plan;
+      if(requested!==undefined){
+        try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
+      }
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
       if(!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
@@ -246,15 +271,59 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,dir,file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }
-    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(image|model|points|frame-\d{1,2}))?$/.exec(pathname)||[];
+    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(image|model|points|archive|review|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
     const job=jobs.get(id);
     if(!job||job.actor!==actor)fail(404,'El lote ya no está disponible.');
     if(!action&&method==='DELETE'){cancel(job);return send({ok:true});}
     if(!action&&method==='GET')return send(description(job));
+    if(job.plan&&job.state==='ready'&&(action==='review'||action==='archive'||action?.startsWith('station-'))){
+      const file=path.join(job.dir,'capture.zip');
+      job.touched=Date.now();
+      if(action==='review'){
+        const {plan,registered,poses,stats}=job;
+        const metadata={version:1,id,registered,plan,coverage:stats.coverage,mode:job.mode,profile:job.profile,
+          limits:survey.limits,inputSha256:[...job.hashes]};
+        if(method==='GET'){
+          const saved=job.draft&&{...metadata,...survey.review(plan,poses,job.draft,stats.coverage),
+            revision:job.revision,evaluated:job.evaluated,receipt:job.receipt};
+          return send({...metadata,revision:job.revision,poses,saved});
+        }
+        if(method!=='POST')fail(405,'Operación no disponible.');
+        const payload=await readBody(req,512*1024,'Las marcas superan 512 KiB.');
+        if(job.cancelled)fail(404,'El lote ya no está disponible.');
+        if(payload?.revision!==job.revision)fail(409,'El registro se modificó en otra ventana. Vuelve a abrir la inspección.');
+        let report;
+        try{report=survey.review(plan,poses,payload,stats.coverage);}catch(e){fail(400,e.message);}
+        req.studioWriteGuard();
+        const {marks,issues,inspected}=report;
+        const revision=job.revision+1;
+        const receipt=survey.receipt({...plan,id,revision,pending:report.pending,
+          pairs:report.rows.map(r=>[r.role,r.meters,r.model??null])});
+        const evaluated=new Date().toISOString();
+        Object.assign(job,{draft:{marks,issues,inspected},revision,receipt,evaluated});
+        return send({...metadata,...report,receipt,revision,evaluated});
+      }
+      if(method!=='GET')fail(405,'Operación no disponible.');
+      if(action==='archive')return download(res,file,'captura-'+id+'.zip','application/zip');
+      const index=Number(action.slice(8)),station=job.stations[index];
+      if(!station)fail(404,'Cámara no alineada.');
+      const {offset,size}=station;
+      if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(size)||size<1||size>limits.photo)
+        fail(422,'Referencia de cámara no válida.');
+      const handle=await fsp.open(file,'r');
+      try{
+        const buffer=Buffer.alloc(size);
+        if((await handle.read(buffer,0,size,offset)).bytesRead!==size)fail(422,'Referencia incompleta.');
+        const ext=imageType(buffer),body=pixelsOnly(buffer,ext);
+        res.writeHead(200,{'Content-Type':ext==='jpg'?'image/jpeg':'image/png','Content-Length':body.length,
+          'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
+        return res.end(body);
+      }finally{await handle.close();}
+    }
     if(action?.startsWith('frame-')&&method==='GET'&&job.state==='ready'){
       const photo=job.result.photos.find(p=>p.index===Number(action.slice(6)));
       if(!photo)fail(404,'Foto no disponible.');
@@ -265,12 +334,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
     }
     if(['model','points'].includes(action)&&method==='GET'&&job.state==='ready'){
       const file=action==='model'?job.file:path.join(job.dir,'points.ply');
-      const {size}=await fsp.stat(file);
-      res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':size,
-        'Content-Disposition':'attachment; filename="'+(action==='points'?'puntos':'recorrido')+'.ply"','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
-      const stream=fs.createReadStream(file);
-      stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
-      return;
+      job.touched=Date.now();
+      return download(res,file,(action==='points'?'puntos':'recorrido')+'.ply');
     }
     if(action!=='image'||method!=='POST'||job.uploading||job.state!=='upload')fail(409,'El lote no admite más imágenes.');
     job.uploading=true;

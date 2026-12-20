@@ -3,7 +3,7 @@ const endpoint='/studio/photos';
 const phase={
   upload:'Recibiendo fotografías',features:'Buscando detalles comunes',matching:'Comparando fotografías',
   mapping:'Calculando cámaras y geometría',undistort:'Corrigiendo la distorsión del objetivo',
-  training:'Entrenando las gaussianas en la GPU',fitting:'Ajustando la ruta a la captura',
+  archiving:'Guardando cámaras y evidencia',training:'Entrenando las gaussianas en la GPU',fitting:'Ajustando la ruta a la captura',
   insufficient:'Comprobando la cobertura',ready:'Recorrido listo',failed:'No se completó el recorrido'
 };
 const mb=n=>(n/1048576).toFixed(1)+' MiB';
@@ -14,7 +14,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const details=node('details',undefined,box);details.className='ed-photo-builder';
   node('summary','Crear recorrido desde fotos o vídeo',details);
   const panel=node('div',undefined,details);
-  node('p','JPG, PNG, WebP o vídeo · 5 a 160 vistas en orden de nombre. Studio las procesa en su servidor y descarta los originales tras el cálculo. El modelo y las fotos corregidas estarán disponibles una hora.',panel);
+  node('p','JPG, PNG, WebP o vídeo · 5 a 160 vistas en orden de nombre. Studio descarta las fotos enviadas tras el cálculo salvo si activas el archivo de captura. Los resultados temporales caducan tras una hora de inactividad.',panel);
   const input=node('input',undefined,panel);
   Object.assign(input,{type:'file',multiple:true,accept:'.jpg,.jpeg,.png',name:'capture-photos'});
   input.setAttribute('aria-label','Fotografías de la ruta');
@@ -34,6 +34,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   profile.name='capture-quality';
   const memory=node('p','Conserva hasta 8192 px en el lado largo. El uso de memoria depende de las fotos y la GPU. Si se agota, selecciona Alta o reduce el lote.',panel);
   memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';};
+  const survey=require('./CaptureSurvey.cjs')({panel,container,client,check,identity,endpoint,node,button,select,describe});
   const start=button(panel,'Procesar fotografías',()=>handle(upload));
   start.className='ed-photo-start';
   const status=node('p','',panel);status.setAttribute('role','status');
@@ -52,14 +53,14 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
   function render(){
     start.disabled=working||!enabled||!!job||!files.length;
     input.disabled=working||!!job;profile.disabled=output.disabled=working||!!job||!enabled;
-    capture.lock(input.disabled);
+    capture.lock(input.disabled);survey.render(job,working);
     output.options[0].disabled=!training;
     points.hidden=job?.state!=='ready'||job?.output==='points';
     if(!points.hidden)points.href=client.base+endpoint+'/'+job.id+'/points';
@@ -124,17 +125,19 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
+    check();surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
     request?.abort();
     if(!job){preparing=false;status.textContent='Preparación cancelada.';return;}
+    if(job.plan&&job.state==='ready'&&!window.confirm('Se borrarán las fotos, el ZIP y las revisiones temporales. ¿Descartar el lote?'))return;
     try{await remove(job);}catch(e){if(e.status!==404)throw e;}
     if(!closed){describe(null);input.value='';chooseFiles([]);}
   }
   async function upload(token){
-    const mode=capture.mode();
+    const plan=survey.plan(),mode=capture.mode();
+    if(plan&&surveyVersion!==1)throw Error('El servidor aún no admite el control dimensional. Actualiza y reinicia Studio antes de enviar las fotos.');
     if(!capture.video()&&(files.length<limits.min||files.length>limits.max))throw Error('Selecciona entre 5 y 160 fotos.');
     request=new AbortController();preparing=true;render();
     let batch;
@@ -146,8 +149,12 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
-    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value});
+    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan});
     if(closed||token!==version){await remove(created);return;}
+    if(plan&&!created.plan){
+      await remove(created);
+      throw Error('El servidor no registró el control dimensional. No se enviaron las fotos.');
+    }
     describe(created);
     for(const file of batch){
       check();
@@ -160,6 +167,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     input.value='';chooseFiles([]);request=null;
   }
   async function apply(){
+    if(job.plan&&!job.receipt)throw Error('Abre Marcar puntos y selecciona Evaluar y guardar. Una revisión incompleta solo permite uso visual.');
     const response=await fetch(download.href,{credentials:'same-origin',headers:client.identityHeaders()});
     if(!response.ok)return client.responseResult(response,identity);
     const blob=await response.blob();
@@ -175,12 +183,22 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       if(picture.size!==item.size)throw Error('Foto incompleta. Inténtalo de nuevo.');
       batch.push(new File([picture],name+'-'+(item.index+1)+'.'+item.ext,{type:picture.type}));
     }
+    if(job.plan){
+      const latest=await client.request('GET',endpoint+'/'+job.id);
+      check();
+      if(latest.revision!==job.revision){
+        describe(latest);
+        throw Error('La revisión cambió. Comprueba el resultado antes de incorporarlo.');
+      }
+    }
     status.textContent='Incorporando el recorrido al proyecto…';
-    if(!await install(batch,structuredClone(job.result.views),selected)){describe(job);return;}
-    await remove(job).catch(()=>{});
+    if(!await install(batch,structuredClone(job.result.views),selected,job.receipt)){describe(job);return;}
+    if(!job.plan)await remove(job).catch(()=>{});
     if(!closed){
-      describe(null);info.textContent='';
-      status.textContent='Modelo incorporado. Revisa las vistas en Editar nube y recorrido, aplica el entorno y guarda el proyecto.';
+      if(!job.plan)describe(null);
+      info.textContent='';
+      status.textContent='Modelo incorporado. Revisa las vistas en Editar nube y recorrido, aplica el entorno y guarda el proyecto.'+
+        (job?.plan?' Descarga el ZIP y el informe antes de descartar el lote.':'');
     }
   }
   input.onchange=()=>chooseFiles(Array.from(input.files));

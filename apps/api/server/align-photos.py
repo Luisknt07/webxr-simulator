@@ -2,6 +2,8 @@
 import base64
 import json
 import sys
+import shutil
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "data/photo-engine/lib"))
@@ -199,6 +201,41 @@ def track_coverage(photos, total):
             "weak": [[a, b, n] for a, b, n, ratio in links if n < 30 or ratio < .08]}
 
 
+def evidence(root, photos, sphere):
+    """Store the exact reconstruction inputs and calibrated stations once.
+    Only numbered station offsets are returned to the authenticated API.
+    """
+    index = {}
+    with zipfile.ZipFile(root / "capture.zip", "x", compression=zipfile.ZIP_STORED) as archive:
+        for name in ("plan.json", "cameras.json", "points.ply"):
+            archive.write(root / name, name)
+        for item in sorted((root / "calibrated").glob("*.bin")):
+            archive.write(item, "calibrated/" + item.name)
+        inputs = sorted((root / "input").iterdir())
+        registered = {p.name for p in photos}
+        def store(item, name):
+            with item.open("rb") as src, archive.open(name, "w") as dst:
+                start = archive.fp.tell()
+                shutil.copyfileobj(src, dst, 1024**2)
+                return {"offset": start, "size": archive.fp.tell() - start}
+
+        total = 0
+        for item in inputs:
+            record = store(item, "input/" + item.name)
+            if item.name not in registered:
+                continue
+            if not sphere:
+                corrected = root / "dataset/images" / item.name
+                total += corrected.stat().st_size
+                if total > 2 * 1024**3:
+                    raise ValueError("Inspection dataset exceeds two GiB")
+                record = store(corrected, "stations/" + item.name)
+            if record["size"] > 48 * 1024**2:
+                raise ValueError("Calibrated image exceeds the inspection budget")
+            index[int(item.stem)] = record
+    (root / "stations.json").write_text(json.dumps(index), encoding="utf-8")
+
+
 def export_scene(root, model, photos, limit, sphere, points_only):
     source = root / "input"
     calibrated = root / "calibrated"
@@ -222,7 +259,14 @@ def export_scene(root, model, photos, limit, sphere, points_only):
         coverage = [1.5, .9] if sphere else [min(c.principal_point_x, c.width - c.principal_point_x) / c.focal_length_x,
                     min(c.principal_point_y, c.height - c.principal_point_y) / c.focal_length_y]
         rotation = image.cam_from_world().rotation.matrix()
+        original = photo.camera
         poses.append({"index": int(Path(image.name).stem), "name": image.name,
+                      "original": {"model": original.model_name, "width": original.width,
+                                   "height": original.height, "params": original.params.tolist()},
+                      "projection": "sphere" if sphere else "pinhole",
+                      "width": c.width, "height": c.height,
+                      "intrinsics": [] if sphere else [c.focal_length_x, c.focal_length_y,
+                                                      c.principal_point_x, c.principal_point_y],
                       "eye": image.projection_center().tolist(), "forward": rotation[2].tolist(),
                       "right": rotation[0].tolist(), "up": (-rotation[1]).tolist(),
                       "lens": np.clip(coverage, .05, 3.).tolist()})
@@ -234,6 +278,9 @@ def export_scene(root, model, photos, limit, sphere, points_only):
             "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
     (root / "cameras.json").write_text(json.dumps(info, allow_nan=False), encoding="utf-8")
+    if (root / "plan.json").is_file():
+        stage("archiving")
+        evidence(root, photos, sphere)
     return 0
 
 

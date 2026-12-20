@@ -2,6 +2,7 @@
 
 // A scan is a revisioned resource of the level. Only the non-destructive
 // edits and camera poses are stored here, never vertices or arbitrary URLs.
+const survey=require('./capture-survey.cjs');
 const tourMedia=require('./tour-media.cjs');
 const examples=require('./tour-samples.cjs');
 const [{id:sample,path:samplePath},{id:apartment},{id:atelier}]=examples.tours;
@@ -81,12 +82,15 @@ function normalize(input){
   check(['auto','smooth','points'].includes(finish),'Elige una forma de visualización.');
   check(views.filter(v=>v?.walkStart===true).length<=1,'Elige un solo punto de entrada a pie.');
   check([collisions,immersive,shared].every(v=>typeof v==='boolean'));
-  check([.001,.01,.3048,1].includes(units),'Selecciona la unidad de la captura.');
+  const receipt=input.survey===undefined?undefined:survey.receipt(input.survey);
+  if(receipt?.result==='passed'){
+    check(units===receipt.scale,'La escala de la captura no coincide con su control dimensional.');
+  }else check([.001,.01,.3048,1].includes(units),'Selecciona la unidad de la captura.');
   check(['park','off','panorama'].includes(background),'Elige un entorno disponible.');
   const lighting={background,rotation:number(rotation,-180,180),reflection:number(reflection,0,1),exposure:number(exposure,-2,2)};
   if(background==='panorama')lighting.panorama=validId(panorama);
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
-  return {asset:validId(asset),show,up,style,finish,...lighting,
+  return {asset:validId(asset),show,up,style,finish,...lighting,...(receipt?{survey:receipt}:{}),
     ...(input.simulation===undefined?{}:{simulation:simulation(input.simulation)}),
     ...(input.enhance===false?{enhance:false}:{}),...(input.grade===undefined?{}:{grade:grade(input.grade)}),...(input.indoor===undefined?{}:{indoor:indoorSettings(input.indoor)}),...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
     views:views.map(v=>{
@@ -220,4 +224,4 @@ function group(room,config,userId){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};

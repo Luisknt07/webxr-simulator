@@ -18,6 +18,7 @@
     "build": "node tooling/build/build.cjs",
     "build:apps": "node tooling/build/build.cjs --apps",
     "build:public": "node tooling/build/build.cjs --public-only",
+    "test:capture-survey": "node tooling/qa/capture-survey.cjs",
     "test:web-loading": "node tooling/qa/web-loading.cjs",
     "shaders:pack": "node tooling/assets/pack-shaders.cjs",
     "watch": "node tooling/build/watch.cjs",

@@ -138,7 +138,7 @@ Una cámara fija que solo gira permite una visita panorámica. Para reconstruir 
 2. En el **Laboratorio fotográfico** corrige exposición, contraste, saturación, temperatura y nitidez. Los ajustes se aplican al lote o solo a la foto seleccionada. Mantén pulsada la comparación para comprobar el original. Puedes guardar una copia en Recursos o procesar el lote ajustado. En vídeo los ajustes afectan a los fotogramas extraídos. El navegador compara el detalle de dos instantes cercanos y puede omitir cuadros casi idénticos. Para reconstruir solo envía los fotogramas seleccionados.
 3. Usa **Nube de puntos y cámaras** para inspeccionar cobertura en CPU sin entrenar. Obtendrás los puntos de referencia triangulados con su color. Es una nube dispersa, que puede tener huecos. Para una visita visual elige **Modelo fotográfico 3D + nube de puntos**. Se conservan dos PLY diferentes. Si el entrenador de GPU falla, Studio intenta recuperar el resultado de CPU.
 4. Empieza con **Prueba**. Con más de 32 imágenes se comparan fotos próximas en la secuencia. De varios grupos aislados se elige el de mayor cobertura. Revisa las vistas sin alinear y el mínimo de puntos compartidos entre cámaras consecutivas. Se señalan pares con menos de 30 puntos en común o menos del 8 % de las observaciones de la vista con menos puntos. Son indicios para repetir un tramo, por ejemplo al cruzar una puerta. Un error de reproyección pequeño mide la concordancia de las imágenes y no garantiza precisión en centímetros.
-5. Terminada la carga, puedes cerrar el panel y volver con la misma cuenta mientras el servidor siga activo. Se procesa un lote a la vez y es posible cancelarlo. El servidor descarta las fotos de entrada y conserva temporalmente los resultados y las referencias durante una hora. Un PLY descargado por separado contiene el modelo. Guarda el proyecto para conservar también el itinerario y las fichas.
+5. Terminada la carga, puedes cerrar el panel y volver con la misma cuenta mientras el servidor siga activo. Se procesa un lote a la vez y es posible cancelarlo. Por defecto el servidor descarta las fotos de entrada. Si activas el [control dimensional](#fase-3--control-dimensional-por-captura), también conserva un ZIP privado. Los resultados temporales caducan tras una hora de inactividad. Un PLY descargado por separado contiene el modelo. Guarda el proyecto para conservar también el itinerario y las fichas.
 6. Marca la opción para conservar las fotos si quieres ver el detalle original en las paradas y pulsa **Usar recorrido en este nivel**. Comprueba la cuota de Recursos. Abre **Editar nube y recorrido**, revisa las paradas, pulsa **Guardar recorrido 3D**, aplica el entorno y guarda el proyecto. Se eligen hasta 24 cámaras para la ruta inicial y puedes editar hasta 48. Antes de caminar configura el suelo, comprueba las dimensiones con referencias conocidas y añade barreras donde falte cobertura.
 
 Los siguientes límites corresponden al entrenamiento del modelo visual. En panoramas, cada cara para entrenar mide como máximo 2560 px de lado. La imagen esférica original se conserva como referencia por separado si cabe en el presupuesto.
@@ -269,7 +269,7 @@ Para combinar exterior e interior de una misma propiedad, enlaza la vista de la 
 
 ## Preparar la entrada y las colisiones
 
-En **Ajustes → Escala, colisiones y acceso**, elige metros, centímetros, milímetros o pies de acuerdo con la exportación. Una escala errónea cambia la velocidad aparente, la distancia entre los ojos en relación con el edificio y el tamaño del cuerpo que se usa para detectar obstáculos. Si la reconstrucción carece de escala, calíbrala con una distancia conocida antes de exportar.
+En **Ajustes → Escala, colisiones y acceso**, elige metros, centímetros, milímetros o pies de acuerdo con la exportación. Una escala errónea cambia la velocidad aparente, la distancia entre los ojos en relación con el edificio y el tamaño del cuerpo que se usa para detectar obstáculos. Para capturas de campo procesadas con control dimensional, el factor verificado se muestra bloqueado. Elegir una unidad manualmente solo define la escala de visualización.
 
 1. Coloca la cámara en una zona despejada, por ejemplo frente a la puerta a la altura de los ojos. Guarda la vista y marca **Entrada a pie y en RV**. Solo una vista puede llevar esa marca. Al entrar desde la primera parada, **Caminar** o **RV** llevarán allí al visitante. Si ya eligió otra parada, conservará su posición.
 2. Con **Colisiones al caminar**, la captura detiene los desplazamientos contra los puntos cargados. Para el control en pantalla se usa un radio de 20 cm al caminar y una esfera de 17 cm en vuelo, que permite pasar sobre los muebles. En RV se conserva la cápsula de 26 cm de radio. El gesto de apuntar y avanzar funciona con ratón o pantalla táctil. El movimiento se subdivide para detectar superficies finas y mantener el desplazamiento paralelo a una pared. Los puntos recortados quedan fuera de la prueba. La altura se controla manualmente.
@@ -299,7 +299,7 @@ La demo estática de GitHub Pages permite la visita individual. Para compartir, 
 - **Empieza con el móvil que ya tienes.** Limpia la lente, usa la cámara principal 1×, mantén la focal, el enfoque y la luz estables, y toma fotos nítidas desde distintas posiciones. Procura que cada detalle aparezca desde al menos tres lugares. Recorre cada estancia en dos sentidos, con pasos cortos y algo de desplazamiento lateral. Vuelve a cubrir las esquinas, los marcos y las puertas desde ambos lados. Evita objetos en movimiento, superficies uniformes, reflejos intensos y sobreexposición. Consulta [las recomendaciones de COLMAP](https://colmap.github.io/tutorial.html) y [las pautas de captura de Apple](https://developer.apple.com/documentation/realitykit/capturing-photographs-for-realitykit-object-capture).
 - **Dron.** Prueba primero las fotos de tu equipo actual. Para terreno visto desde arriba, empieza con [75 % de solape frontal y 60 % lateral](https://support.pix4d.com/hc/how-to-verify-that-there-is-enough-overlap-between-images-pix4dcloud). Para fachadas añade una serie oblicua y usa el modo de cámara normal. Si necesitas más detalle en exteriores, el [DJI Air 3S](https://www.dji.com/air-3s/specs) es un ejemplo con cámara principal de una pulgada y 50 MP. No hace falta comprar un dron para un interior.
 - **Cámara 360°.** Es útil para cubrir techos, pasillos e interiores con pocas tomas por estación. La [Insta360 X5](https://www.insta360.com/product/insta360-x5) admite vídeo 360° de hasta 8K. Los píxeles se reparten por toda la esfera. Para carteles o acabados pequeños añade una fotografía de detalle a la ficha. En **Recorrido 360°**, el GPS de cada JPG se importa solo si lo activas. Revisa el mapa, sobre todo en interiores. El archivo original puede conservar metadatos aunque la casilla esté desmarcada.
-- **Para verificar medidas**, deja distancias conocidas en varios puntos y compáralas al terminar. Si necesitas coordenadas o tolerancias certificadas, usa control topográfico o un levantamiento LiDAR contrastado. La reconstrucción local no ajusta por sí sola una red de control ni calcula el norte geográfico con el GPS del teléfono.
+- **Para verificar medidas**, registra al menos tres distancias de ajuste y veinte de control por captura. Fija el error máximo admisible antes de procesar. Si necesitas coordenadas o tolerancias certificadas, usa control topográfico o un levantamiento LiDAR contrastado. La reconstrucción local no ajusta por sí sola una red de control ni calcula el norte geográfico con el GPS del teléfono.
 - **Escáner o LiDAR.** Alinea las estaciones en un mismo sistema y exporta LAS, LAZ, COPC o PLY con posición y, si es posible, color. Para formatos propietarios o E57, convierte la nube antes de importarla. Si el modelo tiene varios pisos, conviene asignar una captura por nivel.
 
 ## Rendimiento y alcance
@@ -386,11 +386,58 @@ El 20 de diciembre de 2026 se probó la compilación `8fc80b47fe2b` en Chrome pa
 
 Cada vuelta recorrió las seis paradas, abrió y cerró el panorama y regresó al comedor. El registro también incluye la comprobación del doble toque al caminar y volar. Los 145 067 intervalos corresponden al reloj de animación del navegador de escritorio. La frecuencia efectiva de presentación y el rendimiento térmico en los dispositivos físicos quedan por medir.
 
+### Fase 3 · Control dimensional por captura
+
+**Estado al 20 de diciembre de 2026**. Flujo implementado y ensayado con datos sintéticos. Pendientes las fotografías y las mediciones físicas de un interior y un exterior. Cada sitio requiere su propia ficha y su propia tolerancia.
+
+#### Preparar el levantamiento
+
+1. Identifica detalles fijos, nítidos y repetibles. Distribúyelos por el espacio, a varias alturas y en direcciones distintas. Incluye puertas, esquinas, cambios de plano y los tramos largos que requieran precisión. Mide en línea recta entre las mismas marcas, sin seguir los contornos. Conserva aparte los originales, la fecha y las notas del instrumento.
+2. En Studio abre **Entorno → Fotogrametría · Recorrido 3D → Crear recorrido desde fotos o vídeo**. Activa **Control dimensional y archivo de captura**. Indica el nombre y elige **Interior** o **Exterior**. El valor inicial es **Ensayo**. Usa **Medidas físicas en el lugar** únicamente con referencias medidas allí.
+3. Decide el error absoluto máximo admisible por distancia en milímetros **antes de procesar**. El campo empieza vacío. Cambiar la tolerancia o las referencias requiere un lote nuevo. Sin ficha puedes crear recorridos visuales.
+4. Descarga la plantilla, completa los metros y la zona y vuelve a cargarla, o pega los datos. Usa una línea por segmento, con punto y coma o tabulador, sin separador de miles. Este fragmento muestra el formato.
+
+```csv
+uso;desde;hasta;metros;zona
+ajuste;A01A;A01B;2,415;Acceso
+control;C01A;C01B;4,028;Pasillo
+```
+
+La ficha admite hasta 96 distancias. Incluye como mínimo tres de ajuste y veinte diferentes de control. La pareja inversa cuenta como repetición. Los puntos de ajuste deben ser independientes de los de control, incluso si se les cambia el nombre. La ficha y el orden de las imágenes quedan registrados al procesar. Para una segunda campaña con cambios de geometría, toma nuevas referencias.
+
+#### Revisar las marcas y los defectos
+
+- Abre **Marcar puntos y comprobar distancias**. Elige un punto y marca el mismo detalle en tres o más fotos tomadas desde posiciones distintas. La rueda o los botones cambian la ampliación. Arrastra para desplazar la foto. Un clic o toque coloca una marca y otro en la misma foto la corrige. Se admiten hasta 1.600 marcas.
+- **Siguiente pendiente** recorre los puntos por completar. Evita las tomas desde un único trípode. Las marcas se triangulan sobre las cámaras calibradas, en imágenes corregidas o panoramas equirectangulares. Se exige un par de rayos con separación útil de al menos 3°, profundidad positiva y desviación máxima de 2,5 píxeles en todas las vistas. En 360° la desviación angular se expresa en píxeles del ecuador para tratar la costura y los polos. Estos umbrales filtran marcas deficientes. La tolerancia dimensional se aplica aparte.
+- En **Cobertura y superficies** registra por foto la zona sin cobertura, deformación o reparación estimada y su descripción. Guarda el informe de esa revisión antes de actualizar el registro. Una reparación estimada queda pendiente hasta verificarla físicamente. Si faltan imágenes alineadas o hay enlaces débiles, repite las tomas necesarias. Confirma la inspección al terminar. Cambiar las marcas o los hallazgos obliga a revisarla otra vez.
+- **Evaluar y guardar** permite conservar una revisión parcial. El servidor vuelve a calcular los valores con la ficha original y rechaza una edición desactualizada de otra ventana. En **Distancias y desviaciones** aparecen las filas que faltan y los errores por zona. El informe JSON incluye la ficha, huellas SHA-256, marcas, hallazgos, cobertura, resultados y revisión. Las marcas de un informe se pueden reutilizar en el mismo lote activo.
+
+La escala corresponde a la mediana de los cocientes entre metros de ajuste y longitud reconstruida. Los controles quedan fuera del ajuste. El informe usa el signo de **reconstruida menos referencia** para el sesgo, y errores absolutos para la mediana, el percentil 95 y el máximo. Incluye también la raíz del error cuadrático medio. Todas las distancias registradas cuentan, incluso las ausentes o fuera de tolerancia.
+
+Studio solo aplica la escala a una captura de campo completa, dentro de tolerancia en todos los ajustes y controles, con cobertura revisada y sin incidencias abiertas. El estado representa las comprobaciones registradas por el operador. La verificación se limita a las distancias examinadas. Las escenas de ensayo siguen siendo orientativas aunque todas las cifras estén dentro del límite.
+
+#### Conservar la evidencia
+
+Descarga **Evidencia ZIP** e **Informe JSON** antes de descartar el lote, cerrar el servidor o dejarlo inactivo una hora. El ZIP contiene las imágenes enviadas en orden numérico, sus huellas y ficha en `plan.json`, cámaras en `cameras.json`, geometría en `points.ply`, calibración y observaciones en `calibrated/` y las vistas corregidas de perspectiva en `stations/`. Con panoramas se consulta directamente `input/`. La copia de medición admite hasta 2 GiB de vistas corregidas. Protege el ZIP, que puede incluir metadatos de ubicación. Si usas vídeo, WebP o ajustes del laboratorio, el archivo conserva los fotogramas o imágenes convertidas que recibió el servidor.
+
+Usa **Usar recorrido en este nivel**, aplica el entorno y guarda el proyecto. El proyecto y el paquete `.stwin` conservan los pares numéricos, origen, tolerancia y revisión. Al abrirlos se recalculan los indicadores. Las fotos elegidas como paradas se guardan por separado sin metadatos privados. El informe con marcas, notas y nombres de zonas permanece fuera de la escena.
+
+#### Ensayos reproducibles
+
+Con el motor local instalado mediante `npm.cmd run setup:photos`, ejecuta `npm.cmd run test:capture-survey`. La prueba genera dos lotes temporales, alinea las cámaras por CPU y transforma a píxeles marcas de una geometría conocida de antemano. Los puntos de control proceden de la escena generadora y son independientes de la reconstrucción. La tolerancia de **15 mm** solo pertenece a este ensayo automatizado. El operador elige la de cada captura real.
+
+| Ensayo | Fotos alineadas | Ajustes | Controles | Mediana absoluta | P95 absoluto | Máximo absoluto | Fotos perdidas / enlaces débiles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sala 360° | 9/9 | 3 | 20/20 | 0,931 mm | 1,868 mm | 1,910 mm | 0 / 0 |
+| Patio aéreo con desniveles | 9/9 | 3 | 20/20 | 0,143 mm | 1,599 mm | 1,640 mm | 0 / 0 |
+
+Resultados de una ejecución local. Pueden variar con la alineación y el equipo. Las 414 observaciones de cada lote son automáticas y no incorporan el error de puntería de una persona, el del instrumento ni las condiciones de campo. Las ocho panorámicas sintéticas de Atelier sirven también para comprobar la interfaz y el archivo. Para cerrar la fase conserva los dos informes físicos, el ZIP de cada campaña y los defectos pendientes.
+
 ### Siguientes entregas
 
 | Orden | Trabajo | Cómo decidir si está listo |
 | --- | --- | --- |
-| 3 · Captura propia | Fotografiar un interior y un exterior. Conservar originales y cámaras. Separar puntos de ajuste y distancias de control. Revisar superficies deformadas y registrar las reparaciones estimadas. | Comparar al menos 20 distancias reservadas con medidas físicas y documentar error mediano, máximo y zonas sin cobertura. Fijar la tolerancia del uso previsto antes de procesar. El error de reproyección en píxeles por sí solo deja la escala sin validar. |
+| 3 · Prueba física pendiente | Aplicar el flujo de control dimensional a un interior y un exterior propios. | Registrar la tolerancia de cada uno de antemano, verificar 20 o más distancias independientes en cada lugar y documentar medianas, máximos, zonas sin cobertura y reparaciones estimadas. |
 | 4 · Editor y módulos | Convertir la inspección en una práctica configurable. Guardar ruta, tres anomalías, pistas y medios mediante el modelo de proyecto. Aprovechar el [sistema de prácticas](configurable-practices.md) para intentos y resultados. | Crear la práctica en Studio, exportar e importar el archivo `.stwin` en otro proyecto y comprobar posiciones, permisos y recursos. Evaluar un intento con dos aciertos y una omisión. Desactivar la práctica y conservar la visita normal. |
 | 5 · Simulación compartida | Extender la [visita en grupo](#visitar-en-grupo) en el servidor de Studio. Sincronizar ruta, reloj, pausa y acciones del instructor. Conservar la cámara propia de cada participante. | Un instructor y dos alumnos siguen al mismo dron. Pausar, incorporar a un participante tarde y reconectar a otro. Verificar la misma fase de vuelo, permisos y un único resultado por intento. GitHub Pages conserva la visita individual. |
 | 6 · Piloto y publicación | Probar la visita completa con cinco personas nuevas, recoger tiempos, errores e incidencias. Revisar que los resultados privados se mantengan en Studio. | Al menos cuatro completan el ejercicio sin ayuda. Resolver los fallos que impidan terminar, repetir el recorrido y verificar [el paquete público](public-publication.md) y sus enlaces antes de difundirlo. |
@@ -402,7 +449,7 @@ La captura de referencia puede empezar mientras se optimiza el visor. Reservar I
 Las pruebas locales de recorridos y arquitectura se pueden repetir desde la raíz del repositorio.
 
 ```powershell
-node --test --test-concurrency=1 tests/framework/point-cloud.test.mjs tests/framework/panorama-tour.test.mjs tests/framework/photo-jobs.test.mjs tests/framework/public-welcome-controls.test.mjs tests/framework/xr-hand-interaction.test.mjs
+node --test --test-concurrency=1 tests/framework/point-cloud.test.mjs tests/framework/panorama-tour.test.mjs tests/framework/photo-jobs.test.mjs tests/framework/capture-survey.test.mjs tests/framework/public-welcome-controls.test.mjs tests/framework/xr-hand-interaction.test.mjs
 npm.cmd run audit:architecture
 ```
 

@@ -630,8 +630,20 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     const travel=node(options,'details');
     node(travel,'summary','Escala, colisiones y acceso');
     const rules=node(travel,'div',undefined,'scan-fields');
-    select(rules,'Unidad de la captura',{'1':'Metro','0.01':'Centímetro','0.001':'Milímetro','0.3048':'Pie'},
-      data.units,v=>change('units',Number(v))).name='cloud-units';
+    const receipt=data.survey;
+    if(receipt){
+      const {validation:v}=receipt;
+      node(rules,'strong',cloud.surveyStates[receipt.result]);
+      node(rules,'small',receipt.site+' · Revisión '+receipt.revision+' · '+v.count+' / '+v.planned+
+        ' controles · Tolerancia '+receipt.toleranceMm+' mm'+(v.count?' · Máximo '+v.maxMm.toFixed(2)+' mm':''));
+    }
+    if(receipt?.result==='passed'){
+      node(rules,'small','Escala del ajuste · '+receipt.scale.toPrecision(8)+' m por unidad de la captura');
+    }else{
+      select(rules,'Unidad de la captura',{'1':'Metro','0.01':'Centímetro','0.001':'Milímetro','0.3048':'Pie'},
+        data.units,v=>change('units',Number(v))).name='cloud-units';
+      if(receipt)node(rules,'small','Escala sin validar. Las distancias de esta visita son orientativas.');
+    }
     for(const [key,label] of [['collisions','Colisiones al caminar'],['immersive','Permitir realidad virtual'],['shared','Compartir vistas en sala grupal']]){
       const line=node(rules,'label',undefined,'scan-check');
       const flag=node(line,'input');flag.type='checkbox';flag.checked=data[key];flag.name='cloud-'+key;
