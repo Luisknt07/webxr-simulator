@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from '../../apps/public-viewer/GalleryData.mjs';
 
 const html=fs.readFileSync(new URL('../../apps/public-viewer/index.html',import.meta.url),'utf8');
@@ -27,7 +28,7 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
  for(const match of html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const node=element(match[1]);node.id=match[2];const href=match[0].match(/\bhref="([^"]*)"/);if(href)node.href=href[1];elements.set(node.id,node);}
  const brand=element('a'),body=element('body');
  const document={baseURI,body,getElementById:id=>{assert(elements.has(id),'The actual HTML must contain '+id);return elements.get(id);},querySelector:selector=>selector==='.viewer-brand'?brand:null,createElement:tag=>element(tag)};
- const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',origin:new URL(baseURI).origin,assign:url=>assignments.push(url),replace:url=>replacements.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};
+ const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',href:baseURI,search:new URL(baseURI).search,origin:new URL(baseURI).origin,assign:url=>assignments.push(url),replace:url=>replacements.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};
  const gallery={ready,getStats:()=>({}),hide(){},show(){},setStatus:message=>errors.push(message),dispose(){}};
  const mountGallery=options=>{galleryOptions=options;return gallery;};
  const createWelcomeNavigation=options=>{creates++;return{getStats:()=>({screen:'welcome'}),initial:async hash=>{assert.equal(hash,'');},restore:async()=>{},gallery:async()=>{navigationCalls.push('gallery');},home:async()=>{navigationCalls.push('home');},openDemo:async id=>{navigationCalls.push('demo');return options.startDemo(()=>true,id);},dispose:async()=>{}};};
@@ -39,7 +40,7 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
   return {ok:true,json:async()=>({scene,project:{publicSceneId:scene.split('/').pop().slice(0,-5)}})};
  };
  const loadPublicDemo=async()=>({startDemo({snapshot}){publicDemos.push(snapshot.scene);return {};}});
- new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','PUBLIC_SCENE_IDS','loadPublicDemo',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,PUBLIC_SCENE_IDS,loadPublicDemo);
+ new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','PUBLIC_SCENE_IDS','loadPublicDemo','samples',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,PUBLIC_SCENE_IDS,loadPublicDemo,samples);
  return{elements,document,window,errors,navigationCalls,assignments,replacements,publicDemos,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
 }
 
@@ -81,6 +82,21 @@ test('an early demo click waits for identity and opens the account scene through
  assert.deepEqual(f.assignments,[]);
  assert.deepEqual(f.publicDemos,[]);
  assert.deepEqual(f.errors,[]);
+});
+
+test('only explicitly named, enabled tours open the public hall snapshot for signed-in visitors',async()=>{
+ for(const slug of ['edificio','apartamento','atelier','otro']){
+  for(const tour360 of [true,false]){
+   const base='https://studio.example/?recorrido='+slug;
+   const f=fixture({backendAvailable:true},base);
+   f.galleryOptions.onStateChange({user:{id:'test'},backend:true,sceneFeatures:{tour360}});
+   await f.elements.get('explore-demo').click();
+   const enabled=tour360&&slug!=='otro';
+   assert.deepEqual(f.publicDemos,enabled?['projects/smarttwin/scenes/original-hall.json']:[]);
+   assert.deepEqual(f.replacements,enabled?[]:['https://studio.example/play?scene=original-hall']);
+   assert.deepEqual(f.errors,[]);
+  }
+ }
 });
 
 test('server exploration opens the independent catalogue through login, without preselecting a 3D scene',async()=>{

@@ -92,7 +92,7 @@ async function openRooms(id){
 byId('rooms-access').addEventListener('click',()=>openRooms(activeBrowser?.context.publicSceneId || PUBLIC_SCENE_ID));
 
 function selectedTour(){
-  const key=new URL(location.href).searchParams.get('recorrido');
+  const key=new URLSearchParams(window.location.search).get('recorrido');
   return samples.tours.find(t=>t.slug===key);
 }
 
@@ -117,14 +117,15 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID) {
   if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
-  if (accountUserId && !(id===PUBLIC_SCENE_ID && selectedTour())) {
+  const tourRequested=id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
+  if (accountUserId && !tourRequested) {
     // The workspace player and editor resolve the same account original. It can
     // contain assets that the static viewer is deliberately unable to render.
     window.location.replace(demoPlayURL(document.baseURI, id).href);
     return null;
   }
-  // Only a guest needs the public snapshot. Overlap its transfer with the
-  // renderer, and do not allocate a WebGL context after a cancelled visit.
+  // Tours also use the bundled public snapshot when signed in. Start loading
+  // in parallel and avoid allocating a WebGL context after cancellation.
   const controller = new AbortController();
   loadingScene = controller;
   try {
@@ -180,8 +181,8 @@ try {
       document.querySelector('.viewer-header').dataset.screen=screen;
       if(screen!=='demo'){
         if(selectedTour()){
-          const clean=new URL(location.href);clean.searchParams.delete('recorrido');
-          window.history.replaceState(history.state,'',clean);
+          const clean=new URL(window.location.href);clean.searchParams.delete('recorrido');
+          window.history.replaceState(window.history.state,'',clean);
         }
         showTours(screen);
       }
