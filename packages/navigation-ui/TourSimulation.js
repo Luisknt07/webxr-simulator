@@ -158,10 +158,15 @@ export function simulationPanel({header,scene,options,data,engine,edit,notice,st
     action(fields,'Aplicar ruta',()=>apply(pending),'primary scan-plot-apply').disabled=pending.length<2;
     action(fields,'Cancelar trazado',()=>{pending=null;paint();});
   }
+  function review(){
+    prefs.open=true;update(true);
+    prefs.scrollIntoView({block:'nearest'});
+  }
   function validate(){
+    if(pending||data.simulation&&sim()?.error)review();
     if(pending)throw Error('Aplica o cancela el trazado en Simulación 3D.');
     if(data.simulation&&sim()?.error)throw Error(sim().error);
   }
   paint();
-  return {update,validate,close:()=>{if(panel.hidden)return false;expand(false);return true;}};
+  return {update,validate,review,close:()=>{if(panel.hidden)return false;expand(false);return true;}};
 }

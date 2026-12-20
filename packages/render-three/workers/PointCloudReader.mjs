@@ -11,6 +11,38 @@ for(const [i,key] of ['int8','uint8','int16','uint16','int32','uint32','float32'
 const view=bytes=>new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
 const blockSize=4*1024*1024;
 const finite=x=>Number.isFinite(x)&&Math.abs(x)<1e13;
+
+// Shared by progressive rendering and full-resolution PLY export.
+export async function openSource({url,file,signal}){
+  const MiB=1048576;
+  let size=file?.size,blob=file;
+  if(!blob){
+    const path=new URL(url,self.location.href);
+    check(path.origin===location.origin||path.protocol==='data:','Usa una captura del proyecto.');
+    const r=await fetch(path,{signal,headers:{Range:'bytes=0-65535'}});
+    check(r.ok,'No se pudo leer la nube. Comprueba los permisos del proyecto.');
+    if(r.status===206){
+      const m=/^bytes 0-(\d+)\/(\d+)$/.exec(r.headers.get('Content-Range')||'');
+      check(m);size=Number(m[2]);
+      blob=await r.blob();check(blob.size===Math.min(size,65536));
+    }else{
+      check(Number(r.headers.get('Content-Length'))<=256*MiB,'El servidor de esta captura necesita admitir rangos.');
+      blob=await r.blob();size=blob.size;
+    }
+  }
+  check(size>16&&Number.isSafeInteger(size)&&size<=2048*MiB);
+  const get=async(a,b)=>{
+    signal?.throwIfAborted();
+    if(a===0&&b===65536)b=Math.min(size,b);
+    check(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&a<=b&&b<=size&&b-a<=128*MiB,'Bloque de nube fuera de los límites.');
+    if(b<=blob.size)return new Uint8Array(await blob.slice(a,b).arrayBuffer());
+    const r=await fetch(url,{signal,headers:{Range:'bytes='+a+'-'+(b-1)}});
+    check(r.status===206&&r.headers.get('Content-Range')==='bytes '+a+'-'+(b-1)+'/'+size,'El servidor de la nube no admite lecturas parciales.');
+    const data=new Uint8Array(await r.arrayBuffer());check(data.length===b-a);return data;
+  };
+  return {get,size};
+}
+
 function samples(count,limit){
   check(Number.isSafeInteger(count)&&count>0&&count<=100000000);
   const length=Math.min(count,limit);

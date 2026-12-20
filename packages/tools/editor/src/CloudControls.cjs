@@ -1,6 +1,7 @@
 'use strict';
 const samples=require('../../../project-model/shared/tour-samples.cjs');
 const cloud=require('../../../project-model/shared/point-cloud.cjs');
+const openGeometry=require('./CloudGeometry.cjs');
 const twin=require('./TwinPackage.cjs');
 const {openCloudTour}=require('../../../navigation-ui/CloudTour.js');
 
@@ -77,7 +78,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   };
   const edit=button(box,'Editar nube y recorrido',()=>guard(()=>{
     assertCurrent();
-    active=openCloudTour({config,library:editor.library,photos:tour.photos(),onClose:()=>{active=null;},
+    active=openCloudTour({config,openGeometry,library:editor.library,photos:tour.photos(),onClose:()=>{active=null;},
       mixer:editor.industrialAudio,room:editor.roomId,importFile:async file=>{
         assertCurrent();const [entry]=await editor.importFiles([file]);assertCurrent();
         editor.entries=await editor.library.getCatalog();assertCurrent();editor.renderAssets();return entry;

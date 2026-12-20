@@ -3,6 +3,8 @@ import {CloudMotion,NavigationLog,roundCorners,thumb,pointRoute,TravelGesture,sl
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import captureSurface from '../../packages/tools/editor/src/CaptureSurface.cjs';
+import geometry from '../../packages/tools/editor/src/CloudSelection.cjs';
 import twin from '../../packages/tools/editor/src/TwinPackage.cjs';
 import {MotionResolution,developUniforms,syncDevelop} from '../../packages/render-three/src/ScanDevelop.mjs';
 import {createHash} from 'node:crypto';
@@ -869,4 +871,168 @@ test('a flying camera clears furniture while a walking body still stops and slid
   eye.y=.09;
   assert(c.slide(eye,across.clone(),xrFlyBody));
   assert(c.slide(eye,across,flyBody));assert(across.x<.20);
+});
+
+test('geometry samples include hidden resident tiles, preserve RGB and stay bounded across flat axes',()=>{
+  const tile=(positions,color)=>({mesh:{visible:false,geometry:{attributes:{
+    position:{array:Float32Array.from(positions),count:positions.length/3},tint:{array:Uint8Array.from(color)}
+  }}}});
+  const source={tiles:new Map([[1,tile([-.5,-.25,0,0,0,0],[1,2,3,4,5,6])],[2,{}],[3,tile([.5,.25,0],[7,8,9])]]),
+    meta:{extent:[1,.5,0],span:8}};
+  const sample=geometry.sample(source,2);
+  assert.deepEqual([...sample.xyz],[0,0,.5,1,1,.5]);
+  assert.deepEqual([...sample.rgb],[1,2,3,7,8,9]);
+  source.tiles.clear();assert.throws(()=>geometry.sample(source),/carguen/);
+  assert.equal(sample.count,2);
+});
+
+test('orthographic drags preserve the perpendicular limits in Y-up and Z-up captures',()=>{
+  const initial=[.05,.1,.15,.9,.85,.8],a=[.2,.3,.4],b=[.6,.7,.75];
+  for(const up of ['y','z'])for(const view of ['top','front','side','orbit']){
+    const frame=geometry.projection(view,up,[1,.137,.91]);
+    const next=frame.rect(initial,frame.project(b),frame.project(a));
+    const axes={top:[0,up==='y'?2:1],front:[0,up==='y'?1:2],side:up==='y'?[2,1]:[1,2],orbit:[]};
+    assert.deepEqual(frame.axes,axes[view]);
+    for(let i=0;i<6;i++){
+      const target=frame.axes.includes(i%3)?[...a,...b][i]:initial[i];
+      assert(Math.abs(next[i]-target)<1e-9);
+    }
+    assert.deepEqual(frame.rect(initial,[0,0],[0,0]),initial);
+    assert.deepEqual(frame.rect(initial,[0,0],[frame.width,10]),initial);
+    assert.deepEqual(frame.rect(cloud.full,[-99,-99],[4000,4000]),cloud.full);
+  }
+});
+
+test('geometry edits are reversible, retain a crop across hides and barriers, and save through the API and .stwin',async()=>{
+  const p=project(),env=p.studio.environments[0];
+  const data=cloud.normalize({...env.pointCloud,clip:cloud.full,cuts:[]});
+  const points={count:4,xyz:[0,0,0,.25,.4,.5,.65,.4,.5,.85,1,1]};
+  const edit=geometry.history(data,points),clip=[.2,0,0,.9,1,1],zone=[.6,.3,0,.7,.5,1];
+  assert.equal(edit.change('clip',cloud.full),false);assert(!edit.back);
+  assert.equal(edit.coverage.remaining,4);
+  edit.change('clip',clip);edit.change('hide',zone);
+  assert.equal(edit.coverage.remaining,2);
+  assert.throws(()=>edit.change('hide',zone),/oculta/);
+  assert.throws(()=>edit.change('hide',clip),/vacía/);
+  assert.throws(()=>edit.change('clip',zone),/vacía/);
+  assert.throws(()=>edit.change('hide',[.05,0,0,.1,1,1]),/visibles/);
+  edit.change('barrier',zone);assert.throws(()=>edit.change('barrier',zone),/existe/);
+  assert.deepEqual(edit.current.clip,clip);assert.deepEqual(edit.current.cuts,[zone]);
+  assert.deepEqual(data.clip,cloud.full);assert.equal(data.cuts.length+data.barriers.length,0);
+  edit.change('restore',0);assert.equal(edit.coverage.remaining,3);
+  edit.step(-1);assert.equal(edit.coverage.remaining,2);
+  edit.step(1);assert.equal(edit.coverage.remaining,3);edit.step(-1);
+  edit.change('remove',0);assert.equal(edit.forward,false);
+  edit.step(-1);assert.deepEqual(edit.current.barriers,[zone]);
+  env.pointCloud={...data,...edit.current};
+  const saved=validateDocument(p,v=>v).studio.environments[0];
+  const bundle=await twin.open(await twin.pack(saved.pointCloud,saved.tour360,{imports:p.imports,getURL:e=>'data:application/octet-stream,'+e.id}));
+  const restored=bundle.restore(await Promise.all(bundle.files.map(async file=>({path:file.name,id:await file.text()}))));
+  assert.deepEqual(restored.pointCloud,saved.pointCloud);
+  edit.change('reset');assert.deepEqual(edit.current.clip,cloud.full);
+  assert.deepEqual(edit.current.barriers,[zone]);assert.deepEqual(edit.current.cuts,[zone]);
+});
+
+test('cleanup finds separate 3D islands, protects connected samples and undoes the batch in one step',()=>{
+  const xyz=[0,0,0,.01,.01,0,.02,.02,0,.03,.03,0,.04,.04,0,.05,.05,0,.8,.3,0,1,1,0,1,.999,0];
+  const points={xyz,count:xyz.length/3,extent:[1,.5,0]};
+  const edit=geometry.history(cloud.preset(),points);
+  const candidates=geometry.islands(points,edit.coverage);
+  assert.deepEqual(candidates.map(c=>c.size),[2,1]);
+  const boxes=candidates.map(c=>c.box);
+  edit.change('clean',boxes);
+  assert.equal(edit.coverage.remaining,6);
+  assert.deepEqual(geometry.islands(points,edit.coverage),[]);
+  assert.deepEqual(cloud.normalize({...cloud.preset(),...edit.current}).cuts,boxes);
+  assert.equal(geometry.selected(points,edit.coverage.flags,boxes[0]),0);
+  edit.step(-1);assert.equal(edit.coverage.remaining,9);assert.equal(edit.back,false);
+  edit.step(1);edit.change('restore',0);assert.equal(edit.coverage.remaining,8);
+  assert.deepEqual(geometry.islands(points,edit.coverage),[candidates[0]]);
+});
+
+test('filtered PLY copies every kept source record including unsampled vertices, precision and custom attributes',async()=>{
+  for(const little of [true,false]){
+    const header=Buffer.from('ply\r\nformat binary_'+(little?'little':'big')+'_endian 1.0\r\ncomment campaña\r\nelement vertex 11\r\nproperty double x\r\nproperty float y\r\nproperty float z\r\nproperty uchar quality\r\nend_header\r\n');
+    const bytes=Buffer.alloc(17*11),d=new DataView(bytes.buffer,bytes.byteOffset);
+    for(let i=0;i<11;i++){d.setFloat64(i*17,9800000+i*.003,little);d.setUint8(i*17+16,200+i);}
+    const source=new Blob([header,bytes]),meta=await parsePly(Buffer.concat([header,bytes]),2);
+    const settings={clip:[.15,0,0,.76,1,1],cuts:[[.35,0,0,.55,1,1]]};
+    const controller=new AbortController(),signal=controller.signal;
+    const file=await geometry.filteredPLY({file:source},meta,settings,signal);
+    const out=Buffer.from(await file.arrayBuffer());
+    assert.equal((await parsePly(out)).count,4);
+    const expected=Buffer.concat([Buffer.from(header.toString().replace('vertex 11','vertex 4')),bytes.subarray(34,68),bytes.subarray(102,136)]);
+    assert.deepEqual(out,expected);
+    await assert.rejects(geometry.filteredPLY({file:source},meta,{clip:cloud.full,cuts:[cloud.full]},signal),/no tendría puntos/);
+    await assert.rejects(geometry.filteredPLY({file:source.slice(0,-1)},meta,settings,signal),/sin caras/);
+    const face=new Blob([header.toString().replace('end_header','element face 1\nend_header'),bytes]);
+    await assert.rejects(geometry.filteredPLY({file:face},meta,settings,signal),/sin caras/);
+    controller.abort();await assert.rejects(geometry.filteredPLY({file:source},meta,settings,signal),{name:'AbortError'});
+  }
+});
+
+test('touch selection rolls back on a pinch or interrupted drag and leaves ordinary taps intact',()=>{
+  const resize=globalThis.ResizeObserver,win=globalThis.window;
+  try{
+    globalThis.window={devicePixelRatio:1};
+    globalThis.ResizeObserver=class {observe(){} disconnect(){}};
+    const canvas={parentElement:{clientWidth:300,clientHeight:200},setPointerCapture(){},
+      getContext:()=>({setTransform(){},clearRect(){}}),getBoundingClientRect:()=>({left:0,top:0})};
+    const event=(pointerId,clientX,clientY)=>({pointerId,clientX,clientY,button:0});
+    const taps=[];
+    let draft=null;
+    const view=captureSurface.viewport(canvas,()=>{},(x,y)=>taps.push([x,y]),()=>true,
+      (x,y)=>({move:(a,b)=>{draft=[x,y,a,b];},cancel:()=>{draft=null;}}));
+    view.reset({width:300,height:200});
+    canvas.onpointerdown(event(1,20,20));canvas.onpointermove(event(1,22,21));
+    assert.equal(draft,null);canvas.onpointerup(event(1,21,21));
+    assert.deepEqual(taps,[[21,21]]);
+    canvas.onpointerdown(event(2,10,10));canvas.onpointermove(event(2,70,90));
+    assert.deepEqual(draft,[10,10,70,90]);
+    canvas.onpointerdown(event(3,100,110));canvas.onpointermove(event(3,150,160));
+    canvas.onpointerup(event(3,150,160));canvas.onpointerup(event(2,70,90));
+    assert.equal(draft,null);assert.equal(taps.length,1);
+    view.zoom(0);canvas.onpointerdown(event(4,18,23));canvas.onpointermove(event(4,60,70));
+    canvas.onpointercancel(event(4,60,70));assert.equal(draft,null);
+    canvas.onpointerdown(event(5,18,23));canvas.onpointermove(event(5,60,70));canvas.onpointerup(event(5,61,75));
+    assert.deepEqual(draft,[18,23,61,75]);assert.equal(taps.length,1);view.disconnect();
+  }finally{
+    if(resize===undefined)delete globalThis.ResizeObserver;else globalThis.ResizeObserver=resize;
+    if(win===undefined)delete globalThis.window;else globalThis.window=win;
+  }
+});
+
+test('the editor limits history and respects the exclusion and collision budgets without mutating the source',()=>{
+  const points={count:10,xyz:Array.from({length:10},(_,i)=>[i/10,.25,.5]).flat()};
+  const data=cloud.normalize({asset:'scan',collisions:false}),edit=geometry.history(data,points);
+  const zone=i=>[i/10,0,0,i/10+.05,1,1];
+  assert.throws(()=>edit.change('barrier',zone(0)),/colisiones/);
+  for(let i=0;i<8;i++)edit.change('hide',zone(i));
+  assert.throws(()=>edit.change('hide',zone(8)),/ocho/);
+  assert.equal(edit.coverage.remaining,2);assert.equal(data.cuts.length,0);
+  edit.change('hide',[0,0,0,.82,1,1]);assert.equal(edit.current.cuts.length,1);
+  edit.step(-1);assert.equal(edit.current.cuts.length,8);
+  const next=geometry.history({...data,collisions:true},points);
+  for(let i=0;i<32;i++)next.change('barrier',[0,0,0,.01+i/100,1,1]);
+  assert.throws(()=>next.change('barrier',zone(5)),/32/);
+  for(let i=0;i<55;i++)next.change('clip',[0,0,0,1,1,.6+i/200]);
+  let undo=0;
+  while(next.back){next.step(-1);undo++;}
+  assert.equal(undo,50);assert(next.forward);
+});
+
+test('multi-block PLY export reads bounded chunks and honors abort before the next read',async()=>{
+  const n=80000;
+  const header=Buffer.from('ply\nformat binary_little_endian 1.0\nelement vertex '+n+'\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n');
+  const data=Buffer.alloc(n*15);
+  for(let i=0;i<n;i++)data.writeFloatLE(i,15*i);
+  const file=new Blob([header,data]),meta={...frame([0,0,0],[n-1,0,0]),count:n,bytes:file.size};
+  const controller=new AbortController(),state={clip:[.5,0,0,1,1,1],cuts:[]};
+  const progress=[];
+  const result=await geometry.filteredPLY({file},meta,state,controller.signal,f=>progress.push(f));
+  assert(progress.length>1);assert.equal(progress.at(-1),1);
+  assert.equal(result.size,header.length+15*n/2);
+  assert.deepEqual(Buffer.from(await result.slice(-45).arrayBuffer()),data.subarray(-45));
+  await assert.rejects(geometry.filteredPLY({file},{...meta,bytes:1},state,controller.signal),/cambió/);
+  await assert.rejects(geometry.filteredPLY({file},meta,state,controller.signal,()=>controller.abort()),{name:'AbortError'});
 });

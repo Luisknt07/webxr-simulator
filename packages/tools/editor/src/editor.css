@@ -1406,3 +1406,25 @@ body:has(.vehicle-navigation-display[data-expanded="true"]:not([hidden])) .publi
 .ed-cloud .ed-tour-choices button{display:flex;flex-direction:column;align-items:stretch;height:auto;text-align:left;gap:4px;white-space:normal;line-height:1.3;margin:0;padding:6px}
 .ed-cloud .ed-tour-choices img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px}
 .ed-cloud .ed-tour-choices small{font-size:11px;line-height:1.35}
+
+/* Point-cloud editing lives in Studio only. */
+.st-geometry main section { background-color:#08151e; background-image:linear-gradient(#7995a312 1px,transparent 1px),linear-gradient(90deg,#7995a312 1px,transparent 1px); background-size:28px 28px; }
+.st-geometry main [aria-pressed=true] { color:#062123; background:#8df2d3; }
+.st-geometry aside { scrollbar-gutter:stable; }
+.st-geometry .st-geo-row { display:flex; align-items:center; gap:6px; margin:8px 0; }
+.st-geometry .st-geo-row:first-child { margin-top:0; }
+.st-geometry .st-geo-row button { flex:1; padding-inline:5px; margin:0; }
+.st-geometry .st-geo-row strong { flex:1; }
+.st-geometry .st-geo-row strong+button { flex:none; width:auto; padding-inline:10px; }
+.st-geometry aside .st-geo-trace { margin:5px 0; font-size:13px; color:#9ccbff; }
+.st-geometry .st-geo-trace span::before { content:''; display:inline-block; width:18px; border-top:3px solid #77bcff; vertical-align:middle; margin-right:6px; }
+.st-geometry .st-geo-size { color:#83f2d5; font-variant-numeric:tabular-nums; }
+.st-geometry .st-geo-limits { display:grid; grid-template-columns:auto 1fr 1fr; gap:5px 9px; align-items:center; margin:12px 0; }
+.st-geometry aside .st-geo-limits input[type=number] { margin:0; min-width:0; font-variant-numeric:tabular-nums; }
+.st-geometry footer span { color:#cee5ef; }
+@media(max-width:760px) {
+  .st-geometry main>div { flex-wrap:wrap; }
+  .st-geometry main>div :is(button,select) { min-width:28px; font-size:12px; padding-inline:5px; }
+  .st-geometry footer span { font-size:12px; }
+  .st-geometry aside .st-geo-limits input[type=number] { font-size:16px; }
+}

@@ -59,7 +59,7 @@ function navigationRecorder(parent,getEngine){
   download.hidden=true;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,onSave,onClose,onPhoto,onFrame}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,openGeometry,onSave,onClose,onPhoto,onFrame}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -100,12 +100,12 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   const note=node(scene,'div','Abriendo datos…','scan-message');
   note.setAttribute('role','status');
   let cancelAim=()=>{};
-  let engine,group,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
+  let engine,group,closeGeometry,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
   const cursor=()=>data.views[current];
   const close=()=>{if(dialog.open)dialog.close();dispose();};
   function dispose(){
     if(disposed)return;
-    disposed=true;capture?.abort();clearTimeout(timeout);clearTimeout(playTimer);
+    disposed=true;closeGeometry?.();capture?.abort();clearTimeout(timeout);clearTimeout(playTimer);
     window.removeEventListener('blur',release);
     document.removeEventListener('visibilitychange',release);
     cancelAim();media.dispose();group?.dispose();engine?.dispose();dialog.remove();
@@ -118,7 +118,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     if(!persistent)timeout=setTimeout(()=>{note.hidden=true;},3600);
   };
   function error(reason){
-    failed=true;stop();status.textContent='No se pudo cargar';save&&(save.disabled=true);
+    failed=true;if(geometry)geometry.disabled=true;stop();status.textContent='No se pudo cargar';save&&(save.disabled=true);
     message(reason||'Error leyendo la captura.',true);
   }
   function togglePanel(open){
@@ -447,6 +447,32 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   hidePanel.title='Ocultar ajustes';hidePanel.setAttribute('aria-label',hidePanel.title);
   const options=node(panel,'div',undefined,'scan-fields');
   const details=node(options,'small',defaultTitle);
+  let geometry;
+  if(edit&&openGeometry){
+    geometry=action(options,'Editar geometría',()=>{
+      if(!ready||failed||capture||closeGeometry)return;
+      if(media.loading)return message('Espera a que termine la importación.');
+      director.close();media.close();stop();setWalk(false);
+      try{
+        closeGeometry=openGeometry({engine,data,url,
+          commit:(state,adjust)=>{
+            if(failed||disposed)throw Error('Vuelve a abrir la captura para editarla.');
+            const {clip,cuts,barriers}=data;
+            const restore=()=>{Object.assign(data,{clip,cuts,barriers});engine.update();};
+            try{Object.assign(data,state);engine.update();}catch(e){restore();throw e;}
+            // Recheck the floor before releasing the draft and its undo stack.
+            if(data.simulation&&engine.simulation.error){
+              const reason=engine.simulation.error;
+              if(!adjust){restore();return reason;}
+              director.review();message('Revisa la ruta en Simulación 3D antes de guardar.');
+            }else message('Geometría aplicada. Guarda el recorrido para conservar los cambios.');
+          },
+          closed:()=>{closeGeometry=null;}
+        });
+      }catch(e){message(e.message);}
+    },'scan-geometry');
+    geometry.disabled=true;
+  }
   const movement=node(options,'details',undefined,'scan-movement');
   node(movement,'summary','Movimiento y controles');
   const tuning=node(movement,'div',undefined,'scan-fields');
@@ -680,59 +706,6 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     refreshFloor();
     node(floorFields,'small','Deja la cota vacía para detectar el suelo. En modo Orbitar, abre Plano y elige dónde empezar. En Caminar, comprueba el trayecto y guarda las vistas. Usa un nivel por planta.');
     node(rules,'small','Define barreras para vidrios y zonas sin puntos. Las cajas naranjas solo se ven en este editor.');
-    const crop=node(options,'details');
-    node(crop,'summary','Recortar, ocultar y añadir barreras');
-    node(crop,'small','Límites de cada eje en porcentaje. La captura original se conserva.');
-    const fields=node(crop,'div',undefined,'scan-ranges');
-    const changes=[];
-    for(let j=0;j<3;j++){
-      const caption=node(fields,'label');
-      const sliders=[j,j+3].map(i=>{
-        const e=node(fields,'input');
-        Object.assign(e,{type:'range',min:0,max:100,step:.1,name:'cloud-limit-'+i});
-        e.setAttribute('aria-label','XYZ'[j]+(i<3?' mínimo':' máximo'));
-        e.oninput=()=>{
-          data.clip[i]=i<3?Math.min(data.clip[i+3]-.001,e.value/100):Math.max(data.clip[i-3]+.001,e.value/100);
-          refresh();
-        };
-        return e;
-      });
-      changes.push(()=>{
-        const [a,b]=[data.clip[j],data.clip[j+3]].map(x=>Number((100*x).toFixed(1)));
-        caption.textContent='XYZ'[j]+'   '+a+' – '+b+' %';
-        sliders[0].value=a;sliders[1].value=b;
-      });
-    }
-    const exclude=action(crop,'Ocultar este volumen',()=>{
-      if(data.clip.every((v,i)=>v===cloud.full[i]))return message('Delimita primero el volumen que quieres ocultar.');
-      data.cuts.push(data.clip.slice());data.clip=cloud.full.slice();refresh();
-    });
-    const barrier=action(crop,'Crear barrera en este volumen',()=>{
-      if(data.clip.every((v,i)=>v===cloud.full[i]))return message('Ajusta los límites para encerrar únicamente el obstáculo.');
-      if(!data.collisions)return message('Activa Colisiones al caminar en Escala, colisiones y acceso.');
-      if(data.barriers.some(b=>b.every((v,i)=>v===data.clip[i])))return message('Esta barrera ya existe.');
-      data.barriers.push(data.clip.slice());data.clip=cloud.full.slice();refresh();
-    },'scan-add-barrier');
-    const barriers=node(crop,'div',undefined,'scan-barriers');
-    function listBarriers(){
-      barriers.replaceChildren();
-      data.barriers.forEach((box,i)=>{
-        const line=node(barriers,'div',undefined,'scan-row');
-        const label='Barrera '+(i+1);
-        action(line,label,()=>{data.clip=box.slice();refresh();}).title='Ver volumen';
-        action(line,'Eliminar',()=>{data.barriers.splice(i,1);data.clip=cloud.full.slice();refresh();}).setAttribute('aria-label','Eliminar '+label);
-      });
-    }
-    const undo=action(crop,'',()=>{data.cuts.pop();refresh();});
-    action(crop,'Restablecer límites',()=>{data.clip=cloud.full.slice();refresh();});
-    function refresh(){
-      for(const fn of changes)fn();
-      undo.hidden=!data.cuts.length;undo.textContent='Recuperar última zona ('+data.cuts.length+')';
-      barrier.disabled=data.barriers.length>=32;
-      if(barriers.children.length!==data.barriers.length)listBarriers();
-      exclude.disabled=data.cuts.length>=8;engine?.update();
-    }
-    refresh();
   }
   // Change audio and exhibits near another stop without steering the camera.
   let proximity=0;
@@ -823,6 +796,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         if(!ready&&n){
           ready=true;download.disabled=reset.disabled=walk.disabled=flight.disabled=cinema.disabled=false;note.hidden=true;
           if(add)add.disabled=save.disabled=false;
+          if(geometry)geometry.disabled=false;
           if((data.indoor||cursor()?.lens)&&cursor()&&!edit){
             const start=data.views.findIndex(v=>v.walkStart);
             if(start>0){current=start;engine.fly(cursor(),false);renderViews();}

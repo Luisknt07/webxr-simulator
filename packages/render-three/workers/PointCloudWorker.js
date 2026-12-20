@@ -1,7 +1,7 @@
 import {sog,packGaussians,depthSorter} from './GaussianReader.mjs';
 import {Copc,Las} from 'copc';
 import wasm from 'laz-perf/lib/worker/laz-perf.wasm';
-import {lasHeader,lasSampler,las,ply,frame} from './PointCloudReader.mjs';
+import {openSource,lasHeader,lasSampler,las,ply,frame} from './PointCloudReader.mjs';
 
 // One worker per open capture. Its lifetime also owns the decoder heap,
 // hierarchy, HTTP requests and any in-memory fallback for non-range hosts.
@@ -10,33 +10,6 @@ let laz,header,source,cloud,origin,sort;
 const nodes=new Map(),pages=new Map();
 const progress=value=>postMessage({type:'progress',value});
 const check=(ok,message='Estructura de la nube no válida.')=>{if(!ok)throw Error(message);};
-async function openSource({url,file}){
-  let size=file?.size,blob=file;
-  if(!blob){
-    const path=new URL(url,self.location.href);
-    check(path.origin===location.origin||path.protocol==='data:','Usa una captura del proyecto.');
-    const r=await fetch(path,{headers:{Range:'bytes=0-65535'}});
-    check(r.ok,'No se pudo leer la nube. Comprueba los permisos del proyecto.');
-    if(r.status===206){
-      const m=/^bytes 0-(\d+)\/(\d+)$/.exec(r.headers.get('Content-Range')||'');
-      check(m);size=Number(m[2]);
-      blob=await r.blob();check(blob.size===Math.min(size,65536));
-    }else{
-      check(Number(r.headers.get('Content-Length'))<=256*MiB,'El servidor de esta captura necesita admitir rangos.');
-      blob=await r.blob();size=blob.size;
-    }
-  }
-  check(size>16&&Number.isSafeInteger(size)&&size<=2048*MiB);
-  const get=async(a,b)=>{
-    if(a===0&&b===65536)b=Math.min(size,b);
-    check(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&a<=b&&b<=size&&b-a<=128*MiB,'Bloque de nube fuera de los límites.');
-    if(b<=blob.size)return new Uint8Array(await blob.slice(a,b).arrayBuffer());
-    const r=await fetch(url,{headers:{Range:'bytes='+a+'-'+(b-1)}});
-    check(r.status===206&&r.headers.get('Content-Range')==='bytes '+a+'-'+(b-1)+'/'+size,'El servidor de la nube no admite lecturas parciales.');
-    const data=new Uint8Array(await r.arrayBuffer());check(data.length===b-a);return data;
-  };
-  return {get,size};
-}
 function output(id,data,count){
   const {position,color}=data;
   const transfer=[position.buffer,color.buffer];
@@ -124,7 +97,7 @@ async function open(input){
     header.compressed?await ordinaryLAZ(limit):await las(get,header,size,limit,progress);
   const {count,center,extent,span}=data;
   postMessage({type:'meta',format:isSog?'SOG':isPly?'PLY':header.compressed?'LAZ':'LAS',count,center,extent,span,
-    gaussian:!!data.gaussian,terms:data.palette?.terms||0,antialias:!!data.antialias,dcOnly:!!data.dcOnly});
+    ...(isPly?{min:data.min,bytes:size}:{}),gaussian:!!data.gaussian,terms:data.palette?.terms||0,antialias:!!data.antialias,dcOnly:!!data.dcOnly});
   output('file',data,count);
 }
 self.onmessage=async({data})=>{

@@ -557,8 +557,6 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-fields summary{padding:10px 0;color:#acf5e7;cursor:pointer}
 .scan-fields input[type=range]{margin:0;width:100%;padding:0;accent-color:#90eed3;min-height:27px}
 .scan-fields details button{width:100%;margin-top:6px}
-.scan-ranges{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
-.scan-ranges label{grid-column:1/-1}
 @media(max-width:760px){
  .scan-heading{background:none;border:0;box-shadow:none;padding:0;flex:1}
  .scan-viewport>header{left:10px;right:10px;top:calc(10px + env(safe-area-inset-top))}
