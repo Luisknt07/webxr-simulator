@@ -17,14 +17,16 @@ function samples(count,limit){
   let n=0;
   const xyz=new Float64Array(length*3),color=new Uint8Array(length*3);
   const min=[Infinity,Infinity,Infinity],max=min.map(()=>-Infinity);
+  function observe(x,y,z){
+    if(!finite(x)||!finite(y)||!finite(z))return false;
+    min[0]=Math.min(min[0],x);min[1]=Math.min(min[1],y);min[2]=Math.min(min[2],z);
+    max[0]=Math.max(max[0],x);max[1]=Math.max(max[1],y);max[2]=Math.max(max[2],z);
+    return true;
+  }
   function add(x,y,z,r,g,b){
-    if(!finite(x)||!finite(y)||!finite(z))return;
+    if(!observe(x,y,z))return;
     const index=n++*3;
     xyz[index]=x;xyz[index+1]=y;xyz[index+2]=z;
-    for(let j=0;j<3;j++){
-      const value=xyz[index+j];
-      min[j]=Math.min(min[j],value);max[j]=Math.max(max[j],value);
-    }
     color[index]=r;color[index+1]=g;color[index+2]=b;
   }
   function finish(origin){
@@ -36,7 +38,7 @@ function samples(count,limit){
     for(let j=0;j<position.length;j++)position[j]=(xyz[j]-stats.min[j%3])/stats.span-stats.extent[j%3]/2;
     return {position,color:n===length?color:color.slice(0,n*3),...stats};
   }
-  return {add,finish,length,index:i=>Math.round(i*(count-1)/Math.max(1,length-1))};
+  return {add,observe,finish,length,index:i=>Math.round(i*(count-1)/Math.max(1,length-1))};
 }
 export function frame(min,max){
   check(min.every((a,i)=>finite(a)&&finite(max[i])&&a<=max[i]),'Límites XYZ no válidos.');
@@ -77,7 +79,9 @@ export async function ply(get,bytes,size,limit,progress){
   const rgb=[r,g,b].every(v=>v>=0),sh=[s0,s1,s2].every(v=>v>=0);
   const boost=rgb&&fields[r].size===2?1/257:1;
   const tint=v=>Math.max(0,Math.min(255,Math.round(255*(.5+v*.28209479))));
-  const vals=[];
+  // A PLY header has no survey bounds. Include skipped positions when
+  // computing the frame so mobile decimation cannot shift a saved doorway.
+  const axes=[x,y,z],vals=[];
   function vertex(){
     const l=intensity>=0?Math.min(255,vals[intensity]):205;
     const k=boost*(rgb&&fields[r].method.startsWith('getFloat')&&Math.max(vals[r],vals[g],vals[b])<=1?255:1);
@@ -93,12 +97,12 @@ export async function ply(get,bytes,size,limit,progress){
       const text=rest+decoder.decode(await get(offset,stop))+(stop===size?'\n':'');
       let p=0,q;
       while((q=text.indexOf('\n',p))>=0&&i<out.length){
+        const parts=text.slice(p,q).trim().split(/\s+/);
+        check(parts.length>=fields.length);
         if(row++===next){
-          const parts=text.slice(p,q).trim().split(/\s+/);
-          check(parts.length>=fields.length);
           for(const v of indices)if(v>=0)vals[v]=Number(parts[v]);
           vertex();
-        }
+        }else out.observe(Number(parts[x]),Number(parts[y]),Number(parts[z]));
         p=q+1;
       }
       rest=i<out.length?text.slice(p):'';check(rest.length<65536);
@@ -110,11 +114,12 @@ export async function ply(get,bytes,size,limit,progress){
     for(let a=0;a<count;a+=rows){
       const end=Math.min(count,a+rows);
       const dv=view(await get(start+a*width,start+end*width));
-      while(i<out.length&&next<end){
-        for(const v of indices)if(v>=0){
-          const f=fields[v];vals[v]=dv[f.method]((next-a)*width+f.offset,little);
+      for(let r=a;r<end;r++){
+        const keep=r===next;
+        for(const v of keep?indices:axes)if(v>=0){
+          const f=fields[v];vals[v]=dv[f.method]((r-a)*width+f.offset,little);
         }
-        vertex();
+        if(keep)vertex();else out.observe(vals[x],vals[y],vals[z]);
       }
       progress(i/out.length);
     }
@@ -132,7 +137,12 @@ export function lasHeader(bytes){
   check(minimum&&length>=minimum&&length<=4096&&start>=227&&Number.isSafeInteger(count)&&count>0);
   const scale=get3(131),offset=get3(155);
   check(scale.every(n=>finite(n)&&n>0)&&offset.every(finite));
-  return {count,format,length,start,scale,offset,compressed:!!(word&128),
+  // LAS stores max and min interleaved. Keep the same registration for
+  // different point budgets, including the companion mesh and saved poses.
+  const max=[179,195,211].map(p=>d.getFloat64(p,true));
+  const min=[187,203,219].map(p=>d.getFloat64(p,true));
+  const valid=min.every((v,i)=>finite(v)&&finite(max[i])&&v<=max[i])&&min.some((v,i)=>v<max[i]);
+  return {count,format,length,start,scale,offset,origin:valid?frame(min,max):undefined,compressed:!!(word&128),
     copc:d.byteLength>=383&&String.fromCharCode(...bytes.subarray(377,381))==='copc'};
 }
 export function lasSampler(header,count,limit){
@@ -164,5 +174,5 @@ export async function las(get,header,size,limit,progress){
     while(i<out.length&&out.index(i)<end)out.point(d,(out.index(i++)-r)*length);
     progress(i/out.length);
   }
-  return {count,...out.finish()};
+  return {count,...out.finish(header.origin)};
 }

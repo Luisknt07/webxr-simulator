@@ -2,9 +2,13 @@
 
 // A scan is a revisioned resource of the level. Only the non-destructive
 // edits and camera poses are stored here, never vertices or arbitrary URLs.
-const sample='demo-drone-building';
+const sample='demo-drone-building',apartment='demo-apartment-kirkland';
 const examples=require('./tour-samples.cjs');
 const samplePath=examples.files[0];
+function example(id){
+  if(id===sample)return {path:samplePath,surface:examples.building,name:'Edificio',credit:'Vuelo de Matthew Guertin'};
+  if(id===apartment)return {path:examples.apartment,surface:examples.interior,name:'Apartamento',credit:'Escaneo de Tosolini Productions'};
+}
 const {CLOUD_EXTENSIONS:extensions,isPanorama}=require('../../render-three/schema/asset-limits.js');
 const supported=path=>typeof path==='string'&&extensions.includes(path.split('.').pop().toLowerCase());
 const full=[0,0,0,1,1,1];
@@ -29,6 +33,11 @@ function validId(v){
   check(typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(v),'Referencia de captura no válida.');
   return v;
 }
+function indoorSettings(value){
+  check(value&&typeof value==='object'&&!Array.isArray(value),'Revisa la planta interior.');
+  const {eye=1.60,speed=1.2,floor}=value;
+  return {eye:number(eye,1,2),speed:number(speed,.4,2),...(floor===undefined?{}:{floor:number(floor,-1e13,1e13)})};
+}
 function normalize(input){
   check(input&&typeof input==='object');
   const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[],
@@ -45,7 +54,7 @@ function normalize(input){
   const lighting={background,rotation:number(rotation,-180,180),reflection:number(reflection,0,1),exposure:number(exposure,-2,2)};
   if(background==='panorama')lighting.panorama=validId(panorama);
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
-  return {asset:validId(asset),show,up,style,finish,...lighting,...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
+  return {asset:validId(asset),show,up,style,finish,...lighting,...(input.indoor===undefined?{}:{indoor:indoorSettings(input.indoor)}),...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
     views:views.map(v=>{
       check(v&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=60,'Pon un nombre corto a cada vista.');
       check(v.walkStart===undefined||typeof v.walkStart==='boolean');
@@ -57,7 +66,7 @@ function normalize(input){
 function validate(level,files){
   const cloud=level.pointCloud;
   if(!cloud)return;
-  check(cloud.asset===sample||supported(files.get(cloud.asset)),'La nube de puntos debe ser un archivo PLY, LAS, LAZ o COPC del proyecto.');
+  check(example(cloud.asset)||supported(files.get(cloud.asset)),'La nube de puntos debe ser un archivo PLY, LAS, LAZ o COPC del proyecto.');
   if(cloud.background==='panorama')check(isPanorama(files.get(cloud.panorama)),'El entorno requiere una imagen 360° del proyecto.');
   if(cloud.surface)check(/\.glb$/i.test(files.get(cloud.surface)||''),'La superficie requiere un GLB del proyecto.');
   for(const view of cloud.views)if(view.stop){
@@ -71,6 +80,20 @@ function preset(){
     {name:'Fachada lateral',pos:[.804,.135,.018],target:[.16,-.014,0]},
     {name:'Cubierta',pos:[.24,.94,-.58],target:[0,0,0]},
     {name:'A pie',pos:[0,-.0225,.49],target:[0,-.026,.37],walkStart:true}
+  ]});
+}
+// The LAZ and GLB use the same local metre frame. Turn survey elevations
+// into the normalized Y-up frame without rounding the saved viewpoints.
+function apartmentTour(){
+  const at=(x,y,h)=>[(x+2.234)/26.682,(h-1.12)/26.682,(-2.3045-y)/26.682];
+  const pose=(name,x,y,u,v)=>({name,pos:at(x,y,1.6),target:at(u,v,1.18)});
+  return normalize({asset:apartment,indoor:{floor:0},views:[
+    {...pose('Comedor',2.38,-1.46,5.95,-.46),walkStart:true},
+    pose('Sala',7.15,-1.14,4.05,-1.04),
+    pose('Cocina',-.66,-3.45,-2.45,-6.1),
+    pose('Estudio',-4.85,-1.23,-6.05,1.64),
+    pose('Pasillo',-9.67,-1.18,-5,-1.18),
+    pose('Habitación',-10.6,1.45,-13.75,.32)
   ]});
 }
 // Public fly-in. Stay in front of the surveyed facade, even between poses.
@@ -105,4 +128,4 @@ function group(room,config,userId){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,normalize,validate,supported,preset,budget};
+module.exports={apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,normalize,validate,supported,preset,budget};

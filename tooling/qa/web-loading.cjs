@@ -314,6 +314,39 @@ async function checkCloudTour(b,mobile){
   return n;
 }
 
+async function checkApartment(b,mobile){
+  const click=sel=>clickSceneControl(b,sel,mobile);
+  assert(await b.evaluate('!performance.getEntriesByType("resource").some(e=>/apartamento[.](laz|glb)/.test(e.name))'),'Se descargó el apartamento antes de abrirlo.');
+  if(!mobile)await installCloudHeadset(b);
+  await click('#viewer-menu-toggle');
+  await b.until(()=>b.evaluate('document.getElementById("menu-apartment").offsetWidth>0'),'Falta el apartamento.');
+  await b.evaluate('document.getElementById("menu-apartment").scrollIntoView({block:"nearest"})');
+  await click('#menu-apartment');
+  await b.until(()=>b.evaluate('document.querySelector(".scan-stage")?.dataset.appearance==="surface" && !document.querySelector(".scan-walk").hidden'),'No se inició el recorrido interior.',45000);
+  await click('.scan-floor-area');
+  const location=await b.call(()=>{
+    const r=document.querySelector('.scan-floor canvas').getBoundingClientRect();
+    return {x:r.left+r.width*.844,y:r.top+r.height*.408};
+  });
+  await pressPoint(b,location,mobile);
+  await b.until(()=>b.evaluate('document.querySelector(".scan-floor-row span").textContent.includes("4.78")'),'El plano interior no ha calculado la ruta.');
+  assert(await b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'));
+  await click('.scan-floor-row button');
+  await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'),'No se aceptó el destino.');
+  if(!mobile){
+    await b.call(()=>{document.querySelector('.scan-stage canvas').getContext('webgl2').makeXRCompatible=async()=>{};});
+    await click('.scan-xr');
+    await b.until(()=>b.evaluate('qaCloudXR.frames>5 && qaCloudXR.eyes.size===2'),'Falta la vista interior en RV.',12000);
+    await b.call(()=>{qaCloudXR.emit('squeeze');});
+    await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'),'No volvió al comedor.');
+    await click('.scan-xr');
+    await b.until(()=>b.evaluate('qaCloudXR.session.ended&&document.querySelector(".scan-xr").textContent==="RV"'),'No se recuperó el plano.');
+    await b.call(()=>qaCloudXR.restore());
+  }
+  await click('.scan-close');
+  await b.until(()=>b.evaluate('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen'),'No se cerró el apartamento.');
+}
+
 async function checkPhotoWalk(b,mobile){
   const click=sel=>clickSceneControl(b,sel,mobile);
   const reached=id=>b.until(()=>b.call(id=>{
@@ -856,6 +889,7 @@ async function run() {
           report.visits.at(-1).shortcuts = await checkPublicControls(b,museum,mobile);
           if (museum) {
             report.visits.at(-1).cloudPoints=await checkCloudTour(b,mobile);
+            await checkApartment(b,mobile);
             await checkPhotoWalk(b,mobile);
             await checkPanoramaTour(b,mobile);
           }

@@ -1,3 +1,14 @@
+Apartment interior · Matterport OBJ model of luxurious condo.
+Tosolini Productions (tosolini), Kirkland, WA, US. CC BY 4.0.
+https://sketchfab.com/3d-models/matterport-obj-model-of-luxurious-condo-b7d59f5c84324f3f8e8e6d55e4bc2524
+https://creativecommons.org/licenses/by/4.0/
+Source mesh via Objaverse https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-041/b7d59f5c84324f3f8e8e6d55e4bc2524.glb
+SHA-256 637e98c7fbc6cef0597c818556f4424cc4e79f994765a9f5a067e1e44629dfbe
+SmartTwin modifications: local Z-up metre frame, re-packed photos and Draco
+geometry in apartamento.glb, 780,000 RGB samples from the textured mesh
+with voxel thinning in apartamento.laz. The walking plan and distances are
+estimates. This is a separate property from the drone capture. No endorsement.
+
 Drone Building Scans — Matthew Guertin, 2026. CC BY 4.0.
 https://github.com/Matt1Up/drone-building-scans-dataset
 https://creativecommons.org/licenses/by/4.0/

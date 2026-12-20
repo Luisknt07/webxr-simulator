@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {PhotoWalk} from '../../modules/turismo/functions/museo/PhotoWalk.js';
+import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 import {openCloudTour} from '../../packages/navigation-ui/CloudTour.js';
 import {System, World} from 'ecsy';
 import {browserVoicePort} from '../../packages/voice-assistant/BrowserVoicePort.js';
@@ -651,10 +652,10 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     let scan;
     browser.onDispose(()=>scan?.close());
     controls = mountPublicControls(browser,{
-      openPhotos,openCloud:()=>{
+      openPhotos,openCloud:indoor=>{
         if(scan||ctx.vrMode||loading)return;
         ctx.publicDialogOpen=true;ctx.input.reset();
-        scan=openCloudTour({onPhotos:openPhotos,onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
+        scan=openCloudTour({config:indoor?cloud.apartmentTour():cloud.preset(),onPhotos:openPhotos,onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
       },
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,
       stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),

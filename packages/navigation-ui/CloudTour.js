@@ -1,6 +1,7 @@
 import cloud from '../project-model/shared/point-cloud.cjs';
 import {Photogrammetry} from '../render-three/src/Photogrammetry.js';
 import {mountCloudXR} from '../render-three/src/CloudXR.js';
+import {indoorMap} from './IndoorMap.js';
 import {CloudGroup} from './CloudGroup.js';
 import dom from './TourMapDialog.cjs';
 
@@ -17,12 +18,12 @@ function select(parent,label,choices,initial,onChange){
 }
 
 export function openCloudTour({config=cloud.preset(),library,photos=[],session,onPhotos,onSave,onClose,onPhoto}={}){
-  const data=cloud.normalize(config),sample=data.asset===cloud.sample,edit=!!onSave;
+  const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
-  const url=sample?cloud.samplePath:library.getURL(entry);
+  const url=sample?sample.path:library.getURL(entry);
   const companion=data.surface&&library?.getEntry(data.surface);
-  const surfaceURL=companion?library.getURL(companion):sample?cloud.sampleURL(cloud.sampleSurface):null;
+  const surfaceURL=companion?library.getURL(companion):sample?cloud.sampleURL(sample.surface):null;
   const environments=new Map();
   for(const file of library?.imports||[])if(cloud.isPanorama(file.path))environments.set(file.id,file);
   const dialog=node(document.body,'dialog',undefined,'st-scan');
@@ -32,7 +33,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   const stage=node(scene,'div',undefined,'scan-stage');
   const header=node(scene,'header');
   const meta=node(header,'div',undefined,'scan-heading');
-  node(meta,'strong',sample?'Edificio · Vuelo de dron':entry.name);
+  node(meta,'strong',sample?sample.name+' · Captura 3D':entry.name);
   const status=node(meta,'small','Preparando la captura…');
   const controls=node(header,'div',undefined,'scan-tools');
   const tour=node(scene,'footer');
@@ -44,9 +45,10 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   node(help,'p','Arrastra para girar alrededor de un punto. Haz doble clic o doble toque sobre una superficie para cambiar el centro y acercarte.');
   node(help,'p','Desplázate con dos dedos o con el botón derecho. Camina con W A S D. Usa E y Q para subir o bajar. Mantén Mayús para ir más rápido.');
   node(help,'p','Al caminar, las colisiones dependen de la cobertura del escaneo y de las barreras del autor. Orbitar y saltar entre vistas permiten inspeccionar cualquier zona.');
-  if(data.immersive&&!edit)node(help,'p','RV en visores compatibles · Apunta y pulsa el gatillo o haz una pinza. El mando izquierdo desplaza y el derecho gira por pasos y cambia la altura. Sin mandos, mira un botón durante 1,4 segundos.');
+  if(data.immersive&&!edit)node(help,'p','RV en visores compatibles · Apunta y pulsa el gatillo o haz una pinza. El mando izquierdo desplaza y el derecho gira por pasos y ajusta la altura en vuelo. Sin mandos, mira un botón durante 1,4 segundos.');
+  if(data.indoor)node(help,'p','Interior · El plano indica tu posición y orientación. Marca una zona clara y confirma para caminar. En RV puedes agacharte y usar el mando izquierdo para avanzar a nivel del suelo.');
   if(session&&data.shared)node(help,'p','En sala grupal se comparte la posición virtual en la captura. Sigue al anfitrión o muévete para explorar por tu cuenta. En RV solo se siguen las paradas.');
-  const credits=node(help,'a',sample?'Matthew Guertin · CC BY 4.0 · Créditos':'Créditos de los lectores 3D');
+  const credits=node(help,'a',sample?sample.credit+' · CC BY 4.0 · Créditos':'Créditos de los lectores 3D');
   credits.href='modules/turismo/assets/clouds/NOTICE.txt';credits.target='_blank';credits.rel='noopener';
   const panel=node(shell,'aside',undefined,'scan-panel');
   const note=node(scene,'div','Abriendo datos…','scan-message');
@@ -73,31 +75,55 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     message(reason||'Error leyendo la captura.',true);
   }
   function togglePanel(open){
+    if(open)map.reset();
     shell.classList.toggle('editing',open);
     panel.hidden=!open;panelBtn.setAttribute('aria-pressed',String(open));
     help.hidden=true;
   }
   const reset=action(controls,'Inicio',()=>{stop();if(cursor())go(0);else engine?.reset();});
   function enterWalk(){
+    if(data.indoor){map.reset();return;}
     if(edit||current!==0||group?.following)return;
     const start=data.views.findIndex(v=>v.walkStart);
     if(start<0)return;
     stop();current=start;engine.fly(cursor(),false);renderViews();
   }
   const walkPad=node(scene,'div',undefined,'scan-walk');walkPad.hidden=true;
+  const map=indoorMap(scene,()=>engine,spot=>{
+    const {x,y,z}=spot;
+    engine.fly({pos:[x,y,z],target:[x,y,z-.1]},false);
+    setWalk(true);
+  },edit,go);
+  function setWalk(active){
+    map.reset();
+    if(active&&data.indoor&&!engine.stand()){
+      message('Elige una posición libre en el plano o revisa la cota de la planta.');
+      return false;
+    }
+    engine.walkMode(active);
+    walk.textContent=active?'Orbitar':'Caminar';
+    walk.setAttribute('aria-pressed',String(active));
+    walkPad.hidden=!active;hint.hidden=true;
+    if(!active)hint.textContent='Arrastra para girar · Rueda o dos dedos para acercar · Doble toque para entrar';
+    if(active&&data.indoor)hint.textContent='Arrastra para mirar · Doble toque en el suelo o abre Plano para elegir destino';
+    if(active&&data.indoor&&!edit)hint.hidden=false;
+    return true;
+  }
   const walk=action(controls,'Caminar',()=>{
     if(!engine)return;
-    engine.walkMode(!engine.walking);
-    if(engine.walking)enterWalk();
-    walk.textContent=engine.walking?'Orbitar':'Caminar';
-    walk.setAttribute('aria-pressed',String(engine.walking));
-    walkPad.hidden=!engine.walking;
-    hint.hidden=true;
-    if(engine.walking)message(data.collisions?'Colisiones activas · Arrastra para mirar y usa las flechas para moverte.':'Paso libre · El autor desactivó las colisiones.');
+    if(engine.walking){setWalk(false);return;}
+    if(data.indoor){
+      if(!engine.stand()){
+        const start=data.views.find(v=>v.walkStart)||cursor();
+        if(start)engine.fly(start,false);
+      }
+      if(!setWalk(true))return;
+    }else{setWalk(true);enterWalk();}
+    message(data.collisions?'Colisiones activas · Arrastra para mirar y usa las flechas para moverte.':'Paso libre · El autor desactivó las colisiones.');
   },'scan-walk-mode');
   for(const [code,label,name] of [['KeyQ','−','Bajar'],['KeyW','↑','Avanzar'],['KeyE','+','Subir'],
     ['KeyA','←','Izquierda'],['KeyS','↓','Retroceder'],['KeyD','→','Derecha']]){
-    const b=action(walkPad,label,()=>{});b.setAttribute('aria-label',name);b.title=name;
+    const b=action(walkPad,label,()=>{});b.dataset.code=code;b.setAttribute('aria-label',name);b.title=name;
     b.onpointerdown=e=>{
       e.preventDefault();b.setPointerCapture(e.pointerId);engine.interrupt();engine.keys.add(code);
     };
@@ -108,13 +134,24 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   leaveCinema.hidden=true;
   const cinema=action(controls,'Cine',()=>{
     if(!ready||engine.xr||data.views.length<2)return;
-    stop();group?.release();
-    if(engine.walking)walk.click();
+    stop();group?.release();map.reset();
+    if(data.indoor){
+      if(!engine.walking&&!setWalk(true))return;
+    }else if(engine.walking)walk.click();
     togglePanel(false);hint.hidden=help.hidden=note.hidden=true;
-    current=0;renderViews();
     scene.classList.add('cinema');leaveCinema.hidden=false;
     leaveCinema.focus({preventScroll:true});
-    const sequence=sample&&!library?cloud.approach():data.views;
+    if(data.indoor){
+      const advance=i=>{
+        if(i===data.views.length){stop();return;}
+        if(!engine.navigate(data.views[i],()=>{current=i;renderViews();advance(i+1);})){
+          stop();message('No hay paso libre hasta «'+data.views[i].name+'». Revisa la planta.');
+        }
+      };
+      advance(0);return;
+    }
+    current=0;renderViews();
+    const sequence=data.asset===cloud.sample&&!library?cloud.approach():data.views;
     engine.sweep(sequence,()=>{current=data.views.length-1;stop();renderViews();});
   },'scan-cinema');
   cinema.title='Ver la ruta con movimiento continuo de cámara';
@@ -135,13 +172,14 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     photosLink.title='Abrir plaza e interior de una iglesia en 360°';
   }
   if(sample){
-    const by=node(scene,'a','Vuelo de Matthew Guertin · CC BY 4.0','scan-credit');
+    const by=node(scene,'a',sample.credit+' · CC BY 4.0','scan-credit');
     by.href=credits.href;by.target='_blank';by.rel='noopener';
   }
   function stop(){
     clearTimeout(playTimer);auto=false;play.textContent='▶ Recorrer';
+    if(engine&&(data.indoor||!leaveCinema.hidden))engine.motion=null;
     if(!leaveCinema.hidden){
-      engine.motion=null;leaveCinema.hidden=true;
+      leaveCinema.hidden=true;
       scene.classList.remove('cinema');cinema.focus({preventScroll:true});
     }
   }
@@ -152,13 +190,22 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
   function go(index){
     group?.release();
     if(!data.views[index])return;
-    current=index;engine?.fly(cursor());renderViews();
-    if(auto){
+    hint.hidden=true;
+    const arrived=()=>{
+      if(!auto)return;
       clearTimeout(playTimer);
-      playTimer=setTimeout(()=>{if(current+1<data.views.length)go(current+1);else stop();},5100);
-    }
+      playTimer=setTimeout(()=>{if(current+1<data.views.length)go(current+1);else stop();},data.indoor?1500:5100);
+    };
+    map.reset();
+    if(data.indoor&&(engine.walking||engine.xr)){
+      if(!engine.navigate(data.views[index],arrived)){
+        stop();message('No hay una ruta libre hasta esta vista en la planta actual.');return;
+      }
+    }else{engine?.fly(data.views[index]);arrived();}
+    current=index;renderViews();
   }
   function renderViews(){
+    map.reset();
     timeline.replaceChildren();
     data.views.forEach((v,i)=>{
       const btn=action(timeline,'',()=>{stop();go(i);});
@@ -266,6 +313,36 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
       const flag=node(line,'input');flag.type='checkbox';flag.checked=data[key];flag.name='cloud-'+key;
       node(line,'span',label);flag.onchange=()=>change(key,flag.checked);
     }
+    const inside=node(rules,'label',undefined,'scan-check');
+    const flag=node(inside,'input');flag.type='checkbox';flag.name='cloud-indoor';flag.checked=!!data.indoor;
+    node(inside,'span','Recorrido interior a nivel de suelo');
+    const floorFields=node(rules,'div',undefined,'scan-fields');
+    floorFields.hidden=!data.indoor;
+    flag.onchange=()=>{
+      if(engine?.walking)setWalk(false);
+      if(flag.checked)data.indoor=cloud.indoorSettings({});
+      else delete data.indoor;
+      floorFields.hidden=!flag.checked;engine?.update();refreshFloor();
+    };
+    const inputs=[];
+    function refreshFloor(){
+      for(const [input,key] of inputs)input.value=data.indoor?.[key]??'';
+    }
+    for(const [key,label,min,max,step] of [['floor','Cota del suelo · unidad de la captura',-1e13,1e13,'any'],
+      ['eye','Altura de los ojos · m',1,2,.05],['speed','Velocidad · m/s',.4,2,.1]]){
+      const input=node(node(floorFields,'label',label),'input');
+      Object.assign(input,{name:'cloud-'+key,type:'number',min,max,step,placeholder:'Automática'});
+      inputs.push([input,key]);
+      input.onchange=()=>{
+        if(key==='floor'&&!input.value&&!input.validity.badInput)delete data.indoor.floor;
+        else if(!input.validity.valid||!Number.isFinite(input.valueAsNumber)){
+          message('Revisa el valor de '+label+'.');refreshFloor();return;
+        }else data.indoor[key]=input.valueAsNumber;
+        engine?.interrupt();engine?.update();
+      };
+    }
+    refreshFloor();
+    node(floorFields,'small','Deja la cota vacía para detectar el suelo. En modo Orbitar, abre Plano y elige dónde empezar. En Caminar, comprueba el trayecto y guarda las vistas. Usa un nivel por planta.');
     node(rules,'small','Define barreras para vidrios y zonas sin puntos. Las cajas naranjas solo se ven en este editor.');
     const crop=node(options,'details');
     node(crop,'summary','Recortar, ocultar y añadir barreras');
@@ -328,6 +405,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
     e.stopPropagation();if(!engine)return;
     if(engine.xr)return;
     if(e.type==='keyup'){engine.keys.delete(e.code);return;}
+    if(e.code==='Escape'&&map.escape()){e.preventDefault();return;}
     if(!leaveCinema.hidden&&e.code==='Escape'){e.preventDefault();stop();return;}
     if(['INPUT','SELECT'].includes(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return;
     if(['KeyA','KeyD','KeyS','KeyW','KeyQ','KeyE','ShiftLeft'].includes(e.code)){
@@ -349,10 +427,16 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
         stage.dataset.appearance=mode;
         dot.hidden=mode==='surface';
         lighting.hidden=mode!=='surface';
-        meta.querySelector('strong').textContent=sample?(mode==='surface'?'Edificio · Textura real':'Edificio · Vuelo de dron'):entry.name;
+        meta.querySelector('strong').textContent=sample?sample.name+(mode==='surface'?' · Textura real':' · Nube de puntos'):entry.name;
       },
       edit,interrupt:()=>{stop();group?.release();},error,
-      frame:dt=>{if(ready)group?.update(dt);},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
+      plan:p=>{
+        map.set(p);
+        walkPad.classList.toggle('indoor',!!p);
+        const base=details.textContent.split(' · Suelo')[0];
+        details.textContent=p?base+' · Suelo '+Number(p.floor.toFixed(4))+' · Cuadrícula '+(p.cell*p.scale).toFixed(2)+' m':base;
+      },
+      frame:dt=>{if(ready){group?.update(dt);if(data.indoor)map.draw();}},blocked:()=>{if(ready&&!engine?.xr)message('Paso bloqueado · Rodea el obstáculo.');},
       meta:m=>{
         details.textContent=m.format+' · '+amount(m.count)+' puntos · '+m.extent.map(v=>(v*m.span).toFixed(2)).join(' × ')+' unidades';
       },
@@ -363,13 +447,18 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
         if(!ready&&n){
           ready=true;reset.disabled=walk.disabled=cinema.disabled=false;note.hidden=true;
           if(add)add.disabled=save.disabled=false;
+          if(data.indoor&&cursor()&&!edit){
+            const start=data.views.findIndex(v=>v.walkStart);
+            if(start>0){current=start;engine.fly(cursor(),false);renderViews();}
+            setWalk(true);
+          }
         }
       }
     });
     if(session&&data.shared&&!edit)group=new CloudGroup(scene,engine,session,{
       index:()=>current,stop,select:(index,immersive)=>{
         current=index;renderViews();
-        if(immersive&&cursor())engine.fly(cursor(),false);
+        if(immersive&&cursor()){if(data.indoor)engine.navigate(cursor());else engine.fly(cursor(),false);}
       }
     });
     if(data.immersive&&!edit){
@@ -385,7 +474,12 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,o
       const x=e.clientX,y=e.clientY,time=performance.now();
       if(!press||Math.hypot(x-press.x,y-press.y)>7){last=null;return;}
       if(last&&time-last.time<400&&Math.hypot(x-last.x,y-last.y)<20){
-        engine.focusAt(x,y);last=null;
+        if(data.indoor&&engine.walking){
+          const p=engine.floorAt(x,y);
+          if(p)map.preview(p);
+          else message('Elige suelo despejado delante de ti o abre el plano para rodear obstáculos.');
+        }else engine.focusAt(x,y);
+        last=null;
       }else last={x,y,time};
       press=null;
     };

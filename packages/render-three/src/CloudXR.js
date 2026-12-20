@@ -18,7 +18,11 @@ export function mountCloudXR(engine,ui){
       const visit=new CloudXR(engine,ui);
       visit.start();
     }else engine.xr?.finish();
-  },()=>!engine.closed&&ui.ready()||'Espera a que se abra la captura.',
+  },()=>{
+    if(engine.closed||!ui.ready())return 'Espera a que se abra la captura.';
+    if(engine.settings.indoor&&!engine.stand())return 'Selecciona una posición libre de la planta antes de entrar en RV.';
+    return true;
+  },
   {enterLabel:'RV',exitLabel:'Salir RV',retryLabel:'Reintentar RV'});
   button.className='scan-xr';
   button.setAttribute('aria-label','Realidad virtual');
@@ -181,13 +185,14 @@ class CloudXR {
     const orientation=rig.quaternion.clone().multiply(local);
     if(this.lastHead){
       const physical=raw.clone().sub(this.lastHead).applyQuaternion(rig.quaternion);
-      if(physical.lengthSq()<1&&physical.lengthSq()>1e-12)e.travel(physical.divideScalar(this.scale));
+      if(physical.lengthSq()<1&&physical.lengthSq()>1e-12)e.travel(physical.divideScalar(this.scale),true);
     }
     this.lastHead=raw;
+    if(e.settings.indoor)rise=0;
     if(forward||side||rise){
       e.interrupt();
       const stride=new V(side,rise,-forward).clampLength(0,1).applyAxisAngle(up,yaw(orientation));
-      e.travel(stride.multiplyScalar(1.65*dt/this.scale));
+      e.travel(stride.multiplyScalar((e.settings.indoor?.speed||1.65)*dt/this.scale));
     }
     this.head=e.camera.position.clone().multiplyScalar(this.scale);
     rig.position.copy(this.head).sub(raw.applyQuaternion(rig.quaternion));
@@ -219,6 +224,7 @@ class CloudXR {
     e.camera.fov=this.desktopFov;e.control.enabled=!e.walking;
     if(!e.closed)requestAnimationFrame(()=>{
       if(e.closed||e.xr)return;
+      if(e.settings.indoor&&e.walking)e.stand();
       e.size();e.control.update();e.dirty=e.replan=true;
     });
   }

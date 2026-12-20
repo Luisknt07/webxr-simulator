@@ -163,8 +163,9 @@ export class CloudSurface {
         .multiply(new THREE.Matrix4().makeTranslation(-center[0],-center[1],-center[2]));
       scene.updateMatrixWorld(true);
       const group=this.group=new THREE.Group(),bounds=new THREE.Box3(),maps=new Set();
+      const constrained=e.mobile||navigator.deviceMemory<6;
       const cap=Math.min(e.renderer.capabilities.maxTextureSize,e.settings.detail==='light'?2048:
-        e.mobile||navigator.deviceMemory<6?4096:8192);
+        constrained?4096:8192);
       scene.traverse(mesh=>{
         if(!mesh.isMesh)return;
         const map=mesh.material?.map;
@@ -196,8 +197,11 @@ export class CloudSurface {
       const size=bounds.getSize(new THREE.Vector3()),centerOffset=bounds.getCenter(new THREE.Vector3());
       if(!group.children.length||centerOffset.length()>.8||size.length()>3||size.length()<.04)
         throw Error('Revisa las coordenadas, texturas, el eje y la escala del GLB.');
+      // Bound the combined atlas area as well as the longest side.
+      const pixels=Array.from(maps).reduce((sum,t)=>sum+t.image.width*t.image.height,0);
+      const atlasScale=Math.min(1,Math.sqrt((e.settings.detail==='light'?8:constrained?16:64)*1048576/Math.max(1,pixels)));
       for(const map of maps){
-        const image=map.image,factor=Math.min(1,cap/Math.max(image.width,image.height));
+        const image=map.image,factor=Math.min(1,cap/Math.max(image.width,image.height),atlasScale);
         if(factor<1&&window.createImageBitmap){
           map.image=await createImageBitmap(image,{resizeWidth:Math.round(image.width*factor),resizeHeight:Math.round(image.height*factor),resizeQuality:'high'});
         }

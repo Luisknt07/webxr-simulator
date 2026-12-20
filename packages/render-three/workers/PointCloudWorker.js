@@ -83,7 +83,7 @@ async function ordinaryLAZ(limit){
       if(j===out.index(i)){out.point(new DataView(laz.HEAPU8.buffer),temp);i++;}
       if(!(j%131072))progress(j/header.count);
     }
-    return {count:header.count,...out.finish()};
+    return {count:header.count,...out.finish(header.origin)};
   }finally{reader.delete();laz._free(ptr);laz._free(temp);}
 }
 async function open(input){

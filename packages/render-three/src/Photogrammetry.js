@@ -2,6 +2,7 @@ import {ScanEnvironment} from './ScanEnvironment.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {CloudSurface,clipping} from './CloudSurface.js';
+import {IndoorPlan} from './IndoorPlan.mjs';
 import {CloudContacts} from './CloudContacts.mjs';
 import cloud from '../../project-model/shared/point-cloud.cjs';
 
@@ -148,7 +149,7 @@ export class Photogrammetry {
     this.startReader(source);
   }
   startReader(source,retry=false){
-    const url=new URL('point-cloud-worker.js?v=1',document.baseURI);
+    const url=new URL('point-cloud-worker.js?v=2',document.baseURI);
     if(retry)url.searchParams.set('retry','1');
     const reader=this.worker=new Worker(url.href);
     reader.onmessage=({data})=>{
@@ -199,6 +200,11 @@ export class Photogrammetry {
     this.events.appearance(textured?'surface':s.finish==='points'?'points':'smooth');
     if(this.meta){
       this.contacts.configure(this.meta,s);
+      const signature=JSON.stringify([s.indoor,s.up,s.units,s.collisions,s.barriers,s.clip,s.cuts]);
+      if(this.planSignature!==signature){
+        this.planSignature=signature;
+        this.updatePlan();
+      }
       if(this.events.edit)this.previewBarriers();
     }
     this.dirty=this.replan=true;
@@ -254,11 +260,14 @@ export class Photogrammetry {
       entry.samples=position.length/3;this.resident+=entry.samples;
       this.points.add(mesh);entry.mesh=mesh;entry.last=performance.now();
       this.contacts.attach(id,position);
+      if(this.settings.indoor){
+        if(!this.plan||id==='file')this.updatePlan();else this.refinePlan();
+      }
       if(id==='file'){this.worker.terminate();this.worker=null;}
     }
     this.dirty=this.replan=true;
   }
-  plan(now){
+  planTiles(now){
     this.replan=false;this.lastPlan=now;
     const {camera,world}=this;
     camera.updateMatrixWorld();world.updateMatrix();
@@ -298,7 +307,7 @@ export class Photogrammetry {
       for(const t of stale){
         if(this.resident<=this.limit*1.2)break;
         this.resident-=t.samples;this.points.remove(t.mesh);t.mesh.geometry.dispose();t.mesh=null;
-        this.contacts.tiles.delete(t.id);
+        this.contacts.tiles.delete(t.id);this.refinePlan();
       }
     }
     this.drawn=loaded;
@@ -306,6 +315,88 @@ export class Photogrammetry {
     this.spacing=clamp(1.86*scale/Math.sqrt(Math.max(1,loaded)),.0002,.025);
     this.events.status(loaded,!!this.pending);
     this.dirty=true;
+  }
+  updatePlan(){
+    const {meta,settings,contacts}=this;
+    clearTimeout(this.planTimer);this.planTimer=null;
+    this.plan=null;
+    if(settings.indoor&&meta&&contacts.tiles.size){
+      this.plan=new IndoorPlan(meta,contacts,settings);
+      if(this.walking&&!this.xr)this.stand();
+    }
+    this.dirty=true;
+    this.events.plan?.(this.plan);
+  }
+  refinePlan(){
+    if(!this.settings.indoor||this.planTimer)return;
+    this.planTimer=setTimeout(()=>{this.planTimer=null;if(!this.closed)this.updatePlan();},400);
+  }
+  // The reference floor is fixed per level. Never move across an unsupported
+  // area to find a new one, even if the floor on another storey is visible.
+  stand(){
+    const plan=this.plan,p=this.camera.position;
+    if(!plan)return false;
+    const spot=plan.snap(p.x,p.z,.48);
+    if(!spot)return false;
+    this.control.target.add(vec([spot.x-p.x,spot.y-p.y,spot.z-p.z]));
+    p.copy(spot);this.control.update();this.dirty=this.replan=true;
+    return true;
+  }
+  navigate(dest,finish){
+    const plan=this.plan;
+    const end=plan?.snap(dest.pos[0],dest.pos[2],.36);
+    const route=end&&plan.route(this.camera.position,end);
+    if(!route)return false;
+    const target=vec(dest.target).sub(vec(dest.pos));
+    if(this.xr){
+      this.xr.jump({pos:[end.x,end.y,end.z],target:target.add(end).toArray()});
+      finish?.();return true;
+    }
+    this.walkRoute(route,target,finish);
+    return true;
+  }
+  walkRoute(route,aim,finish){
+    const {points,times,length}=route;
+    const {camera,control,plan}=this;
+    this.keys.clear();
+    const yaw=d=>Math.atan2(d.x,-d.z);
+    const turn=(a,b,t)=>a+t*Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    const start=camera.getWorldDirection(new V());
+    const direction=aim||new V().subVectors(points.at(-1),points.at(-2));
+    const begin=yaw(start),end=direction.lengthSq()>1e-9?yaw(direction):begin;
+    const pitch=Math.asin(clamp(start.y,-1,1)),tilt=aim?Math.asin(clamp(aim.clone().normalize().y,-1,1)):0;
+    const look=aim?.length()||Math.max(.05,control.target.distanceTo(camera.position));
+    const began=performance.now(),seconds=.84+length/this.settings.indoor.speed;
+    const sample=(d,out)=>{
+      let i=1;
+      while(i<times.length-1&&times[i]<d)i++;
+      return out.copy(points[i-1]).lerp(points[i],clamp((d-times[i-1])/Math.max(1e-9,times[i]-times[i-1]),0,1));
+    };
+    const a=new V(),b=new V(),heading=new V();
+    const smooth=t=>t*t*(3-2*t);
+    this.motion=now=>{
+      const t=clamp((now-began)*.001/seconds,0,1);
+      const ramp=Math.min(.7/seconds,.26);
+      const ease=u=>u<ramp?u*u/(2*ramp):u-ramp/2;
+      const d=length*(t<.5?ease(t)/(1-ramp):1-ease(1-t)/(1-ramp));
+      sample(d,b);
+      if(this.plan!==plan&&!this.plan?.clear(camera.position,b)){
+        this.interrupt();this.events.blocked();return;
+      }
+      camera.position.copy(b);
+      const ahead=sample(d+.82,b).sub(sample(d-.28,a));
+      let angle=turn(begin,end,smooth(t));
+      if(length>1.3){
+        angle=turn(begin,yaw(ahead),smooth(Math.min(1,t*seconds/.83)));
+        angle=turn(end,angle,smooth(Math.min(1,(1-t)*seconds/1.05)));
+      }
+      const v=pitch+(tilt-pitch)*smooth(t);
+      heading.set(Math.sin(angle)*Math.cos(v),Math.sin(v),-Math.cos(angle)*Math.cos(v));
+      control.target.copy(camera.position).addScaledVector(heading,look);
+      control.update();this.dirty=this.replan=true;
+      if(t===1){this.motion=null;finish?.();}
+    };
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)this.motion(began+(seconds+1)*1000);
   }
   pose(){
     return {pos:this.camera.position.toArray(),target:this.control.target.toArray()};
@@ -357,11 +448,29 @@ export class Photogrammetry {
     const end=vec(dest.pos),target=vec(dest.target);
     if(this.camera.position.distanceToSquared(end)+this.control.target.distanceToSquared(target)<1e-12)return;
     const blend=1-Math.exp(-12*dt);
+    if(this.settings.indoor){
+      const spot=this.plan?.snap(end.x,end.z);
+      if(!spot)return;
+      target.sub(end).add(spot);end.copy(spot);
+      if(!this.plan.clear(this.camera.position,end)){
+        this.camera.position.copy(end);this.control.target.copy(target);
+      }
+    }
     this.camera.position.lerp(end,blend);this.control.target.lerp(target,blend);
     this.control.update();this.dirty=this.replan=true;
   }
   interrupt(){
     this.motion=null;this.events.interrupt();
+  }
+  floorAt(x,y){
+    if(!this.plan||!this.walking||this.xr)return;
+    const box=this.canvas.getBoundingClientRect(),p=this.camera.position;
+    const dir=new V((x-box.left)*2/box.width-1,1-(y-box.top)*2/box.height,.5)
+      .unproject(this.camera).sub(p).normalize();
+    if(dir.y>=-.015)return;
+    const t=this.settings.indoor.eye/(-dir.y*this.contacts.scale);
+    const hit=this.plan.snap(p.x+t*dir.x,p.z+t*dir.z,0);
+    if(hit&&this.plan.clear(p,hit,true))return hit;
   }
   focusAt(x,y){
     if(this.xr||this.walking)return;
@@ -427,18 +536,23 @@ export class Photogrammetry {
   move(dt){
     const {keys,camera,control}=this;
     const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
-    const stride=Math.min(2/(this.contacts.scale||25),.28);
-    const speed=dt*stride*(keys.has('ShiftLeft')?3.2:1);
+    const indoor=this.walking&&this.settings.indoor;
+    const stride=indoor?indoor.speed/this.contacts.scale:Math.min(2/(this.contacts.scale||25),.28);
+    const speed=dt*stride*(keys.has('ShiftLeft')&&!indoor?3.2:1);
     const f=camera.getWorldDirection(new V());f.y=0;f.normalize();
     const right=f.clone().cross(camera.up);
     const delta=f.multiplyScalar(axis('KeyW','KeyS')).addScaledVector(right,axis('KeyD','KeyA'));
-    delta.y=axis('KeyE','KeyQ');delta.normalize().multiplyScalar(speed);
+    delta.y=indoor?0:axis('KeyE','KeyQ');delta.normalize().multiplyScalar(speed);
     this.travel(delta);
     control.update();
   }
-  travel(delta){
+  travel(delta,physical=false){
     const start=this.camera.position;
-    const blocked=this.contacts.slide(start,delta);
+    const indoor=this.settings.indoor&&(this.walking||this.xr);
+    if(indoor&&!this.plan)return;
+    const dy=delta.y;
+    const blocked=indoor?this.plan.slide(start,delta):this.contacts.slide(start,delta);
+    if(indoor&&physical)delta.y=dy;
     if(blocked&&performance.now()>(this.nextNotice||0)){
       this.nextNotice=performance.now()+1800;
       this.events.blocked();
@@ -459,7 +573,7 @@ export class Photogrammetry {
     if(frame&&!this.xr.step(frame,dt,now))return;
     this.motion?.(now);
     if(this.keys.size)this.move(dt);
-    if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.plan(now);
+    if(this.replan&&this.meta&&now-(this.lastPlan||0)>75)this.planTiles(now);
     if(this.dirty||frame){
       this.uniforms.density.value=this.xr?this.xr.density:this.canvas.height*this.camera.zoom*.5/Math.tan(this.camera.fov*Math.PI/360);
       this.uniforms.diameter.value=(this.spacing||.002)*this.settings.size;
@@ -476,7 +590,7 @@ export class Photogrammetry {
   dispose(){
     this.closed=true;this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
-    clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
+    clearTimeout(this.planTimer);clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
     this.control.dispose();this.material.dispose();
     for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
     this.contacts.tiles.clear();this.contacts.boxes=[];this.previewBarriers();

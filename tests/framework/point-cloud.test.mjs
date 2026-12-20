@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {Copc} from 'copc';
+import {IndoorPlan} from '../../packages/render-three/src/IndoorPlan.mjs';
+import {Copc,Las} from 'copc';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 import {validateDocument} from '../../apps/api/server/validation.js';
 import {ply,las,lasHeader,lasSampler,frame} from '../../packages/render-three/workers/PointCloudReader.mjs';
@@ -162,6 +163,10 @@ test('ASCII PLY reads only vertices, preserves RGB and samples the whole route',
   const data=header+Array.from({length:5},(_,i)=>[i,0,1,10*i,128,200].join(' ')).join('\n')+'\n3 0 1 2';
   const out=await parsePly(Buffer.from(data),3);
   assert.equal(out.count,5);assert.equal(out.span,4);
+  const withExtremum=Buffer.from(data.replace('1 0 1 10','1 8 1 10'));
+  const decimated=await parsePly(withExtremum,3);
+  assert.deepEqual(decimated.center,[2,4,1]);
+  assert.deepEqual(decimated.extent,(await parsePly(withExtremum)).extent);
   assert.deepEqual([...out.color],[0,128,200,20,128,200,40,128,200]);
   assert.deepEqual([...out.position],[-.5,0,0,0,0,0,.5,0,0]);
   await assert.rejects(parsePly(Buffer.from(header)));
@@ -283,4 +288,91 @@ test('a shared cloud validates camera poses, filters captures and does not relay
   room.authorityOnline=false;
   assert(!cloud.group(room,config,'self').some(p=>p.guide));
   assert.deepEqual(cloud.group(room,{...config,shared:false},'self'),[]);
+});
+
+test('indoor eye height, pace and source floor persist independently of the outdoor visit',()=>{
+  const doc=project(),s=cloud.apartmentTour();
+  s.indoor={floor:-.32,eye:1.45,speed:.9};
+  doc.studio.environments[0].pointCloud=s;
+  assert.deepEqual(validateDocument(doc,v=>v).studio.environments[0].pointCloud,s);
+  assert(!cloud.preset().indoor);
+  assert.equal(s.background,'off');
+  assert.deepEqual(cloud.indoorSettings({}),{eye:1.6,speed:1.2});
+  for(const indoor of [null,true,[],{eye:2.2},{floor:NaN},{speed:0},{speed:'1'}]){
+    assert.throws(()=>cloud.normalize({...s,indoor}));
+  }
+});
+
+test('indoor routing keeps floor support and wall clearance across all sample budgets',async()=>{
+  const s=cloud.apartmentTour(),example=cloud.example(s.asset);
+  const bytes=fs.readFileSync(new URL('../../'+example.path,import.meta.url));
+  const h=lasHeader(bytes);
+  assert(h.compressed&&!h.copc&&h.count===780000);
+  const raw=await Las.PointData.decompressFile(bytes);
+  const buffer=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
+  for(const limit of [800000,520000,280000,140000]){
+    const sampler=lasSampler(h,h.count,limit);
+    for(let i=0;i<sampler.length;i++)sampler.point(buffer,sampler.index(i)*h.length);
+    const meta=sampler.finish(h.origin);
+    assert(Math.abs(meta.span-26.682)<1e-6);
+    const contacts=new CloudContacts();contacts.configure(meta,s);contacts.attach('file',meta.position);
+    const plan=new IndoorPlan(meta,contacts,s);
+    let total=0,samples=0;
+    const places=s.views.map(({pos})=>plan.snap(pos[0],pos[2],0));
+    assert(places.every(Boolean));
+    assert(!plan.clear(places[0],places.at(-1)));
+    assert(!plan.clear(places[0],places.at(-1),true));
+    if(limit===280000){
+      // A visible patch beside a dining chair, tapped on a 390 × 844 screen.
+      const floor=plan.snap(.278648,-.046181,0);
+      assert(plan.clear(places[0],floor,true));
+      assert(!plan.clear(places[0],floor));
+      const detour=plan.route(places[0],floor);
+      assert(detour.points.length>2&&Math.abs(detour.length-2.895)<.01);
+    }
+    for(let i=1;i<places.length;i++){
+      const route=plan.route(places[i-1],places[i]);
+      assert(route);total+=route.length;
+      for(let j=1;j<route.points.length;j++){
+        const start=route.points[j-1],end=route.points[j];
+        assert(plan.clear(start,end));
+        const steps=Math.ceil((route.times[j]-route.times[j-1])/.02);
+        const p=new Vector3(),prev=new Vector3().copy(start);
+        for(let k=0;k<=steps;k++){
+          p.copy(start).lerp(end,k/steps);
+          assert.equal(plan.grid[plan.index(p.x,p.z)],1);
+          assert(!contacts.blocks(prev,p.x,p.y,p.z));
+          prev.copy(p);
+          assert(Math.abs(p.y*meta.span+meta.center[2]-1.6)<.00001);
+          samples++;
+        }
+      }
+    }
+    assert(total>26.7&&total<27.2&&samples>1350);
+    assert(plan.route(places.at(-1),places[0]));
+  }
+});
+
+test('walking does not jump gaps, cross a glass barrier or acquire vertical speed',()=>{
+  for(const up of ['y','z'])for(const units of [.001,.01,.3048,1]){
+    const s=cloud.normalize({asset:'flat',units,up,indoor:{eye:1.3}});
+    const meta={span:6/units,extent:[1,1,1],center:[10,10,10]};
+    const points=[];
+    for(let i=-49;i<50;i++)for(let j=-49;j<50;j++){
+      if(Math.abs(i)>=6)points.push(i/100,up==='y'?-.2:j/100,up==='z'?-.2:j/100);
+    }
+    const contacts=new CloudContacts();contacts.configure(meta,s);
+    contacts.attach('rooms',Float32Array.from(points));
+    const plan=new IndoorPlan(meta,contacts,s);
+    const a=plan.snap(-.3,0),b=plan.snap(.3,0);
+    assert(a&&b&&Math.abs(a.y-(-.2+1.3/6))<1e-5);
+    assert(!plan.route(a,b));
+    const delta=new Vector3(.62,1,.12);
+    assert(plan.slide(a,delta));assert.equal(delta.y,0);assert(delta.x<.25&&delta.z>.1);
+    s.barriers=[[.24,0,0,.26,1,1]];
+    contacts.configure(meta,s);
+    const next=new IndoorPlan(meta,contacts,s);
+    assert(!next.route(a,next.snap(-.16,.1)));
+    assert.equal(next.snap(-.25,0,.05),undefined);
+  }
 });

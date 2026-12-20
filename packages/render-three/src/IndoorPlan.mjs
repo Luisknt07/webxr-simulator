@@ -1,0 +1,163 @@
+// One horizontal storey in the same normalized frame as the camera. No
+// triangles or pixels from the decorative GLB are used for navigation.
+const inside=(b,x,y,z)=>x>=b[0]&&x<=b[3]&&y>=b[1]&&y<=b[4]&&z>=b[2]&&z<=b[5];
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const FREE=1,WALL=2,EDGE=3;
+
+function floorLevel(tiles,vertical,bounds,scale,cuts){
+  // Look for the strongest horizontal band in the lower half. The author
+  // can override it for split levels, mezzanines and partial captures.
+  const axis=vertical?2:1,low=bounds[axis],high=(low+bounds[axis+3])/2;
+  const bins=new Map();
+  let peak=0,best;
+  for(const {points} of tiles.values()){
+    for(let i=axis;i<points.length;i+=3){
+      const h=points[i];
+      if(h<low||h>high||!inside(bounds,points[i-axis],points[i-axis+1],points[i-axis+2]))continue;
+      if(cuts.length&&cuts.some(v=>inside(v,points[i-axis],points[i-axis+1],points[i-axis+2])))continue;
+      const key=Math.round((h-low)*scale/.04);
+      const bin=bins.get(key)||{total:0,count:0};
+      bin.total+=h;bin.count++;bins.set(key,bin);
+      if(bin.count>peak){peak=bin.count;best=bin;}
+    }
+  }
+  return best?best.total/best.count:low;
+}
+
+export class IndoorPlan {
+  constructor(meta,contacts,settings){
+    const {vertical,tiles,scale,bounds,cuts,boxes,enabled}=contacts;
+    const {floor,eye}=settings.indoor;
+    const axis=vertical?2:1;
+    const ground=floor===undefined?floorLevel(tiles,vertical,bounds,scale,cuts):(floor-meta.center[axis])/meta.span;
+    this.floor=ground*meta.span+meta.center[axis];
+    this.eye=ground+eye/scale;this.scale=scale;
+    const w=meta.extent[0],h=meta.extent[vertical?1:2];
+    const cell=this.cell=Math.max(.10/scale,Math.max(w,h)/640);
+    this.x0=-w*.5-cell;this.z0=-h*.5-cell;
+    const nx=this.width=Math.ceil(w/cell)+3,nz=this.height=Math.ceil(h/cell)+3;
+    const grid=this.grid=new Uint8Array(nx*nz),hits=new Uint8Array(grid.length);
+    const stride=cell*scale,head=Math.max(1.82,eye+.16);
+    for(const {points} of tiles.values()){
+      for(let i=0;i<points.length;i+=3){
+        const x=points[i],a=points[i+1],b=points[i+2];
+        const dy=((vertical?b:a)-ground)*scale;
+        if(dy<-.085||dy>head||!inside(bounds,x,a,b))continue;
+        if(cuts.length&&cuts.some(v=>inside(v,x,a,b)))continue;
+        const j=this.index(x,vertical?-a:b);
+        if(dy<=.085)hits[j]=1;
+        else if(enabled&&dy>.145)grid[j]=WALL;
+      }
+    }
+    if(enabled)for(const [x,y,z,u,v,t] of boxes){
+      if(v<ground+.02/scale||y>ground+head/scale)continue;
+      const left=Math.floor((x-this.x0)/cell),right=Math.floor((u-this.x0)/cell);
+      for(let r=Math.floor((z-this.z0)/cell);r<=Math.floor((t-this.z0)/cell);r++){
+        grid.fill(WALL,r*nx+left,r*nx+right+1);
+      }
+    }
+    // Patch isolated sample gaps only. Unknown space outside a scan cannot
+    // become a shortcut. Keep room for the same 26 cm radius as CloudContacts.
+    for(let j=nx+1;j<grid.length-nx-1;j++){
+      if(grid[j]===WALL)continue;
+      if(hits[j]||hits[j-1]+hits[j+1]+hits[j-nx]+hits[j+nx]>=3)grid[j]=FREE;
+    }
+    const radius=.26/stride+.55,reach=Math.floor(radius);
+    for(let j=0;j<grid.length;j++)if(grid[j]===WALL){
+      for(let y=-reach;y<=reach;y++)for(let x=-reach;x<=reach;x++){
+        if(x*x+y*y>radius*radius||j%nx+x<0||j%nx+x>=nx)continue;
+        const k=j+y*nx+x;
+        if(grid[k]===FREE)grid[k]=EDGE;
+      }
+    }
+  }
+  index(x,z){
+    const i=Math.floor((x-this.x0)/this.cell),k=Math.floor((z-this.z0)/this.cell);
+    return i>=0&&i<this.width&&k>=0&&k<this.height?i+k*this.width:-1;
+  }
+  point(j){
+    return {x:this.x0+(j%this.width+.5)*this.cell,y:this.eye,z:this.z0+(Math.floor(j/this.width)+.5)*this.cell};
+  }
+  snap(x,z,meters=.35){
+    if(this.grid[this.index(x,z)]===FREE)return {x,y:this.eye,z};
+    let best,limit=meters/this.scale;
+    const r=Math.min(Math.ceil(limit/this.cell),Math.max(this.width,this.height));
+    const col=Math.floor((x-this.x0)/this.cell),row=Math.floor((z-this.z0)/this.cell);
+    for(let j=Math.max(0,row-r);j<=Math.min(this.height-1,row+r);j++){
+      for(let i=Math.max(0,col-r);i<=Math.min(this.width-1,col+r);i++){
+        const k=i+j*this.width;
+        if(this.grid[k]!==FREE)continue;
+        const p=this.point(k),d=Math.hypot(x-p.x,z-p.z);
+        if(d<=limit){limit=d;best=p;}
+      }
+    }
+    return best;
+  }
+  clear(a,b,sight=false){
+    // Traverse every crossed cell, including both sides of diagonal corners.
+    const nx=this.width,grid=this.grid,step=this.cell;
+    // The camera can see across a furniture clearance margin even when
+    // the walking capsule needs to go around it. Walls still occlude.
+    const pass=k=>grid[k]===FREE||sight&&grid[k]===EDGE;
+    let j=this.index(a.x,a.z);
+    const end=this.index(b.x,b.z);
+    if(!pass(j)||!pass(end))return false;
+    const dx=b.x-a.x,dz=b.z-a.z,sx=Math.sign(dx),sz=Math.sign(dz);
+    let tx=dx?(this.x0+(j%nx+(dx>0?1:0))*step-a.x)/dx:Infinity;
+    let tz=dz?(this.z0+(Math.floor(j/nx)+(dz>0?1:0))*step-a.z)/dz:Infinity;
+    for(let n=0;j!==end&&n<nx+this.height;n++){
+      if(Math.abs(tx-tz)<1e-8){
+        if(!pass(j+sx)||!pass(j+sz*nx))return false;
+      }
+      if(tx<tz){j+=sx;tx+=step/Math.abs(dx);}
+      else{j+=sz*nx;tz+=step/Math.abs(dz);}
+      if(!pass(j))return false;
+    }
+    return j===end;
+  }
+  slide(start,delta){
+    const p={x:start.x,z:start.z};
+    const steps=Math.min(96,Math.ceil(Math.hypot(delta.x,delta.z)/this.cell));
+    let blocked=false;
+    for(let n=0;n<steps;n++)for(const axis of ['x','z']){
+      if(!delta[axis])continue;
+      const next={...p,[axis]:p[axis]+delta[axis]/steps};
+      if(this.clear(p,next))p[axis]=next[axis];else blocked=true;
+    }
+    delta.x=p.x-start.x;delta.z=p.z-start.z;delta.y=0;
+    return blocked;
+  }
+  route(from,to){
+    const start=this.index(from.x,from.z),goal=this.index(to.x,to.z);
+    if(this.grid[start]!==FREE||this.grid[goal]!==FREE)return null;
+    const points=[{x:from.x,y:this.eye,z:from.z}];
+    if(!this.clear(from,to)){
+      const n=this.width,prev=new Int32Array(this.grid.length).fill(-1);
+      const queue=new Int32Array(prev.length);
+      queue[0]=start;prev[start]=start;
+      let tail=1;
+      for(let i=0;i<tail&&prev[goal]===-1;i++){
+        const j=queue[i];
+        for(const dz of [0,-n,n])for(const dx of [0,-1,1]){
+          const k=j+dz+dx;
+          if(prev[k]!==-1||this.grid[k]!==FREE)continue;
+          if(dx&&dz&&(this.grid[j+dx]!==FREE||this.grid[j+dz]!==FREE))continue;
+          prev[k]=j;queue[tail++]=k;
+        }
+      }
+      if(prev[goal]===-1)return null;
+      const path=[to];
+      for(let k=goal;k!==start;k=prev[k])path.push(this.point(k));
+      // Pull straight segments through open rooms without smoothing corners
+      // across partitions. Bound work on very large scans.
+      for(let i=path.length-1;i>=0;i--){
+        if(i>0&&this.clear(points.at(-1),path[i-1]))continue;
+        if(!this.clear(points.at(-1),path[i]))return null;
+        points.push(path[i]);
+      }
+    }else points.push({x:to.x,y:this.eye,z:to.z});
+    let length=0;
+    const times=points.map((p,i)=>length+=i?distance(points[i-1],p)*this.scale:0);
+    return {points,times,length};
+  }
+}

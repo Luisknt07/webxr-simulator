@@ -1,5 +1,25 @@
 # De una captura a un recorrido 3D
 
+## Recorrer el apartamento por dentro
+
+En la [demo pública](https://luisknt07.github.io/webxr-simulator/#demostracion) abre **Sala principal → Menú → Apartamento 3D · Interior**. El apartamento es una captura independiente del edificio del dron y de la iglesia en 360°. Los archivos de esta visita se descargan al abrirla.
+
+- Arrastra para mirar. Usa las flechas táctiles o WASD para caminar. **Vista → Representación** permite comparar la superficie fotográfica con la nube individual o suavizada.
+- Abre **Plano**. La flecha amarilla marca tu posición y hacia dónde miras. Pulsa un número o una zona clara para ver el trayecto y su longitud aproximada. Confirma con **Ir aquí**. También puedes hacer doble clic o doble toque en el suelo despejado que tienes delante.
+- **Recorrer** y **Cine** siguen el suelo entre las seis paradas. Arrastra para interrumpir. Si no hay una ruta libre, revisa la cobertura, los recortes y las barreras. **Orbitar** sirve para inspeccionar la geometría desde fuera de las zonas de paso.
+- En RV el mando izquierdo desplaza al visitante por la planta. El derecho gira por pasos. Al cambiar de parada se comprueba la conexión por el suelo y se salta al destino. La cámara sigue los movimientos de la cabeza.
+
+### Preparar una planta en Studio
+
+1. Abre **Entorno → Fotogrametría · Recorrido 3D** y pulsa **Probar apartamento interior** o selecciona tu archivo. Revisa el eje vertical, la escala y el origen común de la nube y su GLB.
+2. En **Editar nube y recorrido → Ajustes → Escala, colisiones y acceso**, activa **Recorrido interior a nivel de suelo**. El campo **Cota del suelo** usa la coordenada vertical original de la captura. Si queda vacío, se estima la superficie horizontal más frecuente de la mitad inferior visible. Comprueba la cota mostrada en Ajustes y corrígela si se detecta una mesa u otra planta.
+3. Ajusta la altura de los ojos entre 1 y 2 m y la velocidad entre 0,4 y 2 m/s. En modo de órbita, abre **Plano**, selecciona una posición libre y pulsa **Colocar aquí**. Orienta la cámara, guarda la vista y márcala como **Entrada a pie y en RV**.
+4. Recorre las habitaciones, añade vistas y prueba el paso por cada puerta. Usa barreras en cristales y huecos de captura. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto.
+
+Cada nivel usa una planta horizontal. Separa los pisos en niveles distintos. El plano se calcula con los puntos cargados, una banda de suelo de ±8,5 cm y una cuadrícula de 10 cm que aumenta para escaneos de más de 64 m de ancho o fondo. Se reserva espacio para un radio corporal de 26 cm con las colisiones activas. Un tramo sin puntos de apoyo puede interrumpir el paso. En COPC, espera a que se cargue la zona que quieres recorrer. Esta función no resuelve escaleras ni rampas entre pisos.
+
+La muestra parte del [escaneo de un apartamento en Kirkland de Tosolini Productions](https://sketchfab.com/3d-models/matterport-obj-model-of-luxurious-condo-b7d59f5c84324f3f8e8e6d55e4bc2524) con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Los 780 000 puntos RGB se muestrearon sobre la malla texturizada. Los reflejos, las ventanas y algunos muebles conservan imperfecciones del original. La longitud calculada corresponde al itinerario virtual. Para usar el recorrido como referencia dimensional, verifica varias distancias conocidas del inmueble. Consulta las [fuentes y modificaciones](../modules/turismo/assets/clouds/NOTICE.txt).
+
 ## Probar el edificio
 
 Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracion), entra en **Sala principal** y elige **Menú → Edificio 3D · Nube de puntos**. Pulsa **Recorrer** para pasar de la vista aérea al acceso, la fachada lateral, la cubierta y la entrada a pie. El archivo del edificio se descarga al abrir el visor. Con **Cerrar** vuelves a la sala.
@@ -18,7 +38,7 @@ Abre la [demostración](https://luisknt07.github.io/webxr-simulator/#demostracio
 
 En **Edificio 3D** pulsa **Cine**. La cámara desciende desde el vuelo, se desplaza frente al edificio y termina a la altura de los ojos. Pulsa **Salir de cine**, Esc o arrastra para interrumpir. En RV la cámara sigue al visitante. El botón de cine se oculta si el sistema solicita movimiento reducido.
 
-En un proyecto propio, guarda al menos dos vistas y ordénalas en el editor. **Cine** interpola la posición y el punto de mira entre ellas. Añade vistas intermedias antes de un giro cerrado o una puerta. Revisa el trayecto en el visor. Los saltos y las curvas de cámara permiten inspeccionar zonas fuera de los límites de caminata. Las barreras de caminata no modifican esas curvas.
+En modo de vuelo, guarda al menos dos vistas y ordénalas en el editor. **Cine** interpola la posición y el punto de mira entre ellas. Añade vistas intermedias antes de un giro cerrado o una puerta. Revisa el trayecto en el visor. Los saltos y las curvas de cámara permiten inspeccionar zonas fuera de los límites de caminata. Las barreras de caminata no modifican las curvas de vuelo. Con el modo interior activo, Cine calcula la ruta sobre el plano de la planta.
 
 ## Entorno, reflejos y exposición
 

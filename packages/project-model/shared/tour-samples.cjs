@@ -2,7 +2,8 @@
 const root='modules/turismo/assets/clouds/';
 const photos=['visita-exterior.webp','visita-interior.webp'];
 const park=root+'parque.webp',terrain=root+'terreno.webp';
-const files=['edificio.copc.laz','edificio.glb',...photos,'NOTICE.txt'].map(f=>root+f).concat(park,terrain);
+const apartment=root+'apartamento.laz',interior=root+'apartamento.glb';
+const files=['edificio.copc.laz','edificio.glb',...photos,'NOTICE.txt'].map(f=>root+f).concat(park,terrain,apartment,interior);
 function route(entries=photos.map((_,i)=>({id:'photo-'+i}))){
   const exterior={yaw:142,pitch:15},interior={yaw:-54,pitch:3};
   return [
@@ -15,4 +16,4 @@ function route(entries=photos.map((_,i)=>({id:'photo-'+i}))){
   ];
 }
 const url=path=>path+'?v=film-2';
-module.exports={url,files,park,terrain,photos:photos.map(f=>root+f),route,building:root+'edificio.glb'};
+module.exports={apartment,interior,url,files,park,terrain,photos:photos.map(f=>root+f),route,building:root+'edificio.glb'};
