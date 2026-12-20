@@ -14,7 +14,8 @@ const runtime=path.resolve(__dirname,'../../../data/photo-engine');
 const brush=path.join(runtime,'brush',process.platform==='win32'?'brush_app.exe':'brush_app');
 const mib=1024*1024;
 const presets={
-  few:{size:1600,steps:6000,limit:240000,sh:1},
+  few:{size:1600,steps:3000,limit:240000,sh:1},
+  fewDetail:{size:1600,steps:6000,limit:240000,sh:1},
   proof:{size:1280,steps:1000,limit:90000,sh:1},
   standard:{size:2048,steps:10000,limit:400000,sh:2},
   fine:{size:4096,steps:30000,limit:800000,sh:3},
@@ -170,36 +171,77 @@ function execute(job,program,args){
   });
 }
 
+const fewViews=p=>p==='few'||p==='fewDetail';
+const samples=profile=>[1,2,3,4].map(n=>n*presets[profile].steps/4);
+// The browser only gets a step and frame number. Absolute paths and other
+// jobs never cross the API. Do not offer partially written PNGs.
+async function latestSample(job){
+  if(job?.state!=='validating'||job.preview?.selected)return;
+  for(const step of samples(job.profile).reverse()){
+    if(job.preview?.step>=step)return;
+    const dir=path.join(job.dir,'eval_'+step);
+    const files=await fsp.readdir(dir).catch(()=>[]);
+    const name=files.filter(f=>/^\d{4}\.png$/.test(f)).sort()[0];
+    if(!name)continue;
+    const index=Number(name.slice(0,4));
+    if(index>=job.total)continue;
+    const file=await fsp.open(path.join(dir,name),'r').catch(()=>null);
+    if(!file)continue;
+    try{
+      const {size}=await file.stat();
+      if(size<48||size>16*mib)continue;
+      const end=Buffer.alloc(12);
+      await file.read(end,0,12,size-12);
+      if(end.toString('hex')!=='0000000049454e44ae426082')continue;
+      if(job.state==='validating'&&!job.preview?.selected&&(!job.preview||job.preview.step<step))job.preview={step,index};
+      return;
+    }finally{await file.close();}
+  }
+}
+function sampleFile(job,step,index){
+  return path.join(job.dir,'eval_'+step,String(index).padStart(4,'0')+'.png');
+}
+async function retainSample(job,result){
+  const index=result.weakest-1;
+  if(!Number.isInteger(index)||index<0||index>=job.total)return;
+  try{
+    await fsp.copyFile(sampleFile(job,result.step,index),path.join(job.dir,'comparison.png'));
+    job.preview={step:result.step,index,selected:true};
+  }catch{delete job.preview;}
+}
+
 // Only reserve images when the batch can sustain it. Refit on all aligned
 // photos afterwards, including endpoints held out during model selection.
 function trainingArgs(profile,steps,validation=false){
-  const {size,limit,sh}=presets[profile],few=profile==='few';
-  const growth=validation?4100:Math.round(steps*(few ? .68 : .8));
+  const {size,limit,sh}=presets[profile],few=profile==='few',detail=profile==='fewDetail';
+  const growth=detail&&validation?4100:Math.round(steps*(few ? .65 : detail ? .68 : .8));
   return ['dataset','--total-steps',String(steps),'--max-resolution',String(size),
-    '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',few?'60':steps<=1000?'50':'100',
+    '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',few?'24':detail?'60':steps<=1000?'50':'100',
     '--growth-stop-iter',String(growth),'--export-every',String(steps),
-    ...(validation?['--eval-split-every','5','--eval-every','1500','--eval-save-to-disk']:[]),
+    ...(few?['--ssim-weight','0.28','--mean-noise-weight','24']:[]),
+    ...(validation?['--eval-split-every','5','--eval-every',String(samples(profile)[0]),'--eval-save-to-disk']:[]),
     '--export-path','.','--export-name',validation?'validation.ply':'tour.ply'];
 }
 
 async function train(job,run=execute){
-  const few=job.profile==='few';
+  const few=fewViews(job.profile);
   let steps=few?3000:presets[job.profile].steps;
   if(few&&job.stats.aligned>=10){
     job.state='validating';
     try{
-      await run(job,brush,trainingArgs('few',6000,true));
+      await run(job,brush,trainingArgs(job.profile,presets[job.profile].steps,true));
       if(job.cancelled||job.timeout)return;
-      await run(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),'--evaluate']);
+      await run(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),'--evaluate',...(job.profile==='fewDetail'?['--detail']:[])]);
       const result=JSON.parse(await fsp.readFile(path.join(job.dir,'quality.json'),'utf8'));
-      if(![1500,3000,4500,6000].includes(result.step)||!Number.isFinite(result.psnr)||!Number.isInteger(result.reserved)||result.reserved<2||result.reserved>=job.stats.aligned)
+      if(!samples(job.profile).includes(result.step)||!Number.isFinite(result.psnr)||!Number.isInteger(result.reserved)||result.reserved<2||result.reserved>=job.stats.aligned)
         throw Error('Invalid validation report');
       job.stats.validation=result;
+      await retainSample(job,result);
       steps=result.step;
     }catch{
       if(job.cancelled||job.timeout)return;
       // A renderer without evaluation output can still fit all views.
-      job.stats.validationUnavailable=true;
+      delete job.preview;job.stats.validationUnavailable=true;
     }
   }
   if(job.cancelled||job.timeout)return;
@@ -246,8 +288,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
-  const description=({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,plan,revision,receipt})=>
-    ({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,...(plan?{plan,revision,receipt}:{})});
+  const description=({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,preview,plan,revision,receipt})=>
+    ({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,...(preview?{preview}:{}),...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
     if(!job.processing&&!job.uploading)void remove(job.dir);
@@ -284,7 +326,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       clearTimeout(timer);
       // Evidence is opt-in, private to the job and has the same expiry.
       const entries=await fsp.readdir(job.dir).catch(()=>[]);
-      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&f==='capture.zip')).map(f=>remove(path.join(job.dir,f))));
+      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='comparison.png'&&job.preview?.selected||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&f==='capture.zip')).map(f=>remove(path.join(job.dir,f))));
       job.processing=false;job.touched=Date.now();
       if(job.cancelled)await remove(job.dir);
     }
@@ -295,7 +337,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
     if(pathname===route){
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
-        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
+        if(job)await latestSample(job);
+        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
       const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
@@ -306,7 +349,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
       if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
       if(typeof sharedLens!=='boolean'||sharedLens&&(!scan||mode!=='photo'))fail(400,'La lente fija requiere un barrido de cámara con el escáner activo.');
-      if(profile==='few'&&(mode!=='photo'||total>24||output!=='gaussian'))
+      if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
       if(!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
@@ -319,11 +362,17 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       jobs.set(id,job);
       return send(description(job),201);
     }
-    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(image|model|points|geometry|archive|review|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
+    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|points|geometry|archive|review|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
     const job=jobs.get(id);
     if(!job||job.actor!==actor)fail(404,'El lote ya no está disponible.');
     if(!action&&method==='DELETE'){cancel(job);return send({ok:true});}
-    if(!action&&method==='GET')return send(description(job));
+    if(!action&&method==='GET'){await latestSample(job);return send(description(job));}
+    if(action==='preview'&&method==='GET'){
+      const view=job.preview;
+      if(!view||job.state==='failed')fail(404,'Vista aún no disponible.');
+      const file=view.selected?path.join(job.dir,'comparison.png'):sampleFile(job,view.step,view.index);
+      return download(job,res,file,'avance.png','image/png');
+    }
     if(action==='geometry'&&job.scan&&job.state==='ready'){
       if(method!=='GET')fail(405,'Operación no disponible.');
       job.touched=Date.now();

@@ -1,3 +1,4 @@
+import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
 import {PhotoMap,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {pointView} from './LivePointCloud.js';
@@ -42,6 +43,16 @@ export function rebuild(session,{node,button},selected){
     cloud=true;relief=false;selectPart();void display();
   });
   showCloud.name='scan-model-points';
+  const scene=button(aside,'Guardar escena para Studio',async()=>{
+    scene.disabled=true;
+    try{
+      const group=model.groups[component];
+      const map=fusion.sync({parts:group.map(part=>({part,transform:{x:0,y:0,scale:1}}))});
+      await saveScene(map,session,source,sceneCameras(group,true),controller.signal,text=>status.textContent=text);
+    }catch(e){if(!controller.signal.aborted)status.textContent=e.message;}
+    finally{scene.disabled=false;}
+  });
+  scene.name='scan-save-model';scene.className='primary';aside.insertBefore(scene,toggle);
   const run=button(aside,'Recalcular con originales',()=>build(false));run.name='scan-recalculate';
   const zip=button(aside,'Guardar ruta para Studio',async()=>{
     zip.disabled=true;
@@ -110,6 +121,7 @@ export function rebuild(session,{node,button},selected){
     toggle.textContent=relief?'Ver malla 3D parcial':'Ver relieve fotográfico';
     save.textContent=relief?'GLB de la malla':'Descargar GLB';
     canvas.hidden=cloud;points.hidden=!cloud;
+    scene.hidden=!group[0].rgb||!group[0].transform;
     showCloud.hidden=cloud||!group[0].rgb;
     if(cloud){
       const map=fusion.sync({parts:group.map(part=>({part,transform:{x:0,y:0,scale:1}}))});
@@ -136,7 +148,7 @@ export function rebuild(session,{node,button},selected){
   async function build(cached){
     if(busy)return;
     busy=true;
-    run.disabled=zip.disabled=true;showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
+    run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
     exit.textContent='Cancelar cálculo';label.textContent='Preparando fotos…';
     loading.hidden=progress.hidden=thumb.hidden=false;
     status.textContent='Procesamiento local. Conserva abierta esta ventana.';

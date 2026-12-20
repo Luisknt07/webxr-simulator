@@ -1,3 +1,4 @@
+import {saveScene} from '../../packages/scene-capture/ScanScene.mjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {readDepth,DepthMap,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
@@ -87,6 +88,13 @@ export function depthLibrary(project,{node,button,strip,stop}){
     const viewer=pointView(canvas);canvas.hidden=true;
     let scan,selected,version=0;
     const save=button(panel,'Descargar PLY',()=>download(scan));save.name='depth-export';
+    const scene=button(panel,'Guardar escena para Studio',async()=>{
+      scene.disabled=true;
+      try{await saveScene(scan,project,null,scan.views||[],project.signal,text=>note.textContent=text);}
+      catch(error){note.textContent=error.message;}
+      finally{scene.disabled=false;}
+    });
+    scene.name='depth-scene';
     const remove=button(panel,'Eliminar esta nube',async()=>{
       if(!selected||!window.confirm('¿Eliminar esta nube guardada en este dispositivo?'))return;
       try{
@@ -115,7 +123,7 @@ export function depthLibrary(project,{node,button,strip,stop}){
         item.disabled=selected===m.id;
       }
       refresh();
-      canvas.hidden=save.hidden=!scan;
+      scene.hidden=canvas.hidden=save.hidden=!scan;
       remove.hidden=!selected||project.project.done;
       if(scan)viewer.set(scan);
     }

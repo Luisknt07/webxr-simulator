@@ -52,7 +52,8 @@ export function pointView(canvas){
       const a=Math.round(w*.5+focal*u/d),b=Math.round(h*.5-focal*(cp*y-sp*v)/d);
       if(a<0||b<0||a>=w||b>=h)continue;
       const t=mode==='depth'?Math.min(1,Math.max(0,.5-z/focus.span)):-1;
-      const red=t<0?c[i]:255*(1-t),green=t<0?c[i+1]:225-210*Math.abs(t-.5),blue=t<0?c[i+2]:255*t;
+      const hits=mode==='support'?map.weights[i/3]:0;
+      const red=hits?(hits===1?248:55):t<0?c[i]:255*(1-t),green=hits?(hits===1?137:225):t<0?c[i+1]:225-210*Math.abs(t-.5),blue=hits?(hits===1?45:164):t<0?c[i+2]:255*t;
       for(let j=Math.max(-radius,-b);j<=Math.min(radius,h-1-b);j++){
         const r=Math.floor(Math.sqrt(radius*radius-j*j));
         for(let l=Math.max(-r,-a);l<=Math.min(r,w-1-a);l++){
@@ -107,7 +108,7 @@ export function pointView(canvas){
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
   return {set(value,camera,display='rgb',track=[]){
     if(!(value?.size??value?.count)){map=null;return;}
-    const changed=map!==value||mode!==display;
+    const changed=map!==value||mode!==display||!!camera?.focal!==!!frame;
     mode=display;path=track;
     map=value;frame=camera?.focal?camera:null;
     if(changed)reset();

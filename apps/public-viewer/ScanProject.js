@@ -1,3 +1,4 @@
+import {undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
@@ -103,7 +104,8 @@ export class ScanProject {
         const retained=new Set(route.shots);
         remove=remove.concat(before.filter(k=>{
           const support=this.assets.get(k)?.support;
-          return !after.has(k)||(support&&!retained.has(support));
+          const patch=this.assets.get(k)?.patch;
+          return !after.has(k)||(support&&!retained.has(support))||patch?.support.some(id=>!retained.has(id));
         }));
       }
       if(next.active===this.project.active&&this.model&&route.shots.join(':')!==this.shots.join(':'))remove.push(modelKey(route));
@@ -164,6 +166,34 @@ export class ScanProject {
     const {width,height,focal,grid,cols,rows,spacing,afterPose}=prior;
     const backups=history.slice(0,-2).reverse().map(id=>({id,small:this.assets.get(id).small}));
     return {frames,previous:{width,height,focal,grid,cols,rows,spacing,afterPose},backups};
+  }
+  async improve(index,region,signal){
+    const key=windows(this.shots)[index-1],base=this.assets.get(key);
+    if(!base?.observed||!base.uv||this.locked)throw Error('Esta vista necesita una nueva triangulación.');
+    let part=undoRepair(base);
+    if(region!=null){
+      const start=Math.max(0,index-2);
+      const photos=this.shots.slice(start,index+3).map(id=>({id,small:this.assets.get(id).small}));
+      const worker=depthWorker();
+      try{
+        const result=await new Promise((resolve,reject)=>{
+          signal.throwIfAborted();
+          const abort=()=>reject(new DOMException('Cancelado','AbortError'));
+          signal.addEventListener('abort',abort,{once:true});
+          worker.onmessage=({data})=>{signal.removeEventListener('abort',abort);resolve(data);};
+          worker.onerror=()=>{signal.removeEventListener('abort',abort);reject(Error('Error al revisar la zona.'));};
+          worker.postMessage({repair:{photos,middle:index-start,base:part,region}});
+        });
+        if(!result.part)throw Error(result.error||'Falta otra perspectiva. Pulsa Añadir después de esta vista y da un paso lateral.');
+        part=result.part;
+      }finally{worker.terminate();}
+    }
+    signal.throwIfAborted();
+    await this.update(()=>{
+      signal.throwIfAborted();
+      if(this.assets.get(key)!==base||this.locked)throw Error('La ruta cambió. Vuelve a elegir la zona.');
+    },[[key,part]]);
+    return part.count-(part.patch?.count??part.count);
   }
   async retryLinks(){
     if(this.locked||this.analysis||this.building)return;
@@ -295,14 +325,20 @@ export class ScanProject {
       const scale=Math.min(1,1920/Math.max(w,h));
       canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
       const ctx=canvas.getContext('2d');
+      const sample=document.createElement('canvas');
+      sample.width=128;sample.height=80;
+      const small=sample.getContext('2d',{willReadFrequently:true});
+      let kept=0;
       for(let i=0;i<count;i++){
         this.signal.throwIfAborted();
         this.message('Leyendo vídeo · '+(i+1)+' de '+count);
-        await media.seek(video,duration*(i+.5)/count,this.signal);
+        const best=await scanner.videoReference(small,video,this.reference?.pixels,
+          duration*(i+.5)/count,duration/count,media.seek,this.signal);
+        if(!best)continue;
         ctx.drawImage(video,0,0,canvas.width,canvas.height);
-        await this.append(await scanner.encode(canvas,'Video-'+(i+1)+'.jpg'));
+        if(await this.append(await scanner.encode(canvas,'Video-'+(i+1)+'.jpg'),canvas,best))kept++;
       }
-      this.message('Vídeo procesado. Puedes seguir añadiendo vistas.');
+      this.message('Vídeo procesado · '+kept+' referencias nuevas. Puedes seguir añadiendo vistas.');
     }finally{
       if(video)media.release(video);
       URL.revokeObjectURL(url);

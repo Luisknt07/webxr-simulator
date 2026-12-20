@@ -1,3 +1,4 @@
+import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
 import {packWindow} from './ScanRoutes.mjs';
 
@@ -31,13 +32,18 @@ async function build({files,scores,selected}){
 // project terminates it and leaves unprocessed references in the draft.
 self.onmessage=async({data})=>{
   if(data.files)return build(data);
+  if(data.repair){
+    try{self.postMessage({part:refineSector(data.repair)});}
+    catch{self.postMessage({error:'No hay suficiente memoria para el detalle local.'});}
+    return;
+  }
   const {frames,previous,backups}=data;
   try{
     // A very small, nearly parallel motion can have too little angular
     // change for the six-axis solver. Retain the lateral estimator for it.
     const result=recoverSurface(frames,previous,backups,liveSurface(frames))||packWindow(await previewDepth(frames,new AbortController().signal));
     const buffers=[result.positions.buffer,result.rgb.buffer];
-    if(result.grid)buffers.push(result.grid.buffer,result.observed.buffer);
+    if(result.grid)buffers.push(result.grid.buffer,result.observed.buffer,result.uv.buffer,result.triangles.buffer);
     self.postMessage(result,buffers);
   }catch(error){
     // If two shots have the same format, point to the odd one out.

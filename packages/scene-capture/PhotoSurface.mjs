@@ -129,9 +129,12 @@ export async function exportSurface(group,source,signal){
 const vertex=`
 attribute vec3 position;attribute vec2 texcoord;
 uniform vec2 angle;uniform vec2 scale;
+uniform vec3 origin;
+uniform mat3 orientation;
+uniform float unitScale;
 varying vec2 uv;
 void main(){
-  vec3 p=position+vec3(0.,0.,1.);
+  vec3 p=orientation*(position-origin)/unitScale+vec3(0.,0.,1.);
   vec2 c=cos(angle),s=sin(angle);
   float a=p.x*c.x+p.z*s.x;
   float b=p.z*c.x-p.x*s.x;
@@ -163,6 +166,15 @@ export function surfaceViewer(canvas){
   gl.enable(gl.DEPTH_TEST);
   const pos=gl.getAttribLocation(program,'position'),uv=gl.getAttribLocation(program,'texcoord');
   const angle=gl.getUniformLocation(program,'angle'),scale=gl.getUniformLocation(program,'scale');
+  const origin=gl.getUniformLocation(program,'origin'),orientation=gl.getUniformLocation(program,'orientation');
+  const unit=gl.getUniformLocation(program,'unitScale');
+  function observe(transform={}){
+    const {x=0,y=0,z=0,basis,scale=1}=transform;
+    // GLSL reads the row-major camera basis as its transpose, the inverse
+    // rotation needed to follow the latest registered camera.
+    gl.uniformMatrix3fv(orientation,false,basis?basis.flat():[1,0,0,0,1,0,0,0,1]);
+    gl.uniform3f(origin,x,y,z);gl.uniform1f(unit,scale);
+  }
   gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(uv);
   const buffers=[],touches=new Map();
   let yaw=0,pitch=0,magnification=1,token=0,frame,request;
@@ -189,9 +201,7 @@ export function surfaceViewer(canvas){
   function reset(){yaw=pitch=0;magnification=1;repaint();}
   function clear(){
     token++;touches.clear();
-    for(const m of buffers){
-      gl.deleteTexture(m.texture);gl.deleteBuffer(m.p);gl.deleteBuffer(m.uv);gl.deleteBuffer(m.tri);
-    }
+    for(const m of buffers)release(m);
     buffers.length=0;
   }
   function upload(data,target=gl.ARRAY_BUFFER){
@@ -199,21 +209,42 @@ export function surfaceViewer(canvas){
     gl.bindBuffer(target,buffer);gl.bufferData(target,data,gl.STATIC_DRAW);
     return buffer;
   }
+  function release(m){
+    gl.deleteTexture(m.texture);gl.deleteBuffer(m.p);gl.deleteBuffer(m.uv);gl.deleteBuffer(m.tri);
+  }
+  function prepare(m,image){
+    const texture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
+    return {texture,p:upload(m.positions),uv:upload(m.uv),tri:upload(m.triangles,gl.ELEMENT_ARRAY_BUFFER),n:m.triangles.length};
+  }
+  // Retain uploaded geometry when the scanner appends a new observation.
+  function stream(anchor,parts,create){
+    observe(parts.at(-1).transform);
+    const keep=new Set(parts.map(item=>item.part));
+    if(frame!==anchor){clear();frame=anchor;reset();}
+    for(let j=buffers.length-1;j>=0;j--){
+      if(!keep.has(buffers[j].key))release(buffers.splice(j,1)[0]);
+    }
+    for(const item of parts){
+      if(buffers.some(m=>m.key===item.part))continue;
+      const {mesh,image}=create(item);
+      buffers.push({...prepare(mesh,image),key:item.part});
+    }
+    repaint();
+  }
   async function show(group,source){
-    clear();frame=group[0];reset();
+    clear();observe();frame=group[0];reset();
     const current=token,maxSide=Math.min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),Math.floor(Math.sqrt(10000000/group.length)));
     for(const m of group){
       const image=await photograph(source(m.index),maxSide);
       if(current!==token){image.width=1;return;}
-      const texture=gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D,texture);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
+      buffers.push(prepare(m,image));
       image.width=1;
-      buffers.push({texture,p:upload(m.positions),uv:upload(m.uv),tri:upload(m.triangles,gl.ELEMENT_ARRAY_BUFFER),n:m.triangles.length});
       repaint();
     }
   }
@@ -234,7 +265,7 @@ export function surfaceViewer(canvas){
     pitch=Math.max(-limit,Math.min(limit,pitch+(e.clientY-old[1])*speed/canvas.clientHeight));repaint();
   };
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touches.delete(e.pointerId);
-  return {show,zoom,reset,dispose(){
+  return {show,stream,clear,zoom,reset,dispose(){
     clear();cancelAnimationFrame(request);observer.disconnect();gl.deleteProgram(program);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }};

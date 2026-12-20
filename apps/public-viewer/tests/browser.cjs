@@ -88,11 +88,33 @@ async function verifyScanner(b,fixture) {
   await b.until(()=>b.evaluate('!!document.querySelector(".scan-mini:not([hidden])")'),'Live 3D preview unavailable.',18000);
   await press('scan-live');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-live]").getAttribute("aria-expanded")'),'true');
+  await b.call(()=>{
+    const select=document.querySelector('[name=scan-display]');
+    select.value='support';select.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.call(()=>{
+    const c=document.querySelector('.scan-mini canvas');
+    if(c.hidden||!c.width||!c.height)return false;
+    const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    let samples=0;
+    for(let i=0;i<pixels.length;i+=4){
+      const rgb=(pixels[i]<<16)+(pixels[i+1]<<8)+pixels[i+2];
+      if(rgb===0x07141c)continue;
+      if(rgb!==0xf8892d&&rgb!==0x37e1a4)return false;
+      samples++;
+    }
+    return samples>20;
+  }),'Support must use the observation count of each point.',8000);
+  await b.call(()=>{
+    const select=document.querySelector('[name=scan-display]');
+    select.value='surface';select.dispatchEvent(new Event('change'));
+  });
   await press('scan-live');
   await press('scan-finish');
   await b.until(()=>b.evaluate('!!document.querySelector("[name=preview-ply]:enabled")'),'A lateral sweep should yield a local PLY.',18000);
   const text=await b.evaluate('document.querySelector(".st-scan-preview aside strong").textContent');
   assert(text.includes('puntos'));
+  assert(await b.evaluate('!!document.querySelector("[name=scan-save-scene]:not([hidden])")'));
   await b.call(()=>{
     const colors=document.querySelector('.st-scan-preview main select');
     colors.value='path';colors.dispatchEvent(new Event('change'));
@@ -102,6 +124,7 @@ async function verifyScanner(b,fixture) {
   await press('scan-rebuild');
   await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-glb]:not([hidden])")'),'Missing textured surface from original views.',30000);
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/puntos/);
+  assert(await b.evaluate('!!document.querySelector("[name=scan-save-model]:not([hidden])")'));
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
   await b.call(()=>document.querySelector('.scan-model header button').click());

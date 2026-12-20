@@ -1,5 +1,5 @@
 'use strict';
-const {frameScore,encode,open:openCamera}=require('../../../scene-capture/CameraScanner.cjs');
+const {frameScore,videoReference,encode,open:openCamera}=require('../../../scene-capture/CameraScanner.cjs');
 const movie=require('../../../navigation-ui/LocalVideo.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
 const settings=[
@@ -74,17 +74,12 @@ async function extract(file,options,signal,update){
     for(let i=0;i<count;i++){
       update('Seleccionando fotogramas · '+(i+1)+' / '+count);
       const time=from+(to-from)*(i+.5)/count;
-      await movie.seek(video,time,signal);signal.throwIfAborted();
-      let best=frameScore(ctx,video,prior);
       if(options.filter){
-        // Compare two close instants for each station before JPEG encoding.
-        await movie.seek(video,time+Math.min(.08,(to-from)/count*.25),signal);
-        const other=frameScore(ctx,video,prior);
-        if(other.detail>best.detail&&other.delta>=1.2||best.delta<1.2)best=other;
-        else await movie.seek(video,time,signal);
-        if(best.delta<1.2||best.detail<1)continue;
-      }
-      signal.throwIfAborted();prior=best.pixels;
+        const best=await videoReference(ctx,video,prior,time,(to-from)/count,movie.seek,signal);
+        if(!best)continue;
+        prior=best.pixels;
+      }else await movie.seek(video,time,signal);
+      signal.throwIfAborted();
       tone(video,canvas,w,h,options.recipe);
       const selected=await encode(canvas,'Fotograma-'+String(i+1).padStart(4,'0')+'.jpg');
       bytes+=selected.size;

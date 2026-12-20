@@ -151,7 +151,7 @@
 .st-guided .scan-track [data-state=ok] small:after { content:" ✓"; color:#79ffd5; }
 .st-guided footer button,.st-guided footer select { min-height:46px; }
 .st-guided footer [name=scan-shutter] { min-width:0; }
-.st-scan-preview main canvas.scan-density { pointer-events:none; object-fit:contain; }
+.st-scan-preview main canvas.scan-density { pointer-events:auto; object-fit:contain; }
 .st-scan-preview [name=scan-coverage] { position:absolute; top:6px; right:6px; background:#092332e8; }
 .st-scan-preview aside button { margin:8px 0; }
 .st-scan-preview [name=scan-repair] { color:#ffce8e; }
@@ -231,3 +231,13 @@
  .st-guided [name=scan-ar] { font-size:12px; padding:5px; }
  .st-guided .scan-mini [name=scan-live] { font-size:11px; }
 }
+
+.st-guided main .scan-mini canvas[hidden] { display:none; }
+.st-guided .scan-mini.is-open>div { flex-wrap:wrap; align-items:center; gap:4px; }
+.st-guided .scan-mini.is-open label { display:flex; margin:0; }
+.st-guided .scan-mini.is-open :is(button,select) { font-size:13px; min-height:34px; padding:4px 7px; }
+
+.scan-repair-area { border:1px solid #3a7b7b; border-radius:10px; margin:10px 0; padding:8px; min-width:0; }
+.scan-repair-area legend { color:#90edda; }
+.scan-repair-area label { display:flex; gap:8px; align-items:center; }
+.scan-repair-area select { flex:1; min-width:0; }

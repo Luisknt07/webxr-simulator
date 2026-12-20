@@ -1359,3 +1359,6 @@ body:has(.vehicle-navigation-display[data-expanded="true"]:not([hidden])) .publi
   .st-geometry footer span { font-size:12px; }
   .st-geometry aside .st-geo-limits input[type=number] { font-size:16px; }
 }
+
+.ed-studio .ed-training-frame { display:grid; gap:7px; border:1px solid #6d99a066; border-radius:10px; padding:10px; }
+.ed-studio .ed-training-frame canvas { width:100%; max-height:32dvh; display:block; object-fit:contain; border-radius:6px; }

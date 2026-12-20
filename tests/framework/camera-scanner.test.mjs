@@ -1,3 +1,6 @@
+import {sector,sparseSector,extendSector,undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
+import {sceneCameras,encodeScene} from '../../packages/scene-capture/ScanScene.mjs';
+import twins from '../../packages/tools/editor/src/TwinPackage.cjs';
 import {DepthMap,PhotoMap,PointMap,readDepth,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
 import {ownedKeys} from '../../packages/scene-capture/ScanStore.mjs';
 import test from 'node:test';
@@ -396,4 +399,56 @@ test('depth uses the asymmetric projection and a second consistent frame, exclud
   assert.match(ply,/metres - not surveyed/);
   assert.match(ply,/vertex 900/);
   assert.deepEqual(ownedKeys({routes:[],depthModels:[{id:'local-depth'}]}),['local-depth']);
+});
+
+test('selected patches densify an observed three-camera sector and undo without altering the original',()=>{
+  const frames=[-1,0,1].map(i=>sweep(i,0,320,240));
+  const base=liveSurface(frames);
+  const dense=liveSurface(frames,48000);
+  const region=14;
+  assert.equal(extendSector(base,{...dense,focal:base.focal*2},region,[]),undefined);
+  assert.equal(extendSector(base,{...dense,observed:new Uint8Array(dense.count)},region,[]),undefined);
+  const fixed=extendSector(base,dense,region,['left','right']);
+  assert(fixed.count>base.count+100);
+  for(let i=base.count;i<fixed.count;i++){
+    assert.equal(sector(fixed.uv[2*i],fixed.uv[2*i+1]),region);
+    assert(fixed.observed[i]);
+  }
+  assert(fixed.triangles.every(i=>i>=0&&i<fixed.count));
+  assert.deepEqual(undoRepair(fixed),base);
+  assert.equal(sparseSector({tiles:Uint16Array.from({length:24},(_,i)=>i===6?0:55)}),6);
+});
+
+test('camera and AR captures reopen as private editable Studio twins with normalized camera axes',async()=>{
+  const map=new PointMap(.005,20);
+  map.add(-1,-1,-3,120,125,128);
+  map.add(1,1,-5,100,150,200);
+  const basis=[[0,0,1],[0,1,0],[-1,0,0]];
+  const part={width:320,height:240,focal:300};
+  const poses=sceneCameras([{index:2,part,transform:{basis,x:0,y:0,z:0,scale:1}}]);
+  const signal=new AbortController().signal;
+  const photo=()=>new Blob(['image']);
+  const packageFile=await encodeScene(map,poses,photo,signal);
+  const saved=await twins.open(packageFile);
+  const restored=saved.restore(saved.files.map((f,i)=>({id:'asset'+i,path:f.name}))).pointCloud;
+  assert.equal(restored.shared,false);
+  assert.equal(restored.views.length,1);
+  assert.deepEqual(restored.views[0].pos,[0,0,2]);
+  assert.deepEqual(restored.views[0].target,[-.08,0,2]);
+  assert.equal(restored.views[0].photo.asset,'asset1');
+  assert.deepEqual(restored.views[0].photo.right,[0,0,-1]);
+  assert.equal(restored.survey,undefined);
+  const ar=await twins.open(await encodeScene(map.snapshot(),poses,null,signal));
+  assert.equal(ar.files.length,1);
+  assert.equal(ar.restore([{id:'ar',path:'spatial.ply'}]).pointCloud.views[0].photo,undefined);
+  await assert.rejects(encodeScene(map,poses,photo,AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('video import chooses the sharp usable frame and respects cancellation before a second decode',async()=>{
+  let time=0;
+  const ctx={drawImage(){},getImageData(){return {data:time===1?new Uint8ClampedArray(128*80*4).fill(90):sweep(1,0,128,80).data};}};
+  const seek=async(_,t)=>{time=t;};
+  assert((await scanner.videoReference(ctx,{},null,1,.25,seek,new AbortController().signal)).detail>1);
+  assert(time>1);
+  await assert.rejects(scanner.videoReference(ctx,{},null,1,.25,seek,AbortSignal.abort()),{name:'AbortError'});
 });

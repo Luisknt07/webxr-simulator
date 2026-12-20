@@ -74,6 +74,29 @@ function assess(sample,previous,live=false){
   return {...motion,light,warning,ready:!warning};
 }
 
+// Choose a keyframe before JPEG encoding. Retain the best usable view
+// even when rapid motion means the overlap estimate is unavailable.
+async function videoReference(ctx,video,prior,time,interval,seek,signal){
+  const score=sample=>{
+    if(sample.delta<1.2||sample.detail<1)return -1;
+    const {light,overlap}=assess(sample,prior,true);
+    const exposure=light<38||light>227 ? .45:1;
+    const continuity=!prior?1:overlap==null||overlap<.68 ? .55:overlap>.985 ? .68:1;
+    return sample.detail*exposure*continuity;
+  };
+  await seek(video,time,signal);
+  signal.throwIfAborted();
+  const a=frameScore(ctx,video,prior),first=score(a);
+  await seek(video,time+Math.min(.08,interval*.25),signal);
+  signal.throwIfAborted();
+  const b=frameScore(ctx,video,prior),second=score(b);
+  if(second<0&&first<0)return;
+  if(second>=first)return b;
+  await seek(video,time,signal);
+  signal.throwIfAborted();
+  return a;
+}
+
 const budget=256*1024*1024,clipBudget=128*1024*1024;
 // Store numbered, already-compressed photographs without decoding them or
 // retaining another whole batch in RAM. One bounded local job fits ZIP32.
@@ -399,7 +422,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       if(closed||epoch!==token)return;
       if(preview){
         if(automatic&&viewCount()>=2)guide.textContent='Verificando la nueva vista en 3D…';
-        const added=await project.append(file,stillSize?null:canvas,stillSize?null:sample,automatic);
+        const added=await project.append(file,stillSize?null:canvas,stillSize?null:sample,automatic||!!recorder);
         if(!added){last=Date.now();status.textContent=project.retryReason||'Vista repetida. Desplázate un poco más.';return;}
         last=Date.now();
         if(viewCount()>=maxFrames){
@@ -524,4 +547,4 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   if(!preview)status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;
 }
-module.exports={open,assess,trackPatches,photoArchive,archive,frameScore,encode};
+module.exports={open,assess,videoReference,trackPatches,photoArchive,archive,frameScore,encode};

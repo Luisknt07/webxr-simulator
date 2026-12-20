@@ -89,7 +89,8 @@ function consistent(last,X,Y,Z){
 // Every accepted depth sample must agree with a second exposure in the
 // same tracked space. Skip discontinuities to avoid trailing double edges.
 export class DepthMap extends PointMap {
-  constructor(){super(.014,360000);this.colored=false;}
+  constructor(){super(.014,360000);this.colored=false;this.views=[];}
+  snapshot(){return {...super.snapshot(),views:this.views.slice()};}
   integrate(frame,color){
     const {width:w,height:h,projection:p,pose:m,depth}=frame;
     const last=this.last;
@@ -123,6 +124,13 @@ export class DepthMap extends PointMap {
       const k=scratch[i+3],d=depth[k],f=Math.min(1,d/6);
       this.add(scratch[i],scratch[i+1],scratch[i+2],
         color?color[k*4]:75+95*f,color?color[k*4+1]:230-75*f,color?color[k*4+2]:185+65*f);
+    }
+    const view={eye:m.slice(12,15),forward:m.slice(8,11).map(x=>-x),index:this.frames-1};
+    const prior=this.views.at(-1);
+    if(!prior||Math.hypot(...view.eye.map((x,i)=>x-prior.eye[i]))>.22||
+      view.forward.reduce((dot,x,i)=>dot+x*prior.forward[i],0)<.975){
+      if(this.views.length===48)this.views=this.views.filter((_,i)=>i%2===0);
+      this.views.push(view);
     }
     if(color)this.colored=true;
     this.last=frame;

@@ -303,17 +303,36 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan=False):
     return 0
 
 
-def evaluate(root):
-    """Compare RGB renders against identical held-out cameras at each step.
-    Geometry/calibration uses the full batch. These are photometric scores
-    for selecting the training duration, never a measure of physical scale.
-    """
+def appearance(ref, test):
+    """RGB PSNR, block SSIM on luminance and a 6 by 4 map of local disagreement."""
+    delta = (test.astype(np.float32) - ref) / 255.
+    squared = np.mean(delta*delta, axis=2)
+    psnr = round(float(-10*np.log10(max(np.mean(squared), 1e-8))), 2)
+    h, w = (s//8*8 for s in ref.shape[:2])
+
+    def blocks(image):
+        y = image[:h, :w, :3].astype(np.float32) @ np.array([.299, .587, .114], np.float32)/255
+        return y.reshape(h//8, 8, w//8, 8).transpose(0, 2, 1, 3).reshape(-1, 64)
+    a, b = blocks(ref), blocks(test)
+    ma, mb = a.mean(1), b.mean(1)
+    a -= ma[:, None]
+    b -= mb[:, None]
+    ssim = ((2*ma*mb+.0001)/(ma*ma+mb*mb+.0001)
+            * (2*(a*b).mean(1)+.0009)/((a*a).mean(1)+(b*b).mean(1)+.0009))
+    cells = [round(float(np.sqrt(tile.mean())), 4)
+             for row in np.array_split(squared, 4) for tile in np.array_split(row, 6, axis=1)]
+    return psnr, round(float(ssim.mean()), 5), cells
+
+
+def evaluate(root, detail=False):
+    """Select the fit duration on held-out colours, with all poses calibrated."""
     images = {p.stem: p for p in (root / "dataset/images").iterdir()
               if p.is_file() and p.stem.isdigit() and p.suffix in (".jpg", ".png")}
-    scores = []
+    scores, regions = [], {}
     expected = None
-    for step in (1500, 3000, 4500, 6000):
-        views = {}
+    for step in range(1, 5):
+        step *= 1500 if detail else 750
+        views, structural, maps = {}, {}, {}
         for render in sorted((root / f"eval_{step}").glob("*.png")):
             key = render.stem
             if key not in images:
@@ -322,22 +341,30 @@ def evaluate(root):
             test = sfm.Bitmap.read(render, True).to_array()
             if ref.shape != test.shape or ref.size == 0:
                 raise ValueError("Mismatched evaluation frame")
-            # Use normalized 8-bit RGB and the same weighting per camera.
-            mse = np.mean(np.square((test.astype(np.float32) - ref) / 255.))
-            views[int(key) + 1] = round(float(-10 * np.log10(max(mse, 1e-8))), 2)
+            index = int(key)+1
+            views[index], structural[index], maps[index] = appearance(ref, test)
         if len(views) < 2 or (expected is not None and views.keys() != expected):
             raise ValueError("Incomplete comparison")
         expected = views.keys()
+        weak = min(views, key=views.get)
+        regions[step] = maps[weak]
         scores.append({"step": step, "psnr": round(float(np.mean(list(views.values()))), 2),
-                       "weakest": min(views, key=views.get), "minimum": min(views.values())})
-    best = max(scores, key=lambda item: item["psnr"])
-    report = {**best, "reserved": len(expected), "samples": scores}
+                       "ssim": round(float(np.mean(list(structural.values()))), 5),
+                       "weakest": weak, "minimum": views[weak]})
+    # Treat tiny changes in the mean as ties. Prefer detail and the worst
+    # camera in that band, then the earlier stage if both scores match.
+    top = max(s["psnr"] for s in scores)
+    best = max((s for s in scores if s["psnr"] >= top-.15),
+               key=lambda s: (round(s["ssim"], 3), s["minimum"], -s["step"]))
+    grid = regions[best["step"]]
+    report = {**best, "reserved": len(expected), "samples": scores,
+              "residuals": grid, "region": int(np.argmax(grid))}
     (root / "quality.json").write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--evaluate"]:
-        evaluate(Path.cwd())
+    if sys.argv[1:] in (["--evaluate"], ["--evaluate", "--detail"]):
+        evaluate(Path.cwd(), "--detail" in sys.argv)
         sys.exit(0)
     sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:], "--scan" in sys.argv[3:],
                   "--shared-lens" in sys.argv[3:]))

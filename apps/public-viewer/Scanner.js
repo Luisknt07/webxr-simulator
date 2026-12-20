@@ -1,3 +1,6 @@
+import {sector,sparseSector} from '../../packages/scene-capture/ScanRepair.mjs';
+import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
+import {liveSurfaceView} from './LiveSurface.js';
 import {depthLibrary} from './DepthScan.js';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
@@ -51,25 +54,33 @@ function mountCamera(session,ui){
   const mini=node('div',undefined,stage);mini.className='scan-mini';
   const overview=node('canvas',undefined,mini);
   const cloud=pointView(overview);
+  const skin=node('canvas',undefined,mini);
+  const mesh=liveSurfaceView(skin,session);
+  const activeViewer=()=>skin.hidden?cloud:mesh;
+  skin.hidden=true;
   const miniLabel=button(mini,'',expand);
   miniLabel.name='scan-live';miniLabel.setAttribute('aria-label','Ampliar nube 3D durante la captura');
   const actions=node('div',undefined,mini);
+  const display=select(actions,'',[{value:'surface',label:'Textura'},{value:'rgb',label:'Puntos'},{value:'support',label:'Respaldo'}],'surface');
+  display.name='scan-display';display.setAttribute('aria-label','Representación 3D en vivo');
   const caption=node('small','',mini);
-  button(actions,'−',()=>cloud.zoom(.82));
-  button(actions,'+',()=>cloud.zoom(1.22));
-  button(actions,'Centrar',cloud.reset);
+  display.onchange=()=>{current=null;session.render();};
+  button(actions,'−',()=>activeViewer().zoom(.82));
+  button(actions,'+',()=>activeViewer().zoom(1.22));
+  button(actions,'Centrar',()=>activeViewer().reset());
   button(actions,'Volver',expand);
   mini.onclick=e=>{if(!expanded&&e.target===caption)expand();};
-  overview.onclick=()=>{if(!expanded)expand();};
+  skin.onclick=overview.onclick=()=>{if(!expanded)expand();};
   let current,previousMap,expanded=false,summary='';
   function expand(){
     expanded=!expanded;
     mini.classList.toggle('is-open',expanded);
+    if(fusion.map&&skin.hidden){current=null;session.render();}
     miniLabel.setAttribute('aria-expanded',String(expanded));
     miniLabel.textContent=summary;
     miniLabel.setAttribute('aria-label',expanded?'Reducir la nube':'Ampliar la nube');
   }
-  session.signal.addEventListener('abort',()=>cloud.dispose(),{once:true});
+  session.signal.addEventListener('abort',()=>{cloud.dispose();mesh.dispose();},{once:true});
   const reference=button(stage,'Superponer',()=>{
     ghost.hidden=!ghost.hidden;
     reference.textContent=ghost.hidden?'Superponer':'Ocultar guía';
@@ -222,18 +233,21 @@ function mountCamera(session,ui){
     if(!map?.size){
       current=previousMap=null;
       if(expanded)expand();
-      cloud.set(null);
+      cloud.set(null);mesh.update(null);
     }else{
       const latest=group.parts.at(-1).part;
       if(current!==latest||previousMap!==map){
         current=latest;previousMap=map;
         const anchor=group.parts[0].part;
-        cloud.set(map,anchor);
+        const textured=display.value==='surface'&&mesh.update(group);
+        overview.hidden=textured;skin.hidden=!textured;
+        if(!textured)cloud.set(map,expanded?null:anchor,display.value==='support'?'support':'rgb');
       }
       const many=progress.groups.length>1;
       summary=map.size.toLocaleString('es-EC')+' puntos';
       miniLabel.textContent=summary;
-      caption.textContent='Vistas '+(group.first+1)+'–'+(group.last+1)+(many?' · '+progress.groups.length+' partes':'');
+      caption.textContent=(display.value==='support'?'Ámbar · un tramo. Verde · varios. ':skin.hidden?'Puntos · ':'Textura · ')+
+        (group.first+1)+'–'+(group.last+1)+(many?' · '+progress.groups.length+' partes':'');
       if(!session.model&&!done&&!progress.pending){
         report.textContent=many?progress.groups.length+' partes · Revisar':progress.ready?(session.store.temporary?'Nube 3D temporal':'Nube 3D enlazada'):'Nube 3D parcial';
       }
@@ -388,14 +402,34 @@ function review(session,mode='cloud',index=session.shots.length-1){
   overlay.className='scan-density';overlay.width=600;overlay.height=400;
   overlay.setAttribute('aria-hidden','true');
   const coverage=button(stage,'Cobertura',()=>{
-    showCoverage=!showCoverage;render();
+    pause();showCoverage=!showCoverage;render();
   });
   coverage.name='scan-coverage';
+  let inspected,selectedSector;
+  overlay.onclick=e=>{
+    const box=overlay.getBoundingClientRect();
+    const scale=Math.min(box.width/overlay.width,box.height/overlay.height);
+    const u=.5+(e.clientX-box.left-box.width/2)/(overlay.width*scale);
+    const v=.5+(e.clientY-box.top-box.height/2)/(overlay.height*scale);
+    if(u>=0&&v>=0&&u<=1&&v<=1){
+      pause();selectedSector=sector(u,v);render();
+    }
+  };
   function showDensity(part){
     coverage.hidden=mode!=='photos'||!part;
     overlay.hidden=coverage.hidden||!showCoverage;
     coverage.textContent=showCoverage?'Ocultar cobertura':'Cobertura';
+    repairArea.hidden=overlay.hidden||session.locked||!part?.observed||!part.uv;
     if(overlay.hidden)return;
+    if(inspected!==index){
+      inspected=index;selectedSector=part.patch?.region??sparseSector(part)??14;
+    }
+    area.value=String(selectedSector);
+    undo.hidden=!part.patch;
+    improve.textContent=part.patch?'Sustituir mejora de esta vista':'Reconstruir zona';
+    const corrected=part.patch&&part.patch.region===selectedSector;
+    areaInfo.textContent=corrected?'Zona reforzada · '+(part.count-part.patch.count)+' muestras nuevas. Guarda desde Nube 3D.':
+      'Fila '+(1+Math.floor(selectedSector/6))+' · columna '+(1+selectedSector%6)+' · '+part.tiles[selectedSector]+' muestras.';
     overlay.height=Math.round(overlay.width*part.height/part.width);
     const ctx=overlay.getContext('2d');
     const w=overlay.width/6,h=overlay.height/4;
@@ -406,12 +440,38 @@ function review(session,mode='cloud',index=session.shots.length-1){
       ctx.fillRect(x,y,w,h);
       ctx.strokeStyle=value<threshold?'#ffca76':'#b2ffea99';
       ctx.lineWidth=1.5;ctx.strokeRect(x+1,y+1,w-2,h-2);
+      if(selectedSector===cell&&!repairArea.hidden){
+        ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.strokeRect(x+3,y+3,w-6,h-6);
+      }
     }
   }
   const loading=node('p','',stage);loading.setAttribute('role','status');
   const hint=node('small','',main);
   const side=node('aside',undefined,dialog);
   const stats=node('strong','',side);
+  const repairArea=node('fieldset',undefined,side);
+  repairArea.className='scan-repair-area';
+  node('legend','Mejorar una zona',repairArea);
+  const area=select(repairArea,'Zona',Array.from({length:24},(_,i)=>({
+    value:String(i),label:'Fila '+(Math.floor(i/6)+1)+' · columna '+(i%6+1)
+  })),'0');
+  area.name='scan-sector';
+  area.onchange=()=>{pause();selectedSector=Number(area.value);render();};
+  const areaInfo=node('small','',repairArea);
+  async function revise(region){
+    pause();
+    improve.disabled=undo.disabled=erase.disabled=area.disabled=true;
+    notify('Comparando otros ángulos de la vista '+(index+1)+'…');
+    try{
+      const n=await session.improve(index,region,saving.signal);
+      notify(n?'Se añadieron '+n+' muestras en la nube. Guarda la escena desde Nube 3D.':'Se restauró la zona original.');
+    }catch(e){if(!saving.signal.aborted)notify(e.message);}
+    finally{improve.disabled=undo.disabled=erase.disabled=area.disabled=false;}
+  }
+  const improve=button(repairArea,'Reconstruir zona',()=>revise(selectedSector));
+  improve.name='scan-refine';improve.className='primary';
+  const undo=button(repairArea,'Deshacer mejora',()=>revise(null));
+  undo.name='scan-restore';
   const build=button(side,'Reconstruir en 3D',()=>{
     const target=mode==='photos'?index:undefined;
     close();rebuild(session,{node,button},target);
@@ -441,6 +501,17 @@ function review(session,mode='cloud',index=session.shots.length-1){
   });
   erase.name='scan-remove';
   node('small','Profundidad relativa, sin escala física. Cada nube reúne solo los tramos que se pudieron enlazar.',side);
+  const scene=button(side,'Guardar escena para Studio',async()=>{
+    if(!group||scene.disabled)return;
+    scene.disabled=true;
+    const refs=session.shots.map(id=>session.assets.get(id).file);
+    try{await saveScene(fusion.sync(group),session,i=>refs[i],sceneCameras(group.parts),saving.signal,notify);}
+    catch(e){if(!saving.signal.aborted)notify(e.message);}
+    finally{scene.disabled=false;}
+  });
+  scene.name='scan-save-scene';scene.className='primary';
+  const saving=new AbortController();
+  side.insertBefore(scene,build);
   const originals=button(side,'Guardar ruta ZIP',async()=>{
     originals.disabled=true;
     try{await saveOriginals(session,false,notify);}
@@ -469,7 +540,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
   function close(){
     session.signal.removeEventListener('abort',close);
     session.redraw=null;
-    pause();view.dispose();
+    pause();saving.abort();view.dispose();
     if(url)URL.revokeObjectURL(url);
     dialog.close();dialog.remove();
   }
@@ -504,6 +575,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
     feedback.textContent=issues.length&&!photos?coveredSummary(session.progress,n)+'. Prueba la reconstrucción con originales antes de repetir fotos.':message;
     canvas.hidden=photos||!next;loading.hidden=photos||!!next;
     loading.textContent=pending?'Calculando…':'Añade vistas con más detalle y desplazamiento lateral.';
+    scene.hidden=photos||!map?.size;
     colors.disabled=ply.disabled=!map?.size;ply.hidden=photos;
     controls.forEach(b=>b.disabled=!next);
     if(photos){
@@ -512,9 +584,11 @@ function review(session,mode='cloud',index=session.shots.length-1){
         if(url)URL.revokeObjectURL(url);
         url=URL.createObjectURL(session.assets.get(key).file);photo.src=url;shown=key;
       }
-      const section=list.find(g=>g.first<index&&index<g.last)?.parts.find(p=>p.index+1===index);
+      const partIndex=list.findIndex(g=>g.first<index&&index<g.last);
+      if(partIndex>=0)part=partIndex;
+      const section=list[partIndex]?.parts.find(p=>p.index+1===index);
       showDensity(section?.part);
-      hint.textContent=!overlay.hidden?'Ámbar indica pocas coincidencias en esta foto. Verde indica mayor cobertura.':
+      hint.textContent=!overlay.hidden?'Ámbar indica poco detalle. Toca la zona que quieras mejorar.':
         coverageHint(section?.part.tiles)||(session.locked?'Ruta cerrada. Puedes reabrirla en Proyecto.':
         'Elige la referencia anterior al hueco y pulsa Añadir después.');
     }else{

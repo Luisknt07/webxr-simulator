@@ -306,16 +306,16 @@ test('few views compares held-out renders and refits every calibrated photo at t
   const job={dir,profile:'few',stats:{aligned:16}};
   await pipeline.train(job,async(job,program,args)=>{
     calls.push(args);
-    if(args.includes('--evaluate'))fs.writeFileSync(path.join(dir,'quality.json'),JSON.stringify({step:4500,psnr:23.5,reserved:4}));
+    if(args.includes('--evaluate'))fs.writeFileSync(path.join(dir,'quality.json'),JSON.stringify({step:1500,psnr:23.5,reserved:4}));
   });
   assert.equal(calls.length,3);
   assert.ok(calls[0].includes('--eval-split-every'));
   assert.ok(calls[1].includes('--evaluate'));
-  assert.equal(calls[2][calls[2].indexOf('--total-steps')+1],'4500');
+  assert.equal(calls[2][calls[2].indexOf('--total-steps')+1],'1500');
   assert.equal(calls[2].includes('--eval-split-every'),false);
   assert.equal(calls[2].at(-1),'tour.ply');
   assert.equal(job.stats.validation.reserved,4);
-  assert.equal(job.stats.trainingSteps,4500);
+  assert.equal(job.stats.trainingSteps,1500);
 });
 
 test('few views keeps all training photos for small batches and never refits cancelled validation',async t=>{
@@ -340,4 +340,46 @@ test('the few-view preset requires 5 to 24 perspective images and a Gaussian job
   for(const opts of [{total:4},{total:25},{mode:'sphere'},{mode:'aerial'},{output:'points'}])
     await assert.rejects(create(opts),e=>e.status===400);
   assert.equal((await create({total:24})).profile,'few');
+});
+
+test('only the owner sees complete PNG checkpoints and a cancelled capture loses the preview',async t=>{
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const {send,dataDir}=service(t,async job=>{
+    job.state='validating';
+    await gate;
+    job.result={photos:[],views:[],size:10};
+  });
+  const {id}=await send('POST','',{profile:'few',total:10});
+  const url='/'+id;
+  for(let i=0;i<10;i++)await send('POST',url+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
+  try{
+    const dir=path.join(dataDir,'photo-jobs',id,'eval_750');
+    fs.mkdirSync(dir);
+    const frame=path.join(dir,'0000.png');
+    fs.writeFileSync(frame,Buffer.alloc(54));
+    assert.equal((await send('GET')).job.preview,undefined);
+    fs.appendFileSync(frame,Buffer.from('0000000049454e44ae426082','hex'));
+    assert.deepEqual((await send('GET')).job.preview,{step:750,index:0});
+    await assert.rejects(send('GET',url+'/preview',null,'bob'),e=>e.status===404);
+    await send('DELETE',url);
+    await assert.rejects(send('GET',url+'/preview'),e=>e.status===404);
+  }finally{release();await wait(60);}
+});
+
+test('detail validation keeps the longer fit and reserves the comparison render independently of originals',async t=>{
+  const dir=temporary(t),job={dir,profile:'fewDetail',stats:{aligned:16},total:16};
+  const calls=[];
+  await pipeline.train(job,async(j,program,args)=>{
+    calls.push(args);
+    if(args.includes('--evaluate')){
+      fs.mkdirSync(path.join(dir,'eval_3000'));
+      fs.writeFileSync(path.join(dir,'eval_3000','0005.png'),'held out');
+      fs.writeFileSync(path.join(dir,'quality.json'),JSON.stringify({step:3000,psnr:23,weakest:6,reserved:4}));
+    }
+  });
+  assert.equal(calls[0][calls[0].indexOf('--total-steps')+1],'6000');
+  assert(calls[1].includes('--detail'));
+  assert.deepEqual(job.preview,{index:5,step:3000,selected:true});
+  assert.equal(fs.readFileSync(path.join(dir,'comparison.png'),'utf8'),'held out');
 });

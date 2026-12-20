@@ -487,7 +487,7 @@ function colorsFor(mesh,data,tiles){
 // Run on a reduced image pyramid while the user captures the next shot.
 // Keep enough information to validate the relative pose against the next
 // window. RGB comes directly from the middle exposure.
-export function liveSurface(frames){
+export function liveSurface(frames,budget=13000){
   const {width,height,data}=frames[1];
   if(frames.length!==3||frames.some(f=>f.width!==width||f.height!==height))return;
   const ref=pyramid(frames[1]),features=landmarks(ref);
@@ -498,7 +498,7 @@ export function liveSurface(frames){
   const set=baselines(pairs,Math.max(width,height));
   if(!set)return;
   const {alignment,views,factor}=set;
-  const mesh=reconstruct(ref[0],alignment,factor,13000);
+  const mesh=reconstruct(ref[0],alignment,factor,budget);
   if(!mesh)return;
   const focal=mesh.focal;
   const {positions,count,grid,cols,rows,spacing,coverage}=mesh;
@@ -509,7 +509,7 @@ export function liveSurface(frames){
     return {x:-axis(0),y:axis(1),z:axis(2)};
   };
   const {R,t,tracks}=views[1];
-  return {width,height,focal,positions,count,rgb,observed:mesh.observed,tiles,grid,cols,rows,spacing,coverage,
+  return {width,height,focal,positions,count,rgb,uv:mesh.uv,triangles:mesh.triangles,observed:mesh.observed,tiles,grid,cols,rows,spacing,coverage,
     before:eye(0),after:eye(2),afterPose:{R,t,tracks},views:[0,1,2]};
 }
 
@@ -563,7 +563,7 @@ export function toScene(mesh,transform){
     const p=positions.subarray(k,k+3);
     for(let j=0;j<3;j++)world[k+j]=offset[j]+scale*dot(basis[j],p);
   }
-  return {...mesh,positions:world};
+  return {...mesh,positions:world,transform};
 }
 export function compose(a,b){
   const basis=a.basis.map(row=>row.map((_,j)=>row.reduce((sum,v,k)=>sum+v*b.basis[k][j],0)));

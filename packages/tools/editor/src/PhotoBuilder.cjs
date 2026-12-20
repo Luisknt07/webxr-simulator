@@ -46,17 +46,19 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   output.name='capture-output';output.onchange=render;
   const profile=select(panel,'Calidad de reconstrucción',[
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
-    {value:'few',label:'Pocas vistas · 5 a 24 fotos · 1600 px'},
+    {value:'few',label:'Pocas vistas · Ágil · 5 a 24 fotos'},
+    {value:'fewDetail',label:'Pocas vistas · Detalle · 5 a 24 fotos'},
     {value:'standard',label:'Estándar · 2048 px · 10.000 pasos'},
     {value:'fine',label:'Alta · 4096 px · 30.000 pasos'},
     {value:'native',label:'Original hasta 8K · 30.000 pasos'}
   ],'proof');
   profile.name='capture-quality';
   const labels=Array.from(profile.options,o=>o.textContent);
-  const fewInfo=node('small','Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
+  const fewMode=()=>['few','fewDetail'].includes(profile.value);
+  const fewInfo=node('small','Ambos perfiles usan hasta 1600 px. Ágil compara hasta 3000 pasos y Detalle hasta 6000. Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
   fewInfo.hidden=true;
   const memory=node('p','Conserva hasta 8192 px en el lado largo. El uso de memoria depende de las fotos y la GPU. Si se agota, selecciona Alta o reduce el lote.',panel);
-  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=profile.value!=='few';};
+  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode();};
   const survey=require('./CaptureSurvey.cjs')({panel,container,client,check,identity,endpoint,node,button,select,describe});
   const start=button(panel,'Procesar fotografías',()=>handle(upload));
   start.className='ed-photo-start';
@@ -64,6 +66,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const progress=node('progress',undefined,panel);
   progress.setAttribute('aria-label','Procesamiento de fotografías');
   const stats=node('p','',panel);
+  const comparison=trainingCard(panel,node,button,client,check);
   const label=node('label',undefined,panel);label.className='ed-photo-keep';
   const keep=node('input',undefined,label);keep.type='checkbox';keep.checked=true;keep.name='capture-keep';
   const caption=node('span','',label);
@@ -77,7 +80,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let fewAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let fewAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
@@ -95,7 +98,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const fewOption=profile.querySelector('[value=few]');
     fewOption.disabled=!fewAvailable||output.value!=='gaussian'||capture.mode()!=='photo'||
       !capture.video()&&files.length>24;
-    if(!job&&profile.value==='few'&&fewOption.disabled){profile.value='standard';profile.onchange();}
+    profile.querySelector('[value=fewDetail]').disabled=fewOption.disabled||!detailAvailable;
+    if(!job&&fewMode()&&profile.selectedOptions[0]?.disabled){profile.value='standard';profile.onchange();}
     for(const [i,option] of Array.from(profile.options).entries()){
       const text=output.value==='points'?labels[i].replace(/ · [0-9.]+ pasos$/,''):labels[i];
       if(option.textContent!==text)option.textContent=text;
@@ -113,7 +117,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     start.hidden=!!job;
   }
   function describe(value){
-    clearTimeout(timer);timer=0;job=value;
+    clearTimeout(timer);timer=0;job=value;void comparison.update(job);
     if(!job){
       status.textContent=enabled?'El modelo se calcula localmente en el servidor de Studio.':'En el servidor de Studio ejecuta npm run setup:photos y vuelve a consultar el estado.';
       stats.textContent='';download.removeAttribute('href');
@@ -136,11 +140,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       }
       const validation=job.stats?.validation;
       if(validation){
-        stats.textContent+=' Validación de color · '+validation.reserved+' vistas reservadas · '+validation.psnr+' dB PSNR medio. La vista '+validation.weakest+' fue la menos fiel. Revisa esa zona.';
+        stats.textContent+=' Validación de color · '+validation.reserved+' vistas reservadas · '+validation.psnr+' dB PSNR medio'+(validation.ssim!=null?' · SSIM por bloques '+validation.ssim.toFixed(3):'')+'. La vista '+validation.weakest+' fue la menos fiel. Revisa esa zona.';
       }else if(job.stats?.validationUnavailable){
         stats.textContent+=' No se pudo validar el color. Se usa la duración predeterminada.';
       }
-      if(job.stats?.trainingSteps&&job.profile==='few')stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
+      if(job.stats?.trainingSteps&&fewMode())stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
       if(job.stats?.trainingFailed)stats.textContent+=' Falló el entrenamiento en GPU. Se conserva la nube de puntos y sus cámaras. Prueba un perfil menor para obtener gaussianas.';
       const coverage=job.stats?.coverage;
       if(coverage){
@@ -176,7 +180,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();fewAvailable=!!state.fewViews;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
+    check();fewAvailable=!!state.fewViews;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
@@ -202,7 +206,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
-    if(profile.value==='few'&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
+    if(fewMode()&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
     const fixed=scanning&&mode==='photo'&&sharedLens.checked;
     const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed});
     if(closed||token!==version){await remove(created);return;}
@@ -304,6 +308,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(!fromArchive){routeFiles=[];routeInput.parentElement.hidden=true;routeInput.replaceChildren();}
     files=list.sort((a,b)=>order.compare(a.name,b.name));
     capture.use(files);
+    if(!fromArchive&&fewAvailable&&output.value==='gaussian'&&profile.value==='proof'&&capture.mode()==='photo'&&
+      (capture.video()?files.length===1:files.length>=5&&files.length<=24)){profile.value='few';profile.onchange();}
     sharedLens.checked=fromArchive||!!capture.video();
     info.textContent=files.length&&capture.video()?files[0].name+' · '+mb(files[0].size):files.length?files.length+' fotos · '+mb(files.reduce((n,f)=>n+f.size,0))+' · '+files[0].name+' → '+files.at(-1).name:'';
     render();
@@ -342,9 +348,77 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   container.addEventListener('studio-open-scanner',launch);
   container.addEventListener('studio-workspace-close',()=>{
     container.removeEventListener('studio-open-scanner',launch);
-    closed=true;closeInspector?.();clearTimeout(timer);request?.abort();
+    closed=true;comparison.close();closeInspector?.();clearTimeout(timer);request?.abort();
     if(job?.state==='upload'&&working)void remove(job).catch(()=>{});
   },{once:true});
   render();
   return {render};
 };
+
+// One image per completed validation stage, restricted to the current job.
+// A late fetch must never replace a newer stage or survive a user change.
+function trainingCard(panel,node,button,client,check){
+  const card=node('div',undefined,panel);
+  card.className='ed-training-frame';card.hidden=true;
+  const title=node('strong','',card),canvas=node('canvas',undefined,card);
+  canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Predicción sobre una foto reservada');
+  const hint=node('small','',card);
+  let show=true,frame,controller,stamp;
+  const toggle=button(card,'Ocultar diferencias',()=>{show=!show;draw();});
+  toggle.name='capture-error-grid';
+  function draw(){
+    if(!frame)return;
+    const {image,sample,quality}=frame;
+    const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+    ctx.drawImage(image,0,0,w,h);
+    title.textContent='Validación · vista '+(sample.index+1)+' · '+sample.step.toLocaleString('es-EC')+' pasos';
+    const cells=quality?.residuals;
+    toggle.hidden=cells?.length!==24;
+    hint.textContent=toggle.hidden?'Predicción intermedia. La imagen cambia al completar cada etapa.':
+      'Mayor diferencia en la fila '+(Math.floor(quality.region/6)+1)+', columna '+(quality.region%6+1)+
+      '. Comprueba iluminación, movimiento y solape en esa zona.';
+    if(toggle.hidden)return;
+    toggle.textContent=show?'Ocultar diferencias':'Mostrar diferencias';
+    if(!show)return;
+    const max=Math.max(.04,...cells);
+    for(const [i,value] of cells.entries()){
+      const x=i%6*w/6,y=Math.floor(i/6)*h/4;
+      ctx.fillStyle='rgba(255,145,34,'+(.52*value/max)+')';
+      ctx.fillRect(x,y,w/6,h/4);
+      if(i===quality.region){
+        ctx.lineWidth=4;ctx.strokeStyle='white';ctx.strokeRect(x+2,y+2,w/6-4,h/4-4);
+      }
+    }
+  }
+  function close(){
+    controller?.abort();controller=null;stamp=null;
+    frame?.image.close();frame=null;card.hidden=true;canvas.width=canvas.height=1;
+  }
+  async function update(job){
+    const sample=job?.preview;
+    if(!sample||job.state==='failed'){close();return;}
+    const key=[job.id,sample.step,sample.index,sample.selected].join('-');
+    if(stamp===key)return;
+    close();stamp=key;
+    controller=new AbortController();
+    const {signal}=controller;
+    let bitmap;
+    try{
+      check();
+      const response=await fetch(client.base+endpoint+'/'+job.id+'/preview',{
+        signal,credentials:'same-origin',cache:'no-store',headers:client.identityHeaders()
+      });
+      if(!response.ok)throw Error('preview');
+      bitmap=await createImageBitmap(await response.blob());
+      signal.throwIfAborted();check();
+      const s=Math.min(1,720/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.round(s*bitmap.width);canvas.height=Math.round(s*bitmap.height);
+      frame={image:bitmap,sample,quality:sample.selected?job.stats?.validation:null};
+      card.hidden=false;draw();
+    }catch{
+      bitmap?.close();
+      if(!signal.aborted)close();
+    }
+  }
+  return {update,close};
+}
