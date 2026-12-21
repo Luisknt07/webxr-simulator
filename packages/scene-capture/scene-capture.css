@@ -119,8 +119,6 @@
 .st-guided .scan-reference,.st-guided .scan-recall,.st-guided .scan-mini { position:absolute; top:8px; left:8px; background:#0a222ee6; color:#cefff6; }
 .st-guided .scan-reference { display:grid; padding:3px; gap:3px; width:104px; font-size:11px; line-height:1.25; }
 .st-guided .scan-reference img { display:block; width:100%; height:clamp(52px,10dvh,94px); object-fit:contain; background:#07141c; border-radius:7px; }
-.st-guided .scan-reference.matching { border-color:#ffcb72; color:#ffcb72; }
-.st-guided [name=scan-resume-here] { position:absolute; top:calc(clamp(52px,10dvh,94px) + 46px); left:8px; padding:6px; width:104px; background:#ffcb72; color:#07141c; }
 .st-guided .scan-recall { top:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 240px); pointer-events:none; padding:4px; border-radius:6px; }
 .st-guided .scan-recall:empty { display:none; }
 .st-guided .scan-mini { left:auto; right:8px; width:clamp(115px,28%,230px); padding:4px; border:1px solid #609e99; box-sizing:border-box; border-radius:10px; pointer-events:auto; text-align:center; }

@@ -1,3 +1,4 @@
+import {PointMap} from '../../packages/scene-capture/PointFusion.mjs';
 import {refinementPlan,replaceSurfaces} from '../../packages/scene-capture/RefineSweep.mjs';
 import {undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
@@ -6,7 +7,7 @@ import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
 import {newProject,newRoute,ownedKeys,modelKey,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
-import {routeProgress,sweepHealth,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
+import {routeProgress,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 const depthWorker=()=>new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
 const limit=160;
@@ -14,7 +15,7 @@ const bytes=256*1024*1024;
 const routeOf=project=>project.routes.find(r=>r.id===project.active);
 // Reuse the frozen camera canvas while it is available. Imported files and
 // sensor photos must be decoded, one at a time, before the same downsampling.
-const readPhoto=async(file,signal,frame,side=384)=>{
+const readPhoto=async(file,signal,frame,side=384,sample)=>{
   const info=frame||await nativePhoto.photoInfo(file);
   signal.throwIfAborted();
   const reduced=!frame&&info.width*info.height>12000000&&typeof createImageBitmap==='function';
@@ -36,7 +37,7 @@ const readPhoto=async(file,signal,frame,side=384)=>{
     const small=ctx.getImageData(0,0,canvas.width,canvas.height);
     const thumb=canvas.toDataURL('image/jpeg',.7);
     canvas.width=128;canvas.height=80;
-    const {pixels,detail}=scanner.frameScore(ctx,image);
+    const {pixels,detail}=sample||scanner.frameScore(ctx,image);
     return {file,small,thumb,pixels,detail,width:w,height:h};
   }finally{if(reduced)image.close();if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
 };
@@ -91,18 +92,19 @@ export class ScanProject {
   }
   get lastClip(){return this.assets.get(this.route.clips.at(-1));}
   get pendingDepth(){return windows(this.shots).reduce((n,key)=>n+!this.assets.get(key),0);}
-  get health(){return sweepHealth(this.shots,this.assets,this.cursor??this.shots.length);}
   get progress(){return routeProgress(this.shots,this.assets);}
-  stopOverview(){
+  stopOverview(keep=false){
     clearTimeout(this.overviewTimer);
     this.joiner?.terminate();this.joiner=null;
-    this.joined=null;this.attempted=0;
+    if(!keep)this.joined=null;
+    this.attempted=0;
   }
   overview(progress){
     const n=this.shots.length,limited=navigator.hardwareConcurrency<=4||navigator.deviceMemory<=2;
-    if(n<6||this.signal.aborted||this.building||this.model||this.cursor!==null)return;
-    if(progress.groups.length<2&&!progress.issues.length)return;
-    if(!this.joiner&&n!==this.attempted&&progress.pending<=(limited?0:2)){
+    if(n<5||this.signal.aborted||this.model||this.cursor!==null)return;
+    if(this.building)return this.joined&&n-this.joined.end<8?this.joined:null;
+    if(progress.groups.length<2&&!progress.issues.length&&progress.groups.length)return;
+    if(!this.joiner&&n!==this.attempted&&progress.pending<=(limited?1:4)){
       clearTimeout(this.overviewTimer);
       // Coalesce successive exposures. Allow the cheap three-frame worker
       // to keep running while the joint pass uses bounded copies of previews.
@@ -130,12 +132,12 @@ export class ScanProject {
           };
           worker.postMessage({overview:{frames:entries.map(e=>e.small),scores:entries.map(e=>e.detail)}});
         }catch{this.joiner?.terminate();this.joiner=null;}
-      },n-(this.attempted||0)>=6&&!limited?80:1350);
+      },n-(this.attempted||0)>=5?65:limited?950:650);
     }
     if(this.joined&&n-this.joined.end<8)return this.joined;
   }
   stopAnalysis(){
-    this.stopOverview();
+    this.resumeCapture();this.stopOverview();this.pair=this.pairKey=null;
     this.generation++;
     this.trial?.terminate();this.trial=null;
     this.worker?.terminate();this.worker=null;
@@ -161,6 +163,7 @@ export class ScanProject {
       const next=structuredClone(this.project);
       edit(next,routeOf(next));
       const route=routeOf(next),before=windows(this.shots),after=new Set(windows(route.shots));
+      if(next.active!==this.project.active||route.shots.join(':')!==this.shots.join(':'))this.resumeCapture();
       if(next.active===this.project.active){
         const retained=new Set(route.shots);
         const invalid=new Set(remove);
@@ -179,7 +182,9 @@ export class ScanProject {
       if(this.project.active!==next.active){await this.load(next);return;}
       for(const key of remove)this.assets.delete(key);
       for(const [key,value] of put)this.assets.set(key,value);
-      if(this.shots.some((key,i)=>key!==route.shots[i]))this.stopOverview();
+      if(this.shots.some((key,i)=>key!==route.shots[i])){
+        this.stopOverview();this.pair=this.pairKey=null;
+      }
       this.project=next;
       if(this.cursor!==null){
         const inserted=this.shots[this.cursor];
@@ -272,7 +277,23 @@ export class ScanProject {
     });
     if(remove.length)await this.update(()=>{},[],remove);
   }
-  // Exposure fusion has its own worker. Depth is processed independently.
+  // Offload continuous JPEG capture when supported. On devices without
+  // transferable video frames, fall back to the normal canvas encoder.
+  async encodeVideoFrame(video){
+    if(this.localEncoder||typeof OffscreenCanvas==='undefined'||typeof createImageBitmap!=='function')return;
+    const prior=this.reference?.small;
+    const side=prior&&Math.max(prior.width,prior.height)===288?288:384;
+    let image;
+    try{
+      image=await createImageBitmap(video);
+      if(image.width!==(video.videoWidth||video.width)||image.height!==(video.videoHeight||video.height))throw Error();
+      const frame=await this.probe({image,side});
+      if(frame.original)return frame;
+    }catch{this.signal.throwIfAborted();}
+    finally{image?.close();}
+    this.localEncoder=true;
+  }
+  // Camera capture and exposure fusion share one serial worker. Depth is independent.
   async probe(frames){
     this.signal.throwIfAborted();
     const worker=this.trial??=depthWorker();
@@ -289,7 +310,7 @@ export class ScanProject {
         worker.terminate();this.trial=null;
         finish(reject,Error('No se pudo verificar la profundidad. Puedes continuar en Foto.'));
       };
-      try{worker.postMessage(frames,frames.burst?.map(f=>f.data.buffer)||[]);}catch(error){finish(reject,error);}
+      try{worker.postMessage(frames,frames.image?[frames.image]:frames.burst?.map(f=>f.data.buffer)||[]);}catch(error){finish(reject,error);}
     });
   }
   async append(file,frame,sample,guided=false,input,enhanced){
@@ -301,7 +322,9 @@ export class ScanProject {
       throw Error('Límite de '+this.capacity/1048576+' MiB de fotos. Reconstruye la ruta o abre otra para continuar.');
     const prior=this.reference?.small;
     const side=prior&&Math.max(prior.width,prior.height)===288?288:384;
-    const routeId=this.route.id,id=unique(),entry=await readPhoto(file,this.signal,frame,side);
+    const routeId=this.route.id,id=unique();
+    const entry=frame?.small?{...frame,file,pixels:sample.pixels,detail:sample.detail}:
+      await readPhoto(file,this.signal,frame,side,sample);
     if(input){
       const first=this.assets.get(this.shots.find(key=>this.assets.get(key)?.input));
       if(first&&(first.input!==input||first.width!==entry.width||first.height!==entry.height))
@@ -310,15 +333,14 @@ export class ScanProject {
       if(enhanced?.file.size&&this.used+file.size+enhanced.file.size<=this.capacity)entry.enhanced=enhanced;
       entry.quality=quality.inspectFrame(entry.small);
       if(guided){
-        this.retryReason=quality.retryPhoto(entry.quality,this.reference?.quality);
+        // A plain door after a textured wall can have much fewer edges.
+        // Reject an unusable exposure on its own merits, never on that change.
+        this.retryReason=quality.retryPhoto(entry.quality);
         if(this.retryReason)return false;
       }
     }
     if((frame||input)&&prior&&(entry.small.width!==prior.width||entry.small.height!==prior.height))
       throw Error('Recupera la orientación y el formato anteriores o empieza otra ruta.');
-    // Compare successive camera samples through the same video resampler.
-    // Canvas and sensor decoders can have very different sharpness on Android.
-    if(sample){entry.pixels=sample.pixels;entry.detail=sample.detail;}
     if(entry.detail<1)return false;
     const ref=this.reference;
     if(ref){
@@ -456,7 +478,52 @@ export class ScanProject {
     return this.model?.registration?.length===1&&this.model.registration[0].stations.length===this.shots.length;
   }
   get model(){return this.assets.get(modelKey(this.route));}
+  // Auto-build once when capture pauses or a batch finishes. A user opening the result while it
+  // is being built attaches to the same worker. Resume cancels obsolete work.
+  resumeCapture(){
+    const job=this.autoModel;
+    this.autoModel=null;
+    job?.controller.abort();
+  }
+  prepareModel(){
+    if(this.shots.length<3||this.model||this.building||this.signal.aborted||this.locked)return;
+    const controller=new AbortController();
+    const job=this.autoModel={controller,label:'Preparando escena…'};
+    job.promise=this.calculate(controller.signal,progress=>{
+      if(progress.partial)job.partial=progress.partial;
+      job.show?.(progress);
+      const label=progress.stage==='fusion'||progress.stage==='depth'?
+        'Superficies · '+progress.accepted+' de '+progress.total:
+        progress.stage==='tracking'?'Enlazando vista '+(progress.index+1):'Ajustando cámaras…';
+      if(label!==job.label&&this.autoModel===job){
+        job.label=label;this.render();
+      }
+    }).catch(error=>{job.error=error;}).finally(()=>{
+      if(this.autoModel!==job)return;
+      this.autoModel=null;
+      this.render();
+      if(job.error&&job.error.name!=='AbortError')this.message('Fotos guardadas. '+job.error.message);
+    });
+    this.render();
+  }
   async reconstruct(signal,onprogress,selected,base){
+    signal.throwIfAborted();
+    const job=this.autoModel;
+    if(!job||selected!=null||base){
+      this.resumeCapture();
+      return this.calculate(signal,onprogress,selected,base);
+    }
+    job.show=onprogress;
+    const cancel=()=>job.controller.abort();
+    signal.addEventListener('abort',cancel,{once:true});
+    try{
+      const result=await job.promise;
+      signal.throwIfAborted();
+      if(job.error)throw job.error;
+      return result;
+    }finally{signal.removeEventListener('abort',cancel);job.show=null;}
+  }
+  async calculate(signal,onprogress,selected,base){
     signal.throwIfAborted();
     const stamp=this.shots.join(':'),id=modelKey(this.route),generation=this.generation;
     const references=this.shots.map(key=>this.assets.get(key));
@@ -464,20 +531,33 @@ export class ScanProject {
     const cancel=()=>worker.terminate();
     try{
       // Pause the quick estimate while the full pass owns the CPU.
-      this.stopOverview();this.building=true;
+      this.stopOverview(true);this.building=worker;
       const result=await new Promise((resolve,reject)=>{
         const abort=()=>{cancel();reject(new DOMException('Cancelado','AbortError'));};
         signal.addEventListener('abort',abort,{once:true});
         const finish=fn=>value=>{signal.removeEventListener('abort',abort);fn(value);};
+        // Share the first registered component between the camera thumbnail
+        // and the model dialog, including surfaces received before opening it.
+        let partial;
         worker.onmessage=({data})=>{
-          if(data.progress)onprogress(data.progress);
+          if(data.progress){
+            const {preview}=data.progress;
+            if(preview){
+              partial??=new PointMap(.005,32000);
+              partial.frames++;
+              const {positions:p,rgb:c}=preview;
+              for(let k=0;k<p.length;k+=3)partial.add(p[k],p[k+1],p[k+2],c[k],c[k+1],c[k+2]);
+              data.progress.partial=partial;
+            }
+            onprogress(data.progress);
+          }
           else if(data.error)finish(reject)(Error(data.error));
           else finish(resolve)(data.changes||data.model);
         };
         worker.onerror=()=>finish(reject)(Error('Falló el cálculo local. Conserva tu ZIP y prueba en Studio.'));
         worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),
           plan:base?refinementPlan(base):undefined,
-          frames:!base&&selected==null&&references.length>=5?references.map(item=>item.small):undefined,selected});
+          frames:!base&&selected==null&&references.length>=3?references.map(item=>item.small):undefined,selected});
       });
       signal.throwIfAborted();
       const model=base?replaceSurfaces(base,result):result;
@@ -492,7 +572,8 @@ export class ScanProject {
       });
       return model;
     }finally{
-      cancel();this.building=false;
+      cancel();
+      if(this.building===worker)this.building=null;
       if(!this.signal.aborted)this.process();
     }
   }
@@ -500,7 +581,8 @@ export class ScanProject {
     if(this.signal.aborted||this.building||this.analysis||this.analysisError)return;
     const keys=windows(this.shots);
     // Process imported photos in order so the last good baseline is available.
-    const key=keys.find(k=>!this.assets.get(k));
+    const preview=this.shots.length===2&&this.pairKey!==this.shots.join(':');
+    const key=preview?this.shots.join(':'):keys.find(k=>!this.assets.get(k));
     if(!key)return;
     const generation=this.generation;
     const fail=error=>{
@@ -517,6 +599,12 @@ export class ScanProject {
       }
       this.worker.onmessage=async({data})=>{
         if(generation!==this.generation||this.signal.aborted)return;
+        if(preview){
+          if(this.shots.slice(0,2).join(':')===key){
+            this.pairKey=key;this.pair=data.pair;
+          }
+          this.analysis=null;this.render();this.process();return;
+        }
         try{
           await this.enqueue(async()=>{
             if(generation!==this.generation||!windows(this.shots).includes(key)||data.support&&!this.shots.includes(data.support))return;
@@ -529,6 +617,10 @@ export class ScanProject {
           this.process();
         }catch(e){fail(e);}
       };
+      if(preview){
+        this.worker.postMessage({pair:this.shots.map(id=>this.assets.get(id).small)});
+        return;
+      }
       const end=keys.indexOf(key)+2;
       this.worker.postMessage(this.windowInput(end,this.assets.get(this.shots[end]).small));
     }catch(e){fail(e);}

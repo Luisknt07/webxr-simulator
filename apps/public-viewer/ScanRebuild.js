@@ -1,6 +1,6 @@
 import capturePlan from '../../packages/scene-capture/CapturePlan.cjs';
 import {saveScene,sceneCameras,textureChoice} from '../../packages/scene-capture/ScanScene.mjs';
-import {PhotoMap,PointMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
+import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {pointView} from './LivePointCloud.js';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
@@ -147,7 +147,13 @@ export function rebuild(session,{node,button},selected){
     checkCoverage.hidden=!aligned?.stations.some(c=>c.evidence?.length===24);
     rail.hidden=!aligned;main.classList.toggle('has-stations',!!aligned);
     showPhoto(true);
-    if(!aligned){selectedCamera=null;return;}
+    if(!aligned){
+      shown=null;
+      // Even a single texture-mapped triplet has its central camera. Keep
+      // its real framing without presenting a fitted trajectory.
+      selectedCamera=!relief&&group[0].transform?group[0]:null;
+      return;
+    }
     if(shown!==aligned){
       shown=aligned;picked=false;
       station.replaceChildren();
@@ -304,7 +310,7 @@ export function rebuild(session,{node,button},selected){
     pointViewer.set(pointsSoFar);
     thumb.hidden=true;points.hidden=false;loading.classList.add('has-geometry');
   }
-  function showProgress({index,attempted,accepted,total,stage,preview,aligned}){
+  function showProgress({index,attempted,accepted,total,stage,partial:preview,aligned}){
     const stages={refine:'Verificando detalle en tres fotos',tracking:'Siguiendo detalles',revisit:'Buscando zonas repetidas',adjust:'Ajustando cámaras',fusion:'Uniendo superficies',depth:'Calculando profundidad'};
     progress.max=total;
     if(stage==='revisit'||stage==='adjust')progress.removeAttribute('value');
@@ -313,11 +319,7 @@ export function rebuild(session,{node,button},selected){
     previewWhileSolving();
     label.textContent=(initial&&!partial&&!preview?'Vista previa · ':'')+(stages[stage]||'Buscando coincidencias')+(stage==='adjust'?'…':' · Vista '+(index+1));
     if(preview){
-      partial??=new PointMap(.005,32000);partial.frames++;
-      for(let k=0;k<preview.positions.length;k+=3){
-        const p=preview.positions,c=preview.rgb;
-        partial.add(p[k],p[k+1],p[k+2],c[k],c[k+1],c[k+2]);
-      }
+      partial=preview;
       thumb.hidden=true;points.hidden=false;loading.classList.add('has-geometry');
       pointViewer.set(partial);
     }
@@ -355,7 +357,7 @@ export function rebuild(session,{node,button},selected){
     mode.options[1].disabled=!group[0].rgb;
     mode.value=cloud?'points':sceneView&&selectedCamera?'scene':'mesh';
     parts.hidden=choices.length===1;
-    if(selectedCamera&&mode.value!=='scene')detail.textContent+=' Cobertura media de malla del '+area+' %.';
+    if(shown&&mode.value!=='scene')detail.textContent+=' Cobertura media de malla del '+area+' %.';
     if(model.refined){
       const n=group.filter(m=>m.refined).length;
       const blend=group.reduce((sum,m)=>sum+(m.blended||0),0);
@@ -417,7 +419,7 @@ export function rebuild(session,{node,button},selected){
       if(controller.signal.aborted)return;
       partial=null;component=0;
       reference=model.groups[0][0];
-      cloud=!model.registration?.[0]?.stations.length&&!!reference.rgb;relief=false;
+      cloud=!reference.transform&&!!reference.rgb;relief=false;
       selectPart();
       toggle.hidden=bar.hidden=canvas.hidden=save.hidden=false;loading.hidden=true;
       status.textContent=model.warning||(selected!=null?'Prueba de esta foto. Descarga el resultado para conservarlo.':

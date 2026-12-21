@@ -210,7 +210,7 @@ export function depthLibrary(project,{node,button,strip,stop}){
           try{
             const pose=frame.getViewerPose(space),view=pose?.views[0];
             const info=view&&!pose.emulatedPosition&&frame.getDepthInformation(view);
-            if(!info){guide.textContent='Sin profundidad. Vuelve al último encuadre y busca más luz.';return;}
+            if(!info){map.pending=null;guide.textContent='Esperando datos del sensor · Busca una zona iluminada.';return;}
             const vp=layer.getViewport(view);
             const start=performance.now();
             const available=Math.max(info.width||0,info.height||0)||144;
@@ -224,9 +224,10 @@ export function depthLibrary(project,{node,button,strip,stop}){
               if(!saving&&time-lastSave>4000){lastSave=time;void persist();}
             }
             guide.textContent=failed?'Sin espacio. Termina y descarga la nube.':
-              state.lost?'Retrocede hasta la última posición válida.':
+              state.checking?'Comprobando la nueva zona…':
+              state.lost?'Esperando profundidad estable…':
               state.warming?'Espera una segunda lectura…':
-              state.stationary?'Avanza despacio hacia otra zona.':
+              state.stationary?'Zona estable · Continúa el recorrido.':
               state.added<40?'Zona ya cubierta. Cambia de altura.':'Construyendo · avance lateral suave';
             if(state.accepted)side=depthBudget(side,performance.now()-start);
             if(map.size>=map.limit){reason='Mapa lleno. Continúa con otra nube.';void xr.end();}

@@ -286,8 +286,8 @@ export function alignViews(views){
   return best;
 }
 
-// Plane sweep in inverse depth. A candidate must explain the colour patch
-// in two other views at the same depth, after camera rotation is applied.
+// Plane sweep in inverse depth. Require agreement in both other views
+// for reconstruction. Only the provisional pair uses a single match.
 function sweep(ray,kernels,cameras,f,w,h,low,high){
   let speed=0;
   const rays=[];
@@ -303,7 +303,7 @@ function sweep(ray,kernels,cameras,f,w,h,low,high){
   for(let i=0;i<=n;i++){
     const d=low+i*step;
     let total=0,weak=1;
-    for(let j=0;j<2;j++){
+    for(let j=0;j<cameras.length;j++){
       const {t,image}=cameras[j],p=rays[j],z=p[2]+d*t[2];
       if(z<.25){total=-2;break;}
       const x=(p[0]+d*t[0])*f/z+w/2,y=(p[1]+d*t[1])*f/z+h/2;
@@ -312,12 +312,12 @@ function sweep(ray,kernels,cameras,f,w,h,low,high){
       total+=s;
       if(s<.36){total=-2;break;}
     }
-    const score=scores[i]=total*.5;
+    const score=scores[i]=total/cameras.length;
     if(score>best){best=score;chosen=i;bestWeak=weak;}
   }
-  if(best<.71||bestWeak<.55)return;
+  if(best<.71||bestWeak<.55||cameras.length===1&&best<.88)return;
   for(let i=0;i<=n;i++)if(Math.abs(i-chosen)*speed*step>2.2)second=Math.max(second,scores[i]);
-  if(second>best-.045)return;
+  if(second>best-(cameras.length===1? .09 : .045))return;
   const sub=chosen>0&&chosen<n?peak(scores[chosen-1],best,scores[chosen+1]):0;
   return low+(chosen+sub)*step;
 }
@@ -601,6 +601,44 @@ export function colorsFor(mesh,data,tiles){
     for(let j=0;j<3;j++)rgb[3*i+j]=data[p+j];
   }
   return rgb;
+}
+
+// A two-view estimate is only a live cue. Never use it as the input to
+// registration, three-view fusion, measurement or any file writer.
+export function pairPreview(frames){
+  if(frames.length!==2)return;
+  const [{width:w,height:h},ref]=frames;
+  if(w!==ref.width||h!==ref.height||Math.max(w,h)>384||Math.min(w,h)<80)return;
+  const a=pyramid(ref),b=pyramid(frames[0]),f=.9*Math.max(w,h);
+  const matches=correspondences(a,b);
+  const pose=relativePose(matches,f);
+  if(!pose||pose.tracks.size<16||pose.separation<3)return;
+  const depths=[...pose.tracks.values()].map(p=>p.d).sort((u,v)=>u-v);
+  const lo=Math.max(.15,depths[Math.floor(depths.length*.05)]*.68);
+  const hi=Math.min(4,depths[Math.floor(depths.length*.95)]*1.4);
+  const cameras=[{...pose,image:b[0]}];
+  const spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/9000)));
+  const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
+  const candidates=new Float32Array(cols*rows);
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const x=4+i*spacing,y=4+j*spacing,kernel=patch(a[0],x,y,3);
+    if(!kernel)continue;
+    const ray=[(x-w*.5)/f,(y-h*.5)/f,1];
+    const d=sweep(ray,kernel,cameras,f,w,h,lo,hi);
+    if(d)candidates[j*cols+i]=d;
+  }
+  const depth=filtered(candidates,cols,rows),xyz=[],colors=[],tiles=new Set();
+  for(let k=0;k<depth.length;k++){
+    const d=depth[k];
+    if(!d)continue;
+    const x=4+k%cols*spacing,y=4+Math.floor(k/cols)*spacing,p=4*(y*w+x);
+    xyz.push((x-w*.5)/(f*d),(h*.5-y)/(f*d),-1/d);
+    colors.push(ref.data[p],ref.data[p+1],ref.data[p+2]);
+    tiles.add(Math.floor(x*5/w)+5*Math.floor(y*4/h));
+  }
+  if(xyz.length<240||tiles.size<4)return;
+  return {width:w,height:h,focal:f,spacing,positions:Float32Array.from(xyz),
+    rgb:Uint8Array.from(colors),count:xyz.length/3,provisional:true};
 }
 
 // Run on a reduced image pyramid while the user captures the next shot.

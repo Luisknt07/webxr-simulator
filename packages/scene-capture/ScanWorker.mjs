@@ -6,7 +6,7 @@ import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
 import {packWindow} from './ScanRoutes.mjs';
 
-import {buildScene,liveSurface,recoverSurface} from './ScanStructure.mjs';
+import {buildScene,liveSurface,recoverSurface,pairPreview} from './ScanStructure.mjs';
 
 // The full pass decodes the original files one at a time. Keep only a
 // rolling cache of grayscale pyramids, never the full-resolution route.
@@ -32,7 +32,7 @@ async function build({files,scores,selected,frames,plan}){
       return;
     }
     let model;
-    if(frames?.length>=5&&selected==null){
+    if(frames?.length>=3&&selected==null){
       const solutions=solveSweep(frames,report);
       if(solutions.length)model=await fuseSweep(solutions,frames,scores,decode,report);
     }
@@ -44,10 +44,44 @@ async function build({files,scores,selected,frames,plan}){
   }
 }
 
+// One reusable buffer per resolution on the separate capture worker.
+// Never queue full-resolution images on the depth worker.
+let full,preview;
+async function encodeFrame(image,side){
+  const {width:w,height:h}=image,scale=Math.min(1,side/Math.max(w,h));
+  const x=Math.round(w*scale),y=Math.round(h*scale);
+  if(full?.width!==w||full.height!==h)full=new OffscreenCanvas(w,h);
+  if(preview?.width!==x||preview.height!==y)preview=new OffscreenCanvas(x,y);
+  const ctx=preview.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,0,0,x,y);
+  const small=ctx.getImageData(0,0,x,y);
+  full.getContext('2d').drawImage(image,0,0);
+  const [original,thumb]=await Promise.all([full.convertToBlob({type:'image/jpeg',quality:.92}),
+    preview.convertToBlob({type:'image/jpeg',quality:.7})]);
+  if(original.type!=='image/jpeg'||!original.size||!thumb.size)throw Error('No se pudo guardar el fotograma.');
+  const metadata={width:w,height:h,small,thumb:new FileReaderSync().readAsDataURL(thumb)};
+  self.postMessage({original,metadata},[small.data.buffer]);
+}
+
 // A single worker processes one three-view window at a time. Closing a
 // project terminates it and leaves unprocessed references in the draft.
 self.onmessage=async({data})=>{
+  if(data.image){
+    try{await encodeFrame(data.image,data.side);}
+    catch{self.postMessage({});}
+    finally{data.image.close();}
+    return;
+  }
   if(data.files)return build(data);
+  if(data.pair){
+    try{
+      const pair=pairPreview(data.pair);
+      if(pair)return self.postMessage({pair},[pair.positions.buffer,pair.rgb.buffer]);
+    }catch{/* Optional first estimate. The normal three-view pass follows. */}
+    self.postMessage({});
+    return;
+  }
   if(data.overview){
     // A small joint pass can bridge adjacent windows with weak parallax.
     // Never align disconnected fragments from timestamps or screen motion.

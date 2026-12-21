@@ -401,7 +401,7 @@ export function checkBundle(group,tracks,w,h){
 
 export function solveSweep(frames,report=()=>{}){
   const {width:w,height:h}=frames[0];
-  if(frames.length<5||frames.some(p=>p.width!==w||p.height!==h))return [];
+  if(frames.length<3||frames.some(p=>p.width!==w||p.height!==h))return [];
   const status=(stage,index)=>report({stage,index,attempted:index,accepted:0,total:frames.length});
   const graph=trackPhotos(frames,i=>status('tracking',i));
   if(!graph.tracks.some(t=>t.obs.length>=3))return [];

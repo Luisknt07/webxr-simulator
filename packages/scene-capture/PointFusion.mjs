@@ -116,41 +116,60 @@ function depthScale(last,X,Y,Z,eyeDepth){
   return 1+weight*residual/(d-eyeDepth);
 }
 
+const distanceTo=(m,p)=>Math.hypot(m[12]-p[12],m[13]-p[13],m[14]-p[14]);
+const facingOf=(m,p)=>m[8]*p[8]+m[9]*p[9]+m[10]*p[10];
+
+function compareDepth(frame,last,scratch,agreement){
+  const {width:w,height:h,projection:p,pose:m,depth}=frame;
+  let n=0,valid=0;
+  const prev=last.pose;
+  const eyeDepth=(prev[12]-m[12])*prev[8]+(prev[13]-m[13])*prev[9]+(prev[14]-m[14])*prev[10];
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+    const k=y*w+x,d=depth[k],threshold=.022+.028*d;
+    if(!d||Math.max(Math.abs(depth[k-1]-d),Math.abs(depth[k+1]-d),
+      Math.abs(depth[k-w]-d),Math.abs(depth[k+w]-d))>threshold)continue;
+    valid++;
+    const a=((x+.5)*2/w-1+p[8])*d/p[0],b=(1-(y+.5)*2/h+p[9])*d/p[5];
+    const X=m[0]*a+m[4]*b-m[8]*d+m[12];
+    const Y=m[1]*a+m[5]*b-m[9]*d+m[13];
+    const Z=m[2]*a+m[6]*b-m[10]*d+m[14];
+    const scale=depthScale(last,X,Y,Z,eyeDepth);
+    if(!scale)continue;
+    scratch[n++]=m[12]+scale*(X-m[12]);scratch[n++]=m[13]+scale*(Y-m[13]);
+    scratch[n++]=m[14]+scale*(Z-m[14]);scratch[n++]=k;
+  }
+  return n/4>=Math.max(18,valid*agreement)?n:0;
+}
+
 // Every accepted depth sample must agree with a second exposure in the
 // same tracked space. Skip discontinuities to avoid trailing double edges.
 export class DepthMap extends PointMap {
   constructor(){super(.014,360000);this.colored=false;this.views=[];}
   snapshot(){return {...super.snapshot(),views:this.views.slice()};}
   integrate(frame,color){
-    const {width:w,height:h,projection:p,pose:m,depth}=frame;
+    const {width:w,height:h,pose:m,depth}=frame;
     const last=this.last;
     if(!last){this.last=frame;return {warming:true};}
-    const shift=Math.hypot(m[12]-last.pose[12],m[13]-last.pose[13],m[14]-last.pose[14]);
-    const facing=m[8]*last.pose[8]+m[9]*last.pose[9]+m[10]*last.pose[10];
-    if(shift>.65||facing<.79)return {lost:true};
-    if(shift<.009&&facing>.9999&&this.frames>0)return {stationary:true};
-    let n=0,valid=0;
+    const shift=distanceTo(m,last.pose),facing=facingOf(m,last.pose);
+    if(shift<.009&&facing>.9999&&this.frames>0){this.pending=null;return {stationary:true};}
     if(!this.scratch||this.scratch.length<w*h*4)this.scratch=new Float32Array(w*h*4);
-    const scratch=this.scratch,prev=last.pose;
-    const eyeDepth=(prev[12]-m[12])*prev[8]+(prev[13]-m[13])*prev[9]+(prev[14]-m[14])*prev[10];
-    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
-      const k=y*w+x,d=depth[k],threshold=.022+.028*d;
-      if(!d||Math.max(Math.abs(depth[k-1]-d),Math.abs(depth[k+1]-d),
-        Math.abs(depth[k-w]-d),Math.abs(depth[k+w]-d))>threshold)continue;
-      valid++;
-      const a=((x+.5)*2/w-1+p[8])*d/p[0],b=(1-(y+.5)*2/h+p[9])*d/p[5];
-      const X=m[0]*a+m[4]*b-m[8]*d+m[12];
-      const Y=m[1]*a+m[5]*b-m[9]*d+m[13];
-      const Z=m[2]*a+m[6]*b-m[10]*d+m[14];
-      const scale=depthScale(last,X,Y,Z,eyeDepth);
-      if(!scale)continue;
-      scratch[n++]=m[12]+scale*(X-m[12]);scratch[n++]=m[13]+scale*(Y-m[13]);
-      scratch[n++]=m[14]+scale*(Z-m[14]);scratch[n++]=k;
+    const scratch=this.scratch;
+    let n=shift<=.65&&facing>=.79?compareDepth(frame,last,scratch,.25):0;
+    if(!n){
+      // A corner can put the entire last surface out of view. Within the
+      // same tracked XR space, require three consistent readings of the new
+      // area before accepting it. A depth jump at a fixed pose is not a turn.
+      if(!this.frames){this.last=frame;return {lost:true};}
+      if(shift<.3&&facing>.94){this.pending=null;return {lost:true};}
+      const probe=this.pending;
+      if(probe&&distanceTo(m,probe.frame.pose)<.3&&facingOf(m,probe.frame.pose)>.94)
+        n=compareDepth(frame,probe.frame,scratch,.55);
+      if(!n||!probe?.confirmed){
+        this.pending={frame,confirmed:n>0};
+        return {lost:true,checking:true};
+      }
     }
-    if(!valid||n/4<Math.max(18,valid*.25)){
-      if(!this.frames)this.last=frame;
-      return {lost:true};
-    }
+    this.pending=null;
     this.frames++;
     const initial=this.size;
     for(let i=0;i<n;i+=4){

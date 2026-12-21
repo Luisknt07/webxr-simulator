@@ -69,6 +69,7 @@ async function verifyScanner(b,fixture) {
   await b.call(async()=>{
     const input=document.querySelector('.st-scanner input[type=file][multiple]');
     const files=new DataTransfer(),canvas=document.createElement('canvas');
+    window.sweepFrames=[];
     const w=canvas.width=320,h=canvas.height=240,ctx=canvas.getContext('2d');
     for(let p=-2;p<=2;p++){
       const img=ctx.createImageData(w,h);
@@ -79,6 +80,7 @@ async function verifyScanner(b,fixture) {
         const j=(w*y+x)*4;
         img.data[j]=near?v:35;img.data[j+1]=v;img.data[j+2]=near?70:v;img.data[j+3]=255;
       }
+      window.sweepFrames.push(img);
       ctx.putImageData(img,0,0);
       const file=await new Promise(resolve=>canvas.toBlob(resolve));
       files.items.add(new File([file],'Frame-'+(p+3)+'.png',{type:file.type}));
@@ -89,6 +91,7 @@ async function verifyScanner(b,fixture) {
     !document.querySelector('[name=scan-finish]').disabled,count),'Missing references in the active route.',12000);
   const press=name=>b.call(key=>document.querySelector('[name='+key+']').click(),name);
   await waitViews(5);
+  assert.match(await b.evaluate('document.querySelector("[name=scan-rebuild]").textContent'),/Ver avance|Ver modelo/);
   await b.until(()=>b.evaluate('!!document.querySelector(".scan-mini:not([hidden])")'),'Live 3D preview unavailable.',18000);
   await press('scan-live');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-live]").getAttribute("aria-expanded")'),'true');
@@ -195,7 +198,42 @@ async function verifyScanner(b,fixture) {
   assert.equal(await b.evaluate('document.querySelector(".scan-density").hidden'),false);
   await press('scan-insert');
   assert.match(await b.evaluate('document.querySelector(".st-scanner footer span").textContent'),/vista 2/);
+  // The shutter must also accept a different wall without requiring a match
+  // or a manual confirmation. Keep the synthetic camera off the network.
+  await press('scan-add-route');
+  await b.until(()=>b.evaluate('!!document.querySelector("[name=route-create]")'),'Missing new route action.');
+  await press('route-create');
+  await b.until(()=>b.evaluate('!document.querySelector(".scan-track button")&&!document.querySelector(".scan-options[open]")'),'Could not start the next route.');
+  await b.call(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=320;canvas.height=240;
+    const ctx=canvas.getContext('2d');
+    const stream=canvas.captureStream(30);
+    window.showFrame=i=>{
+      ctx.putImageData(window.sweepFrames[i],0,0);
+      stream.getVideoTracks()[0].requestFrame();
+    };
+    navigator.mediaDevices.getUserMedia=async options=>{
+      if(options.audio!==false)throw Error('Unexpected audio request');
+      ctx.setTransform(-1,0,0,-1,320,240);
+      const flipped=await createImageBitmap(window.sweepFrames[0]);
+      ctx.drawImage(flipped,0,0);flipped.close();
+      ctx.resetTransform();
+      return stream;
+    };
+  });
+  await press('scan-shutter');
+  const captured=async n=>b.until(()=>b.call(count=>document.querySelectorAll('.scan-track button').length===count,n),'Continuous capture stopped at view '+n,12000);
+  await captured(1);
+  for(let i=0;i<4;i++){
+    await b.call(index=>window.showFrame(index),i);
+    await captured(i+2);
+  }
+  await press('scan-shutter');
+  await waitViews(5);
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-rebuild]").textContent==="Ver modelo"'),'Pausing should create a model automatically.',35000);
   await press('scan-close');
+  await b.call(()=>{delete navigator.mediaDevices.getUserMedia;delete window.sweepFrames;delete window.showFrame;});
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Unexpected scanner state after resume.');
   const requests=fixture.requests.slice(initial);
   assert(!requests.some(r=>r.method!=='GET'||/\/(api|workspace|login|editor)(\/|$)|\/(museum-scene|demo-scene|demo-shared)\.js$/.test(r.path)));

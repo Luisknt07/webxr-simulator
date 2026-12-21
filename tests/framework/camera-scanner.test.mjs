@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
-import {relativePose,buildScene,liveSurface,recoverSurface} from '../../packages/scene-capture/ScanStructure.mjs';
+import {relativePose,buildScene,liveSurface,recoverSurface,pairPreview} from '../../packages/scene-capture/ScanStructure.mjs';
 import {surfaceGlb,photoRelief,blendPose} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
@@ -50,6 +50,14 @@ test('framing rejects flat, dark, overexposed, repeated and unrelated frames, an
   assert.equal(scanner.captureDelay(assess({...score,pixels:a},a,true)),Infinity);
   assert(scanner.captureDelay(pan,100)<800);
   assert(scanner.captureDelay(pan)<scanner.captureDelay({ready:true,overlap:.965}));
+  // A new wall can be photographed even before its depth is known.
+  const fresh=scanner.sweepSample({...score,pixels:pixels(30,0,617)},a);
+  assert(fresh.ready&&fresh.reseed);
+  assert(scanner.captureDelay(fresh,20)<400);
+  assert(!scanner.sweepSample({...score,pixels:Uint8Array.from(a,v=>v+8),delta:8},a).ready);
+  assert(!scanner.sweepSample({...score,pixels:a,delta:0},a).ready);
+  assert(!scanner.sweepSample({...score,pixels:new Uint8Array(a.length).fill(120),detail:0},a).ready);
+  assert(scanner.sweepSample({...score,detail:4},a).ready);
 });
 
 test('oriented measurements separate width, perpendicular height, thickness and angle in a rotated object',()=>{
@@ -147,6 +155,22 @@ function sweep(position,vertical=0,width=320,height=216) {
   }
   return {width,height,data};
 }
+
+test('a pair produces only a provisional estimate and three compatible cameras can already be fitted',async()=>{
+  const images=[-1,0,1].map(i=>sweep(i));
+  const pair=pairPreview(images.slice(0,2));
+  assert(pair?.provisional&&pair.count>1000);
+  const near=[],far=[];
+  for(let i=0;i<pair.count;i++)(pair.rgb[3*i+2]===30?near:far).push(-pair.positions[3*i+2]);
+  const median=depths=>depths.sort((a,b)=>a-b)[depths.length>>1];
+  assert(Math.abs(median(far)/median(near)-2)<.16);
+  assert.equal(pairPreview([images[0],images[0]]),undefined);
+  assert.equal(pairPreview([images[0],sweep(0,0,240,320)]),undefined);
+  assert.deepEqual(solveSweep(images.slice(0,2)),[]);
+  const model=await fuseSweep(solveSweep(images),images,[1,1,1],i=>images[i]);
+  assert.deepEqual(model.registration[0].stations.map(s=>s.index),[0,1,2]);
+  assert(model.groups[0].every(m=>!m.provisional&&m.refs.length===3));
+});
 
 test('anonymous preview recovers relative depth in both sweep directions and exports the central colors',async()=>{
   for(const positions of [[-3,-1,0,2,4],[4,2,0,-1,-3]]){
@@ -444,6 +468,26 @@ test('depth uses the asymmetric projection and a second consistent frame, exclud
   assert.match(ply,/metres - not surveyed/);
   assert.match(ply,/vertex 900/);
   assert.deepEqual(ownedKeys({routes:[],depthModels:[{id:'local-depth'}]}),['local-depth']);
+});
+
+test('tracked AR can turn a corner without returning to the previous view or committing a transient jump',()=>{
+  const projection=[1,0,0,0,0,1,0,0,0,0,-1,-1,0,0,-.2,0];
+  const sensor=(side,z=2)=>readDepth({getDepthInMeters:()=>z},projection,
+    side?[0,0,-1,0,0,1,0,0,1,0,0,0,0,0,0,1]:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],1,32);
+  const map=new DepthMap();
+  map.integrate(sensor(false));
+  assert.ok(map.integrate(sensor(false)).accepted);
+  const first=map.size;
+  assert.ok(map.integrate(sensor(true)).checking);
+  assert.ok(map.integrate(sensor(true,6)).checking);
+  assert.ok(map.integrate(sensor(true)).checking);
+  assert.ok(map.integrate(sensor(true)).checking);
+  assert.equal(map.size,first);
+  assert.ok(map.integrate(sensor(true)).accepted);
+  assert.ok(map.size>first);
+  assert.equal(map.frames,2);
+  assert.equal(map.views.length,2);
+  assert.ok([...cloudPoints(map)].every(p=>Math.abs(p.x)<=2&&Math.abs(p.z)<=2));
 });
 
 test('selected patches densify an observed three-camera sector and undo without altering the original',()=>{
