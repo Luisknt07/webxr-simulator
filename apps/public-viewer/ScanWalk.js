@@ -1,8 +1,7 @@
-import {blendPose,overviewPose,stationPose,turnPair,screenPoint,surveyFrame,track} from '../../packages/scene-capture/SceneWalk.mjs';
+import {blendPose,overviewPose,supportedView,turnPair,screenPoint,surveyFrame,track} from '../../packages/scene-capture/SceneWalk.mjs';
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-const toTransform=p=>({offset:p.eye,scale:p.scale,basis:[p.view.slice(0,3),p.view.slice(3,6),p.view.slice(6)]});
 function element(parent,tag,text){
   const e=document.createElement(tag);parent.append(e);
   if(text)e.textContent=text;
@@ -22,7 +21,7 @@ const line=(points,breaks)=>points.map((p,i)=>p?
 
 // Both the textured scan and a saved point scene use the same camera path,
 // input handling and projection. Only the current registered group is visible.
-export function scanWalk({stage,canvas,stations,map,render,change,initial=0,overview=true,slider,restore}){
+export function scanWalk({stage,canvas,stations,map,render,change,initial=0,overview=true,slider,restore,guided=true}){
   const end=stations.length-1,route=track(stations);
   const frame=surveyFrame(stations,map.positions,map.size??map.count);
   const layer=element(stage,'div');layer.className='scan-walk';
@@ -35,6 +34,11 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   });
   const switcher=button(layer,'scan-enter','',()=>overview?go(Math.round(t)):outside());
   const toggle=button(layer,'scan-path','Ruta',()=>{visible=!visible;request();});
+  const canGuide=guided;
+  const guard=button(layer,'scan-guided','Guiado',()=>{
+    if(guided)pause();else reset();
+    guided=!guided;
+  });
   const note=element(layer,'span');note.className='walk-note';note.hidden=true;
   const mini=button(layer,'scan-map','',e=>{
     if(!e.detail){go(Math.round(t));return;}
@@ -49,7 +53,7 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   const mapSvg=svg(mini,'svg',{viewBox:'0 0 120 120','aria-hidden':true});
   const locate=p=>frame.locate(p).map(v=>14+92*v);
   const plan=stations.map(c=>locate(c.transform.offset));
-  svg(mapSvg,'path',{d:line(plan,route.breaks)});
+  svg(mapSvg,'path',{d:line(route.keys.map(k=>locate(k.offset)),route.cuts)});
   for(const i of route.stops)svg(mapSvg,'circle',{cx:plan[i][0],cy:plan[i][1],r:3});
   const user=svg(mapSvg,'g');
   svg(user,'path',{d:'M0 0L-12 -21Q0 -28 12 -21Z',class:'walk-cone'});
@@ -61,8 +65,10 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   const listen=(el,name,fn)=>el.addEventListener(name,fn,{signal:life.signal,passive:false});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let t=clamp(initial,0,end),yaw=0,pitch=0,zoom=1,playing=false,visible=true;
-  let stable=false;
-  if(restore)({yaw,pitch,zoom,visible,stable=false}=restore);
+  if(restore){
+    ({yaw,pitch,zoom,visible}=restore);
+    if(canGuide&&restore.guided===false)guided=false;
+  }
   let last,transition,pose,requestId,beforeGap=false;
   const prevTab=canvas.getAttribute('tabindex');
   canvas.tabIndex=0;
@@ -70,27 +76,52 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   function pause(){
     playing=false;last=undefined;transition=null;beforeGap=false;request();
   }
-  function reset(){pause();yaw=pitch=0;zoom=1;stable=false;}
+  function reset(){pause();yaw=pitch=0;zoom=1;priorYaw=priorPitch=0;limited=false;}
   function outside(){reset();overview=true;}
   function go(value,animate=true){
     let target=clamp(value,0,end);
     if(route.breaks.has(Math.ceil(target)))target=Math.round(target);
-    const from=pose;
-    const cut=!overview&&[...route.breaks].some(i=>Math.min(t,target)<i&&Math.max(t,target)>=i);
+    const cut=[...route.breaks].some(i=>Math.min(t,target)<i&&Math.max(t,target)>=i);
+    const from=route.timeAt(t),to=route.timeAt(target),duration=Math.abs(from-to);
+    const previous={yaw,pitch,zoom};
     reset();
-    if(animate&&from&&!reduced&&!cut)transition={from:toTransform(from),focal:from.projection[1],start:performance.now(),duration:overview?680:440};
-    overview=false;t=target;request();
+    if(animate&&!reduced&&pose){
+      if(!overview&&!cut&&duration>0&&duration<=3600){
+        transition={...previous,from,to,target,duration:Math.max(420,duration*1.14),elapsed:0};
+      }else if(overview||cut||duration>3600){
+        // A jump must never fly through the outside walls of a scan.
+        canvas.animate?.([{opacity:.15},{opacity:1}],{duration:190,easing:'ease-out'});
+      }
+    }
+    overview=false;
+    if(!transition)t=target;
+    request();
   }
   function play(){
     if(playing){pause();return;}
     if(!end)return;
-    if(overview||t>=end)go(0);
+    if(overview||t>=end)go(0,false);
     else if(route.breaks.has(Math.floor(t)+1))go(Math.floor(t)+1,false);
-    stable=true;playing=true;last=undefined;request();
+    if(transition)pause();
+    if(guided&&(yaw||pitch||zoom!==1)){
+      if(reduced)reset();
+      else transition={yaw,pitch,zoom,from:route.timeAt(t),to:route.timeAt(t),target:t,duration:370,elapsed:0};
+    }
+    playing=true;last=undefined;request();
   }
   function advance(now){
-    let dt=last==null?0:clamp(now-last,0,100);
+    // A slow renderer should take longer to walk, never skip a whole turn.
+    let dt=last==null?0:clamp(now-last,0,56);
     last=now;
+    if(transition){
+      const m=transition;
+      m.elapsed+=dt;
+      const x=Math.min(1,m.elapsed/m.duration),f=x*x*(3-2*x);
+      t=x===1?m.target:route.atTime(m.from+(m.to-m.from)*f);
+      yaw=m.yaw*(1-f);pitch=m.pitch*(1-f);zoom=1+(m.zoom-1)*(1-f);
+      if(x===1)transition=null;
+      return;
+    }
     while(dt>0&&t<end){
       const i=Math.floor(t),duration=route.times[i+1]-route.times[i];
       if(route.breaks.has(i+1)){pause();beforeGap=true;return;}
@@ -100,29 +131,51 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     }
     if(t>=end)pause();
   }
+  let priorYaw=0,priorPitch=0,limited=false;
+  function inside(aspect){
+    const base=route.sample(t);
+    const focal=(canGuide?route.framing(aspect):clamp(1.5*aspect,.64,1.68))*zoom;
+    function look(a,b){
+      const p=blendPose(base,base,0,a,b);
+      p.projection=[focal/aspect,focal];
+      return p;
+    }
+    let out=look(yaw,pitch);
+    limited=false;
+    if(guided&&(yaw||pitch)&&!supportedView(route.support,out)){
+      // Return to the last supported angle at the edge. Drop overscroll so
+      // the first pixel of a drag in the opposite direction responds.
+      let a=priorYaw,b=priorPitch;
+      if(!supportedView(route.support,look(a,b)))a=b=0;
+      let lo=0,hi=1;
+      for(let i=0;i<6;i++){
+        const f=(lo+hi)*.5;
+        if(supportedView(route.support,look(a+(yaw-a)*f,b+(pitch-b)*f)))lo=f;
+        else hi=f;
+      }
+      yaw=a+(yaw-a)*lo;pitch=b+(pitch-b)*lo;
+      out=look(yaw,pitch);limited=true;
+    }
+    priorYaw=yaw;priorPitch=pitch;
+    return out;
+  }
+
   function draw(now){
     requestId=0;
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h||life.signal.aborted)return;
-    if(playing&&!transition)advance(now);
+    if(playing||transition)advance(now);
     const aspect=w/h,index=Math.round(t),c=stations[index];
-    const lens=Math.max(.64,Math.min(1.68,1.5*aspect));
-    const focal=1.35*Math.min(1,aspect);
-    let scale=overview?focal:lens;
-    pose=overview?overviewPose(frame,aspect,yaw,pitch):stationPose(stable?route.stable:stations,t,yaw,pitch);
-    let entering=0;
-    if(transition){
-      const x=clamp((now-transition.start)/transition.duration,0,1);
-      entering=1-x*x*(3-2*x);
-      pose=blendPose(transition.from,toTransform(pose),1-entering);
-      scale+=(transition.focal-scale)*entering;
-      if(x===1)transition=null;
-    }
-    pose.projection=[scale*zoom/aspect,scale*zoom];
+    if(overview){
+      pose=overviewPose(frame,aspect,yaw,pitch);
+      const focal=1.35*Math.min(1,aspect)*zoom;
+      pose.projection=[focal/aspect,focal];
+    }else pose=inside(aspect);
+    pose.guided=guided;
     pose.overview=overview;pose.moving=!!(playing||transition||touches.size);
     const turn=!overview&&!transition&&(Math.abs(yaw)>.001||Math.abs(pitch)>.001)?turnPair(stations,pose,c):null;
     pose.station=turn?.pair[0]||c;
-    pose.mix=overview?0:1-entering;
+    pose.mix=overview?0:1;
     pose.at=t;
     const alternate=turn&&(pose.station!==c||turn.weight>0);
     pose.pair=alternate?turn.pair:[stations[Math.floor(t)],stations[Math.ceil(t)]];
@@ -136,6 +189,11 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     const action=overview?'Entrar':'Vista general';
     if(switcher.textContent!==action)switcher.textContent=action;
     switcher.setAttribute('aria-label',overview?'Entrar en la escena':'Volver a la vista general');
+    guard.hidden=overview||!canGuide;
+    const mode=guided?'Guiado':'Libre';
+    if(guard.textContent!==mode)guard.textContent=mode;
+    guard.title=guided?'Cambiar a giro libre':'Volver al campo de las fotos';
+    guard.setAttribute('aria-pressed',String(guided));
     toggle.setAttribute('aria-pressed',String(visible));
     layer.classList.toggle('is-inside',!overview);
     range.value=t;
@@ -144,19 +202,19 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     mini.hidden=!visible||end===0||h<135;
     mini.style.maxWidth=Math.max(0,h-(slider?62:99))+'px';
     if(!mini.hidden){
-      const pos=locate(stationPose(stations,t).eye);
+      const pos=locate(overview?stations[index].transform.offset:pose.eye);
       const view=overview?stations[index].transform.basis.flat():pose.view;
       const [dx,dy]=frame.mapPoint([-view[2],-view[5],-view[8]]);
       user.setAttribute('transform','translate('+pos.join(' ')+') rotate('+(Math.atan2(dx,-dy)*180/Math.PI)+')');
     }
-    const empty=!overview&&!transition&&!stations.some(s=>{
+    const empty=!overview&&!transition&&!route.support.some(s=>{
       const back=s.transform.basis;
       if(Math.hypot(...s.transform.offset.map((x,i)=>x-pose.eye[i]))>.72*s.transform.scale)return false;
       const cos=back[0][2]*pose.view[2]+back[1][2]*pose.view[5]+back[2][2]*pose.view[8];
       return cos>Math.cos(Math.atan(.5*Math.hypot(s.width,s.height)/s.focal)+.16);
     });
-    note.hidden=!beforeGap&&!empty;
-    if(!note.hidden)note.textContent=beforeGap?'Tramo sin enlace. Pulsa Recorrer para continuar.':'Dirección sin captura. Gira o pulsa Centrar.';
+    note.hidden=!beforeGap&&!empty&&!limited;
+    if(!note.hidden)note.textContent=beforeGap?'Tramo sin enlace. Pulsa Recorrer para continuar.':limited?'Borde de la captura. Pulsa Guiado para girar libremente.':'Dirección sin captura. Gira o pulsa Centrar.';
     const display=visible&&!transition;
     drawing.style.display=display?'':'none';
     const coords=display&&(overview||!playing&&!touches.size)?stations.map(s=>{
@@ -164,7 +222,11 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
       if(!p||p.some(v=>v<-.25||v>1.25))return null;
       return [p[0]*w,p[1]*h];
     }):[];
-    path.setAttribute('d',overview?line(coords,route.breaks):'');
+    const trace=overview&&display?route.keys.map(k=>{
+      const p=screenPoint(pose,k.offset);
+      return p&&[p[0]*w,p[1]*h];
+    }):[];
+    path.setAttribute('d',line(trace,route.cuts));
     const taken=[],tails=[];
     const valid=coords.filter(Boolean);
     const spread=valid.length?Math.max(...valid.map(p=>dist(p,valid[0]))):0;
@@ -188,7 +250,7 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     }
     leaders.setAttribute('d',tails.join(''));
   }
-  function magnify(f){zoom=clamp(zoom*f,.42,5);request();}
+  function magnify(f){zoom=clamp(zoom*f,guided&&!overview?1:.42,5);request();}
   const gap=()=>{const [a,b]=touches.values();return dist(a,b);};
   listen(range,'input',()=>go(+range.value,false));
   listen(canvas,'pointerdown',e=>{
@@ -223,7 +285,7 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   listen(document,'visibilitychange',()=>{if(document.hidden)pause();});
   const resize=new ResizeObserver(request);resize.observe(stage);
   request();
-  return {go,play,pause,reset,outside,zoom:magnify,snapshot:()=>({yaw,pitch,zoom,visible,stable}),get t(){return t;},get overview(){return overview;},
+  return {go,play,pause,reset,outside,zoom:magnify,snapshot:()=>({yaw,pitch,zoom,visible,guided}),get t(){return t;},get overview(){return overview;},
     show(value){layer.hidden=!value;if(!value)pause();else request();},
     dispose(){
       life.abort();cancelAnimationFrame(requestId);resize.disconnect();layer.remove();

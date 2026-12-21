@@ -1,3 +1,4 @@
+import {cameraStations,track} from '../../scene-capture/SceneWalk.mjs';
 import {ScanSimulation} from './ScanSimulation.js';
 import {CloudMotion,response,roundCorners,pointRoute,slop,stepDistance} from './CloudMotion.mjs';
 import {MotionResolution,developShader,developUniforms,syncDevelop} from './ScanDevelop.mjs';
@@ -185,7 +186,7 @@ export class Photogrammetry {
     const w=this.stage.clientWidth,h=this.stage.clientHeight;
     if(!w||!h||this.xr)return;
     this.camera.aspect=w/h;
-    frameLens(this.camera,this.lens);
+    this.applyLens();
     this.resolution.reset();
     const cap=this.settings.detail==='light'?1300000:this.mobile?2300000:5600000;
     this.baseRatio=Math.min(this.mobile?1.25:1.6,devicePixelRatio||1,Math.sqrt(cap/(w*h)));
@@ -294,6 +295,11 @@ export class Photogrammetry {
       entry.samples=position.length/3;this.resident+=entry.samples;
       this.points.add(mesh);entry.mesh=mesh;entry.last=performance.now();
       this.contacts.attach(id,data.splat?.contacts||position);
+      if(id==='file'&&this.viewRoute){
+        // Metadata arrives before the field needed to estimate scene depth.
+        this.viewRoute=this.recordedPath(this.settings.views);
+        this.applyLens();
+      }
       if(data.splat){
         // SOG is spatially ordered. Taking the first N centers loses whole
         // rooms in point inspection mode and during mobile picking.
@@ -459,11 +465,20 @@ export class Photogrammetry {
     };
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)this.motion(began+(seconds+1)*1000);
   }
-  lensAt(a,b,t){
+  applyLens(){
+    if(!this.viewRoute){frameLens(this.camera,this.lens);return;}
+    // Keep framing separate from the physical lens saved by pose().
+    const {camera}=this;
+    camera.fov=360/Math.PI*Math.atan(1/this.viewRoute.framing(camera.aspect));
+    camera.zoom=1;
+    camera.updateProjectionMatrix();
+  }
+  lensAt(a,b,t,route){
+    this.viewRoute=route;
     if(!a&&!b&&!this.lens)return;
     if(a&&b&&t<1)this.lens=a.map((x,i)=>x+(b[i]-x)*t);
     else this.lens=b;
-    frameLens(this.camera,this.lens);
+    this.applyLens();
     this.dirty=true;
   }
   pose(){
@@ -487,14 +502,63 @@ export class Photogrammetry {
   reset(smooth=true){
     this.fly(this.settings.views[0]||this.overview||{pos:[.77,.63,.98],target:[0,0,0]},smooth);
   }
+  recordedPath(views){
+    const positions=this.tiles.get('file')?.mesh?.geometry.attributes.position.array;
+    const key=JSON.stringify(views.map(v=>[v.pos,v.target,v.photo?.up,v.lens,v.cameraPath]));
+    if(this.pathCache?.key!==key||this.pathCache.positions!==positions){
+      this.pathCache={positions,key,route:track(cameraStations(views,positions))};
+    }
+    return this.pathCache.route;
+  }
+  // Stay inside the registered camera path. Studio's orbit and free flight
+  // remain independent, as do panoramic depth transitions and tracked XR.
+  recordedRide(views,from,to,finish){
+    const route=this.recordedPath(views),a=route.times[from],b=route.times[to];
+    const duration=Math.abs(b-a),continuous=!!finish;
+    if(!continuous&&(duration>3600||[...route.breaks].some(i=>Math.min(from,to)<i&&i<=Math.max(from,to))))return false;
+    const {camera,control}=this;
+    const waitUntil=performance.now()+(this.photoStops?.mesh.visible?155:0);
+    const radii=views.map(v=>vec(v.target).distanceTo(vec(v.pos)));
+    let elapsed=0,last=waitUntil,index;
+    this.motion=now=>{
+      if(now<waitUntil)return;
+      elapsed+=clamp(now-last,0,56);last=now;
+      const u=Math.min(1,elapsed/(continuous?duration:Math.max(420,duration*1.14)));
+      const f=continuous?u:u*u*(3-2*u);
+      const t=u===1?to:route.atTime(a+(b-a)*f);
+      const {offset,basis}=route.sample(t);
+      const i=Math.round(t);
+      if(index!==i){
+        index=i;
+        this.lensAt(null,calibratedLens(views[i]),1,route);
+      }
+      camera.position.fromArray(offset);
+      const left=Math.floor(t),radius=radii[left]+(radii[Math.ceil(t)]-radii[left])*(t-left);
+      control.target.set(-basis[0][2],-basis[1][2],-basis[2][2]).multiplyScalar(radius).add(camera.position);
+      control.update();
+      if(u===1){this.motion=null;finish?.();}
+    };
+    return true;
+  }
   fly(dest,smooth=true){
     this.motion=null;this.clearMovement();
     if(this.xr){this.xr.jump(dest);return;}
     const endLens=calibratedLens(dest);
+    const views=this.settings.views;
+    const stop=dest.lens?views.indexOf(dest):-1;
+    const guided=stop>=0&&views.length>1&&views.every(v=>v.lens&&!v.photo?.sphere);
     if(!smooth||matchMedia('(prefers-reduced-motion: reduce)').matches){
-      this.lensAt(null,endLens,1);
+      this.lensAt(null,endLens,1,guided?this.recordedPath(views):null);
       this.camera.position.fromArray(dest.pos);this.control.target.fromArray(dest.target);
       this.control.update();this.dirty=this.replan=true;return;
+    }
+    if(guided){
+      const heading=this.camera.getWorldDirection(new V());
+      const start=views.findIndex(v=>this.camera.position.distanceToSquared(vec(v.pos))<1e-10&&
+        heading.dot(vec(v.target).sub(vec(v.pos)).normalize())>.99999);
+      if(start>=0&&start!==stop&&this.recordedRide(views,start,stop))return;
+      // An off-route eye, a cut, or a far-away stop has no verified corridor.
+      this.fly(dest,false);return;
     }
     // Travel between calibrated camera centres. An orbit would put the viewer
     // behind walls when the target changes between consecutive photographs.
@@ -542,6 +606,10 @@ export class Photogrammetry {
   sweep(views,finish){
     if(this.xr||views.length<2)return;
     this.fly(views[0],false);
+    if(views.every(v=>v.lens&&!v.photo?.sphere)){
+      this.recordedRide(views,0,views.length-1,finish);
+      return;
+    }
     const path=field=>new THREE.CatmullRomCurve3(views.map(v=>vec(v[field])),false,'centripetal');
     const eye=path('pos'),aim=path('target'),focus=new V();
     // Pace the move by distance and change of heading, even if the

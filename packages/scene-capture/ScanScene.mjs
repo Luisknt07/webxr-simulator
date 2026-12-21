@@ -1,3 +1,4 @@
+import {cameraRows} from './SceneWalk.mjs';
 import writer from './TwinWriter.cjs';
 import {cloudPoints} from './PointFusion.mjs';
 import {previewPly} from './PreviewDepth.mjs';
@@ -33,7 +34,14 @@ export function sceneCameras(source,rebuilt=false){
     views.push({index:rebuilt?m.index:item.index+1,eye:t.offset||[t.x,t.y,t.z||0],
       right:column(0),up:column(1),forward:column(2).map(x=>-x),lens:[m.width/(2*f),m.height/(2*f)]});
   }
-  return select(views,24);
+  const samples=select(views,640),stops=select(samples,24);
+  let start=0;
+  return stops.map(c=>{
+    const end=samples.indexOf(c,start);
+    const path=end>start+1?samples.slice(start,end+1):null;
+    start=end;
+    return path?{...c,path}:c;
+  });
 }
 
 export async function encodeScene(map,cameras,photo,signal,notify=()=>{}){
@@ -55,6 +63,7 @@ export async function encodeScene(map,cameras,photo,signal,notify=()=>{}){
       notify('Guardando referencia '+(views.length+1)+' de '+cameras.length);
       const image=await photo(c.index);
       add(asset,asset+(image.type==='image/png'?'.png':'.jpg'),image);
+      if(c.path)view.cameraPath=cameraRows(c.path.map(p=>({pos:normalize(p.eye),forward:p.forward})));
       view.lens=c.lens;
       view.photo={asset,right:c.right,up:c.up};
     }

@@ -319,8 +319,9 @@
 .scan-walk :is(button,input) { position:absolute; pointer-events:auto; touch-action:manipulation; }
 :is(.scan-model,.scan-twin) .scan-walk button { background:#09202ce8; color:#f6fbfd; border:1px solid #b4e2ed91; box-shadow:0 2px 8px #05151c45; border-radius:12px; min-height:40px; padding:7px 12px; font-size:13px; }
 .scan-walk [name=scan-enter] { left:9px; top:9px; }
+.scan-walk [name=scan-guided] { left:55%; transform:translateX(-50%); top:9px; }
 .scan-walk [name=scan-path] { right:9px; top:9px; }
-:is(.scan-model,.scan-twin) .scan-walk [name=scan-path][aria-pressed=true] { border-color:#80f3d6; color:#91fce1; }
+:is(.scan-model,.scan-twin) .scan-walk :is([name=scan-path],[name=scan-guided])[aria-pressed=true] { border-color:#80f3d6; color:#91fce1; }
 :is(.scan-model,.scan-twin) .scan-walk:not(.is-inside) [name=scan-enter] { color:#092b30; background:#7bead1; }
 :is(.scan-model,.scan-twin) .scan-walk .walk-pin { left:-19px; top:-19px; border-radius:50%; width:38px; min-height:38px; border:2px solid #96ffe5; padding:0; font-size:14px; font-variant-numeric:tabular-nums; }
 :is(.scan-model,.scan-twin) .scan-walk .walk-pin[aria-current=true] { background:#ffda89; color:#112c32; border-color:#fff3cd; }

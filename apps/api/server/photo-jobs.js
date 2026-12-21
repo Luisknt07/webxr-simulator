@@ -7,6 +7,7 @@ const {randomUUID,createHash}=require('node:crypto');
 const {ApiError}=require('./validation');
 const survey=require('../../../packages/project-model/shared/capture-survey.cjs');
 const cloud=require('../../../packages/project-model/shared/point-cloud.cjs');
+const {cameraRows}=require('../../../packages/scene-capture/SceneWalk.mjs');
 const {ply}=require('../../../packages/render-three/workers/PointCloudReader.mjs');
 
 const route='/studio/photos';
@@ -151,11 +152,18 @@ async function fittedRoute(file,poses,pointsOnly=false,objects=[]){
     }
     if(candidates.length<2)throw Error('Trayectoria insuficiente');
     const n=Math.min(24,candidates.length),views=[],frames=[];
-    let cursor=0;
+    let cursor=0,last=0;
     for(let i=0;i<n;i++){
       const target=distance*i/(n-1);
       while(cursor<candidates.length-(n-i)&&Math.abs(candidates[cursor+1].distance-target)<Math.abs(candidates[cursor].distance-target))cursor++;
-      const {pose}=candidates[cursor];
+      const {pose,view}=candidates[cursor];
+      // Keep the calibrated path between stops without storing more image
+      // assets. Include endpoints so a reordered or edited stop cannot reuse
+      // an unrelated path. A spherical tour has its own depth transition.
+      if(i&&cursor>last+1&&pose.lens&&pose.projection!=='sphere'&&!pose.depth){
+        view.cameraPath=cameraRows(candidates.slice(last,cursor+1).map(c=>({pos:c.view.pos,forward:c.pose.forward})));
+      }
+      last=cursor;
       frames.push(pose.depth?{...pose,depth:{...pose.depth,radius:pose.depth.radius/span}}:pose);
       views.push(candidates[cursor++].view);
     }

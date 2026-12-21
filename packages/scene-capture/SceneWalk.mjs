@@ -135,26 +135,6 @@ export function nearbyView(stations,pose,current){
   return turnPair(stations,pose,current).pair[0];
 }
 
-// A bounded, symmetric filter for playback only. The registered poses used by
-// texture projection, exports and the measurements never move. Gaps, corners
-// and the ends of each connected run are hard limits for the filter.
-function stabilized(stations,breaks){
-  return stations.map((station,i)=>{
-    if(!i||i===stations.length-1||breaks.has(i)||breaks.has(i+1))return station;
-    const a=stations[i-1].transform,b=station.transform,c=stations[i+1].transform;
-    const turn=Math.min(...[1,2].flatMap(k=>[dot(column(a.basis,k),column(b.basis,k)),
-      dot(column(b.basis,k),column(c.basis,k))]));
-    if(turn<.90)return station;
-    const delta=b.offset.map((v,j)=>(a.offset[j]+c.offset[j])*.5-v);
-    const length=Math.hypot(...delta);
-    if(length>.06*b.scale)return station;
-    const amount=Math.min(.46,.015*b.scale/Math.max(1e-9,length));
-    const basis=rotation(b.basis,rotation(a.basis,c.basis,.5),Math.min(amount,.05/Math.max(.001,Math.acos(clamp(turn)))));
-    const offset=b.offset.map((v,j)=>v+delta[j]*amount);
-    return {...station,transform:{...b,basis,offset}};
-  });
-}
-
 // Rank continuous runs by the distribution of verified landmarks. A long
 // run of marginal views should not displace a well-covered connected route.
 export function bestRun(stations){
@@ -170,15 +150,185 @@ export function bestRun(stations){
   return best;
 }
 
-export function track(stations){
-  const times=[0],breaks=new Set();
-  for(let i=1;i<stations.length;i++){
-    const a=stations[i-1],b=stations[i],p=a.transform,q=b.transform;
-    const distance=Math.hypot(...sub(q.offset,p.offset))/Math.max(.00001,(q.scale+p.scale)/2);
-    const angle=Math.acos(clamp(dot(column(p.basis,2),column(q.basis,2))));
-    if(b.index-a.index>2||distance>1.35)breaks.add(i);
-    times.push(times[i-1]+Math.max(230,Math.min(2200,160+2300*distance+950*angle)));
+// Keep navigation in the same normalised coordinates as the renderer. Scene
+// bounds can include a distant outlier, so neither the distance from the
+// origin nor the PLY extent is a useful estimate of the nearest surface.
+function sceneDepth(offset,back,positions){
+  if(!positions?.length)return .1;
+  const depths=[],step=3*Math.max(1,Math.ceil(positions.length/12288));
+  for(let k=0;k<positions.length;k+=step){
+    const x=positions[k]-offset[0],y=positions[k+1]-offset[1],z=positions[k+2]-offset[2];
+    const d=-x*back[0]-y*back[1]-z*back[2];
+    if(d>.0001&&x*x+y*y+z*z<d*d*1.9)depths.push(d);
   }
+  depths.sort((a,b)=>a-b);
+  return depths.length>=12?depths[Math.floor(depths.length*.25)]:.1;
+}
+
+function axes(back,vertical){
+  let right=cross(vertical,back);
+  if(Math.hypot(...right)<1e-5)right=cross(Math.abs(back[1])>.9?[1,0,0]:[0,1,0],back);
+  right=unit(right);
+  return transpose([right,cross(back,right),back]);
+}
+
+// The web scanner and the local photo pipeline share the on-disk path.
+export function cameraRows(cameras){
+  if(cameras.length<3)return;
+  const rows=[];
+  for(const {pos,forward} of cameras){
+    if(Math.abs(Math.hypot(...forward)-1)>.001)return;
+    const row=[...pos,...forward];
+    if(row.length!==6||!row.every(x=>Number.isFinite(x)&&Math.abs(x)<=16))return;
+    rows.push(row.map(x=>Math.round(x*1e8)/1e8));
+  }
+  return rows;
+}
+
+// Reuse intermediate camera poses without requiring more photographs in the
+// portable package. Validate both ends again when playing an edited route.
+export function cameraStations(views,positions){
+  let budget=768;
+  return views.map((v,index)=>{
+    const back=unit(sub(v.pos,v.target)),up=v.photo?.up||[0,1,0];
+    const calibrated=!!v.lens&&!v.photo?.sphere;
+    const lens=v.lens||[.6,.75];
+    const basis=axes(back,up),scale=sceneDepth(v.pos,back,positions);
+    const transform={offset:v.pos,basis,scale};
+    const s={index,width:2*lens[0],height:2*lens[1],focal:1,transform,calibrated};
+    const rows=v.cameraPath,previous=views[index-1];
+    if(!calibrated||!previous?.lens||previous.photo?.sphere||!Array.isArray(rows)||
+       rows.length<3||rows.length>budget)return s;
+    budget-=rows.length;
+    if(!rows.every(row=>Array.isArray(row)&&row.length===6&&row.every(x=>Number.isFinite(x)&&Math.abs(x)<=16)&&
+        Math.abs(Math.hypot(...row.slice(3))-1)<.001))return s;
+    const matches=(row,c)=>Math.hypot(...sub(row,c.pos).slice(0,3))<1e-6&&
+      dot(unit(row.slice(3)),unit(sub(c.target,c.pos)))>.99999;
+    if(matches(rows[0],previous)&&matches(rows.at(-1),v))s.via=rows.slice(1,-1);
+    return s;
+  });
+}
+
+// Weighted harmonic tangents vanish at a local extremum. The curve passes
+// through every observed centre and cannot overshoot either end on any axis.
+function monotone(a,b,ha,hb){
+  if(a*b<=0)return 0;
+  return 3*(ha+hb)/((ha+2*hb)/a+(2*ha+hb)/b);
+}
+function level(transform){
+  const {basis}=transform,back=column(basis,2);
+  // Keep intentional vertical / inverted shots in their measured frame.
+  if(basis[1][1]<.38||Math.abs(basis[1][0])>.42)return transform;
+  return {...transform,basis:axes(back,[0,1,0])};
+}
+const mix=(a,b,t)=>a+(b-a)*t;
+function timeline(stations,breaks){
+  const support=[...stations];
+  const times=[0],keys=[],stamps=[0],cuts=new Set(),stops=[0];
+  const eye=s=>s.calibrated?level(s.transform):s.transform;
+  keys.push(eye(stations[0]));
+  for(let i=1;i<stations.length;i++){
+    const from=keys.at(-1),to=eye(stations[i]),via=stations[i].via||[];
+    const segment=via.map((row,j)=>({
+      offset:row.slice(0,3),basis:axes(unit(row.slice(3).map(x=>-x)),[0,1,0]),
+      scale:mix(from.scale,to.scale,(j+1)/(via.length+1))
+    }));
+    for(const transform of segment)support.push({...stations[i],transform});
+    segment.push(to);
+    let p=from;
+    const spans=segment.map(q=>{
+      const distance=Math.hypot(...sub(q.offset,p.offset))/Math.max(.00001,Math.min(q.scale,p.scale));
+      const turn=Math.acos(clamp(dot(column(p.basis,2),column(q.basis,2))));
+      if(distance>1.35||stations[i].index-stations[i-1].index>2||
+         stations[i].calibrated&&(distance>.78||turn>1.26))breaks.add(i);
+      p=q;
+      return Math.max(95,3200*distance,1550*turn);
+    });
+    if(breaks.has(i))cuts.add(keys.length);
+    const factor=Math.max(1,330/spans.reduce((a,b)=>a+b,0));
+    for(let j=0;j<segment.length;j++){
+      keys.push(segment[j]);
+      stamps.push(stamps.at(-1)+Math.min(2900,spans[j]*factor));
+    }
+    stops.push(keys.length-1);times.push(stamps.at(-1));
+  }
+  const data=keys.map(k=>[...k.offset,...column(k.basis,2),...column(k.basis,1)]);
+  const slope=data.map((row,i)=>row.map((x,k)=>{
+    if(!i||i===keys.length-1||cuts.has(i)||cuts.has(i+1))return 0;
+    const a=stamps[i]-stamps[i-1],b=stamps[i+1]-stamps[i];
+    return monotone((x-data[i-1][k])/a,(data[i+1][k]-x)/b,a,b);
+  }));
+  const timeAt=t=>{
+    const i=Math.floor(t);
+    return mix(times[i],times[i+1]??times[i],t-i);
+  };
+  const atTime=ms=>{
+    let i=0;
+    while(i<times.length-1&&times[i+1]<=ms)i++;
+    return i===times.length-1?i:i+Math.max(0,ms-times[i])/(times[i+1]-times[i]);
+  };
+  function sample(t){
+    if(Number.isInteger(t))return keys[stops[t]];
+    const stop=Math.floor(t);
+    if(breaks.has(stop+1))return keys[stops[Math.round(t)]];
+    const now=timeAt(t);
+    let i=stops[stop];
+    while(i+1<stops[stop+1]&&stamps[i+1]<=now)i++;
+    const dt=stamps[i+1]-stamps[i],u=(now-stamps[i])/dt,v=1-u;
+    const row=data[i].map((a,k)=>a*(1+2*u)*v*v+data[i+1][k]*(1+2*v)*u*u+
+      dt*u*v*(v*slope[i][k]-u*slope[i+1][k]));
+    const back=row.slice(3,6),up=row.slice(6);
+    const basis=Math.hypot(...cross(back,up))>.1?axes(unit(back),up):rotation(keys[i].basis,keys[i+1].basis,u);
+    return {basis,offset:row.slice(0,3),scale:mix(keys[i].scale,keys[i+1].scale,u)};
+  }
+  return {times,timeAt,atTime,sample,keys,support,cuts,stamps};
+}
+
+// A shared lens avoids both a fisheye-like field of view on portrait screens
+// and breathing as the route changes camera. Leave space for handheld roll.
+export function routeLens(stations,aspect){
+  let h=.89;
+  for(const c of stations){
+    if(!(c.width>0&&c.height>0&&c.focal>0))continue;
+    const s=c.calibrated?Math.min(.35,Math.abs(c.transform.basis[1][0])):0;
+    const x=c.width/(2*c.focal),y=c.height/(2*c.focal);
+    h=Math.min(h,.9*x/(aspect+s),.9*y/(1+s*aspect));
+  }
+  return 1/Math.max(.01,Math.min(h,.81/aspect));
+}
+
+// Fit one focal length for the whole ride, including the turns between
+// measured exposures. Never zoom in and out to follow individual frames.
+function frameRoute(stations,rail,aspect){
+  const base=routeLens(stations,aspect);
+  if(!stations.every(s=>s.calibrated))return base;
+  let focal=base;
+  const {keys,stamps,sample,atTime,support,cuts}=rail;
+  for(let i=1;i<keys.length;i++){
+    if(cuts.has(i))continue;
+    const span=stamps[i]-stamps[i-1];
+    const steps=Math.min(48,Math.max(2,Math.ceil(span/32)));
+    for(let j=1;j<steps;j++){
+      const p=sample(atTime(stamps[i-1]+span*j/steps));
+      const pose=blendPose(p,p,0);
+      const fits=f=>supportedView(support,{...pose,projection:[f/aspect,f]});
+      if(fits(focal)||!fits(base*1.24))continue;
+      let lo=focal,hi=base*1.24;
+      for(let k=0;k<4;k++){
+        const mid=(lo+hi)/2;
+        if(fits(mid))hi=mid;
+        else lo=mid;
+      }
+      focal=Math.min(base*1.24,hi*1.035);
+    }
+  }
+  return focal;
+}
+
+export function track(stations){
+  const breaks=new Set();
+  if(!stations.length)return {times:[],breaks,stops:[],support:[]};
+  const rail=timeline(stations,breaks),{times}=rail;
   // Choose by actual path length and change in direction. Keep the original
   // indices for playback and the slider, including closely spaced cameras.
   const stops=[0],end=stations.length-1;
@@ -189,9 +339,39 @@ export function track(stations){
     stops.push(k);
   }
   if(end)stops.push(end);
-  return {times,breaks,stops,stable:stabilized(stations,breaks)};
+  let ratio,focal;
+  const framing=aspect=>{
+    if(ratio!==aspect){
+      focal=frameRoute(stations,rail,aspect);
+      ratio=aspect;
+    }
+    return focal;
+  };
+  return {...rail,breaks,stops,framing};
 }
 
+
+// Test a viewport, not just its central ray. A neighbouring shot may cover
+// part of a turn only if its centre is close at this scene's depth scale.
+export function supportedView(stations,pose){
+  const samples=[[-1,-1],[1,-1],[-1,1],[1,1],[-1,0],[1,0],[0,-1],[0,1],[0,0]];
+  const {view,projection,eye,scale}=pose;
+  const cameras=[];
+  for(const s of stations){
+    const c=s.transform;
+    const x0=eye[0]-c.offset[0],y0=eye[1]-c.offset[1],z0=eye[2]-c.offset[2];
+    if(x0*x0+y0*y0+z0*z0>(.24*Math.min(scale,c.scale))**2)continue;
+    const [x,y,z]=transpose(c.basis);
+    cameras.push({x,y,z,u:.49*s.width/s.focal,v:.49*s.height/s.focal});
+  }
+  return samples.every(([u,v])=>{
+    const ray=[0,3,6].map(i=>view[i]*u/projection[0]+view[i+1]*v/projection[1]-view[i+2]);
+    return cameras.some(c=>{
+      const depth=-dot(c.z,ray);
+      return depth>0&&Math.abs(dot(c.x,ray))<=depth*c.u&&Math.abs(dot(c.y,ray))<=depth*c.v;
+    });
+  });
+}
 
 // Pick photographs from the same calibrated group that cover holes near the
 // edges of the current field of view. These rays affect only the background.

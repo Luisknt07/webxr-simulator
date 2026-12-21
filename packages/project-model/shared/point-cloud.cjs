@@ -87,6 +87,7 @@ function normalize(input){
     check(units===receipt.scale,'La escala de la captura no coincide con su control dimensional.');
   }else check([.001,.01,.3048,1].includes(units),'Selecciona la unidad de la captura.');
   check(['park','off','panorama'].includes(background),'Elige un entorno disponible.');
+  let pathSamples=0;
   const lighting={background,rotation:number(rotation,-180,180),reflection:number(reflection,0,1),exposure:number(exposure,-2,2)};
   if(background==='panorama')lighting.panorama=validId(panorama);
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
@@ -99,6 +100,16 @@ function normalize(input){
       const pos=vector(v.pos,3,-16,16),target=vector(v.target,3,-16,16);
       check(Math.hypot(...pos.map((x,i)=>x-target[i]))>.00001,'La cámara necesita una dirección.');
       const lens=v.lens===undefined?undefined:vector(v.lens,2,.05,3);
+      let cameraPath;
+      if(v.cameraPath!==undefined){
+        const rows=v.cameraPath;
+        check(Array.isArray(rows)&&rows.length>=3&&(pathSamples+=rows.length)<=768,'Trayectoria de cámara demasiado larga o incompleta.');
+        cameraPath=Array.from(rows,row=>{
+          const p=vector(row,6,-16,16);
+          check(Math.abs(Math.hypot(...p.slice(3))-1)<.001,'Dirección de trayectoria inválida.');
+          return p;
+        });
+      }
       let photo;
       if(v.photo?.angles!==undefined){
         check(v.photo.sphere===true&&!v.photo.depth&&!lens,'La panorámica manual necesita una vista sin calibración previa.');
@@ -118,7 +129,7 @@ function normalize(input){
           photo.depth={grid,radius:number(radius,1e-10,1e6)};
         }
       }
-      return {name:v.name.trim(),pos,target,...tourMedia.content(v),...(lens?{lens}:{}),...(photo?{photo}:{}),...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
+      return {name:v.name.trim(),pos,target,...tourMedia.content(v),...(cameraPath?{cameraPath}:{}),...(lens?{lens}:{}),...(photo?{photo}:{}),...(v.walkStart?{walkStart:true}:{}),...(v.stop?{stop:validId(v.stop)}:{})};
     })};
 }
 function validate(level,files){

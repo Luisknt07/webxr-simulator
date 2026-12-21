@@ -149,6 +149,14 @@ test('The path uses the full PLY bounds, selects at most 24 stops and preserves 
   assert.deepEqual(result.views[0].target,[-.5,0,-.08]);
   assert.equal(result.views.at(-1).name,'Foto 80');
   assert.deepEqual(result.views.map(v=>v.name),result.frames.map(p=>'Foto '+(p.index+1)));
+  const saved=cloud.normalize({asset:'capture',up:'y',views:result.views}).views;
+  assert.equal(saved.length+saved.reduce((n,v)=>n+(v.cameraPath?v.cameraPath.length-2:0),0),80);
+  const [start,next]=saved;
+  assert.deepEqual(next.cameraPath[0],[...start.pos,0,0,-1]);
+  const row=next.cameraPath[0];
+  for(const bad of [[row],[row,[0,0,0,0,0,0],row],[row,[0,NaN,0,0,0,-1],row],Array(769).fill(row)]){
+    assert.throws(()=>cloud.normalize({asset:'capture',views:[start,{...next,cameraPath:bad}]}));
+  }
   const pin={label:'Silla',position:[0,1,-2],confidence:.96,views:[1,2,3],pinViews:[1,2],support:23};
   const tagged=await fittedRoute(file,poses,false,[pin,{...pin,position:[0,0,1]},
     {...pin,position:[Infinity,1,2]},{...pin,views:[1,1]}, {...pin,pinViews:[2,3]},

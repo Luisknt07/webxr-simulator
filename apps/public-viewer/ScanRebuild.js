@@ -371,7 +371,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
       viewer??=surfaceViewer(canvas);
       if(shown)viewer.startWalk();
       const panorama=sceneView&&shown&&scanPanorama(map,group,shown.stations);
-      const rendering=viewer.show(panorama||(relief?[photoRelief(reference)]:group),source,selectedCamera);
+      const rendering=viewer.show(panorama||(relief?[photoRelief(reference)]:group),source,selectedCamera,shown&&mode.value==='scene'?group:[]);
       if(sceneView&&selectedCamera&&map){
         stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+area+' % de cobertura media de malla';
       }

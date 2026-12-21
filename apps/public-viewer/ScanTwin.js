@@ -1,6 +1,7 @@
 // Local STWIN preview. Read only the explicitly selected PLY and its camera
 // photographs. Never resolve URLs, user markup or media outside this file.
 import {scanWalk} from './ScanWalk.js';
+import {cameraStations} from '../../packages/scene-capture/SceneWalk.mjs';
 import * as THREE from 'three';
 import {GaussianSurface} from '../../packages/render-three/src/GaussianSurface.js';
 import {developUniforms} from '../../packages/render-three/src/ScanDevelop.mjs';
@@ -21,7 +22,7 @@ function control(root,label,action){
 async function readGeometry(file,signal){
   if(!file||!file.name.toLowerCase().endsWith('.ply'))throw Error('Selecciona una escena del escáner con PLY integrado.');
   const {size,get}=await openSource({file,signal});
-  return ply(get,await get(0,65536),size,navigator.deviceMemory<=4?240000:700000,()=>{});
+  return ply(get,await get(0,65536),size,navigator.deviceMemory<=2?300000:700000,()=>{});
 }
 
 // A route can start facing a textureless wall. Rank the opening cameras
@@ -58,7 +59,9 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
   const views=scan.views.map(v=>{
     const lens=vector(v.lens,2)&&v.lens.every(x=>x>=.05&&x<=3)?v.lens:[.6,.75];
     const photo=files.get(v.photo?.asset);
-    return {pos:new V(...v.pos),direction:new V(...v.target).sub(new V(...v.pos)).normalize(),
+    const direction=new V(...v.target).sub(new V(...v.pos));
+    if(direction.lengthSq()<1e-12)throw Error('Falta la dirección de una cámara.');
+    return {pos:new V(...v.pos),direction:direction.normalize(),
       up:vector(v.photo?.up)?new V(...v.photo.up):new V(0,1,0),lens,
       photo:photo?.type.match(/^image\/(jpeg|png|webp)$/)?photo:null};
   });
@@ -104,7 +107,7 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
   function reset(){walk?.reset();}
   function jump(x){
     t=clamp(x,0,views.length-1);
-    if(walk)walk.go(t);
+    if(walk)walk.go(t,mode.value!=='photo');
     else display(t,false,false);
   }
   function display(time,overview,playing){
@@ -131,7 +134,9 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
     points.visible=!splat;
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h)return;
-    const density=Math.min(2,devicePixelRatio||1,Math.sqrt((pose.moving?660000:1600000)/(w*h)));
+    // Changing resolution mid-turn reallocates the canvas and makes thin edges pulse.
+    const pixels=navigator.deviceMemory<=4?820000:1300000;
+    const density=Math.min(2,devicePixelRatio||1,Math.sqrt(pixels/(w*h)));
     const sw=Math.round(w*density),sh=Math.round(h*density);
     if(canvas.width!==sw||canvas.height!==sh)renderer.setSize(sw,sh,false);
     canvas.style.width=w+'px';canvas.style.height=h+'px';
@@ -142,6 +147,7 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
       m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,0,0,0,1));
     camera.updateProjectionMatrix();
     if(splat){
+      surface.engine.uniforms.nearFade.value=pose.guided&&!pose.overview ? .035*pose.scale : 0;
       surface.engine.uniforms.density.value=sh*pose.projection[1]/2;
       surface.update(camera);
     }else points.material.size=clamp((pose.overview?1.65:3)*density*Math.sqrt(pose.projection[1]),1.5,10);
@@ -156,20 +162,19 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
     if(image)display(t,false,false);
     else photoIndex=null;
   };
-  function startWalk(cloud){
-    const stations=views.map(({pos,direction,up,lens},index)=>{
-      const z=direction.clone().negate();
-      if(z.lengthSq()<.01)z.set(0,0,1);
-      const x=new V().crossVectors(up,z);
-      if(x.lengthSq()<.0001)x.crossVectors(Math.abs(z.y)>.9?new V(1,0,0):new V(0,1,0),z);
-      x.normalize();
-      const y=new V().crossVectors(z,x);
-      const basis=['x','y','z'].map(k=>[x[k],y[k],z[k]]);
-      return {index,width:lens[0]*2,height:lens[1]*2,focal:1,
-        transform:{offset:pos.toArray(),scale:clamp(pos.length(),.12,1),basis}};
-    });
+  function startWalk(cloud,field){
+    const poses=views.map((v,i)=>({
+      pos:v.pos.toArray(),target:v.pos.clone().add(v.direction).toArray(),
+      lens:vector(scan.views[i].lens,2)?v.lens:undefined,
+      photo:{up:v.up.toArray(),sphere:scan.views[i].photo?.sphere===true},
+      cameraPath:scan.views[i].cameraPath
+    }));
+    // The optional survey cloud is for inspection only. Its density must
+    // not change the pace or framing compared with the same STWIN in Studio.
+    const stations=cameraStations(poses,field.position);
+    const guided=stations.every(s=>s.calibrated);
     walk=scanWalk({stage,canvas,stations,slider,map:{positions:cloud.position,count:cloud.position.length/3},
-      initial:t,overview:start==null,render,change:display});
+      initial:t,overview:start==null&&!(surface&&guided),guided,render,change:display});
   }
   dialog.oncancel=e=>{e.preventDefault();close();};
   dialog.onkeydown=e=>e.stopPropagation();
@@ -210,7 +215,7 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
     if(lifecycle.signal.aborted)return;
     footer.hidden=mode.hidden=false;
     play.disabled=!gl||views.length<2;slider.disabled=views.length<2;
-    if(gl)startWalk(cloud);
+    if(gl)startWalk(cloud,data);
     else{
       slider.oninput=()=>jump(+slider.value);
       mode.onchange();

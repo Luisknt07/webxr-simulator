@@ -147,6 +147,11 @@ async function verifyScanner(b,fixture) {
   });
   await b.until(()=>b.call(i=>document.querySelector('[name=scan-station]').selectedIndex===i&&
     !!document.querySelector('.scan-walk.is-inside'),stop),'The pin must enter the registered position.');
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-guided]")?.getAttribute("aria-pressed")==="true"'),'The captured tour should enter guided mode.');
+  for(const mode of ['Libre','Guiado']){
+    await press('scan-guided');
+    await b.until(()=>b.call(value=>document.querySelector('[name=scan-guided]').textContent===value,mode),'Could not switch guide mode.');
+  }
   await press('scan-path');
   await b.until(()=>b.evaluate('document.querySelector("[name=scan-map]").hidden'),'The path must be dismissible.');
   await press('scan-path');

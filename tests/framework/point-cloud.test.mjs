@@ -1036,3 +1036,48 @@ test('multi-block PLY export reads bounded chunks and honors abort before the ne
   await assert.rejects(geometry.filteredPLY({file},{...meta,bytes:1},state,controller.signal),/cambió/);
   await assert.rejects(geometry.filteredPLY({file},meta,state,controller.signal,()=>controller.abort()),{name:'AbortError'});
 });
+
+test('Studio rides the registered bend in both directions and never animates through a gap',async t=>{
+  const {Photogrammetry}=await import('../../packages/render-three/src/Photogrammetry.js');
+  const {PerspectiveCamera}=await import('three');
+  const camera=new PerspectiveCamera(50,1.65,.00025,50);
+  const view=x=>({pos:[x,0,0],target:[x,0,-.08],lens:[.52,.66]});
+  const views=[view(0),view(.04),view(.6)];
+  views[1].cameraPath=[[0,0,0,0,0,-1],[.02,.03,0,0,0,-1],[.04,0,0,0,0,-1]];
+  const engine=Object.assign(Object.create(Photogrammetry.prototype),{
+    camera,tiles:new Map(),settings:{views},clearMovement(){},
+    control:{target:new Vector3(),update(){camera.lookAt(this.target);}}
+  });
+  const previous=globalThis.matchMedia;
+  t.after(()=>{if(previous)globalThis.matchMedia=previous;else delete globalThis.matchMedia;});
+  globalThis.matchMedia=()=>({matches:false});
+  const run=()=>{
+    let clock=performance.now()+200,maxY=0;
+    let fov;
+    for(let i=0;i<300&&engine.motion;i++){
+      engine.motion(clock);clock+=i===2?2000:37;
+      maxY=Math.max(camera.position.y,maxY);
+      assert(camera.position.x<=.04||camera.position.x===.6);
+      fov??=camera.fov;
+      assert.equal(camera.fov,fov);
+    }
+    assert.equal(engine.motion,null);
+    assert(maxY>.028&&maxY<=.03);
+  };
+  engine.fly(views[0],false);
+  const fov=camera.fov;
+  engine.fly(views[1]);run();
+  assert.equal(camera.fov,fov);
+  assert.deepEqual(engine.pose().lens,views[1].lens);
+  assert.deepEqual(camera.position.toArray(),views[1].pos);
+  engine.fly(views[0]);run();
+  assert.deepEqual(camera.position.toArray(),views[0].pos);
+  engine.fly(views[2]);
+  assert.equal(engine.motion,null);
+  assert.deepEqual(camera.position.toArray(),views[2].pos);
+  let finished=0;
+  engine.sweep(views,()=>finished++);
+  run();
+  assert.equal(finished,1);
+  assert.deepEqual(camera.position.toArray(),views[2].pos);
+});

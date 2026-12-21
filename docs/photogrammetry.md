@@ -182,6 +182,16 @@ En la [portada pública](https://luisknt07.github.io/webxr-simulator/), elige **
 12. En **Proyecto → Previsualizar escena de Studio (.stwin)** elige una escena del escáner guardada con PLY y cámaras. Se abre localmente, sin alterar el borrador. Usa las paradas, el mapa y la barra para explorar el modelo guardado. Puedes comparar sus fotos cuando se incluyan. En un modelo de gaussianas, **Puntos** muestra los centros de las gaussianas. Para estudiar la geometría abre la escena de puntos correspondiente. Con WebGL 2 desactivado solo se pueden mostrar las fotos incluidas.
 13. Usa **+ Ruta** para cada pared, nivel o cambio importante de dirección. Selecciona una ruta anterior en el desplegable. **Proyecto** permite nombrar, cambiar y eliminar proyectos locales y ver qué rutas quedan abiertas. Comprueba la cobertura visual antes de **Finalizar ruta**. Cuando todas estén listas, pulsa **Finalizar proyecto**. Si hay un modelo pero faltan enlaces, **Cerrar con huecos** permite guardar ese estado tras tu confirmación. Puedes reabrir una ruta para continuar.
 
+### Recorrer sin perder el encuadre
+
+Al entrar en una ruta calibrada, **Guiado** conserva un campo de visión estable y limita los giros a las direcciones cubiertas por cámaras cercanas. Pulsa **Guiado** para cambiar a **Libre** si quieres mirar fuera de la captura. Vuelve a pulsar el botón para recuperar el encuadre. En una captura parcial, mirar hacia atrás puede mostrar zonas incompletas. Usa **Recorrer** para volver a la trayectoria y **Ruta** para ocultar el mapa y las marcas.
+
+Al guardar la escena desde el escáner o al procesar fotos de perspectiva en Studio, se conservan hasta 640 posiciones con sus direcciones y hasta 24 paradas con foto. Las rutas anteriores que solo guardaron las paradas siguen abriendo. Para recuperar los pasos intermedios de esas capturas, vuelve a exportar desde la ruta original. El recorrido se ajusta al cambiar de dirección y evita atravesar un tramo sin enlace al cambiar de parada. Si editas los extremos o reordenas las paradas en Studio, el visor descarta los pasos intermedios que ya no coinciden.
+
+El visor de la malla contrasta la profundidad al proyectar las fotos para reducir los contornos dobles cuando un objeto tapa otro. La cobertura angular estima qué direcciones se fotografiaron. No certifica la geometría, la escala ni la nitidez de todas las superficies.
+
+### Guardar y reanudar
+
 Cada foto y cada resultado se guardan en IndexedDB. Vuelve a la misma dirección con el mismo dispositivo, navegador y perfil para reanudar el cálculo pendiente. Los datos pueden perderse si limpias el sitio o usas navegación privada. Si aparece **Temporal**, descarga antes de salir. **Guardar proyecto ZIP** incluye las fotos y los vídeos por ruta y un archivo `recorrido.json` con el orden y el estado. Es una copia de los originales. Puedes extraerlos e importar las fotos de cada ruta. El ZIP admite hasta 1,5 GiB y 8192 archivos. Para proyectos mayores, descarga cada ruta por separado.
 
 ### Escanear una habitación en varias pasadas

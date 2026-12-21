@@ -223,6 +223,24 @@ uniform sampler2D photo;
 varying vec2 uv;
 void main(){gl_FragColor=texture2D(photo,uv);}`;
 
+// Compact source-view z-buffer for rejecting a colour projected through a
+// foreground object onto a more distant surface. A zero texel is unknown.
+// Compute it once from registered vertices, never from the smoothed panorama.
+const depthSide=128;
+export function visibilityDepth({positions,uv,transform}){
+  const {offset,basis,scale}=transform,grid=new Uint8Array(depthSide**2);
+  for(let i=0,j=0;i<positions.length;i+=3,j+=2){
+    const x=Math.floor(uv[j]*depthSide),y=Math.floor(uv[j+1]*depthSide);
+    if(x<0||y<0||x>=depthSide||y>=depthSide)continue;
+    const z=((offset[0]-positions[i])*basis[0][2]+(offset[1]-positions[i+1])*basis[1][2]+
+      (offset[2]-positions[i+2])*basis[2][2])/scale;
+    if(!(z>.065&&z<15))continue;
+    const code=128+Math.round(32*Math.log2(z)),k=y*depthSide+x;
+    if(!grid[k]||code<grid[k])grid[k]=code;
+  }
+  return grid;
+}
+
 // All aligned surfaces share one perspective camera. Peripheral photographs
 // can fill the background inside the route, never the overview or depth map.
 // Their calibrated frusta use a median-depth plane for small translations.
@@ -233,7 +251,7 @@ uniform vec2 scale;
 uniform mat3 view,from,fromB;
 uniform vec3 eye,sourceEye,sourceEyeB;
 uniform float unitScale;
-uniform mediump float plane;
+uniform mediump float plane,planeB;
 varying vec3 ray,rayB;
 varying vec2 uv;
 void main(){
@@ -245,7 +263,7 @@ void main(){
     ray=dir*(plane+delta.z)-delta*dir.z;
     vec3 dirB=fromB*v;
     vec3 deltaB=fromB*(eye-sourceEyeB);
-    rayB=dirB*(plane+deltaB.z)-deltaB*dirB.z;
+    rayB=dirB*(planeB+deltaB.z)-deltaB*dirB.z;
   }else{
     vec3 v=view*(position-eye)/unitScale;
     gl_Position=vec4(v.xy*scale,-v.z*1.0002-.024,-v.z);
@@ -255,26 +273,34 @@ void main(){
 }`;
 const walkFragment=`
 ${precision}
-uniform sampler2D photo,detail,other;
+uniform sampler2D photo,detail,other,depthA,depthB;
+uniform vec2 sourceScales;
 uniform vec2 lens,lensB;
 uniform mediump float plane;
 uniform float opacity,amount;
 varying vec3 ray,rayB;
 varying vec2 uv;
-vec4 projectImage(sampler2D tex,vec3 dir,vec2 f){
+vec4 projectImage(sampler2D tex,vec3 dir,vec2 f,sampler2D ranges,float unit){
   vec2 q=dir.xy*f/max(.0001,-dir.z);
   float edge=.5-max(abs(q.x),abs(q.y));
   // Keep implicit derivatives valid where a projected photo ends.
   vec3 color=texture2D(tex,.5+q).rgb;
-  return vec4(color,dir.z<0.?smoothstep(0.,.055,edge):0.);
+  float weight=dir.z<0.?smoothstep(0.,.055,edge):0.;
+  if(plane==0.&&unit>0.){
+    float z=255.*texture2D(ranges,.5+q).r;
+    // Feather only behind an observed occluder. Keep the current surface's
+    // own UVs when neither neighbour sees it.
+    if(z>.5)weight*=1.-smoothstep(1.06,1.19,-dir.z/(unit*exp2((z-128.)/32.)));
+  }
+  return vec4(color,weight);
 }
 void main(){
-  vec4 a=projectImage(detail,ray,lens);
+  vec4 a=projectImage(detail,ray,lens,depthA,sourceScales.x);
   if(amount>0.){
-    vec4 b=projectImage(other,rayB,lensB);
+    vec4 b=projectImage(other,rayB,lensB,depthB,sourceScales.y);
     // Sharpen the dissolve at conflicting silhouettes after reprojection.
     float conflict=smoothstep(.14,.42,length(a.rgb-b.rgb))*min(a.a,b.a);
-    float t=mix(amount,smoothstep(.29,.71,amount),conflict);
+    float t=mix(amount,smoothstep(.42,.58,amount),conflict);
     float x=a.a*(1.-t),y=b.a*t;
     a=vec4((a.rgb*x+b.rgb*y)/max(.0001,x+y),x+y);
   }
@@ -327,6 +353,7 @@ export function surfaceViewer(canvas){
   let yaw=0,pitch=0,magnification=1,token=0,frame,request;
   let world,programWalk,quad,generation=0,photoSide=1600,detail,timer,pending;
   const locations=new Map(),drafts=new Map();
+  const depths=new Map();
   let frames=[];
   function uniform(name){
     if(!locations.has(name))locations.set(name,gl.getUniformLocation(programWalk,name));
@@ -397,10 +424,16 @@ export function surfaceViewer(canvas){
     if(!fallback)return;
     gl.bindTexture(gl.TEXTURE_2D,fallback);
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,fallback);
+    const a=depths.get(frames[0]?.camera.index),b=depths.get(frames[1]?.camera.index);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,a?.texture||fallback);
+    gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,b?.texture||fallback);
+    gl.uniform1i(uniform('depthA'),3);gl.uniform1i(uniform('depthB'),4);
+    gl.uniform2f(uniform('sourceScales'),a?.scale||0,b?.scale||0);
     gl.activeTexture(gl.TEXTURE1);
     function project(m,second=false){
       const {camera:c,texture}=m,suffix=second?'B':'';
       gl.bindTexture(gl.TEXTURE_2D,texture);
+      if(second)gl.uniform1f(uniform('planeB'),c.transform.scale);
       gl.uniform2f(uniform('lens'+suffix),c.focal/c.width,-c.focal/c.height);
       gl.uniformMatrix3fv(uniform('from'+suffix),false,c.transform.basis.flat());
       gl.uniform3fv(uniform('sourceEye'+suffix),c.transform.offset);
@@ -464,7 +497,8 @@ export function surfaceViewer(canvas){
     request=null;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h||!frame)return;
-    const ratio=Math.min(2,devicePixelRatio||1,Math.sqrt((world?.moving?750000:3500000)/(w*h)));
+    const pixels=world?(navigator.deviceMemory<=4?900000:1600000):3500000;
+    const ratio=Math.min(2,devicePixelRatio||1,Math.sqrt(pixels/(w*h)));
     const width=Math.round(w*ratio),height=Math.round(h*ratio);
     if(width!==canvas.width||height!==canvas.height){canvas.width=width;canvas.height=height;}
     gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -487,6 +521,8 @@ export function surfaceViewer(canvas){
     clearTour();token++;touches.clear();
     for(const m of buffers)release(m);
     buffers.length=0;
+    for(const d of depths.values())gl.deleteTexture(d.texture);
+    depths.clear();
   }
   function upload(data,target=gl.ARRAY_BUFFER){
     const buffer=gl.createBuffer();
@@ -537,8 +573,18 @@ export function surfaceViewer(canvas){
     const {basis,scale,offset:[x,y,z]}=camera.transform;
     observe({basis,scale,x,y,z});frame=camera;reset();
   }
-  async function show(group,source,camera){
+  async function show(group,source,camera,geometry=[]){
     clear();
+    for(const m of geometry){
+      if(!m.transform?.offset||!m.uv||depths.has(m.index))continue;
+      const texture=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      const format=modern?gl.RED:gl.LUMINANCE;
+      gl.texImage2D(gl.TEXTURE_2D,0,modern?gl.R8:format,depthSide,depthSide,0,format,gl.UNSIGNED_BYTE,visibilityDepth(m));
+      depths.set(m.index,{texture,scale:m.transform.scale});
+    }
     if(camera)look(camera);
     else{observe();frame=group[0];reset();}
     const detailed=group.some(m=>m.refined);

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
 import {relativePose,buildScene,liveSurface,recoverSurface,pairPreview} from '../../packages/scene-capture/ScanStructure.mjs';
-import {surfaceGlb,photoRelief,blendPose} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {surfaceGlb,photoRelief,blendPose,visibilityDepth} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import inspector from '../../packages/tools/editor/src/ScanInspector.cjs';
@@ -529,6 +529,12 @@ test('camera and AR captures reopen as private editable Studio twins with normal
   assert.equal(restored.views[0].photo.asset,'asset1');
   assert.deepEqual(restored.views[0].photo.right,[0,0,-1]);
   assert.equal(restored.survey,undefined);
+  const long=sceneCameras(Array.from({length:160},(_,index)=>({index,part,transform:{basis,x:index/160,y:0,z:0,scale:1}})));
+  const tour=await twins.open(await encodeScene(map,long,photo,signal));
+  const stops=tour.restore(tour.files.map((f,i)=>({id:'asset'+i,path:f.name}))).pointCloud.views;
+  assert.equal(stops.length,24);
+  assert.equal(stops.reduce((n,v)=>n+(v.cameraPath?v.cameraPath.length-2:0),stops.length),160);
+  assert.deepEqual(stops[1].cameraPath[0],[...stops[0].pos,-1,0,0]);
   const ar=await twins.open(await encodeScene(map.snapshot(),poses,null,signal));
   assert.equal(ar.files.length,1);
   assert.equal(ar.restore([{id:'ar',path:'spatial.ply'}]).pointCloud.views[0].photo,undefined);
@@ -677,5 +683,13 @@ test('the photographic tour interpolates camera centres and preserves rigid axes
   for(let i=0;i<3;i++)for(let j=0;j<3;j++){
     const dot=[0,1,2].reduce((sum,k)=>sum+view[3*k+i]*view[3*k+j],0);
     assert(Math.abs(dot-Number(i===j))<1e-9);
+  }
+});
+
+test('Texture visibility retains the nearer sample regardless of mesh order or world scale',()=>{
+  const transform={offset:[0,0,-1],basis:[[1,0,0],[0,1,0],[0,0,1]],scale:2};
+  for(const [a,b] of [[-3,-5],[-5,-3]]){
+    const depth=visibilityDepth({transform,positions:[0,0,a,0,0,b,0,0,2],uv:[.5,.5,.5,.5,.1,.1]});
+    assert.deepEqual([...depth.filter(Boolean)],[128]);
   }
 });
