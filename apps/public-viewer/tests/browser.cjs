@@ -131,6 +131,14 @@ async function verifyScanner(b,fixture) {
   assert(await b.evaluate('!!document.querySelector("[name=scan-save-model]:not([hidden])")'));
   assert.equal(await b.evaluate('document.querySelector("[name=scan-station]").options.length'),5);
   assert.equal(await b.evaluate('document.querySelector("[name=scan-textures]").value'),'original');
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-view-mode]").value'),'scene');
+  for(const layer of ['points','scene']){
+    await b.call(value=>{
+      const el=document.querySelector('[name=scan-view-mode]');
+      el.value=value;el.dispatchEvent(new Event('change'));
+    },layer);
+    assert.equal(await b.evaluate('document.querySelector("[name=scan-view-mode]").value'),layer);
+  }
   await press('scan-compare');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-compare]").getAttribute("aria-pressed")'),'true');
   await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-original-size]:enabled:not([hidden])")'),'Original photo unavailable.');
@@ -142,7 +150,37 @@ async function verifyScanner(b,fixture) {
   await b.call(()=>document.querySelector('.capture-plan button').click());
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
+  assert(!fixture.requests.some(r=>/\/(scan-twin|scan-renderer)\.js$/.test(r.path)),'The file viewer should only load after selecting a scene.');
+  // Round-trip a real export without writing a file or replacing the draft.
+  await b.call(()=>{
+    const click=HTMLAnchorElement.prototype.click,url=URL.createObjectURL;
+    const blobs=new Map();
+    URL.createObjectURL=blob=>{const id=url.call(URL,blob);blobs.set(id,blob);return id;};
+    HTMLAnchorElement.prototype.click=function(){
+      if(!this.download.endsWith('.stwin'))return click.call(this);
+      window.savedTwin=new File([blobs.get(this.href)],this.download);
+      HTMLAnchorElement.prototype.click=click;URL.createObjectURL=url;
+    };
+  });
+  await press('scan-save-model');
+  await b.until(()=>b.evaluate('window.savedTwin?.size>1000'),'Expected an STWIN file with original images.',20000);
   await b.call(()=>document.querySelector('.scan-model header button').click());
+  await press('scan-project');
+  await b.call(()=>{
+    const dt=new DataTransfer(),input=document.querySelector('[name=open-scan-twin]');
+    dt.items.add(window.savedTwin);delete window.savedTwin;
+    input.files=dt.files;input.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-twin[open] footer:not([hidden])")'),'Could not preview the saved scene.',20000);
+  assert.equal(await b.evaluate('document.querySelector(".scan-twin select").value'),'points');
+  await b.call(()=>{
+    const mode=document.querySelector('.scan-twin select');
+    mode.value='photo';mode.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.evaluate('document.querySelector(".scan-twin img")?.naturalWidth>0'),'Missing calibrated photo.');
+  await b.call(()=>document.querySelector('.scan-twin header button').click());
+  await b.call(()=>document.querySelector('.scan-options[open] > button:last-of-type').click());
+  await waitViews(5);
   assert.match(await b.evaluate('document.querySelector(".scan-mini small").textContent'),/Modelo · 5 cámaras/);
   await press('scan-close');
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Closing the scan must restore the welcome page.');

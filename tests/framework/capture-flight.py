@@ -9,13 +9,40 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'data/photo-engine/lib'))
 sys.path.insert(0, str(ROOT / 'apps/api/server'))
 import numpy as np
-from scan_depth import OFFSETS, aerial_patch, depth_budget, patch
+from scan_depth import OFFSETS, aerial_patch, depth_budget, patch, support_views, sweep_depth
 
 engine = runpy.run_path(str(ROOT / 'apps/api/server/align-photos.py'))
 flight_pairs = engine["flight_pairs"]
 
 
 class FlightTest(unittest.TestCase):
+    def test_return_pass_can_support_a_handheld_scan(self):
+        tracks = [set(range(i, i+80)) for i in range(40)]
+        tracks[-1] = tracks[0]
+        views = support_views(0, tracks, tracks[0])
+        self.assertIn(39, views)
+        self.assertIn(1, views)
+        self.assertNotIn(0, views)
+        self.assertEqual(len(views), len(set(views)))
+
+    def test_whole_frame_sweep_recovers_known_depth_without_filling_blank_regions(self):
+        # Baseline 0.16 at f=100 and z=2 corresponds to 8 pixels either way.
+        rng = np.random.default_rng(80)
+        texture = rng.integers(30, 220, (72, 140)).astype(np.float32)
+        texture[:, 52:88] = 155
+        views = [texture[:, x:x+112] for x in (14, 22, 6)]
+        cameras = [(np.array([x, 0., 0.]), np.eye(3), np.array([100., 100.]),
+                    np.array([55.5, 35.5])) for x in (0., .16, -.16)]
+        anchors = np.tile([0., 0., 2.], (32, 1))
+        cloud, _, x = sweep_depth(cameras, views, anchors)
+        self.assertGreater(len(cloud), 2500)
+        self.assertFalse(((x > 42) & (x < 69)).any())
+        self.assertLess(np.median(abs(cloud[:, 2]-2.)), .04)
+        # A duplicate exposure cannot supply a baseline.
+        self.assertIsNone(sweep_depth([cameras[0]]*3, views, anchors))
+        blank = np.zeros_like(views[0])
+        self.assertEqual(len(sweep_depth(cameras, [views[0], views[1], blank], anchors)[0]), 0)
+
     def test_scan_depth_profiles(self):
         limits = [1280, 1600, 2048, 3072, 4096, 8192]
         self.assertEqual([depth_budget(size) for size in limits],

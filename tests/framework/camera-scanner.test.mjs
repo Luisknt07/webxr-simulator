@@ -43,6 +43,13 @@ test('framing rejects flat, dark, overexposed, repeated and unrelated frames, an
   for(const value of [4,251])assert(!assess({...score,pixels:new Uint8Array(128*80).fill(value)}).ready);
   assert(!assess({...score,detail:1}).ready);
   assert(assess(score).ready);
+  const pan=assess({...score,pixels:pixels(30,0)},a,true);
+  assert(pan.ready);
+  assert.equal(pan.dx,30);
+  assert(!assess({...score,pixels:pixels(30,0,617)},a,true).ready);
+  assert.equal(scanner.captureDelay(assess({...score,pixels:a},a,true)),Infinity);
+  assert(scanner.captureDelay(pan,100)<800);
+  assert(scanner.captureDelay(pan)<scanner.captureDelay({ready:true,overlap:.965}));
 });
 
 test('oriented measurements separate width, perpendicular height, thickness and angle in a rotated object',()=>{
@@ -374,7 +381,7 @@ test('the parallel-motion fallback provides texture coordinates and reversible l
   assert.deepEqual(undoRepair(fine),part);
 });
 
-test('live sweep waits for analysis and only pauses on consecutive recent gaps',()=>{
+test('sweep status distinguishes pending analysis from consecutive recent gaps',()=>{
   const shots=['a','b','c','d','e'],results=new Map();
   const [a,b,c]=windows(shots);
   assert.deepEqual(sweepHealth(shots,results,3),{});

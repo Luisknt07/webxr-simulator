@@ -188,6 +188,170 @@ def stable_tracks(points):
             np.isfinite(p.xyz).all() and 0 <= p.error <= .8)
 
 
+def box_sum(values, radius=3):
+    """Summed windows for all the samples in an inverse depth plane."""
+    inside = np.pad(values, ((1, 0), (1, 0))).cumsum(0, dtype=np.float64).cumsum(1)
+    side = 2 * radius + 1
+    return (inside[side:, side:] + inside[:-side, :-side] -
+            inside[:-side, side:] - inside[side:, :-side]).astype(np.float32)
+
+
+def sweep_depth(frames, grays, anchors):
+    """Search the full field at reduced resolution, including areas without SIFT seeds."""
+    (center, axes, focal, principal), ref = frames[0], grays[0]
+    h, w = ref.shape
+    if min(h, w) < 20:
+        return None
+    _, z = project(frames[0], anchors)
+    z = z[z > 0]
+    if len(z) < 20:
+        return None
+    near, far = np.percentile(z, (3, 97))
+    base = np.median(z)
+    low, high = 1/(1.5*far), 1/(.64*near)
+    y, x = np.mgrid[:h, :w].astype(np.float32)
+    rx, ry = (x-principal[0])/focal[0], (y-principal[1])/focal[1]
+    cameras, speeds = [], []
+    for (eye, basis, f, pp), gray in zip(frames[1:], grays[1:]):
+        rot, t = basis @ axes.T, basis @ (center-eye)
+        speeds.append(np.linalg.norm(t[:2])*np.mean(f))
+        rays = [(r[0]*rx + r[1]*ry + r[2]).astype(np.float32) for r in rot]
+        cameras.append((rays, t.astype(np.float32), f.astype(np.float32), pp.astype(np.float32), gray))
+    if max(speeds) < 3*base:
+        return None
+    levels = int(np.clip(np.ceil((high-low)*max(speeds)*1.4), 24, 96))
+    depths = np.linspace(low, high, levels, dtype=np.float32)
+    score = np.empty((levels, h-6, w-6), np.float32)
+    mean = box_sum(ref)/49
+    variance = np.maximum(box_sum(ref*ref)-49*mean**2, 0)
+    # Warp the whole patch, including roll and perspective. No scores on
+    # uniform regions, outside the target, or from a single auxiliary view.
+    for k, inv in enumerate(depths):
+        total = score[k]
+        total.fill(0)
+        for (a,b,c), t, f, pp, image in cameras:
+            den = c + t[2]*inv
+            q = 1/np.maximum(.001, den)
+            u, v = (a+t[0]*inv)*q*f[0]+pp[0], (b+t[1]*inv)*q*f[1]+pp[1]
+            valid = (den>.15) & (u>=0) & (v>=0) & (u<image.shape[1]-1) & (v<image.shape[0]-1)
+            u[~valid] = 0
+            v[~valid] = 0
+            i, j = u.astype(np.int32), v.astype(np.int32)
+            u -= i
+            v -= j
+            warped = ((1-v)*((1-u)*image[j,i]+u*image[j,i+1])+
+                      v*((1-u)*image[j+1,i]+u*image[j+1,i+1]))
+            s = box_sum(warped)
+            var = box_sum(warped*warped)-s*s/49
+            cross = box_sum(ref*warped)-s*mean
+            corr = cross/np.sqrt(np.maximum(variance*var, 1))
+            ok = ((var > 150) & (variance > 150) & (box_sum(valid) == 49) &
+                  (np.abs(s/49-mean) < 28) & (corr > .72))
+            total += np.where(ok, .5*corr, -1)
+    peak = score.argmax(0)
+    yy, xx = np.indices(peak.shape)
+    best = score[peak, yy, xx]
+    inner = np.clip(peak, 1, levels-2)
+    left, right = score[inner-1,yy,xx], score[inner+1,yy,xx]
+    for k, plane in enumerate(score):
+        plane[np.abs(peak-k)<=2] = -1
+    keep = (best>.83) & (best-score.max(0)>.04) & (inner==peak)
+    delta = np.clip(.5*(right-left)/np.maximum(2*best-left-right, .00001), -.5, .5)
+    inv = depths[peak]+delta*(depths[1]-depths[0])
+    # Thin, isolated fragments are not valid neighbourhoods.
+    checked = np.where(keep, inv, 0)
+    pad = np.pad(checked, 1)
+    support = np.zeros_like(checked)
+    for i in range(3):
+        for j in range(3):
+            support += np.abs(pad[j:j+h-6, i:i+w-6]-inv) < .055*inv
+    # A shallow score peak is also usable when most adjacent pixels have
+    # independent, unambiguous matches on the same surface. Keep the actual
+    # optimum for that ray. Never fill a flat patch by extrapolating depth.
+    keep = (support >= 5) & (keep | ((best > .89) & (inner == peak)))
+    y, x = yy[keep]+3, xx[keep]+3
+    rays = np.column_stack((rx[y,x], ry[y,x], np.ones(len(x))))
+    return center + (rays @ axes)/inv[keep,None], y, x
+
+
+def field_side(budget):
+    return 256 if budget < 200000 else 320 if budget < 450000 else 384
+
+
+def wide_cloud(root, photos, frames, tracks, reliable, points, budget, close=False):
+    """Distribute a bounded sweep across distinctive viewpoints, including return visits."""
+    side = 256 if close else field_side(budget)
+    limit = min(len(photos), 10 if budget < 200000 else 16 if budget < 450000 else 24)
+
+    @lru_cache(maxsize=4)
+    def reduced(i):
+        bitmap = sfm.Bitmap.read(root / "dataset/images" / photos[i].name, True)
+        c = photos[i].camera
+        dims = np.array([c.width, c.height])
+        size = np.rint(dims * min(1, side / max(dims))).astype(int)
+        bitmap.rescale(int(size[0]), int(size[1]))
+        rgb = bitmap.to_array()
+        eye, axes, focal, principal = frames[i]
+        scale = size / dims
+        return ((eye, axes, focal*scale, (principal+.5)*scale-.5),
+                (rgb[:,:,0]*.25+rgb[:,:,1]*.5+rgb[:,:,2]*.25).astype(np.float32), rgb)
+
+    pools = [observed & reliable for observed in tracks]
+    seen, remaining = set(), set(range(len(photos)))
+    results = []
+    while remaining and len(results)<limit:
+        i = max(remaining, key=lambda k: len(pools[k]-seen)+.18*len(pools[k]))
+        remaining.remove(i)
+        own = pools[i]
+        if len(own)<32:
+            continue
+        eye, axes = frames[i][:2]
+        distance = np.median([np.linalg.norm(points[k].xyz-eye) for k in own])
+        neighbours = []
+        for j, frame in enumerate(frames):
+            if i == j or axes[2] @ frame[1][2] < .79:
+                continue
+            shift = axes[:2] @ (frame[0]-eye) / max(1e-8, distance)
+            length = np.linalg.norm(shift)
+            if length < .016 or length > .36:
+                continue
+            # Short baselines preserve objects that disappear behind another
+            # surface on a longer step. Still require actual parallax.
+            weight = min(1, length/.034, (.051/length)**3) if close else min(1, length/.09, .14/length)
+            neighbours.append((len(own & pools[j])*weight, j, shift/length, weight))
+        top = sorted(neighbours, reverse=True)[:10]
+        best, choice = 0, None
+        for a, (_, j, v, weight) in enumerate(top):
+            for _, k, u, factor in top[a+1:]:
+                ids = own & pools[j] & pools[k]
+                merit = len(ids)*(1-.45*(u @ v))*weight*factor
+                if len(ids)>=20 and merit>best:
+                    choice = (j, k, ids)
+                    best = merit
+        if not choice:
+            continue
+        j, k, ids = choice
+        seen.update(ids)
+        rig, images, colors = zip(*(reduced(m) for m in (i,j,k)))
+        sample = sweep_depth(rig, images, np.array([points[q].xyz for q in ids]))
+        if sample is not None:
+            xyz, y, x = sample
+            results.append((xyz, colors[0][y,x,:3]))
+    return results
+
+
+def support_views(i, tracks, own, aerial=False):
+    """A return pass can see the same surface from much closer than a neighbour in time."""
+    if len(tracks) <= 24:
+        return [j for j in range(len(tracks)) if j != i]
+    ranked = sorted((j for j in range(len(tracks)) if j != i),
+                    key=lambda j: -len(own & tracks[j]))
+    if aerial:
+        return ranked[:10]
+    nearby = [j for j in range(max(i-4, 0), min(i+5, len(tracks))) if j != i]
+    return list(dict.fromkeys(nearby + ranked[:8]))
+
+
 def densify(root, model, photos, limit, aerial=False):
     budget = depth_budget(limit)
     frames = [camera_frame(p) for p in photos]
@@ -214,13 +378,7 @@ def densify(root, model, photos, limit, aerial=False):
     cap = budget//len(photos)
     for i, frame in enumerate(frames):
         own = tracks[i] & reliable
-        neighbours = [j for j in range(max(i-4, 0), min(i+5, len(photos))) if j != i]
-        if len(photos) <= 24:
-            neighbours = [j for j in range(len(photos)) if j != i]
-        elif aerial:
-            # Adjacent flight strips can be dozens of files apart.
-            candidates3d = [j for j in range(len(photos)) if j != i]
-            neighbours = sorted(candidates3d, key=lambda j: -len(own & tracks[j]))[:10]
+        neighbours = support_views(i, tracks, own, aerial)
         # Prefer shared, distinct baselines, including the two ends of the path.
         pairs = [(j, k) for j in neighbours for k in neighbours if j < k]
         def merit(pair):
@@ -228,16 +386,14 @@ def densify(root, model, photos, limit, aerial=False):
             shared = len(own & tracks[a] & tracks[b])
             distances = [np.linalg.norm(frames[j][0]-frame[0]) for j in (a,b)]
             spread = np.linalg.norm(frames[a][0]-frames[b][0])
-            if len(photos) <= 24 or aerial:
-                return shared * (min(distances)+spread*.5)**.25
-            return shared * (min(distances)+spread*.5)**.75
+            return shared * (min(distances)+spread*.5)**.25
 
         # Spend spare probes on a second baseline, prioritising additional
         # tracks. A reference pixel can only contribute one depth.
         short = len(photos) <= 24 or aerial
         remaining = cap
         used, emitted = set(), set()
-        for _ in range(3 if short else 1):
+        for _ in range(3):
             if not pairs or remaining < 100:
                 break
             def rank(pair):
@@ -256,7 +412,9 @@ def densify(root, model, photos, limit, aerial=False):
             anchors = np.array([points[k].xyz for k in sorted(ids)])
             group = [frame, frames[a], frames[b]]
             grays = [pixels(j) for j in (i, a, b)]
-            attempts, accepted, samples = grow(group, grays, anchors, remaining, 18 if short else 1, aerial)
+            # Warp patches for tilted shots as well as crossing flight strips.
+            warp = aerial or any(frame[1][k] @ other[1][k] < .98 for other in group[1:] for k in (0, 1, 2))
+            attempts, accepted, samples = grow(group, grays, anchors, remaining, 18 if short else 7, warp)
             tested += attempts
             remaining -= attempts
             del grays
@@ -274,6 +432,15 @@ def densify(root, model, photos, limit, aerial=False):
                 del image
 
     pixels.cache_clear()
+    planes = [] if aerial else wide_cloud(root, photos, frames, tracks, reliable, points, budget)
+    # A second, lower resolution pass for high-detail scans uses closer
+    # viewpoints. All samples must pass the same three-camera checks.
+    if not aerial and budget >= 450000:
+        planes.extend(wide_cloud(root, photos, frames, tracks, reliable, points, budget, close=True))
+    local_count = sum(map(len, xyz))
+    for field, color in planes:
+        xyz.append(field)
+        rgb.append(color)
     xyz, rgb = np.concatenate(xyz), np.concatenate(rgb)
     # Suppress near-duplicates using a fraction of the median pixel footprint.
     distance = np.median(np.linalg.norm(base-frames[0][0], axis=1))
@@ -290,10 +457,23 @@ def densify(root, model, photos, limit, aerial=False):
         cells = np.floor(xyz[keep]/radius+np.array(shift)*.5)
         _, labels, counts = np.unique(cells, axis=0, return_inverse=True, return_counts=True)
         near |= counts[labels.reshape(-1)] >= 3
+    # A reduced field has a larger pixel footprint than the fine probes.
+    # Test these samples at their own resolution, without relaxing the
+    # full-resolution filter or changing any reconstructed coordinates.
+    field = np.flatnonzero(keep >= local_count)
+    if field.size:
+        resolution = max(photos[0].camera.width, photos[0].camera.height)
+        size = 2.25*distance*resolution/(field_side(budget)*np.mean(frames[0][2]))
+        if size > radius:
+            for shift in (0., .5):
+                bins = np.floor(xyz[keep[field]]/size + shift)
+                _, labels, counts = np.unique(bins, axis=0, return_inverse=True, return_counts=True)
+                near[field] |= counts[labels.reshape(-1)] >= 4
     isolated = int(np.sum(~near))
     keep = keep[near]
     if len(keep) < 100:
         raise ValueError("Degenerate reconstruction")
     write_cloud(root / "points.ply", xyz[keep], rgb[keep])
     return {"isolated": isolated, "anchors": len(base), "tested": tested, "matched": matched, "groups": groups,
+            "fields": len(planes), "fieldMatches": sum(len(field) for field, _ in planes),
             "added": int(np.sum(keep >= len(base))), "points": len(keep)}

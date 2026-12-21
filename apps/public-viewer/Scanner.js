@@ -1,3 +1,5 @@
+import twin from '../../packages/scene-capture/TwinWriter.cjs';
+import assetLimits from '../../packages/render-three/schema/asset-limits.js';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import planner from '../../packages/scene-capture/CapturePlanner.cjs';
 import {sector,sparseSector} from '../../packages/scene-capture/ScanRepair.mjs';
@@ -85,11 +87,25 @@ function mountCamera(session,ui){
     miniLabel.setAttribute('aria-label',expanded?'Reducir la nube':'Ampliar la nube');
   }
   session.signal.addEventListener('abort',()=>{cloud.dispose();mesh.dispose();},{once:true});
-  const reference=button(stage,'Superponer',()=>{
-    ghost.hidden=!ghost.hidden;
-    reference.textContent=ghost.hidden?'Superponer':'Ocultar guía';
+  let pinned=false,assist=false,muted=false,misses=0,lastRef;
+  const reference=button(stage,'',()=>{
+    if(assist&&!pinned){muted=!muted;}
+    else{pinned=!pinned;muted=false;}
+    alignGuide();
   });
   reference.className='scan-reference';
+  const lastView=node('img',undefined,reference);lastView.alt='Último encuadre guardado';
+  const guideLabel=node('span','',reference);
+  const resume=button(stage,'Seguir aquí',()=>ui.resumeHere());
+  resume.name='scan-resume-here';resume.hidden=true;
+  function alignGuide(){
+    const number=session.cursor??session.shots.length;
+    const on=pinned||assist&&!muted;
+    ghost.hidden=!on||!session.reference;
+    guideLabel.textContent='Vista '+number+' · '+(on?'Ocultar':'Guía');
+    reference.setAttribute('aria-pressed',String(!ghost.hidden));
+    reference.classList.toggle('matching',assist);
+  }
   const recall=node('small','',stage);recall.className='scan-recall';
   const toolbar=node('div',undefined,aside);toolbar.className='scan-toolbar';
   const report=node('strong','',toolbar);
@@ -137,25 +153,36 @@ function mountCamera(session,ui){
     tour.disabled=end.disabled=locked;
     connect.hidden=!live;
     reconstruct.disabled=config.disabled=locked;
-    if(!stream)recall.textContent='';
+    if(!stream){recall.textContent='';resume.hidden=true;misses=0;assist=false;}
     reference.hidden=!stream||!session.reference;
   };
   session.message=text=>{status.textContent=text;};
   session.guide=(sample,info,auto,recording)=>{
-    if(auto&&session.retryReason&&!info.warning)guide.textContent='Recupera la referencia · Prueba otro paso';
-    else if(!info.warning)guide.textContent=auto||recording?'Avanza despacio · Captura activa':'Encuadre listo';
-    if(auto&&info.ready&&!session.retryReason&&info.count>=9){
-      if(info.overlap>.96)guide.textContent='Avanza un poco más · Evita repetir la toma';
-      else if(info.overlap<.85)guide.textContent='Acorta el paso · Conserva el encuadre';
+    const scanning=auto||recording;
+    const n=session.cursor??session.shots.length;
+    const drifting=scanning&&session.reference&&sample.delta>=1.2&&sample.detail>=7&&
+      (info.overlap==null||info.overlap<.68)&&info.light>=38&&info.light<=227;
+    misses=drifting?misses+1:0;
+    const show=misses>=3;
+    if(assist!==show){assist=show;muted=false;alignGuide();}
+    resume.hidden=!auto||misses<6;
+    if(assist){
+      const shift=info.overlap!=null;
+      const arrow=shift?(Math.abs(info.dx)/128>=Math.abs(info.dy)/80?
+        (info.dx>0?'→ Derecha':'← Izquierda'):(info.dy>0?'↓ Abajo':'↑ Arriba')):'';
+      guide.textContent=arrow?arrow+' · Vista '+n:'Compara con la vista '+n;
+      status.textContent=auto?'Alinea un borde con la guía o pulsa Seguir aquí. Se comprobará la unión en segundo plano.':
+        'El vídeo continúa. Mantén una parte de la referencia en cuadro.';
+    }else if(scanning){
+      if(session.retryReason&&info.ready)guide.textContent='Haz una pausa breve para enfocar';
+      else if(info.ready)guide.textContent=info.overlap>.96?'Un paso más de lado':info.overlap<.85?'Más despacio':'Capturando';
+      if(n){
+        const pending=session.pendingDepth;
+        status.textContent=session.retryReason||(session.health.lost?
+          'Guardando fotos. Prueba un paso lateral para dar profundidad a los objetos.':
+          'Vista '+n+' guardada · '+(pending?'Calculando '+pending+(pending===1?' tramo':' tramos'):n<3?'Desplázate de lado':'Avanza sin cambiar el zoom'));
+      }
     }
-    if((auto||recording)&&info.warning&&info.overlap==null&&session.reference){
-      status.textContent='Sin referencia. Pulsa Superponer y vuelve al último encuadre antes de avanzar.';
-    }else if(auto&&session.retryReason){
-      status.textContent=session.retryReason;
-    }else if(status.textContent.startsWith('Sin referencia.')){
-      status.textContent='Referencia recuperada. Conserva la lente y el zoom.';
-    }
-    if(auto&&session.health.lost)guide.textContent='Recupera la referencia · Da un paso de lado';
     if(session.shots.length>2&&Date.now()-lastLookup>1200){
       const seen=session.recall(sample.pixels);
       recall.textContent=seen===undefined?'':'Similar a la vista '+(seen+1);
@@ -183,7 +210,7 @@ function mountCamera(session,ui){
       for(const r of session.project.routes)node('option',(r.complete?'✓ ':'')+r.name,route).value=r.id;
       route.value=session.project.active;
       if(routeId!==route.value){
-        routeId=route.value;ghost.hidden=true;reference.textContent='Superponer';recall.textContent='';
+        routeId=route.value;ghost.hidden=true;pinned=false;recall.textContent='';
       }
       const previous=new Map([...track.children].map(tile=>[tile.dataset.key,tile]));
       const tiles=[];
@@ -205,12 +232,15 @@ function mountCamera(session,ui){
         track.scrollTop=active.offsetTop-track.offsetTop-track.clientHeight/2+30;
       }
       const ref=session.reference;
+      if(ref!==lastRef){
+        lastRef=ref;misses=0;assist=muted=false;resume.hidden=true;
+      }
       if(ref){
-        ghost.src=ref.thumb;stage.style.setProperty('--last-shot','url("'+ref.thumb+'")');
+        lastView.src=ghost.src=ref.thumb;stage.style.setProperty('--last-shot','url("'+ref.thumb+'")');
       }else{
         stage.style.removeProperty('--last-shot');ghost.removeAttribute('src');ghost.hidden=true;
       }
-      reference.hidden=!ref;
+      reference.hidden=!ref;alignGuide();
     }
     stage.classList.toggle('has-preview',!!session.reference);
     const registered=session.model?.registration;
@@ -273,7 +303,7 @@ function mountCamera(session,ui){
       done?'Vuelve a Proyecto para abrir otra ruta.':
       weak.length?'Modelo guardado. Pocas referencias en '+(weak.length===1?'la vista ':'las vistas ')+weak.slice(0,6).map(i=>i+1).join(', ')+'. Comprueba el enfoque.':
       session.model?'Modelo guardado. Puedes revisar cada zona en Ver modelo.':
-      recent?.error&&recent.odd==null?'Falta profundidad en la vista '+(active+2)+'. Retrocede un paso y desplázate de lado, sin cambiar el zoom.':
+      recent?.error&&recent.odd==null?'Foto guardada. Falta profundidad en la vista '+(active+2)+'. Prueba otra posición lateral.':
       recent?.count&&live?(coverageHint(recent.tiles)||'Vista '+(active+2)+' con profundidad. Mantén a la vista parte del encuadre anterior.'):
       issues[0]?.suspect!=null?'La vista '+(issues[0].suspect+1)+' tiene otro formato. Tócala para sustituirla.':
       issues.length?'Vista rápida incompleta. Pulsa '+reconstruct.textContent+' para comprobar los enlaces con todas las fotos.':
@@ -301,6 +331,20 @@ function manage(session,add=false){
   const name=node('input',undefined,node('label','Nombre del proyecto',panel));
   name.maxLength=60;name.value=session.project.name;
   const actions=node('div',undefined,panel);
+  const saved=node('input',undefined,panel);
+  saved.type='file';saved.accept='.stwin';saved.name='open-scan-twin';saved.hidden=true;
+  button(panel,'Previsualizar escena de Studio (.stwin)',()=>saved.click()).name='scan-open-twin';
+  saved.onchange=()=>{
+    const file=saved.files[0];saved.value='';
+    if(!file)return;
+    run(async()=>{
+      notify('Abriendo escena desde este dispositivo…');
+      const bundle=await twin.unpack(file,assetLimits.MAX_ASSET_BYTES);
+      const {previewTwin}=await import(/* webpackChunkName: "scan-twin" */ './ScanTwin.js');
+      await previewTwin(bundle,{file,signal:session.signal});
+      notify('Puedes elegir otra escena sin cambiar el proyecto actual.');
+    });
+  };
   const current=select(panel,'Proyectos en este navegador',session.projects.map(p=>({value:p.id,label:p.name})),session.project.id);
   current.hidden=session.projects.length<2;current.parentElement.hidden=current.hidden;
   const close=()=>{session.signal.removeEventListener('abort',close);session.redraw=null;panel.close();panel.remove();};

@@ -17,6 +17,10 @@ export function rebuild(session,{node,button},selected){
   node('small',session.route.name+' · '+session.shots.length+' fotos',title);
   button(header,'Cerrar',close);
   const main=node('main',undefined,dialog),bar=node('div',undefined,main);
+  const mode=node('select',undefined,bar);
+  mode.name='scan-view-mode';mode.setAttribute('aria-label','Representación del modelo');
+  for(const [value,label] of [['scene','Escena 3D'],['points','Puntos'],['mesh','Malla']])
+    node('option',label,mode).value=value;
   const parts=node('select',undefined,bar);
   parts.name='scan-parts';parts.setAttribute('aria-label','Superficie');
   const inspect=button(bar,'Ver solo malla',()=>toggle.click());
@@ -47,10 +51,10 @@ export function rebuild(session,{node,button},selected){
   }
   function leaveTour(){
     pauseTour();touring=false;elapsed=0;viewer?.clearTour();
-    parts.hidden=false;inspect.hidden=true;dialog.classList.remove('scan-touring');
+    mode.hidden=false;parts.hidden=choices?.length===1;inspect.hidden=true;dialog.classList.remove('scan-touring');
   }
   function tripHint(){
-    hint.textContent='Visita fotográfica · las zonas sin profundidad usan la foto de referencia.';
+    hint.textContent='La foto completa los huecos de la malla. Elige Puntos para revisar la profundidad estimada.';
     toggle.textContent='Ver solo malla';
   }
   function failedTour(error){
@@ -64,11 +68,12 @@ export function rebuild(session,{node,button},selected){
       void display();
     }
     if(!viewer||!shown)return;
+    if(!playing&&elapsed===0)viewer.reset();
     if(!picked||station.selectedIndex===shown.stations.length-1){
       station.selectedIndex=0;direction();elapsed=0;
     }
     if(!touring)viewer.reset();
-    parts.hidden=true;inspect.hidden=false;dialog.classList.add('scan-touring');
+    mode.hidden=parts.hidden=true;inspect.hidden=false;dialog.classList.add('scan-touring');
     picked=true;
     playing=touring=true;
     play.textContent='Pausar';
@@ -284,7 +289,7 @@ export function rebuild(session,{node,button},selected){
   let model,viewer,busy=false,component=0,cloud=false,relief=false,choices,reference;
   function close(){
     if(controller.signal.aborted)return;
-    closeChecks?.();session.signal.removeEventListener('abort',close);
+    ++displayId;closeChecks?.();session.signal.removeEventListener('abort',close);
     leaveTour();showPhoto(true);controller.abort();viewer?.dispose();pointViewer.dispose();
     dialog.close();dialog.remove();session.render();
   }
@@ -326,7 +331,9 @@ export function rebuild(session,{node,button},selected){
     choices.forEach((m,i)=>node('option',relief?'Foto '+(m.index+1)+' · Relieve':(cloud?'Nube ':'Malla ')+(i+1)+' · Vista '+(m.index+1),parts));
     parts.selectedIndex=relief?choices.indexOf(reference):component;
   }
-  async function display(){
+  let displayId=0;
+  async function display(sceneView=false){
+    const id=++displayId;
     leaveTour();
     reference=choices[parts.selectedIndex];
     component=model.groups.findIndex(g=>g.includes(reference));
@@ -344,6 +351,11 @@ export function rebuild(session,{node,button},selected){
     textures.parentElement.hidden=scene.hidden=!group[0].rgb||!group[0].transform;
     showCloud.hidden=cloud||!group[0].rgb;
     cameras(group);
+    mode.options[0].disabled=!selectedCamera;
+    mode.options[1].disabled=!group[0].rgb;
+    mode.value=cloud?'points':sceneView&&selectedCamera?'scene':'mesh';
+    parts.hidden=choices.length===1;
+    if(selectedCamera&&mode.value!=='scene')detail.textContent+=' Cobertura media de malla del '+area+' %.';
     if(model.refined){
       const n=group.filter(m=>m.refined).length;
       const blend=group.reduce((sum,m)=>sum+(m.blended||0),0);
@@ -367,13 +379,28 @@ export function rebuild(session,{node,button},selected){
     }
     try{
       viewer??=surfaceViewer(canvas);
-      await viewer.show(relief?[photoRelief(reference)]:group,source,selectedCamera);
-    }catch(e){status.textContent=e.message;}
+      const rendering=viewer.show(relief?[photoRelief(reference)]:group,source,selectedCamera);
+      if(sceneView&&selectedCamera){
+        touring=true;tripHint();
+        const map=fusion.sync(reconstructedGroup(group));
+        stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+area+' % de cobertura media de malla';
+        // Show the registered photograph as soon as it decodes. The surfaces
+        // upload progressively. Inspection modes never draw the background.
+        await Promise.all([rendering,viewer.project(selectedCamera,selectedCamera,source)]);
+      }else await rendering;
+    }catch(e){
+      if(controller.signal.aborted||id!==displayId)return;
+      status.textContent=e.message;
+      if(group[0].rgb){cloud=true;relief=false;selectPart();await display();}
+    }
   }
-  parts.onchange=display;
+  mode.onchange=()=>{
+    cloud=mode.value==='points';relief=false;selectPart();void display(mode.value==='scene');
+  };
+  parts.onchange=()=>display(mode.value==='scene');
   async function build(cached,base){
     if(busy)return;
-    checkCoverage.hidden=true;leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
+    ++displayId;checkCoverage.hidden=true;leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
     initial=false;partial=null;loading.classList.remove('has-geometry');
     textures.parentElement.hidden=refine.hidden=true;
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
@@ -390,12 +417,12 @@ export function rebuild(session,{node,button},selected){
       if(controller.signal.aborted)return;
       partial=null;component=0;
       reference=model.groups[0][0];
-      cloud=!!reference.rgb;relief=false;
+      cloud=!model.registration?.[0]?.stations.length&&!!reference.rgb;relief=false;
       selectPart();
       toggle.hidden=bar.hidden=canvas.hidden=save.hidden=false;loading.hidden=true;
       status.textContent=model.warning||(selected!=null?'Prueba de esta foto. Descarga el resultado para conservarlo.':
         model.accepted+' de '+model.attempted+' zonas con superficie · '+(session.store.temporary?'Temporal':'Guardado local'));
-      await display();
+      await display(!cloud);
     }catch(error){
       if(controller.signal.aborted)return;
       points.hidden=true;loading.classList.remove('has-geometry');

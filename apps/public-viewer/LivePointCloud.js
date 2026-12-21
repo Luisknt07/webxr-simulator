@@ -51,7 +51,7 @@ export function pointView(canvas){
     const radius=Math.max(1,Math.min(5,Math.ceil(zoom*(aligned?focal/zoom*(frame.spacing||2)/frame.focal*.63:Math.min(w,h)/Math.sqrt(Math.max(6000,n))*.8))));
     // Subpixel footprints soften the outlines of individual points. Only
     // blend nearby depths and leave the mesh, PLY and evidence untouched.
-    const smooth=map.refined&&mode==='rgb'&&!interacting;
+    const smooth=mode==='rgb'&&!interacting;
     if(smooth)weights??=new Float32Array(w*h);
     const stride=interacting?Math.max(1,Math.ceil(n/90000)):1;
     const support=(radius+.6)**2;

@@ -10,7 +10,7 @@ const {PUBLIC_DEMO_IDS,PUBLIC_DEMO}=require('../../projects/smarttwin/public-sce
 const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','projects/smarttwin/scenes/catalog.json'];
 for(const id of PUBLIC_DEMO_IDS)FILES.push(`projects/smarttwin/previews/${id}.png`,`projects/smarttwin/scenes/${id}.json`);
 FILES.push('point-cloud-worker.js',...require('../../packages/project-model/shared/tour-samples.cjs').files);
-FILES.push('camera-scanner.js','scan-depth.js','local-video.js','demo-shared.js','museum-scene.js','packages/render-three/vendor/basis_transcoder.js','packages/render-three/vendor/basis_transcoder.wasm');
+FILES.push('camera-scanner.js','scan-twin.js','scan-renderer.js','scan-depth.js','local-video.js','demo-shared.js','museum-scene.js','packages/render-three/vendor/basis_transcoder.js','packages/render-three/vendor/basis_transcoder.wasm');
 FILES.push(...['draco_decoder.js','draco_wasm_wrapper.js','draco_decoder.wasm'].map(name=>'packages/render-three/vendor/'+name));
 FILES.push(...require('../../modules/turismo/functions/museo/public-assets.cjs').files(require('../../modules/turismo/functions/museo/assets.js').default));
 FILES.push(...new Set([...CONCRETE_DETAIL_FILES, ...PUBLIC_PBR_FILES, ...architecturalFinishes.files]), 'modules/logistica-industrial/assets/materials/pbr/LICENSE.txt');

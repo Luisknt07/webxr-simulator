@@ -18,6 +18,10 @@ publicViewer.optimization.splitChunks={chunks:'async',minSize:0,cacheGroups:{
   // The scanner also decodes local clips. Keep this tiny helper independent
   // so that opening the camera doesn't load the entire 3D renderer.
   video:{name:'local-video',test:/[\\/]LocalVideo\.cjs$/,priority:10,minChunks:2},
+  // Keep the local STWIN preview independent of both complete scenarios.
+  // Three.js and the PLY/gaussian renderer remain shared, loaded on demand.
+  twinRenderer:{name:'scan-renderer',priority:8,minChunks:2,
+    test:(module,{chunkGraph})=>chunkGraph.getModuleChunks(module).some(chunk=>chunk.name==='scan-twin')},
   renderer:{name:'demo-shared',minChunks:2,reuseExistingChunk:true}
 }};
 const workspace=application('workspace','apps/workspace/src/index.js','bundle.js');

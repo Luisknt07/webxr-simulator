@@ -3,7 +3,7 @@ const cloud=require('../../../project-model/shared/point-cloud.cjs');
 const tours=require('../../../project-model/shared/panorama-tour.cjs');
 const samples=require('../../../project-model/shared/tour-samples.cjs');
 const {MAX_ASSET_BYTES}=require('../../../render-three/schema/asset-limits.js');
-const {signature,maxHeader,check,limits,encode}=require('../../../scene-capture/TwinWriter.cjs');
+const {unpack,filename,mime,check,limits,encode}=require('../../../scene-capture/TwinWriter.cjs');
 function scene(data){
   const pointCloud=cloud.normalize(data.pointCloud);
   const tour360=data.tour360?tours.normalize(data.tour360):undefined;
@@ -34,15 +34,6 @@ function required(data){
   references(data,id=>{ids.add(id);return id;});
   return ids;
 }
-function filename(value){
-  check(typeof value==='string'&&value.length>0&&value.length<=255&&!/[\\/\x00-\x1f:]/.test(value));
-  return value;
-}
-function mime(name){
-  const ext=name.split('.').pop().toLowerCase();
-  return ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4',webm:'video/webm',
-    wav:'audio/wav',mp3:'audio/mpeg',ogg:'audio/ogg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',glb:'model/gltf-binary'})[ext]||'application/octet-stream';
-}
 // A short versioned JSON directory followed by Blob parts. No base64 in the
 // document, no unbounded decompression and no copy of the whole file in JS.
 async function pack(pointCloud,panoramas,library,progress=()=>{}){
@@ -68,25 +59,13 @@ async function pack(pointCloud,panoramas,library,progress=()=>{}){
   return encode(data,entries,parts);
 }
 async function open(file){
-  check(file?.size>=12&&await file.slice(0,8).text()===signature);
-  const length=new DataView(await file.slice(8,12).arrayBuffer()).getUint32(0,true);
-  let offset=12+length;
-  check(length<=maxHeader&&offset<=file.size);
-  let directory;
-  try{directory=JSON.parse(await file.slice(12,offset).text());}catch(_){check(false);}
-  check(directory?.data&&Array.isArray(directory.entries));
-  const {entries}=directory,data=scene(directory.data);
-  limits(entries.length,file.size-offset);
-  const ids=required(data),names=new Map(),files=[];
-  check(entries.length===ids.size);
-  for(const item of entries){
-    check(item&&ids.delete(item.id)&&Number.isSafeInteger(item.size)&&item.size>0&&item.size<=MAX_ASSET_BYTES);
-    const name=filename(item.name),end=offset+item.size;
-    check(end<=file.size);
-    files.push(new File([file.slice(offset,end)],name,{type:mime(name)}));
-    names.set(item.id,name);offset=end;
+  const {entries,files:assets,data:raw}=await unpack(file,MAX_ASSET_BYTES);
+  const data=scene(raw),ids=required(data),names=new Map(),files=Array.from(assets.values());
+  check(assets.size===ids.size);
+  for(const [id,asset] of assets){
+    check(ids.has(id));
+    names.set(id,asset.name);
   }
-  check(!ids.size&&offset===file.size);
   validate(data,names);
   return {files,linked:!!data.tour360,restore(records){
     check(records.length===files.length);

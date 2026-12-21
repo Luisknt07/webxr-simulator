@@ -47,6 +47,7 @@ export function pyramid({data,width:w,height:h}){
     w=a;h=b;gray=small;levels.push({gray,w,h});
   }
   levels[0].half=levels[1];
+  levels[0].quarter=levels[2];
   return levels;
 }
 
@@ -321,10 +322,9 @@ function sweep(ray,kernels,cameras,f,w,h,low,high){
   return low+(chosen+sub)*step;
 }
 
-// Only bridge small holes supported on opposite sides by similar depths.
-// Each triangle is also checked at depth discontinuities, so a chair cannot
-// stretch a sheet of texture across the room behind it.
-function filtered(depth,cols,rows,interpolate=true){
+// Suppress isolated samples. Gap filling for display happens later,
+// separately from the point evidence exported to PLY.
+function filtered(depth,cols,rows){
   const result=new Float32Array(depth.length);
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
     const i=y*cols+x,here=depth[i],near=[];
@@ -334,7 +334,6 @@ function filtered(depth,cols,rows,interpolate=true){
         if(value&&(!here||Math.abs(value-here)<.10*here))near.push(value);
       }
     if(here&&near.length>=3)result[i]=.4*here+.6*median(near);
-    else if(interpolate&&!here&&near.length>=5&&Math.max(...near)<Math.min(...near)*1.09)result[i]=median(near);
   }
   return result;
 }
@@ -380,6 +379,96 @@ function localRange(prior,x,y,w,h,low,high){
   return [Math.max(low,a*.91),Math.min(high,b*1.09)];
 }
 
+// A patch on a slanted or low-contrast surface can fail the wide search.
+// Recheck near an observed neighbour using a larger footprint and continuous
+// projection in BOTH support photos. A neighbouring range is a proposal,
+// never a measurement. A flat patch or inconsistent colours stay unknown.
+function growMatches(input,cols,rows,spacing,image,cameras,f,wide){
+  const {gray,w,h}=image,out=input.slice(),q=new Float32Array(25);
+  const offsets=[-1,1,-cols,cols,-cols-1,-cols+1,cols-1,cols+1];
+  const candidates=new Float32Array(8);
+  const rays=cameras.map(({R,t,image})=>({R,t,image}));
+  for(let j=2;j<rows-2;j++)for(let i=2;i<cols-2;i++){
+    const k=j*cols+i;
+    if(input[k])continue;
+    const x=i*spacing+4,y=j*spacing+4,mid=x+y*w;
+    let n=0;
+    for(const offset of offsets){
+      const p=k+offset,d=input[p];
+      if(!d||Math.abs(gray[mid]-gray[4+(p%cols)*spacing+w*(4+Math.floor(p/cols)*spacing)])>20)continue;
+      candidates[n++]=d;
+    }
+    if(n<3&&!wide)continue;
+    let seed=0,support=0;
+    for(let u=0;u<n;u++){
+      let sum=0,m=0;
+      for(let v=0;v<n;v++)if(Math.abs(candidates[u]-candidates[v])<.057*candidates[u]){
+        sum+=candidates[v];m++;
+      }
+      if(m>support){support=m;seed=sum/m;}
+    }
+    if(support<3||support<n*.66){
+      if(!wide)continue;
+      // Use the coarse plane only as a proposal. Each accepted site still
+      // needs bilateral photometric agreement along its own full-size ray.
+      const cx=Math.floor(x/4),cy=Math.floor(y/4),coarse=image.quarter;
+      const index=cx+cy*coarse.w;
+      if(!wide.seen[index]){
+        wide.seen[index]=1;
+        const kernel=patch(coarse,cx,cy,3);
+        if(kernel)wide.values[index]=sweep([(cx-coarse.w/2)*4/f,(cy-coarse.h/2)*4/f,1],
+          kernel,wide.others,f/4,coarse.w,coarse.h,wide.low,wide.high)||0;
+      }
+      seed=wide.values[index];
+      if(!seed)continue;
+    }
+    const stride=spacing>=4?4:3;
+    let sum=0,sq=0,m=0;
+    for(let v=-2;v<=2;v++)for(let u=-2;u<=2;u++){
+      const c=q[m++]=gray[mid+stride*(v*w+u)];
+      sum+=c;sq+=c*c;
+    }
+    const variance=sq-sum*sum/25;
+    if(variance<64)continue;
+    const rx=(x-w/2)/f,ry=(y-h/2)/f;
+    let speed=0;
+    for(const r of rays){
+      const {R,t}=r;
+      r.a=R[0][0]*rx+R[0][1]*ry+R[0][2];
+      r.b=R[1][0]*rx+R[1][1]*ry+R[1][2];
+      r.c=R[2][0]*rx+R[2][1]*ry+R[2][2];
+      speed=Math.max(speed,f*Math.hypot(t[0]*r.c-r.a*t[2],t[1]*r.c-r.b*t[2])/(r.c+t[2]*seed)**2);
+    }
+    if(speed*seed<4)continue;
+    const step=Math.min(.026*seed,.9/speed);
+    let best=.82,chosen=0;
+    for(const s of [0,-1,1,-2,2]){
+      const d=seed+s*step;
+      let score=0;
+      for(const {a,b,c,t,image:target} of rays){
+        const z=c+d*t[2],px=w/2+f*(a+d*t[0])/z,py=h/2+f*(b+d*t[1])/z;
+        if(z<.25||px<2*stride||py<2*stride||px>=w-2*stride-1||py>=h-2*stride-1)break;
+        const ux=px|0,uy=py|0,fx=px-ux,fy=py-uy,g=target.gray;
+        let l=0,r=0,p=0,idx=0;
+        for(let v=-2;v<=2;v++)for(let u=-2;u<=2;u++){
+          const o=ux+uy*w+stride*(v*w+u);
+          const value=(1-fy)*(g[o]*(1-fx)+g[o+1]*fx)+fy*(g[o+w]*(1-fx)+g[o+w+1]*fx);
+          l+=value;r+=value*value;p+=q[idx++]*value;
+        }
+        const contrast=r-l*l/25;
+        if(contrast<56||Math.abs(l-sum)>25*18)break;
+        const agreement=(p-sum*l/25)/Math.sqrt(variance*contrast);
+        if(agreement<.71)break;
+        score+=agreement*.5;
+      }
+      score-=.01*Math.abs(s);
+      if(score>best){best=score;chosen=d;}
+    }
+    if(chosen)out[k]=chosen;
+  }
+  return out;
+}
+
 export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48000,live=false){
   const {w,h}=image,f=Math.max(w,h)*factor,spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,prior?62500:48000))));
   const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
@@ -397,7 +486,7 @@ export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48
     const d=sweep([(x-w/2)/f,(y-h/2)/f,1],kernel,cameras,f,w,h,range?range[0]:low,range?range[1]:high);
     if(d)depth[j*cols+i]=d;
   }
-  depth=filtered(depth,cols,rows,!prior);
+  depth=filtered(depth,cols,rows);
   // Re-test weak areas with a wider patch footprint. Never mix camera
   // baselines: the two scales project the same 3D rays.
   if(image.half&&cameras.every(camera=>camera.image.half)){
@@ -416,11 +505,18 @@ export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48
       const d=sweep(ray,kernel,others,f/2,coarse.w,coarse.h,narrow?range[0]:low,narrow?range[1]:high);
       if(d)values[k]=d;
     }
-    const checked=filtered(values,cols,rows,!prior);
+    const checked=filtered(values,cols,rows);
     for(let i=0;i<depth.length;i++)if(!depth[i])depth[i]=checked[i];
   }
-  // Reconstruct small, weak-texture gaps only when the surrounding ring
-  // supports a common surface. Do not grow into unobserved space.
+  if(!live){
+    let wide;
+    if(!prior&&image.quarter&&cameras.every(c=>c.image.quarter)){
+      const size=image.quarter.gray.length;
+      wide={low,high,seen:new Uint8Array(size),values:new Float32Array(size),
+        others:cameras.map(c=>({...c,image:c.image.quarter}))};
+    }
+    depth=growMatches(depth,cols,rows,spacing,image,cameras,f,wide);
+  }
   const evidence=depth;
   const measured=depth.reduce((n,v)=>n+!!v,0);
   for(const radius of [1,2,4]){

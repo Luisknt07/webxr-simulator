@@ -90,6 +90,7 @@ export class ScanProject {
     },0);
   }
   get lastClip(){return this.assets.get(this.route.clips.at(-1));}
+  get pendingDepth(){return windows(this.shots).reduce((n,key)=>n+!this.assets.get(key),0);}
   get health(){return sweepHealth(this.shots,this.assets,this.cursor??this.shots.length);}
   get progress(){return routeProgress(this.shots,this.assets);}
   stopAnalysis(){
@@ -228,8 +229,7 @@ export class ScanProject {
     });
     if(remove.length)await this.update(()=>{},[],remove);
   }
-  // Test the candidate before it becomes a reference. A failed sweep must
-  // never move the anchor forward and cause every following shot to drift.
+  // Exposure fusion has its own worker. Depth is processed independently.
   async probe(frames){
     this.signal.throwIfAborted();
     const worker=this.trial??=depthWorker();
@@ -284,22 +284,8 @@ export class ScanProject {
     }
     const cursor=this.cursor;
     const put=[[id,entry]];
-    if(guided&&cursor===null&&this.shots.length>=2){
-      const pair=this.shots.slice(-2);
-      const data=await this.probe(this.windowInput(this.shots.length,entry.small));
-      const ids=[...this.shots.slice(-3),id],key=[...pair,id].join(':');
-      const previous=ids.length===4?ids.slice(0,3).join(':'):null;
-      const prior=previous&&this.assets.get(previous);
-      if(!data?.count){
-        this.retryReason='Sin profundidad. Da un paso de lado y mantén a la vista los mismos objetos.';
-        return false;
-      }
-      if(prior?.count&&!routeProgress(ids,new Map([[previous,prior],[key,data]])).ready){
-        this.retryReason='Regresa al último encuadre y acorta el paso. Usa Foto para guardar una vista aparte.';
-        return false;
-      }
-      put.push([key,data]);
-    }
+    // Commit the original first. process() triangulates pending windows
+    // in order, including after a restart. Failed links stay separate.
     await this.update((p,r)=>{
       if(r.id!==routeId||r.complete||p.done)throw Error('Cambió la ruta. Vuelve a capturar la vista.');
       r.shots.splice(cursor??r.shots.length,0,id);r.complete=false;p.done=false;

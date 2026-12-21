@@ -60,32 +60,78 @@ function trackPatches(a,b){
   return {count,dx,dy,overlap:count>=5?(1-Math.abs(dx)/128)*(1-Math.abs(dy)/80):null};
 }
 
+// A slow pan or a portrait sweep can exceed the narrow search in a single
+// tick. Recover only shifts agreed on by separated, textured patches. This
+// never registers 3D geometry or equates image motion with metric distance.
+function wideMatch(a,b){
+  function reduce(p){
+    const out=new Uint8Array(64*40);
+    for(let y=0;y<40;y++)for(let x=0;x<64;x++){
+      const i=2*x+256*y;
+      out[x+64*y]=(p[i]+p[i+1]+p[i+128]+p[i+129])>>2;
+    }
+    return out;
+  }
+  const from=reduce(a),to=reduce(b),votes=[];
+  for(let y=6;y<=34;y+=7)for(let x=6;x<60;x+=8){
+    const k=x+64*y;
+    let avg=0,energy=0;
+    for(let i=-2;i<=2;i++)for(let j=-128;j<=128;j+=64){
+      const v=from[k+i+j];avg+=v;energy+=v*v;
+    }
+    energy-=avg*avg/25;
+    if(energy<1600)continue;
+    let best=.78,second=0,dx,dy;
+    for(let v=Math.max(2-y,-12);v<=Math.min(37-y,12);v++)
+      for(let u=Math.max(2-x,-19);u<=Math.min(61-x,19);u++){
+        const l=k+u+64*v;
+        let sum=0,norm=0,prod=0;
+        for(let j=-128;j<=128;j+=64)for(let i=-2;i<=2;i++){
+          const m=to[l+i+j];sum+=m;norm+=m*m;prod+=from[k+i+j]*m;
+        }
+        norm-=sum*sum/25;
+        if(norm<900)continue;
+        const score=(prod-avg*sum/25)/Math.sqrt(energy*norm);
+        if(score>best){second=best;best=score;dx=u;dy=v;}
+        else if(score>second)second=score;
+      }
+    if(best>.87&&best-second>.025)votes.push({x,y,dx,dy});
+  }
+  let group=[];
+  for(const p of votes){
+    const close=votes.filter(q=>(p.dx-q.dx)**2+(p.dy-q.dy)**2<=6.25);
+    if(close.length>group.length)group=close;
+  }
+  if(group.length<5||new Set(group.map(p=>p.x)).size<3||new Set(group.map(p=>p.y)).size<2)return;
+  const med=k=>2*group.map(p=>p[k]).sort((a,b)=>a-b)[group.length>>1];
+  const dx=med('dx'),dy=med('dy');
+  return {dx,dy,count:group.length,overlap:(1-Math.abs(dx)/128)*(1-Math.abs(dy)/80)};
+}
+
 function assess(sample,previous,live=false){
   let light=0,clipped=0;
   for(const v of sample.pixels){light+=v;if(v<6||v>249)clipped++;}
   light=Math.round(light/sample.pixels.length);
-  const motion=previous?trackPatches(previous,sample.pixels):{};
+  let motion=previous?trackPatches(previous,sample.pixels):{};
+  if(live&&previous&&motion.overlap==null&&sample.detail>=7&&sample.delta>=1.2)
+    motion=wideMatch(previous,sample.pixels)||motion;
   let warning;
   if(light<38)warning='Busca más luz';
   else if(light>227||clipped>sample.pixels.length*.4)warning='Evita reflejos y contraluces';
   else if(sample.detail<7)warning='Enfoca un borde con textura';
   else if(previous){
     if(sample.delta<1.2||motion.overlap>(live ? .985 : .959))warning='Desplázate un poco, sin girar sobre el sitio';
-    else if(motion.overlap==null||motion.overlap<.68)warning='Recupera el encuadre anterior y avanza despacio';
+    else if(motion.overlap==null||motion.overlap<.68)warning='Mantén un borde de la referencia a la vista';
   }
   return {...motion,light,warning,ready:!warning};
 }
 
-// The camera polls at 230 ms. Wait longer on near-duplicates, but take
-// the next connected view sooner if motion consumes the overlap quickly.
-// The caller still requires an exposed, sharp image and a successful probe.
-function captureDelay(info){
+// Scale the interval with motion. A backlog slows the shutter slightly,
+// but a failed depth window never prevents the next sharp exposure.
+function captureDelay(info,pending=0){
   if(!info.ready)return Infinity;
-  if(info.overlap==null||info.count<9)return 650;
-  if(info.overlap>.96)return 1150;
-  if(info.overlap>.92)return 790;
-  if(info.overlap<.85)return 340;
-  return 520;
+  const delay=info.overlap==null?320:info.overlap>.96?760:info.overlap>.92?490:info.overlap>.85?330:235;
+  return delay+Math.min(4,Math.max(0,pending-1))*95;
 }
 
 // Choose a keyframe before JPEG encoding. Retain the best usable view
@@ -282,7 +328,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   const media=navigator.mediaDevices;
   let stream,track,timer,epoch=0,automatic=false,busy=false,opening=false,closed=false;
   let bytes=0,last=0,thumbnail,recorder,clip,clipURL,recordingAt,torchOn=false,cameraId,dimensions;
-  let sensor,photoSettings,sensorShape,recordShape,packing,pausedAt,deviceBatch=false;
+  let sensor,photoSettings,sensorShape,recordShape,packing,deviceBatch=false;
   const nativeMode=()=>modes.value==='native';
   const prior=()=>preview?project.reference?.pixels:history.at(-1);
   const viewCount=()=>preview?project.shots.length:files.length;
@@ -437,7 +483,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
         if(videoMode())record();
         else if(modes.value==='auto')automatic=true;
       }
-      timer=setInterval(monitor,preview?230:320);monitor();
+      timer=setInterval(monitor,preview?155:320);monitor();
       refresh();
     }catch(e){
       if(token===epoch){stop();status.textContent=cameraProblem(e);}
@@ -467,24 +513,9 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     guide.dataset.ready=String(info.ready);
     if(preview)project.guide?.(sample,info,automatic,!!recorder);
     if(recorder&&Date.now()-recordingAt>=90000&&recorder.state==='recording')recorder.stop();
-    if(preview&&automatic){
-      const {waiting,lost}=project.health;
-      if(lost&&lost!==pausedAt){
-        pausedAt=lost;
-        automatic=false;
-        status.textContent='Barrido en pausa. Dos tramos sin profundidad. Pulsa Superponer, recupera la referencia y reanuda con un paso lateral.';
-        refresh();return;
-      }
-      if(waiting&&!project.analysisError){
-        guide.textContent='Mantén el encuadre · Comprobando profundidad';
-        guide.dataset.ready='false';
-        refresh();return;
-      }
-    }
     const elapsed=Date.now()-last;
     const capturing=automatic||preview&&recorder?.state==='recording';
-    // Never force a reference on a timeout after losing tracking.
-    if(capturing&&info.ready&&viewCount()<maxFrames&&elapsed>(preview?captureDelay(info):800))void snap(sample);
+    if(capturing&&info.ready&&viewCount()<maxFrames&&elapsed>(preview?captureDelay(info,project.pendingDepth):800))void snap(sample);
     else refresh();
   }
   function showLast(){
@@ -574,7 +605,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       }
       if(closed||epoch!==token)return;
       if(preview){
-        if(automatic&&viewCount()>=2)guide.textContent='Verificando la nueva vista en 3D…';
+        if(automatic)guide.textContent='Guardando vista '+(viewCount()+1)+'…';
         const added=await project.append(file,direct?null:canvas,sample,automatic||!!recorder,direct?'sensor':'video',enhanced);
         if(token!==epoch)return;
         if(!added){last=Date.now();status.textContent=project.retryReason||'Vista repetida. Desplázate un poco más.';return;}
@@ -699,7 +730,8 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   media?.addEventListener?.('devicechange',devices);
   dialog.showModal();
   if(preview)project.mount({dialog,header,heading,main,strip,aside,surface,footer,guide,torch,modes,
-    browse,connect,camera,resolution,diagnostics,stillLabel,burstLabel,how,tips,finish,shutter,stop,refresh,status});
+    browse,connect,camera,resolution,diagnostics,stillLabel,burstLabel,how,tips,finish,shutter,stop,refresh,status,
+    resumeHere:()=>{if(ready()&&automatic&&!busy)void snap(frameScore(ctx,video,prior()));}});
   refresh();void devices();
   if(!preview)status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;
