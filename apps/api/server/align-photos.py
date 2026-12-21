@@ -200,6 +200,83 @@ def match_flight(db, matching):
     return report
 
 
+def revisit_pairs(values):
+    """Retrieve distant viewpoints, including overlap between high and low passes."""
+    n = len(values)
+    if n < 16:
+        return []
+    best = np.full((n, n), -1., np.float32)
+
+    def unit_rows(patches):
+        a = patches.reshape(n, -1).astype(np.float32)
+        a = a - a.mean(axis=1, keepdims=True)
+        return a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 6 * np.sqrt(a.shape[1]))
+
+    for dy, dx in ((0, 0), (3, 0), (6, 0), (0, 3)):
+        a = unit_rows(values[:, dy:, dx:])
+        b = unit_rows(values[:, :16-dy, :12-dx])
+        match = a @ b.T
+        best = np.maximum(best, np.maximum(match, match.T))
+    result = set()
+    for i in range(n):
+        taken = []
+        for j in np.argsort(-best[i]):
+            if len(taken) >= 3 or best[i, j] < .64:
+                break
+            if abs(i-j) < 12 or any(abs(j-k) < 5 for k in taken):
+                continue
+            taken.append(int(j))
+            result.add((int(min(i, j)), int(max(i, j))))
+    # A doorway often produces dozens of nearly identical pairs. Spread
+    # the CPU budget across returns to different parts of the route.
+    ranked = sorted(result, key=lambda pair: (-float(best[pair]), pair))
+    selected = []
+    for a, b in ranked:
+        if any(abs(a-i) < 3 and abs(b-j) < 3 for i, j in selected):
+            continue
+        selected.append((a, b))
+        if len(selected) >= max(12, n//2):
+            break
+    return sorted(selected)
+
+
+def match_revisits(source, db, matching):
+    # Retrieval only proposes pairs. SIFT, geometric verification and the
+    # mapper determine whether they can be used in the same coordinate frame.
+    files = sorted(source.iterdir())
+    tiles = []
+    for file in files:
+        img = sfm.Bitmap.read(file, True).to_array()
+        h, w = img.shape[:2]
+        patch = img[np.ix_(((np.arange(96)+.5)*h/96).astype(int),
+                           ((np.arange(72)+.5)*w/72).astype(int))][..., :3]
+        tiles.append(patch.reshape(16, 6, 12, 6, 3).mean(axis=(1, 3, 4), dtype=np.float32))
+        del img
+    pairs = revisit_pairs(np.stack(tiles))
+    if not pairs:
+        return
+    links = [(files[i].name, files[j].name) for i, j in pairs]
+    database = sfm.Database.open(db)
+    try:
+        ids = {i.name: i.image_id for i in database.read_all_images()}
+        links = [(a, b) for a, b in links if not database.exists_two_view_geometry(ids[a], ids[b])]
+    finally:
+        database.close()
+    if not links:
+        return
+    file = db.with_suffix(".pairs")
+    file.write_text("".join(f"{a} {b}\n" for a, b in links), encoding="ascii")
+    options = sfm.ImportedPairingOptions(match_list_path=file, block_size=48)
+    sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=sfm.Device.cpu)
+    database = sfm.Database.open(db)
+    try:
+        supported = sum(1 for a, b in links if database.exists_two_view_geometry(ids[a], ids[b])
+                        and len(database.read_two_view_geometry(ids[a], ids[b]).inlier_matches) >= 20)
+    finally:
+        database.close()
+    return {"candidates": len(links), "supported": supported}
+
+
 def matching_sizes(limit, handheld):
     # Camera registration uses a separate pyramid. A failed high-resolution
     # match can recover at a coarser scale without reducing the final images.
@@ -248,11 +325,18 @@ def align(root, size, mode, scan, shared_lens, aerial_gps):
         pairs = sfm.SequentialPairingOptions(overlap=9, quadratic_overlap=True)
         sfm.match_sequential(db, matching_options=matching, pairing_options=pairs, device=sfm.Device.cpu)
 
+    # Extra comparisons are reserved for long multi-pass captures. On
+    # ordinary sequences the sequential quadratic matching is sufficient.
+    if mode == "photo" and count > 160:
+        stage("revisiting")
+        revisit = match_revisits(source, db, matching)
+        (root / "revisits.json").write_text(json.dumps(revisit), encoding="ascii")
+
     stage("mapping")
     options = sfm.IncrementalPipelineOptions()
     options.min_model_size = 4
     options.num_threads = threads
-    if flight and flight["pairs"] and not flight["fallback"]:
+    if count > 160 or flight and flight["pairs"] and not flight["fallback"]:
         # Dense cross-strip tracks can otherwise trigger a full adjustment
         # after only a few cameras. Keep the final global optimisation.
         options.ba_global_frames_ratio = 1.35
@@ -427,6 +511,8 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, 
     info = {"coverage": track_coverage(photos, len(list(source.iterdir()))),
             "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
+    if (root / "revisits.json").is_file():
+        info["revisits"] = json.loads((root / "revisits.json").read_text(encoding="ascii"))
     if flight:
         info["flight"] = flight
     if scan:

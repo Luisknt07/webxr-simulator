@@ -235,7 +235,15 @@ export function closeLoops(frames,{tracks,observations},progress=()=>{}){
   const sig=frames.map(signature),pairs=[];
   for(let i=0;i<frames.length;i++)for(let j=i+9;j<frames.length;j++){
     if(frames[i].width!==frames[j].width||frames[i].height!==frames[j].height)continue;
-    const cost=sig[i].reduce((sum,v,k)=>sum+(v-sig[j][k])**2,0)/sig[i].length;
+    // Two passes often share just the upper/lower part of a wall. Rank
+    // shifted overlap too. trace() must still verify actual landmarks.
+    let cost=sig[i].reduce((sum,v,k)=>sum+(v-sig[j][k])**2,0)/sig[i].length;
+    for(const rows of [-4,-2,2,4]){
+      const start=Math.max(0,-rows)*12,end=Math.min(18,18-rows)*12;
+      let sum=0;
+      for(let k=start;k<end;k++)sum+=(sig[i][k]-sig[j][k+12*rows])**2;
+      cost=Math.min(cost,sum/(end-start)+rows*rows*8);
+    }
     if(cost<45**2)pairs.push({i,j,cost});
   }
   const chosen=[],used=frames.map(()=>0);
@@ -487,7 +495,11 @@ function referencePlan(group,scores,limit){
       const features=group.labels.get(row.index);
       let novel=0;
       for(const id of features.keys())if(!seen.has(id))novel++;
-      const score=(novel+6)*Math.pow(row.score,.25)*Math.log(2+scores[row.index]);
+      const look=group.poses.get(row.index).R[2];
+      let nearest=-1;
+      for(const ref of plan)nearest=Math.max(nearest,dot(look,group.poses.get(ref.index).R[2]));
+      const angular=1+Math.min(2,Math.max(0,1-nearest)*7);
+      const score=angular*(novel+6)*Math.pow(row.score,.25)*Math.log(2+scores[row.index]);
       if(score>best){at=k;best=score;}
     }
     const [row]=rows.splice(at,1);plan.push(row);
@@ -525,8 +537,15 @@ function trackSupport(group,width,height){
 export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false){
   const groups=[],registration=[];
   let attempted=0,accepted=0;
-  const jobs=solutions.slice(0,5).map((group,i)=>({group,plan:referencePlan(group,scores,live?4:i?3:12)}));
-  const total=Math.min(16,jobs.reduce((sum,{plan})=>sum+plan.length,0));
+  // Keep the live estimate small. Spend a larger budget on full rooms, with
+  // a rolling decode cache and fewer samples per surface on low-memory devices.
+  const lowMemory=globalThis.navigator?.deviceMemory<=2;
+  const capacity=lowMemory?20:36;
+  const jobs=solutions.slice(0,5).map((group,i)=>{
+    const allowance=Math.min(i?6:capacity,Math.max(i?3:12,Math.ceil(group.indices.length*.38)));
+    return {group,plan:referencePlan(group,scores,live?4:allowance)};
+  });
+  const total=Math.min(live?16:capacity+4,jobs.reduce((sum,{plan})=>sum+plan.length,0));
   const cache=new Map();
   async function get(index){
     if(!cache.has(index)){
@@ -560,7 +579,7 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
         }
       }
       const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},
-        samples,guide,alternate,additional:item.additional},factor,live?16000:32000);
+        samples,guide,alternate,additional:item.additional},factor,live?16000:lowMemory?22000:32000);
       if(!mesh)continue;
       mesh.rgb=colorsFor(mesh,ref.rgba);
       mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;

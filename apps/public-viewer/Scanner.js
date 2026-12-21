@@ -11,6 +11,7 @@ import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {rebuild} from './ScanRebuild.js';
+import {roomGuide} from './RoomGuide.js';
 import {ScanProject} from './ScanProject.js';
 import {pointView} from './LivePointCloud.js';
 import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
@@ -93,7 +94,7 @@ function mountCamera(session,ui){
   const lastView=node('img',undefined,reference);lastView.alt='Último encuadre guardado';
   const guideLabel=node('span','',reference);
   function alignGuide(){
-    const number=session.cursor??session.shots.length;
+    const number=session.cursor==null?session.total:session.sourceNumber(session.cursor-1);
     ghost.hidden=!pinned||!session.reference;
     guideLabel.textContent='Vista '+number+' · '+(pinned?'Ocultar':'Guía');
     reference.setAttribute('aria-pressed',String(!ghost.hidden));
@@ -131,15 +132,16 @@ function mountCamera(session,ui){
   modes.addEventListener('change',()=>{
     intro.textContent=modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
   });
-  node('p','Apunta a un objeto con textura. Muévete de lado en pasos cortos, sin girar el teléfono.',instructions);
+  node('p','Muévete de lado y mantén un borde de la toma anterior en pantalla.',instructions);
   node('small','Las fotos se guardan en este navegador.',instructions);
   button(instructions,'Planificar fotos o dron',plan).name='scan-plan-start';
   session.signal.addEventListener('abort',()=>{details.close();details.remove();},{once:true});
+  const drawRoom=roomGuide(session,{node,button,stage,details,instructions,resolution,refresh});
   let busy=false,live=false,lastLookup=0,routeId=null;
   session.setBusy=(locked,stream)=>{
     if(busy!==locked)for(const tile of track.children)tile.disabled=locked;
     depth.lock(locked);
-    busy=locked;live=stream;stage.classList.toggle('streaming',stream);
+    busy=locked;live=stream;drawRoom(live);stage.classList.toggle('streaming',stream);
     instructions.hidden=live||!!session.shots.length;
     manager.disabled=route.disabled=addRoute.disabled=locked;
     tour.disabled=end.disabled=locked;
@@ -151,11 +153,11 @@ function mountCamera(session,ui){
   session.message=text=>{status.textContent=text;};
   session.guide=(sample,info,auto,recording)=>{
     const scanning=auto||recording;
-    const n=session.cursor??session.shots.length;
+    const n=session.cursor??session.total;
     if(scanning){
       const pending=session.pendingDepth;
       const active=recording?'Vídeo continuo':'Barrido continuo';
-      if(info.ready)guide.textContent=active+' · '+n+(n===1?' vista':' vistas');
+      if(info.ready)guide.textContent=session.roomHint||active+' · '+n+(n===1?' vista':' vistas');
       else if(sample.delta<1.2||info.overlap>=.985)guide.textContent='Encuadre estable · '+n+(n===1?' vista':' vistas');
       status.textContent=session.analysisError||session.retryReason||
         (n<2?'Cambia de posición para captar profundidad.':n===2?'Una vista más para contrastar la profundidad.':
@@ -167,7 +169,7 @@ function mountCamera(session,ui){
     }
     if(session.shots.length>2&&Date.now()-lastLookup>1200){
       const seen=session.recall(sample.pixels);
-      recall.textContent=seen===undefined?'':'Similar a la vista '+(seen+1);
+      recall.textContent=seen===undefined?'':'Similar a la vista '+session.sourceNumber(seen);
       lastLookup=Date.now();
     }
   };
@@ -181,12 +183,14 @@ function mountCamera(session,ui){
   session.render=(changed=false)=>{
     if(session.signal.aborted)return;
     const progress=session.progress,n=session.shots.length;
-    storage.textContent='Fotos de esta ruta · '+n+' / 160 · '+(session.used/1048576).toFixed(1)+' / '+session.capacity/1048576+' MiB';
+    drawRoom(live,progress.covered);
+    storage.textContent=session.total+' originales · '+n+' vistas en el móvil · '+(session.used/1048576).toFixed(1)+' / '+Math.floor(session.capacity/1048576)+' MiB';
     depth.refresh();
     const done=session.route.complete;
     const issues=progress.issues;
     saved.textContent=session.store.temporary?'Temporal · Descarga antes de salir':
       session.project.done?'Proyecto finalizado':session.project.revision?'Guardado en este navegador':'Solo en este navegador';
+    if(session.total>n)saved.textContent=(session.store.temporary?'Temporal':'Guardadas')+' · '+session.total+' fotos · '+n+' en vista previa';
     if(changed){
       route.replaceChildren();
       for(const r of session.project.routes)node('option',(r.complete?'✓ ':'')+r.name,route).value=r.id;
@@ -194,17 +198,19 @@ function mountCamera(session,ui){
       if(routeId!==route.value){
         routeId=route.value;ghost.hidden=true;pinned=false;recall.textContent='';
       }
+      const numbers=new Map(session.originals.map((key,i)=>[key,i+1]));
       const previous=new Map([...track.children].map(tile=>[tile.dataset.key,tile]));
       const tiles=[];
       for(const [index,key] of session.shots.entries()){
         const existing=previous.get(key);
-        if(existing&&existing===track.children[index]){tiles.push(existing);continue;}
+        if(existing&&existing===track.children[index]&&existing.dataset.number===String(numbers.get(key))){tiles.push(existing);continue;}
         const tile=button(track,'',()=>{if(!busy){stop();session.review('photos',index);}});
         tiles.push(tile);tile.dataset.key=key;
-        tile.title='Revisar vista '+(index+1);
+        tile.dataset.number=numbers.get(key);
+        tile.title='Revisar vista '+tile.dataset.number;
         const thumb=node('img',undefined,tile);
         thumb.alt='Vista '+(index+1);thumb.src=session.assets.get(key).thumb;
-        node('small',String(index+1),tile);
+        node('small',tile.dataset.number,tile);
       }
       // Append without detaching and decoding the entire strip on every shot.
       const stable=tiles.length>=track.childElementCount&&
@@ -240,7 +246,7 @@ function mountCamera(session,ui){
       tile.dataset.state=flags.has(i)?'gap':used.has(i)||progress.covered.has(i)?'ok':'pending';
       tile.classList.toggle('current',i===(session.cursor??n)-1);
       tile.disabled=busy;
-      tile.setAttribute('aria-label','Vista '+(i+1)+(flags.has(i)?', revisar enlace':used.has(i)?', en el modelo':progress.covered.has(i)?', con profundidad':', pendiente'));
+      tile.setAttribute('aria-label','Vista '+tile.dataset.number+(flags.has(i)?', revisar enlace':used.has(i)?', en el modelo':progress.covered.has(i)?', con profundidad':', pendiente'));
     });
     tour.hidden=!n;end.hidden=session.cursor===null;
     const processed=progress.windows-progress.pending;
@@ -303,7 +309,7 @@ function mountCamera(session,ui){
       weak.length?'Modelo guardado. Pocas referencias en '+(weak.length===1?'la vista ':'las vistas ')+weak.slice(0,6).map(i=>i+1).join(', ')+'. Comprueba el enfoque.':
       session.model?'Modelo guardado. Puedes revisar cada zona en Ver modelo.':
       recent?.error&&recent.odd==null?'Foto guardada. Falta profundidad en la vista '+(active+2)+'. Prueba otra posición lateral.':
-      recent?.count&&live?'Vista '+(active+2)+' con profundidad. Puedes continuar.':
+      recent?.count&&live?'Vista '+session.sourceNumber(active+1)+' con profundidad. Puedes continuar.':
       issues[0]?.suspect!=null?'La vista '+(issues[0].suspect+1)+' tiene otro formato. Tócala para sustituirla.':
       issues.length?'Vista rápida incompleta. Pulsa '+reconstruct.textContent+' para comprobar los enlaces con todas las fotos.':
       n<3?(n===2?'Una toma más para comprobar la profundidad.':'Cambia de posición para ver el primer avance con dos tomas.'):
@@ -322,6 +328,45 @@ async function saveOriginals(session,all,notify){
   session.signal.throwIfAborted();
   surface.download(file,all?'proyecto-escaneo.zip':'ruta-escaneo.zip','application/zip');
   notify('Comprueba la descarga antes de borrar el proyecto.');
+}
+
+// Load a single original on demand, including shots omitted from the live model.
+function originalBrowser(session,panel){
+  const keys=session.originals;
+  const viewer=node('details',undefined,panel);
+  node('summary','Ver los '+keys.length+' originales',viewer);
+  const controls=node('div',undefined,viewer);
+  const prev=button(controls,'Anterior',()=>move(-1));
+  const next=button(controls,'Siguiente',()=>move(1));
+  const range=node('input',undefined,viewer);
+  range.type='range';range.min=1;range.max=keys.length;range.value=keys.length;
+  range.name='scan-original';range.setAttribute('aria-label','Número de foto original');
+  const index=node('small','',viewer);
+  const photo=node('img',undefined,viewer);photo.className='scan-original';
+  let version=0,url;
+  function clear(){
+    version++;photo.removeAttribute('src');
+    if(url)URL.revokeObjectURL(url);
+    url=null;
+  }
+  async function draw(){
+    clear();
+    if(!viewer.open||!panel.isConnected)return;
+    const n=Number(range.value),token=version;
+    prev.disabled=n===1;next.disabled=n===keys.length;
+    photo.alt='Foto '+n+' de '+keys.length;
+    index.textContent=photo.alt;
+    try{
+      const [entry]=await session.store.read([keys[n-1]]);
+      if(version!==token||!panel.isConnected)return;
+      url=URL.createObjectURL(entry.file);
+      photo.src=url;
+      index.textContent+=session.shots.includes(keys[n-1])?' · En vista previa':' · Solo en originales';
+    }catch{if(token===version)index.textContent='No se pudo abrir la foto '+n+'.';}
+  }
+  function move(step){range.value=Number(range.value)+step;draw();}
+  range.oninput=viewer.ontoggle=draw;
+  return clear;
 }
 
 function manage(session,add=false){
@@ -346,7 +391,8 @@ function manage(session,add=false){
   };
   const current=select(panel,'Proyectos en este navegador',session.projects.map(p=>({value:p.id,label:p.name})),session.project.id);
   current.hidden=session.projects.length<2;current.parentElement.hidden=current.hidden;
-  const close=()=>{session.signal.removeEventListener('abort',close);session.redraw=null;panel.close();panel.remove();};
+  const clear=session.total>session.shots.length?originalBrowser(session,panel):null;
+  const close=()=>{clear?.();session.signal.removeEventListener('abort',close);session.redraw=null;panel.close();panel.remove();};
   const message=node('p','',panel);message.setAttribute('role','status');
   const notify=text=>{message.textContent=text;};
   let busy=false;
@@ -414,7 +460,7 @@ function manage(session,add=false){
     summary.textContent=p.routes.filter(r=>r.complete).length+' de '+p.routes.length+' rutas finalizadas';
     routes.replaceChildren();
     for(const r of p.routes){
-      const line=button(routes,r.name+' · '+r.shots.length+' vistas · '+(r.partial?'Con huecos':r.complete?'Lista':'En curso'),
+      const line=button(routes,r.name+' · '+(r.log?.length??r.shots.length)+' vistas · '+(r.partial?'Con huecos':r.complete?'Lista':'En curso'),
         ()=>run(()=>session.changeRoute(r.id),true));
       line.disabled=p.active===r.id;
     }

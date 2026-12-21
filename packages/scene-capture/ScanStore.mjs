@@ -1,3 +1,4 @@
+import room from './RoomCapture.cjs';
 import {windows} from './ScanRoutes.mjs';
 
 // Photos, clips and geometry live in separate records. Only small ordered ID
@@ -11,7 +12,7 @@ export function newProject(name){
 
 export const modelKey=route=>'surface-v1:'+route.id;
 export function ownedKeys(project){
-  return [...(project.depthModels||[]).map(m=>m.id),...project.routes.flatMap(route=>[modelKey(route),...route.shots,...route.clips,...windows(route.shots)])];
+  return [...(project.depthModels||[]).map(m=>m.id),...project.routes.flatMap(route=>[modelKey(route),...room.originalIds(route),...route.clips,...windows(route.shots)])];
 }
 
 function openDatabase(){

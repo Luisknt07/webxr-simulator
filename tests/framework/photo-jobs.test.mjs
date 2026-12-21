@@ -163,6 +163,20 @@ function service(t,run,installed=()=>true){
   return {send,dataDir};
 }
 
+test('Studio only raises the perspective batch limit for an explicit long route',async t=>{
+  const {send}=service(t,async()=>{});
+  const {limits}=await send('GET');
+  assert.equal(limits.room,640);
+  assert.equal(limits.max,160);
+  const create=opts=>send('POST','',{profile:'sweep',mode:'photo',total:640,longRoute:true,scan:true,...opts});
+  for(const opts of [{total:641},{total:161,longRoute:false},{longRoute:'true'},{mode:'sphere'},{mode:'aerial'}])
+    await assert.rejects(create(opts),e=>e.status===400);
+  const job=await create({});
+  assert.equal(job.total,640);
+  assert.equal(job.state,'upload');
+  await send('DELETE','/'+job.id);
+});
+
 test('IA multivista solo acepta perspectiva, GPU local habilitada y salida visual',async t=>{
   const {send}=service(t,async()=>{},type=>type!=='gaussian');
   const state=await send('GET');

@@ -58,7 +58,7 @@ async function encodeFrame(image,side){
   ctx.drawImage(image,0,0,x,y);
   const small=ctx.getImageData(0,0,x,y);
   full.getContext('2d').drawImage(image,0,0);
-  const [original,thumb]=await Promise.all([full.convertToBlob({type:'image/jpeg',quality:.92}),
+  const [original,thumb]=await Promise.all([full.convertToBlob({type:'image/jpeg',quality:.95}),
     preview.convertToBlob({type:'image/jpeg',quality:.7})]);
   if(original.type!=='image/jpeg'||!original.size||!thumb.size)throw Error('No se pudo guardar el fotograma.');
   const metadata={width:w,height:h,small,thumb:new FileReaderSync().readAsDataURL(thumb)};

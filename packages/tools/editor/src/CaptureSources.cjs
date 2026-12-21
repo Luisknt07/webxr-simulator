@@ -69,7 +69,7 @@ async function extract(file,options,signal,update){
     checkSize(w,h,options.sphere);
     const from=options.start,to=options.end||duration;
     if(!(from>=0&&to>from&&to<=duration+.05&&Number.isFinite(to)))throw Error('Revisa el inicio y el fin. El vídeo debe tener una duración definida.');
-    const count=Math.min(options.count,Math.floor((to-from)*10));
+    const count=Math.min(options.count,Math.floor((to-from)*10),require('../../../scene-capture/RoomCapture.cjs').workstationLimit);
     if(count<5)throw Error('Selecciona un tramo más largo en el que la cámara avance.');
     for(let i=0;i<count;i++){
       update('Seleccionando fotogramas · '+(i+1)+' / '+count);
@@ -130,7 +130,7 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
     const field=node('input',undefined,node('label',label,movieBox));
     Object.assign(field,{type:'number',min:key==='count'?5:0,max,value,step:key==='count'?1:.1,name:'capture-'+key});return field;
   };
-  const count=number('Vistas','count',24,160),start=number('Desde (s)','start',0,86400),end=number('Hasta (s)¹','end',0,86400);
+  const count=number('Vistas','count',24,require('../../../scene-capture/RoomCapture.cjs').workstationLimit),start=number('Desde (s)','start',0,86400),end=number('Hasta (s)¹','end',0,86400);
   node('small','¹ Cero usa el final del vídeo. Elige un tramo continuo sin cortes.',movieBox);
   const filterRow=node('label',undefined,movieBox),filter=node('input',undefined,filterRow);
   filter.type='checkbox';filter.checked=true;filterRow.className='ed-photo-keep';

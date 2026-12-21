@@ -1,4 +1,5 @@
 'use strict';
+const room=require('./RoomCapture.cjs');
 
 // Only read the numbered, uncompressed ZIPs written by CameraScanner.
 // No filesystem extraction, directory traversal or general archive codecs.
@@ -20,7 +21,7 @@ async function checksum(file,signal){
 
 async function readRoutes(file,signal,progress=()=>{}){
   const error=()=>{throw Error('Usa el ZIP original del escáner, sin modificar ni volver a comprimir.');};
-  if(file.size<52||file.size>1024**3+8388608)error();
+  if(file.size<52||file.size>room.archiveBytes+8388608)error();
   const bytes=async(start,length)=>new DataView(await file.slice(start,start+length).arrayBuffer());
   const end=await bytes(file.size-22,22),n=end.getUint16(10,true);
   const size=end.getUint32(12,true),at=end.getUint32(16,true);
@@ -28,7 +29,7 @@ async function readRoutes(file,signal,progress=()=>{}){
       end.getUint16(8,true)!==n||end.getUint32(4,true)||end.getUint16(20,true))error();
   const dir=await bytes(at,size),decoder=new TextDecoder();
   const routes=new Map(),names=new Set();
-  let cursor=0,offset=0;
+  let cursor=0,offset=0,manifest;
   for(let i=0;i<n;i++){
     signal.throwIfAborted();
     if(cursor+46>size||dir.getUint32(cursor,true)!==0x02014b50)error();
@@ -46,12 +47,17 @@ async function readRoutes(file,signal,progress=()=>{}){
        header.getUint32(14,true)!==crc||header.getUint32(18,true)!==length||header.getUint32(22,true)!==length||
        header.getUint32(26,true)!==len||decoder.decode(new Uint8Array(header.buffer,30,len))!==name)error();
     offset+=30+len;cursor+=46+len;
+    if(name==='recorrido.json'&&length<=2*1048576){
+      const metadata=file.slice(offset,offset+length);
+      if(await checksum(metadata,signal)!==crc)throw Error('El índice del ZIP está dañado.');
+      try{manifest=JSON.parse(await metadata.text());}catch{/* Older archives only require photographs. */}
+    }
     if(match){
       if(!length||length>48*1048576)error();
       const id=match[1]||'001';
       if(!routes.has(id))routes.set(id,[]);
       const photos=routes.get(id);
-      if(photos.length>=160||Number(match[2])!==photos.length+1)error();
+      if(photos.length>=room.archiveLimit||Number(match[2])!==photos.length+1)error();
       const type=match[3]==='jpg'?'image/jpeg':'image/png';
       const blob=file.slice(offset,offset+length,type);
       if(await checksum(blob,signal)!==crc)throw Error('Foto dañada en el ZIP · '+name);
@@ -62,7 +68,11 @@ async function readRoutes(file,signal,progress=()=>{}){
   }
   if(cursor!==size||offset!==at)error();
   if(!routes.size)throw Error('El ZIP no contiene fotos. Selecciona el vídeo en el modo de vídeo.');
-  return [...routes].map(([id,photos])=>({id,photos}));
+  return [...routes].map(([id,photos])=>{
+    const aims=manifest?.routes?.[Number(id)-1]?.aims;
+    return {id,photos,...(Array.isArray(aims)&&aims.length===photos.length?
+      {aims:aims.map(a=>room.validAim(a)?a:null)}:{})};
+  });
 }
 
 module.exports={readRoutes,checksum};

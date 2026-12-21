@@ -16,6 +16,15 @@ flight_pairs = engine["flight_pairs"]
 
 
 class FlightTest(unittest.TestCase):
+    def test_retrieval_handles_vertical_passes_and_blank_walls(self):
+        tiles = np.random.default_rng(19).uniform(0., 255., (48, 16, 12)).astype(np.float32)
+        tiles[32, :13] = tiles[2, 3:]
+        pairs = engine['revisit_pairs'](tiles)
+        self.assertIn((2, 32), pairs)
+        self.assertTrue(all(j-i >= 12 for i, j in pairs))
+        self.assertLessEqual(len(pairs), 24)
+        self.assertEqual(engine['revisit_pairs'](np.zeros_like(tiles)), [])
+
     def test_return_pass_can_support_a_handheld_scan(self):
         tracks = [set(range(i, i+80)) for i in range(40)]
         tracks[-1] = tracks[0]

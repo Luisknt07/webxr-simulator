@@ -1,8 +1,9 @@
 'use strict';
+const room=require('../../../scene-capture/RoomCapture.cjs');
 const endpoint='/studio/photos';
 const phase={
   upload:'Recibiendo fotografías',features:'Buscando detalles comunes',matching:'Comparando fotografías',
-  mapping:'Calculando cámaras y geometría',undistort:'Corrigiendo la distorsión del objetivo',
+  revisiting:'Buscando coincidencias entre pasadas y alturas',mapping:'Calculando cámaras y geometría',undistort:'Corrigiendo la distorsión del objetivo',
   control:'Comparando 1 de 2 · Entrenamiento con puntos triangulados',
   challenger:'Comparando 2 de 2 · Entrenamiento con apoyo de IA',comparing:'Evaluando las mismas vistas reservadas',
   neural:'Estimando profundidad con cámaras calibradas',fusing:'Combinando superficies y color',
@@ -18,7 +19,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const details=node('details',undefined,box);details.className='ed-photo-builder';
   node('summary','Crear recorrido desde fotos o vídeo',details);
   const panel=node('div',undefined,details);
-  node('p','JPG, PNG, WebP, vídeo o ZIP del escáner · 5 a 160 vistas en orden de nombre. Studio descarta las fotos enviadas tras el cálculo salvo si activas el archivo de captura. Los resultados temporales caducan tras una hora de inactividad.',panel);
+  node('p','JPG, PNG, WebP, vídeo o ZIP del escáner · De 5 a 640 vistas de perspectiva en orden de nombre. Para dron y 360°, hasta 160. Studio descarta las fotos enviadas tras el cálculo salvo si activas el archivo de captura. Los resultados temporales caducan tras una hora de inactividad.',panel);
   const input=node('input',undefined,panel);
   Object.assign(input,{type:'file',multiple:true,accept:'.jpg,.jpeg,.png',name:'capture-photos'});
   input.setAttribute('aria-label','Fotografías de la ruta');
@@ -56,10 +57,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const profile=select(panel,'Calidad de reconstrucción',[
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
     {value:'neural',label:'IA multivista · Vista rápida 3D · Experimental'},
-    {value:'neuralFit',label:'IA · Comparar y refinar · 10 a 160 vistas'},
+    {value:'neuralFit',label:'IA · Comparar y refinar · Desde 10 vistas'},
     {value:'few',label:'Pocas vistas · Ágil · 5 a 24 fotos'},
-    {value:'sweep',label:'Barrido validado · hasta 160 fotos'},
-    {value:'sweepDetail',label:'Barrido · Detalle · 3072 px · hasta 160 fotos'},
+    {value:'sweep',label:'Barrido validado · Hasta 640 fotos interiores'},
+    {value:'sweepDetail',label:'Barrido · Detalle · 3072 px'},
     {value:'fewDetail',label:'Pocas vistas · Detalle · 5 a 24 fotos'},
     {value:'standard',label:'Estándar · 2048 px · 10.000 pasos'},
     {value:'fine',label:'Alta · 4096 px · 30.000 pasos'},
@@ -172,6 +173,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
         if(attempts>1)stats.textContent+=' Se recuperó la alineación al buscar coincidencias a '+matchingPx+' px.';
         if(!added)stats.textContent+=' No hubo coincidencias adicionales seguras. Revisa el solape y la iluminación.';
       }
+      const repeat=job.stats?.revisits;
+      if(repeat)stats.textContent+=' Pasadas · '+repeat.supported+' de '+repeat.candidates+' pares distantes con al menos 20 coincidencias geométricas.';
       const flight=job.stats?.flight;
       if(flight){
         stats.textContent+=' GPS en '+flight.located+' de '+total+' fotografías. '+(flight.pairs?
@@ -252,7 +255,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const scanning=scan.checked&&mode!=='sphere';
     if(scanning&&scanVersion!==1)throw Error('Actualiza y reinicia el servidor de Studio para usar el escáner 3D.');
     if(plan&&surveyVersion!==1)throw Error('El servidor aún no admite el control dimensional. Actualiza y reinicia Studio antes de enviar las fotos.');
-    if(!capture.video()&&(files.length<limits.min||files.length>limits.max))throw Error('Selecciona entre 5 y 160 fotos.');
+    const maximum=mode==='photo'&&limits.room?limits.room:limits.max;
+    if(!capture.video()&&(files.length<limits.min||files.length>maximum))throw Error('Selecciona de 5 a '+maximum+' fotos.');
     request=new AbortController();preparing=true;render();
     let batch;
     try{batch=await capture.batch(request.signal,msg=>{if(token===version)status.textContent=msg;},limits.total);}
@@ -260,7 +264,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(closed||token!==version)return;
     check();
     const total=batch.length;
-    if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
+    if(total<limits.min||total>maximum)throw Error('Selecciona entre '+limits.min+' y '+maximum+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
     if(profile.value==='few'&&sweepAvailable&&capture.video()&&total>24){profile.value='sweep';profile.onchange();}
@@ -268,7 +272,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(fewMode()&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
     const aerialGPS=gps.checked&&!gpsLabel.hidden;
     const fixed=scanning&&mode==='photo'&&sharedLens.checked;
-    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
+    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,...(total>limits.max?{longRoute:true}:{}),sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
     if(closed||token!==version){await remove(created);return;}
     if(scanning&&!created.scan){await remove(created);throw Error('El servidor no admite escaneo. No se enviaron las fotos.');}
     if(aerialGPS&&!created.aerialGPS){await remove(created);throw Error('Actualiza el servidor de Studio para cruzar pasadas. No se enviaron las fotos.');}
@@ -331,13 +335,18 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   routeInput.name='capture-route';routeInput.parentElement.hidden=true;
   panel.insertBefore(routeInput.parentElement,info);
   function useRoute(){
-    const route=routeInput.value==='all'?{photos:routeFiles.flatMap(r=>r.photos)}:routeFiles[Number(routeInput.value)];
+    const all=routeInput.value==='all'&&routeFiles.filter(r=>r.id!=null);
+    const route=all?{photos:all.flatMap(r=>r.photos),
+      aims:all.flatMap(r=>r.photos.map((_,i)=>r.aims?.[i]?[r.id,...r.aims[i]]:null))}:routeFiles[Number(routeInput.value)];
     if(!route)return;
-    chooseFiles([...route.photos],true);
+    const max=limits?.room??room.previewLimit;
+    const photos=route.photos;
+    chooseFiles(photos.length>max?room.spread(photos.length,max,route.aims).map(i=>photos[i]):[...photos],true);
     if(training&&fewAvailable&&!['native','neural','neuralFit'].includes(profile.value)){profile.value=route.photos.length>=5&&route.photos.length<=24?'few':sweepAvailable?'sweep':'standard';profile.onchange();render();}
     status.textContent=routeInput.value==='all'?
       'Mantén el orden entre rutas. El final de cada una debe solaparse con el inicio de la siguiente. Se conservará el bloque alineado más grande.':
       'ZIP verificado. Las fotos se quedan en este dispositivo hasta pulsar Procesar fotografías.';
+    if(photos.length>max)status.textContent+=' Se seleccionaron '+max+' vistas distribuidas entre las '+photos.length+' originales. Puedes elegir un tramo completo en Ruta del escáner.';
     if(profile.value!=='native')status.textContent+=' Para trabajar con hasta 8192 px por foto elige Original hasta 8K.';
   }
   routeInput.onchange=useRoute;
@@ -352,14 +361,23 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
         (i,n)=>{if(version===token)status.textContent='Verificando ZIP · '+i+' / '+n;});
       if(closed||token!==version)return;
       check();request=null;
-      routeFiles=routes;
+      const max=limits?.room??room.previewLimit;
+      routeFiles=[...routes];
       routeInput.replaceChildren();
       for(const [i,r] of routes.entries())node('option','Ruta '+r.id+' · '+r.photos.length+' fotos',routeInput).value=i;
       const count=routes.reduce((n,r)=>n+r.photos.length,0);
-      if(routes.length>1&&count<=(limits?.max??160))
+      for(const r of routes)if(r.photos.length>max){
+        for(let first=0;first<r.photos.length;first+=max-12){
+          const end=Math.min(first+max,r.photos.length);
+          routeFiles.push({photos:r.photos.slice(first,end)});
+          node('option','Ruta '+r.id+' · Fotos '+(first+1)+' a '+end,routeInput).value=routeFiles.length-1;
+          if(end===r.photos.length)break;
+        }
+      }
+      if(routes.length>1)
         node('option','Unir rutas con solape · '+count+' fotos',routeInput).value='all';
       routeInput.value='0';
-      routeInput.parentElement.hidden=routes.length<2;
+      routeInput.parentElement.hidden=routeFiles.length<2;
       capture.restore('photo');
       scan.checked=true;
       output.value=training||neuralAvailable?'gaussian':'points';

@@ -1,3 +1,4 @@
+import {surroundViews} from './SceneWalk.mjs';
 import nativePhoto from './NativePhoto.cjs';
 
 // Inspect the browser-decoded photo at one image pixel per CSS pixel.
@@ -334,12 +335,12 @@ export function surfaceViewer(canvas){
       quad=upload(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]));
     }
   }
-  function navigate(state,source,preview){
+  function navigate(state,source,preview,stations=[]){
     world=state;repaint();
-    // Cache only the current pair. The scanner already has these decoded
+    // Cache the active pair and at most five complementary, already decoded
     // tracking frames. An in-flight full-resolution decode never blocks them.
     if(source&&state.mix>0){
-      const pair=state.pair;
+      const pair=state.pair.concat(surroundViews(stations,state));
       for(const [c,m] of drafts)if(!pair.includes(c)){
         gl.deleteTexture(m.texture);drafts.delete(c);
       }
@@ -419,6 +420,9 @@ export function surfaceViewer(canvas){
         gl.drawArrays(gl.TRIANGLES,0,3);
       }
       for(const {m,a} of chosen)layer(m,a);
+      // Auxiliary views come from calibrated camera frusta only. Never paint
+      // the overview, the raw mesh view, or the measurement layer.
+      for(let i=frames.length-1;i>=2;i--)layer(frames[i],mix);
       const [first,second]=frames;
       if(first){
         const sharp=detail?.camera===station?detail:null;

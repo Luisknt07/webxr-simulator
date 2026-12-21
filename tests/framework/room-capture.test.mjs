@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ScanProject} from '../../apps/public-viewer/ScanProject.js';
+import {newProject,ownedKeys,scanStore} from '../../packages/scene-capture/ScanStore.mjs';
+import {surroundViews} from '../../packages/scene-capture/SceneWalk.mjs';
+import room from '../../packages/scene-capture/RoomCapture.cjs';
+import archives from '../../packages/scene-capture/ScanArchive.cjs';
+
+test('Room compass uses the rear lens axis, wraps at north and accepts manual coverage per zone',()=>{
+  assert.equal(room.viewDirection({alpha:null,beta:90,gamma:0}),undefined);
+  const at=(alpha,beta,gamma=0)=>room.viewDirection({alpha,beta,gamma});
+  assert.equal(room.sectorOf(at(0,90),0),12);
+  assert.equal(room.sectorOf(at(360,120),0),0);
+  assert.equal(room.sectorOf(at(90,50),0),33);
+  assert.equal(room.sectorOf(at(3,90),358),12);
+  assert.equal(room.sectorOf(at(0,0,-90),0),15);
+  assert(!room.validAim([1,36]));assert(!room.validAim([-1,0]));
+  const coverage=room.coverage([{aim:[1,3]},{aim:[2,3]},{aim:[1,9]},{aim:[1,9]},{}],1);
+  assert.deepEqual([coverage.seen,coverage.complete,coverage.counts[3]],[2,1,1]);
+});
+
+test('Long ZIP selection preserves rare viewpoints, chronological order and both ends',()=>{
+  const aims=Array.from({length:900},()=>[1,16]);
+  aims[110]=[1,1];aims[457]=[2,10];
+  for(const limit of [160,640]){
+    const indices=room.spread(aims.length,limit,aims);
+    assert.equal(indices.length,limit);
+    assert.equal(indices[0],0);assert.equal(indices.at(-1),899);
+    assert(indices.includes(110)&&indices.includes(457));
+    assert(indices.every((n,i)=>!i||indices[i-1]<n));
+  }
+});
+
+test('Over 640 photos survive live decimation, middle insertion, removal, reload, ZIP and project deletion',async t=>{
+  const controller=new AbortController();t.after(()=>controller.abort());
+  const session=new ScanProject(controller.signal);
+  session.store=await scanStore();
+  session.projects=[];
+  session.process=()=>{};
+  await session.load(newProject('Prueba'));
+  const shot=n=>session.append(new File([String(n)],'shot.jpg',{type:'image/jpeg'}),
+    {small:{width:320,height:240},width:320,height:240,thumb:''},
+    {detail:10,pixels:new Uint8Array(64).fill((n%2)*120+n%19)},false,null,null,[1,n%36]);
+  for(let i=0;i<654;i++)assert(await shot(i));
+  assert.equal(session.total,654);
+  assert(session.shots.length<=160);
+  assert.equal([...session.assets.values()].filter(a=>a?.file).length,session.shots.length);
+  assert.equal(await session.reference.file.text(),'653');
+  assert.equal(session.shots[0],session.originals[0]);
+  assert.equal(session.shots.at(-1),session.originals.at(-1));
+  assert.equal(new Set(session.originals).size,654);
+  const old=session.originals.find(key=>!session.shots.includes(key));
+  const [archived]=await session.store.read([old]);
+  assert(archived.file&&!archived.small&&!archived.pixels);
+  const tail=session.originals.at(-1);
+  session.cursor=21;
+  const previous=session.shots[20];
+  await shot(805);
+  const pos=session.originals.indexOf(previous)+1;
+  const inserted=session.originals[pos];
+  assert.equal(await session.reference.file.text(),'805');
+  assert.equal(session.reference,session.assets.get(inserted));
+  await session.remove(session.shots.indexOf(inserted));
+  assert.equal(session.total,654);
+  assert(!session.originals.includes(inserted));
+  const project=session.project;
+  await session.load(project);
+  assert.equal(session.shots.at(-1),tail);
+  assert.equal(session.total,654);
+  const zip=await session.archive(true,()=>{});
+  const [r]=await archives.readRoutes(zip,controller.signal);
+  assert.equal(r.photos.length,654);
+  for(let i=0;i<654;i++){
+    assert.equal(await r.photos[i].text(),String(i));
+    assert.deepEqual(r.aims[i],[1,i%36]);
+  }
+  const ids=session.originals;
+  const keys=new Set(ownedKeys(project));
+  assert(ids.every(key=>keys.has(key)));
+  await session.erase();
+  assert((await session.store.read(ids)).every(a=>!a));
+});
+
+test('Complementary photographs cover only nearby rays and ignore redundant or distant frames',()=>{
+  function camera(yaw,x=0){
+    const a=yaw*Math.PI/180, c=Math.cos(a),s=Math.sin(a);
+    return {width:300,height:450,focal:400,transform:{offset:[x,0,0],scale:1,basis:[[c,0,s],[0,1,0],[-s,0,c]]}};
+  }
+  const center=camera(0),left=camera(35),right=camera(-35),far=camera(20,2),back=camera(180);
+  const state={view:[1,0,0,0,1,0,0,0,1],projection:[1,2],eye:[0,0,0],pair:[center,center]};
+  const selected=surroundViews([center,left,right,far,back,camera(35)],state);
+  assert.equal(selected.length,2);
+  assert(selected.includes(left)&&selected.includes(right));
+  assert.deepEqual(surroundViews([center,far,back],state),[]);
+});

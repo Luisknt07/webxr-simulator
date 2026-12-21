@@ -70,7 +70,7 @@ export function rebuild(session,{node,button},selected){
       overview:previous?.overview??true,restore:previous?.state,
       render:pose=>{
         if(cloud)pointViewer.navigate(pose);
-        else viewer.navigate(photoLayer?pose:{...pose,mix:0},photoLayer?source:null,i=>session.assets.get(session.shots[i]).small);
+        else viewer.navigate(photoLayer?pose:{...pose,mix:0},photoLayer?source:null,i=>session.assets.get(session.shots[i]).small,stations);
       },
       change:(t,overview,playing)=>{
         const i=Math.round(t);

@@ -342,3 +342,23 @@
   .scan-model main.has-stations { grid-template-rows:auto minmax(0,1fr) auto; }
   .scan-model main.has-stations>small { display:none; }
 }
+
+
+/* The room checklist stays clear of the live surface and shutter. */
+.st-guided .room-compass { position:absolute; bottom:clamp(42px,13%,66px); left:50%; transform:translateX(-50%); width:190px; padding:5px 9px; font-size:11px; line-height:1.25; background:#091f2ee8; color:#effdfa; border:1px solid #83caca; border-radius:10px; }
+.room-compass div,.scan-options .room-sectors { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:3px; margin-top:4px; }
+.room-compass i { background:#577080; height:5px; border-radius:1px; }
+.scan-options img.scan-original { display:block; width:100%; height:min(38dvh,320px); object-fit:contain; background:#08141d; }
+.room-plan .room-sectors button { padding:3px; font-size:13px; min-width:0; min-height:36px; }
+:is(.room-compass,.room-sectors) .once { background:#fdc46c; color:#301b04; }
+:is(.room-compass,.room-sectors) .twice { background:#60dcb3; color:#03281d; }
+:is(.room-compass,.room-sectors) .here { outline:2px solid #fff; outline-offset:0; }
+.room-plan .room-sectors .here { outline-offset:-3px; }
+.room-plan .room-sectors .measured { position:relative; }
+.room-plan .room-sectors .measured::after { content:""; position:absolute; top:5px; right:5px; width:5px; height:5px; border-radius:50%; background:#003b44; }
+.room-compass i.measured { box-shadow:inset 0 -2px #169cff; }
+.st-guided .scan-intro { overflow:auto; justify-content:safe center; }
+.st-guided .scan-intro [name=scan-room] { margin-top:6px; align-self:center; color:#092925; background:#78efd0; font-weight:700; }
+@media(max-width:580px){.scan-options .room-sectors {grid-template-columns:repeat(6,minmax(0,1fr));}}
+@media(max-height:660px){.st-guided .room-compass {bottom:34px;padding:4px;}.st-guided .scan-intro {inset:0 0 10%;}.st-guided .scan-intro p{font-size:12px;}}
+@media(max-height:530px) and (orientation:landscape){.st-guided .room-compass {top:7px;bottom:auto;max-width:42%;}.st-guided .scan-recall {display:none;}}

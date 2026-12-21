@@ -144,3 +144,46 @@ export function track(stations){
   if(end)stops.push(end);
   return {times,breaks,stops};
 }
+
+
+// Pick photographs from the same calibrated group that cover holes near the
+// edges of the current field of view. These rays affect only the background.
+export function surroundViews(stations,{view,eye,projection,pair},limit=5){
+  const rays=[];
+  for(let y=-2;y<=2;y++)for(let x=-3;x<=3;x++){
+    rays.push([0,3,6].map(i=>view[i]*x*.31/projection[0]+view[i+1]*y*.46/projection[1]-view[i+2]));
+  }
+  const pool=[],covered=new Float32Array(rays.length);
+  for(const camera of stations){
+    const {basis,offset,scale}=camera.transform;
+    const delta=sub(eye,offset),distance=Math.hypot(...delta)/scale;
+    if(!Number.isFinite(distance)||distance>.29||camera.focal<=0)continue;
+    const [right,up,back]=transpose(basis);
+    const tx=dot(delta,right)/scale,ty=dot(delta,up)/scale,tz=dot(delta,back)/scale;
+    const scores=new Float32Array(rays.length);
+    const primary=pair.includes(camera);
+    for(let i=0;i<rays.length;i++){
+      const ray=rays[i],z=-dot(ray,back);
+      if(z<=.08)continue;
+      const x=tx+dot(ray,right)*(1+tz)/z,y=ty+dot(ray,up)*(1+tz)/z;
+      const margin=.5-Math.max(Math.abs(x)/camera.width,Math.abs(y)/camera.height)*camera.focal;
+      if(!(margin>0))continue;
+      scores[i]=Math.min(1,margin/.055)*(1-distance*2);
+      if(primary)covered[i]=Math.max(covered[i],scores[i]);
+    }
+    if(!primary)pool.push({camera,scores});
+  }
+  const chosen=[];
+  while(chosen.length<limit){
+    let best=.12,choice;
+    for(const item of pool){
+      let gain=0;
+      for(let i=0;i<rays.length;i++)gain+=Math.max(0,item.scores[i]-covered[i]);
+      if(gain>best){best=gain;choice=item;}
+    }
+    if(!choice)break;
+    chosen.push(choice.camera);
+    for(let i=0;i<rays.length;i++)covered[i]=Math.max(covered[i],choice.scores[i]);
+  }
+  return chosen;
+}

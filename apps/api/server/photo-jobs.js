@@ -32,7 +32,8 @@ const presets={
   fine:{size:4096,steps:30000,limit:800000,sh:3},
   native:{size:8192,steps:30000,limit:800000,sh:3}
 };
-const limits={min:5,max:160,photo:48*mib,total:1536*mib};
+const room=require('../../../packages/scene-capture/RoomCapture.cjs');
+const limits={min:5,max:room.previewLimit,room:room.workstationLimit,photo:48*mib,total:1536*mib};
 const fail=(status,message)=>{throw new ApiError(status,message,'photo_job');};
 
 const originals=require('../../../packages/scene-capture/NativePhoto.cjs');
@@ -133,7 +134,7 @@ function execute(job,program,args){
       const lines=tail.split(/\r?\n/);
       tail=lines.pop();
       for(const line of lines){
-        const phase=/^STUDIO (features|matching|mapping|undistort|densifying|archiving|insufficient|neural|fusing)$/.exec(line);
+        const phase=/^STUDIO (features|matching|revisiting|mapping|undistort|densifying|archiving|insufficient|neural|fusing)$/.exec(line);
         if(phase)job.state=phase[1];
         const block=/^STUDIO neural (\d+) (\d+)$/.exec(line);
         if(block&&job.stats)job.stats.depthProgress={done:Number(block[1]),total:Number(block[2])};
@@ -238,7 +239,7 @@ async function estimateDepth(job,run,seed=false){
   if(report.model!=='DA3-SMALL'||!Number.isInteger(report.used)||report.used<3||
      !Number.isInteger(report.selected)||report.used>report.selected||report.selected>Math.min(64,job.stats.aligned)||
      !Array.isArray(report.missing)||report.missing.length!==report.selected-report.used||
-     !report.missing.every(n=>Number.isInteger(n)&&n>=1&&n<=limits.max)||
+     !report.missing.every(n=>Number.isInteger(n)&&n>=1&&n<=room.workstationLimit)||
      !Number.isFinite(report.seconds)||report.seconds<0||
      !Number.isInteger(report.observations)||report.observations<0||
      report.observations>=20&&![report.rawMedian,report.adjustedMedian,report.rawP90,report.adjustedP90].every(n=>Number.isFinite(n)&&n>=0)||
@@ -376,12 +377,14 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
         return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
       }
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
+      if(typeof longRoute!=='boolean'||longRoute&&mode!=='photo')fail(400,'La ruta larga requiere fotos o vídeo de perspectiva.');
+      const maxViews=longRoute?limits.room:limits.max;
       if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
       if(typeof sharedLens!=='boolean'||sharedLens&&(!scan||mode!=='photo'))fail(400,'La lente fija requiere un barrido de cámara con el escáner activo.');
       if(typeof aerialGPS!=='boolean'||aerialGPS&&mode!=='aerial')
@@ -391,13 +394,13 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
       const usesDepth=profile==='neural'||profile==='neuralFit';
-      if(profile==='neuralFit'&&total<10)fail(400,'Para comparar modelos necesitas entre 10 y 160 vistas.');
+      if(profile==='neuralFit'&&total<10)fail(400,'Para comparar modelos necesitas al menos 10 vistas.');
       if(usesDepth&&(output!=='gaussian'||mode==='sphere'))
         fail(400,'La IA multivista requiere fotos de perspectiva y un modelo fotográfico.');
       if(usesDepth&&!installed('neural'))fail(503,'Instala la IA local con npm run setup:depth.');
       if(profile!=='neural'&&!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
-      if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
-        fail(400,'Selecciona entre 5 y 160 fotografías y una calidad válida.');
+      if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>maxViews)
+        fail(400,'Selecciona entre 5 y '+maxViews+' fotografías y una calidad válida.');
       if(jobs.size>=4||Array.from(jobs.values()).some(j=>j.actor===actor||!['failed','ready'].includes(j.state)))
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);

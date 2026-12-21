@@ -10,7 +10,8 @@ import {newProject,newRoute,ownedKeys,modelKey,scanStore,unique} from '../../pac
 import {depthVersion,routeProgress,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 const depthWorker=()=>new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
-const limit=160;
+import room from '../../packages/scene-capture/RoomCapture.cjs';
+const limit=room.archiveLimit;
 const bytes=256*1024*1024;
 const routeOf=project=>project.routes.find(r=>r.id===project.active);
 // Reuse the frozen camera canvas while it is available. Imported files and
@@ -68,7 +69,7 @@ export class ScanProject {
     if(this.signal.aborted){this.store.close();return;}
     try{
       const {usage,quota}=await navigator.storage.estimate();
-      if(!this.store.temporary&&quota-usage>1024**3)this.capacity=512*1024*1024;
+      if(!this.store.temporary&&quota-usage>1024**3)this.capacity=Math.min(room.photoBytes,Math.floor((quota-usage)/2));
     }catch{/* Nominal limit when origin quota is unavailable. */}
     const all=await this.store.list();
     this.projects=all.sort((a,b)=>b.updated-a.updated);
@@ -76,6 +77,12 @@ export class ScanProject {
   }
   get route(){return routeOf(this.project);}
   get shots(){return this.route.shots;}
+  get total(){return this.route.log?.length??this.shots.length;}
+  get originals(){return room.originalIds(this.route);}
+  sourceNumber(index){
+    const key=this.shots[index];
+    return this.route.log?this.route.log.findIndex(entry=>entry.id===key)+1:index+1;
+  }
   get reference(){return this.assets.get(this.shots[(this.cursor??this.shots.length)-1]);}
   get captureInput(){
     for(const id of this.shots){
@@ -85,6 +92,7 @@ export class ScanProject {
   }
   get locked(){return this.project.done||this.route.complete;}
   get used(){
+    if(this.route.log)return this.route.log.reduce((n,r)=>n+r.bytes,0);
     return this.shots.reduce((total,key)=>{
       const item=this.assets.get(key);
       return total+item.file.size+(item.enhanced?.file.size||0);
@@ -183,12 +191,14 @@ export class ScanProject {
       for(const key of remove)this.assets.delete(key);
       for(const [key,value] of put)this.assets.set(key,value);
       if(this.shots.some((key,i)=>key!==route.shots[i])){
+        const active=new Set(route.shots);
+        for(const key of this.shots)if(!active.has(key))this.assets.delete(key);
         this.stopOverview();this.pair=this.pairKey=null;
       }
       this.project=next;
       if(this.cursor!==null){
-        const inserted=this.shots[this.cursor];
-        if(put.some(([id])=>id===inserted))this.cursor++;
+        const inserted=put.length?this.shots.indexOf(put[0][0]):-1;
+        if(inserted>=0)this.cursor=inserted+1;
         this.cursor=Math.min(this.cursor,this.shots.length);
       }
       this.render(true);
@@ -313,13 +323,13 @@ export class ScanProject {
       try{worker.postMessage(frames,frames.image?[frames.image]:frames.burst?.map(f=>f.data.buffer)||[]);}catch(error){finish(reject,error);}
     });
   }
-  async append(file,frame,sample,guided=false,input,enhanced){
+  async append(file,frame,sample,guided=false,input,enhanced,aim){
     this.retryReason='';
     if(this.locked)throw Error('Reabre la ruta para añadir vistas.');
-    if(this.shots.length>=limit)throw Error('160 fotos guardadas. Inicia otra ruta.');
+    if(this.total>=limit)throw Error('Límite de originales del ZIP. Guarda el proyecto e inicia otra ruta.');
     if(file.size>48*1024*1024)throw Error('Esta imagen supera los 48 MiB.');
     if(this.used+file.size>this.capacity)
-      throw Error('Límite de '+this.capacity/1048576+' MiB de fotos. Reconstruye la ruta o abre otra para continuar.');
+      throw Error('Límite de almacenamiento de la ruta. Guarda el ZIP de originales y continúa en otra ruta.');
     const prior=this.reference?.small;
     const side=prior&&Math.max(prior.width,prior.height)===288?288:384;
     const routeId=this.route.id,id=unique();
@@ -353,7 +363,16 @@ export class ScanProject {
     // in order, including after a restart. Failed links stay separate.
     await this.update((p,r)=>{
       if(r.id!==routeId||r.complete||p.done)throw Error('Cambió la ruta. Vuelve a capturar la vista.');
+      r.log??=r.shots.map(key=>({id:key,bytes:room.byteSize(this.assets.get(key))}));
+      const at=cursor==null?r.log.length:cursor===0?0:r.log.findIndex(row=>row.id===r.shots[cursor-1])+1;
+      r.log.splice(at,0,{id,bytes:room.byteSize(entry),...(room.validAim(aim)?{aim}:{})});
       r.shots.splice(cursor??r.shots.length,0,id);r.complete=false;p.done=false;
+      for(const key of room.compact(r,this.assets,id)){
+        // Keep the original blob but retire the decoded preview in the same
+        // transaction as the new capture. A failed write changes neither.
+        const {small,thumb,pixels,...original}=this.assets.get(key);
+        put.push([key,original]);
+      }
     },put);
     return true;
   }
@@ -361,7 +380,10 @@ export class ScanProject {
     if(this.locked||!this.shots[index])return;
     const id=this.shots[index];
     this.cursor=null;
-    return this.update((p,r)=>r.shots.splice(index,1),[],[id]);
+    return this.update((p,r)=>{
+      r.shots.splice(index,1);
+      if(r.log)r.log=r.log.filter(row=>row.id!==id);
+    },[],[id]);
   }
   clip(file){
     if(this.locked)throw Error('Reabre la ruta para grabar.');
@@ -375,15 +397,22 @@ export class ScanProject {
   async importRoute(file){
     const routes=await archives.readRoutes(file,this.signal,(i,n)=>this.message('Verificando ZIP · '+i+' de '+n));
     if(routes.length!==1)throw Error('Selecciona el ZIP de una sola ruta. En Studio puedes elegir entre varias rutas.');
-    const {photos}=routes[0];
+    const {photos,aims}=routes[0];
     const project=newProject('Ruta importada '+(this.projects.length+1)),route=routeOf(project);
-    const put=[];
+    const put=[],active=new Set(room.spread(photos.length,room.previewLimit,aims));
+    route.log=[];
     for(const [i,photo] of photos.entries()){
       this.signal.throwIfAborted();
       this.message('Preparando originales · '+(i+1)+' de '+photos.length);
       const id=unique();
-      put.push([id,await readPhoto(photo,this.signal)]);
-      route.shots.push(id);
+      if(active.has(i)){
+        put.push([id,await readPhoto(photo,this.signal)]);
+        route.shots.push(id);
+      }else{
+        if(!nativePhoto.valid(await nativePhoto.photoInfo(photo)))throw Error('Foto de la ruta no válida.');
+        put.push([id,{file:photo}]);
+      }
+      route.log.push({id,bytes:photo.size,...(aims?.[i]?{aim:aims[i]}:{})});
     }
     await this.enqueue(async()=>{
       await this.store.save(project,put);
@@ -409,10 +438,10 @@ export class ScanProject {
       const {videoWidth:w,videoHeight:h,duration}=video;
       if(!Number.isFinite(duration)||duration<.8||duration>91||w*h>32000000||Math.min(w,h)<240)
         throw Error('Elige un vídeo de 1 a 90 segundos con resolución de cámara.');
-      const count=Math.min(90,Math.max(7,Math.ceil(duration*3)),limit-this.shots.length);
+      const count=Math.min(270,Math.max(7,Math.ceil(duration*3)),limit-this.total);
       if(!count)throw Error('Crea otra ruta para añadir el vídeo.');
       if(!saved)await this.clip(file);
-      const scale=Math.min(1,1920/Math.max(w,h));
+      const scale=Math.min(1,3840/Math.max(w,h));
       canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
       const ctx=canvas.getContext('2d');
       const sample=document.createElement('canvas');
@@ -444,8 +473,9 @@ export class ScanProject {
       const paths=[];
       // Read a few thumbnails at a time so the backup never materializes
       // all routes' decoded pixel buffers at once on a phone.
-      for(let start=0;start<r.shots.length;start+=8){
-        const batch=await this.store.read(r.shots.slice(start,start+8));
+      const originals=room.originalIds(r);
+      for(let start=0;start<originals.length;start+=8){
+        const batch=await this.store.read(originals.slice(start,start+8));
         this.signal.throwIfAborted();
         for(const [i,{file}] of batch.entries()){
           const path=folder+'Vista-'+String(start+i+1).padStart(4,'0')+(file.type==='image/png'?'.png':'.jpg');
@@ -456,7 +486,8 @@ export class ScanProject {
         const path=folder+'Video-'+(i+1)+(file.type.includes('mp4')?'.mp4':'.webm');
         docs.push({path,file});paths.push(path);
       }
-      manifest.routes.push({name:r.name,complete:r.complete,partial:!!r.partial,files:paths});
+      manifest.routes.push({name:r.name,complete:r.complete,partial:!!r.partial,files:paths,
+        ...(r.log?.some(row=>row.aim)?{aims:r.log.map(row=>row.aim||null)}:{})});
     }
     docs.push({path:'recorrido.json',file:new File([JSON.stringify(manifest,null,2)],'recorrido.json')});
     return scanner.archive(docs,this.signal,n=>notify('Preparando ZIP · '+n+' de '+docs.length));
@@ -582,7 +613,12 @@ export class ScanProject {
     const keys=windows(this.shots);
     // Process imported photos in order so the last good baseline is available.
     const preview=this.shots.length===2&&this.pairKey!==this.shots.join(':');
-    const key=preview?this.shots.join(':'):keys.find(k=>!this.assets.get(k));
+    // Give the current part of a long moving sweep one turn first. Then
+    // work in order, so older links still get a chance to finish.
+    const latest=keys.at(-1);
+    const urgent=this.total>room.previewLimit&&latest&&!this.assets.get(latest)&&!this.recentFirst;
+    const key=preview?this.shots.join(':'):urgent?latest:keys.find(k=>!this.assets.get(k));
+    this.recentFirst=!!urgent;
     if(!key)return;
     const generation=this.generation;
     const fail=error=>{
