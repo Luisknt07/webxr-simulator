@@ -1,13 +1,13 @@
 // Calibrated two-view estimation for the browser. Coordinates use +z forward,
 // +y down. The focal length is an estimate and all distances are relative.
-const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
+export const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+export const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const n=Math.hypot(...v)||1;return v.map(x=>x/n);};
-const rotate=(R,p)=>R.map(row=>dot(row,p));
-const identity=()=>[[1,0,0],[0,1,0],[0,0,1]];
-function turn(R,v){
+export const rotate=(R,p)=>R.map(row=>dot(row,p));
+export const identity=()=>[[1,0,0],[0,1,0],[0,0,1]];
+export function turn(R,v){
   const a=Math.hypot(...v);
   if(a<1e-10)return R;
   const u=unit(v),s=Math.sin(a),c=Math.cos(a);
@@ -19,7 +19,7 @@ function turn(R,v){
   }
   return next;
 }
-function solve(A){
+export function solve(A){
   const n=A.length;
   for(let i=0;i<n;i++){
     let k=i;
@@ -133,7 +133,7 @@ function peak(a,b,c){
   const d=2*b-a-c;
   return d>1e-5?clamp(.5*(c-a)/d,-.5,.5):0;
 }
-function locate(a,b,x,y,u,v,dx,dy,r){
+export function locate(a,b,x,y,u,v,dx,dy,r){
   const kernel=patch(a,x,y,r);
   if(!kernel)return;
   let best=-1,second=-1,X,Y;
@@ -476,7 +476,7 @@ function baselines(pairs,size){
   return best;
 }
 
-function colorsFor(mesh,data,tiles){
+export function colorsFor(mesh,data,tiles){
   const {width,height,uv,count}=mesh;
   const rgb=new Uint8Array(3*count);
   for(let i=0;i<count;i++){
@@ -549,6 +549,30 @@ export function linkSurfaces(a,b,pose){
   const offset=rotate(basis,pose.t.map((v,i)=>-v*sa*signs[i]));
   return {basis,offset,scale:sa/sb,matches:support.length};
 }
+export function resection(matches,reference,f){
+  let R=identity(),t=[0,0,0];
+  for(let iter=0;iter<14;iter++){
+    const A=Array.from({length:6},()=>new Float64Array(7));
+    const threshold=Math.max(1.25,8*Math.pow(.74,iter));
+    for(const {id,p,q} of matches){
+      const d=reference.get(id),[x,y,z]=rotate(R,p),Z=z+t[2]*d;
+      if(Z<.25)continue;
+      const u=(x+t[0]*d)/Z,v=(y+t[1]*d)/Z;
+      const a=q[0]-u,b=q[1]-v;
+      const weight=1/(Z*Z*(1+(a*a+b*b)*(f/threshold)**2));
+      const jx=[-u*y,z+x*u,-y,d,0,-u*d,a*Z],jy=[-z-v*y,x*v,x,0,d,-v*d,b*Z];
+      for(let j=0;j<6;j++)for(let k=0;k<7;k++)A[j][k]+=weight*(jx[j]*jx[k]+jy[j]*jy[k]);
+    }
+    for(let j=0;j<6;j++)A[j][j]+=.00001;
+    const step=solve(A);
+    if(!step)return;
+    if(Math.hypot(...step)<1e-7)break;
+    R=turn(R,step.slice(0,3));
+    t=t.map((v,i)=>v+step[i+3]);
+  }
+  return {R,t};
+}
+
 // A short step can be too small to calibrate two new baselines from scratch.
 // Reproject established depth into the middle camera, then solve its motion
 // to the new photograph with robust 3D-to-2D reprojection residuals.
@@ -575,26 +599,7 @@ function followSurface(frames,previous,budget=13000){
   }
   const matches=next.filter(m=>reference.has(m.id));
   if(matches.length<16||matches.length<.2*next.length)return;
-  let R=identity(),t=[0,0,0];
-  for(let iter=0;iter<14;iter++){
-    const A=Array.from({length:6},()=>new Float64Array(7));
-    const threshold=Math.max(1.25,8*Math.pow(.74,iter));
-    for(const {id,p,q} of matches){
-      const d=reference.get(id),[x,y,z]=rotate(R,p),Z=z+t[2]*d;
-      if(Z<.25)continue;
-      const u=(x+t[0]*d)/Z,v=(y+t[1]*d)/Z;
-      const a=q[0]-u,b=q[1]-v;
-      const weight=1/(Z*Z*(1+(a*a+b*b)*(f/threshold)**2));
-      const jx=[-u*y,z+x*u,-y,d,0,-u*d,a*Z],jy=[-z-v*y,x*v,x,0,d,-v*d,b*Z];
-      for(let j=0;j<6;j++)for(let k=0;k<7;k++)A[j][k]+=weight*(jx[j]*jx[k]+jy[j]*jy[k]);
-    }
-    for(let j=0;j<6;j++)A[j][j]+=.00001;
-    const step=solve(A);
-    if(!step)return;
-    if(Math.hypot(...step)<1e-7)break;
-    R=turn(R,step.slice(0,3));
-    t=t.map((v,i)=>v+step[i+3]);
-  }
+  const {R,t}=resection(matches,reference,f);
   // Independently triangulate with the new ray. Reject rotations, nearly
   // stationary pairs and features inconsistent with the previous depth.
   const tracks=new Map(),cells=new Set(),motion=[];

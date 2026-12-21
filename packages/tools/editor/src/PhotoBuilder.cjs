@@ -23,7 +23,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const capture=require('./CaptureSources.cjs').mount({editor,container,panel,input,node,button,select,assertCurrent:check,selected:chooseFiles,
     onScan(side){
       scan.checked=true;sharedLens.checked=true;output.value=training?'gaussian':'points';
-      profile.value=training?(fewAvailable&&files.length>=5&&files.length<=24?'few':'standard'):side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
+      profile.value=training?(fewAvailable&&files.length>=5&&files.length<=24?'few':sweepAvailable?'sweep':'standard'):side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
       profile.onchange();render();
       // The capture dialog closes after the batch has been accepted.
       requestAnimationFrame(()=>{
@@ -47,6 +47,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const profile=select(panel,'Calidad de reconstrucción',[
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
     {value:'few',label:'Pocas vistas · Ágil · 5 a 24 fotos'},
+    {value:'sweep',label:'Barrido validado · hasta 160 fotos'},
     {value:'fewDetail',label:'Pocas vistas · Detalle · 5 a 24 fotos'},
     {value:'standard',label:'Estándar · 2048 px · 10.000 pasos'},
     {value:'fine',label:'Alta · 4096 px · 30.000 pasos'},
@@ -55,10 +56,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   profile.name='capture-quality';
   const labels=Array.from(profile.options,o=>o.textContent);
   const fewMode=()=>['few','fewDetail'].includes(profile.value);
-  const fewInfo=node('small','Ambos perfiles usan hasta 1600 px. Ágil compara hasta 3000 pasos y Detalle hasta 6000. Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
+  const fewInfo=node('small','Los perfiles validados usan hasta 1600 px. Ágil y Barrido comparan hasta 3000 pasos y Detalle hasta 6000. Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
   fewInfo.hidden=true;
   const memory=node('p','Conserva hasta 8192 px en el lado largo. El uso de memoria depende de las fotos y la GPU. Si se agota, selecciona Alta o reduce el lote.',panel);
-  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode();};
+  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode()&&profile.value!=='sweep';};
   const survey=require('./CaptureSurvey.cjs')({panel,container,client,check,identity,endpoint,node,button,select,describe});
   const start=button(panel,'Procesar fotografías',()=>handle(upload));
   start.className='ed-photo-start';
@@ -80,7 +81,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let fewAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let fewAvailable=false,sweepAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
@@ -99,7 +100,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     fewOption.disabled=!fewAvailable||output.value!=='gaussian'||capture.mode()!=='photo'||
       !capture.video()&&files.length>24;
     profile.querySelector('[value=fewDetail]').disabled=fewOption.disabled||!detailAvailable;
-    if(!job&&fewMode()&&profile.selectedOptions[0]?.disabled){profile.value='standard';profile.onchange();}
+    profile.querySelector('[value=sweep]').disabled=!sweepAvailable||output.value!=='gaussian'||capture.mode()!=='photo';
+    if(!job&&(fewMode()||profile.value==='sweep')&&profile.selectedOptions[0]?.disabled){profile.value='standard';profile.onchange();}
     for(const [i,option] of Array.from(profile.options).entries()){
       const text=output.value==='points'?labels[i].replace(/ · [0-9.]+ pasos$/,''):labels[i];
       if(option.textContent!==text)option.textContent=text;
@@ -144,7 +146,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       }else if(job.stats?.validationUnavailable){
         stats.textContent+=' No se pudo validar el color. Se usa la duración predeterminada.';
       }
-      if(job.stats?.trainingSteps&&fewMode())stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
+      if(job.stats?.trainingSteps&&(fewMode()||profile.value==='sweep'))stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
       if(job.stats?.trainingFailed)stats.textContent+=' Falló el entrenamiento en GPU. Se conserva la nube de puntos y sus cámaras. Prueba un perfil menor para obtener gaussianas.';
       const coverage=job.stats?.coverage;
       if(coverage){
@@ -180,7 +182,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();fewAvailable=!!state.fewViews;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
+    check();fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
@@ -206,6 +208,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(total<limits.min||total>limits.max)throw Error('Selecciona entre '+limits.min+' y '+limits.max+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
+    if(profile.value==='few'&&sweepAvailable&&capture.video()&&total>24){profile.value='sweep';profile.onchange();}
     if(fewMode()&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
     const fixed=scanning&&mode==='photo'&&sharedLens.checked;
     const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed});
@@ -273,7 +276,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const route=routeInput.value==='all'?{photos:routeFiles.flatMap(r=>r.photos)}:routeFiles[Number(routeInput.value)];
     if(!route)return;
     chooseFiles([...route.photos],true);
-    if(training&&fewAvailable){profile.value=route.photos.length>=5&&route.photos.length<=24?'few':'standard';profile.onchange();render();}
+    if(training&&fewAvailable){profile.value=route.photos.length>=5&&route.photos.length<=24?'few':sweepAvailable?'sweep':'standard';profile.onchange();render();}
     status.textContent=routeInput.value==='all'?
       'Mantén el orden entre rutas. El final de cada una debe solaparse con el inicio de la siguiente. Se conservará el bloque alineado más grande.':
       'ZIP verificado. Las fotos se quedan en este dispositivo hasta pulsar Procesar fotografías.';

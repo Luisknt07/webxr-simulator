@@ -43,7 +43,7 @@ export function pointView(canvas){
     const distance=aligned?1:focus.span*1.55;
     const focal=zoom*(aligned?frame.focal*Math.min(w/frame.width,h/frame.height):Math.min(w,h)*1.25);
     const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-    const radius=Math.max(1,Math.min(5,Math.ceil(zoom*(aligned?focal/zoom*frame.spacing/frame.focal*.63:Math.min(w,h)/Math.sqrt(Math.max(6000,n))*.8))));
+    const radius=Math.max(1,Math.min(5,Math.ceil(zoom*(aligned?focal/zoom*(frame.spacing||2)/frame.focal*.63:Math.min(w,h)/Math.sqrt(Math.max(6000,n))*.8))));
     for(let i=0;i<3*n;i+=3){
       const x=vertices[i]-mx,y=vertices[i+1]-my,z=vertices[i+2]-mz;
       const u=cy*x+sy*z,v=cy*z-sy*x;
@@ -108,6 +108,15 @@ export function pointView(canvas){
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
   return {set(value,camera,display='rgb',track=[]){
     if(!(value?.size??value?.count)){map=null;return;}
+    if(camera?.transform?.offset){
+      const {offset,basis,scale}=camera.transform,source=value.positions;
+      const positions=new Float32Array(3*(value.size??value.count));
+      for(let k=0;k<positions.length;k+=3){
+        const x=source[k]-offset[0],y=source[k+1]-offset[1],z=source[k+2]-offset[2];
+        for(let j=0;j<3;j++)positions[k+j]=(x*basis[0][j]+y*basis[1][j]+z*basis[2][j])/scale;
+      }
+      value={...value,positions};
+    }
     const changed=map!==value||mode!==display||!!camera?.focal!==!!frame;
     mode=display;path=track;
     map=value;frame=camera?.focal?camera:null;

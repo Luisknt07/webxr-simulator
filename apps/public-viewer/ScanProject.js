@@ -393,6 +393,9 @@ export class ScanProject {
     const match=scanner.trackPatches(ref.pixels,pixels);
     if(min<1.2||match.count>=8&&match.overlap>.81)return index;
   }
+  get unified(){
+    return this.model?.registration?.length===1&&this.model.registration[0].stations.length===this.shots.length;
+  }
   get model(){return this.assets.get(modelKey(this.route));}
   async reconstruct(signal,onprogress,selected){
     signal.throwIfAborted();
@@ -413,7 +416,8 @@ export class ScanProject {
           else finish(resolve)(data.model);
         };
         worker.onerror=()=>finish(reject)(Error('Falló el cálculo local. Conserva tu ZIP y prueba en Studio.'));
-        worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),selected});
+        worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),
+          frames:selected==null&&references.length>=5?references.map(item=>item.small):undefined,selected});
       });
       signal.throwIfAborted();
       if(!model.accepted)throw Error('Falta profundidad fiable. Prueba desde otra foto o da dos pasos laterales conservando los mismos objetos en cuadro. Si solo giras el móvil no se puede triangular.');

@@ -1,3 +1,4 @@
+import {solveSweep,fuseSweep} from './SweepAlignment.mjs';
 import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
 import {packWindow} from './ScanRoutes.mjs';
@@ -6,7 +7,7 @@ import {buildScene,liveSurface,recoverSurface} from './ScanStructure.mjs';
 
 // The full pass decodes the original files one at a time. Keep only a
 // rolling cache of grayscale pyramids, never the full-resolution route.
-async function build({files,scores,selected}){
+async function build({files,scores,selected,frames}){
   try{
     const decode=async index=>{
       const image=await createImageBitmap(files[index]);
@@ -20,7 +21,13 @@ async function build({files,scores,selected}){
         return ctx.getImageData(0,0,w,h);
       }finally{image.close();}
     };
-    const model=await buildScene(scores,decode,progress=>self.postMessage({progress}),selected);
+    const report=progress=>self.postMessage({progress});
+    let model;
+    if(frames?.length>=5&&selected==null){
+      const solutions=solveSweep(frames,report);
+      if(solutions.length)model=await fuseSweep(solutions,frames,scores,decode,report);
+    }
+    if(!model?.accepted)model=await buildScene(scores,decode,report,selected);
     const buffers=model.groups.flat().flatMap(m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer,m.observed.buffer,m.rgb.buffer]);
     self.postMessage({model},buffers);
   }catch(error){

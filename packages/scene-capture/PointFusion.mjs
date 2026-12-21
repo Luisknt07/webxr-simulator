@@ -30,6 +30,13 @@ export class PointMap {
   }
 }
 
+// Full-pass vertices already share one coordinate frame. Never transform
+// them a second time when exporting or returning to the camera preview.
+export function reconstructedGroup(meshes){
+  const transform={x:0,y:0,scale:1};
+  return {reconstructed:true,parts:meshes.map(part=>({part,transform}))};
+}
+
 // Cache the accumulated map until a changed reference invalidates its prefix.
 export class PhotoMap {
   constructor(){this.parts=[];}

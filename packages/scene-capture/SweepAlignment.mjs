@@ -1,0 +1,542 @@
+// One calibrated coordinate frame for a photographic sweep. The solver runs
+// in the scan worker. A track names a real landmark across several images.
+import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene} from './ScanStructure.mjs';
+
+function follow(A,B,x,y){
+  let point;
+  for(let l=A.length-1;l>=0;l--){
+    const a=A[l],b=B[l],s=2**l;
+    const u=Math.round(x/s),v=Math.round(y/s);
+    if(!point)point=locate(a,b,u,v,u,v,Math.round(.31*a.w),Math.round(.25*a.h),3);
+    else point=locate(a,b,u,v,Math.round(2*point.x),Math.round(2*point.y),5,5,4);
+    if(!point)return;
+  }
+  const u=Math.round(x),v=Math.round(y);
+  if(point.score<.76)return;
+  const back=locate(B[0],A[0],Math.round(point.x),Math.round(point.y),u,v,4,4,4);
+  if(!back||Math.hypot(back.x-u,back.y-v)>1.2)return;
+  return [x+point.x-u,y+point.y-v];
+}
+
+// Recover short-lived landmarks at full resolution, guided by the motion
+// of adjacent corners. A reverse match rejects repeating texture.
+function nearMatch(a,b,x,y,u,v,r){
+  const X=Math.round(x),Y=Math.round(y);
+  const q=locate(a,b,X,Y,Math.round(u),Math.round(v),r,r,4);
+  if(!q||q.score<.77)return;
+  const p=locate(b,a,Math.round(q.x),Math.round(q.y),X,Y,r,r,4);
+  if(!p||Math.hypot(p.x-X,p.y-Y)>1.1)return;
+  return [x+q.x-X,y+q.y-Y];
+}
+
+function trace(A,B,active){
+  const rays=[],lost=[],field=[];
+  for(const p of active){
+    const q=follow(A,B,p.x,p.y);
+    if(q)rays.push({p,q});else lost.push(p);
+  }
+  if(rays.length<42&&A.length>=2){
+    const a=A[1],b=B[1];
+    for(const p of lost){
+      const x=Math.round(p.x/2),y=Math.round(p.y/2);
+      const m=locate(a,b,x,y,x,y,Math.round(a.w*.7),Math.round(a.h*.3),3);
+      if(!m)continue;
+      const q=nearMatch(A[0],B[0],p.x,p.y,2*m.x,2*m.y,5);
+      if(q)rays.push({p,q});
+    }
+  }
+  const dx=m=>m.q[0]-m.p.x,dy=m=>m.q[1]-m.p.y;
+  // Require consistent local optical flow. This filters accidental matches
+  // when the camera crosses an edge, reverses or jumps to a different room.
+  for(const m of rays){
+    let n=0;
+    for(const z of rays){
+      if(m===z)continue;
+      const d=(z.p.x-m.p.x)**2+(z.p.y-m.p.y)**2;
+      if(d<85*85&&(dx(z)-dx(m))**2+(dy(z)-dy(m))**2<16+.15*d&&++n>=2)break;
+    }
+    if(n>=2)field.push(m);
+  }
+  if(field.length<5)return [];
+  const used=new Set(field.map(m=>m.p.id)),out=field.slice();
+  for(const p of active){
+    if(used.has(p.id))continue;
+    let nearest,dist=70*70;
+    for(const m of field){
+      const d=(p.x-m.p.x)**2+(p.y-m.p.y)**2;
+      if(d<dist){nearest=m;dist=d;}
+    }
+    if(!nearest)continue;
+    const q=nearMatch(A[0],B[0],p.x,p.y,p.x+dx(nearest),p.y+dy(nearest),Math.min(12,5+Math.ceil(Math.sqrt(dist)*.15)));
+    if(q)out.push({p,q});
+  }
+  return out;
+}
+
+export function trackPhotos(frames,progress=()=>{}){
+  const tracks=[],observations=frames.map(()=>[]);
+  let active=[],prev;
+  for(const [i,image] of frames.entries()){
+    progress(i);
+    const levels=pyramid(image),{w,h}=levels[0];
+    const cells=new Set();
+    const accept=(track,x,y)=>{
+      const key=Math.round(y/5)*1000+Math.round(x/5);
+      if(cells.has(key))return;
+      cells.add(key);
+      const item={x,y,i,id:track.id};
+      observations[i].push(item);track.obs.push(item);
+    };
+    if(prev&&prev[0].w===w&&prev[0].h===h){
+      for(const {p,q} of trace(prev,levels,active))accept(tracks[p.id],q[0],q[1]);
+    }
+    for(const {u,v} of landmarks([levels[0]])){
+      const t={id:tracks.length,obs:[]};
+      accept(t,u,v);
+      if(t.obs.length)tracks.push(t);
+    }
+    active=observations[i].slice(0,280);prev=levels;
+  }
+  return {tracks,observations};
+}
+
+const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+const add=(a,b)=>a.map((v,i)=>v+b[i]);
+const transpose=R=>R.map((_,i)=>R.map(row=>row[i]));
+const product=(a,b)=>a.map(row=>rotate(transpose(b),row));
+const camera=(cam,X)=>add(rotate(cam.R,X),cam.t);
+const project=(v)=>[v[0]/v[2],v[1]/v[2],1];
+const err=(v,q)=>v[2]>.01?Math.hypot(v[0]/v[2]-q[0],v[1]/v[2]-q[1]):Infinity;
+
+function triangulate(t,poses,f){
+  const obs=t.obs.filter(o=>poses.has(o.i));
+  if(obs.length<2)return;
+  let X;
+  for(let iter=0;iter<3;iter++){
+    const A=Array.from({length:3},()=>new Float64Array(4));
+    for(const {i,q} of obs){
+      const cam=poses.get(i),{R,t}=cam;
+      const v=X&&camera(cam,X);
+      const w=v?1/(1+(err(v,q)*f/1.5)**2):1;
+      for(let k=0;k<2;k++){
+        const j=R[k].map((x,l)=>x-q[k]*R[2][l]);
+        j.push(q[k]*t[2]-t[k]);
+        for(let a=0;a<3;a++)for(let b=0;b<4;b++)A[a][b]+=j[a]*j[b]*w;
+      }
+    }
+    X=solve(A);
+    if(!X)return;
+  }
+  const hits=obs.filter(o=>err(camera(poses.get(o.i),X),o.q)*f<1.8);
+  if(hits.length<Math.max(2,obs.length*.65))return;
+  const rays=hits.map(({i,q})=>rotate(transpose(poses.get(i).R),q).map(x=>x/Math.hypot(...q)));
+  if(!rays.some(v=>Math.hypot(...sub(v,rays[0]))*f>2.3))return;
+  return X;
+}
+
+function localize(visible,points,anchor,f){
+  const matches=[],reference=new Map();
+  for(const {id,q} of visible){
+    const X=points.get(id);
+    if(!X)continue;
+    const v=camera(anchor,X);
+    if(v[2]<.05)continue;
+    matches.push({id,p:project(v),q});
+    reference.set(id,1/v[2]);
+  }
+  if(matches.length<10)return;
+  const {R,t}=resection(matches,reference,f);
+  const pose={R:product(R,anchor.R),t:add(rotate(R,anchor.t),t)};
+  const keep=matches.filter(({id,q})=>err(camera(pose,points.get(id)),q)*f<2);
+  if(keep.length<Math.max(10,matches.length*.55))return;
+  const cells=new Set(keep.map(({q})=>Math.round(q[0]*7)+':'+Math.round(q[1]*7)));
+  if(cells.size<4)return;
+  return pose;
+}
+
+function seed(tracks,observations,pool,f){
+  const candidates=[];
+  for(const i of pool){
+    for(const step of [1,2,4,8,12]){
+      const j=i+step;
+      if(!pool.has(j))continue;
+      const match=[];
+      for(const o of observations[i]){
+        const target=tracks[o.id].obs.find(p=>p.i===j);
+        if(target)match.push({...o,p:o.q,q:target.q});
+      }
+      if(match.length<20)continue;
+      const shift=median(match.map(m=>Math.hypot(...sub(m.p,m.q))*f));
+      if(shift>2)candidates.push({i,j,match,score:match.length*Math.min(1,shift/15)});
+    }
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  let best;
+  for(const {i,j,match} of candidates.slice(0,18)){
+    const pose=relativePose(match,f);
+    if(!pose||pose.tracks.size<20)continue;
+    if(!best||pose.score>best.pose.score)best={i,j,pose};
+    if(pose.score>=95&&pose.separation>=6)break;
+  }
+  return best;
+}
+
+export function alignTracks({tracks,observations},w,h,f,report=()=>{}){
+  for(const t of tracks)for(const o of t.obs)o.q=[(o.x-w*.5)/f,(o.y-h*.5)/f,1];
+  const pool=new Set(observations.map((_,i)=>i)),groups=[];
+  while(pool.size>=3&&groups.length<8){
+    const start=seed(tracks,observations,pool,f);
+    if(!start)break;
+    const {i,j,pose}=start;
+    const poses=new Map([[i,{R:identity(),t:[0,0,0]}],[j,{R:pose.R,t:pose.t}]]);
+    const points=new Map();
+    const update=k=>{
+      for(const {id} of observations[k]){
+        const X=triangulate(tracks[id],poses,f);
+        if(X)points.set(id,X);
+      }
+    };
+    pool.delete(i);pool.delete(j);update(j);
+    while(pool.size){
+      const choices=[];
+      for(const k of pool){
+        let n=0;
+        for(const o of observations[k])if(points.has(o.id))n++;
+        if(n>=10)choices.push([k,n]);
+      }
+      let accepted=false;
+      for(const [k,n] of choices.sort((a,b)=>b[1]-a[1])){
+        const near=[...poses.keys()].sort((a,b)=>Math.abs(a-k)-Math.abs(b-k));
+        const next=localize(observations[k],points,poses.get(near[0]),f);
+        if(!next)continue;
+        poses.set(k,next);pool.delete(k);update(k);
+        report(k,n);accepted=true;break;
+      }
+      if(!accepted)break;
+    }
+    if(poses.size>=3)groups.push({poses,points,f,anchor:i});
+  }
+  return groups.sort((a,b)=>b.poses.size-a.poses.size);
+}
+
+// Look for another pass over the same area. Similarity only proposes pairs.
+// Registration still needs independent 3D correspondences in both views.
+function signature({width,height,data}){
+  const code=new Float32Array(12*18);
+  for(let y=0;y<height;y+=2)for(let x=0;x<width;x+=2){
+    code[Math.floor(y*18/height)*12+Math.floor(x*12/width)]+=data[(x+y*width)*4+1]*864/(width*height);
+  }
+  const mean=code.reduce((a,b)=>a+b,0)/code.length;
+  return code.map(v=>v-mean);
+}
+export function closeLoops(frames,{tracks,observations},progress=()=>{}){
+  const sig=frames.map(signature),pairs=[];
+  for(let i=0;i<frames.length;i++)for(let j=i+9;j<frames.length;j++){
+    if(frames[i].width!==frames[j].width||frames[i].height!==frames[j].height)continue;
+    const cost=sig[i].reduce((sum,v,k)=>sum+(v-sig[j][k])**2,0)/sig[i].length;
+    if(cost<45**2)pairs.push({i,j,cost});
+  }
+  const chosen=[],used=frames.map(()=>0);
+  pairs.sort((a,b)=>a.cost-b.cost);
+  const source=observations.map(row=>row.slice(0,220));
+  for(const {i,j} of pairs){
+    if(chosen.length>=Math.ceil(frames.length*.55))break;
+    if(used[i]>=2||used[j]>=2||chosen.some(c=>Math.abs(c.i-i)<3&&Math.abs(c.j-j)<3))continue;
+    const a=pyramid(frames[i]),b=pyramid(frames[j]);
+    function append(from,to,A,B){
+      const input=source[from].filter(m=>!tracks[m.id].obs.some(o=>o.i===to));
+      if(input.length<12)return;
+      const matches=trace(A,B,input);
+      if(matches.length<12)return;
+      for(const {p,q} of matches){
+        const item={id:p.id,x:q[0],y:q[1],i:to};
+        observations[to].push(item);
+        tracks[p.id].obs.push(item);
+      }
+    }
+    append(i,j,a,b);append(j,i,b,a);
+    chosen.push({i,j});used[i]++;used[j]++;progress(j);
+  }
+  return chosen;
+}
+
+// Sparse, damped bundle adjustment. Each residual only touches one camera,
+// one landmark and the common focal length. Solve the normal equations via
+// matrix-free preconditioned conjugate gradients to bound phone memory.
+function stepFor(rows,n,damping){
+  const rhs=new Float64Array(n),diag=new Float64Array(n),out=new Float64Array(n);
+  const z=new Float64Array(n),p=new Float64Array(n),Ap=new Float64Array(n);
+  let rz=0;
+  for(const {ids,j,e} of rows)for(let k=0;k<10;k++){
+    rhs[ids[k]]+=j[k]*e;
+    diag[ids[k]]+=j[k]*j[k];
+  }
+  for(let k=0;k<n;k++){
+    diag[k]=Math.max(diag[k],1e-6);
+    p[k]=rhs[k]/diag[k];rz+=p[k]*rhs[k];
+  }
+  const tolerance=rz*1e-8;
+  for(let iter=0;iter<30&&rz>tolerance;iter++){
+    for(let k=0;k<n;k++)Ap[k]=damping*diag[k]*p[k];
+    for(const {ids,j} of rows){
+      let v=0;
+      for(let k=0;k<10;k++)v+=j[k]*p[ids[k]];
+      for(let k=0;k<10;k++)Ap[ids[k]]+=j[k]*v;
+    }
+    let denom=0,next=0;
+    for(let k=0;k<n;k++)denom+=Ap[k]*p[k];
+    if(!(denom>0))break;
+    const alpha=rz/denom;
+    for(let k=0;k<n;k++){
+      out[k]+=alpha*p[k];rhs[k]-=alpha*Ap[k];z[k]=rhs[k]/diag[k];next+=rhs[k]*z[k];
+    }
+    for(let k=0;k<n;k++)p[k]=z[k]+next/rz*p[k];
+    rz=next;
+  }
+  return out;
+}
+
+export function refineBundle(group,tracks,w,h){
+  const {anchor}=group;
+  const ci=new Map(),pi=new Map(),rays=[];
+  let n=1;
+  for(const i of group.poses.keys()){ci.set(i,n);n+=6;}
+  for(const id of group.points.keys()){
+    pi.set(id,n);
+    for(const p of tracks[id].obs)if(ci.has(p.i)){
+      if(err(camera(group.poses.get(p.i),group.points.get(id)),[(p.x-w/2)/group.f,(p.y-h/2)/group.f,1])*group.f>6)continue;
+      const k=ci.get(p.i);
+      rays.push({p,ids:[0,k,k+1,k+2,k+3,k+4,k+5,n,n+1,n+2]});
+    }
+    n+=3;
+  }
+  function linearize({poses,points,f},delta,rows){
+    let cost=0;
+    for(const {p,ids} of rays){
+      const pose=poses.get(p.i),[X,Y,Z]=camera(pose,points.get(p.id));
+      if(!(Z>.01))return Infinity;
+      const u=X/Z,v=Y/Z,ex=p.x-w/2-f*u,ey=p.y-h/2-f*v;
+      const r2=(ex*ex+ey*ey)/(delta*delta);
+      cost+=Math.log1p(r2);
+      if(!rows)continue;
+      const K=f/Math.sqrt(1+r2),L=p.i===anchor?0:K;
+      const x=[K*u,-L*u*v,L*(1+u*u),-L*v,L/Z,0,-L*u/Z];
+      const y=[K*v,-L*(1+v*v),L*u*v,L*u,0,L/Z,-L*v/Z];
+      const R=pose.R;
+      for(let i=0;i<3;i++){
+        x.push(K*(R[0][i]-u*R[2][i])/Z);
+        y.push(K*(R[1][i]-v*R[2][i])/Z);
+      }
+      rows.push({ids,j:x,e:K*ex/f},{ids,j:y,e:K*ey/f});
+    }
+    return cost;
+  }
+  let damping=.002;
+  for(let iteration=0;iteration<9;iteration++){
+    const rows=[],delta=Math.max(.8,2.4*Math.pow(.73,iteration));
+    const initial=linearize(group,delta,rows);
+    if(!Number.isFinite(initial))break;
+    const d=stepFor(rows,n,damping);
+    const f=group.f*Math.exp(d[0]),poses=new Map(),points=new Map();
+    if(!(f>.31*Math.max(w,h)&&f<1.6*Math.max(w,h))){damping*=4;continue;}
+    for(const [i,k] of ci){
+      const pose=group.poses.get(i);
+      const D=turn(identity(),d.subarray(k,k+3));
+      poses.set(i,{R:product(D,pose.R),t:add(rotate(D,pose.t),d.subarray(k+3,k+6))});
+    }
+    for(const [id,k] of pi)points.set(id,add(group.points.get(id),d.subarray(k,k+3)));
+    const trial={poses,points,f,anchor};
+    const score=linearize(trial,delta);
+    if(score>=initial||!Number.isFinite(score)){damping*=6;continue;}
+    group=trial;damping=Math.max(.00002,damping*.5);
+    if(initial-score<initial*1e-5)break;
+  }
+  return group;
+}
+
+// Retain only observations reprojecting in at least three images. Link
+// cameras through shared verified landmarks, never just temporal adjacency.
+export function checkBundle(group,tracks,w,h){
+  const {poses,points,f}=group;
+  const labels=new Map([...poses.keys()].map(i=>[i,new Map()]));
+  const hits=[];
+  for(const [id,X] of points){
+    const valid=[];
+    for(const p of tracks[id].obs){
+      if(!poses.has(p.i))continue;
+      const value=camera(poses.get(p.i),X);
+      const e=f*err(value,[(p.x-w/2)/f,(p.y-h/2)/f,1]);
+      if(e<=1.5)valid.push({...p,e,z:value[2]});
+    }
+    if(valid.length<3)continue;
+    hits.push(valid);
+    for(const p of valid)labels.get(p.i).set(id,p);
+  }
+  const keep=new Set();
+  for(const [i,row] of labels){
+    const cells=new Set([...row.values()].map(p=>Math.floor(p.x/w*6)+6*Math.floor(p.y/h*4)));
+    if(row.size>=10&&cells.size>=4)keep.add(i);
+  }
+  const common=new Map([...keep].map(i=>[i,new Map()]));
+  for(const list of hits)for(const p of list)if(keep.has(p.i)){
+    const m=common.get(p.i);
+    for(const q of list)if(keep.has(q.i)&&p.i!==q.i)m.set(q.i,(m.get(q.i)||0)+1);
+  }
+  const result=[];
+  while(keep.size){
+    const connected=new Set([keep.values().next().value]);
+    for(const i of connected){
+      keep.delete(i);
+      for(const [j,n] of common.get(i))if(n>=8)connected.add(j);
+    }
+    if(connected.size<3)continue;
+    const indices=[...connected].sort((a,b)=>a-b),errors=[];
+    for(const i of indices)for(const p of labels.get(i).values())errors.push(p.e);
+    if(errors.length<72)continue;
+    result.push({poses,f,indices,labels,common,median:median(errors),observations:errors.length});
+  }
+  return result.sort((a,b)=>b.indices.length-a.indices.length||a.median-b.median);
+}
+
+export function solveSweep(frames,report=()=>{}){
+  const {width:w,height:h}=frames[0];
+  if(frames.length<5||frames.some(p=>p.width!==w||p.height!==h))return [];
+  const status=(stage,index)=>report({stage,index,attempted:index,accepted:0,total:frames.length});
+  const graph=trackPhotos(frames,i=>status('tracking',i));
+  if(!graph.tracks.some(t=>t.obs.length>=3))return [];
+  closeLoops(frames,graph,i=>status('revisit',i));
+  let best=[],score=0;
+  // Try several fields of view. The camera API does not guarantee intrinsics.
+  for(const factor of [.42,.62,.88,1.18]){
+    status('adjust',0);
+    const groups=alignTracks(graph,w,h,Math.max(w,h)*factor);
+    const valid=[];
+    for(const group of groups.slice(0,6)){
+      const fit=refineBundle(group,graph.tracks,w,h);
+      valid.push(...checkBundle(fit,graph.tracks,w,h));
+    }
+    valid.sort((a,b)=>b.indices.length-a.indices.length||b.observations-a.observations);
+    const primary=valid[0];
+    if(!primary)continue;
+    const strength=primary.indices.length*(1+.05*Math.log(1+primary.observations/primary.indices.length))/(1+.2*primary.median);
+    if(strength>score){best=valid;score=strength;}
+    if(primary.indices.length===frames.length&&primary.median<.5&&primary.observations>frames.length*40)break;
+  }
+  return best;
+}
+
+function relative(a,b){
+  const R=product(b.R,transpose(a.R));
+  return {R,t:sub(b.t,rotate(R,a.t))};
+}
+
+function camerasFor(group,index){
+  const {labels,poses,common,indices,f}=group;
+  const samples=labels.get(index),scale=median([...samples.values()].map(p=>p.z));
+  const sides=[];
+  for(const [j,n] of common.get(index)){
+    if(!indices.includes(j)||n<10)continue;
+    const view=relative(poses.get(index),poses.get(j));
+    const t=view.t.map(x=>x/scale);
+    const shift=Math.hypot(...t)*f;
+    if(shift<2||shift>f*.55)continue;
+    sides.push({...view,t,side:j,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
+  }
+  sides.sort((a,b)=>b.score-a.score);
+  let best;
+  for(const left of sides.slice(0,5))for(const right of sides.slice(0,12)){
+    if(left===right)continue;
+    const rays=[];
+    const a=labels.get(left.side),b=labels.get(right.side);
+    for(const [id,p] of samples)if(a.has(id)&&b.has(id))rays.push({d:scale/p.z});
+    if(rays.length<9)continue;
+    const angle=dot(left.t,right.t)/(Math.hypot(...left.t)*Math.hypot(...right.t));
+    const score=(1-.36*angle)*Math.sqrt(left.score*right.score)*Math.sqrt(rays.length);
+    if(!best||score>best.score)best={index,left,right,samples:rays,scale,score};
+  }
+  return best;
+}
+
+// Spend the dense matching budget on changes of viewpoint, not time intervals.
+// A pause or a second pass over the same corner should not displace a doorway.
+function referencePlan(group,scores,limit){
+  const rows=group.indices.map(i=>camerasFor(group,i)).filter(Boolean);
+  const plan=[],seen=new Set();
+  while(rows.length&&plan.length<limit){
+    let at,best=-1;
+    for(const [k,row] of rows.entries()){
+      const features=group.labels.get(row.index);
+      let novel=0;
+      for(const id of features.keys())if(!seen.has(id))novel++;
+      const score=(novel+6)*Math.pow(row.score,.25)*Math.log(2+scores[row.index]);
+      if(score>best){at=k;best=score;}
+    }
+    const [row]=rows.splice(at,1);plan.push(row);
+    for(const id of group.labels.get(row.index).keys())seen.add(id);
+  }
+  return plan;
+}
+
+// The first surface defines the look direction and the relative depth unit.
+// Convert CV's Y-down, Z-forward coordinates to the viewer's Y-up frame.
+function transform(group,origin,index,scale){
+  const local=relative(group.poses.get(index),group.poses.get(origin.index));
+  const s=[1,-1,-1];
+  return {offset:local.t.map((v,k)=>v*s[k]/origin.scale),scale:scale/origin.scale,
+    basis:local.R.map((row,i)=>row.map((v,j)=>v*s[i]*s[j]))};
+}
+
+export async function fuseSweep(solutions,frames,scores,decode,report=()=>{}){
+  const groups=[],registration=[];
+  let attempted=0,accepted=0;
+  const jobs=solutions.slice(0,5).map((group,i)=>({group,plan:referencePlan(group,scores,i?3:12)}));
+  const total=Math.min(16,jobs.reduce((sum,{plan})=>sum+plan.length,0));
+  const cache=new Map();
+  async function get(index){
+    if(!cache.has(index)){
+      if(cache.size>=4)cache.delete(cache.keys().next().value);
+      const image=await decode(index);
+      const levels=pyramid(image);
+      cache.set(index,{image:levels[0],rgba:image.data});
+    }
+    return cache.get(index);
+  }
+  for(const {group,plan} of jobs){
+    const out=[];
+    let origin;
+    const {width,height}=frames[0],factor=group.f/Math.max(width,height);
+    for(const item of plan){
+      if(attempted>=total)break;
+      const {index,left,right,samples,scale}=item;
+      report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length});
+      attempted++;
+      const ref=await get(index);
+      const a=await get(left.side),b=await get(right.side);
+      const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},samples},factor,32000);
+      if(!mesh)continue;
+      mesh.rgb=colorsFor(mesh,ref.rgba);
+      mesh.index=index;mesh.refs=[left.side,index,right.side];
+      origin??=item;
+      const aligned=toScene(mesh,transform(group,origin,index,scale));
+      out.push(aligned);accepted++;
+      if(!groups.length){
+        const step=Math.max(1,Math.ceil(mesh.count/1800)),positions=[],rgb=[];
+        for(let i=0;i<mesh.count;i+=step)if(mesh.observed[i]){
+          for(let j=0;j<3;j++){
+            positions.push(aligned.positions[3*i+j]);rgb.push(mesh.rgb[3*i+j]);
+          }
+        }
+        report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length,
+          preview:{positions:Float32Array.from(positions),rgb:Uint8Array.from(rgb)}});
+      }
+    }
+    if(!out.length)continue;
+    const stations=group.indices.map(index=>({
+      index,width,height,focal:group.f,features:group.labels.get(index).size,
+      transform:transform(group,origin,index,median([...group.labels.get(index).values()].map(p=>p.z)))
+    }));
+    registration.push({stations,observations:group.observations,residual:group.median});
+    groups.push(out);
+  }
+  return {groups,registration,accepted,attempted,linked:accepted-groups.length};
+}

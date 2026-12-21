@@ -383,3 +383,19 @@ test('detail validation keeps the longer fit and reserves the comparison render 
   assert.deepEqual(job.preview,{index:5,step:3000,selected:true});
   assert.equal(fs.readFileSync(path.join(dir,'comparison.png'),'utf8'),'held out');
 });
+
+test('validated sweeps fit longer perspective routes with a separate held-out pass',async t=>{
+  const {send}=service(t,async()=>{});
+  assert.equal((await send('GET')).sweepValidation,true);
+  const create=opts=>send('POST','',{profile:'sweep',total:48,...opts});
+  for(const opts of [{mode:'sphere'},{output:'points'},{total:161}])await assert.rejects(create(opts),e=>e.status===400);
+  assert.equal((await create({})).profile,'sweep');
+  const dir=temporary(t),job={dir,profile:'sweep',stats:{aligned:48}},calls=[];
+  await pipeline.train(job,async(_job,_program,args)=>{
+    calls.push(args);
+    if(args.includes('--evaluate'))fs.writeFileSync(path.join(dir,'quality.json'),JSON.stringify({step:2250,psnr:27,reserved:10}));
+  });
+  assert.equal(calls[0][calls[0].indexOf('--max-splats')+1],'360000');
+  assert.equal(calls[2][calls[2].indexOf('--total-steps')+1],'2250');
+  assert(!calls[2].includes('--eval-split-every'));
+});

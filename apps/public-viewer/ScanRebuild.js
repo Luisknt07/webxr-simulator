@@ -1,5 +1,5 @@
 import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
-import {PhotoMap,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
+import {PhotoMap,PointMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {pointView} from './LivePointCloud.js';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
@@ -18,6 +18,8 @@ export function rebuild(session,{node,button},selected){
   const main=node('main',undefined,dialog),bar=node('div',undefined,main);
   const parts=node('select',undefined,bar);
   parts.name='scan-parts';parts.setAttribute('aria-label','Superficie');
+  const inspect=button(bar,'Ver solo malla',()=>toggle.click());
+  inspect.name='scan-inspect';inspect.hidden=true;
   button(bar,'−',()=>active()?.zoom(.8));
   button(bar,'+',()=>active()?.zoom(1.25));
   button(bar,'Centrar',()=>active()?.reset());
@@ -29,11 +31,135 @@ export function rebuild(session,{node,button},selected){
   const loading=node('div',undefined,stage);loading.className='scan-building';
   const thumb=node('img',undefined,loading);thumb.alt='Foto de referencia';
   const label=node('p','',loading),progress=node('progress',undefined,loading);
+  const rail=node('div',undefined,main);rail.className='scan-stations';rail.hidden=true;
+  const back=button(rail,'‹',()=>move(-1));back.setAttribute('aria-label','Cámara anterior');
+  const station=node('select',undefined,rail);station.name='scan-station';
+  station.setAttribute('aria-label','Posición de cámara');
+  const forward=button(rail,'›',()=>move(1));forward.setAttribute('aria-label','Cámara siguiente');
+  const compare=button(rail,'Ver foto',()=>showPhoto(!picture.hidden));
+  compare.name='scan-compare';compare.setAttribute('aria-pressed','false');
+  const play=button(rail,'Recorrer',()=>playing?pauseTour():playTour());
+  play.name='scan-tour';play.className='primary';
+  let playing=false,touring=false,runId=0,animation,elapsed=0,picked=false;
+  function pauseTour(){
+    ++runId;cancelAnimationFrame(animation);playing=false;play.textContent='Recorrer';
+  }
+  function leaveTour(){
+    pauseTour();touring=false;elapsed=0;viewer?.clearTour();
+    parts.hidden=false;inspect.hidden=true;dialog.classList.remove('scan-touring');
+  }
+  function tripHint(){
+    hint.textContent='Visita fotográfica · las zonas sin profundidad usan la foto de referencia.';
+    toggle.textContent='Ver solo malla';
+  }
+  function failedTour(error){
+    leaveTour();
+    status.textContent=error.message||'Este dispositivo no pudo abrir la visita fotográfica.';
+  }
+  async function playTour(){
+    showPhoto(true);
+    if(cloud){
+      cloud=false;relief=false;selectPart();
+      void display();
+    }
+    if(!viewer||!shown)return;
+    if(!picked||station.selectedIndex===shown.stations.length-1){
+      station.selectedIndex=0;direction();elapsed=0;
+    }
+    if(!touring)viewer.reset();
+    parts.hidden=true;inspect.hidden=false;dialog.classList.add('scan-touring');
+    picked=true;
+    playing=touring=true;
+    play.textContent='Pausar';
+    const id=++runId;
+    tripHint();
+    async function segment(){
+      if(id!==runId)return;
+      const a=selectedCamera,b=shown.stations[station.selectedIndex+1];
+      if(!b){pauseTour();return;}
+      const x=a.transform,y=b.transform;
+      const distance=Math.hypot(...x.offset.map((v,k)=>y.offset[k]-v))/x.scale;
+      const cosine=x.basis.reduce((n,row,k)=>n+row[2]*y.basis[k][2],0);
+      const cut=b.index-a.index>2||cosine<.94||distance>.25||Math.min(a.features,b.features)<40;
+      const duration=cut?900:Math.min(1550,480+3600*distance+1350*Math.acos(Math.min(1,cosine)));
+      try{
+        if(!await viewer.project(a,cut?a:b,source)||id!==runId)return;
+      }catch(e){if(id===runId)failedTour(e);return;}
+      let time;
+      function step(now){
+        if(id!==runId)return;
+        time??=now-elapsed;
+        elapsed=now-time;
+        const t=Math.min(1,elapsed/duration);
+        viewer.fraction(cut?0:t*t*(3-2*t));
+        if(t<1){animation=requestAnimationFrame(step);return;}
+        elapsed=0;station.selectedIndex++;direction();tripHint();
+        if(cut&&station.selectedIndex===shown.stations.length-1){
+          pauseTour();viewer.project(b,b,source).catch(failedTour);return;
+        }
+        void segment();
+      }
+      animation=requestAnimationFrame(step);
+    }
+    await segment();
+  }
+  const picture=node('img',undefined,stage);picture.hidden=true;picture.alt='Fotografía de referencia';
+  let selectedCamera,photoURL,shown;
+  function showPhoto(hide){
+    if(!hide)pauseTour();
+    if(photoURL)URL.revokeObjectURL(photoURL);
+    photoURL=null;
+    picture.hidden=hide;compare.textContent=hide?'Ver foto':'Volver a 3D';
+    compare.setAttribute('aria-pressed',String(!hide));
+    if(hide)picture.removeAttribute('src');
+    else{
+      photoURL=URL.createObjectURL(source(selectedCamera.index));picture.src=photoURL;
+    }
+  }
+  function move(delta){
+    station.selectedIndex=Math.min(station.options.length-1,Math.max(0,station.selectedIndex+delta));
+    station.onchange();
+  }
+  function direction(){
+    const i=station.selectedIndex;
+    back.disabled=i<=0;forward.disabled=i>=station.options.length-1;
+    selectedCamera=shown.stations[i];
+    hint.textContent='Cámara '+(selectedCamera.index+1)+' · '+selectedCamera.features+' referencias verificadas'+
+      (selectedCamera.features<40?' · Comprueba el enfoque de esta foto.':' · Arrastra para girar.');
+  }
+  station.onchange=()=>{
+    pauseTour();elapsed=0;picked=true;direction();
+    if(!picture.hidden)showPhoto(false);
+    if(cloud)pointViewer.set(fusion.map,selectedCamera);
+    else if(touring){tripHint();viewer.project(selectedCamera,selectedCamera,source).catch(failedTour);}
+    else viewer?.look(selectedCamera);
+  };
+  function cameras(group){
+    const aligned=relief?null:model.registration?.[component];
+    rail.hidden=!aligned;main.classList.toggle('has-stations',!!aligned);
+    showPhoto(true);
+    if(!aligned){selectedCamera=null;return;}
+    if(shown!==aligned){
+      shown=aligned;picked=false;
+      station.replaceChildren();
+      for(const {index,features} of aligned.stations)
+        node('option','Vista '+(index+1)+(features<40?' · revisar':''),station).value=String(index);
+      station.value=String(group[0].index);
+    }
+    direction();
+    const n=aligned.stations.length;
+    const weak=aligned.stations.filter(s=>s.features<40).map(s=>s.index+1);
+    detail.textContent=n+' de '+session.shots.length+' cámaras en este grupo · error mediano de reproyección '+
+      aligned.residual.toFixed(2)+' px a '+Math.max(selectedCamera.width,selectedCamera.height)+' px. Escala relativa.'+
+      (weak.length?' Revisa las vistas con pocas referencias · '+weak.slice(0,8).join(', ')+'.':'')+
+      (model.groups.length>1?' Hay otros grupos sin enlace confirmado.':'');
+  }
   const hint=node('small','',main);
   const aside=node('aside',undefined,dialog),stats=node('strong','',aside);
   const detail=node('p','',aside);
   const toggle=button(aside,'Ver malla 3D',()=>{
-    if(cloud){cloud=false;relief=false;}
+    if(touring)leaveTour();
+    else if(cloud){cloud=false;relief=false;}
     else relief=!relief;
     selectPart();
     void display();
@@ -47,8 +173,8 @@ export function rebuild(session,{node,button},selected){
     scene.disabled=true;
     try{
       const group=model.groups[component];
-      const map=fusion.sync({parts:group.map(part=>({part,transform:{x:0,y:0,scale:1}}))});
-      await saveScene(map,session,source,sceneCameras(group,true),controller.signal,text=>status.textContent=text);
+      const map=fusion.sync(reconstructedGroup(group));
+      await saveScene(map,session,source,sceneCameras(model.registration?.[component]?.stations||group,true),controller.signal,text=>status.textContent=text);
     }catch(e){if(!controller.signal.aborted)status.textContent=e.message;}
     finally{scene.disabled=false;}
   });
@@ -91,14 +217,28 @@ export function rebuild(session,{node,button},selected){
   function close(){
     if(controller.signal.aborted)return;
     session.signal.removeEventListener('abort',close);
-    controller.abort();viewer?.dispose();pointViewer.dispose();
+    leaveTour();showPhoto(true);controller.abort();viewer?.dispose();pointViewer.dispose();
     dialog.close();dialog.remove();session.render();
   }
-  function showProgress({index,attempted,accepted,total,stage}){
-    progress.max=total;progress.value=attempted+(stage==='depth' ? .55 : 0);
+  let partial;
+  function showProgress({index,attempted,accepted,total,stage,preview,aligned}){
+    const stages={tracking:'Siguiendo detalles',revisit:'Buscando zonas repetidas',adjust:'Ajustando cámaras',fusion:'Uniendo superficies',depth:'Calculando profundidad'};
+    progress.max=total;
+    if(stage==='revisit'||stage==='adjust')progress.removeAttribute('value');
+    else progress.value=attempted+(stage==='depth' ? .55 : 0);
     thumb.src=session.assets.get(session.shots[index]).thumb;
-    label.textContent=(stage==='depth'?'Calculando profundidad':'Buscando coincidencias')+' · Vista '+(index+1);
-    stats.textContent=attempted+' de '+total+' zonas analizadas';
+    label.textContent=(stages[stage]||'Buscando coincidencias')+(stage==='adjust'?'…':' · Vista '+(index+1));
+    if(preview){
+      partial??=new PointMap(.005,32000);partial.frames++;
+      for(let k=0;k<preview.positions.length;k+=3){
+        const p=preview.positions,c=preview.rgb;
+        partial.add(p[k],p[k+1],p[k+2],c[k],c[k+1],c[k+2]);
+      }
+      thumb.hidden=true;points.hidden=false;loading.classList.add('has-geometry');
+      pointViewer.set(partial);
+    }
+    stats.textContent=aligned?aligned+' cámaras en este grupo':stage==='tracking'?index+1+' de '+total+' vistas':
+      stage==='revisit'||stage==='adjust'?'Verificando la trayectoria':attempted+' de '+total+' zonas analizadas';
     detail.textContent=accepted+' superficies recuperadas. Puedes cancelar sin perder fotos.';
   }
   function selectPart(){
@@ -108,13 +248,14 @@ export function rebuild(session,{node,button},selected){
     parts.selectedIndex=relief?choices.indexOf(reference):component;
   }
   async function display(){
+    leaveTour();
     reference=choices[parts.selectedIndex];
     component=model.groups.findIndex(g=>g.includes(reference));
     const group=model.groups[component];
     const count=group.reduce((sum,m)=>sum+m.triangles.length/3,0);
     const photos=new Set(group.flatMap(m=>m.refs));
     const area=Math.round(100*group.reduce((sum,m)=>sum+m.coverage,0)/group.length);
-    stats.textContent=count.toLocaleString('es-EC')+' triángulos · '+photos.size+' fotos';
+    stats.textContent=count.toLocaleString('es-EC')+' triángulos · '+(model.registration?group.length+' superficies':photos.size+' fotos');
     detail.textContent='Cobertura media del encuadre '+area+' %. Se interpolan huecos pequeños entre profundidades compatibles. '+
       (model.groups.length>1?'Las partes sin enlace fiable se muestran por separado, en escala relativa.':'Escala relativa, sin calibración física.');
     hint.textContent='Arrastra para girar y usa dos dedos para acercar. Pulsa Centrar para volver al encuadre.';
@@ -123,11 +264,12 @@ export function rebuild(session,{node,button},selected){
     canvas.hidden=cloud;points.hidden=!cloud;
     scene.hidden=!group[0].rgb||!group[0].transform;
     showCloud.hidden=cloud||!group[0].rgb;
+    cameras(group);
     if(cloud){
-      const map=fusion.sync({parts:group.map(part=>({part,transform:{x:0,y:0,scale:1}}))});
-      pointViewer.set(map,group[0]);
-      stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+photos.size+' fotos';
-      detail.textContent='Puntos con profundidad estimada en tres vistas. Escala relativa. '+
+      const map=fusion.sync(reconstructedGroup(group));
+      pointViewer.set(map,selectedCamera||group[0]);
+      stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+(selectedCamera?group.length+' superficies':photos.size+' fotos');
+      if(!selectedCamera)detail.textContent='Puntos con profundidad estimada en tres vistas. Escala relativa. '+
         (model.groups.length===1?'Una nube enlazada.':model.groups.length+' nubes sin unión fiable. Elige una en la lista.');
       toggle.textContent='Ver malla con textura';
       save.textContent='Descargar PLY';
@@ -141,13 +283,14 @@ export function rebuild(session,{node,button},selected){
     }
     try{
       viewer??=surfaceViewer(canvas);
-      await viewer.show(relief?[photoRelief(reference)]:group,source);
+      await viewer.show(relief?[photoRelief(reference)]:group,source,selectedCamera);
     }catch(e){status.textContent=e.message;}
   }
   parts.onchange=display;
   async function build(cached){
     if(busy)return;
-    busy=true;
+    leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
+    partial=null;loading.classList.remove('has-geometry');
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
     exit.textContent='Cancelar cálculo';label.textContent='Preparando fotos…';
     loading.hidden=progress.hidden=thumb.hidden=false;
@@ -157,7 +300,7 @@ export function rebuild(session,{node,button},selected){
       if(cached&&session.model&&selected==null)model=session.model;
       else model=await session.reconstruct(controller.signal,showProgress,selected);
       if(controller.signal.aborted)return;
-      component=0;
+      partial=null;component=0;
       reference=model.groups[0][0];
       cloud=!!reference.rgb;relief=false;
       selectPart();
@@ -167,6 +310,7 @@ export function rebuild(session,{node,button},selected){
       await display();
     }catch(error){
       if(controller.signal.aborted)return;
+      points.hidden=true;loading.classList.remove('has-geometry');
       stats.textContent='Se conservan los originales';
       detail.textContent='Prueba con 5 a 12 fotos nítidas de una misma zona desde distintas posiciones. Evita reflejos y giros en el sitio.';
       status.textContent='';label.textContent=error.message;
@@ -178,7 +322,7 @@ export function rebuild(session,{node,button},selected){
     }
   }
   dialog.onkeydown=e=>e.stopPropagation();
-  dialog.oncancel=e=>{e.preventDefault();close();};
+  dialog.oncancel=e=>{e.preventDefault();if(touring)inspect.click();else close();};
   session.signal.addEventListener('abort',close,{once:true});
   dialog.showModal();void build(true);
 }

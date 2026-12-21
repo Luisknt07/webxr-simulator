@@ -1,3 +1,4 @@
+import {solveSweep,checkBundle,fuseSweep} from '../../packages/scene-capture/SweepAlignment.mjs';
 import {sector,sparseSector,extendSector,undoRepair,refineSector} from '../../packages/scene-capture/ScanRepair.mjs';
 import {sceneCameras,encodeScene} from '../../packages/scene-capture/ScanScene.mjs';
 import twins from '../../packages/tools/editor/src/TwinPackage.cjs';
@@ -8,7 +9,7 @@ import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
 import {relativePose,buildScene,liveSurface,recoverSurface} from '../../packages/scene-capture/ScanStructure.mjs';
-import {surfaceGlb,photoRelief} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {surfaceGlb,photoRelief,blendPose} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import inspector from '../../packages/tools/editor/src/ScanInspector.cjs';
@@ -488,4 +489,64 @@ test('video import chooses the sharp usable frame and respects cancellation befo
   assert((await scanner.videoReference(ctx,{},null,1,.25,seek,new AbortController().signal)).detail>1);
   assert(time>1);
   await assert.rejects(scanner.videoReference(ctx,{},null,1,.25,seek,AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('whole-route fit shares one coordinate system, observes real depths and restores the camera path',async()=>{
+  const frames=[-2,-1,0,1,2].map(i=>sweep(i,0,320,240));
+  const groups=solveSweep(frames);
+  assert.equal(groups.length,1);
+  const [group]=groups;
+  assert.deepEqual(group.indices,[0,1,2,3,4]);
+  assert(group.observations>100&&group.median<.55);
+  const previews=[];
+  const model=await fuseSweep(groups,frames,frames.map(()=>1),i=>frames[i],p=>{if(p.preview)previews.push(p.preview);});
+  const stations=model.registration[0].stations;
+  assert.equal(stations.length,5);
+  assert.equal(previews.length,model.accepted);
+  assert(previews.every(p=>p.positions.length===p.rgb.length&&p.positions.every(Number.isFinite)));
+  const eyes=sceneCameras(stations,true).map(c=>c.eye);
+  const steps=eyes.slice(1).map((eye,i)=>eye[0]-eyes[i][0]);
+  assert(Math.min(...steps)>0&&Math.max(...steps)<1.1*Math.min(...steps));
+  assert(model.groups[0].every(m=>m.positions.every(Number.isFinite)&&m.measured>0));
+  const anchor=model.groups[0][0];
+  const front=[],back=[];
+  for(let i=0;i<anchor.count;i++){
+    if(!anchor.observed[i])continue;
+    const u=anchor.uv[i*2],v=anchor.uv[i*2+1];
+    if(v<.25||v>.75)continue;
+    if(u>.45&&u<.55)front.push(-anchor.positions[3*i+2]);
+    if(u>.8&&u<.9)back.push(-anchor.positions[3*i+2]);
+  }
+  const medianZ=a=>a.sort((x,y)=>x-y)[a.length>>1];
+  const ratio=medianZ(back)/medianZ(front);
+  assert(Math.abs(ratio-2)<.15,'recovered near/far depth ratio '+ratio);
+  assert.deepEqual(solveSweep(Array(5).fill(frames[0])),[]);
+  assert.deepEqual(solveSweep([...frames,sweep(3,0,240,320)]),[]);
+});
+
+test('a missing intersection never connects unrelated cameras through timestamps alone',()=>{
+  const poses=new Map(),points=new Map(),tracks=[];
+  for(let i=0;i<6;i++)poses.set(i,{R:[[1,0,0],[0,1,0],[0,0,1]],t:[-.05*i,0,0]});
+  for(const start of [0,3])for(let j=0;j<36;j++){
+    const id=tracks.length,x=(j%6-3)*.2,y=(Math.floor(j/6)-3)*.16;
+    points.set(id,[x,y,1]);
+    tracks.push({id,obs:[start,start+1,start+2].map(i=>({i,id,x:160+120*(x-.05*i),y:120+120*y}))});
+  }
+  const result=checkBundle({poses,points,f:120},tracks,320,240);
+  assert.deepEqual(result.map(g=>g.indices),[[0,1,2],[3,4,5]]);
+});
+
+test('the photographic tour interpolates camera centres and preserves rigid axes',()=>{
+  const a={basis:[[1,0,0],[0,1,0],[0,0,1]],offset:[0,1,2],scale:1};
+  const c=Math.cos(.24),s=Math.sin(.24);
+  const b={basis:[[c,0,s],[0,1,0],[-s,0,c]],offset:[.14,.96,2.02],scale:1.1};
+  assert.deepEqual(blendPose(a,b,0).view,a.basis.flat());
+  blendPose(a,b,1).view.forEach((value,i)=>assert(Math.abs(value-b.basis.flat()[i])<1e-9));
+  const {view,eye,scale}=blendPose(a,b,.5,.15,-.12);
+  assert.deepEqual(eye,[.07,.98,2.01]);
+  assert.equal(scale,1.05);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+    const dot=[0,1,2].reduce((sum,k)=>sum+view[3*k+i]*view[3*k+j],0);
+    assert(Math.abs(dot-Number(i===j))<1e-9);
+  }
 });

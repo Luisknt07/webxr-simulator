@@ -125,9 +125,14 @@ async function verifyScanner(b,fixture) {
   await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-glb]:not([hidden])")'),'Missing textured surface from original views.',30000);
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/puntos/);
   assert(await b.evaluate('!!document.querySelector("[name=scan-save-model]:not([hidden])")'));
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-station]").options.length'),5);
+  await press('scan-compare');
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-compare]").getAttribute("aria-pressed")'),'true');
+  await press('scan-compare');
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
   await b.call(()=>document.querySelector('.scan-model header button').click());
+  assert.match(await b.evaluate('document.querySelector(".scan-mini small").textContent'),/Modelo · 5 cámaras/);
   await press('scan-close');
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Closing the scan must restore the welcome page.');
   await clickVisible(b,'#explore-scanner');

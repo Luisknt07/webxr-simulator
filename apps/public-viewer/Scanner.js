@@ -8,7 +8,7 @@ import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {rebuild} from './ScanRebuild.js';
 import {ScanProject} from './ScanProject.js';
 import {pointView} from './LivePointCloud.js';
-import {PhotoMap,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
+import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {cameraTrack,coverageHint} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 function node(tag,text,parent){
@@ -157,7 +157,7 @@ function mountCamera(session,ui){
     catch(e){route.value=session.project.active;session.message(e.message);}
     finally{dialog.inert=false;route.disabled=false;}
   };
-  session.review=(mode,index)=>review(session,mode,index);
+  session.review=(mode,index)=>!mode&&session.model?.registration?rebuild(session,{node,button}):review(session,mode,index);
   session.render=(changed=false)=>{
     if(session.signal.aborted)return;
     const progress=session.progress,n=session.shots.length;
@@ -202,10 +202,13 @@ function mountCamera(session,ui){
       reference.hidden=!ref;
     }
     stage.classList.toggle('has-preview',!!session.reference);
-    const used=new Set(session.model?.groups.flat().flatMap(m=>m.refs));
+    const registered=session.model?.registration;
+    const used=new Set(registered?registered.flatMap(g=>g.stations.map(p=>p.index)):session.model?.groups.flat().flatMap(m=>m.refs));
     // Distinguish a missing link between coordinate frames from a bad
     // photograph. A useful view can participate in several windows.
     const flags=new Set(issues.map(v=>v.suspect??v.index+1).filter(i=>!used.has(i)&&!progress.covered.has(i)));
+    const weak=registered?.flatMap(g=>g.stations.filter(c=>c.features<40).map(c=>c.index))||[];
+    for(const i of weak)flags.add(i);
     const active=(session.cursor??n)-3;
     const resultAt=i=>i>=0?session.assets.get(session.shots.slice(i,i+3).join(':')):null;
     const recent=resultAt(active);
@@ -220,14 +223,16 @@ function mountCamera(session,ui){
     report.textContent=done?'Ruta finalizada':progress.pending?'Construyendo · '+processed+' de '+progress.windows+' tramos':
       issues.length?issues.length+(issues.length===1?' tramo por revisar':' tramos por revisar'):progress.ready?'Ruta enlazada · '+n+' vistas':n+' de 3 vistas iniciales';
     reconstruct.hidden=n<3;
-    reconstruct.textContent=session.model?'Ver modelo':'Reconstruir 3D';
+    reconstruct.textContent=session.model?'Ver modelo':issues.length&&n>=5?'Unir recorrido':'Reconstruir 3D';
     if(done)report.textContent=session.route.partial?'Cerrada con huecos':'Ruta finalizada';
-    else if(session.model)report.textContent=used.size+' fotos en mallas';
+    else if(session.model)report.textContent=registered?used.size+'/'+n+' cámaras · '+registered.length+(registered.length===1?' grupo':' grupos'):used.size+' fotos en mallas';
     else if(n>=3){
       if(issues.length)report.textContent=coveredSummary(progress,n);
       else if(progress.pending)report.textContent='Calculando '+processed+'/'+progress.windows;
     }
-    const group=progress.groups.find(g=>g.first<=active&&active+2<=g.last)||progress.groups.at(-1);
+    const joined=!live&&registered?.length;
+    const group=joined?reconstructedGroup(session.model.groups[0]):
+      progress.groups.find(g=>g.first<=active&&active+2<=g.last)||progress.groups.at(-1);
     const map=fusion.sync(group);
     mini.hidden=!map?.size;
     if(!map?.size){
@@ -246,7 +251,7 @@ function mountCamera(session,ui){
       const many=progress.groups.length>1;
       summary=map.size.toLocaleString('es-EC')+' puntos';
       miniLabel.textContent=summary;
-      caption.textContent=(display.value==='support'?'Ámbar · un tramo. Verde · varios. ':skin.hidden?'Puntos · ':'Textura · ')+
+      caption.textContent=joined?('Modelo · '+registered[0].stations.length+' cámaras'+(registered.length>1?' · Grupo 1 de '+registered.length:'')):(display.value==='support'?'Ámbar · un tramo. Verde · varios. ':skin.hidden?'Puntos · ':'Textura · ')+
         (group.first+1)+'–'+(group.last+1)+(many?' · '+progress.groups.length+' partes':'');
       if(!session.model&&!done&&!progress.pending){
         report.textContent=many?progress.groups.length+' partes · Revisar':progress.ready?(session.store.temporary?'Nube 3D temporal':'Nube 3D enlazada'):'Nube 3D parcial';
@@ -255,11 +260,12 @@ function mountCamera(session,ui){
     const cursor=session.cursor;
     status.textContent=session.analysisError||(cursor!==null?'Añadiendo después de la vista '+cursor+'. Pulsa Seguir al final al terminar.':
       done?'Vuelve a Proyecto para abrir otra ruta.':
+      weak.length?'Modelo guardado. Pocas referencias en '+(weak.length===1?'la vista ':'las vistas ')+weak.slice(0,6).map(i=>i+1).join(', ')+'. Comprueba el enfoque.':
       session.model?'Modelo guardado. Puedes revisar cada zona en Ver modelo.':
       recent?.error&&recent.odd==null?'Falta profundidad en la vista '+(active+2)+'. Retrocede un paso y desplázate de lado, sin cambiar el zoom.':
       recent?.count&&live?(coverageHint(recent.tiles)||'Vista '+(active+2)+' con profundidad. Mantén a la vista parte del encuadre anterior.'):
       issues[0]?.suspect!=null?'La vista '+(issues[0].suspect+1)+' tiene otro formato. Tócala para sustituirla.':
-      issues.length?'Vista rápida incompleta. Pulsa Reconstruir 3D para buscar otras coincidencias en los originales.':
+      issues.length?'Vista rápida incompleta. Pulsa '+reconstruct.textContent+' para comprobar los enlaces con todas las fotos.':
       n<3?(n===2?'Falta 1 toma para ver profundidad.':'Faltan '+(3-n)+' tomas para ver profundidad.'):
       progress.pending?'Puedes seguir capturando mientras se calcula la nube.':
       coverageHint(group?.parts.at(-1).part.tiles)||'Vistas enlazadas. Sigue avanzando o finaliza la ruta en Proyecto.');
@@ -317,7 +323,7 @@ function manage(session,add=false){
     notify('Nombre guardado.');
   }));
   const finish=button(routeActions,'Finalizar ruta',()=>run(async()=>{
-    const partial=!session.route.complete&&!session.progress.ready;
+    const partial=!session.route.complete&&!session.unified&&!session.progress.ready;
     if(partial&&(!session.model||session.progress.pending))throw Error('Revisa los tramos pendientes antes de finalizar.');
     if(partial&&!window.confirm('Quedan partes sin enlazar. ¿Cerrar la ruta con huecos y conservar todas las fotos para Studio?'))return;
     await session.update((p,r)=>{r.complete=!r.complete;r.partial=partial;p.done=false;});
@@ -359,11 +365,11 @@ function manage(session,add=false){
       line.disabled=p.active===r.id;
     }
     removeRoute.hidden=p.routes.length<2||session.locked;
-    finish.textContent=session.route.complete?'Reabrir ruta':!progress.ready&&session.model?'Cerrar con huecos':'Finalizar ruta';
-    finish.disabled=!session.route.complete&&!progress.ready&&(!session.model||!!progress.pending);
+    finish.textContent=session.route.complete?'Reabrir ruta':!session.unified&&!progress.ready&&session.model?'Cerrar con huecos':'Finalizar ruta';
+    finish.disabled=!session.route.complete&&!session.unified&&!progress.ready&&(!session.model||!!progress.pending);
     complete.textContent=p.done?'Reabrir proyecto':'Finalizar proyecto';
     complete.disabled=!p.routes.every(r=>r.complete);
-    if((!message.textContent||message.textContent==='Calculando…')&&!session.route.complete)notify(progress.pending?'Calculando…':progress.ready?
+    if((!message.textContent||message.textContent==='Calculando…')&&!session.route.complete)notify(session.unified?'Cámaras enlazadas. Revisa la malla en Ver modelo antes de finalizar.':progress.pending?'Calculando…':progress.ready?
       'Comprueba el recorrido antes de cerrar la ruta.':'Faltan vistas o enlaces. Consulta Nube 3D.');
   }
   session.signal.addEventListener('abort',close,{once:true});
@@ -550,7 +556,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
     if(!n)mode='cloud';
     toggle.hidden=!n;
     build.hidden=n<3;
-    build.textContent=mode==='photos'?'Reconstruir desde esta foto':session.model?'Ver modelo con textura':'Reconstruir con originales';
+    build.textContent=mode==='photos'?'Reconstruir desde esta foto':session.model?'Ver modelo con textura':n>=5&&session.progress.issues.length?'Unir recorrido':'Reconstruir con originales';
     index=Math.min(index,n-1);
     const {groups:list,issues,pending,windows,covered}=session.progress;
     part=Math.min(part,Math.max(0,list.length-1));

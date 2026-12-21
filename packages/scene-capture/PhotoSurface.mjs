@@ -149,19 +149,90 @@ uniform sampler2D photo;
 varying vec2 uv;
 void main(){gl_FragColor=texture2D(photo,uv);}`;
 
+// Project calibrated photographs onto the actual mesh. Where no triangle
+// exists, use only the direction of the camera ray. This background never
+// enters the depth buffer, the PLY, the editable scene or the GLB.
+const tourVertex=`
+attribute vec3 position;
+attribute vec2 texcoord;
+uniform vec2 scale;
+uniform mat3 view,fromA,fromB;
+uniform vec3 eye,eyeA,eyeB;
+uniform bool background;
+uniform float unitScale;
+varying vec3 a,b;
+varying vec2 uv;
+void main(){
+  vec3 v;
+  if(background){
+    gl_Position=vec4(position.xy,1.,1.);
+    v=vec3(position.xy/scale,-1.)*view;
+    a=fromA*v;b=fromB*v;
+  }else{
+    v=view*(position-eye)/unitScale;
+    gl_Position=vec4(v.xy*scale,-v.z*1.002-.06,-v.z);
+    a=fromA*(position-eyeA);b=fromB*(position-eyeB);
+  }
+  uv=texcoord;
+}`;
+const tourFragment=`
+precision mediump float;
+uniform bool background;
+uniform sampler2D photo,first,second;
+uniform vec2 projection;
+uniform float time;
+varying vec3 a,b;
+varying vec2 uv;
+vec4 sampleFrame(sampler2D image,vec3 p){
+  vec2 q=p.xy*projection/max(.001,-p.z);
+  float edge=.5-max(abs(q.x),abs(q.y));
+  if(edge<=0.||p.z>=0.)return vec4(0.);
+  return vec4(texture2D(image,.5+q).rgb,smoothstep(0.,.015,edge));
+}
+void main(){
+  vec4 A=sampleFrame(first,a),B=sampleFrame(second,b);
+  // Reduce ghosting where the two photographs disagree after projection.
+  float conflict=smoothstep(.12,.42,length(A.rgb-B.rgb))*min(A.a,B.a);
+  float weight=mix(time,smoothstep(.38,.62,time),conflict);
+  float x=A.a*(1.-weight),y=B.a*weight;
+  if(background&&x+y<=0.)discard;
+  vec3 rgb=(x*A.rgb+y*B.rgb)/max(.0001,x+y);
+  if(!background)rgb=mix(texture2D(photo,uv).rgb,rgb,min(1.,x+y));
+  gl_FragColor=vec4(rgb,1.);
+}`;
+
+// Interpolate only between nearby cameras. Re-orthogonalise the camera
+// axes so the image plane stays rigid as the viewer changes heading.
+export function blendPose(a,b,t,yaw=0,pitch=0){
+  const mix=(x,y)=>x.map((v,k)=>v+(y[k]-v)*t);
+  const unit=v=>v.map(x=>x/Math.hypot(...v));
+  const cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+  const column=j=>mix(a.basis.map(row=>row[j]),b.basis.map(row=>row[j]));
+  const z=unit(column(2)),x=unit(cross(column(1),z)),y=cross(z,x);
+  const combine=(u,v,r)=>u.map((d,k)=>d*Math.cos(r)+v[k]*Math.sin(r));
+  const right=combine(x,z,yaw),forward=combine(z,x,-yaw);
+  const up=combine(y,forward,-pitch),axis=combine(forward,y,pitch);
+  return {view:[0,1,2].flatMap(k=>[right[k],up[k],axis[k]]),eye:mix(a.offset,b.offset),scale:a.scale+(b.scale-a.scale)*t};
+}
+
 // One WebGL context for the review. Buffers and images are released when
 // switching components. No render loop while the user is stationary.
 export function surfaceViewer(canvas){
   const gl=canvas.getContext('webgl',{alpha:false,antialias:true});
   if(!gl)throw Error('Este navegador no tiene WebGL activo. Puedes descargar el modelo GLB.');
-  const program=gl.createProgram();
-  for(const [type,text] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
-    const shader=gl.createShader(type);
-    gl.shaderSource(shader,text);gl.compileShader(shader);
-    gl.attachShader(program,shader);gl.deleteShader(shader);
+  function compile(vertex,fragment){
+    const program=gl.createProgram();
+    for(const [type,text] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+      const shader=gl.createShader(type);
+      gl.shaderSource(shader,text);gl.compileShader(shader);
+      gl.attachShader(program,shader);gl.deleteShader(shader);
+    }
+    gl.bindAttribLocation(program,0,'position');gl.bindAttribLocation(program,1,'texcoord');
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('No se pudo abrir el visor. Puedes descargar el GLB.');
+    return program;
   }
-  gl.linkProgram(program);
-  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('No se pudo abrir el visor. Puedes descargar el GLB.');
+  const program=compile(vertex,fragment);
   gl.useProgram(program);gl.clearColor(.028,.075,.097,1);
   gl.enable(gl.DEPTH_TEST);
   const pos=gl.getAttribLocation(program,'position'),uv=gl.getAttribLocation(program,'texcoord');
@@ -178,6 +249,67 @@ export function surfaceViewer(canvas){
   gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(uv);
   const buffers=[],touches=new Map();
   let yaw=0,pitch=0,magnification=1,token=0,frame,request;
+  let projectionMode=false,pair,programTour,quad,generation=0;
+  const textures=new Map(),locations=new Map();
+  function uniform(name){
+    if(!locations.has(name))locations.set(name,gl.getUniformLocation(programTour,name));
+    return locations.get(name);
+  }
+  function clearTour(){
+    generation++;projectionMode=false;pair=null;
+    for(const texture of textures.values())gl.deleteTexture(texture);
+    textures.clear();gl.useProgram(program);gl.activeTexture(gl.TEXTURE0);
+  }
+  async function project(a,b,source){
+    const id=++generation;
+    if(!programTour){
+      programTour=compile(tourVertex,tourFragment);
+      quad=upload(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]));
+    }
+    const keep=new Set([a.index,b.index]);
+    for(const [i,texture] of textures)if(!keep.has(i)){
+      gl.deleteTexture(texture);textures.delete(i);
+    }
+    projectionMode=textures.has(a.index);
+    if(projectionMode)pair={a,b:a,t:0};
+    for(const index of keep){
+      if(textures.has(index))continue;
+      const picture=await photograph(source(index),Math.min(1600,gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+      try{
+        if(generation!==id)return false;
+        textures.set(index,uploadImage(picture));
+      }finally{picture.width=1;}
+    }
+    if(generation!==id)return false;
+    frame=a;pair={a,b,t:0};projectionMode=true;repaint();
+    return true;
+  }
+  function fraction(t){if(pair){pair.t=t;repaint();}}
+  function tourDraw(sx,sy){
+    const {a,b,t}=pair;
+    const state=blendPose(a.transform,b.transform,t,yaw,pitch);
+    gl.useProgram(programTour);
+    gl.uniformMatrix3fv(uniform('view'),false,state.view);
+    gl.uniform3fv(uniform('eye'),state.eye);
+    gl.uniform1f(uniform('unitScale'),state.scale);
+    gl.uniform1f(uniform('time'),t);
+    gl.uniform2f(uniform('scale'),sx,sy);
+    gl.uniform2f(uniform('projection'),a.focal/a.width,-a.focal/a.height);
+    for(const [camera,letter,slot,name] of [[a,'A',1,'first'],[b,'B',2,'second']]){
+      gl.activeTexture(gl.TEXTURE0+slot);gl.bindTexture(gl.TEXTURE_2D,textures.get(camera.index));
+      gl.uniform1i(uniform(name),slot);
+      gl.uniformMatrix3fv(uniform('from'+letter),false,camera.transform.basis.flat());
+      gl.uniform3fv(uniform('eye'+letter),camera.transform.offset);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(uniform('photo'),0);
+    gl.bindTexture(gl.TEXTURE_2D,textures.get(a.index));
+    gl.uniform1i(uniform('background'),1);gl.disable(gl.DEPTH_TEST);
+    gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,0,0);
+    gl.disableVertexAttribArray(uv);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.enableVertexAttribArray(uv);gl.enable(gl.DEPTH_TEST);gl.uniform1i(uniform('background'),0);
+  }
   function draw(){
     request=null;
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -188,19 +320,28 @@ export function surfaceViewer(canvas){
     gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(angle,yaw,pitch);
     const k=2*frame.focal*Math.min(width/frame.width,height/frame.height)*magnification;
-    gl.uniform2f(scale,k/width,k/height);
+    if(projectionMode){
+      // Only expose the photographic frame. The actual mesh remains
+      // inspectable, including any missing areas, outside tour mode.
+      const w=Math.min(width,Math.round(k*frame.width/(2*frame.focal)));
+      const h=Math.min(height,Math.round(k*frame.height/(2*frame.focal)));
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(Math.floor((width-w)/2),Math.floor((height-h)/2),w,h);
+      tourDraw(k/width,k/height);
+    }else gl.uniform2f(scale,k/width,k/height);
     for(const m of buffers){
       gl.bindTexture(gl.TEXTURE_2D,m.texture);
       gl.bindBuffer(gl.ARRAY_BUFFER,m.p);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ARRAY_BUFFER,m.uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,m.tri);gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_SHORT,0);
     }
+    if(projectionMode){gl.disable(gl.SCISSOR_TEST);gl.useProgram(program);}
   }
   function repaint(){if(!request)request=requestAnimationFrame(draw);}
   function zoom(factor){magnification=Math.max(.35,Math.min(6,magnification*factor));repaint();}
   function reset(){yaw=pitch=0;magnification=1;repaint();}
   function clear(){
-    token++;touches.clear();
+    clearTour();token++;touches.clear();
     for(const m of buffers)release(m);
     buffers.length=0;
   }
@@ -212,7 +353,7 @@ export function surfaceViewer(canvas){
   function release(m){
     gl.deleteTexture(m.texture);gl.deleteBuffer(m.p);gl.deleteBuffer(m.uv);gl.deleteBuffer(m.tri);
   }
-  function prepare(m,image){
+  function uploadImage(image){
     const texture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -220,6 +361,10 @@ export function surfaceViewer(canvas){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
+    return texture;
+  }
+  function prepare(m,image){
+    const texture=uploadImage(image);
     return {texture,p:upload(m.positions),uv:upload(m.uv),tri:upload(m.triangles,gl.ELEMENT_ARRAY_BUFFER),n:m.triangles.length};
   }
   // Retain uploaded geometry when the scanner appends a new observation.
@@ -237,8 +382,14 @@ export function surfaceViewer(canvas){
     }
     repaint();
   }
-  async function show(group,source){
-    clear();observe();frame=group[0];reset();
+  function look(camera){
+    const {basis,scale,offset:[x,y,z]}=camera.transform;
+    observe({basis,scale,x,y,z});frame=camera;reset();
+  }
+  async function show(group,source,camera){
+    clear();
+    if(camera)look(camera);
+    else{observe();frame=group[0];reset();}
     const current=token,maxSide=Math.min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),Math.floor(Math.sqrt(10000000/group.length)));
     for(const m of group){
       const image=await photograph(source(m.index),maxSide);
@@ -258,15 +409,15 @@ export function surfaceViewer(canvas){
     const d=touches.size===2?distance():0;
     touches.set(e.pointerId,[e.clientX,e.clientY]);
     if(d>5){zoom(distance()/d);return;}
-    const relief=frame?.visualOnly;
+    const relief=frame?.visualOnly||projectionMode;
     const speed=relief ? .36 : 2,limit=relief ? .16 : 1.5;
     yaw+=(e.clientX-old[0])*speed/canvas.clientWidth;
     if(relief)yaw=Math.max(-limit,Math.min(limit,yaw));
     pitch=Math.max(-limit,Math.min(limit,pitch+(e.clientY-old[1])*speed/canvas.clientHeight));repaint();
   };
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touches.delete(e.pointerId);
-  return {show,stream,clear,zoom,reset,dispose(){
-    clear();cancelAnimationFrame(request);observer.disconnect();gl.deleteProgram(program);
+  return {show,stream,look,project,fraction,clearTour,clear,zoom,reset,dispose(){
+    clear();if(quad)gl.deleteBuffer(quad);if(programTour)gl.deleteProgram(programTour);cancelAnimationFrame(request);observer.disconnect();gl.deleteProgram(program);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }};
 }

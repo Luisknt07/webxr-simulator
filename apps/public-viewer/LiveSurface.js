@@ -16,6 +16,7 @@ export function liveSurfaceView(canvas,session){
         ...source.slice(-5)
       ];
       viewer.stream(group.parts[0].part,parts,({index,part,transform})=>{
+        if(group.reconstructed)return {mesh:part,image:session.assets.get(session.shots[part.index]).small};
         const {basis=[[1,0,0],[0,1,0],[0,0,1]],x,y,z=0,scale}=transform;
         const mesh=toScene(part,{basis,offset:[x,y,z],scale});
         return {mesh,image:session.assets.get(session.shots[index+1]).small};
