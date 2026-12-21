@@ -241,11 +241,20 @@
 
 .scan-spatial>canvas { display:block; width:100%; height:min(40dvh,420px); touch-action:none; border-radius:10px; }
 .scan-spatial>canvas[hidden],.scan-depth-overlay[hidden] { display:none; }
-.scan-depth-overlay { position:fixed; inset:0; background:transparent; color:#f6ffff; display:flex; flex-direction:column; justify-content:flex-end; padding:16px 16px max(22px,env(safe-area-inset-bottom)); font:16px/1.4 system-ui,sans-serif; }
+.scan-spatial.is-depth-live { width:100%; height:100dvh; max-width:none; max-height:none; overflow:hidden; border:0; padding:0; border-radius:0; background:transparent; }
+.scan-spatial.is-depth-live::backdrop { background:transparent; }
+.scan-spatial.is-depth-live > :not(.scan-depth-overlay) { display:none; }
+.scan-spatial > .scan-depth-overlay { position:absolute; inset:0; box-sizing:border-box; overflow:auto; background:transparent; color:#f6ffff; display:flex; flex-direction:column; justify-content:flex-end; padding:16px 16px max(22px,env(safe-area-inset-bottom)); font:16px/1.4 system-ui,sans-serif; }
 .scan-depth-overlay strong,.scan-depth-overlay p { background:#091b26db; border:1px solid #456170; text-align:center; border-radius:12px; padding:9px; align-self:center; }
 .scan-depth-overlay strong { margin-top:max(6px,env(safe-area-inset-top)); }
 .scan-depth-overlay canvas { display:block; width:clamp(160px,42vw,315px); height:clamp(110px,24dvh,230px); touch-action:none; border-radius:12px; align-self:flex-end; margin-bottom:auto; border:1px solid #58caaa; }
-.scan-depth-overlay button { padding:13px; background:#78efd0; color:#082023; border:0; font-weight:bold; border-radius:10px; }
+.scan-spatial .scan-depth-overlay button.primary { min-height:44px; flex:none; padding:13px; background:#78efd0; color:#082023; border:0; font-weight:bold; border-radius:10px; }
+@media (max-height:490px) {
+  .scan-spatial > .scan-depth-overlay { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; padding:8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+  .scan-depth-overlay canvas { grid-area:1/1/4/2; width:100%; height:min(64dvh,230px); margin:auto; }
+  .scan-spatial .scan-depth-overlay :is(p,strong,button) { grid-column:2; margin:0; }
+  .scan-depth-overlay button { grid-row:3; }
+}
 .st-guided [name=scan-ar] { white-space:nowrap; color:#8effde; border-color:#4eaa99; }
 @media (max-width:390px) {
  .st-guided [name=scan-ar] { font-size:12px; padding:5px; }
@@ -300,7 +309,7 @@
   .scan-twin :is(header,footer) { padding:7px; gap:5px; }
   .scan-twin footer { padding-bottom:max(7px,env(safe-area-inset-bottom)); }
   .scan-twin :is(nav,footer>div) { gap:6px; }
-  .scan-twin :is(select,button) { padding:5px 7px; }
+  .scan-twin :is(select,button) { padding:5px 7px; min-height:44px; }
 }
 
 /* Camera markers share projected coordinates with the 3D viewport. Keep
@@ -317,7 +326,7 @@
 .scan-walk .walk-here { fill:#fff0aa; stroke:#0d2934; stroke-width:2; }
 .scan-walk .walk-cone { fill:#ffcc65a6; stroke:#ffdc86; stroke-width:1; }
 .scan-walk :is(button,input) { position:absolute; pointer-events:auto; touch-action:manipulation; }
-:is(.scan-model,.scan-twin) .scan-walk button { background:#09202ce8; color:#f6fbfd; border:1px solid #b4e2ed91; box-shadow:0 2px 8px #05151c45; border-radius:12px; min-height:40px; padding:7px 12px; font-size:13px; }
+:is(.scan-model,.scan-twin) .scan-walk button { background:#09202ce8; color:#f6fbfd; border:1px solid #b4e2ed91; box-shadow:0 2px 8px #05151c45; border-radius:12px; min-height:44px; padding:7px 12px; font-size:13px; }
 .scan-walk [name=scan-enter] { left:9px; top:9px; }
 .scan-walk [name=scan-guided] { left:55%; transform:translateX(-50%); top:9px; }
 .scan-walk [name=scan-path] { right:9px; top:9px; }

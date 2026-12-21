@@ -105,7 +105,10 @@ export function depthLibrary(project,{node,button,strip,stop}){
     });
     const close=button(panel,'Volver',dismiss);
     node('small','El color por distancia se usa cuando no hay acceso a los píxeles de cámara. Las distancias del sensor son estimaciones. Guarda el PLY por separado del ZIP de fotos.',panel);
-    let running=false,xr,layer,overlay,live,gl;
+    let running=false,xr,layer,overlay,live,gl,closing;
+    function endDepth(){
+      if(xr)return closing??=xr.end().catch(()=>{closing=null;});
+    }
     function redraw(){
       list.replaceChildren();
       for(const m of project.project.depthModels||[]){
@@ -128,24 +131,24 @@ export function depthLibrary(project,{node,button,strip,stop}){
       if(scan)viewer.set(scan);
     }
     function dismiss(){
-      if(running){void xr?.end();return;}
+      if(running&&xr){endDepth();return;}
       project.signal.removeEventListener('abort',abort);
       version++;viewer.dispose();panel.close();panel.remove();
     }
     function abort(){
-      if(running&&xr)void xr.end().catch(()=>{});
+      endDepth();
       running=false;dismiss();
     }
     async function launch(withColor){
       if(running)return;
-      running=true;version++;begin.disabled=close.disabled=true;
+      running=true;closing=null;version++;begin.disabled=true;
       note.textContent='Solicitando acceso a los sensores…';
       overlay=node('div',undefined,panel);overlay.className='scan-depth-overlay';overlay.hidden=true;
       overlay.addEventListener('beforexrselect',e=>e.preventDefault());
       const count=node('strong','Buscando profundidad…',overlay);
       const preview=node('canvas',undefined,overlay);
       const guide=node('p','Mantén el móvil estable y avanza de lado.',overlay);
-      const done=button(overlay,'Guardar y salir',()=>void xr?.end());
+      const done=button(overlay,'Guardar y salir',endDepth);
       done.className='primary';done.name='end-depth';
       const id=unique(),name='Nube '+new Date().toLocaleString('es-EC');
       const map=new DepthMap();
@@ -166,9 +169,11 @@ export function depthLibrary(project,{node,button,strip,stop}){
         if(ended)return;
         ended=true;
         live?.dispose();gl?.getExtension('WEBGL_lose_context')?.loseContext();
+        panel.classList.remove('is-depth-live');
         overlay.remove();xr=layer=live=gl=null;
+        close.disabled=true;
         await persist();
-        if(project.signal.aborted)return;
+        if(project.signal.aborted||!panel.isConnected)return;
         running=false;begin.disabled=close.disabled=false;
         if(map.size){
           scan=map.snapshot();selected=stored===map.frames?id:null;
@@ -184,10 +189,10 @@ export function depthLibrary(project,{node,button,strip,stop}){
           domOverlay:{root:overlay},
           depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],matchDepthView:true}
         });
-        if(project.signal.aborted){await xr.end();return;}
+        if(project.signal.aborted||!panel.isConnected){endDepth();return;}
         xr.addEventListener('end',finish,{once:true});
         const space=await xr.requestReferenceSpace('local');
-        if(ended)return;
+        if(ended||closing||project.signal.aborted)return;
         if(xr.depthUsage!=='cpu-optimized')throw Error('depth');
         const element=document.createElement('canvas');
         gl=element.getContext('webgl2',{xrCompatible:true,alpha:true,antialias:false});
@@ -195,8 +200,9 @@ export function depthLibrary(project,{node,button,strip,stop}){
         layer=new XRWebGLLayer(xr,gl,{alpha:true});
         xr.updateRenderState({baseLayer:layer});
         space.addEventListener('reset',()=>{
-          if(!ended){reason='Se reinició el seguimiento. Inicia otra nube para continuar.';void xr.end();}
+          if(!ended){reason='Se reinició el seguimiento. Inicia otra nube para continuar.';endDepth();}
         });
+        panel.classList.add('is-depth-live');
         overlay.hidden=false;live=pointView(preview);
         let sample,previous=-Infinity,lastSave=-Infinity,side=144;
         if(withColor&&window.XRWebGLBinding)try{sample=colors(gl,xr);}catch{/* depth-only device */}
@@ -230,16 +236,17 @@ export function depthLibrary(project,{node,button,strip,stop}){
               state.stationary?'Zona estable · Continúa el recorrido.':
               state.added<40?'Zona ya cubierta. Cambia de altura.':'Construyendo · avance lateral suave';
             if(state.accepted)side=depthBudget(side,performance.now()-start);
-            if(map.size>=map.limit){reason='Mapa lleno. Continúa con otra nube.';void xr.end();}
+            if(map.size>=map.limit){reason='Mapa lleno. Continúa con otra nube.';endDepth();}
           }catch{
             reason='El sensor dejó de proporcionar datos compatibles. Puedes usar Barrido.';
-            void xr.end();
+            endDepth();
           }
         };
         xr.requestAnimationFrame(render);
       }catch(error){
+        if(ended)return;
         reason=error.name==='NotAllowedError'?'Acceso a sensores cancelado.':'No se pudo iniciar la profundidad AR. Usa Barrido desde la cámara normal.';
-        if(xr)await xr.end().catch(()=>{});
+        await endDepth();
         await finish();
       }
     }

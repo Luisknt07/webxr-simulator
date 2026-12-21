@@ -65,7 +65,18 @@ def aerial_patch(gray, local, values, delta, focal, principal):
     return samples / np.where(valid & (norm >= 30), norm, np.inf)[..., None]
 
 
+def independent_centers(frames):
+    """Three images must provide three viewpoints, even on a return pass."""
+    a, b, c = (f[0] for f in frames)
+    squared = [d @ d for d in (a-b, a-c, b-c)]
+    # Relative to the longest baseline, not to unknown world units. Suppress
+    # sub-percent registration jitter between repeated exposures.
+    return min(squared) > max(squared)*1e-4
+
+
 def refine(frames, grays, uv, depth, aerial=False):
+    if not independent_centers(frames):
+        return np.empty((0, 3)), uv[:0]
     center, axes, focal, principal = frames[0]
     rays = np.column_stack(((uv-principal)/focal, np.ones(len(uv)))) @ axes
     reference = patch(grays[0], uv)
@@ -78,20 +89,24 @@ def refine(frames, grays, uv, depth, aerial=False):
         changes.append(np.linalg.norm(after-before, axis=1)*100)
     baseline = np.maximum(*changes)
     step = .9 / np.maximum(baseline, 32)
+    def matches(directions, values, template):
+        world = center + directions[:, None, :] * values[..., None]
+        checks = []
+        for other, gray in zip(frames[1:], grays[1:]):
+            if aerial:
+                local = (world-other[0]) @ other[1].T
+                delta = (OFFSETS / focal) @ axes[:2] @ other[1].T
+                candidate = aerial_patch(gray, local, values, delta, other[2], other[3])
+                z = local[..., 2]
+            else:
+                xy, z = project(other, world)
+                candidate = patch(gray, xy)
+            similarity = np.sum(candidate*template[:, None, :], axis=2)
+            checks.append(np.where(z > 0, similarity, -1))
+        return checks
+
     values = depth[:, None] / (1 + step[:, None]*STEPS)
-    world = center + rays[:, None, :] * values[..., None]
-    checks = []
-    for other, gray in zip(frames[1:], grays[1:]):
-        if aerial:
-            local = (world-other[0]) @ other[1].T
-            delta = (OFFSETS / focal) @ axes[:2] @ other[1].T
-            candidate = aerial_patch(gray, local, values, delta, other[2], other[3])
-            z = local[..., 2]
-        else:
-            xy, z = project(other, world)
-            candidate = patch(gray, xy)
-        similarity = np.sum(candidate*reference[:, None, :], axis=2)
-        checks.append(np.where(z > 0, similarity, -1))
+    checks = matches(rays, values, reference)
     scores = (checks[0] + checks[1])*.5
     best = np.argmax(scores, axis=1)
     rows = np.arange(len(best))
@@ -101,13 +116,33 @@ def refine(frames, grays, uv, depth, aerial=False):
             (np.minimum(*changes) >= 8) & (peak - alternate > .045))
     for test in checks:
         good &= (test[rows, best] >= .90) & (np.abs(np.argmax(test, axis=1)-best) <= 1)
-    # Fit a parabola only around an unambiguous interior maximum.
     rows = rows[good]
-    j = best[good]
-    left, right = scores[rows, j-1], scores[rows, j+1]
-    delta = .5*(right-left)/np.maximum(2*peak[good]-left-right, 1e-6)
-    z = depth[good]/(1 + step[good]*(STEPS[j]+np.clip(delta, -.5, .5)))
-    return center+rays[good]*z[:, None], uv[good]
+    if not len(rows):
+        return np.empty((0, 3)), uv[good]
+    # Sample around the coarse optimum at subpixel spacing. A parabola
+    # fit over a full pixel biases depth at sharp edges and foreshortening.
+    spacing = .36
+    steps = STEPS[best[rows], None] + np.arange(-2, 3)*spacing
+    values = depth[rows, None] / (1 + step[rows, None]*steps)
+    fine = matches(rays[rows], values, reference[rows])
+    costs = (fine[0] + fine[1])*.5
+    peak = np.argmax(costs, axis=1)
+    keep = (peak > 0) & (peak < 4)
+    indices = np.arange(len(rows))
+    inner = np.clip(peak, 1, 3)
+    for test in fine:
+        # Do not fit a peak against an invalid neighbour (off-frame, flat
+        # texture or occlusion). Both support cameras must see the bracket.
+        keep &= ((np.abs(np.argmax(test, axis=1)-peak) <= 1) &
+                 (test[indices, peak] >= .90) &
+                 (test[indices, inner-1] > 0) & (test[indices, inner+1] > 0))
+    i = np.flatnonzero(keep)
+    j = peak[i]
+    left, mid, right = costs[i, j-1], costs[i, j], costs[i, j+1]
+    delta = .5*(right-left)/np.maximum(2*mid-left-right, 1e-6)
+    selected = rows[i]
+    z = depth[selected]/(1 + step[selected]*(steps[i, j] + spacing*np.clip(delta, -.5, .5)))
+    return center+rays[selected]*z[:, None], uv[selected]
 
 
 def candidates(frame, shape, anchors, cap):
@@ -200,7 +235,7 @@ def sweep_depth(frames, grays, anchors):
     """Search the full field at reduced resolution, including areas without SIFT seeds."""
     (center, axes, focal, principal), ref = frames[0], grays[0]
     h, w = ref.shape
-    if min(h, w) < 20:
+    if min(h, w) < 20 or not independent_centers(frames):
         return None
     _, z = project(frames[0], anchors)
     z = z[z > 0]
@@ -217,7 +252,7 @@ def sweep_depth(frames, grays, anchors):
         speeds.append(np.linalg.norm(t[:2])*np.mean(f))
         rays = [(r[0]*rx + r[1]*ry + r[2]).astype(np.float32) for r in rot]
         cameras.append((rays, t.astype(np.float32), f.astype(np.float32), pp.astype(np.float32), gray))
-    if max(speeds) < 3*base:
+    if max(speeds) < 3*base or min(speeds) < .5*base:
         return None
     levels = int(np.clip(np.ceil((high-low)*max(speeds)*1.4), 24, 96))
     depths = np.linspace(low, high, levels, dtype=np.float32)
@@ -323,6 +358,8 @@ def wide_cloud(root, photos, frames, tracks, reliable, points, budget, close=Fal
         best, choice = 0, None
         for a, (_, j, v, weight) in enumerate(top):
             for _, k, u, factor in top[a+1:]:
+                if not independent_centers((frames[i], frames[j], frames[k])):
+                    continue
                 ids = own & pools[j] & pools[k]
                 merit = len(ids)*(1-.45*(u @ v))*weight*factor
                 if len(ids)>=20 and merit>best:
@@ -380,7 +417,8 @@ def densify(root, model, photos, limit, aerial=False):
         own = tracks[i] & reliable
         neighbours = support_views(i, tracks, own, aerial)
         # Prefer shared, distinct baselines, including the two ends of the path.
-        pairs = [(j, k) for j in neighbours for k in neighbours if j < k]
+        pairs = [(j, k) for j in neighbours for k in neighbours
+                 if j < k and independent_centers((frame, frames[j], frames[k]))]
         def merit(pair):
             a, b = pair
             shared = len(own & tracks[a] & tracks[b])

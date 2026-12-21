@@ -53,6 +53,90 @@ async function staticServer(artifact, {ranges = false} = {}) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return {origin: 'https://localhost:' + server.address().port, requests, close: () => new Promise(resolve => server.close(resolve))};
 }
+async function verifyDepthScanner(b){
+  // Synthetic XR sensor in the isolated QA tab. No camera or headset required.
+  await b.call(()=>{
+    const original=Object.getOwnPropertyDescriptor(navigator,'xr'),layer=window.XRWebGLLayer;
+    const test=window.depthTrial={finished:0,mode:'pending',restore(){
+      if(original)Object.defineProperty(navigator,'xr',original);else delete navigator.xr;
+      if(layer)window.XRWebGLLayer=layer;else delete window.XRWebGLLayer;
+      delete window.depthTrial;
+    }};
+    window.XRWebGLLayer=class {
+      getViewport(){return {width:320,height:240};}
+      get framebuffer(){return null;}
+    };
+    Object.defineProperty(navigator,'xr',{configurable:true,value:{
+      isSessionSupported:async mode=>mode==='immersive-ar',
+      requestSession:async(mode,options)=>{
+        if(!options.domOverlay.root.isConnected)throw Error('Missing depth overlay');
+        if(test.mode==='denied')throw new DOMException('Cancelled','NotAllowedError');
+        const session=new EventTarget();
+        session.end=async()=>{test.finished++;session.dispatchEvent(new Event('end'));};
+        session.depthUsage='cpu-optimized';
+        session.requestReferenceSpace=async()=>new EventTarget();
+        session.updateRenderState=()=>{};
+        session.requestAnimationFrame=render=>{test.render=render;};
+        if(test.mode==='pending')await new Promise(resolve=>{test.grant=resolve;});
+        return session;
+      }
+    }});
+  });
+  await clickVisible(b,'#explore-scanner');
+  const start=async()=>{
+    await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-ar]:not([hidden]):not(:disabled)")'),'AR library missing');
+    await clickVisible(b,'[name=scan-ar]');
+    await clickVisible(b,'[name=start-depth]');
+  };
+  await start();
+  await b.call(()=>{
+    document.querySelector('.scan-spatial').dispatchEvent(new Event('cancel',{cancelable:true}));
+    depthTrial.grant();
+  });
+  await b.until(()=>b.evaluate('depthTrial.finished===1&&!document.querySelector(".scan-spatial")'),'Late XR permission left a session running');
+  await b.call(()=>{depthTrial.mode='denied';});
+  await start();
+  await b.until(()=>b.evaluate('document.querySelector(".scan-spatial [role=status]")?.textContent.includes("cancelado")&&!document.querySelector(".scan-depth-overlay")'),'Failed XR session blocked retry');
+  await b.call(()=>{depthTrial.mode='live';});
+  await clickVisible(b,'[name=start-depth]');
+  await b.until(()=>b.evaluate('!!depthTrial.render'),'No XR loop');
+  await b.call(()=>{
+    const transform={matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]};
+    const view={projectionMatrix:[1,0,0,0,0,1,0,0,0,0,-1,-1,0,0,-.2,0],transform};
+    const frame={getViewerPose:()=>({views:[view]}),getDepthInformation:()=>({width:48,height:36,getDepthInMeters:()=>2})};
+    for(let i=0;i<4;i++){
+      transform.matrix[12]=.025*i;
+      depthTrial.render(i*151,frame);
+    }
+  });
+  assert.match(await b.evaluate('document.querySelector(".scan-depth-overlay strong").textContent'),/puntos/);
+  for(const [width,height] of [[360,740],[640,320]]){
+    await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+    await b.until(()=>b.call(w=>innerWidth===w,width),'AR viewport failed to resize');
+    const ok=await b.call(()=>{
+      const button=document.querySelector('[name=end-depth]'),r=button.getBoundingClientRect();
+      const p=document.querySelector('.scan-depth-overlay canvas').getBoundingClientRect();
+      return r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&
+        p.width>=100&&p.height>=80&&p.top>=0&&p.bottom<=innerHeight&&
+        document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button;
+    });
+    assert(ok,'Cannot reach AR save control at '+width+'x'+height);
+  }
+  await clickVisible(b,'[name=end-depth]');
+  await b.until(()=>b.evaluate('depthTrial.finished===2&&!document.querySelector(".scan-depth-overlay")&&!!document.querySelector("[name=depth-scene]:not([hidden])")'),'Depth replay missing');
+  await b.call(()=>document.querySelector('.scan-spatial').dispatchEvent(new Event('cancel',{cancelable:true})));
+  await clickVisible(b,'[name=scan-ar]');
+  await clickVisible(b,'.scan-spatial .scan-routes button');
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-spatial > canvas:not([hidden])")'),'Could not reopen saved sensor data');
+  await b.call(()=>{
+    document.querySelector('.scan-spatial').dispatchEvent(new Event('cancel',{cancelable:true}));
+    document.querySelector('[name=scan-close]').click();
+    depthTrial.restore();
+  });
+  await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".scan-spatial")'),'Depth overlay survived close');
+  await b.send('Emulation.clearDeviceMetricsOverride');
+}
+
 async function verifyScanner(b,fixture) {
   const initial=fixture.requests.length;
   const shown=()=>b.evaluate('!!document.querySelector(".st-scanner[open]")');
@@ -148,9 +232,20 @@ async function verifyScanner(b,fixture) {
   await b.until(()=>b.call(i=>document.querySelector('[name=scan-station]').selectedIndex===i&&
     !!document.querySelector('.scan-walk.is-inside'),stop),'The pin must enter the registered position.');
   await b.until(()=>b.evaluate('document.querySelector("[name=scan-guided]")?.getAttribute("aria-pressed")==="true"'),'The captured tour should enter guided mode.');
+  async function checkTourRenderer(){
+    const state=await b.call(async()=>{
+      // Navigation is applied on one frame and the WebGL canvas paints on the next.
+      for(let i=0;i<3;i++)await new Promise(resolve=>requestAnimationFrame(resolve));
+      const canvas=document.querySelector('.scan-model canvas:not([hidden])');
+      const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+      return gl&&[gl.isContextLost(),gl.getError(),gl.drawingBufferWidth>0&&gl.drawingBufferHeight>0];
+    });
+    assert.deepEqual(state,[false,0,true],'The 3D tour must render without WebGL errors.');
+  }
   for(const mode of ['Libre','Guiado']){
     await press('scan-guided');
     await b.until(()=>b.call(value=>document.querySelector('[name=scan-guided]').textContent===value,mode),'Could not switch guide mode.');
+    await checkTourRenderer();
   }
   await press('scan-path');
   await b.until(()=>b.evaluate('document.querySelector("[name=scan-map]").hidden'),'The path must be dismissible.');
@@ -160,6 +255,7 @@ async function verifyScanner(b,fixture) {
     range.value='1.5';range.dispatchEvent(new Event('input'));
   });
   await b.until(()=>b.evaluate('document.querySelector("[name=scan-station]").selectedIndex===2'),'Missing continuous camera interpolation.');
+  await checkTourRenderer();
   await press('scan-tour');
   await b.until(()=>b.evaluate('Number(document.querySelector("[name=scan-progress]").value)>1.5'),'The continuous tour did not advance.');
   await press('scan-enter');
@@ -315,6 +411,7 @@ async function run() {
       }
       await b.send('Emulation.clearDeviceMetricsOverride');
       report.scanner=await verifyScanner(b,fixture);
+      await verifyDepthScanner(b);
       await clickVisible(b, '#editor-access');
       assert(await b.evaluate('document.getElementById("workspace-access").open'), 'Editor access requires a private workspace; the public site explains how to sign in.');
       assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'), 0);
@@ -551,5 +648,5 @@ async function run() {
   finally {report.requests = fixture.requests; fs.writeFileSync(__layout.map(path.join(OUTPUT, 'public-viewer-browser.json')), JSON.stringify(report, null, 2)); await fixture.close();}
   console.log(JSON.stringify({passed: true, bundle: expected, report: __layout.map(path.join(OUTPUT, 'public-viewer-browser.json'))}));
 }
-module.exports = {staticServer,verifyScanner};
+module.exports = {staticServer,verifyScanner,verifyDepthScanner};
 if (require.main === module) run().catch(error => {console.error(error); process.exitCode = 1;});

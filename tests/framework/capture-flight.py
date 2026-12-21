@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'data/photo-engine/lib'))
 sys.path.insert(0, str(ROOT / 'apps/api/server'))
 import numpy as np
-from scan_depth import OFFSETS, aerial_patch, depth_budget, patch, support_views, sweep_depth
+from scan_depth import OFFSETS, aerial_patch, depth_budget, patch, refine, support_views, sweep_depth
 
 engine = runpy.run_path(str(ROOT / 'apps/api/server/align-photos.py'))
 flight_pairs = engine["flight_pairs"]
@@ -49,8 +49,37 @@ class FlightTest(unittest.TestCase):
         self.assertLess(np.median(abs(cloud[:, 2]-2.)), .04)
         # A duplicate exposure cannot supply a baseline.
         self.assertIsNone(sweep_depth([cameras[0]]*3, views, anchors))
+        for third in (0, 1):
+            self.assertIsNone(sweep_depth(cameras[:2]+[cameras[third]], views[:2]+[views[third]], anchors))
         blank = np.zeros_like(views[0])
         self.assertEqual(len(sweep_depth(cameras, [views[0], views[1], blank], anchors)[0]), 0)
+
+    def test_subpixel_depth_checks_the_full_patch_in_all_three_views(self):
+        # An analytic textured plane at 5 m with a fractional-pixel disparity.
+        # At the right edge the peak used to clip a support patch and move
+        # estimates by several centimetres even in a noiseless capture.
+        rng = np.random.default_rng(80)
+        h, w, f, z = 180, 390, 550., 5.
+        y, x = np.mgrid[:h, :w]
+        samples = np.column_stack([rng.integers(108, 291, 2048), rng.integers(8, 171, 2048)])
+        initial = rng.uniform(.98*z, 1.02*z, len(samples))
+        for phase in (.11, .34, .68, .9):
+            frames, images = [], []
+            for u in (0., -100-phase, 86-phase):
+                frames.append((np.array([u*z/f, 0., 0.]), np.eye(3),
+                               np.array([f, f]), np.array([w/2, h/2])))
+                a = x+u
+                texture = 126+42*np.sin(.4*a+.2*y)+41*np.cos(.8*a-.7*y)+39*np.sin(1.2*a+1.5*y)
+                images.append(texture.astype(np.float32))
+            points, uv = refine(frames, images, samples, initial, True)
+            self.assertGreater(len(points), .92*len(samples))
+            self.assertEqual(len(uv), len(points))
+            self.assertLess(np.max(np.abs(points[:, 2]-z)), .001)
+            # A second exposure from the same position supplies no third ray.
+            for warp in (True, False):
+                empty, coords = refine(frames[:2]+frames[1:2], images[:2]+images[1:2], samples, initial, warp)
+                self.assertEqual(empty.shape, (0, 3))
+                self.assertEqual(coords.shape, (0, 2))
 
     def test_scan_depth_profiles(self):
         limits = [1280, 1600, 2048, 3072, 4096, 8192]

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
 import {relativePose,buildScene,liveSurface,recoverSurface,pairPreview} from '../../packages/scene-capture/ScanStructure.mjs';
-import {surfaceGlb,photoRelief,blendPose,visibilityDepth} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {surfaceGlb,photoRelief,blendPose,visibilityDepth,projectionMask} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import inspector from '../../packages/tools/editor/src/ScanInspector.cjs';
@@ -684,6 +684,21 @@ test('the photographic tour interpolates camera centres and preserves rigid axes
     const dot=[0,1,2].reduce((sum,k)=>sum+view[3*k+i]*view[3*k+j],0);
     assert(Math.abs(dot-Number(i===j))<1e-9);
   }
+});
+
+test('Guided parallax fills only the visual channel and never invents occluders',()=>{
+  const camera={transform:{offset:[0,0,0],basis:[[1,0,0],[0,1,0],[0,0,1]],scale:2},
+    focal:100,width:100,height:100};
+  const grid=visibilityDepth({...camera,positions:[-.25,.25,-1,3,0,-1,0,0,1]});
+  const k=32*128+32;
+  assert.equal(grid[k],96);
+  assert.equal(grid.filter(Boolean).length,1);
+  const observed=projectionMask(grid),other=projectionMask(grid,false);
+  assert.deepEqual([...observed.slice(k*4,k*4+4)],[96,192,0,255]);
+  assert.deepEqual([...observed.slice(0,4)],[0,192,0,0]);
+  assert.deepEqual([...other.slice(k*4,k*4+4)],[0,192,0,0]);
+  assert.equal(grid.filter(Boolean).length,1);
+  assert.deepEqual([...projectionMask(new Uint8Array(grid.length)).slice(0,4)],[0,96,0,0]);
 });
 
 test('Texture visibility retains the nearer sample regardless of mesh order or world scale',()=>{
