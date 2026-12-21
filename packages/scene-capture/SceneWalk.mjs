@@ -107,18 +107,65 @@ export function screenPoint({eye,view,projection,scale},point){
 
 // Turning in place can expose a direction photographed by a different
 // camera at the same stop. Never move the eye or borrow a distant wall.
-export function nearbyView(stations,pose,current){
+export function turnPair(stations,pose,current){
   const {view,eye}=pose;
   const facing=c=>c.transform.basis.reduce((s,row,i)=>s+row[2]*view[3*i+2],0);
   const primary=facing(current);
-  if(primary>.92)return current;
-  let best=current,score=primary+.055;
+  if(primary>.985)return {pair:[current,current],weight:0};
+  let first=current,second=current,best=primary+.014,next=-Infinity;
   for(const c of stations){
+    if(c===current)continue;
     const {offset,scale}=c.transform;
     const d=Math.hypot(...sub(offset,eye))/scale;
-    if(d>.29)continue;
-    const strength=facing(c)-d*1.3;
-    if(strength>.48&&strength>score){score=strength;best=c;}
+    if(!(d<=.29))continue;
+    const score=facing(c)-d*1.3;
+    if(score<.45)continue;
+    if(score>best){second=first;next=best;first=c;best=score;}
+    else if(score>next){second=c;next=score;}
+  }
+  // Preserve a continuous blend at the angular bisector, including 359°/0°.
+  // Reject redundant, nearly parallel cameras that would double silhouettes.
+  const parallel=dot(column(first.transform.basis,2),column(second.transform.basis,2));
+  const f=Math.max(0,1-(best-next)/.105);
+  const weight=parallel>.994||!f?0:.5*f*f*(3-2*f);
+  return {pair:[first,weight?second:first],weight};
+}
+
+export function nearbyView(stations,pose,current){
+  return turnPair(stations,pose,current).pair[0];
+}
+
+// A bounded, symmetric filter for playback only. The registered poses used by
+// texture projection, exports and the measurements never move. Gaps, corners
+// and the ends of each connected run are hard limits for the filter.
+function stabilized(stations,breaks){
+  return stations.map((station,i)=>{
+    if(!i||i===stations.length-1||breaks.has(i)||breaks.has(i+1))return station;
+    const a=stations[i-1].transform,b=station.transform,c=stations[i+1].transform;
+    const turn=Math.min(...[1,2].flatMap(k=>[dot(column(a.basis,k),column(b.basis,k)),
+      dot(column(b.basis,k),column(c.basis,k))]));
+    if(turn<.90)return station;
+    const delta=b.offset.map((v,j)=>(a.offset[j]+c.offset[j])*.5-v);
+    const length=Math.hypot(...delta);
+    if(length>.06*b.scale)return station;
+    const amount=Math.min(.46,.015*b.scale/Math.max(1e-9,length));
+    const basis=rotation(b.basis,rotation(a.basis,c.basis,.5),Math.min(amount,.05/Math.max(.001,Math.acos(clamp(turn)))));
+    const offset=b.offset.map((v,j)=>v+delta[j]*amount);
+    return {...station,transform:{...b,basis,offset}};
+  });
+}
+
+// Rank continuous runs by the distribution of verified landmarks. A long
+// run of marginal views should not displace a well-covered connected route.
+export function bestRun(stations){
+  const {breaks}=track(stations);
+  let start=0,score=0,best={start:0,end:0,score:0};
+  for(let i=0;i<stations.length;i++){
+    if(breaks.has(i)){start=i;score=0;}
+    const {features,evidence}=stations[i];
+    const coverage=evidence?.length?evidence.reduce((n,v)=>n+Math.min(1,v/3),0)/evidence.length:1;
+    score+=.2+.8*coverage*Math.min(1,(features??60)/60);
+    if(score>best.score)best={start,end:i,score};
   }
   return best;
 }
@@ -142,7 +189,7 @@ export function track(stations){
     stops.push(k);
   }
   if(end)stops.push(end);
-  return {times,breaks,stops};
+  return {times,breaks,stops,stable:stabilized(stations,breaks)};
 }
 
 

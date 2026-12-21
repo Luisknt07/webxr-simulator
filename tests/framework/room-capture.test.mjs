@@ -2,9 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ScanProject} from '../../apps/public-viewer/ScanProject.js';
 import {newProject,ownedKeys,scanStore} from '../../packages/scene-capture/ScanStore.mjs';
-import {surroundViews} from '../../packages/scene-capture/SceneWalk.mjs';
+import {surroundViews,turnPair,track,bestRun} from '../../packages/scene-capture/SceneWalk.mjs';
 import room from '../../packages/scene-capture/RoomCapture.cjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
+
+test('Playback filters jitter without moving the original cameras or crossing a cut',()=>{
+  const make=(index,x,angle=0)=>({index,features:65,transform:{scale:1,offset:[x,0,0],
+    basis:[[Math.cos(angle),0,Math.sin(angle)],[0,1,0],[-Math.sin(angle),0,Math.cos(angle)]]}});
+  const stations=[make(0,0),make(1,.12),make(2,.2),make(8,.3),make(9,.45)];
+  const {stable,breaks}=track(stations);
+  assert.deepEqual([...breaks],[3]);
+  assert.equal(stations[1].transform.offset[0],.12);
+  assert(stable[1].transform.offset[0]<.12&&stable[1].transform.offset[0]>=.105);
+  for(const i of [0,2,3,4])assert.equal(stable[i],stations[i]);
+  assert.equal(bestRun(stations).end,2);
+  for(const s of stations.slice(0,3))s.evidence=[0,0,0,0];
+  assert.equal(bestRun(stations).start,3);
+  const left=make(0,0,2*Math.PI-.45),right=make(1,0,.45),far=make(2,1);
+  const {pair,weight}=turnPair([left,right,far],{view:[1,0,0,0,1,0,0,0,1],eye:[0,0,0]},left);
+  assert.deepEqual(pair,[left,right]);
+  assert(weight>.43&&weight<=.5);
+});
 
 test('Room compass uses the rear lens axis, wraps at north and accepts manual coverage per zone',()=>{
   assert.equal(room.viewDirection({alpha:null,beta:90,gamma:0}),undefined);

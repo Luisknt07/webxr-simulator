@@ -70,6 +70,10 @@ async function run() {
     const fallback = mixer.voices.get('loop:ambient:panorama3');
     assert.equal(fallback.signature, 'procedural:ventilation:loop');
     assert.equal(fallback.gain.gain.value, mixer.environment.ambientVolume, 'Fallback does not inherit the recording gain.');
+    museum.ctx.panoramaTour={active:true,background:{ambientSound:'ogg/forest.ogg',ambientVolume:.2}};
+    mixer.sync('panorama3',.1);museum.device.advance(.2);mixer.sync('panorama3',.1);
+    assert.equal(mixer.voices.size,0,'A missing panorama recording must not play generated noise.');
+    delete museum.ctx.panoramaTour;
     mixer.document.studio.environments = [{roomId:'hall',ambientPreset:'off'}];
     mixer.start('hall'); mixer.sync('hall', .1);
     assert.equal(mixer.voices.size, 0, 'The editor can explicitly silence the room.');

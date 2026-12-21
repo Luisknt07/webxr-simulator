@@ -497,6 +497,11 @@ body.editor-mode { overflow: hidden; }
 .ed-studio .ed-photo-builder :is([hidden],p:empty) { display: none !important; }
 .ed-studio .ed-photo-builder [role=status] { font-weight: 650; }
 .ed-studio .ed-photo-builder .ed-photo-keep { display: flex; align-items: flex-start; gap: 6px; }
+.ed-studio .ed-photo-builder .ed-detection-row { display:flex;align-items:center;justify-content:space-between;gap:8px; }
+.ed-studio .ed-photo-builder .ed-detection-row button { width:auto; }
+.ed-studio .ed-detection { position:relative;max-width:320px;margin:8px auto; }
+.ed-studio .ed-detection img { display:block;width:100%;height:auto;border-radius:8px; }
+.ed-studio .ed-detection span { position:absolute;transform:translate(-50%,-50%);width:16px;height:16px;border-radius:50%;border:3px solid #66ffe3;box-shadow:0 0 0 2px #102226; }
 .ed-studio .ed-photo-builder progress { width: 100%; accent-color: #008978; height: 8px; }
 .ed-studio .ed-photo-builder a { color: inherit; text-align: center; padding: 6px; text-underline-offset: 3px; }
 .ed-studio .ed-photo-builder :is(.ed-photo-use,.ed-photo-start):enabled { background: #00796b !important; color: white !important; }

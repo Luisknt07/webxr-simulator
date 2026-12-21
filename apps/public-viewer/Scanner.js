@@ -109,13 +109,19 @@ function mountCamera(session,ui){
   track.setAttribute('aria-label','Vistas de la ruta');
   const row=node('div',undefined,aside);row.className='scan-row';
   const end=button(row,'Seguir al final',()=>{session.cursor=null;session.render(true);});
-  const tour=button(row,'Ver recorrido',()=>{stop();session.review('photos');});
+  const tour=button(row,'Revisar fotos',()=>{stop();session.review('photos');});
   row.prepend(browse,connect);
   aside.prepend(toolbar,track,row);
   const details=node('dialog',undefined,document.body);details.className='scan-options';
   node('h2','Captura',details);
   const storage=node('small','',details);
-  node('p','Con dos vistas compatibles puedes ver un primer borrador. A partir de tres se contrasta la profundidad. Toca la miniatura para ampliar el avance. Al pausar se prepara la escena con los originales.',details);
+  const autoLabel=node('label',undefined,details);
+  const auto=node('input',undefined,autoLabel);
+  auto.type='checkbox';auto.name='scan-auto-result';
+  auto.checked=session.automaticFlow=true;
+  node('span',' Guiar la captura y abrir el recorrido automáticamente',autoLabel);
+  session.openResult=()=>rebuild(session,{node,button},undefined,true);
+  node('p','Con dos vistas compatibles puedes ver un primer borrador. A partir de tres se contrasta la profundidad. Toca la miniatura para ampliar el avance. Al terminar el barrido o importar fotos, vídeo o ZIP se prepara el recorrido. Desactiva la apertura automática para revisar las tomas primero.',details);
   node('small','Interiores · Avanza en paralelo a la pared y repite desde otra altura. Exteriores · Rodea la fachada sin perder las esquinas. Objetos · Da una vuelta a su alrededor y otra desde más arriba. Mantén la lente y el zoom.',details);
   const plan=()=>planner.open({source:session.shots.map(id=>session.assets.get(id).file),signal:session.signal});
   button(details,'Planificar captura y revisar GPS',plan).name='scan-plan';
@@ -126,17 +132,24 @@ function mountCamera(session,ui){
   modes.parentElement.hidden=true;
   modes.setAttribute('aria-label','Modo de captura');
   footer.insertBefore(modes,shutter);
-  modes.options[0].textContent='Foto';modes.options[1].textContent='Barrido';modes.options[2].textContent='Vídeo';
+  modes.options[0].textContent='Foto';modes.options[1].textContent='Auto';modes.options[2].textContent='Vídeo';
   const instructions=node('div',undefined,stage);instructions.className='scan-intro';
-  const intro=node('b','Empieza con un barrido',instructions);
-  modes.addEventListener('change',()=>{
-    intro.textContent=modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
-  });
-  node('p','Muévete de lado y mantén un borde de la toma anterior en pantalla.',instructions);
+  const intro=node('b','',instructions);
+  const description=node('p','',instructions);
   node('small','Las fotos se guardan en este navegador.',instructions);
-  button(instructions,'Planificar fotos o dron',plan).name='scan-plan-start';
+  function explain(){
+    const guided=session.automaticFlow&&(modes.value==='auto'||modes.value==='video');
+    modes.options[1].textContent=session.automaticFlow?'Auto':'Barrido';
+    intro.textContent=guided?'Escaneo automático':modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
+    description.textContent=guided?'Camina de lado y apunta al centro, arriba y abajo. Usaremos la orientación si está disponible. Al terminar, pulsa Ver escena.':'Mantén un borde de la toma anterior en pantalla.';
+  }
+  auto.onchange=()=>{session.automaticFlow=auto.checked;explain();refresh();};
+  modes.addEventListener('change',explain);explain();
+  const more=node('details',undefined,instructions);more.className='scan-more';
+  node('summary','Personalizar captura',more);
+  button(more,'Planificar fotos o dron',plan).name='scan-plan-start';
   session.signal.addEventListener('abort',()=>{details.close();details.remove();},{once:true});
-  const drawRoom=roomGuide(session,{node,button,stage,details,instructions,resolution,refresh});
+  const drawRoom=roomGuide(session,{node,button,stage,details,instructions:more,resolution,refresh});
   let busy=false,live=false,lastLookup=0,routeId=null;
   session.setBusy=(locked,stream)=>{
     if(busy!==locked)for(const tile of track.children)tile.disabled=locked;
@@ -307,7 +320,7 @@ function mountCamera(session,ui){
     status.textContent=session.analysisError||(session.autoModel?'Preparando la escena. Puedes reanudar el barrido.':'')||(cursor!==null?'Añadiendo después de la vista '+cursor+'. Pulsa Seguir al final al terminar.':
       done?'Vuelve a Proyecto para abrir otra ruta.':
       weak.length?'Modelo guardado. Pocas referencias en '+(weak.length===1?'la vista ':'las vistas ')+weak.slice(0,6).map(i=>i+1).join(', ')+'. Comprueba el enfoque.':
-      session.model?'Modelo guardado. Puedes revisar cada zona en Ver modelo.':
+      session.model?'Modelo guardado. Pulsa Ver modelo para abrirlo.':
       recent?.error&&recent.odd==null?'Foto guardada. Falta profundidad en la vista '+(active+2)+'. Prueba otra posición lateral.':
       recent?.count&&live?'Vista '+session.sourceNumber(active+1)+' con profundidad. Puedes continuar.':
       issues[0]?.suspect!=null?'La vista '+(issues[0].suspect+1)+' tiene otro formato. Tócala para sustituirla.':

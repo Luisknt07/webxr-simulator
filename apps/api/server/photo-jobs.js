@@ -83,8 +83,47 @@ async function references(job,frames){
   return result;
 }
 
+function validObject(o){
+  return o&&typeof o.label==='string'&&/^[\p{L} ]{1,60}$/u.test(o.label)&&
+    Array.isArray(o.position)&&o.position.length===3&&o.position.every(Number.isFinite)&&
+    Array.isArray(o.views)&&o.views.length>=2&&o.views.length<=64&&new Set(o.views).size===o.views.length&&
+    o.views.every(n=>Number.isInteger(n)&&n>=1&&n<=room.workstationLimit)&&
+    Array.isArray(o.pinViews)&&o.pinViews.length>=2&&o.pinViews.length<=o.views.length&&
+    new Set(o.pinViews).size===o.pinViews.length&&o.pinViews.every(n=>o.views.includes(n))&&
+    Number.isSafeInteger(o.support)&&o.support>=4&&Number.isFinite(o.confidence)&&o.confidence>=.77&&o.confidence<=1;
+}
+
+// Attach each editable pin to one selected stop that actually observed it.
+function placeObjects(objects,views,frames,center,span){
+  const markers=[];
+  for(const o of objects.filter(validObject).slice(0,32)){
+    const pin=o.position.map((x,k)=>(x-center[k])/span);
+    if(pin.some(x=>!Number.isFinite(x)||Math.abs(x)>16))continue;
+    let best=-1,score=0,uv;
+    for(const [i,p] of frames.entries()){
+      if(!o.pinViews.includes(p.index+1)||views[i].cards?.length>=12)continue;
+      const ray=pin.map((x,k)=>x-views[i].pos[k]);
+      const facing=p.forward.reduce((a,x,k)=>a+x*ray[k],0)/Math.hypot(...ray);
+      if(!(facing>score))continue;
+      let pixel;
+      if(p.intrinsics?.length===4&&p.right&&p.up){
+        const dot=v=>v.reduce((a,x,k)=>a+x*ray[k],0);
+        const z=dot(p.forward),[fx,fy,cx,cy]=p.intrinsics;
+        pixel=[(cx+fx*dot(p.right)/z)/p.width,(cy-fy*dot(p.up)/z)/p.height];
+        if(!pixel.every(x=>Number.isFinite(x)&&x>=0&&x<=1))continue;
+      }
+      best=i;score=facing;uv=pixel;
+    }
+    if(best<0)continue;
+    markers.push({view:best,index:views[best].cards?.length||0,uv});
+    (views[best].cards??=[]).push({kind:'info',title:o.label,pin,
+      body:'Detección automática en '+o.views.length+' vistas con '+o.support+' referencias compartidas. Revisa la etiqueta y su ubicación.'});
+  }
+  return markers;
+}
+
 // Match the exact frame used by the viewer, even when a mobile GPU decimates the splats.
-async function fittedRoute(file,poses,pointsOnly=false){
+async function fittedRoute(file,poses,pointsOnly=false,objects=[]){
   const handle=await fsp.open(file,'r');
   try{
     const {size}=await handle.stat();
@@ -120,8 +159,9 @@ async function fittedRoute(file,poses,pointsOnly=false){
       frames.push(pose.depth?{...pose,depth:{...pose.depth,radius:pose.depth.radius/span}}:pose);
       views.push(candidates[cursor++].view);
     }
+    const markers=placeObjects(objects,views,frames,center,span);
     cloud.normalize({asset:'capture',up:'y',views});
-    return {views,size,splats:count,frames};
+    return {views,size,splats:count,frames,...(markers.length?{markers}:{})};
   }finally{await handle.close();}
 }
 
@@ -134,7 +174,7 @@ function execute(job,program,args){
       const lines=tail.split(/\r?\n/);
       tail=lines.pop();
       for(const line of lines){
-        const phase=/^STUDIO (features|matching|revisiting|mapping|undistort|densifying|archiving|insufficient|neural|fusing)$/.exec(line);
+        const phase=/^STUDIO (features|matching|revisiting|mapping|undistort|densifying|archiving|insufficient|recognizing|neural|fusing)$/.exec(line);
         if(phase)job.state=phase[1];
         const block=/^STUDIO neural (\d+) (\d+)$/.exec(line);
         if(block&&job.stats)job.stats.depthProgress={done:Number(block[1]),total:Number(block[2])};
@@ -246,6 +286,13 @@ async function estimateDepth(job,run,seed=false){
      seed&&(!Number.isInteger(report.seeds)||report.seeds<100||report.seeds>22000)||
      !Number.isInteger(report.splats)||report.splats<1500||report.splats>420000)
     throw Error('Informe de profundidad incompleto');
+  if(report.vision){
+    const v=report.vision;
+    report.vision=v.model==='Mask R-CNN v2'&&v.frames===report.selected&&Array.isArray(v.objects)
+      ?{model:v.model,frames:v.frames,objects:v.objects.filter(validObject).slice(0,32),
+        flat:Array.isArray(v.flat)?v.flat.filter(s=>typeof s==='string'&&/^[\p{L} ]{1,60}$/u.test(s)).slice(0,32):[]}
+      :{unavailable:true};
+  }
   job.stats.neural=report;
 }
 
@@ -284,6 +331,18 @@ async function visualModel(job,run=execute){
     const source=await chooseSeeds(job,run);
     if(job.cancelled||job.timeout)return;
     job.state='training';
+    // The control and challenger use identical budgets. Spend more only on
+    // the winning full fit, and retain the compact path for limited GPU memory.
+    if(job.autoDetail){
+      try{
+        job.stats.trainingSteps=presets.sweepDetail.steps;
+        await run(job,brush,trainingArgs('sweepDetail',job.stats.trainingSteps,false,source));
+        return;
+      }catch(error){
+        if(job.cancelled||job.timeout)throw error;
+        job.stats.compactFallback=true;
+      }
+    }
     job.stats.trainingSteps=presets.neuralFit.steps;
     await run(job,brush,trainingArgs(job.profile,job.stats.trainingSteps,false,source));
   }catch(error){
@@ -296,7 +355,7 @@ async function visualModel(job,run=execute){
 }
 
 async function reconstruct(job){
-  const {size}=presets[job.profile];
+  const {size}=presets[job.autoDetail?'sweepDetail':job.profile];
   if(job.plan){
     await fsp.writeFile(path.join(job.dir,'plan.json'),JSON.stringify({
       version:1,id:job.id,registered:job.registered,mode:job.mode,profile:job.profile,
@@ -315,7 +374,9 @@ async function reconstruct(job){
   if(job.output==='gaussian')await visualModel(job);
   if(job.cancelled||job.timeout)return;
   job.state='fitting';
-  const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points');
+  const vision=job.stats.neural?.vision;
+  const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points',vision?.objects);
+  if(vision?.objects)vision.pins=result.views.reduce((n,v)=>n+(v.cards?.length||0),0);
   job.result={...result,photos:await references(job,frames)};
   if(job.scan)job.frameIndices=frames.map(p=>p.index);
 }
@@ -377,7 +438,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
         return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
@@ -394,6 +455,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
       const usesDepth=profile==='neural'||profile==='neuralFit';
+      if(typeof autoDetail!=='boolean'||autoDetail&&profile!=='neuralFit')fail(400,'El ajuste automático requiere comparar los modelos.');
       if(profile==='neuralFit'&&total<10)fail(400,'Para comparar modelos necesitas al menos 10 vistas.');
       if(usesDepth&&(output!=='gaussian'||mode==='sphere'))
         fail(400,'La IA multivista requiere fotos de perspectiva y un modelo fotográfico.');
@@ -405,7 +467,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,scan,sharedLens,aerialGPS,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,scan,sharedLens,aerialGPS,autoDetail,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }

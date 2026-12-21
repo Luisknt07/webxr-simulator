@@ -65,6 +65,10 @@ async function verifyScanner(b,fixture) {
   await b.call(()=>document.querySelector('[name=scan-plan-start]').click());
   assert.match(await b.evaluate('document.querySelector(".capture-plan strong").textContent'),/126 fotos/);
   await b.call(()=>document.querySelector('.capture-plan button').click());
+  // Retain manual inspection for the first batch. Check the automatic path
+  // separately with the synthetic camera, without granting device access.
+  assert(await b.evaluate('document.querySelector("[name=scan-auto-result]").checked'));
+  await b.call(()=>document.querySelector('[name=scan-auto-result]').click());
   // Supply an ordered lateral sweep entirely in memory. No real device access.
   await b.call(async()=>{
     const input=document.querySelector('.st-scanner input[type=file][multiple]');
@@ -246,6 +250,7 @@ async function verifyScanner(b,fixture) {
       return stream;
     };
   });
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-auto-result]").checked'),true);
   await press('scan-shutter');
   const captured=async n=>b.until(()=>b.call(count=>document.querySelectorAll('.scan-track button').length===count,n),'Continuous capture stopped at view '+n,12000);
   await captured(1);
@@ -255,7 +260,11 @@ async function verifyScanner(b,fixture) {
   }
   await press('scan-shutter');
   await waitViews(5);
-  await b.until(()=>b.evaluate('document.querySelector("[name=scan-rebuild]").textContent==="Ver modelo"'),'Pausing should create a model automatically.',35000);
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-model[open] .scan-walk.is-inside")'),'The end of a sweep must open the aligned scene.',35000);
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-tour]").textContent==="Pausar"||Number(document.querySelector("[name=scan-progress]").value)>0'),'The supported run did not start.',15000);
+  assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject'),null);
+  await b.call(()=>document.querySelector('.scan-model header button').click());
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-rebuild]").textContent==="Ver modelo"'),'The result must persist.');
   await press('scan-close');
   await b.call(()=>{delete navigator.mediaDevices.getUserMedia;delete window.sweepFrames;delete window.showFrame;});
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Unexpected scanner state after resume.');

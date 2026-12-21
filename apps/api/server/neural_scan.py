@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scan_depth import stable_tracks
+import scan_vision
 
 ENGINE = Path(__file__).resolve().parents[3] / "data/photo-engine"
 SIDE = 504
@@ -133,11 +134,16 @@ def anchored(depth, refs):
     return corrected, (lo * .38, hi * 2.5), errors
 
 
-def prepare(model, folder, images, tracks):
+def image_shape(images):
     sizes = [im.camera.width / im.camera.height for im in images]
     aspect = float(np.median(sizes))
     w = max(56, round(SIDE * min(1., aspect) / 14) * 14)
     h = max(56, round(SIDE * min(1., 1/aspect) / 14) * 14)
+    return h, w
+
+
+def prepare(model, folder, images, tracks, shape=None):
+    h, w = shape or image_shape(images)
     colors, cameras, ex = [], [], []
     for im in images:
         camera = im.camera
@@ -189,10 +195,21 @@ def samples(frame, neighbors, stride, offset):
         uv = uv[:, :2] / oz.clip(1e-6)[:, None]
         ok = np.flatnonzero((oz > 0) & (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h))
         u, v = uv[ok].astype(np.int32).T
-        diff = other["depth"][v, u] / oz[ok] - 1
+        # Pixel centres are at i + .5 in COLMAP. Interpolate before testing round-trip error.
+        coords = (uv[ok] - .5).T[::-1]
+        diff = map_coordinates(other["depth"], coords, order=1, mode="nearest") / oz[ok] - 1
         error = np.abs(color[ok] - other["rgb"][v, u]).mean(1)
         parallax = np.linalg.norm(np.cross(direction[ok], eye-other["eye"]), axis=1) / oz[ok]
         match = other["mask"][v, u] & (np.abs(diff) < .045) & (error < 38) & (parallax > .008)
+        # Reproject the sampled point back to the first camera. An occluder or
+        # incorrect depth can agree in colour but miss the original pixel.
+        back = (other["eye"] - eye) @ r.T
+        denom = z[ok] * (1 + diff) - diff * back[2]
+        shift = (rays[ok, :2] * back[2] - back[:2]) * (diff / denom.clip(1e-6))[:, None]
+        match &= (denom > 0) & ((shift[:, 0]*fx)**2 + (shift[:, 1]*fy)**2 < 1.75**2)
+        if "classes" in frame and "classes" in other:
+            left, right = frame["classes"][y[ok], x[ok]], other["classes"][v, u]
+            match &= (left == 0) | (right == 0) | (left == right)
         weight = np.exp(-((diff/.03)**2 + (error/30)**2)) * match
         summed[ok] += weight
         along = direction[ok] @ other["r"][2]
@@ -275,6 +292,18 @@ def seeded_dataset(rec, data, root, dest):
     return len(selected)
 
 
+def revisits(visible, i):
+    """Find other passes through the same area using calibrated feature tracks."""
+    candidates = []
+    for j, ids in enumerate(visible):
+        if abs(i - j) <= 3:
+            continue
+        shared = len(visible[i] & ids)
+        if shared >= 30 and shared >= .12 * min(len(visible[i]), len(ids)):
+            candidates.append((shared, j))
+    return [j for _, j in sorted(candidates, reverse=True)[:2]]
+
+
 def reconstruct(root, dest, model=None, seed=False):
     import pycolmap
     import torch
@@ -289,26 +318,50 @@ def reconstruct(root, dest, model=None, seed=False):
     tracks = {i: points[i].xyz for i in stable_tracks(points)}
     if len(images) < 3 or len(tracks) < 36:
         raise ValueError("Too few triangulated references")
+    shape = image_shape(images)
+    folder = root / "dataset/images"
+    semantic, vision = {}, None
+    if (ENGINE / scan_vision.WEIGHTS).is_file():
+        try:
+            semantic, vision = scan_vision.recognize(ENGINE, folder, images, tracks, shape)
+        except Exception as error:
+            # Optional detector failures must not disable depth-only installations.
+            vision = dict(unavailable=True)
+            print("Vision unavailable:", type(error).__name__, file=sys.stderr)
+        torch.cuda.empty_cache()
     if model is None:
         model = network()
     # Overlap two views on either side. Each frame contributes exactly once.
     stride = max(1, int(np.ceil(np.sqrt(len(images) * SIDE**2 / 3400000))))
     chunks, errors, missing = [], [], []
+    frames = []
+    visible = []
     for block in np.array_split(np.arange(len(images)), int(np.ceil(len(images) / BATCH))):
         first = max(int(block[0])-2, 0)
         window = images[first:int(block[-1])+3]
-        frames = prepare(model, root / "dataset/images", window, tracks)
+        inferred = prepare(model, folder, window, tracks, shape)
         for index in block:
-            i = int(index)-first
-            frame = frames[i]
-            group = frames[max(0, i-3):i] + frames[i+1:i+4]
-            chunk = samples(frame, group, stride, int(index)) if frame is not None else None
-            if chunk is None or len(chunk) < 100:
-                missing.append(int(Path(images[index].name).stem) + 1)
-                continue
-            chunks.append(chunk)
-            errors.append(frame["errors"])
+            im = images[index]
+            frame = inferred[index-first]
+            if frame is not None and im.name in semantic:
+                frame["classes"] = semantic.pop(im.name)
+                frame["mask"] &= scan_vision.boundary_mask(frame["classes"], frame["depth"])
+            frames.append(frame)
+            visible.append({p.point3D_id for p in im.points2D
+                            if frame is not None and p.has_point3D() and p.point3D_id in tracks})
         print(f"STUDIO neural {block[-1]+1} {len(images)}", flush=True)
+    links = set()
+    for i, frame in enumerate(frames):
+        group = frames[max(0, i-3):i] + frames[i+1:i+4]
+        for j in revisits(visible, i):
+            group.append(frames[j])
+            links.add((min(i, j), max(i, j)))
+        chunk = samples(frame, group, stride, i) if frame is not None else None
+        if chunk is None or len(chunk) < 100:
+            missing.append(int(Path(images[i].name).stem) + 1)
+            continue
+        chunks.append(chunk)
+        errors.append(frame["errors"])
     if len(chunks) < 3 or len(chunks) < len(images) * .55:
         raise ValueError("Insufficient multiview consistency")
     print("STUDIO fusing", flush=True)
@@ -323,6 +376,9 @@ def reconstruct(root, dest, model=None, seed=False):
     report = dict(model="DA3-SMALL", side=SIDE, selected=len(images), used=len(chunks), missing=missing,
                   splats=len(data), observations=len(checks), seconds=round(time.perf_counter()-start, 2),
                   peakMiB=round(torch.cuda.max_memory_allocated() / 1048576))
+    report["revisitPairs"] = len(links)
+    if vision is not None:
+        report["vision"] = vision
     if seed:
         report.update(seeds=seeds)
     if len(checks) >= 20:
@@ -340,6 +396,10 @@ if __name__ == "__main__":
                           np.tile(np.eye(4), (3, 1, 1)), np.tile([[180, 0, 112], [0, 180, 112], [0, 0, 1]], (3, 1, 1)))
         if result.shape != (3, 224, 224) or not np.isfinite(result).all():
             raise RuntimeError("Invalid depth output")
+        if (ENGINE / scan_vision.WEIGHTS).is_file():
+            import torch
+            with torch.inference_mode():
+                scan_vision.detector(ENGINE)([torch.zeros((3, 224, 224), device="cuda")])
     elif sys.argv[1:] == ["--compare"]:
         from scan_metrics import compare
         result = compare(Path("dataset/images"), Path("control"), Path("eval_1500"), every=5)

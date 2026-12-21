@@ -149,6 +149,18 @@ test('The path uses the full PLY bounds, selects at most 24 stops and preserves 
   assert.deepEqual(result.views[0].target,[-.5,0,-.08]);
   assert.equal(result.views.at(-1).name,'Foto 80');
   assert.deepEqual(result.views.map(v=>v.name),result.frames.map(p=>'Foto '+(p.index+1)));
+  const pin={label:'Silla',position:[0,1,-2],confidence:.96,views:[1,2,3],pinViews:[1,2],support:23};
+  const tagged=await fittedRoute(file,poses,false,[pin,{...pin,position:[0,0,1]},
+    {...pin,position:[Infinity,1,2]},{...pin,views:[1,1]}, {...pin,pinViews:[2,3]},
+    {...pin,pinViews:[2,4]}, {...pin,label:'<script>'}, {...pin,support:3}]);
+  const cards=tagged.views.flatMap(v=>v.cards||[]);
+  assert.equal(cards.length,1);
+  assert.equal(cards[0].title,'Silla');
+  assert.deepEqual(cards[0].pin,[-.5,.05,-.1]);
+  assert.deepEqual(cloud.normalize({asset:'capture',up:'y',views:tagged.views}).views[0].cards,cards);
+  const calibrated=poses.map(p=>({...p,width:400,height:500,intrinsics:[120,120,200,250],right:[1,0,0],up:[0,1,0]}));
+  const visible=await fittedRoute(file,calibrated,false,[pin,{...pin,position:[17,2,-2]}]);
+  assert.deepEqual(visible.markers,[{view:0,index:0,uv:[.5,.38]}]);
   await assert.rejects(fittedRoute(file,[poses[0],poses[0]]),/Trayectoria/);
 });
 
@@ -210,6 +222,16 @@ test('IA conserva la geometría CPU, rechaza informes incompletos y respeta la c
   await pipeline.visualModel(job,run);
   assert.deepEqual(job.stats.neural,report);
   assert.equal(job.output,'gaussian');
+  const object={label:'Sofá',position:[1,2,3],views:[2,3,5],pinViews:[2,5],support:12,confidence:.93};
+  report.vision={model:'Mask R-CNN v2',frames:9,objects:[object,{...object,pinViews:[4,5]}],flat:['Televisor','<img>']};
+  const withMasks=newJob();
+  await pipeline.visualModel(withMasks,run);
+  assert.deepEqual(withMasks.stats.neural.vision.objects,[object]);
+  assert.deepEqual(withMasks.stats.neural.vision.flat,['Televisor']);
+  report.vision.frames=5;
+  await pipeline.visualModel(withMasks,run);
+  assert.equal(withMasks.stats.neural.vision.unavailable,true);
+  assert.equal(withMasks.output,'gaussian');
   for(const task of [run,async()=>{throw Error('CUDA');}]){
     report.used=2;
     const fallback=newJob();
@@ -229,7 +251,7 @@ test('IA compara el mismo conjunto y vuelve a entrenar la variante ganadora con 
   const {send}=service(t,async()=>{});
   assert.equal((await send('GET')).neuralFit,true);
   const create=opts=>send('POST','',{profile:'neuralFit',total:15,...opts});
-  for(const opts of [{mode:'sphere'},{output:'points'},{total:9}])await assert.rejects(create(opts),e=>e.status===400);
+  for(const opts of [{mode:'sphere'},{output:'points'},{total:9},{autoDetail:1},{profile:'sweep',autoDetail:true}])await assert.rejects(create(opts),e=>e.status===400);
   assert.equal((await create({mode:'aerial'})).profile,'neuralFit');
   for(const [candidate,improved,winner] of [
     [[28.2,.86],[2,3],'seeded'],[[27,.86],[2,3],'dataset'],[[29,.84],[2,3],'dataset'],[[29,.86],[3,1],'dataset']
@@ -255,6 +277,18 @@ test('IA compara el mismo conjunto y vuelve a entrenar la variante ganadora con 
     assert.equal(job.stats.comparison.seeded,winner==='seeded');
     assert(!calls[4].includes('--eval-every'));
     assert.equal(job.stats.trainingSteps,1500);
+  }
+  for(const fallback of [true,false]){
+    const job={dir:temporary(t),profile:'neuralFit',autoDetail:true,output:'gaussian',stats:{aligned:12}},calls=[];
+    await pipeline.visualModel(job,async(j,program,args)=>{
+      if(args.includes('--seed'))throw Error('Optional depth unavailable');
+      calls.push(args);
+      if(fallback&&args.includes('6000'))throw Error('GPU memory');
+    });
+    assert.equal(job.stats.trainingSteps,fallback?1500:6000);
+    assert.equal(!!job.stats.compactFallback,fallback);
+    assert.equal(calls[0][calls[0].indexOf('--max-resolution')+1],'3072');
+    assert.equal(job.output,'gaussian');
   }
   for(const aligned of [9,13]){
     const job={dir:temporary(t),profile:'neuralFit',output:'gaussian',stats:{aligned}},calls=[];

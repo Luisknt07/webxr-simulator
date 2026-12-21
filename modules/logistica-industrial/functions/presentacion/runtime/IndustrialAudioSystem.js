@@ -18,7 +18,8 @@ function deviceVolume() {
 function visible(object) { for (let node = object; node; node = node.parent) if (!node.visible) return false; return true; }
 function setParam(param, value, now, smooth = .035) {
   if (!param || !Number.isFinite(value)) return;
-  if (param.cancelScheduledValues) param.cancelScheduledValues(now);
+  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now);
+  else if (param.cancelScheduledValues) param.cancelScheduledValues(now);
   if (param.setTargetAtTime) param.setTargetAtTime(value, now, smooth); else param.value = value;
 }
 function disconnect(node) { if (node && node.disconnect) { try { node.disconnect(); } catch (_) { /* Already disconnected. */ } } }
@@ -116,7 +117,16 @@ export default class IndustrialAudioSystem {
     const tour=this.cloudTour||this.ctx.panoramaTour;
     const override=this.ambienceEnabled && tour?.active ? tour.background : null;
     if(this.tourTrack!==override){
+      // Different stops build fresh metadata for the same sound. Keep the
+      // source clock running and ramp only the level, rate and position.
+      const before=this.tourTrack;
       this.tourTrack=override;
+      if(before&&override&&this.tourTracks.length&&before.ambientLoop!==false&&override.ambientLoop!==false&&
+          before.ambientSound===override.ambientSound&&before.ambientPreset===override.ambientPreset&&
+          !!before.origin===!!override.origin){
+        this.tourTracks[0].track=override;
+        return this.tourTracks;
+      }
       this.tourTracks=override && override.ambientPreset!=='off'
         ? [{id:'tour:'+ ++this.sequence,ambient:true,track:override,completed:false}]
         : [];
@@ -212,8 +222,10 @@ export default class IndustrialAudioSystem {
     [voice.source, voice.filter, voice.gain, voice.panner].forEach(disconnect); this.voices.delete(voice.id);
   }
   _release(voice) {
-    if (voice.releasing) return; voice.releasing = true; voice.endAt = this.context.currentTime + .06;
-    setParam(voice.gain.gain, 0, this.context.currentTime, .015);
+    if (voice.releasing) return; voice.releasing = true;
+    const fade=voice.tour ? .026:.015;
+    voice.endAt = this.context.currentTime + (voice.tour ? .18:.06);
+    setParam(voice.gain.gain, 0, this.context.currentTime, fade);
     try { voice.source.stop(voice.endAt); } catch (_) { this._destroy(voice); }
   }
   _stats() {
@@ -305,6 +317,8 @@ export default class IndustrialAudioSystem {
       if (!volume || emitter.completed || this.ambienceMuted) continue;
       const asset = track.ambientSound || '';
       const fallback = this.failed.has(asset) && this.ctx.roomAmbience?.recordingGain?.(asset);
+      // A missing tour recording must not introduce a synthetic fan noise.
+      if(fallback&&tour?.active)continue;
       const preset = fallback ? 'ventilation' : track.ambientPreset || 'warehouse';
       const rate = track.ambientRate ?? 1;
       emitter.config = {asset:fallback ? '' : asset, preset, volume, playbackRate:rate, loop:track.ambientLoop !== false, refDistance:1, range:1000};
@@ -371,7 +385,7 @@ export default class IndustrialAudioSystem {
     source.connect(filter); filter.connect(gain);
     if (panner) { panner.panningModel = emitter.ambient ? 'HRTF' : 'equalpower'; panner.distanceModel = 'linear'; panner.refDistance = emitter.zone ? 1 : emitter.config.refDistance; panner.maxDistance = emitter.zone ? 1000 : emitter.config.range; panner.rolloffFactor = emitter.zone || emitter.ambient ? 0 : 1; gain.connect(panner); panner.connect(this.master); }
     else gain.connect(this.master);
-    const voice = {id: key, signature, source, gain, filter, panner, loop, distance: value.distance, endAt: loop ? 0 : context.currentTime + buffer.duration / clamp(state.rate, .25, 3)};
+    const voice = {id: key, signature, source, gain, filter, panner, loop, tour:emitter.ambient&&emitter.id.startsWith('tour:'), distance: value.distance, endAt: loop ? 0 : context.currentTime + buffer.duration / clamp(state.rate, .25, 3)};
     this.voices.set(key, voice); source.onended = () => {
       if (emitter.ambient && !source.loop && !voice.releasing) emitter.completed = true;
       this._destroy(voice);
@@ -382,7 +396,7 @@ export default class IndustrialAudioSystem {
   _update(voice, value) {
     const now = this.context.currentTime; voice.distance = value.distance;
     const trim = value.emitter.ambient && this.ctx.roomAmbience?.recordingGain?.(voice.signature) || 1;
-    setParam(voice.gain.gain, clamp(value.gain) * trim, now); setParam(voice.source.playbackRate, clamp(value.state.rate, .25, 3), now, .07);
+    setParam(voice.gain.gain, clamp(value.gain) * trim, now, voice.tour ? .055 : .035); setParam(voice.source.playbackRate, clamp(value.state.rate, .25, 3), now, .07);
     if (voice.panner && (value.emitter.object || value.emitter.track?.origin)) {
       if(value.emitter.ambient){
         const {yaw,pitch}=value.emitter.track.origin;

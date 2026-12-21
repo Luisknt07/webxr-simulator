@@ -79,6 +79,14 @@ async function runtime() {
   assert(directional);assert.equal(directional.gain.gain.value,.2);
   assert(Math.abs(directional.panner.positionX.value-3)<.01);
   assert(!audio.voices.has('loop:ambient:hall'));
+  const tourStarts=audio.stats.starts;
+  tour.background={...tour.background,ambientVolume:.2,origin:{yaw:30,pitch:0}};
+  settle();
+  assert.equal(audio.stats.starts,tourStarts,'Moving between two stops must not restart the same loop.');
+  assert.equal(audio.voices.get(directional.id),directional);
+  assert.equal(directional.gain.gain.value,.1);
+  assert(Math.abs(directional.panner.positionX.value-1.5)<.01);
+  tour.background={...tour.background,ambientVolume:.4,origin:{yaw:90,pitch:0}};
   tour.base=-90;tour.ui.cards.playing=true;settle();
   assert(Math.abs(directional.panner.positionZ.value+3)<.01);
   assert(Math.abs(directional.gain.gain.value-.052)<.001);

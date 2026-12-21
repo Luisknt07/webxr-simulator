@@ -1,4 +1,4 @@
-import {blendPose,overviewPose,stationPose,nearbyView,screenPoint,surveyFrame,track} from '../../packages/scene-capture/SceneWalk.mjs';
+import {blendPose,overviewPose,stationPose,turnPair,screenPoint,surveyFrame,track} from '../../packages/scene-capture/SceneWalk.mjs';
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -61,7 +61,8 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   const listen=(el,name,fn)=>el.addEventListener(name,fn,{signal:life.signal,passive:false});
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let t=clamp(initial,0,end),yaw=0,pitch=0,zoom=1,playing=false,visible=true;
-  if(restore)({yaw,pitch,zoom,visible}=restore);
+  let stable=false;
+  if(restore)({yaw,pitch,zoom,visible,stable=false}=restore);
   let last,transition,pose,requestId,beforeGap=false;
   const prevTab=canvas.getAttribute('tabindex');
   canvas.tabIndex=0;
@@ -69,7 +70,7 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   function pause(){
     playing=false;last=undefined;transition=null;beforeGap=false;request();
   }
-  function reset(){pause();yaw=pitch=0;zoom=1;}
+  function reset(){pause();yaw=pitch=0;zoom=1;stable=false;}
   function outside(){reset();overview=true;}
   function go(value,animate=true){
     let target=clamp(value,0,end);
@@ -85,7 +86,7 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     if(!end)return;
     if(overview||t>=end)go(0);
     else if(route.breaks.has(Math.floor(t)+1))go(Math.floor(t)+1,false);
-    playing=true;last=undefined;request();
+    stable=true;playing=true;last=undefined;request();
   }
   function advance(now){
     let dt=last==null?0:clamp(now-last,0,100);
@@ -108,7 +109,7 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     const lens=Math.max(.64,Math.min(1.68,1.5*aspect));
     const focal=1.35*Math.min(1,aspect);
     let scale=overview?focal:lens;
-    pose=overview?overviewPose(frame,aspect,yaw,pitch):stationPose(stations,t,yaw,pitch);
+    pose=overview?overviewPose(frame,aspect,yaw,pitch):stationPose(stable?route.stable:stations,t,yaw,pitch);
     let entering=0;
     if(transition){
       const x=clamp((now-transition.start)/transition.duration,0,1);
@@ -119,10 +120,13 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     }
     pose.projection=[scale*zoom/aspect,scale*zoom];
     pose.overview=overview;pose.moving=!!(playing||transition||touches.size);
-    pose.station=overview||transition?c:nearbyView(stations,pose,c);
+    const turn=!overview&&!transition&&(Math.abs(yaw)>.001||Math.abs(pitch)>.001)?turnPair(stations,pose,c):null;
+    pose.station=turn?.pair[0]||c;
     pose.mix=overview?0:1-entering;
     pose.at=t;
-    pose.pair=pose.station===c?[stations[Math.floor(t)],stations[Math.ceil(t)]]:[pose.station,pose.station];
+    const alternate=turn&&(pose.station!==c||turn.weight>0);
+    pose.pair=alternate?turn.pair:[stations[Math.floor(t)],stations[Math.ceil(t)]];
+    pose.weight=alternate?turn.weight:t-Math.floor(t);
     render(pose);
     update(w,h,index);
     change(t,overview,playing);
@@ -216,9 +220,10 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
     }else return;
     e.preventDefault();
   });
+  listen(document,'visibilitychange',()=>{if(document.hidden)pause();});
   const resize=new ResizeObserver(request);resize.observe(stage);
   request();
-  return {go,play,pause,reset,outside,zoom:magnify,snapshot:()=>({yaw,pitch,zoom,visible}),get t(){return t;},get overview(){return overview;},
+  return {go,play,pause,reset,outside,zoom:magnify,snapshot:()=>({yaw,pitch,zoom,visible,stable}),get t(){return t;},get overview(){return overview;},
     show(value){layer.hidden=!value;if(!value)pause();else request();},
     dispose(){
       life.abort();cancelAnimationFrame(requestId);resize.disconnect();layer.remove();

@@ -5,13 +5,14 @@ import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capt
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {scanPanorama} from '../../packages/scene-capture/ScanPanorama.mjs';
 import {scanWalk} from './ScanWalk.js';
+import {bestRun} from '../../packages/scene-capture/SceneWalk.mjs';
 import {pointView} from './LivePointCloud.js';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {exportSurface,photoDetail,photoRelief,surfaceViewer} from '../../packages/scene-capture/PhotoSurface.mjs';
 
 // A separate pass over the originals. The quick preview and all the user's
 // files stay intact when this dialog is cancelled or tracking is insufficient.
-export function rebuild(session,{node,button},selected){
+export function rebuild(session,{node,button},selected,automatic=false){
   const dialog=node('dialog',undefined,document.body);
   dialog.className='st-survey st-scan-preview scan-model';
   dialog.setAttribute('aria-label','Reconstruir con originales');
@@ -48,11 +49,12 @@ export function rebuild(session,{node,button},selected){
   compare.name='scan-compare';compare.setAttribute('aria-pressed','false');
   const play=button(rail,'Recorrer',()=>{showPhoto(true);walk?.play();});
   play.name='scan-tour';play.className='primary';
-  let walk,expanded=false;
+  let walk,expanded=false,launch,interacted=false;
+  for(const type of ['pointerdown','keydown','wheel'])dialog.addEventListener(type,()=>{interacted=true;},{once:true});
   function expand(value){
     expanded=value;
     dialog.classList.toggle('scan-touring',value);
-    expandButton.textContent=value?'Reducir':'Ampliar';
+    expandButton.textContent=value?(automatic?'Opciones':'Reducir'):'Ampliar';
     expandButton.setAttribute('aria-pressed',String(value));
   }
   function pauseTour(){walk?.pause();}
@@ -67,7 +69,7 @@ export function rebuild(session,{node,button},selected){
     target.setAttribute('aria-label','Entorno 3D. Flechas para girar, W y S para desplazarte y espacio para recorrer.');
     toggle.textContent=photoLayer?'Ver solo malla':cloud?'Ver malla con textura':'Ver relieve fotográfico';
     walk=scanWalk({stage,canvas:target,stations,map,initial:previous?.t??station.selectedIndex,
-      overview:previous?.overview??true,restore:previous?.state,
+      overview:previous?.overview??!launch,restore:previous?.state,
       render:pose=>{
         if(cloud)pointViewer.navigate(pose);
         else viewer.navigate(photoLayer?pose:{...pose,mix:0},photoLayer?source:null,i=>session.assets.get(session.shots[i]).small,stations);
@@ -135,7 +137,8 @@ export function rebuild(session,{node,button},selected){
       station.replaceChildren();
       for(const {index,features} of aligned.stations)
         node('option','Vista '+(index+1)+(features<40?' · revisar':''),station).value=String(index);
-      station.value=String(group[0].index);
+      if(launch)station.selectedIndex=launch.start;
+      else station.value=String(group[0].index);
     }
     direction();
     if(!registered)return;
@@ -242,7 +245,7 @@ export function rebuild(session,{node,button},selected){
     finally{zip.disabled=false;}
   });
   zip.name='scan-model-zip';
-  node('small','Para alinear todas las fotos posibles y entrenar gaussianas 3D, abre el ZIP en Studio. Las fotos siguen en tu dispositivo hasta que elijas procesarlas allí.',aside);
+  node('small','El ZIP conserva la ruta para reconstrucción neuronal y detección de objetos en Studio con GPU. Tus fotos permanecen aquí hasta que elijas procesarlas en Studio.',aside);
   const footer=node('footer',undefined,dialog);
   const status=node('span','',footer);status.setAttribute('role','status');
   const save=button(footer,'Descargar GLB',async()=>{
@@ -380,11 +383,15 @@ export function rebuild(session,{node,button},selected){
         bounds={positions,count};
         detail.textContent+=' Entorno 3D suaviza la profundidad para la visita. Malla y Puntos conservan la reconstrucción.';
       }
+      if(launch&&shown)expand(true);
       openWalk(bounds,last,!!panorama);
+      const run=launch;launch=null;
       await rendering;
+      if(run&&run.end>run.start&&walk&&displayId===id&&!controller.signal.aborted&&
+          !interacted&&!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)walk.play();
     }catch(e){
       if(controller.signal.aborted||id!==displayId)return;
-      status.textContent=e.message;
+      launch=null;status.textContent=e.message;
       if(group[0].rgb){cloud=true;relief=false;selectPart();await display();}
     }
   }
@@ -410,7 +417,14 @@ export function rebuild(session,{node,button},selected){
       }
       if(controller.signal.aborted)return;
       partial=null;component=0;
-      reference=model.groups[0][0];
+      if(automatic&&cached&&model.registration){
+        for(const [i,part] of model.registration.entries()){
+          if(!model.groups[i]?.[0]?.transform||!part.stations?.length)continue;
+          const run=bestRun(part.stations);
+          if(!launch||run.score>launch.score){launch=run;component=i;}
+        }
+      }
+      reference=model.groups[component][0];
       cloud=!reference.transform&&!!reference.rgb;relief=false;
       selectPart();
       toggle.hidden=bar.hidden=canvas.hidden=save.hidden=false;loading.hidden=true;

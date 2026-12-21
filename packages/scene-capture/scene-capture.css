@@ -358,6 +358,9 @@
 .room-plan .room-sectors .measured::after { content:""; position:absolute; top:5px; right:5px; width:5px; height:5px; border-radius:50%; background:#003b44; }
 .room-compass i.measured { box-shadow:inset 0 -2px #169cff; }
 .st-guided .scan-intro { overflow:auto; justify-content:safe center; }
+.st-guided .scan-more { align-self:center; text-align:center; margin:12px 0 0; }
+.st-guided .scan-more summary { cursor:pointer; color:#a8fff1; padding:9px 6px; }
+.st-guided .scan-more[open] button { display:block; margin:auto; width:100%; }
 .st-guided .scan-intro [name=scan-room] { margin-top:6px; align-self:center; color:#092925; background:#78efd0; font-weight:700; }
 @media(max-width:580px){.scan-options .room-sectors {grid-template-columns:repeat(6,minmax(0,1fr));}}
 @media(max-height:660px){.st-guided .room-compass {bottom:34px;padding:4px;}.st-guided .scan-intro {inset:0 0 10%;}.st-guided .scan-intro p{font-size:12px;}}

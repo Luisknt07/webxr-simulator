@@ -211,8 +211,14 @@ void main(){
   gl_Position=vec4(vec2(a,y)*scale,z*1.002-.06,z);
   uv=texcoord;
 }`;
-const fragment=`
+const precision=`
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif`;
+const fragment=`
+${precision}
 uniform sampler2D photo;
 varying vec2 uv;
 void main(){gl_FragColor=texture2D(photo,uv);}`;
@@ -248,17 +254,19 @@ void main(){
   uv=texcoord;
 }`;
 const walkFragment=`
-precision mediump float;
+${precision}
 uniform sampler2D photo,detail,other;
 uniform vec2 lens,lensB;
-uniform float plane,opacity,amount;
+uniform mediump float plane;
+uniform float opacity,amount;
 varying vec3 ray,rayB;
 varying vec2 uv;
 vec4 projectImage(sampler2D tex,vec3 dir,vec2 f){
   vec2 q=dir.xy*f/max(.0001,-dir.z);
   float edge=.5-max(abs(q.x),abs(q.y));
-  if(dir.z>=0.||edge<=0.)return vec4(0.);
-  return vec4(texture2D(tex,.5+q).rgb,smoothstep(0.,.055,edge));
+  // Keep implicit derivatives valid where a projected photo ends.
+  vec3 color=texture2D(tex,.5+q).rgb;
+  return vec4(color,dir.z<0.?smoothstep(0.,.055,edge):0.);
 }
 void main(){
   vec4 a=projectImage(detail,ray,lens);
@@ -282,8 +290,12 @@ export {blendPose} from './SceneWalk.mjs';
 // One WebGL context for the review. Buffers and images are released when
 // switching components. No render loop while the user is stationary.
 export function surfaceViewer(canvas){
-  const gl=canvas.getContext('webgl',{alpha:false,antialias:true});
+  const options={alpha:false,antialias:true};
+  const modern=canvas.getContext('webgl2',options);
+  const gl=modern||canvas.getContext('webgl',options);
   if(!gl)throw Error('Este navegador no tiene WebGL activo. Puedes descargar el modelo GLB.');
+  const aniso=gl.getExtension('EXT_texture_filter_anisotropic');
+  const taps=aniso?Math.min(4,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
   function compile(vertex,fragment){
     const program=gl.createProgram();
     for(const [type,text] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
@@ -352,7 +364,7 @@ export function surfaceViewer(canvas){
       });
     }else frames=[];
     const camera=state.overview?null:state.station;
-    if(pending===camera||!source)return;
+    if(!source||pending===camera&&!state.moving)return;
     ++generation;clearTimeout(timer);pending=null;
     if(!camera||state.moving||camera===detail?.camera)return;
     const id=generation;
@@ -361,12 +373,13 @@ export function surfaceViewer(canvas){
       try{
         const image=await photograph(source(camera.index),Math.min(photoSide,gl.getParameter(gl.MAX_TEXTURE_SIZE)));
         try{
-          if(id!==generation)return;
+          if(id!==generation||world?.moving)return;
           if(detail)gl.deleteTexture(detail.texture);
           detail={camera,texture:uploadImage(image),time:performance.now()};
           repaint();
         }finally{image.width=1;}
       }catch{/* A failed full-size decode leaves the uploaded surfaces usable. */}
+      finally{if(id===generation)pending=null;}
     },120);
   }
   function walkDraw(){
@@ -426,11 +439,11 @@ export function surfaceViewer(canvas){
       const [first,second]=frames;
       if(first){
         const sharp=detail?.camera===station?detail:null;
-        let fraction=at-Math.floor(at),a=first,b=second;
+        let fraction=world.weight??(at-Math.floor(at)),a=first,b=second;
         if(sharp){
           const fade=Math.min(1,(performance.now()-sharp.time)/210);
           if(fade<1)repaint();
-          if(!world.moving){
+          if(first.camera===second?.camera&&!world.moving){
             a=station===first.camera?first:second;
             b=sharp;fraction=fade;
           }else if(sharp.camera===first.camera)a=sharp;
@@ -491,6 +504,14 @@ export function surfaceViewer(canvas){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
+    // Downsample before texture minification. Oblique walls otherwise
+    // shimmer with every small head turn, especially on high-DPI displays.
+    const power=n=>n>0&&!(n&(n-1));
+    if(modern||power(image.width)&&power(image.height)){
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      if(aniso&&taps>1)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,taps);
+    }
     return texture;
   }
   function prepare(m,image){

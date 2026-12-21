@@ -20,7 +20,7 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
   const zonePicker=node('select',undefined,zoneRow);zonePicker.setAttribute('aria-label','Zona de la habitación');
   const addZone=button(zoneRow,'+ Zona',()=>{
     if(zone>=room.archiveLimit)return;
-    zone=lastZone()+1;current=12;origin=null;enabled=true;draw(true);
+    zone=lastZone()+1;current=12;automaticOrigin=origin=null;enabled=true;draw(true);
   });
   const status=node('p','',panel);
   const actions=node('div',undefined,panel);
@@ -47,10 +47,12 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
     }
   }
   node('small','Gris · Sin foto. Ámbar · Una foto. Verde · Varias fotos. El punto indica que una toma participó en un tramo con profundidad estimada. Revisa los huecos en 3D.',panel);
-  button(panel,'Sin guía',()=>{enabled=false;off();close();});
+  button(panel,'Sin guía',()=>{optedOut=true;enabled=false;off();close();});
   button(panel,'Volver',close);
   let zone=1,enabled=false,current=12,origin=null,tracking=false,live=false,routeId,rev,last,received=false;
   let manual=false,attempted=false,timeout,depth=new Set();
+  let optedOut=false,automaticSensor=false,customResolution=false,sequence=0,automaticOrigin;
+  resolution.addEventListener('change',()=>{customResolution=true;});
   const lastZone=()=>session.route.log?.reduce((n,r)=>Math.max(n,r.aim?.[0]||0),0)||0;
   const onOrientation=e=>{
     if(!tracking||!enabled)return;
@@ -62,20 +64,23 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
     draw();
   };
   function off(){
+    ++sequence;
     clearTimeout(timeout);
     window.removeEventListener('deviceorientation',onOrientation);
     tracking=received=false;origin=null;
   }
-  async function activate(){
-    off();enabled=true;manual=false;attempted=true;
-    const motion=window.DeviceOrientationEvent,id=session.route.id;
+  async function activate(automatic=false){
+    off();optedOut=false;enabled=true;manual=false;attempted=true;
+    automaticSensor=automatic===true;
+    const motion=window.DeviceOrientationEvent,id=session.route.id,token=sequence;
     try{
       if(!motion||motion.requestPermission&&await motion.requestPermission()!=='granted')throw Error();
-      if(session.signal.aborted||id!==session.route.id||!panel.open)return;
+      if(token!==sequence||session.signal.aborted||id!==session.route.id||(!panel.open&&!automaticSensor))return;
+      if(automaticSensor)origin=automaticOrigin;
       tracking=true;
       window.addEventListener('deviceorientation',onOrientation);
-      timeout=setTimeout(()=>{if(!received){off();draw(true);}},2500);
-    }catch{/* Manual sector selection also works without hardware. */}
+      timeout=setTimeout(()=>{if(!received){off();if(automaticSensor)enabled=false;draw(true);}},2500);
+    }catch{if(token!==sequence)return;if(automaticSensor)enabled=false;}
     draw(true);
   }
   function open(){
@@ -91,7 +96,7 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
   function draw(force=false){
     if(!session.route||session.signal.aborted)return;
     if(routeId!==session.route.id){
-      off();manual=attempted=false;routeId=session.route.id;
+      off();automaticOrigin=null;manual=attempted=automaticSensor=optedOut=false;routeId=session.route.id;
       const previous=session.route.log?.findLast(r=>r.aim)?.aim;
       enabled=!!previous;zone=previous?.[0]||1;current=previous?.[1]??12;
     }
@@ -138,8 +143,21 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
     intro.textContent=enabled?ready?'Guía activa · '+describe(current):'Guía · Elegir dirección':'Habitación · 3 alturas';
   }
   zonePicker.onchange=()=>{zone=Number(zonePicker.value);enabled=true;draw(true);};
+  // Only a shutter gesture can request sensor permission. A missing sensor
+  // never blocks the camera or asks the visitor to classify every shot.
+  session.beginGuide=running=>{
+    if(!session.automaticFlow||optedOut)return;
+    if(!running&&!session.total&&!customResolution)
+      resolution.value=navigator.deviceMemory<=2?'1920':'4096';
+    if(!manual&&!tracking&&!attempted&&window.DeviceOrientationEvent)void activate(true);
+  };
   session.captureAim=()=>enabled&&(manual||received)?[zone,current]:undefined;
   return (stream,covered)=>{
+    if(live&&!stream&&automaticSensor&&!manual){
+      // Keep north stable when resuming this zone after inspecting a preview.
+      if(received)automaticOrigin=origin;
+      off();attempted=false;enabled=false;
+    }
     live=stream;
     if(covered)depth=new Set([...covered].map(i=>session.shots[i]));
     draw(!!covered);
