@@ -302,3 +302,43 @@
   .scan-twin :is(nav,footer>div) { gap:6px; }
   .scan-twin :is(select,button) { padding:5px 7px; }
 }
+
+/* Camera markers share projected coordinates with the 3D viewport. Keep
+   unoccupied pixels transparent to gestures on the underlying canvas. */
+.scan-model header [name=scan-expand] { order:-1; }
+.scan-model header div { order:-2; }
+.scan-model .scan-walk,.scan-twin .scan-walk { position:absolute; inset:0; overflow:hidden; pointer-events:none; font:600 13px/1.2 "Segoe UI",sans-serif; }
+.scan-walk > .walk-lines { width:100%; height:100%; }
+.scan-walk path { fill:none; stroke:#7affda; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+.walk-lines path { filter:drop-shadow(0 1px 2px #00242b); }
+.walk-lines { position:absolute; left:0; top:0; }
+.walk-lines path.leaders { stroke-width:1.5; stroke:#efffff; }
+.scan-walk circle { fill:#16313b; stroke:#abffe8; stroke-width:1.6; }
+.scan-walk .walk-here { fill:#fff0aa; stroke:#0d2934; stroke-width:2; }
+.scan-walk .walk-cone { fill:#ffcc65a6; stroke:#ffdc86; stroke-width:1; }
+.scan-walk :is(button,input) { position:absolute; pointer-events:auto; touch-action:manipulation; }
+:is(.scan-model,.scan-twin) .scan-walk button { background:#09202ce8; color:#f6fbfd; border:1px solid #b4e2ed91; box-shadow:0 2px 8px #05151c45; border-radius:12px; min-height:40px; padding:7px 12px; font-size:13px; }
+.scan-walk [name=scan-enter] { left:9px; top:9px; }
+.scan-walk [name=scan-path] { right:9px; top:9px; }
+:is(.scan-model,.scan-twin) .scan-walk [name=scan-path][aria-pressed=true] { border-color:#80f3d6; color:#91fce1; }
+:is(.scan-model,.scan-twin) .scan-walk:not(.is-inside) [name=scan-enter] { color:#092b30; background:#7bead1; }
+:is(.scan-model,.scan-twin) .scan-walk .walk-pin { left:-19px; top:-19px; border-radius:50%; width:38px; min-height:38px; border:2px solid #96ffe5; padding:0; font-size:14px; font-variant-numeric:tabular-nums; }
+:is(.scan-model,.scan-twin) .scan-walk .walk-pin[aria-current=true] { background:#ffda89; color:#112c32; border-color:#fff3cd; }
+.scan-walk .walk-pin:after { position:absolute; inset:-5px; content:""; }
+:is(.scan-model,.scan-twin) .scan-walk [name=scan-map] { left:9px; bottom:48px; width:clamp(80px,min(23vw,13dvh),132px); aspect-ratio:1; padding:0; overflow:hidden; background-color:#061e29e6; background-image:linear-gradient(#9bcfdb16 1px,transparent 1px),linear-gradient(90deg,#9bcfdb16 1px,transparent 1px); background-size:20% 20%; }
+.scan-walk [name=scan-map] svg { display:block; width:100%; }
+.scan-model .scan-walk [name=scan-progress] { bottom:5px; left:8px; width:calc(100% - 16px); margin:0; padding:0 10px; min-height:36px; accent-color:#79efcf; border:none; border-radius:12px; background:#09202cd9; cursor:pointer; touch-action:none; }
+.scan-walk .walk-note { background:#081d29ea; color:#fff0c2; position:absolute; left:50%; top:38%; transform:translate(-50%,-50%); width:max-content; max-width:72%; padding:10px; text-align:center; border-radius:8px; }
+.scan-twin .scan-walk [name=scan-map] { bottom:8px; }
+.scan-twin .scan-walk :focus-visible { outline:2px solid #aaffeb; outline-offset:2px; }
+@media (max-width:740px) {
+  .scan-model:not(.scan-touring)[open] { grid-template-rows:auto minmax(0,1fr) minmax(0,18dvh) auto; }
+  .scan-model.scan-touring[open] { grid-template-rows:auto minmax(0,1fr); }
+  .scan-model main.has-stations>small { font-size:12px; line-height:1.2; }
+  .scan-model footer span:not(:empty) { font-size:12px; }
+  .scan-model aside { padding:8px; }
+}
+@media (max-height:560px) {
+  .scan-model main.has-stations { grid-template-rows:auto minmax(0,1fr) auto; }
+  .scan-model main.has-stations>small { display:none; }
+}

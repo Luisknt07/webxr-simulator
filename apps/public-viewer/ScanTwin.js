@@ -1,5 +1,6 @@
 // Local STWIN preview. Read only the explicitly selected PLY and its camera
 // photographs. Never resolve URLs, user markup or media outside this file.
+import {scanWalk} from './ScanWalk.js';
 import * as THREE from 'three';
 import {GaussianSurface} from '../../packages/render-three/src/GaussianSurface.js';
 import {developUniforms} from '../../packages/render-three/src/ScanDevelop.mjs';
@@ -76,7 +77,7 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
   Object.assign(slider,{id:'scan-scrub',type:'range',min:'0',max:String(views.length-1),step:'.001'});
   label.htmlFor=slider.id;
   const prev=control(nav,'Anterior',()=>jump(Math.ceil(t)-1));
-  const play=control(nav,'Recorrer',()=>{if(playing)pause();else{if(t>=views.length-1)t=0;reset();playing=true;last=performance.now();play.textContent='Pausar';draw();}});
+  const play=control(nav,'Recorrer',()=>walk?.play());
   const next=control(nav,'Siguiente',()=>jump(Math.floor(t)+1));
   control(nav,'Centrar',reset);
   const links=add(footer,'div');
@@ -88,35 +89,31 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
   if(geometry)download(geometry,'Descargar nube PLY');
   const help=add(links,'small','Escala relativa');
   const lifecycle=new AbortController();
-  let renderer,surface,points,resize,frame,playing=false,last=0,loaded=false;
-  let t=clamp(start??0,0,views.length-1),yaw=0,pitch=0,zoom=1,photoUrl,photoIndex;
+  let renderer,surface,points,walk;
+  let t=clamp(start??0,0,views.length-1),photoUrl,photoIndex;
   const world=new THREE.Scene(),camera=new THREE.PerspectiveCamera(65,1,.00005,64);
-  const active=new Map();
+  const rotation=new THREE.Matrix4();
   function close(){
     if(lifecycle.signal.aborted)return;
     lifecycle.abort();signal?.removeEventListener('abort',close);
-    cancelAnimationFrame(frame);resize?.disconnect();surface?.dispose();
+    walk?.dispose();surface?.dispose();
     points?.geometry.dispose();points?.material.dispose();renderer?.dispose();renderer?.forceContextLoss();
     if(photoUrl)URL.revokeObjectURL(photoUrl);
     urls.forEach(url=>URL.revokeObjectURL(url));dialog.close();dialog.remove();
   }
-  function pause(){playing=false;last=0;play.textContent='Recorrer';draw();}
-  function reset(){yaw=pitch=0;zoom=1;draw();}
-  function jump(x){pause();t=clamp(x,0,views.length-1);reset();}
-  function draw(){if(loaded&&!frame&&!lifecycle.signal.aborted)frame=requestAnimationFrame(render);}
-  function render(now){
-    frame=null;
-    if(playing){
-      if(last)t=Math.min(views.length-1,t+clamp(now-last,0,650)/950);
-      last=now;
-      if(t>=views.length-1)pause();else draw();
-    }
-    const i=Math.floor(t),p=views[i],q=views[i+1]||p,r=t-i;
-    slider.value=t;label.textContent='Vista '+(Math.round(t)+1)+' / '+views.length;
+  function reset(){walk?.reset();}
+  function jump(x){
+    t=clamp(x,0,views.length-1);
+    if(walk)walk.go(t);
+    else display(t,false,false);
+  }
+  function display(time,overview,playing){
+    t=time;
+    slider.value=t;
+    label.textContent='Vista '+(Math.round(t)+1)+' / '+views.length;
     prev.disabled=t<=0;next.disabled=t>=views.length-1;
-    const image=mode.value==='photo';
-    photo.hidden=!image;canvas.hidden=image;
-    if(image){
+    play.textContent=playing?'Pausar':'Recorrer';
+    if(mode.value==='photo'){
       const k=Math.round(t);
       if(k!==photoIndex){
         photoIndex=k;
@@ -125,48 +122,55 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
         if(views[k].photo)photo.src=photoUrl=URL.createObjectURL(views[k].photo);
         status.textContent=views[k].photo?'Referencia fotográfica':'Esta vista no tiene foto.';
       }
-      return;
     }
+  }
+  function render(pose){
+    if(mode.value==='photo')return;
     const splat=mode.value==='model';
     if(surface)surface.mesh.visible=splat;
     points.visible=!splat;
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h)return;
-    const f=p.lens.map((x,j)=>x*(1-r)+q.lens[j]*r);
-    const aspect=f[0]/f[1];
-    const height=Math.min(h,w/aspect),width=height*aspect;
-    const scale=Math.min(2,devicePixelRatio||1,Math.sqrt((playing||active.size?660000:1600000)/(width*height)));
-    const sw=Math.round(width*scale),sh=Math.round(height*scale);
+    const density=Math.min(2,devicePixelRatio||1,Math.sqrt((pose.moving?660000:1600000)/(w*h)));
+    const sw=Math.round(w*density),sh=Math.round(h*density);
     if(canvas.width!==sw||canvas.height!==sh)renderer.setSize(sw,sh,false);
-    canvas.style.width=width+'px';canvas.style.height=height+'px';
-    camera.aspect=aspect;camera.fov=2*Math.atan(f[1])*180/Math.PI;camera.zoom=zoom;
-    camera.position.copy(p.pos).lerp(q.pos,r);camera.up.copy(p.up).lerp(q.up,r).normalize();
-    camera.lookAt(p.direction.clone().lerp(q.direction,r).add(camera.position));
-    camera.rotateY(yaw);camera.rotateX(pitch);camera.updateProjectionMatrix();
+    canvas.style.width=w+'px';canvas.style.height=h+'px';
+    camera.aspect=w/h;camera.fov=2*Math.atan(1/pose.projection[1])*180/Math.PI;
+    camera.position.fromArray(pose.eye);
+    const m=pose.view;
+    camera.quaternion.setFromRotationMatrix(rotation.set(
+      m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,0,0,0,1));
+    camera.updateProjectionMatrix();
     if(splat){
-      surface.engine.uniforms.density.value=sh*zoom/(2*f[1]);
+      surface.engine.uniforms.density.value=sh*pose.projection[1]/2;
       surface.update(camera);
-    }else points.material.size=clamp(3*scale*zoom,2,10);
+    }else points.material.size=clamp((pose.overview?1.65:3)*density*Math.sqrt(pose.projection[1]),1.5,10);
     renderer.render(world,camera);
     status.textContent=splat?'Modelo 3D · '+surface.order.count.toLocaleString('es-EC')+' gaussianas':
       (geometry||!surface?'Nube 3D · ':'Centros de gaussianas · ')+points.geometry.attributes.position.count.toLocaleString('es-EC')+' puntos';
   }
-  function updateZoom(f){zoom=clamp(zoom*f,1,4);draw();}
-  const gap=()=>{const [a,b]=active.values();return Math.hypot(a.x-b.x,a.y-b.y);};
-  canvas.onpointerdown=e=>{pause();canvas.setPointerCapture(e.pointerId);active.set(e.pointerId,e);};
-  canvas.onpointermove=e=>{
-    const before=active.get(e.pointerId);if(!before)return;
-    const distance=active.size===2?gap():0;
-    active.set(e.pointerId,e);
-    if(distance>4){updateZoom(gap()/distance);return;}
-    const bound=mode.value==='model'? .35 : 1.4;
-    yaw=clamp(yaw+(e.x-before.x)*1.2/canvas.clientWidth,-bound,bound);
-    pitch=clamp(pitch+(e.y-before.y)*1.2/canvas.clientHeight,-bound,bound);draw();
+  mode.onchange=()=>{
+    const image=mode.value==='photo';
+    photo.hidden=!image;canvas.hidden=image;
+    walk?.show(!image);
+    if(image)display(t,false,false);
+    else photoIndex=null;
   };
-  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{active.delete(e.pointerId);draw();};
-  canvas.onwheel=e=>{e.preventDefault();updateZoom(Math.exp(-.001*e.deltaY));};
-  mode.onchange=()=>{jump(Math.round(t));};
-  slider.oninput=()=>jump(+slider.value);
+  function startWalk(cloud){
+    const stations=views.map(({pos,direction,up,lens},index)=>{
+      const z=direction.clone().negate();
+      if(z.lengthSq()<.01)z.set(0,0,1);
+      const x=new V().crossVectors(up,z);
+      if(x.lengthSq()<.0001)x.crossVectors(Math.abs(z.y)>.9?new V(1,0,0):new V(0,1,0),z);
+      x.normalize();
+      const y=new V().crossVectors(z,x);
+      const basis=['x','y','z'].map(k=>[x[k],y[k],z[k]]);
+      return {index,width:lens[0]*2,height:lens[1]*2,focal:1,
+        transform:{offset:pos.toArray(),scale:clamp(pos.length(),.12,1),basis}};
+    });
+    walk=scanWalk({stage,canvas,stations,slider,map:{positions:cloud.position,count:cloud.position.length/3},
+      initial:t,overview:start==null,render,change:display});
+  }
   dialog.oncancel=e=>{e.preventDefault();close();};
   dialog.onkeydown=e=>e.stopPropagation();
   signal?.addEventListener('abort',close,{once:true});
@@ -205,8 +209,13 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
     if(!gl)help.textContent='Activa WebGL 2 para ver el modelo.';
     if(lifecycle.signal.aborted)return;
     footer.hidden=mode.hidden=false;
-    play.disabled=slider.disabled=views.length<2;
-    resize=new ResizeObserver(draw);resize.observe(stage);loaded=true;draw();exit.focus();
+    play.disabled=!gl||views.length<2;slider.disabled=views.length<2;
+    if(gl)startWalk(cloud);
+    else{
+      slider.oninput=()=>jump(+slider.value);
+      mode.onchange();
+    }
+    exit.focus();
   }catch(e){
     close();if(e.name!=='AbortError')throw e;
   }

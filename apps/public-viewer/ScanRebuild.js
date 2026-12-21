@@ -3,6 +3,8 @@ import {depthVersion} from '../../packages/scene-capture/ScanRoutes.mjs';
 import {saveScene,sceneCameras,textureChoice} from '../../packages/scene-capture/ScanScene.mjs';
 import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
+import {scanPanorama} from '../../packages/scene-capture/ScanPanorama.mjs';
+import {scanWalk} from './ScanWalk.js';
 import {pointView} from './LivePointCloud.js';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {exportSurface,photoDetail,photoRelief,surfaceViewer} from '../../packages/scene-capture/PhotoSurface.mjs';
@@ -20,12 +22,12 @@ export function rebuild(session,{node,button},selected){
   const main=node('main',undefined,dialog),bar=node('div',undefined,main);
   const mode=node('select',undefined,bar);
   mode.name='scan-view-mode';mode.setAttribute('aria-label','Representación del modelo');
-  for(const [value,label] of [['scene','Escena 3D'],['points','Puntos'],['mesh','Malla']])
+  for(const [value,label] of [['scene','Entorno 3D'],['points','Puntos'],['mesh','Malla']])
     node('option',label,mode).value=value;
   const parts=node('select',undefined,bar);
   parts.name='scan-parts';parts.setAttribute('aria-label','Superficie');
-  const inspect=button(bar,'Ver solo malla',()=>toggle.click());
-  inspect.name='scan-inspect';inspect.hidden=true;
+  const expandButton=button(header,'Ampliar',()=>expand(!expanded));
+  expandButton.name='scan-expand';expandButton.hidden=true;
   button(bar,'−',()=>active()?.zoom(.8));
   button(bar,'+',()=>active()?.zoom(1.25));
   button(bar,'Centrar',()=>active()?.reset());
@@ -33,7 +35,7 @@ export function rebuild(session,{node,button},selected){
   const canvas=node('canvas',undefined,stage);
   const points=node('canvas',undefined,stage);
   const pointViewer=pointView(points),fusion=new PhotoMap();
-  const active=()=>cloud?pointViewer:viewer;
+  const active=()=>walk||(cloud?pointViewer:viewer);
   const loading=node('div',undefined,stage);loading.className='scan-building';
   const thumb=node('img',undefined,loading);thumb.alt='Foto de referencia';
   const label=node('p','',loading),progress=node('progress',undefined,loading);
@@ -44,76 +46,51 @@ export function rebuild(session,{node,button},selected){
   const forward=button(rail,'›',()=>move(1));forward.setAttribute('aria-label','Cámara siguiente');
   const compare=button(rail,'Ver foto',()=>showPhoto(!picture.hidden));
   compare.name='scan-compare';compare.setAttribute('aria-pressed','false');
-  const play=button(rail,'Recorrer',()=>playing?pauseTour():playTour());
+  const play=button(rail,'Recorrer',()=>{showPhoto(true);walk?.play();});
   play.name='scan-tour';play.className='primary';
-  let playing=false,touring=false,runId=0,animation,elapsed=0,picked=false;
-  function pauseTour(){
-    ++runId;cancelAnimationFrame(animation);playing=false;play.textContent='Recorrer';
+  let walk,expanded=false;
+  function expand(value){
+    expanded=value;
+    dialog.classList.toggle('scan-touring',value);
+    expandButton.textContent=value?'Reducir':'Ampliar';
+    expandButton.setAttribute('aria-pressed',String(value));
   }
+  function pauseTour(){walk?.pause();}
   function leaveTour(){
-    pauseTour();touring=false;elapsed=0;viewer?.clearTour();
-    mode.hidden=false;parts.hidden=choices?.length===1;inspect.hidden=true;dialog.classList.remove('scan-touring');
+    walk?.dispose();walk=null;viewer?.clearTour();pointViewer.navigate(null);
   }
-  function tripHint(){
-    hint.textContent='La foto completa los huecos de la malla. Elige Puntos para revisar la profundidad estimada.';
-    toggle.textContent='Ver solo malla';
-  }
-  function failedTour(error){
-    leaveTour();
-    status.textContent=error.message||'Este dispositivo no pudo abrir la visita fotográfica.';
-  }
-  async function playTour(){
-    showPhoto(true);
-    if(cloud){
-      cloud=false;relief=false;selectPart();
-      void display();
-    }
-    if(!viewer||!shown)return;
-    if(!playing&&elapsed===0)viewer.reset();
-    if(!picked||station.selectedIndex===shown.stations.length-1){
-      station.selectedIndex=0;direction();elapsed=0;
-    }
-    if(!touring)viewer.reset();
-    mode.hidden=parts.hidden=true;inspect.hidden=false;dialog.classList.add('scan-touring');
-    picked=true;
-    playing=touring=true;
-    play.textContent='Pausar';
-    const id=++runId;
-    tripHint();
-    async function segment(){
-      if(id!==runId)return;
-      const a=selectedCamera,b=shown.stations[station.selectedIndex+1];
-      if(!b){pauseTour();return;}
-      const x=a.transform,y=b.transform;
-      const distance=Math.hypot(...x.offset.map((v,k)=>y.offset[k]-v))/x.scale;
-      const cosine=x.basis.reduce((n,row,k)=>n+row[2]*y.basis[k][2],0);
-      const cut=b.index-a.index>2||cosine<.94||distance>.25||Math.min(a.features,b.features)<40;
-      const duration=cut?900:Math.min(1550,480+3600*distance+1350*Math.acos(Math.min(1,cosine)));
-      try{
-        if(!await viewer.project(a,cut?a:b,source)||id!==runId)return;
-      }catch(e){if(id===runId)failedTour(e);return;}
-      let time;
-      function step(now){
-        if(id!==runId)return;
-        time??=now-elapsed;
-        elapsed=now-time;
-        const t=Math.min(1,elapsed/duration);
-        viewer.fraction(cut?0:t*t*(3-2*t));
-        if(t<1){animation=requestAnimationFrame(step);return;}
-        elapsed=0;station.selectedIndex++;direction();tripHint();
-        if(cut&&station.selectedIndex===shown.stations.length-1){
-          pauseTour();viewer.project(b,b,source).catch(failedTour);return;
-        }
-        void segment();
+  function openWalk(map,previous,panorama=false){
+    if(!shown)return;
+    const {stations}=shown;
+    const photoLayer=mode.value==='scene';
+    const target=cloud?points:canvas;
+    target.setAttribute('aria-label','Entorno 3D. Flechas para girar, W y S para desplazarte y espacio para recorrer.');
+    toggle.textContent=photoLayer?'Ver solo malla':cloud?'Ver malla con textura':'Ver relieve fotográfico';
+    walk=scanWalk({stage,canvas:target,stations,map,initial:previous?.t??station.selectedIndex,
+      overview:previous?.overview??true,restore:previous?.state,
+      render:pose=>{
+        if(cloud)pointViewer.navigate(pose);
+        else viewer.navigate(photoLayer?pose:{...pose,mix:0},photoLayer?source:null,i=>session.assets.get(session.shots[i]).small);
+      },
+      change:(t,overview,playing)=>{
+        const i=Math.round(t);
+        if(station.selectedIndex!==i){station.selectedIndex=i;direction();}
+        const text=playing?'Pausar':'Recorrer';
+        if(play.textContent!==text)play.textContent=text;
+        play.disabled=stations.length<2;
+        if(!picture.hidden)return;
+        const guidance=overview?(panorama?'Vista panorámica suavizada. Gira la escena o toca una parada para entrar.':'Gira el conjunto o toca un punto de la ruta para entrar.'):
+          photoLayer?'Arrastra para mirar alrededor. Las fotos completan el fondo donde falta malla.':
+          'Arrastra para mirar alrededor. Usa el mapa o la barra para desplazarte.';
+        if(hint.textContent!==guidance)hint.textContent=guidance;
       }
-      animation=requestAnimationFrame(step);
-    }
-    await segment();
+    });
   }
   const picture=node('img',undefined,stage);picture.hidden=true;picture.alt='Fotografía de referencia';
   const detailZoom=photoDetail(stage,picture,button,pauseTour);
   let selectedCamera,photoURL,shown;
   function showPhoto(hide){
+    walk?.show(hide);
     if(!hide)pauseTour();
     if(photoURL)URL.revokeObjectURL(photoURL);
     photoURL=null;
@@ -133,36 +110,35 @@ export function rebuild(session,{node,button},selected){
     const i=station.selectedIndex;
     back.disabled=i<=0;forward.disabled=i>=station.options.length-1;
     selectedCamera=shown.stations[i];
-    hint.textContent='Cámara '+(selectedCamera.index+1)+' · '+selectedCamera.features+' referencias verificadas'+
+    hint.textContent=selectedCamera.features==null?'Vista '+(selectedCamera.index+1)+' · Arrastra para girar.':'Cámara '+(selectedCamera.index+1)+' · '+selectedCamera.features+' referencias verificadas'+
       (selectedCamera.features<40?' · Comprueba el enfoque de esta foto.':' · Arrastra para girar.');
   }
   station.onchange=()=>{
-    pauseTour();elapsed=0;picked=true;direction();
+    direction();
     if(!picture.hidden)showPhoto(false);
-    if(cloud)pointViewer.set(fusion.map,selectedCamera);
-    else if(touring){tripHint();viewer.project(selectedCamera,selectedCamera,source).catch(failedTour);}
+    if(walk)walk.go(station.selectedIndex,picture.hidden);
+    else if(cloud)pointViewer.set(fusion.map,selectedCamera);
     else viewer?.look(selectedCamera);
   };
   function cameras(group){
-    const aligned=relief?null:model.registration?.[component];
+    const registered=model.registration?.[component];
+    const aligned=relief?null:registered||(group.every(m=>m.transform?.offset)?
+      {stations:[...group].sort((a,b)=>a.index-b.index)}:null);
     checkCoverage.hidden=!aligned?.stations.some(c=>c.evidence?.length===24);
     rail.hidden=!aligned;main.classList.toggle('has-stations',!!aligned);
+    expandButton.hidden=!aligned;
+    if(!aligned)expand(false);
     showPhoto(true);
-    if(!aligned){
-      shown=null;
-      // Even a single texture-mapped triplet has its central camera. Keep
-      // its real framing without presenting a fitted trajectory.
-      selectedCamera=!relief&&group[0].transform?group[0]:null;
-      return;
-    }
+    if(!aligned){shown=null;selectedCamera=null;return;}
     if(shown!==aligned){
-      shown=aligned;picked=false;
+      shown=aligned;
       station.replaceChildren();
       for(const {index,features} of aligned.stations)
         node('option','Vista '+(index+1)+(features<40?' · revisar':''),station).value=String(index);
       station.value=String(group[0].index);
     }
     direction();
+    if(!registered)return;
     const n=aligned.stations.length;
     const weak=aligned.stations.filter(s=>s.features<40).map(s=>s.index+1);
     detail.textContent=n+' de '+session.shots.length+' cámaras en este grupo · error mediano de reproyección '+
@@ -225,7 +201,7 @@ export function rebuild(session,{node,button},selected){
   });
   checkCoverage.name='scan-check-coverage';checkCoverage.hidden=true;
   const toggle=button(aside,'Ver malla 3D',()=>{
-    if(touring)leaveTour();
+    if(mode.value==='scene')relief=false;
     else if(cloud){cloud=false;relief=false;}
     else relief=!relief;
     selectPart();
@@ -337,6 +313,7 @@ export function rebuild(session,{node,button},selected){
   let displayId=0;
   async function display(sceneView=false){
     const id=++displayId;
+    const previous=walk&&{t:walk.t,overview:walk.overview,group:shown,state:walk.snapshot()};
     leaveTour();
     reference=choices[parts.selectedIndex];
     component=model.groups.findIndex(g=>g.includes(reference));
@@ -369,9 +346,11 @@ export function rebuild(session,{node,button},selected){
       const blend=group.reduce((sum,m)=>sum+(m.blended||0),0);
       detail.textContent+=' Alta calidad en '+n+' de '+group.length+' superficies · '+blend.toLocaleString('es-EC')+' colores combinados.';
     }
+    const map=group[0].rgb?fusion.sync(reconstructedGroup(group)):null;
+    const last=previous?.group===shown?previous:null;
     if(cloud){
-      const map=fusion.sync(reconstructedGroup(group));
-      pointViewer.set(map,selectedCamera||group[0]);
+      pointViewer.set(map,shown?null:selectedCamera||group[0]);
+      openWalk(map,last);
       stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+(selectedCamera?group.length+' superficies':photos.size+' fotos');
       if(!selectedCamera)detail.textContent='Puntos con profundidad estimada en tres vistas. Escala relativa. '+
         (model.groups.length===1?'Una nube enlazada.':model.groups.length+' nubes sin unión fiable. Elige una en la lista.');
@@ -387,15 +366,22 @@ export function rebuild(session,{node,button},selected){
     }
     try{
       viewer??=surfaceViewer(canvas);
-      const rendering=viewer.show(relief?[photoRelief(reference)]:group,source,selectedCamera);
-      if(sceneView&&selectedCamera){
-        touring=true;tripHint();
-        const map=fusion.sync(reconstructedGroup(group));
+      if(shown)viewer.startWalk();
+      const panorama=sceneView&&shown&&scanPanorama(map,group,shown.stations);
+      const rendering=viewer.show(panorama||(relief?[photoRelief(reference)]:group),source,selectedCamera);
+      if(sceneView&&selectedCamera&&map){
         stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+area+' % de cobertura media de malla';
-        // Show the registered photograph as soon as it decodes. The surfaces
-        // upload progressively. Inspection modes never draw the background.
-        await Promise.all([rendering,viewer.project(selectedCamera,selectedCamera,source)]);
-      }else await rendering;
+      }
+      let bounds=map||{positions:group[0].positions,count:group[0].count};
+      if(panorama){
+        const count=panorama.reduce((n,m)=>n+m.count,0);
+        const positions=new Float32Array(3*count);let k=0;
+        for(const m of panorama){positions.set(m.positions,k);k+=m.positions.length;}
+        bounds={positions,count};
+        detail.textContent+=' Entorno 3D suaviza la profundidad para la visita. Malla y Puntos conservan la reconstrucción.';
+      }
+      openWalk(bounds,last,!!panorama);
+      await rendering;
     }catch(e){
       if(controller.signal.aborted||id!==displayId)return;
       status.textContent=e.message;
@@ -408,7 +394,7 @@ export function rebuild(session,{node,button},selected){
   parts.onchange=()=>display(mode.value==='scene');
   async function build(cached,base){
     if(busy)return;
-    ++displayId;checkCoverage.hidden=true;leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
+    ++displayId;checkCoverage.hidden=expandButton.hidden=true;leaveTour();expand(false);busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
     initial=false;partial=null;loading.classList.remove('has-geometry');
     textures.parentElement.hidden=refine.hidden=true;
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
@@ -450,7 +436,7 @@ export function rebuild(session,{node,button},selected){
     }
   }
   dialog.onkeydown=e=>e.stopPropagation();
-  dialog.oncancel=e=>{e.preventDefault();if(touring)inspect.click();else close();};
+  dialog.oncancel=e=>{e.preventDefault();if(expanded)expand(false);else if(walk&&!walk.overview)walk.outside();else close();};
   session.signal.addEventListener('abort',close,{once:true});
   dialog.showModal();void build(true);
 }

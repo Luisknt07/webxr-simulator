@@ -1,3 +1,5 @@
+import {surveyFrame,overviewPose,screenPoint,stationPose,nearbyView,track} from '../../packages/scene-capture/SceneWalk.mjs';
+import {scanPanorama} from '../../packages/scene-capture/ScanPanorama.mjs';
 import {solveSweep,checkBundle,fuseSweep} from '../../packages/scene-capture/SweepAlignment.mjs';
 import {sector,sparseSector,extendSector,undoRepair,refineSector} from '../../packages/scene-capture/ScanRepair.mjs';
 import {sceneCameras,encodeScene} from '../../packages/scene-capture/ScanScene.mjs';
@@ -594,6 +596,73 @@ test('a missing intersection never connects unrelated cameras through timestamps
   }
   const result=checkBundle({poses,points,f:120},tracks,320,240);
   assert.deepEqual(result.map(g=>g.indices),[[0,1,2],[3,4,5]]);
+});
+
+test('orbital overview includes camera centres, and the route keeps clustered stops and gaps separate',()=>{
+  const basis=[[1,0,0],[0,1,0],[0,0,1]];
+  const stations=Array.from({length:160},(_,i)=>({index:i+(i>=80?5:0),transform:{
+    offset:[i*.001,.02*Math.sin(i),.012*Math.cos(i)],basis,scale:1}}));
+  const frame=surveyFrame(stations,new Float32Array([-.8,-.4,-1,.8,.4,-1.5,0,.1,-1]),3);
+  for(const aspect of [.55,1,2.4]){
+    const pose=overviewPose(frame,aspect);
+    const f=1.35*Math.min(1,aspect);
+    pose.projection=[f/aspect,f];
+    for(const {transform:{offset}} of stations){
+      assert.ok(screenPoint(pose,offset).every(v=>v>=0&&v<=1));
+      assert.ok(frame.locate(offset).every(v=>v>=-1e-7&&v<=1.000001));
+    }
+  }
+  const route=track(stations);
+  assert.deepEqual([...route.breaks],[80]);
+  assert.equal(route.stops.length,9);
+  assert.equal(route.stops[0],0);assert.equal(route.stops.at(-1),159);
+  assert.equal(new Set(route.stops).size,route.stops.length);
+  for(let i=1;i<160;i++)assert.ok(route.times[i]>route.times[i-1]);
+  const reverse={offset:[0,0,-1],basis:[[-1,0,0],[0,1,0],[0,0,-1]],scale:1};
+  const opposite=blendPose(reverse,reverse,0);
+  const local={transform:reverse},remote={transform:{...reverse,offset:[0,0,-4]}};
+  assert.equal(nearbyView([stations[0],remote],opposite,stations[0]),stations[0]);
+  assert.equal(nearbyView([stations[0],remote,local],opposite,stations[0]),local);
+  const middle=blendPose(stations[0].transform,reverse,.5);
+  assert.ok(middle.view.every(Number.isFinite));
+  assert.ok(Math.abs(middle.view[8])<1e-7);
+  const eye=stationPose(stations,75.5).eye;
+  assert.equal(eye[0],.0755);
+  assert.equal(screenPoint({eye:[0,0,0],view:basis.flat(),scale:1,projection:[1,1]},[0,0,1]),null);
+});
+
+test('the panoramic display fuses a compact sweep, rejects distant fragments and cannot leak into exports',()=>{
+  const positions=[];
+  for(let y=-40;y<=40;y++)for(let x=-48;x<=48;x++){
+    if(Math.abs(x)<7&&Math.abs(y)<10)continue;
+    positions.push(x*.012,y*.012,-1);
+  }
+  for(let i=0;i<140;i++)positions.push(.002*i,0,-8);
+  const map={positions:new Float32Array(positions),size:positions.length/3};
+  const group=[-.05,.05].map((x,index)=>({width:480,height:400,focal:360,index,
+    transform:{offset:[x,0,0],scale:1,basis:[[1,0,0],[0,1,0],[0,0,1]]}}));
+  const meshes=scanPanorama(map,group,group);
+  assert.equal(meshes.length,2);
+  for(const m of meshes){
+    assert.ok(m.visualOnly&&m.count>100);
+    assert.ok(m.triangles.every(k=>k<m.count));
+    assert.ok(m.uv.every(x=>x>=0&&x<=1));
+    for(let i=0;i<m.positions.length;i+=3){
+      const [x,y,z]=m.positions.subarray(i,i+3);
+      // Inside the measured rectangle the plane stays flat. Beyond it only
+      // the photo has support, and its temporary backing can curve.
+      if(Math.abs(x)<.57&&Math.abs(y)<.48)assert.ok(Math.abs(1+z)<.05);
+      assert.ok(Math.abs(1+z)<.1);
+      assert.ok(z<0&&Math.abs(x)<.8&&Math.abs(y)<.65);
+      assert.ok(Math.abs((x-m.transform.offset[0])/-z*m.focal/m.width+.5-m.uv[2*i/3])<.00001);
+    }
+  }
+  assert.throws(()=>surfaceGlb(meshes,[]),/visualizar/);
+  assert.ok(map.positions.includes(-8));
+  assert.ok(meshes.some(m=>m.positions.some((x,i,p)=>i%3===0&&Math.hypot(x,p[i+1])<.025)));
+  for(let k=0;k<map.positions.length;k+=3)assert.ok(Math.hypot(map.positions[k],map.positions[k+1])>.025||map.positions[k+2]===-8);
+  group[1].transform.offset=[2,0,0];
+  assert.equal(scanPanorama(map,group,group),undefined);
 });
 
 test('the photographic tour interpolates camera centres and preserves rigid axes',()=>{

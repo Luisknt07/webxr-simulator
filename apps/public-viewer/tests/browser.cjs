@@ -135,6 +135,27 @@ async function verifyScanner(b,fixture) {
   assert.equal(await b.evaluate('document.querySelector("[name=scan-station]").options.length'),5);
   assert.equal(await b.evaluate('document.querySelector("[name=scan-textures]").value'),'original');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-view-mode]").value'),'scene');
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-model .walk-pin:not([hidden])")'),'Missing projected waypoints.',8000);
+  await press('scan-expand');
+  const stop=await b.call(()=>{
+    const pin=document.querySelector('.scan-model .walk-pin:not([hidden])');
+    pin.click();return Number(pin.dataset.station);
+  });
+  await b.until(()=>b.call(i=>document.querySelector('[name=scan-station]').selectedIndex===i&&
+    !!document.querySelector('.scan-walk.is-inside'),stop),'The pin must enter the registered position.');
+  await press('scan-path');
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-map]").hidden'),'The path must be dismissible.');
+  await press('scan-path');
+  await b.call(()=>{
+    const range=document.querySelector('[name=scan-progress]');
+    range.value='1.5';range.dispatchEvent(new Event('input'));
+  });
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-station]").selectedIndex===2'),'Missing continuous camera interpolation.');
+  await press('scan-tour');
+  await b.until(()=>b.evaluate('Number(document.querySelector("[name=scan-progress]").value)>1.5'),'The continuous tour did not advance.');
+  await press('scan-enter');
+  await b.until(()=>b.evaluate('!document.querySelector(".scan-walk.is-inside")&&document.querySelector("[name=scan-tour]").textContent==="Recorrer"'),'Missing return to overview.');
+  await press('scan-expand');
   for(const layer of ['points','scene']){
     await b.call(value=>{
       const el=document.querySelector('[name=scan-view-mode]');
@@ -176,6 +197,9 @@ async function verifyScanner(b,fixture) {
   });
   await b.until(()=>b.evaluate('!!document.querySelector(".scan-twin[open] footer:not([hidden])")'),'Could not preview the saved scene.',20000);
   assert.equal(await b.evaluate('document.querySelector(".scan-twin select").value'),'points');
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-twin [name=scan-enter]")'),'No route on the re-opened point scene.');
+  await press('scan-enter');
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-twin .scan-walk.is-inside")'),'The saved route must be navigable.');
   await b.call(()=>{
     const mode=document.querySelector('.scan-twin select');
     mode.value='photo';mode.dispatchEvent(new Event('change'));

@@ -19,7 +19,7 @@ function bounds(map,path=[]){
 
 export function pointView(canvas){
   const context=canvas.getContext('2d',{alpha:false});
-  let map,frame,focus,image,depth,zoom=1,yaw=0,pitch=0,request,disposed;
+  let world,map,frame,focus,image,depth,zoom=1,yaw=0,pitch=0,request,disposed;
   let mode='rgb',path=[],weights,idle,interacting=false;
   const touch=new Map();
   function redraw(){
@@ -43,24 +43,26 @@ export function pointView(canvas){
     const n=map.size??map.count,vertices=map.positions,c=map.rgb,out=image.data;
     depth.fill(Infinity);
     for(let k=0;k<out.length;k+=4){out[k]=7;out[k+1]=20;out[k+2]=28;out[k+3]=255;}
-    const [mx,my,mz]=focus.center;
+    const [mx,my,mz]=world?.eye||focus.center;
+    const matrix=world?.view;
     const aligned=frame&&mode!=='path';
     const distance=aligned?1:focus.span*1.55;
-    const focal=zoom*(aligned?frame.focal*Math.min(w/frame.width,h/frame.height):Math.min(w,h)*1.25);
+    const focal=world?world.projection[1]*h*.5:zoom*(aligned?frame.focal*Math.min(w/frame.width,h/frame.height):Math.min(w,h)*1.25);
     const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-    const radius=Math.max(1,Math.min(5,Math.ceil(zoom*(aligned?focal/zoom*(frame.spacing||2)/frame.focal*.63:Math.min(w,h)/Math.sqrt(Math.max(6000,n))*.8))));
+    const radius=world?Math.min(5,Math.ceil(1.6*ratio)):Math.max(1,Math.min(5,Math.ceil(zoom*(aligned?focal/zoom*(frame.spacing||2)/frame.focal*.63:Math.min(w,h)/Math.sqrt(Math.max(6000,n))*.8))));
     // Subpixel footprints soften the outlines of individual points. Only
     // blend nearby depths and leave the mesh, PLY and evidence untouched.
-    const smooth=mode==='rgb'&&!interacting;
+    const smooth=mode==='rgb'&&!interacting&&!world?.moving;
     if(smooth)weights??=new Float32Array(w*h);
-    const stride=interacting?Math.max(1,Math.ceil(n/90000)):1;
+    const stride=interacting||world?.moving?Math.max(1,Math.ceil(n/90000)):1;
     const support=(radius+.6)**2;
     for(let i=0;i<3*n;i+=3*stride){
       const x=vertices[i]-mx,y=vertices[i+1]-my,z=vertices[i+2]-mz;
-      const u=cy*x+sy*z,v=cy*z-sy*x;
-      const d=distance-cp*v-sp*y;
-      if(d<distance*.04)continue;
-      const px=w*.5+focal*u/d,py=h*.5-focal*(cp*y-sp*v)/d;
+      const u=matrix?x*matrix[0]+y*matrix[3]+z*matrix[6]:cy*x+sy*z;
+      const v=matrix?x*matrix[2]+y*matrix[5]+z*matrix[8]:cy*z-sy*x;
+      const d=matrix?-v:distance-cp*v-sp*y;
+      if(d<(matrix?world.scale*.012:distance*.04))continue;
+      const px=w*.5+focal*u/d,py=h*.5-focal*(matrix?x*matrix[1]+y*matrix[4]+z*matrix[7]:cp*y-sp*v)/d;
       const a=Math.round(px),b=Math.round(py);
       if(a<0||b<0||a>=w||b>=h)continue;
       const t=mode==='depth'?Math.min(1,Math.max(0,.5-z/focus.span)):-1;
@@ -116,8 +118,9 @@ export function pointView(canvas){
   }
   function scale(factor){zoom=Math.min(6,Math.max(.26,zoom*factor));move();}
   const gap=()=>{const [a,b]=touch.values();return Math.hypot(a[0]-b[0],a[1]-b[1]);};
-  canvas.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.15:1/1.15);};
+  canvas.onwheel=e=>{if(world)return;e.preventDefault();scale(e.deltaY<0?1.15:1/1.15);};
   canvas.onpointerdown=e=>{
+    if(world)return;
     canvas.setPointerCapture(e.pointerId);touch.set(e.pointerId,[e.clientX,e.clientY]);
   };
   canvas.onpointermove=e=>{
@@ -131,7 +134,7 @@ export function pointView(canvas){
     move();
   };
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
-  return {set(value,camera,display='rgb',track=[]){
+  return {navigate(state){world=state;redraw();},set(value,camera,display='rgb',track=[]){
     if(!(value?.size??value?.count)){map=null;return;}
     if(camera?.transform?.offset){
       const {offset,basis,scale}=camera.transform,source=value.positions;

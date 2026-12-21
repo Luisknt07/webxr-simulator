@@ -216,71 +216,67 @@ uniform sampler2D photo;
 varying vec2 uv;
 void main(){gl_FragColor=texture2D(photo,uv);}`;
 
-// Project calibrated photographs onto the actual mesh. Where no triangle
-// exists, use only the direction of the camera ray. This background never
-// enters the depth buffer, the PLY, the editable scene or the GLB.
-const tourVertex=`
+// All aligned surfaces share one perspective camera. Peripheral photographs
+// can fill the background inside the route, never the overview or depth map.
+// Their calibrated frusta use a median-depth plane for small translations.
+const walkVertex=`
 attribute vec3 position;
 attribute vec2 texcoord;
 uniform vec2 scale;
-uniform mat3 view,fromA,fromB;
-uniform vec3 eye,eyeA,eyeB;
-uniform bool background;
+uniform mat3 view,from,fromB;
+uniform vec3 eye,sourceEye,sourceEyeB;
 uniform float unitScale;
-varying vec3 a,b;
+uniform mediump float plane;
+varying vec3 ray,rayB;
 varying vec2 uv;
 void main(){
-  vec3 v;
-  if(background){
+  if(plane>0.){
     gl_Position=vec4(position.xy,1.,1.);
-    v=vec3(position.xy/scale,-1.)*view;
-    a=fromA*v;b=fromB*v;
+    vec3 v=vec3(position.xy/scale,-1.)*view;
+    vec3 dir=from*v;
+    vec3 delta=from*(eye-sourceEye);
+    ray=dir*(plane+delta.z)-delta*dir.z;
+    vec3 dirB=fromB*v;
+    vec3 deltaB=fromB*(eye-sourceEyeB);
+    rayB=dirB*(plane+deltaB.z)-deltaB*dirB.z;
   }else{
-    v=view*(position-eye)/unitScale;
-    gl_Position=vec4(v.xy*scale,-v.z*1.002-.06,-v.z);
-    a=fromA*(position-eyeA);b=fromB*(position-eyeB);
+    vec3 v=view*(position-eye)/unitScale;
+    gl_Position=vec4(v.xy*scale,-v.z*1.0002-.024,-v.z);
+    ray=from*(position-sourceEye);rayB=fromB*(position-sourceEyeB);
   }
   uv=texcoord;
 }`;
-const tourFragment=`
+const walkFragment=`
 precision mediump float;
-uniform bool background;
-uniform sampler2D photo,first,second;
-uniform vec2 projection;
-uniform float time;
-varying vec3 a,b;
+uniform sampler2D photo,detail,other;
+uniform vec2 lens,lensB;
+uniform float plane,opacity,amount;
+varying vec3 ray,rayB;
 varying vec2 uv;
-vec4 sampleFrame(sampler2D image,vec3 p){
-  vec2 q=p.xy*projection/max(.001,-p.z);
+vec4 projectImage(sampler2D tex,vec3 dir,vec2 f){
+  vec2 q=dir.xy*f/max(.0001,-dir.z);
   float edge=.5-max(abs(q.x),abs(q.y));
-  if(edge<=0.||p.z>=0.)return vec4(0.);
-  return vec4(texture2D(image,.5+q).rgb,smoothstep(0.,.015,edge));
+  if(dir.z>=0.||edge<=0.)return vec4(0.);
+  return vec4(texture2D(tex,.5+q).rgb,smoothstep(0.,.055,edge));
 }
 void main(){
-  vec4 A=sampleFrame(first,a),B=sampleFrame(second,b);
-  // Reduce ghosting where the two photographs disagree after projection.
-  float conflict=smoothstep(.12,.42,length(A.rgb-B.rgb))*min(A.a,B.a);
-  float weight=mix(time,smoothstep(.38,.62,time),conflict);
-  float x=A.a*(1.-weight),y=B.a*weight;
-  if(background&&x+y<=0.)discard;
-  vec3 rgb=(x*A.rgb+y*B.rgb)/max(.0001,x+y);
-  if(!background)rgb=mix(texture2D(photo,uv).rgb,rgb,min(1.,x+y));
-  gl_FragColor=vec4(rgb,1.);
+  vec4 a=projectImage(detail,ray,lens);
+  if(amount>0.){
+    vec4 b=projectImage(other,rayB,lensB);
+    // Sharpen the dissolve at conflicting silhouettes after reprojection.
+    float conflict=smoothstep(.14,.42,length(a.rgb-b.rgb))*min(a.a,b.a);
+    float t=mix(amount,smoothstep(.29,.71,amount),conflict);
+    float x=a.a*(1.-t),y=b.a*t;
+    a=vec4((a.rgb*x+b.rgb*y)/max(.0001,x+y),x+y);
+  }
+  a.a*=opacity;
+  if(plane>0.){
+    if(a.a<=0.)discard;
+    gl_FragColor=a;
+  }else gl_FragColor=vec4(mix(texture2D(photo,uv).rgb,a.rgb,a.a),1.);
 }`;
 
-// Interpolate only between nearby cameras. Re-orthogonalise the camera
-// axes so the image plane stays rigid as the viewer changes heading.
-export function blendPose(a,b,t,yaw=0,pitch=0){
-  const mix=(x,y)=>x.map((v,k)=>v+(y[k]-v)*t);
-  const unit=v=>v.map(x=>x/Math.hypot(...v));
-  const cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-  const column=j=>mix(a.basis.map(row=>row[j]),b.basis.map(row=>row[j]));
-  const z=unit(column(2)),x=unit(cross(column(1),z)),y=cross(z,x);
-  const combine=(u,v,r)=>u.map((d,k)=>d*Math.cos(r)+v[k]*Math.sin(r));
-  const right=combine(x,z,yaw),forward=combine(z,x,-yaw);
-  const up=combine(y,forward,-pitch),axis=combine(forward,y,pitch);
-  return {view:[0,1,2].flatMap(k=>[right[k],up[k],axis[k]]),eye:mix(a.offset,b.offset),scale:a.scale+(b.scale-a.scale)*t};
-}
+export {blendPose} from './SceneWalk.mjs';
 
 // One WebGL context for the review. Buffers and images are released when
 // switching components. No render loop while the user is stationary.
@@ -316,93 +312,156 @@ export function surfaceViewer(canvas){
   gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(uv);
   const buffers=[],touches=new Map();
   let yaw=0,pitch=0,magnification=1,token=0,frame,request;
-  let projectionMode=false,pair,programTour,quad,generation=0,photoSide=1600;
-  const textures=new Map(),locations=new Map();
+  let world,programWalk,quad,generation=0,photoSide=1600,detail,timer,pending;
+  const locations=new Map(),drafts=new Map();
+  let frames=[];
   function uniform(name){
-    if(!locations.has(name))locations.set(name,gl.getUniformLocation(programTour,name));
+    if(!locations.has(name))locations.set(name,gl.getUniformLocation(programWalk,name));
     return locations.get(name);
   }
   function clearTour(){
-    generation++;projectionMode=false;pair=null;
-    for(const texture of textures.values())gl.deleteTexture(texture);
-    textures.clear();gl.useProgram(program);gl.activeTexture(gl.TEXTURE0);
+    ++generation;clearTimeout(timer);world=pending=null;
+    if(detail)gl.deleteTexture(detail.texture);
+    for(const m of drafts.values())gl.deleteTexture(m.texture);
+    frames=[];drafts.clear();
+    detail=null;gl.useProgram(program);gl.activeTexture(gl.TEXTURE0);
   }
-  async function project(a,b,source){
-    const id=++generation;
-    if(!programTour){
-      programTour=compile(tourVertex,tourFragment);
+  // One optional sharp reference at rest. Camera motion and navigation
+  // never wait for a decoded frame, even on a route with 160 photographs.
+  function startWalk(){
+    if(!programWalk){
+      programWalk=compile(walkVertex,walkFragment);
       quad=upload(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]));
     }
-    const keep=new Set([a.index,b.index]);
-    for(const [i,texture] of textures)if(!keep.has(i)){
-      gl.deleteTexture(texture);textures.delete(i);
-    }
-    projectionMode=textures.has(a.index);
-    if(projectionMode)pair={a,b:a,t:0};
-    for(const index of keep){
-      if(textures.has(index))continue;
-      const picture=await photograph(source(index),Math.min(photoSide,gl.getParameter(gl.MAX_TEXTURE_SIZE)));
-      try{
-        if(generation!==id)return false;
-        textures.set(index,uploadImage(picture));
-      }finally{picture.width=1;}
-    }
-    if(generation!==id)return false;
-    frame=a;pair={a,b,t:0};projectionMode=true;repaint();
-    return true;
   }
-  function fraction(t){if(pair){pair.t=t;repaint();}}
-  function tourDraw(sx,sy){
-    const {a,b,t}=pair;
-    const state=blendPose(a.transform,b.transform,t,yaw,pitch);
-    gl.useProgram(programTour);
-    gl.uniformMatrix3fv(uniform('view'),false,state.view);
-    gl.uniform3fv(uniform('eye'),state.eye);
-    gl.uniform1f(uniform('unitScale'),state.scale);
-    gl.uniform1f(uniform('time'),t);
-    gl.uniform2f(uniform('scale'),sx,sy);
-    gl.uniform2f(uniform('projection'),a.focal/a.width,-a.focal/a.height);
-    for(const [camera,letter,slot,name] of [[a,'A',1,'first'],[b,'B',2,'second']]){
-      gl.activeTexture(gl.TEXTURE0+slot);gl.bindTexture(gl.TEXTURE_2D,textures.get(camera.index));
-      gl.uniform1i(uniform(name),slot);
-      gl.uniformMatrix3fv(uniform('from'+letter),false,camera.transform.basis.flat());
-      gl.uniform3fv(uniform('eye'+letter),camera.transform.offset);
-    }
-    gl.activeTexture(gl.TEXTURE0);
+  function navigate(state,source,preview){
+    world=state;repaint();
+    // Cache only the current pair. The scanner already has these decoded
+    // tracking frames. An in-flight full-resolution decode never blocks them.
+    if(source&&state.mix>0){
+      const pair=state.pair;
+      for(const [c,m] of drafts)if(!pair.includes(c)){
+        gl.deleteTexture(m.texture);drafts.delete(c);
+      }
+      frames=pair.map(camera=>{
+        const available=buffers.find(m=>m.camera.index===camera.index);
+        if(available)return {camera,texture:available.texture};
+        if(!drafts.has(camera))drafts.set(camera,{camera,texture:uploadImage(preview(camera.index))});
+        return drafts.get(camera);
+      });
+    }else frames=[];
+    const camera=state.overview?null:state.station;
+    if(pending===camera||!source)return;
+    ++generation;clearTimeout(timer);pending=null;
+    if(!camera||state.moving||camera===detail?.camera)return;
+    const id=generation;
+    pending=camera;
+    timer=setTimeout(async()=>{
+      try{
+        const image=await photograph(source(camera.index),Math.min(photoSide,gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+        try{
+          if(id!==generation)return;
+          if(detail)gl.deleteTexture(detail.texture);
+          detail={camera,texture:uploadImage(image),time:performance.now()};
+          repaint();
+        }finally{image.width=1;}
+      }catch{/* A failed full-size decode leaves the uploaded surfaces usable. */}
+    },120);
+  }
+  function walkDraw(){
+    const {view,eye,scale,station,projection,mix,at}=world;
+    gl.useProgram(programWalk);
+    gl.uniformMatrix3fv(uniform('view'),false,view);
+    gl.uniform3fv(uniform('eye'),eye);
+    gl.uniform1f(uniform('unitScale'),scale);
+    gl.uniform2fv(uniform('scale'),projection);
     gl.uniform1i(uniform('photo'),0);
-    gl.bindTexture(gl.TEXTURE_2D,textures.get(a.index));
-    gl.uniform1i(uniform('background'),1);gl.disable(gl.DEPTH_TEST);
-    gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,0,0);
-    gl.disableVertexAttribArray(uv);
-    gl.drawArrays(gl.TRIANGLES,0,3);
-    gl.enableVertexAttribArray(uv);gl.enable(gl.DEPTH_TEST);gl.uniform1i(uniform('background'),0);
+    gl.uniform1i(uniform('detail'),1);
+    gl.uniform1i(uniform('other'),2);
+    gl.uniform1f(uniform('amount'),0);
+    const fallback=buffers[0]?.texture||detail?.texture;
+    if(!fallback)return;
+    gl.bindTexture(gl.TEXTURE_2D,fallback);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,fallback);
+    gl.activeTexture(gl.TEXTURE1);
+    function project(m,second=false){
+      const {camera:c,texture}=m,suffix=second?'B':'';
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.uniform2f(uniform('lens'+suffix),c.focal/c.width,-c.focal/c.height);
+      gl.uniformMatrix3fv(uniform('from'+suffix),false,c.transform.basis.flat());
+      gl.uniform3fv(uniform('sourceEye'+suffix),c.transform.offset);
+    }
+    gl.uniform1f(uniform('opacity'),0);
+    if(mix>0){
+      const overlays=[];
+      for(const m of buffers){
+        const {offset,scale:s,basis:b}=m.camera.transform;
+        const d=Math.hypot(...eye.map((v,k)=>v-offset[k]))/s;
+        const cosine=view[2]*b[0][2]+view[5]*b[1][2]+view[8]*b[2][2];
+        if(cosine<-.5||d>.72)continue;
+        overlays.push({m,score:cosine-2*d,a:Math.min(1,(.72-d)*4)*mix});
+      }
+      overlays.sort((a,b)=>b.score-a.score);
+      // Retain neighbouring directions instead of stacking identical frames.
+      const chosen=[];
+      for(const {m,a} of overlays){
+        const axis=m.camera.transform.basis;
+        if(chosen.some(n=>axis.reduce((sum,row,k)=>sum+row[2]*n.m.camera.transform.basis[k][2],0)>.969))continue;
+        chosen.push({m,a});if(chosen.length===5)break;
+      }
+      chosen.reverse();
+      gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,0,0);
+      gl.disableVertexAttribArray(uv);
+      function layer(m,a){
+        project(m);gl.uniform1f(uniform('opacity'),a);
+        gl.uniform1f(uniform('plane'),m.camera.transform.scale);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+      }
+      for(const {m,a} of chosen)layer(m,a);
+      const [first,second]=frames;
+      if(first){
+        const sharp=detail?.camera===station?detail:null;
+        let fraction=at-Math.floor(at),a=first,b=second;
+        if(sharp){
+          const fade=Math.min(1,(performance.now()-sharp.time)/210);
+          if(fade<1)repaint();
+          if(!world.moving){
+            a=station===first.camera?first:second;
+            b=sharp;fraction=fade;
+          }else if(sharp.camera===first.camera)a=sharp;
+          else b=sharp;
+        }
+        if(b&&fraction>0){
+          gl.activeTexture(gl.TEXTURE2);project(b,true);gl.activeTexture(gl.TEXTURE1);
+          gl.uniform1f(uniform('amount'),fraction);
+        }
+        layer(a,mix);
+      }else gl.uniform1f(uniform('opacity'),0);
+      gl.enableVertexAttribArray(uv);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);
+    }else if(buffers.length)project(buffers[0]);
+    gl.uniform1f(uniform('plane'),0);
+    gl.activeTexture(gl.TEXTURE0);
   }
   function draw(){
     request=null;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h||!frame)return;
-    const ratio=Math.min(2,devicePixelRatio||1,Math.sqrt(3500000/(w*h)));
+    const ratio=Math.min(2,devicePixelRatio||1,Math.sqrt((world?.moving?750000:3500000)/(w*h)));
     const width=Math.round(w*ratio),height=Math.round(h*ratio);
     if(width!==canvas.width||height!==canvas.height){canvas.width=width;canvas.height=height;}
     gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(angle,yaw,pitch);
     const k=2*frame.focal*Math.min(width/frame.width,height/frame.height)*magnification;
-    if(projectionMode){
-      // Only expose the photographic frame. The actual mesh remains
-      // inspectable, including any missing areas, outside tour mode.
-      const w=Math.min(width,Math.round(k*frame.width/(2*frame.focal)));
-      const h=Math.min(height,Math.round(k*frame.height/(2*frame.focal)));
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(Math.floor((width-w)/2),Math.floor((height-h)/2),w,h);
-      tourDraw(k/width,k/height);
-    }else gl.uniform2f(scale,k/width,k/height);
+    if(world)walkDraw();
+    else gl.uniform2f(scale,k/width,k/height);
     for(const m of buffers){
       gl.bindTexture(gl.TEXTURE_2D,m.texture);
       gl.bindBuffer(gl.ARRAY_BUFFER,m.p);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ARRAY_BUFFER,m.uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,m.tri);gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_SHORT,0);
     }
-    if(projectionMode){gl.disable(gl.SCISSOR_TEST);gl.useProgram(program);}
+    if(world)gl.useProgram(program);
   }
   function repaint(){if(!request)request=requestAnimationFrame(draw);}
   function zoom(factor){magnification=Math.max(.35,Math.min(6,magnification*factor));repaint();}
@@ -432,7 +491,7 @@ export function surfaceViewer(canvas){
   }
   function prepare(m,image){
     const texture=uploadImage(image);
-    return {texture,p:upload(m.positions),uv:upload(m.uv),tri:upload(m.triangles,gl.ELEMENT_ARRAY_BUFFER),n:m.triangles.length};
+    return {camera:m,texture,p:upload(m.positions),uv:upload(m.uv),tri:upload(m.triangles,gl.ELEMENT_ARRAY_BUFFER),n:m.triangles.length};
   }
   // Retain uploaded geometry when the scanner appends a new observation.
   function stream(anchor,parts,create){
@@ -471,8 +530,8 @@ export function surfaceViewer(canvas){
     }
   }
   const observer=new ResizeObserver(repaint);observer.observe(canvas);
-  canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12);};
-  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,[e.clientX,e.clientY]);};
+  canvas.onwheel=e=>{if(world)return;e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12);};
+  canvas.onpointerdown=e=>{if(world)return;canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,[e.clientX,e.clientY]);};
   const distance=()=>{const [a,b]=touches.values();return Math.hypot(a[0]-b[0],a[1]-b[1]);};
   canvas.onpointermove=e=>{
     const old=touches.get(e.pointerId);
@@ -480,15 +539,15 @@ export function surfaceViewer(canvas){
     const d=touches.size===2?distance():0;
     touches.set(e.pointerId,[e.clientX,e.clientY]);
     if(d>5){zoom(distance()/d);return;}
-    const relief=frame?.visualOnly||projectionMode;
+    const relief=frame?.visualOnly;
     const speed=relief ? .36 : 2,limit=relief ? .16 : 1.5;
     yaw+=(e.clientX-old[0])*speed/canvas.clientWidth;
     if(relief)yaw=Math.max(-limit,Math.min(limit,yaw));
     pitch=Math.max(-limit,Math.min(limit,pitch+(e.clientY-old[1])*speed/canvas.clientHeight));repaint();
   };
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touches.delete(e.pointerId);
-  return {show,stream,look,project,fraction,clearTour,clear,zoom,reset,dispose(){
-    clear();if(quad)gl.deleteBuffer(quad);if(programTour)gl.deleteProgram(programTour);cancelAnimationFrame(request);observer.disconnect();gl.deleteProgram(program);
+  return {show,stream,look,startWalk,navigate,clearTour,clear,zoom,reset,dispose(){
+    clear();if(quad)gl.deleteBuffer(quad);if(programWalk)gl.deleteProgram(programWalk);cancelAnimationFrame(request);observer.disconnect();gl.deleteProgram(program);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }};
 }
