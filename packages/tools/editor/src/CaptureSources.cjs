@@ -97,12 +97,12 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
     if(busy)return;
     assertCurrent();
     closeCamera=openCamera({node,button,select,check:assertCurrent,
-      accept(batch,clip,side){
+      accept(batch,clip,side,native){
         if(busy)throw Error('Hay otra operación en curso.');
         if(files.length&&!window.confirm('¿Reemplazar la selección actual por esta captura?'))throw Error('Se conserva la selección anterior.');
         source.value=clip?'video':'photo';input.value='';refresh();
         if(clip){count.value=24;start.value=end.value=0;filter.checked=true;}
-        selected(batch);onScan(side);
+        selected(batch);onScan(side,native);
       }});
   });
   camera.className='ed-photo-camera';

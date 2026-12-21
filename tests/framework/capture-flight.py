@@ -8,12 +8,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'data/photo-engine/lib'))
 sys.path.insert(0, str(ROOT / 'apps/api/server'))
 import numpy as np
-from scan_depth import OFFSETS, aerial_patch, patch
+from scan_depth import OFFSETS, aerial_patch, depth_budget, patch
 
 flight_pairs = runpy.run_path(str(ROOT / 'apps/api/server/align-photos.py'))["flight_pairs"]
 
 
 class FlightTest(unittest.TestCase):
+    def test_scan_depth_profiles(self):
+        limits = [1280, 1600, 2048, 3072, 4096, 8192]
+        self.assertEqual([depth_budget(size) for size in limits],
+                         [80000, 140000, 200000, 325000, 450000, 800000])
+
     def test_cross_strip(self):
         names = [f'{i:04}.jpg' for i in range(40)]
         geo = {name: (1. + (i // 20) * .00004, -2. + min(i, 39-i) * .00003)

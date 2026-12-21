@@ -152,6 +152,10 @@
 .st-guided footer button,.st-guided footer select { min-height:46px; }
 .st-guided footer [name=scan-shutter] { min-width:0; }
 .st-scan-preview main canvas.scan-density { pointer-events:auto; object-fit:contain; }
+.st-scan-preview main section img.scan-original-size { object-fit:none; touch-action:none; pointer-events:auto; cursor:grab; }
+.st-scan-preview main section img.scan-original-size:active { cursor:grabbing; }
+.st-scan-preview [name=scan-original-size] { position:absolute; top:6px; left:6px; background:#092332e8; z-index:1; }
+.st-scan-preview [name=scan-original-size][aria-pressed=true] { color:#072626; background:#72e5c8; }
 .st-scan-preview [name=scan-coverage] { position:absolute; top:6px; right:6px; background:#092332e8; }
 .st-scan-preview aside button { margin:8px 0; }
 .st-scan-preview [name=scan-repair] { color:#ffce8e; }

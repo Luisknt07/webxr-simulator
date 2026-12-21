@@ -1,6 +1,8 @@
+import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import planner from '../../packages/scene-capture/CapturePlanner.cjs';
 import {sector,sparseSector} from '../../packages/scene-capture/ScanRepair.mjs';
-import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
+import {photoDetail} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {saveScene,sceneCameras,textureChoice} from '../../packages/scene-capture/ScanScene.mjs';
 import {liveSurfaceView} from './LiveSurface.js';
 import {depthLibrary} from './DepthScan.js';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
@@ -119,7 +121,7 @@ function mountCamera(session,ui){
   const instructions=node('div',undefined,stage);instructions.className='scan-intro';
   const intro=node('b','Empieza con un barrido',instructions);
   modes.addEventListener('change',()=>{
-    intro.textContent=modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
+    intro.textContent=modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
   });
   node('p','Apunta a un objeto con textura. Muévete de lado en pasos cortos, sin girar el teléfono.',instructions);
   node('small','Las fotos se guardan en este navegador.',instructions);
@@ -413,6 +415,7 @@ function review(session,mode='cloud',index=session.shots.length-1){
   button(tour,'Siguiente',()=>{pause();step(1);});
   const stage=node('section',undefined,main),canvas=node('canvas',undefined,stage);
   const photo=node('img',undefined,stage);photo.alt='Foto del recorrido';
+  const detailZoom=photoDetail(stage,photo,button,pause);
   const overlay=node('canvas',undefined,stage);
   overlay.className='scan-density';overlay.width=600;overlay.height=400;
   overlay.setAttribute('aria-hidden','true');
@@ -516,17 +519,21 @@ function review(session,mode='cloud',index=session.shots.length-1){
   });
   erase.name='scan-remove';
   node('small','Profundidad relativa, sin escala física. Cada nube reúne solo los tramos que se pudieron enlazar.',side);
+  const textures=textureChoice(node,side,session);
   const scene=button(side,'Guardar escena para Studio',async()=>{
     if(!group||scene.disabled)return;
     scene.disabled=true;
-    const refs=session.shots.map(id=>session.assets.get(id).file);
-    try{await saveScene(fusion.sync(group),session,i=>refs[i],sceneCameras(group.parts),saving.signal,notify);}
+    const native=textures.value==='original';
+    const refs=session.shots.map(id=>session.assets.get(id));
+    try{await saveScene(fusion.sync(group),session,i=>native?refs[i].file:refs[i].enhanced?.file||refs[i].file,
+      sceneCameras(group.parts),saving.signal,notify,false,native);}
     catch(e){if(!saving.signal.aborted)notify(e.message);}
     finally{scene.disabled=false;}
   });
   scene.name='scan-save-scene';scene.className='primary';
   const saving=new AbortController();
   side.insertBefore(scene,build);
+  scene.after(textures.parentElement);
   const originals=button(side,'Guardar ruta ZIP',async()=>{
     originals.disabled=true;
     try{await saveOriginals(session,false,notify);}
@@ -585,29 +592,31 @@ function review(session,mode='cloud',index=session.shots.length-1){
     const message=session.analysisError||(issue?'Vista '+((issue.suspect??issue.index+1)+1)+'. '+issue.message:
       pending?'Construyendo la nube…':n<3?'Necesitas tres vistas distintas.':'Vistas enlazadas. Comprueba que se ve todo lo que querías capturar.');
     caption.textContent=photos?'Vista '+(index+1)+' de '+n:'Vista rápida · '+(windows-pending)+' / '+windows;
-    stats.textContent=photos?covered.size+' de '+n+' vistas con profundidad':
+    const original=photos&&session.assets.get(session.shots[index]);
+    stats.textContent=photos?(original?.width?quality.dimensions(original.width,original.height)+' · ':'')+covered.size+' de '+n+' vistas con profundidad':
       next?map.size.toLocaleString('es-EC')+' puntos · Vistas '+(next.first+1)+' a '+(next.last+1):'Sin puntos todavía';
     feedback.textContent=issues.length&&!photos?coveredSummary(session.progress,n)+'. Prueba la reconstrucción con originales antes de repetir fotos.':message;
     canvas.hidden=photos||!next;loading.hidden=photos||!!next;
     loading.textContent=pending?'Calculando…':'Añade vistas con más detalle y desplazamiento lateral.';
-    scene.hidden=photos||!map?.size;
+    textures.parentElement.hidden=scene.hidden=photos||!map?.size;
     colors.disabled=ply.disabled=!map?.size;ply.hidden=photos;
     controls.forEach(b=>b.disabled=!next);
     if(photos){
       const key=session.shots[index];
-      if(shown!==key){
+      const changed=shown!==key;
+      if(changed){
         if(url)URL.revokeObjectURL(url);
         url=URL.createObjectURL(session.assets.get(key).file);photo.src=url;shown=key;
       }
       const partIndex=list.findIndex(g=>g.first<index&&index<g.last);
       if(partIndex>=0)part=partIndex;
       const section=list[partIndex]?.parts.find(p=>p.index+1===index);
-      showDensity(section?.part);
+      showDensity(section?.part);detailZoom(overlay.hidden,changed);
       hint.textContent=!overlay.hidden?'Ámbar indica poco detalle. Toca la zona que quieras mejorar.':
         coverageHint(section?.part.tiles)||(session.locked?'Ruta cerrada. Puedes reabrirla en Proyecto.':
         'Elige la referencia anterior al hueco y pulsa Añadir después.');
     }else{
-      showDensity(null);
+      showDensity(null);detailZoom(false);
       hint.textContent=!next?'Revisa las fotos o sigue capturando.':cloudHint(colors.value==='path');
       view.set(map,next?.parts[0].part,colors.value,next?cameraTrack(next):[]);
       group=next;

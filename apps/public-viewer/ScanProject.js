@@ -1,6 +1,7 @@
 import {refinementPlan,replaceSurfaces} from '../../packages/scene-capture/RefineSweep.mjs';
 import {undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
+import nativePhoto from '../../packages/scene-capture/NativePhoto.cjs';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
@@ -14,15 +15,19 @@ const routeOf=project=>project.routes.find(r=>r.id===project.active);
 // Reuse the frozen camera canvas while it is available. Imported files and
 // sensor photos must be decoded, one at a time, before the same downsampling.
 const readPhoto=async(file,signal,frame,side=384)=>{
-  const image=frame||new Image(),url=frame?null:URL.createObjectURL(file);
+  const info=frame||await nativePhoto.photoInfo(file);
+  signal.throwIfAborted();
+  const reduced=!frame&&info.width*info.height>12000000&&typeof createImageBitmap==='function';
+  const image=frame||(reduced?await nativePhoto.decodePhoto(file,side,info):new Image());
+  const url=frame||reduced?null:URL.createObjectURL(file);
   try{
-    if(!frame){
+    if(url){
       image.src=url;
       await image.decode().catch(()=>{throw Error('No se pudo leer la foto. Usa JPG o PNG.');});
     }
     signal.throwIfAborted();
-    const w=frame?frame.width:image.naturalWidth,h=frame?frame.height:image.naturalHeight;
-    if(w*h>64000000||Math.min(w,h)<240||Math.max(w,h)>16384)throw Error('Usa imágenes de 240 a 16.384 px por lado y hasta 64 MP.');
+    const {width:w,height:h}=info;
+    if(!nativePhoto.valid(info))throw Error('Usa imágenes de 240 a 16.384 px por lado y hasta 64 MP.');
     const scale=Math.min(1,side/Math.max(w,h)),canvas=document.createElement('canvas');
     canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -33,7 +38,7 @@ const readPhoto=async(file,signal,frame,side=384)=>{
     canvas.width=128;canvas.height=80;
     const {pixels,detail}=scanner.frameScore(ctx,image);
     return {file,small,thumb,pixels,detail,width:w,height:h};
-  }finally{if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
+  }finally{if(reduced)image.close();if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
 };
 
 function similarity(a,b){

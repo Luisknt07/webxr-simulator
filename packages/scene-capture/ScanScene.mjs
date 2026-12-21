@@ -1,7 +1,7 @@
 import writer from './TwinWriter.cjs';
 import {cloudPoints} from './PointFusion.mjs';
 import {previewPly} from './PreviewDepth.mjs';
-import {photograph} from './PhotoSurface.mjs';
+import {textureFile} from './PhotoSurface.mjs';
 import surface from './CaptureSurface.cjs';
 
 // Match the normalisation performed by PointCloudReader on the exported PLY,
@@ -54,7 +54,7 @@ export async function encodeScene(map,cameras,photo,signal,notify=()=>{}){
       const asset='view-'+c.index;
       notify('Guardando referencia '+(views.length+1)+' de '+cameras.length);
       const image=await photo(c.index);
-      add(asset,asset+'.jpg',image);
+      add(asset,asset+(image.type==='image/png'?'.png':'.jpg'),image);
       view.lens=c.lens;
       view.photo={asset,right:c.right,up:c.up};
     }
@@ -64,14 +64,19 @@ export async function encodeScene(map,cameras,photo,signal,notify=()=>{}){
   return writer.encode({pointCloud:{asset:'scan',up:'y',shared:false,collisions:false,views}},entries,files);
 }
 
+export function textureChoice(node,aside,session){
+  const label=node('label','Texturas al guardar',aside);
+  const choice=node('select',undefined,label);choice.name='scan-textures';
+  node('option','Nativas · Resolución original',choice).value='original';
+  node('option','Optimizadas · Menor peso',choice).value='optimized';
+  if(session.shots.some(id=>session.assets.get(id)?.enhanced))choice.value='optimized';
+  return choice;
+}
+
 // Encode display pixels only. Metadata and unrelated originals never enter
 // the scene. The separate route ZIP keeps the source images for retraining.
-export async function saveScene(map,session,source,cameras,signal,notify,refined=false){
-  const image=async index=>{
-    const canvas=await photograph(source(index),refined?3840:1600);
-    try{return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94));}
-    finally{canvas.width=1;}
-  };
+export async function saveScene(map,session,source,cameras,signal,notify,refined=false,native=false){
+  const image=index=>textureFile(source(index),native?Infinity:refined?3840:1600,signal);
   const file=await encodeScene(map,cameras,source?image:null,signal,notify);
   signal.throwIfAborted();
   const stem=session.route.name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,32)||'escena';

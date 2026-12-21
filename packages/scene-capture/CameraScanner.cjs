@@ -1,5 +1,6 @@
 'use strict';
 const quality=require('./CaptureQuality.cjs');
+const nativePhoto=require('./NativePhoto.cjs');
 
 function frameScore(ctx,frame,prior){
   ctx.imageSmoothingQuality='high';
@@ -173,7 +174,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   const light=node('span','Luz —',telemetry),focus=node('span','Detalle —',telemetry),overlap=node('span','Solape —',telemetry);
   const aside=node('aside',undefined,dialog);
   const camera=select(aside,'Cámara',[{value:'',label:'Trasera preferida'}],'');camera.name='scan-camera';
-  const resolution=select(aside,'Resolución solicitada',[
+  const resolution=select(aside,'Resolución del vídeo',[
     {value:3840,label:'4K · 3840 × 2160'},{value:1920,label:'Full HD · 1920 × 1080'},
     {value:1280,label:'HD · 1280 × 720'}
   ],preview?1920:3840);resolution.name='scan-resolution';
@@ -181,7 +182,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   const torch=button(aside,'Encender luz',toggleTorch);torch.hidden=true;
   const modes=select(aside,'Modo',[
     {value:'photo',label:'Foto manual'},{value:'auto',label:'Barrido automático'},
-    {value:'video',label:'Vídeo continuo'}
+    {value:'video',label:'Vídeo continuo'},{value:'native',label:'Foto nativa'}
   ],preview?'auto':'photo');modes.name='scan-mode';
   aside.prepend(connect,modes.parentElement);
   const diagnostics=node('small','',aside);diagnostics.className='scan-quality';
@@ -222,6 +223,41 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       finally{importing=false;refresh();}
     };
   }
+  // The platform camera app can offer sensor modes outside getUserMedia.
+  // Keep its returned file, including its orientation, for the original ZIP.
+  const system=node('input',undefined,aside);
+  system.type='file';system.hidden=true;system.name='scan-native-photo';
+  system.setAttribute('capture','environment');system.accept='image/*';
+  system.onchange=async()=>{
+    const file=system.files[0];system.value='';
+    if(!file||closed||busy||opening||stream||importing||packing||savingVideo||!nativeMode()||viewCount()>=maxFrames)return;
+    importing=true;refresh();
+    try{
+      check();
+      if(!['image/jpeg','image/png'].includes(file.type))throw Error('Elige JPG o PNG. Si tu móvil guarda HEIC, usa el formato compatible de la cámara.');
+      if(file.size>48*1048576)throw Error('La foto supera los 48 MiB por toma.');
+      let size;
+      if(preview){
+        if(!await project.append(file,null,null,false,'device')){
+          status.textContent='Vista repetida o sin detalle. Da un paso lateral y vuelve a enfocar.';return;
+        }
+        size=project.reference;
+      }else{
+        if(bytes+file.size>budget)throw Error('Lote lleno. Guarda estas fotos antes de continuar.');
+        size=await nativePhoto.photoInfo(file);
+        const shape=size.width+' × '+size.height;
+        if(sensorShape&&sensorShape!==shape)throw Error('Mantén la misma resolución y orientación.');
+        if(closed)return;
+        // Studio sorts uploads by name. Native apps may return random or repeated names.
+        const name='Vista-'+String(files.length+1).padStart(4,'0')+'.'+size.type;
+        sensorShape=shape;deviceBatch=true;
+        files.push(new File([file],name,{type:file.type,lastModified:file.lastModified}));
+        bytes+=file.size;showLast();
+      }
+      status.textContent='Original guardado · '+quality.dimensions(size.width,size.height);
+    }catch(e){status.textContent=e.message;}
+    finally{importing=false;if(!closed)refresh();}
+  };
   const lastImage=node('img',undefined,aside);lastImage.alt='Última vista aceptada';lastImage.hidden=true;
   const backup=button(aside,'Guardar fotos ZIP',savePhotos);backup.name='scan-backup';
   const undo=button(aside,'Retirar última',removeLast);
@@ -246,7 +282,8 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   const media=navigator.mediaDevices;
   let stream,track,timer,epoch=0,automatic=false,busy=false,opening=false,closed=false;
   let bytes=0,last=0,thumbnail,recorder,clip,clipURL,recordingAt,torchOn=false,cameraId,dimensions;
-  let sensor,photoSettings,sensorShape,recordShape,packing,pausedAt;
+  let sensor,photoSettings,sensorShape,recordShape,packing,pausedAt,deviceBatch=false;
+  const nativeMode=()=>modes.value==='native';
   const prior=()=>preview?project.reference?.pixels:history.at(-1);
   const viewCount=()=>preview?project.shots.length:files.length;
   const videoMode=()=>modes.value==='video';
@@ -256,10 +293,14 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     const running=automatic||!!recorder,locked=running||busy||opening||!!packing||importing||savingVideo;
     const frozen=preview&&project.locked;
     camera.disabled=resolution.disabled=locked||!!files.length||!!clip;
-    const input=preview?project.captureInput:files.length?(sensorShape?'sensor':'video'):null;
+    const input=preview?project.captureInput:files.length?(deviceBatch?'device':sensorShape?'sensor':'video'):null;
     if(input)still.checked=input==='sensor';
-    modes.disabled=locked||!!clip||frozen;
-    stillLabel.hidden=videoMode()||(!sensor&&!!stream&&!still.checked)||(!stream&&!window.ImageCapture);
+    if(input==='device')modes.value='native';
+    if((input&&input!=='device'&&nativeMode())||(input==='sensor'&&videoMode()))modes.value='photo';
+    modes.disabled=locked||!!clip||frozen||input==='device';
+    modes.options[3].disabled=!!input&&input!=='device';
+    camera.parentElement.hidden=resolution.parentElement.hidden=nativeMode();
+    stillLabel.hidden=nativeMode()||videoMode()||(!sensor&&!!stream&&!still.checked)||(!stream&&!window.ImageCapture);
     still.disabled=locked||!!input;
     burstLabel.hidden=!preview||modes.value!=='photo'||input==='sensor';
     burst.disabled=locked||ready()&&video.videoWidth*video.videoHeight>2100000;
@@ -275,8 +316,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
         ' · Reduce a Full HD para la ráfaga':quality.exposures(track)?' · Compensación de exposición disponible':' · Ráfaga con luz constante'):'');
     connect.classList.toggle('primary',!stream);
     modes.options[2].disabled=!!files.length||input==='sensor'||!window.MediaRecorder;
-    if(input==='sensor'&&videoMode())modes.value='photo';
-    connect.disabled=opening||busy||!!clip||!!recorder||importing||savingVideo||frozen;
+    connect.disabled=nativeMode()||opening||busy||!!clip||!!recorder||importing||savingVideo||frozen;
     connect.textContent=stream?'Apagar cámara':'Activar cámara';
     torch.hidden=!track?.getCapabilities?.().torch;
     torch.textContent=torchOn?'Apagar luz':'Encender luz';
@@ -302,6 +342,13 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       if(!stream)shutter.textContent=videoMode()?'Grabar vídeo':modes.value==='auto'?'Iniciar barrido':'Activar cámara';
       project.setBusy?.(locked,!!stream);
     }
+    if(nativeMode()){
+      shutter.textContent='Tomar foto nativa';
+      shutter.disabled=locked||frozen||viewCount()>=maxFrames;
+      diagnostics.textContent='Elige la máxima resolución en la cámara del dispositivo. El JPG o PNG original puede incluir GPS.'+
+        (lastSize?' · Última foto · '+lastSize:'');
+      how.textContent='Cada toma cuenta como una vista. Mantén la misma lente, resolución y orientación.';
+    }
     undo.textContent=clip?'Retirar vídeo':'Retirar última';
     backup.hidden=!files.length;backup.disabled=locked;
     if(packing){shutter.disabled=true;connect.disabled=true;}
@@ -314,8 +361,17 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       grid.style.width=video.videoWidth*ratio+'px';grid.style.height=video.videoHeight*ratio+'px';
       if(sensorShape)format.textContent='Foto · '+sensorShape;
     }
-    if(!stream){light.textContent='Luz —';focus.textContent='Detalle —';overlap.textContent='Solape —';}
-    if(!stream)guide.textContent=frozen?'Ruta cerrada · Nube 3D':importing?'Guardando referencias…':opening?'Esperando permiso':preview?(viewCount()?'Continúa desde la referencia':'Da pasos cortos y mantén la cámara estable'):'Activa la cámara para encuadrar';
+    if(!stream){
+      if(nativeMode())format.textContent=sensorShape||'Cámara del dispositivo';
+      if(actual?.width){
+        light.textContent=actual.width+' × '+actual.height;
+        focus.textContent=(actual.width*actual.height/1000000).toLocaleString('es-EC',{maximumFractionDigits:2})+' MP';
+        overlap.textContent=(actual.file.size/1048576).toLocaleString('es-EC',{maximumFractionDigits:2})+' MiB';
+      }else{
+        light.textContent='Luz —';focus.textContent='Detalle —';overlap.textContent='Solape —';
+      }
+    }
+    if(!stream)guide.textContent=nativeMode()&&!frozen?'Foto nativa · El original puede incluir GPS':frozen?'Ruta cerrada · Nube 3D':importing?'Guardando referencias…':opening?'Esperando permiso':preview?(viewCount()?'Continúa desde la referencia':'Da pasos cortos y mantén la cámara estable'):'Activa la cámara para encuadrar';
   }
 
   async function devices(){
@@ -435,7 +491,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     if(thumbnail)URL.revokeObjectURL(thumbnail);
     lastImage.hidden=!files.length;
     if(files.length)lastImage.src=thumbnail=URL.createObjectURL(files.at(-1));
-    else{thumbnail=null;lastImage.removeAttribute('src');cameraId=dimensions=sensorShape=null;}
+    else{thumbnail=null;lastImage.removeAttribute('src');cameraId=dimensions=sensorShape=null;deviceBatch=false;}
   }
   async function captureBurst(token,w,h){
     const extra=document.createElement('canvas');
@@ -489,17 +545,15 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
       const direct=still.checked&&!videoMode();
       if(direct){
         if(!sensor)throw Error('Activa la misma cámara para completar el lote de fotos.');
-        const photo=await quality.requestPhoto(sensor,photoSettings).catch(()=>{throw Error('Falló la foto directa. Reintenta o inicia una ruta con fotogramas de vídeo.');});
+        const photo=await quality.requestPhoto(sensor,photoSettings,()=>token===epoch&&!closed).catch(()=>{throw Error('Falló la foto directa. Reintenta o inicia una ruta con fotogramas de vídeo.');});
         if(token!==epoch)return;
         if(!['image/jpeg','image/png'].includes(photo.type))throw Error('Formato del sensor no admitido. Usa el fotograma de vídeo.');
         if(photo.size>48*1048576)throw Error('La foto supera 48 MiB. Usa una resolución menor en una nueva ruta.');
         // The project writer already decodes the original. Avoid a second
         // full-size bitmap on mobile, where a single still can exceed 200 MB.
         if(!preview){
-          const bitmap=await createImageBitmap(photo);
-          const {width,height}=bitmap;bitmap.close();
+          const {width,height}=await nativePhoto.photoInfo(photo);
           if(token!==epoch)return;
-          if(Math.min(width,height)<240||width*height>64000000||Math.max(width,height)>16384)throw Error('Foto de sensor fuera de los límites. Usa el fotograma de vídeo.');
           stillSize=width+' × '+height;
           if(sensorShape&&stillSize!==sensorShape)throw Error('La resolución de la foto cambió. Mantén el mismo objetivo y orientación.');
         }
@@ -582,6 +636,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     }catch(_){recordShape=null;status.textContent='Este dispositivo no admite la grabación solicitada. Usa el barrido automático.';}
   }
   function capture(){
+    if(nativeMode()){system.click();return;}
     if(preview&&!stream){void start(true);return;}
     if(videoMode()){record();return;}
     if(modes.value==='auto'){automatic=!automatic;refresh();monitor();return;}
@@ -609,7 +664,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     try{
       check();
       const [width,height]=(sensorShape||dimensions||recordShape).split(' × ').map(Number);
-      accept(clip?[clip]:files.slice(),!!clip,Math.max(width,height));
+      accept(clip?[clip]:files.slice(),!!clip,Math.max(width,height),!!sensorShape);
       close();
     }catch(e){status.textContent=e.message;}
   }
@@ -623,7 +678,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     if(!(files.length||clip||recorder||busy)||window.confirm('¿Cerrar y descartar la captura local?')){close();onDismiss?.();}
   }
   function background(){
-    if(document.hidden){stop();status.textContent='Captura pausada. Activa la cámara para continuar.';}
+    if(document.hidden&&!nativeMode()){stop();status.textContent='Captura pausada. Activa la cámara para continuar.';}
   }
   function close(){
     if(closed)return;
@@ -638,7 +693,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   dialog.oncancel=e=>{e.preventDefault();dismiss();};
   dialog.onkeydown=e=>e.stopPropagation();
   camera.onchange=resolution.onchange=()=>{if(stream){stop();void start();}};
-  modes.onchange=refresh;
+  modes.onchange=()=>{if(nativeMode()&&stream)stop();refresh();};
   document.addEventListener('visibilitychange',background);
   window.addEventListener('pagehide',close);
   media?.addEventListener?.('devicechange',devices);

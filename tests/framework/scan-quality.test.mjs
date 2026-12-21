@@ -1,3 +1,5 @@
+import originals from '../../packages/scene-capture/NativePhoto.cjs';
+import {textureFile} from '../../packages/scene-capture/PhotoSurface.mjs';
 import {mergeBurst} from '../../packages/scene-capture/PhotoBurst.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +22,9 @@ test('photo negotiation respects the sensor steps and the decoded area limit',as
     return 'native';
   }};
   assert.equal(await quality.requestPhoto(sensor,request),'native');
-  assert.equal(calls,2);
+  assert.equal(calls,4);
+  assert.equal(await quality.requestPhoto(sensor,request),'native');
+  assert.equal(calls,5);
   await assert.rejects(quality.requestPhoto({takePhoto(){throw new DOMException('No','NotAllowedError');}},request),{name:'NotAllowedError'});
 });
 
@@ -191,4 +195,64 @@ test('exposure fusion checks actual brightness, restores settings after failure 
   await assert.rejects(quality.burstFrames(track,()=>a,async change=>{if(change)throw Error('Stopped');}),/Stopped/);
   assert.deepEqual(calls,[-.5,.5]);
   assert.equal((await quality.burstFrames({},()=>a,async()=>{})).length,4);
+});
+
+test('native still retries one axis at a time, then keeps the successful combination until the device changes',async()=>{
+  const calls=[],settings={imageWidth:8000,imageHeight:6000};
+  const sensor={async takePhoto(opts){
+    calls.push(opts);
+    if(opts?.imageHeight)throw new DOMException('size','OverconstrainedError');
+    return 'camera-original';
+  }};
+  assert.equal(await quality.requestPhoto(sensor,settings),'camera-original');
+  assert.equal(await quality.requestPhoto(sensor,settings),'camera-original');
+  assert.deepEqual(calls,[settings,{imageWidth:8000},{imageWidth:8000}]);
+  await assert.rejects(quality.requestPhoto(sensor,settings,()=>false),{name:'AbortError'});
+  assert.equal(calls.length,3);
+});
+
+test('original JPEG keeps its scans and dimensions, excluding metadata between scans, EXIF and the trailer',async()=>{
+  const sof='ffc2000b0817701f4001011100',sos='ffda0002',scan='bb11ff00bbffd101';
+  const comment='fffe00076162636465',gps='ffe100084750532d5141';
+  const file=new Blob([Buffer.from('ffd8'+gps+sof+sos+scan+comment+sos+scan+'ffd9aabbcc','hex')],{type:'image/jpeg'});
+  const signal=new AbortController().signal;
+  const {width,height}=await originals.photoInfo(file);
+  assert.deepEqual([width,height],[8000,6000]);
+  const texture=await textureFile(file,Infinity,signal);
+  assert.equal(texture.type,'image/jpeg');
+  assert.equal(Buffer.from(await texture.arrayBuffer()).toString('hex'),'ffd8'+sof+sos+scan+sos+scan+'ffd9');
+  assert.ok(Buffer.from(await file.arrayBuffer()).toString('hex').includes(gps));
+  const truncated=file.slice(0,file.size-6);
+  await assert.rejects(textureFile(truncated,Infinity,signal),/verificar/);
+  await assert.rejects(textureFile(file,Infinity,AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('rotated photos report the display dimensions and require a pixel rotation before sanitizing',async()=>{
+  const exif='45786966000049492a0008000000010012010300010000000600000000000000';
+  const data=Buffer.from('ffd8ffe10022'+exif+'ffc0000b0817701f4001011100ffda000200ffd9','hex');
+  const meta=await originals.photoInfo(new Blob([data]));
+  assert.equal(meta.recode,true);
+  assert.deepEqual([meta.width,meta.height],[6000,8000]);
+  assert.equal(originals.inspect(data,true).rotate,6);
+  assert.equal(originals.valid({width:12000,height:9000}),false);
+  await assert.rejects(originals.photoInfo(new Blob([Buffer.from('not a jpeg')])),/JPG/);
+});
+
+test('native export reports subsampling by the decoder and releases the bitmap',async t=>{
+  let closed=false;
+  const bitmap={width:4000,height:3000,close(){closed=true;}};
+  const old=globalThis.createImageBitmap;
+  globalThis.createImageBitmap=async()=>bitmap;
+  t.after(()=>{if(old)globalThis.createImageBitmap=old;else delete globalThis.createImageBitmap;});
+  await assert.rejects(originals.decodePhoto(new Blob(),Infinity,{width:8000,height:6000}),/ZIP original/);
+  assert(closed);
+});
+
+test('native PNG keeps its original pixel data without a hidden conversion to JPEG',async()=>{
+  const header='89504e470d0a1a0a0000000d494844520000100000000c00080200000000000000';
+  const data='0000000349444154000102000000000000000049454e4400000000';
+  const file=new Blob([Buffer.from(header+'000000037445587447505300000000'+data,'hex')],{type:'image/png'});
+  const pixels=await textureFile(file,Infinity,new AbortController().signal);
+  assert.equal(pixels.type,'image/png');
+  assert.equal(Buffer.from(await pixels.arrayBuffer()).toString('hex'),header+data);
 });

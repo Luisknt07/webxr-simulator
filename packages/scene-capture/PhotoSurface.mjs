@@ -1,3 +1,54 @@
+import nativePhoto from './NativePhoto.cjs';
+
+// Inspect the browser-decoded photo at one image pixel per CSS pixel.
+// Reuse the displayed image instead of allocating a second full-size canvas.
+export function photoDetail(stage,photo,button,pause){
+  let active=false,x=0,y=0,drag;
+  const control=button(stage,'Detalle 1:1',()=>{
+    pause();
+    if(active){reset();return;}
+    if(!photo.naturalWidth)return;
+    active=true;
+    control.setAttribute('aria-pressed','true');
+    control.textContent='Foto completa';
+    photo.classList.add('scan-original-size');
+    pan(0,0);
+  });
+  control.name='scan-original-size';control.hidden=true;
+  control.title='Inspeccionar el enfoque a tamaño real. Arrastra para desplazarte.';
+  function pan(dx,dy){
+    const offset=(n,delta,max)=>max>0?Math.max(-max/2,Math.min(max/2,n+delta)):0;
+    const w=photo.naturalWidth-photo.clientWidth,h=photo.naturalHeight-photo.clientHeight;
+    x=offset(x,dx,w);y=offset(y,dy,h);
+    photo.style.objectPosition=Math.round(x-w/2)+'px '+Math.round(y-h/2)+'px';
+  }
+  function reset(){
+    active=false;x=y=0;drag=null;control.textContent='Detalle 1:1';
+    control.setAttribute('aria-pressed','false');
+    photo.classList.remove('scan-original-size');
+    photo.style.removeProperty('object-position');
+  }
+  photo.draggable=false;
+  photo.onpointerdown=e=>{
+    if(!active||drag)return;
+    photo.setPointerCapture(e.pointerId);drag=e;
+  };
+  photo.onpointermove=e=>{
+    if(drag?.pointerId!==e.pointerId)return;
+    pan(e.clientX-drag.clientX,e.clientY-drag.clientY);drag=e;
+  };
+  photo.onlostpointercapture=photo.onpointerup=photo.onpointercancel=e=>{
+    if(drag?.pointerId===e.pointerId)drag=null;
+  };
+  photo.onload=()=>{control.disabled=false;};
+  photo.onerror=()=>{reset();control.disabled=true;};
+  return (visible,changed=false)=>{
+    if(!visible||changed)reset();
+    control.hidden=!visible;
+    control.disabled=!photo.complete||!photo.naturalWidth;
+  };
+}
+
 // Pull/push inverse depth, for viewing a single photograph with limited
 // parallax. Keep the original estimate and its unknown cells intact. This
 // temporary geometry never feeds registration, measurements or GLB export.
@@ -61,8 +112,7 @@ export function photoRelief(mesh){
   return {index:mesh.index,visualOnly:true,positions,uv,triangles,count,width,height,focal};
 }
 
-// Export the exact indexed surfaces shown by the scanner. Textures are
-// re-encoded locally so EXIF and sensor metadata never enter the model.
+// Both native and optimized textures are stripped of camera metadata.
 export function surfaceGlb(group,textures){
   if(group.some(m=>m.visualOnly))throw Error('El relieve interpolado solo sirve para visualizar.');
   const doc={asset:{version:'2.0',generator:'SMART-TWIN · relative reconstruction'},
@@ -85,7 +135,7 @@ export function surfaceGlb(group,textures){
     const p=doc.accessors.push({bufferView:append(m.positions,34962),componentType:5126,count:m.count,type:'VEC3',min,max})-1;
     const uv=doc.accessors.push({bufferView:append(m.uv,34962),componentType:5126,count:m.count,type:'VEC2'})-1;
     const indices=doc.accessors.push({bufferView:append(m.triangles,34963),componentType:5123,count:m.triangles.length,type:'SCALAR'})-1;
-    doc.images.push({bufferView:append(textures[i]),mimeType:'image/jpeg'});
+    doc.images.push({bufferView:append(textures[i]),mimeType:textures[i].type==='image/png'?'image/png':'image/jpeg'});
     doc.textures.push({source:i});
     doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},
       pbrMetallicRoughness:{baseColorTexture:{index:i},metallicFactor:0,roughnessFactor:1}});
@@ -102,7 +152,7 @@ export function surfaceGlb(group,textures){
 }
 
 export async function photograph(file,limit){
-  const bitmap=await createImageBitmap(file);
+  const bitmap=await nativePhoto.decodePhoto(file,limit);
   try{
     const canvas=document.createElement('canvas'),s=Math.min(1,limit/Math.max(bitmap.width,bitmap.height));
     canvas.width=Math.round(bitmap.width*s);canvas.height=Math.round(bitmap.height*s);
@@ -112,15 +162,32 @@ export async function photograph(file,limit){
   }finally{bitmap.close();}
 }
 
-export async function exportSurface(group,source,signal){
-  const textures=[],limit=group.some(m=>m.refined)?3840:2560;
-  for(const m of group){
+// In native mode preserve the compressed pixel stream whenever possible.
+// Normalize rotated images and colour profiles before removing metadata.
+export async function textureFile(file,limit,signal){
+  signal.throwIfAborted();
+  const native=limit===Infinity;
+  let type='image/jpeg';
+  if(native){
+    const encoded=nativePhoto.inspect(new Uint8Array(await file.arrayBuffer()),true);
     signal.throwIfAborted();
-    const image=await photograph(source(m.index),limit);
-    const blob=await new Promise(resolve=>image.toBlob(resolve,'image/jpeg',.94));
-    image.width=1;
-    if(!blob)throw Error('No queda memoria para exportar la textura.');
-    textures.push(blob);
+    if(!encoded||!nativePhoto.valid(encoded))throw Error('No se pudo verificar la foto. Prueba la exportación optimizada.');
+    if(encoded.type==='png')type='image/png';
+    if(!encoded.recode)return new Blob(encoded.parts,{type});
+  }
+  const image=await photograph(file,limit);
+  try{
+    signal.throwIfAborted();
+    const blob=await new Promise(resolve=>image.toBlob(resolve,type,native ? .99 : .94));
+    if(!blob)throw Error('No hay memoria para la textura. Prueba la exportación optimizada.');
+    return blob;
+  }finally{image.width=1;}
+}
+
+export async function exportSurface(group,source,signal,native=false){
+  const textures=[],limit=native?Infinity:group.some(m=>m.refined)?3840:2560;
+  for(const m of group){
+    textures.push(await textureFile(source(m.index),limit,signal));
   }
   signal.throwIfAborted();
   return surfaceGlb(group,textures);

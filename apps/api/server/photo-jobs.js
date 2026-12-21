@@ -26,57 +26,22 @@ const presets={
 const limits={min:5,max:160,photo:48*mib,total:1536*mib};
 const fail=(status,message)=>{throw new ApiError(status,message,'photo_job');};
 
-// Bound decoded size before handing a source to the native image reader.
+const originals=require('../../../packages/scene-capture/NativePhoto.cjs');
+// Validate the encoded dimensions before handing a source to the native reader.
 function imageInfo(b,sphere=false){
-  let w=0,h=0,type='jpg';
-  if(b.length>=33&&b.toString('hex',0,16)==='89504e470d0a1a0a0000000d49484452'){
-    type='png';w=b.readUInt32BE(16);h=b.readUInt32BE(20);
-  }else if(b[0]===255&&b[1]===216){
-    let p=2;
-    while(p+9<b.length&&b[p]===255){
-      while(b[p]===255)p++;
-      if(p+8>=b.length)break;
-      const marker=b[p++],length=b.readUInt16BE(p);
-      if(length<2||p+length>b.length||marker===218||marker===217)break;
-      if([192,193,194].includes(marker)&&length>=8){
-        w=b.readUInt16BE(p+5);h=b.readUInt16BE(p+3);break;
-      }
-      p+=length;
-    }
-  }
-  if(Math.min(w,h)<240||Math.max(w,h)>16384||w*h>64000000)
+  const info=originals.inspect(b);
+  if(!info||!originals.valid(info))
     fail(400,'Usa fotos JPG o PNG de hasta 64 megapíxeles y al menos 240 px por lado.');
+  const {width:w,height:h,type}=info;
   if(sphere&&Math.abs(w/h-2)>.02)fail(400,'Necesitas panoramas 360° ya unidos en una sola imagen de proporción 2:1.');
   return {type,w,h};
 }
 function imageType(b,sphere){return imageInfo(b,sphere).type;}
 
-// Keep calibrated pixels for selected stops only. Drop camera EXIF, GPS, XMP
-// and comments losslessly, without a second JPEG encode.
 function pixelsOnly(data,extension){
-  const png=extension==='png';
-  let offset=png?8:2;
-  const parts=[data.subarray(0,offset)];
-  while(offset<data.length){
-    const begin=offset;
-    if(png){
-      const length=data.readUInt32BE(offset),kind=data.toString('ascii',offset+4,offset+8);
-      offset+=length+12;
-      if(offset>data.length)break;
-      if(['IHDR','PLTE','tRNS','gAMA','sRGB','IDAT','IEND'].includes(kind))parts.push(data.subarray(begin,offset));
-      if(kind==='IEND')return Buffer.concat(parts);
-    }else{
-      if(data[offset]!==255)break;
-      while(data[offset]===255)offset++;
-      const marker=data[offset++];
-      if(marker===218)return Buffer.concat([...parts,data.subarray(begin)]);
-      const size=data.readUInt16BE(offset);
-      if(size<2||offset+size>data.length)break;
-      offset+=size;
-      if(marker!==254&&(marker<=224||marker>239))parts.push(data.subarray(begin,offset));
-    }
-  }
-  throw Error('Foto calibrada incompleta');
+  const image=originals.inspect(data,true);
+  if(!image||image.type!==extension)throw Error('Foto calibrada incompleta');
+  return Buffer.concat(image.parts);
 }
 
 async function download(res,file,name,type='application/octet-stream'){

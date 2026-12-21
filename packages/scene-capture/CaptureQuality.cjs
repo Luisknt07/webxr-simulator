@@ -19,16 +19,24 @@ function dimensions(w,h){
   return w+' × '+h+' · '+(w*h/1000000).toLocaleString('es-EC',{maximumFractionDigits:2})+' MP';
 }
 
-async function requestPhoto(sensor,settings){
-  // Some cameras expose independent maxima that cannot be combined.
-  // Retry only the sensor default. Switching to video would change optics.
-  if(settings){
-    try{return await sensor.takePhoto(settings);}
-    catch(e){
-      if(!['OverconstrainedError','NotSupportedError','TypeError','OperationError','RangeError'].includes(e.name))throw e;
+// The API reports dimensions independently. A sensor may reject the
+// combination while honoring the largest width or height on its own.
+// Only retry rejected settings. A shot that succeeds is always kept.
+const negotiated=new WeakMap();
+async function requestPhoto(sensor,settings,active=()=>true){
+  const previous=negotiated.get(sensor);
+  const attempts=previous&&previous.settings===settings?[previous.choice]:
+    settings?[settings,{imageWidth:settings.imageWidth},{imageHeight:settings.imageHeight},undefined]:[undefined];
+  for(const choice of attempts){
+    if(!active())throw new DOMException('Cancelado','AbortError');
+    try{
+      const photo=choice?await sensor.takePhoto(choice):await sensor.takePhoto();
+      negotiated.set(sensor,{settings,choice});
+      return photo;
+    }catch(e){
+      if(!choice||attempts.length===1||!['OverconstrainedError','NotSupportedError','TypeError','OperationError','RangeError'].includes(e.name))throw e;
     }
   }
-  return sensor.takePhoto();
 }
 
 // Estimate fine structure relative to local contrast. Work only on the

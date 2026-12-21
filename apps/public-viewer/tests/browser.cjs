@@ -61,12 +61,13 @@ async function verifyScanner(b,fixture) {
   await b.until(shown,'The scanner did not open from the welcome page.',15000);
   assert.equal(await b.evaluate('location.hash'),'#escaner');
   assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject===null'),true);
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-native-photo]").getAttribute("capture")'),'environment');
   await b.call(()=>document.querySelector('[name=scan-plan-start]').click());
   assert.match(await b.evaluate('document.querySelector(".capture-plan strong").textContent'),/126 fotos/);
   await b.call(()=>document.querySelector('.capture-plan button').click());
   // Supply an ordered lateral sweep entirely in memory. No real device access.
   await b.call(async()=>{
-    const input=document.querySelector('.st-scanner input[type=file]');
+    const input=document.querySelector('.st-scanner input[type=file][multiple]');
     const files=new DataTransfer(),canvas=document.createElement('canvas');
     const w=canvas.width=320,h=canvas.height=240,ctx=canvas.getContext('2d');
     for(let p=-2;p<=2;p++){
@@ -129,8 +130,12 @@ async function verifyScanner(b,fixture) {
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/puntos/);
   assert(await b.evaluate('!!document.querySelector("[name=scan-save-model]:not([hidden])")'));
   assert.equal(await b.evaluate('document.querySelector("[name=scan-station]").options.length'),5);
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-textures]").value'),'original');
   await press('scan-compare');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-compare]").getAttribute("aria-pressed")'),'true');
+  await b.until(()=>b.evaluate('!!document.querySelector("[name=scan-original-size]:enabled:not([hidden])")'),'Original photo unavailable.');
+  await press('scan-original-size');
+  assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".scan-model img.scan-original-size")).objectFit'),'none');
   await press('scan-compare');
   await press('scan-check-coverage');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-priority]").options.length'),5);

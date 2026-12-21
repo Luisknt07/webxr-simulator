@@ -1,10 +1,10 @@
 import capturePlan from '../../packages/scene-capture/CapturePlan.cjs';
-import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
+import {saveScene,sceneCameras,textureChoice} from '../../packages/scene-capture/ScanScene.mjs';
 import {PhotoMap,PointMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {pointView} from './LivePointCloud.js';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
-import {exportSurface,photoRelief,surfaceViewer} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {exportSurface,photoDetail,photoRelief,surfaceViewer} from '../../packages/scene-capture/PhotoSurface.mjs';
 
 // A separate pass over the originals. The quick preview and all the user's
 // files stay intact when this dialog is cancelled or tracking is insufficient.
@@ -105,6 +105,7 @@ export function rebuild(session,{node,button},selected){
     await segment();
   }
   const picture=node('img',undefined,stage);picture.hidden=true;picture.alt='Fotografía de referencia';
+  const detailZoom=photoDetail(stage,picture,button,pauseTour);
   let selectedCamera,photoURL,shown;
   function showPhoto(hide){
     if(!hide)pauseTour();
@@ -114,8 +115,9 @@ export function rebuild(session,{node,button},selected){
     compare.setAttribute('aria-pressed',String(!hide));
     if(hide)picture.removeAttribute('src');
     else{
-      photoURL=URL.createObjectURL(session.assets.get(session.shots[selectedCamera.index]).file);picture.src=photoURL;
+      photoURL=URL.createObjectURL(original(selectedCamera.index));picture.src=photoURL;
     }
+    detailZoom(!hide,true);
   }
   function move(delta){
     station.selectedIndex=Math.min(station.options.length-1,Math.max(0,station.selectedIndex+delta));
@@ -222,16 +224,20 @@ export function rebuild(session,{node,button},selected){
     cloud=true;relief=false;selectPart();void display();
   });
   showCloud.name='scan-model-points';
+  const textures=textureChoice(node,aside,session);
   const scene=button(aside,'Guardar escena para Studio',async()=>{
     scene.disabled=true;
     try{
       const group=model.groups[component];
       const map=fusion.sync(reconstructedGroup(group));
-      await saveScene(map,session,source,sceneCameras(model.registration?.[component]?.stations||group,true),controller.signal,text=>status.textContent=text,!!model.refined);
+      const native=textures.value==='original';
+      await saveScene(map,session,native?original:source,sceneCameras(model.registration?.[component]?.stations||group,true),
+        controller.signal,text=>status.textContent=text,!!model.refined,native);
     }catch(e){if(!controller.signal.aborted)status.textContent=e.message;}
     finally{scene.disabled=false;}
   });
   scene.name='scan-save-model';scene.className='primary';aside.insertBefore(scene,checkCoverage);
+  scene.after(textures.parentElement);
   const refine=button(aside,'Refinar en alta calidad',()=>build(false,model));
   refine.name='scan-hq';refine.hidden=true;
   aside.insertBefore(refine,scene);
@@ -247,6 +253,7 @@ export function rebuild(session,{node,button},selected){
     }catch(e){status.textContent=e.message;}
     finally{zip.disabled=false;}
   });
+  zip.name='scan-model-zip';
   node('small','Para alinear todas las fotos posibles y entrenar gaussianas 3D, abre el ZIP en Studio. Las fotos siguen en tu dispositivo hasta que elijas procesarlas allí.',aside);
   const footer=node('footer',undefined,dialog);
   const status=node('span','',footer);status.setAttribute('role','status');
@@ -259,7 +266,8 @@ export function rebuild(session,{node,button},selected){
     try{
       status.textContent='Preparando texturas…';
       const index=component;
-      const file=await exportSurface(model.groups[index],source,controller.signal);
+      const native=textures.value==='original';
+      const file=await exportSurface(model.groups[index],native?original:source,controller.signal,native);
       surface.download(file,'modelo-'+(index+1)+'.glb',file.type);
       status.textContent='Modelo en escala relativa. Comprueba la descarga.';
     }catch(e){status.textContent=e.message;}
@@ -267,6 +275,7 @@ export function rebuild(session,{node,button},selected){
   });
   save.name='scan-glb';save.className='primary';
   const exit=button(footer,'Volver',close);
+  const original=i=>session.assets.get(session.shots[i]).file;
   const source=i=>{
     const shot=session.assets.get(session.shots[i]);
     return shot.enhanced?.file||shot.file;
@@ -332,7 +341,7 @@ export function rebuild(session,{node,button},selected){
     toggle.textContent=relief?'Ver malla 3D parcial':'Ver relieve fotográfico';
     save.textContent=relief?'GLB de la malla':'Descargar GLB';
     canvas.hidden=cloud;points.hidden=!cloud;
-    scene.hidden=!group[0].rgb||!group[0].transform;
+    textures.parentElement.hidden=scene.hidden=!group[0].rgb||!group[0].transform;
     showCloud.hidden=cloud||!group[0].rgb;
     cameras(group);
     if(model.refined){
@@ -366,7 +375,7 @@ export function rebuild(session,{node,button},selected){
     if(busy)return;
     checkCoverage.hidden=true;leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
     initial=false;partial=null;loading.classList.remove('has-geometry');
-    refine.hidden=true;
+    textures.parentElement.hidden=refine.hidden=true;
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
     exit.textContent='Cancelar cálculo';label.textContent='Preparando fotos…';
     loading.hidden=progress.hidden=thumb.hidden=false;

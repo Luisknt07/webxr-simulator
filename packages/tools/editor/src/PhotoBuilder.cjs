@@ -21,9 +21,9 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   input.setAttribute('aria-label','Fotografías de la ruta');
   const info=node('p','',panel);
   const capture=require('./CaptureSources.cjs').mount({editor,container,panel,input,node,button,select,assertCurrent:check,selected:chooseFiles,
-    onScan(side){
+    onScan(side,native){
       scan.checked=true;sharedLens.checked=true;output.value=training?'gaussian':'points';
-      profile.value=training?(fewAvailable&&files.length>=5&&files.length<=24?'few':sweepAvailable?'sweep':'standard'):side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
+      profile.value=native?'native':training?(fewAvailable&&files.length>=5&&files.length<=24?'few':sweepAvailable?'sweep':'standard'):side>4096?'native':side>2048?'fine':side>1280?'standard':'proof';
       profile.onchange();render();
       // The capture dialog closes after the batch has been accepted.
       requestAnimationFrame(()=>{
@@ -292,10 +292,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const route=routeInput.value==='all'?{photos:routeFiles.flatMap(r=>r.photos)}:routeFiles[Number(routeInput.value)];
     if(!route)return;
     chooseFiles([...route.photos],true);
-    if(training&&fewAvailable){profile.value=route.photos.length>=5&&route.photos.length<=24?'few':sweepAvailable?'sweep':'standard';profile.onchange();render();}
+    if(training&&fewAvailable&&profile.value!=='native'){profile.value=route.photos.length>=5&&route.photos.length<=24?'few':sweepAvailable?'sweep':'standard';profile.onchange();render();}
     status.textContent=routeInput.value==='all'?
       'Mantén el orden entre rutas. El final de cada una debe solaparse con el inicio de la siguiente. Se conservará el bloque alineado más grande.':
       'ZIP verificado. Las fotos se quedan en este dispositivo hasta pulsar Procesar fotografías.';
+    if(profile.value!=='native')status.textContent+=' Para trabajar con hasta 8192 px por foto elige Original hasta 8K.';
   }
   routeInput.onchange=useRoute;
   input.onchange=()=>{
@@ -319,7 +320,9 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       routeInput.parentElement.hidden=routes.length<2;
       capture.restore('photo');
       scan.checked=true;
-      output.value=training?'gaussian':'points';profile.value='standard';profile.onchange();
+      output.value=training?'gaussian':'points';
+      if(profile.value!=='native')profile.value='standard';
+      profile.onchange();
       useRoute();
     });
   };

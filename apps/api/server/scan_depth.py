@@ -177,8 +177,14 @@ def write_cloud(path, xyz, rgb):
         points.tofile(dest)
 
 
+def depth_budget(limit):
+    """Interpolate intermediate photo sizes, keeping the mobile and native bounds."""
+    return int(np.interp(limit, [1280, 1600, 2048, 4096, 8192],
+                         [80000, 140000, 200000, 450000, 800000]))
+
+
 def densify(root, model, photos, limit, aerial=False):
-    budget = {1280: 80000, 1600: 140000, 2048: 200000, 4096: 450000, 8192: 800000}[limit]
+    budget = depth_budget(limit)
     frames = [camera_frame(p) for p in photos]
     tracks = [{q.point3D_id for q in p.points2D if q.has_point3D()} for p in photos]
     points = model.points3D

@@ -1,3 +1,4 @@
+import nativePhoto from './NativePhoto.cjs';
 import {mergeBurst} from './PhotoBurst.mjs';
 import {refineSweep} from './RefineSweep.mjs';
 import {solveSweep,fuseSweep} from './SweepAlignment.mjs';
@@ -13,7 +14,7 @@ const buffersOf=m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buf
 async function build({files,scores,selected,frames,plan}){
   try{
     const decode=async index=>{
-      const image=await createImageBitmap(files[index]);
+      const image=await nativePhoto.decodePhoto(files[index],plan?1280:640);
       try{
         const scale=Math.min(1,(plan?1280:640)/Math.max(image.width,image.height));
         const w=Math.round(image.width*scale),h=Math.round(image.height*scale);
