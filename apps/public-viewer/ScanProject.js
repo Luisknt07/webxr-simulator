@@ -7,7 +7,7 @@ import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
 import {newProject,newRoute,ownedKeys,modelKey,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
-import {routeProgress,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
+import {depthVersion,routeProgress,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 const depthWorker=()=>new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
 const limit=160;
@@ -273,7 +273,7 @@ export class ScanProject {
     // neighbours together so the first reliable pose can guide later views.
     const remove=keys.filter((key,index)=>{
       const part=this.assets.get(key);
-      return !part?.patch&&(gaps.has(index)||part?.solver!==2);
+      return !part?.patch&&(gaps.has(index)||part?.solver!==depthVersion);
     });
     if(remove.length)await this.update(()=>{},[],remove);
   }

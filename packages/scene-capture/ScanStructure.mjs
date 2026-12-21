@@ -1,3 +1,5 @@
+import {densify} from './DenseDepth.mjs';
+
 // Calibrated two-view estimation for the browser. Coordinates use +z forward,
 // +y down. The focal length is an estimate and all distances are relative.
 export const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
@@ -293,7 +295,7 @@ function sweep(ray,kernels,cameras,f,w,h,low,high){
   const rays=[];
   for(const camera of cameras){
     const p=rotate(camera.R,ray),t=camera.t;
-    rays.push(p);
+    rays.push({p,x:NaN,y:NaN,score:0});
     speed=Math.max(speed,f*Math.hypot(t[0]*p[2]-p[0]*t[2],t[1]*p[2]-p[1]*t[2])/(p[2]*p[2]));
   }
   if(speed<2)return;
@@ -304,10 +306,15 @@ function sweep(ray,kernels,cameras,f,w,h,low,high){
     const d=low+i*step;
     let total=0,weak=1;
     for(let j=0;j<cameras.length;j++){
-      const {t,image}=cameras[j],p=rays[j],z=p[2]+d*t[2];
+      const {t,image}=cameras[j],cache=rays[j],{p}=cache,z=p[2]+d*t[2];
       if(z<.25){total=-2;break;}
-      const x=(p[0]+d*t[0])*f/z+w/2,y=(p[1]+d*t[1])*f/z+h/2;
-      const s=ncc(kernels,image,Math.round(x),Math.round(y),3);
+      const x=Math.round((p[0]+d*t[0])*f/z+w/2),y=Math.round((p[1]+d*t[1])*f/z+h/2);
+      // Consecutive inverse depths often visit the same pixel, especially
+      // on the shorter baseline. Its integer patch score is unchanged.
+      if(cache.x!==x||cache.y!==y){
+        cache.x=x;cache.y=y;cache.score=ncc(kernels,image,x,y,3);
+      }
+      const s=cache.score;
       weak=Math.min(weak,s);
       total+=s;
       if(s<.36){total=-2;break;}
@@ -469,14 +476,19 @@ function growMatches(input,cols,rows,spacing,image,cameras,f,wide){
   return out;
 }
 
-export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48000,live=false){
-  const {w,h}=image,f=Math.max(w,h)*factor,spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,prior?62500:48000))));
-  const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
+export function reconstruct(image,{samples,left,right,prior,guide,alternate,additional},factor=.9,budget=48000,live=false){
+  const {w,h}=image,f=Math.max(w,h)*factor;
+  let spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,prior?62500:48000))));
+  // Search sparsely for seeds. Full frames up to 640 px can afford one
+  // subpixel recheck per 2×2 cell, keeping the mesh in 16-bit indices.
+  if(!live&&!prior&&budget>=32000&&w*h<=250000&&spacing===3)spacing=4;
+  let cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
   let depth=new Float32Array(cols*rows);
   const distribution=samples.map(p=>p.d).sort((a,b)=>a-b);
   const low=Math.max(.14,distribution[Math.floor(distribution.length*.04)]*.55);
   const high=Math.min(5,distribution[Math.floor(distribution.length*.96)]*1.55);
   const cameras=[left,right];
+  const suggested=alternate&&new Uint8Array(depth.length);
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
     const x=i*spacing+4,y=j*spacing+4;
     const kernel=patch(image,x,y,3);
@@ -492,6 +504,10 @@ export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48
   if(image.half&&cameras.every(camera=>camera.image.half)){
     const coarse=image.half;
     const others=cameras.map(camera=>({...camera,image:camera.image.half}));
+    const backup=additional?.length&&alternate?.every(c=>c.image.half)?alternate.map(c=>({...c,image:c.image.half})):null;
+    const rangeB=backup&&additional.map(p=>p.d).sort((a,b)=>a-b);
+    const loB=backup&&Math.max(.14,rangeB[Math.floor(rangeB.length*.04)]*.7);
+    const hiB=backup&&Math.min(10,rangeB[Math.floor(rangeB.length*.96)]*1.25);
     const values=new Float32Array(depth.length);
     for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
       const k=j*cols+i;
@@ -504,6 +520,12 @@ export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48
       const narrow=range&&range[0]<range[1];
       const d=sweep(ray,kernel,others,f/2,coarse.w,coarse.h,narrow?range[0]:low,narrow?range[1]:high);
       if(d)values[k]=d;
+      else if(backup){
+        // Supplemental low-resolution matches are proposals. Require a
+        // second, continuous full-resolution check before exporting them.
+        values[k]=sweep(ray,kernel,backup,f/2,coarse.w,coarse.h,loB,hiB)||0;
+        if(values[k])suggested[k]=1;
+      }
     }
     const checked=filtered(values,cols,rows);
     for(let i=0;i<depth.length;i++)if(!depth[i])depth[i]=checked[i];
@@ -516,6 +538,14 @@ export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48
         others:cameras.map(c=>({...c,image:c.image.quarter}))};
     }
     depth=growMatches(depth,cols,rows,spacing,image,cameras,f,wide);
+  }
+  if(live||budget>=32000){
+    const source={grid:depth,cols,rows,spacing,suggested};
+    if(!live){
+      spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/62500)));
+      cols=Math.floor((w-9)/spacing)+1;rows=Math.floor((h-9)/spacing)+1;
+    }
+    depth=filtered(densify(image,cameras,f,source,{cols,rows,spacing},guide,alternate),cols,rows);
   }
   const evidence=depth;
   const measured=depth.reduce((n,v)=>n+!!v,0);

@@ -1,5 +1,6 @@
 // One calibrated coordinate frame for a photographic sweep. The solver runs
 // in the scan worker. A track names a real landmark across several images.
+import {depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
 import {samplePreview} from './RefineSweep.mjs';
 import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene} from './ScanStructure.mjs';
 
@@ -450,19 +451,27 @@ function camerasFor(group,index){
     if(left===right)continue;
     const rays=[];
     const a=labels.get(left.side),b=labels.get(right.side);
-    for(const [id,p] of samples)if(a.has(id)&&b.has(id))rays.push({d:scale/p.z});
+    for(const [id,p] of samples)if(a.has(id)&&b.has(id))rays.push({id,d:scale/p.z});
     if(rays.length<9)continue;
     const angle=dot(left.t,right.t)/(Math.hypot(...left.t)*Math.hypot(...right.t));
     const score=(1-.36*angle)*Math.sqrt(left.score*right.score)*Math.sqrt(rays.length);
     if(!best||score>best.score)best={index,left,right,samples:rays,scale,score};
-    options.push({pair:[left.side,right.side],score:score/Math.max(10,left.shift+right.shift)});
+    options.push({pair:[left.side,right.side],rays,score:score/Math.max(10,left.shift+right.shift)});
   }
   if(best){
-    // Fine texture may change too much over a wide baseline. Keep one
-    // shorter pair that shares actual three-view tracks with this anchor.
+    // The best pair can describe only the distant wall. Prefer a second
+    // baseline that actually observed landmarks missing from the first.
+    const primary=new Set(best.samples.map(p=>p.id));
     const main=[best.left.side,best.right.side];
-    best.alternate=options.sort((a,b)=>b.score-a.score)
-      .find(({pair})=>pair.some(i=>!main.includes(i)))?.pair;
+    for(const option of options){
+      let extra=0;
+      for(const {id,d} of option.rays)if(!primary.has(id))extra+=Math.min(3,d);
+      option.score*=1+extra/20;
+    }
+    const other=options.sort((a,b)=>b.score-a.score).find(({pair})=>pair.some(i=>!main.includes(i)));
+    best.alternate=other?.pair;
+    best.additional=other?.rays;
+    best.backup=best.alternate?.map(i=>sides.find(s=>s.side===i));
   }
   return best;
 }
@@ -529,7 +538,7 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
     return cache.get(index);
   }
   for(const {group,plan} of jobs){
-    const out=[];
+    const out=[],fields=[];
     let origin;
     const {width,height}=frames[0],factor=group.f/Math.max(width,height);
     for(const item of plan){
@@ -539,17 +548,37 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
       attempted++;
       const ref=await get(index);
       const a=await get(left.side),b=await get(right.side);
-      const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},samples},factor,live?16000:32000);
+      const {w,h}=ref.image;
+      const pose=transform(group,origin||item,index,scale);
+      const guide=fields.length?projectSeeds(fields,pose,index,w,h,Math.max(w,h)*factor,3):null;
+      let alternate;
+      if(!live&&item.backup){
+        alternate=[];
+        for(const camera of item.backup){
+          const photo=camera===left?a:camera===right?b:await get(camera.side);
+          alternate.push({...camera,image:photo.image});
+        }
+      }
+      const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},
+        samples,guide,alternate,additional:item.additional},factor,live?16000:32000);
       if(!mesh)continue;
       mesh.rgb=colorsFor(mesh,ref.rgba);
       mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;
       origin??=item;
-      const aligned=toScene(mesh,transform(group,origin,index,scale));
+      const aligned=toScene(mesh,pose);
+      if(!live)fields.push(depthField(aligned));
       out.push(aligned);accepted++;
       if(!groups.length)report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length,
         preview:samplePreview(aligned)});
     }
     if(!out.length)continue;
+    if(!live&&out.length>1){
+      for(const mesh of out)checkDepth(mesh,fields);
+      for(let i=out.length-1;i>=0;i--){
+        if(out[i].measured<150||out[i].coverage<.025){out.splice(i,1);accepted--;}
+      }
+      if(!out.length)continue;
+    }
     const evidence=trackSupport(group,width,height);
     const stations=group.indices.map(index=>({
       evidence:evidence(index),

@@ -1,4 +1,5 @@
 import capturePlan from '../../packages/scene-capture/CapturePlan.cjs';
+import {depthVersion} from '../../packages/scene-capture/ScanRoutes.mjs';
 import {saveScene,sceneCameras,textureChoice} from '../../packages/scene-capture/ScanScene.mjs';
 import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
@@ -358,6 +359,11 @@ export function rebuild(session,{node,button},selected){
     mode.value=cloud?'points':sceneView&&selectedCamera?'scene':'mesh';
     parts.hidden=choices.length===1;
     if(shown&&mode.value!=='scene')detail.textContent+=' Cobertura media de malla del '+area+' %.';
+    if(group.every(m=>Number.isInteger(m.confirmed))){
+      const checked=group.reduce((n,m)=>n+m.confirmed,0);
+      const measured=group.reduce((n,m)=>n+m.measured,0);
+      if(measured)detail.textContent+=' El '+Math.round(checked*100/measured)+' % de las muestras coincide en profundidad con otra superficie.';
+    }
     if(model.refined){
       const n=group.filter(m=>m.refined).length;
       const blend=group.reduce((sum,m)=>sum+(m.blended||0),0);
@@ -422,7 +428,7 @@ export function rebuild(session,{node,button},selected){
       cloud=!reference.transform&&!!reference.rgb;relief=false;
       selectPart();
       toggle.hidden=bar.hidden=canvas.hidden=save.hidden=false;loading.hidden=true;
-      status.textContent=model.warning||(selected!=null?'Prueba de esta foto. Descarga el resultado para conservarlo.':
+      status.textContent=model.warning||(model.solver!==depthVersion?'Modelo anterior. Usa Recalcular con originales para actualizar la geometría.':selected!=null?'Prueba de esta foto. Descarga el resultado para conservarlo.':
         model.accepted+' de '+model.attempted+' zonas con superficie · '+(session.store.temporary?'Temporal':'Guardado local'));
       await display(!cloud);
     }catch(error){

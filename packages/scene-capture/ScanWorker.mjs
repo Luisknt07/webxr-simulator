@@ -4,7 +4,7 @@ import {refineSweep} from './RefineSweep.mjs';
 import {solveSweep,fuseSweep} from './SweepAlignment.mjs';
 import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
-import {packWindow} from './ScanRoutes.mjs';
+import {depthVersion,packWindow} from './ScanRoutes.mjs';
 
 import {buildScene,liveSurface,recoverSurface,pairPreview} from './ScanStructure.mjs';
 
@@ -37,6 +37,7 @@ async function build({files,scores,selected,frames,plan}){
       if(solutions.length)model=await fuseSweep(solutions,frames,scores,decode,report);
     }
     if(!model?.accepted)model=await buildScene(scores,decode,report,selected);
+    model.solver=depthVersion;
     const buffers=model.groups.flat().flatMap(buffersOf);
     self.postMessage({model},buffers);
   }catch(error){
@@ -119,7 +120,7 @@ self.onmessage=async({data})=>{
     // change for the six-axis solver. Retain the lateral estimator for it.
     const result=recoverSurface(frames,previous,backups,liveSurface(frames))||packWindow(await previewDepth(frames,new AbortController().signal));
     const buffers=[result.positions.buffer,result.rgb.buffer];
-    result.solver=2;
+    result.solver=depthVersion;
     if(result.grid)buffers.push(result.grid.buffer);
     if(result.uv)buffers.push(result.observed.buffer,result.uv.buffer,result.triangles.buffer);
     self.postMessage(result,buffers);

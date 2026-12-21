@@ -1,3 +1,5 @@
+import {identity,pyramid,reconstruct} from '../../packages/scene-capture/ScanStructure.mjs';
+import {depthField,projectSeeds,checkDepth,densify} from '../../packages/scene-capture/DenseDepth.mjs';
 import originals from '../../packages/scene-capture/NativePhoto.cjs';
 import {textureFile} from '../../packages/scene-capture/PhotoSurface.mjs';
 import {mergeBurst} from '../../packages/scene-capture/PhotoBurst.mjs';
@@ -42,6 +44,119 @@ function exposure(position,scale=1){
   }
   return {width,height,data};
 }
+
+// Render two intersecting fields of view of sloped planes analytically.
+// A translating pinhole camera sees different occlusions to the left and right.
+function planeImages(width=480,height=300){
+  const f=Math.max(width,height)*.85;
+  const pixel=(x,y,plane)=>{
+    const seed=plane?34:7;
+    return Math.round(126+28*Math.sin(x*.73+y*.25+seed)+21*Math.cos(y*.39+x*.27+seed)+16*Math.cos(x*.29-y*.63)+14*Math.sin(y*.14-x*.32)*Math.sin(x*.06)+12*Math.sin(x*.052+y*.17));
+  };
+  const foreground=(x,y)=>x>=width*.35&&x<width*.7&&y>=height*.2&&y<height*.86;
+  const inv=(x,near)=>near?1.32+.5*(x/width-.5):.67-.18*(x/width-.5);
+  function frame(tx){
+    const data=new Uint8ClampedArray(width*height*4);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const u=x-f*tx*inv(x,true)/(1+f*tx*.5/width);
+      const near=foreground(u,y);
+      const coord=near?u:x-f*tx*inv(x,false)/(1-f*tx*.18/width);
+      const value=pixel(coord,y,near);
+      const k=4*(x+width*y);
+      data[k]=data[k+1]=data[k+2]=value;
+      data[k+3]=255;
+    }
+    return {width,height,data};
+  }
+  return {frame,inv,foreground,f};
+}
+
+test('subpixel depths follow sloping surfaces and keep a distinct foreground on a denser grid',()=>{
+  const width=480,height=300;
+  const {frame,inv,foreground,f}=planeImages(width,height);
+  const side=t=>({t:[t,0,0],R:identity(),image:pyramid(frame(t))[0]});
+  const pair={left:side(-.041),right:side(.032),samples:[{d:.6},{d:.7},{d:1.4}]};
+  const mesh=reconstruct(pyramid(frame(0))[0],pair,f/width,32000);
+  assert.ok(mesh.count<65536&&mesh.coverage>.84);
+  const errors=[],edges=[];
+  for(let i=0;i<mesh.count;i++){
+    if(!mesh.observed[i])continue;
+    const x=Math.round(mesh.uv[2*i]*width-.5),y=Math.round(mesh.uv[2*i+1]*height-.5);
+    const e=Math.abs(-mesh.positions[3*i+2]*inv(x,foreground(x,y))-1);
+    if(y>height*.23&&y<height*.82&&Math.min(Math.abs(x-width*.35),Math.abs(x-width*.7))<8)edges.push(e);
+    else errors.push(e);
+  }
+  const p90=values=>values.sort((a,b)=>a-b)[Math.floor(values.length*.9)];
+  assert.ok(errors.length+edges.length>28000&&edges.length>=300);
+  assert.ok(p90(errors)<.006&&p90(edges)<.015);
+  assert.ok(errors.filter(e=>e>.07).length<errors.length*.005);
+  assert.ok(mesh.triangles.every(i=>i<mesh.count));
+});
+
+test('cross-view checks exclude filled depths, protect occlusions and compact contradicted geometry',()=>{
+  const transform={scale:1,offset:[0,0,0],basis:identity()};
+  const mesh={index:0,transform,width:26,height:26,cols:9,rows:9,spacing:2,focal:24,count:81,
+    observed:new Uint8Array(81).fill(1),grid:new Float32Array(81).fill(1),
+    positions:new Float32Array(243),rgb:new Uint8Array(243),uv:new Float32Array(162)};
+  const faces=[];
+  mesh.grid[40]=2; // in front of two independently visible surfaces
+  mesh.grid[42]=.5; // behind both, so the other views cannot reject it
+  mesh.observed[60]=0;
+  for(let i=0;i<81;i++){
+    const x=4+2*(i%9),y=4+2*Math.floor(i/9),z=1/mesh.grid[i];
+    mesh.uv.set([(x+.5)/26,(y+.5)/26],2*i);
+    mesh.positions.set([(x-13)*z/24,(13-y)*z/24,-z],3*i);
+    if(i%9<8&&i<72)faces.push(i,i+9,i+1,i+1,i+9,i+10);
+  }
+  mesh.triangles=Uint16Array.from(faces);
+  const field=depthField(mesh);
+  assert.equal(field.depth[60],0);
+  const other=[-1,1].map(index=>({...field,index,depth:new Float32Array(81).fill(2),
+    transform:{...transform,scale:2,offset:[.015*index,0,0]}}));
+  const seeds=projectSeeds(other,transform,0,26,26,24,2);
+  assert.equal(seeds.grid[40],1);
+  const partial=structuredClone(mesh);
+  checkDepth(partial,other.slice(0,1));
+  assert.equal(partial.grid[40],2);
+  checkDepth(mesh,other);
+  assert.equal(mesh.count,80);
+  assert.equal(mesh.grid[40],0);
+  assert.equal(mesh.grid[42],.5);
+  assert.equal(mesh.measured,79);
+  assert.ok(mesh.confirmed>40&&mesh.confirmed<mesh.measured);
+  assert.equal(mesh.rgb.length,mesh.count*3);
+  assert.equal(mesh.positions.length,mesh.count*3);
+  assert.equal(mesh.uv.length,mesh.count*2);
+  assert.ok(mesh.triangles.every(i=>i<mesh.count));
+  assert.equal(depthField(mesh).depth[60],0);
+  // Even an excellent 3D prior must not grow a cloud in an empty image.
+  const blank={w:26,h:26,gray:new Uint8Array(26*26).fill(127)};
+  const view={image:blank,t:[.1,0,0],R:identity()};
+  const source={...seeds,grid:new Float32Array(81)};
+  assert.ok(!densify(blank,[view,view],24,source,source,seeds).some(Boolean));
+});
+
+test('a registered map preserves late cameras beyond the live preview budget without merging holes',()=>{
+  const parts=Array.from({length:4},(_,frame)=>{
+    const count=56000,positions=new Float32Array(3*count),rgb=new Uint8Array(3*count);
+    const observed=new Uint8Array(count).fill(1);
+    observed[0]=0;
+    for(let i=0;i<count;i++){
+      positions[3*i]=(i%280)*.01;
+      positions[3*i+1]=Math.floor(i/280)*.01;
+      positions[3*i+2]=-1-frame;
+    }
+    return {positions,rgb,observed};
+  });
+  const photos=new PhotoMap();
+  const first=photos.sync(reconstructedGroup(parts.slice(0,3)));
+  assert.equal(first.size,3*55999);
+  const complete=photos.sync(reconstructedGroup(parts));
+  assert.equal(complete.size,4*55999);
+  assert.equal(complete.positions[complete.size*3-1],-4);
+  assert.equal(photos.sync(reconstructedGroup(parts)),complete);
+  assert.equal(complete.lookup.size,0);
+});
 
 test('automatic capture holds clipped frames and relative loss of fine detail',()=>{
   const frame=exposure(0);

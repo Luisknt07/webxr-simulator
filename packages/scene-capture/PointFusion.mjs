@@ -43,11 +43,14 @@ export class PhotoMap {
   sync(group){
     if(!group){this.parts=[];this.map=null;return;}
     const parts=group.parts;
-    if(!this.map||this.parts.some((p,i)=>p!==parts[i]?.part)){
+    const complete=!!group.reconstructed;
+    if(!this.map||complete!==this.complete||complete&&parts.length!==this.parts.length||
+      this.parts.some((p,i)=>p!==parts[i]?.part)){
+      this.complete=complete;
       const dense=parts.some(({part})=>part.refined);
       // A detailed pass must not silently lose the final cameras when the
       // fast preview's point limit is reached. Bound allocation by input.
-      const limit=dense?parts.reduce((sum,{part})=>sum+part.positions.length/3,0):220000;
+      const limit=complete?parts.reduce((sum,{part})=>sum+part.positions.length/3,0):220000;
       this.map=new PointMap(dense ? .0027:.0045,limit);
       this.map.refined=dense;
       this.parts=[];
@@ -68,6 +71,9 @@ export class PhotoMap {
           z+R[2][0]*a+R[2][1]*b+R[2][2]*d,c[k],c[k+1],c[k+2]);
       }
     }
+    // Registered surfaces arrive together. Their hash table is unnecessary
+    // once the bounded typed arrays are ready for the camera, PLY and Studio.
+    if(complete)m.lookup.clear();
     return m;
   }
 }

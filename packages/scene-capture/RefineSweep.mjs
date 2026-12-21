@@ -1,26 +1,16 @@
 // Re-use the registered poses and coarse inverse depths. The worker gets
 // only grids and camera parameters. It returns accepted replacements so a
 // cancellation or a failed match can never overwrite the working scene.
+import {relativeCamera,depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
 import {pyramid,reconstruct,colorsFor,toScene} from './ScanStructure.mjs';
+export {relativeCamera};
 
 export function refinementPlan(model){
   return model.groups.map((group,i)=>({
     stations:model.registration[i].stations,
-    surfaces:group.map(({width,height,focal,index,refs,alternate,grid,cols,rows,spacing,coverage,observed,transform})=>
-      ({width,height,focal,index,refs,alternate,grid,cols,rows,spacing,coverage,transform,
-        points:observed.reduce((a,b)=>a+b,0)}))
+    surfaces:group.map(m=>({...depthField(m),refs:m.refs,alternate:m.alternate,grid:m.grid,
+      coverage:m.coverage,points:m.observed.reduce((a,b)=>a+b,0)}))
   }));
-}
-
-// Scene cameras have Y up and look down -Z. Convert both axes and express
-// the translation in the reference camera's depth unit.
-export function relativeCamera(a,b){
-  const signs=[1,-1,-1];
-  const R=signs.map((s,i)=>signs.map((v,j)=>s*v*signs.reduce((sum,_,k)=>
-    sum+b.basis[k][i]*a.basis[k][j],0)));
-  const t=signs.map((s,i)=>s*signs.reduce((sum,_,k)=>
-    sum+b.basis[k][i]*(a.offset[k]-b.offset[k]),0)/a.scale);
-  return {R,t};
 }
 
 const linear=Float32Array.from({length:256},(_,i)=>i<=10?i/3294.6:((i/255+.055)/1.055)**2.4);
@@ -89,12 +79,12 @@ function supported(prior,mesh){
     const u=Math.round((mesh.uv[2*i]*prior.width-4.5)/prior.spacing);
     const v=Math.round((mesh.uv[2*i+1]*prior.height-4.5)/prior.spacing);
     if(u<0||v<0||u>=prior.cols||v>=prior.rows)continue;
-    const d=prior.grid[v*prior.cols+u];
+    const d=prior.depth[v*prior.cols+u];
     if(!d)continue;
     compared++;
-    if(Math.abs(1+d*mesh.positions[3*i+2])<.09)consistent++;
+    if(Math.abs(1+d*mesh.positions[3*i+2])<.065)consistent++;
   }
-  return total>prior.points&&compared>=total*.45&&consistent>=compared*.83;
+  return total>prior.points&&compared>=Math.min(total*.45,prior.points*.75)&&consistent>=compared*.85;
 }
 
 export async function refineSweep(plan,decode,report=()=>{}){
@@ -123,15 +113,20 @@ export async function refineSweep(plan,decode,report=()=>{}){
       const samples=[];
       for(let k=0;k<prior.grid.length;k+=3)if(prior.grid[k]>0)samples.push({d:prior.grid[k]});
       if(!samples.length)continue;
+      const factor=prior.focal/Math.max(width,height);
+      const guide=projectSeeds(surfaces,transform,index,w,h,Math.max(w,h)*factor,Math.max(2,Math.ceil(Math.sqrt(w*h/62500))));
+      guide.prior=true;
       for(const pair of [[refs[0],refs[2]],prior.alternate]){
         if(!pair||pair.some(i=>!poses.has(i)))continue;
         const left=await side(pair[0]),right=await side(pair[1]);
         if([left,right].some(({image})=>image.w!==w||image.h!==h))continue;
-        const mesh=reconstruct(ref.image,{samples,prior,left,right},prior.focal/Math.max(width,height),62500);
+        const mesh=reconstruct(ref.image,{samples,prior,left,right,guide},factor,62500);
         if(!supported(prior,mesh))continue;
         mesh.index=index;mesh.refs=[pair[0],index,pair[1]];mesh.refined=true;
         mesh.blended=fuseColors(mesh,ref,left,right);
         const aligned=toScene(mesh,transform);
+        checkDepth(aligned,surfaces);
+        if(aligned.measured<=prior.points||aligned.coverage<prior.coverage)continue;
         changes.push({group,slot,mesh:aligned});
         if(group===0)progress(samplePreview(aligned));
         break;
