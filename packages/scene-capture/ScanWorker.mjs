@@ -48,6 +48,21 @@ async function build({files,scores,selected,frames,plan}){
 // project terminates it and leaves unprocessed references in the draft.
 self.onmessage=async({data})=>{
   if(data.files)return build(data);
+  if(data.overview){
+    // A small joint pass can bridge adjacent windows with weak parallax.
+    // Never align disconnected fragments from timestamps or screen motion.
+    try{
+      const {frames,scores}=data.overview;
+      const [solution]=solveSweep(frames);
+      if(solution?.indices.length>=5&&solution.indices.at(-1)>=frames.length-3){
+        const result=await fuseSweep([solution],frames,scores,i=>frames[i],()=>{},true);
+        const meshes=result.groups[0];
+        if(meshes?.length>=2)return self.postMessage({meshes,indices:solution.indices},meshes.flatMap(buffersOf));
+      }
+    }catch{/* Keep the independently checked windows on low-memory devices. */}
+    self.postMessage({});
+    return;
+  }
   if(data.burst){
     try{
       const result=mergeBurst(data.burst);

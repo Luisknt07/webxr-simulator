@@ -272,8 +272,10 @@ function mountCamera(session,ui){
       else if(progress.pending)report.textContent='Calculando '+processed+'/'+progress.windows;
     }
     const joined=!live&&registered?.length;
-    const group=joined?reconstructedGroup(session.model.groups[0]):
-      progress.groups.find(g=>g.first<=active&&active+2<=g.last)||progress.groups.at(-1);
+    const local=progress.groups.find(g=>g.first<=active&&active+2<=g.last)||progress.groups.at(-1);
+    const joint=live&&!done?session.overview(progress):null;
+    const combined=joint&&joint.indices.length>(local?.parts.length||0)+2;
+    const group=joined?reconstructedGroup(session.model.groups[0]):combined?reconstructedGroup(joint.meshes):local;
     const map=fusion.sync(group);
     mini.hidden=!map?.size;
     if(!map?.size){
@@ -292,9 +294,10 @@ function mountCamera(session,ui){
       const many=progress.groups.length>1;
       summary=map.size.toLocaleString('es-EC')+' puntos';
       miniLabel.textContent=summary;
-      caption.textContent=joined?('Modelo · '+registered[0].stations.length+' cámaras'+(registered.length>1?' · Grupo 1 de '+registered.length:'')):(display.value==='support'?'Ámbar · un tramo. Verde · varios. ':skin.hidden?'Puntos · ':'Textura · ')+
+      caption.textContent=joined?('Modelo · '+registered[0].stations.length+' cámaras'+(registered.length>1?' · Grupo 1 de '+registered.length:'')):combined?'Avance · '+joint.indices.length+' cámaras · Hasta la vista '+joint.end:(display.value==='support'?'Ámbar · un tramo. Verde · varios. ':skin.hidden?'Puntos · ':'Textura · ')+
         (group.first+1)+'–'+(group.last+1)+(many?' · '+progress.groups.length+' partes':'');
-      if(!session.model&&!done&&!progress.pending){
+      if(combined)report.textContent=joint.indices.length+' cámaras enlazadas · Vista rápida';
+      else if(!session.model&&!done&&!progress.pending){
         report.textContent=many?progress.groups.length+' partes · Revisar':progress.ready?(session.store.temporary?'Nube 3D temporal':'Nube 3D enlazada'):'Nube 3D parcial';
       }
     }

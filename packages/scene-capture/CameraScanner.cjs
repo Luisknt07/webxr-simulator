@@ -72,37 +72,43 @@ function wideMatch(a,b){
     }
     return out;
   }
-  const from=reduce(a),to=reduce(b),votes=[];
-  for(let y=6;y<=34;y+=7)for(let x=6;x<60;x+=8){
+  // A rim or straight edge can match at many places in a 5x5 patch.
+  // Rank distinct peaks across a larger area and tolerate a gentle arc.
+  const from=reduce(a),to=reduce(b),matches=[],cost=new Float32Array(39*25);
+  for(let y=6;y<36;y+=7)for(let x=6;x<59;x+=8){
     const k=x+64*y;
-    let avg=0,energy=0;
-    for(let i=-2;i<=2;i++)for(let j=-128;j<=128;j+=64){
-      const v=from[k+i+j];avg+=v;energy+=v*v;
+    let total=0,energy=0;
+    for(let j=-256;j<=256;j+=64)for(let i=-4;i<=4;i++){
+      const v=from[k+i+j];total+=v;energy+=v*v;
     }
-    energy-=avg*avg/25;
-    if(energy<1600)continue;
-    let best=.78,second=0,dx,dy;
-    for(let v=Math.max(2-y,-12);v<=Math.min(37-y,12);v++)
-      for(let u=Math.max(2-x,-19);u<=Math.min(61-x,19);u++){
+    energy-=total*total/81;
+    if(energy<8100)continue;
+    let best=.8,dx,dy;
+    cost.fill(0);
+    for(let v=Math.max(4-y,-12);v<=Math.min(35-y,12);v++)
+      for(let u=Math.max(4-x,-19);u<=Math.min(59-x,19);u++){
         const l=k+u+64*v;
-        let sum=0,norm=0,prod=0;
-        for(let j=-128;j<=128;j+=64)for(let i=-2;i<=2;i++){
-          const m=to[l+i+j];sum+=m;norm+=m*m;prod+=from[k+i+j]*m;
+        let sum=0,sq=0,prod=0;
+        for(let j=-256;j<=256;j+=64)for(let i=-4;i<=4;i++){
+          const c=to[l+i+j];sum+=c;sq+=c*c;prod+=from[k+i+j]*c;
         }
-        norm-=sum*sum/25;
-        if(norm<900)continue;
-        const score=(prod-avg*sum/25)/Math.sqrt(energy*norm);
-        if(score>best){second=best;best=score;dx=u;dy=v;}
-        else if(score>second)second=score;
+        sq-=sum*sum/81;
+        if(sq<5200||Math.abs(sum-total)>81*34)continue;
+        const score=cost[19+u+39*(12+v)]=(prod-sum*total/81)/Math.sqrt(sq*energy);
+        if(score>best){best=score;dx=u;dy=v;}
       }
-    if(best>.87&&best-second>.025)votes.push({x,y,dx,dy});
+    if(dx===undefined)continue;
+    let second=0;
+    for(let i=0;i<cost.length;i++)if(cost[i]>second&&(i%39-19-dx)**2+(Math.floor(i/39)-12-dy)**2>6)second=cost[i];
+    if(best-second>.035)matches.push({x,y,dx,dy});
   }
   let group=[];
-  for(const p of votes){
-    const close=votes.filter(q=>(p.dx-q.dx)**2+(p.dy-q.dy)**2<=6.25);
-    if(close.length>group.length)group=close;
+  for(const p of matches){
+    const nearby=matches.filter(q=>(q.dx-p.dx)**2+(q.dy-p.dy)**2<=13);
+    if(nearby.length>group.length)group=nearby;
   }
-  if(group.length<5||new Set(group.map(p=>p.x)).size<3||new Set(group.map(p=>p.y)).size<2)return;
+  if(group.length<5||group.length*2<matches.length||
+    new Set(group.map(p=>p.x)).size<3||new Set(group.map(p=>p.y)).size<2)return;
   const med=k=>2*group.map(p=>p[k]).sort((a,b)=>a-b)[group.length>>1];
   const dx=med('dx'),dy=med('dy');
   return {dx,dy,count:group.length,overlap:(1-Math.abs(dx)/128)*(1-Math.abs(dy)/80)};

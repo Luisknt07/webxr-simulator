@@ -507,6 +507,10 @@ test('whole-route fit shares one coordinate system, observes real depths and res
   assert(group.observations>100&&group.median<.55);
   const previews=[];
   const model=await fuseSweep(groups,frames,frames.map(()=>1),i=>frames[i],p=>{if(p.preview)previews.push(p.preview);});
+  const joint=await fuseSweep(groups,frames,frames.map(()=>1),i=>frames[i],undefined,true);
+  assert(joint.accepted>=2&&joint.accepted<=4);
+  assert.deepEqual(joint.registration[0].stations.map(s=>s.index),group.indices);
+  assert(joint.groups[0].every(m=>m.measured>0&&m.rgb.length===m.positions.length));
   const stations=model.registration[0].stations;
   assert.equal(stations.length,5);
   for(const c of stations){

@@ -93,7 +93,49 @@ export class ScanProject {
   get pendingDepth(){return windows(this.shots).reduce((n,key)=>n+!this.assets.get(key),0);}
   get health(){return sweepHealth(this.shots,this.assets,this.cursor??this.shots.length);}
   get progress(){return routeProgress(this.shots,this.assets);}
+  stopOverview(){
+    clearTimeout(this.overviewTimer);
+    this.joiner?.terminate();this.joiner=null;
+    this.joined=null;this.attempted=0;
+  }
+  overview(progress){
+    const n=this.shots.length,limited=navigator.hardwareConcurrency<=4||navigator.deviceMemory<=2;
+    if(n<6||this.signal.aborted||this.building||this.model||this.cursor!==null)return;
+    if(progress.groups.length<2&&!progress.issues.length)return;
+    if(!this.joiner&&n!==this.attempted&&progress.pending<=(limited?0:2)){
+      clearTimeout(this.overviewTimer);
+      // Coalesce successive exposures. Allow the cheap three-frame worker
+      // to keep running while the joint pass uses bounded copies of previews.
+      this.overviewTimer=setTimeout(()=>{
+        if(this.signal.aborted||this.building||this.model||this.joiner||this.cursor!==null||n!==this.shots.length)return;
+        this.attempted=n;
+        const start=Math.max(0,n-(limited?12:20));
+        const entries=this.shots.slice(start).map(key=>this.assets.get(key));
+        try{
+          const worker=this.joiner=depthWorker();
+          const finish=()=>{
+            worker.terminate();
+            if(this.joiner===worker){this.joiner=null;this.render();}
+          };
+          worker.onerror=finish;
+          worker.onmessage=({data})=>{
+            if(this.joiner!==worker)return;
+            if(data.meshes){
+              for(const part of data.meshes){
+                part.index+=start;part.refs=part.refs.map(i=>i+start);
+              }
+              this.joined={meshes:data.meshes,indices:data.indices.map(i=>i+start),end:n};
+            }
+            finish();
+          };
+          worker.postMessage({overview:{frames:entries.map(e=>e.small),scores:entries.map(e=>e.detail)}});
+        }catch{this.joiner?.terminate();this.joiner=null;}
+      },n-(this.attempted||0)>=6&&!limited?80:1350);
+    }
+    if(this.joined&&n-this.joined.end<8)return this.joined;
+  }
   stopAnalysis(){
+    this.stopOverview();
     this.generation++;
     this.trial?.terminate();this.trial=null;
     this.worker?.terminate();this.worker=null;
@@ -137,6 +179,7 @@ export class ScanProject {
       if(this.project.active!==next.active){await this.load(next);return;}
       for(const key of remove)this.assets.delete(key);
       for(const [key,value] of put)this.assets.set(key,value);
+      if(this.shots.some((key,i)=>key!==route.shots[i]))this.stopOverview();
       this.project=next;
       if(this.cursor!==null){
         const inserted=this.shots[this.cursor];
@@ -421,7 +464,7 @@ export class ScanProject {
     const cancel=()=>worker.terminate();
     try{
       // Pause the quick estimate while the full pass owns the CPU.
-      this.building=true;
+      this.stopOverview();this.building=true;
       const result=await new Promise((resolve,reject)=>{
         const abort=()=>{cancel();reject(new DOMException('Cancelado','AbortError'));};
         signal.addEventListener('abort',abort,{once:true});

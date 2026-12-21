@@ -513,10 +513,10 @@ function trackSupport(group,width,height){
   };
 }
 
-export async function fuseSweep(solutions,frames,scores,decode,report=()=>{}){
+export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false){
   const groups=[],registration=[];
   let attempted=0,accepted=0;
-  const jobs=solutions.slice(0,5).map((group,i)=>({group,plan:referencePlan(group,scores,i?3:12)}));
+  const jobs=solutions.slice(0,5).map((group,i)=>({group,plan:referencePlan(group,scores,live?4:i?3:12)}));
   const total=Math.min(16,jobs.reduce((sum,{plan})=>sum+plan.length,0));
   const cache=new Map();
   async function get(index){
@@ -539,7 +539,7 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{}){
       attempted++;
       const ref=await get(index);
       const a=await get(left.side),b=await get(right.side);
-      const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},samples},factor,32000);
+      const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},samples},factor,live?16000:32000);
       if(!mesh)continue;
       mesh.rgb=colorsFor(mesh,ref.rgba);
       mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;
