@@ -255,3 +255,13 @@
 .scan-repair-area legend { color:#90edda; }
 .scan-repair-area label { display:flex; gap:8px; align-items:center; }
 .scan-repair-area select { flex:1; min-width:0; }
+
+.st-guided .scan-intro [name=scan-plan-start] { align-self:center; margin-top:8px; color:#a8fff1; }
+.capture-plan .capture-plan-title { display:flex; align-items:center; gap:10px; justify-content:space-between; }
+.capture-plan .capture-plan-title button { width:auto; }
+.capture-plan .capture-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; }
+.capture-plan .capture-fields label { display:flex; flex-direction:column; justify-content:space-between; margin:4px 0; }
+.capture-plan canvas { width:100%; border-radius:9px; margin-top:10px; display:block; }
+.capture-plan details { border-top:1px solid #405969; padding-top:6px; }
+.capture-plan summary { font-weight:600; }
+.capture-plan { padding-bottom:max(16px,env(safe-area-inset-bottom)); }

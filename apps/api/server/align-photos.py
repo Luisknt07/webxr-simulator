@@ -95,7 +95,108 @@ def spherical_dataset(root, model, photos, limit):
     dataset.write(sparse)
 
 
-def main(limit, mode, points_only, scan=False, shared_lens=False):
+def flight_pairs(names, gps):
+    """Keep short temporal links, then search nearby frames in different bearings.
+
+    Coordinates only rank candidates. No GPS value constrains the solution,
+    supplies height above ground or enters the delivered camera path.
+    """
+    n = len(names)
+    good = [(i, gps[key]) for i, key in enumerate(names) if key in gps]
+    if len(good) < max(5, .70 * n):
+        return []
+    ids = np.asarray([i for i, _ in good])
+    coords = np.radians([p[:2] for _, p in good])
+    lon = (coords[:, 1] - coords[0, 1] + np.pi) % (2 * np.pi) - np.pi
+    xy = 6371000. * np.column_stack([lon * np.cos(np.median(coords[:, 0])),
+                                     coords[:, 0] - coords[0, 0]])
+    if not np.isfinite(xy).all() or np.max(np.ptp(xy, axis=0)) > 50000:
+        return []
+    if len(np.unique(np.rint(xy * 10), axis=0)) < len(ids) * .6:
+        return []
+    delta = xy[None, :, :] - xy[:, None, :]
+    dist = np.linalg.norm(delta, axis=2)
+    dist[dist < .1] = np.inf
+    step = float(np.median(np.min(dist, axis=1)))
+    if not np.isfinite(step):
+        return []
+    pairs = set()
+
+    def link(i, j):
+        if 0 <= j < n and i != j:
+            pairs.add((min(i, j), max(i, j)))
+
+    for i in range(n):
+        # Retain a chain even on repeats. Fill missing GPS with time neighbours.
+        reach = 3 if names[i] in gps else 8
+        for j in range(i - reach, i + reach + 1):
+            link(i, j)
+    for k, i in enumerate(ids):
+        adjacent = np.argsort(dist[k], kind='stable')
+        rays = []
+        for other in adjacent:
+            d = dist[k, other]
+            if d > 6 * step:
+                break
+            ray = delta[k, other] / d
+            if any(ray @ seen > .86 for seen in rays):
+                continue
+            rays.append(ray)
+            link(i, ids[other])
+            if len(rays) == 6:
+                break
+        for other in adjacent[:6]:
+            if dist[k, other] <= 4 * step:
+                link(i, ids[other])
+    return [(names[i], names[j]) for i, j in sorted(pairs)]
+
+
+def match_flight(db, matching):
+    database = sfm.Database.open(db)
+    try:
+        images = database.read_all_images()
+        names = {image.image_id: image.name for image in images}
+        gps = {}
+        for prior in database.read_all_pose_priors():
+            if prior.coordinate_system != sfm.PosePriorCoordinateSystem.WGS84:
+                continue
+            lat, lon = prior.position[:2]
+            name = names.get(prior.corr_data_id.id)
+            if name and abs(lat) < 89.99 and abs(lon) <= 180 and (lat or lon):
+                gps[name] = (lat, lon)
+    finally:
+        database.close()
+    pairs = flight_pairs(sorted(names.values()), gps)
+    report = {"located": len(gps), "pairs": len(pairs), "fallback": False}
+    if not pairs:
+        return report
+    pair_file = db.parent / "overlap.txt"
+    pair_file.write_text("".join(f"{a} {b}\n" for a, b in pairs), encoding="ascii")
+    options = sfm.ImportedPairingOptions(match_list_path=pair_file, block_size=48)
+    sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=sfm.Device.cpu)
+    # Look for disconnected strips before spending time on bundle adjustment.
+    database = sfm.Database.open(db)
+    try:
+        links = {i: set() for i in names}
+        for ident, geometry in zip(*database.read_two_view_geometries()):
+            if len(geometry.inlier_matches) < 20:
+                continue
+            a, b = sfm.pair_id_to_image_pair(ident)
+            links[a].add(b)
+            links[b].add(a)
+    finally:
+        database.close()
+    visited = {next(iter(links))}
+    queue = list(visited)
+    for i in queue:
+        queue.extend(links[i] - visited)
+        visited.update(links[i])
+    report["supported"] = len(visited)
+    report["fallback"] = len(visited) < len(names) or any(len(neighbours) < 2 for neighbours in links.values())
+    return report
+
+
+def main(limit, mode, points_only, scan=False, shared_lens=False, aerial_gps=False):
     root = Path.cwd()
     source = root / "input"
     db = root / "poses.db"
@@ -125,9 +226,12 @@ def main(limit, mode, points_only, scan=False, shared_lens=False):
     stage("matching")
     matching = sfm.FeatureMatchingOptions()
     matching.num_threads = threads
+    flight = None
+    if mode == "aerial" and aerial_gps and count > 32:
+        flight = match_flight(db, matching)
     if count <= 32:
         sfm.match_exhaustive(db, matching_options=matching, device=sfm.Device.cpu)
-    else:
+    elif not flight or not flight["pairs"] or flight["fallback"]:
         # Filenames follow capture order. Include longer baselines for loops.
         pairs = sfm.SequentialPairingOptions(overlap=9, quadratic_overlap=True)
         sfm.match_sequential(db, matching_options=matching, pairing_options=pairs, device=sfm.Device.cpu)
@@ -136,6 +240,13 @@ def main(limit, mode, points_only, scan=False, shared_lens=False):
     options = sfm.IncrementalPipelineOptions()
     options.min_model_size = 4
     options.num_threads = threads
+    if flight and flight["pairs"] and not flight["fallback"]:
+        # Dense cross-strip tracks can otherwise trigger a full adjustment
+        # after only a few cameras. Keep the final global optimisation.
+        options.ba_global_frames_ratio = 1.35
+        options.ba_global_points_ratio = 1.35
+        options.ba_global_function_tolerance = 1e-6
+        options.ba_local_function_tolerance = 1e-5
     if sphere:
         options.ba_refine_focal_length = False
         options.ba_refine_extra_params = False
@@ -155,7 +266,7 @@ def main(limit, mode, points_only, scan=False, shared_lens=False):
 
     photos = sorted((model.images[i] for i in model.reg_image_ids()), key=lambda i: i.name)
     level(model, photos, mode == 'aerial')
-    return export_scene(root, model, photos, limit, sphere, points_only, scan)
+    return export_scene(root, model, photos, limit, sphere, points_only, scan, flight, mode == "aerial")
 
 
 def angular_depth(image, model):
@@ -246,7 +357,7 @@ def evidence(root, photos, sphere):
     (root / "stations.json").write_text(json.dumps(index), encoding="utf-8")
 
 
-def export_scene(root, model, photos, limit, sphere, points_only, scan=False):
+def export_scene(root, model, photos, limit, sphere, points_only, scan=False, flight=None, aerial=False):
     source = root / "input"
     calibrated = root / "calibrated"
     calibrated.mkdir()
@@ -288,13 +399,15 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan=False):
     info = {"coverage": track_coverage(photos, len(list(source.iterdir()))),
             "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
+    if flight:
+        info["flight"] = flight
     if scan:
         if sphere:
             raise ValueError("Scanning requires perspective views")
         stage("densifying")
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from scan_depth import densify
-        info["scan"] = densify(root, rectified, [rectified.images[p.image_id] for p in photos], limit)
+        info["scan"] = densify(root, rectified, [rectified.images[p.image_id] for p in photos], limit, aerial=aerial)
         info["points"] = info["scan"]["points"]
     (root / "cameras.json").write_text(json.dumps(info, allow_nan=False), encoding="utf-8")
     if (root / "plan.json").is_file():
@@ -367,4 +480,4 @@ if __name__ == "__main__":
         evaluate(Path.cwd(), "--detail" in sys.argv)
         sys.exit(0)
     sys.exit(main(int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "photo", "points" in sys.argv[3:], "--scan" in sys.argv[3:],
-                  "--shared-lens" in sys.argv[3:]))
+                  "--shared-lens" in sys.argv[3:], "--aerial-gps" in sys.argv[3:]))

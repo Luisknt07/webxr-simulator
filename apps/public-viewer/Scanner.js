@@ -1,3 +1,4 @@
+import planner from '../../packages/scene-capture/CapturePlanner.cjs';
 import {sector,sparseSector} from '../../packages/scene-capture/ScanRepair.mjs';
 import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
 import {liveSurfaceView} from './LiveSurface.js';
@@ -104,6 +105,8 @@ function mountCamera(session,ui){
   const storage=node('small','',details);
   node('p','La nube 3D muestra los puntos reconstruidos a partir de tres vistas. Tócala para ampliarla sin detener el barrido. En Nube 3D puedes revisar las partes que no encajan entre sí.',details);
   node('small','Interiores · Avanza en paralelo a la pared y repite desde otra altura. Exteriores · Rodea la fachada sin perder las esquinas. Objetos · Da una vuelta a su alrededor y otra desde más arriba. Mantén la lente y el zoom.',details);
+  const plan=()=>planner.open({source:session.shots.map(id=>session.assets.get(id).file),signal:session.signal});
+  button(details,'Planificar captura y revisar GPS',plan).name='scan-plan';
   details.append(camera.parentElement,resolution.parentElement,torch,stillLabel,how,tips);
   button(details,'Volver',()=>details.close()).className='primary';
   details.onkeydown=e=>e.stopPropagation();
@@ -119,6 +122,7 @@ function mountCamera(session,ui){
   });
   node('p','Apunta a un objeto con textura. Muévete de lado en pasos cortos, sin girar el teléfono.',instructions);
   node('small','Las fotos se guardan en este navegador.',instructions);
+  button(instructions,'Planificar fotos o dron',plan).name='scan-plan-start';
   session.signal.addEventListener('abort',()=>{details.close();details.remove();},{once:true});
   let busy=false,live=false,lastLookup=0,routeId=null;
   session.setBusy=(locked,stream)=>{
@@ -137,6 +141,10 @@ function mountCamera(session,ui){
   session.guide=(sample,info,auto,recording)=>{
     if(auto&&session.retryReason&&!info.warning)guide.textContent='Recupera la referencia · Prueba otro paso';
     else if(!info.warning)guide.textContent=auto||recording?'Avanza despacio · Captura activa':'Encuadre listo';
+    if(auto&&info.ready&&!session.retryReason&&info.count>=9){
+      if(info.overlap>.96)guide.textContent='Avanza un poco más · Evita repetir la toma';
+      else if(info.overlap<.85)guide.textContent='Acorta el paso · Conserva el encuadre';
+    }
     if((auto||recording)&&info.warning&&info.overlap==null&&session.reference){
       status.textContent='Sin referencia. Pulsa Superponer y vuelve al último encuadre antes de avanzar.';
     }else if(auto&&session.retryReason){

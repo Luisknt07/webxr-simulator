@@ -92,7 +92,7 @@ async function extract(file,options,signal,update){
 }
 
 function mount({panel,input,node,button,select,editor,assertCurrent,container,selected,onScan}){
-  let closeCamera;
+  let closeCamera,closePlan;
   const camera=button(panel,'Escanear con cámara',()=>{
     if(busy)return;
     assertCurrent();
@@ -117,6 +117,14 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
   ],'photo');
   source.name='capture-source';panel.insertBefore(source.parentElement,input);
   const advice=node('p','',panel);panel.insertBefore(advice,input);
+  const planner=button(panel,'Planificar captura y revisar GPS',()=>{
+    assertCurrent();
+    closePlan?.();
+    closePlan=require('../../../scene-capture/CapturePlanner.cjs').open({
+      mode:mode()==='aerial'?'aerial':'wall',source:video()?[]:files
+    });
+  });
+  planner.name='capture-plan';panel.insertBefore(planner,input);
   const movieBox=node('div',undefined,panel);movieBox.className='ed-capture-movie';
   const number=(label,key,value,max)=>{
     const field=node('input',undefined,node('label',label,movieBox));
@@ -200,18 +208,19 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
     lab.hidden=!files.length;single.parentElement.hidden=copy.hidden=video();show();
   }
   function refresh(){
+    planner.hidden=mode()==='sphere';
     movieBox.hidden=!video();input.multiple=!video();
     input.accept=video()?'.mp4,.webm,.mov,.m4v':mode()==='photo'?'.jpg,.jpeg,.png,.webp,.zip':'.jpg,.jpeg,.png,.webp';
     advice.textContent=(mode()==='sphere'?'Usa panoramas unidos 2∶1 desde posiciones distintas. Para una sola toma elige Recorrido 360°.':
-      mode()==='aerial'?'Usa pasadas paralelas con solape frontal y lateral. Mantén constante el objetivo y la altura.':
+      mode()==='aerial'?'Usa pasadas paralelas con solape frontal y lateral. Conserva los JPG originales. Ajusta el plan con la altura sobre el terreno. El vídeo no aporta GPS por fotograma.':
       'Avanza en pasos cortos con luz estable y 70–80 % de solape. En interiores vuelve a cubrir las puertas y esquinas.')+
       (video()?' El vídeo se descodifica aquí. Solo se envían fotogramas al servidor de Studio.':'');
   }
   source.onchange=()=>{input.value='';refresh();selected([]);};
   refresh();use([]);
-  container.addEventListener('studio-workspace-close',()=>{closeCamera?.();serial++;picture=null;files=[];local.clear();},{once:true});
+  container.addEventListener('studio-workspace-close',()=>{closeCamera?.();closePlan?.();serial++;picture=null;files=[];local.clear();},{once:true});
   return {use,mode,video,openCamera:()=>camera.click(),restore(token){source.value=token;refresh();},
-    lock(state){busy=state;camera.disabled=source.disabled=state;for(const el of movieBox.querySelectorAll('input'))el.disabled=state;
+    lock(state){busy=state;planner.disabled=camera.disabled=source.disabled=state;for(const el of movieBox.querySelectorAll('input'))el.disabled=state;
       for(const el of tools.querySelectorAll('button,input,select'))el.disabled=state;},
     async batch(signal,update,max){
       if(video()){

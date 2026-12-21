@@ -61,6 +61,9 @@ async function verifyScanner(b,fixture) {
   await b.until(shown,'The scanner did not open from the welcome page.',15000);
   assert.equal(await b.evaluate('location.hash'),'#escaner');
   assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject===null'),true);
+  await b.call(()=>document.querySelector('[name=scan-plan-start]').click());
+  assert.match(await b.evaluate('document.querySelector(".capture-plan strong").textContent'),/126 fotos/);
+  await b.call(()=>document.querySelector('.capture-plan button').click());
   // Supply an ordered lateral sweep entirely in memory. No real device access.
   await b.call(async()=>{
     const input=document.querySelector('.st-scanner input[type=file]');
@@ -129,6 +132,9 @@ async function verifyScanner(b,fixture) {
   await press('scan-compare');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-compare]").getAttribute("aria-pressed")'),'true');
   await press('scan-compare');
+  await press('scan-check-coverage');
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-priority]").options.length'),5);
+  await b.call(()=>document.querySelector('.capture-plan button').click());
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
   await b.call(()=>document.querySelector('.scan-model header button').click());

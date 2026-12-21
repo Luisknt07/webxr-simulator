@@ -74,6 +74,18 @@ function assess(sample,previous,live=false){
   return {...motion,light,warning,ready:!warning};
 }
 
+// The camera polls at 230 ms. Wait longer on near-duplicates, but take
+// the next connected view sooner if motion consumes the overlap quickly.
+// The caller still requires an exposed, sharp image and a successful probe.
+function captureDelay(info){
+  if(!info.ready)return Infinity;
+  if(info.overlap==null||info.count<9)return 650;
+  if(info.overlap>.96)return 1150;
+  if(info.overlap>.92)return 790;
+  if(info.overlap<.85)return 340;
+  return 520;
+}
+
 // Choose a keyframe before JPEG encoding. Retain the best usable view
 // even when rapid motion means the overlap estimate is unavailable.
 async function videoReference(ctx,video,prior,time,interval,seek,signal){
@@ -380,7 +392,7 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
     const elapsed=Date.now()-last;
     const capturing=automatic||preview&&recorder?.state==='recording';
     // Never force a reference on a timeout after losing tracking.
-    if(capturing&&info.ready&&viewCount()<maxFrames&&elapsed>(preview?650:800))void snap(sample);
+    if(capturing&&info.ready&&viewCount()<maxFrames&&elapsed>(preview?captureDelay(info):800))void snap(sample);
     else refresh();
   }
   function showLast(){
@@ -547,4 +559,4 @@ function open({node,button,select,check,accept,maxFrames=160,project,onDismiss})
   if(!preview)status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;
 }
-module.exports={open,assess,videoReference,trackPatches,photoArchive,archive,frameScore,encode};
+module.exports={open,captureDelay,assess,videoReference,trackPatches,photoArchive,archive,frameScore,encode};

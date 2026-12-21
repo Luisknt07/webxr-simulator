@@ -486,6 +486,23 @@ function transform(group,origin,index,scale){
     basis:local.R.map((row,i)=>row.map((v,j)=>v*s[i]*s[j]))};
 }
 
+// Count only reprojected landmarks backed by at least three cameras
+// retained in this component. A blank cell can also mean a plain wall.
+function trackSupport(group,width,height){
+  const counts=new Map();
+  for(const index of group.indices){
+    for(const id of group.labels.get(index).keys())counts.set(id,(counts.get(id)||0)+1);
+  }
+  return index=>{
+    const bins=Array(24).fill(0);
+    for(const [id,{x,y}] of group.labels.get(index)){
+      if(counts.get(id)>=3&&x>=0&&x<width&&y>=0&&y<height)
+        bins[Math.floor(y*4/height)*6+Math.floor(x*6/width)]++;
+    }
+    return bins;
+  };
+}
+
 export async function fuseSweep(solutions,frames,scores,decode,report=()=>{}){
   const groups=[],registration=[];
   let attempted=0,accepted=0;
@@ -531,7 +548,9 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{}){
       }
     }
     if(!out.length)continue;
+    const evidence=trackSupport(group,width,height);
     const stations=group.indices.map(index=>({
+      evidence:evidence(index),
       index,width,height,focal:group.f,features:group.labels.get(index).size,
       transform:transform(group,origin,index,median([...group.labels.get(index).values()].map(p=>p.z)))
     }));

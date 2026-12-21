@@ -1,3 +1,4 @@
+import capturePlan from '../../packages/scene-capture/CapturePlan.cjs';
 import {saveScene,sceneCameras} from '../../packages/scene-capture/ScanScene.mjs';
 import {PhotoMap,PointMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
@@ -136,6 +137,7 @@ export function rebuild(session,{node,button},selected){
   };
   function cameras(group){
     const aligned=relief?null:model.registration?.[component];
+    checkCoverage.hidden=!aligned?.stations.some(c=>c.evidence?.length===24);
     rail.hidden=!aligned;main.classList.toggle('has-stations',!!aligned);
     showPhoto(true);
     if(!aligned){selectedCamera=null;return;}
@@ -157,6 +159,57 @@ export function rebuild(session,{node,button},selected){
   const hint=node('small','',main);
   const aside=node('aside',undefined,dialog),stats=node('strong','',aside);
   const detail=node('p','',aside);
+  let closeChecks;
+  const checkCoverage=button(aside,'Revisar zonas débiles',()=>{
+    const ranked=capturePlan.weakViews(shown.stations);
+    if(!ranked.length)return;
+    const box=node('dialog',undefined,document.body);
+    box.className='scan-options capture-plan';
+    box.setAttribute('aria-label','Comprobar cobertura');
+    const header=node('div',undefined,box);header.className='capture-plan-title';
+    node('h2','Zonas por comprobar',header);
+    closeChecks=()=>{box.close();box.remove();closeChecks=null;};
+    button(header,'Volver',closeChecks);
+    box.oncancel=e=>{e.preventDefault();closeChecks();};
+    box.onkeydown=e=>e.stopPropagation();
+    const pick=node('select',undefined,box);
+    pick.name='scan-priority';pick.setAttribute('aria-label','Vistas por cobertura, de menor a mayor');
+    for(const c of ranked)node('option','Vista '+(c.index+1)+' · '+c.covered+' de 24 zonas',pick).value=c.index;
+    const image=node('canvas',undefined,box);
+    image.style.cssText='max-height:43dvh;object-fit:contain';
+    image.setAttribute('aria-label','Distribución de referencias verificadas en tres o más cámaras');
+    node('small','Verde indica tres o más referencias en la celda. Ámbar indica una o dos y rojo ninguna. Puede faltar textura incluso en una superficie continua.',box);
+    const advice=node('p','',box);advice.setAttribute('role','status');
+    const go=button(box,'',()=>{
+      const pos=Number(pick.value);
+      session.cursor=Math.max(1,pos);
+      close();
+      session.render(true);
+    });
+    go.name='scan-priority-insert';go.className='primary';go.hidden=session.locked;
+    function draw(){
+      const index=Number(pick.value),camera=shown.stations.find(s=>s.index===index);
+      const data=session.assets.get(session.shots[index]).small;
+      const {width:w,height:h}=data;
+      image.width=w;image.height=h;
+      const ctx=image.getContext('2d');ctx.putImageData(data,0,0);
+      const cells=camera.evidence,dark=cells.filter(n=>!n).length;
+      for(const [i,count] of cells.entries()){
+        const x=(i%6)*w/6,y=Math.floor(i/6)*h/4;
+        ctx.fillStyle=!count?'#e3504880':count<3?'#e7a43077':'#36cf9d33';
+        ctx.fillRect(x,y,w/6,h/4);
+        ctx.strokeStyle='#f6ffff99';ctx.strokeRect(x,y,w/6,h/4);
+        ctx.fillStyle='#081622dc';ctx.fillRect(x+1,y+1,26,15);
+        ctx.fillStyle='white';ctx.font='bold 11px sans-serif';ctx.fillText(String(count),x+3,y+12);
+      }
+      const empty=cells.indexOf(Math.min(...cells));
+      advice.textContent=cells[empty]>=3?'Hay referencias distribuidas en todo el encuadre. Comprueba la malla antes de repetir.':
+        (dark?dark+' zonas sin referencias. ':'')+'Revisa la fila '+(1+Math.floor(empty/6))+', columna '+(empty%6+1)+'. Incluye un borde cercano desde otra posición y mantén el solape.';
+      go.textContent='Añadir toma después de la vista '+Math.max(1,index);
+    }
+    pick.onchange=draw;draw();box.showModal();
+  });
+  checkCoverage.name='scan-check-coverage';checkCoverage.hidden=true;
   const toggle=button(aside,'Ver malla 3D',()=>{
     if(touring)leaveTour();
     else if(cloud){cloud=false;relief=false;}
@@ -178,7 +231,7 @@ export function rebuild(session,{node,button},selected){
     }catch(e){if(!controller.signal.aborted)status.textContent=e.message;}
     finally{scene.disabled=false;}
   });
-  scene.name='scan-save-model';scene.className='primary';aside.insertBefore(scene,toggle);
+  scene.name='scan-save-model';scene.className='primary';aside.insertBefore(scene,checkCoverage);
   const run=button(aside,'Recalcular con originales',()=>build(false));run.name='scan-recalculate';
   const zip=button(aside,'Guardar ruta para Studio',async()=>{
     zip.disabled=true;
@@ -216,7 +269,7 @@ export function rebuild(session,{node,button},selected){
   let model,viewer,busy=false,component=0,cloud=false,relief=false,choices,reference;
   function close(){
     if(controller.signal.aborted)return;
-    session.signal.removeEventListener('abort',close);
+    closeChecks?.();session.signal.removeEventListener('abort',close);
     leaveTour();showPhoto(true);controller.abort();viewer?.dispose();pointViewer.dispose();
     dialog.close();dialog.remove();session.render();
   }
@@ -289,7 +342,7 @@ export function rebuild(session,{node,button},selected){
   parts.onchange=display;
   async function build(cached){
     if(busy)return;
-    leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
+    checkCoverage.hidden=true;leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
     partial=null;loading.classList.remove('has-geometry');
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
     exit.textContent='Cancelar cálculo';label.textContent='Preparando fotos…';

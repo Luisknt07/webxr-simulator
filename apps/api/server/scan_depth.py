@@ -41,7 +41,31 @@ def patch(image, xy):
     return values / np.where(valid & (norm >= 30), norm, np.inf)[..., None]
 
 
-def refine(frames, grays, uv, depth):
+def aerial_patch(gray, local, values, delta, focal, principal):
+    """Project a fronto-parallel patch at each candidate depth.
+
+    The axes of two nadir passes may be reversed. Rotating only the centre
+    of a patch compares different ground details even at the correct depth.
+    """
+    offsets = values[..., None, None] * delta
+    cloud = local[..., None, :] + offsets
+    z = cloud[..., 2]
+    xy = cloud[..., :2] / np.maximum(cloud[..., 2:], 1e-8) * focal + principal
+    height, width = gray.shape
+    valid = np.all((z > 0) & (xy[..., 0] >= 0) & (xy[..., 0] < width-1) &
+                   (xy[..., 1] >= 0) & (xy[..., 1] < height-1), axis=-1)
+    xy = np.where(valid[..., None, None], xy, 0)
+    origin = np.floor(xy).astype(np.int32)
+    x, y = origin[..., 0], origin[..., 1]
+    u, v = (xy-origin).astype(np.float32).transpose(3, 0, 1, 2)
+    samples = ((gray[y, x]*(1-u) + gray[y, x+1]*u)*(1-v) +
+               (gray[y+1, x]*(1-u) + gray[y+1, x+1]*u)*v)
+    samples -= samples.mean(axis=-1, keepdims=True)
+    norm = np.sqrt(np.sum(samples**2, axis=-1))
+    return samples / np.where(valid & (norm >= 30), norm, np.inf)[..., None]
+
+
+def refine(frames, grays, uv, depth, aerial=False):
     center, axes, focal, principal = frames[0]
     rays = np.column_stack(((uv-principal)/focal, np.ones(len(uv)))) @ axes
     reference = patch(grays[0], uv)
@@ -58,8 +82,15 @@ def refine(frames, grays, uv, depth):
     world = center + rays[:, None, :] * values[..., None]
     checks = []
     for other, gray in zip(frames[1:], grays[1:]):
-        xy, z = project(other, world)
-        similarity = np.sum(patch(gray, xy)*reference[:, None, :], axis=2)
+        if aerial:
+            local = (world-other[0]) @ other[1].T
+            delta = (OFFSETS / focal) @ axes[:2] @ other[1].T
+            candidate = aerial_patch(gray, local, values, delta, other[2], other[3])
+            z = local[..., 2]
+        else:
+            xy, z = project(other, world)
+            candidate = patch(gray, xy)
+        similarity = np.sum(candidate*reference[:, None, :], axis=2)
         checks.append(np.where(z > 0, similarity, -1))
     scores = (checks[0] + checks[1])*.5
     best = np.argmax(scores, axis=1)
@@ -99,7 +130,7 @@ def candidates(frame, shape, anchors, cap):
     return uv, z
 
 
-def grow(frames, grays, anchors, cap, passes):
+def grow(frames, grays, anchors, cap, passes, aerial=False):
     """Propagate only verified depths. Re-test each pixel in all three images."""
     height, width = grays[0].shape
     uv, z = candidates(frames[0], (height, width), anchors, cap)
@@ -123,7 +154,7 @@ def grow(frames, grays, anchors, cap, passes):
         tested += len(uv)
         previous = len(samples)
         for start in range(0, len(z), 1024):
-            added, coords = refine(frames, grays, uv[start:start+1024], z[start:start+1024])
+            added, coords = refine(frames, grays, uv[start:start+1024], z[start:start+1024], aerial)
             if len(added):
                 accepted.append(added)
                 samples.append(coords)
@@ -146,7 +177,7 @@ def write_cloud(path, xyz, rgb):
         points.tofile(dest)
 
 
-def densify(root, model, photos, limit):
+def densify(root, model, photos, limit, aerial=False):
     budget = {1280: 80000, 1600: 140000, 2048: 200000, 4096: 450000, 8192: 800000}[limit]
     frames = [camera_frame(p) for p in photos]
     tracks = [{q.point3D_id for q in p.points2D if q.has_point3D()} for p in photos]
@@ -168,12 +199,18 @@ def densify(root, model, photos, limit):
         # Retain only one byte per pixel between reference views.
         return (image[..., 0]//4 + image[..., 1]//2 + image[..., 2]//4)
 
+    if aerial:
+        budget = min(budget * 2, 800000)
     cap = budget//len(photos)
     for i, frame in enumerate(frames):
         own = tracks[i] & reliable
         neighbours = [j for j in range(max(i-4, 0), min(i+5, len(photos))) if j != i]
         if len(photos) <= 24:
             neighbours = [j for j in range(len(photos)) if j != i]
+        elif aerial:
+            # Adjacent flight strips can be dozens of files apart.
+            candidates3d = [j for j in range(len(photos)) if j != i]
+            neighbours = sorted(candidates3d, key=lambda j: -len(own & tracks[j]))[:10]
         # Prefer shared, distinct baselines, including the two ends of the path.
         pairs = [(j, k) for j in neighbours for k in neighbours if j < k]
         def merit(pair):
@@ -181,13 +218,13 @@ def densify(root, model, photos, limit):
             shared = len(own & tracks[a] & tracks[b])
             distances = [np.linalg.norm(frames[j][0]-frame[0]) for j in (a,b)]
             spread = np.linalg.norm(frames[a][0]-frames[b][0])
-            if len(photos) <= 24:
+            if len(photos) <= 24 or aerial:
                 return shared * (min(distances)+spread*.5)**.25
             return shared * (min(distances)+spread*.5)**.75
 
         # Spend spare probes on a second baseline, prioritising additional
         # tracks. A reference pixel can only contribute one depth.
-        short = len(photos) <= 24
+        short = len(photos) <= 24 or aerial
         remaining = cap
         used, emitted = set(), set()
         for _ in range(3 if short else 1):
@@ -209,7 +246,7 @@ def densify(root, model, photos, limit):
             anchors = np.array([points[k].xyz for k in sorted(ids)])
             group = [frame, frames[a], frames[b]]
             grays = [pixels(j) for j in (i, a, b)]
-            attempts, accepted, samples = grow(group, grays, anchors, remaining, 18 if short else 1)
+            attempts, accepted, samples = grow(group, grays, anchors, remaining, 18 if short else 1, aerial)
             tested += attempts
             remaining -= attempts
             del grays

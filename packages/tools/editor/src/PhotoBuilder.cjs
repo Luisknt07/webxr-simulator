@@ -39,6 +39,9 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const sharedLens=node('input',undefined,lensLabel);
   sharedLens.type='checkbox';sharedLens.name='capture-shared-lens';
   node('span','Lente fija · Solo si todas las tomas tienen el mismo objetivo, zoom y orientación',lensLabel);
+  const gpsLabel=node('label',undefined,panel);gpsLabel.className='ed-photo-keep';
+  const gps=node('input',undefined,gpsLabel);gps.type='checkbox';gps.name='capture-flight-gps';
+  node('span','Cruzar pasadas por GPS de los JPG · Desde 33 fotos. Solo orienta la búsqueda. Las fotos retocadas pueden perder sus etiquetas.',gpsLabel);
   const output=select(panel,'Resultado',[
     {value:'gaussian',label:'Modelo fotográfico 3D + nube de puntos'},
     {value:'points',label:'Nube de puntos y cámaras · Solo CPU'}
@@ -81,7 +84,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let fewAvailable=false,sweepAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let flightAvailable=false,fewAvailable=false,sweepAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
@@ -94,13 +97,15 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     scan.disabled=scanLabel.hidden||working;scanInfo.hidden=scanLabel.hidden||!scan.checked;
     lensLabel.hidden=scanInfo.hidden||capture.mode()!=='photo';
     sharedLens.disabled=working||lensLabel.hidden;
+    gpsLabel.hidden=!flightAvailable||!!job||capture.mode()!=='aerial'||capture.video()||files.length<=32;
+    gps.disabled=working||gpsLabel.hidden;
     inspect.hidden=!job?.scan||job.state!=='ready';inspect.disabled=working;
     output.options[0].disabled=!training;
     const fewOption=profile.querySelector('[value=few]');
     fewOption.disabled=!fewAvailable||output.value!=='gaussian'||capture.mode()!=='photo'||
       !capture.video()&&files.length>24;
     profile.querySelector('[value=fewDetail]').disabled=fewOption.disabled||!detailAvailable;
-    profile.querySelector('[value=sweep]').disabled=!sweepAvailable||output.value!=='gaussian'||capture.mode()!=='photo';
+    profile.querySelector('[value=sweep]').disabled=!sweepAvailable||output.value!=='gaussian'||capture.mode()==='sphere';
     if(!job&&(fewMode()||profile.value==='sweep')&&profile.selectedOptions[0]?.disabled){profile.value='standard';profile.onchange();}
     for(const [i,option] of Array.from(profile.options).entries()){
       const text=output.value==='points'?labels[i].replace(/ · [0-9.]+ pasos$/,''):labels[i];
@@ -139,6 +144,12 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
         stats.textContent+=' '+anchors.toLocaleString('es-EC')+' referencias · '+added.toLocaleString('es-EC')+
           ' puntos adicionales · '+isolated.toLocaleString('es-EC')+' aislados descartados.';
         if(!added)stats.textContent+=' No hubo coincidencias adicionales seguras. Revisa el solape y la iluminación.';
+      }
+      const flight=job.stats?.flight;
+      if(flight){
+        stats.textContent+=' GPS en '+flight.located+' de '+total+' fotografías. '+(flight.pairs?
+          flight.pairs+' pares propuestos. '+(flight.fallback?'Se amplió la búsqueda por falta de enlaces.':'Los pares se verificaron con coincidencias visuales.'):
+          'Se usó la secuencia de archivos por falta de posiciones fiables.');
       }
       const validation=job.stats?.validation;
       if(validation){
@@ -182,7 +193,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
+    check();flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
@@ -210,10 +221,12 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
     if(profile.value==='few'&&sweepAvailable&&capture.video()&&total>24){profile.value='sweep';profile.onchange();}
     if(fewMode()&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
+    const aerialGPS=gps.checked&&!gpsLabel.hidden;
     const fixed=scanning&&mode==='photo'&&sharedLens.checked;
-    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed});
+    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
     if(closed||token!==version){await remove(created);return;}
     if(scanning&&!created.scan){await remove(created);throw Error('El servidor no admite escaneo. No se enviaron las fotos.');}
+    if(aerialGPS&&!created.aerialGPS){await remove(created);throw Error('Actualiza el servidor de Studio para cruzar pasadas. No se enviaron las fotos.');}
     if(fixed&&!created.sharedLens){await remove(created);throw Error('Reinicia el servidor actualizado para calibrar una sola lente. No se enviaron las fotos.');}
     if(plan&&!created.plan){
       await remove(created);
@@ -310,7 +323,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   function chooseFiles(list,fromArchive=false){
     if(!fromArchive){routeFiles=[];routeInput.parentElement.hidden=true;routeInput.replaceChildren();}
     files=list.sort((a,b)=>order.compare(a.name,b.name));
-    capture.use(files);
+    gps.checked=false;capture.use(files);
     if(!fromArchive&&fewAvailable&&output.value==='gaussian'&&profile.value==='proof'&&capture.mode()==='photo'&&
       (capture.video()?files.length===1:files.length>=5&&files.length<=24)){profile.value='few';profile.onchange();}
     sharedLens.checked=fromArchive||!!capture.video();

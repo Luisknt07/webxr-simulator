@@ -260,7 +260,7 @@ async function reconstruct(job){
     },null,2),{flag:'wx'});
   }
   await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output,
-    ...(job.scan?['--scan']:[]),...(job.sharedLens?['--shared-lens']:[])]);
+    ...(job.scan?['--scan']:[]),...(job.sharedLens?['--shared-lens']:[]),...(job.aerialGPS?['--aerial-gps']:[])]);
   const {poses,...stats}=JSON.parse(await fsp.readFile(path.join(job.dir,'cameras.json'),'utf8'));
   job.stats=stats;
   if(job.plan||job.scan){
@@ -289,8 +289,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
-  const description=({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,preview,plan,revision,receipt})=>
-    ({id,mode,output,profile,scan,sharedLens,state,count,total,stats,result,error,...(preview?{preview}:{}),...(plan?{plan,revision,receipt}:{})});
+  const description=({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,preview,plan,revision,receipt})=>
+    ({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,...(preview?{preview}:{}),...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
     if(!job.processing&&!job.uploading)void remove(job.dir);
@@ -339,10 +339,10 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
         if(job)await latestSample(job);
-        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,sweepValidation:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,sweepValidation:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
@@ -350,7 +350,9 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
       if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
       if(typeof sharedLens!=='boolean'||sharedLens&&(!scan||mode!=='photo'))fail(400,'La lente fija requiere un barrido de cámara con el escáner activo.');
-      if(profile==='sweep'&&(mode!=='photo'||output!=='gaussian'))
+      if(typeof aerialGPS!=='boolean'||aerialGPS&&mode!=='aerial')
+        fail(400,'El cruce por GPS solo está disponible en fotos verticales de dron.');
+      if(profile==='sweep'&&(mode==='sphere'||output!=='gaussian'))
         fail(400,'El barrido validado requiere fotos de perspectiva y un modelo fotográfico.');
       if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
@@ -361,7 +363,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,scan,sharedLens,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,scan,sharedLens,aerialGPS,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }

@@ -399,3 +399,17 @@ test('validated sweeps fit longer perspective routes with a separate held-out pa
   assert.equal(calls[2][calls[2].indexOf('--total-steps')+1],'2250');
   assert(!calls[2].includes('--eval-split-every'));
 });
+
+test('only vertical flights accept opt-in GPS pairing and the validated aerial profile',async t=>{
+  const {send}=service(t,async()=>{});
+  assert.equal((await send('GET')).aerialGPS,true);
+  const create=opts=>send('POST','',{profile:'sweep',mode:'aerial',total:77,aerialGPS:true,...opts});
+  for(const opts of [{mode:'photo'},{mode:'sphere'},{aerialGPS:'yes'},{output:'points'},{sharedLens:true}]){
+    await assert.rejects(create(opts),e=>e.status===400);
+  }
+  const job=await create({});
+  assert.equal(job.aerialGPS,true);
+  assert.equal(job.profile,'sweep');
+  await send('DELETE','/'+job.id);
+  assert.equal((await create({aerialGPS:undefined})).aerialGPS,false);
+});
