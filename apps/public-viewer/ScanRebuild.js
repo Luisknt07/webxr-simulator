@@ -114,7 +114,7 @@ export function rebuild(session,{node,button},selected){
     compare.setAttribute('aria-pressed',String(!hide));
     if(hide)picture.removeAttribute('src');
     else{
-      photoURL=URL.createObjectURL(source(selectedCamera.index));picture.src=photoURL;
+      photoURL=URL.createObjectURL(session.assets.get(session.shots[selectedCamera.index]).file);picture.src=photoURL;
     }
   }
   function move(delta){
@@ -227,11 +227,14 @@ export function rebuild(session,{node,button},selected){
     try{
       const group=model.groups[component];
       const map=fusion.sync(reconstructedGroup(group));
-      await saveScene(map,session,source,sceneCameras(model.registration?.[component]?.stations||group,true),controller.signal,text=>status.textContent=text);
+      await saveScene(map,session,source,sceneCameras(model.registration?.[component]?.stations||group,true),controller.signal,text=>status.textContent=text,!!model.refined);
     }catch(e){if(!controller.signal.aborted)status.textContent=e.message;}
     finally{scene.disabled=false;}
   });
   scene.name='scan-save-model';scene.className='primary';aside.insertBefore(scene,checkCoverage);
+  const refine=button(aside,'Refinar en alta calidad',()=>build(false,model));
+  refine.name='scan-hq';refine.hidden=true;
+  aside.insertBefore(refine,scene);
   const run=button(aside,'Recalcular con originales',()=>build(false));run.name='scan-recalculate';
   const zip=button(aside,'Guardar ruta para Studio',async()=>{
     zip.disabled=true;
@@ -264,7 +267,10 @@ export function rebuild(session,{node,button},selected){
   });
   save.name='scan-glb';save.className='primary';
   const exit=button(footer,'Volver',close);
-  const source=i=>session.assets.get(session.shots[i]).file;
+  const source=i=>{
+    const shot=session.assets.get(session.shots[i]);
+    return shot.enhanced?.file||shot.file;
+  };
   const controller=new AbortController();
   let model,viewer,busy=false,component=0,cloud=false,relief=false,choices,reference;
   function close(){
@@ -273,14 +279,25 @@ export function rebuild(session,{node,button},selected){
     leaveTour();showPhoto(true);controller.abort();viewer?.dispose();pointViewer.dispose();
     dialog.close();dialog.remove();session.render();
   }
-  let partial;
+  let partial,initial;
+  function previewWhileSolving(){
+    if(partial||initial||selected!=null)return;
+    const pointsSoFar=session.previewPoints?.();
+    if(!pointsSoFar?.size)return;
+    // A live segment may use a different coordinate frame. Replace it
+    // completely once the first jointly registered surface is available.
+    initial=true;
+    pointViewer.set(pointsSoFar);
+    thumb.hidden=true;points.hidden=false;loading.classList.add('has-geometry');
+  }
   function showProgress({index,attempted,accepted,total,stage,preview,aligned}){
-    const stages={tracking:'Siguiendo detalles',revisit:'Buscando zonas repetidas',adjust:'Ajustando cámaras',fusion:'Uniendo superficies',depth:'Calculando profundidad'};
+    const stages={refine:'Verificando detalle en tres fotos',tracking:'Siguiendo detalles',revisit:'Buscando zonas repetidas',adjust:'Ajustando cámaras',fusion:'Uniendo superficies',depth:'Calculando profundidad'};
     progress.max=total;
     if(stage==='revisit'||stage==='adjust')progress.removeAttribute('value');
     else progress.value=attempted+(stage==='depth' ? .55 : 0);
     thumb.src=session.assets.get(session.shots[index]).thumb;
-    label.textContent=(stages[stage]||'Buscando coincidencias')+(stage==='adjust'?'…':' · Vista '+(index+1));
+    previewWhileSolving();
+    label.textContent=(initial&&!partial&&!preview?'Vista previa · ':'')+(stages[stage]||'Buscando coincidencias')+(stage==='adjust'?'…':' · Vista '+(index+1));
     if(preview){
       partial??=new PointMap(.005,32000);partial.frames++;
       for(let k=0;k<preview.positions.length;k+=3){
@@ -318,6 +335,11 @@ export function rebuild(session,{node,button},selected){
     scene.hidden=!group[0].rgb||!group[0].transform;
     showCloud.hidden=cloud||!group[0].rgb;
     cameras(group);
+    if(model.refined){
+      const n=group.filter(m=>m.refined).length;
+      const blend=group.reduce((sum,m)=>sum+(m.blended||0),0);
+      detail.textContent+=' Alta calidad en '+n+' de '+group.length+' superficies · '+blend.toLocaleString('es-EC')+' colores combinados.';
+    }
     if(cloud){
       const map=fusion.sync(reconstructedGroup(group));
       pointViewer.set(map,selectedCamera||group[0]);
@@ -340,18 +362,22 @@ export function rebuild(session,{node,button},selected){
     }catch(e){status.textContent=e.message;}
   }
   parts.onchange=display;
-  async function build(cached){
+  async function build(cached,base){
     if(busy)return;
     checkCoverage.hidden=true;leaveTour();busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
-    partial=null;loading.classList.remove('has-geometry');
+    initial=false;partial=null;loading.classList.remove('has-geometry');
+    refine.hidden=true;
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
     exit.textContent='Cancelar cálculo';label.textContent='Preparando fotos…';
     loading.hidden=progress.hidden=thumb.hidden=false;
     status.textContent='Procesamiento local. Conserva abierta esta ventana.';
-    hint.textContent='Se eligen referencias nítidas a lo largo de la ruta y se buscan otras vistas del mismo lugar.';
+    hint.textContent=base?'Se reutilizan las cámaras alineadas. Puedes cancelar y volver al modelo guardado.':'Se eligen referencias nítidas a lo largo de la ruta y se buscan otras vistas del mismo lugar.';
     try{
       if(cached&&session.model&&selected==null)model=session.model;
-      else model=await session.reconstruct(controller.signal,showProgress,selected);
+      else{
+        previewWhileSolving();
+        model=await session.reconstruct(controller.signal,showProgress,selected,base);
+      }
       if(controller.signal.aborted)return;
       partial=null;component=0;
       reference=model.groups[0][0];
@@ -364,12 +390,17 @@ export function rebuild(session,{node,button},selected){
     }catch(error){
       if(controller.signal.aborted)return;
       points.hidden=true;loading.classList.remove('has-geometry');
+      if(base){
+        partial=null;model=base;loading.hidden=true;toggle.hidden=bar.hidden=save.hidden=false;
+        selectPart();await display();status.textContent=error.message;return;
+      }
       stats.textContent='Se conservan los originales';
       detail.textContent='Prueba con 5 a 12 fotos nítidas de una misma zona desde distintas posiciones. Evita reflejos y giros en el sitio.';
       status.textContent='';label.textContent=error.message;
       progress.hidden=thumb.hidden=true;
       hint.textContent='Toca una miniatura para reconstruir alrededor de una foto concreta.';
     }finally{
+      refine.hidden=!model?.registration?.length||!!model.refined||selected!=null||!loading.hidden;
       run.disabled=zip.disabled=busy=false;
       exit.textContent='Volver';
     }

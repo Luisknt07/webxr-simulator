@@ -16,6 +16,7 @@ const mib=1024*1024;
 const presets={
   few:{size:1600,steps:3000,limit:240000,sh:1},
   sweep:{size:1600,steps:3000,limit:360000,sh:2},
+  sweepDetail:{size:3072,steps:6000,limit:600000,sh:2},
   fewDetail:{size:1600,steps:6000,limit:240000,sh:1},
   proof:{size:1280,steps:1000,limit:90000,sh:1},
   standard:{size:2048,steps:10000,limit:400000,sh:2},
@@ -173,6 +174,8 @@ function execute(job,program,args){
 }
 
 const fewViews=p=>p==='few'||p==='fewDetail';
+const sweepProfile=p=>p==='sweep'||p==='sweepDetail';
+const detailProfile=p=>p==='fewDetail'||p==='sweepDetail';
 const samples=profile=>[1,2,3,4].map(n=>n*presets[profile].steps/4);
 // The browser only gets a step and frame number. Absolute paths and other
 // jobs never cross the API. Do not offer partially written PNGs.
@@ -214,7 +217,7 @@ async function retainSample(job,result){
 // Only reserve images when the batch can sustain it. Refit on all aligned
 // photos afterwards, including endpoints held out during model selection.
 function trainingArgs(profile,steps,validation=false){
-  const {size,limit,sh}=presets[profile],few=profile==='few'||profile==='sweep',detail=profile==='fewDetail';
+  const {size,limit,sh}=presets[profile],few=profile==='few'||profile==='sweep',detail=detailProfile(profile);
   const growth=detail&&validation?4100:Math.round(steps*(few ? .65 : detail ? .68 : .8));
   return ['dataset','--total-steps',String(steps),'--max-resolution',String(size),
     '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',few?'24':detail?'60':steps<=1000?'50':'100',
@@ -225,14 +228,14 @@ function trainingArgs(profile,steps,validation=false){
 }
 
 async function train(job,run=execute){
-  const few=fewViews(job.profile)||job.profile==='sweep';
+  const few=fewViews(job.profile)||sweepProfile(job.profile);
   let steps=few?3000:presets[job.profile].steps;
   if(few&&job.stats.aligned>=10){
     job.state='validating';
     try{
       await run(job,brush,trainingArgs(job.profile,presets[job.profile].steps,true));
       if(job.cancelled||job.timeout)return;
-      await run(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),'--evaluate',...(job.profile==='fewDetail'?['--detail']:[])]);
+      await run(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),'--evaluate',...(detailProfile(job.profile)?['--detail']:[])]);
       const result=JSON.parse(await fsp.readFile(path.join(job.dir,'quality.json'),'utf8'));
       if(!samples(job.profile).includes(result.step)||!Number.isFinite(result.psnr)||!Number.isInteger(result.reserved)||result.reserved<2||result.reserved>=job.stats.aligned)
         throw Error('Invalid validation report');
@@ -339,7 +342,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
         if(job)await latestSample(job);
-        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,sweepValidation:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
       const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
@@ -352,7 +355,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(typeof sharedLens!=='boolean'||sharedLens&&(!scan||mode!=='photo'))fail(400,'La lente fija requiere un barrido de cámara con el escáner activo.');
       if(typeof aerialGPS!=='boolean'||aerialGPS&&mode!=='aerial')
         fail(400,'El cruce por GPS solo está disponible en fotos verticales de dron.');
-      if(profile==='sweep'&&(mode==='sphere'||output!=='gaussian'))
+      if(sweepProfile(profile)&&(mode==='sphere'||output!=='gaussian'))
         fail(400,'El barrido validado requiere fotos de perspectiva y un modelo fotográfico.');
       if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');

@@ -1,6 +1,6 @@
 import {saveScene} from '../../packages/scene-capture/ScanScene.mjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
-import {readDepth,DepthMap,cloudPoints} from '../../packages/scene-capture/PointFusion.mjs';
+import {readDepth,DepthMap,cloudPoints,depthBudget} from '../../packages/scene-capture/PointFusion.mjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {unique} from '../../packages/scene-capture/ScanStore.mjs';
 import {pointView} from './LivePointCloud.js';
@@ -198,7 +198,7 @@ export function depthLibrary(project,{node,button,strip,stop}){
           if(!ended){reason='Se reinició el seguimiento. Inicia otra nube para continuar.';void xr.end();}
         });
         overlay.hidden=false;live=pointView(preview);
-        let sample,previous=-Infinity,lastSave=-Infinity;
+        let sample,previous=-Infinity,lastSave=-Infinity,side=144;
         if(withColor&&window.XRWebGLBinding)try{sample=colors(gl,xr);}catch{/* depth-only device */}
         const render=(time,frame)=>{
           if(ended||project.signal.aborted)return;
@@ -212,7 +212,9 @@ export function depthLibrary(project,{node,button,strip,stop}){
             const info=view&&!pose.emulatedPosition&&frame.getDepthInformation(view);
             if(!info){guide.textContent='Sin profundidad. Vuelve al último encuadre y busca más luz.';return;}
             const vp=layer.getViewport(view);
-            const data=readDepth(info,view.projectionMatrix,view.transform.matrix,vp.width/vp.height);
+            const start=performance.now();
+            const available=Math.max(info.width||0,info.height||0)||144;
+            const data=readDepth(info,view.projectionMatrix,view.transform.matrix,vp.width/vp.height,Math.min(side,available));
             let color;
             if(sample)try{color=sample(view,data.width,data.height);}catch{sample=null;}
             const state=map.integrate(data,color);
@@ -226,6 +228,7 @@ export function depthLibrary(project,{node,button,strip,stop}){
               state.warming?'Espera una segunda lectura…':
               state.stationary?'Avanza despacio hacia otra zona.':
               state.added<40?'Zona ya cubierta. Cambia de altura.':'Construyendo · avance lateral suave';
+            if(state.accepted)side=depthBudget(side,performance.now()-start);
             if(map.size>=map.limit){reason='Mapa lleno. Continúa con otra nube.';void xr.end();}
           }catch{
             reason='El sensor dejó de proporcionar datos compatibles. Puedes usar Barrido.';

@@ -39,7 +39,7 @@ function coveredSummary(progress,count){
 }
 function mountCamera(session,ui){
   const {dialog,header,heading,strip,aside,surface:stage,footer,status,guide,connect,browse,
-    modes,torch,camera,resolution,stillLabel,how,tips,shutter,refresh,stop}=ui;
+    modes,torch,camera,resolution,diagnostics,stillLabel,burstLabel,how,tips,shutter,refresh,stop}=ui;
   dialog.classList.add('st-guided');
   const saved=heading.querySelector('small');
   const manager=button(header,'Proyecto',()=>{stop();manage(session);});
@@ -52,6 +52,7 @@ function mountCamera(session,ui){
   const depth=depthLibrary(session,{node,button,strip,stop});
   const ghost=node('img',undefined,stage);ghost.alt='Referencia del recorrido';ghost.className='scan-ghost';
   const fusion=new PhotoMap();
+  session.previewPoints=()=>fusion.map;
   const mini=node('div',undefined,stage);mini.className='scan-mini';
   const overview=node('canvas',undefined,mini);
   const cloud=pointView(overview);
@@ -107,7 +108,7 @@ function mountCamera(session,ui){
   node('small','Interiores · Avanza en paralelo a la pared y repite desde otra altura. Exteriores · Rodea la fachada sin perder las esquinas. Objetos · Da una vuelta a su alrededor y otra desde más arriba. Mantén la lente y el zoom.',details);
   const plan=()=>planner.open({source:session.shots.map(id=>session.assets.get(id).file),signal:session.signal});
   button(details,'Planificar captura y revisar GPS',plan).name='scan-plan';
-  details.append(camera.parentElement,resolution.parentElement,torch,stillLabel,how,tips);
+  details.append(camera.parentElement,resolution.parentElement,diagnostics,torch,stillLabel,burstLabel,how,tips);
   button(details,'Volver',()=>details.close()).className='primary';
   details.onkeydown=e=>e.stopPropagation();
   function settings(){details.showModal();}

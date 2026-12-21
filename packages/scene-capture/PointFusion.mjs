@@ -44,7 +44,12 @@ export class PhotoMap {
     if(!group){this.parts=[];this.map=null;return;}
     const parts=group.parts;
     if(!this.map||this.parts.some((p,i)=>p!==parts[i]?.part)){
-      this.map=new PointMap(.0045);
+      const dense=parts.some(({part})=>part.refined);
+      // A detailed pass must not silently lose the final cameras when the
+      // fast preview's point limit is reached. Bound allocation by input.
+      const limit=dense?parts.reduce((sum,{part})=>sum+part.positions.length/3,0):220000;
+      this.map=new PointMap(dense ? .0027:.0045,limit);
+      this.map.refined=dense;
       this.parts=[];
     }
     const m=this.map;
@@ -70,6 +75,12 @@ export class PhotoMap {
 // Samples are optical-axis distances at normalized view coordinates, with
 // the origin in the top left. XRCPUDepthInformation handles the sensor UV
 // transform, format and unit conversion inside getDepthInMeters().
+// Change one step at a time. The dead band avoids oscillating between
+// two resolutions on devices near their processing budget.
+export function depthBudget(side,ms){
+  return ms>14?Math.max(96,side-24):ms<6?Math.min(216,side+24):side;
+}
+
 export function readDepth(info,projection,pose,aspect,side=144){
   const width=Math.max(4,Math.round(side*Math.min(1,aspect)));
   const height=Math.max(4,Math.round(side*Math.min(1,1/aspect)));
@@ -81,7 +92,9 @@ export function readDepth(info,projection,pose,aspect,side=144){
   return {width,height,depth,projection:Array.from(projection),pose:Array.from(pose)};
 }
 
-function consistent(last,X,Y,Z){
+// Refine distance along the current ray. The previous measurement is
+// expressed in the previous camera's axial depth, not the current one.
+function depthScale(last,X,Y,Z,eyeDepth){
   const {pose:m,projection:p,width:w,height:h,depth}=last;
   const x=X-m[12],y=Y-m[13],z=Z-m[14];
   const d=-(x*m[8]+y*m[9]+z*m[10]);
@@ -89,8 +102,18 @@ function consistent(last,X,Y,Z){
   const u=.5*(1-p[8]+p[0]*(x*m[0]+y*m[1]+z*m[2])/d);
   const v=.5*(1+p[9]-p[5]*(x*m[4]+y*m[5]+z*m[6])/d);
   if(!(u>=0&&v>=0&&u<1&&v<1))return false;
-  const prior=depth[Math.floor(u*w)+Math.floor(v*h)*w];
-  return prior>0&&Math.abs(prior-d)<.014+.019*d;
+  const px=u*w-.5,py=v*h-.5,i=Math.floor(px),j=Math.floor(py);
+  const prior=depth[Math.floor(u*w)+Math.floor(v*h)*w],tolerance=.014+.019*d;
+  if(!(prior>0&&Math.abs(prior-d)<tolerance))return false;
+  // A nearest neighbour can validate an edge, but it cannot smooth across it.
+  if(i<0||i+1>=w||j<0||j+1>=h||d-eyeDepth<.15)return 1;
+  const k=j*w+i,a=depth[k],b=depth[k+1],c=depth[k+w],e=depth[k+w+1];
+  if(Math.min(a,b,c,e)<=0||Math.max(a,b,c,e)-Math.min(a,b,c,e)>tolerance)return 1;
+  const x1=px-i,y1=py-j;
+  const residual=(1-y1)*(a+x1*(b-a))+y1*(c+x1*(e-c))-d;
+  if(Math.abs(residual)>=tolerance)return 1;
+  const weight=.5*(1-(residual/tolerance)**2);
+  return 1+weight*residual/(d-eyeDepth);
 }
 
 // Every accepted depth sample must agree with a second exposure in the
@@ -108,7 +131,8 @@ export class DepthMap extends PointMap {
     if(shift<.009&&facing>.9999&&this.frames>0)return {stationary:true};
     let n=0,valid=0;
     if(!this.scratch||this.scratch.length<w*h*4)this.scratch=new Float32Array(w*h*4);
-    const scratch=this.scratch;
+    const scratch=this.scratch,prev=last.pose;
+    const eyeDepth=(prev[12]-m[12])*prev[8]+(prev[13]-m[13])*prev[9]+(prev[14]-m[14])*prev[10];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
       const k=y*w+x,d=depth[k],threshold=.022+.028*d;
       if(!d||Math.max(Math.abs(depth[k-1]-d),Math.abs(depth[k+1]-d),
@@ -118,8 +142,10 @@ export class DepthMap extends PointMap {
       const X=m[0]*a+m[4]*b-m[8]*d+m[12];
       const Y=m[1]*a+m[5]*b-m[9]*d+m[13];
       const Z=m[2]*a+m[6]*b-m[10]*d+m[14];
-      if(!consistent(last,X,Y,Z))continue;
-      scratch[n++]=X;scratch[n++]=Y;scratch[n++]=Z;scratch[n++]=k;
+      const scale=depthScale(last,X,Y,Z,eyeDepth);
+      if(!scale)continue;
+      scratch[n++]=m[12]+scale*(X-m[12]);scratch[n++]=m[13]+scale*(Y-m[13]);
+      scratch[n++]=m[14]+scale*(Z-m[14]);scratch[n++]=k;
     }
     if(!valid||n/4<Math.max(18,valid*.25)){
       if(!this.frames)this.last=frame;

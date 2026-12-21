@@ -1,5 +1,7 @@
+import {refinementPlan,replaceSurfaces} from '../../packages/scene-capture/RefineSweep.mjs';
 import {undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
+import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
 import {newProject,newRoute,ownedKeys,modelKey,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
@@ -20,7 +22,7 @@ const readPhoto=async(file,signal,frame,side=384)=>{
     }
     signal.throwIfAborted();
     const w=frame?frame.width:image.naturalWidth,h=frame?frame.height:image.naturalHeight;
-    if(w*h>64000000||Math.min(w,h)<240)throw Error('Usa imágenes desde 240 px por lado y hasta 64 MP.');
+    if(w*h>64000000||Math.min(w,h)<240||Math.max(w,h)>16384)throw Error('Usa imágenes de 240 a 16.384 px por lado y hasta 64 MP.');
     const scale=Math.min(1,side/Math.max(w,h)),canvas=document.createElement('canvas');
     canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -30,7 +32,7 @@ const readPhoto=async(file,signal,frame,side=384)=>{
     const thumb=canvas.toDataURL('image/jpeg',.7);
     canvas.width=128;canvas.height=80;
     const {pixels,detail}=scanner.frameScore(ctx,image);
-    return {file,small,thumb,pixels,detail};
+    return {file,small,thumb,pixels,detail,width:w,height:h};
   }finally{if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
 };
 
@@ -69,8 +71,19 @@ export class ScanProject {
   get route(){return routeOf(this.project);}
   get shots(){return this.route.shots;}
   get reference(){return this.assets.get(this.shots[(this.cursor??this.shots.length)-1]);}
+  get captureInput(){
+    for(const id of this.shots){
+      const input=this.assets.get(id)?.input;
+      if(input)return input;
+    }
+  }
   get locked(){return this.project.done||this.route.complete;}
-  get used(){return this.shots.reduce((total,key)=>total+this.assets.get(key).file.size,0);}
+  get used(){
+    return this.shots.reduce((total,key)=>{
+      const item=this.assets.get(key);
+      return total+item.file.size+(item.enhanced?.file.size||0);
+    },0);
+  }
   get lastClip(){return this.assets.get(this.route.clips.at(-1));}
   get health(){return sweepHealth(this.shots,this.assets,this.cursor??this.shots.length);}
   get progress(){return routeProgress(this.shots,this.assets);}
@@ -228,10 +241,10 @@ export class ScanProject {
         worker.terminate();this.trial=null;
         finish(reject,Error('No se pudo verificar la profundidad. Puedes continuar en Foto.'));
       };
-      try{worker.postMessage(frames);}catch(error){finish(reject,error);}
+      try{worker.postMessage(frames,frames.burst?.map(f=>f.data.buffer)||[]);}catch(error){finish(reject,error);}
     });
   }
-  async append(file,frame,sample,guided=false){
+  async append(file,frame,sample,guided=false,input,enhanced){
     this.retryReason='';
     if(this.locked)throw Error('Reabre la ruta para añadir vistas.');
     if(this.shots.length>=limit)throw Error('160 fotos guardadas. Inicia otra ruta.');
@@ -241,7 +254,19 @@ export class ScanProject {
     const prior=this.reference?.small;
     const side=prior&&Math.max(prior.width,prior.height)===288?288:384;
     const routeId=this.route.id,id=unique(),entry=await readPhoto(file,this.signal,frame,side);
-    if(frame&&prior&&(entry.small.width!==prior.width||entry.small.height!==prior.height))
+    if(input){
+      const first=this.assets.get(this.shots.find(key=>this.assets.get(key)?.input));
+      if(first&&(first.input!==input||first.width!==entry.width||first.height!==entry.height))
+        throw Error('Cambió el tamaño o el tipo de captura. Recupera el ajuste inicial o crea otra ruta.');
+      entry.input=input;
+      if(enhanced?.file.size&&this.used+file.size+enhanced.file.size<=this.capacity)entry.enhanced=enhanced;
+      entry.quality=quality.inspectFrame(entry.small);
+      if(guided){
+        this.retryReason=quality.retryPhoto(entry.quality,this.reference?.quality);
+        if(this.retryReason)return false;
+      }
+    }
+    if((frame||input)&&prior&&(entry.small.width!==prior.width||entry.small.height!==prior.height))
       throw Error('Recupera la orientación y el formato anteriores o empieza otra ruta.');
     // Compare successive camera samples through the same video resampler.
     // Canvas and sensor decoders can have very different sharpness on Android.
@@ -397,7 +422,7 @@ export class ScanProject {
     return this.model?.registration?.length===1&&this.model.registration[0].stations.length===this.shots.length;
   }
   get model(){return this.assets.get(modelKey(this.route));}
-  async reconstruct(signal,onprogress,selected){
+  async reconstruct(signal,onprogress,selected,base){
     signal.throwIfAborted();
     const stamp=this.shots.join(':'),id=modelKey(this.route),generation=this.generation;
     const references=this.shots.map(key=>this.assets.get(key));
@@ -406,20 +431,22 @@ export class ScanProject {
     try{
       // Pause the quick estimate while the full pass owns the CPU.
       this.building=true;
-      const model=await new Promise((resolve,reject)=>{
+      const result=await new Promise((resolve,reject)=>{
         const abort=()=>{cancel();reject(new DOMException('Cancelado','AbortError'));};
         signal.addEventListener('abort',abort,{once:true});
         const finish=fn=>value=>{signal.removeEventListener('abort',abort);fn(value);};
         worker.onmessage=({data})=>{
           if(data.progress)onprogress(data.progress);
           else if(data.error)finish(reject)(Error(data.error));
-          else finish(resolve)(data.model);
+          else finish(resolve)(data.changes||data.model);
         };
         worker.onerror=()=>finish(reject)(Error('Falló el cálculo local. Conserva tu ZIP y prueba en Studio.'));
         worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),
-          frames:selected==null&&references.length>=5?references.map(item=>item.small):undefined,selected});
+          plan:base?refinementPlan(base):undefined,
+          frames:!base&&selected==null&&references.length>=5?references.map(item=>item.small):undefined,selected});
       });
       signal.throwIfAborted();
+      const model=base?replaceSurfaces(base,result):result;
       if(!model.accepted)throw Error('Falta profundidad fiable. Prueba desde otra foto o da dos pasos laterales conservando los mismos objetos en cuadro. Si solo giras el móvil no se puede triangular.');
       if(selected==null)await this.enqueue(async()=>{
         signal.throwIfAborted();

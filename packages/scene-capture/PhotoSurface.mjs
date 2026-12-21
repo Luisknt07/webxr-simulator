@@ -113,10 +113,10 @@ export async function photograph(file,limit){
 }
 
 export async function exportSurface(group,source,signal){
-  const textures=[];
+  const textures=[],limit=group.some(m=>m.refined)?3840:2560;
   for(const m of group){
     signal.throwIfAborted();
-    const image=await photograph(source(m.index),2560);
+    const image=await photograph(source(m.index),limit);
     const blob=await new Promise(resolve=>image.toBlob(resolve,'image/jpeg',.94));
     image.width=1;
     if(!blob)throw Error('No queda memoria para exportar la textura.');
@@ -249,7 +249,7 @@ export function surfaceViewer(canvas){
   gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(uv);
   const buffers=[],touches=new Map();
   let yaw=0,pitch=0,magnification=1,token=0,frame,request;
-  let projectionMode=false,pair,programTour,quad,generation=0;
+  let projectionMode=false,pair,programTour,quad,generation=0,photoSide=1600;
   const textures=new Map(),locations=new Map();
   function uniform(name){
     if(!locations.has(name))locations.set(name,gl.getUniformLocation(programTour,name));
@@ -274,7 +274,7 @@ export function surfaceViewer(canvas){
     if(projectionMode)pair={a,b:a,t:0};
     for(const index of keep){
       if(textures.has(index))continue;
-      const picture=await photograph(source(index),Math.min(1600,gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+      const picture=await photograph(source(index),Math.min(photoSide,gl.getParameter(gl.MAX_TEXTURE_SIZE)));
       try{
         if(generation!==id)return false;
         textures.set(index,uploadImage(picture));
@@ -390,7 +390,11 @@ export function surfaceViewer(canvas){
     clear();
     if(camera)look(camera);
     else{observe();frame=group[0];reset();}
-    const current=token,maxSide=Math.min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),Math.floor(Math.sqrt(10000000/group.length)));
+    const detailed=group.some(m=>m.refined);
+    const lowMemory=navigator.deviceMemory&&navigator.deviceMemory<=4;
+    photoSide=detailed&&!lowMemory?2560:1600;
+    const pixels=detailed&&!lowMemory?20000000:10000000;
+    const current=token,maxSide=Math.min(photoSide===2560?2560:2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),Math.floor(Math.sqrt(pixels/group.length)));
     for(const m of group){
       const image=await photograph(source(m.index),maxSide);
       if(current!==token){image.width=1;return;}

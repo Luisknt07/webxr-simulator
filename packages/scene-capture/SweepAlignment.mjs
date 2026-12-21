@@ -1,5 +1,6 @@
 // One calibrated coordinate frame for a photographic sweep. The solver runs
 // in the scan worker. A track names a real landmark across several images.
+import {samplePreview} from './RefineSweep.mjs';
 import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene} from './ScanStructure.mjs';
 
 function follow(A,B,x,y){
@@ -440,10 +441,11 @@ function camerasFor(group,index){
     const t=view.t.map(x=>x/scale);
     const shift=Math.hypot(...t)*f;
     if(shift<2||shift>f*.55)continue;
-    sides.push({...view,t,side:j,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
+    sides.push({...view,t,shift,side:j,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
   }
   sides.sort((a,b)=>b.score-a.score);
   let best;
+  const options=[];
   for(const left of sides.slice(0,5))for(const right of sides.slice(0,12)){
     if(left===right)continue;
     const rays=[];
@@ -453,6 +455,14 @@ function camerasFor(group,index){
     const angle=dot(left.t,right.t)/(Math.hypot(...left.t)*Math.hypot(...right.t));
     const score=(1-.36*angle)*Math.sqrt(left.score*right.score)*Math.sqrt(rays.length);
     if(!best||score>best.score)best={index,left,right,samples:rays,scale,score};
+    options.push({pair:[left.side,right.side],score:score/Math.max(10,left.shift+right.shift)});
+  }
+  if(best){
+    // Fine texture may change too much over a wide baseline. Keep one
+    // shorter pair that shares actual three-view tracks with this anchor.
+    const main=[best.left.side,best.right.side];
+    best.alternate=options.sort((a,b)=>b.score-a.score)
+      .find(({pair})=>pair.some(i=>!main.includes(i)))?.pair;
   }
   return best;
 }
@@ -532,20 +542,12 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{}){
       const mesh=reconstruct(ref.image,{left:{...left,image:a.image},right:{...right,image:b.image},samples},factor,32000);
       if(!mesh)continue;
       mesh.rgb=colorsFor(mesh,ref.rgba);
-      mesh.index=index;mesh.refs=[left.side,index,right.side];
+      mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;
       origin??=item;
       const aligned=toScene(mesh,transform(group,origin,index,scale));
       out.push(aligned);accepted++;
-      if(!groups.length){
-        const step=Math.max(1,Math.ceil(mesh.count/1800)),positions=[],rgb=[];
-        for(let i=0;i<mesh.count;i+=step)if(mesh.observed[i]){
-          for(let j=0;j<3;j++){
-            positions.push(aligned.positions[3*i+j]);rgb.push(mesh.rgb[3*i+j]);
-          }
-        }
-        report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length,
-          preview:{positions:Float32Array.from(positions),rgb:Uint8Array.from(rgb)}});
-      }
+      if(!groups.length)report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length,
+        preview:samplePreview(aligned)});
     }
     if(!out.length)continue;
     const evidence=trackSupport(group,width,height);

@@ -400,6 +400,28 @@ test('validated sweeps fit longer perspective routes with a separate held-out pa
   assert(!calls[2].includes('--eval-split-every'));
 });
 
+test('high-detail sweeps validate four checkpoints at 3072 then fit all registered cameras',async t=>{
+  const {send}=service(t,async()=>{});
+  assert.equal((await send('GET')).sweepDetail,true);
+  const create=opts=>send('POST','',{profile:'sweepDetail',total:96,...opts});
+  for(const opts of [{mode:'sphere'},{output:'points'},{total:161}])await assert.rejects(create(opts),e=>e.status===400);
+  assert.equal((await create({mode:'aerial'})).profile,'sweepDetail');
+  const dir=temporary(t),job={dir,profile:'sweepDetail',stats:{aligned:95}},calls=[];
+  await pipeline.train(job,async(_job,_program,args)=>{
+    calls.push(args);
+    if(args.includes('--evaluate'))fs.writeFileSync(path.join(dir,'quality.json'),JSON.stringify({step:4500,psnr:27,reserved:19}));
+  });
+  assert.equal(calls.length,3);
+  for(const args of [calls[0],calls[2]]){
+    assert.equal(args[args.indexOf('--max-resolution')+1],'3072');
+    assert.equal(args[args.indexOf('--max-splats')+1],'600000');
+  }
+  assert.equal(calls[0][calls[0].indexOf('--eval-every')+1],'1500');
+  assert.ok(calls[1].includes('--detail'));
+  assert.equal(calls[2][calls[2].indexOf('--total-steps')+1],'4500');
+  assert(!calls[2].includes('--eval-split-every'));
+});
+
 test('only vertical flights accept opt-in GPS pairing and the validated aerial profile',async t=>{
   const {send}=service(t,async()=>{});
   assert.equal((await send('GET')).aerialGPS,true);

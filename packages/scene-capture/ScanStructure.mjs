@@ -324,7 +324,7 @@ function sweep(ray,kernels,cameras,f,w,h,low,high){
 // Only bridge small holes supported on opposite sides by similar depths.
 // Each triangle is also checked at depth discontinuities, so a chair cannot
 // stretch a sheet of texture across the room behind it.
-function filtered(depth,cols,rows){
+function filtered(depth,cols,rows,interpolate=true){
   const result=new Float32Array(depth.length);
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
     const i=y*cols+x,here=depth[i],near=[];
@@ -334,7 +334,7 @@ function filtered(depth,cols,rows){
         if(value&&(!here||Math.abs(value-here)<.10*here))near.push(value);
       }
     if(here&&near.length>=3)result[i]=.4*here+.6*median(near);
-    else if(!here&&near.length>=5&&Math.max(...near)<Math.min(...near)*1.09)result[i]=median(near);
+    else if(interpolate&&!here&&near.length>=5&&Math.max(...near)<Math.min(...near)*1.09)result[i]=median(near);
   }
   return result;
 }
@@ -365,8 +365,23 @@ function completeSurface(input,cols,rows){
   return output;
 }
 
-export function reconstruct(image,{samples,left,right},factor=.9,budget=48000,live=false){
-  const {w,h}=image,f=Math.max(w,h)*factor,spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,48000))));
+// The previous mesh supplies a search interval only. Its interpolated
+// vertices never qualify as measurements in the more detailed pass.
+function localRange(prior,x,y,w,h,low,high){
+  const i=Math.round(((x+.5)*prior.width/w-4.5)/prior.spacing);
+  const j=Math.round(((y+.5)*prior.height/h-4.5)/prior.spacing);
+  let a=Infinity,b=0,n=0;
+  for(let v=Math.max(j-1,0);v<=Math.min(j+1,prior.rows-1);v++)
+    for(let u=Math.max(i-1,0);u<=Math.min(i+1,prior.cols-1);u++){
+      const d=prior.grid[v*prior.cols+u];
+      if(d){n++;a=Math.min(a,d);b=Math.max(b,d);}
+    }
+  if(n<3||b>1.16*a)return;
+  return [Math.max(low,a*.91),Math.min(high,b*1.09)];
+}
+
+export function reconstruct(image,{samples,left,right,prior},factor=.9,budget=48000,live=false){
+  const {w,h}=image,f=Math.max(w,h)*factor,spacing=Math.max(2,Math.ceil(Math.sqrt(w*h/Math.min(budget,prior?62500:48000))));
   const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
   let depth=new Float32Array(cols*rows);
   const distribution=samples.map(p=>p.d).sort((a,b)=>a-b);
@@ -377,10 +392,12 @@ export function reconstruct(image,{samples,left,right},factor=.9,budget=48000,li
     const x=i*spacing+4,y=j*spacing+4;
     const kernel=patch(image,x,y,3);
     if(!kernel)continue;
-    const d=sweep([(x-w/2)/f,(y-h/2)/f,1],kernel,cameras,f,w,h,low,high);
+    const range=prior&&localRange(prior,x,y,w,h,low,high);
+    if(prior&&(!range||range[0]>=range[1]))continue;
+    const d=sweep([(x-w/2)/f,(y-h/2)/f,1],kernel,cameras,f,w,h,range?range[0]:low,range?range[1]:high);
     if(d)depth[j*cols+i]=d;
   }
-  depth=filtered(depth,cols,rows);
+  depth=filtered(depth,cols,rows,!prior);
   // Re-test weak areas with a wider patch footprint. Never mix camera
   // baselines: the two scales project the same 3D rays.
   if(image.half&&cameras.every(camera=>camera.image.half)){
@@ -394,10 +411,12 @@ export function reconstruct(image,{samples,left,right},factor=.9,budget=48000,li
       const kernel=patch(coarse,x,y,3);
       if(!kernel)continue;
       const ray=[(x-coarse.w/2)*2/f,(y-coarse.h/2)*2/f,1];
-      const d=sweep(ray,kernel,others,f/2,coarse.w,coarse.h,low,high);
+      const range=prior&&localRange(prior,i*spacing+4,j*spacing+4,w,h,low,high);
+      const narrow=range&&range[0]<range[1];
+      const d=sweep(ray,kernel,others,f/2,coarse.w,coarse.h,narrow?range[0]:low,narrow?range[1]:high);
       if(d)values[k]=d;
     }
-    const checked=filtered(values,cols,rows);
+    const checked=filtered(values,cols,rows,!prior);
     for(let i=0;i<depth.length;i++)if(!depth[i])depth[i]=checked[i];
   }
   // Reconstruct small, weak-texture gaps only when the surrounding ring

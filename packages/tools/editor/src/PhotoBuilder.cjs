@@ -51,6 +51,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
     {value:'few',label:'Pocas vistas · Ágil · 5 a 24 fotos'},
     {value:'sweep',label:'Barrido validado · hasta 160 fotos'},
+    {value:'sweepDetail',label:'Barrido · Detalle · 3072 px · hasta 160 fotos'},
     {value:'fewDetail',label:'Pocas vistas · Detalle · 5 a 24 fotos'},
     {value:'standard',label:'Estándar · 2048 px · 10.000 pasos'},
     {value:'fine',label:'Alta · 4096 px · 30.000 pasos'},
@@ -59,10 +60,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   profile.name='capture-quality';
   const labels=Array.from(profile.options,o=>o.textContent);
   const fewMode=()=>['few','fewDetail'].includes(profile.value);
-  const fewInfo=node('small','Los perfiles validados usan hasta 1600 px. Ágil y Barrido comparan hasta 3000 pasos y Detalle hasta 6000. Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
+  const sweepMode=()=>['sweep','sweepDetail'].includes(profile.value);
+  const fewInfo=node('small','Barrido · Detalle conserva hasta 3072 px y requiere más memoria de GPU. Los demás perfiles validados usan hasta 1600 px. Ágil y Barrido comparan hasta 3000 pasos y Detalle hasta 6000. Con 10 o más vistas alineadas se reservan fotos para elegir la duración del entrenamiento y se ajusta el modelo final con todas. Con menos de 10 se usan todas desde el inicio. Hace falta desplazamiento real entre tomas.',panel);
   fewInfo.hidden=true;
   const memory=node('p','Conserva hasta 8192 px en el lado largo. El uso de memoria depende de las fotos y la GPU. Si se agota, selecciona Alta o reduce el lote.',panel);
-  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode()&&profile.value!=='sweep';};
+  memory.hidden=true;profile.onchange=()=>{memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode()&&!sweepMode();};
   const survey=require('./CaptureSurvey.cjs')({panel,container,client,check,identity,endpoint,node,button,select,describe});
   const start=button(panel,'Procesar fotografías',()=>handle(upload));
   start.className='ed-photo-start';
@@ -84,7 +86,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
-  let flightAvailable=false,fewAvailable=false,sweepAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let flightAvailable=false,fewAvailable=false,sweepAvailable=false,sweepDetailAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function check(){
     assertCurrent();client.assertIdentity(identity);
   }
@@ -106,7 +108,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       !capture.video()&&files.length>24;
     profile.querySelector('[value=fewDetail]').disabled=fewOption.disabled||!detailAvailable;
     profile.querySelector('[value=sweep]').disabled=!sweepAvailable||output.value!=='gaussian'||capture.mode()==='sphere';
-    if(!job&&(fewMode()||profile.value==='sweep')&&profile.selectedOptions[0]?.disabled){profile.value='standard';profile.onchange();}
+    profile.querySelector('[value=sweepDetail]').disabled=!sweepDetailAvailable||output.value!=='gaussian'||capture.mode()==='sphere';
+    if(!job&&(fewMode()||sweepMode())&&profile.selectedOptions[0]?.disabled){profile.value='standard';profile.onchange();}
     for(const [i,option] of Array.from(profile.options).entries()){
       const text=output.value==='points'?labels[i].replace(/ · [0-9.]+ pasos$/,''):labels[i];
       if(option.textContent!==text)option.textContent=text;
@@ -157,7 +160,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       }else if(job.stats?.validationUnavailable){
         stats.textContent+=' No se pudo validar el color. Se usa la duración predeterminada.';
       }
-      if(job.stats?.trainingSteps&&(fewMode()||profile.value==='sweep'))stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
+      if(job.stats?.trainingSteps&&(fewMode()||sweepMode()))stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
       if(job.stats?.trainingFailed)stats.textContent+=' Falló el entrenamiento en GPU. Se conserva la nube de puntos y sus cámaras. Prueba un perfil menor para obtener gaussianas.';
       const coverage=job.stats?.coverage;
       if(coverage){
@@ -193,7 +196,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
+    check();flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;sweepDetailAvailable=!!state.sweepDetail;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training)output.value='points';limits=state.limits;describe(state.job);
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){

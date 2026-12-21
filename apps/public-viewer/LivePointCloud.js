@@ -20,10 +20,15 @@ function bounds(map,path=[]){
 export function pointView(canvas){
   const context=canvas.getContext('2d',{alpha:false});
   let map,frame,focus,image,depth,zoom=1,yaw=0,pitch=0,request,disposed;
-  let mode='rgb',path=[];
+  let mode='rgb',path=[],weights,idle,interacting=false;
   const touch=new Map();
   function redraw(){
     if(!request&&!disposed)request=requestAnimationFrame(draw);
+  }
+  function move(){
+    interacting=true;clearTimeout(idle);
+    idle=setTimeout(()=>{interacting=false;redraw();},105);
+    redraw();
   }
   function draw(){
     request=0;
@@ -33,7 +38,7 @@ export function pointView(canvas){
     if(!image||image.width!==w||image.height!==h){
       canvas.width=w;canvas.height=h;
       image=context.createImageData(w,h);
-      depth=new Float32Array(w*h);
+      depth=new Float32Array(w*h);weights=null;
     }
     const n=map.size??map.count,vertices=map.positions,c=map.rgb,out=image.data;
     depth.fill(Infinity);
@@ -44,12 +49,19 @@ export function pointView(canvas){
     const focal=zoom*(aligned?frame.focal*Math.min(w/frame.width,h/frame.height):Math.min(w,h)*1.25);
     const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
     const radius=Math.max(1,Math.min(5,Math.ceil(zoom*(aligned?focal/zoom*(frame.spacing||2)/frame.focal*.63:Math.min(w,h)/Math.sqrt(Math.max(6000,n))*.8))));
-    for(let i=0;i<3*n;i+=3){
+    // Subpixel footprints soften the outlines of individual points. Only
+    // blend nearby depths and leave the mesh, PLY and evidence untouched.
+    const smooth=map.refined&&mode==='rgb'&&!interacting;
+    if(smooth)weights??=new Float32Array(w*h);
+    const stride=interacting?Math.max(1,Math.ceil(n/90000)):1;
+    const support=(radius+.6)**2;
+    for(let i=0;i<3*n;i+=3*stride){
       const x=vertices[i]-mx,y=vertices[i+1]-my,z=vertices[i+2]-mz;
       const u=cy*x+sy*z,v=cy*z-sy*x;
       const d=distance-cp*v-sp*y;
       if(d<distance*.04)continue;
-      const a=Math.round(w*.5+focal*u/d),b=Math.round(h*.5-focal*(cp*y-sp*v)/d);
+      const px=w*.5+focal*u/d,py=h*.5-focal*(cp*y-sp*v)/d;
+      const a=Math.round(px),b=Math.round(py);
       if(a<0||b<0||a>=w||b>=h)continue;
       const t=mode==='depth'?Math.min(1,Math.max(0,.5-z/focus.span)):-1;
       const hits=mode==='support'?map.weights[i/3]:0;
@@ -58,7 +70,20 @@ export function pointView(canvas){
         const r=Math.floor(Math.sqrt(radius*radius-j*j));
         for(let l=Math.max(-r,-a);l<=Math.min(r,w-1-a);l++){
           const q=a+l+(j+b)*w;
-          if(depth[q]<=d)continue;
+          if(smooth){
+            if(d>depth[q]*1.008)continue;
+            const falloff=1-((a+l-px)**2+(b+j-py)**2)/support;
+            if(falloff<=0)continue;
+            const weight=falloff**3;
+            if(depth[q]<=d*1.008){
+              const alpha=weight/(weights[q]+=weight);
+              const k=4*q;
+              out[k]+=alpha*(red-out[k]);out[k+1]+=alpha*(green-out[k+1]);out[k+2]+=alpha*(blue-out[k+2]);
+              depth[q]=Math.min(depth[q],d);
+              continue;
+            }
+            weights[q]=weight;
+          }else if(depth[q]<=d)continue;
           depth[q]=d;
           out[q*4]=red;out[q*4+1]=green;out[q*4+2]=blue;
         }
@@ -89,7 +114,7 @@ export function pointView(canvas){
     if(map)focus=frame&&!trace?{center:[0,0,-1],span:1}:bounds(map,trace?path:[]);
     yaw=trace?-.35:0;pitch=trace?.4:0;zoom=1;redraw();
   }
-  function scale(factor){zoom=Math.min(6,Math.max(.26,zoom*factor));redraw();}
+  function scale(factor){zoom=Math.min(6,Math.max(.26,zoom*factor));move();}
   const gap=()=>{const [a,b]=touch.values();return Math.hypot(a[0]-b[0],a[1]-b[1]);};
   canvas.onwheel=e=>{e.preventDefault();scale(e.deltaY<0?1.15:1/1.15);};
   canvas.onpointerdown=e=>{
@@ -103,7 +128,7 @@ export function pointView(canvas){
     if(d>4){scale(gap()/d);return;}
     yaw+=(e.clientX-prev[0])*3/canvas.clientWidth;
     pitch=Math.min(1.55,Math.max(-1.55,pitch+(e.clientY-prev[1])*3/canvas.clientHeight));
-    redraw();
+    move();
   };
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
   return {set(value,camera,display='rgb',track=[]){
@@ -128,6 +153,7 @@ export function pointView(canvas){
   },reset,zoom:scale,dispose(){
     disposed=true;resize.disconnect();cancelAnimationFrame(request);
     canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=canvas.onwheel=null;
-    map=image=depth=null;touch.clear();
+    clearTimeout(idle);
+    map=image=depth=weights=null;touch.clear();
   }};
 }

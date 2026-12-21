@@ -1,3 +1,5 @@
+import {mergeBurst} from './PhotoBurst.mjs';
+import {refineSweep} from './RefineSweep.mjs';
 import {solveSweep,fuseSweep} from './SweepAlignment.mjs';
 import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
@@ -7,12 +9,13 @@ import {buildScene,liveSurface,recoverSurface} from './ScanStructure.mjs';
 
 // The full pass decodes the original files one at a time. Keep only a
 // rolling cache of grayscale pyramids, never the full-resolution route.
-async function build({files,scores,selected,frames}){
+const buffersOf=m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer,m.observed.buffer,m.rgb.buffer];
+async function build({files,scores,selected,frames,plan}){
   try{
     const decode=async index=>{
       const image=await createImageBitmap(files[index]);
       try{
-        const scale=Math.min(1,640/Math.max(image.width,image.height));
+        const scale=Math.min(1,(plan?1280:640)/Math.max(image.width,image.height));
         const w=Math.round(image.width*scale),h=Math.round(image.height*scale);
         const canvas=new OffscreenCanvas(w,h);
         const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -22,13 +25,18 @@ async function build({files,scores,selected,frames}){
       }finally{image.close();}
     };
     const report=progress=>self.postMessage({progress});
+    if(plan){
+      const changes=await refineSweep(plan,decode,report);
+      self.postMessage({changes},changes.flatMap(({mesh})=>buffersOf(mesh)));
+      return;
+    }
     let model;
     if(frames?.length>=5&&selected==null){
       const solutions=solveSweep(frames,report);
       if(solutions.length)model=await fuseSweep(solutions,frames,scores,decode,report);
     }
     if(!model?.accepted)model=await buildScene(scores,decode,report,selected);
-    const buffers=model.groups.flat().flatMap(m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer,m.observed.buffer,m.rgb.buffer]);
+    const buffers=model.groups.flat().flatMap(buffersOf);
     self.postMessage({model},buffers);
   }catch(error){
     self.postMessage({error:error.message||'No fue posible preparar los originales en este dispositivo.'});
@@ -39,6 +47,17 @@ async function build({files,scores,selected,frames}){
 // project terminates it and leaves unprocessed references in the draft.
 self.onmessage=async({data})=>{
   if(data.files)return build(data);
+  if(data.burst){
+    try{
+      const result=mergeBurst(data.burst);
+      if(!result)return self.postMessage({});
+      const {width,height,factor,bracket}=result,canvas=new OffscreenCanvas(width,height);
+      canvas.getContext('2d').putImageData(new ImageData(result.data,width,height),0,0);
+      const file=await canvas.convertToBlob({type:'image/jpeg',quality:.97});
+      self.postMessage({enhanced:{file,factor,bracket}});
+    }catch{self.postMessage({});}
+    return;
+  }
   if(data.repair){
     try{self.postMessage({part:await refineSector(data.repair)});}
     catch{self.postMessage({error:'No hay suficiente memoria para el detalle local.'});}

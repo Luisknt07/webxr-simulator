@@ -66,9 +66,9 @@ export async function encodeScene(map,cameras,photo,signal,notify=()=>{}){
 
 // Encode display pixels only. Metadata and unrelated originals never enter
 // the scene. The separate route ZIP keeps the source images for retraining.
-export async function saveScene(map,session,source,cameras,signal,notify){
+export async function saveScene(map,session,source,cameras,signal,notify,refined=false){
   const image=async index=>{
-    const canvas=await photograph(source(index),1600);
+    const canvas=await photograph(source(index),refined?3840:1600);
     try{return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94));}
     finally{canvas.width=1;}
   };
