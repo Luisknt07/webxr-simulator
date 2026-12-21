@@ -116,6 +116,31 @@ En Windows x64 con Node 24, Python 3.13, pip y un controlador de GPU actualizado
 
 Desde otro dispositivo, las fotografías viajan al servidor de Studio donde iniciaste sesión. Con el servidor local de este equipo, el cálculo y los archivos permanecen aquí. El motor es opcional y los recursos privados se excluyen del paquete web público.
 
+### IA multivista en Studio
+
+Para probar una escena abre **Entorno → Fotogrametría → Crear recorrido desde fotos o vídeo** en el editor local. Carga el ZIP del escáner, fotos de perspectiva o vídeo con desplazamiento. También se admiten pasadas de dron. Selecciona **Modelo fotográfico 3D + nube de puntos** y **IA multivista · Vista rápida 3D · Experimental**. Elige **Procesar fotografías**. Deja **Escáner 3D** activo si quieres además la densificación geométrica y la inspección. Para reducir la espera puedes desmarcarlo. Se conserva la nube dispersa de calibración.
+
+El perfil aparece con el servidor actualizado y la instalación local verificada. En Windows x64 instala primero el motor fotográfico anterior. Necesitas además Git, uv, Python 3.11 y una GPU NVIDIA con controlador compatible con CUDA 12.6. Ejecuta `npm run setup:depth` en la raíz. Se descargan varios GB, incluida una distribución independiente de PyTorch. `npm run setup:depth -- --check` comprueba sin descargar el código, la huella SHA-256 de los pesos y la inferencia de tres fotogramas de ensayo en GPU. Los archivos permanecen en `data/photo-engine`. Reinicia Studio al cambiar el código del servidor. GitHub Pages puede abrir los recorridos exportados, pero carece de la API y la GPU de Studio.
+
+- **Captura.** Mueve la cámara alrededor del objeto o recorre la estancia con desplazamiento lateral y vistas solapadas. Mantén el mismo objetivo. Un giro sobre un trípode no aporta la separación entre cámaras que requiere la triangulación. Para panorámicas esféricas sigue usando el perfil 360°.
+- **Reconstrucción.** COLMAP calibra hasta 160 vistas con un límite de 2048 px en este perfil. [Depth Anything 3 Small](https://huggingface.co/depth-anything/DA3-SMALL) estima profundidad relativa sobre un máximo de 64 vistas clave a 504 px de lado mayor en bloques solapados. El ajuste propio corrige la escala y el sesgo local según posición y profundidad. Las muestras necesitan respaldo de otra vista, separación entre cámaras y concordancia de color y profundidad.
+- **Visualización.** Se fusionan las muestras en celdas 3D y se orientan hasta 420 000 gaussianas según la superficie estimada. El PLY conserva el color y la orientación. Los bordes finos, reflejos, zonas fuera de recorrido y superficies sin textura pueden salir borrosos o incompletos. Consulta las fotos descartadas y toma vistas intermedias. Para un acabado con más detalle prueba también **Barrido · Detalle**, que entrena con [Brush](https://github.com/ArthurBrussee/brush).
+- **Comparar y refinar.** Con 10 a 160 vistas normales y ambos motores instalados puedes elegir **IA · Comparar y refinar**. La cámara se calibra a un máximo de 1600 px. Una de cada cinco vistas se aparta del cálculo de profundidad y de dos entrenamientos de 1500 pasos de Brush. El primero usa los puntos de COLMAP y el segundo añade a una copia hasta 12 000 muestras con respaldo multivista en lotes de hasta 24 cámaras, o 22 000 en lotes mayores. La nube geométrica original sigue separada.
+- **Selección del ajuste.** Se exige mejorar ambos promedios, PSNR en color y SSIM por bloques en luminancia, y ganar en más de la mitad de las vistas para cada indicador. Si no hay ganador con IA, hay menos de 10 cámaras alineadas o falla la comparación, se usa el ajuste base. La variante elegida se vuelve a entrenar con todas las vistas durante 1500 pasos. El informe corresponde a la comparación previa. No mide el modelo final ni constituye una prueba independiente porque se usa para seleccionar el método y las poses se calibran con todas las fotos.
+- **Comprobación.** El cálculo reserva los puntos con identificador múltiplo de cinco para comparar la profundidad de cada cámara antes y después de la corrección. La referencia inicial aplica solo una escala mediana. El informe calcula mediana y percentil 90 del error relativo absoluto sobre observaciones de vistas aceptadas. Una misma referencia puede aparecer en varias vistas. La calibración usa todas las correspondencias. Esto indica coherencia interna y no establece precisión en centímetros ni cobertura de zonas desconocidas.
+- **Medición.** Los valores de IA quedan fuera de la nube geométrica y del control dimensional. Este último requiere distancias físicas y tolerancia elegida antes de evaluar cada captura. Si el cálculo visual falla o carece de suficiente apoyo, Studio conserva la nube triangulada y la ruta.
+
+#### Comparar dos reconstrucciones
+
+Aparta vistas de prueba antes de ajustar el aspecto de ambos modelos. Exporta desde las mismas cámaras, proyección, fondo, exposición y resolución. Nombra las imágenes de forma idéntica, con índices ordenables como `0000.jpg` y `0000.png`. Para comparar dos carpetas de renderizados contra las fotos corregidas ejecuta en la raíz del repositorio lo siguiente.
+
+```powershell
+.\data\photo-engine\da3\Scripts\python.exe -I -B apps/api/server/scan_metrics.py fotos referencia candidato
+.\data\photo-engine\da3\Scripts\python.exe -I -B tests/framework/neural-scan.py
+```
+
+Si `fotos` contiene todas las entradas ordenadas y reservaste las posiciones 0, 5, 10 y sucesivas, añade `--every 5` al primer comando. El comparador exige las mismas cámaras en ambas carpetas, reduce únicamente las fotos originales a la resolución común y muestra PSNR en RGB y SSIM en bloques de luminancia de 8 × 8, por imagen y en promedio. Los resultados no garantizan exactitud geométrica. Para comparar con otro producto conserva también tiempos totales, hardware, memoria, tamaño, zonas sin reconstruir, distancias de control y los casos fallidos.
+
 ### Elegir el material de partida
 
 | Lo que tienes | Dónde se usa | Resultado |

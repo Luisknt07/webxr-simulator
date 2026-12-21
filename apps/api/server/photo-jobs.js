@@ -12,8 +12,17 @@ const {ply}=require('../../../packages/render-three/workers/PointCloudReader.mjs
 const route='/studio/photos';
 const runtime=path.resolve(__dirname,'../../../data/photo-engine');
 const brush=path.join(runtime,'brush',process.platform==='win32'?'brush_app.exe':'brush_app');
+const neuralPython=path.join(runtime,'da3','Scripts','python.exe');
+function available(type='points'){
+  if(!fs.existsSync(path.join(runtime,'lib','pycolmap')))return false;
+  if(type==='neural')return [neuralPython,path.join(runtime,'da3','ready-v1'),path.join(runtime,'DA3-SMALL','model.safetensors'),
+    path.join(runtime,'da3-source','src','depth_anything_3','configs','da3-small.yaml')].every(file=>fs.existsSync(file));
+  return type==='points'||fs.existsSync(brush);
+}
 const mib=1024*1024;
 const presets={
+  neural:{size:2048},
+  neuralFit:{size:1600,steps:1500,limit:240000,sh:1},
   few:{size:1600,steps:3000,limit:240000,sh:1},
   sweep:{size:1600,steps:3000,limit:360000,sh:2},
   sweepDetail:{size:3072,steps:6000,limit:600000,sh:2},
@@ -124,8 +133,10 @@ function execute(job,program,args){
       const lines=tail.split(/\r?\n/);
       tail=lines.pop();
       for(const line of lines){
-        const phase=/^STUDIO (features|matching|mapping|undistort|densifying|archiving|insufficient)$/.exec(line);
+        const phase=/^STUDIO (features|matching|mapping|undistort|densifying|archiving|insufficient|neural|fusing)$/.exec(line);
         if(phase)job.state=phase[1];
+        const block=/^STUDIO neural (\d+) (\d+)$/.exec(line);
+        if(block&&job.stats)job.stats.depthProgress={done:Number(block[1]),total:Number(block[2])};
       }
     });
     child.stderr.resume();
@@ -181,14 +192,15 @@ async function retainSample(job,result){
 
 // Only reserve images when the batch can sustain it. Refit on all aligned
 // photos afterwards, including endpoints held out during model selection.
-function trainingArgs(profile,steps,validation=false){
+function trainingArgs(profile,steps,validation=false,source='dataset'){
   const {size,limit,sh}=presets[profile],few=profile==='few'||profile==='sweep',detail=detailProfile(profile);
-  const growth=detail&&validation?4100:Math.round(steps*(few ? .65 : detail ? .68 : .8));
-  return ['dataset','--total-steps',String(steps),'--max-resolution',String(size),
-    '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',few?'24':detail?'60':steps<=1000?'50':'100',
+  const paired=profile==='neuralFit';
+  const growth=paired?1025:detail&&validation?4100:Math.round(steps*(few ? .65 : detail ? .68 : .8));
+  return [source,'--total-steps',String(steps),'--max-resolution',String(size),
+    '--max-splats',String(limit),'--sh-degree',String(sh),'--refine-every',few?'24':detail||paired?'60':steps<=1000?'50':'100',
     '--growth-stop-iter',String(growth),'--export-every',String(steps),
     ...(few?['--ssim-weight','0.28','--mean-noise-weight','24']:[]),
-    ...(validation?['--eval-split-every','5','--eval-every',String(samples(profile)[0]),'--eval-save-to-disk']:[]),
+    ...(validation?['--eval-split-every','5','--eval-every',String(paired?steps:samples(profile)[0]),'--eval-save-to-disk']:[]),
     '--export-path','.','--export-name',validation?'validation.ply':'tour.ply'];
 }
 
@@ -219,6 +231,69 @@ async function train(job,run=execute){
   await run(job,brush,trainingArgs(job.profile,steps));
 }
 
+async function estimateDepth(job,run,seed=false){
+  job.state='neural';
+  await run(job,neuralPython,['-I','-B',path.join(__dirname,'neural_scan.py'),...(seed?['--seed']:[])]);
+  const report=JSON.parse(await fsp.readFile(path.join(job.dir,'neural.json'),'utf8'));
+  if(report.model!=='DA3-SMALL'||!Number.isInteger(report.used)||report.used<3||
+     !Number.isInteger(report.selected)||report.used>report.selected||report.selected>Math.min(64,job.stats.aligned)||
+     !Array.isArray(report.missing)||report.missing.length!==report.selected-report.used||
+     !report.missing.every(n=>Number.isInteger(n)&&n>=1&&n<=limits.max)||
+     !Number.isFinite(report.seconds)||report.seconds<0||
+     !Number.isInteger(report.observations)||report.observations<0||
+     report.observations>=20&&![report.rawMedian,report.adjustedMedian,report.rawP90,report.adjustedP90].every(n=>Number.isFinite(n)&&n>=0)||
+     seed&&(!Number.isInteger(report.seeds)||report.seeds<100||report.seeds>22000)||
+     !Number.isInteger(report.splats)||report.splats<1500||report.splats>420000)
+    throw Error('Informe de profundidad incompleto');
+  job.stats.neural=report;
+}
+
+async function chooseSeeds(job,run){
+  const {steps}=presets.neuralFit;
+  const root=job.dir;
+  if(job.stats.aligned<10){job.stats.comparisonUnavailable=true;return 'dataset';}
+  try{
+    await estimateDepth(job,run,true);
+    job.state='control';
+    await run(job,brush,trainingArgs(job.profile,steps,true));
+    await fsp.rename(path.join(root,'eval_'+steps),path.join(root,'control'));
+    if(job.cancelled||job.timeout)throw Error('Interrumpido');
+    job.state='challenger';
+    await run(job,brush,trainingArgs(job.profile,steps,true,'seeded'));
+    job.state='comparing';
+    await run(job,neuralPython,['-I','-B',path.join(__dirname,'neural_scan.py'),'--compare']);
+    const {views,baseline,candidate,improved,worstDelta}=JSON.parse(await fsp.readFile(path.join(root,'paired.json'),'utf8'));
+    if(views!==Math.ceil(job.stats.aligned/5)||![baseline,candidate,improved,worstDelta].every(a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite))||
+       !improved.every(n=>Number.isInteger(n)&&n>=0&&n<=views))throw Error('Comparación incompleta');
+    const seeded=baseline.every((score,i)=>candidate[i]>score&&improved[i]>views/2);
+    job.stats.comparison={views,baseline,candidate,improved,worstDelta,seeded};
+    return seeded?'seeded':'dataset';
+  }catch(error){
+    if(job.cancelled||job.timeout)throw error;
+    job.stats.comparisonUnavailable=true;
+    return 'dataset';
+  }
+}
+
+async function visualModel(job,run=execute){
+  const neural=job.profile==='neural';
+  try{
+    if(neural)return await estimateDepth(job,run);
+    if(job.profile!=='neuralFit')return await train(job,run);
+    const source=await chooseSeeds(job,run);
+    if(job.cancelled||job.timeout)return;
+    job.state='training';
+    job.stats.trainingSteps=presets.neuralFit.steps;
+    await run(job,brush,trainingArgs(job.profile,job.stats.trainingSteps,false,source));
+  }catch(error){
+    if(job.cancelled||job.timeout)throw error;
+    // A failed visual pass must not discard measured correspondences.
+    if(neural)job.stats.neuralFailed=true;
+    else job.stats.trainingFailed=true;
+    job.output='points';job.file=path.join(job.dir,'points.ply');
+  }
+}
+
 async function reconstruct(job){
   const {size}=presets[job.profile];
   if(job.plan){
@@ -236,16 +311,7 @@ async function reconstruct(job){
     job.poses=poses.map(({depth,...camera})=>camera);
   }
   if(job.cancelled||job.timeout)return;
-  if(job.output==='gaussian'){
-    try{
-      await train(job);
-    }catch(error){
-      if(job.cancelled||job.timeout)throw error;
-      // A GPU/driver failure must not waste a valid CPU reconstruction.
-      job.stats.trainingFailed=true;
-      job.output='points';job.file=path.join(job.dir,'points.ply');
-    }
-  }
+  if(job.output==='gaussian')await visualModel(job);
   if(job.cancelled||job.timeout)return;
   job.state='fitting';
   const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points');
@@ -253,7 +319,7 @@ async function reconstruct(job){
   if(job.scan)job.frameIndices=frames.map(p=>p.index);
 }
 
-function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(type='points')=>(type==='points'||fs.existsSync(brush))&&fs.existsSync(path.join(runtime,'lib','pycolmap'))}){
+function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=available}){
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
@@ -307,7 +373,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
         if(job)await latestSample(job);
-        return send({enabled:installed(),training:installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
       const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
@@ -324,7 +390,12 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
         fail(400,'El barrido validado requiere fotos de perspectiva y un modelo fotográfico.');
       if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
-      if(!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
+      const usesDepth=profile==='neural'||profile==='neuralFit';
+      if(profile==='neuralFit'&&total<10)fail(400,'Para comparar modelos necesitas entre 10 y 160 vistas.');
+      if(usesDepth&&(output!=='gaussian'||mode==='sphere'))
+        fail(400,'La IA multivista requiere fotos de perspectiva y un modelo fotográfico.');
+      if(usesDepth&&!installed('neural'))fail(503,'Instala la IA local con npm run setup:depth.');
+      if(profile!=='neural'&&!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>limits.max)
         fail(400,'Selecciona entre 5 y 160 fotografías y una calidad válida.');
       if(jobs.size>=4||Array.from(jobs.values()).some(j=>j.actor===actor||!['failed','ready'].includes(j.state)))
@@ -434,4 +505,4 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=(
   return {handle,close(){clearInterval(expiry);for(const job of jobs.values())cancel(job);}};
 }
 
-module.exports={createPhotoJobs,train,fittedRoute,imageType,pixelsOnly};
+module.exports={createPhotoJobs,train,visualModel,fittedRoute,imageType,pixelsOnly};

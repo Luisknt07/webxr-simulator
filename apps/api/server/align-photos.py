@@ -12,6 +12,7 @@ import numpy as np
 import pycolmap as sfm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scan_depth import densify, stable_tracks
+from scan_metrics import appearance
 
 
 def stage(name):
@@ -441,27 +442,6 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, 
         stage("archiving")
         evidence(root, photos, sphere)
     return 0
-
-
-def appearance(ref, test):
-    """RGB PSNR, block SSIM on luminance and a 6 by 4 map of local disagreement."""
-    delta = (test.astype(np.float32) - ref) / 255.
-    squared = np.mean(delta*delta, axis=2)
-    psnr = round(float(-10*np.log10(max(np.mean(squared), 1e-8))), 2)
-    h, w = (s//8*8 for s in ref.shape[:2])
-
-    def blocks(image):
-        y = image[:h, :w, :3].astype(np.float32) @ np.array([.299, .587, .114], np.float32)/255
-        return y.reshape(h//8, 8, w//8, 8).transpose(0, 2, 1, 3).reshape(-1, 64)
-    a, b = blocks(ref), blocks(test)
-    ma, mb = a.mean(1), b.mean(1)
-    a -= ma[:, None]
-    b -= mb[:, None]
-    ssim = ((2*ma*mb+.0001)/(ma*ma+mb*mb+.0001)
-            * (2*(a*b).mean(1)+.0009)/((a*a).mean(1)+(b*b).mean(1)+.0009))
-    cells = [round(float(np.sqrt(tile.mean())), 4)
-             for row in np.array_split(squared, 4) for tile in np.array_split(row, 6, axis=1)]
-    return psnr, round(float(ssim.mean()), 5), cells
 
 
 def evaluate(root, detail=False):

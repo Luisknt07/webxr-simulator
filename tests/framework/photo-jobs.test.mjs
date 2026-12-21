@@ -152,16 +152,108 @@ test('The path uses the full PLY bounds, selects at most 24 stops and preserves 
   await assert.rejects(fittedRoute(file,[poses[0],poses[0]]),/Trayectoria/);
 });
 
-function service(t,run){
+function service(t,run,installed=()=>true){
   const dataDir=temporary(t);
   const api=createPhotoJobs({
-    store:{dataDir},studio:{requireEditor:req=>({id:req.user})},installed:()=>true,run,
+    store:{dataDir},studio:{requireEditor:req=>({id:req.user})},installed,run,
     json:(_,status,data)=>({status,...data}),readBody:async req=>req.data
   });
   t.after(()=>api.close());
   const send=(method,url='',data,user='alice',res={})=>api.handle({user,method,data,studioWriteGuard(){}},res,'/studio/photos'+url);
   return {send,dataDir};
 }
+
+test('IA multivista solo acepta perspectiva, GPU local habilitada y salida visual',async t=>{
+  const {send}=service(t,async()=>{},type=>type!=='gaussian');
+  const state=await send('GET');
+  assert.equal(state.training,false);
+  assert.equal(state.neural,true);
+  const create=opts=>send('POST','',{profile:'neural',total:12,...opts});
+  for(const opts of [{mode:'sphere'},{output:'points'},{total:4},{total:161}])
+    await assert.rejects(create(opts),e=>e.status===400);
+  await assert.rejects(create({profile:'standard'}),e=>e.status===503);
+  const photo=await create({scan:true,sharedLens:true});
+  assert.equal(photo.output,'gaussian');
+  assert.equal(photo.profile,'neural');
+  await send('DELETE','/'+photo.id);
+  assert.equal((await create({mode:'aerial',total:160})).mode,'aerial');
+  const offline=service(t,async()=>{},type=>type!=='neural');
+  assert.equal((await offline.send('GET')).neural,false);
+  await assert.rejects(offline.send('POST','',{profile:'neural',total:10}),e=>e.status===503);
+});
+
+test('IA conserva la geometría CPU, rechaza informes incompletos y respeta la cancelación',async t=>{
+  const dir=temporary(t);
+  const newJob=()=>({profile:'neural',output:'gaussian',dir,file:path.join(dir,'tour.ply'),stats:{aligned:9}});
+  const report={model:'DA3-SMALL',selected:9,used:8,missing:[6],observations:70,rawMedian:6,adjustedMedian:1,rawP90:12,adjustedP90:4,splats:20118,seconds:4};
+  const run=async(job,program,args)=>{
+    assert.equal(job.state,'neural');
+    assert.equal(path.basename(program),'python.exe');
+    assert.equal(path.basename(args.at(-1)),'neural_scan.py');
+    fs.writeFileSync(path.join(dir,'neural.json'),JSON.stringify(report));
+  };
+  const job=newJob();
+  await pipeline.visualModel(job,run);
+  assert.deepEqual(job.stats.neural,report);
+  assert.equal(job.output,'gaussian');
+  for(const task of [run,async()=>{throw Error('CUDA');}]){
+    report.used=2;
+    const fallback=newJob();
+    await pipeline.visualModel(fallback,task);
+    assert.equal(fallback.file,path.join(dir,'points.ply'));
+    assert.equal(fallback.stats.neuralFailed,true);
+    assert.equal(fallback.output,'points');
+  }
+  for(const flag of ['cancelled','timeout']){
+    const stopped=newJob();
+    await assert.rejects(pipeline.visualModel(stopped,async j=>{j[flag]=true;throw Error('stop');}),/stop/);
+    assert.equal(stopped.output,'gaussian');
+  }
+});
+
+test('IA compara el mismo conjunto y vuelve a entrenar la variante ganadora con todas las vistas',async t=>{
+  const {send}=service(t,async()=>{});
+  assert.equal((await send('GET')).neuralFit,true);
+  const create=opts=>send('POST','',{profile:'neuralFit',total:15,...opts});
+  for(const opts of [{mode:'sphere'},{output:'points'},{total:9}])await assert.rejects(create(opts),e=>e.status===400);
+  assert.equal((await create({mode:'aerial'})).profile,'neuralFit');
+  for(const [candidate,improved,winner] of [
+    [[28.2,.86],[2,3],'seeded'],[[27,.86],[2,3],'dataset'],[[29,.84],[2,3],'dataset'],[[29,.86],[3,1],'dataset']
+  ]){
+    const dir=temporary(t),job={dir,profile:'neuralFit',output:'gaussian',stats:{aligned:15}};
+    const calls=[];
+    await pipeline.visualModel(job,async(j,program,args)=>{
+      calls.push(args);
+      if(args.includes('--seed')){
+        fs.writeFileSync(path.join(dir,'neural.json'),JSON.stringify({model:'DA3-SMALL',seconds:5,seeds:200,
+          used:12,selected:12,missing:[],observations:12,splats:5000}));
+      }else if(args.includes('--compare')){
+        assert(fs.existsSync(path.join(dir,'control')));
+        fs.writeFileSync(path.join(dir,'paired.json'),JSON.stringify({views:3,baseline:[28,.85],candidate,improved,worstDelta:[-1,0]}));
+      }else if(args.includes('--eval-every'))fs.mkdirSync(path.join(dir,'eval_1500'));
+    });
+    assert.equal(calls.length,5);
+    assert.deepEqual(calls[1].slice(1),calls[2].slice(1));
+    assert.equal(calls[1][0],'dataset');assert.equal(calls[2][0],'seeded');
+    assert.equal(calls[1][calls[1].indexOf('--eval-split-every')+1],'5');
+    assert.equal(calls[1][calls[1].indexOf('--eval-every')+1],'1500');
+    assert.equal(calls[4][0],winner);
+    assert.equal(job.stats.comparison.seeded,winner==='seeded');
+    assert(!calls[4].includes('--eval-every'));
+    assert.equal(job.stats.trainingSteps,1500);
+  }
+  for(const aligned of [9,13]){
+    const job={dir:temporary(t),profile:'neuralFit',output:'gaussian',stats:{aligned}},calls=[];
+    await pipeline.visualModel(job,async(j,program,args)=>{
+      if(args.includes('--seed'))throw Error('CUDA');
+      calls.push(args);
+    });
+    assert.equal(job.stats.comparisonUnavailable,true);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0][0],'dataset');
+    assert.equal(job.output,'gaussian');
+  }
+});
 
 test('Spherical and aerial batches keep the intended projection and accept point-only output',async t=>{
   const {send}=service(t,()=>assert.fail('A rejected batch should not run.'));
