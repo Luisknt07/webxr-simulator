@@ -1,6 +1,7 @@
 """Local camera calibration for Studio. The job directory only contains numbered images."""
 import base64
 import json
+from itertools import islice
 import sys
 import shutil
 import zipfile
@@ -9,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "data/photo-engine/lib"))
 import numpy as np
 import pycolmap as sfm
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scan_depth import densify, stable_tracks
 
 
 def stage(name):
@@ -196,18 +199,26 @@ def match_flight(db, matching):
     return report
 
 
-def main(limit, mode, points_only, scan=False, shared_lens=False, aerial_gps=False):
-    root = Path.cwd()
+def matching_sizes(limit, handheld):
+    # Camera registration uses a separate pyramid. A failed high-resolution
+    # match can recover at a coarser scale without reducing the final images.
+    size = min(3072 if handheld else 3200, max(1600, limit))
+    if handheld and size > 1600:
+        return (size, 1600)
+    return (size,)
+
+
+def align(root, size, mode, scan, shared_lens, aerial_gps):
     source = root / "input"
-    db = root / "poses.db"
-    sparse = root / "sparse"
+    db = root / f"poses-{size}.db"
+    sparse = root / f"sparse-{size}"
     sparse.mkdir()
     count = len(list(source.iterdir()))
     sphere = mode == 'sphere'
     threads = 4
     stage("features")
     extraction = sfm.FeatureExtractionOptions()
-    extraction.max_image_size = min(3200, max(1600, limit))
+    extraction.max_image_size = size
     extraction.num_threads = threads
     reader = sfm.ImageReaderOptions()
     camera_mode = sfm.CameraMode.AUTO
@@ -259,14 +270,30 @@ def main(limit, mode, points_only, scan=False, shared_lens=False, aerial_gps=Fal
         options.mapper.init_min_tri_angle = 5.
         options.mapper.init_max_forward_motion = .98
     models = sfm.incremental_mapping(db, source, sparse, options=options)
-    model = max(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()), default=None)
-    if model is None or model.num_reg_images() < 4 or model.num_points3D() < 100:
+    for model in sorted(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()), reverse=True):
+        if model.num_reg_images() < 4 or model.num_points3D() < 100:
+            continue
+        if scan and next(islice(stable_tracks(model.points3D), 99, 100), None) is None:
+            continue
+        return model, flight
+    return None, flight
+
+
+def main(limit, mode, points_only, scan=False, shared_lens=False, aerial_gps=False):
+    root = Path.cwd()
+    sizes = matching_sizes(limit, scan and shared_lens and mode == "photo")
+    for attempt, size in enumerate(sizes, 1):
+        model, flight = align(root, size, mode, scan, shared_lens, aerial_gps)
+        if model is not None:
+            break
+    else:
         stage("insufficient")
         return 2
 
     photos = sorted((model.images[i] for i in model.reg_image_ids()), key=lambda i: i.name)
     level(model, photos, mode == 'aerial')
-    return export_scene(root, model, photos, limit, sphere, points_only, scan, flight, mode == "aerial")
+    return export_scene(root, model, photos, limit, mode == "sphere", points_only, scan,
+                        flight, mode == "aerial", attempt, size)
 
 
 def angular_depth(image, model):
@@ -357,7 +384,7 @@ def evidence(root, photos, sphere):
     (root / "stations.json").write_text(json.dumps(index), encoding="utf-8")
 
 
-def export_scene(root, model, photos, limit, sphere, points_only, scan=False, flight=None, aerial=False):
+def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, aerial, attempt, size):
     source = root / "input"
     calibrated = root / "calibrated"
     calibrated.mkdir()
@@ -405,9 +432,9 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan=False, fl
         if sphere:
             raise ValueError("Scanning requires perspective views")
         stage("densifying")
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from scan_depth import densify
         info["scan"] = densify(root, rectified, [rectified.images[p.image_id] for p in photos], limit, aerial=aerial)
+        info["scan"].update(attempts=attempt, matchingPx=size,
+                            calibratedPx=max(max(p["width"], p["height"]) for p in poses))
         info["points"] = info["scan"]["points"]
     (root / "cameras.json").write_text(json.dumps(info, allow_nan=False), encoding="utf-8")
     if (root / "plan.json").is_file():

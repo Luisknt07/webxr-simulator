@@ -143,9 +143,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
           (errorPx>1.5?' El ajuste tiene poca precisión. Revisa el enfoque y el solapamiento.':'');
       }
       if(job.stats?.scan){
-        const {anchors,added,isolated}=job.stats.scan;
+        const {anchors,added,isolated,attempts,matchingPx,calibratedPx}=job.stats.scan;
         stats.textContent+=' '+anchors.toLocaleString('es-EC')+' referencias · '+added.toLocaleString('es-EC')+
           ' puntos adicionales · '+isolated.toLocaleString('es-EC')+' aislados descartados.';
+        if(calibratedPx)stats.textContent+=' Fotos calibradas de hasta '+calibratedPx+' px de lado mayor.';
+        if(attempts>1)stats.textContent+=' Se recuperó la alineación al buscar coincidencias a '+matchingPx+' px.';
         if(!added)stats.textContent+=' No hubo coincidencias adicionales seguras. Revisa el solape y la iluminación.';
       }
       const flight=job.stats?.flight;

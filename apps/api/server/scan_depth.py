@@ -183,13 +183,17 @@ def depth_budget(limit):
                          [80000, 140000, 200000, 450000, 800000]))
 
 
+def stable_tracks(points):
+    return (k for k, p in points.items() if p.track.length() >= 3 and
+            np.isfinite(p.xyz).all() and 0 <= p.error <= .8)
+
+
 def densify(root, model, photos, limit, aerial=False):
     budget = depth_budget(limit)
     frames = [camera_frame(p) for p in photos]
     tracks = [{q.point3D_id for q in p.points2D if q.has_point3D()} for p in photos]
     points = model.points3D
-    reliable = {k for k, p in points.items() if p.track.length() >= 3 and
-                np.isfinite(p.xyz).all() and 0 <= p.error <= .8}
+    reliable = set(stable_tracks(points))
     if len(reliable) < 100:
         raise ValueError("Insufficient stable tracks for scanning")
     base = np.array([points[k].xyz for k in sorted(reliable)])
