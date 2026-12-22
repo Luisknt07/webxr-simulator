@@ -1,6 +1,6 @@
 import {surveyFrame,overviewPose,screenPoint,stationPose,nearbyView,track} from '../../packages/scene-capture/SceneWalk.mjs';
 import {scanPanorama,fuseSurface} from '../../packages/scene-capture/ScanPanorama.mjs';
-import {solveSweep,checkBundle,fuseSweep} from '../../packages/scene-capture/SweepAlignment.mjs';
+import {solveSweep,checkBundle,fuseSweep,referencePlan} from '../../packages/scene-capture/SweepAlignment.mjs';
 import {sector,sparseSector,extendSector,undoRepair,refineSector} from '../../packages/scene-capture/ScanRepair.mjs';
 import {sceneCameras,encodeScene} from '../../packages/scene-capture/ScanScene.mjs';
 import twins from '../../packages/tools/editor/src/TwinPackage.cjs';
@@ -608,6 +608,33 @@ test('whole-route fit shares one coordinate system, observes real depths and res
   assert(Math.abs(ratio-2)<.15,'recovered near/far depth ratio '+ratio);
   assert.deepEqual(solveSweep(Array(5).fill(frames[0])),[]);
   assert.deepEqual(solveSweep([...frames,sweep(3,0,240,320)]),[]);
+});
+
+test('the stereo fallback recovers a missing image sector without replacing the long-baseline pair',()=>{
+  const indices=[0,1,2,3,4,5,6],labels=new Map(),poses=new Map(),common=new Map();
+  // Three strongly linked cameras turn past a near object. Two less
+  // oblique views still see it. The sixth merely pivots in place.
+  const yaw=[0,.53,.55,.51,0,.02,0],move=[0,.096,-.095,.114,.046,-.041,0];
+  for(const i of indices){
+    const c=Math.cos(yaw[i]),s=Math.sin(yaw[i]);
+    const n=i===4||i===5?38:115;
+    poses.set(i,{R:[[c,0,s],[0,1,0],[-s,0,c]],t:[move[i],0,0]});
+    labels.set(i,new Map(Array.from({length:n},(_,id)=>[id,{z:1}])));
+    common.set(i,new Map());
+    if(i)common.get(0).set(i,n);
+  }
+  const group={indices,labels,poses,common,f:160},scores=indices.map(()=>10);
+  const [old]=referencePlan(group,scores,1);
+  const [view]=referencePlan(group,scores,1,{width:216,height:384});
+  assert.deepEqual([view.left.side,view.right.side],[old.left.side,old.right.side]);
+  assert.notDeepEqual(view.alternate,old.alternate);
+  assert.deepEqual(view.alternate.slice().sort(),[4,5]);
+  assert.equal(view.additional.length,38);
+  assert.equal(view.backup[0].side,view.alternate[0]);
+  assert.equal(view.candidates,undefined);
+  common.get(0).delete(4);
+  const [partial]=referencePlan(group,scores,1,{width:216,height:384});
+  assert.ok(!partial.alternate.includes(6));
 });
 
 test('a missing intersection never connects unrelated cameras through timestamps alone',()=>{

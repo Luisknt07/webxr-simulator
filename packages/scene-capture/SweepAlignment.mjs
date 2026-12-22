@@ -440,6 +440,65 @@ function relative(a,b){
   return {R,t:sub(b.t,rotate(R,a.t))};
 }
 
+// A high track count on a wall can select two cameras which both miss the
+// table in front of it. Score the fallback stereo pair on uncovered rays
+// at several depths, with parallax and image-border checks in both cameras.
+function complement(best,{labels,f},{width,height}){
+  const sides=best.candidates;
+  const compact=sides.slice().sort((a,b)=>b.merit-a.merit).slice(0,9);
+  const rays=[];
+  for(const d of [1,2,4])for(let j=0;j<6;j++)for(let i=0;i<6;i++){
+    rays.push([((i+.5)/6-.5)*width/f,((j+.5)/6-.5)*height/f,d]);
+  }
+  const cache=new Map();
+  function footprint(index){
+    if(cache.has(index))return cache.get(index);
+    const {R,t}=sides.find(s=>s.side===index);
+    const projection=rays.map(([x,y,d])=>{
+      const a=R[0][0]*x+R[0][1]*y+R[0][2],b=R[1][0]*x+R[1][1]*y+R[1][2],c=R[2][0]*x+R[2][1]*y+R[2][2];
+      const z=c+d*t[2];
+      if(c<.2||z<.25)return 0;
+      const u=(a+d*t[0])*f/z,v=(b+d*t[1])*f/z;
+      if(Math.abs(u)>width*.49||Math.abs(v)>height*.49)return 0;
+      const delta=Math.hypot(u-f*a/c,v-f*b/c);
+      return delta>1.2?delta:0;
+    });
+    cache.set(index,projection);
+    return projection;
+  }
+  const a=footprint(best.left.side),b=footprint(best.right.side);
+  function score(option){
+    const p=footprint(option.pair[0]),q=footprint(option.pair[1]);
+    let extra=0;
+    for(let i=0;i<rays.length;i++){
+      if((a[i]&&b[i])||!p[i]||!q[i])continue;
+      const delta=Math.max(p[i],q[i]);
+      if(delta<3)continue;
+      extra+=Math.min(1,delta/6,28/delta);
+    }
+    return extra*Math.min(1,Math.sqrt(option.rays.length/35));
+  }
+  // Keep the original track-based alternative unless the new pair
+  // can recover a meaningful extra fraction of the 108 test rays.
+  let choice,gain=9;
+  if(best.backup)gain+=score({pair:best.alternate,rays:best.additional});
+  for(let l=0;l<compact.length;l++)for(let r=l+1;r<compact.length;r++){
+    const left=compact[l],right=compact[r];
+    if(Math.hypot(...sub(left.baseline,right.baseline))*f<2)continue;
+    const samples=[];
+    for(const [id,p] of labels.get(best.index))if(labels.get(left.side).has(id)&&labels.get(right.side).has(id))samples.push({id,d:best.scale/p.z});
+    if(samples.length<12)continue;
+    const option={pair:[left.side,right.side],rays:samples,views:[left,right]};
+    const value=score(option);
+    if(value>gain){choice=option;gain=value;}
+  }
+  if(choice){
+    best.alternate=choice.pair;
+    best.additional=choice.rays;
+    best.backup=choice.views;
+  }
+}
+
 function camerasFor(group,index){
   const {labels,poses,common,indices,f}=group;
   const samples=labels.get(index),scale=median([...samples.values()].map(p=>p.z));
@@ -451,7 +510,9 @@ function camerasFor(group,index){
     const shift=Math.hypot(...t)*f;
     if(shift<2||shift>f*.55)continue;
     const baseline=rotate(transpose(view.R),t);
-    sides.push({...view,t,shift,baseline,side:j,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
+    const turn=Math.max(0,1-view.R[2][2]);
+    const merit=Math.sqrt(n)*Math.min(1,shift/5,12/shift)/(1+turn*18);
+    sides.push({...view,t,shift,baseline,side:j,merit,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
   }
   sides.sort((a,b)=>b.score-a.score);
   let best;
@@ -470,6 +531,7 @@ function camerasFor(group,index){
   if(best){
     // The best pair can describe only the distant wall. Prefer a second
     // baseline that actually observed landmarks missing from the first.
+    best.candidates=sides;
     const primary=new Set(best.samples.map(p=>p.id));
     const main=[best.left.side,best.right.side];
     for(const option of options){
@@ -487,7 +549,7 @@ function camerasFor(group,index){
 
 // Spend the dense matching budget on changes of viewpoint, not time intervals.
 // A pause or a second pass over the same corner should not displace a doorway.
-function referencePlan(group,scores,limit){
+export function referencePlan(group,scores,limit,frame){
   const rows=group.indices.map(i=>camerasFor(group,i)).filter(Boolean);
   const plan=[],seen=new Set();
   while(rows.length&&plan.length<limit){
@@ -505,6 +567,10 @@ function referencePlan(group,scores,limit){
     }
     const [row]=rows.splice(at,1);plan.push(row);
     for(const id of group.labels.get(row.index).keys())seen.add(id);
+  }
+  for(const row of plan){
+    if(frame)complement(row,group,frame);
+    delete row.candidates;
   }
   return plan;
 }
@@ -573,7 +639,7 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
   const capacity=lowMemory?20:36;
   const jobs=solutions.slice(0,5).map((group,i)=>{
     const allowance=Math.min(i?6:capacity,Math.max(i?3:12,Math.ceil(group.indices.length*.38)));
-    return {group,plan:referencePlan(group,scores,live?4:allowance)};
+    return {group,plan:referencePlan(group,scores,live?4:allowance,live?null:frames[0])};
   });
   const total=Math.min(live?16:capacity+4,jobs.reduce((sum,{plan})=>sum+plan.length,0));
   const cache=new Map();
