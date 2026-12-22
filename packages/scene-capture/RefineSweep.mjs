@@ -1,8 +1,8 @@
 // Re-use the registered poses and coarse inverse depths. The worker gets
 // only grids and camera parameters. It returns accepted replacements so a
 // cancellation or a failed match can never overwrite the working scene.
-import {relativeCamera,depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
-import {pyramid,reconstruct,colorsFor,toScene} from './ScanStructure.mjs';
+import {relativeCamera,measuredGrid,depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
+import {pyramid,reconstruct,surfaceFromDepth,triangulateGrid,colorsFor,toScene} from './ScanStructure.mjs';
 export {relativeCamera};
 
 export function refinementPlan(model){
@@ -87,6 +87,28 @@ function supported(prior,mesh){
   return total>prior.points&&compared>=Math.min(total*.45,prior.points*.75)&&consistent>=compared*.85;
 }
 
+// Same registered camera, different pixel pitch. Sample the previous
+// surface on the new rays only where the original footprint is continuous.
+// These samples can retain a patch but cannot count towards the HQ gain.
+export function preserveSurface(prior,mesh){
+  const measured=measuredGrid(mesh),surface=measured.slice();
+  const {width,height,focal,cols,rows,spacing}=mesh;
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const k=i+j*cols;
+    if(measured[k])continue;
+    const x=((4+i*spacing-width*.5)*prior.focal/focal+prior.width*.5-4)/prior.spacing;
+    const y=((4+j*spacing-height*.5)*prior.focal/focal+prior.height*.5-4)/prior.spacing;
+    const u=Math.floor(x),v=Math.floor(y);
+    if(u<0||v<0||u+1>=prior.cols||v+1>=prior.rows)continue;
+    const p=u+v*prior.cols,G=prior.grid;
+    const a=G[p],b=G[p+1],c=G[p+prior.cols],d=G[p+prior.cols+1];
+    if(!a||Math.max(a,b,c,d)>1.1*Math.min(a,b,c,d))continue;
+    const l=a+(b-a)*(x-u),r=c+(d-c)*(x-u);
+    surface[k]=l+(r-l)*(y-v);
+  }
+  return surfaceFromDepth(mesh,measured,false,surface)||mesh;
+}
+
 export async function refineSweep(plan,decode,report=()=>{}){
   const changes=[],cache=new Map();
   const total=plan.reduce((n,g)=>n+g.surfaces.length,0);
@@ -120,7 +142,9 @@ export async function refineSweep(plan,decode,report=()=>{}){
         if(!pair||pair.some(i=>!poses.has(i)))continue;
         const left=await side(pair[0]),right=await side(pair[1]);
         if([left,right].some(({image})=>image.w!==w||image.h!==h))continue;
-        const mesh=reconstruct(ref.image,{samples,prior,left,right,guide},factor,62500);
+        const dense=reconstruct(ref.image,{samples,prior,left,right,guide},factor,62500);
+        if(!dense||dense.measured<=prior.points)continue;
+        const mesh=preserveSurface(prior,dense);
         if(!supported(prior,mesh))continue;
         mesh.index=index;mesh.refs=[pair[0],index,pair[1]];mesh.refined=true;
         mesh.blended=fuseColors(mesh,ref,left,right);
@@ -146,9 +170,19 @@ export function samplePreview(mesh){
   return {positions:Float32Array.from(positions),rgb:Uint8Array.from(rgb)};
 }
 
-export function replaceSurfaces(base,changes){
+export function refinedGeometry({surfaces},changes,group){
+  const replacements=new Map(changes.filter(c=>c.group===group).map(c=>[c.slot,c.mesh]));
+  return surfaces.map((field,slot)=>{
+    if(replacements.has(slot))return replacements.get(slot);
+    const mesh=triangulateGrid(field,field.depth,field.grid);
+    if(!mesh)return;
+    return {...toScene(mesh,field.transform),index:field.index,refs:field.refs};
+  }).filter(Boolean);
+}
+
+export function replaceSurfaces(base,changes,fused){
   if(!changes.length)throw Error('El segundo análisis no encontró más detalle fiable. Se conserva el modelo anterior.');
   const groups=base.groups.map(group=>group.slice());
   for(const {group,slot,mesh} of changes)groups[group][slot]=mesh;
-  return {...base,groups,refined:changes.length};
+  return {...base,groups,fused,refined:changes.length};
 }

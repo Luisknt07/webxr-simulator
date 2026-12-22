@@ -1,6 +1,7 @@
 import nativePhoto from './NativePhoto.cjs';
 import {mergeBurst} from './PhotoBurst.mjs';
-import {refineSweep} from './RefineSweep.mjs';
+import {fuseSurface} from './ScanPanorama.mjs';
+import {refineSweep,refinedGeometry} from './RefineSweep.mjs';
 import {solveSweep,fuseSweep} from './SweepAlignment.mjs';
 import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
@@ -26,9 +27,23 @@ async function build({files,scores,selected,frames,plan}){
       }finally{image.close();}
     };
     const report=progress=>self.postMessage({progress});
+    // Surface consolidation runs off the UI thread. Never replace the
+    // measured cloud or per-camera meshes with the compact representation.
+    function consolidate(components,geometry,buffers){
+      return components?.map((component,i)=>{
+        const group=geometry(i);
+        if(group.length<3)return;
+        report({stage:'surface',index:group[0].index,total:components.length,attempted:i,accepted:group.length});
+        const fused=fuseSurface(group,component.stations,self.navigator.deviceMemory<=2?608:800);
+        if(fused)for(const m of fused)buffers.push(m.positions.buffer,m.uv.buffer,m.triangles.buffer);
+        return fused;
+      });
+    }
     if(plan){
       const changes=await refineSweep(plan,decode,report);
-      self.postMessage({changes},changes.flatMap(({mesh})=>buffersOf(mesh)));
+      const buffers=changes.flatMap(({mesh})=>buffersOf(mesh));
+      const fused=changes.length?consolidate(plan,i=>refinedGeometry(plan[i],changes,i),buffers):undefined;
+      self.postMessage({changes,fused},buffers);
       return;
     }
     let model;
@@ -39,6 +54,7 @@ async function build({files,scores,selected,frames,plan}){
     if(!model?.accepted)model=await buildScene(scores,decode,report,selected);
     model.solver=depthVersion;
     const buffers=model.groups.flat().flatMap(buffersOf);
+    model.fused=consolidate(model.registration,i=>model.groups[i],buffers);
     self.postMessage({model},buffers);
   }catch(error){
     self.postMessage({error:error.message||'No fue posible preparar los originales en este dispositivo.'});

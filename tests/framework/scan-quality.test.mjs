@@ -1,13 +1,13 @@
-import {identity,pyramid,reconstruct} from '../../packages/scene-capture/ScanStructure.mjs';
-import {depthField,projectSeeds,checkDepth,densify} from '../../packages/scene-capture/DenseDepth.mjs';
+import {identity,pyramid,reconstruct,toScene,colorsFor} from '../../packages/scene-capture/ScanStructure.mjs';
+import {depthField,projectSeeds,checkDepth,densify,consensusDepth} from '../../packages/scene-capture/DenseDepth.mjs';
 import originals from '../../packages/scene-capture/NativePhoto.cjs';
 import {textureFile} from '../../packages/scene-capture/PhotoSurface.mjs';
 import {mergeBurst} from '../../packages/scene-capture/PhotoBurst.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
-import {refineSweep,refinementPlan,replaceSurfaces,relativeCamera} from '../../packages/scene-capture/RefineSweep.mjs';
-import {fuseSweep,solveSweep} from '../../packages/scene-capture/SweepAlignment.mjs';
+import {refineSweep,refinementPlan,replaceSurfaces,refinedGeometry,relativeCamera} from '../../packages/scene-capture/RefineSweep.mjs';
+import {fuseSweep,solveSweep,captureField,integrateSurface} from '../../packages/scene-capture/SweepAlignment.mjs';
 import {PhotoMap,reconstructedGroup,DepthMap,readDepth,depthBudget} from '../../packages/scene-capture/PointFusion.mjs';
 
 test('photo negotiation respects the sensor steps and the decoded area limit',async()=>{
@@ -93,6 +93,69 @@ test('subpixel depths follow sloping surfaces and keep a distinct foreground on 
   assert.ok(mesh.triangles.every(i=>i<mesh.count));
 });
 
+test('joint reprojection reduces actual depth error on tilted planes without filling across the silhouette',()=>{
+  const w=480,h=300,{frame,inv,foreground,f}=planeImages(w,h);
+  const shifts=[0,-.034,.03,-.067,.07,-.092,.096];
+  const images=shifts.map(x=>{
+    const source=frame(x);
+    return {image:pyramid(source)[0],rgba:source.data};
+  });
+  // Each field uses a different stereo pair. The analytical depth function
+  // is used only for scoring, never as an input to the matcher.
+  const sides=[[1,2],[3,0],[0,4],[5,1],[2,6],[3,1],[4,2]];
+  const surfaces=shifts.map((x,index)=>{
+    const view=j=>({t:[shifts[j]-x,0,0],R:identity(),image:images[j].image});
+    const [a,b]=sides[index];
+    const mesh=reconstruct(images[index].image,{
+      samples:[{d:.6},{d:.7},{d:1.4}],left:view(a),right:view(b)
+    },f/w,32000);
+    mesh.index=index;mesh.rgb=colorsFor(mesh,images[index].rgba);
+    return toScene(mesh,{scale:1,offset:[-x,0,0],basis:identity()});
+  });
+  const fields=surfaces.map((m,i)=>captureField(m,images[i]));
+  const source=surfaces[0],base=structuredClone(source);
+  const before=fields.map(view=>view.depth.slice());
+  checkDepth(base,fields);
+  const merged=integrateSurface(source,fields[0],fields);
+  checkDepth(merged,fields);
+  fields.forEach((view,i)=>assert.deepEqual(view.depth,before[i]));
+  function errors(mesh){
+    const observed=[],inferred=[];
+    for(let i=0;i<mesh.count;i++){
+      const x=Math.round(mesh.uv[2*i]*w-.5),y=Math.round(mesh.uv[2*i+1]*h-.5);
+      const relative=Math.abs(-mesh.positions[3*i+2]*inv(x,foreground(x,y))-1);
+      (mesh.observed[i]?observed:inferred).push(relative);
+    }
+    observed.sort((a,b)=>a-b);
+    return {p50:observed[observed.length>>1],p95:observed[Math.floor(observed.length*.95)],
+      measured:observed.length,outliers:observed.filter(v=>v>.07).length,inferred};
+  }
+  const a=errors(base),b=errors(merged);
+  assert.ok(b.measured>1.04*a.measured);
+  assert.ok(b.p50<.75*a.p50&&b.p95<.006&&b.p95<a.p95);
+  assert.ok(b.outliers<=a.outliers&&b.inferred.length>0&&b.inferred.every(e=>e<.07));
+  assert.ok(merged.triangles.every(i=>i<merged.count)&&merged.positions.every(Number.isFinite));
+});
+
+test('planar interpolation cannot cast a vote, fill an occluder or pass for a third viewpoint',()=>{
+  const cols=60,rows=60,w=128,h=128;
+  const field=(index,x)=>{
+    const depth=new Float32Array(cols*rows).fill(1);
+    for(let j=20;j<40;j++)depth.fill(0,j*cols+20,j*cols+40);
+    return {index,width:w,height:h,focal:112,cols,rows,spacing:2,depth,
+      transform:{basis:identity(),scale:1,offset:[x,0,0]},
+      image:{w,h,gray:new Uint8Array(w*h).fill(110)},rgb:new Uint8Array(cols*rows*3).fill(110)};
+  };
+  const a=field(0,0),b=field(1,.05),c=field(2,-.05),k=30*cols+30;
+  assert.equal(consensusDepth(a,[a,b,field(3,.05001)]),undefined);
+  const patch=consensusDepth(a,[a,b,c]);
+  assert.equal(patch.measured[k],0);
+  assert.equal(patch.surface[k],1);
+  assert.deepEqual(a.depth,patch.measured);
+  b.image.gray.fill(200);c.image.gray.fill(200);
+  assert.equal(consensusDepth(a,[a,b,c]).surface[k],0);
+});
+
 test('cross-view checks exclude filled depths, protect occlusions and compact contradicted geometry',()=>{
   const transform={scale:1,offset:[0,0,0],basis:identity()};
   const mesh={index:0,transform,width:26,height:26,cols:9,rows:9,spacing:2,focal:24,count:81,
@@ -118,6 +181,9 @@ test('cross-view checks exclude filled depths, protect occlusions and compact co
   const partial=structuredClone(mesh);
   checkDepth(partial,other.slice(0,1));
   assert.equal(partial.grid[40],2);
+  const repeated=structuredClone(mesh);
+  checkDepth(repeated,[other[0],{...other[0],index:4}]);
+  assert.equal(repeated.grid[40],2,'the same viewpoint cannot be two contradicting votes');
   checkDepth(mesh,other);
   assert.equal(mesh.count,80);
   assert.equal(mesh.grid[40],0);
@@ -188,6 +254,12 @@ test('the dense pass checks original detail without re-solving the route or dupl
   assert.equal(progress.filter(p=>p.preview).length,changes.length);
   const refined=replaceSurfaces(base,changes);
   assert.equal(refined.registration,base.registration);
+  const output=refinedGeometry(plan[0],changes,0);
+  assert.equal(output.length,base.groups[0].length);
+  for(let i=0;i<output.length;i++){
+    assert.equal(output[i].index,refined.groups[0][i].index);
+    assert.ok(output[i].positions.every(Number.isFinite));
+  }
   assert.ok(base.groups.flat().every(m=>!m.refined));
   const after=new PhotoMap().sync(reconstructedGroup(refined.groups[0])).size;
   assert.ok(after>before);

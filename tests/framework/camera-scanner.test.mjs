@@ -1,5 +1,5 @@
 import {surveyFrame,overviewPose,screenPoint,stationPose,nearbyView,track} from '../../packages/scene-capture/SceneWalk.mjs';
-import {scanPanorama} from '../../packages/scene-capture/ScanPanorama.mjs';
+import {scanPanorama,fuseSurface} from '../../packages/scene-capture/ScanPanorama.mjs';
 import {solveSweep,checkBundle,fuseSweep} from '../../packages/scene-capture/SweepAlignment.mjs';
 import {sector,sparseSector,extendSector,undoRepair,refineSector} from '../../packages/scene-capture/ScanRepair.mjs';
 import {sceneCameras,encodeScene} from '../../packages/scene-capture/ScanScene.mjs';
@@ -10,8 +10,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
-import {relativePose,buildScene,liveSurface,recoverSurface,pairPreview} from '../../packages/scene-capture/ScanStructure.mjs';
-import {surfaceGlb,photoRelief,blendPose,visibilityDepth,projectionMask} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {identity,relativePose,buildScene,liveSurface,recoverSurface,pairPreview} from '../../packages/scene-capture/ScanStructure.mjs';
+import {surfaceGlb,observedSurface,photoRelief,blendPose,visibilityDepth,projectionMask} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import inspector from '../../packages/tools/editor/src/ScanInspector.cjs';
@@ -286,6 +286,24 @@ test('relative pose separates a turn in place from parallax with rotation',()=>{
   assert(Math.abs(pose.R[0][2]-s)<.001);
   assert(pose.t[0]<0&&Math.abs(pose.t[2])<.002);
   assert.equal(relativePose([],f),undefined);
+});
+
+test('the observed GLB drops incomplete triangles and unreferenced estimates without mutating the model',async()=>{
+  const m={index:1,refs:[0,1,2],count:5,measured:4,coverage:.8,
+    positions:Float32Array.from([0,0,0,1,0,0,2,2,100,0,1,0,3,3,3]),
+    observed:Uint8Array.of(1,1,0,1,1),uv:new Float32Array(10),
+    triangles:Uint16Array.of(0,1,3,1,2,3)};
+  const subset=observedSurface(m);
+  assert.equal(subset.count,3);
+  assert.deepEqual([...subset.triangles],[0,1,2]);
+  assert.ok(Math.abs(subset.coverage-.4)<1e-8);
+  assert.equal(subset.positions.length,9);
+  assert.equal(m.positions[8],100);
+  const bytes=Buffer.from(await surfaceGlb([subset],[new Blob([new Uint8Array(4)])]).arrayBuffer());
+  const doc=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+  assert.deepEqual(doc.accessors[0].max,[1,1,0]);
+  assert.equal(doc.nodes[0].extras.estimatedVertices,0);
+  assert.equal(observedSurface({...m,observed:new Uint8Array(5)}),undefined);
 });
 
 test('originals yield an indexed textured surface, and a stationary batch yields none',async()=>{
@@ -635,6 +653,47 @@ test('orbital overview includes camera centres, and the route keeps clustered st
   const eye=stationPose(stations,75.5).eye;
   assert.equal(eye[0],.0755);
   assert.equal(screenPoint({eye:[0,0,0],view:basis.flat(),scale:1,projection:[1,1]},[0,0,1]),null);
+});
+
+test('compact fusion keeps a real opening, discards a conflicting layer and refuses a walk behind the object',async()=>{
+  const w=80,h=64;
+  function layer(index,z,x){
+    const positions=[],triangles=[],uv=[];
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      positions.push((i-40)/67,(32-j)/67,-z);
+      uv.push(.5+((i-40)/67-x)*100/(160*z),.5+(j-32)/67*100/(128*z));
+      if(i+1===w||j+1===h||i>=34&&i<46&&j>=26&&j<38)continue;
+      const a=j*w+i;
+      triangles.push(a,a+w,a+1,a+1,a+w,a+w+1);
+    }
+    return {index,refs:[0,1,2],width:160,height:128,focal:100,
+      transform:{offset:[x,0,0],scale:1,basis:identity()},
+      count:w*h,observed:new Uint8Array(w*h).fill(1),uv:new Float32Array(uv),
+      positions:new Float32Array(positions),triangles:new Uint16Array(triangles)};
+  }
+  const layers=[layer(0,1,-.04),layer(1,1,.02),layer(2,1,.04),layer(3,1.3,.06)];
+  const fused=fuseSurface(layers,layers,352);
+  assert.ok(fused.length&&fused.every(m=>m.fused&&!m.visualOnly));
+  let covered=0;
+  for(const m of fused){
+    assert.ok(m.triangles.every(i=>i<m.count)&&m.uv.every(x=>x>=0&&x<=1));
+    for(let k=0;k<m.positions.length;k+=3){
+      const x=m.positions[k],y=m.positions[k+1],z=m.positions[k+2];
+      assert.ok(Math.max(Math.abs(x),Math.abs(y))>.055,'a hole remains a hole');
+      if(Math.max(Math.abs(x),Math.abs(y))>.13&&Math.abs(x)<.4&&Math.abs(y)<.38){
+        assert.ok(Math.abs(z+1)<.012);covered++;
+      }
+    }
+  }
+  assert.ok(covered>400);
+  // A second, independent view of the background changes the decision.
+  const additional=[...layers,layer(4,1.3,-.065)];
+  const behind=fuseSurface(additional,additional,352);
+  assert.ok(behind.some(m=>m.positions.some((z,i)=>i%3===2&&Math.abs(z+1.3)<.001&&
+    Math.abs(m.positions[i-2])<.36&&Math.abs(m.positions[i-1])<.32)));
+  const file=surfaceGlb(fused,fused.map(()=>new Blob([new Uint8Array(4)])));
+  assert.ok(file.size>5000);
+  assert.equal(fuseSurface(layers,[...layers,layer(4,1,2)],352),undefined);
 });
 
 test('the panoramic display fuses a compact sweep, rejects distant fragments and cannot leak into exports',()=>{

@@ -1,3 +1,5 @@
+import {completePlanes} from './PlaneSupport.mjs';
+
 // A depth sample is an inverse distance along the optical axis. In this
 // representation a slanted plane is affine in pixel coordinates. Fit locally
 // on one depth layer and use that plane only to propose a search interval.
@@ -63,9 +65,10 @@ function project(view,rx,ry,seed,f,stride){
 
 // Bilinear patch correlation at subpixel locations. Reject a match if
 // either auxiliary camera sees a flat, clipped or occluded patch.
-function agreement(views,offset,patch,sum,variance){
+function agreement(views,offset,patch,sum,variance,count=views.length){
   let total=0;
-  for(const view of views){
+  for(let i=0;i<count;i++){
+    const view=views[i];
     const {image:{w,h,gray:g},xx,xy,yx,yy,mx,my}=view;
     const x=view.x+offset*view.du,y=view.y+offset*view.dv;
     if(x<mx||x>=w-mx-1||y<my||y>=h-my-1)return -1;
@@ -84,7 +87,7 @@ function agreement(views,offset,patch,sum,variance){
     if(ncc<.64)return -1;
     total+=ncc;
   }
-  return total*.5;
+  return total/count;
 }
 
 export function densify(image,cameras,f,source,target,guide,alternate){
@@ -148,29 +151,12 @@ export function projectSeeds(fields,origin,index,w,h,f,spacing){
   const cols=Math.floor((w-9)/spacing)+1,rows=Math.floor((h-9)/spacing)+1;
   const grid=new Float32Array(cols*rows);
   const views=fields.map(b=>{
-    const {R,t}=relativeCamera(b.transform,origin);
-    return {b,R,t,scale:b.transform.scale/origin.scale,dist:Math.hypot(...t)};
-  }).filter(v=>v.R[2][2]>.35).sort((a,b)=>a.dist-b.dist).slice(0,5);
-  // Keep the same camera's measured depths as the first choice in HQ.
-  for(const {b,R,t,scale} of views){
-    const same=b.index===index;
-    for(let j=0;j<b.rows;j++){
-      const ry=(4+j*b.spacing-b.height*.5)/b.focal;
-      for(let i=0;i<b.cols;i++){
-        const d=b.depth[i+b.cols*j];
-        if(!d)continue;
-        const rx=(4+i*b.spacing-b.width*.5)/b.focal;
-        const z=R[2][0]*rx+R[2][1]*ry+R[2][2]+t[2]*d;
-        if(z<.25)continue;
-        const u=Math.round((f*(R[0][0]*rx+R[0][1]*ry+R[0][2]+t[0]*d)/z+w*.5-4)/spacing);
-        const v=Math.round((f*(R[1][0]*rx+R[1][1]*ry+R[1][2]+t[1]*d)/z+h*.5-4)/spacing);
-        if(u<0||v<0||u>=cols||v>=rows)continue;
-        const p=u+cols*v,value=d/(z*scale);
-        if(same)grid[p]=-value;
-        else if(grid[p]>=0&&value>grid[p])grid[p]=value;
-      }
-    }
-  }
+    const view=relativeCamera(b.transform,origin);
+    return {b,view,dist:Math.hypot(...view.t)};
+  }).filter(v=>v.view.R[2][2]>.35).sort((a,b)=>a.dist-b.dist).slice(0,5);
+  // Negative entries temporarily reserve the same camera's HQ measurements.
+  const target={width:w,height:h,cols,rows,spacing,focal:f,transform:origin};
+  for(const {b,view} of views)projectField(b,target,grid,view,b.index===index);
   for(let i=0;i<grid.length;i++)grid[i]=Math.abs(grid[i]);
   return {grid,cols,rows,spacing};
 }
@@ -204,6 +190,267 @@ export function depthField(mesh){
   return {index,width,height,cols,rows,focal,spacing,transform,depth:measuredGrid(mesh)};
 }
 
+// Revisit a reference after all the other cameras have been solved. Use
+// immutable measurements, never an interpolated triangle or a point recovered
+// earlier in this pass. Keep one depth per camera per cell (nearest layer).
+function projectField(source,target,grid,view,same=false){
+  const {width:w,height:h,cols,rows,focal:f,spacing}=target;
+  const {R,t}=view||relativeCamera(source.transform,target.transform);
+  const scale=source.transform.scale/target.transform.scale;
+  grid??=new Float32Array(rows*cols);
+  for(let j=0;j<source.rows;j++){
+    const ry=(4+j*source.spacing-source.height*.5)/source.focal;
+    for(let i=0;i<source.cols;i++){
+      const d=source.depth[j*source.cols+i];
+      if(!d)continue;
+      const rx=(4+i*source.spacing-source.width*.5)/source.focal;
+      const z=R[2][0]*rx+R[2][1]*ry+R[2][2]+d*t[2];
+      if(z<.2)continue;
+      const u=Math.round((f*(R[0][0]*rx+R[0][1]*ry+R[0][2]+d*t[0])/z+w*.5-4)/spacing);
+      const v=Math.round((f*(R[1][0]*rx+R[1][1]*ry+R[1][2]+d*t[1])/z+h*.5-4)/spacing);
+      if(u<0||v<0||u>=cols||v>=rows)continue;
+      const k=u+v*cols;
+      const value=d/(z*scale);
+      if(same)grid[k]=-value;
+      else if(grid[k]>=0&&value>grid[k])grid[k]=value;
+    }
+  }
+  return grid;
+}
+
+// Camera rotation alone gives no baseline. A repeated exposure from the
+// same centre cannot corroborate the first one, even with a different index.
+function neighbours(target,fields){
+  const {transform:o,focal:f}=target,list=[];
+  for(const b of fields){
+    if(b.index===target.index||!b.image||b.width!==target.width||b.height!==target.height||
+      Math.abs(b.focal-f)>.001*f)continue;
+    const {R,t}=relativeCamera(o,b.transform);
+    const shift=f*Math.hypot(...t);
+    if(R[2][2]<.48||shift<3||shift>f*.6)continue;
+    const score=R[2][2]*Math.min(1,shift/12)*Math.min(1,36/shift);
+    list.push({R,t,shift,score,b,image:b.image});
+  }
+  const selected=[];
+  for(const v of list.sort((a,b)=>b.score-a.score)){
+    const p=v.b.transform.offset;
+    if(selected.some(({b:{transform:{offset:q}}})=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])*f<2*o.scale))continue;
+    selected.push(v);
+    if(selected.length===8)break;
+  }
+  return selected;
+}
+
+// One robust Gauss-Newton update along the original camera ray. Eliminate
+// local offset and gain from the photometric residual before solving for
+// inverse depth. A weak gradient or a single baseline cannot move a point.
+function refineRays(field,cameras,depth){
+  const {cols,rows,spacing,width:w,height:h,focal:f,image:{gray}}=field;
+  const seed={d:0,a:0,b:0},patch=new Float64Array(9);
+  const next=depth.slice();
+  for(let j=1;j<rows-1;j++)for(let i=1;i<cols-1;i++){
+    const k=i+cols*j,d=depth[k];
+    if(!d)continue;
+    const dx=(depth[k+1]-depth[k-1])*.5,dy=(depth[k+cols]-depth[k-cols])*.5;
+    if(Math.max(Math.abs(dx),Math.abs(dy))>.035*d)continue;
+    seed.d=d;seed.a=dx/spacing;seed.b=dy/spacing;
+    const x=4+i*spacing,y=4+j*spacing,rx=(x-w*.5)/f,ry=(y-h*.5)/f;
+    let sum=0,sq=0,n=0;
+    for(let v=-1;v<=1;v++)for(let u=-1;u<=1;u++){
+      const c=patch[n++]=gray[x+2*u+(y+2*v)*w];
+      sum+=c;sq+=c*c;
+    }
+    const variance=sq-sum*sum/9;
+    if(variance<100)continue;
+    let slope=0,normal=0,accepted=0,largest=0;
+    for(const view of cameras){
+      if(Math.abs(view.grid[k]-d)>.05*d||!project(view,rx,ry,seed,f,2))continue;
+      const {du,dv,xx,xy,yx,yy,mx,my,image:{gray:g}}=view;
+      const speed2=du*du+dv*dv;
+      if(speed2*d*d<25||view.x<mx||view.x>=w-1-mx||view.y<my||view.y>=h-1-my)continue;
+      let a=0,aa=0,b=0,bb=0,ab=0,ar=0,br=0,p=0;
+      for(let v=-1;v<=1;v++)for(let u=-1;u<=1;u++){
+        const px=view.x+xx*u+xy*v,py=view.y+yx*u+yy*v;
+        const ix=px|0,iy=py|0,t=ix+w*iy,l=px-ix,r=py-iy;
+        const base=g[t],gx=g[t+1]-base,gy=g[t+w]-base,cross=g[t+w+1]-base-gx-gy;
+        const intensity=base+l*gx+r*(gy+l*cross);
+        const derivative=(gx+cross*r)*du+(gy+cross*l)*dv;
+        a+=intensity;aa+=intensity*intensity;ar+=intensity*patch[p];
+        b+=derivative;bb+=derivative*derivative;br+=derivative*patch[p++];
+        ab+=intensity*derivative;
+      }
+      aa-=a*a/9;ar-=a*sum/9;
+      if(aa<80||ar<.88*Math.sqrt(aa*variance)||Math.abs(a-sum)>180)continue;
+      ab-=a*b/9;bb-=b*b/9;br-=b*sum/9;
+      const jac=bb-ab*ab/aa,rhs=br-ar*ab/aa;
+      if(jac<speed2*16)continue;
+      const update=rhs*aa/(jac*ar);
+      if(Math.abs(update)>.04*d||update*update*speed2>1.44)continue;
+      const weight=jac/aa/(1+speed2*update*update);
+      slope+=weight*update;normal+=weight;accepted++;
+      largest=Math.max(largest,speed2);
+      if(accepted===4)break;
+    }
+    if(accepted>=2){
+      const step=slope/normal;
+      if(step*step*largest<.81)next[k]=d+.85*step;
+    }
+  }
+  return next;
+}
+
+export function consensusDepth(target,fields){
+  const {depth,cols,rows,spacing,width:w,height:h,focal:f,image:{gray}}=target;
+  const cameras=neighbours(target,fields);
+  if(cameras.length<2)return;
+  for(const v of cameras)v.grid=projectField(v.b,target);
+  const out=depth.slice(),seed={d:0,a:0,b:0};
+  const patch=new Float64Array(25),pair=[null,null];
+  const supported=new Float32Array(depth.length);
+  function visible(x,y,d){
+    const u=4+x*spacing,v=4+y*spacing,k=x+y*cols;
+    const rx=(u-w*.5)/f,ry=(v-h*.5)/f,mid=gray[u+v*w];
+    let matches=0,conflicts=0;
+    for(const {grid,R,t,image} of cameras){
+      if(grid[k]>1.075*d)continue;
+      if(grid[k]&&grid[k]<.92*d){conflicts++;continue;}
+      const z=R[2][0]*rx+R[2][1]*ry+R[2][2]+d*t[2];
+      if(z<.25)continue;
+      const a=Math.round(f*(R[0][0]*rx+R[0][1]*ry+R[0][2]+d*t[0])/z+w*.5);
+      const b=Math.round(f*(R[1][0]*rx+R[1][1]*ry+R[1][2]+d*t[1])/z+h*.5);
+      if(a<0||a>=w||b<0||b>=h)continue;
+      if(Math.abs(image.gray[a+b*w]-mid)<14)matches++;
+      else conflicts++;
+    }
+    return matches>=2&&matches>conflicts*1.5;
+  }
+  const votes=[],buf=new Float64Array(100);
+  const local={...target,grid:depth};
+  function confirm(x,y,guess,stride,search=false){
+    const margin=2*stride;
+    if(x<margin||x>=w-margin||y<margin||y>=h-margin)return 0;
+    const rx=(x-w*.5)/f,ry=(y-h*.5)/f;
+    let sum=0,sq=0,n=0;
+    for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+      const c=patch[n++]=gray[x+i*stride+(y+j*stride)*w];
+      sum+=c;sq+=c*c;
+    }
+    const variance=sq-sum*sum/25;
+    if(variance<48)return 0;
+    let first,second,quality=0,next=0;
+    for(const v of votes){
+      if(v.value&&Math.abs(v.value-guess.d)>.045*guess.d||!project(v,rx,ry,guess,f,stride))continue;
+      const speed=Math.hypot(v.du,v.dv);
+      // Back-project the proposed target depth. At long baselines even a
+      // small relative discrepancy can shift the image by several pixels.
+      if(speed*guess.d<3||v.value&&speed*Math.abs(v.value-guess.d)>1.55)continue;
+      pair[0]=v;
+      const s=agreement(pair,0,patch,sum,variance,1);
+      if(s<.78)continue;
+      if(s>quality){second=first;next=quality;first=v;quality=s;}
+      else if(s>next){second=v;next=s;}
+    }
+    if(!second||quality+next<1.69)return 0;
+    pair[0]=first;pair[1]=second;
+    const speed=Math.max(Math.hypot(first.du,first.dv),Math.hypot(second.du,second.dv));
+    const step=Math.min(.038*guess.d,.88/speed);
+    const a=agreement(pair,-step,patch,sum,variance),b=agreement(pair,step,patch,sum,variance);
+    const curvature=quality+next-a-b;
+    if(curvature<.012||Math.max(a,b)>(quality+next)*.5+.012)return 0;
+    if(search){
+      // A fitted plane only proposes a depth. Recover a measurement only
+      // with a distinct, bracketed peak in *two* other original photographs.
+      if(a<0||b<0||next<.88||curvature<.028||quality+next<1.82)return 0;
+      const offset=2.5/speed;
+      if(offset>.28*guess.d||Math.max(agreement(pair,-offset,patch,sum,variance),
+        agreement(pair,offset,patch,sum,variance))>(quality+next)*.5-.07)return 0;
+    }
+    if(a<0||b<0)return guess.d;
+    return guess.d+step*Math.max(-.5,Math.min(.5,(b-a)*.5/curvature));
+  }
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const k=x+cols*y;
+    if(depth[k]){
+      for(const v of cameras)if(Math.abs(v.grid[k]-depth[k])<.04*depth[k]){
+        supported[k]=depth[k];break;
+      }
+      continue;
+    }
+    votes.length=0;
+    for(const v of cameras)if(v.grid[k]){
+      v.value=v.grid[k];votes.push(v);
+    }
+    if(votes.length<2)continue;
+    // The largest compatible group wins. In a tie prefer the visible layer.
+    let support=1,d=0;
+    for(const a of votes){
+      let sum=0,n=0;
+      for(const b of votes)if(Math.abs(a.value-b.value)<.045*a.value){sum+=b.value;n++;}
+      if(n>support||n===support&&sum>n*d){support=n;d=sum/n;}
+    }
+    if(support<2)continue;
+    const u=4+x*spacing,v=4+y*spacing;
+    const near=surfaceHint(local,gray,w,u,v,buf);
+    seed.d=d;
+    seed.a=seed.b=0;
+    if(near&&Math.abs(d-near.d)<.04*d){
+      seed.a=near.a;seed.b=near.b;seed.d=(near.d+d)*.5;
+    }
+    out[k]=confirm(u,v,seed,2)||confirm(u,v,seed,5)||confirm(u,v,seed,10);
+    if(out[k])supported[k]=out[k];
+    else if(visible(x,y,d))supported[k]=d;
+  }
+  // Test a rival foreground depth at the centre of an ambiguous patch.
+  // Using the entire window here would reward the large background layer.
+  function residual(x,y,d){
+    const rx=(x-w*.5)/f,ry=(y-h*.5)/f,mid=gray[x+y*w];
+    let cost=0,n=0;
+    for(const {R,t,image} of cameras){
+      const z=R[2][0]*rx+R[2][1]*ry+R[2][2]+d*t[2];
+      if(z<.25)continue;
+      const a=f*(R[0][0]*rx+R[0][1]*ry+R[0][2]+d*t[0])/z+w*.5;
+      const b=f*(R[1][0]*rx+R[1][1]*ry+R[1][2]+d*t[1])/z+h*.5;
+      if(a<0||a>=w-1||b<0||b>=h-1)continue;
+      const i=a|0,j=b|0,k=i+w*j,g=image.gray;
+      const l=g[k]+(g[k+1]-g[k])*(a-i),r=g[k+w]+(g[k+w+1]-g[k+w])*(a-i);
+      cost+=Math.min(32,Math.abs(l+(r-l)*(b-j)-mid));n++;
+    }
+    return n>=2?cost/n:Infinity;
+  }
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const k=y*cols+x,d=out[k];
+    if(!d)continue;
+    let closer=0,count=0;
+    for(let v=Math.max(0,y-2);v<=Math.min(rows-1,y+2);v++)for(let u=Math.max(0,x-2);u<=Math.min(cols-1,x+2);u++){
+      const z=out[v*cols+u];
+      if(z>1.2*d){closer+=z;count++;}
+    }
+    if(count<3)continue;
+    const a=4+x*spacing,b=4+y*spacing;
+    const error=residual(a,b,d);
+    if(error>5&&residual(a,b,closer/count)+3<error)out[k]=supported[k]=0;
+  }
+  const measured=refineRays(target,cameras,out);
+  const surface=completePlanes(target,measured,supported,visible);
+  const hint={...local,grid:surface};
+  for(let y=2;y<rows-2;y++)for(let x=2;x<cols-2;x++){
+    const k=x+cols*y;
+    if(measured[k]||!surface[k])continue;
+    const u=4+x*spacing,v=4+y*spacing;
+    const plane=surfaceHint(hint,gray,w,u,v,buf);
+    if(!plane)continue;
+    votes.length=0;
+    for(const camera of cameras){
+      camera.value=camera.grid[k];
+      votes.push(camera);
+    }
+    const z=confirm(u,v,plane,2,true)||confirm(u,v,plane,4,true);
+    if(z)measured[k]=z;
+  }
+  for(let k=0;k<surface.length;k++)if(measured[k])surface[k]=measured[k];
+  return {measured,surface};
+}
+
 // Only votes from compatible depths may move an observed vertex, and only
 // along its original ray. A camera seeing a closer surface is occluded. It
 // cannot invalidate a point behind it. A point in front of two independent
@@ -213,7 +460,11 @@ export function checkDepth(mesh,fields){
   const cameras=fields.filter(b=>b.index!==index).map(b=>{
     const {R,t}=relativeCamera(origin,b.transform);
     return {...b,R,t,scale:b.transform.scale/origin.scale,distance:Math.hypot(...t)};
-  }).filter(b=>b.distance>.001&&b.R[2][2]>.35).sort((a,b)=>a.distance-b.distance).slice(0,6);
+  }).filter(b=>b.distance>.001&&b.R[2][2]>.35).sort((a,b)=>a.distance-b.distance)
+    .filter((b,i,list)=>!list.slice(0,i).some(a=>{
+      const p=a.transform.offset,q=b.transform.offset;
+      return Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<origin.scale*Math.max(.001,b.distance*.01);
+    })).slice(0,6);
   if(!cameras.length)return;
   // Uncertain (0), contradicted (1) or independently supported (2).
   const verdict=new Uint8Array(mesh.count);

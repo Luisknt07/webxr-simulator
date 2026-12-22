@@ -8,7 +8,7 @@ import {scanWalk} from './ScanWalk.js';
 import {bestRun} from '../../packages/scene-capture/SceneWalk.mjs';
 import {pointView} from './LivePointCloud.js';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
-import {exportSurface,photoDetail,photoRelief,surfaceViewer} from '../../packages/scene-capture/PhotoSurface.mjs';
+import {exportSurface,observedSurface,photoDetail,photoRelief,surfaceViewer} from '../../packages/scene-capture/PhotoSurface.mjs';
 
 // A separate pass over the originals. The quick preview and all the user's
 // files stay intact when this dialog is cancelled or tracking is insufficient.
@@ -23,7 +23,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
   const main=node('main',undefined,dialog),bar=node('div',undefined,main);
   const mode=node('select',undefined,bar);
   mode.name='scan-view-mode';mode.setAttribute('aria-label','Representación del modelo');
-  for(const [value,label] of [['scene','Entorno 3D'],['points','Puntos'],['mesh','Malla']])
+  for(const [value,label] of [['scene','Entorno 3D'],['points','Puntos'],['mesh','Malla'],['observed','Malla observada'],['fused','Malla fusionada']])
     node('option',label,mode).value=value;
   const parts=node('select',undefined,bar);
   parts.name='scan-parts';parts.setAttribute('aria-label','Superficie');
@@ -67,7 +67,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
     const photoLayer=mode.value==='scene';
     const target=cloud?points:canvas;
     target.setAttribute('aria-label','Entorno 3D. Flechas para girar, W y S para desplazarte y espacio para recorrer.');
-    toggle.textContent=photoLayer?'Ver solo malla':cloud?'Ver malla con textura':'Ver relieve fotográfico';
+    toggle.textContent=photoLayer?(model.fused?.[component]?'Ver malla fusionada':'Ver solo malla'):cloud?'Ver malla con textura':'Ver relieve fotográfico';
     walk=scanWalk({stage,canvas:target,stations,map,initial:previous?.t??station.selectedIndex,
       overview:previous?.overview??!launch,restore:previous?.state,
       render:pose=>{
@@ -204,7 +204,10 @@ export function rebuild(session,{node,button},selected,automatic=false){
   });
   checkCoverage.name='scan-check-coverage';checkCoverage.hidden=true;
   const toggle=button(aside,'Ver malla 3D',()=>{
-    if(mode.value==='scene')relief=false;
+    if(mode.value==='scene'){
+      relief=false;
+      if(model.fused?.[component])mode.value='fused';
+    }
     else if(cloud){cloud=false;relief=false;}
     else relief=!relief;
     selectPart();
@@ -258,8 +261,10 @@ export function rebuild(session,{node,button},selected,automatic=false){
       status.textContent='Preparando texturas…';
       const index=component;
       const native=textures.value==='original';
-      const file=await exportSurface(model.groups[index],native?original:source,controller.signal,native);
-      surface.download(file,'modelo-'+(index+1)+'.glb',file.type);
+      const fused=(mode.value==='fused'||mode.value==='scene')&&model.fused?.[index];
+      const subset=fused||observedGroup;
+      const file=await exportSurface(subset||model.groups[index],native?original:source,controller.signal,native);
+      surface.download(file,(fused?'fusion-':subset?'observado-':'modelo-')+(index+1)+'.glb',file.type);
       status.textContent='Modelo en escala relativa. Comprueba la descarga.';
     }catch(e){status.textContent=e.message;}
     finally{save.disabled=false;}
@@ -291,7 +296,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
     thumb.hidden=true;points.hidden=false;loading.classList.add('has-geometry');
   }
   function showProgress({index,attempted,accepted,total,stage,partial:preview,aligned}){
-    const stages={refine:'Verificando detalle en tres fotos',tracking:'Siguiendo detalles',revisit:'Buscando zonas repetidas',adjust:'Ajustando cámaras',fusion:'Uniendo superficies',depth:'Calculando profundidad'};
+    const stages={refine:'Verificando detalle en tres fotos',tracking:'Siguiendo detalles',revisit:'Buscando zonas repetidas',adjust:'Ajustando cámaras',fusion:'Uniendo superficies',consensus:'Verificando geometría entre cámaras',surface:'Fusionando superficies',depth:'Calculando profundidad'};
     progress.max=total;
     if(stage==='revisit'||stage==='adjust')progress.removeAttribute('value');
     else progress.value=attempted+(stage==='depth' ? .55 : 0);
@@ -305,7 +310,8 @@ export function rebuild(session,{node,button},selected,automatic=false){
     }
     stats.textContent=aligned?aligned+' cámaras en este grupo':stage==='tracking'?index+1+' de '+total+' vistas':
       stage==='revisit'||stage==='adjust'?'Verificando la trayectoria':attempted+' de '+total+' zonas analizadas';
-    detail.textContent=accepted+' superficies recuperadas. Puedes cancelar sin perder fotos.';
+    detail.textContent=stage==='consensus'?'Comprobando superficie '+(attempted+1)+' de '+total+' con las fotos originales.':
+      accepted+' superficies recuperadas. Puedes cancelar sin perder fotos.';
   }
   function selectPart(){
     choices=relief?model.groups.flat().sort((a,b)=>a.index-b.index):model.groups.map(g=>g[0]);
@@ -313,7 +319,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
     choices.forEach((m,i)=>node('option',relief?'Foto '+(m.index+1)+' · Relieve':(cloud?'Nube ':'Malla ')+(i+1)+' · Vista '+(m.index+1),parts));
     parts.selectedIndex=relief?choices.indexOf(reference):component;
   }
-  let displayId=0;
+  let displayId=0,observedGroup;
   async function display(sceneView=false){
     const id=++displayId;
     const previous=walk&&{t:walk.t,overview:walk.overview,group:shown,state:walk.snapshot()};
@@ -321,10 +327,23 @@ export function rebuild(session,{node,button},selected,automatic=false){
     reference=choices[parts.selectedIndex];
     component=model.groups.findIndex(g=>g.includes(reference));
     const group=model.groups[component];
-    const count=group.reduce((sum,m)=>sum+m.triangles.length/3,0);
+    mode.options[3].disabled=!group.every(m=>m.observed&&m.uv&&m.triangles);
+    observedGroup=null;
+    if(mode.value==='observed'&&!mode.options[3].disabled&&!cloud&&!sceneView&&!relief){
+      observedGroup=group.map(observedSurface).filter(Boolean);
+      if(!observedGroup.length){
+        observedGroup=null;cloud=true;
+        status.textContent='Faltan triángulos con tres vértices observados. Revisa los puntos.';
+      }
+    }
+    const fused=model.fused?.[component];
+    mode.options[4].hidden=mode.options[4].disabled=!fused;
+    const merged=fused&&mode.value==='fused'&&!cloud&&!sceneView&&!relief;
+    const visible=merged?fused:observedGroup||group;
+    const count=visible.reduce((sum,m)=>sum+m.triangles.length/3,0);
     const photos=new Set(group.flatMap(m=>m.refs));
-    const area=Math.round(100*group.reduce((sum,m)=>sum+m.coverage,0)/group.length);
-    stats.textContent=count.toLocaleString('es-EC')+' triángulos · '+(model.registration?group.length+' superficies':photos.size+' fotos');
+    const area=Math.round(100*visible.reduce((sum,m)=>sum+(m.coverage||0),0)/group.length);
+    stats.textContent=count.toLocaleString('es-EC')+' triángulos · '+(model.registration?visible.length+' superficies':photos.size+' fotos');
     detail.textContent='Cobertura media del encuadre '+area+' %. Se interpolan huecos pequeños entre profundidades compatibles. '+
       (model.groups.length>1?'Las partes sin enlace fiable se muestran por separado, en escala relativa.':'Escala relativa, sin calibración física.');
     hint.textContent='Arrastra para girar y usa dos dedos para acercar. Pulsa Centrar para volver al encuadre.';
@@ -336,13 +355,25 @@ export function rebuild(session,{node,button},selected,automatic=false){
     cameras(group);
     mode.options[0].disabled=!selectedCamera;
     mode.options[1].disabled=!group[0].rgb;
-    mode.value=cloud?'points':sceneView&&selectedCamera?'scene':'mesh';
+    mode.value=cloud?'points':sceneView&&selectedCamera?'scene':merged?'fused':observedGroup?'observed':'mesh';
     parts.hidden=choices.length===1;
     if(shown&&mode.value!=='scene')detail.textContent+=' Cobertura media de malla del '+area+' %.';
     if(group.every(m=>Number.isInteger(m.confirmed))){
       const checked=group.reduce((n,m)=>n+m.confirmed,0);
       const measured=group.reduce((n,m)=>n+m.measured,0);
-      if(measured)detail.textContent+=' El '+Math.round(checked*100/measured)+' % de las muestras coincide en profundidad con otra superficie.';
+      const cells=group.reduce((n,m)=>n+m.rows*m.cols,0);
+      if(measured&&cells)detail.textContent+=' Profundidad observada en el '+Math.round(100*measured/cells)+
+        ' % de la cuadrícula. El '+Math.round(checked*100/measured)+' % de esas muestras coincide con otra superficie.';
+    }
+    if(observedGroup){
+      save.textContent='GLB observado';
+      detail.textContent='Solo triángulos con tres vértices observados. Cobertura media del '+area+
+        ' %. Escala relativa. La nube de puntos también conserva muestras sin triángulo.';
+    }
+    if(merged||mode.value==='scene'&&fused)save.textContent='GLB fusionado';
+    if(merged){
+      stats.textContent=count.toLocaleString('es-EC')+' triángulos · Malla fusionada';
+      detail.textContent='Se fusionan las superficies coincidentes y se conservan bordes visibles desde otros ángulos. Incluye planos estimados. Escala relativa.';
     }
     if(model.refined){
       const n=group.filter(m=>m.refined).length;
@@ -370,8 +401,8 @@ export function rebuild(session,{node,button},selected,automatic=false){
     try{
       viewer??=surfaceViewer(canvas);
       if(shown)viewer.startWalk();
-      const panorama=sceneView&&shown&&scanPanorama(map,group,shown.stations);
-      const rendering=viewer.show(panorama||(relief?[photoRelief(reference)]:group),source,selectedCamera,shown&&mode.value==='scene'?group:[]);
+      const panorama=sceneView&&shown&&(fused||scanPanorama(map,group,shown.stations));
+      const rendering=viewer.show(panorama||(relief?[photoRelief(reference)]:visible),source,selectedCamera,shown&&mode.value==='scene'?group:[]);
       if(sceneView&&selectedCamera&&map){
         stats.textContent=map.size.toLocaleString('es-EC')+' puntos · '+area+' % de cobertura media de malla';
       }
@@ -381,7 +412,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
         const positions=new Float32Array(3*count);let k=0;
         for(const m of panorama){positions.set(m.positions,k);k+=m.positions.length;}
         bounds={positions,count};
-        detail.textContent+=' Entorno 3D suaviza la profundidad para la visita. Malla y Puntos conservan la reconstrucción.';
+        detail.textContent+=fused?' El GLB conserva la superficie fusionada. Puntos excluye el relleno.':' Entorno 3D suaviza la profundidad para la visita. Malla y Puntos conservan la reconstrucción.';
       }
       if(launch&&shown)expand(true);
       openWalk(bounds,last,!!panorama);
@@ -402,7 +433,7 @@ export function rebuild(session,{node,button},selected,automatic=false){
   async function build(cached,base){
     if(busy)return;
     ++displayId;checkCoverage.hidden=expandButton.hidden=true;leaveTour();expand(false);busy=true;showPhoto(true);rail.hidden=true;main.classList.remove('has-stations');
-    initial=false;partial=null;loading.classList.remove('has-geometry');
+    observedGroup=null;initial=false;partial=null;loading.classList.remove('has-geometry');
     textures.parentElement.hidden=refine.hidden=true;
     run.disabled=zip.disabled=true;scene.hidden=showCloud.hidden=points.hidden=toggle.hidden=bar.hidden=canvas.hidden=save.hidden=true;
     exit.textContent='Cancelar cálculo';label.textContent='Preparando fotos…';

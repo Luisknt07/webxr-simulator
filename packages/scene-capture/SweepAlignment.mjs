@@ -1,8 +1,8 @@
 // One calibrated coordinate frame for a photographic sweep. The solver runs
 // in the scan worker. A track names a real landmark across several images.
-import {depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
+import {depthField,checkDepth,projectSeeds,consensusDepth} from './DenseDepth.mjs';
 import {samplePreview} from './RefineSweep.mjs';
-import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene} from './ScanStructure.mjs';
+import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene,surfaceFromDepth} from './ScanStructure.mjs';
 
 function follow(A,B,x,y){
   let point;
@@ -450,18 +450,19 @@ function camerasFor(group,index){
     const t=view.t.map(x=>x/scale);
     const shift=Math.hypot(...t)*f;
     if(shift<2||shift>f*.55)continue;
-    sides.push({...view,t,shift,side:j,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
+    const baseline=rotate(transpose(view.R),t);
+    sides.push({...view,t,shift,baseline,side:j,score:n*Math.min(1,shift/12)*Math.min(1,40/shift)});
   }
   sides.sort((a,b)=>b.score-a.score);
   let best;
   const options=[];
   for(const left of sides.slice(0,5))for(const right of sides.slice(0,12)){
-    if(left===right)continue;
+    if(left===right||Math.hypot(...sub(left.baseline,right.baseline))*f<Math.max(1,.01*left.shift,.01*right.shift))continue;
     const rays=[];
     const a=labels.get(left.side),b=labels.get(right.side);
     for(const [id,p] of samples)if(a.has(id)&&b.has(id))rays.push({id,d:scale/p.z});
     if(rays.length<9)continue;
-    const angle=dot(left.t,right.t)/(Math.hypot(...left.t)*Math.hypot(...right.t));
+    const angle=dot(left.baseline,right.baseline)/(Math.hypot(...left.baseline)*Math.hypot(...right.baseline));
     const score=(1-.36*angle)*Math.sqrt(left.score*right.score)*Math.sqrt(rays.length);
     if(!best||score>best.score)best={index,left,right,samples:rays,scale,score};
     options.push({pair:[left.side,right.side],rays,score:score/Math.max(10,left.shift+right.shift)});
@@ -534,6 +535,35 @@ function trackSupport(group,width,height){
   };
 }
 
+// Cache a single luminance plane and the grid colours, not the full RGBA
+// photographs. This keeps the second pass independent of decoder latency.
+export function captureField(mesh,ref){
+  const field=depthField(mesh);
+  const {cols,rows,spacing,width:w,height:h}=field;
+  field.image={w,h,gray:ref.image.gray};
+  const rgb=field.rgb=new Uint8Array(3*cols*rows);
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const p=4*(4+i*spacing+w*(4+j*spacing)),k=3*(i+j*cols);
+    rgb[k]=ref.rgba[p];rgb[k+1]=ref.rgba[p+1];rgb[k+2]=ref.rgba[p+2];
+  }
+  return field;
+}
+
+export function integrateSurface(mesh,field,fields){
+  const depth=consensusDepth(field,fields);
+  if(!depth)return mesh;
+  const patch=surfaceFromDepth(mesh,depth.measured,false,depth.surface);
+  if(!patch)return mesh;
+  const rgb=new Uint8Array(3*patch.count);
+  for(let i=0;i<patch.count;i++){
+    const u=Math.round((patch.uv[i*2]*mesh.width-4.5)/mesh.spacing);
+    const v=Math.round((patch.uv[i*2+1]*mesh.height-4.5)/mesh.spacing);
+    const k=3*(u+v*mesh.cols);
+    for(let c=0;c<3;c++)rgb[i*3+c]=field.rgb[k+c];
+  }
+  return {...mesh,...toScene(patch,mesh.transform),rgb};
+}
+
 export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false){
   const groups=[],registration=[];
   let attempted=0,accepted=0;
@@ -585,14 +615,18 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
       mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;
       origin??=item;
       const aligned=toScene(mesh,pose);
-      if(!live)fields.push(depthField(aligned));
+      if(!live)fields.push(captureField(aligned,ref));
       out.push(aligned);accepted++;
       if(!groups.length)report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length,
         preview:samplePreview(aligned)});
     }
     if(!out.length)continue;
     if(!live&&out.length>1){
-      for(const mesh of out)checkDepth(mesh,fields);
+      for(let i=0;i<out.length;i++){
+        report({stage:'consensus',index:out[i].index,total:out.length,attempted:i,accepted,aligned:group.indices.length});
+        out[i]=integrateSurface(out[i],fields[i],fields);
+        checkDepth(out[i],fields);
+      }
       for(let i=out.length-1;i>=0;i--){
         if(out[i].measured<150||out[i].coverage<.025){out.splice(i,1);accepted--;}
       }

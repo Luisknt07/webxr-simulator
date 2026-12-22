@@ -113,6 +113,37 @@ export function photoRelief(mesh){
   return {index:mesh.index,visualOnly:true,positions,uv,triangles,count,width,height,focal};
 }
 
+// Exact subset for inspection and GLB. Compact the vertex streams too,
+// so measurements in a third-party editor cannot snap to hidden estimates.
+export function observedSurface(mesh){
+  const {observed,triangles,uv,positions,count}=mesh;
+  const ids=new Uint16Array(count);
+  let n=0,size=0;
+  for(let i=0;i<triangles.length;i+=3){
+    const a=triangles[i],b=triangles[i+1],c=triangles[i+2];
+    if(!observed[a]||!observed[b]||!observed[c])continue;
+    ids[a]=ids[b]=ids[c]=1;
+    size+=3;
+  }
+  if(!size)return;
+  const faces=new Uint16Array(size);
+  for(let i=0;i<count;i++)if(ids[i])ids[i]=++n;
+  let p=0;
+  for(let i=0;i<triangles.length;i+=3){
+    const a=ids[triangles[i]],b=ids[triangles[i+1]],c=ids[triangles[i+2]];
+    if(a&&b&&c){faces[p++]=a-1;faces[p++]=b-1;faces[p++]=c-1;}
+  }
+  const xyz=new Float32Array(n*3),tex=new Float32Array(n*2);
+  for(let i=0;i<count;i++)if(ids[i]){
+    const k=ids[i]-1;
+    for(let c=0;c<3;c++)xyz[3*k+c]=positions[3*i+c];
+    tex[2*k]=uv[2*i];tex[2*k+1]=uv[2*i+1];
+  }
+  const {width,height,index,focal,refs,transform,refined}=mesh;
+  return {width,height,index,focal,refs,transform,refined,count:n,triangles:faces,
+    positions:xyz,uv:tex,measured:n,coverage:mesh.coverage*size/triangles.length};
+}
+
 // Both native and optimized textures are stripped of camera metadata.
 export function surfaceGlb(group,textures){
   if(group.some(m=>m.visualOnly))throw Error('El relieve interpolado solo sirve para visualizar.');
@@ -141,7 +172,7 @@ export function surfaceGlb(group,textures){
     doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},
       pbrMetallicRoughness:{baseColorTexture:{index:i},metallicFactor:0,roughnessFactor:1}});
     doc.meshes.push({primitives:[{attributes:{POSITION:p,TEXCOORD_0:uv},indices,material:i}]});
-    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1)}});
+    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1),fused:m.fused||undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
     doc.scenes[0].nodes.push(i);
   }
   doc.buffers.push({byteLength:size});

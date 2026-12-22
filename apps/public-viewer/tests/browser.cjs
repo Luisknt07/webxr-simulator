@@ -261,12 +261,17 @@ async function verifyScanner(b,fixture) {
   await press('scan-enter');
   await b.until(()=>b.evaluate('!document.querySelector(".scan-walk.is-inside")&&document.querySelector("[name=scan-tour]").textContent==="Recorrer"'),'Missing return to overview.');
   await press('scan-expand');
-  for(const layer of ['points','scene']){
+  for(const layer of ['points','observed','mesh','scene']){
     await b.call(value=>{
       const el=document.querySelector('[name=scan-view-mode]');
       el.value=value;el.dispatchEvent(new Event('change'));
     },layer);
     assert.equal(await b.evaluate('document.querySelector("[name=scan-view-mode]").value'),layer);
+    if(layer==='observed'){
+      await checkTourRenderer();
+      assert.equal(await b.evaluate('document.querySelector("[name=scan-glb]").textContent'),'GLB observado');
+      assert.match(await b.evaluate('document.querySelector(".scan-model aside").textContent'),/tres vértices observados/);
+    }
   }
   await press('scan-compare');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-compare]").getAttribute("aria-pressed")'),'true');

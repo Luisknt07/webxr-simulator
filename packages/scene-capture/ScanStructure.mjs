@@ -547,8 +547,32 @@ export function reconstruct(image,{samples,left,right,prior,guide,alternate,addi
     }
     depth=filtered(densify(image,cameras,f,source,{cols,rows,spacing},guide,alternate),cols,rows);
   }
-  const evidence=depth;
-  const measured=depth.reduce((n,v)=>n+!!v,0);
+  return surfaceFromDepth({width:w,height:h,focal:f,cols,rows,spacing,tracks:samples.length},depth,live);
+}
+
+
+// In a disocclusion the background can have excellent patch correlation
+// while the centre pixel belongs to a closer object. Use independent depth
+// on each side of the contour. Inferred samples never vote here.
+function guardContours(surface,evidence,cols,rows){
+  for(let k=0;k<surface.length;k++){
+    const d=surface[k];
+    if(!d||evidence[k])continue;
+    const x=k%cols,y=Math.floor(k/cols);
+    let other=0;
+    for(let v=Math.max(0,y-3);v<=Math.min(rows-1,y+3)&&other<3;v++){
+      for(let u=Math.max(0,x-3);u<=Math.min(cols-1,x+3);u++){
+        const p=evidence[u+v*cols];
+        if(p&&Math.abs(p-d)>.16*Math.min(p,d))other++;
+      }
+    }
+    if(other>=3)surface[k]=0;
+  }
+}
+
+// Re-tessellate in the same camera coordinates after cross-view fusion.
+// Keep the input observation mask separate from all hole repairs.
+export function surfaceFromDepth({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,live=false,depth=evidence){
   for(const radius of [1,2,4]){
     const filled=depth.slice();
     for(let y=radius;y<rows-radius;y++)for(let x=radius;x<cols-radius;x++){
@@ -564,6 +588,12 @@ export function reconstruct(image,{samples,left,right,prior,guide,alternate,addi
     depth=filled;
   }
   depth=completeSurface(depth,cols,rows);
+  if(!live)guardContours(depth,evidence,cols,rows);
+  return triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,depth,live);
+}
+
+// Re-use the exact grid when an HQ pass retains a previously solved camera.
+export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,depth,live=false){
   const coords=[],uv=[],faces=[],indices=new Int32Array(depth.length).fill(-1);
   let covered=0;
   function face(a,b,c){
@@ -587,11 +617,16 @@ export function reconstruct(image,{samples,left,right,prior,guide,alternate,addi
     }else{face(a,c,b);face(b,c,d);}
   }
   const coverage=covered/(2*(cols-1)*(rows-1));
-  if(measured<150||coverage<.025)return;
+  if(coverage<.025)return;
+  let measured=0;
   const observed=new Uint8Array(coords.length/3);
-  for(let k=0;k<indices.length;k++)if(indices[k]>=0&&evidence[k])observed[indices[k]]=1;
+  for(let k=0;k<indices.length;k++){
+    if(indices[k]<0)depth[k]=0;
+    else if(evidence[k]){observed[indices[k]]=1;measured++;}
+  }
+  if(measured<150)return;
   return {width:w,height:h,focal:f,observed,positions:Float32Array.from(coords),uv:Float32Array.from(uv),
-    triangles:Uint16Array.from(faces),count:coords.length/3,coverage,measured,grid:live?evidence:depth,cols,rows,spacing,tracks:samples.length};
+    triangles:Uint16Array.from(faces),count:coords.length/3,coverage,measured,grid:live?evidence:depth,cols,rows,spacing,tracks};
 }
 
 // Browser video frames do not report focal length. Retry a wider field
