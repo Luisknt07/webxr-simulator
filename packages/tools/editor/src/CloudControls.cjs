@@ -75,6 +75,8 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     if(!config)return;
     if(companion.value)config.surface=companion.value;else delete config.surface;
     config.finish='auto';
+    cloud.reviewGeometry(config);
+    if(config.survey?.changed)status.textContent='Superficie modificada. Repite el control para validar las medidas.';
   };
   const edit=button(box,'Editar nube y recorrido',()=>guard(()=>{
     assertCurrent();
@@ -147,7 +149,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
       assertCurrent();
       editor.entries=await editor.library.getCatalog();
       assertCurrent();editor.renderAssets();
-      if(views)config=cloud.normalize({asset:entry.id,up:'y',views,survey,
+      if(views)config=cloud.normalize({asset:entry.id,up:'y',views,survey:survey?.geometry?{...survey,asset:entry.id}:survey,
         units:survey?.result==='passed'?survey.scale:1});
       else assign(entry.id);
     }finally{loading=false;render();}

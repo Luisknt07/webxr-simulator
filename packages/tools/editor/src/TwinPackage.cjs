@@ -1,4 +1,5 @@
 'use strict';
+const evidence=require('../../../project-model/shared/survey-evidence.cjs');
 const cloud=require('../../../project-model/shared/point-cloud.cjs');
 const tours=require('../../../project-model/shared/panorama-tour.cjs');
 const samples=require('../../../project-model/shared/tour-samples.cjs');
@@ -53,6 +54,7 @@ async function pack(pointCloud,panoramas,library,progress=()=>{}){
     if(!response.ok)throw Error('No se pudo leer '+name);
     const blob=await response.blob();
     check(blob.size&&blob.size<=MAX_ASSET_BYTES);
+    if(id===data.pointCloud.asset)await evidence.checkFile(data.pointCloud.survey,blob);
     total+=blob.size;limits(ids.size,total);
     entries.push({id,name,size:blob.size});parts.push(blob);
   }
@@ -67,11 +69,13 @@ async function open(file){
     names.set(id,asset.name);
   }
   validate(data,names);
+  await evidence.checkFile(data.pointCloud.survey,assets.get(data.pointCloud.asset));
   return {files,linked:!!data.tour360,restore(records){
     check(records.length===files.length);
     const map=new Map(entries.map((e,i)=>[e.id,records[i].id]));
     const copy=scene(data);
     references(copy,id=>map.get(id));
+    if(copy.pointCloud.survey?.geometry)copy.pointCloud.survey.asset=copy.pointCloud.asset;
     validate(copy,new Map(records.map(r=>[r.id,r.path])));
     return copy;
   }};

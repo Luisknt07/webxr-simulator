@@ -340,6 +340,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       batch.push(new File([picture],name+'-'+(item.index+1)+'.'+item.ext,{type:picture.type}));
     }
     if(job.plan){
+      await require('../../../project-model/shared/survey-evidence.cjs').checkFile(job.receipt,blob);
+      check();
       const latest=await client.request('GET',endpoint+'/'+job.id);
       check();
       if(latest.revision!==job.revision){

@@ -70,6 +70,16 @@ function simulation(value){
   });
   return {actor,path:points,rate:number(rate,.25,2),play};
 }
+function reviewGeometry(data){
+  const {survey:receipt,asset,up='z',surface,clip=full,cuts=[]}=data;
+  if(!receipt?.geometry||receipt.changed)return;
+  if(receipt.asset!==asset||surface||up!=='y'||cuts.length||!Array.isArray(clip)||
+     clip.length!==6||clip.some((v,i)=>v!==full[i])){
+    receipt.changed=true;
+    receipt.result='changed';
+  }
+}
+
 function normalize(input){
   check(input&&typeof input==='object');
   const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[],
@@ -83,7 +93,10 @@ function normalize(input){
   check(views.filter(v=>v?.walkStart===true).length<=1,'Elige un solo punto de entrada a pie.');
   check([collisions,immersive,shared].every(v=>typeof v==='boolean'));
   const receipt=input.survey===undefined?undefined:survey.receipt(input.survey);
-  if(receipt?.result==='passed'){
+  // The measured resource is the original uncut, Y-up reconstruction.
+  // Hiding an area changes the evidence, unlike changing lighting or adding a label.
+  reviewGeometry({survey:receipt,asset,up,surface,clip,cuts});
+  if(receipt?.result==='passed'||receipt?.changed&&units===receipt.scale){
     check(units===receipt.scale,'La escala de la captura no coincide con su control dimensional.');
   }else check([.001,.01,.3048,1].includes(units),'Selecciona la unidad de la captura.');
   check(['park','off','panorama'].includes(background),'Elige un entorno disponible.');
@@ -235,4 +248,4 @@ function group(room,config,userId){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import evidence from '../../packages/project-model/shared/survey-evidence.cjs';
 import survey from '../../packages/project-model/shared/capture-survey.cjs';
 import twin from '../../packages/tools/editor/src/TwinPackage.cjs';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
@@ -131,4 +132,94 @@ test('the stored scene recomputes the result and units, excluding marks, zone no
   result.pairs.at(-1)[1]+=1;
   assert.equal(survey.receipt(result).result,'outside');
   assert.throws(()=>save(valid));
+});
+
+const visit={operator:'OP-1',date:'2026-12-01',device:'CAM-1',instrument:'R-1',
+  resolutionMm:1,conditions:'Luz difusa',place:'Sala 1'};
+test('new field registrations need a dated worksheet and a usable instrument before processing',()=>{
+  const {source}=fixture();
+  const plan={...source,source:'field'};
+  assert.throws(()=>survey.register(plan),/ficha/);
+  for(const key of Object.keys(visit))assert.throws(()=>survey.register({...plan,field:{...visit,[key]:null}}));
+  for(const changes of [{date:'2026-02-30'},{resolutionMm:11},{resolutionMm:0},{operator:' '}])
+    assert.throws(()=>survey.register({...plan,field:{...visit,...changes}}));
+  assert.deepEqual(survey.register({...plan,field:visit}).field,visit);
+  const {raw,poses}=fixture(),preview=survey.locate(plan,poses,raw);
+  assert.equal(preview.spread.check.axes.reduce((n,m)=>n+m),20);
+  assert(!preview.validation&&!preview.result&&!preview.scale);
+  assert(!preview.rows.some(r=>r.errorMm!=null));
+  assert.throws(()=>survey.review(plan,[...poses,poses[0]],raw),/cámara/);
+});
+
+async function record(seed,modify=()=>{}){
+  const {source,poses,raw}=fixture();
+  source.source='field';source.field={...visit,operator:'OP-'+seed};
+  modify(source,raw);
+  const r=survey.review(source,poses,raw);
+  const id=randomUUID(),revision=1,geometry=await evidence.geometry(new Blob(['cloud-'+seed]));
+  const receipt=survey.receipt({...source,id,revision,geometry,pending:r.pending,pairs:r.rows.map(l=>[l.role,l.meters,l.model??null])});
+  return evidence.seal({version:2,id,revision,geometry,receipt,poses,...r,
+    inputSha256:poses.map(p=>(seed*10+p.index).toString(16).padStart(64,'0'))});
+}
+
+test('a report belongs to one ordered batch, camera solution, geometry, tolerance and review',async()=>{
+  const original=await record(1);
+  const clone=()=>JSON.parse(JSON.stringify(original));
+  assert.equal((await evidence.read(clone(),original)).result,'passed');
+  for(const change of [r=>r.inputSha256.reverse(),r=>r.poses[0].eye[0]=4,r=>r.plan.toleranceMm++,
+    r=>r.geometry='1'.repeat(64),r=>r.marks[0].x++,r=>r.result='outside']){
+    const altered=clone();change(altered);
+    await assert.rejects(evidence.read(altered),/modificado/);
+  }
+  for(const change of [r=>r.inputSha256.reverse(),r=>r.plan.name='Otro',r=>r.poses[2].width++,r=>r.geometry='2'.repeat(64)]){
+    const other=clone();change(other);await assert.rejects(evidence.read(original,other),/no coinciden/);
+  }
+  const dup=await record(2);dup.inputSha256[1]=dup.inputSha256[0];delete dup.reportSha256;
+  await assert.rejects(evidence.read(await evidence.seal(dup)),/repetidas/);
+});
+
+test('repeatability compares the same distance even with reversed endpoints and stronger second tolerance',async()=>{
+  const a=await record(1),b=await record(2,plan=>{
+    plan.lines.reverse();plan.toleranceMm=6;
+    for(const l of plan.lines)[l.a,l.b]=[l.b,l.a];
+  });
+  const diff=evidence.compare(a,b);
+  assert.equal(diff.status,'passed');assert.equal(diff.toleranceMm,6);
+  assert.equal(diff.validation.count,20);near(diff.validation.maxMm,0);
+  assert.equal(evidence.compare(a,await record(3,p=>p.field.operator='op-1')).status,'repeat');
+  assert.equal(evidence.compare(a,await record(4,(_,r)=>r.inspected=false)).status,'review');
+  assert.equal(evidence.compare(a,await record(5,(_,r)=>r.marks.pop())).status,'incomplete');
+  assert.equal(evidence.compare(a,await record(6,p=>p.lines[5].meters+=.025)).status,'outside');
+  assert.throws(()=>evidence.compare(a,a),/independientes/);
+  assert.throws(()=>evidence.compare(a,{...b,inputSha256:[b.inputSha256[0],a.inputSha256[1]]}),/repetida/);
+  for(const change of [p=>p.field.place='Otro',p=>p.site='interior',p=>[p.lines[5].a,p.lines[6].a]=[p.lines[6].a,p.lines[5].a]]){
+    const r=await record(7,change);assert.throws(()=>evidence.compare(a,r));
+  }
+  // Each survey separately meets ±10 mm, but their measurements differ by 12 mm.
+  const left=structuredClone(a),right=structuredClone(b);
+  left.rows[3].measured-=.006;right.rows.at(-4).measured+=.006;
+  const out=evidence.compare(left,right);
+  near(out.validation.maxMm,12);assert.equal(out.validation.over,1);assert.equal(out.status,'outside');
+});
+
+test('scene receipts bind to bytes and edits, survive a verified asset remap and omit field details',async()=>{
+  const {receipt}=await record(8);
+  const scan=cloud.normalize({asset:'lidar',up:'y',survey:{...receipt,asset:'lidar'},units:receipt.scale});
+  assert.equal(scan.survey.result,'passed');
+  assert(!JSON.stringify(scan).includes(visit.place));
+  const props={style:'gray',size:1.4,exposure:1,reflection:.45};
+  assert.equal(cloud.normalize({...scan,...props}).survey.result,'passed');
+  for(const edit of [{asset:'other'},{up:'z'},{surface:'new-glb'},{cuts:[[.1,.1,.1,.4,.4,.4]]},{clip:[0,.2,0,1,1,1]}]){
+    const stale=cloud.normalize({...scan,...edit});
+    assert.equal(stale.survey.result,'changed');assert.equal(cloud.normalize(stale).survey.result,'changed');
+  }
+  assert.throws(()=>cloud.normalize({...scan,units:1}),/escala/);
+  const library=txt=>({imports:[{id:'lidar',path:'mapping/points.ply'}],getURL:()=>'data:application/octet-stream,'+txt});
+  await assert.rejects(twin.pack(scan,[],library('cloud-9')),/geometría/);
+  const file=await twin.pack(scan,[],library('cloud-8'));
+  const archive=await twin.open(file);
+  const restored=archive.restore([{id:'new-id',path:'data/reloaded.ply'}]).pointCloud;
+  assert.equal(restored.survey.asset,'new-id');assert.equal(restored.survey.result,'passed');
+  const changed=new Blob([file.slice(0,-1),'9']);
+  await assert.rejects(twin.open(changed),/geometría/);
 });

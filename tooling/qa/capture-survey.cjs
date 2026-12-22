@@ -8,6 +8,7 @@ const os=require('node:os');
 const {deflateSync,crc32}=require('node:zlib');
 const {setTimeout:wait}=require('node:timers/promises');
 const assert=require('node:assert/strict');
+const evidence=require('../../packages/project-model/shared/survey-evidence.cjs');
 const {createPhotoJobs}=require('../../apps/api/server/photo-jobs.js');
 
 const width=960,height=720,f=1.2*width;
@@ -64,8 +65,8 @@ function panorama({x,y,z}){
   }
   return png(bytes,width,height);
 }
-function direction(point,camera){
-  const {index,width,height}=camera,p=walk[index];
+function direction(point,camera,cameras){
+  const {index,width,height}=camera,p=cameras[index];
   const dx=point.x-p.x,dy=point.y-p.y,dz=point.z-p.z;
   // The meridian at +π is the first column of the next revolution.
   return {index,id:point.id,x:(width*(.5+Math.atan2(dx,dz)/(2*Math.PI)))%width,
@@ -90,8 +91,8 @@ function png(bytes,width,height){
     chunk('IDAT',deflateSync(bytes)),chunk('IEND',Buffer.alloc(0))]);
 }
 
-function project(target,pose){
-  const {index,original,intrinsics}=pose,{x,y,z,a,b,c,d}=rig[index];
+function project(target,pose,cameras){
+  const {index,original,intrinsics}=pose,{x,y,z,a,b,c,d}=cameras[index];
   const dx=target.x-x,dy=target.y-y,dz=target.z-z;
   const w=b*dx+a*dz,depth=d*dy+c*w;
   const px=width/2+f*(a*dx-b*dz)/depth,py=height/2+f*(c*dy-d*w)/depth;
@@ -106,7 +107,7 @@ function project(target,pose){
   if(sx>=0&&sy>=0&&sx<pose.width&&sy<pose.height)return {id:target.id,index,x:sx,y:sy};
 }
 
-function verifyScan(directory,geometry,scale){
+function verifyScan(directory,geometry,scale,cameras){
   const {id,poses,stats,frames}=geometry;
   assert.equal(poses.length,rig.length);assert.equal(frames.length,rig.length);
   assert(stats.scan.added>=5000&&stats.points>stats.scan.anchors);
@@ -116,7 +117,7 @@ function verifyScan(directory,geometry,scale){
   assert.equal(count,stats.points);assert.equal(start+count*width,bytes.length);
   // Independently map reconstructed vertices into the synthetic first camera.
   // Heights refer to the closest of three horizontal planes, not complete 3D accuracy.
-  const p=poses[0],r=rig[p.index],distances=[];
+  const p=poses[0],r=cameras[p.index],distances=[];
   const zAxis=p.right.map((v,i)=>-r.b*v+r.a*(r.d*p.up[i]+r.c*p.forward[i]));
   for(let k=start;k<bytes.length;k+=width){
     const z=r.z+scale*zAxis.reduce((sum,v,i)=>sum+v*(bytes.readFloatLE(k+4*i)-p.eye[i]),0);
@@ -124,14 +125,20 @@ function verifyScan(directory,geometry,scale){
   }
   distances.sort((a,b)=>a-b);
   const pct=f=>distances[Math.ceil(count*f)-1];
-  console.log({surfaceMedianMm:pct(.5),surfaceP95Mm:pct(.95),surfaceMaxMm:pct(1)});
+  const statsZ={count,medianMm:pct(.5),p95Mm:pct(.95),maxMm:pct(1)};
+  console.log({planeDistance:statsZ});
   assert(pct(.95)<40,'The depth surface drifted on the synthetic yard.');
+  return statsZ;
 }
 
-async function run(indoor){
-  const [site,mode,name,cameras,frame,projectMark,lines,targets]=indoor?
+async function run(indoor,repeat){
+  const [site,mode,name,base,frame,projectMark,lines,targets]=indoor?
     ['interior','sphere','Sala de ensayo',walk,panorama,direction,roomLines,roomTargets]:
     ['exterior','aerial','Patio de ensayo',rig,render,project,yardLines,yardTargets];
+  // Re-render every view from an independently displaced rig. Reuse only
+  // the physical targets and camera intrinsics, never aligned coordinates.
+  const cameras=!repeat?base:base.map((p,i)=>({...p,x:p.x+.062*Math.cos(i*.9),
+    y:p.y+.052*Math.sin(.5+i),z:p.z+.075}));
   const plan={site,name,source:'trial',toleranceMm:15,lines};
   const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-yard-'));
   const api=createPhotoJobs({store:{dataDir},studio:{requireEditor:()=>({id:'qa'})},
@@ -156,10 +163,13 @@ async function run(indoor){
       assert.equal(picture.readUInt32BE(16),camera.width);
       assert.equal(picture.readUInt32BE(20),camera.height);
     }
-    const marks=targets.flatMap(t=>poses.map(p=>projectMark(t,p)).filter(Boolean));
+    const marks=targets.flatMap(t=>poses.map(p=>projectMark(t,p,cameras)).filter(Boolean));
     const report=await send('POST',url+'/review',{revision,marks,issues:[],inspected:true});
     const {validation,result}=report;
-    if(!indoor)verifyScan(dataDir,await send('GET',url+'/geometry'),report.scale);
+    const plane=indoor?undefined:verifyScan(dataDir,await send('GET',url+'/geometry'),report.scale,cameras);
+    assert.equal(report.support?.tested,targets.length);
+    assert.equal(report.support.vertexCount,job.stats.points);
+    console.log('Targets with nearby cloud samples',report.support.nearby,'/',report.support.tested);
     const restored=await send('GET',url+'/review');
     assert.deepEqual(restored.saved,report);
     assert.equal(report.inputSha256.length,cameras.length);
@@ -169,9 +179,26 @@ async function run(indoor){
     assert.equal(result,'trial');
     assert.equal(report.receipt.result,'trial');
     assert(validation.maxMm<=plan.toleranceMm);
+    const checked=await evidence.read(JSON.parse(JSON.stringify(report)),restored);
+    if(process.argv.includes('--reports')){
+      const dir=path.resolve(__dirname,'../../data/qa-studio/controles-ensayo');
+      fs.mkdirSync(dir,{recursive:true});
+      const base=path.join(dir,site+(repeat?'-B':'-A'));
+      fs.writeFileSync(base+'.json',JSON.stringify(report,null,2));
+      if(plane)fs.writeFileSync(base+'-planos.json',JSON.stringify(plane,null,2));
+    }
+    return checked;
   }finally{
     api.close();
     fs.rmSync(dataDir,{recursive:true,force:true,maxRetries:3});
   }
 }
-(process.argv.includes('--scanner')?run(false):run(true).then(()=>run(false))).catch(e=>{console.error(e);process.exitCode=1;});
+async function measure(indoor){
+  const a=await run(indoor,false);
+  if(!process.argv.includes('--repeat'))return;
+  const b=await run(indoor,true),diff=evidence.compare(a,b);
+  console.log(JSON.stringify({site:a.plan.site,first:a.validation,second:b.validation,repeat:diff.validation,status:diff.status}));
+  assert.equal(diff.validation.count,20);
+  assert.equal(diff.status,'trial');
+}
+(process.argv.includes('--scanner')?measure(false):measure(true).then(()=>measure(false))).catch(e=>{console.error(e);process.exitCode=1;});

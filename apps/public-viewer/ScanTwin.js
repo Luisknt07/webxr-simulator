@@ -2,6 +2,7 @@
 // photographs. Never resolve URLs, user markup or media outside this file.
 import {scanWalk} from './ScanWalk.js';
 import {cameraStations} from '../../packages/scene-capture/SceneWalk.mjs';
+import evidence from '../../packages/project-model/shared/survey-evidence.cjs';
 import * as THREE from 'three';
 import {GaussianSurface} from '../../packages/render-three/src/GaussianSurface.js';
 import {developUniforms} from '../../packages/render-three/src/ScanDevelop.mjs';
@@ -54,6 +55,7 @@ function openingView(views,position){
 
 export async function previewTwin(bundle,{signal,file,geometry,start}={}){
   const {files,data:{pointCloud:scan}}=bundle;
+  if(scan?.survey?.geometry)await evidence.checkFile(scan.survey,files.get(scan.asset));
   if(!Array.isArray(scan?.views)||!scan.views.length||scan.views.length>160||
     !scan.views.every(v=>vector(v?.pos)&&vector(v.target)))throw Error('La escena necesita cámaras guardadas.');
   const views=scan.views.map(v=>{

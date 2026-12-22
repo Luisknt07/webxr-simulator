@@ -10,6 +10,26 @@ function label(v,max=60){
   check(typeof v==='string'&&v.trim()&&v.length<=max&&!/[\x00-\x1f]/.test(v),'Revisa los nombres y las observaciones.');
   return v.trim();
 }
+// A field session is registered once before images arrive. Legacy numeric
+// receipts remain readable without disclosing site or operator details.
+function register(raw){
+  const spec=plan(raw);
+  if(spec.source==='field'){
+    check(spec.field,'Completa la ficha de campo antes de procesar.');
+    check(spec.field.resolutionMm<=spec.toleranceMm,'La resolución del instrumento supera la tolerancia elegida.');
+  }
+  return spec;
+}
+function fieldData(raw){
+  const {date,resolutionMm}=raw||{};
+  check(typeof date==='string'&&/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&
+    new Date(date).toISOString().slice(0,10)===date,'Indica una fecha válida para la visita.');
+  check(number(resolutionMm,.0001,10000),'Indica la resolución del instrumento en milímetros.');
+  for(const k of ['place','device','instrument','operator','conditions'])
+    check(typeof raw[k]==='string'&&raw[k].trim(),'Completa el lugar, operador, equipo, instrumento y condiciones de campo.');
+  return {place:label(raw.place),operator:label(raw.operator),device:label(raw.device),instrument:label(raw.instrument),
+    conditions:label(raw.conditions,240),date,resolutionMm};
+}
 function plan(raw){
   check(raw&&['interior','exterior'].includes(raw.site)&&['trial','field'].includes(raw.source),'Indica el entorno y el origen de los datos.');
   const {site,source,toleranceMm,lines}=raw;
@@ -32,7 +52,7 @@ function plan(raw){
     return {role,a,b,meters,zone:label(zone,48)};
   });
   check(fit>=3&&rows.length-fit>=minimum,'Reserva al menos 3 distancias de ajuste y 20 de control.');
-  return {name:label(raw.name),site,source,toleranceMm,lines:rows};
+  return {name:label(raw.name),site,source,toleranceMm,lines:rows,...(raw.field!==undefined?{field:fieldData(raw.field)}:{})};
 }
 function parseSheet(text){
   check(typeof text==='string'&&text.length<=24000,'La tabla de distancias es demasiado larga.');
@@ -124,8 +144,22 @@ function statistics(rows){
     ...(n?{medianMm:median(values),p95Mm:values[Math.ceil(.95*n)-1],maxMm:values[n-1],
       biasMm:errors.reduce((a,b)=>a+b,0)/n,rmseMm:Math.hypot(...errors)/Math.sqrt(n)}:{})};
 }
-function review(input,poses,raw,coverage={}){
-  const spec=plan(input),frames=new Map(poses.map(c=>[c.index,c]));
+// Distribution is advisory. Axis names describe the reconstruction frame.
+// A target with an unresolved alias or a poor camera baseline never counts.
+function distribution(rows,byId){
+  const axes=[0,0,0],heights=[],distances=[];
+  for(const r of rows)if(r.model>0){
+    const a=byId.get(r.a).point,b=byId.get(r.b).point;
+    const spans=sub(a,b).map(Math.abs);
+    axes[spans.indexOf(Math.max(...spans))]++;
+    heights.push(a[1],b[1]);distances.push(r.model);
+  }
+  const extent=values=>values.length?[Math.min(...values),Math.max(...values)]:null;
+  return {axes,heights:extent(heights),lengths:extent(distances)};
+}
+function locate(spec,poses,raw,coverage={}){
+  const frames=new Map(poses.map(c=>[c.index,c]));
+  check(frames.size===poses.length,'Una cámara aparece más de una vez en el registro.');
   const points=new Map(spec.lines.flatMap(l=>[l.a,l.b]).map(k=>[k,[]]));
   check(raw&&Array.isArray(raw.marks)&&raw.marks.length<=maxMarks,'Revisa las marcas de las imágenes.');
   check(Array.isArray(raw.issues)&&raw.issues.length<=96&&typeof raw.inspected==='boolean','Revisa la inspección de superficies.');
@@ -158,7 +192,13 @@ function review(input,poses,raw,coverage={}){
     return {...l,model:length(sub(a.point,b.point))};
   });
   const pending=!raw.inspected||issues.some(i=>i.kind!=='resolved')||!!coverage.missing?.length||!!coverage.weak?.length;
-  return {plan:spec,marks,inspected:raw.inspected,issues,coverage,targets,rows,pending,...metrics(spec,rows,pending)};
+  const spread={};
+  for(const role of ['fit','check'])spread[role]=distribution(rows.filter(r=>r.role===role),byId);
+  return {plan:spec,marks,inspected:raw.inspected,issues,coverage,targets,rows,pending,spread};
+}
+function review(input,poses,raw,coverage){
+  const r=locate(plan(input),poses,raw,coverage);
+  return {...r,...metrics(r.plan,r.rows,r.pending)};
 }
 
 function metrics(spec,rows,pending){
@@ -193,9 +233,16 @@ function receipt(raw){
   });
   const {scale,adjustment,validation,result}=metrics({source,toleranceMm},rows,pending);
   check(adjustment.planned>=3&&validation.planned>=minimum,'Registro dimensional incompleto.');
-  return {id,revision,site,source,toleranceMm,pending,pairs:pairs.map(p=>p.slice()),result,scale,validation};
+  const out={id,revision,site,source,toleranceMm,pending,pairs:pairs.map(p=>p.slice()),result,scale,validation};
+  if(raw.geometry!==undefined){
+    check(typeof raw.geometry==='string'&&/^[a-f0-9]{64}$/.test(raw.geometry),'Huella del modelo no válida.');
+    out.geometry=raw.geometry;
+    if(raw.asset!==undefined)out.asset=label(raw.asset,200);
+    if(raw.changed===true){out.changed=true;out.result='changed';}
+  }
+  return out;
 }
 
-const states={incomplete:'Mediciones incompletas',outside:'Fuera de tolerancia',review:'Revisión pendiente',
+const states={changed:'Geometría modificada · Repetir el control',incomplete:'Mediciones incompletas',outside:'Fuera de tolerancia',review:'Revisión pendiente',
   trial:'Ensayo sin validación física',passed:'Dentro de tolerancia'};
-module.exports={plan,parseSheet,review,receipt,states,limits,minimum,maxLines,maxMarks};
+module.exports={plan,register,parseSheet,locate,review,receipt,statistics,states,limits,minimum,maxLines,maxMarks};

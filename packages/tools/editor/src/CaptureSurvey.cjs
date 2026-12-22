@@ -3,37 +3,16 @@ const survey=require('../../../project-model/shared/capture-survey.cjs');
 const digits=v=>Number.isFinite(v)?v.toLocaleString('es-EC',{maximumFractionDigits:3}):'—';
 const kinds={hole:'Sin cobertura',distortion:'Deformación',estimated:'Reparación estimada',resolved:'Verificación física posterior'};
 const {viewport,download}=require('../../../scene-capture/CaptureSurface.cjs');
-function template(){
-  const lines=['uso;desde;hasta;metros;zona'];
-  for(let i=0;i<23;i++){
-    const key=(i<3?'A':'C')+String(i<3?i+1:i-2).padStart(2,'0');
-    lines.push([i<3?'ajuste':'control',key+'A',key+'B','',''].join(';'));
-  }
-  return lines.join('\r\n');
-}
+const checks=require('../../../scene-capture/SurveyChecks.cjs');
 
 module.exports=function mount({panel,container,client,check,identity,endpoint,node,button,select,describe}){
   const flag=node('label',undefined,panel);flag.className='ed-photo-keep';
   const enabled=node('input',undefined,flag);
   Object.assign(enabled,{type:'checkbox',name:'survey-enabled'});
   node('span','Control dimensional y archivo de captura',flag);
-  const form=node('fieldset',undefined,panel);form.className='ed-survey';form.hidden=true;
-  node('legend','Registro previo',form);
-  function field(title,key,attrs){
-    const item=node('input',undefined,node('label',title,form));
-    return Object.assign(item,{name:'survey-'+key},attrs);
-  }
-  const name=field('Captura','name',{maxLength:60,placeholder:'Identificador de la visita'});
-  const site=select(form,'Espacio',[{value:'interior',label:'Interior'},{value:'exterior',label:'Exterior'}],'interior');
-  const source=select(form,'Referencias',[{value:'trial',label:'Ensayo · Sin validez física'},{value:'field',label:'Medidas físicas en el lugar'}],'trial');
-  site.name='survey-site';source.name='survey-source';
-  const tolerance=field('Error máximo por distancia · mm','tolerance',{type:'number',min:.01,max:10000,step:'any',placeholder:'Definir antes del cálculo'});
-  node('small','Registra 3 distancias de ajuste y al menos 20 de control. Usa identificadores diferentes para ambos grupos. Completa los metros y la zona en cada fila.',form);
-  button(form,'Descargar plantilla CSV',()=>download('\ufeff'+template(),'distancias.csv','text/csv;charset=utf-8'));
-  const input=field('Cargar tabla CSV o TSV','file',{type:'file',accept:'.csv,.tsv,.txt'});
-  const sheet=node('textarea',undefined,node('label','Uso · Desde · Hasta · Metros · Zona',form));
-  Object.assign(sheet,{rows:6,name:'survey-sheet',maxLength:24000,placeholder:'ajuste;A1;A2;2,50;Fachada'});
-  const hint=node('small','',form);hint.setAttribute('role','status');
+  const ui={node,button,select};
+  const sheet=checks.worksheet(ui,panel),{form}=sheet;
+  form.hidden=true;
   node('small','Se guardará un ZIP privado con fotos enviadas, metadatos originales disponibles, cámaras y puntos. Caduca tras una hora de inactividad. Guarda por separado el vídeo y los originales que ajustes o conviertas.',form);
   const tools=node('div',undefined,panel);tools.className='ed-survey';
   const title=node('strong','',tools);
@@ -41,28 +20,10 @@ module.exports=function mount({panel,container,client,check,identity,endpoint,no
   const evidence=node('a','Descargar evidencia ZIP',tools);
   const open=button(tools,'Marcar puntos y comprobar distancias',inspect);
   const notice=node('p','',tools);notice.setAttribute('role','status');
+  checks.comparePanel(ui,panel);
   let job,close,closed=false,opening=false;
-  function plan(){
-    if(!enabled.checked)return;
-    return survey.plan({name:name.value,site:site.value,source:source.value,toleranceMm:tolerance.valueAsNumber,lines:survey.parseSheet(sheet.value)});
-  }
-  function validate(){
-    try{
-      const p=plan();
-      hint.textContent=p?p.lines.filter(l=>l.role==='check').length+' distancias reservadas. La ficha se fija al iniciar.':'';
-    }catch(e){hint.textContent=e.message;}
-  }
-  enabled.onchange=()=>{form.hidden=!enabled.checked;validate();};
-  form.oninput=validate;
-  input.onchange=async()=>{
-    const file=input.files[0];if(!file)return;
-    input.value='';
-    try{
-      if(file.size>65536)throw Error('Usa una tabla de hasta 64 KiB.');
-      const text=await file.text();
-      if(!closed&&!job){sheet.value=text;validate();}
-    }catch(e){hint.textContent=e.message;}
-  };
+  const plan=()=>enabled.checked?sheet.plan():undefined;
+  enabled.onchange=()=>{form.hidden=!enabled.checked;if(enabled.checked)sheet.validate();};
   async function inspect(){
     opening=open.disabled=true;notice.textContent='';
     const path=endpoint+'/'+job.id;
@@ -81,8 +42,7 @@ module.exports=function mount({panel,container,client,check,identity,endpoint,no
   container.addEventListener('studio-workspace-close',()=>{closed=true;close?.();},{once:true});
   return {plan,render(current,locked){
     if(job&&!current){
-      tolerance.value=name.value=sheet.value=notice.textContent='';
-      source.value='trial';enabled.checked=false;
+      sheet.clear();notice.textContent='';enabled.checked=false;
     }
     job=current;
     open.disabled=opening||locked||current?.state!=='ready';
@@ -158,6 +118,23 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
   const summary=node('section',undefined,aside);summary.className='st-survey-report';
   const results=node('details',undefined,aside);node('summary','Distancias y desviaciones',results);
   const table=node('div',undefined,results);
+  const history=node('details',undefined,aside);
+  node('summary','Revisiones del lote',history);
+  const previous=node('select',undefined,history);
+  previous.name='survey-revision';
+  previous.setAttribute('aria-label','Revisión para descargar');
+  const getPrevious=button(history,'Descargar revisión JSON',async()=>{
+    getPrevious.disabled=true;
+    try{
+      check();
+      const rev=Number(previous.value);
+      const item=await client.request('GET',path+'/review-'+rev);
+      check();
+      if(dialog.open)download(JSON.stringify(item,null,2),'control-'+record.id+'-r'+rev+'.json');
+    }catch(e){message.textContent=e.message;}
+    finally{getPrevious.disabled=false;}
+  });
+  node('small','Esta lista caduca con el lote. Descarga los informes para conservarlos y compararlos en otra visita.',history);
   const footer=node('footer',undefined,dialog);
   const message=node('span','',footer);message.setAttribute('role','status');
   const resume=node('input',undefined,footer);resume.type='file';resume.accept='.json';resume.hidden=true;
@@ -223,7 +200,9 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
     dirty=true;message.textContent='Cambios pendientes';refresh();draw();
   }
   function refresh(){
-    const r=survey.review(plan,poses,draft,coverage);
+    // No control lengths or residuals while positioning marks.
+    const evaluated=!dirty&&saved;
+    const r=evaluated||survey.locate(plan,poses,draft,coverage);
     inspected.checked=draft.inspected;
     for(const [i,t] of r.targets.entries()){
       const option=point.options[i];
@@ -248,6 +227,31 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
       button(row,'Quitar',()=>{draft.issues.splice(i,1);changed();});
     });
     summary.replaceChildren();
+    history.hidden=!saved;
+    if(saved&&previous.options.length!==revision){
+      previous.replaceChildren();
+      for(let i=revision;i>0;i--)node('option','Revisión '+i,previous).value=i;
+    }
+    report.disabled=!evaluated;
+    results.hidden=!evaluated;
+    table.replaceChildren();
+    if(coverage?.missing?.length||coverage?.weak?.length)
+      node('p','Revisa '+(coverage.missing?.length||0)+' fotos sin alinear y '+(coverage.weak?.length||0)+' tramos débiles.',summary);
+    const distribution=r.spread?.check;
+    if(distribution){
+      const [x,y,z]=distribution.axes;
+      node('small','Controles por dirección dominante · X '+x+' · Y '+y+' · Z '+z,summary);
+      if(distribution.lengths){
+        const range=v=>v.map(digits).join(' – ');
+        node('small','Alturas '+range(distribution.heights)+' · Longitudes '+range(distribution.lengths)+' · Unidades del modelo',summary);
+      }
+    }
+    if(!evaluated){
+      summary.dataset.result='draft';
+      node('strong','Controles ocultos durante el marcado',summary);
+      node('p','Guarda la revisión para comprobar las distancias. Los cambios descartan la inspección anterior.',summary);
+      return;
+    }
     summary.dataset.result=r.result;
     node('strong',survey.states[r.result],summary);
     const stat=r.validation;
@@ -255,8 +259,13 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
     node('p','Escala estimada · '+digits(r.scale)+' m/u · '+r.adjustment.over+' ajustes fuera de tolerancia',summary);
     if(stat.count)node('p','Error absoluto · Mediana '+digits(stat.medianMm)+' mm · Máximo '+digits(stat.maxMm)+' mm',summary);
     if(stat.count)node('p','P95 '+digits(stat.p95Mm)+' mm · Sesgo '+digits(stat.biasMm)+' mm',summary);
-    if(coverage?.missing?.length||coverage?.weak?.length)node('p','Revisa '+coverage.missing.length+' fotos sin alinear y '+coverage.weak.length+' tramos débiles.',summary);
-    table.replaceChildren();
+    node('small','El control se limita a las distancias entre marcas. La exactitud del resto de la nube se verifica por separado.',summary);
+    if(r.support){
+      const {tested,nearby,radiusMm,distances}=r.support;
+      node('p','Muestreo de la nube · '+nearby+' de '+tested+' puntos de referencia tienen un vértice a '+digits(radiusMm)+' mm o menos.',summary);
+      const missing=distances.filter(d=>d.nearestMm==null);
+      if(missing.length)node('p','Revisa las zonas con poco muestreo · '+missing.map(t=>t.id).join(', '),table);
+    }
     for(const z of r.zones)node('p',z.zone+' · '+z.count+' / '+z.planned+' controles'+
       (z.count?' · Máximo '+digits(z.maxMm)+' mm':''),table);
     for(const row of r.rows){
@@ -264,7 +273,7 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
       node('small',row.missing?'Revisar '+row.missing.join(', '):row.errorMm==null?'Falta la escala':
         digits(row.measured)+' m · '+digits(row.errorMm)+' mm'+(row.within?'':' · Fuera de tolerancia'),label);
     }
-    report.disabled=!saved||dirty;
+
   }
   async function submit(){
     submitting=true;restore.disabled=save.disabled=exit.disabled=true;main.inert=aside.inert=true;
@@ -280,12 +289,9 @@ function reviewDialog({node,button,select,record,check,client,identity,path,upda
   resume.onchange=async()=>{
     const file=resume.files[0];resume.value='';if(!file||submitting)return;
     try{
-      if(file.size>2*1024*1024)throw Error('Informe demasiado grande.');
-      const parsed=JSON.parse(await file.text());
+      const parsed=await checks.openReport(file,record);
       if(!dialog.open||submitting)return;
-      if(parsed.id!==record.id)throw Error('Las marcas pertenecen a otro lote.');
-      const next=survey.review(plan,poses,{marks:parsed.marks,issues:parsed.issues,inspected:false},coverage);
-      draft={marks:next.marks,issues:next.issues,inspected:false};changed();
+      draft={marks:parsed.marks,issues:parsed.issues,inspected:false};changed();
     }catch(e){message.textContent=e.message;}
   };
   if(saved)message.textContent='Revisión '+revision+' · Guardada en el lote temporal';

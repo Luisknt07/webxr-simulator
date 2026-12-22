@@ -1,3 +1,4 @@
+import checks from '../../packages/scene-capture/SurveyChecks.cjs';
 import twin from '../../packages/scene-capture/TwinWriter.cjs';
 import assetLimits from '../../packages/render-three/schema/asset-limits.js';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
@@ -430,6 +431,7 @@ function manage(session,add=false){
   };
   const current=select(panel,'Proyectos en este navegador',session.projects.map(p=>({value:p.id,label:p.name})),session.project.id);
   current.hidden=session.projects.length<2;current.parentElement.hidden=current.hidden;
+  checks.mobile({node,button,select},panel);
   const clear=session.total>session.shots.length?originalBrowser(session,panel):null;
   const close=()=>{clear?.();session.signal.removeEventListener('abort',close);session.redraw=null;panel.close();panel.remove();};
   const message=node('p','',panel);message.setAttribute('role','status');
@@ -483,7 +485,7 @@ function manage(session,add=false){
     notify(session.project.done?'Proyecto finalizado. Descarga una copia de tus referencias.':'Proyecto abierto.');
   }));
   complete.className='primary';complete.name='project-finish';
-  const downloads=node('div',undefined,panel);
+  const downloads=node('div',undefined,panel);downloads.className='scan-exports';
   button(downloads,'Guardar proyecto ZIP',()=>run(()=>saveOriginals(session,true,notify)));
   button(downloads,'Eliminar proyecto',()=>{
     if(window.confirm('¿Eliminar definitivamente «'+session.project.name+'» y todas sus fotos, rutas, nubes AR y vídeos locales?'))

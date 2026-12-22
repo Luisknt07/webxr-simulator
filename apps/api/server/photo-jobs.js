@@ -5,10 +5,11 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {randomUUID,createHash}=require('node:crypto');
 const {ApiError}=require('./validation');
+const evidence=require('../../../packages/project-model/shared/survey-evidence.cjs');
 const survey=require('../../../packages/project-model/shared/capture-survey.cjs');
 const cloud=require('../../../packages/project-model/shared/point-cloud.cjs');
 const {cameraRows}=require('../../../packages/scene-capture/SceneWalk.mjs');
-const {ply}=require('../../../packages/render-three/workers/PointCloudReader.mjs');
+const {ply,plyHeader}=require('../../../packages/render-three/workers/PointCloudReader.mjs');
 
 const route='/studio/photos';
 const runtime=path.resolve(__dirname,'../../../data/photo-engine');
@@ -389,6 +390,45 @@ async function reconstruct(job){
   if(job.scan)job.frameIndices=frames.map(p=>p.index);
 }
 
+// A nearby cloud vertex describes local sampling only. It must never
+// replace a ray intersection or take part in the dimensional fit.
+async function cloudSupport(file,report){
+  const {scale,targets,plan}=report;
+  if(!scale)return;
+  const radius=plan.toleranceMm/(1000*scale);
+  const points=targets.filter(t=>t.point&&!t.reason);
+  const cells=new Map(),nearest=new Map();
+  const key=(x,y,z)=>x+'|'+y+'|'+z;
+  for(const target of points){
+    const [x,y,z]=target.point.map(v=>Math.floor(v/radius));
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){
+      const cell=key(x+a,y+b,z+c);
+      if(!cells.has(cell))cells.set(cell,[]);
+      cells.get(cell).push(target);
+    }
+  }
+  const header=new Uint8Array(await file.slice(0,65536).arrayBuffer());
+  const {format,start,width,count,fields,indices}=plyHeader(header);
+  if(format!=='binary_little_endian'||!Number.isInteger(count)||count<1||start+width*count>file.size)return;
+  const [x,y,z]=indices.slice(0,3).map(i=>fields[i]);
+  const block=Math.max(1,Math.floor(mib/width));
+  for(let i=0;i<count;i+=block){
+    const offset=start+i*width,bytes=width*Math.min(count-i,block);
+    const view=new DataView(await file.slice(offset,offset+bytes).arrayBuffer());
+    for(let j=0;j<bytes;j+=width){
+      const u=view[x.method](j+x.offset,true),v=view[y.method](j+y.offset,true),w=view[z.method](j+z.offset,true);
+      const nearby=cells.get(key(Math.floor(u/radius),Math.floor(v/radius),Math.floor(w/radius)));
+      if(!nearby)continue;
+      for(const {id,point:p} of nearby){
+        const d=Math.hypot(u-p[0],v-p[1],w-p[2]);
+        if(d<=radius&&d<(nearest.get(id)??Infinity))nearest.set(id,d);
+      }
+    }
+  }
+  return {radiusMm:plan.toleranceMm,vertexCount:count,tested:points.length,nearby:nearest.size,
+    distances:points.map(({id})=>({id,nearestMm:nearest.has(id)?nearest.get(id)*scale*1000:null}))};
+}
+
 function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=available}){
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
@@ -397,7 +437,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
     ({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,...(preview?{preview}:{}),...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
-    if(!job.processing&&!job.uploading)void remove(job.dir);
+    if(!job.processing&&!job.uploading&&!job.saving)void remove(job.dir);
   }
   const expiry=setInterval(()=>{
     for(const j of jobs.values())if(!j.processing&&Date.now()-j.touched>3600000)cancel(j);
@@ -415,6 +455,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
     const timer=setTimeout(()=>{job.timeout=true;job.child?.kill();},4*3600000);
     try{
       await run(job);
+      if(job.plan&&!job.cancelled)job.geometry=await evidence.geometry(await fs.openAsBlob(job.file));
       if(job.timeout)throw Error('Tiempo agotado');
       job.state='ready';
     }catch(_){
@@ -431,7 +472,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       clearTimeout(timer);
       // Evidence is opt-in, private to the job and has the same expiry.
       const entries=await fsp.readdir(job.dir).catch(()=>[]);
-      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='comparison.png'&&job.preview?.selected||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&f==='capture.zip')).map(f=>remove(path.join(job.dir,f))));
+      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='comparison.png'&&job.preview?.selected||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&(f==='capture.zip'||f==='reviews'))).map(f=>remove(path.join(job.dir,f))));
       job.processing=false;job.touched=Date.now();
       if(job.cancelled)await remove(job.dir);
     }
@@ -449,7 +490,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
       let plan;
       if(requested!==undefined){
-        try{plan=survey.plan(requested);}catch(e){fail(400,e.message);}
+        try{plan=survey.register(requested);}catch(e){fail(400,e.message);}
       }
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
       if(typeof longRoute!=='boolean'||longRoute&&mode!=='photo')fail(400,'La ruta larga requiere fotos o vídeo de perspectiva.');
@@ -479,7 +520,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       jobs.set(id,job);
       return send(description(job),201);
     }
-    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|points|geometry|archive|review|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
+    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|points|geometry|archive|review(?:-[1-9]\d{0,5})?|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
     const job=jobs.get(id);
     if(!job||job.actor!==actor)fail(404,'El lote ya no está disponible.');
     if(!action&&method==='DELETE'){cancel(job);return send({ok:true});}
@@ -496,32 +537,53 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       return send({version:1,id,mode:job.mode,profile:job.profile,poses:job.poses,frames:job.frameIndices,
         stats:job.stats,revision:job.revision,receipt:job.receipt});
     }
-    if(job.plan&&job.state==='ready'&&(action==='review'||action==='archive'||action?.startsWith('station-'))){
+    if(job.plan&&job.state==='ready'&&(action?.startsWith('review')||action==='archive'||action?.startsWith('station-'))){
       const file=path.join(job.dir,'capture.zip');
       job.touched=Date.now();
-      if(action==='review'){
-        const {plan,registered,poses,stats}=job;
-        const metadata={version:1,id,registered,plan,coverage:stats.coverage,mode:job.mode,profile:job.profile,
-          limits:survey.limits,inputSha256:[...job.hashes]};
+      if(action.startsWith('review')){
+        const {plan,registered,poses,stats,geometry}=job;
+        const metadata={version:2,id,registered,plan,coverage:stats.coverage,mode:job.mode,profile:job.profile,
+          geometry,limits:survey.limits,inputSha256:[...job.hashes]};
         if(method==='GET'){
-          const saved=job.draft&&{...metadata,...survey.review(plan,poses,job.draft,stats.coverage),
-            revision:job.revision,evaluated:job.evaluated,receipt:job.receipt};
-          return send({...metadata,revision:job.revision,poses,saved});
+          if(action!=='review'){
+            const previous=Number(action.slice(7));
+            if(previous<1||previous>job.revision)fail(404,'La revisión no está disponible.');
+            return send(JSON.parse(await fsp.readFile(path.join(job.dir,'reviews',previous+'.json'),'utf8')));
+          }
+          return send({...metadata,revision:job.revision,poses,saved:job.saved});
         }
-        if(method!=='POST')fail(405,'Operación no disponible.');
+        if(method!=='POST'||action!=='review')fail(405,'Operación no disponible.');
         const payload=await readBody(req,512*1024,'Las marcas superan 512 KiB.');
         if(job.cancelled)fail(404,'El lote ya no está disponible.');
-        if(payload?.revision!==job.revision)fail(409,'El registro se modificó en otra ventana. Vuelve a abrir la inspección.');
+        if(job.saving||payload?.revision!==job.revision)fail(409,'El registro se modificó en otra ventana. Vuelve a abrir la inspección.');
         let report;
         try{report=survey.review(plan,poses,payload,stats.coverage);}catch(e){fail(400,e.message);}
-        req.studioWriteGuard();
-        const {marks,issues,inspected}=report;
-        const revision=job.revision+1;
-        const receipt=survey.receipt({...plan,id,revision,pending:report.pending,
-          pairs:report.rows.map(r=>[r.role,r.meters,r.model??null])});
-        const evaluated=new Date().toISOString();
-        Object.assign(job,{draft:{marks,issues,inspected},revision,receipt,evaluated});
-        return send({...metadata,...report,receipt,revision,evaluated});
+        job.saving=true;
+        try{
+          const model=await fs.openAsBlob(job.file);
+          if(await evidence.geometry(model)!==geometry)
+            fail(409,'El modelo cambió después de alinear el lote. Repite el procesamiento.');
+          if(report.scale){
+            const file=job.output==='points'?model:await fs.openAsBlob(path.join(job.dir,'points.ply'));
+            report.support=await cloudSupport(file,report);
+          }
+          const revision=job.revision+1;
+          const receipt=survey.receipt({...plan,id,revision,geometry,pending:report.pending,
+            pairs:report.rows.map(r=>[r.role,r.meters,r.model??null])});
+          const saved=await evidence.seal({...metadata,...report,poses,receipt,revision,evaluated:new Date().toISOString()});
+          req.studioWriteGuard();
+          if(job.cancelled)fail(404,'El lote ya no está disponible.');
+          const folder=path.join(job.dir,'reviews');
+          await fsp.mkdir(folder,{recursive:true,mode:0o700});
+          const target=path.join(folder,revision+'.json');
+          try{
+            await fsp.writeFile(target,JSON.stringify(saved),{mode:0o600});
+            req.studioWriteGuard();
+            if(job.cancelled)fail(404,'El lote ya no está disponible.');
+          }catch(e){await fsp.unlink(target).catch(()=>{});throw e;}
+          Object.assign(job,{revision,receipt,saved});
+          return send(saved);
+        }finally{job.saving=false;if(job.cancelled)await remove(job.dir);}
       }
       if(method!=='GET')fail(405,'Operación no disponible.');
       if(action==='archive')return download(res,file,'captura-'+id+'.zip','application/zip');
@@ -578,4 +640,4 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
   return {handle,close(){clearInterval(expiry);for(const job of jobs.values())cancel(job);}};
 }
 
-module.exports={createPhotoJobs,train,visualModel,fittedRoute,imageType,pixelsOnly};
+module.exports={cloudSupport,createPhotoJobs,train,visualModel,fittedRoute,imageType,pixelsOnly};

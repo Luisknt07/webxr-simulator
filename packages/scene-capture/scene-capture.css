@@ -181,6 +181,15 @@
 .scan-options button:disabled { opacity:.56; cursor:default; }
 .scan-options div { display:flex; gap:8px; }
 .scan-options div.scan-routes { flex-wrap:wrap; gap:0; }
+.scan-options .scan-exports button { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:359px){.scan-options .scan-exports { flex-direction:column; }}
+.survey-field fieldset { min-width:0; border:1px solid #466573; margin:8px 0; padding:10px; border-radius:8px; }
+.survey-field textarea { box-sizing:border-box; width:100%; padding:8px; resize:vertical; font:14px/1.5 monospace; color:inherit; background:#0d202b; }
+.survey-field summary { padding:8px 0; }
+.survey-field details { border-top:1px solid #466573; }
+.survey-compare { overflow-wrap:anywhere; min-width:0; }
+.survey-compare input { max-width:100%; }
+.survey-compare small,.survey-compare strong { display:block; }
 .scan-options .scan-routes button { text-align:left; overflow-wrap:anywhere; }
 .scan-options .scan-routes button:disabled { color:#9cffe1; border-color:#6fb8b7; opacity:1; }
 @media(min-width:761px) and (min-height:521px) {

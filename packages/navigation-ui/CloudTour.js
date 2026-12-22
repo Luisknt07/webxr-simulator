@@ -447,7 +447,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   hidePanel.title='Ocultar ajustes';hidePanel.setAttribute('aria-label',hidePanel.title);
   const options=node(panel,'div',undefined,'scan-fields');
   const details=node(options,'small',defaultTitle);
-  let geometry;
+  let geometry,refreshReceipt;
   if(edit&&openGeometry){
     geometry=action(options,'Editar geometría',()=>{
       if(!ready||failed||capture||closeGeometry)return;
@@ -466,6 +466,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
               if(!adjust){restore();return reason;}
               director.review();message('Revisa la ruta en Simulación 3D antes de guardar.');
             }else message('Geometría aplicada. Guarda el recorrido para conservar los cambios.');
+            refreshReceipt?.();
           },
           closed:()=>{closeGeometry=null;}
         });
@@ -610,7 +611,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     }
   },'scan-export');
   download.disabled=true;
-  function change(key,val){data[key]=val;engine?.update();}
+  function change(key,val){data[key]=val;if(key==='up')refreshReceipt?.();engine?.update();}
   let save,add;
   if(edit){
     add=action(options,'+ Guardar vista actual',()=>{
@@ -659,14 +660,21 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     const receipt=data.survey;
     if(receipt){
       const {validation:v}=receipt;
-      node(rules,'strong',cloud.surveyStates[receipt.result]);
+      const status=node(rules,'strong',cloud.surveyStates[receipt.result]);
+      refreshReceipt=()=>{
+        cloud.reviewGeometry(data);
+        status.textContent=cloud.surveyStates[receipt.result];
+        if(receipt.changed)message('La geometría cambió. Las medidas pasan a ser orientativas.');
+      };
       node(rules,'small',receipt.site+' · Revisión '+receipt.revision+' · '+v.count+' / '+v.planned+
         ' controles · Tolerancia '+receipt.toleranceMm+' mm'+(v.count?' · Máximo '+v.maxMm.toFixed(2)+' mm':''));
     }
     if(receipt?.result==='passed'){
-      node(rules,'small','Escala del ajuste · '+receipt.scale.toPrecision(8)+' m por unidad de la captura');
+      node(rules,'small','Escala del ajuste original · '+receipt.scale.toPrecision(8)+' m por unidad de la captura');
     }else{
-      select(rules,'Unidad de la captura',{'1':'Metro','0.01':'Centímetro','0.001':'Milímetro','0.3048':'Pie'},
+      const choices={'1':'Metro','0.01':'Centímetro','0.001':'Milímetro','0.3048':'Pie'};
+      if(receipt?.changed&&!choices[data.units])choices[data.units]='Ajuste anterior · Orientativo';
+      select(rules,'Unidad de la captura',choices,
         data.units,v=>change('units',Number(v))).name='cloud-units';
       if(receipt)node(rules,'small','Escala sin validar. Las distancias de esta visita son orientativas.');
     }

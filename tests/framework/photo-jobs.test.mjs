@@ -363,8 +363,24 @@ test('A complete batch runs once, can be recovered from the panel and removes in
   await send('DELETE','/'+id);
 });
 
+test('cloud sampling looks across cell borders, keeps absent measurements distinct and never moves marks',async()=>{
+  const header='ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nend_header\n';
+  const points=new Blob([header,new Float32Array([.014,0,0,.011,0,0,.009,0,0])]);
+  const report={scale:2,plan:{toleranceMm:10},targets:[
+    {id:'A',point:[.0105,0,0]},{id:'B',point:[.03,0,0]},
+    {id:'C',point:[.018,0,0]},{id:'D',reason:'Sin posición'}]};
+  const snapshot=structuredClone(report),result=await pipeline.cloudSupport(points,report);
+  assert.equal(result.tested,3);assert.equal(result.nearby,2);
+  assert(Math.abs(result.distances[0].nearestMm-1)<.001);
+  assert.equal(result.distances[1].nearestMm,null);
+  assert(Math.abs(result.distances[2].nearestMm-8)<.001);
+  assert.deepEqual(report,snapshot);
+  assert.equal(await pipeline.cloudSupport(points,{...report,scale:null}),undefined);
+});
+
 test('only an owner can inspect an opted-in job and the server locks the plan across review revisions',async t=>{
   const {send,dataDir}=service(t,async job=>{
+    fs.writeFileSync(job.file,'ply model');
     fs.writeFileSync(path.join(job.dir,'capture.zip'),Buffer.concat([Buffer.alloc(37),jpeg,Buffer.alloc(11)]));
     job.poses=[{index:0,width:1024,height:768}];job.stations={0:{offset:37,size:jpeg.length}};
     job.stats={coverage:{weak:[],missing:[]}};job.result={photos:[],views:[],size:10};
@@ -379,7 +395,7 @@ test('only an owner can inspect an opted-in job and the server locks the plan ac
   for(let i=0;i<5;i++)await send('POST',url+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
   const dir=path.join(dataDir,'photo-jobs',id);
   for(let i=0;i<80&&fs.existsSync(path.join(dir,'input'));i++)await wait(20);
-  assert.deepEqual(fs.readdirSync(dir),['capture.zip']);
+  assert.deepEqual(fs.readdirSync(dir).sort(),['capture.zip','points.ply']);
   for(const route of ['/review','/station-0','/archive']){
     await assert.rejects(send('GET',url+route,null,'bob'),e=>e.status===404);
   }
@@ -404,7 +420,17 @@ test('only an owner can inspect an opted-in job and the server locks the plan ac
   assert.deepEqual({status:200,...restored.saved},saved);
   assert.equal(restored.saved.issues[0].note,'Falta la esquina');
   const job=(await send('GET')).job;
-  assert(!job.poses&&!job.draft);assert.deepEqual(job.receipt,saved.receipt);
+  assert(!job.poses&&!job.draft&&!job.saved);assert.deepEqual(job.receipt,saved.receipt);
+  const second=await submit({...draft,revision:1,issues:[]});
+  assert.notEqual(second.reportSha256,saved.reportSha256);
+  assert.deepEqual(await send('GET',url+'/review-1'),saved);
+  assert.deepEqual(await send('GET',url+'/review-2'),second);
+  await assert.rejects(send('GET',url+'/review-3'),e=>e.status===404);
+  await assert.rejects(send('GET',url+'/review-1',null,'bob'),e=>e.status===404);
+  await assert.rejects(send('POST',url+'/review-1',draft),e=>e.status===405);
+  fs.writeFileSync(path.join(dir,'points.ply'),'other ply');
+  await assert.rejects(submit({...draft,revision:2}),e=>e.status===409&&/modelo cambió/.test(e.message));
+  assert.deepEqual(await send('GET',url+'/review-2'),second);
   await send('DELETE',url);
   await assert.rejects(send('GET',url+'/review'),e=>e.status===404);
 });

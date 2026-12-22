@@ -420,6 +420,21 @@ async function verifyScanner(b,fixture) {
   await b.until(()=>b.evaluate('window.savedTwin?.size>1000'),'Expected an STWIN file with original images.',20000);
   await b.call(()=>document.querySelector('.scan-model header button').click());
   await press('scan-project');
+  const sheet=await b.call(()=>{
+    const form=document.querySelector('.survey-field fieldset');
+    form.closest('.survey-field').open=true;form.parentElement.open=true;
+    const error=form.querySelector('[name=survey-tolerance]'),mode=form.querySelector('[name=survey-source]');
+    const initial=error.value;
+    error.value=12;mode.value='field';mode.dispatchEvent(new Event('change'));
+    const result={initial,current:error.value,meta:!form.querySelector('section').hidden,
+      width:form.closest('dialog').scrollWidth-form.closest('dialog').clientWidth,
+      reports:document.querySelectorAll('.survey-compare input[type=file]').length};
+    mode.value='trial';mode.dispatchEvent(new Event('change'));
+    form.parentElement.open=form.closest('.survey-field').open=false;
+    return result;
+  });
+  assert.equal(sheet.initial,'');assert.equal(sheet.current,'');
+  assert(sheet.meta&&sheet.width<=1&&sheet.reports===2);
   await b.call(()=>{
     const dt=new DataTransfer(),input=document.querySelector('[name=open-scan-twin]');
     dt.items.add(window.savedTwin);delete window.savedTwin;
