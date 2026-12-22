@@ -60,15 +60,26 @@ export function planSphere(h,v){
   // Arrange overlapping bands in angle space. The poles have their own
   // targets, even if a tall frame from a lower band appears to include them.
   const bands=Math.ceil(90/(.70*v)),points=[];
-  for(let i=0;i<=bands;i++){
-    const pitch=90*i/bands;
+  // Follow contiguous sweeps. Start each row near the end of the last one
+  // instead of crossing the entire sphere between the upper and lower rows.
+  let heading=0;
+  for(const sign of [1,-1])for(let i=sign===1?0:1;i<=bands;i++){
+    const pitch=sign*90*i/bands;
     const n=i===bands?1:Math.max(3,Math.ceil(360*Math.cos(pitch*rad)/(.69*h)));
-    for(const sign of i?[1,-1]:[1])for(let k=0;k<n;k++){
-      const yaw=wrap(360*k/n);
-      points.push({yaw,pitch:pitch*sign,axis:ray(yaw,pitch*sign),band:i*sign});
+    const start=Math.round(heading*n/360);
+    for(let k=0;k<n;k++){
+      const yaw=n===1?heading:wrap(360*(start+k)/n);
+      points.push({yaw,pitch,axis:ray(yaw,pitch),band:i*sign});
+      heading=yaw;
     }
   }
   return points;
+}
+
+// A live sensor is never a request to select another target. Advance only
+// when the caller releases the current one after a save or explicit action.
+export function chooseTarget(pending,locked){
+  return locked??pending[0];
 }
 
 export function pendingTargets(plan,poses){
@@ -77,15 +88,20 @@ export function pendingTargets(plan,poses){
     dot(front,t.axis)>Math.cos(rad*Math.min(12,Math.min(poses[i][4],poses[i][5])*.29))));
 }
 
-export function chooseTarget(pending,front,last){
-  if(!pending.length)return;
-  // A small hysteresis keeps an aim from bouncing between adjacent rows.
-  let best,score=Infinity;
-  for(const t of pending){
-    const cost=angle(t.axis,front)+(last&&last.band!==t.band?14:0)-(last===t?9:0);
-    if(cost<score){best=t;score=cost;}
+// The target is the screen origin. Only the white ring follows the phone.
+// Compress large errors so it always stays in view. The dead zone and
+// damping are visual only. The shutter and archive always use raw poses.
+export function ringOffset(cam,goal,limit,tolerance,prior,now){
+  const {x,y,error}=project(cam,goal.axis);
+  const norm=Math.hypot(x,y)||1;
+  const center=error<tolerance*(prior?.center ? .7 : .48);
+  const distance=center?0:limit*Math.min(1,Math.max(.1,(error-tolerance*.35)/30));
+  let dx=-x/norm*distance,dy=-y/norm*distance;
+  if(prior&&!center&&now-prior.time<500){
+    const weight=1-Math.exp(-Math.max(1,now-prior.time)/80);
+    dx=prior.dx+(dx-prior.dx)*weight;dy=prior.dy+(dy-prior.dy)*weight;
   }
-  return best;
+  return {dx,dy,center,time:now};
 }
 
 // Propose photographs that look along the same axis from DIFFERENT stations.
@@ -192,7 +208,7 @@ export class SphereMap{
     return {axis:ray(yaw,pitch),yaw,pitch,gap:true};
   }
 
-  // Draw the stored directions just beyond the actual, uncropped video frame.
+  // Draw the saved directions around a locked optical frame.
   // Low resolution here is intentional. The archive retains the sensor files.
   view(data,w,h,camera,frameWidth,frameHeight){
     const {front:f,right:r,up:u,tx,ty}=camera;
@@ -204,10 +220,30 @@ export class SphereMap{
       for(let i=0;i<w;i++,d+=4){
         const q=(i+.5-w/2)*sx;
         const x=a+r[0]*q,y=b+r[1]*q,z=c+r[2]*q;
-        const col=(Math.floor((Math.atan2(x,y)/(Math.PI*2)+.5)*W))%W;
-        const row=Math.min(H-1,Math.floor((.5-Math.atan2(z,Math.sqrt(x*x+y*y))/Math.PI)*H));
-        const k=4*(row*W+col);
-        data[d]=src[k];data[d+1]=src[k+1];data[d+2]=src[k+2];data[d+3]=src[k+3];
+        const col=(Math.atan2(x,y)/(Math.PI*2)+.5)*W;
+        const row=(.5-Math.atan2(z,Math.sqrt(x*x+y*y))/Math.PI)*H;
+        const k=4*(Math.min(H-1,Math.floor(row))*W+Math.floor(col)%W);
+        // Smooth only inside saved patches. Never paint a hole with a
+        // neighbour's colour, even where the spherical texture wraps.
+        if(!src[k+3]){
+          data[d]=data[d+1]=data[d+2]=data[d+3]=0;
+          continue;
+        }
+        const x0=Math.floor(col-.5),y0=Math.floor(row-.5);
+        const left=(x0+W)%W,right=(x0+1)%W;
+        const top=W*Math.max(0,y0),bottom=W*Math.min(H-1,y0+1);
+        const tl=4*(top+left),tr=4*(top+right),bl=4*(bottom+left),br=4*(bottom+right);
+        data[d+3]=255;
+        if(src[tl+3]&&src[tr+3]&&src[bl+3]&&src[br+3]){
+          const fx=col-.5-x0,fy=row-.5-y0;
+          for(let m=0;m<3;m++){
+            const upper=src[tl+m]*(1-fx)+src[tr+m]*fx;
+            const lower=src[bl+m]*(1-fx)+src[br+m]*fx;
+            data[d+m]=upper*(1-fy)+lower*fy;
+          }
+        }else{
+          data[d]=src[k];data[d+1]=src[k+1];data[d+2]=src[k+2];
+        }
       }
     }
   }

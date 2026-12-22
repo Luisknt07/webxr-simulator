@@ -173,7 +173,7 @@ function mountCamera(session,ui){
     const guided=session.automaticFlow&&(modes.value==='auto'||modes.value==='video');
     if(modes.value==='sphere'){
       intro.textContent='Guía 360°';
-      description.textContent='Gira en el sitio. Centra el punto y mantén el móvil quieto para cada foto. Abre el mapa para cambiar de posición y captar profundidad. Sin sensor, se activa el barrido libre.';
+      description.textContent='Gira el móvil hasta que el aro blanco rodee el punto amarillo fijo. Mantén el móvil quieto para tomar la foto. El gris indica lo que falta. Sin sensor se activa el barrido libre.';
       return;
     }
     intro.textContent=guided?'Escaneo automático':modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
@@ -185,7 +185,7 @@ function mountCamera(session,ui){
   node('summary','Personalizar captura',more);
   button(more,'Planificar fotos o dron',plan).name='scan-plan-start';
   session.signal.addEventListener('abort',()=>{details.close();details.remove();},{once:true});
-  session.sphere=sphereGuide(session,{node,button,stage,modes,guide,details,shootTarget:ui.shootTarget});
+  session.sphere=sphereGuide(session,{node,button,stage,modes,guide,details,connect,shutter,shootTarget:ui.shootTarget});
   const drawRoom=roomGuide(session,{node,button,stage,details,instructions:more,resolution,refresh});
   let busy=false,live=false,lastLookup=0,routeId=null;
   session.setBusy=(locked,stream,automatic,writing)=>{

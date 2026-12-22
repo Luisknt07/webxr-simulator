@@ -421,33 +421,40 @@
 @media(max-height:660px){.st-guided .room-compass {bottom:34px;padding:4px;}.st-guided .scan-intro {inset:0 0 10%;}.st-guided .scan-intro p{font-size:12px;}}
 @media(max-height:530px) and (orientation:landscape){.st-guided .room-compass {top:7px;bottom:auto;max-width:42%;}.st-guided .scan-recall {display:none;}}
 
-/* Keep the video uncropped. Its physical frame also defines the projection. */
-.st-guided .is-spherical { isolation:isolate; background:#354a59; }
-.st-guided .is-spherical :is(.room-compass,.scan-reference,.scan-recall,.scan-ghost,.st-camera-grid),
-.st-guided .sphere-view[hidden],.st-guided .sphere-view [hidden] { display:none; }
-.st-guided .is-spherical .scan-mini { z-index:4; }
-.st-guided .is-spherical .scan-mini:not(.is-open) { width:96px; }
-.st-guided .is-spherical .scan-mini:not(.is-open)>canvas { height:45px; }
+/* A fixed capture area keeps the target still while the status, number of
+   photos, sensor feedback and asynchronous model preview change. */
+.st-guided.sphere-active[open] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
+.st-guided.sphere-active main { display:block; padding:0; }
+.st-guided.sphere-active main>div,.st-guided.sphere-active aside,
+.st-guided.sphere-active footer :is(select,[name=scan-finish]) { display:none; }
+.st-guided.sphere-active footer { justify-content:center; }
+.st-guided.sphere-active footer>span { line-height:1.3; height:2.6em; overflow:auto; display:grid; align-content:safe center; }
+.st-guided.sphere-active main .is-spherical { height:100%; border-radius:0; isolation:isolate; background:#626262; }
+.st-guided .is-spherical :is(.room-compass,.scan-reference,.scan-recall,.scan-ghost,.st-camera-grid) { display:none; }
+.st-guided .is-spherical .scan-mini:not(.is-open) { z-index:4; width:min(26%,96px); left:50%; transform:translateX(-50%); }
+.st-guided .is-spherical .scan-mini:not(.is-open)>canvas { height:42px; }
 .st-guided .is-spherical .scan-mini:not(.is-open)>small { display:none; }
 .st-guided .is-spherical .scan-mini.is-open { z-index:6; }
-.st-guided .is-spherical :is(.sphere-arrow,.sphere-point) { z-index:5; }
-@media(prefers-reduced-motion:no-preference) {
-  .sphere-point { transition:transform .08s linear; }
-}
-.st-guided .is-spherical>span { z-index:3; }
+.st-guided .is-spherical>span { z-index:3; bottom:clamp(60px,11%,90px); padding:7px 12px; }
 .st-guided .sphere-view { position:absolute; inset:0; pointer-events:none; }
 .st-guided .sphere-view>canvas { z-index:0; }
 .st-guided .is-spherical video,.sphere-frame,.sphere-view>img {
-  position:absolute; z-index:1; margin:auto; inset:0; width:var(--sphere-w,76%); height:var(--sphere-h,76%); object-fit:contain;
+  position:absolute; z-index:1; margin:auto; inset:0; width:var(--sphere-w,69%); height:var(--sphere-h,62%); object-fit:contain;
 }
-.sphere-frame { z-index:2; outline:1px solid #ffffffe6; box-shadow:0 0 0 100vmax #091b2a30; }
+.st-guided .is-spherical:not(.sphere-aligning) video {
+  inset:8px 8px auto auto; width:min(26%,104px); height:clamp(58px,18%,136px); z-index:3;
+  background:#162127; border-radius:8px; outline:1px solid #fff9;
+}
+.sphere-live { position:absolute; z-index:4; right:12px; top:12px; font-size:11px; padding:2px 6px; border-radius:4px; background:#0a182ace; color:white; }
+.sphere-frame { z-index:2; outline:1px solid #ffffffd9; }
 .sphere-view>img { z-index:1; opacity:.48; }
 .sphere-reticle,.sphere-point,.sphere-arrow {
-  position:absolute; z-index:2; top:50%; left:50%; transform:translate(-50%,-50%); box-sizing:border-box;
-  filter:drop-shadow(0 1px 2px #081118c9); color:white;
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); box-sizing:border-box;
+  filter:drop-shadow(0 1px 2px #081118aa); color:white;
 }
-.sphere-reticle {
-  width:clamp(46px,9vmin,70px); aspect-ratio:1; border-radius:50%;
+.sphere-reticle { z-index:5; width:clamp(56px,18vmin,84px); aspect-ratio:1; border-radius:50%; }
+@media(prefers-reduced-motion:no-preference){
+  .sphere-reticle { transition:transform .1s linear; }
 }
 .sphere-reticle::before {
   content:""; position:absolute; inset:-5px; border-radius:50%;
@@ -459,25 +466,36 @@
   background:conic-gradient(#51ffbf var(--hold,0deg),#fff 0);
   mask:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2px));
 }
-.sphere-point { background:#ffae22; border:2px solid white; border-radius:50%; width:19px; height:19px; }
-.sphere-arrow { font:700 28px/36px system-ui; width:36px; text-align:center; border-radius:50%; background:#0b2532e6; color:#ffbd42; }
+.sphere-point { z-index:4; background:#ffb126; border:1px solid #ffd47b; border-radius:50%; width:clamp(22px,7.5vmin,34px); aspect-ratio:1; }
+.sphere-arrow { font:700 28px/36px system-ui; width:36px; text-align:center; border-radius:50%; background:#142737d9; }
 .saved .sphere-reticle::after { background:#65ffc9; }
-.saved .sphere-reticle::before { content:'✓'; mask:none; text-align:center; color:#65ffc9; background:none; font:bold 25px system-ui; display:grid; place-items:center; }
+.saved .sphere-reticle::before { content:'✓'; mask:none; text-align:center; color:#122e2c; background:none; font:bold 20px system-ui; display:grid; place-items:center; }
 .st-guided .sphere-view button { position:absolute; z-index:3; pointer-events:auto; }
-.st-guided .sphere-view .sphere-badge { top:7px; left:7px; padding:4px; width:100px; color:#bcffed; background:#092330f2; font-size:12px; border:1px solid #68aaa0; }
+.st-guided .sphere-view .sphere-badge { top:7px; left:7px; padding:4px; width:min(30%,100px); color:#bcffed; background:#092330f2; font-size:12px; border:1px solid #68aaa0; }
 .st-guided main .sphere-badge canvas { position:static; display:block; border-radius:4px; width:100%; height:auto; cursor:pointer; margin-bottom:3px; }
 .st-guided .sphere-view .sphere-tools:not([hidden]) {
-  position:absolute; bottom:44px; left:50%; transform:translateX(-50%); z-index:5;
+  position:absolute; bottom:12px; left:50%; transform:translateX(-50%); z-index:5;
   display:flex; gap:8px; white-space:nowrap;
 }
 .st-guided .sphere-view .sphere-tools button { position:static; min-height:40px; padding:6px 12px; font-size:14px; }
 .st-guided .sphere-view [name=sphere-skip] { color:#edf9fc; background:#0b2532f5; }
 .st-guided .sphere-view :is(.sphere-reticle,.sphere-point) { pointer-events:auto; cursor:pointer; touch-action:manipulation; }
 @media(max-height:650px) {
-  .st-guided .sphere-view .sphere-tools:not([hidden]) { bottom:34px; gap:5px; }
+  .st-guided .sphere-view .sphere-tools:not([hidden]) { bottom:7px; gap:5px; }
   .st-guided .sphere-view .sphere-tools button { padding:4px 7px; font-size:12px; min-height:34px; }
 }
-.st-guided .sphere-view [name=sphere-align] { bottom:39px; left:50%; transform:translateX(-50%); background:#78efd0; color:#082023; }
+@media(max-height:480px){
+  .st-guided .is-spherical>span { bottom:47px; font-size:11px; }
+  .st-guided.sphere-active footer>span { flex-basis:0; }
+}
+.st-guided .is-spherical.sphere-wide .scan-mini:not(.is-open) { left:6px; top:auto; bottom:7px; transform:none; }
+.st-guided .is-spherical.sphere-wide .sphere-tools:not([hidden]) {
+  flex-direction:column; left:auto; right:8px; bottom:8px; transform:none;
+}
+.st-guided .is-spherical.sphere-wide>span {
+  left:7px; bottom:50%; transform:translateY(50%); max-width:26%; padding:4px 6px;
+}
+.st-guided .sphere-view [name=sphere-align] { bottom:12px; left:50%; transform:translateX(-50%); background:#78efd0; color:#082023; }
 .scan-options.sphere-panel { padding:14px; overflow:auto; }
 .sphere-panel canvas { display:block; width:min(100%,45dvh); height:auto; cursor:crosshair; margin:auto; border-radius:6px; }
 .sphere-panel .sphere-actions { flex-wrap:wrap; gap:0 6px; }

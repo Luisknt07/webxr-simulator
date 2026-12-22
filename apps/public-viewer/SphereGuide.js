@@ -1,9 +1,9 @@
 import room from '../../packages/scene-capture/RoomCapture.cjs';
-import {angle,attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,SphereMap} from '../../packages/scene-capture/SphereCapture.mjs';
+import {angle,attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,ringOffset,SphereMap} from '../../packages/scene-capture/SphereCapture.mjs';
 
 // One optical centre per station. Reusing a zone meridian is useful for
 // guidance only. The reconstruction still has to match actual photographs.
-export function sphereGuide(session,{node,button,stage,modes,guide,details,shootTarget}){
+export function sphereGuide(session,{node,button,stage,modes,guide,details,connect,shutter,shootTarget}){
   const requested=()=>modes.value==='sphere';
   const camera=stage.querySelector('video');
   const skin=node('div',undefined,stage);skin.className='sphere-view';skin.hidden=true;
@@ -11,7 +11,10 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
   const border=node('div',undefined,skin);border.className='sphere-frame';
   const ring=node('div',undefined,skin);ring.className='sphere-reticle';
   const point=node('i',undefined,skin);point.className='sphere-point';
-  const arrow=node('i','↑',skin);arrow.className='sphere-arrow';
+  const arrow=node('i','↑',ring);arrow.className='sphere-arrow';
+  const live=node('b','En vivo',skin);live.className='sphere-live';
+  const dialog=stage.closest('.st-guided');
+  const controls=connect.parentElement,afterConnect=connect.nextSibling;
   const tools=node('div',undefined,skin);tools.className='sphere-tools';tools.hidden=true;
   const take=button(tools,'Tomar foto',()=>{if(!writing&&!session.roomPaused)shootTarget();});
   take.name='sphere-take';take.className='primary';
@@ -23,7 +26,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     deferred.add(keyFor(target));
     for(const t of pending)if(angle(target.axis,t.axis)<5)deferred.add(keyFor(t));
     forced=target=steady=null;skip.disabled=take.disabled=true;
-    point.hidden=arrow.hidden=true;ring.style.removeProperty('--hold');
+    arrow.hidden=true;ring.style.removeProperty('--hold');
     delete summary.dataset.count;
   });
   skip.name='sphere-skip';skip.title='Dejar este objetivo pendiente y apuntar a otro';
@@ -83,7 +86,10 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
   button(control,'Zonas y perfiles',()=>{close();session.roomSettings();});
   const free=button(control,'Barrido libre',()=>{close();fallback();});
   free.name='sphere-free';
-  const proceed=button(control,'Continuar',()=>{forced=null;deferred.clear();close();});
+  const proceed=button(control,'Continuar',()=>{
+    if(forced||deferred.size)target=null;
+    forced=null;deferred.clear();close();
+  });
   proceed.className='primary';proceed.name='sphere-continue';
   panel.oncancel=e=>{e.preventDefault();close();};
   panel.onkeydown=e=>e.stopPropagation();
@@ -101,7 +107,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
   node('small','Opcional. Si se desconoce la óptica, el encuadre y el porcentaje son estimados.',setting);
 
   let zone,profile,active=false,state,angles,updated,offset=0,station=1,routeId;
-  let anchor,aligned=true,started=0,writing=false,steady,target,forced;
+  let anchor,aligned=true,started=0,writing=false,steady,target,forced,motion;
   let atlas,saved=[],rendered=[],targets=[],visited=0,pending=[],layout,planKey='',coverageKey='';
   let feedback=0,rejected=false,positioned=false,weak=new Set(),references=0;
   let restoreCount=0,failed=0,source,sourceZone,zoneRows;
@@ -112,7 +118,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     atlas=null;saved=[];rendered=[];pending=[];targets=[];target=forced=steady=null;
     feedback=0;rejected=positioned=false;restoreCount=failed=0;layout=null;coverageKey=planKey='';
     texture.clearRect(0,0,canvas.width,canvas.height);
-    deferred.clear();tools.hidden=true;
+    deferred.clear();tools.hidden=true;motion=null;
     delete summary.dataset.count;point.hidden=arrow.hidden=align.hidden=reference.hidden=true;
     skin.classList.remove('saved');ring.style.removeProperty('--hold');
     summary.textContent='Mapa · 0 %';tile.getContext('2d').clearRect(0,0,160,80);
@@ -149,11 +155,15 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
   function running(on,busy){
     const visible=on&&requested();
     writing=!!busy;
-    if(writing){take.disabled=skip.disabled=true;point.hidden=arrow.hidden=true;}
+    if(writing)take.disabled=skip.disabled=true;
     if(visible===active)return;
     active=visible;
     skin.hidden=!active;
     stage.classList.toggle('is-spherical',active);
+    dialog.classList.toggle('sphere-active',active);
+    if(active)shutter.before(connect);
+    else controls.insertBefore(connect,afterConnect);
+    stage.classList.remove('sphere-aligning','sphere-wide');
     started=performance.now();steady=null;positioned=false;
     if(active){
       tools.hidden=point.hidden=arrow.hidden=true;
@@ -197,7 +207,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
       restoreCount--;
       if(!restoreCount||restoreCount%5===0){
         texture.putImageData(new ImageData(atlas.pixels,atlas.width,atlas.height),0,0);
-        planKey='';delete summary.dataset.count;
+        planKey='';layout=null;delete summary.dataset.count;
         if(panel.open)paintPanel();
       }
     }
@@ -222,7 +232,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     if(retired.length)void restore(retired,atlas);
     if(changed||!positioned){
       texture.putImageData(new ImageData(atlas.pixels,atlas.width,atlas.height),0,0);
-      planKey='';positioned=true;
+      planKey='';positioned=true;layout=null;
     }
     references=rows.filter(row=>state.depth.has(row.id)).length;
     // A depth window is evidence for its reference only. Skip earlier
@@ -241,7 +251,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     }
   }
   function drawMap(ctx,w,h){
-    ctx.fillStyle='#354a59';ctx.fillRect(0,0,w,h);ctx.drawImage(canvas,0,0,w,h);
+    ctx.fillStyle='#626262';ctx.fillRect(0,0,w,h);ctx.drawImage(canvas,0,0,w,h);
     if(w>200){
       for(const t of pending){
         ctx.beginPath();ctx.arc((t.yaw+180)*w/360,Math.max(4,Math.min(h-4,(90-t.pitch)*h/180)),3.5,0,2*Math.PI);
@@ -285,37 +295,42 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     if(panel.open)panel.close();
     session.roomPaused=false;steady=null;
   }
-  function drawView(video,cameraFrame){
+  function drawView(video,goal,pose){
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h)return;
     const ratio=video.videoWidth/video.videoHeight;
-    const fw=Math.min(w,h*ratio)*.76,fh=fw/ratio;
+    const fw=Math.min(w*.69,h*ratio*.62),fh=fw/ratio;
     if(!layout||layout.w!==w||layout.h!==h||layout.ratio!==ratio){
-      const scale=Math.min(1,320/Math.max(w,h));
+      const scale=Math.min(1,640/Math.max(w,h));
       surround.width=Math.max(1,Math.round(w*scale));surround.height=Math.max(1,Math.round(h*scale));
-      layout={w,h,fw,fh,ratio,screen:background.createImageData(surround.width,surround.height)};
+      const wide=w>=520&&h<365;
+      stage.classList.toggle('sphere-wide',wide);
+      layout={w,h,fw,fh,ratio,wide,screen:background.createImageData(surround.width,surround.height)};
       for(const item of [border,camera,reference]){
         item.style.setProperty('--sphere-w',fw+'px');
         item.style.setProperty('--sphere-h',fh+'px');
       }
     }
+    // Reproject committed photos once per target. Unobserved rays are
+    // transparent over the grey stage, never filled from the live video.
+    const pivot=goal?[station,goal.yaw,goal.pitch,0,pose[4],pose[5]]:saved.at(-1)?.sphere||pose;
+    const key=pivot.join('/');
+    if(layout.projection===key)return;
+    layout.projection=key;
     const image=layout.screen;
-    atlas.view(image.data,image.width,image.height,cameraFrame,fw*image.width/w,fh*image.height/h);
+    atlas.view(image.data,image.width,image.height,frame(pivot),fw*image.width/w,fh*image.height/h);
     background.putImageData(image,0,0);
   }
-  function cue(cameraFrame,goal){
-    const p=project(cameraFrame,goal.axis);
-    const {fw,fh,w,h}=layout;
-    const dx=p.x*fw/2,dy=p.y*fh/2;
-    // Keep downward cues clear of the manual shutter on short phones.
-    const bottom=Math.max(24,Math.min(.29*h,tools.offsetTop-h/2-21));
-    const shrink=Math.max(1,Math.abs(dx)/(.36*w),Math.abs(dy)/(dy>0?bottom:.29*h));
-    const edge=shrink>1||p.error>=89;
-    point.hidden=edge;arrow.hidden=!edge;
-    const el=edge?arrow:point;
-    el.style.transform='translate(-50%,-50%) translate('+dx/shrink+'px,'+dy/shrink+'px)'+
-      (edge?' rotate('+(Math.atan2(dy,dx)+Math.PI/2)+'rad)':'');
-    return Math.abs(dx)>Math.abs(dy)?dx<0?'Gira a la izquierda':'Gira a la derecha':dy<0?'Apunta más arriba':'Apunta más abajo';
+  function cue(cam,goal,tolerance,now){
+    const {w,h}=layout;
+    const limit=Math.max(36,Math.min(w*.36,h*.32,h/2-(layout.wide?42:101)));
+    motion=ringOffset(cam,goal,limit,tolerance,motion,now);
+    const {dx,dy}=motion;
+    ring.style.transform='translate(-50%,-50%) translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)';
+    const far=Math.hypot(dx,dy)>(arrow.hidden?49:41);
+    arrow.hidden=!far;
+    if(far)arrow.style.transform='translate(-50%,-50%) rotate('+(Math.atan2(-dy,-dx)+Math.PI/2)+'rad)';
+    return Math.abs(dx)>Math.abs(dy)?dx>0?'Gira a la izquierda':'Gira a la derecha':dy>0?'Apunta más arriba':'Apunta más abajo';
   }
   function sample(video,track,info,now,tap=false){
     if(!active||state?.manual||!state?.enabled||profile!=='room'||session.cursor!==null)return fallback();
@@ -330,7 +345,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     }
     if(!angles)return {hint:'Mira al frente',status:'Buscando orientación del móvil…'};
     if(now-updated>1600){
-      steady=null;tools.hidden=point.hidden=arrow.hidden=true;
+      steady=null;tools.hidden=!target;take.disabled=true;skip.disabled=writing;ring.style.removeProperty('--hold');
       return {hint:'Mueve un poco el móvil',status:'Orientación en pausa · Puedes cambiar a Libre desde el mapa.'};
     }
     const manual=horizontal.valueAsNumber;
@@ -341,9 +356,12 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     const pose=[station,...angles,...fov];
     if(!room.validSphere(pose))return fallback('Encuadre demasiado estrecho · Barrido libre activo.');
     const cam=frame(pose);
-    prepare();drawView(video,cam);
+    prepare();
+    stage.classList.toggle('sphere-aligning',!aligned);
     reference.hidden=align.hidden=aligned;
+    live.hidden=!aligned;
     if(!aligned){
+      drawView(video,null,pose);
       tools.hidden=true;
       const tilt=anchor.sphere[2]-angles[1];
       align.disabled=Math.abs(tilt)>12;
@@ -367,30 +385,34 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     }
     const prior=target;
     const available=deferred.size?pending.filter(t=>!deferred.has(keyFor(t))):pending;
-    target=forced||chooseTarget(available,cam.front,target);
-    if(prior!==target)rejected=false;
+    target=forced||chooseTarget(available,target);
+    if(prior!==target){rejected=false;motion=null;steady=null;}
+    const hit=now<feedback;
+    drawView(video,hit?null:target,pose);
+    if(!layout)return {hint:'Ajustando la vista',status:''};
     if(prior!==target||!summary.dataset.count||summary.dataset.count!==String(saved.length)){
       summary.dataset.count=String(saved.length);
       drawMap(tile.getContext('2d'),160,80);
       summary.textContent='Mapa · '+atlas.percent+' %';
       preview.setAttribute('aria-label','Abrir mapa de la posición '+station+' · '+atlas.percent+' % de cobertura fotográfica estimada');
     }
-    const hit=now<feedback;
+    point.hidden=!target&&!hit;
     skin.classList.toggle('saved',hit);
-    tools.hidden=!target||hit;
-    skip.disabled=writing;
-    const status='Posición '+station+' · '+visited+'/'+targets.length+' objetivos · '+references+' ref. con profundidad';
+    tools.hidden=!target;
+    skip.disabled=writing||hit;
+    if(hit)take.disabled=true;
+    const status='Posición '+station+' · '+visited+'/'+targets.length+' objetivos · '+references+' con profundidad';
     if(!target&&restoreCount)return {hint:'Recuperando el mapa…',status:restoreCount+' fotos pendientes'};
     if(!target||hit){
-      point.hidden=arrow.hidden=true;
+      arrow.hidden=true;motion=null;ring.style.removeProperty('transform');
       ring.style.removeProperty('--hold');
       if(hit)return {hint:'✓ Foto guardada',status};
       if(pending.length)return {hint:'Mapa → Retomar pendientes',status:'Quedan '+pending.length+' objetivos por fotografiar.'};
       return {hint:'Toca el mapa para cambiar de posición',status:station===1?'Vuelta completa · Desplázate para captar profundidad.':'Refuerzo terminado · Revisa el mapa o añade otra posición.'};
     }
-    const direction=cue(cam,target);
-    const width=Math.min(...fov);
-    const stable=hold(steady,cam,target,now,Math.min(7,width*.17));
+    const width=Math.min(...fov),tolerance=Math.min(7,width*.17);
+    const direction=cue(cam,target,tolerance,now);
+    const stable=hold(steady,cam,target,now,tolerance);
     const alignedNow=stable.reason!=='align';
     const canTap=stable.miss<=Math.min(10,width*.24)&&info.manual;
     take.disabled=writing||!canTap;
@@ -407,7 +429,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details,shoot
     feedback=performance.now()+(ok?460:0);steady=null;rejected=!ok;
     if(!ok)return;
     if(target)deferred.delete(keyFor(target));
-    forced=null;
+    target=forced=null;motion=null;
     if(haptic.checked&&typeof navigator.vibrate==='function'){
       try{navigator.vibrate(28);}catch{/* Optional on supported phones. */}
     }

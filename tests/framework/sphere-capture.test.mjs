@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,SphereMap,stationLinks} from '../../packages/scene-capture/SphereCapture.mjs';
+import {attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,ringOffset,SphereMap,stationLinks} from '../../packages/scene-capture/SphereCapture.mjs';
 import room from '../../packages/scene-capture/RoomCapture.cjs';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import {depthReferences} from '../../packages/scene-capture/CaptureGuide.mjs';
@@ -68,6 +68,40 @@ test('A sparse but sharp indoor edge can advance the sphere even with low averag
   assert(quality.retryPhoto({edge:14,bright:.55,dark:0},null,true));
 });
 
+test('A target survives sensor motion, fresh plans and delayed analysis until explicitly released',()=>{
+  const plan=planSphere(60,48),target=chooseTarget(plan);
+  assert.equal(target.yaw,0);
+  assert.equal(target.pitch,0);
+  for(const [i,t] of plan.entries()){
+    assert.equal(chooseTarget(plan.slice(i+1),target),target);
+    const cursor=ringOffset(frame(pose(t.yaw,t.pitch)),target,100,6,null,200);
+    assert(Math.hypot(cursor.dx,cursor.dy)<=100.001);
+  }
+  const next=chooseTarget(pendingTargets(plan,[pose()]));
+  assert.equal(next.yaw,40);assert.equal(next.pitch,0);
+  assert.deepEqual([...new Set(plan.map(t=>t.band))],[0,1,2,3,-1,-2,-3]);
+  assert.equal(chooseTarget(plan.slice(1)),next);
+  assert.equal(chooseTarget(plan),target);
+});
+
+test('Only the ring moves, follows the camera and settles at the fixed centre under hand tremor',()=>{
+  const goal=planSphere(60,48)[0];
+  const offset=(yaw,pitch,prev)=>ringOffset(frame(pose(yaw,pitch)),goal,90,6,prev,105);
+  assert(offset(24,0).dx>0);
+  assert(offset(-24,0).dx<0);
+  assert(offset(0,24).dy<0);
+  assert(offset(0,-24).dy>0);
+  let previous;
+  for(const jitter of [0,.7,-1.5,2.8,-.6,1.2]){
+    previous=offset(jitter,.5,previous);
+    assert.equal(Math.hypot(previous.dx,previous.dy),0);
+  }
+  const side=offset(27,0);
+  const eased=ringOffset(frame(pose(9)),goal,90,6,side,200);
+  assert(eased.dx>offset(9,0).dx&&eased.dx<side.dx);
+  assert.equal(hold(null,frame(pose(15)),goal,10,6).reason,'align');
+});
+
 test('The hold timer resets on motion, roll, target changes and background pauses',()=>{
   const t=planSphere(60,48)[0],a=frame(pose()),first=hold(null,a,t,0,6);
   assert.equal(hold(first,a,t,240,6).progress,1);
@@ -109,13 +143,28 @@ test('Missing ceiling remains visible and can be targeted even after most pictur
   for(const p of poses)map.add(p,red);
   const left=pendingTargets(plan,poses);
   assert.equal(left.length,1);
-  assert.equal(chooseTarget(left,ray(0,0)).pitch,90);
+  assert.equal(chooseTarget(left).pitch,90);
   const percent=map.percent;
   assert(percent>=95&&percent<100);
   assert(map.gap().pitch>80);
   map.add(poses[0],red);assert.equal(map.percent,percent);
   map.add(pose(0,90),red);assert.equal(map.percent,100);
-  assert.equal(chooseTarget([],ray(0,0)),undefined);
+  assert.equal(chooseTarget([]),undefined);
+});
+
+test('The preview filters saved colours across the seam without brightening an unobserved ray',()=>{
+  const map=new SphereMap(),{width:w,height:h,pixels}=map;
+  const result=new Uint8ClampedArray(4);
+  const look=yaw=>map.view(result,1,1,frame(pose(yaw)),1,1);
+  for(const row of [h/2-1,h/2]){
+    pixels.set([220,80,40,255],4*(row*w+w-1));
+    pixels.set([20,160,60,255],4*row*w);
+  }
+  look(180);
+  assert.deepEqual([...result],[120,120,50,255]);
+  look(-180+1.1*360/w);
+  assert.deepEqual([...result],[0,0,0,0]);
+  assert.equal(map.percent,0);
 });
 
 test('The surrounding preview projects only the observed rays, with no double counting at the seam',()=>{

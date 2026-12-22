@@ -150,16 +150,36 @@ async function verifyGuidedCapture(b,press,captured){
   await count(1);
   const first=await b.evaluate('document.querySelector(".sphere-badge b").textContent');
   assert.match(first,/Mapa · [1-9]/);
-  assert(await b.call(()=>{
-    const frame=document.querySelector('.sphere-frame').getBoundingClientRect();
-    const video=document.querySelector('.st-scanner video').getBoundingClientRect();
-    const target=document.querySelector('.sphere-reticle').getBoundingClientRect();
-    window.showFrame(1);
-    return frame.width>110&&Math.abs(frame.left-video.left)<1&&Math.abs(frame.height-video.height)<1&&
-      Math.abs(target.x+target.width/2-video.x-video.width/2)<1&&Math.abs(target.y+target.height/2-video.y-video.height/2)<1;
-  }));
+  const placement=()=>b.call(()=>{
+    const stage=document.querySelector('.is-spherical'),box=stage.getBoundingClientRect();
+    const rect=sel=>stage.querySelector(sel).getBoundingClientRect();
+    const frame=rect('.sphere-frame'),spot=rect('.sphere-point'),ring=rect('.sphere-reticle'),live=rect('video');
+    const canvas=stage.querySelector('.sphere-view>canvas'),{width,height}=canvas;
+    const pixels=canvas.getContext('2d').getImageData(0,0,width,height).data;
+    return {
+      x:spot.x+spot.width/2,y:spot.y+spot.height/2,ringX:ring.x+ring.width/2,
+      midX:box.x+box.width/2,midY:box.y+box.height/2,visible:spot.width>0&&spot.height>0,
+      framed:frame.width>110&&live.width<frame.width&&live.left>spot.right,
+      grey:getComputedStyle(stage).backgroundColor,
+      uncovered:pixels[4*(Math.floor(height/2)*width+Math.floor(width/2))+3]===0,
+      saved:pixels.some((v,i)=>i%4===3&&v===255)
+    };
+  });
   // A different picture with the same orientation cannot advance the sphere.
+  await b.call(()=>{window.showFrame(1);});
   await b.call(()=>new Promise(done=>setTimeout(done,950)));
+  const start=await placement();
+  assert(start.visible&&start.framed&&Math.abs(start.x-start.midX)<1&&Math.abs(start.y-start.midY)<1);
+  assert.equal(start.grey,'rgb(98, 98, 98)');
+  assert(start.uncovered&&start.saved&&start.ringX<start.x);
+  assert.equal(await b.evaluate('document.querySelectorAll(".scan-track button").length'),1);
+  // Turning past target 2 to the next azimuth must not swap targets or
+  // capture. The ring changes sides while the yellow dot stays put.
+  await b.call(()=>{window.spherePose.alpha=280;});
+  await b.call(()=>new Promise(done=>setTimeout(done,700)));
+  const past=await placement();
+  assert(past.visible&&past.ringX>past.x&&Math.abs(start.x-past.x)<1&&Math.abs(start.y-past.y)<1);
+  assert(past.uncovered&&past.saved);
   assert.equal(await b.evaluate('document.querySelectorAll(".scan-track button").length'),1);
   // Aiming close to the second target enables the independent tap path.
   await b.call(()=>{window.spherePose.alpha=328.5;});
