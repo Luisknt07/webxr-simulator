@@ -71,6 +71,41 @@ export function scanPanorama(map,group,stations){
   return textureShell(group,center,radius,cols,depth);
 }
 
+// Reproject the current shell into each original view. Near objects can
+// hide large parts of the room from the central ray, even on a short walk.
+// Use a low resolution coverage buffer, never a plane behind the geometry.
+function coverageBuffer(layers,camera){
+  const {width,height,focal,transform:{offset,basis}}=camera;
+  const scale=176/Math.max(width,height),w=Math.round(width*scale),h=Math.round(height*scale);
+  const mask=new Uint8Array(w*h);
+  for(const {positions:p,triangles:t} of layers){
+    if(!t.length)continue;
+    const x=new Float32Array(p.length/3),y=new Float32Array(x.length);
+    for(let i=0;i<x.length;i++){
+      const a=p[3*i]-offset[0],b=p[3*i+1]-offset[1],c=p[3*i+2]-offset[2];
+      const depth=-(a*basis[0][2]+b*basis[1][2]+c*basis[2][2]);
+      if(depth<=0){x[i]=NaN;continue;}
+      const z=focal*scale/depth;
+      x[i]=(w-1)*.5+z*(a*basis[0][0]+b*basis[1][0]+c*basis[2][0]);
+      y[i]=(h-1)*.5-z*(a*basis[0][1]+b*basis[1][1]+c*basis[2][1]);
+    }
+    for(let j=0;j<t.length;j+=3){
+      const a=t[j],b=t[j+1],c=t[j+2],u=x[a],v=y[a];
+      const x0=Math.max(0,Math.ceil(Math.min(u,x[b],x[c]))),x1=Math.min(w-1,Math.floor(Math.max(u,x[b],x[c])));
+      if(!(x1>=x0)||x1-x0>24)continue;
+      const y0=Math.max(0,Math.ceil(Math.min(v,y[b],y[c]))),y1=Math.min(h-1,Math.floor(Math.max(v,y[b],y[c])));
+      if(y0>y1||y1-y0>24)continue;
+      const bx=x[b]-u,cx=x[c]-u,by=y[b]-v,cy=y[c]-v,d=bx*cy-cx*by;
+      if(Math.abs(d)<1e-6)continue;
+      for(let r=y0;r<=y1;r++)for(let l=x0;l<=x1;l++){
+        const q=((l-u)*cy-(r-v)*cx)/d,s=((r-v)*bx-(l-u)*by)/d;
+        if(q>=0&&s>=0&&q+s<=1)mask[l+r*w]=1;
+      }
+    }
+  }
+  return (u,v)=>!mask[Math.floor(u*w)+w*Math.floor(v*h)];
+}
+
 function textureShell(group,center,radius,cols,depth,visibility){
   const rows=cols/2;
   const cell=(u,v)=>v*cols+(u+cols)%cols;
@@ -139,8 +174,10 @@ function textureShell(group,center,radius,cols,depth,visibility){
     }
     for(const layer of layers){
       const {positions:p,uv,triangles:t,count}=layer.camera;
+      const absent=layer.camera.cols&&layer.camera.observed?coverageBuffer(layers,layer.camera):null;
       const keep=new Uint8Array(count),ids=new Uint32Array(count);
       for(let j=0;j<count;j++){
+        if(absent&&absent(uv[j*2],uv[j*2+1])){keep[j]=1;continue;}
         const x=p[3*j]-center[0],y=p[3*j+1]-center[1],z=p[3*j+2]-center[2],r=Math.sqrt(x*x+y*y+z*z);
         if(!(r>0))continue;
         const u=Math.floor(cols*(.5+Math.atan2(x,-z)/tau)),v=Math.min(rows-1,Math.floor(rows*(.5-Math.asin(Math.max(-1,Math.min(1,y/r)))/Math.PI)));
@@ -173,7 +210,7 @@ function textureShell(group,center,radius,cols,depth,visibility){
   return layers.filter(m=>m.triangles.length).sort((a,b)=>b.triangles.length-a.triangles.length)
     .map(({camera,positions,uv,triangles})=>({
       index:camera.index,width:camera.width,height:camera.height,focal:camera.focal,transform:camera.transform,
-      refined:camera.refined,refs:camera.refs,visualOnly:!visibility,fused:!!visibility,positions:new Float32Array(positions),uv:new Float32Array(uv),
+      refined:camera.refined,refs:camera.refs,neural:!!visibility&&group.some(m=>m.neural),visualOnly:!visibility,fused:!!visibility,positions:new Float32Array(positions),uv:new Float32Array(uv),
       triangles:new Uint16Array(triangles),count:positions.length/3
     }));
 }

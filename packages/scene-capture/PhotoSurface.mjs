@@ -141,7 +141,8 @@ export function observedSurface(mesh){
   }
   const {width,height,index,focal,refs,transform,refined}=mesh;
   return {width,height,index,focal,refs,transform,refined,count:n,triangles:faces,
-    positions:xyz,uv:tex,measured:n,coverage:mesh.coverage*size/triangles.length};
+    positions:xyz,uv:tex,measured:n,coverage:mesh.cols>1&&mesh.rows>1?
+      size/(6*(mesh.cols-1)*(mesh.rows-1)):mesh.coverage*size/triangles.length};
 }
 
 // Both native and optimized textures are stripped of camera metadata.
@@ -172,7 +173,7 @@ export function surfaceGlb(group,textures){
     doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},
       pbrMetallicRoughness:{baseColorTexture:{index:i},metallicFactor:0,roughnessFactor:1}});
     doc.meshes.push({primitives:[{attributes:{POSITION:p,TEXCOORD_0:uv},indices,material:i}]});
-    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1),fused:m.fused||undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
+    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1),fused:m.fused||undefined,neuralAssistance:m.neural?true:undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
     doc.scenes[0].nodes.push(i);
   }
   doc.buffers.push({byteLength:size});
@@ -624,8 +625,7 @@ export function surfaceViewer(canvas){
   function release(m){
     gl.deleteTexture(m.texture);gl.deleteBuffer(m.p);gl.deleteBuffer(m.uv);gl.deleteBuffer(m.tri);
   }
-  function uploadImage(image){
-    const texture=gl.createTexture();
+  function uploadImage(image,texture=gl.createTexture()){
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -690,7 +690,7 @@ export function surfaceViewer(canvas){
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,depthSide,depthSide,0,gl.RGBA,gl.UNSIGNED_BYTE,mask);
     depths.set(camera.index,{texture,scale:camera.transform.scale});
   }
-  async function show(group,source,camera,meshes=[]){
+  async function show(group,source,camera,meshes=[],preview){
     clear();
     geometry=meshes.filter(m=>m.transform?.offset&&m.uv);
     if(camera)look(camera);
@@ -700,11 +700,21 @@ export function surfaceViewer(canvas){
     photoSide=detailed&&!lowMemory?2560:1600;
     const pixels=detailed&&!lowMemory?20000000:10000000;
     const current=token,maxSide=Math.min(photoSide===2560?2560:2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),Math.floor(Math.sqrt(pixels/group.length)));
-    for(const m of group){
-      const image=await photograph(source(m.index),maxSide);
-      if(current!==token){image.width=1;return;}
-      buffers.push(prepare(m,image));
-      image.width=1;
+    // Decoding all originals can take seconds on a phone. Draw every triangle
+    // with its tracking frame first. Upgrade textures in place so the pair
+    // used by the walk never points at a discarded WebGL texture.
+    const progressive=preview&&group.length>1;
+    if(progressive){
+      for(const m of group)buffers.push(prepare(m,preview(m.index)));
+      repaint();
+    }
+    for(let i=0;i<group.length;i++){
+      const m=group[i],image=await photograph(source(m.index),maxSide);
+      try{
+        if(current!==token)return;
+        if(progressive)uploadImage(image,buffers[i].texture);
+        else buffers.push(prepare(m,image));
+      }finally{image.width=1;}
       repaint();
     }
   }

@@ -220,7 +220,7 @@ function projectField(source,target,grid,view,same=false){
 
 // Camera rotation alone gives no baseline. A repeated exposure from the
 // same centre cannot corroborate the first one, even with a different index.
-function neighbours(target,fields){
+export function neighbours(target,fields){
   const {transform:o,focal:f}=target,list=[];
   for(const b of fields){
     if(b.index===target.index||!b.image||b.width!==target.width||b.height!==target.height||

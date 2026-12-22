@@ -1,0 +1,13 @@
+Depth Anything V2 Small (relative depth)
+Authors: Lihe Yang, Bingyi Kang, Zilong Huang, Xiaogang Xu, Jiashi Feng and Hengshuang Zhao.
+https://github.com/DepthAnything/Depth-Anything-V2
+https://huggingface.co/depth-anything/Depth-Anything-V2-Small
+
+ONNX Community conversion, uint8 quantization. Unmodified model_quantized.onnx
+distributed under the filename depth-anything-v2-small-uint8.onnx.
+https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx
+SHA-256 fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d
+Licensed under Apache License 2.0. See LICENSE in this directory.
+
+The scanner applies its own multiview scale calibration, consistency tests
+and surface fusion. The model predicts relative disparity, not metric depth.

@@ -3,13 +3,31 @@
 // cancellation or a failed match can never overwrite the working scene.
 import {relativeCamera,measuredGrid,depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
 import {pyramid,reconstruct,surfaceFromDepth,triangulateGrid,colorsFor,toScene} from './ScanStructure.mjs';
+import {extendSurface,gridColors} from './GuidedDepth.mjs';
 export {relativeCamera};
+
+// Compare like with like during the high-resolution pass. Separate the
+// appended estimates from the original search intervals and coverage.
+function stereoPrior(m){
+  const field={...depthField(m),refs:m.refs,alternate:m.alternate,grid:m.grid,
+    coverage:m.coverage,points:m.observed.reduce((a,b)=>a+b,0)};
+  if(!m.neural?.added)return field;
+  field.guidedGrid=m.grid;
+  field.guidedCoverage=m.coverage;
+  field.coverage=m.neural.baseCoverage;
+  field.grid=m.grid.slice();
+  for(let k=m.count-m.neural.added;k<m.count;k++){
+    const u=Math.round((m.uv[k*2]*m.width-4.5)/m.spacing);
+    const v=Math.round((m.uv[k*2+1]*m.height-4.5)/m.spacing);
+    field.grid[u+v*m.cols]=0;
+  }
+  return field;
+}
 
 export function refinementPlan(model){
   return model.groups.map((group,i)=>({
     stations:model.registration[i].stations,
-    surfaces:group.map(m=>({...depthField(m),refs:m.refs,alternate:m.alternate,grid:m.grid,
-      coverage:m.coverage,points:m.observed.reduce((a,b)=>a+b,0)}))
+    surfaces:group.map(stereoPrior)
   }));
 }
 
@@ -92,21 +110,25 @@ function supported(prior,mesh){
 // These samples can retain a patch but cannot count towards the HQ gain.
 export function preserveSurface(prior,mesh){
   const measured=measuredGrid(mesh),surface=measured.slice();
+  resample(prior,mesh,prior.grid,surface);
+  return surfaceFromDepth(mesh,measured,false,surface)||mesh;
+}
+
+function resample(prior,mesh,G,surface){
   const {width,height,focal,cols,rows,spacing}=mesh;
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
     const k=i+j*cols;
-    if(measured[k])continue;
+    if(surface[k])continue;
     const x=((4+i*spacing-width*.5)*prior.focal/focal+prior.width*.5-4)/prior.spacing;
     const y=((4+j*spacing-height*.5)*prior.focal/focal+prior.height*.5-4)/prior.spacing;
     const u=Math.floor(x),v=Math.floor(y);
     if(u<0||v<0||u+1>=prior.cols||v+1>=prior.rows)continue;
-    const p=u+v*prior.cols,G=prior.grid;
+    const p=u+v*prior.cols;
     const a=G[p],b=G[p+1],c=G[p+prior.cols],d=G[p+prior.cols+1];
     if(!a||Math.max(a,b,c,d)>1.1*Math.min(a,b,c,d))continue;
     const l=a+(b-a)*(x-u),r=c+(d-c)*(x-u);
     surface[k]=l+(r-l)*(y-v);
   }
-  return surfaceFromDepth(mesh,measured,false,surface)||mesh;
 }
 
 export async function refineSweep(plan,decode,report=()=>{}){
@@ -148,9 +170,19 @@ export async function refineSweep(plan,decode,report=()=>{}){
         if(!supported(prior,mesh))continue;
         mesh.index=index;mesh.refs=[pair[0],index,pair[1]];mesh.refined=true;
         mesh.blended=fuseColors(mesh,ref,left,right);
-        const aligned=toScene(mesh,transform);
+        let aligned=toScene(mesh,transform);
         checkDepth(aligned,surfaces);
         if(aligned.measured<=prior.points||aligned.coverage<prior.coverage)continue;
+        if(prior.guidedGrid){
+          const grid=aligned.grid.slice();
+          resample(prior,aligned,prior.guidedGrid,grid);
+          const extended=extendSurface(aligned,{rgb:gridColors(aligned,ref.rgba)},grid);
+          if(extended){
+            extended.neural={baseCoverage:aligned.coverage,added:extended.count-aligned.count};
+            aligned=extended;
+          }
+          if(aligned.coverage<prior.guidedCoverage*.97)continue;
+        }
         changes.push({group,slot,mesh:aligned});
         if(group===0)progress(samplePreview(aligned));
         break;
@@ -174,9 +206,9 @@ export function refinedGeometry({surfaces},changes,group){
   const replacements=new Map(changes.filter(c=>c.group===group).map(c=>[c.slot,c.mesh]));
   return surfaces.map((field,slot)=>{
     if(replacements.has(slot))return replacements.get(slot);
-    const mesh=triangulateGrid(field,field.depth,field.grid);
+    const mesh=triangulateGrid(field,field.depth,(field.guidedGrid||field.grid).slice());
     if(!mesh)return;
-    return {...toScene(mesh,field.transform),index:field.index,refs:field.refs};
+    return {...toScene(mesh,field.transform),index:field.index,refs:field.refs,neural:!!field.guidedGrid};
   }).filter(Boolean);
 }
 

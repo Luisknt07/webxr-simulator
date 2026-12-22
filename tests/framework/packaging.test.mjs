@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const {packageApps, FORMAT} = require('../../tooling/build/package-apps.cjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const museumFiles = require('../../modules/turismo/functions/museo/public-assets.cjs').files(require('../../modules/turismo/functions/museo/assets.js').default);
+const depthFiles = require('../../tooling/build/scan-depth-assets.cjs');
 const tourFiles = require('../../packages/project-model/shared/tour-samples.cjs').files;
 const decoders = ['basis_transcoder.js','basis_transcoder.wasm','draco_decoder.js','draco_wasm_wrapper.js','draco_decoder.wasm'].map(name=>'packages/render-three/vendor/'+name);
 const compiled = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
@@ -73,7 +74,7 @@ function fixture(t) {
   for (const filename of ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm']) write(root, 'packages/render-three/vendor/' + filename);
   write(root, 'modules/turismo/assets/texture.png'); write(root, 'modules/logistica-industrial/assets/material.jpg'); write(root, 'modules/logistica-industrial/assets/design.blend');
   write(root, 'packages/tools/ai/assets/model.onnx'); write(root, 'packages/tools/ai/assets/native-texture-ai-worker.js'); write(root, 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js'); write(root, 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs'); write(root, 'packages/tools/ai/assets/LICENSE'); write(root, 'packages/tools/editor/assets/editor.png');
-  for(const file of tourFiles)write(root,file);
+  for(const file of [...tourFiles,...depthFiles])write(root,file);
   for (const file of museumFiles) write(root,file);
   write(root,'projects/smarttwin/previews/original-hall.png');
   write(root,'projects/smarttwin/scenes/original-hall.json',JSON.stringify({project:{publicSceneId:'original-hall',document:{rooms:{hall:{}}}}}));
@@ -136,7 +137,7 @@ test('three artifacts contain exact allowlisted files, SHA receipts and only the
     assert.ok(contents('index.html').includes('"' + versioned(file) + '"'), file);
   }
   assert.ok(contents('config.js').includes(versioned('projects/smarttwin/scenes/vr-robot-dispatch.json')));
-  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), [...museumFiles,...decoders,'point-cloud-worker.js',...tourFiles,'museum-scene.js','camera-scanner.js','scan-twin.js','scan-renderer.js','scan-motion.js','scan-depth.js','local-video.js','demo-shared.js','projects/smarttwin/previews/original-hall.png','projects/smarttwin/scenes/original-hall.json','config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','controls.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
+  assert.deepEqual(publicBuild.manifest.files.map(file => file.path), [...museumFiles,...decoders,...depthFiles,'point-cloud-worker.js',...tourFiles,'museum-scene.js','camera-scanner.js','scan-twin.js','scan-renderer.js','scan-motion.js','scan-depth.js','local-video.js','demo-shared.js','projects/smarttwin/previews/original-hall.png','projects/smarttwin/scenes/original-hall.json','config.js', 'cover.jpg', 'demo-scene.js', 'industrial-area-light-data.js', 'index.html', 'projects/smarttwin/previews/vr-robot-dispatch.png', 'projects/smarttwin/scenes/catalog.json', 'projects/smarttwin/scenes/vr-robot-dispatch.json', 'viewer.css', 'welcome.css', 'viewer.js','controls.css','packages/voice-assistant/assets/jarvis-guide-v1.png',...materialFiles,...demoPhotos,...['welcome','pickup','route','deposit','completed','safety'].map(id=>'packages/voice-assistant/assets/'+id+'.wav')].sort());
   assert.equal(contents('controls.css').toString(), controlStyles.map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n'));
   assert.ok(!controlStyles.some(name => contents('index.html').includes(name)));
   const catalog = JSON.parse(fs.readFileSync(path.join(publicBuild.directory, 'projects/smarttwin/scenes/catalog.json'))); assert.deepEqual(catalog.scenes.map(scene=>scene.id), ['original-hall','vr-robot-dispatch']); assert.equal(catalog.scenes[1].unexpectedSecret, undefined); assert.equal(catalog.privateAdminField, undefined); assert.equal(catalog.maxActive, 2);

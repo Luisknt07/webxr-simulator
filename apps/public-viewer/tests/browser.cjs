@@ -29,7 +29,7 @@ function probe(origin, route, method = 'GET') {
 }
 async function staticServer(artifact, {ranges = false} = {}) {
   const base = fs.realpathSync(artifact), requests = [], pem = require('../../../tooling/qa/test-tls.cjs')();
-  const mime = {'.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
+  const mime = {'.mjs':'application/javascript','.wasm':'application/wasm','.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
   const server = https.createServer({key: pem, cert: pem}, (request, response) => {
     const entry = {method: request.method, path: new URL(request.url, 'https://localhost').pathname}; requests.push(entry);
     const fail = code => {entry.status = code; response.writeHead(code); response.end();};

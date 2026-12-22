@@ -9,6 +9,7 @@ const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cj
 const {PUBLIC_DEMO_IDS,PUBLIC_DEMO}=require('../../projects/smarttwin/public-scenes.js');
 const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','projects/smarttwin/scenes/catalog.json'];
 for(const id of PUBLIC_DEMO_IDS)FILES.push(`projects/smarttwin/previews/${id}.png`,`projects/smarttwin/scenes/${id}.json`);
+FILES.push(...require('../build/scan-depth-assets.cjs'));
 FILES.push('point-cloud-worker.js',...require('../../packages/project-model/shared/tour-samples.cjs').files);
 FILES.push('camera-scanner.js','scan-twin.js','scan-renderer.js','scan-motion.js','scan-depth.js','local-video.js','demo-shared.js','museum-scene.js','packages/render-three/vendor/basis_transcoder.js','packages/render-three/vendor/basis_transcoder.wasm');
 FILES.push(...['draco_decoder.js','draco_wasm_wrapper.js','draco_decoder.wasm'].map(name=>'packages/render-three/vendor/'+name));

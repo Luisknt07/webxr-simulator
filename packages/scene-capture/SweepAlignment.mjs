@@ -1,5 +1,6 @@
 // One calibrated coordinate frame for a photographic sweep. The solver runs
 // in the scan worker. A track names a real landmark across several images.
+import {guideGroup,gridColors,rebuildPatch} from './GuidedDepth.mjs';
 import {depthField,checkDepth,projectSeeds,consensusDepth} from './DenseDepth.mjs';
 import {samplePreview} from './RefineSweep.mjs';
 import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene,surfaceFromDepth} from './ScanStructure.mjs';
@@ -605,13 +606,8 @@ function trackSupport(group,width,height){
 // photographs. This keeps the second pass independent of decoder latency.
 export function captureField(mesh,ref){
   const field=depthField(mesh);
-  const {cols,rows,spacing,width:w,height:h}=field;
-  field.image={w,h,gray:ref.image.gray};
-  const rgb=field.rgb=new Uint8Array(3*cols*rows);
-  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
-    const p=4*(4+i*spacing+w*(4+j*spacing)),k=3*(i+j*cols);
-    rgb[k]=ref.rgba[p];rgb[k+1]=ref.rgba[p+1];rgb[k+2]=ref.rgba[p+2];
-  }
+  field.image={w:field.width,h:field.height,gray:ref.image.gray};
+  field.rgb=gridColors(field,ref.rgba);
   return field;
 }
 
@@ -620,17 +616,10 @@ export function integrateSurface(mesh,field,fields){
   if(!depth)return mesh;
   const patch=surfaceFromDepth(mesh,depth.measured,false,depth.surface);
   if(!patch)return mesh;
-  const rgb=new Uint8Array(3*patch.count);
-  for(let i=0;i<patch.count;i++){
-    const u=Math.round((patch.uv[i*2]*mesh.width-4.5)/mesh.spacing);
-    const v=Math.round((patch.uv[i*2+1]*mesh.height-4.5)/mesh.spacing);
-    const k=3*(u+v*mesh.cols);
-    for(let c=0;c<3;c++)rgb[i*3+c]=field.rgb[k+c];
-  }
-  return {...mesh,...toScene(patch,mesh.transform),rgb};
+  return rebuildPatch(mesh,field,patch);
 }
 
-export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false){
+export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false,assistant){
   const groups=[],registration=[];
   let attempted=0,accepted=0;
   // Keep the live estimate small. Spend a larger budget on full rooms, with
@@ -653,8 +642,8 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
     return cache.get(index);
   }
   for(const {group,plan} of jobs){
-    const out=[],fields=[];
-    let origin;
+    let out=[],origin;
+    const fields=[];
     const {width,height}=frames[0],factor=group.f/Math.max(width,height);
     for(const item of plan){
       if(attempted>=total)break;
@@ -681,7 +670,10 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
       mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;
       origin??=item;
       const aligned=toScene(mesh,pose);
-      if(!live)fields.push(captureField(aligned,ref));
+      if(!live){
+        fields.push(captureField(aligned,ref));
+        if(!groups.length)assistant?.enqueue(index,ref);
+      }
       out.push(aligned);accepted++;
       if(!groups.length)report({stage:'fusion',index,total,attempted,accepted,aligned:group.indices.length,
         preview:samplePreview(aligned)});
@@ -694,9 +686,14 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
         checkDepth(out[i],fields);
       }
       for(let i=out.length-1;i>=0;i--){
-        if(out[i].measured<150||out[i].coverage<.025){out.splice(i,1);accepted--;}
+        if(out[i].measured<150||out[i].coverage<.025){out.splice(i,1);fields.splice(i,1);accepted--;}
       }
       if(!out.length)continue;
+      if(!groups.length&&assistant&&out.length>=3){
+        report({stage:'guided',index:out[0].index,total:out.length,attempted:0,accepted,aligned:group.indices.length});
+        const maps=await assistant.finish();
+        if(maps.size>=3)out=guideGroup(out,fields,maps);
+      }
     }
     const evidence=trackSupport(group,width,height);
     const stations=group.indices.map(index=>({

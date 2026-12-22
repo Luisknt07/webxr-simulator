@@ -592,6 +592,20 @@ export function surfaceFromDepth({width:w,height:h,focal:f,cols,rows,spacing,tra
   return triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,depth,live);
 }
 
+// An extension must follow the diagonal already used by the original
+// triangle, otherwise its new half would overlap a measured face.
+export function gridFaces(cols,rows,depth,face,base){
+  for(let j=0;j<rows-1;j++)for(let i=0;i<cols-1;i++){
+    const a=j*cols+i,b=a+1,c=a+cols,d=c+1;
+    const fixed=base&&base[a]&&base[b]&&base[c]&&base[d];
+    if(fixed)continue;
+    const three=base&&Number(!!base[a])+Number(!!base[b])+Number(!!base[c])+Number(!!base[d])===3;
+    if(three?base[a]&&base[d]:Math.abs(depth[a]-depth[d])<Math.abs(depth[b]-depth[c])){
+      face(a,c,d);face(a,d,b);
+    }else{face(a,c,b);face(b,c,d);}
+  }
+}
+
 // Re-use the exact grid when an HQ pass retains a previously solved camera.
 export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,depth,live=false){
   const coords=[],uv=[],faces=[],indices=new Int32Array(depth.length).fill(-1);
@@ -610,12 +624,7 @@ export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,trac
     }
     covered++;
   }
-  for(let j=0;j<rows-1;j++)for(let i=0;i<cols-1;i++){
-    const a=j*cols+i,b=a+1,c=a+cols,d=c+1;
-    if(Math.abs(depth[a]-depth[d])<Math.abs(depth[b]-depth[c])){
-      face(a,c,d);face(a,d,b);
-    }else{face(a,c,b);face(b,c,d);}
-  }
+  gridFaces(cols,rows,depth,face);
   const coverage=covered/(2*(cols-1)*(rows-1));
   if(coverage<.025)return;
   let measured=0;
