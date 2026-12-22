@@ -1,15 +1,16 @@
 import {PointMap} from '../../packages/scene-capture/PointFusion.mjs';
-import {refinementPlan,replaceSurfaces} from '../../packages/scene-capture/RefineSweep.mjs';
+import {refinementPlan,replaceSurfaces,restoreSurfaces} from '../../packages/scene-capture/RefineSweep.mjs';
 import {undoRepair} from '../../packages/scene-capture/ScanRepair.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import nativePhoto from '../../packages/scene-capture/NativePhoto.cjs';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
-import {newProject,newRoute,ownedKeys,modelKey,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
+import {packMasks,unpackMasks} from '../../packages/scene-capture/SurfaceMaterials.mjs';
+import {newProject,newRoute,ownedKeys,modelKey,materialKey,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
 import {depthVersion,routeProgress,windows} from '../../packages/scene-capture/ScanRoutes.mjs';
 
-const depthWorker=()=>new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
+export const depthWorker=()=>new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
 import room from '../../packages/scene-capture/RoomCapture.cjs';
 const limit=room.archiveLimit;
 const bytes=256*1024*1024;
@@ -39,7 +40,8 @@ const readPhoto=async(file,signal,frame,side=384,sample)=>{
     const thumb=canvas.toDataURL('image/jpeg',.7);
     canvas.width=128;canvas.height=80;
     const {pixels,detail}=sample||scanner.frameScore(ctx,image);
-    return {file,small,thumb,pixels,detail,width:w,height:h};
+    const {focal35,focalMm,zoom}=info;
+    return {file,small,thumb,pixels,detail,width:w,height:h,focal35,focalMm,zoom};
   }finally{if(reduced)image.close();if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
 };
 
@@ -77,6 +79,22 @@ export class ScanProject {
   }
   get route(){return routeOf(this.project);}
   get shots(){return this.route.shots;}
+  get goal(){return this.route.goal;}
+  restoreGoal(){
+    const at=this.shots.indexOf(this.goal?.tail);
+    this.cursor=at>=0?at+1:null;
+  }
+  setGoal(index,{yaw,pitch},baseline){
+    const anchor=this.shots[index],routeId=this.route.id;
+    return this.update((p,r)=>{
+      if(p.done||r.complete||r.id!==routeId||!anchor||!r.shots.includes(anchor))
+        throw Error('Reabre la ruta y elige una vista disponible.');
+      r.goal={anchor,tail:anchor,yaw,pitch,baseline};
+    });
+  }
+  clearGoal(){
+    if(this.goal)return this.update((p,r)=>{r.lastGoal=r.goal;delete r.goal;});
+  }
   get total(){return this.route.log?.length??this.shots.length;}
   get originals(){return room.originalIds(this.route);}
   sourceNumber(index){
@@ -108,8 +126,8 @@ export class ScanProject {
     this.attempted=0;
   }
   overview(progress){
-    const n=this.shots.length,limited=navigator.hardwareConcurrency<=4||navigator.deviceMemory<=2;
-    if(n<5||this.signal.aborted||this.model||this.cursor!==null)return;
+    const n=this.cursor??this.shots.length,limited=navigator.hardwareConcurrency<=4||navigator.deviceMemory<=2;
+    if(n<5||this.signal.aborted||this.model)return;
     if(this.building)return this.joined&&n-this.joined.end<8?this.joined:null;
     if(progress.groups.length<2&&!progress.issues.length&&progress.groups.length)return;
     if(!this.joiner&&n!==this.attempted&&progress.pending<=(limited?1:4)){
@@ -117,10 +135,10 @@ export class ScanProject {
       // Coalesce successive exposures. Allow the cheap three-frame worker
       // to keep running while the joint pass uses bounded copies of previews.
       this.overviewTimer=setTimeout(()=>{
-        if(this.signal.aborted||this.building||this.model||this.joiner||this.cursor!==null||n!==this.shots.length)return;
+        if(this.signal.aborted||this.building||this.model||this.joiner||n!==(this.cursor??this.shots.length))return;
         this.attempted=n;
         const start=Math.max(0,n-(limited?12:20));
-        const entries=this.shots.slice(start).map(key=>this.assets.get(key));
+        const entries=this.shots.slice(start,n).map(key=>this.assets.get(key));
         try{
           const worker=this.joiner=depthWorker();
           const finish=()=>{
@@ -142,7 +160,7 @@ export class ScanProject {
         }catch{this.joiner?.terminate();this.joiner=null;}
       },n-(this.attempted||0)>=5?65:limited?950:650);
     }
-    if(this.joined&&n-this.joined.end<8)return this.joined;
+    if(this.joined&&n>=this.joined.end&&n-this.joined.end<8)return this.joined;
   }
   stopAnalysis(){
     this.resumeCapture();this.stopOverview();this.pair=this.pairKey=null;
@@ -158,7 +176,7 @@ export class ScanProject {
     this.signal.throwIfAborted();
     const assets=new Map(ids.map((key,index)=>[key,values[index]]));
     if(shots.some(key=>!assets.get(key)?.file))throw Error('Faltan imágenes locales en esta ruta.');
-    this.project=project;this.assets=assets;this.cursor=null;
+    this.project=project;this.assets=assets;this.restoreGoal();
     this.retryReason='';this.analysisError=null;this.render(true);this.process();
   }
   enqueue(work){
@@ -183,7 +201,14 @@ export class ScanProject {
         }
         remove=[...invalid];
       }
-      if(next.active===this.project.active&&this.model&&route.shots.join(':')!==this.shots.join(':'))remove.push(modelKey(route));
+      if(next.active===this.project.active&&route.shots.join(':')!==this.shots.join(':')){
+        if(this.model)remove.push(modelKey(route));
+        if(route.materialUndo){remove.push(materialKey(route));delete route.materialUndo;}
+        if(route.masks){
+          const originals=new Set(room.originalIds(route));
+          for(const key of Object.keys(route.masks))if(!originals.has(key))delete route.masks[key];
+        }
+      }
       await this.store.save(next,put,remove);
       this.projects=[next,...this.projects.filter(p=>p.id!==next.id)];
       if(this.signal.aborted)return;
@@ -195,8 +220,10 @@ export class ScanProject {
         for(const key of this.shots)if(!active.has(key))this.assets.delete(key);
         this.stopOverview();this.pair=this.pairKey=null;
       }
+      const guided=this.goal||route.goal;
       this.project=next;
-      if(this.cursor!==null){
+      if(guided)this.restoreGoal();
+      else if(this.cursor!==null){
         const inserted=put.length?this.shots.indexOf(put[0][0]):-1;
         if(inserted>=0)this.cursor=inserted+1;
         this.cursor=Math.min(this.cursor,this.shots.length);
@@ -335,6 +362,13 @@ export class ScanProject {
     const routeId=this.route.id,id=unique();
     const entry=frame?.small?{...frame,file,pixels:sample.pixels,detail:sample.detail}:
       await readPhoto(file,this.signal,frame,side,sample);
+    if(!entry.zoom&&sample?.zoom>0)entry.zoom=sample.zoom;
+    for(const k of ['focal35','focalMm','zoom']){
+      if(!(entry[k]>0))continue;
+      const first=this.assets.get(this.shots.find(id=>this.assets.get(id)?.[k]>0));
+      if(nativePhoto.changedLens(first,entry))
+        throw Error('Cambió la lente o el zoom. Mantén el ajuste inicial o usa otra ruta para esta óptica.');
+    }
     if(input){
       const first=this.assets.get(this.shots.find(key=>this.assets.get(key)?.input));
       if(first&&(first.input!==input||first.width!==entry.width||first.height!==entry.height))
@@ -367,6 +401,7 @@ export class ScanProject {
       const at=cursor==null?r.log.length:cursor===0?0:r.log.findIndex(row=>row.id===r.shots[cursor-1])+1;
       r.log.splice(at,0,{id,bytes:room.byteSize(entry),...(room.validAim(aim)?{aim}:{})});
       r.shots.splice(cursor??r.shots.length,0,id);r.complete=false;p.done=false;
+      if(r.goal)r.goal.tail=id;
       for(const key of room.compact(r,this.assets,id)){
         // Keep the original blob but retire the decoded preview in the same
         // transaction as the new capture. A failed write changes neither.
@@ -381,6 +416,9 @@ export class ScanProject {
     const id=this.shots[index];
     this.cursor=null;
     return this.update((p,r)=>{
+      if(r.lastGoal?.anchor===id)delete r.lastGoal;
+      if(r.goal?.anchor===id)delete r.goal;
+      else if(r.goal?.tail===id)r.goal.tail=r.shots[index-1];
       r.shots.splice(index,1);
       if(r.log)r.log=r.log.filter(row=>row.id!==id);
     },[],[id]);
@@ -397,9 +435,9 @@ export class ScanProject {
   async importRoute(file){
     const routes=await archives.readRoutes(file,this.signal,(i,n)=>this.message('Verificando ZIP · '+i+' de '+n));
     if(routes.length!==1)throw Error('Selecciona el ZIP de una sola ruta. En Studio puedes elegir entre varias rutas.');
-    const {photos,aims}=routes[0];
+    const {photos,aims,materials}=routes[0];
     const project=newProject('Ruta importada '+(this.projects.length+1)),route=routeOf(project);
-    const put=[],active=new Set(room.spread(photos.length,room.previewLimit,aims));
+    const put=[],active=new Set(room.restoreSelection(photos.length,aims,materials));
     route.log=[];
     for(const [i,photo] of photos.entries()){
       this.signal.throwIfAborted();
@@ -414,6 +452,7 @@ export class ScanProject {
       }
       route.log.push({id,bytes:photo.size,...(aims?.[i]?{aim:aims[i]}:{})});
     }
+    if(materials)route.masks=unpackMasks(room.originalIds(route),materials);
     await this.enqueue(async()=>{
       await this.store.save(project,put);
       this.projects.unshift(project);await this.load(project);
@@ -453,6 +492,8 @@ export class ScanProject {
         this.message('Leyendo vídeo · '+(i+1)+' de '+count);
         const best=await scanner.videoReference(small,video,this.reference?.pixels,
           duration*(i+.5)/count,duration/count,media.seek,this.signal);
+        if(video.videoWidth!==w||video.videoHeight!==h)
+          throw Error('Cambió la orientación o el tamaño del vídeo. Divide el clip en ese punto y usa otra ruta.');
         if(!best)continue;
         ctx.drawImage(video,0,0,canvas.width,canvas.height);
         if(await this.append(await scanner.encode(canvas,'Video-'+(i+1)+'.jpg'),canvas,best))kept++;
@@ -486,10 +527,10 @@ export class ScanProject {
         const path=folder+'Video-'+(i+1)+(file.type.includes('mp4')?'.mp4':'.webm');
         docs.push({path,file});paths.push(path);
       }
-      manifest.routes.push({name:r.name,complete:r.complete,partial:!!r.partial,files:paths,
+      manifest.routes.push({name:r.name,complete:r.complete,partial:!!r.partial,files:paths,materials:packMasks(originals,r.masks,r.shots),
         ...(r.log?.some(row=>row.aim)?{aims:r.log.map(row=>row.aim||null)}:{})});
     }
-    docs.push({path:'recorrido.json',file:new File([JSON.stringify(manifest,null,2)],'recorrido.json')});
+    docs.push({path:'recorrido.json',file:new File([JSON.stringify(manifest)],'recorrido.json')});
     return scanner.archive(docs,this.signal,n=>notify('Preparando ZIP · '+n+' de '+docs.length));
   }
   recall(pixels){
@@ -537,12 +578,55 @@ export class ScanProject {
     });
     this.render();
   }
-  async reconstruct(signal,onprogress,selected,base){
+  async restoreModel(base,signal){
+    return this.enqueue(async()=>{
+      signal.throwIfAborted();
+      if(base!==this.model||this.building||this.locked)throw Error('Vuelve a abrir el modelo de esta ruta.');
+      const restored=restoreSurfaces(base),id=modelKey(this.route);
+      await this.store.save(this.project,[[id,restored]],[],false,signal);
+      this.assets.set(id,restored);
+      return restored;
+    });
+  }
+  // Save both models and the mask in the same IndexedDB transaction.
+  // Only one previous revision is retained and only read when requested.
+  async commitMaterials(edit,model,signal){
+    signal.throwIfAborted();
+    const lost=edit.before.registration?.some(({stations})=>{
+      const ids=new Set(stations.map(s=>s.index));
+      return !model.registration?.some(g=>g.stations.filter(s=>ids.has(s.index)).length>=Math.min(3,ids.size));
+    });
+    if(this.locked||this.model!==edit.before||!model.accepted||lost)
+      throw Error('No se pudo conservar el recorrido. Se mantiene la versión anterior.');
+    const project=structuredClone(this.project),route=routeOf(project);
+    const previous={masks:route.masks,model:edit.before};
+    route.masks=unpackMasks(this.originals,packMasks(this.originals,edit.masks));
+    route.materialUndo=true;
+    await this.store.save(project,[[modelKey(route),model],[materialKey(route),previous]],[],false,signal);
+    this.project=project;
+    this.projects=[project,...this.projects.filter(p=>p.id!==project.id)];
+    this.assets.set(modelKey(route),model);
+  }
+  restoreMaterials(base,signal){
+    return this.enqueue(async()=>{
+      signal.throwIfAborted();
+      if(this.building||this.locked||this.model!==base||!this.route.materialUndo)throw Error('Reabre la ruta para restaurar el modelo.');
+      const project=structuredClone(this.project),route=routeOf(project);
+      const [backup]=await this.store.read([materialKey(route)]);
+      if(!backup?.model)throw Error('Falta la versión anterior en este navegador.');
+      route.masks=backup.masks;delete route.materialUndo;
+      await this.store.save(project,[[modelKey(route),backup.model]],[materialKey(route)],false,signal);
+      this.project=project;
+      this.projects=[project,...this.projects.filter(p=>p.id!==project.id)];
+      this.assets.set(modelKey(route),backup.model);
+    });
+  }
+  async reconstruct(signal,onprogress,selected,base,selection,edit){
     signal.throwIfAborted();
     const job=this.autoModel;
-    if(!job||selected!=null||base){
+    if(!job||selected!=null||base||edit){
       this.resumeCapture();
-      return this.calculate(signal,onprogress,selected,base);
+      return this.calculate(signal,onprogress,selected,base,selection,edit);
     }
     job.show=onprogress;
     const cancel=()=>job.controller.abort();
@@ -554,7 +638,7 @@ export class ScanProject {
       return result;
     }finally{signal.removeEventListener('abort',cancel);job.show=null;}
   }
-  async calculate(signal,onprogress,selected,base){
+  async calculate(signal,onprogress,selected,base,selection,edit){
     signal.throwIfAborted();
     const stamp=this.shots.join(':'),id=modelKey(this.route),generation=this.generation;
     const references=this.shots.map(key=>this.assets.get(key));
@@ -587,19 +671,23 @@ export class ScanProject {
         };
         worker.onerror=()=>finish(reject)(Error('Falló el cálculo local. Conserva tu ZIP y prueba en Studio.'));
         worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),
-          plan:base?refinementPlan(base):undefined,
-          frames:!base&&selected==null&&references.length>=3?references.map(item=>item.small):undefined,selected});
+          plan:base?refinementPlan(base,selection):undefined,
+          materials:base?.materials,marks:this.shots.map(id=>(edit?.masks||this.route.masks)?.[id]),
+          frames:!base&&references.length>=3?references.map(item=>item.small):undefined,selected});
       });
       signal.throwIfAborted();
-      const model=base?replaceSurfaces(base,result.changes,result.fused):result;
+      if(base&&!result.changes.length&&result.audit?.some(a=>a.protected.length))
+        throw Error('El refinado cambió bordes o profundidades sin apoyo suficiente. Se conserva el modelo anterior.');
+      const model=base?replaceSurfaces(base,result.changes,result.fused,result.audit):result;
       if(!model.accepted)throw Error('Falta profundidad fiable. Prueba desde otra foto o da dos pasos laterales conservando los mismos objetos en cuadro. Si solo giras el móvil no se puede triangular.');
       if(selected==null)await this.enqueue(async()=>{
         signal.throwIfAborted();
         if(generation!==this.generation||this.shots.join(':')!==stamp)throw Error('Cambió la ruta. Vuelve a calcular.');
+        if(edit)return this.commitMaterials(edit,model,signal);
         try{
-          await this.store.save(this.project,[[id,model]]);
+          await this.store.save(this.project,[[id,model]],[],false,signal);
           this.assets.set(id,model);
-        }catch(error){model.warning=error.message+' Descarga el GLB antes de cerrar.';}
+        }catch(error){signal.throwIfAborted();model.warning=error.message+' Descarga el GLB antes de cerrar.';}
       });
       return model;
     }finally{
@@ -615,8 +703,8 @@ export class ScanProject {
     const preview=this.shots.length===2&&this.pairKey!==this.shots.join(':');
     // Give the current part of a long moving sweep one turn first. Then
     // work in order, so older links still get a chance to finish.
-    const latest=keys.at(-1);
-    const urgent=this.total>room.previewLimit&&latest&&!this.assets.get(latest)&&!this.recentFirst;
+    const latest=this.cursor==null?keys.at(-1):keys[this.cursor-3];
+    const urgent=(this.cursor!==null||this.total>room.previewLimit)&&latest&&!this.assets.get(latest)&&!this.recentFirst;
     const key=preview?this.shots.join(':'):urgent?latest:keys.find(k=>!this.assets.get(k));
     this.recentFirst=!!urgent;
     if(!key)return;

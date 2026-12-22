@@ -159,7 +159,7 @@ export class Photogrammetry {
     this.startReader(source);
   }
   startReader(source,retry=false){
-    const url=new URL('point-cloud-worker.js?v=4',document.baseURI);
+    const url=new URL('point-cloud-worker.js?v=5',document.baseURI);
     if(retry)url.searchParams.set('retry','1');
     const reader=this.worker=new Worker(url.href);
     reader.onmessage=({data})=>{
@@ -252,7 +252,7 @@ export class Photogrammetry {
       return this.events.error(data.message);
     }
     if(data.type==='sorted'){
-      this.gaussians?.sorted(data.order);
+      this.gaussians?.sorted(data.order,data.other);
       this.stage.dataset.gaussians=String(data.order.length);
       return;
     }

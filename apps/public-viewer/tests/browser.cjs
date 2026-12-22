@@ -261,17 +261,79 @@ async function verifyScanner(b,fixture) {
   await press('scan-enter');
   await b.until(()=>b.evaluate('!document.querySelector(".scan-walk.is-inside")&&document.querySelector("[name=scan-tour]").textContent==="Recorrer"'),'Missing return to overview.');
   await press('scan-expand');
-  for(const layer of ['points','observed','mesh','scene']){
-    await b.call(value=>{
+  const fusedAvailable=await b.evaluate('!document.querySelector("[name=scan-view-mode] option[value=fusedObserved]").disabled');
+  assert(fusedAvailable,'Expected fusion from the calibrated three-view test.');
+  const selectedStation=()=>b.evaluate('document.querySelector("[name=scan-station]").value');
+  const position=await selectedStation();
+  const switchLayer=layer=>b.call(value=>{
       const el=document.querySelector('[name=scan-view-mode]');
       el.value=value;el.dispatchEvent(new Event('change'));
     },layer);
-    assert.equal(await b.evaluate('document.querySelector("[name=scan-view-mode]").value'),layer);
-    if(layer==='observed'){
+  const layerValue=()=>b.evaluate('document.querySelector("[name=scan-view-mode]").value');
+  const checkGaussian=async layer=>{
+    await b.until(()=>b.call(expected=>{
+      const c=document.querySelector('.scan-model canvas:not([hidden])');
+      const data=JSON.parse(c?.dataset.gaussianLayer||'null');
+      return data?.mode===expected&&data.ready&&data.count>0&&data.count<=data.limit&&data.peak<=16*1048576;
+    },layer),'Missing settled Gaussian blocks in '+layer,30000);
+    await checkTourRenderer();
+    assert.equal(await selectedStation(),position);
+    assert.equal(await b.evaluate('document.querySelector("[name=scan-glb]").textContent'),'GLB observado');
+  };
+  const available=await b.evaluate('!!document.querySelector(".scan-model canvas:not([hidden])").getContext("webgl2")?.getExtension("EXT_color_buffer_float")');
+  for(const layer of ['points','observed','fused','fusedObserved','gaussian','hybrid','mesh','scene']){
+    await switchLayer(layer);
+    if(layer==='gaussian'||layer==='hybrid'){
+      if(!available){assert.equal(await layerValue(),'fusedObserved');continue;}
+      await checkGaussian(layer);
+    }
+    assert.equal(await layerValue(),layer);
+    if(layer==='hybrid'){
+      await press('scan-geometry');
+      assert.equal(await layerValue(),'fusedObserved');
+      assert.equal(await selectedStation(),position);
+      await checkTourRenderer();
+    }
+    if(layer==='observed'||layer==='fusedObserved'){
       await checkTourRenderer();
       assert.equal(await b.evaluate('document.querySelector("[name=scan-glb]").textContent'),'GLB observado');
       assert.match(await b.evaluate('document.querySelector(".scan-model aside").textContent'),/tres vértices observados/);
     }
+  }
+  if(available){
+    // The optional layer must never prevent access to the observed mesh.
+    await b.call(()=>{
+      const gl=document.querySelector('.scan-model canvas:not([hidden])').getContext('webgl2');
+      const native=gl.getExtension.bind(gl);
+      gl.getExtension=name=>name==='EXT_color_buffer_float'?null:native(name);
+    });
+    try{
+      await switchLayer('hybrid');
+      await b.until(async()=>await layerValue()==='fusedObserved','Missing observed mesh fallback');
+      await checkTourRenderer();
+      assert.equal(await selectedStation(),position);
+    }finally{
+      await b.call(()=>{delete document.querySelector('.scan-model canvas:not([hidden])').getContext('webgl2').getExtension;});
+    }
+    await switchLayer('gaussian');
+    await checkGaussian('gaussian');
+    const lost=await b.call(()=>{
+      const c=document.querySelector('.scan-model canvas:not([hidden])');
+      const ext=c.getContext('webgl2').getExtension('WEBGL_lose_context');
+      if(!ext)return false;
+      c.addEventListener('webglcontextlost',()=>setTimeout(()=>ext.restoreContext(),100),{once:true});
+      c.addEventListener('webglcontextrestored',()=>c.dataset.qaRestored='yes',{once:true});
+      ext.loseContext();
+      return true;
+    });
+    if(lost){
+      await b.until(()=>b.evaluate('!!document.querySelector(".scan-model canvas[data-qa-restored]")'),'WebGL context did not recover',15000);
+      assert.equal(await layerValue(),'points');
+      await switchLayer('hybrid');
+      await checkGaussian('hybrid');
+    }
+    await switchLayer('scene');
+    await checkTourRenderer();
   }
   await press('scan-compare');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-compare]").getAttribute("aria-pressed")'),'true');
@@ -279,9 +341,67 @@ async function verifyScanner(b,fixture) {
   await press('scan-original-size');
   assert.equal(await b.evaluate('getComputedStyle(document.querySelector(".scan-model img.scan-original-size")).objectFit'),'none');
   await press('scan-compare');
+  // Round-trip an actual painted mask through the solver and the saved
+  // revision, including the narrow phone layout and the undo transaction.
+  await press('scan-materials');
+  const mark=()=>b.call(()=>{
+    const d=document.querySelector('.material-review[open]');
+    d.querySelector('[name=material-brush]').value='2';
+    d.querySelector('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));
+    return [d.scrollWidth<=d.clientWidth+1,d.querySelector('strong').textContent,d.querySelector('[name=material-apply]').disabled];
+  });
+  const [fits,material,disabled]=await mark();
+  assert(fits&&!disabled);
+  assert.match(material,/Espejo.*Manual/);
+  await press('material-visibility');await press('material-visibility');
+  await press('material-undo');
+  assert(await b.evaluate('document.querySelector("[name=material-apply]").disabled'));
+  await mark();await press('material-apply');
+  const ready=()=>b.until(()=>b.evaluate('!!document.querySelector("[name=scan-materials]:enabled:not([hidden])")'),'Material revision did not complete',60000);
+  await ready();await press('scan-materials');
+  assert(await b.evaluate('!document.querySelector("[name=material-restore]").hidden'));
+  await press('material-restore');await ready();
+  await press('scan-materials');
+  assert(await b.evaluate('document.querySelector("[name=material-restore]").hidden'));
+  await press('material-close');
+  await checkTourRenderer();
   await press('scan-check-coverage');
   assert.equal(await b.evaluate('document.querySelector("[name=scan-priority]").options.length'),5);
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-sector]").options.length'),24);
+  assert(await b.evaluate('document.querySelector("[name=scan-refine-sector]").disabled'),'Full-size inputs cannot be upscaled to claim a gain.');
   await b.call(()=>document.querySelector('.capture-plan button').click());
+  await press('scan-coverage360');
+  await b.until(()=>b.evaluate('!!document.querySelector(".coverage-inspector [name=coverage-report]:enabled")'),'The geometry coverage worker did not finish.',20000);
+  const inspection=await b.call(()=>{
+    const panel=document.querySelector('.coverage-inspector');
+    const direction=panel.querySelector('[name=coverage-direction]');
+    const select=panel.querySelector('[name=coverage-position]');
+    select.value='0.5';select.dispatchEvent(new Event('change'));
+    direction.value='12';direction.dispatchEvent(new Event('change'));
+    return [panel.scrollWidth<=panel.clientWidth+1,direction.options.length,select.options.length];
+  });
+  assert.deepEqual(inspection,[true,74,9]);
+  await b.until(()=>b.evaluate('document.querySelector(".coverage-numbers span:last-child b")?.textContent==="100 %"'),'A forward-only sweep must leave the back unobserved.');
+  await b.call(()=>{
+    const click=HTMLAnchorElement.prototype.click,url=URL.createObjectURL;
+    let report;
+    URL.createObjectURL=blob=>{report=blob;return url.call(URL,blob);};
+    HTMLAnchorElement.prototype.click=function(){
+      if(!this.download.endsWith('.json'))return click.call(this);
+      HTMLAnchorElement.prototype.click=click;URL.createObjectURL=url;
+      report.text().then(s=>{window.coverageReport=JSON.parse(s);});
+    };
+  });
+  await press('coverage-report');
+  await b.until(()=>b.evaluate('window.coverageReport?.samples.length===9'),'Missing coverage report.');
+  assert(await b.evaluate('window.coverageReport.captures.every(c=>c.sha256?.length===64)&&window.coverageReport.samples.every(s=>s.counts[12].missing===window.coverageReport.settings.pixels)'));
+  await press('coverage-look');
+  await b.until(()=>b.evaluate('!document.querySelector(".coverage-inspector")&&document.querySelector("[name=scan-progress]").value==="0.5"&&document.querySelector("[name=scan-guided]").textContent==="Libre"'),'Could not inspect the uncovered direction at the half step.');
+  await checkTourRenderer();
+  await b.call(()=>{
+    const el=document.querySelector('[name=scan-view-mode]');
+    el.value='scene';el.dispatchEvent(new Event('change'));
+  });
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
   assert(!fixture.requests.some(r=>/\/(scan-twin|scan-renderer)\.js$/.test(r.path)),'The file viewer should only load after selecting a scene.');
@@ -327,6 +447,24 @@ async function verifyScanner(b,fixture) {
   assert.equal(await b.evaluate('document.querySelector("[name=scan-rebuild]").textContent'),'Ver modelo');
   await b.until(()=>b.evaluate('!!document.querySelector(".scan-mini:not([hidden])")'),'Saved depth preview not available.');
   assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject===null'),true);
+  await press('scan-rebuild');
+  await b.until(()=>b.evaluate('!!document.querySelector(".scan-model [name=scan-coverage360]:enabled:not([hidden])")'),'No coverage on the restored model.');
+  await press('scan-coverage360');
+  await b.until(()=>b.evaluate('!!document.querySelector("[name=coverage-add]:enabled")'),'No targeted capture action.');
+  await b.call(()=>{
+    const d=document.querySelector('[name=coverage-direction]');
+    d.value='12';d.dispatchEvent(new Event('change'));
+  });
+  await press('coverage-add');
+  const guiding=()=>b.evaluate('!document.querySelector(".scan-model")&&!document.querySelector(".coverage-inspector")&&document.querySelector("[name=scan-end-guide]")?.textContent==="Terminar refuerzo"');
+  await b.until(guiding,'Could not return to the anchor from the 360° inspection.');
+  await press('scan-close');
+  await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Scanner did not close.');
+  await clickVisible(b,'#explore-scanner');
+  await b.until(guiding,'Lost the selected repair after re-opening the scanner.');
+  assert.match(await b.evaluate('document.querySelector(".st-scanner footer span").textContent'),/arco hacia atrás/);
+  await press('scan-end-guide');
+  await b.until(()=>b.evaluate('document.querySelector("[name=scan-end-guide]").hidden'),'Guide did not end.');
   await b.call(()=>document.querySelector('.scan-track button:nth-child(2)').click());
   await press('scan-coverage');
   assert.equal(await b.evaluate('document.querySelector(".scan-density").hidden'),false);
@@ -343,6 +481,10 @@ async function verifyScanner(b,fixture) {
     canvas.width=320;canvas.height=240;
     const ctx=canvas.getContext('2d');
     const stream=canvas.captureStream(30);
+    window.savedMotion=Object.getOwnPropertyDescriptor(window,'DeviceOrientationEvent');
+    Object.defineProperty(window,'DeviceOrientationEvent',{configurable:true,value:{
+      requestPermission:async()=>{window.deniedMotion=true;return 'denied';}
+    }});
     window.showFrame=i=>{
       ctx.putImageData(window.sweepFrames[i],0,0);
       stream.getVideoTracks()[0].requestFrame();
@@ -360,6 +502,19 @@ async function verifyScanner(b,fixture) {
   await press('scan-shutter');
   const captured=async n=>b.until(()=>b.call(count=>document.querySelectorAll('.scan-track button').length===count,n),'Continuous capture stopped at view '+n,12000);
   await captured(1);
+  assert(await b.evaluate('window.deniedMotion&&!!document.querySelector("[name=room-coverage]:not([hidden])")'));
+  await press('room-coverage');
+  assert(await b.call(()=>{
+    const panel=document.querySelector('.room-plan[open]');
+    const profile=panel.querySelector('[name=room-profile]');
+    profile.value='object';profile.dispatchEvent(new Event('change'));
+    const rows=panel.querySelectorAll('.room-sectors');
+    rows[1].children[3].click();
+    return rows[2].hidden&&panel.scrollWidth<=panel.clientWidth+1;
+  }));
+  await press('room-apply');
+  await b.until(()=>b.evaluate('!document.querySelector(".room-plan[open]")'),'Could not use manual guidance.');
+  assert.match(await b.evaluate('document.querySelector(".room-compass b").textContent'),/4\/12.*0\/24/);
   for(let i=0;i<4;i++){
     await b.call(index=>window.showFrame(index),i);
     await captured(i+2);
@@ -371,8 +526,42 @@ async function verifyScanner(b,fixture) {
   assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject'),null);
   await b.call(()=>document.querySelector('.scan-model header button').click());
   await b.until(()=>b.evaluate('document.querySelector("[name=scan-rebuild]").textContent==="Ver modelo"'),'The result must persist.');
+  // Interrupt a second synthetic camera session and reopen the saved route.
+  await press('scan-add-route');
+  await b.until(()=>b.evaluate('!!document.querySelector("[name=route-create]")'),'Missing route after playback.');
+  await press('route-create');
+  await b.until(()=>b.evaluate('!document.querySelector(".scan-track button")&&!document.querySelector(".scan-options[open]")'),'Could not start the interruption test.');
+  await b.call(()=>{
+    window.DeviceOrientationEvent.requestPermission=async()=>'granted';
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=320;canvas.height=240;
+      const stream=canvas.captureStream(30);
+      canvas.getContext('2d').putImageData(window.sweepFrames[0],0,0);
+      stream.getVideoTracks()[0].requestFrame();
+      return stream;
+    };
+  });
+  await press('scan-shutter');
+  await captured(1);
+  await b.call(()=>{
+    const track=document.querySelector('.st-scanner video').srcObject.getVideoTracks()[0];
+    track.dispatchEvent(new Event('ended'));
+  });
+  await b.until(()=>b.evaluate('document.querySelector(".st-scanner video").srcObject===null&&document.querySelector(".st-scanner footer span").textContent.includes("desconectó")'),'Camera interruption was not handled.');
   await press('scan-close');
-  await b.call(()=>{delete navigator.mediaDevices.getUserMedia;delete window.sweepFrames;delete window.showFrame;});
+  await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Scanner did not close after interruption.');
+  await clickVisible(b,'#explore-scanner');
+  await b.until(shown,'Could not re-open after interruption.');
+  await captured(1);
+  assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject'),null);
+  await press('scan-close');
+  await b.call(()=>{
+    if(window.savedMotion)Object.defineProperty(window,'DeviceOrientationEvent',window.savedMotion);
+    else delete window.DeviceOrientationEvent;
+    delete window.savedMotion;delete window.deniedMotion;
+    delete navigator.mediaDevices.getUserMedia;delete window.sweepFrames;delete window.showFrame;
+  });
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Unexpected scanner state after resume.');
   const requests=fixture.requests.slice(initial);
   assert(!requests.some(r=>r.method!=='GET'||/\/(api|workspace|login|editor)(\/|$)|\/(museum-scene|demo-scene|demo-shared)\.js$/.test(r.path)));

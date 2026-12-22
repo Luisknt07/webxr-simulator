@@ -48,13 +48,13 @@ function compact(route,assets,inserted){
   for(const cell of cells)byCell.set(cell,(byCell.get(cell)||0)+1);
   const candidates=[];
   for(let i=2;i<keys.length-10;i++){
-    if(keys[i]===inserted)continue;
+    if(keys[i]===inserted||keys[i]===route.goal?.anchor||keys[i]===route.goal?.tail||keys[i]===route.lastGoal?.anchor)continue;
     const prev=assets.get(keys[i-1]),item=assets.get(keys[i]),next=assets.get(keys[i+1]);
     const cell=cells[i],gap=index.get(keys[i+1])-index.get(keys[i-1]);
     const change=Math.min(difference(item?.pixels,prev?.pixels),difference(item?.pixels,next?.pixels));
     const importance=cell&&byCell.get(cell)<=2?10000:cell&&cell!==cells[i-1]&&cell!==cells[i+1]?100:0;
     const repair=assets.get(keys.slice(i-1,i+2).join(':'))?.patch?10000:0;
-    candidates.push({i,cost:importance+repair+change+3*gap+Math.min(32,item?.detail||0)*.3});
+    candidates.push({i,cost:(route.masks?.[keys[i]]?30000:0)+importance+repair+change+3*gap+Math.min(32,item?.detail||0)*.3});
   }
   candidates.sort((a,b)=>a.cost-b.cost);
   const skipped=new Set();
@@ -103,5 +103,13 @@ function spread(length,limit,aims){
   }
   return picks;
 }
-module.exports={previewLimit,workstationLimit,archiveLimit,photoBytes,archiveBytes,turns,rows,
+function restoreSelection(length,aims,materials){
+  const active=materials?.working;
+  if(active==null)return spread(length,previewLimit,aims);
+  if(!Array.isArray(active)||active.length<1||active.length>previewLimit||
+     active.some((n,i)=>!Number.isInteger(n)||n<0||n>=length||i>0&&n<=active[i-1]))
+    throw Error('El ZIP contiene una selección de cámaras no válida.');
+  return active;
+}
+module.exports={restoreSelection,previewLimit,workstationLimit,archiveLimit,photoBytes,archiveBytes,turns,rows,
   viewDirection,sectorOf,validAim,coverage,originalIds,byteSize,compact,spread};

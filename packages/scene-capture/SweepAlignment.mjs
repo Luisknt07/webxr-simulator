@@ -1,5 +1,6 @@
 // One calibrated coordinate frame for a photographic sweep. The solver runs
 // in the scan worker. A track names a real landmark across several images.
+import {blockedAt,guardMaterial} from './SurfaceMaterials.mjs';
 import {guideGroup,gridColors,rebuildPatch} from './GuidedDepth.mjs';
 import {depthField,checkDepth,projectSeeds,consensusDepth} from './DenseDepth.mjs';
 import {samplePreview} from './RefineSweep.mjs';
@@ -76,7 +77,7 @@ function trace(A,B,active){
   return out;
 }
 
-export function trackPhotos(frames,progress=()=>{}){
+export function trackPhotos(frames,progress=()=>{},materials){
   const tracks=[],observations=frames.map(()=>[]);
   let active=[],prev;
   for(const [i,image] of frames.entries()){
@@ -84,6 +85,7 @@ export function trackPhotos(frames,progress=()=>{}){
     const levels=pyramid(image),{w,h}=levels[0];
     const cells=new Set();
     const accept=(track,x,y)=>{
+      if(blockedAt(materials?.[i],x,y,w,h))return;
       const key=Math.round(y/5)*1000+Math.round(x/5);
       if(cells.has(key))return;
       cells.add(key);
@@ -100,7 +102,7 @@ export function trackPhotos(frames,progress=()=>{}){
     }
     active=observations[i].slice(0,280);prev=levels;
   }
-  return {tracks,observations};
+  return {tracks,observations,materials};
 }
 
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
@@ -232,7 +234,34 @@ function signature({width,height,data}){
   const mean=code.reduce((a,b)=>a+b,0)/code.length;
   return code.map(v=>v-mean);
 }
-export function closeLoops(frames,{tracks,observations},progress=()=>{}){
+function revisitPair(frames,{tracks,observations,materials},levels,i,j){
+  const links=[],checks=[],cells=new Set();
+  function match(from,to){
+    // Only existing tracks can constrain a return. A corner seen once
+    // could agree perfectly on a repeated door without any known depth.
+    const input=observations[from].slice(0,220).filter(m=>{
+      const obs=tracks[m.id].obs;
+      return obs.length>=2&&!obs.some(o=>o.i===to);
+    });
+    if(input.length<12)return;
+    const targets=new Set();
+    for(const {p,q} of trace(levels(from),levels(to),input)){
+      if(blockedAt(materials?.[to],q[0],q[1],frames[to].width,frames[to].height))continue;
+      const key=Math.round(q[0]/5)+1000*Math.round(q[1]/5);
+      if(targets.has(key))continue;
+      targets.add(key);
+      const item={id:p.id,x:q[0],y:q[1],i:to};
+      const x=to===i?q[0]:p.x,y=to===i?q[1]:p.y;
+      cells.add(Math.floor(x*6/frames[i].width)+6*Math.floor(y*4/frames[i].height));
+      // Spatially distributed tracks are reserved in their entirety.
+      if(p.id%9===0)checks.push(item);else links.push(item);
+    }
+  }
+  match(i,j);match(j,i);
+  const reason=cells.size<5||links.length<12?'spread':checks.length<5?'controls':null;
+  return {i,j,links,checks,reason};
+}
+export function closeLoops(frames,{tracks,observations,materials},progress=()=>{}){
   const sig=frames.map(signature),pairs=[];
   for(let i=0;i<frames.length;i++)for(let j=i+9;j<frames.length;j++){
     if(frames[i].width!==frames[j].width||frames[i].height!==frames[j].height)continue;
@@ -247,28 +276,66 @@ export function closeLoops(frames,{tracks,observations},progress=()=>{}){
     }
     if(cost<45**2)pairs.push({i,j,cost});
   }
-  const chosen=[],used=frames.map(()=>0);
+  const chosen=[],used=frames.map(()=>0),cache=new Map();
+  function levels(i){
+    if(!cache.has(i)){
+      if(cache.size>=4)cache.delete(cache.keys().next().value);
+      cache.set(i,pyramid(frames[i]));
+    }
+    return cache.get(i);
+  }
   pairs.sort((a,b)=>a.cost-b.cost);
-  const source=observations.map(row=>row.slice(0,220));
   for(const {i,j} of pairs){
     if(chosen.length>=Math.ceil(frames.length*.55))break;
     if(used[i]>=2||used[j]>=2||chosen.some(c=>Math.abs(c.i-i)<3&&Math.abs(c.j-j)<3))continue;
-    const a=pyramid(frames[i]),b=pyramid(frames[j]);
-    function append(from,to,A,B){
-      const input=source[from].filter(m=>!tracks[m.id].obs.some(o=>o.i===to));
-      if(input.length<12)return;
-      const matches=trace(A,B,input);
-      if(matches.length<12)return;
-      for(const {p,q} of matches){
-        const item={id:p.id,x:q[0],y:q[1],i:to};
-        observations[to].push(item);
-        tracks[p.id].obs.push(item);
-      }
-    }
-    append(i,j,a,b);append(j,i,b,a);
-    chosen.push({i,j});used[i]++;used[j]++;progress(j);
+    chosen.push(revisitPair(frames,{tracks,observations,materials},levels,i,j));
+    used[i]++;used[j]++;progress(j);
   }
   return chosen;
+}
+
+// Never modify the native graph. A rejected revisit can be removed without
+// leaking its landmarks into the pose solver, dense matching or later passes.
+function trialGraph(graph,loops){
+  const held=new Set(loops.flatMap(l=>l.checks.map(c=>c.id)));
+  const tracks=graph.tracks.map(t=>({id:t.id,obs:held.has(t.id)?[]:t.obs.slice()}));
+  const observations=graph.observations.map(row=>row.filter(o=>!held.has(o.id)));
+  for(const {links} of loops)for(const p of links){
+    if(tracks[p.id].obs.some(o=>o.i===p.i))continue;
+    tracks[p.id].obs.push(p);
+    observations[p.i].push(p);
+  }
+  return {tracks,observations};
+}
+
+// Triangulate only from the original side, then predict the other view.
+// A near-identical crop or a pure camera pivot cannot create depth here.
+export function checkRevisit(pair,tracks,groups,w,h){
+  const {i,j,checks}=pair;
+  const group=groups.find(g=>g.indices.includes(i)&&g.indices.includes(j));
+  if(!group)return {reason:'separate'};
+  const {f}=group,poses=new Map(group.indices.map(k=>[k,group.poses.get(k)]));
+  const ray=p=>[(p.x-w/2)/f,(p.y-h/2)/f,1];
+  const errors=[],tiles=new Set();
+  for(const p of checks){
+    const obs=tracks[p.id].obs.filter(q=>q.i!==p.i&&poses.has(q.i)).map(q=>({...q,q:ray(q)}));
+    const point=triangulate({obs},poses,f);
+    if(!point)continue;
+    const error=err(camera(poses.get(p.i),point),ray(p))*f;
+    errors.push(error);
+    if(error<=2)tiles.add(Math.floor(p.x*4/w)+4*Math.floor(p.y*3/h));
+  }
+  const valid=errors.filter(v=>v<=2).length;
+  const medianPx=errors.length?median(errors):Infinity;
+  const ok=valid>=4&&valid>=checks.length*.5&&valid>=errors.length*.7&&tiles.size>=3&&medianPx<=1.5;
+  const a=poses.get(i),b=poses.get(j),eye=p=>rotate(transpose(p.R),p.t);
+  const distance=Math.hypot(...sub(eye(a),eye(b))),ids=group.indices.filter(k=>k>=i&&k<=j);
+  let path=0;
+  for(let k=1;k<ids.length;k++)path+=Math.hypot(...sub(eye(poses.get(ids[k])),eye(poses.get(ids[k-1]))));
+  const R=product(a.R,transpose(b.R));
+  return {reason:ok?null:'reprojection',valid,checked:errors.length,medianPx:Number.isFinite(medianPx)?medianPx:null,
+    relativeGap:path>1e-7?distance/path:null,
+    angle:Math.acos(Math.min(1,Math.max(-1,(R[0][0]+R[1][1]+R[2][2]-1)/2)))*180/Math.PI};
 }
 
 // Sparse, damped bundle adjustment. Each residual only touches one camera,
@@ -409,31 +476,96 @@ export function checkBundle(group,tracks,w,h){
   return result.sort((a,b)=>b.indices.length-a.indices.length||a.median-b.median);
 }
 
-export function solveSweep(frames,report=()=>{}){
+export function solveSweep(frames,report=()=>{},materials){
   const {width:w,height:h}=frames[0];
   if(frames.length<3||frames.some(p=>p.width!==w||p.height!==h))return [];
   const status=(stage,index)=>report({stage,index,attempted:index,accepted:0,total:frames.length});
-  const graph=trackPhotos(frames,i=>status('tracking',i));
+  const graph=trackPhotos(frames,i=>status('tracking',i),materials);
   if(!graph.tracks.some(t=>t.obs.length>=3))return [];
-  closeLoops(frames,graph,i=>status('revisit',i));
-  let best=[],score=0;
-  // Try several fields of view. The camera API does not guarantee intrinsics.
-  for(const factor of [.42,.62,.88,1.18]){
-    status('adjust',0);
-    const groups=alignTracks(graph,w,h,Math.max(w,h)*factor);
-    const valid=[];
-    for(const group of groups.slice(0,6)){
-      const fit=refineBundle(group,graph.tracks,w,h);
-      valid.push(...checkBundle(fit,graph.tracks,w,h));
+  const attempts=closeLoops(frames,graph,i=>status('revisit',i));
+  function fit(input,factors){
+    let best=[],score=0;
+    for(const factor of factors){
+      status('adjust',0);
+      const groups=alignTracks(input,w,h,Math.max(w,h)*factor);
+      const valid=[];
+      for(const group of groups.slice(0,6)){
+        const result=refineBundle(group,input.tracks,w,h);
+        valid.push(...checkBundle(result,input.tracks,w,h));
+      }
+      valid.sort((a,b)=>b.indices.length-a.indices.length||b.observations-a.observations);
+      const primary=valid[0];
+      if(!primary)continue;
+      const strength=primary.indices.length*(1+.05*Math.log(1+primary.observations/primary.indices.length))/(1+.2*primary.median);
+      if(strength>score){best=valid;score=strength;}
+      if(primary.indices.length===frames.length&&primary.median<.5&&primary.observations>frames.length*40)break;
     }
-    valid.sort((a,b)=>b.indices.length-a.indices.length||b.observations-a.observations);
-    const primary=valid[0];
-    if(!primary)continue;
-    const strength=primary.indices.length*(1+.05*Math.log(1+primary.observations/primary.indices.length))/(1+.2*primary.median);
-    if(strength>score){best=valid;score=strength;}
-    if(primary.indices.length===frames.length&&primary.median<.5&&primary.observations>frames.length*40)break;
+    return best;
   }
-  return best;
+  // Fit native tracks first. A proposed joint adjustment must preserve the
+  // previous registered intervals, not merely improve the largest group.
+  let links=attempts.filter(a=>!a.reason);
+  const native=links.length?trialGraph(graph,links.map(l=>({...l,links:[]}))):graph;
+  const stable=fit(native,[.42,.62,.88,1.18]);
+  const membership=new Map();
+  stable.forEach(({indices},component)=>indices.forEach(i=>membership.set(i,component)));
+  // Check independence in camera space. Frame number separation says
+  // nothing about parallax when the operator slowed down or paused.
+  const eyes=new Map();
+  for(const g of stable)for(const i of g.indices){
+    const pose=g.poses.get(i),z=median([...g.labels.get(i).values()].map(p=>p.z));
+    eyes.set(i,{p:rotate(transpose(pose.R),pose.t),unit:z/g.f});
+  }
+  function distinct(i,j){
+    if(i===j||!membership.has(i)||membership.get(i)!==membership.get(j))return false;
+    const a=eyes.get(i),b=eyes.get(j);
+    return Math.hypot(...sub(a.p,b.p))>2.4*Math.max(a.unit,b.unit);
+  }
+  const supports=(a,b)=>distinct(a.i,b.i)&&distinct(a.j,b.j)||distinct(a.i,b.j)&&distinct(a.j,b.i);
+  const bridge=l=>membership.has(l.i)&&membership.has(l.j)&&membership.get(l.i)!==membership.get(l.j);
+  // The cheap global ranking can miss the second edge of a short pass.
+  // Probe a bounded set of nearby keyframes with independent baselines.
+  let budget=6;
+  for(const a of links.filter(bridge)){
+    if(!budget||links.some(b=>supports(a,b)))continue;
+    const candidates=[];
+    const nearby=i=>stable[membership.get(i)].indices.filter(j=>Math.abs(i-j)<=6&&distinct(i,j));
+    for(const l of nearby(a.i))for(const r of nearby(a.j)){
+      const i=Math.min(l,r),j=Math.max(l,r);
+      if(j-i<3||attempts.some(c=>i===c.i&&j===c.j))continue;
+      const x=signature(frames[i]),y=signature(frames[j]);
+      const cost=x.reduce((n,v,k)=>n+(v-y[k])**2,0)/x.length;
+      if(cost<45**2)candidates.push({i,j,cost});
+    }
+    for(const {i,j} of candidates.sort((a,b)=>a.cost-b.cost).slice(0,Math.min(3,budget))){
+      status('revisit',j);budget--;
+      const row=revisitPair(frames,graph,k=>pyramid(frames[k]),i,j);
+      attempts.push(row);
+      if(!row.reason)links.push(row);
+    }
+  }
+  let result=stable;
+  for(let pass=0;links.length&&pass<2;pass++){
+    const trial=fit(trialGraph(graph,links),stable.length?[stable[0].f/Math.max(w,h)]:[.42,.62,.88,1.18]);
+    for(const link of links)Object.assign(link,checkRevisit(link,graph.tracks,trial,w,h));
+    // A single repeated motif must not bridge two independently solved
+    // components. Demand another corroborated pair away from both endpoints.
+    const bridges=links.filter(l=>!l.reason&&bridge(l));
+    for(const a of bridges)if(!bridges.some(b=>supports(a,b)))a.reason='ambiguous';
+    if(links.some(l=>l.reason)){
+      links=links.filter(l=>!l.reason);
+      continue;
+    }
+    const preserved=stable.every(s=>trial.some(t=>s.indices.every(i=>t.indices.includes(i))&&
+      t.median<=s.median*1.25+.12));
+    if(preserved){result=trial;break;}
+    for(const l of links)l.reason='regression';
+    break;
+  }
+  if(result===stable)for(const l of links)l.reason??='rollback';
+  const revisits=attempts.map(({links,checks,...row})=>({...row,matches:links.length,reserved:checks.length}));
+  for(const group of result)group.revisits=revisits.filter(r=>group.indices.includes(r.i)||group.indices.includes(r.j));
+  return result;
 }
 
 function relative(a,b){
@@ -569,6 +701,26 @@ export function referencePlan(group,scores,limit,frame){
     const [row]=rows.splice(at,1);plan.push(row);
     for(const id of group.labels.get(row.index).keys())seen.add(id);
   }
+  // A weak but geometrically viable rear/upper view must not be crowded out
+  // by sharp, almost parallel shots. Replace only a redundant direction and
+  // never lose the sole representative of another eligible viewing cone.
+  if(rows.length&&plan.length>1){
+    const possible=[...plan,...rows];
+    const axis=row=>group.poses.get(row.index).R[2];
+    const cones=new Map(possible.map(a=>[a,new Set(possible.filter(b=>dot(axis(a),axis(b))>=Math.cos(Math.PI/6)))]));
+    const count=new Map(possible.map(a=>[a,plan.filter(b=>cones.get(a).has(b)).length]));
+    for(const candidate of rows.sort((a,b)=>b.score-a.score)){
+      if(count.get(candidate))continue;
+      for(let k=plan.length-1;k>0;k--){
+        const prev=plan[k];
+        if([...cones.get(prev)].some(r=>count.get(r)===1&&!cones.get(candidate).has(r)))continue;
+        for(const r of cones.get(prev))count.set(r,count.get(r)-1);
+        for(const r of cones.get(candidate))count.set(r,count.get(r)+1);
+        plan[k]=candidate;
+        break;
+      }
+    }
+  }
   for(const row of plan){
     if(frame)complement(row,group,frame);
     delete row.candidates;
@@ -619,7 +771,7 @@ export function integrateSurface(mesh,field,fields){
   return rebuildPatch(mesh,field,patch);
 }
 
-export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false,assistant){
+export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},live=false,assistant,materials){
   const groups=[],registration=[];
   let attempted=0,accepted=0;
   // Keep the live estimate small. Spend a larger budget on full rooms, with
@@ -668,8 +820,12 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
       if(!mesh)continue;
       mesh.rgb=colorsFor(mesh,ref.rgba);
       mesh.index=index;mesh.refs=[left.side,index,right.side];mesh.alternate=item.alternate;
+      // Reject marked optical paths before they become seeds for another camera.
+      const peers=materials?[left.side,right.side].map(side=>({index:side,width,height,focal:group.f,
+        transform:transform(group,origin||item,side,scale)})):[];
+      const aligned=guardMaterial(toScene(mesh,pose),materials,peers,true);
+      if(!aligned)continue;
       origin??=item;
-      const aligned=toScene(mesh,pose);
       if(!live){
         fields.push(captureField(aligned,ref));
         if(!groups.length)assistant?.enqueue(index,ref);
@@ -701,7 +857,7 @@ export async function fuseSweep(solutions,frames,scores,decode,report=()=>{},liv
       index,width,height,focal:group.f,features:group.labels.get(index).size,
       transform:transform(group,origin,index,median([...group.labels.get(index).values()].map(p=>p.z)))
     }));
-    registration.push({stations,observations:group.observations,residual:group.median});
+    registration.push({stations,revisits:group.revisits,observations:group.observations,residual:group.median});
     groups.push(out);
   }
   return {groups,registration,accepted,attempted,linked:accepted-groups.length};

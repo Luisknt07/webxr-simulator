@@ -160,7 +160,7 @@ function sweepSample(sample,previous){
 function captureDelay(info,pending=0){
   if(!info.ready)return Infinity;
   const ms=info.reseed?225:info.overlap==null?0:info.overlap>.97?360:info.overlap>.93?245:info.overlap>.84?190:150;
-  return ms+Math.min(4,Math.max(0,pending-2))*35;
+  return (info.priority?Math.min(ms,165):ms)+Math.min(4,Math.max(0,pending-2))*35;
 }
 
 // Choose a keyframe before JPEG encoding. Retain the best usable view
@@ -578,6 +578,10 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     const sample=frameScore(ctx,video,reference);
     const now=performance.now();
     const info=capturing?sweepSample(sample,reference):assess(sample,reference,preview);
+    if(preview&&capturing){
+      info.priority=project.priority&&sample.detail>=7&&info.light>=38&&info.light<=227&&info.clipped<.4;
+      sample.zoom=track.getSettings?.().zoom;
+    }
     const due=capturing&&!project?.roomPaused&&info.ready&&viewCount()<maxFrames&&
       now-(buffer?exposure.started:last)>=captureDelay(info,preview?project.pendingDepth:0);
     if(buffer){
@@ -593,9 +597,11 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     light.textContent='Luz '+Math.round(info.light*100/255)+' %';
     focus.textContent='Detalle '+(sample.detail>=15?'alto':sample.detail>=7?'medio':'bajo');
     overlap.textContent='Solape '+(info.overlap!=null?'≈ '+Math.round(info.overlap*100)+' %':'—');
-    guide.textContent=info.warning||(capturing?'Capturando':'Encuadre listo');
     guide.dataset.ready=String(info.ready);
-    if(preview)project.guide?.(sample,info,automatic,!!recorder);
+    if(!preview||!project.guide?.(sample,info,automatic,!!recorder)){
+      const message=info.warning||(capturing?'Capturando':'Encuadre listo');
+      if(guide.textContent!==message)guide.textContent=message;
+    }
     if(recorder&&Date.now()-recordingAt>=90000&&recorder.state==='recording'){recorder.stop();return;}
     if(due){
       savingFrame=preview?recordFrames(sample):snap(sample);
@@ -658,6 +664,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
       let file,stillSize,enhanced;
       const multi=preview&&burst.checked&&modes.value==='photo'&&!still.checked&&w*h<=2100000;
       const direct=still.checked&&!videoMode();
+      if(preview&&!continuous)sample.zoom=track.getSettings?.().zoom;
       const captured=preview&&continuous&&!direct?await project.encodeVideoFrame(source):null;
       if(token!==epoch||closed)return;
       if(captured){
@@ -693,7 +700,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
       }
       if(closed||epoch!==token)return;
       if(preview){
-        if(continuous)guide.textContent='Guardando vista '+(viewCount()+1)+'…';
+        if(continuous&&!project.guide)guide.textContent='Guardando vista '+(viewCount()+1)+'…';
         const added=await project.append(file,direct?null:captured?.metadata||canvas,sample,continuous,direct?'sensor':'video',enhanced,aim);
         if(token!==epoch)return;
         if(!added){last=performance.now();status.textContent=project.retryReason||'Vista repetida. Desplázate un poco más.';return;}

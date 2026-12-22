@@ -30,6 +30,13 @@ export class PointMap {
   }
 }
 
+// A rejected depth layer remains inspectable in the camera mesh view.
+// Use the same sources for the miniature, 3D scene, PLY and Studio.
+export function fusionSources(group,fused){
+  const deferred=fused?.[0]?.deferred;
+  return deferred?.length?group.filter(m=>!deferred.some(d=>d.index===m.index)):group;
+}
+
 // Full-pass vertices already share one coordinate frame. Never transform
 // them a second time when exporting or returning to the camera preview.
 export function reconstructedGroup(meshes){

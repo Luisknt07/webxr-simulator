@@ -71,42 +71,7 @@ export function scanPanorama(map,group,stations){
   return textureShell(group,center,radius,cols,depth);
 }
 
-// Reproject the current shell into each original view. Near objects can
-// hide large parts of the room from the central ray, even on a short walk.
-// Use a low resolution coverage buffer, never a plane behind the geometry.
-function coverageBuffer(layers,camera){
-  const {width,height,focal,transform:{offset,basis}}=camera;
-  const scale=176/Math.max(width,height),w=Math.round(width*scale),h=Math.round(height*scale);
-  const mask=new Uint8Array(w*h);
-  for(const {positions:p,triangles:t} of layers){
-    if(!t.length)continue;
-    const x=new Float32Array(p.length/3),y=new Float32Array(x.length);
-    for(let i=0;i<x.length;i++){
-      const a=p[3*i]-offset[0],b=p[3*i+1]-offset[1],c=p[3*i+2]-offset[2];
-      const depth=-(a*basis[0][2]+b*basis[1][2]+c*basis[2][2]);
-      if(depth<=0){x[i]=NaN;continue;}
-      const z=focal*scale/depth;
-      x[i]=(w-1)*.5+z*(a*basis[0][0]+b*basis[1][0]+c*basis[2][0]);
-      y[i]=(h-1)*.5-z*(a*basis[0][1]+b*basis[1][1]+c*basis[2][1]);
-    }
-    for(let j=0;j<t.length;j+=3){
-      const a=t[j],b=t[j+1],c=t[j+2],u=x[a],v=y[a];
-      const x0=Math.max(0,Math.ceil(Math.min(u,x[b],x[c]))),x1=Math.min(w-1,Math.floor(Math.max(u,x[b],x[c])));
-      if(!(x1>=x0)||x1-x0>24)continue;
-      const y0=Math.max(0,Math.ceil(Math.min(v,y[b],y[c]))),y1=Math.min(h-1,Math.floor(Math.max(v,y[b],y[c])));
-      if(y0>y1||y1-y0>24)continue;
-      const bx=x[b]-u,cx=x[c]-u,by=y[b]-v,cy=y[c]-v,d=bx*cy-cx*by;
-      if(Math.abs(d)<1e-6)continue;
-      for(let r=y0;r<=y1;r++)for(let l=x0;l<=x1;l++){
-        const q=((l-u)*cy-(r-v)*cx)/d,s=((r-v)*bx-(l-u)*by)/d;
-        if(q>=0&&s>=0&&q+s<=1)mask[l+r*w]=1;
-      }
-    }
-  }
-  return (u,v)=>!mask[Math.floor(u*w)+w*Math.floor(v*h)];
-}
-
-function textureShell(group,center,radius,cols,depth,visibility){
+function textureShell(group,center,radius,cols,depth){
   const rows=cols/2;
   const cell=(u,v)=>v*cols+(u+cols)%cols;
   const world=new Float32Array(depth.length*3);
@@ -143,13 +108,9 @@ function textureShell(group,center,radius,cols,depth,visibility){
   for(let v=0;v<rows-1;v++)for(let u=0;u<cols;u++){
     const a=cell(u,v),b=cell(u+1,v),c=a+cols,d=b+cols;
     const low=Math.min(depth[a],depth[b],depth[c],depth[d]);
-    if(!low||Math.max(depth[a],depth[b],depth[c],depth[d])>(visibility?1.12:1.23)*low)continue;
+    if(!low||Math.max(depth[a],depth[b],depth[c],depth[d])>1.23*low)continue;
     let best,score=0;
     for(const layer of layers){
-      if(visibility){
-        const mask=layer.id<32?visibility.low:visibility.high,bit=1<<(layer.id%32);
-        if(!((mask[a]|mask[b]|mask[c]|mask[d])&bit))continue;
-      }
       const s=project(layer,a,false);
       if(s>score&&project(layer,b,false)>0&&project(layer,c,false)>0&&project(layer,d,false)>0){
         best=layer;score=s;
@@ -159,200 +120,372 @@ function textureShell(group,center,radius,cols,depth,visibility){
     for(const k of [a,c,b,b,c,d])project(best,k,true);
     faces++;
   }
-  if(visibility){
-    // Keep original faces behind a silhouette. The central ray can see
-    // only the nearer layer, but translated viewpoints see its background.
-    const boundary=new Uint8Array(depth.length);
-    for(let k=cols;k<depth.length-cols;k++){
-      const z=depth[k];
-      if(!z||Math.abs(z-depth[k-1])>.115*z||Math.abs(z-depth[k+1])>.115*z||
-        Math.abs(z-depth[k-cols])>.115*z||Math.abs(z-depth[k+cols])>.115*z)boundary[k]=1;
-    }
-    function supported(k,r){
-      const a=visibility.low[k],b=visibility.high[k];
-      return Math.abs(r-depth[k])<.12*r&&!!((a&&b)||(a&(a-1))||(b&(b-1)));
-    }
-    for(const layer of layers){
-      const {positions:p,uv,triangles:t,count}=layer.camera;
-      const absent=layer.camera.cols&&layer.camera.observed?coverageBuffer(layers,layer.camera):null;
-      const keep=new Uint8Array(count),ids=new Uint32Array(count);
-      for(let j=0;j<count;j++){
-        if(absent&&absent(uv[j*2],uv[j*2+1])){keep[j]=1;continue;}
-        const x=p[3*j]-center[0],y=p[3*j+1]-center[1],z=p[3*j+2]-center[2],r=Math.sqrt(x*x+y*y+z*z);
-        if(!(r>0))continue;
-        const u=Math.floor(cols*(.5+Math.atan2(x,-z)/tau)),v=Math.min(rows-1,Math.floor(rows*(.5-Math.asin(Math.max(-1,Math.min(1,y/r)))/Math.PI)));
-        const k=cell(u,v);
-        if(visibility.behind[k]&&Math.abs(r-visibility.behind[k])<.09*r)keep[j]=1;
-        else if(boundary[k]){
-          // Check the rim as well as the empty ray. A distant outlier
-          // projecting through the gap must not bridge the silhouette.
-          if(depth[k])keep[j]=supported(k,r);
-          else for(const jn of [cell(u-1,v),cell(u+1,v),k-cols,k+cols]){
-            if(supported(jn,r)){keep[j]=1;break;}
-          }
-        }
-      }
-      for(let i=0;i<t.length;i+=3){
-        if(!keep[t[i]]&&!keep[t[i+1]]&&!keep[t[i+2]])continue;
-        for(let j=i;j<i+3;j++){
-          const v=t[j];
-          if(!ids[v]){
-            layer.positions.push(p[v*3],p[v*3+1],p[v*3+2]);
-            layer.uv.push(uv[v*2],uv[v*2+1]);
-            ids[v]=layer.positions.length/3;
-          }
-          layer.triangles.push(ids[v]-1);
-        }
-      }
-    }
-  }
   if(faces<240||layers.some(m=>m.positions.length>=3*65536))return;
   return layers.filter(m=>m.triangles.length).sort((a,b)=>b.triangles.length-a.triangles.length)
     .map(({camera,positions,uv,triangles})=>({
       index:camera.index,width:camera.width,height:camera.height,focal:camera.focal,transform:camera.transform,
-      refined:camera.refined,refs:camera.refs,neural:!!visibility&&group.some(m=>m.neural),visualOnly:!visibility,fused:!!visibility,positions:new Float32Array(positions),uv:new Float32Array(uv),
+      refined:camera.refined,refs:camera.refs,visualOnly:true,positions:new Float32Array(positions),uv:new Float32Array(uv),
       triangles:new Uint16Array(triangles),count:positions.length/3
     }));
 }
 
-// The exportable fusion has a separate input path from the visual panorama.
-// Rasterize *actual triangles* into a central depth buffer per camera, then
-// combine independent layers on common rays. An empty direction stays empty.
-function rasterize(mesh,center,width,depth,confidence){
-  const {positions:p,triangles:t,observed,count}=mesh;
-  const factor=width/tau,half=width/2;
-  const X=new Float32Array(count),Y=new Float32Array(count),Z=new Float32Array(count);
-  for(let i=0;i<count;i++){
-    const x=p[3*i]-center[0],y=p[3*i+1]-center[1],z=p[3*i+2]-center[2];
-    const r=Math.sqrt(x*x+y*y+z*z);
-    X[i]=half-.5+factor*Math.atan2(x,-z);
-    Y[i]=half*.5-.5-factor*Math.asin(Math.max(-1,Math.min(1,y/r)));
-    Z[i]=1/r;
+// For registered geometry use overlapping camera neighbourhoods. The source
+// triangles already describe openings, silhouettes and occlusions. Reusing
+// their topology avoids interpolating across a missing ray of a global shell.
+const distance=(a,b)=>norm(a.transform.offset,b.transform.offset);
+function depthScale(m){
+  const {positions:p,count,transform:{offset:o,basis:r}}=m,depths=[];
+  for(let k=0;k<count;k+=Math.max(1,Math.floor(count/128))){
+    const z=(o[0]-p[3*k])*r[0][2]+(o[1]-p[3*k+1])*r[1][2]+(o[2]-p[3*k+2])*r[2][2];
+    if(z>0&&Number.isFinite(z))depths.push(z);
   }
-  depth.fill(0);
-  for(let n=0;n<t.length;n+=3){
-    const a=t[n],b=t[n+1],c=t[n+2],u=X[a],v=Y[a];
-    let bx=X[b]-u,cx=X[c]-u;
-    if(Math.abs(bx)>half)bx-=Math.sign(bx)*width;
-    if(Math.abs(cx)>half)cx-=Math.sign(cx)*width;
-    const by=Y[b]-v,cy=Y[c]-v,det=bx*cy-cx*by;
-    // Reject back faces, folds and singular projections through the eye.
-    if(!(det<-.00001)||Math.max(Math.abs(bx),Math.abs(by),Math.abs(cx),Math.abs(cy))>18)continue;
-    const lo=Math.ceil(u+Math.min(0,bx,cx)),hi=Math.floor(u+Math.max(0,bx,cx));
-    const start=Math.max(0,Math.ceil(v+Math.min(0,by,cy))),end=Math.min(half-1,Math.floor(v+Math.max(0,by,cy)));
-    const weight=1+observed[a]+observed[b]+observed[c];
-    for(let y=start;y<=end;y++)for(let x=lo;x<=hi;x++){
-      const l=((x-u)*cy-(y-v)*cx)/det,r=((y-v)*bx-(x-u)*by)/det;
-      if(l<-.0001||r<-.0001||l+r>1.0001)continue;
-      const k=(x+width)%width+y*width,d=Z[a]+l*(Z[b]-Z[a])+r*(Z[c]-Z[a]);
-      if(d>depth[k]){depth[k]=d;confidence[k]=weight;}
-    }
-  }
+  return median(depths);
 }
 
-// Each camera contributes once per ray. Prefer the strongest consensus and
-// break ties in favour of the nearer surface. A triangle with three observed
-// vertices has four times the weight of a triangle with only inferred ones.
-export function fuseSurface(group,stations,side=800){
-  if(group.length<3||group.length>40||group.some(m=>!m.observed||!m.transform||!m.triangles||!m.uv))return;
-  const eyes=stations.map(c=>c.transform.offset);
-  if(!eyes.length)return;
-  const center=[0,1,2].map(i=>median(eyes.map(p=>p[i]))),radii=[];
-  for(const {positions:p} of group)for(let i=0;i<p.length;i+=153)radii.push(norm(p.subarray(i,i+3),center));
-  const radius=median(radii);
-  // Only compact sweeps admit a single central surface. Preserve every
-  // original layer for long paths and orbits around a subject.
-  if(!Number.isFinite(radius)||!radius||eyes.some(p=>norm(p,center)>.40*radius))return;
-  const size=side*side/2,grid=new Float32Array(size),votes=new Uint8Array(size);
-  const depth=new Float32Array(size),low=new Uint32Array(size),high=new Uint8Array(size);
-  const head=new Int32Array(size).fill(-1),behind=new Float32Array(size);
-  const layers=group.map((mesh,index)=>{
-    rasterize(mesh,center,side,grid,votes);
-    let count=0;
-    for(let k=0;k<size;k++)if(grid[k]>0)count++;
-    const values=new Float32Array(count),weights=new Uint8Array(count),next=new Int32Array(count);
-    let j=0;
-    for(let k=0;k<size;k++)if(grid[k]>0){
-      values[j]=grid[k];weights[j]=votes[k];next[j]=head[k];
-      head[k]=(j<<6)|index;j++;
+// Build an exact triangle lookup in projected coordinates. Bins accelerate
+// candidate selection only. Visibility uses perspective-correct inverse depth
+// at the actual continuous ray, independent of screen or texture resolution.
+function projection(m){
+  const {positions:p,triangles:t,count,transform:{basis:r,offset:o}}=m;
+  const w=Math.min(192,Math.max(12,Math.ceil(Math.sqrt(count)*.68)));
+  const x=new Float32Array(count),y=new Float32Array(count),d=new Float32Array(count);
+  const normals=new Float32Array(3*count),heads=new Int32Array(w*w).fill(-1);
+  const factor=w*m.focal/m.width,vertical=w*m.focal/m.height;
+  for(let i=0;i<count;i++){
+    const a=p[3*i]-o[0],b=p[3*i+1]-o[1],c=p[3*i+2]-o[2];
+    const z=-(a*r[0][2]+b*r[1][2]+c*r[2][2]);
+    if(!(z>0))continue;
+    x[i]=w*.5+factor*(a*r[0][0]+b*r[1][0]+c*r[2][0])/z;
+    y[i]=w*.5-vertical*(a*r[0][1]+b*r[1][1]+c*r[2][1])/z;
+    d[i]=1/z;
+  }
+  const valid=new Uint8Array(t.length/3);
+  let next=new Int32Array(t.length*2),face=new Int32Array(t.length*2),size=0;
+  const add=(bin,i)=>{
+    if(size===face.length){
+      const a=new Int32Array(2*size),b=new Int32Array(2*size);
+      a.set(next);b.set(face);next=a;face=b;
     }
-    return {values,weights,next};
+    face[size]=i;next[size]=heads[bin];heads[bin]=size++;
+  };
+  function continuous(a,b){
+    const span=Math.abs((x[a]-x[b])/factor)+Math.abs((y[a]-y[b])/vertical);
+    return Math.abs(d[a]-d[b])<=Math.min(d[a],d[b])*Math.min(.12,Math.max(.055,4*span));
+  }
+  for(let j=0;j<t.length;j+=3){
+    const a=t[j],b=t[j+1],c=t[j+2];
+    if(!(d[a]&&d[b]&&d[c])||!continuous(a,b)||!continuous(b,c)||!continuous(a,c))continue;
+    const lo=Math.max(0,Math.floor(Math.min(x[a],x[b],x[c])-.0001));
+    const hi=Math.min(w-1,Math.floor(Math.max(x[a],x[b],x[c])+.0001));
+    const top=Math.max(0,Math.floor(Math.min(y[a],y[b],y[c])-.0001));
+    const bottom=Math.min(w-1,Math.floor(Math.max(y[a],y[b],y[c])+.0001));
+    // A triangle spanning this many bins cannot be local on a depth grid.
+    if(lo>hi||top>bottom||(hi-lo+1)*(bottom-top+1)>64)continue;
+    const i=3*a,h=3*b,k=3*c;
+    const u=p[h]-p[i],v=p[h+1]-p[i+1],z=p[h+2]-p[i+2];
+    const l=p[k]-p[i],q=p[k+1]-p[i+1],s=p[k+2]-p[i+2];
+    const nx=v*s-z*q,ny=z*l-u*s,nz=u*q-v*l;
+    const facing=nx*(o[0]-p[i])+ny*(o[1]-p[i+1])+nz*(o[2]-p[i+2]);
+    if(!(facing>0))continue;
+    valid[j/3]=1;
+    for(let k=0;k<3;k++){
+      const id=3*t[j+k];
+      normals[id]+=nx;normals[id+1]+=ny;normals[id+2]+=nz;
+    }
+    for(let row=top;row<=bottom;row++)for(let col=lo;col<=hi;col++)add(row*w+col,j);
+  }
+  for(let i=0;i<normals.length;i+=3){
+    const length=Math.sqrt(normals[i]**2+normals[i+1]**2+normals[i+2]**2);
+    if(!length)continue;
+    normals[i]/=length;normals[i+1]/=length;normals[i+2]/=length;
+  }
+  const query={normals,valid};
+  query.at=(X,Y,Z)=>{
+    const a=X-o[0],b=Y-o[1],c=Z-o[2];
+    const z=-(a*r[0][2]+b*r[1][2]+c*r[2][2]);
+    if(!(z>0))return -1;
+    const U=w*.5+factor*(a*r[0][0]+b*r[1][0]+c*r[2][0])/z;
+    const V=w*.5-vertical*(a*r[0][1]+b*r[1][1]+c*r[2][1])/z;
+    if(U<0||V<0||U>=w||V>=w)return -1;
+    let hit=-1,best=0;
+    for(let pos=heads[(U|0)+(V|0)*w];pos!==-1;pos=next[pos]){
+      const j=face[pos],i=t[j],h=t[j+1],k=t[j+2];
+      const bx=x[h]-x[i],by=y[h]-y[i],cx=x[k]-x[i],cy=y[k]-y[i];
+      const det=bx*cy-by*cx;
+      if(Math.abs(det)<1e-10)continue;
+      const l=((U-x[i])*cy-(V-y[i])*cx)/det;
+      if(l<-.0001||l>1.0001)continue;
+      const q=((V-y[i])*bx-(U-x[i])*by)/det;
+      if(q<-.0001||l+q>1.0001)continue;
+      const value=d[i]+l*(d[h]-d[i])+q*(d[k]-d[i]);
+      if(value<=best)continue;
+      hit=j/3;best=value;
+      query.measured=m.observed[i]&&m.observed[h]&&m.observed[k];
+      query.normal=3*(l>.5?h:q>.5?k:i);
+    }
+    query.ratio=z*best;
+    return hit;
+  };
+  return query;
+}
+
+function consolidate(view,neighbours,read,selected){
+  const {positions:p,uv,triangles:t,observed,count,transform:{offset:o}}=view;
+  const {normals:n,valid}=read(view);
+  const owners=new Uint8Array(count),overlap=new Uint8Array(count),reject=new Uint8Array(count),delta=new Float32Array(count);
+  const layers=neighbours.map(m=>({m,lookup:read(m),kept:selected.get(m)}));
+  const supports=new Set();
+  let corroborated=0;
+  for(let i=0;i<count;i++){
+    const k=3*i;
+    let total=0,weight=0,agree=0,occluded=0,contradicted=0;
+    for(let j=0;j<layers.length;j++){
+      const {m,lookup,kept}=layers[j];
+      const hit=lookup.at(p[k],p[k+1],p[k+2]);
+      if(hit<0)continue;
+      const error=lookup.ratio-1;
+
+      if(Math.abs(error)>.035){
+        if(lookup.measured){
+          if(error>.085)occluded++;
+          else if(error<-.065)contradicted++;
+        }
+        continue;
+      }
+      const b=lookup.normal,g=lookup.normals;
+      const alignment=n[k]*g[b]+n[k+1]*g[b+1]+n[k+2]*g[b+2];
+      if(alignment<.82)continue;
+      if(kept?.[hit]){
+        overlap[i]|=1<<j;
+        if(lookup.measured&&Math.abs(error)<=.018)owners[i]|=1<<j;
+      }
+      if(!lookup.measured||Math.abs(error)>.018)continue;
+      supports.add(m.index);
+      const wt=alignment/(1+10000*error*error);
+      total+=wt*(1/lookup.ratio-1);weight+=wt;agree++;
+    }
+    // A hidden second layer needs independent support when multiple cameras
+    // see a foreground in its place. Never let inferred geometry cast votes.
+    if(!agree&&(occluded>=3||!observed[i]&&contradicted>=3))reject[i]=1;
+    if(observed[i]&&agree){
+      corroborated++;
+      // Limit sub-pixel denoising to the original calibrated ray. Do not
+      // move a silhouette, a one-sided match or an occlusion boundary.
+      if(agree>=2&&!occluded&&!contradicted)
+        delta[i]=Math.max(-.004,Math.min(.004,total/(2+weight)));
+    }
+  }
+  const kept=new Uint8Array(t.length/3);
+  selected.set(view,kept);
+  for(let j=0;j<t.length;j+=3){
+    const a=t[j],b=t[j+1],c=t[j+2];
+    if(!valid[j/3]||reject[a]||reject[b]||reject[c])continue;
+    // One retained surface must cover the entire face, not three unrelated
+    // neighbours on either side of a silhouette.
+    const measured=observed[a]&&observed[b]&&observed[c],coverage=measured?owners:overlap;
+    let mask=coverage[a]&coverage[b]&coverage[c],covered=false;
+    while(mask){
+      const i=31-Math.clz32(mask&-mask);
+      mask&=mask-1;
+      const other=layers[i],lookup=other.lookup;
+      const h=lookup.at((p[3*a]+p[3*b]+p[3*c])/3,(p[3*a+1]+p[3*b+1]+p[3*c+1])/3,
+        (p[3*a+2]+p[3*b+2]+p[3*c+2])/3);
+      if(h>=0&&other.kept[h]&&Math.abs(lookup.ratio-1)<(measured ? .018:.035)&&
+        (lookup.measured||!measured)){covered=true;break;}
+    }
+    if(covered)continue;
+    kept[j/3]=1;
+  }
+  // Keep the visibility index on the undivided calibrated faces.
+  const flags=kept.slice(),indices=reduceFaces(view,flags,3);
+  const used=new Uint8Array(count);
+  let size=0;
+  for(let j=0;j<indices.length;j+=3)if(flags[j/3]){
+    size+=3;used[indices[j]]=used[indices[j+1]]=used[indices[j+2]]=1;
+  }
+  if(!size)return;
+  const length=used.reduce((a,b)=>a+b,0),map=new Uint16Array(count);
+  const out={index:view.index,width:view.width,height:view.height,focal:view.focal,transform:view.transform,
+    detailPatch:view.detailPatch,refs:view.refs,neural:!!view.neural,refined:view.refined,fused:true,visualOnly:false,count:length,measured:0,
+    support:[...supports],corroborated,positions:new Float32Array(3*length),uv:new Float32Array(2*length),
+    triangles:new Uint16Array(size),observed:new Uint8Array(length)};
+  let vertex=0;
+  for(let i=0;i<count;i++)if(used[i]){
+    for(let k=0;k<3;k++){
+      const value=p[3*i+k];
+      out.positions[3*vertex+k]=value+delta[i]*(value-o[k]);
+    }
+    out.uv[2*vertex]=uv[2*i];out.uv[2*vertex+1]=uv[2*i+1];
+    out.observed[vertex]=observed[i];out.measured+=observed[i];
+    map[i]=vertex++;
+  }
+  let k=0;
+  for(let j=0;j<indices.length;j+=3)if(flags[j/3]){
+    out.triangles[k++]=map[indices[j]];out.triangles[k++]=map[indices[j+1]];out.triangles[k++]=map[indices[j+2]];
+  }
+  return out;
+}
+
+// A wrong local scale can be consistent in a short run of neighbouring
+// photos. Test a bounded sample of the whole reference against independent
+// sight lines across the component before choosing any local owners.
+// A nearer layer in the other view is an occluder, never a contradiction.
+function disputedViews(group,radii,read){
+  if(group.length<4)return [];
+  const probes=group.map(m=>{
+    const ids=[],limit=640,step=Math.max(1,m.count/limit);
+    for(let k=0;k<m.count;k+=step)if(m.observed[Math.floor(k)])ids.push(Math.floor(k));
+    return {m,ids,far:new Uint8Array(ids.length),near:new Uint8Array(ids.length),eyes:[]};
   });
-  grid.fill(0);
-  const d=new Float32Array(group.length),q=new Uint8Array(group.length),ids=new Uint8Array(group.length);
-  for(let k=0;k<size;k++){
-    let n=0;
-    for(let h=head[k];h>=0;){
-      const id=h&63,i=h>>>6,layer=layers[id];
-      d[n]=layer.values[i];q[n]=layer.weights[i];ids[n++]=id;
-      h=layer.next[i];
-    }
-    let best=0,mode=0;
-    for(let i=0;i<n;i++){
-      let weight=0;
-      for(let j=0;j<n;j++)if(Math.abs(d[j]-d[i])<.065*d[i])weight+=q[j];
-      if(weight>best||weight===best&&d[i]>mode){best=weight;mode=d[i];}
-    }
-    if(!best)continue;
-    let beyond=0;
-    for(let j=0;j<n;j++)if(d[j]<.87*mode)beyond++;
-    if(beyond>=2){
-      for(let j=0;j<n;j++)if(d[j]<.87*mode){
-        for(let i=0;i<n;i++)if(i!==j&&Math.abs(d[j]-d[i])<.065*d[j]){
-          behind[k]=2/(d[i]+d[j]);break;
-        }
-        if(behind[k])break;
+  // Stream the indices so peak memory stays bounded by the local cache.
+  for(const other of group){
+    let view;
+    for(const {m,ids,far,near,eyes} of probes){
+      if(m===other||ids.length<64||m.index===other.index)continue;
+      const separation=.005*radii.get(m);
+      if(distance(m,other)<separation||eyes.some(b=>b.index===other.index||distance(b,other)<separation))continue;
+      const facing=m.transform.basis.reduce((s,r,i)=>s+r[2]*other.transform.basis[i][2],0);
+      if(facing<.35)continue;
+      eyes.push(other);
+      view??=read(other);
+      const p=m.positions;
+      for(let k=0;k<ids.length;k++){
+        const i=3*ids[k];
+        if(view.at(p[i],p[i+1],p[i+2])<0||!view.measured)continue;
+        if(view.ratio<.67)far[k]++;
+        else if(Math.abs(view.ratio-1)<.05)near[k]++;
       }
     }
-    let total=0,weight=0;
-    for(let j=0;j<n;j++){
-      const diff=(d[j]-mode)/mode;
-      if(Math.abs(diff)>.065)continue;
-      const w=q[j]/(1+650*diff*diff);
-      total+=d[j]*w;weight+=w;
-      if(ids[j]<32)low[k]|=1<<ids[j];else high[k]|=1<<(ids[j]-32);
-    }
-    depth[k]=weight/total;
   }
-  // Compensate for sampling gaps between neighbouring projections. Require
-  // support either on both axes or on opposite diagonals. A lone surface
-  // cannot grow into space without a measured boundary across the gap.
-  for(let v=3;v<side/2-3;v++)for(let u=0;u<side;u++){
-    const k=v*side+u;
-    const z=depth[k];
-    // Every supported pair includes at least one sample on the left,
-    // right or a diagonal. Skip the empty region outside all frusta.
-    if(!z&&u>=2&&u<side-2){
-      let nearby=false;
-      for(let j=k-2*side;j<=k+2*side;j+=side){
-        if(depth[j-1]||depth[j+1]||depth[j-2]||depth[j+2]){nearby=true;break;}
-      }
-      if(!nearby)continue;
+  const conflicts=[];
+  for(const {m,ids,far,near} of probes){
+    let blocked=0,matched=0;
+    const cells=new Set();
+    for(let k=0;k<ids.length;k++){
+      if(near[k]>=2)matched++;
+      if(far[k]<3||near[k]>=2)continue;
+      const i=2*ids[k];
+      cells.add(Math.floor(6*m.uv[i])+6*Math.floor(4*m.uv[i+1]));
+      blocked++;
     }
-    let n=0,sum=0;
-    for(let y=v-1;y<=v+1;y++)for(let x=u-1;x<=u+1;x++){
-      const value=depth[y*side+(x+side)%side];
-      if(value&&Math.abs(z-value)<.065*z){sum+=value;n++;}
-    }
-    if(n>=4){grid[k]=.32*z+.68*sum/n;continue;}
-    for(let radius=1;radius<=2;radius++){
-      const a=v*side+(u+side-radius)%side,b=v*side+(u+radius)%side,l=radius*side;
-      let left=0,right=0,total=0,support=0;
-      const pair=(i,j)=>{
-        if(depth[i]&&depth[j]&&Math.abs(depth[i]-depth[j])<.08*depth[i]){
-          const value=(depth[i]+depth[j])*.5;
-          if(support&&Math.abs(value-total/support)>.08*value)return;
-          left|=low[i]|low[j];right|=high[i]|high[j];
-          total+=value;support++;
-        }
-      };
-      pair(a,b);pair(k-l,k+l);pair(a-l,b+l);pair(a+l,b-l);
-      if(support>=2){
-        grid[k]=total/support;
-        low[k]=left;high[k]=right;break;
-      }
-    }
-    if(!grid[k]&&n>=2)grid[k]=z;
+    // Never discard a whole reference for an isolated silhouette or a
+    // disputed thin feature. The raw mesh stays available for inspection.
+    if(cells.size>=4&&blocked>ids.length*.10&&matched<ids.length*.50)
+      conflicts.push({index:m.index,samples:ids.length,blocked,matched,zones:cells.size});
   }
-  return textureShell(group,center,radius,side,grid,{low,high,behind});
+  return conflicts;
+}
+
+// Keep the original component coordinates. A camera looking into the next
+// room can share a neighbourhood with both passes, never with another group.
+export function fuseSurface(group,stations,side=800){
+  if(group.length<3||group.length>40||!stations?.length||group.some(m=>m.visualOnly||!m.transform||
+    !m.count||m.count>65535||m.observed?.length!==m.count||!m.triangles?.length||!m.uv))return;
+  const radii=new Map(group.map(m=>[m,depthScale(m)]));
+  if(group.some(m=>!(radii.get(m)>0)))return;
+  const limit=side<=608?4:6,cache=new Map(),selected=new Map(),out=[];
+  function read(m){
+    let data=cache.get(m);
+    if(data)cache.delete(m);
+    else{
+      if(cache.size>=limit+1)cache.delete(cache.keys().next().value);
+      data=projection(m);
+    }
+    cache.set(m,data);
+    return data;
+  }
+  const deferred=disputedViews(group,radii,read);
+  if(deferred.length)group=group.filter(m=>!deferred.some(d=>d.index===m.index));
+  // Do not extrapolate a nearby patch to a remote station.
+  if(group.length<3||stations.some(s=>!group.some(m=>distance(s,m)<=.45*radii.get(m))))return;
+  // Prefer the most complete measured reference. Stable ties make ownership
+  // independent of asynchronous camera completion order.
+  const score=new Map(group.map(m=>[m,m.measured??m.observed.reduce((a,b)=>a+b,0)]));
+  const ordered=group.slice().sort((a,b)=>Number(!!b.detailPatch)-Number(!!a.detailPatch)||
+    score.get(b)-score.get(a)||a.index-b.index);
+  for(const view of ordered){
+    const nearby=[],basis=view.transform.basis;
+    const radius=radii.get(view);
+    for(const m of ordered){
+      if(view===m||view.index===m.index)continue;
+      const baseline=distance(m,view);
+      if(baseline>Math.min(radius,radii.get(m))*.72||baseline<radius*.001)continue;
+      const facing=basis.reduce((sum,row,k)=>sum+row[2]*m.transform.basis[k][2],0);
+      if(facing>.35)nearby.push({m,score:facing/(1+baseline/radius)});
+    }
+    const peers=[];
+    for(const {m} of nearby.sort((a,b)=>b.score-a.score)){
+      if(peers.some(other=>distance(m,other)<radius*.001))continue;
+      peers.push(m);
+      if(peers.length===limit)break;
+    }
+    const patch=consolidate(view,peers,read,selected);
+    if(patch)out.push(patch);
+  }
+  if(!out.length||!out.some(p=>p.corroborated)&&group.some(m=>score.get(m)))return;
+  if(deferred.length)out[0].deferred=deferred;
+  return out;
+}
+
+// Retriangulate only the interior of closed, nearly planar fans. Leave all
+// boundary vertices, colour seams, changing evidence and thin rims in place.
+// Reuse a real vertex and its UV instead of inventing a midpoint.
+function reduceFaces(view,kept,passes){
+  const {count,triangles:input,observed,uv,positions:p,transform:{basis:r,offset:o}}=view;
+  if(view.detailPatch||count<4096)return input;
+  const depth=new Float32Array(count),t=input.slice(),head=new Int32Array(count),next=new Int32Array(t.length);
+  const ring=new Int32Array(12),outer=new Int32Array(12),mark=new Uint8Array(count);
+  const area=(a,b,c)=>(uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-(uv[2*c]-uv[2*a])*(uv[2*b+1]-uv[2*a+1]);
+  const adjacent=(j,k)=>t[j-j%3+(j%3+k)%3];
+  for(let i=0;i<count;i++){
+    depth[i]=1/((o[0]-p[3*i])*r[0][2]+(o[1]-p[3*i+1])*r[1][2]+(o[2]-p[3*i+2])*r[2][2]);
+  }
+  for(let pass=0;pass<passes;pass++){
+    head.fill(-1);mark.fill(0);
+    for(let j=0;j<t.length;j+=3)if(kept[j/3]){
+      for(let h=j;h<j+3;h++){next[h]=head[t[h]];head[t[h]]=h;}
+    }
+    let changes=0;
+    vertex:for(let i=0;i<count;i++){
+      if(mark[i]||head[i]<0)continue;
+      let size=0,far=0;
+      for(let j=head[i];j>=0;j=next[j]){
+        const a=adjacent(j,1),b=adjacent(j,2);
+        if(size===12||observed[a]!==observed[i]||observed[b]!==observed[i])continue vertex;
+        far=Math.max(far,Math.abs(depth[a]-depth[i]),Math.abs(depth[b]-depth[i]));
+        ring[size]=j;outer[size++]=a;
+      }
+      if(size<4||far>.012*depth[i])continue;
+      // Every spoke must have one incident face on either side. A missing
+      // neighbour marks a contour or hole and rules out this contraction.
+      for(let k=0;k<size;k++){
+        const b=adjacent(ring[k],2);
+        let n=0;
+        for(let q=0;q<size;q++)if(outer[q]===b)n++;
+        if(n!==1)continue vertex;
+      }
+      candidate:for(let q=0;q<size;q++){
+        const h=outer[q];
+        for(let k=0;k<size;k++){
+          const a=outer[k],b=adjacent(ring[k],2);
+          if(h===a||h===b)continue;
+          const signed=area(i,a,b),after=area(h,a,b);
+          if(!(after/signed>.15))continue candidate;
+          // Inverse axial depth varies linearly over a projected plane.
+          // Reject a diagonal even across a shallow ridge if it bends it.
+          const z=(depth[h]*signed+depth[a]*area(h,i,b)+depth[b]*area(h,a,i))/after;
+          if(Math.abs(z-depth[i])>.002*depth[i])continue candidate;
+        }
+        for(let k=0;k<size;k++){
+          const j=ring[k],a=outer[k],b=adjacent(j,2);
+          mark[a]=1;
+          if(h===a||h===b)kept[Math.floor(j/3)]=0;
+          else t[j]=h;
+        }
+        changes++;break;
+      }
+    }
+    if(changes<count*.015)break;
+  }
+  return t;
 }

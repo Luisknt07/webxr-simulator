@@ -11,10 +11,11 @@ import scanner from '../../packages/scene-capture/CameraScanner.cjs';
 import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {rebuild} from './ScanRebuild.js';
+import {linkState,repairHint} from '../../packages/scene-capture/CaptureGuide.mjs';
 import {roomGuide} from './RoomGuide.js';
 import {ScanProject} from './ScanProject.js';
 import {pointView} from './LivePointCloud.js';
-import {PhotoMap,cloudPoints,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
+import {PhotoMap,cloudPoints,fusionSources,reconstructedGroup} from '../../packages/scene-capture/PointFusion.mjs';
 import {cameraTrack,coverageHint} from '../../packages/scene-capture/ScanRoutes.mjs';
 
 function node(tag,text,parent){
@@ -88,13 +89,13 @@ function mountCamera(session,ui){
     miniLabel.setAttribute('aria-label',expanded?'Reducir la nube':'Ampliar la nube');
   }
   session.signal.addEventListener('abort',()=>{cloud.dispose();mesh.dispose();},{once:true});
-  let pinned=false;
+  let pinned=false,link,guideIndex=-1,guideThumb;
   const reference=button(stage,'',()=>{pinned=!pinned;alignGuide();});
   reference.className='scan-reference';
-  const lastView=node('img',undefined,reference);lastView.alt='Último encuadre guardado';
+  const lastView=node('img',undefined,reference);lastView.alt='Encuadre de referencia';
   const guideLabel=node('span','',reference);
   function alignGuide(){
-    const number=session.cursor==null?session.total:session.sourceNumber(session.cursor-1);
+    const number=session.sourceNumber(guideIndex);
     ghost.hidden=!pinned||!session.reference;
     guideLabel.textContent='Vista '+number+' · '+(pinned?'Ocultar':'Guía');
     reference.setAttribute('aria-pressed',String(!ghost.hidden));
@@ -108,7 +109,15 @@ function mountCamera(session,ui){
   const track=node('div',undefined,aside);track.className='scan-track';
   track.setAttribute('aria-label','Vistas de la ruta');
   const row=node('div',undefined,aside);row.className='scan-row';
-  const end=button(row,'Seguir al final',()=>{session.cursor=null;session.render(true);});
+  const end=button(row,'Seguir al final',async()=>{
+    end.disabled=true;
+    try{
+      if(session.goal)await session.clearGoal();
+      else{session.cursor=null;session.render(true);}
+    }catch(e){session.message(e.message);}
+    finally{end.disabled=busy;}
+  });
+  end.name='scan-end-guide';
   const tour=button(row,'Revisar fotos',()=>{stop();session.review('photos');});
   row.prepend(browse,connect);
   aside.prepend(toolbar,track,row);
@@ -165,26 +174,34 @@ function mountCamera(session,ui){
   };
   session.message=text=>{status.textContent=text;};
   session.guide=(sample,info,auto,recording)=>{
-    const scanning=auto||recording;
-    const n=session.cursor??session.total;
+    const scanning=auto||recording,n=session.cursor??session.total;
+    let action;
     if(scanning){
       const pending=session.pendingDepth;
       const active=recording?'Vídeo continuo':'Barrido continuo';
-      if(info.ready)guide.textContent=session.roomHint||active+' · '+n+(n===1?' vista':' vistas');
-      else if(sample.delta<1.2||info.overlap>=.985)guide.textContent='Encuadre estable · '+n+(n===1?' vista':' vistas');
-      status.textContent=session.analysisError||session.retryReason||
-        (n<2?'Cambia de posición para captar profundidad.':n===2?'Una vista más para contrastar la profundidad.':
-        pending?'Captura activa · '+pending+(pending===1?' tramo en cálculo':' tramos en cálculo'):
-        'Captura activa · '+n+' vistas guardadas');
+      const blocked=!info.ready&&(sample.detail<3||info.light<26||info.light>240||info.clipped>.55);
+      const provisional=link?.provisional;
+      const goal=session.goal;
+      action=blocked?info.warning:goal?session.goalHint||repairHint(goal):
+        provisional?'→ Sigue con un borde común':session.roomHint||
+        (info.reseed?'→ Continúa en la nueva zona':info.ready?active:'→ Desplázate de lado');
+      const message=session.analysisError||session.retryReason||
+        (provisional?'Tramo provisional · '+(link.anchor!=null?'Último enlace en vista '+session.sourceNumber(link.anchor):'Buscando enlace'):
+          n<2?'Cambia de posición para captar profundidad.':n===2?'Una vista más para contrastar la profundidad.':
+          pending?'Captura activa · '+pending+(pending===1?' tramo en cálculo':' tramos en cálculo'):
+          'Captura activa · '+session.total+' vistas guardadas');
+      if(status.textContent!==message)status.textContent=message;
     }else if(modes.value==='auto'){
-      guide.textContent=n?'Barrido en pausa · '+n+(n===1?' vista':' vistas'):'Listo para iniciar';
+      action=session.goal?session.goalHint||repairHint(session.goal):n?'Barrido en pausa · '+n+(n===1?' vista':' vistas'):'Listo para iniciar';
       guide.dataset.ready='false';
     }
+    if(action&&guide.textContent!==action)guide.textContent=action;
     if(session.shots.length>2&&Date.now()-lastLookup>1200){
       const seen=session.recall(sample.pixels);
       recall.textContent=seen===undefined?'':'Similar a la vista '+session.sourceNumber(seen);
       lastLookup=Date.now();
     }
+    return !!action;
   };
   route.onchange=async()=>{
     stop();dialog.inert=true;route.disabled=true;
@@ -196,7 +213,8 @@ function mountCamera(session,ui){
   session.render=(changed=false)=>{
     if(session.signal.aborted)return;
     const progress=session.progress,n=session.shots.length;
-    drawRoom(live,progress.covered);
+    drawRoom(live,progress);
+    link=linkState(session.shots,session.assets,session.cursor??n,session.joined,session.model);
     storage.textContent=session.total+' originales · '+n+' vistas en el móvil · '+(session.used/1048576).toFixed(1)+' / '+Math.floor(session.capacity/1048576)+' MiB';
     depth.refresh();
     const done=session.route.complete;
@@ -236,14 +254,20 @@ function mountCamera(session,ui){
         track.scrollLeft=active.offsetLeft-track.offsetLeft-track.clientWidth/2+30;
         track.scrollTop=active.offsetTop-track.offsetTop-track.clientHeight/2+30;
       }
-      const ref=session.reference;
-      if(ref){
-        lastView.src=ghost.src=ref.thumb;stage.style.setProperty('--last-shot','url("'+ref.thumb+'")');
+    }
+    guideIndex=session.goal?session.shots.indexOf(session.goal.anchor):
+      link?.provisional&&link.anchor!=null?link.anchor:(session.cursor??n)-1;
+    const ref=session.assets.get(session.shots[guideIndex]);
+    if(guideThumb!==ref?.thumb){
+      guideThumb=ref?.thumb;
+      if(guideThumb){
+        lastView.src=ghost.src=guideThumb;
+        stage.style.setProperty('--last-shot','url("'+guideThumb+'")');
       }else{
         stage.style.removeProperty('--last-shot');ghost.removeAttribute('src');ghost.hidden=true;
       }
-      reference.hidden=!ref;alignGuide();
     }
+    reference.hidden=!live||!ref;alignGuide();
     stage.classList.toggle('has-preview',!!session.reference);
     const registered=session.model?.registration;
     const used=new Set(registered?registered.flatMap(g=>g.stations.map(p=>p.index)):session.model?.groups.flat().flatMap(m=>m.refs));
@@ -262,6 +286,7 @@ function mountCamera(session,ui){
       tile.setAttribute('aria-label','Vista '+tile.dataset.number+(flags.has(i)?', revisar enlace':used.has(i)?', en el modelo':progress.covered.has(i)?', con profundidad':', pendiente'));
     });
     tour.hidden=!n;end.hidden=session.cursor===null;
+    end.textContent=session.goal?'Terminar refuerzo':'Seguir al final';
     const processed=progress.windows-progress.pending;
     report.textContent=done?'Ruta finalizada':progress.pending?'Construyendo · '+processed+' de '+progress.windows+' tramos':
       issues.length?issues.length+(issues.length===1?' tramo por revisar':' tramos por revisar'):progress.ready?'Ruta enlazada · '+n+' vistas':n+' de 3 vistas iniciales';
@@ -278,7 +303,7 @@ function mountCamera(session,ui){
     const joint=live&&!done?session.overview(progress):null;
     const combined=joint&&joint.indices.length>(local?.parts.length||0)+2;
     const pair=!joined&&!combined&&!local&&n<=5?session.pair:null;
-    const group=joined?reconstructedGroup(session.model.groups[0]):combined?reconstructedGroup(joint.meshes):
+    const group=joined?reconstructedGroup(fusionSources(session.model.groups[0],session.model.fused?.[0])):combined?reconstructedGroup(joint.meshes):
       pair?reconstructedGroup([pair]):local;
     const partial=session.autoModel?.partial;
     const map=partial||fusion.sync(group);
@@ -317,7 +342,8 @@ function mountCamera(session,ui){
       reconstruct.textContent='Ver avance';
     }
     const cursor=session.cursor;
-    status.textContent=session.analysisError||(session.autoModel?'Preparando la escena. Puedes reanudar el barrido.':'')||(cursor!==null?'Añadiendo después de la vista '+cursor+'. Pulsa Seguir al final al terminar.':
+    status.textContent=session.analysisError||(session.autoModel?'Preparando la escena. Puedes reanudar el barrido.':'')||(session.goal?'Vista '+session.sourceNumber(guideIndex)+' · '+repairHint(session.goal):
+      cursor!==null?'Añadiendo después de la vista '+session.sourceNumber(cursor-1)+'. Pulsa Seguir al final al terminar.':
       done?'Vuelve a Proyecto para abrir otra ruta.':
       weak.length?'Modelo guardado. Pocas referencias en '+(weak.length===1?'la vista ':'las vistas ')+weak.slice(0,6).map(i=>i+1).join(', ')+'. Comprueba el enfoque.':
       session.model?'Modelo guardado. Pulsa Ver modelo para abrirlo.':
@@ -607,7 +633,8 @@ function review(session,mode='cloud',index=session.shots.length-1){
   retry.name='scan-retry-links';
   const repair=button(side,'',()=>{pause();mode='photos';index=issue.suspect??issue.index;render();});
   repair.name='scan-repair';
-  const insert=button(side,'Añadir después de esta vista',()=>{
+  const insert=button(side,'Añadir después de esta vista',async()=>{
+    try{await session.clearGoal();}catch(e){notify(e.message);return;}
     session.cursor=index+1;session.render(true);close();
   });
   insert.className='primary';insert.name='scan-insert';

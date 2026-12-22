@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import {GaussianSurface} from '../../packages/render-three/src/GaussianSurface.js';
 import {developUniforms} from '../../packages/render-three/src/ScanDevelop.mjs';
 import {openSource,ply} from '../../packages/render-three/workers/PointCloudReader.mjs';
-import {depthSorter,packGaussians} from '../../packages/render-three/workers/GaussianReader.mjs';
+import {fieldSorter,packGaussians} from '../../packages/render-three/workers/GaussianReader.mjs';
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const vector=(a,n=3)=>Array.isArray(a)&&a.length===n&&a.every(v=>Number.isFinite(v)&&Math.abs(v)<=32);
@@ -190,11 +190,11 @@ export async function previewTwin(bundle,{signal,file,geometry,start}={}){
       renderer=new THREE.WebGLRenderer({canvas,context:gl});renderer.setClearColor(0x09171e);
       if(data.gaussian){
         const {atlas,radius,palette}=packGaussians(data);
-        const sort=depthSorter(data.position,radius);
+        const sort=fieldSorter(data.position,radius);
         const uniforms={...developUniforms(),extent:{value:new V(...data.extent)},low:{value:new V()},high:{value:new V(1,1,1)},
           count:{value:0},cuts:{value:new Float32Array(48)},density:{value:1},exportFrustum:{value:new THREE.Vector2()}};
         const engine={world,renderer,uniforms,contacts:{scale:100},meta:{format:'PLY',antialias:!!data.antialias},
-          worker:{postMessage:({axis,buffer,view})=>surface.sorted(sort(axis,buffer,view))}};
+          worker:{postMessage:data=>surface.sorted(sort(data).order)}};
         surface=new GaussianSurface(engine,atlas,data.position.length/3,palette);
         add(mode,'option','Modelo 3D').value='model';
       }

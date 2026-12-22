@@ -47,7 +47,9 @@ async function readRoutes(file,signal,progress=()=>{}){
        header.getUint32(14,true)!==crc||header.getUint32(18,true)!==length||header.getUint32(22,true)!==length||
        header.getUint32(26,true)!==len||decoder.decode(new Uint8Array(header.buffer,30,len))!==name)error();
     offset+=30+len;cursor+=46+len;
-    if(name==='recorrido.json'&&length<=2*1048576){
+    if(name==='recorrido.json'){
+      // Up to 8,000 views can each carry a 1,024-byte annotation.
+      if(length>10*1048576)error();
       const metadata=file.slice(offset,offset+length);
       if(await checksum(metadata,signal)!==crc)throw Error('El índice del ZIP está dañado.');
       try{manifest=JSON.parse(await metadata.text());}catch{/* Older archives only require photographs. */}
@@ -69,8 +71,8 @@ async function readRoutes(file,signal,progress=()=>{}){
   if(cursor!==size||offset!==at)error();
   if(!routes.size)throw Error('El ZIP no contiene fotos. Selecciona el vídeo en el modo de vídeo.');
   return [...routes].map(([id,photos])=>{
-    const aims=manifest?.routes?.[Number(id)-1]?.aims;
-    return {id,photos,...(Array.isArray(aims)&&aims.length===photos.length?
+    const {aims,materials}=manifest?.routes?.[Number(id)-1]||{};
+    return {id,photos,...(materials?{materials}:{}),...(Array.isArray(aims)&&aims.length===photos.length?
       {aims:aims.map(a=>room.validAim(a)?a:null)}:{})};
   });
 }

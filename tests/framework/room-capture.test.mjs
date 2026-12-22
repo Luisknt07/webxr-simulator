@@ -98,7 +98,16 @@ test('Over 640 photos survive live decimation, middle insertion, removal, reload
   const shot=n=>session.append(new File([String(n)],'shot.jpg',{type:'image/jpeg'}),
     {small:{width:320,height:240},width:320,height:240,thumb:''},
     {detail:10,pixels:new Uint8Array(64).fill((n%2)*120+n%19)},false,null,null,[1,n%36]);
-  for(let i=0;i<654;i++)assert(await shot(i));
+  for(let i=0;i<654;i++){
+    assert(await shot(i));
+    if(![159,160,161,320].includes(i+1))continue;
+    const saved=session.originals.slice();
+    await session.load(session.project);
+    assert.deepEqual(session.originals,saved);
+    const [batch]=await archives.readRoutes(await session.archive(true,()=>{}),controller.signal);
+    assert.equal(batch.photos.length,i+1);
+    for(let j=0;j<=i;j++)assert.equal(await batch.photos[j].text(),String(j));
+  }
   assert.equal(session.total,654);
   assert(session.shots.length<=160);
   assert.equal([...session.assets.values()].filter(a=>a?.file).length,session.shots.length);

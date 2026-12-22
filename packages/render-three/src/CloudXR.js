@@ -52,6 +52,7 @@ class CloudXR {
       else this.ui.step(-1);
     };
     this.trackingReset=()=>{
+      this.eyes=null;this.engine.gaussians?.axis.setScalar(0);
       this.tracked=false;this.lastHead=null;this.dwell=null;this.dwellFired=false;
       this.pointed.clear();this.rays.clear();this.engine.drive.reset();
       this.engine.recording?.pause();this.waitForNeutral=true;
@@ -258,8 +259,13 @@ class CloudXR {
     e.camera.quaternion.copy(orientation);
     e.control.target.set(0,0,-this.distance).applyQuaternion(orientation).add(e.camera.position);
     this.inputs(frame,orientation,now);
-    const view=pose.views[0],layer=this.session.renderState.baseLayer;
-    this.density=layer.getViewport(view).height*view.projectionMatrix[5]*.5*this.scale;
+    const layer=this.session.renderState.baseLayer;
+    this.eyes=Array.from(pose.views,v=>{
+      const m=v.transform.inverse.matrix;
+      const axis=new V(m[2],m[6],m[10]).applyQuaternion(rig.quaternion).normalize();
+      return {axis:axis.toArray(),density:layer.getViewport(v).height*v.projectionMatrix[5]*.5*this.scale};
+    });
+    this.density=this.eyes[0].density;
     e.replan=true;
     return true;
   }
@@ -272,7 +278,7 @@ class CloudXR {
     const e=this.engine;
     if(e.xr!==this)return;
     this.ui.media?.close();this.ui.media?.releaseBoard();
-    e.xr=null;e.clearMovement();
+    e.xr=null;e.gaussians?.stereo(null);e.clearMovement();
     this.session.removeEventListener('visibilitychange',this.trackingReset);
     this.session.removeEventListener('select',this.select);
     this.session.removeEventListener('squeeze',this.previous);

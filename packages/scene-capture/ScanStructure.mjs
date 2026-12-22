@@ -1,3 +1,4 @@
+import {blockedAt,guardMaterial} from './SurfaceMaterials.mjs';
 import {densify} from './DenseDepth.mjs';
 
 // Calibrated two-view estimation for the browser. Coordinates use +z forward,
@@ -170,6 +171,7 @@ export function correspondences(A,B,features=landmarks(A),factor=.9){
     if(!match||match.score<.76)continue;
     const back=locate(B[0],A[0],Math.round(match.x),Math.round(match.y),x,y,3,3,4);
     if(!back||Math.hypot(back.x-x,back.y-y)>1.25)continue;
+    if(blockedAt(A[0].material,x,y,w,h)||blockedAt(B[0].material,match.x,match.y,w,h))continue;
     points.push({id,x,y,p:ray(x,y),q:ray(match.x,match.y)});
   }
   return points;
@@ -606,13 +608,44 @@ export function gridFaces(cols,rows,depth,face,base){
   }
 }
 
+// One byte per cell records the diagonal and any rejected half. Recreating
+// faces from post-consensus depths can otherwise reconnect a removed edge.
+export function gridTopology({width,height,cols,rows,spacing,uv,triangles:t,count}){
+  const nodes=new Uint32Array(count),mask=new Uint8Array(cols*rows);
+  for(let i=0;i<count;i++){
+    const x=Math.round((uv[2*i]*width-4.5)/spacing);
+    const y=Math.round((uv[2*i+1]*height-4.5)/spacing);
+    nodes[i]=x+y*cols;
+  }
+  for(let i=0;i<t.length;i+=3){
+    // Same four windings as gridFaces, including appended guided faces.
+    const a=nodes[t[i]],b=nodes[t[i+1]],c=nodes[t[i+2]];
+    if(b-a===cols-1)mask[a-1]|=8;
+    else if(b-a===cols+1)mask[a]|=2;
+    else mask[a]|=c-a===cols+1?1:4;
+  }
+  return mask;
+}
+
+function replayFaces(mask,cols,face){
+  for(let a=0;a<mask.length;a++){
+    const bits=mask[a];
+    if(!bits)continue;
+    const b=a+1,c=a+cols,d=c+1;
+    if(bits&1)face(a,c,d);
+    if(bits&2)face(a,d,b);
+    if(bits&4)face(a,c,b);
+    if(bits&8)face(b,c,d);
+  }
+}
+
 // Re-use the exact grid when an HQ pass retains a previously solved camera.
-export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,depth,live=false){
+export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,tracks},evidence,depth,live=false,topology){
   const coords=[],uv=[],faces=[],indices=new Int32Array(depth.length).fill(-1);
   let covered=0;
   function face(a,b,c){
     const lo=Math.min(depth[a],depth[b],depth[c]),hi=Math.max(depth[a],depth[b],depth[c]);
-    if(!lo||hi>lo*1.12)return;
+    if(!lo||!topology&&hi>lo*1.12)return;
     for(const k of [a,b,c]){
       if(indices[k]===-1){
         const x=(k%cols)*spacing+4,y=Math.floor(k/cols)*spacing+4,z=1/depth[k];
@@ -624,7 +657,8 @@ export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,trac
     }
     covered++;
   }
-  gridFaces(cols,rows,depth,face);
+  if(topology)replayFaces(topology,cols,face);
+  else gridFaces(cols,rows,depth,face);
   const coverage=covered/(2*(cols-1)*(rows-1));
   if(coverage<.025)return;
   let measured=0;
@@ -919,13 +953,14 @@ export function centers(scores,selected){
   return chosen;
 }
 
-export async function buildScene(scores,decode,report,selected){
+export async function buildScene(scores,decode,report,selected,materials){
   const targets=centers(scores,selected),groups=[];
   const cache=new Map();
   const photo=async index=>{
     if(cache.has(index))return cache.get(index);
     const image=await decode(index),levels=pyramid(image);
     levels.rgba=image.data;
+    levels[0].material=materials?.[index];
     if(cache.size>=5)cache.delete(cache.keys().next().value);
     cache.set(index,levels);return levels;
   };
@@ -953,7 +988,8 @@ export async function buildScene(scores,decode,report,selected){
     mesh.rgb=colorsFor(mesh,ref.rgba);
     mesh.refs=[alignment.left.side,index,alignment.right.side].sort((a,b)=>a-b);
     mesh.index=index;
-    return {mesh,ref,factor};
+    const safe=guardMaterial(mesh,materials,[],true);
+    if(safe)return {mesh:safe,ref,factor};
   }
   for(const center of targets){
     // Try a second, sharp reference inside a failed bin. Never substitute

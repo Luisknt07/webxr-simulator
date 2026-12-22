@@ -95,16 +95,22 @@ void main(){
   gl_FragColor=vec4(tint.rgb,min(.999,alpha));
 }`;
 
+function instances(count){
+  const geometry=new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
+  geometry.setIndex([0,1,2,0,2,3]);
+  const order=new THREE.InstancedBufferAttribute(new Float32Array(count),1);
+  order.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('atlasIndex',order);
+  geometry.maxInstancedCount=0;
+  return geometry;
+}
+
 export class GaussianSurface {
   constructor(engine,data,count,palette){
     this.engine=engine;
-    const geometry=new THREE.InstancedBufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
-    geometry.setIndex([0,1,2,0,2,3]);
-    const order=this.order=new THREE.InstancedBufferAttribute(new Float32Array(count),1);
-    order.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute('atlasIndex',order);
-    geometry.maxInstancedCount=0;
+    const geometry=instances(count);
+    this.order=geometry.attributes.atlasIndex;
     const atlas=this.atlas=new THREE.DataTexture(data,1536,data.length/6144,THREE.RGBAFormat,THREE.FloatType);
     atlas.needsUpdate=true;
     const defines={},uniforms={...engine.uniforms,atlas:{value:atlas},antialias:{value:engine.meta.antialias}};
@@ -125,36 +131,90 @@ export class GaussianSurface {
     this.eye=new THREE.Vector3();
     this.rotation=new THREE.Quaternion();
   }
+  stereo(eyes){
+    if(eyes?.length===2){
+      if(!this.partner){
+        // r112 uploads instanced attributes once per frame, before onBeforeRender.
+        // Give each eye its own stream, while both sample the very same atlas.
+        const material=this.mesh.material;
+        const right=new THREE.ShaderMaterial({vertexShader,fragmentShader,transparent:true,depthWrite:false,
+          defines:material.defines,uniforms:{...material.uniforms,density:{value:1}}});
+        const other=new THREE.Mesh(instances(this.order.count),right);
+        other.frustumCulled=false;
+        other.layers.set(2);
+        this.mesh.layers.set(1);this.mesh.add(other);this.partner=other;
+        this.rightAxis=new THREE.Vector3();
+        this.axis.setScalar(0);
+        this.upload(other,this.order.array.subarray(0,this.mesh.geometry.maxInstancedCount));
+      }
+      this.mesh.material.uniforms.density.value=eyes[0].density;
+      this.partner.material.uniforms.density.value=eyes[1].density;
+    }else if(this.partner){
+      this.mesh.remove(this.partner);
+      this.partner.geometry.dispose();this.partner.material.dispose();this.partner=null;
+      this.mesh.layers.set(0);this.axis.setScalar(0);this.rightSpare=null;
+    }
+  }
   update(viewCamera){
-    const {world,worker,contacts,xr}=this.engine;
+    const {world,worker,contacts,xr,settings,mobile,resolution}=this.engine;
     const camera=viewCamera||this.engine.camera;
-    if(!worker||!this.mesh.visible||this.busy)return;
-    camera.getWorldDirection(this.next).negate().applyQuaternion(this.rotation.copy(world.quaternion).inverse());
+    if(!worker||!this.mesh.visible)return;
+    const eyes=xr?.eyes;
+    this.stereo(eyes);
+    if(this.busy)return;
+    this.rotation.copy(world.quaternion).inverse();
+    const stereo=!!this.partner;
+    if(stereo)this.next.fromArray(eyes[0].axis);
+    else camera.getWorldDirection(this.next).negate();
+    this.next.applyQuaternion(this.rotation);
+    const other=stereo?new THREE.Vector3().fromArray(eyes[1].axis).applyQuaternion(this.rotation):null;
     this.eye.copy(camera.position).applyQuaternion(this.rotation);
-    // Desktop uses the diagonal of the real, zoomed frustum. Keep both
-    // asymmetric headset frusta, including any device-specific field of view.
+    // The headset keeps a common field of view. A monocular frustum test
+    // or two independent budgets would drop silhouettes from just one eye.
     const tan=xr?0:Math.hypot(camera.aspect,1)*Math.tan(camera.fov*Math.PI/360)/camera.zoom;
     const pad=Math.min(.015,.16/contacts.scale);
-    if(this.axis.dot(this.next)>.999999&&this.tan===tan&&
-      (xr||this.eye.distanceToSquared(this.lastEye)<pad*pad*.25))return;
-    this.tan=tan;this.axis.copy(this.next);this.lastEye.copy(this.eye);
-    const view=xr?null:[...this.eye.toArray(),tan*1.18+.12,pad];
-    const buffer=this.spare;
-    this.spare=null;this.busy=true;
-    worker.postMessage({type:'sort',axis:this.axis.toArray(),buffer,view},buffer?[buffer]:[]);
+    const quality=resolution?.scale||1;
+    const full=this.order.count;
+    const limit=viewCamera||settings?.detail==='high'?full:Math.min(full,
+      xr?800000:Math.round((mobile?540000:1150000)*quality));
+    if(this.axis.dot(this.next)>.999999&&(!other||this.rightAxis.dot(other)>.999999)&&
+      this.tan===tan&&this.limit===limit&&!viewCamera&&
+      (xr&&limit===full||this.eye.distanceToSquared(this.lastEye)<pad*pad*.25))return;
+    this.tan=tan;this.limit=limit;this.axis.copy(this.next);this.lastEye.copy(this.eye);
+    if(other)this.rightAxis.copy(other);
+    const eye=this.eye.toArray(),view=xr?null:[...eye,tan*1.18+.12,pad];
+    const buffer=this.spare,otherBuffer=other?this.rightSpare:null;
+    this.spare=this.rightSpare=null;this.busy=true;
+    this.pendingPartner=this.partner;
+    worker.postMessage({type:'sort',axis:this.axis.toArray(),second:other?.toArray(),buffer,otherBuffer,view,eye,limit},
+      [buffer,otherBuffer].filter(Boolean));
   }
-  sorted(indices){
-    this.busy=false;
-    this.spare=this.order.array.buffer;
-    this.order.array=new Float32Array(indices.buffer);
+  upload(mesh,indices,swap=false){
+    const order=mesh.geometry.attributes.atlasIndex;
+    const previous=order.array.buffer;
+    if(swap)order.array=new Float32Array(indices.buffer);
+    else order.array.set(indices);
     if(indices.length){
-      this.order.updateRange.count=indices.length;
-      this.order.needsUpdate=true;
+      order.updateRange.count=indices.length;
+      order.needsUpdate=true;
     }
-    this.mesh.geometry.maxInstancedCount=indices.length;
+    mesh.geometry.maxInstancedCount=indices.length;
+    return swap?previous:null;
+  }
+  sorted(indices,other){
+    this.busy=false;
+    // Never publish one eye or a stale mono order after changing sessions.
+    if(this.pendingPartner!==this.partner||!!this.partner!==(this.engine.xr?.eyes?.length===2)){
+      this.axis.setScalar(0);this.engine.dirty=true;
+      return;
+    }
+    if(this.partner&&other&&other.length!==indices.length)throw Error('Orden estéreo incompleto.');
+    this.spare=this.upload(this.mesh,indices,true);
+    if(this.partner)this.rightSpare=this.upload(this.partner,other||indices,!!other);
     this.engine.dirty=true;
   }
   dispose(){
+    this.stereo(null);
     this.mesh.geometry.dispose();this.mesh.material.dispose();this.atlas.dispose();this.harmonics?.dispose();
     this.engine.world.remove(this.mesh);
   }

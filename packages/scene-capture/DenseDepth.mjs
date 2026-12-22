@@ -177,7 +177,9 @@ export function relativeCamera(a,b){
 export function measuredGrid(mesh){
   const {cols,rows,width,height,grid,spacing,uv,observed}=mesh;
   const values=new Float32Array(cols*rows);
-  for(let i=0;i<observed.length;i++)if(observed[i]){
+  // Extra samples inside a locally subdivided face are not grid nodes.
+  const count=mesh.detailPatch?.start??observed.length;
+  for(let i=0;i<count;i++)if(observed[i]){
     const u=Math.round((uv[2*i]*width-4.5)/spacing);
     const v=Math.round((uv[2*i+1]*height-4.5)/spacing);
     values[u+cols*v]=grid[u+cols*v];

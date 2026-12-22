@@ -285,7 +285,14 @@ export function scanWalk({stage,canvas,stations,map,render,change,initial=0,over
   listen(document,'visibilitychange',()=>{if(document.hidden)pause();});
   const resize=new ResizeObserver(request);resize.observe(stage);
   request();
-  return {go,play,pause,reset,outside,zoom:magnify,snapshot:()=>({yaw,pitch,zoom,visible,guided}),get t(){return t;},get overview(){return overview;},
+  function inspect(position,azimuth,elevation){
+    go(position,false);
+    guided=false;
+    yaw=azimuth*Math.PI/180;
+    pitch=clamp(-elevation*Math.PI/180,-1.53,1.53);
+    request();
+  }
+  return {go,inspect,play,pause,reset,outside,zoom:magnify,snapshot:()=>({yaw,pitch,zoom,visible,guided}),get t(){return t;},get overview(){return overview;},
     show(value){layer.hidden=!value;if(!value)pause();else request();},
     dispose(){
       life.abort();cancelAnimationFrame(requestId);resize.disconnect();layer.remove();

@@ -11,8 +11,9 @@ export function newProject(name){
 }
 
 export const modelKey=route=>'surface-v1:'+route.id;
+export const materialKey=route=>'material-backup-v1:'+route.id;
 export function ownedKeys(project){
-  return [...(project.depthModels||[]).map(m=>m.id),...project.routes.flatMap(route=>[modelKey(route),...room.originalIds(route),...route.clips,...windows(route.shots)])];
+  return [...(project.depthModels||[]).map(m=>m.id),...project.routes.flatMap(route=>[modelKey(route),...(route.materialUndo?[materialKey(route)]:[]),...room.originalIds(route),...route.clips,...windows(route.shots)])];
 }
 
 function openDatabase(){
@@ -36,7 +37,8 @@ export async function scanStore(){
     const projects=new Map(),assets=new Map();
     return {temporary:true,async list(){return [...projects.values()];},
       async read(ids){return ids.map(id=>assets.get(id));},
-      async save(p,put=[],remove=[],erase=false){
+      async save(p,put=[],remove=[],erase=false,signal){
+        signal?.throwIfAborted();
         if(erase)projects.delete(p.id);else projects.set(p.id,p);
         for(const id of remove)assets.delete(id);
         for(const [id,data] of put)assets.set(id,data);
@@ -52,11 +54,14 @@ export async function scanStore(){
       tx.onabort=()=>reject(tx.error||Error('No se pudo recuperar el proyecto.'));
     });
   }
-  function save(p,put=[],remove=[],erase=false){
+  function save(p,put=[],remove=[],erase=false,signal){
     return new Promise((resolve,reject)=>{
+      signal?.throwIfAborted();
       const tx=db.transaction(['projects','assets'],'readwrite');
       const projects=tx.objectStore('projects'),assets=tx.objectStore('assets');
       const request=projects.get(p.id);
+      const cancel=()=>{try{tx.abort();}catch{/* Commit already finished. */}};
+      signal?.addEventListener('abort',cancel,{once:true});
       let conflict=false;
       request.onsuccess=()=>{
         if((request.result?.revision||0)!==p.revision){
@@ -67,10 +72,13 @@ export async function scanStore(){
         for(const key of remove)assets.delete(key);
         for(const [key,value] of put)assets.put(value,key);
       };
-      tx.oncomplete=()=>{p.revision++;resolve();};
-      tx.onabort=()=>reject(Error(conflict?'El proyecto cambió en otra pestaña. Cierra y vuelve a abrir el escáner.':
+      tx.oncomplete=()=>{signal?.removeEventListener('abort',cancel);p.revision++;resolve();};
+      tx.onabort=()=>{
+        signal?.removeEventListener('abort',cancel);
+        reject(signal?.aborted?signal.reason:Error(conflict?'El proyecto cambió en otra pestaña. Cierra y vuelve a abrir el escáner.':
         tx.error?.name==='QuotaExceededError'?'Sin espacio para guardar. Descarga los originales y libera espacio.':
         'No se pudo guardar el cambio. Revisa el almacenamiento del navegador.'));
+      };
     });
   }
   return {temporary:false,list:()=>read(),read,save,close:()=>db.close()};

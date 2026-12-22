@@ -1,4 +1,4 @@
-import {sog,packGaussians,depthSorter} from './GaussianReader.mjs';
+import {sog,packGaussians,fieldSorter} from './GaussianReader.mjs';
 import {Copc,Las} from 'copc';
 import wasm from 'laz-perf/lib/worker/laz-perf.wasm';
 import {openSource,lasHeader,lasSampler,las,ply,frame} from './PointCloudReader.mjs';
@@ -16,7 +16,7 @@ function output(id,data,count){
   let splat;
   if(data.gaussian){
     splat=packGaussians(data);
-    sort=depthSorter(position.slice(),splat.radius);
+    sort=fieldSorter(position.slice(),splat.radius);
     delete splat.radius;
     source=null;
     transfer.push(splat.atlas.buffer,splat.contacts.buffer);
@@ -104,8 +104,8 @@ self.onmessage=async({data})=>{
   try{
     if(data.type==='open')await open(data);
     else if(data.type==='sort'){
-      const order=sort(data.axis,data.buffer,data.view);
-      postMessage({type:'sorted',order},[order.buffer]);
+      const {order,other}=sort(data);
+      postMessage({type:'sorted',order,other},other?[order.buffer,other.buffer]:[order.buffer]);
     }else await load(data.id);
   }
   catch(error){postMessage({type:'error',message:error.message||'No se pudo abrir la captura.'});}

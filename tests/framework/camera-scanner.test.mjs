@@ -1,3 +1,5 @@
+import {coverageScan,directions} from '../../packages/scene-capture/ScanCoverage.mjs';
+import {sectorPlan,repairHint} from '../../packages/scene-capture/CaptureGuide.mjs';
 import {surveyFrame,overviewPose,screenPoint,stationPose,nearbyView,track} from '../../packages/scene-capture/SceneWalk.mjs';
 import {scanPanorama,fuseSurface} from '../../packages/scene-capture/ScanPanorama.mjs';
 import {solveSweep,checkBundle,fuseSweep,referencePlan} from '../../packages/scene-capture/SweepAlignment.mjs';
@@ -157,6 +159,34 @@ function sweep(position,vertical=0,width=320,height=216) {
   }
   return {width,height,data};
 }
+
+test('guidance targets a missing back wall and only new lateral images recover it with known rig poses',()=>{
+  const anchor={index:0,width:320,height:240,focal:288,
+    transform:{scale:1,basis:identity(),offset:[0,0,0]}};
+  const front=liveSurface([-1,0,1].map(i=>sweep(i,0,320,240)));
+  const before=coverageScan([front],[anchor],{width:64,height:48});
+  const prior=before.sample(0).counts[12];
+  assert.equal(prior.missing,before.settings.pixels);
+  const state=new Uint8Array(36).fill(3);
+  state[18]=prior.seen>0?3:0;
+  assert.equal(sectorPlan(state,12).target,18);
+  assert.match(repairHint(directions[12]),/atrás/);
+  const triplet=[-1,0,1].map(i=>sweep(i,1,320,240));
+  assert.equal(liveSurface(Array(3).fill(triplet[1])),undefined);
+  const rear=liveSurface(triplet);
+  assert(rear?.triangles.length);
+  // Use the known half-turn and lateral offset of the test rig. The two independent sweeps
+  // do not establish a shared coordinate frame by themselves.
+  for(let j=0;j<rear.positions.length;j+=3){
+    rear.positions[j]=.04-rear.positions[j];
+    rear.positions[j+2]*=-1;
+  }
+  const after=coverageScan([front,rear],[anchor],{width:64,height:48});
+  const now=after.sample(0).counts[12];
+  assert.deepEqual(before.sample(0).counts[0],after.sample(0).counts[0]);
+  assert(now.seen>before.settings.pixels*.8);
+  assert(now.missing>0&&now.missing<prior.missing*.2);
+});
 
 test('a pair produces only a provisional estimate and three compatible cameras can already be fitted',async()=>{
   const images=[-1,0,1].map(i=>sweep(i));
@@ -610,6 +640,18 @@ test('whole-route fit shares one coordinate system, observes real depths and res
   assert.deepEqual(solveSweep([...frames,sweep(3,0,240,320)]),[]);
 });
 
+test('a photographed return closes at the first camera under reserved point checks',()=>{
+  const frames=[-3,-2,-1,0,1,2,3,2,1,0,-1,-2,-3].map(i=>sweep(i,0,320,240));
+  const groups=solveSweep(frames);
+  assert.equal(groups.length,1);
+  const [g]=groups;
+  assert.equal(g.indices.length,frames.length);
+  const loop=g.revisits.find(l=>l.i===0&&l.j===frames.length-1);
+  assert.ok(loop&&!loop.reason&&loop.valid>=4);
+  assert.ok(loop.relativeGap<.005&&loop.angle<.2);
+  assert.ok(loop.checked>=loop.valid&&loop.checked<=loop.reserved&&loop.medianPx<1.5);
+});
+
 test('the stereo fallback recovers a missing image sector without replacing the long-baseline pair',()=>{
   const indices=[0,1,2,3,4,5,6],labels=new Map(),poses=new Map(),common=new Map();
   // Three strongly linked cameras turn past a near object. Two less
@@ -701,6 +743,10 @@ test('compact fusion keeps a real opening, discards a conflicting layer and refu
   const layers=[layer(0,1,-.04),layer(1,1,.02),layer(2,1,.04),layer(3,1.3,.06)];
   const fused=fuseSurface(layers,layers,352);
   assert.ok(fused.length&&fused.every(m=>m.fused&&!m.visualOnly));
+  assert.ok(fused.every(m=>m.observed.length===m.count&&m.measured===m.observed.reduce((n,x)=>n+x,0)));
+  assert.ok(fused.some(m=>m.measured>0));
+  const inferred=fuseSurface(layers.map(m=>({...m,observed:new Uint8Array(m.count)})),layers,352);
+  assert.ok(inferred.every(m=>m.measured===0&&!observedSurface(m)));
   let covered=0;
   for(const m of fused){
     assert.ok(m.triangles.every(i=>i<m.count)&&m.uv.every(x=>x>=0&&x<=1));
@@ -720,6 +766,13 @@ test('compact fusion keeps a real opening, discards a conflicting layer and refu
     Math.abs(m.positions[i-2])<.36&&Math.abs(m.positions[i-1])<.32)));
   const file=surfaceGlb(fused,fused.map(()=>new Blob([new Uint8Array(4)])));
   assert.ok(file.size>5000);
+  const bytes=Buffer.from(await file.arrayBuffer()),length=bytes.readUInt32LE(12);
+  const doc=JSON.parse(bytes.toString('utf8',20,20+length));
+  for(const [i,mesh] of doc.meshes.entries()){
+    const attr=doc.accessors[mesh.primitives[0].attributes._OBSERVED];
+    const start=bytes.byteOffset+28+length+doc.bufferViews[attr.bufferView].byteOffset;
+    assert.deepEqual([...new Float32Array(bytes.buffer,start,attr.count)],[...fused[i].observed]);
+  }
   assert.equal(fuseSurface(layers,[...layers,layer(4,1,2)],352),undefined);
 });
 

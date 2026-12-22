@@ -221,9 +221,12 @@ async function installCloudHeadset(b){
     };
     const sim=async()=>{
       const s=check.session=new EventTarget();
-      const view=(eye,ipd)=>({eye,projectionMatrix:[1,0,0,0,0,1,0,0,0,0,-1.00002,-1,0,0,-.07,0],
-        transform:{inverse:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,-ipd-check.move,-1.6,0,1]}}});
-      const frame={session:s,getViewerPose(){return {transform:{position:{x:check.move,y:1.6,z:0},orientation:{x:Math.sin(check.pitch/2)*Math.cos(check.yaw/2),y:Math.cos(check.pitch/2)*Math.sin(check.yaw/2),z:-Math.sin(check.pitch/2)*Math.sin(check.yaw/2),w:Math.cos(check.pitch/2)*Math.cos(check.yaw/2)}},
+      const view=(eye,ipd)=>{
+        const a=(check.cant||0)*Math.sign(ipd),c=Math.cos(a),s=Math.sin(a);
+        return {eye,projectionMatrix:[1,0,0,0,0,1+a,0,0,s,0,-1.00002,-1,0,0,-.07,0],
+          transform:{inverse:{matrix:[c,0,s,0,0,1,0,0,-s,0,c,0,-ipd-check.move,-1.6,0,1]}}};
+      };
+      const frame={session:s,getViewerPose(){if(check.lost)return null;return {transform:{position:{x:check.move,y:1.6,z:0},orientation:{x:Math.sin(check.pitch/2)*Math.cos(check.yaw/2),y:Math.cos(check.pitch/2)*Math.sin(check.yaw/2),z:-Math.sin(check.pitch/2)*Math.sin(check.yaw/2),w:Math.cos(check.pitch/2)*Math.cos(check.yaw/2)}},
         views:[view('left',-.032),view('right',.032)]};},getPose(){return {transform:{position:{x:0,y:1.4,z:0},orientation:{x:0,y:0,z:0,w:1}}};}};
       Object.assign(s,{inputSources:[controller],renderState:{},visibilityState:'visible',requestReferenceSpace:async()=>space,
         updateRenderState(o){Object.assign(this.renderState,o);},
@@ -564,8 +567,31 @@ async function checkAtelier(b,mobile){
     await b.call(()=>{document.querySelector('.scan-stage canvas').getContext('webgl2').makeXRCompatible=async()=>{};});
     await click('.scan-xr');
     await b.until(()=>b.evaluate('qaCloudXR.frames>5&&qaCloudXR.eyes.size===2&&Number(document.querySelector(".scan-stage").dataset.gaussians)===661466'),'Falta la vista estereoscópica 3DGS.',18000);
+    await b.call(()=>{qaCloudXR.cant=.075;qaCloudXR.move=.045;});
+    await b.until(()=>b.call(()=>{
+      const g=smartTwinViewer.context.sceneAudio.cloudTour.engine.gaussians;
+      const r=g.partner;
+      if(!r||g.busy||!g.rightAxis||g.axis.dot(g.rightAxis)>.995)return false;
+      const a=g.mesh.geometry,b=r.geometry;
+      return a.maxInstancedCount===661466&&a.maxInstancedCount===b.maxInstancedCount&&
+        g.mesh.layers.mask===2&&r.layers.mask===4&&
+        g.mesh.material.uniforms.density.value<r.material.uniforms.density.value&&
+        a.attributes.atlasIndex.array.some((n,i)=>n!==b.attributes.atlasIndex.array[i]);
+    }),'Falta el orden de transparencia independiente en las cámaras inclinadas.',18000);
+    await b.call(()=>{qaCloudXR.lost=true;});
+    await b.until(()=>b.evaluate('!smartTwinViewer.context.sceneAudio.cloudTour.engine.xr.tracked'),'No se suspendió el seguimiento.');
+    await b.call(()=>{qaCloudXR.lost=false;qaCloudXR.cant=0;});
+    await b.until(()=>b.call(()=>{
+      const {xr,gaussians:g}=smartTwinViewer.context.sceneAudio.cloudTour.engine;
+      return xr.tracked&&g.partner&&!g.busy&&g.axis.dot(g.rightAxis)>.99999&&
+        g.order.array.every((n,i)=>n===g.partner.geometry.attributes.atlasIndex.array[i]);
+    }),'No se recuperó la vista paralela.',18000);
     await click('.scan-xr');
     await b.until(()=>b.evaluate('qaCloudXR.session.ended&&document.querySelector(".scan-xr").textContent==="RV"'),'No salió del recorrido en RV.');
+    assert(await b.call(()=>{
+      const g=smartTwinViewer.context.sceneAudio.cloudTour.engine.gaussians;
+      return !g.partner&&g.mesh.layers.mask===1;
+    }));
     await b.call(()=>qaCloudXR.restore());
   }
   await click('.scan-close');

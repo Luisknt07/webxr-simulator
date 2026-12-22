@@ -201,7 +201,7 @@ export function packGaussians({position,color,gaussian,span,indices,palette}){
 // using the current view axis in the same normalized frame as the positions.
 export function depthSorter(position,radius){
   const n=position.length/3,bins=new Uint32Array(65536),keys=new Uint16Array(n);
-  return ([x,y,z],buffer,view)=>{
+  return ([x,y,z],buffer,view,mask)=>{
     const indices=new Float32Array(buffer?.byteLength===4*n?buffer:new ArrayBuffer(n*4));
     const scale=65533/Math.max(1e-10,Math.abs(x)+Math.abs(y)+Math.abs(z));
     // Bound the projected ellipse with a sphere. Widen the cone to include
@@ -211,6 +211,7 @@ export function depthSorter(position,radius){
     let drawn=0;
     bins.fill(0);
     for(let i=0,k=0;i<n;i++,k+=3){
+      if(mask&&!mask[i]){keys[i]=65535;continue;}
       const d=x*position[k]+y*position[k+1]+z*position[k+2];
       if(view&&radius){
         const u=position[k]-cx,v=position[k+1]-cy,w=position[k+2]-cz;
@@ -226,5 +227,50 @@ export function depthSorter(position,radius){
     }
     for(let i=0;i<n;i++)if(keys[i]!==65535)indices[bins[keys[i]]++]=i;
     return indices.subarray(0,drawn);
+  };
+}
+
+// A single candidate set for both eyes. Score the projected footprint before
+// sorting. A deterministic tie break spreads equally sized samples across
+// the source, including spatially ordered SOG files. Last-frame ownership
+// provides a small deadband around the visibility budget.
+export function fieldSorter(position,radius){
+  const n=radius.length,sort=depthSorter(position,radius);
+  let ranks,kept;
+  const counts=new Uint32Array(256);
+  return ({axis,second,view,buffer,otherBuffer,limit=n,eye})=>{
+    let mask;
+    if(limit<n&&eye){
+      ranks??=new Uint8Array(n);
+      kept??=new Uint8Array(n);
+      const [cx,cy,cz]=eye,cone=view?.[3],guard=view?Math.hypot(1,cone):0;
+      counts.fill(0);
+      for(let i=0,k=0;i<n;i++,k+=3){
+        const u=position[k]-cx,v=position[k+1]-cy,w=position[k+2]-cz;
+        const z=-(u*axis[0]+v*axis[1]+w*axis[2]);
+        if(view){
+          const span=z*cone+(view[4]+radius[i])*guard;
+          if(span<0||u*u+v*v+w*w-z*z>span*span){ranks[i]=0;continue;}
+        }
+        const hash=(Math.imul(i,0x9e3779b1)>>>24)/256;
+        const size=radius[i]/Math.max(.0001,Math.hypot(u,v,w));
+        const rank=Math.max(1,Math.min(255,Math.floor(20*Math.log2(1+size*2048)+hash*22+kept[i]*4)));
+        ranks[i]=rank;counts[rank]++;
+      }
+      let cut=255,left=Math.max(1,limit);
+      while(cut>1&&counts[cut]<=left)left-=counts[cut--];
+      let carry=0;
+      for(let i=0;i<n;i++){
+        const score=ranks[i];
+        kept[i]=score>cut||score===cut&&(carry+=left)>=counts[cut]?1:0;
+        if(score===cut&&kept[i])carry-=counts[cut];
+      }
+      mask=kept;
+    }
+    const order=sort(axis,buffer,mask?null:view,mask);
+    // Translation alone cannot alter a depth order. Canted displays can.
+    const parallel=second&&axis.every((v,i)=>Math.abs(v-second[i])<1e-7);
+    const other=second&&!parallel?sort(second,otherBuffer,null,mask):undefined;
+    return {order,other};
   };
 }

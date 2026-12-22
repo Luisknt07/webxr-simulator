@@ -206,14 +206,104 @@ Cada foto y cada resultado se guardan en IndexedDB. Vuelve a la misma dirección
 
 ### Escanear una habitación en varias pasadas
 
-1. En **Escáner 3D → Habitación · 3 alturas** apunta hacia una referencia fácil de reconocer, como la puerta. Activa la orientación o toca manualmente un sector. Al iniciar esta guía en una ruta nueva se solicita vídeo 4:3 de hasta 4096 × 3072. La cámara y el navegador determinan el encuadre, el detalle y la resolución real. Consulta **Ajustes**. Conserva la misma lente y el mismo zoom.
+1. En **Escáner 3D → Guía de captura → Habitación · 3 alturas** apunta hacia una referencia fácil de reconocer, como la puerta. Activa la orientación o toca manualmente un sector. Al iniciar esta guía en una ruta nueva se solicita vídeo 4:3 de hasta 4096 × 3072. La cámara y el navegador determinan el encuadre, el detalle y la resolución real. Consulta **Ajustes**. Conserva la misma lente y el mismo zoom.
 2. Inicia el barrido. Camina de lado alrededor de la habitación apuntando a las paredes, con bastante solape. Repite la vuelta apuntando hacia el techo y luego hacia el suelo. Conserva muebles o aristas comunes entre alturas. Para ver detrás de los objetos necesitas desplazarte. Girar desde un punto fijo aporta dirección, pero no una base de triangulación.
-3. Toca el mapa de 12 direcciones y tres alturas. El gris indica que falta la foto, el ámbar indica una toma y el verde varias. El punto indica que una toma participó en un tramo con profundidad estimada. Comprueba la superficie en el modelo, porque esa marca no garantiza la cobertura de todo el sector. Usa **+ Zona** cuando cambies de posición. Al volver a abrir la cámara apunta hacia la referencia y reactiva el sensor. Si no está disponible, selecciona cada dirección a mano. Para una ruta abierta usa **Ajustes → Habitación · Guía de cobertura**.
+3. Abre la miniatura de las 12 direcciones o **Ajustes → Guía de captura y cobertura**. Usa **+ Zona** al pasar a otro espacio. En una zona conocida vuelve a apuntar hacia su referencia 1 antes de reactivar el sensor. Si falta orientación o deniegas el permiso, toca el sector de la toma y pulsa **Aplicar guía**. Puedes seguir guardando fotos sin clasificarlas.
 4. En el recorrido, las fotos cercanas de cámaras alineadas pueden completar el fondo visible en los bordes. Los puntos y las medidas siguen dependiendo de la geometría estimada. Cristales, reflejos, paredes lisas y partes ocultas pueden quedar sin reconstruir. Vuelve a pasar por esas zonas desde otro ángulo.
 
 El barrido continúa tras la foto 160. Se guardan hasta 8000 originales por ruta, sujetos al espacio del navegador y al presupuesto de fotos que indica **Ajustes**. Comienza en 256 MiB y puede ampliarse hasta 1020 MiB si hay espacio. La vista móvil mantiene hasta 160 referencias, prioriza direcciones distintas y conserva el comienzo y las tomas recientes. **Proyecto → Ver los originales** permite consultar cada imagen cuando hay más fotos que referencias. El ZIP conserva la secuencia completa y las direcciones registradas. Cada vídeo importado puede durar de 1 a 90 segundos y ocupar hasta 128 MiB. Se toman muestras a lo largo del vídeo, hasta 270 por importación y hasta 3840 px de lado mayor. La grabación usa solo la cámara. El espacio disponible en el dispositivo también limita la captura. Si necesitas conservar una grabación, detén el vídeo y espera a que se guarde antes de salir.
 
 Durante el barrido se comprime el fotograma a la resolución entregada por la cámara. Si el navegador lo admite, esta tarea se ejecuta en un hilo separado. Mientras se guarda una foto se puede conservar una toma adicional en memoria hasta 4K. El análisis en vivo usa una estimación inicial de dos vistas y ventanas de tres fotos de hasta 384 px de lado mayor. Si se separan en varios tramos, a partir de la quinta toma el escáner intenta unir hasta 20 fotos recientes en segundo plano (12 en equipos con pocos recursos). El indicador **Avance** muestra cuántas cámaras se enlazaron en la vista rápida. Este cálculo temporal combina hasta cuatro superficies y no modifica los originales. Usa **Unir recorrido** para procesar toda la ruta. Estima giro, traslación y profundidad relativa, y dispone de un segundo método para desplazamientos laterales. Si un paso corto impide calcular la cámara desde cero, el escáner proyecta la profundidad ya observada, comprueba el desplazamiento frente a un giro sobre el sitio y vuelve a triangular las coincidencias. Una ruta antigua puede conservar vistas previas de 288 px. Para volver a analizar una ruta con cortes, usa **Buscar enlaces en tomas anteriores** o importa su ZIP en otro borrador. El primer ajuste global calcula superficies de hasta 640 px de lado mayor. El segundo cálculo sube a 1280 px y mezcla colores compatibles de tres cámaras. Solo sustituye una superficie si aumenta el número de muestras observadas, conserva la cobertura y mantiene la profundidad compatible con la versión anterior.
+
+#### Guía inteligente de captura
+
+En **Ajustes → Guía de captura y cobertura** elige el recorrido de la ruta. La habitación propone 36 direcciones y alturas. En el perfil de objeto, mantén el sujeto centrado y rodea su cara posterior con fondo estable. Repite el recorrido desde más arriba, apuntando hacia abajo. El perfil de fachada se concentra en el frente y las diagonales contiguas a tres alturas. Las demás direcciones se conservan. Los perfiles orientan el movimiento. La aplicación no recorta automáticamente el sujeto.
+
+| Señal durante el barrido | Qué se ha comprobado | Qué hacer |
+| --- | --- | --- |
+| Gris | Falta una toma con dirección registrada en esa zona. | Incluye una arista común con el encuadre anterior. |
+| Ámbar | Hay una visita. Puede incluir fotos muy parecidas o referencias retiradas de la vista rápida. | Desplázate un paso de lado manteniendo el mismo detalle a la vista. |
+| Azul | Se distinguen al menos dos referencias con detalle después de compensar los cambios de exposición. | Captura otra perspectiva mientras se calcula la profundidad. |
+| Verde | También hay profundidad en una cámara de referencia del sector, con respaldo multivista. | Revisa cuánto falta realmente en **Modelo 3D → 360°**. |
+
+La flecha propone un movimiento. El borde blanco marca la orientación seleccionada y el amarillo sugiere el sector siguiente. En barrido automático, una vista nítida de una dirección pendiente puede reducir la espera entre fotos. Se conservan los controles de exposición, detalle y saturación de la cola. Tras dos fallos de enlace seguidos aparece **Tramo provisional** y, si está disponible, la última referencia con profundidad. Toca la miniatura para superponerla. El motor continúa guardando y busca una unión en segundo plano. El mensaje «Similar a la vista» indica parecido visual y deja la unión pendiente de comprobación geométrica.
+
+Para recuperar una zona concreta, abre **Modelo 3D → 360°**, selecciona una dirección y pulsa **Añadir tomas aquí**. Si la ruta está cerrada, vuelve a abrirla en **Proyecto**. En un paso intermedio la flecha se transforma a la dirección más próxima de la cámara anterior. Busca la referencia de la miniatura y haz una pasada lateral desde otra posición. Incluye vistas de transición entre el encuadre inicial, la pared y el regreso. La guía mantiene la referencia original mientras inserta fotos en orden. **Terminar refuerzo** devuelve el cursor al final de la ruta. La tarea se guarda por ruta en el navegador cuando hay almacenamiento local. El ZIP de originales guarda las fotos y direcciones, sin la tarea interactiva.
+
+Después de reconstruir, vuelve a **360°**. Si el grupo aún incluye la misma referencia, se abre su dirección. Cuando se dispone del dato inicial y coinciden el tipo de malla, el muestreo y el encuadre, se muestra el porcentaje sin malla antes y después. Una nueva alineación puede variar la posición. Revisa también la superficie observada y las cámaras vecinas antes de interpretar una mejora.
+
+Para fotos de dron o cámara con datos ópticos, la importación contrasta distancia focal, equivalente de 35 mm y zoom si están disponibles. Si la razón entre dos valores supera 1,06, separa las tomas en otra ruta. En vídeo se controla la resolución y la orientación expuesta por el navegador. El cambio de lente dentro de un clip de tamaño constante puede pasar inadvertido si el dispositivo no facilita esos datos.
+
+#### Fusión geométrica por zonas
+
+En **Modelo 3D**, las rutas guardadas con una versión anterior pueden actualizarse con **Recalcular con originales**. Desde la versión 7 el motor trabaja por grupos de cámaras alineadas, cada uno con su propia escala relativa. En la reconstrucción completa contrasta cada superficie con hasta seis vecinas solapadas, o cuatro en dispositivos con poca memoria. Conserva el contorno de los triángulos compatibles, evita duplicarlos en los solapes y reduce las caras interiores casi planas. Para suavizar una posición exige dos apoyos observados, profundidad y orientación compatibles, sin conflictos de visibilidad. Los rellenos y la ayuda neuronal quedan fuera de esa votación.
+
+Antes de fusionar, el motor comprueba una muestra distribuida de hasta 640 vértices por vista. Busca capas que tapan el fondo pese a que tres o más cámaras independientes ven a través de ellas. Exige conflicto en cuatro o más zonas, más del 10 % de muestras contradictorias y menos de la mitad corroboradas por al menos dos cámaras. Es un filtro de consistencia visual. Puede apartar una superficie válida si se movió el objeto o falló la alineación. Se conserva la fotografía y la malla original. Cuando hay fusión, se indican las vistas apartadas y se omiten sus superficies en el entorno, los puntos, el PLY y el mapa enviado a Studio. Los números que aparecen en pantalla empiezan en 1. Los índices internos del informe empiezan en 0.
+
+- Elige **Malla** para inspeccionar las superficies de origen. **Malla fusionada** incluye estimaciones. **Fusión observada** restringe la fusión a triángulos con tres vértices observados. El botón **360°** analiza la capa seleccionada sin fotos de fondo. El GLB conserva las etiquetas de evidencia y referencias a las fotos.
+- Abre **Revisar zonas débiles**, selecciona una vista con malla y toca una celda de la cuadrícula de 6 × 4. **Refinar esta zona** necesita un original de mayor resolución y vistas de apoyo. Se conserva el perímetro y solo se añaden muestras respaldadas por las fotos. Se admite un parche por superficie sin refinar. Si falta perspectiva, añade una toma desde otra posición.
+- **Refinar en alta calidad** compara las profundidades de cada vista por zonas. Si pierde bordes, muestras o consistencia, intenta conservar la zona anterior con un margen de una celda de profundidad y vuelve a comprobarla. Para ello los rayos de las cuadrículas deben coincidir. Si falla la comprobación, se conserva la superficie anterior. Solo se vuelve a fusionar el grupo afectado por cada cambio.
+- **Control de geometría → Guardar comparación JSON** registra los conflictos y las pruebas de refinado disponibles. Las diferencias se refieren al cálculo anterior. Incluyen mediana, percentil 90, máximo y media del 10 % más discrepante, con el número de muestras comunes y nuevas. En el ajuste local las cifras describen la propuesta antes de insertar el parche. En el refinado completo el campo `applied` recoge el segundo control tras proteger zonas.
+- **Deshacer último refinado** recupera la última versión guardada en ese navegador, incluso al reabrirla mientras se conserve el historial del modelo. Una nueva operación puede reemplazar ese historial. Los archivos exportados conservan su versión.
+
+Las pruebas de `tests/framework/scan-fusion.test.mjs` incluyen cámaras oblicuas que no participaron en la fusión, una puerta vista desde ambos lados, patas estrechas delante de una pared y una pareja de superficies con escala incorrecta. Son ensayos sintéticos. Para aceptar una medida en campo se necesita fijar la tolerancia de esa captura y contrastar distancias independientes.
+
+#### Materiales difíciles
+
+El motor 8 analiza los materiales al reconstruir la ruta desde los originales. Si abres un cálculo previo, usa **Recalcular con originales** para obtener las comparaciones entre cámaras. La nube rápida del barrido sigue siendo provisional.
+
+1. Abre **Modelo 3D → Revisar materiales**. Si estás en pantalla ampliada, entra en **Opciones**. Elige una vista de la selección de trabajo. El botón **Ver paño** salta entre las zonas sugeridas y dibuja el perímetro en amarillo. Con **Inspeccionar**, toca una zona y comprueba cuántas perspectivas se pudieron contrastar. Alterna con **Solo foto** para ver el contorno real.
+2. Usa **Vidrio** o **Espejo** solo si puedes identificar el paño. Pinta su interior y deja el marco libre. Si aparece **Marcar el paño sugerido**, revisa sus límites. Un hueco verdadero también puede presentar cuatro bordes con un fondo más lejano. Revisa las vistas laterales donde se repita la zona. Hay tres grosores, flechas y barra espaciadora para editar con teclado.
+3. **Deshacer trazo** revierte una pincelada. **Borrar marca** devuelve la zona al análisis automático. **Aplicar y recalcular** vuelve a resolver la ruta, lo que puede cambiar el registro de las cámaras. Al terminar, compara los puntos y la malla observada. Si el recálculo falla o pierde el registro mínimo de un grupo, se conserva la versión anterior.
+4. **Restaurar modelo y marcas anteriores** recupera una revisión local, incluso tras cerrar el proyecto. Cambiar las fotos de trabajo invalida esa copia. Los proyectos bloqueados permiten consultar el resultado. El ZIP de una ruta conserva los originales, las marcas por foto y, en rutas largas con marcas, la selección de cámaras. El historial de deshacer permanece en el navegador. El entrenamiento de Studio utiliza las fotos originales, incluidas las zonas marcadas.
+
+La cuadrícula de 32 × 32 celdas por vista distingue indicios de brillo móvil, color mate, poco contraste, repetición e incertidumbre. El análisis compara hasta cinco posiciones distintas de un mismo grupo, compensa diferencias de exposición y descarta comparaciones ocluidas. La puntuación indica la fuerza del indicio según reglas del motor. Carece de calibración probabilística. **Leyenda y respaldo de cada zona → Guardar informe de materiales** descarga el mapa, las marcas, las vistas de contraste, la variación de luz y los recuentos por malla.
+
+| Zona | Qué ocurre en el cálculo | Cómo reforzar la captura |
+| --- | --- | --- |
+| Vidrio, espejo o abertura | Un fondo a mayor profundidad rodeado de cuatro bordes puede proponer un paño. Para excluirlo hace falta identificarlo y marcarlo. El recorte deja abierta la región sin datos y conserva los bordes respaldados. | Encuadra los cuatro bordes y realiza una pasada oblicua desde cada lado. Comprueba por separado las barreras de paso. |
+| Metal brillante | Si un brillo cambia entre cámaras y la profundidad está respaldada, se limita el brillo de los puntos sin moverlos. La textura fotográfica original se conserva. | Cambia el ángulo, utiliza luz difusa y conserva en cuadro algún rasgo fijo. |
+| Pared lisa | El relleno necesita muestras opuestas en ambos ejes con profundidades compatibles. Las estimaciones siguen separadas de los puntos observados. | Incluye esquinas, enchufes y referencias temporales permitidas. Desplázate lateralmente. |
+| Patrón repetido | Se evitan referencias ambiguas para el seguimiento y el cierre de recorridos. Una marca permite excluir una capa falsa que permanezca en la malla. | Encuadra el extremo del patrón y un rasgo único. |
+
+Las marcas manuales de vidrio, espejo, brillo, repetición o incertidumbre excluyen las referencias y las muestras afectadas antes de fusionar o refinar la malla. **Mate** y **Marco o borde** conservan evidencia existente. Ninguna marca genera por sí misma profundidad, colisiones o cotas físicas.
+
+Para repetir el control ejecuta `node tooling/qa/scan-materials.mjs` y `node --test tests/framework/scan-materials.test.mjs`. El banco inyecta profundidades falsas o relleno en geometría conocida y separa la evaluación automática de las máscaras de ensayo. Incluye seis materiales, dos iluminaciones y dos series de cuatro cámaras con posiciones y texturas distintas. El margen de 4,1 píxeles corresponde a imágenes sintéticas de 256 × 256. Queda pendiente evaluar en campo la reconstrucción completa con fotografías de control independientes.
+
+#### Gaussianas e híbrido en el escáner
+
+En **Modelo 3D**, abre el selector de representación. Cuando haya cámaras alineadas y triángulos observados puedes elegir estas vistas. Pulsa **Entrar**, elige una parada y cambia de capa para comparar desde la misma cámara.
+
+- **Malla observada** y **Fusión observada** permiten identificar zonas sin geometría. La segunda requiere una fusión disponible.
+- **Gaussianas** conserva la textura de la superficie observada y suaviza el detalle con elipses orientadas según cada triángulo. Se usa la fusión observada si está disponible. Se descartan muestras interpoladas, saltos de profundidad y huellas desproporcionadas. La profundidad y la máscara de la malla limitan las elipses a los píxeles visibles de la superficie.
+- **Híbrido** incorpora las fotos calibradas durante la visita y reduce el peso de las gaussianas donde el color contradice una foto. En la vista general se retira el fondo fotográfico. Para comprobar qué falta por escanear vuelve a **Fusión observada** o abre la inspección de cobertura.
+
+El efecto se calcula localmente. Las elipses proceden de la orientación y el tamaño de los triángulos. El entrenamiento de una escena 3DGS con Brush sigue siendo un proceso independiente en Studio. El fondo y el suavizado son ayudas de visualización. Se excluyen de la cobertura, la medición, las colisiones y los archivos de geometría. **GLB observado** conserva la malla de referencia. El PLY y la escena de Studio mantienen sus formatos.
+
+La capa usa WebGL 2 y `EXT_color_buffer_float`. Si falta soporte queda la malla observada. Si se pierde el contexto del visor, se intenta mostrar **Puntos** y se puede volver a elegir una capa cuando se recupere. Para conservar un proyecto usa su ZIP.
+
+| Perfil del navegador | Caché de bloques | Máximo visible | Píxeles del visor |
+| --- | ---: | ---: | ---: |
+| Memoria declarada de hasta 2 GB | 3 MiB | 62 000 | 450 000 |
+| Puntero táctil principal o hasta 4 GB | 7 MiB | 140 000 | 800 000 |
+| Resto | 16 MiB | 360 000 | 1 350 000 |
+
+Los límites de caché corresponden a los bloques de 22 bytes por elipse y hasta 4096 elipses por bloque. La memoria de las fotos, la malla, los índices, las máscaras de cámara y los destinos de dibujo se contabiliza aparte. El visor prioriza el campo visible y anticipa la siguiente parada. Ajusta el detalle al tamaño proyectado y al percentil 95 de los intervalos de movimiento, en ventanas de 24 cuadros. Prepara las máscaras de profundidad en segundo plano cuando es posible y reutiliza las ya calculadas. Al cambiar de grupo o revisión descarta los recursos de la anterior.
+
+#### Comprobar la cobertura 360° de la malla
+
+Abre **Modelo 3D → 360°**. En una ruta guardada con un motor anterior puedes usar **Recalcular con originales** para obtener las revisitas verificadas y las etiquetas de la fusión. El análisis funciona en el navegador. Al cerrar el panel se detiene el cálculo y se liberan sus copias de la geometría.
+
+1. Selecciona una cámara o el punto intermedio de dos vistas enlazadas. Cada posición tiene su propio frente. El centro del mapa representa esa dirección y los dos bordes se unen detrás. La parte superior mira hacia arriba. Toca el mapa o usa la lista de direcciones.
+2. El verde requiere tres vértices con evidencia multivista. El ámbar indica que interviene alguna estimación. Las zonas oscuras quedan sin malla. Una zona oscura también puede corresponder a cielo abierto o al espacio alrededor de un objeto. **Ver en 3D** abre la malla en giro libre, sin fondo fotográfico. Para volver al recorrido vuelve a pulsar **Libre**.
+3. **Mayor hueco** busca la posición con más píxeles vacíos para la dirección seleccionada. Si estás en un interior, revisa también detrás de la cámara, arriba, abajo y a ambos lados de las puertas. Para añadir evidencia vuelve a la ruta, conserva referencias visibles y cambia de posición. Repite el análisis después de reconstruir.
+4. **Guardar informe de cobertura** descarga un JSON de ese grupo. Incluye posiciones relativas, lente, huellas SHA-256 de las fotos registradas si el navegador lo permite, recuentos por posición y dirección, estadísticas y decisiones de revisita. Guárdalo como dato privado. El mapa de 36 sectores durante el barrido sigue indicando las fotos tomadas por zona.
+
+La revisión 6 analiza 24 rumbos cada 15° con inclinaciones de 0° y ±30°, además del cenit y el nadir. Proyecta la geometría en seis caras de 80 × 80 por posición y muestrea una ventana vertical de 36 × 64 por dirección. Para cada muestra cuenta la cara visible más próxima del lado reconstruido. La suma de observada, estimada y ausente es 2304. Otra superficie al menos un 8 % más lejana queda registrada como superposición, fuera de esa suma. Los porcentajes dependen de la ventana y de la posición. Un giro completo con fotos de fondo puede seguir teniendo huecos geométricos.
+
+**Entorno 3D** usa la fusión para el informe si conserva las etiquetas, y las mallas de las cámaras en caso contrario. Para inspeccionar directamente estas últimas, elige **Malla** antes de pulsar **360°**. La fusión hereda evidencia solo en rayos con un triángulo observado compatible. El GLB lleva el atributo `_OBSERVED` por vértice cuando hay etiquetas. Un vértice con respaldo fotográfico puede seguir teniendo error de profundidad.
+
+El ajuste de revisitas reserva puntos completos y comprueba su proyección desde la otra pasada. Entre componentes independientes exige dos pares corroborados con desplazamiento en ambos extremos. Si el ajuste conjunto pierde cámaras antes vinculadas o empeora el error por encima del margen interno, conserva la solución de referencia. Una revisita aceptada significa que hay un enlace visual, no que la cámara haya vuelto exactamente al origen. Las escalas y las separaciones del informe son relativas.
 
 #### Densidad y comprobación de profundidad
 
@@ -279,7 +369,7 @@ Para probar directamente desde el móvil, consulta [Conectar dispositivos en la 
 2. Elige el modo. La **Foto manual** conserva el encuadre de la vista previa en JPEG. En equipos compatibles puedes seleccionar [foto directa del sensor](https://developer.mozilla.org/en-US/docs/Web/API/ImageCapture/takePhoto), tanto en Foto como en Barrido. Puede cambiar la resolución e incluir metadatos. El **Barrido automático** conserva vistas con suficiente luz, detalle y desplazamiento. **Vídeo continuo** graba sin audio hasta 90 segundos con parada al alcanzar aproximadamente 128 MiB. Guarda el vídeo localmente si lo necesitas y selecciona el tramo y el número de vistas al volver al editor.
 3. Desplázate lateralmente con un solape aproximado del 70 al 80 %. Haz varias pasadas a distintas alturas para un objeto. Para un interior, recorre el perímetro y cubre ambos lados de las puertas. Vuelve a pasar por el inicio. El indicador de solape sigue parches de textura en la vista previa, así que úsalo como guía. La cámara necesita cambiar de posición para triangular profundidad. Las superficies lisas, transparentes, reflectantes o móviles pueden quedar sin puntos.
 4. Pulsa **Usar vistas** o **Usar vídeo**. Usa **Guardar fotos ZIP** antes de aceptar o procesar para conservar una copia local de cada vista del lote. Las fotos quedan en memoria durante la sesión y se liberan al terminar la subida. La cámara de Studio admite hasta 640 vistas y 1020 MiB de fotos. Ocultar la página apaga la cámara. Si el sistema cierra la pestaña, se pierde la sesión local.
-5. Al aceptar se activan **Escáner 3D** y **Lente fija**. Con **Foto nativa** o **Foto del sensor**, Studio propone **Original hasta 8K**. Con el resto de modos propone un perfil según el lote y el motor disponible. Puedes revisarlo antes de procesar. También puedes activar el escáner sobre archivos de perspectiva, incluidas fotos aéreas. Los panoramas 360° mantienen su reconstrucción esférica. Completa [Control dimensional](#fase-3--control-dimensional-por-captura) antes de procesar si buscas validar la escala. Solo al pulsar **Procesar fotografías** se envían a Studio las imágenes seleccionadas o los fotogramas extraídos.
+5. Al aceptar se activan **Escáner 3D** y **Lente fija**. Con **Foto nativa** o **Foto del sensor**, Studio propone **Original hasta 8K**. Con el resto de modos propone un perfil según el lote y el motor disponible. Puedes revisarlo antes de procesar. También puedes activar el escáner sobre archivos de perspectiva, incluidas fotos aéreas. Los panoramas 360° mantienen su reconstrucción esférica. Completa [Control dimensional](#control-dimensional-por-captura) antes de procesar si buscas validar la escala. Solo al pulsar **Procesar fotografías** se envían a Studio las imágenes seleccionadas o los fotogramas extraídos.
 
 Para fotos con **Escáner 3D** y **Lente fija**, Studio separa la resolución de alineación de la de reconstrucción. Busca coincidencias hasta 3072 px. Si faltan cámaras o referencias estables y el primer intento usó más de 1600 px, vuelve a intentarlo una vez a 1600 px con una base independiente. Mantiene el perfil elegido para corregir la lente y estimar profundidad con los originales. Al terminar muestra el lado mayor de las imágenes calibradas e indica si recuperó la alineación.
 
@@ -301,7 +391,7 @@ En **Ver profundidad y medir en 3D**, elige una cámara y cambia entre profundid
 2. En el **Laboratorio fotográfico** corrige exposición, contraste, saturación, temperatura y nitidez. Los ajustes se aplican al lote o solo a la foto seleccionada. Mantén pulsada la comparación para comprobar el original. Puedes guardar una copia en Recursos o procesar el lote ajustado. En vídeo los ajustes afectan a los fotogramas extraídos. El navegador compara el detalle de dos instantes cercanos y puede omitir cuadros casi idénticos. Para reconstruir solo envía los fotogramas seleccionados.
 3. Usa **Nube de puntos y cámaras** para inspeccionar cobertura en CPU sin entrenar. Obtendrás los puntos de referencia triangulados con su color. Es una nube dispersa, que puede tener huecos. Para una visita visual elige **Modelo fotográfico 3D + nube de puntos**. Se conservan dos PLY diferentes. Si el entrenador de GPU falla, Studio intenta recuperar el resultado de CPU.
 4. Empieza con **Prueba**. Con más de 32 imágenes se comparan fotos próximas en la secuencia. De varios grupos aislados se elige el de mayor cobertura. Revisa las vistas sin alinear y el mínimo de puntos compartidos entre cámaras consecutivas. Se señalan pares con menos de 30 puntos en común o menos del 8 % de las observaciones de la vista con menos puntos. Son indicios para repetir un tramo, por ejemplo al cruzar una puerta. Un error de reproyección pequeño mide la concordancia de las imágenes y no garantiza precisión en centímetros.
-5. Terminada la carga, puedes cerrar el panel y volver con la misma cuenta mientras el servidor siga activo. Se procesa un lote a la vez y es posible cancelarlo. Por defecto el servidor descarta las fotos de entrada. Si activas el [control dimensional](#fase-3--control-dimensional-por-captura), también conserva un ZIP privado. Los resultados temporales caducan tras una hora de inactividad. Un PLY descargado por separado contiene el modelo. Guarda el proyecto para conservar también el itinerario y las fichas.
+5. Terminada la carga, puedes cerrar el panel y volver con la misma cuenta mientras el servidor siga activo. Se procesa un lote a la vez y es posible cancelarlo. Por defecto el servidor descarta las fotos de entrada. Si activas el [control dimensional](#control-dimensional-por-captura), también conserva un ZIP privado. Los resultados temporales caducan tras una hora de inactividad. Un PLY descargado por separado contiene el modelo. Guarda el proyecto para conservar también el itinerario y las fichas.
 6. Marca la opción para conservar las fotos si quieres ver el detalle original en las paradas y pulsa **Usar recorrido en este nivel**. Comprueba la cuota de Recursos. Abre **Editar nube y recorrido**, revisa las paradas, pulsa **Guardar recorrido 3D**, aplica el entorno y guarda el proyecto. Se eligen hasta 24 cámaras para la ruta inicial y puedes editar hasta 48. Antes de caminar configura el suelo, comprueba las dimensiones con referencias conocidas y añade barreras donde falte cobertura.
 
 Los siguientes límites corresponden al entrenamiento del modelo visual. En panoramas, cada cara para entrenar mide como máximo 2560 px de lado. La imagen esférica original se conserva como referencia por separado si cabe en el presupuesto.
@@ -359,7 +449,7 @@ ns-export gaussian-splat --load-config ruta/config.yml --output-dir exportacion
 - Un archivo [SOG v2](https://developer.playcanvas.com/user-manual/gaussian-splatting/formats/sog-v2/) o [v3](https://developer.playcanvas.com/user-manual/gaussian-splatting/formats/sog/) en ZIP estándar sin comentario, con `meta.json` y mapas WebP sin pérdida VP8L. Se leen entradas almacenadas o Deflate. El límite es de 128 MiB por archivo y al descomprimir, cuatro millones de gaussianas y 4 194 304 píxeles por mapa con un máximo de 4096 por lado. SOG usa Y vertical tras la transformación de coordenadas. Se necesita WebGL 2 y decodificación WebP en el trabajador del navegador.
 - PLY de gaussianas sin empaquetar, con `x y z`, `f_dc_0..2`, `opacity` logit, `scale_0..2` logarítmicas y `rot_0..3` en orden wxyz. Se conservan los ejes del PLY. Los PLY convencionales siguen disponibles como puntos. Una malla dañada o una nube RGB no contienen los parámetros de una reconstrucción entrenada.
 - El visor proyecta las elipses según la perspectiva de cada ojo, ordena la transparencia en un hilo separado y usa hasta tres bandas de color direccional si existen coeficientes. La paleta cuantizada tiene un presupuesto de 32 MiB. En modelos grandes se reduce el número de bandas. El modelo Atelier contiene color base.
-- El límite de carga para 3DGS es de 800 000 gaussianas en móvil y 1 600 000 en escritorio, con 280 000 en modo ligero. Por encima se reduce la muestra y pueden aparecer huecos. Conviene revisar el archivo en el dispositivo final. La realidad virtual conserva el campo de ambos ojos y comparte el orden de profundidad de la cabeza.
+- El límite de carga para 3DGS es de 800 000 gaussianas en móvil y 1 600 000 en escritorio, con 280 000 en modo ligero. Por encima se reduce la muestra y pueden aparecer huecos. Conviene revisar el archivo en el dispositivo final. Para dibujar en calidad automática, se priorizan las huellas más visibles y se adapta el presupuesto al dispositivo y a la resolución. En WebXR ambos ojos conservan el mismo conjunto de gaussianas. Si sus ejes difieren, cada ojo recibe su propio orden de profundidad. Las cámaras paralelas pueden compartirlo. Al perder el seguimiento se restablece la vista común. La importación de SOG y PLY sigue leyendo el archivo completo. La carga por bloques de la previsualización del escáner se aplica a su malla local.
 
 ## Recorrer el apartamento por dentro
 
@@ -425,7 +515,7 @@ Para combinar exterior e interior de una misma propiedad, enlaza la vista de la 
 2. Elige **Edificio · Exterior con dron**, importa tu archivo o selecciónalo entre los recursos del proyecto. Cada nivel admite una nube y su propio recorrido. En **Recursos** puedes previsualizar las capturas antes de asignarlas.
 3. Si vas a combinar la vista exterior con interiores, añade las panorámicas en **Recorrido 360°**. Para una vivienda, prepara por ejemplo el vestíbulo, la sala y el patio. Mantén el mismo sentido de avance entre fotos y coloca el siguiente destino sobre la puerta o el camino visible.
 4. En **Editar nube y recorrido**, elige primero el eje vertical, normalmente Z en topografía o Y en modelos 3D. Ajusta el color, el tamaño de los puntos y el detalle. Prueba el modo adaptable en el dispositivo de destino.
-5. En **Editar geometría** dibuja un volumen, comprueba su altura y usa **Conservar** u **Ocultar zona**. Puedes revisar los grupos de puntos aislados, restaurar una zona y deshacer cambios. Consulta la [guía de edición](#fase-41--edición-de-geometría-y-limpieza).
+5. En **Editar geometría** dibuja un volumen, comprueba su altura y usa **Conservar** u **Ocultar zona**. Puedes revisar los grupos de puntos aislados, restaurar una zona y deshacer cambios. Consulta la [guía de edición](#edición-de-geometría-y-limpieza).
 6. Encuadra la entrada, pulsa **Guardar vista actual** y asígnale un nombre. Repite el proceso para cada posición, hasta 48. Puedes actualizar, reordenar o quitar vistas. En **Enlazar parada 360°**, elige la foto del vestíbulo para que el visitante pueda entrar desde el acceso. Antes de eliminar una foto enlazada, quita o cambia el vínculo.
 7. Pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto. En **Probar**, abre **Recorrido 3D** y selecciona **Abrir parada 360°** en la vista enlazada. Comprueba los cambios desde una pantalla estrecha y desde escritorio.
 8. **Ocultar en la visita** conserva el montaje. **Retirar del nivel** quita su configuración y sus vistas. La captura permanece en Recursos para reutilizarla.
@@ -487,6 +577,8 @@ La vista fotográfica limita el lado mayor de cada textura a 8192 píxeles en es
 
 ## Ruta de desarrollo del motor 3D
 
+La ruta vigente sigue el [plan de reconstrucción 3D por siete puntos críticos](plan-reconstruccion-3d.md). Consulta el [resumen de las cuatro fases](#cuatro-fases-de-trabajo) para ubicar los siete puntos críticos. Los apartados siguientes conservan las referencias de rendimiento, el avance y los protocolos que ya existen.
+
 **Objetivo del piloto.** Un visitante abre Edificio desde un enlace, sigue al dron, identifica tres anomalías y entrega sus observaciones. En Studio, el instructor puede revisar lo que vio y las decisiones que tomó. Kirkland sirve para probar interiores y colisiones. Atelier sirve para comprobar la calidad de las gaussianas 3D en movimiento.
 
 ### Punto de partida
@@ -495,7 +587,9 @@ En la revisión `7ddfd5c` del 20 de diciembre de 2026, las medianas de apertura 
 
 Las metas siguientes son propuestas para el piloto. Marcar una etapa como terminada exige guardar la revisión, el equipo, el resultado y los defectos pendientes. Si se cambia la conexión, la calidad o el equipo, repetir la medición inicial en las mismas condiciones.
 
-### Primera entrega · entrar antes y conservar el detalle
+<a id="primera-entrega--entrar-antes-y-conservar-el-detalle"></a>
+
+### Optimización inicial del visor
 
 - [x] **1. Medir el arranque.** Ampliar [la prueba de navegador existente](../tooling/qa/web-loading.cjs) con los tres enlaces directos de [la galería](#identificar-y-personalizar-las-tres-visitas). Separar el tiempo de inicio de la sala, la descarga, la preparación del modelo y el primer movimiento. Medir también los bytes solicitados antes de poder interactuar.
 - [x] **2. Abrir el modelo elegido.** Revisar [la selección de visita](../apps/public-viewer/main.js) y [el inicio de la sala](../apps/public-viewer/MuseumScene.js). Empezar con Edificio. Cargar los recursos exclusivos del museo cuando el visitante decida entrar en la sala. Reutilizar el visor, el audio y la configuración de permisos. Comprobar que cerrar el recorrido recupera la sala una sola vez y que una URL desconocida conserva el acceso restringido al catálogo público.
@@ -504,7 +598,9 @@ Las metas siguientes son propuestas para el piloto. Marcar una etapa como termin
 
 **Meta propuesta.** Reducir primero un 30 % la mediana de Edificio frente a su referencia medida en las mismas condiciones. El objetivo final es alcanzar 5 s o menos en cada modelo de escritorio. Completar la segunda parada en las 15 pruebas de la versión nueva. Comparar capturas finales desde las mismas cámaras, revisar cristales, bordes de mobiliario y vegetación, y comprobar que el acceso normal a la sala y la bodega se conserva. Si no se alcanza el tiempo, identificar qué tramo domina antes de reducir calidad.
 
-### Resultados de la fase 1 en el visor local
+<a id="resultados-de-la-fase-1-en-el-visor-local"></a>
+
+### Resultados iniciales del visor local
 
 El enlace directo abre la captura con su propio visor y la configuración de sonido de la sala. Al cerrar se inicia el museo. Al ir a Inicio durante la carga se cancela la visita. Los enlaces de la bodega y los permisos del catálogo conservan su recorrido habitual.
 
@@ -522,7 +618,9 @@ La columna de MB suma los tamaños de los recursos y rangos solicitados al servi
 
 Para probar la compilación actual, ejecutar `npm.cmd run test:web-loading -- --tours`. Para comparar dos versiones, usar `npm.cmd run test:web-loading -- --tours --baseline=<raíz-de-referencia>` con una carpeta que contenga el paquete anterior en `artifacts/public-viewer`. La prueba valida ambos paquetes, guarda los tiempos y las solicitudes en `data/qa-studio/` y conserva capturas de las dos primeras paradas en `data/qa-studio/workspace-production/`.
 
-### Fase 2 · navegación y realidad virtual
+<a id="fase-2--navegación-y-realidad-virtual"></a>
+
+### Navegación y realidad virtual
 
 - [x] El visor mantiene el modo de movimiento, la guía y la multimedia a mano. El plano del visitante se dibuja al desplegarlo. Cada parada sigue disponible desde su nombre.
 - [x] El primer toque indica la distancia y el segundo confirma la misma dirección. Arrastrar, cambiar de dispositivo de entrada o usar la palanca cancela la pareja de toques. Dos pulgares permiten caminar y mirar a la vez.
@@ -539,7 +637,9 @@ Para probar la compilación actual, ejecutar `npm.cmd run test:web-loading -- --
 
 Para comprobar el visor compilado usa `npm.cmd run test:web-loading -- --tours`. Con `--tours --endurance` se repite la ruta del apartamento durante al menos diez minutos en Chrome con pantalla táctil emulada. El informe se guarda en `data/qa-studio/tour-loading-*.json`. La prueba completa `npm.cmd run test:web-loading` incluye mandos, pinza, mirada y pérdida de seguimiento simulados. El criterio de aceptación en los equipos físicos es completar la ruta sin cierres ni desplazamientos al girar la vista.
 
-#### Referencia local de la fase 2
+<a id="referencia-local-de-la-fase-2"></a>
+
+#### Referencia local de navegación
 
 El 20 de diciembre de 2026 se probó la compilación `8fc80b47fe2b` en Chrome para Windows con WebGL y entrada táctil emulada. Se comprobó la disposición de los controles a 320 × 568, 390 × 844 y 844 × 390. Edificio, Kirkland y Atelier completaron el primer tramo sin errores WebGL.
 
@@ -549,7 +649,9 @@ El 20 de diciembre de 2026 se probó la compilación `8fc80b47fe2b` en Chrome pa
 
 Cada vuelta recorrió las seis paradas, abrió y cerró el panorama y regresó al comedor. El registro también incluye la comprobación del doble toque al caminar y volar. Los 145 067 intervalos corresponden al reloj de animación del navegador de escritorio. La frecuencia efectiva de presentación y el rendimiento térmico en los dispositivos físicos quedan por medir.
 
-### Fase 3 · Control dimensional por captura
+<a id="fase-3--control-dimensional-por-captura"></a>
+
+### Control dimensional por captura
 
 **Estado al 20 de diciembre de 2026**. Flujo implementado y ensayado con datos sintéticos. Pendientes las fotografías y las mediciones físicas de un interior y un exterior. Cada sitio requiere su propia ficha y su propia tolerancia.
 
@@ -594,11 +696,13 @@ Con el motor local instalado mediante `npm.cmd run setup:photos`, ejecuta `npm.c
 | Sala 360° | 9/9 | 3 | 20/20 | 0,931 mm | 1,868 mm | 1,910 mm | 0 / 0 |
 | Patio aéreo con desniveles | 9/9 | 3 | 20/20 | 0,143 mm | 1,599 mm | 1,640 mm | 0 / 0 |
 
-Resultados de una ejecución local. Pueden variar con la alineación y el equipo. Las 414 observaciones de cada lote son automáticas y no incorporan el error de puntería de una persona, el del instrumento ni las condiciones de campo. Las ocho panorámicas sintéticas de Atelier sirven también para comprobar la interfaz y el archivo. Para cerrar la fase conserva los dos informes físicos, el ZIP de cada campaña y los defectos pendientes.
+Resultados de una ejecución local. Pueden variar con la alineación y el equipo. Las 414 observaciones de cada lote son automáticas y no incorporan el error de puntería de una persona, el del instrumento ni las condiciones de campo. Las ocho panorámicas sintéticas de Atelier sirven también para comprobar la interfaz y el archivo. Para cerrar la validación conserva los dos informes físicos, el ZIP de cada campaña y los defectos pendientes.
 
 El ensayo aéreo también ejecuta el escáner. En una ejecución de referencia con nueve imágenes de 960 × 720 se obtuvieron 47.112 vértices. La desviación absoluta respecto al plano horizontal conocido más próximo tuvo mediana de 5,81 mm, percentil 95 de 15,74 mm y máximo de 41,35 mm. Esta prueba independiente de superficie emplea el sistema de la primera cámara y la escala de ajuste. Solo mide el componente perpendicular a los planos. Los errores superan en algunos puntos los 15 mm usados para las veinte distancias de control. Se puede repetir esta parte con `node tooling/qa/capture-survey.cjs --scanner`.
 
-### Fase 4.1 · Edición de geometría y limpieza
+<a id="fase-41--edición-de-geometría-y-limpieza"></a>
+
+### Edición de geometría y limpieza
 
 En **Entorno → Fotogrametría · Recorrido 3D → Editar nube y recorrido → Editar geometría** se trabaja sobre una copia temporal de los ajustes. El editor toma una muestra estable al abrir, hasta 90.000 puntos en móvil y 240.000 en escritorio. Los conteos corresponden a esa muestra. En COPC depende de los bloques cargados en ese momento. Para inspeccionar otra zona, vuelve al recorrido, acércate, espera a que se refine y abre de nuevo la herramienta.
 
@@ -609,20 +713,22 @@ En **Entorno → Fotogrametría · Recorrido 3D → Editar nube y recorrido → 
 5. La línea azul muestra el recorrido actual de la simulación, si existe. Si el cambio bloquea el paso del robot, se conserva el borrador para deshacerlo. Para modificar el trazado, pulsa **Aplicar y revisar ruta** y corrige la trayectoria en **Simulación 3D** antes de guardar.
 6. **Deshacer** y **Rehacer** admiten hasta 50 pasos durante la sesión, también con Ctrl+Z y Ctrl+Mayús+Z. **Cancelar** o Esc descarta los cambios desde que abriste la herramienta. **Aplicar al recorrido** vuelve al visor. Comprueba la visita a pie, el plano y las vistas guardadas. Después pulsa **Guardar recorrido 3D**, **Aplicar entorno** y guarda el proyecto.
 
-Los límites y las exclusiones se guardan en el nivel y viajan en el paquete `.stwin`. Se aplican sobre la nube, las gaussianas, la superficie texturizada, el plano y los contactos. Las barreras manuales son independientes. El detalle fotográfico superpuesto de las paradas se suspende mientras haya recortes o exclusiones. Las dimensiones del volumen son estimaciones. La edición no valida una captura ni cambia las referencias o la tolerancia de la fase 3.
+Los límites y las exclusiones se guardan en el nivel y viajan en el paquete `.stwin`. Se aplican sobre la nube, las gaussianas, la superficie texturizada, el plano y los contactos. Las barreras manuales son independientes. El detalle fotográfico superpuesto de las paradas se suspende mientras haya recortes o exclusiones. Las dimensiones del volumen son estimaciones. La edición no valida una captura ni cambia las referencias o la tolerancia de la captura.
 
 **Exportar nube filtrada** admite archivos PLY binarios con un único elemento de vértices, como los del escáner. La descarga reutiliza el lector por rangos de la nube. Para archivos de más de 256 MiB, el servidor debe admitir lecturas parciales. Procesa los registros originales por bloques y usa los filtros aplicados en el momento de iniciar la copia. Conserva las coordenadas, los colores y los demás atributos de cada vértice incluido. La copia PLY excluye las barreras, el historial y la ruta. Al reimportarla, sus límites se calculan de nuevo. Para conservar las vistas y editar los cortes más adelante, guarda el gemelo completo. Los recortes del recorrido son reversibles y el paquete conserva el original, por lo que ocultar una zona no elimina información privada del archivo.
 
-### Siguientes entregas
+<a id="siguientes-entregas"></a>
 
-| Orden | Trabajo | Cómo decidir si está listo |
+### Cuatro fases de trabajo
+
+| Fase | Puntos críticos | Resultado que se debe demostrar |
 | --- | --- | --- |
-| 3 · Prueba física pendiente | Aplicar el flujo de control dimensional a un interior y un exterior propios. | Registrar la tolerancia de cada uno de antemano, verificar 20 o más distancias independientes en cada lugar y documentar medianas, máximos, zonas sin cobertura y reparaciones estimadas. |
-| 4 · Editor y módulos | Convertir la inspección en una práctica configurable. Guardar ruta, tres anomalías, pistas y medios mediante el modelo de proyecto. Aprovechar el [sistema de prácticas](configurable-practices.md) para intentos y resultados. | Crear la práctica en Studio, exportar e importar el archivo `.stwin` en otro proyecto y comprobar posiciones, permisos y recursos. Evaluar un intento con dos aciertos y una omisión. Desactivar la práctica y conservar la visita normal. |
-| 5 · Simulación compartida | Extender la [visita en grupo](#visitar-en-grupo) en el servidor de Studio. Sincronizar ruta, reloj, pausa y acciones del instructor. Conservar la cámara propia de cada participante. | Un instructor y dos alumnos siguen al mismo dron. Pausar, incorporar a un participante tarde y reconectar a otro. Verificar la misma fase de vuelo, permisos y un único resultado por intento. GitHub Pages conserva la visita individual. |
-| 6 · Piloto y publicación | Probar la visita completa con cinco personas nuevas, recoger tiempos, errores e incidencias. Revisar que los resultados privados se mantengan en Studio. | Al menos cuatro completan el ejercicio sin ayuda. Resolver los fallos que impidan terminar, repetir el recorrido y verificar [el paquete público](public-publication.md) y sus enlaces antes de difundirlo. |
+| 1 · Captura guiada y cierre de recorridos 360° | 1 y 2 | Recuperar una pared omitida, seguir desde otra posición y cerrar la vuelta sin perder originales ni duplicar puertas. |
+| 2 · Fidelidad geométrica y materiales difíciles | 3 y 5 | Conservar aberturas y bordes con la misma escala. Comprobar por separado vidrio, reflejos, metales y superficies uniformes. Identificar las estimaciones. |
+| 3 · Gaussian Splatting, navegación y edición | 4 y preparación del 7 | Cargar por niveles de detalle, verificar ambos ojos en RV y abrir de nuevo una práctica con las capas, los medios y los permisos correctos. |
+| 4 · Validación física, plataformas y publicación | 6 y 7 | Validar cada lote de campo con su tolerancia, repetir las pruebas en dispositivos reales, ensayar la [visita en grupo](#visitar-en-grupo) en Studio y verificar el [paquete público](public-publication.md). |
 
-La captura de referencia puede empezar mientras se optimiza el visor. Reservar IA de reparación, sensores en vivo y formatos adicionales para una segunda iteración. Evaluar cada incorporación frente a las mismas fotos y medidas, conservando siempre el original y la posibilidad de deshacerla.
+Preparar referencias de campo y equipos desde la primera fase. El [plan detallado](plan-reconstruccion-3d.md) reúne las tareas del editor, las salas y el piloto dentro de las fases 3 y 4. Las pruebas de demostración y los controles físicos conservan estados independientes.
 
 ### Verificación por entrega
 

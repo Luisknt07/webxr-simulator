@@ -2,8 +2,10 @@
 // only grids and camera parameters. It returns accepted replacements so a
 // cancellation or a failed match can never overwrite the working scene.
 import {relativeCamera,measuredGrid,depthField,checkDepth,projectSeeds} from './DenseDepth.mjs';
-import {pyramid,reconstruct,surfaceFromDepth,triangulateGrid,colorsFor,toScene} from './ScanStructure.mjs';
+import {pyramid,reconstruct,surfaceFromDepth,triangulateGrid,gridTopology,colorsFor,toScene} from './ScanStructure.mjs';
 import {extendSurface,gridColors} from './GuidedDepth.mjs';
+import {compareDepth,detailSector,preserveRegions} from './SurfaceReview.mjs';
+import {guardMaterial} from './SurfaceMaterials.mjs';
 export {relativeCamera};
 
 // Compare like with like during the high-resolution pass. Separate the
@@ -16,7 +18,8 @@ function stereoPrior(m){
   field.guidedCoverage=m.coverage;
   field.coverage=m.neural.baseCoverage;
   field.grid=m.grid.slice();
-  for(let k=m.count-m.neural.added;k<m.count;k++){
+  const end=m.detailPatch?.start??m.count;
+  for(let k=end-m.neural.added;k<end;k++){
     const u=Math.round((m.uv[k*2]*m.width-4.5)/m.spacing);
     const v=Math.round((m.uv[k*2+1]*m.height-4.5)/m.spacing);
     field.grid[u+v*m.cols]=0;
@@ -24,10 +27,16 @@ function stereoPrior(m){
   return field;
 }
 
-export function refinementPlan(model){
+export function refinementPlan(model,selection){
   return model.groups.map((group,i)=>({
     stations:model.registration[i].stations,
-    surfaces:group.map(stereoPrior)
+    selection,
+    surfaces:group.map(m=>{
+      const field=stereoPrior(m);
+      if(m.detailPatch||m.refined||selection?.group===i&&selection.index===m.index)field.retained=m;
+      else field.topology=gridTopology(m);
+      return field;
+    })
   }));
 }
 
@@ -131,11 +140,12 @@ function resample(prior,mesh,G,surface){
   }
 }
 
-export async function refineSweep(plan,decode,report=()=>{}){
+export async function refineSweep(plan,decode,report=()=>{},audit=[],materials){
   const changes=[],cache=new Map();
-  const total=plan.reduce((n,g)=>n+g.surfaces.length,0);
+  const total=plan[0]?.selection?1:plan.reduce((n,g)=>n+g.surfaces.length,0);
   let attempted=0;
-  for(const [group,{surfaces,stations}] of plan.entries()){
+  for(const [group,{surfaces,stations,selection}] of plan.entries()){
+    if(selection&&selection.group!==group)continue;
     const poses=new Map(stations.map(s=>[s.index,s.transform]));
     cache.clear();
     async function get(index){
@@ -148,6 +158,7 @@ export async function refineSweep(plan,decode,report=()=>{}){
     }
     for(const [slot,prior] of surfaces.entries()){
       const {index,transform,refs,width,height}=prior;
+      if(selection&&index!==selection.index||prior.retained?.detailPatch||prior.retained?.refined)continue;
       const progress=preview=>report({stage:'refine',index,total,attempted,accepted:changes.length,preview});
       progress();
       attempted++;
@@ -183,6 +194,34 @@ export async function refineSweep(plan,decode,report=()=>{}){
           }
           if(aligned.coverage<prior.guidedCoverage*.97)continue;
         }
+        aligned=guardMaterial(aligned,materials,stations);
+        if(!aligned||aligned.measured<=prior.points||aligned.coverage<prior.coverage)continue;
+        const stats=compareDepth(prior,aligned);
+        const selected=selection?.region;
+        const unsafe=selection?stats.zones[selected]?.reason||!stats.zones[selected]:stats.protected.length;
+        audit.push({group,index,selected,...stats,accepted:false});
+        if(unsafe){
+          if(selection||prior.guidedGrid||aligned.neural)continue;
+          const keep=preserveRegions(prior,aligned,stats.protected);
+          if(!keep)continue;
+          const guarded=triangulateGrid(aligned,keep.evidence,keep.surface);
+          if(!guarded||guarded.measured<=prior.points||guarded.coverage<prior.coverage)continue;
+          guarded.blended=fuseColors(guarded,ref,left,right);
+          const candidate=guardMaterial({...toScene(guarded,transform),index,refs:aligned.refs,refined:true},materials,stations);
+          if(!candidate||candidate.measured<=prior.points||candidate.coverage<prior.coverage)continue;
+          const final=compareDepth(prior,candidate);
+          if(final.protected.length)continue;
+          aligned=candidate;
+          audit.at(-1).retained=stats.protected;
+          audit.at(-1).applied=final;
+        }
+        if(selection){
+          aligned=detailSector(prior.retained,aligned,selected);
+          if(!aligned)continue;
+          aligned=guardMaterial(aligned,materials,stations);
+          if(!aligned||aligned.measured<=prior.points)continue;
+        }
+        audit.at(-1).accepted=true;
         changes.push({group,slot,mesh:aligned});
         if(group===0)progress(samplePreview(aligned));
         break;
@@ -206,15 +245,38 @@ export function refinedGeometry({surfaces},changes,group){
   const replacements=new Map(changes.filter(c=>c.group===group).map(c=>[c.slot,c.mesh]));
   return surfaces.map((field,slot)=>{
     if(replacements.has(slot))return replacements.get(slot);
-    const mesh=triangulateGrid(field,field.depth,(field.guidedGrid||field.grid).slice());
+    if(field.retained)return field.retained;
+    const mesh=triangulateGrid(field,field.depth,(field.guidedGrid||field.grid).slice(),false,field.topology);
     if(!mesh)return;
     return {...toScene(mesh,field.transform),index:field.index,refs:field.refs,neural:!!field.guidedGrid};
   }).filter(Boolean);
 }
 
-export function replaceSurfaces(base,changes,fused){
+export function replaceSurfaces(base,changes,fused,audit=[]){
   if(!changes.length)throw Error('El segundo análisis no encontró más detalle fiable. Se conserva el modelo anterior.');
   const groups=base.groups.map(group=>group.slice());
-  for(const {group,slot,mesh} of changes)groups[group][slot]=mesh;
-  return {...base,groups,fused,refined:changes.length};
+  const previous={surfaces:[],fused:base.fused,refined:base.refined,review:base.review};
+  const updated=base.fused?.slice()||[];
+  for(const {group,slot,mesh} of changes){
+    const old=groups[group][slot];
+    if(mesh.index!==old.index||!sameFrame(old.transform,mesh.transform))
+      throw Error('Cambió el marco de la cámara. Se conserva el modelo anterior.');
+    previous.surfaces.push({group,slot,mesh:old});
+    groups[group][slot]=mesh;
+    updated[group]=fused?.[group];
+  }
+  return {...base,groups,fused:updated,refined:(base.refined||0)+changes.length,review:audit,previous};
+}
+
+function sameFrame(a,b){
+  return a&&b&&a.scale===b.scale&&a.offset.every((v,i)=>v===b.offset[i])&&
+    a.basis.every((row,i)=>row.every((v,j)=>v===b.basis[i][j]));
+}
+
+export function restoreSurfaces(model){
+  const {previous,...base}=model;
+  if(!previous)throw Error('No hay un refinado anterior.');
+  const groups=base.groups.map(group=>group.slice());
+  for(const {group,slot,mesh} of previous.surfaces)groups[group][slot]=mesh;
+  return {...base,groups,fused:previous.fused,refined:previous.refined,review:previous.review};
 }

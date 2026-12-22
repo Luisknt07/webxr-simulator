@@ -1,7 +1,7 @@
 import {compose,linkSurfaces} from './ScanStructure.mjs';
 
 // Revisit older, unedited depth windows only on an explicit retry.
-export const depthVersion=5;
+export const depthVersion=8;
 
 // A window is identified by its ordered references, never by array offsets.
 // Inserting a missing view invalidates only the windows crossing that view.

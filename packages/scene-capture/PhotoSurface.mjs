@@ -1,3 +1,4 @@
+import {scanGaussians} from './ScanGaussians.mjs';
 import {surroundViews} from './SceneWalk.mjs';
 import nativePhoto from './NativePhoto.cjs';
 
@@ -140,9 +141,9 @@ export function observedSurface(mesh){
     tex[2*k]=uv[2*i];tex[2*k+1]=uv[2*i+1];
   }
   const {width,height,index,focal,refs,transform,refined}=mesh;
-  return {width,height,index,focal,refs,transform,refined,count:n,triangles:faces,
-    positions:xyz,uv:tex,measured:n,coverage:mesh.cols>1&&mesh.rows>1?
-      size/(6*(mesh.cols-1)*(mesh.rows-1)):mesh.coverage*size/triangles.length};
+  return {width,height,index,focal,refs,transform,refined,detailPatch:mesh.detailPatch,deferred:mesh.deferred,support:mesh.support,fused:mesh.fused,count:n,triangles:faces,
+    positions:xyz,uv:tex,observed:new Uint8Array(n).fill(1),measured:n,coverage:mesh.cols>1&&mesh.rows>1?
+      size/(6*(mesh.cols-1)*(mesh.rows-1)):mesh.coverage==null?undefined:mesh.coverage*size/triangles.length};
 }
 
 // Both native and optimized textures are stripped of camera metadata.
@@ -151,6 +152,7 @@ export function surfaceGlb(group,textures){
   const doc={asset:{version:'2.0',generator:'SMART-TWIN · relative reconstruction'},
     scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],textures:[],images:[],
     extensionsUsed:['KHR_materials_unlit'],bufferViews:[],accessors:[],buffers:[]};
+  if(group[0]?.deferred)doc.scenes[0].extras={excludedDepthViews:group[0].deferred.map(d=>d.index+1)};
   const chunks=[];
   let size=0;
   function append(data,target){
@@ -172,8 +174,14 @@ export function surfaceGlb(group,textures){
     doc.textures.push({source:i});
     doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},
       pbrMetallicRoughness:{baseColorTexture:{index:i},metallicFactor:0,roughnessFactor:1}});
-    doc.meshes.push({primitives:[{attributes:{POSITION:p,TEXCOORD_0:uv},indices,material:i}]});
-    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1),fused:m.fused||undefined,neuralAssistance:m.neural?true:undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
+    const attributes={POSITION:p,TEXCOORD_0:uv};
+    if(m.observed?.length===m.count){
+      // Aligned glTF scalar per vertex, including both sides of texture seams.
+      attributes._OBSERVED=doc.accessors.push({bufferView:append(Float32Array.from(m.observed),34962),
+        componentType:5126,count:m.count,type:'SCALAR'})-1;
+    }
+    doc.meshes.push({primitives:[{attributes,indices,material:i}]});
+    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1),fused:m.fused||undefined,support:m.support?.map(k=>k+1),sector:m.detailPatch?m.detailPatch.region+1:undefined,neuralAssistance:m.neural?true:undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
     doc.scenes[0].nodes.push(i);
   }
   doc.buffers.push({byteLength:size});
@@ -280,7 +288,7 @@ export function visibilityDepth({positions,uv,transform,width,height,focal},grid
 // observed visibility. Never count a filled pixel as a depth observation.
 export function projectionMask(grid,observed=true){
   const side=depthSide,mask=new Uint8Array(grid.length*4);
-  let field=fillHoles(Float32Array.from(grid),side,side);
+  let field=fillHoles(new Float32Array(grid),side,side);
   const radius=5;
   let temp=new Float32Array(grid.length);
   // Two separable box filters suppress isolated depth spikes without
@@ -305,6 +313,14 @@ export function projectionMask(grid,observed=true){
     if(observed&&grid[i]){mask[i*4]=grid[i];mask[i*4+3]=255;}
   }
   return mask;
+}
+
+// Keep each request independent so a cancelled tour cannot reuse another
+// component's depths. An adjacent camera can guide colour, never visibility.
+export function routeMask({camera,parts,observed}){
+  let grid;
+  for(const {positions,uv} of parts)grid=visibilityDepth({...camera,positions,uv},grid);
+  return grid&&(observed||grid.some(Boolean))?projectionMask(grid,observed):null;
 }
 
 // All aligned surfaces share one perspective camera. Peripheral photographs
@@ -405,7 +421,7 @@ export {blendPose} from './SceneWalk.mjs';
 
 // One WebGL context for the review. Buffers and images are released when
 // switching components. No render loop while the user is stationary.
-export function surfaceViewer(canvas){
+export function surfaceViewer(canvas,createWorker){
   const options={alpha:false,antialias:true};
   const modern=canvas.getContext('webgl2',options);
   const gl=modern||canvas.getContext('webgl',options);
@@ -421,7 +437,10 @@ export function surfaceViewer(canvas){
     }
     gl.bindAttribLocation(program,0,'position');gl.bindAttribLocation(program,1,'texcoord');
     gl.linkProgram(program);
-    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('No se pudo abrir el visor. Puedes descargar el GLB.');
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
+      gl.deleteProgram(program);
+      throw Error('No se pudo abrir el visor. Puedes descargar el GLB.');
+    }
     return program;
   }
   const program=compile(vertex,fragment);
@@ -444,12 +463,18 @@ export function surfaceViewer(canvas){
   let world,programWalk,quad,generation=0,photoSide=1600,detail,timer,pending;
   const locations=new Map(),drafts=new Map();
   const depths=new Map();
-  let frames=[],geometry=[];
+  let frames=[],geometry=[],gaussian,options3d,loadedGroup;
+  function stopLayer(error){
+    gaussian?.dispose();gaussian=null;
+    const previous=options3d;options3d=null;
+    if(error)previous?.fallback(error.message);
+  }
   function uniform(name){
     if(!locations.has(name))locations.set(name,gl.getUniformLocation(programWalk,name));
     return locations.get(name);
   }
-  function clearTour(){
+  function clearTour(preserve=false){
+    if(!preserve){stopLayer();cancelWarm();}
     ++generation;clearTimeout(timer);world=pending=null;
     if(detail)gl.deleteTexture(detail.texture);
     for(const m of drafts.values())gl.deleteTexture(m.texture);
@@ -481,6 +506,7 @@ export function surfaceViewer(canvas){
         return drafts.get(camera);
       });
     }else frames=[];
+    if(source||options3d)anticipate(stations,state.at);
     const camera=state.overview?null:state.station;
     if(!source||pending===camera&&!state.moving)return;
     ++generation;clearTimeout(timer);pending=null;
@@ -590,20 +616,32 @@ export function surfaceViewer(canvas){
     request=null;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h||!frame)return;
-    const pixels=world?(navigator.deviceMemory<=4?900000:1600000):3500000;
+    const pixels=gaussian?.pixels||(world?(navigator.deviceMemory<=4?900000:1600000):3500000);
     const ratio=Math.min(2,devicePixelRatio||1,Math.sqrt(pixels/(w*h)));
     const width=Math.round(w*ratio),height=Math.round(h*ratio);
     if(width!==canvas.width||height!==canvas.height){canvas.width=width;canvas.height=height;}
     gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(angle,yaw,pitch);
     const k=2*frame.focal*Math.min(width/frame.width,height/frame.height)*magnification;
-    if(world)walkDraw();
-    else gl.uniform2f(scale,k/width,k/height);
+    if(world&&gaussian){
+      try{gaussian.begin(width,height);}catch(error){stopLayer(error);}
+    }
+    if(world){
+      walkDraw();
+      gaussian?.mark();
+    }else gl.uniform2f(scale,k/width,k/height);
     for(const m of buffers){
       gl.bindTexture(gl.TEXTURE_2D,m.texture);
       gl.bindBuffer(gl.ARRAY_BUFFER,m.p);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ARRAY_BUFFER,m.uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,m.tri);gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_SHORT,0);
+    }
+    if(world&&gaussian){
+      try{
+        if(gaussian.render(world,width,height,options3d.stations))repaint();
+      }catch(error){
+        stopLayer(error);repaint();
+      }
     }
     if(world)gl.useProgram(program);
   }
@@ -611,10 +649,10 @@ export function surfaceViewer(canvas){
   function zoom(factor){magnification=Math.max(.35,Math.min(6,magnification*factor));repaint();}
   function reset(){yaw=pitch=0;magnification=1;repaint();}
   function clear(){
-    clearTour();token++;touches.clear();
+    clearTour();token++;touches.clear();loadedGroup=null;
     for(const m of buffers)release(m);
     buffers.length=0;
-    for(const d of depths.values())if(d)gl.deleteTexture(d.texture);
+    for(const d of depths.values())if(d?.texture)gl.deleteTexture(d.texture);
     depths.clear();geometry=[];
   }
   function upload(data,target=gl.ARRAY_BUFFER){
@@ -665,32 +703,106 @@ export function surfaceViewer(canvas){
     const {basis,scale,offset:[x,y,z]}=camera.transform;
     observe({basis,scale,x,y,z});frame=camera;reset();
   }
-  // Prepare only the current pair. Some registered stations don't have
-  // a local mesh. Reproject nearby vertices for their visual guide only.
-  function prepareDepth(camera){
-    if(depths.has(camera.index)||!geometry.length)return;
-    const mesh=geometry.find(m=>m.index===camera.index);
-    let grid;
-    if(mesh)grid=visibilityDepth(mesh);
-    else{
-      const distance=m=>Math.abs(m.index-camera.index);
-      const nearby=geometry.filter(m=>distance(m)<=6).sort((a,b)=>distance(a)-distance(b));
-      for(const {positions} of nearby.slice(0,2)){
-        grid=visibilityDepth({...camera,positions,uv:null},grid);
-      }
-      if(!grid||!grid.some(Boolean)){depths.set(camera.index,null);return;}
+  function depthRequest(camera,copy=false){
+    const {index,width,height,focal,transform}=camera;
+    const mesh=geometry.find(m=>m.index===index);
+    const distance=m=>Math.abs(m.index-index);
+    const nearby=mesh?[mesh]:geometry.filter(m=>distance(m)<=6).sort((a,b)=>distance(a)-distance(b)).slice(0,2);
+    const take=array=>copy?array.slice():array;
+    const parts=nearby.map(m=>({positions:take(m.positions),uv:mesh?take(m.uv):null}));
+    return {camera:{width,height,focal,transform},observed:!!mesh,parts};
+  }
+  // Anticipate stops on a dedicated worker. Transfer only one or two sets
+  // of XYZ/UV, never the full backing GLB, photos or the live mesh buffers.
+  const depthCap=navigator.deviceMemory<=4?32:96;
+  let warmer,depthBusy,depthQueue=[],prior=0,sign=1,prefetchDisabled=false;
+  function cancelWarm(){
+    warmer?.terminate();warmer=null;depthBusy=false;depthQueue=[];
+  }
+  function makeRoom(){
+    if(depths.size<depthCap)return;
+    // Never evict one of the two active cameras during look-ahead.
+    for(const [key,entry] of depths){
+      if(world?.pair?.some(c=>c.index===key))continue;
+      if(entry?.texture)gl.deleteTexture(entry.texture);
+      depths.delete(key);break;
     }
+  }
+  function failWarm(){
+    cancelWarm();prefetchDisabled=true;
+  }
+  function warm(){
+    if(!createWorker||depthBusy||!depthQueue.length||prefetchDisabled)return;
+    const camera=depthQueue.shift();
+    if(depths.has(camera.index))return warm();
+    try{
+      const worker=warmer??=createWorker();
+      const guide=depthRequest(camera,true);
+      depthBusy=true;
+      worker.onmessage=({data})=>{
+        if(worker!==warmer)return;
+        depthBusy=false;
+        if(data.error){failWarm();return;}
+        if(!depths.has(camera.index)){
+          makeRoom();depths.set(camera.index,data.mask?{mask:data.mask}:null);
+        }
+        warm();
+      };
+      worker.onerror=event=>{event.preventDefault();if(worker===warmer)failWarm();};
+      worker.postMessage({guide},guide.parts.flatMap(m=>m.uv?[m.positions.buffer,m.uv.buffer]:[m.positions.buffer]));
+    }catch{failWarm();}
+  }
+  function anticipate(stations,at){
+    if(!geometry.length||!createWorker||!stations.length||prefetchDisabled)return;
+    const k=Math.round(at);
+    if(prior!==k)sign=k>prior?1:-1;
+    prior=k;
+    depthQueue=[];
+    // A partially filled cache may already contain every nearby station.
+    // Search beyond those hits, otherwise each move cancels the uncached tail.
+    const horizon=depths.size>=depthCap?8:depthCap;
+    const free=Math.max(8,depthCap-depths.size);
+    for(let i=0;i<Math.min(horizon,stations.length)&&depthQueue.length<free;i++){
+      const c=stations[k+i*sign];
+      if(c&&!depths.has(c.index))depthQueue.push(c);
+    }
+    warm();
+  }
+  function prepareDepth(camera){
+    if(!geometry.length)return;
+    const key=camera.index,hit=depths.get(key);
+    if(hit===null||hit?.texture){
+      depths.delete(key);depths.set(key,hit);return;
+    }
+    const mask=hit?.mask||routeMask(depthRequest(camera));
+    if(!hit)makeRoom();
+    depths.delete(key);
+    if(!mask){depths.set(key,null);return;}
     const texture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    const mask=projectionMask(grid,!!mesh);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,depthSide,depthSide,0,gl.RGBA,gl.UNSIGNED_BYTE,mask);
     depths.set(camera.index,{texture,scale:camera.transform.scale});
   }
-  async function show(group,source,camera,meshes=[],preview){
+  function setLayer(layer,progressive){
+    if(!layer){stopLayer();return;}
+    options3d=layer;
+    try{
+      if(!modern||!progressive)throw Error('Se requiere WebGL 2 y una malla observada.');
+      if(gaussian)gaussian.select(layer);
+      else gaussian=scanGaussians(gl,compile,buffers,layer.mode,layer.report);
+    }catch(error){stopLayer(error);}
+  }
+  async function show(group,source,camera,meshes=[],preview,layer){
+    // Texture upgrades in flight belong to this exact group. A different
+    // component, undo or refinement has a different identity and a new token.
+    if(group===loadedGroup&&buffers.length===group.length){
+      geometry=meshes.filter(m=>m.transform?.offset&&m.uv);
+      setLayer(layer,true);repaint();return;
+    }
     clear();
     geometry=meshes.filter(m=>m.transform?.offset&&m.uv);
     if(camera)look(camera);
@@ -703,12 +815,22 @@ export function surfaceViewer(canvas){
     // Decoding all originals can take seconds on a phone. Draw every triangle
     // with its tracking frame first. Upgrade textures in place so the pair
     // used by the walk never points at a discarded WebGL texture.
-    const progressive=preview&&group.length>1;
+    const progressive=preview&&(group.length>1||layer);
     if(progressive){
       for(const m of group)buffers.push(prepare(m,preview(m.index)));
       repaint();
     }
-    for(let i=0;i<group.length;i++){
+    if(progressive)loadedGroup=group;
+    setLayer(layer,progressive);
+    // Always preserve texture/mesh indices. Decode the selected stop and
+    // its neighbours first, and abandon an obsolete full-size request.
+    const remaining=new Set(group.map((m,i)=>i));
+    while(remaining.size){
+      const active=world?.station?.index??camera?.index;
+      let i=remaining.values().next().value;
+      if(progressive&&active!=null)for(const k of remaining)
+        if(Math.abs(group[k].index-active)<Math.abs(group[i].index-active))i=k;
+      remaining.delete(i);
       const m=group[i],image=await photograph(source(m.index),maxSide);
       try{
         if(current!==token)return;
@@ -735,8 +857,8 @@ export function surfaceViewer(canvas){
     pitch=Math.max(-limit,Math.min(limit,pitch+(e.clientY-old[1])*speed/canvas.clientHeight));repaint();
   };
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touches.delete(e.pointerId);
-  return {show,stream,look,startWalk,navigate,clearTour,clear,zoom,reset,dispose(){
+  return {show,stream,look,startWalk,navigate,clearTour,clear,zoom,reset,dispose(keepContext=false){
     clear();if(quad)gl.deleteBuffer(quad);if(programWalk)gl.deleteProgram(programWalk);cancelAnimationFrame(request);observer.disconnect();gl.deleteProgram(program);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if(!keepContext)gl.getExtension('WEBGL_lose_context')?.loseContext();
   }};
 }

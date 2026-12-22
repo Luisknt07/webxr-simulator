@@ -1,6 +1,9 @@
 import nativePhoto from './NativePhoto.cjs';
 import {mergeBurst} from './PhotoBurst.mjs';
 import {fuseSurface} from './ScanPanorama.mjs';
+import {inspectMaterial,reviewMaterials} from './SurfaceMaterials.mjs';
+import {routeMask} from './PhotoSurface.mjs';
+import {coverageScan} from './ScanCoverage.mjs';
 import {refineSweep,refinedGeometry} from './RefineSweep.mjs';
 import {solveSweep,fuseSweep} from './SweepAlignment.mjs';
 import {refineSector} from './ScanRepair.mjs';
@@ -58,7 +61,7 @@ function depthAssistant(){
 // The full pass decodes the original files one at a time. Keep only a
 // rolling cache of grayscale pyramids, never the full-resolution route.
 const buffersOf=m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer,m.observed.buffer,m.rgb.buffer];
-async function build({files,scores,selected,frames,plan}){
+async function build({files,scores,selected,frames,plan,marks,materials}){
   try{
     const decode=async index=>{
       const image=await nativePhoto.decodePhoto(files[index],plan?1280:640);
@@ -81,27 +84,30 @@ async function build({files,scores,selected,frames,plan}){
         if(group.length<3)return;
         report({stage:'surface',index:group[0].index,total:components.length,attempted:i,accepted:group.length});
         const fused=fuseSurface(group,component.stations,self.navigator.deviceMemory<=2?608:800);
-        if(fused)for(const m of fused)buffers.push(m.positions.buffer,m.uv.buffer,m.triangles.buffer);
+        if(fused)for(const m of fused)buffers.push(m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.observed.buffer);
         return fused;
       });
     }
     if(plan){
-      const changes=await refineSweep(plan,decode,report);
+      const audit=[];
+      const changes=await refineSweep(plan,decode,report,audit,materials);
       const buffers=changes.flatMap(({mesh})=>buffersOf(mesh));
-      const fused=changes.length?consolidate(plan,i=>refinedGeometry(plan[i],changes,i),buffers):undefined;
-      self.postMessage({changes,fused},buffers);
+      const fused=changes.length?consolidate(plan,i=>changes.some(c=>c.group===i)?refinedGeometry(plan[i],changes,i):[],buffers):undefined;
+      self.postMessage({changes,fused,audit},buffers);
       return;
     }
     let model;
+    if(frames)materials=frames.map((frame,i)=>inspectMaterial(frame,marks?.[i]));
     if(frames?.length>=3&&selected==null){
-      const solutions=solveSweep(frames,report);
+      const solutions=solveSweep(frames,report,materials);
       if(solutions.length){
         const assistant=depthAssistant();
-        try{model=await fuseSweep(solutions,frames,scores,decode,report,false,assistant);}
+        try{model=await fuseSweep(solutions,frames,scores,decode,report,false,assistant,materials);}
         finally{assistant?.stop();}
       }
     }
-    if(!model?.accepted)model=await buildScene(scores,decode,report,selected);
+    if(!model?.accepted)model=await buildScene(scores,decode,report,selected,materials);
+    model=reviewMaterials(model,materials);
     model.solver=depthVersion;
     const buffers=model.groups.flat().flatMap(buffersOf);
     model.fused=consolidate(model.registration,i=>model.groups[i],buffers);
@@ -133,7 +139,26 @@ async function encodeFrame(image,side){
 
 // A single worker processes one three-view window at a time. Closing a
 // project terminates it and leaves unprocessed references in the draft.
+let coverage;
 self.onmessage=async({data})=>{
+  if(data.guide){
+    try{
+      const mask=routeMask(data.guide);
+      self.postMessage({mask},mask?[mask.buffer]:[]);
+    }catch{self.postMessage({error:true});}
+    return;
+  }
+  // The inspection owns a dedicated instance. One position per request
+  // allows immediate seeking, cancellation and bounded memory on phones.
+  if(data.coverage){
+    try{
+      const {meshes,stations,t,withMap}=data.coverage;
+      if(meshes)coverage=coverageScan(meshes,stations);
+      const sample=coverage.sample(t,withMap);
+      self.postMessage({sample,settings:meshes?coverage.settings:undefined},sample.map?[sample.map.buffer]:[]);
+    }catch{self.postMessage({error:'No se pudo medir esta malla. Conserva el proyecto y revisa el grupo de cámaras.'});}
+    return;
+  }
   if(data.image){
     try{await encodeFrame(data.image,data.side);}
     catch{self.postMessage({});}
