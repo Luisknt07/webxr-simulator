@@ -232,7 +232,23 @@ const queueSensor = actor('queue-sensor', [{type: 'sensor', sourceId: 'queue-bel
 queueSensor.position.set(-1.4, 0.2, 0);
 const queueStop = actor('queue-stop', [], box(0.05, 1, 1)); queueStop.position.set(0, 0.4, 0);
 const queue = harness([queueBelt, queueSensor, queueStop], undefined, true);
+// Compare each sweep with the full live inventory. Far meshes still need to
+// be ignored in the cached collision world, even when their boxes are culled.
+const allPackages = queue.runtime.packageCollisionOptions;
+let narrowed = 0;
+queue.runtime.packageCollisionOptions = function (record, excluded, area, inventory) {
+  const options = allPackages.call(this, record, excluded, area, inventory);
+  if (area) {
+    const full = allPackages.call(this, record, excluded);
+    assert.deepEqual(options.ignore, full.ignore);
+    assert.deepEqual(options.extraBoxes, full.extraBoxes.filter(other => area.intersectsBox(other)));
+    if (options.extraBoxes.length < full.extraBoxes.length) narrowed++;
+  }
+  return options;
+};
 advance(queue.runtime, 2);
+assert(narrowed > 0, 'Straight transport must actually cull distant dynamic inventory');
+delete queue.runtime.packageCollisionOptions;
 const queued = queue.runtime.records.get('queue-belt').components.conveyor.packages;
 assert(queued.length > 2 && queued.length < 9, 'Blocked flow fills the available space and stops spawning at an occupied entry');
 assert.equal(row(queue.runtime, 'queue-belt').variables.exitCount, 0);

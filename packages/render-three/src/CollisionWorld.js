@@ -855,7 +855,7 @@ export default class CollisionWorld {
     this._ensureFresh();
     const inner = shrinkBox(box);
     if (inner.isEmpty()) return false;
-    if ((options.extraBoxes || []).some(other => inner.intersectsBox(shrinkBox(other)))) return true;
+    if ((options.extraBoxes || []).some(other => inner.intersectsBox(other) && inner.intersectsBox(shrinkBox(other)))) return true;
     return this.triangles(inner, options, triangle => inner.intersectsTriangle(triangle)) || this.insideSolid(inner.getCenter(new THREE.Vector3()), options);
   }
 

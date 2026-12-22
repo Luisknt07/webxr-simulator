@@ -163,7 +163,15 @@ async function buildCandidate(data, target) {
       const repeatedBefore = await document.serialize(); const repeatedMessages = cpu.applyIndustrialMessages(document, roomId); cpu.applyIndustrialAging(document, roomId, machines); const repeatedMonitors = cpu.applyIndustrialMonitorLayout(document, roomId); assert(!repeatedMessages.changed && !repeatedMonitors.changed && !repeatedMonitors.addedObjectIds.length && !repeatedMonitors.removedLegacyIds.length); const repeatedAfter = await document.serialize(); assert.equal(hash(repeatedAfter), hash(repeatedBefore), 'A repeated presentation helper changed saved content: ' + JSON.stringify(presentation.expandedDifferences(repeatedBefore, repeatedAfter).slice(0, 8)));
       manifest.push(Object.assign({roomId, floorObjectId, idempotent: true, sourceRoomHash: hash(data.rooms[roomId]), floorplanHash: hash(data.rooms[roomId].additions.filter(row => row.descriptor.type === 'industrialFloor').map(row => row.descriptor))}, merged.manifest)); document.undoStack.length = document.redoStack.length = 0;
     }
-    candidate.studio.groups = updatedGroups(data.studio.groups, manifest); const actual = await document.serialize(); assert.deepEqual(actual.studio.groups, candidate.studio.groups, 'A helper altered unreported group metadata.'); const exceptGroups = value => { const result = clone(value); delete result.groups; return result; }; assert.equal(hash(exceptGroups(actual.studio)), hash(exceptGroups(data.studio))); assert.equal(hash(actual.imports), hash(data.imports));
+    candidate.studio.groups = updatedGroups(data.studio.groups, manifest);
+    const actual = await document.serialize();
+    assert.deepEqual(actual.studio.groups, candidate.studio.groups, 'A helper altered unreported group metadata.');
+    // Loading an older document can reorder JSON keys. Compare the live
+    // fields structurally, keeping array order and all stored values strict.
+    // The candidate still uses the source metadata and exact revision hashes.
+    const exceptGroups = value => { const result = clone(value); delete result.groups; return result; };
+    assert.deepEqual(exceptGroups(actual.studio), exceptGroups(data.studio), 'Unexpected Studio metadata change.');
+    assert.equal(hash(actual.imports), hash(data.imports));
     return Object.assign(verifyCandidate(data, candidate, manifest, target), {manifest});
   } finally { dispose(workspace.scene); }
 }

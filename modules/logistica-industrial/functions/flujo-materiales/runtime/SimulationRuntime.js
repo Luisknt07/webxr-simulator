@@ -1782,7 +1782,13 @@ export default class SimulationRuntime {
         if (this.vehicleRuntime) this.vehicleRuntime.step(step);
         if (this.vehicleTraining) this.vehicleTraining.step(step);
         if (this.packingChallenge.stationId) this.packingChallenge.update();
-        this.records.forEach(record => this.transport(record, step));
+        // Only the owners are stable during transport. Read their live items
+        // for each move so handoffs earlier in the same step remain visible.
+        const inventory = [];
+        this.records.forEach(record => {
+          if (record.components.conveyor || record.components.palletQueue) inventory.push(record);
+        });
+        for (const record of inventory) if (record.components.conveyor) this.transport(record, step, inventory);
         this.scopeGroups.forEach(group => {
           if (group.memberIds.some(id => this.records.get(id).components.conveyor.actualSpeed !== 0)) group.runSeconds += step;
         });
@@ -1896,33 +1902,27 @@ export default class SimulationRuntime {
     return world && (!world.isSolid || world.isSolid(object, stopBefore)) ? world : null;
   }
 
-  packageCollisionOptions(record, excluded) {
+  packageCollisionOptions(record, excluded, area, inventory = this.records) {
     const ignore = [record.object], extraBoxes = [];
     // During an accepted handoff both decks support the same body. Their broad
     // AABBs overlap on inclines; inventory collisions remain explicit below.
     const previous = excluded && excluded.transferSourceId && this.records.get(excluded.transferSourceId);
     if (previous && excluded.beltId === record.id && excluded.offset < -this.pathLength(record.components.conveyor.config, excluded.route) / 2 +
       Math.max(excluded.bounds.getSize(new THREE.Vector3()).x * Math.abs(excluded.scale.x), .3)) ignore.push(previous.object);
-    this.records.forEach(source => {
-      const belt = source.components.conveyor;
-      const palletQueue = source.components.palletQueue;
-      if (palletQueue) palletQueue.items.forEach(item => {
-        ignore.push(item.mesh);
-        // A stored load has its own collision settings. The queue can have a
-        // non-solid floor marking even while it holds solid pallets.
-        if (item !== excluded && visible(item.mesh) && this.collisionWorld(item.mesh, palletQueue.helper)) extraBoxes.push(item.box);
-      });
-      if (!belt) return;
-      belt.packages.forEach(item => {
-        ignore.push(item.mesh);
-        // Dynamic packages are tested using their current boxes rather than a
-        // collision-world snapshot from earlier in this fixed simulation step.
-        if (item !== excluded && visible(item.mesh) && this.collisionWorld(item.mesh)) extraBoxes.push(item.box);
-      });
-      belt.pallets.forEach(pallet => pallet.items.forEach(item => {
-        ignore.push(item.mesh);
-        if (item !== excluded && visible(item.mesh) && this.collisionWorld(item.mesh)) extraBoxes.push(item.box);
-      }));
+    // Always ignore the meshes from the frame snapshot, even outside the
+    // sweep. Only nearby live boxes require the visibility and solidity walk.
+    const include = (item, helper) => {
+      ignore.push(item.mesh);
+      if (item === excluded || area && !area.intersectsBox(item.box)) return;
+      // A non-solid queue floor can still hold solid pallets.
+      if (visible(item.mesh) && this.collisionWorld(item.mesh, helper)) extraBoxes.push(item.box);
+    };
+    inventory.forEach(source => {
+      const {palletQueue, conveyor} = source.components;
+      if (palletQueue) for (const item of palletQueue.items) include(item, palletQueue.helper);
+      if (!conveyor) return;
+      for (const item of conveyor.packages) include(item);
+      for (const pallet of conveyor.pallets.values()) for (const item of pallet.items) include(item);
     });
     // Retained products can also be left loose beside a pallet. Keep them in
     // the dynamic obstacle set, or collision snapshots would skip their body
@@ -2217,7 +2217,7 @@ export default class SimulationRuntime {
     return distance;
   }
 
-  transport(record, delta) {
+  transport(record, delta, inventory) {
     const belt = record.components.conveyor;
     if (!belt) return;
     this.refreshPalletState(record, belt);
@@ -2251,10 +2251,11 @@ export default class SimulationRuntime {
       // A render/fixed-step chord can cut across a tight bend at high speed.
       // Follow its intermediate poses at at most 2° per bounded subdivision.
       const subdivisions = Math.max(1, Math.min(96, Math.ceil(angle / MAX_ROTATION_STEP)));
-      const originOffset = item.offset, options = distance && world ? this.packageCollisionOptions(record, item) : null;
-      if (options && hasLink && item.offset > length / 2 - Math.max(item.bounds.getSize(new THREE.Vector3()).x * Math.abs(item.scale.x), .3)) {
+      const originOffset = item.offset, moving = distance && world;
+      let options, receivingDeck;
+      if (moving && hasLink && item.offset > length / 2 - Math.max(item.bounds.getSize(new THREE.Vector3()).x * Math.abs(item.scale.x), .3)) {
         const handoff = this.transferDetails(record, belt, item);
-        if (handoff && !handoff.blocked && handoff.target) options.ignore.push(handoff.target.object);
+        if (handoff && !handoff.blocked && handoff.target) receivingDeck = handoff.target.object;
       }
       const wasBlocked = item.blocked;
       item.blocked = false; item.swept.copy(item.previous); item.sweepSegments = [];
@@ -2263,8 +2264,15 @@ export default class SimulationRuntime {
         const matrix = this.packageMatrix(record, belt, nextOffset, item);
         const targetBox = item.bounds.clone().applyMatrix4(matrix);
         let traveled = nextOffset - item.offset;
-        if (options) {
+        if (moving) {
           const movement = targetBox.getCenter(new THREE.Vector3()).sub(previous.getCenter(new THREE.Vector3()));
+          if (!options) {
+            // Cover both the translated start box swept by CollisionWorld and
+            // the rotated end pose. A multi-segment bend needs all candidates.
+            const area = subdivisions === 1 ? previous.clone().translate(movement).union(previous).union(targetBox) : null;
+            options = this.packageCollisionOptions(record, item, area, inventory);
+            if (receivingDeck) options.ignore.push(receivingDeck);
+          }
           const result = world.sweepBox(previous, movement, options);
           traveled *= result.fraction;
           if (!result.blocked && world.testBox(targetBox, options)) { traveled = 0; result.blocked = true; }

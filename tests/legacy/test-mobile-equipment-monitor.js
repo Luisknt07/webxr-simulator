@@ -5,13 +5,14 @@ const schema = require('../../modules/logistica-industrial/contracts/behaviors.j
 const read = file => fs.readFileSync(__layout.map(path.join(__layout.oldDir("scripts/test-mobile-equipment-monitor.js"), '../src/editor', file)), 'utf8').replace(/^import .*;\r?\n/gm, '');
 const {Monitor, machineName} = new Function('THREE', 'behaviorSchema', 'DynamicDisplayResolution', 'nativeIllustration', 'spatialPanel', 'StationProgress', 'bindDesktopPanelPointer', read('LineMonitorSystem.js').replace('export default class LineMonitorSystem', 'class LineMonitorSystem') + '\nreturn {Monitor:LineMonitorSystem,machineName};')(THREE, schema, require('../support/load-dynamic-display-resolution')(THREE), require('../support/load-native-technical-illustration')(THREE),require('../../packages/render-three/src/SpatialPanel.cjs'), require('../../modules/logistica-industrial/runtime/StationProgress.js').default, require('../../packages/render-three/src/DesktopPanelPointer.cjs'));
 const Visuals = new Function('THREE', 'RollerInstanceBatches', read('IndustrialVisuals.js').replace('export default class IndustrialVisuals', 'return class IndustrialVisuals'))(THREE, require('../support/load-roller-instance-batches')(THREE));
-const documentSource = read('SceneDocument.js').split('export default class SceneDocument')[0];
-const remap = new Function('THREE', 'behaviorSchema', documentSource + '\nreturn remapBehaviorReferences;')(THREE, schema);
+const remap = schema.remapBehaviorReferences;
 const rule = {field: 'sku', operator: 'eq', value: 'sku-b', outputId: 'branch'};
 const config = schema.robots.normalize(Object.assign({}, schema.robots.defaults('mobile-sorter-crossbelt'), {sourceId: 'source', outputId: 'fallback', destinationRulesJson: JSON.stringify([rule])}));
 const copied = remap([config], new Map([['source', 'source-copy'], ['fallback', 'fallback-copy'], ['branch', 'branch-copy']]))[0];
 assert.equal(JSON.parse(copied.destinationRulesJson)[0].outputId, 'branch-copy');
-assert.equal(remap([config], new Map(), true)[0].destinationRulesJson, '[]', 'A cross-room object copy clears destination references outside its copied graph.');
+const moved = remap([config], new Map(), {clearExternal: true})[0];
+assert.equal(moved.sourceId, ''); assert.equal(moved.outputId, '');
+assert.equal(moved.destinationRulesJson, '[]', 'A cross-room object copy clears destination references outside its copied graph.');
 
 for (const family of ['mobileManipulator', 'mobileSorter']) {
   const scene = new THREE.Scene(), objects = [], ids = new Map();
