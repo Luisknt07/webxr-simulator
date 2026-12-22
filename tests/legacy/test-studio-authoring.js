@@ -12,8 +12,34 @@ const prefabDependencies = require('../support/load-robot-prefabs')(THREE);
 const createIndustrialPrefab = new Function('THREE', 'behaviorSchema', 'require', source("modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js").replace(/export (const|function) /g, '$1 ') + '\nreturn createIndustrialPrefab;')(THREE, behaviorSchema, prefabDependencies.resolve);
 const SceneDocument = new Function('THREE', 'behaviorSchema', 'createIndustrialPrefab', source("packages/project-model/src/SceneDocument.js").replace('export default class SceneDocument', 'return class SceneDocument'))(THREE, behaviorSchema, createIndustrialPrefab);
 class Element {
-  constructor() { this.children = []; this.listeners = {}; this.value = ''; }
-  appendChild(child) { this.children.push(child); return child; }
+  constructor(tag = 'div') {
+    this.tagName = tag.toUpperCase();
+    this.children = []; this.listeners = {}; this.value = ''; this.dataset = {}; this.attributes = {}; this.style = {};
+  }
+  get selectedOptions() { return this.options?.filter(child => String(child.value) === String(this.value)); }
+  get options() { return this.tagName === 'SELECT' ? this.children : undefined; }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  removeAttribute(name) { delete this.attributes[name]; }
+  replaceChildren(...children) {
+    for (const child of this.children) child.parentElement = null;
+    this.children = [];
+    children.forEach(child => this.appendChild(child));
+  }
+  insertBefore(child, before) {
+    if (child.parentElement) child.parentElement.children = child.parentElement.children.filter(item => item !== child);
+    child.parentElement = this;
+    const at = before ? this.children.indexOf(before) : this.children.length;
+    assert(at >= 0);
+    this.children.splice(at, 0, child);
+    return child;
+  }
+  appendChild(child) { return this.insertBefore(child, null); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    const tags = selector.toUpperCase().split(','), attr = /^\[(name|value)=(.+)\]$/.exec(selector);
+    const matches = child => attr ? child[attr[1]] === attr[2] : tags.includes(child.tagName);
+    return this.children.flatMap(child => [...(matches(child) ? [child] : []), ...child.querySelectorAll(selector)]);
+  }
   addEventListener(type, callback) { (this.listeners[type] || (this.listeners[type] = [])).push(callback); }
   dispatchEvent(event) { (this.listeners[event.type] || []).forEach(callback => callback(event)); }
   getBoundingClientRect() { return {left: 0, top: 0, width: 800, height: 600}; }
@@ -22,10 +48,11 @@ let nextPrompt = 'Línea de prueba';
 const StudioTools = new Function('THREE', 'schema', 'window', 'document', source("modules/logistica-industrial/integrations/StudioTools.js").replace('export default class StudioTools', 'return class StudioTools'))(THREE, behaviorSchema, {prompt: () => nextPrompt}, {createElement: () => new Element()});
 
 function harness() {
-  const roots = {}, library = {exportImports: () => [], restoreImports() {}}, document = new SceneDocument({}, {assetLibrary: library});
+  const roots = {}, library = {imports: [], exportImports: () => [], restoreImports() {}}, document = new SceneDocument({}, {assetLibrary: library});
   studioSchema.ROOM_IDS.forEach(id => { const root = new THREE.Group(); const native = new THREE.Mesh(new THREE.BoxBufferGeometry(1, 1, 1), new THREE.MeshBasicMaterial()); native.name = 'Original ' + id; root.add(native); roots[id] = root; document.registerRoom(id, root); });
   const editor = {
-    ctx: {room: 0, renderer: {domElement: new Element()}}, document, active: true,
+    ctx: {room: 0, renderer: {domElement: new Element()}}, document, active: true, library,
+    projectClient: {scopeIdentity: () => 'test', assertIdentity: value => assert.equal(value, 'test')},
     transform: Object.assign(new THREE.EventDispatcher(), {dragging: false}), camera: new THREE.PerspectiveCamera(), orbit: {target: new THREE.Vector3(10, 0, 0)},
     select(object) { this.selected = object; }, toast() {}, renderAssets() {}, home() {},
     perform: async action => action(), roomSelect: {options: []},

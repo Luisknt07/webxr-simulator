@@ -74,7 +74,7 @@ def independent_centers(frames):
     return min(squared) > max(squared)*1e-4
 
 
-def refine(frames, grays, uv, depth, aerial=False):
+def refine(frames, grays, uv, depth, warp=False):
     if not independent_centers(frames):
         return np.empty((0, 3)), uv[:0]
     center, axes, focal, principal = frames[0]
@@ -93,7 +93,7 @@ def refine(frames, grays, uv, depth, aerial=False):
         world = center + directions[:, None, :] * values[..., None]
         checks = []
         for other, gray in zip(frames[1:], grays[1:]):
-            if aerial:
+            if warp:
                 local = (world-other[0]) @ other[1].T
                 delta = (OFFSETS / focal) @ axes[:2] @ other[1].T
                 candidate = aerial_patch(gray, local, values, delta, other[2], other[3])
@@ -165,7 +165,7 @@ def candidates(frame, shape, anchors, cap):
     return uv, z
 
 
-def grow(frames, grays, anchors, cap, passes, aerial=False):
+def grow(frames, grays, anchors, cap, passes, warp=False):
     """Propagate only verified depths. Re-test each pixel in all three images."""
     height, width = grays[0].shape
     uv, z = candidates(frames[0], (height, width), anchors, cap)
@@ -189,7 +189,7 @@ def grow(frames, grays, anchors, cap, passes, aerial=False):
         tested += len(uv)
         previous = len(samples)
         for start in range(0, len(z), 1024):
-            added, coords = refine(frames, grays, uv[start:start+1024], z[start:start+1024], aerial)
+            added, coords = refine(frames, grays, uv[start:start+1024], z[start:start+1024], warp)
             if len(added):
                 accepted.append(added)
                 samples.append(coords)
@@ -309,8 +309,101 @@ def sweep_depth(frames, grays, anchors):
     return center + (rays @ axes)/inv[keep,None], y, x
 
 
+def angular_field(rig, colors, anchors, max_side):
+    """Estimate one reduced perspective depth field from a spherical triplet."""
+    side = colors[0].shape[0]
+    size = min(side//2, max_side)
+    scale = size/side
+    frames = [(eye, axes, f*scale, (pp+.5)*scale-.5) for eye, axes, f, pp in rig]
+    grays = []
+    for rgb in colors:
+        if size == side//2:
+            gray = (rgb[..., 0]//4 + rgb[..., 1]//2 + rgb[..., 2]//4).astype(np.float32)
+            gray = gray.reshape(size, 2, size, 2).mean((1, 3))
+        else:
+            bitmap = sfm.Bitmap.from_array(rgb)
+            bitmap.rescale(size, size)
+            pixels = bitmap.to_array()
+            gray = (pixels[:,:,0]*.25 + pixels[:,:,1]*.5 + pixels[:,:,2]*.25).astype(np.float32)
+        grays.append(gray)
+    result = sweep_depth(frames, grays, anchors)
+    if result is None or not len(result[0]):
+        return
+    xyz, y, x = result
+    frame = frames[0]
+    depth = np.zeros((size, size))
+    depth[y, x] = (xyz-frame[0]) @ frame[1][2]
+    return frame, xyz, depth, colors[0][((y+.5)/scale).astype(int), ((x+.5)/scale).astype(int)]
+
+
+def confirmed_fields(fields, cap):
+    """Keep measured rays only where a different three-station fit agrees.
+
+    Compare depths at the projected pixel in another reference image. Require
+    sub-pixel agreement relative to the footprint at that depth. A second
+    ordering of the same cameras, an occlusion or an empty cell cannot vote.
+    """
+    for group, (_, xyz, _, rgb) in fields:
+        keep = np.zeros(len(xyz), dtype=bool)
+        for other, (frame, _, depth, _) in fields:
+            if set(group) == set(other):
+                continue
+            uv, z = project(frame, xyz)
+            x, y = np.rint(uv).astype(np.int64).T
+            active = np.flatnonzero(~keep & (z > 0) & (x >= 0) & (x < depth.shape[1]) &
+                                    (y >= 0) & (y < depth.shape[0]))
+            measured = depth[y[active], x[active]]
+            keep[active] = (measured > 0) & (np.abs(measured-z[active])*frame[2][0] <= .18*z[active])
+        selected = np.flatnonzero(keep)
+        if len(selected) > cap:
+            selected = selected[np.linspace(0, len(selected)-1, cap, dtype=np.int32)]
+        if len(selected):
+            yield group, xyz[selected], rgb[selected]
+
+
 def field_side(budget):
     return 256 if budget < 200000 else 320 if budget < 450000 else 384
+
+
+def support_triplets(frames, pools, points, close=False, preferred=(.09, .14)):
+    """Prioritize shared tracks and lateral baselines between three different stations."""
+    seen, remaining = set(), set(range(len(frames)))
+    while remaining:
+        i = max(remaining, key=lambda k: len(pools[k]-seen)+.18*len(pools[k]))
+        remaining.remove(i)
+        own = pools[i]
+        if len(own)<32:
+            continue
+        eye, axes = frames[i][:2]
+        distance = np.median([np.linalg.norm(points[k].xyz-eye) for k in own])
+        neighbours = []
+        for j, frame in enumerate(frames):
+            if i == j or axes[2] @ frame[1][2] < .79:
+                continue
+            shift = axes[:2] @ (frame[0]-eye) / max(1e-8, distance)
+            length = np.linalg.norm(shift)
+            if length < .016 or length > .36:
+                continue
+            # Short baselines preserve objects that disappear behind another
+            # surface on a longer step. Still require actual parallax.
+            weight = min(1, length/.034, (.051/length)**3) if close else min(1, length/preferred[0], preferred[1]/length)
+            neighbours.append((len(own & pools[j])*weight, j, shift/length, weight))
+        top = sorted(neighbours, reverse=True)[:10]
+        best, choice = 0, None
+        for a, (_, j, v, weight) in enumerate(top):
+            for _, k, u, factor in top[a+1:]:
+                if not independent_centers((frames[i], frames[j], frames[k])):
+                    continue
+                ids = own & pools[j] & pools[k]
+                merit = len(ids)*(1-.45*(u @ v))*weight*factor
+                if len(ids)>=20 and merit>best:
+                    choice = (j, k, ids)
+                    best = merit
+        if not choice:
+            continue
+        j, k, ids = choice
+        seen.update(ids)
+        yield (i, j, k), ids
 
 
 def wide_cloud(root, photos, frames, tracks, reliable, points, budget, close=False):
@@ -332,48 +425,15 @@ def wide_cloud(root, photos, frames, tracks, reliable, points, budget, close=Fal
                 (rgb[:,:,0]*.25+rgb[:,:,1]*.5+rgb[:,:,2]*.25).astype(np.float32), rgb)
 
     pools = [observed & reliable for observed in tracks]
-    seen, remaining = set(), set(range(len(photos)))
     results = []
-    while remaining and len(results)<limit:
-        i = max(remaining, key=lambda k: len(pools[k]-seen)+.18*len(pools[k]))
-        remaining.remove(i)
-        own = pools[i]
-        if len(own)<32:
-            continue
-        eye, axes = frames[i][:2]
-        distance = np.median([np.linalg.norm(points[k].xyz-eye) for k in own])
-        neighbours = []
-        for j, frame in enumerate(frames):
-            if i == j or axes[2] @ frame[1][2] < .79:
-                continue
-            shift = axes[:2] @ (frame[0]-eye) / max(1e-8, distance)
-            length = np.linalg.norm(shift)
-            if length < .016 or length > .36:
-                continue
-            # Short baselines preserve objects that disappear behind another
-            # surface on a longer step. Still require actual parallax.
-            weight = min(1, length/.034, (.051/length)**3) if close else min(1, length/.09, .14/length)
-            neighbours.append((len(own & pools[j])*weight, j, shift/length, weight))
-        top = sorted(neighbours, reverse=True)[:10]
-        best, choice = 0, None
-        for a, (_, j, v, weight) in enumerate(top):
-            for _, k, u, factor in top[a+1:]:
-                if not independent_centers((frames[i], frames[j], frames[k])):
-                    continue
-                ids = own & pools[j] & pools[k]
-                merit = len(ids)*(1-.45*(u @ v))*weight*factor
-                if len(ids)>=20 and merit>best:
-                    choice = (j, k, ids)
-                    best = merit
-        if not choice:
-            continue
-        j, k, ids = choice
-        seen.update(ids)
+    for (i, j, k), ids in support_triplets(frames, pools, points, close):
         rig, images, colors = zip(*(reduced(m) for m in (i,j,k)))
         sample = sweep_depth(rig, images, np.array([points[q].xyz for q in ids]))
         if sample is not None:
             xyz, y, x = sample
             results.append((xyz, colors[0][y,x,:3]))
+            if len(results) >= limit:
+                break
     return results
 
 
@@ -387,6 +447,16 @@ def support_views(i, tracks, own, aerial=False):
         return ranked[:10]
     nearby = [j for j in range(max(i-4, 0), min(i+5, len(tracks))) if j != i]
     return list(dict.fromkeys(nearby + ranked[:8]))
+
+
+def neighbourhood(xyz, radius):
+    """Require two neighbours. Shift cells so a boundary cannot split a cluster."""
+    near = np.zeros(len(xyz), bool)
+    for shift in np.ndindex(2, 2, 2):
+        cells = np.floor(xyz/radius+np.array(shift)*.5)
+        _, labels, counts = np.unique(cells, axis=0, return_inverse=True, return_counts=True)
+        near |= counts[labels.reshape(-1)] >= 3
+    return near
 
 
 def densify(root, model, photos, limit, aerial=False):
@@ -490,11 +560,7 @@ def densify(root, model, photos, limit, aerial=False):
     # Cap the effective focal length: a higher resolution image alone does
     # not increase the number of reliable correspondences per square metre.
     radius = 6*distance/min(1600, np.mean(frames[0][2]))
-    near = np.zeros(len(keep), bool)
-    for shift in np.ndindex(2, 2, 2):
-        cells = np.floor(xyz[keep]/radius+np.array(shift)*.5)
-        _, labels, counts = np.unique(cells, axis=0, return_inverse=True, return_counts=True)
-        near |= counts[labels.reshape(-1)] >= 3
+    near = neighbourhood(xyz[keep], radius)
     # A reduced field has a larger pixel footprint than the fine probes.
     # Test these samples at their own resolution, without relaxing the
     # full-resolution filter or changing any reconstructed coordinates.

@@ -449,6 +449,7 @@ function manage(session,add=false){
     });
   };
   const current=select(panel,'Proyectos en este navegador',session.projects.map(p=>({value:p.id,label:p.name})),session.project.id);
+  current.name='project-list';
   current.hidden=session.projects.length<2;current.parentElement.hidden=current.hidden;
   checks.mobile({node,button,select},panel);
   const clear=session.total>session.shots.length?originalBrowser(session,panel):null;
@@ -472,6 +473,36 @@ function manage(session,add=false){
   }));
   button(actions,'Nuevo proyecto',()=>run(()=>session.changeProject(null,'Recorrido '+(session.projects.length+1)),true));
   current.onchange=()=>run(()=>session.changeProject(current.value),true);
+  const zip=node('input',undefined,panel);
+  zip.type='file';zip.accept='.zip,application/zip';zip.name='scan-open-zip';zip.hidden=true;
+  const restore=button(panel,'Abrir copia ZIP',()=>zip.click());
+  restore.name='project-restore';actions.after(restore);
+  zip.onchange=()=>{
+    const file=zip.files[0];zip.value='';
+    if(file)run(async()=>{
+      await session.importRoute(file,notify);
+      session.prepareModel(true);
+    },true);
+  };
+  const clips=session.route.clips.map(id=>session.assets.get(id)).filter(clip=>clip?.size);
+  if(clips.length!==session.route.clips.length)notify('Faltan vídeos locales en esta ruta. Conserva la copia original.');
+  let extract;
+  if(clips.length){
+    const list=select(panel,'Vídeos de la ruta',clips.map((clip,index)=>({
+      value:String(index),label:'Vídeo '+(index+1)+' · '+(clip.size/1048576).toFixed(1)+' MiB'
+    })),'0');
+    list.name='project-clip';
+    const clipActions=node('div',undefined,panel);clipActions.className='scan-exports';
+    button(clipActions,'Guardar vídeo',()=>{
+      const clip=clips[Number(list.value)];
+      surface.download(clip,'Video-'+(Number(list.value)+1)+(clip.type.includes('mp4')?'.mp4':'.webm'),clip.type);
+    });
+    extract=button(clipActions,'Extraer fotos del vídeo',()=>run(async()=>{
+      await session.import([clips[Number(list.value)]],true,true,notify);
+      session.prepareModel();
+    },true));
+    extract.name='project-clip-extract';
+  }
   const summary=node('strong','',panel);
   const routes=node('div',undefined,panel);routes.className='scan-routes';
   const routeName=node('input',undefined,node('label','Nombre de la ruta actual',panel));
@@ -505,12 +536,12 @@ function manage(session,add=false){
   }));
   complete.className='primary';complete.name='project-finish';
   const downloads=node('div',undefined,panel);downloads.className='scan-exports';
-  button(downloads,'Guardar proyecto ZIP',()=>run(()=>saveOriginals(session,true,notify)));
+  button(downloads,'Guardar proyecto ZIP',()=>run(()=>saveOriginals(session,true,notify))).name='project-backup';
   button(downloads,'Eliminar proyecto',()=>{
     if(window.confirm('¿Eliminar definitivamente «'+session.project.name+'» y todas sus fotos, rutas, nubes AR y vídeos locales?'))
       run(()=>session.erase(),true);
   }).className='danger';
-  node('small','Solo se guarda en este navegador. Exporta las nubes AR por separado. El ZIP guarda fotos, vídeos y orden de las rutas. Finalizar indica tu revisión, sin certificar medidas.',panel);
+  node('small','Solo se guarda en este navegador. Exporta las nubes AR por separado. Abrir un ZIP crea un borrador nuevo con fotos, vídeos, máscaras y rutas. La geometría se vuelve a calcular. Finalizar indica tu revisión, sin certificar medidas.',panel);
   button(panel,'Volver',close);
   panel.oncancel=e=>{e.preventDefault();if(!busy)close();};
   panel.onkeydown=e=>e.stopPropagation();
@@ -520,10 +551,11 @@ function manage(session,add=false){
     summary.textContent=p.routes.filter(r=>r.complete).length+' de '+p.routes.length+' rutas finalizadas';
     routes.replaceChildren();
     for(const r of p.routes){
-      const line=button(routes,r.name+' · '+(r.log?.length??r.shots.length)+' vistas · '+(r.partial?'Con huecos':r.complete?'Lista':'En curso'),
+      const line=button(routes,r.name+' · '+(r.log?.length??r.shots.length)+' vistas'+(r.clips.length?' · '+r.clips.length+' vídeos':'')+' · '+(r.partial?'Con huecos':r.complete?'Lista':'En curso'),
         ()=>run(()=>session.changeRoute(r.id),true));
       line.disabled=p.active===r.id;
     }
+    if(extract)extract.hidden=session.locked;
     removeRoute.hidden=p.routes.length<2||session.locked;
     finish.textContent=session.route.complete?'Reabrir ruta':!session.unified&&!progress.ready&&session.model?'Cerrar con huecos':'Finalizar ruta';
     finish.disabled=!session.route.complete&&!session.unified&&!progress.ready&&(!session.model||!!progress.pending);

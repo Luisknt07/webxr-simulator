@@ -16,9 +16,9 @@ const limit=room.archiveLimit;
 const bytes=256*1024*1024;
 const routeOf=project=>project.routes.find(r=>r.id===project.active);
 // Reuse the frozen camera canvas while it is available. Imported files and
-// sensor photos must be decoded, one at a time, before the same downsampling.
-const readPhoto=async(file,signal,frame,side=384,sample)=>{
-  const info=frame||await nativePhoto.photoInfo(file);
+// sensor photos need the same downsampling and scoring as live frames.
+const readPhoto=async(file,signal,frame,side=384,sample,header)=>{
+  const info=frame||header||await nativePhoto.photoInfo(file);
   signal.throwIfAborted();
   const reduced=!frame&&info.width*info.height>12000000&&typeof createImageBitmap==='function';
   const image=frame||(reduced?await nativePhoto.decodePhoto(file,side,info):new Image());
@@ -44,6 +44,27 @@ const readPhoto=async(file,signal,frame,side=384,sample)=>{
     return {file,small,thumb,pixels,detail,width:w,height:h,focal35,focalMm,zoom};
   }finally{if(reduced)image.close();if(url){image.removeAttribute('src');URL.revokeObjectURL(url);}}
 };
+
+// Only overlap two ordinary camera decodes when the browser reports enough
+// memory. Large sensor images, unknown devices and low-memory phones stay
+// serial. Preserve capture order regardless of which decoder finishes first.
+async function preparePreviews(entries,signal,progress){
+  const paired=globalThis.navigator?.deviceMemory>=4&&globalThis.navigator.hardwareConcurrency>=4;
+  const light=({info})=>info.width*info.height<=9000000;
+  for(let start=0;start<entries.length;){
+    signal.throwIfAborted();
+    const pair=paired&&start+1<entries.length&&light(entries[start])&&light(entries[start+1]);
+    const batch=entries.slice(start,start+(pair?2:1));
+    const frames=await Promise.all(batch.map(({data,info})=>readPhoto(data.file,signal,null,384,null,info)));
+    signal.throwIfAborted();
+    frames.forEach((frame,i)=>{
+      Object.assign(batch[i].data,frame);
+      delete batch[i].data.pendingPreview;
+    });
+    start+=batch.length;
+    progress?.(start,entries.length);
+  }
+}
 
 function similarity(a,b){
   let diff=0;
@@ -169,13 +190,28 @@ export class ScanProject {
     this.worker?.terminate();this.worker=null;
     this.analysis=null;
   }
-  async load(project){
-    this.stopAnalysis();
+  async readAssets(project,cache){
     const {shots,clips}=routeOf(project),ids=[...shots,...clips,...windows(shots),modelKey(routeOf(project))];
     const values=await this.store.read(ids);
     this.signal.throwIfAborted();
     const assets=new Map(ids.map((key,index)=>[key,values[index]]));
     if(shots.some(key=>!assets.get(key)?.file))throw Error('Faltan imágenes locales en esta ruta.');
+    const pending=[];
+    for(const key of shots){
+      const entry=assets.get(key);
+      if(!entry.pendingPreview)continue;
+      const data={file:entry.file};
+      pending.push({data,info:await nativePhoto.photoInfo(data.file)});
+      assets.set(key,data);
+      cache?.push([key,data]);
+    }
+    await preparePreviews(pending,this.signal,(n,total)=>this.message('Preparando ruta · '+n+' de '+total));
+    return assets;
+  }
+  async load(project,prepared){
+    const assets=prepared||await this.readAssets(project);
+    this.signal.throwIfAborted();
+    this.stopAnalysis();
     this.project=project;this.assets=assets;this.restoreGoal();
     this.retryReason='';this.analysisError=null;this.render(true);this.process();
   }
@@ -209,10 +245,13 @@ export class ScanProject {
           for(const key of Object.keys(route.masks))if(!originals.has(key))delete route.masks[key];
         }
       }
+      // If another route cannot be decoded, keep the current route selected
+      // both in memory and on disk, including when removing a route.
+      const prepared=next.active!==this.project.active?await this.readAssets(next,put):null;
       await this.store.save(next,put,remove);
       this.projects=[next,...this.projects.filter(p=>p.id!==next.id)];
       if(this.signal.aborted)return;
-      if(this.project.active!==next.active){await this.load(next);return;}
+      if(prepared){await this.load(next,prepared);return;}
       for(const key of remove)this.assets.delete(key);
       for(const [key,value] of put)this.assets.set(key,value);
       if(this.shots.some((key,i)=>key!==route.shots[i])){
@@ -425,41 +464,65 @@ export class ScanProject {
   }
   clip(file){
     if(this.locked)throw Error('Reabre la ruta para grabar.');
-    const used=this.route.clips.reduce((sum,k)=>sum+this.assets.get(k).size,0);
-    if(used+file.size>512*1024*1024)throw Error('Límite de vídeo de la ruta. Guarda la ruta y crea otra.');
+    const videos=this.route.clips.map(id=>this.assets.get(id));
+    if(videos.some(clip=>!clip?.size))throw Error('Faltan vídeos locales. Conserva la copia original y utiliza otra ruta.');
+    const used=videos.reduce((sum,clip)=>sum+clip.size,0);
+    if(used+file.size>room.routeVideoBytes)throw Error('Límite de vídeo de la ruta. Guarda la ruta y crea otra.');
     const id=unique();
     return this.update((p,r)=>r.clips.push(id),[[id,file]]);
   }
-  // Re-open an exported route in a separate draft. Preserve numbered
-  // references exactly, even when nearly identical. Never replace the draft.
-  async importRoute(file){
-    const routes=await archives.readRoutes(file,this.signal,(i,n)=>this.message('Verificando ZIP · '+i+' de '+n));
-    if(routes.length!==1)throw Error('Selecciona el ZIP de una sola ruta. En Studio puedes elegir entre varias rutas.');
-    const {photos,aims,materials}=routes[0];
-    const project=newProject('Ruta importada '+(this.projects.length+1)),route=routeOf(project);
-    const put=[],active=new Set(room.restoreSelection(photos.length,aims,materials));
-    route.log=[];
-    for(const [i,photo] of photos.entries()){
-      this.signal.throwIfAborted();
-      this.message('Preparando originales · '+(i+1)+' de '+photos.length);
-      const id=unique();
-      if(active.has(i)){
-        put.push([id,await readPhoto(photo,this.signal)]);
-        route.shots.push(id);
-      }else{
-        if(!nativePhoto.valid(await nativePhoto.photoInfo(photo)))throw Error('Foto de la ruta no válida.');
-        put.push([id,{file:photo}]);
+  // Restore originals in an independent draft. Only the open route needs
+  // decoded buffers. Other routes are decoded on first use, not all at once.
+  async importRoute(file,notify=text=>this.message(text)){
+    const routes=await archives.readRoutes(file,this.signal,(i,n)=>notify('Verificando ZIP · '+i+' de '+n));
+    const current=routes.find(r=>r.active)||routes.find(r=>r.photos.length)||routes.find(r=>r.clips.length);
+    const label=routes[0].project;
+    const base=(label||'Proyecto importado').slice(0,45);
+    const names=new Set(this.projects.map(p=>p.name));
+    let name=base+' (copia)';
+    for(let n=2;names.has(name);n++)name=base+' (copia '+n+')';
+    const project=newProject(name);
+    project.routes=[];
+    const put=[],prepared=new Map(),previews=[];
+    for(const info of routes){
+      const {photos,aims,materials,clips}=info;
+      const route=newRoute(info.name||'Ruta '+Number(info.id));
+      project.routes.push(route);
+      if(info===current)project.active=route.id;
+      const active=new Set(room.restoreSelection(photos.length,aims,materials));
+      route.log=[];
+      for(const [i,photo] of photos.entries()){
+        this.signal.throwIfAborted();
+        notify(route.name+' · Verificando foto '+(i+1)+' de '+photos.length);
+        const id=unique(),data={file:photo},header=await nativePhoto.photoInfo(photo);
+        if(active.has(i)){
+          route.shots.push(id);
+          if(info===current){
+            previews.push({data,info:header});
+            prepared.set(id,data);
+          }else data.pendingPreview=true;
+        }
+        put.push([id,data]);
+        route.log.push({id,bytes:photo.size,...(aims?.[i]?{aim:aims[i]}:{})});
       }
-      route.log.push({id,bytes:photo.size,...(aims?.[i]?{aim:aims[i]}:{})});
+      if(materials)route.masks=unpackMasks(room.originalIds(route),materials);
+      for(const clip of clips){
+        const id=unique();
+        route.clips.push(id);
+        if(info===current)prepared.set(id,clip);
+        put.push([id,clip]);
+      }
     }
-    if(materials)route.masks=unpackMasks(room.originalIds(route),materials);
+    await preparePreviews(previews,this.signal,(n,total)=>notify('Preparando ruta · '+n+' de '+total));
     await this.enqueue(async()=>{
-      await this.store.save(project,put);
-      this.projects.unshift(project);await this.load(project);
+      // All clips, photographs and the project commit in one transaction.
+      await this.store.save(project,put,[],false,this.signal);
+      this.projects.unshift(project);
+      await this.load(project,prepared);
     });
-    this.message('Se han recuperado '+photos.length+' fotos. Pulsa Reconstruir 3D.');
+    this.message('Copia abierta · '+routes.length+' rutas · '+current.photos.length+' fotos y '+current.clips.length+' vídeos en la ruta actual.');
   }
-  async import(files,movie,saved=false){
+  async import(files,movie,saved=false,notify=text=>this.message(text)){
     if(!movie){
       let kept=0;
       for(const [i,file] of files.entries()){
@@ -489,7 +552,7 @@ export class ScanProject {
       let kept=0;
       for(let i=0;i<count;i++){
         this.signal.throwIfAborted();
-        this.message('Leyendo vídeo · '+(i+1)+' de '+count);
+        notify('Leyendo vídeo · '+(i+1)+' de '+count);
         const best=await scanner.videoReference(small,video,this.reference?.pixels,
           duration*(i+.5)/count,duration/count,media.seek,this.signal);
         if(video.videoWidth!==w||video.videoHeight!==h)
@@ -507,10 +570,13 @@ export class ScanProject {
   async archive(all,notify){
     const docs=[],manifest={project:this.project.name,complete:this.project.done,routes:[]};
     const routes=all?this.project.routes:[this.route];
+    manifest.activeRoute=routes.indexOf(this.route)+1;
+    if(!routes.some(r=>(r.log?.length??r.shots.length)||r.clips.length))throw Error('Añade al menos una foto o un vídeo antes de guardar el ZIP.');
     for(const [index,r] of routes.entries()){
       const folder='Ruta-'+String(index+1).padStart(3,'0')+'/';
       const videos=await this.store.read(r.clips);
       this.signal.throwIfAborted();
+      if(videos.some(file=>!file?.size))throw Error('Faltan vídeos locales en '+r.name+'.');
       const paths=[];
       // Read a few thumbnails at a time so the backup never materializes
       // all routes' decoded pixel buffers at once on a phone.
@@ -518,6 +584,7 @@ export class ScanProject {
       for(let start=0;start<originals.length;start+=8){
         const batch=await this.store.read(originals.slice(start,start+8));
         this.signal.throwIfAborted();
+        if(batch.some(entry=>!entry?.file?.size))throw Error('Faltan imágenes locales en '+r.name+'.');
         for(const [i,{file}] of batch.entries()){
           const path=folder+'Vista-'+String(start+i+1).padStart(4,'0')+(file.type==='image/png'?'.png':'.jpg');
           docs.push({path,file});paths.push(path);
@@ -553,12 +620,24 @@ export class ScanProject {
   // Auto-build once when capture pauses or a batch finishes. A user opening the result while it
   // is being built attaches to the same worker. Resume cancels obsolete work.
   resumeCapture(){
+    this.waitForPreview=false;
     const job=this.autoModel;
     this.autoModel=null;
     job?.controller.abort();
   }
-  prepareModel(){
+  prepareModel(previewFirst=false){
     if(this.shots.length<3||this.model||this.building||this.signal.aborted||this.locked)return;
+    // Do not starve the first thumbnail while registering a large backup.
+    // Give the quick pass up to four windows, then release the CPU to the
+    // complete model even if none of those windows had enough parallax.
+    if(previewFirst&&this.shots.length>6){
+      const {groups,pending,windows}=this.progress;
+      if(pending&&!groups.length&&windows-pending<4&&(this.analysis||!this.analysisError)){
+        this.waitForPreview=true;
+        return;
+      }
+    }
+    this.waitForPreview=false;
     const controller=new AbortController();
     const job=this.autoModel={controller,label:'Preparando escena…'};
     job.promise=this.calculate(controller.signal,progress=>{
@@ -738,6 +817,7 @@ export class ScanProject {
           if(generation!==this.generation)return;
           this.analysis=null;
           this.render();
+          if(this.waitForPreview)this.prepareModel(true);
           this.process();
         }catch(e){fail(e);}
       };

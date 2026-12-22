@@ -29,6 +29,10 @@ async function readRoutes(file,signal,progress=()=>{}){
       end.getUint16(8,true)!==n||end.getUint32(4,true)||end.getUint16(20,true))error();
   const dir=await bytes(at,size),decoder=new TextDecoder();
   const routes=new Map(),names=new Set();
+  const bucket=id=>{
+    if(!routes.has(id))routes.set(id,{id,photos:[],clips:[],names:[],clipBytes:0});
+    return routes.get(id);
+  };
   let cursor=0,offset=0,manifest;
   for(let i=0;i<n;i++){
     signal.throwIfAborted();
@@ -39,7 +43,8 @@ async function readRoutes(file,signal,progress=()=>{}){
       dir.getUint32(cursor+42,true)!==offset||offset+30+len+length>at)error();
     const name=decoder.decode(new Uint8Array(dir.buffer,cursor+46,len));
     const match=/^(?:Ruta-(\d{3,4})\/)?Vista-(\d{4})\.(png|jpg)$/.exec(name);
-    if(names.has(name)||!match&&!/^Ruta-\d{3,4}\/Video-\d+\.(webm|mp4)$/.test(name)&&name!=='recorrido.json')error();
+    const clip=/^Ruta-(\d{3,4})\/Video-([1-9]\d{0,3})\.(webm|mp4)$/.exec(name);
+    if(names.has(name)||!match&&!clip&&name!=='recorrido.json')error();
     names.add(name);
     const header=await bytes(offset,30+len);
     const crc=dir.getUint32(cursor+16,true);
@@ -54,26 +59,44 @@ async function readRoutes(file,signal,progress=()=>{}){
       if(await checksum(metadata,signal)!==crc)throw Error('El índice del ZIP está dañado.');
       try{manifest=JSON.parse(await metadata.text());}catch{/* Older archives only require photographs. */}
     }
-    if(match){
-      if(!length||length>48*1048576)error();
-      const id=match[1]||'001';
-      if(!routes.has(id))routes.set(id,[]);
-      const photos=routes.get(id);
-      if(photos.length>=room.archiveLimit||Number(match[2])!==photos.length+1)error();
-      const type=match[3]==='jpg'?'image/jpeg':'image/png';
+    if(match||clip){
+      const [,id='001',index,ext]=match||clip;
+      if(!Number(id)||!length||id!==String(Number(id)).padStart(3,'0'))error();
+      const route=bucket(id),list=clip?route.clips:route.photos;
+      if(Number(index)!==list.length+1)error();
+      if(clip){
+        route.clipBytes+=length;
+        if(route.clipBytes>room.routeVideoBytes)error();
+      }else if(length>48*1048576||list.length>=room.archiveLimit)error();
+      const type=clip?'video/'+ext:ext==='jpg'?'image/jpeg':'image/png';
       const blob=file.slice(offset,offset+length,type);
-      if(await checksum(blob,signal)!==crc)throw Error('Foto dañada en el ZIP · '+name);
-      photos.push(new File([blob],name.replace('/','-'),{type}));
+      if(await checksum(blob,signal)!==crc)throw Error((clip?'Vídeo dañado':'Foto dañada')+' en el ZIP · '+name);
+      list.push(new File([blob],name.replace('/','-'),{type}));
+      route.names.push(name);
       progress(i+1,n);
     }
     offset+=length;
   }
   if(cursor!==size||offset!==at)error();
-  if(!routes.size)throw Error('El ZIP no contiene fotos. Selecciona el vídeo en el modo de vídeo.');
-  return [...routes].map(([id,photos])=>{
-    const {aims,materials}=manifest?.routes?.[Number(id)-1]||{};
-    return {id,photos,...(materials?{materials}:{}),...(Array.isArray(aims)&&aims.length===photos.length?
-      {aims:aims.map(a=>room.validAim(a)?a:null)}:{})};
+  if(!routes.size)throw Error('El ZIP no contiene fotos ni vídeos.');
+  // Older camera-only archives have no index. Indexed projects can also
+  // include empty routes, e.g. a new floor prepared before saving.
+  const index=Array.isArray(manifest?.routes)?manifest.routes:null;
+  if(index){
+    if(index.length>8192)error();
+    for(const [i,entry] of index.entries()){
+      if(!Array.isArray(entry?.files))continue;
+      const route=bucket(String(i+1).padStart(3,'0'));
+      if(entry.files.length!==route.names.length||entry.files.some((name,k)=>name!==route.names[k]))error();
+    }
+    if(index.some(r=>Array.isArray(r?.files))&&index.length!==routes.size)error();
+  }
+  const label=s=>typeof s==='string'?s.trim().slice(0,60):'';
+  return [...routes.values()].sort((a,b)=>Number(a.id)-Number(b.id)).map(({id,photos,clips})=>{
+    const {aims,materials,name}=index?.[Number(id)-1]||{};
+    return {id,photos,clips,name:label(name),project:label(manifest?.project),
+      active:manifest?.activeRoute===Number(id),...(materials?{materials}:{}),
+      ...(Array.isArray(aims)&&aims.length===photos.length?{aims:aims.map(a=>room.validAim(a)?a:null)}:{})};
   });
 }
 

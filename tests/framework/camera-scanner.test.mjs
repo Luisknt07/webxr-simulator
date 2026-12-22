@@ -391,6 +391,31 @@ test('originals yield an indexed textured surface, and a stationary batch yields
   assert.equal(flat.accepted,0);
 });
 
+test('ZIP keeps mixed media, route labels, empty floors and the active route, and checks every clip',async()=>{
+  const signal=new AbortController().signal;
+  const paths=['Ruta-001/Vista-0001.jpg','Ruta-001/Video-1.webm','Ruta-003/Video-1.mp4'];
+  const entries=paths.map((path,i)=>({path,file:new File(['original '+i],path)}));
+  const manifest={project:' Edificio ',activeRoute:3,routes:[
+    {name:'Entrada',files:paths.slice(0,2)},{name:'Piso 1',files:[]},{name:'Terraza',files:paths.slice(2)}]};
+  const make=()=>scanner.archive([...entries,{path:'recorrido.json',file:new Blob([JSON.stringify(manifest)])}],signal,()=>{});
+  const zip=await make();
+  const routes=await archives.readRoutes(zip,signal);
+  assert.equal(routes[0].project,'Edificio');
+  assert.deepEqual(routes.map(r=>[r.name,r.photos.length,r.clips.length,r.active]),
+    [['Entrada',1,1,false],['Piso 1',0,0,false],['Terraza',0,1,true]]);
+  assert.equal(routes[0].clips[0].type,'video/webm');
+  assert.equal(routes[2].clips[0].type,'video/mp4');
+  assert.equal(await routes[2].clips[0].text(),'original 2');
+  const broken=Buffer.from(await zip.arrayBuffer());
+  broken[broken.indexOf('original 1')]^=1;
+  await assert.rejects(archives.readRoutes(new Blob([broken]),signal),/Vídeo dañado/);
+  manifest.routes[0].files.reverse();
+  await assert.rejects(archives.readRoutes(await make(),signal),/ZIP original/);
+  manifest.routes[0].files.reverse();
+  entries.pop();
+  await assert.rejects(archives.readRoutes(await make(),signal),/ZIP original/);
+});
+
 test('scanner ZIP round trips multiple ordered routes and detects corrupt photos and names',async()=>{
   const signal=new AbortController().signal;
   const file=new File(['image bytes'],'ignored-name.jpg');

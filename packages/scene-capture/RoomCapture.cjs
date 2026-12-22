@@ -1,7 +1,7 @@
 'use strict';
 // Originals in IndexedDB, working keyframes on the phone, larger batches on Studio.
 const previewLimit=160,workstationLimit=640,archiveLimit=8000;
-const photoBytes=1024**3-4194304,archiveBytes=1536*1048576;
+const photoBytes=1024**3-4194304,archiveBytes=1536*1048576,routeVideoBytes=512*1048576;
 const turns=12,rows=3;
 const rad=Math.PI/180;
 function viewDirection({alpha,beta,gamma}){
@@ -111,5 +111,5 @@ function restoreSelection(length,aims,materials){
     throw Error('El ZIP contiene una selección de cámaras no válida.');
   return active;
 }
-module.exports={restoreSelection,previewLimit,workstationLimit,archiveLimit,photoBytes,archiveBytes,turns,rows,
+module.exports={restoreSelection,previewLimit,workstationLimit,archiveLimit,photoBytes,archiveBytes,routeVideoBytes,turns,rows,
   viewDirection,sectorOf,validAim,coverage,originalIds,byteSize,compact,spread};

@@ -88,7 +88,7 @@ async function run() {
     live = await start(dataDir, {maxAssetBytes: 128, maxBodyBytes: 1024});
     const port = live.port;
     assert.deepEqual((await responseRequest(port, 'GET', '/api/health')).json,
-      {storage: 'sqlite', version: 1, limits: {maxAssetBytes: 128, maxProjectBytes: 1024, defaultMaxProjects: 2, defaultStorageBytes: 20971520}, capabilities: {assetUpload: true, privateProjects: true, publicSceneCatalog: true, projectSharing: true}});
+      {storage: 'sqlite', version: 1, limits: {maxAssetBytes: 128, maxProjectBytes: 1024, defaultMaxProjects: 2, defaultStorageBytes: 20971520}, capabilities: {assetUpload: true, privateProjects: true, publicSceneCatalog: true, projectSharing: true, catalogOriginalEdits: true}});
     const bytes = Buffer.alloc(128, 7);
     const expectedHash = createHash('sha256').update(bytes).digest('hex');
     const created = await upload(port, bytes, 'MODEL/GLTF-BINARY', {Origin: 'http://127.0.0.1:' + port});

@@ -189,6 +189,15 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
         if(attempts>1)stats.textContent+=' Se recuperó la alineación al buscar coincidencias a '+matchingPx+' px.';
         if(!added)stats.textContent+=' No hubo coincidencias adicionales seguras. Revisa el solape y la iluminación.';
       }
+      const sphere=job.stats?.spherical;
+      if(sphere){
+        stats.textContent+=sphere.added?
+          ' Detalle 360° · '+sphere.added.toLocaleString('es-EC')+' puntos adicionales en '+sphere.directions+
+          ' de 6 direcciones. Cada punto nuevo se contrastó desde tres posiciones.'+
+          (sphere.confirmed?' En '+sphere.confirmed.toLocaleString('es-EC')+' coincidió otro grupo de cámaras.':'')+
+          ' Comprueba la cobertura al recorrer.':
+          ' Nube inicial 360°. Falta coincidencia entre tres posiciones. Añade panoramas con desplazamiento lateral.';
+      }
       const repeat=job.stats?.revisits;
       if(repeat)stats.textContent+=' Pasadas · '+repeat.supported+' de '+repeat.candidates+' pares distantes con al menos 20 coincidencias geométricas.';
       const flight=job.stats?.flight;
@@ -368,6 +377,13 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const route=all?{photos:all.flatMap(r=>r.photos),
       aims:all.flatMap(r=>r.photos.map((_,i)=>r.aims?.[i]?[r.id,...r.aims[i]]:null))}:routeFiles[Number(routeInput.value)];
     if(!route)return;
+    if(route.clip){
+      capture.restore('video');
+      chooseFiles([route.clip],true);
+      status.textContent='Vídeo recuperado del ZIP. Selecciona el tramo para extraer los fotogramas en este dispositivo.';
+      return;
+    }
+    capture.restore('photo');
     const max=limits?.room??room.previewLimit;
     const photos=route.photos;
     chooseFiles(photos.length>max?room.spread(photos.length,max,route.aims).map(i=>photos[i]):[...photos],true);
@@ -381,7 +397,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   input.onchange=()=>{
     const list=Array.from(input.files);
     if(!list.some(f=>/\.zip$/i.test(f.name))){chooseFiles(list);return;}
-    handle(async token=>{
+    return handle(async token=>{
       if(list.length!==1)throw Error('Selecciona un solo ZIP del escáner.');
       input.value='';
       request=new AbortController();
@@ -390,9 +406,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       if(closed||token!==version)return;
       check();request=null;
       const max=limits?.room??room.previewLimit;
-      routeFiles=[...routes];
+      const photos=routes.filter(r=>r.photos.length);
+      routeFiles=[...photos];
       routeInput.replaceChildren();
-      for(const [i,r] of routes.entries())node('option','Ruta '+r.id+' · '+r.photos.length+' fotos',routeInput).value=i;
+      const label=r=>'Ruta '+r.id+(r.name&&r.name!=='Ruta '+Number(r.id)?' · '+r.name:'');
+      for(const [i,r] of photos.entries())node('option',label(r)+' · '+r.photos.length+(r.photos.length===1?' foto':' fotos'),routeInput).value=i;
       const count=routes.reduce((n,r)=>n+r.photos.length,0);
       for(const r of routes)if(r.photos.length>max){
         for(let first=0;first<r.photos.length;first+=max-12){
@@ -402,11 +420,16 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
           if(end===r.photos.length)break;
         }
       }
-      if(routes.length>1)
+      for(const r of routes)for(const [i,clip] of r.clips.entries()){
+        routeFiles.push({clip});
+        node('option',label(r)+' · Vídeo '+(i+1),routeInput).value=routeFiles.length-1;
+      }
+      if(photos.length>1)
         node('option','Unir rutas con solape · '+count+' fotos',routeInput).value='all';
-      routeInput.value='0';
+      const current=routes.find(r=>r.active);
+      const first=routeFiles.findIndex(r=>r===current||r.clip&&current?.clips.includes(r.clip));
+      routeInput.value=String(Math.max(0,first));
       routeInput.parentElement.hidden=routeFiles.length<2;
-      capture.restore('photo');
       useRoute();
     });
   };

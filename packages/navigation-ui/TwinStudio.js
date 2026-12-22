@@ -1,6 +1,6 @@
 import cloud from '../project-model/shared/point-cloud.cjs';
 import samples from '../project-model/shared/tour-samples.cjs';
-import {checkSize} from '../project-model/shared/panorama-tour.cjs';
+import panoramaTour from '../project-model/shared/panorama-tour.cjs';
 import dom from './TourMapDialog.cjs';
 
 const {node,action}=dom;
@@ -122,7 +122,7 @@ export function anchorEditor({parent,view,data,engine,library,importFile,showPho
     const url=f?URL.createObjectURL(f):null;
     try{
       const image=new Image();image.src=url||e.events.photoURL(id);
-      await image.decode();checkSize(image.naturalWidth,image.naturalHeight);
+      await image.decode();panoramaTour.checkSize(image.naturalWidth,image.naturalHeight);
       if(!panel.isConnected||e.closed)return;
       if(f){
         const entry=await importFile(f);

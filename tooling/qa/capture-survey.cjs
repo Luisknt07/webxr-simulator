@@ -107,6 +107,40 @@ function project(target,pose,cameras){
   if(sx>=0&&sy>=0&&sx<pose.width&&sy<pose.height)return {id:target.id,index,x:sx,y:sy};
 }
 
+// The synthetic room is a closed rectangular shell. Recover coordinates
+// from the first calibrated station and the fitted scale only. Check each
+// vertex against finite walls, including corners, separately from the marks.
+function verifyRoom(bytes,poses,scale,cameras){
+  const {plyHeader}=require('../../packages/render-three/workers/PointCloudReader.mjs');
+  const {start,width,count}=plyHeader(bytes.subarray(0,65536));
+  assert.equal(start+count*width,bytes.length);
+  const p=poses[0],eye=cameras[p.index],axes=[p.right,p.up.map(v=>-v),p.forward];
+  const origin=[eye.x,eye.y,eye.z],half=[3.6,1.7,4],distances=[];
+  const faces=Array.from({length:6},()=>new Set());
+  for(let k=start;k<bytes.length;k+=width){
+    const local=p.eye.map((c,i)=>bytes.readFloatLE(k+4*i)-c);
+    const pos=axes.map((axis,i)=>origin[i]+scale*axis.reduce((s,v,j)=>s+v*local[j],0));
+    const d=pos.map((v,i)=>Math.abs(v)-half[i]);
+    const closest=Math.max(...d),axis=d.indexOf(closest);
+    const gap=closest<=0?-closest:Math.hypot(...d.map(a=>Math.max(0,a)));
+    assert(Number.isFinite(gap));
+    distances.push(gap*1000);
+    // 8 × 8 cells per face count only observed geometry within 4 cm.
+    if(gap<=.04){
+      const cell=i=>Math.max(0,Math.min(7,Math.floor((pos[i]/half[i]+1)*4)));
+      faces[axis*2+Number(pos[axis]>0)].add(cell((axis+1)%3)*8+cell((axis+2)%3));
+    }
+  }
+  distances.sort((a,b)=>a-b);
+  const pct=q=>distances[Math.ceil(count*q)-1];
+  const result={count,medianMm:pct(.5),p95Mm:pct(.95),maxMm:pct(1),cells:faces.map(face=>face.size)};
+  console.log({roomDistance:result});
+  assert(faces.every(face=>face.size>=48)&&result.cells.reduce((a,b)=>a+b,0)>=346,
+    'Cover at least 90% of the synthetic room and 75% of each face.');
+  assert(result.p95Mm<40,'Most vertices must stay close to the six synthetic room surfaces.');
+  return result;
+}
+
 function verifyScan(directory,geometry,scale,cameras){
   const {id,poses,stats,frames}=geometry;
   assert.equal(poses.length,rig.length);assert.equal(frames.length,rig.length);
@@ -166,7 +200,18 @@ async function run(indoor,repeat){
     const marks=targets.flatMap(t=>poses.map(p=>projectMark(t,p,cameras)).filter(Boolean));
     const report=await send('POST',url+'/review',{revision,marks,issues:[],inspected:true});
     const {validation,result}=report;
-    const plane=indoor?undefined:verifyScan(dataDir,await send('GET',url+'/geometry'),report.scale,cameras);
+    const plane=indoor?
+      verifyRoom(fs.readFileSync(path.join(dataDir,'photo-jobs',id,'points.ply')),poses,report.scale,cameras):
+      verifyScan(dataDir,await send('GET',url+'/geometry'),report.scale,cameras);
+    assert.equal(plane.count,job.stats.points);
+    if(indoor){
+      const {added,anchors,points,directions,stations,confirmed}=job.stats.spherical;
+      assert.equal(anchors+added,points);
+      assert.equal(directions,6);
+      assert(stations>=3&&stations<=cameras.length);
+      assert(confirmed>=5000&&confirmed<=added,'Expected overlapping depth fields from distinct triplets.');
+      assert(points>30000,'Expected a denser cloud for the textured room.');
+    }
     assert.equal(report.support?.tested,targets.length);
     assert.equal(report.support.vertexCount,job.stats.points);
     console.log('Targets with nearby cloud samples',report.support.nearby,'/',report.support.tested);

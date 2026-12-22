@@ -2,7 +2,7 @@ import {CloudExhibits} from '../render-three/src/CloudExhibits.js';
 import * as THREE from 'three';
 import {loadPanorama,panoramaSphere} from '../render-three/src/PanoramaTexture.js';
 import samples from '../project-model/shared/tour-samples.cjs';
-import {checkSize} from '../project-model/shared/panorama-tour.cjs';
+import panoramaTour from '../project-model/shared/panorama-tour.cjs';
 import media from '../project-model/shared/tour-media.cjs';
 import PanoramaCards from './PanoramaCards.js';
 import dom from './TourMapDialog.cjs';
@@ -262,7 +262,7 @@ export class CloudMedia {
             const image=new Image();
             image.src=this.cards.file(id,'image');
             await image.decode();
-            checkSize(image.naturalWidth,image.naturalHeight);
+            panoramaTour.checkSize(image.naturalWidth,image.naturalHeight);
             if(this.active&&projection.isConnected&&id===card.image){card.panorama=true;update();}
           }catch(e){
             if(this.active&&projection.isConnected&&id===card.image){

@@ -262,7 +262,7 @@ async function run() {
     const port = server.address().port;
     assert.deepEqual((await request(port, 'GET', '/api/health')).json, {storage: 'sqlite', version: 1,
       limits: {maxAssetBytes: 1024, maxProjectBytes: 1024 * 1024, defaultMaxProjects: 2, defaultStorageBytes: 20 * 1024 * 1024},
-      capabilities: {assetUpload: true, privateProjects: true, publicSceneCatalog: true, projectSharing: true}});
+      capabilities: {assetUpload: true, privateProjects: true, publicSceneCatalog: true, projectSharing: true, catalogOriginalEdits: true}});
     const registered = await request(port, 'POST', '/api/studio/register', {username: 'storage-admin', password: 'A strong storage test password'});
     assert.equal(registered.status, 201);
     sessionCookie = registered.headers['set-cookie'][0].split(';')[0];

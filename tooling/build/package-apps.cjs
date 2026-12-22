@@ -267,7 +267,9 @@ function makePlan(root, application, compilation, fresh = false) {
       for (const key of ['id', 'roomId', 'name', 'templateId', 'collection', 'difficulty', 'mode', 'projectId', 'revision', 'public', 'included', 'original']) if (Object.hasOwn(matches[0], key)) row[key] = matches[0][key];
       return row;
     });
-    files.get('config.js').bytes = Buffer.from(content('config.js').toString('utf8')
+    // Match GitHub Pages even when Git expands LF to CRLF on checkout.
+    // The configuration hash also appears in the landing page.
+    files.get('config.js').bytes = Buffer.from(content('config.js').toString('utf8').replace(/\r\n?/g, '\n')
       .replace('sceneURLs: {}', 'sceneURLs: ' + JSON.stringify(sceneURLs))
       .replace('previewVersions: {}', 'previewVersions: ' + JSON.stringify(previewVersions)));
     files.get('index.html').bytes = Buffer.from(content('index.html').toString('utf8').replace(

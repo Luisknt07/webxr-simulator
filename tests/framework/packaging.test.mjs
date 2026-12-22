@@ -103,6 +103,20 @@ test('Pages uses the current compiler output and never needs a workspace or a pr
   assert.throws(build, {code: 'public_styles'});
 });
 
+test('the public configuration and its cache key are identical on Windows and Linux', t => {
+  const root = fixture(t);
+  const config = 'apps/public-viewer/config.js';
+  const input = fs.readFileSync(path.join(root, config), 'utf8');
+  const build = newline => {
+    write(root, config, ['/* Viewer */', input, ''].join(newline));
+    const publication = packageApps({root, revision: 'same-source'}).find(p => p.application === 'public-viewer');
+    return publication.manifest.files.filter(file => ['config.js','index.html'].includes(file.path));
+  };
+  const linux = build('\n');
+  assert.equal(linux.length, 2);
+  assert.deepEqual(build('\r\n'), linux);
+});
+
 test('editor styles keep cascade order, shared styles and relative media without shipping authoring recipes', t => {
   const root = fixture(t), entry = 'apps/workspace/index.html';
   const styles = ['one', 'two', 'shared', 'three', 'four'];

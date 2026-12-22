@@ -16,6 +16,28 @@ async function environmentAuthoring(authoring, setup) {
   const before = await f.document.serialize(), history = f.document.undoStack.length, container = new authoring.Element(); f.tools.openWorkspace('environment', container);
   const all = object => [object].concat(object.children.flatMap(all));
   const fields = all(container), named = name => fields.find(field => field.name === name);
+  const input = named('capture-photos'), routes = named('capture-route'), source = named('capture-source');
+  const paths = ['Ruta-001/Vista-0001.jpg', 'Ruta-001/Video-1.webm', 'Ruta-002/Vista-0001.jpg', 'Ruta-003/Video-1.mp4'];
+  const manifest = {activeRoute: 3, routes: [
+    {name: 'Entrada', files: paths.slice(0, 2)}, {name: 'Pasillo', files: paths.slice(2, 3)}, {name: 'Patio', files: paths.slice(3)}
+  ]};
+  const entries = paths.map(path => ({path, file: new Blob([path])}));
+  entries.push({path: 'recorrido.json', file: new Blob([JSON.stringify(manifest)])});
+  const archive = await require('../../packages/scene-capture/CameraScanner.cjs').archive(entries, new AbortController().signal, () => {});
+  input.files = [new File([archive], 'prueba.zip')];
+  assert.equal(await input.onchange(), true);
+  assert.equal(routes.parentElement.hidden, false);
+  assert.match(routes.selectedOptions[0].textContent, /Patio · Vídeo 1/);
+  assert.equal(source.value, 'video');
+  assert.equal(input.multiple, false);
+  assert.deepEqual(routes.options.map(item => item.textContent), [
+    'Ruta 001 · Entrada · 1 foto', 'Ruta 002 · Pasillo · 1 foto', 'Ruta 001 · Entrada · Vídeo 1',
+    'Ruta 003 · Patio · Vídeo 1', 'Unir rutas con solape · 2 fotos'
+  ]);
+  routes.value = 'all'; routes.onchange();
+  assert.equal(source.value, 'photo');
+  assert.equal(input.multiple, true);
+  assert(fields.some(item => item.textContent?.startsWith('2 fotos · ') && item.textContent.endsWith('Ruta-002-Vista-0001.jpg')));
   assert(named('renderQuality') && named('shadows') && named('machineSounds') && named('ambientPreset'));
   assert.equal(Number(named('exposure').min), .4); assert.equal(Number(named('exposure').max), 2);
   assert.equal(Number(named('machineVolume').max), 1); assert.equal(Number(named('ambientVolume').min), 0);
@@ -37,7 +59,7 @@ async function authoringTransactions() {
   const setup = () => {
     const f = authoring.harness(), scene = new THREE.Scene(); f.document.rooms.forEach(room => scene.add(room.root)); f.editor.hooks.renderScene = scene;
     f.editor.hooks.gotoRoom = async index => { f.editor.ctx.room = index; };
-    const Tools = study.loadStudioTools({prompt: () => 'Unused'}, {createElement: () => new authoring.Element()}); f.tools = new Tools(f.editor); return f;
+    const Tools = study.loadStudioTools({prompt: () => 'Unused'}, {createElement: tag => new authoring.Element(tag)}); f.tools = new Tools(f.editor); return f;
   };
   await environmentAuthoring(authoring, setup);
   const f = setup(); f.document.setStudio({scenes: [{id: 'hall', name: 'Original protegido'}], startRoomId: 'hall'});

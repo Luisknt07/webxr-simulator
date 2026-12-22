@@ -412,17 +412,18 @@ async function verifyScanner(b,fixture) {
   await press('scan-geometry');
   assert.match(await b.evaluate('document.querySelector(".scan-model aside strong").textContent'),/triángulos/);
   assert(!fixture.requests.some(r=>/\/(scan-twin|scan-renderer)\.js$/.test(r.path)),'The file viewer should only load after selecting a scene.');
-  // Round-trip a real export without writing a file or replacing the draft.
-  await b.call(()=>{
+  // Round-trip real exports without writing files or replacing the draft.
+  const intercept=(ext,key)=>b.call(({ext,key})=>{
     const click=HTMLAnchorElement.prototype.click,url=URL.createObjectURL;
     const blobs=new Map();
     URL.createObjectURL=blob=>{const id=url.call(URL,blob);blobs.set(id,blob);return id;};
     HTMLAnchorElement.prototype.click=function(){
-      if(!this.download.endsWith('.stwin'))return click.call(this);
-      window.savedTwin=new File([blobs.get(this.href)],this.download);
+      if(!this.download.endsWith(ext))return click.call(this);
+      window[key]=new File([blobs.get(this.href)],this.download);
       HTMLAnchorElement.prototype.click=click;URL.createObjectURL=url;
     };
-  });
+  },{ext,key});
+  await intercept('.stwin','savedTwin');
   await press('scan-save-model');
   await b.until(()=>b.evaluate('window.savedTwin?.size>1000'),'Expected an STWIN file with original images.',20000);
   await b.call(()=>document.querySelector('.scan-model header button').click());
@@ -441,7 +442,7 @@ async function verifyScanner(b,fixture) {
     return result;
   });
   assert.equal(sheet.initial,'');assert.equal(sheet.current,'');
-  assert(sheet.meta&&sheet.width<=1&&sheet.reports===2);
+  assert(sheet.meta&&sheet.width<=1&&sheet.reports===2,JSON.stringify(sheet));
   await b.call(()=>{
     const dt=new DataTransfer(),input=document.querySelector('[name=open-scan-twin]');
     dt.items.add(window.savedTwin);delete window.savedTwin;
@@ -602,6 +603,41 @@ async function verifyScanner(b,fixture) {
   await b.until(shown,'Could not re-open after interruption.');
   await captured(1);
   assert.equal(await b.evaluate('document.querySelector(".st-scanner video").srcObject'),null);
+  // Restore the three-route backup while the original still exists. Switch
+  // routes to exercise deferred decoding and check the original is untouched.
+  await press('scan-project');
+  const before=await b.evaluate('document.querySelector("[name=scan-route]").value');
+  await intercept('.zip','savedProject');
+  await press('project-backup');
+  await b.until(()=>b.evaluate('window.savedProject?.size>1000&&!document.querySelector(".scan-options[open]").inert'),'Missing project backup.');
+  await b.call(()=>{
+    const dt=new DataTransfer(),input=document.querySelector('[name=scan-open-zip]');
+    dt.items.add(window.savedProject);delete window.savedProject;
+    input.files=dt.files;input.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.evaluate('!document.querySelector(".scan-options[open]")'),'Backup restore failed.',20000);
+  const restored=await b.call(()=>{
+    const routes=document.querySelector('[name=scan-route]');
+    return [routes.value,routes.selectedIndex,routes.options.length];
+  });
+  assert.notEqual(restored[0],before);
+  assert.equal(restored[1],2);
+  assert.equal(restored[2],3);
+  await captured(1);
+  await b.call(()=>{
+    const routes=document.querySelector('[name=scan-route]');
+    routes.selectedIndex=0;routes.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.evaluate('document.querySelectorAll(".scan-track button").length>=3&&!document.querySelector(".st-scanner").inert'),'Could not open an inactive route from backup.');
+  await press('scan-project');
+  await b.call(()=>{
+    const projects=document.querySelector('[name=project-list]');
+    if(projects.options.length!==2||!projects.selectedOptions[0].textContent.includes('(copia)'))throw Error('Missing copy');
+    projects.selectedIndex=1;projects.dispatchEvent(new Event('change'));
+  });
+  await b.until(()=>b.evaluate('!document.querySelector(".scan-options[open]")'),'Could not reopen original project.');
+  await captured(1);
+  assert.equal(await b.evaluate('document.querySelector("[name=scan-route]").value'),before);
   await press('scan-close');
   await b.call(()=>{
     if(window.savedMotion)Object.defineProperty(window,'DeviceOrientationEvent',window.savedMotion);

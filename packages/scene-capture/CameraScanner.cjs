@@ -316,7 +316,8 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
         if(batch.length===1&&/\.zip$/i.test(batch[0].name)){
           stop();importing=true;refresh();
           await project.importRoute(batch[0]);
-          completeCapture();return;
+          if(project.shots.length>=3)completeCapture();
+          return;
         }
         const movie=batch.length===1&&/^video\/(mp4|webm)$/.test(batch[0].type);
         if(!movie&&(batch.length+project.total>maxFrames||batch.some(f=>!['image/jpeg','image/png'].includes(f.type))))

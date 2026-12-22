@@ -22,7 +22,7 @@ export function packMasks(originals,masks,working){
     const mark=masks?.[id];
     if(validMask(mark)&&/[1-8]/.test(mark))out.push([i,mark]);
   }
-  if(!out.length)return;
+  if(!out.length&&!(working?.length&&working.length<originals.length))return;
   const record={version:1,side,views:out};
   // A long sweep may have been thinned differently from a fresh import.
   // Preserve the camera selection used when these masks were authored.

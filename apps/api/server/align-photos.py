@@ -2,6 +2,7 @@
 import base64
 import json
 from itertools import islice
+from functools import lru_cache
 import sys
 import shutil
 import zipfile
@@ -11,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "data/photo-engine/
 import numpy as np
 import pycolmap as sfm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scan_depth import densify, stable_tracks
+from scan_depth import (angular_field, confirmed_fields, densify, depth_budget, field_side,
+                        grow, neighbourhood, project, stable_tracks, support_triplets, write_cloud)
 from scan_metrics import appearance
 
 
@@ -68,7 +70,7 @@ def rays_to_face(pixels, camera, pinhole, orientation):
         top = pixels[j, left] * (1 - a) + pixels[j, right] * a
         bottom = pixels[k, left] * (1 - a) + pixels[k, right] * a
         output[start:start + len(y)] = np.rint(top * (1 - b) + bottom * b).reshape(len(y), side, 3)
-    return sfm.Bitmap.from_array(output)
+    return output
 
 
 def spherical_dataset(root, model, photos, limit):
@@ -92,11 +94,171 @@ def spherical_dataset(root, model, photos, limit):
             pose = sfm.Rigid3d(sfm.Rotation3d(orientation), np.zeros(3)) * photo.cam_from_world()
             image = sfm.Image(name=name, camera_id=1, image_id=ident)
             dataset.add_image_with_trivial_frame(image, pose)
-            tile = rays_to_face(pixels, photo.camera, pinhole, orientation)
+            tile = sfm.Bitmap.from_array(rays_to_face(pixels, photo.camera, pinhole, orientation))
             tile.set_jpeg_quality(97)
             if not tile.write(images / name):
                 raise RuntimeError("Failed to write perspective view")
     dataset.write(sparse)
+
+
+def spherical_tracks(points, photos):
+    """Filter landmarks before they are used as seeds for depth propagation."""
+    reliable = set(stable_tracks(points))
+    if len(reliable) < 100 or len(photos) < 3:
+        return
+    # Count a track once per station. Require measurable triangulation
+    # across its rays, in the same pixel units as the stereo search.
+    keys = sorted(reliable)
+    rows = {q: i for i, q in enumerate(keys)}
+    positions = np.array([points[q].xyz for q in keys])
+    observed, eyes = [], []
+    hits = np.zeros(len(keys), dtype=np.int32)
+    first_ray = np.zeros_like(positions)
+    shift = np.zeros(len(keys))
+    for photo in photos:
+        eye = photo.projection_center()
+        eyes.append(eye)
+        track = {q.point3D_id for q in photo.points2D if q.has_point3D()} & reliable
+        observed.append(track)
+        if not track:
+            continue
+        ix = np.array([rows[q] for q in track])
+        ray = positions[ix] - eye
+        ray /= np.maximum(1e-9, np.linalg.norm(ray, axis=1, keepdims=True))
+        unseen = hits[ix] == 0
+        first_ray[ix[unseen]] = ray[unseen]
+        hits[ix] += 1
+        angle = np.linalg.norm(np.cross(first_ray[ix], ray), axis=1)
+        shift[ix] = np.maximum(shift[ix], angle * photo.camera.width / (2*np.pi))
+    reliable = {keys[i] for i in np.flatnonzero((hits >= 3) & (shift >= 32))}
+    if len(reliable) < 100:
+        return
+    return positions, rows, eyes, reliable, [track & reliable for track in observed], shift
+
+
+def spherical_cloud(root, model, photos, limit):
+    """Verify dense samples across physical cameras, including at the panorama seam."""
+    points = model.points3D
+    tracks = spherical_tracks(points, photos)
+    if not tracks:
+        return
+    positions, rows, eyes, reliable, observed, shift = tracks
+    budget = depth_budget(limit)
+    passes = min(6, max(3, budget // 70000))
+    side = min(1024, limit // 2, min(p.camera.width for p in photos) // 3)
+    side -= side % 2
+    if side < 192:
+        return
+    pinhole = sfm.Camera.create_from_model_id(1, sfm.CameraModelId.SIMPLE_PINHOLE, side * .47, side, side)
+    focal = np.full(2, pinhole.focal_length)
+    principal = np.full(2, (side-1)/2)
+    cap = budget // (6 * passes)
+    field_cap = min(3*budget, 800000) // (6 * passes)
+    # The same virtual axes at all stations remove camera roll. Orient the
+    # tiles in world space, then back-project into each original panorama.
+    xyz, colors, stations = [], [], []
+    tested = 0
+    orientations = tuple(faces())
+
+    @lru_cache(maxsize=6)
+    def tile(face, index):
+        # Keep only the small tiles. A single original panorama can exceed
+        # 100 MiB after decoding. Two support triplets often share a station.
+        photo = photos[index]
+        orientation = orientations[face] @ photo.cam_from_world().rotation.matrix().T
+        pixels = sfm.Bitmap.read(root / "input" / photo.name, True).to_array()
+        rgb = rays_to_face(pixels, photo.camera, pinhole, orientation)
+        return rgb, rgb[..., 0]//4 + rgb[..., 1]//2 + rgb[..., 2]//4
+
+    for face, axes in enumerate(orientations):
+        frames = [(eye, axes, focal, principal) for eye in eyes]
+        pools = []
+        for frame, track in zip(frames, observed):
+            ids = sorted(track)
+            if len(ids) < 20:
+                pools.append(set())
+                continue
+            uv, depth = project(frame, positions[[rows[q] for q in ids]])
+            inside = (depth > 0) & (uv >= 4).all(axis=1) & (uv < side-4).all(axis=1)
+            pools.append({ids[i] for i in np.flatnonzero(inside)})
+        preferred = min(.22, max(.09, 48/focal[0]))
+        choices = support_triplets(frames, pools, points, preferred=(preferred, preferred*1.5))
+        groups = list(islice(choices, passes))
+        fields = []
+        for indices, common in groups:
+            color = tile(face, indices[0])[0]
+            grays = [tile(face, i)[1] for i in indices]
+            rig = [frames[i] for i in indices]
+            anchors = positions[[rows[q] for q in sorted(common)]]
+            if len(groups) > 1:
+                field = angular_field(rig, [tile(face, i)[0] for i in indices], anchors, field_side(budget))
+                if field:
+                    fields.append((indices, field))
+            attempts, accepted, samples = grow(rig, grays, anchors, cap, 10, warp=True)
+            tested += attempts
+            if not samples:
+                continue
+            cloud, xy = np.concatenate(accepted), np.concatenate(samples)
+            # Reject isolated coincidences. The neighbours provide support
+            # only, without interpolating, rounding or shifting any vertex.
+            z = (cloud-rig[0][0]) @ axes[2]
+            x, y = xy.T
+            depth = np.zeros((side, side))
+            depth[y, x] = z
+            neighbours = sum(np.abs(depth[y+dy, x+dx]-z) < .025*z
+                             for dy in (-2, 0, 2) for dx in (-2, 0, 2) if dx or dy)
+            valid = neighbours >= 2
+            if valid.sum() < 16:
+                continue
+            xyz.append(cloud[valid])
+            colors.append(color[y[valid], x[valid]])
+            stations.append((face, indices, False))
+        for indices, cloud, rgb in confirmed_fields(fields, field_cap):
+            xyz.append(cloud)
+            colors.append(rgb)
+            stations.append((face, indices, True))
+    tile.cache_clear()
+    if not xyz:
+        return
+    # Preserve reliable sparse tracks even on faces with no dense support.
+    ids = sorted(reliable)
+    base = positions[[rows[q] for q in ids]]
+    rgb = np.array([points[q].color for q in ids])
+    combined = np.concatenate([base, *xyz])
+    distance = np.median(np.linalg.norm(base-eyes[0], axis=1))
+    cell = max(1e-9, .45*distance/focal[0])
+    _, first = np.unique(np.floor(combined/cell), axis=0, return_index=True)
+    additions = np.sort(first[first >= len(base)])
+    # Sparse points with a high error-to-disparity ratio must also have
+    # spatial support. Preserve isolated but well-conditioned tracks on thin
+    # structures. Retain the original cloud if this would reduce its count.
+    candidate = np.r_[np.arange(len(base)), additions]
+    supported = neighbourhood(combined[candidate], 6*distance/focal[0])
+    precise = np.array([points[q].error <= .008*shift[rows[q]] for q in ids])
+    retain = np.flatnonzero(precise | supported[:len(base)])
+    if len(retain)+len(additions) <= len(points):
+        return
+    keep = np.r_[retain, additions]
+    write_cloud(root / "points.ply", combined[keep], np.concatenate([rgb, *colors])[keep])
+    # Only project a new vertex into the three stations that verified it.
+    # Never use a second virtual face as a new camera for angular depth.
+    observations, directions = {}, set()
+    start = len(base)
+    confirmed = 0
+    for (face, group, field), cloud in zip(stations, xyz):
+        stop = start + len(cloud)
+        indices = additions[np.searchsorted(additions, start):np.searchsorted(additions, stop)]
+        if len(indices):
+            directions.add(face)
+            if field:
+                confirmed += len(indices)
+            observed_points = combined[indices]
+            for i in group:
+                observations.setdefault(photos[i].image_id, []).append(observed_points)
+        start = stop
+    stats = {"anchors": len(retain), "tested": tested, "added": len(additions), "points": len(keep),
+             "directions": len(directions), "confirmed": confirmed, "stations": len(observations)}
+    return stats, {ids[i] for i in retain}, observations
 
 
 def flight_pairs(names, gps):
@@ -381,14 +543,21 @@ def main(limit, mode, points_only, scan=False, shared_lens=False, aerial_gps=Fal
                         flight, mode == "aerial", attempt, size)
 
 
-def angular_depth(image, model):
+def angular_depth(image, model, retained=None, dense=()):
     """Compact, relative range for short transitions. Never insert synthetic points."""
     eye = image.projection_center()
     observations = [(p.xy[0], p.xy[1], np.linalg.norm(model.points3D[p.point3D_id].xyz - eye))
-                    for p in image.points2D if p.has_point3D()]
+                    for p in image.points2D if p.has_point3D() and
+                    (retained is None or p.point3D_id in retained)]
+    observations = np.asarray(observations).reshape(-1, 3)
+    if dense:
+        vectors = np.concatenate(dense) - eye
+        uv = image.camera.img_from_cam(vectors @ image.cam_from_world().rotation.matrix().T)
+        measured = np.column_stack((uv, np.linalg.norm(vectors, axis=1)))
+        observations = np.concatenate([observations, measured[np.isfinite(measured).all(axis=1)]])
     if len(observations) < 64:
         return None
-    x, y, distance = np.asarray(observations).T
+    x, y, distance = observations.T
     scale = float(np.median(distance))
     if scale <= 1e-7 or not np.isfinite(scale):
         return None
@@ -477,8 +646,16 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, 
     stage("undistort")
     if not scan:
         model.export_PLY(root / 'points.ply')
+    detail, retained, dense = None, None, {}
     if sphere:
-        if not points_only:
+        if points_only:
+            stage("densifying")
+            refined = spherical_cloud(root, model, photos, limit)
+            if refined:
+                detail, retained, dense = refined
+            else:
+                detail = {"added": 0, "points": model.num_points3D()}
+        else:
             spherical_dataset(root, model, photos, limit)
         rectified = model
     else:
@@ -505,12 +682,15 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, 
                       "right": rotation[0].tolist(), "up": (-rotation[1]).tolist(),
                       "lens": np.clip(coverage, .05, 3.).tolist()})
         if sphere:
-            depth = angular_depth(image, model)
+            depth = angular_depth(image, model, retained, dense.get(image.image_id))
             if depth:
                 poses[-1]["depth"] = depth
     info = {"coverage": track_coverage(photos, len(list(source.iterdir()))),
             "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
+    if detail is not None:
+        info["spherical"] = detail
+        info["points"] = detail["points"]
     if (root / "revisits.json").is_file():
         info["revisits"] = json.loads((root / "revisits.json").read_text(encoding="ascii"))
     if flight:

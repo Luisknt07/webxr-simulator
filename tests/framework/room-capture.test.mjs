@@ -88,6 +88,90 @@ test('Long ZIP selection preserves rare viewpoints, chronological order and both
   }
 });
 
+test('A long backup gets a quick preview before the full solve, with bounded waiting across gaps',async t=>{
+  const controller=new AbortController();t.after(()=>controller.abort());
+  const session=new ScanProject(controller.signal);
+  await session.init();
+  session.route.shots=Array.from({length:12},(_,i)=>String(i));
+  let builds=0;
+  session.calculate=async()=>{builds++;};
+  session.prepareModel(true);
+  assert.equal(session.waitForPreview,true);
+  session.resumeCapture();
+  assert.equal(session.waitForPreview,false);
+  assert.equal(builds,0);
+  session.assets.set('0:1:2',{count:100});
+  session.prepareModel(true);
+  await session.autoModel.promise;
+  assert.equal(builds,1);
+  for(let i=0;i<4;i++){
+    session.assets.set([i,i+1,i+2].join(':'),{count:0,error:'Sin paralaje'});
+    session.prepareModel(true);
+    if(i<3)assert.equal(builds,1);
+  }
+  await session.autoModel.promise;
+  assert.equal(session.waitForPreview,false);
+  assert.equal(builds,2);
+});
+
+test('Opening a damaged inactive route does not select it or erase the route being removed',async t=>{
+  const controller=new AbortController();t.after(()=>controller.abort());
+  const session=new ScanProject(controller.signal);
+  session.process=()=>{};
+  await session.init();
+  const first=session.route.id;
+  await session.update((p,r)=>r.shots.push('corrupt'),[['corrupt',{file:new Blob(['broken']),pendingPreview:true}]]);
+  await session.changeRoute(null,'Entrada');
+  await session.clip(new File(['original'],'entrada.webm',{type:'video/webm'}));
+  const current=session.route.id;
+  await assert.rejects(session.changeRoute(first),/JPG/);
+  await assert.rejects(session.removeRoute(),/JPG/);
+  assert.equal(session.route.id,current);
+  assert.equal(await session.lastClip.text(),'original');
+  const [stored]=await session.store.list();
+  assert.equal(stored.active,current);
+  assert.equal(stored.routes.length,2);
+});
+
+test('Restoring video routes creates a separate editable draft and never overwrites the open project',async t=>{
+  const controller=new AbortController();t.after(()=>controller.abort());
+  const session=new ScanProject(controller.signal);
+  session.process=()=>{};
+  await session.init();
+  await assert.rejects(session.archive(true,()=>{}),/Añade/);
+  await session.clip(new File(['clip A'],'a.webm',{type:'video/webm'}));
+  await session.changeRoute(null,'Patio');
+  await session.clip(new File(['clip B'],'b.mp4',{type:'video/mp4'}));
+  await session.update(p=>{p.done=true;});
+  const original=session.project;
+  const zip=await session.archive(true,()=>{});
+  const damaged=Buffer.from(await zip.arrayBuffer());
+  damaged[damaged.indexOf('clip B')]^=1;
+  await assert.rejects(session.importRoute(new Blob([damaged])),/Vídeo dañado/);
+  assert.equal(session.project,original);
+  assert.equal((await session.store.list()).length,1);
+  await session.importRoute(zip);
+  const copy=session.project;
+  assert.notEqual(copy.id,original.id);
+  assert.equal(copy.name,'Mi recorrido (copia)');
+  assert.equal(session.locked,false);
+  assert.equal(session.route.name,'Patio');
+  assert.equal(await session.lastClip.text(),'clip B');
+  assert(!ownedKeys(original).some(key=>ownedKeys(copy).includes(key)));
+  await session.changeRoute(copy.routes[0].id);
+  assert.equal(await session.lastClip.text(),'clip A');
+  const roundTrip=await archives.readRoutes(await session.archive(true,()=>{}),controller.signal);
+  assert.equal(roundTrip.length,2);
+  assert.equal(roundTrip[0].active,true);
+  assert.equal(await roundTrip[1].clips[0].text(),'clip B');
+  await session.importRoute(zip);
+  assert.equal(session.project.name,'Mi recorrido (copia 2)');
+  await session.erase();
+  await session.changeProject(original.id);
+  assert.equal(session.locked,true);
+  assert.equal(await session.lastClip.text(),'clip B');
+});
+
 test('Over 640 photos survive live decimation, middle insertion, removal, reload, ZIP and project deletion',async t=>{
   const controller=new AbortController();t.after(()=>controller.abort());
   const session=new ScanProject(controller.signal);
@@ -136,6 +220,7 @@ test('Over 640 photos survive live decimation, middle insertion, removal, reload
   const zip=await session.archive(true,()=>{});
   const [r]=await archives.readRoutes(zip,controller.signal);
   assert.equal(r.photos.length,654);
+  assert.deepEqual(room.restoreSelection(r.photos.length,r.aims,r.materials).map(i=>session.originals[i]),session.shots);
   for(let i=0;i<654;i++){
     assert.equal(await r.photos[i].text(),String(i));
     assert.deepEqual(r.aims[i],[1,i%36]);
