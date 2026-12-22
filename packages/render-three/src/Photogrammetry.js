@@ -126,6 +126,10 @@ export class Photogrammetry {
     const renderer=this.renderer=new THREE.WebGLRenderer({...options,canvas,context});
     this.canBlend=settings.detail!=='light'&&!!context?.getExtension('EXT_color_buffer_float');
     stage.appendChild(canvas);
+    this.onContextLost=()=>{this.contextLost=true;this.recording?.pause('contexto');};
+    this.onContextRestored=()=>{this.contextLost=false;this.dirty=this.replan=true;};
+    canvas.addEventListener('webglcontextlost',this.onContextLost);
+    canvas.addEventListener('webglcontextrestored',this.onContextRestored);
     canvas.tabIndex=0;canvas.setAttribute('aria-label','Captura 3D. Arrastra para girar y haz doble clic para acercarte.');
     this.scene=new THREE.Scene();
     this.resolution=new MotionResolution();this.develop=developUniforms();
@@ -142,7 +146,7 @@ export class Photogrammetry {
     const control=this.control=new OrbitControls(this.camera,canvas);
     control.enableKeys=false;control.screenSpacePanning=true;
     control.minDistance=.001;control.maxDistance=10;control.zoomSpeed=1.4;
-    control.addEventListener('change',()=>{this.dirty=true;this.replan=true;});
+    control.addEventListener('change',()=>{this.dirty=true;this.replan=true;this.lastMove=performance.now();});
     this.drive=new CloudMotion(matchMedia('(prefers-reduced-motion: reduce)').matches);
     control.rotateSpeed=.61;control.zoomSpeed=1.06;this.bindWalk();
     this.uniforms={...this.develop,exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
@@ -882,15 +886,15 @@ export class Photogrammetry {
     if(this.closed)return;
     if(!frame)this.raf=requestAnimationFrame(this.tick);
     if(!!this.xr!==!!frame)return;
-    if(this.exporting){this.recording?.pause();return;}
+    if(this.exporting||this.contextLost){this.recording?.pause(this.contextLost?'contexto':'exportacion');return;}
     const dt=clamp((now-(this.last||now))/1000,0,.065);
     this.last=now;
     this.events.frame?.(dt);
     if(this.closed)return;
-    if(frame&&!this.xr.step(frame,dt,now)){this.recording?.pause();return;}
+    if(frame&&!this.xr.step(frame,dt,now))return;
     if(this.recording){
-      if(!frame&&document.hidden)this.recording.pause();
-      else this.recording.sample(now,frame?'WebXR':'Pantalla');
+      if(!frame&&document.hidden)this.recording.pause('fondo');
+      else this.recording.sample(now,frame?'WebXR':'Pantalla',this.xr?.session?.frameRate,this.xr?.eyes?.length);
     }
     this.motion?.(now);
     if(!frame&&(this.keys.size||this.stick||this.drive.active||this.control.enableDamping))this.move(dt,now);
@@ -899,7 +903,12 @@ export class Photogrammetry {
     const active=this.simulation.tick(dt,now,!!frame);
     if(!frame)this.exhibits?.update(now);
     if(!frame&&this.baseRatio){
-      const scale=this.resolution.sample(now,this.dirty,this.settings.detail!=='high'&&!this.photoStops?.coversViewport);
+      const field=this.gaussians?.mesh.visible;
+      const moving=this.motion||this.drive.active||now-this.lastMove<130;
+      // Worker replies may redraw a stationary field. Always restore the
+      // native view after motion, even when sorting or actors are still active.
+      const adaptive=this.settings.detail!=='high'&&!this.photoStops?.coversViewport&&(!field||moving);
+      const scale=this.resolution.sample(now,this.dirty,adaptive,field?(this.mobile?33.3:16.7):0);
       const ratio=this.baseRatio*scale;
       if(Math.abs(this.renderer.getPixelRatio()-ratio)>.001){
         this.renderer.setPixelRatio(ratio);
@@ -915,6 +924,8 @@ export class Photogrammetry {
       const cover=this.photoStops?.coversViewport||!!this.exhibits?.media.sphere;
       if(!cover||!this.stage.dataset.gaussians)this.gaussians?.update();
       this.simulation.render(frame,cover,now);
+      this.recording?.rendered(cover?'panorama':this.stage.dataset.layer==='photo'?'foto':
+        this.stage.dataset.gaussians?'gaussianas':this.surface?.ready&&this.surface.group.visible?'malla':'puntos');
       if(!frame)this.exhibits?.render();
       this.dirty=false;
       this.refineAt=!this.simulation.visible&&!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
@@ -932,6 +943,9 @@ export class Photogrammetry {
     this.control.dispose();this.material.dispose();
     for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
     this.contacts.tiles.clear();this.contacts.boxes=[];this.previewBarriers();
+    this.canvas.removeEventListener('webglcontextlost',this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored',this.onContextRestored);
+    this.recording=null;
     this.tiles.clear();this.renderer.dispose();this.renderer.forceContextLoss();this.canvas.remove();
   }
 }

@@ -446,6 +446,12 @@ export default class WorkshopView{
  stopVideo(id){const e=this.videos.get(id);if(e){const entry=this.nodes.get(id);if(entry&&entry.node.parent){const panel=entry.node.userData.browserPanel;panel.material.map=entry.node.userData.browserHomeMap;panel.material.needsUpdate=true;panel.scale.set(1,1,1);}e.playback.dispose();e.video.pause();e.video.removeAttribute('src');e.video.load();e.video.remove();e.map.dispose();this.videos.delete(id);}}
  disposeNode(node){const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
  remove(id){const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
+ // Apply a handoff before the next pointer event, even between frames.
+ syncBenches(){
+  for(const {bench} of this.nodes.values()){
+   if(bench)showBench(bench,this.workshop.meter.active,this.workshop.meterEnabled!==false);
+  }
+ }
  tick() {
   const studio = this.studio, now = performance.now(), editing = studio.editor.active;
   const dt = this.lastTick ? Math.min(.1, Math.max(0, (now - this.lastTick) / 1000)) : 1 / 60;

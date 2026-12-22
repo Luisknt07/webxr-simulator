@@ -225,13 +225,25 @@ function approach(){
     {pos:[-.064,-.012,.596],target:[-.023,-.013,.397]},
     {pos:[-.039,-.022,.528],target:[0,-.022,.4]},views[4]];
 }
-// Only the virtual camera is synchronized. No source coordinates or XR input data.
+// Only identifiers in the published stop and a normalized simulation clock
+// cross the room boundary. Never relay URLs, audio controls or tracked poses.
 function presence(data,host=false){
   const pos=vector(data.pos,3,-16,16),target=vector(data.target,3,-32,32);
   check(Number.isInteger(data.index)&&data.index>=0&&data.index<48);
   check(Math.hypot(...target.map((x,i)=>x-pos[i]))>.000001);
-  return {route:'cloud',id:validId(data.id),index:data.index,guide:host&&data.guide===true,pos,target};
+  const result={route:'cloud',id:validId(data.id),index:data.index,guide:host&&data.guide===true,pos,target};
+  if(result.guide&&data.clock!==undefined){
+    const c=data.clock;
+    check(c&&typeof c.playing==='boolean'&&typeof c.actor==='string'&&Object.hasOwn(actors,c.actor));
+    result.clock={actor:c.actor,phase:number(c.phase,0,1),rate:number(c.rate,.25,2),playing:c.playing};
+  }
+  if(result.guide&&data.card!==undefined){
+    check(Number.isInteger(data.card)&&data.card>=0&&data.card<12);
+    result.card=data.card;
+  }
+  return result;
 }
+const guideTimeout=5000;
 function group(room,config,userId){
   const peers=[];
   if(!room||!config?.shared)return peers;
@@ -240,12 +252,30 @@ function group(room,config,userId){
     if(person.id===userId||!person.online||p?.route!=='cloud'||p.id!==config.asset||p.index>=Math.max(1,config.views.length))continue;
     try{
       const host=person.id===room.hostId&&room.authorityOnline!==false;
-      peers.push({...presence(p,host),user:person.id,name:person.displayName||person.username||'Visitante'});
+      // Both timestamps come from the same server. Half the poll RTT is
+      // only an estimate of the remaining delay, never a client wall clock.
+      const ageMs=Number.isFinite(room.serverTime)&&Number.isFinite(person.pose.guideAt)?
+        Math.max(0,room.serverTime-person.pose.guideAt)+(room.pollMs||0)/2:0;
+      const peer=presence(p,host&&ageMs<guideTimeout);
+      if(peer.guide){
+        peer.ageMs=ageMs;
+        if(!config.views[p.index]?.cards?.[peer.card])delete peer.card;
+        if(peer.clock?.actor!==config.simulation?.actor)delete peer.clock;
+      }
+      peers.push({...peer,user:person.id,name:person.displayName||person.username||'Visitante'});
     }catch{/* A stale client cannot interrupt a live tour. */}
   }
   return peers;
 }
+// Correct small clock differences across the wrap by the shortest path.
+// A late join, a pause or a seek takes the exact published phase.
+function guideTime(clock,duration,ageMs,rate,previous){
+  const at=(clock.phase*duration+(clock.playing?ageMs*rate/1000:0))%duration;
+  if(!clock.playing||!Number.isFinite(previous))return at;
+  const drift=(at-previous+1.5*duration)%duration-.5*duration;
+  return Math.abs(drift)>.25?at:(previous+.45*drift+duration)%duration;
+}
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};

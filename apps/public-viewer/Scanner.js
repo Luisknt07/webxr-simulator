@@ -106,7 +106,7 @@ function mountCamera(session,ui){
   const report=node('strong','',toolbar);
   const reconstruct=button(toolbar,'Reconstruir 3D',()=>{stop();rebuild(session,{node,button});});
   reconstruct.className='primary';reconstruct.name='scan-rebuild';
-  const config=button(toolbar,'Ajustes',()=>settings());
+  const config=button(toolbar,'Ajustes',()=>settings());config.name='scan-settings';
   const track=node('div',undefined,aside);track.className='scan-track';
   track.setAttribute('aria-label','Vistas de la ruta');
   const row=node('div',undefined,aside);row.className='scan-row';
@@ -136,9 +136,28 @@ function mountCamera(session,ui){
   const plan=()=>planner.open({source:session.shots.map(id=>session.assets.get(id).file),signal:session.signal});
   button(details,'Planificar captura y revisar GPS',plan).name='scan-plan';
   details.append(camera.parentElement,resolution.parentElement,diagnostics,torch,stillLabel,burstLabel,how,tips);
+  const performancePanel=node('details',undefined,details);
+  node('summary','Prueba de cámara',performancePanel);
+  const timing=node('p',undefined,performancePanel);
+  timing.className='scan-camera-timing';
+  function cameraReport(){
+    const snapshot=ui.stats.report(),{events,video,writes}=snapshot;
+    timing.textContent=[
+      video?'Última señal '+video.width+' × '+video.height+(video.nominalFps?' · '+video.nominalFps+' fps nominales':''):'Aún sin señal de cámara',
+      ...writes.map(r=>r.count+' vistas de '+(r.source==='sensor'?'sensor':'vídeo')+' · guardado P95 '+(r.p95Ms===10000?'≥ ':'')+r.p95Ms+' ms'),
+      'Aperturas '+events.opened+' · Permisos denegados '+events.denied+' · Desconexiones '+events.disconnected+
+      ' · Pausas en segundo plano '+events.background+' · Otros fallos '+(events.errors+events.unavailable)
+    ].join(' · ');
+    return snapshot;
+  }
+  performancePanel.ontoggle=()=>{if(performancePanel.open)cameraReport();};
+  node('small','Esta sesión de cámara mide hasta guardar cada vista. El informe local excluye fotos, ubicación y archivos importados.',performancePanel);
+  button(performancePanel,'Descargar prueba',()=>{
+    surface.download(JSON.stringify(cameraReport(),null,2),'prueba-camara.json');
+  }).name='scan-camera-report';
   button(details,'Volver',()=>details.close()).className='primary';
   details.onkeydown=e=>e.stopPropagation();
-  function settings(){details.showModal();}
+  function settings(){cameraReport();details.showModal();}
   modes.parentElement.hidden=true;
   modes.setAttribute('aria-label','Modo de captura');
   footer.insertBefore(modes,shutter);

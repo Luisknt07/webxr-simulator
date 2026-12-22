@@ -223,6 +223,36 @@ async function archive(entries,signal,progress){
   return new Blob([...parts,...directory,end],{type:'application/zip'});
 }
 
+// Per-open, aggregate-only diagnostics. Deliberately exclude device IDs,
+// filenames, clock times, browser identity, coordinates and sensor readings.
+function cameraStats(){
+  const events={opened:0,denied:0,unavailable:0,disconnected:0,background:0,discarded:0,errors:0};
+  const modes=new Map();
+  let video;
+  return {
+    events,
+    open(width,height,hz){
+      events.opened++;
+      video={width,height,nominalFps:Number.isFinite(hz)&&hz>0?Math.round(10*hz)/10:null};
+    },
+    write(source,ref,elapsed){
+      if(!['sensor','video'].includes(source)||!Number.isFinite(elapsed)||elapsed<0)return;
+      if(!modes.has(source))modes.set(source,{width:0,height:0,count:0,bins:new Uint32Array(2001),maxMs:0});
+      const row=modes.get(source);
+      row.width=ref?.width||null;row.height=ref?.height||null;row.count++;
+      row.maxMs=Math.max(row.maxMs,Math.round(elapsed));
+      row.bins[Math.min(2000,Math.round(elapsed/5))]++;
+    },
+    report(){
+      const writes=Array.from(modes,([source,{width,height,count,bins,maxMs}])=>{
+        let pending=Math.ceil(.95*count);
+        return {source,width,height,count,p95Ms:5*bins.findIndex(n=>(pending-=n)<=0),maxMs};
+      });
+      return {format:'smarttwin.camera-timing',version:1,events:{...events},video:video||null,writes};
+    }
+  };
+}
+
 function cameraProblem(e){
   return ({NotAllowedError:'Permite la cámara para este sitio y vuelve a intentarlo.',
     NotFoundError:'Conecta una cámara o selecciona un archivo.',
@@ -232,7 +262,7 @@ function cameraProblem(e){
 }
 
 function open({node,button,select,check,accept,project,onDismiss,maxFrames=project?room.archiveLimit:room.workstationLimit}){
-  const preview=!!project;
+  const preview=!!project,stats=preview?cameraStats():null;
   const dialog=node('dialog',undefined,document.body);dialog.className='st-survey st-scanner';
   dialog.setAttribute('aria-label','Escáner 3D con cámara');
   const header=node('header',undefined,dialog),heading=node('div',undefined,header);
@@ -471,6 +501,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     epoch++;automatic=opening=busy=false;last=0;exposure=null;
     clearInterval(timer);
     if(recorder&&recorder.state!=='inactive')recorder.stop();
+    if(track)track.onended=null;
     stream?.getTracks().forEach(t=>t.stop());stream=track=null;
     video.pause();video.srcObject=null;torchOn=false;sensor=photoSettings=null;
     canvas.width=canvas.height=1;
@@ -496,7 +527,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
       const incoming=await media.getUserMedia({audio:false,video:constraints});
       if(closed||token!==epoch||document.hidden){incoming.getTracks().forEach(t=>t.stop());return;}
       stream=incoming;check();track=stream.getVideoTracks()[0];
-      track.onended=()=>{if(token===epoch){stop();status.textContent='Se desconectó la cámara. Se conservan las vistas tomadas.';}};
+      track.onended=()=>{if(token===epoch){if(stats)stats.events.disconnected++;stop();status.textContent='Se desconectó la cámara. Se conservan las vistas tomadas.';}};
       if(wide&&track.applyConstraints){
         const caps=track.getCapabilities?.()||{};
         const advanced=['focusMode','exposureMode','whiteBalanceMode'].filter(key=>caps[key]?.includes('continuous'))
@@ -530,6 +561,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
         status.textContent='Este navegador no ofrece foto directa. Usa el vídeo en una ruta nueva o importa fotos.';
         shoot=false;
       }else status.textContent='';
+      stats?.open(video.videoWidth,video.videoHeight,track.getSettings?.().frameRate);
       opening=false;refresh();void devices();
       if(shoot===true&&preview){
         if(videoMode())record();
@@ -538,7 +570,11 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
       timer=setInterval(monitor,105);monitor();
       refresh();
     }catch(e){
-      if(token===epoch){stop();status.textContent=cameraProblem(e);}
+      if(token===epoch){
+        const denied=['NotAllowedError','SecurityError'].includes(e.name);
+        if(stats)stats.events[denied?'denied':'unavailable']++;
+        stop();status.textContent=cameraProblem(e);
+      }
     }
   }
   async function toggleTorch(){
@@ -703,6 +739,8 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
         if(continuous&&!project.guide)guide.textContent='Guardando vista '+(viewCount()+1)+'…';
         const added=await project.append(file,direct?null:captured?.metadata||canvas,sample,continuous,direct?'sensor':'video',enhanced,aim);
         if(token!==epoch)return;
+        if(added)stats.write(direct?'sensor':'video',project.reference,performance.now()-started);
+        else stats.events.discarded++;
         if(!added){last=performance.now();status.textContent=project.retryReason||'Vista repetida. Desplázate un poco más.';return;}
         // Encoding and durable storage already consumed part of the interval.
         last=started;
@@ -723,6 +761,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
       showLast();
     }catch(e){
       if(token!==epoch)return;
+      if(stats)stats.events.errors++;
       if(shot?.next){shot.next.source.width=1;shot.next=null;}
       automatic=false;if(recorder?.state==='recording')recorder.stop();status.textContent=e.message;
     }
@@ -838,7 +877,10 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     if(!(files.length||clip||recorder||busy)||window.confirm('¿Cerrar y descartar la captura local?')){close();onDismiss?.();}
   }
   function background(){
-    if(document.hidden&&!nativeMode()){stop();status.textContent='Captura pausada. Activa la cámara para continuar.';}
+    if(document.hidden&&!nativeMode()&&(opening||stream)){
+      if(stats)stats.events.background++;
+      stop();status.textContent='Captura pausada. Activa la cámara para continuar.';
+    }
   }
   function close(){
     if(closed)return;
@@ -859,9 +901,9 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
   media?.addEventListener?.('devicechange',devices);
   dialog.showModal();
   if(preview)project.mount({dialog,header,heading,main,strip,aside,surface,footer,guide,torch,modes,
-    browse,connect,camera,resolution,diagnostics,stillLabel,burstLabel,how,tips,finish,shutter,stop,refresh,status});
+    browse,connect,camera,resolution,diagnostics,stats,stillLabel,burstLabel,how,tips,finish,shutter,stop,refresh,status});
   refresh();void devices();
   if(!preview)status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;
 }
-module.exports={open,captureDelay,sweepSample,assess,videoReference,trackPatches,photoArchive,archive,frameScore,encode};
+module.exports={open,cameraStats,captureDelay,sweepSample,assess,videoReference,trackPatches,photoArchive,archive,frameScore,encode};

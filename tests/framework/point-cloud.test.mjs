@@ -11,6 +11,7 @@ import {createHash} from 'node:crypto';
 import {archive,dimensions,orientation,packGaussians,depthSorter} from '../../packages/render-three/workers/GaussianReader.mjs';
 import {IndoorPlan} from '../../packages/render-three/src/IndoorPlan.mjs';
 import {Copc,Las} from 'copc';
+import {CloudGroup} from '../../packages/navigation-ui/CloudGroup.js';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 import {validateDocument} from '../../apps/api/server/validation.js';
 import {ply,las,lasHeader,lasSampler,frame} from '../../packages/render-three/workers/PointCloudReader.mjs';
@@ -405,6 +406,43 @@ test('ground, ceiling and author-defined barriers work independently of visible 
     assert.throws(()=>cloud.normalize({...s,...invalid}));
 });
 
+test('a guided inspection synchronizes late arrival, pause and speed without opening media or steering an XR head',()=>{
+  let selected=0,opened=0,moved=0;
+  const views=[{}, {cards:[{title:'Etiqueta local'}]}];
+  const clock={actor:'drone',phase:.2,rate:1.5,playing:true};
+  const settings={asset:'scan',shared:true,simulation:{actor:'drone',rate:.5},views};
+  const sample={route:'cloud',id:'scan',index:1,card:0,guide:true,pos:[0,0,1],target:[0,0,0],clock};
+  const session=panorama=>({id:'shared',hostId:'a',role:'participant',pollMs:100,serverTime:1000,
+    participants:[{id:'a',online:true,pose:{panorama,guideAt:800}}]});
+  let room=session(sample);
+  const sim={track:{duration:10},elapsed:0,config:settings.simulation,refresh(){},unfocus(){}};
+  const engine={settings,simulation:sim,contacts:{scale:1},camera:{position:new Vector3()},xr:{},follow(){moved++;}};
+  const group=Object.assign(Object.create(CloudGroup.prototype),{
+    engine,bar:{},session:()=>({room,user:'b'}),pins:new Map(),action:{setAttribute(){}},count:{},card:{},
+    ui:{index:()=>selected,stop(){},select(i,xr){assert(xr);selected=i;},media:{show(i,xr){assert(xr);assert.equal(i,0);opened++;}}},
+    marker:()=>({dest:new Vector3(),sprite:{position:new Vector3(),scale:{set(){}}}})
+  });
+  const tick=()=>group.update(.016);
+  tick();assert.equal(sim.elapsed,0);assert(group.card.hidden);
+  group.toggle();tick();assert.equal(selected,1);assert.equal(moved,0);
+  assert(Math.abs(sim.elapsed-2.375)<.1);assert.equal(sim.guideRate,1.5);assert.equal(sim.config.rate,.5);
+  assert.equal(opened,0);assert(!group.card.hidden);group.openCard();assert.equal(opened,1);
+  room=session({...sample,card:1,clock:{...clock,phase:.68,playing:false}});
+  tick();assert(!sim.playing&&Math.abs(sim.elapsed-6.8)<1e-6);
+  assert(group.card.hidden);group.openCard();assert.equal(opened,1);
+  engine.xr=null;tick();assert.equal(moved,1);
+  group.received-=cloud.guideTimeout;tick();assert(!group.following&&!group.guide);assert.equal(moved,1);
+  assert.equal(sim.guideRate,undefined);
+  room=session(sample);tick();assert(!group.following);group.toggle();
+  room={...room,authorityOnline:false};tick();assert(!group.following);
+  room={...session(sample),serverTime:7000};tick();assert(!group.guide);
+  room={...session(sample),id:'different',role:'host'};tick();assert(!group.leading&&!group.following);
+  assert(!cloud.presence(sample,false).clock);
+  assert.throws(()=>cloud.presence({...sample,clock:{...clock,actor:'other'}},true));
+  assert.throws(()=>cloud.presence({...sample,clock:{...clock,rate:3}},true));
+  assert(Math.abs(cloud.guideTime({...clock,phase:0},10,40,1,9.96)-9.996)<.001);
+});
+
 test('a shared cloud validates camera poses, filters captures and does not relay sensor metadata',()=>{
   const config=cloud.preset(),view=config.views[2];
   const raw={...view,route:'cloud',id:config.asset,index:2,guide:true,gps:[1,2],head:[1,2,3]};
@@ -583,6 +621,21 @@ test('photographic finish and anchored orientation survive project validation wi
     const dir=new Vector3(...stop.photo.up).cross(new Vector3(...stop.photo.right));
     assert(facing.normalize().dot(dir)>.999999);
   }
+});
+
+test('a moving Gaussian field adapts to sustained load, never to one spike or a stationary sort',()=>{
+  const governor=new MotionResolution();
+  let t=1;
+  const step=(dt,budget=16.7)=>governor.sample(t+=dt,true,true,budget);
+  step(16);step(90);for(let i=0;i<5;i++)assert.equal(step(16),1);
+  for(let i=0;i<2;i++)assert.equal(step(21),1);
+  assert.equal(step(21),.6875);
+  for(let i=0;i<12;i++)assert.equal(step(12.5),.6875);
+  assert.equal(governor.sample(t+=12,true,false,16.7),1);
+  for(let i=0;i<30;i++)assert.equal(step(25,33.3),1);
+  for(let i=0;i<20;i++)step(60,33.3);
+  assert.equal(governor.scale,.625);
+  assert.equal(governor.sample(t+=250,false,true,33.3),1);
 });
 
 test('motion resolution only reduces after sustained work and restores the still image',()=>{
@@ -768,9 +821,29 @@ test('opt-in navigation timing separates headset and screen and excludes pauses'
   log.sample(9080,'Pantalla');log.sample(9100,'Pantalla');
   log.sample(18000,'WebXR');log.sample(18012,'WebXR');
   assert.deepEqual(log.report(),[
-    {mode:'Pantalla',intervals:22,elapsedMs:500,medianMs:16,p95Ms:20,maxMs:160,over100Ms:1,blocked:1},
-    {mode:'WebXR',intervals:1,elapsedMs:12,medianMs:12,p95Ms:12,maxMs:12,over100Ms:0,blocked:0}
+    {mode:'Pantalla',intervals:22,elapsedMs:500,medianMs:16,p95Ms:20,maxMs:160,over100Ms:1,blocked:1,
+      budgetMs:16.7,overBudget:2,hz:null,estimatedMissed:null,samples:24,stereo:0,breaks:{interrupciones:1},renders:{}},
+    {mode:'WebXR',intervals:1,elapsedMs:12,medianMs:12,p95Ms:12,maxMs:12,over100Ms:0,blocked:0,
+      budgetMs:null,overBudget:null,hz:null,estimatedMissed:null,samples:2,stereo:0,breaks:{},renders:{}}
   ]);
+});
+
+test('navigation budgets split refresh changes, ignore repeated tracking loss and keep aggregate network timing',()=>{
+  const log=new NavigationLog(true);
+  log.sample(0,'Pantalla');log.rendered('foto');log.poll(50,75);
+  log.sample(33.31,'Pantalla');log.rendered('malla');log.poll(30,65);
+  log.sample(80,'WebXR',90,2);log.sample(113.33,'WebXR',90,2);
+  log.pause('seguimiento');log.pause('seguimiento');
+  log.sample(4500,'WebXR',90,2);log.sample(4511.1,'WebXR',90,2);
+  log.sample(5512,'WebXR',72,2);
+  const [mobile,fast,other]=log.report();
+  assert.equal(mobile.budgetMs,33.3);assert.equal(mobile.overBudget,1);
+  assert.deepEqual(mobile.renders,{foto:1,malla:1});
+  assert.deepEqual(mobile.network,{polls:2,totalMs:80,maxMs:50,guideSamples:2,maxGuideAgeMs:75});
+  assert.equal(fast.stereo,4);assert.equal(fast.estimatedMissed,2);
+  assert.equal(fast.p95Ms,33.3);assert.equal(fast.overBudget,1);
+  assert.deepEqual(fast.breaks,{seguimiento:1});assert.equal(other.hz,72);
+  assert.equal(other.p95Ms,null);assert.equal(other.intervals,0);
 });
 
 test('tap pairs ignore jitter, drags, long presses, a second finger and input changes',()=>{

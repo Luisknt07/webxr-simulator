@@ -427,6 +427,76 @@ test('shared board undo is atomic for each author and erased strokes cannot be e
  assert.deepEqual(cleared.data.items.map(item=>item.id),[boardId]);
 },true,true));
 
+test('duplicate writes survive reconnect, leases remain transient, and revocation precedes replay',()=>fixture(async({api,request,owner,room})=>{
+ const guest=await request('/api/studio/register',{username:'scan_guest',password:'Test-scan-guest-2026'});
+ const route='/api/studio/rooms/'+room.id,tool=route+'/workshop';
+ const join=role=>request('/api/studio/rooms/join',{code:room.code,role},guest.cookie);
+ const post=(body,cookie=guest.cookie)=>request(tool,body,cookie);
+ assert.equal((await join('participant')).status,200);
+ const create={action:'create',operationId:'create_block_1',item:{kind:'module',module:'block'}};
+ const responses=await Promise.all([post(create),post(create)]);
+ assert.deepEqual(responses.map(r=>r.status),[200,200]);
+ assert.equal(responses.filter(r=>r.data.replayed).length,1);
+ const {id,revision}=responses[0].data;
+ for(const {data} of responses){
+  assert.equal(data.id,id);assert.equal(data.items.length,1);assert.equal(data.revision,1);
+ }
+ const conflict=await post({...create,item:{kind:'board'}});
+ assert.equal(conflict.status,409);assert.equal(conflict.data.code,'room_operation_conflict');
+ const lock=await post({action:'lock',id});
+ assert.equal(lock.data.revision,revision);
+ assert.equal((await post({action:'lock',id},owner.cookie)).status,409);
+ const move={action:'transform',operationId:'move_block_2',id,token:lock.data.token,expectedRevision:1,
+  pose:{position:[1,1,-2],quaternion:[0,0,0,1]}};
+ const moved=await post(move);assert.equal(moved.data.revision,2);
+ const rejected=await post({...move,operationId:'different_move'});
+ assert.equal(rejected.status,409);assert.equal(rejected.data.code,'workshop_conflict');
+ assert.equal((await post({action:'release',id,token:move.token})).data.revision,2);
+ const action={type:'control',objectId:'drive',action:'start',operationId:'begin_check'};
+ const send=body=>request(route+'/action',body,guest.cookie);
+ const first=await send(action);assert.equal(first.status,200);
+ assert.equal((await request(route+'/leave',{},guest.cookie)).status,200);
+ assert.equal((await post(create)).status,403);
+ const late=await join('participant');
+ assert.equal(late.data.room.events.filter(e=>e.type==='action').length,1);
+ const retried=await send(action);
+ assert.equal(retried.data.sequence,first.data.sequence);assert.equal(retried.data.replayed,true);
+ const again=await post(create);
+ assert.equal(again.data.revision,2);assert.equal(again.data.id,id);
+ assert.deepEqual(again.data.items[0].position,[1,1,-2]);
+ const poll=await request(tool+'?since=2',undefined,owner.cookie);
+ assert(!poll.data.items);assert.deepEqual(poll.data.moving,[]);
+ assert.equal((await post({action:'lock',id})).status,200);
+ await join('observer');assert.equal((await post(create)).status,403);assert.equal((await send(action)).status,403);
+ assert.equal((await post({action:'lock',id},owner.cookie)).status,200);
+ const receipts=()=>api.studio.db.prepare('SELECT * FROM studio_room_receipts WHERE room_id=?').all(room.id);
+ assert.equal(receipts().length,3);assert(!JSON.stringify(receipts()).includes(move.token));
+ await request(route+'/close',{},owner.cookie);
+ assert.equal(receipts().length,0);assert.equal((await post(create)).status,404);
+},false,true));
+
+test('late arrivals get only the host clock and a local card index, leaving the guide clears it',()=>fixture(async({request,owner,room})=>{
+ const route='/api/studio/rooms/'+room.id;
+ const guest=await request('/api/studio/register',{username:'clock_guest',password:'Test-clock-guest-2026'});
+ const clock={actor:'drone',phase:.25,playing:false,rate:1.5};
+ const panorama={route:'cloud',id:'museum',index:0,guide:true,pos:[1,0,1],target:[0,0,0],clock,card:1};
+ const send=(cookie,values)=>request(route+'/pose',{position:[0,0,0],quaternion:[0,0,0,1],panorama:{...panorama,...values}},cookie);
+ assert.equal((await send(owner.cookie,{clock:{...clock,phase:2}})).status,400);
+ assert.equal((await send(owner.cookie,{card:12})).status,400);
+ assert.equal((await send(owner.cookie,{guideAt:1,url:'private',volume:.8,gps:[1,2]})).status,200);
+ const joined=await request('/api/studio/rooms/join',{code:room.code},guest.cookie);
+ const data=joined.data.room,lead=data.participants.find(p=>p.id===room.hostId).pose;
+ assert(lead.guideAt>1&&lead.guideAt<=data.serverTime);
+ assert.deepEqual(lead.panorama,panorama);
+ assert.equal((await send(guest.cookie,{})).status,200);
+ const poll=async()=> (await request(route,undefined,guest.cookie)).data.room;
+ const other=(await poll()).participants.find(p=>p.id!==room.hostId).pose;
+ assert(!other.guideAt&&!other.panorama.guide&&!other.panorama.clock&&other.panorama.card===undefined);
+ await request(route+'/leave',{},owner.cookie);
+ const after=await poll();assert(!after.authorityOnline);
+ assert(!after.participants.some(p=>p.id===room.hostId));assert.equal(after.revision,0);
+},false,true));
+
 test('workshop leases rotate per acquisition, hide authorization tokens, and reject a late release from a previous grab',()=>fixture(async({request,owner,room})=>{
  const route='/api/studio/rooms/'+room.id+'/workshop',created=await request(route,{action:'create',item:{kind:'module',module:'block'}},owner.cookie),id=created.data.id,first=await request(route,{action:'lock',id},owner.cookie),renewed=await request(route,{action:'lock',id,token:first.data.token},owner.cookie);assert.equal(renewed.data.token,first.data.token);assert.equal(renewed.data.leaseId,first.data.leaseId);const next=await request(route,{action:'lock',id},owner.cookie);assert.notEqual(next.data.token,first.data.token);assert.notEqual(next.data.leaseId,first.data.leaseId);assert.equal((await request(route,{action:'release',id,token:first.data.token},owner.cookie)).status,409);const state=await request(route,undefined,owner.cookie);assert.equal(state.data.moving[0].leaseId,next.data.leaseId);assert(!JSON.stringify(state.data).includes(next.data.token));await request(route,{action:'release',id,token:next.data.token},owner.cookie);assert.equal((await request(route,undefined,owner.cookie)).data.moving.length,0);
 }));

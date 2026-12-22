@@ -44,6 +44,30 @@ async function run() {
   const camera3d={route:'cloud',index:3,id:'museum',guide:true,pos:[.5,-.1,.78],target:[0,0,0]};
   await client.roomPose('room/1',{...pose,panorama:{...camera3d,gps:'private',head:[0,0,0],point:1}});
   assert.deepEqual(JSON.parse(requests.at(-1).options.body).panorama,camera3d);
+  const guideClock={actor:'drone',phase:.7,rate:1.5,playing:false};
+  await client.roomPose('room/1',{...pose,panorama:{...camera3d,clock:{...guideClock,volume:1},card:0,guideAt:1}});
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body).panorama,{...camera3d,clock:guideClock,card:0});
+
+  const attempts=[];
+  const resilient=new Function('fetch',code+'\nreturn new StudioClient();')(async(url,options)=>{
+    attempts.push(options.body);
+    if(attempts.length===2)return {ok:true,json:async()=>({sequence:8,replayed:true})};
+    if(attempts.length===4)return {ok:false,status:403,json:async()=>({code:'observer_readonly'})};
+    throw Error('Response lost');
+  });
+  resilient.user=current;resilient.capabilities={roomReceipts:true};
+  resilient.roomHealth={retries:0,rejected:0,interruptions:0};
+  const replay=()=>resilient.roomAction('scan',{type:'practice-command',action:'inspect'},()=>true);
+  assert.equal((await replay()).sequence,8);
+  assert.equal(attempts[0],attempts[1]);assert(JSON.parse(attempts[0]).operationId);
+  await assert.rejects(resilient.roomAction('scan',{type:'simulation',action:'pause'},()=>false));
+  assert.equal(attempts.length,3,'An abandoned room cannot retry');
+  await assert.rejects(replay(),error=>error.status===403);
+  assert.equal(attempts.length,4);assert.equal(resilient.roomHealth.rejected,1);
+  await assert.rejects(resilient.request('POST','/rooms/scan/workshop',{action:'lock'},{roomCurrent:()=>true}));
+  assert.equal(attempts.length,5);assert.equal(resilient.roomHealth.retries,1);
+  resilient.capabilities={};await assert.rejects(replay());
+  assert.equal(attempts.length,6,'Without durable acknowledgements, never retry');
   await client.saveRoom('room/1', {time: 3}, 2, 7);
   const request = requests[requests.length - 1];
   assert.equal(request.url, '/api/studio/rooms/room%2F1/state');

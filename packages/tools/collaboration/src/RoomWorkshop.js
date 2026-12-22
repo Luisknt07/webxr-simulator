@@ -398,7 +398,8 @@ export default class RoomWorkshop{
     if(!roomId||current?.url!==data.url)throw Error('El video cambió.');
     data.expectedRevision=current.revision;
    }
-   if(roomId)result=await this.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/workshop',{action,...data});
+   if(roomId)result=await this.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/workshop',{action,...data},
+     {roomCurrent:()=>generation===this.generation&&this.studio.room?.id===roomId&&!this.disposed&&!this.blocked});
    else{
     let items=JSON.parse(JSON.stringify(this.sessionItems));
     const index=items.findIndex(v=>v.id===data.id), surface=this.projectSurfaces.get(data.id)?.item;
@@ -479,6 +480,7 @@ export default class RoomWorkshop{
   }
   if(['distance','dimensions','area'].includes(mode)&&this.editable)this.onRequestMeter?.();
   if(mode!=='select'&&this.studio.beforeImmersiveMenuOpen)this.studio.beforeImmersiveMenuOpen();this.cancel();this.mode=mode;this.points=[];
+  this.view?.syncBenches?.();
   this.meter.path.reset();this.meter.hint='';this.meter.mouse=null;this.meter.last='';this.sketchPanel?.cursor.snap(null);
   if(mode==='select'||mode==='move'){this.xrTools.close();this.xrTools.detach();}
   if(this.meter.active&&!this.ctx.vrMode)this.ctx.desktopLook?.unlock?.();

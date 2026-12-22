@@ -117,6 +117,23 @@ test('projected players cut out overlapping 3D cards in front and keep the expos
  assert.strictEqual(browser.screens.get(item.id),screen,'Occlusion keeps the same player mounted.');
 });
 
+test('the first animation tick cannot undo an explicit play before the browser delivers its play event',async()=>{
+ const video=new EventTarget(),updates=[];
+ Object.assign(video,{readyState:0,currentTime:0,paused:true,playbackRate:1,
+  pause(){this.paused=true;},play(){this.paused=false;return Promise.resolve();}});
+ const item={id:'screen'},workshop={roomId:'one',canControlVideo:()=>true,videoTime:()=>0,
+  items:[item],async setPlayback(item,change){updates.push(change);}};
+ const player=new WorkshopVideoPlayback(workshop,item,video);
+ const playing=player.activate();
+ player.sync(item,4);
+ assert.equal(video.paused,false);
+ video.dispatchEvent(new Event('play'));await playing;await flush();
+ assert.deepEqual(updates,[{playing:true,time:0,rate:1}]);
+ player.sync({...item,playback:{playing:false,time:0,rate:1,updatedAt:8}},10);
+ assert(video.paused,'a later pause from the host must still apply');
+ player.dispose();
+});
+
 test('a late video receiver follows the room clock and can enable sound without changing shared playback',async()=>{
  const video=new EventTarget(); let userActivated=false, publishes=0;
  Object.assign(video,{currentTime:0,readyState:2,duration:60,paused:true,playbackRate:1,controls:true,muted:false,
@@ -560,6 +577,29 @@ test('watch follows the non-primary tracked wrist, supports opposite-hand rays, 
 
 test('board input respects intervening geometry and late room responses cannot populate another session',async()=>{
  const f=fixture();await f.w.create('board');const wall=new THREE.Mesh(new THREE.BoxBufferGeometry(2,2,.1),new THREE.MeshBasicMaterial());wall.position.set(0,1.6,-1);f.root.add(wall);f.scene.updateMatrixWorld(true);assert.equal(f.w.hit(f.controller,true),null,'A wall must block drawing on the board behind it.');f.root.remove(wall);wall.geometry.dispose();wall.material.dispose();assert(f.w.hit(f.controller,true));let resolve;f.studio.client.request=()=>new Promise(done=>resolve=done);f.studio.room={id:'first',role:'participant'};f.w.syncContext();const pending=f.w.poll();f.studio.room={id:'second',role:'participant'};f.w.syncContext();resolve({revision:9,items:[{id:'old-room'}]});await pending;assert.equal(f.w.items.length,0);assert.equal(f.w.roomId,'second');f.w.dispose();
+});
+
+test('the XR panel accepts two hits on the same ray immediately after opening and reuses the selected board',async()=>{
+ const f=fixture();await f.w.create('board');
+ const board=f.w.view.nodes.get(f.w.selectedId).node;
+ const ctx=f.studio.ctx;ctx.vrMode=true;ctx.renderer={xr:{getSession:()=>({visibilityState:'visible'}),getCamera:()=>ctx.camera}};
+ f.studio.roomPresentation={screenMaterial:{map:null}};
+ const watch=new XRWristConsole(f.studio);
+ try{
+  watch.tick(100);watch.press({object:watch.face.mesh,uv:{x:.5,y:.5}});watch.tick(110);
+  // No renderer pass between opening the wrist panel and the first hit.
+  const eye=ctx.camera.getWorldPosition(new THREE.Vector3());
+  const point=watch.panel.mesh.localToWorld(new THREE.Vector3(-.12,.10,0));
+  const ray=new THREE.Raycaster(eye,point.sub(eye).normalize());
+  for(const target of [1,2]){
+   const hit=ray.intersectObject(watch.panel.mesh)[0];
+   assert.equal(watch.region(hit),'0');
+   watch.press(hit);watch.tick(110+target*10);
+   assert.equal(watch.monitor,target);
+  }
+  assert(board.userData.boardTexture);
+  assert.equal(watch.video.material.map,board.userData.boardTexture);
+ }finally{watch.dispose();f.w.dispose();}
 });
 
 test('expanded wrist tools remain anchored while hands and view move and both hands can select the stable panel',()=>{
@@ -1118,6 +1158,15 @@ test('both demo boards expose one floor-mounted tape, independent sample sizes a
    const entry=w.view.nodes.get(schema.surfaces.itemId('board',objectId));
    const {bench,frame}=entry;
    assert(bench);assert.equal(bench.tape.parent,bench.root);
+   // A second pointer event can arrive before the next animation callback.
+   for(let i=0;i<3;i++){
+    w.controlPress({object:bench.pad});
+    assert.equal(w.mode,'distance');assert.equal(bench.pad.userData.workshopAction,'return-tape');
+    assert(bench.back.visible&&!bench.tape.visible);
+    w.controlPress({object:bench.lip});
+    assert.equal(w.mode,'select');assert.equal(bench.lip.userData.workshopAction,'tape');
+    assert(bench.tape.visible&&!bench.back.visible);
+   }
    assert(!frame.getObjectById(bench.tape.id));
    const origin=bench.root.getWorldPosition(new THREE.Vector3());
    assert(Math.abs(origin.y)<1e-6);assert.equal(Math.sign(2-origin.z),side);

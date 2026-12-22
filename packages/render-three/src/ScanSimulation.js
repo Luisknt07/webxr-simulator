@@ -215,7 +215,7 @@ export class ScanSimulation {
     this.yielding=!!this.plan&&Math.hypot(this.eye.x-this.pose.p.x,this.eye.z-this.pose.p.z)<.58&&
       this.eye.y>this.pose.p.y&&this.eye.y-this.pose.p.y<2.1;
     const running=this.playing&&!suspended&&!this.yielding;
-    if(running)this.elapsed=(this.elapsed+dt*s.rate)%this.track.duration;
+    if(running)this.elapsed=(this.elapsed+dt*(this.guideRate??s.rate))%this.track.duration;
     if(!frame&&!e.dirty&&!this.follow&&this.drawAt&&(!running||now<this.drawAt)&&this.suspended===suspended)return false;
     this.suspended=suspended;
     this.pose=this.track.sample(this.elapsed);

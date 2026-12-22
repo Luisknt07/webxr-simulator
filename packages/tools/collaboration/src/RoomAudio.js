@@ -13,7 +13,15 @@ function speakerTone(){
  * no live self-monitor, publication, upload, or stored profile recording. */
 export class RoomAudioCheck {
  constructor(options={}){this.options=options;this.status='idle';this.level=0;this.generation=0;this.durationMs=options.durationMs||3000;this.urlAPI=options.urlAPI||URL;}
- changed(){if(this.options.onChange)this.options.onChange(this);}
+ subscribe(listener){
+  if(!this.listeners)this.listeners=new Set();
+  this.listeners.add(listener);
+  return ()=>this.listeners.delete(listener);
+ }
+ changed(){
+  if(this.options.onChange)this.options.onChange(this);
+  if(this.listeners)for(const listener of this.listeners)listener(this);
+ }
  stopCapture(){clearTimeout(this.timer);clearInterval(this.meterTimer);this.level=0;if(this.stream){this.stream.getTracks().forEach(t=>t.stop());this.stream=null;}if(this.context){this.context.close().catch(()=>{});this.context=null;}}
  stopPlayback(){if(this.player){this.player.onended=null;this.player.pause();this.player.removeAttribute('src');this.player.load();this.player.remove();this.player=null;}if(this.playbackURL){this.urlAPI.revokeObjectURL(this.playbackURL);this.playbackURL=null;}this.playing=false;}
  cancel(){this.generation++;if(this.recorder){this.recorder.onstop=null;this.recorder.onerror=null;this.recorder.ondataavailable=null;if(this.recorder.state!=='inactive')this.recorder.stop();this.recorder=null;}this.stopCapture();this.stopPlayback();if(this.resultURL)this.urlAPI.revokeObjectURL(this.resultURL);this.resultURL=null;this.status='idle';this.error='';this.changed();}

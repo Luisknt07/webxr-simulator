@@ -92,31 +92,72 @@ export function roundCorners(route,plan){
 // Optional visit diagnostics. Use the unbounded animation clock, never
 // the clamped physics delta. Histograms stay the same size on long tours.
 export class NavigationLog {
-  constructor(){this.streams=new Map();}
-  pause(){this.last=null;}
-  sample(time,mode){
-    if(!this.streams.has(mode))this.streams.set(mode,{
-      bins:new Uint32Array(1001),intervals:0,elapsedMs:0,maxMs:0,over100Ms:0,blocked:0
+  constructor(compact=false){
+    this.streams=new Map();
+    this.screenBudget=compact?33.3:16.7;
+  }
+  pause(reason='interrupciones'){
+    // A hidden window or lost pose may last hundreds of callbacks.
+    if(this.last!=null)this.current.breaks[reason]=(this.current.breaks[reason]||0)+1;
+    this.last=null;
+  }
+  sample(time,mode,hz,eyes){
+    if(!Number.isFinite(time))return;
+    const xr=mode==='WebXR';
+    const rate=xr&&Number.isFinite(hz)&&hz>=24&&hz<=240?Math.round(hz*10)/10:null;
+    const key=rate?mode+rate:mode;
+    if(!this.streams.has(key))this.streams.set(key,{
+      mode,hz:rate,budget:xr?(rate?1000/rate:null):this.screenBudget,
+      bins:new Uint32Array(10001),intervals:0,elapsedMs:0,maxMs:0,over100Ms:0,blocked:0,
+      late:0,missed:0,stereo:0,samples:0,breaks:{},renders:{}
     });
-    const row=this.streams.get(mode);
+    const row=this.streams.get(key);
     if(this.last!=null&&row===this.current&&time>this.last){
       const ms=time-this.last;
       row.intervals++;row.elapsedMs+=ms;
       row.maxMs=Math.max(row.maxMs,ms);
       if(ms>100)row.over100Ms++;
-      row.bins[Math.min(1000,Math.round(ms))]++;
+      if(row.budget&&ms>row.budget)row.late++;
+      if(rate)row.missed+=Math.max(0,Math.round(ms/row.budget)-1);
+      row.bins[Math.min(10000,Math.round(ms*10))]++;
     }
+    row.samples++;if(xr&&eyes===2)row.stereo++;
     this.current=row;this.last=time;
+  }
+  poll(ms,age,health){
+    if(this.last==null||!Number.isFinite(ms))return;
+    const stats=this.current.network??={polls:0,totalMs:0,maxMs:0,guideSamples:0,maxGuideAgeMs:null};
+    stats.polls++;stats.totalMs+=ms;stats.maxMs=Math.max(ms,stats.maxMs);
+    if(health){
+      if(this.health!==health){this.health=health;this.counts={...health};}
+      for(const key of ['interruptions','retries','rejected']){
+        stats[key]=(stats[key]||0)+Math.max(0,health[key]-this.counts[key]);
+        this.counts[key]=health[key];
+      }
+    }
+    if(Number.isFinite(age)){
+      stats.guideSamples++;stats.maxGuideAgeMs=Math.max(stats.maxGuideAgeMs||0,Math.round(age));
+    }
+  }
+  rendered(layer){
+    if(this.last==null)return;
+    const {renders}=this.current;
+    renders[layer]=(renders[layer]||0)+1;
   }
   blocked(){if(this.current)this.current.blocked++;}
   report(){
-    return Array.from(this.streams,([mode,{bins,intervals,elapsedMs,maxMs,over100Ms,blocked}])=>{
+    return Array.from(this.streams.values(),row=>{
+      const {mode,hz,budget,bins,intervals,elapsedMs,maxMs,over100Ms,blocked,samples,stereo,breaks,renders}=row;
       const percentile=p=>{
+        if(!intervals)return null;
         let remaining=Math.ceil(p*intervals);
-        return bins.findIndex(n=>(remaining-=n)<=0);
+        return bins.findIndex(n=>(remaining-=n)<=0)/10;
       };
       return {mode,intervals,elapsedMs:Math.round(elapsedMs),medianMs:percentile(.5),
-        p95Ms:percentile(.95),maxMs:Math.round(maxMs),over100Ms,blocked};
+        p95Ms:percentile(.95),maxMs:intervals?Math.round(maxMs*10)/10:null,over100Ms,blocked,
+        budgetMs:budget?Math.round(budget*100)/100:null,overBudget:budget?row.late:null,
+        hz,estimatedMissed:hz?row.missed:null,samples,stereo,breaks:{...breaks},renders:{...renders},
+        ...(row.network?{network:{...row.network}}:{})};
     });
   }
 }

@@ -115,7 +115,7 @@ export default class ProjectPanoramas {
     this.nav.unlock();
     const photos=this.authored||[];
     this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,mixer:this.nav.mixer,room:ctx.editor.roomId,
-      session:()=>({room:ctx.studio.room,user:ctx.studio.client.user?.id}),
+      session:()=>({room:ctx.studio.room,user:ctx.studio.client.user?.id,health:ctx.studio.client.roomHealth}),
       onClose:()=>{this.viewer=null;ctx.input?.reset?.();},
       onPhoto:id=>{
         const index=photos.findIndex(p=>p.id===id);

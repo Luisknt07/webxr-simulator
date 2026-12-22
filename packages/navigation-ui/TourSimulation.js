@@ -5,7 +5,7 @@ const rates=[.25,.5,1,1.5,2];
 const speedLabel=rate=>String(rate).replace('.',',')+'×';
 const time=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 
-export function simulationPanel({header,scene,options,data,engine,edit,notice,stop}){
+export function simulationPanel({header,scene,options,data,engine,edit,notice,stop,local}){
   const sim=()=>engine()?.simulation;
   const button=action(header,'En vivo',()=>expand(panel.hidden),'scan-live');
   const panel=node(scene,'section',undefined,'scan-director');
@@ -18,16 +18,16 @@ export function simulationPanel({header,scene,options,data,engine,edit,notice,st
   const elapsed=node(timebar,'span','0:00'),range=node(timebar,'input'),duration=node(timebar,'span');
   Object.assign(range,{type:'range',min:0,max:1000,step:1,name:'simulation-time'});
   range.setAttribute('aria-label','Instante de la simulación');
-  range.oninput=()=>{sim().seek(range.valueAsNumber/1000);update(true);};
+  range.oninput=()=>{local();sim().seek(range.valueAsNumber/1000);update(true);};
   const controls=node(panel,'div',undefined,'scan-director-controls');
-  const play=action(controls,'Pausar',()=>{sim().toggle();update(true);},'primary scan-live-play');
+  const play=action(controls,'Pausar',()=>{local();sim().toggle();update(true);},'primary scan-live-play');
   const rate=action(controls,'1×',()=>{
-    data.simulation.rate=rates.find(speed=>speed>data.simulation.rate)??rates[0];
+    local();data.simulation.rate=rates.find(speed=>speed>data.simulation.rate)??rates[0];
     if(tempo)tempo.value=data.simulation.rate;
     update(true);
   },'scan-live-rate');
   rate.setAttribute('aria-label','Cambiar velocidad de simulación');
-  const follow=action(controls,'Enfocar',()=>{stop();sim().focus();update(true);},'scan-live-focus');
+  const follow=action(controls,'Enfocar',()=>{local();stop();sim().focus();update(true);},'scan-live-focus');
   follow.title='Seguir con el objetivo sin cambiar de posición';
   const trace=action(controls,'Ver ruta',()=>{sim().displayTrace(!sim().analysis);update(true);},'scan-live-trace');
   function expand(open){
@@ -60,12 +60,12 @@ export function simulationPanel({header,scene,options,data,engine,edit,notice,st
     if(feedback.textContent!==note)feedback.textContent=note;
     if(!valid||panel.hidden)return;
     title.textContent=cloud.actors[config.actor];
-    status.textContent=live.yielding?'Cediendo el paso':(live.playing?live.pose.speed*config.rate:0).toFixed(2)+' m/s · '+live.track.length.toFixed(1)+' m';
+    status.textContent=live.yielding?'Cediendo el paso':(live.playing?live.pose.speed*(live.guideRate??config.rate):0).toFixed(2)+' m/s · '+live.track.length.toFixed(1)+' m';
     if(live.analysis&&live.returns)status.textContent=live.range==null?'Sin eco central':'Eco central ≈ '+live.range.toFixed(1)+' m';
     elapsed.textContent=time(live.elapsed);duration.textContent=time(live.track.duration);
     range.value=Math.round(live.phase*1000);
     play.textContent=live.playing?'Pausar':'Reproducir';
-    rate.textContent=speedLabel(config.rate);
+    rate.textContent=speedLabel(live.guideRate??config.rate);
     follow.textContent=live.follow?'Volver':'Enfocar';
     follow.setAttribute('aria-pressed',String(!!live.follow));
     trace.setAttribute('aria-pressed',String(!!live.analysis));

@@ -55,7 +55,7 @@ class CloudXR {
       this.eyes=null;this.engine.gaussians?.axis.setScalar(0);
       this.tracked=false;this.lastHead=null;this.dwell=null;this.dwellFired=false;
       this.pointed.clear();this.rays.clear();this.engine.drive.reset();
-      this.engine.recording?.pause();this.waitForNeutral=true;
+      this.engine.recording?.pause('seguimiento');this.waitForNeutral=true;
     };
   }
   start(){
@@ -117,10 +117,11 @@ class CloudXR {
     if(this.engine.settings.views.length>1)options.push(['‹ Anterior',()=>this.ui.step(-1)],['Siguiente ›',()=>this.ui.step(1)]);
     const group=this.ui.group;
     if(group?.roomId&&(group.guide||group.host))extra.push([group.host?(group.leading?'Dejar guía':'Guiar'):(group.following?'Explorar':'Seguir'),()=>group.toggle()]);
+    if(group?.hasCard())extra.push(['Ver ficha',()=>group.openCard()]);
     extra.unshift([this.engine.flying?'Caminar':'Volar',()=>{if(!this.ui.flight())this.engine.nextNotice=performance.now()+1800;}]);
     const sim=this.engine.simulation;
     if(sim?.track&&!sim.hidden){
-      const button=[sim.playing?'Pausar':'Animar',()=>sim.toggle()];
+      const button=[sim.playing?'Pausar':'Animar',()=>{group?.release();sim.toggle();}];
       if(extra.length<4)extra.unshift(button);else options.push(button);
     }
     // Keep the gaze targets for previous/next stationary as media change.

@@ -33,22 +33,24 @@ function saveFile(file){
 function navigationRecorder(parent,getEngine){
   const box=node(parent,'details',undefined,'scan-diagnostics');
   node(box,'summary','Prueba de navegación');
-  const info=node(box,'p','Inicia el registro, recorre el lugar y vuelve aquí para detenerlo. Solo guarda tiempos de cuadro y avisos de paso bloqueado durante esta visita.');
+  const info=node(box,'p','Inicia el registro, recorre el lugar y vuelve aquí para detenerlo. Registra tiempos, capas dibujadas e interrupciones. Los resultados se quedan en este dispositivo.');
   let report;
   const toggle=action(box,'Iniciar registro',()=>{
     const engine=getEngine();
     if(!engine)return;
     if(!engine.recording){
-      engine.recording=new NavigationLog();
+      engine.recording=new NavigationLog(engine.mobile);
       toggle.textContent='Detener y ver resultados';download.hidden=true;
       info.textContent='Registro activo. Puedes cerrar los ajustes y entrar en RV. Detén el registro antes de salir del recorrido.';
     }else{
-      report=engine.recording.report();engine.recording=null;
+      report=engine.recording.report().filter(r=>r.intervals);engine.recording=null;
       toggle.textContent='Iniciar otro registro';download.hidden=!report.length;
       info.textContent=report.map(r=>[
-        r.mode+' · '+Math.round(r.elapsedMs/1000)+' s', 'Mediana '+r.medianMs+' ms',
-        'P95 '+r.p95Ms+' ms', 'Máximo '+r.maxMs+' ms',r.over100Ms+' intervalos de más de 100 ms',
-        r.blocked+' avisos de paso bloqueado'
+        r.mode+(r.hz?' '+r.hz+' Hz':'')+' · '+Math.round(r.elapsedMs/1000)+' s',
+        'Mediana '+r.medianMs+' ms', 'P95 '+(r.p95Ms===1000?'≥ ':'')+r.p95Ms+' ms', 'Máximo '+r.maxMs+' ms',
+        r.budgetMs?r.overBudget+' de '+r.intervals+' por encima de '+r.budgetMs+' ms':'Frecuencia sin informar',
+        r.hz?r.estimatedMissed+' refrescos perdidos estimados':r.over100Ms+' intervalos de más de 100 ms',
+        Object.values(r.breaks).reduce((sum,n)=>sum+n,0)+' interrupciones',r.blocked+' avisos de paso bloqueado'
       ].join(' · ')).join(' / ')||'Sin cuadros registrados.';
     }
     toggle.setAttribute('aria-pressed',String(!!engine.recording));
@@ -91,7 +93,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   node(help,'p','En Caminar o Volar, apunta con el ratón o toca una vez para ver el avance. Haz doble clic o doble toque para ir. Toca de nuevo o pulsa Esc para frenar. En Movimiento y controles puedes ajustar el alcance y elegir teletransporte inmediato.');
   if(data.immersive&&!edit)node(help,'p','RV en visores compatibles · Apunta y pulsa el gatillo o haz una pinza. El mando izquierdo desplaza y el derecho gira por pasos y ajusta la altura en vuelo. Sin mandos, mira un botón durante 1,4 segundos.');
   if(data.indoor)node(help,'p','Interior · El plano indica tu posición y orientación. Marca una zona clara y confirma para caminar. En RV puedes agacharte y usar el mando izquierdo para avanzar a nivel del suelo.');
-  if(session&&data.shared)node(help,'p','En sala grupal se comparte la posición virtual en la captura. Sigue al anfitrión o muévete para explorar por tu cuenta. En RV solo se siguen las paradas.');
+  if(session&&data.shared)node(help,'p','En sala grupal se comparte la posición virtual en la captura. Sigue al anfitrión para sincronizar las paradas y la simulación. Abre sus fichas cuando quieras. Muévete para explorar por tu cuenta. En RV solo se siguen las paradas.');
   node(help,'p','Toca un punto sobre el modelo para ver fotos, vídeos o panoramas y escuchar la guía. En RV apunta al punto con el mando o la mirada. En Multimedia tienes también la lista completa de esta vista.');
   if(edit||data.simulation)node(help,'p','En vivo permite pausar, mover el tiempo, ver la ruta y seguir el movimiento con la cámara. Pulsa Volver o mueve la vista para retomar el control.');
   const credits=node(help,'a',sample?sample.credit+' · CC BY 4.0 · Créditos':'Créditos de los lectores 3D');
@@ -511,7 +513,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   visible.onchange=()=>engine.exhibits.toggle(visible.checked);
   navigationRecorder(options,()=>engine);
   const grade=lightRoom(options,data,()=>engine,edit);
-  const director=simulationPanel({header,scene,options,data,engine:()=>engine,edit,notice:message,stop});
+  const director=simulationPanel({header,scene,options,data,engine:()=>engine,edit,notice:message,stop,local:()=>group?.release()});
   const row=node(options,'label',undefined,'scan-check');
   row.hidden=!edit&&!data.views.some(v=>v.photo);
   const enhance=node(row,'input');enhance.type='checkbox';enhance.checked=data.enhance!==false;enhance.name='cloud-photos';
@@ -732,7 +734,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     if(candidate!==current){current=candidate;renderViews();}
   }
   function release(){
-    cancelAim();releaseStick();engine?.recording?.pause();
+    cancelAim();releaseStick();engine?.recording?.pause(document.hidden?'fondo':'foco');
     if(engine?.transferring)engine.interrupt();
     engine?.clearMovement();stop();
   }
@@ -816,7 +818,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     engine.drive.transfer=transfer.value;
     media.attach(engine);
     if(session&&data.shared&&!edit)group=new CloudGroup(scene,engine,session,{
-      index:()=>current,stop,select:(index,immersive)=>{
+      media,index:()=>current,stop,select:(index,immersive)=>{
         current=index;renderViews();
         if(immersive&&cursor()){if(data.indoor&&engine.onFoot)engine.navigate(cursor());else engine.fly(cursor(),false);}
       }

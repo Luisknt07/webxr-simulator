@@ -32,9 +32,9 @@ vec3 develop(vec3 c){
 export class MotionResolution {
   constructor(){this.reset();}
   reset(){
-    this.scale=1;this.last=0;this.count=0;this.ms=0;
+    this.scale=1;this.last=0;this.count=0;this.ms=0;this.slow=this.slowMs=0;
   }
-  sample(now,rendering,enabled){
+  sample(now,rendering,enabled,fieldBudget=0){
     const elapsed=now-this.last;
     if(!enabled||!rendering){
       if(!enabled||elapsed>=240)this.reset();
@@ -42,13 +42,31 @@ export class MotionResolution {
     }
     if(this.last&&elapsed>0&&elapsed<=150){
       this.count++;this.ms+=elapsed;
-      if(this.count>=14&&this.ms>=410){
+      if(fieldBudget){
+        // Dense splats are fill-rate bound. Confirm overload across several
+        // moving frames, then resize once rather than stair-stepping through
+        // several expensive framebuffer allocations on a two-second move.
+        if(elapsed>fieldBudget+.5){
+          this.slow++;this.slowMs+=elapsed;
+        }else this.slow=this.slowMs=0;
+        // A run of slow frames can straddle the recovery window.
+        if(this.slow>=3){
+          const target=this.scale*Math.sqrt(.6*fieldBudget*this.slow/this.slowMs);
+          this.scale=Math.max(.625,Math.floor(target*16)/16);
+          this.count=this.ms=this.slow=this.slowMs=0;
+        }else if(this.count>=18){
+          if(!this.slow&&this.ms/this.count<fieldBudget*.55&&this.scale<1){
+            this.scale=Math.min(1,this.scale+.0625);
+          }
+          this.count=this.ms=0;
+        }
+      }else if(this.count>=14&&this.ms>=410){
         const mean=this.ms/this.count;
         if(mean>24)this.scale=Math.max(.625,this.scale-.125);
         else if(mean<18)this.scale=Math.min(1,this.scale+.125);
         this.count=this.ms=0;
       }
-    }else this.count=this.ms=0;
+    }else this.count=this.ms=this.slow=this.slowMs=0;
     this.last=now;return this.scale;
   }
 }

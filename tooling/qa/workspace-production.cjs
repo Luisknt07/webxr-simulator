@@ -62,7 +62,7 @@ async function withBrowser(fixture, report, action) {
     const call = (callback, ...args) => evaluate('(' + callback.toString() + ')(' + args.map(value => JSON.stringify(value)).join(',') + ')');
     const screenshot = async name => { await delay(150); const result = await send('Page.captureScreenshot', {format: 'png'}), filename = path.join(OUTPUT, name + '.png'); fs.writeFileSync(filename, Buffer.from(result.data, 'base64')); report.screenshots.push(filename); };
     await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable');
-    if(fixture.traceRoomTransport)await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__qaMediaRequests=[];window.__qaPeerConnections=[];const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=constraints=>{window.__qaMediaRequests.push({constraints,stack:new Error().stack});return gum(constraints);};const PC=window.RTCPeerConnection;window.RTCPeerConnection=class extends PC{constructor(...args){super(...args);window.__qaPeerConnections.push(this);}};`});
+    if(fixture.traceRoomTransport)await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===window.top){window.__qaMediaRequests=[];window.__qaPeerConnections=[];const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=constraints=>{window.__qaMediaRequests.push({constraints,stack:new Error().stack});return gum(constraints);};const PC=window.RTCPeerConnection;window.RTCPeerConnection=class extends PC{constructor(...args){super(...args);window.__qaPeerConnections.push(this);}};}`});
     try { return await action({send, evaluate, call, until, screenshot}); }
     catch (error) { await screenshot('failure').catch(() => {}); report.pageText = await evaluate('document.body.innerText.slice(-10000)').catch(() => 'unavailable'); throw error; }
   } finally {
@@ -81,6 +81,20 @@ async function withBrowser(fixture, report, action) {
     if (chrome && chrome.exitCode === null) chrome.kill();
     await delay(1000); cleanup(profile);
   }
+}
+async function isolateDemoVideo(b){
+  // The demo's YouTube document is outside this local collaborative test.
+  // Only replace its iframe. The HTTPS page and the other media
+  // still use the real browser and the fixture server.
+  await b.send('Page.addScriptToEvaluateOnNewDocument',{source:`
+    if(window===window.top){
+      const proto=HTMLIFrameElement.prototype,src=Object.getOwnPropertyDescriptor(proto,'src');
+      Object.defineProperty(proto,'src',{...src,set(url){
+        const u=new URL(url,document.baseURI);
+        const video=u.origin==='https://www.youtube-nocookie.com' && u.pathname.startsWith('/embed/');
+        src.set.call(this,video?'data:text/html,<title>Video local de prueba</title>':url);
+      }});
+    }`});
 }
 async function completeAvatarOnboarding(browser,base='human-m04',options={}){
  const first=await browser.evaluate('context.studio.needsAvatarSetup()');if(!first&&!await browser.evaluate('context.studio.avatarSession'))return false;
@@ -152,5 +166,5 @@ async function run(options = {}) {
   catch (error) { report.passed = false; report.failure = error.stack || String(error); throw error; }
   finally { report.completedAt = new Date().toISOString(); report.serverErrors = fixture.errors; fs.writeFileSync(path.join(OUTPUT, 'report.json'), JSON.stringify(report, null, 2)); await fixture.close(); }
 }
-module.exports = {run, request, startFixture, withBrowser, completeAvatarOnboarding};
+module.exports = {run, request, startFixture, withBrowser, completeAvatarOnboarding, isolateDemoVideo};
 if (require.main === module) { const flag = process.argv.indexOf('--expected-workspace-sha256'); run({expectedWorkspaceSha256: flag < 0 ? null : process.argv[flag + 1]}).catch(error => { console.error(error); process.exitCode = 1; }); }

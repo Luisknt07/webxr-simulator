@@ -95,7 +95,8 @@ class ProjectAccess {
     const checkpointBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(state AS BLOB))),0) AS n FROM studio_checkpoints WHERE user_id=?').get(userId).n;
     const progressBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(value AS BLOB))),0) AS n FROM studio_progress WHERE user_id=?').get(userId).n;
     const roomBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(state AS BLOB))),0) AS n FROM studio_rooms WHERE host_id=?').get(userId).n + this.db.prepare('SELECT COALESCE(SUM(length(CAST(w.state AS BLOB))),0) AS n FROM studio_room_workshops w JOIN studio_rooms r ON r.id=w.room_id WHERE r.host_id=?').get(userId).n;
-    const roomEventBytes = this.db.prepare('SELECT COALESCE(SUM(length(CAST(e.payload AS BLOB))),0) AS n FROM studio_room_events e JOIN studio_rooms r ON r.id=e.room_id WHERE r.host_id=?').get(userId).n;
+    const receiptBytes = this.db.prepare('SELECT COALESCE(SUM(e.bytes),0) AS n FROM studio_room_receipts e JOIN studio_rooms r ON r.id=e.room_id WHERE r.host_id=?').get(userId).n;
+    const roomEventBytes = receiptBytes + this.db.prepare('SELECT COALESCE(SUM(length(CAST(e.payload AS BLOB))),0) AS n FROM studio_room_events e JOIN studio_rooms r ON r.id=e.room_id WHERE r.host_id=?').get(userId).n;
     const profile = this.db.prepare('SELECT length(CAST(COALESCE(image,\'\') || avatar || preferences AS BLOB)) AS n FROM studio_users WHERE id=?').get(userId);
     const journalBytes = this.service.practices?.journalBytes?.(userId) || 0;
     const usedBytes = documentBytes + telemetryBytes + assetBytes + checkpointBytes + progressBytes + roomBytes + roomEventBytes + journalBytes + (profile && profile.n || 0);
@@ -410,7 +411,7 @@ class ProjectAccess {
     return this.publicCatalog().scenes.some(scene => scene.id === sceneId);
   }
   _deleteRoomRows(roomId) {
-    for (const table of ['studio_workshop_locks','studio_room_workshops','studio_locks','studio_room_events','studio_members']) this.db.prepare('DELETE FROM ' + table + ' WHERE room_id=?').run(roomId);
+    for (const table of ['studio_workshop_locks','studio_room_workshops','studio_locks','studio_room_events','studio_room_receipts','studio_members']) this.db.prepare('DELETE FROM ' + table + ' WHERE room_id=?').run(roomId);
     this.db.prepare('DELETE FROM studio_rooms WHERE id=?').run(roomId);
   }
   _deleteProjectRows(projectId) {

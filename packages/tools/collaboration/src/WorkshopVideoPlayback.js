@@ -7,6 +7,9 @@ export default class WorkshopVideoPlayback {
     this.item = item;
     this.video = video;
     this.desktop = desktop;
+    // A fresh monitor has no playback command. The browser can set paused
+    // to false one frame before dispatching "play" to the room.
+    this.lastState = 'initial';
     this.onMediaChange = () => this.publish();
     for (const event of mediaEvents) video.addEventListener(event, this.onMediaChange);
   }

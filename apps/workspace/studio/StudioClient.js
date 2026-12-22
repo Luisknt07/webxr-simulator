@@ -9,6 +9,20 @@ export default class StudioClient {
 
   async request(method, path, body, options = {}) {
     let response; const identity = this.user && this.user.id;
+    // Use one immutable payload for both attempts. Older servers do not
+    // advertise durable acknowledgements, so never replay against them.
+    if(method==='POST'&&this.capabilities?.roomReceipts&&identity&&options.roomCurrent&&
+        !options.retry&&/^\/rooms\/[^/]+\/(workshop|action)$/.test(path)&&
+        body.type!=='pose-object'&&!['lock','release'].includes(body.action)&&globalThis.crypto?.randomUUID){
+      const payload=JSON.parse(JSON.stringify({...body,operationId:body.operationId??crypto.randomUUID()}));
+      const attempt=()=>this.request(method,path,payload,{...options,retry:true});
+      try{return await attempt();}
+      catch(error){
+        if(error.code!=='room_transport'||identity!==this.user?.id||!options.roomCurrent())throw error;
+        if(this.roomHealth)this.roomHealth.retries++;
+        return attempt();
+      }
+    }
     // A stalled connection must not hold the polling loop or the ordered
     // action queue forever. The signal also covers reading the response body.
     const signal = path.startsWith('/rooms/') && typeof AbortSignal !== 'undefined' && AbortSignal.timeout
@@ -19,10 +33,13 @@ export default class StudioClient {
         keepalive: path === '/progress' && method === 'PUT',
         headers: Object.assign({Accept: 'application/json'}, body === undefined ? {} : options.binary?{'Content-Type':'application/octet-stream','X-Asset-Mime':body.type}:{'Content-Type': 'application/json'}, expected),
         body: body === undefined ? undefined : options.binary?body:JSON.stringify(body)});
-    } catch (_) { throw new Error('No se pudo conectar con Studio. Comprueba que el servidor siga ejecutándose.'); }
+    } catch (_) {
+      throw Object.assign(new Error('No se pudo conectar con Studio. Comprueba que el servidor siga ejecutándose.'),{code:'room_transport'});
+    }
     let result;
     try { result = await response.json(); }
     catch (_) {
+      if(options.retry&&response.ok)throw Object.assign(new Error('Se interrumpió la respuesta de la sala.'),{code:'room_transport'});
       if (signal?.aborted) throw new Error('La sala tardó en responder. Comprueba tu conexión.');
       throw new Error('Este servidor no ofrece cuentas de Studio. Inicia la aplicación con npm.cmd start.');
     }
@@ -30,6 +47,7 @@ export default class StudioClient {
       const detail = result && result.error;
       const error = new Error(typeof detail === 'string' ? detail : detail && detail.message || 'No se pudo completar la operación.');
       error.status = response.status;
+      if(options.roomCurrent?.()&&this.roomHealth)this.roomHealth.rejected++;
       error.code = result && result.code;
       if ((error.code === 'session_changed' || error.status === 401 && this.user) && identity === (this.user && this.user.id) && this.onSessionChange) this.onSessionChange(error);
       throw error;
@@ -100,7 +118,10 @@ export default class StudioClient {
     let query = '?after=' + after;
     if (Number.isSafeInteger(revision)) query += '&revision=' + revision;
     if (chatAfter !== undefined) query += '&chatAfter=' + encodeURIComponent(chatAfter);
-    return (await this.request('GET', '/rooms/' + encodeURIComponent(id) + query)).room;
+    const start=performance.now();
+    const {room}=await this.request('GET', '/rooms/' + encodeURIComponent(id) + query);
+    room.pollMs=Math.round(performance.now()-start);
+    return room;
   }
   async roomPose(id, pose) {
     // HTTP backs up the head and wrists and checks reach before a grab.
@@ -110,7 +131,9 @@ export default class StudioClient {
     if(pose.panorama){
       const {route,index,id,point,guide}=pose.panorama;
       presence.panorama=route==='cloud'
-        ? {route,index,id,guide,pos:pose.panorama.pos,target:pose.panorama.target}
+        ? {route,index,id,guide,pos:pose.panorama.pos,target:pose.panorama.target,
+            ...(guide&&pose.panorama.clock?{clock:{actor:pose.panorama.clock.actor,phase:pose.panorama.clock.phase,rate:pose.panorama.clock.rate,playing:pose.panorama.clock.playing}}:{}),
+            ...(guide&&Number.isInteger(pose.panorama.card)?{card:pose.panorama.card}:{})}
         : {route,index,id,point,guide};
     }
     for (const side of ['left', 'right']) {
@@ -119,7 +142,7 @@ export default class StudioClient {
     }
     return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/pose', presence);
   }
-  async roomAction(id, action) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/action', action); }
+  async roomAction(id, action,roomCurrent) { return this.request('POST', '/rooms/' + encodeURIComponent(id) + '/action', action,{roomCurrent}); }
   async saveRoom(id, state, expectedRevision, appliedSequence = 0) {
     return this.request('PUT', '/rooms/' + encodeURIComponent(id) + '/state', {state, expectedRevision, appliedSequence});
   }
@@ -148,6 +171,7 @@ export class StudioRoomConnection {
     this.active = true;
     this.room = room;
     this.sequence = room.stateSequence;
+    const health=this.client.roomHealth={retries:0,rejected:0,interruptions:0};
     this.failures = 0;
     this.pending = Promise.resolve();
     const generation = this.generation, current = () => this.isCurrent(generation, room.id);
@@ -206,6 +230,7 @@ export class StudioRoomConnection {
         this.failures = 0;
       } catch (error) {
         if (!current()) return;
+        if(!this.failures)health.interruptions++;
         this.failures = Math.min(5, (this.failures || 0) + 1);
         this.onError(error);
         if (!current()) return;
@@ -230,7 +255,7 @@ export class StudioRoomConnection {
     const generation = this.generation;
     const request = this.pending.catch(() => {}).then(async () => {
       this.assertCurrent(generation, roomId);
-      const result = await this.client.roomAction(roomId, action);
+      const result = await this.client.roomAction(roomId, action,()=>this.isCurrent(generation,roomId));
       this.assertCurrent(generation, roomId);
       return result;
     });

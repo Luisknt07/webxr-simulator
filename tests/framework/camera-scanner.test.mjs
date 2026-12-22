@@ -27,6 +27,20 @@ const {assess,trackPatches}=scanner;
 const {project,raster,nearest,measure,csv}=inspector;
 const camera={width:400,height:300,eye:[1,2,3],right:[1,0,0],up:[0,1,0],forward:[0,0,-1],intrinsics:[220,225,200,150]};
 
+test('camera timing separates video and sensor and retains only aggregate data for this open session',()=>{
+  const stats=scanner.cameraStats();
+  assert.deepEqual(stats.report().writes,[]);assert.equal(stats.report().video,null);
+  stats.open(320,240,29.971);stats.events.disconnected++;
+  const ref={width:320,height:240,pixels:'secret',gps:[1,2],deviceId:'id',name:'file'};
+  for(let n=0;n<19;n++)stats.write('video',ref,31);
+  stats.write('video',ref,550);stats.write('sensor',{width:4080,height:3000},12400);
+  const result=stats.report();stats.events.disconnected++;
+  assert.equal(result.events.disconnected,1);assert.equal(result.video.nominalFps,30);
+  assert.deepEqual(result.writes,[{source:'video',width:320,height:240,count:20,p95Ms:30,maxMs:550},
+    {source:'sensor',width:4080,height:3000,count:1,p95Ms:10000,maxMs:12400}]);
+  assert(!/secret|gps|deviceId|file/.test(JSON.stringify(result)));
+});
+
 test('framing rejects flat, dark, overexposed, repeated and unrelated frames, and tracks a lateral step',()=>{
   function pixels(dx=0,dy=0,seed=17){
     return Uint8Array.from({length:128*80},(_,i)=>{

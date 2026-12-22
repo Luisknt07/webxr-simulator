@@ -633,7 +633,7 @@ Para probar la compilación actual, ejecutar `npm.cmd run test:web-loading -- --
 1. Abre **Apartamento Kirkland**. Entra en **☰ → Vista y controles → Prueba de navegación** y pulsa **Iniciar registro**. Cierra los ajustes. Si vas a usar un visor, entra en RV tras iniciar el registro.
 2. Gira sin avanzar. Pasa por la puerta, rodea la mesa, abre una audioguía, camina mientras suena y ciérrala. Abre y cierra un panorama. Cambia entre caminar y volar. Vuelve a **Inicio** y repite durante diez minutos. En RV comprueba también la pinza, el gatillo, el giro por pasos y la recuperación del seguimiento.
 3. Sal de RV sin cerrar el recorrido. En el mismo panel pulsa **Detener y ver resultados** y luego **Descargar resultados**. Anota aparte equipo, navegador, parada y cualquier atasco, giro involuntario o cierre. El registro se queda en memoria hasta iniciar otro o cerrar la visita. El archivo local `navegacion.json` contiene solo métricas agregadas.
-4. Compara **Pantalla** y **WebXR** por separado. Se miden los intervalos entre llamadas de animación en primer plano, antes de limitar el paso de física. La mediana y el percentil 95 se redondean a milisegundos y se agrupan hasta 1000 ms. El máximo conserva las pausas mayores. Un aviso de paso bloqueado indica un obstáculo o una ruta invalidada. Distingue esos avisos de los intervalos de más de 100 ms al revisar la fluidez.
+4. Compara **Pantalla** y **WebXR** por separado. Se miden los intervalos entre llamadas de animación en primer plano, antes de limitar el paso de física. La mediana y el percentil 95 se redondean a décimas de milisegundo y se agrupan hasta 1000 ms. El máximo conserva las pausas mayores. Un aviso de paso bloqueado indica un obstáculo o una ruta invalidada. Distingue esos avisos de los intervalos de más de 100 ms al revisar la fluidez.
 
 Para comprobar el visor compilado usa `npm.cmd run test:web-loading -- --tours`. Con `--tours --endurance` se repite la ruta del apartamento durante al menos diez minutos en Chrome con pantalla táctil emulada. El informe se guarda en `data/qa-studio/tour-loading-*.json`. La prueba completa `npm.cmd run test:web-loading` incluye mandos, pinza, mirada y pérdida de seguimiento simulados. El criterio de aceptación en los equipos físicos es completar la ruta sin cierres ni desplazamientos al girar la vista.
 
@@ -648,6 +648,41 @@ El 20 de diciembre de 2026 se probó la compilación `8fc80b47fe2b` en Chrome pa
 | Kirkland a 390 × 844 | 610,321 s | 15 | 4 / 4 ms | 26 | 208 ms | 0 |
 
 Cada vuelta recorrió las seis paradas, abrió y cerró el panorama y regresó al comedor. El registro también incluye la comprobación del doble toque al caminar y volar. Los 145 067 intervalos corresponden al reloj de animación del navegador de escritorio. La frecuencia efectiva de presentación y el rendimiento térmico en los dispositivos físicos quedan por medir.
+
+### Medir la cámara y el recorrido
+
+En **Escáner 3D → Ajustes → Prueba de cámara** se puede consultar y descargar `prueba-camara.json` antes de cerrar el escáner. La ficha acumula datos de esa apertura y de sus rutas. Registra la última resolución del vídeo y la frecuencia nominal que declara el navegador. Cuenta las aperturas, denegaciones, desconexiones, pausas en segundo plano, errores y descartes al guardar. Distingue fotos del sensor de fotogramas del flujo en vivo. La duración va desde la selección del fotograma o el inicio de la toma hasta que el proyecto acepta la vista. Incluye compresión, cola y escritura locales. La reconstrucción posterior, los archivos importados y la aplicación externa de cámara quedan fuera de ese tiempo.
+
+El P95 de guardado se redondea a 5 ms y se agrupa hasta 10.000 ms. Se conserva el máximo, incluso para valores superiores. El archivo excluye fotos, ubicación, rutas, etiquetas de cámara e identificadores del dispositivo. Al volver del segundo plano hay que activar la cámara de nuevo. Si se pierde el permiso mientras la cámara se abre, se detienen las pistas que lleguen tarde.
+
+El registro de navegación cuenta intervalos entre llamadas de animación en primer plano. Distingue los dibujos de foto, panorama, puntos, malla y gaussianas de las llamadas sin dibujo. Una pestaña en segundo plano, la pérdida de seguimiento, una exportación y la pérdida de contexto interrumpen el intervalo. El archivo conserva los recuentos por causa. En Studio, durante una visita compartida también registra consultas a la sala, tiempos acumulados y máximos de ida y vuelta, antigüedad estimada del guía, reintentos, interrupciones y rechazos observados entre consultas. Durante un corte la última observación puede quedar pendiente hasta la reconexión.
+
+La pantalla compacta usa como referencia 33,3 ms y el escritorio 16,7 ms. El tamaño de la ventana y la entrada táctil sirven para ajustar el presupuesto. Anota aparte qué equipo se usó. Para WebXR se separan los intervalos según la frecuencia comunicada por la sesión. Los refrescos perdidos se estiman por la duración de cada intervalo. Si falta la frecuencia, el informe deja la estimación en blanco. El recuento de pares de vistas tampoco establece la calidad óptica de un visor.
+
+Al moverse en una escena de gaussianas con detalle adaptable se comprueba si hay tres intervalos lentos consecutivos. La escala de dibujo puede bajar hasta el 62,5 % por eje. Con la cámara quieta se recupera la resolución base. El recurso original, las coordenadas y el número de gaussianas cargadas se conservan. La adaptación se omite en detalle alto, en WebXR y durante la exportación.
+
+| Plataforma | Prueba automatizada en esta entrega | Evidencia de campo por recoger |
+| --- | --- | --- |
+| PC | Chrome para Windows, WebGL, carga en frío y trayectos | Cámara del equipo o externa y sesión con una persona |
+| Android | Gestos y tamaños de pantalla emulados en Chrome de escritorio | Chrome en el teléfono, cámara, batería y temperatura |
+| iPhone | Comprobación de diseño a distintas anchuras | Safari, permisos, cámara, memoria y reanudación en iOS |
+| WebXR | Dos vistas, mandos, mano y pérdida de seguimiento simulados | Visor, frecuencia física, confort y artefactos por ojo |
+
+Para cada equipo, conserva el código de revisión, navegador y versión, modelo y cámara, modo de dibujo, red, cinco aperturas en frío, diez minutos por modo, memoria disponible si se conoce, batería inicial y final, reinicios y cortes. Repite con red limitada, batería baja, permiso revocado y cambio de aplicación. Separa mediciones reales de la emulación y deja sin dato cualquier condición que falte. La [prueba de sala](autonomous-multiuser.md#recorridos-compartidos-y-recuperación-de-la-sesión) necesita el servidor de Studio.
+
+#### Comparación en el mismo PC, 22 de diciembre de 2026
+
+Chrome para Windows con D3D11, ventana de 1440 × 900 y servidor HTTPS local. Se alternaron las versiones en cinco rondas sin caché para cada lugar, con 30 aperturas en total. Las dos primeras columnas indican la mediana del tiempo hasta poder interactuar. Se midió también la llegada al detalle final de la versión nueva y la mediana del P95 de los intervalos de animación del primer trayecto. La referencia 1aec29a redondeaba estos intervalos a milisegundos enteros. El paquete 8375b5799214 los redondea a décimas.
+
+| Escenario | Apertura anterior | Apertura actual | Detalle final actual | P95 anterior | P95 actual |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Edificio | 1889 ms | 1892 ms | 4625 ms | 8 ms | 8,4 ms |
+| Apartamento | 2567 ms | 2519 ms | 2530 ms | 4 ms | 4,3 ms |
+| Atelier | 1263 ms | 1266 ms | 1282 ms | 29 ms | 16,8 ms |
+
+En Atelier el ancho de renderizado bajó hasta 900 px en movimiento y volvió a 1440 px en las cinco paradas. El ajuste recuperó la resolución base en los 15 trayectos de la nueva versión. En Atelier se obtuvieron 16,7, 16,8, 16,7, 20,8 y 16,8 ms. La mediana aún rebasa en 0,1 ms el objetivo de 16,7 ms de escritorio. La comparación se limita al equipo de prueba. Los tiempos de descarga desde Internet, la cámara y la frecuencia física de la pantalla se deben medir por separado.
+
+En una prueba de duración del apartamento con la compilación intermedia 7552553fa74e se hicieron 15 vueltas en 611,4 segundos de animación activa. Chrome emuló una pantalla táctil de 390 × 844 en este PC. De 145.487 intervalos, 26 superaron 100 ms y el más largo fue de 204,3 ms. Hubo 15 interrupciones por foco y ningún aviso de paso bloqueado.
 
 <a id="fase-3--control-dimensional-por-captura"></a>
 

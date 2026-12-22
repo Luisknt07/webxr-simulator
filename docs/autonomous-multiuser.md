@@ -151,6 +151,20 @@ en el dominio del servidor de la universidad. Suscripción y coste por minuto de
 software: ninguno para esta instalación. Conectividad, equipos, administración,
 integración y copias de seguridad siguen siendo recursos de la institución.
 
+## Recorridos compartidos y recuperación de la sesión
+
+En Studio, activa **Compartir vistas en sala** en el recorrido y guarda el proyecto. Abre la misma revisión en la sala. El creador pulsa **Guiar recorrido** y cada invitado decide si activa **Seguir guía**. Al tomar el control del desplazamiento o del reloj, el visitante vuelve a explorar por su cuenta. En realidad virtual el guía puede cambiar la parada, mientras que cada persona conserva el control de su orientación. La posición física de la cabeza y los datos de ubicación del teléfono quedan fuera del mensaje de recorrido.
+
+El servidor acepta la dirección de la visita únicamente del creador. El seguimiento utiliza la parada, la cámara virtual, la fase del actor, la velocidad y la pausa. El reloj utiliza el tiempo que la muestra lleva en el servidor y estima el último trayecto como medio viaje de ida y vuelta de la consulta. Las correcciones pequeñas cruzan el final de la ruta por el camino corto. Tras cinco segundos sin guía vigente se libera el seguimiento. Para retomarlo se vuelve a pulsar **Seguir guía**. La latencia de subida y la asimetría de red siguen siendo fuentes de error.
+
+El botón **Ver ficha** aparece si el guía tiene abierta una ficha disponible en esa parada. La referencia es un número que se resuelve en el proyecto de la sala. Abrirla requiere una acción local. El volumen, los permisos de reproducción y las preferencias de comodidad permanecen en cada dispositivo.
+
+### Escrituras que se pueden repetir
+
+El servidor anuncia `roomReceipts` en las capacidades de Studio. La conexión ordenada y el taller envían un `operationId` por acción persistente. Tras perder una respuesta, el cliente admite un reintento con la misma cuenta, sala, generación y cuerpo. El servidor vuelve a validar la pertenencia y el rol. La acción, el evento y el comprobante se confirman en la misma transacción de SQLite. La misma operación devuelve su secuencia o identificador y el taller entrega su estado actual. Reutilizar la clave con otro contenido produce un conflicto 409. Las peticiones antiguas sin clave conservan el protocolo anterior y carecen de esta garantía.
+
+Los comprobantes se cuentan en la cuota del creador y se retiran al finalizar la sala. Las poses y las renovaciones de reserva del taller siguen su propio ciclo de vida. Reservar y soltar una pieza actualiza la lista de objetos en movimiento sin cambiar la revisión de la pizarra. Al salir o pasar a observador se liberan ambas clases de reserva.
+
 ## Verificación realizada
 
 La prueba `tooling/qa/autonomous-rooms.cjs` usa dos perfiles independientes de

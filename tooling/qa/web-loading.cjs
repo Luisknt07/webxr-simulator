@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {staticServer} = require('../../apps/public-viewer/tests/browser.cjs');
+const {staticServer,verifyScanner} = require('../../apps/public-viewer/tests/browser.cjs');
 const {withBrowser} = require('./workspace-production.cjs');
 const {verifyPublic} = require('../deploy/verify-public.cjs');
 
@@ -228,7 +228,7 @@ async function installCloudHeadset(b){
       };
       const frame={session:s,getViewerPose(){if(check.lost)return null;return {transform:{position:{x:check.move,y:1.6,z:0},orientation:{x:Math.sin(check.pitch/2)*Math.cos(check.yaw/2),y:Math.cos(check.pitch/2)*Math.sin(check.yaw/2),z:-Math.sin(check.pitch/2)*Math.sin(check.yaw/2),w:Math.cos(check.pitch/2)*Math.cos(check.yaw/2)}},
         views:[view('left',-.032),view('right',.032)]};},getPose(){return {transform:{position:{x:0,y:1.4,z:0},orientation:{x:0,y:0,z:0,w:1}}};}};
-      Object.assign(s,{inputSources:[controller],renderState:{},visibilityState:'visible',requestReferenceSpace:async()=>space,
+      Object.assign(s,{inputSources:[controller],frameRate:90,renderState:{},visibilityState:'visible',requestReferenceSpace:async()=>space,
         updateRenderState(o){Object.assign(this.renderState,o);},
         requestAnimationFrame(fn){return requestAnimationFrame(t=>{if(!s.ended){check.frames++;fn(t,frame);}});},
         cancelAnimationFrame(id){cancelAnimationFrame(id);},async end(){if(!s.ended){s.ended=true;s.dispatchEvent(new Event('end'));}}});
@@ -416,6 +416,7 @@ async function checkApartment(b,mobile){
   await click('.scan-floor-row button');
   await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'),'No se aceptó el destino.');
   if(!mobile){
+    await toggleNavigationLog(b,false);
     await b.call(()=>{document.querySelector('.scan-stage canvas').getContext('webgl2').makeXRCompatible=async()=>{};});
     await click('.scan-xr');
     await b.until(()=>b.evaluate('qaCloudXR.frames>5 && qaCloudXR.eyes.size===2'),'Falta la vista interior en RV.',12000);
@@ -425,12 +426,16 @@ async function checkApartment(b,mobile){
       return e.plan.clearance===.26&&Math.hypot(x-u,y-v,z-w)*e.contacts.scale<.05;
     }),'La entrada en RV perdió el destino confirmado en el plano.');
     await checkCloudTurn(b);
+    const headset=await b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.recording.report().find(r=>r.mode==="WebXR")');
+    assert(headset?.intervals>0&&headset.hz===90&&headset.stereo===headset.samples&&headset.breaks.seguimiento>0,JSON.stringify(headset));
+    console.log('RV emulada',headset);
     assert(await b.evaluate('document.querySelector(".st-scan nav button:nth-child(2)").getAttribute("aria-current")==="true"'));
     await b.call(()=>{qaCloudXR.emit('squeeze');});
     await b.until(()=>b.evaluate('document.querySelector(".st-scan nav button:first-child").getAttribute("aria-current")==="true"'),'No volvió al comedor.');
     await click('.scan-xr');
     await b.until(()=>b.evaluate('qaCloudXR.session.ended&&document.querySelector(".scan-xr").textContent==="RV"'),'No se recuperó el plano.');
     await b.call(()=>qaCloudXR.restore());
+    await toggleNavigationLog(b,false);
   }
   await click('.scan-close');
   await b.until(()=>b.evaluate('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen'),'No se cerró el apartamento.');
@@ -978,8 +983,14 @@ async function checkHallTools(b,mobile) {
     await sketchClick('.st-meter .meter-options + .meter-options button:last-child');
     await b.until(()=>b.evaluate(measures+'.length===0'),'No se pudo retirar la cota de la mesa.');
   }
-  await press([await point('return-tape')]);
-  await b.until(()=>b.evaluate('smartTwinViewer.context.workshop.mode==="select"'),'No se pudo devolver el metro.',6000);
+  for(let pass=0;pass<3;pass++){
+    if(pass){
+      await press([await point('tape')]);
+      await b.until(()=>b.evaluate('smartTwinViewer.context.workshop.mode==="distance"'),'No se pudo retomar el metro.',6000);
+    }
+    await press([await point('return-tape')]);
+    await b.until(()=>b.evaluate('smartTwinViewer.context.workshop.mode==="select"'),'No se pudo devolver el metro.',6000);
+  }
   await go('Monitor web');
   await checkMonitor(b);
   await go('Pintar muro');
@@ -1186,8 +1197,8 @@ async function checkVisitorControls(b){
   await b.until(()=>b.evaluate('!smartTwinViewer.context.sceneAudio.cloudTour.engine.motion'),'No volvió al inicio tras girar.');
 }
 
-async function toggleNavigationLog(b){
-  const click=selector=>clickSceneControl(b,selector,true);
+async function toggleNavigationLog(b,mobile=true){
+  const click=selector=>clickSceneControl(b,selector,mobile);
   await click('.scan-more');await click('.scan-settings');
   if(!await b.evaluate('document.querySelector(".scan-diagnostics").open'))await click('.scan-diagnostics summary');
   await b.call(()=>document.querySelector('.scan-diagnostics button').scrollIntoView({block:'nearest'}));
@@ -1245,6 +1256,8 @@ async function checkTourLifecycle(b,fixture){
   await checkTransfer(b,true,true);
   mobile.navigation=await b.evaluate('smartTwinViewer.context.sceneAudio.cloudTour.engine.recording.report()');
   assert(mobile.navigation[0].intervals>0&&mobile.navigation[0].p95Ms>0);
+  assert.equal(mobile.navigation[0].budgetMs,33.3);
+  assert(Object.values(mobile.navigation[0].renders).some(n=>n>0));
   await toggleNavigationLog(b);
   assert(await b.evaluate('!document.querySelector(".scan-diagnostics button:last-child").hidden&&!smartTwinViewer.context.sceneAudio.cloudTour.engine.recording'));
   console.log('navegación',mobile.laps||0,mobile.navigation);
@@ -1298,22 +1311,30 @@ async function runTours() {
               });
               await b.screenshot('tour-'+name+'-'+slug);
             }
+            // Time only the actual desktop transfer after the cold load.
+            const log=await b.evaluate('!!document.querySelector(".scan-diagnostics")');
+            if(log)await toggleNavigationLog(b,false);
             entry.trip=await b.call(async()=>{
               const e=smartTwinViewer.context.sceneAudio.cloudTour.engine;
               const start=e.camera.position.clone(),time=performance.now();
               document.querySelector('.scan-stops')?.click();
               document.querySelector('.st-scan nav button:nth-child(2)').click();
-              let firstMoveMs=null;
+              let firstMoveMs=null,minWidth=e.canvas.width;
               while(e.motion&&performance.now()-time<16000){
                 await new Promise(requestAnimationFrame);
+                minWidth=Math.min(minWidth,e.canvas.width);
                 if(firstMoveMs===null&&!start.equals(e.camera.position))firstMoveMs=Math.round(performance.now()-time);
               }
-              return {firstMoveMs,ms:Math.round(performance.now()-time),finished:!e.motion&&!start.equals(e.camera.position),gl:e.renderer.getContext().getError()};
+              const ms=Math.round(performance.now()-time),navigation=e.recording?.report();
+              while(e.renderer.getPixelRatio()!==e.baseRatio&&performance.now()-time-ms<2000)await new Promise(requestAnimationFrame);
+              return {firstMoveMs,ms,finished:!e.motion&&!start.equals(e.camera.position),minWidth,finalWidth:e.canvas.width,
+                navigation,gl:e.renderer.getContext().getError()};
             });
             if(round===1)await b.screenshot('tour-'+name+'-'+slug+'-second');
             console.log(name,slug,round,entry.readyMs,entry.final.ms,entry.requestedBytes,entry.hallRequests);
             assert(entry.trip.finished&&entry.trip.gl===0,'No terminó el primer trayecto.');
             if(name==='current'){
+              assert.equal(entry.trip.finalWidth,entry.final.size[0],'La cámara quieta debe recuperar su resolución.');
               assert.equal(entry.hallCanvases,0);
               assert.equal(entry.hallRequests,0);
             }
@@ -1330,7 +1351,64 @@ async function runTours() {
   }
 }
 
+// Serve verified trees on a single temporary origin. A rollback across
+// different ports would silently use two separate IndexedDB databases.
+async function checkRollback(previousRoot){
+  const current=verifyPublic(),previous=verifyPublic({root:path.resolve(previousRoot)});
+  const unavailableDepth=process.argv.includes('--no-depth-model');
+  const fixture=await staticServer(current.directory,{previous:previous.directory,unavailableDepth});
+  const report={exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[],visits:[]};
+  const options={certificate:require('./test-tls.cjs')(),chromeArgs:['--mute-audio'],renderBackend:process.platform==='win32'?'d3d11':'swiftshader'};
+  try{
+    await withBrowser(options,report,async b=>{
+      await b.send('Network.setCacheDisabled',{cacheDisabled:false});
+      await b.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
+      await b.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+      for(const build of [current,previous,current]){
+        await b.send('Page.navigate',{url:'about:blank'});
+        await b.until(()=>b.evaluate('location.href==="about:blank"'),'No se cerró la visita anterior.');
+        fixture.usePrevious(build===previous);
+        const start=fixture.requests.length;
+        await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/'});
+        await b.until(()=>b.evaluate('!!window.smartTwinGallery&&!document.getElementById("welcome").hidden'),'Falta el inicio anónimo.');
+        const bundle=build.manifest.bundleSha256;
+        assert(await b.call(tag=>Array.from(document.scripts).some(s=>s.src.endsWith('viewer.js?v='+tag)),bundle.slice(0,16)));
+        if(!report.visits.length){
+          const scan=await verifyScanner(b,fixture);
+          report.preview=scan.text;
+          report.depthFailures=scan.requests.filter(r=>r.simulatedDepthFailure&&r.status===503).length;
+          if(unavailableDepth)assert(report.depthFailures>0,'El navegador omitió la IA. Repite en un equipo compatible para probar su caída.');
+        }
+        await b.call(()=>document.querySelector('#explore-scanner').click());
+        await b.until(()=>b.evaluate('document.querySelectorAll(".scan-track button").length===1'),'No se recuperó la última ruta sintética.',18000);
+        const state=await b.call(()=>({
+          routes:document.querySelector('[name=scan-route]').options.length,
+          cameraOff:document.querySelector('.st-scanner video').srcObject===null
+        }));
+        assert(state.routes>=3&&state.cameraOff);
+        if(report.visits.length)assert.equal(state.routes,report.visits[0].routes);
+        await b.call(()=>document.querySelector('[name=scan-close]').click());
+        await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-scanner")'),'El escáner no se liberó.');
+        const fromCache=!fixture.requests.slice(start).some(r=>r.path.endsWith('/viewer.js'));
+        report.visits.push({bundle,...state,fromCache});
+      }
+      assert(report.visits[2].fromCache,'No se reutilizó el visor con versión en caché.');
+    });
+    assert.deepEqual(report.exceptions,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(report.failedRequests,[]);
+    assert(fixture.requests.every(row=>row.method==='GET'&&(row.status<400||
+      unavailableDepth&&row.simulatedDepthFailure&&row.status===503)));
+    console.log('Reversión local',report.visits,report.preview,'Fallos de IA simulados',report.depthFailures);
+  }finally{
+    await fixture.close();
+    const output=path.resolve(__dirname,'../../data/qa-studio');
+    fs.mkdirSync(output,{recursive:true});
+    fs.writeFileSync(path.join(output,'tour-rollback-'+current.manifest.bundleSha256.slice(0,12)+(unavailableDepth?'-sin-ia':'')+'.json'),JSON.stringify(report,null,2));
+  }
+}
+
 async function run() {
+  const rollback=process.argv.find(a=>a.startsWith('--rollback='))?.slice(11);
+  if(rollback)return checkRollback(rollback);
   if(process.argv.includes('--tours'))return runTours();
   const {directory,manifest} = verifyPublic();
   const fixture = await staticServer(directory);

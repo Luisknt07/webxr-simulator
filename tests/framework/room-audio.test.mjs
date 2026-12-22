@@ -43,6 +43,30 @@ function checkFixture(){
  class Recorder{static isTypeSupported(){return true;}constructor(){this.state='inactive';this.mimeType='audio/webm;codecs=opus';}start(){this.state='recording';}stop(){this.state='inactive';this.ondataavailable?.({data:new Blob(['local-fixture'])});this.onstop?.();}}
  const dom={createElement:()=>({play:async()=>{assert(stopped>0,'capture must stop before replay');plays++;},pause(){},removeAttribute(){},load(){},remove(){}})},mediaDevices={getUserMedia:async opts=>{grants++;assert.equal(opts.video,false);assert(opts.audio.echoCancellation);return stream;}},check=new RoomAudioCheck({document:dom,mediaDevices,Recorder,durationMs:5,urlAPI:{createObjectURL:()=> 'blob:local-test',revokeObjectURL:url=>revoked.push(url)}});return{check,stream,track,dom,revoked,get stopped(){return stopped;},get plays(){return plays;},get grants(){return grants;}};
 }
+test('the replay button follows capture completion immediately, even between level meter updates',async()=>{
+ const {default:mount}=await import('../../apps/workspace/studio/RoomAudioControls.js');
+ const {check}=checkFixture(),nodes=[],previous=globalThis.document;
+ globalThis.document={createElement(){
+  const node={dataset:{},options:[],appendChild(){},addEventListener(){},setAttribute(){}};
+  nodes.push(node);return node;
+ }};
+ let unmount;
+ try{
+  unmount=mount({roomMedia:{audioCheck:check,muted:true,outputVolume:1}},document.createElement('aside'));
+  const play=nodes.find(n=>Object.hasOwn(n.dataset,'roomAudioReplay'));
+  assert.equal(play.disabled,true);
+  await check.record();assert.equal(play.disabled,true);
+  check.recorder.stop();
+  assert.equal(check.status,'ready');assert.equal(play.disabled,false);
+  check.cancel();assert.equal(play.disabled,true);
+  unmount();unmount=null;
+  await check.record();check.recorder.stop();
+  assert.equal(play.disabled,true,'a detached panel must not receive new state');
+ }finally{
+  unmount?.();check.dispose();
+  if(previous===undefined)delete globalThis.document;else globalThis.document=previous;
+ }
+});
 test('the local three-second test stops capture before replay and deletes the recording on disposal',async()=>{
  const f=checkFixture();await f.check.record();assert.equal(f.check.status,'recording');assert.equal(f.plays,0);await delay(15);assert.equal(f.check.status,'ready');assert(f.stopped>0);assert.equal(f.check.stream,null);await f.check.play();assert.equal(f.plays,1);assert.equal(f.grants,1);f.check.dispose();assert(f.revoked.includes('blob:local-test'));assert.equal(f.check.resultURL,null);
 });

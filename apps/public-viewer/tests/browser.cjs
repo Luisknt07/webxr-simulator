@@ -27,14 +27,20 @@ function probe(origin, route, method = 'GET') {
     }); request.on('error', reject); request.end();
   });
 }
-async function staticServer(artifact, {ranges = false} = {}) {
-  const base = fs.realpathSync(artifact), requests = [], pem = require('../../../tooling/qa/test-tls.cjs')();
+async function staticServer(artifact, {ranges = false,previous,unavailableDepth=false} = {}) {
+  const current=fs.realpathSync(artifact),prior=previous&&fs.realpathSync(previous);
+  let base=current;
+  const requests = [], pem = require('../../../tooling/qa/test-tls.cjs')();
   const mime = {'.mjs':'application/javascript','.wasm':'application/wasm','.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
   const server = https.createServer({key: pem, cert: pem}, (request, response) => {
     const entry = {method: request.method, path: new URL(request.url, 'https://localhost').pathname}; requests.push(entry);
     const fail = code => {entry.status = code; response.writeHead(code); response.end();};
     if (!['GET', 'HEAD'].includes(request.method)) return fail(405);
     let relative; try {relative = decodeURIComponent(entry.path).replace(/^\/webxr-simulator\//, '').replace(/^\/+/, '') || 'index.html';} catch (_) {return fail(400);}
+    if(unavailableDepth&&relative==='packages/tools/ai/assets/depth-worker.js'){
+      entry.simulatedDepthFailure=true;
+      return fail(503);
+    }
     const file = path.resolve(base, relative);
     if (!file.startsWith(base + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return fail(404);
     const size = fs.statSync(file).size;
@@ -43,7 +49,7 @@ async function staticServer(artifact, {ranges = false} = {}) {
     if (range && (start > end || start >= size)) return fail(416);
     entry.bytes = request.method === 'HEAD' ? 0 : end - start + 1;
     entry.status = range ? 206 : 200;
-    const headers = {'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store','Content-Length':end-start+1};
+    const headers = {'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': prior&&/[?&]v=[a-f0-9]{16}$/.test(request.url)?'private, max-age=3600, immutable':'no-store','Content-Length':end-start+1};
     if (range) headers['Content-Range'] = 'bytes '+start+'-'+end+'/'+size;
     response.writeHead(entry.status,headers);
     if (!entry.bytes) return response.end();
@@ -51,7 +57,8 @@ async function staticServer(artifact, {ranges = false} = {}) {
     fs.createReadStream(file,{start,end}).on('error',()=>response.destroy()).pipe(response);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return {origin: 'https://localhost:' + server.address().port, requests, close: () => new Promise(resolve => server.close(resolve))};
+  return {origin: 'https://localhost:' + server.address().port, requests,
+    usePrevious:prior?enabled=>{base=enabled?prior:current;}:undefined,close: () => new Promise(resolve => server.close(resolve))};
 }
 async function verifyDepthScanner(b){
   // Synthetic XR sensor in the isolated QA tab. No camera or headset required.
@@ -546,8 +553,28 @@ async function verifyScanner(b,fixture) {
   await b.until(()=>b.evaluate('!!document.querySelector("[name=route-create]")'),'Missing route after playback.');
   await press('route-create');
   await b.until(()=>b.evaluate('!document.querySelector(".scan-track button")&&!document.querySelector(".scan-options[open]")'),'Could not start the interruption test.');
+  // Deny a request, then background the page as the next one resolves.
+  // Neither path can silently reopen a camera or change the saved project.
   await b.call(()=>{
     window.DeviceOrientationEvent.requestPermission=async()=>'granted';
+    navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('Blocked','NotAllowedError');};
+  });
+  await press('scan-shutter');
+  await b.until(()=>b.evaluate('document.querySelector(".st-scanner footer span").textContent.includes("Permite la cámara")'),'Missing camera permission notice.');
+  await b.call(()=>{
+    navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
+      const canvas=document.createElement('canvas');
+      const incoming=canvas.captureStream(30);
+      window.lateCamera=incoming.getVideoTracks()[0];
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      try{document.dispatchEvent(new Event('visibilitychange'));}finally{delete document.hidden;}
+      resolve(incoming);
+    });
+  });
+  await press('scan-shutter');
+  await b.until(()=>b.evaluate('window.lateCamera?.readyState==="ended"&&!document.querySelector(".st-scanner video").srcObject'),'Pending background camera leaked.');
+  await b.call(()=>{
+    delete window.lateCamera;
     navigator.mediaDevices.getUserMedia=async()=>{
       const canvas=document.createElement('canvas');
       canvas.width=320;canvas.height=240;
@@ -564,6 +591,11 @@ async function verifyScanner(b,fixture) {
     track.dispatchEvent(new Event('ended'));
   });
   await b.until(()=>b.evaluate('document.querySelector(".st-scanner video").srcObject===null&&document.querySelector(".st-scanner footer span").textContent.includes("desconectó")'),'Camera interruption was not handled.');
+  await press('scan-settings');
+  const timing=await b.evaluate('document.querySelector(".scan-options[open] .scan-camera-timing").textContent');
+  assert.match(timing,/320 × 240/);assert.match(timing,/guardado P95/);
+  assert.match(timing,/Permisos denegados 1 · Desconexiones 1 · Pausas en segundo plano 1/);
+  await b.call(()=>document.querySelector('.scan-options[open] > button:last-of-type').click());
   await press('scan-close');
   await b.until(()=>b.evaluate('location.hash==="#inicio"&&!document.querySelector(".st-survey")'),'Scanner did not close after interruption.');
   await clickVisible(b,'#explore-scanner');
