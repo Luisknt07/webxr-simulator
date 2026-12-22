@@ -59,10 +59,37 @@ function inspectFrame({width:w,height:h,data}){
   return {dark:dark/(w*h),bright:bright/(w*h),edge:high/(w*h),focus:high/Math.max(contrast,1)};
 }
 
-function retryPhoto(now,previous){
+// A sphere is photographed from one place. In a room a single door frame
+// can be sharp even when most of the 128 x 80 luminance preview is a wall.
+// Count local transitions, and compare frames after subtracting exposure.
+function sphereSample({pixels,detail},previous){
+  let sum=0,shift=0,clipped=0,edges=0,soft=0,changed=0;
+  const n=pixels.length,compare=previous?.length===n;
+  for(let i=0;i<n;i++){
+    const v=pixels[i];
+    sum+=v;
+    if(v<6||v>249)clipped++;
+    if(compare)shift+=v-previous[i];
+    const edge=Math.max(i%128?Math.abs(v-pixels[i-1]):0,i>=128?Math.abs(v-pixels[i-128]):0);
+    if(edge>=10)edges++;
+    if(edge>=4)soft++;
+  }
+  if(compare){
+    shift/=n;
+    for(let i=0;i<n;i++)if(Math.abs(pixels[i]-previous[i]-shift)>8)changed++;
+  }
+  const light=sum/n;
+  const warning=light<26?'Busca más luz':light>238?'Evita el contraluz':
+    clipped>.46*n?'Ajusta la exposición':compare&&changed<.008*n?'Vista repetida · Cambia el encuadre':
+    detail<.22||soft<.003*n?'Busca un borde o pulsa Siguiente':'';
+  const ready=!warning&&(edges>=.004*n||soft>=.025*n&&detail>=1.5);
+  return {light,clipped:clipped/n,ready,warning,manual:!warning};
+}
+
+function retryPhoto(now,previous,sphere=false){
   if(now.dark>.48)return 'Sombras sin detalle. Busca más luz y repite la toma.';
   if(now.bright>.48)return 'Luces saturadas. Evita el contraluz y repite la toma.';
-  if(now.edge<.7||previous&&now.edge<previous.edge*.48&&now.focus<previous.focus*.62)
+  if(now.edge<(sphere ? .12 : .7)||previous&&now.edge<previous.edge*.48&&now.focus<previous.focus*.62)
     return 'Pérdida de nitidez. Detente un instante y enfoca un borde.';
   return '';
 }
@@ -105,4 +132,4 @@ async function burstFrames(track,read,next){
   return frames;
 }
 
-module.exports={burstFrames,exposures,dimensions,inspectFrame,photoSize,requestPhoto,retryPhoto};
+module.exports={sphereSample,burstFrames,exposures,dimensions,inspectFrame,photoSize,requestPhoto,retryPhoto};

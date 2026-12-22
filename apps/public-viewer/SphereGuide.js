@@ -1,9 +1,9 @@
 import room from '../../packages/scene-capture/RoomCapture.cjs';
-import {attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,SphereMap} from '../../packages/scene-capture/SphereCapture.mjs';
+import {angle,attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,SphereMap} from '../../packages/scene-capture/SphereCapture.mjs';
 
 // One optical centre per station. Reusing a zone meridian is useful for
 // guidance only. The reconstruction still has to match actual photographs.
-export function sphereGuide(session,{node,button,stage,modes,guide,details}){
+export function sphereGuide(session,{node,button,stage,modes,guide,details,shootTarget}){
   const requested=()=>modes.value==='sphere';
   const camera=stage.querySelector('video');
   const skin=node('div',undefined,stage);skin.className='sphere-view';skin.hidden=true;
@@ -12,6 +12,22 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
   const ring=node('div',undefined,skin);ring.className='sphere-reticle';
   const point=node('i',undefined,skin);point.className='sphere-point';
   const arrow=node('i','↑',skin);arrow.className='sphere-arrow';
+  const tools=node('div',undefined,skin);tools.className='sphere-tools';tools.hidden=true;
+  const take=button(tools,'Tomar foto',()=>{if(!writing&&!session.roomPaused)shootTarget();});
+  take.name='sphere-take';take.className='primary';
+  const deferred=new Set();
+  const keyFor=t=>t.yaw+'/'+t.pitch;
+  const skip=button(tools,'Siguiente →',()=>{
+    if(writing||!target||session.roomPaused)return;
+    // A postponed view stays unfilled, including after reloading the route.
+    deferred.add(keyFor(target));
+    for(const t of pending)if(angle(target.axis,t.axis)<5)deferred.add(keyFor(t));
+    forced=target=steady=null;skip.disabled=take.disabled=true;
+    point.hidden=arrow.hidden=true;ring.style.removeProperty('--hold');
+    delete summary.dataset.count;
+  });
+  skip.name='sphere-skip';skip.title='Dejar este objetivo pendiente y apuntar a otro';
+  ring.onclick=point.onclick=()=>{if(!tools.hidden&&!take.disabled)take.click();};
   const preview=button(skin,'',open);preview.name='sphere-map';preview.className='sphere-badge';
   const tile=node('canvas',undefined,preview);tile.width=160;tile.height=80;
   const summary=node('b','',preview);
@@ -67,12 +83,11 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
   button(control,'Zonas y perfiles',()=>{close();session.roomSettings();});
   const free=button(control,'Barrido libre',()=>{close();fallback();});
   free.name='sphere-free';
-  const proceed=button(control,'Continuar',()=>{forced=null;close();});
+  const proceed=button(control,'Continuar',()=>{forced=null;deferred.clear();close();});
   proceed.className='primary';proceed.name='sphere-continue';
   panel.oncancel=e=>{e.preventDefault();close();};
   panel.onkeydown=e=>e.stopPropagation();
   map.onclick=e=>{
-    if(!saved.length)return;
     const box=map.getBoundingClientRect(),yaw=360*(e.clientX-box.left)/box.width-180;
     const pitch=90-180*(e.clientY-box.top)/box.height;
     forced={yaw,pitch,axis:ray(yaw,pitch),retry:true};steady=null;close();
@@ -97,6 +112,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
     atlas=null;saved=[];rendered=[];pending=[];targets=[];target=forced=steady=null;
     feedback=0;rejected=positioned=false;restoreCount=failed=0;layout=null;coverageKey=planKey='';
     texture.clearRect(0,0,canvas.width,canvas.height);
+    deferred.clear();tools.hidden=true;
     delete summary.dataset.count;point.hidden=arrow.hidden=align.hidden=reference.hidden=true;
     skin.classList.remove('saved');ring.style.removeProperty('--hold');
     summary.textContent='Mapa · 0 %';tile.getContext('2d').clearRect(0,0,160,80);
@@ -133,13 +149,14 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
   function running(on,busy){
     const visible=on&&requested();
     writing=!!busy;
+    if(writing){take.disabled=skip.disabled=true;point.hidden=arrow.hidden=true;}
     if(visible===active)return;
     active=visible;
     skin.hidden=!active;
     stage.classList.toggle('is-spherical',active);
     started=performance.now();steady=null;positioned=false;
     if(active){
-      point.hidden=arrow.hidden=true;
+      tools.hidden=point.hidden=arrow.hidden=true;
       session.freeNotice=null;
     }else{
       if(panel.open)close();
@@ -260,7 +277,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
     instruction.textContent='Para captar profundidad, da un paso lateral y apunta al mismo detalle. Inicia otra posición cuando estés quieto. Intenta ver cada zona desde tres lugares.';
     next.disabled=!saved.length||station>=room.archiveLimit;
     retry.disabled=!saved.length;calibrate.disabled=!anchor;
-    proceed.textContent=forced?'Seguir guía':'Continuar';
+    proceed.textContent=deferred.size?'Retomar pendientes':forced?'Seguir guía':'Continuar';
     undo.disabled=!saved.length||saved.at(-1).id!==session.shots.at(-1);
     repair.disabled=!saved.length||atlas.percent===100||restoreCount>0;
   }
@@ -290,7 +307,9 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
     const p=project(cameraFrame,goal.axis);
     const {fw,fh,w,h}=layout;
     const dx=p.x*fw/2,dy=p.y*fh/2;
-    const shrink=Math.max(1,Math.abs(dx)/(.36*w),Math.abs(dy)/(.29*h));
+    // Keep downward cues clear of the manual shutter on short phones.
+    const bottom=Math.max(24,Math.min(.29*h,tools.offsetTop-h/2-21));
+    const shrink=Math.max(1,Math.abs(dx)/(.36*w),Math.abs(dy)/(dy>0?bottom:.29*h));
     const edge=shrink>1||p.error>=89;
     point.hidden=edge;arrow.hidden=!edge;
     const el=edge?arrow:point;
@@ -298,10 +317,10 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
       (edge?' rotate('+(Math.atan2(dy,dx)+Math.PI/2)+'rad)':'');
     return Math.abs(dx)>Math.abs(dy)?dx<0?'Gira a la izquierda':'Gira a la derecha':dy<0?'Apunta más arriba':'Apunta más abajo';
   }
-  function sample(video,track,sample,info,now){
+  function sample(video,track,info,now,tap=false){
     if(!active||state?.manual||!state?.enabled||profile!=='room'||session.cursor!==null)return fallback();
     if(session.roomPaused||stage.querySelector('.scan-mini.is-open')){
-      steady=null;return {hint:'Guía en pausa',status:'Vuelve a la cámara para continuar.'};
+      tools.hidden=true;steady=null;return {hint:'Guía en pausa',status:'Vuelve a la cámara para continuar.'};
     }
     if(state.authorizing)return {hint:'Esperando permiso de movimiento',status:'Activa la orientación para usar la mira.'};
     const settings=track.getSettings?.()||{};
@@ -311,7 +330,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
     }
     if(!angles)return {hint:'Mira al frente',status:'Buscando orientación del móvil…'};
     if(now-updated>1600){
-      steady=null;point.hidden=arrow.hidden=true;
+      steady=null;tools.hidden=point.hidden=arrow.hidden=true;
       return {hint:'Mueve un poco el móvil',status:'Orientación en pausa · Puedes cambiar a Libre desde el mapa.'};
     }
     const manual=horizontal.valueAsNumber;
@@ -325,6 +344,7 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
     prepare();drawView(video,cam);
     reference.hidden=align.hidden=aligned;
     if(!aligned){
+      tools.hidden=true;
       const tilt=anchor.sphere[2]-angles[1];
       align.disabled=Math.abs(tilt)>12;
       const src=session.assets.get(anchor?.id)?.thumb;
@@ -346,7 +366,9 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
       }
     }
     const prior=target;
-    target=forced||(!saved.length&&station===1?targets[0]:chooseTarget(pending,cam.front,target));
+    const available=deferred.size?pending.filter(t=>!deferred.has(keyFor(t))):pending;
+    target=forced||chooseTarget(available,cam.front,target);
+    if(prior!==target)rejected=false;
     if(prior!==target||!summary.dataset.count||summary.dataset.count!==String(saved.length)){
       summary.dataset.count=String(saved.length);
       drawMap(tile.getContext('2d'),160,80);
@@ -355,32 +377,36 @@ export function sphereGuide(session,{node,button,stage,modes,guide,details}){
     }
     const hit=now<feedback;
     skin.classList.toggle('saved',hit);
+    tools.hidden=!target||hit;
+    skip.disabled=writing;
     const status='Posición '+station+' · '+visited+'/'+targets.length+' objetivos · '+references+' ref. con profundidad';
     if(!target&&restoreCount)return {hint:'Recuperando el mapa…',status:restoreCount+' fotos pendientes'};
     if(!target||hit){
       point.hidden=arrow.hidden=true;
       ring.style.removeProperty('--hold');
       if(hit)return {hint:'✓ Foto guardada',status};
+      if(pending.length)return {hint:'Mapa → Retomar pendientes',status:'Quedan '+pending.length+' objetivos por fotografiar.'};
       return {hint:'Toca el mapa para cambiar de posición',status:station===1?'Vuelta completa · Desplázate para captar profundidad.':'Refuerzo terminado · Revisa el mapa o añade otra posición.'};
     }
     const direction=cue(cam,target);
-    const stable=hold(steady,cam,target,now,Math.min(6,Math.min(...fov)*.125));
+    const width=Math.min(...fov);
+    const stable=hold(steady,cam,target,now,Math.min(7,width*.17));
     const alignedNow=stable.reason!=='align';
-    const clear=info.ready&&sample.detail>=6&&info.light>=32&&info.light<=234&&info.clipped<.44;
-    steady=alignedNow&&clear&&!hit?stable:null;
+    const canTap=stable.miss<=Math.min(10,width*.24)&&info.manual;
+    take.disabled=writing||!canTap;
+    const cooldown=rejected&&now-feedback<1500;
+    steady=alignedNow&&info.ready&&!cooldown?stable:null;
     ring.style.setProperty('--hold',Math.round(360*(steady?.progress||0))+'deg');
+    if(tap&&canTap)return {hint:'Capturando…',status,pose};
     if(!alignedNow)return {hint:direction+' · '+Math.round(stable.miss)+'°',status};
-    if(!clear){
-      const dark=info.light<32,bright=info.light>234||info.clipped>=.44;
-      const hint=dark?'Busca más luz':bright?'Evita contraluces':sample.detail<6?'Incluye un borde con detalle':'Vista repetida · Varía un poco el ángulo';
-      return {hint,status};
-    }
-    if(rejected&&now-feedback<1200)return {hint:session.retryReason||'Mueve un poco el encuadre',status};
+    if(cooldown)return {hint:session.retryReason||'Mueve un poco el encuadre',status};
+    if(!info.ready)return {hint:info.warning||'Poco detalle · Pulsa Tomar foto',status};
     return {hint:'Mantén la mira estable',holding:true,status,pose:steady.progress===1?pose:null};
   }
   function committed(ok){
     feedback=performance.now()+(ok?460:0);steady=null;rejected=!ok;
     if(!ok)return;
+    if(target)deferred.delete(keyFor(target));
     forced=null;
     if(haptic.checked&&typeof navigator.vibrate==='function'){
       try{navigator.vibrate(28);}catch{/* Optional on supported phones. */}

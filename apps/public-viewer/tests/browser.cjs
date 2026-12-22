@@ -161,7 +161,10 @@ async function verifyGuidedCapture(b,press,captured){
   // A different picture with the same orientation cannot advance the sphere.
   await b.call(()=>new Promise(done=>setTimeout(done,950)));
   assert.equal(await b.evaluate('document.querySelectorAll(".scan-track button").length'),1);
-  await b.call(()=>{window.spherePose.alpha=320;});
+  // Aiming close to the second target enables the independent tap path.
+  await b.call(()=>{window.spherePose.alpha=328.5;});
+  await b.until(()=>b.evaluate('!!document.querySelector(".sphere-tools:not([hidden]) [name=sphere-take]:enabled")'),'Manual capture unavailable.');
+  await press('sphere-take');
   await captured(2);await count(2);
   assert.notEqual(await b.evaluate('document.querySelector(".sphere-badge b").textContent'),first);
   await press('sphere-map');
@@ -636,11 +639,28 @@ async function verifyScanner(b,fixture) {
         canvas.getContext('2d').putImageData(window.sweepFrames[i],0,0);
         stream.getVideoTracks()[0].requestFrame();
       };
-      window.showFrame(0);
+      // A flat wall cannot be used for matching. Postpone it, then try a
+      // room with a clear door and very little average high-frequency detail.
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#c6bfb9';ctx.fillRect(0,0,320,240);
+      stream.getVideoTracks()[0].requestFrame();
+      window.drawDoor=()=>{
+        ctx.fillStyle='#867767';ctx.fillRect(45,46,80,164);
+        ctx.fillStyle='#a39588';ctx.fillRect(50,51,70,159);
+        stream.getVideoTracks()[0].requestFrame();
+      };
       return stream;
     };
   });
   await press('scan-shutter');
+  await b.until(()=>b.evaluate('document.querySelector(".st-scanner main section>span").textContent.includes("Siguiente")'),'No way past a blank wall.');
+  await press('sphere-skip');
+  await b.until(()=>b.evaluate('/Apunta|Gira/.test(document.querySelector(".st-scanner main section>span").textContent)'),'The yellow target did not advance.');
+  assert.equal(await b.evaluate('document.querySelector(".sphere-badge b").textContent'),'Mapa · 0 %');
+  await press('sphere-map');
+  assert.match(await b.evaluate('document.querySelector("[name=sphere-continue]").textContent'),/Retomar/);
+  await press('sphere-continue');
+  await b.call(()=>{window.drawDoor();delete window.drawDoor;});
   await captured(1);
   await verifyGuidedCapture(b,press,captured);
   await b.call(()=>{

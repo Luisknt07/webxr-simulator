@@ -3,7 +3,7 @@
 const rad=Math.PI/180,deg=1/rad;
 const clamp=(x,min=-1,max=1)=>Math.min(max,Math.max(min,x));
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const angle=(a,b)=>Math.acos(clamp(dot(a,b)))*deg;
+export const angle=(a,b)=>Math.acos(clamp(dot(a,b)))*deg;
 const wrap=n=>((n+180)%360+360)%360-180;
 const tidy=n=>Math.round(n*100)/100;
 export function ray(yaw,pitch){
@@ -112,10 +112,13 @@ export function stationLinks(rows){
 export function hold(previous,camera,target,now,tolerance){
   const miss=angle(camera.front,target.axis);
   if(miss>tolerance)return {miss,reason:'align',progress:0};
-  if(!previous||previous.target!==target||now-previous.time>300||
+  // Focus and zoom metadata can rebuild the lens plan without moving the
+  // cue. Preserve the timer for the same ray across those updates.
+  if(!previous?.target||previous.target!==target&&angle(previous.target.axis,target.axis)>.2||
+      now-previous.time>850||
       angle(previous.start.front,camera.front)>1.8||angle(previous.start.right,camera.right)>2.5)
     return {miss,target,start:camera,time:now,since:now,progress:0};
-  return {...previous,miss,time:now,progress:clamp((now-previous.since)/240,0,1)};
+  return {...previous,miss,time:now,progress:clamp((now-previous.since)/200,0,1)};
 }
 
 // Equirectangular projection lookup, shared by all stations at this resolution.

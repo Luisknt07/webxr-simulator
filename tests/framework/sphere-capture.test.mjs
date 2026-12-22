@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {attitude,chooseTarget,field,frame,hold,pendingTargets,planSphere,project,ray,SphereMap,stationLinks} from '../../packages/scene-capture/SphereCapture.mjs';
 import room from '../../packages/scene-capture/RoomCapture.cjs';
+import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import {depthReferences} from '../../packages/scene-capture/CaptureGuide.mjs';
 import {ScanProject} from '../../apps/public-viewer/ScanProject.js';
 import archive from '../../packages/scene-capture/ScanArchive.cjs';
@@ -42,12 +43,39 @@ test('Projection uses the video field, wraps at the seam and gives a cue even st
   close(back.error,180);assert(Math.abs(back.x)>1);
 });
 
+const door=(x=30,light=160,contrast=56)=>{
+  const pixels=new Uint8Array(128*80).fill(light);
+  for(let j=12;j<75;j++)pixels.fill(light-contrast,j*128+x,j*128+x+22);
+  return {detail:(2*22+2*63)*contrast/pixels.length,pixels};
+};
+
+test('A sparse but sharp indoor edge can advance the sphere even with low average detail',()=>{
+  const front=door(),side=door(68);
+  assert(front.detail<1);
+  assert(quality.sphereSample(front).ready);
+  assert(quality.sphereSample(side,front.pixels).ready);
+  const faint=door(10,120,8);
+  for(let j=12;j<75;j++)faint.pixels.fill(112,j*128+60,j*128+82);
+  const subtle=quality.sphereSample({...faint,detail:faint.detail*2});
+  assert(!subtle.ready&&subtle.manual);
+  assert.equal(quality.retryPhoto({edge:.32,bright:0,dark:0},null,true),'');
+  assert(quality.retryPhoto({edge:.32,bright:0,dark:0}));
+  for(const f of [front,door(30,185),door(5,0,0),door(5,255,0),door(5,115,0)]){
+    const info=quality.sphereSample(f,front.pixels);
+    assert(info.warning&&!info.ready&&!info.manual);
+  }
+  assert(quality.retryPhoto({edge:.05,bright:0,dark:0},null,true));
+  assert(quality.retryPhoto({edge:14,bright:.55,dark:0},null,true));
+});
+
 test('The hold timer resets on motion, roll, target changes and background pauses',()=>{
   const t=planSphere(60,48)[0],a=frame(pose()),first=hold(null,a,t,0,6);
   assert.equal(hold(first,a,t,240,6).progress,1);
+  assert.equal(hold(first,a,t,420,6).progress,1);
+  assert.equal(hold(first,a,{...t},240,6).progress,1);
   assert.equal(hold(first,frame(pose(7)),t,250,6).reason,'align');
-  for(const second of [hold(first,a,t,400,6),hold(first,frame(pose(2)),t,240,6),
-    hold(first,frame(pose(0,0,3)),t,240,6),hold(first,a,{...t},240,6)]){
+  for(const second of [hold(first,a,t,960,6),hold(first,frame(pose(2)),t,240,6),
+    hold(first,frame(pose(0,0,3)),t,240,6),hold(first,a,{...t,axis:ray(3,0)},240,6)]){
     assert.equal(second.progress,0);
   }
 });
@@ -135,7 +163,7 @@ test('Pose and station survive project reload and ZIP in photo order alongside l
   session.process=()=>{};await session.init();
   const add=(i,p)=>session.append(new File([String(i)],'test.jpg',{type:'image/jpeg'}),
     {small:{width:320,height:240},width:320,height:240,thumb:''},
-    {detail:10,pixels:new Uint8Array(64).fill(8+i*22)},false,null,null,[2,12],p);
+    {...door(12+20*i),detail:10},false,null,null,[2,12],p);
   const first=pose(30,38,-7),second=[2,...pose(-60,-32).slice(1)];
   for(const [i,s] of [first,undefined,second,pose(45,98)].entries())assert(await add(i,s));
   await session.load(session.project);

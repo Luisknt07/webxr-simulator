@@ -400,6 +400,7 @@ export class ScanProject {
     const prior=this.reference?.small;
     const side=prior&&Math.max(prior.width,prior.height)===288?288:384;
     const routeId=this.route.id,id=unique();
+    const spherical=room.validAim(aim)&&room.validSphere(sphere);
     const entry=frame?.small?{...frame,file,pixels:sample.pixels,detail:sample.detail}:
       await readPhoto(file,this.signal,frame,side,sample);
     if(!entry.zoom&&sample?.zoom>0)entry.zoom=sample.zoom;
@@ -419,15 +420,18 @@ export class ScanProject {
       if(guided){
         // A plain door after a textured wall can have much fewer edges.
         // Reject an unusable exposure on its own merits, never on that change.
-        this.retryReason=quality.retryPhoto(entry.quality);
+        this.retryReason=quality.retryPhoto(entry.quality,undefined,spherical);
         if(this.retryReason)return false;
       }
     }
     if((frame||input)&&prior&&(entry.small.width!==prior.width||entry.small.height!==prior.height))
       throw Error('Recupera la orientación y el formato anteriores o empieza otra ruta.');
-    if(entry.detail<1)return false;
     const ref=this.reference;
-    if(ref){
+    if(spherical){
+      this.retryReason=quality.sphereSample(entry,ref?.pixels).warning;
+      if(this.retryReason)return false;
+    }else if(entry.detail<1)return false;
+    else if(ref){
       const delta=similarity(entry.pixels,ref.pixels);
       if(delta<1.2||delta<8&&scanner.trackPatches(ref.pixels,entry.pixels).overlap===1)return false;
     }
@@ -441,7 +445,7 @@ export class ScanProject {
       const at=cursor==null?r.log.length:cursor===0?0:r.log.findIndex(row=>row.id===r.shots[cursor-1])+1;
       const row={id,bytes:room.byteSize(entry)};
       if(room.validAim(aim))row.aim=aim;
-      if(row.aim&&room.validSphere(sphere)){
+      if(spherical){
         row.aim=[aim[0],room.sectorOf({yaw:sphere[1],pitch:sphere[2]},0)];
         row.sphere=sphere;
       }

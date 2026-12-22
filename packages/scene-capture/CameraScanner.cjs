@@ -605,7 +605,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
       }
     }
   }
-  function monitor(){
+  function monitor(tap=false){
     if(!ready())return;
     const capturing=automatic||preview&&recorder?.state==='recording';
     const guiding=preview&&automatic&&modes.value==='sphere';
@@ -618,16 +618,19 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     const reference=buffer?exposure.sample.pixels:prior();
     const sample=frameScore(ctx,video,reference);
     const now=performance.now();
-    const info=capturing?sweepSample(sample,reference):assess(sample,reference,preview);
+    const info=guiding?quality.sphereSample(sample,reference):capturing?sweepSample(sample,reference):assess(sample,reference,preview);
     if(preview&&capturing){
       info.priority=project.priority&&sample.detail>=7&&info.light>=38&&info.light<=227&&info.clipped<.4;
       sample.zoom=track.getSettings?.().zoom;
     }
     // The motion sample, camera frame and target belong to one exposure.
     // No speculative second exposure while a target is being committed.
-    const decision=guiding?project.sphere?.sample(video,track,sample,info,now):null;
-    const due=capturing&&!project?.roomPaused&&(!decision||decision.pose)&&info.ready&&viewCount()<maxFrames&&
+    const decision=guiding?project.sphere.sample(video,track,info,now,tap):null;
+    // A guide that just released control to free sweep needs a new sample.
+    if(guiding&&!decision)return;
+    const eligible=guiding?!!decision.pose:info.ready&&
       now-(buffer?exposure.started:last)>=captureDelay(info,preview?project.pendingDepth:0);
+    const due=capturing&&!project?.roomPaused&&viewCount()<maxFrames&&eligible;
     if(buffer){
       if(due){
         const source=document.createElement('canvas');
@@ -652,6 +655,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     }
     if(recorder&&Date.now()-recordingAt>=90000&&recorder.state==='recording'){recorder.stop();return;}
     if(due){
+      if(guiding)guide.textContent='Guardando foto…';
       savingFrame=preview?recordFrames(sample,decision?.pose):snap(sample);
     }else if(recorder)refresh();
   }
@@ -699,7 +703,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
   async function snap(sample,shot){
     if(busy||!ready()||viewCount()>=maxFrames||importing||savingVideo||project?.roomPaused)return;
     if(sample.detail===0){status.textContent='Imagen sin detalle. Espera a que se vea la escena antes de disparar.';return;}
-    if(prior()&&sample.delta<1.2){status.textContent='Esta vista se parece a la anterior. Cambia de posición.';return;}
+    if(!shot?.sphere&&prior()&&sample.delta<1.2){status.textContent='Esta vista se parece a la anterior. Cambia de posición.';return;}
     const token=epoch,started=shot?.started??performance.now(),continuous=!!shot||automatic||!!recorder;
     const source=shot?.source||video,aim=preview&&(shot?shot.aim:project.captureAim?.());
     busy=true;refresh();
@@ -914,7 +918,8 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
   media?.addEventListener?.('devicechange',devices);
   dialog.showModal();
   if(preview)project.mount({dialog,header,heading,main,strip,aside,surface,footer,guide,torch,modes,
-    browse,connect,camera,resolution,diagnostics,stats,stillLabel,burstLabel,how,tips,finish,shutter,stop,refresh,status});
+    browse,connect,camera,resolution,diagnostics,stats,stillLabel,burstLabel,how,tips,finish,shutter,stop,refresh,status,
+    shootTarget:()=>{if(automatic&&modes.value==='sphere'&&!document.hidden)monitor(true);}});
   refresh();void devices();
   if(!preview)status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;

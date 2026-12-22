@@ -185,7 +185,7 @@ function mountCamera(session,ui){
   node('summary','Personalizar captura',more);
   button(more,'Planificar fotos o dron',plan).name='scan-plan-start';
   session.signal.addEventListener('abort',()=>{details.close();details.remove();},{once:true});
-  session.sphere=sphereGuide(session,{node,button,stage,modes,guide,details});
+  session.sphere=sphereGuide(session,{node,button,stage,modes,guide,details,shootTarget:ui.shootTarget});
   const drawRoom=roomGuide(session,{node,button,stage,details,instructions:more,resolution,refresh});
   let busy=false,live=false,lastLookup=0,routeId=null;
   session.setBusy=(locked,stream,automatic,writing)=>{

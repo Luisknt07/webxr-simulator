@@ -466,6 +466,17 @@
 .st-guided .sphere-view button { position:absolute; z-index:3; pointer-events:auto; }
 .st-guided .sphere-view .sphere-badge { top:7px; left:7px; padding:4px; width:100px; color:#bcffed; background:#092330f2; font-size:12px; border:1px solid #68aaa0; }
 .st-guided main .sphere-badge canvas { position:static; display:block; border-radius:4px; width:100%; height:auto; cursor:pointer; margin-bottom:3px; }
+.st-guided .sphere-view .sphere-tools:not([hidden]) {
+  position:absolute; bottom:44px; left:50%; transform:translateX(-50%); z-index:5;
+  display:flex; gap:8px; white-space:nowrap;
+}
+.st-guided .sphere-view .sphere-tools button { position:static; min-height:40px; padding:6px 12px; font-size:14px; }
+.st-guided .sphere-view [name=sphere-skip] { color:#edf9fc; background:#0b2532f5; }
+.st-guided .sphere-view :is(.sphere-reticle,.sphere-point) { pointer-events:auto; cursor:pointer; touch-action:manipulation; }
+@media(max-height:650px) {
+  .st-guided .sphere-view .sphere-tools:not([hidden]) { bottom:34px; gap:5px; }
+  .st-guided .sphere-view .sphere-tools button { padding:4px 7px; font-size:12px; min-height:34px; }
+}
 .st-guided .sphere-view [name=sphere-align] { bottom:39px; left:50%; transform:translateX(-50%); background:#78efd0; color:#082023; }
 .scan-options.sphere-panel { padding:14px; overflow:auto; }
 .sphere-panel canvas { display:block; width:min(100%,45dvh); height:auto; cursor:crosshair; margin:auto; border-radius:6px; }
