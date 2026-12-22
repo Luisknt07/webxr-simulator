@@ -350,6 +350,17 @@ test('the observed GLB drops incomplete triangles and unreferenced estimates wit
   assert.equal(observedSurface({...m,observed:new Uint8Array(5)}),undefined);
 });
 
+test('station hints can recover distant matching views but never manufacture a baseline',async()=>{
+  const scores=Array(29).fill(1),sides={14:[0,28]};
+  const photos=i=>sweep(i===0?-1:i===28?1:0,0,320,240);
+  const result=await buildScene(scores,photos,()=>{},14,null,sides);
+  assert.deepEqual(result.groups[0][0].refs,[0,14,28]);
+  const flat=await buildScene(scores,()=>photos(14),()=>{},14,null,sides);
+  assert.equal(flat.accepted,0);
+  const repeated=await buildScene(scores,photos,()=>{},14,null,{14:[0,0]});
+  assert.equal(repeated.accepted,0);
+});
+
 test('originals yield an indexed textured surface, and a stationary batch yields none',async()=>{
   const scores=[22,23,22];
   const result=await buildScene(scores,i=>sweep(i-1,0,320,240),()=>{});

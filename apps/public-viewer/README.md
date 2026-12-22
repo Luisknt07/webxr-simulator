@@ -13,6 +13,10 @@ relative PLY. A second pass reconstructs textured meshes from original photos.
 The optional interpolated view is excluded from GLB exports. Scanner ZIPs
 keep ordered originals for local recovery or processing in Studio. Keep the capture
 tool independent of the workspace API, authentication and scene snapshots.
+New room captures offer an orientation-guided sphere with a local coverage map.
+The optional per-photo station and viewing angles in project ZIPs are used for
+guidance and candidate search. Actual depth still requires matched images taken
+from different positions. Free sweeps remain available without orientation.
 See the [capture guide](../../docs/photogrammetry.md#prueba-pública-sin-cuenta).
 
 Both scenes mount the header, navigation, drone and capture toolbar through

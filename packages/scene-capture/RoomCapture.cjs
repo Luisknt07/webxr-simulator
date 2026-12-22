@@ -21,6 +21,14 @@ function validAim(aim){
   return Array.isArray(aim)&&aim.length===2&&Number.isInteger(aim[0])&&aim[0]>0&&aim[0]<=archiveLimit&&
     Number.isInteger(aim[1])&&aim[1]>=0&&aim[1]<rows*turns;
 }
+// A separate, optional record keeps older [zone, sector] backups readable.
+// [station, yaw, pitch, roll, horizontal & vertical fields] in degrees.
+function validSphere(s){
+  return Array.isArray(s)&&s.length===6&&s.every(Number.isFinite)&&
+    Number.isInteger(s[0])&&s[0]>0&&s[0]<=archiveLimit&&
+    Math.abs(s[1])<=180&&Math.abs(s[2])<=90&&Math.abs(s[3])<=180&&
+    s[4]>=18&&s[4]<=125&&s[5]>=18&&s[5]<=150;
+}
 function coverage(log,zone){
   const counts=new Uint16Array(turns*rows);
   for(const {aim} of log)if(aim?.[0]===zone)counts[aim[1]]++;
@@ -112,4 +120,4 @@ function restoreSelection(length,aims,materials){
   return active;
 }
 module.exports={restoreSelection,previewLimit,workstationLimit,archiveLimit,photoBytes,archiveBytes,routeVideoBytes,turns,rows,
-  viewDirection,sectorOf,validAim,coverage,originalIds,byteSize,compact,spread};
+  viewDirection,sectorOf,validAim,validSphere,coverage,originalIds,byteSize,compact,spread};

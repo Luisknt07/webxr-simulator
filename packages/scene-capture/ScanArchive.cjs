@@ -93,9 +93,10 @@ async function readRoutes(file,signal,progress=()=>{}){
   }
   const label=s=>typeof s==='string'?s.trim().slice(0,60):'';
   return [...routes.values()].sort((a,b)=>Number(a.id)-Number(b.id)).map(({id,photos,clips})=>{
-    const {aims,materials,name}=index?.[Number(id)-1]||{};
+    const {aims,spheres,materials,name}=index?.[Number(id)-1]||{};
     return {id,photos,clips,name:label(name),project:label(manifest?.project),
       active:manifest?.activeRoute===Number(id),...(materials?{materials}:{}),
+      ...(Array.isArray(spheres)&&spheres.length===photos.length?{spheres:spheres.map(s=>room.validSphere(s)?s:null)}:{}),
       ...(Array.isArray(aims)&&aims.length===photos.length?{aims:aims.map(a=>room.validAim(a)?a:null)}:{})};
   });
 }

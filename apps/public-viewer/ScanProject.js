@@ -12,6 +12,7 @@ import {depthVersion,routeProgress,windows} from '../../packages/scene-capture/S
 
 export const depthWorker=()=>new Worker(new URL(/* webpackChunkName: "scan-depth" */ '../../packages/scene-capture/ScanWorker.mjs',import.meta.url),{type:'module'});
 import room from '../../packages/scene-capture/RoomCapture.cjs';
+import {stationLinks} from '../../packages/scene-capture/SphereCapture.mjs';
 const limit=room.archiveLimit;
 const bytes=256*1024*1024;
 const routeOf=project=>project.routes.find(r=>r.id===project.active);
@@ -389,7 +390,7 @@ export class ScanProject {
       try{worker.postMessage(frames,frames.image?[frames.image]:frames.burst?.map(f=>f.data.buffer)||[]);}catch(error){finish(reject,error);}
     });
   }
-  async append(file,frame,sample,guided=false,input,enhanced,aim){
+  async append(file,frame,sample,guided=false,input,enhanced,aim,sphere){
     this.retryReason='';
     if(this.locked)throw Error('Reabre la ruta para añadir vistas.');
     if(this.total>=limit)throw Error('Límite de originales del ZIP. Guarda el proyecto e inicia otra ruta.');
@@ -438,7 +439,13 @@ export class ScanProject {
       if(r.id!==routeId||r.complete||p.done)throw Error('Cambió la ruta. Vuelve a capturar la vista.');
       r.log??=r.shots.map(key=>({id:key,bytes:room.byteSize(this.assets.get(key))}));
       const at=cursor==null?r.log.length:cursor===0?0:r.log.findIndex(row=>row.id===r.shots[cursor-1])+1;
-      r.log.splice(at,0,{id,bytes:room.byteSize(entry),...(room.validAim(aim)?{aim}:{})});
+      const row={id,bytes:room.byteSize(entry)};
+      if(room.validAim(aim))row.aim=aim;
+      if(row.aim&&room.validSphere(sphere)){
+        row.aim=[aim[0],room.sectorOf({yaw:sphere[1],pitch:sphere[2]},0)];
+        row.sphere=sphere;
+      }
+      r.log.splice(at,0,row);
       r.shots.splice(cursor??r.shots.length,0,id);r.complete=false;p.done=false;
       if(r.goal)r.goal.tail=id;
       for(const key of room.compact(r,this.assets,id)){
@@ -485,7 +492,7 @@ export class ScanProject {
     project.routes=[];
     const put=[],prepared=new Map(),previews=[];
     for(const info of routes){
-      const {photos,aims,materials,clips}=info;
+      const {photos,aims,spheres,materials,clips}=info;
       const route=newRoute(info.name||'Ruta '+Number(info.id));
       project.routes.push(route);
       if(info===current)project.active=route.id;
@@ -503,7 +510,7 @@ export class ScanProject {
           }else data.pendingPreview=true;
         }
         put.push([id,data]);
-        route.log.push({id,bytes:photo.size,...(aims?.[i]?{aim:aims[i]}:{})});
+        route.log.push({id,bytes:photo.size,...(aims?.[i]?{aim:aims[i]}:{}),...(aims?.[i]&&spheres?.[i]?{sphere:spheres[i]}:{})});
       }
       if(materials)route.masks=unpackMasks(room.originalIds(route),materials);
       for(const clip of clips){
@@ -595,6 +602,7 @@ export class ScanProject {
         docs.push({path,file});paths.push(path);
       }
       manifest.routes.push({name:r.name,complete:r.complete,partial:!!r.partial,files:paths,materials:packMasks(originals,r.masks,r.shots),
+        ...(r.log?.some(row=>row.sphere)?{spheres:r.log.map(row=>row.sphere||null)}:{}),
         ...(r.log?.some(row=>row.aim)?{aims:r.log.map(row=>row.aim||null)}:{})});
     }
     docs.push({path:'recorrido.json',file:new File([JSON.stringify(manifest)],'recorrido.json')});
@@ -749,7 +757,10 @@ export class ScanProject {
           else finish(resolve)(data.changes?data:data.model);
         };
         worker.onerror=()=>finish(reject)(Error('Falló el cálculo local. Conserva tu ZIP y prueba en Studio.'));
-        worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),
+        const guided=!base&&this.route.log?.some(r=>r.sphere?.[0]>1);
+        const byId=guided&&new Map(this.route.log.map(row=>[row.id,row]));
+        const links=guided?stationLinks(this.shots.map(id=>byId.get(id))):undefined;
+        worker.postMessage({files:references.map(item=>item.file),scores:references.map(item=>item.detail),links,
           plan:base?refinementPlan(base,selection):undefined,
           materials:base?.materials,marks:this.shots.map(id=>(edit?.masks||this.route.masks)?.[id]),
           frames:!base&&references.length>=3?references.map(item=>item.small):undefined,selected});

@@ -13,6 +13,7 @@ import surface from '../../packages/scene-capture/CaptureSurface.cjs';
 import {previewPly} from '../../packages/scene-capture/PreviewDepth.mjs';
 import {rebuild} from './ScanRebuild.js';
 import {linkState,repairHint} from '../../packages/scene-capture/CaptureGuide.mjs';
+import {sphereGuide} from './SphereGuide.js';
 import {roomGuide} from './RoomGuide.js';
 import {ScanProject} from './ScanProject.js';
 import {pointView} from './LivePointCloud.js';
@@ -161,14 +162,20 @@ function mountCamera(session,ui){
   modes.parentElement.hidden=true;
   modes.setAttribute('aria-label','Modo de captura');
   footer.insertBefore(modes,shutter);
-  modes.options[0].textContent='Foto';modes.options[1].textContent='Auto';modes.options[2].textContent='Vídeo';
+  node('option','Guía 360°',modes).value='sphere';
+  if((session.route.profile||'room')==='room'&&session.cursor===null&&(!session.total||session.route.log?.some(row=>row.sphere)))modes.value='sphere';
+  modes.options[0].textContent='Foto';modes.options[1].textContent='Libre';modes.options[2].textContent='Vídeo';
   const instructions=node('div',undefined,stage);instructions.className='scan-intro';
   const intro=node('b','',instructions);
   const description=node('p','',instructions);
   node('small','Las fotos se guardan en este navegador.',instructions);
   function explain(){
     const guided=session.automaticFlow&&(modes.value==='auto'||modes.value==='video');
-    modes.options[1].textContent=session.automaticFlow?'Auto':'Barrido';
+    if(modes.value==='sphere'){
+      intro.textContent='Guía 360°';
+      description.textContent='Gira en el sitio. Centra el punto y mantén el móvil quieto para cada foto. Abre el mapa para cambiar de posición y captar profundidad. Sin sensor, se activa el barrido libre.';
+      return;
+    }
     intro.textContent=guided?'Escaneo automático':modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
     description.textContent=guided?'Camina de lado y apunta al centro, arriba y abajo. Usaremos la orientación si está disponible. Al terminar, pulsa Ver escena.':'Mantén un borde de la toma anterior en pantalla.';
   }
@@ -178,12 +185,14 @@ function mountCamera(session,ui){
   node('summary','Personalizar captura',more);
   button(more,'Planificar fotos o dron',plan).name='scan-plan-start';
   session.signal.addEventListener('abort',()=>{details.close();details.remove();},{once:true});
+  session.sphere=sphereGuide(session,{node,button,stage,modes,guide,details});
   const drawRoom=roomGuide(session,{node,button,stage,details,instructions:more,resolution,refresh});
   let busy=false,live=false,lastLookup=0,routeId=null;
-  session.setBusy=(locked,stream)=>{
+  session.setBusy=(locked,stream,automatic,writing)=>{
     if(busy!==locked)for(const tile of track.children)tile.disabled=locked;
     depth.lock(locked);
     busy=locked;live=stream;drawRoom(live);stage.classList.toggle('streaming',stream);
+    session.sphere.running(automatic&&stream,writing);
     instructions.hidden=live||!!session.shots.length;
     manager.disabled=route.disabled=addRoute.disabled=locked;
     tour.disabled=end.disabled=locked;
@@ -215,6 +224,7 @@ function mountCamera(session,ui){
       action=session.goal?session.goalHint||repairHint(session.goal):n?'Barrido en pausa · '+n+(n===1?' vista':' vistas'):'Listo para iniciar';
       guide.dataset.ready='false';
     }
+    if(scanning&&session.freeNotice?.until>performance.now())status.textContent=session.freeNotice.text;
     if(action&&guide.textContent!==action)guide.textContent=action;
     if(session.shots.length>2&&Date.now()-lastLookup>1200){
       const seen=session.recall(sample.pixels);
@@ -247,6 +257,10 @@ function mountCamera(session,ui){
       for(const r of session.project.routes)node('option',(r.complete?'✓ ':'')+r.name,route).value=r.id;
       route.value=session.project.active;
       if(routeId!==route.value){
+        if(routeId!==null&&['sphere','auto'].includes(modes.value)){
+          modes.value=(session.route.profile||'room')==='room'&&session.cursor===null&&(!session.total||session.route.log?.some(row=>row.sphere))?'sphere':'auto';
+          explain();
+        }
         routeId=route.value;ghost.hidden=true;pinned=false;recall.textContent='';
       }
       const numbers=new Map(session.originals.map((key,i)=>[key,i+1]));

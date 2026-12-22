@@ -61,7 +61,7 @@ function depthAssistant(){
 // The full pass decodes the original files one at a time. Keep only a
 // rolling cache of grayscale pyramids, never the full-resolution route.
 const buffersOf=m=>[m.positions.buffer,m.uv.buffer,m.triangles.buffer,m.grid.buffer,m.observed.buffer,m.rgb.buffer];
-async function build({files,scores,selected,frames,plan,marks,materials}){
+async function build({files,scores,selected,frames,plan,marks,materials,links}){
   try{
     const decode=async index=>{
       const image=await nativePhoto.decodePhoto(files[index],plan?1280:640);
@@ -99,14 +99,14 @@ async function build({files,scores,selected,frames,plan,marks,materials}){
     let model;
     if(frames)materials=frames.map((frame,i)=>inspectMaterial(frame,marks?.[i]));
     if(frames?.length>=3&&selected==null){
-      const solutions=solveSweep(frames,report,materials);
+      const solutions=solveSweep(frames,report,materials,links);
       if(solutions.length){
         const assistant=depthAssistant();
         try{model=await fuseSweep(solutions,frames,scores,decode,report,false,assistant,materials);}
         finally{assistant?.stop();}
       }
     }
-    if(!model?.accepted)model=await buildScene(scores,decode,report,selected,materials);
+    if(!model?.accepted)model=await buildScene(scores,decode,report,selected,materials,links);
     model=reviewMaterials(model,materials);
     model.solver=depthVersion;
     const buffers=model.groups.flat().flatMap(buffersOf);

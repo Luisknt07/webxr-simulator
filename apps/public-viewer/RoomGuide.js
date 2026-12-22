@@ -64,7 +64,7 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
   footer.append(start);
   let zone=1,enabled=false,current=12,origin=null,tracking=false,live=false,routeId,rev,last,received=false;
   let manual=false,attempted=false,timeout,depth=new Set(),evidence,goalKey,anchorAim,candidate,since;
-  let optedOut=false,automaticSensor=false,customResolution=false,sequence=0,automaticOrigin;
+  let authorizing=false,optedOut=false,automaticSensor=false,customResolution=false,sequence=0,automaticOrigin;
   resolution.addEventListener('change',()=>{customResolution=true;});
   const lastZone=()=>session.route.log?.reduce((n,r)=>Math.max(n,r.aim?.[0]||0),0)||0;
   const onOrientation=e=>{
@@ -73,6 +73,7 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
     if(!Number.isFinite(pitch)||yaw==null&&origin==null)return;
     if(!received)clearTimeout(timeout);
     received=true;origin??=yaw;
+    session.sphere?.orient(e,origin);
     const tilt=profile.value==='object'?(pitch< -21?30:0):pitch;
     const next=yaw==null?(tilt>0?0:24)+current%12:room.sectorOf({pitch:tilt,yaw},origin);
     // Suppress jitter on a boundary without delaying the first orientation.
@@ -86,17 +87,17 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
     ++sequence;
     clearTimeout(timeout);
     window.removeEventListener('deviceorientation',onOrientation);
-    tracking=received=false;origin=null;candidate=null;
+    authorizing=tracking=received=false;origin=null;candidate=null;session.sphere?.lost();
   }
   async function activate(automatic=false){
     off();optedOut=false;enabled=true;manual=false;attempted=true;
-    automaticSensor=automatic===true;
+    automaticSensor=automatic===true;authorizing=true;draw(true);
     const motion=window.DeviceOrientationEvent,id=session.route.id,token=sequence;
     try{
       if(!motion||motion.requestPermission&&await motion.requestPermission()!=='granted')throw Error();
       if(token!==sequence||session.signal.aborted||id!==session.route.id||(!panel.open&&!automaticSensor))return;
       if(automaticSensor)origin=automaticOrigin;
-      tracking=true;
+      authorizing=false;tracking=true;
       window.addEventListener('deviceorientation',onOrientation);
       timeout=setTimeout(()=>{if(!received){off();draw(true);}},2500);
     }catch{if(token!==sequence)return;off();}
@@ -130,6 +131,7 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
         enabled=true;
       }
     }
+    session.sphere?.sync({zone,profile:profile.value,manual,enabled,tracking,received,attempted,authorizing,live,depth});
     badge.hidden=!enabled||(!live&&!session.total);
     if(!enabled){session.roomHint='';session.goalHint='';session.priority=false;}
     if(!enabled&&!panel.open)return;
@@ -188,15 +190,18 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
   // Only a shutter gesture can request sensor permission. A missing sensor
   // never blocks the camera or asks the visitor to classify every shot.
   session.beginGuide=running=>{
-    if(!session.automaticFlow||optedOut)return;
+    const spherical=session.sphere?.requested();
+    if(!spherical&&(!session.automaticFlow||optedOut))return;
+    if(spherical)optedOut=false;
     if(!running&&!session.total&&!customResolution)
       resolution.value=navigator.deviceMemory<=2?'1920':'4096';
     enabled=true;draw(true);
     // A fresh session cannot infer the old north. Re-enable the compass
     // only with a known origin or a new zone. The shutter remains independent.
-    if(!manual&&!tracking&&!attempted&&window.DeviceOrientationEvent&&
-      (automaticOrigin!=null||!session.route.log?.some(r=>r.aim?.[0]===zone)))void activate(true);
+    if(!manual&&!tracking&&(!attempted||spherical)&&window.DeviceOrientationEvent&&
+      (spherical||automaticOrigin!=null||!session.route.log?.some(r=>r.aim?.[0]===zone)))void activate(true);
   };
+  session.roomSettings=open;
   session.captureAim=()=>enabled&&(manual||received)?[zone,current]:undefined;
   return (stream,progress)=>{
     if(live&&!stream&&automaticSensor&&!manual){
@@ -205,7 +210,7 @@ export function roomGuide(session,{node,button,stage,details,instructions,resolu
       off();attempted=false;
     }
     live=stream;
-    if(progress)depth=depthReferences(session.shots,session.assets,session.model);
+    if(progress)depth=depthReferences(session.shots,session.assets,session.model,session.route.log);
     draw(!!progress);
   };
 }

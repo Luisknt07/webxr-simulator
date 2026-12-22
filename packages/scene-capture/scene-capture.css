@@ -420,3 +420,60 @@
 @media(max-width:580px){.scan-options .room-sectors {grid-template-columns:repeat(6,minmax(0,1fr));}}
 @media(max-height:660px){.st-guided .room-compass {bottom:34px;padding:4px;}.st-guided .scan-intro {inset:0 0 10%;}.st-guided .scan-intro p{font-size:12px;}}
 @media(max-height:530px) and (orientation:landscape){.st-guided .room-compass {top:7px;bottom:auto;max-width:42%;}.st-guided .scan-recall {display:none;}}
+
+/* Keep the video uncropped. Its physical frame also defines the projection. */
+.st-guided .is-spherical { isolation:isolate; background:#354a59; }
+.st-guided .is-spherical :is(.room-compass,.scan-reference,.scan-recall,.scan-ghost,.st-camera-grid),
+.st-guided .sphere-view[hidden],.st-guided .sphere-view [hidden] { display:none; }
+.st-guided .is-spherical .scan-mini { z-index:4; }
+.st-guided .is-spherical .scan-mini:not(.is-open) { width:96px; }
+.st-guided .is-spherical .scan-mini:not(.is-open)>canvas { height:45px; }
+.st-guided .is-spherical .scan-mini:not(.is-open)>small { display:none; }
+.st-guided .is-spherical .scan-mini.is-open { z-index:6; }
+.st-guided .is-spherical :is(.sphere-arrow,.sphere-point) { z-index:5; }
+@media(prefers-reduced-motion:no-preference) {
+  .sphere-point { transition:transform .08s linear; }
+}
+.st-guided .is-spherical>span { z-index:3; }
+.st-guided .sphere-view { position:absolute; inset:0; pointer-events:none; }
+.st-guided .sphere-view>canvas { z-index:0; }
+.st-guided .is-spherical video,.sphere-frame,.sphere-view>img {
+  position:absolute; z-index:1; margin:auto; inset:0; width:var(--sphere-w,76%); height:var(--sphere-h,76%); object-fit:contain;
+}
+.sphere-frame { z-index:2; outline:1px solid #ffffffe6; box-shadow:0 0 0 100vmax #091b2a30; }
+.sphere-view>img { z-index:1; opacity:.48; }
+.sphere-reticle,.sphere-point,.sphere-arrow {
+  position:absolute; z-index:2; top:50%; left:50%; transform:translate(-50%,-50%); box-sizing:border-box;
+  filter:drop-shadow(0 1px 2px #081118c9); color:white;
+}
+.sphere-reticle {
+  width:clamp(46px,9vmin,70px); aspect-ratio:1; border-radius:50%;
+}
+.sphere-reticle::before {
+  content:""; position:absolute; inset:-5px; border-radius:50%;
+  background:linear-gradient(white,white) center/3px 100% no-repeat,linear-gradient(white,white) center/100% 3px no-repeat;
+  mask:radial-gradient(closest-side,transparent calc(100% - 11px),black calc(100% - 10px));
+}
+.sphere-reticle::after {
+  content:""; position:absolute; inset:0; border-radius:50%;
+  background:conic-gradient(#51ffbf var(--hold,0deg),#fff 0);
+  mask:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2px));
+}
+.sphere-point { background:#ffae22; border:2px solid white; border-radius:50%; width:19px; height:19px; }
+.sphere-arrow { font:700 28px/36px system-ui; width:36px; text-align:center; border-radius:50%; background:#0b2532e6; color:#ffbd42; }
+.saved .sphere-reticle::after { background:#65ffc9; }
+.saved .sphere-reticle::before { content:'✓'; mask:none; text-align:center; color:#65ffc9; background:none; font:bold 25px system-ui; display:grid; place-items:center; }
+.st-guided .sphere-view button { position:absolute; z-index:3; pointer-events:auto; }
+.st-guided .sphere-view .sphere-badge { top:7px; left:7px; padding:4px; width:100px; color:#bcffed; background:#092330f2; font-size:12px; border:1px solid #68aaa0; }
+.st-guided main .sphere-badge canvas { position:static; display:block; border-radius:4px; width:100%; height:auto; cursor:pointer; margin-bottom:3px; }
+.st-guided .sphere-view [name=sphere-align] { bottom:39px; left:50%; transform:translateX(-50%); background:#78efd0; color:#082023; }
+.scan-options.sphere-panel { padding:14px; overflow:auto; }
+.sphere-panel canvas { display:block; width:min(100%,45dvh); height:auto; cursor:crosshair; margin:auto; border-radius:6px; }
+.sphere-panel .sphere-actions { flex-wrap:wrap; gap:0 6px; }
+.sphere-panel .sphere-actions button { flex:1 0 42%; width:auto; }
+.sphere-panel .sphere-actions:last-child button { flex:1 0 27%; padding:5px; }
+.sphere-panel .sphere-actions:last-child { position:sticky; bottom:-14px; background:#142835; padding:6px 0; }
+@media(max-height:610px) {
+  .st-guided .sphere-view .sphere-badge { width:84px; font-size:11px; }
+  .st-guided .is-spherical .scan-mini:not(.is-open)>canvas { display:none; }
+}

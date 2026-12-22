@@ -144,6 +144,56 @@ async function verifyDepthScanner(b){
   await b.send('Emulation.clearDeviceMetricsOverride');
 }
 
+async function verifyGuidedCapture(b,press,captured){
+  const count=n=>b.until(()=>b.call(n=>document.querySelector('.sphere-badge b')?.dataset.count===String(n),n),
+    'The map did not reflect '+n+' committed photos.',10000);
+  await count(1);
+  const first=await b.evaluate('document.querySelector(".sphere-badge b").textContent');
+  assert.match(first,/Mapa · [1-9]/);
+  assert(await b.call(()=>{
+    const frame=document.querySelector('.sphere-frame').getBoundingClientRect();
+    const video=document.querySelector('.st-scanner video').getBoundingClientRect();
+    const target=document.querySelector('.sphere-reticle').getBoundingClientRect();
+    window.showFrame(1);
+    return frame.width>110&&Math.abs(frame.left-video.left)<1&&Math.abs(frame.height-video.height)<1&&
+      Math.abs(target.x+target.width/2-video.x-video.width/2)<1&&Math.abs(target.y+target.height/2-video.y-video.height/2)<1;
+  }));
+  // A different picture with the same orientation cannot advance the sphere.
+  await b.call(()=>new Promise(done=>setTimeout(done,950)));
+  assert.equal(await b.evaluate('document.querySelectorAll(".scan-track button").length'),1);
+  await b.call(()=>{window.spherePose.alpha=320;});
+  await captured(2);await count(2);
+  assert.notEqual(await b.evaluate('document.querySelector(".sphere-badge b").textContent'),first);
+  await press('sphere-map');
+  assert(await b.call(()=>{
+    const panel=document.querySelector('.sphere-panel[open]');
+    return panel.scrollWidth<=panel.clientWidth+1&&!panel.querySelector('[name=sphere-gap]').disabled;
+  }));
+  await press('sphere-gap');
+  await b.until(()=>b.evaluate('!document.querySelector(".sphere-panel[open]")'),'Gap not selected.');
+  await press('sphere-map');
+  await b.call(()=>{
+    const original=window.confirm;
+    try{window.confirm=()=>true;document.querySelector('[name=sphere-undo]').click();}
+    finally{window.confirm=original;}
+  });
+  await captured(1);
+  await b.until(()=>b.evaluate('document.querySelector(".sphere-panel[open] p").textContent.startsWith("1 foto")'),'Map did not roll back.');
+  await press('sphere-next');
+  await b.call(()=>{window.spherePose.alpha=0;window.showFrame(2);});
+  await b.until(()=>b.evaluate('document.querySelector(".st-scanner footer span").textContent.includes("Posición 2")'),'Second station not active.');
+  await captured(2);await count(1);
+  await press('sphere-map');
+  assert.match(await b.evaluate('document.querySelector(".sphere-panel h2").textContent'),/Posición 2/);
+  await b.call(()=>{
+    const original=window.confirm;
+    try{window.confirm=()=>true;document.querySelector('[name=sphere-undo]').click();}
+    finally{window.confirm=original;}
+  });
+  await captured(1);
+  await b.until(()=>b.evaluate('document.querySelector("[name=sphere-undo]").disabled'),'Undo crossed station boundary.');
+}
+
 async function verifyScanner(b,fixture) {
   const initial=fixture.requests.length;
   const shown=()=>b.evaluate('!!document.querySelector(".st-scanner[open]")');
@@ -576,18 +626,25 @@ async function verifyScanner(b,fixture) {
   await b.until(()=>b.evaluate('window.lateCamera?.readyState==="ended"&&!document.querySelector(".st-scanner video").srcObject'),'Pending background camera leaked.');
   await b.call(()=>{
     delete window.lateCamera;
+    window.spherePose={alpha:0,beta:90,gamma:0};
+    window.motionTick=setInterval(()=>window.dispatchEvent(Object.assign(new Event('deviceorientation'),window.spherePose)),50);
     navigator.mediaDevices.getUserMedia=async()=>{
       const canvas=document.createElement('canvas');
       canvas.width=320;canvas.height=240;
       const stream=canvas.captureStream(30);
-      canvas.getContext('2d').putImageData(window.sweepFrames[0],0,0);
-      stream.getVideoTracks()[0].requestFrame();
+      window.showFrame=i=>{
+        canvas.getContext('2d').putImageData(window.sweepFrames[i],0,0);
+        stream.getVideoTracks()[0].requestFrame();
+      };
+      window.showFrame(0);
       return stream;
     };
   });
   await press('scan-shutter');
   await captured(1);
+  await verifyGuidedCapture(b,press,captured);
   await b.call(()=>{
+    clearInterval(window.motionTick);delete window.motionTick;delete window.spherePose;
     const track=document.querySelector('.st-scanner video').srcObject.getVideoTracks()[0];
     track.dispatchEvent(new Event('ended'));
   });
@@ -624,6 +681,7 @@ async function verifyScanner(b,fixture) {
   assert.equal(restored[1],2);
   assert.equal(restored[2],3);
   await captured(1);
+  assert.equal(await b.evaluate('document.querySelector(".st-scanner footer select").value'),'sphere');
   await b.call(()=>{
     const routes=document.querySelector('[name=scan-route]');
     routes.selectedIndex=0;routes.dispatchEvent(new Event('change'));

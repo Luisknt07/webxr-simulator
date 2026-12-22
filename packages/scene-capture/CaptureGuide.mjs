@@ -25,16 +25,28 @@ function hasDepth(m){
   }
   return supported.get(m);
 }
-export function depthReferences(shots,assets,model){
+export function depthReferences(shots,assets,model,log){
   const ids=new Set();
-  if(model?.registration){
-    for(const group of model.groups)for(const m of group){
-      if(hasDepth(m)&&shots[m.index]!=null&&new Set(m.refs).size>=3)ids.add(shots[m.index]);
+  const guided=log?.some(row=>row.sphere)&&new Map(log.map(row=>[row.id,row]));
+  function record(index,refs,mesh){
+    const id=shots[index];
+    if(!id||!hasDepth(mesh)||!refs||new Set(refs).size<3)return;
+    const origin=guided&&guided.get(id);
+    if(origin?.sphere){
+      // A rotation-only panorama can fool even a well-supported local fit.
+      // Require actual support from another recorded station of this zone.
+      const another=refs.some(i=>{
+        const other=guided.get(shots[i]);
+        return other?.sphere&&other.aim?.[0]===origin.aim?.[0]&&other.sphere[0]!==origin.sphere[0];
+      });
+      if(!another)return;
     }
+    ids.add(id);
+  }
+  if(model?.registration||guided&&model?.groups){
+    for(const group of model.groups)for(const m of group)record(m.index,m.refs,m);
   }else{
-    for(const [i,k] of windows(shots).entries()){
-      if(hasDepth(assets.get(k)))ids.add(shots[i+1]);
-    }
+    for(const [i,k] of windows(shots).entries())record(i+1,[i,i+1,i+2],assets.get(k));
   }
   return ids;
 }

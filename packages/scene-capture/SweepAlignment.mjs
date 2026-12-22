@@ -261,7 +261,7 @@ function revisitPair(frames,{tracks,observations,materials},levels,i,j){
   const reason=cells.size<5||links.length<12?'spread':checks.length<5?'controls':null;
   return {i,j,links,checks,reason};
 }
-export function closeLoops(frames,{tracks,observations,materials},progress=()=>{}){
+export function closeLoops(frames,{tracks,observations,materials},progress=()=>{},hints){
   const sig=frames.map(signature),pairs=[];
   for(let i=0;i<frames.length;i++)for(let j=i+9;j<frames.length;j++){
     if(frames[i].width!==frames[j].width||frames[i].height!==frames[j].height)continue;
@@ -274,7 +274,9 @@ export function closeLoops(frames,{tracks,observations,materials},progress=()=>{
       for(let k=start;k<end;k++)sum+=(sig[i][k]-sig[j][k+12*rows])**2;
       cost=Math.min(cost,sum/(end-start)+rows*rows*8);
     }
-    if(cost<45**2)pairs.push({i,j,cost});
+    // Prefer compatible returning directions within the normal search budget.
+    const repeat=hints?.[i]?.includes(j)||hints?.[j]?.includes(i);
+    if(cost<45**2)pairs.push({i,j,cost:repeat?cost*.55:cost});
   }
   const chosen=[],used=frames.map(()=>0),cache=new Map();
   function levels(i){
@@ -476,13 +478,13 @@ export function checkBundle(group,tracks,w,h){
   return result.sort((a,b)=>b.indices.length-a.indices.length||a.median-b.median);
 }
 
-export function solveSweep(frames,report=()=>{},materials){
+export function solveSweep(frames,report=()=>{},materials,hints){
   const {width:w,height:h}=frames[0];
   if(frames.length<3||frames.some(p=>p.width!==w||p.height!==h))return [];
   const status=(stage,index)=>report({stage,index,attempted:index,accepted:0,total:frames.length});
   const graph=trackPhotos(frames,i=>status('tracking',i),materials);
   if(!graph.tracks.some(t=>t.obs.length>=3))return [];
-  const attempts=closeLoops(frames,graph,i=>status('revisit',i));
+  const attempts=closeLoops(frames,graph,i=>status('revisit',i),hints);
   function fit(input,factors){
     let best=[],score=0;
     for(const factor of factors){

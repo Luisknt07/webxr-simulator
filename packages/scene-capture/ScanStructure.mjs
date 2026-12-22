@@ -953,7 +953,7 @@ export function centers(scores,selected){
   return chosen;
 }
 
-export async function buildScene(scores,decode,report,selected,materials){
+export async function buildScene(scores,decode,report,selected,materials,links){
   const targets=centers(scores,selected),groups=[];
   const cache=new Map();
   const photo=async index=>{
@@ -971,9 +971,15 @@ export async function buildScene(scores,decode,report,selected,materials){
     const pairs=[];
     const distances=[...new Set([1,2,4,Math.max(3,Math.round(scores.length/targets.length)),8])];
     let set;
-    for(const distance of distances){
-      for(const side of [index-distance,index+distance]){
-        if(side<0||side>=scores.length)continue;
+    // Corresponding directions can be tens of photographs apart. A station
+    // label never supplies a pose or a baseline and cannot duplicate a match.
+    const batches=distances.map(d=>[index-d,index+d]);
+    if(links?.[index]?.length)batches.unshift(links[index]);
+    const seen=new Set([index]);
+    for(const batch of batches){
+      for(const side of batch){
+        if(!Number.isInteger(side)||side<0||side>=scores.length||seen.has(side))continue;
+        seen.add(side);
         const target=await photo(side);
         pairs.push({matches:correspondences(ref,target,features),side,image:target[0]});
       }
