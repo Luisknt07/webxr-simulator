@@ -150,6 +150,7 @@ export class Photogrammetry {
     this.drive=new CloudMotion(matchMedia('(prefers-reduced-motion: reduce)').matches);
     control.rotateSpeed=.61;control.zoomSpeed=1.06;this.bindWalk();
     this.uniforms={...this.develop,exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
+      boxHalf:{value:new V()},boxCenter:{value:new V()},boxAngle:{value:new THREE.Vector2()},
       low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
     const depth=renderer.capabilities.isWebGL2||!!renderer.getContext().getExtension('EXT_frag_depth');
     this.material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,
@@ -235,6 +236,37 @@ export class Photogrammetry {
       if(this.events.edit)this.previewBarriers();
     }
     this.dirty=this.replan=true;
+  }
+  inspectVolume(item,isolate=false){
+    if(!this.events.edit)return;
+    let helper=this.selectionBox;
+    if(item&&!helper){
+      helper=this.selectionBox=new THREE.Box3Helper(new THREE.Box3(),0x6bf5d6);
+      helper.material.depthTest=false;helper.material.depthWrite=false;helper.material.transparent=true;
+      helper.renderOrder=9999;this.world.add(helper);
+    }
+    this.selection=item;
+    this.onlySelection=isolate&&item?cloud.volumeFilter(item):null;
+    const {boxHalf,boxCenter,boxAngle}=this.uniforms;
+    boxHalf.value.setScalar(0);
+    if(helper)helper.visible=!!item?.visible;
+    if(item){
+      const angle=item.yaw*Math.PI/180;
+      helper.box.setFromCenterAndSize(vec(item.center),vec(item.size));
+      helper.rotation.y=angle;
+      if(isolate){
+        boxCenter.value.fromArray(item.center);
+        boxAngle.value.set(Math.cos(angle),Math.sin(angle));
+        boxHalf.value.fromArray(item.size).multiplyScalar(.5);
+      }
+    }
+    this.dirty=true;
+  }
+  focusVolume(item){
+    const target=vec(item.center).applyQuaternion(this.world.quaternion);
+    const distance=Math.hypot(...item.size)*1.35/Math.min(1,this.camera.aspect);
+    const pos=new V(.46,.32,1).normalize().multiplyScalar(distance).add(target);
+    this.fly({pos:pos.toArray(),target:target.toArray()});
   }
   previewBarriers(){
     const boxes=this.contacts.boxes;
@@ -731,7 +763,7 @@ export class Photogrammetry {
       const match=ray.intersectObjects(group.children).find(hit=>{
         const p=this.world.worldToLocal(hit.point.clone()).toArray();
         const xyz=p.map((v,j)=>v/Math.max(1e-8,this.meta.extent[j])+.5);
-        return unit(xyz,clip)&&!cuts.some(box=>unit(xyz,box));
+        return (!this.onlySelection||this.onlySelection(...p))&&unit(xyz,clip)&&!cuts.some(box=>unit(xyz,box));
       });
       if(match)return match.point;
     }
@@ -747,6 +779,7 @@ export class Photogrammetry {
       const count=Math.min(mesh.geometry.drawRange.count,mesh.geometry.index?.count??attr.count);
       for(let i=0;i<count;i+=Math.max(1,Math.floor(this.drawn/250000))){
         p.fromBufferAttribute(attr,mesh.geometry.index?.getX(i)??i);
+        if(this.onlySelection&&!this.onlySelection(p.x,p.y,p.z))continue;
         q.copy(p).applyMatrix4(this.world.matrixWorld).project(this.camera);
         if(q.z>1||q.z< -1)continue;
         const dx=(q.x+1)*.5*rect.width-tx,dy=(1-q.y)*.5*rect.height-ty;
@@ -929,7 +962,7 @@ export class Photogrammetry {
       if(!frame)this.exhibits?.render();
       this.dirty=false;
       this.refineAt=!this.simulation.visible&&!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
-        this.drawn&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
+        this.drawn&&!this.selectionBox?.visible&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
     }else if(this.refineAt&&now>=this.refineAt){
       this.refineAt=0;
       this.blend||=new PointBlend(this.uniforms);
@@ -940,6 +973,7 @@ export class Photogrammetry {
     this.closed=true;this.simulation.dispose();this.photoStops?.dispose();this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
     clearTimeout(this.planTimer);clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
+    this.selectionBox?.geometry.dispose();this.selectionBox?.material.dispose();
     this.control.dispose();this.material.dispose();
     for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
     this.contacts.tiles.clear();this.contacts.boxes=[];this.previewBarriers();

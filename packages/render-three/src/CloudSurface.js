@@ -9,10 +9,18 @@ uniform vec3 low;
 uniform vec3 high;
 uniform vec3 cuts[16];
 uniform int count;
+uniform vec3 boxHalf;
+uniform vec3 boxCenter;
+uniform vec2 boxAngle;
 vec3 relativePosition(vec3 pos){
   return clamp(pos/max(extent,vec3(.0000001))+.5,0.,1.);
 }
 bool excluded(vec3 p){
+  if(boxHalf.x>0.){
+    vec3 d=(p-.5)*extent-boxCenter;
+    d.xz=mat2(boxAngle.x,boxAngle.y,-boxAngle.y,boxAngle.x)*d.xz;
+    if(any(greaterThan(abs(d),boxHalf)))return true;
+  }
   if(any(lessThan(p,low))||any(greaterThan(p,high)))return true;
   for(int i=0;i<8;i++){
     if(i>=count)break;

@@ -7,6 +7,7 @@ const phase={
   revisiting:'Buscando coincidencias entre pasadas y alturas',mapping:'Calculando cámaras y geometría',undistort:'Corrigiendo la distorsión del objetivo',
   control:'Comparando 1 de 2 · Entrenamiento con puntos triangulados',
   challenger:'Comparando 2 de 2 · Entrenamiento con apoyo de IA',comparing:'Evaluando las mismas vistas reservadas',
+  objects:'Verificando objetos en varias cámaras',
   recognizing:'Segmentando objetos y verificando coincidencias entre cámaras',
   neural:'Estimando profundidad con cámaras calibradas',fusing:'Combinando superficies y color',
   validating:'Comparando vistas reservadas en cuatro etapas',
@@ -46,6 +47,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   node('span','Escáner 3D · Profundidad multivista y medición',scanLabel);
   const scanInfo=node('small','Usa fotos o vídeo de perspectiva normal. El escáner busca detalles comunes en tres cámaras y descarta puntos aislados. Para validar metros activa también el control dimensional. La medición usa la nube triangulada, incluso con IA multivista.',panel);
   scan.onchange=render;
+  const objectLabel=node('label',undefined,panel);objectLabel.className='ed-photo-keep';
+  const objects=node('input',undefined,objectLabel);objects.type='checkbox';objects.name='capture-objects';
+  const objectTip=node('span','',objectLabel);
+  let objectsAvailable=false;
   const lensLabel=node('label',undefined,panel);lensLabel.className='ed-photo-keep';
   const sharedLens=node('input',undefined,lensLabel);
   sharedLens.type='checkbox';sharedLens.name='capture-shared-lens';
@@ -55,7 +60,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   node('span','Cruzar pasadas por GPS de los JPG · Desde 33 fotos. Solo orienta la búsqueda. Las fotos retocadas pueden perder sus etiquetas.',gpsLabel);
   const output=select(panel,'Resultado',[
     {value:'gaussian',label:'Modelo fotográfico 3D + nube de puntos'},
-    {value:'points',label:'Nube de puntos y cámaras · Solo CPU'}
+    {value:'points',label:'Nube de puntos y cámaras · Geometría por CPU'}
   ],'gaussian');
   output.name='capture-output';output.onchange=render;
   const profile=select(panel,'Calidad de reconstrucción',[
@@ -133,6 +138,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     routeInput.disabled=input.disabled||!!job;
     capture.lock(input.disabled);survey.render(job,working);
     autoLabel.hidden=!!job;automatic.disabled=working||!!job||!enabled;
+    objectLabel.hidden=!!job||capture.mode()!=='photo'||!objectsAvailable;
+    objects.disabled=objectLabel.hidden||working;
     scanLabel.hidden=!!job||capture.mode()==='sphere';
     scan.disabled=scanLabel.hidden||working;scanInfo.hidden=scanLabel.hidden||!scan.checked;
     lensLabel.hidden=scanInfo.hidden||capture.mode()!=='photo';
@@ -249,6 +256,16 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
         if(report.missing.length)stats.textContent+=' Sin apoyo suficiente para la superficie en las fotos '+report.missing.join(', ')+'.';
       }
       if(report?.revisitPairs)stats.textContent+=' Se comprobaron '+report.revisitPairs+' pares de cámaras no consecutivas.';
+      const stage=job.stats?.objectProgress,analysis=job.stats?.objects;
+      if(state==='objects'&&stage)status.textContent=phase.objects+' · '+stage.done+' / '+stage.total;
+      if(analysis?.unavailable)stats.textContent+=' Falló el análisis de objetos. Se conserva el modelo.';
+      else if(analysis&&state==='ready'){
+        stats.textContent+=' '+analysis.accepted+' selecciones 3D en '+analysis.frames+' vistas. '+
+          (analysis.accepted?'Revísalas en Editar nube y recorrido → Objetos del escaneo.':'Faltan puntos compartidos para delimitar objetos.');
+        if(analysis.samFailed)stats.textContent+=' SAM 3 no estuvo disponible. Se usó Boxer con OWLv2.';
+        else if(analysis.masked)stats.textContent+=' '+analysis.masked+' máscaras de SAM 3.';
+        if(analysis.instances)stats.textContent+=' '+analysis.instances+' máscaras de Mask R-CNN.';
+      }
       const vision=report?.vision;
       if(vision?.unavailable)stats.textContent+=' El detector no estuvo disponible. Se calculó la profundidad sin máscaras.';
       if(vision?.objects){
@@ -303,6 +320,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(closed||version!==token)return;
     check();orientationVersion=state.orientationVersion;
     mobile.hidden=orientationVersion!==1||!state.enabled;
+    objectsAvailable=state.objects===true;
+    objectTip.textContent='Separar objetos en 3D · Boxer'+(state.sam3?' y SAM 3':' y OWLv2')+' · Análisis adicional en la GPU del PC';
     neuralAvailable=state.neural===true;piAvailable=state.pi3x===true;compareAvailable=state.neuralFit===true;flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;sweepDetailAvailable=!!state.sweepDetail;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training&&!neuralAvailable)output.value='points';limits=state.limits;describe(state.job);if(!job){recommend(files.length);render();}
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
@@ -340,7 +359,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const orientations=scanning&&mode==='photo'&&!capture.video()?selection?.orientations:undefined;
     if(orientations&&(orientationVersion!==1||orientations.length!==total))
       throw Error('Actualiza Studio y vuelve a cargar el ZIP para conservar la dirección de cada foto.');
-    const created=await client.request('POST',endpoint,{total,orientations,profile:profile.value,mode,output:output.value,plan,scan:scanning,...(automatic.checked&&profile.value==='neuralFit'?{autoDetail:true}:{}),...(total>limits.max?{longRoute:true}:{}),sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
+    const created=await client.request('POST',endpoint,{total,orientations,profile:profile.value,mode,output:output.value,plan,scan:scanning,...(objectsAvailable&&mode==='photo'&&objects.checked?{objects:true}:{}),...(automatic.checked&&profile.value==='neuralFit'?{autoDetail:true}:{}),...(total>limits.max?{longRoute:true}:{}),sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
     if(closed||token!==version){await remove(created);return;}
     if(scanning&&!created.scan){await remove(created);throw Error('El servidor no admite escaneo. No se enviaron las fotos.');}
     if(aerialGPS&&!created.aerialGPS){await remove(created);throw Error('Actualiza el servidor de Studio para cruzar pasadas. No se enviaron las fotos.');}
@@ -391,7 +410,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       }
     }
     status.textContent='Incorporando el recorrido al proyecto…';
-    if(!await install(batch,detections.selected(job.result.views),selected,job.receipt)){describe(job);return;}
+    if(!await install(batch,detections.selected(job.result.views),selected,job.receipt,detections.volumes(job.result.volumes))){describe(job);return;}
     if(!job.plan&&!job.scan)await remove(job).catch(()=>{});
     if(!closed){
       if(!job.plan&&!job.scan)describe(null);
@@ -559,11 +578,22 @@ function objectReview(panel,node,button,client,check){
   }
   function update(job){
     const result=job?.state==='ready'&&job.result;
-    const id=result?.markers?.length?job.id:null;
+    const id=result?.markers?.length||result?.volumes?.length?job.id:null;
     if(current===id)return;
     close();box.open=false;current=id;choices.clear();list.replaceChildren();
     box.hidden=!id;
     if(!id)return;
+    if(result.volumes?.length){
+      node('strong','Selecciones de la nube',list);
+      node('small','Conserva las que quieras ajustar o extraer. Cada caja puede incluir puntos del fondo.',list);
+      result.volumes.forEach((o,i)=>{
+        const row=node('label',undefined,list);row.className='ed-photo-keep';
+        const keep=node('input',undefined,row);keep.type='checkbox';keep.checked=true;
+        choices.set('volume-'+i,keep);
+        node('span',o.label+' · '+o.support+' puntos · '+o.views+' vistas',row);
+      });
+    }
+    if(!result.markers?.length)return;
     node('small','Desmarca las fichas que no quieras agregar. Puedes cambiar sus nombres en Editar nube y recorrido.',list);
     for(const {view,index,uv} of result.markers){
       const stop=result.views[view],card=stop.cards[index];
@@ -584,7 +614,8 @@ function objectReview(panel,node,button,client,check){
       return view;
     });
   }
-  return {update,selected,close};
+  const volumes=rows=>rows?.filter((v,i)=>choices.get('volume-'+i)?.checked!==false);
+  return {update,selected,volumes,close};
 }
 
 // One image per completed validation stage, restricted to the current job.

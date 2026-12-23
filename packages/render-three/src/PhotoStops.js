@@ -103,7 +103,7 @@ export class PhotoStops {
   }
   available(){
     const {settings:s,xr}=this.engine;
-    if(!this.enabled||xr||s.finish!=='auto'||s.style!=='rgb'||s.cuts.length||
+    if(!this.enabled||this.engine.selection||xr||s.finish!=='auto'||s.style!=='rgb'||s.cuts.length||
       s.clip.some((x,i)=>x!==(i<3?0:1)))return false;
     return true;
   }

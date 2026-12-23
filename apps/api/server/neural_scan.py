@@ -53,9 +53,9 @@ def infer(model, colors, extrinsics, intrinsics, refs=None):
     return [out[k][0].float().cpu().numpy() for k in ("depth", "depth_conf")]
 
 
-def keyframes(images):
+def keyframes(images, limit=MAX_VIEWS):
     # Allocate frames by distance and rotation instead of oversampling pauses.
-    if len(images) <= MAX_VIEWS:
+    if len(images) <= limit:
         return images
     xyz = np.array([im.projection_center() for im in images])
     axes = np.array([im.cam_from_world().matrix()[2, :3] for im in images])
@@ -63,7 +63,7 @@ def keyframes(images):
     turn = np.linalg.norm(np.diff(axes, axis=0), axis=1)
     steps = delta + max(np.median(delta), 1e-6) * (turn * 5 + .1)
     path = np.r_[0, steps.cumsum()]
-    indices = np.searchsorted(path, np.linspace(0, path[-1], MAX_VIEWS))
+    indices = np.searchsorted(path, np.linspace(0, path[-1], limit))
     return [images[i] for i in np.unique(indices)]
 
 

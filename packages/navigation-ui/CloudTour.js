@@ -61,7 +61,7 @@ function navigationRecorder(parent,getEngine){
   download.hidden=true;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,openGeometry,onSave,onClose,onPhoto,onFrame}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,openGeometry,editObjects,onSave,onClose,onPhoto,onFrame}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -102,12 +102,12 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   const note=node(scene,'div','Abriendo datos…','scan-message');
   note.setAttribute('role','status');
   let cancelAim=()=>{};
-  let engine,group,closeGeometry,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
+  let engine,group,closeGeometry,objectPanel,disposed=false,ready=false,failed=false,current=0,playTimer=0,auto=false,visits,timeout=0;
   const cursor=()=>data.views[current];
   const close=()=>{if(dialog.open)dialog.close();dispose();};
   function dispose(){
     if(disposed)return;
-    disposed=true;closeGeometry?.();capture?.abort();clearTimeout(timeout);clearTimeout(playTimer);
+    disposed=true;objectPanel?.dispose();closeGeometry?.();capture?.abort();clearTimeout(timeout);clearTimeout(playTimer);
     window.removeEventListener('blur',release);
     document.removeEventListener('visibilitychange',release);
     cancelAim();media.dispose();group?.dispose();engine?.dispose();dialog.remove();
@@ -126,6 +126,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   function togglePanel(open){
     if(open){director.close();map.reset();if(ready&&!failed)note.hidden=true;}
     shell.classList.toggle('editing',open);
+    if(!open)objectPanel?.hide();
     panel.hidden=!open;panelBtn.setAttribute('aria-pressed',String(open));
     if(open&&!edit)hidePanel.focus({preventScroll:true});
     help.hidden=true;
@@ -177,6 +178,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   function setWalk(active,flying=false){
     cancelAim();releaseStick();
     map.reset();
+    if(active)objectPanel?.hide();
     if(active&&!flying&&data.indoor&&!engine.stand()){
       message('Elige una posición libre en el plano o revisa la cota de la planta.');
       return false;
@@ -347,6 +349,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     stop();go((current+delta+data.views.length)%data.views.length);
   }
   function go(index){
+    objectPanel?.hide();
     director.close();group?.release();
     if(!data.views[index])return;
     if(media.inline)media.close();
@@ -456,6 +459,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
       if(media.loading)return message('Espera a que termine la importación.');
       director.close();media.close();stop();setWalk(false);
       try{
+        objectPanel?.hide();
         closeGeometry=openGeometry({engine,data,url,
           commit:(state,adjust)=>{
             if(failed||disposed)throw Error('Vuelve a abrir la captura para editarla.');
@@ -475,6 +479,10 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
       }catch(e){message(e.message);}
     },'scan-geometry');
     geometry.disabled=true;
+  }
+  if(edit&&editObjects&&data.volumes?.length){
+    objectPanel=editObjects({options,data,url,getEngine:()=>ready&&!failed?engine:null,
+      prepare(){stop();director.close();media.close();setWalk(false);}});
   }
   const movement=node(options,'details',undefined,'scan-movement');
   node(movement,'summary','Movimiento y controles');
@@ -545,6 +553,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   const download=action(fields,'Renderizar y descargar',async()=>{
     if(capture){capture.abort();return;}
     if(!ready||failed||media.loading)return;
+    objectPanel?.hide();
     group?.release();map.reset();
     director.close();
     const bind=isAnchor(),batch=isRoute(),pose=engine.pose();
@@ -804,7 +813,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
         if(failed)return;
         status.textContent=amount(n)+(stage.dataset.appearance==='gaussian'?' gaussianas':' puntos cargados')+(pending?' · Refinando…':'');
         if(!ready&&n){
-          ready=true;download.disabled=reset.disabled=walk.disabled=flight.disabled=cinema.disabled=false;note.hidden=true;
+          ready=true;objectPanel?.refresh();download.disabled=reset.disabled=walk.disabled=flight.disabled=cinema.disabled=false;note.hidden=true;
           if(add)add.disabled=save.disabled=false;
           if(geometry)geometry.disabled=false;
           if((data.indoor||cursor()?.lens)&&cursor()&&!edit){

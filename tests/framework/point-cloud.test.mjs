@@ -1023,6 +1023,23 @@ test('cleanup finds separate 3D islands, protects connected samples and undoes t
   assert.deepEqual(geometry.islands(points,edit.coverage),[candidates[0]]);
 });
 
+test('oriented scan selections round-trip as data-only edits across the project and .stwin',async()=>{
+  const p=project(),env=p.studio.environments[0];
+  const item={kind:'object',center:[.2,-.1,0],size:[.4,.3,.1],yaw:90,label:'Mesa de apoyo',locked:true,visible:false,views:6,support:44};
+  env.pointCloud.volumes=[{...item,extra:'discard'}];
+  const saved=validateDocument(p,v=>v).studio.environments[0];
+  assert.deepEqual(saved.pointCloud.volumes,[item]);
+  const bundle=await twin.open(await twin.pack(saved.pointCloud,saved.tour360,{imports:p.imports,getURL:e=>'data:application/octet-stream,'+e.id}));
+  const restored=bundle.restore(await Promise.all(bundle.files.map(async f=>({path:f.name,id:await f.text()}))));
+  assert.deepEqual(restored.pointCloud.volumes,[item]);
+  const contains=cloud.volumeFilter(item);
+  assert(contains(.2,-.1,.18));assert(!contains(.38,-.1,0));
+  for(const bad of [{support:5},{views:1},{size:[1,0,1]},{visible:0},{kind:'unknown'},{locked:'1'},
+    {label:'<img>'},{yaw:NaN},{center:[0,Infinity,0]}])
+    assert.throws(()=>cloud.normalize({...env.pointCloud,volumes:[{...item,...bad}]}));
+  assert.throws(()=>cloud.normalize({...env.pointCloud,volumes:Array(33).fill(item)}));
+});
+
 test('filtered PLY copies every kept source record including unsampled vertices, precision and custom attributes',async()=>{
   for(const little of [true,false]){
     const header=Buffer.from('ply\r\nformat binary_'+(little?'little':'big')+'_endian 1.0\r\ncomment campaña\r\nelement vertex 11\r\nproperty double x\r\nproperty float y\r\nproperty float z\r\nproperty uchar quality\r\nend_header\r\n');
@@ -1036,6 +1053,10 @@ test('filtered PLY copies every kept source record including unsampled vertices,
     assert.equal((await parsePly(out)).count,4);
     const expected=Buffer.concat([Buffer.from(header.toString().replace('vertex 11','vertex 4')),bytes.subarray(34,68),bytes.subarray(102,136)]);
     assert.deepEqual(out,expected);
+    const volume={center:[.15,0,0],size:[.01,.2,.12],yaw:90};
+    const part=await geometry.filteredPLY({file:source},meta,{...settings,volume},signal);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()),Buffer.concat([
+      Buffer.from(header.toString().replace('vertex 11','vertex 2')),bytes.subarray(102,136)]));
     await assert.rejects(geometry.filteredPLY({file:source},meta,{clip:cloud.full,cuts:[cloud.full]},signal),/no tendría puntos/);
     await assert.rejects(geometry.filteredPLY({file:source.slice(0,-1)},meta,settings,signal),/sin caras/);
     const face=new Blob([header.toString().replace('end_header','element face 1\nend_header'),bytes]);

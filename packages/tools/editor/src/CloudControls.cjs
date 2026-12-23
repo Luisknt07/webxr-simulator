@@ -10,10 +10,10 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   node('legend','Fotogrametría · Recorrido 3D',box);
   node('p','Crea un gemelo digital con fotos, un modelo 3DGS o una nube de puntos. En Editar nube y recorrido puedes volar, corregir el color y alinear fotos 360° sobre el modelo.',box);
   const builder=require('./PhotoBuilder.cjs')({editor,container,box,assertCurrent,node,button,select,
-    async install(files,views,photos,survey){
+    async install(files,views,photos,survey,volumes){
       if(loading)throw Error('Espera a que termine la importación.');
       if(config&&!window.confirm('¿Reemplazar la captura y las vistas de este nivel? El modelo anterior seguirá en Recursos.'))return false;
-      await importCapture(files,views,photos,survey);
+      await importCapture(files,views,photos,survey,volumes);
       return true;
     }});
   const portable=node('details',undefined,box);
@@ -80,7 +80,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   };
   const edit=button(box,'Editar nube y recorrido',()=>guard(()=>{
     assertCurrent();
-    active=openCloudTour({config,openGeometry,library:editor.library,photos:tour.photos(),onClose:()=>{active=null;},
+    active=openCloudTour({config,openGeometry,editObjects:require('./ScanObjects.cjs'),library:editor.library,photos:tour.photos(),onClose:()=>{active=null;},
       mixer:editor.industrialAudio,room:editor.roomId,importFile:async file=>{
         assertCurrent();const [entry]=await editor.importFiles([file]);assertCurrent();
         editor.entries=await editor.library.getCatalog();assertCurrent();editor.renderAssets();return entry;
@@ -139,7 +139,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
     if(!cloud.supported(origin.name))throw Error('Selecciona SOG, PLY, LAS, LAZ o COPC.');
     return importCapture([origin]);
   });
-  async function importCapture(files,views,photos,survey){
+  async function importCapture(files,views,photos,survey,volumes){
     loading=true;render();status.textContent='Importando captura…';
     try{
       const [entry,...pictures]=await editor.importFiles(files);
@@ -149,7 +149,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
       assertCurrent();
       editor.entries=await editor.library.getCatalog();
       assertCurrent();editor.renderAssets();
-      if(views)config=cloud.normalize({asset:entry.id,up:'y',views,survey:survey?.geometry?{...survey,asset:entry.id}:survey,
+      if(views)config=cloud.normalize({asset:entry.id,up:'y',views,volumes,survey:survey?.geometry?{...survey,asset:entry.id}:survey,
         units:survey?.result==='passed'?survey.scale:1});
       else assign(entry.id);
     }finally{loading=false;render();}

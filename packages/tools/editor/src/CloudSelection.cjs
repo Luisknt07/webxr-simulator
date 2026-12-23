@@ -1,5 +1,5 @@
 'use strict';
-const {full}=require('../../../project-model/shared/point-cloud.cjs');
+const {full,volumeFilter}=require('../../../project-model/shared/point-cloud.cjs');
 const {plyHeader,openSource}=require('../../../render-three/workers/PointCloudReader.mjs');
 const clamp=x=>Math.max(0,Math.min(1,x));
 const fraction=(v,span)=>clamp(v/Math.max(span,1e-7)+.5);
@@ -193,6 +193,7 @@ async function filteredPLY(source,meta,state,signal,progress=()=>{}){
   const offset=line.index+line[0].indexOf(line[1]);
   const little=format==='binary_little_endian',parts=[],rows=Math.max(1,Math.floor(1048576/width));
   const {extent,span,min}=meta;
+  const select=state.volume&&volumeFilter(state.volume);
   const axes=indices.slice(0,3).map(i=>fields[i]);
   let kept=0;
   for(let i=0;i<count;i+=rows){
@@ -203,11 +204,13 @@ async function filteredPLY(source,meta,state,signal,progress=()=>{}){
     const coordinate=(p,k)=>{
       const f=axes[k],raw=dv[f.method](p+f.offset,little);
       if(!Number.isFinite(raw)||Math.abs(raw)>=1e13)return NaN;
-      return Math.fround(fraction(Math.fround((raw-min[k])/span-extent[k]/2),extent[k]));
+      return Math.fround((raw-min[k])/span-extent[k]/2);
     };
     let used=0;
     for(let p=0;p<block.length;p+=width){
-      if(!visible(state,coordinate(p,0),coordinate(p,1),coordinate(p,2)))continue;
+      const x=coordinate(p,0),y=coordinate(p,1),z=coordinate(p,2);
+      if(select&&!select(x,y,z))continue;
+      if(!visible(state,Math.fround(fraction(x,extent[0])),Math.fround(fraction(y,extent[1])),Math.fround(fraction(z,extent[2]))))continue;
       if(used!==p)block.copyWithin(used,p,p+width);
       kept++;used+=width;
     }

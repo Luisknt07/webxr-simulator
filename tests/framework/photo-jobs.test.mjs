@@ -148,6 +148,10 @@ test('The path uses the full PLY bounds, selects at most 24 stops and preserves 
   const poses=Array.from({length:80},(_,i)=>({index:i,eye:[i/10,0,0],forward:[0,0,-1],lens:[.5,.35]}));
   const result=await fittedRoute(file,poses);
   assert.equal(result.views.length,24);assert.equal(result.splats,100);
+  const volume={label:'Sofá',center:[15,0,0],size:[4,3,2],yaw:90,views:2,support:13,kind:'object'};
+  const scene=await fittedRoute(file,poses,false,[],[volume,{...volume,size:[-1,0,1]},{...volume,support:0}]);
+  assert.deepEqual(scene.volumes,[{...volume,center:[.25,0,0],size:[.2,.15,.1],locked:false,visible:true}]);
+  assert(!result.volumes);
   assert.deepEqual(result.views[0].pos,[-.5,0,0]);
   assert.deepEqual(result.views[0].target,[-.5,0,-.08]);
   assert.equal(result.views.at(-1).name,'Foto 80');
@@ -256,6 +260,40 @@ test('IA multivista solo acepta perspectiva, GPU local habilitada y salida visua
   const offline=service(t,async()=>{},type=>type!=='neural');
   assert.equal((await offline.send('GET')).neural,false);
   await assert.rejects(offline.send('POST','',{profile:'neural',total:10}),e=>e.status===503);
+});
+
+test('3D selections require private model availability and perspective photos',async t=>{
+  const req={total:7,mode:'photo',objects:true,profile:'standard'};
+  const off=service(t,async()=>{},k=>k!=='objects');
+  assert.equal((await off.send('GET')).objects,false);
+  await assert.rejects(off.send('POST','',req),e=>e.status===503);
+  const {send}=service(t,async()=>{},k=>k!=='sam3');
+  const state=await send('GET');
+  assert(state.objects&&!state.sam3);
+  for(const bad of [{objects:'yes'},{mode:'sphere'},{mode:'aerial'}])
+    await assert.rejects(send('POST','',{...req,...bad}),e=>e.status===400);
+  assert.equal((await send('POST','',req)).status,201);
+});
+
+test('object analysis fails independently, keeps cancellation and rejects unverified model data',async t=>{
+  const dir=temporary(t),job={dir,stats:{aligned:5},objects:true,sam3:false};
+  const report={version:1,frames:5,detections:6,masked:0,samFailed:false,seconds:1.1,
+    volumes:[{center:[0,0,0],size:[1,1,1],yaw:0,views:2,kind:'object',label:'Mesa',support:13}]};
+  const write=async(_,program,args)=>{
+    assert(!args.includes('--sam3'));
+    fs.writeFileSync(path.join(dir,'objects.json'),JSON.stringify(report));
+  };
+  assert.deepEqual(await pipeline.detectVolumes(job,write),report.volumes);
+  assert.equal(job.state,'objects');assert.equal(job.stats.objects.detections,6);
+  for(const frames of [0,6,Infinity]){
+    report.frames=frames;
+    assert.deepEqual(await pipeline.detectVolumes(job,write),[]);
+    assert(job.stats.objects.unavailable);
+  }
+  report.frames=5;report.masked=1;
+  assert.deepEqual(await pipeline.detectVolumes(job,write),[]);
+  job.cancelled=true;
+  await assert.rejects(pipeline.detectVolumes(job,async()=>{throw Error();}),/interrumpido/);
 });
 
 test('Pi3X is opt-in, gated by both installations and separate from spherical and survey modes',async t=>{

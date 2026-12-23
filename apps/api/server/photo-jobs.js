@@ -17,6 +17,11 @@ const brush=path.join(runtime,'brush',process.platform==='win32'?'brush_app.exe'
 const neuralPython=path.join(runtime,'da3','Scripts','python.exe');
 function available(type='points'){
   if(!fs.existsSync(path.join(runtime,'lib','pycolmap')))return false;
+  if(type==='objects')return available('neural')&&['objects-ready-v1','boxer-source/boxernet/boxernet.py','boxer-lib/cv2',
+    'boxer-weights/boxernet_hw960in2x6d768-c88128f8.ckpt','boxer-weights/owlv2-base-patch16-ensemble.pt',
+    'boxer-weights/dinov3_vits16plus_pretrain_lvd1689m-4057cbaa.pth'].every(file=>fs.existsSync(path.join(runtime,file)));
+  if(type==='sam3')return available('objects')&&['sam3-ready-v1','sam3/model.safetensors','sam3-lib/transformers']
+    .every(file=>fs.existsSync(path.join(runtime,file)));
   if(type==='pi3x')return available('neural')&&['pi3x-ready-v1','Pi3X.safetensors','pi3-source/pi3/models/pi3x.py','pi3-lib/huggingface_hub']
     .every(file=>fs.existsSync(path.join(runtime,file)));
   if(type==='neural')return [neuralPython,path.join(runtime,'da3','ready-v1'),path.join(runtime,'DA3-SMALL','model.safetensors'),
@@ -128,8 +133,44 @@ function placeObjects(objects,views,frames,center,span){
   return markers;
 }
 
+// Keep untrusted model output out of the project until its schema and evidence
+// have been checked. A detector failure must never discard the reconstruction.
+async function detectVolumes(job,run=execute){
+  job.state='objects';
+  try{
+    await run(job,neuralPython,['-I','-B',path.join(__dirname,'scan_objects.py'),...(job.sam3?['--sam3']:[])]);
+    const file=path.join(job.dir,'objects.json');
+    if((await fsp.stat(file)).size>65536)throw Error();
+    const {version,frames,detections,masked,instances=0,samFailed,seconds,volumes}=JSON.parse(await fsp.readFile(file,'utf8'));
+    if(version!==1||!Number.isInteger(frames)||frames<2||frames>Math.min(job.stats.aligned,24)||
+      !Number.isInteger(detections)||detections<0||detections>16*frames||
+      !Number.isInteger(masked)||masked<0||masked>detections||(!job.sam3&&masked)||
+      !Number.isInteger(instances)||instances<0||instances+masked>detections||
+      typeof samFailed!=='boolean'||!Number.isFinite(seconds)||seconds<0||
+      !Array.isArray(volumes)||volumes.length>32)throw Error();
+    job.stats.objects={frames,detections,masked,instances,samFailed,seconds};
+    return volumes.filter(v=>v?.views<=frames&&[v.center,v.size].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)));
+  }catch{
+    if(job.cancelled||job.timeout)throw Error('Procesamiento interrumpido');
+    job.stats.objects={unavailable:true};
+    return [];
+  }finally{delete job.stats.objectProgress;}
+}
+
+function fitVolumes(volumes,center,span){
+  const result=[];
+  for(const v of volumes){
+    try{
+      const item=cloud.volume({...v,locked:false,visible:true,
+        center:v.center.map((x,i)=>(x-center[i])/span),size:v.size.map(x=>x/span)});
+      if(item.center.every(x=>Math.abs(x)<=.5+Math.hypot(...item.size)/2))result.push(item);
+    }catch{ /* Reject invalid priors individually. */ }
+  }
+  return result;
+}
+
 // Match the exact frame used by the viewer, even when a mobile GPU decimates the splats.
-async function fittedRoute(file,poses,pointsOnly=false,objects=[]){
+async function fittedRoute(file,poses,pointsOnly=false,objects=[],proposals=[]){
   const handle=await fsp.open(file,'r');
   try{
     const {size}=await handle.stat();
@@ -174,7 +215,8 @@ async function fittedRoute(file,poses,pointsOnly=false,objects=[]){
     }
     const markers=placeObjects(objects,views,frames,center,span);
     cloud.normalize({asset:'capture',up:'y',views});
-    return {views,size,splats:count,frames,...(markers.length?{markers}:{})};
+    const volumes=fitVolumes(proposals,center,span);
+    return {views,size,splats:count,frames,...(volumes.length?{volumes}:{}),...(markers.length?{markers}:{})};
   }finally{await handle.close();}
 }
 
@@ -192,6 +234,8 @@ function execute(job,program,args){
         const cloud=/^STUDIO cloud (anchors|dense) (\d{1,5})$/.exec(line);
         if(cloud&&job.scan&&Number(cloud[2])<=40000)
           job.cloudSample={stage:cloud[1],count:Number(cloud[2])};
+        const object=/^STUDIO objects (\d+) (\d+)$/.exec(line);
+        if(object&&job.stats)job.stats.objectProgress={done:Number(object[1]),total:Number(object[2])};
         const block=/^STUDIO neural (\d+) (\d+)$/.exec(line);
         if(block&&job.stats)job.stats.depthProgress={done:Number(block[1]),total:Number(block[2])};
       }
@@ -443,9 +487,12 @@ async function reconstruct(job){
   if(job.cancelled||job.timeout)return;
   if(job.output==='gaussian')await visualModel(job);
   if(job.cancelled||job.timeout)return;
+  const proposals=job.objects?await detectVolumes(job):[];
+  if(job.cancelled||job.timeout)return;
   job.state='fitting';
   const vision=job.stats.neural?.vision;
-  const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points',vision?.objects);
+  const {frames,...result}=await fittedRoute(job.file,poses,job.output==='points',vision?.objects,proposals);
+  if(job.stats.objects&&!job.stats.objects.unavailable)job.stats.objects.accepted=result.volumes?.length||0;
   if(vision?.objects)vision.pins=result.views.reduce((n,v)=>n+(v.cards?.length||0),0);
   job.result={...result,photos:await references(job,frames)};
   if(job.scan)job.frameIndices=frames.map(p=>p.index);
@@ -555,15 +602,17 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
         if(job)await latestSample(job);
-        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),pi3x:installed('neural')&&installed('pi3x'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,orientationVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),objects:installed('objects'),sam3:installed('objects')&&installed('sam3'),pi3x:installed('neural')&&installed('pi3x'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,orientationVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,orientations,plan:requested}=await readBody(req,128*1024,'La ficha supera 128 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,objects=false,orientations,plan:requested}=await readBody(req,128*1024,'La ficha supera 128 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.register(requested);}catch(e){fail(400,e.message);}
       }
       if(!['photo','aerial','sphere'].includes(mode)||!['gaussian','points'].includes(output))fail(400,'Origen o resultado no admitido.');
+      if(typeof objects!=='boolean'||objects&&mode!=='photo')fail(400,'Los objetos requieren fotografías o fotogramas de perspectiva.');
+      if(objects&&!installed('objects'))fail(503,'Instala el reconocimiento local con npm run setup:objects.');
       if(typeof longRoute!=='boolean'||longRoute&&mode!=='photo')fail(400,'La ruta larga requiere fotos o vídeo de perspectiva.');
       const maxViews=longRoute?limits.room:limits.max;
       if(typeof scan!=='boolean'||scan&&mode==='sphere')fail(400,'El escáner requiere imágenes de perspectiva normal.');
@@ -591,7 +640,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,scan,orientations,sharedLens,aerialGPS,autoDetail,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,scan,orientations,sharedLens,aerialGPS,autoDetail,objects,sam3:objects&&installed('sam3'),dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }
@@ -732,4 +781,4 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
   return {handle,close(){clearInterval(expiry);for(const job of jobs.values())cancel(job);}};
 }
 
-module.exports={cloudSupport,createPhotoJobs,train,visualModel,fittedRoute,imageType,pixelsOnly};
+module.exports={detectVolumes,cloudSupport,createPhotoJobs,train,visualModel,fittedRoute,imageType,pixelsOnly};

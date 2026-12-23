@@ -16,7 +16,7 @@ const phases={
   densifying:'Reconstruyendo superficies',neural:'Calculando profundidad en GPU',
   fusing:'Fusionando vistas',recognizing:'Comprobando objetos',fitting:'Preparando el recorrido',
   training:'Refinando el modelo',comparing:'Comparando ajustes',control:'Evaluando la geometría',
-  challenger:'Evaluando la profundidad neuronal',validating:'Validando el resultado'
+  objects:'Comprobando objetos en varias vistas',challenger:'Evaluando la profundidad neuronal',validating:'Validando el resultado'
 };
 
 function mount(project,{aside,stop},{node,button}){
@@ -31,6 +31,10 @@ function mount(project,{aside,stop},{node,button}){
   const pi=node('input',undefined,trial);
   pi.type='checkbox';pi.name='studio-pi3x';
   node('span',' Comparar DA3 y Pi3X · Dos pasadas de GPU. Solo investigación no comercial.',trial);
+  const recognition=node('label',undefined,panel);
+  const objects=node('input',undefined,recognition);
+  objects.type='checkbox';objects.name='studio-objects';
+  node('span',' Separar objetos en 3D para editar en Studio · Análisis adicional en el PC.',recognition);
   const status=node('p','',panel);status.setAttribute('role','status');
   const compare=depthCard(panel,node);
   const progress=node('progress',undefined,panel);
@@ -90,7 +94,7 @@ function mount(project,{aside,stop},{node,button}){
   async function begin(){
     stop();
     const key=++version;
-    trial.hidden=true;pi.checked=false;
+    recognition.hidden=trial.hidden=true;objects.checked=pi.checked=false;
     release();current=null;send.hidden=link.hidden=progress.hidden=true;
     note.textContent='';title.textContent=project.route.name;
     status.textContent='Consultando la estación de trabajo…';
@@ -117,6 +121,7 @@ function mount(project,{aside,stop},{node,button}){
       status.textContent=count===1&&guided===total?
         'Solo hay una posición. Antes de enviar, usa Mapa → Otra posición y fotografía los mismos detalles desde otro lugar para obtener profundidad.':
         'Se calcularán las cámaras y la nube de puntos'+(state.neural?' con apoyo de profundidad neuronal.':'.');
+      recognition.hidden=!state.objects;
       trial.hidden=!state.neural||!state.pi3x;
       send.hidden=false;
     }catch(e){if(valid(key))error(e);}
@@ -124,7 +129,7 @@ function mount(project,{aside,stop},{node,button}){
   function describe(job,key){
     if(!valid(key))return;
     if(job.state==='failed')release();else void renderCloud(job,key);
-    current=job;trial.hidden=send.hidden=progress.hidden=true;
+    current=job;recognition.hidden=trial.hidden=send.hidden=progress.hidden=true;
     title.textContent='Lote en Studio · '+job.count+' de '+job.total+' fotos';
     note.textContent='Abre Fotogrametría en el editor del PC con esta misma cuenta para revisar el lote.';
     link.hidden=false;
@@ -133,11 +138,13 @@ function mount(project,{aside,stop},{node,button}){
     }else if(job.state==='ready'){
       status.textContent='Listo · '+job.stats.aligned+' cámaras · '+job.stats.points.toLocaleString('es-EC')+' puntos.'+
         (job.stats.neuralFailed?' La IA no pudo refinar la nube. Se conserva la geometría verificada.':'');
+      const analysis=job.stats.objects;
+      if(analysis)status.textContent+=analysis.unavailable?' Falló la separación de objetos. Se conserva el modelo.':' '+analysis.accepted+' selecciones 3D en Studio.';
       compare(job,'/api/studio/photos');
     }else if(job.state==='failed'){
       status.textContent=job.error;
     }else{
-      status.textContent=(phases[job.state]||'Procesando en Studio')+(job.stats?.depthPass?' · '+job.stats.depthPass:'')+'. Puedes seguir capturando en el móvil.';
+      status.textContent=(phases[job.state]||'Procesando en Studio')+(job.stats?.objectProgress?' · '+job.stats.objectProgress.done+' / '+job.stats.objectProgress.total:'')+(job.stats?.depthPass?' · '+job.stats.depthPass:'')+'. Puedes seguir capturando en el móvil.';
       timer=setTimeout(async()=>{
         try{describe(await client.request('GET','/photos/'+job.id),key);}
         catch(e){if(valid(key))error(e);}
@@ -148,7 +155,8 @@ function mount(project,{aside,stop},{node,button}){
     if(pending||!selection||current)return;
     const key=version;
     if(!trial.hidden&&pi.checked)settings.profile='pi3x';
-    trial.hidden=true;pending=true;send.disabled=cancel.disabled=true;progress.hidden=false;
+    if(!recognition.hidden&&objects.checked)settings.objects=true;
+    recognition.hidden=trial.hidden=true;pending=true;send.disabled=cancel.disabled=true;progress.hidden=false;
     progress.max=settings.total;progress.value=0;
     status.textContent='Preparando envío privado…';
     try{

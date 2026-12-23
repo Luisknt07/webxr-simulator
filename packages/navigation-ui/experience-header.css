@@ -555,6 +555,11 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-fields :is(.scan-row,section){display:flex;flex-wrap:wrap;background:none;border:none;box-shadow:none;padding:0}
 .scan-fields button{flex:1;font-size:13px}
 .scan-fields summary{padding:10px 0;color:#acf5e7;cursor:pointer}
+.scan-volumes .volume-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.scan-volumes :is(label,input,select){min-width:0;width:100%;box-sizing:border-box}
+.scan-volumes input{font:inherit;background:#0a1e28;color:inherit;border:1px solid #51717f;border-radius:7px;padding:8px 5px}
+.scan-volumes button[aria-pressed=true]{background:#97edd8;color:#10232e}
+.scan-volumes small{line-height:1.4}
 .scan-fields input[type=range]{margin:0;width:100%;padding:0;accent-color:#90eed3;min-height:27px}
 .scan-fields details button{width:100%;margin-top:6px}
 @media(max-width:760px){

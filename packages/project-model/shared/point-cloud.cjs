@@ -80,6 +80,22 @@ function reviewGeometry(data){
   }
 }
 
+// Oriented selection in the same centered, uniform coordinates as camera stops.
+// A proposal selects original samples. It never certifies a dimension.
+function volume(input){
+  check(input&&typeof input==='object','Revisa la selección de la captura.');
+  const {label,kind,center,size,yaw,support,views,locked=false,visible=true}=input;
+  check(typeof label==='string'&&label.trim()&&label.length<=60&&!/[<>\u0000-\u001f]/.test(label));
+  check(['plane','object'].includes(kind)&&typeof locked==='boolean'&&typeof visible==='boolean');
+  check(Number.isSafeInteger(support)&&support>=6&&support<=1e8&&Number.isInteger(views)&&views>=2&&views<=24);
+  return {label:label.trim(),kind,center:vector(center,3,-2,2),size:vector(size,3,1e-7,4),
+    yaw:number(yaw,-360,360),support,views,locked,visible};
+}
+function volumeFilter({center:[cx,cy,cz],size:[w,h,d],yaw}){
+  const c=Math.cos(yaw*Math.PI/180),s=Math.sin(yaw*Math.PI/180);
+  return (x,y,z)=>Math.abs(y-cy)<=h/2&&Math.abs(c*(x-cx)-s*(z-cz))<=w/2&&Math.abs(s*(x-cx)+c*(z-cz))<=d/2;
+}
+
 function normalize(input){
   check(input&&typeof input==='object');
   const {asset,show=true,up='z',style='rgb',size=1,detail='auto',clip=full,cuts=[],views=[],
@@ -92,6 +108,8 @@ function normalize(input){
   check(['auto','smooth','points'].includes(finish),'Elige una forma de visualización.');
   check(views.filter(v=>v?.walkStart===true).length<=1,'Elige un solo punto de entrada a pie.');
   check([collisions,immersive,shared].every(v=>typeof v==='boolean'));
+  const volumes=input.volumes===undefined?[]:input.volumes;
+  check(Array.isArray(volumes)&&volumes.length<=32,'Se admiten hasta 32 selecciones 3D.');
   const receipt=input.survey===undefined?undefined:survey.receipt(input.survey);
   // The measured resource is the original uncut, Y-up reconstruction.
   // Hiding an area changes the evidence, unlike changing lighting or adding a label.
@@ -105,6 +123,7 @@ function normalize(input){
   if(background==='panorama')lighting.panorama=validId(panorama);
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
   return {asset:validId(asset),show,up,style,finish,...lighting,...(receipt?{survey:receipt}:{}),
+    ...(volumes.length?{volumes:volumes.map(volume)}:{}),
     ...(input.simulation===undefined?{}:{simulation:simulation(input.simulation)}),
     ...(input.enhance===false?{enhance:false}:{}),...(input.grade===undefined?{}:{grade:grade(input.grade)}),...(input.indoor===undefined?{}:{indoor:indoorSettings(input.indoor)}),...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
     views:views.map(v=>{
@@ -278,4 +297,4 @@ function guideTime(clock,duration,ageMs,rate,previous){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={volume,volumeFilter,reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
