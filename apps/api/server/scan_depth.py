@@ -212,6 +212,17 @@ def write_cloud(path, xyz, rgb):
         points.tofile(dest)
 
 
+def preview_cloud(root, stage, xyz, rgb):
+    """Only advertise closed, bounded samples. Keep the original model intact."""
+    if len(xyz) < 100:
+        return
+    try:
+        write_cloud(root / (stage + ".ply"), xyz, rgb)
+        print("STUDIO cloud", stage, len(xyz), flush=True)
+    except OSError:
+        pass  # A missing preview must not discard the model.
+
+
 def depth_budget(limit):
     """Interpolate intermediate photo sizes, keeping the mobile and native bounds."""
     return int(np.interp(limit, [1280, 1600, 2048, 4096, 8192],
@@ -578,6 +589,8 @@ def densify(root, model, photos, limit, aerial=False):
     if len(keep) < 100:
         raise ValueError("Degenerate reconstruction")
     write_cloud(root / "points.ply", xyz[keep], rgb[keep])
+    sample = keep[np.linspace(0, len(keep)-1, min(40000, len(keep)), dtype=int)]
+    preview_cloud(root, "dense", xyz[sample], rgb[sample])
     return {"isolated": isolated, "anchors": len(base), "tested": tested, "matched": matched, "groups": groups,
             "fields": len(planes), "fieldMatches": sum(len(field) for field, _ in planes),
             "added": int(np.sum(keep >= len(base))), "points": len(keep)}

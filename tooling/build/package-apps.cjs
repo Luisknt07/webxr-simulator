@@ -26,7 +26,7 @@ const PUBLIC_CONTROL_STYLES = [
 const ASSET_ROOTS = ['modules/turismo/assets', 'modules/logistica-industrial/assets', 'packages/tools/ai/assets', 'packages/tools/editor/assets', 'packages/voice-assistant/assets', 'projects/smarttwin/branding', 'projects/smarttwin/scenes', 'projects/smarttwin/previews'];
 const VENDOR_FILES = ['basis_transcoder.js', 'basis_transcoder.wasm', 'draco_decoder.js', 'draco_wasm_wrapper.js', 'draco_decoder.wasm'].map(file => 'packages/render-three/vendor/' + file);
 const ASSET_CODE = new Set(['packages/tools/ai/assets/native-texture-ai-worker.js', 'packages/tools/ai/assets/depth-worker.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort.wasm.min.js', 'packages/tools/ai/assets/onnxruntime-1.30.0/ort-wasm-simd-threaded.mjs']);
-const COMPILED = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
+const COMPILED = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mobile-scan.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
 const PRIVATE_SEGMENTS = new Set(['server', 'data', 'tests', 'test', 'node_modules', '.git', '.codex', '.agents']);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const posix = value => value.split(path.sep).join('/');
@@ -279,6 +279,8 @@ function makePlan(root, application, compilation, fresh = false) {
   } else if (application === 'core-empty') add('core.css', 'apps/core-empty/core.css');
   else {
     add('catalogue.html', 'apps/workspace/catalogue.html');
+    add('capture.html','apps/workspace/capture.html');
+    add('capture.css','packages/scene-capture/scene-capture.css');
     for(const name of ['dist/livekit-client.umd.js','LICENSE','provenance.json']){const file='packages/tools/collaboration/assets/livekit/'+name;add(file,file);}
     for(const name of ['human-f07.glb','human-m04.glb','human-f04.glb','human-m06.glb','LICENSE.md','provenance.json']){const file='packages/tools/collaboration/assets/humans/'+name;add(file,file);}
     const avatarFolder='packages/tools/collaboration/assets/humans/',avatarMasks=JSON.parse(read(root,avatarFolder+'customization.json'));if(avatarMasks.version!==1||avatarMasks.files.length!==8)error('avatar_masks','Invalid avatar customization receipt.');
@@ -333,6 +335,7 @@ function makePlan(root, application, compilation, fresh = false) {
 function attributes(tag) { const result = {}; const expression = /([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g; let match; while ((match = expression.exec(tag))) result[match[1].toLowerCase()] = match[2] === undefined ? match[3] === undefined ? match[4] : match[3] : match[2]; return result; }
 function verifyStartup(plan, getBytes, entry = 'index.html') {
   const catalogue = plan.application === 'workspace' && entry === 'catalogue.html';
+  const capture = plan.application === 'workspace' && entry === 'capture.html';
   const html = getBytes(entry).toString('utf8'), mount = plan.application === 'workspace' ? '/workspace/' : '/', origin = 'https://build.invalid';
   // The API serves the private entry at /editor, while its resources live under
   // /workspace/. A legacy base="./" would silently request public-root files.
@@ -356,10 +359,10 @@ function verifyStartup(plan, getBytes, entry = 'index.html') {
     else if (/^<link/i.test(tag)) { if (/\b(?:stylesheet|icon|preload|modulepreload)\b/i.test(attr.rel || '')) check(attr.href, base); }
     else { const name = check(attr.src, base); if (/^<script/i.test(tag) && name) scripts.push(name); }
   }
-  const primary = catalogue ? 'scenario-library.js' : COMPILED[plan.application][0], requiredScripts = [primary];
+  const primary = capture ? 'mobile-scan.js' : catalogue ? 'scenario-library.js' : COMPILED[plan.application][0], requiredScripts = [primary];
   if (plan.application === 'public-viewer') requiredScripts.unshift('config.js');
-  if (plan.application === 'workspace' && !catalogue) requiredScripts.unshift('packages/render-three/src/StartupStatus.js');
-  if (catalogue && scripts.some(name => name === 'bundle.js' || /StartupStatus/.test(name))) error('catalogue_renderer', 'The catalogue must not load the scene runtime.');
+  if (plan.application === 'workspace' && !catalogue && !capture) requiredScripts.unshift('packages/render-three/src/StartupStatus.js');
+  if ((catalogue || capture) && scripts.some(name => name === 'bundle.js' || /StartupStatus/.test(name))) error('catalogue_renderer', 'The catalogue must not load the scene runtime.');
   for (const name of requiredScripts) if (!scripts.includes(name)) error('missing_startup', 'The application HTML does not load its required script: ' + name);
   if (requiredScripts.length > 1 && scripts.indexOf(requiredScripts[0]) > scripts.indexOf(primary)) error('startup_order', 'Startup configuration/status must load before the application bundle.');
   for (const name of plan.files.keys()) if (/\.css$/i.test(name)) {
@@ -404,7 +407,7 @@ function packageApps(options = {}) {
   const profiles = options.publicOnly ? ['public-viewer'] : PROFILES;
   const compilation = options.publicOnly ? null : workspaceCompilation(root);
   const plans = profiles.map(application => makePlan(root, application, compilation, options.publicOnly));
-  plans.forEach(plan => { verifyExisting(root, plan.application, compilation); const bytes = name => { const file = plan.files.get(name); return file.bytes === undefined ? read(root, file.source) : file.bytes; }; verifyStartup(plan, bytes); if (plan.application === 'workspace') verifyStartup(plan, bytes, 'catalogue.html'); });
+  plans.forEach(plan => { verifyExisting(root, plan.application, compilation); const bytes = name => { const file = plan.files.get(name); return file.bytes === undefined ? read(root, file.source) : file.bytes; }; verifyStartup(plan, bytes); if (plan.application === 'workspace') for(const entry of ['catalogue.html','capture.html']) verifyStartup(plan, bytes, entry); });
   const artifactsPath = path.join(root, 'artifacts'); if (!fs.existsSync(artifactsPath)) fs.mkdirSync(artifactsPath); const artifacts = safePath(root, 'artifacts');
   const stages = [], committed = []; let totalBytes = 0;
   try {

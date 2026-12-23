@@ -825,11 +825,14 @@ function review(session,mode='cloud',index=session.shots.length-1){
   session.redraw=render;dialog.showModal();render();
 }
 
-export async function openScanner(signal,exit){
+export async function openScanner(signal,exit,adapter){
   const project=new ScanProject(signal);
-  await project.init();
+  await project.init(adapter?.owner);
   if(signal.aborted)return;
-  project.mount=ui=>mountCamera(project,ui);
+  project.mount=ui=>{
+    mountCamera(project,ui);
+    adapter?.mount(project,ui,{node,button});
+  };
   const dispose=scanner.open({node,button,select,project,onDismiss:exit,check:()=>signal.throwIfAborted()});
   signal.addEventListener('abort',dispose,{once:true});
 }

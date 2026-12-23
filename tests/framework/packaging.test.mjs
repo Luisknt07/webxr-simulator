@@ -12,7 +12,7 @@ const museumFiles = require('../../modules/turismo/functions/museo/public-assets
 const depthFiles = require('../../tooling/build/scan-depth-assets.cjs');
 const tourFiles = require('../../packages/project-model/shared/tour-samples.cjs').files;
 const decoders = ['basis_transcoder.js','basis_transcoder.wasm','draco_decoder.js','draco_wasm_wrapper.js','draco_decoder.wasm'].map(name=>'packages/render-three/vendor/'+name);
-const compiled = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
+const compiled = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mobile-scan.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
 const demoPhotos = ['demo-carton-natural','demo-carton-blue','demo-crate'].map(sku=>'modules/logistica-industrial/assets/wms/'+sku+'.webp');
 const materialFolder = 'modules/logistica-industrial/assets/materials/pbr/';
 const controlStyles = [
@@ -55,6 +55,7 @@ function fixture(t) {
   write(root, materialFolder + 'wood-normal-1024.jpg', 'workspace-only high-resolution map');
   write(root, 'apps/core-empty/index.html', '<link rel="stylesheet" href="core.css"><script defer src="core-empty.js"></script>'); write(root, 'apps/core-empty/core.css', 'body{margin:0}');
   write(root, 'apps/workspace/index.html', '<base href="/workspace/"><link rel="stylesheet" href="packages/render-three/src/workspace.css"><link rel="icon" href="projects/smarttwin/branding/icon.png"><script src="packages/render-three/src/StartupStatus.js"></script><script src="bundle.js"></script>');
+  write(root, 'apps/workspace/capture.html', '<base href="/workspace/"><link rel="stylesheet" href="capture.css"><script defer src="mobile-scan.js"></script>');
   write(root, 'apps/workspace/catalogue.html', '<base href="/workspace/"><script defer src="scenario-library.js"></script>');
   const collaboration = 'packages/tools/collaboration/assets/';
   for (const name of ['dist/livekit-client.umd.js', 'LICENSE', 'provenance.json']) write(root, collaboration + 'livekit/' + name);

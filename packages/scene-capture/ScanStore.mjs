@@ -16,9 +16,9 @@ export function ownedKeys(project){
   return [...(project.depthModels||[]).map(m=>m.id),...project.routes.flatMap(route=>[modelKey(route),...(route.materialUndo?[materialKey(route)]:[]),...room.originalIds(route),...route.clips,...windows(route.shots)])];
 }
 
-function openDatabase(){
+function openDatabase(owner){
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open('smarttwin.scanner.'+location.pathname,1);
+    const request=indexedDB.open('smarttwin.scanner.'+location.pathname+(owner?'.user.'+owner:''),1);
     request.onupgradeneeded=()=>{
       request.result.createObjectStore('projects');
       request.result.createObjectStore('assets');
@@ -29,9 +29,9 @@ function openDatabase(){
   });
 }
 
-export async function scanStore(){
+export async function scanStore(owner){
   let db;
-  try{db=await openDatabase();}catch{
+  try{db=await openDatabase(owner);}catch{
     // A private window can deny storage. Keep explicitly temporary captures
     // available to download until the visitor leaves the scanner.
     const projects=new Map(),assets=new Map();

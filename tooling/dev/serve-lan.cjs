@@ -43,5 +43,26 @@ async function startLAN(env=process.env){
   console.log('Conexión para PC, móvil y visor en la misma red: '+url);console.log('Certificado público que debes confiar en cada dispositivo: '+tls.caPath);return{stop,proxy,runtime,url};
  }catch(error){await stop();throw error;}
 }
-module.exports={startLAN,lanAddress,privateIPv4,certificates};
-if(require.main===module)startLAN().then(runtime=>{for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>runtime.stop());}).catch(error=>{console.error(error.message);process.exitCode=1;});
+// Camera and editor on one HTTPS origin, without starting a second media
+// server or forwarding a tunnel. Never inherit an insecure development flag.
+async function startCapture(env=process.env){
+  const host=lanAddress(env),port=Number(env.SMARTTWIN_LAN_PORT||8443);
+  if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Puerto HTTPS inválido.');
+  const tls=certificates(path.join(ROOT,'data/local-native-rooms/lan'),host);
+  const {createApplication}=require('../../apps/api/index.cjs');
+  const app=createApplication({host,tls:{key:tls.key,cert:tls.cert},dataDir:env.SMARTTWIN_DATA_DIR,
+    maintenanceIntervalMs:0});
+  try{
+    await new Promise((resolve,reject)=>{
+      app.server.once('error',reject);
+      app.server.listen(port,host,resolve);
+    });
+  }catch(error){await app.close();throw error;}
+  const url='https://'+host+':'+port;
+  console.log('Cámara del móvil '+url+'/captura');
+  console.log('Studio en el PC '+url+'/editor');
+  console.log('Certificado público local '+tls.caPath);
+  return {stop:app.close,url};
+}
+module.exports={startLAN,startCapture,lanAddress,privateIPv4,certificates};
+if(require.main===module)(process.argv.includes('--capture')?startCapture():startLAN()).then(runtime=>{for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>runtime.stop());}).catch(error=>{console.error(error.message);process.exitCode=1;});

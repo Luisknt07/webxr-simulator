@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <base href="/workspace/">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b222d">
+  <title>Escáner privado · Studio</title>
+  <link rel="stylesheet" href="capture.css">
+  <style>
+    body{background:#081920;color:#edf9fc;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
+    #start{max-width:30rem;margin:12dvh auto;padding:1rem}
+    #start a,#start button{display:inline-block;padding:.75rem 1rem;background:#78efd0;color:#092731;border-radius:.6rem;font:600 1rem system-ui;text-decoration:none;border:0;cursor:pointer}
+    #start a{background:#1c404d;color:#eaffff}
+    #start button[hidden]{display:none}
+    #start h1{font-size:1.6rem}
+    .scan-options canvas{display:block;width:100%;height:clamp(130px,32dvh,340px);border-radius:10px;touch-action:none;cursor:grab}
+    .scan-options [name=studio-send]{background:#78efd0;color:#072326;font-weight:700}
+    .scan-options progress{width:100%;accent-color:#70edd9}
+    .scan-options a{color:#81e9cd}
+    .st-guided [name=studio-link]{color:#c1fff2;background:#13494a}
+  </style>
+  <script defer src="mobile-scan.js"></script>
+</head>
+<body>
+  <main id="start">
+    <h1>Escáner privado</h1>
+    <p role="status">Comprobando tu sesión de Studio…</p>
+    <button type="button" hidden>Abrir cámara</button>
+    <a href="/editor">Abrir Studio</a>
+  </main>
+</body>
+</html>

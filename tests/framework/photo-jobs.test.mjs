@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {Writable} from 'node:stream';
+import {once} from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import pipeline from '../../apps/api/server/photo-jobs.js';
+import stations from '../../packages/scene-capture/CaptureStations.cjs';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 
 import * as THREE from 'three';
@@ -183,6 +186,45 @@ function service(t,run,installed=()=>true){
   return {send,dataDir};
 }
 
+test('ZIP and mobile photos retain camera directions after subsampling and keep route meridians separate',()=>{
+  const route=n=>({
+    photos:Array.from({length:18},(_,i)=>n+'-'+i),
+    aims:Array.from({length:18},()=>[1,2]),
+    spheres:Array.from({length:18},(_,i)=>[1,i*10,0,0,56,45])
+  });
+  const a=route('a'),b=route('b');
+  b.spheres[17]=null;
+  const {photos,orientations,originals}=stations.selectViews([a,b],13);
+  assert.equal(originals,36);assert.equal(photos.length,13);
+  assert.equal(orientations.at(-1),null);
+  assert.equal(stations.validRows(orientations,13),true);
+  for(const [i,file] of photos.slice(0,-1).entries()){
+    const [route,index]=file.split('-');
+    assert.deepEqual(orientations[i],[route==='a'?1:2,1,index*10,0,0,56,45]);
+  }
+  assert.equal(stations.selectViews([{photos:a.photos}],18).orientations,undefined);
+});
+
+test('Studio binds orientations to the submitted batch and never returns the raw guide to a browser',async t=>{
+  let received;
+  const {send}=service(t,async job=>{received=job.orientations;});
+  assert.equal((await send('GET')).orientationVersion,1);
+  const row=[1,2,-179.5,15,90,55.5,63],orientations=[row,row,null,row,row];
+  const create=opts=>send('POST','',{profile:'standard',mode:'photo',output:'points',total:5,scan:true,orientations,...opts});
+  for(const bad of [[],null,[row],Array(5).fill(null),Array(5).fill([0,...row.slice(1)]),
+    Array(5).fill([1,1,12,95,0,49,60]),Array(5).fill([1,2,NaN,0,0,56,45]),Array(5).fill([...row,1])]){
+    await assert.rejects(create({orientations:bad}),e=>e.status===400);
+  }
+  for(const opts of [{mode:'aerial'},{scan:false}])await assert.rejects(create(opts),e=>e.status===400);
+  const job=await create({});
+  assert.equal(job.orientations,undefined);
+  for(let i=0;i<5;i++)await send('POST','/'+job.id+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
+  assert.deepEqual(received,orientations);
+  const state=await send('GET','/'+job.id);
+  assert.equal(state.orientations,undefined);
+  await assert.rejects(send('GET','/'+job.id,undefined,'bob'),e=>e.status===404);
+});
+
 test('Studio only raises the perspective batch limit for an explicit long route',async t=>{
   const {send}=service(t,async()=>{});
   const {limits}=await send('GET');
@@ -325,6 +367,41 @@ test('Spherical and aerial batches keep the intended projection and accept point
   await send('DELETE','/'+aerial.id);
 });
 
+test('A private phone can inspect the sparse and dense previews without accessing unfinished model files',async t=>{
+  let complete;
+  const {send}=service(t,async job=>{
+    fs.writeFileSync(path.join(job.dir,'anchors.ply'),'anchored');
+    job.cloudSample={stage:'anchors',count:120};
+    job.state='densifying';
+    await new Promise(resolve=>{complete=resolve;});
+    fs.writeFileSync(path.join(job.dir,'dense.ply'),'dense');
+    job.cloudSample={stage:'dense',count:40000};
+  });
+  const {id}=await send('POST','',{profile:'standard',mode:'photo',scan:true,output:'points',total:5});
+  const url='/'+id+'/cloud-sample';
+  await assert.rejects(send('GET',url),e=>e.status===404);
+  async function preview(){
+    const parts=[];
+    const res=new Writable({write(data,enc,done){parts.push(data);done();}});
+    res.writeHead=(status,headers)=>{
+      assert.equal(status,200);assert.equal(headers['Cache-Control'],'private, no-store');
+    };
+    const done=once(res,'finish');
+    await send('GET',url,undefined,'alice',res);
+    await done;return Buffer.concat(parts).toString();
+  }
+  for(let i=0;i<5;i++)await send('POST','/'+id+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
+  assert.equal(await preview(),'anchored');
+  await assert.rejects(send('GET',url,undefined,'bob'),e=>e.status===404);
+  await assert.rejects(send('GET','/'+id+'/points'),e=>e.status===409);
+  complete();
+  for(let i=0;i<100&&(await send('GET')).job.state!=='ready';i++)await wait(15);
+  assert.equal((await send('GET')).job.cloudSample.stage,'dense');
+  assert.equal(await preview(),'dense');
+  await send('DELETE','/'+id);
+  await assert.rejects(send('GET',url),e=>e.status===404);
+});
+
 test('Only the creator accesses a batch, duplicated images and cancelled jobs leave no usable result',async t=>{
   const {send}=service(t,()=>assert.fail('A partial batch must not start training.'));
   const create=()=>send('POST','',{profile:'standard',total:5});
@@ -332,7 +409,7 @@ test('Only the creator accesses a batch, duplicated images and cancelled jobs le
   await assert.rejects(send('POST','',{profile:'fine',total:4}),e=>e.status===400);
   const job=await create(),url='/'+job.id;
   await assert.rejects(create(),e=>e.status===409);
-  for(const [method,sub] of [['GET',''],['GET','/model'],['GET','/points'],['GET','/frame-0'],['POST','/image'],['DELETE','']]){
+  for(const [method,sub] of [['GET',''],['GET','/model'],['GET','/points'],['GET','/cloud-sample'],['GET','/frame-0'],['POST','/image'],['DELETE','']]){
     await assert.rejects(send(method,url+sub,jpeg,'bob'),e=>e.status===404);
   }
   assert.equal((await send('POST',url+'/image',jpeg)).count,1);

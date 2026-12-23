@@ -88,8 +88,8 @@ export class ScanProject {
       this.chain.finally(()=>this.store?.close());
     },{once:true});
   }
-  async init(){
-    this.store=await scanStore();
+  async init(owner){
+    this.store=await scanStore(owner);
     if(this.signal.aborted){this.store.close();return;}
     try{
       const {usage,quota}=await navigator.storage.estimate();

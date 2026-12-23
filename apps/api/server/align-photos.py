@@ -1,6 +1,8 @@
 """Local camera calibration for Studio. The job directory only contains numbered images."""
 import base64
 import json
+import os
+import time
 from itertools import islice
 from functools import lru_cache
 import sys
@@ -13,7 +15,7 @@ import numpy as np
 import pycolmap as sfm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scan_depth import (angular_field, confirmed_fields, densify, depth_budget, field_side,
-                        grow, neighbourhood, project, stable_tracks, support_triplets, write_cloud)
+                        grow, neighbourhood, preview_cloud, project, stable_tracks, support_triplets, write_cloud)
 from scan_metrics import appearance
 
 
@@ -317,7 +319,7 @@ def flight_pairs(names, gps):
     return [(names[i], names[j]) for i, j in sorted(pairs)]
 
 
-def match_flight(db, matching):
+def match_flight(db, matching, device=sfm.Device.cpu):
     database = sfm.Database.open(db)
     try:
         images = database.read_all_images()
@@ -339,7 +341,7 @@ def match_flight(db, matching):
     pair_file = db.parent / "overlap.txt"
     pair_file.write_text("".join(f"{a} {b}\n" for a, b in pairs), encoding="ascii")
     options = sfm.ImportedPairingOptions(match_list_path=pair_file, block_size=48)
-    sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=sfm.Device.cpu)
+    sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=device)
     # Look for disconnected strips before spending time on bundle adjustment.
     database = sfm.Database.open(db)
     try:
@@ -402,7 +404,7 @@ def revisit_pairs(values):
     return sorted(selected)
 
 
-def match_revisits(source, db, matching):
+def match_revisits(source, db, matching, device=sfm.Device.cpu):
     # Retrieval only proposes pairs. SIFT, geometric verification and the
     # mapper determine whether they can be used in the same coordinate frame.
     files = sorted(source.iterdir())
@@ -429,7 +431,7 @@ def match_revisits(source, db, matching):
     file = db.with_suffix(".pairs")
     file.write_text("".join(f"{a} {b}\n" for a, b in links), encoding="ascii")
     options = sfm.ImportedPairingOptions(match_list_path=file, block_size=48)
-    sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=sfm.Device.cpu)
+    sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=device)
     database = sfm.Database.open(db)
     try:
         supported = sum(1 for a, b in links if database.exists_two_view_geometry(ids[a], ids[b])
@@ -437,6 +439,101 @@ def match_revisits(source, db, matching):
     finally:
         database.close()
     return {"candidates": len(links), "supported": supported}
+
+
+def photo_threads(logical, override=None):
+    # Leave room for Studio, the mobile preview and the desktop compositor.
+    available = max(1, logical or 1)
+    if override and override.isdecimal():
+        return max(1, min(available, 32, int(override)))
+    return min(12, max(1, available-2))
+
+
+def guided_pairs(rows):
+    """Suggest matches, never substitute IMU headings for calibrated poses."""
+    groups = {}
+    for i, row in enumerate(rows):
+        if row is not None:
+            groups.setdefault(row[0], []).append(i)
+    pairs, cross = set(), set()
+    for indices in groups.values():
+        views = np.array([rows[i] for i in indices], dtype=float)
+        yaw, pitch = np.deg2rad(views[:, 2:4]).T
+        axes = np.stack([np.sin(yaw)*np.cos(pitch), np.cos(yaw)*np.cos(pitch), np.sin(pitch)], axis=1)
+        # Use full vectors through the seam and the poles. Roll does not
+        # change the optical axis. Reserve margin for drift and translation.
+        separation = np.rad2deg(np.arccos(np.clip(axes @ axes.T, -1, 1)))
+        field = np.maximum(views[:, 5], views[:, 6])
+        for k, i in enumerate(indices):
+            counts = {}
+            # A repeated heading alone is ambiguous in long corridors. Give
+            # neighbouring stations priority within the same angular band.
+            cost = separation[k]
+            if len(indices) > 32:
+                cost = cost + np.minimum(20., 2.5*np.abs(views[:, 1]-views[k, 1]))
+            for j in np.argsort(cost, kind="stable"):
+                if j == k or separation[k, j] > .85*max(field[k], field[j])+8:
+                    continue
+                station = views[j, 1]
+                same = station == views[k, 1]
+                if counts.get(station, 0) >= (2 if same else 3):
+                    continue
+                pair = tuple(sorted((i, indices[j])))
+                pairs.add(pair)
+                if not same:
+                    cross.add(pair)
+                counts[station] = counts.get(station, 0)+1
+                if sum(counts.values()) >= 10:
+                    break
+    return sorted(pairs), cross
+
+
+def guided_matches(source, db, rows, matching, device):
+    names = sorted(f.name for f in source.iterdir())
+    if len(names) != len(rows):
+        raise ValueError("Invalid guide length")
+    stations = {tuple(row[:2]) for row in rows if row}
+    pairs, cross = guided_pairs(rows)
+    report = dict(views=sum(r is not None for r in rows), stations=len(stations),
+                  candidates=len(cross), supported=0, reduced=False)
+    # Sparse guides, separate meridians and long walks keep the ordinary
+    # sequential/exhaustive search. Add distant overlaps without replacing it.
+    fast = (12 <= len(rows) <= 32 and all(rows) and len({r[0] for r in rows}) == 1
+            and bool(cross) and len(pairs) < len(rows)*(len(rows)-1)//2)
+    if not fast and len(rows) <= 32:
+        return report, cross
+    if pairs:
+        match_list = db.with_suffix(".guided")
+        match_list.write_text("".join(f"{names[i]} {names[j]}\n" for i, j in pairs), encoding="ascii")
+        options = sfm.ImportedPairingOptions(match_list_path=match_list, block_size=48)
+        sfm.match_image_pairs(db, matching_options=matching, pairing_options=options, device=device)
+        if fast:
+            supported = supported_pairs(db)
+            # Include the complete fallback if support is weak or disconnected.
+            report["reduced"] = strong_graph(supported, len(rows)) and len(cross & supported) >= len(rows)//2
+    return report, cross
+
+
+def supported_pairs(db):
+    database = sfm.Database.open(db)
+    try:
+        ids = {im.image_id: int(Path(im.name).stem) for im in database.read_all_images()}
+        return {tuple(sorted(ids[i] for i in sfm.pair_id_to_image_pair(ident)))
+                for ident, g in zip(*database.read_two_view_geometries()) if len(g.inlier_matches) >= 20}
+    finally:
+        database.close()
+
+
+def strong_graph(edges, count):
+    links = [set() for _ in range(count)]
+    for a, b in edges:
+        links[a].add(b)
+        links[b].add(a)
+    visited, queue = {0}, [0]
+    for i in queue:
+        queue.extend(links[i]-visited)
+        visited.update(links[i])
+    return len(visited) == count and all(len(row) >= 2 for row in links)
 
 
 def matching_sizes(limit, handheld):
@@ -455,11 +552,16 @@ def align(root, size, mode, scan, shared_lens, aerial_gps):
     sparse.mkdir()
     count = len(list(source.iterdir()))
     sphere = mode == 'sphere'
-    threads = 4
+    threads = photo_threads(os.cpu_count(), os.getenv("SMARTTWIN_PHOTO_THREADS"))
+    gpu = sfm.has_cuda and os.getenv("SMARTTWIN_PHOTO_DEVICE", "auto") != "cpu"
+    device = sfm.Device.cuda if gpu else sfm.Device.cpu
+    performance = dict(threads=threads, device="CUDA" if gpu else "CPU")
+    start = time.perf_counter()
     stage("features")
     extraction = sfm.FeatureExtractionOptions()
     extraction.max_image_size = size
     extraction.num_threads = threads
+    extraction.use_gpu = gpu
     reader = sfm.ImageReaderOptions()
     camera_mode = sfm.CameraMode.AUTO
     if shared_lens and scan and not sphere:
@@ -472,28 +574,37 @@ def align(root, size, mode, scan, shared_lens, aerial_gps):
         extraction.max_image_size = max(2048, extraction.max_image_size)
     sfm.extract_features(db, source, reader_options=reader, extraction_options=extraction,
                          camera_mode=sfm.CameraMode.PER_IMAGE if sphere else camera_mode,
-                         device=sfm.Device.cpu)
+                         device=device)
 
+    extracted = time.perf_counter()
     stage("matching")
     matching = sfm.FeatureMatchingOptions()
     matching.num_threads = threads
+    matching.use_gpu = gpu
+    guidance = None
+    hints = root / "orientations.json"
+    if mode == "photo" and scan and hints.is_file():
+        rows = json.loads(hints.read_text(encoding="utf8"))
+        guidance, cross = guided_matches(source, db, rows, matching, device)
     flight = None
     if mode == "aerial" and aerial_gps and count > 32:
-        flight = match_flight(db, matching)
+        flight = match_flight(db, matching, device)
     if count <= 32:
-        sfm.match_exhaustive(db, matching_options=matching, device=sfm.Device.cpu)
+        if not guidance or not guidance["reduced"]:
+            sfm.match_exhaustive(db, matching_options=matching, device=device)
     elif not flight or not flight["pairs"] or flight["fallback"]:
         # Filenames follow capture order. Include longer baselines for loops.
         pairs = sfm.SequentialPairingOptions(overlap=9, quadratic_overlap=True)
-        sfm.match_sequential(db, matching_options=matching, pairing_options=pairs, device=sfm.Device.cpu)
+        sfm.match_sequential(db, matching_options=matching, pairing_options=pairs, device=device)
 
     # Extra comparisons are reserved for long multi-pass captures. On
     # ordinary sequences the sequential quadratic matching is sufficient.
     if mode == "photo" and count > 160:
         stage("revisiting")
-        revisit = match_revisits(source, db, matching)
+        revisit = match_revisits(source, db, matching, device)
         (root / "revisits.json").write_text(json.dumps(revisit), encoding="ascii")
 
+    matched = time.perf_counter()
     stage("mapping")
     options = sfm.IncrementalPipelineOptions()
     options.min_model_size = 4
@@ -516,31 +627,51 @@ def align(root, size, mode, scan, shared_lens, aerial_gps):
         # Allow a short translation between consecutive steps of the sweep.
         options.mapper.init_min_tri_angle = 5.
         options.mapper.init_max_forward_motion = .98
-    models = sfm.incremental_mapping(db, source, sparse, options=options)
-    for model in sorted(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()), reverse=True):
-        if model.num_reg_images() < 4 or model.num_points3D() < 100:
-            continue
-        if scan and next(islice(stable_tracks(model.points3D), 99, 100), None) is None:
-            continue
-        return model, flight
-    return None, flight
+    def register(directory):
+        models = sfm.incremental_mapping(db, source, directory, options=options)
+        for model in sorted(models.values(), key=lambda m: (m.num_reg_images(), m.num_points3D()), reverse=True):
+            if model.num_reg_images() < 4 or model.num_points3D() < 100:
+                continue
+            if scan and next(islice(stable_tracks(model.points3D), 99, 100), None) is None:
+                continue
+            return model
+
+    model = register(sparse)
+    if guidance:
+        if guidance["reduced"] and (model is None or model.num_reg_images() < count):
+            # Calibrated cameras outrank inertial guesses. Retry missing views
+            # without pruning, reusing descriptors and the validated pairs.
+            stage("matching")
+            sfm.match_exhaustive(db, matching_options=matching, device=device)
+            guidance["reduced"] = False
+            stage("mapping")
+            retry = root / f"complete-{size}"
+            retry.mkdir()
+            other = register(retry)
+            if other is not None and (model is None or other.num_reg_images() >= model.num_reg_images()):
+                model = other
+        guidance["supported"] = len(cross & supported_pairs(db))
+    performance.update(extraction=round(extracted-start, 3), matching=round(matched-extracted, 3))
+    return model, flight, guidance, performance
 
 
 def main(limit, mode, points_only, scan=False, shared_lens=False, aerial_gps=False):
     root = Path.cwd()
+    start = time.perf_counter()
     sizes = matching_sizes(limit, scan and shared_lens and mode == "photo")
     for attempt, size in enumerate(sizes, 1):
-        model, flight = align(root, size, mode, scan, shared_lens, aerial_gps)
+        model, flight, guidance, performance = align(root, size, mode, scan, shared_lens, aerial_gps)
         if model is not None:
             break
     else:
         stage("insufficient")
         return 2
 
+    performance["seconds"] = round(time.perf_counter()-start, 3)
     photos = sorted((model.images[i] for i in model.reg_image_ids()), key=lambda i: i.name)
     level(model, photos, mode == 'aerial')
     return export_scene(root, model, photos, limit, mode == "sphere", points_only, scan,
-                        flight, mode == "aerial", attempt, size)
+                        flight, mode == "aerial", attempt, size, guidance=guidance, performance=performance)
 
 
 def angular_depth(image, model, retained=None, dense=()):
@@ -638,11 +769,16 @@ def evidence(root, photos, sphere):
     (root / "stations.json").write_text(json.dumps(index), encoding="utf-8")
 
 
-def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, aerial, attempt, size):
+def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, aerial, attempt, size, guidance=None, performance=None):
     source = root / "input"
     calibrated = root / "calibrated"
     calibrated.mkdir()
     model.write(calibrated)
+    if scan:
+        points = model.points3D
+        anchors = list(islice(stable_tracks(points), 40000))
+        preview_cloud(root, "anchors", np.array([points[k].xyz for k in anchors]),
+                      np.array([points[k].color for k in anchors]))
     stage("undistort")
     if not scan:
         model.export_PLY(root / 'points.ply')
@@ -688,6 +824,10 @@ def export_scene(root, model, photos, limit, sphere, points_only, scan, flight, 
     info = {"coverage": track_coverage(photos, len(list(source.iterdir()))),
             "aligned": len(poses), "points": model.num_points3D(),
             "errorPx": round(model.compute_mean_reprojection_error(), 3), "poses": poses}
+    if guidance:
+        info["guidance"] = guidance
+    if performance:
+        info["performance"] = performance
     if detail is not None:
         info["spherical"] = detail
         info["points"] = detail["points"]

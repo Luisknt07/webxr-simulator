@@ -35,6 +35,7 @@ const presets={
   native:{size:8192,steps:30000,limit:800000,sh:3}
 };
 const room=require('../../../packages/scene-capture/RoomCapture.cjs');
+const stations=require('../../../packages/scene-capture/CaptureStations.cjs');
 const limits={min:5,max:room.previewLimit,room:room.workstationLimit,photo:48*mib,total:1536*mib};
 const fail=(status,message)=>{throw new ApiError(status,message,'photo_job');};
 
@@ -185,6 +186,9 @@ function execute(job,program,args){
       for(const line of lines){
         const phase=/^STUDIO (features|matching|revisiting|mapping|undistort|densifying|archiving|insufficient|recognizing|neural|fusing)$/.exec(line);
         if(phase)job.state=phase[1];
+        const cloud=/^STUDIO cloud (anchors|dense) (\d{1,5})$/.exec(line);
+        if(cloud&&job.scan&&Number(cloud[2])<=40000)
+          job.cloudSample={stage:cloud[1],count:Number(cloud[2])};
         const block=/^STUDIO neural (\d+) (\d+)$/.exec(line);
         if(block&&job.stats)job.stats.depthProgress={done:Number(block[1]),total:Number(block[2])};
       }
@@ -371,6 +375,9 @@ async function reconstruct(job){
       scan:job.scan,sharedLens:job.sharedLens,plan:job.plan,inputSha256:[...job.hashes]
     },null,2),{flag:'wx'});
   }
+  if(job.orientations){
+    await fsp.writeFile(path.join(job.dir,'orientations.json'),JSON.stringify(job.orientations),{flag:'wx',mode:0o600});
+  }
   await execute(job,process.env.SMARTTWIN_PYTHON||'python',['-I','-B',path.join(__dirname,'align-photos.py'),String(size),job.mode,job.output,
     ...(job.scan?['--scan']:[]),...(job.sharedLens?['--shared-lens']:[]),...(job.aerialGPS?['--aerial-gps']:[])]);
   const {poses,...stats}=JSON.parse(await fsp.readFile(path.join(job.dir,'cameras.json'),'utf8'));
@@ -433,8 +440,8 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
   const root=path.join(store.dataDir,'photo-jobs');
   const jobs=new Map();
   const remove=name=>fsp.rm(name,{force:true,recursive:true,maxRetries:4,retryDelay:300}).catch(()=>{});
-  const description=({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,preview,plan,revision,receipt})=>
-    ({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,...(preview?{preview}:{}),...(plan?{plan,revision,receipt}:{})});
+  const description=({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,preview,cloudSample,plan,revision,receipt})=>
+    ({id,mode,output,profile,scan,sharedLens,aerialGPS,state,count,total,stats,result,error,...(preview?{preview}:{}),...(cloudSample&&state!=='failed'?{cloudSample}:{}),...(plan?{plan,revision,receipt}:{})});
   function cancel(job){
     jobs.delete(job.id);job.cancelled=true;job.child?.kill();
     if(!job.processing&&!job.uploading&&!job.saving)void remove(job.dir);
@@ -472,7 +479,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       clearTimeout(timer);
       // Evidence is opt-in, private to the job and has the same expiry.
       const entries=await fsp.readdir(job.dir).catch(()=>[]);
-      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||f==='comparison.png'&&job.preview?.selected||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&(f==='capture.zip'||f==='reviews'))).map(f=>remove(path.join(job.dir,f))));
+      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||job.cloudSample&&f===job.cloudSample.stage+'.ply'||f==='comparison.png'&&job.preview?.selected||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&(f==='capture.zip'||f==='reviews'))).map(f=>remove(path.join(job.dir,f))));
       job.processing=false;job.touched=Date.now();
       if(job.cancelled)await remove(job.dir);
     }
@@ -484,10 +491,10 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
         if(job)await latestSample(job);
-        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,orientationVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
-      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,plan:requested}=await readBody(req,65536,'La ficha supera 64 KiB.')||{};
+      const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,orientations,plan:requested}=await readBody(req,128*1024,'La ficha supera 128 KiB.')||{};
       let plan;
       if(requested!==undefined){
         try{plan=survey.register(requested);}catch(e){fail(400,e.message);}
@@ -512,15 +519,17 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       if(profile!=='neural'&&!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>maxViews)
         fail(400,'Selecciona entre 5 y '+maxViews+' fotografías y una calidad válida.');
+      if(orientations!==undefined&&(mode!=='photo'||!scan||!stations.validRows(orientations,total)))
+        fail(400,'Las orientaciones deben corresponder a las fotografías del escáner, en el mismo orden.');
       if(jobs.size>=4||Array.from(jobs.values()).some(j=>j.actor===actor||!['failed','ready'].includes(j.state)))
         fail(409,'Hay un lote pendiente. Revisa el progreso o espera a que termine.');
       const id=randomUUID(),dir=path.join(root,id);
       fs.mkdirSync(path.join(dir,'input'),{recursive:true,mode:0o700});
-      const job={id,actor,profile,mode,output,scan,sharedLens,aerialGPS,autoDetail,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
+      const job={id,actor,profile,mode,output,scan,orientations,sharedLens,aerialGPS,autoDetail,dir,plan,revision:0,registered:new Date().toISOString(),file:path.join(dir,output==='points'?'points.ply':'tour.ply'),state:'upload',total,count:0,bytes:0,hashes:new Set(),touched:Date.now()};
       jobs.set(id,job);
       return send(description(job),201);
     }
-    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|points|geometry|archive|review(?:-[1-9]\d{0,5})?|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
+    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|points|cloud-sample|geometry|archive|review(?:-[1-9]\d{0,5})?|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
     const job=jobs.get(id);
     if(!job||job.actor!==actor)fail(404,'El lote ya no está disponible.');
     if(!action&&method==='DELETE'){cancel(job);return send({ok:true});}
@@ -529,7 +538,12 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       const view=job.preview;
       if(!view||job.state==='failed')fail(404,'Vista aún no disponible.');
       const file=view.selected?path.join(job.dir,'comparison.png'):sampleFile(job,view.step,view.index);
-      return download(job,res,file,'avance.png','image/png');
+      return download(res,file,'avance.png','image/png');
+    }
+    if(action==='cloud-sample'&&method==='GET'){
+      if(!job.scan||!job.cloudSample||job.state==='failed')fail(404,'Nube de avance aún no disponible.');
+      const file=path.join(job.dir,job.cloudSample.stage+'.ply');
+      return download(res,file,'avance.ply');
     }
     if(action==='geometry'&&job.scan&&job.state==='ready'){
       if(method!=='GET')fail(405,'Operación no disponible.');

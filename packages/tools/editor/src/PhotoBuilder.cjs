@@ -1,5 +1,6 @@
 'use strict';
 const room=require('../../../scene-capture/RoomCapture.cjs');
+const {selectViews}=require('../../../scene-capture/CaptureStations.cjs');
 const endpoint='/studio/photos';
 const phase={
   upload:'Recibiendo fotografías',features:'Buscando detalles comunes',matching:'Comparando fotografías',
@@ -21,6 +22,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   node('summary','Crear recorrido desde fotos o vídeo',details);
   const panel=node('div',undefined,details);
   node('p','JPG, PNG, WebP, vídeo o ZIP del escáner · De 5 a 640 vistas de perspectiva en orden de nombre. Para dron y 360°, hasta 160. Studio descarta las fotos enviadas tras el cálculo salvo si activas el archivo de captura. Los resultados temporales caducan tras una hora de inactividad.',panel);
+  const mobile=node('a','Escanear con el móvil y procesar en Studio',panel);
+  mobile.href='/captura';mobile.target='_blank';mobile.rel='noopener';mobile.hidden=true;
   const input=node('input',undefined,panel);
   Object.assign(input,{type:'file',multiple:true,accept:'.jpg,.jpeg,.png',name:'capture-photos'});
   input.setAttribute('aria-label','Fotografías de la ruta');
@@ -101,6 +104,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const discard=button(panel,'Cancelar lote',()=>handle(clear));
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
+  let selection,orientationVersion;
   let neuralAvailable=false,compareAvailable=false,flightAvailable=false,fewAvailable=false,sweepAvailable=false,sweepDetailAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function recommend(count){
     if(!automatic.checked||job||!enabled||!count)return;
@@ -162,7 +166,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     progress.hidden=!preparing&&(!job||['failed','ready'].includes(job.state));
     if(job?.state==='upload'){progress.max=job.total;progress.value=job.count;}
     else progress.removeAttribute('value');
-    retry.hidden=working||!!timer||enabled&&!job;
+    retry.hidden=working||!!timer;
     start.hidden=!!job;
   }
   function describe(value){
@@ -198,6 +202,11 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
           ' Comprueba la cobertura al recorrer.':
           ' Nube inicial 360°. Falta coincidencia entre tres posiciones. Añade panoramas con desplazamiento lateral.';
       }
+      const guided=job.stats?.guidance;
+      if(guided)stats.textContent+=' Guía 360° · '+guided.views+' fotos orientadas en '+guided.stations+
+        ' posiciones · '+guided.supported+' de '+guided.candidates+' pares entre posiciones con respaldo geométrico.';
+      const perf=job.stats?.performance;
+      if(perf)stats.textContent+=' Alineación en '+perf.seconds+' s · '+perf.device+' · '+perf.threads+' hilos.';
       const repeat=job.stats?.revisits;
       if(repeat)stats.textContent+=' Pasadas · '+repeat.supported+' de '+repeat.candidates+' pares distantes con al menos 20 coincidencias geométricas.';
       const flight=job.stats?.flight;
@@ -275,7 +284,9 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   async function refresh(token){
     const state=await client.request('GET',endpoint);
     if(closed||version!==token)return;
-    check();neuralAvailable=state.neural===true;compareAvailable=state.neuralFit===true;flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;sweepDetailAvailable=!!state.sweepDetail;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training&&!neuralAvailable)output.value='points';limits=state.limits;describe(state.job);if(!job){recommend(files.length);render();}
+    check();orientationVersion=state.orientationVersion;
+    mobile.hidden=orientationVersion!==1||!state.enabled;
+    neuralAvailable=state.neural===true;compareAvailable=state.neuralFit===true;flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;sweepDetailAvailable=!!state.sweepDetail;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training&&!neuralAvailable)output.value='points';limits=state.limits;describe(state.job);if(!job){recommend(files.length);render();}
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
@@ -308,7 +319,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(fewMode()&&total>24)throw Error('Elige hasta 24 vistas o cambia al perfil Estándar.');
     const aerialGPS=gps.checked&&!gpsLabel.hidden;
     const fixed=scanning&&mode==='photo'&&sharedLens.checked;
-    const created=await client.request('POST',endpoint,{total,profile:profile.value,mode,output:output.value,plan,scan:scanning,...(automatic.checked&&profile.value==='neuralFit'?{autoDetail:true}:{}),...(total>limits.max?{longRoute:true}:{}),sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
+    const orientations=scanning&&mode==='photo'&&!capture.video()?selection?.orientations:undefined;
+    if(orientations&&(orientationVersion!==1||orientations.length!==total))
+      throw Error('Actualiza Studio y vuelve a cargar el ZIP para conservar la dirección de cada foto.');
+    const created=await client.request('POST',endpoint,{total,orientations,profile:profile.value,mode,output:output.value,plan,scan:scanning,...(automatic.checked&&profile.value==='neuralFit'?{autoDetail:true}:{}),...(total>limits.max?{longRoute:true}:{}),sharedLens:fixed,...(aerialGPS?{aerialGPS}:{})});
     if(closed||token!==version){await remove(created);return;}
     if(scanning&&!created.scan){await remove(created);throw Error('El servidor no admite escaneo. No se enviaron las fotos.');}
     if(aerialGPS&&!created.aerialGPS){await remove(created);throw Error('Actualiza el servidor de Studio para cruzar pasadas. No se enviaron las fotos.');}
@@ -374,10 +388,10 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   panel.insertBefore(routeInput.parentElement,info);
   function useRoute(){
     const all=routeInput.value==='all'&&routeFiles.filter(r=>r.id!=null);
-    const route=all?{photos:all.flatMap(r=>r.photos),
-      aims:all.flatMap(r=>r.photos.map((_,i)=>r.aims?.[i]?[r.id,...r.aims[i]]:null))}:routeFiles[Number(routeInput.value)];
+    const route=all?all[0]:routeFiles[Number(routeInput.value)];
     if(!route)return;
     if(route.clip){
+      selection=undefined;
       capture.restore('video');
       chooseFiles([route.clip],true);
       status.textContent='Vídeo recuperado del ZIP. Selecciona el tramo para extraer los fotogramas en este dispositivo.';
@@ -385,12 +399,13 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     }
     capture.restore('photo');
     const max=limits?.room??room.previewLimit;
-    const photos=route.photos;
-    chooseFiles(photos.length>max?room.spread(photos.length,max,route.aims).map(i=>photos[i]):[...photos],true);
+    selection=selectViews(all||[route],max);
+    chooseFiles(selection.photos,true);
     status.textContent=routeInput.value==='all'?
       'Mantén el orden entre rutas. El final de cada una debe solaparse con el inicio de la siguiente. Se conservará el bloque alineado más grande.':
       'ZIP verificado. Las fotos se quedan en este dispositivo hasta pulsar Procesar fotografías.';
-    if(photos.length>max)status.textContent+=' Se seleccionaron '+max+' vistas distribuidas entre las '+photos.length+' originales. Puedes elegir un tramo completo en Ruta del escáner.';
+    if(selection.originals>max)status.textContent+=' Se seleccionaron '+max+' vistas distribuidas entre las '+selection.originals+' originales. Puedes elegir un tramo completo en Ruta del escáner.';
+    if(selection.guided)info.textContent+=' · '+selection.guided+' orientadas · '+selection.stations+' posiciones';
     if(!automatic.checked&&profile.value!=='native')status.textContent+=' Para trabajar con hasta 8192 px por foto elige Original hasta 8K.';
   }
   routeInput.onchange=useRoute;
@@ -434,8 +449,9 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     });
   };
   function chooseFiles(list,fromArchive=false){
-    if(!fromArchive){routeFiles=[];routeInput.parentElement.hidden=true;routeInput.replaceChildren();}
-    files=list.sort((a,b)=>order.compare(a.name,b.name));
+    if(!fromArchive){selection=undefined;routeFiles=[];routeInput.parentElement.hidden=true;routeInput.replaceChildren();}
+    // The archive index is authoritative for camera directions, not filename sorting.
+    files=fromArchive?list:list.sort((a,b)=>order.compare(a.name,b.name));
     gps.checked=false;capture.use(files);
     recommend(files.length);
     sharedLens.checked=fromArchive||!!capture.video();

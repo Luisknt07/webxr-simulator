@@ -90,19 +90,21 @@ class FlightTest(unittest.TestCase):
         main = engine["main"]
         model = Mock()
         model.reg_image_ids.return_value = []
-        align = Mock(side_effect=[(None, None), (model, None)])
+        align = Mock(side_effect=[(None, None, None, {}), (model, None, {'views': 6}, {'threads': 8})])
         export = Mock(return_value=0)
         with replace.dict(main.__globals__, align=align, level=Mock(), export_scene=export):
             self.assertEqual(main(8192, "photo", True, scan=True, shared_lens=True), 0)
         self.assertEqual([call.args[1] for call in align.call_args_list], [3072, 1600])
         self.assertEqual(export.call_args.args[3], 8192)
         self.assertEqual(export.call_args.args[-2:], (2, 1600))
+        self.assertEqual(export.call_args.kwargs['guidance']['views'], 6)
+        self.assertEqual(export.call_args.kwargs['performance']['threads'], 8)
         self.assertEqual(engine["matching_sizes"](8192, False), (3200,))
         self.assertEqual(engine["matching_sizes"](1600, True), (1600,))
 
     def test_failed_alignment_does_not_export_a_scene(self):
         main = engine["main"]
-        align = Mock(return_value=(None, None))
+        align = Mock(return_value=(None, None, None, {}))
         export = Mock()
         with replace.dict(main.__globals__, align=align, stage=Mock(), export_scene=export):
             self.assertEqual(main(3072, "photo", True, scan=True, shared_lens=True), 2)

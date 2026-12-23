@@ -29,7 +29,7 @@ publicViewer.optimization.splitChunks={chunks:'async',minSize:0,cacheGroups:{
 }};
 const workspace=application('workspace','apps/workspace/src/index.js','bundle.js');
 // The catalogue is a DOM/data entry: visiting /play never imports the 3D world.
-workspace.entry={bundle:path.join(ROOT,'apps/workspace/src/index.js'),'scenario-library':path.join(ROOT,'apps/workspace/src/scenario-library.js')};
+workspace.entry={'mobile-scan':path.join(ROOT,'apps/workspace/src/mobile-scan.js'),bundle:path.join(ROOT,'apps/workspace/src/index.js'),'scenario-library':path.join(ROOT,'apps/workspace/src/scenario-library.js')};
 workspace.output.filename='[name].js';
 // Only extract code reused by lazy tools. Each group keeps its actual consumers
 // so the catalogue and editor can still boot independently, without a vendor entry.
