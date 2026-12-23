@@ -61,6 +61,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const profile=select(panel,'Calidad de reconstrucción',[
     {value:'proof',label:'Prueba · 1280 px · 1.000 pasos'},
     {value:'neural',label:'IA multivista · Vista rápida 3D · Experimental'},
+    {value:'pi3x',label:'Comparar DA3 y Pi3X · Investigación no comercial'},
     {value:'neuralFit',label:'IA · Comparar y refinar · Desde 10 vistas'},
     {value:'few',label:'Pocas vistas · Ágil · 5 a 24 fotos'},
     {value:'sweep',label:'Barrido validado · Hasta 640 fotos interiores'},
@@ -78,16 +79,19 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   fewInfo.hidden=true;
   const neuralInfo=node('small','La GPU del servidor calcula la profundidad en hasta 64 vistas clave a 504 px. La ajusta a los puntos triangulados y genera gaussianas sin entrenar por escena. Puede haber huecos o bordes borrosos. Para detalles finos prueba Barrido · Detalle. La IA solo sirve para visualización.',panel);
   neuralInfo.hidden=true;
+  const piInfo=node('small','Dos pasadas de GPU con las mismas cámaras. Se conserva DA3 salvo que Pi3X mejore la profundidad sin perder vistas ni degradar el P90. Puedes descargar ambos modelos. Solo para investigación sin fines comerciales. Sin control dimensional.',panel);
+  piInfo.hidden=true;
   const compareInfo=node('small','Dos pruebas de 1.500 pasos a 1600 px. En automático se intenta un ajuste final de 6.000 pasos hasta 3072 px. En manual se usan 1.500 pasos. Usa IA solo si mejora los promedios de color y estructura y gana en la mayoría de las vistas en cada indicador. Requiere al menos 10 vistas alineadas y puede tardar varios minutos.',panel);
   compareInfo.hidden=true;
   const memory=node('p','Conserva hasta 8192 px en el lado largo. El uso de memoria depende de las fotos y la GPU. Si se agota, selecciona Alta o reduce el lote.',panel);
-  memory.hidden=true;profile.onchange=()=>{compareInfo.hidden=profile.value!=='neuralFit';neuralInfo.hidden=profile.value!=='neural';memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode()&&!sweepMode();};
+  memory.hidden=true;profile.onchange=()=>{piInfo.hidden=profile.value!=='pi3x';compareInfo.hidden=profile.value!=='neuralFit';neuralInfo.hidden=profile.value!=='neural';memory.hidden=profile.value!=='native';fewInfo.hidden=!fewMode()&&!sweepMode();};
   const survey=require('./CaptureSurvey.cjs')({panel,container,client,check,identity,endpoint,node,button,select,describe});
   const start=button(panel,'Procesar fotografías',()=>handle(upload));
   start.className='ed-photo-start';
   const status=node('p','',panel);status.setAttribute('role','status');
   const progress=node('progress',undefined,panel);
   progress.setAttribute('aria-label','Procesamiento de fotografías');
+  const compareDepth=require('../../../scene-capture/DepthComparison.cjs')(panel,node);
   const stats=node('p','',panel);
   const comparison=trainingCard(panel,node,button,client,check);
   const detections=objectReview(panel,node,button,client,check);
@@ -98,6 +102,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   use.className='ed-photo-use';
   const download=node('a','Descargar modelo PLY',panel);
   download.download='recorrido.ply';
+  const alternate=node('a','',panel);alternate.hidden=true;
   const points=node('a','Descargar nube de puntos triangulados',panel);
   points.download='puntos.ply';
   const inspect=button(panel,'Ver profundidad y medir en 3D',()=>handle(measure));inspect.className='ed-inspect-scan';
@@ -105,7 +110,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   discard.className='ed-photo-cancel';
   const retry=button(panel,'Consultar estado',()=>handle(refresh));
   let selection,orientationVersion;
-  let neuralAvailable=false,compareAvailable=false,flightAvailable=false,fewAvailable=false,sweepAvailable=false,sweepDetailAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
+  let neuralAvailable=false,piAvailable=false,compareAvailable=false,flightAvailable=false,fewAvailable=false,sweepAvailable=false,sweepDetailAvailable=false,detailAvailable=false,scanVersion,closeInspector,surveyVersion,training=true,preparing=false,files=[],job,limits,enabled=false,closed=false,working=false,timer,request,version=0;
   function recommend(count){
     if(!automatic.checked||job||!enabled||!count)return;
     const perspective=capture.mode()!=='sphere',depth=neuralAvailable&&perspective;
@@ -142,6 +147,9 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     const optionIA=profile.querySelector('[value=neural]');
     optionIA.disabled=!canEstimate||!gaussian;
     optionIA.hidden=!neuralAvailable&&!job?.stats?.neural;
+    const pi=profile.querySelector('[value=pi3x]');
+    pi.hidden=!piAvailable&&job?.profile!=='pi3x';
+    pi.disabled=!piAvailable||!canEstimate||!gaussian;
     const optionFit=profile.querySelector('[value=neuralFit]');
     optionFit.hidden=!compareAvailable;
     optionFit.disabled=!compareAvailable||!canEstimate||!gaussian||!capture.video()&&files.length>0&&files.length<10;
@@ -157,6 +165,13 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       const text=output.value==='points'?labels[i].replace(/ · [0-9.]+ pasos$/,''):labels[i];
       if(option.textContent!==text)option.textContent=text;
     }
+    alternate.hidden=job?.state!=='ready'||!job?.stats?.depthComparison?.models;
+    if(!alternate.hidden){
+      const other=job.stats.neural.model==='Pi3X'?'DA3':'Pi3X';
+      alternate.href=client.base+endpoint+'/'+job.id+'/alternative';
+      alternate.download=other.toLowerCase()+'.ply';
+      alternate.textContent='Descargar alternativa · '+other+' PLY';
+    }else alternate.removeAttribute('href');
     points.hidden=job?.state!=='ready'||job?.output==='points';
     if(!points.hidden)points.href=client.base+endpoint+'/'+job.id+'/points';
     label.hidden=!job?.result?.photos.length;keep.disabled=working;
@@ -171,6 +186,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   }
   function describe(value){
     clearTimeout(timer);timer=0;job=value;void comparison.update(job);detections.update(job);
+    compareDepth(job,client.base+endpoint);
     if(!job){
       status.textContent=enabled?'El modelo se calcula localmente en el servidor de Studio.':'En el servidor de Studio ejecuta npm run setup:photos y vuelve a consultar el estado.';
       stats.textContent='';download.removeAttribute('href');
@@ -224,6 +240,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
       if(job.stats?.trainingSteps&&(fewMode()||sweepMode()||profile.value==='neuralFit'))stats.textContent+=' Ajuste final · '+job.stats.trainingSteps+' pasos con todas las vistas alineadas.';
       const progress3D=job.stats?.depthProgress;
       if(state==='neural'&&progress3D)status.textContent=phase.neural+' · '+progress3D.done+' / '+progress3D.total+' vistas clave';
+      if(job.stats?.depthPass&&!['ready','failed'].includes(state))status.textContent+=' · '+job.stats.depthPass;
       const report=job.stats?.neural;
       if(report){
         stats.textContent+=' IA multivista · '+report.used+' de '+report.selected+' vistas clave · '+report.seconds+' s en la fase de profundidad.';
@@ -258,7 +275,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
           coverage.weak.slice(0,10).map(([a,b,n])=>a+' y '+b+' ('+n+' puntos)').join(', ')+(coverage.weak.length>10?' y otros '+(coverage.weak.length-10)+' tramos':'')+'.';
       }
       if(result){
-        download.textContent=job.output==='points'?'Descargar nube de puntos PLY':'Descargar modelo PLY';
+        download.textContent=job.output==='points'?'Descargar nube de puntos PLY':'Descargar modelo PLY'+(job.stats?.depthComparison?' · '+report.model:'');
         caption.textContent='Guardar '+result.photos.length+' fotos corregidas para mejorar las paradas (+'+mb(result.photos.reduce((sum,p)=>sum+p.size,0))+')';
         stats.textContent+=' '+result.views.length+' vistas · '+result.splats.toLocaleString('es-EC')+(job.output==='points'?' puntos · ':' gaussianas · ')+mb(result.size)+'.';
         download.href=client.base+endpoint+'/'+job.id+'/model';
@@ -286,7 +303,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(closed||version!==token)return;
     check();orientationVersion=state.orientationVersion;
     mobile.hidden=orientationVersion!==1||!state.enabled;
-    neuralAvailable=state.neural===true;compareAvailable=state.neuralFit===true;flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;sweepDetailAvailable=!!state.sweepDetail;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training&&!neuralAvailable)output.value='points';limits=state.limits;describe(state.job);if(!job){recommend(files.length);render();}
+    neuralAvailable=state.neural===true;piAvailable=state.pi3x===true;compareAvailable=state.neuralFit===true;flightAvailable=!!state.aerialGPS;fewAvailable=!!state.fewViews;sweepAvailable=!!state.sweepValidation;sweepDetailAvailable=!!state.sweepDetail;detailAvailable=!!state.detailValidation;scanVersion=state.scanVersion;surveyVersion=state.surveyVersion;enabled=state.enabled;training=state.training!==false;if(!training&&!neuralAvailable)output.value='points';limits=state.limits;describe(state.job);if(!job){recommend(files.length);render();}
   }
   function remove(item){return client.request('DELETE',endpoint+'/'+item.id,{});}
   async function clear(){
@@ -298,6 +315,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   }
   async function upload(token){
     const plan=survey.plan(),mode=capture.mode();
+    if(plan&&profile.value==='pi3x')throw Error('Elige un perfil convencional para el control dimensional o desactiva la ficha de campo para este ensayo.');
     if(plan&&surveyVersion!==1)throw Error('El servidor aún no admite el control dimensional. Actualiza y reinicia Studio antes de enviar las fotos.');
     const maximum=mode==='photo'&&limits.room?limits.room:limits.max;
     if(!capture.video()&&(files.length<limits.min||files.length>maximum))throw Error('Selecciona de 5 a '+maximum+' fotos.');

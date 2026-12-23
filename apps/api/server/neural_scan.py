@@ -41,7 +41,7 @@ def network():
     return model.to("cuda").eval()
 
 
-def infer(model, colors, extrinsics, intrinsics):
+def infer(model, colors, extrinsics, intrinsics, refs=None):
     import torch
     ex = extrinsics @ np.linalg.inv(extrinsics[0])
     ex[:, :3, 3] /= max(.1, np.sort(np.linalg.norm(ex[:, :3, 3], axis=1))[(len(ex)-1)//2])
@@ -78,7 +78,7 @@ def references(im, tracks, k):
     return ids, xy, xyz[:, 2]
 
 
-def anchored(depth, refs):
+def anchored(depth, refs, return_ids=False):
     """Fit only on four of five tracks. All observations of a track share the split."""
     if refs is None:
         return None
@@ -131,7 +131,8 @@ def anchored(depth, refs):
     errors = np.column_stack([np.abs(raw[check] * np.exp(center) / z[check] - 1),
                               np.abs(test / z[check] - 1)])
     lo, hi = np.percentile(z[fit][keep], [1, 99])
-    return corrected, (lo * .38, hi * 2.5), errors
+    result = corrected, (lo * .38, hi * 2.5), errors
+    return (*result, ids[check]) if return_ids else result
 
 
 def image_shape(images):
@@ -142,7 +143,7 @@ def image_shape(images):
     return h, w
 
 
-def prepare(model, folder, images, tracks, shape=None):
+def prepare(model, folder, images, tracks, shape=None, predict=infer):
     h, w = shape or image_shape(images)
     colors, cameras, ex = [], [], []
     for im in images:
@@ -153,23 +154,25 @@ def prepare(model, folder, images, tracks, shape=None):
         pose = np.eye(4)
         pose[:3] = im.cam_from_world().matrix()
         ex.append(pose)
-    raw, conf = infer(model, np.stack(colors), np.stack(ex), np.stack(cameras))
+    refs = [references(im, tracks, k) for im, k in zip(images, cameras)]
+    raw, conf = predict(model, np.stack(colors), np.stack(ex), np.stack(cameras), refs)
     frames = []
     for i, im in enumerate(images):
         k = cameras[i]
-        result = anchored(raw[i], references(im, tracks, k)) if np.isfinite(raw[i]).all() else None
+        valid = np.isfinite(raw[i]).all() and (raw[i] > 0).all() and np.isfinite(conf[i]).all()
+        result = anchored(raw[i], refs[i], return_ids=True) if valid else None
         if result is None:
             frames.append(None)
             continue
-        depth, limits, errors = result
+        depth, limits, errors, check_ids = result
         mask = (depth > limits[0]) & (depth < limits[1]) & (conf[i] >= np.percentile(conf[i], 5))
         mask[[0, -1], :] = mask[:, [0, -1]] = False
-        frames.append(dict(depth=depth, mask=mask, errors=errors, k=k.astype(np.float32), rgb=colors[i],
+        frames.append(dict(depth=depth, mask=mask, errors=errors, check_ids=check_ids, k=k.astype(np.float32), rgb=colors[i],
                            r=ex[i][:3, :3].astype(np.float32), eye=im.projection_center().astype(np.float32)))
     return frames
 
 
-def samples(frame, neighbors, stride, offset):
+def samples(frame, neighbors, stride, offset, cells=None):
     """Keep support in another camera, including agreement in color and parallax."""
     depth, k, r, eye = (frame[key] for key in ("depth", "k", "r", "eye"))
     fx, fy = k[0, 0], k[1, 1]
@@ -218,6 +221,11 @@ def samples(frame, neighbors, stride, offset):
     if not keep.any():
         return None
     x, y = x[keep], y[keep]
+    if cells is not None:
+        height, width = depth.shape
+        # Record support before thinning. Require at least three corroborated pixels per tile.
+        tiles = (y * 12 // height) * 16 + (x * 16 // width)
+        cells[:] = np.bincount(tiles, minlength=192) >= 3
     strength = summed[keep]
     z = z[keep] + weighted[keep] / (2 + strength)
     xyz = direction[keep] * z[:, None] + eye
@@ -251,7 +259,7 @@ def fuse(chunks):
     return data[:MAX_SPLATS]
 
 
-def write_splats(file, data, stride):
+def write_splats(file, data, stride, name="DA3-Small"):
     xyz, rgb, quat = data[:, :3], data[:, 3:6], data[:, 6:10]
     step, facing, support = data[:, 10:].T
     radius = step * (.85 + .35 * (stride - 1))
@@ -261,7 +269,7 @@ def write_splats(file, data, stride):
     if not np.isfinite(rows).all():
         raise ValueError("Non-finite gaussian")
     fields = "x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3"
-    header = ["ply", "format binary_little_endian 1.0", "comment Visual estimate DA3-Small, not survey data",
+    header = ["ply", "format binary_little_endian 1.0", f"comment Visual estimate {name}, not survey data",
               f"element vertex {len(rows)}", *("property float " + s for s in fields.split()), "end_header", ""]
     with file.open("wb") as handle:
         handle.write("\n".join(header).encode("ascii"))
@@ -304,9 +312,16 @@ def revisits(visible, i):
     return [j for _, j in sorted(candidates, reverse=True)[:2]]
 
 
-def reconstruct(root, dest, model=None, seed=False):
+def reconstruct(root, dest, model=None, seed=False, trial=None):
     import pycolmap
     import torch
+    if trial not in (None, "baseline", "pi3x") or seed and trial:
+        raise ValueError("Invalid depth profile")
+    challenger = trial == "pi3x"
+    load, predict = network, infer
+    if challenger:
+        import pi3x_depth as provider
+        load, predict = provider.network, provider.infer
     start = time.perf_counter()
     torch.cuda.reset_peak_memory_stats()
     print("STUDIO neural", flush=True)
@@ -330,16 +345,18 @@ def reconstruct(root, dest, model=None, seed=False):
             print("Vision unavailable:", type(error).__name__, file=sys.stderr)
         torch.cuda.empty_cache()
     if model is None:
-        model = network()
+        model = load()
     # Overlap two views on either side. Each frame contributes exactly once.
     stride = max(1, int(np.ceil(np.sqrt(len(images) * SIDE**2 / 3400000))))
     chunks, errors, missing = [], [], []
     frames = []
     visible = []
-    for block in np.array_split(np.arange(len(images)), int(np.ceil(len(images) / BATCH))):
+    # Bound the larger network's attention window, identical in both comparison passes.
+    batch = 6 if trial else BATCH
+    for block in np.array_split(np.arange(len(images)), int(np.ceil(len(images) / batch))):
         first = max(int(block[0])-2, 0)
         window = images[first:int(block[-1])+3]
-        inferred = prepare(model, folder, window, tracks, shape)
+        inferred = prepare(model, folder, window, tracks, shape, predict)
         for index in block:
             im = images[index]
             frame = inferred[index-first]
@@ -350,18 +367,26 @@ def reconstruct(root, dest, model=None, seed=False):
             visible.append({p.point3D_id for p in im.points2D
                             if frame is not None and p.has_point3D() and p.point3D_id in tracks})
         print(f"STUDIO neural {block[-1]+1} {len(images)}", flush=True)
+    checks_by_view = []
+    cells = np.zeros((len(images), 192), dtype=bool) if trial else None
     links = set()
     for i, frame in enumerate(frames):
         group = frames[max(0, i-3):i] + frames[i+1:i+4]
         for j in revisits(visible, i):
             group.append(frames[j])
             links.add((min(i, j), max(i, j)))
-        chunk = samples(frame, group, stride, i) if frame is not None else None
+        support = cells[i] if trial else None
+        chunk = samples(frame, group, stride, i, support) if frame is not None else None
         if chunk is None or len(chunk) < 100:
+            if trial:
+                support.fill(False)
             missing.append(int(Path(images[i].name).stem) + 1)
             continue
         chunks.append(chunk)
         errors.append(frame["errors"])
+        if trial:
+            ids = frame["check_ids"]
+            checks_by_view.append(np.column_stack((np.full_like(ids, i), ids, frame["errors"][:, 1])))
     if len(chunks) < 3 or len(chunks) < len(images) * .55:
         raise ValueError("Insufficient multiview consistency")
     print("STUDIO fusing", flush=True)
@@ -370,10 +395,12 @@ def reconstruct(root, dest, model=None, seed=False):
         raise ValueError("Insufficient surface")
     if seed:
         seeds = seeded_dataset(rec, data, root, dest)
+    elif challenger:
+        write_splats(dest / "pi3x.ply", data, stride, "Pi3X")
     else:
         write_splats(dest / "tour.ply", data, stride)
     checks = np.concatenate(errors)
-    report = dict(model="DA3-SMALL", side=SIDE, selected=len(images), used=len(chunks), missing=missing,
+    report = dict(model="Pi3X" if challenger else "DA3-SMALL", side=SIDE, selected=len(images), used=len(chunks), missing=missing,
                   splats=len(data), observations=len(checks), seconds=round(time.perf_counter()-start, 2),
                   peakMiB=round(torch.cuda.max_memory_allocated() / 1048576))
     report["revisitPairs"] = len(links)
@@ -385,7 +412,25 @@ def reconstruct(root, dest, model=None, seed=False):
         median, p90 = np.percentile(checks, [50, 90], axis=0)
         report.update(rawMedian=round(float(median[0])*100, 2), adjustedMedian=round(float(median[1])*100, 2),
                       rawP90=round(float(p90[0])*100, 2), adjustedP90=round(float(p90[1])*100, 2))
-    (dest / "neural.json").write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
+    if trial:
+        observations = dict(checks=np.concatenate(checks_by_view), cells=cells,
+                            names=np.array([im.name for im in images]), shape=shape)
+        if challenger:
+            with np.load(dest / "baseline.npz", allow_pickle=False) as baseline:
+                if any(not np.array_equal(baseline[key], observations[key]) for key in ("names", "shape")):
+                    raise ValueError("Comparison camera mismatch")
+                report["pair"] = provider.paired(baseline, observations)
+                shared = (baseline["cells"].any(axis=1) & cells.any(axis=1))
+            views = [int(Path(im.name).stem)+1 for im, ok in zip(images, shared) if ok]
+            if len(views) >= 3:
+                try:
+                    report["pair"]["views"] = provider.preview(root, dest, views)
+                except (OSError, ValueError, KeyError, IndexError):
+                    pass  # A missing contact sheet must not discard a valid comparison.
+        else:
+            np.savez(dest / "baseline.npz", **observations)
+    name = "pi3x.json" if challenger else "neural.json"
+    (dest / name).write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
     return report
 
 
@@ -405,5 +450,7 @@ if __name__ == "__main__":
         result = compare(Path("dataset/images"), Path("control"), Path("eval_1500"), every=5)
         result.pop("pairs")
         Path("paired.json").write_text(json.dumps(result, allow_nan=False), encoding="utf-8")
+    elif sys.argv[1:] in (["--baseline"], ["--pi3x"]):
+        reconstruct(Path.cwd(), Path.cwd(), trial=sys.argv[1][2:])
     else:
         reconstruct(Path.cwd(), Path.cwd(), seed=sys.argv[1:] == ["--seed"])

@@ -258,6 +258,66 @@ test('IA multivista solo acepta perspectiva, GPU local habilitada y salida visua
   await assert.rejects(offline.send('POST','',{profile:'neural',total:10}),e=>e.status===503);
 });
 
+test('Pi3X is opt-in, gated by both installations and separate from spherical and survey modes',async t=>{
+  const request={profile:'pi3x',total:5};
+  for(const absent of ['pi3x','neural']){
+    const {send}=service(t,async()=>{},name=>name!==absent);
+    assert.equal((await send('GET')).pi3x,false);
+    await assert.rejects(send('POST','',request),e=>e.status===503);
+  }
+  const {send}=service(t,async()=>{},name=>name!=='gaussian');
+  assert.equal((await send('GET')).pi3x,true);
+  for(const other of [{mode:'sphere'},{output:'points'},{autoDetail:true},{total:4}])
+    await assert.rejects(send('POST','',{...request,...other}),e=>e.status===400);
+  const {id,profile}=await send('POST','',{...request,scan:true});
+  assert.equal(profile,'pi3x');
+  await assert.rejects(send('GET','/'+id+'/alternative'),e=>e.status===404);
+  await send('DELETE','/'+id);
+  assert.equal((await send('POST','',{...request,mode:'aerial'})).profile,'pi3x');
+});
+
+test('Depth comparison isolates both passes, preserves the baseline and never trains on estimates',async t=>{
+  const dir=temporary(t);
+  const a=path.join(dir,'tour.ply'),b=path.join(dir,'pi3x.ply');
+  const base={model:'DA3-SMALL',selected:7,used:7,missing:[],observations:88,rawMedian:6,adjustedMedian:2,
+    rawP90:12,adjustedP90:4,splats:1510,seconds:4,side:504};
+  const pair={observations:86,cameras:7,tracks:21,median:[2,1],p90:[4,2],retained:99,lostViews:0,reason:'improved'};
+  const make=()=>({dir,profile:'pi3x',output:'gaussian',stats:{aligned:7},file:a});
+  async function check(patch={},fail){
+    const job=make(),passes=[];
+    await pipeline.visualModel(job,async (current,program,args)=>{
+      const first=passes.length===0;
+      passes.push(args.at(-1));
+      if(!first&&fail){await fail(current);return;}
+      const report=first?base:{...base,model:'Pi3X',pair:{...pair,...patch}};
+      fs.writeFileSync(path.join(dir,first?'neural.json':'pi3x.json'),JSON.stringify(report));
+      const fields='x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3';
+      const header=['ply','format binary_little_endian 1.0','element vertex '+report.splats,
+        ...fields.split(' ').map(field=>'property float '+field),'end_header',''].join('\n');
+      fs.writeFileSync(first?a:b,Buffer.concat([Buffer.from(header),Buffer.alloc(56*report.splats)]));
+    });
+    assert.deepEqual(passes,['--baseline','--pi3x']);
+    assert.equal(job.output,'gaussian');
+    return job;
+  }
+  const chosen=await check();
+  assert.equal(chosen.file,b);
+  assert.equal(chosen.alternative,a);
+  assert.equal(chosen.stats.neural.model,'Pi3X');
+  assert.equal(chosen.stats.depthComparison.models.length,2);
+  const tied=await check({reason:'baseline',median:[2,2]});
+  assert.equal(tied.file,a);
+  assert.equal(tied.alternative,b);
+  for(const job of [await check({retained:10}),await check({observations:500}),
+    await check({p90:[3,7]}),await check({},()=>{throw Error('CUDA');})]){
+    assert.equal(job.stats.depthComparison.reason,'unavailable');
+    assert.equal(job.stats.neural.model,'DA3-SMALL');
+    assert.equal(job.file,a);
+    assert.equal(job.alternative,undefined);
+  }
+  await assert.rejects(check({},job=>{job.cancelled=true;throw Error('cancel');}),/cancel/);
+});
+
 test('IA conserva la geometría CPU, rechaza informes incompletos y respeta la cancelación',async t=>{
   const dir=temporary(t);
   const newJob=()=>({profile:'neural',output:'gaussian',dir,file:path.join(dir,'tour.ply'),stats:{aligned:9}});
@@ -400,6 +460,34 @@ test('A private phone can inspect the sparse and dense previews without accessin
   assert.equal(await preview(),'dense');
   await send('DELETE','/'+id);
   await assert.rejects(send('GET',url),e=>e.status===404);
+});
+
+test('Only the owner can read completed Pi3X projections and the alternate PLY',async t=>{
+  const {send}=service(t,async job=>{
+    job.stats={depthComparison:{views:[1,3,5]},neural:{model:'Pi3X'}};
+    job.alternative=path.join(job.dir,'tour.ply');
+    fs.writeFileSync(job.alternative,'alternate');
+    fs.writeFileSync(path.join(job.dir,'depth-pair.jpg'),'projection');
+    fs.writeFileSync(path.join(job.dir,'baseline.npz'),'private reference');
+  });
+  const {id}=await send('POST','',{profile:'pi3x',total:5});
+  for(let i=0;i<5;i++)await send('POST','/'+id+'/image',Buffer.concat([jpeg,Buffer.from([i])]));
+  for(let i=0;i<80&&(await send('GET','/'+id)).state!=='ready';i++)await wait(10);
+  for(const [action,data] of [['alternative','alternate'],['depth-pair','projection']]){
+    const url='/'+id+'/'+action;
+    await assert.rejects(send('GET',url,null,'bob'),e=>e.status===404);
+    const parts=[];
+    const res=new Writable({write(chunk,enc,done){parts.push(chunk);done();}});
+    res.writeHead=(status,headers)=>{
+      assert.equal(status,200);assert.equal(headers['Cache-Control'],'private, no-store');
+    };
+    const done=once(res,'finish');
+    await send('GET',url,undefined,'alice',res);
+    await done;
+    assert.equal(Buffer.concat(parts).toString(),data);
+  }
+  await send('DELETE','/'+id);
+  await assert.rejects(send('GET','/'+id+'/depth-pair'),e=>e.status===404);
 });
 
 test('Only the creator accesses a batch, duplicated images and cancelled jobs leave no usable result',async t=>{

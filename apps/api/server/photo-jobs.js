@@ -17,6 +17,8 @@ const brush=path.join(runtime,'brush',process.platform==='win32'?'brush_app.exe'
 const neuralPython=path.join(runtime,'da3','Scripts','python.exe');
 function available(type='points'){
   if(!fs.existsSync(path.join(runtime,'lib','pycolmap')))return false;
+  if(type==='pi3x')return available('neural')&&['pi3x-ready-v1','Pi3X.safetensors','pi3-source/pi3/models/pi3x.py','pi3-lib/huggingface_hub']
+    .every(file=>fs.existsSync(path.join(runtime,file)));
   if(type==='neural')return [neuralPython,path.join(runtime,'da3','ready-v1'),path.join(runtime,'DA3-SMALL','model.safetensors'),
     path.join(runtime,'da3-source','src','depth_anything_3','configs','da3-small.yaml')].every(file=>fs.existsSync(file));
   return type==='points'||fs.existsSync(brush);
@@ -24,6 +26,7 @@ function available(type='points'){
 const mib=1024*1024;
 const presets={
   neural:{size:2048},
+  pi3x:{size:2048},
   neuralFit:{size:1600,steps:1500,limit:240000,sh:1},
   few:{size:1600,steps:3000,limit:240000,sh:1},
   sweep:{size:1600,steps:3000,limit:360000,sh:2},
@@ -285,11 +288,17 @@ async function train(job,run=execute){
   await run(job,brush,trainingArgs(job.profile,steps));
 }
 
-async function estimateDepth(job,run,seed=false){
+async function estimateDepth(job,run,seed=false,challenger=false){
   job.state='neural';
-  await run(job,neuralPython,['-I','-B',path.join(__dirname,'neural_scan.py'),...(seed?['--seed']:[])]);
-  const report=JSON.parse(await fsp.readFile(path.join(job.dir,'neural.json'),'utf8'));
-  if(report.model!=='DA3-SMALL'||!Number.isInteger(report.used)||report.used<3||
+  const trial=job.profile==='pi3x';
+  if(trial){
+    job.stats.depthPass=challenger?'Pi3X':'DA3-SMALL';
+    delete job.stats.depthProgress;
+  }
+  const flags=trial?[challenger?'--pi3x':'--baseline']:seed?['--seed']:[];
+  await run(job,neuralPython,['-I','-B',path.join(__dirname,'neural_scan.py'),...flags]);
+  const report=JSON.parse(await fsp.readFile(path.join(job.dir,challenger?'pi3x.json':'neural.json'),'utf8'));
+  if(report.model!==(challenger?'Pi3X':'DA3-SMALL')||!Number.isInteger(report.used)||report.used<3||
      !Number.isInteger(report.selected)||report.used>report.selected||report.selected>Math.min(64,job.stats.aligned)||
      !Array.isArray(report.missing)||report.missing.length!==report.selected-report.used||
      !report.missing.every(n=>Number.isInteger(n)&&n>=1&&n<=room.workstationLimit)||
@@ -306,7 +315,51 @@ async function estimateDepth(job,run,seed=false){
         flat:Array.isArray(v.flat)?v.flat.filter(s=>typeof s==='string'&&/^[\p{L} ]{1,60}$/u.test(s)).slice(0,32):[]}
       :{unavailable:true};
   }
-  job.stats.neural=report;
+  if(!challenger)job.stats.neural=report;
+  return report;
+}
+
+// Run sequentially in separate processes. Keep the baseline intact even if the GPU
+// runs out of memory, Pi3X fails its checks or the server cannot read its output.
+async function compareDepth(job,run){
+  const a=await estimateDepth(job,run);
+  if(job.cancelled||job.timeout)return;
+  try{
+    const b=await estimateDepth(job,run,false,true);
+    const p=b.pair;
+    const bounded=(x,limit)=>Number.isInteger(x)&&x>=0&&x<=limit;
+    const scores=v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isFinite(x)&&x>=0);
+    if(b.selected!==a.selected||b.side!==a.side||!p||
+       !bounded(p.observations,Math.min(a.observations,b.observations))||
+       !bounded(p.cameras,Math.min(a.used,b.used,p.observations))||!bounded(p.tracks,p.observations)||
+       !bounded(p.lostViews,a.used)||!Number.isFinite(p.retained)||p.retained<0||p.retained>100||
+       !['few','coverage','baseline','improved'].includes(p.reason)||
+       p.reason!=='few'&&(!scores(p.median)||!scores(p.p90)||p.observations<40||p.cameras<3||p.tracks<12))
+      throw Error('Comparación de profundidad incompleta');
+    if(!Array.isArray(p.views)||p.views.length!==3||!p.views.every(n=>Number.isInteger(n)&&n>0&&n<=job.total))delete p.views;
+    const selected=p.reason==='improved';
+    if(selected&&(p.lostViews||b.missing.some(n=>!a.missing.includes(n))||
+       p.retained<95||p.median[1]>p.median[0]*.98+.001||p.p90[1]>p.p90[0]))
+      throw Error('La selección de Pi3X no concuerda con la comparación');
+    const file=path.join(job.dir,'pi3x.ply');
+    const blob=await fs.openAsBlob(file);
+    const ply=plyHeader(new Uint8Array(await blob.slice(0,4096).arrayBuffer()));
+    if(ply.format!=='binary_little_endian'||ply.width!==56||ply.count!==b.splats||
+       blob.size!==ply.start+ply.width*ply.count||
+       ply.fields.map(f=>f.key).join(' ')!=='x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3')
+      throw Error('Modelo Pi3X incompleto');
+    const summary=({model,used,splats,seconds,peakMiB})=>({model,used,splats,seconds,peakMiB});
+    delete b.pair;
+    job.stats.depthComparison={...p,models:[summary(a),summary(b)]};
+    if(selected){
+      job.alternative=job.file;
+      job.file=file;
+      job.stats.neural=b;
+    }else job.alternative=file;
+  }catch(error){
+    if(job.cancelled||job.timeout)throw error;
+    job.stats.depthComparison={reason:'unavailable'};
+  }finally{delete job.stats.depthPass;}
 }
 
 async function chooseSeeds(job,run){
@@ -337,8 +390,9 @@ async function chooseSeeds(job,run){
 }
 
 async function visualModel(job,run=execute){
-  const neural=job.profile==='neural';
+  const neural=job.profile==='neural'||job.profile==='pi3x';
   try{
+    if(job.profile==='pi3x')return await compareDepth(job,run);
     if(neural)return await estimateDepth(job,run);
     if(job.profile!=='neuralFit')return await train(job,run);
     const source=await chooseSeeds(job,run);
@@ -479,7 +533,17 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       clearTimeout(timer);
       // Evidence is opt-in, private to the job and has the same expiry.
       const entries=await fsp.readdir(job.dir).catch(()=>[]);
-      await Promise.all(entries.filter(f=>job.state!=='ready'||!(f==='stops'||job.cloudSample&&f===job.cloudSample.stage+'.ply'||f==='comparison.png'&&job.preview?.selected||f==='points.ply'||f==='tour.ply'&&job.output==='gaussian'||job.plan&&(f==='capture.zip'||f==='reviews'))).map(f=>remove(path.join(job.dir,f))));
+      const keep=new Set();
+      if(job.state==='ready'){
+        keep.add('stops').add('points.ply');
+        if(job.cloudSample)keep.add(job.cloudSample.stage+'.ply');
+        if(job.preview?.selected)keep.add('comparison.png');
+        if(job.output==='gaussian')keep.add('tour.ply');
+        if(job.alternative)keep.add('pi3x.ply');
+        if(job.stats?.depthComparison?.views)keep.add('depth-pair.jpg');
+        if(job.plan)keep.add('capture.zip').add('reviews');
+      }
+      await Promise.all(entries.filter(f=>!keep.has(f)).map(f=>remove(path.join(job.dir,f))));
       job.processing=false;job.touched=Date.now();
       if(job.cancelled)await remove(job.dir);
     }
@@ -491,7 +555,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       if(method==='GET'){
         const job=Array.from(jobs.values()).find(j=>j.actor===actor);
         if(job)await latestSample(job);
-        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,orientationVersion:1,limits,job:job&&description(job)});
+        return send({enabled:installed(),training:installed('gaussian'),neural:installed('neural'),pi3x:installed('neural')&&installed('pi3x'),neuralFit:installed('neural')&&installed('gaussian'),fewViews:true,sweepValidation:true,sweepDetail:true,aerialGPS:true,detailValidation:true,surveyVersion:1,scanVersion:1,orientationVersion:1,limits,job:job&&description(job)});
       }
       if(method!=='POST')fail(405,'Operación no disponible.');
       const {total,profile,mode='photo',output='gaussian',scan=false,sharedLens=false,aerialGPS=false,longRoute=false,autoDetail=false,orientations,plan:requested}=await readBody(req,128*1024,'La ficha supera 128 KiB.')||{};
@@ -510,13 +574,15 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
         fail(400,'El barrido validado requiere fotos de perspectiva y un modelo fotográfico.');
       if(fewViews(profile)&&(mode!=='photo'||total>24||output!=='gaussian'))
         fail(400,'El ajuste con pocas vistas requiere de 5 a 24 fotos y un modelo fotográfico.');
-      const usesDepth=profile==='neural'||profile==='neuralFit';
+      const usesDepth=profile==='neural'||profile==='neuralFit'||profile==='pi3x';
       if(typeof autoDetail!=='boolean'||autoDetail&&profile!=='neuralFit')fail(400,'El ajuste automático requiere comparar los modelos.');
       if(profile==='neuralFit'&&total<10)fail(400,'Para comparar modelos necesitas al menos 10 vistas.');
       if(usesDepth&&(output!=='gaussian'||mode==='sphere'))
         fail(400,'La IA multivista requiere fotos de perspectiva y un modelo fotográfico.');
       if(usesDepth&&!installed('neural'))fail(503,'Instala la IA local con npm run setup:depth.');
-      if(profile!=='neural'&&!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
+      if(profile==='pi3x'&&plan)fail(400,'Usa un perfil de captura convencional para control dimensional.');
+      if(profile==='pi3x'&&!installed('pi3x'))fail(503,'El ensayo local requiere npm run setup:pi3x.');
+      if(profile!=='neural'&&profile!=='pi3x'&&!installed(output))fail(503,'Instala el motor en el servidor con npm run setup:photos.');
       if(typeof profile!=='string'||!Object.hasOwn(presets,profile)||!Number.isInteger(total)||total<limits.min||total>maxViews)
         fail(400,'Selecciona entre 5 y '+maxViews+' fotografías y una calidad válida.');
       if(orientations!==undefined&&(mode!=='photo'||!scan||!stations.validRows(orientations,total)))
@@ -529,7 +595,7 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       jobs.set(id,job);
       return send(description(job),201);
     }
-    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|points|cloud-sample|geometry|archive|review(?:-[1-9]\d{0,5})?|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
+    const [,id,action]=/^\/studio\/photos\/([0-9a-f-]{36})(?:\/(preview|image|model|alternative|depth-pair|points|cloud-sample|geometry|archive|review(?:-[1-9]\d{0,5})?|station-\d{1,3}|frame-\d{1,2}))?$/.exec(pathname)||[];
     const job=jobs.get(id);
     if(!job||job.actor!==actor)fail(404,'El lote ya no está disponible.');
     if(!action&&method==='DELETE'){cancel(job);return send({ok:true});}
@@ -623,6 +689,18 @@ function createPhotoJobs({store,studio,json,readBody,run=reconstruct,installed=a
       res.writeHead(200,{'Content-Type':photo.ext==='jpg'?'image/jpeg':'image/png','Content-Length':body.length,
         'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
       return res.end(body);
+    }
+    if(action==='depth-pair'&&method==='GET'){
+      if(job.state!=='ready'||!job.stats?.depthComparison?.views)fail(404,'Comparación no disponible.');
+      const body=await fsp.readFile(path.join(job.dir,'depth-pair.jpg'));
+      res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':body.length,
+        'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
+      return res.end(body);
+    }
+    if(action==='alternative'&&method==='GET'){
+      if(job.state!=='ready'||!job.alternative)fail(404,'Modelo alternativo no disponible.');
+      job.touched=Date.now();
+      return download(res,job.alternative,job.stats.neural.model==='Pi3X'?'da3.ply':'pi3x.ply');
     }
     if(['model','points'].includes(action)&&method==='GET'&&job.state==='ready'){
       const file=action==='model'?job.file:path.join(job.dir,'points.ply');

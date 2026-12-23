@@ -14,6 +14,7 @@
     "start": "node apps/api/index.cjs",
     "setup:photos": "node tooling/dev/setup-photos.cjs",
     "setup:depth": "node tooling/dev/setup-depth.cjs",
+    "setup:pi3x": "node tooling/dev/setup-pi3x.cjs",
     "serve:local": "node tooling/dev/serve-local.cjs",
     "preserve:capture": "node tooling/build/build.cjs --if-missing",
     "serve:capture": "node tooling/dev/serve-lan.cjs --capture",
