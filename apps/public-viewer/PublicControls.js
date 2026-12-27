@@ -7,7 +7,7 @@ import IndustrialAudioSystem from '../../modules/logistica-industrial/functions/
 import museumAssets from '../../modules/turismo/functions/museo/public-assets.cjs';
 import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/SceneCameraMode.js';
 import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
-import {SceneCaptureController, SceneCaptureToolbar} from '../../packages/scene-capture/index.js';
+import PublicCapture from './PublicCapture.js';
 import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
 import {createSceneEditButton,createSceneSaveButton,createSceneAmbienceButton} from '../../packages/navigation-ui/ExperienceHeader.js';
 
@@ -389,9 +389,10 @@ export function mountPublicControls(browser, {
   });
   for (const name of ['pointerdown', 'keydown', 'keyup']) listen(modes, name, event => {event.stopPropagation(); if (name === 'pointerdown') releaseTourInput();});
   const mediaHost = document.createElement('div'); mediaHost.className = 'public-scene-media'; tools.appendChild(mediaHost); byId('viewer-menu-camera').appendChild(tools);
-  const capture = ctx.sceneCapture = new SceneCaptureController({getCanvas: () => renderer.domElement, document, window, graphics:ctx.graphics,
-    getContext: () => ({active: !events.signal.aborted && !ctx.publicFrameFailure, xr: !!ctx.vrMode, identity: 'public-' + sceneId}), label: () => 'SmartTwin-' + sceneId});
-  const captureToolbar = new SceneCaptureToolbar({controller: capture, document, window, onInteract: releaseTourInput}); captureToolbar.mount(mediaHost);
+  const session = ctx.publicCaptureSession || {};
+  const tour = session.current || new PublicCapture(session);
+  tour.attach(ctx, mediaHost, releaseTourInput, closeMenu);
+  const capture = tour.capture;
 
   function update() {
     guide?.update();
@@ -419,8 +420,9 @@ export function mountPublicControls(browser, {
     if (museum) byId('menu-sketch').before(pen3d,measure);
     destinations.replaceChildren();
     edit.remove();save.remove();ambience.dispose();shortcuts.dispose();
-    sceneDrone.dispose();captureToolbar.dispose();capture.dispose();tools.remove();
-    if (ctx.sceneCapture === capture) ctx.sceneCapture = null;
+    sceneDrone.dispose();
+    if (tour.view?.ctx === ctx) tour.dispose();
+    tools.remove();
   });
   return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene, syncTools,
     beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:()=>capture.afterRender()};

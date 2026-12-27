@@ -61,7 +61,7 @@ function navigationRecorder(parent,getEngine){
   download.hidden=true;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],levelLinks=[],session,mixer,room,importFile,installRoute,openGeometry,editObjects,onSave,onClose,onPhoto,onFrame}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],levelLinks=[],session,mixer,room,importFile,installRoute,openGeometry,editObjects,onSave,onClose,onPhoto,onFrame,onRender}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -808,6 +808,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],levelLink
         details.textContent=p?base+' · Suelo '+Number(p.floor.toFixed(4))+' · Cuadrícula '+(p.cell*p.scale).toFixed(2)+' m':base;
       },
       releaseStick,look:()=>{cancelAim();hint.hidden=true;},
+      rendered:onRender,
       frame:dt=>{onFrame?.(dt);if(ready){media.tick();director.update();group?.update(dt);nearby(dt);if(data.indoor&&!engine.flying)map.draw();}},
       blocked:()=>{
         engine?.recording?.blocked();

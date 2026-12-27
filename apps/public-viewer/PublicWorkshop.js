@@ -13,7 +13,7 @@ export function mountPublicWorkshop(browser, model, {notice, close, openRooms, o
   const workshop = ctx.workshop = host.workshop = new RoomWorkshop(host, {
     guideLabel: 'Guía', onGuide, onRequestRoom: openRooms
   });
-  const surface = new WorkshopBrowserSurface(host);
+  const surface = host.workshopBrowserSurface = new WorkshopBrowserSurface(host);
   workshop.onOpenBrowser = (item, hit) => surface.activate(item, hit);
   workshop.onCloseBrowser = () => surface.close();
   workshop.onOpenAddress = item => surface.openAddress(item);

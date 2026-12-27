@@ -16,6 +16,7 @@ const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
 let accountUserId = '', sceneFeatures = configuration.sceneFeatures || {};
 let loadingScene = null;
+const captureSession = {};
 
 async function fetchPublicScene(id, signal) {
   const path = 'projects/smarttwin/scenes/' + id + '.json';
@@ -116,6 +117,14 @@ function showTours(screen){
     link.href='?recorrido='+t.slug+'#demostracion';link.dataset.tour=t.slug;
     img.alt='';img.loading='lazy';img.decoding='async';img.src=t.poster;
     title.textContent=t.title;description.textContent=t.subtitle;
+    link.addEventListener('click',event=>{
+      if (!captureSession.current?.capture.getState().recording || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+      // Preserve the active encoder instead of navigating to a new document.
+      event.preventDefault();
+      navigation.openDemo(PUBLIC_SCENE_ID).then(opened=>{
+        if (opened) activeBrowser?.context.openCloudTour?.(t.slug);
+      }).catch(fail);
+    });
     link.append(img,title,description);host.append(link);
   }
 }
@@ -151,6 +160,7 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID) {
     return await startDemo({configuration, snapshot, notice, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.sceneFeaturePolicy = sceneFeatures;
       browser.context.publicSceneId = id;
+      browser.context.publicCaptureSession = captureSession;
       activeBrowser = browser;
       return () => {if (activeBrowser === browser) activeBrowser = null;};
     }});
@@ -206,7 +216,10 @@ try {
     async stopDemo() {
       if (loadingScene) loadingScene.abort();
       const browser = activeBrowser;
-      if (browser) await browser.dispose();
+      if (browser) {
+        captureSession.current?.leaveScene();
+        await browser.dispose();
+      }
       window.smartTwinViewer = null;
     },
     writeHistory(hash, mode) {if (window.location.hash !== hash) window.history[mode === 'replace' ? 'replaceState' : 'pushState']({screen: hash}, '', hash);},
@@ -258,5 +271,5 @@ try {
   window.addEventListener('pagehide', closeScanner);
   window.addEventListener('pageshow', event => {if (event.persisted && window.location.hash === '#escaner') restore();});
   follow(() => route(true));
-  window.addEventListener('pagehide', event => {if (!event.persisted) {experienceHeader.dispose();navigation.dispose().catch(() => {}); gallery.dispose(); if (accessDialog) accessDialog.remove();}}, {once: true});
+  window.addEventListener('pagehide', event => {if (!event.persisted) {captureSession.current?.dispose();experienceHeader.dispose();navigation.dispose().catch(() => {}); gallery.dispose(); if (accessDialog) accessDialog.remove();}}, {once: true});
 } catch (error) {fail(error);}

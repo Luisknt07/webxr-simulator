@@ -984,14 +984,14 @@ export class Photogrammetry {
       this.simulation.render(frame,cover,now);
       this.recording?.rendered(cover?'panorama':this.stage.dataset.layer==='photo'?'foto':
         this.stage.dataset.gaussians?'gaussianas':this.surface?.ready&&this.surface.group.visible?'malla':'puntos');
-      if(!frame)this.exhibits?.render();
+      if(!frame){this.exhibits?.render();this.events.rendered?.(this.canvas);}
       this.dirty=false;
       this.refineAt=!this.simulation.visible&&!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.world.visible&&this.points.visible&&this.uniforms.smoothPoints.value&&
         this.drawn&&!this.selectionBox?.visible&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
     }else if(this.refineAt&&now>=this.refineAt){
       this.refineAt=0;
       this.blend||=new PointBlend(this.uniforms);
-      this.blend.render(this);this.exhibits?.render();
+      this.blend.render(this);this.exhibits?.render();this.events.rendered?.(this.canvas);
     }
   }
   dispose(){

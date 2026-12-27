@@ -389,6 +389,39 @@ export default class WorkshopBrowserSurface {
     return {transform, regions};
   }
 
+  // Composite only the visible polygons of in-world screens from a verified
+  // tab stream. Reuse the same perspective and occlusion as the CSS panels.
+  drawMonitors(context, video, frame) {
+    if (!this.layer || !video.videoWidth || !video.videoHeight) return;
+    const win = this.dom.defaultView;
+    const rect = this.layer.getBoundingClientRect();
+    if (!rect.width || !rect.height || !win.innerWidth || !win.innerHeight) return;
+    for (const screen of this.screens.values()) {
+      if (screen.root.inert || !screen.transform || screen.regions?.length === 0) continue;
+      const matrix = new win.DOMMatrixReadOnly(screen.transform);
+      const regions = screen.regions || [[{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}]];
+      context.save();
+      try {
+        context.beginPath();
+        context.rect(frame.x, frame.y, frame.width, frame.height);
+        context.clip();
+        context.translate(frame.x, frame.y);
+        context.scale(frame.width / rect.width, frame.height / rect.height);
+        context.beginPath();
+        for (const polygon of regions) {
+          polygon.forEach((point, index) => {
+            const p = matrix.transformPoint(point);
+            if (index) context.lineTo(p.x / p.w, p.y / p.w);
+            else context.moveTo(p.x / p.w, p.y / p.w);
+          });
+          context.closePath();
+        }
+        context.clip();
+        context.drawImage(video, -rect.left, -rect.top, win.innerWidth, win.innerHeight);
+      } finally { context.restore(); }
+    }
+  }
+
   // Called with the camera that rendered this frame, after locomotion and scene updates.
   tick() {
     const {ctx, editor, workshop} = this.studio, camera = ctx.camera, canvas = ctx.renderer?.domElement;

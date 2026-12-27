@@ -115,3 +115,16 @@ test('one explicit selection controls both actions and locks during capture, wit
     f.emit({epoch:1,busy:false,photoPending:false}); assert.equal(cleanButton.getAttribute('aria-pressed'),'true');
     f.toolbar.dispose();
 });
+
+test('the monitor mode is explicit, applies to both actions and allows saving while parked',()=>{
+    const f=fixture(), choices=[];
+    f.emit({canComposite:true,canIncludeMenus:true});
+    const t=f.toolbar;
+    f.controller.capturePhoto=mode=>choices.push(mode);
+    f.controller.startRecording=(quality,mode)=>choices.push(mode);
+    t.monitorButton.click(); t.photoButton.click(); t.recordButton.click();
+    assert.deepEqual(choices,['monitors','monitors']); assert.equal(t.monitorButton.getAttribute('aria-pressed'),'true');
+    f.emit({busy:true,transition:true,recording:true,monitors:true,canRecord:false,blockedReason:'Cambio de escenario en curso.',message:'En pausa'});
+    assert.equal(t.recordButton.disabled,false); assert.equal(t.status.textContent,'En pausa');
+    f.publish(f.result); assert.equal(t.downloadLink.clicks,1); t.dispose();
+});

@@ -700,8 +700,10 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       if(!preset||stopped||scan||ctx.vrMode||loading||ctx.sceneFeatures?.tour360===false)return;
       ctx.publicDialogOpen=true;ctx.input.reset();
       scan=openCloudTour({config:preset(),mixer:ctx.sceneAudio,
+        onRender:canvas=>ctx.sceneCapture?.afterRender(canvas),
         onClose:()=>{scan=null;ctx.publicDialogOpen=false;ctx.input.reset();}});
     };
+    ctx.openCloudTour = openCloud;
     controls = mountPublicControls(browser,{
       openPhotos,openCloud,
       sceneId:'original-hall',notice,openEditor,progress:()=>progress,

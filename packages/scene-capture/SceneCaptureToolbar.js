@@ -32,13 +32,14 @@ export default class SceneCaptureToolbar {
         const modes = this._element('div', 'scene-capture-mode');
         modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Contenido de fotos y vídeos');
         this.cleanButton = this._element('button', '', 'Vista limpia');
+        this.monitorButton = this._element('button', '', '3D + monitores');
         this.menusButton = this._element('button', '', 'Con menús');
-        for (const button of [this.cleanButton, this.menusButton]) {
+        for (const button of [this.cleanButton, this.monitorButton, this.menusButton]) {
             button.type = 'button'; modes.appendChild(button);
             this._listen(button, 'click', () => {
                 const state = this.controller.getState();
                 if (state.busy || button.disabled) return;
-                this.withMenus = button === this.menusButton;
+                this.mode = button === this.monitorButton ? 'monitors' : button === this.menusButton;
                 this.previousMessage = state.message;
                 this.error = ''; this.update(state);
             });
@@ -69,10 +70,10 @@ export default class SceneCaptureToolbar {
         for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup']) this._listen(this.root, type, event => event.stopPropagation());
         this._listen(this.root, 'pointerdown', () => this._interact());
         this._listen(this.root, 'keydown', event => { if (event.key === 'Enter' || event.key === ' ') this._interact(); });
-        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.withMenus)));
+        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.mode)));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
-            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.withMenus));
+            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.mode));
         });
         this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Captura descartada.'); });
         this._listen(this.downloadLink, 'click', () => this._interact());
@@ -94,34 +95,37 @@ export default class SceneCaptureToolbar {
     }
     update(state) {
         if (!this.root || this.disposed) return;
-        if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.withMenus = false; }
-        if (!state.canIncludeMenus) this.withMenus = false;
-        else if (state.busy) this.withMenus = state.withMenus;
+        if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.mode = false; }
+        if (!state.canIncludeMenus) this.mode = false;
+        else if (state.busy) this.mode = state.monitors ? 'monitors' : state.withMenus;
         this.cleanButton.disabled = !!state.busy;
-        this.menusButton.disabled = !!state.busy || !state.canIncludeMenus;
-        this.cleanButton.setAttribute('aria-pressed', String(!this.withMenus));
-        this.menusButton.setAttribute('aria-pressed', String(this.withMenus));
-        const hint = !state.canIncludeMenus ? 'Este navegador solo admite la vista limpia.' : this.withMenus
-            ? 'Comparte esta pestaña. Foto con temporizador de 3 s y vídeo sin audio.'
-            : 'Solo la escena 3D, sin menús ni controles. Vídeo sin audio.';
+        this.monitorButton.hidden = !state.canComposite;
+        this.monitorButton.disabled = this.menusButton.disabled = !!state.busy || !state.canIncludeMenus;
+        this.cleanButton.setAttribute('aria-pressed', String(!this.mode));
+        this.monitorButton.setAttribute('aria-pressed', String(this.mode === 'monitors'));
+        this.menusButton.setAttribute('aria-pressed', String(this.mode === true));
+        const hint = !state.canIncludeMenus ? 'Solo 3D. Este navegador no permite incluir monitores web ni menús.'
+            : this.mode === 'monitors' ? 'Comparte esta pestaña para incluir YouTube y otros monitores visibles sin menús. El panel se cerrará. Vídeo sin audio.'
+            : this.mode ? 'Comparte esta pestaña. Foto con temporizador de 3 s y vídeo sin audio.'
+            : 'Solo 3D, sin menús ni audio. Para incluir YouTube elige 3D + monitores.';
         if (this.hint.textContent !== hint) this.hint.textContent = hint;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
         this.photoButton.disabled = !state.canPhoto;
-        this.photoButton.title = state.blockedReason || (this.withMenus ? 'Guardar PNG de la pestaña con los menús visibles.' : 'Guardar PNG de la vista 3D sin menús ni controles.');
+        this.photoButton.title = state.blockedReason || (this.mode === 'monitors' ? 'Guardar la escena con los monitores visibles.' : this.mode ? 'Guardar PNG de la pestaña con los menús visibles.' : 'Guardar PNG de la vista 3D sin menús ni controles.');
         this.photoButton.captureLabel.textContent = state.photoCountdown ? 'Foto en ' + state.photoCountdown + ' s' : state.photoPending ? 'Capturando…' : 'Foto';
         this.recordButton.disabled = stopping || (!active && !state.canRecord);
         this.quality.hidden = active || !state.canRecord;
         this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
         this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
         this.recordButton.setAttribute('aria-pressed', String(active));
-        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.withMenus ? 'Pestaña con menús, sin audio.' : 'Vista 3D sin audio ni menús.') + ' Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
+        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores, sin audio.' : this.mode ? 'Pestaña con menús, sin audio.' : 'Vista 3D sin audio ni menús.') + ' Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
         this.timer.hidden = !active; this.timer.textContent = captureTimer(state.elapsedMs);
-        const tabPhoto = state.photoPending && this.withMenus;
+        const tabPhoto = state.photoPending && !!this.mode;
         this.cancelButton.hidden = !active && !tabPhoto;
         this.cancelButton.setAttribute('aria-label', tabPhoto ? 'Cancelar la foto' : 'Descartar la grabación actual');
         this.cancelButton.disabled = stopping;
-        const text = this.error || state.blockedReason || (state.message !== this.previousMessage && state.message) || state.recordingReason || '';
+        const text = this.error || (state.transition && state.message) || state.blockedReason || (state.message !== this.previousMessage && state.message) || state.recordingReason || '';
         if (this.status.textContent !== text) this.status.textContent = text;
         this.status.hidden = !text; this.status.title = text;
         this.root.dataset.error = String(!!this.error);
@@ -134,7 +138,7 @@ export default class SceneCaptureToolbar {
     }
     _offerCapture(result) {
         if (this.disposed || !this.root || !result || !result.blob) return;
-        const state = this.controller.getState(); if (state.epoch !== this.epoch || (state.blockedReason && !this.document.hidden)) return;
+        const state = this.controller.getState(); if (state.epoch !== this.epoch || (state.blockedReason && !state.transition && !this.document.hidden)) return;
         this._clearDownload(); const URL = this.window.URL;
         if (!URL || !URL.createObjectURL) { this.error = 'La captura está lista, pero este navegador no permite descargarla.'; this.update(state); return; }
         try {

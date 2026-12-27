@@ -35,6 +35,8 @@ function fixture(options = {}) {
             this.stream = stream; this.settings = settings; this.mimeType = options.actualMime || settings.mimeType || 'video/webm'; this.state = 'inactive'; recorders.push(this);
         }
         start(slice) { if (options.startThrows) throw new Error('start failed'); this.slice = slice; this.state = 'recording'; }
+        pause() { this.state='paused'; }
+        resume() { this.state='recording'; }
         emit(data = new Blob(['video-frame'], {type:this.mimeType})) { if (this.ondataavailable) this.ondataavailable({data}); }
         stop() {
             this.state = 'inactive';
@@ -55,7 +57,7 @@ function fixture(options = {}) {
         for (const [id, timer] of [...timers]) if (timer.at <= time) { timers.delete(id); timer.fn(); }
     };
     return {controller,document,window,Canvas,Recorder,buffers,recorders,streams,encoders,timers,advance,
-        source:()=>source,replaceSource:()=>{source = new Canvas(800,600);},context:()=>context,setContext:value=>{context={...context,...value};},time:()=>time};
+        source:()=>source,removeSource:()=>{source=null;},replaceSource:()=>{source = new Canvas(800,600);},context:()=>context,setContext:value=>{context={...context,...value};},time:()=>time};
 }
 
 test('capture sizing preserves aspect without upscaling and uses bounded even video frames', () => {
@@ -358,4 +360,47 @@ test('the PNG worker releases its URL and bitmap on cancellation and falls back 
         await nextTurn(); assert.deepEqual(resources,mode==='cancel'?['worker','blob:encoder','bitmap']:['worker','blob:encoder']);
         assert.equal(f.timers.size,0); f.controller.dispose();
     }
+});
+
+test('a declared renderer handoff pauses a single recorder, skips the gallery and excludes its duration', async () => {
+    const f=fixture({mime:'video/mp4',controller:{maxDurationMs:3000}});
+    const results=[]; f.controller.onCapture(result=>results.push(result));
+    const start=f.controller.startRecording(); f.controller.afterRender(); await start;
+    f.advance(400); f.recorders[0].emit(new Blob(['hall'],{type:'video/mp4'}));
+    const old=f.source(); f.setContext({transition:true}); f.removeSource(); f.controller.afterRender();
+    assert.equal(old.listenerCount(),0); assert.equal(f.recorders[0].state,'paused');
+    f.advance(9000); f.controller.afterRender();
+    assert.equal(f.controller.getState().elapsedMs,400); assert.equal(f.buffers[0].draws.length,1);
+    f.replaceSource(); f.source().pixel='warehouse'; f.setContext({transition:false});
+    f.controller.afterRender(); assert.equal(f.recorders.length,1); assert.equal(f.recorders[0].state,'recording');
+    assert.equal(f.buffers[0].pixel,'warehouse'); f.advance(1500);
+    const result=await f.controller.stopRecording();
+    assert.equal(result.durationMs,1900); assert.equal(results.length,1); assert.equal(f.timers.size,0);
+    assert.equal(await result.blob.text(),'hallvideo-frame'); f.controller.dispose();
+});
+
+test('a parked tab capture can save from the gallery, times out cleanly and never follows another account', async () => {
+    for (const end of ['stop','timeout','account']) {
+        const f=tabFixture({mime:'video/mp4'}), results=[];
+        f.controller.onCapture(result=>results.push(result));
+        const start=f.controller.startRecording('hd',true); await nextTurn(); f.controller.afterRender(); await start;
+        f.advance(420); f.setContext({transition:true}); f.removeSource(); f.controller.afterRender();
+        if (end==='stop') await f.controller.stopRecording();
+        if (end==='timeout') f.advance(120001);
+        if (end==='account') { f.setContext({identity:'different-user'}); f.controller.afterRender(); }
+        assert.equal(results.length,end==='account'?0:1); assert.equal(f.controller.getState().busy,false);
+        assert.equal(f.track.readyState,'ended'); assert.equal(f.timers.size,0); f.controller.dispose();
+    }
+});
+
+test('monitor mode draws on the clean frame only and bypasses monitor overlays for a cloud renderer', async () => {
+    let closes=0; const draws=[];
+    const f=tabFixture({controller:{closeCamera:()=>closes++,drawMonitors:(ctx,video,frame)=>draws.push({video,frame})}});
+    const start=f.controller.startRecording('hd','monitors'); await nextTurn(); f.controller.afterRender(); await start;
+    assert.equal(closes,1); assert.equal(draws.length,1); assert.equal(draws[0].video,f.video);
+    assert.equal(f.controller.getState().monitors,true); assert.equal(f.controller.getState().withMenus,false);
+    assert.equal(f.buffers[0].pixel,'fresh-rendered-frame');
+    const cloud=new f.Canvas(900,600); cloud.pixel='point-cloud'; f.advance(50); f.controller.afterRender(cloud);
+    assert.equal(f.buffers[0].pixel,'point-cloud'); assert.equal(draws.length,1);
+    await f.controller.stopRecording(); assert.equal(f.track.readyState,'ended'); f.controller.dispose();
 });

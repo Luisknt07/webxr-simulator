@@ -33,3 +33,20 @@ test('a hidden or edge-on monitor produces no invalid CSS transformation',()=>{
  assert.equal(project(camera,rect),null);
  assert.equal(screen.root.style.transform,undefined);
 });
+
+test('the capture overlay crops the tab to projected visible monitor polygons and skips hidden panels',()=>{
+ const dom={defaultView:{innerWidth:980,innerHeight:720,DOMMatrixReadOnly:class {
+   transformPoint({x,y}){return {x:x+8,y:y+4,w:2};}
+ }}};
+ const surface=new Surface({ctx:{}},dom), points=[], images=[], canvas={videoWidth:1960,videoHeight:1440};
+ surface.layer={getBoundingClientRect:()=>({width:800,height:600,left:50,top:60})};
+ surface.screens.set('hidden',{root:{inert:true},transform:'matrix'});
+ surface.screens.set('visible',{root:{inert:false},transform:'matrix',regions:[[{x:0,y:0},{x:120,y:0},{x:60,y:80}]]});
+ let depth=0,clips=0;
+ const ctx={save(){depth++},restore(){depth--},beginPath(){},rect(){},clip(){clips++},closePath(){},
+   translate(x,y){assert.deepEqual([x,y],[5,10]);},scale(x,y){assert.deepEqual([x,y],[2,2]);},
+   moveTo(...p){points.push(p)},lineTo(...p){points.push(p)},drawImage(...args){images.push(args)}};
+ surface.drawMonitors(ctx,canvas,{x:5,y:10,width:1600,height:1200});
+ assert.equal(depth,0);assert.equal(clips,2);assert.deepEqual(points,[[4,2],[64,2],[34,42]]);
+ assert.deepEqual(images,[[canvas,-50,-60,980,720]]);
+});
