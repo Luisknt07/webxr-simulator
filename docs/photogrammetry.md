@@ -2,6 +2,20 @@
 
 Para planificar la siguiente entrega, consulta la [ruta de desarrollo del motor 3D](#ruta-de-desarrollo-del-motor-3d).
 
+## Crear recorridos y unir escenarios en Studio
+
+Entra en el editor de Studio con permisos de edición. Abre **Biblioteca → Recorridos y portales** o usa el menú **Escenario**.
+
+1. Escribe el nombre y elige fotos o vídeos 360°, fotos convencionales, vídeo o ZIP del escáner, cámara o nube 3D. También puedes importar un gemelo `.stwin` desde **Nube 3D**.
+2. Usa **Crear proyecto** para iniciar un proyecto independiente. Para conectar dos espacios, usa **Añadir nivel** dentro del mismo proyecto. Cada proyecto admite hasta diez niveles.
+3. Importa el contenido, pulsa **Aplicar entorno** y guarda. Para modificarlo después, vuelve a **Niveles del proyecto** y elige **Editar 360°**, **Fotos y vídeo** o **Nube 3D**. La captura con cámara necesita el servicio de fotografía de Studio.
+4. Abre el nivel de origen con **Abrir nivel**. En **Esferas y portales**, elige una esfera, una puerta nueva o un acceso visible y desbloqueado de la sala. Elige el destino. Puedes pedir una esfera de regreso. El editor reutiliza un regreso activo si existe y permite deshacer la creación del par en un solo paso.
+5. Mueve el acceso en la escena y guarda. Con **Probar**, pulsa el objeto para entrar. También puedes seguir los puntos **Ir a** dentro del panorama o usar **Más opciones → Ir a** en la nube 3D. Si hay panorama y nube visibles en el mismo destino se abre el panorama primero. Cierra la visita para volver a los objetos del nivel.
+
+Para modificar una puerta o esfera de la sala principal, elige **Sala principal con portales** en **Contenido inicial** y pulsa **Crear proyecto**. Se crea una copia editable. Elige el acceso existente en el selector de origen y pulsa **Cambiar destino**. El resto de los accesos conserva sus destinos. Si quieres eliminar un nivel, retira o cambia antes los enlaces que apuntan a él.
+
+Los enlaces respetan los permisos del proyecto y los módulos activos. Las sesiones grupales permanecen en el nivel compartido. Para reutilizar una captura en un proyecto diferente, consulta [Reutilizar en otro escenario o módulo](#reutilizar-en-otro-escenario-o-módulo).
+
 ## Identificar y personalizar las tres visitas
 
 En **Inicio → Recorridos 3D** o **Ver galería** elige una miniatura. Cada una abre un lugar distinto.

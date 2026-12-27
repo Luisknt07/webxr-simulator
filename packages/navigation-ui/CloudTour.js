@@ -61,7 +61,7 @@ function navigationRecorder(parent,getEngine){
   download.hidden=true;
 }
 
-export function openCloudTour({config=cloud.preset(),library,photos=[],session,mixer,room,importFile,installRoute,openGeometry,editObjects,onSave,onClose,onPhoto,onFrame}={}){
+export function openCloudTour({config=cloud.preset(),library,photos=[],levelLinks=[],session,mixer,room,importFile,installRoute,openGeometry,editObjects,onSave,onClose,onPhoto,onFrame}={}){
   const data=cloud.normalize(config),sample=cloud.example(data.asset),edit=!!onSave;
   const entry=sample?null:library?.getEntry(data.asset);
   if(!sample&&!entry?.id)throw Error('Falta la nube. Impórtala de nuevo en Entorno.');
@@ -238,6 +238,10 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
   }
   const more=edit?null:action(controls,'',()=>toggleList(more,moreTools),'scan-more');
   const moreTools=edit?controls:node(controls,'div',undefined,'scan-choices');
+  if(!edit)for(const link of levelLinks){
+    const button=action(moreTools,'Ir a '+link.title,()=>{close();link.enter();},'scan-level-link');
+    button.title=button.textContent;
+  }
   const orbit=edit?null:action(moreTools,'Orbitar',()=>setWalk(false),'scan-orbit');
   const panelBtn=action(moreTools,edit?'Ajustes':'Vista y controles',()=>togglePanel(panel.hidden),'scan-settings');
   const leaveCinema=action(scene,'Salir de cine',()=>stop(),'scan-cinema-exit');

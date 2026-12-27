@@ -109,12 +109,54 @@ export default class ProjectPanoramas {
     this.start(index);return true;
   }
 
+  levelLinks() {
+    const {ctx}=this, {editor}=ctx, {roomId,projectGeneration}=editor;
+    if(ctx.studio.room || editor.active || !editor.document.getPortals || !editor.getSceneEntries)return [];
+    const levels=new Map(editor.getSceneEntries().map(level=>[level.index,level]));
+    const links=[], seen=new Set();
+    for(const {object,config,visible} of editor.document.getPortals(roomId)){
+      const level=levels.get(config.room);
+      if(!visible || !config.enabled || config.destination!=='project' || !level || level.id===roomId || seen.has(level.id))continue;
+      seen.add(level.id);
+      // Derive shortcuts at playback time. They never become saved photo hotspots.
+      links.push({object, title:level.name, enter:()=>{
+        if(ctx.studio.room || editor.active || ctx.roomTransition || editor.roomId!==roomId ||
+          editor.projectGeneration!==projectGeneration || !editor.getSceneEntries().some(item=>item.id===level.id))return;
+        ctx.goto={room:level.index,destination:'project'};
+      }});
+    }
+    return links;
+  }
+  addLevelPins(points,heading) {
+    const links=this.levelLinks();
+    if(!links.length)return;
+    const {editor}=this.ctx, doc=editor.document;
+    const spawn=doc.studio?.spawns?.find(item=>item.roomId===editor.roomId);
+    const origin=spawn && doc.getObject(spawn.objectId);
+    const eye=(origin || doc.getRoot(editor.roomId)).getWorldPosition(new THREE.Vector3());
+    eye.y+=1.6;
+    for(const {object,title,enter} of links){
+      const delta=object.getWorldPosition(new THREE.Vector3()).sub(eye);
+      const bearing=tour.offset(heading+Math.atan2(delta.x,-delta.z)*180/Math.PI);
+      const pitch=Math.max(-38,Math.min(32,Math.atan2(delta.y,Math.hypot(delta.x,delta.z))*180/Math.PI));
+      let yaw=bearing;
+      // Keep existing stops fixed when a portal points at an occupied direction.
+      for(let i=1;i<=20 && points.some(p=>Math.abs(tour.offset(p.yaw-yaw))<16&&Math.abs(p.pitch-pitch)<12);i++)
+        yaw=tour.offset(bearing+Math.ceil(i/2)*(i%2 ? 18 : -18));
+      points.push({kind:'link', title:'Ir a '+title, yaw, pitch, enterLevel:enter});
+    }
+  }
+  enterProjectLevel(roomId) {
+    // A panorama already starts on entry. Only auto-open a standalone 3D tour
+    // for an explicit project link, once the transition has actually settled.
+    this.arrival = {roomId, version: this.ctx.editor.projectGeneration};
+  }
   showScan(){
     const ctx=this.ctx;
     if(!this.scan?.show||this.viewer||this.blocked||ctx.vrMode)return;
     this.nav.unlock();
     const photos=this.authored||[];
-    this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,mixer:this.nav.mixer,room:ctx.editor.roomId,
+    this.viewer=openCloudTour({config:this.scan,library:ctx.editor.library,photos,levelLinks:this.levelLinks(),mixer:this.nav.mixer,room:ctx.editor.roomId,
       session:()=>({room:ctx.studio.room,user:ctx.studio.client.user?.id,health:ctx.studio.client.roomHealth}),
       onClose:()=>{this.viewer=null;ctx.input?.reset?.();},
       onPhoto:id=>{
@@ -148,6 +190,11 @@ export default class ProjectPanoramas {
       if(portal)this.nav.show(museumTour,index);
     }
     this.syncGroup();
+    if(this.arrival && !ctx.roomTransition){
+      const {roomId,version}=this.arrival;
+      if(room!==roomId || version!==editor.projectGeneration || ctx.vrMode || stops || !this.scan?.show) this.arrival=null;
+      else if(!this.blocked){this.arrival=null;this.showScan();}
+    }
     if(this.autoStart && !this.blocked)this.start(this.stops===museumTour?Math.max(index,0):0);
     const hidden=!stops || !!this.overlay || this.loading || this.blocked || ctx.vrMode;
     if(this.open.hidden!==hidden)this.open.hidden=hidden;

@@ -343,6 +343,23 @@ export default class SceneDocument {
       .concat(Array.from(this.additions.values()).filter(entry => entry.roomId === String(roomId)).reduce((objects, entry) => objects.concat(entry.object, Array.from((entry.nodes || new Map()).values())), []));
   }
 
+  getPortals(roomId) {
+    const root = this.getRoot(roomId);
+    const links = [];
+    for (const object of this.getObjects(roomId)) {
+      const data = object.userData;
+      if (!(data.editorBehaviors || data.editorDefaultBehaviors || []).some(item => item.type === 'portal')) continue;
+      const config = this.getBehaviors(object).find(item => item.type === 'portal');
+      if (!config) continue;
+      let visible = true;
+      for (let node = object; node && node !== root; node = node.parent) {
+        if (!node.visible) { visible = false; break; }
+      }
+      links.push({object, config, visible, locked: this.isLocked(object)});
+    }
+    return links;
+  }
+
   getObject(id) { return this.objects.get(id) || null; }
 
   getEditableObject(object) {

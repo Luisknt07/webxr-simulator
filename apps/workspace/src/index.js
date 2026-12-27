@@ -225,12 +225,21 @@ function gotoRoom(request) {
   const roomId = roomNames[room];
   if (!roomId) return Promise.resolve(false);
   if (context.studio && context.studio.room && (room !== context.room || destination === 'original')) {
-    if(context.projectPanoramas?.openPortal(room))return Promise.resolve(true);
+    if(destination !== 'project' && context.projectPanoramas?.openPortal(room))return Promise.resolve(true);
     context.studio.message('Sal de la sala compartida antes de explorar otro escenario.');
     return Promise.resolve(false);
   }
   const access = context.editor?.accessView;
-  if (!access || (destination !== 'original' && access.canVisit(roomId))) return roomNavigation.go(room);
+  if (!access || (destination !== 'original' && access.canVisit(roomId))) {
+    const transition = roomNavigation.go(room);
+    if (destination !== 'project' || context.editor?.active) return transition;
+    const version = context.editor?.projectGeneration;
+    return transition.then(entered => {
+      if (entered && context.editor?.projectGeneration === version && context.editor?.roomId === roomId)
+        context.projectPanoramas?.enterProjectLevel(roomId);
+      return entered;
+    });
+  }
   if (destination === 'project') {
     context.studio?.message('El portal necesita un nivel de destino dentro del proyecto. Configúralo en el Inspector.');
     return Promise.resolve(false);

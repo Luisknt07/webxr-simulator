@@ -137,6 +137,9 @@ export default class ResourceBrowser {
       tabs.appendChild(tab); this.tabButtons.set(id, tab);
     });
     header.appendChild(tabs);
+    const tours = button('Recorridos y portales', 'Crear y editar escenarios 360° y 3D, unir niveles con esferas o puertas', () => this._call('onTours'), 'studio-resource-tours');
+    icon(tours, 'cube');
+    header.appendChild(tours);
     const domainBar=node('nav','studio-resource-domains');domainBar.setAttribute('aria-label','Ámbito de los recursos');this.domainButtons=new Map();DOMAINS.forEach(([id,label])=>{const control=button(label,'Recursos para '+label.toLowerCase(),()=>{this.state.domain=id;this.state.folder='';this.state.scroll=0;this._stateChanged();},'studio-resource-domain');control.setAttribute('data-resource-domain',id);domainBar.appendChild(control);this.domainButtons.set(id,control);});header.appendChild(domainBar);
     this.scenesButton = button('Escenarios', 'Abrir el catálogo de escenarios completos y las escenas del proyecto', () => this._call('onScenes'), 'studio-resource-scenes');icon(this.scenesButton,'cube');
     header.appendChild(this.scenesButton);

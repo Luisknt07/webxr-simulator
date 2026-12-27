@@ -133,10 +133,107 @@ export default class StudioTools {
     editor.toast(template.name + ' · ' + copies.length + ' objetos editables');
     return copies;
   }
-  async addOriginalObjects(resourceId) {
+  levelPortals(roomId = this.editor.roomId) {
+    return this.editor.document.getPortals(roomId);
+  }
+  portalSnapshot(kind, level) {
+    const [snapshot] = this.originalSnapshots(kind);
+    const record = snapshot.record;
+    if (!record.behaviors.some(config => config.type === 'portal')) throw Error('El recurso no contiene un portal.');
+    record.name = ((kind === 'panorama' ? 'Esfera' : 'Portal') + ' · ' + level.name).slice(0, 160);
+    record.visible = true;
+    record.behaviors = record.behaviors.map(config => config.type === 'portal'
+      ? {...config, destination: 'project', room: level.index, enabled: true, hoverScale: 1.08} : config);
+    return snapshot;
+  }
+  async linkLevels(targetId, kind, {objectId, back = false} = {}) {
+    const editor = this.editor, doc = editor.document, origin = editor.roomId, version = editor.projectGeneration;
+    const check = () => {
+      this.assertStudyReady();
+      if (version !== editor.projectGeneration || origin !== editor.roomId || !editor.canEditDocument())
+        throw Error('Abre el proyecto y nivel de origen con permiso de edición.');
+      const levels = this.tourLevels();
+      const from = levels.find(item => item.id === origin), to = levels.find(item => item.id === targetId);
+      if (!from || !to || targetId === origin) throw Error('Elige otro nivel disponible del mismo proyecto.');
+      return {from, to};
+    };
+    const {from, to} = check();
+    if (!objectId && !['panorama', 'portal'].includes(kind)) throw Error('Elige una esfera o una puerta.');
+    if (back && doc.hasPendingRoom(targetId)) {
+      await doc.activateRoom(targetId);
+      check();
+    }
+    const link = objectId && this.levelPortals().find(item => item.object.userData.editorId === objectId);
+    if (objectId && (!link || !link.visible || link.locked)) throw Error('Elige un portal visible y desbloqueado.');
+    const needsReturn = back && !this.levelPortals(targetId).some(({visible, config}) => visible && config.enabled &&
+      config.destination === 'project' && config.room === from.index);
+    const current = () => {
+      if (editor.projectGeneration !== version || editor.roomId !== origin || editor.document !== doc ||
+          !editor.active || !editor.canEditDocument() || editor.ctx.studio?.room)
+        throw Error('El proyecto o los permisos cambiaron mientras se creaba el enlace.');
+    };
+    let failure, object;
+    editor.pastingObject = true;
+    try {
+      await editor.perform(async () => {
+        const transaction = doc.begin();
+        const insert = (resource, room, destination, returning) =>
+          doc.pasteObject(this.portalSnapshot(resource, destination), room, 0, copy => {
+            current();
+            this.positionPortal(copy, room, returning);
+          }, {transaction, preserveName: true});
+        try {
+          if (link) {
+            object = link.object;
+            const previous = this.tourLevels().find(item => item.index === link.config.room);
+            if (!doc.isNative(object) && previous && link.config.destination === 'project') {
+              for (const label of ['Esfera · ', 'Portal · ']) {
+                if (object.name === (label + previous.name).slice(0, 160))
+                  doc.setProperty(object, 'name', (label + to.name).slice(0, 160));
+              }
+            }
+            doc.setBehaviors(object, doc.getBehaviors(object).map(config => config.type === 'portal'
+              ? {...config, destination: 'project', room: to.index, enabled: true} : config));
+          } else object = await insert(kind, origin, to, false);
+          if (needsReturn) await insert('panorama', targetId, from, true);
+          current();
+          doc.commit();
+        } catch (error) {
+          if (doc.transaction === transaction) doc.cancel();
+          failure = error;
+          throw error;
+        }
+      });
+      if (failure) throw failure;
+      if (!object) throw Error('No se pudo enlazar el escenario.');
+      current();
+      editor.select(object);
+      editor.toast('Enlace a «' + to.name + '» listo. Ajusta su posición y guarda el proyecto.');
+    } finally { editor.pastingObject = false; }
+    if (!link) await editor.ctx.roomAssets?.prepareDependencies(editor.root);
+    return object;
+  }
+  positionPortal(object, roomId, returning) {
+    const editor = this.editor, doc = editor.document;
+    const center = returning ? new THREE.Vector3() : doc.getRoot(roomId).worldToLocal(editor.orbit.target.clone());
+    if (returning) {
+      const spawn = doc.studio?.spawns?.find(item => item.roomId === roomId);
+      const start = spawn && doc.getObject(spawn.objectId);
+      center.set(0, 0, 5);
+      if (start) center.copy(start.position);
+      center.x -= 1.1;
+      center.z -= 2.5;
+    }
+    const occupied = this.levelPortals(roomId).filter(link => link.visible && link.object !== object);
+    while (occupied.some(link => Math.hypot(link.object.position.x - center.x, link.object.position.z - center.z) < 1.2)) center.x += 1.5;
+    object.position.x = center.x;
+    object.position.z = center.z;
+    if (returning) object.position.y = center.y + 1.45;
+  }
+  originalSnapshots(resourceId) {
     const resource = originalLibrary.resources.find(item => item.id === resourceId);
     if (!resource) throw new Error('El recurso de la galería no está disponible.');
-    const editor = this.editor, {roomId, projectGeneration} = editor;
+    const editor = this.editor;
     const registry = [...editor.document.native].filter(([, entry]) => entry.roomId === 'hall');
     const findSource = name => {
       const entry = registry.find(([, value]) => value.name === name);
@@ -152,6 +249,11 @@ export default class StudioTools {
     });
     snapshots[0].record.name = resource.name;
     if (resource.behaviorSource) snapshots[0].record.behaviors = findSource(resource.behaviorSource)[1].behaviors;
+    return snapshots;
+  }
+  async addOriginalObjects(resourceId) {
+    const editor = this.editor, {roomId, projectGeneration} = editor;
+    const snapshots = this.originalSnapshots(resourceId);
     const copies = await this.placeTemplate({objects: snapshots}, {preserveName: true, independent: true});
     if (roomId === editor.roomId && projectGeneration === editor.projectGeneration) await editor.ctx.roomAssets?.prepareDependencies(editor.root);
     return copies;
@@ -267,6 +369,14 @@ export default class StudioTools {
     const entries=(editor.getSceneEntries?editor.getSceneEntries({allModules:true}):schema.studio.sceneEntries(document)).filter(scene=>scene.custom||schema.studio.hasSceneContent(document,scene.id)||scene.id===editor.roomId);
     if(!entries.some(scene=>scene.id===roomId))throw new Error('El nivel ya no está disponible.');
     const remaining=entries.filter(scene=>scene.id!==roomId);if(!remaining.length)throw new Error('Conserva al menos un nivel en el proyecto.');
+    // A numerical room slot may be reused later. Don't silently redirect a saved entrance.
+    const pointsHere = config => config.type === 'portal' && config.destination === 'project' && config.room === schema.studio.ROOM_IDS.indexOf(roomId);
+    for (const level of remaining) {
+      const pending = document.pendingRooms?.get(level.id)?.additions || [];
+      const saved = pending.some(record => [record, ...Object.values(record.nodes || {})].some(node => node.behaviors?.some(pointsHere)));
+      if (saved || this.levelPortals(level.id).some(link => pointsHere(link.config)))
+        throw Error('Cambia o elimina primero el enlace de «' + level.name + '» a este nivel.');
+    }
     const generation=editor.projectGeneration,before=document.capture(),undo=document.undoStack.slice(),redo=document.redoStack.slice(),previousRoom=editor.roomId;
     if(previousRoom===roomId)await editor.hooks.gotoRoom(remaining[0].index);
     if(editor.projectGeneration!==generation||!editor.active||editor.roomId===roomId)throw new Error('No se pudo abrir otro nivel antes de eliminar.');
@@ -303,7 +413,7 @@ export default class StudioTools {
   }
   // Called inside the caller's transaction so the complete starting scene is
   // persisted and undone together, including its runtime environment.
-  createSceneBase(roomId) {
+  createSceneBase(roomId, tour = false) {
     const document = this.editor.document, studio = document.studio || {};
     const ground = document.addPrimitive(roomId, 'plane', '#87939a');
     document.setProperty(ground, 'name', 'Suelo del nivel');
@@ -317,8 +427,10 @@ export default class StudioTools {
     document.setProperty(camera, 'name', 'Cámara principal');
     document.setTransform(camera, {position: [0, 1.6, 5], scale: [0.2, 0.14, 0.28]});
     document.setBehaviors(camera, [Object.assign(schema.defaultBehavior('collision'), {enabled: false})]);
+    const environment = schema.studio.defaultEnvironment(roomId);
+    if (tour) environment.features = {...environment.features, tour360: true};
     document.setStudio({
-      environments: (studio.environments || []).filter(item => item.roomId !== roomId).concat(schema.studio.defaultEnvironment(roomId)),
+      environments: (studio.environments || []).filter(item => item.roomId !== roomId).concat(environment),
       spawns: (studio.spawns || []).filter(item => item.roomId !== roomId).concat({objectId: spawn.userData.editorId, roomId}),
       entities: (studio.entities || []).filter(item => item.roomId !== roomId).concat({id: uid('entity'), objectId: camera.userData.editorId, roomId, type: 'camera', fov: 55})
     });
@@ -330,6 +442,7 @@ export default class StudioTools {
     if (editor.creatingScene) throw new Error('Termina de crear el nivel actual antes de crear otro.');
     if (editor.loadingProject || editor.busy || editor.importingFiles || editor.pastingObject || document.transaction || editor.transform && editor.transform.dragging) throw new Error('Termina la operación actual antes de crear un nivel.');
     if (editor.ctx.studio && editor.ctx.studio.room) throw new Error('Sal de la sala compartida antes de crear un nivel.');
+    if (options.tour) this.assertTourAccess(options.tour);
     editor.creatingScene = true;
     const generation = editor.projectGeneration, previousRoom = editor.roomId;
     try {
@@ -372,7 +485,7 @@ export default class StudioTools {
       try {
         document.resetRoom(roomId);
         document.getObjects(roomId).filter(object => document.isNative(object)).forEach(object => document.setProperty(object, 'visible', false));
-        if (options.defaults !== false) this.createSceneBase(roomId);
+        if (options.defaults !== false) this.createSceneBase(roomId, options.tour);
         const patch={scenes: scenes.concat({id: roomId, name: name.trim()})};
         if(document.studio&&document.studio.deletedScenes)patch.deletedScenes=document.studio.deletedScenes.filter(id=>id!==roomId);
         document.setStudio(patch);
@@ -386,6 +499,7 @@ export default class StudioTools {
     if (editor.home) editor.home();
     this.refreshLabels(); editor.toast('Nivel «' + name.trim() + '» creado. Pulsa Guardar para conservarlo en el proyecto.');
     if (creation && creation.kind === 'guided' && editor.sceneGuide) editor.sceneGuide.open();
+    if (options.tour) this.openTourControls(options.tour);
     return roomId;
     } finally { editor.creatingScene = false; }
   }
@@ -397,20 +511,71 @@ export default class StudioTools {
       document.undoStack.splice(undoLength); document.undoStack.push(before); if (editor.entities) editor.entities.sync(); editor.home(); return roomId;
     } catch (error) { document.transaction = null; document._restore(before); document.undoStack.splice(undoLength); document.redoStack.splice(0, document.redoStack.length, ...redo); if (editor.roomId !== previousRoom) await editor.hooks.gotoRoom(schema.studio.ROOM_IDS.indexOf(previousRoom)); throw error; }
   }
-  async newProject(name, {scanner = false} = {}) {
+  tourLevels() {
+    const editor = this.editor;
+    return (editor.getSceneEntries ? editor.getSceneEntries() : schema.studio.sceneEntries(editor.document))
+      .filter(scene => scene.id === editor.roomId || scene.custom || schema.studio.hasSceneContent(editor.document, scene.id));
+  }
+  assertTourAccess(source) {
+    if (!['photos', 'panorama', 'cloud', 'scanner'].includes(source)) throw Error('Elige un tipo de recorrido.');
+    if (this.editor.ctx.studio?.client?.capabilities?.sceneFeatures?.tour360 === 'blocked')
+      throw Error('La administración ha bloqueado Recorrido 360°, necesario para esta captura.');
+  }
+  async editTour(roomId, source) {
+    const editor = this.editor, generation = editor.projectGeneration;
+    this.assertStudyReady();
+    if (!editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
+    const level = this.tourLevels().find(item => item.id === roomId);
+    if (!level) throw Error('El escenario ya no está disponible.');
+    if (source) this.assertTourAccess(source);
+    if (editor.roomId !== roomId) await editor.hooks.gotoRoom(level.index);
+    if (generation !== editor.projectGeneration || editor.roomId !== roomId || !editor.active || !editor.canEditDocument())
+      throw Error('No se pudo abrir el escenario elegido.');
+    if (source) this.openTourControls(source);
+    else editor.shell.closeWorkspace();
+  }
+  openTourControls(source) {
+    const editor = this.editor, shell = editor.shell;
+    if (!shell || !editor.active || !editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
+    if (source === 'scanner') return this.openScanner();
+    const selector = {photos: '.ed-photo-builder', panorama: '.ed-tour360', cloud: '.ed-cloud'}[source];
+    // Only reuse the form for this exact project generation and level.
+    const key = editor.projectGeneration + '/' + editor.roomId;
+    if (shell.workspace !== 'environment' || shell.workcontent.dataset.tourLevel !== key) this.configureEnvironment();
+    const section = shell.workcontent.querySelector(selector);
+    if (!section) throw Error('Abre Entorno para configurar el recorrido.');
+    const disabled = shell.workcontent.querySelector('.ed-tour360').disabled;
+    const target = disabled ? shell.workcontent.querySelector('[name=feature-tour360]') : section;
+    if (disabled) editor.toast('Activa Recorrido 360° en Funciones del escenario y pulsa Aplicar entorno.');
+    else if (source === 'photos') section.open = true;
+    target.scrollIntoView({block: 'start'});
+    requestAnimationFrame(() => { if (target.isConnected) target.scrollIntoView({block: 'start'}); });
+  }
+  createTour(name, source, scope) {
+    name = String(name || '').trim();
+    if (!name || name.length > 120) throw Error('Escribe un nombre de hasta 120 caracteres.');
+    if (source === 'hall' && scope === 'project') return this.newProject(name, {hall: true});
+    this.assertTourAccess(source);
+    if (scope === 'project') return this.newProject(name, {tour: source});
+    if (scope !== 'level' || !this.editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
+    return this.newScene({name, tour: source});
+  }
+  async newProject(name, {scanner = false, tour, hall = false} = {}) {
     this.assertStudyReady(); const editor = this.editor, generation = editor.projectGeneration;
     if (editor.creatingProject) throw new Error('Termina de crear el proyecto actual antes de crear otro.');
     editor.creatingProject = true;
     try {
       if (scanner && !editor.sceneCreationDialog) throw Error('El editor todavía se está preparando.');
-      const creation = editor.sceneCreationDialog ? await editor.sceneCreationDialog.request({mode: 'project', name, scanner}) : {kind: 'empty', name: name || 'Nuevo proyecto'};
+      let creation;
+      if (hall) creation = {kind: 'template', templateId: 'original:hall', name};
+      else if (tour) creation = {kind: 'tour', name};
+      else creation = editor.sceneCreationDialog ? await editor.sceneCreationDialog.request({mode: 'project', name, scanner}) : {kind: 'empty', name: name || 'Nuevo proyecto'};
       if (!creation) return null;
       this.assertStudyReady(); editor.creatingStudy = true;
       let prepared;
-      if (creation.kind === 'scanner') {
-        if (editor.ctx.studio?.client?.capabilities?.sceneFeatures?.tour360 === 'blocked')
-          throw Error('La administración ha bloqueado Recorrido 360°, necesario para el escáner.');
-        prepared = await compileBlankProject({name: creation.name, sceneName: 'Escáner 3D', nativeDocument: editor.document});
+      if (creation.kind === 'scanner' || creation.kind === 'tour') {
+        this.assertTourAccess(tour || 'scanner');
+        prepared = await compileBlankProject({name: creation.name, sceneName: tour ? creation.name : 'Escáner 3D', nativeDocument: editor.document});
         const environment = prepared.document.studio.environments[0];
         environment.features = {...environment.features, tour360: true};
       } else if (creation.kind === 'template' && creation.templateId === 'original:hall') {
@@ -426,6 +591,7 @@ export default class StudioTools {
       if (editor.entities) editor.entities.sync(); editor.home(); this.refreshLabels();
       if (creation.kind === 'guided' && editor.sceneGuide) editor.sceneGuide.open();
       if (creation.kind === 'scanner') this.openScanner();
+      if (tour) this.openTourControls(tour);
       return saved;
     } finally { editor.creatingStudy = false; editor.creatingProject = false; }
   }
@@ -860,6 +1026,7 @@ export default class StudioTools {
           if (editor.roomId !== roomId || editor.projectGeneration !== generation || form.isConnected === false) throw new Error('El nivel cambió. Abre de nuevo Entorno para editar el nivel actual.');
         };
         const controls = mountSceneFeatures({editor,environment,form,container,assertCurrent,guard:action=>this.guard(action),node,button,field,select});
+        if (container.dataset) container.dataset.tourLevel = generation + '/' + roomId;
         const apply = button(form, 'Aplicar entorno', () => this.guard(() => {
           assertCurrent();
           const config = {...environment,roomId,sky:sky.value,renderQuality:renderQuality.value,shadows:shadows.checked};

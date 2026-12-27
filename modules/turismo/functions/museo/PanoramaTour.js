@@ -202,6 +202,7 @@ export default class PanoramaTour {
   }
   select(p){
     if(!p||!this.ready)return;
+    if(p.enterLevel)return p.enterLevel();
     if(p.kind==='link')return this.move(p.target,p.arrival,p);
     this.unlock();
     this.ui.cards.open(p);
@@ -291,6 +292,7 @@ export default class PanoramaTour {
     // A longitude in the image and its markers share the same yaw origin.
     if(sphere)sphere.rotation.y=(sphere.userData.gallery?0:-Math.PI/2)-this.base*rad;
     this.points=tour.resolve(stops,index);
+    if(sphere && !sphere.userData.gallery)this.ctx.projectPanoramas?.addLevelPins?.(this.points,stop.heading||0);
     this.ui.set(stops,index,this.points);
     if(!pending||this.ctx.vrMode||this.reduced)this.clearBlend();
     this.reveal=this.reduced?0:performance.now();
@@ -303,7 +305,7 @@ export default class PanoramaTour {
     const spots=this.points;
     this.spots=spots;
     for(const [i,p] of spots.entries()){
-      const action=p.kind==='link' ? (p.target===tour.link(this.index,1,this.stops.length)?'next':'prev') : p.kind;
+      const action=p.enterLevel ? 'next' : p.kind==='link' ? (p.target===tour.link(this.index,1,this.stops.length)?'next':'prev') : p.kind;
       let mesh=this.targets[i];
       if(!mesh){mesh=marker(action);this.targets.push(mesh);this.group.add(mesh);}
       mesh.userData.panoramaAction=action;mesh.userData.point=p;mesh.userData.drawn=false;

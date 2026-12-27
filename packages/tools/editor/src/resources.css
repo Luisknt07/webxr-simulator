@@ -246,3 +246,39 @@
 @media(prefers-reduced-motion:reduce){.xr-editor.ed-light .studio-resource-category-picker>.studio-resource-category-picker-summary::after{transition:none}}
 @media(max-width:950px){.xr-editor.ed-light .studio-resource-filter-panel>.ed-button{min-height:40px}.xr-editor.ed-light .studio-resource-card .studio-resource-choose{min-height:100px}.xr-editor.ed-light .studio-resource-card .studio-resource-card-actions>.ed-button{min-height:33px!important;font-size:11px!important}.xr-editor.ed-light .studio-resource-tabs>.ed-button{min-height:36px}}
 @media(pointer:coarse){.xr-editor.ed-light .studio-resource-card .studio-resource-card-actions>.ed-button{min-height:44px!important}.xr-editor.ed-light .studio-resource-card .studio-resource-star{width:38px;min-width:38px;height:38px;min-height:38px;top:2px;right:2px}.xr-editor.ed-light .studio-resource-card .studio-resource-choose{padding-right:39px!important}}
+
+/* Tour creation, level editing and project links share the scene browser. */
+.studio-resource-header>.studio-resource-tours {grid-column:1/-1;grid-row:5;display:flex;align-items:center;justify-content:center;gap:7px;min-height:32px}
+.xr-editor.ed-light .studio-resource-header>.studio-resource-tours {color:#00675e;background:#e4f6f2;border-color:#bfe8de}
+.ed-scene-catalog.ed-practice-catalog.ed-tours .ed-scene-catalog-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 24px 24px;gap:14px}
+.ed-studio .ed-tours .ed-scene-catalog-header p,.ed-studio .ed-tours .ed-scene-catalog-footer>span,.ed-studio .ed-tours .ed-scene-catalog-footer>a {display:none}
+.ed-studio .ed-tours .ed-scene-catalog-feedback {padding-bottom:6px}
+.ed-studio .ed-tours .ed-scene-library-summary {margin-bottom:2px;overflow-wrap:anywhere}
+.ed-tours .ed-tour-group {display:flex;flex-direction:column;align-items:stretch;gap:9px;min-width:0;border:1px solid #496475;border-radius:12px;padding:18px;overflow-wrap:anywhere}
+.ed-tours .ed-tour-group:last-child {grid-column:1/-1}
+.ed-tours .ed-tour-group h3 {font-size:17px;margin:0;color:inherit}
+.ed-tours .ed-tour-group p,.ed-tours .ed-tour-level small {font-size:13px;line-height:1.5;margin:0;color:#b6cdd9;display:block}
+.ed-tours .ed-tour-group label:not([hidden]) {display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.ed-tours .ed-tour-group label:has(input[type=checkbox]):not([hidden]) {flex-direction:row-reverse;justify-content:flex-end;align-items:center}
+.ed-tours .ed-tour-group input[type=checkbox] {accent-color:#00786e;width:18px;height:18px;margin:0}
+.ed-tours .ed-tour-group :is(input:not([type=checkbox]),select) {font:inherit;font-weight:400;width:100%;min-width:0;max-width:100%;padding:8px 10px;border:1px solid #8396a9;border-radius:7px;min-height:38px;background:#142c3c;color:inherit;box-sizing:border-box}
+.ed-tours .ed-tour-actions,.ed-tours .ed-tour-level {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ed-tours .ed-tour-actions,.ed-tours .ed-tour-group>.ed-button {margin:auto 0 0}
+.ed-tours .ed-tour-actions .ed-button {flex:1 1 auto}
+.ed-tour-level {border-top:1px solid #91a9b953;padding-top:12px}
+.ed-tour-level>div {flex:1 1 200px;min-width:0;font-size:14px}
+.ed-light .ed-tours .ed-tour-group {border-color:#d6e3ea;background:#f8fbfd;color:#17324a}
+.ed-light .ed-tours .ed-tour-group p,.ed-light .ed-tours .ed-tour-level small {color:#496276}
+.ed-light .ed-tours .ed-tour-group :is(input:not([type=checkbox]),select) {background:white;border-color:#b3c7d4;color:#18354e}
+.ed-tours .ed-tour-group button {min-height:36px;white-space:normal}
+@media(max-width:780px),(max-height:580px){
+  .ed-studio .ed-scene-catalog.ed-practice-catalog.ed-tours {display:block;overflow-y:auto}
+  .ed-studio .ed-scene-catalog.ed-tours:not([open]) {display:none}
+  .ed-studio .ed-tours .ed-scene-catalog-header {position:sticky;top:0;z-index:1}
+  .ed-studio .ed-tours .ed-scene-catalog-header p {display:none}
+  .ed-scene-catalog.ed-practice-catalog.ed-tours .ed-scene-catalog-grid {grid-template-columns:minmax(0,1fr);overflow:visible;padding:4px 14px 16px}
+  .ed-tours .ed-tour-group {padding:14px}
+  .ed-tours .ed-tour-level>div {flex-basis:100%}
+  .ed-tours .ed-tour-level>.ed-button {flex:1 1 42%}
+  .ed-studio .ed-practice-catalog.ed-tours .ed-tour-group button {min-height:42px}
+}

@@ -27,7 +27,7 @@ export default class SceneCatalogBrowser {
     const header = node('div', 'ed-scene-catalog-header'); const title = node('div'); title.appendChild(node('h2', '', 'Biblioteca de escenarios')); title.appendChild(node('p', '', 'Organiza tus niveles, explora ejemplos funcionales y crea escenarios desde una plantilla.')); header.appendChild(title);
     this.closeButton = button('Cerrar', () => this.close()); header.appendChild(this.closeButton); dialog.appendChild(header);
     const filters = node('div', 'ed-scene-catalog-filters'); this.sources = new Map();
-    [['project', 'Mis escenarios'], ['included', 'Prácticas incluidas'], ['templates', 'Mis plantillas']].forEach(([id, label]) => { const control = button(label, () => { this.source = id; this.render(); }); this.sources.set(id, control); filters.appendChild(control); });
+    [['project', 'Mis escenarios'], ['tours', 'Recorridos y portales'], ['included', 'Prácticas incluidas'], ['templates', 'Mis plantillas']].forEach(([id, label]) => { const control = button(label, () => { this.source = id; this.render(); }); this.sources.set(id, control); filters.appendChild(control); });
     this.search = node('input'); this.search.type = 'search'; this.search.placeholder = 'Buscar escena u objetivo…'; this.search.setAttribute('aria-label', 'Buscar escenas'); this.search.value = this.query; this.search.addEventListener('input', () => { this.query = this.search.value; this.render(); }); filters.appendChild(this.search);
     const select = (label, values, value, change) => { const control = node('select'); control.setAttribute('aria-label', label); [['', label]].concat(values).forEach(([id, text]) => { const option = node('option', '', text); option.value = id; control.appendChild(option); }); control.value = value; control.addEventListener('change', () => { change(control.value); this.render(); }); filters.appendChild(control); return control; };
     this.difficultyFilter = select('Todas las dificultades', Object.entries(DIFFICULTY_LABELS), this.difficulty, value => { this.difficulty = value; });
@@ -44,11 +44,11 @@ export default class SceneCatalogBrowser {
     const play=document.createElement('a');play.className='ed-button';play.textContent='Jugar prácticas ↗';play.href='/play';play.target='_blank';play.rel='noopener';footer.appendChild(play);
     dialog.addEventListener('cancel', event => { event.preventDefault(); this.close(); });
     dialog.addEventListener('keydown', event => { event.stopPropagation(); if (event.code === 'Escape') { event.preventDefault(); this.close(); } else if (event.code === 'Tab') {
-      const fields = Array.from(dialog.querySelectorAll('button,input,select')).filter(control => !control.disabled && !control.hidden); const index = fields.indexOf(document.activeElement);
+      const fields = Array.from(dialog.querySelectorAll('button,input,select')).filter(control => !control.disabled && !control.closest('[hidden]')); const index = fields.indexOf(document.activeElement);
       if (event.shiftKey && index <= 0 || !event.shiftKey && index === fields.length - 1) { event.preventDefault(); if (fields.length) fields[event.shiftKey ? fields.length - 1 : 0].focus(); }
     } });
     editor.ui.appendChild(dialog); if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
-    this.render(); this.search.focus();
+    this.render(); (this.grid.querySelector('[name=tour-name]') || (this.search.hidden ? this.sources.get(source) : this.search)).focus();
   }
   close() {
     if (this.busy || !this.dialog) return;
@@ -67,16 +67,121 @@ export default class SceneCatalogBrowser {
     return group;
   }
   async action(operation) {
-    if (this.busy) return; this.busy = true; this.feedback.textContent = 'Preparando escenario…'; this.closeButton.disabled = true;
-    this.dialog.querySelectorAll('button,input,select').forEach(control => { control.disabled = true; });
+    if (this.busy) return; this.busy = true; this.feedback.textContent = 'Preparando escenario…';
+    const active = this.dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)');
+    active.forEach(control => { control.disabled = true; });
     try { const result = await operation(); this.busy = false; this.close(); return result; }
-    catch (error) { this.busy = false; this.feedback.textContent = error.message || 'No se pudo preparar el escenario.'; this.dialog.querySelectorAll('button,input,select').forEach(control => { control.disabled = false; }); }
+    catch (error) { this.busy = false; this.feedback.textContent = error.message || 'No se pudo preparar el escenario.'; active.forEach(control => { control.disabled = false; }); }
+  }
+  renderTours() {
+    const editor = this.editor, tools = editor.studioTools;
+    const levels = tools.tourLevels(), roomId = editor.roomId, generation = editor.projectGeneration;
+    const level = levels.find(item => item.id === roomId);
+    const editable = !!level && editor.canEditDocument();
+    const run = task => this.action(() => {
+      if (generation !== editor.projectGeneration || editor.roomId !== roomId) throw Error('El proyecto cambió. Vuelve a abrir Recorridos.');
+      return task();
+    });
+    const panel = (title, hint) => {
+      const group = node('section', 'ed-tour-group');
+      group.append(node('h3', '', title), node('p', '', hint));
+      this.grid.appendChild(group);
+      return group;
+    };
+    const field = (group, label, name, options) => {
+      const row = node('label', '', label), control = node(options ? 'select' : 'input');
+      control.name = name;
+      if (options) for (const [value, title] of options) {
+        const option = node('option', '', title);
+        option.value = value;
+        control.appendChild(option);
+      }
+      row.appendChild(control);
+      group.appendChild(row);
+      return control;
+    };
+    this.summary.textContent = editor.projectName + ' · ' + levels.length + '/10 niveles' + (level ? ' · Actual: ' + level.name : '');
+    this.feedback.textContent = 'Después de importar o editar, pulsa Aplicar entorno y guarda el proyecto.';
+    const create = panel('Nuevo recorrido', 'Añade un nivel para conectarlo con los demás o empieza un proyecto independiente.');
+    const name = field(create, 'Nombre', 'tour-name');
+    name.maxLength = 120;
+    name.placeholder = 'Ej. Patio central';
+    const source = field(create, 'Contenido inicial', 'tour-source', [
+      ['panorama', 'Fotos o vídeos 360°'], ['photos', 'Fotos, vídeo o ZIP del escáner'],
+      ['scanner', 'Capturar con cámara'], ['cloud', 'Nube 3D o paquete .stwin'],
+      ['hall', 'Sala principal con portales · proyecto nuevo']
+    ]);
+    const add = button('Añadir nivel', () => run(() => tools.createTour(name.value, source.value, 'level')), 'primary');
+    add.disabled = !editable || levels.length >= 10;
+    const project = button('Crear proyecto', () => run(() => tools.createTour(name.value, source.value, 'project')));
+    source.addEventListener('change', () => {
+      const hall = source.value === 'hall';
+      add.disabled = hall || !editable || levels.length >= 10;
+      project.classList.toggle('primary', add.disabled);
+      add.classList.toggle('primary', !add.disabled);
+    });
+    const actions = node('div', 'ed-tour-actions');
+    actions.append(add, project);
+    create.appendChild(actions);
+    if (!editable || levels.length >= 10) create.appendChild(node('p', '', editable ? 'Este proyecto ya tiene diez niveles.' : 'Abre un proyecto editable para añadir niveles y enlaces.'));
+    const links = panel('Esferas y portales', 'Usa un acceso de la sala actual o coloca uno nuevo. Puedes moverlo en la escena y cambiar su destino en el Inspector.');
+    const targets = levels.filter(item => item.id !== roomId);
+    if (!editable || !targets.length) {
+      links.appendChild(node('strong', '', 'Necesitas dos niveles en el mismo proyecto editable para conectarlos.'));
+    } else {
+      const portals = tools.levelPortals().filter(item => item.visible && !item.locked);
+      const options = portals.map(({object, config}) => {
+        const target = config.destination === 'project' ? levels.find(item => item.index === config.room)?.name : 'Galería original';
+        const name = object.name?.replace(/^door([A-Z])$/, 'Puerta $1') || 'Portal';
+        return ['use:' + object.userData.editorId, name + ' → ' + (target || 'Sin destino')];
+      });
+      const entrance = field(links, 'Desde «' + level.name + '»', 'tour-entrance', [
+        ['panorama', 'Nueva esfera flotante'], ['portal', 'Nueva puerta de portal'], ...options
+      ]);
+      const destination = field(links, 'Hacia', 'tour-target', targets.map(item => [item.id, item.name]));
+      const back = field(links, 'Añadir una esfera de regreso si falta', 'tour-back');
+      back.type = 'checkbox';
+      back.checked = true;
+      const connect = button('Crear enlace', () => run(() => tools.linkLevels(destination.value, entrance.value, {
+        objectId: entrance.value.startsWith('use:') ? entrance.value.slice(4) : undefined, back: back.checked
+      })), 'primary');
+      const sync = () => {
+        const existing = portals.find(item => 'use:' + item.object.userData.editorId === entrance.value);
+        connect.textContent = existing ? 'Cambiar destino' : 'Crear enlace';
+        const current = existing?.config.destination === 'project' && targets.find(item => item.index === existing.config.room);
+        if (current) destination.value = current.id;
+      };
+      entrance.addEventListener('change', sync);
+      if (portals.some(item => item.object === editor.selected)) entrance.value = 'use:' + editor.selected.userData.editorId;
+      sync();
+      links.appendChild(connect);
+    }
+    const scenes = panel('Niveles del proyecto', 'Abre el nivel de origen para colocar el acceso. Al probarlo, puedes cambiar de nivel desde los puntos 360° o desde Más opciones en la nube 3D.');
+    for (const entry of levels) {
+      const config = editor.document.studio?.environments?.find(item => item.roomId === entry.id);
+      const status = [entry.id === roomId && 'Actual', entry.initial && 'Inicio',
+        config?.tour360?.length && config.tour360.length + ' paradas 360°',
+        config?.pointCloud && (config.pointCloud.show ? 'Nube 3D' : 'Nube oculta')].filter(Boolean);
+      const row = node('div', 'ed-tour-level'), info = node('div');
+      info.append(node('strong', '', entry.name), node('small', '', status.join(' · ') || 'Escenario'));
+      row.appendChild(info);
+      for (const [id, label] of [['', 'Abrir nivel'], ['panorama', 'Editar 360°'], ['photos', 'Fotos y vídeo'], ['cloud', 'Nube 3D']]) {
+        const action = button(label, () => run(() => tools.editTour(entry.id, id)));
+        action.disabled = !editable;
+        action.dataset.tour = id || 'level';
+        row.appendChild(action);
+      }
+      row.dataset.room = entry.id;
+      scenes.appendChild(row);
+    }
   }
   render() {
     if (!this.dialog || this.busy) return; this.thumbnails.reset(); this.grid.textContent = '';
     this.practiceLoad=null;if(this.practiceBrowser){this.practiceBrowser.dispose();this.practiceBrowser=null;}
     this.sources.forEach((control, id) => { control.setAttribute('aria-pressed', String(this.source === id)); control.classList.toggle('primary', this.source === id); });
-    this.difficultyFilter.hidden = this.modeFilter.hidden = this.familyFilter.hidden = true;this.search.hidden=this.source==='included';
+    this.difficultyFilter.hidden = this.modeFilter.hidden = this.familyFilter.hidden = true;this.search.hidden=this.source==='included'||this.source==='tours';
+    this.dialog.classList.toggle('ed-tours', this.source === 'tours');
+    if (this.source === 'tours') return this.renderTours();
     const ownScenes = (this.editor.getSceneEntries ? this.editor.getSceneEntries() : schema.studio.sceneEntries(this.editor.document)).filter(scene => scene.custom || schema.studio.hasSceneContent(this.editor.document, scene.id));
     const templates = this.editor.document.studio && this.editor.document.studio.templates || [];
     this.summary.textContent = this.editor.projectName + ' · ' + ownScenes.length + ' escenarios · ' + templates.length + ' plantillas guardadas · 10 prácticas configurables';

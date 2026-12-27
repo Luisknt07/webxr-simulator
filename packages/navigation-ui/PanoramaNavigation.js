@@ -166,7 +166,7 @@ export default class PanoramaNavigation {
       if(p.kind==='link'){
         pin.style.setProperty('--turn',(p.turn||0)+'deg');
         pin.style.setProperty('--tilt',Math.min(58,Math.max(18,55+p.pitch*.63))+'deg');
-        pin.dataset.stop=String(p.target+1).padStart(2,'0');
+        pin.dataset.stop=p.enterLevel?'↗':String(p.target+1).padStart(2,'0');
       }
       const label=element('span',pin,p.title);
       if(p.kind==='link'){
@@ -174,7 +174,7 @@ export default class PanoramaNavigation {
       }
       const row=button(this.points,p.title,p.kind,action);
       const caption=element('span',row,p.title);
-      element('small',caption,tour.types[p.kind]);
+      element('small',caption,p.enterLevel?'Portal de nivel':tour.types[p.kind]);
       return pin;
     });
     this.tabs[1].disabled=!points.length;

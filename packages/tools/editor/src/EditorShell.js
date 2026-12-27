@@ -55,7 +55,10 @@ export default class EditorShell {
     } catch (_) { /* A blocked browser preference store does not block editing. */ }
     this.menus = []; this.menuIndex = -1; this.workspace = null;this.mobilePanel='scene';
     this.sceneCatalog = null;
-    if (editor.resourceBrowser && editor.resourceBrowser.options) editor.resourceBrowser.options.onScenes = () => this.openSceneCatalog();
+    if (editor.resourceBrowser?.options) {
+      editor.resourceBrowser.options.onScenes = () => this.openSceneCatalog();
+      editor.resourceBrowser.options.onTours = () => this.openSceneCatalog('tours');
+    }
     this.ui.classList.add('ed-studio');this.ui.classList.add('ed-light');
     this.buildToolbar(); this.buildMenus(); this.buildWorkspace(); this.buildSplitters(); this.buildPreviewControls(); this.buildPanelControls();
     this.applyLayout();
@@ -269,6 +272,7 @@ export default class EditorShell {
         ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product')))]
       ]],
       ['Escenario', [
+        ['Recorridos y portales…', () => this.openSceneCatalog('tours'), '', canStudio],
         ['Escanear con cámara…', () => this.studio('openScanner'), '', canStudio],
         ['Configurar entorno y funciones…', () => this.studio('configureEnvironment'), '', canStudio],
         ['Editar instalación', () => e.showInspectorTab('facility')],
