@@ -35,6 +35,10 @@ function hotspot(p,own,ids){
   if(kind==='link'){
     if(!ids.has(p.to)||p.to===own)throw Error('Elige otra parada como destino del punto.');
     result.to=p.to;
+    if(p.marker!==undefined){
+      if(!['photo','arrow'].includes(p.marker))throw Error('Elige una foto o una flecha para el destino.');
+      result.marker=p.marker;
+    }
     if(p.arrival!==undefined)result.arrival=direction(p.arrival);
     if(p.turn!==undefined)result.turn=angle(p.turn,-180,180);
     return result;

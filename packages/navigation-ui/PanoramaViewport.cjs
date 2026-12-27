@@ -83,6 +83,19 @@ module.exports=function viewport(host,onPick=()=>{},onView=()=>{}){
   function zoom(scale){camera.zoom=clamp(camera.zoom*scale,.85,4);camera.updateProjectionMatrix();draw();}
   return {
     zoom,draw,canvas,
+    // Draw and copy in the same frame. WebGL can clear the backbuffer
+    // immediately after presentation. Editor pins live outside this canvas.
+    async cover(){
+      if(!loaded||!canvas.width||!canvas.height)throw Error('Espera a que se abra la panorámica.');
+      const shot=document.createElement('canvas');
+      const w=Math.min(canvas.width,canvas.height*1.6),h=w/1.6,scale=Math.min(640/w,1);
+      shot.width=Math.round(w*scale);shot.height=Math.round(h*scale);
+      draw();
+      shot.getContext('2d').drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,shot.width,shot.height);
+      const blob=await new Promise(resolve=>shot.toBlob(resolve,'image/jpeg',.93));
+      if(!blob)throw Error('No se pudo crear la portada.');
+      return new File([blob],'portada-'+Date.now()+'.jpg',{type:blob.type});
+    },
     reset(){camera.zoom=1;camera.updateProjectionMatrix();view={yaw:0,pitch:0};draw();},
     pins(items){pins=items;draw();},
     center(p){view={yaw:p.yaw,pitch:p.pitch};draw();},

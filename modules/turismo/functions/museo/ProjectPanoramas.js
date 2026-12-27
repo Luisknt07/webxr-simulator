@@ -117,13 +117,13 @@ export default class ProjectPanoramas {
     for(const {object,config,visible} of editor.document.getPortals(roomId)){
       const level=levels.get(config.room);
       if(!visible || !config.enabled || config.destination!=='project' || !level || level.id===roomId)continue;
-      const target=config.stopId && editor.document.studio?.environments?.find(e=>e.roomId===level.id)?.tour360;
+      const target=editor.document.studio?.environments?.find(e=>e.roomId===level.id)?.tour360;
       const stop=target && tour.arrival(target,config.stopId);
       const key=level.id+'/'+(stop?.id||'');
       if(seen.has(key))continue;
       seen.add(key);
       // Derive shortcuts at playback time. They never become saved photo hotspots.
-      links.push({object, title:stop?level.name+' · '+stop.title:level.name, enter:()=>{
+      links.push({object, preview:target?.[stop?.index??0], title:stop?level.name+' · '+stop.title:level.name, enter:()=>{
         if(ctx.studio.room || editor.active || ctx.roomTransition || editor.roomId!==roomId ||
           editor.projectGeneration!==projectGeneration || !editor.getSceneEntries().some(item=>item.id===level.id))return;
         ctx.goto={room:level.index,destination:'project',stopId:config.stopId};
@@ -139,7 +139,7 @@ export default class ProjectPanoramas {
     const origin=spawn && doc.getObject(spawn.objectId);
     const eye=(origin || doc.getRoot(editor.roomId)).getWorldPosition(new THREE.Vector3());
     eye.y+=1.6;
-    for(const {object,title,enter} of links){
+    for(const {object,title,enter,preview} of links){
       const delta=object.getWorldPosition(new THREE.Vector3()).sub(eye);
       const bearing=tour.offset(heading+Math.atan2(delta.x,-delta.z)*180/Math.PI);
       const pitch=Math.max(-38,Math.min(32,Math.atan2(delta.y,Math.hypot(delta.x,delta.z))*180/Math.PI));
@@ -147,7 +147,7 @@ export default class ProjectPanoramas {
       // Keep existing stops fixed when a portal points at an occupied direction.
       for(let i=1;i<=20 && points.some(p=>Math.abs(tour.offset(p.yaw-yaw))<16&&Math.abs(p.pitch-pitch)<12);i++)
         yaw=tour.offset(bearing+Math.ceil(i/2)*(i%2 ? 18 : -18));
-      points.push({kind:'link', title:'Ir a '+title, yaw, pitch, enterLevel:enter});
+      points.push({kind:'link', title:'Ir a '+title, yaw, pitch, preview, enterLevel:enter});
     }
   }
   enterProjectLevel(roomId,stopId) {

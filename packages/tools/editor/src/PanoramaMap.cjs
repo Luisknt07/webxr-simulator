@@ -1,12 +1,13 @@
 'use strict';
 
+const {TourPreviews,subject}=require('../../../navigation-ui/TourPreviews.cjs');
 const viewport=require('../../../navigation-ui/PanoramaViewport.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const round=v=>Math.round(v*10)/10;
 
 module.exports=function editPoints({editor,stops,index,node,button,field,select,assertCurrent,save,container,importMedia,allowAmbience}){
-  const rows=tour.editable(stops);
+  const rows=tour.editable(stops),previews=new TourPreviews(editor.library);
   const dialog=node('dialog',undefined,document.body);dialog.className='ed-tour-dialog';
   const add=(parent,text,fn,cls)=>{
     const b=button(parent,text,fn);
@@ -35,6 +36,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
   const tools=node('div',undefined,main);tools.className='ed-tour-bar';
   const home=add(tools,'Fijar vista inicial',()=>{
     const {yaw,pitch}=viewer.view;source().heading=yaw;source().tilt=pitch;
+    if(!current()&&!settings)render();
     hint.textContent='Vista inicial guardada para '+source().title;
   });
   const here=add(tools,'Colocar en el centro',()=>pick(viewer.view),'primary');
@@ -58,7 +60,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
   }catch(e){dialog.remove();throw e;}
   dialog.onclose=()=>{
     container.removeEventListener('studio-workspace-close',dismiss);
-    mixer?.stopPreview();viewer.dispose();dialog.remove();
+    mixer?.stopPreview();previews.reset(true);viewer.dispose();dialog.remove();
   };
   container.addEventListener('studio-workspace-close',dismiss);
   dialog.showModal();
@@ -79,7 +81,10 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     render();
   }
   function pins(){
+    previews.reset();
     overlay.replaceChildren();
+    const style=tour.appearance(source().appearance);
+    previews.style(overlay,style);
     const targets=[];
     if(settings && source().ambience?.origin && allowAmbience() && !here.hidden){
       const p=source().ambience.origin,b=add(overlay,'♫',()=>viewer.center(p));
@@ -89,6 +94,11 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       const caption=p.title||rows.find(s=>s.id===p.to)?.title||tour.types[p.kind];
       const b=add(overlay,String(i+1),()=>choose(i));
       b.title=caption;b.dataset.kind=p.kind;
+      const image=subject(p,rows.find(item=>item.id===p.to),style);
+      previews.bind(b,image,p.arrival);
+      if(p.kind==='link'&&!image){
+        b.dataset.arrow='true';b.style.setProperty('--turn',(p.turn||0)+'deg');
+      }
       if(i===selected)b.classList.add('selected');
       node('span',caption,b);
       targets.push({p,b});
@@ -96,6 +106,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     viewer.pins(targets);
   }
   function choose(i){
+    if(loading)return;
     settings=false;selected=i;error.textContent='';render();
     if(current())viewer.center(current());
   }
@@ -135,29 +146,33 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
   }
   function media(type,p,caption,key=type){
     const line=node('div',undefined,form);line.className='ed-tour-media';
-    const options=[{value:'',label:'Sin archivo'}];
-    for(const e of editor.library.imports)if(tour.media[type](e.name))options.push({value:e.id,label:e.name});
+    const entries=[{value:'',label:key==='cover'?'Automática':'Sin archivo'}];
+    for(const e of editor.library.imports)if(tour.media[type](e.name))entries.push({value:e.id,label:e.name});
     const cover=key==='image'&&p.poster;
-    if(cover)options.push({value:':hall',label:'Sala principal · imagen incluida'});
-    const file=select(line,caption,options,cover?':hall':p[key]||'');
-    file.name='point-'+type;
+    if(cover)entries.push({value:':hall',label:'Sala principal · imagen incluida'});
+    const file=select(line,caption,entries,cover?':hall':p[key]||'');
+    file.name='point-'+(key==='cover'?key:type);
     file.onchange=()=>{
       mixer?.stopPreview();
-      if(cover && file.value===':hall'){delete p.image;p.poster=cover;return;}
+      if(cover && file.value===':hall'){delete p.image;p.poster=cover;pins();return;}
       if(key==='image')delete p.poster;
       if(file.value)p[key]=file.value;else delete p[key];
+      if(key==='cover'||cover)render();else if(key==='image'||key==='video')pins();
     };
     const upload=node('input',undefined,line);
-    upload.type='file';upload.hidden=true;upload.name='import-'+type;
+    upload.type='file';upload.hidden=true;upload.name='import-'+(key==='cover'?key:type);
     upload.accept={image:'.jpg,.jpeg,.png,.webp',video:'.mp4,.webm',audio:'.mp3,.ogg,.wav,.aac,.m4a,.flac'}[type];
     add(line,'Subir',()=>upload.click());
-    upload.onchange=async()=>{
-      const asset=upload.files[0];
-      if(!asset||loading)return;
-      if(!tour.media[type](asset.name))return showError(Error('Formato no admitido. Usa '+upload.accept));
+    upload.onchange=()=>{if(upload.files[0])saveAsset(()=>upload.files[0]);};
+    if(key==='cover')add(form,'Usar encuadre actual como portada',()=>saveAsset(()=>viewer.cover()),'ed-tour-shoot');
+    async function saveAsset(read){
+      if(loading)return;
       try{
         loading=apply.disabled=places.disabled=options.disabled=form.inert=true;
         error.textContent='Importando…';
+        const asset=await read();
+        if(!dialog.open)return;
+        if(!tour.media[type](asset.name))throw Error('Formato no admitido. Usa '+upload.accept);
         if(key==='asset'&&mixer){
           if(asset.size>24*1024*1024)throw Error('Selecciona un audio de hasta 24 MiB.');
           await mixer.decodeClip(await asset.arrayBuffer());
@@ -167,9 +182,51 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
         if(!dialog.open)return;
         if(key==='image')delete p.poster;
         p[key]=entry.id;error.textContent='';render();
+        if(key==='cover')hint.textContent='Portada guardada en la biblioteca · '+p.title;
       }catch(e){showError(e);}
       finally{loading=apply.disabled=places.disabled=options.disabled=form.inert=false;}
-    };
+    }
+  }
+  function designPanel(){
+    const stop=source(),style=tour.appearance(stop.appearance);
+    node('strong','Diseño de esta vista',form);
+    function change(key,value){
+      style[key]=value;stop.appearance={...style};
+      if(key==='marker')render();
+      else previews.style(overlay,style);
+      status.textContent='';
+    }
+    function choice(key,label,values){
+      const input=select(form,label,Object.entries(values).map(([value,label])=>({value,label})),String(style[key]));
+      input.name='tour-'+key;
+      input.onchange=()=>change(key,key==='size'?Number(input.value):input.value);
+    }
+    choice('marker','Accesos a otros espacios',{photo:'Foto del destino',arrow:'Flecha sobre el suelo'});
+    choice('captions','Nombres de los puntos',{auto:'Destinos y etiquetas',focus:'Al señalar · destinos visibles en táctil',always:'Siempre visibles'});
+    choice('size','Tamaño de las fotos',{48:'Pequeño',60:'Mediano',76:'Grande'});
+    choice('tray','Miniaturas del carrusel',{tiles:'Tarjetas panorámicas',round:'Círculos'});
+    const palette=node('div',undefined,form);palette.className='ed-tour-palette';
+    const tint=field(palette,'Color de realce',style.accent,'color');
+    tint.name='tour-accent';
+    tint.oninput=()=>change('accent',tint.value);
+    for(const [name,color] of [['Menta','#8bf5d2'],['Cielo','#6ecaff'],['Cobre','#fcac61'],['Granate','#a72431'],['Blanco','#ffffff']]){
+      const swatch=add(palette,'',()=>{tint.value=color;tint.oninput();});
+      swatch.title=name;swatch.setAttribute('aria-label',name);swatch.style.backgroundColor=color;
+    }
+    const bar=node('div',undefined,form);bar.className='ed-tour-actions';
+    const copy=add(bar,'Aplicar a todas',()=>{
+      for(const row of rows)row.appearance={...style};
+      status.textContent='Diseño aplicado a '+rows.length+' paradas. Se conservan las portadas y los accesos individuales.';
+    });
+    copy.disabled=rows.length===1;
+    add(bar,'Restablecer',()=>{delete stop.appearance;render();});
+    const status=node('small','',form);status.setAttribute('role','status');
+    media('image',stop,'Portada de esta parada','cover');
+    const sample=node('div',undefined,form);sample.className='ed-tour-cover';
+    sample.setAttribute('aria-label','Miniatura de '+stop.title);
+    node('span',stop.title,sample);
+    previews.bind(sample,stop);
+    node('small','Aparece en el carrusel y en los accesos que llevan aquí. Elige Automática para usar la foto o el vídeo del recorrido.',form);
   }
   function settingsPanel(){
     const stop=source();
@@ -254,6 +311,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     hint.textContent=p?'Arrastra para mirar · Pulsa la foto para mover el punto':'Arrastra para mirar · Pulsa una puerta u objeto para añadir un punto';
     const actions=node('div',undefined,form);actions.className='ed-tour-actions';
     node('strong','Puntos · '+source().points.length,actions);
+    if(p)add(actions,'Diseño',()=>{choose(-1);sidebar.scrollTop=0;});
     add(actions,'+ Nuevo',()=>choose(-1),'primary');
     if(source().points.length){
       const list=select(form,'Punto activo',[{value:'-1',label:'Nuevo punto'},...source().points.map((item,i)=>({
@@ -265,6 +323,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       node('p','Marca la posición en la foto y elige si quieres llevar al visitante a otra vista o abrir una ficha.',form);
       fields(form,source(),'zone','Planta o zona',48).placeholder='Ej. Planta 2 · Apartamento B';
       add(form,'Mostrar vista inicial',()=>viewer.center(initial(source())));
+      designPanel();
       return;
     }
     const kind=select(form,'Tipo de punto',Object.entries(tour.types).filter(([k])=>k!=='link'||rows.length>1).map(([value,label])=>({value,label})),p.kind);
@@ -285,6 +344,9 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       const target=select(form,'Destino',rows.filter(s=>s!==source()).map(s=>({value:s.id,label:s.title})),p.to);
       target.name='point-to';target.onchange=()=>{p.to=target.value;delete p.arrival;render();};
       title.placeholder=destination().title;
+      const marker=select(form,'Diseño del acceso',[{value:'',label:'Usar diseño de la vista'},{value:'photo',label:'Foto del destino'},{value:'arrow',label:'Flecha sobre el suelo'}],p.marker||'');
+      marker.name='point-marker';
+      marker.onchange=()=>{if(marker.value)p.marker=marker.value;else delete p.marker;render();};
       add(form,'Elegir vista de llegada',()=>openPhoto(true),'arrival');
       if(p.arrival){
         node('small','Llegada a '+p.arrival.yaw+'° / '+p.arrival.pitch+'°',form);
@@ -314,7 +376,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     const angles=node('div',undefined,form);angles.className='ed-tour-angles';
     number(angles,p,'yaw','Dirección °',-180,180);
     number(angles,p,'pitch','Altura °',-85,85);
-    if(p.kind==='link')number(angles,p,'turn','Flecha °',-180,180);
+    if(p.kind==='link'&&(p.marker||tour.appearance(source().appearance).marker)==='arrow')number(angles,p,'turn','Flecha °',-180,180);
     add(form,'Eliminar punto',()=>{source().points.splice(selected,1);choose(-1);},'danger');
   }
   openPhoto(false);

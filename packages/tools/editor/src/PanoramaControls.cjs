@@ -206,7 +206,7 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   locate.className='ed-tour-location';
   const coordinates=node('p','',detail);
   const info=node('p','',detail);
-  node('p','Coloca accesos, tarjetas y audioguías. Abre «Ambiente y RV» en la vista para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
+  node('p','Personaliza accesos, portadas y carrusel en «Diseño de esta vista». Abre «Ambiente y RV» en la vista para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
   let index=0,loading=false,cloudViews=()=>[];
   function selectStop(event){
     if(loading)return;

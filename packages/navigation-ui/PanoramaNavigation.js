@@ -1,4 +1,5 @@
 import tour from '../project-model/shared/panorama-tour.cjs';
+import previews from './TourPreviews.cjs';
 import PanoramaLocation from './PanoramaLocation.js';
 import PanoramaCards,{element} from './PanoramaCards.js';
 
@@ -27,6 +28,7 @@ function button(parent,label,icon,fn,style){
 
 export default class PanoramaNavigation {
   constructor(owner,unlock) {
+    this.previews=new previews.TourPreviews();
     this.owner=owner;this.unlock=unlock;
     const root=this.root=element('section',document.body,undefined,'st-pano-ui');
     root.hidden=true;
@@ -38,6 +40,7 @@ export default class PanoramaNavigation {
     const name=element('span',this.title);
     this.count=element('small',name);
     this.label=element('strong',name);this.label.setAttribute('aria-live','polite');
+    const expand=element('i',this.title,undefined,'st-pano-expand');expand.setAttribute('aria-hidden','true');
     this.next=button(bar,'Siguiente','next',()=>this.step(1),'st-pano-next');
     this.leave=button(bar,'Salir del recorrido','exit',()=>owner.exit());
     const actions=element('div',root,undefined,'st-pano-actions');
@@ -65,7 +68,28 @@ export default class PanoramaNavigation {
     element('span',this.guide,'Audioguía');
     const drawer=this.drawer=element('aside',root,undefined,'st-pano-drawer');
     const tabs=element('div',drawer,undefined,'st-pano-tabs');
-    this.list=element('div',drawer,undefined,'st-pano-list');
+    this.zones=element('div',drawer,undefined,'st-pano-zones');
+    this.zones.setAttribute('aria-label','Filtrar por zona');
+    const rail=this.rail=element('div',drawer,undefined,'st-pano-rail');
+    const scroll=delta=>this.list.scrollBy({left:delta*this.list.clientWidth*.83,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    this.before=button(rail,'Ver paradas anteriores','prev',()=>scroll(-1));
+    this.list=element('div',rail,undefined,'st-pano-list');
+    this.after=button(rail,'Ver más paradas','next',()=>scroll(1));
+    this.list.onscroll=()=>this.track();
+    this.resize=new ResizeObserver(()=>{
+      const current=this.list.children[this.index];
+      if(this.list.clientWidth&&current&&!current.hidden){
+        const row=current.getBoundingClientRect(),list=this.list.getBoundingClientRect();
+        this.list.scrollLeft+=row.left-list.left+(row.width-list.width)/2;
+      }
+      this.track();
+    });
+    this.resize.observe(this.list);
+    for(const strip of [this.list,this.zones])strip.addEventListener('wheel',e=>{
+      if(!e.deltaX&&strip.scrollWidth>strip.clientWidth&&!e.ctrlKey){
+        e.preventDefault();strip.scrollLeft+=e.deltaY*(e.deltaMode===1?18:1);
+      }
+    },{passive:false});
     this.points=element('div',drawer,undefined,'st-pano-points');
     this.tabs=['Paradas','En esta vista'].map((text,i)=>{
       const tab=button(tabs,text,null,()=>this.tab(i));tab.textContent=text;return tab;
@@ -138,7 +162,10 @@ export default class PanoramaNavigation {
     this.cards.close();
     this.pointers.clear();this.stage.replaceChildren();
     this.index=index;this.stops=stops;this.location.set(stops,index);
-    const stop=stops[index];
+    const stop=stops[index],style=tour.appearance(stop.appearance);
+    this.previews.reset(this.previews.library!==this.owner.ctx.editor?.library);
+    this.previews.library=this.owner.ctx.editor?.library;
+    this.previews.style(this.root,style);
     this.count.textContent=(stop.zone||'360°')+'  ·  '+(index+1)+' / '+stops.length;
     this.label.textContent=stop.title;
     this.title.setAttribute('aria-label',stop.title+'. Ver paradas y puntos');
@@ -150,19 +177,34 @@ export default class PanoramaNavigation {
       b.title=(delta===1?'Siguiente':'Anterior')+' · '+stops[tour.link(index,delta,stops.length)].title;
       b.setAttribute('aria-label',b.title);
     }
-    this.list.replaceChildren();
-    stops.forEach(({title,zone},i)=>{
-      const row=button(this.list,title,null,()=>{this.toggle(false);if(i!==index)this.owner.move(i);});
+    this.list.replaceChildren();this.zones.replaceChildren();
+    const zoneOf=s=>s.zone||'Sin zona';
+    const choices=[...new Set(stops.map(zoneOf))];
+    this.filters=choices.length>1?[null,...choices].map(zone=>{
+      const text=zone||'Todas';
+      const filter=button(this.zones,text,null,()=>this.filter(zone));
+      filter.textContent=text;filter.zone=zone;
+      return filter;
+    }):[];
+    stops.forEach((s,i)=>{
+      const row=button(this.list,s.title,null,()=>{this.toggle(false);if(i!==index)this.owner.move(i);});
+      row.zone=zoneOf(s);
       row.setAttribute('aria-current',i===index?'step':'false');
-      element('small',row,String(i+1).padStart(2,'0'));
-      const entry=element('span',row,title);
-      if(zone)element('small',entry,zone);
+      const pic=element('div',row,undefined,'st-pano-slide');
+      element('b',pic,String(i+1).padStart(2,'0'));
+      const entry=element('span',row,s.title);
+      if(s.zone)element('small',entry,s.zone);
+      this.previews.bind(pic,s);
     });
+    this.filter(null);
     this.points.replaceChildren();
     this.pins=points.map(p=>{
       const action=()=>{this.toggle(false);this.owner.select(p);};
       const pin=button(this.stage,p.title,p.kind,action,'st-pano-pin');
       pin.dataset.kind=p.kind;
+      pin.removeAttribute('title');
+      const image=previews.subject(p,p.preview||stops[p.target],style);
+      this.previews.bind(pin,image,p.arrival);
       if(p.kind==='link'){
         pin.style.setProperty('--turn',(p.turn||0)+'deg');
         pin.style.setProperty('--tilt',Math.min(58,Math.max(18,55+p.pitch*.63))+'deg');
@@ -173,6 +215,7 @@ export default class PanoramaNavigation {
         const number=document.createElement('b');number.textContent=pin.dataset.stop;label.prepend(number);
       }
       const row=button(this.points,p.title,p.kind,action);
+      this.previews.bind(row,image,p.arrival);
       const caption=element('span',row,p.title);
       element('small',caption,p.enterLevel?'Portal de nivel':tour.types[p.kind]);
       return pin;
@@ -180,8 +223,21 @@ export default class PanoramaNavigation {
     this.tabs[1].disabled=!points.length;
     this.tab(0);this.toggle(false);
   }
+  track(){
+    const {scrollLeft,scrollWidth,clientWidth}=this.list;
+    this.before.disabled=scrollLeft<=1;
+    this.after.disabled=scrollWidth-clientWidth-scrollLeft<2;
+  }
+  filter(zone){
+    for(const button of this.filters)button.setAttribute('aria-pressed',String(zone===button.zone));
+    for(const row of this.list.children)row.hidden=zone!==null&&row.zone!==zone;
+    this.list.scrollLeft=0;
+    this.track();
+  }
   tab(i){
-    this.list.hidden=i!==0;this.points.hidden=i===0;
+    this.zones.hidden=i!==0||!this.filters.length;
+    this.rail.hidden=i!==0;this.points.hidden=i===0;
+    if(!i&&!this.drawer.hidden)this.track();
     this.tabs.forEach((b,n)=>b.setAttribute('aria-selected',String(n===i)));
   }
   toggle(open){
@@ -189,7 +245,11 @@ export default class PanoramaNavigation {
     this.location.mini.hidden=open;
     if(!open)this.location.invalidate();
     this.drawer.hidden=!open;this.title.setAttribute('aria-expanded',String(open));
-    if(open&&!this.list.hidden)this.list.children[this.index]?.scrollIntoView?.({block:'nearest'});
+    if(open){
+      this.tab(0);this.filter(null);this.zones.scrollLeft=0;
+      this.list.children[this.index]?.scrollIntoView?.({block:'nearest',inline:'center'});
+      this.track();
+    }
   }
   setVideo(video){
     this.video=video;this.film.hidden=!video;
@@ -228,6 +288,7 @@ export default class PanoramaNavigation {
   }
   dispose(){
     window.removeEventListener('keydown',this.key,true);
+    this.resize.disconnect();this.previews.reset(true);
     this.location.dispose();this.cards.dispose();this.root.remove();
     document.body.classList.remove('st-pano-focus');
   }

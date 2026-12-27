@@ -6,7 +6,7 @@ import {loadPanorama,panoramaSphere} from '../../../../packages/render-three/src
 // arrival angles and transition logic. Never put example stops in the gallery.
 export class PhotoWalk {
   constructor(ctx){
-    this.ctx=ctx;this.stops=samples.route();this.serial=0;
+    this.ctx=ctx;this.stops=samples.route().map(({asset,...stop})=>({...stop,gallery:stop.id}));this.serial=0;
   }
   async visit(index){
     const {ctx}=this,nav=ctx.panoramaTour,serial=++this.serial;

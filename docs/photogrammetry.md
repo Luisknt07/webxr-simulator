@@ -31,6 +31,18 @@ Para llegar a una imagen concreta desde una esfera o puerta, elige el nivel y su
 
 Termina con **Aplicar entorno** y **Guardar**. Usa **Probar** para verificar la visita.
 
+### Personalizar el recorrido desde cada vista
+
+En **Biblioteca → Recorridos y portales**, selecciona un nivel, pulsa **Editar 360°** y abre **Editar puntos y vistas 360°**.
+
+1. En **Punto activo** elige **Nuevo punto** o pulsa **Diseño** si estás editando un acceso. Escribe la **Planta o zona**. Los nombres repetidos agrupan las paradas en el mismo filtro del carrusel.
+2. En **Diseño de esta vista**, elige foto de destino o flecha, tamaño de las fotos, color de realce, visibilidad de los nombres y carrusel de tarjetas o círculos. **Aplicar a todas** copia solo estas opciones. Cada parada conserva sus imágenes, portada y enlaces.
+3. Selecciona una puerta o un acceso para cambiar su **Diseño del acceso** individual. **Elegir vista de llegada** determina hacia dónde mirará el visitante. La opción de flecha permite girarla para indicar el sentido del recorrido.
+4. Para una portada personalizada, gira y amplía la vista y pulsa **Usar encuadre actual como portada**. Se guarda un recorte central en JPEG en la biblioteca, sin botones ni marcadores. También puedes subir una imagen o elegir una existente. Si vuelves a **Automática**, las escenas incluidas usan su miniatura y las fotos o vídeos 360° propios usan una proyección de la vista inicial o de llegada. En vídeo se usa el primer fotograma disponible.
+5. Pulsa **Guardar puntos → Aplicar entorno → Guardar**. En **Probar**, abre el nombre de la vista en la barra inferior. Desliza las miniaturas o filtra por zona. **En esta vista** también permite abrir fichas y destinos fuera del campo visual.
+
+En pantalla táctil se mantienen visibles los nombres de destino. En RV se usan la distancia, el tamaño y las etiquetas de **Ambiente y RV**. Si la imagen de un acceso aún no está lista, el icono sigue disponible. Las miniaturas se calculan bajo demanda en el dispositivo. Las portadas elegidas se incluyen al exportar una ruta vinculada a un gemelo `.stwin`.
+
 ## Identificar y personalizar las tres visitas
 
 En **Inicio → Recorridos 3D** o **Ver galería** elige una miniatura. Cada una abre un lugar distinto.

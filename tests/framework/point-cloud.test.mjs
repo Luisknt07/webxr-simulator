@@ -659,11 +659,12 @@ test('portable twin keeps exactly the used files once and remaps every resource 
   v.ambience={source:'file',asset:'track'};
   env.pointCloud.grade={contrast:.3};
   env.tour360[1].points=[{kind:'link',to:'entrance',yaw:0,pitch:1}];
-  const imports=[...p.imports,{id:'track',path:'guide.mp3'},{id:'other',path:'secret.jpg'}];
+  env.tour360[0].cover='hero';
+  const imports=[...p.imports,{id:'hero',path:'hero.webp'},{id:'track',path:'guide.mp3'},{id:'other',path:'secret.jpg'}];
   const library={imports,getURL:e=>'data:application/octet-stream,'+e.id};
   const file=await twin.pack(env.pointCloud,env.tour360,library);
   const pkg=await twin.open(file);
-  assert.equal(pkg.files.length,4);
+  assert.equal(pkg.files.length,5);
   assert(!pkg.files.some(f=>f.name==='secret.jpg'));
   const entries=await Promise.all(pkg.files.map(async f=>({id:'new-'+await f.text(),path:f.name})));
   const {pointCloud:scan,tour360}=pkg.restore(entries);
@@ -671,6 +672,7 @@ test('portable twin keeps exactly the used files once and remaps every resource 
   assert.equal(scan.views[0].photo.asset,'new-pic');
   assert.equal(scan.views[0].cards[1].audio,'new-track');
   assert.equal(scan.views[0].ambience.asset,'new-track');
+  assert.equal(tour360[0].cover,'new-hero');
   assert.equal(tour360[1].asset,'new-out');assert.equal(tour360[1].points[0].to,'entrance');
   assert.equal(v.cards[0].image,'pic');
   for(const bad of [file.slice(0,-1),new Blob([file,'x']),new Blob(['STWIN01\n',new Uint8Array(36)])])

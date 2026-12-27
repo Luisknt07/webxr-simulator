@@ -29,7 +29,7 @@ function marker(action) {
   return mesh;
 }
 
-function drawMarker(mesh,label) {
+function drawMarker(mesh,label,photo,accent) {
   const {map}=mesh.material, canvas=map.image, pen=canvas.getContext('2d');
   const action=mesh.userData.panoramaAction;
   pen.textBaseline='alphabetic';
@@ -38,27 +38,36 @@ function drawMarker(mesh,label) {
   pen.strokeStyle='#e3fff7';pen.fillStyle='#092732';
   pen.shadowBlur=16;pen.shadowColor='#061822aa';pen.shadowOffsetY=5;
   const destination=action==='next'||action==='prev';
-  if(destination){
-    pen.save();pen.translate(256,108);pen.scale(1.16,.78);pen.translate(-256,-108);
-    pen.beginPath();pen.arc(256,108,99,0,Math.PI*2);
-    pen.fillStyle='#0e323cbb';pen.fill();pen.strokeStyle='#abffdc';pen.lineWidth=4;pen.stroke();
-  }
-  pen.beginPath();pen.arc(256,108,88,0,Math.PI*2);pen.fill();pen.stroke();
-  pen.shadowBlur=pen.shadowOffsetY=0;
-  pen.beginPath();pen.arc(256,108,73,0,Math.PI*2);
-  pen.fillStyle=action==='next'?'#90efd5':'#143f4d';pen.fill();
-  pen.lineWidth=15;pen.strokeStyle=action==='next'?'#092732':'#effffa';
-  pen.beginPath();
-  if(action!=='prev' && action!=='next'){
-    pen.fillStyle='#ffdf92';pen.font='bold 104px system-ui';pen.textAlign='center';
-    pen.fillText(action==='audio'?'♫':action==='video'?'▶':action==='web'?'↗':action==='image'?'▧':'i',256,142);
-  } else {
-    pen.translate(256,108);pen.rotate((mesh.userData.point.turn||0)*rad);pen.translate(-256,-108);
-    for(const dy of [-17,17]){
-      pen.moveTo(217,108+dy+14);pen.lineTo(256,108+dy-14);pen.lineTo(295,108+dy+14);
+  if(photo){
+    pen.save();
+    pen.beginPath();pen.arc(256,108,92,0,Math.PI*2);
+    pen.fillStyle='#092732';pen.fill();pen.lineWidth=9;pen.strokeStyle=accent;pen.stroke();
+    pen.clip();pen.shadowBlur=0;
+    pen.drawImage(photo,(photo.width-photo.height)/2,0,photo.height,photo.height,164,16,184,184);
+    pen.restore();pen.shadowBlur=pen.shadowOffsetY=0;
+  }else{
+    if(destination){
+      pen.save();pen.translate(256,108);pen.scale(1.16,.78);pen.translate(-256,-108);
+      pen.beginPath();pen.arc(256,108,99,0,Math.PI*2);
+      pen.fillStyle='#0e323cbb';pen.fill();pen.strokeStyle='#abffdc';pen.lineWidth=4;pen.stroke();
     }
+    pen.beginPath();pen.arc(256,108,88,0,Math.PI*2);pen.fill();pen.stroke();
+    pen.shadowBlur=pen.shadowOffsetY=0;
+    pen.beginPath();pen.arc(256,108,73,0,Math.PI*2);
+    pen.fillStyle=action==='next'?'#90efd5':'#143f4d';pen.fill();
+    pen.lineWidth=15;pen.strokeStyle=action==='next'?'#092732':'#effffa';
+    pen.beginPath();
+    if(action!=='prev' && action!=='next'){
+      pen.fillStyle='#ffdf92';pen.font='bold 104px system-ui';pen.textAlign='center';
+      pen.fillText(action==='audio'?'♫':action==='video'?'▶':action==='web'?'↗':action==='image'?'▧':'i',256,142);
+    } else {
+      pen.translate(256,108);pen.rotate((mesh.userData.point.turn||0)*rad);pen.translate(-256,-108);
+      for(const dy of [-17,17]){
+        pen.moveTo(217,108+dy+14);pen.lineTo(256,108+dy-14);pen.lineTo(295,108+dy+14);
+      }
+    }
+    pen.stroke();if(destination)pen.restore();pen.setTransform(1,0,0,1,0,0);
   }
-  pen.stroke();if(destination)pen.restore();pen.setTransform(1,0,0,1,0,0);
   mesh.userData.caption=0;
   if(!label){map.needsUpdate=true;return;}
   pen.font='bold 42px system-ui,sans-serif';pen.textAlign='center';pen.textBaseline='middle';
@@ -282,6 +291,7 @@ export default class PanoramaTour {
     this.active=true;this.busy=false;this.hovered.clear();
     this.stops=stops;this.index=index;this.base=0;this.sphere=sphere;
     this.background=tour.audioTrack(stop.ambience);
+    this.look=tour.appearance(stop.appearance);
     this.settings={...tour.immersive(stop.xr),...this.preferences};
     if(sphere&&this.ctx.vrMode&&pending&&this.settings.keepHeading&&!pending.arrival)this.base=previousBase;
     this.xr.reset();this.press=null;
@@ -358,7 +368,10 @@ export default class PanoramaTour {
         if(!mesh.visible)continue;
         const focused=focusedMarkers.has(mesh)||this.xr.aim===mesh;
         const label=this.settings.labels==='always'||(focused&&this.settings.labels==='focus')?point.title:'';
-        if(mesh.userData.drawn!==label){drawMarker(mesh,label);mesh.userData.drawn=label;}
+        const pin=this.ui.pins[i];
+        if(!pin.tourCover)this.ui.previews.request(pin);
+        const key=(pin.tourCover?'photo':'icon')+label;
+        if(mesh.userData.drawn!==key){drawMarker(mesh,label,pin.tourCover,this.look.accent);mesh.userData.drawn=key;}
         mesh.rotation.set(pitch,-azimuth,0,'YXZ');
         mesh.scale.setScalar((focused ? .82 : .7)*this.settings.size);
       }else{
@@ -375,6 +388,8 @@ export default class PanoramaTour {
           const x=((1+p.x)*50).toFixed(3),y=((1-p.y)*50).toFixed(3);
           if(x!==pin.px){
             pin.style.left=x+'%';pin.px=x;
+            const side=p.x>.36?'left':p.x<-.36?'right':'center';
+            if(pin.dataset.side!==side)pin.dataset.side=side;
             pin.style.setProperty('--label-shift',clampLabel(p.x)+'vw');
           }
           if(y!==pin.py){pin.style.top=y+'%';pin.py=y;}
@@ -400,7 +415,7 @@ export default class PanoramaTour {
     this.background=this.sphere=null;this.ambientMix=1;this.preferences={};
     this.press=null;this.hovered.clear();
     this.xr.reset();this.ui.location.hide();this.ui.cards.close();this.ui.show(false,false);
-    this.ui.chrome=false;
+    this.ui.chrome=false;this.ui.previews.reset(true);
     this.setZoom(this.homeZoom);
     this.ctx.raycontrol.deactivateState(stateName);
     this.group.parent?.remove(this.group);

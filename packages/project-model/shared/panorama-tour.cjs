@@ -20,6 +20,15 @@ const catalog=Object.freeze([
   ...samples.tours.map(item=>({id:item.sphere,title:item.name,url:samples.url(samples.media.get(item.sphere).path)})),
   ...samples.route().map((item,i)=>({id:item.id,title:item.title,url:samples.url(samples.photos[i])}))
 ].map(item=>Object.freeze(item)));
+const appearanceDefaults=Object.freeze({marker:'photo',captions:'auto',size:60,accent:'#8bf5d2',tray:'tiles'});
+function appearance(value=appearanceDefaults){
+  if(!value || typeof value!=='object'||Array.isArray(value))throw Error('Revisa el diseño del recorrido.');
+  const {marker,captions,size,accent,tray}={...appearanceDefaults,...value};
+  if(!['photo','arrow'].includes(marker)||!['auto','always','focus'].includes(captions)||
+    ![48,60,76].includes(size)||typeof accent!=='string'||!/^#[0-9a-f]{6}$/i.test(accent)||!['tiles','round'].includes(tray))
+    throw Error('Revisa el diseño del recorrido.');
+  return {marker,captions,size,accent,tray};
+}
 function source(row){
   if(row.gallery===undefined)return {asset:id(row.asset),...(row.movie?{movie:true}:{})};
   if(row.asset!==undefined||row.movie||!catalog.some(item=>item.id===row.gallery))
@@ -80,6 +89,8 @@ function normalize(value) {
     const stop={...source(row),title:text(row.title,60,true),heading:angle(row.heading,-180,180,0),
       yaw:angle(row.yaw,-180,180,12),pitch:angle(row.pitch,-75,75,-10)};
     if(row.id!==undefined)stop.id=row.id;
+    if(row.cover!==undefined)stop.cover=id(row.cover);
+    if(row.appearance!==undefined)stop.appearance=appearance(row.appearance);
     if(row.geo!==undefined)stop.geo=geo.location(row.geo);
     if(row.xr!==undefined)stop.xr=immersive(row.xr);
     if(row.ambience!==undefined)stop.ambience=ambience(row.ambience);
@@ -98,6 +109,7 @@ function validateFiles(stops,files){
     const accepts=stop.movie?media.video:supported;
     if(stop.gallery!==undefined)source(stop);
     else if(!accepts(files.get(stop.asset)))throw Error(stop.movie?'Falta un vídeo 360° del recorrido.':'Falta una imagen del recorrido 360°.');
+    if(stop.cover&&!supported(files.get(stop.cover)))throw Error('Falta la portada de «'+stop.title+'».');
     validateMedia(stop,files);
   }
 }
@@ -175,4 +187,4 @@ function group(room,stops,route,userId){
   return peers;
 }
 module.exports={presence,group,backgrounds,audioTrack,immersive,gallery:Object.freeze(gallery),limit,maxPoints,types,media,normalize,validateFiles,supported,checkSize,website,
-  link,point,offset,editable,remove,resolve,arrival,catalog,replaceSource,galleryRoute,appendCopies};
+  appearance,link,point,offset,editable,remove,resolve,arrival,catalog,replaceSource,galleryRoute,appendCopies};

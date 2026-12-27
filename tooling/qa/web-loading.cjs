@@ -614,6 +614,7 @@ async function checkPhotoWalk(b,mobile){
   await b.until(()=>b.evaluate('document.getElementById("menu-photos").offsetWidth>0'),'Falta la visita fotográfica.');
   await b.evaluate('document.getElementById("menu-photos").click()');
   await reached('plaza');
+  await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-pin[data-photo][data-kind=link]:not([hidden])")'),'No se generó la miniatura del interior.');
   for(const id of ['nave','plaza']){
     await click('.st-pano-pin[data-kind=link]:not([hidden])');
     await reached(id);
@@ -677,6 +678,8 @@ async function checkPanoramaTour(b,mobile) {
   await click('.st-pano-actions button');
   await reached(4);
   await click('.st-pano-current');
+  await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-slide[data-photo]")'),'Faltan las miniaturas de la galería.');
+  await b.evaluate('document.querySelector(".st-pano-list button:last-child").scrollIntoView({block:"nearest",inline:"nearest"})');
   await click('.st-pano-list button:last-child');
   await reached(9);
   await click('.st-pano-next');

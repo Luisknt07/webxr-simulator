@@ -1,4 +1,5 @@
 import test from 'node:test';
+import previews from '../../packages/navigation-ui/TourPreviews.cjs';
 import behaviors from '../../modules/logistica-industrial/contracts/behaviors.js';
 import {museumTour} from '../../modules/turismo/functions/museo/TourStops.js';
 import assert from 'node:assert/strict';
@@ -7,6 +8,55 @@ import geo from '../../packages/project-model/shared/panorama-geo.cjs';
 import tour from '../../packages/project-model/shared/panorama-tour.cjs';
 import {validateDocument} from '../../apps/api/server/validation.js';
 import studio from '../../packages/project-model/shared/studio-document.js';
+
+test('Tour design survives asset validation, round trips and copying without sharing styles',()=>{
+  const doc=project(),rows=tour.editable(route);
+  const design={marker:'arrow',accent:'#9a1831',tray:'round',captions:'focus',size:76};
+  Object.assign(rows[0],{appearance:design,cover:'front'});
+  rows[0].points[0].marker='photo';
+  doc.studio.environments[0].tour360=rows;
+  doc.imports.push({id:'front',path:'cover.webp'});
+  const saved=validateDocument(doc,x=>x).studio.environments[0].tour360;
+  assert.deepEqual(saved[0].appearance,design);
+  assert.equal(saved[0].cover,'front');
+  assert.equal(tour.resolve(saved,0)[0].marker,'photo');
+  assert.equal(saved[1].appearance,undefined);
+  assert.equal(tour.appearance().marker,'photo');
+  tour.appendCopies(saved,saved);
+  saved[2].appearance.accent='#000000';
+  assert.equal(saved[0].appearance.accent,design.accent);
+  assert.equal(saved[2].points[0].to,saved[3].id);
+  for(const bad of [null,[],{accent:'url(test)'},{marker:'wrong'},{tray:'x'},{size:-1},{captions:2}]){
+    assert.throws(()=>tour.normalize([{...route[0],appearance:bad}]),/diseño/);
+  }
+  rows[0].points[0].marker='url';
+  assert.throws(()=>tour.normalize(rows),/flecha/);
+  delete rows[0].points[0].marker;
+  doc.imports[2].path='cover.webm';
+  assert.throws(()=>validateDocument(doc,x=>x),/portada/);
+  doc.imports.pop();
+  assert.throws(()=>validateDocument(doc,x=>x),/portada/);
+});
+
+test('Previews wrap across the seam, respect pitch, select the arrival and use only project or catalog files',()=>{
+  const out=new Uint8Array(4),pixels=new Uint8Array(8*4*4);
+  for(let i=0;i<32;i++)pixels[4*i]=i;
+  const point=(yaw,pitch)=>{previews.project(pixels,8,4,out,1,1,yaw,pitch);return out[0];};
+  assert.equal(point(0,0),20);
+  assert.equal(point(180,0),16);
+  assert.equal(point(-180,0),16);
+  assert.equal(point(-90,0),18);
+  assert.equal(point(0,80),4);
+  assert.equal(point(0,-80),28);
+  const arrival={yaw:14,pitch:38};
+  const library={getEntry:id=>({id,name:id+'.jpg'}),getURL:e=>'/local/'+e.id};
+  assert.deepEqual(previews.describe(route[1],library,arrival),{url:'/local/stop-b',movie:false,pose:arrival});
+  assert.deepEqual(previews.describe({...route[1],cover:'front'},library,arrival),{url:'/local/front'});
+  assert.equal(previews.describe({gallery:'panorama2'}).url,'projects/smarttwin/previews/original-panorama2.png');
+  assert.equal(previews.describe({url:'https://example.org/test'}),undefined);
+  assert.equal(previews.subject({kind:'link',marker:'arrow'},route[1],tour.appearance()),null);
+  assert.equal(previews.subject({kind:'link'},route[1],tour.appearance()),route[1]);
+});
 
 const route = [
   {asset:'stop-a', title:'Entrada'},

@@ -30,6 +30,10 @@ function files(catalog) {
     ...new Set(Object.keys(themes).map(id => ambience(id).ambientSound)),
     ...effects.map(id => 'ogg/' + id + '.ogg'), 'spray_brush.png', 'tweets.json'];
   if (assets.some(file => !/^(?:paintings\/|ogg\/)?[\w.-]+\.(?:glb|basis|jpg|png|ogg|json)$/.test(file))) throw Error('Invalid museum resource.');
-  return assets.map(file => 'modules/turismo/assets/' + file);
+  // The six stock previews are part of the hall's itinerary. Include only
+  // the native covers, never any authored stop, project or uploaded image.
+  const covers = require('../../../../packages/project-model/shared/panorama-tour.cjs').catalog
+    .filter(item => item.native !== undefined).map(item => item.preview);
+  return assets.map(file => 'modules/turismo/assets/' + file).concat(covers);
 }
 module.exports = {resources, files, ambience};

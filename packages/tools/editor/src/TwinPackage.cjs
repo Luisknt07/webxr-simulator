@@ -24,6 +24,7 @@ function references({pointCloud:scan,tour360},visit){
   ref(scan,'surface');ref(scan,'panorama');
   for(const stop of [...scan.views,...(tour360||[])]){
     if(stop.asset)ref(stop,'asset');
+    if(stop.cover)ref(stop,'cover');
     ref(stop.photo,'asset',samples.media.has(stop.photo?.asset));
     ref(stop.ambience,'asset');
     for(const card of stop.cards||stop.points||[])for(const key of ['image','video','audio'])
