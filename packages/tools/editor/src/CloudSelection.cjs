@@ -178,7 +178,7 @@ function projection(mode,up,extent,yaw=.57,pitch=.42){
 
 // Copy surviving binary vertex records verbatim, independent of the display
 // budget. Dropping vertices from a mesh would invalidate its face indices.
-async function filteredPLY(source,meta,state,signal,progress=()=>{}){
+async function filteredPLY(source,meta,state,signal,progress=()=>{},byteLimit=Infinity){
   signal.throwIfAborted();
   const {get,size}=await openSource({...source,signal});
   if(meta.bytes!==undefined&&size!==meta.bytes)throw Error('El archivo cambió. Abre de nuevo el recorrido.');
@@ -214,6 +214,7 @@ async function filteredPLY(source,meta,state,signal,progress=()=>{}){
       if(used!==p)block.copyWithin(used,p,p+width);
       kept++;used+=width;
     }
+    if(kept*width>byteLimit)throw Error('Selección muy grande para crear una malla. Reduce la caja.');
     if(used)parts.push(new Blob([block.subarray(0,used)]));
     progress(end/count);
   }

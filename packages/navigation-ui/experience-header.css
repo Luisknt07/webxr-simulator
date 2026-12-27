@@ -560,6 +560,15 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-volumes input{font:inherit;background:#0a1e28;color:inherit;border:1px solid #51717f;border-radius:7px;padding:8px 5px}
 .scan-volumes button[aria-pressed=true]{background:#97edd8;color:#10232e}
 .scan-volumes small{line-height:1.4}
+.scan-volumes .volume-build{border-color:#79d8c6;background:#195552;color:#effffc}
+.scan-volumes .mesh-tools{padding:10px;border:1px solid #67cfc655;border-radius:12px;background:#061c27}
+.scan-volumes .mesh-tools[hidden]{display:none}
+.scan-volumes .mesh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
+.scan-volumes .mesh-grid button{min-width:0}
+.scan-volumes .mesh-status{color:#c0f5e9}
+.scan-volumes .mesh-tools button{margin-top:0}
+.scan-viewport.mesh-open>footer{display:none}
+.scan-viewport.mesh-open .scan-stage:after{display:none}
 .scan-fields input[type=range]{margin:0;width:100%;padding:0;accent-color:#90eed3;min-height:27px}
 .scan-fields details button{width:100%;margin-top:6px}
 @media(max-width:760px){

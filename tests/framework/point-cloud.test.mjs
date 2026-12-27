@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import captureSurface from '../../packages/scene-capture/CaptureSurface.cjs';
+import {reconstruct,refineColors,edgeHint} from '../../packages/tools/editor/src/ScanMesh.mjs';
+import meshEdit from '../../packages/tools/editor/src/ScanMeshControls.cjs';
 import geometry from '../../packages/tools/editor/src/CloudSelection.cjs';
 import twin from '../../packages/tools/editor/src/TwinPackage.cjs';
 import {MotionResolution,developUniforms,syncDevelop} from '../../packages/render-three/src/ScanDevelop.mjs';
@@ -1023,9 +1025,126 @@ test('cleanup finds separate 3D islands, protects connected samples and undoes t
   assert.deepEqual(geometry.islands(points,edit.coverage),[candidates[0]]);
 });
 
+function meshPanel({gaussian=true,step=30}={}){
+  const position=[],color=[],splat=[];
+  for(const z of [-.14,.14])for(let y=0;y<=step;y++)for(let x=0;x<=step;x++){
+    const u=x/step-.5,v=y/step-.5;
+    if(Math.abs(u)<.15&&v<.17)continue;
+    position.push(u,v,z);color.push(x*5,y*5,178);
+    splat.push(.02,.02,.004,.9,1,0,0,0);
+  }
+  return {...frame([1000000,0,-.14],[1000001,1,.14]),count:position.length/3,
+    position:Float32Array.from(position),color:Uint8Array.from(color),
+    gaussian:gaussian?Float32Array.from(splat):undefined};
+}
+const meshState={volume:{kind:'object',label:'Puerta',size:[1,1,1],center:[0,0,0],yaw:0,views:3,support:25},
+  clip:cloud.full,cuts:[]};
+
+test('surface nets preserve two observed layers, a doorway and the original survey offset',()=>{
+  for(const gaussian of [true,false]){
+    const s=meshPanel({gaussian}),m=reconstruct(s,s,meshState);
+    const {positions:p,triangles:t,colors}=m;
+    assert.deepEqual(m.center,[0,0,0]);assert.equal(m.scale,1);
+    assert.equal(m.components,2);assert(t.length>6000);assert.equal(p.length,colors.length);
+    const edges=new Set();
+    for(let i=0;i<t.length;i+=3){
+      const [a,b,c]=t.subarray(i,i+3);
+      for(const [u,v] of [[a,b],[b,c],[c,a]]){
+        assert(u*3<p.length&&u!==v);
+        assert(Math.abs(Math.abs(p[3*u+2])-.14)<1e-5);
+        assert.equal(p[3*u+2],p[3*v+2]);
+        assert(!(Math.abs(p[3*u])<.08&&p[3*u+1]<.08));
+        const key=u+','+v;
+        assert(!edges.has(key));edges.add(key);
+      }
+    }
+    const state={...meshState,clip:[.05,0,0,1,1,1],cuts:[[.72,.4,0,.8,.9,1]]};
+    const clipped=reconstruct(s,s,state).positions;
+    assert(clipped.length<p.length);
+    for(let i=0;i<clipped.length;i+=3){
+      assert(clipped[i]>=-.450001);
+      assert(!(clipped[i]>.22001&&clipped[i]<.29999&&clipped[i+1]>-.09999&&clipped[i+1]<.39999));
+    }
+  }
+});
+
+test('the 3D eraser is reversible and removes orphan vertices and source photos from GLB copies',async()=>{
+  const s=meshPanel(),m=reconstruct(s,s,meshState);
+  const cut=meshEdit.trim(m,[[.3,0,.14,.18]]);
+  assert(cut.triangles.length<m.triangles.length);
+  assert.equal(new Set(cut.triangles).size,cut.positions.length/3);
+  assert.equal(meshEdit.trim(m,[]),m);
+  assert.throws(()=>meshEdit.objectGlb(meshEdit.trim(m,[[0,0,0,1]]),'Todo','y'),/vacía/);
+  const bytes=Buffer.from(await meshEdit.objectGlb(cut,'Puerta','z').arrayBuffer());
+  assert.equal(bytes.readUInt32LE(0),0x46546c67);
+  assert.equal(bytes.readUInt32LE(8),bytes.length);
+  const end=20+bytes.readUInt32LE(12),doc=JSON.parse(bytes.toString('utf8',20,end));
+  assert(!doc.images&&!doc.textures);assert.equal(doc.nodes[0].name,'Puerta');
+  assert.equal(doc.nodes[0].extras.relativeScale,true);
+  assert.equal(doc.nodes[0].extras.observedVertices,0);
+  const primitive=doc.meshes[0].primitives[0],a=doc.accessors[primitive.attributes.POSITION];
+  assert.equal(doc.accessors[primitive.attributes.COLOR_0].count,a.count);
+  assert.equal(a.count,cut.positions.length/3);
+  const xyz=new Float32Array(bytes.buffer,bytes.byteOffset+end+8+doc.bufferViews[a.bufferView].byteOffset,a.count*3);
+  for(let i=0;i<xyz.length;i+=3){
+    assert.equal(xyz[i],cut.positions[i]);assert.equal(xyz[i+1],cut.positions[i+2]);assert.equal(xyz[i+2],-cut.positions[i+1]);
+    assert(Math.hypot(xyz[i]-.3,xyz[i+2],xyz[i+1]-.14)>.18);
+  }
+  assert.equal(doc.accessors[primitive.indices].count,cut.triangles.length);
+  const wide=meshEdit.objectGlb({...cut,triangles:Uint32Array.from(cut.triangles)},'Ancha','y');
+  const data=Buffer.from(await wide.arrayBuffer());
+  const spec=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)));
+  assert.equal(spec.accessors[spec.meshes[0].primitives[0].indices].componentType,5125);
+});
+
+test('a one-sided crop suggests an outward adjustment in the rotated box frame without changing a mask',()=>{
+  const item={...meshState.volume,yaw:90};
+  const samples={position:new Float32Array(120)};
+  for(let i=0;i<40;i++)samples.position[3*i+2]=-.48;
+  const hint=edgeHint(samples,[0,0,0],1,item);
+  assert.equal(hint.edge,'X+');assert.equal(hint.percent,100);
+  assert.equal(hint.patch.size[0],1.32);
+  assert(Math.abs(hint.patch.center[2]+.16)<1e-7);
+  assert.deepEqual(item.size,[1,1,1]);assert.deepEqual(item.center,[0,0,0]);
+  assert.equal(edgeHint(samples,[0,0,0],1,{...item,mask:{enabled:true}}),undefined);
+  for(let i=0;i<20;i++)samples.position[3*i+2]=.48;
+  assert.equal(edgeHint(samples,[0,0,0],1,item),undefined);
+});
+
+test('calibrated colours reject occlusions, contradictory pixels, behind-camera points and extra photo decodes',async()=>{
+  const mesh={positions:Float32Array.of(0,0,0, 0,0,-.3, .25,0,0, 0,0,2),scale:1,center:[0,0,0],step:.01,
+    colors:new Uint8Array(12).fill(60)};
+  const view={pos:[0,0,1],right:[1,0,0],up:[0,1,0],lens:[1,1]};
+  let calls=0;
+  await refineColors(mesh,Array.from({length:8},()=>({...view})),async()=>{
+    calls++;
+    const data=new Uint8Array(64*64*4);
+    for(let i=0;i<data.length;i+=4)data.set([80,75,65,255],i);
+    data.set([255,255,255,255],4*(32*64+40));
+    return {width:64,height:64,data};
+  });
+  assert.equal(calls,3);assert.equal(mesh.painted,1);
+  assert(mesh.colors[0]>60&&mesh.colors[0]<80);
+  assert.deepEqual(mesh.colors.slice(3),new Uint8Array(9).fill(60));
+  const before=mesh.colors.slice();
+  await refineColors(mesh,[view],async()=>undefined);
+  assert.equal(mesh.painted,0);assert.deepEqual(mesh.colors,before);
+});
+
+test('mesh generation rejects lines and insufficient evidence instead of returning a closed box',()=>{
+  const s=meshPanel({gaussian:false});
+  s.position.fill(0);
+  assert.throws(()=>reconstruct(s,s,meshState),/continua/);
+  for(let i=0;i<s.count;i++)s.position[3*i]=i/s.count-.5;
+  assert.throws(()=>reconstruct(s,s,meshState),/continua/);
+});
+
 test('oriented scan selections round-trip as data-only edits across the project and .stwin',async()=>{
   const p=project(),env=p.studio.environments[0];
-  const item={kind:'object',center:[.2,-.1,0],size:[.4,.3,.1],yaw:90,label:'Mesa de apoyo',locked:true,visible:false,views:6,support:44};
+  const item={kind:'object',center:[.2,-.1,0],size:[.4,.3,.1],yaw:90,label:'Mesa de apoyo',locked:true,visible:false,views:6,support:44,
+    mesh:{detail:'fine',cleanup:true,smooth:1,erase:[[.15,0,0,.03]]}};
+  for(const bad of [{detail:'8k'},{photos:'yes'},{cleanup:1},{smooth:-1},{erase:[[0,0,0,0]]},{erase:Array(65).fill([0,0,0,.1])},{erase:[[NaN,0,0,.1]]}])
+    assert.throws(()=>cloud.volume({...item,mesh:{...item.mesh,...bad}}));
   env.pointCloud.volumes=[{...item,extra:'discard'}];
   const saved=validateDocument(p,v=>v).studio.environments[0];
   assert.deepEqual(saved.pointCloud.volumes,[item]);
@@ -1073,6 +1192,7 @@ test('filtered PLY copies every kept source record including unsampled vertices,
     const source=new Blob([header,bytes]),meta=await parsePly(Buffer.concat([header,bytes]),2);
     const settings={clip:[.15,0,0,.76,1,1],cuts:[[.35,0,0,.55,1,1]]};
     const controller=new AbortController(),signal=controller.signal;
+    await assert.rejects(geometry.filteredPLY({file:source},meta,settings,signal,()=>{},12),/Reduce la caja/);
     const file=await geometry.filteredPLY({file:source},meta,settings,signal);
     const out=Buffer.from(await file.arrayBuffer());
     assert.equal((await parsePly(out)).count,4);

@@ -4,14 +4,15 @@ const cloud=require('../../../project-model/shared/point-cloud.cjs');
 const {node,action}=require('../../../navigation-ui/TourMapDialog.cjs');
 const {download}=require('../../../scene-capture/CaptureSurface.cjs');
 const {filteredPLY}=require('./CloudSelection.cjs');
+const {editMesh}=require('./ScanMeshControls.cjs');
 
 // Work on a tour draft. Only Save tour commits the boxes, never the source PLY.
-module.exports=function editObjects({options,data,url,getEngine,prepare}){
+module.exports=function editObjects({options,data,url,getEngine,prepare,importFile}){
   const panel=node(options,'details',undefined,'scan-volumes');
   const title=node(panel,'summary');
   const fields=node(panel,'div',undefined,'scan-fields');
   const items=data.volumes;
-  let current=0,isolated=false,exporting,disposed=false;
+  let mesh,current=0,isolated=false,exporting,disposed=false;
   const undo=[];
   function preview(){
     const engine=getEngine();
@@ -20,13 +21,14 @@ module.exports=function editObjects({options,data,url,getEngine,prepare}){
   }
   function hide(){
     if(!panel.open)return;
-    isolated=false;panel.open=false;preview();
+    mesh?.dispose();mesh=null;isolated=false;panel.open=false;preview();
   }
   function snapshot(){
     undo.push([structuredClone(items),current]);
     if(undo.length>24)undo.shift();
   }
   function refresh(){
+    mesh?.dispose();mesh=null;
     const engine=getEngine(),item=items[current];
     fields.replaceChildren();
     title.textContent='Objetos del escaneo · '+items.length;
@@ -60,6 +62,9 @@ module.exports=function editObjects({options,data,url,getEngine,prepare}){
       filter.setAttribute('aria-pressed',String(item.mask.enabled));filter.disabled=item.locked;
       node(fields,'small','La silueta cruza '+item.mask.views+' fotos. Aísla el objeto para revisarla. El filtro permanece fijo al ajustar la caja.');
     }
+    if(panel.open)mesh=editMesh({fields,item,engine,url,data,prepare,update,importFile,restore:preview,
+      expand(patch){if(update(patch)){refresh();mesh?.build();}}
+    });
     const name=node(node(fields,'label','Nombre'),'input');
     Object.assign(name,{name:'volume-label',value:item.label,maxLength:60,disabled:item.locked});
     const notice=node(fields,'small','');
@@ -68,7 +73,9 @@ module.exports=function editObjects({options,data,url,getEngine,prepare}){
     function update(patch){
       try{
         const value=cloud.volume({...item,...patch});
-        snapshot();undoButton.disabled=false;Object.assign(item,value);preview();
+        snapshot();undoButton.disabled=false;Object.assign(item,value);
+        if(patch.center||patch.size||'yaw' in patch)mesh?.invalidate();
+        if(!patch.mesh&&!patch.label)preview();
         notice.textContent='Guarda el recorrido para conservar los cambios.';
         list.selectedOptions[0].textContent=(current+1)+' · '+item.label;
       }catch{
@@ -146,5 +153,5 @@ module.exports=function editObjects({options,data,url,getEngine,prepare}){
     refresh();
   };
   refresh();
-  return {hide,refresh,dispose(){disposed=true;panel.ontoggle=null;exporting?.abort();}};
+  return {hide,refresh,dispose(){disposed=true;mesh?.dispose();panel.ontoggle=null;exporting?.abort();}};
 };

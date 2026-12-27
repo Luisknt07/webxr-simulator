@@ -980,13 +980,13 @@ export class Photogrammetry {
       // A full panorama covers the viewport. Skip sorting and shading the
       // underlying scan, and never let the delayed point mix erase a photo.
       const cover=this.photoStops?.coversViewport||!!this.exhibits?.media.sphere;
-      if(!cover||!this.stage.dataset.gaussians)this.gaussians?.update();
+      if(this.world.visible&&(!cover||!this.stage.dataset.gaussians))this.gaussians?.update();
       this.simulation.render(frame,cover,now);
       this.recording?.rendered(cover?'panorama':this.stage.dataset.layer==='photo'?'foto':
         this.stage.dataset.gaussians?'gaussianas':this.surface?.ready&&this.surface.group.visible?'malla':'puntos');
       if(!frame)this.exhibits?.render();
       this.dirty=false;
-      this.refineAt=!this.simulation.visible&&!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.points.visible&&this.uniforms.smoothPoints.value&&
+      this.refineAt=!this.simulation.visible&&!cover&&!frame&&!this.photoStops?.mesh.visible&&this.canBlend&&this.world.visible&&this.points.visible&&this.uniforms.smoothPoints.value&&
         this.drawn&&!this.selectionBox?.visible&&!this.outlines.some(box=>box.visible)&&this.canvas.width*this.canvas.height<4000000?now+180:0;
     }else if(this.refineAt&&now>=this.refineAt){
       this.refineAt=0;

@@ -12,7 +12,7 @@ const museumFiles = require('../../modules/turismo/functions/museo/public-assets
 const depthFiles = require('../../tooling/build/scan-depth-assets.cjs');
 const tourFiles = require('../../packages/project-model/shared/tour-samples.cjs').files;
 const decoders = ['basis_transcoder.js','basis_transcoder.wasm','draco_decoder.js','draco_wasm_wrapper.js','draco_decoder.wasm'].map(name=>'packages/render-three/vendor/'+name);
-const compiled = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mobile-scan.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js']};
+const compiled = {'public-viewer': ['viewer.js', 'camera-scanner.js', 'scan-twin.js', 'scan-renderer.js', 'scan-motion.js', 'scan-depth.js', 'local-video.js', 'demo-shared.js', 'museum-scene.js', 'demo-scene.js', 'industrial-area-light-data.js'], 'core-empty': ['core-empty.js'], workspace: ['bundle.js', 'scenario-library.js', 'mobile-scan.js', 'mesh-optimizer-worker.js', 'collision-worker.js', 'cad-worker.js', 'point-cloud-worker.js', 'scan-mesh-worker.js']};
 const demoPhotos = ['demo-carton-natural','demo-carton-blue','demo-crate'].map(sku=>'modules/logistica-industrial/assets/wms/'+sku+'.webp');
 const materialFolder = 'modules/logistica-industrial/assets/materials/pbr/';
 const controlStyles = [

@@ -99,6 +99,19 @@ function volume(input){
     item.mask={bits:m.bits,views:m.views,enabled:m.enabled!==false,center:vector(m.center,3,-2,2),
       size:vector(m.size,3,1e-7,4),yaw:number(m.yaw,-360,360)};
   }
+  if(input.mesh!==undefined){
+    const m=input.mesh;
+    check(m&&['fine','normal'].includes(m.detail)&&[0,1,3].includes(m.smooth)&&
+      typeof m.cleanup==='boolean'&&Array.isArray(m.erase)&&m.erase.length<=64,'Revisa los ajustes de la malla.');
+    // The brush stays in scan coordinates when the user refits the volume.
+    const erase=Array.from(m.erase,v=>{
+      const stroke=vector(v,4,-2,2);
+      check(stroke[3]>0&&stroke[3]<=1,'Radio de borrado no válido.');
+      return stroke;
+    });
+    check(m.photos===undefined||typeof m.photos==='boolean');
+    item.mesh={detail:m.detail,smooth:m.smooth,cleanup:m.cleanup,erase,...(m.photos===false?{photos:false}:{})};
+  }
   return item;
 }
 const maskSide=24;

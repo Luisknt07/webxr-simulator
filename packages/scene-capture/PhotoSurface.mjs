@@ -168,22 +168,32 @@ export function surfaceGlb(group,textures){
       min[k%3]=Math.min(min[k%3],m.positions[k]);max[k%3]=Math.max(max[k%3],m.positions[k]);
     }
     const p=doc.accessors.push({bufferView:append(m.positions,34962),componentType:5126,count:m.count,type:'VEC3',min,max})-1;
-    const uv=doc.accessors.push({bufferView:append(m.uv,34962),componentType:5126,count:m.count,type:'VEC2'})-1;
-    const indices=doc.accessors.push({bufferView:append(m.triangles,34963),componentType:5123,count:m.triangles.length,type:'SCALAR'})-1;
-    doc.images.push({bufferView:append(textures[i]),mimeType:textures[i].type==='image/png'?'image/png':'image/jpeg'});
-    doc.textures.push({source:i});
-    doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},
-      pbrMetallicRoughness:{baseColorTexture:{index:i},metallicFactor:0,roughnessFactor:1}});
-    const attributes={POSITION:p,TEXCOORD_0:uv};
+    const attributes={POSITION:p};
+    const pbrMetallicRoughness={metallicFactor:0,roughnessFactor:1};
+    if(m.vertexRGB){
+      // Mesh colours come from the scan in sRGB. glTF expects linear values.
+      const rgb=Float32Array.from(m.vertexRGB,v=>{
+        const c=v/255;
+        return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+      });
+      attributes.COLOR_0=doc.accessors.push({bufferView:append(rgb,34962),componentType:5126,count:m.count,type:'VEC3'})-1;
+    }else{
+      attributes.TEXCOORD_0=doc.accessors.push({bufferView:append(m.uv,34962),componentType:5126,count:m.count,type:'VEC2'})-1;
+      const source=doc.images.push({bufferView:append(textures[i]),mimeType:textures[i].type==='image/png'?'image/png':'image/jpeg'})-1;
+      pbrMetallicRoughness.baseColorTexture={index:doc.textures.push({source})-1};
+    }
+    const indices=doc.accessors.push({bufferView:append(m.triangles,34963),componentType:m.triangles.BYTES_PER_ELEMENT===4?5125:5123,count:m.triangles.length,type:'SCALAR'})-1;
+    doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},pbrMetallicRoughness});
     if(m.observed?.length===m.count){
       // Aligned glTF scalar per vertex, including both sides of texture seams.
       attributes._OBSERVED=doc.accessors.push({bufferView:append(Float32Array.from(m.observed),34962),
         componentType:5126,count:m.count,type:'SCALAR'})-1;
     }
     doc.meshes.push({primitives:[{attributes,indices,material:i}]});
-    doc.nodes.push({name:'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs.map(k=>k+1),fused:m.fused||undefined,support:m.support?.map(k=>k+1),sector:m.detailPatch?m.detailPatch.region+1:undefined,neuralAssistance:m.neural?true:undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
+    doc.nodes.push({name:m.objectLabel||'Vista '+(m.index+1),mesh:i,extras:{relativeScale:true,photos:m.refs?.map(k=>k+1),fused:m.fused||undefined,support:m.support?.map(k=>k+1),sector:m.detailPatch?m.detailPatch.region+1:undefined,neuralAssistance:m.neural?true:undefined,observedVertices:m.measured,estimatedVertices:Number.isInteger(m.measured)?m.count-m.measured:undefined}});
     doc.scenes[0].nodes.push(i);
   }
+  if(!doc.images.length){delete doc.images;delete doc.textures;}
   doc.buffers.push({byteLength:size});
   const json=new TextEncoder().encode(JSON.stringify(doc));
   const pad=(4-json.length%4)%4,length=json.length+pad;

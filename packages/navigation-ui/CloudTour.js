@@ -481,7 +481,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     geometry.disabled=true;
   }
   if(edit&&editObjects&&data.volumes?.length){
-    objectPanel=editObjects({options,data,url,getEngine:()=>ready&&!failed?engine:null,
+    objectPanel=editObjects({options,data,url,importFile,getEngine:()=>ready&&!failed?engine:null,
       prepare(){stop();director.close();media.close();setWalk(false);}});
   }
   const movement=node(options,'details',undefined,'scan-movement');
@@ -622,7 +622,7 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     }
   },'scan-export');
   download.disabled=true;
-  function change(key,val){data[key]=val;if(key==='up')refreshReceipt?.();engine?.update();}
+  function change(key,val){data[key]=val;if(key==='up'){objectPanel?.hide();refreshReceipt?.();}engine?.update();}
   let save,add;
   if(edit){
     add=action(options,'+ Guardar vista actual',()=>{
