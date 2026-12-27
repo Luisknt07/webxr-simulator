@@ -25,10 +25,14 @@ function trim(mesh,erase){
     }
   }
   const xyz=new Float32Array(count*3),rgb=new Uint8Array(count*3);
-  for(let i=0;i<remap.length;i++)if(remap[i]>=0)for(let k=0;k<3;k++){
-    xyz[remap[i]*3+k]=p[i*3+k];rgb[remap[i]*3+k]=colors[i*3+k];
+  const origin=mesh.origin&&new Uint8Array(count);
+  for(let i=0;i<remap.length;i++)if(remap[i]>=0){
+    if(origin)origin[remap[i]]=mesh.origin[i];
+    for(let k=0;k<3;k++){
+      xyz[remap[i]*3+k]=p[i*3+k];rgb[remap[i]*3+k]=colors[i*3+k];
+    }
   }
-  return {...mesh,positions:xyz,colors:rgb,triangles:faces.slice(0,n)};
+  return {...mesh,origin,positions:xyz,colors:rgb,triangles:faces.slice(0,n)};
 }
 
 function objectGlb(mesh,label,up){
@@ -38,19 +42,25 @@ function objectGlb(mesh,label,up){
     const y=positions[i+1];positions[i+1]=positions[i+2];positions[i+2]=-y;
   }
   return surfaceGlb([{positions,count:positions.length/3,triangles:mesh.triangles,
-    vertexRGB:mesh.colors,objectLabel:label,measured:0}]);
+    vertexRGB:mesh.colors,objectLabel:label,measured:0,provenance:mesh.origin,neural:mesh.origin?.some(v=>v>0)}]);
 }
 
 function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore,expand}){
   if(engine.meta?.format!=='PLY')return;
   let worker,source,preview,object,busy=false,closed=false,brush=false,press;
+  let base,enhanced,markers,mark=false,adding=false,reason='';
   const {canvas,world}=engine,events=new AbortController();
   const viewport=canvas.closest('.scan-viewport');
   const calibrated=()=>data.up==='y'?data.views.filter(v=>v.lens&&v.photo&&!v.photo.sphere):[];
   const settings=()=>item.mesh||{detail:'fine',smooth:1,cleanup:true,erase:[]};
   const configure=patch=>!item.locked&&update({mesh:{...settings(),...patch}});
   const title=()=>item.mesh?'Reconstruir malla 3D':'Crear malla 3D';
-  const start=action(fields,title(),()=>busy?reset('Cálculo cancelado.'):build(),'volume-build');
+  const start=action(fields,title(),()=>{
+    if(!busy)return build();
+    if(!adding)return reset('Cálculo cancelado.');
+    worker?.terminate();worker=null;adding=busy=false;tools.hidden=false;
+    start.textContent='Cerrar malla';reason='Cálculo cancelado. Se conserva la malla base.';info();
+  },'volume-build');
   const feedback=node(fields,'small','Superficie estimada a escala relativa. La nube original se conserva.','mesh-status');
   feedback.setAttribute('role','status');
   const tools=node(fields,'div',undefined,'scan-fields mesh-tools');tools.hidden=true;
@@ -59,6 +69,7 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
   const modes=node(tools,'div',undefined,'scan-row');
   const compare=action(modes,'Ver puntos',()=>show(!object.visible),'mesh-compare');
   const wire=action(modes,'Triángulos',()=>{
+    if(mark){mark=false;draw();}
     object.material.wireframe=!object.material.wireframe;
     object.material.vertexColors=object.material.wireframe?THREE.NoColors:THREE.VertexColors;
     object.material.color.setHex(object.material.wireframe?0x70dfc5:0xffffff);
@@ -73,6 +84,24 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     if(fn)control.onchange=()=>{if(configure(fn(control.value)))build(true);};
     return control;
   }
+  const repair=action(tools,'Recuperar con IA',()=>{
+    if(item.locked)return;
+    if(!enhanced&&settings().neural){
+      if(configure({neural:false})){reason='';info();}
+      return;
+    }
+    if(!enhanced){adding=true;build(true,true);return;}
+    const active=source!==enhanced;
+    if(!configure({neural:active}))return;
+    source=active?enhanced:base;mark=false;paint(false);draw();
+  },'mesh-neural');
+  const audit=node(tools,'small',undefined,'mesh-review');
+  audit.setAttribute('role','status');
+  const highlight=action(tools,'Resaltar aportes de IA',()=>{
+    if(object.material.wireframe)wire.click();
+    mark=!mark;
+    draw();
+  },'mesh-highlight');
   const grid=node(tools,'div',undefined,'mesh-grid');
   select(grid,'Detalle','mesh-detail',[['normal','Normal'],['fine','Fino']],settings().detail,detail=>({detail}));
   select(grid,'Suavizado','mesh-smooth',[[0,'Sin suavizar'],[1,'Suave'],[3,'Intenso']],settings().smooth,v=>({smooth:Number(v)}));
@@ -118,12 +147,17 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     if(!model)paint(false);
     engine.dirty=true;
   }
+  function clearMarkers(){
+    if(!markers)return;
+    object.remove(markers);markers.geometry.dispose();markers.material.dispose();markers=null;
+  }
   function disposeObject(){
+    clearMarkers();
     if(object){
       engine.content.remove(object);object.geometry.dispose();object.material.dispose();
       object=null;world.visible=true;viewport.classList.remove('mesh-open');engine.dirty=true;
     }
-    paint(false);source=preview=null;
+    paint(false);source=preview=base=enhanced=null;mark=adding=false;reason='';
   }
   function reset(text){
     worker?.terminate();worker=null;busy=false;
@@ -141,7 +175,18 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
       grow.textContent='Ampliar borde '+edge;grow.disabled=item.locked;
     }
     if(source.painted!==undefined)feedback.textContent+=source.painted?
-      ' Color afinado en '+Math.round(100*source.painted/(source.positions.length/3))+' % de los vértices iniciales.':' Se conserva el color de la nube.';
+      ' Color afinado en '+Math.round(100*source.painted/(base.positions.length/3))+' % de los vértices iniciales.':' Se conserva el color de la nube.';
+    const active=source===enhanced;
+    repair.textContent=active?'Usar malla base':enhanced?'Aplicar mejora de IA':settings().neural?'Desactivar IA':'Recuperar con IA';
+    repair.setAttribute('aria-pressed',String(!!settings().neural));
+    repair.disabled=item.locked||(!settings().neural&&calibrated().length<2);
+    highlight.hidden=!active;highlight.setAttribute('aria-pressed',String(mark));
+    if(active){
+      const {views,holes,details,relief}=source.report;
+      audit.textContent='IA · '+views+' vistas · '+holes+' huecos reparados · '+number(details)+' vértices de detalle ('+number(relief)+' con relieve) antes del borrado. '+
+        (mark?'Dorado indica relleno y turquesa indica detalle. El GLB conserva los colores reales de la malla.':'Revisa las zonas estimadas antes de exportar.');
+    }else audit.textContent=reason||(calibrated().length<2?'Para recuperar zonas se necesitan al menos dos vistas calibradas y el eje Y vertical.':
+      enhanced?'Malla base. La mejora está disponible para comparar.':'Analiza hasta cuatro fotos en este equipo. Solo propone cambios con apoyo de varias vistas.');
     back.disabled=item.locked||!settings().erase.length;
     back.textContent='Deshacer borrado · '+settings().erase.length;
     save.disabled=!preview.triangles.length;
@@ -151,7 +196,16 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     preview=trim(source,settings().erase);
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.BufferAttribute(preview.positions,3));
-    geometry.setAttribute('color',new THREE.BufferAttribute(preview.colors,3,true));
+    const patches=[],colors=mark?preview.colors.slice():preview.colors;
+    if(mark)for(let i=0;i<preview.origin.length;i++){
+      const k=i*3;
+      if(preview.origin[i]===2){
+        colors.set([255,176,55],k);
+        patches.push(...preview.positions.subarray(k,k+3));
+      }else if(preview.origin[i]===1)colors.set([68,246,215],k);
+      else colors.fill(35+Math.round(.18*colors[k+1]),k,k+3);
+    }
+    geometry.setAttribute('color',new THREE.BufferAttribute(colors,3,true));
     geometry.setIndex(new THREE.BufferAttribute(preview.triangles,1));
     if(!object){
       object=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:THREE.VertexColors,side:THREE.DoubleSide}));
@@ -160,20 +214,31 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
       engine.content.add(object);
       wire.setAttribute('aria-pressed','false');
     }else{object.geometry.dispose();object.geometry=geometry;}
+    clearMarkers();
+    if(mark&&patches.length){
+      const dots=new THREE.BufferGeometry();
+      dots.setAttribute('position',new THREE.Float32BufferAttribute(patches,3));
+      markers=new THREE.Points(dots,new THREE.PointsMaterial({size:8,sizeAttenuation:false,
+        color:0xffae36,depthWrite:false}));
+      markers.renderOrder=object.renderOrder+1;
+      object.add(markers);
+    }
     info();show(true);
   }
-  function build(reuse=false){
+  function build(reuse=false,neural=!!item.mesh?.neural){
     if(object&&!reuse){reset('Vista cerrada. Se conservan los ajustes.');return;}
     prepare();busy=true;paint(false);tools.hidden=true;start.textContent='Cancelar cálculo';
     feedback.textContent='Reconstruyendo superficie…';
     const fail=text=>reset(text||'No se pudo preparar la malla.');
     try{
-      worker||=new Worker(new URL('scan-mesh-worker.js?v=1',document.baseURI));
+      worker||=new Worker(new URL('scan-mesh-worker.js?v=2',document.baseURI));
       const job=worker;
       worker.onerror=e=>{if(job===worker)fail(e.message);};
       worker.onmessage=({data:reply})=>{
         if(job!==worker||closed)return;
         if(reply.error)return fail(reply.error);
+        if(reply.depth){feedback.textContent='Estimando profundidad local · '+reply.depth.done+' de '+reply.depth.total+' fotos';return;}
+        if(reply.checking){feedback.textContent='Comprobando huecos y relieve…';return;}
         if(reply.painting){feedback.textContent='Contrastando color con las fotos…';return;}
         if(!reply.mesh){
           feedback.textContent=reply.progress===1?'Reconstruyendo superficie…':'Leyendo selección · '+Math.round(reply.progress*100)+' %';
@@ -181,7 +246,9 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
         }
         try{
           if(!item.mesh&&!item.locked)configure({});
-          source=reply.mesh;busy=false;draw();tools.hidden=false;start.textContent='Cerrar malla';
+          base=reply.mesh;enhanced=reply.enhanced;reason=reply.reason||'';mark=false;
+          if(adding&&enhanced&&!configure({neural:true}))enhanced=null;
+          source=enhanced||base;adding=busy=false;draw();tools.hidden=false;start.textContent='Cerrar malla';
           if(!reuse){
             const target=object.position.clone(),direction=new THREE.Vector3();
             if(preview.triangles.length){
@@ -199,13 +266,13 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
       const {clip,cuts}=data;
       const views=calibrated().map(({pos,lens,photo})=>{
         const row={pos,lens,right:photo.right,up:photo.up};
-        if(settings().photos!==false){
+        if(neural||settings().photos!==false){
           const url=engine.events.photoURL(photo.asset);
           if(url)row.url=new URL(url,document.baseURI).href;
         }
         return row;
       });
-      worker.postMessage({url:new URL(url,document.baseURI).href,meta:engine.meta,state:{clip,cuts,volume:item},views});
+      worker.postMessage({url:new URL(url,document.baseURI).href,meta:engine.meta,state:{clip,cuts,volume:item},views,repair:neural});
     }catch(e){fail(e.message);}
   }
   async function saveCopy(add){
@@ -234,7 +301,7 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     if(erase.length>=64){feedback.textContent='Límite de 64 borrados. Deshaz un trazo o ajusta la caja.';return;}
     const r=canvas.getBoundingClientRect(),ray=new THREE.Raycaster();
     ray.setFromCamera({x:(e.clientX-r.left)*2/r.width-1,y:1-(e.clientY-r.top)*2/r.height},engine.camera);
-    const hit=ray.intersectObject(object)[0];
+    const hit=ray.intersectObject(object,false)[0];
     if(!hit){feedback.textContent='Toca una zona visible de la malla.';return;}
     const point=world.worldToLocal(hit.point).toArray();
     const radius=Math.min(1,Math.max(source.step*1.3,Number(size.value))*source.scale);

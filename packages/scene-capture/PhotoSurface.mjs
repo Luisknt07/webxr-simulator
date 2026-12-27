@@ -184,6 +184,11 @@ export function surfaceGlb(group,textures){
     }
     const indices=doc.accessors.push({bufferView:append(m.triangles,34963),componentType:m.triangles.BYTES_PER_ELEMENT===4?5125:5123,count:m.triangles.length,type:'SCALAR'})-1;
     doc.materials.push({doubleSided:true,extensions:{KHR_materials_unlit:{}},pbrMetallicRoughness});
+    if(m.provenance?.length===m.count){
+      // 0 base mesh, 1 neural detail, 2 inferred interior. All relative.
+      attributes._STWIN_ORIGIN=doc.accessors.push({bufferView:append(Float32Array.from(m.provenance),34962),
+        componentType:5126,count:m.count,type:'SCALAR'})-1;
+    }
     if(m.observed?.length===m.count){
       // Aligned glTF scalar per vertex, including both sides of texture seams.
       attributes._OBSERVED=doc.accessors.push({bufferView:append(Float32Array.from(m.observed),34962),

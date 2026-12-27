@@ -566,6 +566,9 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .scan-volumes .mesh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
 .scan-volumes .mesh-grid button{min-width:0}
 .scan-volumes .mesh-status{color:#c0f5e9}
+.scan-volumes .mesh-neural{border-color:#76cbb9}
+.scan-volumes .mesh-review{color:#cbe6eb}
+.scan-volumes .mesh-tools button[hidden]{display:none}
 .scan-volumes .mesh-tools button{margin-top:0}
 .scan-viewport.mesh-open>footer{display:none}
 .scan-viewport.mesh-open .scan-stage:after{display:none}

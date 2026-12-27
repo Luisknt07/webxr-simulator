@@ -9,7 +9,7 @@ async function start(){
   ort.env.wasm.numThreads=1;
   ort.env.wasm.proxy=false;
   ort.env.wasm.wasmPaths=root;
-  const res=await fetch('models/depth-anything-v2-small-uint8.onnx',{credentials:'omit',redirect:'error'});
+  const res=await fetch('models/depth-anything-v2-small-uint8.onnx',{mode:'same-origin',credentials:'same-origin',redirect:'error'});
   if(!res.ok)throw Error('model');
   const bytes=await res.arrayBuffer();
   const digest=await crypto.subtle.digest('SHA-256',bytes);

@@ -110,7 +110,8 @@ function volume(input){
       return stroke;
     });
     check(m.photos===undefined||typeof m.photos==='boolean');
-    item.mesh={detail:m.detail,smooth:m.smooth,cleanup:m.cleanup,erase,...(m.photos===false?{photos:false}:{})};
+    check(m.neural===undefined||typeof m.neural==='boolean');
+    item.mesh={detail:m.detail,smooth:m.smooth,cleanup:m.cleanup,erase,...(m.photos===false?{photos:false}:{}),...(m.neural?{neural:true}:{})};
   }
   return item;
 }

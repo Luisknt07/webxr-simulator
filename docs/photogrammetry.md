@@ -185,6 +185,16 @@ El cálculo usa un trabajador de Studio bajo demanda, independiente de la visual
 
 Una superficie abierta puede indicar falta de cobertura, un recorte, transparencia o una discrepancia de profundidad. Prueba primero la caja completa y cambia el punto de vista. Si también faltan puntos en la nube, hacen falta nuevas vistas con solape. La malla no certifica medidas, estanqueidad ni superficies ocultas. Para validar dimensiones sigue el control físico independiente de la captura.
 
+### Recuperación local con IA
+
+En la vista de la malla pulsa **Recuperar con IA**. Usa una captura PLY con el eje Y vertical y fotos rectilíneas calibradas tomadas desde posiciones distintas. Studio escoge hasta cuatro fotos y estima su profundidad con Depth Anything V2 Small cuantizado. El modelo se carga bajo demanda desde el propio sitio. La inferencia se ejecuta en un proceso de trabajo del navegador con un lado mayor de 420 o 280 píxeles según el equipo. Las fotos se procesan localmente. El modelo no se entrena con tus capturas.
+
+- **Cancelar cálculo** conserva la base cuando inicias la recuperación desde ella. Si falta memoria, conectividad para cargar el modelo o compatibilidad del navegador, puedes seguir editando la malla base.
+- **Usar malla base** y **Aplicar mejora de IA** permiten comparar desde la misma cámara. **Resaltar aportes de IA** marca los rellenos en dorado y el detalle en turquesa. Parte del detalle mejora solo el color. El contador de relieve distingue los vértices que también modifican la forma. Los conteos corresponden al cálculo previo al borrador.
+- La calibración usa las muestras de la selección original. Se reserva uno de cada cinco bloques de 8 × 8 para comprobar la profundidad inversa. Se necesitan al menos 150 muestras de ajuste y 40 de control por vista. Se acepta una mediana de error relativo inferior al 3,5 % y un percentil 90 inferior al 10 %. Son controles internos frente a la nube a escala relativa.
+- Para proponer un relleno pequeño y cerrado se exigen dos vistas con paralaje, profundidad continua y colores compatibles en el interior. Se respetan los recortes y la silueta. El refinamiento divide aristas compartidas y limita el relieve local. Las posiciones de la malla base se conservan. Los huecos grandes, las zonas ocultas y los bordes abiertos requieren más cobertura. Revisa siempre las aberturas reales, en especial en vidrio y vegetación.
+- El proyecto y el archivo `.stwin` guardan la opción `mesh.neural` para recalcular al reconstruir. El **GLB** conserva el resultado concreto con sus colores y un atributo por vértice `_STWIN_ORIGIN` (0 para base, 1 para detalle y 2 para relleno). Las marcas de inspección, las fotografías y los mapas temporales quedan fuera del GLB. Para medir, usa referencias físicas independientes y fija antes la tolerancia de la captura.
+
 ### IA multivista en Studio
 
 Abre **Entorno → Fotogrametría → Crear recorrido desde fotos o vídeo**. Selecciona un ZIP del escáner, fotos de perspectiva o vídeo con desplazamiento. También puedes usar pasadas de dron. Las imágenes se envían al servidor de Studio al elegir **Procesar fotografías**. El visor de GitHub Pages solo realiza la previsualización local.

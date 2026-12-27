@@ -95,7 +95,14 @@ function diffuse(log,anchors,width,height){
 export function calibrateDepth(mesh,prediction){
   const raw=resample(mesh,prediction);
   if(!raw)return;
-  const anchors=measuredGrid(mesh),fit=[],test=[],{cols,rows}=mesh;
+  return calibrateDisparity(raw,measuredGrid(mesh),mesh.cols,mesh.rows);
+}
+
+// Mask whole blocks while fitting the scale, shift and spatial correction.
+// This test is shared by the live stereo grid and registered object samples.
+export function calibrateDisparity(raw,anchors,cols,rows){
+  if(raw?.length!==cols*rows||anchors?.length!==raw.length||raw.some(v=>!Number.isFinite(v)||v<0))return;
+  const fit=[],test=[];
   for(let k=0;k<anchors.length;k++)if(anchors[k]>0){
     const block=(Math.floor(k%cols/8)+3*Math.floor(k/cols/8))%5;
     (block?fit:test).push(k);

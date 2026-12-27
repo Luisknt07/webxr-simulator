@@ -330,11 +330,7 @@ export function edgeHint(samples,center,scale,{kind,mask,size,yaw,center:origin}
 
 // Convert the local, unit-width mesh back to the full cloud frame only
 // for clipping and preview. GLB copies keep an independent, centred pivot.
-export function reconstruct(samples,meta,state,eyes=[]){
-  const {volume,clip,cuts}=state;
-  const {detail='fine',smooth=1,cleanup=true}=volume.mesh||{};
-  const scale=samples.span/meta.span;
-  const center=samples.min.map((v,i)=>(v-meta.min[i])/meta.span+samples.extent[i]*scale/2-meta.extent[i]/2);
+export function meshBounds({center,scale},meta,{volume,clip,cuts}){
   const accept=cloud.volumeFilter(volume);
   const fraction=(v,k)=>clamp(v/Math.max(meta.extent[k],1e-7)+.5,0,1);
   const inside=(x,y,z)=>{
@@ -344,6 +340,24 @@ export function reconstruct(samples,meta,state,eyes=[]){
     const contains=q=>a>=q[0]&&b>=q[1]&&c>=q[2]&&a<=q[3]&&b<=q[4]&&c<=q[5];
     return contains(clip)&&!cuts.some(contains);
   };
+  // An explicit narrow cut between probes also prevents a repair.
+  if(cuts.length)inside.intersectsCut=points=>{
+    const min=[1,1,1],max=[0,0,0];
+    for(const p of points)for(let k=0;k<3;k++){
+      const v=fraction(center[k]+scale*p[k],k);
+      min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);
+    }
+    return cuts.some(box=>min.every((v,k)=>v<=box[k+3]&&max[k]>=box[k]));
+  };
+  return inside;
+}
+
+export function reconstruct(samples,meta,state,eyes=[]){
+  const {volume}=state;
+  const {detail='fine',smooth=1,cleanup=true}=volume.mesh||{};
+  const scale=samples.span/meta.span;
+  const center=samples.min.map((v,i)=>(v-meta.min[i])/meta.span+samples.extent[i]*scale/2-meta.extent[i]/2);
+  const inside=meshBounds({center,scale},meta,state);
   const cameras=eyes.map(eye=>eye.map((v,i)=>(v-center[i])/scale));
   const field=fieldOf(samples,detail,cameras);
   const mesh=compact(extract(field,inside),cleanup);
@@ -353,7 +367,7 @@ export function reconstruct(samples,meta,state,eyes=[]){
 
 // Project only calibrated pinhole cameras. Select a few complementary
 // views on a bounded sample before decoding any photos.
-function project({center,scale,positions:p},{pos,lens,right,up},stride,visit){
+export function project({center,scale,positions:p},{pos,lens,right,up},stride,visit){
   const [a,b,c]=up,[l,m,n]=right;
   const dx=b*n-c*m,dy=c*l-a*n,dz=a*m-b*l;
   for(let i=0;i<p.length;i+=3*stride){
@@ -366,16 +380,19 @@ function project({center,scale,positions:p},{pos,lens,right,up},stride,visit){
   }
 }
 
-function chooseViews(mesh,views){
+export function chooseViews(mesh,views,limit=3,distinct=false){
   const stride=Math.ceil(mesh.positions.length/12000),selected=[],used=new Uint8Array(Math.ceil(mesh.positions.length/(3*stride)));
-  while(selected.length<3){
+  while(selected.length<limit){
     let score=0,best;
     for(const view of views){
-      if(selected.includes(view))continue;
+      if(selected.includes(view)||distinct&&view.url&&selected.some(s=>s.url===view.url))continue;
+      const separation=distinct?selected.reduce((min,s)=>Math.min(min,Math.hypot(...view.pos.map((v,k)=>v-s.pos[k]))/mesh.scale),Infinity):Infinity;
+      if(separation<.015)continue;
       let gain=0;
       project(mesh,view,stride,(i,u,v,d,margin)=>{
         gain+=(.55+.45*margin)*(used[i/stride]? .12 : 1)*Math.min(3,mesh.scale/(view.lens[0]*d));
       });
+      gain*=Math.min(1,.25+separation*3);
       if(gain>score){score=gain;best=view;}
     }
     if(!best)break;
