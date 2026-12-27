@@ -29,9 +29,9 @@ function fixture(options = {}) {
         }
     }
     class Recorder {
-        static isTypeSupported(type) { return options.mime ? type === options.mime : type === 'video/webm;codecs=vp8'; }
+        static isTypeSupported(type) { return options.types ? options.types.includes(type) : options.mime ? type === options.mime : type === 'video/webm;codecs=vp8'; }
         constructor(stream, settings) {
-            if (options.recorderThrows) throw new Error('codec unavailable');
+            if (options.recorderThrows || options.badCodec === settings.mimeType) throw new Error('codec unavailable');
             this.stream = stream; this.settings = settings; this.mimeType = options.actualMime || settings.mimeType || 'video/webm'; this.state = 'inactive'; recorders.push(this);
         }
         start(slice) { if (options.startThrows) throw new Error('start failed'); this.slice = slice; this.state = 'recording'; }
@@ -114,12 +114,53 @@ test('video starts only after a real frame, captures only video and freezes outp
     f.controller.afterRender(); await start;
     const buffer=f.buffers[0],stream=f.streams[0],recorder=f.recorders[0];
     assert.equal(stream.fps,0); assert.equal(stream.track.requests,1); assert.equal(stream.getAudioTracks().length,0); assert.equal(recorder.slice,1000);
-    assert.deepEqual([buffer.width,buffer.height],[1920,1080]); assert.deepEqual([f.source().width,f.source().height],[2560,1440]);
+    assert.deepEqual([buffer.width,buffer.height],[2560,1440]); assert.deepEqual([f.source().width,f.source().height],[2560,1440]);
+    assert.equal(recorder.settings.videoBitsPerSecond,28000000);
     f.source().width=900; f.source().height=1600; f.advance(100); f.controller.afterRender();
-    assert.deepEqual([buffer.width,buffer.height],[1920,1080]); assert.deepEqual(buffer.draws[1].args,[0,0,900,1600,656.25,0,607.5,1080]);
+    assert.deepEqual([buffer.width,buffer.height],[2560,1440]); assert.deepEqual(buffer.draws[1].args,[0,0,900,1600,875,0,810,1440]);
     const result=await f.controller.stopRecording(); assert.equal(result.kind,'video'); assert.equal(result.frames,2); assert.equal(result.durationMs,100);
     assert.equal(result.mimeType,'video/webm;codecs=vp8'); assert.match(result.filename,/\.webm$/); assert.equal(outputs.length,1); assert(stream.track.stopped);
     assert.equal(stream.track.listenerCount(),0); assert.equal(f.timers.size,0); assert.equal(buffer.width,1); f.controller.dispose();
+});
+
+test('temporary recording budget is restored on completion, cancellation and failure',async()=>{
+    for(const reason of ['stop','cancel','no2d','startThrows']){
+        const calls=[];
+        const f=fixture({[reason]:true,controller:{graphics:{setVideoCapture:value=>calls.push(value)}}});
+        const started=f.controller.startRecording();
+        if(reason==='cancel')f.controller.cancel();else f.controller.afterRender();
+        if(reason==='stop'){await started;await f.controller.stopRecording();}
+        else await assert.rejects(started);
+        assert.deepEqual(calls,[true,false]);f.controller.dispose();
+    }
+});
+
+test('MP4 takes priority over WebM and keeps up to UHD without upscaling or rotating the source', async () => {
+    for (const [w,h,width,height,level,rate] of [
+        [7680,4320,3840,2160,'33',45], [1440,2560,1440,2560,'32',28],
+        [1920,1080,1920,1080,'28',16], [853,479,852,478,'28',6]
+    ]) {
+        const mime='video/mp4;codecs=avc1.6400'+level;
+        const f=fixture({types:['video/mp4','video/webm;codecs=vp8',mime]});
+        Object.assign(f.source(),{width:w,height:h});
+        assert.equal(f.controller.getState().recordingFormat,'MP4');
+        const start=f.controller.startRecording(); f.controller.afterRender();
+        assert.deepEqual(await start,{width,height,mimeType:mime});
+        assert.equal(f.recorders[0].settings.videoBitsPerSecond,rate*1000000);
+        const result=await f.controller.stopRecording();
+        assert.match(result.filename,/\.mp4$/);assert.equal(result.blob.type,mime);
+        f.controller.dispose();
+    }
+});
+
+test('an unavailable MP4 encoder falls back to the next working container with the correct extension', async () => {
+    const f=fixture({types:['video/mp4','video/webm'],badCodec:'video/mp4'});
+    const start=f.controller.startRecording();f.controller.afterRender();
+    assert.equal((await start).mimeType,'video/webm');
+    assert.equal(f.controller.getState().recordingFormat,'WebM');
+    const result=await f.controller.stopRecording();
+    assert.match(result.filename,/\.webm$/);assert.equal(f.streams.length,1);
+    assert(f.streams[0].track.stopped);f.controller.dispose();
 });
 
 test('the fallback video stream uses bounded frame rate and follows actual MP4 support', async () => {

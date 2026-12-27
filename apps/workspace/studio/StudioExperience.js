@@ -55,7 +55,7 @@ export default class StudioExperience {
     this.practiceCampaign=new PracticeCampaignHost(this);
     this.sceneToolbars=new Set();
     if(this.ctx.renderer&&this.ctx.renderer.domElement&&typeof this.ctx.renderer.domElement.getContext==='function'){
-      this.sceneCapture=new SceneCaptureController({getCanvas:()=>this.ctx.renderer.domElement,document,window,getContext:()=>this.captureContext(),label:()=>this.editor.currentProject&&this.editor.currentProject.name||'SMART-TWIN'});
+      this.sceneCapture=new SceneCaptureController({graphics:this.ctx.graphics,getCanvas:()=>this.ctx.renderer.domElement,document,window,getContext:()=>this.captureContext(),label:()=>this.editor.currentProject&&this.editor.currentProject.name||'SMART-TWIN'});
       this.ctx.sceneCapture=this.sceneCapture;this.ctx.mountSceneCaptureToolbar=host=>{const toolbar=new SceneCaptureToolbar({controller:this.sceneCapture,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();if(this.ctx.vehicleDriving&&this.ctx.vehicleDriving.resetInput)this.ctx.vehicleDriving.resetInput();}});toolbar.mount(host);return toolbar;};
     }
     this.originalEnter = editor.enter.bind(editor);

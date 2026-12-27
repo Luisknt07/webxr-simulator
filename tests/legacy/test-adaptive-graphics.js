@@ -13,6 +13,18 @@ function setup(options = {}) {
 }
 function feed(controller, seconds, dt = 1 / 60, frame) { for (let elapsed = 0; elapsed < seconds; elapsed += dt) controller.tick(dt, frame); }
 
+{
+  for (const options of [{}, {mode:'ultra'}, {mode:'balanced'}, {hints:{coarse:true}}, {hints:{deviceMemory:2}}]) {
+    const {controller,renderer}=setup(options);
+    controller.setViewport(1920,1080,2);
+    const before=renderer.ratio;
+    controller.setVideoCapture(true);
+    assert.equal(renderer.ratio, options.mode==='balanced'||options.hints ? before : 2);
+    controller.setVideoCapture(false);
+    assert.equal(renderer.ratio,before);
+    controller.dispose();
+  }
+}
 assert.equal(quality.initialTier({coarse: true}), 0); assert.equal(quality.initialTier({deviceMemory: 8, hardwareConcurrency: 8}), 1);
 assert.equal(quality.ceilingFor('auto', {deviceMemory: 2}), 1);
 for (const tier of quality.TIERS) {

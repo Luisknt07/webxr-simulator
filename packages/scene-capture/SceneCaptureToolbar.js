@@ -75,10 +75,10 @@ export default class SceneCaptureToolbar {
         this.photoButton.title = state.blockedReason || 'Guardar PNG de la vista 3D; sin menús ni controles.';
         this.photoButton.captureLabel.textContent = state.photoPending ? 'Capturando…' : 'Foto';
         this.recordButton.disabled = stopping || (!active && !state.canRecord);
-        this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : 'Grabar';
+        this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
         this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
         this.recordButton.setAttribute('aria-pressed', String(active));
-        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || 'Grabar solo la vista 3D; sin audio. Máximo ' + captureTimer(state.maxDurationMs) + '.';
+        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || 'Vista 3D sin audio ni menús. Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
         this.timer.hidden = !active; this.timer.textContent = captureTimer(state.elapsedMs);
         this.cancelButton.hidden = !active; this.cancelButton.disabled = stopping;
         const text = this.error || state.blockedReason || state.message || state.recordingReason || '';
@@ -99,7 +99,7 @@ export default class SceneCaptureToolbar {
         if (!URL || !URL.createObjectURL) { this.error = 'La captura está lista, pero este navegador no permite descargarla.'; this.update(state); return; }
         try {
             this.url = URL.createObjectURL(result.blob); this.downloadLink.href = this.url; this.downloadLink.download = result.filename;
-            this.downloadLink.textContent = result.kind === 'video' ? 'Descargar vídeo' : 'Descargar foto';
+            this.downloadLink.textContent = result.kind === 'video' ? 'Descargar ' + (/^video\/mp4/i.test(result.mimeType) ? 'MP4' : 'vídeo') : 'Descargar foto';
             this.downloadLink.setAttribute('aria-label', this.downloadLink.textContent + ' · ' + result.width + ' por ' + result.height + ' píxeles');
             this.downloadLink.hidden = false;
             // Some mobile browsers require another gesture after asynchronous

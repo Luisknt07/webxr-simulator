@@ -1,7 +1,7 @@
 /* Capture only the rendered scene canvas. Call afterRender synchronously after the
  * primary render, before auxiliary camera compositing. No extra scene render,
- * source resize, preserveDrawingBuffer, network, audio or device permissions. */
-const MIME_TYPES = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm'];
+ * direct source resize, preserveDrawingBuffer, network, audio or device permissions. */
+const recordingFormat = type => /^video\/mp4/i.test(type) ? 'MP4' : /^video\/webm/i.test(type) ? 'WebM' : '';
 const finite = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const abortError = message => { const error = new Error(message || 'Captura cancelada.'); error.name = 'AbortError'; return error; };
@@ -39,11 +39,38 @@ export function fitFrame(sourceWidth, sourceHeight, width, height) {
     return {x:(width - w) / 2, y:(height - h) / 2, width:w, height:h};
 }
 
-export function chooseRecordingMime(Recorder) {
-    if (!Recorder) return null;
-    if (typeof Recorder.isTypeSupported !== 'function') return '';
-    for (const type of MIME_TYPES) { try { if (Recorder.isTypeSupported(type)) return type; } catch (_) {} }
-    return null;
+function recordingTypes(Recorder, size) {
+    if (!Recorder) return [];
+    if (typeof Recorder.isTypeSupported !== 'function') return [''];
+    // H.264 High Profile at up to 30 fps. Round each axis to full 16px
+    // macroblocks, including portrait and non-standard viewport sizes.
+    const blocks = size ? Math.ceil(size.width / 16) * Math.ceil(size.height / 16) : 0;
+    const level = blocks <= 8192 ? '28' : blocks <= 22080 ? '32' : '33';
+    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+    if (blocks <= 36864) types.unshift('video/mp4;codecs=avc1.6400' + level);
+    return types.filter(type => {
+        try { return Recorder.isTypeSupported(type); } catch (_) { return false; }
+    });
+}
+
+export function chooseRecordingMime(Recorder, size) {
+    return recordingTypes(Recorder, size)[0] ?? null;
+}
+
+function startRecorder(Recorder, stream, size, videoBitsPerSecond) {
+    // A reported codec can still fail during allocation on a particular GPU.
+    for (const mimeType of recordingTypes(Recorder, size)) {
+        let recorder;
+        try {
+            recorder = new Recorder(stream, mimeType ? {mimeType, videoBitsPerSecond} : {videoBitsPerSecond});
+            recorder.start(1000);
+            return recorder;
+        } catch (error) {
+            if (recorder && recorder.state !== 'inactive') recorder.stop();
+            if (error.name === 'SecurityError') throw error;
+        }
+    }
+    throw new Error('No hay un codificador disponible.');
 }
 
 export function captureFilename(label, kind, mimeType, date = new Date()) {
@@ -62,6 +89,7 @@ export default class SceneCaptureController {
         this.schedule = (fn, ms) => this.window.setTimeout ? this.window.setTimeout(fn, ms) : setTimeout(fn, ms);
         this.unschedule = id => this.window.clearTimeout ? this.window.clearTimeout(id) : clearTimeout(id);
         this.Recorder = options.MediaRecorder || this.window.MediaRecorder;
+        this.preferredMime = chooseRecordingMime(this.Recorder);
         this.Blob = options.Blob || this.window.Blob || (typeof Blob !== 'undefined' ? Blob : null);
         this.listeners = new Set(); this.captureListeners = new Set();
         this.context = {active:true, xr:false, identity:''}; this.contextKey = null; this.epoch = 0;
@@ -126,7 +154,7 @@ export default class SceneCaptureController {
     }
     _recordReason() {
         const reason = this._reason(); if (reason) return reason;
-        if (!this.Recorder || !this.source || typeof this.source.captureStream !== 'function' || chooseRecordingMime(this.Recorder) === null) return 'Vídeo no disponible en este navegador. Puedes guardar una foto.';
+        if (!this.Recorder || !this.source || typeof this.source.captureStream !== 'function' || this.preferredMime === null) return 'Vídeo no disponible en este navegador. Puedes guardar una foto.';
         return '';
     }
     _isCurrent(job) {
@@ -140,7 +168,8 @@ export default class SceneCaptureController {
         return {phase:this.phase, busy:!!(this.photo || record), photoPending:!!this.photo, recording:!!(record && record.started && !record.stopping), preparing:!!(record && !record.started),
             elapsedMs:record && record.started ? Math.max(0, this.now() - record.startedAt) : 0,
             canPhoto:!blockedReason && !this.photo && this.phase !== 'stopping', canRecord:!recordingReason && !record,
-            blockedReason, recordingReason, message:this.message, epoch:this.epoch, maxDurationMs:this.maxDurationMs,
+            blockedReason, recordingReason, message:this.message, epoch:this.epoch, maxDurationMs:this.maxDurationMs, maxBytes:this.maxBytes,
+            recordingFormat:recordingFormat(record?.recorder?.mimeType || this.preferredMime),
             lastCapture:this.lastCapture ? Object.assign({}, this.lastCapture) : null};
     }
     subscribe(callback) { if (!this.disposed) this.listeners.add(callback); callback(this.getState()); return () => this.listeners.delete(callback); }
@@ -208,15 +237,17 @@ export default class SceneCaptureController {
         if (reason || this.record) return Promise.reject(new Error(reason || 'Ya hay una grabación en curso.'));
         const start = deferred(), finish = deferred();
         try {
-            const region = this._region(), size = fitCaptureSize(region.width, region.height, Object.assign({maxWidth:1920,maxHeight:1080,maxPixels:2073600}, this.options.video, {even:true}));
+            this.options.graphics?.setVideoCapture(true);
+            const region = this._region(), size = fitCaptureSize(region.width, region.height, {...this.options.video, even:true});
             const buffer = this._newCanvas(size);
             this.record = Object.assign(buffer, size, {start, finish, epoch:this.epoch, identity:this.context.identity, source:this.source,
-                chunks:[], bytes:0, frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity, mimeType:chooseRecordingMime(this.Recorder)});
+                chunks:[], bytes:0, frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity});
             this.record.startTimer = this.schedule(() => this._failRecord(this.record, new Error('No llegó un fotograma nuevo. Vuelve al escenario para grabar.')), this.startTimeoutMs);
             this.phase = 'preparing'; this.message = 'Preparando grabación de la vista 3D…'; this._emit();
         } catch (error) {
             const failure = new Error(safeMessage(error));
-            if (this.record && this.record.start === start) this._failRecord(this.record, failure); else start.reject(failure);
+            if (this.record && this.record.start === start) this._failRecord(this.record, failure);
+            else { this._restoreGraphics(); start.reject(failure); }
         }
         return start.promise;
     }
@@ -230,9 +261,11 @@ export default class SceneCaptureController {
         if (!tracks.length || (stream.getAudioTracks && stream.getAudioTracks().length)) throw new Error('La captura debe contener solamente la vista 3D.');
         job.track = tracks[0]; job.onEnded = () => { if (!job.finished && !job.stopping) this._failRecord(job, new Error('El navegador interrumpió la grabación.')); };
         if (job.track.addEventListener) job.track.addEventListener('ended', job.onEnded);
-        const recorderOptions = {videoBitsPerSecond:clamp(finite(this.options.videoBitsPerSecond, 8000000), 1000000, 16000000)};
-        if (job.mimeType) recorderOptions.mimeType = job.mimeType;
-        const recorder = new this.Recorder(stream, recorderOptions); job.recorder = recorder;
+        // Target ~0.25 bits per pixel per frame, capped for 4K. Do not
+        // enlarge the render surface or change the quality of the live view.
+        const target = clamp(Math.round(job.width * job.height * this.fps / 4000000), 6, 45) * 1000000;
+        const bitrate = clamp(finite(this.options.videoBitsPerSecond, target), 1000000, 50000000);
+        const recorder = job.recorder = startRecorder(this.Recorder, stream, job, bitrate);
         recorder.ondataavailable = event => {
             if (job.finished || !this._isCurrent(job)) return;
             const data = event.data; if (!data || !data.size) return;
@@ -242,10 +275,14 @@ export default class SceneCaptureController {
         };
         recorder.onerror = () => this._failRecord(job, new Error('El navegador no pudo continuar grabando. Prueba un vídeo más corto.'));
         recorder.onstop = () => this._finishRecord(job);
-        recorder.start(1000); job.started = true; job.startedAt = this.now(); this.unschedule(job.startTimer);
+        job.started = true; job.startedAt = this.now(); this.unschedule(job.startTimer);
         job.durationTimer = this.schedule(() => { if (this.record === job && !job.stopping) { this.message = 'Grabación finalizada: se alcanzó el límite de tiempo.'; this.stopRecording(); } }, this.maxDurationMs);
-        this.phase = 'recording'; this.message = 'Grabando solo el escenario; sin micrófono ni interfaz.';
-        job.start.resolve({width:job.width,height:job.height,mimeType:recorder.mimeType || job.mimeType}); this._emit();
+        this.phase = 'recording';
+        this.message = 'Grabando ' + (recordingFormat(recorder.mimeType) || 'vídeo') + ' · ' + job.width + ' × ' + job.height + ' · Sin audio ni menús.';
+        job.start.resolve({width:job.width,height:job.height,mimeType:recorder.mimeType}); this._emit();
+    }
+    _restoreGraphics() {
+        try { this.options.graphics?.setVideoCapture(false); } catch (_) { /* Never lose a finished clip on context loss. */ }
     }
     _cleanupRecord(job) {
         this.unschedule(job.startTimer); this.unschedule(job.durationTimer); this.unschedule(job.stopTimer);
@@ -253,6 +290,7 @@ export default class SceneCaptureController {
         if (job.recorder) { job.recorder.ondataavailable = null; job.recorder.onerror = null; job.recorder.onstop = null; }
         if (job.stream) { for (const track of job.stream.getTracks()) { try { track.stop(); } catch (_) {} } }
         job.chunks = []; job.stream = null; job.track = null; job.recorder = null; this._releaseCanvas(job);
+        this._restoreGraphics();
     }
     _failRecord(job, error) {
         if (!job || job.finished) return; job.finished = true;
@@ -264,11 +302,11 @@ export default class SceneCaptureController {
     _finishRecord(job) {
         if (!job || job.finished) return;
         if (!this._isCurrent(job)) { this._failRecord(job, abortError('El escenario cambió durante la grabación.')); return; }
-        const type = (job.recorder && job.recorder.mimeType) || (job.chunks[0] && job.chunks[0].type) || job.mimeType;
+        const type = job.chunks[0]?.type || job.recorder?.mimeType;
         if (!job.frames || !job.bytes || !/^video\/(webm|mp4)(?:;|$)/i.test(type || '')) { this._failRecord(job, new Error('La grabación no generó un vídeo válido. Inténtalo otra vez.')); return; }
         const blob = new this.Blob(job.chunks, {type}), result = this._result('video', blob, job);
         job.finished = true; if (this.record === job) this.record = null; this._cleanupRecord(job);
-        this.phase = 'idle'; this.message = 'Vídeo listo. Descarga disponible en este dispositivo.';
+        this.phase = 'idle'; this.message = recordingFormat(type) + ' · ' + result.width + ' × ' + result.height + ' px · Descarga disponible.';
         this._publish(result); job.finish.resolve(result); this._emit();
     }
     stopRecording() {

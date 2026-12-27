@@ -389,7 +389,7 @@ export function mountPublicControls(browser, {
   });
   for (const name of ['pointerdown', 'keydown', 'keyup']) listen(modes, name, event => {event.stopPropagation(); if (name === 'pointerdown') releaseTourInput();});
   const mediaHost = document.createElement('div'); mediaHost.className = 'public-scene-media'; tools.appendChild(mediaHost); byId('viewer-menu-camera').appendChild(tools);
-  const capture = ctx.sceneCapture = new SceneCaptureController({getCanvas: () => renderer.domElement, document, window,
+  const capture = ctx.sceneCapture = new SceneCaptureController({getCanvas: () => renderer.domElement, document, window, graphics:ctx.graphics,
     getContext: () => ({active: !events.signal.aborted && !ctx.publicFrameFailure, xr: !!ctx.vrMode, identity: 'public-' + sceneId}), label: () => 'SmartTwin-' + sceneId});
   const captureToolbar = new SceneCaptureToolbar({controller: capture, document, window, onInteract: releaseTourInput}); captureToolbar.mount(mediaHost);
 

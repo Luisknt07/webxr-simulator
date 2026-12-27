@@ -26,7 +26,7 @@ const walk=node=>[node,...node.children.flatMap(walk)];
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture() {
     const document={createElement:tag=>new Element(tag,document)},host=document.createElement('div'),urls=[],revoked=[],subscribers=new Set(),captureListeners=new Set(),calls=[];
-    let state={phase:'idle',busy:false,canPhoto:true,canRecord:true,photoPending:false,recording:false,preparing:false,elapsedMs:0,blockedReason:'',recordingReason:'',message:'',epoch:0,maxDurationMs:120000};
+    let state={phase:'idle',busy:false,canPhoto:true,canRecord:true,photoPending:false,recording:false,preparing:false,elapsedMs:0,blockedReason:'',recordingReason:'',message:'',epoch:0,maxDurationMs:120000,maxBytes:134217728,recordingFormat:'MP4'};
     const emit=patch=>{state={...state,...patch}; for(const fn of subscribers)fn(state);};
     const result={kind:'photo',blob:new Blob(['frame'],{type:'image/png'}),filename:'smarttwin-escenario.png',width:1600,height:1000};
     const controller={getState:()=>state,subscribe(fn){subscribers.add(fn);fn(state);return()=>subscribers.delete(fn);},onCapture(fn){captureListeners.add(fn);return()=>captureListeners.delete(fn);},
@@ -59,8 +59,11 @@ test('valid captures download locally and retain a manual link with bounded obje
     assert.equal(f.toolbar.downloadLink.hidden,false); assert.equal(f.toolbar.downloadLink.href,'blob:test-0'); assert.equal(f.toolbar.downloadLink.download,'smarttwin-escenario.png'); assert.equal(f.toolbar.downloadLink.clicks,1);
     assert.equal(f.toolbar.downloadLink.textContent,'Descargar foto'); assert.match(f.toolbar.downloadLink.getAttribute('aria-label'),/1600 por 1000/);
     f.publish({...f.result,kind:'video',filename:'video.webm'}); assert.deepEqual(f.revoked,['blob:test-0']); assert.equal(f.toolbar.downloadLink.textContent,'Descargar vídeo');
-    f.emit({epoch:1,message:'Proyecto cambiado.'}); assert.deepEqual(f.revoked,['blob:test-0','blob:test-1']); assert.equal(f.toolbar.downloadLink.hidden,true); assert.equal(f.toolbar.downloadLink.href,undefined);
-    f.publish(f.result); f.toolbar.dispose(); assert.deepEqual(f.revoked,['blob:test-0','blob:test-1','blob:test-2']);
+    assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Grabar MP4');
+    f.publish({...f.result,kind:'video',mimeType:'video/mp4;codecs=avc1',filename:'video.mp4'});
+    assert.equal(f.toolbar.downloadLink.textContent,'Descargar MP4');
+    f.emit({epoch:1,message:'Proyecto cambiado.'}); assert.deepEqual(f.revoked,['blob:test-0','blob:test-1','blob:test-2']); assert.equal(f.toolbar.downloadLink.hidden,true); assert.equal(f.toolbar.downloadLink.href,undefined);
+    f.publish(f.result); f.toolbar.dispose(); assert.deepEqual(f.revoked,['blob:test-0','blob:test-1','blob:test-2','blob:test-3']);
 });
 
 test('unsupported video still allows photos; XR disables both and explains the actual limitation',()=>{
