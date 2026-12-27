@@ -171,7 +171,33 @@ export default class PanoramaTour {
     camera.quaternion.copy(orientation);
     camera.updateWorldMatrix(true,false);
   }
+  pauseRotation(delay=4000){
+    this.resumeAt=performance.now()+delay;
+    this.rotationAt=0;
+  }
+  toggleRotation(){
+    this.rotationOverride=!this.rotationSpeed;
+    this.rotationSpeed=this.rotationOverride?(this.look.rotation||6):0;
+    this.spin=null;
+    this.pauseRotation(0);this.ui.syncRotation();
+  }
+  rotate(now){
+    if(!this.rotationSpeed)return;
+    const {ui}=this;
+    if(this.ctx.vrMode||document.hidden||this.busy||this.spin||ui.chrome||ui.pointers.size||
+       !ui.drawer.hidden||ui.cards.point||ui.location.view?.dialog.open||this.ctx.projectPanoramas?.group?.following){
+      this.rotationAt=0;
+      return;
+    }
+    const elapsed=this.rotationAt?Math.min(100,now-this.rotationAt):0;
+    this.rotationAt=now;
+    if(now<=this.resumeAt||!elapsed)return;
+    const angle=this.rotationSpeed*elapsed*.001*Math.min(1,(now-this.resumeAt)/600);
+    const view=this.view();
+    this.orient({yaw:tour.offset(view.yaw+angle),pitch:view.pitch});
+  }
   face(point){
+    this.pauseRotation();
     if(!point||!this.ready||this.ctx.vrMode)return;
     const from=this.view(),start=performance.now();
     const turn=tour.offset(point.yaw-from.yaw);
@@ -184,6 +210,7 @@ export default class PanoramaTour {
     };
   }
   resetView(){
+    this.pauseRotation();
     this.spin=null;
     const stop=this.stops[this.index];
     this.setZoom(this.homeZoom);
@@ -192,6 +219,7 @@ export default class PanoramaTour {
     else this.orient(target);
   }
   pan(dx,dy,height){
+    this.pauseRotation();
     if(!this.ready||this.ctx.vrMode)return;
     this.spin=null;
     const view=this.view(),camera=this.ctx.camera;
@@ -204,6 +232,7 @@ export default class PanoramaTour {
     c.zoom=zoom;c.updateProjectionMatrix();
   }
   zoom(factor){
+    this.pauseRotation();
     if(this.ready)this.setZoom(THREE.Math.clamp(this.ctx.camera.zoom*factor,this.homeZoom*.85,this.homeZoom*3));
   }
   choose(mesh){
@@ -292,6 +321,10 @@ export default class PanoramaTour {
     this.stops=stops;this.index=index;this.base=0;this.sphere=sphere;
     this.background=tour.audioTrack(stop.ambience);
     this.look=tour.appearance(stop.appearance);
+    if(!pending)this.rotationOverride=undefined;
+    this.rotationSpeed=this.rotationOverride===undefined?(this.reduced?0:this.look.rotation||0):
+      this.rotationOverride?(this.look.rotation||6):0;
+    this.pauseRotation(1200);
     this.settings={...tour.immersive(stop.xr),...this.preferences};
     if(sphere&&this.ctx.vrMode&&pending&&this.settings.keepHeading&&!pending.arrival)this.base=previousBase;
     this.xr.reset();this.press=null;
@@ -336,6 +369,7 @@ export default class PanoramaTour {
     this.ui.show(!vr&&visible,this.busy);
     group.visible=visible;
     if(!visible){
+      this.rotationAt=0;
       if(this.xr.mesh?.visible){this.xr.reset();this.ui.cards.close();}
       return;
     }
@@ -348,6 +382,7 @@ export default class PanoramaTour {
       this.setZoom(zoom*(1+.16*ease));
     }
     if(!vr&&this.spin)this.spin(now);
+    this.rotate(now);
     const camera=vr?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera;
     if(vr)group.position.setFromMatrixPosition(camera.matrixWorld);
     else camera.getWorldPosition(group.position);
@@ -388,6 +423,10 @@ export default class PanoramaTour {
           const x=((1+p.x)*50).toFixed(3),y=((1-p.y)*50).toFixed(3);
           if(x!==pin.px){
             pin.style.left=x+'%';pin.px=x;
+            // Follow the bearing of the projected step, unless the author
+            // set a specific heading for a doorway, return or staircase.
+            if(pin.dataset.access==='step'&&point.turn===undefined)
+              pin.style.setProperty('--turn',Math.round(tour.offset(point.yaw-viewYaw))+'deg');
             const side=p.x>.36?'left':p.x<-.36?'right':'center';
             if(pin.dataset.side!==side)pin.dataset.side=side;
             pin.style.setProperty('--label-shift',clampLabel(p.x)+'vw');
@@ -415,6 +454,7 @@ export default class PanoramaTour {
     this.background=this.sphere=null;this.ambientMix=1;this.preferences={};
     this.press=null;this.hovered.clear();
     this.xr.reset();this.ui.location.hide();this.ui.cards.close();this.ui.show(false,false);
+    this.rotationSpeed=this.rotationAt=0;
     this.ui.chrome=false;this.ui.previews.reset(true);
     this.setZoom(this.homeZoom);
     this.ctx.raycontrol.deactivateState(stateName);

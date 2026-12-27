@@ -333,24 +333,26 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-pano-pin:after{inset:0;background:transparent;border:1px solid #ffffff94}
 .st-pano-pin[data-kind=audio]:before,.st-pano-pin[data-kind=image]:before,.st-pano-pin[data-kind=video]:before{background:#ffd77b}
 .st-pano-pin:is([data-kind=audio],[data-kind=image],[data-kind=video]) svg{color:#142933;width:18px}
-.st-pano-pin[data-kind=link]{width:66px;height:55px}
-.st-pano-pin[data-kind=link]:before{background:radial-gradient(#135149c9 15%,#102c38be 90%);inset:-2px 3px;transform:perspective(120px) rotateX(var(--tilt));border:2px solid #f2fffe;box-shadow:0 6px 13px #03162182,inset 0 0 14px #82f4dc71}
-.st-pano-pin[data-kind=link]:after{inset:-8px -3px;transform:perspective(120px) rotateX(var(--tilt));border:2px solid #cffff0b0;box-shadow:0 0 0 4px #7fffd526}
-.st-pano-pin[data-kind=link] svg{color:#fff;width:31px;height:31px;stroke-width:3;filter:drop-shadow(0 2px 4px #061b29aa);transform:rotate(var(--turn,0deg))}
-.st-pano-pin[data-kind=link] span b{color:#a8f9dc;margin-right:7px;font-variant-numeric:tabular-nums}
+.st-pano-ui .st-pano-pin[data-access=step]{width:48px;height:44px}
+.st-pano-ui .st-pano-pin[data-access=step]:before{
+ inset:2px 4px;transform:perspective(120px) rotateX(var(--tilt));background:#12333b80;
+ border:2px solid #fff;box-shadow:0 3px 9px #021a2599,inset 0 1px 9px #fff5
+}
+.st-pano-ui .st-pano-pin[data-access=step]:after{
+ inset:0 1px;transform:perspective(120px) rotateX(var(--tilt));border:1px solid #fffa;box-shadow:0 0 0 3px #fff2
+}
+.st-pano-ui .st-pano-pin[data-access=step] svg{color:white;width:21px;stroke-width:3;transform:rotate(var(--turn,0deg));filter:drop-shadow(0 1px 2px #092433)}
+.st-pano-ui .st-pano-pin[data-access=step]:is(:hover,:focus-visible):before{background:#0d564fda}
 .st-pano-blend{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;animation:pano-advance .59s cubic-bezier(.16,.48,.34,1) forwards}
 @keyframes pano-advance{to{transform:scale(1.108)}}
-@media(prefers-reduced-motion:no-preference){
- .st-pano-pin[data-kind=link]:after{animation:pano-ring 3.4s ease-in-out infinite}
- @keyframes pano-ring{0%,100%{opacity:.48}50%{opacity:1;box-shadow:0 0 0 7px #7fffd52e}}
-}
+
 .st-pano-ui .st-pano-edge{position:absolute;pointer-events:auto;top:60%;width:44px;height:54px;background:#0c253bd9;box-shadow:0 2px 9px #07151b33;color:#fff;border:1px solid #fffa}
 .st-pano-ui .st-pano-edge[data-side=left]{left:-4px;border-radius:0 32px 32px 0}
 .st-pano-ui .st-pano-edge[data-side=right]{right:-4px;border-radius:32px 0 0 32px}
 .st-pano-ui .st-pano-edge:not(.st-pano-pin):hover{background:#15655c}
 .st-pano-ui:has(.st-pano-drawer:not([hidden])) .st-pano-edge{display:none}
 .st-pano-pin span{position:absolute;display:block;top:calc(100% + 5px);left:50%;transform:translateX(calc(-50% + var(--label-shift,0px)));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(36vw,200px);font:650 12px/1.4 system-ui;background:var(--pano-glass);box-shadow:0 2px 10px #06141d45;border:1px solid #ffffff36;border-radius:8px;padding:5px 10px;opacity:0;pointer-events:none}
-.st-pano-pin:is(:hover,:focus-visible,[data-kind=label],[data-kind=link]) span{opacity:1}
+.st-pano-pin:is(:hover,:focus-visible,:active,[data-kind=label]) span{opacity:1}
 .st-pano-pin:is(:hover,:focus-visible){z-index:3}
 .st-pano-pin:is(:hover,:focus-visible):before{background:var(--pano-light)}
 .st-pano-pin:is(:hover,:focus-visible) svg{color:#0a2228}
@@ -377,62 +379,61 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-pano-ui[aria-busy=true] .st-pano-current small{font-size:0}
 .st-pano-ui[aria-busy=true] .st-pano-current small:after{content:"Cargando…";font-size:11px}
 .st-pano-ui[aria-busy=true] .st-pano-pin{opacity:0;pointer-events:none}
-/* The picture is centered on the same ray as the keyboard and XR target. */
+/* In-scene discs are always smaller than their touch targets. Media cards
+   keep their icons until opened, only the itinerary displays large covers. */
 .st-pano-ui .tour-cover{pointer-events:none;object-fit:cover;display:block}
-.st-pano-ui .st-pano-pin[data-photo]{
- width:var(--tour-size);height:var(--tour-size);border:2px solid #fffc;
- background:#112732;box-shadow:0 0 0 2px var(--tour-accent),0 4px 14px #00151c88
+.st-pano-ui .st-pano-pin[data-access=portal]{width:48px;height:48px;--disc:calc(var(--tour-size,38px) / 2)}
+.st-pano-ui .st-pano-pin[data-access=portal]:before{
+ inset:calc(50% - var(--disc) - 2px);border:2px solid var(--tour-accent);
+ background:#0c2835;box-shadow:0 2px 7px #06111980,0 0 0 1px #fff8
 }
-.st-pano-pin[data-photo] .tour-cover{border-radius:50%;width:100%;height:100%}
-.st-pano-pin[data-photo] svg,.st-pano-pin[data-photo] span b{display:none}
-.st-pano-ui .st-pano-pin[data-photo]:not([data-kind=link]) svg{
- display:block;position:absolute;right:-6px;bottom:-3px;z-index:1;color:white;background:#102936;
- width:26px;height:26px;padding:4px;border:1px solid white;border-radius:50%;filter:none
+.st-pano-ui .st-pano-pin[data-access=portal]:after{
+ inset:calc(50% + var(--disc) - 5px) auto auto 50%;width:12px;height:12px;
+ border:0;border-radius:1px;background:var(--tour-accent);transform:translateX(-50%) rotate(45deg);z-index:-2
 }
-.st-pano-ui .st-pano-pin[data-photo]:not([data-kind=link]):after{display:none}
-.st-pano-ui .st-pano-pin[data-photo]:before{
- inset:-7px;background:transparent;border:1px solid #fff7;transform:none;box-shadow:none
-}
-.st-pano-ui .st-pano-pin[data-photo]:after{
- inset:auto 50% -9px auto;width:12px;height:12px;border:none;border-radius:2px;background:var(--tour-accent);
- transform:translateX(50%) rotate(45deg);animation:none;box-shadow:3px 3px 6px #0004
-}
-.st-pano-ui .st-pano-pin[data-photo] span{
- top:calc(100% + 13px);font-weight:600;background:#071920e8;border-radius:15px;
- border:1px solid #fff4;box-shadow:0 3px 12px #081b243d
-}
-.st-pano-ui .st-pano-pin[data-photo]:is(:hover,:focus-visible){border-color:white;box-shadow:0 0 0 3px var(--tour-accent),0 5px 20px #041117af}
+.st-pano-pin[data-photo] svg{display:none}
+.st-pano-pin[data-photo] .tour-cover{inset:0;margin:auto}
 .st-pano-ui[data-captions=always] .st-pano-pin span{opacity:1}
+.st-pano-ui[data-captions=focus] .st-pano-pin:not(:hover,:focus-visible,:active) span{opacity:0}
+.st-pano-ui .st-pano-pin[data-access=portal] span{top:calc(50% + var(--disc) + 11px);border-radius:16px}
 @media(hover:hover) and (pointer:fine){
- .st-pano-ui[data-captions=focus] .st-pano-pin:not(:hover,:focus-visible) span{opacity:0}
- .st-pano-ui:not([data-captions=always]) .st-pano-pin[data-photo]:is(:hover,:focus-visible) span{
-  left:calc(100% - 12px);top:50%;transform:translateY(-50%);z-index:-1;
-  padding:10px 16px 10px 25px;border-radius:0 24px 24px 0;background:#081a21fa;
-  border:1px solid var(--tour-accent);font-size:14px;max-width:min(25vw,255px)
+ .st-pano-ui:not([data-captions=always]) .st-pano-pin[data-access=portal]:is(:hover,:focus-visible) span{
+  left:50%;top:50%;transform:translateY(-50%);z-index:-1;
+  padding:7px 13px 7px calc(var(--disc) + 10px);border-radius:0 20px 20px 0;
+  background:var(--tour-accent);color:var(--tour-ink);font-size:13px;max-width:min(29vw,240px);
+  border:none;pointer-events:auto
  }
- .st-pano-ui:not([data-captions=always]) .st-pano-pin[data-photo][data-side=left]:is(:hover,:focus-visible) span{
-  left:auto;right:calc(100% - 12px);padding:10px 25px 10px 16px;border-radius:24px 0 0 24px
+ .st-pano-ui:not([data-captions=always]) .st-pano-pin[data-access=portal][data-side=left]:is(:hover,:focus-visible) span{
+  left:auto;right:50%;padding:7px calc(var(--disc) + 10px) 7px 13px;border-radius:20px 0 0 20px
  }
 }
-@media(prefers-reduced-motion:no-preference){
- .st-pano-pin[data-photo] span{transition:opacity .15s}
- .st-pano-pin[data-photo] .tour-cover{transition:transform .16s}
- .st-pano-pin[data-photo]:is(:hover,:focus-visible) .tour-cover{transform:scale(1.05)}
+@media(hover:none){
+ .st-pano-pin[data-kind=link] span{top:auto!important;bottom:calc(100% + 4px)}
 }
-@media(max-width:560px){
- .st-pano-ui .st-pano-pin[data-photo]{width:clamp(44px,calc(var(--tour-size) * .84),64px);height:clamp(44px,calc(var(--tour-size) * .84),64px)}
- .st-pano-ui .st-pano-pin[data-photo] span{font-size:11px;padding:4px 8px}
+.st-pano-ui .st-pano-actions .st-pano-rotate[aria-pressed=true]{color:#0a262a;background:var(--pano-light)}
+.st-pano-ui .st-pano-open-tray{
+ position:absolute;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+ pointer-events:auto;border-radius:9px;box-shadow:0 1px 6px #13232b33;background:#f8fcffcb;color:#213541
+}
+.st-pano-ui .st-pano-open-tray svg{transform:rotate(90deg)}
+.st-pano-ui .st-pano-open-tray:not(.st-pano-pin):hover{background:white}
+.st-pano-ui:has(.st-pano-drawer:not([hidden])) :is(.st-pano-actions,.st-pano-guide,.st-pano-open-tray,.st-pano-film),
+.st-pano-ui.with-tools .st-pano-open-tray{display:none}
+@media(max-width:760px){
+ .st-pano-ui .st-pano-open-tray{display:none}
+ .st-pano-ui .st-pano-actions button{min-width:clamp(32px,calc((100vw - 90px)/7),44px);min-height:42px}
+ .st-pano-ui .st-pano-actions svg{width:19px}
 }
 .st-pano-expand{width:8px;height:8px;flex:none;margin:4px 5px 0 auto;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(-45deg)}
 .st-pano-current[aria-expanded=true] .st-pano-expand{transform:rotate(135deg);margin-top:-4px}
 .st-pano-ui:has(.st-pano-drawer:not([hidden])) .st-pano-pin{visibility:hidden}
 .st-pano-ui .st-pano-drawer{
- flex-direction:column;bottom:calc(92px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
- width:min(1172px,calc(100vw - 36px));max-height:calc(100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
- padding:10px 12px 14px;align-items:stretch;border-radius:22px;gap:7px;
- background:linear-gradient(125deg,#06171ff2,#102d36ea);overflow:auto;overscroll-behavior:contain
+ flex-direction:column;top:0;left:50%;transform:translateX(-50%);z-index:5;
+ width:100%;max-height:calc(100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+ padding:calc(6px + env(safe-area-inset-top)) max(15px,calc((100vw - 1140px)/2)) 32px;align-items:stretch;border-radius:0;gap:2px;
+ background:linear-gradient(#06151bf5,#081921c4 64%,transparent);border:none;box-shadow:none;backdrop-filter:none;overflow:auto;overscroll-behavior:contain
 }
-.st-pano-ui.with-tools .st-pano-drawer{bottom:calc(130px + env(safe-area-inset-bottom));max-height:calc(100dvh - 165px)}
+.st-pano-ui.with-tools .st-pano-drawer{top:auto;bottom:calc(130px + env(safe-area-inset-bottom));background:var(--pano-glass);max-height:calc(100dvh - 165px)}
 .st-pano-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid #fff2;padding:0 2px 6px}
 .st-pano-tabs button[aria-selected]{padding:0 18px;border-radius:14px;font-size:14px;color:#ccdbdc}
 .st-pano-ui .st-pano-tabs button[aria-selected=true]{background:#ffffff1a;color:white}
@@ -444,19 +445,16 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-pano-rail{display:flex;gap:6px;align-items:center}
 .st-pano-rail>button:disabled{opacity:.28;cursor:default}
 .st-pano-list{flex:1;gap:10px;scrollbar-width:none;padding:5px 4px 8px;scroll-snap-type:x proximity;justify-content:safe center}
-.st-pano-ui .st-pano-list button{position:relative;flex:0 0 164px;height:108px;scroll-snap-align:center;isolation:isolate;border-radius:14px;overflow:hidden;text-align:left;align-items:flex-end;justify-content:flex-start}
+.st-pano-ui .st-pano-list button{position:relative;flex:0 0 148px;height:80px;scroll-snap-align:center;isolation:isolate;border:1px solid #fff7;border-radius:4px;overflow:hidden;text-align:left;align-items:flex-end;justify-content:flex-start}
 .st-pano-ui .st-pano-slide{position:absolute;inset:0;background:linear-gradient(135deg,#255467,#123443);z-index:-1}
 .st-pano-slide .tour-cover{width:100%;height:100%}
-.st-pano-slide b{position:absolute;top:8px;left:8px;color:#fff;background:#05171dc9;border:1px solid #fff4;border-radius:9px;padding:2px 7px;font:650 11px/1.25 system-ui;font-variant-numeric:tabular-nums}
 .st-pano-list button span{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;width:100%;padding:24px 10px 8px;background:linear-gradient(transparent,#031116dc 47%,#031116ed);font-size:13px;font-weight:650}
-.st-pano-list button small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:11px;font-weight:500;letter-spacing:0;color:#d1e4e6}
-.st-pano-ui .st-pano-list button[aria-current=step]{outline:2px solid var(--tour-accent);outline-offset:1px}
+.st-pano-ui .st-pano-list button[aria-current=step]{outline:2px solid white;outline-offset:1px}
 .st-pano-ui .st-pano-list button:focus-visible{outline:3px solid white}
 .st-pano-ui[data-tray=round] .st-pano-list button{height:auto;flex:0 0 156px;flex-direction:column;align-items:center;gap:8px}
 .st-pano-ui[data-tray=round] .st-pano-slide{width:86px;height:86px;position:relative;border:2px solid #fff6;border-radius:50%;overflow:hidden}
 .st-pano-ui[data-tray=round] .st-pano-list button[aria-current=step] .st-pano-slide{border-color:var(--tour-accent)}
 .st-pano-ui[data-tray=round] .st-pano-list button[aria-current=step]:not(:focus-visible){outline:none}
-.st-pano-ui[data-tray=round] .st-pano-slide b{top:52px;left:50%;transform:translateX(-50%)}
 .st-pano-ui[data-tray=round] .st-pano-list button span{padding:0 4px;text-align:center;background:none}
 .st-pano-points{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));padding:5px;overflow:auto;overscroll-behavior:contain;max-height:42dvh;gap:6px}
 .st-pano-drawer .st-pano-points button{justify-content:flex-start;text-align:left;border-radius:14px;gap:12px;padding:10px 12px;overflow-wrap:anywhere;white-space:normal;background:#ffffff0b}
@@ -468,15 +466,13 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .st-pano-list button:is(:hover,:focus-visible) .tour-cover{transform:scale(1.08)}
 }
 @media(max-width:660px),(max-height:525px){
- .st-pano-ui .st-pano-drawer{width:calc(100vw - 18px);padding:6px 8px 8px;gap:3px;bottom:calc(85px + env(safe-area-inset-bottom));max-height:calc(100dvh - 106px - env(safe-area-inset-bottom))}
+ .st-pano-ui .st-pano-drawer{padding:calc(4px + env(safe-area-inset-top)) 8px 28px;gap:3px;max-height:calc(100dvh - 106px - env(safe-area-inset-bottom))}
  .st-pano-rail>button{display:none}
  .st-pano-tabs button[aria-selected]{padding:0 12px;font-size:13px}
- .st-pano-ui .st-pano-list button{flex-basis:134px;height:90px}
- .st-pano-list button small{display:none}
+ .st-pano-ui .st-pano-list button{flex-basis:122px;height:72px}
  .st-pano-list button span{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
  .st-pano-ui[data-tray=round] .st-pano-list button{flex-basis:109px}
  .st-pano-ui[data-tray=round] .st-pano-slide{width:66px;height:66px}
- .st-pano-ui[data-tray=round] .st-pano-slide b{top:39px}
  .st-pano-list button span{font-size:12px}
  .st-pano-zones button[aria-pressed]{min-height:40px;padding:5px 10px}
 }
@@ -501,7 +497,6 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
  .st-pano .st-pano-current{gap:6px;padding:0 3px}
  .st-pano-current strong{font-size:13px}
  .st-pano{gap:0}
- .st-pano-pin[data-kind=link]{width:54px;height:44px}
  .st-pano-ui.with-tools .st-pano-actions{top:55%}
 }
 .st-pano-actions button[data-state=off]::after{content:"";position:absolute;width:29px;height:2px;background:#ffd9aa;transform:rotate(-45deg);box-shadow:0 2px #102532}

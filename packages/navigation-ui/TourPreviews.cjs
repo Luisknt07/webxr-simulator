@@ -45,6 +45,10 @@ function describe(stop,library,arrival){
     const entry=library?.getEntry(key);
     if(entry?.id&&tour.media[movie?'video':'image'](entry.name))return library.getURL(entry);
   };
+  if(stop.sample){
+    const place=require('../project-model/shared/tour-samples.cjs').tours.find(item=>item.id===stop.sample);
+    if(place)return {url:place.poster};
+  }
   if(stop.cover)return {url:file(stop.cover)};
   // Built-in rooms have small rendered covers. Do not load another Basis
   // panorama, stereoscopic pair or WebGL renderer for a thumbnail.
@@ -53,8 +57,20 @@ function describe(stop,library,arrival){
   const url=item?.url||(stop.asset&&file(stop.asset,stop.movie));
   if(url)return {url,movie:!!stop.movie,pose:arrival||{yaw:stop.heading||0,pitch:stop.tilt||0}};
 }
-function subject(point,dest,style){
-  if(point.kind==='link')return (point.marker||style.marker)==='photo'?dest:null;
+// A level change always leaves the current space. Within one tour the author
+// can mark individual thresholds, or group successive viewpoints by zone.
+function access(point,dest,style,source){
+  if(point.kind!=='link')return 'content';
+  if(point.enterLevel)return 'portal';
+  const override=point.marker||style.marker;
+  if(override!=='auto')return override==='photo'?'portal':'step';
+  const zone=stop=>stop?.zone?.trim().toLowerCase();
+  if(zone(source)&&zone(dest))return zone(source)===zone(dest)?'step':'portal';
+  if(source?.gallery&&dest?.gallery&&source.gallery!==dest.gallery)return 'portal';
+  return 'step';
+}
+function subject(point,dest,style,source){
+  if(point.kind==='link')return access(point,dest,style,source)==='portal'?dest:null;
   if(point.kind==='image'||point.kind==='info'||point.kind==='web'){
     if(point.image)return {cover:point.image};
     if(point.poster==='projects/smarttwin/previews/original-hall.png')return {poster:point.poster};
@@ -92,8 +108,15 @@ class TourPreviews{
     }
   }
   style(host,style){
-    host.style.setProperty('--tour-size',style.size+'px');
+    // Keep legacy size choices in saved tours. A compact disc has a larger
+    // transparent hit area on touchscreens.
+    host.style.setProperty('--tour-size',({48:30,60:38,76:46})[style.size]+'px');
     host.style.setProperty('--tour-accent',style.accent);
+    const [r,g,b]=style.accent.slice(1).match(/../g).map(hex=>{
+      const c=parseInt(hex,16)/255;
+      return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+    });
+    host.style.setProperty('--tour-ink',.2126*r+.7152*g+.0722*b>.18?'#08171c':'white');
     host.dataset.captions=style.captions;host.dataset.tray=style.tray;
   }
   bind(node,stop,arrival){
@@ -125,8 +148,21 @@ class TourPreviews{
       this.cache.delete(key);this.cache.set(key,frame);
       if(this.cache.size>18)this.cache.delete(this.cache.keys().next().value);
       const thumb=document.createElement('canvas');
-      thumb.className='tour-cover';thumb.width=W;thumb.height=H;
-      thumb.setAttribute('aria-hidden','true');thumb.getContext('2d').drawImage(frame,0,0);
+      thumb.className='tour-cover';thumb.setAttribute('aria-hidden','true');
+      if(node.dataset.access==='portal'){
+        // Never let a late or cached stylesheet expose the 288x180 canvas.
+        // Size the canvas separately from the pointer target and clip pixels
+        // at the source, including those copied into an immersive marker.
+        thumb.width=thumb.height=96;
+        Object.assign(thumb.style,{width:'var(--tour-size,38px)',height:'var(--tour-size,38px)',
+          maxWidth:'46px',maxHeight:'46px',position:'absolute',borderRadius:'50%',pointerEvents:'none'});
+        const g=thumb.getContext('2d');
+        g.beginPath();g.arc(48,48,48,0,Math.PI*2);g.clip();
+        g.drawImage(frame,(W-H)/2,0,H,H,0,0,96,96);
+      }else{
+        thumb.width=W;thumb.height=H;
+        thumb.getContext('2d').drawImage(frame,0,0);
+      }
       node.prepend(thumb);node.dataset.photo='true';node.tourCover=thumb;
     }catch(_){/* Keep the accessible icon and title when there is no decodable frame. */}
     finally{
@@ -138,4 +174,4 @@ class TourPreviews{
     if(clear)this.cache.clear();
   }
 }
-module.exports={TourPreviews,project,subject,describe};
+module.exports={TourPreviews,project,subject,describe,access};

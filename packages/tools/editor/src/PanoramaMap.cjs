@@ -1,6 +1,6 @@
 'use strict';
 
-const {TourPreviews,subject}=require('../../../navigation-ui/TourPreviews.cjs');
+const {TourPreviews,access}=require('../../../navigation-ui/TourPreviews.cjs');
 const viewport=require('../../../navigation-ui/PanoramaViewport.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -94,9 +94,10 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       const caption=p.title||rows.find(s=>s.id===p.to)?.title||tour.types[p.kind];
       const b=add(overlay,String(i+1),()=>choose(i));
       b.title=caption;b.dataset.kind=p.kind;
-      const image=subject(p,rows.find(item=>item.id===p.to),style);
-      previews.bind(b,image,p.arrival);
-      if(p.kind==='link'&&!image){
+      const dest=rows.find(item=>item.id===p.to);
+      b.dataset.access=access(p,dest,style,source());
+      if(b.dataset.access==='portal')previews.bind(b,dest,p.arrival);
+      if(b.dataset.access==='step'){
         b.dataset.arrow='true';b.style.setProperty('--turn',(p.turn||0)+'deg');
       }
       if(i===selected)b.classList.add('selected');
@@ -197,19 +198,21 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       status.textContent='';
     }
     function choice(key,label,values){
-      const input=select(form,label,Object.entries(values).map(([value,label])=>({value,label})),String(style[key]));
+      const input=select(form,label,Object.entries(values).map(([value,label])=>({value,label})),String(style[key]??0));
       input.name='tour-'+key;
-      input.onchange=()=>change(key,key==='size'?Number(input.value):input.value);
+      input.onchange=()=>change(key,['size','rotation'].includes(key)?Number(input.value):input.value);
     }
-    choice('marker','Accesos a otros espacios',{photo:'Foto del destino',arrow:'Flecha sobre el suelo'});
-    choice('captions','Nombres de los puntos',{auto:'Destinos y etiquetas',focus:'Al señalar · destinos visibles en táctil',always:'Siempre visibles'});
-    choice('size','Tamaño de las fotos',{48:'Pequeño',60:'Mediano',76:'Grande'});
+    choice('marker','Accesos entre vistas',{auto:'Automático por zona',photo:'Portal con foto',arrow:'Paso interior'});
+    node('small','Usa el mismo nombre de zona para unir puntos de una habitación. Cambia la zona para mostrar un portal con foto.',form);
+    choice('rotation','Autorrotación al entrar',{0:'Desactivada',3:'Derecha · lenta',6:'Derecha · media',12:'Derecha · rápida','-3':'Izquierda · lenta','-6':'Izquierda · media','-12':'Izquierda · rápida'});
+    choice('captions','Nombres de los puntos',{auto:'Etiquetas y nombres al señalar',focus:'Solo al señalar',always:'Siempre visibles'});
+    choice('size','Tamaño de los portales',{48:'Pequeño',60:'Mediano',76:'Grande'});
     choice('tray','Miniaturas del carrusel',{tiles:'Tarjetas panorámicas',round:'Círculos'});
     const palette=node('div',undefined,form);palette.className='ed-tour-palette';
     const tint=field(palette,'Color de realce',style.accent,'color');
     tint.name='tour-accent';
     tint.oninput=()=>change('accent',tint.value);
-    for(const [name,color] of [['Menta','#8bf5d2'],['Cielo','#6ecaff'],['Cobre','#fcac61'],['Granate','#a72431'],['Blanco','#ffffff']]){
+    for(const [name,color] of [['Menta','#8bf5d2'],['Cielo','#6ecaff'],['Cobre','#fcac61'],['Granate','#992e29'],['Blanco','#ffffff']]){
       const swatch=add(palette,'',()=>{tint.value=color;tint.oninput();});
       swatch.title=name;swatch.setAttribute('aria-label',name);swatch.style.backgroundColor=color;
     }
@@ -321,7 +324,13 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     }
     if(!p){
       node('p','Marca la posición en la foto y elige si quieres llevar al visitante a otra vista o abrir una ficha.',form);
-      fields(form,source(),'zone','Planta o zona',48).placeholder='Ej. Planta 2 · Apartamento B';
+      const zone=fields(form,source(),'zone','Planta o zona',48);
+      zone.placeholder='Ej. Planta 2 · Apartamento B';
+      zone.addEventListener('input',()=>{
+        pins();
+        const preview=form.querySelector('.ed-tour-cover:not([data-photo])');
+        if(preview)previews.bind(preview,source());
+      });
       add(form,'Mostrar vista inicial',()=>viewer.center(initial(source())));
       designPanel();
       return;
@@ -344,7 +353,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
       const target=select(form,'Destino',rows.filter(s=>s!==source()).map(s=>({value:s.id,label:s.title})),p.to);
       target.name='point-to';target.onchange=()=>{p.to=target.value;delete p.arrival;render();};
       title.placeholder=destination().title;
-      const marker=select(form,'Diseño del acceso',[{value:'',label:'Usar diseño de la vista'},{value:'photo',label:'Foto del destino'},{value:'arrow',label:'Flecha sobre el suelo'}],p.marker||'');
+      const marker=select(form,'Diseño del acceso',[{value:'',label:'Usar diseño de la vista'},{value:'photo',label:'Portal con foto'},{value:'arrow',label:'Paso interior'}],p.marker||'');
       marker.name='point-marker';
       marker.onchange=()=>{if(marker.value)p.marker=marker.value;else delete p.marker;render();};
       add(form,'Elegir vista de llegada',()=>openPhoto(true),'arrival');
@@ -376,7 +385,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     const angles=node('div',undefined,form);angles.className='ed-tour-angles';
     number(angles,p,'yaw','Dirección °',-180,180);
     number(angles,p,'pitch','Altura °',-85,85);
-    if(p.kind==='link'&&(p.marker||tour.appearance(source().appearance).marker)==='arrow')number(angles,p,'turn','Flecha °',-180,180);
+    if(p.kind==='link'&&access(p,destination(),tour.appearance(source().appearance),source())==='step')number(angles,p,'turn','Flecha °',-180,180);
     add(form,'Eliminar punto',()=>{source().points.splice(selected,1);choose(-1);},'danger');
   }
   openPhoto(false);

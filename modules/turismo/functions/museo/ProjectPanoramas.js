@@ -117,13 +117,24 @@ export default class ProjectPanoramas {
     for(const {object,config,visible} of editor.document.getPortals(roomId)){
       const level=levels.get(config.room);
       if(!visible || !config.enabled || config.destination!=='project' || !level || level.id===roomId)continue;
-      const target=editor.document.studio?.environments?.find(e=>e.roomId===level.id)?.tour360;
+      const environment=editor.document.studio?.environments?.find(e=>e.roomId===level.id);
+      const target=environment?.tour360;
       const stop=target && tour.arrival(target,config.stopId);
       const key=level.id+'/'+(stop?.id||'');
       if(seen.has(key))continue;
       seen.add(key);
       // Derive shortcuts at playback time. They never become saved photo hotspots.
-      links.push({object, preview:target?.[stop?.index??0], title:stop?level.name+' · '+stop.title:level.name, enter:()=>{
+      const cloud=environment?.pointCloud;
+      const photo=cloud?.views?.find(view=>view.photo?.asset)?.photo?.asset;
+      let preview=target?.[stop?.index??0];
+      if(!preview&&cloud){
+        preview=photo?{cover:photo}:cloud.panorama?{asset:cloud.panorama}:{sample:cloud.asset};
+      }
+      if(!preview&&!level.custom){
+        if(level.id==='hall')preview={poster:'projects/smarttwin/previews/original-hall.png'};
+        else if(tour.gallery.some(entry=>entry.id===level.id))preview={gallery:level.id};
+      }
+      links.push({object, preview, title:stop?level.name+' · '+stop.title:level.name, enter:()=>{
         if(ctx.studio.room || editor.active || ctx.roomTransition || editor.roomId!==roomId ||
           editor.projectGeneration!==projectGeneration || !editor.getSceneEntries().some(item=>item.id===level.id))return;
         ctx.goto={room:level.index,destination:'project',stopId:config.stopId};

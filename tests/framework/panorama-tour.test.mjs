@@ -21,7 +21,7 @@ test('Tour design survives asset validation, round trips and copying without sha
   assert.equal(saved[0].cover,'front');
   assert.equal(tour.resolve(saved,0)[0].marker,'photo');
   assert.equal(saved[1].appearance,undefined);
-  assert.equal(tour.appearance().marker,'photo');
+  assert.equal(tour.appearance().marker,'auto');
   tour.appendCopies(saved,saved);
   saved[2].appearance.accent='#000000';
   assert.equal(saved[0].appearance.accent,design.accent);
@@ -54,8 +54,39 @@ test('Previews wrap across the seam, respect pitch, select the arrival and use o
   assert.deepEqual(previews.describe({...route[1],cover:'front'},library,arrival),{url:'/local/front'});
   assert.equal(previews.describe({gallery:'panorama2'}).url,'projects/smarttwin/previews/original-panorama2.png');
   assert.equal(previews.describe({url:'https://example.org/test'}),undefined);
+  assert.match(previews.describe({sample:'demo-atelier-3dgs'}).url,/atelier-7\.webp$/);
+  assert.equal(previews.describe({sample:'../ignored'}),undefined);
   assert.equal(previews.subject({kind:'link',marker:'arrow'},route[1],tour.appearance()),null);
-  assert.equal(previews.subject({kind:'link'},route[1],tour.appearance()),route[1]);
+  assert.equal(previews.subject({kind:'link'},route[1],tour.appearance(),route[0]),null);
+});
+
+test('Automatic portals and steps share the same zone and project rules',()=>{
+  const step={kind:'link'},style=tour.appearance(),room={zone:'Sala'};
+  const role=(source,target,point=step)=>previews.access(point,target,style,source);
+  assert.equal(role(room,{zone:' sala '}),'step');
+  assert.equal(role(room,{zone:'Patio'}),'portal');
+  assert.equal(role(route[0],route[1]),'step');
+  assert.equal(role(museumTour[0],museumTour[1]),'portal');
+  assert.equal(role(room,room,{...step,marker:'photo'}),'portal');
+  assert.equal(role(room,{zone:'Patio'},{...step,marker:'arrow'}),'step');
+  assert.equal(previews.access({...step,enterLevel:()=>{}},room,{marker:'arrow'},room),'portal');
+  assert.equal(role(room,room,{kind:'image'}),'content');
+});
+
+test('Rotation is opt-in, validated on the server and preserved by copies',()=>{
+  const doc=project();
+  const rows=doc.studio.environments[0].tour360=structuredClone(route);
+  rows[1].appearance={rotation:-3};
+  const saved=validateDocument(doc,x=>x).studio.environments[0].tour360;
+  assert.equal(saved[1].appearance.rotation,-3);
+  assert.equal(tour.appearance().rotation,undefined);
+  const copy=tour.editable(saved);
+  tour.appendCopies(copy,copy);
+  assert.equal(copy[3].appearance.rotation,-3);
+  for(const rotation of [null,'3',9999,Infinity,4.2]){
+    rows[1].appearance.rotation=rotation;
+    assert.throws(()=>validateDocument(doc,x=>x),rotation===Infinity?/número inválido/:/autorrotación/);
+  }
 });
 
 const route = [

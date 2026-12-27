@@ -36,12 +36,14 @@ Termina con **Aplicar entorno** y **Guardar**. Usa **Probar** para verificar la 
 En **Biblioteca → Recorridos y portales**, selecciona un nivel, pulsa **Editar 360°** y abre **Editar puntos y vistas 360°**.
 
 1. En **Punto activo** elige **Nuevo punto** o pulsa **Diseño** si estás editando un acceso. Escribe la **Planta o zona**. Los nombres repetidos agrupan las paradas en el mismo filtro del carrusel.
-2. En **Diseño de esta vista**, elige foto de destino o flecha, tamaño de las fotos, color de realce, visibilidad de los nombres y carrusel de tarjetas o círculos. **Aplicar a todas** copia solo estas opciones. Cada parada conserva sus imágenes, portada y enlaces.
-3. Selecciona una puerta o un acceso para cambiar su **Diseño del acceso** individual. **Elegir vista de llegada** determina hacia dónde mirará el visitante. La opción de flecha permite girarla para indicar el sentido del recorrido.
+2. En **Diseño de esta vista**, elige **Automático por zona**. Los puntos de una habitación usan pasos con flechas. Los cambios entre zonas y los portales de nivel muestran la portada disponible. En fotos propias sin zonas se usan pasos interiores. **Aplicar a todas** copia las opciones visuales y el giro, respetando las portadas y los accesos individuales.
+3. Para tratar un acceso concreto de otra manera, elige **Portal con foto** o **Paso interior** en **Diseño del acceso**. Puedes girar la flecha de un paso. **Elegir vista de llegada** determina hacia dónde mirará el visitante.
 4. Para una portada personalizada, gira y amplía la vista y pulsa **Usar encuadre actual como portada**. Se guarda un recorte central en JPEG en la biblioteca, sin botones ni marcadores. También puedes subir una imagen o elegir una existente. Si vuelves a **Automática**, las escenas incluidas usan su miniatura y las fotos o vídeos 360° propios usan una proyección de la vista inicial o de llegada. En vídeo se usa el primer fotograma disponible.
 5. Pulsa **Guardar puntos → Aplicar entorno → Guardar**. En **Probar**, abre el nombre de la vista en la barra inferior. Desliza las miniaturas o filtra por zona. **En esta vista** también permite abrir fichas y destinos fuera del campo visual.
 
-En pantalla táctil se mantienen visibles los nombres de destino. En RV se usan la distancia, el tamaño y las etiquetas de **Ambiente y RV**. Si la imagen de un acceso aún no está lista, el icono sigue disponible. Las miniaturas se calculan bajo demanda en el dispositivo. Las portadas elegidas se incluyen al exportar una ruta vinculada a un gemelo `.stwin`.
+En **Autorrotación al entrar** puedes elegir derecha o izquierda y 3, 6 o 12 grados por segundo. Por defecto el giro empieza detenido. El visitante puede usar **Activar autorrotación** o detenerla. El giro se pausa al abrir el mapa, la lista o una ficha y espera cuatro segundos después de arrastrar o acercar la imagen. En RV y al seguir a un guía se mantiene detenido. Si el visitante prefiere movimiento reducido, el giro solo comienza cuando lo activa.
+
+Usa la flecha superior en escritorio para desplegar las paradas o toca el nombre de la vista en la barra inferior. Un toque sobre el portal abre el destino. Las fotos, fichas y vídeos aparecen con su icono. En RV se usan la distancia, el tamaño y las etiquetas de **Ambiente y RV**. Si la imagen de un acceso aún no está lista, el icono sigue disponible. Las miniaturas se calculan bajo demanda en el dispositivo. Las portadas elegidas se incluyen al exportar una ruta vinculada a un gemelo `.stwin`.
 
 ## Identificar y personalizar las tres visitas
 

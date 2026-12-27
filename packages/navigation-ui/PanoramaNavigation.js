@@ -4,6 +4,8 @@ import PanoramaLocation from './PanoramaLocation.js';
 import PanoramaCards,{element} from './PanoramaCards.js';
 
 const icons={
+  portal:'M5 20V9a7 7 0 0 1 14 0v11m-15 0h16M9 12h6m-3-3 3 3-3 3',
+  rotate:'M6 8C0 10 1 17 12 17c5 0 9-2 9-5s-4-5-9-5H6m3-3L6 7l3 3M12 14l3 3-3 3',
   back:'M19 12H5m6-6-6 6 6 6',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',exit:'M6 6l12 12M6 18L18 6',
   plus:'M12 4v16M4 12h16',minus:'M4 12h16',origin:'M12 2l8 19-8-4-8 4z',
   sound:'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14',
@@ -52,6 +54,7 @@ export default class PanoramaNavigation {
     this.tools=button(actions,'Mostrar controles del escenario','tools',()=>{
       this.unlock();this.chrome=!this.chrome;this.syncChrome();
     });
+    this.rotation=button(actions,'Activar autorrotación','rotate',()=>owner.toggleRotation(),'st-pano-rotate');
     this.sound=button(actions,'Sonido ambiental','sound',()=>owner.toggleSound());
     this.sound.dataset.industrialAudioToggle='';
     const film=this.film=element('div',root,undefined,'st-pano-film');film.hidden=true;
@@ -66,6 +69,7 @@ export default class PanoramaNavigation {
     });
     this.guide=button(root,'Audioguía','audio',()=>owner.select(this.narrator),'st-pano-guide');
     element('span',this.guide,'Audioguía');
+    button(root,'Explorar paradas','next',()=>this.toggle(true),'st-pano-open-tray');
     const drawer=this.drawer=element('aside',root,undefined,'st-pano-drawer');
     const tabs=element('div',drawer,undefined,'st-pano-tabs');
     this.zones=element('div',drawer,undefined,'st-pano-zones');
@@ -102,6 +106,8 @@ export default class PanoramaNavigation {
       edge.hidden=true;edge.dataset.side=i?'right':'left';return edge;
     });
     this.pointers=new Map();
+    root.addEventListener('pointerdown',()=>owner.pauseRotation(),true);
+    stage.addEventListener('pointermove',e=>{if(e.target.closest('.st-pano-pin'))owner.pauseRotation();});
     stage.onpointerdown=e=>{
       if(e.button!==0||owner.busy)return;
       if(!drawer.hidden){this.toggle(false);return;}
@@ -166,6 +172,7 @@ export default class PanoramaNavigation {
     this.previews.reset(this.previews.library!==this.owner.ctx.editor?.library);
     this.previews.library=this.owner.ctx.editor?.library;
     this.previews.style(this.root,style);
+    this.syncRotation();
     this.count.textContent=(stop.zone||'360°')+'  ·  '+(index+1)+' / '+stops.length;
     this.label.textContent=stop.title;
     this.title.setAttribute('aria-label',stop.title+'. Ver paradas y puntos');
@@ -191,33 +198,31 @@ export default class PanoramaNavigation {
       row.zone=zoneOf(s);
       row.setAttribute('aria-current',i===index?'step':'false');
       const pic=element('div',row,undefined,'st-pano-slide');
-      element('b',pic,String(i+1).padStart(2,'0'));
-      const entry=element('span',row,s.title);
-      if(s.zone)element('small',entry,s.zone);
+      element('span',row,s.title);
       this.previews.bind(pic,s);
     });
     this.filter(null);
     this.points.replaceChildren();
     this.pins=points.map(p=>{
       const action=()=>{this.toggle(false);this.owner.select(p);};
-      const pin=button(this.stage,p.title,p.kind,action,'st-pano-pin');
+      const dest=p.preview||stops[p.target],access=previews.access(p,dest,style,stop);
+      const icon=access==='portal'?'portal':p.kind;
+      const pin=button(this.stage,p.title,icon,action,'st-pano-pin');
+      pin.dataset.access=access;
+      if(access!=='content')pin.setAttribute('aria-label',(access==='portal'?'Portal a ':'Avanzar a ')+p.title);
       pin.dataset.kind=p.kind;
       pin.removeAttribute('title');
-      const image=previews.subject(p,p.preview||stops[p.target],style);
-      this.previews.bind(pin,image,p.arrival);
+      const image=previews.subject(p,dest,style,stop);
+      if(access==='portal')this.previews.bind(pin,image,p.arrival);
       if(p.kind==='link'){
         pin.style.setProperty('--turn',(p.turn||0)+'deg');
-        pin.style.setProperty('--tilt',Math.min(58,Math.max(18,55+p.pitch*.63))+'deg');
-        pin.dataset.stop=p.enterLevel?'↗':String(p.target+1).padStart(2,'0');
+        pin.style.setProperty('--tilt',Math.min(52,Math.max(18,48+p.pitch*.63))+'deg');
       }
-      const label=element('span',pin,p.title);
-      if(p.kind==='link'){
-        const number=document.createElement('b');number.textContent=pin.dataset.stop;label.prepend(number);
-      }
-      const row=button(this.points,p.title,p.kind,action);
+      element('span',pin,p.title);
+      const row=button(this.points,p.title,icon,action);
       this.previews.bind(row,image,p.arrival);
       const caption=element('span',row,p.title);
-      element('small',caption,p.enterLevel?'Portal de nivel':tour.types[p.kind]);
+      element('small',caption,access==='portal'?'Portal':access==='step'?'Paso interior':tour.types[p.kind]);
       return pin;
     });
     this.tabs[1].disabled=!points.length;
@@ -250,6 +255,12 @@ export default class PanoramaNavigation {
       this.list.children[this.index]?.scrollIntoView?.({block:'nearest',inline:'center'});
       this.track();
     }
+  }
+  syncRotation(){
+    const enabled=!!this.owner.rotationSpeed;
+    this.rotation.setAttribute('aria-pressed',String(enabled));
+    this.rotation.title=enabled?'Detener autorrotación':'Activar autorrotación';
+    this.rotation.setAttribute('aria-label',this.rotation.title);
   }
   setVideo(video){
     this.video=video;this.film.hidden=!video;

@@ -634,6 +634,17 @@ async function checkPanoramaTour(b,mobile) {
   await b.until(()=>b.evaluate('document.getElementById("menu-panorama").offsetWidth>0'),'Falta la entrada al recorrido.');
   await b.evaluate('document.getElementById("menu-panorama").click()');
   await reached(4);
+  await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-pin[data-access=portal][data-photo]:not([hidden])")'),'Falta la portada del portal.');
+  assert(await b.call(()=>Array.from(document.querySelectorAll('.st-pano-stage canvas')).every(canvas=>{
+    const rect=canvas.getBoundingClientRect();
+    return canvas.parentNode.dataset.access==='portal' && rect.width<=46 && rect.height<=46;
+  })),'Una miniatura se está mostrando a tamaño original.');
+  const originalYaw=await b.evaluate('smartTwinViewer.context.panoramaTour.view().yaw');
+  await click('.st-pano-rotate');
+  await b.until(()=>b.call(yaw=>Math.abs(smartTwinViewer.context.panoramaTour.view().yaw-yaw)>.75,originalYaw),'La autorrotación no cambia el rumbo.');
+  await click('.st-pano-rotate');
+  assert.equal(await b.evaluate('smartTwinViewer.context.panoramaTour.rotationSpeed'),0);
+  await click('.st-pano-actions [aria-label="Vista inicial"]');
   const pin=()=>b.call(()=>{
     const node=document.querySelector('.st-pano-pin[data-kind=link]:not([hidden])'),r=node.getBoundingClientRect();
     return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
@@ -696,6 +707,7 @@ async function checkPanoramaTour(b,mobile) {
       ctx.collisionWorld.canOccupyCapsule(p,{eyeHeight:1.65,height:1.65,radius:.26});
   },i),'Parada interior incorrecta '+i,9000);
   await interior(0);
+  assert(await b.evaluate('!!document.querySelector(".st-pano-pin[data-access=step]:not([hidden])")&&!document.querySelector(".st-pano-pin[data-kind=link] canvas")'),'El recorrido interior debe señalar pasos sin fotografías.');
   await pressPoint(b,await pin(),mobile);await interior(1);
   await click('.st-pano-next');await interior(2);
   if(mobile){

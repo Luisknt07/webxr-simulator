@@ -20,14 +20,16 @@ const catalog=Object.freeze([
   ...samples.tours.map(item=>({id:item.sphere,title:item.name,url:samples.url(samples.media.get(item.sphere).path)})),
   ...samples.route().map((item,i)=>({id:item.id,title:item.title,url:samples.url(samples.photos[i])}))
 ].map(item=>Object.freeze(item)));
-const appearanceDefaults=Object.freeze({marker:'photo',captions:'auto',size:60,accent:'#8bf5d2',tray:'tiles'});
+const appearanceDefaults=Object.freeze({marker:'auto',captions:'auto',size:60,accent:'#992e29',tray:'tiles'});
 function appearance(value=appearanceDefaults){
   if(!value || typeof value!=='object'||Array.isArray(value))throw Error('Revisa el diseño del recorrido.');
   const {marker,captions,size,accent,tray}={...appearanceDefaults,...value};
-  if(!['photo','arrow'].includes(marker)||!['auto','always','focus'].includes(captions)||
+  if(!['auto','photo','arrow'].includes(marker)||!['auto','always','focus'].includes(captions)||
     ![48,60,76].includes(size)||typeof accent!=='string'||!/^#[0-9a-f]{6}$/i.test(accent)||!['tiles','round'].includes(tray))
     throw Error('Revisa el diseño del recorrido.');
-  return {marker,captions,size,accent,tray};
+  if(value.rotation!==undefined&&![0,3,6,12,-3,-6,-12].includes(value.rotation))
+    throw Error('Revisa la velocidad de autorrotación.');
+  return {marker,captions,size,accent,tray,...(value.rotation?{rotation:value.rotation}:{})};
 }
 function source(row){
   if(row.gallery===undefined)return {asset:id(row.asset),...(row.movie?{movie:true}:{})};
