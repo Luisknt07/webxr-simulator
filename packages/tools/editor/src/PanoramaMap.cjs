@@ -2,6 +2,7 @@
 
 const {TourPreviews,access}=require('../../../navigation-ui/TourPreviews.cjs');
 const viewport=require('../../../navigation-ui/PanoramaViewport.cjs');
+const movies=require('../../../navigation-ui/LocalVideo.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const round=v=>Math.round(v*10)/10;
@@ -33,6 +34,24 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
   const cross=node('div','+',host);cross.className='ed-tour-cross';
   const angle=node('output','',host);
   const hint=node('div','',host);hint.className='ed-tour-hint';
+  const film=node('div',undefined,main);film.className='ed-tour-film';film.hidden=true;
+  function videoControls(video){
+    if(!video)return;
+    film.hidden=false;
+    const play=add(film,'Reproducir',()=>{
+      if(video.paused)video.play().catch(()=>{if(play.isConnected)showError(Error('No se pudo reproducir el vídeo.'));});
+      else video.pause();
+    });
+    const seek=node('input',undefined,film);
+    Object.assign(seek,{type:'range',min:0,max:video.duration,step:.01,value:0});
+    seek.setAttribute('aria-label','Posición del vídeo en segundos');
+    seek.disabled=!Number.isFinite(video.duration);
+    seek.oninput=()=>{video.currentTime=seek.valueAsNumber;};
+    video.ontimeupdate=()=>{if(!video.seeking)seek.value=video.currentTime;};
+    video.onplay=()=>{play.textContent='Pausa';};
+    video.onpause=()=>{play.textContent='Reproducir';};
+    node('span',movies.resolution(video),film);
+  }
   const tools=node('div',undefined,main);tools.className='ed-tour-bar';
   const home=add(tools,'Fijar vista inicial',()=>{
     const {yaw,pitch}=viewer.view;source().heading=yaw;source().tilt=pitch;
@@ -77,7 +96,8 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     places.disabled=apply.disabled=arrival;
     home.hidden=arrival;
     const native=item?.native!==undefined?{ctx:editor.ctx,item}:null;
-    viewer.load(item?item.url:editor.library.getURL(entry),pose,stop.movie,native).catch(showError);
+    film.hidden=true;film.replaceChildren();
+    viewer.load(item?item.url:editor.library.getURL(entry),pose,stop.movie,native).then(videoControls).catch(showError);
     render();
   }
   function pins(){

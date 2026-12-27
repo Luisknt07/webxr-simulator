@@ -569,7 +569,9 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-pano-film{position:absolute;top:calc(78px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:5px;pointer-events:auto}
 .st-pano-ui .st-pano-film button{width:auto;background:#0b2634e8;border:1px solid #ffffff42;color:#fff;border-radius:14px;min-width:84px;padding:7px 12px;white-space:nowrap;min-height:36px;font-size:13px}
 .st-pano-ui .st-pano-film button:is(:hover,:focus-visible){background:#15575b}
+.st-pano-film span{align-self:center;white-space:nowrap;font:600 12px system-ui;color:var(--pano-light);background:#0b2634e8;padding:8px 10px;border-radius:14px}
 .st-pano-film[hidden]{display:none}
+@media(max-width:380px){.st-pano-film{flex-wrap:wrap;width:100%;justify-content:center}.st-pano-film span{flex-basis:100%;text-align:center;background:transparent;text-shadow:0 1px 4px #001821}}
 @media(max-width:740px){.st-pano-film{top:calc(122px + env(safe-area-inset-top))}}
 /* Photogrammetric tour. Keep the controls outside the render surface. */
 .st-pano-open.st-scan-open:not([hidden]){bottom:calc(111px + env(safe-area-inset-bottom));z-index:1204;background:#133c43ef}

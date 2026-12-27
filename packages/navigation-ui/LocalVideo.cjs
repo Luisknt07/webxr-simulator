@@ -40,13 +40,19 @@ async function seek(video,time,signal){
   const ready=waitFor(video,'seeked',signal);
   video.currentTime=time;await ready;
 }
-async function poster(url,signal){
+function resolution(video){
+  const {videoWidth:w,videoHeight:h}=video;
+  const format=w>=7680&&w<=8192?'8K':w>=3840&&w<=4096?'4K':'';
+  return (format?format+' · ':'')+w+' × '+h;
+}
+async function poster(url,signal,onReady){
   const video=await open(url,signal);
   try{
+    onReady?.(video);
     const canvas=document.createElement('canvas');
     canvas.width=Math.min(2048,video.videoWidth);canvas.height=Math.round(canvas.width*video.videoHeight/video.videoWidth);
     canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
     return canvas;
   }finally{release(video);}
 }
-module.exports={open,seek,release,poster};
+module.exports={open,seek,release,poster,resolution};

@@ -486,6 +486,9 @@ body.editor-mode { overflow: hidden; }
 .ed-tour-dialog label:has(input[type=range]){grid-template-columns:1fr auto;align-items:center;gap:0}
 .ed-tour-dialog label input[type=range]{grid-column:1/-1;grid-row:2;min-height:32px}
 .ed-tour-dialog label output{grid-column:2;grid-row:1;justify-self:end;color:#007466;font-variant-numeric:tabular-nums}
+.ed-tour-film:not([hidden]){display:flex;align-items:center;gap:10px;color:#a1f2dc;background:#071924;padding:5px 10px;font:600 12px system-ui;white-space:nowrap}
+.ed-tour-dialog .ed-tour-film input[type=range]{flex:1;min-width:0;accent-color:#8bf5d2}
+.ed-tour-film button{min-width:90px;font-size:12px}
 .ed-tour-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;align-items:center;padding:12px;background:#102635}
 .ed-tour-bar button{min-width:41px}
 .ed-tour-dialog aside{background:#f3f7fa;padding:16px;overflow:auto;overscroll-behavior:contain}

@@ -31,6 +31,12 @@ Para llegar a una imagen concreta desde una esfera o puerta, elige el nivel y su
 
 Termina con **Aplicar entorno** y **Guardar**. Usa **Probar** para verificar la visita.
 
+### Vídeo 360° en una parada
+
+En **Biblioteca → Recorridos y portales**, elige **Fotos o vídeos 360°**. Importa un MP4 o WebM equirectangular 2:1 que ya tenga las imágenes de ambas lentes unidas. Ejemplos de 4K son 3840 × 1920 y 4096 × 2048. Para 8K puedes usar 7680 × 3840 u 8192 × 4096. El límite por archivo se indica al importar. El navegador debe poder decodificar el vídeo y la GPU debe admitir su ancho.
+
+La portada es una miniatura. **Editar puntos y vistas 360°** permite reproducir el vídeo sin sonido, pausar, buscar un instante y ajustar el encuadre. Los puntos se mantienen en la misma dirección durante todo el clip. **Probar** reproduce el archivo con su resolución original y permite activar su audio. La resolución corresponde a toda la esfera. Al mirar en una dirección ves solo una parte de ella.
+
 ### Personalizar el recorrido desde cada vista
 
 En **Biblioteca → Recorridos y portales**, selecciona un nivel, pulsa **Editar 360°** y abre **Editar puntos y vistas 360°**.

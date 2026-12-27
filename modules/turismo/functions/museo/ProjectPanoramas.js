@@ -1,5 +1,5 @@
 import movies from '../../../../packages/navigation-ui/LocalVideo.cjs';
-import {loadPanorama,panoramaSphere} from '../../../../packages/render-three/src/PanoramaTexture.js';
+import {loadPanorama,panoramaSphere,videoPanorama} from '../../../../packages/render-three/src/PanoramaTexture.js';
 import * as THREE from 'three';
 import {museumTour} from './TourStops.js';
 import PanoramaTour from './PanoramaTour.js';
@@ -301,10 +301,7 @@ export default class ProjectPanoramas {
     try {
       if(stop.movie){
         video=await movies.open(library.getURL(entry),this.request.signal);
-        tour.checkSize(video.videoWidth,video.videoHeight);
-        if(video.videoWidth>this.ctx.renderer.capabilities.maxTextureSize)throw Error('El vídeo supera la resolución de esta GPU.');
-        video.loop=true;texture=new THREE.VideoTexture(video);texture.encoding=THREE.sRGBEncoding;
-        texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;
+        video.loop=true;texture=videoPanorama(video,this.ctx.renderer);
       }else texture=await loadPanorama(gallery?.url||library.getURL(entry),this.ctx.renderer,8192,this.request.signal);
       if(serial!==this.serial)return;
       if(this.overlay)await this.nav.cover();

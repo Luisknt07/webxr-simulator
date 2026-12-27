@@ -41,6 +41,51 @@ export async function loadPanorama(url,renderer,limit=8192,signal){
   return texture;
 }
 
+// This version of Three uploads VideoTexture on every render, even on pause.
+// In supporting browsers, invalidate only when the decoder presents a frame.
+export function videoPanorama(video,renderer,redraw){
+  tour.checkSize(video.videoWidth,video.videoHeight,renderer.capabilities.maxTextureSize);
+  const map=new THREE.VideoTexture(video);
+  map.encoding=THREE.sRGBEncoding;
+  map.generateMipmaps=false;map.minFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  let frame,disposed=false;
+  const native=typeof video.requestVideoFrameCallback==='function';
+  const refresh=()=>{
+    if(disposed)return;
+    if(native)map.needsUpdate=true;
+    redraw?.();
+  };
+  function present(){
+    if(disposed)return;
+    refresh();
+    if(native)frame=video.requestVideoFrameCallback(present);
+    else if(!video.paused)frame=requestAnimationFrame(present);
+  }
+  if(native){
+    map.update=()=>{};
+    frame=video.requestVideoFrameCallback(present);
+  }else if(redraw){
+    // Older browsers keep Three's default uploads. Only the editor needs a loop.
+    video.addEventListener('play',present);
+    video.addEventListener('pause',stop);
+  }
+  function stop(){
+    if(frame===undefined)return;
+    if(native)video.cancelVideoFrameCallback(frame);
+    else cancelAnimationFrame(frame);
+    frame=undefined;
+  }
+  video.addEventListener('seeked',refresh);
+  map.addEventListener('dispose',()=>{
+    disposed=true;stop();
+    video.removeEventListener('play',present);
+    video.removeEventListener('pause',stop);
+    video.removeEventListener('seeked',refresh);
+  });
+  return map;
+}
+
 export function panoramaSphere(){
   const geometry=new THREE.SphereBufferGeometry(50,144,88);
   geometry.scale(-1,1,1);

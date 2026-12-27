@@ -68,10 +68,11 @@ function appendCopies(stops,rows){
 
 const limit=48, maxPoints=32;
 const {validateMedia,types,media,id,angle,text,hotspot,website,ambience,audioTrack,backgrounds}=require('./tour-media.cjs');
-function checkSize(width,height) {
+function checkSize(width,height,maxTextureSize=Infinity) {
   if (!(width>0 && height>0) || Math.abs(width/height-2)>.02) {
     throw Error('Elige una panorámica 360° equirectangular de proporción 2:1.');
   }
+  if(width>maxTextureSize)throw Error('El vídeo tiene '+width+' px de ancho y esta GPU admite hasta '+maxTextureSize+' px. Usa una versión 2:1 de menor resolución.');
 }
 function immersive(value={}){
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Ajustes de RV no válidos.');

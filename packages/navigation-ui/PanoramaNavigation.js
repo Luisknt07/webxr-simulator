@@ -1,5 +1,6 @@
 import tour from '../project-model/shared/panorama-tour.cjs';
 import previews from './TourPreviews.cjs';
+import movies from './LocalVideo.cjs';
 import PanoramaLocation from './PanoramaLocation.js';
 import PanoramaCards,{element} from './PanoramaCards.js';
 
@@ -58,6 +59,7 @@ export default class PanoramaNavigation {
     this.sound=button(actions,'Sonido ambiental','sound',()=>owner.toggleSound());
     this.sound.dataset.industrialAudioToggle='';
     const film=this.film=element('div',root,undefined,'st-pano-film');film.hidden=true;
+    this.filmResolution=element('span',film);
     this.playFilm=button(film,'Reproducir vídeo',null,()=>{
       const v=this.video;if(!v)return;
       if(v.paused)v.play().catch(()=>owner.notice('No se puede reproducir este vídeo.'));else v.pause();
@@ -264,6 +266,7 @@ export default class PanoramaNavigation {
   }
   setVideo(video){
     this.video=video;this.film.hidden=!video;
+    this.filmResolution.textContent=video?movies.resolution(video):'';
     if(video)this.updateVideo();
   }
   updateVideo(){
