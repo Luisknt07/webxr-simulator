@@ -480,8 +480,13 @@ export function openCloudTour({config=cloud.preset(),library,photos=[],session,m
     },'scan-geometry');
     geometry.disabled=true;
   }
-  if(edit&&editObjects&&data.volumes?.length){
+  if(edit&&editObjects&&(data.volumes?.length||entry&&!sample)){
     objectPanel=editObjects({options,data,url,importFile,getEngine:()=>ready&&!failed?engine:null,
+      attach(id){
+        data.surface=id;data.finish='auto';data.style='rgb';
+        representation.value='auto';options.querySelector('[name=cloud-style]').value='rgb';
+        refreshReceipt?.();
+      },
       prepare(){stop();director.close();media.close();setWalk(false);}});
   }
   const movement=node(options,'details',undefined,'scan-movement');

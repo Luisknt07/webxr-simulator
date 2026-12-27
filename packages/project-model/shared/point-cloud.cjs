@@ -99,21 +99,21 @@ function volume(input){
     item.mask={bits:m.bits,views:m.views,enabled:m.enabled!==false,center:vector(m.center,3,-2,2),
       size:vector(m.size,3,1e-7,4),yaw:number(m.yaw,-360,360)};
   }
-  if(input.mesh!==undefined){
-    const m=input.mesh;
-    check(m&&['fine','normal'].includes(m.detail)&&[0,1,3].includes(m.smooth)&&
-      typeof m.cleanup==='boolean'&&Array.isArray(m.erase)&&m.erase.length<=64,'Revisa los ajustes de la malla.');
-    // The brush stays in scan coordinates when the user refits the volume.
-    const erase=Array.from(m.erase,v=>{
-      const stroke=vector(v,4,-2,2);
-      check(stroke[3]>0&&stroke[3]<=1,'Radio de borrado no válido.');
-      return stroke;
-    });
-    check(m.photos===undefined||typeof m.photos==='boolean');
-    check(m.neural===undefined||typeof m.neural==='boolean');
-    item.mesh={detail:m.detail,smooth:m.smooth,cleanup:m.cleanup,erase,...(m.photos===false?{photos:false}:{}),...(m.neural?{neural:true}:{})};
-  }
+  if(input.mesh!==undefined)item.mesh=meshOptions(input.mesh);
   return item;
+}
+function meshOptions(m){
+  check(m&&['fine','normal'].includes(m.detail)&&[0,1,3].includes(m.smooth)&&
+    typeof m.cleanup==='boolean'&&Array.isArray(m.erase)&&m.erase.length<=64,'Revisa los ajustes de la malla.');
+  // The brush stays in scan coordinates when the user refits the volume.
+  const erase=Array.from(m.erase,v=>{
+    const stroke=vector(v,4,-2,2);
+    check(stroke[3]>0&&stroke[3]<=1,'Radio de borrado no válido.');
+    return stroke;
+  });
+  check(m.photos===undefined||typeof m.photos==='boolean');
+  check(m.neural===undefined||typeof m.neural==='boolean');
+  return {detail:m.detail,smooth:m.smooth,cleanup:m.cleanup,erase,...(m.photos===false?{photos:false}:{}),...(m.neural?{neural:true}:{})};
 }
 const maskSide=24;
 function maskCells({bits}){
@@ -163,6 +163,7 @@ function normalize(input){
   if(background==='panorama')lighting.panorama=validId(panorama);
   check(Array.isArray(barriers)&&barriers.length<=32,'Se admiten hasta 32 barreras.');
   return {asset:validId(asset),show,up,style,finish,...lighting,...(receipt?{survey:receipt}:{}),
+    ...(input.roomMesh===undefined?{}:{roomMesh:meshOptions(input.roomMesh)}),
     ...(volumes.length?{volumes:volumes.map(volume)}:{}),
     ...(input.simulation===undefined?{}:{simulation:simulation(input.simulation)}),
     ...(input.enhance===false?{enhance:false}:{}),...(input.grade===undefined?{}:{grade:grade(input.grade)}),...(input.indoor===undefined?{}:{indoor:indoorSettings(input.indoor)}),...(surface===undefined?{}:{surface:validId(surface)}),collisions,units,immersive,shared,barriers:barriers.map(box),size:number(size,.35,3),detail,clip:box(clip),cuts:cuts.map(box),
@@ -337,4 +338,4 @@ function guideTime(clock,duration,ageMs,rate,previous){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={maskSide,maskCells,volume,volumeFilter,reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={meshOptions,maskSide,maskCells,volume,volumeFilter,reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};

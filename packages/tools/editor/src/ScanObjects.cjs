@@ -7,21 +7,29 @@ const {filteredPLY}=require('./CloudSelection.cjs');
 const {editMesh}=require('./ScanMeshControls.cjs');
 
 // Work on a tour draft. Only Save tour commits the boxes, never the source PLY.
-module.exports=function editObjects({options,data,url,getEngine,prepare,importFile}){
+module.exports=function editObjects({options,data,url,getEngine,prepare,importFile,attach}){
+  let room=false,launch=false;
+  const buildRoom=action(options,'Reconstruir entorno 3D',()=>{
+    if(!getEngine()||disposed)return;
+    room=true;launch=true;isolated=false;prepare();
+    if(panel.open)refresh();
+    else panel.open=true;
+  },'scan-room-build');
+  buildRoom.disabled=true;
   const panel=node(options,'details',undefined,'scan-volumes');
   const title=node(panel,'summary');
   const fields=node(panel,'div',undefined,'scan-fields');
-  const items=data.volumes;
+  const items=data.volumes||[];
   let mesh,current=0,isolated=false,exporting,disposed=false;
   const undo=[];
   function preview(){
     const engine=getEngine();
     if(!engine)return;
-    engine.inspectVolume(panel.open?items[current]:null,isolated);
+    engine.inspectVolume(panel.open&&!room?items[current]:null,isolated);
   }
   function hide(){
     if(!panel.open)return;
-    mesh?.dispose();mesh=null;isolated=false;panel.open=false;preview();
+    mesh?.dispose();mesh=null;isolated=room=launch=false;panel.open=false;preview();
   }
   function snapshot(){
     undo.push([structuredClone(items),current]);
@@ -31,9 +39,27 @@ module.exports=function editObjects({options,data,url,getEngine,prepare,importFi
     mesh?.dispose();mesh=null;
     const engine=getEngine(),item=items[current];
     fields.replaceChildren();
-    title.textContent='Objetos del escaneo · '+items.length;
+    buildRoom.disabled=!engine||room&&panel.open;
+    buildRoom.hidden=!!engine&&engine.meta?.format!=='PLY';
+    panel.hidden=!items.length&&!room;
+    title.textContent=room?'Entorno completo':'Objetos del escaneo · '+items.length;
     if(!engine){node(fields,'small','Cargando la nube…');return;}
     preview();
+    if(room){
+      if(items.length)action(fields,'Ver objetos del escaneo',()=>{room=launch=false;refresh();},'room-objects');
+      node(fields,'small','Incluye la nube completa con los recortes actuales. La IA contrasta paredes, suelo y techo con las fotos disponibles.');
+      if(!panel.open)return;
+      const area={kind:'room',label:'Entorno',center:[0,0,0],size:[1.001,1.001,1.001],yaw:0,mesh:data.roomMesh};
+      mesh=editMesh({fields,item:area,engine,url,data,prepare,importFile,restore:preview,attach,
+        update(patch){data.roomMesh=area.mesh=cloud.meshOptions(patch.mesh);return true;}
+      });
+      if(launch){
+        launch=false;
+        mesh?.build();
+        buildRoom.scrollIntoView({block:'start'});
+      }
+      return;
+    }
     if(!item){
       node(fields,'small','Sin selecciones. El modelo original sigue intacto.');
       if(undo.length)action(fields,'Deshacer',restore);
@@ -149,9 +175,9 @@ module.exports=function editObjects({options,data,url,getEngine,prepare,importFi
   }
   panel.ontoggle=()=>{
     if(panel.open&&getEngine())prepare();
-    if(!panel.open)isolated=false;
+    if(!panel.open)room=launch=isolated=false;
     refresh();
   };
   refresh();
-  return {hide,refresh,dispose(){disposed=true;mesh?.dispose();panel.ontoggle=null;exporting?.abort();}};
+  return {hide,refresh,dispose(){disposed=true;buildRoom.disabled=true;mesh?.dispose();panel.ontoggle=null;exporting?.abort();}};
 };

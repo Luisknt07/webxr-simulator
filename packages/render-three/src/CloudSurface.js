@@ -58,9 +58,13 @@ function readSurface(bytes){
      view.getUint32(8,true)!==bytes.byteLength||view.getUint32(16,true)!==0x4e4f534a)
     throw Error('Se necesita un GLB 2.0.');
   const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,view.getUint32(12,true))));
-  if(doc.buffers?.some(b=>b.uri)||doc.images?.some(b=>b.uri)||!doc.images?.length||
-     doc.images.length>16||doc.skins?.length||doc.animations?.length)
-    throw Error('Exporta un GLB estático con texturas integradas.');
+  const colored=doc.meshes?.length&&doc.meshes.every(m=>m.primitives?.length&&m.primitives.every(p=>{
+    const colors=doc.accessors?.[p.attributes?.COLOR_0],positions=doc.accessors?.[p.attributes?.POSITION];
+    return colors&&positions&&colors.count===positions.count&&['VEC3','VEC4'].includes(colors.type);
+  }));
+  if(doc.buffers?.some(b=>b.uri)||doc.images?.some(b=>b.uri)||(!doc.images?.length&&!colored)||
+     doc.images?.length>16||doc.skins?.length||doc.animations?.length)
+    throw Error('Exporta un GLB estático con color por vértice o texturas integradas.');
   const triangles=doc.meshes?.reduce((n,m)=>n+m.primitives.reduce((k,p)=>k+doc.accessors[p.indices??p.attributes.POSITION].count/3,0),0);
   if(!triangles||triangles>2000000)throw Error('Simplifica la superficie a menos de dos millones de triángulos.');
 }

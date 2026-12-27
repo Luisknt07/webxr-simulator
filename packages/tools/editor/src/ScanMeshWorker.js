@@ -31,15 +31,17 @@ async function pixels(view,limit=2048){
 // Predictions and temporary thumbnails live only until the selection
 // changes. Reuse the same held-out calibration when toggling smoothing.
 let cache;
-async function enhance(mesh,meta,state,views){
+async function enhance(mesh,meta,state,views,compact){
   if(mesh.positions.length>3*160000)return {reason:'Reduce la selección o elige detalle normal para usar IA.'};
-  const selected=chooseViews(mesh,views.filter(v=>v.url),4,true);
+  const room=state.volume.kind==='room';
+  const lean=compact||self.navigator.deviceMemory<=4||self.navigator.hardwareConcurrency<=4;
+  const selected=chooseViews(mesh,views.filter(v=>v.url),room&&!lean?8:4,true,room);
   if(selected.length<2)return {reason:'Se necesitan fotos calibradas tomadas desde posiciones distintas.'};
   const key=JSON.stringify(selected);
   if(cache?.key!==key){
     cache=null;
     const progress=done=>postMessage({depth:{done,total:selected.length}});
-    const assistant=depthAssistant({quality:420,timeout:40000,progress});
+    const assistant=depthAssistant({quality:compact?280:420,timeout:room?75000:40000,progress});
     if(!assistant)return {reason:'La IA local necesita un navegador compatible y suficiente memoria.'};
     try{
       progress(0);
@@ -55,7 +57,8 @@ async function enhance(mesh,meta,state,views){
     }finally{assistant.stop();}
   }
   postMessage({checking:true});
-  const enhanced=repairMesh(mesh,cache.fields,meshBounds(mesh,meta,state),state.volume.mesh?.photos!==false);
+  const enhanced=repairMesh(mesh,cache.fields,meshBounds(mesh,meta,state),state.volume.mesh?.photos!==false,
+    room?views.map(v=>v.pos):undefined);
   if(enhanced.report.views<2)return {reason:'La profundidad estimada discrepa de los puntos reservados.'};
   if(!enhanced.report.holes&&!enhanced.report.details)return {reason:'Las vistas no confirman cambios de geometría o color.'};
   return {enhanced};
@@ -65,12 +68,16 @@ let samples;
 self.onmessage=async({data})=>{
   try{
     const {url,meta,state,views}=data;
+    const room=state.volume.kind==='room';
     if(!samples){
       const {signal}=new AbortController();
-      const file=await selection.filteredPLY({url},meta,state,signal,
-        progress=>postMessage({progress}),96*1048576);
-      const {get,size}=await openSource({file,signal});
-      samples=await ply(get,await get(0,65536),size,160000,()=>{});
+      // Stream a whole capture without duplicating the entire PLY in memory.
+      const full=room&&!state.cuts.length&&state.clip.every((v,i)=>v===(i<3?0:1));
+      const source=full?{url}:{file:await selection.filteredPLY({url},meta,state,signal,
+        progress=>postMessage({progress}),96*1048576)};
+      const {get,size}=await openSource({...source,signal});
+      if(full&&meta.bytes!==undefined&&meta.bytes!==size)throw Error('Abre de nuevo la captura actualizada.');
+      samples=await ply(get,await get(0,65536),size,data.compact?90000:160000,progress=>{if(full)postMessage({progress});});
     }
     const mesh=reconstruct(samples,meta,state,views.map(v=>v.pos));
     if(views.length&&state.volume.mesh?.photos!==false){
@@ -79,7 +86,8 @@ self.onmessage=async({data})=>{
     }
     let result={};
     if(data.repair){
-      try{result=await enhance(mesh,meta,state,views);}
+      if(room)postMessage({preview:mesh});
+      try{result=await enhance(mesh,meta,state,views,data.compact);}
       catch{result={reason:'La asistencia local no terminó. Se mantiene la malla base.'};}
     }
     const buffers=m=>[m.positions.buffer,m.triangles.buffer,m.colors.buffer];

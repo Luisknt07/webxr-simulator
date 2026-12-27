@@ -380,7 +380,7 @@ export function project({center,scale,positions:p},{pos,lens,right,up},stride,vi
   }
 }
 
-export function chooseViews(mesh,views,limit=3,distinct=false){
+export function chooseViews(mesh,views,limit=3,distinct=false,paired=false){
   const stride=Math.ceil(mesh.positions.length/12000),selected=[],used=new Uint8Array(Math.ceil(mesh.positions.length/(3*stride)));
   while(selected.length<limit){
     let score=0,best;
@@ -390,14 +390,16 @@ export function chooseViews(mesh,views,limit=3,distinct=false){
       if(separation<.015)continue;
       let gain=0;
       project(mesh,view,stride,(i,u,v,d,margin)=>{
-        gain+=(.55+.45*margin)*(used[i/stride]? .12 : 1)*Math.min(3,mesh.scale/(view.lens[0]*d));
+        // Prefer a second angle on a sector over repeated close-ups.
+        const visits=used[i/stride],weight=visits===0?1:(paired&&visits===1? .8 : .12);
+        gain+=(.55+.45*margin)*weight*Math.min(3,mesh.scale/(view.lens[0]*d));
       });
       gain*=Math.min(1,.25+separation*3);
       if(gain>score){score=gain;best=view;}
     }
     if(!best)break;
     selected.push(best);
-    project(mesh,best,stride,i=>{used[i/stride]=1;});
+    project(mesh,best,stride,i=>{used[i/stride]++;});
   }
   return selected;
 }

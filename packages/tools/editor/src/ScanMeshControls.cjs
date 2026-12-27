@@ -1,5 +1,6 @@
 'use strict';
 const THREE=require('three');
+const {borderSegments}=require('./RoomSurface.mjs');
 const {node,action}=require('../../../navigation-ui/TourMapDialog.cjs');
 const {surfaceGlb}=require('../../../scene-capture/PhotoSurface.mjs');
 const {download}=require('../../../scene-capture/CaptureSurface.cjs');
@@ -35,30 +36,37 @@ function trim(mesh,erase){
   return {...mesh,origin,positions:xyz,colors:rgb,triangles:faces.slice(0,n)};
 }
 
-function objectGlb(mesh,label,up){
+function objectGlb(mesh,label,up,frame){
   if(!mesh.triangles.length)throw Error('La malla está vacía. Deshaz el último borrado.');
-  const positions=up==='z'?mesh.positions.slice():mesh.positions;
-  if(up==='z')for(let i=0;i<positions.length;i+=3){
+  // A companion surface shares the original PLY frame, including any
+  // asymmetric trim. Standalone objects keep their centred local pivot.
+  const positions=frame?Float32Array.from(mesh.positions,(x,k)=>{
+    const i=k%3;
+    return frame.center[i]+(mesh.center[i]+x*mesh.scale)*frame.span;
+  }):up==='z'?mesh.positions.slice():mesh.positions;
+  if(!frame&&up==='z')for(let i=0;i<positions.length;i+=3){
     const y=positions[i+1];positions[i+1]=positions[i+2];positions[i+2]=-y;
   }
   return surfaceGlb([{positions,count:positions.length/3,triangles:mesh.triangles,
     vertexRGB:mesh.colors,objectLabel:label,measured:0,provenance:mesh.origin,neural:mesh.origin?.some(v=>v>0)}]);
 }
 
-function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore,expand}){
+function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore,expand,attach}){
   if(engine.meta?.format!=='PLY')return;
+  const room=item.kind==='room';
   let worker,source,preview,object,busy=false,closed=false,brush=false,press;
-  let base,enhanced,markers,mark=false,adding=false,reason='';
+  let base,enhanced,markers,borders=false,mark=false,adding=false,reason='';
   const {canvas,world}=engine,events=new AbortController();
   const viewport=canvas.closest('.scan-viewport');
   const calibrated=()=>data.up==='y'?data.views.filter(v=>v.lens&&v.photo&&!v.photo.sphere):[];
-  const settings=()=>item.mesh||{detail:'fine',smooth:1,cleanup:true,erase:[]};
+  const settings=()=>item.mesh||{detail:room&&engine.mobile?'normal':'fine',smooth:1,cleanup:true,erase:[]};
   const configure=patch=>!item.locked&&update({mesh:{...settings(),...patch}});
-  const title=()=>item.mesh?'Reconstruir malla 3D':'Crear malla 3D';
+  const title=()=>room?'Reconstruir entorno':item.mesh?'Reconstruir malla 3D':'Crear malla 3D';
   const start=action(fields,title(),()=>{
     if(!busy)return build();
     if(!adding)return reset('Cálculo cancelado.');
     worker?.terminate();worker=null;adding=busy=false;tools.hidden=false;
+    if(room)configure({neural:false});
     start.textContent='Cerrar malla';reason='Cálculo cancelado. Se conserva la malla base.';info();
   },'volume-build');
   const feedback=node(fields,'small','Superficie estimada a escala relativa. La nube original se conserva.','mesh-status');
@@ -69,7 +77,7 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
   const modes=node(tools,'div',undefined,'scan-row');
   const compare=action(modes,'Ver puntos',()=>show(!object.visible),'mesh-compare');
   const wire=action(modes,'Triángulos',()=>{
-    if(mark){mark=false;draw();}
+    if(mark||borders){mark=borders=false;draw();}
     object.material.wireframe=!object.material.wireframe;
     object.material.vertexColors=object.material.wireframe?THREE.NoColors:THREE.VertexColors;
     object.material.color.setHex(object.material.wireframe?0x70dfc5:0xffffff);
@@ -93,15 +101,19 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     if(!enhanced){adding=true;build(true,true);return;}
     const active=source!==enhanced;
     if(!configure({neural:active}))return;
-    source=active?enhanced:base;mark=false;paint(false);draw();
+    source=active?enhanced:base;mark=borders=false;paint(false);draw();
   },'mesh-neural');
   const audit=node(tools,'small',undefined,'mesh-review');
   audit.setAttribute('role','status');
   const highlight=action(tools,'Resaltar aportes de IA',()=>{
     if(object.material.wireframe)wire.click();
-    mark=!mark;
+    borders=false;mark=!mark;
     draw();
   },'mesh-highlight');
+  const inspect=room&&action(tools,'Resaltar bordes abiertos',()=>{
+    if(object.material.wireframe)wire.click();
+    mark=false;borders=!borders;draw();
+  },'mesh-borders');
   const grid=node(tools,'div',undefined,'mesh-grid');
   select(grid,'Detalle','mesh-detail',[['normal','Normal'],['fine','Fino']],settings().detail,detail=>({detail}));
   select(grid,'Suavizado','mesh-smooth',[[0,'Sin suavizar'],[1,'Suave'],[3,'Intenso']],settings().smooth,v=>({smooth:Number(v)}));
@@ -127,7 +139,8 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
   },'mesh-back');
   const help=node(tools,'small','');
   const save=action(tools,'Descargar GLB',()=>saveCopy(false),'mesh-download');
-  const library=importFile&&action(tools,'Añadir a Recursos',()=>saveCopy(true),'mesh-library');
+  const library=importFile&&action(tools,room?'Usar en el recorrido':'Añadir a Recursos',()=>saveCopy(true),'mesh-library');
+  if(room&&library)node(tools,'small','Guarda una copia en Recursos y vincúlala a la visita. Si editas la copia, vuelve a vincularla. Revisa las medidas tras cambiar la superficie.');
   node(tools,'small','El GLB guarda la malla y sus colores. Guarda el recorrido para conservar los ajustes y borrados editables.');
   function paint(active){
     brush=active;press=null;
@@ -140,7 +153,7 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     if(!object)return;
     object.visible=model;world.visible=!model;
     viewport.classList.add('mesh-open');
-    engine.inspectVolume(item,true);
+    engine.inspectVolume(room?null:item,!room);
     if(engine.selectionBox)engine.selectionBox.visible=false;
     compare.textContent=model?'Ver puntos':'Ver malla';
     wire.disabled=!model;erase.disabled=!model||item.locked;
@@ -150,6 +163,7 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
   function clearMarkers(){
     if(!markers)return;
     object.remove(markers);markers.geometry.dispose();markers.material.dispose();markers=null;
+    object.material.polygonOffset=false;
   }
   function disposeObject(){
     clearMarkers();
@@ -157,7 +171,7 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
       engine.content.remove(object);object.geometry.dispose();object.material.dispose();
       object=null;world.visible=true;viewport.classList.remove('mesh-open');engine.dirty=true;
     }
-    paint(false);source=preview=base=enhanced=null;mark=adding=false;reason='';
+    paint(false);source=preview=base=enhanced=null;mark=borders=adding=false;reason='';
   }
   function reset(text){
     worker?.terminate();worker=null;busy=false;
@@ -182,11 +196,18 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
     repair.disabled=item.locked||(!settings().neural&&calibrated().length<2);
     highlight.hidden=!active;highlight.setAttribute('aria-pressed',String(mark));
     if(active){
-      const {views,holes,details,relief}=source.report;
+      const {views,holes,details,relief,room:zones}=source.report;
       audit.textContent='IA · '+views+' vistas · '+holes+' huecos reparados · '+number(details)+' vértices de detalle ('+number(relief)+' con relieve) antes del borrado. '+
         (mark?'Dorado indica relleno y turquesa indica detalle. El GLB conserva los colores reales de la malla.':'Revisa las zonas estimadas antes de exportar.');
+      if(zones){
+        audit.textContent+=' Orientación estimada antes del borrado · Pared '+zones.wall+' · Suelo '+zones.floor+
+          ' · Techo '+zones.ceiling+' · Inclinada '+zones.inclined+'.';
+        if(zones.limited)audit.textContent+=' Límite de cálculo. Revisa por zonas.';
+      }
     }else audit.textContent=reason||(calibrated().length<2?'Para recuperar zonas se necesitan al menos dos vistas calibradas y el eje Y vertical.':
-      enhanced?'Malla base. La mejora está disponible para comparar.':'Analiza hasta cuatro fotos en este equipo. Solo propone cambios con apoyo de varias vistas.');
+      enhanced?'Malla base. La mejora está disponible para comparar.':'Analiza hasta '+(room?'ocho':'cuatro')+' fotos en este equipo. Solo propone cambios con apoyo de varias vistas.');
+    if(room)inspect.setAttribute('aria-pressed',String(borders));
+    if(borders)audit.textContent='En coral aparecen los límites de la malla, incluidos los recortes, los pasos y las zonas sin cobertura. Revisa desde otro ángulo antes de repetir la captura.';
     back.disabled=item.locked||!settings().erase.length;
     back.textContent='Deshacer borrado · '+settings().erase.length;
     save.disabled=!preview.triangles.length;
@@ -215,23 +236,35 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
       wire.setAttribute('aria-pressed','false');
     }else{object.geometry.dispose();object.geometry=geometry;}
     clearMarkers();
-    if(mark&&patches.length){
+    if(borders){
+      const lines=new THREE.BufferGeometry();
+      lines.setAttribute('position',new THREE.BufferAttribute(preview.positions,3));
+      lines.setIndex(new THREE.BufferAttribute(borderSegments(preview),1));
+      markers=new THREE.LineSegments(lines,new THREE.LineBasicMaterial({color:0xff623f,depthWrite:false}));
+      object.material.polygonOffset=true;object.material.polygonOffsetFactor=1;object.material.polygonOffsetUnits=1;
+      markers.renderOrder=object.renderOrder+1;
+      object.add(markers);
+    }else if(mark&&patches.length){
       const dots=new THREE.BufferGeometry();
       dots.setAttribute('position',new THREE.Float32BufferAttribute(patches,3));
-      markers=new THREE.Points(dots,new THREE.PointsMaterial({size:8,sizeAttenuation:false,
+      markers=new THREE.Points(dots,new THREE.PointsMaterial({size:room?5:8,sizeAttenuation:false,
         color:0xffae36,depthWrite:false}));
       markers.renderOrder=object.renderOrder+1;
       object.add(markers);
     }
     info();show(true);
   }
-  function build(reuse=false,neural=!!item.mesh?.neural){
+  function build(reuse=false,neural=item.mesh?!!item.mesh.neural:room&&calibrated().length>=2){
     if(object&&!reuse){reset('Vista cerrada. Se conservan los ajustes.');return;}
     prepare();busy=true;paint(false);tools.hidden=true;start.textContent='Cancelar cálculo';
     feedback.textContent='Reconstruyendo superficie…';
-    const fail=text=>reset(text||'No se pudo preparar la malla.');
+    const fail=text=>{
+      if(adding&&object&&base){
+        start.click();reason='No se pudo terminar el cálculo local. Se conserva la malla base.';info();
+      }else reset(text||'No se pudo preparar la malla.');
+    };
     try{
-      worker||=new Worker(new URL('scan-mesh-worker.js?v=2',document.baseURI));
+      worker||=new Worker(new URL('scan-mesh-worker.js?v=3',document.baseURI));
       const job=worker;
       worker.onerror=e=>{if(job===worker)fail(e.message);};
       worker.onmessage=({data:reply})=>{
@@ -240,16 +273,20 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
         if(reply.depth){feedback.textContent='Estimando profundidad local · '+reply.depth.done+' de '+reply.depth.total+' fotos';return;}
         if(reply.checking){feedback.textContent='Comprobando huecos y relieve…';return;}
         if(reply.painting){feedback.textContent='Contrastando color con las fotos…';return;}
-        if(!reply.mesh){
+        if(!reply.mesh&&!reply.preview){
           feedback.textContent=reply.progress===1?'Reconstruyendo superficie…':'Leyendo selección · '+Math.round(reply.progress*100)+' %';
           return;
         }
         try{
           if(!item.mesh&&!item.locked)configure({});
-          base=reply.mesh;enhanced=reply.enhanced;reason=reply.reason||'';mark=false;
+          if(reply.preview)adding=true;
+          base=reply.mesh||reply.preview;enhanced=reply.enhanced;reason=reply.reason||'';mark=borders=false;
           if(adding&&enhanced&&!configure({neural:true}))enhanced=null;
-          source=enhanced||base;adding=busy=false;draw();tools.hidden=false;start.textContent='Cerrar malla';
-          if(!reuse){
+          const positionCamera=!reuse&&!object;
+          source=enhanced||base;draw();
+          if(!reply.preview){adding=busy=false;tools.hidden=false;start.textContent='Cerrar malla';}
+          else feedback.textContent='Malla base lista. Comprobando el entorno con IA…';
+          if(positionCamera){
             const target=object.position.clone(),direction=new THREE.Vector3();
             if(preview.triangles.length){
               object.geometry.computeBoundingBox();
@@ -272,17 +309,22 @@ function editMesh({fields,item,engine,url,data,prepare,update,importFile,restore
         }
         return row;
       });
-      worker.postMessage({url:new URL(url,document.baseURI).href,meta:engine.meta,state:{clip,cuts,volume:item},views,repair:neural});
+      worker.postMessage({url:new URL(url,document.baseURI).href,meta:engine.meta,state:{clip,cuts,volume:{...item,mesh:settings()}},views,repair:neural,compact:room&&engine.mobile});
     }catch(e){fail(e.message);}
   }
   async function saveCopy(add){
     try{
-      const blob=objectGlb(preview,item.label,data.up);
+      if(add&&room&&data.surface&&!window.confirm('¿Usar esta copia en lugar de la superficie actual? La anterior se conserva en Recursos.'))return;
+      const saved=preview;
+      const blob=objectGlb(saved,item.label,data.up,room?engine.meta:undefined);
       const name=item.label.replace(/[^\p{L}\p{N}-]/gu,'-')+'.glb';
       if(!add){download(blob,name,blob.type);return;}
       library.disabled=true;
       const entry=await importFile(new File([blob],name,{type:blob.type}));
-      if(!closed)feedback.textContent='En Recursos · '+(entry.name||name)+'. Inserta la copia en la escena para moverla, girarla o cambiar su tamaño.';
+      if(!closed&&room&&saved===preview&&entry?.id){
+        attach(entry.id);
+        feedback.textContent='Superficie vinculada. Guarda el recorrido, aplica el entorno y vuelve a abrirlo para recorrer la malla.';
+      }else if(!closed)feedback.textContent='En Recursos · '+(entry.name||name)+'. Inserta la copia en la escena para moverla, girarla o cambiar su tamaño.';
     }catch(e){feedback.textContent=e.message;}
     finally{if(add&&!closed)library.disabled=!preview?.triangles.length;}
   }
