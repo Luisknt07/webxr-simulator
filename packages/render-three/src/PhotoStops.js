@@ -63,12 +63,47 @@ vec2 stationUV(vec3 local,vec3 shift,vec2 channel){
   float t=sqrt(max(.0,1.+along*along-dot(offset,offset)))-along;
   return sphericalUV(offset+t*direction);
 }
+uniform sampler2D stereoDepth;
+uniform mat3 polar;
+uniform bool hasStereo,reverseStereo;
+uniform float progress;
+// Rectified longitude repeats around the baseline. RGB stores disparity
+// layers at 1/4, 1/2 and 3/4 of the passage, alpha their joint support.
+float pairRange(vec3 dir){
+  vec3 p=polar*dir;
+  float side=length(p.xy);
+  if(side<.08)return 0.;
+  vec2 uv=vec2(atan(side,p.z)/3.14159265,.5+atan(p.y,p.x)/6.28318531);
+  vec4 sampleDepth=texture2D(stereoDepth,uv);
+  if(sampleDepth.a<.5)return 0.;
+  vec3 r=sampleDepth.rgb*(.85/sampleDepth.a);
+  float t=clamp(4.*progress-2.,-1.,1.);
+  if(reverseStereo)t=-t;
+  return mix(r.g,t<0.?r.r:r.b,abs(t));
+}
+vec3 panoramaColor(vec3 dir){
+  vec3 local=vec3(dot(dir,east),dot(dir,north),dot(dir,forward));
+  vec3 dest=arrivalAxes*dir;
+  vec2 a,b;
+  float inverseRange=hasStereo?pairRange(dir):0.;
+  if(inverseRange>0.){
+    vec3 shift=inverseRange*vec3(polar[0].z,polar[1].z,polar[2].z);
+    if(reverseStereo)shift=-shift;
+    vec3 eye=dir+progress*shift;
+    a=sphericalUV(vec3(dot(eye,east),dot(eye,north),dot(eye,forward)));
+    b=sphericalUV(arrivalAxes*(eye-shift));
+  }else{
+    a=stationUV(local,departureOffset,vec2(1.,0.));
+    b=stationUV(dest,arrivalOffset,vec2(0.,1.));
+  }
+  vec3 rgb=texture2D(frameImage,a).rgb;
+  if(dissolve>0.)rgb=mix(rgb,texture2D(arrival,b).rgb,dissolve);
+  return rgb;
+}
 void main(){
   float depth=dot(ray,forward);
   if(sphere){
-    vec2 uv=stationUV(vec3(dot(ray,east),dot(ray,north),depth),departureOffset,vec2(1.,0.));
-    vec3 rgb=texture2D(frameImage,uv).rgb;
-    if(dissolve>0.)rgb=mix(rgb,texture2D(arrival,stationUV(arrivalAxes*ray,arrivalOffset,vec2(0.,1.))).rgb,dissolve);
+    vec3 rgb=panoramaColor(normalize(ray));
     gl_FragColor=vec4(develop(rgb),amount);
     return;
   }
@@ -84,10 +119,11 @@ void main(){
 // Free translation, stereo and geometry edits use the actual 3D field.
 export class PhotoStops {
   constructor(engine){
-    this.engine=engine;this.enabled=engine.settings.enhance!==false;this.opacity=1;
+    this.pairs=[];this.engine=engine;this.enabled=engine.settings.enhance!==false;this.opacity=1;
     this.uniforms={...engine.develop,
       east:{value:new THREE.Vector3()},north:{value:new THREE.Vector3()},forward:{value:new THREE.Vector3()},
       ranges:{value:null},correctDepth:{value:false},
+      stereoDepth:{value:null},polar:{value:new THREE.Matrix3()},progress:{value:0},hasStereo:{value:false},reverseStereo:{value:false},
       departureOffset:{value:new THREE.Vector3()},arrivalOffset:{value:new THREE.Vector3()},
       arrival:{value:null},arrivalAxes:{value:new THREE.Matrix3()},dissolve:{value:0},
       sphere:{value:false},lens:{value:new THREE.Vector2()},frameImage:{value:null},amount:{value:0}
@@ -128,6 +164,7 @@ export class PhotoStops {
   }
   invalidate(){
     this.request?.abort();
+    this.dropNext();this.matcher?.terminate();this.matcher=this.job=null;this.pairs.length=0;
     this.endPassage();this.view=null;this.mesh.visible=false;
     this.serial=(this.serial||0)+1;
     this.uniforms.frameImage.value?.dispose();this.uniforms.frameImage.value=null;
@@ -139,6 +176,95 @@ export class PhotoStops {
     u.forward.value.crossVectors(u.north.value,u.east.value).normalize();
     u.lens.value.fromArray(view.lens||[1,1]);u.sphere.value=!!view.photo.sphere;
     u.frameImage.value=tex;this.engine.dirty=true;
+    this.warm(view,tex.image);
+  }
+  // Prepare at most the next calibrated neighbour. Keep only two small
+  // disparity maps, reusable on the return trip, outside the project.
+  canMatch(a,b){
+    if(!a?.photo?.sphere||!b?.photo?.sphere||!a.photo.depth||!b.photo.depth||
+      !this.engine.renderer?.capabilities?.isWebGL2||!globalThis.createImageBitmap||
+      !globalThis.OffscreenCanvas||!globalThis.Worker||this.unavailable)return false;
+    const distance=new THREE.Vector3().fromArray(a.pos).distanceTo(new THREE.Vector3().fromArray(b.pos));
+    const radius=Math.min(a.photo.depth.radius,b.photo.depth.radius);
+    // At 192 angular samples per half-turn, smaller steps are subpixel.
+    return distance>.02*radius&&distance<.8*radius;
+  }
+  dropNext(){
+    this.next?.controller.abort();this.next=null;
+  }
+  warm(view,source){
+    this.dropNext();
+    const {settings,events}=this.engine,views=settings.views,index=views.indexOf(view);
+    const dest=views[index+1];
+    if(index<0||!source||!this.canMatch(view,dest)||globalThis.navigator?.connection?.saveData||
+       globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||this.lookup(view,dest))return;
+    try{
+      const url=new URL(events.photoURL(dest.photo.asset),document.baseURI);
+      if(url.origin!==location.origin)return;
+      const controller=new AbortController();
+      const next=this.next={view:dest,controller};
+      next.ready=decodeTourImage(url.href,controller.signal).then(image=>{
+        if(this.next===next&&image.naturalWidth===2*image.naturalHeight)this.match(view,dest,source,image);
+        return image;
+      },()=>null);
+    }catch(_){this.dropNext();}
+  }
+  lookup(from,to){
+    return this.pairs.find(q=>(q.from===from&&q.to===to)||(q.from===to&&q.to===from));
+  }
+  async match(from,to,source,image){
+    if(!source||!this.canMatch(from,to)||this.lookup(from,to))return;
+    if(this.job?.from===from&&this.job?.to===to)return;
+    const job=this.job={from,to};
+    const delta=new THREE.Vector3().fromArray(to.pos).sub(new THREE.Vector3().fromArray(from.pos));
+    const baseline=delta.length(),axis=delta.normalize().toArray();
+    const compact=this.engine.mobile||this.engine.settings.detail==='light'||globalThis.navigator?.deviceMemory<=4;
+    let a,b;
+    try{
+      // Limit the transfer on 8K panoramas. Keep the display textures intact.
+      const width=compact?640:1024;
+      const copy=image=>image.width>4096?createImageBitmap(image,{resizeWidth:width,resizeHeight:width/2}):createImageBitmap(image);
+      a=await copy(source);
+      if(job!==this.job)return;
+      b=await copy(image);
+      if(job!==this.job)return;
+      // Use a separate instance of the cached geometry bundle. Matching
+      // must never block point streaming, Gaussian sorting or the next step.
+      this.matcher?.terminate();
+      const worker=this.matcher=new Worker(new URL('point-cloud-worker.js?v=6',document.baseURI).href);
+      const finish=result=>{
+        worker.terminate();
+        if(this.matcher===worker)this.matcher=null;
+        if(this.job!==job)return;
+        this.job=null;
+        if(!result?.axes||!(result.data instanceof Uint8Array))return;
+        this.pairs.unshift({from,to,result});
+        if(this.pairs.length>2)this.pairs.pop();
+        this.usePair();
+      };
+      worker.onerror=e=>{e.preventDefault();this.unavailable=true;finish();};
+      worker.onmessage=e=>finish(e.data);
+      const frame=(bitmap,{photo:{depth,right,up}})=>({bitmap,depth,right,up});
+      worker.postMessage({type:'panorama',axis,baseline,compact,a:frame(a,from),b:frame(b,to)},[a,b]);
+      a=b=null;
+    }catch(_){
+      if(this.job===job){this.matcher?.terminate();this.matcher=this.job=null;}
+    }finally{a?.close();b?.close();}
+  }
+  usePair(){
+    const p=this.passage,u=this.uniforms;
+    // Freeze the representation for a whole move. A late answer is cached
+    // for a later visit, never switched in during the panorama crossfade.
+    if(!p?.from||p.progress>0||u.hasStereo.value)return;
+    const pair=this.lookup(this.view,p.dest);
+    if(!pair)return;
+    const {data,axes,w,h}=pair.result;
+    const map=u.stereoDepth.value=new THREE.DataTexture(data,w,h,THREE.RGBAFormat);
+    map.minFilter=map.magFilter=THREE.LinearFilter;map.wrapT=THREE.RepeatWrapping;
+    map.needsUpdate=true;
+    u.polar.value.set(...axes[0],...axes[1],...axes[2]);
+    u.reverseStereo.value=pair.to===this.view;
+    u.hasStereo.value=true;
   }
   async load(view,passage){
     const e=this.engine;
@@ -146,7 +272,12 @@ export class PhotoStops {
     const current=()=>!e.closed&&this.serial===serial&&(passage?this.passage===passage:this.view===view);
     try{
       const {signal}=this.request=new AbortController();
-      const image=await decodeTourImage(e.events.photoURL(view.photo.asset),signal);
+      const next=this.next;
+      if(!passage||next?.view!==view)this.dropNext();
+      const ready=this.next?await next.ready:null;
+      if(!current())return;
+      this.dropNext();
+      const image=ready||await decodeTourImage(e.events.photoURL(view.photo.asset),signal);
       if(!current())return;
       if(view.photo.sphere&&Math.abs(image.naturalWidth/image.naturalHeight-2)>.02)throw Error('Proporción incorrecta.');
       let source=image;
@@ -161,7 +292,10 @@ export class PhotoStops {
       const tex=new THREE.Texture(source);
       if(view.photo.sphere&&e.renderer.capabilities.isWebGL2)tex.wrapS=THREE.RepeatWrapping;
       tex.minFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.needsUpdate=true;
-      if(passage){this.uniforms.arrival.value=tex;e.dirty=true;}
+      if(passage){
+        this.uniforms.arrival.value=tex;e.dirty=true;
+        if(passage.from)this.match(this.view,view,this.uniforms.frameImage.value.image,source);
+      }
       else this.connect(view,tex);
     }catch(_){
       if(passage){if(current())this.endPassage();return;}
@@ -189,6 +323,7 @@ export class PhotoStops {
         passage.to=delta.applyMatrix3(u.arrivalAxes.value).divideScalar(b.radius);
       }
     }
+    this.usePair();
     this.load(dest,passage);
     return passage;
   }
@@ -200,6 +335,7 @@ export class PhotoStops {
       u.frameImage.value.dispose();
       this.view=this.passage.dest;this.connect(this.view,u.arrival.value);
     }else u.arrival.value?.dispose();
+    u.stereoDepth.value?.dispose();u.stereoDepth.value=null;u.hasStereo.value=false;
     u.ranges.value?.dispose();u.ranges.value=null;u.correctDepth.value=false;
     u.arrival.value=null;u.dissolve.value=0;this.passage=null;
     this.engine.dirty=true;
@@ -208,6 +344,7 @@ export class PhotoStops {
     const e=this.engine,u=this.uniforms,view=this.atCamera(exporting),p=this.passage;
     if(p){
       if(!exporting&&e.motion===p.motion&&this.available()){
+        u.progress.value=p.progress;
         if(p.from){
           u.departureOffset.value.copy(p.from).multiplyScalar(p.progress);
           u.arrivalOffset.value.copy(p.to).multiplyScalar(p.progress-1);
@@ -220,6 +357,7 @@ export class PhotoStops {
       this.endPassage(view===p.dest);
     }
     if(view!==this.view){
+      this.dropNext();
       this.serial=(this.serial||0)+1;
       this.view=view;this.mesh.visible=false;
       u.frameImage.value?.dispose();u.frameImage.value=null;u.amount.value=0;

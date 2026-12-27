@@ -165,7 +165,7 @@ export class Photogrammetry {
     this.startReader(source);
   }
   startReader(source,retry=false){
-    const url=new URL('point-cloud-worker.js?v=5',document.baseURI);
+    const url=new URL('point-cloud-worker.js?v=6',document.baseURI);
     if(retry)url.searchParams.set('retry','1');
     const reader=this.worker=new Worker(url.href);
     reader.onmessage=({data})=>{

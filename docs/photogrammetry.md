@@ -259,6 +259,14 @@ Una cámara fija que solo gira permite una visita panorámica. Para reconstruir 
 
 Para densificar panoramas con el servidor local de Studio, elige **Fotos 360°** o **Vídeo 360°** y **Nube de puntos y cámaras · Solo CPU**. Studio compara detalles visibles desde tres posiciones distintas en seis direcciones, incluido el borde donde se unen los extremos de la panorámica. Descarta coincidencias aisladas y contrasta los mapas de profundidad con otra combinación de tres posiciones. Los grupos pueden compartir cámaras. Si faltan referencias o desplazamiento suficiente, conserva la nube inicial y señala la falta de cobertura. El escáner de GitHub Pages ofrece una vista previa local y guarda las tomas para Studio. El cálculo esférico completo requiere el servidor.
 
+### Transición entre dos panorámicas calibradas
+
+En el recorrido 3D de Studio activa **Detalle fotográfico en las paradas** con representación automática, color original y sin recortes. Usa dos paradas de una reconstrucción 360° con profundidad, en un equipo con WebGL 2, trabajadores web, `createImageBitmap` y `OffscreenCanvas`. Prueba con los números de las paradas o con **Recorrer**. El visor prepara la siguiente foto del mismo origen en segundo plano si el navegador permite la precarga. La navegación no espera el cálculo de correspondencias.
+
+Durante un paso corto, el visor busca detalles homólogos de las dos fotos sobre las líneas definidas por los centros de cámara. Contrasta los resultados en ambos sentidos y calcula tres mapas intermedios. Los reutiliza en el trayecto inverso. Guarda en memoria como máximo dos pares y libera las texturas temporales al acabar cada paso. Este proceso es local y solo cambia la vista entre paradas. La nube, las medidas y el archivo de proyecto conservan sus datos originales.
+
+Cuando hay poca textura o separación insuficiente, o el cálculo llega tarde, se mantiene la proyección radial disponible. Los cristales, objetos en movimiento y superficies ocultas pueden producir contornos dobles. Comprueba ambos sentidos y añade una toma intermedia donde el efecto sea visible. En movimiento libre y visión estereoscópica XR se sigue usando la geometría 3D.
+
 ### Prueba pública sin cuenta
 
 En la [portada pública](https://luisknt07.github.io/webxr-simulator/), elige **[Escáner 3D](https://luisknt07.github.io/webxr-simulator/#escaner)**. En la estación de desarrollo puedes abrir [la misma prueba local](http://localhost:8081/#escaner). La cámara empieza apagada y el escáner guarda proyectos locales en el navegador. No requiere cuenta ni envía las capturas al servidor.

@@ -1,3 +1,4 @@
+import {matchSpheres,stereoInput} from './PanoramaStereo.mjs';
 import {sog,packGaussians,fieldSorter} from './GaussianReader.mjs';
 import {Copc,Las} from 'copc';
 import wasm from 'laz-perf/lib/worker/laz-perf.wasm';
@@ -101,6 +102,16 @@ async function open(input){
   output('file',data,count);
 }
 self.onmessage=async({data})=>{
+  if(data.type==='panorama'){
+    const {a,b,baseline,axis,compact}=data;
+    try{
+      const frame=v=>stereoInput(v.bitmap,v,baseline,compact);
+      const result=matchSpheres({a:frame(a),b:frame(b),axis,compact});
+      postMessage(result||null,result?[result.data.buffer]:[]);
+    }catch(_){postMessage(null);}
+    finally{a.bitmap.close();b.bitmap.close();}
+    return;
+  }
   try{
     if(data.type==='open')await open(data);
     else if(data.type==='sort'){
