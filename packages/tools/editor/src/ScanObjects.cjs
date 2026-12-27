@@ -45,12 +45,21 @@ module.exports=function editObjects({options,data,url,getEngine,prepare}){
     node(fields,'small','Propuesta inicial · '+item.support+' referencias en '+item.views+' vistas'+
       (item.kind==='plane'?'. Comprueba que sea una pared.':'.')+' Revisa los bordes antes de extraer.');
     const tools=node(fields,'div',undefined,'scan-row');
-    function focus(){prepare();engine.focusVolume(item);}
+    function focus(){prepare();engine.focusVolume(items[current]);}
     action(tools,'Centrar',focus);
     const isolate=action(tools,isolated?'Ver entorno':'Aislar',()=>{
       isolated=!isolated;if(isolated)focus();refresh();
     },'volume-isolate');
     isolate.setAttribute('aria-pressed',String(isolated));
+    if(item.mask){
+      const filter=action(fields,item.mask.enabled?'Silueta activa · Ver caja completa':'Aplicar silueta de '+item.mask.views+' vistas',()=>{
+        if(item.locked)return;
+        if(!isolated){isolated=true;focus();}
+        update({mask:{...item.mask,enabled:!item.mask.enabled}});refresh();
+      },'volume-mask');
+      filter.setAttribute('aria-pressed',String(item.mask.enabled));filter.disabled=item.locked;
+      node(fields,'small','La silueta cruza '+item.mask.views+' fotos. Aísla el objeto para revisarla. El filtro permanece fijo al ajustar la caja.');
+    }
     const name=node(node(fields,'label','Nombre'),'input');
     Object.assign(name,{name:'volume-label',value:item.label,maxLength:60,disabled:item.locked});
     const notice=node(fields,'small','');
@@ -102,7 +111,8 @@ module.exports=function editObjects({options,data,url,getEngine,prepare}){
       isolated=false;refresh();
     },'volume-remove').disabled=item.locked;
     undoButton=action(fields,'Deshacer',restore,'volume-undo');undoButton.disabled=!undo.length;
-    node(fields,'small','La copia incluye los puntos visibles dentro de la caja, incluso si pertenecen al fondo. Se conserva el PLY original.');
+    node(fields,'small',item.mask?.enabled?'La copia usa la caja y la silueta. Si faltan detalles, prueba con la caja completa.':
+      'La copia incluye los puntos visibles dentro de la caja, incluso si pertenecen al fondo. Se conserva el PLY original.');
     const extract=action(fields,exporting?'Cancelar extracción':'Descargar objeto PLY',async()=>{
       if(exporting){exporting.abort();return;}
       const controller=exporting=new AbortController();

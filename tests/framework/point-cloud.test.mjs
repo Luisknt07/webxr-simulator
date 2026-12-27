@@ -1040,6 +1040,31 @@ test('oriented scan selections round-trip as data-only edits across the project 
   assert.throws(()=>cloud.normalize({...env.pointCloud,volumes:Array(33).fill(item)}));
 });
 
+test('visual hull stays anchored while the selection changes and can be disabled for full-box export',async()=>{
+  const frame={center:[0,0,0],size:[1,1,1],yaw:90};
+  const raw=Buffer.alloc(1728);raw.fill(255,0,864);
+  const mask={...frame,bits:raw.toString('base64'),views:3,enabled:true};
+  const source={...frame,label:'Planta',kind:'object',views:4,support:47,mask};
+  const item=cloud.volume(source);
+  const select=cloud.volumeFilter(item);
+  assert(select(-.2,0,0));assert(!select(.2,0,0));
+  const moved=cloud.volume({...item,center:[.2,0,0],yaw:0});
+  assert(cloud.volumeFilter(moved)(-.1,0,0));assert(!cloud.volumeFilter(moved)(.1,0,0));
+  const box=cloud.volume({...item,mask:{...mask,enabled:false}});
+  assert(cloud.volumeFilter(box)(.2,0,0));
+  assert.deepEqual(cloud.normalize({asset:'scan',volumes:[item]}).volumes[0].mask,mask);
+  for(const bad of [{views:1},{views:5},{bits:'x'},{bits:'.'.repeat(2304)},{enabled:1},{center:[0,null,0]}])
+    assert.throws(()=>cloud.volume({...item,mask:{...mask,...bad}}));
+  const header=Buffer.from('ply\nformat binary_little_endian 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nend_header\n');
+  const bytes=Buffer.alloc(48);
+  for(let i=0;i<4;i++)bytes.writeFloatLE(i-1.5,i*12);
+  const file=new Blob([header,bytes]),meta=await parsePly(Buffer.concat([header,bytes]),2);
+  const copy=volume=>geometry.filteredPLY({file},meta,{clip:cloud.full,cuts:[],volume},new AbortController().signal);
+  const out=Buffer.from(await (await copy(item)).arrayBuffer());
+  assert.deepEqual(out,Buffer.concat([Buffer.from(header.toString().replace('vertex 4','vertex 2')),bytes.subarray(0,24)]));
+  assert.deepEqual(Buffer.from(await (await copy(box)).arrayBuffer()),Buffer.concat([header,bytes]));
+});
+
 test('filtered PLY copies every kept source record including unsampled vertices, precision and custom attributes',async()=>{
   for(const little of [true,false]){
     const header=Buffer.from('ply\r\nformat binary_'+(little?'little':'big')+'_endian 1.0\r\ncomment campaña\r\nelement vertex 11\r\nproperty double x\r\nproperty float y\r\nproperty float z\r\nproperty uchar quality\r\nend_header\r\n');

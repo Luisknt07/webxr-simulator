@@ -88,12 +88,38 @@ function volume(input){
   check(typeof label==='string'&&label.trim()&&label.length<=60&&!/[<>\u0000-\u001f]/.test(label));
   check(['plane','object'].includes(kind)&&typeof locked==='boolean'&&typeof visible==='boolean');
   check(Number.isSafeInteger(support)&&support>=6&&support<=1e8&&Number.isInteger(views)&&views>=2&&views<=24);
-  return {label:label.trim(),kind,center:vector(center,3,-2,2),size:vector(size,3,1e-7,4),
+  const item={label:label.trim(),kind,center:vector(center,3,-2,2),size:vector(size,3,1e-7,4),
     yaw:number(yaw,-360,360),support,views,locked,visible};
+  if(input.mask!==undefined){
+    const m=input.mask;
+    check(m&&kind==='object'&&Number.isInteger(m.views)&&m.views>=2&&m.views<=views&&
+      typeof m.bits==='string'&&m.bits.length===2304&&/^[a-zA-Z0-9+/]+$/.test(m.bits)&&
+      (m.enabled===undefined||typeof m.enabled==='boolean'),'Silueta de objeto no válida.');
+    // Anchor the visual hull in the original frame, even after resizing the selection.
+    item.mask={bits:m.bits,views:m.views,enabled:m.enabled!==false,center:vector(m.center,3,-2,2),
+      size:vector(m.size,3,1e-7,4),yaw:number(m.yaw,-360,360)};
+  }
+  return item;
 }
-function volumeFilter({center:[cx,cy,cz],size:[w,h,d],yaw}){
+const maskSide=24;
+function maskCells({bits}){
+  const bytes=atob(bits),out=new Uint8Array(maskSide**3);
+  for(let i=0;i<out.length;i++)out[i]=bytes.charCodeAt(i>>3)&(1<<(i&7))?255:0;
+  return out;
+}
+function volumeFilter({center:[cx,cy,cz],size:[w,h,d],yaw,mask}){
   const c=Math.cos(yaw*Math.PI/180),s=Math.sin(yaw*Math.PI/180);
-  return (x,y,z)=>Math.abs(y-cy)<=h/2&&Math.abs(c*(x-cx)-s*(z-cz))<=w/2&&Math.abs(s*(x-cx)+c*(z-cz))<=d/2;
+  const inside=(x,y,z)=>Math.abs(y-cy)<=h/2&&Math.abs(c*(x-cx)-s*(z-cz))<=w/2&&Math.abs(s*(x-cx)+c*(z-cz))<=d/2;
+  if(!mask?.enabled)return inside;
+  const cells=maskCells(mask),cos=Math.cos(mask.yaw*Math.PI/180),sin=Math.sin(mask.yaw*Math.PI/180);
+  const [a,b,f]=mask.center,[sx,sy,sz]=mask.size;
+  const cell=u=>Math.min(maskSide-1,Math.floor((u+.5)*maskSide));
+  return (x,y,z)=>{
+    if(!inside(x,y,z))return false;
+    const i=(cos*(x-a)-sin*(z-f))/sx,j=(y-b)/sy,k=(sin*(x-a)+cos*(z-f))/sz;
+    if(Math.max(Math.abs(i),Math.abs(j),Math.abs(k))>.5)return false;
+    return cells[cell(i)+maskSide*(cell(j)+maskSide*cell(k))]!==0;
+  };
 }
 
 function normalize(input){
@@ -297,4 +323,4 @@ function guideTime(clock,duration,ageMs,rate,previous){
 function budget(detail,mobile){
   return {light:140000,auto:mobile?280000:800000,high:mobile?520000:1600000}[detail];
 }
-module.exports={volume,volumeFilter,reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};
+module.exports={maskSide,maskCells,volume,volumeFilter,reviewGeometry,surveyStates:survey.states,actors,simulation,atelier,atelierTour,apartmentTour,apartment,example,indoorSettings,sampleURL:examples.url,approach,isPanorama,park:examples.park,terrain:examples.terrain,sampleSurface:examples.building,presence,group,guideTime,guideTimeout,sample,samplePath,extensions,full,grade,heading,anchor,normalize,validate,supported,preset,budget};

@@ -152,6 +152,9 @@ test('The path uses the full PLY bounds, selects at most 24 stops and preserves 
   const scene=await fittedRoute(file,poses,false,[],[volume,{...volume,size:[-1,0,1]},{...volume,support:0}]);
   assert.deepEqual(scene.volumes,[{...volume,center:[.25,0,0],size:[.2,.15,.1],locked:false,visible:true}]);
   assert(!result.volumes);
+  const mask={bits:Buffer.alloc(1728,85).toString('base64'),views:2};
+  const segmented=await fittedRoute(file,poses,false,[],[{...volume,mask}]);
+  assert.deepEqual(segmented.volumes[0].mask,{...mask,center:[.25,0,0],size:[.2,.15,.1],yaw:90,enabled:true});
   assert.deepEqual(result.views[0].pos,[-.5,0,0]);
   assert.deepEqual(result.views[0].target,[-.5,0,-.08]);
   assert.equal(result.views.at(-1).name,'Foto 80');

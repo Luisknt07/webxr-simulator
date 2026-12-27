@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'apps/api/server'))
-from scan_objects import axes, coverage, fuse, ground, walls
+from scan_objects import axes, coverage, fuse, ground, silhouette, walls
 from object_models import TO_BOXER
 
 
@@ -54,6 +54,27 @@ class Objects(unittest.TestCase):
         items, _ = fuse(observations, tracks)
         self.assertEqual(len(items), 2)
         self.assertEqual([o['center'][0] for o in items], [0, 1.02])
+
+    def test_silhouette_requires_votes_and_verified_support(self):
+        from base64 import b64decode
+        # Orthographic toy views. The original box is rotated 90 degrees:
+        # negative world X maps to negative local Z.
+        projection = np.array([[.5, 0., 0., .5], [0., .5, 0., .5], [0., 0., 0., 1.]])
+        mask = np.zeros((80, 80), bool)
+        mask[:, :40] = True
+        item = dict(projection=projection, silhouette=mask)
+        obj = dict(center=[0., 0., 0.], size=[2., 2., 2.], yaw=90.)
+        refs = np.array([[0., 0., -.5]] * 8)
+        silhouette(obj, [item], refs)
+        self.assertNotIn('mask', obj)
+        silhouette(obj, [item, item], -refs)
+        self.assertNotIn('mask', obj)
+        silhouette(obj, [item, item, dict(item, silhouette=~mask)], refs)
+        self.assertEqual(obj['mask']['views'], 3)
+        bits = np.frombuffer(b64decode(obj['mask']['bits']), dtype=np.uint8)
+        cells = np.unpackbits(bits, bitorder='little').reshape(24, 24, 24)
+        self.assertTrue(cells[:12].all())
+        self.assertFalse(cells[12:].any())
 
     def test_wall_support_and_gravity(self):
         np.testing.assert_allclose(TO_BOXER @ np.array([0, -1, 0]), [0, 0, -1])

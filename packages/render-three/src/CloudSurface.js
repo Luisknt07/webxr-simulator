@@ -12,6 +12,9 @@ uniform int count;
 uniform vec3 boxHalf;
 uniform vec3 boxCenter;
 uniform vec2 boxAngle;
+uniform bool hasObjectMask;
+uniform sampler2D objectMask;
+uniform mat4 maskSpace;
 vec3 relativePosition(vec3 pos){
   return clamp(pos/max(extent,vec3(.0000001))+.5,0.,1.);
 }
@@ -20,6 +23,13 @@ bool excluded(vec3 p){
     vec3 d=(p-.5)*extent-boxCenter;
     d.xz=mat2(boxAngle.x,boxAngle.y,-boxAngle.y,boxAngle.x)*d.xz;
     if(any(greaterThan(abs(d),boxHalf)))return true;
+    if(hasObjectMask){
+      vec3 q=(maskSpace*vec4((p-.5)*extent,1.)).xyz;
+      if(any(greaterThan(abs(q),vec3(.5))))return true;
+      vec3 index=min(vec3(23.),floor((q+.5)*24.));
+      vec2 uv=(vec2(index.x,index.y+index.z*24.)+.5)/vec2(24.,576.);
+      if(texture2D(objectMask,uv).r<.5)return true;
+    }
   }
   if(any(lessThan(p,low))||any(greaterThan(p,high)))return true;
   for(int i=0;i<8;i++){

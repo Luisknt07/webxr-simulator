@@ -1,4 +1,5 @@
 """Fit camera-relative shape priors to multi-view tracks without assigning physical scale."""
+from base64 import b64encode
 from collections import Counter
 import json
 from pathlib import Path
@@ -122,6 +123,35 @@ def redundant(a, b):
     return coverage(a, b) > .38
 
 
+def silhouette(obj, group, interior):
+    """A visual hull in the original box frame, used only to reject samples.
+
+    A 24-cubed bit grid is small enough to keep in the editable document. It
+    contains no photographs. Never introduce new points from a silhouette.
+    """
+    masks = [o for o in group if 'projection' in o]
+    if len(masks) < 2:
+        return
+    side = 24
+    centers = (np.indices((side,) * 3)[::-1].reshape(3, -1).T + .5) / side - .5
+    world = (centers * obj['size']) @ axes(np.radians(obj['yaw'])).T + obj['center']
+    seen = np.zeros(len(world), np.int32)
+    votes = np.zeros_like(seen)
+    for item in masks:
+        p, mask = item['projection'], item['silhouette']
+        image = world @ p[:, :3].T + p[:, 3]
+        valid = (image[:, 2] > 0) & (image[:, :2] >= 0).all(1) & (image[:, :2] < image[:, 2:]).all(1)
+        u, v = (image[valid, :2] / image[valid, 2:] * mask.shape[::-1]).astype(int).T
+        seen[valid] += 1
+        votes[valid] += mask[v, u]
+    keep = (votes >= 2) & (votes * 5 >= seen * 3)
+    # Only attach a mask if it retains most verified interior references.
+    x, y, z = np.clip(((interior / obj['size'] + .5) * side).astype(int), 0, side - 1).T
+    if .005 < keep.mean() < .98 and keep[x + side * (y + side * z)].mean() >= .65:
+        bits = np.packbits(keep, bitorder='little')
+        obj['mask'] = dict(bits=b64encode(bits.tobytes()).decode('ascii'), views=len(masks))
+
+
 def fuse(observations, tracks):
     """Associate by shared 3D IDs, with at most one observation per camera."""
     groups = []
@@ -159,7 +189,9 @@ def fuse(observations, tracks):
         # Count only cameras actually supporting the final volume.
         n = sum(len(o['ids'] & used) >= 4 for o in group)
         if n >= 2:
-            proposals.append((volume(group[0]['label'], center, extent, angle, n, len(used)), used))
+            obj = volume(group[0]['label'], center, extent, angle, n, len(used))
+            silhouette(obj, [o for o in group if len(o['ids'] & used) >= 4], local[interior])
+            proposals.append((obj, used))
     kept, claimed = [], set()
     for obj, ids in sorted(proposals, key=lambda row: (-row[0]['views'], -len(row[1]))):
         if len(ids & claimed) < .55 * len(ids) and not any(redundant(obj, other) for other in kept):
@@ -269,6 +301,10 @@ def analyze(root, detector, progress=True):
             instances += int('mask' in item and not item.get('sam'))
             obj = ground(item, j, ids, uv, xyz, eye, rot[2])
             if obj:
+                if 'mask' in item:
+                    projection = c.calibration_matrix() @ im.cam_from_world().matrix()
+                    projection[:2] /= np.array([[c.width], [c.height]])
+                    obj.update(projection=projection, silhouette=item['mask'][::4, ::4].copy())
                 observed.append(obj)
     objects, claimed = fuse(observed, tracks)
     objects.extend(walls(tracks, visible, claimed, eyes))

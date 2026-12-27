@@ -140,7 +140,7 @@ async function detectVolumes(job,run=execute){
   try{
     await run(job,neuralPython,['-I','-B',path.join(__dirname,'scan_objects.py'),...(job.sam3?['--sam3']:[])]);
     const file=path.join(job.dir,'objects.json');
-    if((await fsp.stat(file)).size>65536)throw Error();
+    if((await fsp.stat(file)).size>128*1024)throw Error();
     const {version,frames,detections,masked,instances=0,samFailed,seconds,volumes}=JSON.parse(await fsp.readFile(file,'utf8'));
     if(version!==1||!Number.isInteger(frames)||frames<2||frames>Math.min(job.stats.aligned,24)||
       !Number.isInteger(detections)||detections<0||detections>16*frames||
@@ -161,8 +161,9 @@ function fitVolumes(volumes,center,span){
   const result=[];
   for(const v of volumes){
     try{
-      const item=cloud.volume({...v,locked:false,visible:true,
-        center:v.center.map((x,i)=>(x-center[i])/span),size:v.size.map(x=>x/span)});
+      const frame={center:v.center.map((x,i)=>(x-center[i])/span),size:v.size.map(x=>x/span),yaw:v.yaw};
+      const item=cloud.volume({...v,...frame,locked:false,visible:true,
+        ...(v.mask?{mask:{...frame,views:v.mask.views,bits:v.mask.bits,enabled:true}}:{})});
       if(item.center.every(x=>Math.abs(x)<=.5+Math.hypot(...item.size)/2))result.push(item);
     }catch{ /* Reject invalid priors individually. */ }
   }

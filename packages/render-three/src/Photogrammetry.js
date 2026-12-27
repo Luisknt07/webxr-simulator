@@ -150,6 +150,7 @@ export class Photogrammetry {
     this.drive=new CloudMotion(matchMedia('(prefers-reduced-motion: reduce)').matches);
     control.rotateSpeed=.61;control.zoomSpeed=1.06;this.bindWalk();
     this.uniforms={...this.develop,exportFrustum:{value:new THREE.Vector2()},smoothPoints:{value:true},extent:{value:new V(1,1,1)},diameter:{value:1},density:{value:1},palette:{value:0},axis:{value:2},
+      hasObjectMask:{value:false},objectMask:{value:null},maskSpace:{value:new THREE.Matrix4()},
       boxHalf:{value:new V()},boxCenter:{value:new V()},boxAngle:{value:new THREE.Vector2()},
       low:{value:new V()},high:{value:new V(1,1,1)},count:{value:0},cuts:{value:Array.from({length:16},()=>new V())}};
     const depth=renderer.capabilities.isWebGL2||!!renderer.getContext().getExtension('EXT_frag_depth');
@@ -237,6 +238,29 @@ export class Photogrammetry {
     }
     this.dirty=this.replan=true;
   }
+  updateObjectMask(mask){
+    const u=this.uniforms;
+    u.hasObjectMask.value=!!mask?.enabled;
+    if(!mask?.enabled)return;
+    const side=cloud.maskSide;
+    if(!u.objectMask.value){
+      const pixels=new Uint8Array(side**3*4);
+      const tex=new THREE.DataTexture(pixels,side,side*side,THREE.RGBAFormat,THREE.UnsignedByteType);
+      tex.minFilter=tex.magFilter=THREE.NearestFilter;
+      tex.generateMipmaps=false;
+      u.objectMask.value=tex;
+    }
+    if(this.maskKey!==mask.bits){
+      const cells=cloud.maskCells(mask),map=u.objectMask.value;
+      for(let i=0;i<cells.length;i++)map.image.data[i*4]=cells[i];
+      map.needsUpdate=true;this.maskKey=mask.bits;
+    }
+    const [w,h,d]=mask.size;
+    const [x,y,z]=mask.center;
+    const local=new THREE.Matrix4().makeRotationY(-mask.yaw*Math.PI/180)
+      .multiply(new THREE.Matrix4().makeTranslation(-x,-y,-z));
+    u.maskSpace.value.makeScale(1/w,1/h,1/d).multiply(local);
+  }
   inspectVolume(item,isolate=false){
     if(!this.events.edit)return;
     let helper=this.selectionBox;
@@ -246,6 +270,7 @@ export class Photogrammetry {
       helper.renderOrder=9999;this.world.add(helper);
     }
     this.selection=item;
+    this.updateObjectMask(isolate&&item?.mask);
     this.onlySelection=isolate&&item?cloud.volumeFilter(item):null;
     const {boxHalf,boxCenter,boxAngle}=this.uniforms;
     boxHalf.value.setScalar(0);
@@ -973,6 +998,7 @@ export class Photogrammetry {
     this.closed=true;this.simulation.dispose();this.photoStops?.dispose();this.gaussians?.dispose();this.surface?.dispose();this.environment?.dispose();this.blend?.dispose();
     if(this.xr){this.xr.exit();this.xr.finish();}
     clearTimeout(this.planTimer);clearTimeout(this.readerRetry);cancelAnimationFrame(this.raf);this.worker?.terminate();this.resize.disconnect();
+    this.uniforms.objectMask.value?.dispose();
     this.selectionBox?.geometry.dispose();this.selectionBox?.material.dispose();
     this.control.dispose();this.material.dispose();
     for(const tile of this.tiles.values())tile.mesh?.geometry.dispose();
