@@ -329,3 +329,33 @@ test('cancelling the picker, leaving the scene and interrupting a countdown cann
         assert.equal(g.timers.size,0); g.controller.dispose();
     }
 });
+
+test('a captured frame has a separate encoding deadline and a late PNG cannot escape cancellation',async()=>{
+    const f=fixture({deferBlob:true}), photo=f.controller.capturePhoto();
+    f.controller.afterRender(); f.advance(8500);
+    assert(f.controller.getState().photoPending);
+    f.encoders[0].callback(new Blob(['delayed'],{type:'image/png'}));
+    assert.equal(await (await photo).blob.text(),'delayed'); assert.equal(f.timers.size,0);
+    const second=f.controller.capturePhoto(); f.controller.afterRender(); f.advance(30001);
+    await assert.rejects(second,/guardar el PNG/);
+    f.encoders[1].callback(new Blob(['ignored'],{type:'image/png'}));
+    assert.equal(f.controller.getState().lastCapture.bytes,7); f.controller.dispose();
+});
+
+test('the PNG worker releases its URL and bitmap on cancellation and falls back when unavailable',async()=>{
+    for (const mode of ['cancel','fail','success']) {
+        const f=fixture(), resources=[];
+        f.window.URL={createObjectURL:()=> 'blob:encoder',revokeObjectURL:url=>resources.push(url)};
+        f.window.OffscreenCanvas=class { convertToBlob(){} };
+        f.window.createImageBitmap=async()=>({close:()=>resources.push('bitmap')});
+        f.window.Worker=class {
+            terminate(){ resources.push('worker'); }
+            postMessage(){this.onmessage({data:mode==='success'?new Blob(['worker'],{type:'image/png'}):null});}
+        };
+        const photo=f.controller.capturePhoto(); f.controller.afterRender();
+        if (mode==='cancel') {f.controller.cancel(); await assert.rejects(photo,{name:'AbortError'});}
+        else assert.equal(await (await photo).blob.text(),mode==='success'?'worker':'fresh-rendered-frame');
+        await nextTurn(); assert.deepEqual(resources,mode==='cancel'?['worker','blob:encoder','bitmap']:['worker','blob:encoder']);
+        assert.equal(f.timers.size,0); f.controller.dispose();
+    }
+});

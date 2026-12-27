@@ -81,6 +81,50 @@ export function captureFilename(label, kind, mimeType, date = new Date()) {
     return 'smarttwin-' + clean + '-' + stamp + '.' + extension;
 }
 
+// Chromium can defer canvas.toBlob until the page is idle. A continuously
+// rendered 3D scene may not have an idle slot for several seconds. Only the
+// detached snapshot is sent to this short-lived, local PNG encoder.
+async function encodeInWorker({data:frame}) {
+    try {
+        const canvas = new OffscreenCanvas(frame.width, frame.height);
+        canvas.getContext('2d', {alpha:false}).drawImage(frame,0,0);
+        frame.close();
+        self.postMessage(await canvas.convertToBlob({type:'image/png'}));
+    } catch (_) { self.postMessage(null); }
+}
+
+function encodePhoto(win, job, done) {
+    const fallback = () => {
+        if (!job.canvas) return;
+        try { job.canvas.toBlob(done, 'image/png'); } catch (_) { done(null); }
+    };
+    if (!win.Worker || !win.createImageBitmap || !win.OffscreenCanvas?.prototype.convertToBlob) return fallback();
+    let url, worker;
+    const close = job.closeEncoder = () => {
+        job.closeEncoder = null;
+        worker?.terminate();
+        if (url) win.URL.revokeObjectURL(url);
+    };
+    const finish = blob => {
+        if (!job.closeEncoder) return;
+        close();
+        if (blob) done(blob);
+        else fallback();
+    };
+    try {
+        const script = new win.Blob(['self.onmessage = ', encodeInWorker.toString()], {type:'text/javascript'});
+        url = win.URL.createObjectURL(script);
+        worker = new win.Worker(url);
+        worker.onmessage = event => finish(event.data);
+        worker.onerror = event => { event.preventDefault(); finish(null); };
+        win.createImageBitmap(job.canvas).then(frame => {
+            if (!job.closeEncoder) { frame.close(); return; }
+            try { worker.postMessage(frame, [frame]); }
+            catch (_) { frame.close(); finish(null); }
+        }, () => finish(null));
+    } catch (_) { finish(null); }
+}
+
 export default class SceneCaptureController {
     constructor(options = {}) {
         this.options = options;
@@ -253,7 +297,7 @@ export default class SceneCaptureController {
     }
     _cancelPhoto(error) {
         const photo = this.photo; if (!photo) return;
-        this.photo = null; this.unschedule(photo.timer); this._releaseTab(photo); this._releaseCanvas(photo); photo.pending.reject(error);
+        this.photo = null; this.unschedule(photo.timer); this._releaseTab(photo); photo.closeEncoder?.(); this._releaseCanvas(photo); photo.pending.reject(error);
         if (error.name !== 'AbortError') this.message = error.message; this._emit();
     }
     _capturePhotoFrame() {
@@ -261,7 +305,12 @@ export default class SceneCaptureController {
         try {
             const region = this._region(job), size = fitCaptureSize(region.width, region.height, this.options.photo);
             Object.assign(job, this._newCanvas(size), size); this._copy(job); job.encoding = true; this._releaseTab(job);
-            job.canvas.toBlob(blob => {
+            this.unschedule(job.timer);
+            job.timer = this.schedule(() => {
+                if (this.photo === job) this._cancelPhoto(new Error('El navegador tardó demasiado en guardar el PNG. Prueba otra vez.'));
+            }, 30000);
+            this.message = 'Guardando foto…'; this._emit();
+            encodePhoto(this.window, job, blob => {
                 if (this.photo !== job || !this._isCurrent(job)) {
                     if (this.photo === job) this._cancelPhoto(abortError('El escenario cambió durante la captura.'));
                     return;
@@ -270,7 +319,7 @@ export default class SceneCaptureController {
                 this.photo = null; this.unschedule(job.timer); this._releaseCanvas(job);
                 const result = this._result('photo', blob, job); this.message = 'Foto lista. Descarga disponible en este dispositivo.';
                 this._publish(result); job.pending.resolve(result); this._emit();
-            }, 'image/png');
+            });
         } catch (error) { this._cancelPhoto(new Error(safeMessage(error))); }
     }
 
