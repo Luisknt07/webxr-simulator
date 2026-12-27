@@ -55,3 +55,32 @@ test('the private capture scope revokes on account, project, room, generation, e
  f.studio.editor.loadingProject=false;f.studio.client.user={id:'bob'};f.studio.editor.currentProject={id:'project-2'};f.studio.editor.roomId='sound';f.studio.editor.projectGeneration=2;f.studio.syncSceneCapture();assert.equal(contexts.at(-1).identity,'bob/project-2/sound/2');
  f.ctx.vrMode=true;f.studio.syncSceneCapture();assert.equal(contexts.at(-1).xr,true);f.ctx.vrMode=false;f.studio.sceneCaptureDisposed=true;f.studio.syncSceneCapture();assert.equal(contexts.at(-1).active,false);
 });
+
+test('an authorized portal to El Ángel retains one video scope only for the expected project and user',async()=>{
+ const Access=new Function(read('packages/tools/editor/src/ProjectAccessView.js').replace('export default class ProjectAccessView','return class ProjectAccessView'))();
+ const {studio}=uiFixture(), editor=studio.editor, access=editor.accessView=new Access(editor);
+ studio.client={user:{id:'alice'}};
+ studio.sceneCapture={getState:()=>({recording:true}),setContext(){}};
+ editor.currentProject={id:'hall'};
+ const original=studio.captureContext().videoScope;
+ const angel={id:'example',librarySceneId:'original-photogrammetry'};
+ await access.followRecording(angel,async()=>{
+  editor.projectGeneration++;editor.loadingProject=true;
+  assert(studio.captureContext().active && studio.captureContext().transition);
+  assert.equal(studio.captureContext().videoScope,original);
+  editor.currentProject={...angel,librarySceneId:'unrelated'};
+  assert.notEqual(studio.captureContext().videoScope,original);
+  editor.currentProject={...angel};editor.roomId='photogrammetry';
+  assert.equal(studio.captureContext().videoScope,original);
+  editor.loadingProject=false;
+ });
+ assert.equal(studio.captureContext().videoScope,original);
+ assert.equal(studio.captureContext().transition,false);
+ await assert.rejects(access.followRecording({id:'missing'},async()=>{throw Error('failed load');}),/failed load/);
+ assert.equal(studio.captureContext().transition,false);
+ assert.equal(studio.captureContext().videoScope,original);
+ studio.client.user.id='other';
+ assert.notEqual(studio.captureContext().videoScope,original);
+ studio.client.user.id='alice';editor.projectGeneration++;
+ assert.notEqual(studio.captureContext().videoScope,original);
+});

@@ -2,7 +2,9 @@ import SceneCaptureController from './SceneCaptureController.js';
 
 export function captureTimer(milliseconds) {
     const seconds = Math.floor(Math.max(0, Number(milliseconds) || 0) / 1000);
-    return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+    const fields = [Math.floor(seconds / 60) % 60, seconds % 60];
+    if (seconds >= 3600) fields.unshift(Math.floor(seconds / 3600));
+    return fields.map(n=>String(n).padStart(2,'0')).join(':');
 }
 
 /* Relative toolbar: the host owns placement and lifecycle. Its controller can be
@@ -156,16 +158,16 @@ export default class SceneCaptureToolbar {
         const note = state.inRoom ? (this.mode ? hint + ' ' : '') + 'Avisa a los participantes. Mi voz respeta el silencio de la sala.' : hint;
         if (this.hint.textContent !== note) this.hint.textContent = note;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
-        this.indicator.hidden = !recording || state.transition || !!state.xr;
+        this.indicator.hidden = !recording || !!state.xr || (state.transition && !!this.root.closest?.('.viewer-capture-pause'));
         if(recording){
             const full = this.document.fullscreenElement;
             const host = full?.classList?.contains('studio-presentation-dialog') ? full : this.document.body;
             if (host && this.indicator.parentNode!==host) host.appendChild(this.indicator);
             this.indicator.dataset.signal = String(!!state.signal);
             this.indicator.dataset.audio = String(!!state.audio);
-            const label = captureTimer(state.elapsedMs) + '  Detener';
+            const label = (state.paused ? 'Pausa · ' : '') + captureTimer(state.elapsedMs) + '  Detener';
             if (this.indicator.textContent !== label) this.indicator.textContent = label;
-            this.indicator.title = (state.audio ? state.signal ? 'Audio detectado' : 'Sin señal en este momento' : 'Sin audio') + ' · Detener y guardar';
+            this.indicator.title = (state.bytes/1048576).toFixed(1) + ' MiB · ' + (state.audio ? state.signal ? 'Audio detectado' : 'Sin señal en este momento' : 'Sin audio') + ' · Detener y guardar';
         }
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
         this.photoButton.disabled = !state.canPhoto;
@@ -177,7 +179,7 @@ export default class SceneCaptureToolbar {
         this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
         this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
         this.recordButton.setAttribute('aria-pressed', String(active));
-        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores.' : this.mode ? 'Pestaña con menús.' : 'Vista 3D.') + ' Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
+        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores.' : this.mode ? 'Pestaña con menús.' : 'Vista 3D.') + ' Hasta 4K a 30 fps según la vista. Pulsa Detener para guardar. La duración depende del espacio disponible.';
         this.timer.hidden = !active; this.timer.textContent = captureTimer(state.elapsedMs);
         const tabPhoto = state.photoPending && !!this.mode;
         this.cancelButton.hidden = !active && !tabPhoto;

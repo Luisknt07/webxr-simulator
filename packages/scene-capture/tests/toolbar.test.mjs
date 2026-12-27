@@ -26,7 +26,7 @@ const walk=node=>[node,...node.children.flatMap(walk)];
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture() {
     const document={createElement:tag=>new Element(tag,document)},host=document.createElement('div'),urls=[],revoked=[],subscribers=new Set(),captureListeners=new Set(),calls=[];
-    let state={phase:'idle',busy:false,canPhoto:true,canRecord:true,photoPending:false,recording:false,preparing:false,elapsedMs:0,blockedReason:'',recordingReason:'',message:'',epoch:0,maxDurationMs:120000,maxBytes:134217728,recordingFormat:'MP4'};
+    let state={phase:'idle',busy:false,canPhoto:true,canRecord:true,photoPending:false,recording:false,preparing:false,elapsedMs:0,blockedReason:'',recordingReason:'',message:'',epoch:0,recordingFormat:'MP4'};
     const emit=patch=>{state={...state,...patch}; for(const fn of subscribers)fn(state);};
     const result={kind:'photo',blob:new Blob(['frame'],{type:'image/png'}),filename:'smarttwin-escenario.png',width:1600,height:1000};
     const controller={getState:()=>state,subscribe(fn){subscribers.add(fn);fn(state);return()=>subscribers.delete(fn);},onCapture(fn){captureListeners.add(fn);return()=>captureListeners.delete(fn);},
@@ -95,7 +95,7 @@ test('cancelled capture promises never display an error; missing local-download 
 });
 
 test('only the recording indicator floats above the mobile controls',()=>{
-    assert.equal(captureTimer(-10),'00:00'); assert.equal(captureTimer(120000),'02:00');
+    assert.equal(captureTimer(-10),'00:00'); assert.equal(captureTimer(120000),'02:00'); assert.equal(captureTimer(3661000),'01:01:01');
     const css=readFileSync(new URL('../scene-capture.css',import.meta.url),'utf8');
     assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
 });

@@ -237,7 +237,11 @@ export default class ImmersiveStudioMenu {
         }
       } else { project = this.privateProject; roomId = item.roomId; }
       if (generation !== this.generation || owner !== (this.client.user && this.client.user.id) || !project) return;
-      await this.editor.applyServerProject(project, {roomId}); this.close();
+      const access = this.editor.accessView;
+      const enter = () => this.editor.applyServerProject(project, {roomId});
+      if (access?.followRecording && (item.kind==='public' || item.kind==='library')) await access.followRecording(project,enter);
+      else await enter();
+      this.close();
     });
   }
   focusField(key) {

@@ -343,16 +343,20 @@ export default class StudioExperience {
   captureContext(){
     const {client,editor,ctx}=this;
     const account=client.user?.id, project=editor.currentProject?.id;
-    return {active:!!client.user&&!editor.active&&!editor.loadingProject&&!editor.initializing&&!this.invalidating&&!this.sceneCaptureDisposed,
-      transition:!!(ctx.roomTransition||ctx.roomTransitionView?.active),xr:!!ctx.vrMode,
+    const link=editor.accessView?.recordingLink;
+    const changing=!!link?.pending;
+    return {active:!!client.user&&!editor.active&&(!editor.loadingProject||changing)&&!editor.initializing&&!this.invalidating&&!this.sceneCaptureDisposed,
+      transition:!!(changing||ctx.roomTransition||ctx.roomTransitionView?.active),xr:!!ctx.vrMode,
       identity:[account,project,editor.roomId,editor.projectGeneration].join('/'),
-      videoScope:account && project ? JSON.stringify([account,project,editor.projectGeneration]) : ''};
+      videoScope:link ? link.scope : account ? JSON.stringify([account,project,editor.projectGeneration]) : ''};
   }
   syncSceneCapture(){if(!this.sceneCapture)return;const context=this.captureContext(),key=JSON.stringify(context);if(key!==this.sceneCaptureContextKey){this.sceneCaptureContextKey=key;this.sceneCapture.setContext(context);}}
   async guard(action) { if (this.busy) return; this.busy = true; try { return await action(); } catch (error) { this.message(error.message); } finally { this.busy = false; } }
   close(preserveEntry=false) {if(this.workshopPanelCleanup){this.workshopPanelCleanup();this.workshopPanelCleanup=null;} if(this.audioControlsCleanup){this.audioControlsCleanup();this.audioControlsCleanup=null;}if(this.roomMedia&&this.roomMedia.audioCheck)this.roomMedia.audioCheck.cancel(); if(!preserveEntry&&this.avatarSession){this.avatarNext=null;this.avatarSession=false;}if(this.menuSceneTools){this.menuSceneTools.dispose();this.menuSceneTools=null;}if(this.campaignBrowser){this.campaignBrowser.dispose();this.campaignBrowser=null;} if (this.graphicsSettings) { this.graphicsSettings.dispose(); this.graphicsSettings = null; } if (this.avatarCleanup) { this.avatarCleanup(); this.avatarCleanup = null; } if (this.editor.accessView && this.editor.accessView.disposeGallery) this.editor.accessView.disposeGallery(); this.drawer.hidden = true; this.drawer.className = 'studio-drawer'; this.shade.hidden = true; this.menuButton.setAttribute('aria-expanded', 'false'); this.menuButton.focus(); }
   open(page = 'personal') {
     if(this.needsAvatarSetup()&&['personal','rooms','participants','chat'].includes(page)){const destination=page;this.avatarNext=this.avatarNext||(()=>this.open(destination));page='avatar';}
+    // Keep the current document and encoder when browsing linked examples.
+    if (page === 'scenes' && !this.ctx.vrMode && this.sceneCapture?.getState().recording && this.editor.accessView?.enabled) page='examples';
     // A catalogue is its own document: leaving the renderer also releases the
     // active world. Editors retain their draft in this tab; XR keeps its native
     // immersive menu until the user exits the session.

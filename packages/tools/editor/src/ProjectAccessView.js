@@ -36,6 +36,39 @@ export default class ProjectAccessView {
     const catalog = await this.publicCatalog();
     return catalog.previewAllExamples ? catalog.scenes.find(scene => scene.original === true && scene.roomId === roomId) : catalog.scenes.find(scene => scene.roomId === roomId);
   }
+  // A validated portal can replace one catalogue projection with another.
+  // Keep the encoder's scope only for that exact load and account.
+  get recordingLink() {
+    const link = this.captureLink, editor = this.editor;
+    if (!link || link.access !== this.identityGeneration ||
+        editor.ctx?.studio?.client.user?.id !== link.account) return null;
+    const current = editor.currentProject;
+    if (editor.projectGeneration === link.generation) return current === link.from ? link : null;
+    if (!link.pending || editor.projectGeneration !== link.generation + 1) return null;
+    return current === link.from || (current?.id === link.id && current?.publicSceneId === link.publicId &&
+      current?.librarySceneId === link.libraryId) ? link : null;
+  }
+  async followRecording(target, change) {
+    const editor = this.editor, studio = editor.ctx?.studio;
+    if (!studio?.sceneCapture?.getState().recording || studio.room || editor.active) return change();
+    const scope = studio.captureContext().videoScope;
+    if (!scope || !studio.client.user?.id) return change();
+    const link = this.captureLink = {
+      scope, pending:true, access:this.identityGeneration, account:studio.client.user.id,
+      generation:editor.projectGeneration, from:editor.currentProject,
+      id:target?.id, publicId:target?.publicSceneId, libraryId:target?.librarySceneId
+    };
+    studio.syncSceneCapture();
+    try { return await change(); }
+    finally {
+      if (this.recordingLink === link) {
+        link.from = editor.currentProject;
+        link.generation = editor.projectGeneration;
+      }
+      link.pending = false;
+      studio.syncSceneCapture();
+    }
+  }
   async visitPublicRoom(roomId) {
     const editor = this.editor, previous = editor.currentProject;
     if (!ROOMS.includes(roomId) || !previous || !previous.publicSceneId) return false;
@@ -47,7 +80,7 @@ export default class ProjectAccessView {
     const result = await this.catalogScene('public', target.id);
     if (scope !== this.identityGeneration || generation !== this.generation || editor.currentProject !== previous) return false;
     if (editor.active) editor.leave();
-    await editor.applyServerProject(result.project, {roomId, accessGeneration: scope});
+    await this.followRecording(result.project, () => editor.applyServerProject(result.project, {roomId, accessGeneration: scope}));
     editor.accessLoadFailed = false; editor.projectSync.stop(); editor.dirty = false;
     return true;
   }
@@ -65,7 +98,7 @@ export default class ProjectAccessView {
     if (!entry || this.navigatingOriginal || editor.loadingProject || editor.ctx.studio?.room) return false;
     this.navigatingOriginal = true;
     try {
-      await editor.projectTabs.restore(entry);
+      await this.followRecording(entry.project, () => editor.projectTabs.restore(entry));
       this.originalPreview = null;
       if (editor.returnButton) editor.returnButton.hidden = !editor.editorEnabled || editor.ctx.vrMode || editor.active || !editor.canEditDocument();
       return true;
@@ -95,7 +128,7 @@ export default class ProjectAccessView {
         origin = await editor.projectTabs.stash();
         if (!current() || editor.active || editor.ctx.studio?.room) return false;
       }
-      await editor.applyServerProject(project, {roomId, accessGeneration: identity, expectedProjectGeneration: projectGeneration});
+      await this.followRecording(project, () => editor.applyServerProject(project, {roomId, accessGeneration: identity, expectedProjectGeneration: projectGeneration}));
       if (identity !== this.identityGeneration || editor.currentProject?.librarySceneId !== sceneId) return false;
       this.originalPreview = origin ? {entry: origin, project: editor.currentProject, identity} : null;
       if (editor.returnButton) editor.returnButton.hidden = !origin || Boolean(editor.ctx.vrMode);
@@ -279,7 +312,9 @@ export default class ProjectAccessView {
         if (library.disposed || !host.isConnected || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;
         if (this.editor.active) await this.editor.leave();
         if (library.disposed || generation !== this.galleryGeneration || scope !== this.identityGeneration) return;
-        await this.editor.applyServerProject(result.project, {roomId: scene.roomId, accessGeneration: scope});
+        if (studio.room) throw Error('Sal de la sala compartida antes de cambiar de escenario.');
+        if (this.editor.dirty && studio.sceneCapture?.getState().recording) throw Error('Guarda los cambios del proyecto antes de cambiar de escenario.');
+        await this.followRecording(result.project, () => this.editor.applyServerProject(result.project, {roomId: scene.roomId, accessGeneration: scope}));
         if (!library.disposed && generation === this.galleryGeneration && scope === this.identityGeneration) studio.close();
       }
     });

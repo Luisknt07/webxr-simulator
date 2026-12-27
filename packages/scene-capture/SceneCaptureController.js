@@ -1,3 +1,4 @@
+import RecordingBuffer from './RecordingBuffer.js';
 import CaptureAudio from './CaptureAudio.js';
 import {seekableMP4} from './SeekableMP4.js';
 import TabCapture, {canCaptureTab} from './TabCapture.js';
@@ -148,8 +149,6 @@ export default class SceneCaptureController {
         this.phase = 'idle'; this.message = ''; this.lastCapture = null; this.disposed = false;
         this.photo = null; this.record = null; this.source = null; this.sourceLost = false; this.lastEmit = 0;
         this.fps = clamp(finite(options.fps, 30), 1, 30);
-        this.maxDurationMs = clamp(finite(options.maxDurationMs, 120000), 1000, 300000);
-        this.maxBytes = clamp(finite(options.maxBytes, 134217728), 1048576, 268435456);
         this.startTimeoutMs = clamp(finite(options.startTimeoutMs, 5000), 100, 15000);
         this.onLost = event => { if (event && event.preventDefault) event.preventDefault(); this.sourceLost = true; this._abort('La vista 3D se ha interrumpido. Espera a que se recupere.', false); };
         this.onRestored = () => { this.sourceLost = false; this.message = 'Vista recuperada. Puedes iniciar una nueva captura.'; this._emit(); };
@@ -157,9 +156,9 @@ export default class SceneCaptureController {
             if (!this.document || !this.document.hidden) return;
             this._syncContext();
             if (this.photo) this._cancelPhoto(abortError('La captura se canceló al ocultar la página.'));
-            if (this.record) {
-                if (this.record.started) { this.message = 'Grabación finalizada al ocultar la página.'; this.stopRecording(); }
-                else this.cancel('Grabación cancelada: la página está oculta.');
+            if (this.record && !this.record.stopping) {
+                if (!this.record.started) this.cancel('Grabación cancelada: la página está oculta.');
+                else if (this.record.pausedAt == null) this._pauseScene(this.record);
             }
         };
         // BrowserHost keeps its world alive in BFCache. Revoke captures while
@@ -259,7 +258,7 @@ export default class SceneCaptureController {
             monitors:!!(this.photo?.monitors || record?.monitors), canComposite:!!this.options.drawMonitors,
             canPhoto:!blockedReason && !this.photo && !record?.tab && this.phase !== 'stopping',
             canRecord:!recordingReason && !record && !this.photo,
-            blockedReason, recordingReason, message:this.message, epoch:this.epoch, maxDurationMs:this.maxDurationMs, maxBytes:this.maxBytes,
+            blockedReason, recordingReason, message:this.message, epoch:this.epoch, bytes:record?.buffer?.size || 0, paused:record?.pausedAt != null,
             recordingFormat:recordingFormat(record?.recorder?.mimeType || this.preferredMime),
             lastCapture:this.lastCapture ? Object.assign({}, this.lastCapture) : null};
     }
@@ -388,7 +387,7 @@ export default class SceneCaptureController {
         const sound = {tabSound:!!(mode && audio.tabSound), microphone:!!audio.microphone, voices:!!(room && audio.voices), inRoom:!!room};
         const useAudio = sound.tabSound || sound.voices || sound.microphone;
         const job = this.record = {start, finish, quality, sound, meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
-            chunks:[], bytes:0, frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
+            buffer:new RecordingBuffer(this.Blob), frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
         this.phase = 'preparing';
         const prepare = () => {
             if (!this.context.xr && (!mode || job.monitors)) {
@@ -442,43 +441,44 @@ export default class SceneCaptureController {
         recorder.ondataavailable = event => {
             if (job.finished || !this._isCurrent(job)) return;
             const data = event.data; if (!data || !data.size) return;
-            if (job.bytes + data.size > this.maxBytes || job.chunks.length >= 1024) { this._failRecord(job, new Error('La grabación superó el tamaño permitido. Inicia un vídeo más corto.')); return; }
-            job.chunks.push(data); job.bytes += data.size;
-            if (!job.stopping && job.bytes >= this.maxBytes * .9) { this.message = 'Grabación finalizada al alcanzar el límite de tamaño.'; this.stopRecording(); }
+            try { job.buffer.append(data); }
+            catch (_) { this._failRecord(job, new Error('No hay suficientes recursos para almacenar la grabación en este dispositivo.')); }
         };
         recorder.onerror = () => this._failRecord(job, new Error('El navegador no pudo continuar grabando. Prueba un vídeo más corto.'));
         recorder.onstop = () => this._finishRecord(job);
         job.started = true; job.startedAt = this.now(); this.unschedule(job.startTimer);
-        this._armRecording(job);
+        this._showRecording(job);
         job.start.resolve({width:job.width,height:job.height,mimeType:recorder.mimeType}); this._emit();
     }
-    _armRecording(job) {
-        const remaining = Math.max(0, this.maxDurationMs - (this.now() - job.startedAt));
-        job.durationTimer = this.schedule(() => { if (this.record === job && !job.stopping) this.stopRecording(); }, remaining);
+    _showRecording(job) {
         this.phase = 'recording';
         const recorder = job.recorder;
         this.message = 'Grabando ' + (recordingFormat(recorder.mimeType) || 'vídeo') + ' · ' + job.width + ' × ' + job.height + (job.audio ? ' · Con audio.' : ' · Sin audio.');
     }
     _pauseScene(job) {
         job.pausedAt = this.now();
-        try {
-            job.recorder.pause();
-            job.tabReadyAt = null;
-            this.unschedule(job.durationTimer);
-            job.durationTimer = this.schedule(() => {
-                if (this.record === job && job.pausedAt != null) this.stopRecording();
-            }, 120000);
-            this.message = 'En pausa · Elige otro escenario o detén el vídeo. Se guardará en 2 min.';
-            if (!job.tab || job.monitors) this._restoreGraphics();
-        } catch (_) { this.stopRecording(); }
+        job.tabReadyAt = null;
+        try { job.recorder.pause(); }
+        catch (_) {
+            // Some embedded recorders can't pause. No frames are copied while
+            // parked. Silence only our output mix and retain the same encoder.
+            job.holdingFrame = job.recorder.state === 'recording';
+            if (job.holdingFrame && job.audio?.track) job.audio.track.enabled = false;
+        }
+        this.message = 'En pausa · La grabación continuará al volver al recorrido.';
+        if (!job.tab || job.monitors) this._restoreGraphics();
     }
     _resumeScene(job, now) {
         if (!this.context.xr && (!job.tab || job.monitors)) this.options.graphics?.setVideoCapture(true, job.quality);
-        job.recorder.resume();
-        job.startedAt += now - job.pausedAt;
+        if (job.holdingFrame) {
+            if (job.audio?.track) job.audio.track.enabled = true;
+            job.holdingFrame = false;
+        } else {
+            job.recorder.resume();
+            job.startedAt += now - job.pausedAt;
+        }
         job.pausedAt = null;
-        this.unschedule(job.durationTimer);
-        this._armRecording(job);
+        this._showRecording(job);
         this._emit();
     }
     _restoreGraphics() {
@@ -491,11 +491,11 @@ export default class SceneCaptureController {
     _cleanupRecord(job) {
         this._closeAudio(job);
         this._releaseTab(job);
-        this.unschedule(job.startTimer); this.unschedule(job.durationTimer); this.unschedule(job.stopTimer);
+        this.unschedule(job.startTimer); this.unschedule(job.stopTimer);
         if (job.track && job.track.removeEventListener) job.track.removeEventListener('ended', job.onEnded);
         if (job.recorder) { job.recorder.ondataavailable = null; job.recorder.onerror = null; job.recorder.onstop = null; }
         if (job.stream) { for (const track of job.stream.getTracks()) { try { track.stop(); } catch (_) {} } }
-        job.chunks = []; job.stream = null; job.track = null; job.recorder = null; this._releaseCanvas(job);
+        job.buffer = null; job.stream = null; job.track = null; job.recorder = null; this._releaseCanvas(job);
         if (!job.tab || job.monitors) this._restoreGraphics();
     }
     _failRecord(job, error) {
@@ -512,9 +512,11 @@ export default class SceneCaptureController {
         this._closeAudio(job);
         this._releaseTab(job);
         if (!this._isCurrent(job)) { this._failRecord(job, abortError('El escenario cambió durante la grabación.')); return; }
-        const type = job.chunks[0]?.type || job.recorder?.mimeType;
-        if (!job.frames || !job.bytes || !/^video\/(webm|mp4)(?:;|$)/i.test(type || '')) { this._failRecord(job, new Error('La grabación no generó un vídeo válido. Inténtalo otra vez.')); return; }
-        let blob = new this.Blob(job.chunks, {type});
+        const type = job.buffer.type || job.recorder?.mimeType;
+        if (!job.frames || !job.buffer.size || !/^video\/(webm|mp4)(?:;|$)/i.test(type || '')) { this._failRecord(job, new Error('La grabación no generó un vídeo válido. Inténtalo otra vez.')); return; }
+        let blob;
+        try { blob = job.buffer.finish(type); }
+        catch (_) { this._failRecord(job, new Error('No se pudo guardar el vídeo completo. Revisa el espacio disponible.')); return; }
         let indexWarning = false;
         if (recordingFormat(type)==='MP4' && blob.size>=32) {
             try { blob = await seekableMP4(blob); }
@@ -531,7 +533,7 @@ export default class SceneCaptureController {
         this._syncContext(); const job = this.record; if (!job) return Promise.resolve(null);
         if (!job.started) { this.cancel('Grabación cancelada antes del primer fotograma.'); return Promise.resolve(null); }
         if (job.stopping) return job.finish.promise;
-        job.stopping = true; this._closeAudio(job); this._releaseTab(job); job.endedAt = job.pausedAt ?? this.now(); this.phase = 'stopping'; this.message = 'Preparando vídeo para descargar…'; this.unschedule(job.durationTimer);
+        job.stopping = true; this._closeAudio(job); this._releaseTab(job); job.endedAt = job.holdingFrame ? this.now() : job.pausedAt ?? this.now(); this.phase = 'stopping'; this.message = 'Preparando vídeo para descargar…';
         job.stopTimer = this.schedule(() => this._failRecord(job, new Error('El navegador no pudo finalizar el vídeo.')), 10000);
         try { if (job.recorder.state !== 'inactive') job.recorder.stop(); else this._finishRecord(job); } catch (error) { this._failRecord(job, new Error(safeMessage(error))); }
         this._emit(); return job.finish.promise;

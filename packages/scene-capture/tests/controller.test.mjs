@@ -182,18 +182,20 @@ test('the fallback video stream uses bounded frame rate and follows actual MP4 s
     const result=await f.controller.stopRecording(); assert.match(result.filename,/\.mp4$/); assert.equal(result.mimeType,'video/mp4'); f.controller.dispose();
 });
 
-test('duration and size budgets terminate clips and do not accumulate unlimited binary chunks', async () => {
-    const f=fixture({controller:{maxDurationMs:1000}}),outputs=[]; f.controller.onCapture(value=>outputs.push(value));
-    const start=f.controller.startRecording(); f.controller.afterRender(); await start; f.advance(1001);
-    assert.equal(outputs.length,1); assert.equal(f.controller.getState().phase,'idle'); assert.equal(f.timers.size,0); f.controller.dispose();
-    const sized=fixture({controller:{maxBytes:1048576}}),videos=[]; sized.controller.onCapture(value=>videos.push(value));
-    const begun=sized.controller.startRecording(); sized.controller.afterRender(); await begun;
-    sized.recorders[0].emit(new Blob([new Uint8Array(950000)],{type:'video/webm'}));
-    assert.equal(videos.length,1); assert(videos[0].blob.size<=1048576); sized.controller.dispose();
-    const excess=fixture({controller:{maxBytes:1048576}}),none=[]; excess.controller.onCapture(value=>none.push(value));
-    const active=excess.controller.startRecording(); excess.controller.afterRender(); await active;
-    excess.recorders[0].emit(new Blob([new Uint8Array(1048577)],{type:'video/webm'}));
-    assert.equal(none.length,0); assert.match(excess.controller.getState().message,/tamaño permitido/); assert(excess.streams[0].track.stopped); excess.controller.dispose();
+test('recording crosses the former time, byte and fragment limits until manual stop', async () => {
+    const f=fixture(), outputs=[];
+    f.controller.onCapture(value=>outputs.push(value));
+    const start=f.controller.startRecording(); f.controller.afterRender(); await start;
+    f.advance(7200000);
+    const part=new Blob([new Uint8Array(128*1024)],{type:'video/webm'});
+    for(let i=0;i<1050;i++) f.recorders[0].emit(part);
+    const state=f.controller.getState();
+    assert(state.recording); assert.equal(state.bytes,1050*part.size);
+    assert.equal(outputs.length,0); assert.equal(f.timers.size,0);
+    const result=await f.controller.stopRecording();
+    assert.equal(result.durationMs,7200000); assert.equal(outputs.length,1);
+    assert.equal(result.blob.size,state.bytes+'video-frame'.length);
+    assert(f.streams[0].track.stopped); f.controller.dispose();
 });
 
 test('stale/hidden/XR/context-lost transitions never publish another account or invalid video', async () => {
@@ -208,7 +210,14 @@ test('stale/hidden/XR/context-lost transitions never publish another account or 
     }
     const hidden=fixture(),outputs=[]; hidden.controller.onCapture(value=>outputs.push(value));
     const begin=hidden.controller.startRecording(); hidden.controller.afterRender(); await begin; hidden.document.hidden=true; hidden.document.fire('visibilitychange');
-    assert.equal(outputs.length,1,'A valid clip ends locally when the tab is hidden.'); assert.equal(hidden.controller.getState().canPhoto,false); hidden.controller.dispose();
+    hidden.advance(600000);
+    assert.equal(outputs.length,0); assert(hidden.controller.getState().paused);
+    assert.equal(hidden.controller.getState().canPhoto,false);
+    hidden.document.hidden=false; hidden.document.fire('visibilitychange'); hidden.controller.afterRender();
+    assert.equal(hidden.recorders.length,1); assert.equal(hidden.recorders[0].state,'recording');
+    hidden.advance(400);
+    assert.equal((await hidden.controller.stopRecording()).durationMs,400);
+    assert.equal(outputs.length,1); hidden.controller.dispose();
 });
 
 test('start cancellation, unsupported codecs, failures and hanging stop release every resource', async () => {
@@ -363,7 +372,7 @@ test('the PNG worker releases its URL and bitmap on cancellation and falls back 
 });
 
 test('a declared renderer handoff pauses a single recorder, skips the gallery and excludes its duration', async () => {
-    const f=fixture({mime:'video/mp4',controller:{maxDurationMs:3000}});
+    const f=fixture({mime:'video/mp4'});
     const results=[]; f.controller.onCapture(result=>results.push(result));
     const start=f.controller.startRecording(); f.controller.afterRender(); await start;
     f.advance(400); f.recorders[0].emit(new Blob(['hall'],{type:'video/mp4'}));
@@ -379,14 +388,30 @@ test('a declared renderer handoff pauses a single recorder, skips the gallery an
     assert.equal(await result.blob.text(),'hallvideo-frame'); f.controller.dispose();
 });
 
-test('a parked tab capture can save from the gallery, times out cleanly and never follows another account', async () => {
-    for (const end of ['stop','timeout','account']) {
+test('missing native pause keeps a single encoder on the last frame during handoff',async()=>{
+    const f=fixture(), start=f.controller.startRecording();
+    f.controller.afterRender(); await start;
+    f.recorders[0].pause=()=>{throw Error('unsupported');};
+    f.setContext({transition:true}); f.removeSource(); f.controller.afterRender();
+    f.advance(150000);
+    assert(f.controller.getState().recording); assert.equal(f.buffers[0].draws.length,1);
+    f.replaceSource(); f.source().pixel='angel'; f.setContext({transition:false}); f.controller.afterRender();
+    assert.equal(f.buffers[0].pixel,'angel'); assert.equal(f.recorders.length,1);
+    assert.equal((await f.controller.stopRecording()).durationMs,150000); f.controller.dispose();
+});
+
+test('a parked tab capture can save from the gallery, waits without a timeout and never follows another account', async () => {
+    for (const end of ['stop','long','account']) {
         const f=tabFixture({mime:'video/mp4'}), results=[];
         f.controller.onCapture(result=>results.push(result));
         const start=f.controller.startRecording('hd',true); await nextTurn(); f.controller.afterRender(); await start;
         f.advance(420); f.setContext({transition:true}); f.removeSource(); f.controller.afterRender();
         if (end==='stop') await f.controller.stopRecording();
-        if (end==='timeout') f.advance(120001);
+        if (end==='long') {
+            f.advance(3600000);
+            assert(f.controller.getState().recording); assert.equal(results.length,0);
+            assert.equal((await f.controller.stopRecording()).durationMs,420);
+        }
         if (end==='account') { f.setContext({identity:'different-user'}); f.controller.afterRender(); }
         assert.equal(results.length,end==='account'?0:1); assert.equal(f.controller.getState().busy,false);
         assert.equal(f.track.readyState,'ended'); assert.equal(f.timers.size,0); f.controller.dispose();
