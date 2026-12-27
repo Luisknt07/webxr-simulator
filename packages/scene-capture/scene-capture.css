@@ -3,8 +3,10 @@
 .scene-capture-toolbar{flex-wrap:wrap}
 .scene-capture-mode{display:flex;flex:1 0 100%;gap:4px;min-width:0}
 .scene-capture-mode button{flex:1;min-width:0;min-height:44px;padding:6px 8px;border:1px solid var(--capture-border);border-radius:8px;background:var(--capture-surface);color:var(--capture-ink);font:inherit;cursor:pointer;touch-action:manipulation}
-.scene-capture-mode button[aria-pressed=true]{color:#e5fcfa;background:#1e5d59;border-color:#7ad5be}
-.scene-capture-mode button:hover:enabled,.scene-capture-mode button:focus-visible{outline:2px solid var(--capture-accent);outline-offset:1px}
+.scene-capture-toolbar .scene-capture-mode button[aria-pressed=true]{color:#e5fcfa;background:#1e5d59;border-color:#7ad5be;opacity:1}
+.scene-capture-mode button[aria-pressed=true]::before{content:"";display:inline-block;width:6px;height:11px;margin-right:10px;border:solid #8df1d9;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.scene-capture-mode button:hover:enabled{border-color:var(--capture-accent)}
+.scene-capture-mode button:focus-visible{outline:2px solid var(--capture-accent);outline-offset:1px}
 .scene-capture-mode button:disabled{cursor:default}
 .scene-capture-mode button[aria-pressed=false]:disabled{opacity:.6}
 .scene-capture-hint{flex:1 0 100%;font-weight:400;line-height:1.4;margin:1px 0 5px}

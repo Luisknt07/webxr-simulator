@@ -102,8 +102,8 @@ export default class SceneCaptureToolbar {
         this.cleanButton.setAttribute('aria-pressed', String(!this.withMenus));
         this.menusButton.setAttribute('aria-pressed', String(this.withMenus));
         const hint = !state.canIncludeMenus ? 'Este navegador solo admite la vista limpia.' : this.withMenus
-            ? 'Comparte esta pestaña. La foto se toma 3 s después de dar permiso. El vídeo incluye todo lo visible, sin audio.'
-            : 'Solo la escena 3D, sin menús ni controles.';
+            ? 'Comparte esta pestaña. Foto con temporizador de 3 s y vídeo sin audio.'
+            : 'Solo la escena 3D, sin menús ni controles. Vídeo sin audio.';
         if (this.hint.textContent !== hint) this.hint.textContent = hint;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
