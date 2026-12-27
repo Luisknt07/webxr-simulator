@@ -20,6 +20,8 @@ function feed(controller, seconds, dt = 1 / 60, frame) { for (let elapsed = 0; e
     const before=renderer.ratio;
     controller.setVideoCapture(true);
     assert.equal(renderer.ratio, options.mode==='balanced'||options.hints ? before : 2);
+    controller.setVideoCapture(true,'hd');
+    assert.equal(renderer.ratio, options.mode==='balanced'||options.hints ? before : 1);
     controller.setVideoCapture(false);
     assert.equal(renderer.ratio,before);
     controller.dispose();

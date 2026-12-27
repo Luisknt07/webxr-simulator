@@ -123,6 +123,16 @@ test('video starts only after a real frame, captures only video and freezes outp
     assert.equal(stream.track.listenerCount(),0); assert.equal(f.timers.size,0); assert.equal(buffer.width,1); f.controller.dispose();
 });
 
+test('the fluid preset caps both orientations at full HD and keeps a smaller view native',async()=>{
+    for(const [w,h,width,height] of [[3840,2160,1920,1080],[2160,3840,1080,1920],[390,844,390,844]]){
+        const f=fixture({mime:'video/mp4'});
+        Object.assign(f.source(),{width:w,height:h});
+        const start=f.controller.startRecording('hd');f.controller.afterRender();
+        assert.deepEqual(await start,{width,height,mimeType:'video/mp4'});
+        await f.controller.stopRecording();f.controller.dispose();
+    }
+});
+
 test('temporary recording budget is restored on completion, cancellation and failure',async()=>{
     for(const reason of ['stop','cancel','no2d','startThrows']){
         const calls=[];

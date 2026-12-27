@@ -35,6 +35,16 @@ export default class SceneCaptureToolbar {
         this.cancelButton = this._button('Descartar', 'cancel'); this.cancelButton.setAttribute('aria-label', 'Descartar la grabación actual'); this.cancelButton.hidden = true;
         this.timer = this._element('output', 'scene-capture-timer', '00:00'); this.timer.setAttribute('aria-label', 'Duración de la grabación'); this.timer.hidden = true;
         for (const element of [this.photoButton, this.recordButton, this.timer, this.cancelButton]) this.actions.appendChild(element);
+        this.quality = this._element('select', 'scene-capture-quality');
+        this.quality.setAttribute('aria-label', 'Calidad de grabación');
+        for (const [value, label] of [['hd','Alta · hasta 1080p'], ['uhd','Máxima · hasta 4K']]) {
+            const option = this._element('option', '', label);
+            option.value = value;
+            this.quality.appendChild(option);
+        }
+        this.quality.value = 'hd';
+        this.quality.title = 'La resolución depende de la vista. Elige Alta para recorridos más fluidos.';
+        this.root.appendChild(this.quality);
         this.downloadLink = this._element('a', 'scene-capture-download'); this.downloadLink.hidden = true; this.downloadLink.setAttribute('aria-label', 'Descargar la última captura');
         this.root.appendChild(this.downloadLink);
         this.status = this._element('span', 'scene-capture-status'); this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite'); this.status.setAttribute('aria-atomic', 'true'); this.root.appendChild(this.status);
@@ -46,7 +56,7 @@ export default class SceneCaptureToolbar {
         this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto()));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
-            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording());
+            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value));
         });
         this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Grabación descartada.'); });
         this._listen(this.downloadLink, 'click', () => this._interact());
@@ -75,6 +85,7 @@ export default class SceneCaptureToolbar {
         this.photoButton.title = state.blockedReason || 'Guardar PNG de la vista 3D; sin menús ni controles.';
         this.photoButton.captureLabel.textContent = state.photoPending ? 'Capturando…' : 'Foto';
         this.recordButton.disabled = stopping || (!active && !state.canRecord);
+        this.quality.hidden = active || !state.canRecord;
         this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
         this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
         this.recordButton.setAttribute('aria-pressed', String(active));

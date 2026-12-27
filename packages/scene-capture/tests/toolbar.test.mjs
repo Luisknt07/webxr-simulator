@@ -38,6 +38,7 @@ function fixture() {
 
 test('capture UI is compact, local, accessible and renders no media/device/upload elements',()=>{
     const f=fixture(),all=walk(f.host);
+    assert.equal(f.toolbar.quality.value,'hd');assert.equal(f.toolbar.quality.hidden,false);
     assert.equal(f.toolbar.root.getAttribute('role'),'toolbar'); assert.equal(f.toolbar.root.getAttribute('aria-label'),'Capturar vista 3D');
     assert.equal(f.toolbar.photoButton.getAttribute('aria-label'),'Guardar foto del escenario'); assert.equal(f.toolbar.recordButton.getAttribute('aria-pressed'),'false');
     assert.equal(f.toolbar.cancelButton.hidden,true); assert.equal(f.toolbar.timer.hidden,true); assert.equal(f.toolbar.downloadLink.hidden,true);
@@ -49,7 +50,7 @@ test('photo, start/stop and discard actions stay inside the toolbar without prev
     const event=f.toolbar.photoButton.fire('keydown',{key:' '}); assert.equal(event.defaultPrevented,false); assert.equal(leaked,0);
     f.toolbar.photoButton.click(); await flush(); assert(f.calls.includes('photo')); assert.equal(f.toolbar.photoButton.captureLabel.textContent,'Capturando…'); assert(f.toolbar.photoButton.disabled);
     f.emit({photoPending:false,canPhoto:true}); f.toolbar.recordButton.click(); await flush(); assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Detener'); assert.equal(f.toolbar.recordButton.getAttribute('aria-pressed'),'true');
-    f.emit({elapsedMs:65200}); assert.equal(f.toolbar.timer.textContent,'01:05'); assert.equal(f.toolbar.cancelButton.hidden,false);
+    f.emit({elapsedMs:65200}); assert.equal(f.toolbar.timer.textContent,'01:05'); assert.equal(f.toolbar.cancelButton.hidden,false); assert.equal(f.toolbar.quality.hidden,true);
     f.toolbar.recordButton.click(); await flush(); assert(f.calls.includes('stop')); assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Guardando…'); assert(f.toolbar.recordButton.disabled);
     f.emit({phase:'recording',recording:true}); f.toolbar.cancelButton.click(); assert(f.calls.includes('cancel')); assert.equal(f.toolbar.timer.hidden,true); assert.equal(leaked,0); f.toolbar.dispose();
 });

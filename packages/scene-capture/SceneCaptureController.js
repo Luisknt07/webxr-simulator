@@ -232,13 +232,14 @@ export default class SceneCaptureController {
         } catch (error) { this._cancelPhoto(new Error(safeMessage(error))); }
     }
 
-    startRecording() {
+    startRecording(quality = 'uhd') {
         this._syncContext(); const reason = this._recordReason();
         if (reason || this.record) return Promise.reject(new Error(reason || 'Ya hay una grabación en curso.'));
         const start = deferred(), finish = deferred();
         try {
-            this.options.graphics?.setVideoCapture(true);
-            const region = this._region(), size = fitCaptureSize(region.width, region.height, {...this.options.video, even:true});
+            this.options.graphics?.setVideoCapture(true, quality);
+            const limits = quality === 'hd' ? {maxWidth:1920,maxHeight:1920,maxPixels:2073600} : {};
+            const region = this._region(), size = fitCaptureSize(region.width, region.height, {...limits, ...this.options.video, even:true});
             const buffer = this._newCanvas(size);
             this.record = Object.assign(buffer, size, {start, finish, epoch:this.epoch, identity:this.context.identity, source:this.source,
                 chunks:[], bytes:0, frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity});

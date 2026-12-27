@@ -2,7 +2,10 @@
 .scene-capture-toolbar *{box-sizing:border-box}
 .scene-capture-actions{display:flex;align-items:center;gap:5px;min-width:0;flex:none}
 .scene-capture-button{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:64px;min-height:38px;margin:0;padding:7px 10px;border:1px solid var(--capture-border);border-radius:8px;background:var(--capture-surface);color:var(--capture-ink);font:inherit;cursor:pointer;white-space:nowrap;touch-action:manipulation}
-.scene-capture-button:hover:not(:disabled){background:#e2f5ef;border-color:var(--capture-accent)}
+.scene-capture-button:hover:not(:disabled){background:#e2f5ef;color:#123d4a;border-color:var(--capture-accent)}
+.scene-capture-toolbar .scene-capture-quality{max-width:100%;width:auto;min-height:44px;min-width:0;border:1px solid var(--capture-border);border-radius:8px;background:var(--capture-surface);color:var(--capture-ink);padding:6px 8px;font:inherit;cursor:pointer}
+.scene-capture-quality:focus-visible{outline:3px solid var(--capture-accent);outline-offset:2px}
+.scene-capture-toolbar[data-recording=true] .scene-capture-timer{color:#9f2419;background:#fff0ed;border-radius:6px;padding:4px 5px}
 .scene-capture-button:focus-visible,.scene-capture-download:focus-visible{outline:3px solid #19a7a0;outline-offset:2px}
 .scene-capture-button:disabled{cursor:default;color:#5c6d71;background:#eef2f2;border-color:#c7d1d2}
 .scene-capture-icon{display:block;position:relative;width:15px;height:15px;flex:none}

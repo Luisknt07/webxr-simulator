@@ -37,19 +37,20 @@ export default class AdaptiveGraphics {
     this.applyDesktopRatio();
   }
   getMode() { return this.mode; }
-  setVideoCapture(active) {
+  setVideoCapture(active, quality = 'uhd') {
     this.videoCapture = active;
+    this.videoPixels = quality === 'hd' ? 1920 * 1080 : 3840 * 2160;
     this.applyDesktopRatio();
   }
   getLimits() {
     const limits = quality.limitsFor(this.tier, this.hints);
     const {coarse, mobile, standaloneXR, deviceMemory, hardwareConcurrency} = this.hints;
-    // Only lift the desktop pixel budget. Keep native DPR, manual quality
+    // Adjust only the desktop pixel budget. Keep native DPR, manual quality
     // limits and the option to shed load by dropping to the economy tier.
     if (this.videoCapture && !this.xr && this.tier > 0 && (this.mode === 'auto' || this.mode === 'ultra') &&
         !coarse && !mobile && !standaloneXR && !(deviceMemory && deviceMemory <= 4) &&
         !(hardwareConcurrency && hardwareConcurrency <= 4)) {
-      limits.maxPixels = 3840 * 2160;
+      limits.maxPixels = this.videoPixels;
       limits.maxPixelRatio = Math.max(2, limits.maxPixelRatio);
     }
     return limits;
