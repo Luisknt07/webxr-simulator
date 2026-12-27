@@ -120,23 +120,19 @@ test('4K and 8K MP4 stops preserve their source and respect the device texture l
   assert.throws(()=>tour.checkSize(3840,2160,8192),/2:1/);
 });
 
-test('360 textures upload per decoded frame, refresh on seek and stop at disposal',()=>{
-  const video=Object.assign(new EventTarget(),{videoWidth:7680,videoHeight:3840,readyState:4,HAVE_CURRENT_DATA:2});
-  let next,cancelled,draws=0,seq=0;
-  video.requestVideoFrameCallback=fn=>{next=fn;return ++seq;};
-  video.cancelVideoFrameCallback=id=>{cancelled=id;};
+test('360 video uploads while playing, stays still on pause and refreshes on seek until disposal',()=>{
+  const video=Object.assign(new EventTarget(),{videoWidth:7680,videoHeight:3840,readyState:4,HAVE_CURRENT_DATA:2,paused:true});
+  let draws=0;
   const map=videoPanorama(video,{capabilities:{maxTextureSize:8192}},()=>draws++);
   assert.equal(map.image,video);
   const start=map.version;
   map.update();map.update();assert.equal(map.version,start);
-  next();map.update();assert.equal(map.version,start+1);
-  video.dispatchEvent(new Event('seeked'));assert.equal(draws,2);
-  map.dispose();assert.equal(cancelled,seq);
-  next();video.dispatchEvent(new Event('seeked'));assert.equal(draws,2);
-  delete video.requestVideoFrameCallback;
-  const legacy=videoPanorama(video,{capabilities:{maxTextureSize:8192}});
-  const first=legacy.version;legacy.update();assert.equal(legacy.version,first+1);
-  legacy.dispose();
+  video.paused=false;map.update();assert.equal(map.version,start+1);
+  video.paused=true;map.update();assert.equal(map.version,start+1);
+  video.dispatchEvent(new Event('seeked'));assert.equal(draws,1);
+  assert.equal(map.version,start+2);
+  map.dispose();
+  video.dispatchEvent(new Event('seeked'));assert.equal(draws,1);
 });
 
 test('A single 360 video station persists, without a link to itself or an implicit image fallback',()=>{

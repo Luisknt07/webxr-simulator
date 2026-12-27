@@ -41,45 +41,39 @@ export async function loadPanorama(url,renderer,limit=8192,signal){
   return texture;
 }
 
-// This version of Three uploads VideoTexture on every render, even on pause.
-// In supporting browsers, invalidate only when the decoder presents a frame.
+// Use Three's direct video upload in the visitor render loop. Requesting a
+// second stream of frame callbacks can drop frames on integrated GPUs.
 export function videoPanorama(video,renderer,redraw){
   tour.checkSize(video.videoWidth,video.videoHeight,renderer.capabilities.maxTextureSize);
   const map=new THREE.VideoTexture(video);
   map.encoding=THREE.sRGBEncoding;
   map.generateMipmaps=false;map.minFilter=THREE.LinearFilter;
   map.needsUpdate=true;
-  let frame,disposed=false;
-  const native=typeof video.requestVideoFrameCallback==='function';
-  const refresh=()=>{
-    if(disposed)return;
-    if(native)map.needsUpdate=true;
-    redraw?.();
-  };
-  function present(){
-    if(disposed)return;
-    refresh();
-    if(native)frame=video.requestVideoFrameCallback(present);
-    else if(!video.paused)frame=requestAnimationFrame(present);
-  }
-  if(native){
-    map.update=()=>{};
-    frame=video.requestVideoFrameCallback(present);
-  }else if(redraw){
-    // Older browsers keep Three's default uploads. Only the editor needs a loop.
-    video.addEventListener('play',present);
-    video.addEventListener('pause',stop);
+  const upload=map.update.bind(map);
+  map.update=()=>{if(!video.paused)upload();};
+
+  // Only the editor lacks a render loop. Stop its work on pause or exit.
+  let frame;
+  function play(){
+    if(frame!==undefined||video.paused)return;
+    frame=requestAnimationFrame(()=>{frame=undefined;redraw();play();});
   }
   function stop(){
-    if(frame===undefined)return;
-    if(native)video.cancelVideoFrameCallback(frame);
-    else cancelAnimationFrame(frame);
+    if(frame!==undefined)cancelAnimationFrame(frame);
     frame=undefined;
+  }
+  function refresh(){
+    if(video.paused)map.needsUpdate=true;
+    redraw?.();
+  }
+  if(redraw){
+    video.addEventListener('play',play);
+    video.addEventListener('pause',stop);
   }
   video.addEventListener('seeked',refresh);
   map.addEventListener('dispose',()=>{
-    disposed=true;stop();
-    video.removeEventListener('play',present);
+    stop();
+    video.removeEventListener('play',play);
     video.removeEventListener('pause',stop);
     video.removeEventListener('seeked',refresh);
   });
