@@ -472,7 +472,7 @@ body.editor-mode { overflow: hidden; }
 .ed-tour-dialog .ed-tour-pins button[data-arrow]{width:54px;height:40px;font-size:0;background:#102e37cb}
 .ed-tour-dialog .ed-tour-pins button[data-arrow]:before{content:'❯';display:block;font:700 24px/1 system-ui;color:white;transform:rotate(calc(var(--turn) - 90deg))}
 .ed-tour-pins[data-captions=focus] button:not(:hover,:focus-visible,.selected) span,
-.ed-tour-pins[data-captions=auto] button:not(:hover,:focus-visible,.selected,[data-kind=label]) span{display:none}
+.ed-tour-pins[data-captions=auto] button:not(:hover,:focus-visible,.selected,[data-kind=label],[data-access=portal]) span{display:none}
 .ed-tour-dialog .ed-tour-palette{display:flex;flex-wrap:wrap;align-items:flex-end;gap:7px}
 .ed-tour-dialog .ed-tour-palette label{flex:1;min-width:78px}
 .ed-tour-dialog .ed-tour-palette input{padding:3px;cursor:pointer}

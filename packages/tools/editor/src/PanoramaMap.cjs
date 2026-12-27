@@ -205,7 +205,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     choice('marker','Accesos entre vistas',{auto:'Automático por zona',photo:'Portal con foto',arrow:'Paso interior'});
     node('small','Usa el mismo nombre de zona para unir puntos de una habitación. Cambia la zona para mostrar un portal con foto.',form);
     choice('rotation','Autorrotación al entrar',{0:'Desactivada',3:'Derecha · lenta',6:'Derecha · media',12:'Derecha · rápida','-3':'Izquierda · lenta','-6':'Izquierda · media','-12':'Izquierda · rápida'});
-    choice('captions','Nombres de los puntos',{auto:'Etiquetas y nombres al señalar',focus:'Solo al señalar',always:'Siempre visibles'});
+    choice('captions','Nombres de los puntos',{auto:'Destinos y etiquetas',focus:'Solo al señalar',always:'Siempre visibles'});
     choice('size','Tamaño de los portales',{48:'Pequeño',60:'Mediano',76:'Grande'});
     choice('tray','Miniaturas del carrusel',{tiles:'Tarjetas panorámicas',round:'Círculos'});
     const palette=node('div',undefined,form);palette.className='ed-tour-palette';

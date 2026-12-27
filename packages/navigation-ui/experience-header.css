@@ -379,36 +379,35 @@ body.st-pano-focus :is(.viewer-header,.st-app-header,.st-tour-shortcuts,.st-prac
 .st-pano-ui[aria-busy=true] .st-pano-current small{font-size:0}
 .st-pano-ui[aria-busy=true] .st-pano-current small:after{content:"Cargando…";font-size:11px}
 .st-pano-ui[aria-busy=true] .st-pano-pin{opacity:0;pointer-events:none}
-/* In-scene discs are always smaller than their touch targets. Media cards
-   keep their icons until opened, only the itinerary displays large covers. */
+/* Only portals get a photo. Keep the hit area at least 48px on small screens. */
 .st-pano-ui .tour-cover{pointer-events:none;object-fit:cover;display:block}
-.st-pano-ui .st-pano-pin[data-access=portal]{width:48px;height:48px;--disc:calc(var(--tour-size,38px) / 2)}
+.st-pano-ui .st-pano-pin[data-access=portal]{
+ --disc-size:var(--tour-size,60px);--disc:calc(var(--disc-size) / 2);
+ width:max(48px,var(--disc-size));height:max(48px,var(--disc-size))
+}
 .st-pano-ui .st-pano-pin[data-access=portal]:before{
  inset:calc(50% - var(--disc) - 2px);border:2px solid var(--tour-accent);
- background:#0c2835;box-shadow:0 2px 7px #06111980,0 0 0 1px #fff8
+ background:#112732;outline:1px solid #fff7;outline-offset:4px;box-shadow:0 4px 14px #00151c88
+}
+.st-pano-ui .st-pano-pin[data-access=portal]:is(:hover,:focus-visible):before{
+ box-shadow:0 0 0 1px var(--tour-accent),0 5px 20px #041117af
 }
 .st-pano-ui .st-pano-pin[data-access=portal]:after{
- inset:calc(50% + var(--disc) - 5px) auto auto 50%;width:12px;height:12px;
- border:0;border-radius:1px;background:var(--tour-accent);transform:translateX(-50%) rotate(45deg);z-index:-2
+ inset:calc(50% + var(--disc) - 4px) auto auto 50%;width:13px;height:13px;
+ border:0;border-radius:2px;background:var(--tour-accent);transform:translateX(-50%) rotate(45deg);
+ box-shadow:3px 3px 6px #0004;z-index:-2
 }
 .st-pano-pin[data-photo] svg{display:none}
-.st-pano-pin[data-photo] .tour-cover{inset:0;margin:auto}
+.st-pano-pin[data-photo] .tour-cover{inset:0;margin:auto;outline:1px solid #fffc;outline-offset:-1px}
+.st-pano-ui[data-captions=auto] .st-pano-pin[data-access=portal] span,
 .st-pano-ui[data-captions=always] .st-pano-pin span{opacity:1}
 .st-pano-ui[data-captions=focus] .st-pano-pin:not(:hover,:focus-visible,:active) span{opacity:0}
-.st-pano-ui .st-pano-pin[data-access=portal] span{top:calc(50% + var(--disc) + 11px);border-radius:16px}
-@media(hover:hover) and (pointer:fine){
- .st-pano-ui:not([data-captions=always]) .st-pano-pin[data-access=portal]:is(:hover,:focus-visible) span{
-  left:50%;top:50%;transform:translateY(-50%);z-index:-1;
-  padding:7px 13px 7px calc(var(--disc) + 10px);border-radius:0 20px 20px 0;
-  background:var(--tour-accent);color:var(--tour-ink);font-size:13px;max-width:min(29vw,240px);
-  border:none;pointer-events:auto
- }
- .st-pano-ui:not([data-captions=always]) .st-pano-pin[data-access=portal][data-side=left]:is(:hover,:focus-visible) span{
-  left:auto;right:50%;padding:7px calc(var(--disc) + 10px) 7px 13px;border-radius:20px 0 0 20px
- }
+.st-pano-ui .st-pano-pin[data-access=portal] span{
+ top:calc(50% + var(--disc) + 13px);font-weight:600;background:#071920e8;border-radius:15px;
+ border:1px solid #fff4;box-shadow:0 3px 12px #081b243d
 }
-@media(hover:none){
- .st-pano-pin[data-kind=link] span{top:auto!important;bottom:calc(100% + 4px)}
+@media(max-width:560px){
+ .st-pano-ui .st-pano-pin[data-access=portal]{--disc-size:clamp(44px,calc(var(--tour-size,60px) * .84),64px)}
 }
 .st-pano-ui .st-pano-actions .st-pano-rotate[aria-pressed=true]{color:#0a262a;background:var(--pano-light)}
 .st-pano-ui .st-pano-open-tray{

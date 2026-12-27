@@ -108,15 +108,8 @@ class TourPreviews{
     }
   }
   style(host,style){
-    // Keep legacy size choices in saved tours. A compact disc has a larger
-    // transparent hit area on touchscreens.
-    host.style.setProperty('--tour-size',({48:30,60:38,76:46})[style.size]+'px');
+    host.style.setProperty('--tour-size',style.size+'px');
     host.style.setProperty('--tour-accent',style.accent);
-    const [r,g,b]=style.accent.slice(1).match(/../g).map(hex=>{
-      const c=parseInt(hex,16)/255;
-      return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
-    });
-    host.style.setProperty('--tour-ink',.2126*r+.7152*g+.0722*b>.18?'#08171c':'white');
     host.dataset.captions=style.captions;host.dataset.tray=style.tray;
   }
   bind(node,stop,arrival){
@@ -154,8 +147,9 @@ class TourPreviews{
         // Size the canvas separately from the pointer target and clip pixels
         // at the source, including those copied into an immersive marker.
         thumb.width=thumb.height=96;
-        Object.assign(thumb.style,{width:'var(--tour-size,38px)',height:'var(--tour-size,38px)',
-          maxWidth:'46px',maxHeight:'46px',position:'absolute',borderRadius:'50%',pointerEvents:'none'});
+        const size='var(--disc-size,var(--tour-size,60px))';
+        Object.assign(thumb.style,{width:size,height:size,maxWidth:'76px',maxHeight:'76px',
+          position:'absolute',borderRadius:'50%',pointerEvents:'none'});
         const g=thumb.getContext('2d');
         g.beginPath();g.arc(48,48,48,0,Math.PI*2);g.clip();
         g.drawImage(frame,(W-H)/2,0,H,H,0,0,96,96);

@@ -636,9 +636,11 @@ async function checkPanoramaTour(b,mobile) {
   await reached(4);
   await b.until(()=>b.evaluate('!!document.querySelector(".st-pano-pin[data-access=portal][data-photo]:not([hidden])")'),'Falta la portada del portal.');
   assert(await b.call(()=>Array.from(document.querySelectorAll('.st-pano-stage canvas')).every(canvas=>{
-    const rect=canvas.getBoundingClientRect();
-    return canvas.parentNode.dataset.access==='portal' && rect.width<=46 && rect.height<=46;
-  })),'Una miniatura se está mostrando a tamaño original.');
+    const pin=canvas.parentNode,rect=canvas.getBoundingClientRect(),label=pin.querySelector('span');
+    return pin.dataset.access==='portal' && rect.width<=76 && rect.height<=76 &&
+      getComputedStyle(pin).getPropertyValue('--tour-accent').trim()==='#8bf5d2' &&
+      (pin.hidden || (rect.width>=44 && getComputedStyle(label).opacity==='1' && label.getBoundingClientRect().top>rect.bottom));
+  })),'El portal debe mostrar la miniatura con borde menta y el nombre debajo.');
   const originalYaw=await b.evaluate('smartTwinViewer.context.panoramaTour.view().yaw');
   await click('.st-pano-rotate');
   await b.until(()=>b.call(yaw=>Math.abs(smartTwinViewer.context.panoramaTour.view().yaw-yaw)>.75,originalYaw),'La autorrotación no cambia el rumbo.');

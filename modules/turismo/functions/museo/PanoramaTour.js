@@ -427,8 +427,6 @@ export default class PanoramaTour {
             // set a specific heading for a doorway, return or staircase.
             if(pin.dataset.access==='step'&&point.turn===undefined)
               pin.style.setProperty('--turn',Math.round(tour.offset(point.yaw-viewYaw))+'deg');
-            const side=p.x>.36?'left':p.x<-.36?'right':'center';
-            if(pin.dataset.side!==side)pin.dataset.side=side;
             pin.style.setProperty('--label-shift',clampLabel(p.x)+'vw');
           }
           if(y!==pin.py){pin.style.top=y+'%';pin.py=y;}

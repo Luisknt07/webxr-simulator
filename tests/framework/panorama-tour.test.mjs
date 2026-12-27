@@ -22,6 +22,7 @@ test('Tour design survives asset validation, round trips and copying without sha
   assert.equal(tour.resolve(saved,0)[0].marker,'photo');
   assert.equal(saved[1].appearance,undefined);
   assert.equal(tour.appearance().marker,'auto');
+  assert.equal(tour.appearance().accent,'#8bf5d2');
   tour.appendCopies(saved,saved);
   saved[2].appearance.accent='#000000';
   assert.equal(saved[0].appearance.accent,design.accent);

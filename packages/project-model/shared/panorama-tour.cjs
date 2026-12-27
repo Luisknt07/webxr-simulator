@@ -20,7 +20,7 @@ const catalog=Object.freeze([
   ...samples.tours.map(item=>({id:item.sphere,title:item.name,url:samples.url(samples.media.get(item.sphere).path)})),
   ...samples.route().map((item,i)=>({id:item.id,title:item.title,url:samples.url(samples.photos[i])}))
 ].map(item=>Object.freeze(item)));
-const appearanceDefaults=Object.freeze({marker:'auto',captions:'auto',size:60,accent:'#992e29',tray:'tiles'});
+const appearanceDefaults=Object.freeze({marker:'auto',captions:'auto',size:60,accent:'#8bf5d2',tray:'tiles'});
 function appearance(value=appearanceDefaults){
   if(!value || typeof value!=='object'||Array.isArray(value))throw Error('Revisa el diseño del recorrido.');
   const {marker,captions,size,accent,tray}={...appearanceDefaults,...value};
