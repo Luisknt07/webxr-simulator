@@ -2,6 +2,7 @@
 const room=require('./RoomCapture.cjs');
 const quality=require('./CaptureQuality.cjs');
 const nativePhoto=require('./NativePhoto.cjs');
+const adaptive=require('./AutoCapture.cjs');
 
 function frameScore(ctx,frame,prior){
   ctx.imageSmoothingQuality='high';
@@ -27,10 +28,10 @@ async function encode(canvas,name,quality=.97){
 // aid. It cannot determine parallax, a camera pose or a physical distance.
 function trackPatches(a,b){
   const matches=[];
-  function cost(i,j){
+  function cost(i,j,other=b){
     let sum=0;
     for(let y=-256;y<=256;y+=128){
-      for(let x=-2;x<=2;x++)sum+=Math.abs(a[i+y+x]-b[j+y+x]);
+      for(let x=-2;x<=2;x++)sum+=Math.abs(a[i+y+x]-other[j+y+x]);
     }
     return sum/25;
   }
@@ -40,7 +41,7 @@ function trackPatches(a,b){
     // often lands on a blank wall even if a useful edge is very close.
     for(let py=y-4;py<=y+4;py+=2)for(let px=x-6;px<=x+6;px+=2){
       const k=py*128+px;
-      const value=cost(k,k+2)+cost(k,k+256);
+      const value=cost(k,k+2,a)+cost(k,k+256,a);
       if(value>texture){texture=value;i=k;}
     }
     if(!i)continue;
@@ -137,23 +138,12 @@ function assess(sample,previous,live=false){
 // failed match can be the first useful photo of the next wall. Check for
 // real image change after compensating for auto exposure. A saved photo
 // never implies that the depth worker registered it to the previous one.
-function sweepSample(sample,previous){
+function sweepSample(sample,previous,priority=false,previousQuality){
   const info=assess(sample,previous,true);
-  if(info.ready)return info;
   const {light,clipped,overlap}=info;
   if(sample.detail<3||light<26||light>240||clipped>.55||sample.delta<1.2)return info;
-  if(previous){
-    const b=sample.pixels;
-    let shift=0;
-    for(let i=0;i<b.length;i++)shift+=b[i]-previous[i];
-    shift/=b.length;
-    let changed=0;
-    for(let i=0;i<b.length;i++)if(Math.abs(b[i]-previous[i]-shift)>9)changed++;
-    // A stationary background can dominate the matcher when the foreground
-    // moves. Accept a substantial new region, but never a light change alone.
-    const fraction=overlap===1? .18 : overlap>.985? .065 : .04;
-    if(changed<b.length*fraction)return {...info,warning:'Encuadre estable',ready:false};
-  }
+  const hold=adaptive.sweepGate(sample,previous,info,priority,previousQuality);
+  if(hold)return {...info,hold,warning:hold==='soft'?'Avanza más despacio · Imagen movida':'Encuadre estable',ready:false};
   return {...info,ready:true,warning:undefined,reseed:!!previous&&(overlap==null||overlap<.68)};
 }
 
@@ -163,27 +153,23 @@ function captureDelay(info,pending=0){
   return (info.priority?Math.min(ms,165):ms)+Math.min(4,Math.max(0,pending-2))*35;
 }
 
-// Choose a keyframe before JPEG encoding. Retain the best usable view
-// even when rapid motion means the overlap estimate is unavailable.
+// Scan once at low resolution, then revisit only the selected instants.
+function videoPlan(ctx,video,options){
+  return adaptive.videoPlan(ctx,video,{...options,read:frameScore});
+}
+
+// A pair of close instants for callers seeking a single reference.
 async function videoReference(ctx,video,prior,time,interval,seek,signal){
-  const score=sample=>{
-    if(sample.delta<1.2||sample.detail<1)return -1;
-    const {light,overlap}=assess(sample,prior,true);
-    const exposure=light<38||light>227 ? .45:1;
-    const continuity=!prior?1:overlap==null||overlap<.68 ? .55:overlap>.985 ? .68:1;
-    return sample.detail*exposure*continuity;
-  };
-  await seek(video,time,signal);
-  signal.throwIfAborted();
-  const a=frameScore(ctx,video,prior),first=score(a);
-  await seek(video,time+Math.min(.08,interval*.25),signal);
-  signal.throwIfAborted();
-  const b=frameScore(ctx,video,prior),second=score(b);
-  if(second<0&&first<0)return;
-  if(second>=first)return b;
-  await seek(video,time,signal);
-  signal.throwIfAborted();
-  return a;
+  const step=Math.min(.08,interval*.25);
+  const samples=[];
+  for(const at of [time,time+step]){
+    signal.throwIfAborted();
+    await seek(video,at,signal);signal.throwIfAborted();
+    samples.push({...frameScore(ctx,video,prior),time:at});
+  }
+  const [chosen]=adaptive.keyframes(samples,1,{prior});
+  if(chosen?.time===time){await seek(video,time,signal);signal.throwIfAborted();}
+  return chosen;
 }
 
 const budget=room.photoBytes,clipBudget=128*1024*1024;
@@ -391,9 +377,10 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
   let stream,track,timer,epoch=0,automatic=false,busy=false,opening=false,closed=false;
   let bytes=0,last=0,thumbnail,recorder,clip,clipURL,recordingAt,torchOn=false,cameraId,dimensions;
   let sensor,photoSettings,sensorShape,recordShape,packing,deviceBatch=false;
+  let focusReference,focusScore,softTicks=0;
   const nativeMode=()=>modes.value==='native';
   const sweepMode=()=>modes.value==='auto'||modes.value==='sphere';
-  const prior=()=>preview?project.reference?.pixels:history.at(-1);
+  const prior=()=>preview?project.reference?.pixels:history.at(-1)?.pixels;
   const viewCount=()=>preview?project.total:files.length;
   const videoMode=()=>modes.value==='video';
   const size=()=>video.videoWidth+' × '+video.videoHeight;
@@ -502,6 +489,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
   }
   function stop(){
     epoch++;automatic=opening=busy=false;last=0;exposure=null;
+    focusReference=focusScore=undefined;softTicks=0;
     clearInterval(timer);
     if(recorder&&recorder.state!=='inactive')recorder.stop();
     if(track)track.onended=null;
@@ -609,7 +597,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     if(!ready())return;
     const capturing=automatic||preview&&recorder?.state==='recording';
     const guiding=preview&&automatic&&modes.value==='sphere';
-    const buffer=busy&&preview&&capturing&&!guiding&&exposure&&!exposure.next&&
+    const buffer=busy&&preview&&capturing&&!guiding&&exposure&&
       !still.checked&&video.videoWidth*video.videoHeight<=8294400;
     if(busy&&!buffer)return;
     if((dimensions||recordShape)&&(dimensions||recordShape)!==size()){
@@ -618,7 +606,14 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     const reference=buffer?exposure.sample.pixels:prior();
     const sample=frameScore(ctx,video,reference);
     const now=performance.now();
-    const info=guiding?quality.sphereSample(sample,reference):capturing?sweepSample(sample,reference):assess(sample,reference,preview);
+    if(focusReference!==reference){
+      focusReference=reference;softTicks=0;
+      focusScore=reference&&adaptive.inspect({pixels:reference,detail:buffer?exposure.sample.detail:
+        preview?project.reference?.detail||0:history.at(-1)?.detail||0});
+    }
+    const info=guiding?quality.sphereSample(sample,reference):capturing?
+      sweepSample(sample,reference,!!project?.priority,softTicks<2?focusScore:null):assess(sample,reference,preview);
+    if(info.hold==='soft')softTicks++;
     if(preview&&capturing){
       info.priority=project.priority&&sample.detail>=7&&info.light>=38&&info.light<=227&&info.clipped<.4;
       sample.zoom=track.getSettings?.().zoom;
@@ -633,9 +628,13 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
     const due=capturing&&!project?.roomPaused&&viewCount()<maxFrames&&eligible;
     if(buffer){
       if(due){
-        const source=document.createElement('canvas');
-        source.width=video.videoWidth;source.height=video.videoHeight;
-        // Freeze the same image as the luminance sample, not a later frame.
+        // A slow write leaves one slot for the next shot. Improve its
+        // sharpness only within the same framing, never skip a turn.
+        const pending=exposure.next;
+        if(pending&&(adaptive.change(pending.sample.pixels,sample.pixels).fraction>.16||
+          adaptive.inspect(sample).score<1.08*adaptive.inspect(pending.sample).score))return;
+        const source=pending?.source||document.createElement('canvas');
+        if(!pending){source.width=video.videoWidth;source.height=video.videoHeight;}
         source.getContext('2d').drawImage(video,0,0);
         exposure.next={source,sample,started:now,aim:project.captureAim?.()};
       }
@@ -771,7 +770,7 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
         return;
       }
       if(bytes+file.size>budget||file.size>48*1048576)throw Error('Límite de memoria de captura. Usa el lote o reduce la resolución.');
-      sensorShape=stillSize;files.push(file);history.push(sample.pixels);bytes+=file.size;last=started;
+      sensorShape=stillSize;files.push(file);history.push({pixels:sample.pixels,detail:sample.detail});bytes+=file.size;last=started;
       cameraId=track.getSettings?.().deviceId||camera.value;dimensions=shape;
       status.textContent=files.length<5?'Faltan '+(5-files.length)+' vistas para procesar.':'Vistas preparadas para reconstrucción.';
       if(files.length>=maxFrames)automatic=false;
@@ -924,4 +923,4 @@ function open({node,button,select,check,accept,project,onDismiss,maxFrames=proje
   if(!preview)status.textContent='Las imágenes se envían a Studio solo cuando pulses Procesar fotografías.';
   return close;
 }
-module.exports={open,cameraStats,captureDelay,sweepSample,assess,videoReference,trackPatches,photoArchive,archive,frameScore,encode};
+module.exports={open,cameraStats,captureDelay,sweepSample,assess,videoPlan,videoReference,trackPatches,photoArchive,archive,frameScore,encode};

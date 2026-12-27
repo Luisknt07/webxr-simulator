@@ -1,4 +1,5 @@
 import room from './RoomCapture.cjs';
+import autoCapture from './AutoCapture.cjs';
 import {sweepHealth,windows} from './ScanRoutes.mjs';
 import {directions} from './ScanCoverage.mjs';
 
@@ -54,19 +55,7 @@ export function depthReferences(shots,assets,model,log){
 // Compare a bounded luminance sample after removing exposure offset. An
 // angular change alone never counts as evidence of surface depth.
 export function usefulChange(a,b){
-  if(!a||!b||a.length!==b.length||!a.length)return false;
-  let sumA=0,sumB=0,sumAA=0,sumAB=0,n=0;
-  for(let k=0;k<a.length;k+=7){
-    sumA+=a[k];sumB+=b[k];sumAA+=a[k]*a[k];sumAB+=a[k]*b[k];n++;
-  }
-  // Camera autoexposure changes both gain and offset. A fit with almost
-  // no residual structure is still the same view, even with a new histogram.
-  const variance=sumAA-sumA*sumA/n;
-  const gain=variance>n?Math.max(.45,Math.min(2.2,(sumAB-sumA*sumB/n)/variance)):1;
-  const shift=(sumB-gain*sumA)/n;
-  let changed=0;
-  for(let k=0;k<a.length;k+=7)if(Math.abs(b[k]-gain*a[k]-shift)>10)changed++;
-  return changed>=n*.08;
+  return (autoCapture.change(a,b)?.fraction||0)>=.08;
 }
 
 export function zoneEvidence(log,zone,assets,measured){

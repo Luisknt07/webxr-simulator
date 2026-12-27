@@ -1,6 +1,9 @@
 'use strict';
-const {frameScore,videoReference,encode,open:openCamera}=require('../../../scene-capture/CameraScanner.cjs');
+const {frameScore,videoPlan,encode,open:openCamera}=require('../../../scene-capture/CameraScanner.cjs');
 const movie=require('../../../navigation-ui/LocalVideo.cjs');
+const nativePhoto=require('../../../scene-capture/NativePhoto.cjs');
+const adaptive=require('../../../scene-capture/AutoCapture.cjs');
+const {workstationLimit}=require('../../../scene-capture/RoomCapture.cjs');
 const tour=require('../../../project-model/shared/panorama-tour.cjs');
 const settings=[
   ['light','Exposición (EV)',-2,2,.1],['contrast','Contraste',-50,50,1],
@@ -57,11 +60,34 @@ function checkSize(w,h,sphere){
   if(Math.min(w,h)<240||Math.max(w,h)>16384||w*h>64000000)throw Error('Usa una imagen de 240 px por lado como mínimo y hasta 64 megapíxeles.');
 }
 
+// Meter thumbnails in file order. Keep each selected original (including EXIF)
+// intact and release the decoder before moving to the next photo.
+async function selectPhotos(files,sphere,signal,update){
+  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=80;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true}),frames=[];
+  for(const [index,file] of files.entries()){
+    signal.throwIfAborted();
+    update('Comparando fotos · '+(index+1)+' / '+files.length);
+    const info=/\.webp$/i.test(file.name)?null:await nativePhoto.photoInfo(file);
+    if(info)checkSize(info.width,info.height,sphere);
+    const image=info&&typeof createImageBitmap==='function'?await nativePhoto.decodePhoto(file,384,info):await decode(file);
+    try{
+      signal.throwIfAborted();
+      if(!info)checkSize(image.width,image.height,sphere);
+      const {pixels,detail}=frameScore(ctx,image);
+      frames.push({index,pixels,detail});
+    }finally{image.close?.();}
+  }
+  const selected=adaptive.keyframes(frames,frames.length,{sphere,stills:true});
+  if(selected.length<5)throw Error('Solo se distinguen '+selected.length+' vistas útiles. Añade fotos desde otros puntos o desmarca Automático para revisar el lote completo.');
+  return new Set(selected.map(frame=>frame.index));
+}
+
 async function extract(file,options,signal,update){
   const url=URL.createObjectURL(file),canvas=document.createElement('canvas');
   const sample=document.createElement('canvas');sample.width=128;sample.height=80;
   const ctx=sample.getContext('2d',{willReadFrequently:true});
-  let video,prior,bytes=0;
+  let video,bytes=0;
   const frames=[];
   try{
     video=await movie.open(url,signal);
@@ -69,24 +95,26 @@ async function extract(file,options,signal,update){
     checkSize(w,h,options.sphere);
     const from=options.start,to=options.end||duration;
     if(!(from>=0&&to>from&&to<=duration+.05&&Number.isFinite(to)))throw Error('Revisa el inicio y el fin. El vídeo debe tener una duración definida.');
-    const count=Math.min(options.count,Math.floor((to-from)*10),require('../../../scene-capture/RoomCapture.cjs').workstationLimit);
+    const span=to-from;
+    const requested=options.count||Math.max(8,Math.ceil(span*(options.sphere?2:3)));
+    const count=Math.min(requested,Math.floor(span*10),options.maximum||workstationLimit,workstationLimit);
     if(count<5)throw Error('Selecciona un tramo más largo en el que la cámara avance.');
-    for(let i=0;i<count;i++){
-      update('Seleccionando fotogramas · '+(i+1)+' / '+count);
-      const time=from+(to-from)*(i+.5)/count;
-      if(options.filter){
-        const best=await videoReference(ctx,video,prior,time,(to-from)/count,movie.seek,signal);
-        if(!best)continue;
-        prior=best.pixels;
-      }else await movie.seek(video,time,signal);
+    const plan=options.filter?await videoPlan(ctx,video,{from,to,limit:count,sphere:options.sphere,seek:movie.seek,signal,
+      progress:(i,n)=>update('Buscando movimiento y nitidez · '+i+' / '+n)}):
+      Array.from({length:count},(_,i)=>({time:from+span*(i+.5)/count}));
+    if(plan.length<5)throw Error('Solo se distinguen '+plan.length+' vistas útiles. Avanza entre posiciones con la cámara y evita girar sobre el mismo punto.');
+    for(const [i,shot] of plan.entries()){
       signal.throwIfAborted();
+      update('Preparando vistas · '+(i+1)+' / '+plan.length);
+      await movie.seek(video,shot.time,signal);
+      signal.throwIfAborted();
+      if(video.videoWidth!==w||video.videoHeight!==h)throw Error('Cambió el tamaño del vídeo. Divide el clip en ese punto.');
       tone(video,canvas,w,h,options.recipe);
       const selected=await encode(canvas,'Fotograma-'+String(i+1).padStart(4,'0')+'.jpg');
       bytes+=selected.size;
       if(bytes>options.max)throw Error('El tramo supera el tamaño máximo. Extrae menos fotogramas.');
       frames.push(selected);
     }
-    if(frames.length<5)throw Error('Faltan vistas diferentes. Graba desplazándote y evita los giros desde un punto fijo.');
     return frames;
   }finally{if(video)movie.release(video);URL.revokeObjectURL(url);canvas.width=1;}
 }
@@ -101,7 +129,7 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
         if(busy)throw Error('Hay otra operación en curso.');
         if(files.length&&!window.confirm('¿Reemplazar la selección actual por esta captura?'))throw Error('Se conserva la selección anterior.');
         source.value=clip?'video':'photo';input.value='';refresh();
-        if(clip){count.value=24;start.value=end.value=0;filter.checked=true;}
+        if(clip){count.value='';start.value=end.value=0;filter.checked=true;}
         selected(batch);onScan(side,native);
       }});
   });
@@ -130,11 +158,12 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
     const field=node('input',undefined,node('label',label,movieBox));
     Object.assign(field,{type:'number',min:key==='count'?5:0,max,value,step:key==='count'?1:.1,name:'capture-'+key});return field;
   };
-  const count=number('Vistas','count',24,require('../../../scene-capture/RoomCapture.cjs').workstationLimit),start=number('Desde (s)','start',0,86400),end=number('Hasta (s)¹','end',0,86400);
+  const count=number('Máximo de vistas','count','',workstationLimit),start=number('Desde (s)','start',0,86400),end=number('Hasta (s)¹','end',0,86400);
   node('small','¹ Cero usa el final del vídeo. Elige un tramo continuo sin cortes.',movieBox);
   const filterRow=node('label',undefined,movieBox),filter=node('input',undefined,filterRow);
   filter.type='checkbox';filter.checked=true;filterRow.className='ed-photo-keep';
-  node('span','Elegir la toma más nítida y omitir fotogramas casi idénticos',filterRow);
+  count.placeholder='Automático';filter.name='capture-filter';
+  node('span','Elegir vistas nítidas según el desplazamiento y omitir pausas',filterRow);
   const lab=node('details',undefined,panel);
   node('summary','Laboratorio fotográfico',lab);
   const tools=node('div',undefined,lab);
@@ -222,15 +251,17 @@ function mount({panel,input,node,button,select,editor,assertCurrent,container,se
   return {use,mode,video,openCamera:()=>camera.click(),restore(token){source.value=token;refresh();},
     lock(state){busy=state;planner.disabled=camera.disabled=source.disabled=state;for(const el of movieBox.querySelectorAll('input'))el.disabled=state;
       for(const el of tools.querySelectorAll('button,input,select'))el.disabled=state;},
-    async batch(signal,update,max){
+    async batch(signal,update,max,maximum,automatic){
       if(video()){
-        if(![count,start,end].every(el=>el.value!==''&&el.checkValidity()))throw Error('Revisa el tramo y el número de vistas.');
+        if(![count,start,end].every(el=>(el===count||el.value!=='')&&el.validity.valid))throw Error('Revisa el tramo y el número de vistas.');
         return extract(files[0],{count:+count.value,start:+start.value,end:+end.value,filter:filter.checked,
-          sphere:mode()==='sphere',recipe,max},signal,update);
+          sphere:mode()==='sphere',recipe,max,maximum},signal,update);
       }
+      const chosen=automatic&&!local.size&&files.length>5?await selectPhotos(files,mode()==='sphere',signal,update):null;
       const result=[];
       for(const [i,file] of files.entries()){
         signal.throwIfAborted();
+        if(chosen&&!chosen.has(i))continue;
         const edits=local.get(file)||recipe;
         if(!changed(edits)&&!/\.webp$/i.test(file.name)){result.push(file);continue;}
         update('Ajustando foto '+(i+1)+' / '+files.length);

@@ -130,7 +130,7 @@ function mountCamera(session,ui){
   const auto=node('input',undefined,autoLabel);
   auto.type='checkbox';auto.name='scan-auto-result';
   auto.checked=session.automaticFlow=true;
-  node('span',' Guiar la captura y abrir el recorrido automáticamente',autoLabel);
+  node('span',' Guiar la captura, elegir fotos al importar y abrir el recorrido automáticamente',autoLabel);
   session.openResult=()=>rebuild(session,{node,button},undefined,true);
   node('p','Con dos vistas compatibles puedes ver un primer borrador. A partir de tres se contrasta la profundidad. Toca la miniatura para ampliar el avance. Al terminar el barrido o importar fotos, vídeo o ZIP se prepara el recorrido. Desactiva la apertura automática para revisar las tomas primero.',details);
   node('small','Interiores · Avanza en paralelo a la pared y repite desde otra altura. Exteriores · Rodea la fachada sin perder las esquinas. Objetos · Da una vuelta a su alrededor y otra desde más arriba. Mantén la lente y el zoom.',details);
@@ -163,7 +163,7 @@ function mountCamera(session,ui){
   modes.setAttribute('aria-label','Modo de captura');
   footer.insertBefore(modes,shutter);
   node('option','Guía 360°',modes).value='sphere';
-  if((session.route.profile||'room')==='room'&&session.cursor===null&&(!session.total||session.route.log?.some(row=>row.sphere)))modes.value='sphere';
+  if((session.route.profile||'room')==='room'&&session.cursor===null&&session.route.log?.some(row=>row.sphere))modes.value='sphere';
   modes.options[0].textContent='Foto';modes.options[1].textContent='Libre';modes.options[2].textContent='Vídeo';
   const instructions=node('div',undefined,stage);instructions.className='scan-intro';
   const intro=node('b','',instructions);
@@ -177,7 +177,7 @@ function mountCamera(session,ui){
       return;
     }
     intro.textContent=guided?'Escaneo automático':modes.value==='native'?'Usa la cámara del dispositivo':modes.value==='video'?'Graba un desplazamiento corto':modes.value==='photo'?'Captura una vista a la vez':'Empieza con un barrido';
-    description.textContent=guided?'Camina de lado y apunta al centro, arriba y abajo. Usaremos la orientación si está disponible. Al terminar, pulsa Ver escena.':'Mantén un borde de la toma anterior en pantalla.';
+    description.textContent=guided?'Avanza de lado, primero al frente y luego hacia arriba y abajo. Se guardan vistas diferentes automáticamente. Toca el mapa para ver qué falta. Al terminar, pulsa Ver escena.':'Mantén un borde de la toma anterior en pantalla.';
   }
   auto.onchange=()=>{session.automaticFlow=auto.checked;explain();refresh();};
   modes.addEventListener('change',explain);explain();
@@ -211,9 +211,8 @@ function mountCamera(session,ui){
       const blocked=!info.ready&&(sample.detail<3||info.light<26||info.light>240||info.clipped>.55);
       const provisional=link?.provisional;
       const goal=session.goal;
-      action=blocked?info.warning:goal?session.goalHint||repairHint(goal):
-        provisional?'→ Sigue con un borde común':session.roomHint||
-        (info.reseed?'→ Continúa en la nueva zona':info.ready?active:'→ Desplázate de lado');
+      action=blocked||info.hold==='soft'?info.warning:goal?session.goalHint||repairHint(goal):
+        session.roomHint||(info.reseed?'→ Continúa en la nueva zona':info.ready?active:'→ Desplázate de lado');
       const message=session.analysisError||session.retryReason||
         (provisional?'Tramo provisional · '+(link.anchor!=null?'Último enlace en vista '+session.sourceNumber(link.anchor):'Buscando enlace'):
           n<2?'Cambia de posición para captar profundidad.':n===2?'Una vista más para contrastar la profundidad.':
@@ -258,7 +257,7 @@ function mountCamera(session,ui){
       route.value=session.project.active;
       if(routeId!==route.value){
         if(routeId!==null&&['sphere','auto'].includes(modes.value)){
-          modes.value=(session.route.profile||'room')==='room'&&session.cursor===null&&(!session.total||session.route.log?.some(row=>row.sphere))?'sphere':'auto';
+          modes.value=(session.route.profile||'room')==='room'&&session.cursor===null&&session.route.log?.some(row=>row.sphere)?'sphere':'auto';
           explain();
         }
         routeId=route.value;ghost.hidden=true;pinned=false;recall.textContent='';

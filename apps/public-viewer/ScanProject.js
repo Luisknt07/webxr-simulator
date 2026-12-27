@@ -5,6 +5,7 @@ import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import nativePhoto from '../../packages/scene-capture/NativePhoto.cjs';
 import quality from '../../packages/scene-capture/CaptureQuality.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
+import adaptive from '../../packages/scene-capture/AutoCapture.cjs';
 import media from '../../packages/navigation-ui/LocalVideo.cjs';
 import {packMasks,unpackMasks} from '../../packages/scene-capture/SurfaceMaterials.mjs';
 import {newProject,newRoute,ownedKeys,modelKey,materialKey,scanStore,unique} from '../../packages/scene-capture/ScanStore.mjs';
@@ -424,7 +425,7 @@ export class ScanProject {
         if(this.retryReason)return false;
       }
     }
-    if((frame||input)&&prior&&(entry.small.width!==prior.width||entry.small.height!==prior.height))
+    if((input||frame&&!frame.small)&&prior&&(entry.small.width!==prior.width||entry.small.height!==prior.height))
       throw Error('Recupera la orientación y el formato anteriores o empieza otra ruta.');
     const ref=this.reference;
     if(spherical){
@@ -536,11 +537,25 @@ export class ScanProject {
   async import(files,movie,saved=false,notify=text=>this.message(text)){
     if(!movie){
       let kept=0;
+      // A single pending preview is enough to prefer the best exposure in
+      // a run. Do not hold a decoded album in RAM or reread a chosen photo.
+      const selection=this.automaticFlow&&files.length>1&&this.cursor===null&&!this.goal?
+        adaptive.picker({prior:this.reference?.pixels,stills:true}):null;
+      const commit=async chosen=>{
+        this.signal.throwIfAborted();
+        const frame=chosen?.frame;
+        if(frame&&await this.append(frame.file,frame,frame))kept++;
+      };
+      const side=this.reference?.small;
+      const size=side&&Math.max(side.width,side.height)===288?288:384;
       for(const [i,file] of files.entries()){
-        this.message('Guardando foto '+(i+1)+' de '+files.length+'…');
-        if(await this.append(file))kept++;
+        this.signal.throwIfAborted();
+        notify('Revisando foto '+(i+1)+' de '+files.length+'…');
+        if(selection)await commit(selection.offer(await readPhoto(file,this.signal,null,size)));
+        else if(await this.append(file))kept++;
       }
-      this.message(kept+' fotos añadidas · '+(files.length-kept)+' repetidas o sin detalle');
+      if(selection)await commit(selection.finish());
+      notify(kept+' fotos añadidas · '+(files.length-kept)+' repetidas o sin detalle suficiente');
       return;
     }
     const file=files[0];
@@ -561,18 +576,21 @@ export class ScanProject {
       sample.width=128;sample.height=80;
       const small=sample.getContext('2d',{willReadFrequently:true});
       let kept=0;
-      for(let i=0;i<count;i++){
+      const plan=await scanner.videoPlan(small,video,{from:0,to:duration,limit:count,
+        prior:this.reference?.pixels,seek:media.seek,signal:this.signal,
+        progress:(i,n)=>notify('Buscando movimiento y nitidez · '+i+' de '+n)});
+      for(const [i,best] of plan.entries()){
         this.signal.throwIfAborted();
-        notify('Leyendo vídeo · '+(i+1)+' de '+count);
-        const best=await scanner.videoReference(small,video,this.reference?.pixels,
-          duration*(i+.5)/count,duration/count,media.seek,this.signal);
+        notify('Guardando referencias · '+(i+1)+' de '+plan.length);
+        await media.seek(video,best.time,this.signal);
+        this.signal.throwIfAborted();
         if(video.videoWidth!==w||video.videoHeight!==h)
-          throw Error('Cambió la orientación o el tamaño del vídeo. Divide el clip en ese punto y usa otra ruta.');
-        if(!best)continue;
+          throw Error('Cambió el tamaño del vídeo. Divide el clip en ese punto y usa otra ruta.');
         ctx.drawImage(video,0,0,canvas.width,canvas.height);
-        if(await this.append(await scanner.encode(canvas,'Video-'+(i+1)+'.jpg'),canvas,best))kept++;
+        if(await this.append(await scanner.encode(canvas,'Video-'+(i+1)+'.jpg'),canvas,scanner.frameScore(small,canvas)))kept++;
       }
-      this.message('Vídeo procesado · '+kept+' referencias nuevas. Puedes seguir añadiendo vistas.');
+      this.message(kept?'Vídeo procesado · '+kept+' referencias nuevas. Puedes seguir añadiendo vistas.':
+        'Vídeo guardado sin vistas nuevas. Camina con la cámara y mantén un borde en común.');
     }finally{
       if(video)media.release(video);
       URL.revokeObjectURL(url);

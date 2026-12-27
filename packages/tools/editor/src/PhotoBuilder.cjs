@@ -41,7 +41,7 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
   const autoLabel=node('label',undefined,panel);autoLabel.className='ed-photo-keep';
   const automatic=node('input',undefined,autoLabel);
   Object.assign(automatic,{type:'checkbox',name:'capture-automatic',checked:true});
-  node('span','Automático · Elegir el ajuste según las fotos y la GPU del servidor',autoLabel);
+  node('span','Automático · Omitir fotos repetidas y elegir el ajuste según las vistas y la GPU',autoLabel);
   const scanLabel=node('label',undefined,panel);scanLabel.className='ed-photo-keep';
   const scan=node('input',undefined,scanLabel);scan.type='checkbox';scan.name='capture-scan';
   node('span','Escáner 3D · Profundidad multivista y medición',scanLabel);
@@ -340,7 +340,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(!capture.video()&&(files.length<limits.min||files.length>maximum))throw Error('Selecciona de 5 a '+maximum+' fotos.');
     request=new AbortController();preparing=true;render();
     let batch;
-    try{batch=await capture.batch(request.signal,msg=>{if(token===version)status.textContent=msg;},limits.total);}
+    const filterPhotos=automatic.checked&&!plan&&!selection&&mode!=='aerial';
+    try{batch=await capture.batch(request.signal,msg=>{if(token===version)status.textContent=msg;},limits.total,maximum,filterPhotos);}
     finally{if(token===version)preparing=false;}
     if(closed||token!==version)return;
     check();
@@ -348,6 +349,8 @@ module.exports=function photoBuilder({editor,container,box,assertCurrent,node,bu
     if(total<limits.min||total>maximum)throw Error('Selecciona entre '+limits.min+' y '+maximum+' fotos.');
     if(batch.some(f=>!f.size||f.size>limits.photo)||batch.reduce((n,f)=>n+f.size,0)>limits.total)
       throw Error('Usa fotos de hasta 48 MiB y un lote de hasta 1,5 GiB.');
+    if(capture.video()||total!==files.length)
+      info.textContent=total+' vistas seleccionadas'+(capture.video()?' del vídeo':' de '+files.length+' fotos')+' · '+mb(batch.reduce((n,f)=>n+f.size,0));
     recommend(total);
     const scanning=scan.checked&&mode!=='sphere';
     if(scanning&&scanVersion!==1)throw Error('Actualiza y reinicia el servidor de Studio para usar el escáner 3D.');
