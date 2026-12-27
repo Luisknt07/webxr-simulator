@@ -47,6 +47,7 @@ const definitions = [
       {value: 'project', label: 'Niveles del proyecto'}, {value: 'original', label: 'Experiencias originales'}
     ]},
     {key: 'room', label: 'Sala de destino', input: 'room', default: 0, min: 0, max: 9, step: 1},
+    text('stopId', 'Parada 360° de llegada', '', 200),
     {key: 'event', label: 'Activar al', input: 'select', default: 'press', options: [
       {value: 'press', label: 'Pulsar'}, {value: 'release', label: 'Soltar'}
     ]},
@@ -333,7 +334,7 @@ function defaultBehavior(type) {
   if (type === 'machineAudio' || type === 'audioZone') return machineAudio.normalize(type, {type});
   const result = {type, enabled: true};
   definition.fields.forEach(field => { result[field.key] = field.default; });
-  if (type === 'portal') delete result.destination;
+  if (type === 'portal') { delete result.destination; delete result.stopId; }
   if (type === 'info') ['messageType', 'backgroundColor', 'accentColor', 'backgroundOpacity'].forEach(key => delete result[key]);
   if (type === 'lineMonitor') ['stationView', 'receivingRackId', 'receivingDockId', 'dispatchId'].forEach(key => delete result[key]);
   if (type === 'palletQueue') warehouseRacks.FIELDS.forEach(field => delete result[field.key]);
@@ -409,6 +410,10 @@ function normalizeBehaviors(list) {
       }
       result[field.key] = field.input === 'color' ? item.toLowerCase() : item;
     });
+    if (value.type === 'portal') {
+      if (!result.stopId || result.destination !== 'project') delete result.stopId;
+      else require('../../../packages/project-model/shared/tour-media.cjs').id(result.stopId);
+    }
     if (value.type === 'workshopBrowser') {
       const address = result.startUrl.trim();
       if (address.startsWith('smarttwin:')) throw new Error('La dirección inicial debe usar HTTPS.');

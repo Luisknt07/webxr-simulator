@@ -136,17 +136,21 @@ export default class StudioTools {
   levelPortals(roomId = this.editor.roomId) {
     return this.editor.document.getPortals(roomId);
   }
-  portalSnapshot(kind, level) {
+  tourStops(roomId) {
+    const rows = this.editor.document.studio?.environments?.find(item => item.roomId === roomId)?.tour360 || [];
+    return rows.some(row => !row.id) ? require('../../../packages/project-model/shared/panorama-tour.cjs').editable(rows) : rows;
+  }
+  portalSnapshot(kind, level, stopId) {
     const [snapshot] = this.originalSnapshots(kind);
     const record = snapshot.record;
     if (!record.behaviors.some(config => config.type === 'portal')) throw Error('El recurso no contiene un portal.');
     record.name = ((kind === 'panorama' ? 'Esfera' : 'Portal') + ' · ' + level.name).slice(0, 160);
     record.visible = true;
     record.behaviors = record.behaviors.map(config => config.type === 'portal'
-      ? {...config, destination: 'project', room: level.index, enabled: true, hoverScale: 1.08} : config);
+      ? {...config, destination: 'project', room: level.index, stopId, enabled: true, hoverScale: 1.08} : config);
     return snapshot;
   }
-  async linkLevels(targetId, kind, {objectId, back = false} = {}) {
+  async linkLevels(targetId, kind, {objectId, back = false, stopId} = {}) {
     const editor = this.editor, doc = editor.document, origin = editor.roomId, version = editor.projectGeneration;
     const check = () => {
       this.assertStudyReady();
@@ -155,6 +159,7 @@ export default class StudioTools {
       const levels = this.tourLevels();
       const from = levels.find(item => item.id === origin), to = levels.find(item => item.id === targetId);
       if (!from || !to || targetId === origin) throw Error('Elige otro nivel disponible del mismo proyecto.');
+      if (stopId && !this.tourStops(targetId).some(stop => stop.id === stopId)) throw Error('La parada de llegada ya no está disponible.');
       return {from, to};
     };
     const {from, to} = check();
@@ -178,7 +183,7 @@ export default class StudioTools {
       await editor.perform(async () => {
         const transaction = doc.begin();
         const insert = (resource, room, destination, returning) =>
-          doc.pasteObject(this.portalSnapshot(resource, destination), room, 0, copy => {
+          doc.pasteObject(this.portalSnapshot(resource, destination, returning ? undefined : stopId), room, 0, copy => {
             current();
             this.positionPortal(copy, room, returning);
           }, {transaction, preserveName: true});
@@ -193,7 +198,7 @@ export default class StudioTools {
               }
             }
             doc.setBehaviors(object, doc.getBehaviors(object).map(config => config.type === 'portal'
-              ? {...config, destination: 'project', room: to.index, enabled: true} : config));
+              ? {...config, destination: 'project', room: to.index, stopId, enabled: true} : config));
           } else object = await insert(kind, origin, to, false);
           if (needsReturn) await insert('panorama', targetId, from, true);
           current();
@@ -428,7 +433,7 @@ export default class StudioTools {
     document.setTransform(camera, {position: [0, 1.6, 5], scale: [0.2, 0.14, 0.28]});
     document.setBehaviors(camera, [Object.assign(schema.defaultBehavior('collision'), {enabled: false})]);
     const environment = schema.studio.defaultEnvironment(roomId);
-    if (tour) environment.features = {...environment.features, tour360: true};
+    if (tour) this.prepareTourEnvironment(environment, tour);
     document.setStudio({
       environments: (studio.environments || []).filter(item => item.roomId !== roomId).concat(environment),
       spawns: (studio.spawns || []).filter(item => item.roomId !== roomId).concat({objectId: spawn.userData.editorId, roomId}),
@@ -516,12 +521,16 @@ export default class StudioTools {
     return (editor.getSceneEntries ? editor.getSceneEntries() : schema.studio.sceneEntries(editor.document))
       .filter(scene => scene.id === editor.roomId || scene.custom || schema.studio.hasSceneContent(editor.document, scene.id));
   }
+  prepareTourEnvironment(environment, source) {
+    environment.features = {...environment.features, tour360: true};
+    if (source === 'gallery') environment.tour360 = this.editor.ctx.projectPanoramas.galleryRoute();
+  }
   assertTourAccess(source) {
-    if (!['photos', 'panorama', 'cloud', 'scanner'].includes(source)) throw Error('Elige un tipo de recorrido.');
+    if (!['photos', 'panorama', 'gallery', 'cloud', 'scanner'].includes(source)) throw Error('Elige un tipo de recorrido.');
     if (this.editor.ctx.studio?.client?.capabilities?.sceneFeatures?.tour360 === 'blocked')
       throw Error('La administración ha bloqueado Recorrido 360°, necesario para esta captura.');
   }
-  async editTour(roomId, source) {
+  async editTour(roomId, source, stop) {
     const editor = this.editor, generation = editor.projectGeneration;
     this.assertStudyReady();
     if (!editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
@@ -531,19 +540,20 @@ export default class StudioTools {
     if (editor.roomId !== roomId) await editor.hooks.gotoRoom(level.index);
     if (generation !== editor.projectGeneration || editor.roomId !== roomId || !editor.active || !editor.canEditDocument())
       throw Error('No se pudo abrir el escenario elegido.');
-    if (source) this.openTourControls(source);
+    if (source) this.openTourControls(source, stop);
     else editor.shell.closeWorkspace();
   }
-  openTourControls(source) {
+  openTourControls(source, stop) {
     const editor = this.editor, shell = editor.shell;
     if (!shell || !editor.active || !editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
     if (source === 'scanner') return this.openScanner();
-    const selector = {photos: '.ed-photo-builder', panorama: '.ed-tour360', cloud: '.ed-cloud'}[source];
+    const selector = {photos: '.ed-photo-builder', panorama: '.ed-tour360', gallery: '.ed-tour360', cloud: '.ed-cloud'}[source];
     // Only reuse the form for this exact project generation and level.
     const key = editor.projectGeneration + '/' + editor.roomId;
     if (shell.workspace !== 'environment' || shell.workcontent.dataset.tourLevel !== key) this.configureEnvironment();
     const section = shell.workcontent.querySelector(selector);
     if (!section) throw Error('Abre Entorno para configurar el recorrido.');
+    if (source === 'panorama' && stop) section.dispatchEvent(new CustomEvent('studio-select-stop', {detail: stop}));
     const disabled = shell.workcontent.querySelector('.ed-tour360').disabled;
     const target = disabled ? shell.workcontent.querySelector('[name=feature-tour360]') : section;
     if (disabled) editor.toast('Activa Recorrido 360° en Funciones del escenario y pulsa Aplicar entorno.');
@@ -577,7 +587,7 @@ export default class StudioTools {
         this.assertTourAccess(tour || 'scanner');
         prepared = await compileBlankProject({name: creation.name, sceneName: tour ? creation.name : 'Escáner 3D', nativeDocument: editor.document});
         const environment = prepared.document.studio.environments[0];
-        environment.features = {...environment.features, tour360: true};
+        this.prepareTourEnvironment(environment, tour);
       } else if (creation.kind === 'template' && creation.templateId === 'original:hall') {
         const {project} = await editor.accessView.catalogScene('library', originalLibrary.hallSceneId);
         prepared = {name: creation.name, document: originalLibrary.hallDocument(project.document, editor.document.native)};

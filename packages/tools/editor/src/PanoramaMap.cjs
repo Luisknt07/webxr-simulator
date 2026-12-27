@@ -69,11 +69,13 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     const stop=arrival?destination():source();
     error.textContent='';
     const pose=focus||arrival&&current().arrival||initial(stop);
-    const entry=editor.library.getEntry(stop.asset);
-    if(!entry){showError(Error('Falta la imagen de '+stop.title));return;}
+    const item=stop.gallery&&tour.catalog.find(value=>value.id===stop.gallery);
+    const entry=stop.asset&&editor.library.getEntry(stop.asset);
+    if(!item&&!entry){showError(Error('Falta la imagen de '+stop.title));return;}
     places.disabled=apply.disabled=arrival;
     home.hidden=arrival;
-    viewer.load(editor.library.getURL(entry),pose,stop.movie).catch(showError);
+    const native=item?.native!==undefined?{ctx:editor.ctx,item}:null;
+    viewer.load(item?item.url:editor.library.getURL(entry),pose,stop.movie,native).catch(showError);
     render();
   }
   function pins(){
@@ -135,9 +137,16 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
     const line=node('div',undefined,form);line.className='ed-tour-media';
     const options=[{value:'',label:'Sin archivo'}];
     for(const e of editor.library.imports)if(tour.media[type](e.name))options.push({value:e.id,label:e.name});
-    const file=select(line,caption,options,p[key]||'');
+    const cover=key==='image'&&p.poster;
+    if(cover)options.push({value:':hall',label:'Sala principal · imagen incluida'});
+    const file=select(line,caption,options,cover?':hall':p[key]||'');
     file.name='point-'+type;
-    file.onchange=()=>{mixer?.stopPreview();if(file.value)p[key]=file.value;else delete p[key];};
+    file.onchange=()=>{
+      mixer?.stopPreview();
+      if(cover && file.value===':hall'){delete p.image;p.poster=cover;return;}
+      if(key==='image')delete p.poster;
+      if(file.value)p[key]=file.value;else delete p[key];
+    };
     const upload=node('input',undefined,line);
     upload.type='file';upload.hidden=true;upload.name='import-'+type;
     upload.accept={image:'.jpg,.jpeg,.png,.webp',video:'.mp4,.webm',audio:'.mp3,.ogg,.wav,.aac,.m4a,.flac'}[type];
@@ -156,6 +165,7 @@ module.exports=function editPoints({editor,stops,index,node,button,field,select,
         }
         const entry=await importMedia(asset);
         if(!dialog.open)return;
+        if(key==='image')delete p.poster;
         p[key]=entry.id;error.textContent='';render();
       }catch(e){showError(e);}
       finally{loading=apply.disabled=places.disabled=options.disabled=form.inert=false;}

@@ -116,13 +116,17 @@ export default class ProjectPanoramas {
     const links=[], seen=new Set();
     for(const {object,config,visible} of editor.document.getPortals(roomId)){
       const level=levels.get(config.room);
-      if(!visible || !config.enabled || config.destination!=='project' || !level || level.id===roomId || seen.has(level.id))continue;
-      seen.add(level.id);
+      if(!visible || !config.enabled || config.destination!=='project' || !level || level.id===roomId)continue;
+      const target=config.stopId && editor.document.studio?.environments?.find(e=>e.roomId===level.id)?.tour360;
+      const stop=target && tour.arrival(target,config.stopId);
+      const key=level.id+'/'+(stop?.id||'');
+      if(seen.has(key))continue;
+      seen.add(key);
       // Derive shortcuts at playback time. They never become saved photo hotspots.
-      links.push({object, title:level.name, enter:()=>{
+      links.push({object, title:stop?level.name+' · '+stop.title:level.name, enter:()=>{
         if(ctx.studio.room || editor.active || ctx.roomTransition || editor.roomId!==roomId ||
           editor.projectGeneration!==projectGeneration || !editor.getSceneEntries().some(item=>item.id===level.id))return;
-        ctx.goto={room:level.index,destination:'project'};
+        ctx.goto={room:level.index,destination:'project',stopId:config.stopId};
       }});
     }
     return links;
@@ -146,10 +150,9 @@ export default class ProjectPanoramas {
       points.push({kind:'link', title:'Ir a '+title, yaw, pitch, enterLevel:enter});
     }
   }
-  enterProjectLevel(roomId) {
-    // A panorama already starts on entry. Only auto-open a standalone 3D tour
-    // for an explicit project link, once the transition has actually settled.
-    this.arrival = {roomId, version: this.ctx.editor.projectGeneration};
+  enterProjectLevel(roomId,stopId) {
+    // A missing or deleted arrival always falls back to the current first stop.
+    this.arrival = {roomId,stopId,version:this.ctx.editor.projectGeneration};
   }
   showScan(){
     const ctx=this.ctx;
@@ -190,12 +193,20 @@ export default class ProjectPanoramas {
       if(portal)this.nav.show(museumTour,index);
     }
     this.syncGroup();
+    let startIndex=this.stops===museumTour?Math.max(index,0):0;
     if(this.arrival && !ctx.roomTransition){
-      const {roomId,version}=this.arrival;
-      if(room!==roomId || version!==editor.projectGeneration || ctx.vrMode || stops || !this.scan?.show) this.arrival=null;
+      const {roomId,version,stopId}=this.arrival;
+      if(room!==roomId || version!==editor.projectGeneration)this.arrival=null;
+      else if(authored){
+        if(!this.blocked){
+          const target=stopId&&tour.arrival(authored,stopId);
+          if(target)startIndex=target.index;
+          this.arrival=null;
+        }
+      }else if(ctx.vrMode || stops || !this.scan?.show)this.arrival=null;
       else if(!this.blocked){this.arrival=null;this.showScan();}
     }
-    if(this.autoStart && !this.blocked)this.start(this.stops===museumTour?Math.max(index,0):0);
+    if(this.autoStart && !this.blocked)this.start(startIndex);
     const hidden=!stops || !!this.overlay || this.loading || this.blocked || ctx.vrMode;
     if(this.open.hidden!==hidden)this.open.hidden=hidden;
     const scanHidden=!this.scan?.show||this.blocked||this.loading||ctx.vrMode||!!this.nav.ui.location.view||!!this.nav.ui.cards.point||!!(this.nav.active&&!this.nav.ui.drawer.hidden);
@@ -208,10 +219,36 @@ export default class ProjectPanoramas {
     this.load(index).catch(error=>this.notice(error.message));
   }
 
-  async loadGallery(index){
-    const {ctx,nav}=this,stop=museumTour[index];
+  galleryRoute(id){return tour.galleryRoute(museumTour,id);}
+  // Commit a new surface only after its image has loaded. This lets one route
+  // alternate native stereo, regular photos and video without losing the old
+  // scene on a load error or retaining its GPU resources.
+  prepareSurface(){
+    if(!this.overlay){
+      this.overlay=new THREE.Scene();
+      this.savedCamera=this.ctx.camera.quaternion.clone();
+      this.mask=this.ctx.camera.layers.mask;
+      this.overlay.add(new THREE.HemisphereLight(0xffffff,0xc4d5d6,1.2));
+    }else this.releaseSurface();
+  }
+  releaseSurface(){
+    this.releaseMovie();
+    this.ctx.camera.layers.mask=this.mask;
+    this.photo?.parent?.remove(this.photo);
+    if(this.pin){
+      for(const mesh of this.photo.children)mesh.material.dispose();
+      this.geometry.dispose();this.geometry=null;
+      this.pin.abort();this.pin=null;
+    }else if(this.photo){
+      this.photo.material.map?.dispose();
+      this.photo.geometry.dispose();this.photo.material.dispose();
+    }
+    this.photo=null;
+  }
+  async loadGallery(index,native=index){
+    const {ctx,nav,stops}=this,stop=museumTour[native];
     const request=new AbortController(),serial=++this.serial;
-    this.request=request;this.loading=true;
+    this.request?.abort();this.request=request;this.loading=true;
     const photo=new THREE.Group();
     photo.userData.gallery=true;
     try{
@@ -219,44 +256,33 @@ export default class ProjectPanoramas {
       if(serial!==this.serial)return;
       if(this.overlay)await nav.cover();
       if(serial!==this.serial)return;
-      if(!this.overlay){
-        this.overlay=new THREE.Scene();
-        this.savedCamera=ctx.camera.quaternion.clone();
-        this.mask=ctx.camera.layers.mask;
-        this.geometry=new THREE.SphereBufferGeometry(50,64,40);
-        this.overlay.add(new THREE.HemisphereLight(0xffffff,0xc4d5d6,1.2));
-      }
-      const maps=index===0?[ctx.assets.stereopanoR,ctx.assets.stereopanoL]:[ctx.assets['pano'+(index+1)]];
-      ctx.camera.layers.mask=this.mask;
-      if(!index)ctx.camera.layers.enable(1);
+      this.prepareSurface();
+      this.geometry=new THREE.SphereBufferGeometry(50,64,40);
+      const maps=native===0?[ctx.assets.stereopanoR,ctx.assets.stereopanoL]:[ctx.assets['pano'+(native+1)]];
+      if(!native)ctx.camera.layers.enable(1);
       maps.forEach((map,i)=>{
         const face=new THREE.Mesh(this.geometry,new THREE.MeshBasicMaterial({map,side:THREE.BackSide}));
-        if(!index)face.layers.set(i+1);
+        if(!native)face.layers.set(i+1);
         photo.add(face);
       });
-      this.releaseGallery();
       this.pin=request;this.photo=photo;this.overlay.add(photo);
-      nav.show(museumTour,index,this.overlay,photo);
-      nav.background=ctx.roomAmbience?.(stop.id,false)||null;
+      nav.show(stops,index,this.overlay,photo);
+      if(stops===museumTour)nav.background=ctx.roomAmbience?.(stop.id,false)||null;
     }catch(error){
-      request.abort();
       if(serial===this.serial)throw error;
     }finally{
+      if(this.pin!==request)request.abort();
       if(serial===this.serial){this.loading=false;this.request=null;}
     }
-  }
-  releaseGallery(){
-    if(!this.pin)return;
-    this.photo.parent?.remove(this.photo);
-    for(const mesh of this.photo.children)mesh.material.dispose();
-    this.pin.abort();this.pin=null;
   }
 
   async load(index) {
     if(this.stops===museumTour)return this.loadGallery(index);
     const {stops}=this, stop=stops[index], library=this.ctx.editor.library;
-    const entry=library.getEntry(stop.asset);
-    if(!entry?.id||!(stop.movie?tour.media.video:tour.supported)(entry.name))throw Error('Falta el recurso de «'+stop.title+'».');
+    const gallery=stop.gallery && tour.catalog.find(item=>item.id===stop.gallery);
+    if(gallery?.native!==undefined)return this.loadGallery(index,gallery.native);
+    const entry=!gallery && library.getEntry(stop.asset);
+    if(!gallery&&!((entry?.id)&&(stop.movie?tour.media.video:tour.supported)(entry.name)))throw Error('Falta el recurso de «'+stop.title+'».');
     const serial=++this.serial;
     this.loading=true;
     this.request?.abort();this.request=new AbortController();
@@ -268,25 +294,18 @@ export default class ProjectPanoramas {
         if(video.videoWidth>this.ctx.renderer.capabilities.maxTextureSize)throw Error('El vídeo supera la resolución de esta GPU.');
         video.loop=true;texture=new THREE.VideoTexture(video);texture.encoding=THREE.sRGBEncoding;
         texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;
-      }else texture=await loadPanorama(library.getURL(entry),this.ctx.renderer);
+      }else texture=await loadPanorama(gallery?.url||library.getURL(entry),this.ctx.renderer,8192,this.request.signal);
       if(serial!==this.serial)return;
       if(this.overlay)await this.nav.cover();
       if(serial!==this.serial)return;
-      if(!this.overlay){
-        this.overlay=new THREE.Scene();
-        this.photo=panoramaSphere();
-        this.overlay.add(this.photo);
-        this.overlay.add(new THREE.HemisphereLight(0xffffff,0xc4d5d6,1.2));
-      }
-      const {photo}=this;
-      photo.material.map?.dispose();
-      this.releaseMovie();
+      this.prepareSurface();
+      const photo=this.photo=panoramaSphere();
+      this.overlay.add(photo);
       photo.material.map=texture;texture=null;
       if(video){
         this.movie=video;video=null;
         this.nav.ui.setVideo(this.movie);this.movie.play().catch(()=>{});
       }
-      if(!this.nav.active)this.savedCamera=this.ctx.camera.quaternion.clone();
       this.nav.show(stops,index,this.overlay,photo);
     } catch(error) {
       if(serial===this.serial)throw Error('No se pudo abrir «'+stop.title+'». '+error.message);
@@ -335,18 +354,12 @@ export default class ProjectPanoramas {
     this.loading=false;
     this.request?.abort();this.request=null;
     if(this.group){this.group.following=false;this.group.leading=false;}
-    this.releaseMovie();this.showHands(false);this.nav.hide();
+    this.showHands(false);this.nav.hide();
     if(!this.overlay)return;
     if(this.savedCamera&&!this.ctx.vrMode)this.ctx.camera.quaternion.copy(this.savedCamera);
     this.savedCamera=null;
-    if(this.pin){
-      this.releaseGallery();this.geometry.dispose();this.geometry=null;
-      this.ctx.camera.layers.mask=this.mask;
-    }else{
-      this.photo.material.map?.dispose();
-      this.photo.geometry.dispose();this.photo.material.dispose();
-    }
-    this.overlay=this.photo=null;
+    this.releaseSurface();
+    this.overlay=null;
   }
 
   dispose() {

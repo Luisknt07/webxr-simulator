@@ -103,17 +103,23 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   const box = node('fieldset',undefined,form);
   box.className='ed-tour360';
   node('legend','Recorrido 360°',box);
-  node('p','Añade de 1 a '+tour.limit+' paradas 360°. Usa fotos JPG, PNG o WebP y vídeos MP4 o WebM equirectangulares 2∶1.',box);
-  const input=node('input',undefined,box);
+  const sources=node('details',undefined,box);
+  sources.className='ed-tour-sources';
+  node('summary','Añadir o reemplazar panorámicas',sources);
+  node('p','Usa las imágenes de la galería o importa fotos y vídeos 360° en formato 2∶1. Hasta '+tour.limit+' paradas por nivel.',sources);
+  const input=node('input',undefined,sources);
   input.type='file';input.hidden=true;input.multiple=true;
   input.accept='.jpg,.jpeg,.png,.webp,.mp4,.webm';input.name='tour360-files';
-  const autoLabel=node('label',undefined,box);
+  const change=node('input',undefined,sources);
+  change.type='file';change.hidden=true;change.accept=input.accept;change.name='tour360-replacement';
+  const autoLabel=node('label',undefined,sources);
   const autoGPS=node('input',undefined,autoLabel);
   autoGPS.type='checkbox';autoGPS.name='tour-import-gps';
   node('span','Usar el GPS de cada JPG para ubicar las paradas al importar',autoLabel);
-  node('small','Las coordenadas añadidas al mapa serán visibles. El archivo original conserva sus metadatos.',box);
-  const upload=button(box,'Importar fotos o vídeos 360°…',()=>input.click());
-  const example=button(box,'Probar plaza e interior 360°',()=>guard(async()=>{
+  node('small','Las coordenadas añadidas al mapa serán visibles. El archivo original conserva sus metadatos.',sources);
+  const upload=button(sources,'Importar fotos o vídeos 360°…',()=>input.click());
+  const replaceFile=button(sources,'Reemplazar desde archivo…',()=>change.click());
+  const example=button(sources,'Probar plaza e interior 360°',()=>guard(async()=>{
     if(loading||stops.length)return;
     assertCurrent();loading=true;show(0);
     const sample=require('../../../project-model/shared/tour-samples.cjs');
@@ -134,14 +140,12 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     }finally{loading=false;show(0);}
   }));
   example.className='ed-photo-example';
-  const library=select(box,'Foto o vídeo 360° del proyecto',[]);
-  const add=button(box,'Añadir parada',()=>guard(async()=>{
-    const file=editor.library.getEntry(library.value);
-    if(!file?.id)throw Error('Selecciona una imagen importada.');
-    await checkMedia(editor.library.getURL(file),file.name);
-    assertCurrent();
-    append([file]);
-  }));
+  const library=select(sources,'Panorámica o recorrido',[]);
+  library.name='tour360-source';
+  const add=button(sources,'Añadir parada',()=>guard(()=>pick(false)));
+  const replace=button(sources,'Reemplazar imagen actual',()=>guard(()=>pick(true)));
+  replace.className='ed-tour-replace';
+  node('small','Reemplazar conserva el nombre, los puntos, la orientación y los enlaces de la parada. Revisa su posición en la nueva imagen.',sources);
   const status=node('p','',box);
   status.setAttribute('role','status');
   const detail=node('div',undefined,box);
@@ -151,9 +155,27 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   actions.className='ed-tour-actions';
   const up=button(actions,'Subir',()=>move(-1));
   const down=button(actions,'Bajar',()=>move(1));
-  button(actions,'Quitar',()=>{const links=stops.flatMap(s=>s.points).filter(p=>p.to===stops[index].id).length;
-    if(links&&!window.confirm('Al quitar esta parada se retirarán también '+links+' enlaces que llegan aquí. ¿Continuar?'))return;
-    tour.remove(stops,index);show(Math.max(0,Math.min(index,stops.length-1)));});
+  const duplicate=button(actions,'Duplicar',()=>guard(()=>{
+    assertCurrent();
+    const first=tour.appendCopies(stops,[stops[index]]);
+    stops[first].title=(stops[first].title.slice(0,52)+' · copia').trim();
+    show(first);
+  }));
+  const remove=button(actions,'Eliminar',()=>guard(()=>{
+    assertCurrent();
+    const stop=stops[index],views=cloudViews();
+    const links=stops.flatMap(s=>s.points).filter(p=>p.kind==='link'&&p.to===stop.id).length;
+    const count=views.filter(view=>view.stop===stop.id).length;
+    const message='¿Eliminar «'+stop.title+'» del recorrido?'+
+      (links?' Se quitarán '+links+' enlaces de otras paradas.':'')+
+      (count?' Se desvincularán '+count+' vistas 3D.':'')+
+      (stops.length===1?' El nivel quedará sin recorrido 360°.':'')+
+      ' Los archivos y las demás vistas se conservarán.';
+    if(!window.confirm(message))return;
+    tour.remove(stops,index,views);
+    show(Math.max(0,Math.min(index,stops.length-1)));
+  }));
+  remove.className='ed-tour-remove';
   const title=field(detail,'Nombre de la parada','');
   title.maxLength=60;title.name='tour360-title';
   const preview=node('div',undefined,detail);
@@ -185,33 +207,44 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
   const coordinates=node('p','',detail);
   const info=node('p','',detail);
   node('p','Coloca accesos, tarjetas y audioguías. Abre «Ambiente y RV» en la vista para configurar el sonido y el visor. Al terminar, pulsa Aplicar entorno, guarda el proyecto y usa Probar.',detail);
-  let index=0,loading=false;
+  let index=0,loading=false,cloudViews=()=>[];
+  function selectStop(event){
+    if(loading)return;
+    const choice=event.detail;
+    const next=choice.id?stops.findIndex(s=>s.id===choice.id):choice.index;
+    if(stops[next])show(next);
+  }
+  box.addEventListener('studio-select-stop',selectStop);
   function show(next) {
     index=next;detail.hidden=!stops.length;
     current.replaceChildren();
     stops.forEach((s,i)=>node('option',(i+1)+' · '+s.title,current).value=i);
-    example.hidden=!!stops.length;example.disabled=loading;
-    upload.disabled=loading || stops.length>=tour.limit;
-    add.disabled=upload.disabled || !library.value;
+    sources.open=!stops.length;
+    example.hidden=!!stops.length;
+    availability();
     status.textContent=stops.length===1?'Una parada. Puedes añadir fichas, ambiente o una segunda vista.':stops.length?stops.length+' paradas en este nivel.':'Sin ruta propia.';
     thumbnail?.abort();photo.removeAttribute('src');
     if(!stops.length)return;
     current.value=String(index);up.disabled=index===0;down.disabled=index===stops.length-1;
-    const stop=stops[index],entry=editor.library.getEntry(stop.asset);
-    if(entry?.id&&stop.movie){
+    const stop=stops[index],entry=stop.asset&&editor.library.getEntry(stop.asset);
+    const item=stop.gallery&&tour.catalog.find(value=>value.id===stop.gallery);
+    preview.classList.toggle('ed-tour-native',item?.native!==undefined);
+    if(item)photo.src=item.preview||item.url;
+    else if(entry?.id&&stop.movie){
       thumbnail=new AbortController();
       const {signal}=thumbnail;
       movies.poster(editor.library.getURL(entry),signal).then(canvas=>{
         if(!signal.aborted)photo.src=canvas.toDataURL('image/jpeg',.84);
       }).catch(e=>{if(!signal.aborted)status.textContent=e.message;});
     }else if(entry?.id)photo.src=editor.library.getURL(entry);
-    else {photo.removeAttribute('src');status.textContent='Falta el archivo de esta parada. Quita la referencia y vuelve a importarla.';}
+    else {photo.removeAttribute('src');status.textContent='Falta el archivo de esta parada. Reemplázalo desde Añadir o reemplazar panorámicas.';}
     title.value=stop.title;
     edit.disabled=loading;
     locate.disabled=loading;
     coordinates.textContent=stop.geo?geo.coords(stop.geo)+(stop.geo.accuracy!==undefined?' · ±'+stop.geo.accuracy+' m':''):'Sin ubicación geográfica.';
     info.textContent=stop.points.length+' puntos en esta foto. '+(stop.zone||'');
     for(const old of preview.querySelectorAll('b'))old.remove();
+    if(item?.native!==undefined)return;
     stop.points.forEach((p,i)=>{
       const marker=node('b',String(i+1),preview);
       marker.style.left=(50+p.yaw/3.6)+'%';marker.style.top=(50-p.pitch/1.8)+'%';
@@ -228,31 +261,96 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
     [stops[index],stops[next]]=[stops[next],stops[index]];
     show(next);
   }
-  function refresh() {
-    library.replaceChildren();
-    for(const entry of editor.entries||[]) {
-      if(entry.id && (tour.supported(entry.name)||tour.media.video(entry.name)))node('option',entry.name,library).value=entry.id;
-    }
-    if(!library.value)node('option','Importa fotos o vídeos para empezar',library).value='';
+  function availability(){
+    const full=stops.length>=tour.limit;
+    const route=library.value.startsWith('route:');
+    add.textContent=route?'Añadir recorrido':'Añadir parada';
+    upload.disabled=loading||full;
+    add.disabled=upload.disabled||!library.value;
+    library.disabled=loading;
+    duplicate.disabled=loading||full;
+    replace.hidden=!stops.length||route;
+    replace.disabled=loading||!library.value;
+    replaceFile.hidden=!stops.length;
+    replaceFile.disabled=loading;
+    detail.inert=loading;
+    example.disabled=loading;
+    edit.disabled=locate.disabled=loading;
   }
-  function append(files,locations=[]) {
-    if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' paradas por nivel.');
-    const first=stops.length;
-    for(const file of files)stops.push({id:'p-'+Date.now().toString(36)+'-'+stops.length,points:[],asset:file.id,...(tour.media.video(file.name)?{movie:true}:{}),title:file.name.replace(/\.[^.]+$/,'').slice(0,60),heading:0,yaw:12,pitch:-10});
-    locations.forEach((place,i)=>{if(place)stops[first+i].geo=place;});
+  library.onchange=availability;
+  function refresh(){
+    const saved=library.value;
+    library.replaceChildren();
+    const group=text=>{const list=node('optgroup',undefined,library);list.label=text;return list;};
+    const originals=group('Galería de la sala principal');
+    node('option','Galería completa · 6 paradas',originals).value='route:gallery';
+    const examples=group('Otros recorridos incluidos');
+    for(const item of tour.catalog)node('option',item.title,item.native!==undefined?originals:examples).value='gallery:'+item.id;
+    const levels=group('Copiar recorridos de este proyecto');
+    for(const level of editor.studioTools?.tourLevels?.()||[]){
+      if(level.id===editor.roomId)continue;
+      const route=editor.document.studio?.environments?.find(e=>e.roomId===level.id)?.tour360;
+      if(route?.length)node('option',level.name+' · '+route.length+' paradas',levels).value='route:'+level.id;
+    }
+    const files=group('Archivos del proyecto');
+    for(const entry of editor.library.imports)if(tour.supported(entry.path)||tour.media.video(entry.path))
+      node('option',entry.name,files).value='file:'+entry.id;
+    if(saved && Array.from(library.options).some(option=>option.value===saved))library.value=saved;
+    availability();
+  }
+  async function pick(replacing){
+    if(loading)return;
+    assertCurrent();
+    const [type,id]=library.value.split(':');
+    if(type==='route'){
+      if(replacing)return;
+      const rows=id==='gallery'?editor.ctx.projectPanoramas.galleryRoute():
+        editor.studioTools.tourLevels().some(item=>item.id===id)&&editor.document.studio?.environments?.find(item=>item.roomId===id)?.tour360;
+      if(!rows?.length)throw Error('El recorrido de origen ya no está disponible.');
+      show(tour.appendCopies(stops,rows));
+      return;
+    }
+    loading=true;availability();
+    try{
+      let source;
+      if(type==='gallery'){
+        const item=tour.catalog.find(entry=>entry.id===id);
+        if(!item)throw Error('Elige una panorámica del catálogo.');
+        source=item.native!==undefined?editor.ctx.projectPanoramas.galleryRoute(id)[0]:
+          {id, gallery:id, title:item.title, points:[],heading:0};
+      }else{
+        const file=editor.library.getEntry(id);
+        if(!file?.id)throw Error('Selecciona una imagen importada.');
+        await checkMedia(editor.library.getURL(file),file.path);
+        assertCurrent();
+        source=photoStop(file);
+      }
+      if(replacing){tour.replaceSource(stops[index],source);show(index);}
+      else show(tour.appendCopies(stops,[source]));
+    }catch(error){status.textContent=error.message;throw error;}
+    finally{loading=false;availability();}
+  }
+  function photoStop(file){
+    return {id:'p-'+Date.now().toString(36)+'-'+stops.length,points:[],asset:file.id,
+      ...(tour.media.video(file.path||file.name)?{movie:true}:{}),title:file.name.replace(/\.[^.]+$/,'').slice(0,60),heading:0,yaw:12,pitch:-10};
+  }
+  function append(files,locations=[]){
+    const first=tour.appendCopies(stops,files.map((file,i)=>({...photoStop(file),...(locations[i]?{geo:locations[i]}:{})})));
     show(first);
     if(locations.length)status.textContent+=' GPS en '+locations.filter(Boolean).length+' de '+files.length+' fotos.';
   }
-  input.onchange=()=>guard(async()=>{
-    const files=Array.from(input.files);
-    input.value='';
+  input.onchange=()=>guard(()=>importPhotos(input,false));
+  change.onchange=()=>guard(()=>importPhotos(change,true));
+  async function importPhotos(control,replacing){
+    const files=Array.from(control.files);
+    control.value='';
     if(!files.length || loading)return;
     assertCurrent();
-    if(files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' paradas por nivel.');
-    loading=upload.disabled=add.disabled=edit.disabled=locate.disabled=true;
+    if(!replacing&&files.length+stops.length>tour.limit)throw Error('Se admiten hasta '+tour.limit+' paradas por nivel.');
+    loading=true;availability();
     try{
       status.textContent='Comprobando panoramas…';
-      const locations=[],useGPS=autoGPS.checked;
+      const locations=[],useGPS=!replacing&&autoGPS.checked;
       for(const file of files){
         await inspect(file);
         if(!useGPS)continue;
@@ -270,16 +368,14 @@ module.exports = function mountPanoramaControls({editor,environment,form,contain
       assertCurrent();
       editor.entries=await editor.library.getCatalog();
       assertCurrent();
-      editor.renderAssets();refresh();append(entries,locations);
+      editor.renderAssets();refresh();
+      if(replacing){tour.replaceSource(stops[index],photoStop(entries[0]));show(index);}
+      else append(entries,locations);
     }catch(error){status.textContent=error.message;throw error;}
-    finally{
-      loading=false;upload.disabled=stops.length>=tour.limit;
-      add.disabled=upload.disabled||!library.value;
-      edit.disabled=!stops.length;locate.disabled=false;
-    }
-  });
+    finally{loading=false;availability();}
+  }
   refresh();show(0);
-  return {box, photos:()=>stops, replace(rows){
+  return {box, photos:()=>stops, bindViews(read){cloudViews=read;}, replace(rows){
     if(loading)throw Error('Espera a que se importen los panoramas.');
     if(rows)stops.splice(0,stops.length,...tour.editable(rows));
     refresh();show(rows?0:index);

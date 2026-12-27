@@ -2411,6 +2411,7 @@ export default class SceneEditor {
       const update = (key, value) => this.perform(() => this.setEquipmentBehaviors(object, this.document.getBehaviors(object).map(component => {
         if (component.type !== config.type) return component;
         const next = Object.assign({}, component, {[key]: value});
+        if (next.type === 'portal' && (key === 'room' || key === 'destination')) delete next.stopId;
         if(['product','source'].includes(next.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,key)&&key!=='physicsThrowGain')return Object.assign({},next,behaviorSchema.objectPhysics.values(component),{physicsProfile:'custom',[key]:value});
         if(['product','source'].includes(next.type)&&key==='physicsProfile'&&value==='custom')return Object.assign({},next,behaviorSchema.objectPhysics.values(component));
         if(next.type==='palletQueue'&&behaviorSchema.warehouseRacks.isRack(component)&&key==='rackBays'&&component.rackBayWidths&&Number.isInteger(value)&&value>=1&&value<=8){const widths=component.rackBayWidths.split(',').map(Number);next.rackBayWidths=Array.from({length:value},(_,index)=>widths[index]||component.rackBayWidth).join(', ');}
@@ -2792,7 +2793,16 @@ export default class SceneEditor {
       if (config.type === 'lineMonitor' && ['receivingRackId','receivingDockId','dispatchId'].includes(field.key) && config.stationView !== 'receiving') return;
       const fieldValue = portalDestination && field.key === 'destination' ? portalDestination : ['product','source'].includes(config.type)&&Object.prototype.hasOwnProperty.call(behaviorSchema.objectPhysics.PARAMETERS,field.key)?behaviorSchema.objectPhysics.values(config)[field.key]:config[field.key] === undefined ? field.default : config[field.key];
       let input;
-      if (portalDestination && field.key === 'room') {
+      if (portalDestination && field.key === 'stopId') {
+        if (portalDestination !== 'project') return;
+        const level = this.getSceneEntries().find(item => item.index === config.room);
+        const stops = level && this.studioTools?.tourStops?.(level.id);
+        if (!stops?.length) return;
+        input = el('select');
+        input.appendChild(el('option', '', 'Primera disponible')).value = '';
+        stops.forEach((stop, i) => { input.appendChild(el('option', '', (i + 1) + ' · ' + stop.title)).value = stop.id; });
+        input.value = stops.some(stop => stop.id === fieldValue) ? fieldValue : '';
+      } else if (portalDestination && field.key === 'room') {
         const levels = portalDestination === 'original' ? ROOM_LABELS.map((name, index) => ({name, index})) : this.getSceneEntries();
         if (!levels.some(level => level.index === fieldValue)) levels.push({index: fieldValue, name: 'Destino pendiente · ' + ROOM_LABELS[fieldValue]});
         input = el('select');

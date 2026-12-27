@@ -236,7 +236,7 @@ function gotoRoom(request) {
     const version = context.editor?.projectGeneration;
     return transition.then(entered => {
       if (entered && context.editor?.projectGeneration === version && context.editor?.roomId === roomId)
-        context.projectPanoramas?.enterProjectLevel(roomId);
+        context.projectPanoramas?.enterProjectLevel(roomId, request.stopId);
       return entered;
     });
   }

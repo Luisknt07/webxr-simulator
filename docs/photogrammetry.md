@@ -16,6 +16,21 @@ Para modificar una puerta o esfera de la sala principal, elige **Sala principal 
 
 Los enlaces respetan los permisos del proyecto y los módulos activos. Las sesiones grupales permanecen en el nivel compartido. Para reutilizar una captura en un proyecto diferente, consulta [Reutilizar en otro escenario o módulo](#reutilizar-en-otro-escenario-o-módulo).
 
+### Editar las panorámicas anteriores
+
+Para reutilizar las seis vistas de la sala principal, elige **Galería 360° · 6 panorámicas originales** al crear el proyecto o añadir un nivel. Studio crea una ruta editable y utiliza las texturas incluidas. La vista estéreo usa el ojo izquierdo durante la edición y conserva ambos ojos en la visita. Las coordenadas de la galería son referencias geográficas aproximadas.
+
+Para cambiar un recorrido guardado, selecciona la parada bajo el nombre del nivel y pulsa **Editar 360°**.
+
+- **Añadir o reemplazar panorámicas** permite importar archivos, añadir una vista de la galería, elegir imágenes de Edificio, Kirkland y Casa Atelier o copiar la ruta de otro nivel del proyecto. Las copias conservan sus enlaces internos y tienen identificadores independientes.
+- **Reemplazar desde archivo** o **Reemplazar imagen actual** conserva el nombre, la orientación, las fichas, el audio, la ubicación y los enlaces. Revisa la alineación si la nueva foto se tomó desde otro punto.
+- **Duplicar**, **Subir** y **Bajar** permiten preparar y ordenar las paradas. Usa **Editar puntos y vistas 360°** para ajustar las flechas y la vista inicial. Pulsa **Guardar puntos**.
+- **Eliminar** pide confirmación y retira los enlaces entrantes de otras paradas y vistas de la nube. Si eliminas la última, el nivel conserva la nube y los demás objetos. Los archivos importados siguen en la biblioteca y la galería original se mantiene intacta.
+
+Para llegar a una imagen concreta desde una esfera o puerta, elige el nivel y su **Parada 360° de llegada** en **Esferas y portales**. Puedes modificarla también en el Inspector. Si reordenas las paradas se mantiene el destino. Si la eliminas, el acceso abre la primera disponible.
+
+Termina con **Aplicar entorno** y **Guardar**. Usa **Probar** para verificar la visita.
+
 ## Identificar y personalizar las tres visitas
 
 En **Inicio → Recorridos 3D** o **Ver galería** elige una miniatura. Cada una abre un lugar distinto.

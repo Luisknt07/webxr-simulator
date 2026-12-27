@@ -107,7 +107,8 @@ export default class SceneCatalogBrowser {
     name.maxLength = 120;
     name.placeholder = 'Ej. Patio central';
     const source = field(create, 'Contenido inicial', 'tour-source', [
-      ['panorama', 'Fotos o vídeos 360°'], ['photos', 'Fotos, vídeo o ZIP del escáner'],
+      ['panorama', 'Fotos o vídeos 360°'], ['gallery', 'Galería 360° · 6 panorámicas originales'],
+      ['photos', 'Fotos, vídeo o ZIP del escáner'],
       ['scanner', 'Capturar con cámara'], ['cloud', 'Nube 3D o paquete .stwin'],
       ['hall', 'Sala principal con portales · proyecto nuevo']
     ]);
@@ -139,17 +140,34 @@ export default class SceneCatalogBrowser {
         ['panorama', 'Nueva esfera flotante'], ['portal', 'Nueva puerta de portal'], ...options
       ]);
       const destination = field(links, 'Hacia', 'tour-target', targets.map(item => [item.id, item.name]));
+      const arrival = field(links, 'Parada 360° de llegada', 'tour-arrival', []);
+      const refreshArrival = (stopId) => {
+        const stops = tools.tourStops(destination.value);
+        arrival.parentNode.hidden = !stops.length;
+        arrival.replaceChildren();
+        const start = node('option', '', 'Primera disponible');
+        start.value = '';
+        arrival.appendChild(start);
+        for (const [i, stop] of stops.entries()) {
+          const option = node('option', '', (i + 1) + ' · ' + stop.title);
+          option.value = stop.id;
+          arrival.appendChild(option);
+        }
+        arrival.value = stops.some(stop => stop.id === stopId) ? stopId : '';
+      };
+      destination.addEventListener('change', () => refreshArrival());
       const back = field(links, 'Añadir una esfera de regreso si falta', 'tour-back');
       back.type = 'checkbox';
       back.checked = true;
       const connect = button('Crear enlace', () => run(() => tools.linkLevels(destination.value, entrance.value, {
-        objectId: entrance.value.startsWith('use:') ? entrance.value.slice(4) : undefined, back: back.checked
+        objectId: entrance.value.startsWith('use:') ? entrance.value.slice(4) : undefined, back: back.checked, stopId: arrival.value
       })), 'primary');
       const sync = () => {
         const existing = portals.find(item => 'use:' + item.object.userData.editorId === entrance.value);
         connect.textContent = existing ? 'Cambiar destino' : 'Crear enlace';
         const current = existing?.config.destination === 'project' && targets.find(item => item.index === existing.config.room);
         if (current) destination.value = current.id;
+        refreshArrival(current && existing.config.stopId);
       };
       entrance.addEventListener('change', sync);
       if (portals.some(item => item.object === editor.selected)) entrance.value = 'use:' + editor.selected.userData.editorId;
@@ -165,8 +183,24 @@ export default class SceneCatalogBrowser {
       const row = node('div', 'ed-tour-level'), info = node('div');
       info.append(node('strong', '', entry.name), node('small', '', status.join(' · ') || 'Escenario'));
       row.appendChild(info);
+      let selected;
+      if (config?.tour360?.length) {
+        const list = node('select', 'ed-tour-stops');
+        list.setAttribute('aria-label', 'Parada 360° de ' + entry.name);
+        for (const [index, stop] of config.tour360.entries()) {
+          const option = node('option', '', (index + 1) + ' · ' + stop.title);
+          option.value = String(index);
+          list.appendChild(option);
+        }
+        list.onchange = () => {
+          const index = list.selectedIndex;
+          selected = {id: config.tour360[index].id, index};
+        };
+        list.onchange();
+        info.appendChild(list);
+      }
       for (const [id, label] of [['', 'Abrir nivel'], ['panorama', 'Editar 360°'], ['photos', 'Fotos y vídeo'], ['cloud', 'Nube 3D']]) {
-        const action = button(label, () => run(() => tools.editTour(entry.id, id)));
+        const action = button(label, () => run(() => tools.editTour(entry.id, id, selected)));
         action.disabled = !editable;
         action.dataset.tour = id || 'level';
         row.appendChild(action);

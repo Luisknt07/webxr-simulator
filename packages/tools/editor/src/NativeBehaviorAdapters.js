@@ -16,7 +16,7 @@ export function declareNativeBehaviors(object, behaviors, nativeTypes = behavior
 }
 
 export function queuePortal(context, config) {
-  context.goto = config.destination ? {room: config.room, destination: config.destination} : config.room;
+  context.goto = config.destination ? {room: config.room, destination: config.destination, ...(config.stopId ? {stopId: config.stopId} : {})} : config.room;
 }
 
 function textureOf(object) {

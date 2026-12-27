@@ -19,6 +19,7 @@ module.exports=function viewport(host,onPick=()=>{},onView=()=>{}){
   const canvas=renderer.domElement;
   host.prepend(canvas);
   const ray=new THREE.Raycaster(),v=new THREE.Vector3();
+  let nativeRequest;
   let serial=0,pins=[],origin,view={yaw:0,pitch:0},loaded=false;
   function draw(){
     camera.rotation.set(view.pitch*rad,-view.yaw*rad,0,'YXZ');
@@ -86,26 +87,41 @@ module.exports=function viewport(host,onPick=()=>{},onView=()=>{}){
     pins(items){pins=items;draw();},
     center(p){view={yaw:p.yaw,pitch:p.pitch};draw();},
     get view(){return {yaw:round(view.yaw),pitch:round(view.pitch)};},
-    async load(url,initial,isMovie){
+    async load(url,initial,isMovie,native){
       const token=++serial;
       pointers.clear();origin=null;loaded=false;canvas.hidden=true;
-      let img;
+      surface.material.map?.dispose();surface.material.map=null;
+      nativeRequest?.abort();nativeRequest=null;
+      let texture;
       try{
-        if(isMovie)img=await require('./LocalVideo.cjs').poster(url);
-        else{img=new Image();img.src=url;await img.decode();}
+        if(native){
+          const {ctx,item}=native;
+          const request=nativeRequest=new AbortController();
+          await ctx.roomAssets.prepareRoom(item.id,new THREE.Group(),{signal:request.signal});
+          if(serial!==token)return;
+          // The editor uses the same left-eye texture and longitude as the visitor.
+          texture=ctx.assets[item.native===0?'stereopanoR':'pano'+(item.native+1)].clone();
+          texture.needsUpdate=true;
+        }else{
+          let img;
+          if(isMovie)img=await require('./LocalVideo.cjs').poster(url);
+          else{img=new Image();img.src=url;await img.decode();}
+          if(serial!==token)return;
+          tour.checkSize(img.naturalWidth||img.width,img.naturalHeight||img.height);
+          texture=new THREE.Texture(img);
+          texture.encoding=THREE.sRGBEncoding;texture.generateMipmaps=false;
+          texture.minFilter=THREE.LinearFilter;texture.needsUpdate=true;
+        }
       }catch(_){if(serial===token)throw Error('No se pudo abrir esta foto. Comprueba el archivo.');return;}
-      if(serial!==token)return;
-      tour.checkSize(img.naturalWidth||img.width,img.naturalHeight||img.height);
-      const texture=new THREE.Texture(img);
-      texture.encoding=THREE.sRGBEncoding;texture.generateMipmaps=false;
-      texture.minFilter=THREE.LinearFilter;texture.needsUpdate=true;
-      surface.material.map?.dispose();surface.material.map=texture;
+      surface.scale.x=native?-1:1;
+      surface.rotation.y=native?0:-Math.PI/2;
+      surface.material.map=texture;surface.material.needsUpdate=true;
       loaded=true;view=initial;camera.zoom=1;camera.updateProjectionMatrix();
       canvas.hidden=false;draw();
     },
     dispose(){
       serial++;observer.disconnect();surface.geometry.dispose();surface.material.map?.dispose();
-      surface.material.dispose();renderer.dispose();renderer.forceContextLoss?.();
+      nativeRequest?.abort();surface.material.dispose();renderer.dispose();renderer.forceContextLoss?.();
     }
   };
 };

@@ -422,6 +422,15 @@ body.editor-mode { overflow: hidden; }
 .ed-studio .ed-audio-track { background: #112332; margin: 0 0 10px; padding: 10px; border-radius: 6px; display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ed-tour360 [hidden] { display: none !important; }
 .ed-tour-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+.ed-studio .ed-tour360 .ed-tour-actions {grid-template-columns:repeat(2,minmax(0,1fr))}
+.ed-studio .ed-tour360 .ed-tour-remove {color:#b82a36;background:#fff3f3;border-color:#efbec5}
+.ed-studio .ed-tour360 .ed-tour-sources {margin:6px 0 10px;min-width:0}
+.ed-tour-sources summary {padding:9px 7px;background:#dff5ee;border:1px solid #bde5db;color:#08675a;border-radius:6px;font-weight:600;cursor:pointer}
+.ed-tour-sources[open] {display:grid;gap:6px}
+.ed-tour-sources button {width:100%;white-space:normal}
+.ed-studio .ed-tour360 .ed-tour-native img {object-fit:cover}
+.ed-tours .ed-tour-level .ed-tour-stops {font-size:13px;margin-top:7px;max-width:min(100%,360px)}
+.ed-tour-level>div:has(.ed-tour-stops) {flex:1 1 260px;display:grid;grid-template-columns:minmax(0,1fr)}
 .ed-tour-preview { position: relative; width:100%; aspect-ratio:2; overflow:hidden; border-radius:10px; background:#092732; }
 .ed-tour-preview img { display:block; width:100%; height:100%; object-fit:fill; pointer-events:none; }
 .ed-tour-preview b { position:absolute; transform:translate(-50%,-50%); display:grid; place-items:center; min-width:18px; height:18px; background:#0d675e; color:white; border:1px solid white; border-radius:50%; font:600 10px system-ui; }

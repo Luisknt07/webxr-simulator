@@ -1,4 +1,6 @@
 import test from 'node:test';
+import behaviors from '../../modules/logistica-industrial/contracts/behaviors.js';
+import {museumTour} from '../../modules/turismo/functions/museo/TourStops.js';
 import assert from 'node:assert/strict';
 import TourMapCanvas from '../../packages/navigation-ui/TourMapCanvas.cjs';
 import geo from '../../packages/project-model/shared/panorama-geo.cjs';
@@ -226,4 +228,83 @@ test('only the online host can guide participants on the same virtual route and 
   for(const patch of [{index:48},{route:'bad'},{index:1.1},{point:-1},{id:'..'}]){
     assert.throws(()=>tour.presence({...frame,...patch},true));
   }
+});
+
+test('bundled stops are editable project data with closed media references and no duplicate uploads',()=>{
+  const source=JSON.stringify(museumTour);
+  const doc=project();
+  doc.imports=[];
+  const route=tour.galleryRoute(museumTour);
+  assert.equal(route.length,6);
+  assert.deepEqual(route.map(s=>s.gallery),tour.gallery.map(s=>s.id));
+  const cover=route[0].points.find(p=>p.kind==='image');
+  assert.equal(cover.poster,'projects/smarttwin/previews/original-hall.png');
+  assert.throws(()=>tour.normalize([{...route[0],points:[{...cover,poster:'https://example.test/file.png'}]}]));
+  assert.equal(tour.catalog.length,11);
+  for(const entry of tour.catalog){
+    const mixed=[...route,{gallery:entry.id,title:entry.title}];
+    doc.studio.environments[0].tour360=mixed;
+    const saved=validateDocument(doc,x=>x).studio.environments[0].tour360;
+    assert.equal(saved[6].gallery,entry.id);
+  }
+  route[0].title='Cambio';
+  route[2].points[0].yaw=11;
+  assert.equal(JSON.stringify(museumTour),source);
+  const one=tour.galleryRoute(museumTour,'panorama2');
+  assert.equal(one.length,1);
+  assert(!one[0].points.some(p=>p.kind==='link'));
+  for(const bad of [{gallery:'../hall'},{gallery:'panorama2',movie:true},{gallery:'panorama2',asset:'file1'}]){
+    doc.studio.environments[0].tour360=[{...bad,title:'Rechazo'}];
+    assert.throws(()=>validateDocument(doc,x=>x),/galería/);
+  }
+});
+
+test('reusing and replacing 360 stops keeps local IDs, cards and pose; deleting cleans only inbound links',()=>{
+  const rows=tour.galleryRoute(museumTour);
+  const extra=tour.appendCopies(rows,tour.galleryRoute(museumTour));
+  const target=rows[extra+1],first=rows[extra];
+  assert.equal(extra,6);
+  assert.equal(new Set(rows.map(r=>r.id)).size,12);
+  assert.equal(first.points[0].to,target.id);
+  assert.notEqual(target.id,rows[1].id);
+  const original=structuredClone(target);
+  tour.replaceSource(target,{asset:'clip',movie:true});
+  const {gallery,...meta}=original;
+  assert.deepEqual(target,{...meta,asset:'clip',movie:true});
+  tour.replaceSource(target,{gallery});
+  assert.deepEqual(target,original);
+  assert.throws(()=>tour.replaceSource(target,{gallery:'no-such-id'}));
+  assert.deepEqual(target,original);
+  const views=[{name:'Desde escaneo',stop:target.id},{stop:rows[1].id}];
+  tour.remove(rows,extra+1,views);
+  assert.deepEqual(views,[{name:'Desde escaneo'},{stop:rows[1].id}]);
+  assert(!first.points.some(p=>p.to===target.id));
+  assert.equal(rows[0].points[0].to,rows[1].id);
+  assert.doesNotThrow(()=>tour.normalize(rows));
+  assert.throws(()=>tour.remove(rows,-1));
+  assert.throws(()=>tour.appendCopies(rows,Array.from({length:tour.limit},()=>original)));
+  assert.equal(rows.length,11);
+});
+
+test('legacy implicit panoramas navigate both ways before the first edit',()=>{
+  const legacy=[...route,{title:'Galería',asset:'c'}];
+  assert.deepEqual(tour.resolve(legacy,0).map(p=>p.target),[1,2]);
+  assert.deepEqual(tour.resolve(legacy,2).map(p=>p.target),[0,1]);
+  assert(!legacy[0].id);
+});
+
+test('portal arrivals use stable stop IDs and never turn filenames into destinations',()=>{
+  const legacy=tour.normalize(route);
+  const rows=tour.editable(legacy);
+  const portal={type:'portal',destination:'project',room:1,stopId:rows[1].id};
+  const [saved]=behaviors.normalizeBehaviors([portal]);
+  assert.equal(saved.stopId,portal.stopId);
+  assert.equal(tour.arrival(legacy,saved.stopId).index,1);
+  rows.reverse();
+  assert.equal(tour.arrival(rows,saved.stopId).index,0);
+  tour.remove(rows,0);
+  assert.equal(tour.arrival(rows,saved.stopId),undefined);
+  assert.throws(()=>behaviors.normalizeBehaviors([{...portal,stopId:'../private.jpg'}]));
+  assert.equal(behaviors.normalizeBehaviors([{...portal,destination:'original'}])[0].stopId,undefined);
+  assert(!('stopId' in behaviors.defaultBehavior('portal')));
 });

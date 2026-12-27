@@ -12,6 +12,49 @@ const gallery = [
   ['panorama5','Abadía de Paulinzella']
 ].map(([id,title],index)=>Object.freeze({id,title,room:index+4}));
 
+// A project owns its itinerary, never a URL or a second copy of the bundled
+// textures. Resolve native stereo pairs and packaged media from this list only.
+const samples=require('./tour-samples.cjs');
+const catalog=Object.freeze([
+  ...gallery.map((item,i)=>({id:item.id,title:item.title,native:i,preview:'projects/smarttwin/previews/original-'+item.id+'.png'})),
+  ...samples.tours.map(item=>({id:item.sphere,title:item.name,url:samples.url(samples.media.get(item.sphere).path)})),
+  ...samples.route().map((item,i)=>({id:item.id,title:item.title,url:samples.url(samples.photos[i])}))
+].map(item=>Object.freeze(item)));
+function source(row){
+  if(row.gallery===undefined)return {asset:id(row.asset),...(row.movie?{movie:true}:{})};
+  if(row.asset!==undefined||row.movie||!catalog.some(item=>item.id===row.gallery))
+    throw Error('La panorámica de la galería no está disponible.');
+  return {gallery:row.gallery};
+}
+function replaceSource(stop,value){
+  const next=source(value);
+  delete stop.asset;delete stop.movie;delete stop.gallery;
+  Object.assign(stop,next);
+}
+function galleryRoute(museum,selected){
+  const route=selected?museum.filter(stop=>stop.id===selected):museum;
+  if(!route.length)throw Error('La parada original no está disponible.');
+  return normalize(route.map(stop=>({
+    id:stop.id,gallery:stop.id,title:stop.title,zone:stop.zone,heading:stop.heading,tilt:stop.tilt,
+    ...(stop.geo?{geo:stop.geo}:{}),
+    points:stop.points.filter(point=>point.kind!=='link'||route.some(s=>s.id===point.to))
+  })));
+}
+function appendCopies(stops,rows){
+  if(stops.length+rows.length>limit)throw Error('Se admiten hasta '+limit+' paradas por nivel.');
+  const reserved=new Set(stops.map(s=>s.id)), remap=new Map();
+  const copies=editable(rows);
+  for(const stop of copies){
+    let key=stop.id,n=1;
+    while(reserved.has(key))key=stop.id.slice(0,190)+'-'+(++n);
+    reserved.add(key);remap.set(stop.id,key);stop.id=key;
+  }
+  for(const stop of copies)for(const p of stop.points)if(p.kind==='link'&&remap.has(p.to))p.to=remap.get(p.to);
+  const first=stops.length;
+  stops.push(...copies);
+  return first;
+}
+
 const limit=48, maxPoints=32;
 const {validateMedia,types,media,id,angle,text,hotspot,website,ambience,audioTrack,backgrounds}=require('./tour-media.cjs');
 function checkSize(width,height) {
@@ -34,14 +77,13 @@ function normalize(value) {
   }
   return value.map(row=>{
     if(!row)throw Error('Falta una parada del recorrido.');
-    const stop={asset:id(row.asset),title:text(row.title,60,true),heading:angle(row.heading,-180,180,0),
+    const stop={...source(row),title:text(row.title,60,true),heading:angle(row.heading,-180,180,0),
       yaw:angle(row.yaw,-180,180,12),pitch:angle(row.pitch,-75,75,-10)};
     if(row.id!==undefined)stop.id=row.id;
     if(row.geo!==undefined)stop.geo=geo.location(row.geo);
     if(row.xr!==undefined)stop.xr=immersive(row.xr);
     if(row.ambience!==undefined)stop.ambience=ambience(row.ambience);
     if(row.movie!==undefined&&typeof row.movie!=='boolean')throw Error('Vídeo 360° no válido.');
-    if(row.movie)stop.movie=true;
     if(row.zone)stop.zone=text(row.zone,48);
     if(row.tilt!==undefined)stop.tilt=angle(row.tilt,-85,85);
     if(row.points!==undefined){
@@ -54,7 +96,8 @@ function normalize(value) {
 function validateFiles(stops,files){
   for(const stop of stops||[]){
     const accepts=stop.movie?media.video:supported;
-    if(!accepts(files.get(stop.asset)))throw Error(stop.movie?'Falta un vídeo 360° del recorrido.':'Falta una imagen del recorrido 360°.');
+    if(stop.gallery!==undefined)source(stop);
+    else if(!accepts(files.get(stop.asset)))throw Error(stop.movie?'Falta un vídeo 360° del recorrido.':'Falta una imagen del recorrido 360°.');
     validateMedia(stop,files);
   }
 }
@@ -76,6 +119,11 @@ function editable(stops){
   for(const [i,s] of rows.entries())if(!s.points)s.points=defaults(rows,i);
   return rows;
 }
+function arrival(stops,stopId){
+  const rows=stops.some(stop=>!stop.id)?editable(stops):stops;
+  const index=rows.findIndex(stop=>stop.id===stopId);
+  return index<0?undefined:{index,id:rows[index].id,title:rows[index].title};
+}
 function defaults(stops,i){
   if(stops.length<2)return [];
   const s=stops[i];
@@ -84,11 +132,15 @@ function defaults(stops,i){
     yaw:d===1?s.yaw??12:offset((s.heading||0)-15),pitch:d===1?s.pitch??-10:-10,turn:d===1?0:180
   }));
 }
-function remove(stops,index){
+function remove(stops,index,views=[]){
+  if(!Number.isInteger(index)||!stops[index])throw Error('La parada ya no existe.');
   const [stop]=stops.splice(index,1);
-  for(const row of stops)row.points=row.points.filter(p=>p.kind!=='link'||p.to!==stop.id);
+  if(!stop.id)return;
+  for(const row of stops)if(row.points)row.points=row.points.filter(p=>p.kind!=='link'||p.to!==stop.id);
+  for(const view of views)if(view.stop===stop.id)delete view.stop;
 }
 function resolve(stops,index){
+  if(stops.some(stop=>!stop.id))stops=editable(stops);
   const points=stops[index].points??defaults(stops,index);
   return points.map(p=>{
     if(p.kind!=='link')return p;
@@ -123,4 +175,4 @@ function group(room,stops,route,userId){
   return peers;
 }
 module.exports={presence,group,backgrounds,audioTrack,immersive,gallery:Object.freeze(gallery),limit,maxPoints,types,media,normalize,validateFiles,supported,checkSize,website,
-  link,point,offset,editable,remove,resolve};
+  link,point,offset,editable,remove,resolve,arrival,catalog,replaceSource,galleryRoute,appendCopies};

@@ -59,6 +59,7 @@ module.exports=function cloudControls({editor,environment,form,container,assertC
   });
   const choose=select(box,'Captura del proyecto',[]);choose.name='cloud-source';
   let config=environment.pointCloud&&cloud.normalize(environment.pointCloud),active,loading=false;
+  tour.bindViews(()=>config?.views||[]);
   const file=node('input',undefined,box);file.type='file';file.name='cloud-file';file.accept=cloud.extensions.map(ext=>'.'+ext).join(',');file.hidden=true;
   const browse=button(box,'Importar SOG, PLY, LAS, LAZ o COPC…',()=>file.click());
   const demos=node('div',undefined,box);demos.className='ed-tour-choices';

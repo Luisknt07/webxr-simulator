@@ -292,7 +292,7 @@ export default class PanoramaTour {
     // A longitude in the image and its markers share the same yaw origin.
     if(sphere)sphere.rotation.y=(sphere.userData.gallery?0:-Math.PI/2)-this.base*rad;
     this.points=tour.resolve(stops,index);
-    if(sphere && !sphere.userData.gallery)this.ctx.projectPanoramas?.addLevelPins?.(this.points,stop.heading||0);
+    if(sphere && (!sphere.userData.gallery || stop.gallery))this.ctx.projectPanoramas?.addLevelPins?.(this.points,stop.heading||0);
     this.ui.set(stops,index,this.points);
     if(!pending||this.ctx.vrMode||this.reduced)this.clearBlend();
     this.reveal=this.reduced?0:performance.now();

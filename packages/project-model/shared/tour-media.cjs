@@ -42,7 +42,14 @@ function hotspot(p,own,ids){
   if(p.body)result.body=text(p.body,1400);
   if(p.url || kind==='web')result.url=website(p.url);
   for(const type of Object.keys(media))if(p[type])result[type]=id(p[type]);
-  if((kind==='image'||kind==='video')&&!result[kind])throw Error('Selecciona un archivo para '+result.title+'.');
+  // The native museum card can retain its packaged photo. A project must
+  // never supply a URL here or use this exception outside panorama stops.
+  if(p.poster!==undefined){
+    if(!ids || kind!=='image' || result.image || p.poster!=='projects/smarttwin/previews/original-hall.png')
+      throw Error('La imagen de la galería no está disponible.');
+    result.poster=p.poster;
+  }
+  if((kind==='image'||kind==='video')&&!result[kind]&&!result.poster)throw Error('Selecciona un archivo para '+result.title+'.');
   if(kind==='audio'&&!result.audio&&!result.body)throw Error('Selecciona un audio o escribe el guion de la audioguía.');
   return result;
 }
