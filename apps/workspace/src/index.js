@@ -986,6 +986,7 @@ function animate(time, frame) {
   if (!context.vrMode && context.mobileNavigation) context.mobileNavigation.sync();
   const collisionWorld = context.collisionWorld;
   if (context.roomTransitionView && context.roomTransitionView.active) {
+    context.studio?.syncSceneCapture?.();
     if (!context.vrMode) context.studio?.workshopBrowserSurface?.tick();
     syncXRControllers(frame, delta);
     if (context.roomTransitionView.render(renderer, camera, delta) === false && context.vrMode) context.roomTransitionView.exitVR();

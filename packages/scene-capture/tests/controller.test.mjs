@@ -404,3 +404,18 @@ test('monitor mode draws on the clean frame only and bypasses monitor overlays f
     assert.equal(f.buffers[0].pixel,'point-cloud'); assert.equal(draws.length,1);
     await f.controller.stopRecording(); assert.equal(f.track.readyState,'ended'); f.controller.dispose();
 });
+
+test('room changes preserve only a running recording in the same project and generation',async()=>{
+    const f=fixture(), results=[];
+    f.controller.onCapture(result=>results.push(result));
+    f.setContext({videoScope:'alice/project-a/1',identity:'alice/project-a/hall/1'});
+    const start=f.controller.startRecording(); f.controller.afterRender(); await start;
+    f.setContext({transition:true}); f.controller.afterRender(); f.advance(6000);
+    f.setContext({identity:'alice/project-a/gallery/1',transition:false}); f.controller.afterRender();
+    assert(f.controller.getState().recording);
+    f.setContext({identity:'alice/project-b/gallery/2',videoScope:'alice/project-b/2'}); f.controller.afterRender();
+    assert.equal(f.controller.getState().busy,false); assert.equal(results.length,0);
+    const photo=f.controller.capturePhoto();
+    f.setContext({identity:'alice/project-b/hall/2'}); f.controller.afterRender();
+    await assert.rejects(photo,{name:'AbortError'}); f.controller.dispose();
+});

@@ -59,7 +59,27 @@ export default class StudioExperience {
         monitorObscured:()=>this.ctx.studioMenuOpen,
         drawMonitors:(...args)=>this.workshopBrowserSurface?.drawMonitors(...args),closeCamera:()=>this.close(),
         getCanvas:()=>this.ctx.renderer.domElement,document,window,getContext:()=>this.captureContext(),label:()=>this.editor.currentProject&&this.editor.currentProject.name||'SMART-TWIN'});
-      this.ctx.sceneCapture=this.sceneCapture;this.ctx.mountSceneCaptureToolbar=host=>{const toolbar=new SceneCaptureToolbar({controller:this.sceneCapture,document,window,onInteract:()=>{this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();if(this.ctx.vehicleDriving&&this.ctx.vehicleDriving.resetInput)this.ctx.vehicleDriving.resetInput();}});toolbar.mount(host);return toolbar;};
+      this.ctx.sceneCapture=this.sceneCapture;
+      // A drawer is temporary. Keep one download listener and the selected
+      // camera settings while moving the controls between drawer and practice.
+      const hosts = new Set();
+      this.ctx.mountSceneCaptureToolbar = host => {
+        if (!this.captureToolbar) {
+          this.captureParking = document.createElement('div');
+          this.captureParking.hidden = true;
+          document.body.appendChild(this.captureParking);
+          this.captureToolbar = new SceneCaptureToolbar({controller:this.sceneCapture,document,window,onInteract:()=>{
+            this.editor.hooks.unlock();this.editor.hooks.clearKeyboard();this.ctx.vehicleDriving?.resetInput?.();
+          }});
+          this.captureToolbar.mount(this.captureParking);
+        }
+        hosts.add(host);
+        const root = this.captureToolbar.root;
+        host.appendChild(root);
+        return {dispose:()=>{
+          if (hosts.delete(host) && root.parentNode === host) ([...hosts].pop() || this.captureParking).appendChild(root);
+        }};
+      };
     }
     this.originalEnter = editor.enter.bind(editor);
     editor.enter = () => { if (this.room) { this.message('Sal de la sala compartida para editar el proyecto.'); return; } if (this.client.configured && (!this.client.user || !this.client.user.permissions.editor)) { this.open('account'); return; } this.close(); return this.originalEnter(); };
@@ -102,7 +122,7 @@ export default class StudioExperience {
       const result = await applyProject(project, ...options); this.tools.refreshLabels(); await this.education.restoreProgress(); return result;
     };
     this.ready = this.initialize();
-    window.addEventListener('pagehide', () => { this.sceneCaptureDisposed=true;this.ambienceButton?.dispose();if(this.tourShortcuts)this.tourShortcuts.dispose();if(this.sceneToolbars)for(const toolbar of [...this.sceneToolbars])toolbar.dispose();if(this.sceneCapture)this.sceneCapture.dispose();this.practiceGuideAvatar?.dispose();this.connection.stop(); this.education.saveProgress(); this.missionOverlay.dispose(); });
+    window.addEventListener('pagehide', () => { this.sceneCaptureDisposed=true;this.ambienceButton?.dispose();if(this.tourShortcuts)this.tourShortcuts.dispose();if(this.sceneToolbars)for(const toolbar of [...this.sceneToolbars])toolbar.dispose();this.captureToolbar?.dispose();this.captureParking?.remove();if(this.sceneCapture)this.sceneCapture.dispose();this.practiceGuideAvatar?.dispose();this.connection.stop(); this.education.saveProgress(); this.missionOverlay.dispose(); });
     // A cached execution document has already retired its module resources on
     // pagehide. Reconstruct it once instead of resuming a half-disposed world.
     window.addEventListener('pageshow', event => { if (event.persisted && ['/play','/editor'].includes(new URL(window.location).pathname)) window.location.reload(); });
@@ -315,9 +335,11 @@ export default class StudioExperience {
   }
   captureContext(){
     const {client,editor,ctx}=this;
-    return {active:!!client.user&&!editor.active&&!this.invalidating&&!this.sceneCaptureDisposed,
-      transition:!!(editor.loadingProject||editor.initializing||ctx.roomTransition),xr:!!ctx.vrMode,
-      identity:[client.user?.id,editor.currentProject?.id,editor.projectGeneration].join('/')};
+    const account=client.user?.id, project=editor.currentProject?.id;
+    return {active:!!client.user&&!editor.active&&!editor.loadingProject&&!editor.initializing&&!this.invalidating&&!this.sceneCaptureDisposed,
+      transition:!!(ctx.roomTransition||ctx.roomTransitionView?.active),xr:!!ctx.vrMode,
+      identity:[account,project,editor.roomId,editor.projectGeneration].join('/'),
+      videoScope:account && project ? JSON.stringify([account,project,editor.projectGeneration]) : ''};
   }
   syncSceneCapture(){if(!this.sceneCapture)return;const context=this.captureContext(),key=JSON.stringify(context);if(key!==this.sceneCaptureContextKey){this.sceneCaptureContextKey=key;this.sceneCapture.setContext(context);}}
   async guard(action) { if (this.busy) return; this.busy = true; try { return await action(); } catch (error) { this.message(error.message); } finally { this.busy = false; } }
@@ -327,7 +349,10 @@ export default class StudioExperience {
     // A catalogue is its own document: leaving the renderer also releases the
     // active world. Editors retain their draft in this tab; XR keeps its native
     // immersive menu until the user exits the session.
-    if (page === 'scenes' && !this.ctx.vrMode && !this.editor.staticPublic) return this.practiceCampaign.openCatalogue();
+    if (page === 'scenes' && !this.ctx.vrMode && !this.editor.staticPublic) {
+      const open = () => this.practiceCampaign.openCatalogue();
+      return this.editor.editorEnabled ? open() : this.leaveAfterCapture(open);
+    }
     if (this.ctx.vrMode && this.immersiveMenu) {
       if (this.administration) this.administration.close();
       // Delayed account/network events may change an already open menu, but
@@ -403,11 +428,15 @@ export default class StudioExperience {
     }
     this.facilityPanel.open();
   }
+  leaveAfterCapture(leave) {
+    if (!this.sceneCapture?.getState().recording) return leave();
+    return this.guard(async()=>{await this.sceneCapture.stopRecording();leave();});
+  }
   goHome() {
     // A normal document navigation retains SceneEditor's beforeunload guard
     // for this project, pending imports and every unsaved workspace tab. Do
     // not clear dirty state or silently save/discard while leaving the page.
-    window.location.assign(new URL('/', window.location.href).href);
+    return this.leaveAfterCapture(() => window.location.assign(new URL('/', window.location.href).href));
   }
   openEditor({ currentScene = true } = {}) {
     if (this.needAccount()) return;

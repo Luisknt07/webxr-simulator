@@ -166,15 +166,20 @@ export default class SceneCaptureController {
     _readContext() {
         let value = this.context;
         try { if (this.options.getContext) value = this.options.getContext() || {}; } catch (_) { value = {active:false}; }
-        return {active:value.active !== false, xr:!!value.xr, transition:!!value.transition, identity:String(value.identity || '')};
+        return {active:value.active !== false, xr:!!value.xr, transition:!!value.transition, videoScope:value.videoScope || '', identity:String(value.identity || '')};
     }
 
     _syncContext() {
         if (this.disposed) return;
-        const value = this._readContext(), key = JSON.stringify([value.identity, value.active, value.xr]);
+        const value = this._readContext(), key = JSON.stringify([value.identity, value.active, value.xr, value.videoScope]);
         if (this.contextKey !== key) {
             const previous = this.contextKey; this.context = value; this.contextKey = key;
-            if (previous !== null) this._abort(value.xr ? 'Sal de RV para capturar la vista de escritorio.' : !value.active ? 'Abre un escenario para capturar su vista.' : 'El escenario cambió. Inicia una nueva captura.', true);
+            // A room change can keep an already running video in the same
+            // authenticated project. Photos and pending requests stay room-bound.
+            if (this._sameVideoScope(this.record, value) && value.active && !value.xr) {
+                if (this.photo) this._cancelPhoto(abortError('La sala cambió durante la foto.'));
+                this.record.identity = value.identity;
+            } else if (previous !== null) this._abort(value.xr ? 'Sal de RV para capturar la vista de escritorio.' : !value.active ? 'Abre un escenario para capturar su vista.' : 'El escenario cambió. Inicia una nueva captura.', true);
         }
         // A handoff must be announced before replacing a renderer. A different
         // user, project, lost context or an unannounced canvas still aborts.
@@ -212,11 +217,15 @@ export default class SceneCaptureController {
         if (!this.Recorder || !this.source || typeof this.source.captureStream !== 'function' || this.preferredMime === null) return 'Vídeo no disponible en este navegador. Puedes guardar una foto.';
         return '';
     }
+    _sameVideoScope(job, context) {
+        return job?.started && job.videoScope && job.videoScope === context.videoScope;
+    }
     _isCurrent(job) {
         if (this.disposed || job.epoch !== this.epoch || job.source !== this.source) return false;
         try { if ((this.options.getCanvas ? this.options.getCanvas() : this.options.canvas) !== job.source) return false; } catch (_) { return false; }
         const context = this._readContext();
-        return context.active && !context.xr && context.identity === job.identity && !this.sourceLost;
+        return context.active && !context.xr && !this.sourceLost &&
+            (context.identity === job.identity || this._sameVideoScope(job, context));
     }
     getState() {
         const record = this.record, blockedReason = this._reason(), recordingReason = this._recordReason();
@@ -345,7 +354,7 @@ export default class SceneCaptureController {
         this._syncContext(); const reason = this._recordReason();
         if (reason || this.record || this.photo) return Promise.reject(new Error(reason || 'Ya hay una captura en curso.'));
         const start = deferred(), finish = deferred();
-        const job = this.record = {start, finish, quality, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
+        const job = this.record = {start, finish, quality, videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
             chunks:[], bytes:0, frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
         this.phase = 'preparing';
         const prepare = () => {
