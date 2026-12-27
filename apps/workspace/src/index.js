@@ -24,6 +24,7 @@ import MobileNavigation from '../../../packages/render-three/src/MobileNavigatio
 import {touchRadians} from '../../../packages/render-three/src/TouchSticks.mjs';
 import NativeTextureAI from '../../../packages/tools/ai/src/NativeTextureAI.js';
 import NativeMaterialAI from '../../../packages/tools/ai/src/NativeMaterialAI.js';
+import {updateXRIndicator} from '../../../packages/scene-capture/XRCapture.js';
 import XRMirror from '../../../packages/render-three/src/XRMirror.js';
 import XRLocomotion from '../../../packages/render-three/src/XRLocomotion.js';
 import {createXRGrip, updateXRGrip, disposeXRGrip} from '../../../packages/render-three/src/XRGripTracking.js';
@@ -1045,10 +1046,12 @@ function animate(time, frame) {
     const docking = context.vehicleDriving && context.vehicleDriving.docking;
     if (docking && docking.renderBefore) docking.renderBefore(scene, delta);
     const view = context.projectPanoramas?.view || scene;
+    if (context.vrMode || context.recordingDot || context.xrMirror?.captureActive) updateXRIndicator(context);
     renderer.render(view, camera);
     if (!context.vrMode) context.studio?.workshopBrowserSurface?.tick();
-    if(context.sceneCapture)context.sceneCapture.afterRender();
-    if (context.xrMirror) context.xrMirror.postRender(view, camera, delta);
+    if(!context.vrMode && context.sceneCapture)context.sceneCapture.afterRender();
+    if (context.xrMirror && context.xrMirror.postRender(view, camera, delta) && context.vrMode)
+      context.sceneCapture?.afterRender(undefined,true);
     if (docking && docking.postRender) docking.postRender();
     if (context.goto !== null) {
       gotoRoom(context.goto);

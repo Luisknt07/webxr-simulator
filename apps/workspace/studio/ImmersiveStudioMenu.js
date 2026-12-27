@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import PracticeImmersivePages from '../../../modules/logistica-industrial/practices/ui/PracticeImmersivePages.js';
+import {captureActions} from '../../../packages/scene-capture/XRCapture.js';
 import XRMenuLauncher from '../../../packages/navigation-ui/XRMenuLauncher.js';
 import WorkshopImmersivePages from './WorkshopImmersivePages.js';
 import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
@@ -341,6 +342,7 @@ export default class ImmersiveStudioMenu {
         else photos.start();
       }]);
     }
+    if(user && this.ctx.sceneCapture)actions.push(['capture',this.ctx.sceneCapture.record?'Detener grabación…':'Cámara',()=>this.navigate('capture')]);
     if(this.studio.workshop)actions.push(['workshop','Taller · pizarra, metro y construcción',()=>this.navigate('workshop')]);
     if(user)actions.push(['rooms','Sala grupal · voz y participantes',()=>this.navigate('rooms')]);
     if(this.editor.practiceController)actions.push(['practice','Misión activa y guía',()=>this.navigate('practice')]);
@@ -351,9 +353,20 @@ export default class ImmersiveStudioMenu {
     actions.push(['settings', 'Sonido y controles', () => this.navigate('settings')], ['controls', 'Controles del visor', () => this.navigate('controls')]);
     if (user && user.permissions.manageUsers) actions.push(['users', 'Usuarios · resumen', () => this.navigate('users')]);
     if (user) actions.push(['logout', 'Cerrar sesión', () => this.run(async () => { await this.studio.logout(); if (this.active && this.opened) { this.navigate('home'); this.notice = 'Sesión cerrada.'; } })]);
-    const titles={scenes:'Escenarios',workshop:'Taller',rooms:'Sala grupal',practice:'Misión activa',projects:'Mis proyectos',classroom:'Mis prácticas',progress:'Mi progreso',settings:'Ajustes',controls:'Controles RV',users:'Administración',logout:'Cerrar sesión',account:'Iniciar sesión'},details={tourSettings:'Puntos, audio y visor',tour360:'Fotos de este nivel',scenes:'Explora y aprende',workshop:'Pizarra, metro y módulos',rooms:'Voz y presentación',practice:'Continúa tu recorrido',projects:'Contenido de tu cuenta',classroom:'Actividades y evaluación',progress:'Resultados y avances',settings:'Sonido y preferencias',controls:'Mandos y manos',users:'Usuarios y recursos',logout:'Salir de tu cuenta',account:'Conecta tu espacio'};
-    actions.forEach(([key,label,action],index)=>{const x=46+index%2*478,y=225+Math.floor(index/2)*105;this.button(key,'',x,y,454,90,action,{accent:key==='account',danger:key==='logout'});this.regions[this.regions.length-1].label=titles[key]||label;const ink=key==='account'?C.dark:C.text;spatial.round(this.drawing,x+14,y+18,54,54,18,'rgba(255,255,255,.065)');spatial.icon(this.drawing,key.startsWith('tour')?'scenes':key,x+41,y+45,29,ink);this.text(titles[key]||label,x+84,y+38,27,ink,'bold');this.text(details[key]||'',x+84,y+67,21,key==='account'?C.dark:C.dim);});
+    const titles={scenes:'Escenarios',workshop:'Taller',rooms:'Sala grupal',practice:'Misión activa',projects:'Mis proyectos',classroom:'Mis prácticas',progress:'Mi progreso',settings:'Ajustes',controls:'Controles RV',users:'Administración',logout:'Cerrar sesión',account:'Iniciar sesión'},details={capture:'Foto y vídeo del visor',tourSettings:'Puntos, audio y visor',tour360:'Fotos de este nivel',scenes:'Explora y aprende',workshop:'Pizarra, metro y módulos',rooms:'Voz y presentación',practice:'Continúa tu recorrido',projects:'Contenido de tu cuenta',classroom:'Actividades y evaluación',progress:'Resultados y avances',settings:'Sonido y preferencias',controls:'Mandos y manos',users:'Usuarios y recursos',logout:'Salir de tu cuenta',account:'Conecta tu espacio'};
+    const spacing=Math.min(105,630/Math.ceil(actions.length/2));
+    actions.forEach(([key,label,action],index)=>{const x=46+index%2*478,y=225+Math.floor(index/2)*spacing;this.button(key,'',x,y,454,Math.min(90,spacing-4),action,{accent:key==='account',danger:key==='logout'});this.regions[this.regions.length-1].label=titles[key]||label;const ink=key==='account'?C.dark:C.text;spatial.round(this.drawing,x+14,y+18,54,54,18,'rgba(255,255,255,.065)');spatial.icon(this.drawing,key==='capture'?'camera':key.startsWith('tour')?'scenes':key,x+41,y+45,29,ink);this.text(titles[key]||label,x+84,y+38,27,ink,'bold');this.text(details[key]||'',x+84,y+67,21,key==='account'?C.dark:C.dim);});
     this.text(this.ctx.drivingVehicle?'Y (izquierdo): menú · manos: Menú RV.':'X (izquierdo) / A (derecho): menú · manos: Menú RV.', 46, 902, 25, C.dim);
+  }
+  paintCapture() {
+    const state=this.ctx.sceneCapture.getState();
+    captureActions(this).forEach(([key,label,fn,disabled],i)=>{
+      this.button(key,label,46+(i%2)*478,236+Math.floor(i/2)*120,454,94,fn,{size:27,disabled});
+    });
+    this.text('Vista de un ojo · hasta 15 fps · el punto rojo indica grabación.',46,545,25,C.dim);
+    this.text('Al salir de RV puedes descargar el archivo en Cámara.',46,606,25,C.dim);
+    if(state.inRoom)this.text('Avisa a la sala. Mi voz respeta el silencio del micrófono.',46,667,25,C.dim);
+    this.text(short(state.recordingReason||state.message,66),46,745,23,C.accent);
   }
   paintAccount() {
     const register = this.page === 'register';
@@ -562,12 +575,12 @@ export default class ImmersiveStudioMenu {
       return;
     }
     const d = this.drawing; spatial.panel(d,WIDTH,HEIGHT);
-    const names = {workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
+    const names = {capture:'Cámara',workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
     this.text(short(names[this.page] || 'SMART-TWIN Simulator',27),46,67,this.page==='home'?31:32,C.text,'bold');this.text(this.busy?'Procesando…':'SMART-TWIN · Tu espacio inmersivo',46,106,22,C.dim);
     this.button('exit-vr',this.exiting?'Saliendo…':'Salir de RV',600,34,168,64,()=>this.exitVR(),{size:23,danger:true,disabled:this.exiting});
     this.button('close','×',904,30,74,72,()=>this.close(),{size:38});
     if(this.page!=='home')this.button('home','Inicio',780,34,112,64,()=>this.navigate('home'),{size:23});
-    if (this.page === 'home') this.paintHome(); else if(this.page==='roomManage')this.paintRoomManage();else if(this.page==='roomChat')this.paintRoomChat();else if(this.page==='roomScreen')this.paintRoomScreen();else if(this.page==='avatar')this.paintAvatar();else if(this.page==='rooms')this.paintRooms();else if (this.page === 'account' || this.page === 'register') this.paintAccount(); else if (this.page === 'settings') this.paintSettings(); else if (this.page === 'modules') this.paintModules(); else if (this.page === 'controls') this.paintControls(); else if(this.workshopPages.paint()){}else if(this.practicePages.paint()){} else this.paintList();
+    if (this.page === 'home') this.paintHome(); else if(this.page==='capture')this.paintCapture();else if(this.page==='roomManage')this.paintRoomManage();else if(this.page==='roomChat')this.paintRoomChat();else if(this.page==='roomScreen')this.paintRoomScreen();else if(this.page==='avatar')this.paintAvatar();else if(this.page==='rooms')this.paintRooms();else if (this.page === 'account' || this.page === 'register') this.paintAccount(); else if (this.page === 'settings') this.paintSettings(); else if (this.page === 'modules') this.paintModules(); else if (this.page === 'controls') this.paintControls(); else if(this.workshopPages.paint()){}else if(this.practicePages.paint()){} else this.paintList();
     if (this.error || this.notice) { d.fillStyle = '#10212d'; d.fillRect(32, 918, WIDTH - 64, 38); this.text(short(this.error || this.notice, 90), 46, 945, 23, this.error ? C.error : C.accent); }
     this.texture.needsUpdate = true; this.dirty = false;
   }

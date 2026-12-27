@@ -163,13 +163,24 @@ export default class RoomMedia {
   return{playbackBlocked:this.playbackBlocked,deafened:this.deafened,volume:this.outputVolume,microphone:this.muted?'muted':'active',capture:source&&source.getSettings&&source.getSettings(),tracks};
  }
  member(id){const room=this.studio.room;return room&&room.participants&&room.participants.find(person=>person.id===id&&person.online);}
+ recording(){
+  const job=this.studio.ctx?.sceneCapture?.record;
+  return !!(job?.started && !job.stopping && job.pausedAt==null);
+ }
+ recordingPeer(now=performance.now()){
+  if(this.status!=='connected')return null;
+  for(const [id,peer] of this.received){
+   if(peer.recording && now-peer.at<2500 && this.member(id))return this.member(id);
+  }
+  return null;
+ }
  receive(bytes,participant,topic){
   if(!participant||participant.identity===(this.studio.client.user&&this.studio.client.user.id)||!this.member(participant.identity)||bytes.byteLength>14000)return;
   const peer=this.connection&&this.connection.remoteParticipants&&this.connection.remoteParticipants.get(participant.identity);if(peer&&peer.sid&&participant.sid&&peer.sid!==participant.sid)return;
   let value;try{value=JSON.parse(new TextDecoder().decode(bytes));}catch(_){return;}if(!value||typeof value!=='object'||Array.isArray(value))return;const id=participant.identity,now=performance.now();
   if(topic==='st.pose.v1'){
    if(!Number.isSafeInteger(value.sequence)||value.sequence<0||!validPresence(value.pose))return;const stream=participant.sid||id,prior=this.received.get(id);if(prior&&prior.stream===stream&&value.sequence<=prior.sequence)return;
-   for(const side of ['left','right'])if(value.pose[side]&&!validPose(value.pose[side]))return;this.received.set(id,{stream,pose:value.pose,sequence:value.sequence,at:now,muted:value.muted!==false});
+   for(const side of ['left','right'])if(value.pose[side]&&!validPose(value.pose[side]))return;this.received.set(id,{stream,pose:value.pose,sequence:value.sequence,at:now,muted:value.muted!==false,recording:value.recording===true});
    const avatar=this.studio.avatars.get(id);if(avatar&&avatar.userData.presence)avatar.userData.presence.receive(value.pose,now);
   }else if(topic==='st.chat.v1'&&!this.studio.room.chatEnabled&&typeof value.text==='string'&&value.text.trim()&&value.text.length<=400){
    if(this.chat.some(row=>row.id===id&&now-row.at<500))return;
@@ -226,7 +237,7 @@ export default class RoomMedia {
   }finally{session.sending=false;}
  }
  tick(){
-  if(this.status!=='connected')return;const now=performance.now();if(now-this.lastPose>=66){this.lastPose=now;const pose=this.studio.pose();if(validPose(pose))this.publish({sequence:++this.sequence,pose,muted:this.muted},'st.pose.v1').catch(()=>{});}
+  if(this.status!=='connected')return;const now=performance.now();if(now-this.lastPose>=66){this.lastPose=now;const pose=this.studio.pose();if(validPose(pose))this.publish({sequence:++this.sequence,pose,muted:this.muted,recording:this.recording()},'st.pose.v1').catch(()=>{});}
   if(now-this.lastSubscriptionScan>=1500)this.reconcileSubscriptions();this.applyAudioVolumes();
  }
  disconnect(keepChat=false){clearTimeout(this.retryTimer);clearTimeout(this.reconnectTimer);this.reconnectTimer=null;this.subscriptionRetries.clear();this.lastSubscriptionScan=-Infinity;this.generation++;this.screen.disconnected();this.audioCheck.cancel();this.playbackBlocked=false;this.audioWarning='';this.cameraRequestedRoomId=null;this.microphonePending=null;this.cameraPending=null;this.status='disconnected';this.muted=true;this.cameraEnabled=false;this.error='';let stopped;if(this.connection){const connection=this.connection;this.connection=null;this.stopCamera(connection,true);try{stopped=connection.disconnect();if(stopped&&stopped.catch)stopped=stopped.catch(()=>{});}catch(_){/* A failed close must not strand a fresh join. */}}this.audio.forEach((v,id)=>this.removeAudio(id));this.videos.forEach((v,id)=>this.removeVideo(id));this.received.clear();this.speakers.clear();if(!keepChat)this.resetChat();this.roomId=null;this.changed();return stopped;}

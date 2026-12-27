@@ -225,7 +225,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
       },
-      after({delta}) {workshopBrowser.tick(); controls.afterRender(); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
+      after({delta}) {workshopBrowser.tick(); controls.afterRender(delta); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
     });
     browser.start(); updateUI(); byId('loading').hidden = true; document.body.classList.add('ready');
     window.smartTwinViewer = Object.freeze({

@@ -6,7 +6,7 @@ export default class PublicCapture {
   constructor(session) {
     this.session = session;
     this.capture = new SceneCaptureController({
-      document, window,
+      document, window, xrMirror:true,
       getCanvas: () => this.view?.ctx.renderer.domElement || null,
       getContext: () => ({
         identity: 'public-tour', active: !this.view?.ctx.publicFrameFailure,

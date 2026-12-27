@@ -55,15 +55,18 @@ export default class StudioExperience {
     this.practiceCampaign=new PracticeCampaignHost(this);
     this.sceneToolbars=new Set();
     if(this.ctx.renderer&&this.ctx.renderer.domElement&&typeof this.ctx.renderer.domElement.getContext==='function'){
-      this.sceneCapture=new SceneCaptureController({graphics:this.ctx.graphics,
+      this.sceneCapture=new SceneCaptureController({graphics:this.ctx.graphics,xrMirror:true,
         monitorObscured:()=>this.ctx.studioMenuOpen,
+        roomMedia:()=>this.room ? this.roomMedia : null,
+        meetingId:()=>this.room?.id,
+        presentation:()=>this.roomPresentation?.overlay && this.roomMedia.screen.element(),
         drawMonitors:(...args)=>this.workshopBrowserSurface?.drawMonitors(...args),closeCamera:()=>this.close(),
         getCanvas:()=>this.ctx.renderer.domElement,document,window,getContext:()=>this.captureContext(),label:()=>this.editor.currentProject&&this.editor.currentProject.name||'SMART-TWIN'});
       this.ctx.sceneCapture=this.sceneCapture;
       // A drawer is temporary. Keep one download listener and the selected
       // camera settings while moving the controls between drawer and practice.
       const hosts = new Set();
-      this.ctx.mountSceneCaptureToolbar = host => {
+      this.ctx.ensureCaptureToolbar = () => {
         if (!this.captureToolbar) {
           this.captureParking = document.createElement('div');
           this.captureParking.hidden = true;
@@ -73,6 +76,10 @@ export default class StudioExperience {
           }});
           this.captureToolbar.mount(this.captureParking);
         }
+        return this.captureToolbar;
+      };
+      this.ctx.mountSceneCaptureToolbar = host => {
+        this.ctx.ensureCaptureToolbar();
         hosts.add(host);
         const root = this.captureToolbar.root;
         host.appendChild(root);
@@ -330,7 +337,7 @@ export default class StudioExperience {
     for(const type of ['pointerdown','pointerup','click','keydown','keyup'])root.addEventListener(type,event=>event.stopPropagation());
     const modes=el('div',undefined,root,'st-practice-camera-modes');modes.setAttribute('role','group');modes.setAttribute('aria-label','Modo de cámara');const walk=button(modes,'Caminar',()=>this.setDesktopFlight(false),'st-practice-camera-mode'),drone=button(modes,'Dron',()=>this.setDesktopFlight(true),'st-practice-camera-mode');walk.setAttribute('data-practice-camera-mode','walk');drone.setAttribute('data-practice-camera-mode','drone');studioIcon(walk,'person');studioIcon(drone,'move');
     const hint=el('span','',root,'st-practice-camera-hint');hint.setAttribute('aria-live','polite');const mediaHost=el('div',undefined,root,'st-practice-scene-media');mediaHost.setAttribute('data-scene-capture-mount','');const media=this.ctx.mountSceneCaptureToolbar&&this.ctx.mountSceneCaptureToolbar(mediaHost);
-    let disposed=false,last='';const toolbar={root,mediaHost,update:()=>{if(disposed)return;const state=getSceneCameraMode(this.ctx),touch=this.ctx.mobileNavigation&&this.ctx.mobileNavigation.active,key=[state.mode,state.reason,!!touch,this.editor.active].join('|');if(key===last)return;last=key;root.hidden=!!this.ctx.vrMode||this.editor.active;walk.disabled=drone.disabled=state.blocked;walk.setAttribute('aria-pressed',String(state.mode==='walk'));drone.setAttribute('aria-pressed',String(state.mode==='drone'));walk.title=drone.title=state.reason||'Cambiar el modo de navegación de esta escena';hint.textContent=state.reason||(state.mode==='drone'?(touch?'Dron · mando + Subir / Bajar':'Dron · WASD · Q subir / E bajar'):(touch?'Caminar · mando táctil':'Caminar · WASD · clic para mirar'));},dispose:()=>{if(disposed)return;disposed=true;if(media&&media.dispose)media.dispose();root.remove();if(this.sceneToolbars)this.sceneToolbars.delete(toolbar);}};
+    let disposed=false,last='';const toolbar={root,mediaHost,update:()=>{if(disposed)return;const state=getSceneCameraMode(this.ctx),touch=this.ctx.mobileNavigation?.active || globalThis.matchMedia?.('(pointer: coarse)').matches,key=[state.mode,state.reason,!!touch,this.editor.active].join('|');if(key===last)return;last=key;root.hidden=!!this.ctx.vrMode||this.editor.active;walk.disabled=drone.disabled=state.blocked;walk.setAttribute('aria-pressed',String(state.mode==='walk'));drone.setAttribute('aria-pressed',String(state.mode==='drone'));walk.title=drone.title=state.reason||'Cambiar el modo de navegación de esta escena';hint.textContent=state.reason||(state.mode==='drone'?(touch?'Dron · mando + Subir / Bajar':'Dron · WASD · Q subir / E bajar'):(touch?'Caminar · mando táctil':'Caminar · WASD · clic para mirar'));},dispose:()=>{if(disposed)return;disposed=true;if(media&&media.dispose)media.dispose();root.remove();if(this.sceneToolbars)this.sceneToolbars.delete(toolbar);}};
     if(!this.sceneToolbars)this.sceneToolbars=new Set();this.sceneToolbars.add(toolbar);toolbar.update();return toolbar;
   }
   captureContext(){
@@ -369,7 +376,7 @@ export default class StudioExperience {
     this.content = el('div', undefined, this.drawer, 'studio-drawer-content');
     if(['rooms','participants','chat'].includes(page)){this.drawer.classList.add('studio-room-panel');this.drawer.setAttribute('aria-label',page==='rooms'?'Sesiones multiusuario':page==='participants'?'Participantes y micrófonos':'Chat de la sala');}
     if(['camera','controls'].includes(page))button(this.content,'← Volver al menú',()=>this.open('personal'),'st-menu-back');
-    if(page==='workshop'){this.workshopPanelCleanup=mountWorkshopPanel(this,this.content);}else if(page==='camera'){el('p','Elige cómo recorrer la instalación o guarda una foto y un vídeo de la vista 3D.',this.content,'st-menu-description');this.menuSceneTools=this.mountPracticeSceneTools(this.content);}else if(page==='participants')this.participants();else if(page==='chat')this.chat();else if (page === 'account') this.account(); else if (page === 'avatar') this.avatar(); else if (page === 'sessions') this.guard(() => this.sessions()); else if (page === 'rooms') this.rooms(); else if (page === 'progress') this.progress(); else if (page === 'settings') this.settings(); else if (page === 'controls') this.help(); else if (page === 'users') this.guard(() => this.users()); else if (page === 'classroom') this.guard(() => this.classroom()); else if (page === 'scenes' || page === 'examples') {
+    if(page==='workshop'){this.workshopPanelCleanup=mountWorkshopPanel(this,this.content);}else if(page==='camera'){this.menuSceneTools=this.mountPracticeSceneTools(this.content);}else if(page==='participants')this.participants();else if(page==='chat')this.chat();else if (page === 'account') this.account(); else if (page === 'avatar') this.avatar(); else if (page === 'sessions') this.guard(() => this.sessions()); else if (page === 'rooms') this.rooms(); else if (page === 'progress') this.progress(); else if (page === 'settings') this.settings(); else if (page === 'controls') this.help(); else if (page === 'users') this.guard(() => this.users()); else if (page === 'classroom') this.guard(() => this.classroom()); else if (page === 'scenes' || page === 'examples') {
       // Saving an avatar may open the gallery while that write still holds guard().
       // Loading cards is a read; individual scene selections keep their write guard.
       const content=this.content;
@@ -1005,6 +1012,13 @@ export default class StudioExperience {
     if(this.tourShortcuts)this.tourShortcuts.update();
     if(this.sessionDock)this.sessionDock.update();
     this.syncSceneCapture();
+    const recordingPeer=this.room && this.roomMedia?.recordingPeer?.();
+    if(recordingPeer){
+      this.recordingNotice ??= el('div','',document.body,'scene-recording-notice');
+      this.recordingNotice.setAttribute('role','status');
+      const message=recordingPeer.displayName+' está grabando la sala';
+      if(this.recordingNotice.textContent!==message)this.recordingNotice.textContent=message;
+    } else if(this.recordingNotice){this.recordingNotice.remove();this.recordingNotice=null;}
     if(this.sceneToolbars)for(const toolbar of this.sceneToolbars)toolbar.update();
     this.header.hidden = this.editor.active || this.ctx.vrMode; this.controls.hidden = true;
     if (this.ctx.vrMode && !this.drawer.hidden) this.close();

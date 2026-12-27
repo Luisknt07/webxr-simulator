@@ -94,10 +94,10 @@ test('cancelled capture promises never display an error; missing local-download 
     delete f.window.URL.createObjectURL; f.publish(f.result); assert.match(f.toolbar.status.textContent,/no permite descargar/); assert.equal(f.toolbar.downloadLink.hidden,true); f.toolbar.dispose();
 });
 
-test('timer and scoped styles keep mobile controls touch-sized without a global viewport overlay',()=>{
+test('only the recording indicator floats above the mobile controls',()=>{
     assert.equal(captureTimer(-10),'00:00'); assert.equal(captureTimer(120000),'02:00');
     const css=readFileSync(new URL('../scene-capture.css',import.meta.url),'utf8');
-    assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.doesNotMatch(css,/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
+    assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
 });
 
 test('one explicit selection controls both actions and locks during capture, with a clean fallback',()=>{

@@ -419,3 +419,52 @@ test('room changes preserve only a running recording in the same project and gen
     f.setContext({identity:'alice/project-b/hall/2'}); f.controller.afterRender();
     await assert.rejects(photo,{name:'AbortError'}); f.controller.dispose();
 });
+
+test('explicit sound refuses a silent tab and will not record an unrelated microphone', async()=>{
+    const f=tabFixture();
+    await assert.rejects(f.controller.startRecording('hd',true,{tabSound:true}),/Compartir audio/);
+    assert.equal(f.requests[0].audio.echoCancellation,false);
+    assert.equal(f.requests[0].audio.restrictOwnAudio,false);
+    assert.equal(f.track.readyState,'ended');
+    assert.equal(f.controller.getState().busy,false);
+    assert.equal(f.recorders.length,0);
+    f.controller.dispose();
+});
+
+test('expanded presentation fills the clean recording with the original aspect and ends without stale pixels',async()=>{
+    let presentation={readyState:4,videoWidth:1600,videoHeight:1200,pixel:'remote'};
+    const f=fixture({controller:{presentation:()=>presentation}});
+    const start=f.controller.startRecording('hd');
+    f.controller.afterRender();await start;
+    assert.deepEqual(f.buffers[0].draws[0],{pixel:'remote',args:[240,0,1440,1080]});
+    presentation=null; f.advance(60); f.controller.afterRender();
+    assert.equal(f.buffers[0].pixel,'fresh-rendered-frame');
+    await f.controller.stopRecording();f.controller.dispose();
+});
+
+test('only a successful eye copy starts XR video and leaving the headset saves it',async()=>{
+    const f=fixture({controller:{xrMirror:true}});
+    f.setContext({xr:true});
+    await assert.rejects(f.controller.startRecording('hd',true),/visor/);
+    const start=f.controller.startRecording('hd');
+    f.controller.afterRender();
+    assert.equal(f.recorders.length,0);
+    f.controller.afterRender(undefined,true);await start;
+    assert.equal(f.controller.getState().recording,true);
+    f.setContext({xr:false});f.controller.setContext(f.context());f.controller.afterRender();
+    assert.equal(f.controller.getState().recording,false);
+    assert.equal(f.controller.getState().lastCapture.kind,'video');
+    f.controller.dispose();
+});
+
+test('joining a meeting saves a standalone recording before any conference frames',async()=>{
+    let meeting;
+    const f=fixture({controller:{meetingId:()=>meeting}});
+    const start=f.controller.startRecording(); f.controller.afterRender(); await start;
+    meeting='meeting';
+    f.controller.afterRender();
+    assert.equal(f.controller.getState().recording,false);
+    assert.equal(f.controller.getState().lastCapture.kind,'video');
+    assert.equal(f.buffers[0].draws.length,1);
+    f.controller.dispose();
+});

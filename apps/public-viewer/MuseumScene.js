@@ -762,7 +762,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       ctx.panoramaTour.tick();
     },after({delta}){
       if (!loading && !ctx.room && !photos.scene) tools.after();
-      controls.afterRender();
+      controls.afterRender(delta);
       uiElapsed += delta;
       if (uiElapsed > .2) {uiElapsed = 0;controls.update();}
     }});

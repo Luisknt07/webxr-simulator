@@ -29,7 +29,7 @@ export default class SceneCaptureToolbar {
         if (this.disposed) throw new Error('La barra de captura está cerrada.');
         if (this.root) return this.root;
         this.root = this._element('div', 'scene-capture-toolbar'); this.root.setAttribute('role', 'toolbar'); this.root.setAttribute('aria-label', 'Capturar vista 3D');
-        const modes = this._element('div', 'scene-capture-mode');
+        const modes = this.modes = this._element('div', 'scene-capture-mode');
         modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Contenido de fotos y vídeos');
         this.cleanButton = this._element('button', '', 'Vista limpia');
         this.monitorButton = this._element('button', '', '3D + monitores');
@@ -46,6 +46,35 @@ export default class SceneCaptureToolbar {
         }
         this.root.appendChild(modes);
         this.hint = this._element('span', 'scene-capture-hint'); this.root.appendChild(this.hint);
+        this.soundRow = this._element('div','scene-capture-audio');
+        this.root.appendChild(this.soundRow);
+        this.tabSound = true;
+        const toggle = key => {
+            const button = this._element('button','scene-capture-switch');
+            button.type = 'button';
+            this.soundRow.appendChild(button);
+            this._listen(button,'click',()=>{
+                if (this.controller.getState().busy) return;
+                this[key] = !this[key];
+                this.error = '';
+                this.update(this.controller.getState());
+            });
+            return button;
+        };
+        this.soundButton = toggle('tabSound');
+        this.roomButton = toggle('voices');
+        this.micButton = toggle('microphone');
+        this.indicator = this._element('button','scene-capture-live');
+        this.indicator.type = 'button';
+        this.indicator.hidden = true;
+        this.indicator.title = 'Detener y guardar';
+        this.indicator.setAttribute('aria-label','Detener y guardar el vídeo');
+        this._listen(this.indicator,'pointerdown',event=>event.stopPropagation());
+        this._listen(this.indicator,'click',event=>{
+            event.stopPropagation();
+            this._run(()=>this.controller.stopRecording());
+        });
+        this.document.body?.appendChild(this.indicator);
         this.actions = this._element('div', 'scene-capture-actions'); this.root.appendChild(this.actions);
         this.photoButton = this._button('Foto', 'photo'); this.photoButton.setAttribute('aria-label', 'Guardar foto del escenario');
         this.recordButton = this._button('Grabar', 'record'); this.recordButton.setAttribute('aria-label', 'Grabar vídeo del escenario'); this.recordButton.setAttribute('aria-pressed', 'false');
@@ -54,14 +83,14 @@ export default class SceneCaptureToolbar {
         for (const element of [this.photoButton, this.recordButton, this.timer, this.cancelButton]) this.actions.appendChild(element);
         this.quality = this._element('select', 'scene-capture-quality');
         this.quality.setAttribute('aria-label', 'Calidad de grabación');
-        for (const [value, label] of [['hd','Alta · hasta 1080p'], ['uhd','Máxima · hasta 4K']]) {
+        for (const [value, label] of [['hd','Hasta 1080p'], ['uhd','Hasta 4K']]) {
             const option = this._element('option', '', label);
             option.value = value;
             this.quality.appendChild(option);
         }
         this.quality.value = 'hd';
         this.quality.title = 'La resolución depende de la vista. Elige Alta para recorridos más fluidos.';
-        this.root.appendChild(this.quality);
+        this.soundRow.appendChild(this.quality);
         this.downloadLink = this._element('a', 'scene-capture-download'); this.downloadLink.hidden = true; this.downloadLink.setAttribute('aria-label', 'Descargar la última captura');
         this.root.appendChild(this.downloadLink);
         this.status = this._element('span', 'scene-capture-status'); this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite'); this.status.setAttribute('aria-atomic', 'true'); this.root.appendChild(this.status);
@@ -73,7 +102,9 @@ export default class SceneCaptureToolbar {
         this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.mode)));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
-            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.mode));
+            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.mode, {
+                tabSound:!!this.mode && this.tabSound, voices:!this.mode && !!this.voices, microphone:!!this.microphone
+            }));
         });
         this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Captura descartada.'); });
         this._listen(this.downloadLink, 'click', () => this._interact());
@@ -95,7 +126,8 @@ export default class SceneCaptureToolbar {
     }
     update(state) {
         if (!this.root || this.disposed) return;
-        if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.mode = false; }
+        if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.mode = false; this.microphone = this.voices = false;
+            if (!state.busy && !state.blockedReason) this.previousMessage = state.message; }
         if (!state.canIncludeMenus) this.mode = false;
         else if (state.busy) this.mode = state.monitors ? 'monitors' : state.withMenus;
         this.cleanButton.disabled = !!state.busy;
@@ -103,15 +135,41 @@ export default class SceneCaptureToolbar {
         this.monitorButton.disabled = this.menusButton.disabled = !!state.busy || !state.canIncludeMenus;
         this.cleanButton.setAttribute('aria-pressed', String(!this.mode));
         this.monitorButton.setAttribute('aria-pressed', String(this.mode === 'monitors'));
-        this.menusButton.setAttribute('aria-pressed', String(this.mode === true));
-        const hint = !state.canIncludeMenus ? 'Solo 3D. Este navegador no permite incluir monitores web ni menús.'
-            : this.mode === 'monitors' ? 'Comparte esta pestaña para incluir YouTube y otros monitores visibles sin menús. El panel se cerrará. Vídeo sin audio.'
-            : this.mode ? 'Comparte esta pestaña. Foto con temporizador de 3 s y vídeo sin audio.'
-            : 'Solo 3D, sin menús ni audio. Para incluir YouTube elige 3D + monitores.';
-        if (this.hint.textContent !== hint) this.hint.textContent = hint;
+        this.menusButton.setAttribute('aria-pressed',String(this.mode===true));
+        this.modes.hidden = !state.canIncludeMenus || state.busy;
+        if(this.inRoom!==state.inRoom && !state.busy){
+            this.inRoom=state.inRoom;
+            this.voices=this.microphone=false;
+        }
+        this.soundRow.hidden = !!state.busy || !state.canRecord;
+        this.soundButton.hidden = !this.mode;
+        this.roomButton.hidden = !!this.mode || !state.inRoom;
+        this.micButton.hidden = !state.inRoom && !state.canNarrate;
+        for(const [button,value,label] of [[this.soundButton,this.tabSound,'Sonido'],[this.roomButton,this.voices,'Sala'],[this.micButton,this.microphone,'Mi voz']]){
+            button.setAttribute('aria-pressed',String(!!value));
+            if (button.textContent!==label) button.textContent=label;
+        }
+        const hint = this.mode ? (this.tabSound ? 'Comparte esta pestaña con audio. Incluye lo que escuchas.' : 'Comparte esta pestaña. El sonido está desactivado.')
+            : !state.canIncludeMenus ? 'Vista 3D. Este dispositivo no permite capturar la pestaña.'
+            : 'Solo la escena. Para YouTube elige 3D + monitores.';
+        this.hint.hidden = !!state.busy;
+        const note = state.inRoom ? (this.mode ? hint + ' ' : '') + 'Avisa a los participantes. Mi voz respeta el silencio de la sala.' : hint;
+        if (this.hint.textContent !== note) this.hint.textContent = note;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
+        this.indicator.hidden = !recording || state.transition || !!state.xr;
+        if(recording){
+            const full = this.document.fullscreenElement;
+            const host = full?.classList?.contains('studio-presentation-dialog') ? full : this.document.body;
+            if (host && this.indicator.parentNode!==host) host.appendChild(this.indicator);
+            this.indicator.dataset.signal = String(!!state.signal);
+            this.indicator.dataset.audio = String(!!state.audio);
+            const label = captureTimer(state.elapsedMs) + '  Detener';
+            if (this.indicator.textContent !== label) this.indicator.textContent = label;
+            this.indicator.title = (state.audio ? state.signal ? 'Audio detectado' : 'Sin señal en este momento' : 'Sin audio') + ' · Detener y guardar';
+        }
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
         this.photoButton.disabled = !state.canPhoto;
+        this.photoButton.hidden = active;
         this.photoButton.title = state.blockedReason || (this.mode === 'monitors' ? 'Guardar la escena con los monitores visibles.' : this.mode ? 'Guardar PNG de la pestaña con los menús visibles.' : 'Guardar PNG de la vista 3D sin menús ni controles.');
         this.photoButton.captureLabel.textContent = state.photoCountdown ? 'Foto en ' + state.photoCountdown + ' s' : state.photoPending ? 'Capturando…' : 'Foto';
         this.recordButton.disabled = stopping || (!active && !state.canRecord);
@@ -119,7 +177,7 @@ export default class SceneCaptureToolbar {
         this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
         this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
         this.recordButton.setAttribute('aria-pressed', String(active));
-        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores, sin audio.' : this.mode ? 'Pestaña con menús, sin audio.' : 'Vista 3D sin audio ni menús.') + ' Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
+        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores.' : this.mode ? 'Pestaña con menús.' : 'Vista 3D.') + ' Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
         this.timer.hidden = !active; this.timer.textContent = captureTimer(state.elapsedMs);
         const tabPhoto = state.photoPending && !!this.mode;
         this.cancelButton.hidden = !active && !tabPhoto;
@@ -127,6 +185,7 @@ export default class SceneCaptureToolbar {
         this.cancelButton.disabled = stopping;
         const text = this.error || (state.transition && state.message) || state.blockedReason || (state.message !== this.previousMessage && state.message) || state.recordingReason || '';
         if (this.status.textContent !== text) this.status.textContent = text;
+        this.downloadLink.hidden = !this.url || active;
         this.status.hidden = !text; this.status.title = text;
         this.root.dataset.error = String(!!this.error);
     }
@@ -155,6 +214,7 @@ export default class SceneCaptureToolbar {
         if (this.disposed) return; this.disposed = true;
         if (this.unsubscribe) this.unsubscribe(); if (this.unsubscribeCapture) this.unsubscribeCapture();
         for (const remove of this.listeners) remove(); this.listeners = []; this._clearDownload();
+        this.indicator?.parentNode?.removeChild(this.indicator);
         if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root); this.root = null;
     }
 }

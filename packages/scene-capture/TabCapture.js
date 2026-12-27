@@ -16,14 +16,17 @@ export default class TabCapture {
         this.closed = false;
     }
 
-    async open() {
+    async open(sound = false) {
         if (!canCaptureTab(this.window)) throw new Error('La captura con menús no está disponible en este navegador. Usa Vista limpia.');
         this.handle = this.window.crypto.randomUUID();
         let stream;
         try {
             this.devices.setCaptureHandleConfig({handle:this.handle, permittedOrigins:[this.window.location.origin]});
             stream = await this.devices.getDisplayMedia({
-                video:{displaySurface:'browser', frameRate:{ideal:30,max:30}}, audio:false,
+                video:{displaySurface:'browser', frameRate:{ideal:30,max:30}}, audio:sound ? {
+                    suppressLocalAudioPlayback:false,restrictOwnAudio:false,
+                    echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2
+                } : false,
                 preferCurrentTab:true, selfBrowserSurface:'include', monitorTypeSurfaces:'exclude',
                 surfaceSwitching:'exclude', systemAudio:'exclude'
             });
@@ -34,9 +37,14 @@ export default class TabCapture {
         if (this.closed) { for (const track of stream.getTracks()) track.stop(); return; }
         this.stream = stream;
         this.track = stream.getVideoTracks()[0];
-        if (stream.getTracks().length !== 1 || !this.isCurrentTab()) {
+        const audio = stream.getAudioTracks?.() || [];
+        if (stream.getVideoTracks().length !== 1 || stream.getTracks().length !== 1 + audio.length ||
+            audio.length > (sound ? 1 : 0) || !this.isCurrentTab()) {
             throw new Error('Selecciona esta misma pestaña del simulador para incluir los menús.');
         }
+        if (sound && audio[0]?.readyState !== 'live') throw Error('Activa «Compartir audio de la pestaña» o desactiva Sonido.');
+        this.audioTrack = audio[0];
+        this.audioTrack?.addEventListener('ended',this.onEnd);
         this.track.addEventListener('ended', this.onEnd);
         this.track.addEventListener('capturehandlechange', this.onEnd);
         const video = this.video = this.document.createElement('video');
@@ -55,6 +63,7 @@ export default class TabCapture {
     close() {
         if (this.closed) return;
         this.closed = true;
+        this.audioTrack?.removeEventListener('ended',this.onEnd);
         this.track?.removeEventListener('ended', this.onEnd);
         this.track?.removeEventListener('capturehandlechange', this.onEnd);
         if (this.stream) for (const track of this.stream.getTracks()) track.stop();

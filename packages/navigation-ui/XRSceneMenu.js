@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {captureActions} from '../scene-capture/XRCapture.js';
 import XRMenuLauncher from './XRMenuLauncher.js';
 
 const W=1024,H=960;
@@ -67,7 +68,7 @@ export default class XRSceneMenu {
   }
   paint() {
     if(!this.opened||!this.drawing)return;this.regions=[];const d=this.drawing;d.fillStyle='#0b2b37';d.fillRect(0,0,W,H);d.fillStyle='#0a303c';d.fillRect(0,0,W,140);
-    this.text(({home:'Menú del recorrido',controls:'Controles RV',guide:'Guía del escenario',navigation:'Navegación RV'})[this.page]||'Menú RV',42,65,38);
+    this.text(({home:'Menú del recorrido',capture:'Cámara',controls:'Controles RV',guide:'Guía del escenario',navigation:'Navegación RV'})[this.page]||'Menú RV',42,65,38);
     this.text('Apunta y pulsa · con manos: toca o haz pinza',42,112,25,'#a8d9d4');
     this.button('exit','Salir de RV',680,24,228,65,()=>this.exit(),this.exiting);this.button('close','×',925,24,65,65,()=>this.close());
     if(this.page!=='home')this.button('back','← Menú',42,160,225,65,()=>{this.page='home';});
@@ -92,9 +93,15 @@ export default class XRSceneMenu {
       if(ctx.demo?.warehouse)rows.push(['warehouse',ctx.demo.warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);
       if(ctx.sceneAudio?.hasAmbience)rows.push(['ambience',ctx.sceneAudio.ambienceMuted?'Activar ambiente':'Silenciar ambiente',()=>ctx.sceneAudio.toggleAmbience(),ctx.sceneAudio.muted || !ctx.sceneAudio.volume]);
       if(ctx.toggleJarvis3D)rows.push(['jarvis-3d','Alternar Jarvis 3D',()=>{this.close();ctx.toggleJarvis3D();},!!ctx.drivingVehicle]);
+      if(ctx.sceneCapture)rows.unshift(['capture',ctx.sceneCapture.record?'Detener grabación…':'Cámara · foto y vídeo',()=>{this.page='capture';}]);
       const spacing=Math.min(138,560/Math.ceil(rows.length/2));
       rows.forEach(([key,label,action,disabled],i)=>this.button(key,label,42+(i%2)*480,180+Math.floor(i/2)*spacing,458,Math.min(98,spacing-6),action,disabled));
       this.wrap('Menú: X/A al caminar · Y izquierdo en cabina. Con manos, usa Menú RV junto a la muñeca o frente a ti.',780,27);
+    }else if(this.page==='capture') {
+      captureActions(this).forEach(([key,label,action,disabled],i)=>this.button(key,label,42+i%2*480,270+Math.floor(i/2)*116,458,95,action,disabled));
+      const state=ctx.sceneCapture.getState();
+      this.wrap('Vista de un ojo, hasta 15 fps. El punto rojo indica grabación. Al salir de RV puedes descargar el archivo en Cámara.',570,27);
+      this.wrap(state.recordingReason||state.message,780,24);
     }else if(this.page==='navigation') {
       this.button('movement',ctx.studioLocomotion==='teleport'?'Movimiento: solo teletransporte':'Movimiento: caminar y teletransporte',42,270,940,98,()=>{ctx.studioLocomotion=ctx.studioLocomotion==='teleport'?'smooth':'teleport';});
       this.button('hand','Mano preferida: '+(ctx.handedness==='left'?'izquierda':'derecha'),42,400,940,98,()=>{ctx.handedness=ctx.handedness==='left'?'right':'left';ctx.raycontrol.changeHandedness(ctx.handedness);if(ctx.desktopControllerData&&ctx.desktopControllerData.inputSource)ctx.desktopControllerData.inputSource.handedness=ctx.handedness;});

@@ -7,6 +7,7 @@ import IndustrialAudioSystem from '../../modules/logistica-industrial/functions/
 import museumAssets from '../../modules/turismo/functions/museo/public-assets.cjs';
 import {getSceneCameraMode, setDroneFlight} from '../../packages/render-three/SceneCameraMode.js';
 import {createSceneDrone} from '../../packages/render-three/FlightDrone.js';
+import {publicXRFrame,releasePublicMirror} from '../../packages/scene-capture/XRCapture.js';
 import PublicCapture from './PublicCapture.js';
 import {decorateMenuAction,setMenuActionLabel,mountTourShortcuts} from '../../packages/navigation-ui/ExperienceMenu.js';
 import {createSceneEditButton,createSceneSaveButton,createSceneAmbienceButton} from '../../packages/navigation-ui/ExperienceHeader.js';
@@ -392,7 +393,6 @@ export function mountPublicControls(browser, {
   const session = ctx.publicCaptureSession || {};
   const tour = session.current || new PublicCapture(session);
   tour.attach(ctx, mediaHost, releaseTourInput, closeMenu);
-  const capture = tour.capture;
 
   function update() {
     guide?.update();
@@ -421,9 +421,10 @@ export function mountPublicControls(browser, {
     destinations.replaceChildren();
     edit.remove();save.remove();ambience.dispose();shortcuts.dispose();
     sceneDrone.dispose();
+    releasePublicMirror(ctx);
     if (tour.view?.ctx === ctx) tour.dispose();
     tools.remove();
   });
   return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene, syncTools,
-    beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:()=>capture.afterRender()};
+    beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:delta=>publicXRFrame(ctx,delta)};
 }
