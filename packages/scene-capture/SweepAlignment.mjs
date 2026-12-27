@@ -4,78 +4,7 @@ import {blockedAt,guardMaterial} from './SurfaceMaterials.mjs';
 import {guideGroup,gridColors,rebuildPatch} from './GuidedDepth.mjs';
 import {depthField,checkDepth,projectSeeds,consensusDepth} from './DenseDepth.mjs';
 import {samplePreview} from './RefineSweep.mjs';
-import {pyramid,landmarks,locate,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene,surfaceFromDepth} from './ScanStructure.mjs';
-
-function follow(A,B,x,y){
-  let point;
-  for(let l=A.length-1;l>=0;l--){
-    const a=A[l],b=B[l],s=2**l;
-    const u=Math.round(x/s),v=Math.round(y/s);
-    if(!point)point=locate(a,b,u,v,u,v,Math.round(.31*a.w),Math.round(.25*a.h),3);
-    else point=locate(a,b,u,v,Math.round(2*point.x),Math.round(2*point.y),5,5,4);
-    if(!point)return;
-  }
-  const u=Math.round(x),v=Math.round(y);
-  if(point.score<.76)return;
-  const back=locate(B[0],A[0],Math.round(point.x),Math.round(point.y),u,v,4,4,4);
-  if(!back||Math.hypot(back.x-u,back.y-v)>1.2)return;
-  return [x+point.x-u,y+point.y-v];
-}
-
-// Recover short-lived landmarks at full resolution, guided by the motion
-// of adjacent corners. A reverse match rejects repeating texture.
-function nearMatch(a,b,x,y,u,v,r){
-  const X=Math.round(x),Y=Math.round(y);
-  const q=locate(a,b,X,Y,Math.round(u),Math.round(v),r,r,4);
-  if(!q||q.score<.77)return;
-  const p=locate(b,a,Math.round(q.x),Math.round(q.y),X,Y,r,r,4);
-  if(!p||Math.hypot(p.x-X,p.y-Y)>1.1)return;
-  return [x+q.x-X,y+q.y-Y];
-}
-
-function trace(A,B,active){
-  const rays=[],lost=[],field=[];
-  for(const p of active){
-    const q=follow(A,B,p.x,p.y);
-    if(q)rays.push({p,q});else lost.push(p);
-  }
-  if(rays.length<42&&A.length>=2){
-    const a=A[1],b=B[1];
-    for(const p of lost){
-      const x=Math.round(p.x/2),y=Math.round(p.y/2);
-      const m=locate(a,b,x,y,x,y,Math.round(a.w*.7),Math.round(a.h*.3),3);
-      if(!m)continue;
-      const q=nearMatch(A[0],B[0],p.x,p.y,2*m.x,2*m.y,5);
-      if(q)rays.push({p,q});
-    }
-  }
-  const dx=m=>m.q[0]-m.p.x,dy=m=>m.q[1]-m.p.y;
-  // Require consistent local optical flow. This filters accidental matches
-  // when the camera crosses an edge, reverses or jumps to a different room.
-  for(const m of rays){
-    let n=0;
-    for(const z of rays){
-      if(m===z)continue;
-      const d=(z.p.x-m.p.x)**2+(z.p.y-m.p.y)**2;
-      if(d<85*85&&(dx(z)-dx(m))**2+(dy(z)-dy(m))**2<16+.15*d&&++n>=2)break;
-    }
-    if(n>=2)field.push(m);
-  }
-  if(field.length<5)return [];
-  const used=new Set(field.map(m=>m.p.id)),out=field.slice();
-  for(const p of active){
-    if(used.has(p.id))continue;
-    let nearest,dist=70*70;
-    for(const m of field){
-      const d=(p.x-m.p.x)**2+(p.y-m.p.y)**2;
-      if(d<dist){nearest=m;dist=d;}
-    }
-    if(!nearest)continue;
-    const q=nearMatch(A[0],B[0],p.x,p.y,p.x+dx(nearest),p.y+dy(nearest),Math.min(12,5+Math.ceil(Math.sqrt(dist)*.15)));
-    if(q)out.push({p,q});
-  }
-  return out;
-}
+import {pyramid,landmarks,trace,relativePose,median,solve,turn,rotate,identity,dot,resection,colorsFor,reconstruct,toScene,surfaceFromDepth} from './ScanStructure.mjs';
 
 export function trackPhotos(frames,progress=()=>{},materials){
   const tracks=[],observations=frames.map(()=>[]);
@@ -150,7 +79,9 @@ function localize(visible,points,anchor,f){
     reference.set(id,1/v[2]);
   }
   if(matches.length<10)return;
-  const {R,t}=resection(matches,reference,f);
+  const fit=resection(matches,reference,f);
+  if(!fit)return;
+  const {R,t}=fit;
   const pose={R:product(R,anchor.R),t:add(rotate(R,anchor.t),t)};
   const keep=matches.filter(({id,q})=>err(camera(pose,points.get(id)),q)*f<2);
   if(keep.length<Math.max(10,matches.length*.55))return;

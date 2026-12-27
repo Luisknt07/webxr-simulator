@@ -10,7 +10,7 @@ import {refineSector} from './ScanRepair.mjs';
 import {previewDepth} from './PreviewDepth.mjs';
 import {depthVersion,packWindow} from './ScanRoutes.mjs';
 
-import {buildScene,liveSurface,recoverSurface,pairPreview} from './ScanStructure.mjs';
+import {buildScene,liveWindow,pairPreview} from './ScanStructure.mjs';
 
 import {depthAssistant} from './DepthAssistant.mjs';
 
@@ -165,7 +165,7 @@ self.onmessage=async({data})=>{
   try{
     // A very small, nearly parallel motion can have too little angular
     // change for the six-axis solver. Retain the lateral estimator for it.
-    const result=recoverSurface(frames,previous,backups,liveSurface(frames))||packWindow(await previewDepth(frames,new AbortController().signal));
+    const result=liveWindow(frames,previous,backups)||packWindow(await previewDepth(frames,new AbortController().signal));
     const buffers=[result.positions.buffer,result.rgb.buffer];
     result.solver=depthVersion;
     if(result.grid)buffers.push(result.grid.buffer);

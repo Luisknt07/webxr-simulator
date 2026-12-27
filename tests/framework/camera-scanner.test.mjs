@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {archive} from '../../packages/render-three/workers/GaussianReader.mjs';
-import {identity,relativePose,buildScene,liveSurface,recoverSurface,pairPreview} from '../../packages/scene-capture/ScanStructure.mjs';
+import {identity,relativePose,buildScene,liveSurface,liveWindow,recoverSurface,pairPreview,pyramid,correspondences as correspondencesOf} from '../../packages/scene-capture/ScanStructure.mjs';
 import {surfaceGlb,observedSurface,photoRelief,blendPose,visibilityDepth,projectionMask} from '../../packages/scene-capture/PhotoSurface.mjs';
 import archives from '../../packages/scene-capture/ScanArchive.cjs';
 import scanner from '../../packages/scene-capture/CameraScanner.cjs';
@@ -442,6 +442,21 @@ test('scanner ZIP round trips multiple ordered routes and detects corrupt photos
   const other=await scanner.archive([{file,path:'misc/foto.jpg'}],signal,()=>{});
   await assert.rejects(archives.readRoutes(other,signal),/ZIP original/);
   await assert.rejects(archives.readRoutes(zip,AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('live window follows displaced texture beyond the coarse search and rejects duplicate baselines',()=>{
+  const frames=[-9,0,1].map(p=>sweep(p,0,216,288));
+  const coarse=correspondencesOf(pyramid(frames[1]),pyramid(frames[0]));
+  assert(coarse.length<12);
+  const part=liveWindow(frames);
+  assert(part?.count>500);
+  assert(part.afterPose.tracks.size>=12);
+  assert(part.positions.every(Number.isFinite));
+  assert(part.triangles.every(index=>index<part.count));
+  assert.equal(liveWindow([frames[0],frames[1],structuredClone(frames[0])]),undefined);
+  assert.equal(liveWindow([frames[1],frames[1],frames[2]]),undefined);
+  assert.equal(liveWindow(frames.slice(1)),undefined);
+  assert.equal(liveWindow([frames[0],frames[1],sweep(1,0,240,320)]),undefined);
 });
 
 test('live triangulation links adjacent frames only with compatible depths',()=>{

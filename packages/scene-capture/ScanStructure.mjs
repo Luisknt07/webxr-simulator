@@ -153,6 +153,79 @@ export function locate(a,b,x,y,u,v,dx,dy,r){
   return {x:X+peak(value(X-1,Y),best,value(X+1,Y)),y:Y+peak(value(X,Y-1),best,value(X,Y+1)),score:best};
 }
 
+// Both the live worker and the joint camera adjustment use this tracker.
+// Return only features with a reciprocal match and coherent nearby motion.
+function follow(A,B,x,y){
+  let point;
+  for(let l=A.length-1;l>=0;l--){
+    const a=A[l],b=B[l],s=2**l;
+    const u=Math.round(x/s),v=Math.round(y/s);
+    if(!point)point=locate(a,b,u,v,u,v,Math.round(.31*a.w),Math.round(.25*a.h),3);
+    else point=locate(a,b,u,v,Math.round(2*point.x),Math.round(2*point.y),5,5,4);
+    if(!point)return;
+  }
+  const u=Math.round(x),v=Math.round(y);
+  if(point.score<.76)return;
+  const back=locate(B[0],A[0],Math.round(point.x),Math.round(point.y),u,v,4,4,4);
+  if(!back||Math.hypot(back.x-u,back.y-v)>1.2)return;
+  return [x+point.x-u,y+point.y-v];
+}
+
+// Recover short-lived landmarks at full resolution, guided by the motion
+// of adjacent corners. A reverse match rejects repeating texture.
+function nearMatch(a,b,x,y,u,v,r){
+  const X=Math.round(x),Y=Math.round(y);
+  const q=locate(a,b,X,Y,Math.round(u),Math.round(v),r,r,4);
+  if(!q||q.score<.77)return;
+  const p=locate(b,a,Math.round(q.x),Math.round(q.y),X,Y,r,r,4);
+  if(!p||Math.hypot(p.x-X,p.y-Y)>1.1)return;
+  return [x+q.x-X,y+q.y-Y];
+}
+
+export function trace(A,B,active){
+  const rays=[],lost=[],field=[];
+  for(const p of active){
+    const q=follow(A,B,p.x,p.y);
+    if(q)rays.push({p,q});else lost.push(p);
+  }
+  if(rays.length<42&&A.length>=2){
+    const a=A[1],b=B[1];
+    for(const p of lost){
+      const x=Math.round(p.x/2),y=Math.round(p.y/2);
+      const m=locate(a,b,x,y,x,y,Math.round(a.w*.7),Math.round(a.h*.3),3);
+      if(!m)continue;
+      const q=nearMatch(A[0],B[0],p.x,p.y,2*m.x,2*m.y,5);
+      if(q)rays.push({p,q});
+    }
+  }
+  const dx=m=>m.q[0]-m.p.x,dy=m=>m.q[1]-m.p.y;
+  // Require consistent local optical flow. This filters accidental matches
+  // when the camera crosses an edge, reverses or jumps to a different room.
+  for(const m of rays){
+    let n=0;
+    for(const z of rays){
+      if(m===z)continue;
+      const d=(z.p.x-m.p.x)**2+(z.p.y-m.p.y)**2;
+      if(d<85*85&&(dx(z)-dx(m))**2+(dy(z)-dy(m))**2<16+.15*d&&++n>=2)break;
+    }
+    if(n>=2)field.push(m);
+  }
+  if(field.length<5)return [];
+  const used=new Set(field.map(m=>m.p.id)),out=field.slice();
+  for(const p of active){
+    if(used.has(p.id))continue;
+    let nearest,dist=70*70;
+    for(const m of field){
+      const d=(p.x-m.p.x)**2+(p.y-m.p.y)**2;
+      if(d<dist){nearest=m;dist=d;}
+    }
+    if(!nearest)continue;
+    const q=nearMatch(A[0],B[0],p.x,p.y,p.x+dx(nearest),p.y+dy(nearest),Math.min(12,5+Math.ceil(Math.sqrt(dist)*.15)));
+    if(q)out.push({p,q});
+  }
+  return out;
+}
+
 export function correspondences(A,B,features=landmarks(A),factor=.9){
   if(A.length!==B.length||A[0].w!==B[0].w||A[0].h!==B[0].h)return [];
   const points=[],{w,h}=A[0],f=Math.max(w,h)*factor;
@@ -265,9 +338,20 @@ export function relativePose(matches,f){
   return best;
 }
 
+// Translating to the same camera centre twice does not make two
+// independent baselines. Compare centres after bringing both to one scale.
+function separate(a,b,f){
+  let distance=0;
+  for(let i=0;i<3;i++){
+    const coordinate=({R,t})=>R[0][i]*t[0]+R[1][i]*t[1]+R[2][i]*t[2];
+    distance+=(coordinate(a)-coordinate(b))**2;
+  }
+  return distance*f*f>1.5**2;
+}
+
 // All cameras observe the same landmarks in the reference. Only combine
 // baselines when their independent triangulations agree after scale alignment.
-export function alignViews(views){
+export function alignViews(views,f){
   let best;
   for(const a of views)for(const b of views){
     if(a===b)continue;
@@ -284,6 +368,7 @@ export function alignViews(views){
       (dot(a.t,b.t)<0 ? 1.45 : 1)*(1+.002*(a.score+b.score));
     if(best&&best.score>=score)continue;
     const aligned={...b,t:b.t.map(x=>x/ratio)};
+    if(f&&!separate(a,aligned,f))continue;
     const samples=agreed.map(([p,q])=>({x:p.x,y:p.y,d:(p.d+q.d*ratio)*.5}));
     best={left:a,right:aligned,samples,score};
   }
@@ -675,10 +760,10 @@ export function triangulateGrid({width:w,height:h,focal:f,cols,rows,spacing,trac
 // Browser video frames do not report focal length. Retry a wider field
 // of view using the same matches before declaring a gap. These are priors,
 // not calibrated camera parameters.
-function baselines(pairs,size){
+function baselines(pairs,size,factors=[.9,.48]){
   if(pairs.filter(p=>p.matches.length>=12).length<2)return;
   let best;
-  for(const factor of [.9,.48]){
+  for(const factor of factors){
     const ray=p=>[p[0]*.9/factor,p[1]*.9/factor,1];
     const views=[];
     for(const pair of pairs){
@@ -692,7 +777,7 @@ function baselines(pairs,size){
       const pose=pair.poses.get(factor);
       if(pose)views.push({...pose,side,image});
     }
-    const alignment=alignViews(views);
+    const alignment=alignViews(views,size*factor);
     if(alignment&&(!best||alignment.score>best.alignment.score))best={alignment,views,factor};
     if(best?.alignment.samples.length>=24)break;
   }
@@ -749,23 +834,56 @@ export function pairPreview(frames){
     rgb:Uint8Array.from(colors),count:xyz.length/3,provisional:true};
 }
 
-// Run on a reduced image pyramid while the user captures the next shot.
-// Keep enough information to validate the relative pose against the next
-// window. RGB comes directly from the middle exposure.
-export function liveSurface(frames,budget=13000){
-  const {width,height}=frames[1];
-  if(frames.length!==3||frames.some(f=>f.width!==width||f.height!==height))return;
-  const ref=pyramid(frames[1]),features=landmarks(ref);
-  const pairs=[0,2].map(side=>{
-    const target=pyramid(frames[side]);
-    return {matches:correspondences(ref,target,features),image:target[0],side};
+// When the coarse corners have little common support, follow a denser
+// set of full-resolution corners through both pyramids. Keep the same IDs
+// on both sides so a landmark must survive *both* independent camera fits.
+function motionPairs(levels,work,factor=.9){
+  const ref=levels[1];
+  const {w,h}=ref[0],f=factor*Math.max(w,h),ray=(x,y)=>[(x-w/2)/f,(y-h/2)/f,1];
+  if(!work.rays){
+    const active=landmarks([ref[0]]).map(({u,v},id)=>({x:u,y:v,id}));
+    work.rays=[0,2].map(side=>trace(ref,levels[side],active));
+  }
+  return [0,2].map((side,i)=>{
+    const target=levels[side],matches=[],used=new Set();
+    for(const {p,q} of work.rays[i]){
+      const key=Math.round(q[0]/3)+Math.round(q[1]/3)*w;
+      if(used.has(key)||blockedAt(ref[0].material,p.x,p.y,w,h)||blockedAt(target[0].material,q[0],q[1],w,h))continue;
+      used.add(key);
+      matches.push({...p,p:ray(p.x,p.y),q:ray(...q)});
+    }
+    return {matches,image:target[0],side};
   });
-  const set=baselines(pairs,Math.max(width,height));
-  if(!set)return;
-  const {alignment,views,factor}=set;
-  const mesh=reconstruct(ref[0],alignment,factor,budget,true);
-  if(!mesh)return;
-  return liveResult(mesh,frames[1],alignment,views[1]);
+}
+
+// RGB always comes from the centre exposure. Each worker request owns
+// its scratch data. Unsuccessful fits can reuse the same rays and pyramid.
+export function liveSurface(frames,budget=13000,work={}){
+  if(frames.length!==3)return;
+  const {width,height}=frames[1],size=Math.max(width,height);
+  if(frames.some(f=>f.width!==width||f.height!==height))return;
+  const levels=work.levels=frames.map(pyramid),ref=levels[1];
+  // Even an exact revisit of a textured wall can have thousands of
+  // matches. Never count the same image as two independent exposures.
+  for(const [i,j] of [[0,1],[1,2],[0,2]]){
+    const a=levels[i][0].gray,b=levels[j][0].gray;
+    if(a.every((v,k)=>v===b[k])){work.duplicate=true;return;}
+  }
+  const features=landmarks(ref);
+  const pairs=[0,2].map(side=>({matches:correspondences(ref,levels[side],features),image:levels[side][0],side}));
+  const preferred=[.9,.48,.62,.75].find(f=>f*size===work.focal);
+  const solve=p=>preferred&&baselines(p,size,[preferred])||baselines(p,size);
+  function surface(set){
+    if(!set)return;
+    const {alignment,views,factor}=set;
+    const mesh=reconstruct(ref[0],alignment,factor,budget,true);
+    if(!mesh)return;
+    return liveResult(mesh,frames[1],alignment,views[1]);
+  }
+  const first=surface(solve(pairs));
+  if(first||work.backup||size>640||features.length<5)return first;
+  const wide=motionPairs(levels,work);
+  return surface(solve(wide)||baselines(wide,size,[.62,.75]));
 }
 
 function liveResult(mesh,{width,height,data},alignment,{R,t,tracks}){
@@ -837,7 +955,7 @@ export function resection(matches,reference,f){
 // A short step can be too small to calibrate two new baselines from scratch.
 // Reproject established depth into the middle camera, then solve its motion
 // to the new photograph with robust 3D-to-2D reprojection residuals.
-function followSurface(frames,previous,budget=13000){
+function followSurface(frames,previous,work,budget=13000){
   const {width:w,height:h,focal:f,afterPose:pose}=previous;
   if(!pose||frames.some(frame=>frame.width!==w||frame.height!==h))return;
   const depths=[];
@@ -847,49 +965,89 @@ function followSurface(frames,previous,budget=13000){
   }
   if(depths.length<14)return;
   const scale=median(depths),translation=pose.t.map(t=>t*scale);
-  const levels=frames.map(pyramid),factor=f/Math.max(w,h);
-  const features=landmarks(levels[1]);
-  const prior=correspondences(levels[1],levels[0],features,factor);
-  const next=correspondences(levels[1],levels[2],features,factor);
+  const levels=work.levels||frames.map(pyramid),factor=f/Math.max(w,h);
+  const [{matches:prior},{matches:next}]=motionPairs(levels,work,factor);
   const reference=new Map();
   for(const {q,id,p} of prior){
     const d=depthAt(previous,q[0]*f+w/2,q[1]*f+h/2);
     if(!d)continue;
-    const v=rotate(pose.R,q).map((x,i)=>x/d+translation[i]);
-    if(v[2]>.15&&f*Math.hypot(v[0]/v[2]-p[0],v[1]/v[2]-p[1])<1.8)reference.set(id,1/v[2]);
+    // Depth on a sparse grid belongs to a nearby pixel. Refine the
+    // inverse depth on the actual feature ray when this pair has parallax.
+    const r=rotate(pose.R,q),z=r[2]+translation[2]*d;
+    const a=translation[0]-p[0]*translation[2],b=translation[1]-p[1]*translation[2];
+    const x=p[0]*r[2]-r[0],y=p[1]*r[2]-r[1];
+    if(z<=.15*d||f*Math.hypot(x-a*d,y-b*d)>=1.8*z)continue;
+    // One pixel of image noise and a 10% relative prior on inverse depth.
+    const variance=(z/(f*d*.1))**2;
+    const refined=(a*x+b*y+variance*d)/(a*a+b*b+variance);
+    const depth=r[2]/refined+translation[2];
+    if(Math.abs(refined/d-1)<.25&&depth>.15)reference.set(id,1/depth);
   }
   const matches=next.filter(m=>reference.has(m.id));
   if(matches.length<16||matches.length<.2*next.length)return;
-  const {R,t}=resection(matches,reference,f);
-  // Independently triangulate with the new ray. Reject rotations, nearly
-  // stationary pairs and features inconsistent with the previous depth.
-  const tracks=new Map(),cells=new Set(),motion=[];
-  for(const m of matches){
-    const {p,q,id,x,y}=m;
-    const v=rotate(R,p);
-    const a=t[0]-q[0]*t[2],b=t[1]-q[1]*t[2];
-    const dx=q[0]*v[2]-v[0],dy=q[1]*v[2]-v[1];
-    const d=(a*dx+b*dy)/(a*a+b*b);
-    const angle=f*Math.hypot(dx,dy);
-    if(!(angle>1.25&&d>.2&&d<5&&v[2]+t[2]*d>.25&&Math.abs(d/reference.get(id)-1)<.25&&
-        f*Math.hypot(dx-a*d,dy-b*d)<1.4))continue;
-    tracks.set(id,{...m,d});
-    motion.push(angle);cells.add(Math.floor(6*x/w)+6*Math.floor(4*y/h));
+  // Alternate pose and inverse-depth refinement with the previous
+  // camera fixed. Penalize changes to its scale. The other ray still
+  // has to corroborate the result independently below.
+  const adjusted=new Map(reference);
+  function residual({R,t}){
+    return median(matches.map(({id,p,q})=>{
+      const v=rotate(R,p).map((value,i)=>value+t[i]*adjusted.get(id));
+      return v[2]>.25?f*Math.hypot(v[0]/v[2]-q[0],v[1]/v[2]-q[1]):Infinity;
+    }));
   }
-  if(tracks.size<Math.max(14,matches.length/3)||cells.size<5)return;
-  // Small displacements are useful only if the model beats a pure pan by
-  // more than the tracking noise and retains measurable parallax.
-  const error=median(matches.map(({id,p,q})=>{
-    const v=rotate(R,p).map((value,i)=>value+t[i]*reference.get(id));
-    return f*Math.hypot(v[0]/v[2]-q[0],v[1]/v[2]-q[1]);
-  }));
+  // Stop as soon as both the camera error and the two depth fields
+  // agree. Allow one additional mesh after refining a failed fit.
   const pan=median(rotationErrors(matches,f));
-  if(!(error<1&&pan>Math.max(.3,error*1.5)&&median(motion)>Math.max(1.5,error*4)))return;
-  const inverse=identity().map((row,i)=>row.map((_,j)=>pose.R[j][i]));
-  const left={R:inverse,t:rotate(inverse,translation).map(x=>-x),side:0};
-  const right={R,t,side:2};
-  const set={left,right,samples:[...tracks.values()].map(({x,y,d})=>({x,y,d}))};
-  return trackedMesh(frames,set,factor,tracks,budget,levels);
+  let retry=0;
+  for(let pass=0;pass<8;pass++){
+    const poseFit=resection(matches,adjusted,f);
+    if(!poseFit)return;
+    const error=residual(poseFit);
+    if(pass>=retry&&error<1&&pan>Math.max(.3,error*1.5)){
+      const candidate=confirm(poseFit,error);
+      if(candidate&&linkSurfaces(previous,candidate,pose))return candidate;
+      if(retry)return;
+      retry=pass+2;
+    }
+    if(pass===7)return;
+    for(const {id,p,q} of matches){
+      const {R,t}=poseFit,v=rotate(R,p),z=v[2]+t[2]*adjusted.get(id);
+      if(z<=.25)continue;
+      const a=t[0]-q[0]*t[2],b=t[1]-q[1]*t[2],x=q[0]*v[2]-v[0],y=q[1]*v[2]-v[1];
+      const d=reference.get(id),deviation=f*Math.hypot(x-a*d,y-b*d)/z;
+      const weight=(z/(f*d*.05))**2*(1+(deviation/2)**2);
+      const proposal=(a*x+b*y+weight*d)/(a*a+b*b+weight);
+      if(Math.abs(proposal/d-1)<.12)adjusted.set(id,proposal);
+    }
+  }
+
+  function confirm({R,t},error){
+    // Independently triangulate with the new ray. Reject rotations, nearly
+    // stationary pairs and features inconsistent with the previous depth.
+    const tracks=new Map(),cells=new Set(),motion=[];
+    for(const m of matches){
+      const {p,q,id,x,y}=m;
+      const v=rotate(R,p);
+      const a=t[0]-q[0]*t[2],b=t[1]-q[1]*t[2];
+      const dx=q[0]*v[2]-v[0],dy=q[1]*v[2]-v[1];
+      const d=(a*dx+b*dy)/(a*a+b*b);
+      const angle=f*Math.hypot(dx,dy);
+      if(!(angle>1.25&&d>.2&&d<5&&v[2]+t[2]*d>.25&&Math.abs(d/reference.get(id)-1)<.25&&
+          f*Math.hypot(dx-a*d,dy-b*d)<1.4))continue;
+      tracks.set(id,{...m,d});
+      motion.push(angle);cells.add(Math.floor(6*x/w)+6*Math.floor(4*y/h));
+    }
+    if(tracks.size<Math.max(14,matches.length/3)||cells.size<5)return;
+    // Small displacements are useful only if the model beats a pure pan by
+    // more than the tracking noise and retains measurable parallax.
+    if(!(median(motion)>Math.max(1.5,error*4)))return;
+    const inverse=identity().map((row,i)=>row.map((_,j)=>pose.R[j][i]));
+    const left={R:inverse,t:rotate(inverse,translation).map(x=>-x),side:0};
+    const right={R,t,side:2};
+    if(!separate(left,right,f))return;
+    const set={left,right,samples:[...tracks.values()].map(({x,y,d})=>({x,y,d}))};
+    return trackedMesh(frames,set,factor,tracks,budget,levels);
+  }
 }
 
 function trackedMesh(frames,set,factor,tracks,budget,levels=frames.map(pyramid)){
@@ -900,23 +1058,30 @@ function trackedMesh(frames,set,factor,tracks,budget,levels=frames.map(pyramid))
 }
 
 export function refineSurface(frames,base,budget){
-  if(!base.tracked)return liveSurface(frames,budget);
+  if(!base.tracked)return liveSurface(frames,budget,{focal:base.focal});
   return trackedMesh(frames,base.tracked,base.focal/Math.max(base.width,base.height),base.afterPose.tracks,budget);
 }
 
 // When the baseline is too short, try an earlier exposure without moving
 // the centre of the current window. The extra exposure stays a dependency
 // of the result, so replacing it invalidates this link as well.
-export function recoverSurface(frames,previous,backups=[],first){
+export function recoverSurface(frames,previous,backups=[],first,work={}){
   const fits=surface=>surface?.afterPose&&linkSurfaces(previous,surface,previous.afterPose);
   if(!previous?.afterPose||!backups.length||fits(first))return first;
-  const tracked=followSurface(frames,previous);
-  if(fits(tracked))return {...tracked,support:backups[0].id};
+  const tracked=!work.duplicate&&followSurface(frames,previous,work);
+  if(tracked)return {...tracked,support:backups[0].id};
   for(const {id,small} of backups){
-    const candidate=liveSurface([small,frames[1],frames[2]]);
+    const candidate=liveSurface([small,frames[1],frames[2]],13000,{focal:previous.focal,backup:true});
     if(fits(candidate))return {...candidate,support:id};
   }
   return first;
+}
+
+export function liveWindow(frames,previous,backups){
+  if(frames.length!==3)return;
+  const work={focal:previous?.focal};
+  const first=liveSurface(frames,13000,work);
+  return recoverSurface(frames,previous,backups,first,work);
 }
 
 export function toScene(mesh,transform){
