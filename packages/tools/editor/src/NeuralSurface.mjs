@@ -50,7 +50,7 @@ function observation(field,point,step){
   const data=image.data;
   if(data[pixel+3]<250)return;
   const rgb=[data[pixel],data[pixel+1],data[pixel+2]];
-  return {ray,z,delta,rgb,forward,quality:image.width/(z*lens[0]*(1+Math.abs(delta)/step))};
+  return {ray,z,delta,rgb,quality:image.width/(z*lens[0]*(1+Math.abs(delta)/step))};
 }
 
 // Require parallax, colour and consistent signed residuals in two views.
@@ -74,8 +74,7 @@ function consensus(fields,p,base,step){
       score=value;
       const t=a.quality/(a.quality+b.quality);
       const rgb=a.rgb.map((v,k)=>Math.round(t*v+(1-t)*b.rgb[k]));
-      const shift=a.forward.map((v,k)=>t*a.delta*v+(1-t)*b.delta*b.forward[k]);
-      pair={rgb,shift,views:[a.field,b.field]};
+      pair={rgb,views:[a.field,b.field]};
     }
   }
   return pair;
@@ -179,8 +178,20 @@ function patch(mesh,ring,fields,inside,connected){
     const mid=average(piece.map(i=>rim[i])),tint=average(ids.map(i=>vertex(colors,i)));
     const check=consensus(fields,mid,tint,step);
     if(!check)return;
-    const limit=Math.min(step*.5,radius*.22);
-    const shift=Math.max(-limit,Math.min(limit,dot(check.shift,normal)));
+    // A bias shared by both depth maps can pass consensus. Let the
+    // observed rim set the curvature, never the absolute monocular offset.
+    // For a quadratic profile, half the tangent extrapolation estimates
+    // the rise from the chord. Ignore grazing and inconsistent neighbours.
+    const slopes=[];
+    if(star)for(const [i,n] of adjacent.entries()){
+      const den=dot(n,normal);
+      if(den>.8*norm(n))slopes.push(dot(n,minus(rim[i],mid))/den);
+    }
+    slopes.sort((a,b)=>a-b);
+    const half=slopes.length>>1;
+    const rise=slopes.length>=.75*rim.length?(slopes[half]+slopes[slopes.length-1-half])*.25:0;
+    const limit=Math.min(step*.08,radius*.1);
+    const shift=Math.max(-limit,Math.min(limit,rise));
     const point=mid.map((v,k)=>v+shift*normal[k]);
     if(!inside(...point))return;
     for(let q=0;q<ids.length;q++){

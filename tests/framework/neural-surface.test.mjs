@@ -64,6 +64,31 @@ test('independent depth checks recover a bounded hole, retain the notch and pres
   }
 });
 
+test('a shared depth bias cannot lift the patch off a measured plane',()=>{
+  const mesh=panel();
+  const fields=views(mesh).map(f=>({...f,depth:f.depth.map(d=>d*.985)}));
+  const out=repairMesh(mesh,fields,inside);
+  assert.equal(out.report.holes,1);
+  const k=out.origin.indexOf(2)*3;
+  const [x,y,z]=out.positions.subarray(k,k+3);
+  assert(Math.abs(z-.22*x+.12*y)<1e-6);
+});
+
+test('the slope of a curved rim places the patch closer to the hidden surface than a flat fan',()=>{
+  const mesh=panel(),fields=views(mesh),p=mesh.positions;
+  for(let i=0;i<p.length;i+=3)p[i+2]-=.8*(p[i]**2+p[i+1]**2);
+  const out=repairMesh(mesh,fields,inside);
+  assert.equal(out.report.holes,1);
+  const center=out.origin.indexOf(2),rim=[];
+  for(let i=0;i<out.triangles.length;i+=3){
+    if(out.triangles[i+2]===center)rim.push(p[3*out.triangles[i]+2]);
+  }
+  const chord=rim.reduce((sum,v)=>sum+v,0)/rim.length;
+  const z=out.positions[3*center+2];
+  assert(Math.abs(z)<Math.abs(chord)*.6);
+  assert(Math.abs(z-chord)<=mesh.step*.08+1e-8);
+});
+
 test('reject unsupported repairs, repeated cameras, discontinuities and inconsistent colours',()=>{
   const mesh=panel(),[a,b]=views(mesh);
   const depth=new Float32Array(a.depth.length).fill(.1);
