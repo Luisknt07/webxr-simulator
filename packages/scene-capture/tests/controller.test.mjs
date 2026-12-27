@@ -245,3 +245,87 @@ test('recording allocation failures release detached canvases and do not leave a
     const f=fixture({no2d:true});await assert.rejects(f.controller.startRecording(),/No se pudo capturar/);assert.equal(f.controller.record,null);assert.equal(f.controller.getState().phase,'idle');assert.equal(f.buffers[0].width,1);assert.equal(f.buffers[0].height,1);assert.equal(f.timers.size,0);f.controller.dispose();
     const timer=fixture();timer.window.setTimeout=()=>{throw Error('Timer cannot be scheduled.');};await assert.rejects(timer.controller.startRecording(),/No se pudo capturar/);assert.equal(timer.controller.record,null);assert.equal(timer.controller.getState().phase,'idle');assert.equal(timer.buffers[0].width,1);assert.equal(timer.streams.length,0);timer.controller.dispose();
 });
+
+function tabFixture(options = {}) {
+    const f = fixture(options), track = new Target(), requests = [], handles = [];
+    const video = {videoWidth:2400,videoHeight:1350,pixel:'hud-and-scene',play:async()=>{},pause(){}};
+    const create = f.document.createElement;
+    f.document.createElement = tag => tag === 'video' ? video : create(tag);
+    track.readyState = 'live';
+    track.getSettings = () => ({displaySurface:options.surface || 'browser'});
+    track.getCaptureHandle = () => ({handle:options.wrong ? 'other-tab' : handles.at(-1).handle});
+    track.stop = () => { track.readyState = 'ended'; };
+    const stream = {getVideoTracks:()=>[track],getTracks:()=>[track]};
+    const devices = {
+        setCaptureHandleConfig:config=>handles.push(config),
+        getDisplayMedia:constraints=>{ requests.push(constraints); return options.pick ? options.pick(stream) : Promise.resolve(stream); }
+    };
+    Object.assign(f.window, {navigator:{mediaDevices:devices},crypto:{randomUUID:()=>'current-tab'},location:{origin:'https://example.org'},top:f.window});
+    return {...f,track,requests,handles,video};
+}
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test('clean mode never requests sharing, tab photos include the whole viewport and end sharing before PNG encoding', async () => {
+    const f = tabFixture({deferBlob:true,controller:{getRegion:()=>({x:20,y:5,width:640,height:480})}});
+    const clean = f.controller.capturePhoto(); f.controller.afterRender();
+    assert.equal(f.requests.length,0); assert.equal(f.encoders[0].pixel,'fresh-rendered-frame');
+    f.encoders[0].callback(new Blob(['clean'],{type:'image/png'})); assert.equal((await clean).width,640);
+    const photo = f.controller.capturePhoto(true);
+    assert.equal(f.requests.length,1); assert.equal(f.requests[0].audio,false);
+    assert.equal(f.requests[0].surfaceSwitching,'exclude');
+    assert.deepEqual(f.handles[0].permittedOrigins,['https://example.org']);
+    f.controller.afterRender(); await nextTurn();
+    f.advance(2999); f.controller.afterRender(); assert.equal(f.encoders.length,1);
+    f.advance(1); f.controller.afterRender();
+    assert.equal(f.track.readyState,'ended'); assert.equal(f.video.srcObject,null);
+    assert.equal(f.encoders[1].pixel,'hud-and-scene'); assert.equal(f.track.listenerCount(),0);
+    assert.equal(f.handles.at(-1).handle,'');
+    f.encoders[1].callback(new Blob(['tab'],{type:'image/png'}));
+    assert.equal((await photo).width,2400); assert.equal(f.timers.size,0);
+    f.controller.dispose();
+});
+
+test('tab video keeps the HD cap, excludes audio and finalizes when browser sharing ends',async()=>{
+    const f=tabFixture({mime:'video/mp4'}), results=[];
+    f.controller.onCapture(result=>results.push(result));
+    const start=f.controller.startRecording('hd',true);
+    f.advance(6000); f.controller.afterRender(); assert.equal(f.buffers.length,0);
+    await nextTurn(); f.controller.afterRender(); const info=await start;
+    assert.deepEqual([info.width,info.height],[1920,1080]); assert.equal(f.buffers[0].pixel,'hud-and-scene');
+    assert.equal(f.controller.getState().canPhoto,false); assert.equal(f.streams[0].getAudioTracks().length,0);
+    f.track.fire('ended');
+    assert.equal(results.length,1); assert.equal(results[0].mimeType,'video/mp4');
+    assert.equal(f.controller.getState().busy,false); assert.equal(f.track.listenerCount(),0);
+    assert.equal(f.video.srcObject,null); assert.equal(f.timers.size,0); f.controller.dispose();
+});
+
+test('never saves a different tab, a window, a declined picker or an unverified source',async()=>{
+    for (const options of [{wrong:true},{surface:'window'},{pick:()=>Promise.reject(new Error('sensitive title'))}]) {
+        const f=tabFixture(options);
+        await assert.rejects(f.controller.capturePhoto(true),/pestaña/);
+        assert.equal(f.buffers.length,0); assert.equal(f.timers.size,0);
+        if (!options.pick) assert.equal(f.track.readyState,'ended');
+        assert.equal(f.handles.at(-1).handle,''); f.controller.dispose();
+    }
+    const f=fixture(); assert.equal(f.controller.getState().canIncludeMenus,false);
+    await assert.rejects(f.controller.startRecording('hd',true),/Vista limpia/); assert.equal(f.buffers.length,0);
+    f.controller.dispose();
+});
+
+test('cancelling the picker, leaving the scene and interrupting a countdown cannot leak a stream or save a stale frame',async()=>{
+    let accept;
+    const f=tabFixture({pick:stream=>new Promise(resolve=>{accept=()=>resolve(stream);})});
+    const start=f.controller.startRecording('hd',true);
+    await f.controller.stopRecording(); await assert.rejects(start,{name:'AbortError'}); accept(); await nextTurn();
+    assert.equal(f.track.readyState,'ended'); assert.equal(f.timers.size,0); assert.equal(f.buffers.length,0);
+    f.controller.dispose();
+    for (const cause of ['change','hidden','discard','switch']) {
+        const g=tabFixture(); const photo=g.controller.capturePhoto(true); await nextTurn();
+        if (cause==='change') {g.setContext({identity:'other-project'});g.controller.afterRender();}
+        if (cause==='hidden') {g.document.hidden=true;g.document.fire('visibilitychange');}
+        if (cause==='discard') g.controller.cancel();
+        if (cause==='switch') g.track.fire('capturehandlechange');
+        await assert.rejects(photo); assert.equal(g.track.readyState,'ended'); assert.equal(g.encoders.length,0);
+        assert.equal(g.timers.size,0); g.controller.dispose();
+    }
+});

@@ -29,6 +29,22 @@ export default class SceneCaptureToolbar {
         if (this.disposed) throw new Error('La barra de captura está cerrada.');
         if (this.root) return this.root;
         this.root = this._element('div', 'scene-capture-toolbar'); this.root.setAttribute('role', 'toolbar'); this.root.setAttribute('aria-label', 'Capturar vista 3D');
+        const modes = this._element('div', 'scene-capture-mode');
+        modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Contenido de fotos y vídeos');
+        this.cleanButton = this._element('button', '', 'Vista limpia');
+        this.menusButton = this._element('button', '', 'Con menús');
+        for (const button of [this.cleanButton, this.menusButton]) {
+            button.type = 'button'; modes.appendChild(button);
+            this._listen(button, 'click', () => {
+                const state = this.controller.getState();
+                if (state.busy || button.disabled) return;
+                this.withMenus = button === this.menusButton;
+                this.previousMessage = state.message;
+                this.error = ''; this.update(state);
+            });
+        }
+        this.root.appendChild(modes);
+        this.hint = this._element('span', 'scene-capture-hint'); this.root.appendChild(this.hint);
         this.actions = this._element('div', 'scene-capture-actions'); this.root.appendChild(this.actions);
         this.photoButton = this._button('Foto', 'photo'); this.photoButton.setAttribute('aria-label', 'Guardar foto del escenario');
         this.recordButton = this._button('Grabar', 'record'); this.recordButton.setAttribute('aria-label', 'Grabar vídeo del escenario'); this.recordButton.setAttribute('aria-pressed', 'false');
@@ -53,12 +69,12 @@ export default class SceneCaptureToolbar {
         for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup']) this._listen(this.root, type, event => event.stopPropagation());
         this._listen(this.root, 'pointerdown', () => this._interact());
         this._listen(this.root, 'keydown', event => { if (event.key === 'Enter' || event.key === ' ') this._interact(); });
-        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto()));
+        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.withMenus)));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
-            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value));
+            this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.withMenus));
         });
-        this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Grabación descartada.'); });
+        this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Captura descartada.'); });
         this._listen(this.downloadLink, 'click', () => this._interact());
         host.appendChild(this.root);
         this.unsubscribe = this.controller.subscribe(state => this.update(state));
@@ -66,33 +82,46 @@ export default class SceneCaptureToolbar {
         return this.root;
     }
     _interact() { if (!this.disposed && this.options.onInteract) { try { this.options.onInteract(); } catch (_) {} } }
-    _run(action) {
-        if (this.disposed) return; this._interact(); this.error = '';
-        Promise.resolve().then(() => { if (!this.disposed) return action(); }).catch(error => {
+    async _run(action) {
+        if (this.disposed) return; this._interact(); this.error = ''; this.previousMessage = '';
+        try { await action(); } catch (error) {
             if (this.disposed || (error && error.name === 'AbortError')) return;
             // Controlled errors originate from the capture adapter, never source
             // markup. DOM text is used even for hostile injected test messages.
             this.error = String(error && error.message || 'No se pudo completar la captura.').slice(0, 180);
             this.update(this.controller.getState());
-        });
+        }
     }
     update(state) {
         if (!this.root || this.disposed) return;
-        if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; }
+        if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.withMenus = false; }
+        if (!state.canIncludeMenus) this.withMenus = false;
+        else if (state.busy) this.withMenus = state.withMenus;
+        this.cleanButton.disabled = !!state.busy;
+        this.menusButton.disabled = !!state.busy || !state.canIncludeMenus;
+        this.cleanButton.setAttribute('aria-pressed', String(!this.withMenus));
+        this.menusButton.setAttribute('aria-pressed', String(this.withMenus));
+        const hint = !state.canIncludeMenus ? 'Este navegador solo admite la vista limpia.' : this.withMenus
+            ? 'Comparte esta pestaña. La foto se toma 3 s después de dar permiso. El vídeo incluye todo lo visible, sin audio.'
+            : 'Solo la escena 3D, sin menús ni controles.';
+        if (this.hint.textContent !== hint) this.hint.textContent = hint;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
         this.photoButton.disabled = !state.canPhoto;
-        this.photoButton.title = state.blockedReason || 'Guardar PNG de la vista 3D; sin menús ni controles.';
-        this.photoButton.captureLabel.textContent = state.photoPending ? 'Capturando…' : 'Foto';
+        this.photoButton.title = state.blockedReason || (this.withMenus ? 'Guardar PNG de la pestaña con los menús visibles.' : 'Guardar PNG de la vista 3D sin menús ni controles.');
+        this.photoButton.captureLabel.textContent = state.photoCountdown ? 'Foto en ' + state.photoCountdown + ' s' : state.photoPending ? 'Capturando…' : 'Foto';
         this.recordButton.disabled = stopping || (!active && !state.canRecord);
         this.quality.hidden = active || !state.canRecord;
         this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
         this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
         this.recordButton.setAttribute('aria-pressed', String(active));
-        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || 'Vista 3D sin audio ni menús. Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
+        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.withMenus ? 'Pestaña con menús, sin audio.' : 'Vista 3D sin audio ni menús.') + ' Hasta 4K a 30 fps según la vista. Máximo ' + captureTimer(state.maxDurationMs) + ' o ' + Math.floor(state.maxBytes / 1048576) + ' MiB.';
         this.timer.hidden = !active; this.timer.textContent = captureTimer(state.elapsedMs);
-        this.cancelButton.hidden = !active; this.cancelButton.disabled = stopping;
-        const text = this.error || state.blockedReason || state.message || state.recordingReason || '';
+        const tabPhoto = state.photoPending && this.withMenus;
+        this.cancelButton.hidden = !active && !tabPhoto;
+        this.cancelButton.setAttribute('aria-label', tabPhoto ? 'Cancelar la foto' : 'Descartar la grabación actual');
+        this.cancelButton.disabled = stopping;
+        const text = this.error || state.blockedReason || (state.message !== this.previousMessage && state.message) || state.recordingReason || '';
         if (this.status.textContent !== text) this.status.textContent = text;
         this.status.hidden = !text; this.status.title = text;
         this.root.dataset.error = String(!!this.error);

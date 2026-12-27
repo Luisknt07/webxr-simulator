@@ -1,5 +1,13 @@
 .scene-capture-toolbar{--capture-ink:#15353b;--capture-border:#abcac7;--capture-surface:#fff;--capture-accent:#007b70;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:100%;position:relative;color:var(--capture-ink);font:600 12px/1.25 "Segoe UI",Arial,sans-serif;pointer-events:auto}
 .scene-capture-toolbar *{box-sizing:border-box}
+.scene-capture-toolbar{flex-wrap:wrap}
+.scene-capture-mode{display:flex;flex:1 0 100%;gap:4px;min-width:0}
+.scene-capture-mode button{flex:1;min-width:0;min-height:44px;padding:6px 8px;border:1px solid var(--capture-border);border-radius:8px;background:var(--capture-surface);color:var(--capture-ink);font:inherit;cursor:pointer;touch-action:manipulation}
+.scene-capture-mode button[aria-pressed=true]{color:#e5fcfa;background:#1e5d59;border-color:#7ad5be}
+.scene-capture-mode button:hover:enabled,.scene-capture-mode button:focus-visible{outline:2px solid var(--capture-accent);outline-offset:1px}
+.scene-capture-mode button:disabled{cursor:default}
+.scene-capture-mode button[aria-pressed=false]:disabled{opacity:.6}
+.scene-capture-hint{flex:1 0 100%;font-weight:400;line-height:1.4;margin:1px 0 5px}
 .scene-capture-actions{display:flex;align-items:center;gap:5px;min-width:0;flex:none}
 .scene-capture-button{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:64px;min-height:38px;margin:0;padding:7px 10px;border:1px solid var(--capture-border);border-radius:8px;background:var(--capture-surface);color:var(--capture-ink);font:inherit;cursor:pointer;white-space:nowrap;touch-action:manipulation}
 .scene-capture-button:hover:not(:disabled){background:#e2f5ef;color:#123d4a;border-color:var(--capture-accent)}

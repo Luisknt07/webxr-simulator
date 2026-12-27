@@ -99,3 +99,19 @@ test('timer and scoped styles keep mobile controls touch-sized without a global 
     const css=readFileSync(new URL('../scene-capture.css',import.meta.url),'utf8');
     assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.doesNotMatch(css,/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
 });
+
+test('one explicit selection controls both actions and locks during capture, with a clean fallback',()=>{
+    const f=fixture(), selections=[];
+    const {cleanButton,menusButton}=f.toolbar;
+    assert.equal(cleanButton.getAttribute('aria-pressed'),'true'); assert.equal(menusButton.disabled,true);
+    f.emit({canIncludeMenus:true});
+    f.controller.capturePhoto=mode=>selections.push(['photo',mode]);
+    f.controller.startRecording=(quality,mode)=>selections.push([quality,mode]);
+    f.toolbar.photoButton.click(); menusButton.click(); assert.equal(menusButton.getAttribute('aria-pressed'),'true');
+    f.toolbar.photoButton.click(); f.toolbar.recordButton.click();
+    assert.deepEqual(selections,[['photo',false],['photo',true],['hd',true]]);
+    f.emit({busy:true,withMenus:true,photoPending:true});
+    assert(cleanButton.disabled && menusButton.disabled); assert.equal(f.toolbar.cancelButton.hidden,false);
+    f.emit({epoch:1,busy:false,photoPending:false}); assert.equal(cleanButton.getAttribute('aria-pressed'),'true');
+    f.toolbar.dispose();
+});
