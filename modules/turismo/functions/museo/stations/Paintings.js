@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import {nativeBehavior, declareNativeBehaviors} from '../../../../../packages/tools/editor/src/NativeBehaviorAdapters.js';
 
-var paintings;
-var zoom = {object: null, widget: null, controller: null, animation: 0, icon: null};
+const zooms = new WeakMap();
 const defaultNormal = new THREE.Vector3(-1, 0, 0), markerNormal = new THREE.Vector3(), normalMatrix = new THREE.Matrix3();
 const PAINTINGS = ['seurat', 'sorolla', 'bosch', 'degas', 'rembrandt'];
 const RATIOS = [1, 1, 0.5, 0.5, 1];
@@ -14,7 +13,8 @@ export function enter(ctx) {
 }
 
 export function setup(ctx, hall) {
-  zoom.object = zoom.painting = zoom.controller = null; zoom.animation = 0;
+  const zoom = {animation: 0, controller: null};
+  zooms.set(ctx, zoom);
   ctx.editorPaintingZoom = (delta, time) => execute(ctx, delta, time);
   for (let i in PAINTINGS) {
     let painting = PAINTINGS[i];
@@ -28,8 +28,6 @@ export function setup(ctx, hall) {
     mesh.userData.paintingId = i;
     declareNativeBehaviors(mesh, [{type: 'painting', distance: 3, zoom: ZOOMS[i], ratio: RATIOS[i]}]);
   }
-
-  paintings = hall.getObjectByName('paintings');
 
   zoom.widget = new THREE.Mesh(
     new THREE.PlaneGeometry(),
@@ -56,7 +54,6 @@ export function setup(ctx, hall) {
     new THREE.MeshBasicMaterial({
       map: ctx.assets['zoomicon_tex'],
       transparent: true
-      //side: THREE.DoubleSide
     })
   );
   zoom.icon.geometry.rotateY(-Math.PI / 2);
@@ -65,77 +62,66 @@ export function setup(ctx, hall) {
   ctx.scene.add(zoom.icon);
   ctx.scene.add(zoom.widget);
 
+  function hide() {
+    zoom.animation = 0;
+    zoom.widget.visible = zoom.icon.visible = false;
+  }
+
+  function release() {
+    zoom.controller = null;
+    hide();
+  }
+
+  function show(hit, active, controller) {
+    const config = nativeBehavior(hit.object, 'painting');
+    if (!config || hit.distance > config.distance) return hide();
+    const magnify = active && zoom.controller === controller;
+    zoom.icon.visible = !magnify;
+    zoom.widget.visible = magnify;
+    if (!magnify) {
+      positionMarker(zoom.icon, hit, .01);
+      return;
+    }
+
+    const uniforms = zoom.widget.material.uniforms;
+    uniforms.tex.value = hit.actualObject?.material?.map || paintingTexture(hit.object);
+    uniforms.zoomRatio.value = config.ratio;
+    uniforms.zoomAmount.value = config.zoom;
+    if (hit.uv) uniforms.zoomPos.value.copy(hit.uv);
+    // Keep the original approach animation in front of the viewer at close range.
+    positionMarker(zoom.widget, hit, Math.min(.01 + .5 * zoom.animation, hit.distance * .35));
+  }
+
   ctx.raycontrol.addState('paintings', {
     colliderMesh: hall.getObjectByName('paintings'),
-    onHover: (intersection, active, controller) => {
-      const config = nativeBehavior(intersection.object, 'painting');
-      if (!config || intersection.distance > config.distance) { return; }
-      if (active) {
-        zoom.painting = intersection.object;
-        zoom.controller = controller;
-        zoom.widget.material.uniforms.tex.value = intersection.actualObject && intersection.actualObject.material && intersection.actualObject.material.map || paintingTexture(zoom.painting);
-        zoom.widget.material.uniforms.zoomRatio.value = config.ratio;
-        zoom.widget.visible = true;
-        refreshZoomUV(intersection);
-      } else {
-        zoom.icon.visible = true;
-        positionMarker(zoom.icon, intersection, .01);
-      }
+    holdSelect: true, captureSelect: true, consumeSelect: true,
+    isSelectable: hit => hit.distance <= nativeBehavior(hit.object, 'painting')?.distance,
+    onHover: show,
+    onHoverLeave: hide,
+    onSelectStart(hit, controller) {
+      zoom.controller = controller;
+      show(hit, true, controller);
     },
-    onHoverLeave: (intersection) => {
-      zoom.painting = null;
-      zoom.animation = 0;
-      zoom.widget.visible = false;
-      zoom.icon.visible = false;
-    },
-    onSelectStart: (intersection, controller) => {
-      const config = nativeBehavior(intersection.object, 'painting');
-      if (config && intersection.distance < config.distance) {
-        zoom.painting = intersection.object;
-        zoom.controller = controller;
-        zoom.widget.material.uniforms.tex.value = intersection.actualObject && intersection.actualObject.material && intersection.actualObject.material.map || paintingTexture(zoom.painting);
-        zoom.widget.material.uniforms.zoomRatio.value = config.ratio;
-        zoom.widget.visible = true;
-        zoom.icon.visible = false;
-        refreshZoomUV(intersection);
-      }
-    },
-    onSelectEnd: (intersection) => {
-      zoom.painting = null;
-      zoom.animation = 0;
-      zoom.widget.visible = false;
-    }
+    onSelectEnd: release,
+    onSelectCancel: release
   });
 }
 
 export function execute(ctx, delta, time) {
-  if (zoom.time === time) return;
+  const zoom = zooms.get(ctx);
+  if (!zoom || zoom.time === time) return;
   zoom.time = time;
-  if (zoom.painting) {
-      if (zoom.animation < 1) {
-        zoom.animation += (1 - zoom.animation) * delta * 4.0;
-      }
+  if (zoom.widget.visible) {
+    zoom.animation += (1 - zoom.animation) * Math.min(1, delta * 4);
     zoom.widget.material.uniforms.time.value = time;
   }
 }
-
-var minUV = new THREE.Vector2();
-var maxUV = new THREE.Vector2();
 
 function paintingTexture(object) {
   if (object.userData.editorPaintingTexture) return object.userData.editorPaintingTexture;
   let map = object.material && object.material.map;
   if (!map) object.traverse(child => { if (!map && child.material) map = child.material.map; });
   return map;
-}
-
-function refreshZoomUV(hit) {
-  positionMarker(zoom.widget, hit, .01 + .5 * zoom.animation);
-
-  const uvs = zoom.widget.geometry.faceVertexUvs[0];
-  if (hit.uv) zoom.widget.material.uniforms.zoomPos.value.copy(hit.uv);
-  const config = nativeBehavior(hit.object, 'painting');
-  zoom.widget.material.uniforms.zoomAmount.value = config ? config.zoom : 0;
 }
 
 function positionMarker(marker, hit, distance) {

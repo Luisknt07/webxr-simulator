@@ -42,11 +42,28 @@ function testPaintingSettings() {
   api.setup(ctx, hall);
   painting.userData.editorBehaviors = [{type: 'painting', enabled: true, distance: 8, zoom: 1.2, ratio: 2}];
   const texture = new Three.Texture();
-  states.paintings.onSelectStart({object: painting, actualObject: {material: {map: texture}}, distance: 7, point: new Three.Vector3(), uv: new Three.Vector2(0.3, 0.4)}, {});
+  const hand = {}, hit = {object: painting, actualObject: {material: {map: texture}}, distance: 7, point: new Three.Vector3(), uv: new Three.Vector2(0.3, 0.4)};
+  const lens = states.paintings, icon = scene.children.find(mesh => mesh.material.map === ctx.assets.zoomicon_tex);
+  assert(lens.holdSelect && lens.captureSelect && lens.consumeSelect);
+  assert(lens.isSelectable(hit)); assert(!lens.isSelectable({...hit, distance: 8.1}));
+  lens.onHover(hit, false, hand); assert(icon.visible);
+  lens.onSelectStart(hit, hand); assert(!icon.visible);
   const widget = scene.children.find(mesh => mesh.material.isShaderMaterial);
   assert.equal(widget.visible, true); assert.equal(widget.material.uniforms.zoomRatio.value, 2);
   assert.equal(widget.material.uniforms.zoomAmount.value, 1.2); assert.equal(widget.material.uniforms.tex.value, texture);
-  states.paintings.onSelectEnd({object: painting}); painting.userData.editorBehaviors[0].enabled = false;
+  const moved = {...hit, uv: new Three.Vector2(0.72, 0.81), distance: 0.35};
+  ctx.editorPaintingZoom(1, 1);
+  lens.onHover(moved, true, hand);
+  assert(widget.visible && widget.material.uniforms.zoomPos.value.equals(moved.uv));
+  assert(widget.position.distanceTo(moved.point) < moved.distance);
+  lens.onHoverLeave(hit); assert(!widget.visible && !icon.visible);
+  lens.onHover(hit, true, hand); assert(widget.visible);
+  lens.onSelectCancel(hit, hand); assert(!widget.visible);
+  lens.onHover(hit, true, hand); assert(!widget.visible, 'Dragging in from a different control must not magnify');
+  lens.onSelectStart(hit, hand); assert(widget.visible);
+  lens.onSelectEnd(hit, hand); assert(!widget.visible);
+  painting.userData.editorBehaviors[0].enabled = false;
+  assert(!lens.isSelectable(hit));
   states.paintings.onSelectStart({object: painting, distance: 1}, {}); assert.equal(widget.visible, false);
 }
 

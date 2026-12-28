@@ -49,21 +49,24 @@ export default class BrowserInput {
     this.listen(document, 'visibilitychange', () => {if (document.hidden) this.reset();});
     this.listen(canvas, 'contextmenu', event => event.preventDefault());
     this.listen(canvas, 'pointerdown', event => {
-      if (!ctx.workshopToolActive && !ctx.drivingVehicle && this.sticks.canvasDown(canvas, event)) return;
+      // Most targets activate on a tap. A lens needs the real press duration,
+      // including while the centre ray moves across the painting.
+      const continuous = !ctx.desktopControllerData.active && this.usePointer == null && this.holdTarget();
+      if (!ctx.workshopToolActive && !ctx.drivingVehicle && this.sticks.canvasDown(canvas, event, continuous)) return;
       if(event.button===0&&this.options.consumeSelect?.(null,event)){event.preventDefault();return;}
-      if (!this.lookAllowed() || event.button !== 0 || this.lockPress || this.drag) return;
+      if (!this.lookAllowed() || event.button !== 0 || this.lockPress || this.drag || this.usePointer != null) return;
+      const hold = !!ctx.workshopToolActive || continuous;
       if (this.options.desktopPointerLock && !this.pointerLockUnavailable && (!event.pointerType || event.pointerType === 'mouse')) {
         // The first press only captures the mouse. A later press uses the
         // centre ray, never the browser cursor's former screen coordinates.
-        const locked = ctx.desktopLook.isLocked, hold = locked && ctx.workshopToolActive;
-        this.lockPress = {id: event.pointerId, select: locked, hold};
-        if (hold) this.beginSelect();
+        const locked = ctx.desktopLook.isLocked;
+        this.lockPress = {id: event.pointerId, select: locked, hold: locked && hold};
+        if (locked && hold) this.beginSelect(continuous);
         if (!locked) this.lockLook();
         return;
       }
-      const hold = !!ctx.workshopToolActive;
       this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, touch: event.pointerType === 'touch', hold}; canvas.setPointerCapture(event.pointerId);
-      if (hold) this.beginSelect();
+      if (hold) this.beginSelect(continuous);
     });
     this.listen(canvas, 'pointermove', event => {
       if (ctx.desktopLook.isLocked) return;
@@ -71,7 +74,7 @@ export default class BrowserInput {
       if (!this.drag || this.drag.id !== event.pointerId) return;
       if (!(event.buttons & 1)) {this.clearDrag(); return;}
       const x = event.clientX - this.drag.x, y = event.clientY - this.drag.y; this.drag.distance += Math.hypot(x, y); this.drag.x = event.clientX; this.drag.y = event.clientY;
-      this.look(x, y);
+      this.look(x, y, this.drag.touch ? touchRadians(window) : undefined);
     });
     this.listen(this.document, 'pointermove', event => {if (ctx.desktopLook.isLocked && this.lookAllowed()) this.look(event.movementX, event.movementY);});
     this.listen(canvas, 'pointerup', event => {
@@ -121,9 +124,15 @@ export default class BrowserInput {
     this.euler.setFromQuaternion(this.ctx.camera.quaternion, 'YXZ'); this.euler.y -= x * sensitivity; this.euler.x = Math.max(-1.45, Math.min(1.45, this.euler.x - y * sensitivity));
     this.ctx.camera.quaternion.setFromEuler(this.euler);
   }
-  beginSelect() {
+  holdTarget() {
+    const data = this.ctx.desktopControllerData;
+    return !!data.currentIntersection?.state.holdSelect || !!data.hoverEntries?.some(entry => entry.state.holdSelect);
+  }
+  beginSelect(requireHoldTarget = false) {
     if (this.ctx.vrMode || (this.ctx.voicePanelOpen || this.ctx.assistantPanelOpen || this.ctx.externalDevicePanelOpen) || this.options.canInteract && !this.options.canInteract()) return false;
     this.ctx.scene.updateMatrixWorld(true); this.ray.execute(this.ctx, 0, 0);
+    // Recheck after the ray update so a stale hover cannot press a different control.
+    if (requireHoldTarget && !this.holdTarget()) return false;
     this.ray.onSelectStart({target: this.desktop}); return true;
   }
   select(toolCheckedOnPress = false) {
@@ -161,7 +170,7 @@ export default class BrowserInput {
         if (this.running !== run) { this.running = run; this.updateMoveLabel(); }
       },
       onLook: (x, y) => this.look(x, y, touchRadians(window)),
-      onTap: event => { if (!this.options.consumeSelect?.(null, event)) this.select(true); }
+      onTap: event => { if (!this.ctx.desktopControllerData.active && this.usePointer == null && !this.options.consumeSelect?.(null, event)) this.select(true); }
     });
     for (const type of ['resize', 'orientationchange', 'pagehide']) this.listen(window, type, () => {
       if (this.flightPointers.size || this.usePointer != null || this.drag?.touch) this.reset();
@@ -185,7 +194,7 @@ export default class BrowserInput {
     use.textContent = 'Usar'; use.type = 'button'; use.className = 'touch-use';
     use.setAttribute('aria-label', 'Usar el objeto al que apuntas');
     this.listen(use, 'pointerdown', event => {
-      if (event.button !== 0 || this.usePointer != null || !this.walkAllowed() || !this.lookAllowed()) return;
+      if (event.button !== 0 || this.usePointer != null || this.drag?.hold || !this.walkAllowed() || !this.lookAllowed()) return;
       event.preventDefault();
       if (this.options.consumeSelect?.(null, event)) return;
       this.usePointer = event.pointerId;

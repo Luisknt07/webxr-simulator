@@ -138,13 +138,14 @@ export default class BehaviorRuntime {
       };
       if(group.some(part=>part.handTouchable))state.handTouchable=true;
       if(group.some(part=>part.captureSelect))state.captureSelect=true;
+      if (group.some(part => part.holdSelect)) state.holdSelect = true;
       if (group.some(part => part.isSelectable)) state.isSelectable = (...args) => group.some(part => !part.isSelectable || part.isSelectable(...args));
       const style = group.find(part => part.lineStyleOnIntersection);
       if (style) state.lineStyleOnIntersection = style.lineStyleOnIntersection;
-      ['onHover', 'onHoverLeave', 'onSelectStart', 'onSelectEnd'].forEach(event => {
+      ['onHover', 'onHoverLeave', 'onSelectStart', 'onSelectEnd', 'onSelectCancel'].forEach(event => {
         if (!group.some(part => part[event])) return;
         state[event] = (...args) => {
-          if (this.ctx.editor && this.ctx.editor.active) return;
+          if (this.ctx.editor && this.ctx.editor.active && event !== 'onSelectCancel' && event !== 'onHoverLeave') return;
           const controller = event === 'onHover' || event === 'onHoverLeave' ? args[2] : args[1];
           group.forEach(part => {
             if (part.vrOnly && controller && controller.userData && controller.userData.isDesktop) return;

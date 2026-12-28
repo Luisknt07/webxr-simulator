@@ -39,13 +39,16 @@ export function installNativeBehaviorAdapters(ctx) {
     painting(context, object, config) {
       const state = context.raycontrol.states.paintings;
       if (!state) return {};
-      const delegate = {};
-      ['onHover', 'onHoverLeave', 'onSelectStart', 'onSelectEnd'].forEach(event => {
+      const delegate = {
+        holdSelect: state.holdSelect, captureSelect: state.captureSelect,
+        isSelectable: hit => hit.distance <= config.distance
+      };
+      ['onHover', 'onHoverLeave', 'onSelectStart', 'onSelectEnd', 'onSelectCancel'].forEach(event => {
         if (state[event]) delegate[event] = (hit, ...args) => {
           // An imported replacement can be a group; the UV still comes from the ray hit.
           const previous = object.userData.editorPaintingTexture;
           object.userData.editorPaintingTexture = textureOf(object);
-          try { return state[event](Object.assign({}, hit, {object}), ...args); }
+          try { return state[event]({...hit, actualObject: hit.actualObject || hit.object, object}, ...args); }
           finally { object.userData.editorPaintingTexture = previous; }
         };
       });

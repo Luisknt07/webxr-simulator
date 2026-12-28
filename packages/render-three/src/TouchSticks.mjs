@@ -66,11 +66,12 @@ export class TouchSticks {
     return true;
   }
 
-  canvasDown(canvas, event) {
+  canvasDown(canvas, event, reserveLook = false) {
     if (event.pointerType !== 'touch') return false;
     // The open lower-left corner also accepts a joystick centred on first
     // contact. Anywhere else is a free-look swipe with no edge of travel.
     const left = event.clientX < this.view.innerWidth * .4 && event.clientY > this.view.innerHeight * .53;
+    if (!left && reserveLook) return false;
     return this.start(left ? 'move' : 'look', canvas, event);
   }
 

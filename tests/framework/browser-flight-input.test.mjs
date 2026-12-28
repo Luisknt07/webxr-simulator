@@ -94,8 +94,8 @@ test('a free swipe never activates a machine, a tap is deliberate and Use has on
  } finally {input.dispose();world.dispose();}
 });
 
-test('the desktop workshop keeps selection held during mouse look and cancels when capture is lost',()=>{
- for(const locked of [true,false]){
+test('the desktop workshop and magnifier hold through mouse look and cancel on lost capture',()=>{
+ for(const tool of ['workshop','painting']) for(const locked of [true,false]){
   const {input,ctx,canvas,document,world}=fixture();
   input.options.desktopPointerLock=locked;
   document.pointerLockElement=locked?canvas:null;
@@ -105,7 +105,8 @@ test('the desktop workshop keeps selection held during mouse look and cancels wh
   input.ray.cancelSelect=()=>events.push('cancel');
   const mouse={...pointer(1),pointerType:'mouse',clientX:40,clientY:40};
   try{
-   ctx.workshopToolActive=true;
+   ctx.workshopToolActive=tool==='workshop';
+   if(tool==='painting')ctx.desktopControllerData.currentIntersection={state:{holdSelect:true}};
    canvas.fire('pointerdown',mouse);
    assert.deepEqual(events,['press']);
    const before=ctx.camera.quaternion.clone();
@@ -123,12 +124,38 @@ test('the desktop workshop keeps selection held during mouse look and cancels wh
    assert.deepEqual(events,['press','release','press','cancel']);
 
    ctx.workshopToolActive=false;
+   ctx.desktopControllerData.currentIntersection=null;
    canvas.fire('pointerdown',mouse);
    assert.equal(events.length,4);
    canvas.fire('pointerup',mouse);
    assert.deepEqual(events.slice(4),['press','release']);
   }finally{input.dispose();world.dispose();}
  }
+});
+
+test('touch holds the centre lens without stealing the walking thumb or firing a second tap',()=>{
+ const {input,ctx,canvas,window,world}=fixture(),events=[];
+ window.innerWidth=390;window.innerHeight=844;
+ const finger=(id,x,y)=>({...pointer(id),pointerType:'touch',clientX:x,clientY:y,buttons:1});
+ const lens=finger(2,195,422),walk=finger(1,70,600);
+ input.ray.onSelectStart=()=>events.push('press');
+ input.ray.onSelectEnd=()=>events.push('release');
+ input.ray.cancelSelect=()=>events.push('cancel');
+ ctx.desktopControllerData.currentIntersection={state:{holdSelect:true}};
+ try{
+  canvas.fire('pointerdown',walk);
+  assert.equal(input.pointers.get(1).kind,'move');assert.deepEqual(events,[]);
+  canvas.fire('pointerdown',lens);assert.deepEqual(events,['press']);
+  const before=ctx.camera.quaternion.clone();
+  canvas.fire('pointermove',finger(2,210,420));assert(!ctx.camera.quaternion.equals(before));
+  canvas.fire('pointerup',lens);assert.deepEqual(events,['press','release']);
+  canvas.fire('pointerup',walk);
+  canvas.fire('pointerdown',lens);canvas.fire('pointercancel',lens);
+  assert.deepEqual(events,['press','release','press','cancel']);
+  input.ray.execute=()=>{ctx.desktopControllerData.currentIntersection=null;};
+  canvas.fire('pointerdown',lens);
+  assert.equal(events.length,4,'A stale hover cannot press a different control');
+ }finally{input.dispose();world.dispose();}
 });
 
 test('either held Shift doubles walking speed, releases normally, normalizes diagonals and retains real wall collisions',()=>{
