@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import XRMenuLauncher from '../../../navigation-ui/XRMenuLauncher.js';
 import sketch from '../shared/sketch.cjs';
+import {formats} from './Artwork.js';
 import {instrument} from './SketchRender.js';
 
 const V=THREE.Vector3;
@@ -153,7 +154,8 @@ export default class WorkshopXRTools {
       if(!surface?.visible)continue;
       surface.updateWorldMatrix(true,false);
       const p=this.scratch.copy(this.tipPoint).applyMatrix4(this.inverse.getInverse(surface.matrixWorld));
-      if(Math.abs(p.x)>1.2||Math.abs(p.y)>.7||p.z>margin||p.z<-.018)continue;
+      const [width,height]=entry.item?.canvasFormat?entry.item.size:[2.4,1.4];
+      if(Math.abs(p.x)>width/2||Math.abs(p.y)>height/2||p.z>margin||p.z<-.018)continue;
       const grip=this.origin.clone().applyMatrix4(this.inverse);
       if(grip.z<=0)continue;
       const point=p.clone().setZ(0).applyMatrix4(surface.matrixWorld);
@@ -161,11 +163,26 @@ export default class WorkshopXRTools {
       return {object:surface,point,distance:this.origin.distanceTo(point)};
     }
   }
+  // Contact starts in the last 6 mm of the nib. Cast from the handle side
+  // so a tip slightly inside the sculpture can still hit the front face.
+  surfaceContact(){
+    if(!this.w.surfacePainting||!this.held?.visible||this.kind==='spray')return;
+    const direction=new V(0,0,-1).applyQuaternion(this.rotation);
+    const origin=this.tipPoint.clone().addScaledVector(direction,-.022);
+    const hit=this.w.view.ink.pick({origin,direction});
+    if(!hit||hit.normal.dot(direction)>-.08)return;
+    const gap=origin.distanceTo(hit.world)-.022;
+    if(gap>(this.contactToken ? .014 : .006))return;
+    // Estimate bristle compression from tip penetration, not headset force.
+    if(['brush','oil','pencil'].includes(this.kind))hit.load=THREE.Math.clamp(.55-gap/.024,.18,1);
+    return hit;
+  }
   direct(){
     const w=this.w;
     if(this.contactToken&&w.gesture?.controller!==this.contactToken)this.contactToken=null;
     if(w.gesture&&!this.contactToken)return;
-    this.contact=this.boardContact();
+    this.contact=w.surfacePainting?this.surfaceContact():this.boardContact();
+    if(this.contactToken&&w.gesture?.surface&&this.contact?.id!==w.gesture.surface)this.contact=null;
     if(!this.contact&&this.contactToken){
       const token=this.contactToken;this.contactToken=null;
       w.release(token);return;
@@ -317,6 +334,23 @@ export default class WorkshopXRTools {
         const side=this.handedness==='left'?'right':'left';
         this.detach();this.side=side;
       }],['close','Cerrar',()=>this.close()]].filter(Boolean));
+    if(this.page==='art'){
+      const format=this.format||'landscape',art=w.art,targets=Array.from(art.targets());
+      const target=targets.find(([id])=>id===this.artTarget)||targets.find(([id])=>id===art.current())||targets.at(-1);
+      const move=step=>{this.artTarget=targets[(targets.indexOf(target)+step+targets.length)%targets.length]?.[0];};
+      const caption=(text,y)=>{d.fillStyle='#c2ede4';d.font='bold 31px sans-serif';d.fillText(text,512,y,916);};
+      caption('Nuevo lienzo · medidas en centímetros',143);
+      row(180,formats.map(([key,size])=>[key,size.replace(' cm',''),()=>{this.format=key;},format===key]));
+      row(276,[['canvas','Crear lienzo',async()=>{await art.create(format);this.close();},true]]);
+      caption('Obra en esta sala',403);
+      row(439,[['prev-art','Anterior',()=>move(-1)],['work',target?.[1]||'Sin pintura',()=>{if(target&&w.items.some(i=>i.id===target[0]&&i.canvasFormat)){art.focus(target[0]);this.close();}}],['next-art','Siguiente',()=>move(1)]]);
+      if(target)row(538,[['save-art','Guardar copia',async()=>{
+        await art.save(target[0]);this.savedArt=target[0];if(this.menu?.visible)this.paint();
+      },true],['export-art','Descargar',()=>art.download(target[0])]]);
+      caption(target&&this.savedArt===target[0]?'Copia guardada en este navegador':'Las copias se abren desde Sketch · Obras',660);
+      row(726,[['return','Volver a Sketch',()=>tab('sketch')],['use','Usar',()=>this.close(),true]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     if(this.page==='metro'){
       row(126,Object.entries({distance:'Distancia',area:'Área',dimensions:'Cotas de objeto'}).map(([key,label])=>[key,label,()=>changeMode(key),w.mode===key]));
       row(232,['m','cm','mm'].map(unit=>[unit,unit,()=>{m.unit=unit;m.refresh();},m.unit===unit]));
@@ -331,7 +365,7 @@ export default class WorkshopXRTools {
         ['cancel-measure','Cancelar',()=>m.discard()]]);
       else if(m.summary)d.fillText(m.summary,512,631,920);
     }else{
-      row(110,[['draw','Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>changeMode('pen3d'),w.mode==='pen3d'],['erase','Borrar',()=>changeMode('erase'),w.mode==='erase']]);
+      row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>changeMode('pen3d'),w.mode==='pen3d'],['erase','Borrar',()=>changeMode('erase'),w.mode==='erase']]);
       row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&w.mode!=='erase'&&!note&&w.brush===key]));
       if(w.surfacePainting){
         row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)]]);

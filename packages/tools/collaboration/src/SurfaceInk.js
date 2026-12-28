@@ -48,7 +48,11 @@ function material(stroke) {
         facing=normalMatrix*normal;
         eye=-(modelViewMatrix*vec4(position,1.)).xyz;
         localPoint=position;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #ifdef BAKE_INK
+          gl_Position=vec4(uv*2.-1.,0.,1.);
+        #else
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #endif
       }`,
     fragmentShader:`
       varying float exposure;
@@ -72,6 +76,9 @@ function material(stroke) {
         float a=strength*(1.-smoothstep(.84,1.,r));
         vec3 N=normalize(facing),V=normalize(eye),L=normalize(vec3(-.35,.65,.72));
         float light=.63+.37*max(0.,dot(N,L));
+        #ifdef BAKE_INK
+          light=1.;
+        #endif
         vec3 col=pigment*light;
         // Grain is sampled on the object, never in screen coordinates.
         float n=grain(localPoint*1800.);
@@ -86,6 +93,9 @@ function material(stroke) {
           if(tool==2){
             col*=.91+.23*ridge;
             float sheen=pow(max(0.,dot(N,normalize(L+V))),20.);
+            #ifdef BAKE_INK
+              sheen=0.;
+            #endif
             col+=vec3(.19,.16,.12)*(pow(max(0.,ridge),3.)+.7*sheen);
             a*=.95+.05*n;
           }else a*=.76+.17*ridge+.07*n;
@@ -115,22 +125,27 @@ function clip(poly,axis,sign,limit) {
   return result;
 }
 
-export function surfacePatch(mesh,stroke) {
+export function surfacePatch(mesh,stroke,bake=false) {
   const g=mesh.geometry,index=g.index,pos=g.attributes.position,tree=getGeometryTree(g);
   const vertices=[],nibs=[],normals=[],flow=[],normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const inv=new THREE.Matrix4().getInverse(mesh.matrixWorld);
   const linear=new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
   const frame=new THREE.Triangle(),box=new THREE.Box3(),normal=new V(),side=new V(),along=new V(),tmp=new V();
-  const radius=stroke.width*.5,localPad=radius*inv.getMaxScaleOnAxis();
-  const points=stroke.points,faces=stroke.faces;
+  const baseRadius=stroke.width*.5,scale=inv.getMaxScaleOnAxis();
+  const variable=stroke.pressure&&['oil','brush','pencil'].includes(stroke.brush);
+  const points=stroke.points,faces=stroke.faces,uvs=[],layers=[];
+  const uv=bake&&g.attributes.uv;
+  if(bake&&!uv)return null;
   const read=(v,i)=>v.fromBufferAttribute(pos,index?index.getX(i):i);
   function record(p){
     vertices.push(p[0],p[1],p[2]);nibs.push(p[3],p[4],p[5],p[6]);
     normals.push(p[7],p[8],p[9]);flow.push(p[10]);
+    if(uv)uvs.push(p[11],p[12]);
   }
   const faceNormal=new V(),smooth=new V();
   let prev=null;
   for(let i=0;i<points.length;i++){
+    const radius=baseRadius*(variable ? .48+.52*stroke.pressure[i]:1),localPad=radius*scale;
     const face=faces[i]*3;
     if(face+2>=(index?index.count:pos.count))return null;
     read(frame.a,face);read(frame.b,face+1);read(frame.c,face+2);
@@ -150,7 +165,9 @@ export function surfacePatch(mesh,stroke) {
       if(g.attributes.normal)smooth.fromBufferAttribute(g.attributes.normal,index?index.getX(j):j);
       if(!g.attributes.normal||smooth.lengthSq()<.01)smooth.copy(faceNormal);
       tmp.subVectors(v,start).applyMatrix3(linear).multiplyScalar(1/radius);
-      return [v.x,v.y,v.z,tmp.dot(along),tmp.dot(side),tmp.dot(normal),length,smooth.x,smooth.y,smooth.z,stroke.pressure?.[i]??0];
+      const out=[v.x,v.y,v.z,tmp.dot(along),tmp.dot(side),tmp.dot(normal),length,smooth.x,smooth.y,smooth.z,stroke.pressure?.[i]??0];
+      if(uv){const k=index?index.getX(j):j;out.push(uv.getX(k),uv.getY(k));}
+      return out;
     }
     box.setFromPoints([start,tip]).expandByScalar(localPad);
     tree.query(box,(triangle,offset)=>{
@@ -162,22 +179,38 @@ export function surfacePatch(mesh,stroke) {
         if(poly.length<3)return;
       }
       for(let j=2;j<poly.length;j++){record(poly[0]);record(poly[j-1]);record(poly[j]);}
-      return vertices.length>=180000;
+      if(vertices.length>=180000)flush();
     });
     prev=tip;
-    if(vertices.length>=180000)break;
   }
-  if(!vertices.length)return null;
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
-  geometry.setAttribute('flow',new THREE.Float32BufferAttribute(flow,1));
-  geometry.setAttribute('nib',new THREE.Float32BufferAttribute(nibs,4));
-  const layer=new THREE.Mesh(geometry,material(stroke));
-  layer.name='Pintura sobre superficie';
-  layer.userData.editorRuntimeHelper=true;
-  layer.raycast=()=>{};
-  return layer;
+  flush();
+  if(!layers.length)return null;
+  if(layers.length===1)return layers[0];
+  const group=new THREE.Group();
+  for(const layer of layers)group.add(layer);
+  return group;
+
+  function flush(){
+    if(!vertices.length)return;
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+    geometry.setAttribute('flow',new THREE.Float32BufferAttribute(flow,1));
+    geometry.setAttribute('nib',new THREE.Float32BufferAttribute(nibs,4));
+    if(uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+    const layer=new THREE.Mesh(geometry,material(stroke));
+    if(bake){
+      layer.material.defines={BAKE_INK:1};
+      layer.material.depthTest=false;
+      layer.material.toneMapped=false;
+      layer.frustumCulled=false;
+    }
+    vertices.length=normals.length=nibs.length=flow.length=uvs.length=0;
+    layer.name='Pintura sobre superficie';
+    layer.userData.editorRuntimeHelper=true;
+    layer.raycast=()=>{};
+    layers.push(layer);
+  }
 }
 
 export default class SurfaceInk {
@@ -187,7 +220,7 @@ export default class SurfaceInk {
     this.raycaster.far=8;
     this.targets=new Map();
     this.keys=new WeakMap();
-    this.layers=new Map();
+    this.layers=new Map();this.paintOrder=0;
     this.inverse=new THREE.Matrix4();
   }
 
@@ -261,7 +294,11 @@ export default class SurfaceInk {
       if(entry.mesh)this.view.disposeNode(entry.mesh);
       entry.geometry=object.geometry;entry.object=object;
       entry.mesh=surfacePatch(object,entry.stroke);
-      if(entry.mesh)node.add(entry.mesh);
+      if(entry.mesh){
+        // Transparent paint follows deposition order, independently of the eye.
+        entry.mesh.traverse(o=>{if(o.isMesh)o.renderOrder=++this.paintOrder;});
+        node.add(entry.mesh);
+      }
     }
     node.matrix.multiplyMatrices(this.inverse.getInverse(this.view.group.matrixWorld),object.matrixWorld);
     node.matrixWorldNeedsUpdate=true;

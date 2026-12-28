@@ -1,3 +1,4 @@
+import Artwork from './Artwork.js';
 import WorkshopXRTools from './WorkshopXRTools.js';
 import WorkshopMeasure from './WorkshopMeasure.js';
 import SketchPanel from './SketchPanel.js';
@@ -29,6 +30,7 @@ export default class RoomWorkshop{
   this.controlsName=this.stateName+'-controls';this.controlsState={isInputActive:c=>this.gesture?.controller===c||this.meter.path.drag?.controller===c||this.panelGesture?.gesture?.input===c,workshopTool:true,handTouchable:true,raycaster:true,controller:'both',captureSelect:true,consumeSelect:true,colliderMesh:[],isSelectable:(hit,c)=>{if(!hit||!this.view||!this.view.group.visible||this.inputBlocked||hit.distance>6)return false;const ray=this.controllerRay(c),world=this.ctx.collisionWorld;return !ray||!world||!world.rayBlocked||!world.rayBlocked(ray.origin,hit.point,{ignore:[c]});},
    onHover:(hit,_,c)=>this.hoverPanelBar(hit,c),onHoverLeave:(hit,_,c)=>this.hoverPanelBar(hit,c,true),
    onSelectStart:(hit,c)=>this.controlPress(hit,c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
+  this.art=new Artwork(this);
   this.meter=new WorkshopMeasure(this);
   this.xrTools=new WorkshopXRTools(this);
   const browserScreen = (entry, hit) => this.mode === 'select' &&
@@ -118,18 +120,20 @@ export default class RoomWorkshop{
  syncContext(){
   const key = this.key();
   if (key === this.contextKey) return;
-  this.reset(); this.contextKey = key; this.blocked = false; this.roomId = this.studio.room?.id;
+  this.reset(); this.art.reset(); this.contextKey = key; this.blocked = false; this.roomId = this.studio.room?.id;
   this.items = []; this.sessionItems = []; this.projectSurfaces.clear(); this.projectDocument = null;
   this.revision = -1; this.serverClock = null; this.boardStyleId = null; this.boardUpdatePending = false;
   this.sessionStationPrepared = false; this.preparingStation = null; this.managedStation = false;
   if (!this.roomId) {
    try {
-    const saved = JSON.parse(this.storage?.getItem('smarttwin-workshop:' + key) || '[]');
-    if (Array.isArray(saved) && saved.length <= schema.MAX_ITEMS) this.sessionItems = saved.filter(saveLocally).map(value => ({
-     ...schema.savedItem(value), id: value.id, ownerId: value.ownerId, revision: 1,
-     ...(typeof value.startUrl === 'string' ? {startUrl: schema.webSource(value.startUrl).url} : {})
-    }));
-   this.sessionStationPrepared = !!this.storage?.getItem('smarttwin-workshop-station:' + key) || this.sessionItems.some(item => item.stationSlot);
+    this.art.read('smarttwin-workshop:'+key,saved=>{
+     if (Array.isArray(saved) && schema.objectCount(saved,true) <= schema.MAX_ITEMS) this.sessionItems = saved.filter(saveLocally).map(value => ({
+      ...schema.savedItem(value), id: value.id, ownerId: value.ownerId, revision: 1,
+      ...(typeof value.startUrl === 'string' ? {startUrl: schema.webSource(value.startUrl).url} : {})
+     }));
+     this.art.activeCanvas=this.sessionItems.filter(i=>i.canvasFormat).pop()?.id;
+    });
+    this.sessionStationPrepared = !!this.storage?.getItem('smarttwin-workshop-station:' + key) || this.sessionItems.some(item => item.stationSlot);
    } catch (_) { /* Storage is optional. */ }
    this.revision = 0;
   }
@@ -179,7 +183,7 @@ export default class RoomWorkshop{
   if (this.managedStation && this.sessionItems.some(item => item.stationSlot)) this.sessionItems = demoWorkshopPanels.sessionItems(this.sessionItems);
   const navigation = new Map();
   this.items = this.sessionItems.filter(item => {
-   if(item.kind==='measure'&&!this.meterEnabled || item.kind==='stroke'&&!this.sketchEnabled)return false;
+   if(item.kind==='measure'&&!this.meterEnabled || (item.kind==='stroke'||item.canvasFormat)&&!this.sketchEnabled)return false;
    if (schema.surfaces.parseId(item.id)) {
     if (item.kind === 'browser') navigation.set(item.id, item);
     return false;
@@ -208,7 +212,7 @@ export default class RoomWorkshop{
  captureLocalPanelPoses() {
   if (this.disposed || this.studio.room) return;
   this.syncContext();
-  return this.sessionItems.filter(isLocalPanel).map(({id, position, quaternion}) => ({
+  return this.sessionItems.filter(item=>isLocalPanel(item)&&(!item.canvasFormat||item.id===this.art.activeCanvas)).map(({id, position, quaternion}) => ({
    id, position: [...position], quaternion: [...quaternion]
   }));
  }
@@ -415,57 +419,96 @@ export default class RoomWorkshop{
     if(!roomId||current?.url!==data.url)throw Error('El video cambió.');
     data.expectedRevision=current.revision;
    }
+   if(action==='open-artwork'&&(roomId||!this.sketchEnabled||this.disposed||this.key()!==this.contextKey))throw Error('Abre la obra en el taller individual.');
    if(roomId)result=await this.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/workshop',{action,...data},
      {roomCurrent:()=>generation===this.generation&&this.studio.room?.id===roomId&&!this.disposed&&!this.blocked});
    else{
-    let items=JSON.parse(JSON.stringify(this.sessionItems));
+    // Existing strokes are immutable. Copy only a mutable target, not the entire painting.
+    let items=this.sessionItems.slice();
     const index=items.findIndex(v=>v.id===data.id), surface=this.projectSurfaces.get(data.id)?.item;
+    if(index>=0)items[index]={...items[index]};
     const stored=items[index], target=surface && (!stored || stored.startUrl!==surface.startUrl) ? surface : stored;
     if ((action==='clear-board' && target?.kind==='board' && target.allowDrawing===false) ||
         (action==='delete' && target?.boardId && !this.canDrawBoard(target.boardId))) throw Error('La pizarra es de consulta.');
     const ownerId=this.studio.client.user&&this.studio.client.user.id||'local';
     if(action==='prepare-station'){
-     const missing=schema.stationItems(data.pose).filter(value=>(value.kind!=='board'||this.sketchEnabled)&&!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(items.length>=schema.MAX_ITEMS||items.filter(v=>v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
+     const missing=schema.stationItems(data.pose).filter(value=>(value.kind!=='board'||this.sketchEnabled)&&!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(schema.objectCount(items,true)>=schema.MAX_ITEMS||items.filter(v=>!v.canvasFormat&&v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
     }else if(action==='create'){
-     if(items.length>=schema.MAX_ITEMS)throw Error('Borra algunos elementos para continuar.');
      const normalized=schema.item(data.item);
-     if(schema.KIND_LIMITS[normalized.kind]&&items.filter(v=>v.kind===normalized.kind&&!schema.surfaces.parseId(v.id)).length>=schema.KIND_LIMITS[normalized.kind])throw Error('Hay demasiadas pantallas o medidas en este taller.');
+     if(normalized.kind!=='stroke' && !normalized.canvasFormat && schema.objectCount(items,true)>=schema.MAX_ITEMS)throw Error('El taller alcanzó su capacidad de objetos interactivos.');
+     if(!normalized.canvasFormat&&schema.KIND_LIMITS[normalized.kind]&&items.filter(v=>!v.canvasFormat&&v.kind===normalized.kind&&!schema.surfaces.parseId(v.id)).length>=schema.KIND_LIMITS[normalized.kind])throw Error('Hay demasiadas pantallas o medidas en este taller.');
      if(normalized.boardId&&!this.canDrawBoard(normalized.boardId))throw Error('La pizarra no está disponible para escribir.');
      if(data.continuation===true&&!items.some(part=>schema.sameBoardStroke(part,normalized,ownerId)))throw Error('El trazo se borró mientras se dibujaba.');
      const value={...normalized,id:crypto.randomUUID(),revision:1,ownerId};items.push(value);result={id:value.id};
+     if(value.canvasFormat)this.art.activeCanvas=value.id;
+    }else if(action==='open-artwork'){
+     this.cancel();
+     const {board,strokes,target:key}=data;
+     if(!Array.isArray(strokes)||typeof key!=='string'||(board?board.id!==key:!/^ink-[a-z0-9]{1,8}$/.test(key)))throw Error('La copia no es válida.');
+     const groups=new Map(),id=crypto.randomUUID();
+     if(board){
+      const value=schema.item({...board,...data.pose});
+      if(!value.canvasFormat)throw Error('No se pudo abrir el lienzo.');
+      items.push({...value,id,ownerId,revision:1});
+     }else items=items.filter(s=>s.surface!==key);
+     for(const row of strokes){
+      const ink=schema.item(row);
+      if(ink.kind!=='stroke'||(board?ink.boardId!==key:ink.surface!==key))throw Error('Trazo de otra obra.');
+      if(board)ink.boardId=id;
+      if(ink.strokeGroup){
+       if(!groups.has(ink.strokeGroup))groups.set(ink.strokeGroup,crypto.randomUUID());
+       ink.strokeGroup=groups.get(ink.strokeGroup);
+      }
+      items.push({...ink,ownerId,id:crypto.randomUUID(),revision:1});
+     }
+     if(board)this.art.activeCanvas=id;
+     result={id};
     }else if(action==='restore-local-drawings'){
      const drawings = data.drawings;
-     if(!Array.isArray(drawings) || drawings.length > schema.MAX_ITEMS)throw Error('La copia de la pizarra no es válida.');
+     if(!Array.isArray(drawings))throw Error('La copia de la pizarra no es válida.');
      const measures=data.measures;
      if(measures!==undefined&&(!Array.isArray(measures)||measures.length>schema.KIND_LIMITS.measure||measures.some(row=>row?.kind!=='measure')))throw Error('Cotas guardadas no válidas.');
      const retained = items.filter(item=>item.kind!=='stroke'&&(measures===undefined||item.kind!=='measure'));
-     if(retained.length+drawings.length+(measures?.length||0)>schema.MAX_ITEMS)throw Error('No hay espacio para recuperar los trazos.');
+     if(schema.objectCount(retained,true)+(measures?.length||0)>schema.MAX_ITEMS)throw Error('No hay espacio para recuperar los trazos.');
+     const boards=new Set(retained.filter(i=>i.canvasFormat).map(i=>i.id));
+     for(const row of data.canvases||[]){
+      if(boards.has(row.id))continue;
+      const board=schema.item(row);
+      if(!board.canvasFormat||typeof row.id!=='string'||!/^[-\w]{1,80}$/.test(row.id)||retained.some(i=>i.id===row.id))throw Error('Lienzo guardado no válido.');
+      retained.push({...board,id:row.id,ownerId,revision:1});
+      boards.add(row.id);
+     }
      const strokes = drawings.map(row=>{
-      if(row.kind!=='stroke'||row.boardId&&!this.writableBoard(row.boardId))throw Error('La pizarra guardada no está disponible.');
+      if(row.kind!=='stroke'||row.boardId&&!boards.has(row.boardId)&&!this.writableBoard(row.boardId))throw Error('La pizarra guardada no está disponible.');
       return {...schema.savedItem(row),ownerId,id:crypto.randomUUID(),revision:1};
      });
      this.cancel();
      const dimensions=(measures||[]).map(row=>({...schema.savedItem(row),ownerId,id:crypto.randomUUID(),revision:1}));
+     if(boards.has(data.activeCanvas))this.art.activeCanvas=data.activeCanvas;
      items=retained.concat(strokes,dimensions);
     }else if(action==='restore-local-panel-poses'){
      const panels=items.filter(item=>isLocalPanel(item)&&data.panelPoses.has(item.id));
      if(!panels.length)return;
      this.cancel();
-     for(const panel of panels)Object.assign(panel,data.panelPoses.get(panel.id),{revision:panel.revision+1});
+     items=items.map(panel=>panels.includes(panel)?{...panel,...data.panelPoses.get(panel.id),revision:panel.revision+1}:panel);
     }else if(!target)throw Error('El elemento ya no existe.');
     else if(action==='edit-measure')items[index]=schema.editMeasure(target,data);
     else if(action==='edit-note')items[index]=sketch.editNote(target,data,schema.item);
     else if(action==='transform')Object.assign(target,schema.pose(data.pose),{revision:target.revision+1});
     else if(action==='navigate'){
      if(target.kind!=='browser'||target.revision!==data.expectedRevision)throw Error('El monitor cambió; vuelve a intentarlo.');
-     if(index<0&&items.length>=schema.MAX_ITEMS)throw Error('Borra algunos elementos antes de guardar otra dirección.');
+     if(index<0&&schema.objectCount(items,true)>=schema.MAX_ITEMS)throw Error('Borra algunos elementos antes de guardar otra dirección.');
      const next=schema.projectNavigation(target,data.url);
      if(index<0)items.push(next);else items[index]=next;
     }
     else if(action==='delete')items=items.filter(v=>v.id!==data.id&&v.boardId!==data.id&&!schema.sameBoardStroke(v,target));
     else if(action==='clear-board'){if(target.kind!=='board')throw Error('Selecciona una pizarra.');items=items.filter(v=>v.boardId!==data.id);}
-    if(items.reduce((n,v)=>n+(v.points?v.points.length:0),0)>schema.MAX_POINTS)throw Error('Borra algunos trazos para continuar.');result={...result,token:'local',revision:this.revision+1,items};
-    if(this.storage){try{this.storage.setItem('smarttwin-workshop:'+this.contextKey,JSON.stringify(items.filter(saveLocally)));if(result.stationPrepared)this.storage.setItem('smarttwin-workshop-station:'+this.contextKey,'1');}catch(_){ /* Keep the active workshop usable when browser storage is unavailable. */ }}
+    result={...result,token:'local',revision:this.revision+1,items};
+    if(this.storage){
+     const key=this.contextKey;
+     await this.art.persist('smarttwin-workshop:'+key,items.filter(saveLocally));
+     if(result.stationPrepared)try{this.storage.setItem('smarttwin-workshop-station:'+key,'1');}catch(_){ /* optional */ }
+    }
    }
    this.receive(result,generation,sentAt);
    if (roomId && boardChanged && generation === this.generation) {
@@ -490,8 +533,8 @@ export default class RoomWorkshop{
   if(!this.allowsMode(mode))return;
   if(this.sketchPanel)this.sketchPanel.exploring=false;
   if((mode==='draw'||mode==='erase') && this.editable){
-   const board=this.canDrawBoard(this.selectedId)?this.selected():
-    this.items.find(item=>item.kind==='board'&&this.canDrawBoard(item.id));
+   const board=this.canDrawBoard(this.selectedId)&&this.view?.nodes.has(this.selectedId)?this.selected():
+    this.items.find(item=>item.id===this.art.activeCanvas)||this.items.find(item=>item.kind==='board'&&this.canDrawBoard(item.id));
    if(board)this.selectedId=board.id;
    const bar=board && this.view?.nodes.get(board.id)?.bar;
    if(!board || bar && bar.mode!=='open')this.onRequestBoard?.();
@@ -702,8 +745,17 @@ export default class RoomWorkshop{
   await this.queue.catch(()=>{});
   if(generation!==this.generation)return;
   const owner=this.studio.client.user?.id||'local';
-  const last=this.items.slice().reverse().find(i=>i.kind==='stroke'&&!i.boardId&&i.ownerId===owner);
+  const last=this.items.slice().reverse().find(i=>i.kind==='stroke'&&!i.boardId&&i.ownerId===owner &&
+    (this.surfacePainting?!!i.surface:!i.surface));
   if(last)await this.send('delete',{id:last.id});
+ }
+ surfaceHit(controller,refresh=false){
+  if(controller?.userData?.xrDirectTouch&&controller.getTouchHit)return controller.getTouchHit();
+  if(this.ctx.vrMode&&this.xrTools.controller===controller){
+   const touch=this.xrTools.surfaceContact();
+   if(touch)return touch;
+  }
+  return this.view.ink.pick(this.controllerRay(controller),refresh);
  }
  point(controller, boardId) {
   if (this.mode === 'pen3d') {
@@ -743,17 +795,18 @@ export default class RoomWorkshop{
   }
   if(this.mode==='move'){const hit=this.hit(controller),id=hit&&this.idAt(hit.object),item=this.items.find(v=>v.id===id);if(!item)return;if(this.projectSurfaces.has(id)){this.studio.message('Mueve este panel desde el editor del escenario.');return;}const gesture=this.gesture={controller,id,item,generation:this.generation,roomId:this.roomId,waiting:true};this.selectedId=id;const r=this.controllerRay(controller);this.view.nodes.get(id).node.updateWorldMatrix(true,false);gesture.offset=new THREE.Matrix4().getInverse(r.source.matrixWorld).multiply(this.view.nodes.get(id).node.matrixWorld);this.send('lock',{id}).then(result=>{gesture.token=result.token;gesture.leaseId=result.leaseId;if(this.gesture!==gesture){this.releaseLock(gesture);return;}gesture.token=result.token;gesture.waiting=false;gesture.renew=performance.now();}).catch(e=>{if(this.gesture===gesture)this.gesture=null;this.studio.message(e.message);});return;}
   if(this.surfacePainting){
-   const hit=this.view.ink.pick(this.controllerRay(controller),true);
+   const hit=this.surfaceHit(controller,true);
    if(!hit)return;
+   this.art.target=hit.id;
    this.gesture={controller,points:[hit.local],faces:[hit.face],surface:hit.id,contact:hit,
-    pressure:this.brush==='spray'?[0]:undefined,contactTime:performance.now(),
+    pressure:this.brush==='spray'?[0]:hit.load!=null||controller.pressure!=null?[hit.load??controller.pressure]:undefined,contactTime:performance.now(),
     strokeGroup:crypto.randomUUID(),color:this.color,width:this.width,brush:this.brush,
     opacity:this.opacity,shape:'free',line:'solid',dirty:true,lastCommit:performance.now(),generation:this.generation};
    return;
   }
   const sample=this.point(controller);if(!sample)return;
   const boardId = sample.boardId;
-  if (boardId) this.selectedId = boardId;
+  if (boardId) {this.selectedId=boardId;if(this.selected()?.canvasFormat)this.art.target=boardId;}
   if(this.shape==='note'&&boardId){this.startNote(controller,sample);return;}
   const anchor=boardId?sample.point:sample;
   const q=this.ctx.camera.getWorldQuaternion(new THREE.Quaternion());
@@ -803,7 +856,7 @@ export default class RoomWorkshop{
 
  sampleStroke(g) {
   if(g.surface){
-   const hit=this.view.ink.pick(this.controllerRay(g.controller));
+   const hit=this.surfaceHit(g.controller);
    if(!hit || hit.id!==g.surface){g.contact=null;return false;}
    const last=g.contact;
    if(last){
@@ -814,7 +867,7 @@ export default class RoomWorkshop{
        last.normal.dot(hit.normal)<.1)this.flushStroke(g);
    }
    g.contact=hit;g.points.push(hit.local);g.faces.push(hit.face);g.dirty=true;
-   g.contactTime=performance.now();g.pressure?.push(0);
+   g.contactTime=performance.now();g.pressure?.push(g.brush==='spray'?0:hit.load??g.controller.pressure??.5);
    return true;
   }
   const sample=this.point(g.controller,g.boardId);
@@ -969,7 +1022,7 @@ export default class RoomWorkshop{
   const source=this.controllerRay(controller);
   let point;
   if(this.meter.active)point=this.meter.preview(controller);
-  else if(this.surfacePainting && source)point=this.view.ink.pick(source)?.world;
+  else if(this.surfacePainting)point=this.surfaceHit(controller)?.world;
   else if(this.mode==='pen3d'&&source)point=new THREE.Vector3().fromArray(this.point(controller));
   else point=(tools.contact||this.hit(controller,['draw','erase'].includes(this.mode)))?.point;
   this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color);

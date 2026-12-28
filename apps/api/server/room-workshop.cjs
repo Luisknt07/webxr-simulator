@@ -32,8 +32,6 @@ class RoomWorkshop{
  }
 
  saveItems(room, items, revision) {
-  const points = items.reduce((total, item) => total + (item.points?.length || 0), 0);
-  if (points > schema.MAX_POINTS) fail(409, 'La sala alcanzó el límite de trazos. Borra algunos para continuar.');
   const state = JSON.stringify(items), size = Buffer.byteLength(state);
   if (size > 1500000) fail(413, 'El taller supera el tamaño permitido.');
   const previous = this.db.prepare('SELECT state FROM studio_room_workshops WHERE room_id=?').get(room.id);
@@ -56,7 +54,7 @@ class RoomWorkshop{
    if (placed) Object.assign(placed, transform, {revision: placed.revision + 1});
    else {
     const count = items.filter(item => item.kind === 'browser' && !schema.surfaces.parseId(item.id)).length;
-    if (items.length >= schema.MAX_ITEMS || count >= schema.KIND_LIMITS.browser) fail(409, 'Libera una pantalla del taller antes de colocar el monitor.');
+    if (schema.objectCount(items) >= schema.MAX_ITEMS || count >= schema.KIND_LIMITS.browser) fail(409, 'Libera una pantalla del taller antes de colocar el monitor.');
     placed = {...schema.item({kind:'browser', label:'Monitor móvil de la sala', url:'smarttwin://presentation', ...transform}),
      id, ownerId:room.host_id, revision:1, showAddress:false};
     items.push(placed);
@@ -100,9 +98,9 @@ class RoomWorkshop{
   this.db.prepare('DELETE FROM studio_workshop_locks WHERE expires_at<=? OR room_id=? AND user_id IN (SELECT user_id FROM studio_members WHERE room_id=? AND (active=0 OR seen_at<? OR role=?))').run(now,room.id,room.id,now-45000,'observer');
   const lock=target&&this.db.prepare('SELECT * FROM studio_workshop_locks WHERE room_id=? AND item_id=?').get(room.id,target.id);
   const looseCount=kind=>items.filter(value=>value.kind===kind&&!schema.surfaces.parseId(value.id)).length;
-  if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');if(managesStation)return {};let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>(value.kind!=='board'||enabled.sketch)&&!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared)return {};for(const value of missing){if(items.length>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
+  if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');if(managesStation)return {};let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>(value.kind!=='board'||enabled.sketch)&&!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared)return {};for(const value of missing){if(schema.objectCount(items)>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
   }else if(data.action==='create'){
-   if(items.length>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
+   if(data.item?.kind!=='stroke'&&schema.objectCount(items)>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
    let value;try{value=schema.item(data.item);}catch(e){fail(400,e.message);}
    if(schema.KIND_LIMITS[value.kind]&&looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'La sala alcanzó el límite de pantallas o medidas para mantener un rendimiento estable.');
    if(value.boardId){
@@ -142,7 +140,7 @@ class RoomWorkshop{
     if(target.kind!=='browser')fail(400,'Selecciona un monitor web.');
     if(target.id===schema.ROOM_PRESENTATION_MONITOR_ID)fail(403,'Usa este monitor para la pantalla compartida.');
     if(target.revision!==data.expectedRevision)fail(409,'La dirección cambió; vuelve a intentarlo.','workshop_conflict');
-    if(targetIndex<0&&items.length>=schema.MAX_ITEMS)fail(409,'Libera un elemento antes de guardar otra dirección.');
+    if(targetIndex<0&&schema.objectCount(items)>=schema.MAX_ITEMS)fail(409,'Libera un elemento antes de guardar otra dirección.');
     let next;try{next=schema.projectNavigation(target,data.url);}catch(e){fail(400,e.message);}
     if(targetIndex<0)items.push(next);else items[targetIndex]=next;
    }
@@ -150,7 +148,7 @@ class RoomWorkshop{
     if(target.kind!=='browser'||target.type!=='video')fail(400,'Selecciona un video directo.');
     if(user.id!==room.host_id&&user.id!==target.ownerId)fail(403,'El creador o el autor del monitor controla el video compartido.');
     if(target.url!==data.url||target.revision!==data.expectedRevision)fail(409,'El video cambió. Vuelve a intentarlo.','workshop_conflict');
-    if(targetIndex<0&&items.length>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
+    if(targetIndex<0&&schema.objectCount(items)>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
     let playback;try{playback=schema.videoPlayback(data,now);}catch(error){fail(400,error.message);}
     const next={...target,playback,revision:target.revision+1};
     if(targetIndex<0)items.push(next);else items[targetIndex]=next;

@@ -118,7 +118,8 @@ class MuseumProgress extends SceneProgress {
     if (this.ctx.room) {
       for (const [id,pose] of Object.entries(layout)) pose.mode = workshop.view.nodes.get(id)?.bar?.mode;
     }
-    this.states.set(roomId,{layout,drawings:workshop.captureDrawings(),measures:workshop.captureMeasures()});
+    this.states.set(roomId,{layout,drawings:workshop.captureDrawings(),measures:workshop.captureMeasures(),
+      canvases:workshop.sessionItems.filter(item=>item.canvasFormat),activeCanvas:workshop.art.activeCanvas});
     if (!workshop.storage) this.pending.add(roomId);
   }
 
@@ -126,8 +127,8 @@ class MuseumProgress extends SceneProgress {
   async restorePending() {
     const {roomId,workshop} = this.ctx;
     if (!this.pending.has(roomId)) return;
-    const {drawings,measures} = this.states.get(roomId);
-    await workshop.send('restore-local-drawings',{drawings,measures});
+    const {drawings,measures,canvases,activeCanvas} = this.states.get(roomId);
+    await workshop.send('restore-local-drawings',{drawings,measures,canvases,activeCanvas});
     this.pending.delete(roomId);
   }
 
@@ -155,7 +156,7 @@ class MuseumProgress extends SceneProgress {
       await this.go(0);
       if (!current()) return;
       if (ctx.room) throw Error('No se pudo abrir el taller.');
-      await workshop.send('restore-local-drawings',{drawings:data.drawings,measures:data.measures});
+      await workshop.send('restore-local-drawings',{drawings:data.drawings,measures:data.measures,canvases:data.canvases,activeCanvas:data.activeCanvas});
       if (!current()) return;
       workshop.view.restorePanelLayout(data.layout);
       if (data.linked) {

@@ -1072,6 +1072,85 @@ test('meter measures a module, constrains the next point, restores annotations a
   assert.equal(w.captureMeasures().length,0);
  }finally{w.dispose();}
 });
+
+test('artwork keeps physical canvas dimensions, isolates copies and replays past both former ink limits',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  assert.throws(()=>schema.item({kind:'board',canvasFormat:'constructor'}));
+  for(const [key,size] of Object.entries(schema.CANVASES)){
+   await w.art.create(key);
+   const entry=w.view.nodes.get(w.selectedId);
+   const plane=entry.planes.find(p=>p.userData.workshopBoard);
+   assert.deepEqual([plane.geometry.parameters.width,plane.geometry.parameters.height],size);
+   assert.equal([...w.view.nodes.values()].filter(e=>e.item.canvasFormat).length,1);
+  }
+  const id=w.selectedId;
+  const strokes=Array.from({length:175},(_,i)=>({kind:'stroke',boardId:id,shape:'free',brush:'marker',
+   points:Array.from({length:80},(_,j)=>[j*.002,i*.001,0])}));
+  await w.send('restore-local-drawings',{drawings:strokes});
+  await w.send('create',{item:strokes[0]});
+  const {board,strokes:ink}=await w.art.snapshot(id);
+  assert.equal(ink.length,176);
+  assert.equal(schema.objectCount(w.items),5);
+  const {id:copy}=await w.send('open-artwork',{board,strokes:ink,target:id,pose:w.spawnPose()});
+  assert.notEqual(copy,id);
+  await w.undoBoard(copy);
+  assert.equal(w.items.filter(s=>s.boardId===copy).length,175);
+  assert.equal(w.items.filter(s=>s.boardId===id).length,176);
+  const other=new RoomWorkshop(f.studio,{document:f.dom,storage:{getItem:k=>f.storage.get(k)}});
+  other.syncContext();assert.equal(other.captureDrawings().length,351);other.dispose();
+ }finally{w.dispose();}
+});
+
+test('XR brush contact on a sculpture follows the physical nib and stops on lift',async()=>{
+ const f=fixture(),{w,root}=f;
+ try{
+  const hand=trackWorkshopHand(f);
+  const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshBasicMaterial());
+  mesh.position.set(0,1.4,-.5);root.add(mesh);f.scene.updateMatrixWorld(true);
+  w.setMode('pen3d');w.setBrush('oil');w.xrTools.bind(hand.controller);
+  const touch=(x,z)=>{hand.grip.position.set(x,1.4,-.5+.077+z);w.tick();};
+  touch(0,.04);assert(!w.gesture);
+  touch(0,.003);assert(w.gesture?.surface);
+  touch(.026,.002);touch(.045,-.002);
+  touch(.045,.05);await w.queue;
+  assert(!w.gesture);
+  const [ink]=w.captureDrawings();
+  assert.equal(ink.brush,'oil');assert.equal(ink.points.length,3);
+  assert(ink.points.every(p=>p[2]===0));
+  const {surfacePatch}=require('../../packages/tools/collaboration/src/SurfaceInk.js');
+  const patch=surfacePatch(mesh,ink,true);
+  const {uv,position}=patch.geometry.attributes;
+  assert.equal(uv.count,position.count);
+  for(let i=0;i<uv.count;i++){
+   assert(Math.abs(uv.getX(i)-position.getX(i)-.5)<1e-6);
+   assert(Math.abs(uv.getY(i)-position.getY(i)-.5)<1e-6);
+  }
+  patch.geometry.dispose();patch.material.dispose();
+  w.setBrush('spray');touch(0,.002);assert(!w.gesture,'The nozzle needs an explicit trigger.');
+ }finally{w.dispose();}
+});
+
+test('immersive art menu creates a portrait canvas and enforces the physical edges',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const hand=trackWorkshopHand(f);
+  w.xrTools.open('sketch');w.tick();
+  const press=key=>{
+   const r=w.xrTools.regions.find(r=>r.key===key);assert(r,key);
+   w.controlPress({object:w.xrTools.menu,uv:{x:(r.x+r.width/2)/1024,y:1-(r.y+r.height/2)/832}},hand.controller);
+  };
+  press('art');press('portrait');press('canvas');await w.queue;await flush();
+  assert.equal(w.selected().canvasFormat,'portrait');assert.equal(w.mode,'draw');
+  w.setBrush('pencil');w.xrTools.bind(hand.controller);
+  const frame=w.view.nodes.get(w.selectedId).frame;
+  const touch=x=>{hand.grip.position.copy(frame.localToWorld(new THREE.Vector3(x,.05,.037+.043+.002)));w.tick();};
+  touch(.18);assert(!w.gesture);
+  touch(.11);assert(w.gesture);touch(.12);touch(.2);await w.queue;
+  assert(!w.gesture);assert.equal(w.captureDrawings()[0].boardId,w.selectedId);
+ }finally{w.dispose();}
+});
+
 function trackWorkshopHand(f,side='left',hand=true){
  const controller=side==='left'?f.controller:new THREE.Group();
  const grip=new THREE.Group();grip.xrToolFrame=new THREE.Group();grip.add(grip.xrToolFrame);

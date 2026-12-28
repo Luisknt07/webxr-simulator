@@ -73,8 +73,8 @@ function note(d,s,x,y,scale) {
   d.restore();
 }
 
-export function paintStroke(d,s,w,h) {
-  const k=w/2.4, ky=h/1.4;
+export function paintStroke(d,s,w,h,size=[2.4,1.4]) {
+  const k=w/size[0], ky=h/size[1];
   const xy=p=>[w/2+p[0]*k,h/2-p[1]*ky];
   if(s.shape==='note') {note(d,s,...xy(s.points[0]),k);return;}
   const {points}=s,n=points.length;

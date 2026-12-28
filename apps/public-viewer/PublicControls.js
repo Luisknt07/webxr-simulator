@@ -162,7 +162,18 @@ export function mountPublicControls(browser, {
     destinations.appendChild(button);
   }
   const pen3d = byId('menu-sketch-3d'), measure = byId('menu-measure');
-  if (museum) destinations.append(pen3d,measure);
+  const artwork=document.createElement('button');
+  artwork.type='button';artwork.id='menu-artwork';artwork.textContent='Lienzos y esculturas';
+  decorateMenuAction(artwork,'edit');
+  if (museum) destinations.append(pen3d,artwork,measure);
+  else pen3d.after(artwork);
+  browser.onDispose(()=>artwork.remove());
+  listen(artwork,'click',()=>{
+    closeMenu();releaseTourInput();endFocus();
+    const w=ctx.workshop;
+    if(!w?.editable||!w.sketchEnabled||ctx.drivingVehicle)return;
+    w.setMode('pen3d');w.sketchPanel?.showArt();
+  });
   const preferences = new Map();
   const toggles = [...byId('workshop-preferences').querySelectorAll('input')];
   const preferenceKey = () => 'smarttwin-tools:' + sceneId + ':' + ctx.roomId;
@@ -182,7 +193,7 @@ export function mountPublicControls(browser, {
       box.checked = !box.disabled && !w.hiddenTools[box.name];
     }
     const linked = museum && ctx.room !== 0;
-    pen3d.hidden = !w.sketchEnabled;
+    artwork.hidden = pen3d.hidden = !w.sketchEnabled;
     measure.hidden = !w.meterEnabled;
     byId('menu-bench').hidden = linked || !w.meterEnabled;
     byId('menu-sketch').hidden = museum || !w.sketchEnabled;
@@ -406,7 +417,7 @@ export function mountPublicControls(browser, {
       button.setAttribute('aria-pressed', String(button.dataset.cameraMode === state.mode));
       button.title = state.reason || (button.dataset.cameraMode === 'drone' ? 'Volar · Q subir · E bajar' : 'Volver a caminar');
     }
-    pen3d.disabled = measure.disabled = byId('menu-sketch').disabled = byId('menu-monitor').disabled = !!ctx.drivingVehicle;
+    artwork.disabled = pen3d.disabled = measure.disabled = byId('menu-sketch').disabled = byId('menu-monitor').disabled = !!ctx.drivingVehicle;
     setMenuActionLabel(byId('menu-overview'),byId('overview').textContent);
     byId('menu-overview').setAttribute('aria-pressed', String(overview()));
   }

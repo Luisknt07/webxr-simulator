@@ -133,7 +133,22 @@ export default class WorkshopView{
  identify(node,id){node.traverse(o=>{Object.assign(o.userData,{editorRuntimeHelper:true,editorNonCollidable:true,workshopId:id});});}
  build(item){const node=new THREE.Group();node.name=item.label||({board:'Pizarra',module:'Módulo',stroke:'Trazo 3D',measure:'Medición',browser:'Navegador'})[item.kind];
   if(item.kind==='module'){const material=new THREE.MeshStandardMaterial({color:item.color,roughness:.65,metalness:.05});material.color.convertSRGBToLinear();node.add(new THREE.Mesh(new THREE.BoxBufferGeometry(...item.size),material));}
-  if(item.kind==='board'){const canvas=this.canvas(1024,1024*1.4/2.4),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
+  if(item.canvasFormat){
+   const [width,height]=item.size,aspect=width/height;
+   const pixels=(this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)>=2048?2048:1024;
+   const canvas=this.canvas(pixels*Math.min(1,aspect),pixels*Math.min(1,1/aspect));
+   canvas.isArtwork=true;
+   const texture=this.texture(canvas);
+   const face=new THREE.Mesh(new THREE.PlaneBufferGeometry(width,height),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
+   face.position.z=.037;face.userData.workshopBoard=true;
+   face.userData.spatialPanelHandle=null;
+   node.add(face);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;
+   this.block(node,[width+.025,height+.025,.035],[0,0,.015],'#49301d');
+   for(const sign of [-1,1]){
+    this.block(node,[width+.038,.018,.046],[0,sign*(height+.018)/2,.018],'#996137');
+    this.block(node,[.018,height,.046],[sign*(width+.018)/2,0,.018],'#84512d');
+   }
+  }else if(item.kind==='board'){const canvas=this.canvas(1024,1024*1.4/2.4),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
   if(item.kind==='stroke'&&!item.boardId){
    if(item.surface)this.ink.bind(node,item);
    else node.add(spatialStroke(item));
@@ -167,7 +182,7 @@ export default class WorkshopView{
   const planes = [surface,...boardTools.flatMap(tool=>tool.isGroup?tool.children:[tool])];
   if (authoredMonitor) {
    if (item.showAddress === true) address = this.browserAddress(frame, surface, item);
-  } else {
+  } else if(!item.canvasFormat) {
    if (item.kind === 'browser' && item.showAddress !== false) address = this.button(frame,item.id,'address','Dirección',.87,-.80,.62);
    const title = this.label(name,1.39,.146,512);
    title.position.set(-.505,.825,.115);
@@ -177,10 +192,11 @@ export default class WorkshopView{
    this.controls.push(title);
    planes.push(title);
   }
-  const resizeMarks = this.addCornerGrips(surface, item.kind);
+  const resizeMarks = item.canvasFormat ? null : this.addCornerGrips(surface, item.kind);
   // Keep the authored monitor's controls reachable outside its projected player and address bar.
   const bar = new spatialPanel.SpatialPanelBar({document:this.dom,frame,faces:[surface],content:frame.children.slice(),
-   title:name,width:.96,height:.146,x:.72,y:authoredMonitor ? -.825 : .825,
+   title:name,width:item.canvasFormat ? Math.min(.54,item.size[0]+.09) : .96,height:item.canvasFormat ? .082 : .146,
+   x:item.canvasFormat ? 0 : .72,y:item.canvasFormat ? item.size[1]/2+.084 : authoredMonitor ? -.825 : .825,
    z:authoredMonitor ? surface.position.z + .008 : .115,resizable:item.kind === 'browser'});
   this.controls.push(...bar.planes);
   planes.push(...bar.planes);
@@ -281,7 +297,16 @@ export default class WorkshopView{
   node.matrixWorldNeedsUpdate = true;
   if(entry.bench)placeBench(entry.bench,position,rotation,scale,surface.benchSide);
  }
- sync(items,snap=false){const ids=new Set(items.map(v=>v.id));for(const [id]of this.nodes)if(!ids.has(id))this.remove(id);const now=performance.now();
+ sync(items,snap=false){
+  // Only the canvas on the easel needs a GPU texture in individual mode.
+  if(!this.workshop.roomId){
+   const art=this.workshop.art;
+   if(art && !items.some(i=>i.id===art.activeCanvas))art.activeCanvas=items.find(i=>i.canvasFormat)?.id;
+   const hidden=new Set(items.filter(i=>i.canvasFormat&&i.id!==art?.activeCanvas).map(i=>i.id));
+   items=items.filter(i=>!hidden.has(i.id)&&!hidden.has(i.boardId));
+  }
+  const canvases=new Set(items.filter(i=>i.canvasFormat).map(i=>i.id));
+  const ids=new Set(items.map(v=>v.id));for(const [id]of this.nodes)if(!ids.has(id))this.remove(id);const now=performance.now();
   for (const item of items) {
    let entry = this.nodes.get(item.id), previous = null;
    const fields = item.kind === 'browser' ? ['url', 'startUrl', 'showGuide', 'showAddress', 'showShare', 'homeHeading', 'homeText', 'backgroundColor', 'accentColor']
@@ -289,6 +314,7 @@ export default class WorkshopView{
    if (entry && (item.kind==='measure'&&entry.revision!==item.revision || entry.item.label !== item.label || fields.some(key => entry.item[key] !== item[key]))) {
     previous = entry; this.remove(item.id); entry = null;
    }
+   if(item.boardId && canvases.has(item.boardId))continue;
    const fresh = !entry;
    if (fresh) {
     this.build(item); entry = this.nodes.get(item.id);
@@ -333,13 +359,17 @@ export default class WorkshopView{
    const signature = [background, item.pattern, ...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
    if (entry.signature === signature) continue;
    entry.signature = signature;
-   this.paintBoard(item,context,strokes,width,height);
+   if(item.canvasFormat && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
+      entry.painted.every((s,i)=>s===strokes[i] && s.shape!=='note')){
+     for(let i=entry.painted.length;i<strokes.length;i++)paintStroke(context,strokes[i],width,height,item.size);
+   }else this.paintBoard(item,context,strokes,width,height);
+   if(item.canvasFormat)entry.painted=strokes;
    if(this.previewBoard===entry)this.previewBoard=null;
    texture.needsUpdate = true;
   }
  }
  prepareInk(canvas,context){
-  if(canvas.width!==1024 || !context.setTransform || (this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)<2048)return false;
+  if(canvas.isArtwork || canvas.width!==1024 || !context.setTransform || (this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)<2048)return false;
   canvas.width=2048;canvas.height=1024;
   context.setTransform(canvas.width/canvas.workshopLogicalWidth,0,0,canvas.height/canvas.workshopLogicalHeight,0,0);
   return true;
@@ -347,7 +377,14 @@ export default class WorkshopView{
  paintBoard(item,context,strokes,width,height){
    const background = item.backgroundColor || surfaces.boardBackground;
    const color = surfaces.foregroundColor(background);
-   spatialPanel.paint(context, width, height, {fill: background + 'f3', stroke: color + '2c'});
+   if(item.canvasFormat){
+    context.fillStyle='#fffaf0';context.fillRect(0,0,width,height);
+    // Woven ground at a constant physical pitch, also rendered into the PNG.
+    const pitch=Math.max(2,width/item.size[0]*.0008);
+    context.fillStyle='rgba(110,76,32,.06)';
+    for(let x=0;x<width;x+=pitch)context.fillRect(x,0,pitch*.38,height);
+    for(let y=0;y<height;y+=pitch)context.fillRect(0,y,width,pitch*.42);
+   }else spatialPanel.paint(context, width, height, {fill: background + 'f3', stroke: color + '2c'});
    const size = surfaces.kinds.board;
    if (item.pattern === 'grid' || item.pattern === 'ruled') {
     const spacing = .1;
@@ -365,8 +402,8 @@ export default class WorkshopView{
     }
     context.stroke();
    }
-   for(const stroke of strokes)if(stroke.shape!=='note')paintStroke(context,stroke,width,height);
-   for(const stroke of strokes)if(stroke.shape==='note')paintStroke(context,stroke,width,height);
+   for(const stroke of strokes)if(stroke.shape!=='note')paintStroke(context,stroke,width,height,item.canvasFormat?item.size:undefined);
+   for(const stroke of strokes)if(stroke.shape==='note')paintStroke(context,stroke,width,height,item.canvasFormat?item.size:undefined);
  }
  visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
 
@@ -424,7 +461,7 @@ export default class WorkshopView{
    this.backing.getContext('2d').drawImage(c,0,0);
   }
   this.previewBoard=entry;
-  paintStroke(d,stroke,c.workshopLogicalWidth,c.workshopLogicalHeight);
+  paintStroke(d,stroke,c.workshopLogicalWidth,c.workshopLogicalHeight,entry.item.canvasFormat?entry.item.size:undefined);
   t.needsUpdate=true;
  }
   preview(points,color='#0cc9a2',depthTest=false){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);this.previewLine.material.depthTest=depthTest;}
@@ -540,6 +577,7 @@ export default class WorkshopView{
   if (!immersive) for (const [id, entry] of this.videos) if (entry.immersive) this.stopVideo(id);
   for (const [id, entry] of this.nodes) {
    if(entry.item.surface)continue;
+   if(entry.item.canvasFormat&&!this.workshop.roomId)entry.node.visible=this.workshop.mode!=='pen3d';
    entry.bar?.setView(true, !editing);
    if (entry.address) entry.address.visible = editing ? Boolean(entry.surface)
     : (!entry.bar || entry.bar.mode === 'open') && this.workshop.canSetAddress(entry.item);

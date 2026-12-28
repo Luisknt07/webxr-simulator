@@ -1,3 +1,4 @@
+import {formats} from './Artwork.js';
 import SketchCursor from './SketchCursor.js';
 import {paintStroke} from './SketchRender.js';
 import sketch from '../shared/sketch.cjs';
@@ -60,7 +61,7 @@ export default class SketchPanel {
         // Key releases must reach the movement controller even if focus
         // changed between pressing and releasing the key.
         if((type==='keydown'||type==='keyup') && /^(Key[WASDQE]|ShiftLeft|ShiftRight|Arrow(Left|Right|Up|Down))$/.test(e.code)){
-          if(type==='keyup' || e.target!==this.text && !this.sheet && !e.defaultPrevented)return;
+          if(type==='keyup' || e.target!==this.text && e.target!==this.artName && !this.sheet && !e.defaultPrevented)return;
         }
         e.stopPropagation();
         if(type==='keydown' && e.key==='Escape'){this.expanded=false;this.sync();}
@@ -107,8 +108,10 @@ export default class SketchPanel {
     this.done=button(header,'Terminar dibujo',()=>{this.expanded=false;workshop.setMode('select');},'close');
     this.modes=add(this.panel,'div','sk-row sk-tabs');
     this.tabs=['draw','pen3d','erase'].map((mode,i)=>button(this.modes,['Pizarra','Lápiz 3D','Borrar'][i],()=>{
-      workshop.setMode(mode);this.sync();
+      this.showArt(false);workshop.setMode(mode);this.sync();
     }));
+    this.artTab=button(this.modes,'Obras',()=>this.showArt(this.artBox.hidden));
+    this.mountArtwork();
     this.spaces=add(this.panel,'div','sk-row sk-tabs sk-space');
     this.surfaceButton=button(this.spaces,'Superficie',()=>workshop.setSurfaceMode(true));
     this.airButton=button(this.spaces,'En el aire',()=>workshop.setSurfaceMode(false));
@@ -155,6 +158,107 @@ export default class SketchPanel {
     this.drawButton.className='sk-return';
     this.sync();
   }
+  mountArtwork(){
+    const w=this.w,art=w.art;
+    const section=this.artBox=add(this.panel,'section','sk-art');
+    section.hidden=true;
+    const label=(text,tag='select')=>{
+      const row=add(section,'label','',text),input=add(row,tag);
+      input.setAttribute('aria-label',text);
+      return input;
+    };
+    add(section,'div','sk-title','Tamaño del lienzo en cm');
+    const sizes=add(section,'div','sk-sizes');
+    let format='landscape';
+    for(const [key,size] of formats){
+      const choose=button(sizes,size,()=>{
+        format=key;
+        for(const child of sizes.children)pressed(child,child===choose);
+      });
+      const symbol=add(choose,'i'),[x,y]=size.split(' × ').map(parseFloat);
+      symbol.style.width=Math.round(26*x/Math.max(x,y))+'px';
+      symbol.style.height=Math.round(26*y/Math.max(x,y))+'px';
+      choose.dataset.format=key;
+      choose.firstElementChild.textContent=x+'×'+y;
+      choose.firstElementChild.before(symbol);
+      pressed(choose,key===format);
+    }
+    const name=this.artName=label('Nombre de la obra','input');
+    name.maxLength=70;name.placeholder='Sin título';
+    const go=async fn=>{
+      if(this.working)return;
+      this.working=true;message.textContent='Preparando la obra…';
+      try{message.textContent=await fn()||'';}
+      catch(error){message.textContent=error.message;}
+      finally{this.working=false;}
+    };
+    const create=button(section,'Crear lienzo',()=>go(async()=>{
+      await art.create(format,name.value);this.showArt(false);
+    }));
+    create.className='sk-create';
+    const targets=label('Obra en esta sala');
+    const actions=add(section,'div','sk-row');
+    const use=button(actions,'Editar',()=>go(()=>{
+      if(w.items.some(i=>i.canvasFormat&&i.id===targets.value))art.focus(targets.value);
+      else{art.target=targets.value;w.setMode('pen3d');w.setSurfaceMode(true);}
+      this.showArt(false);
+    }));
+    const save=button(actions,'Guardar copia',()=>go(async()=>{
+      await art.save(targets.value,name.value);await list();
+      return 'Copia editable guardada en este navegador.';
+    }));
+    const download=button(section,'Descargar',()=>go(async()=>{
+      await art.download(targets.value,name.value);
+      return 'Descarga preparada.';
+    }));
+    const clear=button(section,'Guardar y volver al original',()=>go(async()=>{
+      await art.original(targets.value);
+      this.showArt(false);
+      w.studio.message('Pintura guardada en Mis copias. La escultura vuelve a su estado original.');
+    }));
+    const copies=label('Mis copias en este navegador');
+    const restore=button(section,'Abrir como copia',()=>go(async()=>{
+      await art.reopen(keys[copies.selectedIndex]);this.showArt(false);
+    }));
+    const message=add(section,'div','sk-hint');
+    message.setAttribute('role','status');
+    let keys=[];
+    const list=async()=>{
+      const next=await art.list();
+      keys=next;copies.replaceChildren();
+      for(const key of keys)add(copies,'option','',key[3]+' · '+new Date(key[1]).toLocaleString('es'));
+      if(!keys.length)add(copies,'option','','Aún no hay copias');
+      restore.disabled=!keys.length||!!w.roomId;
+      restore.textContent=w.roomId?'Abre tus copias en modo individual':'Abrir como copia';
+    };
+    targets.onchange=()=>{
+      const board=w.items.find(i=>i.canvasFormat&&i.id===targets.value);
+      name.value='';
+      name.placeholder='Título para el lienzo o la copia';
+      use.disabled=save.disabled=download.disabled=!targets.value;
+      clear.hidden=!!board||!targets.value||!!w.roomId;
+      download.hidden=!targets.value;
+      download.textContent=board?'Descargar PNG · 4096 px':'Descargar escultura · GLB';
+    };
+    this.refreshArt=async()=>{
+      targets.replaceChildren();
+      for(const [id,title] of art.targets())add(targets,'option','',title).value=id;
+      if(!targets.length)add(targets,'option','','Crea un lienzo o pinta una superficie').value='';
+      const current=art.current();
+      if(current&&[...targets.options].some(o=>o.value===current))targets.value=current;
+      targets.onchange();restore.disabled=true;
+      message.textContent='El PNG conserva la proporción. El GLB incluye la malla y la pintura.';
+      try{await list();}catch(_){message.textContent='No se pudo abrir la biblioteca local. Puedes descargar la obra.';}
+    };
+  }
+  showArt(open=true){
+    if(open){this.closeSheet();this.open();this.refreshArt();}
+    this.artBox.hidden=!open;
+    this.panel.classList.toggle('sk-library',open);
+    pressed(this.artTab,open);
+    this.panel.scrollTop=0;
+    this.sync();
+  }
   async run(fn){
     try{await fn();}catch(error){this.w.studio.message(error.message);}
     this.sync();
@@ -199,6 +303,7 @@ export default class SketchPanel {
     const w=this.w,wall=!!this.wall,erasing=!wall&&w.mode==='erase',note=!wall&&!erasing&&w.shape==='note';
     if(w.note&&!w.items.some(row=>row.id===w.note.id))w.note=null;
     if(!wall&&w.mode==='select')this.expanded=false;
+    if(wall||!this.expanded){this.artBox.hidden=true;this.panel.classList.remove('sk-library');pressed(this.artTab,false);}
     this.tick();
     this.nav.hidden=wall||!!this.sheet;
     if(this.expanded && this.nav.parentNode!==this.panel)this.panel.insertBefore(this.nav,this.modes);
@@ -220,7 +325,9 @@ export default class SketchPanel {
     this.drawButton.hidden=wall;
     this.status.textContent=wall?'Aerosol · Muro':erasing?'Borrador':note?'Nota':sketch.brushes[w.brush];
     this.modes.hidden=wall;this.tools.hidden=wall;this.done.hidden=wall;
-    this.tabs.forEach((el,i)=>pressed(el,['draw','pen3d','erase'][i]===w.mode));
+    this.tabs[0].querySelector('span').textContent=w.selected()?.canvasFormat?'Lienzo':'Pizarra';
+    this.tabs.forEach((el,i)=>pressed(el,this.artBox.hidden&&['draw','pen3d','erase'][i]===w.mode));
+    if(!this.artBox.hidden){this.status.textContent='Lienzos y esculturas';return;}
     this.brush();this.shape();this.line();
     this.noteBox.hidden=!note;this.style.hidden=erasing||note;
     this.spaces.hidden=wall||w.mode!=='pen3d';
@@ -274,6 +381,8 @@ export default class SketchPanel {
     stage.setAttribute('aria-label','Pizarra ampliada');
     const bar=add(stage,'div','sk-sheet-actions');
     const view=add(stage,'div','sk-paper');
+    const [width,height]=entry.item.canvasFormat?entry.item.size:[2.4,1.4];
+    canvas.style.aspectRatio=String(width/height);
     view.appendChild(canvas);
     canvas.setAttribute('aria-label','Área de dibujo');
     let zoom=1,pan=false,active=null;
@@ -281,7 +390,7 @@ export default class SketchPanel {
       const x=(view.scrollLeft+view.clientWidth/2)/view.scrollWidth;
       const y=(view.scrollTop+view.clientHeight/2)/view.scrollHeight;
       zoom=Math.max(1,Math.min(4,next));
-      canvas.style.width=Math.round(Math.min(view.clientWidth-4,(view.clientHeight-4)*12/7)*zoom)+'px';
+      canvas.style.width=Math.round(Math.min(view.clientWidth-4,(view.clientHeight-4)*width/height)*zoom)+'px';
       view.scrollLeft=x*view.scrollWidth-view.clientWidth/2;
       view.scrollTop=y*view.scrollHeight-view.clientHeight/2;
       factor.textContent=Math.round(zoom*100)+' %';
@@ -296,7 +405,7 @@ export default class SketchPanel {
     const hit=e=>{
       const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
       if(x<0||x>1||y<0||y>1)return null;
-      const point=entry.frame.position.clone().set((x-.5)*2.4,(.5-y)*1.4,.037);
+      const point=entry.frame.position.clone().set((x-.5)*width,(.5-y)*height,.037);
       return {object:face,point:entry.frame.localToWorld(point),distance:0};
     };
     const end=cancelled=>{

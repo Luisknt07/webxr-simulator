@@ -1,7 +1,11 @@
 'use strict';
 const sketch = require('./sketch.cjs');
 const surfaces = require('./workshop-surfaces.cjs');
-const MAX_ITEMS=160,MAX_POINTS=12000,MODULES={block:[1,1,1],wall:[2,2.5,.1],floor:[2,.12,2],column:[.3,2.5,.3],beam:[2,.2,.2]};
+// Object budgets cover interactive props. Ink is split into validated packets
+// for transport and undo, never counted as a prop or a finite supply of ink.
+const objectCount=(items,local=false)=>items.reduce((n,item)=>n+(item.kind==='stroke'||local&&item.canvasFormat?0:1),0);
+const CANVASES={portrait:[.3,.4],square:[.5,.5],landscape:[.8,.6],large:[.6,.8],panorama:[1.2,.6]};
+const MAX_ITEMS=160,MODULES={block:[1,1,1],wall:[2,2.5,.1],floor:[2,.12,2],column:[.3,2.5,.3],beam:[2,.2,.2]};
 const KIND_LIMITS={board:12,browser:12,facility:6,measure:40};
 const ROOM_PRESENTATION_MONITOR_ID = 'room-presentation-monitor';
 const STATION_VERSION=1,STATION_POSE={position:[-8.5,1.6,2.4],quaternion:[0,.7071067811865475,0,.7071067811865476]},BUILTIN_VIDEO='modules/logistica-industrial/practices/assets/tutorials/cedi-01-guide.mp4';
@@ -44,7 +48,14 @@ function item(input){
     out.module=input.module;out.size=vector(input.size||MODULES[out.module]);
     if(out.size.some(v=>v<.05||v>20))fail('Cada dimensión debe estar entre 0,05 y 20 metros.');
   }
-  if(input.kind==='board')out.size=[2.4,1.4,.06];
+  if(input.kind==='board'){
+    out.size=[2.4,1.4,.06];
+    if(input.canvasFormat!==undefined){
+      if(typeof input.canvasFormat!=='string'||!Object.hasOwn(CANVASES,input.canvasFormat))fail('Formato de lienzo no válido.');
+      out.canvasFormat=input.canvasFormat;
+      out.size=[...CANVASES[input.canvasFormat],.04];
+    }
+  }
   if(input.kind==='stroke'){
     out.width=input.width??.008;
     if(!Number.isFinite(out.width)||out.width<.001||out.width>.04)fail('Grosor no válido.');
@@ -182,4 +193,4 @@ function toolFeature(kind) {
  if (kind === 'measure') return 'meter';
  if (kind === 'stroke' || kind === 'board') return 'sketch';
 }
-module.exports={toolFeature,sketch,MAX_ITEMS,MAX_POINTS,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,editMeasure,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};
+module.exports={toolFeature,sketch,MAX_ITEMS,objectCount,CANVASES,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,editMeasure,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};

@@ -178,6 +178,17 @@ puntos se envían por lotes de hasta 128 muestras o cada 400 ms mientras hay
 movimiento. **Deshacer** elimina el último trazo propio de la herramienta activa
 con todos sus lotes.
 
+### Lienzos y esculturas
+
+En **Taller → Lienzos y esculturas** o **Sketch → Obras**, selecciona un tamaño en centímetros y pulsa **Crear lienzo**. Los formatos son 30 × 40, 50 × 50, 80 × 60, 60 × 80 y 120 × 60. En el taller individual solo se carga la textura del lienzo activo. Para volver a otro, selecciónalo en **Obra en esta sala** y pulsa **Editar**. La vista ampliada conserva la proporción del cuadro.
+
+Para retocar una figura elige **Lápiz 3D → Superficie**. En RV abre **Obras** en el menú de Sketch. Acerca la punta del pincel al relieve y levántala para terminar. La anchura del óleo, el pincel y el lápiz responde a una estimación del contacto de la punta. Para el aerosol usa el gatillo o el gesto de selección. El modo **En el aire** conserva los trazos espaciales por separado.
+
+- **Guardar copia** crea una versión editable en este navegador para la sala y el proyecto actuales. Abre las versiones en modo individual desde **Mis copias**. Al recuperar una escultura se guarda primero la pintura que tenga en ese momento.
+- **Guardar y volver al original** guarda la pintura de la superficie seleccionada antes de retirarla. El archivo original permanece intacto.
+- **Descargar PNG** genera una imagen plana de hasta 4096 píxeles por el lado largo. **Descargar escultura** genera un GLB de la malla elegida con el color y la pintura integrados. Utiliza una malla estática con un material y coordenadas UV sin solapamientos. La resolución depende de la textura y del dispositivo, hasta 4096 por lado. El GLB no incluye los objetos vecinos, los trazos en el aire ni el historial de edición.
+- Los trazos ya no consumen plazas de objetos. Los borradores grandes pasan a IndexedDB. Siguen aplicando el espacio del dispositivo, la memoria gráfica y, en salas compartidas, las cuotas del servidor. Descarga las obras antes de borrar los datos del sitio.
+
 ### Dibujar en ordenador y móvil
 
 Al mover el ratón o tocar la pizarra, el útil de Sketch seleccionado sustituye
