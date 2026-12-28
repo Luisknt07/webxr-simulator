@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import PracticeImmersivePages from '../../../modules/logistica-industrial/practices/ui/PracticeImmersivePages.js';
-import {captureActions} from '../../../packages/scene-capture/XRCapture.js';
+import {captureActions, xrCaptureNotes} from '../../../packages/scene-capture/XRCapture.js';
 import XRMenuLauncher from '../../../packages/navigation-ui/XRMenuLauncher.js';
 import WorkshopImmersivePages from './WorkshopImmersivePages.js';
 import {HUMAN_AVATARS} from '../../../packages/tools/collaboration/src/HumanAvatarAssets.js';
@@ -367,10 +367,9 @@ export default class ImmersiveStudioMenu {
     captureActions(this).forEach(([key,label,fn,disabled],i)=>{
       this.button(key,label,46+(i%2)*478,236+Math.floor(i/2)*120,454,94,fn,{size:27,disabled});
     });
-    this.text('Vista de un ojo · hasta 15 fps · el punto rojo indica grabación.',46,545,25,C.dim);
-    this.text('Al salir de RV puedes descargar el archivo en Cámara.',46,606,25,C.dim);
-    if(state.inRoom)this.text('Avisa a la sala. Mi voz respeta el silencio del micrófono.',46,667,25,C.dim);
-    this.text(short(state.recordingReason||state.message,66),46,745,23,C.accent);
+    xrCaptureNotes.forEach((line,i)=>this.text(line,46,526+i*52,25,i<2?'#ffdf9b':C.dim));
+    if(state.inRoom)this.text('Avisa a la sala. Mi voz respeta el silencio del micrófono.',46,745,25,C.dim);
+    this.text(short(state.recordingReason||state.message,66),46,810,23,C.accent);
   }
   paintAccount() {
     const register = this.page === 'register';

@@ -17,6 +17,11 @@ export default class SceneCaptureToolbar {
         this.document = options.document || (typeof document !== 'undefined' ? document : null);
         this.window = options.window || (this.document && this.document.defaultView) || (typeof window !== 'undefined' ? window : {});
         if (!(options.controller instanceof SceneCaptureController) && (!options.controller || !options.controller.subscribe || !options.controller.onCapture)) throw new Error('Se necesita un controlador de captura.');
+        // Use device identity for copy and legacy imports only. Tab capture
+        // continues to depend on the browser's recording capabilities.
+        const nav=this.window.navigator;
+        this.mobile=!!nav?.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(nav?.userAgent || '') ||
+            (nav?.platform==='MacIntel' && nav.maxTouchPoints>1);
         this.controller = options.controller; this.root = null; this.listeners = []; this.url = null; this.disposed = false; this.epoch = null;
     }
     _element(tag, className, text) {
@@ -206,7 +211,7 @@ export default class SceneCaptureToolbar {
         });
         this.root.appendChild(this.previewButton);
         this.root.appendChild(this.downloadLink);
-        this.root.appendChild(this.openButton);
+        if (this.mobile) this.root.appendChild(this.openButton);
         this.status = this._element('span', 'scene-capture-status'); this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite'); this.status.setAttribute('aria-atomic', 'true'); this.root.appendChild(this.status);
         // Keep keyboard and pointer actions local to prevent shortcuts from moving
         // a vehicle; the native button activation/focus behavior stays intact.
@@ -315,7 +320,9 @@ export default class SceneCaptureToolbar {
             button.setAttribute('aria-pressed',String(!!value));
             if (button.textContent!==label) button.textContent=label;
         }
+        const mobileLimit=this.mobile && deviceVideo && !clip;
         const hint = clip ? 'Monitor · '+clip.file.name.slice(0,58)+' · Solo en este dispositivo.'
+            : mobileLimit ? 'La grabación 3D no incluye YouTube ni su audio. Para capturarlos, prueba el grabador de pantalla del celular con el audio interno activado.'
             : this.linked ? 'La galería reproduce la escena 3D. Abre el mismo vídeo aquí para ver YouTube con Internet.'
             : devicePhoto ? (this.mode==='monitors'
             ? 'Sin menús. Toca la esquina superior derecha para recuperarlos.'
@@ -328,6 +335,7 @@ export default class SceneCaptureToolbar {
         if (this.hint.textContent !== note) this.hint.textContent = note;
         const share = tabMode ? 'Comparte esta pestaña' + (!photo && this.tabSound ? ' con audio. ' : '. ') : '';
         const steps = clip ? 'El vídeo empezará al pulsar Grabar. Al detenerlo volverá el reproductor de YouTube.'
+            : mobileLimit && this.linked ? 'Con Internet, puedes volver a ver YouTube al abrir la grabación aquí.'
             : this.linked ? 'Para incluir el monitor y su audio en la galería, elige el archivo original.'
             : devicePhoto ? 'Prepara la vista y haz una captura de pantalla con los botones de tu dispositivo.'
             : share + (photo ? 'Encuadra y pulsa el icono de cámara.' : 'Pulsa Grabar cuando estés listo y Detener para guardar.');
@@ -379,7 +387,7 @@ export default class SceneCaptureToolbar {
         if (this.status.textContent !== text) this.status.textContent = text;
         this.downloadLink.hidden = !this.url || state.busy;
         this.previewButton.hidden = !this.saved || !!state.busy || photo || !!state.xr;
-        this.openButton.hidden = photo || !!state.busy || !!state.xr;
+        this.openButton.hidden = !this.mobile || photo || !!state.busy || !!state.xr;
         if (state.busy || state.xr) this.closePreview?.();
         this.status.hidden = !text; this.status.title = text;
         this.root.dataset.error = String(!!this.error);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {captureActions} from '../scene-capture/XRCapture.js';
+import {captureActions, xrCaptureNotes} from '../scene-capture/XRCapture.js';
 import XRMenuLauncher from './XRMenuLauncher.js';
 
 const W=1024,H=960;
@@ -123,7 +123,7 @@ export default class XRSceneMenu {
         return;
       }
       const state=ctx.sceneCapture.getState();
-      this.wrap('Vista de un ojo, hasta 15 fps. El punto rojo indica grabación. Al salir de RV puedes descargar el archivo en Cámara.',640,27);
+      xrCaptureNotes.forEach((line,i)=>this.text(line,46,548+i*53,25,i<2?'#ffdf9b':'#c1e4e6'));
       this.wrap(state.recordingReason||state.message,780,24);
     }else if(this.page==='navigation') {
       this.button('movement',ctx.studioLocomotion==='teleport'?'Movimiento: solo teletransporte':'Movimiento: caminar y teletransporte',42,270,940,98,()=>{ctx.studioLocomotion=ctx.studioLocomotion==='teleport'?'smooth':'teleport';});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {captureActions,xrCaptureNotes} from '../../packages/scene-capture/XRCapture.js';
 import PracticeWarehouseTerminal from '../../modules/logistica-industrial/practices/configurable/runtime/PracticeWarehouseTerminal.js';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three');
@@ -8,7 +9,7 @@ const source=file=>fs.readFileSync(file,'utf8').replace(/^import .*;\r?\n/gm,'')
 const Events=new Function(source('packages/render-three/src/EventDispatcher.js').replace('default class EventDispatcher','return class EventDispatcher'))();
 const Ray=new Function('THREE','EventDispatcher',source('packages/render-three/src/RayControl.js').replace('default class RayControl','return class RayControl'))(THREE,Events);
 const Launcher=new Function('THREE',source('packages/navigation-ui/XRMenuLauncher.js').replace('default class XRMenuLauncher','return class XRMenuLauncher'))(THREE);
-const Menu=new Function('THREE','XRMenuLauncher','textKeyboard',source('packages/navigation-ui/XRSceneMenu.js').replace('default class XRSceneMenu','return class XRSceneMenu'))(THREE,Launcher,require('../../packages/navigation-ui/spatial-keyboard.cjs'));
+const Menu=new Function('THREE','XRMenuLauncher','textKeyboard','captureActions','xrCaptureNotes',source('packages/navigation-ui/XRSceneMenu.js').replace('default class XRSceneMenu','return class XRSceneMenu'))(THREE,Launcher,require('../../packages/navigation-ui/spatial-keyboard.cjs'),captureActions,xrCaptureNotes);
 const vec=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 function fixture(){
  const scene=new THREE.Scene(),rig=new THREE.Group(),camera=new THREE.PerspectiveCamera();scene.add(rig);rig.add(camera);camera.position.set(0,1.65,0);scene.updateMatrixWorld(true);
@@ -28,6 +29,17 @@ function fixture(){
  const dispose=()=>{menu.dispose();ray.dispose();beam.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});ctx.assets.beam_tex.dispose();};
  return{ctx,menu,ray,scene,rig,camera,session,controls,calls,canvases,step,toggle,click,hand,finger,aim,dispose};
 }
+
+test('immersive camera explains YouTube and the headset recorder alongside its own controls',()=>{
+ const f=fixture();
+ try{
+  f.ctx.sceneCapture={getState:()=>({canRecord:true,canPhoto:true,message:''})};
+  assert(f.menu.open('capture'));
+  const labels=f.menu.canvas.text.map(row=>row.text).join(' ');
+  assert.match(labels,/YouTube no se muestra en RV.*audio.*grabador del visor/);
+  assert(f.menu.regions.some(r=>r.key==='xr-video'));
+ }finally{f.dispose();}
+});
 
 test('each hand visibly highlights its exact menu region and a steady hover reuses the canvas without repeated uploads',()=>{
  const f=fixture();try{assert(f.menu.open());for(const [index,key]of [[0,'guide'],[1,'controls']]){const r=f.menu.regions.find(row=>row.key===key);f.aim(index,f.menu.mesh,(r.x+r.w/2)/1024,1-(r.y+r.h/2)/960);}f.step();assert.equal(f.menu.hovers.get(f.controls[0].controller),'guide');assert.equal(f.menu.hovers.get(f.controls[1].controller),'controls');const texture=f.menu.texture,canvas=f.menu.canvas;f.step();const version=texture.version;for(let i=0;i<20;i++)f.step();assert.equal(texture.version,version);assert.equal(f.menu.texture,texture);assert.equal(f.menu.canvas,canvas);f.menu.close();assert.equal(f.menu.hovers.size,0);}finally{f.dispose();}

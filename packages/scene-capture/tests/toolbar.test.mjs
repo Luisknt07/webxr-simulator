@@ -32,14 +32,14 @@ class Element {
 }
 const walk=node=>[node,...node.children.flatMap(walk)];
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture() {
+function fixture(navigator={}) {
     const document={createElement:tag=>new Element(tag,document)},host=document.createElement('div'),urls=[],revoked=[],subscribers=new Set(),captureListeners=new Set(),calls=[];
     let state={phase:'idle',busy:false,canPhoto:true,canRecord:true,photoPending:false,recording:false,preparing:false,elapsedMs:0,blockedReason:'',recordingReason:'',message:'',epoch:0,recordingFormat:'MP4'};
     const emit=patch=>{state={...state,...patch}; for(const fn of subscribers)fn(state);};
     const result={kind:'photo',blob:new Blob(['frame'],{type:'image/png'}),filename:'smarttwin-escenario.png',width:1600,height:1000};
     const controller={getState:()=>state,subscribe(fn){subscribers.add(fn);fn(state);return()=>subscribers.delete(fn);},onCapture(fn){captureListeners.add(fn);return()=>captureListeners.delete(fn);},
         capturePhoto(){calls.push('photo');emit({photoPending:true,canPhoto:false});return Promise.resolve(result);},startRecording(){calls.push('start');emit({phase:'recording',recording:true,canRecord:false});return Promise.resolve();},stopRecording(){calls.push('stop');emit({phase:'stopping',recording:false});return Promise.resolve(result);},cancel(){calls.push('cancel');emit({phase:'idle',recording:false,preparing:false,canRecord:true,epoch:state.epoch+1});},dispose(){calls.push('dispose-controller');}};
-    const window={URL:{createObjectURL(blob){assert(blob instanceof Blob);const url='blob:test-'+urls.length;urls.push(url);return url;},revokeObjectURL(url){revoked.push(url);}}};
+    const window={navigator,URL:{createObjectURL(blob){assert(blob instanceof Blob);const url='blob:test-'+urls.length;urls.push(url);return url;},revokeObjectURL(url){revoked.push(url);}}};
     Object.setPrototypeOf(window,new Element('window',document));
     const toolbar=new SceneCaptureToolbar({document,window,controller,onInteract:()=>calls.push('interact')}); toolbar.mount(host);
     return {document,window,host,toolbar,controller,emit,state:()=>state,urls,revoked,calls,subscribers,captureListeners,result,publish:value=>{for(const fn of captureListeners)fn(value);}};
@@ -137,6 +137,36 @@ test('the camera has distinct photo and video settings and waits for a second ac
     t.dispose();assert(!f.document.body.children.length);
 });
 
+test('desktop video offers regular recording without legacy file conversion, even on a touch PC',()=>{
+    for (const canIncludeMenus of [true,false]) {
+        const f=fixture({userAgent:'Windows NT',maxTouchPoints:10}), t=f.toolbar;
+        f.emit({canPrepareScreen:true,canIncludeMenus,canComposite:true});
+        t.videoTab.click();
+        assert(!walk(t.root).includes(t.openButton) && t.openButton.hidden);
+        assert.doesNotMatch(t.root.textContent,/strec|grabador de pantalla del celular/i);
+        assert(!t.recordButton.hidden && !t.recordButton.disabled);
+        if (canIncludeMenus) assert(!t.modes.hidden && !t.monitorButton.hidden);
+        t.dispose();
+    }
+});
+
+test('mobile screen recorder advice only applies to video without tab capture',()=>{
+    for (const nav of [{platform:'MacIntel',maxTouchPoints:5},{userAgentData:{mobile:true}}]) {
+        const f=fixture(nav), t=f.toolbar;
+        f.emit({canPrepareScreen:true,canIncludeMenus:false});
+        t.photoTab.click();
+        assert.doesNotMatch(t.hint.textContent,/grabador de pantalla/);
+        t.videoTab.click();
+        assert.match(t.hint.textContent,/grabador de pantalla del celular/);
+        f.emit({canIncludeMenus:true,canComposite:true});
+        assert.doesNotMatch(t.hint.textContent,/grabador de pantalla/);
+        f.emit({xr:true,canIncludeMenus:false});
+        assert(t.openButton.hidden);
+        assert.doesNotMatch(t.hint.textContent,/grabador de pantalla/);
+        t.dispose();
+    }
+});
+
 test('phone photo controls can hide and restore menus, video never opens a system recording guide',()=>{
     const f=fixture(), t=f.toolbar, body=f.document.body=f.document.createElement('body'), classes=new Set();
     body.classList={add:k=>classes.add(k),remove:k=>classes.delete(k)};
@@ -161,14 +191,15 @@ test('phone photo controls can hide and restore menus, video never opens a syste
 });
 
 test('mobile recording uses the simulator shutter, stop button and on-device playback',()=>{
-    const f=fixture(),t=f.toolbar,starts=[];
+    const f=fixture({userAgent:'Android'}),t=f.toolbar,starts=[];
     f.document.body=f.document.createElement('body');
     f.controller.startRecording=(...args)=>starts.push(args);
     f.controller.monitorTarget=()=>({item:{url:'x'}});
     f.emit({canPrepareScreen:true,canIncludeMenus:false,canComposite:true,canNarrate:true});
     t.videoTab.click();assert(!t.recordButton.disabled && !t.clipButton.hidden);
     assert(!t.openButton.hidden && t.previewButton.hidden);
-    assert.match(t.hint.textContent,/galería.*YouTube.*Internet/);
+    assert.match(t.hint.textContent,/YouTube ni su audio.*grabador de pantalla del celular.*audio interno/);
+    assert.match(t.steps.textContent,/Internet/);
     t.recordButton.click();assert.deepEqual(starts[0][3],{manual:true,replay:true});
     f.emit({busy:true,preparing:true,framing:true,captureKind:'video',linked:true,canRecord:false});
     assert.equal(t.framing.confirm.textContent,'Grabar');
@@ -197,7 +228,7 @@ test('mobile recording uses the simulator shutter, stop button and on-device pla
 });
 
 test('an original video can be reused for multiple takes but never after the monitor URL changes',()=>{
-    const f=fixture(), t=f.toolbar, target={item:{url:'source'}}, file={name:'Mi vídeo.mp4'};
+    const f=fixture({userAgent:'iPhone'}), t=f.toolbar, target={item:{url:'source'}}, file={name:'Mi vídeo.mp4'};
     f.controller.monitorTarget=()=>target;
     const create=f.document.createElement;
     let picker, call;
@@ -209,6 +240,7 @@ test('an original video can be reused for multiple takes but never after the mon
     t.clipButton.click();picker.files=[file];picker.fire('change');
     assert(t.modes.hidden && !t.soundRow.hidden && t.sourceButton.hidden);
     assert.match(t.hint.textContent,/Mi vídeo/);
+    assert.doesNotMatch(t.hint.textContent,/grabador de pantalla/);
     t.recordButton.click();
     assert.equal(call[1],false);
     assert.equal(call[2].monitorSound,true);

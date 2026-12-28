@@ -50,6 +50,15 @@ export function releasePublicMirror(ctx) {
     delete ctx.recordingDot;
 }
 
+// The headset mirror contains one rendered eye. Web players are removed
+// in immersive mode, so a system recorder cannot add a hidden iframe.
+export const xrCaptureNotes = Object.freeze([
+    'YouTube no se muestra en RV y su audio tampoco se graba.',
+    'Para grabar lo que ves, usa el grabador del visor si está disponible.',
+    'Vista de un ojo · Hasta 15 fps · El punto rojo indica grabación.',
+    'Al salir de RV, descarga el archivo desde Cámara.'
+]);
+
 export function captureActions(menu) {
     const ctx=menu.ctx, capture=ctx.sceneCapture;
     if(!capture) return [];
