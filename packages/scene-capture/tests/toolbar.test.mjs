@@ -10,6 +10,13 @@ class Element {
     get firstElementChild() { return this.children[0]; }
     get textContent() { return this._text+this.children.map(row=>row.textContent).join(''); }
     appendChild(node) { node.parentNode=this; this.children.push(node); return node; }
+    insertBefore(node,before) {
+        node.parentNode?.removeChild(node);
+        if (before===null) return this.appendChild(node);
+        const index=this.children.indexOf(before);
+        assert(index>=0);
+        this.children.splice(index,0,node);node.parentNode=this;return node;
+    }
     removeChild(node) { this.children=this.children.filter(row=>row!==node); node.parentNode=null; }
     setAttribute(name,value) { this.attributes.set(name,String(value)); }
     getAttribute(name) { return this.attributes.get(name); }
@@ -62,7 +69,7 @@ test('valid captures download locally and retain a manual link with bounded obje
     assert.equal(f.toolbar.downloadLink.hidden,false); assert.equal(f.toolbar.downloadLink.href,'blob:test-0'); assert.equal(f.toolbar.downloadLink.download,'smarttwin-escenario.png'); assert.equal(f.toolbar.downloadLink.clicks,1);
     assert.equal(f.toolbar.downloadLink.textContent,'Descargar foto'); assert.match(f.toolbar.downloadLink.getAttribute('aria-label'),/1600 por 1000/);
     f.publish({...f.result,kind:'video',filename:'video.webm'}); assert.deepEqual(f.revoked,['blob:test-0']); assert.equal(f.toolbar.downloadLink.textContent,'Descargar vídeo');
-    assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Preparar vídeo');
+    assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Grabar vídeo');
     f.publish({...f.result,kind:'video',mimeType:'video/mp4;codecs=avc1',filename:'video.mp4'});
     assert.equal(f.toolbar.downloadLink.textContent,'Descargar MP4');
     f.emit({epoch:1,message:'Proyecto cambiado.'}); assert.deepEqual(f.revoked,['blob:test-0','blob:test-1','blob:test-2']); assert.equal(f.toolbar.downloadLink.hidden,true); assert.equal(f.toolbar.downloadLink.href,undefined);
@@ -142,26 +149,59 @@ test('phones frame monitors or menus with system capture and never silently expo
     assert(classes.has('scene-device-clean'));assert.equal(body.children.length,1);
     t.framing.restoreButton.click();assert(!classes.size);assert(!body.children.length);
     t.videoTab.click();t.menusButton.click();
-    assert.match(t.steps.textContent,/Grabar pantalla/);
-    assert.equal(t.videoTab.captureLabel.textContent,'Vídeo');
+    assert.match(t.screenSteps.textContent,/Grabar pantalla/);
+    assert.equal(t.videoTab.captureLabel.textContent,'Vídeo · MP4');
     assert(t.soundRow.hidden);
-    t.recordButton.click();assert(!classes.size);
+    t.screenButton.click();assert(!classes.size);
     assert.equal(f.calls.filter(c=>c==='prepare').length,2);
     assert(!f.calls.includes('photo')&&!f.calls.includes('start'));
-    t.sourceButton.click();
-    assert(t.modes.hidden && !t.fields.hidden);
-    assert.match(t.hint.textContent,/vídeos web quedan fuera/);
-    t.sourceButton.click();t.monitorButton.click();t.recordButton.click();assert(classes.size);
+    assert(t.sourceButton.hidden && !t.fields.hidden);
+    assert.match(t.steps.textContent,/Sin YouTube/);
+    t.monitorButton.click();t.screenButton.click();assert(classes.size);
     f.window.fire('keydown',{key:'Escape'});assert(!classes.size);
-    t.recordButton.click();f.emit({epoch:1});assert(!classes.size);
+    t.screenButton.click();f.emit({epoch:1});assert(!classes.size);
     f.window.navigator.userAgent='iPhone';
     f.emit({canRecord:false,recordingReason:'Sin codificador.'});
-    assert.match(t.steps.textContent,/Centro de control/);
-    assert(t.sourceButton.hidden && !t.recordButton.disabled && t.status.hidden);
-    t.recordButton.click();assert(classes.size);
+    assert.match(t.screenSteps.textContent,/Centro de control/);
+    assert(t.recordButton.hidden && !t.screenButton.disabled && t.status.hidden);
+    t.screenButton.click();assert(classes.size);
     f.emit({xr:true});assert(!classes.size && t.modes.hidden);
-    f.emit({xr:false});t.recordButton.click();assert(classes.size);
+    f.emit({xr:false});t.screenButton.click();assert(classes.size);
     t.dispose();assert(!classes.size);assert(!body.children.length);
+});
+
+test('phone video immediately offers a real recorder and a separate OS screen action',()=>{
+    const f=fixture(),t=f.toolbar, starts=[];
+    f.document.body=f.document.createElement('body');
+    f.controller.startRecording=(...args)=>starts.push(args);
+    f.emit({canPrepareScreen:true,canIncludeMenus:false,canComposite:true,canNarrate:true});
+    t.videoTab.click();
+    assert(!t.recordButton.hidden && !t.recordButton.disabled && !t.actions.hidden);
+    assert.equal(t.recordButton.textContent,'Grabar vídeo 3D');
+    assert(!t.screenButton.hidden && !t.modes.hidden && t.sourceButton.hidden);
+    assert(t.root.children.indexOf(t.actions)<t.root.children.indexOf(t.content));
+    assert(!t.soundRow.hidden && !t.micButton.hidden && t.soundButton.hidden);
+    t.menusButton.click();
+    t.quality.value='uhd';t.micButton.click();t.recordButton.click();
+    assert.deepEqual(starts,[['uhd',false,{tabSound:false,voices:false,microphone:true},{manual:true}]]);
+    f.emit({busy:true,preparing:true,framing:true,captureKind:'video',canRecord:false});
+    assert(t.screenButton.hidden && t.modes.hidden);
+    assert.equal(t.framing.confirm.textContent,'Grabar');
+    f.emit({preparing:false,framing:false,recording:true});
+    assert(!t.indicator.hidden && !t.recordButton.hidden && !t.recordButton.disabled);
+    assert.equal(t.indicator.textContent,'Detener');
+    assert.equal(t.recordButton.textContent,'Detener');
+    t.indicator.click();assert(f.calls.includes('stop'));
+    f.emit({busy:false,phase:'idle',canRecord:true});
+    assert(!t.recordButton.hidden && !t.screenButton.hidden);
+    t.photoTab.click();
+    assert(!t.sourceButton.hidden && t.screenButton.hidden && t.recordButton.hidden);
+    assert(t.root.children.indexOf(t.content)<t.root.children.indexOf(t.fields));
+    t.sourceButton.click();assert(!t.fields.hidden && t.modes.hidden);
+    t.videoTab.click();assert(!t.recordButton.hidden && !t.screenButton.hidden);
+    f.emit({canIncludeMenus:true});t.recordButton.click();
+    assert.equal(starts.at(-1)[1],'monitors');assert(t.screenButton.hidden);
+    t.dispose();
 });
 
 test('only two tab modes, defaulting to monitors for photos and videos with a device fallback',()=>{
