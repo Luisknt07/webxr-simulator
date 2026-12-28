@@ -1,7 +1,7 @@
 // Screen-space tools share one high-DPI surface, including on the enlarged
 // sheet. The local origin is always the nib, hook or eraser contact point.
 const tipX=14,tipY=106;
-function paintTool(canvas,kind,ink){
+function paintTool(canvas,kind,ink,load){
   const d=canvas.getContext('2d');
   d.setTransform(2,0,0,2,0,0);
   d.clearRect(0,0,152,144);
@@ -50,8 +50,14 @@ function paintTool(canvas,kind,ink){
     box(0,-12,42,6,'#36a997',1);box(0,-5,42,2,'#53626c');
   }else if(kind==='spray'){
     d.rotate(-.61);
-    // Narrow end of the spray cone touches the canvas.
-    for(let i=0;i<30;i++)disk(i*.86,Math.sin(i*13)*i*.17,.6+i*.02,ink);
+    // Show the mist only while spraying. Leave the contact point visible.
+    if(load){
+      const plume=d.createLinearGradient(0,0,26,0);
+      plume.addColorStop(0,ink+'00');plume.addColorStop(1,ink+'99');
+      shape(plume,0,-7*load,26,-1,26,1,0,7*load);
+    }else{
+      disk(0,0,2.4,'#fff');disk(0,0,1.5,ink);
+    }
     box(26,-6,9,12,dark,2);box(26,-3,4,6,ink);
     shape(steel,34,-6,41,-13,44,-13,44,13,41,13,34,6);
     box(42,-14,57,28,gradient(-14,28,'#769196','#eef4ed','#98a8aa','#32424f'),4);
@@ -67,6 +73,8 @@ function paintTool(canvas,kind,ink){
       for(const x of [99,104])box(x,-5,1,10,'#4b535a99');
       box(107,-4.4,9,8.8,'#ef8989',2);
     }else if(kind==='brush'||kind==='oil'){
+      d.save();
+      d.scale(1-.14*load,.68+.64*load);
       if(kind==='oil'){
         box(0,-6,24,12,'#814925',2);box(0,-6,14,12,ink,1);
         for(let i=-4;i<6;i+=2)box(0,i,16,1,'#fff5');
@@ -74,7 +82,8 @@ function paintTool(canvas,kind,ink){
         shape('#643121',0,0,15,-5.4,24,-4,24,4,15,5.4);
         shape(ink,0,0,13,-4.9,11,0,15,5.2);
       }
-      box(22,-5,18,10,steel,1);box(24,-5,1,10,'#252f36');box(37,-5,1,10,'#252f36');
+      d.restore();
+      box(20,-5,20,10,steel,1);box(24,-5,1,10,'#252f36');box(37,-5,1,10,'#252f36');
       shape(gradient(-5,10,'#094536','#62bd9e','#117659','#0f423b'),40,-4.5,64,-5,112,-2,116,0,112,2,64,5,40,4.5);
     }else{
       const broad=kind==='highlight';
@@ -142,8 +151,12 @@ export default class SketchCursor{
       this.hide();this.target=target;target.classList.add('sk-tool-target');
       w.dom.body.classList.add('sk-tool-visible');el.hidden=false;
     }
-    if(this.key!==kind+ink){
-      this.key=kind+ink;el.dataset.tool=kind;paintTool(el,kind,ink);
+    const g=w.gesture;
+    const level=kind==='spray'?(g?.spread?.at(-1)??(p?.down?1:0)):
+      kind==='oil'||kind==='brush'?g?.pressure?.at(-1)??0:0;
+    const load=Math.round(level*12)/12;
+    if(this.key!==kind+ink+load){
+      this.key=kind+ink+load;el.dataset.tool=kind;paintTool(el,kind,ink,load);
     }
     let x=p?.x,y=p?.y;
     const snap=(kind==='tape' && this.snapped) || (locked && p?.virtual);

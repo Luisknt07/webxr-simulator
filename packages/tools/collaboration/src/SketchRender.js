@@ -30,7 +30,8 @@ function path(stroke,pen) {
   return result;
 }
 function weight(stroke,index,count) {
-  const force=stroke.pressure ? .35+.95*stroke.pressure[index] : 1;
+  if(sketch.flexible(stroke.brush)&&stroke.pressure)return stroke.width*sketch.footprint(stroke.brush,stroke.pressure[index]);
+  const force=stroke.pressure&&stroke.brush!=='spray' ? .35+.95*stroke.pressure[index] : 1;
   const taper=stroke.brush==='brush' && stroke.shape==='free' && count>2 ?
     .38+.62*Math.min(1,index/3,(count-1-index)/3) : 1;
   return stroke.width*force*taper;
@@ -73,6 +74,87 @@ function note(d,s,x,y,scale) {
   d.restore();
 }
 
+// Smooth the centre and the contact radius together. One filled silhouette
+// avoids darker joints where individual mouse events would otherwise overlap.
+function bristles(d,s,k,xy){
+  const oil=s.brush==='oil',pencil=s.brush==='pencil';
+  const samples=s.points.map((p,i)=>[...xy(p),Math.max(.22,k*weight(s,i,s.points.length)*.5)]);
+  const pts=[samples[0]];
+  for(let i=1;i<samples.length-1;i++){
+    const a=samples[i-1],b=samples[i],c=samples[i+1];
+    const x=b[0]-a[0],y=b[1]-a[1],u=c[0]-b[0],v=c[1]-b[1];
+    if(x*u+y*v<=0){pts.push(b);continue;}
+    const q=mix(b,a,Math.min(.5,.012*k/Math.hypot(x,y)));
+    const r=mix(b,c,Math.min(.5,.012*k/Math.hypot(u,v)));
+    pts.push(q,mix(mix(q,b,.5),mix(b,r,.5),.5),r);
+  }
+  pts.push(samples.at(-1));
+  const normals=pts.map(([x,y,r],i)=>{
+    const a=pts[i-1]||pts[i],b=pts[i+1]||pts[i];
+    const dx=b[0]-a[0],dy=b[1]-a[1],h=Math.hypot(dx,dy)||1;
+    return [-dy*r/h,dx*r/h];
+  });
+  const edge=(i,t)=>[pts[i][0]+normals[i][0]*t,pts[i][1]+normals[i][1]*t];
+  d.beginPath();
+  for(let i=0;i<pts.length;i++){
+    const [x,y,r]=pts[i];
+    if(i&&i<pts.length-1&&normals[i-1][0]*normals[i+1][0]+normals[i-1][1]*normals[i+1][1]<0){
+      d.moveTo(x+r,y);d.arc(x,y,r,0,Math.PI*2);
+    }
+    if(!i)continue;
+    d.moveTo(...edge(i-1,1));d.lineTo(...edge(i-1,-1));
+    d.lineTo(...edge(i,-1));d.lineTo(...edge(i,1));
+  }
+  d.globalAlpha=opacity(s)*(oil ? .96:pencil ? .8:.86);
+  d.fill();
+  if(pencil)return;
+  d.lineCap='butt';
+  const rng=random(),count=oil?20:12;
+  for(let j=0;j<count;j++){
+    const offset=(j/(count-1)-.5)*1.92;
+    d.beginPath();
+    for(let i=0;i<pts.length;i++){
+      const p=edge(i,offset+.012*Math.sin(i*.32+j));
+      d[i?'lineTo':'moveTo'](...p);
+    }
+    d.lineWidth=Math.max(.25,Math.min(k*s.width*.018,1.8)*(.5+rng()));
+    d.strokeStyle=j%3?'#281605':'#fff3d9';
+    d.globalAlpha=opacity(s)*(oil ? .07+.12*rng():.035+.058*rng());
+    d.stroke();
+  }
+}
+
+// Integrate soft atomised pigment over travelled distance, not event count.
+// The gradient is evaluated at export resolution as well as during painting.
+function mist(d,s,k,xy){
+  const stamp=(x,y,r,dose)=>{
+    r=Math.max(.5,r);
+    const gradient=d.createRadialGradient(x,y,0,x,y,r);
+    for(const t of [0,.12,.24,.36,.48,.6,.72,.84,1]){
+      const a=t===1?0:1-Math.exp(-opacity(s)*dose*Math.exp(-4.4*t*t));
+      gradient.addColorStop(t,s.color+Math.round(a*255).toString(16).padStart(2,'0'));
+    }
+    d.fillStyle=gradient;d.fillRect(x-r,y-r,r*2,r*2);
+  };
+  d.globalAlpha=1;
+  const coords=s.points.map(xy),radius=i=>s.width*k*.5*(s.spread?.[i]??1);
+  const start=s.pressure?.[0]||0;
+  if(coords.length===1||start)stamp(...coords[0],radius(0),.38+5.2*start);
+  let budget=4800;
+  for(let i=1;i<coords.length;i++){
+    const [x,y]=coords[i-1],dx=coords[i][0]-x,dy=coords[i][1]-y;
+    const span=Math.hypot(dx,dy),r0=radius(i-1),r1=radius(i);
+    const count=Math.min(Math.ceil(budget/(coords.length-i)),Math.max(1,Math.ceil(span/Math.max(.45,(r0+r1)*.105))));
+    budget-=count;
+    const p=s.pressure?.[i]??.18;
+    for(let j=0;j<count;j++){
+      const t=(j+.5)/count,r=r0+(r1-r0)*t;
+      stamp(x+t*dx,y+t*dy,r,(.46+5*Math.min(.62,p))*span/(count*r*.845));
+    }
+    if(p>.62)stamp(...coords[i],r1,(p-.62)*11);
+  }
+}
+
 export function paintStroke(d,s,w,h,size=[2.4,1.4]) {
   const k=w/size[0], ky=h/size[1];
   const xy=p=>[w/2+p[0]*k,h/2-p[1]*ky];
@@ -86,7 +168,9 @@ export function paintStroke(d,s,w,h,size=[2.4,1.4]) {
   d.setLineDash?.(dash.map(x=>x*k));
   d.lineDashOffset=-(s.phase||0)*k;
   d.lineWidth=s.width*k;
-  if(s.brush==='spray') {
+  if(s.brush==='spray'&&!dash.length&&d.createRadialGradient){
+    mist(d,s,k,xy);
+  }else if(s.brush==='spray') {
     d.globalAlpha*=.65;
     aerosol(s,5500,(p,span,rng)=>{
       const [x,y]=xy(p),angle=rng()*Math.PI*2,r=rng()*span*k*.65;
@@ -95,32 +179,12 @@ export function paintStroke(d,s,w,h,size=[2.4,1.4]) {
     });
   } else if(n===1) {
     d.beginPath();d.arc(...xy(points[0]),weight(s,0,n)*k/2,0,Math.PI*2);d.fill();
-  } else if(s.brush==='oil' && !dash.length) {
-    // A loaded base and parallel, tapered bristle tracks. Keep the same
-    // seeded fibres when previewing, reopening or replaying a stroke.
-    const samples=path(s),rng=random();
-    const coords=samples.map(xy);
-    const normals=coords.map((p,i)=>{
-      const a=coords[i-1]||p,b=coords[i+1]||p,x=b[0]-a[0],y=b[1]-a[1],l=Math.hypot(x,y)||1;
-      return [-y/l,x/l];
-    });
-    for(let j=-1;j<16;j++){
-      const offset=j<0?0:(j/15-.5)*.95;
-      d.strokeStyle=j<0?s.color:j%3?'#281605':'#fff3d9';
-      d.lineWidth=Math.max(.18,s.width*k*(j<0?1:.02+.04*rng()));
-      d.globalAlpha=opacity(s)*(j<0?.94:.06+.18*rng());
-      d.beginPath();
-      for(let i=0;i<coords.length;i++){
-        const p=coords[i],r=offset*k*weight(s,i,coords.length);
-        d[i?'lineTo':'moveTo'](p[0]+normals[i][0]*r,p[1]+normals[i][1]*r);
-      }
-      d.stroke();
-    }
-  } else if((s.pressure||s.brush==='brush')&&!dash.length && s.brush!=='highlight'){
-    const samples=path(s);
-    for(let i=1;i<samples.length;i++){
-      d.lineWidth=k*weight(s,i,samples.length);
-      d.beginPath();d.moveTo(...xy(samples[i-1]));d.lineTo(...xy(samples[i]));d.stroke();
+  } else if(sketch.flexible(s.brush)&&!dash.length) {
+    bristles(d,s,k,xy);
+  } else if(s.pressure&&!dash.length && s.brush!=='highlight'){
+    for(let i=1;i<n;i++){
+      d.lineWidth=k*weight(s,i,n);
+      d.beginPath();d.moveTo(...xy(points[i-1]));d.lineTo(...xy(points[i]));d.stroke();
     }
   } else {
     d.beginPath();
@@ -154,7 +218,7 @@ function segments(s,emit) {
     const a=points[i-1],b=points[i],length=distance(a,b);
     if(length<.00001)continue;
     const w=weight(s,i,points.length);
-    if(!dash.length){emit(a,b,w);continue;}
+    if(!dash.length){emit(a,b,w,weight(s,i-1,points.length));continue;}
     let offset=0;
     while(offset<length && count++<2600) {
       const end=Math.min(length,offset+left);
@@ -196,17 +260,18 @@ export function spatialStroke(s) {
   if(spray)aerosol(s,8000,(p,w,rng)=>{
     for(const value of p)vertices.push(value+(rng()+rng()-1)*w*.7);
   });
-  else segments(s,(a,b,w)=>{
+  else segments(s,(a,b,w,startWidth=w)=>{
     axis.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
     const base=vertices.length/3;
     axis.normalize();
     u.set(0,0,1);
     if(Math.abs(axis.z)>.96)u.set(0,1,0);
     u.cross(axis).normalize();v.crossVectors(axis,u);
-    const end=w*.42,thick=s.brush==='highlight' ? .22 :1;
-    for(const [point,sign] of [[a,-1],[b,1]]){
+    const thick=s.brush==='highlight' ? .22 :1;
+    for(const [point,sign,diameter] of [[a,-1,startWidth],[b,1,w]]){
+      const end=diameter*.42;
       for(let i=0;i<sides;i++){
-        const angle=i*2*Math.PI/sides,r=Math.cos(angle)*w*.5,t=Math.sin(angle)*w*.5*thick;
+        const angle=i*2*Math.PI/sides,r=Math.cos(angle)*diameter*.5,t=Math.sin(angle)*diameter*.5*thick;
         vertices.push(point[0]+u.x*r+v.x*t,point[1]+u.y*r+v.y*t,point[2]+u.z*r+v.z*t);
       }
       vertices.push(point[0]+axis.x*sign*end,point[1]+axis.y*sign*end,point[2]+axis.z*sign*end);

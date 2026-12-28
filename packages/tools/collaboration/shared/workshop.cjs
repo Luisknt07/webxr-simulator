@@ -58,7 +58,7 @@ function item(input){
   }
   if(input.kind==='stroke'){
     out.width=input.width??.008;
-    if(!Number.isFinite(out.width)||out.width<.001||out.width>.04)fail('Grosor no válido.');
+    if(!Number.isFinite(out.width)||out.width<.001||out.width>sketch.maxWidth(input.brush))fail('Grosor no válido.');
     if(input.surface!==undefined || input.faces!==undefined){
       if(input.boardId!==undefined || typeof input.surface!=='string' || !/^ink-[a-z0-9]{1,8}$/.test(input.surface) ||
          !Array.isArray(input.faces) || input.faces.length>256 || input.faces.length!==input.points?.length ||

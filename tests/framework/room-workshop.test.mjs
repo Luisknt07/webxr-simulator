@@ -884,6 +884,61 @@ test('Sketch captures small pen movements between frames, keeps pressure and gro
  }finally{w.dispose();}
 });
 
+test('brush pressure follows speed and wheel without broad caps or repeated tips at packet seams',async()=>{
+ const f=fixture(),w=f.w;
+ try{
+  const {id}=await w.create('board'),entry=w.view.nodes.get(id),object=entry.planes.find(o=>o.userData.workshopBoard);
+  const hit=x=>({object,point:entry.frame.localToWorld(new THREE.Vector3(x,0,.037))});
+  w.stationAction('draw',id);w.setBrush('brush');
+  const drag=w.pointerStroke(null,hit(0),{pointerType:'mouse',timeStamp:0,pressure:.5},false);
+  for(let i=1;i<=12;i++)drag.move(hit(i*.006),{timeStamp:i*35});
+  const g=w.gesture;
+  assert(g.pressure[0]<.08 && g.pressure.at(-1)>.8);
+  for(let i=13;i<=23;i++)drag.move(hit(i*.006),{timeStamp:420+(i-12)*3});
+  assert(g.pressure.at(-1)<.4);
+  for(let j=0;j<7;j++)assert(g.dynamics.wheel(g,-100));
+  for(let i=24;i<=35;i++)drag.move(hit(i*.006),{timeStamp:453+(i-23)*3});
+  assert(g.pressure.at(-1)>.85);
+  g.lastCommit-=500;
+  for(let i=36;i<=47;i++)drag.move(hit(i*.006),{timeStamp:453+(i-23)*3});
+  await drag.end(false);await w.queue;
+  const [a,b]=w.captureDrawings();
+  assert.equal(a.pressure.at(-1),b.pressure[0]);
+  assert(a.pressure.at(-1)>.85&&b.pressure.at(-1)<.05);
+  await w.undoInk();assert.equal(w.captureDrawings().length,0);
+ }finally{w.dispose();}
+});
+
+test('stylus inclination narrows the same load and only spray accumulates over time',async()=>{
+ const f=fixture(),w=f.w;
+ try{
+  const {id}=await w.create('board'),entry=w.view.nodes.get(id),object=entry.planes.find(o=>o.userData.workshopBoard);
+  const hit=x=>({object,point:entry.frame.localToWorld(new THREE.Vector3(x,0,.037))});
+  w.stationAction('draw',id);w.setBrush('oil');
+  const drag=w.pointerStroke(null,hit(0),{pointerType:'pen',pressure:.1},false);
+  drag.move(hit(.04),{pressure:.85,tiltX:0});
+  drag.move(hit(.08),{pressure:.85,tiltX:65});
+  const g=w.gesture;
+  assert(g.pressure[2]<g.pressure[1]*.6);
+  const before=g.pressure.slice();
+  g.contactTime=performance.now()-900;w.tick();
+  assert.deepEqual(g.pressure,before);
+  drag.move(hit(.12),{pressure:.8});await drag.end(false);await w.queue;
+  w.setBrush('spray');w.width=.24;
+  const can=w.pointerStroke(null,hit(.14),{pointerType:'mouse'},false);
+  w.gesture.contactTime-=900;w.tick();
+  assert.equal(w.gesture.pressure[0],1);
+  w.gesture.dynamics.wheel(w.gesture,100);can.move(hit(.19),{});
+  await can.end(false);await w.queue;
+  const spray=w.captureDrawings().at(-1);
+  assert.equal(spray.width,.24);assert(spray.spread[1]<spray.spread[0]);
+  assert.equal(spray.pressure[0],1);
+  for(const invalid of [{width:.241},{brush:'oil'},{spread:[1]},{spread:[1,Infinity]},{spread:[1,1.2]}]){
+   assert.throws(()=>schema.savedItem({...spray,...invalid}));
+  }
+ }finally{w.dispose();}
+});
+
 test('Sketch paints on contact by default, separates gaps and undoes one continuous gesture',async()=>{
  const {w,root}=fixture();
  try{
@@ -1161,6 +1216,29 @@ function trackWorkshopHand(f,side='left',hand=true){
  f.ray.controllers=f.ray.controllers.filter(r=>r.controller!==controller).concat(row);
  return {controller,grip,row};
 }
+test('XR spray fan responds to the nozzle distance and the trigger controls the flow',async()=>{
+ const f=fixture(),{w,root}=f;
+ try{
+  const {grip,row,controller}=trackWorkshopHand(f,'left',false);
+  row.inputSource.gamepad={buttons:[{value:.45,pressed:true}]};
+  const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshBasicMaterial());
+  mesh.position.set(0,1.6,-.5);root.add(mesh);
+  grip.position.set(0,1.52,-.34);f.scene.updateMatrixWorld(true);
+  w.setMode('pen3d');w.setBrush('spray');w.xrTools.bind(controller);w.tick();
+  w.press(controller);
+  const g=w.gesture;
+  assert(g?.surface&&g.spread[0]<.6);
+  assert.equal(g.dynamics.valve,.45);
+  grip.position.set(.04,1.52,.07);controller.position.x=.04;
+  row.inputSource.gamepad.buttons[0].value=.9;
+  w.tick();assert(g.spread.at(-1)>1);assert.equal(g.dynamics.valve,.9);
+  await w.release(controller);await w.queue;
+  const [s]=w.captureDrawings();
+  assert.equal(s.spread.length,s.points.length);
+  assert(s.spread.at(-1)>s.spread[0]);
+ }finally{w.dispose();}
+});
+
 test('XR instruments keep the physical grip at the active hand for all tools and cancel on tracking loss',async()=>{
  const f=fixture(),{w}=f;
  try{

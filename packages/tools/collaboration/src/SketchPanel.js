@@ -45,13 +45,23 @@ function range(root,label,min,max,step,onchange) {
   slider.setAttribute('aria-label',label);
   slider.oninput=()=>onchange(Number(slider.value));
   const value=add(row,'output');
-  return (n,suffix)=>{slider.value=n;value.textContent=n+suffix;};
+  return (n,suffix,limit=max,name=label)=>{
+    if(slider.max!==String(limit))slider.max=limit;
+    if(row.firstChild.nodeValue!==name){row.firstChild.nodeValue=name;slider.setAttribute('aria-label',name);}
+    slider.value=n;value.textContent=n+suffix;
+  };
 }
 const pressed=(el,on)=>el.setAttribute('aria-pressed',String(on));
 export default class SketchPanel {
   constructor(workshop) {
     this.w=workshop;this.dom=workshop.dom;
     this.cursor=new SketchCursor(this);
+    this.wheel=e=>{
+      const g=workshop.gesture;
+      if(e.ctrlKey||e.metaKey||!g?.dynamics?.wheel(g,e.deltaY*(e.deltaMode?40:1)))return;
+      e.preventDefault();e.stopPropagation();
+    };
+    this.dom.defaultView.addEventListener('wheel',this.wheel,{capture:true,passive:false});
     this.wallWidth=12;this.wallOpacity=1;
     this.root=add(this.dom.body,'aside','st-sketch');
     this.root.hidden=true;
@@ -343,11 +353,19 @@ export default class SketchPanel {
     this.color.value=color;this.hex.textContent=color.toUpperCase();
     this.swatches.forEach(el=>{el.hidden=note?!sketch.papers.includes(el.title):sketch.papers.includes(el.title);pressed(el,el.title===color);});
     const width=wall?this.wallWidth:Math.round(w.width*1000),opacity=wall?this.wallOpacity:w.opacity;
-    this.width(width,wall?'':' mm');this.opacity(Math.round(opacity*100),' %');
+    this.width(width,wall?'':' mm',wall?40:1000*sketch.maxWidth(w.brush),!wall&&w.brush==='spray'?'Abanico':'Grosor');this.opacity(Math.round(opacity*100),' %');
     this.drawSample(wall?'spray':w.brush,wall||w.surfacePainting?'solid':w.line,color,width,opacity);
     this.tip.textContent=erasing?'Pasa sobre un trazo o nota para borrar.':note?'Toca para colocar. Arrastra para mover.':
       wall?'Arrastra para pintar el muro.':w.surfacePainting?'Pinta sobre el objeto. Si sales del contorno, se corta el trazo.':
       w.mode==='pen3d'?'Ajusta la distancia y dibuja en el aire.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para colocar la forma.';
+    if(!wall&&!note&&!erasing&&(w.surfacePainting||w.shape==='free')){
+      const mouse=!this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches;
+      if(w.brush==='spray'&&(w.surfacePainting||w.mode==='draw')){
+        this.tip.textContent='Mantén para cargar color. Pasa rápido para difuminar.'+(mouse?' Gira la rueda al pintar para abrir o cerrar el abanico.':'');
+      }else if(sketch.flexible(w.brush)){
+        this.tip.textContent='Despacio engrosa, rápido afina. El lápiz digital responde a presión e inclinación.'+(mouse?' Gira la rueda al pintar para regular la presión.':'');
+      }
+    }
     if(this.exploring){
       this.tip.textContent='Puedes cambiar de ángulo sin dejar trazos. Elige Dibujar para volver a usar la herramienta.';
     }else if(this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches){
@@ -360,7 +378,8 @@ export default class SketchPanel {
     const points=Array.from({length:44},(_,i)=>[i*.05-1.075,Math.sin(i/6)*.036,0]);
     const h=500*1.4/2.4;
     d.save();d.translate(0,32-h/2);
-    paintStroke(d,{brush,line,color,width:width*.003,opacity,points,shape:'free'},500,h);
+    const pressure=sketch.flexible(brush)?points.map((_,i)=>Math.sin(Math.PI*i/(points.length-1))**1.3):undefined;
+    paintStroke(d,{brush,line,color,width:brush==='spray'?Math.min(.3,width*(this.wall ? .006:.00145)):width*.003,opacity,points,pressure,shape:'free'},500,h);
     d.restore();
   }
   closeSheet() {
@@ -439,5 +458,5 @@ export default class SketchPanel {
     };
     fit(1);this.sync();
   }
-  dispose(){this.closeSheet();this.cursor.dispose();this.dom.body.classList.remove('sketch-active');this.root.remove();}
+  dispose(){this.dom.defaultView.removeEventListener('wheel',this.wheel,true);this.closeSheet();this.cursor.dispose();this.dom.body.classList.remove('sketch-active');this.root.remove();}
 }

@@ -1,3 +1,4 @@
+import BrushDynamics from './BrushDynamics.js';
 import Artwork from './Artwork.js';
 import WorkshopXRTools from './WorkshopXRTools.js';
 import WorkshopMeasure from './WorkshopMeasure.js';
@@ -635,29 +636,34 @@ export default class RoomWorkshop{
   }).finally(() => { gesture.erasing = null; });
  }
  pointerStroke(controller,hit,event,space) {
-  const pen=event?.pointerType==='pen';
-  const pointer={userData:{panelPointer:true},getTouchHit:()=>hit,pressure:pen?event.pressure:undefined};
+  const pointer={userData:{panelPointer:true},device:event?.pointerType||'mouse',getTouchHit:()=>hit};
+  BrushDynamics.pointer(pointer,event);
   if(space)pointer.sketchRay=hit.clone();
   this.press(pointer);
   return {
    move:(next,e)=>{
     const g=this.gesture;
     if(!g||g.controller!==pointer||g.finishing)return;
-    if(pen && e?.pressure>0)pointer.pressure=e.pressure;
+    const before=pointer.sampleTime,load=pointer.pressure;
+    BrushDynamics.pointer(pointer,e);
+    const time=pointer.sampleTime,force=pointer.pressure;
     if(space){
      const ray=pointer.sketchRay;
      if(g.surface && g.contact){
       // Recast intermediate rays, never interpolate a line through the relief.
       const reach=ray.origin.distanceTo(g.contact.world);
       const travel=ray.origin.distanceTo(next.origin)+reach*ray.direction.distanceTo(next.direction);
-      const steps=Math.min(12,Math.ceil(travel/Math.max(.004,g.width*.4)));
+      const steps=Math.min(24,Math.ceil(travel/Math.min(.026,Math.max(.003,g.width*.32))));
       for(let i=1;i<steps;i++){
        const t=1/(steps-i+1);
+       if(before!=null&&time!=null)pointer.sampleTime=before+(time-before)*i/steps;
+       if(load!=null&&force!=null)pointer.pressure=load+(force-load)*i/steps;
        ray.origin.lerp(next.origin,t);
        ray.direction.lerp(next.direction,t).normalize();
        this.trackInk(g);
       }
      }
+     pointer.sampleTime=time;pointer.pressure=force;
      ray.copy(next);
     }
     else hit=next?.object.userData.workshopBoard && (!controller || this.controlsState.isSelectable(next,controller))?next:null;
@@ -691,7 +697,7 @@ export default class RoomWorkshop{
   if(key==='close')this.paletteBoard=null;
   if(key==='brush')this.setBrush(cycle(Object.keys(sketch.brushes),this.brush));
   if(key==='shape')this.setShape(cycle(Object.keys(sketch.shapes).filter(id=>this.mode!=='pen3d'||id!=='note'),this.shape));
-  if(key==='width')this.width=cycle([.001,.002,.004,.008,.012,.02,.03,.04],this.width);
+  if(key==='width')this.width=cycle(this.brush==='spray'?[.01,.03,.06,.11,.16,.20,.24]:[.001,.002,.004,.008,.012,.02,.03,.04],this.width);
   if(key==='opacity')this.opacity=cycle([.25,.5,.75,1],this.opacity);
   if(key==='line')this.line=cycle(Object.keys(sketch.lines),this.line);
   if(key==='color'){
@@ -772,7 +778,7 @@ export default class RoomWorkshop{
   const id = hit && this.idAt(hit.object);
   if (!id || boardId && id !== boardId || !this.canDrawBoard(id)) return null;
   const entry = this.view.nodes.get(id);
-  return {point: entry.frame.worldToLocal(hit.point.clone()).setZ(0).toArray(), boardId: id};
+  return {point: entry.frame.worldToLocal(hit.point.clone()).setZ(0).toArray(), boardId: id,load:hit.load,incidence:hit.incidence,world:hit.point};
  }
  press(controller){
   if(!this.ctx.vrMode&&this.sketchPanel?.exploring)return;
@@ -799,9 +805,9 @@ export default class RoomWorkshop{
    if(!hit)return;
    this.art.target=hit.id;
    this.gesture={controller,points:[hit.local],faces:[hit.face],surface:hit.id,contact:hit,
-    pressure:this.brush==='spray'?[0]:hit.load!=null||controller.pressure!=null?[hit.load??controller.pressure]:undefined,contactTime:performance.now(),
     strokeGroup:crypto.randomUUID(),color:this.color,width:this.width,brush:this.brush,
     opacity:this.opacity,shape:'free',line:'solid',dirty:true,lastCommit:performance.now(),generation:this.generation};
+   BrushDynamics.begin(this.gesture,hit,this.ctx.vrMode?this.xrTools:null);
    return;
   }
   const sample=this.point(controller);if(!sample)return;
@@ -816,6 +822,7 @@ export default class RoomWorkshop{
    brush:this.brush,line:this.line,shape:this.shape,opacity:this.opacity,dirty:true,
    pressure:controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
    color:this.color,width:this.width,lastCommit:performance.now(),generation:this.generation};
+  BrushDynamics.begin(this.gesture,sample,this.ctx.vrMode?this.xrTools:null);
  }
  releaseLock(gesture){if(gesture.id&&gesture.roomId&&gesture.token)this.studio.client.request('POST','/rooms/'+encodeURIComponent(gesture.roomId)+'/workshop',{action:'release',id:gesture.id,token:gesture.token}).catch(()=>{});}
  endPanelGesture(controller,cancelled=false){
@@ -859,22 +866,30 @@ export default class RoomWorkshop{
    const hit=this.surfaceHit(g.controller);
    if(!hit || hit.id!==g.surface){g.contact=null;return false;}
    const last=g.contact;
+   let travel=0;
    if(last){
     const delta=hit.world.clone().sub(last.world);
-    if(delta.length()<Math.min(.0015,g.width*.13))return true;
+    travel=delta.length();
+    const step=g.spread?Math.min(.016,g.width*(g.spread.at(-1)||1)*.115):Math.min(.0015,g.width*.13);
+    if(travel<step){g.dynamics?.stationary(g,hit);return true;}
     // Break at a silhouette, sudden depth change or a disconnected face.
     if(delta.length()>.12 || Math.abs(delta.dot(last.normal))>Math.max(.005,delta.length()*.72) ||
        last.normal.dot(hit.normal)<.1)this.flushStroke(g);
    }
+   if(g.points.length)this.splitInk(g);
+   g.dynamics?.add(g,hit,g.points.length?travel:0,this.ctx.vrMode?this.xrTools:null);
    g.contact=hit;g.points.push(hit.local);g.faces.push(hit.face);g.dirty=true;
-   g.contactTime=performance.now();g.pressure?.push(g.brush==='spray'?0:hit.load??g.controller.pressure??.5);
    return true;
   }
   const sample=this.point(g.controller,g.boardId);
   if(!sample)return false;
   const point=g.boardId?sample.point:sample, points=g.points, last=points[points.length-1];
   const min=g.finishing ? .00015 :this.ctx.vrMode ? .0012 :.00045;
-  if(last && sketch.distance(last,point)<min && g.shape!=='note')return true;
+  const travel=last?sketch.distance(last,point):0;
+  if(last && travel<(g.spread?Math.max(min,g.width*(g.spread.at(-1)||1)*.055):min) && g.shape!=='note'){
+   g.dynamics?.stationary(g,sample);
+   return true;
+  }
   if(g.shape==='note'){
    const next=sketch.notePoint(point.map((v,i)=>v+g.offset[i]));
    if(sketch.distance(next,last)>.0001){g.points=[next];g.dirty=true;}
@@ -882,11 +897,18 @@ export default class RoomWorkshop{
    g.points=sketch.outline(g.shape,g.anchor,point,g.right,g.up);
    g.dirty=true;
   } else {
-   points.push(point);
-   if(g.pressure)g.pressure.push(g.controller.pressure);
+   if(last)this.splitInk(g);
+   g.dynamics?.add(g,sample,travel,this.ctx.vrMode?this.xrTools:null);
+   g.points.push(point);
+   if(g.pressure&&!g.dynamics)g.pressure.push(g.controller.pressure);
    g.dirty=true;
   }
   return true;
+ }
+ splitInk(g){
+  // Wait for the next real sample before splitting. Stopping on a boundary
+  // must still leave room for a tapered end or a stationary spray.
+  if(g.points.length>=128||g.points.length>2&&performance.now()-g.lastCommit>400)this.flushStroke(g,true);
  }
  trackInk(g){
   if(g.erase){this.eraseBoardAt(g);return;}
@@ -896,18 +918,20 @@ export default class RoomWorkshop{
    }
    return;
   }
-  if(g.shape==='free'&&(g.points.length>=128||g.points.length>1&&performance.now()-g.lastCommit>400))this.flushStroke(g,true);
  }
  flushStroke(g,keepEndpoint=false) {
-  const {points,boardId,strokeGroup,color,width,seeded,brush,shape,line,opacity,pressure,phase}=g;
+  g.dynamics?.finish(g,keepEndpoint);
+  const {points,boardId,strokeGroup,color,width,seeded,brush,shape,line,opacity,pressure,spread,phase}=g;
+  if(spread)g.spread=keepEndpoint?[spread.at(-1)]:[];
   g.points=keepEndpoint?[points[points.length-1]]:[];
-  if(pressure)g.pressure=keepEndpoint?[pressure[pressure.length-1]]:[];
+  if(pressure)g.pressure=keepEndpoint?[spread?0:pressure[pressure.length-1]]:[];
   g.seeded=keepEndpoint;
   g.lastCommit=performance.now();
   const faces=g.faces;
   if(g.surface)g.faces=keepEndpoint?[faces[faces.length-1]]:[];
   if(!points.length||points.length===1&&(!boardId&&!g.surface||seeded))return;
   const item={kind:'stroke',color,width,points,boardId,strokeGroup,brush,shape,line,opacity,pressure,phase,position:[0,0,0],quaternion:[0,0,0,1]};
+  if(spread)item.spread=spread;
   if(g.surface){item.surface=g.surface;item.faces=faces;}
   if(line!=='solid')for(let i=1;i<points.length;i++)g.phase=(g.phase||0)+sketch.distance(points[i-1],points[i]);
   this.send('create',{item,continuation:Boolean(g.partSaved)}).catch(error=>{
@@ -1000,11 +1024,7 @@ export default class RoomWorkshop{
   if(this.panelGesture){if(this.panelGesture.gesture)this.panelGesture.update(this.panelGesture.gesture.input,this.ctx.camera);else this.panelGesture=null;}if(now-(this.lastCursorTime||0)>(this.meter.active?55:33)){this.lastCursorTime=now;this.updateCursor();}const g=this.gesture;if(!g||g.finishing)return;const data=ray&&(ray.controllers||[]).find(v=>v.controller===g.controller);if(data&&(data.enabled===false||g.controller.visible===false||data.inputSource&&data.inputSource.hand&&!(g.controller.userData.xrHandContact&&g.controller.userData.xrHandContact.valid))){this.cancel();return;}
   if(g.id){if(g.waiting)return;const r=this.controllerRay(g.controller),entry=this.view.nodes.get(g.id);if(!r||!entry)return;const matrix=r.source.matrixWorld.clone().multiply(g.offset),p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();matrix.decompose(p,q,scale);if(p.distanceTo(r.origin)>15)return;if(this.grid){p.toArray().forEach((v,i)=>p.setComponent(i,Math.round(v/this.grid)*this.grid));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');q.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.round(e.y/(Math.PI/12))*Math.PI/12);}entry.node.position.copy(p);entry.node.quaternion.copy(q);this.offsetStationPanel(g.item,p,-1);this.publishVisual(g,p,q,now);if(g.roomId&&!g.sending&&now-(g.lastSent||0)>160){g.lastSent=now;g.sending=this.send('transform',{id:g.id,token:g.token,expectedRevision:g.item.revision,pose:{position:p.toArray(),quaternion:q.toArray()}}).then(()=>{if(g.generation===this.generation)g.item=this.items.find(v=>v.id===g.id)||g.item;}).catch(e=>{this.studio.message(e.message);this.cancel();}).finally(()=>g.sending=null);}if(now-g.renew>2000){g.renew=now;this.send('lock',{id:g.id,token:g.token}).catch(e=>{this.studio.message(e.message);this.cancel();});}return;}
   if(!g.controller?.userData.panelPointer)this.trackInk(g);
-  // A stationary spray saturates the contact point without adding duplicate vertices.
-  if(g.surface && g.contact && g.pressure?.length){
-   const last=g.pressure.length-1,flow=Math.min(1,Math.floor((performance.now()-g.contactTime)/100)/8);
-   if(flow>g.pressure[last]){g.pressure[last]=flow;g.dirty=true;g.seeded=false;}
-  }
+  g.dynamics?.hold(g,now,this.ctx.vrMode?this.xrTools:null);
   if(g.dirty){this.view.previewInk(g);g.dirty=false;}
  }
  updateCursor(){

@@ -142,6 +142,15 @@ export default class WorkshopXRTools {
     this.closed.set(c,true);
     return true;
   }
+  trigger(c){
+    if(c?.userData?.xrDirectTouch)return;
+    const button=this.rows.find(r=>r.controller===owner(c))?.inputSource?.gamepad?.buttons?.[0];
+    if(button?.value>0)return Math.min(button.value,1);
+  }
+  sprayDistance(c,sample){
+    const tip=this.tip(c);
+    if(tip&&sample?.world)return tip.distanceTo(sample.world);
+  }
   // Direct writing has a small contact threshold and a separate lift threshold.
   // A tracked nib never extrapolates a line through the back of the board.
   boardContact(){
@@ -160,7 +169,9 @@ export default class WorkshopXRTools {
       if(grip.z<=0)continue;
       const point=p.clone().setZ(0).applyMatrix4(surface.matrixWorld);
       if(w.ctx.collisionWorld?.rayBlocked?.(this.origin,point,{ignore:[surface,this.controller]}))continue;
-      return {object:surface,point,distance:this.origin.distanceTo(point)};
+      const incidence=(grip.z-p.z)/(grip.distanceTo(p)||1);
+      const load=THREE.Math.clamp((.006-p.z)/.016,0,1);
+      return {object:surface,point,distance:this.origin.distanceTo(point),load,incidence};
     }
   }
   // Contact starts in the last 6 mm of the nib. Cast from the handle side
@@ -174,7 +185,10 @@ export default class WorkshopXRTools {
     const gap=origin.distanceTo(hit.world)-.022;
     if(gap>(this.contactToken ? .014 : .006))return;
     // Estimate bristle compression from tip penetration, not headset force.
-    if(['brush','oil','pencil'].includes(this.kind))hit.load=THREE.Math.clamp(.55-gap/.024,.18,1);
+    if(sketch.flexible(this.kind)){
+      hit.incidence=-hit.normal.dot(direction);
+      hit.load=THREE.Math.clamp((.006-gap)/.016,0,1);
+    }
     return hit;
   }
   direct(){
@@ -375,9 +389,10 @@ export default class WorkshopXRTools {
         },!note&&w.shape===key]));
         row(384,Object.entries(sketch.lines).map(([key,label])=>[key,label,()=>{w.line=key;},w.line===key]));
       }
-      const adjust=(field,amount)=>{w[field]=Math.round(1000*THREE.Math.clamp(w[field]+amount,field==='width' ? .001 :.1,field==='width' ? .04 :1))/1000;};
-      row(476,[['thinner','− 1 mm',()=>adjust('width',-.001)],['width',Math.round(w.width*1000)+' mm',()=>w.sketchSetting('width',board)],
-        ['thicker','+ 1 mm',()=>adjust('width',.001)],['lighter','− 10 %',()=>adjust('opacity',-.1)],['opacity',Math.round(w.opacity*100)+' %',()=>w.sketchSetting('opacity',board)],
+      const spray=w.brush==='spray',step=spray ? .01:.001;
+      const adjust=(field,amount)=>{w[field]=Math.round(1000*THREE.Math.clamp(w[field]+amount,field==='width' ? .001 :.1,field==='width' ? sketch.maxWidth(w.brush) :1))/1000;};
+      row(476,[['thinner',spray?'− 10 mm':'− 1 mm',()=>adjust('width',-step)],['width',Math.round(w.width*1000)+' mm',()=>w.sketchSetting('width',board)],
+        ['thicker',spray?'+ 10 mm':'+ 1 mm',()=>adjust('width',step)],['lighter','− 10 %',()=>adjust('opacity',-.1)],['opacity',Math.round(w.opacity*100)+' %',()=>w.sketchSetting('opacity',board)],
         ['darker','+ 10 %',()=>adjust('opacity',.1)]]);
       const swatches=note?sketch.papers:sketch.colors;
       for(let i=0;i<swatches.length;i+=8)row(568+i/8*68,swatches.slice(i,i+8).map(color=>[color,'',()=>{if(note)w.paper=color;else w.color=color;},color===(note?w.paper:w.color),color]),58);

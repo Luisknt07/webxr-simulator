@@ -38,6 +38,24 @@ test('surface ink hits only the visible face, works without UVs, and clips to ac
   assert.equal(ink.pick(ray()),undefined);
 });
 
+test('the UV bake and the live surface use matching, continuously varying widths and spray fan',()=>{
+  const {mesh,ink,stroke}=fixture();
+  mesh.geometry.setAttribute('uv',new THREE.BoxBufferGeometry(1,1,.006).attributes.uv);
+  const hits=[ink.pick(ray(-.1)),ink.pick(ray(0)),ink.pick(ray(.1))];
+  for(const brush of ['brush','oil','spray']){
+    const sample=schema.savedItem({...stroke,brush,pressure:[0,1,.1],
+      points:hits.map(h=>h.local),faces:hits.map(h=>h.face),
+      ...(brush==='spray'?{width:.15,spread:[.3,1,.4]}:{})});
+    const preview=surfacePatch(mesh,sample),bake=surfacePatch(mesh,sample,true);
+    const profile=preview.geometry.attributes.flow;
+    assert.equal(profile.itemSize,3);
+    assert.deepEqual(profile.array,bake.geometry.attributes.flow.array);
+    assert(profile.getX(0)<.5&&profile.getY(0)===1);
+    assert(profile.getX(profile.count-1)===1&&profile.getY(profile.count-1)<.5);
+    for(const part of [preview,bake]){part.material.dispose();part.geometry.dispose();}
+  }
+});
+
 test('a round trip preserves local contact and moves the paint with its object',()=>{
   const {mesh,ink,group,stroke}=fixture();
   const node=new THREE.Group();

@@ -184,6 +184,15 @@ En **Taller → Lienzos y esculturas** o **Sketch → Obras**, selecciona un tam
 
 Para retocar una figura elige **Lápiz 3D → Superficie**. En RV abre **Obras** en el menú de Sketch. Acerca la punta del pincel al relieve y levántala para terminar. La anchura del óleo, el pincel y el lápiz responde a una estimación del contacto de la punta. Para el aerosol usa el gatillo o el gesto de selección. El modo **En el aire** conserva los trazos espaciales por separado.
 
+#### Control de la pincelada
+
+Elige **Libre** en la pizarra o el lienzo. Para pintar una escultura usa **Lápiz 3D → Superficie**. El grosor indica el ancho máximo de la herramienta.
+
+- **Ratón y dedo.** Un movimiento lento ensancha el trazo y uno rápido lo afina cuando el dispositivo no mide presión. El pincel y el óleo afinan la salida al levantar. Con el botón izquierdo pulsado gira la rueda hacia arriba para presionar más o hacia abajo para aligerar. Al soltar se restablece la respuesta automática.
+- **Lápiz digital.** Si el dispositivo comunica presión e inclinación, aumenta la presión para abrir las cerdas y tumba el lápiz para afinar la huella.
+- **RV.** La compresión y el ángulo de la punta regulan el ancho por contacto. A distancia se usa el gatillo analógico cuando el mando lo proporciona.
+- **Aerosol.** Ajusta **Abanico** hasta 240 mm. Una pasada rápida deja una veladura y las pasadas lentas o mantener la boquilla quieta acumulan color. Con el botón pulsado, la rueda regula la apertura. En RV acerca la boquilla para concentrar el chorro y aléjala para cubrir más superficie. El gatillo regula el caudal si es analógico.
+
 - **Guardar copia** crea una versión editable en este navegador para la sala y el proyecto actuales. Abre las versiones en modo individual desde **Mis copias**. Al recuperar una escultura se guarda primero la pintura que tenga en ese momento.
 - **Guardar y volver al original** guarda la pintura de la superficie seleccionada antes de retirarla. El archivo original permanece intacto.
 - **Descargar PNG** genera una imagen plana de hasta 4096 píxeles por el lado largo. **Descargar escultura** genera un GLB de la malla elegida con el color y la pintura integrados. Utiliza una malla estática con un material y coordenadas UV sin solapamientos. La resolución depende de la textura y del dispositivo, hasta 4096 por lado. El GLB no incluye los objetos vecinos, los trazos en el aire ni el historial de edición.

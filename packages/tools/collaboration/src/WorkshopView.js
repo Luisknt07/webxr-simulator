@@ -360,6 +360,7 @@ export default class WorkshopView{
    if (entry.signature === signature) continue;
    entry.signature = signature;
    if(item.canvasFormat && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
+      !strokes.slice(entry.painted.length).some((s,i)=>s.pressure&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
       entry.painted.every((s,i)=>s===strokes[i] && s.shape!=='note')){
      for(let i=entry.painted.length;i<strokes.length;i++)paintStroke(context,strokes[i],width,height,item.size);
    }else this.paintBoard(item,context,strokes,width,height);
@@ -402,7 +403,23 @@ export default class WorkshopView{
     }
     context.stroke();
    }
-   for(const stroke of strokes)if(stroke.shape!=='note')paintStroke(context,stroke,width,height,item.canvasFormat?item.size:undefined);
+   // A continuous brush may arrive in several packets. Composite the loaded
+   // fibres once across shared endpoints rather than stamping overlapping caps.
+   for(let i=0;i<strokes.length;i++){
+    let s=strokes[i];
+    if(s.shape==='note')continue;
+    if(s.pressure&&s.strokeGroup&&s.line==='solid'&&['pencil','brush','oil'].includes(s.brush)){
+     while(i+1<strokes.length && s.points.length<2048){
+      const next=strokes[i+1],end=s.points.at(-1);
+      if(!next.pressure||s.strokeGroup!==next.strokeGroup||s.ownerId!==next.ownerId||
+         next.color!==s.color||s.width!==next.width||s.opacity!==next.opacity||s.brush!==next.brush||
+         next.line!==s.line||!end.every((v,k)=>v===next.points[0][k]))break;
+      s={...s,points:s.points.concat(next.points.slice(1)),pressure:s.pressure.concat(next.pressure.slice(1))};
+      i++;
+     }
+    }
+    paintStroke(context,s,width,height,item.canvasFormat?item.size:undefined);
+   }
    for(const stroke of strokes)if(stroke.shape==='note')paintStroke(context,stroke,width,height,item.canvasFormat?item.size:undefined);
  }
  visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
@@ -418,7 +435,7 @@ export default class WorkshopView{
   }
   this.pointer.visible=true;this.pointer.position.copy(point);
   this.tip.material.color.set(color).convertSRGBToLinear();
-  this.tip.scale.setScalar(w.meter?.active ? .007 : w.mode==='erase' ? .035 :Math.max(.0015,w.width*.5));
+  this.tip.scale.setScalar(w.meter?.active ? .007 : w.mode==='erase' ? .035 :Math.min(.004,Math.max(.0015,w.width*.22)));
  }
  previewInk(stroke){
   const old=this.previewBoard;

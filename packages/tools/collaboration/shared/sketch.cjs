@@ -8,9 +8,20 @@ const shapes = {free:'Libre',line:'Recta',arrow:'Flecha',rect:'Rectángulo',elli
 const colors = ['#162731','#64748b','#ffffff','#1268b5','#159dcc','#0a9589','#239866','#8eb535',
   '#f2c12e','#e97824','#e14343','#ca387a','#bd63c5','#7249bd','#3d4bb8','#88503a'];
 const papers = ['#ffe382','#a1f1c5','#a9ddff','#ffb4cd','#d6baff','#ffc190'];
-const tips = {marker:8,pencil:3,brush:14,oil:24,highlight:24,spray:32};
+const tips = {marker:8,pencil:3,brush:14,oil:24,highlight:24,spray:110};
 const noteSize = [.46,.29];
 const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
+
+const flexible=brush=>brush==='brush'||brush==='oil'||brush==='pencil';
+const maxWidth=brush=>brush==='spray' ? .24 : .04;
+// Normal component of the load. Retain a fine line at grazing angles.
+function tipLoad(pressure,cosine=1){
+  return clamp(pressure,0,1)*(.22+.78*clamp(cosine,0,1));
+}
+function footprint(brush,p){
+  if(p==null||!flexible(brush))return 1;
+  return brush==='pencil' ? .18+.82*p : .045+.955*p**.88;
+}
 
 function validate(input,out) {
   for (const [field,values] of [['brush',brushes],['line',lines],['shape',shapes]]) {
@@ -30,6 +41,11 @@ function validate(input,out) {
     if (!Array.isArray(input.pressure) || input.pressure.length!==out.points.length ||
         input.pressure.some(p=>!Number.isFinite(p)||p<0||p>1)) throw Error('Presión no válida.');
     out.pressure=input.pressure.map(p=>Math.round(100*p)/100);
+  }
+  if(input.spread!==undefined){
+    if(out.brush!=='spray'||!Array.isArray(input.spread)||input.spread.length!==out.points.length||
+       input.spread.some(v=>!Number.isFinite(v)||v<.05||v>1.75||v*out.width>.2405))throw Error('Apertura de aerosol no válida.');
+    out.spread=input.spread.map(v=>Math.round(1000*v)/1000);
   }
   if (out.shape==='note') {
     if (!out.boardId || out.points.length!==1 || !out.label || typeof input.label!=='string' ||
@@ -78,4 +94,4 @@ function outline(shape,a,b,right=[1,0,0],up=[0,1,0]) {
   return [a,b];
 }
 
-module.exports={brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};
+module.exports={maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};

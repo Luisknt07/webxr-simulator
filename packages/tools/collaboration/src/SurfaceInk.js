@@ -1,3 +1,4 @@
+import sketch from '../shared/sketch.cjs';
 import * as THREE from 'three';
 import {getGeometryTree} from '../../../render-three/src/GeometryAcceleration.js';
 import {installMeshRaycast} from '../../../render-three/src/AcceleratedMeshRaycast.js';
@@ -32,19 +33,19 @@ function material(stroke) {
   return new THREE.ShaderMaterial({
     uniforms:{pigment:{value:new THREE.Color(stroke.color).convertSRGBToLinear()},
       strength:{value:stroke.opacity??1},tool:{value:variants[stroke.brush]||0}},
-    transparent:true,depthTest:true,depthWrite:false,polygonOffset:true,
+    extensions:{derivatives:true},transparent:true,depthTest:true,depthWrite:false,polygonOffset:true,
     polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide,
     vertexShader:`
       attribute vec4 nib;
-      attribute float flow;
-      varying float exposure;
+      attribute vec3 flow;
+      varying vec3 profile;
       varying vec3 facing;
       varying vec3 eye;
       varying vec4 ink;
       varying vec3 localPoint;
       void main(){
         ink=nib;
-        exposure=flow;
+        profile=flow;
         facing=normalMatrix*normal;
         eye=-(modelViewMatrix*vec4(position,1.)).xyz;
         localPoint=position;
@@ -55,7 +56,7 @@ function material(stroke) {
         #endif
       }`,
     fragmentShader:`
-      varying float exposure;
+      varying vec3 profile;
       varying vec3 facing;
       varying vec3 eye;
       uniform vec3 pigment;
@@ -70,8 +71,12 @@ function material(stroke) {
       }
       void main(){
         vec3 d=ink.xyz;
-        d.x-=clamp(d.x,0.,ink.w);
+        float u=ink.w>.0001 ? clamp(d.x/ink.w,0.,1.) : 1.;
+        float radius=mix(profile.x,profile.y,u);
+        d.x-=u*ink.w;
+        d/=max(radius,.001);
         float r=length(d);
+        float fibreScale=1.-smoothstep(.025,.16,fwidth(d.y));
         if(r>1. || abs(d.z)>.5)discard;
         float a=strength*(1.-smoothstep(.84,1.,r));
         vec3 N=normalize(facing),V=normalize(eye),L=normalize(vec3(-.35,.65,.72));
@@ -83,13 +88,24 @@ function material(stroke) {
         // Grain is sampled on the object, never in screen coordinates.
         float n=grain(localPoint*1800.);
         if(tool==1){
-          float density=1.-smoothstep(.0,1.,r);
-          float deposit=1.-pow(1.-density,1.+exposure*3.);
-          if(n>deposit*(.89+.11*exposure)+.025)discard;
-          a*=deposit*mix(.48+.48*n,1.,exposure);
+          // Integral of a soft nozzle along the segment. Adjacent samples
+          // share the dose, so a dense input stream doesn't leave beads.
+          float pass=profile.z;
+          float dose;
+          if(ink.w<.0001){
+            dose=(.38+5.2*pass)*exp(-4.4*r*r);
+          }else{
+            float left=clamp(3.6*ink.x/radius,-12.,12.);
+            float right=clamp(3.6*(ink.x-ink.w)/radius,-12.,12.);
+            float mass=1./(1.+exp(-left))-1./(1.+exp(-right));
+            dose=mass*exp(-4.4*dot(d.yz,d.yz))*(.46+5.*min(.62,pass));
+            vec3 tip=(ink.xyz-vec3(ink.w,0.,0.))/profile.y;
+            dose+=max(0.,pass-.62)*11.*exp(-4.4*dot(tip,tip));
+          }
+          a=(1.-exp(-strength*dose*(.96+.08*n)))*(1.-smoothstep(.82,1.,r));
         }else if(tool==2 || tool==4){
-          float bristle=sin(ink.y*49.+.6*sin(ink.y*29.)+.32*n);
-          float ridge=bristle*.56+sin(ink.y*91.)*.26+sin(ink.y*19.)*.18;
+          float bristle=sin(d.y*49.+.6*sin(d.y*29.)+.32*n);
+          float ridge=(bristle*.56+sin(d.y*91.)*.26)*fibreScale+sin(d.y*19.)*.18;
           if(tool==2){
             col*=.91+.23*ridge;
             float sheen=pow(max(0.,dot(N,normalize(L+V))),20.);
@@ -98,7 +114,7 @@ function material(stroke) {
             #endif
             col+=vec3(.19,.16,.12)*(pow(max(0.,ridge),3.)+.7*sheen);
             a*=.95+.05*n;
-          }else a*=.76+.17*ridge+.07*n;
+          }else a*=.86+.11*ridge+.03*n;
         }else if(tool==3)a*=.35+.65*n;
         else if(tool==5)a*=.34;
         gl_FragColor=vec4(col,a);
@@ -132,25 +148,32 @@ export function surfacePatch(mesh,stroke,bake=false) {
   const linear=new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
   const frame=new THREE.Triangle(),box=new THREE.Box3(),normal=new V(),side=new V(),along=new V(),tmp=new V();
   const baseRadius=stroke.width*.5,scale=inv.getMaxScaleOnAxis();
-  const variable=stroke.pressure&&['oil','brush','pencil'].includes(stroke.brush);
+  const spray=stroke.brush==='spray';
+  const sizeAt=i=>baseRadius*(spray ? stroke.spread?.[i]??1 : sketch.footprint(stroke.brush,stroke.pressure?.[i]));
   const points=stroke.points,faces=stroke.faces,uvs=[],layers=[];
   const uv=bake&&g.attributes.uv;
   if(bake&&!uv)return null;
   const read=(v,i)=>v.fromBufferAttribute(pos,index?index.getX(i):i);
+  let r0,r1,dose;
   function record(p){
     vertices.push(p[0],p[1],p[2]);nibs.push(p[3],p[4],p[5],p[6]);
-    normals.push(p[7],p[8],p[9]);flow.push(p[10]);
-    if(uv)uvs.push(p[11],p[12]);
+    normals.push(p[7],p[8],p[9]);flow.push(r0,r1,dose);
+    if(uv)uvs.push(p[10],p[11]);
   }
   const faceNormal=new V(),smooth=new V();
   let prev=null;
   for(let i=0;i<points.length;i++){
-    const radius=baseRadius*(variable ? .48+.52*stroke.pressure[i]:1),localPad=radius*scale;
+    const from=sizeAt(Math.max(0,i-1)),to=sizeAt(i);
+    const radius=Math.max(from,to),localPad=radius*scale;
+    r0=from/radius;r1=to/radius;dose=stroke.pressure?.[i]??0;
     const face=faces[i]*3;
     if(face+2>=(index?index.count:pos.count))return null;
     read(frame.a,face);read(frame.b,face+1);read(frame.c,face+2);
     const tip=new V().fromArray(points[i]);
     if(frame.closestPointToPoint(tip,tmp).distanceTo(tip)>.00015)return null;
+    // The first segment includes its start cap. Only a deliberate stationary
+    // spray needs another impression there.
+    if(!i&&points.length>1&&(!spray||!dose)){prev=tip;continue;}
     frame.getNormal(normal).applyMatrix3(normalMatrix).normalize();
     let start=prev||tip;
     along.subVectors(tip,start).applyMatrix3(linear);
@@ -161,12 +184,28 @@ export function surfacePatch(mesh,stroke,bake=false) {
     side.crossVectors(normal,along).normalize();
     if(side.lengthSq()<.5)continue;
     normal.crossVectors(along,side).normalize();
+    // Cut neighbouring brush segments on their common bisector. Overlapping
+    // round ends otherwise darken and widen the paint at every pointer event.
+    const limits=[[3,1,length+1],[3,-1,1],[4,1,1],[4,-1,1],[5,1,.5],[5,-1,.5]];
+    const joins=[];
+    if(length>.0001&&sketch.flexible(stroke.brush)){
+      for(const sign of [-1,1]){
+        const neighbour=points[sign<0?i-2:i+1];
+        if(!neighbour)continue;
+        const axis=new V().fromArray(neighbour).sub(sign<0?start:tip).applyMatrix3(linear).multiplyScalar(sign);
+        if(axis.lengthSq()>.126**2||axis.normalize().dot(along)<.25)continue;
+        axis.add(along);
+        limits.push([(uv?12:10)+joins.length,sign,0]);
+        joins.push([axis,sign<0?0:length*axis.dot(along)]);
+      }
+    }
     function vertex(v,j) {
       if(g.attributes.normal)smooth.fromBufferAttribute(g.attributes.normal,index?index.getX(j):j);
       if(!g.attributes.normal||smooth.lengthSq()<.01)smooth.copy(faceNormal);
       tmp.subVectors(v,start).applyMatrix3(linear).multiplyScalar(1/radius);
-      const out=[v.x,v.y,v.z,tmp.dot(along),tmp.dot(side),tmp.dot(normal),length,smooth.x,smooth.y,smooth.z,stroke.pressure?.[i]??0];
+      const out=[v.x,v.y,v.z,tmp.dot(along),tmp.dot(side),tmp.dot(normal),length,smooth.x,smooth.y,smooth.z];
       if(uv){const k=index?index.getX(j):j;out.push(uv.getX(k),uv.getY(k));}
+      for(const [axis,d] of joins)out.push(tmp.dot(axis)-d);
       return out;
     }
     box.setFromPoints([start,tip]).expandByScalar(localPad);
@@ -174,7 +213,7 @@ export function surfacePatch(mesh,stroke,bake=false) {
       triangle.getNormal(faceNormal);
       if(offset!==face && tmp.copy(faceNormal).applyMatrix3(normalMatrix).normalize().dot(normal)<.18)return;
       let poly=[vertex(triangle.a,offset),vertex(triangle.b,offset+1),vertex(triangle.c,offset+2)];
-      for(const [axis,sign,limit] of [[3,1,length+1],[3,-1,1],[4,1,1],[4,-1,1],[5,1,.5],[5,-1,.5]]){
+      for(const [axis,sign,limit] of limits){
         if(poly.some(p=>p[axis]*sign>limit))poly=clip(poly,axis,sign,limit);
         if(poly.length<3)return;
       }
@@ -195,7 +234,7 @@ export function surfacePatch(mesh,stroke,bake=false) {
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
-    geometry.setAttribute('flow',new THREE.Float32BufferAttribute(flow,1));
+    geometry.setAttribute('flow',new THREE.Float32BufferAttribute(flow,3));
     geometry.setAttribute('nib',new THREE.Float32BufferAttribute(nibs,4));
     if(uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
     const layer=new THREE.Mesh(geometry,material(stroke));
