@@ -566,7 +566,7 @@ test('catalogue surfaces are common resources and room writes reference the save
 });
 test('real board ray hits become local strokes; the 3D marker records a separate world trace and local preferences survive reload',async()=>{
  const f=fixture(),board=await f.w.create('board');f.w.setMode('draw');f.w.press(f.controller);assert(f.w.gesture);f.controller.position.x=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;const stroke=f.w.items.find(v=>v.kind==='stroke');assert.equal(stroke.boardId,board.id);assert(Math.abs(stroke.points[1][0]-.2)<.001);assert.equal(f.w.view.nodes.get(stroke.id).node.visible,false);assert(f.w.view.nodes.get(board.id).node.userData.boardCanvas.strokes>0);
- f.w.setMode('pen3d');f.w.press(f.controller);f.controller.position.x=.4;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&!v.boardId));assert(f.w.view.nodes.size===3);assert(f.storage.size>0);f.w.dispose();assert.equal(f.w.view.nodes.size,0);assert.equal(f.root.children.length,0);
+ f.w.setMode('pen3d');f.w.setSurfaceMode(false);f.w.press(f.controller);f.controller.position.x=.4;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&!v.boardId));assert(f.w.view.nodes.size===3);assert(f.storage.size>0);f.w.dispose();assert.equal(f.w.view.nodes.size,0);assert.equal(f.root.children.length,0);
 });
 test('modular dragging snaps translation and rotation, commits one authoritative pose and cancellation restores the saved pose',async()=>{
  const f=fixture();await f.w.create('module',{module:'block'});f.controller.position.y=.5;f.scene.updateMatrixWorld(true);f.w.setMode('move');f.w.press(f.controller);await f.w.queue;await flush();assert(f.w.gesture&&!f.w.gesture.waiting);f.controller.position.x=.43;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert.equal(f.w.selected().position[0],.4);assert.equal(f.w.selected().revision,2);f.controller.position.x=.4;f.scene.updateMatrixWorld(true);f.w.press(f.controller);await f.w.queue;await flush();f.controller.position.x=.9;f.scene.updateMatrixWorld(true);f.w.tick();f.ray.controllers[0].enabled=false;f.w.tick();assert.equal(f.w.gesture,null);assert.equal(f.w.view.nodes.get(f.w.selectedId).node.position.x,.4);f.w.dispose();
@@ -683,7 +683,7 @@ test('the demo migrates legacy drawings, restores the authored startup and keeps
 test('prepared station has physical tool controls, stores one board and monitor, and keeps writing on the same board',async()=>{
  const f=fixture();try{await f.w.prepareStation({position:[0,1.6,-2.5],quaternion:[0,0,0,1]});await f.w.prepareStation();assert.equal(f.w.items.length,2);const board=f.w.items.find(v=>v.stationSlot==='board'),monitor=f.w.items.find(v=>v.stationSlot==='browser');assert.equal(monitor.type,'home');assert(f.w.stationPrepared);assert(f.w.view.controls.length>=12);
   const pen=f.w.view.controls.find(v=>v.userData.workshopAction==='draw');f.w.controlPress({object:pen},f.controller);assert.equal(f.w.mode,'draw');assert.equal(f.w.selectedId,board.id);f.controller.position.set(-1.7,1.6,0);f.scene.updateMatrixWorld(true);f.w.press(f.controller);assert(f.w.gesture);f.controller.position.x+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&v.boardId===board.id));
-  const space=f.w.view.controls.find(v=>v.userData.workshopAction==='pen3d');f.w.controlPress({object:space},f.controller);assert.equal(f.w.mode,'pen3d');f.w.press(f.controller);f.controller.position.y+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&!v.boardId));
+  const space=f.w.view.controls.find(v=>v.userData.workshopAction==='pen3d');f.w.controlPress({object:space},f.controller);assert.equal(f.w.mode,'pen3d');f.w.setSurfaceMode(false);f.w.press(f.controller);f.controller.position.y+=.2;f.scene.updateMatrixWorld(true);f.w.tick();await f.w.release(f.controller);await f.w.queue;assert(f.w.items.some(v=>v.kind==='stroke'&&!v.boardId));
   await f.w.navigate(monitor.id,'https://example.test/presentation');assert.equal(f.w.items.find(v=>v.id===monitor.id).url,'https://example.test/presentation');assert(f.w.view.controls.every(v=>v.parent),'Navigation retires old monitor controls.');
   f.studio.editor.active = true;
   f.w.view.tick();
@@ -874,13 +874,45 @@ test('Sketch captures small pen movements between frames, keeps pressure and gro
   assert.deepEqual(ink.points,[[0,0,0],[.0006,0,0],[.0015,0,0]]);
   assert.deepEqual(ink.pressure,[.1,.6,.9]);
   assert.equal(ink.line,'dot');assert.equal(ink.brush,'pencil');assert.equal(ink.opacity,.65);
-  w.stationAction('pen3d',id);
+  w.stationAction('pen3d',id);w.setSurfaceMode(false);
   const ray=x=>new THREE.Ray(new THREE.Vector3(x,1,0),new THREE.Vector3(0,0,-1));
   const space=w.pointerStroke(null,ray(0),{pointerType:'mouse'},true);
   for(let i=1;i<=140;i++)space.move(ray(.001*i),{});
   await space.end(false);await w.queue;
   assert.equal(w.items.filter(row=>row.kind==='stroke'&&!row.boardId).length,2);
   await w.undoInk();assert.deepEqual(w.captureDrawings(),[ink]);
+ }finally{w.dispose();}
+});
+
+test('Sketch paints on contact by default, separates gaps and undoes one continuous gesture',async()=>{
+ const {w,root}=fixture();
+ try{
+  const sculpture=new THREE.Mesh(new THREE.BoxBufferGeometry(.5,.5,.01),new THREE.MeshBasicMaterial());
+  root.add(sculpture);
+  const ray=x=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
+  w.setMode('pen3d');w.setBrush('spray');
+  assert.equal(w.surfacePainting,true);
+  const miss=w.pointerStroke(null,ray(.7),{pointerType:'mouse'},true);
+  assert.equal(!!w.gesture,false);
+  await miss.end(false);
+  const stroke=w.pointerStroke(null,ray(.01),{pointerType:'mouse'},true);
+  assert.ok(w.gesture.surface);
+  w.gesture.contactTime-=900;w.tick();
+  assert.equal(w.gesture.pressure[0],1);
+  stroke.move(ray(.02),{});
+  stroke.move(ray(.65),{});
+  stroke.move(ray(.11),{});
+  await stroke.end(false);await w.queue;
+  const items=w.captureDrawings();
+  assert.equal(items.length,2);
+  assert.equal(items[0].surface,items[1].surface);
+  assert.equal(items[0].strokeGroup,items[1].strokeGroup);
+  assert.equal(items[1].points.length,1);
+  assert.equal(items[0].pressure[0],1);
+  assert.ok(items.every(s=>s.faces.length===s.points.length && w.view.nodes.get(s.id).node.children.length===1));
+  await w.undoInk();
+  assert.equal(w.captureDrawings().length,0);
+  assert.equal(w.view.ink.layers.size,0);
  }finally{w.dispose();}
 });
 
@@ -1058,7 +1090,7 @@ test('XR instruments keep the physical grip at the active hand for all tools and
   for(const hand of [left,right]){
    hand.grip.position.set(.15,1.48,-.38);hand.grip.rotation.set(.24,.31,.42);
    w.xrTools.bind(hand.controller);
-   for(const kind of ['pencil','brush','marker','highlight','spray','erase','tape']){
+   for(const kind of ['pencil','brush','oil','marker','highlight','spray','erase','tape']){
     w.stationAction(['erase','tape'].includes(kind)?kind:'ink:'+kind,id);w.tick();
     const mesh=w.xrTools.held;
     assert.equal(mesh.userData.sketchTool,kind);
@@ -1067,7 +1099,7 @@ test('XR instruments keep the physical grip at the active hand for all tools and
     assert(w.xrTools.tip(hand.controller).distanceTo(mesh.position)<1e-6);
    }
   }
-  w.setMode('pen3d');w.xrTools.bind(left.controller);w.tick();
+  w.setMode('pen3d');w.setSurfaceMode(false);w.xrTools.bind(left.controller);w.tick();
   const tip=w.xrTools.tip(left.controller);
   w.press(left.controller);
   assert(w.gesture&&new THREE.Vector3().fromArray(w.gesture.points[0]).distanceTo(tip)<1e-7);
@@ -1146,7 +1178,7 @@ test('measured hand joints still drive a 3D stroke without a target ray and rele
  try{
   const {controller,grip}=trackWorkshopHand(f);
   controller.visible=false;
-  w.setMode('pen3d');w.tick();
+  w.setMode('pen3d');w.setSurfaceMode(false);w.tick();
   controller.userData.xrHandContact.pinching=true;w.tick();
   grip.position.x=.08;w.tick();
   controller.userData.xrHandContact.pinching=false;w.tick();await w.queue;

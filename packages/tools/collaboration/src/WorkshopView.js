@@ -1,4 +1,5 @@
 import {createBench,placeBench,showBench} from './WorkshopBench.js';
+import SurfaceInk from './SurfaceInk.js';
 import {buildMeasure} from './WorkshopMeasure.js';
 import {instrument,paintStroke,spatialStroke} from './SketchRender.js';
 import * as THREE from 'three';
@@ -6,7 +7,7 @@ import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import surfaces from '../shared/workshop-surfaces.cjs';
 import WorkshopVideoPlayback from './WorkshopVideoPlayback.js';
 export default class WorkshopView{
- constructor(workshop){this.workshop=workshop;this.studio=workshop.studio;this.dom=workshop.dom;this.group=new THREE.Group();this.group.name='Taller compartido';this.group.userData.editorRuntimeHelper=true;this.nodes=new Map();this.videos=new Map();this.billboards=new Set();this.borrowedMaps=new WeakSet();this.controls=[];this.headQuaternion=new THREE.Quaternion();this.parentQuaternion=new THREE.Quaternion();}
+ constructor(workshop){this.workshop=workshop;this.studio=workshop.studio;this.dom=workshop.dom;this.group=new THREE.Group();this.group.name='Taller compartido';this.group.userData.editorRuntimeHelper=true;this.nodes=new Map();this.ink=new SurfaceInk(this);this.videos=new Map();this.billboards=new Set();this.borrowedMaps=new WeakSet();this.controls=[];this.headQuaternion=new THREE.Quaternion();this.parentQuaternion=new THREE.Quaternion();}
  static resourcePreview(kind,label,dom=document){
   const view=new WorkshopView({dom,studio:{ctx:{}},moving:new Map(),guideLabel:'Guía'});
   const item={id:'preview',kind,label,color:'#1268b5',position:[0,0,0],quaternion:[0,0,0,1],stationSlot:kind,type:'home',startUrl:'smarttwin://start'};
@@ -28,9 +29,12 @@ export default class WorkshopView{
   const tools=[['draw','Pizarra'],['pen3d','Lápiz 3D'],['sketch','Sketch'],['erase','Borrador'],['select','Terminar']];
   const paletteY=-1.10;
   tools.forEach(([action,title],i)=>this.button(node,item.id,action,title,-.96+i*.48,-.92,.444));
-  for (const [i,kind] of ['marker','pencil','brush','highlight','spray','erase','tape'].entries()){
-   const tool=instrument(kind,[item.color||'#1268b5','#374151','#cc4a53','#e6b326','#ac6de0','#365661','#f7b733'][i]);
-   tool.position.set(-1.09+i*.34,-.765,.087);
+  const rack={marker:item.color||'#1268b5',pencil:'#374151',brush:'#cc4a53',oil:'#3b73d4',
+   highlight:'#e6b326',spray:'#ac6de0',erase:'#365661',tape:'#f7b733'};
+  const kinds=Object.keys(rack);
+  for(const [i,kind] of kinds.entries()){
+   const tool=instrument(kind,rack[kind]);
+   tool.position.set(-1.09+i*2.06/(kinds.length-1),-.765,.087);
    if(kind!=='spray')tool.rotation.y=Math.PI/2;
    else {tool.rotation.z=Math.PI/2;tool.position.y=-.77;}
    tool.traverse(part=>{part.userData.workshopAction=kind==='erase'||kind==='tape'?kind:'ink:'+kind;});
@@ -130,7 +134,10 @@ export default class WorkshopView{
  build(item){const node=new THREE.Group();node.name=item.label||({board:'Pizarra',module:'Módulo',stroke:'Trazo 3D',measure:'Medición',browser:'Navegador'})[item.kind];
   if(item.kind==='module'){const material=new THREE.MeshStandardMaterial({color:item.color,roughness:.65,metalness:.05});material.color.convertSRGBToLinear();node.add(new THREE.Mesh(new THREE.BoxBufferGeometry(...item.size),material));}
   if(item.kind==='board'){const canvas=this.canvas(1024,1024*1.4/2.4),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
-  if(item.kind==='stroke'&&!item.boardId)node.add(spatialStroke(item));
+  if(item.kind==='stroke'&&!item.boardId){
+   if(item.surface)this.ink.bind(node,item);
+   else node.add(spatialStroke(item));
+  }
   if(item.kind==='measure')buildMeasure(this,node,item);
   if(item.kind==='browser'){
    const panel=this.browserFace(item);
@@ -141,7 +148,7 @@ export default class WorkshopView{
    node.add(face); node.userData.facilityPlanFace = face;
   }
   const panel = ['board','browser'].includes(item.kind) ? this.panelFrame(node,item) : {};
-  this.identify(node,item.id);node.traverse(o=>{if(o.userData.workshopBillboard)this.billboards.add(o);});this.nodes.set(item.id,{node,...panel,revision:item.revision,item,targetPosition:new THREE.Vector3().fromArray(item.position),targetQuaternion:new THREE.Quaternion().fromArray(item.quaternion).normalize()});this.group.add(node);return node;
+  this.identify(node,item.id);node.traverse(o=>{if(o.userData.workshopBillboard)this.billboards.add(o);});this.nodes.set(item.id,{node,...panel,revision:item.revision,item,targetPosition:new THREE.Vector3().fromArray(item.position),targetQuaternion:new THREE.Quaternion().fromArray(item.quaternion).normalize()});this.group.add(node);if(item.kind==='module')this.ink.collected=false;return node;
  }
  panelFrame(node, item) {
   const frame = new spatialPanel.SpatialPanelFrame();
@@ -293,6 +300,7 @@ export default class WorkshopView{
     }
    }
    entry.item = item; entry.revision = item.revision;
+   if(item.surface)continue;
    const surface = this.workshop.projectSurfaces?.get(item.id);
    if (surface) {
     this.applyProjectPose(entry, surface);
@@ -389,6 +397,12 @@ export default class WorkshopView{
   }
   if(this.inkMesh){this.disposeNode(this.inkMesh);this.inkMesh=null;}
   if(!stroke?.points.length)return;
+  if(stroke.surface){
+   this.inkMesh=new THREE.Group();
+   this.group.add(this.inkMesh);
+   this.ink.bind(this.inkMesh,stroke);
+   return;
+  }
   if(!stroke.boardId){
    if(stroke.points.length<2)return;
    this.inkMesh=spatialStroke(stroke);this.inkMesh.raycast=()=>{};
@@ -500,7 +514,7 @@ export default class WorkshopView{
   this.videos.delete(id);
   if (entry.local) this.dom.defaultView.URL.revokeObjectURL(entry.local);
  }
- disposeNode(node){const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
+ disposeNode(node){this.ink.layers.delete(node);const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
  remove(id){const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
  // Apply a handoff before the next pointer event, even between frames.
  syncBenches(){
@@ -515,6 +529,7 @@ export default class WorkshopView{
   this.group.visible = !editing;
   const scene = studio.ctx.scene || studio.editor.root;
   if (scene && this.group.parent !== scene) scene.add(this.group);
+  this.ink.tick();
   const alpha = 1 - Math.exp(-22 * dt), immersive = studio.ctx.vrMode;
   const addressEditor = this.workshop.monitorAddress;
   if (addressEditor?.mesh) {
@@ -524,6 +539,7 @@ export default class WorkshopView{
   }
   if (!immersive) for (const [id, entry] of this.videos) if (entry.immersive) this.stopVideo(id);
   for (const [id, entry] of this.nodes) {
+   if(entry.item.surface)continue;
    entry.bar?.setView(true, !editing);
    if (entry.address) entry.address.visible = editing ? Boolean(entry.surface)
     : (!entry.bar || entry.bar.mode === 'open') && this.workshop.canSetAddress(entry.item);
@@ -602,6 +618,6 @@ export default class WorkshopView{
   }
  }
 
- clear(){this.previewInk(null);this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
+ clear(){this.previewInk(null);this.ink.clear();this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}
 }

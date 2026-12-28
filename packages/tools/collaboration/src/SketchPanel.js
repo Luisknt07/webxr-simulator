@@ -8,6 +8,7 @@ const icons={
  marker:'M4 16 15 5l4 4L8 20H4zm9-9 4 4m-12 5 3 3m8-15 2-2 4 4-2 2M3 22h13',
  pencil:'m3 21 2-6L17 3a2 2 0 0 1 3 3L8 19zm2-6 3 4m6-13 4 4M3 21l3-1',
  brush:'M9 13C12 9 18 2 21 3c1 2-5 10-9 12Zm-1 1c-5-1-3 5-6 6 6 2 10-1 9-4m-6 4 2-2',
+ oil:'M4 18l6-6 5 5-6 5H4zm7-8 7-8 4 4-6 8zm-5 9 2-2',
  highlight:'M4 20h15M6 16l3-4 4 4-4 2H6zm3-4 7-9 6 6-9 7',
  spray:'M7 10h11v11H7zM7 10l3-3h5l3 3m-7-4V3h3v3M7 4H6M3 2h.2M3 6h.2M7 16h11',
  free:'M2 16C8-4 16 2 8 14S8 21 14 13s3 9 8 0',
@@ -63,6 +64,24 @@ export default class SketchPanel {
     this.launch=button(this.root,'Sketch',()=>this.open(),'logo',true);
     this.launch.className='sk-launch';
     this.chip=add(this.launch,'i');
+    const turn=this.turn=button(this.root,'Arrastra para girar',()=>{});
+    turn.className='sk-turn';
+    let drag;
+    turn.onpointerdown=e=>{
+      if(drag||e.button!==0)return;
+      turn.setPointerCapture(e.pointerId);
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+    };
+    turn.onpointermove=e=>{
+      if(drag?.id!==e.pointerId)return;
+      workshop.rotateView(e.clientX-drag.x,e.clientY-drag.y,.005);
+      drag.x=e.clientX;drag.y=e.clientY;
+    };
+    turn.onlostpointercapture=()=>{drag=null;};
+    turn.onkeydown=e=>{
+      const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if(step){e.preventDefault();workshop.rotateView(...step,.1);}
+    };
     this.zoomButton=button(this.root,'Ampliar pizarra',()=>this.enlarge(),'expand');
     this.zoomButton.className='sk-zoom';
     this.panel=add(this.root,'div','sk-panel');
@@ -75,6 +94,9 @@ export default class SketchPanel {
     this.tabs=['draw','pen3d','erase'].map((mode,i)=>button(this.modes,['Pizarra','Lápiz 3D','Borrar'][i],()=>{
       workshop.setMode(mode);this.sync();
     }));
+    this.spaces=add(this.panel,'div','sk-row sk-tabs sk-space');
+    this.surfaceButton=button(this.spaces,'Superficie',()=>workshop.setSurfaceMode(true));
+    this.airButton=button(this.spaces,'En el aire',()=>workshop.setSurfaceMode(false));
     this.tools=add(this.panel,'div','sk-options');
     const choices=(root,items,key,fn,caption=false)=>{
       const row=add(root,'div','sk-row sk-'+key);
@@ -154,6 +176,7 @@ export default class SketchPanel {
     if(w.note&&!w.items.some(row=>row.id===w.note.id))w.note=null;
     if(!wall&&w.mode==='select')this.expanded=false;
     this.tick();
+    this.turn.hidden=!!this.expanded||wall||w.mode!=='pen3d';
     this.launch.hidden=!!this.expanded;this.panel.hidden=!this.expanded;
     this.launch.setAttribute('aria-expanded',String(!!this.expanded));
     this.chip.style.background=note?w.paper:w.color;
@@ -170,8 +193,11 @@ export default class SketchPanel {
     this.tabs.forEach((el,i)=>pressed(el,['draw','pen3d','erase'][i]===w.mode));
     this.brush();this.shape();this.line();
     this.noteBox.hidden=!note;this.style.hidden=erasing||note;
-    this.style.firstChild.hidden=wall;
-    this.depthRow.hidden=wall||w.mode!=='pen3d';
+    this.spaces.hidden=wall||w.mode!=='pen3d';
+    pressed(this.surfaceButton,w.surfacePainting);pressed(this.airButton,!w.surfacePainting);
+    this.tools.querySelector('.sk-shape').hidden=w.surfacePainting;
+    this.style.firstChild.hidden=wall||w.surfacePainting;
+    this.depthRow.hidden=wall||w.mode!=='pen3d'||w.surfacePainting;
     this.depth(w.depth,' m');
     this.palette.hidden=erasing;this.color.parentElement.hidden=erasing;
     this.undo.hidden=wall;this.apply.disabled=this.remove.disabled=!w.note;
@@ -181,8 +207,13 @@ export default class SketchPanel {
     this.swatches.forEach(el=>{el.hidden=note?!sketch.papers.includes(el.title):sketch.papers.includes(el.title);pressed(el,el.title===color);});
     const width=wall?this.wallWidth:Math.round(w.width*1000),opacity=wall?this.wallOpacity:w.opacity;
     this.width(width,wall?'':' mm');this.opacity(Math.round(opacity*100),' %');
-    this.drawSample(wall?'spray':w.brush,wall?'solid':w.line,color,width,opacity);
-    this.tip.textContent=erasing?'Pasa por un trazo o una nota para borrarlos.':note?'Toca para colocar. Arrastra para mover.':wall?'Arrastra para pintar. Pulsa Esc para mover el mouse libremente.':w.mode==='pen3d'?'Arrastra en el espacio. Ajusta la distancia al dibujar.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para definir la forma y suelta para colocarla.';
+    this.drawSample(wall?'spray':w.brush,wall||w.surfacePainting?'solid':w.line,color,width,opacity);
+    this.tip.textContent=erasing?'Pasa sobre un trazo o nota para borrar.':note?'Toca para colocar. Arrastra para mover.':
+      wall?'Arrastra para pintar el muro.':w.surfacePainting?'Pinta sobre el objeto. Si sales del contorno, se corta el trazo.':
+      w.mode==='pen3d'?'Ajusta la distancia y dibuja en el aire.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para colocar la forma.';
+    if(this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches){
+      if(!wall && w.mode==='pen3d')this.tip.textContent+=' Minimiza Sketch y arrastra sobre «Arrastra para girar».';
+    }else this.tip.textContent+=' Gira con el botón derecho o Alt + arrastrar. Muévete con WASD.';
   }
   drawSample(brush,line,color,width,opacity) {
     const d=this.sample.getContext('2d');

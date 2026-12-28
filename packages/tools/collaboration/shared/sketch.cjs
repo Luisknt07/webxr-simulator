@@ -2,13 +2,13 @@
 
 // Lengths are metres, in board coordinates or in the scene. Shape outlines are
 // saved as ordinary vertices, so an older viewer can still display the drawing.
-const brushes = {marker:'Marcador',pencil:'Lápiz',brush:'Pincel',highlight:'Resaltador',spray:'Aerosol'};
+const brushes = {marker:'Marcador',pencil:'Lápiz',brush:'Pincel',oil:'Óleo',highlight:'Resaltador',spray:'Aerosol'};
 const lines = {solid:'Continua',dash:'Guiones',dot:'Puntos',dashdot:'Trazo y punto'};
 const shapes = {free:'Libre',line:'Recta',arrow:'Flecha',rect:'Rectángulo',ellipse:'Elipse',triangle:'Triángulo',note:'Nota adhesiva'};
 const colors = ['#162731','#64748b','#ffffff','#1268b5','#159dcc','#0a9589','#239866','#8eb535',
   '#f2c12e','#e97824','#e14343','#ca387a','#bd63c5','#7249bd','#3d4bb8','#88503a'];
 const papers = ['#ffe382','#a1f1c5','#a9ddff','#ffb4cd','#d6baff','#ffc190'];
-const tips = {marker:8,pencil:3,brush:14,highlight:24,spray:32};
+const tips = {marker:8,pencil:3,brush:14,oil:24,highlight:24,spray:32};
 const noteSize = [.46,.29];
 const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
 

@@ -18,7 +18,7 @@ const W=1024,H=832;
 // controller glove uses a pose profile. Native XRHand joints stay measured.
 function handPose(tool,kind){
   const handle=new THREE.Group(),shaft=!['spray','tape','erase'].includes(kind);
-  const radius=({pencil:.0047,brush:.005,marker:.009,highlight:.009,spray:.032,tape:.029,erase:.017})[kind];
+  const radius=({pencil:.0047,brush:.005,oil:.005,marker:.009,highlight:.009,spray:.032,tape:.029,erase:.017})[kind];
   handle.position.fromArray(tool.userData.gripCenter);
   if(shaft)handle.rotation.x=Math.PI/2;
   if(kind==='erase')handle.rotation.z=Math.PI/2;
@@ -333,10 +333,14 @@ export default class WorkshopXRTools {
     }else{
       row(110,[['draw','Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>changeMode('pen3d'),w.mode==='pen3d'],['erase','Borrar',()=>changeMode('erase'),w.mode==='erase']]);
       row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&w.mode!=='erase'&&!note&&w.brush===key]));
-      row(292,Object.entries(sketch.shapes).filter(([key])=>key!=='note').map(([key,label])=>[key,label,()=>{
-        if(!drawing(w.mode))changeMode('draw');w.setShape(key);
-      },!note&&w.shape===key]));
-      row(384,Object.entries(sketch.lines).map(([key,label])=>[key,label,()=>{w.line=key;},w.line===key]));
+      if(w.surfacePainting){
+        row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)]]);
+      }else{
+        row(292,Object.entries(sketch.shapes).filter(([key])=>key!=='note').map(([key,label])=>[key,label,()=>{
+          if(!drawing(w.mode))changeMode('draw');w.setShape(key);
+        },!note&&w.shape===key]));
+        row(384,Object.entries(sketch.lines).map(([key,label])=>[key,label,()=>{w.line=key;},w.line===key]));
+      }
       const adjust=(field,amount)=>{w[field]=Math.round(1000*THREE.Math.clamp(w[field]+amount,field==='width' ? .001 :.1,field==='width' ? .04 :1))/1000;};
       row(476,[['thinner','− 1 mm',()=>adjust('width',-.001)],['width',Math.round(w.width*1000)+' mm',()=>w.sketchSetting('width',board)],
         ['thicker','+ 1 mm',()=>adjust('width',.001)],['lighter','− 10 %',()=>adjust('opacity',-.1)],['opacity',Math.round(w.opacity*100)+' %',()=>w.sketchSetting('opacity',board)],
@@ -346,6 +350,7 @@ export default class WorkshopXRTools {
       if(note)row(636,[['new','Nueva nota',()=>{w.note=null;w.noteText='Nota';}],['edit','Editar texto',()=>this.note(board)]],58);
     }
     const bottom=[['undo','Deshacer',()=>m.active?m.undo():w.undoInk()],['put','Soltar',()=>{this.close();w.setMode('select');}]];
+    if(this.page==='sketch'&&w.mode==='pen3d'&&!w.surfacePainting)bottom.unshift(['surface','Superficie',()=>w.setSurfaceMode(true)]);
     if(this.page==='metro'&&w.mode==='distance')bottom.unshift(['new-measure','Nueva',()=>m.path.restart()]);
     if(this.page==='sketch'&&board)bottom.unshift(['note','Nota',()=>this.note(board)]);
     bottom.push(['use','Usar',()=>{

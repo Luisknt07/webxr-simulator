@@ -95,6 +95,27 @@ export function paintStroke(d,s,w,h) {
     });
   } else if(n===1) {
     d.beginPath();d.arc(...xy(points[0]),weight(s,0,n)*k/2,0,Math.PI*2);d.fill();
+  } else if(s.brush==='oil' && !dash.length) {
+    // A loaded base and parallel, tapered bristle tracks. Keep the same
+    // seeded fibres when previewing, reopening or replaying a stroke.
+    const samples=path(s),rng=random();
+    const coords=samples.map(xy);
+    const normals=coords.map((p,i)=>{
+      const a=coords[i-1]||p,b=coords[i+1]||p,x=b[0]-a[0],y=b[1]-a[1],l=Math.hypot(x,y)||1;
+      return [-y/l,x/l];
+    });
+    for(let j=-1;j<16;j++){
+      const offset=j<0?0:(j/15-.5)*.95;
+      d.strokeStyle=j<0?s.color:j%3?'#281605':'#fff3d9';
+      d.lineWidth=Math.max(.18,s.width*k*(j<0?1:.02+.04*rng()));
+      d.globalAlpha=opacity(s)*(j<0?.94:.06+.18*rng());
+      d.beginPath();
+      for(let i=0;i<coords.length;i++){
+        const p=coords[i],r=offset*k*weight(s,i,coords.length);
+        d[i?'lineTo':'moveTo'](p[0]+normals[i][0]*r,p[1]+normals[i][1]*r);
+      }
+      d.stroke();
+    }
   } else if((s.pressure||s.brush==='brush')&&!dash.length && s.brush!=='highlight'){
     const samples=path(s);
     for(let i=1;i<samples.length;i++){
@@ -224,7 +245,7 @@ export function instrument(kind,ink) {
   // Local origin is the working tip. Each handle has a physical grasp centre.
   tool.userData.sketchTool=kind;
   tool.userData.gripCenter=kind==='spray'?[0,-.082,.034]:kind==='erase'?[0,0,.022]:
-    kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,highlight:.052,marker:.047})[kind]];
+    kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,oil:.077,highlight:.052,marker:.047})[kind]];
   if(kind==='tape'){
     const shell=new THREE.Shape();
     shell.moveTo(-.03,-.0265);shell.lineTo(.03,-.0265);shell.lineTo(.03,.005);
@@ -249,8 +270,9 @@ export function instrument(kind,ink) {
     shaft('cuerpo',0,.019,.156,.0047,.0047,'#f5b835',0,6);
     shaft('virola',0,.156,.169,.0048,.0048,steel,.8);
     shaft('goma',0,.169,.177,.0044,.0044,'#ed9782');
-  } else if(kind==='brush') {
-    shaft('punta',0,0,.016,.0007,.0059,ink);
+  } else if(kind==='brush'||kind==='oil') {
+    if(kind==='oil')part('punta',new THREE.BoxBufferGeometry(.015,.007,.016),.008,ink);
+    else shaft('punta',0,0,.016,.0007,.0059,ink);
     shaft('cerdas',0,.016,.029,.0059,.005,'#9c5732');
     shaft('virola',0,.029,.063,.0052,.0045,steel,.85);
     shaft('anillo',0,.054,.057,.0049,.0049,rubber);

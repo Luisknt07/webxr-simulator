@@ -82,7 +82,18 @@ function createRouter(ctx, canvas, doc, win) {
     sample(event);
     if (drag) return;
     consumeClick = false;
-    if (event.button !== 0 || event.target !== canvas || ctx.vrMode || ctx.renderer.xr?.isPresenting || !aim(event,true)) return;
+    if (event.target !== canvas || ctx.vrMode || ctx.renderer.xr?.isPresenting) return;
+    if (event.button===2 || event.button===0 && event.altKey) {
+      for(const source of sources){
+        if(!source.buttons?.canLook?.())continue;
+        drag={source,id:event.pointerId,locked:doc.pointerLockElement===canvas,look:true,x:event.clientX,y:event.clientY};
+        consumeClick=true;consume(event);
+        if(!drag.locked)canvas.setPointerCapture?.(drag.id);
+        return;
+      }
+      return;
+    }
+    if (event.button !== 0 || !aim(event,true)) return;
     const controller = ctx.desktopController || ctx.camera;
     const target = nearestPanel();
     const locked = doc.pointerLockElement === canvas;
@@ -123,6 +134,12 @@ function createRouter(ctx, canvas, doc, win) {
     }
     if(drag.id!==event.pointerId)return;
     consume(event);
+    if(drag.look){
+      const x=drag.locked?event.movementX:event.clientX-drag.x,y=drag.locked?event.movementY:event.clientY-drag.y;
+      drag.x=event.clientX;drag.y=event.clientY;
+      if(!ctx.vrMode && drag.source.buttons.canLook())drag.source.buttons.look(x,y);
+      return;
+    }
     if (drag.button) return;
     if(!drag.stroke){if(aim(event,false))drag.entry.grip.update();return;}
     let samples=event.getCoalescedEvents?.();
@@ -141,10 +158,14 @@ function createRouter(ctx, canvas, doc, win) {
   function end(event) {
     if(event?.type!=='lostpointercapture')sample(event);
     if (!drag || (event?.pointerId != null && drag.id !== event.pointerId)) return;
-    const {source,entry,controller,id,button,stroke,space} = drag;
+    const {source,entry,controller,id,button,stroke,space,look} = drag;
     drag = null;
     const released = event?.type === 'pointerup';
     if (released) consume(event);
+    if (look) {
+      if(canvas.hasPointerCapture?.(id))canvas.releasePointerCapture(id);
+      return;
+    }
     if (stroke) {
       if (released && (space || entry.active) && aim(event,false)) stroke.move(space?raycaster.ray:hitOn(entry),event);
       stroke.end(!released || (!space && !entry.active));
@@ -170,7 +191,7 @@ function createRouter(ctx, canvas, doc, win) {
     }
   }
   function wheel(event) {
-    if (!drag || drag.button || drag.stroke) return;
+    if (!drag || drag.button || drag.stroke || drag.look) return;
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.getBoundingClientRect().height : 1;
     if (drag.entry.grip.wheel(event.deltaY * unit)) consume(event);
   }

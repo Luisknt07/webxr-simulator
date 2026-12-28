@@ -48,6 +48,14 @@ function item(input){
   if(input.kind==='stroke'){
     out.width=input.width??.008;
     if(!Number.isFinite(out.width)||out.width<.001||out.width>.04)fail('Grosor no válido.');
+    if(input.surface!==undefined || input.faces!==undefined){
+      if(input.boardId!==undefined || typeof input.surface!=='string' || !/^ink-[a-z0-9]{1,8}$/.test(input.surface) ||
+         !Array.isArray(input.faces) || input.faces.length>256 || input.faces.length!==input.points?.length ||
+         input.faces.some(f=>!Number.isSafeInteger(f)||f<0||f>100000000) ||
+         input.shape!=='free' || input.line!=='solid')fail('Trazo de superficie no válido.');
+      out.surface=input.surface;
+      out.faces=input.faces.slice();
+    }
     if(input.boardId!==undefined){
       if(typeof input.boardId!=='string'||!(/^[\w-]{1,80}$/.test(input.boardId)||surfaces.parseId(input.boardId)?.kind==='board'))fail('Pizarra no válida.');
       out.boardId=input.boardId;
@@ -58,7 +66,7 @@ function item(input){
     }
   }
   if(['stroke','measure'].includes(input.kind)){
-    if(!Array.isArray(input.points)||input.points.length<(out.boardId?1:2)||input.points.length>(input.kind==='stroke'?256:64))fail('Número de puntos no válido.');
+    if(!Array.isArray(input.points)||input.points.length<(out.boardId||out.surface?1:2)||input.points.length>(input.kind==='stroke'?256:64))fail('Número de puntos no válido.');
     out.points=input.points.map(p=>vector(p));
     if(out.points.length>1&&!out.points.some(p=>Math.hypot(...p.map((v,i)=>v-out.points[0][i]))>.0001))fail('El trazo necesita puntos diferentes.');
     if(input.kind==='stroke')sketch.validate(input,out);
@@ -96,7 +104,7 @@ function editMeasure(target,data){
 }
 
 function sameBoardStroke(first, second, ownerId = second.ownerId) {
-  return Boolean(first.kind==='stroke' && second.kind==='stroke' && second.strokeGroup && first.boardId === second.boardId &&
+  return Boolean(first.kind==='stroke' && second.kind==='stroke' && second.strokeGroup && first.boardId === second.boardId && first.surface === second.surface &&
     first.strokeGroup === second.strokeGroup && first.ownerId === ownerId);
 }
 function stationItems(value=STATION_POSE){const base=pose(value),[x,y,z,w]=base.quaternion,length=Math.hypot(x,y,z,w),qx=x/length,qy=y/length,qz=z/length,qw=w/length,shift=amount=>[base.position[0]+amount*(1-2*(qy*qy+qz*qz)),base.position[1]+amount*2*(qx*qy+qz*qw),base.position[2]+amount*2*(qx*qz-qy*qw)];return[{...item({kind:'board',label:'Pizarra · taller colaborativo',position:shift(-1.7),quaternion:base.quaternion}),stationSlot:'board'},{...item({kind:'browser',label:'Monitor web y presentaciones',url:'smarttwin://start',position:shift(1.7),quaternion:base.quaternion}),stationSlot:'browser'}];}

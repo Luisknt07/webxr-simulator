@@ -49,11 +49,27 @@ export default class RoomWorkshop{
     // contact. Dragging across the board must not rotate the camera.
     stroke:(entry,hit,c,e)=>writing(hit)&&this.canDrawBoard(entry.item.id)?this.pointerStroke(c,hit,e,false):null,
     sample:(e,position)=>this.sketchPanel?.cursor.sample(e,position),
+    canLook:()=>!this.inputBlocked && !this.gesture && !this.panelGesture && !this.sketchPanel?.sheet &&
+      (this.sketchPanel?.wall || ['draw','pen3d','erase'].includes(this.mode)),
+    look:(x,y)=>this.rotateView(x,y),
     hoverRay:ray=>{if(this.meter.active)this.meter.mouse=ray.clone();},
     space:(ray,event)=>this.meter.active?this.meter.pointer(ray,event):this.mode==='pen3d'&&!this.inputBlocked&&this.editable&&!this.gesture&&!this.panelGesture?
      this.pointerStroke(null,ray,event,true):null
    });
   if(this.dom?.defaultView && this.dom.body && this.dom.createElementNS)this.sketchPanel=new SketchPanel(this);
+ }
+ rotateView(x,y,sensitivity=.0024){
+  if(this.ctx.vrMode||this.inputBlocked||this.gesture||this.panelGesture||!Number.isFinite(x)||!Number.isFinite(y))return;
+  if(this.ctx.input?.look)return this.ctx.input.look(x,y,sensitivity);
+  const camera=this.ctx.camera,e=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');
+  e.y-=x*sensitivity;e.x=THREE.Math.clamp(e.x-y*sensitivity,-1.45,1.45);
+  camera.quaternion.setFromEuler(e);
+ }
+ get surfacePainting(){return this.mode==='pen3d' && this.surfaceMode!==false;}
+ setSurfaceMode(enabled){
+  if(this.gesture)this.cancel();
+  this.surfaceMode=!!enabled;
+  this.changed();
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
  get toolsLabel(){return this.sketchEnabled?(this.meterEnabled?'Sketch y metro':'Sketch'):(this.meterEnabled?'Metro y cotas':'');}
@@ -371,7 +387,7 @@ export default class RoomWorkshop{
   if (['draw','pen3d','erase','select'].includes(action)) {
    this.setMode(action);
    if (action === 'draw') this.studio.message(this.ctx.vrMode ? 'Mantén el gatillo, haz pinza o desliza el índice sobre la pizarra.' : 'Apunta a la pizarra y mantén pulsado para escribir.');
-   if (action === 'pen3d') this.studio.message('Mantén pulsado y mueve la mano o la vista para dibujar en 3D.');
+   if (action === 'pen3d') this.studio.message(this.surfacePainting?'Apunta al objeto y mantén pulsado para pintar sobre su superficie.':'Mantén pulsado para dibujar en el aire.');
    if (action === 'erase') this.studio.message('Mantén pulsado o desliza el índice sobre los trazos para borrar.');
   }
  }
@@ -576,14 +592,29 @@ export default class RoomWorkshop{
  pointerStroke(controller,hit,event,space) {
   const pen=event?.pointerType==='pen';
   const pointer={userData:{panelPointer:true},getTouchHit:()=>hit,pressure:pen?event.pressure:undefined};
-  if(space)pointer.sketchRay=hit;
+  if(space)pointer.sketchRay=hit.clone();
   this.press(pointer);
   return {
    move:(next,e)=>{
     const g=this.gesture;
     if(!g||g.controller!==pointer||g.finishing)return;
     if(pen && e?.pressure>0)pointer.pressure=e.pressure;
-    if(space)pointer.sketchRay=next;
+    if(space){
+     const ray=pointer.sketchRay;
+     if(g.surface && g.contact){
+      // Recast intermediate rays, never interpolate a line through the relief.
+      const reach=ray.origin.distanceTo(g.contact.world);
+      const travel=ray.origin.distanceTo(next.origin)+reach*ray.direction.distanceTo(next.direction);
+      const steps=Math.min(12,Math.ceil(travel/Math.max(.004,g.width*.4)));
+      for(let i=1;i<steps;i++){
+       const t=1/(steps-i+1);
+       ray.origin.lerp(next.origin,t);
+       ray.direction.lerp(next.direction,t).normalize();
+       this.trackInk(g);
+      }
+     }
+     ray.copy(next);
+    }
     else hit=next?.object.userData.workshopBoard && (!controller || this.controlsState.isSelectable(next,controller))?next:null;
     this.trackInk(g);
    },
@@ -708,6 +739,15 @@ export default class RoomWorkshop{
    return;
   }
   if(this.mode==='move'){const hit=this.hit(controller),id=hit&&this.idAt(hit.object),item=this.items.find(v=>v.id===id);if(!item)return;if(this.projectSurfaces.has(id)){this.studio.message('Mueve este panel desde el editor del escenario.');return;}const gesture=this.gesture={controller,id,item,generation:this.generation,roomId:this.roomId,waiting:true};this.selectedId=id;const r=this.controllerRay(controller);this.view.nodes.get(id).node.updateWorldMatrix(true,false);gesture.offset=new THREE.Matrix4().getInverse(r.source.matrixWorld).multiply(this.view.nodes.get(id).node.matrixWorld);this.send('lock',{id}).then(result=>{gesture.token=result.token;gesture.leaseId=result.leaseId;if(this.gesture!==gesture){this.releaseLock(gesture);return;}gesture.token=result.token;gesture.waiting=false;gesture.renew=performance.now();}).catch(e=>{if(this.gesture===gesture)this.gesture=null;this.studio.message(e.message);});return;}
+  if(this.surfacePainting){
+   const hit=this.view.ink.pick(this.controllerRay(controller),true);
+   if(!hit)return;
+   this.gesture={controller,points:[hit.local],faces:[hit.face],surface:hit.id,contact:hit,
+    pressure:this.brush==='spray'?[0]:undefined,contactTime:performance.now(),
+    strokeGroup:crypto.randomUUID(),color:this.color,width:this.width,brush:this.brush,
+    opacity:this.opacity,shape:'free',line:'solid',dirty:true,lastCommit:performance.now(),generation:this.generation};
+   return;
+  }
   const sample=this.point(controller);if(!sample)return;
   const boardId = sample.boardId;
   if (boardId) this.selectedId = boardId;
@@ -759,6 +799,21 @@ export default class RoomWorkshop{
  }
 
  sampleStroke(g) {
+  if(g.surface){
+   const hit=this.view.ink.pick(this.controllerRay(g.controller));
+   if(!hit || hit.id!==g.surface){g.contact=null;return false;}
+   const last=g.contact;
+   if(last){
+    const delta=hit.world.clone().sub(last.world);
+    if(delta.length()<Math.min(.0015,g.width*.13))return true;
+    // Break at a silhouette, sudden depth change or a disconnected face.
+    if(delta.length()>.12 || Math.abs(delta.dot(last.normal))>Math.max(.005,delta.length()*.72) ||
+       last.normal.dot(hit.normal)<.1)this.flushStroke(g);
+   }
+   g.contact=hit;g.points.push(hit.local);g.faces.push(hit.face);g.dirty=true;
+   g.contactTime=performance.now();g.pressure?.push(0);
+   return true;
+  }
   const sample=this.point(g.controller,g.boardId);
   if(!sample)return false;
   const point=g.boardId?sample.point:sample, points=g.points, last=points[points.length-1];
@@ -780,7 +835,7 @@ export default class RoomWorkshop{
  trackInk(g){
   if(g.erase){this.eraseBoardAt(g);return;}
   if(!this.sampleStroke(g)){
-   if(g.boardId && g.points.length && g.shape==='free'){
+   if((g.boardId||g.surface) && g.points.length && g.shape==='free'){
     this.flushStroke(g);this.view.previewInk(null);
    }
    return;
@@ -793,8 +848,11 @@ export default class RoomWorkshop{
   if(pressure)g.pressure=keepEndpoint?[pressure[pressure.length-1]]:[];
   g.seeded=keepEndpoint;
   g.lastCommit=performance.now();
-  if(!points.length||points.length===1&&(!boardId||seeded))return;
+  const faces=g.faces;
+  if(g.surface)g.faces=keepEndpoint?[faces[faces.length-1]]:[];
+  if(!points.length||points.length===1&&(!boardId&&!g.surface||seeded))return;
   const item={kind:'stroke',color,width,points,boardId,strokeGroup,brush,shape,line,opacity,pressure,phase,position:[0,0,0],quaternion:[0,0,0,1]};
+  if(g.surface){item.surface=g.surface;item.faces=faces;}
   if(line!=='solid')for(let i=1;i<points.length;i++)g.phase=(g.phase||0)+sketch.distance(points[i-1],points[i]);
   this.send('create',{item,continuation:Boolean(g.partSaved)}).catch(error=>{
    if(g.failed||g.generation!==this.generation)return;
@@ -886,6 +944,11 @@ export default class RoomWorkshop{
   if(this.panelGesture){if(this.panelGesture.gesture)this.panelGesture.update(this.panelGesture.gesture.input,this.ctx.camera);else this.panelGesture=null;}if(now-(this.lastCursorTime||0)>(this.meter.active?55:33)){this.lastCursorTime=now;this.updateCursor();}const g=this.gesture;if(!g||g.finishing)return;const data=ray&&(ray.controllers||[]).find(v=>v.controller===g.controller);if(data&&(data.enabled===false||g.controller.visible===false||data.inputSource&&data.inputSource.hand&&!(g.controller.userData.xrHandContact&&g.controller.userData.xrHandContact.valid))){this.cancel();return;}
   if(g.id){if(g.waiting)return;const r=this.controllerRay(g.controller),entry=this.view.nodes.get(g.id);if(!r||!entry)return;const matrix=r.source.matrixWorld.clone().multiply(g.offset),p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();matrix.decompose(p,q,scale);if(p.distanceTo(r.origin)>15)return;if(this.grid){p.toArray().forEach((v,i)=>p.setComponent(i,Math.round(v/this.grid)*this.grid));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');q.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.round(e.y/(Math.PI/12))*Math.PI/12);}entry.node.position.copy(p);entry.node.quaternion.copy(q);this.offsetStationPanel(g.item,p,-1);this.publishVisual(g,p,q,now);if(g.roomId&&!g.sending&&now-(g.lastSent||0)>160){g.lastSent=now;g.sending=this.send('transform',{id:g.id,token:g.token,expectedRevision:g.item.revision,pose:{position:p.toArray(),quaternion:q.toArray()}}).then(()=>{if(g.generation===this.generation)g.item=this.items.find(v=>v.id===g.id)||g.item;}).catch(e=>{this.studio.message(e.message);this.cancel();}).finally(()=>g.sending=null);}if(now-g.renew>2000){g.renew=now;this.send('lock',{id:g.id,token:g.token}).catch(e=>{this.studio.message(e.message);this.cancel();});}return;}
   if(!g.controller?.userData.panelPointer)this.trackInk(g);
+  // A stationary spray saturates the contact point without adding duplicate vertices.
+  if(g.surface && g.contact && g.pressure?.length){
+   const last=g.pressure.length-1,flow=Math.min(1,Math.floor((performance.now()-g.contactTime)/100)/8);
+   if(flow>g.pressure[last]){g.pressure[last]=flow;g.dirty=true;g.seeded=false;}
+  }
   if(g.dirty){this.view.previewInk(g);g.dirty=false;}
  }
  updateCursor(){
@@ -903,6 +966,7 @@ export default class RoomWorkshop{
   const source=this.controllerRay(controller);
   let point;
   if(this.meter.active)point=this.meter.preview(controller);
+  else if(this.surfacePainting && source)point=this.view.ink.pick(source)?.world;
   else if(this.mode==='pen3d'&&source)point=new THREE.Vector3().fromArray(this.point(controller));
   else point=(tools.contact||this.hit(controller,['draw','erase'].includes(this.mode)))?.point;
   this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color);
