@@ -5,7 +5,9 @@
 .scene-capture-content{display:contents}
 .scene-capture-content[data-device-video=true]{display:flex;flex:1 1 100%;min-width:0;flex-wrap:wrap;gap:8px;border-top:1px solid var(--capture-border);padding-top:10px}
 .scene-capture-content[data-device-video=true] .scene-capture-heading{margin:0}
-.scene-capture-content[data-device-video=true] .scene-capture-button{width:100%}
+.scene-capture-content:is([data-device-video=true],[data-device-video=youtube]) .scene-capture-button{width:100%}
+.scene-capture-content[data-device-video=youtube] .scene-capture-button .scene-capture-label{font-size:14px}
+.scene-capture-hint{overflow-wrap:anywhere}
 .scene-capture-toolbar .scene-capture-actions .scene-capture-label{font-size:14px}
 .scene-capture-mode{display:flex;flex:1 0 100%;gap:4px;min-width:0}
 .scene-capture-mode button{flex:1;min-width:0;min-height:44px;padding:6px 8px;border:1px solid var(--capture-border);border-radius:8px;background:var(--capture-surface);color:var(--capture-ink);font:inherit;cursor:pointer;touch-action:manipulation}

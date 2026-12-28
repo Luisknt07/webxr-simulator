@@ -205,28 +205,28 @@ test('phone video immediately offers a real recorder and a separate OS screen ac
     t.dispose();
 });
 
-test('native video always requests the window preview even when browser encoding is unavailable',()=>{
-    const f=fixture(), t=f.toolbar;
-    const requested=[];
-    f.window.smartTwinCamera={ready:false,prepare:(...args)=>requested.push(args)};
-    f.controller.prepareDeviceScreen=()=>f.calls.push('prepare');
-    f.emit({canPrepareScreen:true,canRecord:false,canIncludeMenus:false,recordingReason:'No MediaRecorder'});
+test('phones offer live YouTube via the built-in system recorder or a private file for the 3D monitor',()=>{
+    const f=fixture(), t=f.toolbar, target={}, file={name:'Mi vídeo.mp4'};
+    f.controller.monitorTarget=()=>target;
+    const create=f.document.createElement;
+    let picker, call;
+    f.document.createElement=tag=>tag==='input' ? (picker=create(tag)) : create(tag);
+    f.controller.startRecording=(...args)=>{call=args;};
+    f.emit({canPrepareScreen:true,canRecord:true,canIncludeMenus:false});
     t.videoTab.click();
-    assert(t.recordButton.disabled && !t.recordButton.hidden);
-    f.window.smartTwinCamera.ready=true;
-    f.emit({});
-    assert(t.soundRow.hidden && !t.fields.hidden && t.status.hidden && t.screenButton.hidden);
-    assert.equal(t.recordButton.textContent,'Preparar vídeo');
-    assert.match(t.hint.textContent,/sin audio/);
-    t.quality.value='uhd';
+    assert(t.root.children.indexOf(t.content)<t.root.children.indexOf(t.actions));
+    assert(!t.screenButton.hidden && !t.clipButton.hidden);
+    t.clipButton.click();
+    picker.files=[file];picker.fire('change');
+    assert(t.screenButton.hidden && t.modes.hidden && !t.soundRow.hidden);
+    assert.match(t.hint.textContent,/Mi vídeo/);
     t.recordButton.click();
-    t.menusButton.click();
-    t.recordButton.click();
-    assert.deepEqual(requested,[[true,'uhd'],[false,'uhd']]);
-    assert(!f.calls.includes('start'));
-    f.emit({xr:true,canPrepareScreen:false,canRecord:true});
-    t.recordButton.click();
-    assert(f.calls.includes('start'));
+    assert.equal(call[1],false);
+    assert.equal(call[2].monitorSound,true);
+    assert.deepEqual(call[3],{manual:true,clip:{file,target}});
+    f.emit({busy:true,preparing:true,framing:true,localMonitor:true,captureKind:'video',canRecord:false});
+    assert.match(t.framing.label.textContent,/Vídeo local/);
+    assert.equal(t.framing.confirm.textContent,'Grabar');
     t.dispose();
 });
 

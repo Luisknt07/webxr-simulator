@@ -255,6 +255,9 @@ export default class SceneCaptureController {
     }
     // The phone owns this screenshot/recording. Never create a canvas file
     // here: it cannot contain a cross-origin web player or the page controls.
+    monitorTarget() {
+        return this.options.monitorView?.()?.recordingTarget?.() || null;
+    }
     prepareDeviceScreen() {
         this._syncContext();
         const state = this.getState();
@@ -267,7 +270,7 @@ export default class SceneCaptureController {
         const pending = this.photo || this.record;
         const framing = !!pending?.launch;
         const record = this.record, blockedReason = this._reason(), recordingReason = this._recordReason();
-        return {framing,
+        return {framing, localMonitor:!!record?.clip,
             captureKind:this.photo?'photo':this.record?'video':null,
             size:framing ? this._plannedSize(pending) : null,
             phase:this.phase, busy:!!(this.photo || record), photoPending:!!this.photo, recording:!!(record && record.started && !record.stopping), preparing:!!(record && !record.started),
@@ -458,12 +461,22 @@ export default class SceneCaptureController {
         const start = deferred(), finish = deferred();
         const room = this.options.roomMedia?.();
         const sound = {tabSound:!!(mode && audio.tabSound), microphone:!!audio.microphone, voices:!!(room && audio.voices), inRoom:!!room};
-        const useAudio = sound.tabSound || sound.voices || sound.microphone;
+        const local = !mode && !this.context.xr && options.manual && options.clip;
+        if (local && audio.monitorSound) sound.monitorSound = true;
+        const useAudio = sound.tabSound || sound.voices || sound.microphone || sound.monitorSound;
         const limits={...videoLimits(quality),...this.options.video,even:true};
         const job = this.record = {start, finish, quality, sound, limits, manual:!!options.manual, meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
             buffer:new RecordingBuffer(this.Blob), frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
         this.phase = 'preparing';
         const prepare = () => {
+            if (job.clip) {
+                const video = job.clip.video;
+                if (!video.src || video.error) throw Error('El monitor ya no está disponible.');
+                video.muted = !sound.monitorSound;
+                video.play().catch(() => {
+                    if (job === this.record && !job.stopping) this._failRecord(job,Error('No se pudo reproducir el vídeo del monitor.'));
+                });
+            }
             if (!this.context.xr) {
                 if (!mode || job.monitors) this.options.graphics?.setVideoCapture(true, quality);
                 if (!job.manual) this.options.closeCamera?.();
@@ -475,14 +488,35 @@ export default class SceneCaptureController {
             this.message = 'Preparando grabación…';
         };
         const setup = () => {
-            if (!useAudio) return this._frameSetup(job,prepare);
+            if (!useAudio && !local) return this._frameSetup(job,prepare);
             const fail = error => { if (job === this.record) this._failRecord(job,error); };
-            job.audio = new CaptureAudio(this.window,sound,()=>this.options.roomMedia?.()===room ? room : null,()=>{
-                if (this.record === job) this.stopRecording();
-            });
-            this.message = 'Preparando el sonido…';
-            job.audioTimer = this.schedule(()=>fail(Error('Se agotó la espera del permiso de audio.')),60000);
-            job.audio.open(job.tab).then(()=>{
+            const pending = [];
+            if (local) {
+                job.clip = this.options.monitorView?.()?.recordingClip(local.target,local.file);
+                if (!job.clip) return fail(Error('El monitor cambió o está ocupado. Vuelve a elegir el vídeo.'));
+                const video = job.clip.video;
+                job.clipError = () => {
+                    if (job.started) this.stopRecording();
+                    else fail(Error('No se pudo leer el vídeo. Prueba un MP4 compatible con tu dispositivo.'));
+                };
+                video.addEventListener('error', job.clipError, {once:true});
+                // Decode a muted frame for composition, then wait for the shutter.
+                pending.push(video.play().then(() => {
+                    if (job !== this.record) return;
+                    video.pause();
+                    if (!video.videoWidth || !video.videoHeight) throw Error('El archivo no contiene imágenes de vídeo.');
+                    video.currentTime = 0;
+                }, job.clipError));
+            }
+            if (useAudio) {
+                job.audio = new CaptureAudio(this.window,sound,()=>this.options.roomMedia?.()===room ? room : null,()=>{
+                    if (this.record === job) this.stopRecording();
+                });
+                pending.push(job.audio.open(job.tab,job.clip?.video));
+            }
+            this.message = local ? 'Preparando el monitor…' : 'Preparando el sonido…';
+            job.audioTimer = this.schedule(()=>fail(Error('Se agotó la espera de los medios.')),60000);
+            Promise.all(pending).then(()=>{
                 if (job !== this.record) return;
                 this.unschedule(job.audioTimer);
                 if (!this._isCurrent(job) || this.document.hidden) throw abortError('La vista cambió durante la captura.');
@@ -561,6 +595,11 @@ export default class SceneCaptureController {
     _closeAudio(job) {
         this.unschedule(job.audioTimer);
         job.audio?.close();
+        if (job.clip) {
+            job.clip.video.removeEventListener('error',job.clipError);
+            job.clip.release();
+            job.clip = null;
+        }
     }
     _cleanupRecord(job) {
         this._closeAudio(job);

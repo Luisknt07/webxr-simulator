@@ -644,6 +644,37 @@ test('cancelling between a requested photo frame and render releases the pixel b
     c.dispose();
 });
 
+test('a local monitor previews before confirmation and releases on stop, cancel or invalid video',async()=>{
+    for (const outcome of ['stop','cancel','invalid']) {
+        const target={},file={};
+        let plays=0, releases=0;
+        const video=Object.assign(new Target(),{videoWidth:256,videoHeight:144,src:'blob:local',
+            play:async()=>{plays++; if(outcome==='invalid')throw Error('unsupported');},
+            pause(){this.paused=true;}});
+        const monitorView=()=>({recordingClip(selected,source){
+            assert.equal(selected,target);assert.equal(source,file);
+            return {video,release:()=>releases++};
+        }});
+        const f=fixture({controller:{monitorView}}), c=f.controller;
+        const pending=c.startRecording('hd',false,{},{manual:true,clip:{target,file}});
+        if(outcome==='invalid') await assert.rejects(pending,/MP4/);
+        else {
+            await nextTurn();
+            assert(c.getState().localMonitor && c.getState().framing);
+            assert(video.paused && video.currentTime===0 && plays===1);
+            if(outcome==='cancel'){
+                c.cancel();await assert.rejects(pending,{name:'AbortError'});
+            }else{
+                assert(c.confirmCapture());c.afterRender();await pending;
+                assert.equal(plays,2);await c.stopRecording();
+            }
+        }
+        assert(!c.getState().busy);assert.equal(releases,1);
+        assert.equal(video.listenerCount(),0);
+        c.dispose();
+    }
+});
+
 test('direct controls without tab sharing capture the first frame after confirmation',async()=>{
     for(const kind of ['video','photo']){
         const f=fixture(),c=f.controller;

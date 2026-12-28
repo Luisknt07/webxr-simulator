@@ -411,20 +411,54 @@ export default class WorkshopView{
  }
   preview(points,color='#0cc9a2',depthTest=false){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);this.previewLine.material.depthTest=depthTest;}
 
- ensureVideo(item) {
-  if (item.type !== 'video') return null;
+ // Pick a real monitor in the current scene. The drawer hides its iframe,
+ // so use the scene nodes rather than looking for a visible DOM element.
+ recordingTarget() {
+  let target, nearest = Infinity;
+  const camera = this.studio.ctx.camera;
+  if (!camera) return null;
+  let eye, point;
+  for (const entry of this.nodes.values()) {
+   const {item, node, bar} = entry;
+   if (item.kind !== 'browser' || item.type !== 'youtube' || bar?.mode === 'closed' ||
+       bar?.mode === 'minimized' || node.userData.browserPresentationActive ||
+       !node.userData.browserPanel || this.videos.has(item.id)) continue;
+   let part = node;
+   while (part && part.visible) part = part.parent;
+   if (part) continue;
+   eye ??= camera.getWorldPosition(new THREE.Vector3());
+   point ??= new THREE.Vector3();
+   const distance = node.userData.browserPanel.getWorldPosition(point).distanceToSquared(eye);
+   if (distance < nearest) { target = entry; nearest = distance; }
+  }
+  return target || null;
+ }
+
+ // A private texture for this take only. Never mutate or publish the room's URL,
+ // file, playback state or clock. Releasing it brings the original iframe back.
+ recordingClip(target, file) {
+  if (!target || this.recordingTarget() !== target || this.videos.size >= 2) return null;
+  const id = target.item.id;
+  const entry = this.ensureVideo(target.item, file);
+  return {video:entry.video, release:()=>{ if (this.videos.get(id) === entry) this.stopVideo(id); }};
+ }
+
+ ensureVideo(item, file) {
+  if (!file && item.type !== 'video') return null;
   if (this.videos.has(item.id)) return this.videos.get(item.id);
   if (this.videos.size >= 2) this.stopVideo(this.videos.keys().next().value);
   const video = this.dom.createElement('video');
   video.className = 'studio-room-video-source';
   video.crossOrigin = 'anonymous'; video.playsInline = true; video.preload = 'metadata';
   video.setAttribute('playsinline', '');
-  video.src = item.asset ? new URL(item.asset, this.dom.baseURI || 'http://localhost/workspace/').href : item.url;
+  const local = file ? this.dom.defaultView.URL.createObjectURL(file) : null;
+  if (local) { video.muted = true; video.preload = 'auto'; }
+  video.src = local || (item.asset ? new URL(item.asset, this.dom.baseURI || 'http://localhost/workspace/').href : item.url);
   const map = new THREE.VideoTexture(video);
   map.encoding = THREE.sRGBEncoding; map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;
-  const entry = {video, map, playback: new WorkshopVideoPlayback(this.workshop, item, video), immersive: Boolean(this.studio.ctx.vrMode)};
+  const entry = {video, map, local, playback: local ? null : new WorkshopVideoPlayback(this.workshop, item, video), immersive: Boolean(this.studio.ctx.vrMode)};
   this.videos.set(item.id, entry);
-  video.addEventListener('error', () => {
+  if (!local) video.addEventListener('error', () => {
    if (this.videos.get(item.id) === entry) this.studio.message('Este video no se puede mostrar en 3D. Comparte su pestaña desde un PC.');
   });
   this.dom.body.appendChild(video);
@@ -443,7 +477,25 @@ export default class WorkshopView{
   return this.ensureVideo(item)?.playback.activate();
  }
 
- stopVideo(id){const e=this.videos.get(id);if(e){const entry=this.nodes.get(id);if(entry&&entry.node.parent){const panel=entry.node.userData.browserPanel;panel.material.map=entry.node.userData.browserHomeMap;panel.material.needsUpdate=true;panel.scale.set(1,1,1);}e.playback.dispose();e.video.pause();e.video.removeAttribute('src');e.video.load();e.video.remove();e.map.dispose();this.videos.delete(id);}}
+ stopVideo(id) {
+  const entry = this.videos.get(id);
+  if (!entry) return;
+  const node = this.nodes.get(id)?.node;
+  if (node?.parent) {
+   const panel = node.userData.browserPanel;
+   panel.material.map = node.userData.browserHomeMap;
+   panel.material.needsUpdate = true;
+   panel.scale.set(1,1,1);
+  }
+  entry.playback?.dispose();
+  entry.video.pause();
+  entry.video.removeAttribute('src');
+  entry.video.load();
+  entry.video.remove();
+  entry.map.dispose();
+  this.videos.delete(id);
+  if (entry.local) this.dom.defaultView.URL.revokeObjectURL(entry.local);
+ }
  disposeNode(node){const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
  remove(id){const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
  // Apply a handoff before the next pointer event, even between frames.
@@ -531,7 +583,7 @@ export default class WorkshopView{
   for (const [id, entry] of this.videos) {
    const node = this.nodes.get(id);
    if (!node) continue;
-   entry.playback.sync(node.item, now);
+   entry.playback?.sync(node.item, now);
    const panel = node.node.userData.browserPanel;
    if (entry.video.error && panel.material.map === entry.map) {
     panel.material.map = node.node.userData.browserHomeMap;
@@ -539,7 +591,7 @@ export default class WorkshopView{
     panel.scale.set(1,1,1);
    }
    if (entry.video.error || !entry.video.videoWidth || !entry.video.videoHeight ||
-    entry.video.readyState < 2 || (entry.video.paused && entry.video.currentTime === 0)) continue;
+    entry.video.readyState < 2 || (!entry.local && entry.video.paused && entry.video.currentTime === 0)) continue;
    if (panel.material.map !== entry.map) { panel.material.map = entry.map; panel.material.needsUpdate = true; }
    const aspect = entry.video.videoWidth / entry.video.videoHeight;
    panel.scale.set(Math.min(1, aspect / (16 / 9)), Math.min(1, (16 / 9) / aspect), 1);

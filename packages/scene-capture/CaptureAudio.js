@@ -29,7 +29,7 @@ export default class CaptureAudio {
         this.onEnd=onEnd;
         this.inputs=new Map();
     }
-    async open(tab) {
+    async open(tab, monitor) {
         const {tabSound,voices,microphone,inRoom}=this.settings;
         if(tabSound && !tab?.audioTrack) throw Error('Activa «Compartir audio de la pestaña» al elegirla o desactiva Sonido.');
         const Context=this.win.AudioContext || this.win.webkitAudioContext;
@@ -46,6 +46,11 @@ export default class CaptureAudio {
             this.levels=new Uint8Array(this.meter.fftSize);
             this.meter.connect(this.out);
             if(tabSound) this.tab=tab.audioTrack;
+            if(this.settings.monitorSound && monitor) {
+                this.monitor=context.createMediaElementSource(monitor);
+                this.monitor.connect(this.meter);
+                this.monitor.connect(context.destination);
+            }
         } catch (_) {throw Error('No se pudo iniciar el audio de la grabación. Vuelve a intentarlo.');}
         if(microphone && !inRoom){
             // Standalone narration only. Inside a meeting use the published
@@ -96,6 +101,7 @@ export default class CaptureAudio {
         if(this.owned) for(const t of this.owned.getTracks()) t.stop();
         for(const {node,gain} of this.inputs.values()){node.disconnect();gain.disconnect();}
         this.inputs.clear();
+        this.monitor?.disconnect();
         this.meter?.disconnect();
         this.track?.stop();
         this.context?.close().catch(()=>{});

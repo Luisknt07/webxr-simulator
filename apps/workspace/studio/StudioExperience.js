@@ -56,6 +56,7 @@ export default class StudioExperience {
     this.sceneToolbars=new Set();
     if(this.ctx.renderer&&this.ctx.renderer.domElement&&typeof this.ctx.renderer.domElement.getContext==='function'){
       this.sceneCapture=new SceneCaptureController({graphics:this.ctx.graphics,xrMirror:true,
+        monitorView:()=>this.workshop?.view,
         monitorObscured:()=>this.ctx.studioMenuOpen,
         roomMedia:()=>this.room ? this.roomMedia : null,
         meetingId:()=>this.room?.id,

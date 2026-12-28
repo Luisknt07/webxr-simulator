@@ -82,9 +82,9 @@ export default class CaptureFraming {
             return;
         }
         const photo=state.captureKind==='photo', size=state.size;
-        const info=photo?'Foto PNG':'Vídeo '+(state.recordingFormat || '');
+        const info=photo?'Foto PNG':'Vídeo '+(state.recordingFormat || '')+(state.localMonitor?' · Vídeo local':'');
         const fallback=!photo && !state.isolatedTab && (state.withMenus || state.monitors);
-        const canvasOnly=!photo && state.canPrepareScreen && !state.canIncludeMenus && !state.withMenus && !state.monitors;
+        const canvasOnly=!photo && !state.localMonitor && state.canPrepareScreen && !state.canIncludeMenus && !state.withMenus && !state.monitors;
         const label=info+(canvasOnly?' · Sin YouTube':'')+(size?' · ≈ '+size.width+' × '+size.height+' px':'')+
             (fallback?' · Detén con Alt+Mayús+S o desde Cámara':'');
         const button=(photo?'Tomar foto':canvasOnly?'Grabar solo 3D':'Grabar')+(document.pointerLockElement?' · Intro':'');
