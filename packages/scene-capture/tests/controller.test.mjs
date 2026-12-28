@@ -338,6 +338,36 @@ test('element capture isolates only the current full scene and releases it on su
     }
 });
 
+test('native menu layers show in the same recording only after hiding the stop button',async()=>{
+    const f=tabFixture(), calls=[], pending=[];
+    let menu=false, notify, disconnected=false;
+    const surface=f.document.body={classList:{add(){},remove(){}},
+        getBoundingClientRect:()=>({x:0,y:0,width:800,height:600})};
+    f.document.documentElement={};
+    f.document.querySelector=()=>menu;
+    Object.assign(f.window,{innerWidth:800,innerHeight:600,RestrictionTarget:{fromElement:async el=>el},
+        requestAnimationFrame:callback=>pending.push(callback),
+        MutationObserver:class {constructor(fn){notify=fn;}observe(){}disconnect(){disconnected=true;}}});
+    f.track.restrictTo=async target=>calls.push(target);
+    const start=f.controller.startRecording('hd',true);
+    await nextTurn();f.controller.afterRender();await start;
+    menu=true;notify();
+    assert.equal(f.controller.getState().isolatedTab,false);
+    pending.shift()();assert.deepEqual(calls,[surface]);
+    pending.shift()();await nextTurn();
+    assert.deepEqual(calls,[surface,null]);
+    menu=false;f.document.fire('toggle');await nextTurn();
+    assert.deepEqual(calls,[surface,null,surface]);
+    assert.equal(f.controller.getState().isolatedTab,true);
+    menu=true;notify();menu=false;notify();
+    pending.shift()();pending.shift()();await nextTurn();
+    assert.deepEqual(calls,[surface,null,surface,null,surface]);
+    assert.equal(f.controller.getState().isolatedTab,true);
+    assert.equal(f.recorders.length,1);
+    await f.controller.stopRecording(); assert(disconnected);f.controller.dispose();
+    assert.equal(f.document.listenerCount(),0);
+});
+
 test('never saves a different tab, a window, a declined picker or an unverified source',async()=>{
     for (const options of [{wrong:true},{surface:'window'},{pick:()=>Promise.reject(new Error('sensitive title'))}]) {
         const f=tabFixture(options);

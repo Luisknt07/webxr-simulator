@@ -394,6 +394,7 @@ export default class SceneCaptureController {
             if (!this.context.xr) {
                 if (!mode || job.monitors) this.options.graphics?.setVideoCapture(true, quality);
                 this.options.closeCamera?.();
+                if (job.tab && !job.monitors) job.tab.watchMenus(() => this._emit());
             }
             const limits = quality === 'hd' ? {maxWidth:1920,maxHeight:1920,maxPixels:2073600} : {};
             const region = this._region(job), size = fitCaptureSize(region.width, region.height, {...limits, ...this.options.video, even:true});

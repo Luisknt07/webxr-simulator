@@ -71,7 +71,10 @@ export default class TabCapture {
             const target = await RestrictionTarget.fromElement(body);
             if (this.closed) return;
             await this.track.restrictTo(target);
-            this.isolated = !this.closed;
+            if (!this.closed) {
+                this.target = target;
+                this.isolated = true;
+            }
         } catch (_) {
             // A full-tab stream is still valid. Keep recording controls out
             // of the shared image by using the browser title in this case.
@@ -80,7 +83,52 @@ export default class TabCapture {
         }
     }
 
+    // Native modal dialogs and popovers are painted above the body. Switch
+    // to the full tab only after the floating control has left the screen.
+    watchMenus(notify) {
+        if (!this.target || this.closed || this.unwatch) return;
+        const doc = this.document;
+        let switching = false;
+        const refresh = async () => {
+            if (this.closed || switching) return;
+            const isolate = !doc.fullscreenElement && !doc.querySelector?.('dialog[open], :popover-open');
+            if (isolate === this.isolated) return;
+            switching = true;
+            try {
+                if (!isolate) {
+                    this.isolated = false;
+                    notify();
+                    await new Promise(done => this.window.requestAnimationFrame(() => this.window.requestAnimationFrame(done)));
+                    if (this.closed) return;
+                }
+                await this.track.restrictTo(isolate ? this.target : null);
+                if (this.closed) return;
+                this.isolated = isolate;
+                notify();
+            } catch (_) {
+                // Never put the badge back without a confirmed restriction.
+                this.unwatch?.();
+                return;
+            } finally { switching = false; }
+            // A second dialog could have opened or closed during the handoff.
+            refresh();
+        };
+        const observer = this.window.MutationObserver && new this.window.MutationObserver(refresh);
+        observer?.observe(this.surface, {attributes:true, attributeFilter:['open'], subtree:true});
+        doc.addEventListener('toggle',refresh,true);
+        doc.addEventListener('fullscreenchange',refresh);
+        this.unwatch = () => {
+            observer?.disconnect();
+            doc.removeEventListener('toggle',refresh,true);
+            doc.removeEventListener('fullscreenchange',refresh);
+            this.unwatch = null;
+        };
+        refresh();
+    }
+
     _releaseSurface() {
+        this.unwatch?.();
+        this.target = null;
         this.surface?.classList.remove('scene-capture-surface');
         this.surface = null;
     }
