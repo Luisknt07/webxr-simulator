@@ -1,7 +1,7 @@
 import {monitorClock, validVideo} from '../tools/collaboration/src/MonitorClock.js';
 
-// STREC holds a browser recording plus timed monitor projections. The source
-// media stays on the provider. Imported files cannot supply URLs, CSS or HTML.
+// Only the link and timed monitor projections travel with the scene.
+// Imported files cannot supply arbitrary URLs, CSS or HTML.
 const limit=16*1024*1024;
 const magic='STREC1';
 const number=n=>Number.isFinite(n) && Math.abs(n)<1e9;
@@ -50,25 +50,76 @@ export class ReplayTrack {
     }
 }
 
-export function replayFile(result) {
-    const {blob,replay}=result;
+// Keep the original video at byte zero. A trailing ISO BMFF uuid box
+// (MP4) or EBML Void (WebM) leaves media offsets and seek indexes intact.
+// The footer locates the track without reading the recording into memory.
+const footer='STREC2';
+const uuid=Uint8Array.of(0x63,0x6f,0x49,0xbb,0x62,0xa7,0x49,0xf8,0xa3,0xd6,0xb3,0xba,0xbb,0xf2,0x9f,0x6a);
+function mediaHeader(type,length) {
+    if (type==='video/mp4') {
+        const bytes=new Uint8Array(24);
+        new DataView(bytes.buffer).setUint32(0,24+length);
+        bytes.set([0x75,0x75,0x69,0x64],4);
+        bytes.set(uuid,8);
+        return bytes;
+    }
+    const bytes=new Uint8Array(5);
+    bytes[0]=0xec;
+    new DataView(bytes.buffer).setUint32(1,0x10000000+length);
+    return bytes;
+}
+export function replayFile({blob,replay}) {
+    if (!replay) return blob;
     const type=blob.type.split(';')[0];
-    const meta=JSON.stringify({type,rows:replay.rows,full:!!replay.full});
+    if (type!=='video/mp4' && type!=='video/webm') throw Error('Formato de vídeo incompatible.');
+    const meta=new TextEncoder().encode(JSON.stringify({type,rows:replay.rows,full:!!replay.full}));
     if (meta.length>limit) throw Error('La repetición es demasiado larga para guardar los enlaces.');
-    return new Blob([magic,String(meta.length).padStart(8,'0'),meta,blob],{type:'application/octet-stream'});
+    const tail=footer+String(meta.length).padStart(8,'0');
+    return new Blob([blob,mediaHeader(type,meta.length+tail.length),meta,tail],{type});
+}
+
+export function replayName(name,type) {
+    const base=(name || 'smarttwin').replace(/\.(strec|webm|mp4)$/i,'').replace(/[^\w.-]+/g,'-').slice(0,128);
+    return (base || 'smarttwin')+(/^video\/mp4(?:;|$)/i.test(type)?'.mp4':'.webm');
+}
+
+async function mediaType(file,start) {
+    const b=new Uint8Array(await file.slice(start,start+12).arrayBuffer());
+    const view=new DataView(b.buffer);
+    if (b.length>=12 && view.getUint32(4)===0x66747970) return 'video/mp4';
+    if (b.length>=4 && view.getUint32(0)===0x1a45dfa3) return 'video/webm';
+    return null;
 }
 
 export async function readReplay(file) {
-    const header=await file.slice(0,14).text();
-    const n=Number(header.slice(6));
-    const invalid=()=>Error('Elige una grabación .strec válida de SmartTwin.');
-    if (!header.startsWith(magic) || !Number.isInteger(n) || n<=0 || n>limit || n+14>=file.size) throw invalid();
+    const invalid=()=>Error('Elige un vídeo MP4, WebM o un recorrido .strec válido.');
+    const head=await file.slice(0,14).text();
+    const legacy=head.startsWith(magic);
+    const marker=legacy?head:await file.slice(-14).text();
+    if (!legacy && !marker.startsWith(footer)) {
+        const type=await mediaType(file,0);
+        if (!type) throw invalid();
+        return {blob:file.slice(0,file.size,type),filename:replayName(file.name,type)};
+    }
+    if (!/^\d{8}$/.test(marker.slice(6))) throw invalid();
+    const n=Number(marker.slice(6));
+    if (n<=0 || n>limit || n+14>=file.size) throw invalid();
+    const from=legacy?14:file.size-14-n;
     let meta;
-    try { meta=JSON.parse(await file.slice(14,14+n).text()); } catch { throw invalid(); }
-    if (!['video/mp4','video/webm'].includes(meta?.type) || !Array.isArray(meta.rows) ||
-        !meta.rows.length || meta.rows.length>250000 ||
+    try { meta=JSON.parse(await file.slice(from,from+n).text()); } catch { throw invalid(); }
+    const start=legacy?14+n:0;
+    const type=await mediaType(file,start);
+    if (!type || type!==meta?.type || !Array.isArray(meta.rows) || !meta.rows.length || meta.rows.length>250000 ||
         !meta.rows.every((row,i)=>validRow(row) && (!i || row[0]>=meta.rows[i-1][0]))) throw invalid();
-    return {blob:file.slice(14+n,file.size,meta.type),replay:{rows:meta.rows,full:!!meta.full}};
+    let end=file.size;
+    if (!legacy) {
+        const expected=mediaHeader(type,n+14);
+        end=from-expected.length;
+        if (end<12) throw invalid();
+        const actual=new Uint8Array(await file.slice(end,from).arrayBuffer());
+        if (!expected.every((byte,i)=>actual[i]===byte)) throw invalid();
+    }
+    return {blob:file.slice(start,end,type),replay:{rows:meta.rows,full:!!meta.full},filename:replayName(file.name,type)};
 }
 
 export function currentRow(rows,ms) {
@@ -82,7 +133,7 @@ export function currentRow(rows,ms) {
 }
 
 // Use a separate modal so replay, seeking and downloads work with touch.
-export function showReplay(doc,result,release) {
+export function showReplay(doc,result,release,downloadURL) {
     const win=doc.defaultView;
     const dialog=doc.createElement('dialog');
     dialog.className='scene-replay';
@@ -94,7 +145,10 @@ export function showReplay(doc,result,release) {
         return node;
     };
     const header=make('div',dialog);
-    const note=make('span',header,result.replay?'Reproduce el recorrido abajo. Si YouTube no inicia, toca el monitor.':'Revisar grabación');
+    const note=make('span',header,result.replay?'YouTube se reproduce en SmartTwin con Internet.':'Revisar grabación');
+    const mode=result.replay && make('button',header,'Ver como en la galería');
+    const download=make('a',header,result.blob.type.startsWith('video/mp4')?'Guardar MP4':'Guardar WebM');
+    download.download=replayName(result.filename,result.blob.type);
     const close=make('button',header,'Cerrar');
     close.type='button';
     const viewport=make('div',dialog);
@@ -102,11 +156,11 @@ export function showReplay(doc,result,release) {
     const video=make('video',viewport);
     video.playsInline=true;
     video.controls=true;
-    const src=win.URL.createObjectURL(result.blob);
-    video.src=src;
+    const src=downloadURL || win.URL.createObjectURL(replayFile(result));
+    download.href=video.src=src;
     const layer=make('div',viewport);
     layer.className='scene-replay-layer';
-    let player,clock,id,raf,disposed=false,wasPlaying=false,previous;
+    let player,clock,id,raf,disposed=false,wasPlaying=false,previous,interactive=!!result.replay;
     const clear=()=>{
         clock?.dispose();
         player?.remove();
@@ -114,7 +168,7 @@ export function showReplay(doc,result,release) {
         wasPlaying=false;
     };
     const sync=()=>{
-        if (!result.replay || !video.videoWidth || disposed) return;
+        if (!interactive || !video.videoWidth || disposed) return;
         const ms=video.currentTime*1000;
         const row=currentRow(result.replay.rows,ms);
         if (!row?.[1]) {
@@ -163,9 +217,19 @@ export function showReplay(doc,result,release) {
             wasPlaying=play;
         }
     };
+    if (mode) {
+        mode.type='button';
+        mode.onclick=()=>{
+            interactive=!interactive;
+            mode.textContent=interactive?'Ver como en la galería':'Ver con YouTube';
+            note.textContent=interactive?'YouTube se reproduce en SmartTwin con Internet.':'Vista de galería · Solo el vídeo y el audio grabados.';
+            if (interactive) sync();
+            else { clear(); previous=null; layer.hidden=true; }
+        };
+    }
     const update=()=>{
         sync();
-        if (!disposed && !video.paused && !video.ended) raf=win.requestAnimationFrame(update);
+        if (result.replay && !disposed && !video.paused && !video.ended) raf=win.requestAnimationFrame(update);
     };
     video.onplay=()=>{win.cancelAnimationFrame(raf);update();};
     video.onloadedmetadata=video.onseeking=video.onseeked=video.onpause=video.onended=sync;
@@ -180,7 +244,7 @@ export function showReplay(doc,result,release) {
         video.pause();
         video.removeAttribute('src');
         video.load();
-        win.URL.revokeObjectURL(src);
+        if (!downloadURL) win.URL.revokeObjectURL(src);
         dialog.remove();
         release();
     };

@@ -6,9 +6,13 @@
 .scene-capture-hint{overflow-wrap:anywhere}
 .scene-replay{padding:0;border:1px solid #507583;border-radius:14px;background:#092734;color:white;width:min(1000px,96vw);max-width:96vw;overflow:hidden}
 .scene-replay::backdrop{background:#06141dec}
-.scene-replay>div:first-child{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:8px 14px;font:500 14px/1.35 system-ui}
+.scene-replay>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-end;padding:8px 10px;font:500 14px/1.35 system-ui}
+.scene-replay>div:first-child span{flex:1 1 220px}
+.scene-replay>div:first-child a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border-radius:8px;color:#092734;background:#96ead6;text-decoration:none;font-weight:650}
+@media(max-width:540px){.scene-replay>div:first-child{font-size:12px;padding:8px;gap:5px}.scene-replay>div:first-child span{flex-basis:100%}.scene-replay>div:first-child :is(a,button){padding:5px 8px;min-height:44px;flex:auto}}
+@media(max-height:510px){.scene-replay>div:first-child span{display:none}}
 .scene-replay button{border-radius:8px;border:1px solid #59818b;color:white;background:#133945;font:inherit;padding:8px 13px;min-height:44px;cursor:pointer}
-.scene-replay-viewport{height:min(74vh,calc(92dvh - 90px));position:relative;background:#080d10;overflow:hidden}
+.scene-replay-viewport{height:min(74vh,calc(92dvh - 114px));position:relative;background:#080d10;overflow:hidden}
 .scene-replay-viewport video{display:block;width:100%;height:100%;object-fit:contain}
 .scene-replay-layer{position:absolute;top:50%;left:50%;overflow:hidden;pointer-events:none}
 .scene-replay-layer iframe{position:absolute;top:0;left:0;width:1024px;height:576px;border:0;transform-origin:0 0;pointer-events:auto}

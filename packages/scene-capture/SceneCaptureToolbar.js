@@ -1,4 +1,4 @@
-import {readReplay, replayFile, showReplay} from './SceneReplay.js';
+import {readReplay, replayFile, replayName, showReplay} from './SceneReplay.js';
 import CaptureFraming from './CaptureFraming.js';
 import SceneCaptureController from './SceneCaptureController.js';
 
@@ -186,7 +186,7 @@ export default class SceneCaptureToolbar {
         this.root.appendChild(this.sourceButton);
         this.downloadLink = this._element('a', 'scene-capture-download'); this.downloadLink.hidden = true; this.downloadLink.setAttribute('aria-label', 'Descargar la última captura');
         this.previewButton=this._element('button','scene-capture-button scene-capture-preview','Ver grabación');
-        this.openButton=this._element('button','scene-capture-source scene-open-replay','Abrir recorrido guardado (.strec)');
+        this.openButton=this._element('button','scene-capture-source scene-open-replay','Abrir vídeo o convertir .strec');
         this.previewButton.type=this.openButton.type='button';
         this._listen(this.previewButton,'click',()=>{
             if (!this.previewButton.hidden && this.saved) this._run(()=>this._preview(this.saved));
@@ -195,7 +195,7 @@ export default class SceneCaptureToolbar {
             if (this.openButton.hidden || this.controller.getState().busy) return;
             const input=this._element('input'), epoch=this.epoch;
             input.type='file';
-            input.accept='.strec';
+            input.accept='.mp4,.webm,.strec,video/mp4,video/webm';
             input.addEventListener('change',()=>{
                 if (input.files?.[0]) this._run(async()=>{
                     const result=await readReplay(input.files[0]);
@@ -304,7 +304,7 @@ export default class SceneCaptureToolbar {
         if(this.photoTab.captureLabel.textContent!==photoLabel) this.photoTab.captureLabel.textContent=photoLabel;
         this.photoTab.setAttribute('aria-pressed',String(photo));
         this.videoTab.setAttribute('aria-pressed',String(!photo));
-        const videoLabel = 'Vídeo' + (!this.linked && state.canRecord && state.recordingFormat ? ' · ' + state.recordingFormat : '');
+        const videoLabel = 'Vídeo' + (state.canRecord && state.recordingFormat ? ' · ' + state.recordingFormat : '');
         if (this.videoTab.captureLabel.textContent !== videoLabel) this.videoTab.captureLabel.textContent = videoLabel;
         this.photoQuality.parentNode.hidden = !photo;
         this.micButton.hidden = !state.inRoom && !state.canNarrate;
@@ -316,7 +316,7 @@ export default class SceneCaptureToolbar {
             if (button.textContent!==label) button.textContent=label;
         }
         const hint = clip ? 'Monitor · '+clip.file.name.slice(0,58)+' · Solo en este dispositivo.'
-            : this.linked ? 'Repetición interactiva. YouTube se vuelve a abrir por Internet al reproducirla aquí.'
+            : this.linked ? 'La galería reproduce la escena 3D. Abre el mismo vídeo aquí para ver YouTube con Internet.'
             : devicePhoto ? (this.mode==='monitors'
             ? 'Sin menús. Toca la esquina superior derecha para recuperarlos.'
             : 'La pantalla conservará los controles y los menús que abras.')
@@ -328,7 +328,7 @@ export default class SceneCaptureToolbar {
         if (this.hint.textContent !== note) this.hint.textContent = note;
         const share = tabMode ? 'Comparte esta pestaña' + (!photo && this.tabSound ? ' con audio. ' : '. ') : '';
         const steps = clip ? 'El vídeo empezará al pulsar Grabar. Al detenerlo volverá el reproductor de YouTube.'
-            : this.linked ? 'Para guardar el vídeo del monitor dentro del archivo necesitas su original.'
+            : this.linked ? 'Para incluir el monitor y su audio en la galería, elige el archivo original.'
             : devicePhoto ? 'Prepara la vista y haz una captura de pantalla con los botones de tu dispositivo.'
             : share + (photo ? 'Encuadra y pulsa el icono de cámara.' : 'Pulsa Grabar cuando estés listo y Detener para guardar.');
         if (this.steps.textContent !== steps) this.steps.textContent = steps;
@@ -388,7 +388,7 @@ export default class SceneCaptureToolbar {
         this.closePreview?.();
         this.framing.dismiss();
         this.controller.pauseMonitor?.();
-        this.closePreview=showReplay(this.document,result,()=>{this.closePreview=null;});
+        this.closePreview=showReplay(this.document,result,()=>{this.closePreview=null;},result===this.saved ? this.url : null);
     }
     _clearDownload() {
         this.closePreview?.();
@@ -408,10 +408,10 @@ export default class SceneCaptureToolbar {
             const data=linked?replayFile(result):result.blob;
             this.url = URL.createObjectURL(data);
             this.downloadLink.href = this.url;
-            this.downloadLink.download = linked ? result.filename.replace(/\.[^.]+$/,'')+'.strec' : result.filename;
+            this.downloadLink.download = linked ? replayName(result.filename,data.type) : result.filename;
             if (result.kind==='video') this.saved=result;
-            const format = /^video\/mp4/i.test(result.mimeType) ? 'MP4' : 'vídeo';
-            this.downloadLink.textContent = linked ? 'Guardar recorrido' : result.kind !== 'video' ? 'Descargar foto'
+            const format = /^video\/mp4/i.test(linked ? data.type : result.mimeType) ? 'MP4' : linked ? 'WebM' : 'vídeo';
+            this.downloadLink.textContent = linked ? 'Guardar ' + format : result.kind !== 'video' ? 'Descargar foto'
                 : state.canPrepareScreen && !state.canIncludeMenus ? 'Descargar último ' + format + ' 3D'
                 : 'Descargar ' + format;
             this.downloadLink.setAttribute('aria-label', this.downloadLink.textContent + ' · ' + result.width + ' por ' + result.height + ' píxeles');
@@ -420,7 +420,7 @@ export default class SceneCaptureToolbar {
             // encoding. Keep the real download link visible in every case.
             if (!this.document.hidden) this.downloadLink.click();
             const review=result.kind==='video' && !state.xr && !state.transition && state.canPrepareScreen && !state.canIncludeMenus;
-            const notice=linked?'Recorrido listo':result.noMonitor?'Solo 3D · Monitor fuera del encuadre'
+            const notice=linked?format+' listo · YouTube en SmartTwin':result.noMonitor?'Solo 3D · Monitor fuera del encuadre'
                 :(result.kind==='video'?'Vídeo':'Foto PNG')+' · '+result.width+' × '+result.height+' px';
             this.framing.notice(notice,review);
         } catch (_) { this.error = 'No se pudo descargar automáticamente. Usa el enlace de descarga.'; this.update(state); }

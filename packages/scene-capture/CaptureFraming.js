@@ -90,7 +90,7 @@ export default class CaptureFraming {
             return;
         }
         const photo=state.captureKind==='photo', size=state.size;
-        const info=photo?'Foto PNG':state.linked?'Recorrido · YouTube por enlace':'Vídeo '+(state.recordingFormat || '')+(state.localMonitor?' · Vídeo local':'');
+        const info=photo?'Foto PNG':state.linked?(state.recordingFormat||'Vídeo')+' · YouTube por enlace':'Vídeo '+(state.recordingFormat || '')+(state.localMonitor?' · Vídeo local':'');
         const fallback=!photo && !state.isolatedTab && (state.withMenus || state.monitors);
         const canvasOnly=!photo && !state.linked && !state.localMonitor && state.canPrepareScreen && !state.canIncludeMenus && !state.withMenus && !state.monitors;
         const label=info+(canvasOnly?' · Sin YouTube':'')+(size?' · ≈ '+size.width+' × '+size.height+' px':'')+

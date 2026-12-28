@@ -168,7 +168,7 @@ test('mobile recording uses the simulator shutter, stop button and on-device pla
     f.emit({canPrepareScreen:true,canIncludeMenus:false,canComposite:true,canNarrate:true});
     t.videoTab.click();assert(!t.recordButton.disabled && !t.clipButton.hidden);
     assert(!t.openButton.hidden && t.previewButton.hidden);
-    assert.match(t.hint.textContent,/Repetición/);
+    assert.match(t.hint.textContent,/galería.*YouTube.*Internet/);
     t.recordButton.click();assert.deepEqual(starts[0][3],{manual:true,replay:true});
     f.emit({busy:true,preparing:true,framing:true,captureKind:'video',linked:true,canRecord:false});
     assert.equal(t.framing.confirm.textContent,'Grabar');
@@ -189,7 +189,9 @@ test('mobile recording uses the simulator shutter, stop button and on-device pla
     assert(!t.downloadLink.hidden && !t.previewButton.hidden);
     assert.equal(t.downloadLink.textContent,'Descargar último MP4 3D');
     f.publish({...f.result,kind:'video',blob:new Blob(['video'],{type:'video/mp4'}),filename:'scene.mp4',replay:{rows:[[0]]}});
-    assert.equal(t.downloadLink.download,'scene.strec');
+    assert.equal(t.downloadLink.download,'scene.mp4');assert.equal(t.downloadLink.textContent,'Guardar MP4');
+    f.publish({...f.result,kind:'video',blob:new Blob(['video'],{type:'video/webm'}),filename:'scene.webm',replay:{rows:[[0]]}});
+    assert.equal(t.downloadLink.download,'scene.webm');assert.equal(t.downloadLink.textContent,'Guardar WebM');
     f.emit({epoch:2});assert(t.previewButton.hidden && t.downloadLink.hidden);
     t.dispose();
 });
