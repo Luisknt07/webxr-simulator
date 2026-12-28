@@ -106,6 +106,7 @@ test('cancelled capture promises never display an error; missing local-download 
 test('only the recording and framing controls float above the mobile controls',()=>{
     assert.equal(captureTimer(-10),'00:00'); assert.equal(captureTimer(120000),'02:00'); assert.equal(captureTimer(3661000),'01:01:01');
     const css=readFileSync(new URL('../scene-capture.css',import.meta.url),'utf8');
+    assert.match(css,/body\.scene-device-clean [^{]*#navigation-hint[^{]*\.studio-monitor-walk[^{]*\{display:none/);
     assert.match(css,/\.scene-device-restore\{position:fixed;[^}]*opacity:0;/);
     assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice|scene-capture-frame|scene-device-restore)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
 });
@@ -150,13 +151,15 @@ test('phones frame monitors or menus with system capture and never silently expo
     t.framing.restoreButton.click();assert(!classes.size);assert(!body.children.length);
     t.videoTab.click();t.menusButton.click();
     assert.match(t.screenSteps.textContent,/Grabar pantalla/);
-    assert.equal(t.videoTab.captureLabel.textContent,'Vídeo · MP4');
-    assert(t.soundRow.hidden);
+    assert.equal(t.videoTab.captureLabel.textContent,'Vídeo');
+    assert(t.soundRow.hidden && t.recordButton.hidden && t.actions.hidden && t.quality.hidden);
     t.screenButton.click();assert(!classes.size);
     assert.equal(f.calls.filter(c=>c==='prepare').length,2);
     assert(!f.calls.includes('photo')&&!f.calls.includes('start'));
-    assert(t.sourceButton.hidden && !t.fields.hidden);
-    assert.match(t.steps.textContent,/Sin YouTube/);
+    assert(!t.sourceButton.hidden && t.fields.hidden);
+    assert.match(t.steps.textContent,/teléfono/);
+    t.recordButton.fire('click');
+    assert(!f.calls.includes('start'));
     t.monitorButton.click();t.screenButton.click();assert(classes.size);
     f.window.fire('keydown',{key:'Escape'});assert(!classes.size);
     t.screenButton.click();f.emit({epoch:1});assert(!classes.size);
@@ -170,16 +173,19 @@ test('phones frame monitors or menus with system capture and never silently expo
     t.dispose();assert(!classes.size);assert(!body.children.length);
 });
 
-test('phone video immediately offers a real recorder and a separate OS screen action',()=>{
+test('canvas capture requires a separate choice on Android and keeps the stop button accessible',()=>{
     const f=fixture(),t=f.toolbar, starts=[];
     f.document.body=f.document.createElement('body');
     f.controller.startRecording=(...args)=>starts.push(args);
+    f.window.navigator={userAgent:'Android'};
     f.emit({canPrepareScreen:true,canIncludeMenus:false,canComposite:true,canNarrate:true});
     t.videoTab.click();
+    assert(!t.screenButton.hidden && !t.modes.hidden && !t.sourceButton.hidden);
+    assert(t.recordButton.hidden && t.recordButton.disabled && t.actions.hidden);
+    t.sourceButton.click();
     assert(!t.recordButton.hidden && !t.recordButton.disabled && !t.actions.hidden);
-    assert.equal(t.recordButton.textContent,'Grabar vídeo 3D');
-    assert(!t.screenButton.hidden && !t.modes.hidden && t.sourceButton.hidden);
-    assert(t.root.children.indexOf(t.actions)<t.root.children.indexOf(t.content));
+    assert.equal(t.recordButton.textContent,'Grabar solo 3D');
+    assert(t.screenButton.hidden && t.modes.hidden);
     assert(!t.soundRow.hidden && !t.micButton.hidden && t.soundButton.hidden);
     t.menusButton.click();
     t.quality.value='uhd';t.micButton.click();t.recordButton.click();
@@ -193,13 +199,16 @@ test('phone video immediately offers a real recorder and a separate OS screen ac
     assert.equal(t.indicator.textContent,'Detener');
     assert.equal(t.recordButton.textContent,'Detener');
     t.indicator.click();assert(f.calls.includes('stop'));
-    f.emit({busy:false,phase:'idle',canRecord:true});
-    assert(!t.recordButton.hidden && !t.screenButton.hidden);
+    f.publish({...f.result,kind:'video',mimeType:'video/mp4',filename:'scene.mp4'});
+    f.emit({busy:false,phase:'idle',canRecord:true,recording:false});
+    assert(!t.downloadLink.hidden);
+    assert.equal(t.downloadLink.textContent,'Descargar último MP4 3D');
+    assert(t.recordButton.hidden && !t.screenButton.hidden);
     t.photoTab.click();
     assert(!t.sourceButton.hidden && t.screenButton.hidden && t.recordButton.hidden);
     assert(t.root.children.indexOf(t.content)<t.root.children.indexOf(t.fields));
     t.sourceButton.click();assert(!t.fields.hidden && t.modes.hidden);
-    t.videoTab.click();assert(!t.recordButton.hidden && !t.screenButton.hidden);
+    t.videoTab.click();assert(t.recordButton.hidden && !t.screenButton.hidden);
     f.emit({canIncludeMenus:true});t.recordButton.click();
     assert.equal(starts.at(-1)[1],'monitors');assert(t.screenButton.hidden);
     t.dispose();
@@ -215,7 +224,10 @@ test('phones offer live YouTube via the built-in system recorder or a private fi
     f.emit({canPrepareScreen:true,canRecord:true,canIncludeMenus:false});
     t.videoTab.click();
     assert(t.root.children.indexOf(t.content)<t.root.children.indexOf(t.actions));
-    assert(!t.screenButton.hidden && !t.clipButton.hidden);
+    assert(!t.screenButton.hidden && t.clipButton.hidden && t.recordButton.hidden);
+    assert.match(t.sourceButton.textContent,/sin YouTube/);
+    t.sourceButton.click();
+    assert(t.screenButton.hidden && !t.clipButton.hidden && !t.recordButton.hidden);
     t.clipButton.click();
     picker.files=[file];picker.fire('change');
     assert(t.screenButton.hidden && t.modes.hidden && !t.soundRow.hidden);

@@ -3,10 +3,12 @@
 .scene-capture-toolbar *{box-sizing:border-box}
 .scene-capture-toolbar{flex-wrap:wrap}
 .scene-capture-content{display:contents}
-.scene-capture-content[data-device-video=true]{display:flex;flex:1 1 100%;min-width:0;flex-wrap:wrap;gap:8px;border-top:1px solid var(--capture-border);padding-top:10px}
+.scene-capture-content[data-device-video=true]{display:flex;flex:1 1 100%;min-width:0;flex-wrap:wrap;gap:8px;padding-top:6px}
 .scene-capture-content[data-device-video=true] .scene-capture-heading{margin:0}
-.scene-capture-content:is([data-device-video=true],[data-device-video=youtube]) .scene-capture-button{width:100%}
-.scene-capture-content[data-device-video=youtube] .scene-capture-button .scene-capture-label{font-size:14px}
+.scene-capture-content[data-device-video=true] .scene-capture-steps{white-space:pre-line;line-height:1.55}
+.scene-capture-content[data-device-video=true] .scene-capture-button{width:100%;min-height:46px}
+.st-app-menu .scene-capture-content[data-device-video=true] .scene-capture-button:enabled{background:#96ead6;color:#102f37}
+.scene-capture-content[data-device-video=true] .scene-capture-button .scene-capture-label{font-size:14px}
 .scene-capture-hint{overflow-wrap:anywhere}
 .scene-capture-toolbar .scene-capture-actions .scene-capture-label{font-size:14px}
 .scene-capture-mode{display:flex;flex:1 0 100%;gap:4px;min-width:0}
@@ -45,7 +47,7 @@
 .scene-capture-toolbar .scene-capture-source{flex:1 1 100%;min-height:44px;padding:4px 6px;font:inherit;font-size:13px;background:transparent;border:0;color:var(--capture-accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .st-app-menu .scene-capture-toolbar .scene-capture-source:enabled{background:transparent;color:#a7ecdf}
 /* Keep the browser monitor layer and the drag surfaces in the device recording. */
-body.scene-device-clean :is(.st-app-header,.st-tour-shortcuts,.st-practice-guide,.viewer-reticle,#desktop-reticle,#viewer-notice,.studio-scene-overlay,#simulation-launcher,#ed-toast,.st-pano-ui>nav,.st-pano-actions,.ed-toast,.touch-flight,.touch-use,.mobile-navigation-actions){display:none!important}
+body.scene-device-clean :is(.st-app-header,.st-tour-shortcuts,.st-practice-guide,.viewer-reticle,#desktop-reticle,#navigation-hint,.studio-monitor-walk,#viewer-notice,.studio-scene-overlay,#simulation-launcher,#ed-toast,.st-pano-ui>nav,.st-pano-actions,.ed-toast,.touch-flight,.touch-use,.mobile-navigation-actions){display:none!important}
 body.scene-device-clean :is(.xr-browser-touch,.mobile-navigation){opacity:0!important}
 .scene-capture-button .scene-capture-icon--screen{height:17px;width:12px;border:1.5px solid currentColor;border-radius:3px}
 .scene-capture-icon--screen:after{content:"";position:absolute;bottom:1px;left:2px;right:2px;height:1.5px;background:currentColor}
