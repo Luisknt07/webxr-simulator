@@ -35,6 +35,15 @@
 .scene-capture-status{position:absolute;top:calc(100% + 5px);right:0;max-width:min(330px,calc(100vw - 32px));width:max-content;padding:5px 8px;border:1px solid #b6cfca;border-radius:6px;background:#f4fbf8;color:#284c49;font-size:11px;font-weight:400;line-height:1.35;box-shadow:0 2px 6px #10252d12;pointer-events:none;z-index:3}
 .scene-capture-toolbar[data-error=true] .scene-capture-status{color:#8d2f23;background:#fff2ee;border-color:#d5a49a}
 .scene-capture-toolbar [hidden]{display:none!important}
+.scene-capture-toolbar .scene-capture-source{flex:1 1 100%;min-height:44px;padding:4px 6px;font:inherit;font-size:13px;background:transparent;border:0;color:var(--capture-accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.st-app-menu .scene-capture-toolbar .scene-capture-source:enabled{background:transparent;color:#a7ecdf}
+/* Keep the browser monitor layer and the drag surfaces in the device recording. */
+body.scene-device-clean :is(.st-app-header,.st-tour-shortcuts,.st-practice-guide,.viewer-reticle,#desktop-reticle,#viewer-notice,.studio-scene-overlay,#simulation-launcher,#ed-toast,.st-pano-ui>nav,.st-pano-actions,.ed-toast,.touch-flight,.touch-use,.mobile-navigation-actions){display:none!important}
+body.scene-device-clean :is(.xr-browser-touch,.mobile-navigation){opacity:0!important}
+.scene-capture-button .scene-capture-icon--screen{height:17px;width:12px;border:1.5px solid currentColor;border-radius:3px}
+.scene-capture-icon--screen:after{content:"";position:absolute;bottom:1px;left:2px;right:2px;height:1.5px;background:currentColor}
+.scene-device-restore{position:fixed;z-index:2147483001;top:env(safe-area-inset-top,0px);right:env(safe-area-inset-right,0px);width:72px;height:72px;margin:0;border:0;opacity:0;pointer-events:auto;touch-action:manipulation;cursor:pointer}
+.scene-device-restore:focus-visible{width:auto;opacity:1;background:#0a242e;color:#fff;outline:2px solid #91ecd4}
 @media(max-width:650px),(pointer:coarse){.scene-capture-button{min-height:44px;min-width:44px;padding:8px}.scene-capture-download{min-height:44px}.scene-capture-toolbar{gap:4px}.scene-capture-actions{gap:4px}.scene-capture-button .scene-capture-label{font-size:11px}.scene-capture-status{max-width:min(300px,calc(100vw - 24px));font-size:11px}}
 @media(max-width:450px){.scene-capture-toolbar{flex-wrap:wrap;justify-content:flex-end;max-width:100%}.scene-capture-button{padding:7px;gap:5px;min-width:58px}.scene-capture-download{padding:5px 7px;font-size:11px}.scene-capture-timer{min-width:31px;font-size:11px}}
 @media(prefers-reduced-motion:reduce){.scene-capture-toolbar *{animation:none!important;transition:none!important}}

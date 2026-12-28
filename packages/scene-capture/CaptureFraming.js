@@ -26,7 +26,12 @@ export default class CaptureFraming {
         toolbar._listen(this.confirm,'click',()=>controller.confirmCapture());
         const cancel=()=>controller.cancel('Captura cancelada.');
         toolbar._listen(this.cancel,'click',cancel);
+        if(window.addEventListener) toolbar._listen(window,'pagehide',()=>this.restoreScreen());
         if(window.addEventListener) toolbar._listen(window,'keydown',event=>{
+            if(this.cleanScreen && event.key==='Escape') {
+                this.restoreScreen();
+                return;
+            }
             if(root.hidden || event.repeat || event.defaultPrevented || event.isComposing ||
                 event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
                 (!document.pointerLockElement && event.target?.closest?.('input,textarea,button,select,a,[contenteditable],dialog,[role="dialog"]'))) return;
@@ -39,8 +44,37 @@ export default class CaptureFraming {
             }
         });
     }
+    // OS recording cannot exclude a floating stop button. Leave a touch
+    // target in the corner and keep the scene, gestures and iframe intact.
+    prepareScreen(clean) {
+        const {document,controller}=this.toolbar;
+        controller.prepareDeviceScreen();
+        this.dismiss();
+        this.restoreScreen();
+        if (!clean) return;
+        if (!this.restoreButton) {
+            const button=this.restoreButton=this.toolbar._element('button','scene-device-restore','Mostrar controles');
+            button.type='button';
+            button.setAttribute('aria-keyshortcuts','Escape');
+            for (const type of ['pointerdown','pointerup','click']) this.toolbar._listen(button,type,event=>{
+                event.stopPropagation();
+                if(type==='click') this.restoreScreen();
+            });
+        }
+        const host=document.fullscreenElement || document.body;
+        host.appendChild(this.restoreButton);
+        document.body.classList.add('scene-device-clean');
+        this.cleanScreen=true;
+    }
+    restoreScreen() {
+        if(!this.cleanScreen) return;
+        this.cleanScreen=false;
+        this.toolbar.document.body.classList.remove('scene-device-clean');
+        this.restoreButton.parentNode?.removeChild(this.restoreButton);
+    }
     update(state) {
         const {document}=this.toolbar;
+        if(state.busy || state.xr || state.transition || this.epoch!==state.epoch) this.restoreScreen();
         if (state.busy || this.epoch!==state.epoch) this.dismiss();
         this.epoch=state.epoch;
         if (!state.framing || state.xr) {
@@ -87,6 +121,7 @@ export default class CaptureFraming {
         this.root.hidden=true;
     }
     dispose() {
+        this.restoreScreen();
         this.dismiss();
         this.root.parentNode?.removeChild(this.root);
     }

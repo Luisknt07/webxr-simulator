@@ -60,6 +60,20 @@ function fixture(options = {}) {
         source:()=>source,removeSource:()=>{source=null;},replaceSource:()=>{source = new Canvas(800,600);},context:()=>context,setContext:value=>{context={...context,...value};},time:()=>time};
 }
 
+test('screen preparation only closes the camera, even without a browser video encoder',()=>{
+    let closed=0;
+    const f=fixture({noRecorder:true,controller:{closeCamera:()=>closed++}});
+    const state=f.controller.getState();
+    assert(!state.canIncludeMenus && state.canPrepareScreen && !state.canRecord);
+    f.controller.prepareDeviceScreen();
+    assert.equal(closed,1);
+    assert(!f.controller.getState().busy);
+    assert.equal(f.streams.length+f.recorders.length+f.encoders.length,0);
+    f.setContext({xr:true});assert.throws(()=>f.controller.prepareDeviceScreen());
+    f.setContext({xr:false,active:false});assert.throws(()=>f.controller.prepareDeviceScreen());
+    assert.equal(closed,1);f.controller.dispose();
+});
+
 test('capture sizing preserves aspect without upscaling and uses bounded even video frames', () => {
     assert.deepEqual(fitCaptureSize(800,600),{width:800,height:600});
     assert.deepEqual(fitCaptureSize(7680,4320),{width:3840,height:2160});

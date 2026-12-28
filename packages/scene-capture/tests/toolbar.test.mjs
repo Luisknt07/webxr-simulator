@@ -7,6 +7,7 @@ class Element {
     constructor(tag, document) { this.tagName=tag; this.ownerDocument=document; this.children=[]; this.parentNode=null; this.handlers=new Map(); this.attributes=new Map(); this.dataset={}; this.hidden=false; this.disabled=false; this._text=''; this.clicks=0; }
     set innerHTML(_) { throw new Error('Capture controls must use safe DOM text.'); }
     set textContent(value) { this._text=String(value); for(const child of this.children)child.parentNode=null; this.children=[]; }
+    get firstElementChild() { return this.children[0]; }
     get textContent() { return this._text+this.children.map(row=>row.textContent).join(''); }
     appendChild(node) { node.parentNode=this; this.children.push(node); return node; }
     removeChild(node) { this.children=this.children.filter(row=>row!==node); node.parentNode=null; }
@@ -98,7 +99,8 @@ test('cancelled capture promises never display an error; missing local-download 
 test('only the recording and framing controls float above the mobile controls',()=>{
     assert.equal(captureTimer(-10),'00:00'); assert.equal(captureTimer(120000),'02:00'); assert.equal(captureTimer(3661000),'01:01:01');
     const css=readFileSync(new URL('../scene-capture.css',import.meta.url),'utf8');
-    assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice|scene-capture-frame)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
+    assert.match(css,/\.scene-device-restore\{position:fixed;[^}]*opacity:0;/);
+    assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice|scene-capture-frame|scene-device-restore)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
 });
 
 test('the camera has distinct photo and video settings and waits for a second action in the scene',()=>{
@@ -125,6 +127,41 @@ test('the camera has distinct photo and video settings and waits for a second ac
     t.framing.confirm.click();assert(f.calls.includes('confirmed'));
     f.emit({framing:false});assert(t.framing.root.hidden);
     t.dispose();assert(!f.document.body.children.length);
+});
+
+test('phones frame monitors or menus with system capture and never silently export the canvas',()=>{
+    const f=fixture(), t=f.toolbar, body=f.document.body=f.document.createElement('body'), classes=new Set();
+    body.classList={add:k=>classes.add(k),remove:k=>classes.delete(k)};
+    f.window.navigator={userAgent:'Android'};
+    f.controller.prepareDeviceScreen=()=>f.calls.push('prepare');
+    f.emit({canPrepareScreen:true,canIncludeMenus:false,canComposite:true});
+    assert(!t.modes.hidden && t.fields.hidden);
+    assert.equal(t.monitorButton.getAttribute('aria-pressed'),'true');
+    assert.equal(t.photoButton.getAttribute('aria-label'),'Preparar pantalla');
+    t.photoButton.click();
+    assert(classes.has('scene-device-clean'));assert.equal(body.children.length,1);
+    t.framing.restoreButton.click();assert(!classes.size);assert(!body.children.length);
+    t.videoTab.click();t.menusButton.click();
+    assert.match(t.steps.textContent,/Grabar pantalla/);
+    assert.equal(t.videoTab.captureLabel.textContent,'Vídeo');
+    assert(t.soundRow.hidden);
+    t.recordButton.click();assert(!classes.size);
+    assert.equal(f.calls.filter(c=>c==='prepare').length,2);
+    assert(!f.calls.includes('photo')&&!f.calls.includes('start'));
+    t.sourceButton.click();
+    assert(t.modes.hidden && !t.fields.hidden);
+    assert.match(t.hint.textContent,/vídeos web quedan fuera/);
+    t.sourceButton.click();t.monitorButton.click();t.recordButton.click();assert(classes.size);
+    f.window.fire('keydown',{key:'Escape'});assert(!classes.size);
+    t.recordButton.click();f.emit({epoch:1});assert(!classes.size);
+    f.window.navigator.userAgent='iPhone';
+    f.emit({canRecord:false,recordingReason:'Sin codificador.'});
+    assert.match(t.steps.textContent,/Centro de control/);
+    assert(t.sourceButton.hidden && !t.recordButton.disabled && t.status.hidden);
+    t.recordButton.click();assert(classes.size);
+    f.emit({xr:true});assert(!classes.size && t.modes.hidden);
+    f.emit({xr:false});t.recordButton.click();assert(classes.size);
+    t.dispose();assert(!classes.size);assert(!body.children.length);
 });
 
 test('only two tab modes, defaulting to monitors for photos and videos with a device fallback',()=>{

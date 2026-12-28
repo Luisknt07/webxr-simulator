@@ -253,6 +253,16 @@ export default class SceneCaptureController {
         return context.active && (!context.xr || this.options.xrMirror) && !this.sourceLost &&
             (context.identity === job.identity || this._sameVideoScope(job, context));
     }
+    // The phone owns this screenshot/recording. Never create a canvas file
+    // here: it cannot contain a cross-origin web player or the page controls.
+    prepareDeviceScreen() {
+        this._syncContext();
+        const state = this.getState();
+        if (state.busy || !state.canPrepareScreen || state.blockedReason) {
+            throw Error(state.blockedReason || 'Cierra la captura actual para preparar la pantalla.');
+        }
+        this.options.closeCamera();
+    }
     getState() {
         const pending = this.photo || this.record;
         const framing = !!pending?.launch;
@@ -265,6 +275,7 @@ export default class SceneCaptureController {
             inRoom:!!this.options.roomMedia?.(), xr:this.context.xr,
             canNarrate:!!this.window.navigator?.mediaDevices?.getUserMedia,
             audio:!!record?.audio, signal:record?.audio?.signal() || false,
+            canPrepareScreen:!this.context.xr && typeof this.options.closeCamera === 'function',
             canIncludeMenus:!this.context.xr && canCaptureTab(this.window), withMenus:!!(this.photo?.tab || record?.tab) && !(this.photo?.monitors || record?.monitors),
             isolatedTab:!!pending?.tab?.isolated,
             monitors:!!(this.photo?.monitors || record?.monitors), canComposite:!!this.options.drawMonitors,
