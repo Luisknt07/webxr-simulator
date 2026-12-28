@@ -80,6 +80,13 @@
 .scene-capture-frame[data-phase=notice]{pointer-events:none}
 @media(max-width:560px){.scene-capture-frame[data-phase=ready] .scene-frame-label{flex-basis:100%}.scene-capture-frame button{padding:7px 11px}.scene-capture-toolbar .scene-capture-field .scene-capture-quality{padding:6px 2px}}
 @media(max-height:500px){.scene-capture-frame{bottom:calc(8px + env(safe-area-inset-bottom,0px))}}
+/* Keep both virtual joysticks and the central interaction button reachable. */
+@media(pointer:coarse),(max-width:650px){
+  .scene-capture-frame{top:calc(118px + env(safe-area-inset-top,0px));bottom:auto}
+}
+@media(pointer:coarse) and (orientation:landscape){
+  .scene-capture-frame{top:calc(66px + env(safe-area-inset-top,0px));max-width:calc(100vw - 116px)}
+}
 .scene-capture-live{position:fixed;z-index:2147483000;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:pre;min-height:44px;padding:8px 15px;border-radius:100px;border:1px solid #ffffff55;color:white;background:#0b1a23ed;box-shadow:0 3px 14px #0003;font:600 14px/1.1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;touch-action:manipulation;cursor:pointer}
 .scene-recording-notice{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999999;background:#301a21ed;color:#fff;border:1px solid #ff9e95;border-radius:18px;padding:7px 15px;max-width:85vw;overflow-wrap:anywhere;pointer-events:none;font:600 14px/1.3 "Segoe UI",sans-serif}
 .scene-recording-notice::before{content:"";display:inline-block;background:#ff454f;border-radius:50%;width:9px;height:9px;margin-right:8px}
