@@ -11,6 +11,29 @@ function setup(options = {}) {
   const controller = new Adaptive(renderer, Object.assign({window: {devicePixelRatio: 2, document: {hidden: false}}, navigator: {deviceMemory: 8, hardwareConcurrency: 8}, storage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}}, options));
   return {controller, renderer, calls, listeners, storage};
 }
+{
+  const limits = {maxWidth:7680,maxPixels:33177600};
+  for (const [hints,gpu,edge] of [[{},8192,7680],[{mobile:true},8192,3840],[{deviceMemory:2},8192,1920],[{},2048,2048]]) {
+    const {controller,renderer}=setup({hints});
+    renderer.getSize=target=>target.set(1280,720);
+    renderer.getContext=()=>({MAX_VIEWPORT_DIMS:3,getParameter:key=>key===3?[gpu,gpu]:gpu});
+    controller.setViewport(1280,720,1);
+    const before=renderer.ratio;
+    assert.equal(controller.photoSize(limits).width,edge);
+    const ticket=controller.requestPhotoFrame(limits);
+    assert(ticket); assert.equal(controller.requestPhotoFrame(limits),null);
+    assert.equal(renderer.ratio,before);
+    controller.tick(.016);
+    assert.equal(Math.floor(1280*renderer.ratio),edge);
+    assert.equal(Math.floor(720*renderer.ratio),edge*9/16);
+    ticket.release(); controller.tick(.016);
+    assert.equal(renderer.ratio,before);
+    renderer.xr.isPresenting=true;
+    assert.equal(controller.requestPhotoFrame(limits),null);
+    controller.dispose();
+  }
+}
+
 function feed(controller, seconds, dt = 1 / 60, frame) { for (let elapsed = 0; elapsed < seconds; elapsed += dt) controller.tick(dt, frame); }
 
 {

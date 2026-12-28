@@ -40,7 +40,7 @@ test('capture UI is compact, local, accessible and renders no media/device/uploa
     const f=fixture(),all=walk(f.host);
     assert.equal(f.toolbar.quality.value,'hd');assert.equal(f.toolbar.quality.hidden,false);
     assert.equal(f.toolbar.root.getAttribute('role'),'toolbar'); assert.equal(f.toolbar.root.getAttribute('aria-label'),'Capturar vista 3D');
-    assert.equal(f.toolbar.photoButton.getAttribute('aria-label'),'Guardar foto del escenario'); assert.equal(f.toolbar.recordButton.getAttribute('aria-pressed'),'false');
+    assert.equal(f.toolbar.photoButton.getAttribute('aria-label'),'Preparar foto'); assert.equal(f.toolbar.recordButton.getAttribute('aria-pressed'),'false');
     assert.equal(f.toolbar.cancelButton.hidden,true); assert.equal(f.toolbar.timer.hidden,true); assert.equal(f.toolbar.downloadLink.hidden,true);
     assert.equal(all.some(node=>['iframe','audio','video','input','script'].includes(node.tagName)),false); assert.equal(f.calls.length,0); f.toolbar.dispose();
 });
@@ -48,8 +48,8 @@ test('capture UI is compact, local, accessible and renders no media/device/uploa
 test('photo, start/stop and discard actions stay inside the toolbar without preventing native activation',async()=>{
     const f=fixture(); let leaked=0; f.host.addEventListener('keydown',()=>leaked++); f.host.addEventListener('click',()=>leaked++);
     const event=f.toolbar.photoButton.fire('keydown',{key:' '}); assert.equal(event.defaultPrevented,false); assert.equal(leaked,0);
-    f.toolbar.photoButton.click(); await flush(); assert(f.calls.includes('photo')); assert.equal(f.toolbar.photoButton.captureLabel.textContent,'Capturando…'); assert(f.toolbar.photoButton.disabled);
-    f.emit({photoPending:false,canPhoto:true}); f.toolbar.recordButton.click(); await flush(); assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Detener'); assert.equal(f.toolbar.recordButton.getAttribute('aria-pressed'),'true');
+    f.toolbar.photoButton.click(); await flush(); assert(f.calls.includes('photo')); assert.equal(f.toolbar.photoButton.captureLabel.textContent,'Preparando…'); assert(f.toolbar.photoButton.disabled);
+    f.emit({photoPending:false,canPhoto:true}); f.toolbar.videoTab.click(); f.toolbar.recordButton.click(); await flush(); assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Detener'); assert.equal(f.toolbar.recordButton.getAttribute('aria-pressed'),'true');
     f.emit({elapsedMs:65200}); assert.equal(f.toolbar.timer.textContent,'01:05'); assert.equal(f.toolbar.cancelButton.hidden,false); assert.equal(f.toolbar.quality.hidden,true);
     f.toolbar.recordButton.click(); await flush(); assert(f.calls.includes('stop')); assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Guardando…'); assert(f.toolbar.recordButton.disabled);
     f.emit({phase:'recording',recording:true}); f.toolbar.cancelButton.click(); assert(f.calls.includes('cancel')); assert.equal(f.toolbar.timer.hidden,true); assert.equal(leaked,0); f.toolbar.dispose();
@@ -60,7 +60,7 @@ test('valid captures download locally and retain a manual link with bounded obje
     assert.equal(f.toolbar.downloadLink.hidden,false); assert.equal(f.toolbar.downloadLink.href,'blob:test-0'); assert.equal(f.toolbar.downloadLink.download,'smarttwin-escenario.png'); assert.equal(f.toolbar.downloadLink.clicks,1);
     assert.equal(f.toolbar.downloadLink.textContent,'Descargar foto'); assert.match(f.toolbar.downloadLink.getAttribute('aria-label'),/1600 por 1000/);
     f.publish({...f.result,kind:'video',filename:'video.webm'}); assert.deepEqual(f.revoked,['blob:test-0']); assert.equal(f.toolbar.downloadLink.textContent,'Descargar vídeo');
-    assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Grabar MP4');
+    assert.equal(f.toolbar.recordButton.captureLabel.textContent,'Preparar vídeo');
     f.publish({...f.result,kind:'video',mimeType:'video/mp4;codecs=avc1',filename:'video.mp4'});
     assert.equal(f.toolbar.downloadLink.textContent,'Descargar MP4');
     f.emit({epoch:1,message:'Proyecto cambiado.'}); assert.deepEqual(f.revoked,['blob:test-0','blob:test-1','blob:test-2']); assert.equal(f.toolbar.downloadLink.hidden,true); assert.equal(f.toolbar.downloadLink.href,undefined);
@@ -94,10 +94,33 @@ test('cancelled capture promises never display an error; missing local-download 
     delete f.window.URL.createObjectURL; f.publish(f.result); assert.match(f.toolbar.status.textContent,/no permite descargar/); assert.equal(f.toolbar.downloadLink.hidden,true); f.toolbar.dispose();
 });
 
-test('only the recording indicator floats above the mobile controls',()=>{
+test('only the recording and framing controls float above the mobile controls',()=>{
     assert.equal(captureTimer(-10),'00:00'); assert.equal(captureTimer(120000),'02:00'); assert.equal(captureTimer(3661000),'01:01:01');
     const css=readFileSync(new URL('../scene-capture.css',import.meta.url),'utf8');
-    assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
+    assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice|scene-capture-frame)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
+});
+
+test('the camera has distinct photo and video settings and waits for a second action in the scene',()=>{
+    const f=fixture(), t=f.toolbar, requests=[];
+    f.document.body=f.document.createElement('body');
+    f.controller.capturePhoto=(...args)=>requests.push(args);
+    f.controller.startRecording=(...args)=>requests.push(args);
+    f.controller.confirmCapture=()=>f.calls.push('confirmed');
+    f.emit({canIncludeMenus:true,canComposite:true});
+    assert.equal(t.photoQuality.value,'uhd');assert(t.quality.parentNode.hidden);assert(t.soundRow.hidden);
+    t.photoQuality.value='eight';t.photoButton.click();
+    t.videoTab.click();assert(t.photoQuality.parentNode.hidden);assert(!t.soundRow.hidden);
+    t.delay.value='10';t.recordButton.click();
+    assert.deepEqual(requests[0],['monitors',{manual:true,quality:'eight',delay:3}]);
+    assert.equal(requests[1][0],'hd');assert.deepEqual(requests[1][3],{manual:true,delay:10});
+    f.emit({framing:true,preparing:true,captureKind:'video',busy:true,delay:10});
+    assert(!t.framing.root.hidden);assert.match(t.framing.confirm.textContent,/Iniciar grabación · 10 s/);
+    assert(t.indicator.hidden);assert(t.timer.hidden);assert(!f.calls.includes('confirmed'));
+    t.framing.confirm.click();assert(f.calls.includes('confirmed'));
+    f.emit({framing:false,countdown:4});
+    assert(t.framing.confirm.hidden);assert.match(t.framing.label.textContent,/4 s/);
+    f.emit({countdown:0});assert(t.framing.root.hidden);
+    t.dispose();assert(!f.document.body.children.length);
 });
 
 test('only two tab modes, defaulting to monitors for photos and videos with a device fallback',()=>{

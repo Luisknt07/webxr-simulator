@@ -43,7 +43,6 @@
 .scene-capture-toolbar .scene-capture-switch{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:6px 8px;background:transparent;border:0;color:var(--capture-ink);font:inherit;cursor:pointer}
 .scene-capture-switch::before{content:"";width:30px;height:18px;border-radius:12px;background:radial-gradient(circle at 9px 50%,white 5px,transparent 6px) #61767e}
 .scene-capture-switch[aria-pressed=true]::before{background:radial-gradient(circle at 21px 50%,white 5px,transparent 6px) #00856c}
-.scene-capture-toolbar .scene-capture-quality{margin-left:auto}
 .st-app-menu .scene-capture-toolbar{gap:10px}
 .st-app-menu .scene-capture-mode{gap:0;border:1px solid var(--capture-border);border-radius:12px;padding:3px}
 .st-app-menu .scene-capture-mode button{border:0;background:transparent;color:var(--capture-ink);font-size:14px;padding:4px;line-height:1.2}
@@ -52,11 +51,35 @@
 .st-app-menu .scene-capture-hint{color:#c2d6d9;margin:0;font-size:13px}
 .st-app-menu .scene-capture-actions{flex:1 1 100%;gap:8px}
 .st-app-menu .scene-capture-actions button{flex:1 0 auto;min-height:46px}
-.st-app-menu .scene-capture-actions button:nth-child(2):enabled{background:#8ee6cf;color:#092b35;border-color:transparent;font-weight:700;flex-grow:2}
-.st-app-menu .scene-capture-actions button:nth-child(2):hover:enabled{background:#bef9e9}
+.st-app-menu .scene-capture-actions button:is(:first-child,:nth-child(2)):enabled{background:#8ee6cf;color:#092b35;border-color:transparent;font-weight:700;flex-grow:2}
+.st-app-menu .scene-capture-actions button:is(:first-child,:nth-child(2)):hover:enabled{background:#bef9e9}
 .st-app-menu .scene-capture-icon--record{color:#b7283c}
 .st-app-menu .scene-capture-toolbar .scene-capture-status{background:transparent;border:0;box-shadow:none;padding:2px 0;font-size:13px;overflow-wrap:anywhere}
 .st-app-menu .scene-capture-toolbar[data-error=true] .scene-capture-status{color:#ffb199}
+.scene-capture-kind,.scene-capture-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1 1 100%;gap:8px;min-width:0}
+.scene-capture-kind .scene-capture-button{background:transparent;font-weight:600;border-color:transparent;border-radius:0;border-bottom:2px solid var(--capture-border);color:var(--capture-ink)}
+.st-app-menu .scene-capture-kind .scene-capture-button{border-radius:9px 9px 0 0;font-size:14px}
+.st-app-menu .scene-capture-kind .scene-capture-button:enabled:hover{background:#174856;color:white}
+.scene-capture-kind .scene-capture-button[aria-pressed=true]{color:var(--capture-accent);border-bottom-color:currentColor}
+.st-app-menu .scene-capture-kind .scene-capture-button[aria-pressed=true]:enabled{background:#174856;color:#96ead6;border-color:transparent transparent currentColor}
+.st-app-menu .scene-capture-kind .scene-capture-icon--record{color:inherit}
+.scene-capture-heading,.scene-capture-field,.st-app-menu :is(.st-menu-camera-tools,.st-practice-scene-tools):has(> :is(.public-camera-modes,.st-practice-camera-modes))::before{font-size:13px;line-height:1.3;font-weight:600;color:var(--capture-ink,#d1eeef)}
+.st-app-menu :is(.st-menu-camera-tools,.st-practice-scene-tools):has(> :is(.public-camera-modes,.st-practice-camera-modes))::before{content:"Movimiento";margin-bottom:-10px}
+.scene-capture-heading{flex:1 1 100%;margin:4px 0 -4px}
+.scene-capture-field{display:grid;min-width:0;gap:6px}
+.scene-capture-toolbar .scene-capture-field .scene-capture-quality{width:100%;margin:0;padding:6px 8px;font-size:14px;font-weight:500}
+.scene-capture-steps{flex:1 1 100%;font-size:14px;font-weight:400;line-height:1.45;color:var(--capture-ink)}
+.scene-capture-frame{position:fixed;z-index:2147483001;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100vw - 24px);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:8px;border:1px solid #91bbbd99;border-radius:20px;background:#0a242ef5;color:white;box-shadow:0 4px 24px #01131f55;font:500 14px/1.35 system-ui,sans-serif;pointer-events:auto;text-align:center}
+.scene-capture-frame[hidden],.scene-capture-frame [hidden]{display:none!important}
+.scene-frame-label{padding:4px 9px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.scene-capture-frame button{border:1px solid #57878e;border-radius:13px;min-height:44px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:650;background:#193c48;color:white;touch-action:manipulation}
+.scene-capture-frame button:focus-visible{outline:2px solid white;outline-offset:2px}
+.scene-capture-frame button:hover{filter:brightness(1.15)}
+.scene-capture-frame .scene-frame-confirm{background:#91ecd4;color:#092b35;border-color:transparent}
+.scene-capture-frame[data-phase=countdown] .scene-frame-label{color:#ffe193;font-size:20px;font-weight:700}
+.scene-capture-frame[data-phase=notice]{pointer-events:none}
+@media(max-width:560px){.scene-capture-frame[data-phase=ready] .scene-frame-label{flex-basis:100%}.scene-capture-frame button{padding:7px 11px}.scene-capture-toolbar .scene-capture-field .scene-capture-quality{padding:6px 2px}}
+@media(max-height:500px){.scene-capture-frame{bottom:calc(8px + env(safe-area-inset-bottom,0px))}}
 .scene-capture-live{position:fixed;z-index:2147483000;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:pre;min-height:44px;padding:8px 15px;border-radius:100px;border:1px solid #ffffff55;color:white;background:#0b1a23ed;box-shadow:0 3px 14px #0003;font:600 14px/1.1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;touch-action:manipulation;cursor:pointer}
 .scene-recording-notice{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999999;background:#301a21ed;color:#fff;border:1px solid #ff9e95;border-radius:18px;padding:7px 15px;max-width:85vw;overflow-wrap:anywhere;pointer-events:none;font:600 14px/1.3 "Segoe UI",sans-serif}
 .scene-recording-notice::before{content:"";display:inline-block;background:#ff454f;border-radius:50%;width:9px;height:9px;margin-right:8px}
@@ -66,7 +89,7 @@
 .scene-capture-live[data-signal=true]::after{height:14px;background:#81f0bc;box-shadow:-5px 0 0 -0.5px #81f0bc,5px 0 0 -0.5px #81f0bc}
 @media(max-width:900px){.scene-capture-live{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 175px)}.st-app-menu .scene-capture-mode button{font-size:12px}.scene-capture-toolbar .scene-capture-switch{padding:4px 2px;font-size:13px}}
 @media(max-height:520px){.scene-capture-live{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}}
-@media(max-width:420px){.scene-capture-toolbar .scene-capture-quality{font-size:12px;max-width:115px;padding:4px}}
+@media(max-width:420px){.scene-capture-toolbar .scene-capture-field .scene-capture-quality{font-size:13px;padding:4px}}
 /* Capture and depth views in Studio and the standalone viewer. */
 .st-survey { box-sizing:border-box; background:#111e27; color:#edf6fb; color-scheme:dark; width:min(1440px,96vw); height:94dvh; padding:0; margin:auto; border:1px solid #466573; border-radius:14px; font:14px/1.45 "Segoe UI",sans-serif; text-align:left; }
 .st-survey::backdrop { background:#020e16ce; }

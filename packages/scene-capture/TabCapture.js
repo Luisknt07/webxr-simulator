@@ -16,14 +16,14 @@ export default class TabCapture {
         this.closed = false;
     }
 
-    async open(sound = false, recording = false) {
+    async open(sound = false, isolate = false, edge = 0) {
         if (!canCaptureTab(this.window)) throw new Error('Este navegador no permite compartir la pestaña.');
         this.handle = this.window.crypto.randomUUID();
         let stream;
         try {
             this.devices.setCaptureHandleConfig({handle:this.handle, permittedOrigins:[this.window.location.origin]});
             stream = await this.devices.getDisplayMedia({
-                video:{displaySurface:'browser', frameRate:{ideal:30,max:30}}, audio:sound ? {
+                video:{displaySurface:'browser', ...(edge ? {width:{ideal:edge},height:{ideal:edge}} : {}), frameRate:{ideal:30,max:30}}, audio:sound ? {
                     suppressLocalAudioPlayback:false,restrictOwnAudio:false,
                     echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2
                 } : false,
@@ -52,7 +52,7 @@ export default class TabCapture {
         video.playsInline = true;
         video.srcObject = stream;
         try { await video.play(); } catch (_) { throw new Error('No se pudo leer la pestaña compartida. Prueba otra vez.'); }
-        if (recording && !this.closed) await this._isolateScene();
+        if (isolate && !this.closed) await this._isolateScene();
     }
 
     // Element Capture preserves the menus, iframe pixels and scene under

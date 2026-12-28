@@ -26,12 +26,20 @@ export function normalizeCaptureRegion(canvas, region) {
     return {x, y, width:w, height:h};
 }
 
+const photoProfiles = {
+    hd:{maxWidth:1920,maxHeight:1920,maxPixels:2073600},
+    uhd:{maxWidth:3840,maxHeight:3840,maxPixels:11059200},
+    eight:{maxWidth:7680,maxHeight:7680,maxPixels:33177600}
+};
+const videoLimits = quality => quality === 'hd' ? photoProfiles.hd : {};
+const captureDelay = seconds => [0,3,5,10].includes(seconds) ? seconds*1000 : 0;
+
 export function fitCaptureSize(width, height, options = {}) {
     width = finite(width, 0); height = finite(height, 0);
     if (width < 1 || height < 1) throw new Error('La vista de captura está vacía.');
-    const maxWidth = clamp(finite(options.maxWidth, 3840), 2, 4096);
-    const maxHeight = clamp(finite(options.maxHeight, 3840), 2, 4096);
-    const maxPixels = clamp(finite(options.maxPixels, 8294400), 4, 16777216);
+    const maxWidth = clamp(finite(options.maxWidth, 3840), 2, options.photo ? 7680 : 4096);
+    const maxHeight = clamp(finite(options.maxHeight, 3840), 2, options.photo ? 7680 : 4096);
+    const maxPixels = clamp(finite(options.maxPixels, 8294400), 4, options.photo ? 33177600 : 16777216);
     const scale = Math.min(1, maxWidth / width, maxHeight / height, Math.sqrt(maxPixels / (width * height)));
     let w = Math.max(1, Math.floor(width * scale)), h = Math.max(1, Math.floor(height * scale));
     if (options.even) { w -= w % 2; h -= h % 2; if (w < 2 || h < 2) throw new Error('La vista es demasiado pequeña para grabar.'); }
@@ -247,15 +255,20 @@ export default class SceneCaptureController {
             (context.identity === job.identity || this._sameVideoScope(job, context));
     }
     getState() {
+        const pending = this.photo || this.record;
+        const framing = !!pending?.launch, countdown = pending?.counting ? Math.max(0,Math.ceil((pending.at-this.now())/1000)) : 0;
         const record = this.record, blockedReason = this._reason(), recordingReason = this._recordReason();
-        return {phase:this.phase, busy:!!(this.photo || record), photoPending:!!this.photo, recording:!!(record && record.started && !record.stopping), preparing:!!(record && !record.started),
+        return {framing, countdown, waiting:!!pending?.counting, delay:pending?.delay/1000 || 0,
+            captureKind:this.photo?'photo':this.record?'video':null,
+            size:framing || countdown ? this._plannedSize(pending) : null,
+            phase:this.phase, busy:!!(this.photo || record), photoPending:!!this.photo, recording:!!(record && record.started && !record.stopping), preparing:!!(record && !record.started),
             transition:this.context.transition, elapsedMs:record?.started ? Math.max(0, (record.pausedAt ?? this.now()) - record.startedAt) : 0,
             photoCountdown:this.photo?.tab && Number.isFinite(this.photo.readyAt) ? Math.max(0, Math.ceil((this.photo.readyAt - this.now()) / 1000)) : 0,
             inRoom:!!this.options.roomMedia?.(), xr:this.context.xr,
             canNarrate:!!this.window.navigator?.mediaDevices?.getUserMedia,
             audio:!!record?.audio, signal:record?.audio?.signal() || false,
             canIncludeMenus:!this.context.xr && canCaptureTab(this.window), withMenus:!!(this.photo?.tab || record?.tab) && !(this.photo?.monitors || record?.monitors),
-            isolatedTab:!!record?.tab?.isolated,
+            isolatedTab:!!pending?.tab?.isolated,
             monitors:!!(this.photo?.monitors || record?.monitors), canComposite:!!this.options.drawMonitors,
             canPhoto:!blockedReason && !this.photo && !record?.tab && this.phase !== 'stopping',
             canRecord:!recordingReason && !record && !this.photo,
@@ -292,12 +305,12 @@ export default class SceneCaptureController {
         });
         this.message = 'Comparte esta misma pestaña del simulador.';
         job.pickerTimer = this.schedule(() => fail(new Error('Se agotó el tiempo para compartir la pestaña.')), 90000);
-        job.tab.open(!!job.sound?.tabSound, this.record === job).then(() => {
+        job.tab.open(!!job.sound?.tabSound, this.record === job || job.manual, job.limits?.maxWidth || (job.quality==='uhd' ? 3840 : 0)).then(() => {
             if (!current()) return;
             this.unschedule(job.pickerTimer);
             if (!this._isCurrent(job) || this.document.hidden) return fail(abortError('La vista cambió durante la captura.'));
             try {
-                if (job.monitors && this.photo === job) this.options.closeCamera?.();
+                if (!job.manual && job.monitors && this.photo === job) this.options.closeCamera?.();
                 ready(); this._emit();
             } catch (error) { fail(new Error(safeMessage(error))); }
         }, fail);
@@ -332,39 +345,104 @@ export default class SceneCaptureController {
         for (const callback of this.captureListeners) { try { callback(result); } catch (_) {} }
     }
 
+    _plannedSize(job) {
+        try {
+            if (this.photo === job && this._canRenderPhoto(job)) {
+                const plan = this.options.graphics?.photoSize?.(job.limits);
+                if (plan) return {width:plan.width,height:plan.height};
+            }
+            const {width,height}=this._region(job);
+            return fitCaptureSize(width,height,job.limits);
+        } catch (_) { return null; }
+    }
+    _canRenderPhoto(job) {
+        return !this.context.xr && !this.record && !this.options.getRegion && (!job.tab || job.monitors) &&
+            !this.options.presentation?.() && !!job.quality;
+    }
+    _frameSetup(job, launch) {
+        if (!job.manual && !job.delay) return launch();
+        if (!job.manual) return this._countdown(job,launch);
+        this.options.closeCamera?.();
+        if (job.tab && !job.monitors) job.tab.watchMenus(() => this._emit());
+        job.launch=launch;
+        this.message='Encuadra la escena y confirma cuando estés listo.';
+        this._emit();
+    }
+    confirmCapture() {
+        this._syncContext();
+        const job=this.photo || this.record;
+        if (!job?.launch || !this._isCurrent(job) || this._reason()) return false;
+        this._countdown(job,job.launch);
+        return true;
+    }
+    _countdown(job, launch) {
+        job.begin=launch;
+        job.launch=null;
+        job.counting=true;
+        job.at=this.now()+job.delay;
+        this.message='Preparando la captura…';
+        this._emit();
+    }
+    _advanceSetup(job, now) {
+        if (!job?.counting || now<job.at) return;
+        if (!job.cleared) {
+            // Let the tab compositor discard the countdown before reading it.
+            job.cleared=true;
+            job.cleanAt=now+(job.tab ? 200 : 0);
+            this._emit();
+        }
+        if (now<job.cleanAt) return;
+        job.counting=false;
+        const begin=job.begin;
+        job.begin=null;
+        try { begin(); }
+        catch (error) {
+            if (this.photo===job) this._cancelPhoto(error);
+            else this._failRecord(job,error);
+        }
+    }
+
     // The original API accepts false for canvas and true for the complete
     // tab. 'monitors' shares the tab but clips it to the 3D monitor faces.
-    capturePhoto(mode = false) {
+    capturePhoto(mode = false, options = {}) {
         this._syncContext(); const state = this.getState();
         if (!state.canPhoto || (mode && (this.record || state.xr))) return Promise.reject(new Error(state.blockedReason || 'Espera a que termine la captura actual.'));
         const pending = deferred();
-        const job = this.photo = {pending, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source, encoding:false, readyAt:Infinity};
-        const prepare = () => {
-            const delay = mode ? 3000 : 0;
+        const quality=Object.prototype.hasOwnProperty.call(photoProfiles,options.quality) ? options.quality : null;
+        const limits={...photoProfiles[quality],...this.options.photo,photo:true};
+        const job = this.photo = {pending, quality, limits, manual:!!options.manual,delay:captureDelay(options.delay), monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source, encoding:false, readyAt:Infinity};
+        const prepare = () => this._frameSetup(job, () => {
+            const delay = !job.manual && options.delay==null && mode ? 3000 : 0;
             job.readyAt = this.now() + delay;
             job.timer = this.schedule(() => {
                 if (this.photo === job) this._cancelPhoto(new Error('No llegó un fotograma nuevo. Vuelve al escenario y prueba otra vez.'));
             }, this.startTimeoutMs + delay);
-            this.message = mode ? 'Puedes cerrar este panel antes de la foto.' : 'Preparando foto del escenario…';
-        };
+            this.message = delay ? 'La foto se tomará en '+(delay/1000)+' s.' : 'Preparando foto del escenario…';
+        });
         if (mode) this._openTab(job, prepare);
         else prepare();
         this._emit(); return pending.promise;
     }
     _cancelPhoto(error) {
         const photo = this.photo; if (!photo) return;
-        this.photo = null; this.unschedule(photo.timer); this._releaseTab(photo); photo.closeEncoder?.(); this._releaseCanvas(photo); photo.pending.reject(error);
+        this.photo = null; photo.still?.release(); this.unschedule(photo.timer); this._releaseTab(photo); photo.closeEncoder?.(); this._releaseCanvas(photo); photo.pending.reject(error);
         if (error.name !== 'AbortError') this.message = error.message; this._emit();
     }
-    _capturePhotoFrame() {
+    _capturePhotoFrame(alternate) {
         const job = this.photo; if (!job || job.encoding || this.now() < job.readyAt) return;
         try {
-            const region = this._region(job), size = fitCaptureSize(region.width, region.height, this.options.photo);
-            Object.assign(job, this._newCanvas(size), size); this._copy(job); job.encoding = true; this._releaseTab(job);
+            if (!job.still && !alternate && this._canRenderPhoto(job)) {
+                job.still=this.options.graphics?.requestPhotoFrame?.(job.limits);
+                if (job.still) return;
+            }
+            const region = this._region(job,alternate), size = fitCaptureSize(region.width,region.height,job.limits);
+            Object.assign(job, this._newCanvas(size), size); this._copy(job,alternate);
+            job.still?.release(); job.still=null;
+            job.encoding = true; this._releaseTab(job);
             this.unschedule(job.timer);
             job.timer = this.schedule(() => {
                 if (this.photo === job) this._cancelPhoto(new Error('El navegador tardó demasiado en guardar el PNG. Prueba otra vez.'));
-            }, 30000);
+            }, job.quality==='eight'?60000:30000);
             this.message = 'Guardando foto…'; this._emit();
             encodePhoto(this.window, job, blob => {
                 if (this.photo !== job || !this._isCurrent(job)) {
@@ -373,13 +451,13 @@ export default class SceneCaptureController {
                 }
                 if (!blob || !blob.size || blob.type !== 'image/png') { this._cancelPhoto(new Error('No se pudo guardar la foto. Prueba otra vez.')); return; }
                 this.photo = null; this.unschedule(job.timer); this._releaseCanvas(job);
-                const result = this._result('photo', blob, job); this.message = 'Foto lista. Descarga disponible en este dispositivo.';
+                const result = this._result('photo', blob, job); this.message = 'Foto PNG · '+result.width+' × '+result.height+' px';
                 this._publish(result); job.pending.resolve(result); this._emit();
             });
         } catch (error) { this._cancelPhoto(new Error(safeMessage(error))); }
     }
 
-    startRecording(quality = 'uhd', mode = false, audio = {}) {
+    startRecording(quality = 'uhd', mode = false, audio = {}, options = {}) {
         this._syncContext(); const reason = this._recordReason();
         if (mode && this.context.xr) return Promise.reject(Error('En RV se graba la vista 3D del visor.'));
         if (reason || this.record || this.photo) return Promise.reject(new Error(reason || 'Ya hay una captura en curso.'));
@@ -387,23 +465,23 @@ export default class SceneCaptureController {
         const room = this.options.roomMedia?.();
         const sound = {tabSound:!!(mode && audio.tabSound), microphone:!!audio.microphone, voices:!!(room && audio.voices), inRoom:!!room};
         const useAudio = sound.tabSound || sound.voices || sound.microphone;
-        const job = this.record = {start, finish, quality, sound, meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
+        const limits={...videoLimits(quality),...this.options.video,even:true};
+        const job = this.record = {start, finish, quality, sound, limits, manual:!!options.manual,delay:captureDelay(options.delay), meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
             buffer:new RecordingBuffer(this.Blob), frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
         this.phase = 'preparing';
         const prepare = () => {
             if (!this.context.xr) {
                 if (!mode || job.monitors) this.options.graphics?.setVideoCapture(true, quality);
-                this.options.closeCamera?.();
-                if (job.tab && !job.monitors) job.tab.watchMenus(() => this._emit());
+                if (!job.manual) this.options.closeCamera?.();
+                if (!job.manual && job.tab && !job.monitors) job.tab.watchMenus(() => this._emit());
             }
-            const limits = quality === 'hd' ? {maxWidth:1920,maxHeight:1920,maxPixels:2073600} : {};
-            const region = this._region(job), size = fitCaptureSize(region.width, region.height, {...limits, ...this.options.video, even:true});
+            const region = this._region(job), size = fitCaptureSize(region.width, region.height, limits);
             Object.assign(job, this._newCanvas(size), size);
             job.startTimer = this.schedule(() => this._failRecord(job, new Error('No llegó un fotograma nuevo. Vuelve al escenario para grabar.')), this.startTimeoutMs);
             this.message = 'Preparando grabación…';
         };
         const setup = () => {
-            if (!useAudio) return prepare();
+            if (!useAudio) return this._frameSetup(job,prepare);
             const fail = error => { if (job === this.record) this._failRecord(job,error); };
             job.audio = new CaptureAudio(this.window,sound,()=>this.options.roomMedia?.()===room ? room : null,()=>{
                 if (this.record === job) this.stopRecording();
@@ -414,7 +492,7 @@ export default class SceneCaptureController {
                 if (job !== this.record) return;
                 this.unschedule(job.audioTimer);
                 if (!this._isCurrent(job) || this.document.hidden) throw abortError('La vista cambió durante la captura.');
-                prepare(); this._emit();
+                this._frameSetup(job,prepare); this._emit();
             }).catch(fail);
         };
         try {
@@ -564,7 +642,8 @@ export default class SceneCaptureController {
     afterRender(alternate, mirrored = false) {
         if (this.disposed) return; this._syncContext();
         if (this._reason() || this.context.xr !== mirrored) return;
-        if (this.photo) this._capturePhotoFrame();
+        this._advanceSetup(this.photo || this.record,this.now());
+        if (this.photo) this._capturePhotoFrame(alternate);
         const job = this.record, now = this.now();
         if (job?.audio?.track && !job.stopping) {
             try { job.audio.update(); }

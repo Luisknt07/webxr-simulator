@@ -41,7 +41,7 @@ export default class XRSceneMenu {
     this.ctx.raycontrol.activateState(this.name);this.place();this.paint();return true;
   }
   close() {
-    this.opened=false;this.ctx.studioMenuOpen=false;this.presses.clear();this.hovers.clear();if(this.mesh)this.mesh.visible=false;
+    this.captureChoice=null;this.opened=false;this.ctx.studioMenuOpen=false;this.presses.clear();this.hovers.clear();if(this.mesh)this.mesh.visible=false;
     this.neutral();if(this.state)this.ctx.raycontrol.deactivateState(this.name);
   }
   press(hit,controller) {
@@ -74,6 +74,7 @@ export default class XRSceneMenu {
     if(this.page!=='home')this.button('back','← Menú',42,160,225,65,()=>{this.page='home';});
     const ctx=this.ctx,driving=ctx.demo&&ctx.demo.driving;
     if(this.page==='home') {
+      this.captureChoice=null;
       const nearby=driving&&(driving.id||driving.nearest());
       const rows=[['guide','Guía del escenario',()=>{this.page='guide';}],['controls','Controles y manos',()=>{this.page='controls';}],
         ['navigation','Navegación RV',()=>{this.page='navigation';}],['voice','Voz y consultas',()=>{this.close();if(ctx.voicePanel)ctx.voicePanel.open();}],
@@ -93,14 +94,14 @@ export default class XRSceneMenu {
       if(ctx.demo?.warehouse)rows.push(['warehouse',ctx.demo.warehouse.opened?'Guardar WMS':'Tableta WMS y lector',()=>{this.close();ctx.demo.warehouse.toggle();}]);
       if(ctx.sceneAudio?.hasAmbience)rows.push(['ambience',ctx.sceneAudio.ambienceMuted?'Activar ambiente':'Silenciar ambiente',()=>ctx.sceneAudio.toggleAmbience(),ctx.sceneAudio.muted || !ctx.sceneAudio.volume]);
       if(ctx.toggleJarvis3D)rows.push(['jarvis-3d','Alternar Jarvis 3D',()=>{this.close();ctx.toggleJarvis3D();},!!ctx.drivingVehicle]);
-      if(ctx.sceneCapture)rows.unshift(['capture',ctx.sceneCapture.record?'Detener grabación…':'Cámara · foto y vídeo',()=>{this.page='capture';}]);
+      if(ctx.sceneCapture)rows.unshift(['capture',ctx.sceneCapture.record?.started?'Detener grabación…':'Cámara · foto y vídeo',()=>{this.page='capture';}]);
       const spacing=Math.min(138,560/Math.ceil(rows.length/2));
       rows.forEach(([key,label,action,disabled],i)=>this.button(key,label,42+(i%2)*480,180+Math.floor(i/2)*spacing,458,Math.min(98,spacing-6),action,disabled));
       this.wrap('Menú: X/A al caminar · Y izquierdo en cabina. Con manos, usa Menú RV junto a la muñeca o frente a ti.',780,27);
     }else if(this.page==='capture') {
       captureActions(this).forEach(([key,label,action,disabled],i)=>this.button(key,label,42+i%2*480,270+Math.floor(i/2)*116,458,95,action,disabled));
       const state=ctx.sceneCapture.getState();
-      this.wrap('Vista de un ojo, hasta 15 fps. El punto rojo indica grabación. Al salir de RV puedes descargar el archivo en Cámara.',570,27);
+      this.wrap(this.captureChoice?'Elige el tiempo para encuadrar. La cuenta empieza al confirmar y cerrar el menú.':'Vista de un ojo, hasta 15 fps. El punto rojo indica grabación. Al salir de RV puedes descargar el archivo en Cámara.',640,27);
       this.wrap(state.recordingReason||state.message,780,24);
     }else if(this.page==='navigation') {
       this.button('movement',ctx.studioLocomotion==='teleport'?'Movimiento: solo teletransporte':'Movimiento: caminar y teletransporte',42,270,940,98,()=>{ctx.studioLocomotion=ctx.studioLocomotion==='teleport'?'smooth':'teleport';});

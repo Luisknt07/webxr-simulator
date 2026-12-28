@@ -276,6 +276,64 @@ function tabFixture(options = {}) {
 }
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
+test('manual photo waits for confirmation and renders one larger scene frame before encoding',async()=>{
+    let borrowed=0,released=0;
+    const f=tabFixture({controller:{drawMonitors(){},graphics:{
+        photoSize:()=>({width:7680,height:4320}),
+        requestPhotoFrame(limits){
+            assert.equal(limits.maxWidth,7680);
+            borrowed++;
+            return {release(){released++;}};
+        }
+    }}});
+    const c=f.controller;
+    const photo=c.capturePhoto('monitors',{manual:true,delay:3,quality:'eight'});
+    assert.equal(c.confirmCapture(),false);
+    await nextTurn(); f.advance(120000); c.afterRender();
+    assert.equal(c.getState().framing,true);
+    assert.deepEqual(c.getState().size,{width:7680,height:4320});
+    assert.equal(c.confirmCapture(),true); assert.equal(c.confirmCapture(),false);
+    f.advance(2999); c.afterRender(); assert.equal(c.getState().countdown,1);
+    f.advance(1); c.afterRender(); assert.equal(borrowed,0);
+    f.advance(201); c.afterRender(); assert.equal(borrowed,1); assert.equal(f.buffers.length,0);
+    Object.assign(f.source(),{width:7680,height:4320}); c.afterRender();
+    const result=await photo;
+    assert.equal(result.width,7680); assert.equal(result.height,4320); assert.equal(released,1);
+    assert.match(c.getState().message,/7680 × 4320/);
+    c.dispose();
+});
+
+test('a menus photo preserves the actual tab resolution, even at the 8K setting',async()=>{
+    const f=tabFixture(), c=f.controller;
+    const photo=c.capturePhoto(true,{manual:true,quality:'eight',delay:0});
+    await nextTurn(); assert.deepEqual(c.getState().size,{width:2400,height:1350});
+    assert(c.confirmCapture()); c.afterRender(); f.advance(201); c.afterRender();
+    const result=await photo;
+    assert.equal(result.width,2400);assert.equal(result.height,1350);
+    c.dispose();
+});
+
+test('manual recording arms without a recorder or start timeout, and can be cancelled during countdown',async()=>{
+    for (const cancel of [false,true]) {
+        const f=tabFixture({mime:'video/mp4'}), c=f.controller;
+        const start=c.startRecording('hd',true,{},{manual:true,delay:5});
+        await nextTurn(); f.advance(120000); c.afterRender();
+        assert(c.getState().framing); assert.equal(f.recorders.length,0);
+        assert(c.confirmCapture()); f.advance(4999); c.afterRender();
+        assert.equal(f.recorders.length,0); assert.equal(c.getState().recording,false);
+        if (cancel) {
+            c.cancel(); await assert.rejects(start,{name:'AbortError'});
+            f.advance(20000); c.afterRender(); assert.equal(f.recorders.length,0);
+            assert.equal(f.track.readyState,'ended'); assert.equal(c.getState().busy,false);
+        } else {
+            f.advance(1); c.afterRender(); f.advance(201); c.afterRender(); await start;
+            assert(c.getState().recording); assert.equal(c.getState().elapsedMs,0);
+            f.advance(500); c.afterRender(); await c.stopRecording();
+        }
+        c.dispose();
+    }
+});
+
 test('clean mode never requests sharing, tab photos include the whole viewport and end sharing before PNG encoding', async () => {
     const f = tabFixture({deferBlob:true,controller:{getRegion:()=>({x:20,y:5,width:640,height:480})}});
     const clean = f.controller.capturePhoto(); f.controller.afterRender();
@@ -538,6 +596,39 @@ test('only a successful eye copy starts XR video and leaving the headset saves i
     assert.equal(f.controller.getState().recording,false);
     assert.equal(f.controller.getState().lastCapture.kind,'video');
     f.controller.dispose();
+});
+
+test('XR requires the second action, respects the selected timer and waits for a mirror frame',async()=>{
+    const {captureActions}=await import('../XRCapture.js');
+    for (const kind of ['photo','video']) {
+        const f=fixture({controller:{xrMirror:true}}), c=f.controller;
+        f.setContext({xr:true});c.setContext(f.context());
+        let closed=0;
+        const menu={ctx:{vrMode:true,sceneCapture:c},close(){closed++;}};
+        const press=id=>captureActions(menu).find(row=>row[0]==='xr-'+id)[2]();
+        press(kind);press('delay-10');
+        f.advance(15000);c.afterRender(undefined,true);
+        assert(!c.getState().busy);assert.equal(closed,0);
+        const action=press('confirm');
+        assert.equal(closed,1);assert.equal(c.getState().countdown,10);
+        f.advance(9999); c.afterRender(undefined,true);
+        assert.equal(f.buffers.length,0);
+        f.advance(2);c.afterRender();assert.equal(f.buffers.length,0);
+        c.afterRender(undefined,true);await action;
+        if(kind==='video') {assert(c.getState().recording);await press('video');}
+        assert.equal(c.getState().lastCapture.kind,kind);
+        c.dispose();
+    }
+});
+
+test('cancelling between a requested photo frame and render releases the pixel budget',async()=>{
+    let released=0;
+    const f=fixture({controller:{graphics:{requestPhotoFrame:()=>({release:()=>released++})}}});
+    const c=f.controller, pending=c.capturePhoto(false,{manual:true,quality:'uhd',delay:0});
+    assert(c.confirmCapture()); c.afterRender(); c.cancel();
+    await assert.rejects(pending,{name:'AbortError'});
+    assert.equal(released,1);assert.equal(f.buffers.length,0);
+    c.dispose();
 });
 
 test('joining a meeting saves a standalone recording before any conference frames',async()=>{

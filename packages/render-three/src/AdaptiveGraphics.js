@@ -42,6 +42,37 @@ export default class AdaptiveGraphics {
     this.videoPixels = quality === 'hd' ? 1920 * 1080 : 3840 * 2160;
     this.applyDesktopRatio();
   }
+  // A still borrows one primary render at its own pixel density. The next
+  // tick restores the adaptive viewport without clearing the frame on screen.
+  photoSize(limits) {
+    if (!limits || this.lost || this.disposed || this.xr || this.renderer?.xr?.isPresenting ||
+        !this.renderer?.setPixelRatio || !this.renderer.getPixelRatio || !this.renderer.getSize) return null;
+    const {width,height}=this.renderer.getSize({set:(width,height)=>({width,height})});
+    if (!(width>0 && height>0)) return null;
+    if (!this.photoEdge) {
+      const gl=this.renderer.getContext?.();
+      if (!gl?.getParameter) return null;
+      const viewport=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+      if (!viewport?.length) return null;
+      this.photoEdge=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE), ...viewport);
+    }
+    const {deviceMemory,hardwareConcurrency,mobile,coarse,standaloneXR}=this.hints;
+    const low=(deviceMemory && deviceMemory<=2) || (hardwareConcurrency && hardwareConcurrency<=2);
+    const large=!mobile && !coarse && !standaloneXR && deviceMemory>=8 && hardwareConcurrency>=6;
+    const edge=Math.min(limits.maxWidth,limits.maxHeight ?? limits.maxWidth,this.photoEdge,low?1920:large?7680:3840);
+    const pixels=Math.min(limits.maxPixels,low?2073600:large?33177600:8294400);
+    const ratio=Math.min(edge/Math.max(width,height),Math.sqrt(pixels/(width*height)))+1e-9;
+    if (!Number.isFinite(ratio) || ratio<=0) return null;
+    return {width:Math.floor(width*ratio),height:Math.floor(height*ratio),ratio};
+  }
+  requestPhotoFrame(limits) {
+    const size=this.photoSize(limits);
+    if (!size || this.photoFrame || size.ratio<=this.renderer.getPixelRatio()) return null;
+    const frame=this.photoFrame={limits,release:()=>{
+      if (this.photoFrame===frame) { this.photoFrame=null; this.appliedRatio=null; }
+    }};
+    return frame;
+  }
   getLimits() {
     const limits = quality.limitsFor(this.tier, this.hints);
     const {coarse, mobile, standaloneXR, deviceMemory, hardwareConcurrency} = this.hints;
@@ -105,6 +136,14 @@ export default class AdaptiveGraphics {
   }
   applyDesktopRatio() {
     if (this.disposed || this.lost || this.xr || this.renderer && this.renderer.xr && this.renderer.xr.isPresenting) return;
+    const photo=this.photoFrame && this.photoSize(this.photoFrame.limits);
+    if (photo) {
+      if (this.appliedRatio!==photo.ratio) {
+        try { this.renderer.setPixelRatio(photo.ratio); this.appliedRatio=photo.ratio; }
+        catch (_) { this.photoFrame.release(); this.applyDesktopRatio(); }
+      }
+      return;
+    }
     const ratio = quality.pixelRatioFor(this.width, this.height, this.dpr, this.getLimits());
     if (this.appliedRatio !== null && Math.abs(ratio - this.appliedRatio) < .015) return;
     if (this.renderer && this.renderer.setPixelRatio) this.renderer.setPixelRatio(ratio); this.appliedRatio = ratio;
@@ -177,12 +216,12 @@ export default class AdaptiveGraphics {
     if (this.elapsed - this.lastNotify >= 1) this.notify(); return this.getStats();
   }
   contextLost() { if (this.disposed) return; this.lost = true; this.status = 'context-lost'; this.reason = 'webgl-context-lost'; this.notify(); }
-  contextRestored() { if (this.disposed) return; this.lost = false; this.appliedRatio = null; this.resetPacing(3); this.reason = 'webgl-context-restored'; this.applyDesktopRatio(); this.notify(); }
+  contextRestored() { if (this.disposed) return; this.photoEdge = null; this.lost = false; this.appliedRatio = null; this.resetPacing(3); this.reason = 'webgl-context-restored'; this.applyDesktopRatio(); this.notify(); }
   dispose() {
     if (this.disposed) return; this.restoreFoveation();
     this.updateCameraDepth(false);
     if (!this.xr && !this.lost && this.renderer && this.renderer.setPixelRatio) this.renderer.setPixelRatio(this.originalRatio);
     if (this.renderer && this.renderer.domElement && this.renderer.domElement.removeEventListener) { this.renderer.domElement.removeEventListener('webglcontextlost', this.onLost); this.renderer.domElement.removeEventListener('webglcontextrestored', this.onRestored); }
-    this.disposed = true; this.listeners.clear();
+    this.photoFrame?.release(); this.disposed = true; this.listeners.clear();
   }
 }

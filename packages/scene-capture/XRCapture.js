@@ -66,13 +66,28 @@ export function captureActions(menu) {
             if(menu.opened) menu.paint();
         }
     }
+    if (menu.captureChoice && !state.busy) {
+        const photo=menu.captureChoice==='photo';
+        const delay=menu.captureDelay ?? 5;
+        return [
+            ['xr-confirm',(photo?'Tomar foto':'Grabar vídeo')+' · '+delay+' s',()=>{
+                menu.captureChoice=null;
+                if (photo) return run(()=>capture.capturePhoto(false,{delay}));
+                const options={microphone:!!menu.recordVoice,voices:!!(state.inRoom && menu.recordRoom)};
+                menu.recordVoice=menu.recordRoom=false;
+                return run(()=>capture.startRecording('hd',false,options,{delay}));
+            },photo?!state.canPhoto:!state.canRecord],
+            ['xr-cancel','Volver',()=>{menu.captureChoice=null;}],
+            ...[3,5,10].map(value=>['xr-delay-'+value,(value===delay?'✓ ':'')+value+' segundos',()=>{menu.captureDelay=value;}])
+        ];
+    }
+    if (state.photoPending || state.preparing) return [['xr-cancel','Cancelar captura',()=>run(()=>capture.cancel())]];
     const rows=[
-        ['xr-video',active?'Detener y guardar':('Grabar '+(state.recordingFormat||'vídeo')),()=>{
-            const options={microphone:!!menu.recordVoice,voices:!!(state.inRoom && menu.recordRoom)};
-            menu.recordVoice=menu.recordRoom=false;
-            return run(()=>active ? capture.stopRecording() : capture.startRecording('hd',false,options));
+        ['xr-video',active?'Detener y guardar':'Preparar vídeo',()=>{
+            if(active) return run(()=>capture.stopRecording());
+            menu.captureChoice='video';
         },!active&&!state.canRecord],
-        ['xr-photo','Tomar foto',()=>run(()=>capture.capturePhoto()),active||!state.canPhoto]
+        ['xr-photo','Preparar foto',()=>{menu.captureChoice='photo';},active||!state.canPhoto]
     ];
     if(!active && state.canRecord) {
         if(state.inRoom || state.canNarrate) rows.push(['xr-voice','Mi voz · '+(menu.recordVoice?'Sí':'No'),()=>{menu.recordVoice=!menu.recordVoice;menu.dirty=true;}]);

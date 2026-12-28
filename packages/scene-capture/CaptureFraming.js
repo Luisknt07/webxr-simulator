@@ -1,0 +1,80 @@
+// Lives outside the camera drawer so framing still works in pointer lock,
+// with touch, and after the drawer has been closed to share the tab.
+export default class CaptureFraming {
+    constructor(toolbar) {
+        this.toolbar = toolbar;
+        const {window, document, controller} = toolbar;
+        const root = this.root = toolbar._element('div','scene-capture-frame');
+        root.hidden=true;
+        root.setAttribute('role','group');
+        root.setAttribute('aria-label','Encuadre de cámara');
+        this.label=toolbar._element('span','scene-frame-label');
+        this.label.setAttribute('role','status');
+        this.confirm=toolbar._element('button','scene-frame-confirm');
+        this.cancel=toolbar._element('button','scene-frame-cancel','Cancelar');
+        this.confirm.type=this.cancel.type='button';
+        for(const item of [this.label,this.confirm,this.cancel]) root.appendChild(item);
+        for(const type of ['pointerdown','pointerup','click','keydown','keyup']) toolbar._listen(root,type,e=>e.stopPropagation());
+        toolbar._listen(this.confirm,'click',()=>controller.confirmCapture());
+        const cancel=()=>controller.cancel('Captura cancelada.');
+        toolbar._listen(this.cancel,'click',cancel);
+        if(window.addEventListener) toolbar._listen(window,'keydown',event=>{
+            if(root.hidden || event.repeat || event.defaultPrevented || event.isComposing ||
+                event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+                (!document.pointerLockElement && event.target?.closest?.('input,textarea,button,select,a,[contenteditable],dialog,[role="dialog"]'))) return;
+            if(event.key==='Enter' && !this.confirm.hidden) {
+                event.preventDefault();
+                controller.confirmCapture();
+            } else if(event.key==='Escape' && !document.pointerLockElement && !this.cancel.hidden) {
+                event.preventDefault();
+                cancel();
+            }
+        });
+    }
+    update(state) {
+        const {document}=this.toolbar;
+        if (state.busy || this.epoch!==state.epoch) this.dismiss();
+        this.epoch=state.epoch;
+        if ((!state.framing && !state.countdown) || state.xr) {
+            if (!this.toast) this.root.hidden=true;
+            return;
+        }
+        const photo=state.captureKind==='photo', size=state.size;
+        const info=photo?'Foto PNG':'Vídeo '+(state.recordingFormat || '');
+        const label=state.countdown ? (photo?'Foto en ':'Grabación en ')+state.countdown+' s'
+            : info+(size?' · ≈ '+size.width+' × '+size.height+' px':'');
+        const button=(photo?'Tomar foto':'Iniciar grabación')+(state.delay?' · '+state.delay+' s':'')+
+            (document.pointerLockElement?' · Intro':'');
+        if (this.confirm.textContent!==button) this.confirm.textContent=button;
+        if (this.label.textContent!==label) this.label.textContent=label;
+        this.confirm.hidden=!state.framing;
+        this.confirm.title='También puedes pulsar Intro';
+        this.cancel.hidden=false;
+        this.root.dataset.phase=state.framing?'ready':'countdown';
+        this.show(document.fullscreenElement || (state.isolatedTab ? document.documentElement : document.body));
+    }
+    show(host) {
+        if (host && this.root.parentNode!==host) host.appendChild(this.root);
+        this.root.hidden=false;
+    }
+    notice(text) {
+        const {window,document}=this.toolbar;
+        if (!window.setTimeout || document.hidden) return;
+        this.dismiss();
+        this.confirm.hidden=this.cancel.hidden=true;
+        this.label.textContent=text;
+        this.root.dataset.phase='notice';
+        this.show(document.fullscreenElement || document.body);
+        this.toast=window.setTimeout(()=>this.dismiss(),4800);
+    }
+    dismiss() {
+        if (!this.toast) return;
+        this.toolbar.window.clearTimeout(this.toast);
+        this.toast=null;
+        this.root.hidden=true;
+    }
+    dispose() {
+        this.dismiss();
+        this.root.parentNode?.removeChild(this.root);
+    }
+}

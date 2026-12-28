@@ -1,3 +1,4 @@
+import CaptureFraming from './CaptureFraming.js';
 import SceneCaptureController from './SceneCaptureController.js';
 
 export function captureTimer(milliseconds) {
@@ -27,10 +28,41 @@ export default class SceneCaptureToolbar {
         const symbol = this._element('span', 'scene-capture-icon scene-capture-icon--' + icon); symbol.setAttribute('aria-hidden', 'true'); button.appendChild(symbol);
         const text = this._element('span', 'scene-capture-label', label); button.appendChild(text); button.captureLabel = text; return button;
     }
+    _field(label, options, value) {
+        const field=this._element('label','scene-capture-field',label);
+        const select=this._element('select','scene-capture-quality');
+        select.setAttribute('aria-label',label);
+        for (const [id,title] of options) {
+            const option=this._element('option','',title);
+            option.value=id; select.appendChild(option);
+        }
+        select.value=value;
+        field.appendChild(select); this.fields.appendChild(field);
+        return select;
+    }
     mount(host) {
         if (this.disposed) throw new Error('La barra de captura está cerrada.');
         if (this.root) return this.root;
         this.root = this._element('div', 'scene-capture-toolbar'); this.root.setAttribute('role', 'toolbar'); this.root.setAttribute('aria-label', 'Capturar vista 3D');
+        this.framing=new CaptureFraming(this);
+        this.kind='photo';
+        this.selector=this._element('div','scene-capture-kind');
+        this.selector.setAttribute('role','group');
+        this.selector.setAttribute('aria-label','Tipo de captura');
+        this.photoTab=this._button('Foto · PNG','photo');
+        this.videoTab=this._button('Vídeo','record');
+        for(const tab of [this.photoTab,this.videoTab]) {
+            this.selector.appendChild(tab);
+            this._listen(tab,'click',()=>{
+                if(this.controller.getState().busy) return;
+                this.kind=tab===this.photoTab?'photo':'video';
+                this.error='';
+                this.update(this.controller.getState());
+            });
+        }
+        this.root.appendChild(this.selector);
+        this.contentLabel=this._element('span','scene-capture-heading','Contenido');
+        this.root.appendChild(this.contentLabel);
         const modes = this.modes = this._element('div', 'scene-capture-mode');
         modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Contenido de fotos y vídeos');
         this.monitorButton = this._element('button', '', '3D + monitores');
@@ -47,6 +79,13 @@ export default class SceneCaptureToolbar {
         }
         this.root.appendChild(modes);
         this.hint = this._element('span', 'scene-capture-hint'); this.root.appendChild(this.hint);
+        this.fields=this._element('div','scene-capture-fields');
+        this.root.appendChild(this.fields);
+        this.photoQuality=this._field('Resolución de foto',[
+            ['hd','Hasta 1080p'],['uhd','Hasta 4K'],['eight','Hasta 8K']
+        ],'uhd');
+        this.quality=this._field('Resolución de vídeo',[['hd','Hasta 1080p'],['uhd','Hasta 4K']],'hd');
+        this.delay=this._field('Temporizador',[['0','Sin espera'],['3','3 segundos'],['5','5 segundos'],['10','10 segundos']],'3');
         this.soundRow = this._element('div','scene-capture-audio');
         this.root.appendChild(this.soundRow);
         this.tabSound = true;
@@ -76,22 +115,14 @@ export default class SceneCaptureToolbar {
             this._run(()=>this.controller.stopRecording());
         });
         this.document.body?.appendChild(this.indicator);
+        this.steps=this._element('span','scene-capture-steps');
+        this.root.appendChild(this.steps);
         this.actions = this._element('div', 'scene-capture-actions'); this.root.appendChild(this.actions);
-        this.photoButton = this._button('Foto', 'photo'); this.photoButton.setAttribute('aria-label', 'Guardar foto del escenario');
-        this.recordButton = this._button('Grabar', 'record'); this.recordButton.setAttribute('aria-label', 'Grabar vídeo del escenario'); this.recordButton.setAttribute('aria-pressed', 'false');
+        this.photoButton = this._button('Preparar foto', 'photo'); this.photoButton.setAttribute('aria-label', 'Preparar foto');
+        this.recordButton = this._button('Preparar vídeo', 'record'); this.recordButton.setAttribute('aria-pressed', 'false');
         this.cancelButton = this._button('Descartar', 'cancel'); this.cancelButton.setAttribute('aria-label', 'Descartar la grabación actual'); this.cancelButton.hidden = true;
         this.timer = this._element('output', 'scene-capture-timer', '00:00'); this.timer.setAttribute('aria-label', 'Duración de la grabación'); this.timer.hidden = true;
         for (const element of [this.photoButton, this.recordButton, this.timer, this.cancelButton]) this.actions.appendChild(element);
-        this.quality = this._element('select', 'scene-capture-quality');
-        this.quality.setAttribute('aria-label', 'Calidad de grabación');
-        for (const [value, label] of [['hd','Hasta 1080p'], ['uhd','Hasta 4K']]) {
-            const option = this._element('option', '', label);
-            option.value = value;
-            this.quality.appendChild(option);
-        }
-        this.quality.value = 'hd';
-        this.quality.title = 'La resolución depende de la vista. Elige Alta para recorridos más fluidos.';
-        this.soundRow.appendChild(this.quality);
         this.downloadLink = this._element('a', 'scene-capture-download'); this.downloadLink.hidden = true; this.downloadLink.setAttribute('aria-label', 'Descargar la última captura');
         this.root.appendChild(this.downloadLink);
         this.status = this._element('span', 'scene-capture-status'); this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite'); this.status.setAttribute('aria-atomic', 'true'); this.root.appendChild(this.status);
@@ -100,12 +131,12 @@ export default class SceneCaptureToolbar {
         for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup']) this._listen(this.root, type, event => event.stopPropagation());
         this._listen(this.root, 'pointerdown', () => this._interact());
         this._listen(this.root, 'keydown', event => { if (event.key === 'Enter' || event.key === ' ') this._interact(); });
-        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.mode)));
+        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.mode,{manual:true,delay:Number(this.delay.value),quality:this.photoQuality.value})));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
             this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.mode, {
                 tabSound:!!this.mode && this.tabSound, voices:!this.mode && !!this.voices, microphone:!!this.microphone
-            }));
+            },{manual:true,delay:Number(this.delay.value)}));
         });
         this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Captura descartada.'); });
         this._listen(this.downloadLink, 'click', () => this._interact());
@@ -123,6 +154,7 @@ export default class SceneCaptureToolbar {
             // markup. DOM text is used even for hostile injected test messages.
             this.error = String(error && error.message || 'No se pudo completar la captura.').slice(0, 180);
             this.update(this.controller.getState());
+            this.framing.notice(this.error);
         }
     }
     _recordingTitle(label) {
@@ -151,7 +183,16 @@ export default class SceneCaptureToolbar {
             this.inRoom=state.inRoom;
             this.voices=this.microphone=false;
         }
-        this.soundRow.hidden = !!state.busy || !state.canRecord;
+        const photo = this.kind === 'photo';
+        this.framing.update(state);
+        this.contentLabel.hidden = this.modes.hidden;
+        this.selector.hidden = this.fields.hidden = this.steps.hidden = !!state.busy;
+        this.photoTab.setAttribute('aria-pressed',String(photo));
+        this.videoTab.setAttribute('aria-pressed',String(!photo));
+        const videoLabel = 'Vídeo' + (state.recordingFormat ? ' · ' + state.recordingFormat : '');
+        if (this.videoTab.captureLabel.textContent !== videoLabel) this.videoTab.captureLabel.textContent = videoLabel;
+        this.photoQuality.parentNode.hidden = !photo;
+        this.soundRow.hidden = photo || !!state.busy || !state.canRecord;
         this.soundButton.hidden = !this.mode;
         this.roomButton.hidden = !!this.mode || !state.inRoom;
         this.micButton.hidden = !state.inRoom && !state.canNarrate;
@@ -159,11 +200,15 @@ export default class SceneCaptureToolbar {
             button.setAttribute('aria-pressed',String(!!value));
             if (button.textContent!==label) button.textContent=label;
         }
-        const hint = !this.mode ? 'Este dispositivo solo permite capturar la escena 3D, sin menús ni vídeos web.'
-            : this.tabSound ? 'Comparte esta pestaña con audio. Incluye lo que escuchas.' : 'Comparte esta pestaña. El sonido está desactivado.';
+        const hint = !this.mode ? 'Solo escena 3D en este dispositivo. Los vídeos web quedan fuera.'
+            : this.mode === true ? 'Todo lo visible, incluidos los menús. La pestaña limita la resolución.'
+            : 'Escena 3D sin menús. Los monitores conservan el detalle de la pestaña.';
         this.hint.hidden = !!state.busy;
-        const note = state.inRoom ? (this.mode ? hint + ' ' : '') + 'Avisa a los participantes. Mi voz respeta el silencio de la sala.' : hint;
+        const note = !photo && state.inRoom ? hint + ' Avisa a los participantes antes de grabar.' : hint;
         if (this.hint.textContent !== note) this.hint.textContent = note;
+        const share = this.mode ? 'Comparte esta pestaña' + (!photo && this.tabSound ? ' con audio. ' : '. ') : '';
+        const steps = share + 'Encuadra y pulsa «' + (photo ? 'Tomar foto' : 'Iniciar grabación') + '» cuando quieras.';
+        if (this.steps.textContent !== steps) this.steps.textContent = steps;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
         const inTab = state.withMenus || state.monitors;
         const full = this.document.fullscreenElement;
@@ -183,23 +228,25 @@ export default class SceneCaptureToolbar {
         }
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
         this.photoButton.disabled = !state.canPhoto;
-        this.photoButton.hidden = active;
+        this.photoButton.hidden = active || !photo;
         this.photoButton.title = state.blockedReason || (this.mode === 'monitors' ? 'Guardar la escena con los monitores visibles.' : this.mode ? 'Guardar PNG de la pestaña con los menús visibles.' : 'Guardar PNG de la vista 3D sin menús ni controles.');
-        this.photoButton.captureLabel.textContent = state.photoCountdown ? 'Foto en ' + state.photoCountdown + ' s' : state.photoPending ? 'Capturando…' : 'Foto';
+        this.photoButton.captureLabel.textContent = state.framing ? 'Encuadrando…' : state.photoPending ? 'Preparando…' : 'Preparar foto';
+        this.recordButton.hidden = !active && photo;
         this.recordButton.disabled = stopping || (!active && !state.canRecord);
         this.quality.hidden = active || !state.canRecord;
-        this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : active ? 'Detener' : state.recordingFormat ? 'Grabar ' + state.recordingFormat : 'Grabar';
-        this.recordButton.setAttribute('aria-label', active ? 'Detener grabación del escenario' : 'Grabar vídeo del escenario');
-        this.recordButton.setAttribute('aria-pressed', String(active));
-        this.recordButton.title = active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores.' : this.mode ? 'Pestaña con menús.' : 'Vista 3D.') + ' Hasta 4K a 30 fps según la vista. Pulsa Detener para guardar. La duración depende del espacio disponible.';
-        this.timer.hidden = !active; this.timer.textContent = captureTimer(state.elapsedMs);
-        const tabPhoto = state.photoPending && !!this.mode;
-        this.cancelButton.hidden = !active && !tabPhoto;
-        this.cancelButton.setAttribute('aria-label', tabPhoto ? 'Cancelar la foto' : 'Descartar la grabación actual');
+        this.quality.parentNode.hidden = photo || !state.canRecord;
+        this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : preparing ? 'Cancelar preparación' : recording ? 'Detener' : 'Preparar vídeo';
+        this.recordButton.setAttribute('aria-label', recording ? 'Detener grabación del escenario' : this.recordButton.captureLabel.textContent);
+        this.recordButton.setAttribute('aria-pressed', String(recording));
+        this.recordButton.title = preparing ? 'Cancelar antes de grabar.' : active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (this.mode === 'monitors' ? '3D con monitores.' : this.mode ? 'Pestaña con menús.' : 'Vista 3D.') + ' Hasta 4K a 30 fps según la vista. Pulsa Detener para guardar. La duración depende del espacio disponible.';
+        this.timer.hidden = !recording && !stopping; this.timer.textContent = captureTimer(state.elapsedMs);
+        this.cancelButton.hidden = !recording && !state.photoPending;
+        this.cancelButton.captureLabel.textContent = state.photoPending ? 'Cancelar' : 'Descartar';
+        this.cancelButton.setAttribute('aria-label', state.photoPending ? 'Cancelar la foto' : 'Descartar la grabación actual');
         this.cancelButton.disabled = stopping;
-        const text = this.error || (state.transition && state.message) || state.blockedReason || (state.message !== this.previousMessage && state.message) || state.recordingReason || '';
+        const text = this.error || (state.transition && state.message) || state.blockedReason || ((state.message !== this.previousMessage || state.lastCapture) && state.message) || state.recordingReason || '';
         if (this.status.textContent !== text) this.status.textContent = text;
-        this.downloadLink.hidden = !this.url || active;
+        this.downloadLink.hidden = !this.url || state.busy;
         this.status.hidden = !text; this.status.title = text;
         this.root.dataset.error = String(!!this.error);
     }
@@ -222,6 +269,7 @@ export default class SceneCaptureToolbar {
             // Some mobile browsers require another gesture after asynchronous
             // encoding. Keep the real download link visible in every case.
             if (!this.document.hidden) this.downloadLink.click();
+            this.framing.notice((result.kind==='video'?'Vídeo':'Foto PNG')+' · '+result.width+' × '+result.height+' px');
         } catch (_) { this.error = 'No se pudo descargar automáticamente. Usa el enlace de descarga.'; this.update(state); }
     }
     dispose() {
@@ -229,6 +277,7 @@ export default class SceneCaptureToolbar {
         if (this.unsubscribe) this.unsubscribe(); if (this.unsubscribeCapture) this.unsubscribeCapture();
         for (const remove of this.listeners) remove(); this.listeners = []; this._clearDownload();
         this._recordingTitle('');
+        this.framing?.dispose();
         this.indicator?.parentNode?.removeChild(this.indicator);
         if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root); this.root = null;
     }
