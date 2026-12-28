@@ -221,6 +221,9 @@ function mountPaintControls(browser) {
       return ctx.raycontrol.currentStates.includes(spray);
     }
   };
+  // RayControl suppresses unrelated stations while Sketch is selected.
+  // Use the same live eligibility for its centre ray and the mouse router.
+  Object.defineProperty(spray,'workshopTool',{configurable:true,get:()=>wall.active});
   const inRange = hit => area.canPaint(hit,ctx.desktopController);
   const unbind = bindDesktopPanelPointer(ctx,[wall],(_,hit)=>inRange(hit),{
     whenLocked:true,
@@ -232,7 +235,12 @@ function mountPaintControls(browser) {
       };
     }
   });
-  browser.onDispose(()=>{unbind?.();area.setDesktopCursor(false);palette.remove();});
+  browser.onDispose(()=>{
+    unbind?.();
+    delete spray.workshopTool;
+    area.setDesktopCursor(false);
+    palette.remove();
+  });
   return (active = true) => {
     const target = ctx.desktopControllerData.currentIntersection;
     palette.hidden = !(active && wall.active && target?.state === spray && inRange(target.intersection));
