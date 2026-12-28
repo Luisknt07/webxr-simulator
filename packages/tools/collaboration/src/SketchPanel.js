@@ -50,7 +50,7 @@ export default class SketchPanel {
   constructor(workshop) {
     this.w=workshop;this.dom=workshop.dom;
     this.cursor=new SketchCursor(this);
-    this.wallWidth=20;this.wallOpacity=1;
+    this.wallWidth=12;this.wallOpacity=1;
     this.root=add(this.dom.body,'aside','st-sketch');
     this.root.hidden=true;
     this.root.setAttribute('aria-label','Sketch · Herramientas de dibujo');
@@ -157,6 +157,11 @@ export default class SketchPanel {
     this.launch.hidden=!!this.expanded;this.panel.hidden=!this.expanded;
     this.launch.setAttribute('aria-expanded',String(!!this.expanded));
     this.chip.style.background=note?w.paper:w.color;
+    if (wall) {
+      const rgb=parseInt(w.color.slice(1),16);
+      this.wall.setColor({r:rgb>>16,g:rgb>>8&255,b:rgb&255});
+      this.wall.sketch={size:this.wallWidth/20,opacity:this.wallOpacity};
+    }
     if(!this.expanded)return;
     this.tools.querySelector('[data-sketch=note]').hidden=w.mode==='pen3d';
     this.drawButton.hidden=wall;
@@ -176,13 +181,8 @@ export default class SketchPanel {
     this.swatches.forEach(el=>{el.hidden=note?!sketch.papers.includes(el.title):sketch.papers.includes(el.title);pressed(el,el.title===color);});
     const width=wall?this.wallWidth:Math.round(w.width*1000),opacity=wall?this.wallOpacity:w.opacity;
     this.width(width,wall?'':' mm');this.opacity(Math.round(opacity*100),' %');
-    if(wall){
-      const rgb=parseInt(color.slice(1),16);
-      this.wall.setColor({r:rgb>>16,g:rgb>>8&255,b:rgb&255});
-      this.wall.sketch={size:width/20,opacity};
-    }
     this.drawSample(wall?'spray':w.brush,wall?'solid':w.line,color,width,opacity);
-    this.tip.textContent=erasing?'Pasa por un trazo o una nota para borrarlos.':note?'Toca para colocar. Arrastra para mover.':wall?'Acércate al muro para afinar el aerosol.':w.mode==='pen3d'?'Arrastra en el espacio. Ajusta la distancia al dibujar.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para definir la forma y suelta para colocarla.';
+    this.tip.textContent=erasing?'Pasa por un trazo o una nota para borrarlos.':note?'Toca para colocar. Arrastra para mover.':wall?'Arrastra para pintar. Pulsa Esc para mover el mouse libremente.':w.mode==='pen3d'?'Arrastra en el espacio. Ajusta la distancia al dibujar.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para definir la forma y suelta para colocarla.';
   }
   drawSample(brush,line,color,width,opacity) {
     const d=this.sample.getContext('2d');

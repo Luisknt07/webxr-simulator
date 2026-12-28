@@ -319,10 +319,7 @@ export default class WorkshopView{
    const context = canvas.getContext('2d');
    if (!context) continue;
    const strokes = byBoard.get(item.id) || [];
-   if(strokes.length && canvas.width===1024 && context.setTransform && (this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)>=2048){
-    canvas.width=2048;canvas.height=1024;
-    context.setTransform(canvas.width/canvas.workshopLogicalWidth,0,0,canvas.height/canvas.workshopLogicalHeight,0,0);
-   }
+   if(strokes.length && this.prepareInk(canvas,context))entry.signature=null;
    const {workshopLogicalWidth: width, workshopLogicalHeight: height} = canvas;
    const background = item.backgroundColor || surfaces.boardBackground;
    const signature = [background, item.pattern, ...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
@@ -332,6 +329,12 @@ export default class WorkshopView{
    if(this.previewBoard===entry)this.previewBoard=null;
    texture.needsUpdate = true;
   }
+ }
+ prepareInk(canvas,context){
+  if(canvas.width!==1024 || !context.setTransform || (this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)<2048)return false;
+  canvas.width=2048;canvas.height=1024;
+  context.setTransform(canvas.width/canvas.workshopLogicalWidth,0,0,canvas.height/canvas.workshopLogicalHeight,0,0);
+  return true;
  }
  paintBoard(item,context,strokes,width,height){
    const background = item.backgroundColor || surfaces.boardBackground;
@@ -397,7 +400,8 @@ export default class WorkshopView{
   if(!d?.drawImage||!d.clearRect)return;
   if(old!==entry){
    this.draggingNote=stroke.note?.id;
-   if(this.draggingNote){
+   // Start the first live stroke at the same resolution as the saved ink.
+   if(this.prepareInk(c,d) || this.draggingNote){
     const other=this.workshop.items.filter(i=>i.boardId===entry.item.id&&i.id!==this.draggingNote);
     this.paintBoard(entry.item,d,other,c.workshopLogicalWidth,c.workshopLogicalHeight);
    }

@@ -15,7 +15,7 @@ export function enter(ctx) {
 var material, wall, drawContext;
 
 export function setup(ctx, hall) {
-  let lastController, lastPosition;
+  let lastController, lastPosition, nextStamp = 0, desktopCursor = false;
   const brush = new Image(), tint = document.createElement('canvas'), ink = tint.getContext('2d');
   function setColor(rgb) {
     ctx.editorSprayColor = rgb;
@@ -98,6 +98,16 @@ export function setup(ctx, hall) {
     colorWheel.enter();
   }
 
+  function stopSound(sound) {
+    // r112 allocates a new AudioBufferSourceNode on each play(). Release
+    // the previous source before the next stroke replaces the reference.
+    if (!sound?.source) return;
+    if (sound.isPlaying) sound.stop();
+    sound.disconnect();
+    sound.source.onended = null;
+    sound.source = null;
+  }
+
   function detachController(controllerData) {
     const binding = bindings.get(controllerData.controller); if (!binding || binding.data !== controllerData) return;
     bindings.delete(controllerData.controller);
@@ -110,14 +120,10 @@ export function setup(ctx, hall) {
       // r112 creates source only in play(); disconnect() assumes it exists.
       // Panner/gain are connected in the constructor and also need releasing
       // when loading never completed or the sound was never played.
-      if (sound.source) {
-        if (sound.isPlaying) sound.stop();
-        sound.disconnect();
-        sound.source.onended = null;
-      }
+      stopSound(sound);
       if (sound.panner) sound.panner.disconnect();
       if (sound.gain) sound.gain.disconnect();
-      sound.source = null; sound.buffer = null;
+      sound.buffer = null;
       controllerData.controller.remove(sound);
     }
     if (binding.spray) {
@@ -147,7 +153,7 @@ export function setup(ctx, hall) {
           const obj3D = controllerData.controller;
           const model = obj3D.getObjectByName('Scene');
           if (model) model.visible = false;
-          binding.spray.visible = true;
+          binding.spray.visible = !controllerData.desktop || !desktopCursor;
           let raycasterContext = controllerData.raycasterContext;
           if(binding.frame){
             const body=binding.spray.getObjectByName('spraycan');
@@ -169,8 +175,8 @@ export function setup(ctx, hall) {
           if (binding.detached) return;
           binding.inside = false;
           const obj3D = controllerData.controller;
-          const sound = obj3D.getObjectByName('spraySound');
-          if (sound && sound.isPlaying) sound.stop();
+          if (lastController === obj3D) endStroke();
+          else stopSound(binding.sound);
           const model = obj3D.getObjectByName('Scene');
           if (model) model.visible = true;
           binding.spray.visible = false;
@@ -259,42 +265,71 @@ export function setup(ctx, hall) {
     componentType: BoundingBox,
     wall,
     setColor,
+    setDesktopCursor(enabled) {
+      if (desktopCursor === enabled) return;
+      desktopCursor = enabled;
+      for (const binding of bindings.values()) {
+        if (binding.data.desktop && binding.spray) binding.spray.visible = binding.inside && !enabled;
+      }
+    },
+    canPaint(hit, controller) {
+      const config = nativeBehavior(wall, 'graffiti');
+      return !!(config && hit?.uv && reach(hit, controller, config) < 1);
+    },
     originalWorldMatrix: wall.matrixWorld.clone(),
     originalBox: new THREE.Box3(component.min.clone(), component.max.clone())
   };
 
+  const normal = new THREE.Vector3(), eye = new THREE.Vector3(), normals = new THREE.Matrix3();
+  function reach(hit, controller, config) {
+    // A pointer pans across the wall from a fixed eye. Oblique rays get
+    // longer at the edges even though the artist hasn't stepped away.
+    // The desktop tool is still gated by the wall's ECS interaction area.
+    if (controller?.userData?.isDesktop && hit.face && hit.point && ctx.camera) {
+      normal.copy(hit.face.normal).applyMatrix3(normals.getNormalMatrix(wall.matrixWorld)).normalize();
+      ctx.camera.getWorldPosition(eye).sub(hit.point);
+      return Math.abs(eye.dot(normal)) / (2.5 * config.distance);
+    }
+    return hit.distance / config.distance;
+  }
+
   function endStroke() {
-    const sound = lastController?.getObjectByName('spraySound');
-    if (sound?.isPlaying) sound.stop();
+    stopSound(lastController?.getObjectByName('spraySound'));
     lastController = lastPosition = null;
   }
 
   function paint(hit, controller) {
     const config = nativeBehavior(wall, 'graffiti');
-    if (!config || !hit?.uv || hit.distance >= config.distance || !brush.width || controller !== lastController) {
+    const ratio = config && hit?.uv ? reach(hit, controller, config) : Infinity;
+    if (!(ratio < 1) || !brush.width || controller !== lastController) {
       lastPosition = null;
       return;
     }
     const point = new THREE.Vector2(hit.uv.x * width, (1 - hit.uv.y) * height);
     const previous = lastPosition || point;
     const distance = previous.distanceTo(point);
-    if (lastPosition && distance < .5) return;
-    const ratio = hit.distance / config.distance;
+    if (lastPosition && distance < .01) return;
+    const desktop = controller?.userData?.isDesktop;
     const settings=ctx.editorGraffitiArea?.sketch;
-    const size = THREE.Math.lerp(.001, config.brushSize, ratio)*(settings?.size??1);
-    // Stamp once on a tap. Space samples by brush size, including fast swipes.
-    const steps = Math.max(1, Math.ceil(distance / Math.max(1, tint.width * size * .06)));
-    drawContext.globalAlpha = (1 - ratio) * config.opacity * (settings?.opacity??1);
-    for (let i = 1; i <= steps; i++) {
+    const size = Math.max(1.5 / tint.width, THREE.Math.lerp(.001, config.brushSize, ratio)*(settings?.size??1));
+    // Carry unused travel into the next event. Equal paths deposit equal
+    // amounts of paint, even on a high polling rate mouse.
+    const spacing = Math.max(.5, tint.width * size * .075);
+    if (!lastPosition) nextStamp = 0;
+    drawContext.globalAlpha = (desktop ? Math.max(.38, 1 - ratio) : 1 - ratio) * config.opacity * (settings?.opacity??1);
+    const deposited = nextStamp <= distance;
+    for (; nextStamp <= distance; nextStamp += spacing) {
+      const t = distance ? nextStamp / distance : 0;
       drawContext.save();
-      drawContext.translate(THREE.Math.lerp(previous.x, point.x, i/steps), THREE.Math.lerp(previous.y, point.y, i/steps));
+      drawContext.translate(THREE.Math.lerp(previous.x, point.x, t), THREE.Math.lerp(previous.y, point.y, t));
       drawContext.scale(size, size);
       drawContext.rotate(Math.random() * Math.PI * 2);
       drawContext.drawImage(tint, -tint.width/2, -tint.height/2);
       drawContext.restore();
     }
+    nextStamp -= distance;
     lastPosition = point;
-    material.map.needsUpdate = true;
+    if (deposited) material.map.needsUpdate = true;
   }
 
   ctx.raycontrol.addState('graffiti', {
@@ -313,8 +348,7 @@ export function setup(ctx, hall) {
     },
     onHoverLeave: () => {lastPosition = null;},
     onSelectStart: (intersection, controller) => {
-      const config = nativeBehavior(wall, 'graffiti');
-      if (!config || !intersection.uv || intersection.distance >= config.distance) return;
+      if (!ctx.editorGraffitiArea.canPaint(intersection, controller)) return;
 
       endStroke();
       lastController = controller;

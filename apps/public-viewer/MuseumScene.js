@@ -195,9 +195,12 @@ function mountPaintControls(browser) {
     swatch.setAttribute('aria-label',name);
     swatch.setAttribute('aria-pressed',String(name === 'Azul'));
     swatch.onclick = () => {
-      ctx.workshop?.sketchPanel?.setColor(color);
-      const {r,g,b} = new THREE.Color(color);
-      area.setColor({r:Math.round(255*r),g:Math.round(255*g),b:Math.round(255*b)});
+      const panel=ctx.workshop?.sketchPanel;
+      if (panel?.wall) panel.setColor(color);
+      else {
+        const {r,g,b} = new THREE.Color(color);
+        area.setColor({r:Math.round(255*r),g:Math.round(255*g),b:Math.round(255*b)});
+      }
       for (const button of palette.children) button.setAttribute('aria-pressed',String(button === swatch));
     };
     palette.appendChild(swatch);
@@ -209,9 +212,16 @@ function mountPaintControls(browser) {
   document.body.appendChild(palette);
   const wall = {
     planes:[area.wall],
-    get active() {return !ctx.room && !ctx.vrMode && !ctx.publicDialogOpen && !ctx.workshopToolActive && ctx.raycontrol.currentStates.includes(spray);}
+    get active() {
+      const w=ctx.workshop;
+      if (ctx.room || ctx.vrMode || ctx.publicDialogOpen || w?.inputBlocked || w?.sketchPanel?.sheet) return false;
+      // Board ink is surface-bound. Walking up to the wall can switch the
+      // tip without cancelling a gesture or stealing the 3D pen or tape.
+      if (ctx.workshopToolActive && !(['draw','erase'].includes(w?.mode) && !w.gesture && !w.panelGesture)) return false;
+      return ctx.raycontrol.currentStates.includes(spray);
+    }
   };
-  const inRange = hit => hit?.distance < 1;
+  const inRange = hit => area.canPaint(hit,ctx.desktopController);
   const unbind = bindDesktopPanelPointer(ctx,[wall],(_,hit)=>inRange(hit),{
     whenLocked:true,
     stroke(_,hit,controller) {
@@ -222,12 +232,14 @@ function mountPaintControls(browser) {
       };
     }
   });
-  browser.onDispose(()=>{unbind?.();palette.remove();});
+  browser.onDispose(()=>{unbind?.();area.setDesktopCursor(false);palette.remove();});
   return (active = true) => {
     const target = ctx.desktopControllerData.currentIntersection;
     palette.hidden = !(active && wall.active && target?.state === spray && inRange(target.intersection));
     sketch.hidden = !ctx.workshop?.sketchEnabled;
-    ctx.workshop?.sketchPanel?.showWall(palette.hidden || sketch.hidden ? null : area);
+    const panel = ctx.workshop?.sketchPanel;
+    area.setDesktopCursor(!!panel && !sketch.hidden);
+    panel?.showWall(palette.hidden || sketch.hidden ? null : area);
   };
 }
 

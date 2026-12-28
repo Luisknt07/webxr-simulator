@@ -905,6 +905,23 @@ test('Sketch preserves geometric figures, notes, styles and positions through lo
   assert.equal(w.captureDrawings().length,0);
  }finally{w.dispose();}
 });
+test('freehand board curves keep the first and last point and avoid rounding geometric edges',()=>{
+ const {paintStroke}=require('../../packages/tools/collaboration/src/SketchRender.js');
+ const lines=[],curves=[];
+ const d={beginPath(){},stroke(){},moveTo:(...p)=>lines.push(p),lineTo:(...p)=>lines.push(p),quadraticCurveTo:(...args)=>curves.push(args)};
+ const points=[[0,0,0],[.01,.002,0],[.02,0,0],[.02,.03,0]];
+ const s={points,shape:'free',width:.004,brush:'marker',line:'solid',color:'#0f2382'};
+ paintStroke(d,s,2400,1400);
+ assert.deepEqual(lines[0],[1200,700]);
+ assert.deepEqual(lines.at(-1),[1220,670]);
+ assert.deepEqual(lines.at(-2),[1220,700]);
+ assert.deepEqual(curves,[[1210,698,1215,699]]);
+ curves.length=lines.length=0;
+ paintStroke(d,{...s,shape:'rect'},2400,1400);
+ assert.equal(curves.length,0);
+ assert.equal(lines.length,points.length);
+});
+
 test('Sketch validates style and pressure, bounds note positions and builds finite shapes and tools',()=>{
  const {outline,brushes,lines}=schema.sketch;
  const {spatialStroke,instrument}=require('../../packages/tools/collaboration/src/SketchRender.js');

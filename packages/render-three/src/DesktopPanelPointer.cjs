@@ -33,8 +33,9 @@ function createRouter(ctx, canvas, doc, win) {
     if (doc.pointerLockElement === canvas) {
       if (initial) ndc.set(0,0);
       else if (event.type === 'pointermove') {
-        ndc.x += 2 * event.movementX / rect.width;
-        ndc.y -= 2 * event.movementY / rect.height;
+        ndc.x += 2 * (event.movementX || 0) / rect.width;
+        ndc.y -= 2 * (event.movementY || 0) / rect.height;
+        if (drag?.stroke) ndc.clampScalar(-1,1);
       }
     } else ndc.set(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height);
     const camera = ctx.camera;
@@ -74,8 +75,8 @@ function createRouter(ctx, canvas, doc, win) {
   }
   // Notify tool overlays before a panel consumes the event. Coalesced
   // points still drive the stroke, only the newest sample moves the tool.
-  function sample(event){
-    if(event)for(const source of sources)source.buttons?.sample?.(event);
+  function sample(event,position){
+    if(event)for(const source of sources)source.buttons?.sample?.(event,position);
   }
   function down(event) {
     sample(event);
@@ -110,7 +111,10 @@ function createRouter(ctx, canvas, doc, win) {
     if (!doc.pointerLockElement) canvas.setPointerCapture?.(drag.id);
   }
   function move(event) {
-    sample(event);
+    // Locked events have stationary clientX/Y. Draw the tip at the same
+    // virtual position that was used to intersect the writing surface.
+    const virtual=drag?.locked && drag.stroke && drag.id===event.pointerId;
+    if(!virtual)sample(event);
     if(!drag){
       if(event.target===canvas && !ctx.vrMode && !doc.pointerLockElement && ctx.workshopToolActive && aim(event,false)){
         for(const source of sources)source.buttons?.hoverRay?.(raycaster.ray);
@@ -121,11 +125,18 @@ function createRouter(ctx, canvas, doc, win) {
     consume(event);
     if (drag.button) return;
     if(!drag.stroke){if(aim(event,false))drag.entry.grip.update();return;}
-    const samples=!drag.locked && event.getCoalescedEvents?.();
+    let samples=event.getCoalescedEvents?.();
+    if(drag.locked && samples?.length){
+      // Process relative deltas once. Some browsers expose only the total.
+      let x=0,y=0;
+      for(const p of samples){x+=p.movementX;y+=p.movementY;}
+      if(samples.length>64 || x!==event.movementX || y!==event.movementY)samples=null;
+    }
     for(const point of samples?.length ? samples.slice(-64) : [event]){
       if(!aim(point,false))continue;
       drag.stroke.move(drag.space?raycaster.ray:drag.entry.active?hitOn(drag.entry):null,point);
     }
+    if(virtual)sample(event,ndc);
   }
   function end(event) {
     if(event?.type!=='lostpointercapture')sample(event);

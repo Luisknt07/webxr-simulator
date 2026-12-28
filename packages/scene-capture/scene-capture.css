@@ -118,6 +118,19 @@ body.scene-device-clean :is(.xr-browser-touch,.mobile-navigation){opacity:0!impo
 .scene-recording-notice{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999999;background:#301a21ed;color:#fff;border:1px solid #ff9e95;border-radius:18px;padding:7px 15px;max-width:85vw;overflow-wrap:anywhere;pointer-events:none;font:600 14px/1.3 "Segoe UI",sans-serif}
 .scene-recording-notice::before{content:"";display:inline-block;background:#ff454f;border-radius:50%;width:9px;height:9px;margin-right:8px}
 .scene-capture-live[hidden]{display:none!important}
+/* The recording control can live outside body during isolated tab capture.
+   Keep the monitor exit and the paint palette reachable below the scene. */
+@media (pointer:fine) and (min-width:651px){
+  :root:has(.museum-paint:not([hidden])) .studio-monitor-walk{bottom:calc(134px + env(safe-area-inset-bottom,0px))}
+  :root:has(.studio-monitor-walk:not([hidden]),.museum-paint:not([hidden])) :is(.scene-capture-live,.scene-capture-frame){
+    top:calc(var(--st-header-height,64px) + 14px + env(safe-area-inset-top,0px));bottom:auto
+  }
+}
+@media (pointer:coarse) and (orientation:portrait){
+  :root:has(.museum-paint:not([hidden])) :is(.scene-capture-live,.scene-capture-frame){
+    top:calc(var(--st-header-height,64px) + 132px + env(safe-area-inset-top,0px))
+  }
+}
 .scene-capture-live::before{content:"";width:14px;height:14px;background:#ff454f;border-radius:3px;outline:2px solid #fff;outline-offset:4px;margin:0 6px}
 .scene-capture-live:focus-visible{outline:3px solid #8be8cd;outline-offset:2px}
 .scene-capture-live[data-audio=true]::after{content:"";width:3px;height:5px;margin:0 4px;background:#acbdc6;box-shadow:-5px 0 #acbdc6,5px 0 #acbdc6}

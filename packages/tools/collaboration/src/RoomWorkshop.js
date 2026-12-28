@@ -48,7 +48,7 @@ export default class RoomWorkshop{
     // Use the actual finger/cursor hit and the same stroke path as direct XR
     // contact. Dragging across the board must not rotate the camera.
     stroke:(entry,hit,c,e)=>writing(hit)&&this.canDrawBoard(entry.item.id)?this.pointerStroke(c,hit,e,false):null,
-    sample:e=>this.sketchPanel?.cursor.sample(e),
+    sample:(e,position)=>this.sketchPanel?.cursor.sample(e,position),
     hoverRay:ray=>{if(this.meter.active)this.meter.mouse=ray.clone();},
     space:(ray,event)=>this.meter.active?this.meter.pointer(ray,event):this.mode==='pen3d'&&!this.inputBlocked&&this.editable&&!this.gesture&&!this.panelGesture?
      this.pointerStroke(null,ray,event,true):null

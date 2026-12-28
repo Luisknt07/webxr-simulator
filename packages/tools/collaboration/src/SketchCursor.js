@@ -90,7 +90,7 @@ export default class SketchCursor{
   constructor(panel){
     this.panel=panel;this.w=panel.w;this.win=this.w.dom.defaultView;
   }
-  sample(e){
+  sample(e,position){
     if(e.isPrimary===false||this.w.ctx.vrMode)return;
     if(e.type==='blur'||e.type==='pointercancel'||e.type==='pointerout'&&!e.relatedTarget&&e.pointerType!=='touch'){
       this.last=null;this.away=true;this.hide();return;
@@ -102,7 +102,8 @@ export default class SketchCursor{
       return;
     }
     this.away=false;
-    this.last={target,x:e.clientX,y:e.clientY,touch:e.pointerType==='touch',down:e.buttons===1};
+    this.last={target,x:e.clientX,y:e.clientY,touch:e.pointerType==='touch',down:e.buttons===1,
+      virtual:position && {x:position.x,y:position.y}};
     this.snapped=null;
   }
   snap(world){
@@ -140,7 +141,7 @@ export default class SketchCursor{
       this.key=kind+ink;el.dataset.tool=kind;paintTool(el,kind,ink);
     }
     let x=p?.x,y=p?.y;
-    const snap=kind==='tape'&&this.snapped;
+    const snap=(kind==='tape' && this.snapped) || (locked && p?.virtual);
     if(!p||locked||snap){
       const r=target.getBoundingClientRect();
       x=r.left+(1+(snap?.x||0))*r.width/2;y=r.top+(1-(snap?.y||0))*r.height/2;

@@ -3,22 +3,30 @@ import sketch from '../shared/sketch.cjs';
 
 const {distance,mix}=sketch;
 
-// A short quadratic fillet keeps endpoints and intentional corners exact.
-// Never interpolate across a lift, a clipped border or a geometric vertex.
-function path(stroke) {
+// Round freehand samples in board space. A short segment shares its midpoint
+// with the next curve. Bound corner rounding on sparse mouse moves and never
+// move an endpoint, a deliberate turn or a pressure-indexed sample.
+function path(stroke,pen) {
   const {points,pressure,shape}=stroke;
-  if(points.length<3 || shape!=='free')return points;
-  const result=[points[0]];
+  if(points.length<3 || shape!=='free' || pressure)return points;
+  const result=pen?null:[points[0]];
+  if(pen)pen.start(points[0]);
   for(let i=1;i<points.length-1;i++) {
     const a=points[i-1],b=points[i],c=points[i+1],ab=distance(a,b),bc=distance(b,c);
-    if(pressure || distance(a,c)**2 < ab*ab+bc*bc || ab<.0003 || bc<.0003) result.push(b);
-    else {
-      const radius=Math.min(.003,ab*.45,bc*.45);
-      const p=mix(b,a,radius/ab),q=mix(b,c,radius/bc);
+    const sharp=distance(a,c)**2 <= ab*ab+bc*bc && Math.min(ab,bc)>.003;
+    if(sharp || ab<.0003 || bc<.0003) {
+      if(pen)pen.line(b);else result.push(b);
+      continue;
+    }
+    const p=mix(b,a,Math.min(.5,.014/ab)),q=mix(b,c,Math.min(.5,.014/bc));
+    if(pen) {
+      pen.line(p);
+      pen.curve(b,q);
+    } else {
       result.push(p,mix(mix(p,b,.5),mix(b,q,.5),.5),q);
     }
   }
-  result.push(points[points.length-1]);
+  if(pen)pen.line(points[points.length-1]);else result.push(points[points.length-1]);
   return result;
 }
 function weight(stroke,index,count) {
@@ -69,7 +77,7 @@ export function paintStroke(d,s,w,h) {
   const k=w/2.4, ky=h/1.4;
   const xy=p=>[w/2+p[0]*k,h/2-p[1]*ky];
   if(s.shape==='note') {note(d,s,...xy(s.points[0]),k);return;}
-  const points=path(s),n=points.length;
+  const {points}=s,n=points.length;
   d.save?.();
   d.strokeStyle=d.fillStyle=s.color;
   d.lineJoin='round'; d.lineCap=s.brush==='highlight'?'square':'round';
@@ -88,13 +96,18 @@ export function paintStroke(d,s,w,h) {
   } else if(n===1) {
     d.beginPath();d.arc(...xy(points[0]),weight(s,0,n)*k/2,0,Math.PI*2);d.fill();
   } else if((s.pressure||s.brush==='brush')&&!dash.length && s.brush!=='highlight'){
-    for(let i=1;i<n;i++){
-      d.lineWidth=k*weight(s,i,n);
-      d.beginPath();d.moveTo(...xy(points[i-1]));d.lineTo(...xy(points[i]));d.stroke();
+    const samples=path(s);
+    for(let i=1;i<samples.length;i++){
+      d.lineWidth=k*weight(s,i,samples.length);
+      d.beginPath();d.moveTo(...xy(samples[i-1]));d.lineTo(...xy(samples[i]));d.stroke();
     }
   } else {
     d.beginPath();
-    for(let i=0;i<n;i++) d[i?'lineTo':'moveTo'](...xy(points[i]));
+    const samples=path(s,d.quadraticCurveTo && {
+      start:p=>d.moveTo(...xy(p)),line:p=>d.lineTo(...xy(p)),
+      curve:(control,end)=>d.quadraticCurveTo(...xy(control),...xy(end))
+    });
+    if(samples)for(let i=0;i<samples.length;i++) d[i?'lineTo':'moveTo'](...xy(samples[i]));
     d.stroke();
   }
   d.restore?.();

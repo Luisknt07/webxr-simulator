@@ -23,12 +23,15 @@ const {nativeBehavior, declareNativeBehaviors} = new Function('THREE', read("pac
 const EventDispatcher = new Function(read("packages/render-three/src/EventDispatcher.js") + '\nreturn EventDispatcher;')();
 const RayControl = new Function('THREE', 'EventDispatcher', read("packages/render-three/src/RayControl.js") + '\nreturn RayControl;')(THREE, EventDispatcher);
 const ColorWheel = new Function('THREE', 'hsv2rgb', read("modules/turismo/functions/museo/lib/ColorWheel.js") + '\nreturn ColorWheel;')(THREE, () => ({r: 32, g: 64, b: 128}));
+const stamps=[];
 function canvas() {
-  return {width: 10, height: 10, getContext: () => new Proxy({getImageData: () => ({data: new Uint8ClampedArray(4)})}, {get(target, key) { return target[key] || (() => {}); }}), toDataURL: () => ''};
+  return {width: 10, height: 10, getContext: () => new Proxy({translate:(x,y)=>stamps.push([x,y]),getImageData: () => ({data: new Uint8ClampedArray(4)})}, {get(target, key) { return target[key] || (() => {}); }}), toDataURL: () => ''};
 }
 const names = Object.keys(components);
 const graffiti = new Function('THREE', 'nativeBehavior', 'declareNativeBehaviors', 'ColorWheel', ...names, 'document', 'Image',
-  read("modules/turismo/functions/museo/stations/Graffiti.js") + '\nreturn {setup,enter,execute};')(THREE, nativeBehavior, declareNativeBehaviors, ColorWheel, ...names.map(name => components[name]), {createElement: canvas}, class {});
+  read("modules/turismo/functions/museo/stations/Graffiti.js") + '\nreturn {setup,enter,execute};')(THREE, nativeBehavior, declareNativeBehaviors, ColorWheel, ...names.map(name => components[name]), {createElement: canvas}, class {
+  set src(value) {this.width=this.height=512;this.onload();}
+});
 function system(file, name) { return new Function('THREE', 'System', ...names, read(file) + '\nreturn ' + name + ';')(THREE, System, ...names.map(key => components[key])); }
 const world = new World();
 const AreaCheckerSystem = system("packages/render-three/ecs/systems/AreaCheckerSystem.js", 'AreaCheckerSystem');
@@ -69,6 +72,34 @@ assert(can(desktop).visible && !can(right).visible, 'Desktop and XR keep indepen
 assert.notEqual(can(desktop), can(right)); assert.equal(can(desktop).parent, desktop.controller); assert.equal(can(right).parent, right.controller);
 assert.deepEqual(Array.from(originalCan.geometry.attributes.position.array), geometry, 'Connecting hands never rotates or deforms the shared asset geometry.');
 assert(ctx.raycontrol.currentStates.some(state => state.name === 'graffiti'));
+const area=ctx.editorGraffitiArea, paint=ctx.raycontrol.states.graffiti;
+area.setDesktopCursor(true);
+assert(!can(desktop).visible,'Sketch replaces the desktop model without removing its audio or XR bindings.');
+ctx.camera=new THREE.PerspectiveCamera();
+ctx.camera.position.set(0,1.5,5.13);
+const hit=x=>({uv:new THREE.Vector2(x,.5),distance:Math.hypot(.87,(x-.5)*5),
+  face:{normal:new THREE.Vector3(0,0,1)},point:new THREE.Vector3((x-.5)*5,1.5,6)});
+assert(area.canPaint(hit(.2),desktop.controller));
+assert(!area.canPaint(hit(.2),right.controller),'A distant XR nozzle must stay out of reach.');
+function sweep(n) {
+  stamps.length=0;
+  paint.onSelectStart(hit(.2),desktop.controller);
+  for(let i=1;i<=n;i++)paint.onHover(hit(.2+.6*i/n),true,desktop.controller);
+  paint.onSelectEnd();
+  assert(stamps.length>100 && stamps[0][0]<411 && stamps.at(-1)[0]>1634);
+  return stamps.length;
+}
+assert.equal(sweep(3),sweep(800),'Fast and slow sweeps should deposit the same number of stamps.');
+stamps.length=0;
+paint.onSelectStart(hit(.2),desktop.controller);
+paint.onHoverLeave();
+paint.onHover(hit(.8),true,desktop.controller);
+paint.onSelectEnd();
+assert.equal(stamps.length,2,'Leaving and reentering the wall cannot bridge an unpainted gap.');
+ctx.camera.position.z=2;
+assert(!area.canPaint(hit(.5),desktop.controller));
+area.setDesktopCursor(false);
+assert(can(desktop).visible);
 ctx.vrMode = true; desktop.enabled = false; tick();
 assert(!can(desktop).visible && can(right).visible, 'Entering VR activates the tracked primary hand without losing the desktop can.');
 assert(left.controller.getObjectByName('ColorWheel').visible);

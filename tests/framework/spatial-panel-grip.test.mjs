@@ -66,6 +66,34 @@ test('desktop begins on press, captures a locked drag, and leaves panel buttons 
   assert.equal(handlers.size,0);
 });
 
+test('the locked sketch tip and the ink use identical coalesced mouse movement',()=>{
+  const handlers=new Map(),doc={defaultView:{addEventListener:(k,v)=>handlers.set(k,v),removeEventListener:k=>handlers.delete(k)}};
+  const canvas=doc.pointerLockElement={ownerDocument:doc,getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})};
+  const camera=new T.PerspectiveCamera(50,4/3,.01,10);
+  const face=new T.Mesh(new T.PlaneBufferGeometry(6,6),new T.MeshBasicMaterial());
+  face.position.z=-2;
+  const hits=[];
+  let tip;
+  const dispose=bindDesktop({camera,renderer:{domElement:canvas}},[{planes:[face],active:true}],()=>true,{
+    whenLocked:true,sample:(_,pos)=>{tip=pos?.clone();},
+    stroke:()=>({move:hit=>hits.push(hit.point.clone().project(camera)),end(){}})
+  });
+  const send=(type,props={})=>handlers.get(type)({type,button:0,pointerId:1,target:canvas,stopImmediatePropagation(){},...props});
+  const step=(movementX,movementY)=>({type:'pointermove',movementX,movementY});
+  try{
+    send('pointerdown');
+    send('pointermove',{...step(80,30),getCoalescedEvents:()=>[step(40,15),step(40,15)]});
+    assert.equal(hits.length,2);
+    assert(Math.abs(hits[1].x-.2)<1e-6 && Math.abs(hits[1].y+.1)<1e-6);
+    assert(Math.hypot(hits[1].x-tip.x,hits[1].y-tip.y)<1e-6);
+    send('pointermove',{...step(-80,-30),getCoalescedEvents:()=>[step(0,0),step(0,0)]});
+    assert.equal(hits.length,3);
+    assert(tip.length()<1e-6);
+    send('pointerup');
+    assert.equal(tip,undefined);
+  }finally{dispose();face.geometry.dispose();face.material.dispose();}
+});
+
 test('overlapping panel systems route a press to the nearest visible surface', () => {
   const win = new EventTarget(), doc = {defaultView:win};
   const canvas = {ownerDocument:doc, getBoundingClientRect:()=>({left:0,top:0,width:800,height:600})};
