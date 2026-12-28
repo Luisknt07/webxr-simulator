@@ -1,3 +1,4 @@
+import {ReplayTrack} from './SceneReplay.js';
 import RecordingBuffer from './RecordingBuffer.js';
 import CaptureAudio from './CaptureAudio.js';
 import {seekableMP4} from './SeekableMP4.js';
@@ -255,6 +256,7 @@ export default class SceneCaptureController {
     }
     // The phone owns this screenshot/recording. Never create a canvas file
     // here: it cannot contain a cross-origin web player or the page controls.
+    pauseMonitor() { this.options.monitorSurface?.()?.pauseMonitor?.(); }
     monitorTarget() {
         return this.options.monitorView?.()?.recordingTarget?.() || null;
     }
@@ -270,7 +272,7 @@ export default class SceneCaptureController {
         const pending = this.photo || this.record;
         const framing = !!pending?.launch;
         const record = this.record, blockedReason = this._reason(), recordingReason = this._recordReason();
-        return {framing, localMonitor:!!record?.clip,
+        return {framing, localMonitor:!!record?.clip, linked:!!record?.replay,
             captureKind:this.photo?'photo':this.record?'video':null,
             size:framing ? this._plannedSize(pending) : null,
             phase:this.phase, busy:!!(this.photo || record), photoPending:!!this.photo, recording:!!(record && record.started && !record.stopping), preparing:!!(record && !record.started),
@@ -336,8 +338,10 @@ export default class SceneCaptureController {
         const region = this._region(job, alternate), canvas = job.canvas, context = job.context;
         const frame = fitFrame(region.width, region.height, canvas.width, canvas.height);
         context.fillStyle = '#101b23'; context.fillRect(0, 0, canvas.width, canvas.height);
+        if (job.replay) job.replayFrame=frame;
         const presentation = !alternate && (!job.tab || job.monitors) && this.options.presentation?.();
         if (presentation?.readyState >= 2 && presentation.videoWidth && presentation.videoHeight) {
+            if (job.replay) job.replayFrame=null;
             const dest = fitFrame(presentation.videoWidth,presentation.videoHeight,canvas.width,canvas.height);
             context.drawImage(presentation,dest.x,dest.y,dest.width,dest.height);
             return;
@@ -467,6 +471,7 @@ export default class SceneCaptureController {
         const limits={...videoLimits(quality),...this.options.video,even:true};
         const job = this.record = {start, finish, quality, sound, limits, manual:!!options.manual, meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
             buffer:new RecordingBuffer(this.Blob), frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
+        if (!mode && !local && options.replay && options.manual && !this.context.xr) job.replay=new ReplayTrack();
         this.phase = 'preparing';
         const prepare = () => {
             if (job.clip) {
@@ -638,8 +643,12 @@ export default class SceneCaptureController {
             if (!this._isCurrent(job)) return this._failRecord(job,abortError('La vista cambió durante el guardado.'));
         }
         const result = this._result('video', blob, job);
+        if (job.replay?.rows.length) result.replay=job.replay;
+        else if (job.replay) result.noMonitor=true;
         job.finished = true; if (this.record === job) this.record = null; this._cleanupRecord(job);
         this.phase = 'idle'; this.message = recordingFormat(type) + ' · ' + result.width + ' × ' + result.height + ' px' + (job.audio ? job.heardAudio ? ' · Audio' : ' · Sin señal de audio detectada' : ' · Sin audio') + (indexWarning ? ' · Índice original, la búsqueda puede ser limitada.' : '');
+        if (result.replay) this.message = result.replay.full ? 'Se alcanzó el límite de enlaces. La escena 3D continúa.' : 'Recorrido listo para reproducir en SmartTwin.';
+        if (result.noMonitor) this.message+=' · El monitor no apareció en la toma.';
         this._publish(result); job.finish.resolve(result); this._emit();
     }
     stopRecording() {
@@ -686,6 +695,10 @@ export default class SceneCaptureController {
             try {
                 if (job.pausedAt != null) this._resumeScene(job, now);
                 this._copy(job, alternate); job.frames++; if (!job.started) this._beginRecording(job);
+                if (job.replay) {
+                    try { job.replay.sample(Math.max(0,now-job.startedAt),job.replayFrame,()=>this.options.monitorSurface?.()?.replayPanel?.()); }
+                    catch { job.replay.full=true; }
+                }
                 if (job.track && typeof job.track.requestFrame === 'function') job.track.requestFrame();
                 job.lastFrame = now;
             } catch (error) { this._failRecord(job, new Error(safeMessage(error))); }

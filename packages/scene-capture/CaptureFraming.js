@@ -10,6 +10,14 @@ export default class CaptureFraming {
         root.setAttribute('aria-label','Encuadre de cámara');
         this.label=toolbar._element('span','scene-frame-label');
         this.label.setAttribute('role','status');
+        this.review=toolbar._element('button','scene-review-take','Ver grabación');
+        this.review.type='button';
+        this.review.hidden=true;
+        toolbar._listen(this.review,'click',()=>{
+            if (this.review.hidden) return;
+            this.dismiss();
+            toolbar.previewButton.click();
+        });
         this.confirm=toolbar._element('button','scene-frame-confirm');
         this.icon=toolbar._element('span','scene-capture-icon');
         this.icon.setAttribute('aria-hidden','true');
@@ -21,7 +29,7 @@ export default class CaptureFraming {
         this.cancel.title='Cancelar';
         this.cancel.setAttribute('aria-label','Cancelar captura');
         this.confirm.type=this.cancel.type='button';
-        for(const item of [this.label,this.confirm,this.cancel]) root.appendChild(item);
+        for(const item of [this.label,this.confirm,this.cancel,this.review]) root.appendChild(item);
         for(const type of ['pointerdown','pointerup','click','keydown','keyup']) toolbar._listen(root,type,e=>e.stopPropagation());
         toolbar._listen(this.confirm,'click',()=>controller.confirmCapture());
         const cancel=()=>controller.cancel('Captura cancelada.');
@@ -82,9 +90,9 @@ export default class CaptureFraming {
             return;
         }
         const photo=state.captureKind==='photo', size=state.size;
-        const info=photo?'Foto PNG':'Vídeo '+(state.recordingFormat || '')+(state.localMonitor?' · Vídeo local':'');
+        const info=photo?'Foto PNG':state.linked?'Recorrido · YouTube por enlace':'Vídeo '+(state.recordingFormat || '')+(state.localMonitor?' · Vídeo local':'');
         const fallback=!photo && !state.isolatedTab && (state.withMenus || state.monitors);
-        const canvasOnly=!photo && !state.localMonitor && state.canPrepareScreen && !state.canIncludeMenus && !state.withMenus && !state.monitors;
+        const canvasOnly=!photo && !state.linked && !state.localMonitor && state.canPrepareScreen && !state.canIncludeMenus && !state.withMenus && !state.monitors;
         const label=info+(canvasOnly?' · Sin YouTube':'')+(size?' · ≈ '+size.width+' × '+size.height+' px':'')+
             (fallback?' · Detén con Alt+Mayús+S o desde Cámara':'');
         const button=(photo?'Tomar foto':canvasOnly?'Grabar solo 3D':'Grabar')+(document.pointerLockElement?' · Intro':'');
@@ -105,20 +113,22 @@ export default class CaptureFraming {
         if (host && this.root.parentNode!==host) host.appendChild(this.root);
         this.root.hidden=false;
     }
-    notice(text) {
+    notice(text,review=false) {
         const {window,document}=this.toolbar;
         if (!window.setTimeout || document.hidden) return;
         this.dismiss();
         this.confirm.hidden=this.cancel.hidden=true;
+        this.review.hidden=!review;
         this.label.textContent=text;
         this.root.dataset.phase='notice';
         this.show(document.fullscreenElement || document.body);
-        this.toast=window.setTimeout(()=>this.dismiss(),4800);
+        this.toast=window.setTimeout(()=>this.dismiss(),review?9000:4800);
     }
     dismiss() {
         if (!this.toast) return;
         this.toolbar.window.clearTimeout(this.toast);
         this.toast=null;
+        this.review.hidden=true;
         this.root.hidden=true;
     }
     dispose() {

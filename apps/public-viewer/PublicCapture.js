@@ -14,6 +14,7 @@ export default class PublicCapture {
       }),
       label: () => this.label,
       closeCamera: () => this.view?.close(),
+      monitorSurface: () => this.view?.ctx.workshop?.studio.workshopBrowserSurface,
       monitorView: () => this.view?.ctx.workshop?.studio.workshop?.view,
       monitorObscured: () => this.view?.ctx.publicDialogOpen,
       drawMonitors: (...args) => this.view?.ctx.workshop?.studio.workshopBrowserSurface?.drawMonitors(...args)

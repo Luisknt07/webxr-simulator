@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {monitorClock} from './MonitorClock.js';
 import schema from '../shared/workshop.cjs';
 import occlusion from '../../../render-three/src/PanelOcclusion.cjs';
 import WorkshopVideoPlayback from './WorkshopVideoPlayback.js';
@@ -152,7 +153,8 @@ export default class WorkshopBrowserSurface {
           this.externalLink(loading, item.url, youtube ? 'Ver en YouTube' : 'Abrir el sitio');
         }, 10000);
       }
-      frame.src = item.embed;
+      if (youtube && !preview) screen.clock=monitorClock(frame,item.embed,this.dom.defaultView);
+      frame.src = screen.clock?.src || item.embed;
       content.appendChild(frame);
     }
     return screen;
@@ -389,6 +391,21 @@ export default class WorkshopBrowserSurface {
     return {transform, regions};
   }
 
+  pauseMonitor() {
+    for (const screen of this.screens.values()) if (screen.clock?.state===1) screen.clock.command('pauseVideo');
+  }
+
+  // Use the exact viewport of the WebGL pass, including partial occlusion.
+  replayPanel() {
+    if (!this.layer) return null;
+    const screen = [...this.screens.values()].find(row => row.clock && !row.root.inert && row.transform && row.regions?.length !== 0);
+    if (!screen) return null;
+    const {width:w,height:h}=this.layer.getBoundingClientRect();
+    if (!w || !h) return null;
+    const {clock,transform,clipPath}=screen;
+    return {id:clock.id,seconds:clock.time(),state:clock.state,rate:clock.rate,transform,clipPath,w,h};
+  }
+
   // Composite only the visible polygons of in-world screens from a verified
   // tab stream. Reuse the same perspective and occlusion as the CSS panels.
   drawMonitors(context, video, frame) {
@@ -493,6 +510,7 @@ export default class WorkshopBrowserSurface {
     if (this.activeScreen === screen) this.activeScreen = null;
     clearTimeout(screen.loadingTimer);
     screen.playback?.dispose();
+    screen.clock?.dispose();
     if (screen.frame) screen.frame.src = 'about:blank';
     if (screen.video) {
       screen.video.pause(); screen.video.removeAttribute('src'); screen.video.load();
