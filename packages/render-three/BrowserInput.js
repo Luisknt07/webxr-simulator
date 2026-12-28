@@ -54,28 +54,30 @@ export default class BrowserInput {
     this.listen(document, 'visibilitychange', () => {if (document.hidden) this.reset();});
     this.listen(canvas, 'contextmenu', event => event.preventDefault());
     this.listen(canvas, 'pointerdown', event => {
-      // Most targets activate on a tap. A lens needs the real press duration,
-      // including while the centre ray moves across the painting.
+      const mouse = !event.pointerType || event.pointerType === 'mouse';
+      // A menu or iframe can swallow the release. A new mouse press supersedes it.
+      if (mouse && event.button === 0 && this.lockPress?.id === event.pointerId) this.clearPointerPress();
+      // The lens needs the real press duration, including while the ray moves.
       const continuous = !ctx.desktopControllerData.active && this.usePointer == null && this.holdTarget();
       if (!ctx.workshopToolActive && !ctx.drivingVehicle && this.sticks.canvasDown(canvas, event, continuous)) return;
       if(event.button===0&&this.options.consumeSelect?.(null,event)){event.preventDefault();return;}
       if (!this.lookAllowed() || event.button !== 0 || this.lockPress || this.drag || this.usePointer != null) return;
       const hold = !!ctx.workshopToolActive || continuous;
-      if (this.options.desktopPointerLock && !this.pointerLockUnavailable && (!event.pointerType || event.pointerType === 'mouse')) {
-        // The first press only captures the mouse. A later press uses the
-        // centre ray, never the browser cursor's former screen coordinates.
-        const locked = ctx.desktopLook.isLocked;
+      const locked = ctx.desktopLook.isLocked;
+      // A deliberate click on the reticle works before capture and after Esc.
+      // Clicking elsewhere still takes control without operating equipment.
+      const target = mouse && !locked && this.reticleTarget(event);
+      if (mouse && this.options.desktopPointerLock && !this.pointerLockUnavailable && !target) {
         this.lockPress = {id: event.pointerId, select: locked, hold: locked && hold};
         if (locked && hold) this.beginSelect(continuous);
         if (!locked) this.lockLook();
         return;
       }
-      this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, touch: event.pointerType === 'touch', hold}; canvas.setPointerCapture(event.pointerId);
-      if (hold) this.beginSelect(continuous);
+      this.drag = {id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, touch: event.pointerType === 'touch', hold, target}; canvas.setPointerCapture(event.pointerId);
+      if (hold) this.beginSelect(continuous, target);
     });
     this.listen(canvas, 'pointermove', event => {
       if (ctx.desktopLook.isLocked) return;
-      if (this.options.desktopPointerLock && !this.pointerLockUnavailable && (!event.pointerType || event.pointerType === 'mouse')) return;
       if (!this.drag || this.drag.id !== event.pointerId) return;
       if (!(event.buttons & 1)) {this.clearDrag(); return;}
       const x = event.clientX - this.drag.x, y = event.clientY - this.drag.y; this.drag.distance += Math.hypot(x, y); this.drag.x = event.clientX; this.drag.y = event.clientY;
@@ -87,13 +89,15 @@ export default class BrowserInput {
       if (!press || press.id !== event.pointerId || event.button !== 0) return;
       this.lockPress = null; this.drag = null;
       if (press.hold) this.ray.onSelectEnd({target: this.desktop});
-      else if (press.select && ctx.desktopLook.isLocked || press.distance < 8) this.select(true);
+      else if (this.lookAllowed() && (press.select && ctx.desktopLook.isLocked || press.distance < 8)) this.select(true, press.target);
     });
     this.listen(canvas, 'pointercancel', event => {
       if (this.drag?.id === event.pointerId || this.lockPress?.id === event.pointerId) this.clearPointerPress();
     });
     this.listen(canvas, 'lostpointercapture', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
-    this.listen(window, 'pointerup', event => {if (this.drag && this.drag.id === event.pointerId) this.clearDrag();});
+    this.listen(window, 'pointerup', event => {
+      if (this.drag?.id === event.pointerId || this.lockPress?.id === event.pointerId) this.clearPointerPress();
+    });
     this.listen(window, 'pointerup', event => this.releaseFlightPointer(event.pointerId));
     this.listen(window, 'pointercancel', event => this.releaseFlightPointer(event.pointerId));
     this.listen(this.document, 'pointerlockchange', () => {if (!ctx.desktopLook.isLocked) this.clearPointerPress();});
@@ -112,7 +116,12 @@ export default class BrowserInput {
     if (press && press.hold) this.ray.cancelSelect(this.ctx.desktopControllerData);
   }
   lookAllowed() {return !this.disposed && !this.ctx.vrMode && !this.ctx.vehicleCabPointerActive && !this.ctx.publicDialogOpen && !this.ctx.studioMenuOpen && !(this.ctx.voicePanelOpen || this.ctx.assistantPanelOpen || this.ctx.externalDevicePanelOpen);}
-  disablePointerLock() {this.pointerLockUnavailable = true; this.clearPointerPress();}
+  disablePointerLock() {
+    // A late rejection must not cancel a new, independent reticle drag.
+    if (this.ctx.desktopLook.isLocked) return;
+    this.pointerLockUnavailable = true;
+    if (this.lockPress) this.clearPointerPress();
+  }
   lockLook() {
     if (!this.lookAllowed() || this.pointerLockUnavailable || this.canvas.isConnected === false) return;
     if (typeof this.canvas.requestPointerLock !== 'function') {this.disablePointerLock(); return;}
@@ -129,20 +138,30 @@ export default class BrowserInput {
     this.euler.setFromQuaternion(this.ctx.camera.quaternion, 'YXZ'); this.euler.y -= x * sensitivity; this.euler.x = Math.max(-1.45, Math.min(1.45, this.euler.x - y * sensitivity));
     this.ctx.camera.quaternion.setFromEuler(this.euler);
   }
+  reticleTarget(event) {
+    const hit = this.ctx.desktopControllerData.currentIntersection;
+    if (!this.options.centerClick || !hit || this.ctx.workshopToolActive || this.ctx.drivingVehicle) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const dx = event.clientX - (rect.left ?? rect.x) - rect.width / 2;
+    const dy = event.clientY - (rect.top ?? rect.y) - rect.height / 2;
+    return rect.width && rect.height && Math.hypot(dx, dy) <= 16 ? hit : null;
+  }
   holdTarget() {
     const data = this.ctx.desktopControllerData;
     return !!data.currentIntersection?.state.holdSelect || !!data.hoverEntries?.some(entry => entry.state.holdSelect);
   }
-  beginSelect(requireHoldTarget = false) {
+  beginSelect(requireHoldTarget = false, target = null) {
     if (this.ctx.vrMode || (this.ctx.voicePanelOpen || this.ctx.assistantPanelOpen || this.ctx.externalDevicePanelOpen) || this.options.canInteract && !this.options.canInteract()) return false;
     this.ctx.scene.updateMatrixWorld(true); this.ray.execute(this.ctx, 0, 0);
     // Recheck after the ray update so a stale hover cannot press a different control.
+    const current = this.ctx.desktopControllerData.currentIntersection;
+    if (target && (!current || target.state !== current.state || target.intersection.object !== current.intersection.object)) return false;
     if (requireHoldTarget && !this.holdTarget()) return false;
     this.ray.onSelectStart({target: this.desktop}); return true;
   }
-  select(toolCheckedOnPress = false) {
+  select(toolCheckedOnPress = false, target = null) {
     if (!toolCheckedOnPress && this.options.consumeSelect?.(null)) return;
-    if (this.beginSelect()) this.ray.onSelectEnd({target:this.desktop});
+    if (this.beginSelect(false, target)) this.ray.onSelectEnd({target:this.desktop});
   }
   buildTouch() {
     const root = document.createElement('nav'); root.className = 'xr-browser-touch'; root.setAttribute('aria-label', 'Controles táctiles'); this.touch = root;

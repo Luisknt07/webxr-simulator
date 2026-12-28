@@ -513,7 +513,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools, controls, progress;
   const browser = createBrowserHost({container:byId('viewer'), label:'Museo interactivo', fov:76, far:10000, notify:notice,
     inputBlocked:()=>loading || ctx.publicDialogOpen || !!ctx.panoramaTour?.focused && !ctx.vrMode,
-    input:{desktopPointerLock:true,flightCollisions:true,time:()=>time,canInteract:()=>!loading && !ctx.publicDialogOpen,
+    input:{desktopPointerLock:true,centerClick:true,flightCollisions:true,time:()=>time,canInteract:()=>!loading && !ctx.publicDialogOpen,
       consumeSelect:source=>{
         if (source || ctx.room !== 0 || ctx.workshopToolActive || ctx.publicDialogOpen || loading) return false;
         const hand = ctx.desktopController, prior = hand.userData.grabbing;
@@ -521,7 +521,25 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       }}});
   const ctx = browser.context, retire = onBrowser(browser), events = new AbortController();
   const listen = (node,type,fn) => node.addEventListener(type,fn,{signal:events.signal});
-  const help = new XRAccessDialog(ctx), hint = byId('navigation-hint');
+  const help = new XRAccessDialog(ctx), hint = byId('navigation-hint'), reticle = byId('reticle');
+  const coarse = matchMedia('(pointer: coarse)');
+  function updateAim() {
+    const desktop = !loading && !ctx.vrMode && !coarse.matches && ctx.room < 4 && !photos.scene && !ctx.panoramaTour?.focused;
+    const state = desktop && !ctx.workshopToolActive && ctx.input.lookAllowed() && ctx.desktopControllerData.currentIntersection?.state;
+    reticle.classList.toggle('hovering', !!state);
+    if (!desktop) return;
+    const locked = ctx.desktopLook.isLocked;
+    const action = state?.name === 'panoballs' ? 'Entrar al panorama' :
+      state?.name === 'paintings' ? 'Ampliar el cuadro' :
+      state && /^door/.test(state.name) ? 'Cruzar la puerta' : 'Interactuar';
+    const click = state?.holdSelect ? 'Mantén pulsado' : 'Clic';
+    const text = ctx.workshopToolActive ? 'WASD para caminar · Arrastra con el botón derecho para mirar' :
+      state ? action + ' · ' + click + (locked ? ' · Esc para liberar el ratón' : ' sobre la mira') :
+      locked ? 'WASD para caminar · Esc para liberar el ratón' :
+      ctx.input.pointerLockUnavailable ? 'Arrastra para mirar · WASD para caminar' :
+      'Clic en el fondo para mirar con el ratón · WASD para caminar';
+    if (hint.textContent !== text) hint.textContent = text;
+  }
   const assets = museum.resources(JSON.parse(JSON.stringify(catalog)));
   const roomAssets = new RoomAssets(ctx.renderer,assets,{getLimits:()=>ctx.graphics.getLimits()});
   ctx.roomAssets = roomAssets;ctx.assets = assets;ctx.shaders = shaders;ctx.editorRoots = {};
@@ -551,6 +569,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   }
   browser.onDispose(()=>{
     stopped = true; events.abort(); cancelLoad?.(); help.dispose();
+    reticle.classList.remove('hovering');
     ctx.xrSceneMenu?.dispose();
     photos.close();ctx.panoramaTour?.dispose();
     if (entered) rooms[ctx.room].exit(ctx);
@@ -607,8 +626,8 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     ctx.teleport.refreshSurfaces();
     roomAssets.setActiveRoom(ctx.roomId,ctx.editorRoots[ctx.roomId]);
     overview.textContent = index ? 'Volver a la sala' : 'Vista inicial';
-    hint.textContent = index >= 4 ? 'Mira alrededor · Vista para volver' : matchMedia('(pointer: coarse)').matches ?
-      'Desliza para mirar · Toca Usar para interactuar' : 'WASD para caminar · Clic para interactuar · Esc para liberar el ratón';
+    hint.textContent = index >= 4 ? 'Mira alrededor · Vista para volver' : coarse.matches ?
+      'Desliza para mirar · Toca Usar para interactuar' : '';
   }
   let walk=null;
   // Between unobstructed stations the live scene can give us real parallax.
@@ -792,6 +811,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     },after({delta}){
       if (!loading && !ctx.room && !photos.scene) tools.after();
       controls.afterRender(delta);
+      updateAim();
       uiElapsed += delta;
       if (uiElapsed > .2) {uiElapsed = 0;controls.update();}
     }});

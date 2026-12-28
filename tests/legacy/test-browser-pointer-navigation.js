@@ -20,14 +20,14 @@ class Ray {
   execute() {} onSelectStart() {this.selections++;} onSelectEnd() {} cancelSelect() {}
 }
 class Locomotion {reset() {} dispose() {} tick() {}}
-function fixture(pointerLock = true) {
+function fixture(pointerLock = true, centerClick = false) {
   const document = new Events(), window = new Events(), canvas = new Events(); document.body = new Events(); document.createElement = () => new Events(); canvas.ownerDocument = document;
   const ctx = {camera: new THREE.PerspectiveCamera(), cameraRig: new THREE.Group(), scene: new THREE.Scene(), renderer: {xr: {getController: () => new THREE.Group(), getSession: () => null}}}; ctx.cameraRig.add(ctx.camera); ctx.scene.add(ctx.cameraRig);
   const Input = new Function('{TouchSticks,touchRadians}','THREE', 'RayControl', 'XRLocomotion', 'Teleport', 'createXRGrip', 'updateXRGrip', 'disposeXRGrip', 'document', 'window','originalNavigation', source)(require('../../packages/render-three/src/TouchSticks.mjs'),THREE, Ray, Locomotion, Teleport, () => new THREE.Group(), () => {}, () => {}, document, window,require('../../packages/render-three/src/OriginalNavigationAssets.cjs'));
   let requests = 0;
   canvas.requestPointerLock = () => {requests++; document.pointerLockElement = canvas; document.fire('pointerlockchange');};
   document.exitPointerLock = () => {document.pointerLockElement = null; document.fire('pointerlockchange');};
-  const input = new Input(ctx, canvas, {desktopPointerLock: pointerLock});
+  const input = new Input(ctx, canvas, {desktopPointerLock: pointerLock, centerClick});
   return {ctx, input, canvas, document, window, requests: () => requests};
 }
 const mouse = (extra = {}) => ({pointerType: 'mouse', pointerId: 7, button: 0, buttons: 1, clientX: 280, clientY: 200, movementX: 0, movementY: 0, ...extra});
@@ -52,7 +52,36 @@ async function run() {
     const eventFailure=fixture(); eventFailure.canvas.fire('pointerdown',mouse()); eventFailure.ctx.desktopLook.unlock(); eventFailure.document.fire('pointerlockerror'); assert.equal(eventFailure.input.pointerLockUnavailable,true); eventFailure.input.dispose();
   } finally {process.removeListener('unhandledRejection', onRejected);}
   input.pointerLockUnavailable=false; canvas.requestPointerLock = () => {document.pointerLockElement = canvas; document.fire('pointerlockchange');}; canvas.fire('pointerdown', mouse()); assert(ctx.desktopLook.isLocked); input.dispose(); assert(!ctx.desktopLook.isLocked); assert.equal(document.events.get('pointermove').size, 0, 'Disposal releases owned pointer lock and document handlers.');
+  const hall = fixture(true, true), ray = hall.input.ray, data = hall.ctx.desktopControllerData;
+  const aimEvent = mouse({clientX: 50, clientY: 50}), press = () => hall.canvas.fire('pointerdown', aimEvent);
+  const release = () => hall.canvas.fire('pointerup', {...aimEvent, buttons: 0});
+  const portal = {state: {name: 'panoballs'}, intersection: {object: {}}};
+  data.currentIntersection = portal;
+  press(); release();
+  assert.equal(hall.requests(), 0); assert.equal(ray.selections, 1, 'The visible reticle works on the very first click.');
+  hall.canvas.fire('pointerdown', mouse()); hall.canvas.fire('pointerup', mouse({buttons: 0}));
+  assert.equal(hall.requests(), 1); assert.equal(ray.selections, 1, 'Clicking away from the reticle only captures look.');
+  hall.canvas.fire('pointerdown', mouse()); hall.window.fire('pointerup', mouse({buttons: 0}));
+  hall.canvas.fire('pointerdown', mouse()); hall.canvas.fire('pointerup', mouse({buttons: 0}));
+  assert.equal(ray.selections, 2, 'An outside release cannot block the next captured click.');
+  hall.ctx.desktopLook.unlock(); press(); release();
+  assert.equal(ray.selections, 3, 'Esc leaves the reticle usable without recapture.');
+  press(); hall.canvas.fire('pointermove', mouse({clientX: 75, clientY: 50})); release();
+  assert.equal(ray.selections, 3, 'Dragging from the reticle cannot activate a portal.');
+  press(); data.currentIntersection = {...portal, intersection: {object: {}}}; release();
+  assert.equal(ray.selections, 3, 'A different target under the reticle cannot steal a pending click.');
+  data.currentIntersection = portal;
+  press(); hall.canvas.fire('pointercancel', aimEvent); release();
+  hall.ctx.publicDialogOpen = true; press(); release(); hall.ctx.publicDialogOpen = false;
+  assert.equal(ray.selections, 3, 'Cancel and modal controls suppress the click.');
+  press(); hall.document.fire('pointerlockerror'); release();
+  assert.equal(ray.selections, 4, 'Capture permission is optional for the central target.');
+  let ends = 0; ray.onSelectEnd = () => ends++;
+  data.currentIntersection = {state: {name: 'paintings', holdSelect: true}, intersection: {object: {}}};
+  press(); assert.equal(ray.selections, 5); assert.equal(ends, 0); release();
+  assert.equal(ends, 1, 'The magnifying glass remains active until release.');
+  hall.input.dispose();
   const legacy = fixture(false); legacy.canvas.fire('pointerdown', mouse()); legacy.canvas.fire('pointermove', mouse({clientX: 310})); assert(!legacy.ctx.camera.quaternion.equals(new THREE.Quaternion()), 'Other BrowserHost apps retain opt-in drag navigation.'); assert.equal(legacy.requests(), 0); legacy.input.dispose();
-  console.log('Browser pointer navigation: centre capture/select, free cursor, touch, blocked dialogs, denied permission, legacy drag and disposal passed.');
+  console.log('Browser pointer navigation: direct reticle, centre capture/select, free cursor, touch, blocked dialogs, denied permission, legacy drag and disposal passed.');
 }
 run().catch(error => {console.error(error); process.exitCode = 1;});

@@ -144,7 +144,7 @@ body.watching-monitor :is(#reticle,.equipment-study-trigger){visibility:hidden}
  .vehicle-driving-help{margin-top:6px;padding-top:5px}
 }
 .scene-active .viewer-reticle{width:13px;height:13px;border:1.6px solid #f6fffe;border-radius:50%;background:#15323718;box-shadow:0 0 0 1px #10202bba,0 1px 5px #07151db3;z-index:4}
-.scene-active .viewer-reticle.hovering{width:15px;height:15px;border-color:#9cf0d5;background:#8ce9bd40}
+.scene-active .viewer-reticle.hovering{width:17px;height:17px;border:2px solid #9cf0d5;background:radial-gradient(circle,#effff9 2px,#102b31 2.5px,#102b3144 4px);box-shadow:0 0 0 1px #10202b,0 1px 6px #07151db3}
 .scene-active .lesson-footer{bottom:14px;left:18px;right:18px;padding:10px 14px;border-radius:10px;grid-template-columns:minmax(0,1fr) auto;gap:3px 18px;background:#172730ed}
 .viewer-scene-caption{display:flex;flex-direction:column;gap:3px;min-width:0}
 .viewer-scene-caption strong{font-size:12px;font-weight:600}.viewer-scene-caption>span{font-size:10px;color:#a6c3cb}
