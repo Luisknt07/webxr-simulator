@@ -216,7 +216,8 @@ export function mountPublicControls(browser, {
     const w = ctx.workshop;
     if (!w?.editable || !w.sketchEnabled || ctx.drivingVehicle) return;
     w.setMode('pen3d');
-    notice('Arrastra para dibujar en el espacio. Ajusta la profundidad en Sketch.');
+    notice(w.surfacePainting ? 'Pinta sobre el objeto. Elige Moverme para mirar alrededor.' :
+      'Dibuja en el aire. Ajusta la distancia en Sketch.');
   });
   // Adapt the projection instead of backing the visitor through equipment.
   // Restore the normal lens on the first movement, turn or scene change.

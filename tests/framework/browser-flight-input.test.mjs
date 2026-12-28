@@ -227,3 +227,23 @@ test('touch altitude is held, additive, released on cancel/capture loss/global-u
  f.buttons.up.fire('keydown',{key:'Enter'});near(f.input.axes.z,1);f.buttons.up.fire('keyup',{key:'Enter'});near(f.input.axes.z,0);f.buttons.up.fire('keydown',{key:' '});f.buttons.up.fire('blur');near(f.input.axes.z,0);
  f.buttons.down.fire('pointerdown',pointer(6));f.document.hidden=true;f.document.fire('visibilitychange');near(f.input.axes.z,0);f.input.dispose();assert.equal(f.window.events.get('pointercancel').size,0);assert.equal(f.buttons.up.events.get('pointerdown').size,0);f.world.dispose();
 });
+
+test('Sketch sliders allow walking but keep native arrow keys and typing local',()=>{
+ const {ctx,key,up,input,position,world}=fixture();
+ ctx.workshopToolActive=true;
+ const slider={tagName:'INPUT',type:'range',dataset:{walkKeys:'true'}};
+ try{
+  for(const target of [slider,{tagName:'BUTTON'},{...slider,type:'color'}]){
+   const before=position();
+   assert.ok(key('KeyD',{target}).prevented);
+   input.step(.08);up('KeyD',{target});
+   assert(position().x>before.x);
+   const stopped=position();input.step(.08);assert.deepEqual(position(),stopped);
+  }
+  assert.equal(key('ArrowRight',{target:slider}).prevented,false);
+  for(const target of [{tagName:'TEXTAREA'},{tagName:'INPUT'},{isContentEditable:true}]){
+   assert.equal(key('KeyW',{target}).prevented,false);
+  }
+  assert.equal(input.keys.size,0);
+ }finally{input.dispose();world.dispose();}
+});

@@ -49,9 +49,10 @@ export default class RoomWorkshop{
     // contact. Dragging across the board must not rotate the camera.
     stroke:(entry,hit,c,e)=>writing(hit)&&this.canDrawBoard(entry.item.id)?this.pointerStroke(c,hit,e,false):null,
     sample:(e,position)=>this.sketchPanel?.cursor.sample(e,position),
+    primaryLook:()=>this.sketchPanel?.exploring,
     canLook:()=>!this.inputBlocked && !this.gesture && !this.panelGesture && !this.sketchPanel?.sheet &&
       (this.sketchPanel?.wall || ['draw','pen3d','erase'].includes(this.mode)),
-    look:(x,y)=>this.rotateView(x,y),
+    look:(x,y,touch)=>this.rotateView(x,y,touch ? .0045 : .0024),
     hoverRay:ray=>{if(this.meter.active)this.meter.mouse=ray.clone();},
     space:(ray,event)=>this.meter.active?this.meter.pointer(ray,event):this.mode==='pen3d'&&!this.inputBlocked&&this.editable&&!this.gesture&&!this.panelGesture?
      this.pointerStroke(null,ray,event,true):null
@@ -267,7 +268,7 @@ export default class RoomWorkshop{
   if (!action || !this.canUsePanelControl(action) || !entry?.bar?.activate(action,entry.grip)) return false;
   if (action.id === 'close' && entry.item.kind === 'browser') this.view.stopVideo(entry.item.id);
   if (action.mode && action.mode !== 'open' && entry.item.kind === 'board' &&
-      this.selectedId === entry.item.id && ['draw','pen3d','erase'].includes(this.mode)) this.setMode('select');
+      this.selectedId === entry.item.id && ['draw','erase'].includes(this.mode)) this.setMode('select');
   return true;
  }
  controlPress(hit,controller) {
@@ -487,6 +488,7 @@ export default class RoomWorkshop{
  selected(){return this.items.find(v=>v.id===this.selectedId);}
  setMode(mode){
   if(!this.allowsMode(mode))return;
+  if(this.sketchPanel)this.sketchPanel.exploring=false;
   if((mode==='draw'||mode==='erase') && this.editable){
    const board=this.canDrawBoard(this.selectedId)?this.selected():
     this.items.find(item=>item.kind==='board'&&this.canDrawBoard(item.id));
@@ -721,6 +723,7 @@ export default class RoomWorkshop{
   return {point: entry.frame.worldToLocal(hit.point.clone()).setZ(0).toArray(), boardId: id};
  }
  press(controller){
+  if(!this.ctx.vrMode&&this.sketchPanel?.exploring)return;
   if(!this.editable||this.inputBlocked||this.panelGesture||this.xrTools.menu?.visible||this.monitorAddress?.mesh)return;
   if(this.meter.path.drag)return;
   if(this.ctx.vrMode&&!controller?.userData.xrDirectTouch&&!this.gesture){

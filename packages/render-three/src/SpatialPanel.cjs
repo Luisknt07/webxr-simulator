@@ -59,6 +59,7 @@ class SpatialPanelBar {
     this.width = width;
     this.actions = resizable ? resizableControls : windowControls;
     this.shown = true;
+    this.restoreAtMount = true;
     this.interactive = true;
     this.hovers = new Map();
     const canvas = this.canvas = document.createElement('canvas');
@@ -102,14 +103,15 @@ class SpatialPanelBar {
     if (mode === this.mode) return;
     this.mode = mode;
     const open = mode === 'open', closed = mode === 'closed';
+    const atMount = closed && this.restoreAtMount;
     const actions = open ? this.actions :
       [{id:'restore',label:(closed ? 'Abrir ' : 'Restaurar ') + this.title,mode:'open'}];
     this.hovers.clear();
     for (const plane of this.planes) {
       plane.userData.spatialPanelControls = actions;
       plane.position.x = open ? this.x : 0;
-      plane.position.y = closed ? 0 : this.y;
-      const parent = closed ? this.mount : this.frame;
+      plane.position.y = atMount ? 0 : this.y;
+      const parent = atMount ? this.mount : this.frame;
       if (plane.parent !== parent) parent.add(plane);
       plane.updateWorldMatrix(true,false);
     }
@@ -127,7 +129,8 @@ class SpatialPanelBar {
   updateVisibility() {
     const showContent = this.shown && (this.mode === 'open' || !this.interactive);
     for (const part of this.content) part.visible = showContent;
-    for (const plane of this.planes) plane.visible = this.shown && this.interactive;
+    const showBar = this.shown && this.interactive && (this.mode !== 'closed' || this.restoreAtMount);
+    for (const plane of this.planes) plane.visible = showBar;
   }
 
   activate(action, grip) {

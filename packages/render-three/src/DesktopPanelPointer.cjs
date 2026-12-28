@@ -83,15 +83,18 @@ function createRouter(ctx, canvas, doc, win) {
     if (drag) return;
     consumeClick = false;
     if (event.target !== canvas || ctx.vrMode || ctx.renderer.xr?.isPresenting) return;
-    if (event.button===2 || event.button===0 && event.altKey) {
+    if (event.button===2 || event.button===0) {
+      // In navigation mode an ordinary drag can cross a board or sculpture.
+      // Resolve the camera first, before any stroke, grip or panel action.
       for(const source of sources){
+        if(event.button===0 && !event.altKey && !source.buttons?.primaryLook?.())continue;
         if(!source.buttons?.canLook?.())continue;
         drag={source,id:event.pointerId,locked:doc.pointerLockElement===canvas,look:true,x:event.clientX,y:event.clientY};
         consumeClick=true;consume(event);
         if(!drag.locked)canvas.setPointerCapture?.(drag.id);
         return;
       }
-      return;
+      if(event.button===2 || event.altKey)return;
     }
     if (event.button !== 0 || !aim(event,true)) return;
     const controller = ctx.desktopController || ctx.camera;
@@ -137,7 +140,7 @@ function createRouter(ctx, canvas, doc, win) {
     if(drag.look){
       const x=drag.locked?event.movementX:event.clientX-drag.x,y=drag.locked?event.movementY:event.clientY-drag.y;
       drag.x=event.clientX;drag.y=event.clientY;
-      if(!ctx.vrMode && drag.source.buttons.canLook())drag.source.buttons.look(x,y);
+      if(!ctx.vrMode && drag.source.buttons.canLook())drag.source.buttons.look(x,y,event.pointerType==='touch');
       return;
     }
     if (drag.button) return;

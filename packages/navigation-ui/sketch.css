@@ -17,10 +17,13 @@
 .st-sketch svg,.sk-sheet svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .st-sketch .sk-launch,.st-sketch .sk-panel{background:#0d2933f7;border:1px solid #659f9d;box-shadow:0 6px 22px #00192344}
 .st-sketch .sk-launch{padding:8px 14px;gap:9px;font-weight:700;min-height:44px;border-radius:24px}
-.st-sketch .sk-turn{display:none}
-@media(any-pointer:coarse){
- .st-sketch .sk-turn{display:flex;touch-action:none;user-select:none;padding:0 11px;min-height:44px;border-radius:22px;margin-top:7px;font-size:12px;border-color:#659f9d}
-}
+.st-sketch .sk-nav{margin-bottom:9px}
+.st-sketch>.sk-nav{margin:7px 0 0;width:244px;max-width:100%;background:#0d2933f7;border:1px solid #659f9d;box-shadow:0 4px 16px #00192333;border-radius:16px;padding:3px}
+.st-sketch .sk-nav .sk-turn{touch-action:none;user-select:none}
+.st-sketch .sk-nav-hint{font-size:11px;color:#c8e5e6;text-align:center;padding:4px 0 7px}
+body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) .touch-use{visibility:hidden}
+body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:not(.sk-tool-cursor){cursor:grab}
+body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cursor:grabbing}
 .sk-launch i{width:17px;height:17px;border-radius:50%;border:2px solid #f2ffff}
 .st-sketch .sk-panel{width:302px;max-width:100%;padding:13px;border-radius:19px;max-height:calc(100dvh - 116px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
 .st-sketch .sk-head,.st-sketch .sk-row,.st-sketch .sk-range{display:flex;align-items:center;gap:5px}

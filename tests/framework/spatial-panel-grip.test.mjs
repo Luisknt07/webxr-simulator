@@ -265,14 +265,14 @@ test('controller roll alone leaves a mounted panel level, moving the ray turns i
   assert.ok(Math.abs(p.frame.quaternion.y) > .02 && Math.abs(p.frame.quaternion.z) < 1e-6);
 });
 
-test('Sketch can look with right drag or Alt without starting a stroke and releases pointer capture',()=>{
+test('Sketch can look with right drag, Alt or navigation mode without starting a stroke and releases pointer capture',()=>{
   const handlers=new Map(),doc={defaultView:{addEventListener:(k,v)=>handlers.set(k,v),removeEventListener:k=>handlers.delete(k)}};
   const canvas={ownerDocument:doc,getBoundingClientRect:()=>({left:0,top:0,width:800,height:600}),
     setPointerCapture(id){this.captured=id;},hasPointerCapture(id){return this.captured===id;},releasePointerCapture(){this.captured=null;}};
   const moves=[];
-  let active=true;
+  let active=true,exploring=false;
   const dispose=bindDesktop({camera:new T.PerspectiveCamera(),renderer:{domElement:canvas}},[],()=>true,{
-    canLook:()=>active,look:(x,y)=>moves.push([x,y]),space:()=>assert.fail('unexpected paint')
+    primaryLook:()=>exploring,canLook:()=>active,look:(x,y)=>moves.push([x,y]),space:()=>assert.fail('unexpected paint')
   });
   const send=(type,props={})=>handlers.get(type)({type,button:0,pointerId:1,clientX:250,clientY:100,target:canvas,stopImmediatePropagation(){},...props});
   try{
@@ -283,8 +283,11 @@ test('Sketch can look with right drag or Alt without starting a stroke and relea
       send('pointerup',props);
       assert.equal(canvas.captured,null);
     }
+    exploring=true;
+    send('pointerdown');send('pointermove',{clientX:258,clientY:117});send('pointerup');
+    assert.equal(canvas.captured,null);
     active=false;send('pointerdown',{button:2});
     assert.equal(canvas.captured,null);
-    assert.deepEqual(moves,[[60,-30],[60,-30]]);
+    assert.deepEqual(moves,[[60,-30],[60,-30],[8,17]]);
   }finally{dispose();}
 });

@@ -306,7 +306,7 @@ function mountMuseumTools(browser, stations, options) {
   };
   const {workshop,surface} = mountPublicWorkshop(browser, model, options);
   const editor = workshop.studio.editor;
-  function bringBoard() {
+  function bringBoard(focus = true) {
     if (!ctx.room || !workshop.editable) return;
     if (!portable.parent) {
       ctx.scene.add(portable);
@@ -315,15 +315,24 @@ function mountMuseumTools(browser, stations, options) {
     }
     const panel = workshop.view.nodes.get(boardId);
     if (!panel) return;
+    // The portable mount is the room origin. Reopen it through Taller or
+    // Sketch, leaving no restore strip at the visitor's feet.
+    panel.bar.restoreAtMount = false;
     const camera = ctx.vrMode ? ctx.renderer.xr.getCamera(ctx.camera) : ctx.camera;
     const eye = camera.getWorldPosition(new THREE.Vector3()), direction = camera.getWorldDirection(new THREE.Vector3());
     const distance = ctx.vrMode ? .78 : 1.05;
-    const width = ctx.vrMode ? 1.15 : Math.min(1.55,1.75*distance*Math.tan(camera.fov*Math.PI/360)*camera.aspect);
-    const position = eye.addScaledVector(direction,distance);
-    position.y += width * .06;
+    const height = ctx.vrMode ? 0 : 2*distance*Math.tan(camera.fov*Math.PI/360)/camera.zoom;
+    const width = ctx.vrMode ? 1.15 : Math.min(1.55,.875*height*camera.aspect,.86*height);
     const yaw = Math.atan2(-direction.x,-direction.z);
-    // Frames are local to the scaled neutral surface. Store their complete pose
-    // in capturePanelLayout, including adjustments made by the visitor.
+    // Keep the tray above the floor even if requested while looking down.
+    const pitch = THREE.Math.clamp(Math.asin(THREE.Math.clamp(direction.y,-1,1)),-.31,.31);
+    const position = eye.clone().addScaledVector(new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),distance);
+    const floor = ctx.cameraRig.getWorldPosition(new THREE.Vector3()).y -
+      (ctx.vrMode && ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0);
+    position.y = Math.max(floor+.52*width+.08, eye.y+distance*Math.tan(pitch));
+    if (focus && !ctx.vrMode && Math.abs(direction.y)>.31) camera.lookAt(position);
+    position.y += width * .06;
+    // Save the pose relative to the scaled mount for capturePanelLayout.
     panel.node.updateWorldMatrix(true,false);
     workshop.view.restoreFrame(panel,{
       position:panel.node.worldToLocal(position).toArray(),
@@ -349,7 +358,7 @@ function mountMuseumTools(browser, stations, options) {
       workshop.blocked = false;
       workshop.syncContext();
       if (ctx.room && (state?.layout?.[boardId] || (state?.drawings || workshop.sessionItems).some(item=>item.boardId===boardId))) {
-        bringBoard();
+        bringBoard(false);
       }
       workshop.tick();
       if (state?.layout) {

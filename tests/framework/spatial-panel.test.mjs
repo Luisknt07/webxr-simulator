@@ -25,3 +25,20 @@ test('old saved rooms retire the generated ceiling stays without changing author
  const owner=new T.Group(),stay=new T.Group(),custom=new T.Group(),material=new T.MeshBasicMaterial(),geometry=new T.BoxBufferGeometry();owner.name='Supervisión · dashboard de recepción y producción';owner.userData={editorId:'screen',editorRoom:'hall'};stay.name='Supervisión · tirante de techo del monitor';stay.userData.editorDescriptor={type:'box'};stay.add(new T.Mesh(geometry,material));custom.name='Mi soporte personalizado';let invalidations=0;
  const sys=new Monitor({document,collisionWorld:{invalidate(){invalidations++;}}},{getObjects:()=>[owner,stay,custom]},{});sys.create(owner,{});assert(stay.visible);assert(!material.visible);assert(stay.userData.editorNonCollidable);assert.equal(custom.userData.editorNonCollidable,undefined);sys.remove(owner);assert(material.visible);assert.equal(stay.userData.editorNonCollidable,undefined);assert.equal(invalidations,2);geometry.dispose();material.dispose();
 });
+
+test('portable board closes in place without a restore strip at the world origin',()=>{
+ const room=new T.Group(),frame=new T.Group(),face=new T.Mesh();
+ room.add(frame);frame.position.set(1,1.6,2);frame.add(face);
+ const bar=new panel.SpatialPanelBar({document,frame,faces:[face],title:'Pizarra',width:.96,height:.146,y:.825});
+ bar.restoreAtMount=false;
+ try{
+  bar.setMode('minimized');
+  assert(!face.visible && bar.planes[0].visible);
+  bar.setMode('closed');bar.setView(false,true);bar.setView(true,true);
+  assert(!face.visible && !bar.planes[0].visible);
+  assert.equal(bar.planes[0].parent,frame);
+  assert.ok(bar.planes[0].getWorldPosition(new T.Vector3()).y>1.6);
+  bar.setMode('open');
+  assert(face.visible && bar.planes[0].visible);
+ }finally{bar.dispose();face.geometry.dispose();face.material.dispose();}
+});

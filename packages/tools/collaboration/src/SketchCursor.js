@@ -127,7 +127,7 @@ export default class SketchCursor{
       w.mode==='draw'&&w.shape==='note'?'note':['draw','pen3d'].includes(w.mode)?w.brush:null;
     const target=panel.sheet?.canvas||ctx.renderer?.domElement;
     const locked=!!ctx.desktopLook?.isLocked&&!panel.sheet;
-    if(!kind||!target||ctx.vrMode||w.inputBlocked||!w.editable||panel.sheet?.pan||
+    if(panel.exploring||!kind||!target||ctx.vrMode||w.inputBlocked||!w.editable||panel.sheet?.pan||
       (this.away&&!locked)||w.dom.hidden||w.panelGesture)return this.hide();
     const p=this.last?.target===target?this.last:null;
     if(panel.sheet&&!p)return this.hide();

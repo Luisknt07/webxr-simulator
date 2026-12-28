@@ -42,7 +42,12 @@ export default class BrowserInput {
     ctx.controllers = this.controllers;
     this.listen(window, 'keydown', event => {
       const flight = this.syncFlightMode(), target = event.target;
-      if (this.ctx.vrMode || this.ctx.drivingVehicle || !this.walkAllowed() || event.metaKey || event.altKey || target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) || event.ctrlKey && !flight) return;
+      // Sketch opts its non-text controls into walking. Native slider arrows
+      // and all keystrokes in notes or other form fields remain local.
+      const walkFromControl = target?.dataset?.walkKeys === 'true' && !event.code?.startsWith('Arrow');
+      if (this.ctx.vrMode || this.ctx.drivingVehicle || !this.walkAllowed() || event.metaKey || event.altKey ||
+          target && ((!walkFromControl && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) || target.isContentEditable) ||
+          event.ctrlKey && !flight) return;
       if (this.isMovementKey(event.code, flight)) {event.preventDefault(); this.keys.add(event.code); this.flightBoost = flight && !!event.ctrlKey;}
     });
     this.listen(window, 'keyup', event => {this.keys.delete(event.code); if (!event.ctrlKey || event.code === 'ControlLeft' || event.code === 'ControlRight') this.flightBoost = false;}); this.listen(window, 'blur', () => this.reset());

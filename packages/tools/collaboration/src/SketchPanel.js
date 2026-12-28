@@ -40,7 +40,7 @@ function button(root,label,run,name,caption=false) {
 }
 function range(root,label,min,max,step,onchange) {
   const row=add(root,'label','sk-range',label);
-  const slider=add(row,'input');slider.type='range';slider.min=min;slider.max=max;slider.step=step;
+  const slider=add(row,'input');slider.type='range';slider.dataset.walkKeys='true';slider.min=min;slider.max=max;slider.step=step;
   slider.setAttribute('aria-label',label);
   slider.oninput=()=>onchange(Number(slider.value));
   const value=add(row,'output');
@@ -57,6 +57,11 @@ export default class SketchPanel {
     this.root.setAttribute('aria-label','Sketch · Herramientas de dibujo');
     for(const type of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup','click','wheel','keydown','keyup']){
       this.root.addEventListener(type,e=>{
+        // Key releases must reach the movement controller even if focus
+        // changed between pressing and releasing the key.
+        if((type==='keydown'||type==='keyup') && /^(Key[WASDQE]|ShiftLeft|ShiftRight|Arrow(Left|Right|Up|Down))$/.test(e.code)){
+          if(type==='keyup' || e.target!==this.text && !this.sheet && !e.defaultPrevented)return;
+        }
         e.stopPropagation();
         if(type==='keydown' && e.key==='Escape'){this.expanded=false;this.sync();}
       });
@@ -64,16 +69,26 @@ export default class SketchPanel {
     this.launch=button(this.root,'Sketch',()=>this.open(),'logo',true);
     this.launch.className='sk-launch';
     this.chip=add(this.launch,'i');
-    const turn=this.turn=button(this.root,'Arrastra para girar',()=>{});
+    this.nav=add(this.root,'div','sk-nav');
+    const row=add(this.nav,'div','sk-row sk-tabs');
+    this.drawMode=button(row,'Dibujar',()=>this.explore(false),'pencil',true);
+    const turn=this.turn=button(row,'Moverme',e=>{
+      if(!e.detail||!moved)this.explore(true);
+    },'move',true);
+    this.navHint=add(this.nav,'div','sk-nav-hint');
+    let moved=false;
     turn.className='sk-turn';
     let drag;
     turn.onpointerdown=e=>{
       if(drag||e.button!==0)return;
+      moved=false;
       turn.setPointerCapture(e.pointerId);
       drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     };
     turn.onpointermove=e=>{
       if(drag?.id!==e.pointerId)return;
+      if(!moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+      moved=true;
       workshop.rotateView(e.clientX-drag.x,e.clientY-drag.y,.005);
       drag.x=e.clientX;drag.y=e.clientY;
     };
@@ -112,7 +127,7 @@ export default class SketchPanel {
     this.text=add(this.noteBox,'textarea');this.text.rows=2;this.text.maxLength=100;
     this.text.placeholder='Escribe y toca la pizarra';this.text.setAttribute('aria-label','Texto de la nota');
     this.text.oninput=()=>{workshop.noteText=this.text.value;};
-    this.text.onfocus=()=>{if(this.text.value==='Nota')this.text.select();};
+    this.text.onfocus=()=>{workshop.ctx.input?.reset?.();if(this.text.value==='Nota')this.text.select();};
     const edits=add(this.noteBox,'div','sk-row');
     button(edits,'Nueva',()=>{workshop.note=null;workshop.noteText='';this.sync();this.text.focus();});
     this.apply=button(edits,'Aplicar',()=>this.run(()=>workshop.editNote(workshop.note)));
@@ -131,7 +146,7 @@ export default class SketchPanel {
     });
     const footer=add(this.panel,'div','sk-row sk-foot');
     const custom=add(footer,'label','sk-custom');
-    this.color=add(custom,'input');this.color.type='color';this.color.setAttribute('aria-label','Color personalizado');
+    this.color=add(custom,'input');this.color.type='color';this.color.dataset.walkKeys='true';this.color.setAttribute('aria-label','Color personalizado');
     this.hex=add(custom,'span');
     this.color.oninput=()=>this.setColor(this.color.value);
     this.undo=button(footer,'Deshacer',()=>this.run(()=>workshop.undoInk()),'undo',true);
@@ -151,9 +166,18 @@ export default class SketchPanel {
   }
   showWall(area) {
     if(this.wall===area)return;
-    this.wall=area;this.expanded=false;this.sync();
+    this.wall=area;this.exploring=false;this.expanded=false;this.sync();
+  }
+  explore(on){
+    const w=this.w;
+    if(this.sheet||this.wall||w.inputBlocked||w.gesture||w.panelGesture)return;
+    w.ctx.desktopLook?.unlock?.();
+    this.exploring=on;
+    if(on&&this.dom.defaultView?.matchMedia?.('(pointer: coarse), (max-width: 750px)')?.matches)this.expanded=false;
+    this.sync();
   }
   open(){
+    this.exploring=false;
     this.w.ctx.desktopLook?.unlock?.();
     this.w.ctx.input?.reset?.();
     this.expanded=true;this.sync();
@@ -165,7 +189,7 @@ export default class SketchPanel {
     if(this.root.hidden===show)this.root.hidden=!show;
     if(this.sheet && (!show || w.mode==='pen3d'|| this.sheet.entry!==w.view.nodes.get(this.sheet.id) ||
        !w.canDrawBoard(this.sheet.id)))this.closeSheet();
-    const zoomHidden=this.expanded||this.wall||this.sheet||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId);
+    const zoomHidden=this.exploring||this.expanded||this.wall||this.sheet||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId);
     if(this.zoomButton.hidden!==!!zoomHidden)this.zoomButton.hidden=!!zoomHidden;
     this.cursor.tick();
     const draw=show&&!this.wall&&!this.sheet;
@@ -176,7 +200,13 @@ export default class SketchPanel {
     if(w.note&&!w.items.some(row=>row.id===w.note.id))w.note=null;
     if(!wall&&w.mode==='select')this.expanded=false;
     this.tick();
-    this.turn.hidden=!!this.expanded||wall||w.mode!=='pen3d';
+    this.nav.hidden=wall||!!this.sheet;
+    if(this.expanded && this.nav.parentNode!==this.panel)this.panel.insertBefore(this.nav,this.modes);
+    if(!this.expanded && this.nav.parentNode!==this.root)this.root.insertBefore(this.nav,this.zoomButton);
+    pressed(this.drawMode,!this.exploring);pressed(this.turn,!!this.exploring);
+    this.navHint.hidden=!this.exploring;
+    this.navHint.textContent=this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches ?
+      'Arrastra para girar · Usa Caminar' : 'Arrastra para girar · WASD para caminar';
     this.launch.hidden=!!this.expanded;this.panel.hidden=!this.expanded;
     this.launch.setAttribute('aria-expanded',String(!!this.expanded));
     this.chip.style.background=note?w.paper:w.color;
@@ -211,8 +241,10 @@ export default class SketchPanel {
     this.tip.textContent=erasing?'Pasa sobre un trazo o nota para borrar.':note?'Toca para colocar. Arrastra para mover.':
       wall?'Arrastra para pintar el muro.':w.surfacePainting?'Pinta sobre el objeto. Si sales del contorno, se corta el trazo.':
       w.mode==='pen3d'?'Ajusta la distancia y dibuja en el aire.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para colocar la forma.';
-    if(this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches){
-      if(!wall && w.mode==='pen3d')this.tip.textContent+=' Minimiza Sketch y arrastra sobre «Arrastra para girar».';
+    if(this.exploring){
+      this.tip.textContent='Puedes cambiar de ángulo sin dejar trazos. Elige Dibujar para volver a usar la herramienta.';
+    }else if(this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches){
+      if(!wall&&!this.sheet)this.tip.textContent+=' Elige Moverme para girar y caminar.';
     }else this.tip.textContent+=' Gira con el botón derecho o Alt + arrastrar. Muévete con WASD.';
   }
   drawSample(brush,line,color,width,opacity) {
