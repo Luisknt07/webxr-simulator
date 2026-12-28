@@ -1,3 +1,4 @@
+.scene-capture-surface{isolation:isolate;box-sizing:border-box;height:100vh;height:100dvh}
 .scene-capture-toolbar{--capture-ink:#15353b;--capture-border:#abcac7;--capture-surface:#fff;--capture-accent:#007b70;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:100%;position:relative;color:var(--capture-ink);font:600 12px/1.25 "Segoe UI",Arial,sans-serif;pointer-events:auto}
 .scene-capture-toolbar *{box-sizing:border-box}
 .scene-capture-toolbar{flex-wrap:wrap}

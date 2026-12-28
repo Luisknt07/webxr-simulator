@@ -310,6 +310,34 @@ test('tab video keeps the HD cap, excludes audio and finalizes when browser shar
     assert.equal(f.video.srcObject,null); assert.equal(f.timers.size,0); f.controller.dispose();
 });
 
+test('element capture isolates only the current full scene and releases it on success or rejection',async()=>{
+    for(const result of ['isolated','unsupported','partial','denied','cancel']){
+        const f=tabFixture(), classes=new Set(), restricted=[];
+        f.document.documentElement={};
+        f.document.body={classList:{add:key=>classes.add(key),remove:key=>classes.delete(key)},
+            getBoundingClientRect:()=>({x:0,y:0,width:900,height:result==='partial'?500:700})};
+        Object.assign(f.window,{innerWidth:900,innerHeight:700,RestrictionTarget:{fromElement:async el=>el}});
+        let release;
+        if(result!=='unsupported') f.track.restrictTo=async target=>{
+            restricted.push(target);
+            if(result==='denied') throw Error('unsupported target');
+            if(result==='cancel') await new Promise(resolve=>{release=resolve;});
+        };
+        const start=f.controller.startRecording('hd',true);
+        await nextTurn();
+        if(result==='cancel'){
+            f.controller.cancel();release();await assert.rejects(start,{name:'AbortError'});await nextTurn();
+        }else{
+            f.controller.afterRender();await start;
+            assert.equal(f.controller.getState().isolatedTab,result==='isolated');
+            assert.equal(classes.has('scene-capture-surface'),result==='isolated');
+            await f.controller.stopRecording();
+        }
+        assert.deepEqual(restricted,['unsupported','partial'].includes(result)?[]:[f.document.body]);
+        assert.equal(classes.size,0);assert.equal(f.track.readyState,'ended');f.controller.dispose();
+    }
+});
+
 test('never saves a different tab, a window, a declined picker or an unverified source',async()=>{
     for (const options of [{wrong:true},{surface:'window'},{pick:()=>Promise.reject(new Error('sensitive title'))}]) {
         const f=tabFixture(options);
@@ -319,7 +347,7 @@ test('never saves a different tab, a window, a declined picker or an unverified 
         assert.equal(f.handles.at(-1).handle,''); f.controller.dispose();
     }
     const f=fixture(); assert.equal(f.controller.getState().canIncludeMenus,false);
-    await assert.rejects(f.controller.startRecording('hd',true),/Vista limpia/); assert.equal(f.buffers.length,0);
+    await assert.rejects(f.controller.startRecording('hd',true),/compartir la pestaña/); assert.equal(f.buffers.length,0);
     f.controller.dispose();
 });
 

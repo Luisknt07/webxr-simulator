@@ -16,8 +16,8 @@ export default class TabCapture {
         this.closed = false;
     }
 
-    async open(sound = false) {
-        if (!canCaptureTab(this.window)) throw new Error('La captura con menús no está disponible en este navegador. Usa Vista limpia.');
+    async open(sound = false, recording = false) {
+        if (!canCaptureTab(this.window)) throw new Error('Este navegador no permite compartir la pestaña.');
         this.handle = this.window.crypto.randomUUID();
         let stream;
         try {
@@ -31,7 +31,7 @@ export default class TabCapture {
                 surfaceSwitching:'exclude', systemAudio:'exclude'
             });
         } catch (_) {
-            throw new Error('No se compartió la pestaña. Vuelve a intentarlo o usa Vista limpia.');
+            throw new Error('No se compartió la pestaña. Vuelve a intentarlo y elige la pestaña del simulador.');
         }
         // The browser picker can resolve after cancellation or a scene change.
         if (this.closed) { for (const track of stream.getTracks()) track.stop(); return; }
@@ -40,7 +40,7 @@ export default class TabCapture {
         const audio = stream.getAudioTracks?.() || [];
         if (stream.getVideoTracks().length !== 1 || stream.getTracks().length !== 1 + audio.length ||
             audio.length > (sound ? 1 : 0) || !this.isCurrentTab()) {
-            throw new Error('Selecciona esta misma pestaña del simulador para incluir los menús.');
+            throw new Error('Selecciona esta misma pestaña del simulador.');
         }
         if (sound && audio[0]?.readyState !== 'live') throw Error('Activa «Compartir audio de la pestaña» o desactiva Sonido.');
         this.audioTrack = audio[0];
@@ -52,6 +52,37 @@ export default class TabCapture {
         video.playsInline = true;
         video.srcObject = stream;
         try { await video.play(); } catch (_) { throw new Error('No se pudo leer la pestaña compartida. Prueba otra vez.'); }
+        if (recording && !this.closed) await this._isolateScene();
+    }
+
+    // Element Capture preserves the menus, iframe pixels and scene under
+    // the stop button. The toolbar mounts that button outside this subtree.
+    async _isolateScene() {
+        const {body, documentElement, fullscreenElement} = this.document;
+        const {RestrictionTarget, innerWidth, innerHeight} = this.window;
+        if (!body || !documentElement || fullscreenElement || !RestrictionTarget?.fromElement || !this.track.restrictTo) return;
+        try {
+            this.surface = body;
+            body.classList.add('scene-capture-surface');
+            const bounds = body.getBoundingClientRect();
+            // Never crop a scrolled, padded or otherwise partial viewport.
+            if (Math.abs(bounds.x)>1 || Math.abs(bounds.y)>1 ||
+                Math.abs(bounds.width-innerWidth)>1 || Math.abs(bounds.height-innerHeight)>1) return;
+            const target = await RestrictionTarget.fromElement(body);
+            if (this.closed) return;
+            await this.track.restrictTo(target);
+            this.isolated = !this.closed;
+        } catch (_) {
+            // A full-tab stream is still valid. Keep recording controls out
+            // of the shared image by using the browser title in this case.
+        } finally {
+            if (!this.isolated) this._releaseSurface();
+        }
+    }
+
+    _releaseSurface() {
+        this.surface?.classList.remove('scene-capture-surface');
+        this.surface = null;
     }
 
     isCurrentTab() {
@@ -67,6 +98,7 @@ export default class TabCapture {
         this.track?.removeEventListener('ended', this.onEnd);
         this.track?.removeEventListener('capturehandlechange', this.onEnd);
         if (this.stream) for (const track of this.stream.getTracks()) track.stop();
+        this._releaseSurface();
         if (this.video) { this.video.pause(); this.video.srcObject = null; }
         if (this.handle) {
             try { this.devices.setCaptureHandleConfig({handle:'', permittedOrigins:[]}); } catch (_) { /* Page unloading. */ }

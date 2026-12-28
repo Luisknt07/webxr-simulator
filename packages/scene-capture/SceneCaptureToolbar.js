@@ -33,15 +33,14 @@ export default class SceneCaptureToolbar {
         this.root = this._element('div', 'scene-capture-toolbar'); this.root.setAttribute('role', 'toolbar'); this.root.setAttribute('aria-label', 'Capturar vista 3D');
         const modes = this.modes = this._element('div', 'scene-capture-mode');
         modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Contenido de fotos y vídeos');
-        this.cleanButton = this._element('button', '', 'Vista limpia');
         this.monitorButton = this._element('button', '', '3D + monitores');
         this.menusButton = this._element('button', '', 'Con menús');
-        for (const button of [this.cleanButton, this.monitorButton, this.menusButton]) {
+        for (const button of [this.monitorButton, this.menusButton]) {
             button.type = 'button'; modes.appendChild(button);
             this._listen(button, 'click', () => {
                 const state = this.controller.getState();
                 if (state.busy || button.disabled) return;
-                this.mode = button === this.monitorButton ? 'monitors' : button === this.menusButton;
+                this.mode = button === this.monitorButton ? 'monitors' : true;
                 this.previousMessage = state.message;
                 this.error = ''; this.update(state);
             });
@@ -126,16 +125,25 @@ export default class SceneCaptureToolbar {
             this.update(this.controller.getState());
         }
     }
+    _recordingTitle(label) {
+        if (label) {
+            if (!this.captureTitle || this.document.title !== this.captureTitle) this.originalTitle = this.document.title;
+            this.captureTitle = '🔴 ' + label + ' · Cámara → Detener · ' + this.originalTitle;
+            if (this.document.title !== this.captureTitle) this.document.title = this.captureTitle;
+        } else if (this.captureTitle) {
+            if (this.document.title === this.captureTitle) this.document.title = this.originalTitle;
+            this.captureTitle = null;
+        }
+    }
     update(state) {
         if (!this.root || this.disposed) return;
         if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.mode = false; this.microphone = this.voices = false;
             if (!state.busy && !state.blockedReason) this.previousMessage = state.message; }
         if (!state.canIncludeMenus) this.mode = false;
-        else if (state.busy) this.mode = state.monitors ? 'monitors' : state.withMenus;
-        this.cleanButton.disabled = !!state.busy;
+        else if (state.busy) this.mode = state.monitors ? 'monitors' : !!state.withMenus;
+        else if (!this.mode || !state.canComposite) this.mode = state.canComposite ? 'monitors' : true;
         this.monitorButton.hidden = !state.canComposite;
         this.monitorButton.disabled = this.menusButton.disabled = !!state.busy || !state.canIncludeMenus;
-        this.cleanButton.setAttribute('aria-pressed', String(!this.mode));
         this.monitorButton.setAttribute('aria-pressed', String(this.mode === 'monitors'));
         this.menusButton.setAttribute('aria-pressed',String(this.mode===true));
         this.modes.hidden = !state.canIncludeMenus || state.busy;
@@ -151,21 +159,25 @@ export default class SceneCaptureToolbar {
             button.setAttribute('aria-pressed',String(!!value));
             if (button.textContent!==label) button.textContent=label;
         }
-        const hint = this.mode ? (this.tabSound ? 'Comparte esta pestaña con audio. Incluye lo que escuchas.' : 'Comparte esta pestaña. El sonido está desactivado.')
-            : !state.canIncludeMenus ? 'Vista 3D. Este dispositivo no permite capturar la pestaña.'
-            : 'Solo la escena. Para YouTube elige 3D + monitores.';
+        const hint = !this.mode ? 'Este dispositivo solo permite capturar la escena 3D, sin menús ni vídeos web.'
+            : this.tabSound ? 'Comparte esta pestaña con audio. Incluye lo que escuchas.' : 'Comparte esta pestaña. El sonido está desactivado.';
         this.hint.hidden = !!state.busy;
         const note = state.inRoom ? (this.mode ? hint + ' ' : '') + 'Avisa a los participantes. Mi voz respeta el silencio de la sala.' : hint;
         if (this.hint.textContent !== note) this.hint.textContent = note;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
-        this.indicator.hidden = !recording || !!state.xr || (state.transition && !!this.root.closest?.('.viewer-capture-pause'));
-        if(recording){
-            const full = this.document.fullscreenElement;
-            const host = full?.classList?.contains('studio-presentation-dialog') ? full : this.document.body;
+        const inTab = state.withMenus || state.monitors;
+        const full = this.document.fullscreenElement;
+        const titleOnly = inTab && (!state.isolatedTab || (full && full !== this.document.documentElement));
+        const time = (state.paused ? 'Pausa · ' : '') + captureTimer(state.elapsedMs);
+        this._recordingTitle(recording && titleOnly ? time : '');
+        this.indicator.hidden = !recording || !!state.xr || !!titleOnly || (!!state.transition && !!this.root.closest?.('.viewer-capture-pause'));
+        if (recording && !this.indicator.hidden) {
+            const host = state.isolatedTab ? this.document.documentElement :
+                full?.classList?.contains('studio-presentation-dialog') ? full : this.document.body;
             if (host && this.indicator.parentNode!==host) host.appendChild(this.indicator);
             this.indicator.dataset.signal = String(!!state.signal);
             this.indicator.dataset.audio = String(!!state.audio);
-            const label = (state.paused ? 'Pausa · ' : '') + captureTimer(state.elapsedMs) + '  Detener';
+            const label = time + '  Detener';
             if (this.indicator.textContent !== label) this.indicator.textContent = label;
             this.indicator.title = (state.bytes/1048576).toFixed(1) + ' MiB · ' + (state.audio ? state.signal ? 'Audio detectado' : 'Sin señal en este momento' : 'Sin audio') + ' · Detener y guardar';
         }
@@ -216,6 +228,7 @@ export default class SceneCaptureToolbar {
         if (this.disposed) return; this.disposed = true;
         if (this.unsubscribe) this.unsubscribe(); if (this.unsubscribeCapture) this.unsubscribeCapture();
         for (const remove of this.listeners) remove(); this.listeners = []; this._clearDownload();
+        this._recordingTitle('');
         this.indicator?.parentNode?.removeChild(this.indicator);
         if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root); this.root = null;
     }

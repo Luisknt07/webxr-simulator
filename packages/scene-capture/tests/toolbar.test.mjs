@@ -100,20 +100,49 @@ test('only the recording indicator floats above the mobile controls',()=>{
     assert.match(css,/min-height:44px/); assert.match(css,/prefers-reduced-motion/); assert.match(css,/\.scene-capture-toolbar \[hidden\]/); assert.match(css,/\.scene-capture-live\{position:fixed/); assert.doesNotMatch(css.replace(/\.(scene-capture-live|scene-recording-notice)\{[^}]*\}/g,''),/position:fixed|\bbody\s*\{|\bhtml\s*\{/);
 });
 
-test('one explicit selection controls both actions and locks during capture, with a clean fallback',()=>{
+test('only two tab modes, defaulting to monitors for photos and videos with a device fallback',()=>{
     const f=fixture(), selections=[];
-    const {cleanButton,menusButton}=f.toolbar;
-    assert.equal(cleanButton.getAttribute('aria-pressed'),'true'); assert.equal(menusButton.disabled,true);
-    f.emit({canIncludeMenus:true});
+    const {monitorButton,menusButton,modes}=f.toolbar;
+    assert(modes.hidden); assert(menusButton.disabled);
+    assert.deepEqual(modes.children.map(item=>item.textContent),['3D + monitores','Con menús']);
     f.controller.capturePhoto=mode=>selections.push(['photo',mode]);
     f.controller.startRecording=(quality,mode)=>selections.push([quality,mode]);
-    f.toolbar.photoButton.click(); menusButton.click(); assert.equal(menusButton.getAttribute('aria-pressed'),'true');
+    f.toolbar.photoButton.click();
+    f.emit({canIncludeMenus:true,canComposite:true});
+    assert.equal(monitorButton.getAttribute('aria-pressed'),'true');
     f.toolbar.photoButton.click(); f.toolbar.recordButton.click();
-    assert.deepEqual(selections,[['photo',false],['photo',true],['hd',true]]);
+    menusButton.click(); assert.equal(menusButton.getAttribute('aria-pressed'),'true');
+    f.toolbar.photoButton.click(); f.toolbar.recordButton.click();
+    assert.deepEqual(selections,[['photo',false],['photo','monitors'],['hd','monitors'],['photo',true],['hd',true]]);
     f.emit({busy:true,withMenus:true,photoPending:true});
-    assert(cleanButton.disabled && menusButton.disabled); assert.equal(f.toolbar.cancelButton.hidden,false);
-    f.emit({epoch:1,busy:false,photoPending:false}); assert.equal(cleanButton.getAttribute('aria-pressed'),'true');
+    assert(monitorButton.disabled && menusButton.disabled); assert.equal(f.toolbar.cancelButton.hidden,false);
+    f.emit({epoch:1,busy:false,photoPending:false}); assert.equal(monitorButton.getAttribute('aria-pressed'),'true');
+    f.emit({canComposite:false}); assert(monitorButton.hidden); assert.equal(menusButton.getAttribute('aria-pressed'),'true');
     f.toolbar.dispose();
+});
+
+test('the visible stop control lives outside the recorded scene and still stops the same recorder',()=>{
+    const f=fixture(), {indicator}=f.toolbar;
+    f.document.documentElement=f.document.createElement('html');
+    f.document.body=f.document.createElement('body');
+    f.document.documentElement.appendChild(f.document.body);
+    f.emit({recording:true,busy:true,canIncludeMenus:true,withMenus:true,isolatedTab:true,elapsedMs:23000});
+    assert.equal(indicator.hidden,false);
+    assert.equal(indicator.parentNode,f.document.documentElement);
+    assert(!walk(f.document.body).includes(indicator));
+    assert.match(indicator.textContent,/00:23/);
+    indicator.click(); assert(f.calls.includes('stop')); assert(indicator.hidden);
+    f.toolbar.dispose();
+});
+
+test('a full tab without element isolation puts time in the browser title and restores it',()=>{
+    const f=fixture(); f.document.title='Sala';
+    f.emit({recording:true,busy:true,canIncludeMenus:true,withMenus:true,isolatedTab:false,elapsedMs:23000});
+    assert(f.toolbar.indicator.hidden);assert.match(f.document.title,/00:23/);
+    f.emit({elapsedMs:24000});assert.match(f.document.title,/00:24/);assert.doesNotMatch(f.document.title,/00:23/);
+    f.emit({recording:false,busy:false});assert.equal(f.document.title,'Sala');
+    f.emit({recording:true,busy:true,monitors:true,withMenus:false});assert(f.toolbar.indicator.hidden);
+    f.document.title='Otra sala';f.toolbar.dispose();assert.equal(f.document.title,'Otra sala');
 });
 
 test('the monitor mode is explicit, applies to both actions and allows saving while parked',()=>{

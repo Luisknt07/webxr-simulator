@@ -255,6 +255,7 @@ export default class SceneCaptureController {
             canNarrate:!!this.window.navigator?.mediaDevices?.getUserMedia,
             audio:!!record?.audio, signal:record?.audio?.signal() || false,
             canIncludeMenus:!this.context.xr && canCaptureTab(this.window), withMenus:!!(this.photo?.tab || record?.tab) && !(this.photo?.monitors || record?.monitors),
+            isolatedTab:!!record?.tab?.isolated,
             monitors:!!(this.photo?.monitors || record?.monitors), canComposite:!!this.options.drawMonitors,
             canPhoto:!blockedReason && !this.photo && !record?.tab && this.phase !== 'stopping',
             canRecord:!recordingReason && !record && !this.photo,
@@ -291,7 +292,7 @@ export default class SceneCaptureController {
         });
         this.message = 'Comparte esta misma pestaña del simulador.';
         job.pickerTimer = this.schedule(() => fail(new Error('Se agotó el tiempo para compartir la pestaña.')), 90000);
-        job.tab.open(!!job.sound?.tabSound).then(() => {
+        job.tab.open(!!job.sound?.tabSound, this.record === job).then(() => {
             if (!current()) return;
             this.unschedule(job.pickerTimer);
             if (!this._isCurrent(job) || this.document.hidden) return fail(abortError('La vista cambió durante la captura.'));
@@ -390,8 +391,8 @@ export default class SceneCaptureController {
             buffer:new RecordingBuffer(this.Blob), frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
         this.phase = 'preparing';
         const prepare = () => {
-            if (!this.context.xr && (!mode || job.monitors)) {
-                this.options.graphics?.setVideoCapture(true, quality);
+            if (!this.context.xr) {
+                if (!mode || job.monitors) this.options.graphics?.setVideoCapture(true, quality);
                 this.options.closeCamera?.();
             }
             const limits = quality === 'hd' ? {maxWidth:1920,maxHeight:1920,maxPixels:2073600} : {};
@@ -555,7 +556,7 @@ export default class SceneCaptureController {
             job.tabReadyAt = null;
             return false;
         }
-        if (!job.monitors && job.pausedAt == null) return true;
+        if (!job.monitors && job.started && job.pausedAt == null) return true;
         job.tabReadyAt ??= now + 150;
         return now >= job.tabReadyAt;
     }
