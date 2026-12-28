@@ -11,7 +11,15 @@ export default class CaptureFraming {
         this.label=toolbar._element('span','scene-frame-label');
         this.label.setAttribute('role','status');
         this.confirm=toolbar._element('button','scene-frame-confirm');
-        this.cancel=toolbar._element('button','scene-frame-cancel','Cancelar');
+        this.icon=toolbar._element('span','scene-capture-icon');
+        this.icon.setAttribute('aria-hidden','true');
+        this.caption=toolbar._element('span','scene-frame-caption');
+        this.confirm.appendChild(this.icon);
+        this.confirm.appendChild(this.caption);
+        this.confirm.setAttribute('aria-keyshortcuts','Enter');
+        this.cancel=toolbar._element('button','scene-frame-cancel','×');
+        this.cancel.title='Cancelar';
+        this.cancel.setAttribute('aria-label','Cancelar captura');
         this.confirm.type=this.cancel.type='button';
         for(const item of [this.label,this.confirm,this.cancel]) root.appendChild(item);
         for(const type of ['pointerdown','pointerup','click','keydown','keyup']) toolbar._listen(root,type,e=>e.stopPropagation());
@@ -35,22 +43,27 @@ export default class CaptureFraming {
         const {document}=this.toolbar;
         if (state.busy || this.epoch!==state.epoch) this.dismiss();
         this.epoch=state.epoch;
-        if ((!state.framing && !state.countdown) || state.xr) {
+        if (!state.framing || state.xr) {
             if (!this.toast) this.root.hidden=true;
             return;
         }
         const photo=state.captureKind==='photo', size=state.size;
         const info=photo?'Foto PNG':'Vídeo '+(state.recordingFormat || '');
-        const label=state.countdown ? (photo?'Foto en ':'Grabación en ')+state.countdown+' s'
-            : info+(size?' · ≈ '+size.width+' × '+size.height+' px':'');
-        const button=(photo?'Tomar foto':'Iniciar grabación')+(state.delay?' · '+state.delay+' s':'')+
-            (document.pointerLockElement?' · Intro':'');
-        if (this.confirm.textContent!==button) this.confirm.textContent=button;
+        const fallback=!photo && !state.isolatedTab && (state.withMenus || state.monitors);
+        const label=info+(size?' · ≈ '+size.width+' × '+size.height+' px':'')+
+            (fallback?' · Detén con Alt+Mayús+S o desde Cámara':'');
+        const button=(photo?'Tomar foto':'Grabar')+(document.pointerLockElement?' · Intro':'');
+        if (this.caption.textContent!==button) {
+            this.caption.textContent=button;
+            this.icon.className='scene-capture-icon scene-capture-icon--'+(photo?'photo':'record');
+            this.confirm.setAttribute('aria-label',photo?'Tomar foto':'Iniciar grabación');
+        }
         if (this.label.textContent!==label) this.label.textContent=label;
         this.confirm.hidden=!state.framing;
         this.confirm.title='También puedes pulsar Intro';
         this.cancel.hidden=false;
-        this.root.dataset.phase=state.framing?'ready':'countdown';
+        this.root.dataset.phase='ready';
+        this.root.dataset.kind=state.captureKind;
         this.show(document.fullscreenElement || (state.isolatedTab ? document.documentElement : document.body));
     }
     show(host) {

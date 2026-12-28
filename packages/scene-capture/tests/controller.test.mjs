@@ -287,15 +287,14 @@ test('manual photo waits for confirmation and renders one larger scene frame bef
         }
     }}});
     const c=f.controller;
-    const photo=c.capturePhoto('monitors',{manual:true,delay:3,quality:'eight'});
+    const photo=c.capturePhoto('monitors',{manual:true,quality:'eight'});
     assert.equal(c.confirmCapture(),false);
     await nextTurn(); f.advance(120000); c.afterRender();
     assert.equal(c.getState().framing,true);
     assert.deepEqual(c.getState().size,{width:7680,height:4320});
     assert.equal(c.confirmCapture(),true); assert.equal(c.confirmCapture(),false);
-    f.advance(2999); c.afterRender(); assert.equal(c.getState().countdown,1);
-    f.advance(1); c.afterRender(); assert.equal(borrowed,0);
-    f.advance(201); c.afterRender(); assert.equal(borrowed,1); assert.equal(f.buffers.length,0);
+    c.afterRender(); assert.equal(borrowed,0);
+    f.advance(150); c.afterRender(); assert.equal(borrowed,1); assert.equal(f.buffers.length,0);
     Object.assign(f.source(),{width:7680,height:4320}); c.afterRender();
     const result=await photo;
     assert.equal(result.width,7680); assert.equal(result.height,4320); assert.equal(released,1);
@@ -305,7 +304,7 @@ test('manual photo waits for confirmation and renders one larger scene frame bef
 
 test('a menus photo preserves the actual tab resolution, even at the 8K setting',async()=>{
     const f=tabFixture(), c=f.controller;
-    const photo=c.capturePhoto(true,{manual:true,quality:'eight',delay:0});
+    const photo=c.capturePhoto(true,{manual:true,quality:'eight'});
     await nextTurn(); assert.deepEqual(c.getState().size,{width:2400,height:1350});
     assert(c.confirmCapture()); c.afterRender(); f.advance(201); c.afterRender();
     const result=await photo;
@@ -313,20 +312,20 @@ test('a menus photo preserves the actual tab resolution, even at the 8K setting'
     c.dispose();
 });
 
-test('manual recording arms without a recorder or start timeout, and can be cancelled during countdown',async()=>{
+test('manual recording waits for the click, then only for the shared tab to clear its controls',async()=>{
     for (const cancel of [false,true]) {
         const f=tabFixture({mime:'video/mp4'}), c=f.controller;
-        const start=c.startRecording('hd',true,{},{manual:true,delay:5});
+        const start=c.startRecording('hd',true,{},{manual:true});
         await nextTurn(); f.advance(120000); c.afterRender();
         assert(c.getState().framing); assert.equal(f.recorders.length,0);
-        assert(c.confirmCapture()); f.advance(4999); c.afterRender();
+        assert(c.confirmCapture()); assert(!c.confirmCapture()); c.afterRender();
         assert.equal(f.recorders.length,0); assert.equal(c.getState().recording,false);
         if (cancel) {
             c.cancel(); await assert.rejects(start,{name:'AbortError'});
             f.advance(20000); c.afterRender(); assert.equal(f.recorders.length,0);
             assert.equal(f.track.readyState,'ended'); assert.equal(c.getState().busy,false);
         } else {
-            f.advance(1); c.afterRender(); f.advance(201); c.afterRender(); await start;
+            f.advance(150); c.afterRender(); await start;
             assert(c.getState().recording); assert.equal(c.getState().elapsedMs,0);
             f.advance(500); c.afterRender(); await c.stopRecording();
         }
@@ -344,8 +343,7 @@ test('clean mode never requests sharing, tab photos include the whole viewport a
     assert.equal(f.requests[0].surfaceSwitching,'exclude');
     assert.deepEqual(f.handles[0].permittedOrigins,['https://example.org']);
     f.controller.afterRender(); await nextTurn();
-    f.advance(2999); f.controller.afterRender(); assert.equal(f.encoders.length,1);
-    f.advance(1); f.controller.afterRender();
+    f.controller.afterRender();
     assert.equal(f.track.readyState,'ended'); assert.equal(f.video.srcObject,null);
     assert.equal(f.encoders[1].pixel,'hud-and-scene'); assert.equal(f.track.listenerCount(),0);
     assert.equal(f.handles.at(-1).handle,'');
@@ -439,7 +437,7 @@ test('never saves a different tab, a window, a declined picker or an unverified 
     f.controller.dispose();
 });
 
-test('cancelling the picker, leaving the scene and interrupting a countdown cannot leak a stream or save a stale frame',async()=>{
+test('cancelling the picker, leaving the scene and cancelling a shot cannot leak a stream or save a stale frame',async()=>{
     let accept;
     const f=tabFixture({pick:stream=>new Promise(resolve=>{accept=()=>resolve(stream);})});
     const start=f.controller.startRecording('hd',true);
@@ -598,7 +596,7 @@ test('only a successful eye copy starts XR video and leaving the headset saves i
     f.controller.dispose();
 });
 
-test('XR requires the second action, respects the selected timer and waits for a mirror frame',async()=>{
+test('XR capture shows just confirm and back, then uses the next mirror frame',async()=>{
     const {captureActions}=await import('../XRCapture.js');
     for (const kind of ['photo','video']) {
         const f=fixture({controller:{xrMirror:true}}), c=f.controller;
@@ -606,14 +604,15 @@ test('XR requires the second action, respects the selected timer and waits for a
         let closed=0;
         const menu={ctx:{vrMode:true,sceneCapture:c},close(){closed++;}};
         const press=id=>captureActions(menu).find(row=>row[0]==='xr-'+id)[2]();
-        press(kind);press('delay-10');
+        press(kind);assert.deepEqual(captureActions(menu).map(row=>row[0]),['xr-confirm','xr-cancel']);
         f.advance(15000);c.afterRender(undefined,true);
         assert(!c.getState().busy);assert.equal(closed,0);
         const action=press('confirm');
-        assert.equal(closed,1);assert.equal(c.getState().countdown,10);
-        f.advance(9999); c.afterRender(undefined,true);
-        assert.equal(f.buffers.length,0);
-        f.advance(2);c.afterRender();assert.equal(f.buffers.length,0);
+        assert.equal(closed,1);assert.equal(c.getState().countdown,undefined);
+        c.afterRender();
+        assert.equal(f.recorders.length,0);
+        assert(f.buffers.every(canvas=>canvas.draws.length===0));
+        assert.equal(c.getState().lastCapture,null);
         c.afterRender(undefined,true);await action;
         if(kind==='video') {assert(c.getState().recording);await press('video');}
         assert.equal(c.getState().lastCapture.kind,kind);
@@ -624,11 +623,25 @@ test('XR requires the second action, respects the selected timer and waits for a
 test('cancelling between a requested photo frame and render releases the pixel budget',async()=>{
     let released=0;
     const f=fixture({controller:{graphics:{requestPhotoFrame:()=>({release:()=>released++})}}});
-    const c=f.controller, pending=c.capturePhoto(false,{manual:true,quality:'uhd',delay:0});
+    const c=f.controller, pending=c.capturePhoto(false,{manual:true,quality:'uhd'});
     assert(c.confirmCapture()); c.afterRender(); c.cancel();
     await assert.rejects(pending,{name:'AbortError'});
     assert.equal(released,1);assert.equal(f.buffers.length,0);
     c.dispose();
+});
+
+test('direct controls without tab sharing capture the first frame after confirmation',async()=>{
+    for(const kind of ['video','photo']){
+        const f=fixture(),c=f.controller;
+        const pending=kind==='video'?c.startRecording('hd',false,{},{manual:true}):c.capturePhoto(false,{manual:true});
+        f.advance(120000); c.afterRender(); assert.equal(f.buffers.length,0);
+        assert(c.confirmCapture());assert(!c.confirmCapture());c.afterRender();await pending;
+        if(kind==='video') {
+            assert.equal(c.getState().elapsedMs,0);
+            assert(c.getState().recording);await c.stopRecording();
+        }
+        assert.equal(c.getState().lastCapture.kind,kind);c.dispose();
+    }
 });
 
 test('joining a meeting saves a standalone recording before any conference frames',async()=>{

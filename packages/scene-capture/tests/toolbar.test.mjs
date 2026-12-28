@@ -32,6 +32,7 @@ function fixture() {
     const controller={getState:()=>state,subscribe(fn){subscribers.add(fn);fn(state);return()=>subscribers.delete(fn);},onCapture(fn){captureListeners.add(fn);return()=>captureListeners.delete(fn);},
         capturePhoto(){calls.push('photo');emit({photoPending:true,canPhoto:false});return Promise.resolve(result);},startRecording(){calls.push('start');emit({phase:'recording',recording:true,canRecord:false});return Promise.resolve();},stopRecording(){calls.push('stop');emit({phase:'stopping',recording:false});return Promise.resolve(result);},cancel(){calls.push('cancel');emit({phase:'idle',recording:false,preparing:false,canRecord:true,epoch:state.epoch+1});},dispose(){calls.push('dispose-controller');}};
     const window={URL:{createObjectURL(blob){assert(blob instanceof Blob);const url='blob:test-'+urls.length;urls.push(url);return url;},revokeObjectURL(url){revoked.push(url);}}};
+    Object.setPrototypeOf(window,new Element('window',document));
     const toolbar=new SceneCaptureToolbar({document,window,controller,onInteract:()=>calls.push('interact')}); toolbar.mount(host);
     return {document,window,host,toolbar,controller,emit,state:()=>state,urls,revoked,calls,subscribers,captureListeners,result,publish:value=>{for(const fn of captureListeners)fn(value);}};
 }
@@ -110,16 +111,19 @@ test('the camera has distinct photo and video settings and waits for a second ac
     assert.equal(t.photoQuality.value,'uhd');assert(t.quality.parentNode.hidden);assert(t.soundRow.hidden);
     t.photoQuality.value='eight';t.photoButton.click();
     t.videoTab.click();assert(t.photoQuality.parentNode.hidden);assert(!t.soundRow.hidden);
-    t.delay.value='10';t.recordButton.click();
-    assert.deepEqual(requests[0],['monitors',{manual:true,quality:'eight',delay:3}]);
-    assert.equal(requests[1][0],'hd');assert.deepEqual(requests[1][3],{manual:true,delay:10});
-    f.emit({framing:true,preparing:true,captureKind:'video',busy:true,delay:10});
-    assert(!t.framing.root.hidden);assert.match(t.framing.confirm.textContent,/Iniciar grabación · 10 s/);
+    assert(!walk(t.root).some(el=>el.getAttribute('aria-label')==='Temporizador'));
+    t.recordButton.click();
+    assert.deepEqual(requests[0],['monitors',{manual:true,quality:'eight'}]);
+    assert.equal(requests[1][0],'hd');assert.deepEqual(requests[1][3],{manual:true});
+    f.emit({framing:true,photoPending:true,captureKind:'photo',busy:true});
+    assert.match(t.framing.icon.className,/icon--photo/);
+    assert.equal(t.framing.confirm.textContent,'Tomar foto');
+    f.emit({framing:true,photoPending:false,preparing:true,captureKind:'video',busy:true});
+    assert(!t.framing.root.hidden);assert.equal(t.framing.confirm.getAttribute('aria-label'),'Iniciar grabación');
+    assert.match(t.framing.icon.className,/icon--record/);assert.equal(t.framing.confirm.textContent,'Grabar');
     assert(t.indicator.hidden);assert(t.timer.hidden);assert(!f.calls.includes('confirmed'));
     t.framing.confirm.click();assert(f.calls.includes('confirmed'));
-    f.emit({framing:false,countdown:4});
-    assert(t.framing.confirm.hidden);assert.match(t.framing.label.textContent,/4 s/);
-    f.emit({countdown:0});assert(t.framing.root.hidden);
+    f.emit({framing:false});assert(t.framing.root.hidden);
     t.dispose();assert(!f.document.body.children.length);
 });
 
@@ -153,7 +157,8 @@ test('the visible stop control lives outside the recorded scene and still stops 
     assert.equal(indicator.hidden,false);
     assert.equal(indicator.parentNode,f.document.documentElement);
     assert(!walk(f.document.body).includes(indicator));
-    assert.match(indicator.textContent,/00:23/);
+    assert.equal(indicator.textContent,'Detener');assert.match(indicator.title,/00:23/);
+    assert.equal(indicator.getAttribute('aria-keyshortcuts'),'Alt+Shift+S');
     indicator.click(); assert(f.calls.includes('stop')); assert(indicator.hidden);
     f.toolbar.dispose();
 });
@@ -166,6 +171,19 @@ test('a full tab without element isolation puts time in the browser title and re
     f.emit({recording:false,busy:false});assert.equal(f.document.title,'Sala');
     f.emit({recording:true,busy:true,monitors:true,withMenus:false});assert(f.toolbar.indicator.hidden);
     f.document.title='Otra sala';f.toolbar.dispose();assert.equal(f.document.title,'Otra sala');
+});
+
+test('the keyboard stops a recording even when the browser cannot isolate the floating button',()=>{
+    const f=fixture(), shortcut={code:'KeyS',shiftKey:true,altKey:true};
+    f.window.fire('keydown',shortcut);
+    assert(!f.calls.includes('stop'));
+    f.emit({recording:true,busy:true,canIncludeMenus:true,withMenus:true,isolatedTab:false});
+    assert(f.toolbar.indicator.hidden);
+    f.window.fire('keydown',{...shortcut,repeat:true});assert(!f.calls.includes('stop'));
+    const event=f.window.fire('keydown',shortcut);
+    assert(event.defaultPrevented);assert.equal(f.calls.filter(key=>key==='stop').length,1);
+    f.toolbar.dispose();
+    assert([...f.window.handlers.values()].every(list=>!list.length));
 });
 
 test('the monitor mode is explicit, applies to both actions and allows saving while parked',()=>{

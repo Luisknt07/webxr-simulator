@@ -68,17 +68,15 @@ export function captureActions(menu) {
     }
     if (menu.captureChoice && !state.busy) {
         const photo=menu.captureChoice==='photo';
-        const delay=menu.captureDelay ?? 5;
         return [
-            ['xr-confirm',(photo?'Tomar foto':'Grabar vídeo')+' · '+delay+' s',()=>{
+            ['xr-confirm',photo?'Tomar foto':'Grabar vídeo',()=>{
                 menu.captureChoice=null;
-                if (photo) return run(()=>capture.capturePhoto(false,{delay}));
+                if (photo) return run(()=>capture.capturePhoto());
                 const options={microphone:!!menu.recordVoice,voices:!!(state.inRoom && menu.recordRoom)};
                 menu.recordVoice=menu.recordRoom=false;
-                return run(()=>capture.startRecording('hd',false,options,{delay}));
+                return run(()=>capture.startRecording('hd',false,options));
             },photo?!state.canPhoto:!state.canRecord],
-            ['xr-cancel','Volver',()=>{menu.captureChoice=null;}],
-            ...[3,5,10].map(value=>['xr-delay-'+value,(value===delay?'✓ ':'')+value+' segundos',()=>{menu.captureDelay=value;}])
+            ['xr-cancel','Volver',()=>{menu.captureChoice=null;}]
         ];
     }
     if (state.photoPending || state.preparing) return [['xr-cancel','Cancelar captura',()=>run(()=>capture.cancel())]];

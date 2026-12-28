@@ -85,7 +85,6 @@ export default class SceneCaptureToolbar {
             ['hd','Hasta 1080p'],['uhd','Hasta 4K'],['eight','Hasta 8K']
         ],'uhd');
         this.quality=this._field('Resolución de vídeo',[['hd','Hasta 1080p'],['uhd','Hasta 4K']],'hd');
-        this.delay=this._field('Temporizador',[['0','Sin espera'],['3','3 segundos'],['5','5 segundos'],['10','10 segundos']],'3');
         this.soundRow = this._element('div','scene-capture-audio');
         this.root.appendChild(this.soundRow);
         this.tabSound = true;
@@ -108,8 +107,18 @@ export default class SceneCaptureToolbar {
         this.indicator.type = 'button';
         this.indicator.hidden = true;
         this.indicator.title = 'Detener y guardar';
+        this.indicator.textContent = 'Detener';
+        this.indicator.setAttribute('aria-keyshortcuts','Alt+Shift+S');
+        if (this.window.addEventListener) this._listen(this.window,'keydown',event=>{
+            if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
+                event.code!=='KeyS' || event.repeat || event.defaultPrevented) return;
+            const state = this.controller.getState();
+            if (!state.recording || state.xr) return;
+            event.preventDefault();
+            this._run(()=>this.controller.stopRecording());
+        });
         this.indicator.setAttribute('aria-label','Detener y guardar el vídeo');
-        this._listen(this.indicator,'pointerdown',event=>event.stopPropagation());
+        for (const type of ['pointerdown','pointerup','keydown','keyup']) this._listen(this.indicator,type,event=>event.stopPropagation());
         this._listen(this.indicator,'click',event=>{
             event.stopPropagation();
             this._run(()=>this.controller.stopRecording());
@@ -131,12 +140,12 @@ export default class SceneCaptureToolbar {
         for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup']) this._listen(this.root, type, event => event.stopPropagation());
         this._listen(this.root, 'pointerdown', () => this._interact());
         this._listen(this.root, 'keydown', event => { if (event.key === 'Enter' || event.key === ' ') this._interact(); });
-        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.mode,{manual:true,delay:Number(this.delay.value),quality:this.photoQuality.value})));
+        this._listen(this.photoButton, 'click', () => this._run(() => this.controller.capturePhoto(this.mode,{manual:true,quality:this.photoQuality.value})));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
             this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, this.mode, {
                 tabSound:!!this.mode && this.tabSound, voices:!this.mode && !!this.voices, microphone:!!this.microphone
-            },{manual:true,delay:Number(this.delay.value)}));
+            },{manual:true}));
         });
         this._listen(this.cancelButton, 'click', () => { this._interact(); this.controller.cancel('Captura descartada.'); });
         this._listen(this.downloadLink, 'click', () => this._interact());
@@ -160,7 +169,7 @@ export default class SceneCaptureToolbar {
     _recordingTitle(label) {
         if (label) {
             if (!this.captureTitle || this.document.title !== this.captureTitle) this.originalTitle = this.document.title;
-            this.captureTitle = '🔴 ' + label + ' · Cámara → Detener · ' + this.originalTitle;
+            this.captureTitle = '🔴 ' + label + ' · Detener con Alt+Mayús+S · ' + this.originalTitle;
             if (this.document.title !== this.captureTitle) this.document.title = this.captureTitle;
         } else if (this.captureTitle) {
             if (this.document.title === this.captureTitle) this.document.title = this.originalTitle;
@@ -207,7 +216,7 @@ export default class SceneCaptureToolbar {
         const note = !photo && state.inRoom ? hint + ' Avisa a los participantes antes de grabar.' : hint;
         if (this.hint.textContent !== note) this.hint.textContent = note;
         const share = this.mode ? 'Comparte esta pestaña' + (!photo && this.tabSound ? ' con audio. ' : '. ') : '';
-        const steps = share + 'Encuadra y pulsa «' + (photo ? 'Tomar foto' : 'Iniciar grabación') + '» cuando quieras.';
+        const steps = share + (photo ? 'Encuadra y pulsa el icono de cámara.' : 'Pulsa el círculo para grabar y el cuadrado para detener.');
         if (this.steps.textContent !== steps) this.steps.textContent = steps;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
         const inTab = state.withMenus || state.monitors;
@@ -222,9 +231,9 @@ export default class SceneCaptureToolbar {
             if (host && this.indicator.parentNode!==host) host.appendChild(this.indicator);
             this.indicator.dataset.signal = String(!!state.signal);
             this.indicator.dataset.audio = String(!!state.audio);
-            const label = time + '  Detener';
+            const label = state.paused ? 'Detener · En pausa' : 'Detener';
             if (this.indicator.textContent !== label) this.indicator.textContent = label;
-            this.indicator.title = (state.bytes/1048576).toFixed(1) + ' MiB · ' + (state.audio ? state.signal ? 'Audio detectado' : 'Sin señal en este momento' : 'Sin audio') + ' · Detener y guardar';
+            this.indicator.title = time + ' · ' + (state.bytes/1048576).toFixed(1) + ' MiB · ' + (state.audio ? state.signal ? 'Audio detectado' : 'Sin señal en este momento' : 'Sin audio') + ' · Detener y guardar (Alt+Mayús+S)';
         }
         this.root.dataset.state = state.phase; this.root.dataset.recording = String(recording);
         this.photoButton.disabled = !state.canPhoto;

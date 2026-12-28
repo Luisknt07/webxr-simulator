@@ -56,7 +56,9 @@
 .st-app-menu .scene-capture-icon--record{color:#b7283c}
 .st-app-menu .scene-capture-toolbar .scene-capture-status{background:transparent;border:0;box-shadow:none;padding:2px 0;font-size:13px;overflow-wrap:anywhere}
 .st-app-menu .scene-capture-toolbar[data-error=true] .scene-capture-status{color:#ffb199}
-.scene-capture-kind,.scene-capture-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1 1 100%;gap:8px;min-width:0}
+.scene-capture-kind{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1 1 100%;gap:8px;min-width:0}
+.scene-capture-fields{flex:1 1 100%;min-width:0}
+.scene-capture-fields .scene-capture-field{grid-template-columns:1fr minmax(130px,48%);align-items:center}
 .scene-capture-kind .scene-capture-button{background:transparent;font-weight:600;border-color:transparent;border-radius:0;border-bottom:2px solid var(--capture-border);color:var(--capture-ink)}
 .st-app-menu .scene-capture-kind .scene-capture-button{border-radius:9px 9px 0 0;font-size:14px}
 .st-app-menu .scene-capture-kind .scene-capture-button:enabled:hover{background:#174856;color:white}
@@ -75,27 +77,32 @@
 .scene-capture-frame button{border:1px solid #57878e;border-radius:13px;min-height:44px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:650;background:#193c48;color:white;touch-action:manipulation}
 .scene-capture-frame button:focus-visible{outline:2px solid white;outline-offset:2px}
 .scene-capture-frame button:hover{filter:brightness(1.15)}
-.scene-capture-frame .scene-frame-confirm{background:#91ecd4;color:#092b35;border-color:transparent}
-.scene-capture-frame[data-phase=countdown] .scene-frame-label{color:#ffe193;font-size:20px;font-weight:700}
+.scene-capture-frame .scene-frame-confirm{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:48px;padding:8px 17px;background:#91ecd4;color:#092b35;border-color:transparent}
+.scene-capture-frame .scene-frame-cancel{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;font:400 26px/1 system-ui,sans-serif}
+.scene-capture-frame .scene-capture-icon--photo{transform:scale(1.35);margin-right:2px;box-sizing:border-box}
+.scene-capture-frame[data-kind=video] .scene-frame-confirm{background:#812432;color:#fff;border-color:#fd8389}
+.scene-frame-confirm .scene-capture-icon--record{height:24px;width:24px;border:2px solid white;box-sizing:border-box}
+.scene-frame-confirm .scene-capture-icon--record::before{inset:2px;background:#ff595c}
+.scene-frame-confirm:active,.scene-capture-live:active{filter:brightness(.88)}
 .scene-capture-frame[data-phase=notice]{pointer-events:none}
 @media(max-width:560px){.scene-capture-frame[data-phase=ready] .scene-frame-label{flex-basis:100%}.scene-capture-frame button{padding:7px 11px}.scene-capture-toolbar .scene-capture-field .scene-capture-quality{padding:6px 2px}}
-@media(max-height:500px){.scene-capture-frame{bottom:calc(8px + env(safe-area-inset-bottom,0px))}}
-/* Keep both virtual joysticks and the central interaction button reachable. */
-@media(pointer:coarse),(max-width:650px){
-  .scene-capture-frame{top:calc(118px + env(safe-area-inset-top,0px));bottom:auto}
-}
-@media(pointer:coarse) and (orientation:landscape){
-  .scene-capture-frame{top:calc(66px + env(safe-area-inset-top,0px));max-width:calc(100vw - 116px)}
-}
-.scene-capture-live{position:fixed;z-index:2147483000;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:pre;min-height:44px;padding:8px 15px;border-radius:100px;border:1px solid #ffffff55;color:white;background:#0b1a23ed;box-shadow:0 3px 14px #0003;font:600 14px/1.1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;touch-action:manipulation;cursor:pointer}
+.scene-capture-live{position:fixed;z-index:2147483000;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:pre;min-height:48px;padding:8px 17px;border-radius:100px;border:1px solid #ffffff55;color:white;background:#0b1a23ed;box-shadow:0 3px 14px #0003;font:600 14px/1.1 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;touch-action:manipulation;cursor:pointer}
 .scene-recording-notice{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:999999;background:#301a21ed;color:#fff;border:1px solid #ff9e95;border-radius:18px;padding:7px 15px;max-width:85vw;overflow-wrap:anywhere;pointer-events:none;font:600 14px/1.3 "Segoe UI",sans-serif}
 .scene-recording-notice::before{content:"";display:inline-block;background:#ff454f;border-radius:50%;width:9px;height:9px;margin-right:8px}
 .scene-capture-live[hidden]{display:none!important}
-.scene-capture-live::before{content:"";width:10px;height:10px;background:#ff454f;border-radius:50%;box-shadow:0 0 0 4px #ff515125}
+.scene-capture-live::before{content:"";width:14px;height:14px;background:#ff454f;border-radius:3px;outline:2px solid #fff;outline-offset:4px;margin:0 6px}
+.scene-capture-live:focus-visible{outline:3px solid #8be8cd;outline-offset:2px}
 .scene-capture-live[data-audio=true]::after{content:"";width:3px;height:5px;margin:0 4px;background:#acbdc6;box-shadow:-5px 0 #acbdc6,5px 0 #acbdc6}
 .scene-capture-live[data-signal=true]::after{height:14px;background:#81f0bc;box-shadow:-5px 0 0 -0.5px #81f0bc,5px 0 0 -0.5px #81f0bc}
-@media(max-width:900px){.scene-capture-live{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 175px)}.st-app-menu .scene-capture-mode button{font-size:12px}.scene-capture-toolbar .scene-capture-switch{padding:4px 2px;font-size:13px}}
-@media(max-height:520px){.scene-capture-live{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}}
+@media(max-width:900px){.st-app-menu .scene-capture-mode button{font-size:12px}.scene-capture-toolbar .scene-capture-switch{padding:4px 2px;font-size:13px}}
+@media(max-height:500px){.scene-capture-frame,.scene-capture-live{bottom:calc(8px + env(safe-area-inset-bottom,0px))}}
+/* Keep both virtual joysticks and the central interaction button reachable. */
+@media(pointer:coarse),(max-width:650px){
+  .scene-capture-frame,.scene-capture-live{top:calc(118px + env(safe-area-inset-top,0px));bottom:auto}
+}
+@media(pointer:coarse) and (orientation:landscape){
+  .scene-capture-frame,.scene-capture-live{top:calc(66px + env(safe-area-inset-top,0px));max-width:calc(100vw - 116px)}
+}
 @media(max-width:420px){.scene-capture-toolbar .scene-capture-field .scene-capture-quality{font-size:13px;padding:4px}}
 /* Capture and depth views in Studio and the standalone viewer. */
 .st-survey { box-sizing:border-box; background:#111e27; color:#edf6fb; color-scheme:dark; width:min(1440px,96vw); height:94dvh; padding:0; margin:auto; border:1px solid #466573; border-radius:14px; font:14px/1.45 "Segoe UI",sans-serif; text-align:left; }

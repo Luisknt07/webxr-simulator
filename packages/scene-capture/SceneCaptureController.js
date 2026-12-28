@@ -32,7 +32,6 @@ const photoProfiles = {
     eight:{maxWidth:7680,maxHeight:7680,maxPixels:33177600}
 };
 const videoLimits = quality => quality === 'hd' ? photoProfiles.hd : {};
-const captureDelay = seconds => [0,3,5,10].includes(seconds) ? seconds*1000 : 0;
 
 export function fitCaptureSize(width, height, options = {}) {
     width = finite(width, 0); height = finite(height, 0);
@@ -256,14 +255,13 @@ export default class SceneCaptureController {
     }
     getState() {
         const pending = this.photo || this.record;
-        const framing = !!pending?.launch, countdown = pending?.counting ? Math.max(0,Math.ceil((pending.at-this.now())/1000)) : 0;
+        const framing = !!pending?.launch;
         const record = this.record, blockedReason = this._reason(), recordingReason = this._recordReason();
-        return {framing, countdown, waiting:!!pending?.counting, delay:pending?.delay/1000 || 0,
+        return {framing,
             captureKind:this.photo?'photo':this.record?'video':null,
-            size:framing || countdown ? this._plannedSize(pending) : null,
+            size:framing ? this._plannedSize(pending) : null,
             phase:this.phase, busy:!!(this.photo || record), photoPending:!!this.photo, recording:!!(record && record.started && !record.stopping), preparing:!!(record && !record.started),
             transition:this.context.transition, elapsedMs:record?.started ? Math.max(0, (record.pausedAt ?? this.now()) - record.startedAt) : 0,
-            photoCountdown:this.photo?.tab && Number.isFinite(this.photo.readyAt) ? Math.max(0, Math.ceil((this.photo.readyAt - this.now()) / 1000)) : 0,
             inRoom:!!this.options.roomMedia?.(), xr:this.context.xr,
             canNarrate:!!this.window.navigator?.mediaDevices?.getUserMedia,
             audio:!!record?.audio, signal:record?.audio?.signal() || false,
@@ -360,8 +358,7 @@ export default class SceneCaptureController {
             !this.options.presentation?.() && !!job.quality;
     }
     _frameSetup(job, launch) {
-        if (!job.manual && !job.delay) return launch();
-        if (!job.manual) return this._countdown(job,launch);
+        if (!job.manual) return launch();
         this.options.closeCamera?.();
         if (job.tab && !job.monitors) job.tab.watchMenus(() => this._emit());
         job.launch=launch;
@@ -372,33 +369,20 @@ export default class SceneCaptureController {
         this._syncContext();
         const job=this.photo || this.record;
         if (!job?.launch || !this._isCurrent(job) || this._reason()) return false;
-        this._countdown(job,job.launch);
-        return true;
-    }
-    _countdown(job, launch) {
-        job.begin=launch;
+        const launch=job.launch;
         job.launch=null;
-        job.counting=true;
-        job.at=this.now()+job.delay;
-        this.message='Preparando la captura…';
-        this._emit();
-    }
-    _advanceSetup(job, now) {
-        if (!job?.counting || now<job.at) return;
-        if (!job.cleared) {
-            // Let the tab compositor discard the countdown before reading it.
-            job.cleared=true;
-            job.cleanAt=now+(job.tab ? 200 : 0);
+        // Isolated controls never enter the video. Otherwise allow the tab
+        // compositor to replace the frame containing the shutter button.
+        const isolated=job.tab?.isolated && !this.document.fullscreenElement;
+        if (job.tab) job.tabReadyAt=this.now()+(isolated ? 0 : 150);
+        try {
+            launch();
             this._emit();
-        }
-        if (now<job.cleanAt) return;
-        job.counting=false;
-        const begin=job.begin;
-        job.begin=null;
-        try { begin(); }
-        catch (error) {
+            return true;
+        } catch (error) {
             if (this.photo===job) this._cancelPhoto(error);
             else this._failRecord(job,error);
+            return false;
         }
     }
 
@@ -410,14 +394,13 @@ export default class SceneCaptureController {
         const pending = deferred();
         const quality=Object.prototype.hasOwnProperty.call(photoProfiles,options.quality) ? options.quality : null;
         const limits={...photoProfiles[quality],...this.options.photo,photo:true};
-        const job = this.photo = {pending, quality, limits, manual:!!options.manual,delay:captureDelay(options.delay), monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source, encoding:false, readyAt:Infinity};
+        const job = this.photo = {pending, quality, limits, manual:!!options.manual, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source, encoding:false, readyAt:Infinity};
         const prepare = () => this._frameSetup(job, () => {
-            const delay = !job.manual && options.delay==null && mode ? 3000 : 0;
-            job.readyAt = this.now() + delay;
+            job.readyAt = job.tabReadyAt ?? this.now();
             job.timer = this.schedule(() => {
                 if (this.photo === job) this._cancelPhoto(new Error('No llegó un fotograma nuevo. Vuelve al escenario y prueba otra vez.'));
-            }, this.startTimeoutMs + delay);
-            this.message = delay ? 'La foto se tomará en '+(delay/1000)+' s.' : 'Preparando foto del escenario…';
+            }, this.startTimeoutMs);
+            this.message = 'Preparando foto del escenario…';
         });
         if (mode) this._openTab(job, prepare);
         else prepare();
@@ -466,7 +449,7 @@ export default class SceneCaptureController {
         const sound = {tabSound:!!(mode && audio.tabSound), microphone:!!audio.microphone, voices:!!(room && audio.voices), inRoom:!!room};
         const useAudio = sound.tabSound || sound.voices || sound.microphone;
         const limits={...videoLimits(quality),...this.options.video,even:true};
-        const job = this.record = {start, finish, quality, sound, limits, manual:!!options.manual,delay:captureDelay(options.delay), meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
+        const job = this.record = {start, finish, quality, sound, limits, manual:!!options.manual, meeting:this.options.meetingId?.(), videoScope:this.context.videoScope, monitors:mode === 'monitors', epoch:this.epoch, identity:this.context.identity, source:this.source,
             buffer:new RecordingBuffer(this.Blob), frames:0, started:false, stopping:false, finished:false, lastFrame:-Infinity};
         this.phase = 'preparing';
         const prepare = () => {
@@ -630,7 +613,8 @@ export default class SceneCaptureController {
     _frameReady(job, alternate, now) {
         // The tab compositor can still show the previous camera dialog or
         // gallery for a few frames after the WebGL surface has changed.
-        if (!job.tab || !this.options.monitorObscured) return true;
+        if (!job.tab) return true;
+        if (!this.options.monitorObscured) return !job.tabReadyAt || now >= job.tabReadyAt;
         if (job.monitors && !alternate && this.options.monitorObscured()) {
             job.tabReadyAt = null;
             return false;
@@ -642,7 +626,6 @@ export default class SceneCaptureController {
     afterRender(alternate, mirrored = false) {
         if (this.disposed) return; this._syncContext();
         if (this._reason() || this.context.xr !== mirrored) return;
-        this._advanceSetup(this.photo || this.record,this.now());
         if (this.photo) this._capturePhotoFrame(alternate);
         const job = this.record, now = this.now();
         if (job?.audio?.track && !job.stopping) {
