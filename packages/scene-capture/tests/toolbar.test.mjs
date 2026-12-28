@@ -186,7 +186,8 @@ test('phone video immediately offers a real recorder and a separate OS screen ac
     assert.deepEqual(starts,[['uhd',false,{tabSound:false,voices:false,microphone:true},{manual:true}]]);
     f.emit({busy:true,preparing:true,framing:true,captureKind:'video',canRecord:false});
     assert(t.screenButton.hidden && t.modes.hidden);
-    assert.equal(t.framing.confirm.textContent,'Grabar');
+    assert.equal(t.framing.confirm.textContent,'Grabar solo 3D');
+    assert.match(t.framing.label.textContent,/Sin YouTube/);
     f.emit({preparing:false,framing:false,recording:true});
     assert(!t.indicator.hidden && !t.recordButton.hidden && !t.recordButton.disabled);
     assert.equal(t.indicator.textContent,'Detener');
@@ -201,6 +202,31 @@ test('phone video immediately offers a real recorder and a separate OS screen ac
     t.videoTab.click();assert(!t.recordButton.hidden && !t.screenButton.hidden);
     f.emit({canIncludeMenus:true});t.recordButton.click();
     assert.equal(starts.at(-1)[1],'monitors');assert(t.screenButton.hidden);
+    t.dispose();
+});
+
+test('native video always requests the window preview even when browser encoding is unavailable',()=>{
+    const f=fixture(), t=f.toolbar;
+    const requested=[];
+    f.window.smartTwinCamera={ready:false,prepare:(...args)=>requested.push(args)};
+    f.controller.prepareDeviceScreen=()=>f.calls.push('prepare');
+    f.emit({canPrepareScreen:true,canRecord:false,canIncludeMenus:false,recordingReason:'No MediaRecorder'});
+    t.videoTab.click();
+    assert(t.recordButton.disabled && !t.recordButton.hidden);
+    f.window.smartTwinCamera.ready=true;
+    f.emit({});
+    assert(t.soundRow.hidden && !t.fields.hidden && t.status.hidden && t.screenButton.hidden);
+    assert.equal(t.recordButton.textContent,'Preparar vídeo');
+    assert.match(t.hint.textContent,/sin audio/);
+    t.quality.value='uhd';
+    t.recordButton.click();
+    t.menusButton.click();
+    t.recordButton.click();
+    assert.deepEqual(requested,[[true,'uhd'],[false,'uhd']]);
+    assert(!f.calls.includes('start'));
+    f.emit({xr:true,canPrepareScreen:false,canRecord:true});
+    t.recordButton.click();
+    assert(f.calls.includes('start'));
     t.dispose();
 });
 

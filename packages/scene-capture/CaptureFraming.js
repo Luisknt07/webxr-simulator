@@ -84,13 +84,14 @@ export default class CaptureFraming {
         const photo=state.captureKind==='photo', size=state.size;
         const info=photo?'Foto PNG':'Vídeo '+(state.recordingFormat || '');
         const fallback=!photo && !state.isolatedTab && (state.withMenus || state.monitors);
-        const label=info+(size?' · ≈ '+size.width+' × '+size.height+' px':'')+
+        const canvasOnly=!photo && state.canPrepareScreen && !state.canIncludeMenus && !state.withMenus && !state.monitors;
+        const label=info+(canvasOnly?' · Sin YouTube':'')+(size?' · ≈ '+size.width+' × '+size.height+' px':'')+
             (fallback?' · Detén con Alt+Mayús+S o desde Cámara':'');
-        const button=(photo?'Tomar foto':'Grabar')+(document.pointerLockElement?' · Intro':'');
+        const button=(photo?'Tomar foto':canvasOnly?'Grabar solo 3D':'Grabar')+(document.pointerLockElement?' · Intro':'');
         if (this.caption.textContent!==button) {
             this.caption.textContent=button;
             this.icon.className='scene-capture-icon scene-capture-icon--'+(photo?'photo':'record');
-            this.confirm.setAttribute('aria-label',photo?'Tomar foto':'Iniciar grabación');
+            this.confirm.setAttribute('aria-label',photo?'Tomar foto':canvasOnly?'Grabar solo 3D sin YouTube':'Iniciar grabación');
         }
         if (this.label.textContent!==label) this.label.textContent=label;
         this.confirm.hidden=!state.framing;

@@ -45,6 +45,7 @@ export default class SceneCaptureToolbar {
         if (this.root) return this.root;
         this.root = this._element('div', 'scene-capture-toolbar'); this.root.setAttribute('role', 'toolbar'); this.root.setAttribute('aria-label', 'Capturar vista 3D');
         this.framing=new CaptureFraming(this);
+        if (this.window.smartTwinCamera) this._listen(this.window,'smarttwin-camera-change',()=>this.update(this.controller.getState()));
         this.kind='photo';
         this.selector=this._element('div','scene-capture-kind');
         this.selector.setAttribute('role','group');
@@ -168,8 +169,13 @@ export default class SceneCaptureToolbar {
             : this.controller.capturePhoto(this.mode,{manual:true,quality:this.photoQuality.value})));
         this._listen(this.recordButton, 'click', () => {
             const state = this.controller.getState();
-            // The system recorder owns its own start/stop. Only this button
-            // starts the in-app encoder, with a second gesture for framing.
+            if (this.nativeVideo) {
+                this._run(() => {
+                    this.controller.prepareDeviceScreen();
+                    this.window.smartTwinCamera.prepare(this.mode==='monitors',this.quality.value);
+                });
+                return;
+            }
             const mode = this.deviceScreen ? false : this.mode;
             this._run(() => state.recording || state.preparing ? this.controller.stopRecording() : this.controller.startRecording(this.quality.value, mode, {
                 tabSound:!!mode && this.tabSound, voices:!mode && !!this.voices, microphone:!!this.microphone
@@ -217,11 +223,14 @@ export default class SceneCaptureToolbar {
         if (this.epoch !== state.epoch) { this._clearDownload(); this.error = ''; this.epoch = state.epoch; this.mode = false; this.directOnly=false; this.microphone = this.voices = false;
             if (!state.busy && !state.blockedReason) this.previousMessage = state.message; }
         const photo = this.kind === 'photo';
-        // When the browser cannot share its tab, expose both independent actions.
+        // Native preview uses the composed Android window. Never silently
+        // substitute a canvas MP4 when the native channel isn't ready.
+        const native=this.nativeVideo=!!this.window.smartTwinCamera && !photo && state.canPrepareScreen && !state.xr && !state.busy;
+        const canRecord=native ? this.window.smartTwinCamera.ready && !state.blockedReason : state.canRecord;
         const offerScreen=state.canPrepareScreen && !state.xr && !state.busy &&
-            (!state.canIncludeMenus || (!photo && !state.canRecord && !!state.recordingReason && !state.blockedReason));
+            (native || !state.canIncludeMenus || (!photo && !state.canRecord && !!state.recordingReason && !state.blockedReason));
         const device=this.deviceScreen=!!offerScreen && (!photo || !this.directOnly);
-        const deviceVideo = device && !photo;
+        const deviceVideo = device && !photo && !native;
         const devicePhoto = device && photo;
 
         const modesAvailable=device || (state.canIncludeMenus && !offerScreen);
@@ -255,23 +264,24 @@ export default class SceneCaptureToolbar {
         const heading=deviceVideo ? 'Grabador de pantalla del dispositivo' : devicePhoto ? 'Captura del dispositivo' : 'Contenido';
         if(this.contentLabel.textContent!==heading) this.contentLabel.textContent=heading;
         this.selector.hidden = this.steps.hidden = !!state.busy;
-        this.fields.hidden = devicePhoto || !!state.busy || (!photo && !state.canRecord);
+        this.fields.hidden = devicePhoto || !!state.busy || (!photo && !canRecord);
         const photoLabel=device?'Foto':'Foto · PNG';
         if(this.photoTab.captureLabel.textContent!==photoLabel) this.photoTab.captureLabel.textContent=photoLabel;
         this.photoTab.setAttribute('aria-pressed',String(photo));
         this.videoTab.setAttribute('aria-pressed',String(!photo));
-        const videoLabel = 'Vídeo' + (state.canRecord && state.recordingFormat ? ' · ' + state.recordingFormat : '');
+        const videoLabel = native ? 'Vídeo · MP4' : 'Vídeo' + (state.canRecord && state.recordingFormat ? ' · ' + state.recordingFormat : '');
         if (this.videoTab.captureLabel.textContent !== videoLabel) this.videoTab.captureLabel.textContent = videoLabel;
         this.photoQuality.parentNode.hidden = !photo;
         this.micButton.hidden = !state.inRoom && !state.canNarrate;
-        this.soundRow.hidden = photo || !!state.busy || !state.canRecord || (!tabMode && !state.inRoom && !state.canNarrate);
+        this.soundRow.hidden = native || photo || !!state.busy || !state.canRecord || (!tabMode && !state.inRoom && !state.canNarrate);
         this.soundButton.hidden = !tabMode;
         this.roomButton.hidden = !!tabMode || !state.inRoom;
         for(const [button,value,label] of [[this.soundButton,this.tabSound,'Sonido'],[this.roomButton,this.voices,'Sala'],[this.micButton,this.microphone,'Mi voz']]){
             button.setAttribute('aria-pressed',String(!!value));
             if (button.textContent!==label) button.textContent=label;
         }
-        const hint = device ? (this.mode==='monitors'
+        const hint = native ? (this.mode==='monitors' ? 'Se ocultarán los menús.' : 'Se verán también los menús.') + ' MP4 sin audio, hasta la resolución de pantalla.'
+            : device ? (this.mode==='monitors'
             ? 'Se ocultarán los controles. Toca la esquina superior derecha para recuperarlos.'
             : 'La pantalla conservará los controles y los menús que abras.')
             : !this.mode ? 'Solo escena 3D en este dispositivo. Los vídeos web quedan fuera.'
@@ -281,8 +291,9 @@ export default class SceneCaptureToolbar {
         const note = !photo && state.inRoom && !(deviceVideo && state.canRecord) ? hint + ' Avisa a los participantes antes de grabar.' : hint;
         if (this.hint.textContent !== note) this.hint.textContent = note;
         const share = tabMode ? 'Comparte esta pestaña' + (!photo && this.tabSound ? ' con audio. ' : '. ') : '';
-        const steps = devicePhoto ? this._screenSteps(true) : deviceVideo
-            ? (state.canRecord ? 'Sin YouTube ni menús. Encuadra y confirma con «Grabar».' + (state.inRoom ? ' Avisa a los participantes.' : '') : 'Este navegador solo permite usar el grabador del dispositivo.')
+        const steps = native ? (canRecord ? 'Comprueba el monitor en la vista previa. Pulsa Grabar y luego Detener para guardar.' : 'Esperando la cámara de Android…')
+            : devicePhoto ? this._screenSteps(true) : deviceVideo
+            ? (state.canRecord ? 'Sin YouTube ni menús. Para incluirlos, usa «Preparar pantalla».' + (state.inRoom ? ' Avisa a los participantes.' : '') : 'Este navegador solo permite usar el grabador del dispositivo.')
             : share + (photo ? 'Encuadra y pulsa el icono de cámara.' : 'Pulsa el círculo para grabar y el cuadrado para detener.');
         if (this.steps.textContent !== steps) this.steps.textContent = steps;
         const recording = !!state.recording, preparing = !!state.preparing, stopping = state.phase === 'stopping', active = recording || preparing || stopping;
@@ -308,13 +319,13 @@ export default class SceneCaptureToolbar {
         this.photoButton.captureLabel.textContent = state.framing ? 'Encuadrando…' : state.photoPending ? 'Preparando…' : 'Preparar foto';
         this.recordButton.hidden = !active && (photo || (deviceVideo && !state.canRecord));
         this.actions.hidden = this.recordButton.hidden && this.photoButton.hidden && !state.photoPending;
-        this.recordButton.disabled = stopping || (!active && !state.canRecord);
-        this.quality.hidden = active || !state.canRecord;
-        this.quality.parentNode.hidden = photo || !state.canRecord;
-        this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : preparing ? 'Cancelar preparación' : recording ? 'Detener' : deviceVideo ? 'Grabar vídeo 3D' : 'Grabar vídeo';
+        this.recordButton.disabled = stopping || (!active && !canRecord);
+        this.quality.hidden = active || !canRecord;
+        this.quality.parentNode.hidden = photo || !canRecord;
+        this.recordButton.captureLabel.textContent = stopping ? 'Guardando…' : preparing ? 'Cancelar preparación' : recording ? 'Detener' : native ? 'Preparar vídeo' : deviceVideo ? 'Grabar vídeo 3D' : 'Grabar vídeo';
         this.recordButton.setAttribute('aria-label', recording ? 'Detener grabación del escenario' : this.recordButton.captureLabel.textContent);
         this.recordButton.setAttribute('aria-pressed', String(recording));
-        this.recordButton.title = preparing ? 'Cancelar antes de grabar.' : active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (tabMode === 'monitors' ? '3D con monitores.' : tabMode ? 'Pestaña con menús.' : 'Vista 3D sin vídeos web.') + ' Confirma el encuadre con Grabar. Pulsa Detener para guardar.';
+        this.recordButton.title = native ? 'Abrir la vista previa de Android' : preparing ? 'Cancelar antes de grabar.' : active ? 'Finalizar y descargar el vídeo.' : state.recordingReason || (tabMode === 'monitors' ? '3D con monitores.' : tabMode ? 'Pestaña con menús.' : 'Vista 3D sin vídeos web.') + ' Confirma el encuadre con Grabar. Pulsa Detener para guardar.';
         const photoIcon='scene-capture-icon scene-capture-icon--'+(devicePhoto?'screen':'photo');
         if (this.photoButton.firstElementChild.className!==photoIcon) this.photoButton.firstElementChild.className=photoIcon;
         if (devicePhoto) {
@@ -328,7 +339,7 @@ export default class SceneCaptureToolbar {
         this.cancelButton.captureLabel.textContent = state.photoPending ? 'Cancelar' : 'Descartar';
         this.cancelButton.setAttribute('aria-label', state.photoPending ? 'Cancelar la foto' : 'Descartar la grabación actual');
         this.cancelButton.disabled = stopping;
-        const text = this.error || ((devicePhoto || (deviceVideo && !state.canRecord)) ? state.blockedReason || '' : (state.transition && state.message) || state.blockedReason || ((state.message !== this.previousMessage || state.lastCapture) && state.message) || state.recordingReason || '');
+        const text = this.error || ((native || devicePhoto || (deviceVideo && !state.canRecord)) ? state.blockedReason || '' : (state.transition && state.message) || state.blockedReason || ((state.message !== this.previousMessage || state.lastCapture) && state.message) || state.recordingReason || '');
         if (this.status.textContent !== text) this.status.textContent = text;
         this.downloadLink.hidden = !this.url || state.busy;
         this.status.hidden = !text; this.status.title = text;

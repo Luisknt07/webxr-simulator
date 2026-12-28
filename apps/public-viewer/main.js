@@ -4,7 +4,9 @@ import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from './GalleryData.mjs';
 import {createWelcomeNavigation} from './WelcomeNavigation.mjs';
 import {connectExperienceHeader} from '../../packages/navigation-ui/ExperienceHeader.js';
 import {setMenuActionLabel} from '../../packages/navigation-ui/ExperienceMenu.js';
+import {connectAndroidCapture} from './AndroidCapture.mjs';
 
+connectAndroidCapture(window);
 const byId = id => document.getElementById(id);
 const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-header'),{
   brand:document.querySelector('.viewer-brand'),actions:document.querySelector('.header-actions'),
