@@ -5,6 +5,13 @@ const layers=require('./canvas-layers.cjs');
 // Lengths are metres, in board coordinates or in the scene. Shape outlines are
 // saved as ordinary vertices, so an older viewer can still display the drawing.
 const brushes = {marker:'Marcador',pencil:'Lápiz',brush:'Pincel',oil:'Óleo',highlight:'Resaltador',spray:'Aerosol'};
+const sculptTools={
+  raise:['Volumen','Levanta la superficie. Repite la pasada para añadir más volumen.'],
+  carve:['Tallar','Hunde el relieve siguiendo la orientación de la superficie.'],
+  smooth:['Suavizar','Suaviza los cambios de forma entre vértices vecinos.'],
+  grab:['Moldear','Sujeta una zona y arrastra para cambiar su silueta.'],
+  restore:['Restituir','Recupera la forma original por zonas sin borrar la pintura.']
+};
 const lines = {solid:'Continua',dash:'Guiones',dot:'Puntos',dashdot:'Trazo y punto'};
 const shapes = {free:'Libre',line:'Recta',arrow:'Flecha',rect:'Rectángulo',ellipse:'Elipse',triangle:'Triángulo',note:'Nota adhesiva'};
 const colors = ['#162731','#64748b','#ffffff','#1268b5','#159dcc','#0a9589','#239866','#8eb535',
@@ -35,8 +42,8 @@ const noteSize = [.46,.29];
 const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
 
 const flexible=brush=>['brush','oil','pencil','marker','highlight'].includes(brush);
-const minWidth=brush=>brush==='spray'||brush==='wall' ? .001:.0002;
-const maxWidth=brush=>brush==='spray' ? .24 : brush==='eraser' ? .12 : .04;
+const minWidth=brush=>brush==='sculpt' ? .01 : brush==='spray'||brush==='wall' ? .001:.0002;
+const maxWidth=brush=>brush==='sculpt' ? .4 : brush==='spray' ? .24 : brush==='eraser' ? .12 : .04;
 const widthAt=(stroke,index)=>stroke.widths?.[index]??stroke.width;
 // Project the contact across the stroke as the artist leans the tool.
 const leanedWidth=(width,degrees=0,brush)=>Math.max(minWidth(brush),Math.round(width*Math.cos(degrees*Math.PI/180)*10000)/10000);
@@ -62,6 +69,21 @@ function adjustedTip(brush,width,angle,key){
 }
 
 function validate(input,out) {
+  if(input.sculpt!==undefined||input.brush==='sculpt'){
+    const s=input.sculpt;
+    if(!s||s.version!==1||!out.surface||input.brush!=='sculpt'||typeof s.tool!=='string'||!Object.hasOwn(sculptTools,s.tool)||
+      !Number.isFinite(s.strength)||s.strength<.01||s.strength>1||
+      !Array.isArray(s.scale)||s.scale.length!==3||s.scale.some(n=>!Number.isFinite(n)||n<1e-6||n>1e6)||
+      !Number.isSafeInteger(s.model)||s.model<0||s.model>0xffffffff||
+      (s.tool==='grab'?(out.points.length!==1||!Array.isArray(s.drag)||s.drag.length!==3||
+        s.drag.some(n=>!Number.isFinite(n))||Math.hypot(...s.drag)>out.width*.501):s.drag!==undefined)||
+      ['paint','pressure','spread','widths','coating','finish','metalness','roughness','mirror','blend','mask','layerId'].some(k=>input[k]!==undefined))
+      throw Error('Operación de escultura no válida.');
+    out.sculpt={version:1,tool:s.tool,strength:s.strength,scale:s.scale.slice(),model:s.model};
+    if(s.drag)out.sculpt.drag=s.drag.slice();
+    out.brush='sculpt';out.line='solid';out.shape='free';
+    return;
+  }
   if(input.mirror!==undefined){
     if(input.mirror!==true||!out.boardId||input.shape==='note')throw Error('Simetría no válida.');
     out.mirror=true;
@@ -178,3 +200,4 @@ module.exports.pigments=pigments;
 module.exports.layers=layers;
 module.exports.coatings=coatings;
 module.exports.coatingFields=coatingFields;
+module.exports.sculptTools=sculptTools;

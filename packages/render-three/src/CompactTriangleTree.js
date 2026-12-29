@@ -86,6 +86,32 @@ function worldBoundsDistance(bounds, node, point, matrix) {
  * corner's offset in the index/position attribute. Clone it to retain it.
  */
 export default class CompactTriangleTree {
+  refitPositions(){
+    const {bounds:b,ranges,triangleOffsets,index,position}=this;
+    this.closed=undefined;
+    for(let node=this.nodeCount-1;node>=0;node--){
+      const j=node*6,start=ranges[node*2],count=ranges[node*2+1];
+      if(!count){
+        const right=start*6;
+        for(let k=0;k<3;k++){
+          b[j+k]=Math.min(b[j+6+k],b[right+k]);
+          b[j+k+3]=Math.max(b[j+9+k],b[right+k+3]);
+        }
+        continue;
+      }
+      let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+      for(let i=start;i<start+count;i++){
+        for(let k=triangleOffsets[i],end=k+3;k<end;k++){
+          const v=index?index.getX(k):k,x=position.getX(v),y=position.getY(v),z=position.getZ(v);
+          x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
+          x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
+        }
+      }
+      b[j]=x0;b[j+1]=y0;b[j+2]=z0;b[j+3]=x1;b[j+4]=y1;b[j+5]=z1;
+    }
+    this._setBox();
+  }
+
   constructor(geometryOrPosition, index, drawRange) {
     const input = source(geometryOrPosition, index, drawRange);
     this.position = input.position;

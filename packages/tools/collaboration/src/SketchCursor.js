@@ -192,7 +192,7 @@ export default class SketchCursor{
     // On flat paper use the painting footprint itself as a sight. Its major
     // axis is relative to the canvas, unaffected by left-handed toolbar flips.
     const nib=!panel.wall&&!w.pickingColor&&w.activePaint?.version===2&&panel.sheet?w.activePaint:null;
-    const precision=!!(kind==='erase'||w.pickingColor&&!panel.wall||nib);
+    const precision=!!(kind==='erase'||(w.pickingColor||w.sculpting)&&!panel.wall||nib);
     if(this.ring.hidden===precision)this.ring.hidden=!precision;
     if(el.hidden!==precision)el.hidden=precision;
     if(precision){
@@ -210,7 +210,8 @@ export default class SketchCursor{
     const visible=this.feedbackUntil>performance.now()&&panel.canAdjust(this.w.dom.activeElement);
     if(this.feedback.hidden===visible)this.feedback.hidden=!visible;
     if(visible){
-      const label=nib?.angle!=null?'Canto '+nib.angle+'° · '+Math.round(w.tipWidth*10000)/10+' mm':
+      const label=w.sculpting?Math.round(w.tipWidth*1000)+' mm · '+Math.round(w.sculpt.strength*100)+' %':
+        nib?.angle!=null?'Canto '+nib.angle+'° · '+Math.round(w.tipWidth*10000)/10+' mm':
         (panel.wall?'Muro '+panel.wallWidth:Math.round(w.tipWidth*10000)/10+' mm')+' · '+angle+'°';
       if(this.feedback.textContent!==label)this.feedback.textContent=label;
       const px=Math.min(this.win.innerWidth-119,Math.max(4,x-55)),py=y<98?y-43:y+22;

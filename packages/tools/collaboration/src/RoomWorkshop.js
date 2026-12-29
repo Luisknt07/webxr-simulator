@@ -1,4 +1,5 @@
 import BrushDynamics from './BrushDynamics.js';
+import {startSculpt,sampleSculpt,finishSculpt,cancelSculpt} from './SculptBrush.js';
 import Artwork from './Artwork.js';
 import WorkshopXRTools from './WorkshopXRTools.js';
 import WorkshopMeasure from './WorkshopMeasure.js';
@@ -28,6 +29,7 @@ export default class RoomWorkshop{
   this.pigment=null;this.paletteMix={a:'#f2c12e',b:'#1268b5',ratio:.5};
   this.eraser={width:.014,angle:0,opacity:.55,hardness:.45,whole:false};
   this.finish='tint';this.detail=.7;this.blend='normal';this.tipMode='natural';
+  this.sculpt={tool:'raise',width:.1,strength:.35};
   this.paper=sketch.papers[0];this.noteText='Nota';
   this.sessionItems = []; this.projectSurfaces = new Map();
   this.items=[];this.revision=-1;this.generation=0;this.mode='select';this.color='#1268b5';this.width=.008;this.grid=.1;this.depth=1;this.points=[];this.moving=new Map();this.visuals=new Map();this.queue=Promise.resolve();this.view=this.dom?new WorkshopView(this):null;this.stateName='room-workshop-'+(++serial);this.raycaster=new THREE.Raycaster();this.state={workshopTool:true,raycaster:false,controller:'both',captureSelect:true,consumeSelect:true,isInputActive:c=>this.gesture?.controller===c||this.meter.path.drag?.controller===c,onSelectStart:(_,c)=>this.press(c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
@@ -75,6 +77,30 @@ export default class RoomWorkshop{
   camera.quaternion.setFromEuler(e);
  }
  get surfacePainting(){return this.mode==='pen3d' && this.surfaceMode!==false;}
+ get sculpting(){return this.surfacePainting&&!!this.sculptActive&&!this.surfaceEraser;}
+ toggleClay(){
+  this.sculpt.clay=!this.sculpt.clay;
+  if(this.sculpt.clay&&!this.art.target){
+   const camera=this.ctx.camera;
+   const ray=new THREE.Ray(camera.getWorldPosition(new THREE.Vector3()),camera.getWorldDirection(new THREE.Vector3()));
+   this.art.target=this.view.ink.pick(ray,true)?.id;
+  }
+  this.changed();
+ }
+ setSculpt(tool){
+  if(!Object.hasOwn(sketch.sculptTools,tool))return;
+  if(this.mode!=='pen3d')this.setMode('pen3d');
+  if(this.mode!=='pen3d')return;
+  if(this.gesture)this.cancel();
+  this.pickingColor=false;this.surfaceEraser=false;this.surfaceMode=true;
+  this.sculptActive=true;this.sculpt.tool=tool;this.changed();
+ }
+ adjustSculpt(field,delta){
+  const s=this.sculpt;
+  if(field==='width')s.width=THREE.Math.clamp(Math.round((s.width+delta)*1000)/1000,.01,.4);
+  if(field==='strength')s.strength=THREE.Math.clamp(Math.round((s.strength+delta)*100)/100,.01,1);
+  this.changed();
+ }
  get erasing(){return this.mode==='erase'||this.surfacePainting&&this.surfaceEraser;}
  useEraser(surface=this.surfacePainting){
   if(!surface)return this.setMode('erase');
@@ -125,7 +151,7 @@ export default class RoomWorkshop{
  }
  setSurfaceMode(enabled){
   if(this.gesture)this.cancel();
-  this.surfaceMode=!!enabled;this.surfaceEraser=false;this.pickingColor=false;
+  this.surfaceMode=!!enabled;this.surfaceEraser=false;this.pickingColor=false;this.sculptActive=false;
   this.changed();
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
@@ -669,6 +695,7 @@ export default class RoomWorkshop{
  }
  setMode(mode){
   if(!this.allowsMode(mode))return;
+  this.sculptActive=false;
   this.maskTool=null;
   this.surfaceEraser=false;this.pickingColor=false;
   if(this.sketchPanel)this.sketchPanel.exploring=false;
@@ -791,7 +818,15 @@ export default class RoomWorkshop{
     const time=pointer.sampleTime,force=pointer.pressure;
     if(space){
      const ray=pointer.sketchRay;
-     if(g.surface && g.contact){
+     if(g.sculpt&&g.item.sculpt.tool!=='grab'){
+      const travel=ray.origin.distanceTo(next.origin)+ray.origin.distanceTo(g.contact.world)*ray.direction.distanceTo(next.direction);
+      const steps=Math.min(16,Math.ceil(travel/(g.item.width*.2)));
+      for(let i=1;i<steps;i++){
+       const t=1/(steps-i+1);
+       ray.origin.lerp(next.origin,t);ray.direction.lerp(next.direction,t).normalize();
+       sampleSculpt(this,g);
+      }
+     }else if(g.surface && g.contact){
       // Recast intermediate rays, never interpolate a line through the relief.
       const reach=ray.origin.distanceTo(g.contact.world);
       const travel=ray.origin.distanceTo(next.origin)+reach*ray.direction.distanceTo(next.direction);
@@ -818,11 +853,18 @@ export default class RoomWorkshop{
  // Keyboard edits apply to the next samples, including after a network
  // packet boundary. Shapes in progress have a single editable outline.
  get tipWidth(){
+  if(this.sculpting)return this.sculpt.width;
   const {width,angle}=this.erasing?this.eraser:{width:this.width,angle:this.brushTilt};
   return sketch.leanedWidth(width,this.ctx.vrMode?0:angle,this.erasing?'eraser':this.brush);
  }
  adjustTip(key){
   if(key===5)key=0;
+  if(this.sculpting){
+   if(!key){this.sculpt.width=.1;this.sculpt.strength=.35;this.changed();}
+   else if(key<3)this.adjustSculpt('width',key===1?-.005:.005);
+   else this.adjustSculpt('strength',key===3?-.05:.05);
+   return;
+  }
   if(this.erasing){
    const e=this.eraser;
    Object.assign(e,sketch.adjustedTip('eraser',e.width,e.angle,key));
@@ -878,6 +920,7 @@ export default class RoomWorkshop{
  }
  setBrush(brush){
   if(!Object.hasOwn(sketch.brushes,brush))return;
+  this.sculptActive=false;
   if(this.blend==='sfumato')this.blend='normal';
   this.surfaceEraser=false;this.pickingColor=false;
   this.brush=brush;this.brushTilt=0;
@@ -1008,6 +1051,7 @@ export default class RoomWorkshop{
   if(this.surfacePainting){
    const hit=this.surfaceHit(controller,true);
    if(!hit)return;
+   if(this.sculpting){this.art.target=hit.id;return startSculpt(this,controller,hit);}
    if(this.pickingColor&&!this.erasing){
     this.pickingColor=false;
     let color;
@@ -1075,6 +1119,7 @@ export default class RoomWorkshop{
   const g=this.gesture;
   if(!g||controller&&g.controller!==controller||g.finishing)return;
   g.finishing=true;
+  if(g.sculpt)return finishSculpt(this,g);
   if(g.id){
    try{
     if(g.sending)await g.sending;
@@ -1151,6 +1196,7 @@ export default class RoomWorkshop{
   if(g.points.length>=128||timed&&g.points.length>2&&performance.now()-g.lastCommit>400)this.flushStroke(g,true);
  }
  trackInk(g){
+  if(g.sculpt)return sampleSculpt(this,g);
   if(g.erase){
    if(g.surface)this.view.ink.eraseWhole(g,this.surfaceHit(g.controller));
    else this.eraseBoardAt(g);
@@ -1203,7 +1249,7 @@ export default class RoomWorkshop{
   });
   g.partSaved=true;
  }
- cancel(controller){this.meter.path.cancel(controller);this.endPanelGesture(controller,true);const g=this.gesture;if(!g||controller&&g.controller!==controller)return;this.gesture=null;if(g.id)this.releaseLock(g);if(this.view){this.view.previewInk(null);this.view.preview([]);this.view.cursor(null);this.view.sync(this.items,true);}}
+ cancel(controller){this.meter.path.cancel(controller);this.endPanelGesture(controller,true);const g=this.gesture;if(!g||controller&&g.controller!==controller)return;this.gesture=null;if(g.sculpt)cancelSculpt(this,g);if(g.id)this.releaseLock(g);if(this.view){this.view.previewInk(null);this.view.preview([]);this.view.cursor(null);this.view.sync(this.items,true);}}
  async finishMeasure(){
   if(!this.meter.active||this.measurePending)return;
   const area=this.mode==='area',dimension=this.mode==='dimensions';

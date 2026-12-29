@@ -54,6 +54,7 @@ export default class WorkshopXRTools {
     if(w.meter.active)return 'tape';
     if(w.erasing)return 'erase';
     if(w.activePaint?.flat!=null)return w.activePaint.kind;
+    if(w.sculpting)return 'brush';
     if(drawing(w.mode))return w.brush;
   }
   available(c){return valid(this.rows.find(d=>d.controller===owner(c)));}
@@ -201,7 +202,8 @@ export default class WorkshopXRTools {
     // A sample must not become a mark on the next frame of the same touch.
     if(!this.contact)this.sampled=false;
     if(this.sampled)return;
-    if(this.contactToken&&w.gesture?.surface&&this.contact?.id!==w.gesture.surface)this.contact=null;
+    const surface=w.gesture?.sculpt?w.gesture.item.surface:w.gesture?.surface;
+    if(this.contactToken&&surface&&this.contact?.id!==surface)this.contact=null;
     if(!this.contact&&this.contactToken){
       const token=this.contactToken;this.contactToken=null;
       w.release(token);return;
@@ -471,6 +473,16 @@ export default class WorkshopXRTools {
       else if(m.summary)d.fillText(m.summary,512,631,920);
     }else{
       row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],layer&&['layers','Capas',()=>{w.selectedId=board.id;if(!w.maskTool)changeMode('draw');this.page='layers';}],board&&['pigments','Pintura',()=>{changeMode('draw');this.page='pigments';}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>w.setMode('pen3d'),w.mode==='pen3d'&&!w.erasing],['erase','Borrar',()=>w.useEraser(),w.erasing]].filter(Boolean));
+      if(w.sculpting){
+        const s=w.sculpt;
+        const buttons=Object.entries(sketch.sculptTools).map(([key,[label]])=>['sculpt-'+key,label,()=>w.setSculpt(key),s.tool===key]);
+        row(200,buttons.slice(0,3));row(292,buttons.slice(3));
+        row(384,[['size-','− 5 mm',()=>w.adjustSculpt('width',-.005)],['size','Diámetro '+Math.round(s.width*1000)+' mm',()=>w.adjustTip(5)],['size+','+ 5 mm',()=>w.adjustSculpt('width',.005)]]);
+        row(476,[['force-','− 5 %',()=>w.adjustSculpt('strength',-.05)],['force','Fuerza '+Math.round(s.strength*100)+' %',()=>w.adjustTip(5)],['force+','+ 5 %',()=>w.adjustSculpt('strength',.05)]]);
+        row(568,[['surface','Volver a pintar',()=>w.setSurfaceMode(true)],['clay','Arcilla',()=>w.toggleClay(),!!s.clay],['art-save','Guardar copia',async()=>{await w.art.save();w.studio.message('Copia guardada.');}]]);
+        row(726,[['undo','Deshacer',()=>w.undoInk()],['redo','Rehacer',()=>w.redoInk()],['put','Soltar',()=>{this.close();w.setMode('select');}],['use','Usar',()=>this.close(),true]],84);
+        this.menu.material.map.needsUpdate=true;return;
+      }
       row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&!w.erasing&&!note&&w.brush===key]));
       if(w.erasing){
         const e=w.eraser;
@@ -482,7 +494,7 @@ export default class WorkshopXRTools {
         }
       }else{
       if(w.surfacePainting){
-        row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)],
+        row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['sculpt','Esculpir',()=>w.setSculpt(w.sculpt.tool)],['air','En el aire',()=>w.setSurfaceMode(false)],
           ['materials','Material · '+sketch.coatings[w.coating?.kind||'plain'].label,()=>tab('materials')]]);
         row(384,Object.entries(sketch.finishes).map(([key,f])=>[key,f.label,()=>w.setFinish(key),w.finish===key]));
       }else{

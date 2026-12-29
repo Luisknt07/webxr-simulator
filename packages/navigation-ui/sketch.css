@@ -35,6 +35,18 @@ body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cur
 .st-sketch .sk-tabs{padding:3px;background:#051922;border-radius:12px;gap:3px}
 .st-sketch .sk-tabs button:not([aria-pressed=true]){background:transparent}
 .st-sketch .sk-space{margin-top:7px}
+.st-sketch .sk-sculpt{background:#071e28;margin-top:8px;padding:8px;border-radius:12px}
+.st-sketch .sk-sculpt-tools{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.st-sketch .sk-sculpt-tools button{grid-column:span 2;flex-direction:column;min-height:53px;font-size:11px;font-weight:600;gap:3px}
+.st-sketch .sk-sculpt-tools button:nth-child(n+4){grid-column:span 3;flex-direction:row;min-height:40px;gap:6px}
+.st-sketch .sk-sculpt .sk-hint{min-height:2.7em;margin:9px 0 4px}
+.st-sketch .sk-sculpt .sk-range{display:grid;grid-template-columns:60px 1fr 56px}
+.st-sketch .sk-sculpt input{width:100%;margin:0}
+.st-sketch .sk-sculpt output{text-align:right}
+.st-sketch .sk-sculpt .sk-row{margin-top:10px}
+.st-sketch .sk-sculpt .sk-row button{padding-inline:3px;font-size:12px}
+.st-sketch .sk-sculpt [aria-label="Ver original"]{touch-action:none;user-select:none;-webkit-touch-callout:none}
+@media(pointer:coarse){.st-sketch .sk-sculpt .sk-shortcuts{display:none}}
 .st-sketch .sk-layers{background:#071e28;border-radius:12px;margin-top:6px;padding:4px}
 .st-sketch .sk-layer-title button:first-child{justify-content:flex-start;background:transparent;padding:0 6px}
 .st-sketch .sk-layer-title button:first-child svg{color:var(--sk-mint)}

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import schema from '../shared/workshop.cjs';
 import {exportPainting, exportSculpture} from './ArtworkExport.js';
 import landscape from './LandscapeStudy.js';
+import {modelStamp,sculptureOf} from './SculptMesh.js';
 
 // One transaction per copy. The catalogue reads keys only, even for large sculptures.
 let database;
@@ -153,9 +154,13 @@ export default class Artwork {
     if(g!==w.generation||w.gesture||w.disposed)throw Error('Termina el trazo antes de guardar.');
     const board=w.items.find(i=>i.id===target&&i.canvasFormat);
     const strokes=w.items.filter(i=>i.kind==='stroke'&&(board?i.boardId===target:i.surface===target));
-    if(!target||!board&&!strokes.length)throw Error('Elige un lienzo o pinta una superficie primero.');
+    if(!target||!board&&!strokes.length)throw Error('Elige un lienzo o modifica una escultura primero.');
     const mesh=!board&&w.view.ink.targets.get(target);
     if(!board&&!mesh)throw Error('Vuelve a la sala de la escultura.');
+    if(!board&&(w.view.ink.comparing||strokes.some(s=>s.sculpt)&&!sculptureOf(mesh)))
+      throw Error('Vuelve a la forma esculpida antes de guardar.');
+    if(!board&&strokes.some(s=>s.sculpt&&s.sculpt.model!==modelStamp(sculptureOf(mesh)?.base||mesh.geometry)))
+      throw Error('La malla cambió. Abre la escultura original antes de guardar.');
     return {target,board,strokes,title:board?.label||titleFor(mesh),scope:scope(w)};
   }
   async save(target=this.current(),name=''){
@@ -171,7 +176,7 @@ export default class Artwork {
   }
   async original(target){
     const w=this.w,g=w.generation,revision=w.revision;
-    if(w.roomId||!w.items.some(i=>i.surface===target))throw Error('Elige una escultura pintada en el taller individual.');
+    if(w.roomId||!w.items.some(i=>i.surface===target))throw Error('Elige una escultura modificada en el taller individual.');
     await this.save(target);
     if(g!==w.generation||revision!==w.revision||w.gesture)throw Error('La obra cambió. Se conservó la pintura.');
     await w.send('open-artwork',{strokes:[],target});
@@ -186,6 +191,9 @@ export default class Artwork {
     if(!board){
       w.view.ink.collect();
       if(!w.view.ink.targets.has(target))throw Error('No se encontró la malla original de esta copia.');
+      const mesh=w.view.ink.targets.get(target);
+      if(strokes.some(s=>s.sculpt&&s.sculpt.model!==modelStamp(sculptureOf(mesh)?.base||mesh.geometry)))
+        throw Error('La malla cambió. Se conserva la obra actual.');
       if(w.items.some(i=>i.surface===target))await this.save(target,'Antes de abrir '+key[3]);
     }
     if(g!==w.generation)return;
@@ -194,7 +202,8 @@ export default class Artwork {
     const result=await w.send('open-artwork',{board:board&&{...board,label:key[3]+' · copia'},strokes,target,pose});
     if(g!==w.generation)return;
     if(board)this.focus(result.id);
-    else{this.target=target;w.setMode('pen3d');w.setSurfaceMode(true);}
+    else{this.target=target;w.setMode('pen3d');w.setSurfaceMode(true);
+      if(strokes.at(-1)?.sculpt)w.setSculpt(strokes.at(-1).sculpt.tool);}
   }
   async download(target=this.current(),name=''){
     const w=this.w,data=await this.snapshot(target);

@@ -1321,6 +1321,152 @@ test('the sculpture eraser masks older paint on one object and preserves a new o
  }finally{w.dispose();}
 });
 
+test('sculpting the painted mesh refits ray hits and pigment and preserves the original through undo, redo and comparison',async()=>{
+ const {w,root}=fixture();
+ const base=new THREE.PlaneBufferGeometry(1,1,40,40),mesh=new THREE.Mesh(base,new THREE.MeshStandardMaterial());
+ const ray=(x=0)=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
+ const begin=(x=0)=>w.pointerStroke(null,ray(x),{pointerType:'mouse'},true);
+ const commit=async draw=>{await draw.end(false);await w.queue;w.tick();};
+ const center=()=>mesh.geometry.attributes.position.getZ(840);
+ const tangents=new Float32Array(base.attributes.position.count*4);
+ for(let i=0;i<tangents.length;i+=4){tangents[i]=1;tangents[i+3]=-1;}
+ base.setAttribute('tangent',new THREE.BufferAttribute(tangents,4));
+ root.add(mesh);
+ try{
+  w.setMode('pen3d');w.setBrush('marker');w.setCoating('gold');
+  await commit(begin());
+  const ink=w.view.ink,layer=w.view.nodes.get(w.captureDrawings()[0].id).node;
+  w.setSculpt('raise');
+  const draw=begin();w.tick();
+  assert.notEqual(mesh.geometry,base);assert(center()>0);
+  const {getGeometryTree}=require('../../packages/render-three/src/GeometryAcceleration.js');
+  const tree=getGeometryTree(mesh.geometry);
+  const preview=center();
+  await commit(draw);
+  const raised=center(),s=w.captureDrawings()[1];
+  assert(Math.abs(mesh.geometry.attributes.tangent.getZ(841))>.001);
+  assert.equal(mesh.geometry.attributes.tangent.getW(841),-1);assert.equal(base.attributes.tangent.getZ(841),0);
+  assert.equal(raised,preview);assert.equal(base.attributes.position.getZ(840),0);
+  assert.equal(s.sculpt.tool,'raise');
+  assert.deepEqual(schema.savedItem(JSON.parse(JSON.stringify(s))).sculpt,s.sculpt);
+  const patch=layer.children[0].geometry;
+  assert(patch.attributes.restPosition);
+  assert(patch.attributes.position.array.some((n,i)=>i%3===2&&n>0));
+  const hit=ink.pick(ray());
+  assert(Math.abs(hit.world.z-raised)<1e-6);assert(Math.abs(hit.local[2])<1e-6);
+  w.toggleClay();ink.tick();assert(ink.clay.visible);assert(!layer.visible);
+  assert.equal(ink.clay.geometry,mesh.geometry);assert.notEqual(ink.clay.material,mesh.material);
+  ink.comparing=true;ink.tick();assert.equal(mesh.geometry,base);assert.equal(layer.visible,false);
+  assert(!ink.clay.visible);w.toggleClay();
+  ink.comparing=false;ink.tick();assert.equal(center(),raised);assert.equal(layer.visible,true);
+  w.setSculpt('raise');await commit(begin());
+  assert.equal(getGeometryTree(mesh.geometry),tree);
+  assert(Math.abs(tree.box.max.z-center())<1e-6&&center()>raised);
+  await w.undoInk();w.tick();assert.equal(center(),raised);
+  await w.undoInk();w.tick();assert.equal(mesh.geometry,base);
+  await w.redoInk();w.tick();assert.equal(center(),raised);
+  w.setSculpt('smooth');await commit(begin());assert(center()>0&&center()<raised);
+  w.setSculpt('restore');w.sculpt.strength=1;await commit(begin());assert(Math.abs(center())<1e-7);
+  w.setSculpt('carve');await commit(begin());assert(center()<0);
+  w.setSculpt('grab');
+  const before=mesh.geometry.attributes.position.array.slice();
+  const motion=()=>{const d=begin();d.move(ray(.03),{pointerType:'mouse'});w.tick();return d;};
+  const cancel=motion();assert(mesh.geometry.attributes.position.getX(840)>.001);
+  await cancel.end(true);w.tick();assert.deepEqual(mesh.geometry.attributes.position.array,before);
+  await commit(motion());assert(mesh.geometry.attributes.position.getX(840)>.001);
+  for(const patch of [{tool:'__proto__'},{model:-1},{strength:1.1},{scale:[0,1,1]},{version:2},{tool:'grab',drag:[2,0,0]}])
+   assert.throws(()=>schema.item({...s,sculpt:{...s.sculpt,...patch}}));
+  w.view.clear();assert.equal(mesh.geometry,base);
+ }finally{w.dispose();mesh.material.dispose();base.dispose();}
+});
+
+test('sculpting moves UV seam duplicates together and leaves a nearby disconnected surface unchanged',()=>{
+ const SculptMesh=require('../../packages/tools/collaboration/src/SculptMesh.js').default;
+ const front=new THREE.PlaneBufferGeometry(1,1,10,10).toNonIndexed().attributes.position.array;
+ const both=new Float32Array(front.length*2);both.set(front);both.set(front,front.length);
+ for(let i=front.length+2;i<both.length;i+=3)both[i]=-.001;
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(both,3));
+ const mesh=new THREE.Mesh(g),edit=new SculptMesh(mesh);
+ try{
+  const action={id:'model',sculpt:{tool:'raise',scale:[1,1,1],model:edit.stamp,strength:.8},
+   width:.32,points:[[0,0,0]],faces:[89]};
+  edit.sync([{...action,id:'other',sculpt:{...action.sculpt,model:edit.stamp^1}}]);
+  assert.deepEqual(edit.copy.attributes.position.array,both);
+  edit.sync([action]);
+  const copy=edit.copy.attributes.position.array,heights=[];
+  for(let i=0;i<front.length;i+=3)if(!front[i]&&!front[i+1])heights.push(copy[i+2]);
+  assert(heights.length>1&&heights[0]>0);assert.equal(new Set(heights).size,1);
+  assert.deepEqual(copy.slice(front.length),both.slice(front.length));
+  edit.sync([]);assert.deepEqual(copy,both);
+ }finally{edit.dispose();g.dispose();mesh.material.dispose();}
+});
+
+test('sculpting across packets is one undo step and blocked on an incompatible replacement mesh',async()=>{
+ const {w,root}=fixture();
+ const base=new THREE.PlaneBufferGeometry(1,1,60,60),mesh=new THREE.Mesh(base,new THREE.MeshStandardMaterial());
+ const other=new THREE.PlaneBufferGeometry(1,1,24,24);
+ const ray=x=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
+ root.add(mesh);
+ try{
+  w.setSculpt('raise');w.sculpt.width=.028;w.sculpt.strength=.1;
+  const draw=w.pointerStroke(null,ray(-.45),{pointerType:'mouse'},true);
+  for(let i=1;i<=150;i++)draw.move(ray(-.45+.006*i),{pointerType:'mouse'});
+  await draw.end(false);await w.queue;w.tick();
+  const saved=w.captureDrawings(),positions=mesh.geometry.attributes.position.array.slice();
+  assert(saved.length>=2);assert.equal(new Set(saved.map(s=>s.strokeGroup)).size,1);
+  await w.undoInk();w.tick();assert.equal(mesh.geometry,base);assert.equal(w.captureDrawings().length,0);
+  await w.redoInk();w.tick();assert.deepEqual(mesh.geometry.attributes.position.array,positions);
+  mesh.geometry=other;w.view.ink.collected=false;w.tick();
+  assert.equal(mesh.geometry,other);assert.equal(w.view.ink.edits.size,0);
+  await assert.rejects(w.art.snapshot(saved[0].surface));
+  mesh.geometry=base;w.view.ink.collected=false;w.tick();
+  assert.deepEqual(mesh.geometry.attributes.position.array,positions);
+ }finally{w.dispose();mesh.material.dispose();base.dispose();other.dispose();}
+});
+
+test('sculpting by direct XR contact commits on lift, grabs in depth and cancels on tracking loss',async()=>{
+ const f=fixture(),{w,root}=f,hand=trackWorkshopHand(f);
+ const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1,40,40),new THREE.MeshStandardMaterial());
+ try{
+  hand.grip.position.set(.08,1.4,-.4);
+  w.setSculpt('grab');w.xrTools.bind(hand.controller);w.tick();
+  const tip=w.xrTools.tip(hand.controller);
+  mesh.position.copy(tip);root.add(mesh);w.view.ink.collected=false;w.tick();
+  assert(w.gesture?.sculpt&&w.gesture.controller.userData.xrDirectTouch);
+  hand.grip.position.z+=.01;w.tick();w.tick();
+  assert(mesh.geometry.attributes.position.getZ(840)>.001);
+  hand.grip.position.z+=.06;w.tick();await w.queue;w.tick();
+  assert(!w.gesture);
+  const [s]=w.captureDrawings();assert.equal(s.sculpt.tool,'grab');assert(s.sculpt.drag[2]>.009);
+  const before=mesh.geometry.attributes.position.array.slice();
+  w.setSculpt('raise');hand.grip.position.z-=.07;w.tick();w.tick();
+  assert(w.gesture?.sculpt);
+  hand.controller.userData.xrHandContact.valid=false;w.tick();
+  assert(!w.gesture);assert.deepEqual(mesh.geometry.attributes.position.array,before);
+  assert.equal(w.captureDrawings().length,1);
+ }finally{w.dispose();mesh.geometry.dispose();mesh.material.dispose();}
+});
+
+test('sculpting wrist controls share diameter, force, reset and paint mode with desktop',()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const hand=trackWorkshopHand(f);
+  w.xrTools.open('sketch');w.tick();
+  const press=key=>{
+   const r=w.xrTools.regions.find(r=>r.key===key);assert(r,key);
+   w.controlPress({object:w.xrTools.menu,uv:{x:(r.x+r.width/2)/1024,y:1-(r.y+r.height/2)/832}},hand.controller);
+  };
+  press('pen3d');press('sculpt');
+  for(const key of Object.keys(schema.sketch.sculptTools)){
+   press('sculpt-'+key);assert.equal(w.sculpt.tool,key);assert(w.sculpting);
+  }
+  press('size+');press('force-');assert.equal(w.sculpt.width,.105);assert.equal(w.sculpt.strength,.3);
+  press('clay');assert(w.sculpt.clay);
+  w.adjustTip(5);assert.equal(w.sculpt.width,.1);assert.equal(w.sculpt.strength,.35);
+  press('surface');assert(w.surfacePainting&&!w.sculpting);
+ }finally{w.dispose();}
+});
+
 test('surface finishes snapshot the coating, keep the original, and replay masks for normal export',async()=>{
  const {w,root}=fixture();
  const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshStandardMaterial());

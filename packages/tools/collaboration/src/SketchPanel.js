@@ -37,7 +37,7 @@ const icons={
 const svg='http://www.w3.org/2000/svg';
 function icon(parent,name) {
   const doc=parent.ownerDocument,node=doc.createElementNS(svg,'svg'),path=doc.createElementNS(svg,'path');
-  node.setAttribute('viewBox','0 0 24 24');node.setAttribute('aria-hidden','true');path.setAttribute('d',icons[name]);
+  node.setAttribute('viewBox','0 0 24 24');node.setAttribute('aria-hidden','true');path.setAttribute('d',icons[name]||name);
   node.appendChild(path);parent.appendChild(node);
 }
 function add(root,tag,cls,label){
@@ -183,7 +183,41 @@ export default class SketchPanel {
     this.spaces=add(this.panel,'div','sk-row sk-tabs sk-space');
     this.layers=mountLayers(this,{add,button,range,pressed});
     this.surfaceButton=button(this.spaces,'Superficie',()=>workshop.setSurfaceMode(true));
+    this.sculptButton=button(this.spaces,'Esculpir',()=>workshop.setSculpt(workshop.sculpt.tool));
     this.airButton=button(this.spaces,'En el aire',()=>workshop.setSurfaceMode(false));
+    this.sculptBox=add(this.panel,'section','sk-sculpt');
+    const sculptTools=add(this.sculptBox,'div','sk-sculpt-tools');
+    const sculptIcons={
+      raise:'M2 17h3c3 0 2-10 7-10s4 10 7 10h3M12 1v3m-2-1 2-2 2 2',
+      carve:'M2 7h3c3 0 2 10 7 10s4-10 7-10h3M12 3v8m-3-3 3 3 3-3',
+      smooth:'M2 7l4-3 4 5 5-6 3 4 4-2M2 16q5-4 10 0t10 0',
+      grab:icons.move,restore:icons.undo
+    };
+    const toolButtons=Object.entries(sketch.sculptTools).map(([key,[label,hint]])=>{
+      const b=button(sculptTools,label,()=>workshop.setSculpt(key));
+      icon(b,sculptIcons[key]);
+      b.prepend(b.lastChild);b.dataset.sculpt=key;b.title=hint;
+      return b;
+    });
+    const help=add(this.sculptBox,'p','sk-hint');
+    const size=range(this.sculptBox,'Diámetro',10,400,5,n=>{workshop.sculpt.width=n/1000;this.sync();});
+    const power=range(this.sculptBox,'Fuerza',1,100,1,n=>{workshop.sculpt.strength=n/100;this.sync();});
+    const sculptKeys=add(this.sculptBox,'div','sk-shortcuts');
+    for(const [key,label] of [['1 / 2','Tamaño'],['3 / 4','Fuerza'],['5','Reiniciar']]){
+      const line=add(sculptKeys,'span');add(line,'kbd','',key);line.append(label);
+    }
+    this.sculptActions=add(this.sculptBox,'div','sk-row');
+    button(this.sculptActions,'Pintar',()=>workshop.setSurfaceMode(true),'brush',true);
+    const clay=button(this.sculptActions,'Arcilla',()=>workshop.toggleClay());
+    clay.title='Inspecciona el relieve con luz lateral. La copia conserva sus materiales.';
+    this.syncSculpt=()=>{
+      const s=workshop.sculpt;
+      pressed(clay,!!s.clay);
+      this.status.textContent=sketch.sculptTools[s.tool][0];
+      for(const b of toolButtons)pressed(b,b.dataset.sculpt===s.tool);
+      help.textContent=sketch.sculptTools[s.tool][1];
+      size(Math.round(s.width*1000),' mm');power(Math.round(s.strength*100),' %');
+    };
     this.rubber=add(this.panel,'div','sk-rubber');
     const eraseModes=add(this.rubber,'div','sk-row sk-tabs');
     const rubber=workshop.eraser;
@@ -288,8 +322,9 @@ export default class SketchPanel {
       this.sync();
     });
     this.sampleCoat.title='Toca una zona para tomar su color de base sin pintura ni reflejos.';
-    const original=button(controls,'Ver original',()=>{});
-    original.title='Mantén pulsado para ocultar la pintura de superficies';
+    const original=this.original=button(controls,'Ver original',()=>{});
+    this.paintActions=controls;
+    original.title='Mantén pulsado para ver la forma y el color originales';
     const compare=on=>{
       workshop.view.ink.comparing=on;pressed(original,on);
       this.root.classList.toggle('sk-comparing',on);
@@ -431,11 +466,11 @@ export default class SketchPanel {
       study.hidden=!!w.roomId;
       targets.replaceChildren();
       for(const [id,title] of art.targets())add(targets,'option','',title).value=id;
-      if(!targets.length)add(targets,'option','','Crea un lienzo o pinta una superficie').value='';
+      if(!targets.length)add(targets,'option','','Crea un lienzo o modifica una escultura').value='';
       const current=art.current();
       if(current&&[...targets.options].some(o=>o.value===current))targets.value=current;
       targets.onchange();restore.disabled=true;
-      message.textContent='El PNG conserva la proporción. El GLB incluye la malla y la pintura.';
+      message.textContent='El PNG conserva la proporción. El GLB incluye la forma esculpida y la pintura.';
       try{await list();}catch(_){message.textContent='No se pudo abrir la biblioteca local. Puedes descargar la obra.';}
     };
   }
@@ -536,13 +571,15 @@ export default class SketchPanel {
     this.tools.querySelector('[data-sketch=note]').hidden=w.mode==='pen3d';
     this.drawButton.hidden=wall;
     this.status.textContent=wall?'Aerosol · Muro':erasing?(w.surfacePainting?'Borrador 3D':'Borrador'):note?'Nota':sketch.brushes[w.brush];
-    this.modes.hidden=wall;this.tools.hidden=wall||erasing;this.done.hidden=wall;
+    const sculpt=!wall&&w.sculpting;
+    this.modes.hidden=wall;this.tools.hidden=wall||erasing||sculpt;this.done.hidden=wall;
+    this.sculptBox.hidden=!sculpt;
     this.tabs[0].querySelector('span').textContent=w.selected()?.canvasFormat?'Lienzo':'Pizarra';
     this.tabs.forEach((el,i)=>pressed(el,this.artBox.hidden&&['draw','pen3d','erase'][i]===(erasing?'erase':w.mode)));
     if(!this.artBox.hidden){this.status.textContent='Lienzos y esculturas';return;}
     this.layers(wall||w.mode==='pen3d');
     this.brush();this.shape();this.line();
-    this.noteBox.hidden=!note;this.style.hidden=erasing||note;
+    this.noteBox.hidden=!note;this.style.hidden=erasing||note||sculpt;
     this.spaces.hidden=wall||erasing||w.mode!=='pen3d';
     this.toggleHint.hidden=wall||w.mode==='pen3d'&&!w.surfacePainting;
     this.rotateHint.hidden=wall||w.activePaint?.angle==null;
@@ -564,16 +601,24 @@ export default class SketchPanel {
     this.tipMode.value=w.tipMode;
     this.assist.hidden=!!(wall||this.sheet||this.exploring||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId));
     this.blend.value=w.blend;pressed(this.picker,!!w.pickingColor);
-    this.material.hidden=wall||erasing||!w.surfacePainting;
+    this.material.hidden=wall||erasing||!w.surfacePainting||sculpt;
+    const actions=sculpt?this.sculptActions:this.paintActions;
+    if(this.original.parentElement!==actions)actions.append(this.original);
     if(!this.material.hidden)this.syncCoat();
-    pressed(this.surfaceButton,w.surfacePainting);pressed(this.airButton,!w.surfacePainting);
+    pressed(this.surfaceButton,w.surfacePainting&&!sculpt);pressed(this.airButton,!w.surfacePainting);
+    pressed(this.sculptButton,sculpt);
     this.tools.querySelector('.sk-shape').hidden=w.surfacePainting;
     this.style.firstChild.hidden=wall||w.surfacePainting;
     this.depthRow.hidden=wall||w.mode!=='pen3d'||w.surfacePainting;
     this.depth(w.depth,' m');
-    this.palette.hidden=erasing;this.color.parentElement.hidden=erasing;
+    this.palette.hidden=erasing||sculpt;this.color.parentElement.hidden=erasing||sculpt;
     this.undo.hidden=this.redo.hidden=wall;this.apply.disabled=this.remove.disabled=!w.note;
     this.undo.parentElement.hidden=wall;
+    if(sculpt){
+      this.syncSculpt();
+      this.tip.textContent='Arrastra sobre la figura. Gira con el botón derecho o usa Moverme. Guarda una copia desde Obras.';
+      return;
+    }
     if(this.text.value!==w.noteText)this.text.value=w.noteText;
     const color=note?w.paper:w.color;
     this.color.value=color;this.hex.textContent=color.toUpperCase();

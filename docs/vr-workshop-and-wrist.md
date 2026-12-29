@@ -248,6 +248,24 @@ En **Taller → Lienzos y esculturas** o **Sketch → Obras**, selecciona un tam
 
 Para retocar una figura elige **Lápiz 3D → Superficie**. En RV abre **Obras** en el menú de Sketch. Acerca la punta del pincel al relieve y levántala para terminar. La anchura del óleo, el pincel y el lápiz responde a una estimación del contacto de la punta. Para el aerosol usa el gatillo o el gesto de selección. El modo **En el aire** conserva los trazos espaciales por separado.
 
+#### Esculpir en el taller
+
+Acércate al Ángel y abre **Taller → Sketch → Lápiz 3D → Esculpir**. Cada pasada mueve los vértices de una copia de trabajo. La pintura y los borrados siguen la superficie. Para probarlo, pinta una franja sobre un ala, elige **Moldear** y arrastra esa zona.
+
+| Herramienta | Uso |
+| --- | --- |
+| Volumen | Añade relieve. Repite la pasada para aumentarlo. |
+| Tallar | Hunde la zona que tocas. |
+| Suavizar | Integra el relieve con los vértices vecinos. |
+| Moldear | Sujeta y tira del contorno. El movimiento sigue la superficie conectada. |
+| Restituir | Recupera progresivamente la forma de origen en la zona que tocas. Conserva la pintura. |
+
+Usa **1 / 2** para reducir o ampliar el diámetro y **3 / 4** para bajar o subir la fuerza. **5** restablece 100 mm y 35 %. Ajusta antes de iniciar la pasada. **Ctrl + Z** deshace y **Ctrl + Y** rehace. En pantallas pequeñas minimiza Sketch para disponer de más espacio. En RV elige la herramienta en la muñeca, pulsa **Usar**, toca con la punta y sepárala para terminar.
+
+Activa **Arcilla** para revisar los volúmenes con luz lateral. Mantén pulsado **Ver original** para comparar la geometría y el color. Vuelve a **Pintar** para retocar. En **Obras**, **Guardar copia** conserva la versión editable en este navegador. **Descargar** exporta la forma actual y el material a GLB, incluso si estás inspeccionando la vista de arcilla.
+
+Trabaja sobre una malla estática. Se conservan los triángulos y las coordenadas de textura. Si apenas hay vértices bajo el cursor, aumenta el diámetro. Los movimientos que podrían invertir caras se reducen automáticamente. Revisa los pliegues finos desde varios ángulos porque aún pueden cruzarse superficies cercanas. Para abrir la copia editable necesitas la misma malla de origen.
+
 #### Acabados y retoques del Ángel
 
 En **Taller → Sketch → Lápiz 3D → Superficie**, elige el pincel y prueba un material. **Oro** simula un dorado pulido, **Bronce** añade pátina en las zonas oscuras, **Esmalte** da un brillo cerámico y **Piedra** incluye poros y vetas. **Libre** conserva el color actual y recupera el acabado de tinte. Cada ajuste afecta a las próximas pinceladas.
@@ -276,7 +294,7 @@ Elige **Libre** en la pizarra o el lienzo. Para pintar una escultura usa **Lápi
 - **Aerosol.** Ajusta **Abanico** hasta 240 mm. Una pasada rápida deja una veladura y las pasadas lentas o mantener la boquilla quieta acumulan color. Con el botón pulsado, la rueda regula la apertura. En RV acerca la boquilla para concentrar el chorro y aléjala para cubrir más superficie. El gatillo regula el caudal si es analógico.
 
 - **Guardar copia** crea una versión editable en este navegador para la sala y el proyecto actuales. Abre las versiones en modo individual desde **Mis copias**. Al recuperar una escultura se guarda primero la pintura que tenga en ese momento.
-- **Guardar y volver al original** guarda la pintura de la superficie seleccionada antes de retirarla. El archivo original permanece intacto.
+- **Guardar y volver al original** guarda el modelado y la pintura de la superficie seleccionada antes de restaurar la figura. El archivo original permanece intacto.
 - **Descargar PNG** genera una imagen plana de hasta 4096 píxeles por el lado largo. **Descargar escultura** genera un GLB de la malla elegida con el color y la pintura integrados. Utiliza una malla estática con un material y coordenadas UV sin solapamientos. La resolución depende de la textura y del dispositivo, hasta 4096 por lado. El GLB no incluye los objetos vecinos, los trazos en el aire ni el historial de edición.
 - Los trazos ya no consumen plazas de objetos. Los borradores grandes pasan a IndexedDB. Siguen aplicando el espacio del dispositivo, la memoria gráfica y, en salas compartidas, las cuotas del servidor. Descarga las obras antes de borrar los datos del sitio.
 

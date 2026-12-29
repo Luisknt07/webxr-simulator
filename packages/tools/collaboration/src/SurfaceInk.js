@@ -1,5 +1,6 @@
 import sketch from '../shared/sketch.cjs';
 import * as THREE from 'three';
+import SculptMesh,{clayPreview,sculptureOf,modelStamp,vertexAt} from './SculptMesh.js';
 import {getGeometryTree} from '../../../render-three/src/GeometryAcceleration.js';
 import {installMeshRaycast} from '../../../render-three/src/AcceleratedMeshRaycast.js';
 
@@ -64,7 +65,7 @@ function keyFor(mesh,root,scope) {
 // A rub lives on the same triangles as the brush. Work in metric coordinates
 // relative to the mesh so mirrored UVs, movement and thin shells stay separate.
 export function rubSegments(mesh,stroke,erasers){
-  const data=[],g=mesh.geometry,p=g.attributes.position,idx=g.index;
+  const data=[],g=sculptureOf(mesh)?.base||mesh.geometry,p=g.attributes.position,idx=g.index;
   const linear=new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
   const at=pt=>new V().fromArray(pt).applyMatrix3(linear);
   const box=new THREE.Box3().setFromPoints(stroke.points.map(at)).expandByScalar(
@@ -111,6 +112,7 @@ function material(stroke,mesh) {
   const variants={spray:1,oil:2,pencil:3,brush:4,highlight:5};
   const source=mesh.material,finish=sketch.finishes[stroke.finish];
   const uv=!!mesh.geometry.attributes.uv,defines={RUB_LIMIT:0};
+  if(sculptureOf(mesh))defines.SCULPTED=1;
   const coating=stroke.coating;
   if(coating){
     defines.COATED=1;
@@ -138,6 +140,9 @@ function material(stroke,mesh) {
     polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide,
     vertexShader:`
       attribute vec4 nib;
+      #ifdef SCULPTED
+        attribute vec3 restPosition;
+      #endif
       attribute vec3 flow;
       varying vec3 profile;
       varying vec3 facing;
@@ -160,6 +165,9 @@ function material(stroke,mesh) {
         facing=normalMatrix*normal;
         eye=-(modelViewMatrix*vec4(position,1.)).xyz;
         localPoint=position;
+        #ifdef SCULPTED
+          localPoint=restPosition;
+        #endif
         #ifdef BAKE_INK
           gl_Position=vec4(uv*2.-1.,0.,1.);
         #else
@@ -453,9 +461,29 @@ function clip(poly,axis,sign,limit) {
   return result;
 }
 
+// Every clipped decal vertex follows its source triangle. Keep the undeformed
+// point for pigment grain and erasers, including paint added after sculpting.
+function fitPatch(layer,edit){
+  const g=layer.geometry,{position,normal}=g.attributes,source=edit.copy;
+  const binding=g.sculptBinding,p=new V(),tmp=new V();
+  for(let i=0;i<position.count;i++){
+    const k=i*4,face=binding[k]*3;
+    for(const attr of [position,normal]){
+      const src=attr===position?source.attributes.position:source.attributes.normal;
+      p.set(0,0,0);
+      for(let j=0;j<3;j++)p.addScaledVector(tmp.fromBufferAttribute(src,vertexAt(source,face+j)),binding[k+1+j]);
+      if(attr===normal)p.normalize();
+      attr.setXYZ(i,p.x,p.y,p.z);
+    }
+  }
+  position.needsUpdate=normal.needsUpdate=true;
+  g.computeBoundingSphere();
+}
+
 export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
-  if(stroke.brush==='eraser')return null;
-  const g=mesh.geometry,index=g.index,pos=g.attributes.position,tree=getGeometryTree(g);
+  if(stroke.brush==='eraser'||stroke.sculpt)return null;
+  const edit=sculptureOf(mesh),g=edit?.base||mesh.geometry,index=g.index,pos=g.attributes.position,tree=getGeometryTree(g);
+  const binding=[],weights=new V();
   const vertices=[],nibs=[],normals=[],flow=[],normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const inv=new THREE.Matrix4().getInverse(mesh.matrixWorld);
   const linear=new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
@@ -470,7 +498,11 @@ export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
   if(bake&&!uv)return null;
   const read=(v,i)=>v.fromBufferAttribute(pos,index?index.getX(i):i);
   let r0,r1,dose;
-  function record(p){
+  function record(p,triangle,offset){
+    if(edit){
+      triangle.getBarycoord(tmp.fromArray(p),weights);
+      binding.push(offset/3,weights.x,weights.y,weights.z);
+    }
     vertices.push(p[0],p[1],p[2]);nibs.push(p[3],p[4],p[5],p[6]);
     normals.push(p[7],p[8],p[9]);flow.push(r0,r1,dose);
     if(uv)uvs.push(p[10],p[11]);
@@ -534,7 +566,7 @@ export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
         if(poly.some(p=>p[axis]*sign>limit))poly=clip(poly,axis,sign,limit);
         if(poly.length<3)return;
       }
-      for(let j=2;j<poly.length;j++){record(poly[0]);record(poly[j-1]);record(poly[j]);}
+      for(let j=2;j<poly.length;j++){record(poly[0],triangle,offset);record(poly[j-1],triangle,offset);record(poly[j],triangle,offset);}
       if(vertices.length>=180000)flush();
     });
     prev=tip;
@@ -556,6 +588,11 @@ export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
     if(uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
     if(uv2)geometry.setAttribute('occlusionUV',new THREE.Float32BufferAttribute(cavityUVs,2));
     const layer=new THREE.Mesh(geometry,material(stroke,mesh));
+    if(edit){
+      geometry.setAttribute('restPosition',geometry.attributes.position.clone());
+      geometry.sculptBinding=new Float32Array(binding);binding.length=0;
+      fitPatch(layer,edit);
+    }
     setMask(layer.material,masks);
     if(bake){
       layer.material.defines.BAKE_INK=1;
@@ -581,9 +618,74 @@ export default class SurfaceInk {
     this.targets=new Map();
     this.keys=new WeakMap();
     this.layers=new Map();this.paintOrder=0;
+    this.edits=new Map();
     this.inverse=new THREE.Matrix4();
   }
 
+  get comparing(){return !!this.showBase||!!this.view.workshop.studio.editor.active;}
+  set comparing(value){
+    this.showBase=value;
+    this.showGeometry();
+  }
+  showGeometry(){
+    const value=this.baseVisible=this.comparing;
+    for(const edit of this.edits.values()){
+      if(edit.mesh.geometry===(value?edit.copy:edit.base))edit.mesh.geometry=value?edit.base:edit.copy;
+    }
+  }
+  inspect(mesh){
+    if(!mesh||!this.visible(mesh)||!mesh.geometry.attributes.normal){
+      if(this.clay)this.clay.visible=false;
+      this.inspected=null;return;
+    }
+    if(!this.clay){
+      this.clay=clayPreview(mesh.geometry);
+      this.view.group.add(this.clay);
+    }
+    mesh.updateWorldMatrix(true,false);
+    this.clay.visible=true;this.inspected=mesh;
+    this.clay.geometry=mesh.geometry;
+    this.clay.matrix.multiplyMatrices(this.inverse.getInverse(this.view.group.matrixWorld),mesh.matrixWorld);
+    this.clay.matrixWorldNeedsUpdate=true;
+  }
+  syncSculpt(items){
+    const grouped=new Map();
+    for(const s of items)if(s.sculpt){
+      if(!grouped.has(s.surface))grouped.set(s.surface,[]);
+      grouped.get(s.surface).push(s);
+    }
+    this.hasSculpt=grouped.size>0;
+    this.retryAt=0;
+    if(!grouped.size&&!this.edits.size)return;
+    if(!this.collected)this.collect();
+    for(const [id,edit] of this.edits){
+      if(edit.mesh!==this.targets.get(id)||![edit.copy,edit.base].includes(edit.mesh.geometry)||
+        !grouped.has(id)&&!edit.preview){
+        edit.dispose();this.edits.delete(id);
+      }
+    }
+    for(const [id,commands] of grouped){
+      const mesh=this.targets.get(id);
+      if(!mesh){this.retryAt=performance.now()+750;continue;}
+      const stamp=modelStamp(this.edits.get(id)?.base||mesh.geometry);
+      const matched=commands.filter(s=>s.sculpt.model===stamp);
+      if(!matched.length){
+        if(this.edits.has(id)){this.edits.get(id).dispose();this.edits.delete(id);}
+        continue;
+      }
+      if(!this.edits.has(id))this.edits.set(id,new SculptMesh(mesh));
+      this.edits.get(id).sync(matched);
+    }
+    this.showGeometry();
+  }
+  beginSculpt(id){
+    const mesh=this.targets.get(id);
+    if(!mesh||this.comparing)return;
+    let edit=this.edits.get(id);
+    if(!edit){edit=new SculptMesh(mesh);this.edits.set(id,edit);}
+    edit.preview=new Map();
+    return edit;
+  }
   collect(){
     const w=this.view.workshop,ctx=w.ctx;
     const scene=ctx.editorRoots?.[ctx.roomId] || w.studio.editor.root || ctx.scene;
@@ -634,7 +736,8 @@ export default class SurfaceInk {
     const object=best.object;
     const local=object.worldToLocal(best.point.clone());
     if(Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1000)return;
-    return {id:this.keys.get(object),local:local.toArray(),world:best.point,face:best.faceIndex,
+    const rest=sculptureOf(object)?.restPoint(best.faceIndex,local)||local;
+    return {id:this.keys.get(object),local:rest.toArray(),world:best.point,face:best.faceIndex,
       uv:best.uv,materialIndex:best.face.materialIndex,
       normal:best.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(object.matrixWorld)).normalize()};
   }
@@ -650,18 +753,19 @@ export default class SurfaceInk {
     if(!mesh)return;
     const closest=new V(),segment=new THREE.Line3(),point=new V();
     const geometry=mesh.geometry,index=geometry.index,normals=geometry.attributes.normal;
+    const cursor=mesh.localToWorld(new V().fromArray(hit.local));
     const normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
     for(let i=w.items.length-1;i>=0;i--){
       const s=w.items[i];
-      if(s.surface!==hit.id||s.brush==='eraser'||room&&room.hostId!==user&&s.ownerId!==user)continue;
+      if(s.surface!==hit.id||s.sculpt||s.brush==='eraser'||room&&room.hostId!==user&&s.ownerId!==user)continue;
       for(let j=0;j<s.points.length;j++){
         const vertex=s.faces[j]*3;
         if(normals&&point.fromBufferAttribute(normals,index?index.getX(vertex):vertex).applyMatrix3(normalMatrix).dot(hit.normal)<=0)continue;
         segment.start.fromArray(s.points[Math.max(0,j-1)]).applyMatrix4(mesh.matrixWorld);
         segment.end.fromArray(s.points[j]).applyMatrix4(mesh.matrixWorld);
-        if(j)segment.closestPointToPoint(hit.world,true,closest);else closest.copy(segment.end);
+        if(j)segment.closestPointToPoint(cursor,true,closest);else closest.copy(segment.end);
         const r=sketch.widthAt(s,j)*.5*(s.spread?.[j]??sketch.footprint(s.brush,s.pressure?.[j]));
-        if(closest.distanceTo(hit.world)>r+.002)continue;
+        if(closest.distanceTo(cursor)>r+.002)continue;
         g.erasing=w.send('delete',{id:s.id}).catch(err=>w.studio.message(err.message)).finally(()=>{g.erasing=null;});
         return;
       }
@@ -677,13 +781,14 @@ export default class SurfaceInk {
   update(node,entry){
     if(!this.collected)this.collect();
     const object=this.targets.get(entry.stroke.surface);
-    node.visible=!this.comparing && !!object && this.visible(object) && object.material.visible!==false && object.material.opacity!==0;
+    node.visible=!this.comparing && !!object && this.visible(object) && object!==this.inspected && object.material.visible!==false && object.material.opacity!==0;
     if(!node.visible)return;
     object.updateWorldMatrix(true,false);
     if(entry.geometry!==object.geometry || entry.object!==object){
       if(entry.mesh)this.view.disposeNode(entry.mesh);
       entry.geometry=object.geometry;entry.object=object;
       entry.mesh=surfacePatch(object,entry.stroke);
+      entry.version=sculptureOf(object)?.version;
       // A new paint preview is always above prior masks. Re-evaluate masks
       // only for replaced geometry or actual eraser changes.
       if(entry.stroke.id)this.dirty=true;
@@ -693,17 +798,27 @@ export default class SurfaceInk {
         node.add(entry.mesh);
       }
     }
+    const edit=sculptureOf(object);
+    if(edit&&entry.mesh&&entry.version!==edit.version){
+      entry.mesh.traverse(o=>{if(o.isMesh)fitPatch(o,edit);});
+      entry.version=edit.version;
+    }
     node.matrix.multiplyMatrices(this.inverse.getInverse(this.view.group.matrixWorld),object.matrixWorld);
     node.matrixWorldNeedsUpdate=true;
   }
   tick(){
-    if(!this.layers.size)return;
     const w=this.view.workshop;
-    if(this.version!==w.studio.editor.changeVersion){
+    const clay=w.sculpting&&w.sculpt.clay&&!this.comparing;
+    if(!this.layers.size&&!this.edits.size&&!this.hasSculpt&&!clay&&!this.inspected)return;
+    if(this.version!==w.studio.editor.changeVersion||!this.collected||this.retryAt&&performance.now()>=this.retryAt){
       this.version=w.studio.editor.changeVersion;
       this.collected=false;
+      this.syncSculpt(w.items);
     }
+    if(this.baseVisible!==this.comparing)this.showGeometry();
+    for(const edit of this.edits.values())edit.flush();
     this.view.group.updateWorldMatrix(true,false);
+    if(clay||this.inspected)this.inspect(clay&&this.targets.get(w.art.target));
     let maskCount=0;
     for(const [node,entry] of this.layers){
       if(!node.parent)this.layers.delete(node);
@@ -739,6 +854,13 @@ export default class SurfaceInk {
   }
   clear(){
     this.comparing=false;
+    if(this.clay){
+      this.view.group.remove(this.clay);this.clay.material.dispose();
+      this.clay=this.inspected=null;
+    }
+    this.hasSculpt=false;this.retryAt=0;
+    for(const edit of this.edits.values())edit.dispose();
+    this.edits.clear();
     this.layers.clear();
     this.targets.clear();
     this.collected=false;

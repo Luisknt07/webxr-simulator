@@ -68,7 +68,7 @@ function bake(workshop,mesh,strokes,channel){
     const room=workshop.studio.room;
     const rubs=strokes.map((s,i)=>({s,i})).filter(({s})=>s.brush==='eraser');
     for(const [i,stroke] of strokes.entries()){
-      if(stroke.brush==='eraser'||(finish||normals)&&!stroke.finish)continue;
+      if(stroke.sculpt||stroke.brush==='eraser'||(finish||normals)&&!stroke.finish)continue;
       const masks=rubs.filter(({s,i:j})=>j>i&&(!room||s.ownerId===room.hostId||s.ownerId===stroke.ownerId)).map(({s})=>s);
       const layer=surfacePatch(mesh,stroke,finish||normals?channel:true,masks);
       if(!layer)throw Error('Un trazo no coincide con esta versión del modelo.');

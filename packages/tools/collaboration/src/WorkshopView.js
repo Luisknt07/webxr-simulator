@@ -156,7 +156,7 @@ export default class WorkshopView{
    }
   }else if(item.kind==='board'){const canvas=this.canvas(1024,1024*1.4/2.4),texture=this.texture(canvas);const surface=new THREE.Mesh(spatialPanel.geometry(2.4,1.4,.075),spatialPanel.material(texture,{side:THREE.DoubleSide}));surface.position.z=.037;surface.userData.workshopBoard=true;node.add(surface);node.userData.boardCanvas=canvas;node.userData.boardTexture=texture;if(item.allowDrawing!==false)this.tools(node,item);}
   if(item.kind==='stroke'&&!item.boardId){
-   if(item.surface)this.ink.bind(node,item);
+   if(item.surface){if(!item.sculpt)this.ink.bind(node,item);}
    else node.add(spatialStroke(item));
   }
   if(item.kind==='measure')buildMeasure(this,node,item);
@@ -304,6 +304,7 @@ export default class WorkshopView{
   if(entry.bench)placeBench(entry.bench,position,rotation,scale,surface.benchSide);
  }
  sync(items,snap=false){
+  this.ink.syncSculpt(items);
   // Only the canvas on the easel needs a GPU texture in individual mode.
   if(!this.workshop.roomId){
    const art=this.workshop.art;

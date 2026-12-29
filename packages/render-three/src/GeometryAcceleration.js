@@ -34,6 +34,17 @@ export function getGeometryTree(geometry) {
   return tree;
 }
 
+// A sculpt changes only vertex positions. Keep the original partition and
+// refit its bounds rather than sorting a dense scan again at each contact.
+export function refitGeometryTree(geometry){
+  const entry=trees.get(geometry);
+  if(!entry)return;
+  const key=signature(geometry);
+  if(entry.key.positionArray!==key.positionArray||entry.key.indexArray!==key.indexArray)return;
+  entry.tree.refitPositions();
+  entry.key=key;
+}
+
 function buildInWorker(geometry) {
   return new Promise((resolve, reject) => {
     let worker, timer;
