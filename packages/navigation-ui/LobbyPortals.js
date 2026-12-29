@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
-import {caption,dressHall,portalSkin} from './LobbySigns.js';
+import {caption,dressHall,jamb,portalSkin} from './LobbySigns.js';
+import {lobbyConsole} from './LobbyConsole.js';
+import spatial from '../render-three/src/SpatialPanel.cjs';
 
 // Reuse the three original pedestals, the shader spheres and the real doors.
 // Never mutate project behaviours or transfer ownership of catalogue textures.
-export function mountLobbyPortals(ctx,activate,meet){
+export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   const hall=ctx.editorRoots.hall,ray=ctx.raycontrol,root=new THREE.Group();
   root.name='Estaciones del módulo';
   root.userData.editorRuntimeHelper=root.userData.editorNonCollidable=true;
@@ -16,14 +18,18 @@ export function mountLobbyPortals(ctx,activate,meet){
   hall.add(root);
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
-  let profile=null,enabled=false;
+  let profile=null,enabled=false,guide,sign;
   const active=()=>!!(enabled && !ctx.workshopToolActive && !ctx.publicDialogOpen && !ctx.studioMenuOpen);
+  const action=hit=>guide && hit?.object===guide.face ? guide.button(hit.uv):keys.get(hit?.object);
   const launch=hit=>{
-    const id=keys.get(hit?.object);
-    if(active()&&id)id==='meet'?meet?.():activate(id);
+    const id=action(hit);
+    if(!active()||!id)return;
+    if(id.startsWith('page-'))guide.select(id);
+    else if(id==='meet')meet?.();
+    else activate(id);
   };
   const unbind=bindDesktopPanelPointer(ctx,[{planes,get active(){return active();}}],active,{
-    whenLocked:true,at:(_,uv,hit)=>hit.object,activate:(_,hit)=>launch(hit)
+    whenLocked:true,at:(_,uv,hit)=>action(hit),activate:(_,hit)=>launch(hit)
   });
   ray.addState(name,{colliderMesh:planes,controller:'both',handTouchable:true,isSelectable:active,
     onHover:hit=>{if(hit.object.userData.panoId!=null)hit.object.userData.selected=1;},
@@ -37,11 +43,14 @@ export function mountLobbyPortals(ctx,activate,meet){
   function clear(){
     syncState(name,false);enabled=false;
     for(const undo of restore.splice(0).reverse())undo();
-    planes.length=labels.length=0;keys.clear();
+    planes.length=labels.length=0;keys.clear();guide=null;
+    const maps=new Set(owned.splice(0));
     for(const child of [...root.children]){
-      root.remove(child);child.geometry.dispose();if(!child.userData.sharedTexture)child.material.map?.dispose();child.material.dispose();
+      root.remove(child);child.geometry.dispose();
+      if(!child.userData.sharedTexture && child.material.map)maps.add(child.material.map);
+      child.material.dispose();
     }
-    for(const map of owned.splice(0))map.dispose();
+    for(const map of maps)map.dispose();
   }
   function set(next,slots){
     clear();profile=next;
@@ -51,9 +60,11 @@ export function mountLobbyPortals(ctx,activate,meet){
       if(next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti'))continue;
       const before=obj.visible;obj.visible=false;restore.push(()=>obj.visible=before);
     }
-    const meeting=[];
-    dressHall(root,next,slots,meeting,ctx.assets);
-    if(meet)for(const sign of meeting){planes.push(sign);keys.set(sign,'meet');}
+    const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]];
+    guide=lobbyConsole(root,next,slots);
+    sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView);
+    if(meet){planes.push(sign);keys.set(sign,'meet');}
+    planes.push(guide.face);keys.set(guide.face,'guide');
     for(const ball of balls){
       if(!ball)continue;
       const {visible,name}=ball,y=ball.userData.floatY,position=ball.position.clone(),scale=ball.scale.clone();
@@ -65,7 +76,6 @@ export function mountLobbyPortals(ctx,activate,meet){
         delete ball.userData.destination;
       });
     }
-    const mounts=[[-.513,1.55,-.97],[1.697,1.63,-2.58],[2.107,1.55,.291]];
     slots.forEach((item,i)=>{
       const door=doors[i],ball=balls[[1,2,0][i]];
       if(!item){
@@ -75,18 +85,21 @@ export function mountLobbyPortals(ctx,activate,meet){
         }
         return;
       }
-      if(door){planes.push(door);keys.set(door,item.id);}
+      if(door){
+        const badge=jamb(root,i,item.title,next.accent);
+        planes.push(door,badge);keys.set(door,item.id);keys.set(badge,item.id);
+      }
       if(!ball)return;
       const [x,y,z]=mounts[i],map=portalSkin(ctx,next,i);
       if(map)ball.material.uniforms.tex.value=map;
       if(next.id==='industria')owned.push(map);
       ball.name='Portal · '+item.title;
       ball.userData.destination=item.id;ball.position.set(x,y,z);ball.userData.floatY=y;
-      ball.scale.setScalar(2.18);planes.push(ball);keys.set(ball,item.id);
-      const label=new THREE.Mesh(new THREE.PlaneBufferGeometry(1.04,.236),
-        new THREE.MeshBasicMaterial({map:caption(item.title,i,next.accent),toneMapped:false}));
-      label.geometry.userData.spatialPanelOutline=[{x:-.52,y:-.118},{x:.52,y:-.118},{x:.52,y:.118},{x:-.52,y:.118}];
-      label.position.set(x,y-.499,z);label.name='Destino · '+item.title;
+      ball.scale.setScalar(1.98);planes.push(ball);keys.set(ball,item.id);
+      const label=new THREE.Mesh(spatial.geometry(.775,.179,.038),
+        spatial.material(caption(item.title,i,next.accent),{depthWrite:true,alphaTest:.1}));
+      label.userData.mount={x,z,r:i===1?.68:.42};
+      label.name='Destino · '+item.title;
       root.add(label);labels.push(label);planes.push(label);keys.set(label,item.id);
     });
   }
@@ -126,10 +139,19 @@ export function mountLobbyPortals(ctx,activate,meet){
     syncState(name,enabled);
     if(!profile)return;
     for(const ball of balls)if(ball && keys.has(ball))ball.visible=enabled;
-    if(enabled)ctx.camera.getWorldPosition(camera);
+    if(inHall){
+      (ctx.vrMode&&ctx.renderer.xr?.isPresenting?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera).getWorldPosition(camera);
+      sign.material.opacity=THREE.Math.clamp((5.8-camera.distanceTo(sign.position))/1.3,0,1);
+      sign.visible=sign.material.opacity>.01;
+    }
     for(const label of labels){
       label.visible=enabled;
-      if(enabled)label.rotation.y=Math.atan2(camera.x-label.position.x,camera.z-label.position.z);
+      if(enabled){
+        const {x,z,r}=label.userData.mount;
+        const yaw=Math.atan2(camera.x-x,camera.z-z);
+        label.rotation.set(-.25,yaw,0,'YXZ');
+        label.position.set(x+Math.sin(yaw)*r,.81,z+Math.cos(yaw)*r);
+      }
     }
   }
   return {set,show,destination:mesh=>keys.get(mesh),dispose(){

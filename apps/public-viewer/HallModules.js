@@ -1,5 +1,6 @@
 import {destinations, hallId, lobbies, lobbyFor, stationSlots} from '../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../packages/navigation-ui/LobbyPortals.js';
+import {reception} from '../../packages/navigation-ui/LobbyConsole.js';
 import {openArtActivity} from '../../packages/tools/collaboration/src/WorkshopActivity.js';
 
 const button=(parent,text,run)=>{
@@ -40,7 +41,7 @@ export function mountHallModules(browser,options){
   },{signal});
 
   let profile,activity,busy=false,featuresKey;
-  const portals=mountLobbyPortals(ctx,visit,options.openRooms);
+  const portals=mountLobbyPortals(ctx,visit,options.openRooms,true);
   const features=()=>({...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled});
   const profiles=()=>lobbies.filter(p=>lobbyFor(p.id,features()));
   const entries=()=>destinations(profile,features());
@@ -55,6 +56,7 @@ export function mountHallModules(browser,options){
     menu.replaceChildren();
     if(profile){
       const title=document.createElement('strong');title.textContent=profile.name;menu.append(title);
+      button(menu,'Guía de estaciones',guide).dataset.guide='reception';
       for(const item of entries()){
         const b=button(menu,item.title,()=>visit(item.id));b.dataset.activity=item.id;
         if(item.detail){const small=document.createElement('small');small.textContent=item.detail;b.append(small);}
@@ -129,6 +131,14 @@ export function mountHallModules(browser,options){
       }
     });
   }
+  function guide(){
+    return run(async()=>{
+      reset();
+      const camera=ctx.camera;
+      const width=1.54/(2*Math.tan(camera.fov*Math.PI/360)*camera.aspect);
+      await go(0,{...reception,distance:ctx.vrMode?1.6:Math.min(3.4,Math.max(1.34,width))});
+    });
+  }
   function update(){
     const key=[w.sketchEnabled,w.meterEnabled,ctx.sceneFeatures?.tour360].join('|');
     if(featuresKey!==key){
@@ -154,12 +164,14 @@ export function mountHallModules(browser,options){
     select,visit,update,
     label(mesh){
       const id=portals.destination(mesh);
+      if(id==='guide')return 'Guía de estaciones';
       return id==='meet'?'Sala grupal':entries().find(row=>row.id===id)?.title||'Entrar';
     },
     home(){activity=null;controls.endFocus();},
     xrRows(){
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
-      return [...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
+      return [...(profile?[['reception','Guía de estaciones',guide]]:[]),
+        ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
         ...profiles().filter(p=>p!==profile).map(p=>['module-'+p.id,p.name,()=>select(p.id)]),
         ...(profile?[['module-hall','Sala principal',()=>select()]]:[])];
     }

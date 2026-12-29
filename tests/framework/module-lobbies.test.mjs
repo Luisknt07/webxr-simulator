@@ -86,7 +86,10 @@ test('physical doors and plinths keep their destinations across feature changes'
   assert.deepEqual(ids('turismo',{tour360:false}),[undefined,undefined,undefined]);
   for(const item of lobbies){
     assert.ok(item.heading&&item.subtitle);
-    assert.equal(item.guide.length,3);
+    assert.ok(item.welcome && item.welcome.length<=140);
+    for(const id of [...item.stations,...(item.id==='turismo'?['museum','tower','lake']:['board'])]){
+      assert.ok(item.guide[id] && item.guide[id].length<=155, item.id+' / '+id);
+    }
     assert.ok(ids(item.id).every(Boolean));
   }
 });

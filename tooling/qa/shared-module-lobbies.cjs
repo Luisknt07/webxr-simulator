@@ -32,11 +32,13 @@ async function run(){
       const c=context,s=c.studio,h=c.editorRoots.hall;
       return {role:s.room.role,module:c.meetingModule,saved:s.meeting.joined,name:s.room.name,id:s.room.id,code:s.room.code,
        paintings:h.getObjectByName('paintings').visible,xylo:h.getObjectByName('xylophone').visible,
-       portals:s.meeting.slots.map(a=>a?.id),position:c.cameraRig.position.toArray()};
+       portals:s.meeting.slots.map(a=>a?.id),position:c.cameraRig.position.toArray(),
+       reception:h.getObjectByName('Guía · '+s.meeting.profile.heading)?.userData.lobbyPage};
    });
    assert.equal(info.module,moduleId);assert.equal(info.saved,moduleId);
    assert.equal(info.xylo,false);assert.equal(info.paintings,moduleId==='artes');
    assert.equal(info.portals.length,3);
+   assert.equal(info.reception,'welcome');
    return info;
  }
  try{

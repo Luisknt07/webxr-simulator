@@ -1,6 +1,10 @@
 # Salas por módulo
 
-En Inicio, elige Industria y logística, Artes o Turismo 360°. Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la bienvenida, el punto de encuentro y tres esferas sobre los pedestales originales. Las puertas llevan el mismo número y nombre que las esferas.
+En Inicio, elige Industria y logística, Artes o Turismo 360°. Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la bienvenida en el atril de la izquierda y tres esferas en los pedestales originales. La placa junto a cada puerta indica el número y el destino de la esfera correspondiente.
+
+## Guía de estaciones
+
+Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo de la demostración. En el visor también puedes abrirla desde el menú de realidad virtual. Pulsa el nombre de una actividad para consultar su ficha. **Entrar** abre esa estación e **Inicio** recupera la bienvenida y el acceso a **Sala grupal**. También puedes entrar directamente por una puerta o esfera.
 
 | Módulo | Estación 01 | Estación 02 | Estación 03 |
 | --- | --- | --- | --- |
@@ -8,7 +12,7 @@ En Inicio, elige Industria y logística, Artes o Turismo 360°. Cada módulo usa
 | [Artes](https://luisknt07.github.io/webxr-simulator/#demostracion/artes) | Retrato con grafito, 30 × 40 cm | El Ángel, óleo sobre la superficie | Paisaje por capas |
 | [Turismo 360°](https://luisknt07.github.io/webxr-simulator/#demostracion/turismo) | Galería panorámica | La plaza | Visita del museo |
 
-En Industria, la pared explica la recepción, el control de la carga y el despacho. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo la pared resume los recorridos y el selector ofrece las tres visitas de escaneo en pantalla.
+En Industria, la ventana muestra la línea de producción y el atril propone ejercicios con la carga. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, la ventana panorámica da a la montaña y el selector ofrece las tres visitas de escaneo en pantalla.
 
 Selecciona una esfera, su rótulo o una puerta. También puedes usar el selector superior o el menú del visor de realidad virtual. El botón de regreso vuelve al vestíbulo del módulo. Elige **Sala principal** para recuperar el museo original con las seis esferas, el xilófono y sus carteles.
 
@@ -16,7 +20,7 @@ En el retrato, activa **Guías** para practicar proporciones y sombras. Los lien
 
 ## Punto de encuentro
 
-En la instalación de Studio con servidor, selecciona **Punto de encuentro** o **Sala grupal**. Inicia sesión y configura tu avatar. Elige **Crear sala con este escenario** y comparte la invitación con el grupo. Quien entra por código recibe el módulo del anfitrión. Las entradas se reparten en el espacio libre frente a los pedestales.
+En la instalación de Studio con servidor, acércate a la pared izquierda para que aparezca el monitor **Punto de encuentro**, o selecciona **Sala grupal** desde la bienvenida. Inicia sesión y configura tu avatar. Elige **Crear sala con este escenario** y comparte la invitación con el grupo. Quien entra por código recibe el módulo del anfitrión. Las entradas se reparten en el espacio libre frente a los pedestales. Cada participante puede consultar las fichas a su ritmo.
 
 Cada sesión comparte un escenario. El modo grupal adapta las estaciones para mantener a todos en él.
 
@@ -33,7 +37,7 @@ En realidad virtual usa el rayo del mando o la selección con las manos. Al salt
 ## Extender el sistema
 
 1. Registra el sector y sus funciones según [Proyectos y módulos reutilizables](modular-projects.md). Por ejemplo, `projects/artes/project.json` declara los ejercicios de `arts.atelier`.
-2. Define el perfil en `modules/<sector>/lobby.js` y regístralo en `modules/lobbies.js`. Declara la bienvenida, el color, tres estaciones y sus destinos. La numeración se conserva al desactivar una herramienta. El monitor y la pizarra se reutilizan desde el registro común.
+2. Define el perfil en `modules/<sector>/lobby.js` y regístralo en `modules/lobbies.js`. Declara la bienvenida, el color, tres estaciones y sus destinos. En `guide` escribe una ficha por identificador, incluidos los destinos de grupo. El atril combina `InfoMessageCard` de Hello y `SpatialPanel` de la bodega. La numeración se conserva al desactivar una herramienta. El monitor web y la pizarra se reutilizan desde el registro común.
 3. Usa `apps/public-viewer/HallModules.js` para conectar las acciones con escenarios autorizados. `packages/navigation-ui/LobbyPortals.js` aplica y retira el montaje en memoria. Conserva los originales, los materiales compartidos y los identificadores de la escena.
 4. Añade el acceso en la portada y la proyección grupal en `apps/workspace/studio/SharedLobby.js`. Actualiza la lista de módulos aceptados al crear una sesión en `apps/api/server/studio-service.js`. El servidor conserva el módulo en las actualizaciones. La presentación no cambia permisos de edición.
 5. Verifica la compilación, las rutas, el regreso al museo y la entrada por invitación.

@@ -4,11 +4,15 @@ export default {
   id:'turismo', sector:'sector.tourism', title:'Turismo', name:'Turismo 360°', feature:'tour360',
   accent:'#61ecd1', heading:'Turismo 360°', subtitle:'Rutas panorámicas, patrimonio y visitas guiadas',
   stations:['galeria','plaza','interior'],
-  guide:[
-    ['Panoramas','Mira alrededor','Gira la vista para descubrir cada destino.'],
-    ['La plaza','Explora el exterior','Sigue los puntos de paso hasta el interior.'],
-    ['El museo','Recorre las salas','Avanza entre paradas y consulta los puntos de interés.']
-  ],
+  welcome:'Elige una esfera para viajar. Gira la vista en cada parada y busca los puntos de paso para seguir la visita.',
+  guide:{
+    galeria:'Mira alrededor en la galería panorámica. Usa el nombre de la parada para elegir otro destino y las flechas para avanzar.',
+    plaza:'Busca en la plaza la entrada al edificio. Sigue los puntos del recorrido y compara el exterior con las salas interiores.',
+    interior:'Recorre el museo con las flechas. Detente frente a una vitrina y selecciona un punto de interés para saber más.',
+    museum:'Explora la galería con tu grupo. Elige una pieza y describe dónde está para que tus compañeros la encuentren.',
+    tower:'Sigue las curvas de la pasarela de Tiger & Turtle con la mirada. Localiza el horizonte y comparte un punto de referencia.',
+    lake:'Explora la ribera del lago Byllesby. Identifica un detalle del paisaje y orienta a tus compañeros para encontrarlo.'
+  },
   activities:[
     {id:'galeria', title:'Panoramas', detail:'Galería 360°', room:'panoramastereo', tool:'gallery'},
     {id:'plaza', title:'La plaza', detail:'Exterior e interior', room:'hall', tool:'photos'},

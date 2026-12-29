@@ -44,9 +44,9 @@ export default class SharedLobby {
     // Fan out arrivals in the open space in front of the stations.
     const slot=Math.max(0,room.participants?.findIndex(p=>p.id===client.user?.id)??0);
     const x=.24+([0,-1,1,-2,2][slot%5]);
-    ctx.cameraRig.position.x=x;ctx.cameraRig.position.z=3.55+Math.floor(slot/5)%3*.9;
+    ctx.cameraRig.position.x=x;ctx.cameraRig.position.z=4.38+Math.floor(slot/5)%3*.75;
     ctx.cameraRig.quaternion.set(0,0,0,1);
-    ctx.camera.rotation.set(-.04,Math.atan2(x-.98,ctx.cameraRig.position.z+1),0,'YXZ');
+    ctx.camera.rotation.set(-.054,Math.atan2(x-.9,ctx.cameraRig.position.z+1),0,'YXZ');
     ctx.resetCollisionPose?.();
   }
   dispose(){

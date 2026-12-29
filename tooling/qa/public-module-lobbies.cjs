@@ -76,6 +76,10 @@ async function run(){
           return show('paintings')===showArt && show('graffiti')===showArt && !show('xylophone') &&
             !show('xylostick-left')&&!show('xylostick-right')&&!show('foxr')&&
             !!show('Punto de encuentro')&&!states.some(k=>['doors','panoballs'].includes(k))&&
+            !!show('Guía · '+c.hallModules.profile.heading)&&
+            !!show('Ventana · '+c.hallModules.profile.heading)===!showArt&&
+            !root.getObjectByName('Estaciones del módulo').children.some(o=>o.name.startsWith('Estación · '))&&
+            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.name.startsWith('Acceso · ')).length===3&&
             c.raycontrol.states['module-portals'].colliderMesh.filter(m=>/^door/.test(m.name)).length===3;
         },art),id);
       };
@@ -94,7 +98,36 @@ async function run(){
           return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
         },name));
       }
-      await target('Sala grupal');
+      // Project a real point on the tilted console through the scene camera.
+      const guideButton=async(x,y)=>click(await b.call((x,y)=>{
+        const c=smartTwinViewer.context,face=c.editorRoots.hall.getObjectByName('Guía · '+c.hallModules.profile.heading);
+        const point=face.localToWorld(c.camera.position.clone().set((x/960-.5)*1.22,(.5-y/672)*.854,0)).project(c.camera);
+        if(Math.max(Math.abs(point.x),Math.abs(point.y))>=1)throw Error('Guía fuera de la pantalla');
+        return [(point.x+1)*innerWidth/2,(1-point.y)*innerHeight/2];
+      },x,y));
+      const approachGuide=async()=>{
+        await b.call(()=>{
+          const c=smartTwinViewer.context;
+          c.cameraRig.position.set(-.82,.002,2.31);c.camera.rotation.set(-.24,.615,0,'YXZ');
+          c.resetCollisionPose();
+        });
+        await delay(330);
+      };
+      const guidePage=async id=>await wait('smartTwinViewer.context.raycontrol.states["module-portals"].colliderMesh.find(o=>o.userData.lobbyPage)?.userData.lobbyPage==="'+id+'"');
+      await approachGuide();await guidePage('welcome');
+      await guideButton(370,580);await guidePage('retrato');
+      await guideButton(605,580);await guidePage('angel');
+      await guideButton(810,580);await guidePage('paisaje');
+      await guideButton(145,580);await guidePage('welcome');
+      await guideButton(700,74);
+      await wait('document.querySelector("#workspace-access")?.open');
+      await ui('#workspace-access button');
+      await b.call(()=>{
+        const c=smartTwinViewer.context;
+        c.cameraRig.position.set(-2,.002,-.85);c.camera.rotation.set(0,Math.PI/2,0,'YXZ');
+        c.resetCollisionPose();
+      });
+      await delay(320);await target('Sala grupal');
       await wait('document.querySelector("#workspace-access")?.open');
       await ui('#workspace-access button');
       await target('doorC',true);await check('retrato','draw');await back();
@@ -109,11 +142,19 @@ async function run(){
       await back();await size(390,844,true);
       await portal('angel');await check('angel','pen3d');
       assert(await b.evaluate('smartTwinViewer.context.workshop.surfaceMode && smartTwinViewer.context.room===2'));
-      await back();await choose('turismo');await checkHall('turismo',false);await portal('galeria');
+      await back();await choose('turismo');await checkHall('turismo',false);
+      await ui('.lobby-nav>button:nth-child(2)');
+      await ui('.lobby-choices [data-guide="reception"]');
+      await guideButton(605,580);await guidePage('plaza');
+      await guideButton(145,580);await guidePage('welcome');
+      await choose('artes');await checkHall('artes',true);
+      await choose('turismo');await checkHall('turismo',false);await portal('galeria');
       await wait('smartTwinViewer.context.panoramaTour.active');
       await b.call(()=>smartTwinViewer.context.panoramaTour.exit());
       await wait('smartTwinViewer.context.room===0 && !smartTwinViewer.context.panoramaTour.active');
       await size(1600,825);await choose('industria');await checkHall('industria',false);
+      await approachGuide();await guideButton(605,580);await guidePage('medicion');
+      await guideButton(700,74);await check('medicion','distance');await back();
       await portal('medicion');await check('medicion','distance');
       await back();await portal('web');await check('web','select');await back();
       await portal('bodega');

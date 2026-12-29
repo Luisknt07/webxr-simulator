@@ -1,0 +1,129 @@
+import * as THREE from 'three';
+
+// Static fittings use baked vertex colour in one draw. The native teleport
+// floor, plinth anchors and collision mesh stay in their authored coordinates.
+export function interior(root,profile,consoleFace,mounts){
+  const points=[],colors=[],v=new THREE.Vector3(),n=new THREE.Vector3();
+  let seed=7823;
+  const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+  const linear=hex=>new THREE.Color(hex).convertSRGBToLinear();
+  const brass=linear(profile.accent),light=brass.clone().lerp(linear('#fff6df'),.63);
+  const steel=linear('#394654'),base=linear('#162332'),wood=linear(profile.id==='artes'?'#ae7952':'#785644');
+  const sun=new THREE.Vector3(-.45,.82,.4).normalize();
+  function push(p,c,k){
+    points.push(p.x,p.y,p.z);
+    colors.push(c.r*k,c.g*k,c.b*k);
+  }
+  function batch(geometry,x,y,z,color,rotation,unlit=false){
+    const {position,normal}=geometry.attributes,idx=geometry.index;
+    for(let i=0;i<(idx?.count||position.count);i++){
+      const j=idx?idx.getX(i):i;
+      v.fromBufferAttribute(position,j);n.fromBufferAttribute(normal,j);
+      if(rotation){v.applyEuler(rotation);n.applyEuler(rotation);}
+      v.x+=x;v.y+=y;v.z+=z;
+      const edge=Math.max(0,n.dot(sun));
+      push(v,color,unlit?1:(.48+.68*edge+Math.pow(edge,8)*.24)*Math.min(1,.48+v.y*2));
+    }
+    geometry.dispose();
+  }
+  const box=(x,y,z,w,h,d,color,rotation,unlit)=>batch(new THREE.BoxBufferGeometry(w,h,d),x,y,z,color,rotation,unlit);
+  function round(x,z,y,r,t,h,color,unlit=false){
+    batch(new THREE.CylinderBufferGeometry(t,r,h,48),x,y,z,color,null,unlit);
+  }
+  // A soft contact shadow gives each base weight without extra lights.
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=128;
+  const g=canvas.getContext('2d'),shade=g.createRadialGradient(64,64,0,64,64,64);
+  shade.addColorStop(0,'#121323c8');shade.addColorStop(.53,'#10111f7e');shade.addColorStop(1,'#14132100');
+  g.fillStyle=shade;g.fillRect(0,0,128,128);
+  const shadow=new THREE.CanvasTexture(canvas);
+  function ground(x,z,r){
+    const s=new THREE.Mesh(new THREE.PlaneBufferGeometry(r*3.8,r*3.8),
+      new THREE.MeshBasicMaterial({map:shadow,depthWrite:false,transparent:true}));
+    s.rotation.x=-Math.PI/2;s.position.set(x,.009,z);root.add(s);
+  }
+  // Inlaid slate under the exhibits, level with the walkable floor.
+  const slate=document.createElement('canvas');slate.width=slate.height=768;
+  const d=slate.getContext('2d'),stone=d.createLinearGradient(0,768,768,0);
+  stone.addColorStop(0,'#354352');stone.addColorStop(.65,'#66717b');stone.addColorStop(1,'#929599');
+  d.fillStyle=stone;d.fillRect(0,0,768,768);
+  for(let i=0;i<49000;i++){
+    d.fillStyle=rand()<.5?'#36495121':'#cbd2d720';
+    d.fillRect(rand()*768,rand()*768,2,1);
+  }
+  for(const [r,color,size] of [[380,'#222735',8],[368,'#ffe3ba',3],[357,'#ffffff55',1]]){
+    d.beginPath();d.arc(384,384,r,0,Math.PI*2);d.strokeStyle=color;d.lineWidth=size;d.stroke();
+  }
+  const map=new THREE.CanvasTexture(slate);map.encoding=THREE.sRGBEncoding;map.anisotropy=4;
+  const inset=new THREE.Mesh(new THREE.CircleBufferGeometry(2.52,96),new THREE.MeshBasicMaterial({map}));
+  inset.position.set(.89,.004,-.98);inset.rotation.x=-Math.PI/2;
+  inset.name='Pavimento · estaciones';root.add(inset);
+  for(const [i,[x,,z]] of mounts.entries()){
+    const r=i===1?.62:.36;
+    ground(x,z,r);
+    round(x,z,.05,r+.03,r+.03,.098,base);
+    round(x,z,.11,r,r,.027,light,true);
+    round(x,z,.16,r+.014,r,.073,steel);
+    round(x,z,.53,r-.008,r-.008,.68,base);
+    // Fluted veneer between a recessed toe and the metal rim.
+    for(let j=0;j<52;j++){
+      const a=j*Math.PI/26;
+      box(x+Math.sin(a)*r,.523,z+Math.cos(a)*r,r*.098,.66,.02,
+        wood.clone().multiplyScalar(.83+rand()*.4),new THREE.Euler(0,a,0));
+    }
+    round(x,z,.824,r+.03,r+.03,.25,base);
+    round(x,z,.958,r+.029,r+.029,.023,light,true);
+    round(x,z,.984,r+.04,r+.02,.033,steel);
+    round(x,z,1.008,r*.77,r*.77,.018,brass,true);
+    round(x,z,1.02,r*.735,r*.735,.013,base);
+  }
+  // Reception desk, with a bevel behind the panel instead of a floating card.
+  const {x,y,z}=consoleFace.position;
+  ground(x,z,.44);
+  round(x,z,.042,.39,.35,.082,steel);
+  round(x,z,.088,.313,.313,.012,light,true);
+  round(x,z,.101,.292,.284,.02,base);
+  box(x,.445,z,.225,.71,.097,steel,new THREE.Euler(0,consoleFace.rotation.y,0));
+  const back=v.set(0,0,-.061).applyEuler(consoleFace.rotation).add(consoleFace.position);
+  box(back.x,back.y,back.z,1.228,.86,.085,base,consoleFace.rotation);
+  // Slim recessed reveal across the gallery. Leave the easel area free.
+  function foliage(x,z,h){
+    ground(x,z,.41);
+    round(x,z,.28,.23,.31,.55,linear('#d0c6b5'));
+    round(x,z,.55,.318,.318,.045,linear('#e7ddc6'));
+    round(x,z,.578,.294,.294,.018,base);
+    for(let i=0;i<30;i++){
+      const a=i*2.4,reach=.16+rand()*.4,top=h*(1.02-reach*.8)*(.8+.33*rand());
+      const blade=linear(['#317361','#568d64','#759867','#39735a'][i%4]);
+      const leaf=(u,k)=>{
+        const width=.082*k*Math.sin(u*Math.PI),r=.12+reach*u*u;
+        return new THREE.Vector3(x+r*Math.cos(a)-width*Math.sin(a),
+          .57+top*(u+Math.sin(Math.PI*u)*.46)-.028*Math.abs(k),z+r*Math.sin(a)+width*Math.cos(a));
+      };
+      for(const k of [-1,1])for(let j=0;j<7;j++){
+        const a=j/7,b=(j+1)/7;
+        for(const [u,s] of [[a,0],[a,k],[b,k],[a,0],[b,k],[b,0]]){
+          push(leaf(u,s),blade,(.4+u*.72)*(k===1?.8:1.25));
+        }
+      }
+    }
+  }
+  foliage(7.27,-6.17,1.9);foliage(-3.35,-6.58,1.46);
+  // Give the slatted screens a solid edge, including the deep ticker recess.
+  box(-5.38,2.08,-.85,.66,4.16,3.32,base);
+  box(4.60,2.14,-7.19,6.42,4.28,.10,wood);
+  if(profile.id!=='artes')box(8.21,2.06,-1.71,.2,4.12,10.24,base);
+  // Thin light tracks above the portal area, never at the user's eye level.
+  for(const [r,y,width,color] of [[2.37,3.96,.066,steel],[2.37,3.905,.038,light],[2.18,3.96,.014,brass]]){
+    batch(new THREE.TorusBufferGeometry(r,width,8,96),.89,y,-.98,color,new THREE.Euler(Math.PI/2,0,0),color!==steel);
+  }
+  // Hang the ring from a cross rail under the skylight (underside at 5.44 m).
+  box(.89,5.397,-.98,4.99,.086,.086,steel);
+  for(const dx of [-2.37,2.37]){
+    box(.89+dx,4.68,-.98,.014,1.44,.014,steel);
+  }
+  const geom=new THREE.BufferGeometry();
+  geom.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  geom.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  const mesh=new THREE.Mesh(geom,new THREE.MeshBasicMaterial({vertexColors:THREE.VertexColors,side:THREE.DoubleSide}));
+  mesh.name='Recepción · mobiliario';root.add(mesh);
+}

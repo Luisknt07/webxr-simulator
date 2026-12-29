@@ -597,8 +597,9 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     }
     if (!index && ctx.camera.aspect < .85 && !ctx.hallModules?.profile) yaw = -.14;
     if (!index && !station && ctx.hallModules?.profile){
-      pitch=-.032;x=.24;yaw=-.164;
-      if(ctx.camera.aspect<.86){z=5.83;yaw=-.166;}
+      pitch=-.054;x=.32;z=4.38;yaw=-.108;
+      if(ctx.camera.aspect<1.53){z=5.2;yaw=-.05;}
+      if(ctx.camera.aspect<.86){z=5.83;x=.24;yaw=-.166;}
     }
     if (!index) tools.focus(station);
     if (station) {
