@@ -4,6 +4,7 @@ import logistics from './logistica-industrial/module.js';
 import agriculture from './agricultura/module.js';
 import tourism from './turismo/module.js';
 import education from './educacion/module.js';
+import arts from './artes/module.js';
 import food from './alimentos/module.js';
-export const sectorModules = Object.freeze([logistics, agriculture, tourism, education, food]);
+export const sectorModules = Object.freeze([logistics, agriculture, tourism, education, food, arts]);
 export default sectorModules;

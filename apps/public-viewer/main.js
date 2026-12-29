@@ -15,7 +15,20 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
 let accountUserId = '', sceneFeatures = configuration.sceneFeatures || {};
-let loadingScene = null;
+let loadingScene = null, warehouseFromLobby = false;
+async function travel(id, moduleId) {
+  const ctx=activeBrowser?.context;
+  if(!ctx || ctx.drivingVehicle || ctx.publicDialogOpen) return;
+  ctx.desktopLook?.unlock();ctx.input.reset();
+  try {
+    const session=ctx.renderer.xr.getSession();
+    if(session) await session.end();
+    await ctx.workshop?.queue;
+    if(activeBrowser?.context!==ctx)return;
+    warehouseFromLobby=id==='vr-robot-dispatch';
+    await navigation.changeDemo(id,moduleId);
+  }catch{notice('No se pudo completar el traslado. Vuelve a intentarlo.');}
+}
 const captureSession = {};
 
 async function fetchPublicScene(id, signal) {
@@ -105,6 +118,8 @@ function clearTourLink(){
 }
 
 function showTours(screen){
+  byId('explore-turismo').hidden=sceneFeatures?.tour360===false;
+  byId('explore-artes').hidden=sceneFeatures?.sketch===false;
   const host=document.querySelector('#'+screen+' .tour-picks');
   if(!host)return;
   host.hidden=sceneFeatures?.tour360===false;
@@ -129,12 +144,13 @@ function showTours(screen){
   }
 }
 
-async function start(isCurrent, id = PUBLIC_SCENE_ID) {
+async function start(isCurrent, id = PUBLIC_SCENE_ID, profile) {
   if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
-  const tourRequested=id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
-  if (accountUserId && !tourRequested) {
+  if(profile?.feature && sceneFeatures[profile.feature]===false) throw Error('Este módulo está desactivado en esta instalación.');
+  const tourRequested=!profile && id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
+  if (accountUserId && !tourRequested && !profile && !warehouseFromLobby) {
     // The workspace player and editor resolve the same account original. It can
     // contain assets that the static viewer is deliberately unable to render.
     window.location.replace(demoPlayURL(document.baseURI, id).href);
@@ -157,7 +173,7 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID) {
       if(!isCurrent())return null;
       clearTourLink();
     }
-    return await startDemo({configuration, snapshot, notice, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+    return await startDemo({configuration, snapshot, notice, profile, travel, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.sceneFeaturePolicy = sceneFeatures;
       browser.context.publicSceneId = id;
       browser.context.publicCaptureSession = captureSession;
@@ -202,6 +218,7 @@ try {
     showScreen(screen, {loading}) {
       document.querySelector('.viewer-header').dataset.screen=screen;
       if(screen!=='demo'){
+        warehouseFromLobby=false;
         clearTourLink();
         showTours(screen);
       }
@@ -228,6 +245,9 @@ try {
   });
   window.smartTwinGallery = Object.freeze({getStats: () => ({...gallery.getStats(), screen: navigation.getStats().screen}), ready: gallery.ready});
   const follow = action => Promise.resolve(action()).catch(fail);
+  for (const id of ['artes','turismo','industria']) {
+    byId('explore-'+id).addEventListener('click', () => follow(() => navigation.openDemo(PUBLIC_SCENE_ID,id)));
+  }
   byId('explore-demo').addEventListener('click', () => follow(() => navigation.openDemo()));
   byId('explore-warehouse').addEventListener('click', () => follow(() => navigation.openDemo('vr-robot-dispatch')));
   byId('demo-gallery').addEventListener('click', () => follow(() => navigation.gallery()));

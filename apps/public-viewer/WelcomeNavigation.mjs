@@ -1,3 +1,5 @@
+import {hallId, lobbies, lobbyFor} from '../../modules/lobbies.js';
+
 const HASHES = Object.freeze({welcome: '#inicio', gallery: '#escenarios', demo: '#demostracion'});
 
 /** A history traversal restores the catalogue without restarting the GPU.
@@ -11,6 +13,9 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
   // Resolve links against the curated list. Never use a URL fragment as a file path.
   const demoHash = id => id === demoIds[0] ? HASHES.demo : HASHES.demo + '/' + id;
   const routes = new Map(demoIds.map(id => [demoHash(id), id]));
+  if (demoIds.includes(hallId)) {
+    for (const profile of lobbies) routes.set(HASHES.demo+'/'+profile.id, hallId);
+  }
   let screen = 'welcome', loading = false, pending = false, sequence = 0, closed = false, teardown = null;
   const history = (name, mode) => {if (mode !== 'none') writeHistory(HASHES[name], mode);};
   const current = token => !closed && token === sequence;
@@ -32,13 +37,15 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
     if (current(token)) focusScreen(name);
     return current(token);
   }
-  async function openDemo(id = demoIds[0]) {
-    if (closed || pending || screen === 'demo' || !demoIds.includes(id)) return false;
+  async function launch(id, moduleId, replace) {
+    if (closed || pending || (!replace && screen === 'demo') || !demoIds.includes(id)) return false;
+    const profile = id === hallId && lobbyFor(moduleId);
+    if (moduleId && !profile) return false;
     pending = true; const token = ++sequence; screen = 'demo'; loading = true;
-    writeHistory(demoHash(id), 'push'); showScreen('demo', {loading: true});
+    writeHistory(profile ? HASHES.demo+'/'+profile.id : demoHash(id), replace ? 'replace' : 'push'); showScreen('demo', {loading: true});
     try {
       await stop(); if (!current(token)) return false;
-      const handle = await startDemo(() => current(token), id);
+      const handle = await startDemo(() => current(token), id, profile || undefined);
       if (!current(token)) {if (handle && typeof handle.dispose === 'function') await handle.dispose(); return false;}
       if (!handle) return false;
       loading = false; showScreen('demo', {loading: false}); focusScreen('demo'); return true;
@@ -54,8 +61,13 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
   return Object.freeze({
     home: options => show('welcome', options),
     gallery: options => show('gallery', options),
-    openDemo,
-    initial(hash) {return routes.has(hash) ? openDemo(routes.get(hash)) : restore(hash);},
+    openDemo: (id=demoIds[0],moduleId) => launch(id,moduleId,false),
+    changeDemo: (id,moduleId) => screen==='demo' ? launch(id,moduleId,true) : Promise.resolve(false),
+    initial(hash) {
+      if(!routes.has(hash)) return restore(hash);
+      const profile=lobbies.find(item=>hash===HASHES.demo+'/'+item.id);
+      return launch(routes.get(hash),profile?.id,false);
+    },
     restore,
     getStats: () => ({screen, loading, pending, closed}),
     async dispose() {if (closed) return; closed = true; sequence++; loading = false; await stop();}

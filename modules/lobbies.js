@@ -1,0 +1,23 @@
+// Lightweight public projections. Never import a simulation or a private project here.
+import arts from './artes/lobby.js';
+import tourism from './turismo/lobby.js';
+import industry from './logistica-industrial/lobby.js';
+
+export const hallId = 'original-hall';
+export const sharedStations = Object.freeze([
+  Object.freeze({id:'web', title:'Monitor web', room:'hall', tool:'web'}),
+  Object.freeze({id:'board', title:'Pizarra', room:'hall', tool:'board', feature:'sketch'})
+]);
+export const lobbies = Object.freeze([arts,tourism,industry].map(profile=>Object.freeze({
+  ...profile, scene:hallId, activities:Object.freeze(profile.activities.map(item=>Object.freeze({...item})))
+})));
+
+export function lobbyFor(id, features={}) {
+  return lobbies.find(p=>p.id===id && (!p.feature || features?.[p.feature]!==false));
+}
+export function destinations(profile, features={}) {
+  if (!profile || !lobbyFor(profile.id,features)) return [];
+  const rows=[...profile.activities,...sharedStations];
+  return rows.filter((item,index)=>(!item.feature || features?.[item.feature]!==false)
+    && rows.findIndex(other=>other.id===item.id)===index);
+}

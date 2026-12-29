@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#003b40">
-  <meta name="description" content="SMART-TWIN Simulator: diseña, simula y explora tu industria en PC, móvil y realidad virtual.">
+  <meta name="description" content="SMART-TWIN Simulator: explora las salas de artes, turismo e industria en PC, móvil y realidad virtual.">
   <title>SMART-TWIN Simulator</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="viewer.css">
@@ -25,13 +25,13 @@
 <body class="welcome-open">
   <main id="viewer" aria-label="Demostración 3D interactiva"></main>
   <header class="viewer-header">
-    <a class="viewer-brand" href="./" aria-label="SMART-TWIN, inicio"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="m24 3 19 11v22L24 47 5 36V14Z" fill="#008d82"/><path d="m24 3 19 11-19 11L5 14Z" fill="#bdfcf0"/><path d="m24 25 19-11v22L24 47Z" fill="#00bba7"/><path d="m24 3 19 11v22L24 47 5 36V14Zm0 22v22M5 14l19 11 19-11M24 3v22" stroke="#3aecd2" stroke-width="1.5"/></svg><span>SMART-TWIN Simulator<small>Simulación Industrial y Logística</small></span></a>
+    <a class="viewer-brand" data-subtitle="Entornos interactivos" href="./" aria-label="SMART-TWIN, inicio"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="m24 3 19 11v22L24 47 5 36V14Z" fill="#008d82"/><path d="m24 3 19 11-19 11L5 14Z" fill="#bdfcf0"/><path d="m24 25 19-11v22L24 47Z" fill="#00bba7"/><path d="m24 3 19 11v22L24 47 5 36V14Zm0 22v22M5 14l19 11 19-11M24 3v22" stroke="#3aecd2" stroke-width="1.5"/></svg><span>SMART-TWIN Simulator<small>Entornos interactivos</small></span></a>
     <nav class="header-actions" aria-label="Navegación"><button id="home-link" type="button">Inicio</button><button id="back-scenes" type="button">Escenarios</button><button id="rooms-access" type="button" title="Crear o unirse a una sesión multiusuario">Sala grupal</button><a id="workspace-link" class="workspace-link" href="#workspace-access">Acceder al espacio <span aria-hidden="true">↗</span></a><button id="overview" class="scene-navigation-action" type="button">Vista general</button><span id="xr-action" class="scene-navigation-action"></span><button id="viewer-menu-toggle" type="button" aria-haspopup="dialog" aria-controls="viewer-menu" aria-expanded="false">Menú</button></nav>
   </header>
   <section id="welcome" class="welcome-screen" aria-labelledby="welcome-title" hidden>
     <div class="welcome-content"><div class="welcome-panel">
       <div class="welcome-intro">
-      <p class="eyebrow"><span></span> SIMULACIÓN INDUSTRIAL INMERSIVA</p>
+      <p class="eyebrow"><span></span> ARTES · TURISMO · INDUSTRIA</p>
       <h1 id="welcome-title" tabindex="-1">SMART-TWIN<span>Simulator</span></h1>
       </div>
       <div class="welcome-start">
@@ -53,6 +53,11 @@
             <svg class="welcome-play" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z"/></svg>
           </button>
         </div>
+        <nav class="module-entries" aria-label="Salas por módulo">
+          <button type="button" id="explore-artes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 9-9c0 5-8 0-6 6 1 2-1 3-3 3Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10" r="1"/></svg>Sala de Artes</button>
+          <button type="button" id="explore-turismo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Turismo 360°</button>
+          <button type="button" id="explore-industria"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V4h4l1 8 6-4v4l7-4v12H3Z M7 16h1m4 0h1m4 0h1"/></svg>Industria y logística</button>
+        </nav>
         <a id="explore-scanner" class="welcome-entry" href="#escaner">
           <svg class="welcome-entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3m-5 3v6"/></svg>
           <span class="welcome-entry-copy"><strong>Escáner 3D</strong><span>Prueba tu cámara con fotos o vídeo</span></span>

@@ -88,7 +88,7 @@ export function connectExperienceHeader(header, {brand, actions, controls={}, on
   const cube=dom.createElement('i');cube.className='st-app-cube';cube.setAttribute('aria-hidden','true');
   const copy=dom.createElement('span');copy.className='st-app-brand-copy';
   const name=dom.createElement('strong');name.textContent='SMART-TWIN Simulator';
-  const subtitle=dom.createElement('small');subtitle.textContent='Simulación industrial y logística';copy.append(name,subtitle);brand.replaceChildren(cube,copy);
+  const subtitle=dom.createElement('small');subtitle.textContent=brand.dataset?.subtitle||'Simulación industrial y logística';copy.append(name,subtitle);brand.replaceChildren(cube,copy);
   let closed=false;
   function decorate(control,action){
     if(!control)return;

@@ -1,0 +1,72 @@
+{
+  "format": "smarttwin.project",
+  "version": 1,
+  "worldId": "world.arts-demo",
+  "modules": [
+    {
+      "id": "sector.arts",
+      "version": "1.0.0",
+      "functions": [
+        "arts.atelier"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "id": "retrato",
+      "components": [
+        {
+          "functionId": "arts.atelier",
+          "functionVersion": "1.0.0",
+          "type": "arts.atelier:exercise",
+          "schemaVersion": 1,
+          "data": {
+            "id": "retrato"
+          }
+        }
+      ]
+    },
+    {
+      "id": "angel",
+      "components": [
+        {
+          "functionId": "arts.atelier",
+          "functionVersion": "1.0.0",
+          "type": "arts.atelier:exercise",
+          "schemaVersion": 1,
+          "data": {
+            "id": "angel"
+          }
+        }
+      ]
+    },
+    {
+      "id": "paisaje",
+      "components": [
+        {
+          "functionId": "arts.atelier",
+          "functionVersion": "1.0.0",
+          "type": "arts.atelier:exercise",
+          "schemaVersion": 1,
+          "data": {
+            "id": "paisaje"
+          }
+        }
+      ]
+    },
+    {
+      "id": "mural",
+      "components": [
+        {
+          "functionId": "arts.atelier",
+          "functionVersion": "1.0.0",
+          "type": "arts.atelier:exercise",
+          "schemaVersion": 1,
+          "data": {
+            "id": "mural"
+          }
+        }
+      ]
+    }
+  ]
+}

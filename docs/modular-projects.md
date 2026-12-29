@@ -20,6 +20,7 @@ packages/                          Infraestructura reutilizable
   voice-assistant/                 Asistencia opcional mediante un puerto
 modules/                           Sectores completos
   logistica-industrial/
+  artes/
   agricultura/
   turismo/
   educacion/

@@ -4,9 +4,11 @@ Para la organización actual, creación de sectores y controles de activación p
 
 El núcleo ejecutable está en [`packages/core`](../packages/core/index.js), sus contratos de datos en [`packages/contracts`](../packages/contracts/index.js) y el SDK en [`packages/module-sdk`](../packages/module-sdk/index.js). Estos paquetes no importan Three.js, DOM, clases industriales ni el editor. La aplicación proporciona los adaptadores de render, entrada y servicios autorizados.
 
-Los módulos que administra el usuario son sectores grandes: `logistica-industrial`, `agricultura`, `turismo`, `educacion` y `alimentos`. Cada sector puede contener muchas funciones. La unidad que se exporta, reutiliza o copia es una función completa, con su runtime, esquemas, interfaz, validadores de servidor, migraciones, assets y pruebas aplicables.
+Los módulos que administra el usuario son sectores grandes: `logistica-industrial`, `agricultura`, `turismo`, `artes`, `educacion` y `alimentos`. Cada sector puede contener muchas funciones. La unidad que se exporta, reutiliza o copia es una función completa, con su runtime, esquemas, interfaz, validadores de servidor, migraciones, assets y pruebas aplicables.
 
 La implementación convive con el mundo industrial existente. `logistics.workspace` es un adaptador de compatibilidad con ciclo de vida de página; no convierte automáticamente el editor completo en una función que pueda retirarse en caliente. Las funciones portables nuevas tienen un contrato más acotado.
+
+El [vestíbulo de demostraciones](vestibulo-modular.md) reutiliza Hello para presentar Artes, Turismo e Industria con sus propios portales.
 
 Para ejecutar las demostraciones de datos sin navegador:
 
@@ -14,6 +16,7 @@ Para ejecutar las demostraciones de datos sin navegador:
 node apps/core-empty/index.mjs
 node apps/sector-demo/index.mjs agricultura
 node apps/sector-demo/index.mjs turismo
+node apps/sector-demo/index.mjs artes
 node apps/sector-demo/index.mjs educacion
 node apps/sector-demo/index.mjs alimentos
 ```

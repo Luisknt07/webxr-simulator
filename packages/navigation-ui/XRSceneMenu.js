@@ -98,9 +98,10 @@ export default class XRSceneMenu {
         rows.splice(4,3); // Vehicle actions only apply in the industrial scene.
         if(!ctx.voicePanel)rows.splice(3,1);
         for(const [id,label,fn] of this.options.tours().reverse()){
-          rows.unshift([id,label,()=>{this.close();return fn();},!!ctx.workshopToolActive]);
+          rows.unshift([id,label,()=>{this.close();return fn();},!!ctx.workshopToolActive && id!=='lobby']);
         }
       }
+      if(ctx.returnToLobby)rows.unshift(['lobby','Volver a Industria',()=>{this.close();ctx.returnToLobby();},!!ctx.drivingVehicle]);
       if(this.options.onRooms)rows.unshift(['rooms','Sala grupal · crear o unirse',()=>{this.close();this.options.onRooms();}]);
       if(!ctx.panoramaTour?.active&&ctx.workshop?.xrTools&&ctx.workshop.toolsLabel)rows.push(['sketch',ctx.workshop.toolsLabel,()=>{
         this.close();ctx.workshop.xrTools.open();

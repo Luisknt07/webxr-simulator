@@ -198,16 +198,18 @@ export function mountPublicControls(browser, {
     byId('menu-bench').hidden = linked || !w.meterEnabled;
     byId('menu-sketch').hidden = museum || !w.sketchEnabled;
     if (museum) {
-      byId('menu-atelier').hidden=byId('menu-apartment').hidden=byId('menu-photos').hidden=byId('menu-cloud').hidden=ctx.sceneFeatures?.tour360===false;
-      byId('menu-interior').hidden=ctx.room!==0 || ctx.sceneFeatures?.tour360===false;
-      byId('menu-panorama').hidden=ctx.room>=4 || ctx.sceneFeatures?.tour360===false;
+      const profile=ctx.hallModules?.profile;
+      const hideTour=ctx.sceneFeatures?.tour360===false || !!profile && profile.id!=='turismo';
+      byId('menu-atelier').hidden=byId('menu-apartment').hidden=byId('menu-photos').hidden=byId('menu-cloud').hidden=hideTour;
+      byId('menu-interior').hidden=ctx.room!==0 || hideTour;
+      byId('menu-panorama').hidden=ctx.room>=4 || hideTour;
       destinations.toggleAttribute('data-linked',linked);
       const context = byId('museum-context');
       context.querySelector('strong').textContent = roomTitle();
       context.querySelector('p').textContent = ctx.room >= 4 && w.meterEnabled
         ? 'El metro mide el tablero virtual. La fotografía de 360° no tiene escala real.'
         : linked ? 'El taller guarda los dibujos y las medidas en esta sala. Pulsa Vista para volver.'
-          : 'Elige una herramienta o explora las puertas y las esferas.';
+          : profile ? 'Elige un portal de '+profile.name+' o una herramienta compartida.' : 'Elige una herramienta o explora las puertas y las esferas.';
       for (const button of destinations.querySelectorAll('[data-station]')) {
         button.hidden = button.dataset.station==='board' ? !w.sketchEnabled : linked;
       }
@@ -286,6 +288,9 @@ export function mountPublicControls(browser, {
     if(museum)await visit(stations.find(s=>s.id==='board'));
     else if(!openMonitor('board'))return;
     if(events.signal.aborted)return;
+    frameBench();
+  });
+  function frameBench(){
     const w=ctx.workshop;
     w.setMode('select');
     const bench=[...w.view.nodes.values()].find(row=>row.bench)?.bench;
@@ -303,7 +308,8 @@ export function mountPublicControls(browser, {
     ctx.cameraRig.updateWorldMatrix(true,true);
     camera.lookAt(target);ctx.resetCollisionPose?.();
     notice('Toma el metro amarillo y selecciona Objeto para comprobar las muestras.');
-  });
+    return true;
+  }
   listen(byId('menu-measure'),'click',()=>{
     closeMenu();releaseTourInput();
     if(focus?.panel.item.kind!=='board')endFocus();
@@ -437,6 +443,6 @@ export function mountPublicControls(browser, {
     if (tour.view?.ctx === ctx) tour.dispose();
     tools.remove();
   });
-  return {openMenu, closeMenu, menuToggle, releaseTourInput, update, connectScene, syncTools,
+  return {openMenu, closeMenu, menuToggle, endFocus, framePlayer, frameBench, releaseTourInput, update, connectScene, syncTools,
     beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:delta=>publicXRFrame(ctx,delta)};
 }

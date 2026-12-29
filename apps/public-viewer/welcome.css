@@ -184,3 +184,62 @@ body.welcome-open{display:flex;flex-direction:column;min-height:100svh;overflow:
   .welcome-content{padding-top:4px}
   #explore-scanner{padding-block:7px}
 }
+
+/* Sector entrances share the public hall and its asset budget. */
+.module-entries{display:flex;grid-column:1/-1;gap:8px;min-width:0}
+.module-entries button:not([hidden]){display:flex;align-items:center;justify-content:center;flex:1;min-width:0;gap:8px;min-height:50px;white-space:normal;text-wrap:balance;padding:8px 5px;border-radius:12px;background:#103b46;color:#ecfffe;border:1px solid #568789;font-size:14px;font-weight:600;line-height:1.18}
+.module-entries svg{width:23px;height:23px;fill:none;stroke:#8df1dc;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex:none}
+#explore-artes{background:#473434;border-color:#b98466;color:#fff0dd}
+#explore-artes svg{stroke:#ffc98c}
+.module-entries button:is(:hover,:focus-visible){outline:2px solid #8ff9e3;outline-offset:1px}
+@media(max-width:600px){
+ .module-entries{gap:5px}
+ .module-entries button:not([hidden]){flex-direction:column;gap:3px;font-size:12px;min-height:69px;padding:6px}
+}
+.lobby-nav,.lobby-return{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%)}
+.lobby-nav>button,.lobby-return{font-weight:650;font-size:15px;border:1px solid #99daccab;border-radius:30px;box-shadow:0 4px 16px #001a2245;background:#082b34eb;padding:9px 21px;color:#f0fffc;min-height:44px;white-space:nowrap}
+.lobby-nav>button[aria-expanded=true],.lobby-nav button:hover,.lobby-return:hover{background:#17535a}
+.lobby-choices{position:absolute;left:50%;transform:translateX(-50%);top:calc(100% + 7px);padding:6px 9px 11px;background:#082a33fa;border:1px solid #669799;border-radius:18px;box-shadow:0 10px 32px #001c2466;max-height:calc(100dvh - 155px);width:min(320px,94vw);overflow:auto;overscroll-behavior:contain}
+.lobby-choices button,.lobby-choices strong{display:flex;align-items:center;text-align:left;width:100%;padding:9px 12px}
+.lobby-choices button{justify-content:space-between;border-radius:9px;background:transparent;border:0;font-size:15px;color:white;min-height:42px}
+.lobby-choices strong{font-size:13px;color:#88efce}
+.lobby-choices small{font-size:12px;color:#b8d6db}
+.lobby-choices button[data-module]::after{content:"›";font-size:21px}
+body:is(.scene-device-clean,.immersive,.driving,.sketch-sheet-active,:not(.ready)) :is(.lobby-nav,.lobby-return){display:none}
+@media(max-width:1470px){.lobby-nav,.lobby-return{top:calc(env(safe-area-inset-top,0px) + 78px)}}
+@media(max-width:750px){.lobby-nav,.lobby-return{top:calc(env(safe-area-inset-top,0px) + 64px)}.lobby-nav>button,.lobby-return{font-size:13px;min-height:40px;padding:7px 14px}}
+@media(min-width:1000px) and (max-height:999px){
+ .welcome-domains{display:none}
+ .welcome-entry-demo{--preview-height:clamp(78px,calc(21svh - 79px),150px)}
+ .module-entries button:not([hidden]){min-height:44px;padding-block:5px}
+}
+@media(min-width:1000px) and (max-height:740px){
+ .welcome-content{padding-block:5px}
+ .welcome-steps{padding-block:8px}
+ .welcome-demo-heading{margin:0}
+}
+@media(max-height:670px){
+ .welcome-demos{order:-2}
+ #explore-scanner{order:-1}
+}
+@media(pointer:coarse){
+ .lobby-nav,.lobby-return{top:calc(var(--st-header-height,60px) + 62px + env(safe-area-inset-top))}
+ body:has(.st-tour-shortcuts[data-more=true]) :is(.lobby-nav,.lobby-return){visibility:hidden}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-tour-shortcuts{display:none!important}
+ .lobby-nav:has(>button:first-child:not([hidden])){visibility:visible!important;top:calc(var(--st-header-height,60px) + 6px + env(safe-area-inset-top))}
+ .lobby-choices{max-height:calc(100dvh - 181px)}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden]){
+   display:flex;align-items:flex-start;gap:5px;max-width:calc(100vw - 18px);top:calc(var(--st-header-height,60px) + 49px + env(safe-area-inset-top))
+ }
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden])>.sk-nav{margin:0;width:min(212px,calc(100vw - 123px))}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden])>.sk-launch{width:44px;padding:0;gap:0;font-size:0}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden])>.sk-launch i{display:none}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden])>.sk-zoom{position:static}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden])>.sk-nav button{font-size:12px}
+ body:has(.lobby-nav:not([hidden]) > button:first-child:not([hidden])) .st-sketch:not(.sk-focused):has(.sk-panel[hidden])>.sk-nav button svg{display:none}
+}
+@media(pointer:coarse) and (max-height:560px){
+ .lobby-nav,.lobby-return,.lobby-nav:has(>button:first-child:not([hidden])){left:12px;transform:none;top:calc(7px + env(safe-area-inset-top))}
+ .lobby-choices{transform:none;left:0;max-height:calc(100dvh - 75px)}
+ body:has(:is(.lobby-nav,.lobby-return):not([hidden])) .viewer-brand{visibility:hidden}
+}

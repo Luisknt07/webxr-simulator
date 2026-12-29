@@ -166,3 +166,20 @@ test('public session exit has one pending request, supports rejection/retry and 
   f.session.end=async()=>{f.ctx.vrMode=false;};await f.menu.exit();f.step();assert(!f.ctx.vrMode&&!f.menu.mesh&&!f.ctx.studioMenuOpen);
  }finally{f.dispose();}
 });
+
+test('both controllers can start an art activity and return from the warehouse after closing the XR menu',()=>{
+ for(const index of [0,1]){
+  const f=fixture();
+  try{
+   let entered=0;
+   const enter=()=>{assert.equal(f.menu.opened,false);entered++;};
+   f.menu.options.tours=()=>[['activity-angel','El Ángel',enter]];
+   f.menu.open();f.click('activity-angel',index);
+   assert.equal(entered,1);
+   f.menu.options.tours=null;
+   f.ctx.returnToLobby=enter;
+   f.menu.open();f.click('lobby',index);
+   assert.equal(entered,2);
+  }finally{f.dispose();}
+ }
+});

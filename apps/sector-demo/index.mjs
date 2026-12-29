@@ -5,9 +5,9 @@ import {composeSelection} from '../../packages/core/index.js';
 import {parseProject} from '../../packages/contracts/index.js';
 import {discoverLocalModules} from '../../tooling/modules/discover.mjs';
 
-const examples = new Set(['agricultura', 'turismo', 'educacion', 'alimentos']);
+const examples = new Set(['agricultura', 'turismo', 'educacion', 'alimentos', 'artes']);
 export async function runSectorExample(name = 'agricultura') {
-  if (!examples.has(name)) throw new Error('Choose agricultura, turismo, educacion or alimentos.');
+  if (!examples.has(name)) throw new Error('Choose agricultura, turismo, educacion, alimentos or artes.');
   const project = parseProject(await readFile(new URL(`../../projects/${name}/project.json`, import.meta.url), 'utf8'));
   const {catalog} = discoverLocalModules();
   const host = await composeSelection({catalog, worldId: project.worldId, selections: project.modules.map(module => ({moduleId: module.id, functions: module.functions}))});
@@ -23,6 +23,9 @@ export async function runSectorExample(name = 'agricultura') {
         const reservation = (await host.dispatch('logistics.storage:transaction', {operations: [{type: 'reserve', loadId: 'mango-lot-1', ownerId: 'operator-demo', toLocationId: 'cold-room'}]})).results[0];
         await host.dispatch('logistics.storage:transaction', {operations: [{type: 'commit', reservationId: reservation.id, ownerId: 'operator-demo'}]}); result = await host.dispatch('agriculture.harvest:harvests');
       } else { await host.dispatch('food.traceability:register-lot', {id: 'juice-lot-1', sku: 'juice', batch: 'batch-1', expires: '2027-01-01', locationId: 'cold-room', quantity: 6, massKg: 12}); result = await host.dispatch('food.traceability:trace', {loadId: 'juice-lot-1'}); }
+    }
+    if (name === 'artes') {
+      result = await Promise.all(project.entities.map(entity => host.dispatch('arts.atelier:activity',entity.components[0].data)));
     }
     if (name === 'turismo') { const route = project.entities[0].components[0].data; await host.dispatch('tourism.routes:configure', route); for (const point of route.points) await host.dispatch('tourism.routes:visit', {routeId: route.id, visitorId: 'guest-demo', position: point.position}); result = await host.dispatch('tourism.routes:progress', {routeId: route.id, visitorId: 'guest-demo'}); }
     if (name === 'educacion') { const assessment = project.entities[0].components[0].data; await host.dispatch('education.assessment:configure', assessment); result = await host.dispatch('education.assessment:submit', {assessmentId: assessment.id, learnerId: 'learner-demo', answers: {'stop-before-lifting': true, units: 0}}); }

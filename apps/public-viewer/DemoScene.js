@@ -41,7 +41,9 @@ function pose(ctx, mode) {
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
 
-export async function startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId, onBrowser}) {
+import {warehouseReturn} from './HallModules.js';
+
+export async function startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId, onBrowser, warehouseFromLobby, travel}) {
   const sceneId = snapshot?.project?.publicSceneId, worldId = 'public-' + sceneId;
   if (!PUBLIC_SCENE_IDS.includes(sceneId) || snapshot.project.id !== worldId) throw new Error('Este archivo no es una demostración pública autorizada.');
   let ctx, recovery=null;
@@ -176,6 +178,8 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     controls.syncTools();
     workshop.tick();
     pose(ctx, 'walk');
+    const updateReturn=warehouseFromLobby?warehouseReturn(browser,travel):null;
+    if(updateReturn)ctx.returnToLobby=()=>travel('original-hall','industria');
     const xrHelp=new XRAccessDialog(ctx);browser.onDispose(()=>xrHelp.dispose());
     browser.mountXR(byId('xr-action'), {className: 'viewer-xr-button', spawn: [4, 0, 8],
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
@@ -204,6 +208,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     });
     function updateUI() {
       controls.update();
+      updateReturn?.();
       const stats = ctx.demo.stats(), driving = !!ctx.demo.driving.id;
       document.body.classList.toggle('driving', driving); setMenuActionLabel(byId('drive'),driving ? 'Bajar del vehículo · F' : 'Subir y arrancar · F');
       const locked = ctx.desktopLook.isLocked;
