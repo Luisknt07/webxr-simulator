@@ -64,7 +64,8 @@ async function run(){
     await click(participant,'[data-practice-id="CEDI-01"] summary');
     await participant.until(()=>participant.evaluate('!!document.querySelector(".st-practice-session-choice input")'),'Falta la entrada con invitación.');
     await participant.call(code=>{document.querySelector('.st-practice-session-choice input').value=location.origin+'/play?room='+code;},created.code);
-    await click(participant,'.st-practice-session-choice button');
+    // The first two buttons select solo/group mode, not the invitation.
+    await click(participant,'.st-practice-session-choice > button.st-cedi-data-action');
     const joined=await roomReady(participant);assert.equal(joined.role,'participant');assert.equal(joined.id,created.id);
     assert.equal(joined.product,created.product);assert.deepEqual(joined.actorIds,created.actorIds);
     console.log('La segunda cuenta abrió el mismo lote y los mismos actores por invitación.');
