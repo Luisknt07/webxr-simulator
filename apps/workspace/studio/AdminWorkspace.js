@@ -57,12 +57,12 @@ export default class AdminWorkspace {
     const generation = ++this.generation; this.detailGeneration++; this.reportCache = null; this.host = host; host.textContent = ''; host.classList.add('studio-admin'); this.tab = tab;
     const scope = this.scope();
     const tabs = el('nav', undefined, host, 'studio-admin-tabs'); tabs.setAttribute('aria-label', 'Administración');
-    [['users', 'Usuarios y cuotas'], ['groups', 'Grupos y prácticas'], ['codes', 'Códigos de acceso'], ['modules', 'Módulos'], ['publication', 'Escenas públicas'], ['features', 'Funciones de escenarios'], ['reports', 'Informes']].forEach(([key, name]) => { const button = action(tabs, name, () => this.studio.guard(() => this.open(host, key))); button.setAttribute('aria-pressed', String(tab === key)); });
+    [['users', 'Usuarios y cuotas'], ['groups', 'Grupos y prácticas'], ['codes', 'Códigos de acceso'], ['modules', 'Módulos'], ['projects', 'Proyectos'], ['publication', 'Escenas públicas'], ['features', 'Funciones de escenarios'], ['reports', 'Informes']].forEach(([key, name]) => { const button = action(tabs, name, () => this.studio.guard(() => this.open(host, key))); button.setAttribute('aria-pressed', String(tab === key)); });
     this.body = el('div', undefined, host, 'studio-admin-body'); const body = this.body; el('p', 'Cargando…', body);
     try {
       const result = await this.client.request('GET', '/admin/users'); if (generation !== this.generation || !this.isScope(scope)) return;
       this.users = result.users; this.policy = result.policy; body.textContent = '';
-      if (tab === 'users') await this.usersView(body); else if (tab === 'codes') await this.codesView(body); else if (tab === 'groups') await this.groupsView(body); else if (tab === 'modules') await this.modulesView(body); else if (tab === 'publication') await this.publicationView(body); else if (tab === 'features') await this.featuresView(body); else await this.reportsView(body);
+      if (tab === 'users') await this.usersView(body); else if (tab === 'codes') await this.codesView(body); else if (tab === 'groups') await this.groupsView(body); else if (tab === 'projects') await this.projectsView(body); else if (tab === 'modules') await this.modulesView(body); else if (tab === 'publication') await this.publicationView(body); else if (tab === 'features') await this.featuresView(body); else await this.reportsView(body);
     } catch (error) {
       if (this.isScope(scope)) { body.textContent = ''; el('h2', 'No se pudo cargar la administración', body); el('p', error.message, body, 'studio-admin-save-status is-error'); action(body, 'Reintentar', () => this.studio.guard(() => this.open(host, tab))); }
       throw error;
@@ -70,6 +70,24 @@ export default class AdminWorkspace {
   }
   async request(method, path, data) {
     const scope = this.scope(); this.assertScope(scope); const result = await this.client.request(method, '/admin' + path, data); this.assertScope(scope); return result;
+  }
+  async projectsView(body) {
+    const {modules}=await this.request('GET','/modules');
+    el('h2','Administrador de proyectos',body);
+    el('p','Organiza la biblioteca pública de cada módulo. Las copias personales se administran en el editor.',body,'studio-muted');
+    const options=modules.filter(m=>m.enabled && m.lobby).map(m=>({id:m.lobby,label:m.name}));
+    if(!options.length)return el('p','Activa al menos un módulo para administrar su biblioteca.',body);
+    const select=choose(body,'Módulo',options,options[0].id);
+    const panel=el('div',undefined,body);
+    const load=async()=>{
+      const id=select.value, path='/catalogue?module='+encodeURIComponent(id);
+      panel.textContent='Cargando proyectos…';
+      const data=await this.request('GET',path);
+      if(select.value!==id)return;
+      this.studio.mountLibraryManager(panel,data,values=>this.request('PUT',path,values));
+    };
+    select.onchange=()=>this.studio.guard(load);
+    await load();
   }
   async modulesView(body) {
     const {modules}=await this.request('GET','/modules');

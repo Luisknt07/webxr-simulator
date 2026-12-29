@@ -90,6 +90,7 @@ async function run(){
       await size(1600,825);
       await ui('#explore-artes');
       await wait('!document.getElementById("module-home").hidden');
+      await ui('[data-project=atelier] .project-card');
       await ui('#module-lobby');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
       const checkHall=async(id,art)=>{

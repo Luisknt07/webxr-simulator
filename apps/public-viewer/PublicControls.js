@@ -201,9 +201,13 @@ export function mountPublicControls(browser, {
       const profile=ctx.hallModules?.profile;
       if(profile && profile.id!=='artes')artwork.hidden=pen3d.hidden=true;
       const hideTour=ctx.sceneFeatures?.tour360===false || !!profile && profile.id!=='turismo';
-      byId('menu-atelier').hidden=byId('menu-apartment').hidden=byId('menu-photos').hidden=byId('menu-cloud').hidden=hideTour;
-      byId('menu-interior').hidden=ctx.room!==0 || hideTour;
-      byId('menu-panorama').hidden=ctx.room>=4 || hideTour;
+      const allowed=id=>ctx.hallModules?.allows(id)!==false;
+      byId('menu-atelier').hidden=hideTour || !allowed('atelier');
+      byId('menu-apartment').hidden=hideTour || !allowed('apartamento');
+      byId('menu-photos').hidden=hideTour || !allowed('plaza');
+      byId('menu-cloud').hidden=hideTour || !allowed('edificio');
+      byId('menu-interior').hidden=ctx.room!==0 || hideTour || !allowed('interior');
+      byId('menu-panorama').hidden=ctx.room>=4 || hideTour || !allowed('galeria');
       destinations.toggleAttribute('data-linked',linked);
       const context = byId('museum-context');
       context.querySelector('strong').textContent = roomTitle();
@@ -214,7 +218,7 @@ export function mountPublicControls(browser, {
       for (const button of destinations.querySelectorAll('[data-station]')) {
         const key=button.dataset.station;
         button.hidden=key==='board' ? !w.sketchEnabled : linked ||
-          !!profile && (key==='music' || key==='paint' && profile.id!=='artes');
+          !!profile && (key==='music' || key==='paint' && (profile.id!=='artes' || !allowed('mural')));
       }
       destinations.parentElement.hidden = !destinations.querySelector('button:not([hidden])');
     }

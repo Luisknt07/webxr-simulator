@@ -38,15 +38,15 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
     if (current(token)) focusScreen(name);
     return current(token);
   }
-  async function launch(id, moduleId, replace, project, standard=false) {
+  async function launch(id, moduleId, replace, project, standard=false, selection) {
     if (closed || pending || (!replace && screen === 'demo') || !demoIds.includes(id)) return false;
     const profile = id === hallId && lobbyFor(moduleId);
     if (moduleId && !profile) return false;
     pending = true; const token = ++sequence; screen = 'demo'; loading = true;
-    writeHistory(standard ? HASHES.demo+'/principal' : project && profile ? '#proyectos/'+profile.id+'/'+project.id : profile ? HASHES.demo+'/'+profile.id : demoHash(id), replace ? 'replace' : 'push'); showScreen('demo', {loading: true});
+    writeHistory(standard ? HASHES.demo+'/principal' : project && profile ? '#proyectos/'+profile.id+'/'+project.id : profile ? HASHES.demo+'/'+profile.id+(selection?.project?.startsWith('p-')?'/'+selection.project:'') : demoHash(id), replace ? 'replace' : 'push'); showScreen('demo', {loading: true});
     try {
       await stop(); if (!current(token)) return false;
-      const handle = await startDemo(() => current(token), id, profile || undefined, project, standard);
+      const handle = await startDemo(() => current(token), id, profile || undefined, project, standard, selection);
       if (!current(token)) {if (handle && typeof handle.dispose === 'function') await handle.dispose(); return false;}
       if (!handle) return false;
       loading = false; showScreen('demo', {loading: false}); focusScreen('demo'); return true;
@@ -63,9 +63,11 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
     home: options => show('welcome', options),
     gallery: options => show('gallery', options),
     standard: () => launch(hallId,undefined,false,undefined,true),
-    openDemo: (id=demoIds[0],moduleId,project) => launch(id,moduleId,false,project),
-    changeDemo: (id,moduleId,project) => screen==='demo' ? launch(id,moduleId,true,project) : Promise.resolve(false),
+    openDemo: (id=demoIds[0],moduleId,project,selection) => launch(id,moduleId,false,project,false,selection),
+    changeDemo: (id,moduleId,project,selection) => screen==='demo' ? launch(id,moduleId,true,project,false,selection) : Promise.resolve(false),
     initial(hash) {
+      const custom=/^#demostracion\/([a-z]+)\/(p-[a-f0-9-]{36})$/.exec(hash);
+      if(custom && routes.has(HASHES.demo+'/'+custom[1]))return launch(hallId,custom[1],false,undefined,false,{project:custom[2]});
       if(!routes.has(hash)) return restore(hash);
       const profile=lobbies.find(item=>hash===HASHES.demo+'/'+item.id);
       return launch(routes.get(hash),profile?.id,false,undefined,hash===HASHES.demo+'/principal');

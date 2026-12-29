@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="packages/input-devices/input-device.css">
   <link rel="stylesheet" href="packages/scene-capture/scene-capture.css">
   <link rel="stylesheet" href="packages/navigation-ui/experience-header.css">
+  <link rel="stylesheet" href="packages/navigation-ui/library-manager.css">
   <link rel="stylesheet" href="packages/navigation-ui/workshop-browser.css">
   <link rel="stylesheet" href="packages/navigation-ui/sketch.css">
   <link rel="stylesheet" href="packages/navigation-ui/facility-layout.css">
@@ -121,7 +122,13 @@
       <nav class="module-tabs" aria-label="Proyectos del módulo">
         <button id="projects-show" aria-pressed="true" aria-controls="module-list">Proyectos</button>
         <button id="projects-create" aria-pressed="false" aria-controls="project-creation"><span aria-hidden="true">＋</span> Crear proyecto</button>
+        <button id="manage-projects" hidden>Administrar aquí</button>
       </nav>
+      <dialog id="library-manager" aria-labelledby="manager-title">
+        <header><h2 id="manager-title">Administrador de proyectos</h2><button type="button" aria-label="Cerrar administrador">×</button></header>
+        <p>Demo local · La organización y el progreso se guardan solo en este navegador.</p>
+        <div id="manager-body"></div>
+      </dialog>
       <section id="module-list">
         <p role="status" id="projects-status"></p>
         <section id="module-library" aria-labelledby="library-title">
@@ -136,11 +143,18 @@
             </div>
           </div>
           <div id="library-cards" class="module-cards"></div>
-          <p id="library-empty" hidden>No hay más proyectos que coincidan con la búsqueda.</p>
+          <p id="library-empty" hidden>No hay proyectos disponibles para esta selección.</p>
         </section>
         <dialog id="level-picker" aria-labelledby="level-title">
           <header><div><small>Niveles del proyecto</small><h2 id="level-title"></h2></div>
             <button type="button" aria-label="Cerrar niveles" autofocus>×</button></header>
+          <p id="level-access" role="status"></p>
+          <form id="level-mission" hidden>
+            <label for="level-answer"></label>
+            <input id="level-answer" maxlength="100" required placeholder="Respuesta o código" autocomplete="off">
+            <button>Comprobar</button>
+            <span role="alert"></span>
+          </form>
           <div id="project-levels" class="module-cards"></div>
         </dialog>
       </section>

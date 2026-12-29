@@ -36,7 +36,7 @@ async function run(){
       await wait('!window.smartTwinViewer && location.hash==="#inicio"');
       await b.evaluate('document.getElementById("explore-artes").click()');
       await wait('!document.getElementById("module-home").hidden');
-      await b.evaluate('document.getElementById("module-lobby").click()');
+      await b.evaluate('document.querySelector("[data-project=atelier] .project-card").click();document.getElementById("module-lobby").click()');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8 || document.body.classList.contains("gallery-open")');
       assert(await b.evaluate('!!window.smartTwinViewer'),await b.evaluate('document.body.innerText.slice(-550)'));
       assert(await b.evaluate('smartTwinViewer.getStats().moduleId==="artes" && !document.querySelector(".lobby-choices [data-module]")'));

@@ -19,6 +19,7 @@ import LocalDriverAvatar from '../../../packages/tools/collaboration/src/LocalDr
 import RoomMedia from '../../../packages/tools/collaboration/src/RoomMedia.js';
 import RoomVisuals from '../../../packages/tools/collaboration/src/RoomVisuals.js';
 import SessionDock from '../../../packages/tools/collaboration/src/SessionDock.js';
+import {mountLibraryManager} from '../../../packages/navigation-ui/LibraryManager.js';
 import AdminWorkspace from './AdminWorkspace.js';
 import ImmersiveStudioMenu from './ImmersiveStudioMenu.js';
 import VehicleMissionOverlay from '../../../packages/tools/editor/src/VehicleMissionOverlay.js';
@@ -53,7 +54,7 @@ export default class StudioExperience {
     this.client.onSessionChange = error => this.invalidateAccount(error);
     editor.projectClient.identityProvider = () => this.client.user && this.client.user.id;
     editor.projectClient.onSessionChange = error => this.invalidateAccount(error);
-    this.tools = new StudioTools(editor); this.education = new EducationRuntime(editor, this.client); this.administration = new AdminWorkspace(this); this.avatars = new Map(); this.roomRevision = 0;
+    this.tools = new StudioTools(editor); this.education = new EducationRuntime(editor, this.client); this.mountLibraryManager = mountLibraryManager; this.administration = new AdminWorkspace(this); this.avatars = new Map(); this.roomRevision = 0;
     this.practiceCampaign=new PracticeCampaignHost(this);
     this.sceneToolbars=new Set();
     if(this.ctx.renderer&&this.ctx.renderer.domElement&&typeof this.ctx.renderer.domElement.getContext==='function'){

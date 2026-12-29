@@ -17,7 +17,7 @@ const demoPhotos = ['demo-carton-natural','demo-carton-blue','demo-crate'].map(s
 const materialFolder = 'modules/logistica-industrial/assets/materials/pbr/';
 const controlStyles = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
-  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
+  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css', 'packages/navigation-ui/library-manager.css',
   'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/sketch.css', 'packages/navigation-ui/facility-layout.css',
   'packages/assistant-ui/practice-guide-avatar.css', 'packages/render-three/src/mobile-navigation.css'
 ];
@@ -45,6 +45,7 @@ function fixture(t) {
   write(root, 'packages/voice-assistant/assets/jarvis-guide-v1.png', 'Approved synthetic avatar');
   write(root, 'packages/input-devices/input-device.css', '.input-device{}');
   write(root, 'packages/scene-capture/scene-capture.css', '.scene-capture-toolbar{}');
+  write(root, 'packages/navigation-ui/library-manager.css', '.library-manager{}');
   write(root, 'packages/navigation-ui/experience-header.css', '.st-app-header{}');
   write(root, 'packages/navigation-ui/workshop-browser.css', '.workshop-browser{}');
   write(root, 'packages/navigation-ui/sketch.css', '.st-sketch{}');

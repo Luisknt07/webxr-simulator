@@ -11,8 +11,8 @@ const studies=require('../../modules/logistica-industrial/projects/public-studie
 test('every module starts with its lobby, and workshop tools are never projects',()=>{
   for(const profile of lobbies){
     const rows=moduleLibrary(profile,{},studies);
-    assert.equal(rows[0].id,'lobby');
-    assert.equal(rows.filter(p=>p.id==='lobby').length,1);
+    assert.equal(rows[0].levels[0].id,'lobby');
+    assert.equal(rows.flatMap(p=>p.levels).filter(l=>l.id==='lobby').length,1);
     assert(!rows.some(p=>['board','web','medicion','scanner','angel','galeria'].includes(p.id)));
     if(!['artes','industria','turismo'].includes(profile.id))assert.equal(rows.length,1);
   }
@@ -20,19 +20,20 @@ test('every module starts with its lobby, and workshop tools are never projects'
 
 test('the public edition keeps every industrial destination exactly once and groups the three authoring archives',()=>{
   const rows=moduleLibrary(lobbyFor('industria'),{},studies);
-  assert.deepEqual(rows.slice(0,3).map(item=>item.id),['lobby','vr-robot-dispatch','game']);
+  assert.deepEqual(rows.slice(0,3).map(item=>item.id),['operations','vr-robot-dispatch','game']);
   assert.deepEqual(rows.slice(1).flatMap(row=>row.levels?row.levels.map(level=>level.id):[row.id]).filter(id=>id!=='game').sort(),catalog.scenes.slice().sort());
   assert.deepEqual(catalog.examples.map(id=>rows.find(row=>row.id===id).levels.length),[9,4,2]);
   const reduced=moduleLibrary(lobbyFor('industria'),{user:{},scenes:[{...studies[0],moduleId:catalog.sector}]},studies);
-  assert.deepEqual(reduced.flatMap(row=>row.levels||[]).map(row=>row.id),[studies[0].id]);
+  assert.deepEqual(reduced.slice(3).flatMap(row=>row.levels||[]).map(row=>row.id),[studies[0].id]);
 });
 
 test('El Ángel is a single playable level inside Taller, including in Studio',()=>{
   const art=lobbyFor('artes');
   const scenes=['original-photogrammetry','original-sound'].map(id=>({id,title:id,moduleId:art.sector}));
   const items=moduleLibrary(art,{user:{},scenes:[...scenes,{id:'lab-merge',moduleId:catalog.sector}]});
-  assert.deepEqual(items.flatMap(item=>item.levels||[]).map(l=>l.id),['retrato','angel','paisaje','mural','original-sound']);
-  assert.equal(items.find(row=>row.id==='atelier').levels[1].activity.room,'photogrammetry');
+  assert.deepEqual(items.flatMap(item=>item.levels||[]).map(l=>l.id),['lobby','retrato','angel','paisaje','mural']);
+  assert.equal(items.length,1);
+  assert.equal(items.find(row=>row.id==='atelier').levels[2].activity.room,'photogrammetry');
 });
 
 test('portal destinations are references to other visible projects in the same module, never arbitrary URLs',()=>{

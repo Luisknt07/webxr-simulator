@@ -19,7 +19,7 @@ const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = PUBLIC_DEMO_IDS[0];
 const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
 const PUBLIC_CONTROL_STYLES = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
-  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css',
+  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css', 'packages/navigation-ui/library-manager.css',
   'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/sketch.css', 'packages/navigation-ui/facility-layout.css',
   'packages/assistant-ui/practice-guide-avatar.css', 'packages/render-three/src/mobile-navigation.css'
 ];

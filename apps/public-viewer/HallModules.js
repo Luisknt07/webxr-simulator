@@ -1,3 +1,4 @@
+import {canVisit} from './ProjectPolicy.mjs';
 import {destinations, hallId, lobbies, lobbyFor, stationSlots, projectSlots} from '../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../packages/navigation-ui/LobbyPortals.js';
 import {reception} from '../../packages/navigation-ui/LobbyConsole.js';
@@ -44,31 +45,47 @@ export function mountHallModules(browser,options){
   let profile,activity,busy=false,featuresKey;
   const portals=mountLobbyPortals(ctx,visit,options.openRooms,true);
   const features=()=>({...ctx.sceneFeatures,modules:ctx.installedModules,sketch:w.sketchEnabled,meter:w.meterEnabled});
-  const profiles=()=>local?[profile]:lobbies.filter(p=>lobbyFor(p.id,features()));
+  let project=ctx.libraryProject;
+  const defaultProject=p=>ctx.defaultLobby?.(p);
+  const profiles=()=>local?[profile]:lobbies.filter(p=>lobbyFor(p.id,features()) && (p===profile || defaultProject(p)!==null));
   let linked=[];
-  const entries=()=>[...linked,...destinations(profile,features()).filter(row=>!empty || ['web','board','medicion'].includes(row.id))];
+  const entries=()=>[...linked,...destinations(profile,features()).filter(row=>canVisit(project,row.id) && (!empty || ['web','board','medicion'].includes(row.id)))];
+  function showLevels(){
+    expand(false);
+    ctx.desktopLook.unlock();ctx.input.reset();
+    ctx.openProjectLevels(profile,project,(next,level)=>{
+      if(project!==next){project=next;render();}
+      if(!level)return;
+      if(level.id==='lobby')return select(profile.id);
+      if(!canVisit(project,level.id))return;
+      if(level.activity)return visit(level.id);
+      if(level.id==='game')return ctx.openModuleTool('game');
+      return travel(level.id);
+    });
+  }
   function render(){
     const scope=profile && profile.id!=='artes'?profile.id:null;
     if(ctx.lobbyScope!==scope){
       // Keep pre-module artwork in Artes and in the original gallery.
       ctx.lobbyScope=scope;w.syncContext();
     }
-    const slots=stationSlots(profile,features());
+    const slots=stationSlots(profile,features()).map(item=>item && canVisit(project,item.id)?item:undefined);
     const resolved=profile && local?.links && !empty
       ? projectSlots(slots,local.links,ctx.lobbyProjects?.(profile)||[],profile.sector,local.id) : slots;
     linked=resolved.filter(item=>item?.tool==='project');
     portals.set(profile,resolved,empty);
-    toggle.textContent=(local?.name||profile?.name||'Módulos')+'  ▾';
+    toggle.textContent=(local?.name||project?.title||profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
       const title=document.createElement('strong');title.textContent=profile.name;menu.append(title);
+      if(project)button(menu,project.mode==='missions'?'Niveles y misiones':'Niveles del proyecto',showLevels).dataset.levels=project.id;
       button(menu,'Ver proyectos',()=>{
         if(ctx.publicCaptureSession?.current?.capture.getState().recording)return notice('Detén la grabación antes de salir.');
         window.location.hash='#proyectos/'+profile.id;
       }).dataset.projects=profile.id;
       if(!empty)button(menu,'Guía de estaciones',guide).dataset.guide='reception';
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
-      if(!local && tool && ctx.openModuleTool){
+      if(!local && tool && ctx.openModuleTool && (tool!=='game'||canVisit(project,'game'))){
         const link=button(menu,tool==='scanner'?'Escáner 3D':'Modo juego',()=>{
           expand(false);
           ctx.desktopLook.unlock();
@@ -110,12 +127,20 @@ export function mountHallModules(browser,options){
     return run(async()=>{
       const next=lobbyFor(id,features());
       if(id&&!next || !id&&!profiles().some(row=>row.id==='turismo'))return;
+      if(next!==profile && (project?.id.startsWith('p-') || next && defaultProject(next)?.id.startsWith('p-'))){
+        return ctx.switchLibrary(next);
+      }
       reset();
       await go(0);
       if(signal.aborted||ctx.room)return;
+      if(next!==profile){
+        const row=next && defaultProject(next);
+        if(row===null)return;
+        project=row?.mode?row:null;
+      }
       profile=next;render();
       options.pose();
-      if(!local)history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:''));
+      if(!local)history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:'')+(project?.id.startsWith('p-')?'/'+project.id:''));
     });
   }
   function visit(id){
@@ -185,6 +210,8 @@ export function mountHallModules(browser,options){
   profile=lobbyFor(options.initial?.id,features());
   if(options.initial && !profile)notice('Activa Sketch en Taller para abrir la Sala de Artes.');
   const api={
+    get project(){return project;},
+    allows:id=>canVisit(project,id),
     get profile(){return profile;},get activity(){return activity;},
     select,visit,update,
     label(mesh){

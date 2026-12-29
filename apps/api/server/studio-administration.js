@@ -18,6 +18,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 class StudioAdministration {
   constructor(service) {
     this.service = service; this.db = service.db;
+    this.library = new (require('./learning-library.cjs'))(service);
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS studio_class_groups (
         id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,created_by TEXT NOT NULL REFERENCES studio_users(id),created_at INTEGER NOT NULL
@@ -106,6 +107,16 @@ class StudioAdministration {
           evaluation: this.db.prepare('SELECT score,feedback,updated_at AS updatedAt FROM studio_class_evaluations WHERE assignment_id=? AND user_id=?').get(assignment.id, user.id) || null}))}));
       this.service.json(res, 200, {groups}, req.method); return true;
     }
+    if (normalized === '/studio/library-mission' && req.method === 'POST') {
+      const user = this.service.user(req);
+      this.service._expectedUser(req, user);
+      this.service._limit(req, 'library-mission-'+user.id, 30, 60000);
+      const data = await this.service.readBody(req, 4096, 'Respuesta demasiado larga.');
+      if (!plain(data)) fail(400, 'Se esperaba una respuesta.');
+      if (req.studioWriteGuard) req.studioWriteGuard();
+      this.service.json(res, 200, this.library.solve(user, data), req.method);
+      return true;
+    }
     if (!normalized.startsWith('/studio/admin/')) return false;
     const actor = this.owner(req), parts = normalized.slice('/studio/admin/'.length).split('/').filter(Boolean), method = req.method;
     const send = (status, value) => this.service.json(res, status, value, method);
@@ -133,6 +144,18 @@ class StudioAdministration {
       const target = text(parts[1], 200), data = await body(); if (!this.db.prepare('SELECT 1 FROM studio_users WHERE id=?').get(target)) fail(404, 'El usuario no existe.', 'not_found');
       const quota = this.service.access.setQuota(target, {maxProjects: integer(data.maxProjects, 0, 10000), storageBytes: integer(data.storageBytes, 0, 1024 * 1024 * 1024 * 1024)});
       this.audit(actor, 'quota-changed', target, {maxProjects: data.maxProjects, storageBytes: data.storageBytes}); send(200, {quota, user: this.service._profile(this.db.prepare('SELECT * FROM studio_users WHERE id=?').get(target))}); return true;
+    }
+    if (parts.length === 1 && parts[0] === 'catalogue' && ['GET','PUT'].includes(method)) {
+      const id = url.searchParams.get('module');
+      if (method === 'GET') send(200, this.library.editor(id));
+      else {
+        const data = await body();
+        if (req.studioWriteGuard) req.studioWriteGuard();
+        const result = this.library.save(id, data);
+        this.audit(actor, 'catalogue-changed', null, {module:id,count:result.projects.length});
+        send(200, result);
+      }
+      return true;
     }
     if (parts.length === 1 && parts[0] === 'modules' && ['GET','PUT'].includes(method)) {
       this.service.modules.refresh();

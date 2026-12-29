@@ -76,6 +76,7 @@ export async function loadGallery({configuration = {}, baseURI, fetcher, signal}
       fallback.modules=profile.capabilities.modules;
       fallback.scenes=visible(fallback.scenes,fallback.modules);
     }
+    if (profile?.capabilities?.projectLibraries) fallback.projectLibraries = profile.capabilities.projectLibraries;
     if (profile?.capabilities?.sceneFeatures) fallback.sceneFeatures = profile.capabilities.sceneFeatures;
     if (!user || typeof user.id !== 'string' || !user.id) return fallback;
     account = {id: user.id, canEdit: !!user.permissions?.editor, name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};

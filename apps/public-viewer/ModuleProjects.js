@@ -1,4 +1,6 @@
-import {moduleLibrary} from './ModuleLibrary.mjs';
+import {publicProjects,localCatalogue,saveLocal,solveMission} from './ProjectPolicy.mjs';
+import {lockReason} from '../../packages/project-model/shared/library-rules.mjs';
+import {mountLibraryManager} from '../../packages/navigation-ui/LibraryManager.js';
 // Project documents stay in Studio. The static viewer only stores a local
 // descriptor and uses the existing workshop / progress stores for each copy.
 const byId = id => document.getElementById(id);
@@ -66,11 +68,11 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     let count=0;
     for(const item of library.children){
       const match=!q || normalize(item.textContent+' '+(item.dataset.levels||'')).includes(q);
-      item.hidden=item.dataset.project!=='lobby' && (!match || (category.value && category.value!==item.dataset.category));
+      item.hidden=(!match || (category.value && category.value!==item.dataset.category));
       if(!item.hidden)count++;
     }
     byId('library-count').textContent=String(count);
-    byId('library-empty').hidden=count>1 || !q;
+    byId('library-empty').hidden=count>0;
   }
   search.oninput=category.onchange=filter;
   picker.querySelector('button').onclick=()=>picker.close();
@@ -78,40 +80,102 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     const r=picker.getBoundingClientRect();
     if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)picker.close();
   }};
-  function openLevels(project) {
+  const manager=byId('library-manager'),manage=byId('manage-projects');
+  const mission=byId('level-mission'),answer=byId('level-answer');
+  manager.querySelector('button').onclick=()=>manager.close();
+  manager.onclose=()=>{if(!manager.open)byId('manager-body').replaceChildren();};
+  manage.onclick=()=>{
+    if(state().backend || !current)return;
+    const profile=current;
+    mountLibraryManager(byId('manager-body'),localCatalogue(profile,state(),studies),values=>{
+      const result=saveLocal(profile,state(),studies,values);
+      builtins=publicProjects(profile,state(),studies);
+      render();
+      return result;
+    });
+    manager.showModal();
+  };
+  function challenge(profile,project,level,inside){
+    const message=mission.querySelector('span'),submit=mission.querySelector('button');
+    mission.hidden=false;message.textContent='';answer.value='';submit.disabled=false;
+    mission.querySelector('label').textContent=level.title+' · '+level.task;
+    answer.focus();
+    mission.onsubmit=async event=>{
+      event.preventDefault();
+      submit.disabled=true;
+      try{
+        await solveMission(profile,state(),project,level,answer.value);
+        const rows=publicProjects(profile,state(),studies);
+        const next=rows.find(p=>p.id===project.id);
+        if(!next){picker.close();return;}
+        if(current===profile){builtins=rows;render();}
+        if(!picker.open)return;
+        if(inside)inside(next);
+        openLevels(next,profile,inside);
+        byId('level-access').textContent+=' · Misión cumplida';
+        levels.querySelector('[data-level="'+level.id+'"]')?.focus();
+      }catch(error){message.textContent=error.message;answer.select();}
+      finally{submit.disabled=false;}
+    };
+  }
+  function openLevels(project,profile=current,inside) {
+    if(inside)document.body.append(picker);
+    else if(picker.parentNode!==byId('module-list'))byId('module-list').append(picker);
+    picker.style.setProperty('--accent',profile.accent);
     byId('level-title').textContent=project.title;
+    byId('level-access').textContent=project.mode==='missions'?'Misiones · '+project.xp+' XP acumulados':
+      project.mode==='lobby' && !inside?'Empieza en el lobby. Allí podrás elegir los demás niveles.':'Elige un nivel para empezar.';
+    mission.hidden=true;
     levels.replaceChildren();
     for(const level of project.levels){
-      const target=level.studio ? '/play?libraryScene='+level.id : ()=>{
-        picker.close();
-        return level.activity ? activity(current,level.activity) : study(level.id);
-      };
-      const item=card(levels,level.title,level.detail,target,photo(level));
+      const reason=lockReason(project,level,!!inside);
+      const canSolve=reason && level.task && !level.done && project.xp>=level.min;
+      const target=reason ? ()=>challenge(profile,project,level,inside) :
+        level.studio ? '/play?libraryScene='+encodeURIComponent(level.id) : ()=>{
+          picker.close();
+          if(inside)return inside(project,level);
+          if(level.id==='lobby')return launch(profile,undefined,project);
+          if(level.tool)return tool(level.tool,project);
+          return level.activity ? activity(profile,level.activity,project) : study(level.id,project);
+        };
+      const item=card(levels,level.title,reason || level.detail || project.title,target,photo(level)||byId('explore-'+profile.id).querySelector('img').src);
       item.dataset.level=level.id;
+      if(reason){
+        item.disabled=!canSolve;
+        badge(item,canSolve?'Misión':'Bloqueado');
+        item.classList.add('is-locked');
+      }else if(level.done)badge(item,'Completada');
+      if(level.id==='lobby'){
+        item.id='module-lobby';
+        item.classList.add('is-initial');
+      }
     }
-    picker.showModal();
+    if(!picker.open)picker.showModal();
     picker.scrollTop=0;
   }
   function projectCard(row) {
     const box=document.createElement('div');
     box.dataset.project=row.id;
-    box.dataset.category=row.kind?'Mis proyectos':row.levels?'Con niveles':'Acceso directo';
     const size=row.levels?.length;
-    if(size)box.dataset.levels=row.levels.map(level=>level.title+' '+level.detail).join(' ');
-    const action=row.action || (row.id==='lobby'?()=>launch(current):
-      row.id==='game'?()=>tool('scenes'):row.id==='vr-robot-dispatch'?()=>tool('warehouse'):()=>openLevels(row));
+    box.dataset.category=row.kind?'Mis proyectos':size>1?'Con niveles':'Acceso directo';
+    if(size)box.dataset.levels=row.levels.map(level=>level.title+' '+(level.detail||'')).join(' ');
+    const first=row.levels?.[0];
+    const direct=size===1 && (first.id==='lobby'||first.tool);
+    const action=row.action || (!direct?()=>openLevels(row):first.tool?()=>tool(first.tool,row):()=>launch(current,undefined,row));
     const item=card(box,row.title,row.detail,action,photo(row));
-    if(row.id==='lobby'){
-      item.id='module-lobby';
+    if(row.template){
+      if(direct)item.id='module-lobby';
+      item.classList.add('is-template');
       const base=document.createElement('button');
       base.type='button';base.className='project-action';base.textContent='Usar como base';
       base.onclick=()=>tab(true);
       box.append(base);
-    }else if(size){
+    }
+    if(size && !direct){
       item.setAttribute('aria-haspopup','dialog');
       item.setAttribute('aria-controls','level-picker');
       badge(item,size+(size===1?' nivel':' niveles'));
-    }else if(row.id==='game')badge(item,'Studio');
+    }else if(first?.id==='game')badge(item,'Studio');
     if(row.edit){
       const edit=document.createElement(typeof row.edit==='string'?'a':'button');
       const label=typeof row.edit==='string'?'Editar':'Portales';
@@ -124,10 +188,10 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
   }
   function render(){
     const [lobby,...rest]=builtins;
-    const rows=[lobby,...saved,...rest].map(projectCard);
+    const rows=[lobby,...saved,...rest].filter(Boolean).map(projectCard);
     library.replaceChildren(...rows);
     const previous=category.value;
-    const groups=[...new Set(rows.slice(1).map(box=>box.dataset.category))];
+    const groups=[...new Set(rows.map(box=>box.dataset.category))];
     category.replaceChildren(new Option('Todos los proyectos',''),...groups.map(label=>new Option(label,label)));
     category.value=groups.includes(previous)?previous:'';
     category.hidden=groups.length<2;
@@ -178,6 +242,7 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
   function hide() {
     request?.abort(); current=null; saved=[]; builtins=[];
     if(picker.open)picker.close();
+    if(manager.open)manager.close();
     sheet.hidden=true;
     byId('module-photo').removeAttribute('src');
     document.querySelector('.welcome-content').hidden=false;
@@ -237,7 +302,8 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     const scanner=byId('module-scanner');
     scanner.hidden=profile.id!=='turismo' || sceneFeatures?.tour360===false;
     scanner.onclick=()=>tool('scanner');
-    builtins=moduleLibrary(profile,state(),studies);
+    manage.hidden=backend;
+    builtins=publicProjects(profile,state(),studies);
     if(!backend)refreshLocal();
     else render();
     for(const field of form.querySelectorAll('label, input, fieldset'))field.hidden=!!(backend && !user);
@@ -272,10 +338,16 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     } catch { error.textContent = 'No se pudo guardar. Revisa el espacio y los permisos de almacenamiento.'; }
   };
   window.addEventListener('storage', e => {
-    if (current && !state().backend && e.key?.startsWith(key(''))) refreshLocal();
+    if (!current || state().backend)return;
+    if(e.key===null || e.key==='smarttwin:library:'+current.id){
+      if(picker.open)picker.close();
+      builtins=publicProjects(current,state(),studies);
+      render();
+    }
+    if(e.key===null || e.key?.startsWith(key('')))refreshLocal();
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted && current && state().user) refreshStudio(current);
   });
-  return {show, hide, get current(){return current;}};
+  return {show, hide, openLevels, get current(){return current;}};
 }

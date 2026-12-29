@@ -571,10 +571,11 @@ export async function visitLinkedTour({tour,snapshot,sceneFeatures,notice,signal
   }
 }
 
-export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId,profile,travel,local}) {
+export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId,profile,travel,local,library}) {
   if (snapshot.project?.id !== 'public-original-hall') throw Error('La sala seleccionada no está disponible.');
   // Keep the original snapshot and its saved drawings separate from every copy.
   if(local)snapshot={...snapshot,project:{...snapshot.project,id:'local-'+local.id,name:local.name}};
+  if(library?.id.startsWith('p-'))snapshot={...snapshot,project:{...snapshot.project,id:'catalogue-'+profile.id+'-'+library.id,name:library.title}};
   let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools, controls, progress;
   const browser = createBrowserHost({container:byId('viewer'), label:'Museo interactivo', fov:76, far:10000, notify:notice,
     inputBlocked:()=>loading || ctx.publicDialogOpen || !!ctx.panoramaTour?.focused && !ctx.vrMode,
@@ -625,6 +626,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   sun.position.set(.2,1,.1);fill.position.set(-.2,-1,-.1);ctx.scene.add(sun,fill);
   const overview = byId('overview'), photos=new PhotoWalk(ctx);
   async function openPhotos(){
+    if(ctx.hallModules?.allows('plaza')===false)return;
     if(loading||stopped||ctx.sceneFeatures?.tour360===false)return;
     if(ctx.room||inBuilding())await go(0);
     if(ctx.room||stopped||photos.scene)return;
@@ -730,6 +732,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     return ctx.panoramaTour?.active && ctx.panoramaTour.stops===indoorTour;
   }
   async function visitInterior(index){
+    if(ctx.hallModules?.allows('interior')===false)return;
     if(ctx.room!==0 || ctx.sceneFeatures?.tour360===false || loading)return;
     photos.close();
     const nav=ctx.panoramaTour,stop=indoorTour[index];
@@ -761,6 +764,9 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   }
   async function go(index, station) {
     if (loading || stopped || !Number.isInteger(index) || !rooms[index]) return;
+    const modules=ctx.hallModules;
+    const destination=station?.id==='paint'?'mural':index===2?'angel':index>=4?'galeria':null;
+    if(destination && modules?.allows(destination)===false)return notice('Nivel no disponible en este proyecto.');
     photos.close();
     if(!index&&!station)ctx.hallModules?.home();
     if (inBuilding()) {walk=null;ctx.panoramaTour.hide();}
@@ -826,6 +832,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     let scan;
     browser.onDispose(()=>scan?.close());
     const openCloud=name=>{
+      if(ctx.hallModules?.allows(name)===false)return;
       const preset=tours.get(name);
       if(!preset||stopped||scan||ctx.vrMode||loading||ctx.sceneFeatures?.tour360===false)return;
       ctx.publicDialogOpen=true;ctx.input.reset();

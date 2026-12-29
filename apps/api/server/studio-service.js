@@ -494,7 +494,7 @@ class StudioService {
       const ownerConfigured=!!this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get();
       send(200, {user: user && this._profile(user), configured: !!this.db.prepare('SELECT 1 FROM studio_users LIMIT 1').get(),
         registration: {enabled: ownerConfigured || this.allowBootstrapRegistration, invitationRequired: !!(ownerConfigured && this.administration && this.administration.policy().invitationOnly)},
-        capabilities: {modules:this.modules.publicList(), sceneFeatures: this.administration?.featurePolicy() || {}, accounts: true, avatars: AVATAR_BASES, recovery: false, rooms: true, roomReceipts: true, roomTransport: 'http-poll',roomRealtime:this.media&&this.media.capabilities(),maxRoomParticipants:this.roomLimit,
+        capabilities: {modules:this.modules.publicList(), projectLibraries:this.administration?.library.views(user) || {}, sceneFeatures: this.administration?.featurePolicy() || {}, accounts: true, avatars: AVATAR_BASES, recovery: false, rooms: true, roomReceipts: true, roomTransport: 'http-poll',roomRealtime:this.media&&this.media.capabilities(),maxRoomParticipants:this.roomLimit,
           checkpointVersion: 1, maxStateBytes: MAX_STATE_BYTES, sharedEditing: true, privateProjects: true, publicSceneCatalog: true}});
     } else if (parts.length === 1 && parts[0] === 'register' && method === 'POST') {
       if (!this.allowBootstrapRegistration && !this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get()) fail(503, 'Configura el administrador con la herramienta local antes de registrar cuentas.', 'owner_setup_required');

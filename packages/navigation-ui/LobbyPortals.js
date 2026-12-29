@@ -57,7 +57,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     if(!next)return;
     ctx.editorXylophone?.releaseHeld();
     for(const obj of objects){
-      if(!empty && next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti'))continue;
+      if(!empty && next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti' && ctx.hallModules?.allows?.('mural')!==false))continue;
       const before=obj.visible;obj.visible=false;restore.push(()=>obj.visible=before);
     }
     if(empty){
@@ -140,7 +140,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     if(inHall){
       for(const id of ['panoballs','doors','paintings','graffiti']){
         const state=ray.states[id];if(!state)continue;
-        if(profile && (!guide||profile.id!=='artes'||id==='panoballs'||id==='doors')){
+        if(profile && (!guide||profile.id!=='artes'||id==='panoballs'||id==='doors'||id==='graffiti' && ctx.hallModules?.allows?.('mural')===false)){
           if(ray.currentStates.includes(state)){syncState(id,false);suspended.add(id);}
         }else if(suspended.delete(id) && (id!=='panoballs'||ctx.sceneFeatures?.tour360!==false))syncState(id,true);
       }

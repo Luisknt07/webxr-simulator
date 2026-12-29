@@ -12,12 +12,28 @@ Cada [imagen de módulo](portadas-modulos.md) abre su portada de proyectos. Abre
 
 La dirección de una portada tiene la forma `#proyectos/artes`. También funcionan `industria`, `turismo`, `agropecuaria`, `alimentos` y `educacion`. Desde el menú superior de cada lobby puedes volver con **Ver proyectos**.
 
-El lobby de referencia siempre ocupa la primera tarjeta, incluso al buscar o filtrar. El resto de las tarjetas representa proyectos guardados o actividades completas. Cuando una tarjeta indica un número de niveles, ábrela para elegir una práctica. Puedes buscar tanto por proyecto como por nivel. El contador corresponde a las tarjetas visibles, incluido el lobby.
+La biblioteca muestra una tarjeta por proyecto. El contador incluye únicamente las tarjetas que coinciden con los filtros. Pulsa una tarjeta con niveles para escoger dónde empezar. Si el proyecto incluye un lobby, aparece primero y se distingue como nivel inicial.
 
-- En **Artes → Taller de artes** encontrarás Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde la esfera del lobby.
-- En **Turismo y patrimonio** las paradas se agrupan en Recorridos 360° y Visitas virtuales. El escáner sigue siendo una herramienta.
-- En **Industria y logística** hay once tarjetas de referencia. Además del lobby, Bodega y Modo juego, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los enlaces directos a cada escena y los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
+- **Artes → Taller de artes** incluye Lobby, Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde la esfera del lobby si el nivel está disponible.
+- **Turismo y patrimonio** reúne el lobby y las seis visitas en un proyecto. El escáner sigue siendo una herramienta.
+- En **Industria y logística** hay once proyectos de referencia. Además de Centro de operaciones, Bodega y Modo juego, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
 - En **Agropecuaria**, **Alimentos** y **Educación**, el lobby incluye las estaciones de trabajo. Medición, Pizarra y Monitor web se utilizan dentro de las salas.
+
+### Administrar la biblioteca de un módulo
+
+En Studio, entra como superadministrador, abre **Administración → Proyectos** y elige un módulo activo. Selecciona un proyecto o pulsa **Nuevo proyecto**, escribe el nombre y usa **Asociar nivel**. Puedes reutilizar actividades del módulo. El lobby se ordena primero. Guarda los cambios antes de cambiar de módulo. Al recargar la portada, los visitantes verán la nueva organización.
+
+| Acceso | Cómo se entra |
+| --- | --- |
+| Libre | Se puede elegir cualquier nivel visible. |
+| Entrada por el lobby | Solo el lobby se abre desde la biblioteca. Dentro, usa los portales o el menú superior **Niveles del proyecto**. |
+| Misiones y XP | El lobby queda disponible. Para los demás niveles puedes exigir XP, una misión o ambas cosas. Si se exige experiencia, hay que alcanzarla antes de responder. |
+
+Para una clase de pintura, escribe una pregunta o pide el código que entregas al terminar un ejercicio. Asigna 10 XP a la misión de Retrato y exige 10 XP en El Ángel. Al comprobar la respuesta correcta, se habilita Retrato y se puede acceder a El Ángel. Repetir la misión no duplica la recompensa. Cambiar la pregunta o la respuesta crea un reto nuevo. Studio calcula el progreso por cuenta y proyecto. Las misiones de esta biblioteca son independientes de las prácticas industriales y no califican automáticamente una obra.
+
+**Ocultar** conserva la asociación. **Quitar** la retira solo del proyecto seleccionado. **Eliminar proyecto** lo retira de la biblioteca cuando guardas. Las escenas originales y las copias personales del editor se conservan. **Restaurar catálogo** recupera la lista de referencia del módulo. Las reglas organizan el recorrido público. Los permisos de los originales, el editor y los proyectos privados se gestionan por separado.
+
+En GitHub Pages, **Administrar aquí** permite ensayar la configuración en un navegador. Tanto las respuestas como el progreso se guardan localmente. Para distribuir una configuración a toda la clase y verificar respuestas en el servidor, usa Studio.
 
 ### Crear un lobby y conectar proyectos
 

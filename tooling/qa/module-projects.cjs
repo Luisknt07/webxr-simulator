@@ -42,6 +42,23 @@ async function run(){
           f.requestSubmit();
         },name,base,link);
       };
+      const configure=async mode=>{
+        const root='.library-manager';
+        await b.call(mode=>{
+          const el=document.querySelector('.library-manager');
+          const select=el.querySelectorAll('select')[1];
+          select.value=mode;select.dispatchEvent(new Event('change'));
+          const levels=el.querySelectorAll('.lm-level');
+          const set=(node,value)=>{node.value=value;node.dispatchEvent(new Event('input'));};
+          if(mode==='missions'){
+            const inputs=levels[1].querySelectorAll('input:not([type=checkbox])');
+            set(inputs[0],'Escribe el código del docente');set(inputs[1],'tiza');
+            set(levels[2].querySelector('input[type=number]'),'10');
+          }
+        },mode);
+        await click(root+' .lm-save');
+        await wait('/guardados|actualizada/.test(document.querySelector(".library-manager [role=status]").textContent)');
+      };
       if(studio){
         await b.send('Page.navigate',{url:url+'editor'});
         await wait('!!document.getElementById("login")');
@@ -53,6 +70,23 @@ async function run(){
         await b.evaluate('context.studio.ready');
         await completeAvatarOnboarding(b);
         await wait('context.editor.active && !context.editor.busy');
+        await b.evaluate('context.studio.administration.openModal("projects")');
+        await wait('!!document.querySelector(".library-manager .lm-save")');
+        await b.evaluate('(()=>{const select=document.querySelector(".studio-admin-body select");select.value="artes";select.dispatchEvent(new Event("change"))})()');
+        await wait('document.querySelector(".library-manager input")?.value==="Taller de artes"');
+        await configure('missions');
+        await b.evaluate('document.querySelector(".studio-admin-modal-content").scrollTop=0');
+        await b.screenshot('module-admin');
+        await visit('artes');
+        assert(await b.evaluate('document.querySelector("#manage-projects").hidden'));
+        await click('[data-project=atelier] .project-card');
+        assert(await b.evaluate('document.querySelector("[data-level=angel]").disabled'));
+        await click('[data-level=retrato]');
+        await b.evaluate('document.querySelector("#level-answer").value="tiza";document.querySelector("#level-mission").requestSubmit()');
+        await wait('document.querySelector("#level-access").innerText.includes("10 XP")');
+        assert(await b.evaluate('!document.querySelector("[data-level=angel]").disabled'));
+        await click('#level-picker header button');
+        console.log('Studio · Superadministrador y progreso de misiones OK');
         for(const [id,sector,base] of [['artes','sector.arts','lobby'],['industria','sector.logistics-industrial','empty']]){
           await visit(id);
           await wait('document.querySelector("#projects-status").textContent===""');
@@ -101,21 +135,82 @@ async function run(){
         for(const module of ['industria','artes','turismo','agropecuaria','alimentos','educacion']){
           await click('#explore-'+module);
           await wait('!document.getElementById("module-home").hidden && document.getElementById("module-photo").naturalWidth>0');
-          assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && document.querySelector('#library-cards').firstElementChild.dataset.project==='lobby' && !document.querySelector('[data-project="medicion"],[data-project="web"],[data-project="board"],[data-project="angel"]'),module));
-          assert(await b.call(id=>document.querySelector('#module-lobby img').src.endsWith('/covers/lobby-'+id+'.webp'),module));
-          await click('[data-project="lobby"] .project-action');
+          assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && document.querySelector('#library-cards').firstElementChild.querySelector('.is-template')!==null && !document.querySelector('[data-project="medicion"],[data-project="web"],[data-project="board"],[data-project="angel"]'),module));
+          assert(await b.call(id=>document.querySelector('#library-cards .is-template img').src.endsWith('/covers/lobby-'+id+'.webp'),module));
+          await click('#library-cards .project-action');
           assert.equal(await b.evaluate('document.querySelector("#project-creation").elements.base.value'),'lobby');
           await click('#projects-show');
           if(module==='artes'){
             await click('[data-project="atelier"] .project-card');
             await wait('document.querySelector("#level-picker").open && !!document.querySelector("[data-level=angel]")');
             await b.evaluate('Promise.all([...document.querySelectorAll("#project-levels img")].map(img=>img.decode()))');
+            assert.deepEqual(await b.evaluate('[...document.querySelectorAll("#project-levels [data-level]")].map(n=>n.dataset.level)'),['lobby','retrato','angel','paisaje','mural']);
+            assert.equal(await b.evaluate('document.querySelectorAll("#library-cards .project-card").length'),1);
             await b.screenshot('module-projects-levels');
             await click('[data-level="angel"]');
             await wait('window.smartTwinViewer?.context.room===2 && smartTwinViewer.context.workshop.mode==="pen3d"');
             await b.evaluate('history.back()');
             await wait('!window.smartTwinViewer && !document.getElementById("module-home").hidden');
             console.log('Taller de artes → El Ángel OK');
+            await click('#manage-projects');
+            await configure('lobby');
+            await click('#library-manager header button');
+            await click('[data-project=atelier] .project-card');
+            assert.equal(await b.evaluate('document.querySelectorAll("#project-levels button:disabled").length'),4);
+            await click('#module-lobby');
+            await wait('window.smartTwinViewer?.getStats().primaryRenders>=6');
+            await b.evaluate('document.querySelector(".lobby-choices [data-levels]").click()');
+            await wait('document.querySelector("#level-picker").open');
+            assert.equal(await b.evaluate('document.querySelectorAll("#project-levels button:disabled").length'),0);
+            await click('[data-level=angel]');
+            await wait('window.smartTwinViewer?.context.room===2');
+            await b.evaluate('history.back()');
+            await wait('!window.smartTwinViewer && !document.getElementById("module-home").hidden');
+            await click('#manage-projects');
+            await configure('missions');
+            await b.screenshot('module-manager-local');
+            await click('#library-manager header button');
+            await click('[data-project=atelier] .project-card');
+            await click('[data-level=retrato]');
+            await b.evaluate('document.querySelector("#level-answer").value="tiza";document.querySelector("#level-mission").requestSubmit()');
+            await wait('document.querySelector("#level-access").innerText.includes("10 XP")');
+            await click('#level-picker header button');
+            await click('#manage-projects');
+            await configure('open');
+            await click('.library-manager fieldset > .lm-row:first-child button');
+            await b.call(()=>{
+              const root=document.querySelector('.library-manager');
+              const name=root.querySelector('input');name.value='Clase aparte';name.dispatchEvent(new Event('input'));
+              for(const id of ['retrato','angel','mural']){
+                const select=root.querySelectorAll('select')[2];
+                select.value=id;select.dispatchEvent(new Event('change'));
+              }
+              root.querySelectorAll('.lm-level')[2].querySelector('input').click();
+              root.querySelectorAll('.lm-level')[3].querySelector('button').click();
+            });
+            await click('.library-manager .lm-save');
+            await click('#library-manager header button');
+            await click('#library-cards > :nth-child(2) .project-card');
+            assert.deepEqual(await b.evaluate('[...document.querySelectorAll("#project-levels [data-level]")].map(n=>n.dataset.level)'),['lobby','retrato']);
+            await click('#module-lobby');
+            await wait('window.smartTwinViewer?.getStats().primaryRenders>=4');
+            assert(await b.evaluate('location.hash.startsWith("#demostracion/artes/p-") && !document.querySelector(".lobby-choices [data-activity=angel]") && !!document.querySelector(".lobby-choices [data-activity=retrato]")'));
+            await b.send('Page.reload',{ignoreCache:true});
+            await wait('window.smartTwinViewer?.context.hallModules?.project?.title==="Clase aparte" && smartTwinViewer.getStats().primaryRenders>=3');
+            assert(await b.evaluate('!smartTwinViewer.context.hallModules.allows("mural")'));
+            await b.evaluate('history.back()');
+            await wait('!window.smartTwinViewer && !document.getElementById("module-home").hidden');
+            await click('#manage-projects');
+            await b.call(()=>{
+              const root=document.querySelector('.library-manager');
+              const select=root.querySelector('select');select.selectedIndex=1;select.dispatchEvent(new Event('change'));
+              root.querySelector('input[type=checkbox]').click();
+            });
+            await click('.library-manager .lm-save');
+            await click('#library-manager header button');
+            assert.equal(await b.evaluate('document.querySelectorAll("#library-cards .project-card").length'),1);
+            console.log('Proyecto independiente, asociación, visibilidad y recarga OK');
+            console.log('Lobby obligatorio y misiones locales OK');
           }
           await b.evaluate('Promise.all([...document.querySelectorAll("#library-cards img")].map(img=>{img.loading="eager";return img.decode()}))');
           if(module==='artes'||module==='agropecuaria')await b.screenshot('module-projects-'+module);
@@ -148,8 +243,8 @@ async function run(){
           const search=document.querySelector('#filter-library'), category=document.querySelector('#library-category');
           search.value='acumulacion';category.value='Con niveles';category.dispatchEvent(new Event('change'));
         });
-        assert.equal(await b.evaluate('document.querySelectorAll("#library-cards > :not([hidden])").length'),2);
-        assert(await b.evaluate('!document.querySelector("#library-cards").firstElementChild.hidden'));
+        assert.equal(await b.evaluate('document.querySelectorAll("#library-cards > :not([hidden])").length'),1);
+        assert(await b.evaluate('document.querySelector("#library-cards").firstElementChild.hidden'));
         await b.evaluate('document.getElementById("filter-library").value=""');
         await b.call(()=>{const category=document.querySelector('#library-category');category.value='';category.dispatchEvent(new Event('change'));});
         for(const [width,height] of [[390,844],[320,568],[1024,768]]){
@@ -204,7 +299,7 @@ async function run(){
         assert(await b.evaluate('!document.querySelector("#library-cards").innerText.includes("Prueba ")'));
         await visit('artes');
         await b.send('Page.reload',{ignoreCache:true});
-        await wait('document.querySelectorAll("#library-cards .project-card").length===4');
+        await wait('document.querySelectorAll("#library-cards .project-card").length===3');
         await b.screenshot('module-projects-saved');
         await click('[data-category="Mis proyectos"] .project-action');
         assert(await b.evaluate('!!document.querySelector("#portal-targets select").value'));

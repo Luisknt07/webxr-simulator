@@ -1,3 +1,5 @@
+import {publicProjects} from './ProjectPolicy.mjs';
+import {lockReason} from '../../packages/project-model/shared/library-rules.mjs';
 import {mountModuleProjects, localProject, localList} from './ModuleProjects.js';
 import {lobbies} from '../../modules/lobbies.js';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
@@ -21,7 +23,24 @@ const studies=studyEntries(configuration);
 const playable=[...PUBLIC_SCENE_IDS,...studies.map(row=>row.id)];
 let installed=configuration.modules;
 const available=id=>!installed || installed.some(row=>row.lobby===id);
-let projects, catalog;
+let projects, catalog, ensureProjects;
+function catalogueFor(profile){
+  return publicProjects(profile,catalog,studies);
+}
+function defaultLobby(profile){
+  const rows=catalogueFor(profile);
+  return rows.find(row=>row.template) || null;
+}
+function entry(profile,id,selection){
+  const rows=catalogueFor(profile);
+  const project=rows.find(row=>{
+    if(selection && row.id!==selection.project)return false;
+    const level=row.levels.find(l=>l.id===id);
+    return level && !lockReason(row,level,selection?.inside);
+  });
+  if(!project)throw Error('Este nivel no está disponible. Accede desde la biblioteca de '+profile.name+'.');
+  return project;
+}
 let loadingScene = null, warehouseFromLobby = false, warehouseOrigin;
 async function travel(id, moduleId) {
   const ctx=activeBrowser?.context;
@@ -35,7 +54,8 @@ async function travel(id, moduleId) {
     warehouseFromLobby=id==='vr-robot-dispatch';
     if(warehouseFromLobby)warehouseOrigin=ctx.lobbyCopy;
     const copy=moduleId==='industria' && warehouseOrigin && localProject(lobbies.find(p=>p.id===moduleId),warehouseOrigin.id);
-    await navigation.changeDemo(id,moduleId,copy);
+    const project=ctx.hallModules?.project;
+    await navigation.changeDemo(id,moduleId,copy,project?.mode && id!==PUBLIC_SCENE_ID?{project:project.id,inside:true}:undefined);
   }catch{notice('No se pudo completar el traslado. Vuelve a intentarlo.');}
 }
 const captureSession = {};
@@ -164,7 +184,7 @@ function showTours(screen){
   }
 }
 
-async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=false) {
+async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=false, selection) {
   if (!playable.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
@@ -172,6 +192,10 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=f
   if(profile && !available(profile.id) || id!==PUBLIC_SCENE_ID && !available('industria') || id===PUBLIC_SCENE_ID && !profile && !standard && !available('turismo'))
     throw Error('El módulo no está disponible en esta instalación.');
   if(profile?.feature && sceneFeatures[profile.feature]===false) throw Error('Este módulo está desactivado en esta instalación.');
+  const industry=lobbies.find(p=>p.id==='industria');
+  const selected=profile && !local ? entry(profile,selection?.level || 'lobby',selection) : null;
+  if(id!==PUBLIC_SCENE_ID && industry && catalog && (catalog.projectLibraries?.industria || !catalog.backend && typeof localStorage!=='undefined'))
+    entry(industry,id,selection);
   const tourRequested=available('turismo') && !profile && id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
   if (accountUserId && !standard && !tourRequested && !profile && !warehouseFromLobby) {
     // The workspace player and editor resolve the same account original. It can
@@ -196,8 +220,21 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=f
       if(!isCurrent())return null;
       clearTourLink();
     }
-    return await startDemo({configuration, snapshot, notice, profile, travel, local, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+    return await startDemo({configuration, snapshot, notice, profile, library:selected, travel, local, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.installedModules=installed;
+      browser.context.libraryProject=selected?.mode?selected:null;
+      browser.context.defaultLobby=defaultLobby;
+      browser.context.switchLibrary=p=>navigation.changeDemo(PUBLIC_SCENE_ID,p?.id,undefined,p && {project:defaultLobby(p)?.id});
+      browser.context.openProjectLevels=(profile,row,choose)=>{
+        const picker=byId('level-picker'),ctx=browser.context;
+        ctx.publicDialogOpen=true;
+        const release=()=>{ctx.publicDialogOpen=false;ctx.input.reset();};
+        picker.addEventListener('close',release,{once:true});
+        ensureProjects().openLevels(row,profile,(next,level)=>{
+          if(level)release();
+          choose(next,level);
+        });
+      };
       if(local && !catalog.backend){
         browser.context.lobbyCopy=local;
         browser.context.lobbyProjects=localList;
@@ -291,23 +328,23 @@ try {
   const options=byId('sector-options');
   const closeOptions=()=>{if(options.open)options.close();};
   let chosen;
-  const launch = (profile,local) => follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,profile.id,local));
-  function activity(profile,item){
+  const launch = (profile,local,row) => follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,profile.id,local,row && {project:row.id}));
+  function activity(profile,item,row){
     return follow(async()=>{
       closeOptions();
-      if(await navigation.openDemo(PUBLIC_SCENE_ID,profile.id)){
+      if(await navigation.openDemo(PUBLIC_SCENE_ID,profile.id,undefined,row && {project:row.id,level:item.id})){
         await activeBrowser?.context.hallModules?.visit(item.id);
       }
     });
   }
-  function projectPage(profile) {
-    projects ||= mountModuleProjects({
+  ensureProjects = () => projects ||= mountModuleProjects({
       state:()=>catalog, workspaceURL, launch, activity, studies,
-      study:id=>follow(()=>navigation.openDemo(id)),
+      study:(id,row)=>follow(()=>navigation.openDemo(id,undefined,undefined,{project:row.id})),
       tool:id=>byId('explore-'+id).click(),
       preview:id=>'projects/smarttwin/previews/'+id+'.png?v='+(configuration.previewVersions?.[id]||'1')
     });
-    projects.show(profile);
+  function projectPage(profile) {
+    ensureProjects().show(profile);
   }
   function openOptions(profile) {
     chosen=profile;
@@ -318,7 +355,10 @@ try {
     for(const group of options.querySelectorAll('[data-tools]'))group.hidden=group.dataset.tools!==profile?.id;
     const list=byId('sector-activities');
     list.replaceChildren();
-    for(const item of profile?.activities || []){
+    const managed=profile && catalogueFor(profile).every(row=>row.mode);
+    byId('enter-lobby').textContent=managed?'Ver proyectos':'Entrar al lobby';
+    if(managed)for(const group of options.querySelectorAll('[data-tools]'))group.hidden=true;
+    for(const item of managed?[]:profile?.activities || []){
       if(item.tool==='warehouse' || item.feature && sceneFeatures[item.feature]===false)continue;
       const link=document.createElement('button');
       link.type='button';
@@ -341,7 +381,10 @@ try {
   });
   byId('welcome-help').addEventListener('click',()=>openOptions());
   byId('standard-hall').addEventListener('click',()=>follow(()=>navigation.standard()));
-  byId('enter-lobby').addEventListener('click',()=>{closeOptions();return launch(chosen);});
+  byId('enter-lobby').addEventListener('click',()=>{closeOptions();
+    if(catalogueFor(chosen).every(row=>row.mode)){window.location.hash='#proyectos/'+chosen.id;return;}
+    return launch(chosen);
+  });
   for(const profile of lobbies){
     const button=byId('explore-'+profile.id);
     button.addEventListener('click',()=>{window.location.hash='#proyectos/'+profile.id;});
