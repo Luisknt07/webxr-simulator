@@ -20,6 +20,17 @@ const finishes = {
   metal:{label:'Metal',roughness:.28,metalness:.92},
   patina:{label:'Pátina',roughness:.65,metalness:.46}
 };
+// Presets initialise a brush. Store the actual values on each stroke so later
+// adjustments (or updates to the presets) never change a saved sculpture.
+const coatings={
+  plain:{label:'Libre',hint:'Usa tu color y elige un acabado.',finish:'tint',detail:.7,relief:0,wear:0},
+  gold:{label:'Oro',hint:'Dorado pulido con pequeñas marcas de batido.',color:'#edb954',finish:'metal',detail:.35,roughness:.22,metalness:.96,relief:.34,wear:.08},
+  bronze:{label:'Bronce',hint:'El desgaste deja pátina verde en las zonas oscuras.',color:'#bb7b44',finish:'patina',detail:.61,roughness:.38,metalness:.85,relief:.5,wear:.68},
+  glaze:{label:'Esmalte',hint:'Brillo de cerámica. Cambia el color para teñir el esmalte.',color:'#247684',finish:'satin',detail:.23,roughness:.14,metalness:.02,relief:.13,wear:0},
+  stone:{label:'Piedra',hint:'Grano mineral mate con poros y vetas finas.',color:'#d7c5ae',finish:'matte',detail:.58,roughness:.87,metalness:0,relief:.72,wear:.18},
+  repair:{label:'Retoque',hint:'Iguala manchas con el tono elegido. Sube Textura para recuperar la foto.',color:'#e3deda',finish:'matte',detail:.46,roughness:.79,metalness:0,relief:0,wear:0}
+};
+const coatingFields={detail:'Textura original',roughness:'Rugosidad',metalness:'Metalizado',relief:'Relieve',wear:'Desgaste'};
 const noteSize = [.46,.29];
 const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
 
@@ -76,6 +87,12 @@ function validate(input,out) {
        !Number.isFinite(input.detail)||input.detail<0||input.detail>1)
       throw Error('Acabado no válido.');
     out.finish=input.finish;out.detail=input.detail;
+  }
+  if(input.coating!==undefined){
+    const c=input.coating;
+    if(!out.finish||!c||c.version!==1||typeof c.kind!=='string'||!Object.hasOwn(coatings,c.kind)||
+       ![c.wear,c.relief].every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw Error('Revestimiento no válido.');
+    out.coating={version:1,kind:c.kind,wear:c.wear,relief:c.relief};
   }
   for (const [field,values] of [['brush',brushes],['line',lines],['shape',shapes]]) {
     if (input[field]===undefined) continue;
@@ -159,3 +176,5 @@ module.exports={blends,finishes,adjustedTip,widthAt,leanedWidth,maxWidth,flexibl
 module.exports.minWidth=minWidth;
 module.exports.pigments=pigments;
 module.exports.layers=layers;
+module.exports.coatings=coatings;
+module.exports.coatingFields=coatingFields;

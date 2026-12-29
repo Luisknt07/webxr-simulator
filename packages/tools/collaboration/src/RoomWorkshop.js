@@ -89,14 +89,43 @@ export default class RoomWorkshop{
   if(this.erasing)return {brush:'eraser',width:this.tipWidth,opacity:this.eraser.opacity,hardness:this.eraser.hardness,
    line:'solid',shape:'free',ownerId:this.studio.client.user?.id||'local'};
   if(this.surfacePainting)return {brush:this.brush,width:this.tipWidth,opacity:this.opacity,shape:'free',line:'solid',finish:this.finish,detail:this.detail,
+    coating:this.coating&&{...this.coating},
     roughness:this.roughness,metalness:this.metalness,tipMode:this.tipMode};
   return {brush:this.brush,width:this.tipWidth,line:this.line,shape:this.shape,opacity:this.opacity,
    tipMode:this.tipMode,
    blend:this.mode==='draw'&&this.blend!=='normal'?this.blend:undefined};
  }
+ setFinish(key){
+  if(!Object.hasOwn(sketch.finishes,key))return;
+  this.pickingColor=false;
+  this.finish=key;this.roughness=this.metalness=undefined;this.coating=undefined;
+  this.changed();
+ }
+ setCoating(kind){
+  if(!Object.hasOwn(sketch.coatings,kind))return;
+  this.pickingColor=false;
+  const p=sketch.coatings[kind];
+  this.finish=p.finish;this.detail=p.detail;
+  this.roughness=p.roughness;this.metalness=p.metalness;
+  if(p.color)this.color=p.color;
+  this.coating=kind==='plain'?undefined:{version:1,kind,relief:p.relief,wear:p.wear};
+  this.changed();
+ }
+ coatingValue(key){
+  return this.coating?.[key]??this[key]??sketch.finishes[this.finish][key]??0;
+ }
+ adjustCoating(key,value){
+  if(!Object.hasOwn(sketch.coatingFields,key)||!Number.isFinite(value))return;
+  value=Math.round(100*THREE.Math.clamp(value,0,1))/100;
+  if(key==='relief'||key==='wear'){
+   if(!this.coating)this.coating={version:1,kind:'plain',relief:0,wear:0};
+   this.coating[key]=value;
+  }else this[key]=value;
+  this.changed();
+ }
  setSurfaceMode(enabled){
   if(this.gesture)this.cancel();
-  this.surfaceMode=!!enabled;this.surfaceEraser=false;
+  this.surfaceMode=!!enabled;this.surfaceEraser=false;this.pickingColor=false;
   this.changed();
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
@@ -979,6 +1008,14 @@ export default class RoomWorkshop{
   if(this.surfacePainting){
    const hit=this.surfaceHit(controller,true);
    if(!hit)return;
+   if(this.pickingColor&&!this.erasing){
+    this.pickingColor=false;
+    let color;
+    try{color=this.view.ink.sample(hit);}catch(_){color=null;}
+    if(color)this.color=color;
+    this.studio.message(color?'Tono original · '+color.toUpperCase():'No se pudo tomar el tono de esta superficie.');
+    this.changed();return;
+   }
    this.art.target=hit.id;
    if(this.erasing&&this.eraser.whole){
     this.gesture={controller,erase:true,surface:hit.id};
@@ -1142,6 +1179,7 @@ export default class RoomWorkshop{
   if(brush==='eraser')item.hardness=g.hardness;
   if(g.finish){
    item.finish=g.finish;item.detail=g.detail;
+   if(g.coating)item.coating=g.coating;
    if(g.roughness!=null)item.roughness=g.roughness;
    if(g.metalness!=null)item.metalness=g.metalness;
   }

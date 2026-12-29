@@ -248,6 +248,21 @@ En **Taller → Lienzos y esculturas** o **Sketch → Obras**, selecciona un tam
 
 Para retocar una figura elige **Lápiz 3D → Superficie**. En RV abre **Obras** en el menú de Sketch. Acerca la punta del pincel al relieve y levántala para terminar. La anchura del óleo, el pincel y el lápiz responde a una estimación del contacto de la punta. Para el aerosol usa el gatillo o el gesto de selección. El modo **En el aire** conserva los trazos espaciales por separado.
 
+#### Acabados y retoques del Ángel
+
+En **Taller → Sketch → Lápiz 3D → Superficie**, elige el pincel y prueba un material. **Oro** simula un dorado pulido, **Bronce** añade pátina en las zonas oscuras, **Esmalte** da un brillo cerámico y **Piedra** incluye poros y vetas. **Libre** conserva el color actual y recupera el acabado de tinte. Cada ajuste afecta a las próximas pinceladas.
+
+Para suavizar una mancha sin perder el modelado de la figura, prueba este flujo.
+
+1. Elige **Retoque**, pulsa **Tomar tono** y toca una zona sana cercana. Se muestrea el color de la textura original, incluso bajo una pincelada. El contacto de muestreo no deja pintura.
+2. Abre **Material**. Baja **Textura original** para cubrir el defecto y usa poca opacidad para corregirlo en varias pasadas. La geometría conserva su forma. Para quitar tu pintura por zonas, elige **Borrar → Frotar**.
+3. Ajusta **Rugosidad** para difundir los reflejos, **Metalizado** para teñirlos, **Relieve** para marcar la textura y **Desgaste** para dejar ver la base o intensificar la pátina del bronce. Cambiar **Acabado** vuelve a **Libre**. Mantén pulsado **Ver original** para comparar y suelta para continuar.
+4. En **Obras** selecciona la escultura y pulsa **Guardar copia** para volver a editarla en ese navegador. **Descargar** crea un GLB de la malla seleccionada con color y acabado. Si aplicaste relieve se incorpora un mapa de normales, incluso en modelos que solo tenían color. Las normales cambian la respuesta a la luz, sin añadir vértices. Para apreciar el brillo del metal usa iluminación ambiental en el visor de destino.
+
+En RV abre **Sketch → Lápiz 3D → Material**. Ajusta cada valor con **−** o **+** en pasos de cinco puntos y pulsa el valor central para recuperar el ajuste del material. **Tomar tono** cierra el menú. Toca la zona de referencia y separa la punta antes de pintar.
+
+El GLB requiere una malla estática con un material y coordenadas UV. Las caras que compartan el mismo espacio UV compartirán pintura al exportar. La resolución de las texturas depende de la fuente y del dispositivo, hasta 4096 píxeles por lado. El archivo conserva el resultado visible de la pintura. El historial de pinceladas pertenece a la copia editable.
+
 #### Control de la pincelada
 
 Elige **Libre** en la pizarra o el lienzo. Para pintar una escultura usa **Lápiz 3D → Superficie**. El grosor indica el ancho máximo de la herramienta.

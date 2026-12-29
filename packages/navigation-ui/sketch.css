@@ -65,6 +65,22 @@ body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cur
 .st-sketch .sk-mask-actions button:first-child{flex:1.4}
 .st-sketch .sk-layer-body .sk-hint{margin:6px 2px 1px;font-size:11px}
 .st-sketch .sk-rubber,.st-sketch .sk-presets,.st-sketch .sk-tones,.st-sketch .sk-material{margin-top:9px}
+.st-sketch .sk-material{padding:6px;background:#071e28;border-radius:12px}
+.st-sketch .sk-coatings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.st-sketch .sk-coatings button{font-size:11px;font-weight:620;gap:4px}
+.st-sketch [data-coat]::before{content:'';height:17px;width:17px;border-radius:50%;box-shadow:0 0 0 1px #0003,inset 0 1px 2px #fffffe50;background:radial-gradient(circle at 35% 25%,#fff,transparent 27%),radial-gradient(circle at 50% 42%,var(--pigment) 28%,#000a 84%),var(--pigment)}
+.st-sketch [data-coat=plain]::before{background:conic-gradient(#f8a,#fc6,#7db,#67b,#f8a)}
+.st-sketch [data-coat=bronze]::before{background:radial-gradient(ellipse at 39% 32%,#ffdfa4,var(--pigment) 29%,#35766a 63%,#30180c)}
+.st-sketch .sk-material .sk-hint{margin:5px 2px;font-size:11px;min-height:2.6em}
+.st-sketch .sk-material .sk-row button{font-size:11px}
+.st-sketch.sk-comparing .sk-panel{opacity:0}
+.st-sketch.sk-comparing::before{content:'Original · Suelta para volver';position:absolute;top:0;left:0;font-size:12px;background:#0d2933ed;padding:8px 11px;border-radius:18px;pointer-events:none}
+.st-sketch .sk-material [aria-expanded]::after{content:'⌄'}
+.st-sketch .sk-material [aria-expanded=true]::after{transform:rotate(180deg)}
+.st-sketch .sk-material button[aria-label="Ver original"]{touch-action:none;user-select:none;-webkit-touch-callout:none}
+.st-sketch .sk-coat-options .sk-range{display:grid;grid-template-columns:98px 1fr 42px;font-size:11px}
+.st-sketch .sk-coat-options input{width:100%;margin:0}
+.st-sketch .sk-coat-options output{text-align:right}
 .st-sketch .sk-rubber>button{margin-top:10px;width:100%}
 .st-sketch .sk-select,.st-sketch .sk-tones{display:flex;align-items:center;gap:7px;font-weight:600;font-size:12px}
 .st-sketch .sk-select,.st-sketch .sk-select select{min-width:0;flex:1}
@@ -135,9 +151,12 @@ body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cur
 .st-sketch .sk-hint{color:#b3cdd0;font-size:11px;margin-top:9px}
 .st-sketch .sk-note textarea{margin:10px 0 6px;width:100%;padding:9px;min-height:64px;background:#f6fbfa;color:#132d37;border:0;border-radius:9px;resize:vertical;font:500 16px/1.2 system-ui}
 .museum-paint button.sk-wall{width:auto;padding:0 11px;border-radius:18px;color:#c3ffee;background:#1d4c56;font-weight:650}
+@media(min-width:751px) and (min-height:601px) and (pointer:fine){
+ .st-sketch:not(.sk-focused) .sk-panel{max-height:calc(100dvh - 166px)}
+}
 @media(pointer:coarse),(max-width:750px){
  .st-sketch{top:calc(var(--st-header-height,60px) + 69px + env(safe-area-inset-top));left:max(9px,env(safe-area-inset-left))}
- .st-sketch .sk-panel{max-height:calc(100dvh - 150px - env(safe-area-inset-bottom));width:min(342px,calc(100vw - 18px))}
+ .st-sketch .sk-panel{max-height:calc(100dvh - 213px - env(safe-area-inset-bottom));width:min(342px,calc(100vw - 18px))}
  .st-sketch .sk-row button{min-height:41px}
  .st-sketch .sk-brush button{font-size:10px}
 }

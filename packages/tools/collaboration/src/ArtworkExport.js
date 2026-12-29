@@ -19,8 +19,8 @@ export function exportPainting(workshop,{board,strokes}){
 function bake(workshop,mesh,strokes,channel){
   const renderer=workshop.ctx.renderer,source=mesh.material;
   if(!mesh.geometry.attributes.uv || Array.isArray(source))throw Error('Se necesita una malla con mapa UV y un solo material.');
-  const finish=channel==='finish',rgb=channel==='map';
-  const texture=source[channel],image=(finish?source.map||source.roughnessMap||source.metalnessMap:texture)?.image;
+  const finish=channel==='finish',rgb=channel==='map',normals=channel==='normalMap'&&strokes.length>0;
+  const texture=source[channel],image=(finish?source.map||source.roughnessMap||source.metalnessMap:texture||(normals&&source.map))?.image;
   const gl=renderer.getContext();
   if(gl.isContextLost())throw Error('Se perdió el contexto gráfico. Vuelve a abrir la copia para exportarla.');
   const side=Math.min(4096,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
@@ -34,7 +34,22 @@ function bake(workshop,mesh,strokes,channel){
   const base=new THREE.Mesh(new THREE.PlaneBufferGeometry(2,2),new THREE.MeshBasicMaterial({
     map:texture||null,color:rgb&&source.color||0xffffff,toneMapped:false,depthTest:false,depthWrite:false
   }));
-  if(finish){
+  if(normals){
+    // Bake the source normal strength once. A mesh with no authored normal
+    // texture starts flat everywhere outside the footprint of the paint.
+    base.material.dispose();
+    base.material=new THREE.ShaderMaterial({
+      depthTest:false,depthWrite:false,toneMapped:false,
+      uniforms:{original:{value:texture||null},scale:{value:source.normalScale||new THREE.Vector2(1,1)}},
+      vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader:`uniform sampler2D original;uniform vec2 scale;varying vec2 coord;
+        void main(){
+          vec3 n=${texture?'texture2D(original,coord).xyz*2.-1.':'vec3(0.,0.,1.)'};
+          n.xy*=scale;
+          gl_FragColor=vec4(normalize(n)*.5+.5,1.);
+        }`
+    });
+  }else if(finish){
     const r=source.roughnessMap,m=source.metalnessMap;
     base.material.dispose();
     base.material=new THREE.ShaderMaterial({
@@ -53,9 +68,9 @@ function bake(workshop,mesh,strokes,channel){
     const room=workshop.studio.room;
     const rubs=strokes.map((s,i)=>({s,i})).filter(({s})=>s.brush==='eraser');
     for(const [i,stroke] of strokes.entries()){
-      if(stroke.brush==='eraser'||finish&&!stroke.finish)continue;
+      if(stroke.brush==='eraser'||(finish||normals)&&!stroke.finish)continue;
       const masks=rubs.filter(({s,i:j})=>j>i&&(!room||s.ownerId===room.hostId||s.ownerId===stroke.ownerId)).map(({s})=>s);
-      const layer=surfacePatch(mesh,stroke,finish?'finish':true,masks);
+      const layer=surfacePatch(mesh,stroke,finish||normals?channel:true,masks);
       if(!layer)throw Error('Un trazo no coincide con esta versión del modelo.');
       try{
         stage.add(layer);renderer.render(stage,camera);
@@ -79,8 +94,10 @@ export async function exportSculpture(workshop,{target,title,strokes}){
   const mesh=workshop.view.ink.targets.get(target);
   if(!mesh||!workshop.view.ink.visible(mesh))throw Error('Vuelve a la sala de la escultura.');
   const textures=[];
+  const relief=strokes.some(s=>s.coating?.relief>0);
   const output=channel=>{
-    const map=new THREE.CanvasTexture(bake(workshop,mesh,channel==='map'||channel==='finish'?strokes:[],channel));
+    const painted=channel==='map'||channel==='finish'||channel==='normalMap'&&relief;
+    const map=new THREE.CanvasTexture(bake(workshop,mesh,painted?strokes:[],channel));
     map.flipY=false;map.encoding=channel==='map'?THREE.sRGBEncoding:THREE.LinearEncoding;
     textures.push(map);
     return map;
@@ -96,9 +113,9 @@ export async function exportSculpture(workshop,{target,title,strokes}){
       material.roughnessMap=material.metalnessMap=output('finish');
       material.roughness=material.metalness=1;
     }
-    if(source.normalMap){
+    if(source.normalMap||relief){
       material.normalMap=output('normalMap');
-      material.normalScale.copy(source.normalScale);
+      if(!relief)material.normalScale.copy(source.normalScale);
     }
     if(source.aoMap){
       material.aoMap=output('aoMap');material.aoMapIntensity=source.aoMapIntensity??1;

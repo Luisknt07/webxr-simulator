@@ -4,6 +4,39 @@ import {getGeometryTree} from '../../../render-three/src/GeometryAcceleration.js
 import {installMeshRaycast} from '../../../render-three/src/AcceleratedMeshRaycast.js';
 
 const V=THREE.Vector3;
+// Read the substrate, not the framebuffer. The scan can be a compressed
+// texture with no CPU image. Sample once on press, ignoring paint and lights.
+export function substrateColor(renderer,source,uv){
+  if(!source)return null;
+  const color=source.color||new THREE.Color(0xffffff);
+  if(!source.map)return '#'+color.clone().convertLinearToSRGB().toArray().map(x=>
+    Math.round(255*THREE.Math.clamp(x,0,1)).toString(16).padStart(2,'0')).join('');
+  if(!uv||!renderer||renderer.getContext().isContextLost())return null;
+  const image=source.map.image;
+  const target=new THREE.WebGLRenderTarget(3,3,{encoding:THREE.sRGBEncoding,depthBuffer:false,
+    stencilBuffer:false,minFilter:THREE.LinearFilter,generateMipmaps:false});
+  const stage=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,0,2);
+  camera.position.z=1;
+  const g=new THREE.PlaneBufferGeometry(2,2),coords=g.attributes.uv;
+  for(let i=0;i<coords.count;i++)coords.setXY(i,
+    uv.x+(coords.getX(i)-.5)*3/(image?.width||1024),
+    uv.y+(coords.getY(i)-.5)*3/(image?.height||1024));
+  const m=new THREE.MeshBasicMaterial({map:source.map,color,toneMapped:false,depthTest:false,depthWrite:false});
+  stage.add(new THREE.Mesh(g,m));
+  const previous=renderer.getRenderTarget(),xr=renderer.xr.enabled;
+  try{
+    renderer.xr.enabled=false;renderer.setRenderTarget(target);
+    renderer.render(stage,camera);
+    const pixels=new Uint8Array(36);
+    renderer.readRenderTargetPixels(target,0,0,3,3,pixels);
+    if(!pixels[19])return null;
+    // The median rejects single-texel highlights and specks.
+    return '#'+[0,1,2].map(k=>pixels.filter((_,i)=>i%4===k).sort()[4].toString(16).padStart(2,'0')).join('');
+  }finally{
+    renderer.setRenderTarget(previous);renderer.xr.enabled=xr;
+    target.dispose();m.dispose();g.dispose();
+  }
+}
 const background=/^(bg|background|sky|skybox|skydome|environment|flare|teleport|door|portal|panorama)$/i;
 const usable=o=>o.visible && !o.userData.editorHelper && !o.userData.editorRuntimeHelper &&
   !o.userData.editorGeometryReplaced && !o.userData.workshopBillboard && !o.userData.spatialPanelControls;
@@ -78,6 +111,12 @@ function material(stroke,mesh) {
   const variants={spray:1,oil:2,pencil:3,brush:4,highlight:5};
   const source=mesh.material,finish=sketch.finishes[stroke.finish];
   const uv=!!mesh.geometry.attributes.uv,defines={RUB_LIMIT:0};
+  const coating=stroke.coating;
+  if(coating){
+    defines.COATED=1;
+    if(source.isMeshBasicMaterial)defines.UNLIT_BASE=1;
+    if(['bronze','stone','repair'].includes(coating.kind))defines['COAT_'+coating.kind.toUpperCase()]=1;
+  }
   if(finish&&uv&&source.map)defines.PAINT_BASE=1;
   if(finish&&uv&&source.normalMap)defines.PAINT_NORMAL=1;
   if(finish&&uv&&source.aoMap)defines.PAINT_AO=1;
@@ -87,6 +126,9 @@ function material(stroke,mesh) {
       rubs:{value:null},rubRows:{value:0},rubCount:{value:0},
       metric:{value:new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld)},
       metricNormal:{value:new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)},
+      textureScale:{value:new V().setFromMatrixScale(mesh.matrixWorld)},
+      ground:{value:source.color||new THREE.Color(0xffffff)},
+      abrasion:{value:coating?.wear??0},depthEffect:{value:coating?.relief??0},
       baseMap:{value:source.map||null},normalDetail:{value:source.normalMap||null},cavity:{value:source.aoMap||null},
       baseSRGB:{value:source.map?.encoding===THREE.sRGBEncoding},relief:{value:source.normalScale||new THREE.Vector2(1,1)},
       detail:{value:stroke.detail??0},finish:{value:Object.keys(sketch.finishes).indexOf(stroke.finish)+1},
@@ -143,6 +185,8 @@ function material(stroke,mesh) {
       uniform vec2 relief;
       uniform int finish;
       uniform float detail,roughness,metalness;
+      uniform vec3 textureScale,ground;
+      uniform float abrasion,depthEffect;
       uniform mat3 metric,metricNormal;
       #if RUB_LIMIT > 0
         uniform sampler2D rubs;
@@ -180,6 +224,55 @@ function material(stroke,mesh) {
         b+=dot(b,b.yxz+33.33);
         return fract((b.x+b.y)*b.z);
       }
+      #ifdef COATED
+        // Continuous object-space fields. The same pores cross UV islands,
+        // strokes and camera changes without following the viewer.
+        float field(vec3 p){
+          vec3 q=floor(p),t=fract(p);
+          t=t*t*(3.-2.*t);
+          vec3 x=vec3(1.,0.,0.),y=x.yxz,z=x.yzx;
+          return mix(mix(mix(grain(q),grain(q+x),t.x),mix(grain(q+y),grain(q+x+y),t.x),t.y),
+            mix(mix(grain(q+z),grain(q+z+x),t.x),mix(grain(q+z+y),grain(q+1.),t.x),t.y),t.z);
+        }
+      #endif
+      #if (defined(COATED) && !defined(BAKE_INK)) || defined(BAKE_NORMAL)
+        // Resolve a metric height gradient along the UV tangents. During UV
+        // export the camera has no relation to the mesh, so use its world
+        // transform instead. Preserve handedness on mirrored islands.
+        vec3 depositNormal(vec3 N,float h){
+          #ifdef BAKE_NORMAL
+            vec3 pos=metric*localPoint;
+            N=normalize(metricNormal*localFacing);
+          #else
+            vec3 pos=-eye;
+          #endif
+          vec3 px=dFdx(pos),py=dFdy(pos);
+          vec2 tx=dFdx(tex),ty=dFdy(tex);
+          vec3 crossY=cross(py,N),crossX=cross(N,px);
+          float det=dot(px,crossY);
+          vec3 slope=(dFdx(h)*crossY+dFdy(h)*crossX)*sign(det)/max(abs(det),1e-14);
+          float handed=sign(tx.x*ty.y-tx.y*ty.x);
+          vec3 T=(px*ty.y-py*tx.y)*handed;
+          T-=N*dot(N,T);
+          T*=inversesqrt(max(dot(T,T),1e-26));
+          vec3 B=cross(N,T);
+          B*=sign(dot(B,py*tx.x-px*ty.x)*handed);
+          vec3 tangentNormal=vec3(0.,0.,1.);
+          #ifdef PAINT_NORMAL
+            tangentNormal=texture2D(normalDetail,tex).xyz*2.-1.;
+            tangentNormal.xy*=relief;
+          #endif
+          slope*=inversesqrt(max(1.,dot(slope,slope)*1.56));
+          // Fade subpixel grain before it breaks a highlight into bright
+          // pixels. Keep the broader ridges in close-up.
+          slope*=1.-smoothstep(.00065,.0045,max(length(px),length(py)));
+          #ifdef BAKE_NORMAL
+            return normalize(tangentNormal-vec3(dot(slope,T),dot(slope,B),0.));
+          #else
+            return normalize(N*tangentNormal.z+T*tangentNormal.x+B*tangentNormal.y-slope);
+          #endif
+        }
+      #endif
       void main(){
         vec3 d=ink.xyz;
         float u=ink.w>.0001 ? clamp(d.x/ink.w,0.,1.) : 1.;
@@ -188,9 +281,30 @@ function material(stroke,mesh) {
         d/=max(radius,.001);
         float r=length(d);
         float fibreScale=1.-smoothstep(.025,.16,fwidth(d.y));
+        vec3 N=normalize(facing),V=normalize(eye),L=normalize(vec3(-.35,.65,.72));
+        #ifdef COATED
+          vec3 p=localPoint*textureScale;
+          float patchTone=field(p*62.);
+          float pores=field(p*265.);
+          float surfaceHeight=.00043*(pores-.5)+.00105*(patchTone-.5);
+          #ifdef COAT_STONE
+            float vein=1.-smoothstep(.025,.15,abs(sin(dot(p,vec3(46.,114.,-64.))+patchTone*2.)));
+            surfaceHeight-=.00044*vein;
+          #endif
+          float ridgeDepth=(tool==2 ? .00019 : tool==4 ? .00007 : 0.)*sin(d.y*19.+pores);
+          surfaceHeight+=(.00052+ridgeDepth)*(1.-smoothstep(.4,1.,r));
+          #ifndef BAKE_INK
+            N=depositNormal(N,surfaceHeight*depthEffect);
+            L=mat3(viewMatrix)*L;
+          #endif
+        #else
+          float surfaceHeight=0.;
+        #endif
+        #ifdef BAKE_NORMAL
+          vec3 bakedNormal=depositNormal(N,surfaceHeight*depthEffect);
+        #endif
         if(r>1. || abs(d.z)>.5)discard;
         float a=strength*(1.-smoothstep(.84,1.,r));
-        vec3 N=normalize(facing),V=normalize(eye),L=normalize(vec3(-.35,.65,.72));
         float light=.63+.37*max(0.,dot(N,L));
         #ifdef BAKE_INK
           light=1.;
@@ -234,9 +348,11 @@ function material(stroke,mesh) {
         #endif
         if(finish>0){
           float tone=1.,occlusion=1.;
+          vec3 substrate=ground;
           #ifdef PAINT_BASE
             vec4 sampleColor=texture2D(baseMap,tex);
             if(baseSRGB)sampleColor=sRGBToLinear(sampleColor);
+            substrate*=sampleColor.rgb;
             tone=clamp(dot(sampleColor.rgb,vec3(.2126,.7152,.0722))*1.55,.12,1.38);
           #endif
           #ifdef PAINT_AO
@@ -244,14 +360,38 @@ function material(stroke,mesh) {
           #endif
           // Pigment follows the photographed shading. Only the finish adds
           // specular response. Never bake a camera-dependent highlight.
-          float wear=finish==5?clamp((1.-tone)*.74+.13*n,0.,.9):0.;
-          a*=1.-wear;
-          float rough=clamp(roughness+wear*.32+detail*.14*(1.-tone),.06,1.);
           col*=mix(1.,tone,detail);
+          #ifdef COATED
+            float valleys=clamp(.6*(1.-tone)+.6*(1.-occlusion),0.,1.);
+            float stress=.60*patchTone+.4*pores;
+            float wear=abrasion*smoothstep(.22,.84,stress+valleys);
+            float rough=clamp(roughness+wear*.35+depthEffect*(pores-.5)*.18,.06,1.);
+            float metal=metalness*(1.-wear);
+            #ifdef COAT_BRONZE
+              col=mix(col,vec3(.034,.205,.158)*light*tone,wear);
+            #elif defined(COAT_REPAIR)
+              // Retouch only the albedo. Blend measured colour back in
+              // without filtering across seams or changing the base map.
+              col=mix(pigment*clamp(.88+.12*tone,.88,1.04),substrate,detail)*light;
+              a*=1.-wear;
+            #else
+              a*=1.-wear;
+              #ifdef COAT_STONE
+                col*=1.+(pores-.5)*.22-.21*vein;
+              #endif
+            #endif
+          #else
+            float wear=finish==5?clamp((1.-tone)*.74+.13*n,0.,.9):0.;
+            a*=1.-wear;
+            float rough=clamp(roughness+wear*.32+detail*.14*(1.-tone),.06,1.);
+            float metal=metalness;
+          #endif
           #ifdef BAKE_FINISH
             col=vec3(1.,rough,metalness*(1.-wear));
+          #elif defined(BAKE_NORMAL)
+            col=bakedNormal*.5+.5;
           #elif !defined(BAKE_INK)
-            #ifdef PAINT_NORMAL
+            #if defined(PAINT_NORMAL) && !defined(COATED)
               vec3 dx=dFdx(-eye),dy=dFdy(-eye);
               vec2 ds=dFdx(tex),dt=dFdy(tex);
               vec3 T=cross(dy,N)*ds.x+cross(N,dx)*dt.x;
@@ -264,14 +404,27 @@ function material(stroke,mesh) {
             // in world space, so highlights travel as the viewer moves.
             vec3 R=(vec4(reflect(-V,N),0.)*viewMatrix).xyz;
             float ceiling=smoothstep(.35-rough*.45,.55+rough*.38,R.y);
-            float strip=1.-smoothstep(.045,.08+rough*.54,abs(R.z-.24));
-            float bounce=pow(max(0.,dot(R,normalize(vec3(.64,.31,-.7)))),mix(66.,3.,rough));
-            float radiance=(.07+.65*ceiling+1.7*strip+2.*bounce)*(1.-rough);
+            #ifdef COATED
+              // Broaden the light as roughness increases and roll off the
+              // highlights to retain the metal colour.
+              float spread=.25+.56*rough;
+              float strip=exp(-pow(abs(R.z-.24)/spread,2.));
+              float bounce=pow(max(0.,dot(R,normalize(vec3(.64,.31,-.7)))),mix(38.,3.,rough));
+              float radiance=(.21+.59*ceiling+1.12*strip+1.3*bounce)*(1.-rough);
+              radiance/=1.+.21*radiance;
+            #else
+              float strip=1.-smoothstep(.045,.08+rough*.54,abs(R.z-.24));
+              float bounce=pow(max(0.,dot(R,normalize(vec3(.64,.31,-.7)))),mix(66.,3.,rough));
+              float radiance=(.07+.65*ceiling+1.7*strip+2.*bounce)*(1.-rough);
+            #endif
             float rim=pow(1.-abs(clamp(dot(N,V),-1.,1.)),5.);
-            vec3 f0=mix(vec3(.042),pigment,metalness);
+            vec3 f0=mix(vec3(.042),pigment,metal);
             vec3 fresnel=mix(f0,vec3(1.),rim);
             col*=occlusion*(.74+.26*max(0.,dot(N,L)))/light;
-            col=col*(1.-.74*metalness)+occlusion*fresnel*radiance;
+            col=col*(1.-.74*metal)+occlusion*fresnel*radiance;
+            #if defined(COAT_REPAIR) && defined(UNLIT_BASE)
+              col=mix(col,substrate,detail*detail);
+            #endif
           #endif
         }
         gl_FragColor=vec4(col,a);
@@ -407,6 +560,7 @@ export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
     if(bake){
       layer.material.defines.BAKE_INK=1;
       if(bake==='finish')layer.material.defines.BAKE_FINISH=1;
+      if(bake==='normalMap')layer.material.defines.BAKE_NORMAL=1;
       layer.material.depthTest=false;
       layer.material.toneMapped=false;
       layer.frustumCulled=false;
@@ -481,7 +635,13 @@ export default class SurfaceInk {
     const local=object.worldToLocal(best.point.clone());
     if(Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1000)return;
     return {id:this.keys.get(object),local:local.toArray(),world:best.point,face:best.faceIndex,
+      uv:best.uv,materialIndex:best.face.materialIndex,
       normal:best.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(object.matrixWorld)).normalize()};
+  }
+
+  sample(hit){
+    const material=this.targets.get(hit.id)?.material;
+    return substrateColor(this.view.workshop.ctx.renderer,Array.isArray(material)?material[hit.materialIndex]:material,hit.uv);
   }
 
   eraseWhole(g,hit){
@@ -517,7 +677,7 @@ export default class SurfaceInk {
   update(node,entry){
     if(!this.collected)this.collect();
     const object=this.targets.get(entry.stroke.surface);
-    node.visible=!!object && this.visible(object) && object.material.visible!==false && object.material.opacity!==0;
+    node.visible=!this.comparing && !!object && this.visible(object) && object.material.visible!==false && object.material.opacity!==0;
     if(!node.visible)return;
     object.updateWorldMatrix(true,false);
     if(entry.geometry!==object.geometry || entry.object!==object){
@@ -578,6 +738,7 @@ export default class SurfaceInk {
     }
   }
   clear(){
+    this.comparing=false;
     this.layers.clear();
     this.targets.clear();
     this.collected=false;

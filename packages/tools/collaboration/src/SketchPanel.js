@@ -238,8 +238,9 @@ export default class SketchPanel {
       select.setAttribute('aria-label',title);
       for(const [id,text] of Object.entries(values))add(select,'option','',text.label||text).value=id;
       select.onchange=()=>{
-        if(key==='finish')workshop.roughness=workshop.metalness=undefined;
-        workshop[key]=select.value;select.blur();this.sync();
+        if(key==='finish')workshop.setFinish(select.value);
+        else workshop[key]=select.value;
+        select.blur();this.sync();
       };
       return select;
     };
@@ -270,10 +271,49 @@ export default class SketchPanel {
     this.blend=options(this.tones,'Mezcla',sketch.blends,'blend');
     this.picker=button(this.tones,'Cuentagotas',()=>{workshop.pickingColor=!workshop.pickingColor;this.sync();});
     this.material=add(this.panel,'div','sk-material');
-    this.finish=options(this.material,'Acabado',sketch.finishes,'finish');
-    this.detail=range(this.material,'Textura original',0,100,5,n=>{workshop.detail=n/100;this.sync();});
-    this.roughness=range(this.material,'Rugosidad',0,100,1,n=>{workshop.roughness=n/100;this.sync();});
-    this.metalness=range(this.material,'Metalizado',0,100,1,n=>{workshop.metalness=n/100;this.sync();});
+    this.panel.insertBefore(this.material,this.style);
+    const finishes=add(this.material,'div','sk-coatings');
+    this.coats=Object.entries(sketch.coatings).map(([kind,p])=>{
+      const b=button(finishes,p.label,()=>workshop.setCoating(kind));
+      b.dataset.coat=kind;b.title=p.hint;
+      if(p.color)b.style.setProperty('--pigment',p.color);
+      return b;
+    });
+    this.coatHint=add(this.material,'div','sk-hint');
+    const controls=add(this.material,'div','sk-row');
+    const adjust=button(controls,'Material',()=>{this.coatOptions.hidden=!this.coatOptions.hidden;this.sync();});
+    this.sampleCoat=button(controls,'Tomar tono',()=>{
+      workshop.pickingColor=!workshop.pickingColor;
+      if(workshop.pickingColor&&win.matchMedia?.('(pointer: coarse), (max-width: 750px)').matches)this.expanded=false;
+      this.sync();
+    });
+    this.sampleCoat.title='Toca una zona para tomar su color de base sin pintura ni reflejos.';
+    const original=button(controls,'Ver original',()=>{});
+    original.title='Mantén pulsado para ocultar la pintura de superficies';
+    const compare=on=>{
+      workshop.view.ink.comparing=on;pressed(original,on);
+      this.root.classList.toggle('sk-comparing',on);
+      original.querySelector('span').textContent=on?'Original':'Ver original';
+    };
+    original.onpointerdown=e=>{if(!e.button){original.setPointerCapture(e.pointerId);compare(true);}};
+    original.onkeydown=e=>{if(e.key===' '||e.key==='Enter')compare(true);};
+    original.onblur=original.onkeyup=original.onpointercancel=original.onlostpointercapture=
+      original.onpointerup=this.endCompare=()=>compare(false);
+    win.addEventListener('blur',this.endCompare);
+    this.coatOptions=add(this.material,'div','sk-coat-options');this.coatOptions.hidden=true;
+    this.finish=options(this.coatOptions,'Acabado',sketch.finishes,'finish');
+    this.finish.title='Cambiar el acabado vuelve al modo libre y conserva tu color.';
+    const scales=Object.entries(sketch.coatingFields).map(([key,label])=>
+      [key,range(this.coatOptions,label,0,100,1,n=>workshop.adjustCoating(key,n/100))]);
+    this.syncCoat=()=>{
+      const kind=workshop.coating?.kind||'plain';
+      for(const el of this.coats)pressed(el,el.dataset.coat===kind);
+      pressed(this.sampleCoat,!!workshop.pickingColor);
+      this.coatHint.textContent=workshop.pickingColor?'Toca la escultura para copiar el color de base.':sketch.coatings[kind].hint;
+      adjust.setAttribute('aria-expanded',String(!this.coatOptions.hidden));
+      this.finish.value=workshop.finish;
+      for(const [key,show] of scales)show(Math.round(workshop.coatingValue(key)*100),' %');
+    };
     this.depthRow=add(this.panel,'div');
     this.depth=range(this.depthRow,'Distancia',.25,5,.05,n=>{workshop.depth=n;this.sync();});
     this.palette=add(this.panel,'div','sk-colors');
@@ -480,8 +520,9 @@ export default class SketchPanel {
     if(this.expanded && this.nav.parentNode!==this.panel)this.panel.insertBefore(this.nav,this.modes);
     if(!this.expanded && this.nav.parentNode!==this.root)this.root.insertBefore(this.nav,this.zoomButton);
     pressed(this.drawMode,!this.exploring);pressed(this.turn,!!this.exploring);
-    this.navHint.hidden=!this.exploring;
-    this.navHint.textContent=this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches ?
+    const sampling=w.surfacePainting&&w.pickingColor&&!this.expanded;
+    this.navHint.hidden=!this.exploring&&!sampling;
+    this.navHint.textContent=sampling?'Toca la escultura para tomar el tono.':this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches ?
       'Arrastra para girar · Usa Caminar' : 'Arrastra para girar · WASD para caminar';
     this.launch.hidden=!!this.expanded;this.panel.hidden=!this.expanded;
     this.launch.setAttribute('aria-expanded',String(!!this.expanded));
@@ -524,10 +565,7 @@ export default class SketchPanel {
     this.assist.hidden=!!(wall||this.sheet||this.exploring||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId));
     this.blend.value=w.blend;pressed(this.picker,!!w.pickingColor);
     this.material.hidden=wall||erasing||!w.surfacePainting;
-    this.finish.value=w.finish;this.detail(Math.round(w.detail*100),' %');
-    const finish=sketch.finishes[w.finish];
-    this.roughness(Math.round((w.roughness??finish.roughness)*100),' %');
-    this.metalness(Math.round((w.metalness??finish.metalness)*100),' %');
+    if(!this.material.hidden)this.syncCoat();
     pressed(this.surfaceButton,w.surfacePainting);pressed(this.airButton,!w.surfacePainting);
     this.tools.querySelector('.sk-shape').hidden=w.surfacePainting;
     this.style.firstChild.hidden=wall||w.surfacePainting;
@@ -682,6 +720,7 @@ export default class SketchPanel {
   }
   dispose(){
     const win=this.dom.defaultView;
+    win.removeEventListener('blur',this.endCompare);
     win.removeEventListener('wheel',this.wheel,true);
     win.removeEventListener('keydown',this.keyDown,true);
     win.removeEventListener('keyup',this.keyUp,true);

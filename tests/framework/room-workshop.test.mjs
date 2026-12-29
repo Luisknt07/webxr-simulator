@@ -1321,6 +1321,100 @@ test('the sculpture eraser masks older paint on one object and preserves a new o
  }finally{w.dispose();}
 });
 
+test('surface finishes snapshot the coating, keep the original, and replay masks for normal export',async()=>{
+ const {w,root}=fixture();
+ const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshStandardMaterial());
+ root.add(mesh);
+ try{
+  const {surfacePatch}=require('../../packages/tools/collaboration/src/SurfaceInk.js');
+  const ray=new THREE.Ray(new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1));
+  const begin=()=>w.pointerStroke(null,ray,{pointerType:'mouse'},true);
+  const commit=async draw=>{await draw.end(false);await w.queue;w.tick();};
+  w.setMode('pen3d');
+  assert.equal(w.inkStyle.coating,undefined);
+  w.setCoating('bronze');
+  const draw=begin();
+  w.adjustCoating('relief',.98);
+  await commit(draw);
+  const [a]=w.captureDrawings();
+  assert.deepEqual(a.coating,{version:1,kind:'bronze',wear:.68,relief:.5});
+  assert.equal(a.color,'#bb7b44');assert.equal(a.metalness,.85);
+  assert.deepEqual(schema.savedItem(JSON.parse(JSON.stringify(a))).coating,a.coating);
+  const layer=w.view.nodes.get(a.id).node;
+  assert.equal(layer.children[0].material.uniforms.depthEffect.value,.5);
+  w.view.ink.comparing=true;w.view.ink.tick();assert.equal(layer.visible,false);
+  w.view.ink.comparing=false;w.view.ink.tick();assert.equal(layer.visible,true);
+  w.useEraser();assert.equal(w.inkStyle.coating,undefined);
+  await commit(begin());
+  const mask=w.captureDrawings()[1];
+  const patch=surfacePatch(mesh,a,'normalMap',[mask]);
+  assert.equal(patch.material.defines.BAKE_NORMAL,1);
+  assert.equal(patch.material.defines.COAT_BRONZE,1);
+  assert.equal(patch.material.uniforms.rubCount.value,1);
+  assert.equal(patch.material.uniforms.abrasion.value,.68);
+  patch.material.dispose();patch.geometry.dispose();
+  assert.equal(mesh.material.normalMap,null);assert.equal(mesh.material.color.getHex(),0xffffff);
+  await w.undoInk();await w.undoInk();await w.redoInk();w.tick();
+  assert.deepEqual(w.captureDrawings(),[a]);
+  w.setMode('pen3d');w.setFinish('matte');assert.equal(w.inkStyle.coating,undefined);
+  w.adjustCoating('relief',2);assert.equal(w.inkStyle.coating.relief,1);
+  w.setSurfaceMode(false);assert.equal(w.inkStyle.coating,undefined);
+  for(const coating of [null,{...a.coating,kind:'__proto__'},{...a.coating,version:2},{...a.coating,relief:1.2},
+    {...a.coating,wear:-1},{...a.coating,wear:NaN},{...a.coating,relief:'0'}])assert.throws(()=>schema.item({...a,coating}));
+  for(const item of [mask,{...a,finish:undefined,metalness:undefined,roughness:undefined}])
+    assert.throws(()=>schema.item({...item,coating:a.coating}));
+ }finally{w.dispose();mesh.material.dispose();mesh.geometry.dispose();}
+});
+
+test('the sculpture eyedropper samples once without painting and releases GPU targets on failure',()=>{
+ const {w,root}=fixture();
+ const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshStandardMaterial({color:0xff0000}));
+ const {substrateColor}=require('../../packages/tools/collaboration/src/SurfaceInk.js');
+ root.add(mesh);
+ try{
+  w.setMode('pen3d');w.setCoating('repair');w.pickingColor=true;
+  const ray=new THREE.Ray(new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1));
+  w.pointerStroke(null,ray,{pointerType:'mouse'},true);
+  assert.equal(w.pickingColor,false);assert.equal(w.color,'#ff0000');assert(!w.gesture);
+  assert.equal(w.captureDrawings().length,0);
+  const hit=w.view.ink.pick(ray);
+  assert.deepEqual(hit.uv.toArray(),[.5,.5]);
+  const texture=new THREE.Texture();
+  let released=false;
+  texture.addEventListener('dispose',()=>{released=true;});
+  const before={},renderer={target:before,xr:{enabled:true},getContext:()=>({isContextLost:()=>false}),
+    setRenderTarget(t){this.target=t;},getRenderTarget(){return this.target;},render(){throw Error('GPU');}};
+  assert.throws(()=>substrateColor(renderer,{map:texture},hit.uv),/GPU/);
+  assert.equal(renderer.target,before);assert.equal(renderer.xr.enabled,true);assert.equal(released,false);
+  texture.dispose();
+ }finally{w.dispose();mesh.material.dispose();mesh.geometry.dispose();}
+});
+
+test('immersive sculpture palette selects and fine tunes the same surface material as desktop',()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const hand=trackWorkshopHand(f);
+  w.xrTools.open('sketch');w.tick();
+  const press=key=>{
+   const r=w.xrTools.regions.find(r=>r.key===key);assert(r,key);
+   w.controlPress({object:w.xrTools.menu,uv:{x:(r.x+r.width/2)/1024,y:1-(r.y+r.height/2)/832}},hand.controller);
+  };
+  press('pen3d');press('materials');
+  for(const key of Object.keys(schema.sketch.coatings)){
+   press('coat-'+key);
+   assert.equal(w.coating?.kind||'plain',key);
+   assert.equal(w.finish,schema.sketch.coatings[key].finish);
+  }
+  press('coat-gold');press('relief+');press('wear-');press('roughness+');press('metalness-');
+  assert.equal(w.coating.relief,.39);assert.equal(w.coating.wear,.03);
+  assert.equal(w.roughness,.27);assert.equal(w.metalness,.91);
+  press('relief');assert.equal(w.coating.relief,.34);
+  press('return');press('tint');assert.equal(w.inkStyle.coating,undefined);
+  press('materials');press('sample-coat');assert(w.pickingColor);
+  assert.equal(w.xrTools.menu.visible,false);
+ }finally{w.dispose();}
+});
+
 test('validate eraser, blending and material inputs for room and saved copies',()=>{
  const e={kind:'stroke',brush:'eraser',shape:'free',line:'solid',points:[[0,0,0]],width:.12,hardness:0,opacity:.25,boardId:'b'};
  assert.equal(schema.item(e).width,.12);

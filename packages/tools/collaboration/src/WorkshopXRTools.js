@@ -198,6 +198,9 @@ export default class WorkshopXRTools {
     if(this.contactToken&&w.gesture?.controller!==this.contactToken)this.contactToken=null;
     if(w.gesture&&!this.contactToken)return;
     this.contact=w.surfacePainting?this.surfaceContact():this.boardContact();
+    // A sample must not become a mark on the next frame of the same touch.
+    if(!this.contact)this.sampled=false;
+    if(this.sampled)return;
     if(this.contactToken&&w.gesture?.surface&&this.contact?.id!==w.gesture.surface)this.contact=null;
     if(!this.contact&&this.contactToken){
       const token=this.contactToken;this.contactToken=null;
@@ -205,6 +208,7 @@ export default class WorkshopXRTools {
     }
     if(this.contact&&!this.contactToken){
       const token={controller:this.controller,userData:{xrDirectTouch:true},getTouchHit:()=>this.contact};
+      this.sampled=!!w.pickingColor;
       w.press(token);
       if(w.gesture?.controller===token)this.contactToken=token;
     }
@@ -351,6 +355,21 @@ export default class WorkshopXRTools {
         this.detach();this.side=side;
       }],['close','Cerrar',()=>this.close()]].filter(Boolean));
     const layer=w.activeLayer(board);
+    if(this.page==='materials'&&w.surfacePainting){
+      const kind=w.coating?.kind||'plain',preset=sketch.coatings[kind];
+      const choices=Object.entries(sketch.coatings).map(([id,c])=>['coat-'+id,c.label,()=>w.setCoating(id),id===kind]);
+      row(110,choices.slice(0,3));row(198,choices.slice(3));
+      Object.entries(sketch.coatingFields).forEach(([key,label],i)=>{
+        const value=w.coatingValue(key),adjust=n=>w.adjustCoating(key,n);
+        row(286+i*88,[[key+'-','− 5 %',()=>adjust(value-.05)],
+          [key,label+' '+Math.round(value*100)+' %',()=>adjust(preset[key]??sketch.finishes[w.finish][key]??0)],
+          [key+'+','+ 5 %',()=>adjust(value+.05)]]);
+      });
+      row(726,[['return','Volver a Sketch',()=>tab('sketch')],
+        ['sample-coat','Tomar tono',()=>{w.pickingColor=true;this.close();}],
+        ['use','Usar',()=>this.close(),true]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     if(this.page==='layers'&&layer){
       const list=w.canvasLayers(board),index=list.indexOf(layer);
       const set=(key,v)=>w.editLayer('set',key,v);
@@ -464,8 +483,8 @@ export default class WorkshopXRTools {
       }else{
       if(w.surfacePainting){
         row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)],
-          ['detail','Textura '+Math.round(w.detail*100)+' %',()=>{w.detail=w.detail>=1?0:Math.min(1,w.detail+.1);}]]);
-        row(384,Object.entries(sketch.finishes).map(([key,f])=>[key,f.label,()=>{w.finish=key;w.roughness=w.metalness=undefined;},w.finish===key]));
+          ['materials','Material · '+sketch.coatings[w.coating?.kind||'plain'].label,()=>tab('materials')]]);
+        row(384,Object.entries(sketch.finishes).map(([key,f])=>[key,f.label,()=>w.setFinish(key),w.finish===key]));
       }else{
         row(292,Object.entries(sketch.shapes).filter(([key])=>key!=='note').map(([key,label])=>[key,label,()=>{
           if(!drawing(w.mode))changeMode('draw');w.setShape(key);
