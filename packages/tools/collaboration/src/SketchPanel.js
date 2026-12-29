@@ -95,6 +95,14 @@ export default class SketchPanel {
       const match=/^(?:Digit|Numpad)([0-5])$/.exec(e.code);
       const digit=match?Number(match[1]):/^[0-5]$/.test(e.key)?Number(e.key):null;
       const key=digit===5?0:digit;
+      const paint=workshop.activePaint;
+      if(e.shiftKey&&(key===3||key===4)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!e.defaultPrevented&&
+         !this.wall&&!workshop.gesture&&paint?.angle!=null&&this.canAdjust(e.target)){
+        e.preventDefault();e.stopImmediatePropagation();this.dropKeys();
+        paint.angle=Math.max(-90,Math.min(90,paint.angle+(key===3?-5:5)));
+        this.cursor.feedbackUntil=performance.now()+1350;
+        this.sync();return;
+      }
       if(key==null||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||e.defaultPrevented||
         !this.canAdjust(e.target))return;
       e.preventDefault();e.stopImmediatePropagation();
@@ -221,6 +229,8 @@ export default class SketchPanel {
     }
     this.toggleHint=add(shortcuts,'span');
     add(this.toggleHint,'kbd','','B');this.toggleHint.append('Borrador');
+    this.rotateHint=add(shortcuts,'span');
+    add(this.rotateHint,'kbd','','Mayús + 3 / 4');this.rotateHint.append('Girar canto');
     this.width=range(this.style,'Grosor',.2,40,.2,n=>{if(this.wall)this.wallWidth=n;else workshop.width=n/1000;this.sync();});
     this.opacity=range(this.style,'Opacidad',10,100,5,n=>{if(this.wall)this.wallOpacity=n/100;else workshop.opacity=n/100;this.sync();});
     const options=(root,title,values,key)=>{
@@ -494,6 +504,7 @@ export default class SketchPanel {
     this.noteBox.hidden=!note;this.style.hidden=erasing||note;
     this.spaces.hidden=wall||erasing||w.mode!=='pen3d';
     this.toggleHint.hidden=wall||w.mode==='pen3d'&&!w.surfacePainting;
+    this.rotateHint.hidden=wall||w.activePaint?.angle==null;
     this.rubber.hidden=!erasing;
     this.rubber.firstChild.hidden=!!w.maskTool;
     const e=w.eraser;
@@ -562,7 +573,8 @@ export default class SketchPanel {
     else this.tip.textContent+=' Gira con el botón derecho o Alt + arrastrar. Muévete con WASD.';
   }
   drawSample(brush,line,color,width,opacity) {
-    const d=this.sample.getContext('2d');
+    const sample=this.sample.hidden?this.pigmentSample:this.sample;
+    const d=sample.getContext('2d');
     d.clearRect(0,0,500,64);
     if(!this.wall&&this.w.activePaint){
       const points=Array.from({length:48},(_,i)=>[(i/47-.5)*.32,Math.sin(i/5)*.004,0]);

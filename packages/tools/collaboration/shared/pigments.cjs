@@ -19,9 +19,30 @@ const grades={
   HB:{mm:3,load:.68,drag:.46},'2B':{mm:4,load:.78,drag:.58},
   '4B':{mm:6,load:.87,drag:.67},'6B':{mm:8,load:.94,drag:.73},'9B':{mm:11,load:1,drag:.81}
 };
+// Only new marks opt in. A saved mark without a profile must continue to
+// use the original contact, pickup and shading even when replayed at 4K.
+const controls={
+  angle:['Ángulo',-90,90,'°'],flat:['Canto',5,100,' %'],grain:['Grano',0,100,' %'],
+  bleed:['Difusión',0,100,' %'],relief:['Relieve',0,100,' %'],pickup:['Arrastre',0,100,' %']
+};
+const profiles={
+  knife:{angle:65,flat:16,relief:84,pickup:85},
+  oil:{relief:68,pickup:72},
+  wash:{bleed:62,pickup:78},
+  charcoal:{angle:60,flat:41,grain:82,pickup:32},
+  pastel:{angle:55,flat:64,grain:55,pickup:48}
+};
+const presets={
+  knife:[['Filo',{mm:30,angle:20,flat:7,relief:42,drag:.63}],['Extender',{mm:40,angle:78,flat:26,relief:90,wet:.68,pickup:97}]],
+  oil:[['Veladura',{mm:26,body:.14,relief:8,load:.32,wet:.71,drag:.08,overDry:true}],['Empaste',{mm:31,body:1,relief:100,wet:.36,drag:.24}]],
+  wash:[['Lavado ligero',{mm:40,bleed:86,load:.36,wet:.98,pickup:95}],['Borde definido',{mm:14,bleed:9,wet:.45,load:.73,pickup:10}]],
+  charcoal:[['Punta fina',{mm:2,flat:94,grain:53,pickup:5}],['De lado',{mm:28,flat:22,grain:88,load:.64,pickup:56}]],
+  pastel:[['Tiza seca',{mm:16,grain:90,flat:48,drag:.8,pickup:0}],['Fundido',{mm:25,grain:26,flat:86,body:.67,pickup:94}]]
+};
 function recipe(kind){
   const {load,wet,body,drag}=media[kind];
-  return {kind,load,wet,body,drag,overDry:false};
+  const settings={kind,load,wet,body,drag,overDry:false};
+  return profiles[kind]?{...settings,version:2,...profiles[kind]}:settings;
 }
 function validate(value,stroke){
   if(!value||typeof value.kind!=='string'||!Object.hasOwn(media,value.kind)||
@@ -29,6 +50,20 @@ function validate(value,stroke){
      media[value.kind].brush!==stroke.brush||!Number.isSafeInteger(value.time)||value.time<0||
      typeof value.overDry!=='boolean')throw Error('Medio de pintura no válido.');
   const out={kind:value.kind,time:value.time,overDry:value.overDry};
+  const profile=profiles[value.kind];
+  if(value.version!==undefined){
+    if(value.version!==2||!profile)throw Error('Versión de pintura no válida.');
+    out.version=2;
+  }
+  for(const [key,[,min,max]] of Object.entries(controls)){
+    if(!out.version||!Object.hasOwn(profile,key)){
+      if(value[key]!==undefined)throw Error('Control incompatible con el medio.');
+      continue;
+    }
+    const n=value[key];
+    if(!Number.isInteger(n)||n<min||n>max)throw Error('Control de pintura fuera de rango.');
+    out[key]=n;
+  }
   for(const key of ['load','wet','body','drag']){
     const n=value[key];
     if(!Number.isFinite(n)||n<0||n>1)throw Error('Ajuste de pintura no válido.');
@@ -60,4 +95,4 @@ function mix(a,b,fraction){
   const result=convert(x.map((v,i)=>v+(y[i]-v)*fraction),true);
   return hex(result);
 }
-module.exports={media,grades,recipe,validate,rgb,hex,mix};
+module.exports={media,grades,recipe,validate,rgb,hex,mix,profiles,controls,presets};

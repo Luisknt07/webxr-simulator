@@ -1,4 +1,5 @@
 import {Raycaster,Vector3} from 'three';
+import sketch from '../shared/sketch.cjs';
 // Screen-space tools share one high-DPI surface, including on the enlarged
 // sheet. The local origin is always the nib, hook or eraser contact point.
 const tipX=14,tipY=106;
@@ -133,7 +134,7 @@ export default class SketchCursor{
   }
   diameter(x,y,target){
     const w=this.w,p=this.panel,rect=target.getBoundingClientRect();
-    if(w.eraser.whole||w.pickingColor)return 11;
+    if(w.erasing&&w.eraser.whole||w.pickingColor)return 11;
     if(p.sheet)return w.tipWidth*rect.width/(p.sheet.entry.item.size?.[0]||2.4);
     const camera=w.ctx.camera;
     if(!camera?.isPerspectiveCamera)return 12;
@@ -188,22 +189,29 @@ export default class SketchCursor{
     const left=x>this.win.innerWidth-98||x>98&&ctx.handedness==='left';
     const scale=(p?.touch?1.13:1)*(p?.down ? .94 : 1);
     const angle=panel.wall?panel.wallTilt:w.erasing?w.eraser.angle:['draw','pen3d'].includes(w.mode)&&kind!=='note'?w.brushTilt:0;
-    const precision=!!(kind==='erase'||w.pickingColor&&!panel.wall);
+    // On flat paper use the painting footprint itself as a sight. Its major
+    // axis is relative to the canvas, unaffected by left-handed toolbar flips.
+    const nib=!panel.wall&&!w.pickingColor&&w.activePaint?.version===2&&panel.sheet?w.activePaint:null;
+    const precision=!!(kind==='erase'||w.pickingColor&&!panel.wall||nib);
     if(this.ring.hidden===precision)this.ring.hidden=!precision;
     if(el.hidden!==precision)el.hidden=precision;
     if(precision){
       if(!this.lastAim||performance.now()-this.lastAim>35||this.size!==w.tipWidth){
         this.lastAim=performance.now();this.size=w.tipWidth;
-        const dia=Math.min(1024,Math.max(3,this.diameter(x,y,target)));
-        this.ring.style.width=this.ring.style.height=dia+'px';
+        this.dia=this.diameter(x,y,target);
       }
-      this.ring.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%)';
+      const force=nib?sketch.footprint(kind,g?.pressure?.at(-1)):1;
+      const dia=Math.min(1024,Math.max(3,this.dia*force));
+      this.ring.style.width=dia+'px';
+      this.ring.style.height=Math.max(3,dia*(nib?.flat??100)/100)+'px';
+      this.ring.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%) rotate('+(nib?.angle??0)+'deg)';
     }
     const transform='translate3d('+(x-tipX)+'px,'+(y-tipY)+'px,0) scale('+(left?-scale:scale)+','+(y<98?-scale:scale)+') rotate('+(angle*.45)+'deg)';
     const visible=this.feedbackUntil>performance.now()&&panel.canAdjust(this.w.dom.activeElement);
     if(this.feedback.hidden===visible)this.feedback.hidden=!visible;
     if(visible){
-      const label=(panel.wall?'Muro '+panel.wallWidth:Math.round(w.tipWidth*10000)/10+' mm')+' · '+angle+'°';
+      const label=nib?.angle!=null?'Canto '+nib.angle+'° · '+Math.round(w.tipWidth*10000)/10+' mm':
+        (panel.wall?'Muro '+panel.wallWidth:Math.round(w.tipWidth*10000)/10+' mm')+' · '+angle+'°';
       if(this.feedback.textContent!==label)this.feedback.textContent=label;
       const px=Math.min(this.win.innerWidth-119,Math.max(4,x-55)),py=y<98?y-43:y+22;
       this.feedback.style.transform='translate3d('+px+'px,'+Math.max(5,Math.min(this.win.innerHeight-39,py))+'px,0)';

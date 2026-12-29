@@ -825,7 +825,7 @@ export default class RoomWorkshop{
   this.pigment.load=grade.load;this.pigment.drag=grade.drag;
   this.changed();
  }
- setMedium(kind){
+ setMedium(kind,preset){
   if(!kind){
    if(this.brush==='spray')return this.setBrush('marker');
    this.pigment=null;this.changed();return;
@@ -838,6 +838,12 @@ export default class RoomWorkshop{
   this.brush=def?.brush||'spray';this.brushTilt=0;
   this.width=(def?.mm||sketch.tips.spray)/1000;this.opacity=1;
   this.pigment=def?sketch.pigments.recipe(kind):null;
+  const technique=def&&sketch.pigments.presets[kind]?.[preset]?.[1];
+  if(technique){
+   const {mm,...settings}=technique;
+   this.width=mm/1000;
+   Object.assign(this.pigment,settings);
+  }
   if(this.mode!=='draw')this.setMode('draw');
   this.changed();
  }

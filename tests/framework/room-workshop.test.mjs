@@ -1175,6 +1175,65 @@ test('wet crossings pick up pigment, dry passes and previews preserve the base, 
  assert.deepEqual(data,dry);
 });
 
+test('studio media validate per-tool settings and keep unversioned artwork on the old renderer',()=>{
+ const {media,profiles,presets,recipe}=schema.sketch.pigments;
+ const mark={kind:'stroke',boardId:'study',shape:'free',line:'solid',points:[[0,0,0]]};
+ for(const [kind,fields] of Object.entries(profiles)){
+  const brush=media[kind].brush;
+  for(const [,style] of presets[kind]){
+   const {mm,...settings}=style,paint={...recipe(kind),...settings,time:500};
+   const replay=p=>schema.savedItem({...mark,brush,width:mm/1000,paint:p}).paint;
+   assert.deepEqual(replay(paint),paint);
+   for(const field of Object.keys(fields)){
+    for(const n of [undefined,101,-91,.9,NaN])assert.throws(()=>replay({...paint,[field]:n}));
+   }
+   const legacy={...paint};delete legacy.version;
+   assert.throws(()=>replay(legacy));
+   for(const key of Object.keys(fields))delete legacy[key];
+   assert.deepEqual(replay(legacy),legacy);
+   assert.throws(()=>replay({...paint,version:3}));
+  }
+ }
+});
+
+test('paint footprint, relief, contact with damp paper and powder transfer survive replay',()=>{
+ const {media,recipe}=schema.sketch.pigments;
+ const PaintLayer=require('../../packages/tools/collaboration/src/PaintLayer.js').default;
+ const d={canvas:{width:96,height:96},save(){},restore(){},drawImage(){},setTransform(){}};
+ let data;
+ const ctx={createImageData(w,h){data=new Uint8ClampedArray(w*h*4);return {data};},putImageData(){}};
+ const renderer=new PaintLayer({createElement:()=>({getContext:()=>ctx})});
+ const run=(kind,extra={},color='#802020',preview=true,y=0,time=100)=>{
+  renderer.draw(d,{brush:media[kind].brush,width:.032,color,points:[[-.038,y,0],[.038,y,0]],
+    paint:{...recipe(kind),time,...extra},controller:preview},[.096,.096]);
+  return data.slice();
+ };
+ const span=image=>Array.from({length:96},(_,i)=>image[4*(i*96+48)+3]).filter(a=>a>4).length;
+ const pixel=(image,x,y,c)=>image[4*(96*y+x)+c];
+ const narrow=run('knife',{angle:0,flat:10}),wide=run('knife',{angle:90,flat:10});
+ assert(span(wide)>span(narrow)*4);
+ const legacy=run('oil',{version:undefined,relief:undefined,pickup:undefined});
+ const thin=run('oil',{relief:0}),thick=run('oil',{relief:100});
+ assert.notDeepEqual(thin,thick);assert.notDeepEqual(legacy,thick);
+ assert.deepEqual(thick,run('oil',{relief:100}));
+ assert(span(run('wash',{bleed:100}))>span(run('wash',{bleed:0})));
+ const wash=run('wash',{bleed:100},'#0000ff');
+ run('wash',{bleed:100},'#ee0022',false,.018);
+ const damp=run('wash',{bleed:100},'#0000ff',true,0,101);
+ assert.notDeepEqual(wash,damp);
+ assert.deepEqual(wash,run('wash',{bleed:100,overDry:true},'#0000ff',true,0,101));
+ assert.deepEqual(wash,run('wash',{bleed:100},'#0000ff',true,0,100000));
+ renderer.reset(d);
+ assert.notDeepEqual(run('charcoal',{grain:0}),run('charcoal',{grain:100}));
+ const blue=run('pastel',{pickup:100},'#0000ff');
+ run('pastel',{load:1},'#ffff00',false);
+ const dragged=run('pastel',{pickup:100},'#0000ff');
+ assert(pixel(dragged,48,48,1)>35);
+ assert.deepEqual(run('pastel',{pickup:0},'#0000ff'),blue);
+ renderer.reset(d);
+ assert.deepEqual(run('pastel',{pickup:100},'#0000ff'),blue);
+});
+
 test('undo and redo replay one gesture including mirror, whole erase and clearing one canvas',async()=>{
  const {w,controller,scene}=fixture();
  try{
@@ -1569,7 +1628,12 @@ test('immersive art menu creates a portrait canvas and enforces the physical edg
   press('mask-hide');assert.equal(w.maskTool.mode,'hide');
   press('mask-reveal');assert.equal(w.maskTool.mode,'reveal');
   press('paint-layer');assert.equal(w.maskTool,null);
-  press('return');press('pigments');press('paint-wash');
+  press('return');press('pigments');press('paint-knife');press('contact');
+  press('technique-0');assert.equal(w.pigment.flat,7);
+  press('angle-');assert.equal(w.pigment.angle,15);
+  press('angle');assert.equal(w.pigment.angle,65);
+  press('return');press('paint-wash');press('contact');
+  press('bleed+');assert.equal(w.pigment.bleed,67);press('return');
   press('wet-');assert.equal(w.activePaint.wet,.84);
   press('mix-wet');assert.equal(w.pigment.overDry,true);
   press('paint-graphite');press('grade-4H');assert.equal(w.width,.0006);
@@ -1626,8 +1690,10 @@ test('XR instruments keep the physical grip at the active hand for all tools and
   for(const hand of [left,right]){
    hand.grip.position.set(.15,1.48,-.38);hand.grip.rotation.set(.24,.31,.42);
    w.xrTools.bind(hand.controller);
-   for(const kind of ['pencil','brush','oil','marker','highlight','spray','erase','tape']){
-    w.stationAction(['erase','tape'].includes(kind)?kind:'ink:'+kind,id);w.tick();
+   for(const kind of ['pencil','brush','oil','knife','charcoal','pastel','marker','highlight','spray','erase','tape']){
+    if(['knife','charcoal','pastel'].includes(kind))w.setMedium(kind);
+    else w.stationAction(['erase','tape'].includes(kind)?kind:'ink:'+kind,id);
+    w.tick();
     const mesh=w.xrTools.held;
     assert.equal(mesh.userData.sketchTool,kind);
     const center=mesh.localToWorld(new THREE.Vector3().fromArray(mesh.userData.gripCenter));

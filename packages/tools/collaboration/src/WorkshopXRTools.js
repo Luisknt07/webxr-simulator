@@ -19,7 +19,8 @@ const W=1024,H=832;
 // controller glove uses a pose profile. Native XRHand joints stay measured.
 function handPose(tool,kind){
   const handle=new THREE.Group(),shaft=!['spray','tape','erase'].includes(kind);
-  const radius=({pencil:.0047,brush:.005,oil:.005,marker:.009,highlight:.009,spray:.032,tape:.029,erase:.017})[kind];
+  const radius=({pencil:.0047,brush:.005,oil:.005,marker:.009,highlight:.009,spray:.032,tape:.029,erase:.017,
+    knife:.007,charcoal:.0058,pastel:.0073})[kind];
   handle.position.fromArray(tool.userData.gripCenter);
   if(shaft)handle.rotation.x=Math.PI/2;
   if(kind==='erase')handle.rotation.z=Math.PI/2;
@@ -52,6 +53,7 @@ export default class WorkshopXRTools {
     const w=this.w;
     if(w.meter.active)return 'tape';
     if(w.erasing)return 'erase';
+    if(w.activePaint?.flat!=null)return w.activePaint.kind;
     if(drawing(w.mode))return w.brush;
   }
   available(c){return valid(this.rows.find(d=>d.controller===owner(c)));}
@@ -372,6 +374,21 @@ export default class WorkshopXRTools {
       row(726,[['return','Volver a Sketch',()=>tab('sketch')],['use','Usar',()=>this.close(),true]],84);
       this.menu.material.map.needsUpdate=true;return;
     }
+    if(this.page==='contact'&&board&&w.activePaint?.version===2){
+      const p=w.activePaint,{profiles,presets,controls,media}=sketch.pigments;
+      const defaults=profiles[p.kind];
+      row(110,presets[p.kind].map(([label],i)=>['technique-'+i,label,()=>w.setMedium(p.kind,i)]));
+      Object.keys(defaults).forEach((key,i)=>{
+        const [label,min,max,unit]=controls[key];
+        const adjust=delta=>{p[key]=Math.max(min,Math.min(max,p[key]+delta));};
+        row(208+i*94,[[key+'-','−',()=>adjust(-5)],
+          [key,label+' '+p[key]+unit,()=>{p[key]=defaults[key];}],
+          [key+'+','+',()=>adjust(5)]]);
+      });
+      row(608,[['restore','Reiniciar '+media[p.kind].name,()=>w.setMedium(p.kind)]]);
+      row(726,[['return','Volver a pintura',()=>tab('pigments')],['use','Pintar',()=>this.close(),true]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     if(this.page==='pigments'&&board){
       const p=w.activePaint,swatches=w.paletteMix;
       const media=Object.entries(sketch.pigments.media).map(([key,def])=>
@@ -398,8 +415,8 @@ export default class WorkshopXRTools {
         ['mix-b','Actual → B',()=>{swatches.b=w.color;}],['b','',()=>{w.color=swatches.b;},false,swatches.b],
         ['ratio','B '+Math.round(swatches.ratio*100)+' %',()=>{swatches.ratio=((Math.round(swatches.ratio*10)+1)%11)/10;}],
         ['mix','',()=>{w.color=w.mixedColor;},w.color===w.mixedColor,w.mixedColor]],70);
-      row(726,[['return','Volver a Sketch',()=>tab('sketch')],['mix-use','Usar mezcla',()=>{w.color=w.mixedColor;}],
-        ['use','Pintar',()=>this.close(),true]],84);
+      row(726,[['return','Volver a Sketch',()=>tab('sketch')],p?.version===2&&['contact','Técnica',()=>tab('contact')],
+        ['mix-use','Usar mezcla',()=>{w.color=w.mixedColor;}],['use','Pintar',()=>this.close(),true]].filter(Boolean),84);
       this.menu.material.map.needsUpdate=true;return;
     }
     if(this.page==='art'){

@@ -113,6 +113,12 @@ body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cur
 .st-sketch .sk-paint{margin:7px 0}
 .st-sketch .sk-paint .sk-select{margin:0}
 .st-sketch .sk-paint .sk-open-palette{flex:0 0 29%;color:var(--sk-mint)}
+.st-sketch .sk-technique{margin-top:5px}
+.st-sketch .sk-technique button{font-size:12px;min-height:34px}
+.st-sketch .sk-mix-ramp{gap:3px;margin:5px 0 8px}
+.st-sketch .sk-mix-ramp button{min-width:0;border:1px solid #ffffff40;padding:0}
+.st-sketch .sk-mix-ramp button[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
+.st-sketch .sk-mix-ramp span{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
 .st-sketch .sk-open-palette[aria-pressed=true]{color:#0d2933}
 .st-sketch .sk-pigments{margin-top:6px;padding:8px;background:#061d25;border-radius:12px}
 .st-sketch .sk-pigments .sk-range{display:grid;grid-template-columns:58px 1fr 44px}

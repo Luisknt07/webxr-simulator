@@ -204,6 +204,22 @@ Pulsa **B** para alternar entre la herramienta y el borrador. Si estás en **Lá
 
 La mezcla de colores es una aproximación con primarios rojo, amarillo y azul. El secado, la absorción y el relieve se simulan en el color del lienzo. El archivo PNG se vuelve a dibujar con 4096 píxeles en el lado mayor. Las esculturas conservan sus herramientas propias en **Lápiz 3D → Superficie**.
 
+### Técnicas de pintura y acabado
+
+En **Sketch → Lienzo → Medio** elige la herramienta y prueba los dos ajustes rápidos que aparecen debajo. Cada ajuste prepara el grosor y el material del próximo trazo y mantiene tu color. Abre **Paleta** para modificarlo y ver la muestra en directo. La tira de siete colores permite usar una proporción de los pigmentos A y B con un toque.
+
+| Medio | Prueba en el lienzo |
+| --- | --- |
+| Espátula | Usa **Filo** en ramas y cornisas y **Extender** para cubrir una zona. Con el mismo ángulo, pinta en horizontal y en vertical. El ancho cambia al cruzar el canto. |
+| Óleo | Aplica **Veladura** para teñir el fondo y **Empaste** para acentuar las luces. El cuerpo y el relieve controlan el aspecto de las crestas de pintura. |
+| Acuarela | Pasa **Lavado ligero** sobre una zona recién pintada. **Difusión** regula la expansión y **Arrastre** la recogida del pigmento. Usa **Borde definido** en los detalles. |
+| Carboncillo | Marca los ejes con **Punta fina** y modela las sombras **De lado**. Baja el grano para suavizar el depósito. |
+| Pastel | Cruza dos colores con **Tiza seca**. Repite con **Fundido** para recoger parte del pigmento seco anterior. El arrastre en seco funciona entre pastel y carboncillo de la misma capa. |
+
+En **Guías** la marca de contacto indica el tamaño y orientación de la punta antes de aplicar el pigmento. Ajusta **Canto** para pasar de una huella estrecha a redonda. Con espátula, carboncillo y pastel, pulsa **Mayús + 3** o **Mayús + 4** entre trazos para girar 5° en cada dirección. Las teclas **1** y **2** siguen cambiando el tamaño mientras pintas. En RV, abre **Sketch → Pintura**, selecciona el medio y toca **Técnica**. Usa **−** y **+** o pulsa el valor para restablecerlo.
+
+El relieve es una simulación de luces y sombras en el color del cuadro. La acuarela estima la expansión al pintar según la humedad local. La pintura guardada permanece estable al reabrirla o imprimirla. Las pinceladas anteriores a esta versión conservan su textura original.
+
 ### Capas y máscaras de un lienzo
 
 Para probarlo, abre **Sketch → Obras → Practicar con paisaje · 10 capas**. Se crea un cuadro independiente de 80 × 60 cm. Prueba a ocultar **Aves**, cambia la opacidad de **Ladera lejana** y selecciona **Reflejos** para recuperar la luz en el agua con la máscara. Cada vez que abras la práctica recibirás otra copia del paisaje inicial.

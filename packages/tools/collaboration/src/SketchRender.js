@@ -347,7 +347,7 @@ export function spatialStroke(s) {
 // hand, so changing the instrument cannot shift the contact point.
 export function instrument(kind,ink) {
   const tool=new THREE.Group();
-  tool.name=sketch.brushes[kind]||'Borrador';
+  tool.name=sketch.pigments.media[kind]?.name||sketch.brushes[kind]||'Borrador';
   const steel='#b4c0ce',rubber='#243745',ivory='#f0eee2';
   function part(id,geometry,z,color,metal=0) {
     const material=new THREE.MeshStandardMaterial({color:new THREE.Color(color).convertSRGBToLinear(),roughness:metal ? .3 :.56,metalness:metal});
@@ -363,7 +363,8 @@ export function instrument(kind,ink) {
   // Local origin is the working tip. Each handle has a physical grasp centre.
   tool.userData.sketchTool=kind;
   tool.userData.gripCenter=kind==='spray'?[0,-.082,.034]:kind==='erase'?[0,0,.022]:
-    kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,oil:.077,highlight:.052,marker:.047})[kind]];
+    kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,oil:.077,highlight:.052,marker:.047,
+      knife:.087,charcoal:.042,pastel:.042})[kind]];
   if(kind==='tape'){
     const shell=new THREE.Shape();
     shell.moveTo(-.03,-.0265);shell.lineTo(.03,-.0265);shell.lineTo(.03,.005);
@@ -382,6 +383,24 @@ export function instrument(kind,ink) {
     wheel.position.y=-.013;wheel.rotation.z=Math.PI/2;
     const hub=part('eje',new THREE.CylinderBufferGeometry(.013,.013,.062,16),.052,'#ffca44',.15);
     hub.position.y=-.013;hub.rotation.z=Math.PI/2;
+  } else if(kind==='knife') {
+    const blade=new THREE.Shape();
+    blade.moveTo(-.016,0);blade.lineTo(.016,0);blade.lineTo(.014,.017);
+    blade.lineTo(.003,.05);blade.lineTo(-.003,.05);blade.lineTo(-.014,.017);blade.closePath();
+    const metal=new THREE.ExtrudeBufferGeometry(blade,{depth:.0012,bevelEnabled:false});
+    metal.translate(0,0,-.0006);metal.rotateX(Math.PI/2);
+    part('hoja',metal,0,steel,.68);
+    part('filo',new THREE.BoxBufferGeometry(.032,.0021,.006),.003,ink);
+    shaft('cuello',0,.047,.068,.002,.003,steel,.65);
+    shaft('virola',0,.064,.076,.0055,.0065,'#cea260',.6);
+    shaft('mango',0,.076,.142,.0065,.009,'#77422c');
+    shaft('remate',0,.142,.164,.009,.004,'#67321c');
+  } else if(kind==='pastel'||kind==='charcoal') {
+    const chalk=kind==='pastel',radius=chalk ? .007 :.0055;
+    shaft('punta',0,0,.01,radius*.74,radius,ink,0,8);
+    shaft('barra',0,.01,.103,radius,radius,ink,0,8);
+    shaft('papel',0,.024,.089,radius+.0003,radius+.0003,chalk?ivory:'#394250',0,8);
+    for(const z of [.028,.08])shaft('banda',0,z,z+.004,radius+.0005,radius+.0005,ink,0,8);
   } else if(kind==='pencil') {
     shaft('grafito',0,0,.005,.00055,.0016,ink);
     shaft('cedro',0,.005,.019,.0016,.0047,'#eac294',0,6);
