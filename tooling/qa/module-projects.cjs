@@ -28,14 +28,19 @@ async function run(){
         await b.send('Page.navigate',{url:url+'#proyectos/'+id});
         await wait('!document.querySelector("#module-home")?.hidden && document.getElementById("module-photo")?.naturalWidth>0 && location.hash==="#proyectos/'+id+'" && document.querySelector("#module-heading").textContent===document.querySelector("#explore-'+id+' strong").textContent');
       };
-      const submit=async (name,base)=>{
+      const submit=async (name,base,link=null)=>{
         await click('#projects-create');
-        await b.call((name,base)=>{
+        await b.call((name,base,link)=>{
           const f=document.querySelector('#project-creation');
           f.elements.base.value=base;
           document.querySelector('#new-project-name').value=name;
+          if(link){
+            const select=document.querySelector('#portal-targets select');
+            select.value=link;
+            if(select.value!==link)throw Error('El proyecto no está disponible como destino.');
+          }
           f.requestSubmit();
-        },name,base);
+        },name,base,link);
       };
       if(studio){
         await b.send('Page.navigate',{url:url+'editor'});
@@ -51,22 +56,42 @@ async function run(){
         for(const [id,sector,base] of [['artes','sector.arts','lobby'],['industria','sector.logistics-industrial','empty']]){
           await visit(id);
           await wait('document.querySelector("#projects-status").textContent===""');
-          if(id==='industria')assert(await b.evaluate('document.querySelectorAll("#library-cards a").length>=10'));
+          if(id==='industria'){
+            await click('[data-project="industrial-study-fundamentals"] .project-card');
+            assert.equal(await b.evaluate('document.querySelectorAll("#project-levels a").length'),9);
+            await click('#level-picker header button');
+          }
           await submit('Prueba '+id,base);
           await wait('window.context?.editor?.currentProject?.name==="Prueba '+id+'" && !context.editor.creatingProject');
           const saved=await b.call(()=>{const p=context.editor.currentProject;return {id:p.id,moduleId:p.moduleId,lobby:context.editor.document.studio.lobby||null};});
           assert.equal(saved.moduleId,sector);
           assert.equal(saved.lobby,base==='lobby'?id:null);
           await visit(id);
-          await wait('!!document.querySelector("#saved-projects a")');
-          assert(await b.call(project=>document.querySelector('#saved-projects a').href.endsWith('?project='+project),saved.id));
+          await wait('!!document.querySelector("#library-cards a.project-card")');
+          assert(await b.call(project=>document.querySelector('[data-category="Mis proyectos"] a.project-card').href.endsWith('?project='+project),saved.id));
           if(base==='lobby'){
-            await click('#saved-projects a');
+            await click('[data-category="Mis proyectos"] a.project-card');
             await wait('window.context?.studio?.meeting?.profile?.id==="artes"');
             assert(await b.evaluate('context.editorRoots.hall.getObjectByName("Estaciones del módulo").children.length>0'));
             assert(await b.evaluate('context.studio.meeting.slots.some(item=>item?.id==="angel")'));
             await b.evaluate('context.studio.meeting.visit("angel")');
             await wait('context.editor.roomId==="photogrammetry" && context.studio.workshop.mode==="pen3d"');
+            await visit(id);
+            await wait('!!document.querySelector("#library-cards a.project-card")');
+            await submit('Origen con enlace',base,saved.id);
+            await wait('window.context?.editor?.currentProject?.name==="Origen con enlace" && !context.editor.creatingProject');
+            assert.equal(await b.evaluate('context.editor.document.studio.lobbyLinks[0]'),saved.id);
+            const source=await b.evaluate('context.editor.currentProject.id');
+            await b.evaluate('context.editor.projectLibrary.open()');
+            await wait('!!document.querySelector(".ed-project-levels select")');
+            await b.call(()=>context.editor.projectLibrary.close());
+            await visit(id);
+            await wait('!!document.querySelector("#library-cards a.project-card")');
+            await click('[data-project="'+source+'"] a.project-card');
+            await wait('window.context?.studio?.meeting?.slots?.[0]?.projectId==="'+saved.id+'"');
+            await b.evaluate('void context.studio.meeting.visit("project-0")');
+            await wait('window.context?.editor?.currentProject?.id==="'+saved.id+'"');
+            console.log('Enlace de Studio OK');
           }
           console.log('Studio',id,base,'OK');
         }
@@ -76,7 +101,22 @@ async function run(){
         for(const module of ['industria','artes','turismo','agropecuaria','alimentos','educacion']){
           await click('#explore-'+module);
           await wait('!document.getElementById("module-home").hidden && document.getElementById("module-photo").naturalWidth>0');
-          assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && (document.querySelectorAll('#library-cards .project-card').length>=3 || !document.querySelector('#module-first').hidden) && !document.querySelector('#library-cards [data-scene="medicion"],#library-cards [data-scene="web"],#library-cards [data-scene="board"]'),module));
+          assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && document.querySelector('#library-cards').firstElementChild.dataset.project==='lobby' && !document.querySelector('[data-project="medicion"],[data-project="web"],[data-project="board"],[data-project="angel"]'),module));
+          assert(await b.call(id=>document.querySelector('#module-lobby img').src.endsWith('/covers/lobby-'+id+'.webp'),module));
+          await click('[data-project="lobby"] .project-action');
+          assert.equal(await b.evaluate('document.querySelector("#project-creation").elements.base.value'),'lobby');
+          await click('#projects-show');
+          if(module==='artes'){
+            await click('[data-project="atelier"] .project-card');
+            await wait('document.querySelector("#level-picker").open && !!document.querySelector("[data-level=angel]")');
+            await b.evaluate('Promise.all([...document.querySelectorAll("#project-levels img")].map(img=>img.decode()))');
+            await b.screenshot('module-projects-levels');
+            await click('[data-level="angel"]');
+            await wait('window.smartTwinViewer?.context.room===2 && smartTwinViewer.context.workshop.mode==="pen3d"');
+            await b.evaluate('history.back()');
+            await wait('!window.smartTwinViewer && !document.getElementById("module-home").hidden');
+            console.log('Taller de artes → El Ángel OK');
+          }
           await b.evaluate('Promise.all([...document.querySelectorAll("#library-cards img")].map(img=>{img.loading="eager";return img.decode()}))');
           if(module==='artes'||module==='agropecuaria')await b.screenshot('module-projects-'+module);
           await click('.module-back');
@@ -87,20 +127,30 @@ async function run(){
         assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible'));
         await visit('industria');
         const expected=require('../../modules/logistica-industrial/projects/catalog.json').scenes;
-        const ids=await b.call(()=>[...document.querySelectorAll('#library-cards .project-card')].map(el=>el.dataset.scene));
-        assert.deepEqual(ids.sort(),[...expected,'game'].sort());
+        const ids=await b.call(()=>{
+          const result=[document.querySelector('#library-cards > :nth-child(2)').dataset.project];
+          for(const button of document.querySelectorAll('#library-cards [aria-haspopup=dialog]')){
+            button.click();
+            result.push(...Array.from(document.querySelectorAll('#project-levels [data-level]'),item=>item.dataset.level));
+            document.querySelector('#level-picker').close();
+          }
+          return result;
+        });
+        assert.deepEqual(ids.sort(),expected.slice().sort());
         await b.evaluate('Promise.all([...document.querySelectorAll("#library-cards img")].slice(0,6).map(img=>img.decode()))');
         await b.screenshot('module-projects-industry');
         await b.call(()=>{
           const search=document.querySelector('#filter-library');
           search.value='robotica';search.dispatchEvent(new Event('input'));
         });
-        assert(await b.evaluate('document.querySelectorAll("#library-cards button:not([hidden])").length>=2'));
+        assert(await b.evaluate('document.querySelectorAll("#library-cards > :not([hidden])").length>=3'));
         await b.call(()=>{
           const search=document.querySelector('#filter-library'), category=document.querySelector('#library-category');
-          search.value='';category.value='Fundamentos';category.dispatchEvent(new Event('change'));
+          search.value='acumulacion';category.value='Con niveles';category.dispatchEvent(new Event('change'));
         });
-        assert.equal(await b.evaluate('document.querySelectorAll("#library-cards button:not([hidden])").length'),9);
+        assert.equal(await b.evaluate('document.querySelectorAll("#library-cards > :not([hidden])").length'),2);
+        assert(await b.evaluate('!document.querySelector("#library-cards").firstElementChild.hidden'));
+        await b.evaluate('document.getElementById("filter-library").value=""');
         await b.call(()=>{const category=document.querySelector('#library-category');category.value='';category.dispatchEvent(new Event('change'));});
         for(const [width,height] of [[390,844],[320,568],[1024,768]]){
           await b.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<500,deviceScaleFactor:1});
@@ -112,7 +162,9 @@ async function run(){
           await click('#projects-show');
         }
         await b.send('Emulation.clearDeviceMetricsOverride');
-        await click('[data-scene="lab-merge"]');
+        await click('[data-project="industrial-study-fundamentals"] .project-card');
+        assert.equal(await b.evaluate('document.querySelectorAll("#project-levels [data-level]").length'),9);
+        await click('[data-level="lab-merge"]');
         await wait('window.smartTwinViewer?.getStats().sceneId==="lab-merge" && smartTwinViewer.getStats().primaryRenders>=5');
         await b.evaluate('document.getElementById("menu-measure").click()');
         await wait('smartTwinViewer.context.workshop.mode==="distance"');
@@ -123,9 +175,10 @@ async function run(){
         await wait('smartTwinViewer.context.workshop.mode==="draw"');
         await click('.study-back');
         await wait('location.hash==="#proyectos/industria" && !document.getElementById("module-home").hidden');
+        let previous;
         for(const base of ['empty','lobby']){
           await visit('artes');
-          await submit('Prueba '+base,base);
+          await submit('Prueba '+base,base,previous);
           await wait('window.smartTwinViewer?.getStats().moduleId==="artes" && smartTwinViewer.getStats().primaryRenders>=8');
           const info=await b.call(()=>{const c=smartTwinViewer.context;return {count:c.editorRoots.hall.getObjectByName('Estaciones del módulo').children.length,key:c.workshop.key(),url:location.hash};});
           assert.equal(!!info.count,base==='lobby');
@@ -136,16 +189,27 @@ async function run(){
             await b.evaluate('smartTwinViewer.context.hallModules.visit("board")');
             await wait('smartTwinViewer.context.workshop.mode==="draw"');
           }
+          if(base==='lobby'){
+            assert(await b.evaluate('!!smartTwinViewer.context.editorRoots.hall.getObjectByName("Destino · Prueba empty")'));
+            await b.evaluate('smartTwinViewer.context.hallModules.visit("project-0")');
+            await wait('window.smartTwinViewer?.context.lobbyCopy?.id==="'+previous+'"');
+            await b.evaluate('history.back()');
+            await wait('window.smartTwinViewer?.context.lobbyCopy?.base==="lobby" && smartTwinViewer.getStats().primaryRenders>=4');
+          }
+          previous=info.url.split('/').pop();
           await b.evaluate('history.back()');
-          await wait('document.querySelector("#saved-projects")?.innerText.includes("Prueba '+base+'")');
+          await wait('document.querySelector("#library-cards")?.innerText.includes("Prueba '+base+'")');
         }
         await visit('turismo');
-        assert(await b.evaluate('!document.querySelector("#saved-projects").children.length'));
+        assert(await b.evaluate('!document.querySelector("#library-cards").innerText.includes("Prueba ")'));
         await visit('artes');
         await b.send('Page.reload',{ignoreCache:true});
-        await wait('document.querySelectorAll("#saved-projects button").length===2');
+        await wait('document.querySelectorAll("#library-cards .project-card").length===4');
         await b.screenshot('module-projects-saved');
-        await click('#saved-projects button');
+        await click('[data-category="Mis proyectos"] .project-action');
+        assert(await b.evaluate('!!document.querySelector("#portal-targets select").value'));
+        await b.evaluate('document.querySelector("#portal-targets select").value="";document.querySelector("#project-creation").requestSubmit()');
+        await click('[data-category="Mis proyectos"] .project-card');
         await wait('window.smartTwinViewer?.getStats().moduleId==="artes" && smartTwinViewer.getStats().primaryRenders>=5');
         console.log('Sala original y copias locales OK');
       }

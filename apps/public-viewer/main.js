@@ -1,4 +1,4 @@
-import {mountModuleProjects, localProject} from './ModuleProjects.js';
+import {mountModuleProjects, localProject, localList} from './ModuleProjects.js';
 import {lobbies} from '../../modules/lobbies.js';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import {mountGallery} from './Gallery.js';
@@ -22,7 +22,7 @@ const playable=[...PUBLIC_SCENE_IDS,...studies.map(row=>row.id)];
 let installed=configuration.modules;
 const available=id=>!installed || installed.some(row=>row.lobby===id);
 let projects, catalog;
-let loadingScene = null, warehouseFromLobby = false;
+let loadingScene = null, warehouseFromLobby = false, warehouseOrigin;
 async function travel(id, moduleId) {
   const ctx=activeBrowser?.context;
   if(!ctx || ctx.drivingVehicle || ctx.publicDialogOpen) return;
@@ -33,7 +33,9 @@ async function travel(id, moduleId) {
     await ctx.workshop?.queue;
     if(activeBrowser?.context!==ctx)return;
     warehouseFromLobby=id==='vr-robot-dispatch';
-    await navigation.changeDemo(id,moduleId);
+    if(warehouseFromLobby)warehouseOrigin=ctx.lobbyCopy;
+    const copy=moduleId==='industria' && warehouseOrigin && localProject(lobbies.find(p=>p.id===moduleId),warehouseOrigin.id);
+    await navigation.changeDemo(id,moduleId,copy);
   }catch{notice('No se pudo completar el traslado. Vuelve a intentarlo.');}
 }
 const captureSession = {};
@@ -196,6 +198,15 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=f
     }
     return await startDemo({configuration, snapshot, notice, profile, travel, local, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.installedModules=installed;
+      if(local && !catalog.backend){
+        browser.context.lobbyCopy=local;
+        browser.context.lobbyProjects=localList;
+        browser.context.openLobbyProject=(source,target)=>{
+          if(!localProject(source,target) || target===local.id)return false;
+          window.location.hash='#proyectos/'+source.id+'/'+target;
+          return true;
+        };
+      }
       browser.context.openModuleTool=tool=>{
         if(captureSession.current?.capture.getState().recording)return notice('Detén la grabación antes de cambiar de herramienta.');
         if(tool==='game')return practiceURL?window.location.assign(practiceURL):openAccess('game');
@@ -250,6 +261,7 @@ try {
       document.querySelector('.viewer-header').dataset.screen=screen;
       if(screen!=='demo'){
         warehouseFromLobby=false;
+        warehouseOrigin=null;
         clearTourLink();
         showTours(screen);
       }
@@ -381,7 +393,12 @@ try {
       const profile=lobbies.find(row=>row.id===match[1] && available(row.id) && (!row.feature || sceneFeatures[row.feature]!==false));
       if(!profile)return navigation.home({history:'replace'});
       const local=match[2] && !catalog.backend && localProject(profile,match[2]);
-      if(local && initial)return launch(profile,local);
+      if(local){
+        // A portal and the browser Back button both reload the addressed copy.
+        if(!initial && !await navigation.home({history:'none'}))return;
+        if(window.location.hash===hash)return launch(profile,local);
+        return;
+      }
       if(match[2])window.history.replaceState(null,'','#proyectos/'+profile.id);
       if(await navigation.home({history:'none'}) && window.location.hash==='#proyectos/'+profile.id){
         projectPage(profile);

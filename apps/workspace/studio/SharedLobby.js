@@ -1,4 +1,4 @@
-import {hallId,lobbyFor,destinations,stationSlots} from '../../../modules/lobbies.js';
+import {hallId,lobbyFor,destinations,stationSlots,projectSlots} from '../../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../../packages/navigation-ui/LobbyPortals.js';
 import {openArtActivity} from '../../../packages/tools/collaboration/src/WorkshopActivity.js';
 
@@ -58,6 +58,7 @@ export default class SharedLobby {
   dispose(){
     this.portals?.dispose();this.portals=null;
     this.profile=null;
+    this.linkRequest=null;
     delete this.studio.ctx.meetingModule;
   }
   tick(){
@@ -75,6 +76,21 @@ export default class SharedLobby {
       this.slots=individual && profile.id!=='turismo'?stationSlots(profile,features):meetingStations(profile,features);
       this.portals=mountLobbyPortals(ctx,id=>this.visit(id),()=>this.studio.open('rooms'));
       this.portals.set(profile,this.slots);ctx.meetingModule=profile.id;
+      const links=individual && editor.document.studio.lobbyLinks;
+      if(links){
+        const original=this.slots;
+        const apply=projects=>{
+          this.slots=projectSlots(original,links,projects,profile.sector,editor.currentProject.id);
+          this.portals.set(profile,this.slots);
+        };
+        // A private target may not be shared with the viewer of the lobby.
+        // Do not expose its title or launch an unrelated default station.
+        apply([]);
+        const check=this.linkRequest=editor.projectClient.listProjects();
+        check.then(projects=>{
+          if(this.linkRequest===check && this.current()===profile && !this.studio.room)apply(projects);
+        }).catch(()=>{if(this.linkRequest===check)this.studio.message('No se pudieron consultar los proyectos enlazados.');});
+      }
     }
     this.portals.show(!ctx.workshopToolActive&&!ctx.panoramaTour?.active&&!ctx.studioMenuOpen,true);
   }
@@ -85,6 +101,16 @@ export default class SharedLobby {
     this.busy=true;
     try{
       if(!room && !s.editor.document.studio?.lobby){s.open('rooms');return;}
+      if(!room && task.tool==='project'){
+        if(!task.projectId)return s.message('Este proyecto no está disponible para tu cuenta.');
+        if(s.editor.dirty)return s.message('Guarda los cambios antes de abrir otro proyecto.');
+        const projects=await s.editor.projectClient.listProjects();
+        if(s.room || s.editor.active || this.profile!==profile || !this.slots.includes(task))return;
+        if(!projects.some(p=>p.id===task.projectId && p.moduleId===profile.sector && !p.hidden && !p.catalogOriginal))
+          return s.message('El proyecto ya no está disponible.');
+        window.location.assign('/play?project='+encodeURIComponent(task.projectId));
+        return;
+      }
       if(!room && task.tool==='warehouse'){
         if(s.editor.dirty)return s.message('Guarda el proyecto antes de entrar en la bodega.');
         window.location.assign('/play?scene='+encodeURIComponent(task.scene));

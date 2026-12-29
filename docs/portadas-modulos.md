@@ -2,6 +2,8 @@
 
 La portada de Industria y logística reutiliza `modules/turismo/assets/smart-twin-cover.jpg`, el fondo anterior del simulador. Las cinco ilustraciones fotográficas nuevas se generaron con la herramienta integrada ImageGen y se optimizaron como JPEG de 1040 píxeles de ancho. Representan la temática de cada módulo. La galería conserva las capturas de los escenarios.
 
+Las vistas previas de las seis salas se guardan como `lobby.webp` dentro de la carpeta de cada módulo. Son capturas de 896 × 512 del visor público con la interfaz oculta. Cada distribución incluye únicamente las correspondientes a sus módulos.
+
 ## Archivos e instrucciones de generación
 
 ### [Artes](../modules/artes/cover.jpg)

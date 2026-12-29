@@ -49,7 +49,7 @@ export function publicFile(name,selected) {
   if(scene && !['original-hall','catalog'].includes(scene[1]))return selected.some(row=>row.scenes.includes(scene[1]));
   if(name==='covers/industria.webp')return has('sector.logistics-industrial');
   if(name==='covers/artes.png'||name==='covers/artes-paisaje.png')return has('sector.arts');
-  if(name.startsWith('covers/'))return selected.some(row=>name==='covers/'+row.lobby+'.jpg');
+  if(name.startsWith('covers/'))return selected.some(row=>name==='covers/'+row.lobby+'.jpg'||name==='covers/lobby-'+row.lobby+'.webp');
   if(!has('sector.logistics-industrial') &&
     /^(?:demo-scene\.js|industrial-area-light-data\.js|modules\/logistica-industrial\/assets\/(?:study|wms|robot-pilot)\/|projects\/smarttwin\/(?:scenes|previews)\/vr-robot-dispatch\.)/.test(name))return false;
   if(!has('sector.tourism') &&

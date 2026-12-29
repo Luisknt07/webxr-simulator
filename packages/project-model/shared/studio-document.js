@@ -130,6 +130,13 @@ function normalize(value) {
     if(typeof value.lobby!=='string'||!/^[a-z][a-z0-9-]{0,79}$/.test(value.lobby))throw new Error('Identificador de sala inválido.');
     result.lobby=value.lobby;
   }
+  if(value.lobbyLinks!==undefined){
+    const links=value.lobbyLinks;
+    if(!result.lobby || !Array.isArray(links) || links.length!==3 ||
+      links.some(id=>id!==null && (typeof id!=='string' || !/^[a-zA-Z0-9-]{1,100}$/.test(id))))
+      throw new Error('Los portales requieren tres destinos de proyecto válidos o vacíos.');
+    if(links.some(Boolean))result.lobbyLinks=links.slice();
+  }
   if (value.demoWorkshopPanels === 1) result.demoWorkshopPanels = 1;
   if(value.moduleData!==undefined){
     if(!plain(value.moduleData)||Object.keys(value.moduleData).length>32)throw new Error('Datos de módulo inválidos.');

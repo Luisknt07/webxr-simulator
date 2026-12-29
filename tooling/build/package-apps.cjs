@@ -252,6 +252,11 @@ function makePlan(root, application, compilation, fresh = false) {
     add('covers/alimentos.jpg', 'modules/alimentos/cover.jpg');
     add('covers/educacion.jpg', 'modules/educacion/cover.jpg');
     add('covers/turismo.jpg', 'modules/turismo/cover.jpg');
+    const lobbies={industria:'logistica-industrial',artes:'artes',turismo:'turismo',alimentos:'alimentos',educacion:'educacion',agropecuaria:'agricultura'};
+    for(const [id,folder] of Object.entries(lobbies)){
+      const image='modules/'+folder+'/lobby.webp';
+      if(safePath(root,image,false))add('covers/lobby-'+id+'.webp',image);
+    }
     add('welcome.css', 'apps/public-viewer/welcome.css');
     // Version each scene before the configuration, then version every local
     // startup dependency using its final bytes. No date strings to maintain.

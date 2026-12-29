@@ -1,3 +1,4 @@
+import {moduleLibrary} from './ModuleLibrary.mjs';
 // Project documents stay in Studio. The static viewer only stores a local
 // descriptor and uses the existing workshop / progress stores for each copy.
 const byId = id => document.getElementById(id);
@@ -14,7 +15,7 @@ export function localProject(profile, id) {
       ['empty','lobby'].includes(row.base)) return row;
 }
 
-function localList(profile) {
+export function localList(profile) {
   const rows = [];
   for (let i = 0; i < localStorage.length; i++) {
     const name = localStorage.key(i);
@@ -51,88 +52,167 @@ async function projects(path, signal) {
 }
 
 export function mountModuleProjects({state, launch, activity, tool, preview, workspaceURL, studies, study}) {
-  const sheet = byId('module-home'), form = byId('project-creation'), name = byId('new-project-name');
-  const saved = byId('saved-projects'), category = byId('library-category'), library = byId('library-cards');
-  const status = byId('projects-status'), error = byId('project-error'), create = form.querySelector('button');
-  let current, request;
-  function filter(input, target) {
-    const search = byId(input);
-    search.oninput = () => {
-      const q = normalize(search.value.trim());
-      let count=0;
-      for (const row of target.children) {
-        row.hidden = !normalize(row.textContent).includes(q) ||
-          (target===library && category.value && category.value!==row.dataset.category);
-        if(!row.hidden)count++;
-      }
-      if(target===library)byId('library-count').textContent=String(count);
-      const empty=target===saved?'projects-empty':'library-empty';
-      byId(empty).hidden=!!target.querySelector(':scope > :not([hidden])');
-    };
+  const sheet=byId('module-home'), form=byId('project-creation'), name=byId('new-project-name');
+  const library=byId('library-cards'), category=byId('library-category'), search=byId('filter-library');
+  const status=byId('projects-status'), error=byId('project-error'), create=form.querySelector('button');
+  const picker=byId('level-picker'), levels=byId('project-levels'), links=byId('link-settings');
+  let current, request, editing, saved=[], builtins=[];
+  const photo=row=>row.image ? preview(row.image) : row.src;
+  const badge=(item,label)=>{
+    const el=document.createElement('em');el.textContent=label;item.append(el);
+  };
+  function filter() {
+    const q=normalize(search.value.trim());
+    let count=0;
+    for(const item of library.children){
+      const match=!q || normalize(item.textContent+' '+(item.dataset.levels||'')).includes(q);
+      item.hidden=item.dataset.project!=='lobby' && (!match || (category.value && category.value!==item.dataset.category));
+      if(!item.hidden)count++;
+    }
+    byId('library-count').textContent=String(count);
+    byId('library-empty').hidden=count>1 || !q;
   }
-  filter('filter-projects', saved);
-  filter('filter-library', library);
-  category.onchange=()=>byId('filter-library').oninput();
-  byId('first-project').onclick=()=>tab(true);
-  function tab(creating) {
-    byId('projects-show').setAttribute('aria-pressed', String(!creating));
-    byId('projects-create').setAttribute('aria-pressed', String(creating));
-    byId('module-list').hidden = creating; form.hidden = !creating;
-    if (creating) name.focus();
+  search.oninput=category.onchange=filter;
+  picker.querySelector('button').onclick=()=>picker.close();
+  picker.onclick=e=>{if(e.target===picker) {
+    const r=picker.getBoundingClientRect();
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)picker.close();
+  }};
+  function openLevels(project) {
+    byId('level-title').textContent=project.title;
+    levels.replaceChildren();
+    for(const level of project.levels){
+      const target=level.studio ? '/play?libraryScene='+level.id : ()=>{
+        picker.close();
+        return level.activity ? activity(current,level.activity) : study(level.id);
+      };
+      const item=card(levels,level.title,level.detail,target,photo(level));
+      item.dataset.level=level.id;
+    }
+    picker.showModal();
+    picker.scrollTop=0;
   }
-  byId('projects-show').onclick = () => tab(false);
-  byId('projects-create').onclick = () => tab(true);
-  byId('module-lobby').onclick = () => launch(current);
+  function projectCard(row) {
+    const box=document.createElement('div');
+    box.dataset.project=row.id;
+    box.dataset.category=row.kind?'Mis proyectos':row.levels?'Con niveles':'Acceso directo';
+    const size=row.levels?.length;
+    if(size)box.dataset.levels=row.levels.map(level=>level.title+' '+level.detail).join(' ');
+    const action=row.action || (row.id==='lobby'?()=>launch(current):
+      row.id==='game'?()=>tool('scenes'):row.id==='vr-robot-dispatch'?()=>tool('warehouse'):()=>openLevels(row));
+    const item=card(box,row.title,row.detail,action,photo(row));
+    if(row.id==='lobby'){
+      item.id='module-lobby';
+      const base=document.createElement('button');
+      base.type='button';base.className='project-action';base.textContent='Usar como base';
+      base.onclick=()=>tab(true);
+      box.append(base);
+    }else if(size){
+      item.setAttribute('aria-haspopup','dialog');
+      item.setAttribute('aria-controls','level-picker');
+      badge(item,size+(size===1?' nivel':' niveles'));
+    }else if(row.id==='game')badge(item,'Studio');
+    if(row.edit){
+      const edit=document.createElement(typeof row.edit==='string'?'a':'button');
+      const label=typeof row.edit==='string'?'Editar':'Portales';
+      if(typeof row.edit==='string')edit.href=row.edit;
+      else { edit.type='button'; edit.onclick=row.edit; }
+      edit.className='project-action';edit.textContent=label;
+      edit.setAttribute('aria-label',label+' · '+row.title);box.append(edit);
+    }
+    return box;
+  }
+  function render(){
+    const [lobby,...rest]=builtins;
+    const rows=[lobby,...saved,...rest].map(projectCard);
+    library.replaceChildren(...rows);
+    const previous=category.value;
+    const groups=[...new Set(rows.slice(1).map(box=>box.dataset.category))];
+    category.replaceChildren(new Option('Todos los proyectos',''),...groups.map(label=>new Option(label,label)));
+    category.value=groups.includes(previous)?previous:'';
+    category.hidden=groups.length<2;
+    search.parentElement.hidden=rows.length<2;
+    if(rows.length<2)search.value='';
+    filter();
+    configureLinks();
+  }
+  function configureLinks(){
+    const targets=saved.filter(row=>row.kind!=='modular' && row.id!==editing?.id);
+    const inputs=byId('portal-targets');
+    const selected=Array.from(inputs.querySelectorAll('select'),input=>input.value);
+    inputs.replaceChildren();
+    links.hidden=form.elements.base.value!=='lobby' || !!(state().backend && !state().user);
+    if(links.hidden)return;
+    links.querySelector('p').textContent=targets.length?
+      'Cada portal puede abrir un proyecto de este módulo o conservar su estación original.':
+      'Cuando tengas otro proyecto en el módulo, podrás enlazarlo aquí. Por ahora se mantienen las tres estaciones originales.';
+    if(!targets.length)return;
+    current.stations.forEach((id,index)=>{
+      const label=document.createElement('label'),select=document.createElement('select');
+      label.textContent='Portal '+(index+1);
+      const station=current.activities.find(item=>item.id===id);
+      select.add(new Option(station.title+' · Original',''));
+      for(const row of targets)select.add(new Option(row.title,row.id));
+      select.value=selected[index] ?? editing?.links?.[index] ?? '';
+      label.append(select);inputs.append(label);
+    });
+  }
+  form.onchange=e=>{if(e.target.name==='base')configureLinks();};
+  function tab(creating,project){
+    editing=project;
+    byId('projects-create').textContent=editing?'Editar portales':'＋ Crear proyecto';
+    byId('projects-show').setAttribute('aria-pressed',String(!creating));
+    byId('projects-create').setAttribute('aria-pressed',String(creating));
+    byId('module-list').hidden=creating;form.hidden=!creating;
+    if(creating){
+      form.reset(); error.textContent='';name.value=project?.name||'';
+      form.querySelector('fieldset').disabled=!!project;
+      create.textContent=project?'Guardar cambios':state().backend&&!state().user?'Iniciar sesión':'Crear y abrir';
+      byId('portal-targets').replaceChildren();configureLinks();
+      links.open=!!project;
+      name.focus();
+    }
+  }
+  byId('projects-show').onclick=()=>tab(false);
+  byId('projects-create').onclick=()=>{if(form.hidden)tab(true);};
   function hide() {
-    request?.abort(); current = null;
-    sheet.hidden = true;
+    request?.abort(); current=null; saved=[]; builtins=[];
+    if(picker.open)picker.close();
+    sheet.hidden=true;
     byId('module-photo').removeAttribute('src');
-    document.querySelector('.welcome-content').hidden = false;
-    saved.replaceChildren(); library.replaceChildren();
+    document.querySelector('.welcome-content').hidden=false;
+    library.replaceChildren();levels.replaceChildren();
   }
-  function refreshLocal() {
-    saved.replaceChildren();
+  function refreshLocal(){
     try {
-      for (const row of localList(current)) {
-        const label = row.base === 'empty' ? 'En blanco' : 'Lobby';
-        card(saved, row.name, label + ' · Este navegador', () => launch(current, row),
-          byId('module-photo').src);
-      }
-      byId('user-projects').hidden = !saved.childElementCount;
-      byId('module-first').hidden=!!library.childElementCount || !!saved.childElementCount;
-      byId('filter-projects').oninput();
-    } catch { status.textContent = 'Para guardar proyectos locales permite el almacenamiento del navegador.'; }
+      saved=localList(current).map(row=>({
+        id:row.id,title:row.name,kind:'local',detail:(row.base==='empty'?'En blanco':'Con lobby')+' · Este navegador',
+        action:()=>launch(current,row),edit:row.base==='lobby'?()=>tab(true,row):null
+      }));
+    }catch {status.textContent='Para guardar proyectos locales permite el almacenamiento del navegador.';}
+    render();
   }
   async function refreshStudio(profile) {
-    request?.abort();
-    request = new AbortController();
-    const {signal} = request;
-    status.textContent = 'Consultando tus proyectos…';
-    const results = await Promise.allSettled(['projects','framework/projects'].map(path => projects(path, signal)));
-    if (signal.aborted) return;
-    saved.replaceChildren();
-    for (const [index, result] of results.entries()) {
-      for (const row of result.value || []) {
-        if (row.moduleId !== profile.sector || row.hidden || row.catalogOriginal || !validId.test(row.id)) continue;
-        const label = index ? 'Proyecto modular' : row.access?.canEdit ? 'Proyecto de Studio' : 'Compartido';
-        const target = index ? '/editor?modular=' + row.id : '/play?project=' + row.id;
-        const box = document.createElement('div');
-        card(box, row.name, label + ' · Rev. ' + row.revision, target, byId('module-photo').src);
-        if (!index && row.access?.canEdit) {
-          const edit = document.createElement('a');
-          edit.textContent = 'Editar'; edit.href = '/editor?project=' + row.id + '&editScene=1';
-          edit.setAttribute('aria-label','Editar ' + row.name); box.append(edit);
-        }
-        saved.append(box);
+    request?.abort();request=new AbortController();
+    const {signal}=request;
+    status.textContent='Consultando tus proyectos…';
+    const results=await Promise.allSettled(['projects','framework/projects'].map(path=>projects(path,signal)));
+    if(signal.aborted)return;
+    saved=[];
+    for(const [index,result] of results.entries()){
+      for(const row of result.value || []){
+        if(row.moduleId!==profile.sector || row.hidden || row.catalogOriginal || !validId.test(row.id))continue;
+        const label=index?'Proyecto modular':row.access?.canEdit?'Proyecto de Studio':'Compartido';
+        saved.push({id:row.id,title:row.name,kind:index?'modular':'studio',detail:label+' · Rev. '+row.revision,
+          action:index?'/editor?modular='+row.id:'/play?project='+row.id,
+          edit:!index && row.access?.canEdit?'/editor?project='+row.id+'&editScene=1':null});
       }
     }
-    byId('user-projects').hidden = !saved.childElementCount;
-    byId('filter-projects').oninput();
-    byId('module-first').hidden=!!library.childElementCount || !!saved.childElementCount || !state().user?.canEdit || results.some(r=>r.status==='rejected');
-    status.textContent = results.some(r => r.status === 'rejected') ? 'No se pudieron consultar todos los proyectos. Vuelve a iniciar sesión en Studio.' : '';
+    render();
+    status.textContent=results.some(r=>r.status==='rejected')?'No se pudieron consultar todos los proyectos. Vuelve a iniciar sesión en Studio.':'';
   }
   function show(profile) {
-    const {user, backend, scenes, sceneFeatures} = state();
+    const {user, backend, sceneFeatures} = state();
     current = profile;
     const module = byId('explore-' + profile.id);
     document.querySelector('.welcome-content').hidden = true;
@@ -145,8 +225,7 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     byId('module-heading').focus({preventScroll:true});
     window.scrollTo(0,0);
     form.reset(); error.textContent = ''; status.textContent = ''; tab(false);
-    byId('user-projects').hidden = true;
-    byId('filter-projects').value = ''; byId('filter-library').value = '';
+    search.value=''; category.value=''; saved=[];
     byId('project-location').textContent = !backend ?
       'Se guarda en este navegador. Usa Guardar para conservar la vista y el trabajo de la sala. Si borras los datos del sitio, perderás la copia.' :
       !user ? 'Inicia sesión en Studio para guardar el proyecto en tu cuenta.' :
@@ -155,68 +234,14 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     create.disabled = !!(user && !user.canEdit);
     create.textContent = backend && !user ? 'Iniciar sesión' : 'Crear y abrir';
     name.required = !backend || !!user;
-    library.replaceChildren();
-    const add = (id,title,category,action,image) => {
-      const item=card(library,title,category,action,image);
-      item.dataset.category=category;
-      item.dataset.scene=id;
-      return item;
-    };
-    const cover=byId('module-photo').src;
     const scanner=byId('module-scanner');
     scanner.hidden=profile.id!=='turismo' || sceneFeatures?.tour360===false;
     scanner.onclick=()=>tool('scanner');
-    // Tools belong in the workshop. Only actual destination scenes, tours
-    // and authored art exercises belong in the catalogue.
-    const seen=new Set();
-    if(profile.id==='industria'){
-      add('vr-robot-dispatch','Bodega','Logística y robótica',()=>tool('warehouse'),preview('vr-robot-dispatch'));
-      const game=add('game','Modo juego','CEDI y Smart Factory',()=>tool('scenes'),'covers/industria.webp');
-      const account=document.createElement('em');
-      account.textContent='Studio';game.append(account);
-      // Studio returns the user's authorised catalogue, including edited
-      // originals. In the static build use only packaged, read-only studies.
-      const industrial=user ? scenes.filter(s=>s.moduleId===profile.sector && !s.public) : studies;
-      const order=['industrial-lab-complete','forklift-training','cedi-sorting-robotics','robot-handling-line'];
-      const rank=id=>order.includes(id)?order.indexOf(id):order.length;
-      for(const s of industrial.slice().sort((a,b)=>rank(a.id)-rank(b.id))){
-        if(!validId.test(s.id) || seen.has(s.id) || s.id==='vr-robot-dispatch')continue;
-        const included=studies.some(row=>row.id===s.id);
-        add(s.id,s.title||s.name,s.collection||s.category||profile.name,
-          user?'/play?libraryScene='+s.id:()=>study(s.id),included?preview(s.id):s.thumbnailURL||cover);
-        seen.add(s.id);
-      }
-    }
-    if(profile.id==='turismo' || profile.id==='artes'){
-      const root='modules/turismo/assets/clouds/';
-      const images={
-        galeria:root+'parque.webp',plaza:root+'visita-exterior.webp',interior:root+'visita-interior.webp',
-        retrato:cover,angel:'covers/artes.png',paisaje:'covers/artes-paisaje.png'
-      };
-      for(const item of profile.activities){
-        if(item.feature && sceneFeatures?.[item.feature]===false)continue;
-        const image=images[item.id] || (item.tool==='cloud' && root+'tours/'+item.sample+'-1.webp');
-        if(!image)continue;
-        add(item.id,item.title,item.detail||profile.name,()=>activity(profile,item),image);
-        if(item.id==='angel')seen.add('original-photogrammetry');
-        if(item.id==='galeria')seen.add('original-panoramastereo');
-      }
-    }
-    for(const scene of scenes || []){
-      if(seen.has(scene.id) || scene.public || scene.moduleId!==profile.sector || !validId.test(scene.id))continue;
-      add(scene.id,scene.title,scene.category,'/play?libraryScene='+scene.id,scene.thumbnailURL||cover);
-    }
-    const categories=new Set([...library.children].map(child=>child.dataset.category));
-    category.replaceChildren(new Option('Todas las categorías',''));
-    for(const value of categories)category.add(new Option(value,value));
-    category.hidden=library.childElementCount<7;
-    byId('library-title').textContent=profile.id==='artes'?'Talleres y escenarios':profile.id==='turismo'?'Recorridos y escenarios':'Biblioteca de proyectos';
-    byId('module-library').hidden=!library.childElementCount;
-    byId('module-first').hidden=!!library.childElementCount || !!user;
-    byId('filter-library').oninput();
-    for (const field of form.querySelectorAll('label, input, fieldset'))field.hidden=!!(backend && !user);
-    if (user) refreshStudio(profile);
-    else if(!backend) refreshLocal();
+    builtins=moduleLibrary(profile,state(),studies);
+    if(!backend)refreshLocal();
+    else render();
+    for(const field of form.querySelectorAll('label, input, fieldset'))field.hidden=!!(backend && !user);
+    if(user)refreshStudio(profile);
   }
   form.onsubmit = event => {
     event.preventDefault(); error.textContent = '';
@@ -229,7 +254,10 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     }
     const title = name.value.trim();
     if (!title) { error.textContent = 'Escribe un nombre para tu proyecto.'; name.focus(); return; }
-    const row = {id:newId(), name:title, base:form.elements.base.value, moduleId:current.sector, created:Date.now()};
+    const row = editing?{...editing,name:title}:{id:newId(), name:title, base:form.elements.base.value, moduleId:current.sector, created:Date.now()};
+    const selected=[...links.querySelectorAll('select')].map(el=>el.value||null);
+    if(row.base==='lobby' && selected.some(Boolean))row.links=selected;
+    else delete row.links;
     try {
       if (backend) {
         if (!user.canEdit) return;
@@ -238,7 +266,8 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
         window.location.assign('/editor?crear=' + row.id);
       } else {
         localStorage.setItem(key(row.id), JSON.stringify(row));
-        launch(current,row);
+        if(editing){tab(false);refreshLocal();status.textContent='Cambios guardados en este navegador.';}
+        else launch(current,row);
       }
     } catch { error.textContent = 'No se pudo guardar. Revisa el espacio y los permisos de almacenamiento.'; }
   };

@@ -313,6 +313,34 @@ export default class ProjectLibrary {
     });
   }
 
+  renderLobbyLinks(project,links) {
+    const panel=element('section','ed-project-levels');
+    panel.appendChild(element('h4','','Portales del lobby'));
+    const targets=this.projects.filter(p=>p.id!==project.id && !p.hidden && !p.catalogOriginal && p.moduleId===project.moduleId);
+    const controls=links.map((target,index)=>{
+      const label=element('label','ed-project-field','Portal '+(index+1));
+      const input=element('select');
+      input.add(new Option('Estación original',''));
+      for(const row of targets)input.add(new Option(row.name,row.id));
+      if(target && !targets.some(row=>row.id===target))input.add(new Option('Destino no disponible',target));
+      input.value=target||'';
+      label.appendChild(input);panel.appendChild(label);
+      return input;
+    });
+    const apply=button('Aplicar portales');
+    const message=element('p','ed-project-hint','Elige proyectos de este módulo y guarda los cambios en el editor.');
+    message.setAttribute('role','status');
+    apply.onclick=()=>{
+      if(this.busy)return;
+      try{
+        this.callbacks.setLobbyLinks(project.id,controls.map(input=>input.value||null));
+        message.textContent='Portales actualizados. Guarda el proyecto para conservarlos.';
+      }catch(error){message.textContent=error.message;}
+    };
+    panel.appendChild(apply);panel.appendChild(message);
+    this.details.appendChild(panel);
+  }
+
   renderDetails() {
     clear(this.details);
     this.revisionSelect = null;
@@ -358,6 +386,9 @@ export default class ProjectLibrary {
     open.addEventListener('click', () => this.openProject(project.id));
     open.disabled = this.busy;
     this.details.appendChild(open);
+    if(this.callbacks.getCurrentProject?.()?.id===project.id && this.callbacks.lobbyLinks?.()){
+      this.renderLobbyLinks(project,this.callbacks.lobbyLinks());
+    }
     this.levelList = null;
     if (this.callbacks.listLevels) {
       const levels = element('section', 'ed-project-levels');

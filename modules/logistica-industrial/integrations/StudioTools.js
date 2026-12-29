@@ -599,6 +599,7 @@ export default class StudioTools {
         const {project}=await editor.projectClient.request('GET','/public/scenes/'+originalLibrary.hallSceneId);
         const document=originalLibrary.hallDocument(project.document, editor.document.native);
         document.studio={...document.studio,version:1,startRoomId:'hall',lobby:module.lobby};
+        if(draft?.links)document.studio.lobbyLinks=draft.links;
         prepared={name:creation.name, document};
       } else if (creation.kind === 'template' && creation.templateId === 'original:hall') {
         const {project} = await editor.accessView.catalogScene('library', originalLibrary.hallSceneId);

@@ -6,17 +6,27 @@ En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones
 
 **Sala principal** abre la galería original de Hello con xilófono, baquetas, cuadros y portales. Su enlace es `#demostracion/principal`. Las instalaciones reducidas mantienen el acceso a esa sala y respetan la disponibilidad de los módulos.
 
-Cada [imagen de módulo](portadas-modulos.md) abre su portada de proyectos. Pulsa **Entrar al lobby** para entrar al vestíbulo o usa los tres puntos de la tarjeta de Inicio para elegir directamente una actividad. **Industria y logística** reúne Bodega y Modo juego. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
+Cada [imagen de módulo](portadas-modulos.md) abre su portada de proyectos. Abre la primera tarjeta, **Lobby**, para entrar al vestíbulo o usa los tres puntos de la tarjeta de Inicio para elegir directamente una actividad. **Industria y logística** reúne Bodega y Modo juego. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
 
 ## Proyectos
 
 La dirección de una portada tiene la forma `#proyectos/artes`. También funcionan `industria`, `turismo`, `agropecuaria`, `alimentos` y `educacion`. Desde el menú superior de cada lobby puedes volver con **Ver proyectos**.
 
-1. Abre **Crear proyecto**, escribe un nombre y elige **Lobby del módulo** o **En blanco**.
-2. Pulsa **Crear y abrir**. El lobby base conserva su configuración. En una copia de Studio se puede editar el espacio y probar sus estaciones al reproducir el proyecto. En una sesión grupal los portales ofrecen las actividades compatibles con el trabajo compartido.
-3. Vuelve a la portada y busca el nombre en **Mis proyectos**. La **Biblioteca de proyectos** permite buscar por nombre o por categoría. Las herramientas como Medición, Pizarra y Monitor web se abren dentro de las salas desde **Taller**. Los módulos sin proyectos ofrecen un acceso directo a la creación.
+El lobby de referencia siempre ocupa la primera tarjeta, incluso al buscar o filtrar. El resto de las tarjetas representa proyectos guardados o actividades completas. Cuando una tarjeta indica un número de niveles, ábrela para elegir una práctica. Puedes buscar tanto por proyecto como por nivel. El contador corresponde a las tarjetas visibles, incluido el lobby.
 
-**Industria y logística.** La biblioteca muestra 25 escenarios de simulación y el acceso a Modo juego, que requiere Studio. Incluye la Bodega, nueve prácticas de Fundamentos, automatización, robótica, CEDI, montacargas y el laboratorio completo. El visor carga cada escenario al abrir su tarjeta. Para volver usa **← Proyectos** o el botón Atrás del navegador. Las estaciones de medición y el monitor permanecen dentro de las escenas. Los tres archivos de autoría de [ejemplos industriales](../modules/logistica-industrial/projects/examples/README.md) agrupan varias de estas prácticas para importarlas en Studio.
+- En **Artes → Taller de artes** encontrarás Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde la esfera del lobby.
+- En **Turismo y patrimonio** las paradas se agrupan en Recorridos 360° y Visitas virtuales. El escáner sigue siendo una herramienta.
+- En **Industria y logística** hay once tarjetas de referencia. Además del lobby, Bodega y Modo juego, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los enlaces directos a cada escena y los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
+- En **Agropecuaria**, **Alimentos** y **Educación**, el lobby incluye las estaciones de trabajo. Medición, Pizarra y Monitor web se utilizan dentro de las salas.
+
+### Crear un lobby y conectar proyectos
+
+1. Pulsa **Usar como base** en la primera tarjeta. También puedes entrar por **Crear proyecto** y elegir el lobby o un espacio en blanco. El original conserva su configuración.
+2. Escribe un nombre. Si tienes otros proyectos jugables guardados en el módulo, abre **Enlazar otros proyectos** y elige el destino de cada uno de los tres portales. Puedes conservar cualquier estación original.
+3. Pulsa **Crear y abrir**. Para regresar desde un proyecto enlazado usa **Atrás** del navegador.
+4. Para cambiar los enlaces de una copia local, pulsa **Portales** en su tarjeta. En Studio, abre el proyecto en el editor, entra en **Proyectos**, selecciona el proyecto actual, cambia **Portales del lobby**, pulsa **Aplicar portales** y guarda el proyecto.
+
+Un enlace conserva el identificador del destino. El visitante necesita acceso a ese proyecto para entrar. Las salas grupales mantienen sus estaciones compartidas para evitar sacar a un participante de la sesión. Los archivos modulares que solo se abren en el editor quedan fuera del selector de portales.
 
 **Demostración pública.** Cada copia tiene un identificador en este navegador y su propio espacio de guardado para el taller. Usa **Guardar** dentro de la sala y recupera la vista desde el mismo control. La opción en blanco abre un recinto sin exposiciones. Conserva los datos del sitio para no perder tus copias. Las direcciones de las copias locales solo son válidas en el navegador y el sitio que las crearon.
 
@@ -70,7 +80,7 @@ En realidad virtual usa el rayo del mando o la selección con las manos. Al salt
 
 ```sh
 node tooling/build/build.cjs --apps
-node --test tests/framework/module-lobbies.test.mjs tests/framework/welcome-navigation.test.mjs modules/artes/functions/atelier/contract.test.mjs
+node --test tests/framework/module-library.test.mjs tests/framework/module-lobbies.test.mjs tests/framework/welcome-navigation.test.mjs modules/artes/functions/atelier/contract.test.mjs
 node tooling/qa/module-projects.cjs
 node tooling/qa/module-projects.cjs --studio
 node tooling/qa/module-studies.cjs

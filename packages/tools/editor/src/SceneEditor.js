@@ -231,6 +231,13 @@ export default class SceneEditor {
         return this.openServerProject(project, entry.scene.roomId);
       },
       getCurrentProject: () => this.currentProject,
+      lobbyLinks: () => this.canEditDocument() && this.document.studio?.lobby
+        ? this.document.studio.lobbyLinks || [null,null,null] : null,
+      setLobbyLinks: (id,links) => {
+        if(!this.active || !this.canEditDocument() || this.currentProject?.id!==id || !this.document.studio?.lobby)
+          throw Error('Vuelve a abrir el lobby para cambiar sus portales.');
+        this.document.setStudio({lobbyLinks:links});
+      },
       listLevels: project => behaviorSchema.studio.sceneEntries(project.document).filter(scene => !this.accessView.enabled || !(project.document.studio && project.document.studio.scenes || []).length || scene.custom).sort((a, b) => Number(b.initial) - Number(a.initial) || Number(b.custom) - Number(a.custom) || a.index - b.index),
       onNew: name => this.studioTools ? this.studioTools.newProject(name) : this.createServerProject(name),
       onSaveAs: name => this.saveProject(name, true),

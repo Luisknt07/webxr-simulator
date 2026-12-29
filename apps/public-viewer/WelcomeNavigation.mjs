@@ -64,7 +64,7 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
     gallery: options => show('gallery', options),
     standard: () => launch(hallId,undefined,false,undefined,true),
     openDemo: (id=demoIds[0],moduleId,project) => launch(id,moduleId,false,project),
-    changeDemo: (id,moduleId) => screen==='demo' ? launch(id,moduleId,true) : Promise.resolve(false),
+    changeDemo: (id,moduleId,project) => screen==='demo' ? launch(id,moduleId,true,project) : Promise.resolve(false),
     initial(hash) {
       if(!routes.has(hash)) return restore(hash);
       const profile=lobbies.find(item=>hash===HASHES.demo+'/'+item.id);

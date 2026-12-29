@@ -29,3 +29,16 @@ export function destinations(profile, features={}) {
   return rows.filter((item,index)=>(!item.feature || features?.[item.feature]!==false)
     && rows.findIndex(other=>other.id===item.id)===index);
 }
+
+// Store references, never URLs or embedded copies of another project's data.
+// Resolve names from projects still visible to this visitor in the same sector.
+export function projectSlots(slots,links,projects,sector,self) {
+  return slots.map((item,index)=>{
+    const id=links?.[index];
+    if(!id || id===self)return item;
+    const target=projects.find(p=>p.id===id && p.moduleId===sector && !p.hidden && !p.catalogOriginal);
+    return {id:'project-'+index,tool:'project',detail:'Proyecto',projectId:target?.id,
+      title:target?.name || 'No disponible',
+      guide:target?'Abre el proyecto «'+target.name+'». Usa Atrás para volver a este lobby.':'Este proyecto ya no está disponible para tu cuenta o dispositivo.'};
+  });
+}

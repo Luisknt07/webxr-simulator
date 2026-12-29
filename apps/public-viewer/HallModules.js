@@ -1,4 +1,4 @@
-import {destinations, hallId, lobbies, lobbyFor, stationSlots} from '../../modules/lobbies.js';
+import {destinations, hallId, lobbies, lobbyFor, stationSlots, projectSlots} from '../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../packages/navigation-ui/LobbyPortals.js';
 import {reception} from '../../packages/navigation-ui/LobbyConsole.js';
 import {openArtActivity} from '../../packages/tools/collaboration/src/WorkshopActivity.js';
@@ -45,14 +45,19 @@ export function mountHallModules(browser,options){
   const portals=mountLobbyPortals(ctx,visit,options.openRooms,true);
   const features=()=>({...ctx.sceneFeatures,modules:ctx.installedModules,sketch:w.sketchEnabled,meter:w.meterEnabled});
   const profiles=()=>local?[profile]:lobbies.filter(p=>lobbyFor(p.id,features()));
-  const entries=()=>destinations(profile,features()).filter(row=>!empty || ['web','board','medicion'].includes(row.id));
+  let linked=[];
+  const entries=()=>[...linked,...destinations(profile,features()).filter(row=>!empty || ['web','board','medicion'].includes(row.id))];
   function render(){
     const scope=profile && profile.id!=='artes'?profile.id:null;
     if(ctx.lobbyScope!==scope){
       // Keep pre-module artwork in Artes and in the original gallery.
       ctx.lobbyScope=scope;w.syncContext();
     }
-    portals.set(profile,stationSlots(profile,features()),empty);
+    const slots=stationSlots(profile,features());
+    const resolved=profile && local?.links && !empty
+      ? projectSlots(slots,local.links,ctx.lobbyProjects?.(profile)||[],profile.sector,local.id) : slots;
+    linked=resolved.filter(item=>item?.tool==='project');
+    portals.set(profile,resolved,empty);
     toggle.textContent=(local?.name||profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
@@ -118,6 +123,10 @@ export function mountHallModules(browser,options){
       const item=entries().find(row=>row.id===id);
       if(!item || item.screenOnly && ctx.vrMode)return;
       reset();
+      if(item.tool==='project'){
+        if(!item.projectId || !ctx.openLobbyProject?.(profile,item.projectId))notice('Este proyecto ya no está disponible en el módulo.');
+        return;
+      }
       if(item.tool==='warehouse')return travel(item.scene);
       const index=options.names.indexOf(item.room);
       if(index<0)throw Error('El destino de este portal no existe.');

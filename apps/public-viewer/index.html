@@ -115,7 +115,6 @@
       <div class="module-banner">
         <div><h1 tabindex="-1" id="module-heading"></h1>
           <p id="module-intro"></p>
-          <button type="button" id="module-lobby">Entrar al lobby <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></button>
           <button type="button" id="module-scanner" hidden>Escáner 3D</button>
         </div>
       </div>
@@ -124,30 +123,26 @@
         <button id="projects-create" aria-pressed="false" aria-controls="project-creation"><span aria-hidden="true">＋</span> Crear proyecto</button>
       </nav>
       <section id="module-list">
-        <section id="user-projects" hidden><div class="module-section"><h2>Mis proyectos</h2><input id="filter-projects" type="search" autocomplete="off" placeholder="Buscar proyecto" aria-label="Buscar en mis proyectos"></div>
-          <div class="module-cards" id="saved-projects"></div>
-          <p id="projects-empty" hidden>No hay coincidencias en este módulo.</p>
-        </section>
         <p role="status" id="projects-status"></p>
-        <section id="module-library" hidden aria-labelledby="library-title">
+        <section id="module-library" aria-labelledby="library-title">
           <div class="module-section">
-            <h2><span id="library-title">Biblioteca</span> <span id="library-count" aria-live="polite"></span></h2>
+            <h2><span id="library-title">Biblioteca de proyectos</span> <span id="library-count" aria-live="polite"></span></h2>
             <div class="project-filters">
               <select id="library-category" aria-label="Filtrar por categoría"></select>
               <label class="project-search">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-                <input type="search" id="filter-library" placeholder="Buscar proyecto" aria-label="Buscar en la biblioteca del módulo" autocomplete="off">
+                <input type="search" id="filter-library" placeholder="Buscar proyecto o nivel" aria-label="Buscar en la biblioteca del módulo" autocomplete="off">
               </label>
             </div>
           </div>
           <div id="library-cards" class="module-cards"></div>
-          <p id="library-empty" hidden>No hay coincidencias. Prueba otra categoría o cambia la búsqueda.</p>
+          <p id="library-empty" hidden>No hay más proyectos que coincidan con la búsqueda.</p>
         </section>
-        <div id="module-first" hidden>
-          <h2>Crea tu primer proyecto</h2>
-          <p>Empieza con una copia del lobby o diseña un espacio en blanco.</p>
-          <button id="first-project" type="button">＋ Crear proyecto</button>
-        </div>
+        <dialog id="level-picker" aria-labelledby="level-title">
+          <header><div><small>Niveles del proyecto</small><h2 id="level-title"></h2></div>
+            <button type="button" aria-label="Cerrar niveles" autofocus>×</button></header>
+          <div id="project-levels" class="module-cards"></div>
+        </dialog>
       </section>
       <form id="project-creation" hidden>
         <label for="new-project-name">Nombre del proyecto</label>
@@ -156,6 +151,11 @@
           <label><input type="radio" name="base" value="lobby" checked><span><strong>Lobby del módulo</strong>Usa una copia de la sala con sus estaciones y portales.</span></label>
           <label><input type="radio" name="base" value="empty"><span><strong>En blanco</strong>Empieza con un espacio libre, sin estaciones ni portales.</span></label>
         </fieldset>
+        <details id="link-settings" hidden>
+          <summary>Enlazar otros proyectos</summary>
+          <p></p>
+          <div id="portal-targets"></div>
+        </details>
         <p id="project-location"></p><p id="project-error" role="alert"></p>
         <button type="submit">Crear y abrir</button>
       </form>

@@ -37,6 +37,7 @@ const CAD_NOTES=[
  'modules/logistica-industrial/assets/robot-pilot/NOTICE.txt',
  'modules/logistica-industrial/assets/robot-pilot/provenance.json'
 ];
+for(const id of ['industria','artes','turismo','alimentos','educacion','agropecuaria'])FILES.push('covers/lobby-'+id+'.webp');
 FILES.push(...STUDY_FILES,...CAD_NOTES,'covers/industria.webp','covers/artes.png','covers/artes-paisaje.png');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function verifyPublic(options={}){
