@@ -487,7 +487,13 @@ export default class WorkshopBrowserSurface {
     // Studio's world group is a child of the scene passed to renderer.render().
     const renderScene = editor.hooks?.renderScene ?? ctx.scene;
     let faces;
-    const panels = () => faces ??= occlusion.renderedPanels(ctx.renderer, renderScene, camera);
+    const panels = () => {
+      if(!faces){
+        faces=occlusion.renderedPanels(ctx.renderer,renderScene,camera);
+        if(ctx.lobbyOccluders)faces.push(...ctx.lobbyOccluders(this.eye));
+      }
+      return faces;
+    };
     this.ensureLayer(rect);
     for (const [id, entry] of projected) {
       let screen = this.screens.get(id);

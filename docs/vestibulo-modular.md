@@ -1,39 +1,51 @@
-# Salas de demostración de SMART-TWIN
+# Salas por módulo
 
-En Inicio, elige una sala por módulo. En Hello puedes apuntar y pulsar un portal, tocarlo en la pantalla o abrir el selector superior. El botón de regreso te lleva al vestíbulo del módulo. Elige **Sala principal** en el selector para recuperar las esferas y los carteles originales.
+En Inicio, elige Industria y logística, Artes o Turismo 360°. Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la bienvenida, el punto de encuentro y tres esferas sobre los pedestales originales. Las puertas llevan el mismo número y nombre que las esferas.
 
-| Entrada del visor | Actividades |
+| Módulo | Estación 01 | Estación 02 | Estación 03 |
+| --- | --- | --- | --- |
+| [Industria y logística](https://luisknt07.github.io/webxr-simulator/#demostracion/industria) | Bodega de logística y robótica | Medición | Monitor web |
+| [Artes](https://luisknt07.github.io/webxr-simulator/#demostracion/artes) | Retrato con grafito, 30 × 40 cm | El Ángel, óleo sobre la superficie | Paisaje por capas |
+| [Turismo 360°](https://luisknt07.github.io/webxr-simulator/#demostracion/turismo) | Galería panorámica | La plaza | Visita del museo |
+
+En Industria, la pared explica la recepción, el control de la carga y el despacho. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo la pared resume los recorridos y el selector ofrece las tres visitas de escaneo en pantalla.
+
+Selecciona una esfera, su rótulo o una puerta. También puedes usar el selector superior o el menú del visor de realidad virtual. El botón de regreso vuelve al vestíbulo del módulo. Elige **Sala principal** para recuperar el museo original con las seis esferas, el xilófono y sus carteles.
+
+En el retrato, activa **Guías** para practicar proporciones y sombras. Los lienzos se recuperan por nombre y formato. Usa **Obras** para guardar una copia. La demostración guarda los cambios en el navegador. El vestíbulo de Artes utiliza el historial del museo original y los otros dos módulos tienen borradores separados. Exporta lo que quieras conservar antes de borrar datos o cambiar de equipo.
+
+## Punto de encuentro
+
+En la instalación de Studio con servidor, selecciona **Punto de encuentro** o **Sala grupal**. Inicia sesión y configura tu avatar. Elige **Crear sala con este escenario** y comparte la invitación con el grupo. Quien entra por código recibe el módulo del anfitrión. Las entradas se reparten en el espacio libre frente a los pedestales.
+
+Cada sesión comparte un escenario. El modo grupal adapta las estaciones para mantener a todos en él.
+
+| Sala grupal | Actividades de la sesión |
 | --- | --- |
-| `#demostracion/artes` | Retrato en grafito de 30 × 40 cm, óleo en la superficie de El Ángel y estudio de paisaje por capas. El selector también ofrece el muro de aerosol. |
-| `#demostracion/turismo` | Panoramas, plaza y visita interior. El selector añade las tres muestras de escaneo en pantalla. Usa Salir en la visita panorámica para regresar. |
-| `#demostracion/industria` | Simulación de bodega, mesa de medición y monitor web. Baja del vehículo para volver desde la bodega. |
-| `#demostracion` | Sala principal con sus elementos originales. |
+| Industria y logística | Pizarra, medición y monitor |
+| Artes | Retrato, pizarra y paisaje |
+| Turismo | Museo, Tiger & Turtle y Lago Byllesby, con el visor panorámico de grupo |
 
-En Artes, abre **Guías** sobre el lienzo de retrato para practicar proporciones, rostro y sombras. El paisaje es un estudio editable. El acceso recupera cada lienzo por su nombre y formato. Para conservar una variante, usa **Obras** y guarda una copia. La pintura del Ángel se guarda en su sala. La demostración utiliza el almacenamiento del navegador. Guarda o exporta lo que quieras conservar antes de borrar sus datos o cambiar de dispositivo.
+Para practicar en otro escenario, por ejemplo la bodega, abre ese escenario y crea allí la sesión. Cambiar de nivel no traslada a los participantes. El enlace de demostración pública abre el vestíbulo y el enlace de invitación de Studio conecta al grupo. GitHub Pages sirve la demostración local y solicita la dirección del servidor de la institución para trabajar en grupo. Las obras locales no se publican automáticamente.
 
-En RV, usa el rayo del mando o la selección con las manos. El menú del recorrido también lista las actividades. El salto a la bodega o de vuelta a Hello cambia el motor activo y cierra la sesión inmersiva. Vuelve a pulsar **Realidad virtual** en el destino. Las visitas de nube de puntos se ofrecen en pantalla.
+En realidad virtual usa el rayo del mando o la selección con las manos. Al saltar de Hello a la bodega o volver, vuelve a activar **Realidad virtual** en el destino porque cambia el motor de la escena.
 
-## Qué se comparte
+## Extender el sistema
 
-- Hello conserva su geometría, iluminación, colisiones, cámaras y puertas. Cada perfil sustituye las esferas panorámicas y los carteles de entrada por portales de actividad. Al salir, restaura los originales.
-- El monitor web, la pizarra, la medición, la navegación, los controles de RV y la captura se apoyan en los servicios existentes. Las preferencias del taller y los permisos de la instalación condicionan la disponibilidad. El selector cambia la presentación. Los permisos se comprueban en la herramienta o el servicio correspondiente.
-- Los perfiles usan la misma sesión de Hello. Los dibujos del vestíbulo siguen en ese nivel cuando cambias de módulo. El monitor comparte implementación y controles. Cada escenario conserva su propio estado.
-- Las salas públicas son demostraciones locales. La colaboración autenticada y la edición de proyectos requieren Studio y su servidor. Un enlace de demostración no transporta obras ni participantes a una sala grupal.
-
-## Añadir otra sala
-
-1. Registra el sector y sus funciones según [Proyectos y módulos reutilizables](modular-projects.md). El proyecto `projects/artes/project.json` declara los ejercicios que resuelve `arts.atelier`. La función proporciona las actividades y el taller se ocupa del dibujo y los datos.
-2. Declara un perfil en `modules/<sector>/lobby.js` y añádelo a `modules/lobbies.js`. Define un identificador único, el sector, el título, la función necesaria y los destinos. Los tres primeros disponibles se muestran en 3D. El selector reúne todos y deduplica las estaciones comunes por identificador.
-3. Para una acción nueva, incorpora un adaptador en `apps/public-viewer/HallModules.js`. Usa los identificadores de sala existentes o una escena autorizada del catálogo. Mantén los cargadores pesados fuera del registro. El fragmento de la URL solo selecciona perfiles conocidos.
-4. Añade el acceso en `apps/public-viewer/index.html` y su enlace en `main.js`. Revisa el icono en `packages/navigation-ui/LobbyPortals.js`, el retorno, la entrada por RV y la conducta al desactivar la función.
-5. Comprueba el contrato y el visor con los siguientes comandos.
+1. Registra el sector y sus funciones según [Proyectos y módulos reutilizables](modular-projects.md). Por ejemplo, `projects/artes/project.json` declara los ejercicios de `arts.atelier`.
+2. Define el perfil en `modules/<sector>/lobby.js` y regístralo en `modules/lobbies.js`. Declara la bienvenida, el color, tres estaciones y sus destinos. La numeración se conserva al desactivar una herramienta. El monitor y la pizarra se reutilizan desde el registro común.
+3. Usa `apps/public-viewer/HallModules.js` para conectar las acciones con escenarios autorizados. `packages/navigation-ui/LobbyPortals.js` aplica y retira el montaje en memoria. Conserva los originales, los materiales compartidos y los identificadores de la escena.
+4. Añade el acceso en la portada y la proyección grupal en `apps/workspace/studio/SharedLobby.js`. Actualiza la lista de módulos aceptados al crear una sesión en `apps/api/server/studio-service.js`. El servidor conserva el módulo en las actualizaciones. La presentación no cambia permisos de edición.
+5. Verifica la compilación, las rutas, el regreso al museo y la entrada por invitación.
 
 ```sh
-node apps/sector-demo/index.mjs artes
-node --test tests/framework/module-lobbies.test.mjs tests/framework/welcome-navigation.test.mjs modules/artes/functions/atelier/contract.test.mjs
 node tooling/build/build.cjs --apps
+node --test tests/framework/module-lobbies.test.mjs tests/framework/welcome-navigation.test.mjs modules/artes/functions/atelier/contract.test.mjs
 node tooling/qa/public-module-lobbies.cjs
 node tooling/qa/public-welcome-layout.cjs
+node tooling/qa/shared-module-lobbies.cjs industria
+node tooling/qa/shared-module-lobbies.cjs artes
+node tooling/qa/shared-module-lobbies.cjs turismo
 ```
 
-Las pruebas de Chrome usan perfiles temporales. Para validar un visor físico, entra en cada módulo, selecciona un portal con cada mano, comprueba que la obra queda delante, pinta, regresa y comprueba que los trazos persisten.
+Las pruebas de Chrome usan perfiles temporales. Para comprobar un visor físico, selecciona cada puerta con ambos mandos, revisa la altura de las señales y prueba el acceso a una actividad con la mano derecha e izquierda.

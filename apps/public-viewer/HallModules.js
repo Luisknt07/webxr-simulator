@@ -1,4 +1,4 @@
-import {destinations, hallId, lobbies, lobbyFor} from '../../modules/lobbies.js';
+import {destinations, hallId, lobbies, lobbyFor, stationSlots} from '../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../packages/navigation-ui/LobbyPortals.js';
 import {openArtActivity} from '../../packages/tools/collaboration/src/WorkshopActivity.js';
 
@@ -19,7 +19,7 @@ export function warehouseReturn(browser,travel){
 }
 
 export function mountHallModules(browser,options){
-  const ctx=browser.context,w=ctx.workshop,root=ctx.editorRoots.hall;
+  const ctx=browser.context,w=ctx.workshop;
   const {controls,go,stations,notice,travel}=options;
   const events=new AbortController(),signal=events.signal;
   const nav=document.createElement('nav'),menu=document.createElement('div');
@@ -39,23 +39,18 @@ export function mountHallModules(browser,options){
     if(event.key==='Escape'&&!menu.hidden){expand(false);toggle.focus();}
   },{signal});
 
-  let profile,activity,busy=false,featuresKey,ballsSuspended=false;
-  const portals=mountLobbyPortals(ctx,visit);
-  const originals=[];
-  let wallSign,wallVisible;
-  root.traverse(node=>{
-    if(node.name==='infopanel013'){wallSign=node;wallVisible=node.visible;}
-    if(node.userData.panoId!==undefined || ['infopanel000','infopanel002'].includes(node.name) ||
-        node.userData.editorDefaultBehaviors?.some(b=>b.messageType==='welcome'))originals.push([node,node.visible]);
-  });
+  let profile,activity,busy=false,featuresKey;
+  const portals=mountLobbyPortals(ctx,visit,options.openRooms);
   const features=()=>({...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled});
   const profiles=()=>lobbies.filter(p=>lobbyFor(p.id,features()));
   const entries=()=>destinations(profile,features());
-  const actions=()=>entries().filter(item=>profile.activities.includes(item));
   function render(){
-    const rows=actions();
-    portals.set(rows.slice(0,3));
-    for(const [node,visible] of originals)node.visible=!profile && visible;
+    const scope=profile && profile.id!=='artes'?profile.id:null;
+    if(ctx.lobbyScope!==scope){
+      // Keep pre-module artwork in Artes and in the original gallery.
+      ctx.lobbyScope=scope;w.syncContext();
+    }
+    portals.set(profile,stationSlots(profile,features()));
     toggle.textContent=(profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
@@ -144,15 +139,6 @@ export function mountHallModules(browser,options){
     const away=!!(ctx.room || activity || ctx.workshopToolActive || ctx.panoramaTour?.active);
     const enabled=!!profile&&!away&&!busy&&!options.blocked();
     portals.show(enabled);
-    if(wallSign)wallSign.visible=wallVisible && activity?.tool!=='canvas' && activity?.tool!=='study';
-    if(!ctx.room){
-      const ray=ctx.raycontrol,balls=ray.states.panoballs;
-      if(profile && ray.currentStates.includes(balls)){ray.deactivateState('panoballs');ballsSuspended=true;}
-      else if(!profile && ballsSuspended){
-        if(ctx.sceneFeatures?.tour360!==false)ray.activateState('panoballs');
-        ballsSuspended=false;
-      }
-    }
     const hidden=!!(ctx.vrMode||ctx.publicDialogOpen||ctx.panoramaTour?.active||options.blocked()||busy || (!profile && away));
     if(nav.hidden!==hidden)nav.hidden=hidden;
     if(nav.hidden && !menu.hidden)expand(false);
@@ -166,6 +152,10 @@ export function mountHallModules(browser,options){
   const api={
     get profile(){return profile;},get activity(){return activity;},
     select,visit,update,
+    label(mesh){
+      const id=portals.destination(mesh);
+      return id==='meet'?'Sala grupal':entries().find(row=>row.id===id)?.title||'Entrar';
+    },
     home(){activity=null;controls.endFocus();},
     xrRows(){
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
@@ -177,8 +167,6 @@ export function mountHallModules(browser,options){
   ctx.hallModules=api;
   browser.onDispose(()=>{
     events.abort();nav.remove();portals.dispose();delete ctx.hallModules;
-    if(wallSign)wallSign.visible=wallVisible;
-    for(const [node,visible] of originals)node.visible=visible;
   });
   update();
   return api;

@@ -537,7 +537,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     reticle.classList.toggle('hovering', !!state);
     if (!desktop) return;
     const locked = ctx.desktopLook.isLocked;
-    const action = state?.name === 'module-portals' ? ctx.desktopControllerData.currentIntersection.intersection.object.name :
+    const action = state?.name === 'module-portals' ? ctx.hallModules?.label(ctx.desktopControllerData.currentIntersection.intersection.object) :
       state?.name === 'panoballs' ? 'Entrar al panorama' :
       state?.name === 'paintings' ? 'Ampliar el cuadro' :
       state && /^door/.test(state.name) ? 'Cruzar la puerta' : 'Interactuar';
@@ -596,6 +596,10 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       const stop=indoorTour[ctx.panoramaTour.index];x=stop.x;z=stop.z;
     }
     if (!index && ctx.camera.aspect < .85 && !ctx.hallModules?.profile) yaw = -.14;
+    if (!index && !station && ctx.hallModules?.profile){
+      pitch=-.032;x=.24;yaw=-.164;
+      if(ctx.camera.aspect<.86){z=5.83;yaw=-.166;}
+    }
     if (!index) tools.focus(station);
     if (station) {
       const halfWidth = (station.behavior?.width || 0) / 2;
@@ -799,10 +803,11 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     });
     if (!host || stopped) return null;
     const close = controls.closeMenu;
+    ctx.lobbyScope=profile && profile.id!=='artes'?profile.id:null;
     tools = mountMuseumTools(browser, stations, {notice,close,openRooms,project:snapshot.project});
     enter(0);
     const modules=mountHallModules(browser,{
-      initial:profile,travel,controls,stations,notice,go,names,openPhotos,visitInterior,openCloud,
+      initial:profile,travel,controls,stations,notice,go,names,openRooms,openPhotos,visitInterior,openCloud,
       blocked:()=>stopped||loading||!!scan,pose:()=>pose(0)
     });
     if(modules.profile)pose(0);

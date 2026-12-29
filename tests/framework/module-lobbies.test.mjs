@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runSectorExample} from '../../apps/sector-demo/index.mjs';
 import {sectorModules} from '../../modules/catalog.js';
-import {destinations,lobbies,lobbyFor,hallId} from '../../modules/lobbies.js';
+import {stationSlots,destinations,lobbies,lobbyFor,hallId} from '../../modules/lobbies.js';
 import {createWelcomeNavigation} from '../../apps/public-viewer/WelcomeNavigation.mjs';
 import {PUBLIC_SCENE_IDS} from '../../apps/public-viewer/GalleryData.mjs';
 import {openArtActivity} from '../../packages/tools/collaboration/src/WorkshopActivity.js';
@@ -75,4 +75,18 @@ test('a disabled workshop, observer or cancelled visit cannot create a board',as
   w.editable=true;w.sketchEnabled=false;await assert.rejects(openArtActivity(w,portrait));
   w.sketchEnabled=true;await openArtActivity(w,portrait,()=>false);
   assert.deepEqual(w.items,[]);
+});
+
+test('physical doors and plinths keep their destinations across feature changes',()=>{
+  const ids=(profile,options)=>stationSlots(lobbyFor(profile),options).map(item=>item?.id);
+  assert.deepEqual(ids('artes'),['retrato','angel','paisaje']);
+  assert.deepEqual(ids('turismo'),['galeria','plaza','interior']);
+  assert.deepEqual(ids('industria'),['bodega','medicion','web']);
+  assert.deepEqual(ids('industria',{meter:false}),['bodega',undefined,'web']);
+  assert.deepEqual(ids('turismo',{tour360:false}),[undefined,undefined,undefined]);
+  for(const item of lobbies){
+    assert.ok(item.heading&&item.subtitle);
+    assert.equal(item.guide.length,3);
+    assert.ok(ids(item.id).every(Boolean));
+  }
 });

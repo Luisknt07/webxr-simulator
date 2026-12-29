@@ -1,0 +1,73 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {randomBytes}=require('node:crypto');
+const {startFixture,withBrowser,request,completeAvatarOnboarding,isolateDemoVideo}=require('./workspace-production.cjs');
+
+async function run(){
+ const password='Meet-'+randomBytes(18).toString('hex');
+ const fixture=await startFixture(password,{httpLoopback:true,voice:{enabled:false,key:''}});
+ const report={exceptions:[],consoleErrors:[],responses:[],failedRequests:[],screenshots:[]};
+ fixture.renderBackend=process.env.STUDIO_QA_ANGLE||'d3d11';
+ const moduleId=process.argv[2]||'industria';
+ async function visit(b,invitation){
+   await isolateDemoVideo(b);
+   const url=fixture.origin+'/play?'+(invitation?'room='+invitation:'scene=original-hall&panel=rooms&lobby='+moduleId);
+   await b.send('Page.navigate',{url});
+   await b.until(()=>b.evaluate('!!document.getElementById("login")'),'Inicio de sesión',20000);
+   await b.call((username,password)=>{
+    const f=document.getElementById('login');f.elements.username.value=username;f.elements.password.value=password;f.requestSubmit();
+   },invitation?'qa_meeting_guest':'qa_production_owner',password);
+   await b.until(()=>b.evaluate('!!window.context?.studio&&!context.editor.initializing&&!context.editor.loadingProject'),'No se abrió Hello',40000);
+   await b.evaluate('context.studio.ready');
+   if(!invitation){
+     await completeAvatarOnboarding(b);
+     await b.until(()=>b.evaluate('!!document.querySelector("[data-room-create]")'),'Panel grupal',15000);
+     const before=await b.call(()=>[context.meetingModule,context.editor.currentProject?.catalogOriginal?.sceneId,context.editor.roomId,context.editor.currentProject?.id]);
+     console.log('Vestíbulo',before);assert.equal(before[0],moduleId);
+     await b.evaluate('document.querySelector("[data-room-create]").click()');
+   }
+   await completeAvatarOnboarding(b);
+   await b.until(()=>b.evaluate('!!context.studio.room&&!!context.studio.meeting.joined&&!!context.meetingModule'),'Sin sala compartida',30000);
+   const info=await b.call(()=>{
+      const c=context,s=c.studio,h=c.editorRoots.hall;
+      return {role:s.room.role,module:c.meetingModule,saved:s.meeting.joined,name:s.room.name,id:s.room.id,code:s.room.code,
+       paintings:h.getObjectByName('paintings').visible,xylo:h.getObjectByName('xylophone').visible,
+       portals:s.meeting.slots.map(a=>a?.id),position:c.cameraRig.position.toArray()};
+   });
+   assert.equal(info.module,moduleId);assert.equal(info.saved,moduleId);
+   assert.equal(info.xylo,false);assert.equal(info.paintings,moduleId==='artes');
+   assert.equal(info.portals.length,3);
+   return info;
+ }
+ try{
+  const guest=await request(fixture.origin,'/api/studio/register','POST',{username:'qa_meeting_guest',displayName:'Invitada',password});
+  assert.equal(guest.status,201);
+  await withBrowser(fixture,report,async host=>{
+    const created=await visit(host);assert.equal(created.role,'host');
+    await host.evaluate('context.studio.publishRoom()');
+    await withBrowser(fixture,report,async other=>{
+      const joined=await visit(other,created.code);
+      assert.equal(joined.role,'participant');assert.equal(joined.id,created.id);
+      assert.deepEqual(joined.portals,created.portals);
+      assert.notDeepEqual(joined.position,created.position);
+      await host.until(()=>host.evaluate('context.studio.room.participants.length===2'),'No se unió el participante',15000);
+      if(moduleId==='industria'){
+        await other.evaluate('context.studio.meeting.visit("medicion")');
+        assert.equal(await other.evaluate('context.studio.workshop.mode'),'distance');
+      }
+      if(moduleId==='turismo'){
+        await other.evaluate('context.studio.meeting.visit("museum")');
+        await other.until(()=>other.evaluate('context.panoramaTour.active'),'Sin panorama',15000);
+      }
+      if(moduleId==='artes'){
+        await host.evaluate('context.studio.meeting.visit("retrato")');
+        await other.until(()=>other.evaluate('context.studio.workshop.items.some(i=>i.canvasFormat==="portrait")'),'El lienzo no llegó al grupo',15000);
+      }
+      console.log('Anfitrión e invitada · '+created.name+' · '+joined.portals.join(', '));
+    });
+  });
+  assert.deepEqual(report.exceptions,[]);
+ }catch(error){console.error(JSON.stringify({exceptions:report.exceptions.slice(-2),console:report.consoleErrors.slice(-3),failed:report.failedRequests.slice(-2)}));throw error;}
+ finally{await fixture.close();}
+}
+if(require.main===module)run().catch(error=>{console.error(error);process.exitCode=1;});

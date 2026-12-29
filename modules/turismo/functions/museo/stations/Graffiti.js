@@ -382,7 +382,7 @@ export function execute(ctx, delta, time) {
   if (!binding) return;
   const config = nativeBehavior(wall, 'graffiti');
   const component = binding.entity.getMutableComponent(BoundingBox);
-  if (!config) { component.min.set(Infinity, Infinity, Infinity); component.max.set(-Infinity, -Infinity, -Infinity); return; }
+  if (!config || !wall.visible) { component.min.set(Infinity, Infinity, Infinity); component.max.set(-Infinity, -Infinity, -Infinity); return; }
   wall.updateWorldMatrix(true, false);
   const deltaMatrix = wall.matrixWorld.clone().multiply(new THREE.Matrix4().getInverse(binding.originalWorldMatrix));
   const box = binding.originalBox.clone().applyMatrix4(deltaMatrix).expandByScalar(Math.max(0, config.distance - 1));

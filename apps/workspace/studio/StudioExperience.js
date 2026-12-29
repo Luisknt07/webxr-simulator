@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import SharedLobby from './SharedLobby.js';
 import playRoutes from '../PlayRoute.cjs';
 import StudioClient, {StudioRoomConnection} from './StudioClient.js';
 import StudioTools from '../../../modules/logistica-industrial/integrations/StudioTools.js';
@@ -48,6 +49,7 @@ function select(parent, label, options, value) { const row = el('label', label, 
 export default class StudioExperience {
   constructor(editor, vrButton) {
     this.editor = editor; this.ctx = editor.ctx; this.client = new StudioClient(); this.ctx.studio = this;
+    this.meeting=new SharedLobby(this);
     this.client.onSessionChange = error => this.invalidateAccount(error);
     editor.projectClient.identityProvider = () => this.client.user && this.client.user.id;
     editor.projectClient.onSessionChange = error => this.invalidateAccount(error);
@@ -104,7 +106,7 @@ export default class StudioExperience {
     window.addEventListener('pagehide', () => { this.facilityBoard.dispose(); this.facilityPanel?.dispose(); }, {once: true});
     this.localDriverAvatar=new LocalDriverAvatar(this.ctx);
     this.sceneDrone=createSceneDrone(this.ctx);
-    window.addEventListener('pagehide',()=>{this.localDriverAvatar.dispose();this.sceneDrone.dispose();this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
+    window.addEventListener('pagehide',()=>{this.localDriverAvatar.dispose();this.sceneDrone.dispose();this.meeting.dispose();this.roomMedia.dispose();this.roomPresentation.dispose();this.workshop.dispose();this.workshopBrowserSurface.dispose();if(this.wristConsole)this.wristConsole.dispose();if(this.workshopBanner)this.workshopBanner.dispose();if(this.sessionDock)this.sessionDock.dispose();});
     this.immersiveMenu = new ImmersiveStudioMenu(this);this.wristConsole=new XRWristConsole(this);
     this.missionOverlay = new VehicleMissionOverlay();
     this.refreshGuide = () => {
@@ -737,6 +739,8 @@ export default class StudioExperience {
     el('p','Crea una sesión o entra con una invitación. Configurarás tu avatar antes de conectar.',content,'studio-muted');
     const create=el('section',undefined,content,'studio-card');el('h2','Crear una sesión',create);
     const practice=this.practiceRoomSource();
+    const lobby=this.meeting?.current();
+    if(lobby)el('p','Punto de encuentro · '+lobby.name+'. Tus invitados entrarán en esta sala.',create,'studio-muted');
     el('strong',practice?this.practiceCampaign.activeManifest().practiceId+' · práctica actual':this.editor.currentProject?.name||'Abre un escenario para comenzar',create);
     el('p','Tú serás el creador y controlarás la simulación. Las salas del catálogo no consumen tu límite de proyectos.',create,'studio-muted');
     const start=button(create,'Crear sala con este escenario',()=>this.prepareRoomEntry(()=>this.createSharedRoom()),'studio-primary');start.disabled=(!this.editor.currentProject&&!this.editor.dirty&&!practice)||!!this.editor.active;start.dataset.roomCreate='';
@@ -810,7 +814,9 @@ export default class StudioExperience {
     const projectRevision = source ? project.access.sourceRevision : project?.id ? project.revision : project?.catalogView?.revision;
     if (!projectId || !projectRevision) throw Error('Guarda el escenario antes de crear una sala.');
     const version = editor.changeVersion, state = this.captureExecution(false, {catalog:true});
-    const room = await this.client.createRoom({name:project.name.slice(0,100), projectId, projectRevision, roomId, state});
+    const lobby=this.meeting?.current();
+    if(lobby)state.lobby=lobby.id;
+    const room = await this.client.createRoom({name:(lobby?.name||project.name).slice(0,100), projectId, projectRevision, roomId, state});
     assertContext();
     if (editor.changeVersion !== version) throw Error('El escenario cambió mientras se creaba la sala. La sesión anterior queda en Mis sesiones recientes.');
     await this.attachRoom(room);
@@ -822,11 +828,13 @@ export default class StudioExperience {
     else this.demoStockRepairs = null;
     this.room = room; this.roomRevision = room.revision; this.editor.simulationPaused = room.role === 'host' ? !!room.state.paused : true; this.appliedEvents = new Set();
     if(this.roomVisuals)this.roomVisuals.clear();
+    this.meeting?.connect(room);
     this.connection.connect(room); this.lastPublish = performance.now(); this.editor.toast('Sala conectada · ' + room.code);
     if(this.roomMedia)this.roomMediaReady=this.roomMedia.connect(room);
     if(room.state?.practice&&new URL(window.location).pathname==='/play')history.replaceState(null,'','/play?room='+encodeURIComponent(room.code));
   }
   async leaveRoom(notify=true) {
+    this.meeting?.dispose();
     if(this.chatView){this.chatView.root.textContent='';this.chatView=null;}
     if(this.roomMedia)this.roomMedia.disconnect();if(this.immersiveMenu?.fields)this.immersiveMenu.fields.message='';this.roomVisuals?.clear();if(this.roomPresentation)this.roomPresentation.clear(); if (this.sharedGrabs) this.sharedGrabs.detach(); if (this.presentation) this.presentation.clear();try{if(notify)await this.connection.leave();else this.connection.stop();}finally{this.room = null;this.roomError=null; this.roomRevision = 0; this.pendingRoomState = null; this.editor.simulationPaused = false; this.avatars.forEach(avatar => { if (avatar.parent) avatar.parent.remove(avatar); avatar.userData.dispose(); }); this.avatars.clear();if(this.sessionDock)this.sessionDock.update();} }
   async exitRoom(){
@@ -1007,6 +1015,7 @@ export default class StudioExperience {
   updateLocalDriver() {this.localDriverAvatar?.update(this.client.user,performance.now());}
 
   tick(frame) {
+    this.meeting?.tick();
     if(this.room)captureXRBody(this.ctx,frame);
     if(this.roomPresentation)this.roomPresentation.tick();
     if(this.workshop)this.workshop.tick();if(this.wristConsole)this.wristConsole.tick();if(this.workshopBanner)this.workshopBanner.update();

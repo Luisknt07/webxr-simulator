@@ -659,6 +659,8 @@ class StudioService {
         if(data.state!==undefined&&!plain(data.state))fail(400,'Se esperaba un objeto JSON.');
         const payload = {...data.state}; delete payload.practice;
         if(practice)payload.practice=practice;
+        if(payload.lobby!==undefined && (practice || sceneId!=='hall' || !['artes','industria','turismo'].includes(payload.lobby)))
+          fail(400,'El módulo no corresponde a esta sala.');
         const state = object(payload);
         this.access.checkQuota(user.id, Buffer.byteLength(state));
         const roomId = randomUUID(), code = randomBytes(6).toString('hex').toUpperCase();
@@ -784,7 +786,11 @@ class StudioService {
           if(!plain(data.state))fail(400,'Se esperaba un objeto JSON.');
           const incoming = {...data.state};delete incoming.practice;
           if(member.role !== 'host') fail(403, 'Solo el anfitrión puede guardar el estado compartido.', 'host_required');
-          const practice=JSON.parse(room.state).practice;if(practice)incoming.practice=practice;
+          const {practice,lobby}=JSON.parse(room.state);
+          if(practice)incoming.practice=practice;
+          // Host updates carry simulation deltas, not a new room identity.
+          delete incoming.lobby;
+          if(lobby)incoming.lobby=lobby;
           const state = object(incoming);
           this.db.exec('BEGIN IMMEDIATE');
           let sequence;

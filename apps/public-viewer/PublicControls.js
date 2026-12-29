@@ -199,6 +199,7 @@ export function mountPublicControls(browser, {
     byId('menu-sketch').hidden = museum || !w.sketchEnabled;
     if (museum) {
       const profile=ctx.hallModules?.profile;
+      if(profile && profile.id!=='artes')artwork.hidden=pen3d.hidden=true;
       const hideTour=ctx.sceneFeatures?.tour360===false || !!profile && profile.id!=='turismo';
       byId('menu-atelier').hidden=byId('menu-apartment').hidden=byId('menu-photos').hidden=byId('menu-cloud').hidden=hideTour;
       byId('menu-interior').hidden=ctx.room!==0 || hideTour;
@@ -211,7 +212,9 @@ export function mountPublicControls(browser, {
         : linked ? 'El taller guarda los dibujos y las medidas en esta sala. Pulsa Vista para volver.'
           : profile ? 'Elige un portal de '+profile.name+' o una herramienta compartida.' : 'Elige una herramienta o explora las puertas y las esferas.';
       for (const button of destinations.querySelectorAll('[data-station]')) {
-        button.hidden = button.dataset.station==='board' ? !w.sketchEnabled : linked;
+        const key=button.dataset.station;
+        button.hidden=key==='board' ? !w.sketchEnabled : linked ||
+          !!profile && (key==='music' || key==='paint' && profile.id!=='artes');
       }
       destinations.parentElement.hidden = !destinations.querySelector('button:not([hidden])');
     }

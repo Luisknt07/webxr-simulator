@@ -200,7 +200,7 @@ export default class RoomWorkshop{
   this.facilityOffset = layout?.workshopOffset();
   this.view?.sync(this.items, true);
  }
- key(){const s=this.studio;return s.room?'room:'+s.room.id:'local:'+(s.client.user&&s.client.user.id||'guest')+':'+(s.editor.currentProject&&s.editor.currentProject.id||'scene')+':'+s.editor.roomId;}
+ key(){const s=this.studio;return s.room?'room:'+s.room.id:'local:'+(s.client.user&&s.client.user.id||'guest')+':'+(s.editor.currentProject&&s.editor.currentProject.id||'scene')+':'+s.editor.roomId+(s.editor.roomId==='hall'&&s.ctx.lobbyScope?':'+s.ctx.lobbyScope:'');}
  syncContext(){
   const key = this.key();
   if (key === this.contextKey) return;

@@ -97,6 +97,7 @@ export default class ProjectPanoramas {
     if(!this.ctx.studio.room||this.ctx.editor.transientPractice)return false;
     if(tour.gallery.some(s=>s.id===room))return true;
     if(room!=='hall')return false;
+    if(this.ctx.meetingModule)return this.ctx.meetingModule==='turismo';
     const portals=new Set();
     this.ctx.editorRoots.hall?.traverseVisible(o=>{
       if(o.userData.panoId&&nativeBehavior(o,'portal')?.room===o.userData.panoId)portals.add(o.userData.panoId);
@@ -188,9 +189,9 @@ export default class ProjectPanoramas {
     const authored=level?.tour360;
     if(this.scan!==level?.pointCloud){this.viewer?.close();this.scan=level?.pointCloud;}
     const session=ctx.studio.room?.id;
-    if(room!==this.room||session!==this.session||this.version!==editor.projectGeneration||authored!==this.authored){
+    if(room!==this.room||session!==this.session||ctx.meetingModule!==this.meetingModule||this.version!==editor.projectGeneration||authored!==this.authored){
       this.gallery=!!(room&&!authored&&this.hasGallery(room));
-      this.session=session;this.authored=authored;
+      this.session=session;this.authored=authored;this.meetingModule=ctx.meetingModule;
     }
     const stops=authored||(this.gallery?museumTour:null);
     const index=tour.gallery.findIndex(s=>s.id===room);

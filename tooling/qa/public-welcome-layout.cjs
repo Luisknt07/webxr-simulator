@@ -16,14 +16,14 @@ async function run({baseline=false}={}){
  try{assert.equal((await request(f.origin,'/welcome.css')).sha256,report.cssSha256);
  for(const [mode,url]of [['server',f.origin+'/'],...baseline?[]:[['static','http://127.0.0.1:'+staticServer.address().port+'/webxr-simulator/']]])await withBrowser(f,report,async b=>{
   await b.send('Page.navigate',{url});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Home unavailable.');
-  if(!baseline)await b.until(()=>b.call(()=>['original-hall','vr-robot-dispatch'].every((id,i)=>{
+  if(!baseline)await b.until(()=>b.call(()=>['vr-robot-dispatch','original-hall','original-panorama1'].every((id,i)=>{
     const preview=document.querySelectorAll('.welcome-demos img')[i];
-    return preview?.naturalWidth>0&&preview.src.endsWith('/previews/'+id+'.png?v='+window.SMARTTWIN_PUBLIC_VIEWER_CONFIG.previewVersions[id]);
-  })),'The two home previews must match the published scenes in order.');
+    return preview?.naturalWidth>0&&new URL(preview.src).pathname.endsWith('/previews/'+id+'.png')&&(!window.SMARTTWIN_PUBLIC_VIEWER_CONFIG.previewVersions[id]||new URL(preview.src).searchParams.get('v')===window.SMARTTWIN_PUBLIC_VIEWER_CONFIG.previewVersions[id]);
+  })),'Each module must load its own preview.');
   for(const [width,height]of [[2560,1380],[1920,1080],[1440,900],[1366,768],[1280,720],[1024,768],[768,1024],[650,900],[390,844],[360,640],[320,568],[844,390],[568,320]]){
    await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<1000});await b.evaluate('scrollTo(0,0)');
    const layout=await b.call(()=>{
-    const selectors=['.viewer-header','.viewer-brand','#workspace-link','.welcome-content','.welcome-panel','.welcome-intro','.welcome-start','#welcome-title','.welcome-entry-options','#explore-demo','#explore-warehouse','#explore-scanner','#explore-scenes','#editor-access','.welcome-domains','.welcome-guide','.welcome-steps'];
+    const selectors=['.viewer-header','.viewer-brand','#workspace-link','.welcome-content','.welcome-panel','.welcome-intro','.welcome-start','#welcome-title','.welcome-entry-options','#explore-industria','#explore-artes','#explore-turismo','#explore-demo','#explore-warehouse','#explore-scanner','#explore-scenes','#editor-access','.welcome-domains','.welcome-guide','.welcome-steps'];
     const rows=selectors.map(selector=>{const e=document.querySelector(selector),r=e.getBoundingClientRect();return{selector,x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth};});
     const clipped=[...document.querySelectorAll('#welcome h1,#welcome p,#welcome button,#welcome a,#welcome .welcome-entry-copy,#welcome .welcome-entry-badge,.viewer-header a')].map(e=>{const r=e.getBoundingClientRect();return{selector:e.id||e.className,x:r.x,right:r.right,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth};}).filter(r=>r.right>innerWidth+1||r.x<-1||r.scrollWidth>r.clientWidth+1);
     const brand=document.querySelector('.viewer-brand').getBoundingClientRect(),access=document.querySelector('#workspace-link').getBoundingClientRect(),header=document.querySelector('.viewer-header').getBoundingClientRect(),hero=document.querySelector('.welcome-content').getBoundingClientRect();
@@ -31,7 +31,7 @@ async function run({baseline=false}={}){
    });layout.mode=mode;report.layouts.push(layout);
    if([2560,1920,1440,1366,390,320,844].includes(width)){const file=path.join(OUT,(baseline?'before-':mode==='static'?'static-':'home-')+width+'.png'),png=await b.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);}
    if(!baseline){assert(layout.scrollWidth<=width+1,'Horizontal page overflow '+width);assert.deepEqual(layout.clipped,[],'Clipped home content '+width);assert(!layout.headerOverlap,'Header actions overlap the brand '+width);assert.equal(layout.canvases,0);assert(layout.heroTop>=layout.headerBottom-1,'The home content must start below the header.');if(width>=1000&&height>=700)assert(layout.scrollHeight<=height+1,'The desktop home must fit vertically '+width);
-    for(const selector of ['#explore-demo','#explore-warehouse','#explore-scanner']){
+    for(const selector of ['#explore-industria','#explore-artes','#explore-turismo','#explore-demo','#explore-warehouse','#explore-scanner']){
      const card=layout.rows.find(row=>row.selector===selector);
      assert(card.width>=44&&card.height>=44&&card.y>=layout.headerBottom&&card.bottom<=height,selector+' must be visible without scrolling at '+width+'x'+height);
     }

@@ -186,15 +186,30 @@ body.welcome-open{display:flex;flex-direction:column;min-height:100svh;overflow:
 }
 
 /* Sector entrances share the public hall and its asset budget. */
-.module-entries{display:flex;grid-column:1/-1;gap:8px;min-width:0}
-.module-entries button:not([hidden]){display:flex;align-items:center;justify-content:center;flex:1;min-width:0;gap:8px;min-height:50px;white-space:normal;text-wrap:balance;padding:8px 5px;border-radius:12px;background:#103b46;color:#ecfffe;border:1px solid #568789;font-size:14px;font-weight:600;line-height:1.18}
-.module-entries svg{width:23px;height:23px;fill:none;stroke:#8df1dc;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex:none}
-#explore-artes{background:#473434;border-color:#b98466;color:#fff0dd}
-#explore-artes svg{stroke:#ffc98c}
-.module-entries button:is(:hover,:focus-visible){outline:2px solid #8ff9e3;outline-offset:1px}
-@media(max-width:600px){
- .module-entries{gap:5px}
- .module-entries button:not([hidden]){flex-direction:column;gap:3px;font-size:12px;min-height:69px;padding:6px}
+.welcome-demos.module-entries{display:flex;gap:10px;order:-3;align-items:stretch;min-width:0}
+.module-entries button:not([hidden]){display:flex;flex-direction:column;justify-content:flex-start;flex:1;min-width:0;text-align:left;white-space:normal;padding:0 0 15px;overflow:hidden;border-radius:15px;background:#06343e;border:1px solid #54878c;color:#fff;line-height:1.22;transition:border-color .18s,background .18s}
+.module-entries img{display:block;width:100%;height:clamp(100px,18svh,195px);object-fit:cover}
+.module-entries strong,.module-entries span{padding-inline:13px}
+.module-entries strong{font-size:clamp(16px,1.29vw,20px);margin:14px 0 5px;text-wrap:balance}
+.module-entries span{font-size:13px;color:#badcdc}
+.module-entries button:is(:hover,:focus-visible){border-color:#63f6df;background:#0b4950}
+.home-shortcuts{grid-column:1/-1;display:flex;gap:7px;order:-2}
+.home-shortcuts :is(button,#explore-scanner){display:flex;align-items:center;justify-content:center;flex:1;min-width:0;min-height:45px;border-radius:11px;border:1px solid #537f84;background:#032e37cd;color:#bcf3eb;text-decoration:none;font-size:14px;font-weight:600;line-height:1.16;text-align:center;white-space:normal;padding:6px}
+.home-shortcuts :is(button,#explore-scanner):is(:hover,:focus-visible){background:#0f4c55;color:white}
+.welcome-steps li>span{font-size:23px;font-weight:600}
+@media(max-width:750px){
+ .welcome-demos.module-entries{gap:5px}
+ .welcome-demos.module-entries button:not([hidden]){padding:0 0 10px;border-radius:10px}
+ .module-entries strong{font-size:14px;margin:8px 0 0;padding-inline:7px}
+ .module-entries img{height:clamp(70px,12svh,124px)}
+ .module-entries span{display:none}
+ .home-shortcuts :is(button,#explore-scanner){font-size:12px}
+}
+@media(max-height:500px){
+ .module-entries img{height:56px}
+ .module-entries span{display:none}
+ .module-entries strong{font-size:14px;margin:6px 0 0}
+ .welcome-demos.module-entries button:not([hidden]){padding:0 0 7px}
 }
 .lobby-nav,.lobby-return{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%)}
 .lobby-nav>button,.lobby-return{font-weight:650;font-size:15px;border:1px solid #99daccab;border-radius:30px;box-shadow:0 4px 16px #001a2245;background:#082b34eb;padding:9px 21px;color:#f0fffc;min-height:44px;white-space:nowrap}

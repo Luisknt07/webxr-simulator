@@ -46,9 +46,8 @@ async function run(){
       },selector));
       const portal=async id=>click(await b.call(key=>{
         const c=smartTwinViewer.context;
-        const group=c.editorRoots.hall.getObjectByName('Actividades del módulo');
-        const panel=group.children.find(o=>o.userData.destination===key);
-        if(!group.visible || !panel)throw Error('Portal oculto '+key);
+        const panel=c.raycontrol.states['module-portals'].colliderMesh.find(o=>o.userData.destination===key);
+        if(!panel?.visible||!panel.isMesh||!panel.material.uniforms?.tex||panel.userData.panoId==null)throw Error('Falta esfera nativa '+key);
         const p=panel.getWorldPosition(c.camera.position.clone()).project(c.camera);
         return [(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];
       },id));
@@ -69,6 +68,36 @@ async function run(){
       await wait('!!window.smartTwinGallery');
       await ui('#explore-artes');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
+      const checkHall=async(id,art)=>{
+        await wait('window.smartTwinViewer?.getStats().moduleId==="'+id+'"');
+        assert(await b.call(showArt=>{
+          const c=smartTwinViewer.context,root=c.editorRoots.hall,show=name=>root.getObjectByName(name)?.visible;
+          const states=c.raycontrol.currentStates.map(s=>s.name);
+          return show('paintings')===showArt && show('graffiti')===showArt && !show('xylophone') &&
+            !show('xylostick-left')&&!show('xylostick-right')&&!show('foxr')&&
+            !!show('Punto de encuentro')&&!states.some(k=>['doors','panoballs'].includes(k))&&
+            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>/^door/.test(m.name)).length===3;
+        },art),id);
+      };
+      await checkHall('artes',true);
+      async function target(name,approach=false){
+        if(approach){
+          await b.call(()=>{
+            const c=smartTwinViewer.context;
+            c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);
+          });
+          await delay(250);
+        }
+        await click(await b.call(name=>{
+          const c=smartTwinViewer.context,m=c.editorRoots.hall.getObjectByName(name);
+          const q=m.getWorldPosition(c.camera.position.clone()).project(c.camera);
+          return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+        },name));
+      }
+      await target('Sala grupal');
+      await wait('document.querySelector("#workspace-access")?.open');
+      await ui('#workspace-access button');
+      await target('doorC',true);await check('retrato','draw');await back();
       await portal('retrato');await check('retrato','draw');
       await click([795,410]);
       const count=await b.evaluate('smartTwinViewer.context.workshop.items.length');
@@ -80,11 +109,11 @@ async function run(){
       await back();await size(390,844,true);
       await portal('angel');await check('angel','pen3d');
       assert(await b.evaluate('smartTwinViewer.context.workshop.surfaceMode && smartTwinViewer.context.room===2'));
-      await back();await choose('turismo');await portal('galeria');
+      await back();await choose('turismo');await checkHall('turismo',false);await portal('galeria');
       await wait('smartTwinViewer.context.panoramaTour.active');
       await b.call(()=>smartTwinViewer.context.panoramaTour.exit());
       await wait('smartTwinViewer.context.room===0 && !smartTwinViewer.context.panoramaTour.active');
-      await size(1600,825);await choose('industria');
+      await size(1600,825);await choose('industria');await checkHall('industria',false);
       await portal('medicion');await check('medicion','distance');
       await back();await portal('web');await check('web','select');await back();
       await portal('bodega');
@@ -92,7 +121,7 @@ async function run(){
       await ui('.lobby-return');
       await wait('window.smartTwinViewer?.getStats().moduleId==="industria" && document.body.classList.contains("ready")');
       await choose('hall');
-      assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && !smartTwinViewer.context.editorRoots.hall.getObjectByName("Actividades del módulo").visible'));
+      assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("paintings").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("Portal panorámico 1").visible'));
     });
     assert.deepEqual(report.exceptions,[]);
     console.log('OK · Artes, Turismo, Industria y vuelta a Hello');

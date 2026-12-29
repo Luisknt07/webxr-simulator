@@ -15,6 +15,11 @@ export const lobbies = Object.freeze([arts,tourism,industry].map(profile=>Object
 export function lobbyFor(id, features={}) {
   return lobbies.find(p=>p.id===id && (!p.feature || features?.[p.feature]!==false));
 }
+// Keep a pedestal tied to its activity when a tool is disabled.
+export function stationSlots(profile, features={}) {
+  const allowed=destinations(profile,features);
+  return profile?.stations.map(id=>allowed.find(row=>row.id===id)) || [];
+}
 export function destinations(profile, features={}) {
   if (!profile || !lobbyFor(profile.id,features)) return [];
   const rows=[...profile.activities,...sharedStations];
