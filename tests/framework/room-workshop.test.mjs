@@ -854,6 +854,7 @@ test('board undo removes every part of a gesture and the eraser follows the inpu
   await w.queue;
   assert.deepEqual(w.items.filter(item=>item.boardId===id).map(item=>item.points),[[[-.4,0,0]],[[.4,0,0]]]);
   w.stationAction('erase',id);
+  w.eraser.whole=true;
   aim(-.4);w.press(controller);await w.gesture.erasing;
   aim(.4);w.tick();await w.gesture.erasing;
   await w.release(controller);
@@ -1060,10 +1061,82 @@ test('Sketch preserves geometric figures, notes, styles and positions through lo
   assert.equal(saved[0].color,'#ffb4cd');assert.equal(saved[0].points[0][0],.51);
   await w.clearBoard(id);await w.send('restore-local-drawings',{drawings:saved});
   assert.equal(w.items.find(i=>i.shape==='note').label,'Zona B');
-  w.setMode('erase');aim(.66);w.press(f.controller);await w.queue;
+  w.setMode('erase');w.eraser.whole=true;aim(.66);w.press(f.controller);await w.queue;
   assert.equal(w.captureDrawings().length,0);
  }finally{w.dispose();}
 });
+test('rubbing is local, survives a copy, and undoes all eraser packets without deleting the original line',async()=>{
+ const f=fixture(),{w,controller}=f;
+ try{
+  const {id}=await w.create('board');
+  const aim=x=>{controller.position.x=x;f.scene.updateMatrixWorld(true);};
+  w.stationAction('draw',id);w.blend='multiply';w.setShape('line');
+  aim(-.4);w.press(controller);aim(.4);await w.release(controller);await w.queue;
+  const original=w.captureDrawings()[0];
+  assert.equal(original.blend,'multiply');
+  w.useEraser();assert.equal(w.eraser.whole,false);
+  aim(-.01);w.press(controller);w.adjustTip(1);aim(.01);w.tick();aim(.02);w.tick();
+  w.gesture.lastCommit-=600;aim(.03);w.tick();await w.release(controller);await w.queue;
+  const [line,...masks]=w.captureDrawings();
+  assert.deepEqual(original,line);
+  assert.equal(masks.length,2);
+  for(const mask of masks){
+   assert.equal(mask.brush,'eraser');assert.equal(mask.shape,'free');
+   assert.equal(mask.hardness,.45);assert.equal(mask.strokeGroup,masks[0].strokeGroup);
+   assert.equal(schema.savedItem(mask).opacity,.55);
+  }
+  assert(masks[0].widths.at(-1)<masks[0].width);
+  const saved=w.captureDrawings();await w.clearBoard(id);
+  await w.send('restore-local-drawings',{drawings:saved});
+  await w.undoInk();assert.equal(w.captureDrawings().length,1);
+  assert.deepEqual(w.captureDrawings()[0].points,original.points);
+ }finally{w.dispose();}
+});
+
+test('the sculpture eraser masks older paint on one object and preserves a new overpaint',async()=>{
+ const {w,root}=fixture();
+ try{
+  const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshStandardMaterial());
+  root.add(mesh);
+  const ray=x=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
+  const dot=async x=>{await w.pointerStroke(null,ray(x),{pointerType:'mouse'},true).end(false);await w.queue;w.tick();};
+  w.setMode('pen3d');w.finish='metal';w.detail=.85;
+  await dot(0);await dot(.1);
+  const [a,b]=w.captureDrawings();
+  const mat=s=>w.view.nodes.get(s.id).node.children[0].material;
+  assert.equal(a.finish,'metal');assert.equal(mat(a).uniforms.detail.value,.85);
+  w.useEraser();assert(w.erasing&&w.surfacePainting);
+  await dot(0);
+  const mask=w.captureDrawings()[2];
+  assert.equal(mask.surface,a.surface);assert.equal(mask.brush,'eraser');
+  assert.equal(mat(a).uniforms.rubCount.value,1);
+  assert.equal(mat(b).uniforms.rubCount.value,0);
+  const {surfacePatch}=require('../../packages/tools/collaboration/src/SurfaceInk.js');
+  const baked=surfacePatch(mesh,a,'finish',[mask]);
+  assert.equal(baked.material.uniforms.rubCount.value,1);
+  assert.equal(baked.material.defines.BAKE_FINISH,1);
+  baked.material.dispose();baked.geometry.dispose();
+  w.setBrush('marker');await dot(0);
+  assert.equal(mat(w.captureDrawings()[3]).uniforms.rubCount.value,0);
+  await w.undoInk();await w.undoInk();w.tick();
+  assert.equal(mat(a).uniforms.rubs.value,null);
+  w.useEraser();w.eraser.whole=true;await dot(0);
+  assert.deepEqual(w.captureDrawings().map(s=>s.id),[b.id]);
+ }finally{w.dispose();}
+});
+
+test('validate eraser, blending and material inputs for room and saved copies',()=>{
+ const e={kind:'stroke',brush:'eraser',shape:'free',line:'solid',points:[[0,0,0]],width:.12,hardness:0,opacity:.25,boardId:'b'};
+ assert.equal(schema.item(e).width,.12);
+ for(const overrides of [{hardness:-1},{hardness:1.01},{hardness:NaN},{width:.121},{blend:'multiply'},{shape:'line'},{boardId:undefined,points:[[0,0,0],[0,.1,0]]},
+  {brush:'marker',width:.01,blend:'copy'},{brush:'marker',width:.01,finish:'metal',detail:.4}]){
+   assert.throws(()=>schema.item({...e,...overrides}));
+ }
+ const s={...e,brush:'oil',width:.01,boardId:undefined,surface:'ink-1234',faces:[0],finish:'patina',detail:.65};
+ assert.equal(schema.item(s).detail,.65);
+ for(const overrides of [{detail:NaN},{finish:'__proto__'},{blend:'screen'}])assert.throws(()=>schema.item({...s,...overrides}));
+});
+
 test('freehand board curves keep the first and last point and avoid rounding geometric edges',()=>{
  const {paintStroke}=require('../../packages/tools/collaboration/src/SketchRender.js');
  const lines=[],curves=[];

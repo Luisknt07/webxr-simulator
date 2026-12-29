@@ -25,6 +25,8 @@ export default class RoomWorkshop{
   try{this.storage=options.storage===undefined?globalThis.localStorage:options.storage;}catch(_){this.storage=null;}
   this.guideLabel=options.guideLabel||'Video guía';this.onGuide=options.onGuide;this.onRequestRoom=options.onRequestRoom;
   this.brush='marker';this.shape='free';this.line='solid';this.opacity=1;
+  this.eraser={width:.014,angle:0,opacity:.55,hardness:.45,whole:false};
+  this.finish='tint';this.detail=.7;this.blend='normal';
   this.paper=sketch.papers[0];this.noteText='Nota';
   this.sessionItems = []; this.projectSurfaces = new Map();
   this.items=[];this.revision=-1;this.generation=0;this.mode='select';this.color='#1268b5';this.width=.008;this.grid=.1;this.depth=1;this.points=[];this.moving=new Map();this.visuals=new Map();this.queue=Promise.resolve();this.view=this.dom?new WorkshopView(this):null;this.stateName='room-workshop-'+(++serial);this.raycaster=new THREE.Raycaster();this.state={workshopTool:true,raycaster:false,controller:'both',captureSelect:true,consumeSelect:true,isInputActive:c=>this.gesture?.controller===c||this.meter.path.drag?.controller===c,onSelectStart:(_,c)=>this.press(c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
@@ -71,9 +73,22 @@ export default class RoomWorkshop{
   camera.quaternion.setFromEuler(e);
  }
  get surfacePainting(){return this.mode==='pen3d' && this.surfaceMode!==false;}
+ get erasing(){return this.mode==='erase'||this.surfacePainting&&this.surfaceEraser;}
+ useEraser(surface=this.surfacePainting){
+  if(!surface)return this.setMode('erase');
+  this.setMode('pen3d');
+  this.surfaceMode=true;this.surfaceEraser=true;this.changed();
+ }
+ get inkStyle(){
+  if(this.erasing)return {brush:'eraser',width:this.tipWidth,opacity:this.eraser.opacity,hardness:this.eraser.hardness,
+   line:'solid',shape:'free',ownerId:this.studio.client.user?.id||'local'};
+  if(this.surfacePainting)return {brush:this.brush,width:this.tipWidth,opacity:this.opacity,shape:'free',line:'solid',finish:this.finish,detail:this.detail};
+  return {brush:this.brush,width:this.tipWidth,line:this.line,shape:this.shape,opacity:this.opacity,
+   blend:this.mode==='draw'&&this.blend!=='normal'?this.blend:undefined};
+ }
  setSurfaceMode(enabled){
   if(this.gesture)this.cancel();
-  this.surfaceMode=!!enabled;
+  this.surfaceMode=!!enabled;this.surfaceEraser=false;
   this.changed();
  }
  get editable(){return!this.blocked&&(!this.studio.room||this.studio.room.role!=='observer');}
@@ -533,6 +548,7 @@ export default class RoomWorkshop{
  selected(){return this.items.find(v=>v.id===this.selectedId);}
  setMode(mode){
   if(!this.allowsMode(mode))return;
+  this.surfaceEraser=false;this.pickingColor=false;
   if(this.sketchPanel)this.sketchPanel.exploring=false;
   if((mode==='draw'||mode==='erase') && this.editable){
    const board=this.canDrawBoard(this.selectedId)&&this.view?.nodes.has(this.selectedId)?this.selected():
@@ -615,21 +631,23 @@ export default class RoomWorkshop{
   if (!sample) return;
   const room = this.studio.room, owner = this.studio.client.user?.id;
   const [x,y] = sample.point;
-  let nearest = null, minimum = .06;
+  let nearest = null;
   for (const stroke of this.items) {
    if (stroke.boardId !== gesture.boardId || room && room.hostId !== owner && stroke.ownerId !== owner) continue;
    if(stroke.shape==='note'){
-    if(sketch.insideNote(stroke,sample.point)){nearest=stroke;minimum=0;}
+    if(sketch.insideNote(stroke,sample.point))nearest=stroke;
     continue;
    }
+   if(stroke.brush==='eraser'||nearest?.shape==='note')continue;
    const first = stroke.points[0];
-   let distance = Math.hypot(x-first[0],y-first[1]);
+   const radius=i=>sketch.widthAt(stroke,i)*.5*(stroke.spread?.[i]??sketch.footprint(stroke.brush,stroke.pressure?.[i]));
+   let distance = Math.hypot(x-first[0],y-first[1])-radius(0);
    for (let i=1;i<stroke.points.length;i++) {
     const a=stroke.points[i-1],b=stroke.points[i],dx=b[0]-a[0],dy=b[1]-a[1];
     const t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));
-    distance=Math.min(distance,Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t));
+    distance=Math.min(distance,Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)-radius(i-1)*(1-t)-radius(i)*t);
    }
-   if (distance < minimum) { nearest = stroke; minimum = distance; }
+   if(distance<.002)nearest=stroke;
   }
   if (!nearest) return;
   gesture.erasing = this.send('delete',{id:nearest.id}).catch(error => {
@@ -676,8 +694,17 @@ export default class RoomWorkshop{
 
  // Keyboard edits apply to the next samples, including after a network
  // packet boundary. Shapes in progress have a single editable outline.
- get tipWidth(){return sketch.leanedWidth(this.width,this.ctx.vrMode?0:this.brushTilt);}
+ get tipWidth(){
+  const {width,angle}=this.erasing?this.eraser:{width:this.width,angle:this.brushTilt};
+  return sketch.leanedWidth(width,this.ctx.vrMode?0:angle);
+ }
  adjustTip(key){
+  if(this.erasing){
+   const e=this.eraser;
+   Object.assign(e,sketch.adjustedTip('eraser',e.width,e.angle,key));
+   if(this.gesture?.brush==='eraser')this.gesture.nextWidth=this.tipWidth;
+   return;
+  }
   const tip=sketch.adjustedTip(this.brush,this.width,this.brushTilt,key);
   this.width=tip.width;this.brushTilt=tip.angle;
   const g=this.gesture;
@@ -693,6 +720,7 @@ export default class RoomWorkshop{
  }
  setBrush(brush){
   if(!Object.hasOwn(sketch.brushes,brush))return;
+  this.surfaceEraser=false;this.pickingColor=false;
   this.brush=brush;this.brushTilt=0;
   this.width=sketch.tips[brush]/1000;
   if(this.shape==='note')this.shape='free';
@@ -812,7 +840,7 @@ export default class RoomWorkshop{
   }
   if(this.mode==='select'){const hit=this.hit(controller);if(hit){this.selectedId=this.idAt(hit.object);this.changed();}return;}if(this.gesture)return;
   if(this.meter.active)return this.meter.press(controller);
-  if(this.mode==='erase'){
+  if(this.mode==='erase'&&this.eraser.whole){
    const sample=this.point(controller);
    if(sample){this.selectedId=sample.boardId;this.gesture={controller,boardId:sample.boardId,erase:true};this.eraseBoardAt(this.gesture);}
    return;
@@ -822,24 +850,37 @@ export default class RoomWorkshop{
    const hit=this.surfaceHit(controller,true);
    if(!hit)return;
    this.art.target=hit.id;
+   if(this.erasing&&this.eraser.whole){
+    this.gesture={controller,erase:true,surface:hit.id};
+    this.view.ink.eraseWhole(this.gesture,hit);
+    return;
+   }
    this.gesture={controller,points:[hit.local],faces:[hit.face],surface:hit.id,contact:hit,
-    strokeGroup:crypto.randomUUID(),color:this.color,width:this.tipWidth,brush:this.brush,
-    opacity:this.opacity,shape:'free',line:'solid',dirty:true,lastCommit:performance.now(),generation:this.generation};
+    strokeGroup:crypto.randomUUID(),color:this.color,...this.inkStyle,
+    dirty:true,lastCommit:performance.now(),generation:this.generation};
    BrushDynamics.begin(this.gesture,hit,this.ctx.vrMode?this.xrTools:null);
    return;
   }
   const sample=this.point(controller);if(!sample)return;
   const boardId = sample.boardId;
   if (boardId) {this.selectedId=boardId;if(this.selected()?.canvasFormat)this.art.target=boardId;}
-  if(this.shape==='note'&&boardId){this.startNote(controller,sample);return;}
+  if(this.pickingColor&&boardId&&!this.erasing){
+   const entry=this.view.nodes.get(boardId),c=entry.node.userData.boardCanvas;
+   const [x,y]=sample.point,[width,height]=entry.item.size||[2.4,1.4];
+   const rgb=c.getContext('2d').getImageData(THREE.Math.clamp((x/width+.5)*c.width,0,c.width-1),
+     THREE.Math.clamp((.5-y/height)*c.height,0,c.height-1),1,1).data;
+   this.color='#'+[...rgb.slice(0,3)].map(n=>n.toString(16).padStart(2,'0')).join('');
+   this.pickingColor=false;this.changed();return;
+  }
+  if(!this.erasing&&this.shape==='note'&&boardId){this.startNote(controller,sample);return;}
   const anchor=boardId?sample.point:sample;
   const q=this.ctx.camera.getWorldQuaternion(new THREE.Quaternion());
   this.gesture={controller,points:[anchor],anchor,boardId,strokeGroup:crypto.randomUUID(),
    right:boardId?undefined:new THREE.Vector3(1,0,0).applyQuaternion(q).toArray(),
    up:boardId?undefined:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray(),
-   brush:this.brush,line:this.line,shape:this.shape,opacity:this.opacity,dirty:true,
-   pressure:controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
-   color:this.color,width:this.tipWidth,lastCommit:performance.now(),generation:this.generation};
+   ...this.inkStyle,dirty:true,
+   pressure:!this.erasing&&controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
+   color:this.color,lastCommit:performance.now(),generation:this.generation};
   BrushDynamics.begin(this.gesture,sample,this.ctx.vrMode?this.xrTools:null);
  }
  releaseLock(gesture){if(gesture.id&&gesture.roomId&&gesture.token)this.studio.client.request('POST','/rooms/'+encodeURIComponent(gesture.roomId)+'/workshop',{action:'release',id:gesture.id,token:gesture.token}).catch(()=>{});}
@@ -932,7 +973,11 @@ export default class RoomWorkshop{
   if(g.points.length>=128||g.points.length>2&&performance.now()-g.lastCommit>400)this.flushStroke(g,true);
  }
  trackInk(g){
-  if(g.erase){this.eraseBoardAt(g);return;}
+  if(g.erase){
+   if(g.surface)this.view.ink.eraseWhole(g,this.surfaceHit(g.controller));
+   else this.eraseBoardAt(g);
+   return;
+  }
   if(!this.sampleStroke(g)){
    if((g.boardId||g.surface) && g.points.length && g.shape==='free'){
     this.flushStroke(g);this.view.previewInk(null);
@@ -953,6 +998,9 @@ export default class RoomWorkshop{
   if(g.surface)g.faces=keepEndpoint?[faces[faces.length-1]]:[];
   if(!points.length||points.length===1&&(!boardId&&!g.surface||seeded))return;
   const item={kind:'stroke',color,width,points,boardId,strokeGroup,brush,shape,line,opacity,pressure,phase,position:[0,0,0],quaternion:[0,0,0,1]};
+  if(brush==='eraser')item.hardness=g.hardness;
+  if(g.finish){item.finish=g.finish;item.detail=g.detail;}
+  if(g.blend)item.blend=g.blend;
   if(spread)item.spread=spread;
   if(widths)item.widths=widths;
   if(g.surface){item.surface=g.surface;item.faces=faces;}

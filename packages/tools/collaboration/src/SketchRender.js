@@ -155,12 +155,47 @@ function mist(d,s,k,xy){
   }
 }
 
+// Rasterize the rubbed area in physical units. Deposit a fixed amount per
+// distance travelled, so coalesced mouse events and XR frames agree.
+export function rubMask(d,s,w,h,size=[2.4,1.4]) {
+  const k=w/size[0],ky=h/size[1],radius=i=>sketch.widthAt(s,i)*k*.5;
+  const xy=([x,y])=>[w*.5+x*k,h*.5-y*ky];
+  const dots=s.points.map(xy);
+  const stamp=(x,y,r,dose)=>{
+    r=Math.max(.36,r);
+    const a=1-Math.pow(1-s.opacity,dose);
+    d.globalAlpha=a;
+    if(d.createRadialGradient&&s.hardness<1){
+      const g=d.createRadialGradient(x,y,r*s.hardness,x,y,r);
+      g.addColorStop(0,'#000');g.addColorStop(.5,'#0008');g.addColorStop(1,'#0000');
+      d.fillStyle=g;d.fillRect(x-r,y-r,r*2,r*2);
+    }else{
+      d.fillStyle='#000';d.beginPath();d.arc(x,y,r,0,Math.PI*2);d.fill();
+    }
+  };
+  d.save();
+  if(dots.length===1)stamp(...dots[0],radius(0),1);
+  let budget=12000;
+  for(let i=1;i<dots.length;i++){
+    const [x,y]=dots[i-1],dx=dots[i][0]-x,dy=dots[i][1]-y;
+    const span=Math.hypot(dx,dy),a=radius(i-1),b=radius(i);
+    const count=Math.min(Math.ceil(budget/(dots.length-i)),Math.max(1,Math.ceil(span/Math.max(.3,Math.min(a,b)*.2))));
+    budget-=count;
+    for(let j=0;j<count;j++){
+      const t=(j+.5)/count,r=a+(b-a)*t;
+      stamp(x+t*dx,y+t*dy,r,span/(count*r*(1+s.hardness)));
+    }
+  }
+  d.restore();
+}
+
 export function paintStroke(d,s,w,h,size=[2.4,1.4]) {
   const k=w/size[0], ky=h/size[1];
   const xy=p=>[w/2+p[0]*k,h/2-p[1]*ky];
   if(s.shape==='note') {note(d,s,...xy(s.points[0]),k);return;}
   const {points}=s,n=points.length;
   d.save?.();
+  if(s.blend)d.globalCompositeOperation=s.blend;
   d.strokeStyle=d.fillStyle=s.color;
   d.lineJoin='round'; d.lineCap=s.brush==='highlight'?'square':'round';
   d.globalAlpha=opacity(s);

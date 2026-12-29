@@ -171,12 +171,20 @@ la paleta para dejar la superficie libre. En RV, apunta a los útiles o abre
 - En **Pintar muro**, pulsa **Sketch** para afinar el color, tamaño e intensidad
   del aerosol. La pintura del muro se guarda aparte de los trazos de la pizarra.
 
-Los trazos y las notas siguen a su pizarra cuando se mueve o gira. El borrador
-elimina un trazo o nota al tocarlo si eres su autor o el anfitrión. El autor de
+Los trazos y las notas siguen a su pizarra cuando se mueve o gira. El autor de
 la pizarra y el anfitrión pueden limpiarla. Al escribir a mano alzada, los
 puntos se envían por lotes de hasta 128 muestras o cada 400 ms mientras hay
 movimiento. **Deshacer** elimina el último trazo propio de la herramienta activa
 con todos sus lotes.
+
+### Retoques y composición
+
+Pulsa **B** para alternar entre la herramienta y el borrador. Si estás en **Lápiz 3D → Superficie**, **Borrar** trabaja sobre la escultura. Para usarlo en papel, selecciona el lienzo o la pizarra antes de pulsar **Borrar**. En RV puedes seleccionar el borrador y regularlo desde Sketch.
+
+- **Frotar** aclara únicamente la zona de contacto. Elige **Suave** para levantar luces poco a poco, **Detalle** para corregir contornos o **Amplio** para limpiar superficies. Ajusta el diámetro con **1** y **2**. La intensidad controla cuánto retiras y la dureza define el borde. Puedes deshacer la pasada y volver a pintar encima.
+- **Trazo completo** elimina la línea o la nota tocada de manera permanente. En una sala compartida solo puedes borrar tus trazos salvo que seas el anfitrión.
+- **Cuentagotas** toma el color del siguiente punto que toques en el lienzo o la pizarra. En **Mezcla** usa **Sombras** para oscurecer, **Luces** para iluminar y **Veladura** para modular el contraste. En la vista ampliada puedes elegir tercios, guía de retrato o cuadrícula y ampliar hasta el 800 %. Las guías quedan fuera del PNG.
+- **Acabado** aplica tinte, mate, satinado, metal o pátina a la próxima pincelada sobre una superficie. Sube **Textura original** para conservar matices de la foto y bájala para cubrir manchas. El visor simula reflejos de estudio. El GLB integra color, rugosidad y metalizado y conserva los mapas de normales y oclusión si el original los incluye. La iluminación del programa de destino cambia el brillo.
 
 ### Lienzos y esculturas
 

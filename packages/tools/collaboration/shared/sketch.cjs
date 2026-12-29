@@ -8,12 +8,21 @@ const shapes = {free:'Libre',line:'Recta',arrow:'Flecha',rect:'Rectángulo',elli
 const colors = ['#162731','#64748b','#ffffff','#1268b5','#159dcc','#0a9589','#239866','#8eb535',
   '#f2c12e','#e97824','#e14343','#ca387a','#bd63c5','#7249bd','#3d4bb8','#88503a'];
 const papers = ['#ffe382','#a1f1c5','#a9ddff','#ffb4cd','#d6baff','#ffc190'];
-const tips = {marker:8,pencil:3,brush:14,oil:24,highlight:24,spray:110};
+const tips = {marker:8,pencil:3,brush:14,oil:24,highlight:24,spray:110,eraser:14};
+const blends = {normal:'Normal',multiply:'Sombras',screen:'Luces','soft-light':'Veladura'};
+// Linear material channels. The original scan remains the substrate.
+const finishes = {
+  tint:{label:'Tinte',roughness:.74,metalness:0},
+  matte:{label:'Mate',roughness:.94,metalness:0},
+  satin:{label:'Satinado',roughness:.34,metalness:.04},
+  metal:{label:'Metal',roughness:.28,metalness:.92},
+  patina:{label:'Pátina',roughness:.65,metalness:.46}
+};
 const noteSize = [.46,.29];
 const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
 
 const flexible=brush=>brush==='brush'||brush==='oil'||brush==='pencil';
-const maxWidth=brush=>brush==='spray' ? .24 : .04;
+const maxWidth=brush=>brush==='spray' ? .24 : brush==='eraser' ? .12 : .04;
 const widthAt=(stroke,index)=>stroke.widths?.[index]??stroke.width;
 // Project the contact across the stroke as the artist leans the tool.
 const leanedWidth=(width,degrees=0)=>Math.max(.001,Math.round(width*Math.cos(degrees*Math.PI/180)*10000)/10000);
@@ -39,8 +48,26 @@ function adjustedTip(brush,width,angle,key){
 }
 
 function validate(input,out) {
+  if(input.brush==='eraser'){
+    if(!(out.boardId||out.surface)||input.shape!=='free'||input.line!=='solid'||
+       !Number.isFinite(input.hardness)||input.hardness<0||input.hardness>1)
+      throw Error('Borrador no válido.');
+    out.hardness=input.hardness;
+  }
+  if(input.blend!==undefined){
+    if(!out.boardId||typeof input.blend!=='string'||!Object.hasOwn(blends,input.blend)||input.brush==='eraser')
+      throw Error('Mezcla no válida.');
+    out.blend=input.blend;
+  }
+  if(input.finish!==undefined){
+    if(!out.surface||typeof input.finish!=='string'||!Object.hasOwn(finishes,input.finish)||input.brush==='eraser'||
+       !Number.isFinite(input.detail)||input.detail<0||input.detail>1)
+      throw Error('Acabado no válido.');
+    out.finish=input.finish;out.detail=input.detail;
+  }
   for (const [field,values] of [['brush',brushes],['line',lines],['shape',shapes]]) {
     if (input[field]===undefined) continue;
+    if(field==='brush'&&input.brush==='eraser'){out.brush=input.brush;continue;}
     if (typeof input[field]!=='string' || !Object.hasOwn(values,input[field])) throw Error('Opción de dibujo no válida.');
     out[field]=input[field];
   }
@@ -114,4 +141,4 @@ function outline(shape,a,b,right=[1,0,0],up=[0,1,0]) {
   return [a,b];
 }
 
-module.exports={adjustedTip,widthAt,leanedWidth,maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};
+module.exports={blends,finishes,adjustedTip,widthAt,leanedWidth,maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};

@@ -51,7 +51,7 @@ export default class WorkshopXRTools {
   get kind(){
     const w=this.w;
     if(w.meter.active)return 'tape';
-    if(w.mode==='erase')return 'erase';
+    if(w.erasing)return 'erase';
     if(drawing(w.mode))return w.brush;
   }
   available(c){return valid(this.rows.find(d=>d.controller===owner(c)));}
@@ -342,7 +342,7 @@ export default class WorkshopXRTools {
       if(name==='sketch'&&!drawing(w.mode))changeMode(board?'draw':'pen3d');
     };
     const board=w.items.find(i=>i.kind==='board'&&i.id===w.selectedId)||w.items.find(i=>i.kind==='board'&&w.canDrawBoard(i.id));
-    const note=w.shape==='note';
+    const note=w.shape==='note'&&!w.erasing;
     row(20,[w.sketchEnabled&&['sketch','Sketch',()=>tab('sketch'),this.page==='sketch'],w.meterEnabled&&['metro','Metro',()=>tab('metro'),this.page==='metro'],
       ['side',this.handedness==='left'?'Izquierda':'Derecha',()=>{
         const side=this.handedness==='left'?'right':'left';
@@ -379,10 +379,20 @@ export default class WorkshopXRTools {
         ['cancel-measure','Cancelar',()=>m.discard()]]);
       else if(m.summary)d.fillText(m.summary,512,631,920);
     }else{
-      row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>changeMode('pen3d'),w.mode==='pen3d'],['erase','Borrar',()=>changeMode('erase'),w.mode==='erase']]);
-      row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&w.mode!=='erase'&&!note&&w.brush===key]));
+      row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>w.setMode('pen3d'),w.mode==='pen3d'&&!w.erasing],['erase','Borrar',()=>w.useEraser(),w.erasing]]);
+      row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&!w.erasing&&!note&&w.brush===key]));
+      if(w.erasing){
+        const e=w.eraser;
+        row(292,[['rub','Frotar',()=>{e.whole=false;},!e.whole],['whole','Trazo completo',()=>{e.whole=true;},e.whole]]);
+        for(const [i,field,label,step] of [[0,'width','Tamaño',.002],[1,'opacity','Intensidad',.1],[2,'hardness','Dureza',.1]]){
+          const adjust=sign=>{e[field]=Math.round(1000*THREE.Math.clamp(e[field]+sign*step,field==='width' ? .001 :field==='opacity' ? .1 :0,field==='width' ? .12 :1))/1000;};
+          if(!e.whole)row(384+i*92,[[field+'-','−',()=>adjust(-1)],[field,label+' '+(field==='width'?Math.round(e.width*1000)+' mm':Math.round(e[field]*100)+' %'),()=>adjust(1)],[field+'+','+',()=>adjust(1)]]);
+        }
+      }else{
       if(w.surfacePainting){
-        row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)]]);
+        row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)],
+          ['detail','Textura '+Math.round(w.detail*100)+' %',()=>{w.detail=w.detail>=1?0:Math.min(1,w.detail+.1);}]]);
+        row(384,Object.entries(sketch.finishes).map(([key,f])=>[key,f.label,()=>{w.finish=key;},w.finish===key]));
       }else{
         row(292,Object.entries(sketch.shapes).filter(([key])=>key!=='note').map(([key,label])=>[key,label,()=>{
           if(!drawing(w.mode))changeMode('draw');w.setShape(key);
@@ -397,6 +407,7 @@ export default class WorkshopXRTools {
       const swatches=note?sketch.papers:sketch.colors;
       for(let i=0;i<swatches.length;i+=8)row(568+i/8*68,swatches.slice(i,i+8).map(color=>[color,'',()=>{if(note)w.paper=color;else w.color=color;},color===(note?w.paper:w.color),color]),58);
       if(note)row(636,[['new','Nueva nota',()=>{w.note=null;w.noteText='Nota';}],['edit','Editar texto',()=>this.note(board)]],58);
+      }
     }
     const bottom=[['undo','Deshacer',()=>m.active?m.undo():w.undoInk()],['put','Soltar',()=>{this.close();w.setMode('select');}]];
     if(this.page==='sketch'&&w.mode==='pen3d'&&!w.surfacePainting)bottom.unshift(['surface','Superficie',()=>w.setSurfaceMode(true)]);

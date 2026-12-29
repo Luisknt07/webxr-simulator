@@ -6,7 +6,8 @@ export function exportPainting(workshop,{board,strokes}){
   const [x,y]=board.size,scale=4096/Math.max(x,y);
   const canvas=workshop.dom.createElement('canvas');
   canvas.width=Math.round(x*scale);canvas.height=Math.round(y*scale);
-  workshop.view.paintBoard(board,canvas.getContext('2d'),strokes,canvas.width,canvas.height);
+  try{workshop.view.paintBoard(board,canvas.getContext('2d'),strokes,canvas.width,canvas.height);}
+  finally{workshop.view.releasePaper();}
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
     if(blob)resolve(blob);else reject(Error('No se pudo crear el PNG.'));
   },'image/png'));
@@ -15,30 +16,46 @@ export function exportPainting(workshop,{board,strokes}){
 // The gallery uses compressed GPU textures. Render the original base colour
 // and the real clipped brush footprints in UV space, without scene lighting.
 // WebGL row zero maps directly to glTF v=0, the top row of the embedded PNG.
-function bake(workshop,mesh,strokes){
+function bake(workshop,mesh,strokes,channel){
   const renderer=workshop.ctx.renderer,source=mesh.material;
   if(!mesh.geometry.attributes.uv || Array.isArray(source))throw Error('Se necesita una malla con mapa UV y un solo material.');
-  const texture=source.map,image=texture?.image;
+  const finish=channel==='finish',rgb=channel==='map';
+  const texture=source[channel],image=(finish?source.map||source.roughnessMap||source.metalnessMap:texture)?.image;
   const gl=renderer.getContext();
   if(gl.isContextLost())throw Error('Se perdió el contexto gráfico. Vuelve a abrir la copia para exportarla.');
   const side=Math.min(4096,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   const width=Math.min(side,image?.width||2048),height=Math.min(side,image?.height||2048);
   const target=new THREE.WebGLRenderTarget(width,height,{
-    encoding:THREE.sRGBEncoding,depthBuffer:false,stencilBuffer:false,
+    encoding:rgb?THREE.sRGBEncoding:THREE.LinearEncoding,depthBuffer:false,stencilBuffer:false,
     minFilter:THREE.LinearFilter,generateMipmaps:false
   });
   const stage=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,0,2);
   camera.position.z=1;
   const base=new THREE.Mesh(new THREE.PlaneBufferGeometry(2,2),new THREE.MeshBasicMaterial({
-    map:texture||null,color:source.color||0xffffff,toneMapped:false,depthTest:false,depthWrite:false
+    map:texture||null,color:rgb&&source.color||0xffffff,toneMapped:false,depthTest:false,depthWrite:false
   }));
+  if(finish){
+    const r=source.roughnessMap,m=source.metalnessMap;
+    base.material.dispose();
+    base.material=new THREE.ShaderMaterial({
+      depthTest:false,depthWrite:false,toneMapped:false,
+      uniforms:{r:{value:r||null},m:{value:m||null},factors:{value:new THREE.Vector2(source.roughness??.75,source.metalness??0)}},
+      vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader:`uniform sampler2D r,m;uniform vec2 factors;varying vec2 coord;
+        void main(){gl_FragColor=vec4(1.,factors*vec2(${r?'texture2D(r,coord).g':'1.'},${m?'texture2D(m,coord).b':'1.'}),1.);}`
+    });
+  }
   const previous=renderer.getRenderTarget(),auto=renderer.autoClear,xr=renderer.xr.enabled;
   try{
     renderer.xr.enabled=false;renderer.autoClear=false;renderer.setRenderTarget(target);
     renderer.clear();stage.add(base);renderer.render(stage,camera);stage.remove(base);
     mesh.updateWorldMatrix(true,false);
-    for(const stroke of strokes){
-      const layer=surfacePatch(mesh,stroke,true);
+    const room=workshop.studio.room;
+    const rubs=strokes.map((s,i)=>({s,i})).filter(({s})=>s.brush==='eraser');
+    for(const [i,stroke] of strokes.entries()){
+      if(stroke.brush==='eraser'||finish&&!stroke.finish)continue;
+      const masks=rubs.filter(({s,i:j})=>j>i&&(!room||s.ownerId===room.hostId||s.ownerId===stroke.ownerId)).map(({s})=>s);
+      const layer=surfacePatch(mesh,stroke,finish?'finish':true,masks);
       if(!layer)throw Error('Un trazo no coincide con esta versión del modelo.');
       try{
         stage.add(layer);renderer.render(stage,camera);
@@ -61,14 +78,32 @@ function bake(workshop,mesh,strokes){
 export async function exportSculpture(workshop,{target,title,strokes}){
   const mesh=workshop.view.ink.targets.get(target);
   if(!mesh||!workshop.view.ink.visible(mesh))throw Error('Vuelve a la sala de la escultura.');
-  const map=new THREE.CanvasTexture(bake(workshop,mesh,strokes));
-  map.flipY=false;map.encoding=THREE.sRGBEncoding;
+  const textures=[];
+  const output=channel=>{
+    const map=new THREE.CanvasTexture(bake(workshop,mesh,channel==='map'||channel==='finish'?strokes:[],channel));
+    map.flipY=false;map.encoding=channel==='map'?THREE.sRGBEncoding:THREE.LinearEncoding;
+    textures.push(map);
+    return map;
+  };
   // Export only the selected mesh. Never reparent the original or serialize
   // helper objects, controllers, other exhibits or private room state.
   const source=mesh.material;
-  const material=new THREE.MeshStandardMaterial({map,roughness:source.roughness??.75,metalness:source.metalness??0,side:source.side});
+  const material=new THREE.MeshStandardMaterial({roughness:source.roughness??.75,metalness:source.metalness??0,side:source.side});
   const geometry=mesh.geometry.clone();
   try{
+    material.map=output('map');
+    if(strokes.some(s=>s.finish)||source.roughnessMap||source.metalnessMap){
+      material.roughnessMap=material.metalnessMap=output('finish');
+      material.roughness=material.metalness=1;
+    }
+    if(source.normalMap){
+      material.normalMap=output('normalMap');
+      material.normalScale.copy(source.normalScale);
+    }
+    if(source.aoMap){
+      material.aoMap=output('aoMap');material.aoMapIntensity=source.aoMapIntensity??1;
+      if(!geometry.attributes.uv2)geometry.setAttribute('uv2',geometry.attributes.uv);
+    }
     const copy=new THREE.Mesh(geometry,material);
     copy.name=title;
     mesh.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);
@@ -78,6 +113,6 @@ export async function exportSculpture(workshop,{target,title,strokes}){
     if(!(buffer instanceof ArrayBuffer))throw Error('No se pudo generar el GLB.');
     return new Blob([buffer],{type:'model/gltf-binary'});
   }finally{
-    geometry.dispose();map.dispose();material.dispose();
+    geometry.dispose();for(const texture of textures)texture.dispose();material.dispose();
   }
 }

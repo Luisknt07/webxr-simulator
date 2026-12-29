@@ -28,10 +28,69 @@ function keyFor(mesh,root,scope) {
   return 'ink-'+(hash>>>0).toString(36);
 }
 
-function material(stroke) {
+// A rub lives on the same triangles as the brush. Work in metric coordinates
+// relative to the mesh so mirrored UVs, movement and thin shells stay separate.
+export function rubSegments(mesh,stroke,erasers){
+  const data=[],g=mesh.geometry,p=g.attributes.position,idx=g.index;
+  const linear=new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
+  const at=pt=>new V().fromArray(pt).applyMatrix3(linear);
+  const box=new THREE.Box3().setFromPoints(stroke.points.map(at)).expandByScalar(
+    Math.max(stroke.width,...(stroke.widths||[]))*(stroke.brush==='spray' ? .88 : .5));
+  const read=i=>new V().fromBufferAttribute(p,idx?idx.getX(i):i).applyMatrix3(linear);
+  const near=new THREE.Box3();
+  for(const e of erasers){
+    if(e.surface!==stroke.surface||e.brush!=='eraser')continue;
+    let a=at(e.points[0]);
+    for(let i=e.points.length>1?1:0;i<e.points.length;i++){
+      const b=at(e.points[i]),f=e.faces[i]*3;
+      const r0=sketch.widthAt(e,Math.max(i-1,0))*.5,r1=sketch.widthAt(e,i)*.5;
+      const start=a;a=b;
+      if(f+2>=(idx||p).count||!near.setFromPoints([start,b]).expandByScalar(Math.max(r0,r1)).intersectsBox(box))continue;
+      const face=new THREE.Triangle(read(f),read(f+1),read(f+2));
+      if(face.closestPointToPoint(b,new V()).distanceTo(b)>.0002*mesh.matrixWorld.getMaxScaleOnAxis())continue;
+      const n=face.getNormal(new V()),v=b.clone().sub(start);
+      if(v.lengthSq()>.126**2)continue;
+      data.push(start.x,start.y,start.z,r0,v.x,v.y,v.z,r1,n.x,n.y,n.z,e.hardness,e.opacity,0,0,0);
+    }
+  }
+  return data;
+}
+
+function setMask(m,data){
+  const count=data.length/16,u=m.uniforms;
+  const old=u.rubs.value;
+  if(!count&&!old)return;
+  const rows=Math.ceil(count/32);
+  if(count){
+    if(!old||old.image.height!==rows){
+      old?.dispose();
+      u.rubs.value=new THREE.DataTexture(new Float32Array(rows*512),128,rows,THREE.RGBAFormat,THREE.FloatType);
+    }
+    u.rubs.value.image.data.set(data);
+    u.rubs.value.needsUpdate=true;
+  }else{old.dispose();u.rubs.value=null;}
+  u.rubRows.value=rows;u.rubCount.value=count;
+  const capacity=count?Math.max(16,2**Math.ceil(Math.log2(count))):0;
+  if(m.defines.RUB_LIMIT!==capacity){m.defines.RUB_LIMIT=capacity;m.needsUpdate=true;}
+}
+
+function material(stroke,mesh) {
   const variants={spray:1,oil:2,pencil:3,brush:4,highlight:5};
-  return new THREE.ShaderMaterial({
+  const source=mesh.material,finish=sketch.finishes[stroke.finish];
+  const uv=!!mesh.geometry.attributes.uv,defines={RUB_LIMIT:0};
+  if(finish&&uv&&source.map)defines.PAINT_BASE=1;
+  if(finish&&uv&&source.normalMap)defines.PAINT_NORMAL=1;
+  if(finish&&uv&&source.aoMap)defines.PAINT_AO=1;
+  const m=new THREE.ShaderMaterial({
+    defines,
     uniforms:{pigment:{value:new THREE.Color(stroke.color).convertSRGBToLinear()},
+      rubs:{value:null},rubRows:{value:0},rubCount:{value:0},
+      metric:{value:new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld)},
+      metricNormal:{value:new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)},
+      baseMap:{value:source.map||null},normalDetail:{value:source.normalMap||null},cavity:{value:source.aoMap||null},
+      baseSRGB:{value:source.map?.encoding===THREE.sRGBEncoding},relief:{value:source.normalScale||new THREE.Vector2(1,1)},
+      detail:{value:stroke.detail??0},finish:{value:Object.keys(sketch.finishes).indexOf(stroke.finish)+1},
+      roughness:{value:finish?.roughness??.75},metalness:{value:finish?.metalness??0},
       strength:{value:stroke.opacity??1},tool:{value:variants[stroke.brush]||0}},
     extensions:{derivatives:true},transparent:true,depthTest:true,depthWrite:false,polygonOffset:true,
     polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide,
@@ -43,7 +102,17 @@ function material(stroke) {
       varying vec3 eye;
       varying vec4 ink;
       varying vec3 localPoint;
+      varying vec2 tex;
+      #ifdef PAINT_AO
+        attribute vec2 occlusionUV;
+        varying vec2 cavityUV;
+      #endif
+      varying vec3 localFacing;
       void main(){
+        tex=uv;localFacing=normal;
+        #ifdef PAINT_AO
+          cavityUV=occlusionUV;
+        #endif
         ink=nib;
         profile=flow;
         facing=normalMatrix*normal;
@@ -64,6 +133,48 @@ function material(stroke) {
       uniform int tool;
       varying vec4 ink;
       varying vec3 localPoint;
+      varying vec2 tex;
+      varying vec3 localFacing;
+      uniform sampler2D baseMap,normalDetail,cavity;
+      #ifdef PAINT_AO
+        varying vec2 cavityUV;
+      #endif
+      uniform bool baseSRGB;
+      uniform vec2 relief;
+      uniform int finish;
+      uniform float detail,roughness,metalness;
+      uniform mat3 metric,metricNormal;
+      #if RUB_LIMIT > 0
+        uniform sampler2D rubs;
+        uniform float rubRows;
+        uniform int rubCount;
+        float remaining(){
+          vec3 p=metric*localPoint,N=normalize(metricNormal*localFacing);
+          float keep=1.;
+          for(int i=0;i<RUB_LIMIT;i++){
+            if(i>=rubCount||keep<.001)break;
+            vec2 q=vec2((mod(float(i),32.)*4.+.5)/128.,(floor(float(i)/32.)+.5)/rubRows);
+            vec4 start=texture2D(rubs,q),axis=texture2D(rubs,q+vec2(1./128.,0.));
+            vec3 delta=p-start.xyz;
+            float l2=dot(axis.xyz,axis.xyz);
+            float t=clamp(dot(delta,axis.xyz)/max(l2,1e-12),0.,1.);
+            float r=mix(start.w,axis.w,t);
+            vec3 d=(delta-t*axis.xyz)/r;
+            if(dot(d,d)>=1.)continue;
+            vec4 normalHard=texture2D(rubs,q+vec2(2./128.,0.));
+            if(dot(N,normalHard.xyz)<.12||abs(dot(d,normalHard.xyz))>.5)continue;
+            float force=texture2D(rubs,q+vec2(3./128.,0.)).x;
+            float falloff=1.-smoothstep(min(.997,normalHard.w),1.,length(d));
+            float dose=1.;
+            if(l2>1e-12){
+              float s=dot(delta,axis.xyz)/sqrt(l2);
+              dose=(clamp(s+r,0.,sqrt(l2))-clamp(s-r,0.,sqrt(l2)))/r*.5;
+            }
+            keep*=pow(max(.000001,1.-force*falloff),max(.001,dose));
+          }
+          return keep;
+        }
+      #endif
       float grain(vec3 p){
         vec3 b=fract(floor(p)*vec3(.1031,.1030,.0973));
         b+=dot(b,b.yxz+33.33);
@@ -117,11 +228,59 @@ function material(stroke) {
           }else a*=.86+.11*ridge+.03*n;
         }else if(tool==3)a*=.35+.65*n;
         else if(tool==5)a*=.34;
+        #if RUB_LIMIT > 0
+          a*=remaining();
+          if(a<.001)discard;
+        #endif
+        if(finish>0){
+          float tone=1.,occlusion=1.;
+          #ifdef PAINT_BASE
+            vec4 sampleColor=texture2D(baseMap,tex);
+            if(baseSRGB)sampleColor=sRGBToLinear(sampleColor);
+            tone=clamp(dot(sampleColor.rgb,vec3(.2126,.7152,.0722))*1.55,.12,1.38);
+          #endif
+          #ifdef PAINT_AO
+            occlusion=texture2D(cavity,cavityUV).r;
+          #endif
+          // Pigment follows the photographed shading. Only the finish adds
+          // specular response. Never bake a camera-dependent highlight.
+          float wear=finish==5?clamp((1.-tone)*.74+.13*n,0.,.9):0.;
+          a*=1.-wear;
+          float rough=clamp(roughness+wear*.32+detail*.14*(1.-tone),.06,1.);
+          col*=mix(1.,tone,detail);
+          #ifdef BAKE_FINISH
+            col=vec3(1.,rough,metalness*(1.-wear));
+          #elif !defined(BAKE_INK)
+            #ifdef PAINT_NORMAL
+              vec3 dx=dFdx(-eye),dy=dFdy(-eye);
+              vec2 ds=dFdx(tex),dt=dFdy(tex);
+              vec3 T=cross(dy,N)*ds.x+cross(N,dx)*dt.x;
+              vec3 B=cross(dy,N)*ds.y+cross(N,dx)*dt.y;
+              vec3 bump=texture2D(normalDetail,tex).xyz*2.-1.;
+              bump.xy*=relief;
+              N=normalize(N*bump.z+(T*bump.x+B*bump.y)*inversesqrt(max(1e-12,max(dot(T,T),dot(B,B)))));
+            #endif
+            // The historical gallery is unlit. Use fixed studio softboxes
+            // in world space, so highlights travel as the viewer moves.
+            vec3 R=(vec4(reflect(-V,N),0.)*viewMatrix).xyz;
+            float ceiling=smoothstep(.35-rough*.45,.55+rough*.38,R.y);
+            float strip=1.-smoothstep(.045,.08+rough*.54,abs(R.z-.24));
+            float bounce=pow(max(0.,dot(R,normalize(vec3(.64,.31,-.7)))),mix(66.,3.,rough));
+            float radiance=(.07+.65*ceiling+1.7*strip+2.*bounce)*(1.-rough);
+            float rim=pow(1.-abs(clamp(dot(N,V),-1.,1.)),5.);
+            vec3 f0=mix(vec3(.042),pigment,metalness);
+            vec3 fresnel=mix(f0,vec3(1.),rim);
+            col*=occlusion*(.74+.26*max(0.,dot(N,L)))/light;
+            col=col*(1.-.74*metalness)+occlusion*fresnel*radiance;
+          #endif
+        }
         gl_FragColor=vec4(col,a);
         #include <tonemapping_fragment>
         #include <encodings_fragment>
       }`
   });
+  m.addEventListener('dispose',()=>m.uniforms.rubs.value?.dispose());
+  return m;
 }
 
 // Clip unusually large faces before rasterization. All new vertices are
@@ -141,7 +300,8 @@ function clip(poly,axis,sign,limit) {
   return result;
 }
 
-export function surfacePatch(mesh,stroke,bake=false) {
+export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
+  if(stroke.brush==='eraser')return null;
   const g=mesh.geometry,index=g.index,pos=g.attributes.position,tree=getGeometryTree(g);
   const vertices=[],nibs=[],normals=[],flow=[],normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const inv=new THREE.Matrix4().getInverse(mesh.matrixWorld);
@@ -151,7 +311,9 @@ export function surfacePatch(mesh,stroke,bake=false) {
   const spray=stroke.brush==='spray';
   const sizeAt=i=>sketch.widthAt(stroke,i)*.5*(spray ? stroke.spread?.[i]??1 : sketch.footprint(stroke.brush,stroke.pressure?.[i]));
   const points=stroke.points,faces=stroke.faces,uvs=[],layers=[];
-  const uv=bake&&g.attributes.uv;
+  const uv=g.attributes.uv;
+  const uv2=mesh.material.aoMap&&uv&&(g.attributes.uv2||uv),cavityUVs=[];
+  const masks=erasers.length?rubSegments(mesh,stroke,erasers):[];
   if(bake&&!uv)return null;
   const read=(v,i)=>v.fromBufferAttribute(pos,index?index.getX(i):i);
   let r0,r1,dose;
@@ -159,6 +321,7 @@ export function surfacePatch(mesh,stroke,bake=false) {
     vertices.push(p[0],p[1],p[2]);nibs.push(p[3],p[4],p[5],p[6]);
     normals.push(p[7],p[8],p[9]);flow.push(r0,r1,dose);
     if(uv)uvs.push(p[10],p[11]);
+    if(uv2)cavityUVs.push(p[12],p[13]);
   }
   const faceNormal=new V(),smooth=new V();
   let prev=null;
@@ -195,7 +358,7 @@ export function surfacePatch(mesh,stroke,bake=false) {
         const axis=new V().fromArray(neighbour).sub(sign<0?start:tip).applyMatrix3(linear).multiplyScalar(sign);
         if(axis.lengthSq()>.126**2||axis.normalize().dot(along)<.25)continue;
         axis.add(along);
-        limits.push([(uv?12:10)+joins.length,sign,0]);
+        limits.push([(uv2?14:uv?12:10)+joins.length,sign,0]);
         joins.push([axis,sign<0?0:length*axis.dot(along)]);
       }
     }
@@ -205,6 +368,7 @@ export function surfacePatch(mesh,stroke,bake=false) {
       tmp.subVectors(v,start).applyMatrix3(linear).multiplyScalar(1/radius);
       const out=[v.x,v.y,v.z,tmp.dot(along),tmp.dot(side),tmp.dot(normal),length,smooth.x,smooth.y,smooth.z];
       if(uv){const k=index?index.getX(j):j;out.push(uv.getX(k),uv.getY(k));}
+      if(uv2){const k=index?index.getX(j):j;out.push(uv2.getX(k),uv2.getY(k));}
       for(const [axis,d] of joins)out.push(tmp.dot(axis)-d);
       return out;
     }
@@ -237,14 +401,17 @@ export function surfacePatch(mesh,stroke,bake=false) {
     geometry.setAttribute('flow',new THREE.Float32BufferAttribute(flow,3));
     geometry.setAttribute('nib',new THREE.Float32BufferAttribute(nibs,4));
     if(uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-    const layer=new THREE.Mesh(geometry,material(stroke));
+    if(uv2)geometry.setAttribute('occlusionUV',new THREE.Float32BufferAttribute(cavityUVs,2));
+    const layer=new THREE.Mesh(geometry,material(stroke,mesh));
+    setMask(layer.material,masks);
     if(bake){
-      layer.material.defines={BAKE_INK:1};
+      layer.material.defines.BAKE_INK=1;
+      if(bake==='finish')layer.material.defines.BAKE_FINISH=1;
       layer.material.depthTest=false;
       layer.material.toneMapped=false;
       layer.frustumCulled=false;
     }
-    vertices.length=normals.length=nibs.length=flow.length=uvs.length=0;
+    vertices.length=normals.length=nibs.length=flow.length=uvs.length=cavityUVs.length=0;
     layer.name='Pintura sobre superficie';
     layer.userData.editorRuntimeHelper=true;
     layer.raycast=()=>{};
@@ -317,10 +484,34 @@ export default class SurfaceInk {
       normal:best.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(object.matrixWorld)).normalize()};
   }
 
+  eraseWhole(g,hit){
+    if(g.erasing||!hit||hit.id!==g.surface)return;
+    const w=this.view.workshop,mesh=this.targets.get(hit.id),room=w.studio.room,user=w.studio.client.user?.id;
+    if(!mesh)return;
+    const closest=new V(),segment=new THREE.Line3(),point=new V();
+    const geometry=mesh.geometry,index=geometry.index,normals=geometry.attributes.normal;
+    const normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+    for(let i=w.items.length-1;i>=0;i--){
+      const s=w.items[i];
+      if(s.surface!==hit.id||s.brush==='eraser'||room&&room.hostId!==user&&s.ownerId!==user)continue;
+      for(let j=0;j<s.points.length;j++){
+        const vertex=s.faces[j]*3;
+        if(normals&&point.fromBufferAttribute(normals,index?index.getX(vertex):vertex).applyMatrix3(normalMatrix).dot(hit.normal)<=0)continue;
+        segment.start.fromArray(s.points[Math.max(0,j-1)]).applyMatrix4(mesh.matrixWorld);
+        segment.end.fromArray(s.points[j]).applyMatrix4(mesh.matrixWorld);
+        if(j)segment.closestPointToPoint(hit.world,true,closest);else closest.copy(segment.end);
+        const r=sketch.widthAt(s,j)*.5*(s.spread?.[j]??sketch.footprint(s.brush,s.pressure?.[j]));
+        if(closest.distanceTo(hit.world)>r+.002)continue;
+        g.erasing=w.send('delete',{id:s.id}).catch(err=>w.studio.message(err.message)).finally(()=>{g.erasing=null;});
+        return;
+      }
+    }
+  }
   bind(node,stroke){
     node.matrixAutoUpdate=false;
     node.visible=false;
     this.layers.set(node,{stroke});
+    if(stroke.brush==='eraser')this.dirty=true;
     this.update(node,this.layers.get(node));
   }
   update(node,entry){
@@ -333,6 +524,9 @@ export default class SurfaceInk {
       if(entry.mesh)this.view.disposeNode(entry.mesh);
       entry.geometry=object.geometry;entry.object=object;
       entry.mesh=surfacePatch(object,entry.stroke);
+      // A new paint preview is always above prior masks. Re-evaluate masks
+      // only for replaced geometry or actual eraser changes.
+      if(entry.stroke.id)this.dirty=true;
       if(entry.mesh){
         // Transparent paint follows deposition order, independently of the eye.
         entry.mesh.traverse(o=>{if(o.isMesh)o.renderOrder=++this.paintOrder;});
@@ -350,9 +544,31 @@ export default class SurfaceInk {
       this.collected=false;
     }
     this.view.group.updateWorldMatrix(true,false);
+    let maskCount=0;
     for(const [node,entry] of this.layers){
       if(!node.parent)this.layers.delete(node);
-      else this.update(node,entry);
+      else{
+        this.update(node,entry);
+        if(entry.stroke.brush==='eraser')maskCount++;
+      }
+    }
+    if(!this.dirty&&this.maskCount===maskCount)return;
+    this.maskCount=maskCount;this.dirty=false;
+    // Only marks below a rub are affected. Repainting is always possible,
+    // and undoing a rub simply drops its mask (including the live preview).
+    const rubs=new Map(),room=w.studio.room;
+    for(const entry of [...this.layers.values()].reverse()){
+      const s=entry.stroke;
+      if(s.brush==='eraser'){
+        if(!rubs.has(s.surface))rubs.set(s.surface,[]);
+        rubs.get(s.surface).push(s);
+      }else if(entry.mesh){
+        const masks=rubs.get(s.surface);
+        if(!masks&&!entry.masked)continue;
+        const data=rubSegments(entry.object,s,(masks||[]).filter(e=>!room||e.ownerId===room.hostId||e.ownerId===s.ownerId));
+        entry.masked=!!data.length;
+        entry.mesh.traverse(o=>{if(o.isMesh)setMask(o.material,data);});
+      }
     }
   }
   clear(){

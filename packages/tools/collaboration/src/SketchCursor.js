@@ -1,3 +1,4 @@
+import {Raycaster,Vector3} from 'three';
 // Screen-space tools share one high-DPI surface, including on the enlarged
 // sheet. The local origin is always the nib, hook or eraser contact point.
 const tipX=14,tipY=106;
@@ -127,12 +128,27 @@ export default class SketchCursor{
   hide(){
     if(!this.target)return;
     this.target.classList.remove('sk-tool-target');
-    this.target=null;this.canvas.hidden=true;this.feedback.hidden=true;
+    this.target=null;this.canvas.hidden=true;this.feedback.hidden=true;this.ring.hidden=true;
     this.w.dom.body.classList.remove('sk-tool-visible');
+  }
+  diameter(x,y,target){
+    const w=this.w,p=this.panel,rect=target.getBoundingClientRect();
+    if(w.eraser.whole||w.pickingColor)return 11;
+    if(p.sheet)return w.tipWidth*rect.width/(p.sheet.entry.item.size?.[0]||2.4);
+    const camera=w.ctx.camera;
+    if(!camera?.isPerspectiveCamera)return 12;
+    const ray=this.aim ||= new Raycaster();
+    ray.setFromCamera({x:2*(x-rect.left)/rect.width-1,y:1-2*(y-rect.top)/rect.height},camera);
+    const face=w.view.nodes.get(w.selectedId)?.planes?.find(o=>o.userData.workshopBoard);
+    const world=w.surfacePainting?w.view.ink.pick(ray.ray)?.world:face&&ray.intersectObject(face)[0]?.point;
+    if(!world)return 10;
+    const scale=w.surfacePainting?1:face.getWorldScale(new Vector3()).x;
+    const depth=-world.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    return w.tipWidth*scale*rect.height*camera.projectionMatrix.elements[5]/(2*Math.max(.01,depth));
   }
   tick(){
     const panel=this.panel,w=this.w,ctx=w.ctx;
-    const kind=panel.wall?'spray':w.meter.active?'tape':w.mode==='erase'?'erase':
+    const kind=panel.wall?'spray':w.meter.active?'tape':w.erasing?'erase':
       w.mode==='draw'&&w.shape==='note'?'note':['draw','pen3d'].includes(w.mode)?w.brush:null;
     const target=panel.sheet?.canvas||ctx.renderer?.domElement;
     const locked=!!ctx.desktopLook?.isLocked&&!panel.sheet;
@@ -148,6 +164,8 @@ export default class SketchCursor{
       this.feedback=w.dom.createElement('output');
       this.feedback.className='sk-tip-reading';this.feedback.hidden=true;
       w.dom.body.appendChild(this.feedback);
+      this.ring=w.dom.createElement('i');this.ring.className='sk-rub-ring';this.ring.hidden=true;
+      w.dom.body.appendChild(this.ring);
     }
     const el=this.canvas;
     if(this.target!==target){
@@ -169,17 +187,28 @@ export default class SketchCursor{
     }
     const left=x>this.win.innerWidth-98||x>98&&ctx.handedness==='left';
     const scale=(p?.touch?1.13:1)*(p?.down ? .94 : 1);
-    const angle=panel.wall?panel.wallTilt:['draw','pen3d'].includes(w.mode)&&kind!=='note'?w.brushTilt:0;
+    const angle=panel.wall?panel.wallTilt:w.erasing?w.eraser.angle:['draw','pen3d'].includes(w.mode)&&kind!=='note'?w.brushTilt:0;
+    const precision=!!(kind==='erase'||w.pickingColor&&!panel.wall);
+    if(this.ring.hidden===precision)this.ring.hidden=!precision;
+    if(el.hidden!==precision)el.hidden=precision;
+    if(precision){
+      if(!this.lastAim||performance.now()-this.lastAim>35||this.size!==w.tipWidth){
+        this.lastAim=performance.now();this.size=w.tipWidth;
+        const dia=Math.min(1024,Math.max(3,this.diameter(x,y,target)));
+        this.ring.style.width=this.ring.style.height=dia+'px';
+      }
+      this.ring.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%)';
+    }
     const transform='translate3d('+(x-tipX)+'px,'+(y-tipY)+'px,0) scale('+(left?-scale:scale)+','+(y<98?-scale:scale)+') rotate('+(angle*.45)+'deg)';
     const visible=this.feedbackUntil>performance.now()&&panel.canAdjust(this.w.dom.activeElement);
     if(this.feedback.hidden===visible)this.feedback.hidden=!visible;
     if(visible){
-      const label=(panel.wall?'Muro '+panel.wallWidth:Math.round(w.width*1000)+' mm')+' · '+angle+'°';
+      const label=(panel.wall?'Muro '+panel.wallWidth:Math.round((w.erasing?w.eraser.width:w.width)*1000)+' mm')+' · '+angle+'°';
       if(this.feedback.textContent!==label)this.feedback.textContent=label;
       const px=Math.min(this.win.innerWidth-119,Math.max(4,x-55)),py=y<98?y-43:y+22;
       this.feedback.style.transform='translate3d('+px+'px,'+Math.max(5,Math.min(this.win.innerHeight-39,py))+'px,0)';
     }
     if(transform!==this.transform){el.style.transform=transform;this.transform=transform;}
   }
-  dispose(){this.hide();this.canvas?.remove();this.feedback?.remove();}
+  dispose(){this.hide();this.canvas?.remove();this.feedback?.remove();this.ring?.remove();}
 }

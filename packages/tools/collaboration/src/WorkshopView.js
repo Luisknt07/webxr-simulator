@@ -1,7 +1,7 @@
 import {createBench,placeBench,showBench} from './WorkshopBench.js';
 import SurfaceInk from './SurfaceInk.js';
 import {buildMeasure} from './WorkshopMeasure.js';
-import {instrument,paintStroke,spatialStroke} from './SketchRender.js';
+import {instrument,paintStroke,rubMask,spatialStroke} from './SketchRender.js';
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import surfaces from '../shared/workshop-surfaces.cjs';
@@ -359,10 +359,10 @@ export default class WorkshopView{
    const signature = [background, item.pattern, ...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
    if (entry.signature === signature) continue;
    entry.signature = signature;
-   if(item.canvasFormat && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
+   if(item.canvasFormat && !this.workshop.roomId && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
       !strokes.slice(entry.painted.length).some((s,i)=>s.pressure&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
       entry.painted.every((s,i)=>s===strokes[i] && s.shape!=='note')){
-     for(let i=entry.painted.length;i<strokes.length;i++)paintStroke(context,strokes[i],width,height,item.size);
+     for(let i=entry.painted.length;i<strokes.length;i++)this.paintMark(item,context,strokes[i],width,height);
    }else this.paintBoard(item,context,strokes,width,height);
    if(item.canvasFormat)entry.painted=strokes;
    if(this.previewBoard===entry)this.previewBoard=null;
@@ -375,7 +375,7 @@ export default class WorkshopView{
   context.setTransform(canvas.width/canvas.workshopLogicalWidth,0,0,canvas.height/canvas.workshopLogicalHeight,0,0);
   return true;
  }
- paintBoard(item,context,strokes,width,height){
+ ground(item,context,width,height){
    const background = item.backgroundColor || surfaces.boardBackground;
    const color = surfaces.foregroundColor(background);
    if(item.canvasFormat){
@@ -403,6 +403,40 @@ export default class WorkshopView{
     }
     context.stroke();
    }
+ }
+ paintMark(item,d,s,w,h){
+   if(s.brush!=='eraser')return paintStroke(d,s,w,h,item.canvasFormat?item.size:undefined);
+   if(!d.canvas||!d.drawImage)return;
+   // Replace only the rubbed pixels, including the original alpha, grid and
+   // woven fibres. Use device pixels for the mask, even on non-square boards.
+   const {width,height}=d.canvas;
+   const scratch=this.rubCanvas ||= this.dom.createElement('canvas');
+   const paper=this.blankCanvas ||= this.dom.createElement('canvas');
+   const key=[width,height,w,h,item.canvasFormat,item.pattern,item.backgroundColor].join('|');
+   if(this.blankKey!==key){
+     this.blankKey=key;
+     scratch.width=paper.width=width;scratch.height=paper.height=height;
+     const base=paper.getContext('2d');
+     base.setTransform(width/w,0,0,height/h,0,0);this.ground(item,base,w,h);
+   }
+   const m=scratch.getContext('2d');
+   m.clearRect(0,0,width,height);
+   m.save();m.scale(width/w,height/h);rubMask(m,s,w,h,item.size);m.restore();
+   d.save();d.setTransform(1,0,0,1,0,0);
+   d.globalCompositeOperation='destination-out';d.drawImage(scratch,0,0);
+   m.save();m.globalCompositeOperation='source-in';m.drawImage(paper,0,0);m.restore();
+   d.globalCompositeOperation='lighter';d.drawImage(scratch,0,0);d.restore();
+ }
+ paintBoard(item,context,strokes,width,height){
+   this.ground(item,context,width,height);
+   // Participants may only rub their own ink. Apply those masks to each
+   // earlier mark before compositing it in the room's original draw order.
+   const room=this.studio.room,personal=new Map();
+   if(room)strokes.forEach((s,index)=>{
+    if(s.brush!=='eraser'||s.ownerId===room.hostId)return;
+    if(!personal.has(s.ownerId))personal.set(s.ownerId,[]);
+    personal.get(s.ownerId).push({index,s});
+   });
    // A continuous brush may arrive in several packets. Composite the loaded
    // fibres once across shared endpoints rather than stamping overlapping caps.
    for(let i=0;i<strokes.length;i++){
@@ -412,7 +446,7 @@ export default class WorkshopView{
      while(i+1<strokes.length && s.points.length<2048){
       const next=strokes[i+1],end=s.points.at(-1);
       if(!next.pressure||s.strokeGroup!==next.strokeGroup||s.ownerId!==next.ownerId||
-         next.color!==s.color||s.width!==next.width||s.opacity!==next.opacity||s.brush!==next.brush||
+         next.color!==s.color||s.width!==next.width||s.opacity!==next.opacity||s.brush!==next.brush||s.blend!==next.blend||
          next.line!==s.line||!end.every((v,k)=>v===next.points[0][k]))break;
       const widths=s.widths||next.widths?
         (s.widths||s.points.map(()=>s.width)).concat((next.widths||next.points.map(()=>next.width)).slice(1)):undefined;
@@ -420,7 +454,24 @@ export default class WorkshopView{
       i++;
      }
     }
-    paintStroke(context,s,width,height,item.canvasFormat?item.size:undefined);
+    if(s.brush==='eraser'&&personal.has(s.ownerId))continue;
+    const masks=personal.get(s.ownerId)?.filter(m=>m.index>i);
+    if(!masks?.length||!context.canvas)this.paintMark(item,context,s,width,height);
+    else{
+      const sheet=this.personalInk ||= this.dom.createElement('canvas');
+      if(sheet.width!==context.canvas.width||sheet.height!==context.canvas.height){
+       sheet.width=context.canvas.width;sheet.height=context.canvas.height;
+      }
+      const layer=sheet.getContext('2d');
+      layer.save();layer.scale(sheet.width/width,sheet.height/height);
+      layer.clearRect(0,0,width,height);
+      this.paintMark(item,layer,{...s,blend:'normal'},width,height);
+      layer.globalCompositeOperation='destination-out';
+      for(const mask of masks)rubMask(layer,mask.s,width,height,item.size);
+      layer.restore();
+      context.save();context.globalCompositeOperation=s.blend||'source-over';
+      context.drawImage(sheet,0,0,width,height);context.restore();
+    }
    }
    for(const stroke of strokes)if(stroke.shape==='note')paintStroke(context,stroke,width,height,item.canvasFormat?item.size:undefined);
  }
@@ -437,7 +488,7 @@ export default class WorkshopView{
   }
   this.pointer.visible=true;this.pointer.position.copy(point);
   this.tip.material.color.set(color).convertSRGBToLinear();
-  this.tip.scale.setScalar(w.meter?.active ? .007 : w.mode==='erase' ? .035 :Math.min(.004,Math.max(.0015,w.width*.22)));
+  this.tip.scale.setScalar(w.meter?.active ? .007 : w.erasing ? w.tipWidth/2 :Math.min(.004,Math.max(.0015,w.width*.22)));
  }
  previewInk(stroke){
   const old=this.previewBoard;
@@ -480,7 +531,14 @@ export default class WorkshopView{
    this.backing.getContext('2d').drawImage(c,0,0);
   }
   this.previewBoard=entry;
-  paintStroke(d,stroke,c.workshopLogicalWidth,c.workshopLogicalHeight,entry.item.canvasFormat?entry.item.size:undefined);
+  if(stroke.brush==='eraser'&&this.studio.room){
+    this.paintBoard(entry.item,d,[...this.workshop.items.filter(s=>s.boardId===entry.item.id),stroke],c.workshopLogicalWidth,c.workshopLogicalHeight);
+  }else{
+    this.paintMark(entry.item,d,stroke,c.workshopLogicalWidth,c.workshopLogicalHeight);
+    if(stroke.brush==='eraser')for(const note of this.workshop.items){
+      if(note.boardId===entry.item.id&&note.shape==='note')this.paintMark(entry.item,d,note,c.workshopLogicalWidth,c.workshopLogicalHeight);
+    }
+  }
   t.needsUpdate=true;
  }
   preview(points,color='#0cc9a2',depthTest=false){if(!this.previewLine&&points.length){const geometry=new THREE.BufferGeometry(),attribute=new THREE.BufferAttribute(new Float32Array(256*3),3);attribute.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',attribute);this.previewLine=new THREE.Line(geometry,new THREE.LineBasicMaterial({color,depthTest}));this.previewLine.userData.editorRuntimeHelper=true;this.previewLine.renderOrder=999;this.previewLine.frustumCulled=false;this.previewLine.raycast=()=>{};this.group.add(this.previewLine);}if(!this.previewLine)return;const n=Math.min(256,points.length),attribute=this.previewLine.geometry.attributes.position;this.previewLine.visible=n>0;for(let i=0;i<n;i++)attribute.setXYZ(i,...points[i]);attribute.needsUpdate=true;this.previewLine.geometry.setDrawRange(0,n);this.previewLine.material.color.set(color);this.previewLine.material.depthTest=depthTest;}
@@ -675,6 +733,10 @@ export default class WorkshopView{
   }
  }
 
- clear(){this.previewInk(null);this.ink.clear();this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
+ releasePaper(){
+  this.blankKey=null;
+  this.blankCanvas=this.rubCanvas=this.personalInk=null;
+ }
+ clear(){this.releasePaper();this.previewInk(null);this.ink.clear();this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}
 }
