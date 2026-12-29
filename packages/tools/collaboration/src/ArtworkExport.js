@@ -2,11 +2,17 @@ import * as THREE from 'three';
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {surfacePatch} from './SurfaceInk.js';
 
-export function exportPainting(workshop,{board,strokes}){
-  const [x,y]=board.size,scale=4096/Math.max(x,y);
+export function exportPainting(workshop,{board,strokes},resolution=4096){
+  if(![2048,4096,8192].includes(resolution))throw Error('Elige 2048, 4096 u 8192 px.');
+  const [x,y]=board.size,scale=resolution/Math.max(x,y);
   const canvas=workshop.dom.createElement('canvas');
   canvas.width=Math.round(x*scale);canvas.height=Math.round(y*scale);
-  try{workshop.view.paintBoard(board,canvas.getContext('2d',{willReadFrequently:true}),strokes,canvas.width,canvas.height);}
+  try{
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    if(!ctx||ctx.isContextLost?.())throw Error('Falta memoria. Elige una resolución menor.');
+    workshop.view.paintBoard(board,ctx,strokes,canvas.width,canvas.height);
+    if(ctx.isContextLost?.())throw Error('Se agotó la memoria de imagen. Reduce la resolución.');
+  }
   finally{workshop.view.releasePaper();}
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
     if(blob)resolve(blob);else reject(Error('No se pudo crear el PNG.'));
@@ -69,7 +75,7 @@ function bake(workshop,mesh,strokes,channel){
     const rubs=strokes.map((s,i)=>({s,i})).filter(({s})=>s.brush==='eraser');
     for(const [i,stroke] of strokes.entries()){
       if(stroke.sculpt||stroke.brush==='eraser'||(finish||normals)&&!stroke.finish)continue;
-      const masks=rubs.filter(({s,i:j})=>j>i&&(!room||s.ownerId===room.hostId||s.ownerId===stroke.ownerId)).map(({s})=>s);
+      const masks=rubs.filter(({s,i:j})=>j>i&&(s.inkAuthor?s.inkAuthor===stroke.inkAuthor:!room||s.ownerId===room.hostId||s.ownerId===stroke.ownerId)).map(({s})=>s);
       const layer=surfacePatch(mesh,stroke,finish||normals?channel:true,masks);
       if(!layer)throw Error('Un trazo no coincide con esta versión del modelo.');
       try{
@@ -93,6 +99,8 @@ function bake(workshop,mesh,strokes,channel){
 export async function exportSculpture(workshop,{target,title,strokes}){
   const mesh=workshop.view.ink.targets.get(target);
   if(!mesh||!workshop.view.ink.visible(mesh))throw Error('Vuelve a la sala de la escultura.');
+  // Match the stacked live renderer. Isolation is a local inspection aid.
+  strokes=strokes.slice().sort((a,b)=>(a.paintLayer||1)-(b.paintLayer||1));
   const textures=[];
   const relief=strokes.some(s=>s.coating?.relief>0);
   const output=channel=>{

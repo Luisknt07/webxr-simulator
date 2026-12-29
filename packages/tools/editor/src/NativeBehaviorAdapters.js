@@ -90,12 +90,18 @@ export function installNativeBehaviorAdapters(ctx) {
       });
       let previous = null, lastController = null;
       const stopSpray = () => {
+        if(lastController)context.studio?.workshop?.endWall?.();
         const sound = lastController && lastController.getObjectByName && lastController.getObjectByName('spraySound');
         if (sound && sound.isPlaying) sound.stop();
         lastController = null; previous = null;
       };
       const paint = hit => {
-        if (!hit.uv || hit.distance > config.distance) return;
+        if (!hit.uv || hit.distance > config.distance){context.studio?.workshop?.endWall?.();return;}
+        if(context.studio?.room){
+          if(lastController)context.studio.workshop?.wallContact(hit,context.editorSprayColor||{r:0,g:0,b:0},
+            config.brushSize*Math.max(.01,hit.distance),config.opacity);
+          return;
+        }
         const point = new THREE.Vector2(hit.uv.x * canvas.width, (1 - hit.uv.y) * canvas.height);
         const color = context.editorSprayColor || {r: 0, g: 0, b: 0};
         draw.strokeStyle = 'rgb(' + [color.r, color.g, color.b].join(',') + ')';
@@ -108,7 +114,7 @@ export function installNativeBehaviorAdapters(ctx) {
         state: {
           lineStyleOnIntersection: 'basic',
           onSelectStart(hit, controller) {
-            if (hit.distance > config.distance) return;
+            if (hit.distance > config.distance||context.studio?.room&&!context.studio.workshop?.editable) return;
             previous = null; lastController = controller;
             const sound = controller && controller.getObjectByName && controller.getObjectByName('spraySound');
             if (sound && sound.buffer && !sound.isPlaying) sound.play();
@@ -116,7 +122,13 @@ export function installNativeBehaviorAdapters(ctx) {
           },
           onHover(hit, active) { if (active) paint(hit); }, onSelectEnd: stopSpray, onHoverLeave: stopSpray
         },
-        execute: syncArea,
+        execute(){
+          syncArea();
+          const map=context.studio?.room?null:texture;
+          for(const [mesh] of materials)if(mesh.material.map!==map){
+            mesh.material.map=map;mesh.material.needsUpdate=true;
+          }
+        },
         dispose() {
           stopSpray();
           if (entity) entity.remove();

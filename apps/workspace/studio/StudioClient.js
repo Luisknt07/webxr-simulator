@@ -12,7 +12,7 @@ export default class StudioClient {
     // Use one immutable payload for both attempts. Older servers do not
     // advertise durable acknowledgements, so never replay against them.
     if(method==='POST'&&this.capabilities?.roomReceipts&&identity&&options.roomCurrent&&
-        !options.retry&&/^\/rooms\/[^/]+\/(workshop|action)$/.test(path)&&
+        !options.retry&&/^\/rooms\/[^/]+\/(workshop(?:\?import=1)?|action)$/.test(path)&&
         body.type!=='pose-object'&&!['lock','release'].includes(body.action)&&globalThis.crypto?.randomUUID){
       const payload=JSON.parse(JSON.stringify({...body,operationId:body.operationId??crypto.randomUUID()}));
       const attempt=()=>this.request(method,path,payload,{...options,retry:true});

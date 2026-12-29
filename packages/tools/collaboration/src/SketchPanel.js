@@ -276,6 +276,7 @@ export default class SketchPanel {
       for(const [id,text] of Object.entries(values))add(select,'option','',text.label||text).value=id;
       select.onchange=()=>{
         if(key==='finish')workshop.setFinish(select.value);
+        else if(key==='tipMode')workshop.setTip(select.value);
         else workshop[key]=select.value;
         select.blur();this.sync();
       };
@@ -307,6 +308,14 @@ export default class SketchPanel {
     this.tones=add(this.panel,'div','sk-tones');
     this.blend=options(this.tones,'Mezcla',sketch.blends,'blend');
     this.picker=button(this.tones,'Cuentagotas',()=>{workshop.pickingColor=!workshop.pickingColor;this.sync();});
+    this.surfaceLayers=add(this.panel,'div','sk-row');
+    this.panel.insertBefore(this.surfaceLayers,this.style);
+    this.surfaceSelect=add(this.surfaceLayers,'select');
+    this.surfaceSelect.setAttribute('aria-label','Capa de pintura de la escultura');
+    for(let i=1;i<=8;i++)add(this.surfaceSelect,'option','','Capa 3D '+i+(i===1?' · Base':'')).value=i;
+    this.surfaceSelect.onchange=()=>{workshop.setPaintLayer(Number(this.surfaceSelect.value));this.surfaceSelect.blur();};
+    this.isolate=button(this.surfaceLayers,'Aislar capa',()=>{workshop.soloPaint=!workshop.soloPaint;this.sync();});
+    this.isolate.title='Solo en tu vista. El GLB incluye las ocho capas.';
     this.material=add(this.panel,'div','sk-material');
     this.panel.insertBefore(this.material,this.style);
     const finishes=add(this.material,'div','sk-coatings');
@@ -432,10 +441,26 @@ export default class SketchPanel {
       await art.save(targets.value,name.value);await list();
       return 'Copia editable guardada en este navegador.';
     }));
+    const quality=label('Lado mayor del PNG');
+    for(const px of [2048,4096,8192])add(quality,'option','',px+' px'+(px===8192?' · alta memoria':'')).value=px;
+    quality.value='4096';
+    quality.onchange=()=>{targets.onchange();message.textContent=quality.value==='8192'?'8K requiere memoria adicional. Usa 4096 px en móviles y visores.':'';};
     const download=button(section,'Descargar',()=>go(async()=>{
-      await art.download(targets.value,name.value);
+      await art.download(targets.value,name.value,Number(quality.value));
       return 'Descarga preparada.';
     }));
+    const files=add(section,'div','sk-row');
+    const backup=button(files,'Descargar editable',()=>go(async()=>{
+      await art.backup(targets.value,name.value);
+      return 'Copia .sketch.json preparada. Para esculturas conserva también la malla original.';
+    }));
+    const picker=add(section,'input');picker.type='file';picker.accept='.json,application/json';picker.hidden=true;
+    const loadFile=button(files,'Importar obra',()=>picker.click());
+    picker.onchange=()=>go(async()=>{
+      const file=picker.files[0];picker.value='';
+      if(!file)return;
+      await art.importFile(file);this.showArt(false);
+    });
     const clear=button(section,'Guardar y volver al original',()=>go(async()=>{
       await art.original(targets.value);
       this.showArt(false);
@@ -453,20 +478,21 @@ export default class SketchPanel {
       keys=next;copies.replaceChildren();
       for(const key of keys)add(copies,'option','',key[3]+' · '+new Date(key[1]).toLocaleString('es'));
       if(!keys.length)add(copies,'option','','Aún no hay copias');
-      restore.disabled=!keys.length||!!w.roomId;
-      restore.textContent=w.roomId?'Abre tus copias en modo individual':'Abrir como copia';
+      restore.disabled=!keys.length||!art.canImport;
+      restore.textContent=w.roomId?(art.canImport?'Compartir copia en la sala':'El anfitrión puede importar'):'Abrir como copia';
     };
     targets.onchange=()=>{
       const board=w.items.find(i=>i.canvasFormat&&i.id===targets.value);
       name.value='';
       name.placeholder='Título para el lienzo o la copia';
-      use.disabled=save.disabled=download.disabled=!targets.value;
+      backup.disabled=use.disabled=save.disabled=download.disabled=!targets.value;
+      quality.parentElement.hidden=!board;loadFile.hidden=!art.canImport;loadFile.textContent=w.roomId?'Importar y compartir':'Importar obra';
       clear.hidden=!!board||!targets.value||!!w.roomId;
       download.hidden=!targets.value;
-      download.textContent=board?'Descargar PNG · 4096 px':'Descargar escultura · GLB';
+      download.textContent=board?'Descargar PNG · '+quality.value+' px':'Descargar escultura · GLB';
     };
     this.refreshArt=async()=>{
-      study.hidden=!!w.roomId;
+      study.hidden=!art.canImport;study.textContent=w.roomId?'Compartir paisaje · 10 capas':'Practicar con paisaje · 10 capas';
       targets.replaceChildren();
       for(const [id,title] of art.targets())add(targets,'option','',title).value=id;
       if(!targets.length)add(targets,'option','','Crea un lienzo o modifica una escultura').value='';
@@ -604,6 +630,8 @@ export default class SketchPanel {
     this.tipMode.value=w.tipMode;
     this.assist.hidden=!!(wall||this.sheet||this.exploring||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId));
     this.blend.value=w.blend;pressed(this.picker,!!w.pickingColor);
+    this.surfaceLayers.hidden=wall||!w.surfacePainting||sculpt;
+    this.surfaceSelect.value=String(w.paintLayer);pressed(this.isolate,w.soloPaint);
     this.material.hidden=wall||erasing||!w.surfacePainting||sculpt;
     const actions=sculpt?this.sculptActions:this.paintActions;
     if(this.original.parentElement!==actions)actions.append(this.original);
@@ -616,7 +644,7 @@ export default class SketchPanel {
     this.depth(w.depth,' m');
     this.palette.hidden=erasing||sculpt;this.color.parentElement.hidden=erasing||sculpt;
     this.undo.hidden=this.redo.hidden=wall;this.apply.disabled=this.remove.disabled=!w.note;
-    this.undo.parentElement.hidden=wall;
+    this.undo.parentElement.hidden=wall&&!w.roomId;
     if(sculpt){
       this.syncSculpt();
       this.tip.textContent='Arrastra sobre la figura. Gira con el botón derecho o usa Moverme. Guarda una copia desde Obras.';

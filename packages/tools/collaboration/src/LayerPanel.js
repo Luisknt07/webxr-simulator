@@ -65,7 +65,11 @@ export default function mountLayers(panel,{add,button,range,pressed}){
     if(changed){previous=key;nameRow.hidden=true;}
     if(body.hidden)return;
     const masked=new Set(w.items.filter(s=>s.boardId===board.id&&s.mask).map(layers.channel));
-    const next=JSON.stringify([key,stack,[...masked]]);
+    const manage=w.canClearBoard(board.id);
+    actions.hidden=maskRow.hidden=header.hidden=!manage;
+    blend.parentElement.hidden=slider.parentElement.hidden=!manage;
+    if(!manage)nameRow.hidden=true;
+    const next=JSON.stringify([key,stack,[...masked],manage]);
     if(signature!==next){
       signature=next;const scroll=list.scrollTop;list.replaceChildren();
       for(const l of stack.slice().reverse()){
@@ -73,7 +77,7 @@ export default function mountLayers(panel,{add,button,range,pressed}){
         row.dataset.active=String(l===layer);
         const update=(k,v)=>change('set',k,v,l.id);
         const eye=button(row,(l.visible?'Ocultar ':'Mostrar ')+l.name,()=>update('visible',!l.visible),l.visible?'eye':'blind');
-        eye.dataset.visible=String(l.visible);
+        eye.dataset.visible=String(l.visible);eye.disabled=!manage;
         const select=button(row,l.name,()=>w.chooseLayer(l.id));
         select.className='sk-choose-layer';pressed(select,l===layer);
         const preview=add(select,'canvas','sk-layer-preview');
@@ -83,7 +87,7 @@ export default function mountLayers(panel,{add,button,range,pressed}){
           badge.dataset.enabled=String(l.maskEnabled);
         }
         add(select,'small','',Math.round(l.opacity*100)+' %');
-        button(row,(l.locked?'Desbloquear ':'Bloquear ')+l.name,()=>update('locked',!l.locked),l.locked?'locked':'unlocked');
+        button(row,(l.locked?'Desbloquear ':'Bloquear ')+l.name,()=>update('locked',!l.locked),l.locked?'locked':'unlocked').disabled=!manage;
       }
       list.scrollTop=scroll;
       const selected=list.children[stack.length-1-index];
@@ -112,11 +116,11 @@ export default function mountLayers(panel,{add,button,range,pressed}){
       pressed(el,key===mode&&(!w.erasing||!!key));
       el.disabled=!!key&&(blocked||!layer.maskEnabled);
     }
-    tools.hidden=!has&&layer.maskEnabled;
+    tools.hidden=!manage||!has&&layer.maskEnabled;
     pressed(active,layer.maskEnabled);pressed(invert,layer.inverted);
     clear.disabled=layer.locked;invert.disabled=layer.locked;
     header.textContent=layer.maskEnabled?'Máscara de capa':'Máscara en pausa';
-    hint.textContent=blocked?'Haz visible la capa y desbloquéala para editarla.':
+    hint.textContent=!manage?'Puedes pintar y crear capas. El anfitrión o el autor del lienzo gestionan las máscaras y el orden.':blocked?'Haz visible la capa y desbloquéala para editarla.':
       mode?'Frota el lienzo. Ajusta el diámetro con 1 y 2. Pulsa Pintar para volver al color.':
       'Ocultar y Recuperar conservan la pintura original.';
   }

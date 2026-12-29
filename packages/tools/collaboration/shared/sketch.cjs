@@ -70,6 +70,11 @@ function adjustedTip(brush,width,angle,key){
 }
 
 function validate(input,out) {
+  if(input.paintLayer!==undefined){
+    if(!out.surface||input.sculpt||!Number.isInteger(input.paintLayer)||input.paintLayer<1||input.paintLayer>8)
+      throw Error('Capa de superficie no válida.');
+    out.paintLayer=input.paintLayer;
+  }
   if(input.sculpt!==undefined||input.brush==='sculpt'){
     const s=input.sculpt;
     if(!s||s.version!==1||!out.surface||input.brush!=='sculpt'||typeof s.tool!=='string'||!Object.hasOwn(sculptTools,s.tool)||
@@ -129,6 +134,11 @@ function validate(input,out) {
     out.opacity=input.opacity;
   }
   if(input.paint!==undefined)out.paint=pigments.validate(input.paint,out);
+  if(input.paintOffset!==undefined){
+    if(!out.paint||!Number.isFinite(input.paintOffset)||input.paintOffset<0||input.paintOffset>1e6)
+      throw Error('Recorrido del pincel no válido.');
+    out.paintOffset=input.paintOffset;
+  }
   layers.stroke(input,out);
   if (input.phase!==undefined) {
     if (!Number.isFinite(input.phase)||input.phase<0||input.phase>1e8) throw Error('Fase de trazo no válida.');

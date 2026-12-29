@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import XRMenuLauncher from '../../../navigation-ui/XRMenuLauncher.js';
 import sketch from '../shared/sketch.cjs';
+import {guideTexture} from './SketchGuides.js';
 import {formats} from './Artwork.js';
 import {instrument} from './SketchRender.js';
 
@@ -254,8 +255,34 @@ export default class WorkshopXRTools {
       if(w.gesture?.controller===token)this.contactToken=token;
     }
   }
+  clearGuide(){
+    const plane=this.overlay;
+    if(plane){
+      plane.parent?.remove(plane);plane.material.map.dispose();
+      plane.geometry.dispose();plane.material.dispose();this.overlay=null;
+    }
+  }
+  syncGuide(){
+    const w=this.w;
+    const photo=this.photoVisible&&this.reference;
+    const entry=w.ctx.vrMode&&['draw','erase'].includes(w.mode)&&w.view?.nodes.get(w.selectedId);
+    if(!entry||!(this.guide||this.mirror||photo)||!w.dom?.createElementNS){this.clearGuide();return;}
+    if(this.overlay&&this.overlay.userData.entryId===w.selectedId&&this.lastPhoto===photo)return;
+    this.clearGuide();
+    const face=entry.planes.find(o=>o.userData.workshopBoard);
+    if(!face)return;
+    const [x,y]=entry.item.canvasFormat?entry.item.size:[2.4,1.4];
+    const image=guideTexture(w.dom,x/y,this.guide,this.mirror,photo);
+    const texture=new THREE.CanvasTexture(image);texture.encoding=THREE.sRGBEncoding;
+    const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,opacity:this.guideAlpha??.6,depthWrite:false,toneMapped:false});
+    const plane=this.overlay=new THREE.Mesh(new THREE.PlaneBufferGeometry(x,y),material);
+    this.lastPhoto=photo;plane.position.z=.0007;plane.raycast=()=>{};
+    plane.userData={editorRuntimeHelper:true,editorNonCollidable:true,entryId:w.selectedId};
+    face.add(plane);
+  }
   tick(){
     const w=this.w,ctx=w.ctx;
+    this.syncGuide();
     if(!ctx.vrMode||!w.editable||w.inputBlocked||ctx.voicePanelOpen||ctx.warehouseXR?.opened){
       if(this.menu?.visible)this.close();
       if(this.held||this.controller)this.detach();
@@ -408,6 +435,30 @@ export default class WorkshopXRTools {
         if(this.page==='grip')this.page=this.previousPage;
         else{this.previousPage=this.page;this.page='grip';}
       },this.page==='grip'],['close','Cerrar',()=>this.close()]].filter(Boolean));
+    if(this.page==='guides'){
+      const tips={natural:'Natural',fine:'Afinada',uniform:'Uniforme'};
+      row(110,Object.entries(tips).map(([k,name])=>['tip-'+k,'Punta '+name,()=>w.setTip(k),w.tipMode===k]));
+      const options=[['','Sin guía'],['structure','Proporción'],['portrait','Rostro'],['values','Sombras'],
+        ['perspective','Perspectiva'],['thirds','Tercios'],['grid','Cuadrícula']];
+      const cells=options.map(([key,label])=>['guide-'+key,label,()=>{this.clearGuide();this.guide=key;},(this.guide||'')===key]);
+      if(w.surfacePainting){
+        const choices=Array.from({length:8},(_,i)=>['coat-layer-'+(i+1),'Capa '+(i+1),()=>w.setPaintLayer(i+1),w.paintLayer===i+1]);
+        row(206,choices.slice(0,4));row(298,choices.slice(4));
+        row(390,[['isolate','Aislar capa en mi vista',()=>{w.soloPaint=!w.soloPaint;},w.soloPaint]]);
+        d.font='600 25px sans-serif';d.fillText('La capa 8 queda encima. El borrador solo afecta a la elegida.',W/2,552,W-58);
+      }else if(board){
+        row(206,cells.slice(0,4));row(298,cells.slice(4));
+        row(390,[['mirror','Espejo',()=>{this.mirror=!this.mirror;this.clearGuide();},this.mirror],
+          ...[.25,.55,.85].map(v=>['alpha-'+v,'Guía '+Math.round(100*v)+' %',()=>{this.guideAlpha=v;this.clearGuide();},this.guideAlpha===v])]);
+        if(this.reference)row(482,[['photo','Foto privada',()=>{this.photoVisible=!this.photoVisible;},this.photoVisible],
+          ['remove-photo','Quitar foto',()=>{this.reference=null;this.photoVisible=false;}]]);
+        d.font='600 25px sans-serif';
+        d.fillText(this.reference?'La foto y las guías son privadas.':'Carga la foto en Referencia → Usar en RV antes de entrar.',W/2,600,W-58);
+        d.fillText('El espejo duplica el trazo en la obra. Las guías solo se ven en el lienzo.',W/2,651,W-58);
+      }
+      row(726,[['return','Volver',()=>tab('sketch')],['use','Pintar',()=>{if(board&&w.mode!=='pen3d')changeMode('draw');this.close();},true]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     if(this.page==='grip'){
       const caption=(text,y)=>{
         d.font='600 28px sans-serif';d.fillStyle='#b7e2dd';d.fillText(text,W/2,y,W-60);
@@ -455,6 +506,11 @@ export default class WorkshopXRTools {
       const next=delta=>w.chooseLayer(list[(index+delta+list.length)%list.length].id);
       const opacity=delta=>set('opacity',Math.min(1,Math.max(0,Math.round((layer.opacity+delta)*100)/100)));
       row(110,[['layer-prev','Anterior',()=>next(-1)],['layer-name',layer.name+' · '+(index+1)+' / '+list.length,()=>next(1),true],['layer-next','Siguiente',()=>next(1)]]);
+      if(!w.canClearBoard(board.id)){
+        row(198,[['layer-add','Nueva capa',()=>w.editLayer('add')],['paint-layer','Pintar',()=>changeMode('draw')]]);
+        d.font='600 28px sans-serif';d.fillText('Las capas las organiza el autor o el anfitrión.',W/2,352,W-64);
+        d.fillText(layer.locked?'Capa bloqueada':!layer.visible||!layer.opacity?'Capa oculta':'Puedes pintar en esta capa.',W/2,416,W-64);
+      }else{
       row(198,[['layer-add','Nueva',()=>w.editLayer('add')],['layer-copy','Duplicar',()=>w.editLayer('duplicate')],
         index<list.length-1&&['layer-up','Subir',()=>w.editLayer('up')],index>0&&['layer-down','Bajar',()=>w.editLayer('down')],
         list.length>1&&!layer.locked&&['layer-remove','Eliminar',()=>w.editLayer('remove')]].filter(Boolean));
@@ -467,6 +523,7 @@ export default class WorkshopXRTools {
         ['mask-reveal','Recuperar',()=>w.setLayerMask('reveal'),w.maskTool?.mode==='reveal']]);
       row(550,[['layer-mask',layer.maskEnabled?'Máscara activa':'Máscara en pausa',()=>set('maskEnabled',!layer.maskEnabled),layer.maskEnabled],
         ['layer-invert','Invertir',()=>set('inverted',!layer.inverted),layer.inverted],['layer-reset','Restablecer máscara',()=>w.editLayer('clearMask')]]);
+      }
       row(638,[['undo','Deshacer',()=>w.undoInk()],['redo','Rehacer',()=>w.redoInk()]]);
       row(726,[['return','Volver a Sketch',()=>tab('sketch')],['use','Usar',()=>this.close(),true]],84);
       this.menu.material.map.needsUpdate=true;return;
@@ -516,11 +573,11 @@ export default class WorkshopXRTools {
         ['mix-use','Usar mezcla',()=>{w.color=w.mixedColor;}],['use','Pintar',()=>this.close(),true]].filter(Boolean),84);
       this.menu.material.map.needsUpdate=true;return;
     }
-    if(this.page==='library'&&w.roomId)this.page='art';
+    if(this.page==='library'&&!w.art.canImport)this.page='art';
     if(this.page==='library'){
       const pages=Math.max(1,Math.ceil(this.copies.length/4)),start=this.copyPage*4;
       d.fillStyle='#c2ede4';d.font='bold 32px sans-serif';
-      d.fillText(this.copies.length?'Mis copias · '+(this.copyPage+1)+' / '+pages:'Aún no hay copias en esta sala',512,150);
+      d.fillText(this.copies.length?(w.roomId?'Compartir en la sala · ':'Mis copias · ')+(this.copyPage+1)+' / '+pages:'Aún no hay copias en esta sala',512,150);
       this.copies.slice(start,start+4).forEach((key,i)=>{
         const stamp=new Date(key[1]).toLocaleString('es-EC',{dateStyle:'short',timeStyle:'short'});
         row(198+i*96,[['copy-'+i,stamp+'  ·  '+key[3],async()=>{
@@ -540,19 +597,19 @@ export default class WorkshopXRTools {
       caption('Nuevo lienzo · medidas en centímetros',143);
       row(180,formats.map(([key,size])=>[key,size.replace(' cm',''),()=>{this.format=key;},format===key]));
       row(276,[['canvas','Crear lienzo',async()=>{await art.create(format);this.close();},true],
-        !w.roomId&&['study','Practicar con paisaje',async()=>{await art.openStudy();this.page='layers';}]].filter(Boolean));
+        art.canImport&&['study',w.roomId?'Compartir paisaje':'Practicar con paisaje',async()=>{await art.openStudy();this.page='layers';}]].filter(Boolean));
       caption('Obra en esta sala',403);
       row(439,[['prev-art','Anterior',()=>move(-1)],['work',target?.[1]||'Sin pintura',()=>{if(target&&w.items.some(i=>i.id===target[0]&&i.canvasFormat)){art.focus(target[0]);this.close();}}],['next-art','Siguiente',()=>move(1)]]);
-      const library=!w.roomId&&['library','Mis copias',async()=>{
+      const library=art.canImport&&['library',w.roomId?'Compartir copia':'Mis copias',async()=>{
         const generation=w.generation,copies=await art.list();
-        if(!this.menu?.visible||this.page!=='art'||w.roomId||generation!==w.generation)return;
+        if(!this.menu?.visible||this.page!=='art'||!art.canImport||generation!==w.generation)return;
         this.copies=copies;this.copyPage=0;this.page='library';
       }];
       if(target||library)row(538,[target&&['save-art','Guardar copia',async()=>{
         await art.save(target[0]);this.savedArt=target[0];if(this.menu?.visible)this.paint();
       },true],target&&['export-art','Descargar',()=>art.download(target[0])],library].filter(Boolean));
       caption(target&&this.savedArt===target[0]?'Copia guardada en este navegador':
-        w.roomId?'Abre las copias en el taller individual':'Las copias se guardan en este navegador',660);
+        w.roomId?'El anfitrión puede compartir una copia editable':'Las copias se guardan en este navegador',660);
       row(726,[['return','Volver a Sketch',()=>tab('sketch')],['use','Usar',()=>this.close(),true]],84);
       this.menu.material.map.needsUpdate=true;return;
     }
@@ -570,7 +627,7 @@ export default class WorkshopXRTools {
         ['cancel-measure','Cancelar',()=>m.discard()]]);
       else if(m.summary)d.fillText(m.summary,512,631,920);
     }else{
-      row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],layer&&['layers','Capas',()=>{w.selectedId=board.id;if(!w.maskTool)changeMode('draw');this.page='layers';}],board&&['pigments','Pintura',()=>{changeMode('draw');this.page='pigments';}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>w.setMode('pen3d'),w.mode==='pen3d'&&!w.erasing],['erase','Borrar',()=>w.useEraser(),w.erasing]].filter(Boolean));
+      row(110,[['guides',w.surfacePainting?'Capa 3D · '+w.paintLayer:'Guías y punta',()=>tab('guides')],['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],layer&&['layers','Capas',()=>{w.selectedId=board.id;if(!w.maskTool)changeMode('draw');this.page='layers';}],board&&['pigments','Pintura',()=>{changeMode('draw');this.page='pigments';}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>w.setMode('pen3d'),w.mode==='pen3d'&&!w.erasing],['erase','Borrar',()=>w.useEraser(),w.erasing]].filter(Boolean));
       if(w.sculpting){
         const s=w.sculpt;
         const buttons=Object.entries(sketch.sculptTools).map(([key,[label]])=>['sculpt-'+key,label,()=>w.setSculpt(key),s.tool===key]);
@@ -638,6 +695,7 @@ export default class WorkshopXRTools {
   clear(){
     this.detach();this.launcher.releaseResources();
     this.waitForLift=false;this.copies=null;
+    this.clearGuide();this.reference=null;this.mirror=this.photoVisible=false;this.guide='';
     if(this.menu)this.w.view.disposeNode(this.menu);
     this.menu=null;this.d=null;this.regions=[];this.closed=new WeakMap();
   }

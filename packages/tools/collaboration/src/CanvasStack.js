@@ -88,7 +88,7 @@ export default class CanvasStack {
       const same=entry.paper===paper&&old&&old.length<=ink.length&&old.every((s,i)=>s===ink[i]);
       if(!same||old.length!==ink.length){
         const more=same&&ink.slice(old.length);
-        if(same&&!entry.notes&&!more.some((s,i)=>s.strokeGroup&&s.strokeGroup===ink[old.length+i-1]?.strokeGroup)){
+        if(same&&!entry.notes&&!more.some((s,i)=>s.brush==='eraser'&&(view.studio.room||s.inkAuthor)||s.strokeGroup&&s.strokeGroup===ink[old.length+i-1]?.strokeGroup)){
           for(const s of more)view.paintMark(sheet,ctx,s,w,h);
         }else view.paintFlat(sheet,ctx,ink,w,h);
         entry.ink=ink;entry.paper=paper;entry.notes=ink.some(s=>s.shape==='note');
@@ -101,7 +101,7 @@ export default class CanvasStack {
         output.save();output.setTransform(1,0,0,1,0,0);
         output.globalCompositeOperation='copy';output.drawImage(ctx.canvas,0,0);output.restore();
         if(editing&&!live.mask){
-          if(entry.notes||live.shape==='note'||live.partSaved){
+          if(entry.notes||live.shape==='note'||live.partSaved||live.brush==='eraser'&&view.studio.room){
             view.paintFlat(sheet,output,[...ink,live],w,h);
           }else view.paintMark(sheet,output,live,w,h,ctx);
         }

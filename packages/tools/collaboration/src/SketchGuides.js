@@ -40,6 +40,45 @@ function diagram(root,mode){
   root.appendChild(node);
 }
 
+// Render the same construction paths as the flat sheet on a separate,
+// non-interactive local texture. No guide pixels enter a stroke or snapshot.
+export function guideTexture(dom,aspect,mode,mirror,photo){
+  const c=dom.createElement('canvas');
+  c.width=Math.round(1536*Math.min(1,aspect));c.height=Math.round(1536*Math.min(1,1/aspect));
+  const d=c.getContext('2d'),w=c.width,h=c.height;
+  if(photo){
+    const ratio=Math.min(w/photo.width,h/photo.height),x=photo.width*ratio,y=photo.height*ratio;
+    d.globalAlpha=.45;d.drawImage(photo,(w-x)/2,(h-y)/2,x,y);d.globalAlpha=1;
+  }
+  d.lineWidth=2.4;d.strokeStyle='#116b89';
+  if(mode==='grid'||mode==='thirds'){
+    const n=mode==='thirds'?3:10;
+    d.beginPath();
+    for(let i=1;i<n;i++){
+      d.moveTo(w*i/n,0);d.lineTo(w*i/n,h);d.moveTo(0,h*i/n);d.lineTo(w,h*i/n);
+    }
+    d.stroke();
+  }else if(mode){
+    const root=dom.createElement('div');diagram(root,mode);
+    const scale=Math.min(w/350,h/460);
+    d.save();
+    if(mode==='perspective')d.scale(w/600,h/400);
+    else{d.translate((w-350*scale)/2,(h-460*scale)/2);d.scale(scale,scale);}
+    for(const path of root.querySelectorAll('path')){
+      d.save();
+      if(path.hasAttribute('transform')){d.translate(350,0);d.scale(-1,1);}
+      const p=new Path2D(path.getAttribute('d'));
+      d.lineWidth=path.classList.contains('construction')?.65:1.1;
+      if(path.classList.contains('values')){d.fillStyle='rgba(11,43,59,.46)';d.fill(p);}
+      else d.stroke(p);
+      d.restore();
+    }
+    d.restore();
+  }
+  if(mirror){d.fillStyle='#da4651';d.fillRect(w/2-1,0,2,h);}
+  return c;
+}
+
 export default function mountGuides({w,bar,frame,guide,stage,add,button,pressed,range}){
   const guides=add(bar,'select','sk-guides');
   guides.setAttribute('aria-label','Guía de composición');
@@ -99,7 +138,14 @@ export default function mountGuides({w,bar,frame,guide,stage,add,button,pressed,
     url=null;photo.removeAttribute('src');photo.hidden=options.hidden=true;file.value='';
   };
   const status=add(settings,'small','','La foto y las guías solo se ven aquí. El espejo sí pinta en la obra.');
-  button(options,'Quitar foto',clear);
+  button(options,'Usar en RV',()=>{
+    const c=w.dom.createElement('canvas'),ratio=Math.min(1,1536/Math.max(photo.naturalWidth,photo.naturalHeight));
+    c.width=Math.round(photo.naturalWidth*ratio);c.height=Math.round(photo.naturalHeight*ratio);
+    c.getContext('2d').drawImage(photo,0,0,c.width,c.height);
+    w.xrTools.reference=c;w.xrTools.photoVisible=true;
+    status.textContent='Referencia privada lista. En RV, abre Sketch → Guías.';
+  });
+  button(options,'Quitar foto',()=>{clear();w.xrTools.reference=null;w.xrTools.photoVisible=false;});
   file.onchange=()=>{
     const source=file.files[0];
     if(!source)return;

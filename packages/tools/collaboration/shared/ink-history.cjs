@@ -2,11 +2,11 @@
 
 // Keep only changed, immutable packets. Positions are relative to the sheet,
 // so undoing on one canvas never reorders marks on a different canvas.
-const scope=s=>s.boardId?'board:'+s.boardId:s.surface?'surface':'air';
+const scope=s=>s.boardId?'board:'+s.boardId:s.surface?'surface:'+s.surface:'air';
 const marks=(items,key)=>items.filter(s=>s.kind==='stroke'&&scope(s)===key);
 const packets=(list,predicate)=>list.flatMap((s,index)=>predicate(s)?[{s,index}]:[]);
 const {channel}=require('./canvas-layers.cjs');
-const group=(a,b)=>b&&a.strokeGroup&&a.strokeGroup===b.strokeGroup&&a.ownerId===b.ownerId&&a.surface===b.surface&&
+const group=(a,b)=>b&&a.strokeGroup&&a.strokeGroup===b.strokeGroup&&a.ownerId===b.ownerId&&a.surface===b.surface&&(a.paintLayer||1)===(b.paintLayer||1)&&
  channel(a)===channel(b)&&a.mask===b.mask;
 
 class InkHistory {
@@ -31,7 +31,7 @@ class InkHistory {
    return;
   }
   if(action==='restore-local-drawings'){this.layers.clear();return;}
-  if(action==='open-artwork'&&!data.board){this.layers.delete('surface');return;}
+  if(action==='open-artwork'&&!data.board){this.layers.delete('surface:'+data.target);return;}
   const created=action==='create';
   if(created?data.item?.kind!=='stroke':!['delete','clear-board','edit-note'].includes(action))return;
   const target=created?after.at(-1):before.find(s=>s.id===data.id);
@@ -51,6 +51,11 @@ class InkHistory {
  }
  // Plan before persistence. Move the history cursor only after the save commits.
  plan(items,key,redo,owner){
+  if(key==='surface'){
+   const last=items.slice().reverse().find(s=>s.surface&&s.ownerId===owner);
+   if(!last)return null;
+   key=scope(last);
+  }
   const layer=this.layers.get(key),stack=redo?layer?.future:layer?.past;
   const ink=marks(items,key);
   let change=stack?.at(-1);
@@ -77,6 +82,11 @@ class InkHistory {
    const index=result.findIndex(s=>s.id===change.boardId);
    if(index<0)throw Error('El lienzo ya no está disponible.');
    const board=result[index];
+   // Never replace a newer layer stack or strand a collaborator's ink.
+   const expected=redo?change.from:change.to,restored=redo?change.to:change.from;
+   if(JSON.stringify(board.layers)!==JSON.stringify(expected))throw Error('Las capas cambiaron en otra sesión.');
+   const allowed=new Set(restored?.map(l=>l.id)||['base']);
+   if(next.some(s=>!allowed.has(channel(s))))throw Error('La capa ya contiene otras pinceladas.');
    result[index]={...board,layers:redo?change.to:change.from,revision:board.revision+1};
   }
   return {items:result,drop,put,selected:redo?change.next:change.selected,commit:()=>{

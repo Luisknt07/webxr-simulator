@@ -128,13 +128,18 @@ function contacts(s,size,paper,flip,tip){
       // bristles touching the wet region.
       const breadth=length?radius*crossWidth(tip,dx/length,dy/length):radius;
       const across=paint&&breadth*paper.scale>1&&length ? .68*breadth/length:0;
+      // A light touch picks up less colour. Interpolate so a change in
+      // pressure does not flood the full segment between tablet events.
+      const pressure=s.pressure?.[j]??.5;
+      const start=s.pressure?.[j-1]??pressure;
+      const contact=.6+.8*(start+(pressure-start)*t);
       if(paint)for(let k=0;k<(across?3:1);k++){
         const offset=k===0?0:k===1?-across:across;
         const other=paper.sample(u-dy*offset,v+dx*offset,p.time,dry);
-        const amount=other?clamp(other.wet*(dry?1:p.wet)*(1-.5*load)*(p.pickup==null?1:p.pickup/65)):0;
+        const amount=other?clamp(contact*other.wet*(dry?1:p.wet)*(1-.5*load)*(p.pickup==null?1:p.pickup/65)):0;
         const target=amount?mix(s.color,other.color,amount):s.color;
         if(target===carried[k])continue;
-        const flow=prior?1-Math.exp(-step/(.003+s.width*(other?.wet ? .22:1.3))):1;
+        const flow=prior?1-Math.exp(-step*contact/(.003+s.width*(other?.wet ? .22:1.3))):1;
         carried[k]=mix(carried[k],target,flow);
       }
       if(!across)carried[1]=carried[2]=carried[0];

@@ -2066,12 +2066,15 @@ test('wrist controls stay inside the panel and distinct across techniques, layer
  const press=key=>{wristButton(w,controller,key);check();};
  try{
   await w.art.create('landscape');t.open('sketch');check();
+  press('guides');press('tip-fine');assert.equal(w.tipMode,'fine');press('tip-natural');
+  press('guide-portrait');assert.equal(t.guide,'portrait');press('mirror');assert(t.mirror);press('return');
   press('layers');press('return');press('pigments');
   for(const key of Object.keys(schema.sketch.pigments.media)){
    press('paint-'+key);
    if(w.activePaint.version===2){press('contact');press('return');}
   }
   press('return');press('side');press('return');press('erase');press('pen3d');
+  press('guides');press('coat-layer-8');assert.equal(w.paintLayer,8);press('isolate');assert(w.soloPaint);press('return');
   press('materials');press('return');press('sculpt');
   for(const key of Object.keys(schema.sketch.sculptTools))press('sculpt-'+key);
   press('surface');press('air');press('art');
@@ -2593,4 +2596,154 @@ test('the XR palette follows level permissions, starts the sole enabled tool and
   assert(!w.xrTools.menu.visible);assert.equal(w.mode,'select');
   assert(!w.ctx.workshopToolActive);
  }finally{w.dispose();}
+});
+
+test('art clients converge across overlapping replies, revision gaps, observers and switching rooms',async()=>{
+ const fixtures=[fixture(),fixture(),fixture()], [a,b,c]=fixtures.map(f=>f.w);
+ const room={id:'pair',hostId:'host'};
+ try{
+  const base={...schema.item({kind:'board',canvasFormat:'portrait'}),id:'painting',ownerId:'host',revision:1};
+  const ink=(id,ownerId)=>({...schema.item({kind:'stroke',boardId:base.id,points:[[0,0,0],[.1,.1,0]]}),id,ownerId,revision:1});
+  const first=ink('s1','host'),second=ink('s2','author');
+  for(const [i,f] of fixtures.entries()){
+   f.studio.room={...room,role:['host','participant','observer'][i]};f.studio.client.user.id=['host','author','watch'][i];
+   f.w.syncContext();f.w.receive({revision:1,items:[base]});
+  }
+  a.receive({baseRevision:1,revision:2,appended:[first]});
+  b.receive({baseRevision:1,revision:3,appended:[first,second]});
+  a.receive({baseRevision:1,revision:3,appended:[first,second]});
+  b.receive({baseRevision:1,revision:2,appended:[first]});
+  c.receive({baseRevision:2,revision:3,appended:[second]});
+  assert(c.inkCatchup);assert.equal(c.revision,1);
+  c.receive({revision:3,items:[base,first,second]});assert(!c.inkCatchup);
+  for(const w of [a,b,c]){
+   assert.deepEqual(w.items.map(s=>s.id),[base.id,first.id,second.id]);
+   assert.deepEqual(w.view.nodes.get(base.id).painted.map(s=>s.id),[first.id,second.id]);
+  }
+  await assert.rejects(c.create('board'),/observador/);
+  const old=b.generation;
+  b.studio.room={...room,id:'other'};b.syncContext();b.receive({revision:50,items:[base,first]},old);
+  assert.equal(b.items.length,0);
+ }finally{for(const f of fixtures)f.w.dispose();}
+});
+
+test('art clients retain independent surface undo stacks and restore the chosen working layer',async()=>{
+ const {w}=fixture();
+ try{
+  w.setMedium('sponge');w.setBrush('pencil');assert.equal(w.tipMode,'natural');
+  w.setTip('fine');w.setMedium('knife');w.setBrush('oil');assert.equal(w.tipMode,'fine');
+  const surface=key=>({kind:'stroke',surface:key,brush:'spray',shape:'free',line:'solid',points:[[0,0,0]],faces:[0]});
+  for(const s of ['ink-a','ink-b'])await w.send('create',{item:surface(s)});
+  w.setMode('pen3d');w.art.target='ink-b';await w.undoInk();
+  await w.send('open-artwork',{strokes:[],target:'ink-a'});await w.redoInk();
+  assert.deepEqual(w.items.map(s=>s.surface),['ink-b']);
+  await w.art.create('portrait');await w.editLayer('add');await w.editLayer('set','locked',true);w.chooseLayer('base');
+  const copy=await w.art.snapshot(w.selectedId);
+  await w.art.restore(copy,'Restaurado');
+  assert.equal(w.activeLayer().id,'base');assert(w.canMark(w.selectedId));
+ }finally{w.dispose();}
+});
+
+test('art clients can transfer editable canvas and layered sculpture copies and reject foreign supports',async()=>{
+ const {w,root}=fixture();
+ try{
+  let file;w.art.deliver=blob=>{file=blob;};
+  await w.art.create('portrait');await w.editLayer('add');const first=w.selectedId;
+  await w.art.backup(first);const data=JSON.parse(await file.text());
+  assert.equal(data.scope,undefined);assert.equal(data.board.ownerId,undefined);
+  await w.art.importFile(file);assert.notEqual(w.selectedId,first);
+  assert.equal(w.canvasLayers().length,2);assert.equal(w.activeLayer().id,data.activeLayer);
+  data.target='other';await assert.rejects(w.art.importFile(new Blob([JSON.stringify(data)])),/Soporte/);
+  const mesh=new THREE.Mesh(new THREE.BoxBufferGeometry(.5,.5,.01),new THREE.MeshBasicMaterial());
+  root.add(mesh);w.setMode('pen3d');w.setBrush('spray');
+  for(const n of [1,8]){
+   w.setPaintLayer(n);
+   const stroke=w.pointerStroke(null,new THREE.Ray(new THREE.Vector3(.01,0,1),new THREE.Vector3(0,0,-1)),{pointerType:'mouse'},true);
+   await stroke.end(false);await w.queue;
+  }
+  w.soloPaint=true;w.tick();
+  const marks=w.items.filter(s=>s.surface);assert.deepEqual(marks.map(s=>s.paintLayer),[1,8]);
+  const ink=w.view.ink;assert.deepEqual([...ink.layers].filter(([node])=>node.visible).map(([,e])=>e.stroke.paintLayer),[8]);
+  let preserved;w.art.save=async id=>{preserved=id;};
+  await w.art.backup(marks[0].surface);await w.art.importFile(file);
+  assert.equal(preserved,marks[0].surface);
+  assert.equal(w.soloPaint,false);assert.equal(w.paintLayer,8);
+  assert.deepEqual(w.items.filter(s=>s.surface).map(s=>s.paintLayer),[1,8]);
+ }finally{w.dispose();}
+});
+
+test('art clients replay the same sculpted mesh and paint layers after undo, rejoin and out-of-order messages',async()=>{
+ const all=[fixture(),fixture(),fixture()];
+ const meshes=all.map(({root})=>{
+  const m=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1,40,40),new THREE.MeshStandardMaterial());
+  m.userData.editorId='atelier-qa';root.add(m);return m;
+ });
+ const [author,artist,observer]=all.map(f=>f.w);
+ const ray=new THREE.Ray(new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1));
+ const trace=async w=>{
+  const d=w.pointerStroke(null,ray,{pointerType:'mouse'},true);
+  await d.end(false);await w.queue;w.tick();return w.items.at(-1);
+ };
+ try{
+  author.setMode('pen3d');author.setSculpt('raise');
+  const change={...await trace(author),ownerId:'host'};
+  assert(change.sculpt&&meshes[0].geometry.attributes.position.getZ(840)>0);
+  artist.setMode('pen3d');artist.setBrush('oil');artist.setPaintLayer(6);
+  const ink={...await trace(artist),ownerId:'artist'};
+  assert.equal(ink.surface,change.surface);assert.equal(ink.paintLayer,6);
+  for(const [i,f] of all.entries()){
+   f.studio.room={id:'sculpt-room',hostId:'host',role:['host','participant','observer'][i]};
+   f.studio.client.user.id=['host','artist','watcher'][i];
+   f.w.syncContext();f.w.receive({revision:0,items:[]});
+  }
+  author.receive({revision:1,baseRevision:0,appended:[change]});
+  author.receive({revision:2,baseRevision:1,appended:[ink]});
+  artist.receive({revision:2,baseRevision:0,appended:[change,ink]});artist.receive({revision:1,items:[change]});
+  observer.receive({revision:2,items:structuredClone([change,ink])});
+  for(const f of all)f.w.tick();
+  const check=raised=>{
+   for(const [i,f] of all.entries()){
+    const positions=meshes[i].geometry.attributes.position;
+    assert.equal(positions.getZ(840)>0,raised);
+    assert.deepEqual(positions.array,meshes[0].geometry.attributes.position.array);
+    const node=f.w.view.nodes.get(ink.id).node;
+    assert(node.visible&&node.children.length);assert.equal(f.w.view.ink.layers.get(node).stroke.paintLayer,6);
+   }
+  };
+  check(true);
+  for(const f of all){f.w.receive({revision:3,items:[ink]});f.w.tick();}
+  check(false);
+  for(const f of all){f.w.receive({revision:4,items:[change,ink]});f.w.tick();}
+  check(true);
+ }finally{for(const f of all)f.w.dispose();}
+});
+
+test('shared mural uses mesh coordinates and two sessions see the same spray while an observer cannot paint',async()=>{
+ const group=[fixture(),fixture()];
+ try{
+  const meshes=group.map((f,i)=>{
+   const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(2,1),new THREE.MeshBasicMaterial());
+   mesh.userData.editorId='native-wall';f.root.add(mesh);
+   f.studio.room={id:'art',hostId:'a',role:i?'observer':'host'};
+   f.studio.client.user.id=i?'b':'a';f.w.syncContext();f.w.receive({revision:0,items:[]});
+   return mesh;
+  });
+  const [a,b]=group.map(f=>f.w);
+  const hit=(i,x)=>new THREE.Raycaster(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1)).intersectObject(meshes[i])[0];
+  const color={r:17,g:65,b:211};
+  let sent;
+  group[0].studio.client.request=async(method,path,body)=>{
+   assert.equal(method,'POST');assert.equal(body.action,'create');assert.equal(body.baseRevision,0);
+   sent={...schema.item(body.item),id:'wall-one',ownerId:'a',revision:1};
+   return {revision:1,baseRevision:0,appended:[sent]};
+  };
+  b.wallContact(hit(1,.01),color,.08,.8);assert(!b.wallStroke);
+  for(const x of [.01,.04,.07])a.wallContact(hit(0,x),color,.08,.8);
+  a.endWall();await a.queue;
+  assert.equal(sent.color,'#1141d3');assert.equal(sent.brush,'spray');assert.equal(sent.points.length,3);
+  b.receive({revision:1,items:[structuredClone(sent)]});b.view.ink.tick();
+  const node=b.view.nodes.get(sent.id).node;
+  assert.equal(b.view.ink.targets.get(sent.surface),meshes[1]);assert(node.visible&&node.children.length);
+  group[0].studio.room=null;a.syncContext();assert(!a.items.some(item=>item.id===sent.id));
+ }finally{for(const f of group)f.w.dispose();}
 });

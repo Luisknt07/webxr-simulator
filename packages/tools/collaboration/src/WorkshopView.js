@@ -7,6 +7,7 @@ import CanvasStack from './CanvasStack.js';
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import surfaces from '../shared/workshop-surfaces.cjs';
+import sketch from '../shared/sketch.cjs';
 import WorkshopVideoPlayback from './WorkshopVideoPlayback.js';
 export default class WorkshopView{
  constructor(workshop){this.workshop=workshop;this.studio=workshop.studio;this.dom=workshop.dom;this.group=new THREE.Group();this.group.name='Taller compartido';this.group.userData.editorRuntimeHelper=true;this.nodes=new Map();this.ink=new SurfaceInk(this);this.videos=new Map();this.billboards=new Set();this.borrowedMaps=new WeakSet();this.controls=[];this.headQuaternion=new THREE.Quaternion();this.parentQuaternion=new THREE.Quaternion();}
@@ -368,7 +369,7 @@ export default class WorkshopView{
    if (entry.signature === signature) continue;
    entry.signature = signature;
    if(item.canvasFormat && !item.layers && !strokes.some(s=>s.mask) && !this.workshop.roomId && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
-      !strokes.slice(entry.painted.length).some((s,i)=>s.strokeGroup&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
+      !strokes.slice(entry.painted.length).some((s,i)=>s.inkAuthor&&s.brush==='eraser'||s.strokeGroup&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
       entry.painted.every((s,i)=>s===strokes[i] && s.shape!=='note')){
      for(let i=entry.painted.length;i<strokes.length;i++)this.paintMark(item,context,strokes[i],width,height);
    }else this.paintBoard(item,context,strokes,width,height);
@@ -504,10 +505,12 @@ export default class WorkshopView{
    // Participants may only rub their own ink. Apply those masks to each
    // earlier mark before compositing it in the room's original draw order.
    const room=this.studio.room,personal=new Map();
-   if(room)strokes.forEach((s,index)=>{
-    if(s.brush!=='eraser'||s.ownerId===room.hostId)return;
-    if(!personal.has(s.ownerId))personal.set(s.ownerId,[]);
-    personal.get(s.ownerId).push({index,s});
+   const author=s=>s.inkAuthor??(room?s.ownerId:undefined);
+   strokes.forEach((s,index)=>{
+    const id=author(s);
+    if(s.brush!=='eraser'||id==null||room&&id===room.hostId)return;
+    if(!personal.has(id))personal.set(id,[]);
+    personal.get(id).push({index,s});
    });
    // A continuous brush may arrive in several packets. Composite the loaded
    // fibres once across shared endpoints rather than stamping overlapping caps.
@@ -523,8 +526,12 @@ export default class WorkshopView{
          next.paint?.time!==s.paint?.time||next.paint?.kind!==s.paint?.kind||
          next.line!==s.line||!end.every((v,k)=>Math.abs(v-next.points[0][k])<.0001))break;
       if(!joined){
-       s={...s,points:s.points.slice(),widths:s.widths?.slice(),pressure:s.pressure?.slice()};
+       s={...s,points:s.points.slice(),widths:s.widths?.slice(),spread:s.spread?.slice(),pressure:s.pressure?.slice()};
        joined=true;
+      }
+      if(s.spread||next.spread){
+       const spread=row=>row.spread||row.points.map((_,i)=>sketch.footprint(row.brush,row.pressure?.[i]));
+       s.spread??=spread(s);s.spread.push(...spread(next).slice(1));
       }
       if(s.widths||next.widths){
        s.widths??=s.points.map(()=>s.width);
@@ -534,8 +541,8 @@ export default class WorkshopView{
       i++;
      }
     }
-    if(s.brush==='eraser'&&personal.has(s.ownerId))continue;
-    const masks=personal.get(s.ownerId)?.filter(m=>m.index>i);
+    if(s.brush==='eraser'&&personal.has(author(s)))continue;
+    const masks=personal.get(author(s))?.filter(m=>m.index>i);
     if(s.blend==='sfumato')this.soften(item,context,s,width,height,masks);
     else if(!masks?.length||!context.canvas)this.paintMark(item,context,s,width,height);
     else{

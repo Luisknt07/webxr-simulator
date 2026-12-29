@@ -28,7 +28,7 @@ export default class RoomWorkshop{
   this.brush='marker';this.shape='free';this.line='solid';this.opacity=1;
   this.pigment=null;this.paletteMix={a:'#f2c12e',b:'#1268b5',ratio:.5};
   this.eraser={width:.014,angle:0,opacity:.55,hardness:.45,whole:false};
-  this.finish='tint';this.detail=.7;this.blend='normal';this.tipMode='natural';
+  this.finish='tint';this.detail=.7;this.blend='normal';this.tipMode='natural';this.preferredTip='natural';this.paintLayer=1;this.soloPaint=false;
   this.sculpt={tool:'raise',width:.1,strength:.35};
   this.paper=sketch.papers[0];this.noteText='Nota';
   this.sessionItems = []; this.projectSurfaces = new Map();
@@ -111,10 +111,14 @@ export default class RoomWorkshop{
   return this.mode==='draw'&&this.shape==='free'&&this.line==='solid'&&this.blend!=='sfumato'&&
     this.pigment&&sketch.pigments.media[this.pigment.kind].brush===this.brush?this.pigment:null;
  }
+ setPaintLayer(id){
+  if(this.gesture||!Number.isInteger(id)||id<1||id>8)return;
+  this.paintLayer=id;this.changed();
+ }
  get inkStyle(){
-  if(this.erasing)return {brush:'eraser',width:this.tipWidth,opacity:this.eraser.opacity,hardness:this.eraser.hardness,
+  if(this.erasing)return {brush:'eraser',paintLayer:this.surfacePainting?this.paintLayer:undefined,width:this.tipWidth,opacity:this.eraser.opacity,hardness:this.eraser.hardness,
    line:'solid',shape:'free',ownerId:this.studio.client.user?.id||'local'};
-  if(this.surfacePainting)return {brush:this.brush,width:this.tipWidth,opacity:this.opacity,shape:'free',line:'solid',finish:this.finish,detail:this.detail,
+  if(this.surfacePainting)return {paintLayer:this.paintLayer,brush:this.brush,width:this.tipWidth,opacity:this.opacity,shape:'free',line:'solid',finish:this.finish,detail:this.detail,
     coating:this.coating&&{...this.coating},
     roughness:this.roughness,metalness:this.metalness,tipMode:this.tipMode};
   return {brush:this.brush,width:this.tipWidth,line:this.line,shape:this.shape,opacity:this.opacity,
@@ -201,8 +205,8 @@ export default class RoomWorkshop{
   const key = this.key();
   if (key === this.contextKey) return;
   this.reset(); this.art.reset(); this.contextKey = key; this.blocked = false; this.roomId = this.studio.room?.id;
-  this.history=new schema.InkHistory();this.mirror=false;
-  this.layerSelections.clear();this.maskTool=null;
+  this.history=new schema.InkHistory();this.mirror=false;this.inkCatchup=false;this.activeRoomUntil=0;this.polling=false;this.liveWait=false;
+  this.layerSelections.clear();this.maskTool=null;this.paintLayer=1;this.soloPaint=false;
   this.items = []; this.sessionItems = []; this.projectSurfaces.clear(); this.projectDocument = null;
   this.revision = -1; this.serverClock = null; this.boardStyleId = null; this.boardUpdatePending = false;
   this.sessionStationPrepared = false; this.preparingStation = null; this.managedStation = false;
@@ -319,7 +323,38 @@ export default class RoomWorkshop{
  }
 
  receive(value,generation=this.generation,sentAt=performance.now()){
-  if(generation!==this.generation||value.revision<this.revision)return;
+  if(generation!==this.generation||this.blocked||value.revision<this.revision)return;
+  if(value.appended){
+   // GET and the ordered POST queue can complete in either order. Only
+   // append the missing suffix of a contiguous, server-authored journal.
+   const offset=this.revision-value.baseRevision;
+   if(!Number.isSafeInteger(offset)||offset<0||!Array.isArray(value.appended)||
+      value.baseRevision+value.appended.length!==value.revision){
+    this.inkCatchup=this.boardUpdatePending=true;return;
+   }
+   if(value.revision>this.revision){
+    const suffix=value.appended.slice(offset),ids=new Set(this.sessionItems.map(s=>s.id));
+    for(const packet of suffix){
+     if(!packet?.id||packet.kind!=='stroke'||ids.has(packet.id)){
+      this.inkCatchup=this.boardUpdatePending=true;return;
+     }
+     ids.add(packet.id);
+    }
+    value={...value,items:this.sessionItems.concat(suffix)};
+   }
+  }
+  if(value.items&&this.roomId){
+   if(this.revision>=0&&value.revision>this.revision)this.activeRoomUntil=performance.now()+1600;
+   this.inkCatchup=false;
+   const g=this.gesture;
+   if(g?.boardId){
+    const board=this.projectSurfaces.get(g.boardId)?.item||value.items.find(s=>s.id===g.boardId);
+    try{
+     if(!board||board.allowDrawing===false)throw Error('La pizarra ya no está disponible.');
+     sketch.layers.target(board,g,true);
+    }catch(error){this.cancel();this.studio.message(error.message);}
+   }
+  }
   if(this.roomId&&Number.isFinite(value.sampledAt)&&(!this.serverClock||value.sampledAt>=this.serverClock.time)){
    this.serverClock={time:value.sampledAt,at:(sentAt+performance.now())/2};
   }
@@ -490,22 +525,27 @@ export default class RoomWorkshop{
  }
 
  receiveBoardUpdate(revision) {
-  if (this.roomId && Number.isSafeInteger(revision) && revision > this.revision) this.boardUpdatePending = true;
+  if (this.roomId && Number.isSafeInteger(revision) && revision > this.revision){
+   this.boardUpdatePending=true;this.activeRoomUntil=performance.now()+1600;
+  }
  }
- async poll(){if(this.polling||!this.roomId||this.blocked)return;const generation=this.generation,roomId=this.roomId,sentAt=performance.now();this.polling=true;try{const result=await this.studio.client.request('GET','/rooms/'+encodeURIComponent(roomId)+'/workshop'+(this.revision>=0?'?since='+this.revision:''));this.receive(result,generation,sentAt);this.error='';}catch(e){if(generation===this.generation){this.error=e.message;if([401,403,404].includes(e.status)){this.blocked=true;this.cancel();this.items=[];this.mode='select';this.ctx.workshopToolActive=false;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}this.changed();}}finally{if(generation===this.generation)this.polling=false;}}
+ async poll(){if(this.polling||!this.roomId||this.blocked)return;const generation=this.generation,roomId=this.roomId,sentAt=performance.now();this.polling=true;try{const result=await this.studio.client.request('GET','/rooms/'+encodeURIComponent(roomId)+'/workshop'+(this.revision>=0&&!this.inkCatchup?'?since='+this.revision+'&changes=1'+(this.moving.size?'':'&wait=1'):''));if(generation===this.generation){
+   this.liveWait=Number.isFinite(result.waitMs)&&!this.moving.size;
+   this.receive(result,generation,Math.min(performance.now(),sentAt+(result.waitMs||0)));this.error='';
+  }}catch(e){if(generation===this.generation){this.liveWait=false;this.error=e.message;if([401,403,404].includes(e.status)){this.blocked=true;this.cancel();this.sessionItems=[];this.items=[];this.sketchPanel?.closeSheet();this.mode='select';this.ctx.workshopToolActive=false;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}this.changed();}}finally{if(generation===this.generation)this.polling=false;}}
  send(action,data={}){
   this.syncContext();if(!this.editable)return Promise.reject(Error('El observador solo puede consultar el taller.'));this.syncProjectSurfaces();const generation=this.generation,roomId=this.roomId;
   const task=this.queue.catch(()=>{}).then(async()=>{
    if(generation!==this.generation)throw Error('La sala cambió.');let result;
    const history=action==='ink-history';
-   if(action==='edit-layers'&&(roomId||!this.sketchEnabled||this.gesture))throw Error('Termina el trazo en tu lienzo individual.');
+   if(action==='edit-layers'&&(!this.sketchEnabled||this.gesture))throw Error('Termina el trazo antes de editar las capas.');
    if(history&&data.boardId&&!this.canDrawBoard(data.boardId))throw Error('La pizarra no admite cambios.');
    const feature=schema.toolFeature(history?'stroke':action==='create'?data.item?.kind:
     this.projectSurfaces.get(data.id)?.item.kind || this.sessionItems.find(item=>item.id===data.id)?.kind);
    if(action!=='release' && (feature==='sketch'&&!this.sketchEnabled || feature==='meter'&&!this.meterEnabled))
     throw Error('Esta herramienta está desactivada en el escenario.');
-   const boardChanged = history || action === 'edit-measure' || data.item?.kind==='measure' || action === 'clear-board' || action === 'edit-note' || action === 'create' && data.item?.kind==='stroke' ||
-    action === 'delete' && this.items.some(item => item.id === data.id && (item.kind === 'board' || item.kind === 'measure' || item.boardId));
+   const boardChanged = history || action==='open-artwork' || action==='edit-layers' || data.item?.kind==='board'|| action === 'edit-measure' || data.item?.kind==='measure' || action === 'clear-board' || action === 'edit-note' || action === 'create' && data.item?.kind==='stroke' ||
+    action === 'delete' && this.items.some(item => item.id === data.id && (item.kind === 'board' || item.kind === 'measure' || item.kind==='stroke'));
    const sentAt=performance.now();
    if (['restore-local-panel-poses','restore-local-drawings'].includes(action) && (roomId || this.studio.room || this.disposed || this.key() !== this.contextKey)) return;
    if(schema.surfaces.parseId(data.id)&&!['navigate','clear-board','playback'].includes(action))throw Error('Edita el panel en el editor del escenario.');
@@ -514,10 +554,19 @@ export default class RoomWorkshop{
     if(!roomId||current?.url!==data.url)throw Error('El video cambió.');
     data.expectedRevision=current.revision;
    }
-   if(action==='open-artwork'&&(roomId||!this.sketchEnabled||this.disposed||this.key()!==this.contextKey))throw Error('Abre la obra en el taller individual.');
-   if(roomId)result=await this.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/workshop',{action,...data},
-     {roomCurrent:()=>generation===this.generation&&this.studio.room?.id===roomId&&!this.disposed&&!this.blocked});
-   else{
+   if(action==='open-artwork'&&(!this.art.canImport||!this.sketchEnabled||this.disposed||this.key()!==this.contextKey))throw Error('No puedes importar en esta sala.');
+   if(roomId){
+    if(this.blocked||this.disposed||this.studio.room?.id!==roomId)throw Error('La sala cambió.');
+    result=await this.studio.client.request('POST','/rooms/'+encodeURIComponent(roomId)+'/workshop'+(action==='open-artwork'?'?import=1':''),
+     {action,...data,baseRevision:this.inkCatchup?-1:this.revision},
+     {roomCurrent:()=>generation===this.generation&&this.studio.room?.id===roomId&&!this.disposed&&!this.blocked}).catch(error=>{
+      if(generation===this.generation){this.boardUpdatePending=true;this.inkCatchup=true;}
+      throw error;
+     });
+    if(result.selected&&generation===this.generation){
+     this.layerSelections.set(data.boardId||data.id||result.id,result.selected);this.note=null;
+    }
+   }else{
     // Existing strokes are immutable. Copy only a mutable target, not the entire painting.
     let items=this.sessionItems.slice();
     const index=items.findIndex(v=>v.id===data.id), surface=this.projectSurfaces.get(data.id)?.item;
@@ -531,7 +580,7 @@ export default class RoomWorkshop{
     }
     let step;
     if(history){
-     step=this.history.plan(items,data.boardId?'board:'+data.boardId:data.surface?'surface':'air',data.redo,ownerId);
+     step=this.history.plan(items,data.boardId?'board:'+data.boardId:data.surfaceId?'surface:'+data.surfaceId:data.surface?'surface':'air',data.redo,ownerId);
      if(!step)return;
      items=step.items;
     }else if(action==='edit-layers'){
@@ -559,7 +608,7 @@ export default class RoomWorkshop{
       items.push({...value,id,ownerId,revision:1});
      }else items=items.filter(s=>s.surface!==key);
      for(const row of strokes){
-      const ink=schema.item(row);
+      const ink=schema.savedItem(row);
       if(ink.kind!=='stroke'||(board?ink.boardId!==key:ink.surface!==key))throw Error('Trazo de otra obra.');
       if(board){sketch.layers.target(board,ink);ink.boardId=id;}
       if(ink.strokeGroup){
@@ -568,7 +617,11 @@ export default class RoomWorkshop{
       }
       items.push({...ink,ownerId,id:crypto.randomUUID(),revision:1});
      }
-     if(board)this.art.activeCanvas=id;
+     if(board){
+      this.art.activeCanvas=id;
+      const active=sketch.layers.stack(board).find(l=>l.id===data.activeLayer&&l.visible&&!l.locked&&l.opacity);
+      if(active)this.layerSelections.set(id,active.id);
+     }
      result={id};
     }else if(action==='restore-local-drawings'){
      const drawings = data.drawings;
@@ -659,9 +712,9 @@ export default class RoomWorkshop{
  selected(){return this.items.find(v=>v.id===this.selectedId);}
  canvasLayers(board=this.selected()){return sketch.layers.stack(board);}
  activeLayer(board=this.selected()){
-  if(!board?.canvasFormat||this.roomId)return null;
+  if(!board?.canvasFormat)return null;
   const stack=sketch.layers.stack(board);
-  return stack.find(s=>s.id===this.layerSelections.get(board.id))||stack.at(-1);
+  return stack.find(s=>s.id===this.layerSelections.get(board.id))||stack.slice().reverse().find(l=>!l.locked&&l.visible&&l.opacity)||stack.at(-1);
  }
  chooseLayer(id){
   if(this.gesture)return;
@@ -673,12 +726,13 @@ export default class RoomWorkshop{
  editLayer(op,key,value,target){
   const layer=this.activeLayer();
   if(!layer||this.gesture)return Promise.reject(Error('Termina de pintar antes de editar las capas.'));
-  return this.send('edit-layers',{id:this.selectedId,layer:target??layer.id,active:layer.id,op,key,value});
+  return this.send('edit-layers',{id:this.selectedId,layer:target??layer.id,active:layer.id,expectedRevision:this.selected().revision,op,key,value});
  }
  setLayerMask(mode){
   const layer=this.activeLayer();
   if(!layer||this.gesture)return;
   if(!mode){this.setMode('draw');return;}
+  if(!this.canClearBoard(this.selectedId))return;
   if(!layer.maskEnabled||layer.locked||!layer.visible||!layer.opacity){
    this.studio.message('Activa la máscara y comprueba que la capa esté visible y desbloqueada.');return;
   }
@@ -763,7 +817,7 @@ export default class RoomWorkshop{
   if (!this.canClearBoard(id)) return Promise.reject(Error('El autor de la pizarra o el creador de la sala puede limpiarla.'));
   if (this.gesture?.boardId === id) this.cancel();
   const layer=this.activeLayer(this.items.find(s=>s.id===id));
-  if(layer&&this.items.find(s=>s.id===id).layers)return this.send('edit-layers',{id,layer:layer.id,op:'clear'});
+  if(layer&&this.items.find(s=>s.id===id).layers)return this.send('edit-layers',{id,layer:layer.id,expectedRevision:this.items.find(s=>s.id===id).revision,op:'clear'});
   return this.send('clear-board',{id});
  }
 
@@ -905,7 +959,7 @@ export default class RoomWorkshop{
   if(!Object.hasOwn(sketch.pigments.media,kind)&&kind!=='spray')return;
   this.shape='free';this.line='solid';this.blend='normal';this.note=null;
   this.surfaceEraser=false;this.pickingColor=false;
-  this.tipMode=kind==='knife'||kind==='sponge'?'uniform':'natural';
+  this.tipMode=kind==='knife'||kind==='sponge'?'uniform':this.preferredTip;
   this.brush=def?.brush||'spray';this.brushTilt=0;
   this.width=(def?.mm||sketch.tips.spray)/1000;this.opacity=1;
   this.pigment=def?sketch.pigments.recipe(kind):null;
@@ -918,12 +972,17 @@ export default class RoomWorkshop{
   if(this.mode!=='draw')this.setMode('draw');
   this.changed();
  }
+ setTip(mode){
+  if(!['natural','uniform','fine'].includes(mode))return;
+  this.preferredTip=this.tipMode=mode;
+  this.changed();
+ }
  setBrush(brush){
   if(!Object.hasOwn(sketch.brushes,brush))return;
   this.sculptActive=false;
   if(this.blend==='sfumato')this.blend='normal';
   this.surfaceEraser=false;this.pickingColor=false;
-  this.brush=brush;this.brushTilt=0;
+  this.brush=brush;this.brushTilt=0;this.tipMode=this.preferredTip;
   const medium={brush:'bristle',oil:'oil',pencil:'graphite'}[brush];
   this.pigment=medium?sketch.pigments.recipe(medium):null;
   this.width=sketch.tips[brush]/1000;
@@ -1000,8 +1059,16 @@ export default class RoomWorkshop{
  redoInk(){return this.undoInk(true);}
  async undoInk(redo=false) {
   if(this.gesture)return;
+  if(this.sketchPanel?.wall&&this.roomId){
+   this.endWall();
+   if(this.wallTarget)return this.send('ink-history',{surface:true,surfaceId:this.wallTarget,redo});
+   return;
+  }
   if(this.mode!=='pen3d')return this.undoBoard(this.selectedId,redo);
-  return this.send('ink-history',{surface:this.surfacePainting,redo});
+  const surfaceId=this.surfacePainting&&(/^ink-[a-z0-9]{1,8}$/.test(this.art.target)?this.art.target:
+   this.items.slice().reverse().find(s=>s.surface&&s.ownerId===(this.studio.client.user?.id||'local'))?.surface);
+  if(this.surfacePainting&&!surfaceId)return;
+  return this.send('ink-history',{surface:this.surfacePainting,surfaceId:surfaceId||undefined,redo});
  }
  surfaceHit(controller,refresh=false){
   if(controller?.userData?.xrDirectTouch&&controller.getTouchHit)return controller.getTouchHit();
@@ -1069,7 +1136,7 @@ export default class RoomWorkshop{
    }
    this.art.target=hit.id;
    if(this.erasing&&this.eraser.whole){
-    this.gesture={controller,erase:true,surface:hit.id};
+    this.gesture={controller,erase:true,surface:hit.id,paintLayer:this.paintLayer};
     this.view.ink.eraseWhole(this.gesture,hit);
     return;
    }
@@ -1102,9 +1169,9 @@ export default class RoomWorkshop{
   this.gesture={controller,points:[anchor],anchor,boardId,strokeGroup:crypto.randomUUID(),
    right:boardId?undefined:new THREE.Vector3(1,0,0).applyQuaternion(q).toArray(),
    up:boardId?undefined:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray(),
-   ...this.inkStyle,dirty:true,mirror:!!boardId&&this.mirror,
+   ...this.inkStyle,dirty:true,mirror:!!boardId&&(this.ctx.vrMode?this.xrTools.mirror:this.mirror),
    layerId:layer?.id,mask:mask&&layer?.inverted?(mask==='hide'?'reveal':'hide'):mask,
-   paint:boardId&&this.activePaint?{...this.activePaint,time:Date.now()}:undefined,
+   paint:boardId&&this.activePaint?{...this.activePaint,time:this.roomId&&this.serverClock?Math.round(this.serverClock.time+performance.now()-this.serverClock.at):Date.now()}:undefined,
    pressure:!this.erasing&&controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
    color:this.color,lastCommit:performance.now(),generation:this.generation};
   BrushDynamics.begin(this.gesture,sample,this.ctx.vrMode?this.xrTools:null);
@@ -1200,7 +1267,7 @@ export default class RoomWorkshop{
   // A local pigment stroke already has a live preview. Save at the packet
   // limit or lift, avoiding repeated full replays while painting slowly.
   const timed=!g.paint||this.roomId||!this.view.nodes.get(g.boardId)?.item.canvasFormat;
-  if(g.points.length>=128||timed&&g.points.length>2&&performance.now()-g.lastCommit>400)this.flushStroke(g,true);
+  if(g.points.length>=128||timed&&g.points.length>2&&performance.now()-g.lastCommit>(this.roomId?145:400))this.flushStroke(g,true);
  }
  trackInk(g){
   if(g.sculpt)return sampleSculpt(this,g);
@@ -1215,6 +1282,35 @@ export default class RoomWorkshop{
    }
    return;
   }
+ }
+ // Native museum walls use the same anchored surface packets as Sketch
+ // in shared rooms. Keep the original local bitmap out of the room.
+ wallContact(intersection,rgb,width,opacity){
+  if(!this.roomId||!this.editable||!this.sketchEnabled||this.roomId!==this.studio.room?.id||this.gesture)return;
+  const hit=this.view.ink.contact(intersection);
+  if(!hit){this.endWall();return;}
+  const color='#'+[rgb.r,rgb.g,rgb.b].map(n=>Math.round(Math.max(0,Math.min(n,255))).toString(16).padStart(2,'0')).join('');
+  const g=this.wallStroke;
+  if(g&&(g.surface!==hit.id||color!==g.color||g.last.distanceTo(hit.world)>.18))this.endWall();
+  if(!this.wallStroke){
+   this.wallTarget=this.art.target=hit.id;
+   this.wallStroke={surface:hit.id,brush:'spray',line:'solid',shape:'free',strokeGroup:crypto.randomUUID(),
+    color,width:Math.max(.005,Math.min(.24,width)),opacity:Math.max(.1,Math.min(1,opacity)),paintLayer:1,
+    points:[],faces:[],lastCommit:performance.now(),generation:this.generation};
+  }
+  const stroke=this.wallStroke;
+  if(stroke.failed||stroke.last?.distanceTo(hit.world)<Math.min(.01,stroke.width*.09))return;
+  if(stroke.points.length)this.splitInk(stroke);
+  stroke.points.push(hit.local);stroke.faces.push(hit.face);stroke.last=hit.world.clone();
+  this.view.previewInk(stroke);
+ }
+ endWall(){
+  const stroke=this.wallStroke;
+  if(!stroke)return;
+  this.wallStroke=null;
+  if(this.roomId&&this.roomId===this.studio.room?.id&&this.editable&&stroke.generation===this.generation&&!stroke.failed)
+   this.flushStroke(stroke);
+  this.view.previewInk(null);
  }
  flushStroke(g,keepEndpoint=false) {
   g.dynamics?.finish(g,keepEndpoint);
@@ -1241,12 +1337,13 @@ export default class RoomWorkshop{
   if(g.mask)item.mask=g.mask;
   if(g.paint){
    item.paint=g.paint;
+   if(g.paintOffset>0)item.paintOffset=g.paintOffset;
    g.paintOffset=keepEndpoint?(g.paintOffset||0)+points.reduce((sum,v,i)=>i?sum+sketch.distance(v,points[i-1]):0,0):0;
   }
   if(g.blend)item.blend=g.blend;
   if(spread)item.spread=spread;
   if(widths)item.widths=widths;
-  if(g.surface){item.surface=g.surface;item.faces=faces;}
+  if(g.surface){item.surface=g.surface;item.faces=faces;item.paintLayer=g.paintLayer;}
   if(line!=='solid')for(let i=1;i<points.length;i++)g.phase=(g.phase||0)+sketch.distance(points[i-1],points[i]);
   this.send('create',{item,continuation:Boolean(g.partSaved)}).catch(error=>{
    if(g.failed||g.generation!==this.generation)return;
@@ -1332,7 +1429,7 @@ export default class RoomWorkshop{
   this.controlsState.colliderMesh=this.xrTools?.menu?.visible?[this.xrTools.menu]:targets;
  }
 
- tick(){if(this.disposed)return;this.syncContext();this.syncTools();this.sketchPanel?.tick();this.meter.sync();if(this.blocked){this.xrTools.tick();return;}this.syncProjectSurfaces();this.syncFacility();const now=performance.now();if(this.wasVR&&!this.ctx.vrMode)this.setMode('select');if(!this.editable&&this.mode!=='select')this.setMode('select');if(this.roomId&&!this.polling&&now-this.lastPoll>(this.moving.size||this.boardUpdatePending?200:750)){this.lastPoll=now;this.boardUpdatePending=false;this.poll();}if(this.view){this.view.tick();if(this.ctx.vrMode||this.wasVR)this.updateResizeMarks();}this.wasVR=!!this.ctx.vrMode;const ray=this.ctx.raycontrol;this.syncInputStates(ray);this.syncControlTargets();
+ tick(){if(this.disposed)return;this.syncContext();this.ctx.editorGraffitiArea?.setShared?.(!!this.roomId);this.syncTools();this.sketchPanel?.tick();this.meter.sync();if(this.blocked){this.wallStroke=null;this.xrTools.tick();return;}this.syncProjectSurfaces();this.syncFacility();const now=performance.now();if(this.wasVR&&!this.ctx.vrMode)this.setMode('select');if(!this.editable&&this.mode!=='select')this.setMode('select');if(this.roomId&&!this.polling&&now-this.lastPoll>(this.liveWait&&!this.moving.size?45:this.boardUpdatePending?65:this.moving.size||now<this.activeRoomUntil?180:550)){this.lastPoll=now;this.boardUpdatePending=false;this.poll();}if(this.view){this.view.tick();if(this.ctx.vrMode||this.wasVR)this.updateResizeMarks();}this.wasVR=!!this.ctx.vrMode;const ray=this.ctx.raycontrol;this.syncInputStates(ray);this.syncControlTargets();
   const session=this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getSession&&this.ctx.renderer.xr.getSession();if(this.inputBlocked||session&&session.visibilityState&&session.visibilityState!=='visible'){this.cancel();this.xrTools.detach();this.xrTools.close();if(this.xrTools.launcher.mesh)this.xrTools.launcher.mesh.visible=false;if(this.view)this.view.cursor(null);return;}
   if(this.ctx.vrMode)this.xrTools.tick();
   if(this.panelGesture){if(this.panelGesture.gesture)this.panelGesture.update(this.panelGesture.gesture.input,this.ctx.camera);else this.panelGesture=null;}if(now-(this.lastCursorTime||0)>(this.meter.active?55:33)){this.lastCursorTime=now;this.updateCursor();}const g=this.gesture;if(!g||g.finishing)return;const data=ray&&(ray.controllers||[]).find(v=>v.controller===g.controller);if(data&&(data.enabled===false||g.controller.visible===false||data.inputSource&&data.inputSource.hand&&!(g.controller.userData.xrHandContact&&g.controller.userData.xrHandContact.valid))){this.cancel();return;}
@@ -1369,6 +1466,6 @@ export default class RoomWorkshop{
   }
   this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color,vr&&normal);
  }
- reset(){this.meter.clear();this.xrTools.clear();this.paletteBoard=null;this.note=null;this.cancel();this.monitorAddress?.close();this.generation++;this.polling=false;this.mode='select';this.ctx.workshopToolActive=false;this.points=[];this.measurePending=null;this.moving.clear();this.visuals.clear();this.movingAt=0;this.selectedId=null;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}
- dispose(){this.meter.dispose();this.sketchPanel?.dispose();this.unbindPanelPointer?.();this.reset();this.disposed=true;const ray=this.ctx.raycontrol;for(const [name,state]of [[this.stateName,this.state],[this.controlsName,this.controlsState]])if(ray&&ray.states[name]===state){ray.deactivateState(name);delete ray.states[name];}if(this.view)this.view.dispose();}
+ reset(){this.wallStroke=null;this.wallTarget=null;this.meter.clear();this.xrTools.clear();this.paletteBoard=null;this.note=null;this.cancel();this.monitorAddress?.close();this.generation++;this.polling=false;this.mode='select';this.ctx.workshopToolActive=false;this.points=[];this.measurePending=null;this.moving.clear();this.visuals.clear();this.movingAt=0;this.selectedId=null;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}
+ dispose(){this.ctx.editorGraffitiArea?.setShared?.(false);this.meter.dispose();this.sketchPanel?.dispose();this.unbindPanelPointer?.();this.reset();this.disposed=true;const ray=this.ctx.raycontrol;for(const [name,state]of [[this.stateName,this.state],[this.controlsName,this.controlsState]])if(ray&&ray.states[name]===state){ray.deactivateState(name);delete ray.states[name];}if(this.view)this.view.dispose();}
 }

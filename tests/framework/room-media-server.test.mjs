@@ -507,3 +507,100 @@ test('workshop screen budgets reject extra boards without losing existing shared
 test('changing to observer hides the old visual lease and still permits releasing the users own reservation',()=>fixture(async({api,request,owner,room})=>{
  const guest=await request('/api/studio/register',{username:'workshop_demoted',password:'Disposable-workshop-demoted-2026',displayName:'Observador'});await request('/api/studio/rooms/join',{code:room.code},guest.cookie);const route='/api/studio/rooms/'+room.id+'/workshop',created=await request(route,{action:'create',item:{kind:'module',module:'block'}},guest.cookie),lock=await request(route,{action:'lock',id:created.data.id},guest.cookie);api.studio.db.prepare('UPDATE studio_members SET role=? WHERE room_id=? AND user_id=?').run('observer',room.id,guest.data.user.id);assert.equal((await request(route,undefined,owner.cookie)).data.moving.length,0);assert.equal((await request(route,{action:'release',id:created.data.id,token:lock.data.token},guest.cookie)).status,200);assert.equal((await request(route,{action:'lock',id:created.data.id},owner.cookie)).status,200);
 }));
+
+test('collaborative art replicates concurrent strokes, protected layers, author history and reconnects',()=>fixture(async({api,request,owner,room})=>{
+ const route='/api/studio/rooms/'+room.id+'/workshop';
+ async function join(username,role){
+  const u=await request('/api/studio/register',{username,password:'Disposable-artistic-2026',displayName:username});
+  const joined=await request('/api/studio/rooms/join',{code:room.code,role},u.cookie);
+  assert.equal(joined.status,200);return u;
+ }
+ const guest=await join('artist_two');
+ const act=async(user,body,status=200,path=route)=>{
+  const r=await request(path,body,user.cookie);
+  assert.equal(r.status,status,JSON.stringify(r.data).slice(0,300));return r.data;
+ };
+ const read=(user,since)=>act(user,undefined,200,route+(since==null?'':'?changes=1&since='+since));
+ const {id}=await act(owner,{action:'create',item:{kind:'board',canvasFormat:'portrait'}});
+ const add={action:'edit-layers',op:'add',id,layer:'base',expectedRevision:1};
+ const layer=await act(guest,add);
+ assert.equal(layer.items[0].layers.length,2);
+ await act(owner,add,409);
+ const set={action:'edit-layers',id,layer:layer.selected,op:'set',key:'locked',value:true,expectedRevision:2};
+ await act(guest,set,403);
+ const draw=(name,color)=>({action:'create',operationId:name,baseRevision:layer.revision,
+  item:{kind:'stroke',layerId:layer.selected,boardId:id,points:[[0,0,0],[.1,.1,0]],color,strokeGroup:name}});
+ const a=draw('art_operation_a','#2166dd'),b=draw('art_operation_b','#ff2211');
+ const concurrent=await Promise.all([act(owner,a),act(guest,b)]);
+ assert.deepEqual(concurrent.map(r=>r.appended.length).sort(),[1,2]);
+ const retry=await act(guest,b);
+ assert.equal(retry.replayed,true);assert.equal(retry.appended.length,2);
+ const delta=await read(owner,layer.revision);
+ const rebuilt=layer.items.concat(delta.appended);
+ assert.deepEqual(rebuilt,(await read(guest)).items);
+ const spectator=await join('watch_art','observer');
+ assert.deepEqual((await read(spectator)).items,rebuilt);
+ await act(spectator,draw('read_only_a','#cc1111'),403);
+ await act(spectator,set,403);
+ const undo={action:'ink-history',boardId:id,redo:false};
+ await act(guest,undo);
+ const changed=await read(owner,delta.revision);
+ assert.equal(changed.items.length,2);assert.equal(changed.items[1].color,a.item.color);
+ const redo=await act(guest,{...undo,redo:true});
+ assert.deepEqual(redo.items,rebuilt);
+ await act(owner,set);
+ await act(guest,draw('locked_art','#cc2233'),409);
+ await act(guest,undo,409);
+ await act(owner,{...set,expectedRevision:3,value:false});
+ const mask={action:'create',item:{kind:'stroke',boardId:id,layerId:layer.selected,mask:'hide',brush:'eraser',shape:'free',line:'solid',points:[[0,0,0]],width:.015,hardness:.8}};
+ await act(guest,mask,403);await act(owner,mask);
+ const paint3D={action:'create',item:{kind:'stroke',brush:'spray',shape:'free',line:'solid',points:[[0,0,0]],surface:'ink-test',faces:[0]}};
+ await act(guest,paint3D);
+ await act(owner,{...paint3D,item:{...paint3D.item,surface:'ink-next'}});
+ const history={action:'ink-history',surface:true,surfaceId:'ink-test',redo:false};
+ const result=await act(guest,history);
+ assert.deepEqual(result.items.filter(i=>i.surface).map(i=>i.surface),['ink-next']);
+ await act(guest,{...history,redo:true});
+ const before=await read(guest);
+ await act(owner,draw('final_paint','#ff1199'));
+ api.studio.workshop.streams.clear();
+ const reconnected=await read(guest,before.revision);
+ assert.deepEqual(reconnected.items,(await read(spectator)).items);
+ assert.equal(reconnected.items.length,before.items.length+1);
+ const waitPath=route+'?changes=1&wait=1&since='+reconnected.revision;
+ const waitForListener=async()=>{
+  for(let i=0;i<80&&!api.studio.workshop.listeners?.size;i++)await new Promise(r=>setTimeout(r,4));
+  assert.equal(api.studio.workshop.listeners.size,1);
+ };
+ const listening=act(spectator,undefined,200,waitPath);await waitForListener();
+ await act(guest,draw('wake_listener','#abc123'));
+ const next=await listening;
+ assert.equal(next.appended[0].color,'#abc123');assert.equal(next.revision,reconnected.revision+1);
+ assert.equal(api.studio.workshop.listeners.size,0);
+ const imported={action:'open-artwork',operationId:'import_layered_01',board:reconnected.items.find(i=>i.id===id),
+  target:id,activeLayer:layer.selected,strokes:reconnected.items.filter(i=>i.boardId===id)};
+ const share=route+'?import=1';
+ await act(guest,imported,403,share);await act(spectator,imported,403,share);
+ await act(owner,{...imported,strokes:[...imported.strokes,paint3D.item]},400,share);
+ assert.equal((await read(guest)).revision,next.revision);
+ const copy=await act(owner,imported,200,share);
+ assert.notEqual(copy.id,id);assert.equal(copy.selected,layer.selected);
+ assert(copy.items.filter(s=>s.boardId===copy.id).every(s=>s.ownerId===copy.items[0].ownerId));
+ assert.equal(copy.items.filter(s=>s.boardId===copy.id).length,imported.strokes.length);
+ assert.deepEqual((await read(guest)).items,copy.items);
+ assert.equal((await act(owner,imported,200,share)).replayed,true);
+ const statue={action:'open-artwork',target:'ink-test',strokes:[paint3D.item]};
+ await act(owner,statue,409,share);
+ await act(owner,{...statue,target:'ink-empty',strokes:[{...paint3D.item,surface:'ink-empty',paintLayer:8}]},200,share);
+ const rev=(await read(guest)).revision;
+ const leaving=act(guest,undefined,403,route+'?changes=1&wait=1&since='+rev);await waitForListener();
+ await request('/api/studio/rooms/'+room.id+'/leave',{},guest.cookie);
+ await act(owner,draw('after_leave','#ff0000'));
+ await leaving;assert.equal(api.studio.workshop.listeners.size,0);
+ await act(guest,undefined,403);
+ const {default:landscape}=await import('../../packages/tools/collaboration/src/LandscapeStudy.js');
+ const study=landscape(workshopSchema.sketch.layers.stack()[0]);
+ const saved=await act(owner,{action:'open-artwork',...study,pose:{position:[0,1,-1],quaternion:[0,0,0,1]}},200,share);
+ assert.equal(saved.items.filter(s=>s.boardId===saved.id).length,study.strokes.length);
+ assert.deepEqual((await read(spectator)).items,saved.items);
+},false,true));

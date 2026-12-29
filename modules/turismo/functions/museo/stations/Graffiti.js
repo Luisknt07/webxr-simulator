@@ -264,6 +264,13 @@ export function setup(ctx, hall) {
     entity: area,
     componentType: BoundingBox,
     wall,
+    setShared(shared) {
+      const next=shared?null:map;
+      if(material.map===next)return;
+      lastController=lastPosition=null;
+      material.map=next;
+      material.needsUpdate=true;
+    },
     setColor,
     setDesktopCursor(enabled) {
       if (desktopCursor === enabled) return;
@@ -294,6 +301,7 @@ export function setup(ctx, hall) {
   }
 
   function endStroke() {
+    ctx.studio?.workshop?.endWall?.();
     stopSound(lastController?.getObjectByName('spraySound'));
     lastController = lastPosition = null;
   }
@@ -302,6 +310,7 @@ export function setup(ctx, hall) {
     const config = nativeBehavior(wall, 'graffiti');
     const ratio = config && hit?.uv ? reach(hit, controller, config) : Infinity;
     if (!(ratio < 1) || !brush.width || controller !== lastController) {
+      ctx.studio?.workshop?.endWall?.();
       lastPosition = null;
       return;
     }
@@ -312,6 +321,11 @@ export function setup(ctx, hall) {
     const desktop = controller?.userData?.isDesktop;
     const settings=ctx.editorGraffitiArea?.sketch;
     const size = Math.max(1.5 / tint.width, THREE.Math.lerp(.001, config.brushSize, ratio)*(settings?.size??1));
+    if(ctx.studio?.room){
+      const alpha=(desktop?Math.max(.38,1-ratio):1-ratio)*config.opacity*(settings?.opacity??1);
+      ctx.studio.workshop?.wallContact(hit,ctx.editorSprayColor||{r:18,g:104,b:181},size,alpha);
+      return;
+    }
     // Carry unused travel into the next event. Equal paths deposit equal
     // amounts of paint, even on a high polling rate mouse.
     const spacing = Math.max(.5, tint.width * size * .075);
@@ -346,8 +360,9 @@ export function setup(ctx, hall) {
       }
       if (active && controller === lastController) paint(intersection, controller);
     },
-    onHoverLeave: () => {lastPosition = null;},
+    onHoverLeave: () => {ctx.studio?.workshop?.endWall?.();lastPosition = null;},
     onSelectStart: (intersection, controller) => {
+      if (ctx.studio?.room&&!ctx.studio.workshop?.editable) return;
       if (!ctx.editorGraffitiArea.canPaint(intersection, controller)) return;
 
       endStroke();

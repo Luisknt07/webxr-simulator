@@ -711,6 +711,7 @@ class StudioService {
           this.db.exec('COMMIT');
         } catch(error) { this.db.exec('ROLLBACK'); throw error; }
         this.roomChats.delete(room.id);
+        this.workshop.retire(room.id);
         if (this.media) for (const member of members) this.media.revoke(room.id,member.user_id);
         send(200, {ok:true});
       } else if (parts.length >= 2 && parts[0] === 'rooms') {
@@ -736,9 +737,28 @@ class StudioService {
           const data = await roomBody(4096);
           send(200, {message: this._sendChat(room.id, user, data)});
         } else if(parts.length===3&&parts[2]==='workshop'&&method==='GET'){
-          const since=url.searchParams.get('since');if(since!==null&&!/^\d{1,16}$/.test(since))fail(400,'Revisión de taller no válida.');send(200,this.workshop.read(room.id,since===null?undefined:since));
+          const since=url.searchParams.get('since');
+          if(since!==null&&!/^\d{1,16}$/.test(since))fail(400,'Revisión de taller no válida.');
+          const incremental=url.searchParams.get('changes')==='1'&&since!==null;
+          const start=Date.now();
+          if(incremental&&url.searchParams.get('wait')==='1'&&await this.workshop.wait(room.id,Number(since),res)){
+            if(res.destroyed)return true;
+            const current=this.user(req);
+            if(current.id!==user.id)fail(409,'Cambió la cuenta.','session_changed');
+            ({room,member}=this._room(room.id,current,false));
+          }
+          send(200,incremental?{...this.workshop.changes(room.id,Number(since)),waitMs:Date.now()-start}:
+            this.workshop.read(room.id,since===null?undefined:since));
         } else if(parts.length===3&&parts[2]==='workshop'&&method==='POST'){
-          this._limit(req,'room-workshop-'+user.id,180,10000);const data=await roomBody(65536);send(200,this.workshop.apply(user,room,member,data));
+          this._limit(req,'room-workshop-'+user.id,180,10000);
+          const importing=url.searchParams.get('import')==='1';
+          if(importing){
+            if(room.host_id!==user.id)fail(403,'Solo el anfitrión puede compartir una copia.');
+            this._limit(req,'room-artwork-'+user.id,6,10000);
+          }
+          const data=await roomBody(importing?1500000:65536);
+          if(importing&&data.action!=='open-artwork')fail(400,'Se esperaba una copia de arte.');
+          send(200,this.workshop.apply(user,room,member,data));
         } else if(parts.length===3&&parts[2]==='voice'&&method==='POST'){
           this._limit(req,'room-voice-'+user.id,60,60000);const data=await roomBody(2048);
           if(!this.media)fail(503,'El servicio de voz no está configurado.');

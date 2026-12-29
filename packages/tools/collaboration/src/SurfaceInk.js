@@ -76,7 +76,7 @@ export function rubSegments(mesh,stroke,erasers){
   const read=i=>new V().fromBufferAttribute(p,idx?idx.getX(i):i).applyMatrix3(linear);
   const near=new THREE.Box3();
   for(const e of erasers){
-    if(e.surface!==stroke.surface||e.brush!=='eraser')continue;
+    if(e.surface!==stroke.surface||(e.paintLayer||1)!==(stroke.paintLayer||1)||e.brush!=='eraser')continue;
     let a=at(e.points[0]);
     for(let i=e.points.length>1?1:0;i<e.points.length;i++){
       const b=at(e.points[i]),f=e.faces[i]*3;
@@ -736,7 +736,14 @@ export default class SurfaceInk {
       best=hit;
     }
     if(!best)return;
-    const object=best.object;
+    return this.contact(best);
+  }
+
+  contact(best){
+    const object=best.actualObject?.isMesh?best.actualObject:best.object;
+    if(!object?.isMesh||!best.point||!best.face||!Number.isInteger(best.faceIndex))return;
+    if(!this.collected||!this.keys.has(object))this.collect();
+    if(this.targets.get(this.keys.get(object))!==object||!this.visible(object))return;
     const local=object.worldToLocal(best.point.clone());
     if(Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1000)return;
     const edit=sculptureOf(object),rest=edit?.restPoint(best.faceIndex,local)||local;
@@ -760,7 +767,7 @@ export default class SurfaceInk {
     const normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
     for(let i=w.items.length-1;i>=0;i--){
       const s=w.items[i];
-      if(s.surface!==hit.id||s.sculpt||s.brush==='eraser'||room&&room.hostId!==user&&s.ownerId!==user)continue;
+      if(s.surface!==hit.id||(s.paintLayer||1)!==(g.paintLayer||1)||s.sculpt||s.brush==='eraser'||room&&room.hostId!==user&&s.ownerId!==user)continue;
       for(let j=0;j<s.points.length;j++){
         const edit=sculptureOf(mesh);
         const vertex=(edit?edit.localFace(s.faces[j],point.fromArray(s.points[j])):s.faces[j])*3;
@@ -786,7 +793,8 @@ export default class SurfaceInk {
   update(node,entry){
     if(!this.collected)this.collect();
     const object=this.targets.get(entry.stroke.surface);
-    node.visible=!this.comparing && !!object && this.visible(object) && object!==this.inspected && object.material.visible!==false && object.material.opacity!==0;
+    const w=this.view.workshop;
+    node.visible=!(w.soloPaint&&w.surfacePainting&&!w.sculpting&&(entry.stroke.paintLayer||1)!==w.paintLayer)&&!this.comparing && !!object && this.visible(object) && object!==this.inspected && object.material.visible!==false && object.material.opacity!==0;
     if(!node.visible)return;
     object.updateWorldMatrix(true,false);
     if(entry.geometry!==object.geometry || entry.object!==object){
@@ -840,7 +848,8 @@ export default class SurfaceInk {
     // Undo can reinsert a stroke below an existing mask. Bind order then
     // differs from the persisted order, which must also match GLB export.
     const order=new Map(w.items.map((s,i)=>[s.id,i]));
-    const layers=[...this.layers.values()].sort((a,b)=>(order.get(a.stroke.id)??Infinity)-(order.get(b.stroke.id)??Infinity));
+    const layers=[...this.layers.values()].sort((a,b)=>(a.stroke.paintLayer||1)-(b.stroke.paintLayer||1)||
+      (order.get(a.stroke.id)??Infinity)-(order.get(b.stroke.id)??Infinity));
     this.paintOrder=0;
     for(const layer of layers)layer.mesh?.traverse(o=>{if(o.isMesh)o.renderOrder=++this.paintOrder;});
     for(const entry of layers.reverse()){
@@ -851,7 +860,7 @@ export default class SurfaceInk {
       }else if(entry.mesh){
         const masks=rubs.get(s.surface);
         if(!masks&&!entry.masked)continue;
-        const data=rubSegments(entry.object,s,(masks||[]).filter(e=>!room||e.ownerId===room.hostId||e.ownerId===s.ownerId));
+        const data=rubSegments(entry.object,s,(masks||[]).filter(e=>e.inkAuthor?e.inkAuthor===s.inkAuthor:!room||e.ownerId===room.hostId||e.ownerId===s.ownerId));
         entry.masked=!!data.length;
         entry.mesh.traverse(o=>{if(o.isMesh)setMask(o.material,data);});
       }

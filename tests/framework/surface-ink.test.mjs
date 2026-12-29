@@ -16,6 +16,7 @@ function fixture() {
   const hit=ink.pick(ray(),true);
   const stroke=schema.savedItem({kind:'stroke',color:'#dc4148',width:.036,brush:'spray',line:'solid',shape:'free',
     surface:hit.id,points:[hit.local],faces:[hit.face]});
+  view.workshop.items=[stroke];
   return {mesh,group,ink,stroke,hit};
 }
 

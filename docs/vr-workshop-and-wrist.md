@@ -169,7 +169,9 @@ la paleta para dejar la superficie libre. En RV, apunta a los útiles o abre
   **Distancia** fija el plano de dibujo entre 0,25 y 5 m delante de la cámara.
   En RV, mantén pulsado y mueve la mano para dibujar con la punta del útil.
 - En **Pintar muro**, pulsa **Sketch** para afinar el color, tamaño e intensidad
-  del aerosol. La pintura del muro se guarda aparte de los trazos de la pizarra.
+  del aerosol. En una sala de Studio las pasadas se registran sobre la malla
+  del muro y se comparten con el grupo. La textura del taller individual se
+  conserva en el dispositivo y vuelve a mostrarse al salir de la sala.
 
 Los trazos y las notas siguen a su pizarra cuando se mueve o gira. El autor de
 la pizarra y el anfitrión pueden limpiarla. Al escribir a mano alzada, los
@@ -224,7 +226,7 @@ El relieve es una simulación de luces y sombras en el color del cuadro. La acua
 
 Para probarlo, abre **Sketch → Obras → Practicar con paisaje · 10 capas**. Se crea un cuadro independiente de 80 × 60 cm. Prueba a ocultar **Aves**, cambia la opacidad de **Ladera lejana** y selecciona **Reflejos** para recuperar la luz en el agua con la máscara. Cada vez que abras la práctica recibirás otra copia del paisaje inicial.
 
-En **Sketch → Obras** crea un lienzo o abre una copia en el taller individual. En **Lienzo → Capas**, la primera fila de la lista corresponde a la capa superior. Las obras anteriores comienzan con una única **Capa 1**. El tejido del lienzo sigue debajo de la composición.
+En **Sketch → Obras** crea un lienzo o abre una copia. En una sala, el anfitrión puede compartir una copia guardada. En **Lienzo → Capas**, la primera fila de la lista corresponde a la capa superior. Las obras anteriores comienzan con una única **Capa 1**. El tejido del lienzo sigue debajo de la composición.
 
 1. Pinta el fondo y pulsa **+** para añadir una capa encima de la seleccionada. Pulsa el nombre para seleccionar una capa. El ojo cambia su visibilidad y el candado protege los trazos. Puedes cambiar el nombre, duplicar, subir, bajar o eliminar una capa. Los ajustes y las pinceladas se pueden deshacer y rehacer en el orden de edición del lienzo.
 2. Para un retrato, separa **Boceto**, **Color**, **Sombras** y **Luces**. Baja la opacidad del boceto, usa **Multiplicar** para las sombras y **Trama** para las luces. La opacidad de capa afecta al conjunto de las pinceladas. El pigmento húmedo se mezcla con el color de su propia capa.
@@ -232,7 +234,27 @@ En **Sketch → Obras** crea un lienzo o abre una copia en el taller individual.
 4. **Aplicar máscara** permite comparar la pintura con la máscara activa o en pausa. **Invertir** intercambia las zonas visibles y ocultas. **Restablecer máscara** retira la máscara y deja intacto el color. El borrador normal actúa sobre los trazos de la capa seleccionada.
 5. En realidad virtual abre **Sketch → Capas**. Cambia de capa con **Anterior** y **Siguiente**. Toca el modo de fusión para pasar al siguiente y usa **− 10 %** y **+ 10 %** para ajustar la opacidad. El botón central la devuelve al 100 %. Selecciona la operación de máscara y pulsa **Usar** para pintar.
 
-**Obras → Guardar copia** conserva las capas, los trazos y las máscaras en este navegador. **Descargar** genera un PNG con la composición visible y 4096 píxeles en su lado mayor. Guarda una copia editable antes de compartir el PNG. Las pizarras, la pintura sobre esculturas y las salas multijugador mantienen su propio sistema de trazos.
+**Obras → Guardar copia** conserva las capas, los trazos y las máscaras en este navegador. **Descargar** genera un PNG con la composición visible. Usa **Descargar editable** para conservar los trazos y las capas.
+
+#### Pintar en grupo
+
+1. En Studio abre **Sala grupal**, crea una sesión y comparte su invitación. Para trabajar en la misma obra cada artista entra como participante. Los observadores ven los cambios. La sala necesita el cliente y el servidor de Studio actualizados.
+2. En **Taller → Sketch → Obras**, crea un lienzo. Otra opción para el anfitrión es **Compartir paisaje**, **Compartir copia en la sala** o **Importar y compartir**. Se crea otro cuadro. Una escultura solo se puede importar en su malla original si aún no tiene trabajo compartido. Guarda una copia antes de finalizar la sala.
+3. Los participantes pueden elegir el mismo lienzo en **Obra en esta sala**, añadir capas y pintar a la vez. Cada uno conserva su herramienta y su selección. El autor del lienzo y el anfitrión gestionan el orden, la visibilidad, los bloqueos y las máscaras. Solo el anfitrión puede limpiar una obra de varios autores. Si otra persona ha cambiado las capas, revisa su estado antes de repetir la operación.
+4. Para trabajar en una figura elige **Lápiz 3D → Superficie**. Hay ocho capas de color por malla. La capa 8 se pinta encima de las demás. El borrador se aplica a la capa elegida. **Aislar** y las guías son ayudas personales. El relieve es común a toda la figura. Los golpes de modelado y las figuras geométricas se confirman al soltar.
+5. Deshacer y rehacer actúan en la obra elegida y por cuenta. El borrador de un participante afecta a su propia pintura. El anfitrión puede borrar pintura de todos. Un gesto continuo se deshace en una operación aunque llegue en varios envíos. El historial de sala es temporal y limitado. El servidor guarda la obra confirmada hasta que finalice la sala.
+6. En el menú de muñeca abre **Guías y punta** para elegir la punta, el encaje de rostro, las proporciones, las sombras, la perspectiva, los tercios o la cuadrícula. **Espejo** duplica pintura real. La referencia cargada mediante **Usar en RV** queda en tu dispositivo. En superficies, **Capa 3D** permite cambiar de capa sin soltar el útil.
+
+**Descargar editable** genera un archivo `.sketch.json` con los trazos y su soporte, sin las cuentas, el historial de deshacer ni la foto de referencia. Para esculturas conserva el modelo del proyecto. El archivo editable contiene los cambios que se aplican sobre esa malla. Para llevar el resultado a otra aplicación usa GLB.
+
+Para repetir la prueba en Windows tras compilar, ejecuta en PowerShell
+
+```powershell
+$env:SMARTTWIN_QA_ART_ONLY='1'
+node tooling/qa/workshop.cjs
+```
+
+El ensayo crea dos perfiles aislados, compara el color de los píxeles, verifica un trazo antes de levantar el pincel y comprueba el historial y la copia compartida. Las pruebas de la API también usan un observador.
 
 ### Práctica de retrato y paisaje
 
@@ -298,7 +320,7 @@ Elige **Libre** en la pizarra o el lienzo. Para pintar una escultura usa **Lápi
 
 - **Guardar copia** crea una versión editable en este navegador para la sala y el proyecto actuales. Abre las versiones en modo individual desde **Mis copias**. Al recuperar una escultura se guarda primero la pintura que tenga en ese momento.
 - **Guardar y volver al original** guarda el modelado y la pintura de la superficie seleccionada antes de restaurar la figura. El archivo original permanece intacto.
-- **Descargar PNG** genera una imagen plana de hasta 4096 píxeles por el lado largo. **Descargar escultura** genera un GLB de la malla elegida con el color y la pintura integrados. Utiliza una malla estática con un material y coordenadas UV sin solapamientos. La resolución depende de la textura y del dispositivo, hasta 4096 por lado. El GLB no incluye los objetos vecinos, los trazos en el aire ni el historial de edición.
+- **Descargar PNG** genera una imagen plana de 2048, 4096 u 8192 píxeles por el lado largo. Usa 4096 como punto de partida. La opción de 8192 requiere memoria adicional. **Descargar escultura** genera un GLB de la malla elegida con el color y la pintura integrados. Utiliza una malla estática con un material y coordenadas UV sin solapamientos. La resolución depende de la textura y del dispositivo, hasta 4096 por lado. El GLB no incluye los objetos vecinos, los trazos en el aire ni el historial de edición.
 - Los trazos ya no consumen plazas de objetos. Los borradores grandes pasan a IndexedDB. Siguen aplicando el espacio del dispositivo, la memoria gráfica y, en salas compartidas, las cuotas del servidor. Descarga las obras antes de borrar los datos del sitio.
 
 ### Dibujar en ordenador y móvil
@@ -653,12 +675,16 @@ en el navegador. Dentro de una sala se guarda en SQLite y se recupera al entrar
 o recargar. La API comprueba miembro, rol, autor y reserva. Las revisiones evitan
 sobrescribir movimientos recientes y las respuestas de una sala anterior se ignoran.
 
-Hay hasta 160 elementos, 12.000 puntos y 1,5 MB por sala, incluidos en la cuota de
-su creador. Se permiten hasta 12 pizarras, 12 pantallas web y 40 medidas. Un
-cliente mantiene como máximo dos videos directos activos. Los datos se consultan
-cada 750 ms en reposo y 200 ms durante movimientos; solo se devuelve el contenido
-cuando cambia su revisión. Los objetos del taller son independientes de las
-reservas de cargas y de los checkpoints de las máquinas.
+La sala admite hasta 160 objetos interactivos y 1,5 MB de datos de taller dentro
+de la cuota del creador. Los trazos consumen espacio pero quedan fuera del recuento
+de objetos. Se permiten hasta 12 pizarras o lienzos, 64 capas por lienzo compartido,
+12 pantallas web y 40 medidas. Cada cliente reproduce hasta dos vídeos directos.
+La API mantiene una espera de hasta 900 ms que termina al confirmar cambios.
+En un trazo libre en movimiento el cliente envía muestras aproximadamente cada
+145 ms si tiene suficientes puntos. El servidor puede responder con los últimos
+64 envíos consecutivos de pintura. Al faltar una revisión, cambiar las capas,
+deshacer o reiniciar el servidor, reconstruye la vista desde la obra guardada.
+La latencia real también depende de la red y del tiempo de renderizado.
 
 Las comprobaciones automatizadas incluyen unidades geométricas, permisos y reservas,
 rayos sobre la pizarra real, giro y movimiento, cancelación por seguimiento, limpieza
