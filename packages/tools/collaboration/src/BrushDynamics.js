@@ -17,6 +17,18 @@ export default class BrushDynamics {
       }
     }
   }
+  // Only allocate a width profile if the artist changes the nib mid-stroke.
+  // Already deposited paint and previously transmitted packets stay intact.
+  static sampleWidth(g,travel){
+    if(!g.widths&&g.nextWidth!=null&&g.nextWidth!==g.width)g.widths=g.points.map(()=>g.width);
+    if(!g.widths)return;
+    const target=g.nextWidth??g.width,previous=g.widths.at(-1);
+    // Limit the slope across the paper, independent of polling rate or FPS.
+    // The spray cone can change instantly, whereas bristles flex over distance.
+    const change=travel*.85;
+    const width=previous==null||g.brush==='spray'?target:clamp(target,previous-change,previous+change);
+    g.widths.push(Math.round(width*10000)/10000);
+  }
   static begin(g,sample,xr){
     if(g.shape!=='free'||!(sketch.flexible(g.brush)||g.brush==='spray'&&(g.boardId||g.surface)))return;
     g.pressure=[];
@@ -27,13 +39,13 @@ export default class BrushDynamics {
   wheel(g,delta){
     if(!delta||!['mouse','touch'].includes(g.controller.device))return false;
     const step=clamp(-delta/100,-1,1);
-    if(g.spread)this.fan=clamp((this.fan??1)+step*.12,.08,Math.min(.24/g.width,1.75));
+    if(g.spread)this.fan=clamp((this.fan??1)+step*.12,.08,Math.min(.24/(g.nextWidth??g.width),1.75));
     else if(g.brush!=='spray')this.manual=clamp((this.manual??this.force??.65)+step*.14,.02,1);
     else return false;
     return true;
   }
   add(g,sample,travel,xr){
-    const c=g.controller,now=performance.now(),time=c.sampleTime??now;
+    const c=g.controller,now=performance.now(),time=c.sampleTime??now,width=g.nextWidth??g.width;
     const start=g.pressure.length===0;
     if(start){
       this.distance=0;this.speed=.25;this.force=.72;
@@ -45,7 +57,7 @@ export default class BrushDynamics {
     if(g.brush==='spray'){
       const span=xr?.sprayDistance(c,sample);
       const fan=this.fan??(span==null?1:clamp(.13+span*2.35,.16,1.75));
-      g.spread?.push(Math.min(fan,.24/g.width));
+      g.spread?.push(Math.min(fan,.24/width));
       // Exposure is integral to this sample. A slow pass deposits more.
       this.valve=trigger??c.pressure??1;
       this.base=start?0:clamp((dt/1000)*.36/Math.max(.0005,travel)*.21,0,.62)*this.valve;
@@ -59,14 +71,14 @@ export default class BrushDynamics {
     }else{
       // A mouse has no pressure sensor. Filter speed in metres/second, not
       // in events per frame. The wheel overrides speed for this gesture.
-      const amount=1-Math.exp(-travel/Math.max(.004,g.width*.45));
+      const amount=1-Math.exp(-travel/Math.max(.004,width*.45));
       this.speed+=(clamp(travel*1000/dt,0,2)-this.speed)*amount;
       const desired=this.manual??(.16+.84/(1+(this.speed/.56)**1.65));
       this.force+=(desired-this.force)*amount;
     }
     let force=this.force;
     if(load==null&&!this.manual){
-      const ramp=clamp(this.distance/Math.max(.005,g.width*1.35));
+      const ramp=clamp(this.distance/Math.max(.005,width*1.35));
       force*=.05+.95*smooth(ramp);
     }
     g.pressure.push(clamp(force));
@@ -106,9 +118,10 @@ export default class BrushDynamics {
     if(!this.carry&&!g.surface&&g.pressure.length===2&&this.distance>.001){
       g.points.splice(1,0,sketch.mix(g.points[0],g.points[1],.5));
       g.pressure.splice(1,0,Math.max(...g.pressure));
+      if(g.widths)g.widths.splice(1,0,(g.widths[0]+g.widths[1])/2);
       this.lengths.splice(1,0,this.distance*.5);
     }
-    const tail=Math.min(this.distance*.46,Math.max(.004,g.width*1.25));
+    const tail=Math.min(this.distance*.46,Math.max(.004,sketch.widthAt(g,g.points.length-1)*1.25));
     if(!tail)return;
     for(let i=g.pressure.length-1;i>=(this.carry?1:0);i--){
       const t=(this.distance-this.lengths[i])/tail;

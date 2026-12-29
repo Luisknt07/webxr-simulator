@@ -31,6 +31,7 @@ export default class RoomWorkshop{
   this.controlsName=this.stateName+'-controls';this.controlsState={isInputActive:c=>this.gesture?.controller===c||this.meter.path.drag?.controller===c||this.panelGesture?.gesture?.input===c,workshopTool:true,handTouchable:true,raycaster:true,controller:'both',captureSelect:true,consumeSelect:true,colliderMesh:[],isSelectable:(hit,c)=>{if(!hit||!this.view||!this.view.group.visible||this.inputBlocked||hit.distance>6)return false;const ray=this.controllerRay(c),world=this.ctx.collisionWorld;return !ray||!world||!world.rayBlocked||!world.rayBlocked(ray.origin,hit.point,{ignore:[c]});},
    onHover:(hit,_,c)=>this.hoverPanelBar(hit,c),onHoverLeave:(hit,_,c)=>this.hoverPanelBar(hit,c,true),
    onSelectStart:(hit,c)=>this.controlPress(hit,c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
+  this.brushTilt=0;
   this.art=new Artwork(this);
   this.meter=new WorkshopMeasure(this);
   this.xrTools=new WorkshopXRTools(this);
@@ -653,7 +654,7 @@ export default class RoomWorkshop{
       // Recast intermediate rays, never interpolate a line through the relief.
       const reach=ray.origin.distanceTo(g.contact.world);
       const travel=ray.origin.distanceTo(next.origin)+reach*ray.direction.distanceTo(next.direction);
-      const steps=Math.min(24,Math.ceil(travel/Math.min(.026,Math.max(.003,g.width*.32))));
+      const steps=Math.min(24,Math.ceil(travel/Math.min(.026,Math.max(.003,(g.nextWidth??g.width)*.32))));
       for(let i=1;i<steps;i++){
        const t=1/(steps-i+1);
        if(before!=null&&time!=null)pointer.sampleTime=before+(time-before)*i/steps;
@@ -673,9 +674,26 @@ export default class RoomWorkshop{
   };
  }
 
+ // Keyboard edits apply to the next samples, including after a network
+ // packet boundary. Shapes in progress have a single editable outline.
+ get tipWidth(){return sketch.leanedWidth(this.width,this.ctx.vrMode?0:this.brushTilt);}
+ adjustTip(key){
+  const tip=sketch.adjustedTip(this.brush,this.width,this.brushTilt,key);
+  this.width=tip.width;this.brushTilt=tip.angle;
+  const g=this.gesture;
+  if(!g||g.erase||g.id||g.shape==='note'||g.brush!==this.brush)return;
+  if(g.shape!=='free'){
+   g.width=this.tipWidth;g.dirty=true;return;
+  }
+  g.nextWidth=this.tipWidth;
+  if(g.dynamics){
+   if(key===0){g.dynamics.fan=undefined;g.dynamics.manual=undefined;}
+   else if(key<=2&&g.spread)g.dynamics.fan=1;
+  }
+ }
  setBrush(brush){
   if(!Object.hasOwn(sketch.brushes,brush))return;
-  this.brush=brush;
+  this.brush=brush;this.brushTilt=0;
   this.width=sketch.tips[brush]/1000;
   if(this.shape==='note')this.shape='free';
   this.note=null;
@@ -805,7 +823,7 @@ export default class RoomWorkshop{
    if(!hit)return;
    this.art.target=hit.id;
    this.gesture={controller,points:[hit.local],faces:[hit.face],surface:hit.id,contact:hit,
-    strokeGroup:crypto.randomUUID(),color:this.color,width:this.width,brush:this.brush,
+    strokeGroup:crypto.randomUUID(),color:this.color,width:this.tipWidth,brush:this.brush,
     opacity:this.opacity,shape:'free',line:'solid',dirty:true,lastCommit:performance.now(),generation:this.generation};
    BrushDynamics.begin(this.gesture,hit,this.ctx.vrMode?this.xrTools:null);
    return;
@@ -821,7 +839,7 @@ export default class RoomWorkshop{
    up:boardId?undefined:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray(),
    brush:this.brush,line:this.line,shape:this.shape,opacity:this.opacity,dirty:true,
    pressure:controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
-   color:this.color,width:this.width,lastCommit:performance.now(),generation:this.generation};
+   color:this.color,width:this.tipWidth,lastCommit:performance.now(),generation:this.generation};
   BrushDynamics.begin(this.gesture,sample,this.ctx.vrMode?this.xrTools:null);
  }
  releaseLock(gesture){if(gesture.id&&gesture.roomId&&gesture.token)this.studio.client.request('POST','/rooms/'+encodeURIComponent(gesture.roomId)+'/workshop',{action:'release',id:gesture.id,token:gesture.token}).catch(()=>{});}
@@ -870,13 +888,15 @@ export default class RoomWorkshop{
    if(last){
     const delta=hit.world.clone().sub(last.world);
     travel=delta.length();
-    const step=g.spread?Math.min(.016,g.width*(g.spread.at(-1)||1)*.115):Math.min(.0015,g.width*.13);
+    const width=g.nextWidth??g.width;
+    const step=g.spread?Math.min(.016,width*(g.spread.at(-1)||1)*.115):Math.min(.0015,width*.13);
     if(travel<step){g.dynamics?.stationary(g,hit);return true;}
     // Break at a silhouette, sudden depth change or a disconnected face.
     if(delta.length()>.12 || Math.abs(delta.dot(last.normal))>Math.max(.005,delta.length()*.72) ||
        last.normal.dot(hit.normal)<.1)this.flushStroke(g);
    }
    if(g.points.length)this.splitInk(g);
+   BrushDynamics.sampleWidth(g,travel);
    g.dynamics?.add(g,hit,g.points.length?travel:0,this.ctx.vrMode?this.xrTools:null);
    g.contact=hit;g.points.push(hit.local);g.faces.push(hit.face);g.dirty=true;
    return true;
@@ -886,7 +906,7 @@ export default class RoomWorkshop{
   const point=g.boardId?sample.point:sample, points=g.points, last=points[points.length-1];
   const min=g.finishing ? .00015 :this.ctx.vrMode ? .0012 :.00045;
   const travel=last?sketch.distance(last,point):0;
-  if(last && travel<(g.spread?Math.max(min,g.width*(g.spread.at(-1)||1)*.055):min) && g.shape!=='note'){
+  if(last && travel<(g.spread?Math.max(min,(g.nextWidth??g.width)*(g.spread.at(-1)||1)*.055):min) && g.shape!=='note'){
    g.dynamics?.stationary(g,sample);
    return true;
   }
@@ -898,6 +918,7 @@ export default class RoomWorkshop{
    g.dirty=true;
   } else {
    if(last)this.splitInk(g);
+   BrushDynamics.sampleWidth(g,travel);
    g.dynamics?.add(g,sample,travel,this.ctx.vrMode?this.xrTools:null);
    g.points.push(point);
    if(g.pressure&&!g.dynamics)g.pressure.push(g.controller.pressure);
@@ -921,7 +942,8 @@ export default class RoomWorkshop{
  }
  flushStroke(g,keepEndpoint=false) {
   g.dynamics?.finish(g,keepEndpoint);
-  const {points,boardId,strokeGroup,color,width,seeded,brush,shape,line,opacity,pressure,spread,phase}=g;
+  const {points,boardId,strokeGroup,color,width,widths,seeded,brush,shape,line,opacity,pressure,spread,phase}=g;
+  if(widths)g.widths=keepEndpoint?[widths.at(-1)]:[];
   if(spread)g.spread=keepEndpoint?[spread.at(-1)]:[];
   g.points=keepEndpoint?[points[points.length-1]]:[];
   if(pressure)g.pressure=keepEndpoint?[spread?0:pressure[pressure.length-1]]:[];
@@ -932,6 +954,7 @@ export default class RoomWorkshop{
   if(!points.length||points.length===1&&(!boardId&&!g.surface||seeded))return;
   const item={kind:'stroke',color,width,points,boardId,strokeGroup,brush,shape,line,opacity,pressure,phase,position:[0,0,0],quaternion:[0,0,0,1]};
   if(spread)item.spread=spread;
+  if(widths)item.widths=widths;
   if(g.surface){item.surface=g.surface;item.faces=faces;}
   if(line!=='solid')for(let i=1;i<points.length;i++)g.phase=(g.phase||0)+sketch.distance(points[i-1],points[i]);
   this.send('create',{item,continuation:Boolean(g.partSaved)}).catch(error=>{

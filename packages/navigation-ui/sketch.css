@@ -54,6 +54,15 @@ body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cur
 .st-sketch .sk-shape{gap:3px}
 .st-sketch .sk-line{margin-top:8px}
 .st-sketch .sk-line svg{width:29px;height:26px;stroke-width:2.4}
+.st-sketch .sk-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin:8px 0;font-size:11px;color:#d1e7e9}
+.st-sketch .sk-shortcuts span{display:flex;align-items:center;gap:4px}
+.st-sketch .sk-shortcuts kbd{border:1px solid #47777a;border-radius:5px;min-width:19px;background:#153940;color:var(--sk-mint);text-align:center;font:700 11px/17px system-ui}
+@media(pointer:coarse){.st-sketch .sk-shortcuts{display:none}}
+.sk-tip-reading:not([hidden]){
+ position:fixed;left:0;top:0;z-index:1613;pointer-events:none;padding:6px 0;width:110px;
+ border:1px solid #6aa8a4;border-radius:18px;box-shadow:0 2px 8px #0003;
+ background:#0d2933f5;color:#c1ffeb;text-align:center;font:650 12px/18px system-ui;font-variant-numeric:tabular-nums
+}
 .st-sketch .sk-sample{display:block;width:100%;height:34px;margin:9px 0 5px;border-radius:8px;background:#edf4f5}
 .st-sketch .sk-range{font-size:12px;min-height:33px}
 .st-sketch .sk-range input{flex:1;min-width:45px;height:25px;accent-color:var(--sk-mint);background:transparent;cursor:pointer;padding:0;border:0}

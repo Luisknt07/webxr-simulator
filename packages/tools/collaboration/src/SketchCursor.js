@@ -127,7 +127,7 @@ export default class SketchCursor{
   hide(){
     if(!this.target)return;
     this.target.classList.remove('sk-tool-target');
-    this.target=null;this.canvas.hidden=true;
+    this.target=null;this.canvas.hidden=true;this.feedback.hidden=true;
     this.w.dom.body.classList.remove('sk-tool-visible');
   }
   tick(){
@@ -145,6 +145,9 @@ export default class SketchCursor{
       const el=this.canvas=w.dom.createElement('canvas');
       el.width=304;el.height=288;el.className='sk-tool-cursor';
       el.setAttribute('aria-hidden','true');w.dom.body.appendChild(el);
+      this.feedback=w.dom.createElement('output');
+      this.feedback.className='sk-tip-reading';this.feedback.hidden=true;
+      w.dom.body.appendChild(this.feedback);
     }
     const el=this.canvas;
     if(this.target!==target){
@@ -166,8 +169,17 @@ export default class SketchCursor{
     }
     const left=x>this.win.innerWidth-98||x>98&&ctx.handedness==='left';
     const scale=(p?.touch?1.13:1)*(p?.down ? .94 : 1);
-    const transform='translate3d('+(x-tipX)+'px,'+(y-tipY)+'px,0) scale('+(left?-scale:scale)+','+(y<98?-scale:scale)+')';
+    const angle=panel.wall?panel.wallTilt:['draw','pen3d'].includes(w.mode)&&kind!=='note'?w.brushTilt:0;
+    const transform='translate3d('+(x-tipX)+'px,'+(y-tipY)+'px,0) scale('+(left?-scale:scale)+','+(y<98?-scale:scale)+') rotate('+(angle*.45)+'deg)';
+    const visible=this.feedbackUntil>performance.now()&&panel.canAdjust(this.w.dom.activeElement);
+    if(this.feedback.hidden===visible)this.feedback.hidden=!visible;
+    if(visible){
+      const label=(panel.wall?'Muro '+panel.wallWidth:Math.round(w.width*1000)+' mm')+' · '+angle+'°';
+      if(this.feedback.textContent!==label)this.feedback.textContent=label;
+      const px=Math.min(this.win.innerWidth-119,Math.max(4,x-55)),py=y<98?y-43:y+22;
+      this.feedback.style.transform='translate3d('+px+'px,'+Math.max(5,Math.min(this.win.innerHeight-39,py))+'px,0)';
+    }
     if(transform!==this.transform){el.style.transform=transform;this.transform=transform;}
   }
-  dispose(){this.hide();this.canvas?.remove();}
+  dispose(){this.hide();this.canvas?.remove();this.feedback?.remove();}
 }

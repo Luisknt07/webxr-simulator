@@ -414,7 +414,9 @@ export default class WorkshopView{
       if(!next.pressure||s.strokeGroup!==next.strokeGroup||s.ownerId!==next.ownerId||
          next.color!==s.color||s.width!==next.width||s.opacity!==next.opacity||s.brush!==next.brush||
          next.line!==s.line||!end.every((v,k)=>v===next.points[0][k]))break;
-      s={...s,points:s.points.concat(next.points.slice(1)),pressure:s.pressure.concat(next.pressure.slice(1))};
+      const widths=s.widths||next.widths?
+        (s.widths||s.points.map(()=>s.width)).concat((next.widths||next.points.map(()=>next.width)).slice(1)):undefined;
+      s={...s,widths,points:s.points.concat(next.points.slice(1)),pressure:s.pressure.concat(next.pressure.slice(1))};
       i++;
      }
     }

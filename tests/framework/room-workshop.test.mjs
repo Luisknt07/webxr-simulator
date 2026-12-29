@@ -884,6 +884,78 @@ test('Sketch captures small pen movements between frames, keeps pressure and gro
  }finally{w.dispose();}
 });
 
+test('keyboard width and inclination preserve earlier paint through packet seams, replay and undo',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const {id}=await w.create('board'),entry=w.view.nodes.get(id),object=entry.planes.find(o=>o.userData.workshopBoard);
+  const hit=x=>({object,point:entry.frame.localToWorld(new THREE.Vector3(x,0,.037))});
+  w.stationAction('draw',id);w.setBrush('brush');
+  const drag=w.pointerStroke(null,hit(0),{pointerType:'mouse'},false);
+  drag.move(hit(.02),{});
+  w.adjustTip(1);drag.move(hit(.04),{});
+  w.adjustTip(2);drag.move(hit(.06),{});
+  assert.deepEqual(w.gesture.widths,[.014,.014,.011,.014]);
+  w.gesture.lastCommit-=500;
+  w.adjustTip(3);w.adjustTip(3);drag.move(hit(.08),{});
+  w.adjustTip(4);drag.move(hit(.10),{});
+  w.adjustTip(0);drag.move(hit(.12),{});
+  await drag.end(false);await w.queue;
+  const [a,b]=w.captureDrawings();
+  assert.deepEqual(a.widths,[.014,.014,.011,.014]);
+  assert.deepEqual(b.widths,[.014,.0099,.0121,.014]);
+  assert.equal(b.strokeGroup,a.strokeGroup);
+  assert.deepEqual(schema.savedItem(JSON.parse(JSON.stringify(b))).widths,b.widths);
+  for(const v of [null,[],[.004,.009,.01,0],[.004,.009,.01,.041],[NaN,.002,.004,.003]]){
+    assert.throws(()=>schema.savedItem({...b,widths:v}));
+  }
+  await w.undoInk();assert.equal(w.captureDrawings().length,0);
+ }finally{w.dispose();}
+});
+
+test('a large keyboard change is blended along the stroke without resizing earlier samples',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  const {id}=await w.create('board'),entry=w.view.nodes.get(id),object=entry.planes.find(o=>o.userData.workshopBoard);
+  const hit=x=>({object,point:entry.frame.localToWorld(new THREE.Vector3(x,0,.037))});
+  w.stationAction('draw',id);w.setBrush('oil');
+  const drag=w.pointerStroke(null,hit(0),{pointerType:'mouse'},false);
+  for(let i=0;i<5;i++)w.adjustTip(3);
+  for(let i=1;i<=15;i++)drag.move(hit(i*.003),{});
+  await drag.end(false);await w.queue;
+  const [s]=w.captureDrawings();
+  assert.equal(s.widths[0],.024);
+  assert.equal(s.widths.at(-1),w.tipWidth);
+  assert(s.widths.every((v,i)=>!i||s.widths[i-1]>=v&&s.widths[i-1]-v<.003));
+ }finally{w.dispose();}
+});
+
+test('spray keyboard controls stay within the physical fan range and affect the GLB footprint',async()=>{
+ const f=fixture(),{w,root}=f;
+ try{
+  const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1),new THREE.MeshBasicMaterial());
+  root.add(mesh);
+  const ray=x=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
+  w.setMode('pen3d');w.setBrush('spray');
+  for(let i=0;i<50;i++)w.adjustTip(2);
+  assert.equal(w.tipWidth,.24);
+  const drag=w.pointerStroke(null,ray(0),{pointerType:'mouse'},true);
+  for(let i=0;i<6;i++)w.adjustTip(3);
+  assert.equal(w.brushTilt,75);
+  drag.move(ray(.05),{});
+  await drag.end(false);await w.queue;
+  const [s]=w.captureDrawings();assert.equal(s.widths[0],.24);assert(s.widths.at(-1)<.063);
+  const {surfacePatch}=require('../../packages/tools/collaboration/src/SurfaceInk.js');
+  for(const bake of [false,true]){
+   const layer=surfacePatch(mesh,s,bake),flow=layer.geometry.attributes.flow;
+   assert(flow.getY(0)<flow.getX(0));
+   layer.geometry.dispose();layer.material.dispose();
+  }
+  for(let i=0;i<60;i++)w.adjustTip(1);
+  assert.equal(w.tipWidth,.001);
+  w.adjustTip(0);assert.equal(w.tipWidth,.11);assert.equal(w.brushTilt,0);
+ }finally{w.dispose();}
+});
+
 test('brush pressure follows speed and wheel without broad caps or repeated tips at packet seams',async()=>{
  const f=fixture(),w=f.w;
  try{

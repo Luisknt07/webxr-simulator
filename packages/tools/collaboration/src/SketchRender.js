@@ -8,7 +8,7 @@ const {distance,mix}=sketch;
 // move an endpoint, a deliberate turn or a pressure-indexed sample.
 function path(stroke,pen) {
   const {points,pressure,shape}=stroke;
-  if(points.length<3 || shape!=='free' || pressure)return points;
+  if(points.length<3 || shape!=='free' || pressure || stroke.widths)return points;
   const result=pen?null:[points[0]];
   if(pen)pen.start(points[0]);
   for(let i=1;i<points.length-1;i++) {
@@ -30,11 +30,11 @@ function path(stroke,pen) {
   return result;
 }
 function weight(stroke,index,count) {
-  if(sketch.flexible(stroke.brush)&&stroke.pressure)return stroke.width*sketch.footprint(stroke.brush,stroke.pressure[index]);
+  if(sketch.flexible(stroke.brush)&&stroke.pressure)return sketch.widthAt(stroke,index)*sketch.footprint(stroke.brush,stroke.pressure[index]);
   const force=stroke.pressure&&stroke.brush!=='spray' ? .35+.95*stroke.pressure[index] : 1;
   const taper=stroke.brush==='brush' && stroke.shape==='free' && count>2 ?
     .38+.62*Math.min(1,index/3,(count-1-index)/3) : 1;
-  return stroke.width*force*taper;
+  return sketch.widthAt(stroke,index)*force*taper;
 }
 function opacity(s) {
   return (s.opacity??1)*(s.brush==='highlight' ? .4 :s.brush==='pencil' ? .84 :1);
@@ -137,7 +137,7 @@ function mist(d,s,k,xy){
     d.fillStyle=gradient;d.fillRect(x-r,y-r,r*2,r*2);
   };
   d.globalAlpha=1;
-  const coords=s.points.map(xy),radius=i=>s.width*k*.5*(s.spread?.[i]??1);
+  const coords=s.points.map(xy),radius=i=>sketch.widthAt(s,i)*k*.5*(s.spread?.[i]??1);
   const start=s.pressure?.[0]||0;
   if(coords.length===1||start)stamp(...coords[0],radius(0),.38+5.2*start);
   let budget=4800;
@@ -181,11 +181,21 @@ export function paintStroke(d,s,w,h,size=[2.4,1.4]) {
     d.beginPath();d.arc(...xy(points[0]),weight(s,0,n)*k/2,0,Math.PI*2);d.fill();
   } else if(sketch.flexible(s.brush)&&!dash.length) {
     bristles(d,s,k,xy);
-  } else if(s.pressure&&!dash.length && s.brush!=='highlight'){
+  } else if((s.widths||s.pressure&&s.brush!=='highlight')&&!dash.length){
     for(let i=1;i<n;i++){
-      d.lineWidth=k*weight(s,i,n);
-      d.beginPath();d.moveTo(...xy(points[i-1]));d.lineTo(...xy(points[i]));d.stroke();
+      const a=xy(points[i-1]),b=xy(points[i]),r0=weight(s,i-1,n),r1=weight(s,i,n);
+      const steps=Math.min(12,Math.max(1,Math.ceil(Math.abs(r1-r0)*k/2)));
+      for(let j=1;j<=steps;j++){
+        d.lineWidth=k*(r0+(r1-r0)*j/steps);
+        d.beginPath();d.moveTo(...mix(a,b,(j-1)/steps));d.lineTo(...mix(a,b,j/steps));d.stroke();
+      }
     }
+  } else if(s.widths&&dash.length){
+    d.setLineDash?.([]);
+    segments(s,(a,b,width)=>{
+      d.lineWidth=width*k;
+      d.beginPath();d.moveTo(...xy(a));d.lineTo(...xy(b));d.stroke();
+    });
   } else {
     d.beginPath();
     const samples=path(s,d.quadraticCurveTo && {

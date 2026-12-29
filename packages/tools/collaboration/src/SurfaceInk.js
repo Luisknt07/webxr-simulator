@@ -147,9 +147,9 @@ export function surfacePatch(mesh,stroke,bake=false) {
   const inv=new THREE.Matrix4().getInverse(mesh.matrixWorld);
   const linear=new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld);
   const frame=new THREE.Triangle(),box=new THREE.Box3(),normal=new V(),side=new V(),along=new V(),tmp=new V();
-  const baseRadius=stroke.width*.5,scale=inv.getMaxScaleOnAxis();
+  const scale=inv.getMaxScaleOnAxis();
   const spray=stroke.brush==='spray';
-  const sizeAt=i=>baseRadius*(spray ? stroke.spread?.[i]??1 : sketch.footprint(stroke.brush,stroke.pressure?.[i]));
+  const sizeAt=i=>sketch.widthAt(stroke,i)*.5*(spray ? stroke.spread?.[i]??1 : sketch.footprint(stroke.brush,stroke.pressure?.[i]));
   const points=stroke.points,faces=stroke.faces,uvs=[],layers=[];
   const uv=bake&&g.attributes.uv;
   if(bake&&!uv)return null;

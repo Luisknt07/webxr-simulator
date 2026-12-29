@@ -14,6 +14,9 @@ const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
 
 const flexible=brush=>brush==='brush'||brush==='oil'||brush==='pencil';
 const maxWidth=brush=>brush==='spray' ? .24 : .04;
+const widthAt=(stroke,index)=>stroke.widths?.[index]??stroke.width;
+// Project the contact across the stroke as the artist leans the tool.
+const leanedWidth=(width,degrees=0)=>Math.max(.001,Math.round(width*Math.cos(degrees*Math.PI/180)*10000)/10000);
 // Normal component of the load. Retain a fine line at grazing angles.
 function tipLoad(pressure,cosine=1){
   return clamp(pressure,0,1)*(.22+.78*clamp(cosine,0,1));
@@ -21,6 +24,18 @@ function tipLoad(pressure,cosine=1){
 function footprint(brush,p){
   if(p==null||!flexible(brush))return 1;
   return brush==='pencil' ? .18+.82*p : .045+.955*p**.88;
+}
+
+function adjustedTip(brush,width,angle,key){
+  const angles=[0,30,45,60,75];
+  if(key===0)return {width:(brush==='wall'?12:tips[brush])/1000,angle:0};
+  if(key===3||key===4){
+    const i=clamp(angles.indexOf(angle)+(key===3?1:-1),0,angles.length-1);
+    return {width,angle:angles[i]};
+  }
+  const n=Math.round(width*1000);
+  const step=Math.max(1,Math.round(n*(key===1 ? .2:.25)));
+  return {width:clamp((n+(key===1?-step:step))/1000,.001,maxWidth(brush)),angle};
 }
 
 function validate(input,out) {
@@ -42,9 +57,14 @@ function validate(input,out) {
         input.pressure.some(p=>!Number.isFinite(p)||p<0||p>1)) throw Error('Presión no válida.');
     out.pressure=input.pressure.map(p=>Math.round(100*p)/100);
   }
+  if(input.widths!==undefined){
+    if(out.shape!=='free'||!Array.isArray(input.widths)||input.widths.length!==out.points.length||
+       input.widths.some(v=>!Number.isFinite(v)||v<.001||v>maxWidth(out.brush)))throw Error('Anchos de pincel no válidos.');
+    out.widths=input.widths.map(v=>Math.round(v*10000)/10000);
+  }
   if(input.spread!==undefined){
     if(out.brush!=='spray'||!Array.isArray(input.spread)||input.spread.length!==out.points.length||
-       input.spread.some(v=>!Number.isFinite(v)||v<.05||v>1.75||v*out.width>.2405))throw Error('Apertura de aerosol no válida.');
+       input.spread.some((v,i)=>!Number.isFinite(v)||v<.05||v>1.75||v*widthAt(out,i)>.2405))throw Error('Apertura de aerosol no válida.');
     out.spread=input.spread.map(v=>Math.round(1000*v)/1000);
   }
   if (out.shape==='note') {
@@ -94,4 +114,4 @@ function outline(shape,a,b,right=[1,0,0],up=[0,1,0]) {
   return [a,b];
 }
 
-module.exports={maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};
+module.exports={adjustedTip,widthAt,leanedWidth,maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};

@@ -62,7 +62,26 @@ export default class SketchPanel {
       e.preventDefault();e.stopPropagation();
     };
     this.dom.defaultView.addEventListener('wheel',this.wheel,{capture:true,passive:false});
-    this.wallWidth=12;this.wallOpacity=1;
+    this.wallWidth=12;this.wallTilt=0;this.wallOpacity=1;
+    this.keyDown=e=>{
+      const match=/^(?:Digit|Numpad)([0-4])$/.exec(e.code);
+      const key=match?Number(match[1]):/^[0-4]$/.test(e.key)?Number(e.key):null;
+      if(key==null||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||e.defaultPrevented||
+        !this.canAdjust(e.target))return;
+      e.preventDefault();e.stopImmediatePropagation();
+      if(e.repeat)return;
+      this.heldKey=key?{key,code:e.code||e.key,next:performance.now()+245}:null;
+      this.adjustTip(key);
+    };
+    this.keyUp=e=>{
+      if((e.code||e.key)===this.heldKey?.code)this.heldKey=null;
+    };
+    this.dropKeys=()=>{this.heldKey=null;};
+    const win=this.dom.defaultView;
+    win.addEventListener('keydown',this.keyDown,true);
+    win.addEventListener('keyup',this.keyUp,true);
+    win.addEventListener('blur',this.dropKeys);
+    this.dom.addEventListener('visibilitychange',this.dropKeys);
     this.root=add(this.dom.body,'aside','st-sketch');
     this.root.hidden=true;
     this.root.setAttribute('aria-label','Sketch · Herramientas de dibujo');
@@ -148,6 +167,11 @@ export default class SketchPanel {
     this.style=add(this.panel,'div','sk-options');
     this.line=choices(this.style,sketch.lines,'line',id=>{workshop.line=id;});
     this.sample=add(this.style,'canvas','sk-sample');this.sample.width=500;this.sample.height=64;
+    const shortcuts=add(this.style,'div','sk-shortcuts');
+    for(const [key,label] of [['1','Afinar'],['2','Ampliar'],['3','Inclinar'],['4','Enderezar'],['0','Restablecer']]){
+      const item=add(shortcuts,'span');
+      add(item,'kbd','',key);item.append(label);
+    }
     this.width=range(this.style,'Grosor',1,40,1,n=>{if(this.wall)this.wallWidth=n;else workshop.width=n/1000;this.sync();});
     this.opacity=range(this.style,'Opacidad',10,100,5,n=>{if(this.wall)this.wallOpacity=n/100;else workshop.opacity=n/100;this.sync();});
     this.depthRow=add(this.panel,'div');
@@ -296,8 +320,31 @@ export default class SketchPanel {
     this.w.ctx.input?.reset?.();
     this.expanded=true;this.sync();
   }
+  canAdjust(target){
+    const w=this.w;
+    if(this.dom.hidden||w.ctx.vrMode||w.inputBlocked||!w.editable||this.exploring||this.sheet?.pan||
+       w.panelGesture||w.meter.active||w.ctx.assistantPanelOpen||w.ctx.externalDevicePanelOpen||
+       target?.isContentEditable||target?.closest?.('textarea,select,input:not([type=range]),[role=textbox]'))return false;
+    return !!this.wall||this.artBox.hidden&&(w.mode==='pen3d'||w.mode==='draw'&&w.shape!=='note');
+  }
+  adjustTip(key){
+    if(this.wall){
+      const t=sketch.adjustedTip('wall',this.wallWidth/1000,this.wallTilt,key);
+      this.wallWidth=Math.round(t.width*1000);this.wallTilt=t.angle;
+    }else this.w.adjustTip(key);
+    this.cursor.feedbackUntil=performance.now()+1350;
+    this.sync();
+  }
   tick(){
     const w=this.w;
+    if(this.heldKey){
+      if(!this.canAdjust(this.dom.activeElement))this.dropKeys();
+      else if(performance.now()>=this.heldKey.next){
+        this.heldKey.next=performance.now()+105;
+        this.adjustTip(this.heldKey.key);
+        return;
+      }
+    }
     const show=!w.ctx.vrMode && !w.inputBlocked && w.editable && !w.ctx.voicePanelOpen &&
       (this.wall?this.expanded:['draw','pen3d','erase'].includes(w.mode));
     if(this.root.hidden===show)this.root.hidden=!show;
@@ -328,7 +375,7 @@ export default class SketchPanel {
     if (wall) {
       const rgb=parseInt(w.color.slice(1),16);
       this.wall.setColor({r:rgb>>16,g:rgb>>8&255,b:rgb&255});
-      this.wall.sketch={size:this.wallWidth/20,opacity:this.wallOpacity};
+      this.wall.sketch={size:sketch.leanedWidth(this.wallWidth/1000,this.wallTilt)*50,opacity:this.wallOpacity};
     }
     if(!this.expanded)return;
     this.tools.querySelector('[data-sketch=note]').hidden=w.mode==='pen3d';
@@ -354,7 +401,9 @@ export default class SketchPanel {
     this.swatches.forEach(el=>{el.hidden=note?!sketch.papers.includes(el.title):sketch.papers.includes(el.title);pressed(el,el.title===color);});
     const width=wall?this.wallWidth:Math.round(w.width*1000),opacity=wall?this.wallOpacity:w.opacity;
     this.width(width,wall?'':' mm',wall?40:1000*sketch.maxWidth(w.brush),!wall&&w.brush==='spray'?'Abanico':'Grosor');this.opacity(Math.round(opacity*100),' %');
-    this.drawSample(wall?'spray':w.brush,wall||w.surfacePainting?'solid':w.line,color,width,opacity);
+    const angle=wall?this.wallTilt:w.brushTilt;
+    if(!note&&!erasing&&angle)this.status.textContent+=' · '+angle+'°';
+    this.drawSample(wall?'spray':w.brush,wall||w.surfacePainting?'solid':w.line,color,1000*sketch.leanedWidth(width/1000,angle),opacity);
     this.tip.textContent=erasing?'Pasa sobre un trazo o nota para borrar.':note?'Toca para colocar. Arrastra para mover.':
       wall?'Arrastra para pintar el muro.':w.surfacePainting?'Pinta sobre el objeto. Si sales del contorno, se corta el trazo.':
       w.mode==='pen3d'?'Ajusta la distancia y dibuja en el aire.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para colocar la forma.';
@@ -458,5 +507,13 @@ export default class SketchPanel {
     };
     fit(1);this.sync();
   }
-  dispose(){this.dom.defaultView.removeEventListener('wheel',this.wheel,true);this.closeSheet();this.cursor.dispose();this.dom.body.classList.remove('sketch-active');this.root.remove();}
+  dispose(){
+    const win=this.dom.defaultView;
+    win.removeEventListener('wheel',this.wheel,true);
+    win.removeEventListener('keydown',this.keyDown,true);
+    win.removeEventListener('keyup',this.keyUp,true);
+    win.removeEventListener('blur',this.dropKeys);
+    this.dom.removeEventListener('visibilitychange',this.dropKeys);
+    this.closeSheet();this.cursor.dispose();this.dom.body.classList.remove('sketch-active');this.root.remove();
+  }
 }

@@ -188,6 +188,7 @@ Para retocar una figura elige **Lápiz 3D → Superficie**. En RV abre **Obras**
 
 Elige **Libre** en la pizarra o el lienzo. Para pintar una escultura usa **Lápiz 3D → Superficie**. El grosor indica el ancho máximo de la herramienta.
 
+- **Teclado.** Pulsa **1** para afinar y **2** para ensanchar. **3** inclina la herramienta y **4** la endereza entre 0°, 30°, 45°, 60° y 75°. **0** recupera el tamaño inicial de la herramienta y la posición vertical. Puedes usar los números superiores o el teclado numérico, incluso con Sketch minimizado. Mantén una tecla para repetir el ajuste mientras arrastras. El indicador junto a la punta muestra el tamaño elegido y el ángulo. Al inclinar, la huella se estrecha. Los cambios se guardan por punto en los trazos libres. Las formas tienen un único grosor.
 - **Ratón y dedo.** Un movimiento lento ensancha el trazo y uno rápido lo afina cuando el dispositivo no mide presión. El pincel y el óleo afinan la salida al levantar. Con el botón izquierdo pulsado gira la rueda hacia arriba para presionar más o hacia abajo para aligerar. Al soltar se restablece la respuesta automática.
 - **Lápiz digital.** Si el dispositivo comunica presión e inclinación, aumenta la presión para abrir las cerdas y tumba el lápiz para afinar la huella.
 - **RV.** La compresión y el ángulo de la punta regulan el ancho por contacto. A distancia se usa el gatillo analógico cuando el mando lo proporciona.
