@@ -5,8 +5,17 @@ import sketch from '../shared/sketch.cjs';
 import mountGuides from './SketchGuides.js';
 import PaintLayer from './PaintLayer.js';
 import pigmentPanel from './PigmentPanel.js';
+import mountLayers from './LayerPanel.js';
 
 const icons={
+ layers:'m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
+ up:'M12 20V4M5 11l7-7 7 7',down:'M12 4v16M5 13l7 7 7-7',
+ duplicate:'M8 8h12v13H8zM4 16H3V3h12v1',
+ trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+ check:'m4 12 5 5L20 6',eye:'M2 12Q12-2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ blind:'m3 3 18 18M9 6q7-2 13 6l-3 3M5 8l-3 4q7 9 14 6',
+ locked:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+ unlocked:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0',
  redo:'M15 5l6 6-6 6m6-6H10q-6 0-6 7',
  expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M4 4l6 6m4 4 6 6',
  plus:'M5 12h14M12 5v14',move:'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
@@ -110,7 +119,7 @@ export default class SketchPanel {
         // Key releases must reach the movement controller even if focus
         // changed between pressing and releasing the key.
         if((type==='keydown'||type==='keyup') && /^(Key[WASDQE]|ShiftLeft|ShiftRight|Arrow(Left|Right|Up|Down))$/.test(e.code)){
-          if(type==='keyup' || e.target!==this.text && e.target!==this.artName && !this.sheet && !e.defaultPrevented)return;
+          if(type==='keyup' || e.target!==this.text && e.target!==this.artName && e.target.type!=='text' && !this.sheet && !e.defaultPrevented)return;
         }
         e.stopPropagation();
         if(type==='keydown' && e.key==='Escape'){this.expanded=false;this.sync();}
@@ -164,6 +173,7 @@ export default class SketchPanel {
     this.artTab=button(this.modes,'Obras',()=>this.showArt(this.artBox.hidden));
     this.mountArtwork();
     this.spaces=add(this.panel,'div','sk-row sk-tabs sk-space');
+    this.layers=mountLayers(this,{add,button,range,pressed});
     this.surfaceButton=button(this.spaces,'Superficie',()=>workshop.setSurfaceMode(true));
     this.airButton=button(this.spaces,'En el aire',()=>workshop.setSurfaceMode(false));
     this.rubber=add(this.panel,'div','sk-rubber');
@@ -318,6 +328,11 @@ export default class SketchPanel {
       await art.create(format,name.value);this.showArt(false);
     }));
     create.className='sk-create';
+    const study=button(section,'Practicar con paisaje · 10 capas',()=>go(async()=>{
+      await art.openStudy();
+      this.showArt(false);
+      this.layers(false,true);
+    }),'layers',true);
     const targets=label('Obra en esta sala');
     const actions=add(section,'div','sk-row');
     const use=button(actions,'Editar',()=>go(()=>{
@@ -363,6 +378,7 @@ export default class SketchPanel {
       download.textContent=board?'Descargar PNG · 4096 px':'Descargar escultura · GLB';
     };
     this.refreshArt=async()=>{
+      study.hidden=!!w.roomId;
       targets.replaceChildren();
       for(const [id,title] of art.targets())add(targets,'option','',title).value=id;
       if(!targets.length)add(targets,'option','','Crea un lienzo o pinta una superficie').value='';
@@ -473,11 +489,13 @@ export default class SketchPanel {
     this.tabs[0].querySelector('span').textContent=w.selected()?.canvasFormat?'Lienzo':'Pizarra';
     this.tabs.forEach((el,i)=>pressed(el,this.artBox.hidden&&['draw','pen3d','erase'][i]===(erasing?'erase':w.mode)));
     if(!this.artBox.hidden){this.status.textContent='Lienzos y esculturas';return;}
+    this.layers(wall||w.mode==='pen3d');
     this.brush();this.shape();this.line();
     this.noteBox.hidden=!note;this.style.hidden=erasing||note;
     this.spaces.hidden=wall||erasing||w.mode!=='pen3d';
     this.toggleHint.hidden=wall||w.mode==='pen3d'&&!w.surfacePainting;
     this.rubber.hidden=!erasing;
+    this.rubber.firstChild.hidden=!!w.maskTool;
     const e=w.eraser;
     this.rubOptions.hidden=e.whole;
     this.rub.title='Aclarar por zonas sin eliminar el trazo';
@@ -485,6 +503,7 @@ export default class SketchPanel {
     pressed(this.rub,!e.whole);pressed(this.whole,e.whole);
     this.rubWidth(Math.round(e.width*10000)/10,' mm');this.strength(Math.round(e.opacity*100),' %');this.hardness(Math.round(e.hardness*100),' %');
     this.resume.querySelector('span').textContent='Volver a '+sketch.brushes[w.brush].toLowerCase();
+    if(w.maskTool)this.status.textContent=w.maskTool.mode==='hide'?'Máscara · Ocultar':'Máscara · Recuperar';
     this.tones.hidden=wall||erasing||note||w.mode!=='draw';
     this.pigments(this.tones.hidden);
     if(!wall&&w.activePaint)this.status.textContent=sketch.pigments.media[w.activePaint.kind].name;
@@ -515,7 +534,8 @@ export default class SketchPanel {
     const angle=wall?this.wallTilt:w.brushTilt;
     if(!note&&!erasing&&angle)this.status.textContent+=' · '+angle+'°';
     this.drawSample(wall?'spray':w.brush,wall||w.surfacePainting?'solid':w.line,color,1000*sketch.leanedWidth(width/1000,angle),opacity);
-    this.tip.textContent=erasing?(e.whole?'Toca una línea o nota para quitarla. Deshacer la recupera.':'Frota varias veces para aclarar. Con Detalle recuperas el fondo en una pasada.'):
+    this.tip.textContent=w.maskTool?'La máscara conserva los trazos. Pulsa Pintar para volver al color.':
+      erasing?(e.whole?'Toca una línea o nota para quitarla. Deshacer la recupera.':'Frota varias veces para aclarar. Con Detalle recuperas el fondo en una pasada.'):
       w.pickingColor?'Toca la obra para tomar ese color.':note?'Toca para colocar. Arrastra para mover.':
       wall?'Arrastra para pintar el muro.':w.surfacePainting?'Pinta sobre el objeto. Si sales del contorno, se corta el trazo.':
       w.mode==='pen3d'?'Ajusta la distancia y dibuja en el aire.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para colocar la forma.';
@@ -533,6 +553,7 @@ export default class SketchPanel {
       this.status.textContent='Difumino';
       this.tip.textContent='Frota sobre un borde pintado para suavizarlo. Opacidad controla la mezcla. Elige Normal para volver al color.';
     }
+    if(w.maskTool)this.tip.textContent='La máscara modifica la visibilidad de la capa. Ajusta la intensidad para trabajar por pasadas.';
     if(this.exploring){
       this.tip.textContent='Puedes cambiar de ángulo sin dejar trazos. Elige Dibujar para volver a usar la herramienta.';
     }else if(this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches){

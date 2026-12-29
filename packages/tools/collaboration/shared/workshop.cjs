@@ -49,6 +49,10 @@ function item(input){
     if(out.size.some(v=>v<.05||v>20))fail('Cada dimensión debe estar entre 0,05 y 20 metros.');
   }
   if(input.kind==='board'){
+    if(input.layers!==undefined){
+      if(!input.canvasFormat)fail('Las capas solo se guardan en un lienzo.');
+      out.layers=sketch.layers.validate(input.layers);
+    }
     out.size=[2.4,1.4,.06];
     if(input.canvasFormat!==undefined){
       if(typeof input.canvasFormat!=='string'||!Object.hasOwn(CANVASES,input.canvasFormat))fail('Formato de lienzo no válido.');
@@ -116,7 +120,8 @@ function editMeasure(target,data){
 
 function sameBoardStroke(first, second, ownerId = second.ownerId) {
   return Boolean(first.kind==='stroke' && second.kind==='stroke' && second.strokeGroup && first.boardId === second.boardId && first.surface === second.surface &&
-    first.strokeGroup === second.strokeGroup && first.ownerId === ownerId);
+    first.strokeGroup === second.strokeGroup && first.ownerId === ownerId &&
+    sketch.layers.channel(first)===sketch.layers.channel(second) && first.mask===second.mask);
 }
 function stationItems(value=STATION_POSE){const base=pose(value),[x,y,z,w]=base.quaternion,length=Math.hypot(x,y,z,w),qx=x/length,qy=y/length,qz=z/length,qw=w/length,shift=amount=>[base.position[0]+amount*(1-2*(qy*qy+qz*qz)),base.position[1]+amount*2*(qx*qy+qz*qw),base.position[2]+amount*2*(qx*qz-qy*qw)];return[{...item({kind:'board',label:'Pizarra · taller colaborativo',position:shift(-1.7),quaternion:base.quaternion}),stationSlot:'board'},{...item({kind:'browser',label:'Monitor web y presentaciones',url:'smarttwin://start',position:shift(1.7),quaternion:base.quaternion}),stationSlot:'browser'}];}
 function savedItem(input){const value=item(input);if(['board','browser'].includes(input.stationSlot)&&input.stationSlot===value.kind)value.stationSlot=input.stationSlot;return value;}

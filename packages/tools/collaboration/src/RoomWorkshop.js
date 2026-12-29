@@ -36,6 +36,7 @@ export default class RoomWorkshop{
    onSelectStart:(hit,c)=>this.controlPress(hit,c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
   this.brushTilt=0;
   this.art=new Artwork(this);
+  this.layerSelections=new Map();
   this.meter=new WorkshopMeasure(this);
   this.xrTools=new WorkshopXRTools(this);
   const browserScreen = (entry, hit) => this.mode === 'select' &&
@@ -146,6 +147,7 @@ export default class RoomWorkshop{
   if (key === this.contextKey) return;
   this.reset(); this.art.reset(); this.contextKey = key; this.blocked = false; this.roomId = this.studio.room?.id;
   this.history=new schema.InkHistory();this.mirror=false;
+  this.layerSelections.clear();this.maskTool=null;
   this.items = []; this.sessionItems = []; this.projectSurfaces.clear(); this.projectDocument = null;
   this.revision = -1; this.serverClock = null; this.boardStyleId = null; this.boardUpdatePending = false;
   this.sessionStationPrepared = false; this.preparingStation = null; this.managedStation = false;
@@ -224,6 +226,15 @@ export default class RoomWorkshop{
   const screen = this.studio.roomMedia?.screen, target = screen?.targetPanelId;
   if (this.roomId && target && target !== schema.ROOM_PRESENTATION_MONITOR_ID &&
       !this.items.some(item => item.id === target && schema.isPresentationTarget(item))) screen.targetPanelId = undefined;
+  if(this.maskTool){
+   const board=this.items.find(b=>b.id===this.maskTool.boardId);
+   const layer=board&&this.activeLayer(board);
+   if(!layer||layer.id!==this.maskTool.layer||!layer.maskEnabled||layer.locked||!layer.visible||!layer.opacity){
+    this.maskTool=null;
+    // Leaving a mask must never silently turn the next dab into an erasure.
+    if(this.mode==='erase')this.mode='draw';
+   }
+  }
   if (this.view) this.view.sync(this.items);
  }
 
@@ -432,6 +443,7 @@ export default class RoomWorkshop{
   const task=this.queue.catch(()=>{}).then(async()=>{
    if(generation!==this.generation)throw Error('La sala cambió.');let result;
    const history=action==='ink-history';
+   if(action==='edit-layers'&&(roomId||!this.sketchEnabled||this.gesture))throw Error('Termina el trazo en tu lienzo individual.');
    if(history&&data.boardId&&!this.canDrawBoard(data.boardId))throw Error('La pizarra no admite cambios.');
    const feature=schema.toolFeature(history?'stroke':action==='create'?data.item?.kind:
     this.projectSurfaces.get(data.id)?.item.kind || this.sessionItems.find(item=>item.id===data.id)?.kind);
@@ -459,11 +471,17 @@ export default class RoomWorkshop{
     if ((action==='clear-board' && target?.kind==='board' && target.allowDrawing===false) ||
         (action==='delete' && target?.boardId && !this.canDrawBoard(target.boardId))) throw Error('La pizarra es de consulta.');
     const ownerId=this.studio.client.user&&this.studio.client.user.id||'local';
+    if(target?.boardId&&['edit-note','delete'].includes(action)){
+     sketch.layers.target(items.find(s=>s.id===target.boardId),target,true);
+    }
     let step;
     if(history){
      step=this.history.plan(items,data.boardId?'board:'+data.boardId:data.surface?'surface':'air',data.redo,ownerId);
      if(!step)return;
      items=step.items;
+    }else if(action==='edit-layers'){
+     const change=sketch.layers.edit(items,stored,data,()=>crypto.randomUUID());
+     items=change.items;data={...data,selected:change.selected};
     }else if(action==='prepare-station'){
      const missing=schema.stationItems(data.pose).filter(value=>(value.kind!=='board'||this.sketchEnabled)&&!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(schema.objectCount(items,true)>=schema.MAX_ITEMS||items.filter(v=>!v.canvasFormat&&v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
     }else if(action==='create'){
@@ -471,6 +489,7 @@ export default class RoomWorkshop{
      if(normalized.kind!=='stroke' && !normalized.canvasFormat && schema.objectCount(items,true)>=schema.MAX_ITEMS)throw Error('El taller alcanzó su capacidad de objetos interactivos.');
      if(!normalized.canvasFormat&&schema.KIND_LIMITS[normalized.kind]&&items.filter(v=>!v.canvasFormat&&v.kind===normalized.kind&&!schema.surfaces.parseId(v.id)).length>=schema.KIND_LIMITS[normalized.kind])throw Error('Hay demasiadas pantallas o medidas en este taller.');
      if(normalized.boardId&&!this.canDrawBoard(normalized.boardId))throw Error('La pizarra no está disponible para escribir.');
+     if(normalized.boardId)sketch.layers.target(items.find(s=>s.id===normalized.boardId),normalized,true);
      if(data.continuation===true&&!items.some(part=>schema.sameBoardStroke(part,normalized,ownerId)))throw Error('El trazo se borró mientras se dibujaba.');
      const value={...normalized,id:crypto.randomUUID(),revision:1,ownerId};items.push(value);result={id:value.id};
      if(value.canvasFormat)this.art.activeCanvas=value.id;
@@ -487,7 +506,7 @@ export default class RoomWorkshop{
      for(const row of strokes){
       const ink=schema.item(row);
       if(ink.kind!=='stroke'||(board?ink.boardId!==key:ink.surface!==key))throw Error('Trazo de otra obra.');
-      if(board)ink.boardId=id;
+      if(board){sketch.layers.target(board,ink);ink.boardId=id;}
       if(ink.strokeGroup){
        if(!groups.has(ink.strokeGroup))groups.set(ink.strokeGroup,crypto.randomUUID());
        ink.strokeGroup=groups.get(ink.strokeGroup);
@@ -505,7 +524,11 @@ export default class RoomWorkshop{
      if(schema.objectCount(retained,true)+(measures?.length||0)>schema.MAX_ITEMS)throw Error('No hay espacio para recuperar los trazos.');
      const boards=new Set(retained.filter(i=>i.canvasFormat).map(i=>i.id));
      for(const row of data.canvases||[]){
-      if(boards.has(row.id))continue;
+      if(boards.has(row.id)){
+       const i=retained.findIndex(b=>b.id===row.id);
+       retained[i]={...retained[i],layers:schema.item(row).layers,revision:retained[i].revision+1};
+       continue;
+      }
       const board=schema.item(row);
       if(!board.canvasFormat||typeof row.id!=='string'||!/^[-\w]{1,80}$/.test(row.id)||retained.some(i=>i.id===row.id))throw Error('Lienzo guardado no válido.');
       retained.push({...board,id:row.id,ownerId,revision:1});
@@ -513,7 +536,9 @@ export default class RoomWorkshop{
      }
      const strokes = drawings.map(row=>{
       if(row.kind!=='stroke'||row.boardId&&!boards.has(row.boardId)&&!this.writableBoard(row.boardId))throw Error('La pizarra guardada no está disponible.');
-      return {...schema.savedItem(row),ownerId,id:crypto.randomUUID(),revision:1};
+      const saved=schema.savedItem(row);
+      if(saved.boardId)sketch.layers.target(retained.find(s=>s.id===saved.boardId),saved);
+      return {...saved,ownerId,id:crypto.randomUUID(),revision:1};
      });
      this.cancel();
      const dimensions=(measures||[]).map(row=>({...schema.savedItem(row),ownerId,id:crypto.randomUUID(),revision:1}));
@@ -545,6 +570,10 @@ export default class RoomWorkshop{
     if(generation===this.generation){
      if(step)step.commit();
      else this.history.record(action,data,this.sessionItems,items);
+     if(step?.selected||action==='edit-layers'){
+      this.layerSelections.set(data.boardId||data.id,step?.selected||data.selected);
+      this.note=null;
+     }
     }
    }
    this.receive(result,generation,sentAt);
@@ -556,7 +585,10 @@ export default class RoomWorkshop{
     this.studio.roomMedia?.publish?.({revision:result.revision},'st.workshop.board.v1')?.catch(()=>{});
    }
    return result;
-  });this.queue=task;return task;
+  });
+  // Report the error to the caller. A rejected edit must not block the
+  // next snapshot of the last successfully committed painting.
+  this.queue=task.catch(()=>{});return task;
  }
  spawnPose() {
   const pose=this.studio.pose?.()||capturePresence(this.ctx,{wristOnly:true})||{position:[0,1.6,0],quaternion:[0,0,0,1]};
@@ -570,8 +602,45 @@ export default class RoomWorkshop{
  }
  async create(kind,options={}){this.syncContext();const generation=this.generation,value={kind,color:this.color,...this.spawnPose(),...options};if(kind==='module'){value.module=options.module||'block';value.size=options.size||schema.MODULES[value.module];if(!options.position)value.position[1]=value.size[1]/2;}const result=await this.send('create',{item:value});if(generation===this.generation){this.selectedId=result.id;this.changed();}return result;}
  selected(){return this.items.find(v=>v.id===this.selectedId);}
+ canvasLayers(board=this.selected()){return sketch.layers.stack(board);}
+ activeLayer(board=this.selected()){
+  if(!board?.canvasFormat||this.roomId)return null;
+  const stack=sketch.layers.stack(board);
+  return stack.find(s=>s.id===this.layerSelections.get(board.id))||stack.at(-1);
+ }
+ chooseLayer(id){
+  if(this.gesture)return;
+  const board=this.selected();
+  if(!this.activeLayer(board)||!sketch.layers.stack(board).some(layer=>layer.id===id))return;
+  this.layerSelections.set(board.id,id);this.note=null;
+  if(this.maskTool)this.setMode('draw');else this.changed();
+ }
+ editLayer(op,key,value,target){
+  const layer=this.activeLayer();
+  if(!layer||this.gesture)return Promise.reject(Error('Termina de pintar antes de editar las capas.'));
+  return this.send('edit-layers',{id:this.selectedId,layer:target??layer.id,active:layer.id,op,key,value});
+ }
+ setLayerMask(mode){
+  const layer=this.activeLayer();
+  if(!layer||this.gesture)return;
+  if(!mode){this.setMode('draw');return;}
+  if(!layer.maskEnabled||layer.locked||!layer.visible||!layer.opacity){
+   this.studio.message('Activa la máscara y comprueba que la capa esté visible y desbloqueada.');return;
+  }
+  this.setMode('erase');this.eraser.whole=false;
+  this.maskTool={boardId:this.selectedId,layer:layer.id,mode};
+  this.changed();
+ }
+ canMark(boardId){
+  const board=this.items.find(item=>item.id===boardId);
+  const active=this.activeLayer(board);
+  if(!active)return true;
+  try{sketch.layers.target(board,{layerId:active.id},true);return true;}
+  catch(error){this.studio.message(error.message);return false;}
+ }
  setMode(mode){
   if(!this.allowsMode(mode))return;
+  this.maskTool=null;
   this.surfaceEraser=false;this.pickingColor=false;
   if(this.sketchPanel)this.sketchPanel.exploring=false;
   if((mode==='draw'||mode==='erase') && this.editable){
@@ -637,6 +706,8 @@ export default class RoomWorkshop{
  clearBoard(id) {
   if (!this.canClearBoard(id)) return Promise.reject(Error('El autor de la pizarra o el creador de la sala puede limpiarla.'));
   if (this.gesture?.boardId === id) this.cancel();
+  const layer=this.activeLayer(this.items.find(s=>s.id===id));
+  if(layer&&this.items.find(s=>s.id===id).layers)return this.send('edit-layers',{id,layer:layer.id,op:'clear'});
   return this.send('clear-board',{id});
  }
 
@@ -651,7 +722,9 @@ export default class RoomWorkshop{
   const room = this.studio.room, owner = this.studio.client.user?.id;
   const [hitX,y] = sample.point;
   let nearest = null;
+  const layer=this.activeLayer(this.items.find(s=>s.id===gesture.boardId));
   for (const stroke of this.items) {
+   if(stroke.mask||layer&&sketch.layers.channel(stroke)!==layer.id)continue;
    if (stroke.boardId !== gesture.boardId || room && room.hostId !== owner && stroke.ownerId !== owner) continue;
    if(stroke.shape==='note'){
     if(sketch.insideNote(stroke,sample.point))nearest=stroke;
@@ -821,14 +894,16 @@ export default class RoomWorkshop{
  }
  startNote(controller,sample) {
   const {boardId,point}=sample;
-  const note=this.items.slice().reverse().find(i=>i.boardId===boardId&&i.shape==='note'&&sketch.insideNote(i,point));
+  const layer=this.activeLayer();
+  const note=this.items.slice().reverse().find(i=>i.boardId===boardId&&i.shape==='note'&&
+    (!layer||sketch.layers.channel(i)===layer.id)&&sketch.insideNote(i,point));
   const owner=this.studio.client.user?.id;
   if(note && this.studio.room && note.ownerId!==owner && this.studio.room.hostId!==owner){
    this.studio.message('Solo el autor o el anfitrión puede mover esta nota.');return;
   }
   if(note){this.noteText=note.label;this.paper=note.color;}
   this.note=note||null;
-  this.gesture={controller,boardId,shape:'note',color:this.paper,label:this.noteText.trim()||'Nota',width:.008,
+  this.gesture={controller,boardId,layerId:layer?.id,shape:'note',color:this.paper,label:this.noteText.trim()||'Nota',width:.008,
    points:[note?.points[0]||sketch.notePoint(point)],generation:this.generation,note,
    offset:note?note.points[0].map((v,i)=>v-point[i]):[0,0,0],dirty:true};
   this.sketchPanel?.sync();
@@ -839,7 +914,7 @@ export default class RoomWorkshop{
    else if(!this.ctx.vrMode)this.sketchPanel?.open();
    return;
   }
-  const result=await this.send('create',{item:{kind:'stroke',boardId:g.boardId,shape:'note',color:g.color,label:g.label,points:g.points}});
+  const result=await this.send('create',{item:{kind:'stroke',boardId:g.boardId,layerId:g.layerId,shape:'note',color:g.color,label:g.label,points:g.points}});
   if(g.generation!==this.generation)return;
   this.note=this.items.find(i=>i.id===result.id);
   this.sketchPanel?.sync();
@@ -891,7 +966,7 @@ export default class RoomWorkshop{
   if(this.meter.active)return this.meter.press(controller);
   if(this.mode==='erase'&&this.eraser.whole){
    const sample=this.point(controller);
-   if(sample){this.selectedId=sample.boardId;this.gesture={controller,boardId:sample.boardId,erase:true};this.eraseBoardAt(this.gesture);}
+   if(sample&&this.canMark(sample.boardId)){this.selectedId=sample.boardId;this.gesture={controller,boardId:sample.boardId,erase:true};this.eraseBoardAt(this.gesture);}
    return;
   }
   if(this.mode==='move'){const hit=this.hit(controller),id=hit&&this.idAt(hit.object),item=this.items.find(v=>v.id===id);if(!item)return;if(this.projectSurfaces.has(id)){this.studio.message('Mueve este panel desde el editor del escenario.');return;}const gesture=this.gesture={controller,id,item,generation:this.generation,roomId:this.roomId,waiting:true};this.selectedId=id;const r=this.controllerRay(controller);this.view.nodes.get(id).node.updateWorldMatrix(true,false);gesture.offset=new THREE.Matrix4().getInverse(r.source.matrixWorld).multiply(this.view.nodes.get(id).node.matrixWorld);this.send('lock',{id}).then(result=>{gesture.token=result.token;gesture.leaseId=result.leaseId;if(this.gesture!==gesture){this.releaseLock(gesture);return;}gesture.token=result.token;gesture.waiting=false;gesture.renew=performance.now();}).catch(e=>{if(this.gesture===gesture)this.gesture=null;this.studio.message(e.message);});return;}
@@ -921,13 +996,20 @@ export default class RoomWorkshop{
    this.color='#'+[...rgb.slice(0,3)].map(n=>n.toString(16).padStart(2,'0')).join('');
    this.pickingColor=false;this.changed();return;
   }
+  if(boardId&&!this.canMark(boardId))return;
+  if(this.maskTool&&this.maskTool.boardId!==boardId){this.setMode('draw');return;}
   if(!this.erasing&&this.shape==='note'&&boardId){this.startNote(controller,sample);return;}
   const anchor=boardId?sample.point:sample;
+  const layer=boardId?this.activeLayer():null;
+  // Store operations against the original matte. The artist's controls
+  // always describe what will happen to the visible result.
+  const mask=this.maskTool?.mode;
   const q=this.ctx.camera.getWorldQuaternion(new THREE.Quaternion());
   this.gesture={controller,points:[anchor],anchor,boardId,strokeGroup:crypto.randomUUID(),
    right:boardId?undefined:new THREE.Vector3(1,0,0).applyQuaternion(q).toArray(),
    up:boardId?undefined:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray(),
    ...this.inkStyle,dirty:true,mirror:!!boardId&&this.mirror,
+   layerId:layer?.id,mask:mask&&layer?.inverted?(mask==='hide'?'reveal':'hide'):mask,
    paint:boardId&&this.activePaint?{...this.activePaint,time:Date.now()}:undefined,
    pressure:!this.erasing&&controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
    color:this.color,lastCommit:performance.now(),generation:this.generation};
@@ -1058,6 +1140,8 @@ export default class RoomWorkshop{
    if(g.metalness!=null)item.metalness=g.metalness;
   }
   if(g.mirror)item.mirror=true;
+  if(g.layerId)item.layerId=g.layerId;
+  if(g.mask)item.mask=g.mask;
   if(g.paint){
    item.paint=g.paint;
    g.paintOffset=keepEndpoint?(g.paintOffset||0)+points.reduce((sum,v,i)=>i?sum+sketch.distance(v,points[i-1]):0,0):0;

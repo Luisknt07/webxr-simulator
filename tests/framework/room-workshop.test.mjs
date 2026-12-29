@@ -1439,6 +1439,90 @@ test('artwork keeps physical canvas dimensions, isolates copies and replays past
  }finally{w.dispose();}
 });
 
+test('the landscape exercise starts a separate editable canvas with a masked light layer',async()=>{
+ const {w}=fixture();
+ try{
+  await w.art.create('portrait');
+  const original=w.selectedId;
+  await w.art.openStudy();
+  assert.notEqual(w.selectedId,original);
+  assert.equal(w.art.targets().size,2);
+  assert.equal(w.canvasLayers().length,10);
+  const glints=w.canvasLayers().find(l=>l.name==='Reflejos');
+  assert.equal(glints.blend,'screen');
+  assert.equal(w.captureDrawings().filter(s=>s.mask&&s.layerId===glints.id).length,1);
+  w.chooseLayer(glints.id);
+  await w.editLayer('clearMask');
+  assert(!w.captureDrawings().some(s=>s.mask));
+  await w.undoInk();assert(w.captureDrawings().some(s=>s.mask));
+  w.art.focus(original);assert.equal(w.canvasLayers().length,1);
+ }finally{w.dispose();}
+});
+
+test('paint layers preserve old drawings and isolate edits, copies, masks, undo and redo',async()=>{
+ const f=fixture(),{w}=f;
+ try{
+  await w.art.create('portrait');
+  const id=w.selectedId;
+  const mark={kind:'stroke',boardId:id,shape:'free',line:'solid',brush:'marker',points:[[-.1,0,0],[.1,0,0]]};
+  await w.send('create',{item:mark});
+  assert.equal(w.activeLayer().id,'base');assert.equal(w.selected().layers,undefined);
+  await w.editLayer('add');
+  const top=w.activeLayer().id;
+  assert.notEqual(top,'base');
+  await w.editLayer('set','visible',false,'base');
+  assert.equal(w.activeLayer().id,top);
+  assert.equal(w.canvasLayers()[0].visible,false);
+  await w.undoInk();assert.equal(w.activeLayer().id,top);
+  assert.equal(w.canvasLayers()[0].visible,true);
+  w.setLayerMask('hide');
+  await w.editLayer('set','maskEnabled',false);
+  assert.equal(w.maskTool,null);assert.equal(w.mode,'draw');
+  await w.undoInk();assert.equal(w.activeLayer().maskEnabled,true);
+  await w.editLayer('set','name','Luces');
+  await w.editLayer('set','opacity',.45);
+  await w.editLayer('set','blend','screen');
+  const ink={...mark,layerId:top,strokeGroup:'sample',color:'#123456'};
+  await w.send('create',{item:ink});
+  const mask={...ink,brush:'eraser',mask:'hide',hardness:1,opacity:.5,strokeGroup:'mask'};
+  await w.send('create',{item:mask});
+  await w.editLayer('clearMask');
+  assert.equal(w.captureDrawings().length,2);
+  await w.undoInk();assert.equal(w.captureDrawings().at(-1).mask,'hide');
+  await w.editLayer('duplicate');
+  const copy=w.activeLayer().id;
+  assert.equal(w.captureDrawings().length,5);
+  assert.equal(w.activeLayer().blend,'screen');
+  assert.notEqual(w.captureDrawings().at(-1).strokeGroup,mask.strokeGroup);
+  await w.editLayer('down');assert.equal(w.canvasLayers()[1].id,copy);
+  await w.editLayer('remove');assert.equal(w.captureDrawings().length,3);
+  await w.undoInk();assert.equal(w.captureDrawings().length,5);
+  assert.equal(w.activeLayer().id,copy);
+  await w.redoInk();assert.equal(w.captureDrawings().length,3);
+  w.chooseLayer(top);
+  await w.editLayer('set','locked',true);
+  await assert.rejects(w.send('create',{item:ink}),/Desbloquea/);
+  await assert.rejects(w.editLayer('remove'),/Desbloquea/);
+  await w.undoInk();assert.equal(w.activeLayer().locked,false);
+  await w.editLayer('set','visible',false);
+  await assert.rejects(w.send('create',{item:ink}),/visible/);
+  const {board,strokes}=await w.art.snapshot(id);
+  const {id:restored}=await w.send('open-artwork',{board,strokes,target:id,pose:w.spawnPose()});
+  assert.deepEqual(w.items.find(i=>i.id===restored).layers,board.layers);
+  assert.deepEqual(w.items.filter(s=>s.boardId===restored).map(s=>[s.layerId,s.mask]),[[undefined,undefined],[top,undefined],[top,'hide']]);
+  const other=new RoomWorkshop(f.studio,{document:f.dom,storage:{getItem:k=>f.storage.get(k)}});
+  other.syncContext();assert.deepEqual(other.items.find(i=>i.id===restored).layers,board.layers);other.dispose();
+  assert.throws(()=>schema.item({...board,layers:[]}));
+  assert.throws(()=>schema.item({...board,layers:[board.layers[0],board.layers[0]]}));
+  for(const bad of [{opacity:2},{locked:'true'},{blend:'destination-out'},{name:''}]){
+    assert.throws(()=>schema.item({...board,layers:[{...board.layers[0],...bad}]}));
+  }
+  assert.throws(()=>schema.item({...ink,mask:'hide'}));
+  assert.throws(()=>schema.item({...mask,mask:'erase'}));
+  await assert.rejects(w.send('create',{item:{...ink,layerId:'missing'}}),/capa/);
+ }finally{w.dispose();}
+});
+
 test('XR brush contact on a sculpture follows the physical nib and stops on lift',async()=>{
  const f=fixture(),{w,root}=f;
  try{
@@ -1479,7 +1563,13 @@ test('immersive art menu creates a portrait canvas and enforces the physical edg
   };
   press('art');press('portrait');press('canvas');await w.queue;await flush();
   assert.equal(w.selected().canvasFormat,'portrait');assert.equal(w.mode,'draw');
-  w.xrTools.open('sketch');w.tick();press('pigments');press('paint-wash');
+  w.xrTools.open('sketch');w.tick();press('layers');press('layer-add');await w.queue;await flush();
+  assert.equal(w.canvasLayers().length,2);
+  press('opacity-dec');await w.queue;await flush();assert.equal(w.activeLayer().opacity,.9);
+  press('mask-hide');assert.equal(w.maskTool.mode,'hide');
+  press('mask-reveal');assert.equal(w.maskTool.mode,'reveal');
+  press('paint-layer');assert.equal(w.maskTool,null);
+  press('return');press('pigments');press('paint-wash');
   press('wet-');assert.equal(w.activePaint.wet,.84);
   press('mix-wet');assert.equal(w.pigment.overDry,true);
   press('paint-graphite');press('grade-4H');assert.equal(w.width,.0006);
@@ -1491,6 +1581,7 @@ test('immersive art menu creates a portrait canvas and enforces the physical edg
   touch(.18);assert(!w.gesture);
   touch(.11);assert(w.gesture);touch(.12);touch(.2);await w.queue;
   assert(!w.gesture);assert.equal(w.captureDrawings()[0].boardId,w.selectedId);
+  assert.equal(w.captureDrawings()[0].layerId,w.activeLayer().id);
  }finally{w.dispose();}
 });
 

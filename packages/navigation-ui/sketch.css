@@ -35,6 +35,35 @@ body:has(.st-sketch:not([hidden]) .sk-turn[aria-pressed=true]) canvas:active{cur
 .st-sketch .sk-tabs{padding:3px;background:#051922;border-radius:12px;gap:3px}
 .st-sketch .sk-tabs button:not([aria-pressed=true]){background:transparent}
 .st-sketch .sk-space{margin-top:7px}
+.st-sketch .sk-layers{background:#071e28;border-radius:12px;margin-top:6px;padding:4px}
+.st-sketch .sk-layer-title button:first-child{justify-content:flex-start;background:transparent;padding:0 6px}
+.st-sketch .sk-layer-title button:first-child svg{color:var(--sk-mint)}
+.st-sketch .sk-layer-title strong,.st-sketch .sk-choose-layer span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.st-sketch .sk-layer-title strong{margin-left:auto;color:#b8d6d7;font-weight:500;font-size:11px}
+.st-sketch .sk-layer-title [aria-expanded]::after{content:'';border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);width:6px;height:6px;margin:0 3px 3px}
+.st-sketch .sk-layer-title [aria-expanded=true]::after{transform:rotate(225deg);margin-top:6px}
+.st-sketch .sk-layer-title button:last-child,.st-sketch .sk-layer-row button:not(.sk-choose-layer),.st-sketch .sk-layer-name button,.st-sketch .sk-mask-actions button:last-child{flex:0 0 35px}
+.st-sketch .sk-layer-body{padding:3px}
+.st-sketch .sk-layer-list{position:relative;max-height:130px;overflow-y:auto;scrollbar-width:thin}
+.st-sketch .sk-layer-row{border-radius:8px;gap:0;margin-bottom:3px}
+.st-sketch .sk-layer-row button{background:transparent}
+.st-sketch .sk-layer-row[data-active=true]{background:#21525b}
+.st-sketch .sk-layer-row button[aria-pressed=true]{color:var(--sk-mint)}
+.st-sketch .sk-layer-row [data-visible=false],.st-sketch .sk-layer-row small{opacity:.72}
+.st-sketch .sk-layer-body svg{width:17px;height:17px}
+.st-sketch .sk-choose-layer{justify-content:flex-start;text-align:left}
+.st-sketch .sk-layer-preview{order:-1;flex:none;width:32px;height:24px;pointer-events:none;border-radius:3px;background:repeating-conic-gradient(#c8dcda 0 25%,#f9faf6 25% 50%) 50%/8px 8px}
+.st-sketch .sk-choose-layer small{margin-left:auto;flex:none;font-size:11px}
+.st-sketch .sk-choose-layer i{background:linear-gradient(120deg,#effff7 50%,#071e28 50%);height:13px;width:17px;border:1px solid #b3dbd8;border-radius:3px;flex:none}
+.st-sketch .sk-choose-layer i[data-enabled=false]{opacity:.38}
+.st-sketch .sk-layer-actions,.st-sketch .sk-mask-actions,.st-sketch .sk-layer-name{margin-top:5px}
+.st-sketch .sk-layer-name input{min-width:0;width:100%;font:inherit;color:inherit;padding:7px;border:1px solid #5d8487;background:#071e28;border-radius:7px}
+.st-sketch .sk-layer-body .sk-range{font-size:11px}
+.st-sketch .sk-layer-body .sk-range input{width:70px}
+.st-sketch .sk-mask-title{font-size:11px;color:#b7d4d5;margin:3px 0}
+.st-sketch .sk-layer-body .sk-row button{font-size:11px}
+.st-sketch .sk-mask-actions button:first-child{flex:1.4}
+.st-sketch .sk-layer-body .sk-hint{margin:6px 2px 1px;font-size:11px}
 .st-sketch .sk-rubber,.st-sketch .sk-presets,.st-sketch .sk-tones,.st-sketch .sk-material{margin-top:9px}
 .st-sketch .sk-rubber>button{margin-top:10px;width:100%}
 .st-sketch .sk-select,.st-sketch .sk-tones{display:flex;align-items:center;gap:7px;font-weight:600;font-size:12px}

@@ -3,6 +3,7 @@ import SurfaceInk from './SurfaceInk.js';
 import {buildMeasure} from './WorkshopMeasure.js';
 import {instrument,paintStroke,rubMask,spatialStroke} from './SketchRender.js';
 import PaintLayer from './PaintLayer.js';
+import CanvasStack from './CanvasStack.js';
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import surfaces from '../shared/workshop-surfaces.cjs';
@@ -311,6 +312,7 @@ export default class WorkshopView{
    items=items.filter(i=>!hidden.has(i.id)&&!hidden.has(i.boardId));
   }
   const canvases=new Set(items.filter(i=>i.canvasFormat).map(i=>i.id));
+  if(this.stack&&!items.some(i=>i.canvasFormat&&this.nodes.get(i.id)?.node.userData.boardCanvas===this.stack.canvas))this.stack=null;
   const ids=new Set(items.map(v=>v.id));for(const [id]of this.nodes)if(!ids.has(id))this.remove(id);const now=performance.now();
   for (const item of items) {
    let entry = this.nodes.get(item.id), previous = null;
@@ -361,10 +363,10 @@ export default class WorkshopView{
    if(strokes.length && this.prepareInk(canvas,context))entry.signature=null;
    const {workshopLogicalWidth: width, workshopLogicalHeight: height} = canvas;
    const background = item.backgroundColor || surfaces.boardBackground;
-   const signature = [background, item.pattern, ...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
+   const signature = [background,item.pattern,JSON.stringify(item.layers),...strokes.map(stroke => stroke.id + ':' + stroke.revision)].join('|');
    if (entry.signature === signature) continue;
    entry.signature = signature;
-   if(item.canvasFormat && !this.workshop.roomId && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
+   if(item.canvasFormat && !item.layers && !strokes.some(s=>s.mask) && !this.workshop.roomId && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
       !strokes.slice(entry.painted.length).some((s,i)=>s.strokeGroup&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
       entry.painted.every((s,i)=>s===strokes[i] && s.shape!=='note')){
      for(let i=entry.painted.length;i<strokes.length;i++)this.paintMark(item,context,strokes[i],width,height);
@@ -454,6 +456,10 @@ export default class WorkshopView{
    if(s.blend==='sfumato')return this.soften(item,d,s,w,h);
    if((this.pigments ||= new PaintLayer(this.dom)).draw(d,s,item.canvasFormat?item.size:undefined,source))return;
    if(s.brush!=='eraser')return paintStroke(d,s,w,h,item.canvasFormat?item.size:undefined);
+   if(item.transparentInk){
+     d.save();d.globalCompositeOperation='destination-out';
+     rubMask(d,s,w,h,item.size);d.restore();return;
+   }
    if(!d.canvas||!d.drawImage)return;
    // Replace only the rubbed pixels, including the original alpha, grid and
    // woven fibres. Use device pixels for the mask, even on non-square boards.
@@ -475,9 +481,25 @@ export default class WorkshopView{
    m.save();m.globalCompositeOperation='source-in';m.drawImage(paper,0,0);m.restore();
    d.globalCompositeOperation='lighter';d.drawImage(scratch,0,0);d.restore();
  }
- paintBoard(item,context,strokes,width,height){
+ previewOpacity(board,id,opacity){
+   const entry=this.nodes.get(board.id);
+   if(!entry||this.previewBoard)return;
+   const {boardCanvas:c,boardTexture:t}=entry.node.userData;
+   const layers=this.workshop.canvasLayers(board).map(l=>l.id===id?{...l,opacity}:l);
+   this.paintBoard({...board,layers},c.getContext('2d'),this.workshop.items.filter(s=>s.boardId===board.id),c.workshopLogicalWidth,c.workshopLogicalHeight);
+   t.needsUpdate=true;
+ }
+ paintBoard(item,context,strokes,width,height,live){
+   if(item.canvasFormat&&context.canvas&&context.drawImage&&(item.layers||live?.mask||strokes.some(s=>s.mask))){
+     const compositor=context.canvas.isArtwork?(this.stack ||= new CanvasStack(this)):new CanvasStack(this);
+     return compositor.render(item,context,strokes,width,height,live);
+   }
+   this.paintFlat(item,context,strokes,width,height);
+ }
+ paintFlat(item,context,strokes,width,height){
    this.pigments?.reset(context);
-   this.ground(item,context,width,height);
+   if(item.transparentInk)context.clearRect(0,0,width,height);
+   else this.ground(item,context,width,height);
    // Participants may only rub their own ink. Apply those masks to each
    // earlier mark before compositing it in the room's original draw order.
    const room=this.studio.room,personal=new Map();
@@ -589,7 +611,11 @@ export default class WorkshopView{
    this.backing.getContext('2d',{willReadFrequently:true}).drawImage(c,0,0);
   }
   this.previewBoard=entry;
-  if(stroke.brush==='eraser'&&this.studio.room||stroke.partSaved&&stroke.brush==='highlight'){
+  if(entry.item.canvasFormat&&(entry.item.layers||stroke.mask||entry.painted?.some(s=>s.mask))){
+    const saved=this.workshop.items.filter(s=>s.boardId===entry.item.id&&s.id!==stroke.note?.id);
+    this.paintBoard(entry.item,d,saved,c.workshopLogicalWidth,c.workshopLogicalHeight,
+      {...stroke,ownerId:this.studio.client.user?.id||'local'});
+  }else if(stroke.brush==='eraser'&&this.studio.room||stroke.partSaved&&stroke.brush==='highlight'){
     const live={...stroke,ownerId:this.studio.client.user?.id||'local'};
     this.paintBoard(entry.item,d,[...this.workshop.items.filter(s=>s.boardId===entry.item.id),live],c.workshopLogicalWidth,c.workshopLogicalHeight);
   }else{
@@ -796,6 +822,6 @@ export default class WorkshopView{
   this.blankKey=null;
   this.softSample=this.softCanvas=this.blankCanvas=this.rubCanvas=this.personalInk=null;
  }
- clear(){this.releasePaper();this.previewInk(null);this.ink.clear();this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
+ clear(){this.releasePaper();this.previewInk(null);this.ink.clear();this.backing=null;this.stack=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}
 }

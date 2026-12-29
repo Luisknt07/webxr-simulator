@@ -5,7 +5,9 @@
 const scope=s=>s.boardId?'board:'+s.boardId:s.surface?'surface':'air';
 const marks=(items,key)=>items.filter(s=>s.kind==='stroke'&&scope(s)===key);
 const packets=(list,predicate)=>list.flatMap((s,index)=>predicate(s)?[{s,index}]:[]);
-const group=(a,b)=>a.strokeGroup&&a.strokeGroup===b.strokeGroup&&a.ownerId===b.ownerId&&a.surface===b.surface;
+const {channel}=require('./canvas-layers.cjs');
+const group=(a,b)=>b&&a.strokeGroup&&a.strokeGroup===b.strokeGroup&&a.ownerId===b.ownerId&&a.surface===b.surface&&
+ channel(a)===channel(b)&&a.mask===b.mask;
 
 class InkHistory {
  constructor(limit=Infinity){
@@ -17,6 +19,17 @@ class InkHistory {
   return this.layers.get(key);
  }
  record(action,data,before,after){
+  if(action==='edit-layers'){
+   const key='board:'+data.id,old=marks(before,key),next=marks(after,key);
+   const original=new Set(old),updated=new Set(next);
+   const {past,future}=this.layer(key);
+   const from=before.find(b=>b.id===data.id).layers,to=after.find(b=>b.id===data.id).layers;
+   const removed=packets(old,s=>!updated.has(s)),added=packets(next,s=>!original.has(s));
+   if(!removed.length&&!added.length&&JSON.stringify(from)===JSON.stringify(to))return;
+   past.push({added,removed,boardId:data.id,from,to,selected:data.active??data.layer,next:data.selected});
+   future.length=0;if(past.length>this.limit)past.shift();
+   return;
+  }
   if(action==='restore-local-drawings'){this.layers.clear();return;}
   if(action==='open-artwork'&&!data.board){this.layers.delete('surface');return;}
   const created=action==='create';
@@ -32,7 +45,7 @@ class InkHistory {
   if(!added.length&&!removed.length)return;
   const {past,future}=this.layer(key),last=past.at(-1);
   future.length=0;
-  if(created&&last&&!last.removed.length&&group(target,last.added[0].s))last.added.push(...added);
+  if(created&&last&&!last.boardId&&!last.removed.length&&group(target,last.added[0].s))last.added.push(...added);
   else past.push({added,removed});
   if(past.length>this.limit)past.shift();
  }
@@ -60,7 +73,13 @@ class InkHistory {
    else if(cursor<next.length)result.push(next[cursor++]);
   }
   for(;cursor<next.length;cursor++)result.push(next[cursor]);
-  return {items:result,drop,put,commit:()=>{
+  if(change.boardId){
+   const index=result.findIndex(s=>s.id===change.boardId);
+   if(index<0)throw Error('El lienzo ya no está disponible.');
+   const board=result[index];
+   result[index]={...board,layers:redo?change.to:change.from,revision:board.revision+1};
+  }
+  return {items:result,drop,put,selected:redo?change.next:change.selected,commit:()=>{
    stack?.pop();
    const destination=this.layer(key)[redo?'past':'future'];
    destination.push(change);

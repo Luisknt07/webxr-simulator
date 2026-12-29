@@ -128,6 +128,7 @@ class RoomWorkshop{
   }else if(data.action==='create'){
    if(data.item?.kind!=='stroke'&&schema.objectCount(items)>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
    let value;try{value=schema.item(data.item);}catch(e){fail(400,e.message);}
+   if(value.layers||value.layerId||value.mask)fail(400,'Edita las capas en el taller individual.');
    if(schema.KIND_LIMITS[value.kind]&&looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'La sala alcanzó el límite de pantallas o medidas para mantener un rendimiento estable.');
    if(value.boardId){
     const board=this.projectTarget(room,value.boardId)||items.find(item=>item.id===value.boardId&&item.kind==='board');

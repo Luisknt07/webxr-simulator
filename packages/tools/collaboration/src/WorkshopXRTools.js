@@ -305,7 +305,7 @@ export default class WorkshopXRTools {
     if(!r)return;
     try{
       const pending=r.run();
-      if(pending?.catch)pending.catch(error=>this.w.studio.message(error.message));
+      if(pending?.catch)pending.then(()=>{if(this.menu?.visible)this.paint();}).catch(error=>this.w.studio.message(error.message));
       if(this.menu.visible)this.paint();
     }catch(error){this.w.studio.message(error.message);}
   }
@@ -348,6 +348,30 @@ export default class WorkshopXRTools {
         const side=this.handedness==='left'?'right':'left';
         this.detach();this.side=side;
       }],['close','Cerrar',()=>this.close()]].filter(Boolean));
+    const layer=w.activeLayer(board);
+    if(this.page==='layers'&&layer){
+      const list=w.canvasLayers(board),index=list.indexOf(layer);
+      const set=(key,v)=>w.editLayer('set',key,v);
+      const blend=Object.keys(sketch.layers.blends);
+      const next=delta=>w.chooseLayer(list[(index+delta+list.length)%list.length].id);
+      const opacity=delta=>set('opacity',Math.min(1,Math.max(0,Math.round((layer.opacity+delta)*100)/100)));
+      row(110,[['layer-prev','Anterior',()=>next(-1)],['layer-name',layer.name+' · '+(index+1)+' / '+list.length,()=>next(1),true],['layer-next','Siguiente',()=>next(1)]]);
+      row(198,[['layer-add','Nueva',()=>w.editLayer('add')],['layer-copy','Duplicar',()=>w.editLayer('duplicate')],
+        index<list.length-1&&['layer-up','Subir',()=>w.editLayer('up')],index>0&&['layer-down','Bajar',()=>w.editLayer('down')],
+        list.length>1&&!layer.locked&&['layer-remove','Eliminar',()=>w.editLayer('remove')]].filter(Boolean));
+      row(286,[['layer-visible',layer.visible?'Visible':'Oculta',()=>set('visible',!layer.visible),layer.visible],
+        ['layer-lock',layer.locked?'Bloqueada':'Editable',()=>set('locked',!layer.locked),layer.locked],
+        ['layer-blend',sketch.layers.blends[layer.blend],()=>set('blend',blend[(blend.indexOf(layer.blend)+1)%blend.length])]]);
+      row(374,[['opacity-dec','− 10 %',()=>opacity(-.1)],['opacity-reset','Opacidad '+Math.round(layer.opacity*100)+' %',()=>set('opacity',1)],['opacity-inc','+ 10 %',()=>opacity(.1)]]);
+      row(462,[['paint-layer','Pintar',()=>w.setLayerMask(null),w.mode==='draw'],
+        ['mask-hide','Ocultar con máscara',()=>w.setLayerMask('hide'),w.maskTool?.mode==='hide'],
+        ['mask-reveal','Recuperar',()=>w.setLayerMask('reveal'),w.maskTool?.mode==='reveal']]);
+      row(550,[['layer-mask',layer.maskEnabled?'Máscara activa':'Máscara en pausa',()=>set('maskEnabled',!layer.maskEnabled),layer.maskEnabled],
+        ['layer-invert','Invertir',()=>set('inverted',!layer.inverted),layer.inverted],['layer-reset','Restablecer máscara',()=>w.editLayer('clearMask')]]);
+      row(638,[['undo','Deshacer',()=>w.undoInk()],['redo','Rehacer',()=>w.redoInk()]]);
+      row(726,[['return','Volver a Sketch',()=>tab('sketch')],['use','Usar',()=>this.close(),true]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     if(this.page==='pigments'&&board){
       const p=w.activePaint,swatches=w.paletteMix;
       const media=Object.entries(sketch.pigments.media).map(([key,def])=>
@@ -385,7 +409,8 @@ export default class WorkshopXRTools {
       const caption=(text,y)=>{d.fillStyle='#c2ede4';d.font='bold 31px sans-serif';d.fillText(text,512,y,916);};
       caption('Nuevo lienzo · medidas en centímetros',143);
       row(180,formats.map(([key,size])=>[key,size.replace(' cm',''),()=>{this.format=key;},format===key]));
-      row(276,[['canvas','Crear lienzo',async()=>{await art.create(format);this.close();},true]]);
+      row(276,[['canvas','Crear lienzo',async()=>{await art.create(format);this.close();},true],
+        !w.roomId&&['study','Practicar con paisaje',async()=>{await art.openStudy();this.page='layers';}]].filter(Boolean));
       caption('Obra en esta sala',403);
       row(439,[['prev-art','Anterior',()=>move(-1)],['work',target?.[1]||'Sin pintura',()=>{if(target&&w.items.some(i=>i.id===target[0]&&i.canvasFormat)){art.focus(target[0]);this.close();}}],['next-art','Siguiente',()=>move(1)]]);
       if(target)row(538,[['save-art','Guardar copia',async()=>{
@@ -409,11 +434,12 @@ export default class WorkshopXRTools {
         ['cancel-measure','Cancelar',()=>m.discard()]]);
       else if(m.summary)d.fillText(m.summary,512,631,920);
     }else{
-      row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],board&&['pigments','Pintura',()=>{changeMode('draw');this.page='pigments';}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>w.setMode('pen3d'),w.mode==='pen3d'&&!w.erasing],['erase','Borrar',()=>w.useEraser(),w.erasing]].filter(Boolean));
+      row(110,[['art','Obras',()=>{this.page='art';this.artTarget=null;this.savedArt=null;}],layer&&['layers','Capas',()=>{w.selectedId=board.id;if(!w.maskTool)changeMode('draw');this.page='layers';}],board&&['pigments','Pintura',()=>{changeMode('draw');this.page='pigments';}],['draw',board?.canvasFormat?'Lienzo':'Pizarra',()=>changeMode('draw'),w.mode==='draw'],['pen3d','Lápiz 3D',()=>w.setMode('pen3d'),w.mode==='pen3d'&&!w.erasing],['erase','Borrar',()=>w.useEraser(),w.erasing]].filter(Boolean));
       row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&!w.erasing&&!note&&w.brush===key]));
       if(w.erasing){
         const e=w.eraser;
-        row(292,[['rub','Frotar',()=>{e.whole=false;},!e.whole],['whole','Trazo completo',()=>{e.whole=true;},e.whole]]);
+        row(292,w.maskTool?['hide','reveal'].map(key=>[key,key==='hide'?'Ocultar':'Recuperar',()=>w.setLayerMask(key),w.maskTool.mode===key]):
+          [['rub','Frotar',()=>{e.whole=false;},!e.whole],['whole','Trazo completo',()=>{e.whole=true;},e.whole]]);
         for(const [i,field,label,step] of [[0,'width','Tamaño',.002],[1,'opacity','Intensidad',.1],[2,'hardness','Dureza',.1]]){
           const adjust=sign=>{e[field]=Math.round(1000*THREE.Math.clamp(e[field]+sign*step,field==='width' ? .001 :field==='opacity' ? .1 :0,field==='width' ? .12 :1))/1000;};
           if(!e.whole)row(384+i*92,[[field+'-','−',()=>adjust(-1)],[field,label+' '+(field==='width'?Math.round(e.width*1000)+' mm':Math.round(e[field]*100)+' %'),()=>adjust(1)],[field+'+','+',()=>adjust(1)]]);

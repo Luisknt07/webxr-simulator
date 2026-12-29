@@ -204,6 +204,20 @@ Pulsa **B** para alternar entre la herramienta y el borrador. Si estás en **Lá
 
 La mezcla de colores es una aproximación con primarios rojo, amarillo y azul. El secado, la absorción y el relieve se simulan en el color del lienzo. El archivo PNG se vuelve a dibujar con 4096 píxeles en el lado mayor. Las esculturas conservan sus herramientas propias en **Lápiz 3D → Superficie**.
 
+### Capas y máscaras de un lienzo
+
+Para probarlo, abre **Sketch → Obras → Practicar con paisaje · 10 capas**. Se crea un cuadro independiente de 80 × 60 cm. Prueba a ocultar **Aves**, cambia la opacidad de **Ladera lejana** y selecciona **Reflejos** para recuperar la luz en el agua con la máscara. Cada vez que abras la práctica recibirás otra copia del paisaje inicial.
+
+En **Sketch → Obras** crea un lienzo o abre una copia en el taller individual. En **Lienzo → Capas**, la primera fila de la lista corresponde a la capa superior. Las obras anteriores comienzan con una única **Capa 1**. El tejido del lienzo sigue debajo de la composición.
+
+1. Pinta el fondo y pulsa **+** para añadir una capa encima de la seleccionada. Pulsa el nombre para seleccionar una capa. El ojo cambia su visibilidad y el candado protege los trazos. Puedes cambiar el nombre, duplicar, subir, bajar o eliminar una capa. Los ajustes y las pinceladas se pueden deshacer y rehacer en el orden de edición del lienzo.
+2. Para un retrato, separa **Boceto**, **Color**, **Sombras** y **Luces**. Baja la opacidad del boceto, usa **Multiplicar** para las sombras y **Trama** para las luces. La opacidad de capa afecta al conjunto de las pinceladas. El pigmento húmedo se mezcla con el color de su propia capa.
+3. Para suavizar el borde de una sombra, selecciona su capa, pulsa **Ocultar** y frota con una punta suave. Usa **Recuperar** para devolver parte del color. Regula tamaño, dureza e intensidad. **Pintar** vuelve al pincel. La máscara afecta también a trazos posteriores de esa capa.
+4. **Aplicar máscara** permite comparar la pintura con la máscara activa o en pausa. **Invertir** intercambia las zonas visibles y ocultas. **Restablecer máscara** retira la máscara y deja intacto el color. El borrador normal actúa sobre los trazos de la capa seleccionada.
+5. En realidad virtual abre **Sketch → Capas**. Cambia de capa con **Anterior** y **Siguiente**. Toca el modo de fusión para pasar al siguiente y usa **− 10 %** y **+ 10 %** para ajustar la opacidad. El botón central la devuelve al 100 %. Selecciona la operación de máscara y pulsa **Usar** para pintar.
+
+**Obras → Guardar copia** conserva las capas, los trazos y las máscaras en este navegador. **Descargar** genera un PNG con la composición visible y 4096 píxeles en su lado mayor. Guarda una copia editable antes de compartir el PNG. Las pizarras, la pintura sobre esculturas y las salas multijugador mantienen su propio sistema de trazos.
+
 ### Práctica de retrato y paisaje
 
 1. Crea un lienzo vertical en **Sketch → Obras**. En la pestaña **Lienzo**, pulsa **Guías** para ampliar el papel. En el selector superior comienza con **1 · Proporción**. Marca el eje, la mandíbula y la altura de los ojos.

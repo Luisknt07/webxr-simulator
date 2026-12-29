@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import schema from '../shared/workshop.cjs';
 import {exportPainting, exportSculpture} from './ArtworkExport.js';
+import landscape from './LandscapeStudy.js';
 
 // One transaction per copy. The catalogue reads keys only, even for large sculptures.
 let database;
@@ -96,6 +97,14 @@ export default class Artwork {
     const generation=w.generation;
     const {id}=await w.create('board',{label,canvasFormat:format,...this.pose(format)});
     if(generation===w.generation)this.focus(id);
+  }
+  async openStudy(){
+    const w=this.w;
+    w.syncContext();
+    if(w.roomId)throw Error('Abre la práctica en el taller individual.');
+    const generation=w.generation,study=landscape(schema.sketch.layers.stack()[0]);
+    const {id}=await w.send('open-artwork',{...study,pose:this.pose(study.board.canvasFormat)});
+    if(w.generation===generation)this.focus(id);
   }
   focus(id){
     const w=this.w;
