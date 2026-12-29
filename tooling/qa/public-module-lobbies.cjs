@@ -89,6 +89,8 @@ async function run(){
       await ui('#sector-options form button');
       await size(1600,825);
       await ui('#explore-artes');
+      await wait('!document.getElementById("module-home").hidden');
+      await ui('#module-lobby');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
       const checkHall=async(id,art)=>{
         await wait('window.smartTwinViewer?.getStats().moduleId==="'+id+'"');

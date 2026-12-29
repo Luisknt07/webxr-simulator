@@ -200,6 +200,15 @@ export default class ProjectLibrary {
     return { form, input };
   }
 
+  async openModule(id) {
+    this.collection='modular';
+    this.selected={id};
+    this.collectionButtons.forEach(([key,button])=>button.setAttribute('aria-pressed',String(key==='modular')));
+    if(this.moduleForm)this.moduleForm.hidden=false;
+    await this.open();
+    if(!this.selected)this.showError(Error('Este proyecto ya no está disponible.'));
+  }
+
   async open(mode = 'projects') {
     if (this.overlay.hidden) this.previousFocus = document.activeElement;
     this.overlay.hidden = false;

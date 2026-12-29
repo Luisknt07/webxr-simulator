@@ -298,6 +298,7 @@ export function mountPublicControls(browser, {
     w.setMode('select');
     const bench=[...w.view.nodes.values()].find(row=>row.bench)?.bench;
     if(!bench){notice('La mesa de medición no está disponible.');return;}
+    bench.root.visible=true;
     const target=bench.root.localToWorld(eye.clone().set(0,.945,0));
     const front=bench.root.getWorldDirection(eye.clone());
     const distance=Math.min(2.65,Math.max(.96,.66/(camera.aspect*Math.tan(camera.fov*Math.PI/360))));

@@ -613,7 +613,30 @@ export function init() {
         context.editor.monitorWidgets = new MonitorWidgetTools(context.editor);
         context.editor.sceneGuide = new SceneGuideChat(context.editor);
         new ProjectWorkspaceTabs(context.editor);
-        if (urlObject.searchParams.get('escaner') === '1' && !roomName) {
+        const draftId=urlObject.searchParams.get('crear');
+        const modularId=urlObject.searchParams.get('modular');
+        if(!roomName && (/^[a-f0-9]{32}$/.test(draftId) || modularId && /^[a-zA-Z0-9-]{1,100}$/.test(modularId))){
+          const url = new URL(window.location);
+          url.searchParams.delete('crear');url.searchParams.delete('modular');
+          window.history.replaceState(window.history.state,'',url.href);
+          const open=()=>context.editor.studioTools.guard(async()=>{
+            const editor=context.editor;
+            if(!editor.active || !studio.client.user?.permissions.editor)throw Error('Tu cuenta necesita permiso de edición.');
+            if(modularId)return editor.projectLibrary.openModule(modularId);
+            const key='smarttwin:create:'+draftId;
+            const draft=JSON.parse(sessionStorage.getItem(key));
+            sessionStorage.removeItem(key);
+            if(!draft || draft.id!==draftId || draft.user!==studio.client.user.id || Date.now()-draft.created>1800000 ||
+               typeof draft.name!=='string'|| !draft.name.trim() || draft.name.length>120)
+              throw Error('Vuelve al módulo y crea el proyecto con tu cuenta.');
+            const saved=await editor.studioTools.newProject(draft.name,{draft});
+            if(saved?.id)window.history.replaceState(window.history.state,'','/editor?project='+saved.id);
+          });
+          if(studio.needsAvatarSetup()){
+            const next=studio.avatarNext;
+            studio.avatarNext=async()=>{await next?.();void open();};
+          }else void open();
+        } else if (urlObject.searchParams.get('escaner') === '1' && !roomName) {
           // Consume this one-shot entry before the editor updates its project link.
           const url = new URL(window.location);
           url.searchParams.delete('escaner');

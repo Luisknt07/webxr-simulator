@@ -259,6 +259,52 @@ function mountPaintControls(browser) {
   };
 }
 
+// Keep the room origin and walking area of the shared hall. Its imported
+// mesh contains baked furniture, so blank projects need their own geometry.
+function emptyStudio(ctx) {
+  const room=ctx.editorRoots.hall;
+  ctx.assets.hall_model.scene.visible=false;
+  const studio=new THREE.Group();
+  studio.name='Estudio vacío';
+  room.add(studio);
+  function plane(name,width,height,x,y,z,rotationX,rotationY,map){
+    const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(width,height),new THREE.MeshBasicMaterial({map}));
+    mesh.name=name;
+    mesh.position.set(x,y,z);
+    mesh.rotation.set(rotationX,rotationY,0);
+    studio.add(mesh);
+  }
+  function finish(floor){
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=1024;
+    const pen=canvas.getContext('2d');
+    const light=floor ? pen.createRadialGradient(480,430,80,512,512,700) : pen.createLinearGradient(0,0,0,1024);
+    if(floor){
+      light.addColorStop(0,'#c6c8cb');light.addColorStop(1,'#80888f');
+    }else{
+      light.addColorStop(0,'#f6f9fa');light.addColorStop(.35,'#e5e8ec');
+      light.addColorStop(.94,'#c5cbd1');light.addColorStop(1,'#a0aab4');
+    }
+    pen.fillStyle=light;pen.fillRect(0,0,1024,1024);
+    if(floor){
+      pen.fillStyle='rgba(58,72,88,.2)';
+      for(let i=0;i<=1024;i+=128){pen.fillRect(i,0,1,1024);pen.fillRect(0,i,1024,1);}
+    }else{
+      pen.fillStyle='#81919a';pen.fillRect(0,1004,1024,20);
+      pen.fillStyle='#ffffff';pen.fillRect(0,16,1024,9);
+    }
+    const map=new THREE.CanvasTexture(canvas);
+    map.encoding=THREE.sRGBEncoding;
+    return map;
+  }
+  const wall=finish(false);
+  plane('Suelo',14,16,2.8,0,.75,-Math.PI/2,0,finish(true));
+  plane('Fondo',14,4.8,2.8,2.4,-7.25,0,0,wall);
+  plane('Frente',14,4.8,2.8,2.4,8.75,0,Math.PI,wall);
+  plane('Izquierda',16,4.8,-4.2,2.4,.75,0,Math.PI/2,wall);
+  plane('Derecha',16,4.8,9.8,2.4,.75,0,-Math.PI/2,wall);
+}
+
 function mountMuseumTools(browser, stations, options) {
   const ctx = browser.context, root = ctx.editorRoots.hall, signs = [], messages = [];
   const updatePaint = mountPaintControls(browser);
@@ -351,12 +397,13 @@ function mountMuseumTools(browser, stations, options) {
   }
   workshop.onRequestBoard = bringBoard;
   workshop.onRequestMeter = () => {
+    if(options.empty)for(const panel of workshop.view.nodes.values())if(panel.bench)panel.bench.root.visible=true;
     // A spherical photo has no metric depth. Offer a scaled virtual surface.
     if (ctx.room >= 4 && workshop.view.nodes.get(boardId)?.bar.mode !== 'open') bringBoard();
   };
   return {
     enter(state) {
-      if (!ctx.room) for (const node of signs) {
+      if (!ctx.room && !options.empty) for (const node of signs) {
         for (const config of node.userData.editorDefaultBehaviors) {
           if (config.enabled && (config.type === 'info' || config.type === 'billboard')) {
             messages.push(ctx.editorBehaviorAdapters[config.type](ctx,node,config));
@@ -369,6 +416,14 @@ function mountMuseumTools(browser, stations, options) {
         bringBoard(false);
       }
       workshop.tick();
+      if (!ctx.room && options.empty && !state?.layout) {
+        for(const panel of workshop.view.nodes.values()){
+          if(!panel.bar || !panel.item?.id || !workshop.projectSurfaces.has(panel.item.id))continue;
+          if(panel.bench)panel.bench.root.visible=false;
+          panel.bar.restoreAtMount=false;
+          panel.bar.setMode('closed');
+        }
+      }
       if (state?.layout) {
         workshop.view.restorePanelLayout(state.layout);
         const mode = state.layout[boardId]?.mode;
@@ -516,8 +571,10 @@ export async function visitLinkedTour({tour,snapshot,sceneFeatures,notice,signal
   }
 }
 
-export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId,profile,travel}) {
+export async function startDemo({configuration,snapshot,notice,onBrowser,openEditor,openRooms,getVoiceUserId,profile,travel,local}) {
   if (snapshot.project?.id !== 'public-original-hall') throw Error('La sala seleccionada no está disponible.');
+  // Keep the original snapshot and its saved drawings separate from every copy.
+  if(local)snapshot={...snapshot,project:{...snapshot.project,id:'local-'+local.id,name:local.name}};
   let stopped = false, loading = false, entered = false, time = 0, cancelLoad, tools, controls, progress;
   const browser = createBrowserHost({container:byId('viewer'), label:'Museo interactivo', fov:76, far:10000, notify:notice,
     inputBlocked:()=>loading || ctx.publicDialogOpen || !!ctx.panoramaTour?.focused && !ctx.vrMode,
@@ -739,6 +796,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     cancelLoad = null; Object.assign(assets,initial);
     ctx.audioListener = new THREE.AudioListener();ctx.camera.add(ctx.audioListener);
     for (const room of [hall,panorama,stereo,photo,vertigo,sound]) room.setup(ctx);
+    if(local?.base==='empty')emptyStudio(ctx);
     const stations = [...gallery.workshopStations(snapshot.project.document.rooms.hall), ...activities];
     ctx.panoramaTour = new PanoramaTour(ctx,{
       navigate:index=>photos.scene?photos.visit(index):inBuilding()?visitInterior(index):go(tour.gallery[index].room),exit:()=>go(0),notice,
@@ -805,10 +863,10 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     if (!host || stopped) return null;
     const close = controls.closeMenu;
     ctx.lobbyScope=profile && profile.id!=='artes'?profile.id:null;
-    tools = mountMuseumTools(browser, stations, {notice,close,openRooms,project:snapshot.project});
+    tools = mountMuseumTools(browser, stations, {notice,close,openRooms,project:snapshot.project,empty:local?.base==='empty'});
     enter(0);
     const modules=mountHallModules(browser,{
-      initial:profile,travel,controls,stations,notice,go,names,openRooms,openPhotos,visitInterior,openCloud,
+      initial:profile,local,travel,controls,stations,notice,go,names,openRooms,openPhotos,visitInterior,openCloud,
       blocked:()=>stopped||loading||!!scan,pose:()=>pose(0)
     });
     if(modules.profile)pose(0);

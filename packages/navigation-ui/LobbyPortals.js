@@ -43,7 +43,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   function clear(){
     syncState(name,false);enabled=false;
     for(const undo of restore.splice(0).reverse())undo();
-    planes.length=labels.length=0;keys.clear();guide=null;
+    planes.length=labels.length=0;keys.clear();guide=sign=null;
     const maps=new Set(owned.splice(0));
     for(const child of [...root.children]){
       root.remove(child);child.geometry.dispose();
@@ -52,13 +52,22 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     }
     for(const map of maps)map.dispose();
   }
-  function set(next,slots){
+  function set(next,slots,empty=false){
     clear();profile=next;
     if(!next)return;
     ctx.editorXylophone?.releaseHeld();
     for(const obj of objects){
-      if(next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti'))continue;
+      if(!empty && next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti'))continue;
       const before=obj.visible;obj.visible=false;restore.push(()=>obj.visible=before);
+    }
+    if(empty){
+      for(const node of [...balls,...doors]){
+        if(!node)continue;
+        const before=node.visible;
+        node.visible=false;
+        restore.push(()=>node.visible=before);
+      }
+      return;
     }
     const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]];
     guide=lobbyConsole(root,next,slots);
@@ -127,17 +136,17 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     return visible;
   };
   function show(visible,inHall=!ctx.room){
-    enabled=!!(profile&&visible&&inHall);
+    enabled=!!(profile&&guide&&visible&&inHall);
     if(inHall){
       for(const id of ['panoballs','doors','paintings','graffiti']){
         const state=ray.states[id];if(!state)continue;
-        if(profile && (profile.id!=='artes'||id==='panoballs'||id==='doors')){
+        if(profile && (!guide||profile.id!=='artes'||id==='panoballs'||id==='doors')){
           if(ray.currentStates.includes(state)){syncState(id,false);suspended.add(id);}
         }else if(suspended.delete(id) && (id!=='panoballs'||ctx.sceneFeatures?.tour360!==false))syncState(id,true);
       }
     }
     syncState(name,enabled);
-    if(!profile)return;
+    if(!profile||!sign)return;
     for(const ball of balls)if(ball && keys.has(ball))ball.visible=enabled;
     if(inHall){
       (ctx.vrMode&&ctx.renderer.xr?.isPresenting?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera).getWorldPosition(camera);

@@ -26,7 +26,15 @@ async function run(){
       await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/#inicio'});
       await wait('!!window.smartTwinGallery');
       assert.deepEqual(await b.call(()=>[...document.querySelectorAll('#welcome [id^="explore-"]')].filter(e=>e.getClientRects().length).map(e=>e.id)),['explore-artes']);
+      assert(await b.evaluate('!document.getElementById("standard-hall").hidden'));
+      await b.evaluate('document.getElementById("standard-hall").click()');
+      await wait('window.smartTwinViewer?.getStats().primaryRenders>=5');
+      assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible && !document.querySelector(".lobby-choices [data-module=industria]")'));
+      await b.evaluate('history.back()');
+      await wait('!window.smartTwinViewer && location.hash==="#inicio"');
       await b.evaluate('document.getElementById("explore-artes").click()');
+      await wait('!document.getElementById("module-home").hidden');
+      await b.evaluate('document.getElementById("module-lobby").click()');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8 || document.body.classList.contains("gallery-open")');
       assert(await b.evaluate('!!window.smartTwinViewer'),await b.evaluate('document.body.innerText.slice(-550)'));
       assert(await b.evaluate('smartTwinViewer.getStats().moduleId==="artes" && !document.querySelector(".lobby-choices [data-module]")'));

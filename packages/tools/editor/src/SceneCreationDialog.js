@@ -36,8 +36,10 @@ export default class SceneCreationDialog {
       button.addEventListener('click', () => { kind = id; render(); });
     });
     const templateField = element('label', 'Plantilla de inicio', form), template = element('select', undefined, templateField);
-    let gallery;
+    let gallery, lobby;
     if (isProject) {
+      if (sector) lobby=element('option','Lobby del módulo',template);
+      if (lobby) lobby.value='module:lobby';
       gallery = element('optgroup', undefined, template); gallery.label = 'Experiencias originales';
       element('option', 'Sala principal con portales', gallery).value = 'original:hall';
     }
@@ -55,17 +57,22 @@ export default class SceneCreationDialog {
       const moduleId=sector?.value || current;
       const industry=!moduleId || moduleId==='sector.logistics-industrial';
       const tourism=!moduleId || moduleId==='sector.tourism';
+      const module=available?.find(row=>row.id===moduleId);
+      if(lobby) {
+        lobby.textContent='Lobby de '+module?.name;
+        lobby.disabled=lobby.hidden=!module?.lobby;
+      }
       if(gallery)gallery.disabled=gallery.hidden=!tourism;
       included.disabled=included.hidden=!industry;
-      if(template.selectedOptions?.[0]?.parentNode?.disabled || !template.value)
-        template.value=isProject && tourism?'original:hall':industry?'included:'+STUDY_SCENES[0]?.id:saved.length?'saved:'+saved[0].id:'';
+      if(template.selectedOptions?.[0]?.parentNode?.disabled || template.selectedOptions?.[0]?.disabled || !template.value)
+        template.value=lobby && !lobby.disabled?'module:lobby':isProject && tourism?'original:hall':industry?'included:'+STUDY_SCENES[0]?.id:saved.length?'saved:'+saved[0].id:'';
       if(controls.has('scanner'))controls.get('scanner').hidden=!tourism;
       controls.get('guided').hidden=!industry;
-      controls.get('template').hidden=!(industry || isProject && tourism || saved.length);
+      controls.get('template').hidden=!(industry || lobby && !lobby.disabled || isProject && tourism || saved.length);
       if(controls.get(kind)?.hidden)kind='empty';
       controls.forEach((button, id) => button.setAttribute('aria-pressed', String(id === kind))); templateField.hidden = kind !== 'template';
       const definition = STUDY_SCENES.find(scene => 'included:' + scene.id === template.value), custom = saved.find(item => 'saved:' + item.id === template.value);
-      const templateDescription = template.value === 'original:hall' ? 'Crea una copia de la Sala principal guardada, con sus funciones y portales. Puedes modificarla y añadir niveles a tu proyecto.' : definition ? definition.description : custom ? 'Se conservan las propiedades, funciones y vínculos internos de «' + custom.name + '».' : '';
+      const templateDescription = template.value === 'module:lobby' ? 'Crea una sala independiente. Al reproducirla tendrás los portales de '+module?.name+'.' : template.value === 'original:hall' ? 'Crea una copia de la Sala principal guardada, con sus funciones y portales. Puedes modificarla y añadir niveles a tu proyecto.' : definition ? definition.description : custom ? 'Se conservan las propiedades, funciones y vínculos internos de «' + custom.name + '».' : '';
       if (kind === 'scanner') {
         description.textContent = 'Se creará un proyecto independiente. La cámara permanecerá apagada hasta que pulses Activar cámara.';
         submit.textContent = 'Crear y abrir escáner';

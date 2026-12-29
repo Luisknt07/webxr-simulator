@@ -570,14 +570,19 @@ export default class StudioTools {
     if (scope !== 'level' || !this.editor.canEditDocument()) throw Error('Abre un proyecto con permiso de edición.');
     return this.newScene({name, tour: source});
   }
-  async newProject(name, {scanner = false, tour, hall = false} = {}) {
+  async newProject(name, {scanner = false, tour, hall = false, draft} = {}) {
     this.assertStudyReady(); const editor = this.editor, generation = editor.projectGeneration;
     if (editor.creatingProject) throw new Error('Termina de crear el proyecto actual antes de crear otro.');
     editor.creatingProject = true;
     try {
       if (scanner && !editor.sceneCreationDialog) throw Error('El editor todavía se está preparando.');
       let creation;
-      if (hall) creation = {kind: 'template', templateId: 'original:hall', name};
+      if (draft) {
+        if (!['empty','lobby'].includes(draft.base) || !editor.ctx.studio.client.capabilities.modules.some(m=>m.id===draft.moduleId))
+          throw Error('El módulo o la plantilla ya no está disponible.');
+        creation={name, moduleId:draft.moduleId, kind:draft.base==='empty'?'empty':'template', templateId:'module:lobby'};
+      }
+      else if (hall) creation = {kind: 'template', templateId: 'original:hall', name};
       else if (tour) creation = {kind: 'tour', name};
       else creation = editor.sceneCreationDialog ? await editor.sceneCreationDialog.request({mode: 'project', name, scanner}) : {kind: 'empty', name: name || 'Nuevo proyecto'};
       if (!creation) return null;
@@ -588,6 +593,13 @@ export default class StudioTools {
         prepared = await compileBlankProject({name: creation.name, sceneName: tour ? creation.name : 'Escáner 3D', nativeDocument: editor.document});
         const environment = prepared.document.studio.environments[0];
         this.prepareTourEnvironment(environment, tour);
+      } else if (creation.kind === 'template' && creation.templateId === 'module:lobby') {
+        const module=editor.ctx.studio.client.capabilities.modules.find(row=>row.id===creation.moduleId);
+        if(!module?.lobby)throw Error('Este módulo no tiene un lobby disponible.');
+        const {project}=await editor.projectClient.request('GET','/public/scenes/'+originalLibrary.hallSceneId);
+        const document=originalLibrary.hallDocument(project.document, editor.document.native);
+        document.studio={...document.studio,version:1,startRoomId:'hall',lobby:module.lobby};
+        prepared={name:creation.name, document};
       } else if (creation.kind === 'template' && creation.templateId === 'original:hall') {
         const {project} = await editor.accessView.catalogScene('library', originalLibrary.hallSceneId);
         prepared = {name: creation.name, document: originalLibrary.hallDocument(project.document, editor.document.native)};

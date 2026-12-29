@@ -1,3 +1,4 @@
+import {mountModuleProjects, localProject} from './ModuleProjects.js';
 import {lobbies} from '../../modules/lobbies.js';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import {mountGallery} from './Gallery.js';
@@ -18,6 +19,7 @@ let activeBrowser = null, gallery = null, accessDialog = null, navigation = null
 let accountUserId = '', sceneFeatures = configuration.sceneFeatures || {};
 let installed=configuration.modules;
 const available=id=>!installed || installed.some(row=>row.lobby===id);
+let projects, catalog;
 let loadingScene = null, warehouseFromLobby = false;
 async function travel(id, moduleId) {
   const ctx=activeBrowser?.context;
@@ -130,6 +132,7 @@ function showTours(screen){
     const link=byId('explore-'+row.id);
     if(link)link.hidden=!available(row.id) || !!row.feature && sceneFeatures[row.feature]===false;
   }
+  byId('standard-hall').hidden=installed?.length===0;
   const count=lobbies.filter(row=>!byId('explore-'+row.id).hidden).length;
   byId('no-modules').hidden=count>0;
   document.querySelector('.welcome-demos').setAttribute('data-count',count);
@@ -157,16 +160,16 @@ function showTours(screen){
   }
 }
 
-async function start(isCurrent, id = PUBLIC_SCENE_ID, profile) {
+async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=false) {
   if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
-  if(!profile && id===PUBLIC_SCENE_ID && !available('turismo')) profile=lobbies.find(row=>available(row.id));
-  if(profile && !available(profile.id) || id!==PUBLIC_SCENE_ID && !available('industria') || id===PUBLIC_SCENE_ID && !profile && !available('turismo'))
+  if(!standard && !profile && id===PUBLIC_SCENE_ID && !available('turismo')) profile=lobbies.find(row=>available(row.id));
+  if(profile && !available(profile.id) || id!==PUBLIC_SCENE_ID && !available('industria') || id===PUBLIC_SCENE_ID && !profile && !standard && !available('turismo'))
     throw Error('El módulo no está disponible en esta instalación.');
   if(profile?.feature && sceneFeatures[profile.feature]===false) throw Error('Este módulo está desactivado en esta instalación.');
   const tourRequested=available('turismo') && !profile && id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
-  if (accountUserId && !tourRequested && !profile && !warehouseFromLobby) {
+  if (accountUserId && !standard && !tourRequested && !profile && !warehouseFromLobby) {
     // The workspace player and editor resolve the same account original. It can
     // contain assets that the static viewer is deliberately unable to render.
     window.location.replace(demoPlayURL(document.baseURI, id).href);
@@ -189,7 +192,7 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile) {
       if(!isCurrent())return null;
       clearTourLink();
     }
-    return await startDemo({configuration, snapshot, notice, profile, travel, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+    return await startDemo({configuration, snapshot, notice, profile, travel, local, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.installedModules=installed;
       browser.context.openModuleTool=tool=>{
         if(captureSession.current?.capture.getState().recording)return notice('Detén la grabación antes de cambiar de herramienta.');
@@ -224,6 +227,7 @@ try {
   else editorLink.addEventListener('click',event=>{event.preventDefault();openAccess();});
   gallery = mountGallery({document, configuration, baseURI: document.baseURI, fetcher: (url, options) => fetch(url, options), workspaceURL, onAccess: openAccess,
     onStateChange(state) {
+      catalog=state;
       installed=state.modules || configuration.modules;
       sceneFeatures = {...(state.sceneFeatures || configuration.sceneFeatures || {}),...(!available('turismo')?{tour360:false}:{})};
       if(navigation)showTours(navigation.getStats().screen);
@@ -239,6 +243,8 @@ try {
   navigation = createWelcomeNavigation({
     demoIds: PUBLIC_SCENE_IDS,
     showScreen(screen, {loading}) {
+      projects?.hide();
+      if (screen==='demo' || window.location.hash==='#inicio') projectHash=null;
       document.querySelector('.viewer-header').dataset.screen=screen;
       if(screen!=='demo'){
         warehouseFromLobby=false;
@@ -271,6 +277,23 @@ try {
   const options=byId('sector-options');
   const closeOptions=()=>{if(options.open)options.close();};
   let chosen;
+  const launch = (profile,local) => follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,profile.id,local));
+  function activity(profile,item){
+    return follow(async()=>{
+      closeOptions();
+      if(await navigation.openDemo(PUBLIC_SCENE_ID,profile.id)){
+        await activeBrowser?.context.hallModules?.visit(item.id);
+      }
+    });
+  }
+  function projectPage(profile) {
+    projects ||= mountModuleProjects({
+      state:()=>catalog, workspaceURL, launch, activity,
+      tool:id=>byId('explore-'+id).click(),
+      preview:id=>'projects/smarttwin/previews/'+id+'.png?v='+(configuration.previewVersions?.[id]||'1')
+    });
+    projects.show(profile);
+  }
   function openOptions(profile) {
     chosen=profile;
     byId('sector-title').textContent=profile?.heading || 'Cómo empezar';
@@ -291,12 +314,7 @@ try {
         link.append(detail);
       }
       link.dataset.activity=item.id;
-      link.onclick=()=>follow(async()=>{
-        closeOptions();
-        if(await navigation.openDemo(PUBLIC_SCENE_ID,profile.id)){
-          await activeBrowser?.context.hallModules?.visit(item.id);
-        }
-      });
+      link.onclick=()=>activity(profile,item);
       list.append(link);
     }
     options.showModal();
@@ -307,10 +325,11 @@ try {
     if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom)closeOptions();
   });
   byId('welcome-help').addEventListener('click',()=>openOptions());
-  byId('enter-lobby').addEventListener('click',()=>{closeOptions();byId('explore-'+chosen.id).click();});
+  byId('standard-hall').addEventListener('click',()=>follow(()=>navigation.standard()));
+  byId('enter-lobby').addEventListener('click',()=>{closeOptions();return launch(chosen);});
   for(const profile of lobbies){
     const button=byId('explore-'+profile.id);
-    button.addEventListener('click',()=>follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,profile.id)));
+    button.addEventListener('click',()=>{window.location.hash='#proyectos/'+profile.id;});
     button.parentElement?.querySelector('.sector-more')?.addEventListener('click',()=>openOptions(profile));
   }
   byId('explore-scanner').addEventListener('click',closeOptions);
@@ -332,14 +351,42 @@ try {
   if (brand) brand.addEventListener('click', event => {event.preventDefault(); follow(() => navigation.home());});
   // The Tourism scanner owns the camera after leaving WebGL. Never resolve it as a Studio
   // project, even with an active session or on a direct GitHub Pages link.
-  let scanner;
+  let scanner, scannerModule, projectHash;
   function closeScanner() {
     scanner?.abort();
     scanner = null;
   }
   async function route(initial) {
     closeOptions();
+    if(initial){
+      const returned=new URL(window.location.href);
+      const module=returned.searchParams.get('modulo');
+      if(!returned.hash && module && lobbies.some(item=>item.id===module)){
+        returned.searchParams.delete('modulo');
+        returned.hash='#proyectos/'+module;
+        window.history.replaceState(null,'',returned.href);
+      }
+    }
     const hash = window.location.hash;
+    const match=/^#proyectos\/([a-z]+)(?:\/([a-f0-9]{32}))?$/.exec(hash);
+    if(match){
+      if(projectHash===hash)return;
+      projectHash=hash;
+      closeScanner();
+      await gallery.ready;
+      if(window.location.hash!==hash)return;
+      const profile=lobbies.find(row=>row.id===match[1] && available(row.id) && (!row.feature || sceneFeatures[row.feature]!==false));
+      if(!profile)return navigation.home({history:'replace'});
+      const local=match[2] && !catalog.backend && localProject(profile,match[2]);
+      if(local && initial)return launch(profile,local);
+      if(match[2])window.history.replaceState(null,'','#proyectos/'+profile.id);
+      if(await navigation.home({history:'none'}) && window.location.hash==='#proyectos/'+profile.id){
+        projectPage(profile);
+        if(match[2] && !local)notice('Esta copia solo está disponible en el navegador donde se creó.');
+      }
+      return;
+    }
+    projectHash=null;
     if (hash !== '#escaner') {
       closeScanner();
       return initial ? navigation.initial(hash) : navigation.restore(hash);
@@ -348,11 +395,16 @@ try {
     if(window.location.hash!==hash)return;
     if(!available('turismo') || sceneFeatures.tour360===false)return navigation.home({history:'replace'});
     if (scanner) return; // popstate and hashchange can describe the same visit
+    scannerModule=projects?.current?.id;
     const fromLobby=activeBrowser?.context.hallModules?.profile?.id==='turismo';
     const session = scanner = new AbortController();
     const exit = () => {
       if (session.signal.aborted) return;
       closeScanner();
+      if(scannerModule==='turismo'){
+        window.history.replaceState(null,'','#proyectos/turismo');
+        return follow(()=>route(false));
+      }
       if(fromLobby){
         window.history.replaceState(window.history.state,'','#demostracion/turismo');
         follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,'turismo'));

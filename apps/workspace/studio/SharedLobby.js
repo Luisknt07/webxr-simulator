@@ -1,4 +1,4 @@
-import {hallId,lobbyFor,destinations} from '../../../modules/lobbies.js';
+import {hallId,lobbyFor,destinations,stationSlots} from '../../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../../packages/navigation-ui/LobbyPortals.js';
 import {openArtActivity} from '../../../packages/tools/collaboration/src/WorkshopActivity.js';
 
@@ -28,10 +28,14 @@ export default class SharedLobby {
   current(){
     const {editor,ctx,room}=this.studio;
     const installed=this.studio.client?.capabilities?.modules;
-    if(installed && !installed.some(row=>row.lobby===(room?this.joined:this.requested?.id)))return;
+    const template=editor.document?.studio?.lobby;
+    const copy=template && lobbyFor(template,ctx.sceneFeatures);
+    const own=copy && copy.sector===editor.currentProject?.moduleId ? copy : null;
+    if(installed && !installed.some(row=>row.lobby===(room?this.joined:own?.id||this.requested?.id)))return;
     if(editor.active || editor.roomId!=='hall' || editor.transientPractice)return;
     // An invitation always wins over a previous selection on this device.
     if(room)return lobbyFor(this.joined,ctx.sceneFeatures);
+    if(own)return own;
     if(!this.requested)return;
     const p=editor.currentProject;
     return p && (p.catalogOriginal?.sceneId===hallId||p.id==='public-'+hallId||
@@ -62,11 +66,13 @@ export default class SharedLobby {
     if(!profile || editor.loadingProject){
       if(this.portals)this.dispose();return;
     }
-    const key=[profile.id,editor.projectGeneration,w.sketchEnabled,w.meterEnabled].join('/');
+    const individual=!this.studio.room && !!editor.document.studio?.lobby;
+    const key=[profile.id,editor.projectGeneration,w.sketchEnabled,w.meterEnabled,individual].join('/');
     if(!this.portals || key!==this.key){
       if(this.portals)this.dispose();
       this.key=key;this.profile=profile;
-      this.slots=meetingStations(profile,{...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled});
+      const features={...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled};
+      this.slots=individual && profile.id!=='turismo'?stationSlots(profile,features):meetingStations(profile,features);
       this.portals=mountLobbyPortals(ctx,id=>this.visit(id),()=>this.studio.open('rooms'));
       this.portals.set(profile,this.slots);ctx.meetingModule=profile.id;
     }
@@ -78,7 +84,17 @@ export default class SharedLobby {
     const room=s.room,profile=this.profile;
     this.busy=true;
     try{
-      if(!room){s.open('rooms');return;}
+      if(!room && !s.editor.document.studio?.lobby){s.open('rooms');return;}
+      if(!room && task.tool==='warehouse'){
+        if(s.editor.dirty)return s.message('Guarda el proyecto antes de entrar en la bodega.');
+        window.location.assign('/play?scene='+encodeURIComponent(task.scene));
+        return;
+      }
+      if(!room && task.tool==='surface'){
+        if(!await s.editor.hooks.gotoRoom({room:2,destination:'original'}))return;
+        await openArtActivity(w,task,()=>!s.room && s.editor.roomId==='photogrammetry');
+        return;
+      }
       if(task.panorama){
         if(!s.ctx.projectPanoramas?.openPortal(task.panorama))s.message('La visita panorámica aún no está disponible.');
         return;
@@ -93,7 +109,7 @@ export default class SharedLobby {
       else if(task.tool==='board'){
         const board=w.items.find(row=>row.kind==='board'&&!row.canvasFormat);
         if(board)w.stationAction('draw',board.id);else s.open('workshop');
-      }else await openArtActivity(w,task,()=>s.room?.id===room.id&&this.profile===profile);
+      }else await openArtActivity(w,task,()=>s.room?.id===room?.id&&this.profile===profile);
     }catch(error){s.message(error.message);}
     finally{this.busy=false;}
   }

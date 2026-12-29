@@ -91,3 +91,27 @@ test('failed loading returns to the catalogue; reentry and terminal cleanup rema
   assert(events.some(event=>event.failure==='Retry this scene'));assert.equal(state.active,false);
   assert.equal(await navigation.openDemo(),true);await navigation.dispose();assert.equal(state.active,false);assert.equal(await navigation.openDemo(),false);
 });
+
+test('standard room, module lobby and browser copy keep distinct URLs and launch state', async()=>{
+  const calls=[], links=[];
+  const navigation=createWelcomeNavigation({
+    demoIds:['original-hall','vr-robot-dispatch'],
+    showScreen(){}, stopDemo(){}, writeHistory:hash=>links.push(hash),
+    async startDemo(_current,scene,profile,project,standard){
+      calls.push({scene,profile:profile?.id,project,standard});return {};
+    }
+  });
+  await navigation.initial('#demostracion/principal');
+  assert.equal(calls[0].standard,true);
+  assert.equal(calls[0].profile,undefined);
+  await navigation.home();
+  await navigation.openDemo('original-hall','artes');
+  assert.equal(calls[1].profile,'artes');
+  assert.equal(calls[1].project,undefined);
+  await navigation.home();
+  const copy={id:'a'.repeat(32),name:'Prueba',moduleId:'sector.arts',base:'empty'};
+  await navigation.openDemo('original-hall','artes',copy);
+  assert.equal(calls[2].project,copy);
+  assert.deepEqual(links,['#demostracion/principal','#inicio','#demostracion/artes','#inicio','#proyectos/artes/'+copy.id]);
+  await navigation.dispose();
+});

@@ -33,9 +33,12 @@
       <div class="welcome-intro">
         <div>
           <h1 id="welcome-title" tabindex="-1">Explora los <span>módulos</span></h1>
-          <p>Elige una sala para explorar en 3D o trabajar en equipo.</p>
+          <p>Elige un módulo para ver sus proyectos o crear uno nuevo.</p>
         </div>
+        <div class="welcome-destinations">
+          <button type="button" id="standard-hall" title="Explorar la sala original con xilófono, cuadros y portales"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 18V5l11-2v18l-11-3m12-12h3v12m-8-6h.1"/></svg>Sala principal</button>
         <button type="button" id="demo-gallery" aria-label="Ver galería de escenarios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Ver galería</span></button>
+        </div>
       </div>
       <nav class="welcome-demos" aria-label="Módulos disponibles">
         <article data-sector="industria" style="--tint:#ffc174">
@@ -106,6 +109,44 @@
         <button type="button" id="welcome-help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9.6 9a2.5 2.5 0 1 1 4 2q-1.6 1-1.6 2M12 16h.01"/></svg>Cómo empezar</button>
       </footer>
     </div>
+    <section class="module-home" id="module-home" hidden aria-labelledby="module-heading">
+      <a class="module-back" href="#inicio">← Todos los módulos</a>
+      <div class="module-banner">
+        <img id="module-photo" alt="">
+        <div><h1 tabindex="-1" id="module-heading"></h1>
+          <p id="module-intro"></p>
+          <button type="button" id="module-lobby">Entrar al lobby <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <nav class="module-tabs" aria-label="Proyectos del módulo">
+        <button id="projects-show" aria-pressed="true" aria-controls="module-list">Proyectos</button>
+        <button id="projects-create" aria-pressed="false" aria-controls="project-creation"><span aria-hidden="true">＋</span> Crear proyecto</button>
+      </nav>
+      <section id="module-list">
+        <section id="user-projects" hidden><div class="module-section"><h2>Mis proyectos</h2><input id="filter-projects" type="search" autocomplete="off" placeholder="Buscar proyecto" aria-label="Buscar en mis proyectos"></div>
+          <div class="module-cards" id="saved-projects"></div>
+          <p id="projects-empty" hidden>No hay coincidencias en este módulo.</p>
+        </section>
+        <p role="status" id="projects-status"></p>
+        <div class="module-section"><h2>Para explorar</h2></div>
+        <div class="module-cards" id="example-projects"></div>
+        <section id="module-library" hidden>
+          <div class="module-section"><h2>Biblioteca del módulo</h2><input type="search" id="filter-library" placeholder="Buscar escenario" aria-label="Buscar en la biblioteca del módulo"></div>
+          <div id="library-cards" class="module-cards"></div>
+          <p id="library-empty" hidden>No hay escenarios que coincidan con tu búsqueda.</p>
+        </section>
+      </section>
+      <form id="project-creation" hidden>
+        <label for="new-project-name">Nombre del proyecto</label>
+        <input required maxlength="120" id="new-project-name" autocomplete="off" placeholder="Escribe un nombre">
+        <fieldset><legend>Punto de partida</legend>
+          <label><input type="radio" name="base" value="lobby" checked><span><strong>Lobby del módulo</strong>Usa una copia de la sala con sus estaciones y portales.</span></label>
+          <label><input type="radio" name="base" value="empty"><span><strong>En blanco</strong>Empieza con un espacio libre, sin estaciones ni portales.</span></label>
+        </fieldset>
+        <p id="project-location"></p><p id="project-error" role="alert"></p>
+        <button type="submit">Crear y abrir</button>
+      </form>
+    </section>
     <dialog id="sector-options" aria-labelledby="sector-title">
       <form method="dialog"><button aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
       <h2 id="sector-title"></h2>
@@ -124,7 +165,7 @@
         </div>
       </div>
       <ol id="welcome-steps" hidden>
-        <li><strong>Elige un módulo</strong>Pulsa la imagen para entrar a la sala o los tres puntos para elegir una actividad.</li>
+        <li><strong>Elige un módulo</strong>Pulsa la imagen para ver los proyectos y el lobby. Los tres puntos abren las actividades directamente.</li>
         <li><strong>Explora el espacio</strong>En PC usa WASD. En móvil desliza para mirar alrededor. En realidad virtual apunta con el mando o la mano.</li>
         <li><strong>Invita a tu equipo</strong>Abre Sala grupal en el recorrido y usa tu cuenta de Studio para crear una sesión o entrar con un código.</li>
       </ol>

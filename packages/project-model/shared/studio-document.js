@@ -126,6 +126,10 @@ function normalize(value) {
   safe(value);
   if (!plain(value) || value.version !== 1 || JSON.stringify(value).length > 8 * 1024 * 1024) throw new Error('Extensión de Studio incompatible o demasiado grande.');
   const result = {version: 1};
+  if(value.lobby!==undefined) {
+    if(typeof value.lobby!=='string'||!/^[a-z][a-z0-9-]{0,79}$/.test(value.lobby))throw new Error('Identificador de sala inválido.');
+    result.lobby=value.lobby;
+  }
   if (value.demoWorkshopPanels === 1) result.demoWorkshopPanels = 1;
   if(value.moduleData!==undefined){
     if(!plain(value.moduleData)||Object.keys(value.moduleData).length>32)throw new Error('Datos de módulo inválidos.');

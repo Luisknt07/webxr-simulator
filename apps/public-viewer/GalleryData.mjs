@@ -8,7 +8,7 @@ const text = (value, fallback, length = 160) => typeof value === 'string' && val
 
 function galleryEntry(row) {
   const view = publicSceneEntry(row, row.included === true), open = PUBLIC_SCENE_IDS.includes(row.id);
-  return {id: view.id, name: view.title, title: view.title, category: view.category, collection: view.category, description: view.description,
+  return {id: view.id, moduleId:row.moduleId, name: view.title, title: view.title, category: view.category, collection: view.category, description: view.description,
     objective: view.objective, tasks: view.tasks, difficulty: view.difficulty, mode: view.mode, searchable: view.searchable,
     included: row.included === true, original: row.original === true, templateId: typeof row.templateId === 'string' ? row.templateId.slice(0, 80) : '', public: open,
     thumbnailURL: view.thumbnail ? (open ? 'projects/smarttwin/previews/' : '/workspace/projects/smarttwin/previews/') + row.id + '.png' : null};
@@ -70,7 +70,7 @@ export async function loadGallery({configuration = {}, baseURI, fetcher, signal}
     }
     if (profile?.capabilities?.sceneFeatures) fallback.sceneFeatures = profile.capabilities.sceneFeatures;
     if (!user || typeof user.id !== 'string' || !user.id) return fallback;
-    account = {id: user.id, name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};
+    account = {id: user.id, canEdit: !!user.permissions?.editor, name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};
     const catalogResponse = await fetcher(origin + '/api/library/scenes', options);
     if (!catalogResponse.ok) return {...fallback, user: account, unavailable: true};
     return {...fallback, scenes: visible(sceneEntries(await catalogResponse.json(), true),fallback.modules), user: account, backend: true, unavailable: false};

@@ -21,7 +21,8 @@ export function warehouseReturn(browser,travel){
 
 export function mountHallModules(browser,options){
   const ctx=browser.context,w=ctx.workshop;
-  const {controls,go,stations,notice,travel}=options;
+  const {controls,go,stations,notice,travel,local}=options;
+  const empty=local?.base==='empty';
   const events=new AbortController(),signal=events.signal;
   const nav=document.createElement('nav'),menu=document.createElement('div');
   nav.className='lobby-nav';nav.setAttribute('aria-label','Salas y actividades');
@@ -43,22 +44,26 @@ export function mountHallModules(browser,options){
   let profile,activity,busy=false,featuresKey;
   const portals=mountLobbyPortals(ctx,visit,options.openRooms,true);
   const features=()=>({...ctx.sceneFeatures,modules:ctx.installedModules,sketch:w.sketchEnabled,meter:w.meterEnabled});
-  const profiles=()=>lobbies.filter(p=>lobbyFor(p.id,features()));
-  const entries=()=>destinations(profile,features());
+  const profiles=()=>local?[profile]:lobbies.filter(p=>lobbyFor(p.id,features()));
+  const entries=()=>destinations(profile,features()).filter(row=>!empty || ['web','board','medicion'].includes(row.id));
   function render(){
     const scope=profile && profile.id!=='artes'?profile.id:null;
     if(ctx.lobbyScope!==scope){
       // Keep pre-module artwork in Artes and in the original gallery.
       ctx.lobbyScope=scope;w.syncContext();
     }
-    portals.set(profile,stationSlots(profile,features()));
-    toggle.textContent=(profile?.name||'Módulos')+'  ▾';
+    portals.set(profile,stationSlots(profile,features()),empty);
+    toggle.textContent=(local?.name||profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
       const title=document.createElement('strong');title.textContent=profile.name;menu.append(title);
-      button(menu,'Guía de estaciones',guide).dataset.guide='reception';
+      button(menu,'Ver proyectos',()=>{
+        if(ctx.publicCaptureSession?.current?.capture.getState().recording)return notice('Detén la grabación antes de salir.');
+        window.location.hash='#proyectos/'+profile.id;
+      }).dataset.projects=profile.id;
+      if(!empty)button(menu,'Guía de estaciones',guide).dataset.guide='reception';
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
-      if(tool && ctx.openModuleTool){
+      if(!local && tool && ctx.openModuleTool){
         const link=button(menu,tool==='scanner'?'Escáner 3D':'Modo juego',()=>{
           expand(false);
           ctx.desktopLook.unlock();
@@ -75,7 +80,7 @@ export function mountHallModules(browser,options){
     const label=document.createElement('strong');label.textContent=profile?'Cambiar de sala':'Salas por módulo';menu.append(label);
     for(const p of profiles())if(p!==profile)button(menu,p.name,()=>select(p.id)).dataset.module=p.id;
     }
-    if(profile && profiles().some(row=>row.id==='turismo'))button(menu,'Sala principal',()=>select()).dataset.module='hall';
+    if(!local && profile && profiles().some(row=>row.id==='turismo'))button(menu,'Sala principal',()=>select()).dataset.module='hall';
     controls.syncTools();
     ctx.voiceAssistant?.syncContext();
   }
@@ -105,7 +110,7 @@ export function mountHallModules(browser,options){
       if(signal.aborted||ctx.room)return;
       profile=next;render();
       options.pose();
-      history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:''));
+      if(!local)history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:''));
     });
   }
   function visit(id){
@@ -181,10 +186,10 @@ export function mountHallModules(browser,options){
     home(){activity=null;controls.endFocus();},
     xrRows(){
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
-      return [...(profile?[['reception','Guía de estaciones',guide]]:[]),
+      return [...(profile&&!empty?[['reception','Guía de estaciones',guide]]:[]),
         ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
         ...profiles().filter(p=>p!==profile).map(p=>['module-'+p.id,p.name,()=>select(p.id)]),
-        ...(profile && profiles().some(row=>row.id==='turismo')?[['module-hall','Sala principal',()=>select()]]:[])];
+        ...(!local && profile && profiles().some(row=>row.id==='turismo')?[['module-hall','Sala principal',()=>select()]]:[])];
     }
   };
   ctx.hallModules=api;

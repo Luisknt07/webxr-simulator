@@ -14,6 +14,7 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
   const demoHash = id => id === demoIds[0] ? HASHES.demo : HASHES.demo + '/' + id;
   const routes = new Map(demoIds.map(id => [demoHash(id), id]));
   if (demoIds.includes(hallId)) {
+    routes.set(HASHES.demo+'/principal',hallId);
     for (const profile of lobbies) routes.set(HASHES.demo+'/'+profile.id, hallId);
   }
   let screen = 'welcome', loading = false, pending = false, sequence = 0, closed = false, teardown = null;
@@ -37,15 +38,15 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
     if (current(token)) focusScreen(name);
     return current(token);
   }
-  async function launch(id, moduleId, replace) {
+  async function launch(id, moduleId, replace, project, standard=false) {
     if (closed || pending || (!replace && screen === 'demo') || !demoIds.includes(id)) return false;
     const profile = id === hallId && lobbyFor(moduleId);
     if (moduleId && !profile) return false;
     pending = true; const token = ++sequence; screen = 'demo'; loading = true;
-    writeHistory(profile ? HASHES.demo+'/'+profile.id : demoHash(id), replace ? 'replace' : 'push'); showScreen('demo', {loading: true});
+    writeHistory(standard ? HASHES.demo+'/principal' : project && profile ? '#proyectos/'+profile.id+'/'+project.id : profile ? HASHES.demo+'/'+profile.id : demoHash(id), replace ? 'replace' : 'push'); showScreen('demo', {loading: true});
     try {
       await stop(); if (!current(token)) return false;
-      const handle = await startDemo(() => current(token), id, profile || undefined);
+      const handle = await startDemo(() => current(token), id, profile || undefined, project, standard);
       if (!current(token)) {if (handle && typeof handle.dispose === 'function') await handle.dispose(); return false;}
       if (!handle) return false;
       loading = false; showScreen('demo', {loading: false}); focusScreen('demo'); return true;
@@ -61,12 +62,13 @@ export function createWelcomeNavigation({demoIds = ['primary'], showScreen, star
   return Object.freeze({
     home: options => show('welcome', options),
     gallery: options => show('gallery', options),
-    openDemo: (id=demoIds[0],moduleId) => launch(id,moduleId,false),
+    standard: () => launch(hallId,undefined,false,undefined,true),
+    openDemo: (id=demoIds[0],moduleId,project) => launch(id,moduleId,false,project),
     changeDemo: (id,moduleId) => screen==='demo' ? launch(id,moduleId,true) : Promise.resolve(false),
     initial(hash) {
       if(!routes.has(hash)) return restore(hash);
       const profile=lobbies.find(item=>hash===HASHES.demo+'/'+item.id);
-      return launch(routes.get(hash),profile?.id,false);
+      return launch(routes.get(hash),profile?.id,false,undefined,hash===HASHES.demo+'/principal');
     },
     restore,
     getStats: () => ({screen, loading, pending, closed}),

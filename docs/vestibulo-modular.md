@@ -4,7 +4,21 @@ En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones
 
 ## Accesos de Inicio
 
-Cada [imagen de módulo](portadas-modulos.md) abre su sala. Pulsa los tres puntos de la tarjeta para elegir directamente una actividad. **Industria y logística** reúne Bodega y Modo juego. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
+**Sala principal** abre la galería original de Hello con xilófono, baquetas, cuadros y portales. Su enlace es `#demostracion/principal`. Las instalaciones reducidas mantienen el acceso a esa sala y respetan la disponibilidad de los módulos.
+
+Cada [imagen de módulo](portadas-modulos.md) abre su portada de proyectos. Pulsa **Entrar al lobby** para entrar al vestíbulo o usa los tres puntos de la tarjeta de Inicio para elegir directamente una actividad. **Industria y logística** reúne Bodega y Modo juego. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
+
+## Proyectos
+
+La dirección de una portada tiene la forma `#proyectos/artes`. También funcionan `industria`, `turismo`, `agropecuaria`, `alimentos` y `educacion`. Desde el menú superior de cada lobby puedes volver con **Ver proyectos**.
+
+1. Abre **Crear proyecto**, escribe un nombre y elige **Lobby del módulo** o **En blanco**.
+2. Pulsa **Crear y abrir**. El lobby base conserva su configuración. En una copia de Studio se puede editar el espacio y probar sus estaciones al reproducir el proyecto. En una sesión grupal los portales ofrecen las actividades compatibles con el trabajo compartido.
+3. Vuelve a la portada y busca el nombre en **Mis proyectos**. Los ejemplos se consultan por separado en **Para explorar** y en la biblioteca de Studio.
+
+**Demostración pública.** Cada copia tiene un identificador en este navegador y su propio espacio de guardado para el taller. Usa **Guardar** dentro de la sala y recupera la vista desde el mismo control. La opción en blanco abre un recinto sin exposiciones. Conserva los datos del sitio para no perder tus copias. Las direcciones de las copias locales solo son válidas en el navegador y el sitio que las crearon.
+
+**Studio.** Con tu cuenta verás los proyectos a los que tienes acceso, incluidos los compartidos y los archivos modulares. Puedes crear con permiso de edición. La portada abre el editor con un borrador de un solo uso y guarda el proyecto en el módulo seleccionado. Las copias de navegador y los proyectos privados se almacenan por separado. Las instalaciones estáticas no exponen los documentos de cuentas ni los escenarios privados.
 
 En la parte superior encontrarás **Modo editor** y el acceso a tu espacio de trabajo. **Ver galería** abre el catálogo de escenarios disponibles en la instalación.
 
@@ -55,6 +69,8 @@ En realidad virtual usa el rayo del mando o la selección con las manos. Al salt
 ```sh
 node tooling/build/build.cjs --apps
 node --test tests/framework/module-lobbies.test.mjs tests/framework/welcome-navigation.test.mjs modules/artes/functions/atelier/contract.test.mjs
+node tooling/qa/module-projects.cjs
+node tooling/qa/module-projects.cjs --studio
 node tooling/qa/public-module-lobbies.cjs
 node tooling/qa/public-welcome-layout.cjs
 node tooling/qa/shared-module-lobbies.cjs industria
